@@ -101,9 +101,8 @@ pub(super) fn install(client: &Client, doc: &ArrangementDoc, revision: u64) {
     answer(client, request, CommandValue::Arrangement(Box::new(value)));
 }
 
-fn seed(client: &Client) -> u32 {
-    let sent = outbound(client);
-    let request = organization_request(&sent).unwrap();
+/// The server's answer to the organization request `request`.
+pub(super) fn organize(client: &Client, request: u32) {
     let page = OrganizationPage::new(AuthorityId::new([1; 16]).unwrap(), Revision::new(1), 0)
         .with_sessions(vec![
             SessionRecord::new(session(), "work", Revision::new(1))
@@ -117,15 +116,44 @@ fn seed(client: &Client) -> u32 {
         request,
         CommandValue::OrganizationPage(Box::new(page)),
     );
-    attach_id(&sent).unwrap()
 }
 
-fn boot(client: &Client) {
+/// What a fixture's server is like.
+#[derive(Clone, Copy)]
+struct Server {
+    /// It answers the fetch of the session's arrangement during boot.
+    arranged: bool,
+    /// It serves pane metadata (L3): the sizer records reach the window.
+    metadata: bool,
+    /// It answers the organization request before the attach. One that
+    /// does not is answered by [`organize`].
+    organized: bool,
+}
+
+/// A fixture's window, in points: a phone's, and a desktop's wide enough
+/// to dock its sidebar.
+const NARROW: (f32, f32) = (393.0, 852.0);
+const WIDE: (f32, f32) = (1100.0, 720.0);
+
+/// Boot `client` against `server`; the organization request's id.
+fn boot(client: &Client, server: Server) -> u32 {
     client.with_control(ControlPlane::connection_opened);
     outbound(client);
-    client.feed(hello(1, true)).unwrap();
-    let attach_id = seed(client);
-    install(client, &doc(), 1);
+    let greeting = if server.metadata {
+        hello_with_metadata()
+    } else {
+        hello(1, true)
+    };
+    client.feed(greeting).unwrap();
+    let sent = outbound(client);
+    let request = organization_request(&sent).unwrap();
+    let attach_id = attach_id(&sent).unwrap();
+    if server.organized {
+        organize(client, request);
+    }
+    if server.arranged {
+        install(client, &doc(), 1);
+    }
     let snapshot = SessionSnapshot::new(SessionId::new(1), WindowId::new(1), id(1))
         .with_sessions(vec![
             SessionInfo::new(SessionId::new(1), "work").with_key(Some(session())),
@@ -168,14 +196,86 @@ fn boot(client: &Client) {
         );
     }
     client.feed(FrameKind::AttachReady { attach_id }).unwrap();
+    request
 }
 
 pub(super) fn fixture(phone: bool) -> (Arc<Client>, Runtime<Desk>) {
+    let server = Server {
+        arranged: true,
+        metadata: false,
+        organized: true,
+    };
+    fixture_with(phone, server, NARROW).0
+}
+
+/// A desktop window whose session has an arrangement the replica does not
+/// hold yet; [`install`] delivers it.
+pub(super) fn fixture_awaiting_arrangement() -> (Arc<Client>, Runtime<Desk>) {
+    let server = Server {
+        arranged: false,
+        metadata: false,
+        organized: true,
+    };
+    fixture_with(false, server, NARROW).0
+}
+
+/// A desktop window on a connection whose server has not answered the
+/// organization request yet, and the request for [`organize`]: all the
+/// window knows of its session is the attach's own list.
+pub(super) fn fixture_awaiting_organization() -> (Arc<Client>, Runtime<Desk>, u32) {
+    let server = Server {
+        arranged: false,
+        metadata: false,
+        organized: false,
+    };
+    let ((client, rt), request) = fixture_with(false, server, NARROW);
+    (client, rt, request)
+}
+
+/// [`fixture_with_sizers`], in a window wide enough to dock its sidebar.
+pub(super) fn fixture_wide() -> (Arc<Client>, Runtime<Desk>) {
+    let server = Server {
+        arranged: true,
+        metadata: true,
+        organized: true,
+    };
+    fixture_with(false, server, WIDE).0
+}
+
+/// A desktop window on a server that says who sized each pane.
+pub(super) fn fixture_with_sizers() -> (Arc<Client>, Runtime<Desk>) {
+    let server = Server {
+        arranged: true,
+        metadata: true,
+        organized: true,
+    };
+    fixture_with(false, server, NARROW).0
+}
+
+/// Server 1's organized hello, serving metadata too.
+fn hello_with_metadata() -> FrameKind {
+    use phux_protocol::caps::{
+        Layer, LayerSet, ServerCapabilities, ServerFeatureExt, ServerFeatureExtSet,
+    };
+    let layers = LayerSet::with(&[Layer::L1, Layer::L2, Layer::L3]);
+    phux_wire_fixtures::HelloOk::new(vec![1; 16], ServerCapabilities::new().with_layers(layers))
+        .features_ext(ServerFeatureExtSet::with(&[
+            ServerFeatureExt::Organization,
+            ServerFeatureExt::SlotTabs,
+        ]))
+        .build()
+}
+
+fn fixture_with(
+    phone: bool,
+    server: Server,
+    window: (f32, f32),
+) -> ((Arc<Client>, Runtime<Desk>), u32) {
     let client = Arc::new(ClientRuntime::embedded(ControlOptions {
         attach: Some(AttachTarget::ByName("work".into())),
         ..ControlOptions::default()
     }));
-    boot(&client);
+    let request = boot(&client, server);
     let mut desk = crate::test_support::window().with_phone(phone);
     assert_eq!(
         desk.settings.font_size,
@@ -190,12 +290,12 @@ pub(super) fn fixture(phone: bool) -> (Arc<Client>, Runtime<Desk>) {
     if let Some(phone) = desk.phone.as_mut() {
         phone.keyboard = false;
     }
-    let mut rt = crate::test_support::app(desk, (393.0, 852.0), 2.0);
+    let mut rt = crate::test_support::app(desk, window, 2.0);
     rt.on_key = Some(Desk::key);
     poll(&mut rt);
     settle_springs(&mut rt);
     outbound(&client);
-    (client, rt)
+    ((client, rt), request)
 }
 
 /// One poll at the fixture's clock, then a frame.

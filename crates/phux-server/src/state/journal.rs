@@ -350,8 +350,14 @@ fn event_body_bytes(event: &AgentEvent) -> usize {
             id,
             question,
             suggestions,
+            resource,
             ..
-        } => id.len() + question.len() + suggestions.iter().map(|s| s.len() + 4).sum::<usize>(),
+        } => {
+            id.len()
+                + question.len()
+                + suggestions.iter().map(|s| s.len() + 4).sum::<usize>()
+                + resource_id_bytes(resource.as_ref())
+        }
         AgentEvent::Unknown { body, .. } => body.len(),
         AgentEvent::NativeAgentResult {
             agent_session_id,

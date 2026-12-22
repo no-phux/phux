@@ -109,7 +109,7 @@ pub struct Connection {
     /// The shown group's slot tabs, as this window shows them.
     pub slots: Vec<phux_client_core::layout::Slot>,
     /// The tab this window chose in each slot: which tab shows is its own.
-    pub(super) slot_choice: Vec<ResourceId>,
+    pub(super) slot_choice: super::layout::slots::SlotChoice,
     /// The last proposed cells and device-pixel cell size per terminal.
     pub(super) fitted: HashMap<ResourceId, Fitted>,
     /// The active session's split tree, or the focused pane alone.

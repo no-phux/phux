@@ -15,19 +15,20 @@ use crate::launch::Resolved;
 use crate::test_support::drive::poll_at;
 use crate::test_support::{assert_no_typing, sent_without_typing};
 
+mod first_size;
 mod motion;
 mod returning;
 mod shutdown;
 mod tab;
 mod typing;
 
-fn terminal() -> ResourceId {
+pub(super) fn terminal() -> ResourceId {
     ResourceId::local(1)
 }
 
 use crate::wire_fixture::{answer, attached, bootstrap, outbound as sent};
 
-fn snapshot() -> SessionSnapshot {
+pub(super) fn snapshot() -> SessionSnapshot {
     let (session, window) = (SessionId::new(1), WindowId::new(1));
     let shell = WindowInfo::new(window, session, "shell").with_active_resource(Some(terminal()));
     SessionSnapshot::new(session, window, terminal())

@@ -30,11 +30,7 @@ pub(crate) struct SpawnArgs {
     pub(crate) target: Option<String>,
 
     /// Open a new tab in this existing local session.
-    #[usage(
-        long,
-        value_name = "NAME",
-        conflicts("--target", "--satellite", "--retain")
-    )]
+    #[usage(long, value_name = "NAME", conflicts("--target", "--satellite"))]
     pub(crate) session: Option<String>,
 
     /// Placement axis: `horizontal` stacks the panes, `vertical`
@@ -59,7 +55,8 @@ pub(crate) struct SpawnArgs {
 
     /// Keep the pane inspectable after its process exits, for this long
     /// (a bare number is seconds; bare `--retain`: the server's default),
-    /// through `phux resource show` and `wait`. Unplaced spawn only.
+    /// through `phux resource show` and `wait`. Placed: no DURATION; it keeps
+    /// only its exit record.
     #[usage(long, value_name = "DURATION", num_args = 0..=1, default_missing = "0")]
     pub(crate) retain: Option<
         crate::commands::duration::DurationArg<
@@ -82,8 +79,8 @@ pub(crate) struct SpawnArgs {
 
     /// Run an application in the new pane instead of a command, mirrored
     /// into documents under the pane and quit when the pane is killed (as
-    /// `phux agent app run NAME`).
-    #[usage(long, value_name = "NAME", conflicts("--satellite"))]
+    /// `phux agent app run NAME`). With `--satellite`, on that machine.
+    #[usage(long, value_name = "NAME")]
     pub(crate) app: Option<String>,
 
     /// With `--app`, launch that browser on URL (default `about:blank`) with

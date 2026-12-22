@@ -43,6 +43,8 @@ pub(super) struct Open {
     brighten: Option<(ResourceId, f64)>,
     /// The terminal on its way whose stage size was sent ahead of it.
     sent: Option<ResourceId>,
+    /// The first home choice already waited a frame for the stage.
+    waited: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -199,6 +201,64 @@ impl Desk {
         client.with_control(|control| control.set_attach_size(terminal, attach_size(size, cell)));
     }
 
+    /// About to select `session` on a phone: the pane it will open there
+    /// (`first`, else the one asked for or on screen when it is there, else
+    /// the one [`Self::target`] picks) is hinted, so the session's `ATTACH`
+    /// brings its first screen at the stage's size.
+    pub(in crate::desk) fn hint_session_pane(
+        &self,
+        session: Option<u32>,
+        first: Option<&ResourceId>,
+    ) {
+        let (Some(topology), Some(session)) = (self.connection.topology.as_ref(), session) else {
+            return;
+        };
+        let there = |id: &&ResourceId| {
+            topology
+                .pane(id)
+                .is_some_and(|pane| pane.session_id == session)
+        };
+        let asked = self.connection.wanted.as_ref().map(|(id, _)| id);
+        let pane = [first, asked, self.shown_resource()]
+            .into_iter()
+            .flatten()
+            .find(there)
+            .cloned()
+            .or_else(|| {
+                crate::desk::sessions::default_pane(topology, session, |id| {
+                    self.recently_closed(id)
+                })
+            });
+        if let Some(pane) = pane {
+            self.hint_phone_attach_size(&pane);
+        }
+    }
+
+    /// A phone that has not measured its stage yet (it lays it out only once
+    /// the inventory is in) holds the first home choice for one frame, so
+    /// [`Self::hint_session_pane`] has a size to send with the attach, where
+    /// the server takes one (`ATTACH_SIZE`). Once; true while it holds.
+    pub(in crate::desk) fn phone_awaits_stage(&mut self, client: &Client) -> bool {
+        let Some(phone) = self.phone.as_mut() else {
+            return false;
+        };
+        if phone.stage.iter().any(|side| *side > 0.0) || phone.open.waited {
+            return false;
+        }
+        let sized = client.server().is_some_and(|server| {
+            (server.features_ext2).contains(phux_protocol::caps::ServerFeatureExt2::AttachSize)
+        });
+        if !sized {
+            return false;
+        }
+        phone.open.waited = true;
+        // on_layout measures it after this poll: poll again then.
+        if let Some(waker) = &self.waker {
+            waker();
+        }
+        true
+    }
+
     /// `terminal`'s size filling the phone's stage, and the cell size;
     /// `None` off a phone, before the stage is laid out, or for a document.
     fn stage_fit(&self, terminal: &ResourceId) -> Option<Fitted> {
@@ -242,8 +302,9 @@ impl Desk {
         let ahead = (self.phone.as_mut())
             .and_then(|phone| phone.open.sent.take_if(|sent| sent == terminal))
             .is_some();
-        if !ahead && self.connection.fitted.get(terminal).map(|(size, _)| *size) != Some(live) {
-            self.connection.fitted.remove(terminal);
+        self.note_use();
+        if !ahead {
+            self.forget_lost_fit(terminal, live);
         }
         // The focused pane fills the stage: its area before any layout of
         // the pane says so.
@@ -296,11 +357,6 @@ impl Desk {
             phone.open.brighten = brighten;
         }
         true
-    }
-
-    fn live_grid(&self, client: &Client, terminal: &ResourceId) -> Option<(u16, u16)> {
-        let frame = client.acquire_view(self.view_of(terminal)?)?;
-        Some((frame.cols, frame.rows))
     }
 
     /// Whether `terminal`'s grid of `size` waits off screen: its pane just

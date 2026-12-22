@@ -128,6 +128,16 @@ pub(super) const ROWS: &[SettingSpec] = &[
         applies: Applies::NextAttach,
     },
     SettingSpec {
+        key: "labs.opencode-auto-view",
+        section: SettingSection::Labs,
+        kind: SettingKind::OptionalBool,
+        summary: "Switch a shown terminal to OpenCode's timeline when it starts there",
+        detail: "The app switches only the terminal on screen when OpenCode starts there; choosing \
+                 Terminal stays on the shell, and background terminals never steal focus. Unset and \
+                 false leave the terminal in front. Requires labs.opencode-timeline.",
+        applies: Applies::NextAttach,
+    },
+    SettingSpec {
         key: "labs.plugin-ui",
         section: SettingSection::Labs,
         kind: SettingKind::OptionalBool,

@@ -9,6 +9,8 @@ use phux_agent_session::agent_record::AgentRecordJson;
 use phux_agent_session::asked::AskedPayload;
 use phux_terminal::agent_detect::{AgentDetectEvent, AgentReport, DetectedState};
 
+mod hosted;
+
 fn report_of(kind: &str, state: DetectedState) -> AgentDetectEvent {
     AgentDetectEvent::State(AgentReport {
         kind: kind.to_owned(),
@@ -337,6 +339,7 @@ async fn an_ask_sentinel_lands_in_the_ledger_the_hook_shares() {
             question: "Deploy to prod?".to_owned(),
             suggestions: vec!["Yes".to_owned(), "No".to_owned()],
             elapsed_seconds: None,
+            resource: None,
         };
         drain(
             &state,
@@ -372,6 +375,7 @@ async fn the_icon_rides_the_occupant_record() {
                 line_mode: false,
                 icon: None,
                 host: false,
+                group: 0,
             })
         };
         let record = || {
@@ -440,45 +444,6 @@ async fn port_samples_become_the_ports_record() {
         assert_eq!(record(), Some(serde_json::json!({"ports": []})));
         send(AgentDetectEvent::Ports(None)).await;
         assert_eq!(record(), None, "no answer withdraws the list");
-    })
-    .await;
-}
-
-/// An agent phux has no manifest for runs under a shell or interpreter
-/// (`sh phux-agent-wrap.sh --name fox -- mybot`): the pane is named after
-/// the name it declared, not `sh`. The pane's own program keeps its name,
-/// and the detector's manifest name is no declaration.
-#[tokio::test(flavor = "current_thread")]
-async fn a_hosted_agent_is_named_after_its_declared_name() {
-    use phux_protocol::wire::frame::RESOURCE_PANE_OCCUPANT_KEY;
-    use phux_terminal_api::agent_detect::PaneOccupant;
-    let occupant = |fg: &str, host: bool| {
-        AgentDetectEvent::Occupant(PaneOccupant {
-            foreground: fg.to_owned(),
-            is_pane_shell: false,
-            background: false,
-            password: false,
-            line_mode: false,
-            icon: None,
-            host,
-        })
-    };
-    let foreground = async |declared: Option<&[u8]>, event| {
-        let (state, terminal) = pane(declared);
-        drain(&state, &terminal, vec![event]).await;
-        let scope = Scope::Resource(terminal);
-        let record = state.with(|s| s.metadata().get(&scope, RESOURCE_PANE_OCCUPANT_KEY));
-        let record: serde_json::Value =
-            serde_json::from_slice(&record.unwrap_or_default()).unwrap_or_default();
-        record["foreground"].as_str().unwrap_or_default().to_owned()
-    };
-    local(async {
-        let fox = Some(br#"{"name":"fox"}"#.as_slice());
-        assert_eq!(foreground(fox, occupant("sh", true)).await, "fox");
-        assert_eq!(foreground(None, occupant("sh", true)).await, "sh");
-        assert_eq!(foreground(fox, occupant("vim", false)).await, "vim");
-        let path = Some(br#"{"name":"a/b"}"#.as_slice());
-        assert_eq!(foreground(path, occupant("sh", true)).await, "sh");
     })
     .await;
 }

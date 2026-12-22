@@ -28,7 +28,10 @@ pub(super) fn footer(
     p: &Look,
 ) -> El {
     let large_text = p.large_text();
-    let (label, title) = if starter.is_some() {
+    let pending = desk.session_creation_pending();
+    let (label, title) = if pending {
+        ("Opening new session".to_owned(), "Opening…")
+    } else if starter.is_some() {
         ("New session".to_owned(), "Terminal")
     } else if name.is_empty() {
         ("New session".to_owned(), "New session")
@@ -40,7 +43,8 @@ pub(super) fn footer(
         label,
         title,
         // Nothing can run it until a connection can.
-        enabled: desk.connection.client.is_some(),
+        enabled: desk.connection.client.is_some()
+            && !desk.phone_action_blocked(crate::keys::Shortcut::NewSession),
     };
     let terminal = button(desk, &dock, p, |d, _| {
         d.phone_create_session();

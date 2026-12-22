@@ -177,16 +177,15 @@ impl App {
         // working. Painted before the kernel is failed.
         self.paint_badges();
         let pane_pending = self.session.pane_pending();
-        self.session.stop_input_delivery(
-            self.reconnect.borrow().is_some() && !self.session.is_version_refused(),
-        );
+        self.session
+            .stop_input_delivery(self.reconnect.borrow().is_some() && !self.session.is_refused());
         self.publish_input_reports();
         self.session.fail_protocol(message);
         if pane_pending && !self.session.pane_pending() {
             self.publish_panes();
         }
         super::approvals::retain_uncertainty(&self.canvas, self.session.approval_status());
-        let refused = self.session.is_version_refused();
+        let refused = self.session.is_refused();
         if refused {
             mark_incompatible(&self.canvas, message);
         } else {
@@ -317,6 +316,31 @@ pub(super) fn publish_input_report(
     if report.disposition != ReplayDisposition::Delivered {
         web_sys::console::warn_1(&JsValue::from_str(&notice));
     }
+}
+
+/// A view-only connection (a share link): mark the canvas and show a
+/// "Viewing" badge beside it, once. Input and resize are already withheld.
+pub(super) fn show_view_only(canvas: &HtmlCanvasElement, view_only: bool) {
+    const ID: &str = "phux-viewing";
+    if !view_only {
+        return;
+    }
+    let _ = canvas.set_attribute("data-phux-view-only", "true");
+    let Some(document) = canvas.owner_document() else {
+        return;
+    };
+    if document.get_element_by_id(ID).is_some() {
+        return;
+    }
+    let badge = document.create_element("span").ok().and_then(|badge| {
+        badge.set_id(ID);
+        badge.set_class_name("phux-agent-badge");
+        badge.set_attribute("data-tone", "idle").ok()?;
+        badge.set_attribute("role", "status").ok()?;
+        badge.set_text_content(Some("Viewing"));
+        canvas.parent_element()?.append_child(&badge).ok()
+    });
+    drop(badge);
 }
 
 pub(super) fn show_input_notice(canvas: &HtmlCanvasElement, notice: &str) {

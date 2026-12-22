@@ -64,8 +64,9 @@ server.
 phux doesn't watch the file: run `phux config reload` or `reload-config`. A
 file failing validation sends nothing. A client that can't reload keeps its
 settings and shows a toast; a server refusal keeps them and exits nonzero
-with the reason. On older servers, "reload signalled" confirms only that the
-request was sent.
+with the reason. An applied reload names the top-level sections that changed
+since the server last loaded the file. On older servers, "reload signalled"
+confirms only that the request was sent.
 
 | Settings | Take effect |
 | --- | --- |

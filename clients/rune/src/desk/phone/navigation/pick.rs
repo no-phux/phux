@@ -28,6 +28,8 @@ impl Desk {
     /// switcher's Open): its size goes out behind it, and the page stays
     /// up a moment for it, then goes onto it or onto its stand-in.
     pub(in crate::desk::phone) fn hold_page_for_switch(&mut self) {
+        // A visually dismissed native menu may still have an answer in flight.
+        self.close_phone_menu();
         // Its size goes out right behind its subscription.
         if let Some(client) = self.connection.client.clone() {
             self.fit_wanted_pane(&client);
@@ -37,9 +39,9 @@ impl Desk {
             return;
         }
         let clock = self.clock;
-        // On a cold open there is no old terminal behind Sessions to hold it
-        // over: go straight onto the session's stand-in on the tap itself.
-        if self.connection.shown.is_none()
+        // With no visible grid, go straight to the new cover. An older
+        // cover's deadline must never time out this pick.
+        if (self.connection.shown.is_none() || self.switch_covers())
             && let Some(covered) = self.covering(clock)
         {
             if let Some(phone) = &mut self.phone {
@@ -86,18 +88,29 @@ impl Desk {
             ));
             return false;
         }
-        // A pane already there is shown as it is, held on its ground
-        // until its size comes back: no stand-in flashes before it.
-        let covered = if pending { self.covering(clock) } else { None };
-        if let Some(phone) = &mut self.phone {
-            phone.swipe.switch.picked = None;
-            phone.swipe.switch.covered = covered;
-        }
+        self.finish_pick_hold();
         if self.phone_page().is_some() {
             self.close_picked_page();
         }
         tx.animated();
         true
+    }
+
+    /// A newer action owns the page. Retire the delayed dismissal while
+    /// still shielding the old grid until the requested pane arrives.
+    pub(super) fn finish_pick_hold(&mut self) {
+        let Some(phone) = &mut self.phone else { return };
+        if phone.swipe.switch.picked.take().is_none() {
+            return;
+        }
+        let covered = if self.switch_pending() {
+            self.covering(self.clock)
+        } else {
+            None
+        };
+        if let Some(phone) = &mut self.phone {
+            phone.swipe.switch.covered = covered;
+        }
     }
 
     /// Let a held pick's moment pass now, as the poll would once it had.
@@ -115,6 +128,15 @@ impl Desk {
     }
 
     pub fn phone_create_session(&mut self) {
+        // A queued second tap can arrive after the dock was dismissed.
+        // Preserve both the first request's deadline and any newer search.
+        if self.session_creation_pending() {
+            self.say(crate::desk::NoticeKind::Info, "Opening your new session…");
+            return;
+        }
+        if self.phone_action_blocked(crate::keys::Shortcut::NewSession) {
+            return;
+        }
         let name = self
             .phone
             .as_ref()

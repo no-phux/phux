@@ -11,6 +11,42 @@ use serde_json::Value;
 /// Keepers these tests start exit this soon after their last request.
 const KEEPER_IDLE_SECS: &str = "3";
 
+#[cfg(feature = "decision-inbox")]
+#[test]
+fn decision_cli_and_rpc_share_the_keeper() -> Result<(), Box<dyn std::error::Error>> {
+    use std::io::Write as _;
+    use std::process::Stdio;
+    let xdg = common::XdgDirs::fresh("decision-cli");
+    let input = serde_json::json!({"source":"review","source_revision":1,"title":"Review",
+        "payload":{"kind":"choice","choices":["left","right"]},"urgency":4,
+        "provenance":{"host":"local"}});
+    let put = mission_command(&xdg)
+        .env("PHUX_AGENT_ADDRESS", "producer")
+        .args(["decision", "put", &input.to_string(), "--json"])
+        .output()?;
+    assert_success("decision put", &put);
+    let created: Value = serde_json::from_slice(&put.stdout)?;
+    let id = &created["item"]["id"];
+    let request = serde_json::json!({"jsonrpc":"2.0","id":1,"method":"decision.act",
+        "params":{"action":"choose","id":id,"value":"left","expected_revision":1,"request_id":"pick"}});
+    let mut rpc = mission_command(&xdg)
+        .env("PHUX_AGENT_ADDRESS", "reviewer")
+        .args(["decision", "rpc"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    writeln!(rpc.stdin.take().ok_or("missing rpc input")?, "{request}")?;
+    let response = rpc.wait_with_output()?;
+    assert_success("decision rpc", &response);
+    let result: Value = serde_json::from_slice(&response.stdout)?;
+    assert_eq!(result["result"]["item"]["state"], "resolved");
+    let (stdout, _) = expect_exit(&xdg, &["decision", "list", "--json"], 0);
+    let list: Value = serde_json::from_str(&stdout)?;
+    assert_eq!(list["items"][0], result["result"]["item"]);
+    Ok(())
+}
+
 #[test]
 fn human_structural_edits_print_the_new_revision() {
     let xdg = common::XdgDirs::fresh("mission-human-edit");

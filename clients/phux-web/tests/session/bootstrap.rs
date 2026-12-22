@@ -10,7 +10,7 @@ async fn raw_transcript_waits_for_dual_and_global_ready_without_ack() {
 
     let hello = session.on_frame(synth_hello());
     assert!(hello.fatal.is_none());
-    assert_eq!(hello.send.len(), 2);
+    assert_eq!(hello.send.len(), 3);
     let attach = decode_one(&attach_after_state(&mut session, &hello));
     assert!(matches!(attach, FrameKind::Attach { attach_id: 1, .. }));
 

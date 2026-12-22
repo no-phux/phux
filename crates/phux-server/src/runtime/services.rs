@@ -115,13 +115,22 @@ pub(in crate::runtime) fn spawn_shutdown_folder<F>(
 /// Everything the config-reload doorbell re-reads: `[[satellites]]`,
 /// uplinks, plugins, and standing mirrors/producers. `Err` is why the
 /// satellites or uplinks kept running as they were; plugins and mirrors
-/// reconcile later and report on their own.
-pub(in crate::runtime) fn reload_config(state: &SharedState) -> Result<(), String> {
+/// reconcile later and report on their own. `Ok` names the top-level
+/// sections that changed since the last applied config, `None` when the
+/// server cannot say.
+pub(in crate::runtime) fn reload_config(
+    state: &SharedState,
+) -> Result<Option<Vec<String>>, String> {
+    let reread = state.with_mut(|s| s.config_sections_mut().clone()).reread();
     let satellites = crate::hub::reload_satellites(state);
     let uplinks = crate::uplink::reload_uplinks(state);
     crate::plugin_startup::request_reload(state);
     state.request_standing_reload();
-    satellites.and(uplinks)
+    satellites.and(uplinks)?;
+    Ok(reread.map(|(changed, next)| {
+        state.with_mut(|s| s.config_sections_mut().commit(next));
+        changed
+    }))
 }
 
 /// Treat SIGHUP as a config reload, never an exit: the default disposition
@@ -356,6 +365,7 @@ pub(in crate::runtime) async fn spawn_iroh_listener(
     let incoming = match crate::transport::iroh::IrohIncoming::bind(
         secret,
         listen.discovery,
+        &listen.relays,
         listen.bind,
         std::sync::Arc::clone(tokens),
         inner,

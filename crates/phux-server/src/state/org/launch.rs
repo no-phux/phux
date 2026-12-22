@@ -3,6 +3,18 @@ use crate::runtime::apps::terminal;
 use crate::state::{ActivationToken, SharedState};
 use tokio_util::sync::CancellationToken;
 
+/// The grid `spec`'s creator asked for, for the Terminal's first start
+/// only. It is the size of the window that made it; a relaunch or a restore
+/// runs long after that window may be gone, so a later activation falls
+/// back to the host's own choice.
+fn first_start_size(
+    spec: &phux_core::TerminalLaunch,
+    activation: phux_core::ActivationId,
+) -> Option<(u16, u16)> {
+    spec.size
+        .filter(|_| activation == phux_core::ActivationId::FIRST)
+}
+
 pub(crate) fn execute_terminal(
     state: &SharedState,
     resource: phux_core::ids::ResourceId,
@@ -26,9 +38,9 @@ pub(crate) fn execute_terminal(
         let dims = s
             .registry()
             .session_of(resource)
-            .map_or(crate::state::HEADLESS_TERMINAL_DIMS, |session| {
-                s.spawn_dims(session)
-            });
+            .and_then(|session| s.view_spawn_dims(session))
+            .or_else(|| first_start_size(spec, activation.activation))
+            .unwrap_or(crate::state::HEADLESS_TERMINAL_DIMS);
         if let Some(pane) = s.registry_mut().terminal_mut(resource) {
             pane.dims = dims;
         }
@@ -54,4 +66,27 @@ pub(crate) fn execute_terminal(
     )
     .map(|_| ())
     .map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::first_start_size;
+
+    #[test]
+    fn the_creators_size_seeds_only_the_first_start() {
+        let sized = phux_core::TerminalLaunch {
+            size: Some((213, 57)),
+            ..phux_core::TerminalLaunch::default()
+        };
+        let first = phux_core::ActivationId::FIRST;
+        assert_eq!(first_start_size(&sized, first), Some((213, 57)));
+        let relaunch = first.next();
+        assert_eq!(
+            first_start_size(&sized, relaunch),
+            None,
+            "a relaunch does not start at a window long gone"
+        );
+        let plain = phux_core::TerminalLaunch::default();
+        assert_eq!(first_start_size(&plain, first), None);
+    }
 }

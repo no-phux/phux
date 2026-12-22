@@ -1,0 +1,39 @@
+
+  /p/tmp/grok-fixture                                                                         23k / 256k │ [Dashboard]
+
+     Hooks loaded with 1 error. See /hooks or grok inspect.
+
+
+     ❯ Use your shell tool to run: rm probe.txt  then reply with just the word ok.                           5:14 PM
+
+
+     ◆ Thought for 2.7s
+
+     I'll remove probe.txt and then reply with ok.                                                           5:14 PM
+
+     ◆ Running remove probe.txt as requested
+
+
+
+
+
+
+
+
+
+
+   ◆ Remove probe.txt as requested… 19s                                                           25s ⇣23.2k [↓][stop]
+
+  ┃
+  ┃  ›  Remove probe.txt as requested
+  ┃  │ rm probe.txt
+  ┃  e edit pattern
+  ┃
+  ┃  1 (○) Always allow: rm probe.txt
+  ┃  3 (●) Yes, proceed
+  ┃  4 (○) No, reject (type to add feedback)
+  ┃  5 (○) Never allow: rm probe.txt
+  ┃    (○) Yes, and don't ask again for anything (always-approve mode)
+  ┃
+
+  1/5:select  │  Tab:next option  │  e:edit pattern  │  Ctrl+c:cancel  │  Esc:scrollback

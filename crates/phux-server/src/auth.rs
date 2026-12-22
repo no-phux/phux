@@ -15,12 +15,14 @@ use subtle::ConstantTimeEq;
 mod credential;
 mod lifecycle;
 mod reloading;
+mod share_link;
 mod store;
 mod tailnet_owner;
 
 pub use self::credential::*;
 pub use self::lifecycle::*;
 pub use self::reloading::*;
+pub use self::share_link::*;
 pub use self::store::*;
 pub(crate) use self::tailnet_owner::admit as admit_tailnet_owner;
 pub(crate) use self::tailnet_owner::is_tailnet_owner;

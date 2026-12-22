@@ -11,7 +11,9 @@ use crate::print_banner;
 
 mod config;
 pub(super) use config::build_server_config;
+mod listeners;
 mod machine_policy;
+use listeners::with_network_listeners;
 
 /// The fatal message for a config that exists but fails to load, shared by
 /// stderr and the server log.
@@ -187,26 +189,6 @@ fn listener_summary(
     extra
 }
 
-/// Attach the optional network listeners the flags asked for, and the iroh
-/// endpoint when `[iroh] enabled`.
-fn with_network_listeners(
-    mut server: ServerRuntime,
-    listen: Option<std::net::SocketAddr>,
-    quic: Option<std::net::SocketAddr>,
-    iroh: bool,
-) -> ServerRuntime {
-    if iroh {
-        server = server.iroh(phux_server::transport::iroh::IrohListen::public());
-    }
-    if let Some(addr) = listen {
-        server = server.listen_ws(addr);
-    }
-    if let Some(addr) = quic {
-        server = server.listen_quic(addr);
-    }
-    server
-}
-
 /// Report how the runtime stopped and map it to the process exit code.
 fn report_shutdown<E: std::fmt::Display>(result: Result<(), E>) -> ExitCode {
     match result {
@@ -279,6 +261,10 @@ pub(crate) fn run_server(
         Ok(config) => config,
         Err(code) => return code,
     };
+    // Before the machine policy edits it, so a reload diffs like for like.
+    let sections = phux_server::runtime::ConfigSections::new(&config, || {
+        config_loader::load().map_err(|err| err.to_string())
+    });
     // The administrator's policy overrides the user's config and flags.
     let policy = phux_config::machine_policy::MachinePolicy::read();
     let ([listen, quic], connect) =
@@ -301,6 +287,13 @@ pub(crate) fn run_server(
         error!("server failed: connector: {err}");
         return ExitCode::FAILURE;
     }
+    let iroh = match phux_server::transport::iroh::relay_urls(&config.iroh.relays) {
+        Ok(relays) => config.iroh.enabled.then_some(relays),
+        Err(err) => {
+            error!("server failed: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
 
     super::startup::shell_integration(config.defaults.shell_integration);
     super::startup::browser_shim(
@@ -354,7 +347,7 @@ pub(crate) fn run_server(
         ServerRuntime::new(cfg, std::sync::Arc::new(phux_terminal::TerminalEngine)),
         listen,
         quic,
-        config.iroh.enabled,
+        iroh,
     )
     .on_listening(move |listeners| {
         crate::terminal_browser::install(&socket_path);
@@ -373,7 +366,7 @@ pub(crate) fn run_server(
     if let Some(autosave) = autosave {
         server = server.autosave(autosave);
     }
-    server = with_config_reload(server, uplinks);
+    server = with_config_reload(server, uplinks).config_sections(sections);
     // Hub mode: the runtime validates the satellite registry
     // before it accepts clients.
     if hub {

@@ -14,7 +14,22 @@ pub(in crate::control) enum OutboundFrame {
     },
 }
 
+impl OutboundFrame {
+    const fn bytes_len(&self) -> usize {
+        match self {
+            Self::Ordinary(bytes) | Self::Private { bytes, .. } => bytes.len(),
+            Self::Typed(typed) => typed.bytes_len(),
+        }
+    }
+}
+
 impl ControlPlane {
+    /// Bytes currently queued for the wire without draining any of them.
+    #[must_use]
+    pub(crate) fn outbound_bytes(&self) -> usize {
+        self.outbound.iter().map(OutboundFrame::bytes_len).sum()
+    }
+
     /// Every still-admitted encoded frame, in send order. Private destinations
     /// are revalidated here, under the control lock, before bytes leave the plane.
     pub fn take_outbound(&mut self) -> Vec<Vec<u8>> {

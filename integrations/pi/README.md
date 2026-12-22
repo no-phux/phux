@@ -21,7 +21,7 @@ each pane) to know its own pane.
 Use `/phux` to pick a pane, `/phux-status` to check it and `/phux-attach`
 to print the command that opens it in your terminal.
 
-`phux_list` shows all resources. Use terminal tools for shells and document
+`phux_ls` shows all resources. Use terminal tools for shells and document
 tools for trees and images. `wrong_resource_kind` names the tool to use.
 
 At each user turn it appends a short fleet context (panes and their agents)

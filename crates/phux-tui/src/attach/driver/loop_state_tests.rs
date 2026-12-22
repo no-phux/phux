@@ -14,6 +14,8 @@ use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot, Wind
 #[path = "loop_state_tests/agent_streams.rs"]
 mod agent_streams;
 
+#[path = "loop_state_tests/attach_sizing.rs"]
+mod attach_sizing;
 #[path = "loop_state_tests/extensions.rs"]
 mod extensions;
 #[path = "loop_state_tests/geometry_identity.rs"]

@@ -19,6 +19,9 @@ path = "src/main.rs"
 # Integration tests still build it and receive `CARGO_BIN_EXE_phux`.
 test = false
 
+[features]
+decision-inbox = ["phux-work/decision-inbox", "phux-lua/decision-inbox", "phux-tui/decision-inbox"]
+
 [dependencies]
 # Offline fleet attestations use dedicated keys, never terminal credentials.
 ed25519-dalek = "3"

@@ -32,7 +32,8 @@ device, configure [remote access](./remote.md).
 ## Sessions, tabs, and panes
 
 - A **pane** is one terminal: a program and its screen. It closes when its
-  program exits, unless `[defaults] retain-on-exit = true`.
+  program exits, unless `[defaults] retain-on-exit = true`: then it stays in
+  its layout with its last screen, and Rune closes it on Return or a click.
 - A **tab** holds panes, split side by side or stacked. `api:0` selects
   tab 0 in `api`. The action `new-tab` also accepts the tmux spelling
   `new-window`.

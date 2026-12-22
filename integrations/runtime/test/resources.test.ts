@@ -91,4 +91,7 @@ test("tree and surface documents keep the CLI's facts", () => {
   }), { schema_version: 1, seq: 1, bytes: 70, format: "png", width: 1, height: 1, content_type: null, out: "/tmp/frame" });
   assert.equal(parseSurfaceFacts({ schema_version: 1, seq: 0, bytes: 0, format: null, width: null, height: null }).out, null);
   assert.throws(() => parseSurfaceFacts({ schema_version: 1, seq: 1, bytes: 2, format: "gif", width: 1, height: 1 }), /\$\.format/);
+  // A version past 1 is a breaking change; refuse it rather than misread it.
+  assert.throws(() => parseTreeDocument({ schema_version: 2, seq: 0, document: null }), /\$\.schema_version/);
+  assert.throws(() => parseSurfaceFacts({ schema_version: 2, seq: 0, bytes: 0, format: null, width: null, height: null }), /\$\.schema_version/);
 });

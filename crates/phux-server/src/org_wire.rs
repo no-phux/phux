@@ -245,7 +245,8 @@ pub fn launch(spec: &phux_core::LaunchSpec) -> frame::LaunchSpec {
         phux_core::LaunchSpec::Terminal(t) => frame::LaunchSpec::new(t.argv.clone())
             .with_cwd(t.cwd.as_ref().map(|p| p.to_string_lossy().into_owned()))
             .with_env(t.env.clone())
-            .with_restore(t.restore.clone()),
+            .with_restore(t.restore.clone())
+            .with_size(t.size),
         phux_core::LaunchSpec::Process(p) => frame::LaunchSpec::new(p.argv.clone())
             .with_cwd(p.cwd.as_ref().map(|p| p.to_string_lossy().into_owned()))
             .with_env(p.env.clone()),
@@ -253,6 +254,18 @@ pub fn launch(spec: &phux_core::LaunchSpec) -> frame::LaunchSpec {
             .with_restore(a.native_id.as_ref().map(|id| id.as_bytes().to_vec())),
         _ => frame::LaunchSpec::default(),
     }
+}
+
+/// The most columns or rows a launch's start size may ask for: the largest
+/// grid a window fits a pane to. The size is stored with the launch record,
+/// so one a client made up never reaches the journal or the engine.
+pub(crate) const START_SIZE_MAX: u16 = 500;
+
+/// A wire start size as the host keeps it: none when either side is zero,
+/// and no side above [`START_SIZE_MAX`].
+fn start_size(size: Option<(u16, u16)>) -> Option<(u16, u16)> {
+    let (cols, rows) = size.filter(|&(cols, rows)| cols > 0 && rows > 0)?;
+    Some((cols.min(START_SIZE_MAX), rows.min(START_SIZE_MAX)))
 }
 
 /// A wire launch spec for `kind` in core, `None` for a kind no launch spec
@@ -277,6 +290,7 @@ pub(crate) fn core_launch(
                 pane_id: None,
                 parent: None,
                 program_resume: None,
+                size: start_size(spec.size),
             }))
         }
         phux_core::ResourceKind::Process => {

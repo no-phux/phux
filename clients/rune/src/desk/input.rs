@@ -23,13 +23,14 @@ mod waiting;
 mod window_keys;
 pub(super) use list_nav::list_nav;
 pub(super) use modal::Modal;
-pub(super) use waiting::Waiting;
 #[cfg(test)]
 pub(super) use waiting::tests::{replace, resize};
+pub(super) use waiting::{Waiting, redialing};
 
 /// What the window says while keys can't reach the terminal; the next key
 /// that does takes it back.
 pub(super) const INPUT_PAUSED: &str = "Not connected; input isn't reaching the pane.";
+const PASTE_OFFLINE: &str = "Not connected; nothing was pasted.";
 /// What the phone says to keys typed while a switch stands in for the
 /// terminal on its way: the one under it is not where they were meant.
 pub(crate) const INPUT_OPENING: &str = "Still opening; input isn't reaching a pane yet.";
@@ -406,12 +407,9 @@ impl Desk {
         if text.is_empty() {
             return;
         }
-        let Some(client) = &self.connection.client else {
+        let Some(bracketed) = self.paste_bracketing(terminal) else {
             return;
         };
-        let bracketed = client
-            .engine()
-            .is_some_and(|engine| engine.bracketed_paste(terminal).unwrap_or(false));
         if paste_needs_confirmation(bracketed, text) {
             self.pending = Some(Pending::Paste(terminal.clone(), text.to_owned()));
             return;
@@ -443,15 +441,18 @@ impl Desk {
         text: &str,
     ) -> Result<(), &'static str> {
         use phux_client_core::input_replay::InputSubmission;
-        const OFFLINE: &str = "Not connected; nothing was pasted.";
         if self.is_document(terminal) {
-            return Err(OFFLINE);
+            return Err(PASTE_OFFLINE);
         }
         let Some(client) = self.connection.client.clone() else {
-            return Err(OFFLINE);
+            return Err(PASTE_OFFLINE);
         };
-        match client.apply_user_paste_in_epoch(terminal, text, Some(self.connection.view_epoch)) {
-            InputSubmission::NotQueued => return Err(OFFLINE),
+        let epoch = self.connection.view_epoch;
+        if let Some(wait) = self.waiting_on(terminal) {
+            return wait.push_paste(&client, text, epoch);
+        }
+        match client.apply_user_paste_in_epoch(terminal, text, Some(epoch)) {
+            InputSubmission::NotQueued => return Err(PASTE_OFFLINE),
             InputSubmission::Refused { .. } => {
                 return Err("Paste refused; nothing was written.");
             }

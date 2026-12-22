@@ -195,22 +195,25 @@ pub(crate) fn output_schemas() -> Value {
 /// The core pane tools' schemas.
 fn core_schemas(schemas: &mut Map<String, Value>, resource_id: &Value) {
     use crate::tools::document as core;
-    use phux_client::{detach, run, session, session_list, snapshot, upload};
+    use phux_client::{detach, run, send_keys, session, session_list, snapshot, upload};
     for (name, schema) in [
         ("phux_ls", typed::<session_list::SessionListJson>()),
         ("phux_snapshot", typed::<snapshot::ScreenState>()),
         ("phux_upload", typed::<upload::UploadDocument<'static>>()),
         ("phux_run", typed::<run::RunDocument<'static>>()),
         ("phux_wait", typed::<core::WaitDocument>()),
-        ("phux_kill", typed::<core::KillDocument>()),
+        (
+            "phux_kill",
+            typed::<phux_client::kill::KillDocument<'static, bool>>(),
+        ),
         ("phux_detach", typed::<detach::DetachDocument>()),
         ("phux_watch", typed::<core::WatchDocument>()),
     ] {
         schemas.insert(name.into(), schema);
     }
     for (name, mut schema) in [
-        ("phux_send_keys", typed::<core::SentDocument>()),
-        ("phux_paste", typed::<core::PastedDocument>()),
+        ("phux_send_keys", typed::<send_keys::SentDocument>()),
+        ("phux_paste", typed::<send_keys::PastedDocument>()),
         ("phux_new", typed::<session::NewSessionDocument<'static>>()),
         (
             "phux_ask",

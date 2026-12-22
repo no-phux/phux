@@ -128,6 +128,7 @@ pub(crate) fn open(mut desk: State) -> State {
         text: QUESTION.to_owned(),
         suggestions: ANSWERS.map(str::to_owned).to_vec(),
         waiting_seconds: Some(40),
+        resource: None,
     };
     desk.activities.apply(&asked, &[]);
     desk

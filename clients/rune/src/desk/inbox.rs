@@ -265,6 +265,7 @@ impl Desk {
         if self.demo() {
             return self.demo_answer(terminal, text);
         }
+        self.hand_back_asked_screen(terminal, question);
         let Some(client) = &self.connection.client else {
             return;
         };
@@ -531,5 +532,6 @@ fn decision_notice(outcome: &DecisionOutcome) -> Option<String> {
 
 mod dismiss;
 mod notify;
+mod tap;
 #[cfg(test)]
 mod tests;

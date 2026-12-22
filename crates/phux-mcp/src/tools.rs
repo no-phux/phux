@@ -20,7 +20,7 @@ use phux_client::contract::{Refusal, error_document, transport_refusal};
 use phux_client::detach::DetachOutcome;
 use phux_client::read::{self, Resolved, Route, Verb};
 use phux_client::selector::{self, Selector};
-use phux_client::send_keys::{QuietSend, SendFailure};
+use phux_client::send_keys::{PastedDocument, QuietSend, SendFailure, SentDocument};
 use phux_client::snapshot::{PROJECTED_DOCUMENT_MAX_BYTES, ScreenState};
 use phux_client::state::{self, StateView};
 use phux_client::wait::{Condition, DEFAULT_IDLE_DWELL, DEFAULT_POLL_INTERVAL, WaitOutcome};

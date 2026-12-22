@@ -5,28 +5,162 @@
 //! `phux attach` back into the session the window was showing. The terminal
 //! UI drives the real session; its pane lives apart, so it never draws
 //! itself. Detaching ends the session, and the window goes back where it was.
+//!
+//! The round trip is a state machine ([`State`]): the session is being made,
+//! made but not shown, shown, or being ended. The window loses its chrome
+//! only while the pane it shows is that session's. Every way out ends the
+//! session by key (`leave::Desk::end_bare`), and one this app could not end
+//! is ended the next time it connects (`reap`).
 
-use phux_client_core::layout::LayoutNode;
-use phux_client_runtime::Client;
+use std::cell::Cell;
+
 use phux_client_runtime::control::Topology;
+use phux_protocol::ids::{OperationId, ResourceId, SessionKey};
 
-use super::{Desk, NoticeKind};
+use super::Desk;
+
+mod cover;
+mod enter;
+mod leave;
+mod owner;
+mod pending;
+mod reap;
+mod settle;
+
+/// The most creates left unanswered that are remembered to be ended.
+const DOOMED_MAX: usize = 8;
+
+/// What the bare window keeps beside the round trip in flight. It lives in
+/// the scenes feature's state (`Scenes::bare`), which already follows it.
+#[derive(Debug, Default)]
+pub(crate) struct Aside {
+    /// The height of the band the chrome-less window keeps for the traffic
+    /// lights, as the last view build measured it: the window less this is
+    /// the terminal UI's pane.
+    band: Cell<f32>,
+    /// The connection whose leftover sessions were ended (`reap`): the
+    /// client's number, and its transport's.
+    reaped: Option<(u64, u64)>,
+    /// When, on the app clock, to look for leftovers again: a create went
+    /// unanswered and is by then too old to be answered (`pending`).
+    reap_at: Option<f64>,
+    /// Creates the window stopped waiting for: each one's session is ended,
+    /// by key, when its answer names it.
+    doomed: Vec<OperationId>,
+    /// Whether the last poll saw the window without its chrome.
+    chromeless: bool,
+    /// When, on the app clock, the last round trip ended.
+    home_at: Option<f64>,
+}
+
+impl Aside {
+    /// Note the band the chrome-less window would draw now.
+    pub(crate) fn measure_band(&self, band: f32) {
+        self.band.set(band);
+    }
+
+    /// Note whether the window is drawn without chrome now; what the last
+    /// poll saw, so a change builds the view again.
+    pub(crate) const fn drew(&mut self, chromeless: bool) -> bool {
+        std::mem::replace(&mut self.chromeless, chromeless)
+    }
+
+    fn doom(&mut self, operation: OperationId) {
+        if self.doomed.len() == DOOMED_MAX {
+            self.doomed.remove(0);
+        }
+        self.doomed.push(operation);
+    }
+
+    /// Whether `operation` was doomed, forgetting it.
+    fn take_doomed(&mut self, operation: OperationId) -> bool {
+        let at = self.doomed.iter().position(|doomed| *doomed == operation);
+        at.map(|at| self.doomed.remove(at)).is_some()
+    }
+}
+
+/// Seconds a create may go unanswered before the window stops waiting for
+/// it; its session is ended when the answer does come.
+const CREATE_MAX: f64 = 4.0;
+/// Seconds a session that was made may take to reach the screen.
+const LAND_MAX: f64 = 3.0;
+/// Seconds an ended session may stay listed before the window goes back
+/// anyway, and then how long it may take to show what it went back to.
+const LEAVE_MAX: f64 = 1.5;
+const RETURN_MAX: f64 = 1.5;
+
+/// The session the window was showing, to go back to: by key, so a rename
+/// made from inside the terminal UI changes nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Origin {
+    name: String,
+    key: Option<SessionKey>,
+    /// The pane the window was showing there; its tab and zoom follow it.
+    pane: Option<ResourceId>,
+}
+
+/// Where the round trip has got to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum State {
+    /// The create is submitted and unanswered. Leaving now forgets the
+    /// round trip and ends the session when its create answers (`Aside`).
+    Creating,
+    /// The session exists; the window does not show its pane yet. `listed`
+    /// once the topology has named it: one that then vanishes ended itself.
+    Landing { listed: bool },
+    /// Its pane is the one on screen, without chrome.
+    Shown,
+    /// Being ended. `chromeless` while the window still stands where the
+    /// terminal UI was; `home` when it is to go back to the origin, not
+    /// where the person has already gone.
+    Leaving { chromeless: bool, home: bool },
+}
 
 /// The bare window's session, and the one it attaches.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Bare {
     pub session: String,
-    pub(super) key: Option<phux_protocol::ids::SessionKey>,
-    origin: String,
+    pub(super) key: Option<SessionKey>,
+    origin: Origin,
+    state: State,
+    /// The app clock when `state` began.
+    since: f64,
+    /// The create this window submitted for it.
+    operation: Option<OperationId>,
+    /// The connection it was last seen on. Its key outlives a reconnect;
+    /// a create still unanswered does not.
+    epoch: u64,
+    /// Its pane, once it reached the screen: still the terminal UI's when
+    /// the topology has stopped listing its session.
+    pane: Option<ResourceId>,
 }
 
 impl Bare {
+    /// A bare window already showing `session`, attached to `origin`.
     #[cfg(test)]
     pub(crate) fn test(session: &str, origin: &str) -> Self {
         Self {
             session: session.to_owned(),
             key: None,
-            origin: origin.to_owned(),
+            origin: Origin {
+                name: origin.to_owned(),
+                key: None,
+                pane: None,
+            },
+            state: State::Shown,
+            since: 0.0,
+            operation: None,
+            epoch: 0,
+            pane: None,
+        }
+    }
+
+    /// One whose session is still being made: the window shows `origin`.
+    #[cfg(test)]
+    pub(crate) fn test_creating(session: &str, origin: &str) -> Self {
+        Self {
+            state: State::Creating,
+            ..Self::test(session, origin)
         }
     }
 }
@@ -73,13 +207,28 @@ const SCENE_PREF: &str = "bare_scene";
 
 impl Desk {
     /// Into the bare window, or back out of it, behind the chosen scene:
-    /// the window is covered, switched, and shown again. With no scene, or
-    /// where nothing would switch, it happens at once.
+    /// the window is covered, switched, and shown again. With no scene it
+    /// happens at once, and a press that switches nothing plays none: a
+    /// leave while the session is still being made only marks it to end.
     pub fn toggle_bare(&mut self) {
-        if self.features.scenes.cutting() {
+        self.toggle_bare_at(self.clock);
+    }
+
+    /// [`Self::toggle_bare`] at `clock`, the time now: a handler may run
+    /// with no poll since the window last drew, and the round trip's
+    /// deadlines are counted from when it began, not from that poll.
+    pub fn toggle_bare_at(&mut self, clock: f64) {
+        self.clock = self.clock.max(clock);
+        let state = self.bare.as_ref().map(|bare| bare.state);
+        let entering = match state {
+            None => true,
+            Some(State::Shown) => false,
+            Some(State::Creating | State::Landing { .. }) => return self.leave_bare(),
+            Some(State::Leaving { .. }) => return,
+        };
+        if self.features.scenes.cutting() || (entering && !self.can_enter_bare()) {
             return;
         }
-        let entering = self.bare.is_none();
         let scene = self.bare_scene();
         let plays = self.phone.is_none() && self.connection.client.is_some();
         if !(plays
@@ -111,131 +260,105 @@ impl Desk {
         let _ = self.prefs.set(SCENE_PREF, name);
     }
 
-    /// Whether a switch has landed: out, the window is home; in, the
-    /// terminal UI's own pane is the one shown and has a frame to draw. A
-    /// switch that was refused has landed too.
-    pub(crate) fn bare_settled(&self, entering: bool) -> bool {
-        let Some(bare) = &self.bare else { return true };
-        let (Some(client), Some(topology)) = (&self.connection.client, &self.connection.topology)
-        else {
-            return false;
-        };
-        let selected = client.selected_session();
-        let shown = topology.sessions.iter().find(|s| Some(s.id) == selected);
-        let Some(LayoutNode::Leaf(pane)) = &self.connection.layout else {
-            return false;
-        };
-        entering
-            && bare.key.is_some()
-            && shown.is_some_and(|s| s.key == bare.key)
-            && self
-                .view_of(pane)
-                .and_then(|view| client.acquire_view(view))
-                .is_some()
+    /// Whether the window is drawn without its chrome: the pane it shows is
+    /// the terminal UI's, or was a moment ago and what replaces it has not
+    /// landed. Never while the session is only being made, when the window
+    /// still shows the session it is about to leave.
+    pub(crate) const fn bare_chromeless(&self) -> bool {
+        matches!(
+            &self.bare,
+            Some(Bare {
+                state: State::Shown
+                    | State::Leaving {
+                        chromeless: true,
+                        ..
+                    },
+                ..
+            })
+        )
     }
 
-    fn enter_bare(&mut self) {
-        if self.phone.is_some() || self.connection.client.is_none() {
-            return;
-        }
-        let Some(origin) = self.selected_session_name() else {
-            return self.say(NoticeKind::Info, "Open a session first.");
-        };
-        let session = unused_name(self.connection.topology.as_ref(), "tui");
-        // Rune's CLI is only this computer's.
-        let local = self.machines.current.is_none();
-        let phux = self.launch.phux.as_ref().filter(|_| local);
-        let phux = phux.and_then(|path| path.to_str());
-        let argv = command(phux, &origin);
-        self.create_session_running(session.clone(), Some(argv));
-        if self.link.creating.is_some() {
-            self.bare = Some(Bare {
-                session,
-                origin,
-                key: None,
-            });
-        }
+    /// Whether the terminal UI's pane is the one on screen.
+    pub(crate) fn bare_shown(&self) -> bool {
+        (self.bare.as_ref()).is_some_and(|bare| bare.state == State::Shown)
     }
 
-    /// End the bare session; `settle_bare` takes the window home once it's
-    /// gone. While it is still being made there is nothing to end yet, and
-    /// forgetting it would land the window in it with its chrome.
-    fn leave_bare(&mut self) {
-        let Some(bare) = &self.bare else { return };
-        if self.connection.pending_session.as_ref() == Some(&bare.session) {
-            return;
-        }
-        let key = bare.key;
-        let (Some(client), Some(key)) = (&self.connection.client, key) else {
-            self.bare = None;
-            return;
+    /// Whether the round trip waits on something a deadline bounds, so the
+    /// window must be polled though nothing arrives.
+    pub(crate) fn bare_waiting(&self) -> bool {
+        (self.bare.as_ref()).is_some_and(|bare| bare.state != State::Shown)
+    }
+
+    /// Seconds until the round trip's next deadline, when it waits on one:
+    /// the window must be polled then though nothing arrives.
+    pub(crate) fn bare_deadline(&self) -> Option<f64> {
+        let bare = self.bare.as_ref()?;
+        let waited = self.clock - bare.since;
+        let limit = match bare.state {
+            State::Creating => CREATE_MAX,
+            State::Landing { .. } => LAND_MAX,
+            State::Shown => return None,
+            State::Leaving { .. } if waited < LEAVE_MAX => LEAVE_MAX,
+            State::Leaving { .. } => LEAVE_MAX + RETURN_MAX,
         };
-        if let Err(error) = client.with_control(|control| control.kill_session(key)) {
-            self.bare = None;
-            self.say(NoticeKind::Error, format!("Session not closed: {error}"));
+        Some(limit - waited)
+    }
+
+    /// Seconds until the bare window next needs a poll nothing else will
+    /// bring: a deadline of its round trip, or a second look for a session
+    /// an unanswered create left. None while it waits on nothing.
+    pub(crate) fn bare_wake(&self) -> Option<f64> {
+        let again = self.features.scenes.bare.reap_at.map(|at| at - self.clock);
+        // One already due runs with the next poll of an attached window.
+        let again = again.filter(|left| *left > 0.0);
+        match (self.bare_deadline(), again) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
         }
     }
 
-    /// Whether the bare window just sent the window home. It ends when its
-    /// session does, or when the user switches away from it.
-    pub(super) fn settle_bare(&mut self, client: &Client) -> bool {
-        if self.connection.pending_session.is_some() {
-            return false;
+    /// Whether `key` is a bare window's own session, this window's or one
+    /// this app made and is still ending: never the window's home, which
+    /// is where a reconnect returns.
+    pub(super) fn is_bare_session(&self, key: Option<SessionKey>) -> bool {
+        let Some(key) = key else { return false };
+        self.bare.as_ref().is_some_and(|bare| bare.key == Some(key)) || reap::ours(&key)
+    }
+
+    /// The live id of the bare session, while the topology lists it.
+    fn bare_session_id(&self) -> Option<u32> {
+        let key = self.bare.as_ref()?.key?;
+        Some(self.connection.topology.as_ref()?.session_keyed(&key)?.id)
+    }
+
+    /// Whether `terminal` is the terminal UI's own pane: the one it landed
+    /// on, or any pane of its session while the topology lists it.
+    fn is_bare_pane(&self, terminal: &ResourceId) -> bool {
+        let landed = (self.bare.as_ref()).and_then(|bare| bare.pane.as_ref());
+        if landed == Some(terminal) {
+            return true;
         }
-        let (Some(bare), Some(topology)) = (&self.bare, &self.connection.topology) else {
-            return false;
-        };
-        let selected = client.selected_session();
-        let selected = topology.sessions.iter().find(|s| Some(s.id) == selected);
-        if selected.is_some_and(|s| bare.key.is_none() || s.key == bare.key) {
-            return false;
+        let session = self.bare_session_id();
+        session.is_some()
+            && (self.connection.topology.as_ref())
+                .and_then(|topology| super::view_intent::resource_session(topology, terminal))
+                == session
+    }
+
+    /// Whether `terminal`'s size is not to be sent now. While the session
+    /// is being made the nested terminal UI is about to size the origin's
+    /// panes itself, so only its own pane is fitted; while it is being ended
+    /// a resize of its pane would have it size them all once more, and the
+    /// origin's wait until the window is back. Each state has a deadline, so
+    /// a fit is held for seconds at most.
+    pub(super) fn bare_holds_fit(&self, terminal: &ResourceId) -> bool {
+        match self.bare.as_ref().map(|bare| bare.state) {
+            Some(State::Creating | State::Landing { .. }) => !self.is_bare_pane(terminal),
+            Some(State::Leaving { .. }) => true,
+            Some(State::Shown) | None => false,
         }
-        let origin = (selected.is_none() && topology.session_named(&bare.origin).is_some())
-            .then(|| bare.origin.clone());
-        self.bare = None;
-        let Some(origin) = origin else { return false };
-        self.connection.select_named_session(client, &origin)
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_script_runs_the_named_cli_with_the_session() {
-        let dir = std::env::temp_dir().join(format!("phux-bare-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let fake = dir.join("phux");
-        std::fs::write(&fake, "#!/bin/sh\necho \"$PHUX_ALLOW_NESTED $*\"\n").unwrap();
-        std::process::Command::new("chmod")
-            .args(["+x", fake.to_str().unwrap()])
-            .status()
-            .unwrap();
-        let argv = command(fake.to_str(), "my session");
-        let out = std::process::Command::new(&argv[0])
-            .args(&argv[1..])
-            .output()
-            .unwrap();
-        std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(
-            String::from_utf8_lossy(&out.stdout),
-            "1 attach my session\n"
-        );
-    }
-
-    #[test]
-    fn names_skip_sessions_that_exist() {
-        use phux_client_runtime::control::SessionDescriptor;
-
-        let session = |id, name: &str| SessionDescriptor {
-            members: 1,
-            ..crate::test_support::server::bare_session(id, name)
-        };
-        let topology =
-            crate::desk::topology(vec![session(1, "tui"), session(2, "tui-2")], Vec::new());
-        assert_eq!(unused_name(None, "tui"), "tui");
-        assert_eq!(unused_name(Some(&topology), "tui"), "tui-3");
-        assert_eq!(unused_name(Some(&topology), "work"), "work");
-    }
-}
+mod tests;

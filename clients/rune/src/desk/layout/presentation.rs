@@ -103,7 +103,7 @@ impl Desk {
         }
     }
 
-    pub(super) fn retained_views(&self) -> Vec<ResourceId> {
+    pub(in crate::desk) fn retained_views(&self) -> Vec<ResourceId> {
         let mut wanted: Vec<ResourceId> = self.navigation_tree().map_or_default(leaves);
         for (parent, (view, _)) in &self.connection.tabs.presentations {
             if wanted.contains(view) {

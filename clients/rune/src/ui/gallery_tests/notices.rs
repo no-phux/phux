@@ -32,6 +32,7 @@ fn crowd(rt: &mut Runtime<Desk>) -> Result<String, Box<dyn std::error::Error>> {
                     .into(),
                 suggestions: vec!["Run the checks".into(), "Wait".into()],
                 waiting_seconds: None,
+                resource: None,
             },
             &[],
         );

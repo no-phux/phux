@@ -44,6 +44,9 @@ pub struct AppOpenRequest {
     pub headless: Option<bool>,
     /// Existing local pane beside which to place the app's pane.
     pub target: Option<String>,
+    /// Run the app on this satellite (a name from `phux host ls --role satellite`), whose own
+    /// panes and grants decide what can be captured.
+    pub satellite: Option<String>,
     /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
     pub socket: Option<String>,
 }

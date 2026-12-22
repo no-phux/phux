@@ -83,6 +83,7 @@ impl IrohServer {
             discovery: Discovery::Local,
             bind: Some(addr),
             secret: Some(secret_path(root)),
+            relays: Vec::new(),
         };
         let (stop, stopped) = oneshot::channel();
         let (listening, bound) = oneshot::channel();

@@ -65,8 +65,9 @@ pub(super) use super::session_io::{
 pub(super) use super::subscriptions::{PeerPresentation, PeerWatch, sync_agent_meta_subscriptions};
 pub(super) use super::terminal::{desired_mouse_capture, sync_hover_tracking, sync_mouse_capture};
 pub(super) use super::viewport::{
-    HOST_CELL_PX_FALLBACK, current_viewport_or_default, emit_bootstrap_workspace_reflow,
-    emit_moved_tiles, emit_view_reflow, host_cell_px, resize_cell_px, view_rects,
+    HOST_CELL_PX_FALLBACK, Sizing, WithheldWindows, current_viewport_or_default,
+    emit_bootstrap_workspace_reflow, emit_moved_tiles, emit_view_reflow, host_cell_px,
+    resize_cell_px, view_rects,
 };
 
 pub(super) use handover::CarriedPeers;
@@ -234,6 +235,9 @@ pub(super) struct SessionLoop {
     /// A pane's QUIC stream bound after the bootstrap reflow skipped it
     /// (it had none yet); the next outcome drain sizes every restored leaf.
     bind_reflow_owed: bool,
+    /// Windows a sizing pass withheld because the viewport could not hold
+    /// them; the next layout or viewport change sizes each in full.
+    sizing_withheld: WithheldWindows,
     /// The hosts provider's answers. The sender is kept here so
     /// the channel stays open (and the arm quiet) when no provider runs; the
     /// provider task stops once this receiver is dropped.

@@ -170,6 +170,7 @@ mod on {
     use review::snap;
 
     mod attach;
+    mod auto;
     mod discovery;
     mod e2e;
     mod fixture;

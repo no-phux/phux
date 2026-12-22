@@ -86,16 +86,19 @@ fn paste(desk: &mut State, tx: &mut Tx) -> bool {
     if !std::mem::take(&mut native.paste_requested) {
         return false;
     }
-    let attaching = native.attaching.front().map(|asked| asked.id);
+    let Some(id) = native.attaching.front().map(|asked| asked.id) else {
+        desk.say(NoticeKind::Error, "Paste expired; nothing was pasted.");
+        return true;
+    };
     tx.read_clipboard(move |desk: &mut State, content, tx| {
         let image = content.image().filter(|_| content.text().is_empty());
-        match (attaching, image) {
-            (Some(id), Some(image)) => desk.attach_from_host(id, "png", Some(image.png().to_vec())),
+        match image {
+            Some(image) => desk.attach_from_host(id, "png", Some(image.png().to_vec())),
             _ if content.text().is_empty() => {
                 desk.say(NoticeKind::Error, "Nothing here can be pasted.");
             }
             _ if content.text().len() > PASTE_LIMIT => desk.paste_too_large(),
-            _ => desk.paste_from_host(content.text()),
+            _ => desk.paste_from_rune(id, content.text()),
         }
         tx.instant();
     });

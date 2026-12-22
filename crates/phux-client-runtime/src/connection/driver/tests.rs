@@ -12,6 +12,7 @@ use crate::connection::io::SEND_BUDGET;
 use crate::control::{ControlOptions, ControlPlane, encode};
 
 mod diagnostics;
+mod duplex;
 mod wss_diagnostics;
 
 #[test]
@@ -264,6 +265,64 @@ async fn close_interrupts_a_blocked_outbound_flush() {
         .await
         .expect("close must interrupt a selected outbound write");
     assert!(matches!(end, ConnectionEnd::Closed));
+}
+
+fn blocked_pump<'a>(fixture: &'a mut WriteFixture, wake: &'a Wake) -> Pump<'a> {
+    Pump::new(
+        "blocked-reply",
+        &mut fixture.io,
+        ConnectOptions::default(),
+        &fixture.shared,
+        &mut fixture.signals,
+        wake,
+    )
+}
+
+#[tokio::test]
+async fn inbound_batch_wakes_before_blocked_flush() {
+    let mut fixture = WriteFixture::new(1);
+    let shared = Arc::clone(&fixture.shared);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let wake: Wake = Arc::new(move || {
+        assert!(shared.try_lock().is_ok());
+        assert!(tx.send(()).is_ok());
+    });
+    let mut pump = blocked_pump(&mut fixture, &wake);
+    let pings = (1..=2)
+        .map(|nonce| encode(&FrameKind::Ping { nonce }).into())
+        .collect();
+    let accepting = pump.accept_inbound(Ok(Some(pings)));
+    tokio::pin!(accepting);
+    assert!(accepting.as_mut().now_or_never().is_none());
+    assert_eq!(rx.try_iter().count(), 1, "one wake for both pending PONGs");
+}
+
+#[tokio::test]
+async fn input_expiry_wakes_before_blocked_flush() {
+    let mut fixture = WriteFixture::new(1);
+    let shared = Arc::clone(&fixture.shared);
+    {
+        let mut control = lock(&shared);
+        control.apply_paste(&phux_protocol::ids::ResourceId::local(1), "pending");
+        let Some(deadline) = control.next_operation_deadline() else {
+            panic!("a pending paste has a deadline")
+        };
+        control.observe_time(deadline);
+        control.queue_frame(&FrameKind::Ping { nonce: 1 });
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let wake: Wake = Arc::new(move || {
+        let Ok(control) = shared.try_lock() else {
+            panic!("the wake runs with the control unlocked")
+        };
+        assert!(control.next_operation_deadline().is_none());
+        assert!(tx.send(()).is_ok());
+    });
+    let mut pump = blocked_pump(&mut fixture, &wake);
+    let expiring = pump.expire_inputs();
+    tokio::pin!(expiring);
+    assert!(expiring.as_mut().now_or_never().is_none());
+    assert_eq!(rx.try_iter().count(), 1, "expiry visible while PING waits");
 }
 
 #[tokio::test(start_paused = true)]

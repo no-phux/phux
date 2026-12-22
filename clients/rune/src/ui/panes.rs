@@ -56,7 +56,7 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, cx: &Cx<Desk>) -> El {
     let tree = (switching.map(|held| &held.layout)).or(layout);
     let Some(tree) = tree.or_else(|| held.map(|held| &held.layout)) else {
         if desk.phone.is_some() {
-            return area.child(waiting()).children(wait());
+            return phone_wait(area).child(waiting()).children(wait());
         }
         return area.child(stage_ground(desk, t, waiting)).children(wait());
     };
@@ -93,7 +93,7 @@ fn phone_stage(
     let held = desk.link.stage.held.as_ref();
     let area = match held.filter(|_| !shown || desk.held_switch().is_some()) {
         Some(held) => area.child(pane(desk, &held.focus, false, t).inert()),
-        None if !shown => return area.child(waiting()),
+        None if !shown => return phone_wait(area).child(waiting()),
         None => super::spatial::view(desk, phone, t, area),
     };
     let area = super::motion::dimmed(area, &desk.link.stage.picture, t.motion.control, t);
@@ -110,6 +110,12 @@ fn stage_ground(desk: &Desk, t: &Tokens, waiting: impl FnOnce() -> El) -> El {
         .key("stage-ground")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
     super::motion::faded(ground, fade, t.motion.press, t)
+}
+
+/// A phone's stage while no pane is shown measures the room its first one
+/// fills, so that pane's size can go out with the session's attach.
+fn phone_wait(area: El) -> El {
+    area.on_layout(|d: &mut Desk, r| d.phone_stage_laid_out([r[2], r[3]]))
 }
 
 /// The first picture after a wait, fading in over the ground.
@@ -411,7 +417,6 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
         .child(grid_layer)
         .children(sized_by::note(desk, id, &frame, area, held, pad, ink))
         .children(overlay::history(desk, id, &frame, area, ink))
-        .children(tab_badge(desk, id, t))
         .children(super::pane_marks::marks(desk, id, t));
     let reader = desk.grid_reader();
     let host = grid::beneath_reader(host, &frame, &desk.metrics(), reader, pad);
@@ -427,21 +432,6 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
         super::rows::drop_outline(rim(radius), true, t)
     }));
     keyed(desk, id, frame, t)
-}
-
-/// `2/3` in the corner of a pane among a split's tabs.
-fn tab_badge(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
-    let slot = (desk.connection.slots.iter()).find(|slot| slot.strip.contains(id))?;
-    let at = slot.strip.iter().position(|tab| tab == id)? + 1;
-    let label = format!("{at}/{}", slot.strip.len());
-    Some(
-        rune::text(label)
-            .key(format!("slot-tab-{id}"))
-            .font(t.ty.caption)
-            .color(t.roles.text.dim.paint())
-            .pin(None, Some(t.space.s1), Some(t.space.s2), None)
-            .inert(),
-    )
 }
 
 /// A pane as a card, or bare on a phone, where the terminal runs edge to edge
@@ -481,7 +471,8 @@ fn terminal_layer(
         .offset(0.0, -rise)
         .offset_motion(rune::Anim::INSTANT);
     let glide = grid::glide(desk.settings.terminal.cursor_smooth, t);
-    let caret = grid::caret(frame, keyboard, &metrics, colors, desk.blink.glow(t), glide);
+    let caret = grid::caret(frame, keyboard, &metrics, colors, desk.blink.glow(t), glide)
+        .filter(|_| desk.exited(id).is_none());
     // The viewport's size: the fringe row runs past it, clipped.
     let mut layer = el()
         .size(

@@ -121,6 +121,19 @@ pub(crate) fn route_to_satellite(command: &Command) -> Option<(SatelliteHost, Co
     // every `operation_id` cross verbatim (ADR-0109).
     let mut local = command.clone();
     *single_target_mut(&mut local)? = ResourceId::local(id);
+    // An ask's screen crosses in the satellite's id space. One elsewhere is
+    // not relayed: the hub's own refusal answers it.
+    if let Command::ReportAsked {
+        resource: Some(surface),
+        ..
+    } = &mut local
+    {
+        let (surface_host, surface_id) = satellite_route(surface)?;
+        if surface_host != host {
+            return None;
+        }
+        *surface = ResourceId::local(surface_id);
+    }
     Some((host, local))
 }
 

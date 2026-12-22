@@ -41,6 +41,7 @@ pub(super) fn ask(d: &mut Desk, terminal: &ResourceId) {
             text: "The arm64 build is ready. Run the native input checks before publishing?".into(),
             suggestions: vec!["Run the checks".into(), "Wait".into()],
             waiting_seconds: None,
+            resource: None,
         },
         &[],
     );
@@ -227,7 +228,7 @@ fn the_stack_keeps_to_the_corner_settings_names() -> Result {
     Ok(())
 }
 
-/// Every member is one card: the title row ends in its close, and what
+/// Every expanded member is one card: the title row ends in its close, and what
 /// it offers sits in a row of its own at the foot, under the words.
 #[test]
 fn every_card_ends_its_header_in_a_close_and_keeps_its_actions_at_the_foot() -> Result {
@@ -239,6 +240,8 @@ fn every_card_ends_its_header_in_a_close_and_keeps_its_actions_at_the_foot() -> 
         update(d);
         d.offer("A new phux is ready to install.", "Show me", |_| {});
     });
+    settle(&mut rt);
+    rt.update(|d, _| d.pin_toasts());
     settle(&mut rt);
     let dismiss = format!("ask-dismiss-{id}");
     for (card, close, act) in [
@@ -260,6 +263,131 @@ fn every_card_ends_its_header_in_a_close_and_keeps_its_actions_at_the_foot() -> 
         }
     }
     Ok(())
+}
+
+/// The compact glass strip and its click-open detail card in each look.
+#[test]
+fn compact_toast_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
+    for (tag, dark, theme, more) in super::LOOKS {
+        for open in [false, true] {
+            let mut rt = window(dark, theme.and_then(crate::theme::find), false);
+            rt.set_system_increased_contrast(more);
+            rt.update(move |d, _| {
+                d.fail(
+                    "Couldn't reach the host: connection refused. Check the address and try again.",
+                    "Retry",
+                    |_| {},
+                );
+                if open {
+                    d.pin_toasts();
+                }
+            });
+            let state = if open { "details" } else { "compact" };
+            super::paint(gpu, &mut rt, &format!("toast-{state}-{tag}"));
+        }
+    }
+}
+
+/// Desktop toasts are one useful line until explicitly opened, not a
+/// headline, detail and action card that grows merely under the pointer.
+#[test]
+fn a_desktop_toast_is_one_compact_line_until_clicked() {
+    let mut rt = window(true, None, false);
+    let words = "Couldn't reach the host: connection refused. Check the address and try again.";
+    rt.update(|d, _| d.fail(words, "Retry", |_| {}));
+    settle(&mut rt);
+    let compact = rect(&rt, "toast");
+    assert!(compact[3] <= 40.0, "one compact row: {compact:?}");
+    assert!(rt.find("toast-offer").is_none(), "no action row yet");
+    super::assert_alert(&rt, words);
+    let path = crate::ui::element(&rt, "toast").path;
+    let lines = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting && e.path.starts_with(&path) && e.text.is_some())
+        .count();
+    assert_eq!(lines, 1, "only the actual message, no headline");
+    rt.update(|d, tx| super::super::stack::toast_hover(d, true, tx));
+    settle(&mut rt);
+    assert!(rect(&rt, "toast")[3] <= 40.0, "hover stays compact");
+    assert!(rt.find("toast-offer").is_none());
+    let (x, y) = rt.find("toast").expect("a toast");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert!(rt.state.toasts().pinned());
+    super::assert_alert(&rt, words);
+    assert!(rect(&rt, "toast")[3] > compact[3], "click opens details");
+    assert!(rt.find("toast-offer").is_some());
+    assert!(rt.accessibility_action("toast-close", rune::a11y::Action::Click, None));
+    settle(&mut rt);
+    assert!(
+        rt.state.toasts().is_empty(),
+        "dismiss never opens the toast"
+    );
+}
+
+/// The details affordance works from the keyboard, and a pointer action
+/// inside it runs only that action rather than toggling the parent card.
+#[test]
+fn desktop_toast_details_are_keyboard_reachable_and_actions_do_not_toggle_them() {
+    let mut rt = window(true, None, false);
+    rt.update(|d, _| {
+        d.offer("Check the connection settings.", "Settings", |d| {
+            d.settings_open = true;
+        });
+    });
+    settle(&mut rt);
+    assert!(rt.accessibility_action("toast", rune::a11y::Action::Focus, None));
+    super::press(&mut rt, rune::Key::Enter);
+    assert!(rt.state.toasts().pinned(), "Enter opens details");
+    super::press(&mut rt, rune::Key::Escape);
+    assert!(!rt.state.toasts().pinned(), "Escape collapses details");
+    super::press(&mut rt, rune::Key::Text(" ".into()));
+    assert!(rt.state.toasts().pinned(), "Space opens details");
+    let (x, y) = rt.find("toast-offer").expect("the action");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert!(rt.state.settings_open, "the offered action ran");
+    assert!(rt.state.toasts().is_empty());
+    assert!(
+        !rt.state.toasts().pinned(),
+        "the child did not pin an empty stack"
+    );
+}
+
+/// Hover exposes older entries without turning the stack into detail
+/// cards. Clicking an older close removes just that entry, without pinning.
+#[test]
+fn hovering_multiple_toasts_keeps_them_compact_and_pointer_dismiss_is_isolated() {
+    let mut rt = window(true, None, false);
+    rt.update(|d, _| {
+        d.offer("First message has more to read.", "Open", |_| {});
+        d.say(NoticeKind::Info, "Second message");
+    });
+    settle(&mut rt);
+    let older = rt.state.toasts().entries()[0].id;
+    let (x, y) = rt.find("toast").expect("the front toast");
+    rt.pointer_move(x, y);
+    settle(&mut rt);
+    let key = format!("toast-{older}");
+    assert!(rect(&rt, &key)[3] <= 40.0);
+    assert!(rect(&rt, "toast")[3] <= 40.0);
+    assert!(rt.find(&format!("toast-offer-{older}")).is_none());
+    let (x, y) = rt
+        .find(&format!("toast-close-{older}"))
+        .expect("older close");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert_eq!(rt.state.toasts().entries().len(), 1);
+    assert_eq!(
+        rt.state.toasts().front().unwrap().options.text,
+        "Second message"
+    );
+    assert!(!rt.state.toasts().pinned());
 }
 
 /// The question card can be put away: its close clears the question as
@@ -287,6 +415,7 @@ fn the_question_card_closes_until_the_agent_asks_again() -> Result {
                 text: "Publish the phone update now?".into(),
                 suggestions: vec!["Publish".into()],
                 waiting_seconds: None,
+                resource: None,
             },
             &[],
         );

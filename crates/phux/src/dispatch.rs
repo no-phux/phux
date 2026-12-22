@@ -141,6 +141,8 @@ pub(crate) fn dispatch(
         Some(Command::Skill(args)) => skill::dispatch(args.action, args.scope, socket),
         Some(Command::Mission(args)) => commands::mission::run(args, socket),
         Some(Command::Mail(args)) => commands::coord::mail(args),
+        #[cfg(feature = "decision-inbox")]
+        Some(Command::Decision(args)) => commands::decision::run(&args, socket.as_deref()),
         Some(Command::Chat(args)) => commands::chat::run(args, socket),
         Some(Command::Claim(args)) => commands::coord::claim(args),
         Some(Command::Worktree(args)) => commands::worktree::run(args, socket),

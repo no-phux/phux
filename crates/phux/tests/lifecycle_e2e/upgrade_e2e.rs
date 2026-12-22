@@ -101,11 +101,13 @@ fn child_and_scrollback_survive_graceful_upgrade() {
     );
 
     // Trigger the graceful upgrade. It downloads nothing, so it must not
-    // read as an update.
+    // read as an update, and the same binary is still the running version.
     let (code, _, stderr) = server.run(&["upgrade"]);
     assert_eq!(code, 0, "`phux upgrade` should ack: {stderr}");
+    let still = format!("still phux {}", env!("PHUX_VERSION_LABEL"));
     assert!(
-        stderr.contains("restarting on the binary installed on disk")
+        stderr.contains("restarted on the binary installed on disk")
+            && stderr.contains(&still)
             && stderr.contains("nothing was downloaded")
             && !stderr.contains("upgrading"),
         "{stderr}"

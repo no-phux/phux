@@ -141,6 +141,12 @@ pub mod org_launch {
     /// Kind-specific restore record (bytes), e.g. the agent conversation a
     /// relaunched Terminal resumes.
     pub const RESTORE: u32 = 5;
+    /// The grid a Terminal starts at, positional `u16 cols || u16 rows`.
+    ///
+    /// Absent, or zero either way: the host picks (a view's size, else its
+    /// headless default). The host bounds it and uses it for the Terminal's
+    /// first start only. An older host skips the field.
+    pub const SIZE: u32 = 6;
 }
 
 /// Fields of an `ORGANIZATION_PAGE` value (`docs/organization.md`).
@@ -179,6 +185,9 @@ pub mod event_asked {
     pub const SUGGESTION: u32 = 3;
     /// Optional seconds waiting (`u64`); absent = unknown.
     pub const ELAPSED_SECONDS: u32 = 4;
+    /// Optional document resource to open to answer (positional tagged
+    /// `ResourceId`); absent = a plain question.
+    pub const RESOURCE: u32 = 5;
 }
 
 /// `AgentEvent::ResourceSpawned` body fields (`docs/protocol.md#commands-events-resources`);

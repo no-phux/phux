@@ -182,12 +182,12 @@ impl Desk {
     /// Close the page. Sessions keeps its filter and place for the next
     /// visit; only picking a row is done with them.
     pub fn close_phone_navigation(&mut self) {
-        if let Some(phone) = &mut self.phone {
-            phone.swipe.switch.picked = None;
-            if phone.page.is_some() {
-                phone.navigation_choice += 1;
-                self.retire_phone_dismissal();
-            }
+        self.finish_pick_hold();
+        if let Some(phone) = &mut self.phone
+            && phone.page.is_some()
+        {
+            phone.navigation_choice += 1;
+            self.retire_phone_dismissal();
         }
         self.close_phone_menu();
         if let Some(phone) = &mut self.phone {
@@ -237,6 +237,8 @@ impl Desk {
             && phone.page == Some(Page::Sessions)
         {
             phone.navigation_choice += 1;
+            self.close_phone_menu();
+            self.finish_pick_hold();
             tx.scroll_to_instant("phone-session-list", 0.0, 0.0);
             tx.instant();
         }
@@ -323,6 +325,7 @@ impl Desk {
             source,
             asked: false,
         });
+        self.finish_pick_hold();
         true
     }
 
@@ -358,6 +361,9 @@ impl Desk {
     }
 
     pub(crate) fn phone_held_pick(&mut self, held: Held, verb: Verb) {
+        if matches!(verb, Verb::NewPane | Verb::Close) && self.phone_mutations_paused() {
+            return;
+        }
         // A question that arrived meanwhile is answered first, over the
         // terminal where its bar is; no verb replaces it.
         if self.pending.is_some() {
@@ -402,8 +408,11 @@ impl Desk {
     fn pane_verb(&mut self, id: &ResourceId, session: &str, verb: Verb) {
         match verb {
             Verb::Open => {
-                self.close_phone_sessions_picked();
-                self.show(id, session);
+                self.phone_pick_pane(id, session);
+                // A menu selection dismisses Sessions on the tap.
+                if self.phone_sessions_open() {
+                    self.close_phone_sessions_picked();
+                }
             }
             Verb::NewPane => {
                 let topology = self.connection.topology.as_ref();

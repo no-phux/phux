@@ -68,12 +68,19 @@ fn live(server: &common::ServerGuard) -> serde_json::Value {
     serde_json::from_str(&server.success(&["archive", "export"])).expect("archive export JSON")
 }
 
-/// Poll `server` until its live workspace satisfies `want`.
-fn wait_for_live(
-    server: &common::ServerGuard,
-    want: impl Fn(&serde_json::Value) -> bool,
-) -> serde_json::Value {
-    common::await_value("restored workspace", SAVE_BUDGET, || live(server), want)
+/// Poll `server` until its live workspace satisfies `want`. The poll races
+/// the cold-start restore, and an export that a landing session overlaps
+/// refuses ("retry archive export"), so a refused export is just another poll.
+fn wait_for_live(server: &common::ServerGuard, want: impl Fn(&serde_json::Value) -> bool) {
+    let _ = common::await_value(
+        "restored workspace",
+        SAVE_BUDGET,
+        || match server.run(&["archive", "export"]) {
+            (0, stdout, _) => serde_json::from_str(&stdout).map_err(|err| err.to_string()),
+            (_, _, stderr) => Err(stderr),
+        },
+        |doc| doc.as_ref().is_ok_and(&want),
+    );
 }
 
 #[test]
@@ -103,12 +110,9 @@ fn a_sigkilled_server_leaves_the_latest_workspace_and_restore_brings_it_back() {
     server.sigkill();
     let text = std::fs::read_to_string(&archive).expect("archive survives SIGKILL");
     let after_kill: serde_json::Value = serde_json::from_str(&text).expect("archive is whole");
+    // A kill mid-save may leave `workspace.json.autosave.tmp`; the archive
+    // is still whole, and the next save overwrites the temp file.
     assert_eq!(names(&after_kill), ["beta", "gamma", "seed"]);
-    assert!(
-        !archive
-            .with_file_name("workspace.json.autosave.tmp")
-            .exists()
-    );
 
     // `archive import` into a plain server recreates the sessions, empty and
     // persistent: an import never starts a process (R16).

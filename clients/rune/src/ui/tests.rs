@@ -27,6 +27,57 @@ fn the_bare_window_drops_the_chrome_and_keeps_the_sheets() {
     assert!(rt.presented("sidebar-toggle").is_some());
 }
 
+/// The grid the terminal UI's session is created at is the grid its pane
+/// gets: the chrome-less stage less the pane's padding, as the view lays it
+/// out. The bare root reports the window's size like the chromed one, so a
+/// drag of the window's corner is throttled there too.
+#[test]
+fn the_bare_windows_grid_is_the_one_its_stage_lays_out() {
+    let mut desk = crate::test_support::settings_window();
+    desk.settings_open = false;
+    desk.bare = Some(crate::desk::bare::Bare::test("tui", "work"));
+    let mut rt =
+        crate::test_support::runtime(desk, view, (900.0, 600.0), rune::Env::new(false, 1.0));
+    rt.frame(0.0);
+    // A layout is reported to the frame after it.
+    rt.frame(1.0);
+    assert!(rt.presented("sidebar-toggle").is_none(), "born bare");
+    let reported = rt.state.window_w;
+    assert!(
+        (reported - 900.0).abs() < 0.5,
+        "the bare root reports the window's size: {reported}"
+    );
+    let Some((stage, _)) = rt.presented("stage") else {
+        panic!("the bare stage")
+    };
+    let metrics = rt.state.metrics();
+    let laid_out = metrics.fit([stage[2] - 2.0 * PAD, stage[3] - 2.0 * PAD]);
+    assert_eq!(rt.state.bare_grid(), Some(laid_out));
+}
+
+/// A terminal UI still being made takes nothing from the window it is
+/// about to leave: that session keeps its chrome, and so its sizes.
+#[test]
+fn the_window_keeps_its_chrome_until_the_terminal_ui_is_on_screen() {
+    let mut desk = crate::test_support::settings_window();
+    desk.settings_open = false;
+    let mut rt =
+        crate::test_support::runtime(desk, view, (900.0, 600.0), rune::Env::new(false, 1.0));
+    rt.frame(0.0);
+    // Once more, so the sidebar has the window's width to dock at.
+    rt.frame(1.0);
+    let Some((chromed, _)) = rt.presented("stage") else {
+        panic!("the stage")
+    };
+    rt.update(|d, _| d.bare = Some(crate::desk::bare::Bare::test_creating("tui", "work")));
+    rt.frame(2.0);
+    assert!(rt.presented("sidebar-toggle").is_some(), "chrome stays");
+    let Some((creating, _)) = rt.presented("stage") else {
+        panic!("the stage")
+    };
+    assert_eq!(creating, chromed, "and the panes keep their room");
+}
+
 #[test]
 fn the_system_appearance_clears_the_bars_too() {
     // WCAG AA for every word-carrying ink (D4).

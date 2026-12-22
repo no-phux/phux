@@ -24,7 +24,7 @@ use super::element_keys;
 use super::state_marks::{Counts, dot_size};
 use super::tokens::Voice;
 use super::tokens::layout::SIDEBAR_SET;
-use super::{Paint, Pressable, Tokens, under_pointer};
+use super::{Paint, Tokens, under_pointer};
 use crate::desk::{Desk, Grab};
 use crate::host_color;
 
@@ -214,11 +214,7 @@ fn heading_content(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
         .key(session.heading_key())
         .min_w(0.0)
         .h(t.space.row_h)
-        .pl(if inline || session.fold.is_some() {
-            0.0
-        } else {
-            t.space.s1
-        })
+        .px(if inline { 0.0 } else { t.space.s1 })
         .gap(t.space.s1)
         .radius(t.radius.sm)
         .items_center();
@@ -229,6 +225,7 @@ fn heading_content(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
     let name_line = text(session.name.to_owned())
         .font(font)
         .color(ink.paint())
+        .group_color(t.roles.text.text.paint())
         .min_w(0.0)
         .shrink()
         .help_when_truncated(session.name.to_owned())
@@ -259,10 +256,9 @@ fn session_heading(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
     let hovered = name.clone();
     let heading = match key {
         Some(key) => {
-            heading
-                .pressable(t)
+            actions::header_target(heading, t)
                 .cursor(rune::Cursor::Grab)
-                .help("Open session · drag to reorder · double-click to rename")
+                .help("Double-click to rename · Drag to reorder")
                 .focusable(true)
                 .focus_selected(session.current)
                 .role("treeitem")
@@ -363,7 +359,7 @@ fn session_header(session: &Header<'_>, t: &Tokens) -> El {
     let key = session.key;
     // An open session’s rows show their own state; folded, keep the cue here.
     let folded = session.fold.as_ref().is_none_or(|(_, folded)| *folded);
-    let header = Heading::Session.shell(session.element_key(), t);
+    let header = heading::session_shell(session.element_key(), t);
     // Folded over what you are looking at, the session is where you are:
     // the sidebar's one selection slides here.
     let header = header

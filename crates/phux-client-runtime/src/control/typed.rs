@@ -64,6 +64,12 @@ pub(super) struct Typed {
     bytes: Vec<u8>,
 }
 
+impl Typed {
+    pub(super) const fn bytes_len(&self) -> usize {
+        self.bytes.len()
+    }
+}
+
 impl Stream {
     fn keep(&mut self, typed: Typed) {
         self.kept_bytes += typed.bytes.len();

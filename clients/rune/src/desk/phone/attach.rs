@@ -22,6 +22,8 @@ pub(crate) struct Attaching {
     /// What the pane is across reconnects, where the server says.
     key: Option<ResourceKey>,
     server: u64,
+    /// Cleared on pane departure. File pickers keep their original target.
+    paste_epoch: Option<u64>,
     incarnation: Vec<u8>,
 }
 
@@ -99,9 +101,36 @@ impl Desk {
             terminal,
             key,
             server: self.link.server,
+            paste_epoch: Some(self.connection.view_epoch),
             incarnation,
         });
         true
+    }
+
+    pub(in crate::desk) fn expire_paste_on(&mut self, old: &ResourceId) {
+        if let Some(asked) = self.native.as_mut().and_then(|n| n.attaching.front_mut())
+            && &asked.terminal == old
+        {
+            asked.paste_epoch = None;
+        }
+    }
+
+    /// Clipboard text is immediate input. Unlike a file picker it cannot
+    /// outlive a newer request, a change of keyboard owner or a reconnect.
+    pub(in crate::desk) fn current_paste_terminal(&self, id: u64) -> Option<ResourceId> {
+        let asked = self.native.as_ref()?.attaching.front()?;
+        let (terminal, Some(_)) = self.keyboard()? else {
+            return None;
+        };
+        if asked.id != id
+            || &asked.terminal != terminal
+            || asked.server != self.link.server
+            || asked.paste_epoch != Some(self.connection.view_epoch)
+        {
+            return None;
+        }
+        let (key, incarnation) = self.attaching_origin(terminal)?;
+        (key == asked.key && incarnation == asked.incarnation).then(|| terminal.clone())
     }
 
     fn attaching_origin(&self, terminal: &ResourceId) -> Option<(Option<ResourceKey>, Vec<u8>)> {

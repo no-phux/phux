@@ -24,6 +24,7 @@ impl Desk {
             return;
         }
         let tab = self.shown_tab();
+        let find_open = self.connection.find.is_some();
         match action {
             Shortcut::Copy => self.copy(tx),
             Shortcut::SelectAll => self.select_all(tx),
@@ -113,7 +114,7 @@ impl Desk {
             Shortcut::CopyConfig => self.copy_config(tx),
             Shortcut::RestoreSessions => self.restore_sessions(),
             Shortcut::ReviewRawRelaunch => self.review_raw_relaunch(),
-            Shortcut::Bare => self.toggle_bare(),
+            Shortcut::Bare => self.toggle_bare_at(tx.clock()),
             Shortcut::DisplayPanes => self.display_panes(),
             Shortcut::FocusSidebar => self.focus_sidebar(tx),
             Shortcut::SyncPanes => self.toggle_sync(),
@@ -125,6 +126,9 @@ impl Desk {
             | Shortcut::MoveTabRight
             | Shortcut::MoveSessionUp
             | Shortcut::MoveSessionDown => self.step_shortcut(action, tx),
+        }
+        if find_open {
+            self.blur_closed_find(tx);
         }
         self.land_tab_change(tab, tx);
     }

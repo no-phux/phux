@@ -177,8 +177,8 @@ function workflowFailures(sources: Sources, pin: Pins): string[] {
       if (version !== pin.node) failures.push(`${name} Node version must be ${pin.node}`);
     }
   }
-  if (!(sources.workflows["ci.yml"] ?? "").includes(`nixpkgs#nodejs_${pin.node} `)) {
-    failures.push(`ci.yml guards must run nixpkgs#nodejs_${pin.node}`);
+  if (!(sources.workflows["ci.yml"] ?? "").includes(`.#nodejs_${pin.node} `)) {
+    failures.push(`ci.yml guards must run .#nodejs_${pin.node}`);
   }
   return failures;
 }
@@ -248,7 +248,7 @@ test("each drift is named", () => {
     ),
   ).toEqual(["x.yml Node version must be " + PIN.node]);
   expect(failures(edit("workflows", (record) => ({ ...record, "ci.yml": "" })))).toEqual([
-    `ci.yml guards must run nixpkgs#nodejs_${PIN.node}`,
+    `ci.yml guards must run .#nodejs_${PIN.node}`,
   ]);
 });
 

@@ -25,6 +25,7 @@ pub(crate) const CONNECTING: &str = "Connecting… Try again once the window is 
 
 impl Desk {
     pub(super) fn wait_for_session(&mut self, name: String) {
+        self.close_find();
         self.connection.view_choice += 1;
         self.connection.pending_session_origin = self.connection.callback_fence();
         self.connection.pending_session = Some(name);
@@ -316,11 +317,11 @@ impl Desk {
         if all.is_empty() {
             return;
         }
+        // Repeated shortcuts advance from the last choice even while the
+        // server is still sending the first grid.
         let current = self
-            .connection
-            .shown
-            .as_ref()
-            .and_then(|s| all.iter().position(|r| r.id == s.resource))
+            .selection_target()
+            .and_then(|target| all.iter().position(|r| &r.id == target))
             .unwrap_or(0);
         let next = num::stepped(current, step, all.len());
         let next = all[next].clone();
@@ -339,9 +340,12 @@ impl Desk {
         let Some(session) = self.selected_session_name().filter(|_| !all.is_empty()) else {
             return;
         };
+        let position = |owner: &ResourceId| all.iter().position(|id| id == owner);
         let current = self
-            .shown_layout_owner()
-            .and_then(|shown| all.iter().position(|id| id == shown))
+            .selection_target()
+            .and_then(|target| position(self.layout_owner(target)))
+            // A switch to another session is outside the shown tabs.
+            .or_else(|| self.shown_layout_owner().and_then(position))
             .unwrap_or(0);
         let next = all[num::stepped(current, step, all.len())].clone();
         self.show(&next, &session);

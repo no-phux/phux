@@ -118,6 +118,7 @@ fn report_asked(terminal: &ResourceId, id: &str) -> Command {
         question: format!("question {id}?"),
         suggestions: Vec::new(),
         elapsed_seconds: None,
+        resource: None,
     }
 }
 
@@ -141,6 +142,7 @@ async fn ask_padded(
         question: pad.to_owned(),
         suggestions: Vec::new(),
         elapsed_seconds: None,
+        resource: None,
     };
     let (result, _) = command(stream, request_id, report).await;
     assert_eq!(result, CommandResult::Ok, "the producer is never blocked");

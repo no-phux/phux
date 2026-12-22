@@ -78,9 +78,11 @@ suits a locked system default beside an unlocked login keychain.
 
 ## Scheduled phone updates
 
-`just phone` puts the newest green main on the registered iPhone through signed
-ad-hoc distribution and its existing paired-device connection, not TestFlight;
-`just phone install-watch` repeats it whenever main moves. [DELIVERY.md](../DELIVERY.md)
+`just phone` delivers the newest green main to the registered iPhone through signed
+ad-hoc distribution. `just phone local` tests main on this Mac without waiting
+for GitHub Actions. For automatic local builds, set `"local_qualification": true`
+in the private phone configuration and run `just phone install-watch`.
+The private page offers the latest and previous builds. [DELIVERY.md](../DELIVERY.md)
 covers the private configuration, early version check, source-derived build
 number, immutable OTA fallback, in-place install and independent verification.
 Delivery never uninstalls, resets credentials, launches the app or claims a silent

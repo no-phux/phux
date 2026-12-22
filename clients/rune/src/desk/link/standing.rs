@@ -321,6 +321,12 @@ impl Desk {
         self.connection.shown.is_some() && !self.link_is_up() && self.link.is_down_for(BANNER_AFTER)
     }
 
+    /// The link is down and will come back on its own, rather than waiting
+    /// for a person: unlike `offline`, a stuck refusal is not reconnecting.
+    pub fn reconnecting(&self) -> bool {
+        self.offline() && !self.stuck()
+    }
+
     /// What to say over panes that have stopped updating, or a picture
     /// held from the last connection. Silent for the first moment of any
     /// drop; a host switch says so once its wait would show.
@@ -389,6 +395,7 @@ impl Desk {
     pub fn link_word(&self) -> &'static str {
         match self.link_state() {
             phux_design::State::Done => "connected",
+            phux_design::State::Working if self.reconnecting() => "reconnecting",
             phux_design::State::Working => "connecting",
             _ => "not connected",
         }

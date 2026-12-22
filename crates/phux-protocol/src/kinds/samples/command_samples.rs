@@ -452,6 +452,7 @@ pub(crate) fn command_samples() -> Vec<(Command, &'static Rule)> {
                 question: "continue?".to_owned(),
                 suggestions: Vec::new(),
                 elapsed_seconds: None,
+                resource: None,
             },
             &C_AGENT_REPORT,
         ),

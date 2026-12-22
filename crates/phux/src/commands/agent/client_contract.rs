@@ -103,6 +103,7 @@ fn asked_event_matches_the_page() {
             question: "Deploy to staging?".to_owned(),
             suggestions: vec!["yes".to_owned(), "no".to_owned()],
             elapsed_seconds: None,
+            resource: None,
         },
         stamp: Some(EventStamp::new(12, 1_794_690_502_155)),
     };

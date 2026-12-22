@@ -34,9 +34,10 @@ header row below the native window controls.
 
 ## Folding
 
-Any group folds: press a host, project, state or kind heading. A session
-keeps its chevron on the left, open or closed; click it or use Left and Right
-on the session name. A folded group keeps its counts. The current host and
+Click a session’s arrow to collapse or expand its panes without switching
+sessions. Click the name to open the session. With the name focused, press
+Left to collapse or Right to expand. For a host, project, state or kind,
+click anywhere on its heading. A collapsed group keeps its counts. The current host and
 the group containing the selected pane start open. The app remembers which
 groups you fold or open in each view.
 

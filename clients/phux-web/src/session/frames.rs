@@ -1,5 +1,7 @@
 //! Server frames: the one entry point and the handshake-to-history reducer.
 
+use phux_protocol::wire::frame::DetachReason;
+
 use super::*;
 
 impl Connection {
@@ -106,7 +108,21 @@ impl Connection {
         {
             return self.version_refusal(message);
         }
+        if let FrameKind::Detached {
+            reason:
+                Some(
+                    reason @ (DetachReason::AuthorizationRevoked
+                    | DetachReason::AuthorizationExpired),
+                ),
+            ..
+        } = &frame
+        {
+            return self.authorization_ended(*reason);
+        }
         if let Some(outcome) = self.reduce_discovery_reply(&frame) {
+            return outcome;
+        }
+        if let Some(outcome) = self.reduce_whoami(&frame) {
             return outcome;
         }
         if let Some(outcome) = self.reduce_agent_reply(&frame) {
@@ -174,6 +190,7 @@ impl Connection {
                     self.approvals
                         .negotiate(server_caps.features.contains(ServerFeature::Approvals)),
                 );
+                send.push(self.whoami_request());
                 Outcome {
                     // Subscribe before taking the attach snapshot: a child
                     // created during bootstrap must not fall into a discovery gap.
@@ -228,12 +245,24 @@ impl Connection {
 
     /// Fail on a protocol-major mismatch, marked so the page stops redialing.
     fn version_refusal(&mut self, detail: &str) -> Outcome {
-        self.version_refused = true;
+        self.refused = true;
         let message = format!(
             "{VERSION_REFUSAL}: this page speaks phux protocol {}.x and the server does not \
              ({detail}); update the server or this client, then reload",
             PROTOCOL_VERSION.major
         );
         self.protocol_failure(&message)
+    }
+
+    /// The server withdrew this connection's authorization (a revoked or
+    /// expired link): redials would only be refused, so stop and say so.
+    fn authorization_ended(&mut self, reason: DetachReason) -> Outcome {
+        self.refused = true;
+        let ended = if reason == DetachReason::AuthorizationExpired {
+            "expired"
+        } else {
+            "was revoked"
+        };
+        self.protocol_failure(&format!("this link {ended}; ask for a new one"))
     }
 }

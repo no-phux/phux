@@ -18,6 +18,7 @@ final class RuneView: UIView {
     private var timer: DispatchWorkItem?
     private(set) var active = false
     private var drawing = false
+    private var inputWakePending = false
     private let keyboardEdge = KeyboardEdge()
     /// The keyboard is still on its way: draw every frame until it lands.
     private var keyboardMoving = false
@@ -42,11 +43,8 @@ final class RuneView: UIView {
         super.init(frame: .zero)
         active = UIApplication.shared.applicationState == .active
         isMultipleTouchEnabled = true
-        // While UIKit animates the bounds (a rotation), keep the last frame
-        // at its own size against the top edge rather than stretching it. Core
-        // Animation names this edge for an unflipped layer: UIKit's top.
-        // Unscaled contents need the layer's scale (set with each layout),
-        // or a 3x drawable would show three times too large.
+        // Pin the last frame to UIKit's top during rotation. Layout sets
+        // the layer scale so a 3x drawable keeps its size.
         layer.contentsGravity = .bottomLeft
         layer.masksToBounds = true
         addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinched)))
@@ -143,10 +141,7 @@ final class RuneView: UIView {
             || qualification != nil
     }
 
-    /// The system's appearance. The window takes the terminal theme's mode
-    /// (`RuneController.paint`), so the view's own style is the theme's:
-    /// the scene's is the user's setting, which themes that follow the
-    /// system read.
+    /// The scene reflects the user's setting. The window follows the theme.
     private var systemDark: Bool {
         (window?.windowScene?.traitCollection ?? traitCollection).userInterfaceStyle != .light
     }
@@ -164,17 +159,14 @@ final class RuneView: UIView {
         }
     }
 
-    /// The display link draws the next frame; drawing here as well would
-    /// add an off-vsync frame to every touch sample.
+    /// Leave touch samples to the next display tick.
     func wake() {
-        // A stream of input/network wakes must not bypass a failed drawable's
-        // cooldown. The already-scheduled retry still draws the latest state.
+        // Respect drawable cooldown; the retry draws the latest state.
         guard cadence.acceptsWake(timerScheduled: timer != nil) else { return }
         resumeDrawing()
     }
 
-    /// A wake from the runtime (`WakeBox`): its news draws now when the
-    /// display link is idle (`FrameCadence.drawsNow`).
+    /// Draw runtime updates immediately when the link is idle.
     func runtimeWake() {
         guard cadence.acceptsWake(timerScheduled: timer != nil) else { return }
         if bridge != nil, cadence.drawsNow(linkPaused: displayLink?.isPaused != false) { drawFrame() }
@@ -196,9 +188,7 @@ final class RuneView: UIView {
 
     @objc private func preferencesChanged() { refresh() }
 
-    /// Wi-Fi to cellular, or the VPN coming up: tell the connection once the
-    /// burst of updates settles. The first update only reports the path the
-    /// connection was already dialed on.
+    /// Ignore the initial path and debounce Wi-Fi, cellular and VPN changes.
     func pathChanged() {
         guard pathSettled else { pathSettled = true; return }
         pathWork?.cancel()
@@ -227,6 +217,7 @@ final class RuneView: UIView {
             return
         }
         drawing = true
+        inputWakePending = false
         cadence.ticked()
         defer { drawing = false }
         do {
@@ -360,8 +351,20 @@ final class RuneView: UIView {
 
     private func send(_ operation: [String: Any], context: InputContext) -> [String: Any]? {
         guard active, let bridge else { return nil }
-        do { let result = try bridge.input(operation, context: context); runtimeWake(); return result }
-        catch { fail(error); return nil }
+        do {
+            let result = try bridge.input(operation, context: context)
+            // Return the authoritative edit to RuneInput before a frame can
+            // synchronize marked text. An idle link needn't wait for vsync.
+            if !inputWakePending {
+                inputWakePending = true
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, inputWakePending else { return }
+                    inputWakePending = false
+                    runtimeWake()
+                }
+            }
+            return result
+        } catch { fail(error); return nil }
     }
 
     func setActive(_ active: Bool, keepingKeyboard: Bool = false) {

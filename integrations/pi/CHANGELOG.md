@@ -4,6 +4,13 @@
 
 ### Features
 
+- **Renamed tools and arguments.** Use the phux MCP server's names: `phux_ls`
+  (was `phux_list`), `phux_agent_list` (was `phux_panes`), `phux_new` (was
+  `phux_create`), `phux_watch` (was `phux_watch_events`), `timeout_secs` (was
+  `timeout_seconds`) and `retain_secs` (was `retain_seconds`); `phux_watch` takes
+  `timeout_secs` in place of `duration_ms`. Old argument names are still accepted,
+  but no longer advertised. Old tool names are gone: update any `--tools` list or
+  `defaultTools` setting that names them.
 - Add native paste, acknowledged agent prompt, agent/resource wait, server status,
   and runtime-info tools while preserving branch-local aliases and lifecycle metadata.
 - Expose snapshot tail/unwrap, wait regex/output-only/tail, and retained spawn output.
@@ -16,6 +23,13 @@
   resolution, and reject broad raw write selectors rather than falling back to focus.
 - Preserve command exits, wait timeouts, delivery receipts/uncertainty, and
   output-only diagnostics without retrying mutations.
+
+## [0.12.2](https://github.com/no-phux/phux/compare/pi-extension-v0.12.1...pi-extension-v0.12.2) (2026-12-21)
+
+
+### Documentation
+
+* shorten the README and replace stale inventories with live references ([726b85b](https://github.com/no-phux/phux/commit/726b85b9678b23f27a9061d42667f25986664308))
 
 ## [0.12.1](https://github.com/no-phux/phux/compare/pi-extension-v0.12.0...pi-extension-v0.12.1) (2026-12-19)
 

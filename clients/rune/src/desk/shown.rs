@@ -63,6 +63,14 @@ impl Desk {
             .opening
             .panes
             .remove(&Some(terminal.clone()));
+        if self
+            .connection
+            .find
+            .as_ref()
+            .is_some_and(|find| find.terminal != terminal)
+        {
+            self.close_find();
+        }
         self.request_terminal(terminal);
     }
 

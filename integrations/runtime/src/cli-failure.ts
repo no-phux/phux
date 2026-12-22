@@ -61,7 +61,7 @@ function label(kind: string | undefined): string {
 function instead(verb: TerminalVerb, kind: string | undefined, id: string): string {
   if (kind === "agent_session") return "read an agent session with `phux agent log`; address its parent pane for the screen and for keys";
   const documentKind = kind === undefined || kind === "accessibility_tree" || kind === "pixel_surface" || kind === "document";
-  if (!documentKind) return "address a terminal; phux_list names each resource's kind";
+  if (!documentKind) return "address a terminal; phux_ls names each resource's kind";
   if (verb === "send-keys" || verb === "paste") {
     return "keys reach a terminal only; a document takes typed intents through its producer: `phux agent page type TEXT` or `phux agent page key KEY`";
   }

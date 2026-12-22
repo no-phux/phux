@@ -7,8 +7,15 @@ impl Client {
     /// Keep this connection alive past transport loss: after a failure, a
     /// fresh client redials the WebSocket (offering `token` as the bearer
     /// when given) until one attaches, then supervises itself the same way.
-    /// The client is retained by its own handlers from here on.
-    pub fn enable_auto_reconnect(&self, ws_url: &str, token: Option<&str>) {
+    /// The client is retained by its own handlers from here on; the returned
+    /// [`LiveClient`] follows whichever client is serving.
+    pub fn enable_auto_reconnect(&self, ws_url: &str, token: Option<&str>) -> LiveClient {
+        let live = LiveClient::default();
+        self.supervise(ws_url, token, live.clone());
+        live
+    }
+
+    pub(super) fn supervise(&self, ws_url: &str, token: Option<&str>, live: LiveClient) {
         let (canvas, cols, rows) = {
             let app = self.app.borrow();
             let grid = app.session.grid();
@@ -21,6 +28,7 @@ impl Client {
             cols,
             rows,
             input_delivery: self.app.borrow().session.input_delivery_state(),
+            live: live.clone(),
         };
         let mut app = self.app.borrow_mut();
         if app.session.is_failed() {
@@ -30,6 +38,8 @@ impl Client {
         }
         app.reconnect.get_mut().replace(config);
         app.self_owner.get_mut().replace(Rc::clone(&self.app));
+        drop(app);
+        live.serve(&self.app);
     }
 
     pub(crate) fn retain_until_failure(&self) {
@@ -153,17 +163,7 @@ impl Client {
 
     /// A reconnect reattaches at this size.
     pub fn resize(&self, cols: u16, rows: u16) {
-        self.app.borrow().clear_selection();
-        let mut app = self.app.borrow_mut();
-        if let Some(config) = app.reconnect.get_mut().as_mut() {
-            config.cols = cols.max(1);
-            config.rows = rows.max(1);
-        }
-        let frames = app.session.resize_panes(cols, rows);
-        if let Err(message) = app.send(frames) {
-            app.fail(&message);
-        }
-        app.request_paint();
+        resize_app(&self.app, cols, rows);
     }
 
     /// Privacy-safe terminal failure reason, if this connection ended.
@@ -171,6 +171,21 @@ impl Client {
     pub fn failure_reason(&self) -> Option<String> {
         self.app.borrow().failure_reason.borrow().clone()
     }
+}
+
+/// [`Client::resize`], shared with [`LiveClient::resize`].
+pub(super) fn resize_app(app: &Rc<RefCell<App>>, cols: u16, rows: u16) {
+    app.borrow().clear_selection();
+    let mut app = app.borrow_mut();
+    if let Some(config) = app.reconnect.get_mut().as_mut() {
+        config.cols = cols.max(1);
+        config.rows = rows.max(1);
+    }
+    let frames = app.session.resize_panes(cols, rows);
+    if let Err(message) = app.send(frames) {
+        app.fail(&message);
+    }
+    app.request_paint();
 }
 
 impl Drop for Client {

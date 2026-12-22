@@ -454,3 +454,25 @@ async fn keyed_session_close_uses_the_callers_operation_without_reminting() {
             if *actual == operation
     )));
 }
+
+/// `phux kill --json` and `phux_kill` share one document; each keeps its own
+/// `killed` (a member count or `true`), and both carry `members`.
+#[test]
+fn kill_documents_carry_both_surfaces_fields() {
+    let cli = serde_json::json!(KillDocument::new("work", Some(3), Some(3)));
+    assert_eq!(
+        cli,
+        serde_json::json!({
+            "schema_version": 1, "target": "work", "killed": 3,
+            "accepted": true, "end_observed": false, "members": 3,
+        })
+    );
+    let tool = serde_json::json!(KillDocument::new("@2", true, None));
+    assert_eq!(
+        tool,
+        serde_json::json!({
+            "schema_version": 1, "target": "@2", "killed": true,
+            "accepted": true, "end_observed": false,
+        })
+    );
+}

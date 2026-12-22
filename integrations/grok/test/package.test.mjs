@@ -15,6 +15,9 @@ const ARMS = {
   SessionEnd: "clear",
 };
 
+// The idle ping after a finished turn only settles the state through `done`.
+const NOTIFICATION_ARMS = { "permission_prompt|elicitation_dialog": "blocked", idle_prompt: "done" };
+
 test("declares a Grok plugin with phux MCP and lifecycle hooks", async () => {
   const manifest = JSON.parse(await readFile(new URL("../.grok-plugin/plugin.json", import.meta.url)));
   const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url)));
@@ -35,7 +38,8 @@ test("declares a Grok plugin with phux MCP and lifecycle hooks", async () => {
   for (const [event, groups] of Object.entries(hooks.hooks)) {
     for (const group of groups) {
       const [lifecycle, mail, ...rest] = group.hooks;
-      assert.deepEqual(lifecycle.args, ["${GROK_PLUGIN_ROOT}/scripts/phux-hook.sh", ARMS[event]]);
+      const arm = event === "Notification" ? NOTIFICATION_ARMS[group.matcher] : ARMS[event];
+      assert.deepEqual(lifecycle.args, ["${GROK_PLUGIN_ROOT}/scripts/phux-hook.sh", arm]);
       assert.deepEqual(rest, []);
       if (mailEvents.includes(event)) {
         assert.deepEqual(mail.args, ["${GROK_PLUGIN_ROOT}/scripts/phux-mail.sh", event]);
@@ -48,4 +52,5 @@ test("declares a Grok plugin with phux MCP and lifecycle hooks", async () => {
       }
     }
   }
+  assert.deepEqual(hooks.hooks.Notification.map(group => group.matcher), Object.keys(NOTIFICATION_ARMS));
 });

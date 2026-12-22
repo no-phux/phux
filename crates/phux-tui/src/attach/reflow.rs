@@ -18,8 +18,18 @@ pub struct ReflowDiff {
     pub changed: Vec<(ResourceId, Rect)>,
     /// Some leaf renders with `w < 2` or `h < 1`: the viewport is below the
     /// layout's aggregate minimums (freezing disengaged). The caller
-    /// warns and renders anyway.
+    /// renders anyway but sends no size (see [`below_leaf_floor`]).
     pub too_small: bool,
+}
+
+/// Whether `rect` is under the tiler's leaf floor (2 columns by 1 row).
+///
+/// The tiler only produces such a tile once the viewport cannot hold the
+/// layout, so its size says nothing about the pane and is never sent to a
+/// PTY.
+#[must_use]
+pub const fn below_leaf_floor(rect: Rect) -> bool {
+    rect.w < 2 || rect.h < 1
 }
 
 /// Tile `layout` into `content` and diff against `prev_rects`. A layout with
@@ -38,7 +48,7 @@ pub fn compute_reflow<S: BuildHasher>(
         return diff;
     };
     for (id, rect) in pane_rects_in(tree, content) {
-        diff.too_small |= rect.w < 2 || rect.h < 1;
+        diff.too_small |= below_leaf_floor(rect);
         match prev_rects.get(&id) {
             Some(prev) if prev.w == rect.w && prev.h == rect.h => {}
             _ => diff.changed.push((id, rect)),

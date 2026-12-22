@@ -310,6 +310,51 @@ fn a_stopped_server_is_named_apart_from_an_unreachable_computer() {
 }
 
 #[test]
+fn a_stuck_phone_header_says_offline_not_reconnecting() {
+    crate::test_support::isolated_preferences(
+        "desk::link::tests::phone::a_stuck_phone_header_says_offline_not_reconnecting",
+        || {
+            let mut incompatible = failed("");
+            incompatible.connection.status = Status::Failed;
+            incompatible.failed_with("server error VersionIncompatible: server speaks 12");
+            let mut closed = failed("");
+            closed.connection.status = Status::Closed;
+            closed.link.ended = Some("replaced".to_owned());
+            let check = |desk: Desk, banner: &str| {
+                assert!(desk.offline() && !desk.reconnecting());
+                assert_eq!(desk.link_word(), "not connected");
+                let rt = drawn(desk, PHONE);
+                let tree = rt.accessibility_json().to_string();
+                assert!(tree.contains(banner), "{banner}: {tree}");
+                let header: Vec<_> = rt
+                    .elements()
+                    .into_iter()
+                    .filter(|e| {
+                        e.key
+                            .as_deref()
+                            .is_some_and(|key| key.starts_with("phone-place-"))
+                    })
+                    .filter_map(|e| e.text)
+                    .collect();
+                assert!(
+                    header.iter().any(|t| t.to_lowercase().contains("offline")),
+                    "{header:?}"
+                );
+                assert!(
+                    !header
+                        .iter()
+                        .any(|t| t.to_lowercase().contains("reconnecting")),
+                    "{header:?}"
+                );
+            };
+            check(failed(QUIC_REFUSED), "No longer paired");
+            check(incompatible, "Update Phux");
+            check(closed, "Disconnected");
+        },
+    );
+}
+
+#[test]
 fn a_stopped_server_dims_the_terminal_and_says_so_over_it() {
     crate::test_support::isolated_preferences(
         "desk::link::tests::phone::a_stopped_server_dims_the_terminal_and_says_so_over_it",

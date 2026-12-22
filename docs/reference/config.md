@@ -41,7 +41,7 @@ The configuration surface of `~/.config/phux/config.toml`. The loader layers you
 | `[policy]` | The authorization posture read at server start: `local` (owner socket only) or `paired` (workload mTLS, scope ceilings enforced at dispatch). |
 | `[audit]` | How the server writes its signed audit log: `reads` is `summary` (default, folds local owner reads into one `command.summary` record per minute) or `full` (one record per read). |
 | `[voice]` | The server-side transcriber behind `TRANSCRIBE`: an argv that turns an uploaded clip into text for a paste. |
-| `[iroh]` | Direct device-to-device connections: `enabled` lets paired devices dial this server by its iroh endpoint id (`phux pair --iroh`). |
+| `[iroh]` | Direct device-to-device connections: `enabled` lets paired devices dial this server by its iroh endpoint id (`phux pair --iroh`); `relays` names your own iroh relays in place of n0's. |
 | `[organize]` | Who judges where panes belong for `phux organize`: repository matching, or `TypeSafe`'s Jev with `jev = true`. |
 | `[update]` | The terminal UI's background release check: `check = false` stops it looking for a newer phux when a client attaches. |
 | `[restore]` | Whether a starting server relaunches the panes the last server stop ended, as `phux restore` does by hand, and the `[[restore.program]]` commands a relaunch may resume a program with. |
@@ -97,6 +97,7 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `keybindings.which-key` | `true` |
 | `keybindings.which-key-delay-ms` | `400` |
 | `labs.bypane-companion` | unset — off. `true` shows a shortcut between bypane and its launch pane in the app's phone layout |
+| `labs.opencode-auto-view` | unset — off. `true` switches a shown terminal to a new OpenCode conversation automatically and requires `labs.opencode-timeline` |
 | `labs.opencode-timeline` | unset — on. `false` hides OpenCode conversations in the app on desktop and phone |
 | `labs.plugin-ui` | unset — off. `true` runs plugins' `[ui]` scripts in a desktop app build with the `plugin-ui` feature |
 | `labs.predictive-echo` | unset — the app only: on for another machine's terminals on the desktop, off on the phone. `true` / `false` force it |

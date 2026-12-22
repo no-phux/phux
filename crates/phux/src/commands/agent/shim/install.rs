@@ -56,16 +56,19 @@ pub(super) fn install_claude_into(
 
     let hook_command =
         |arm: &str| format!("{} --phux-hook {arm}", sh_quote(&shim.to_string_lossy()));
-    let hooks: serde_json::Map<String, serde_json::Value> = HOOKS
-        .iter()
-        .map(|(event, matcher, arm)| {
-            let entry = serde_json::json!([{
-                "matcher": matcher,
-                "hooks": [{ "type": "command", "command": hook_command(arm) }]
-            }]);
-            ((*event).to_owned(), entry)
-        })
-        .collect();
+    let mut hooks = serde_json::Map::new();
+    for (event, matcher, arm) in HOOKS {
+        let group = serde_json::json!({
+            "matcher": matcher,
+            "hooks": [{ "type": "command", "command": hook_command(arm) }]
+        });
+        if let serde_json::Value::Array(groups) = hooks
+            .entry(*event)
+            .or_insert_with(|| serde_json::Value::Array(Vec::new()))
+        {
+            groups.push(group);
+        }
+    }
     let hook_settings = serde_json::json!({ "hooks": hooks });
     let settings_bytes = serde_json::to_vec_pretty(&hook_settings)
         .map_err(|err| format!("could not render Claude hook settings: {err}"))?;

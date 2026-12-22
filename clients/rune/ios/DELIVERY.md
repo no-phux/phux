@@ -5,6 +5,7 @@ without TestFlight:
 
 ```sh
 just phone                      # the newest main whose ci passed
+just phone local                # test main here, sign and publish without Actions
 just phone --rev main           # main as it is now, once fully qualified
 just phone install-watch        # LaunchAgents: the page, and a pass every 2 minutes
 just phone uninstall-watch      # both; the page goes offline
@@ -49,9 +50,25 @@ is the page's private HTTPS URL, already forwarded by an existing Tailscale Serv
 mapping to loopback `port` (default 18464) that `phone.sh` never changes; profiles,
 signing data, receipts, app containers and logs are never web content.
 
+## Let this Mac qualify private builds
+
+For a one-off run use `just phone local`. For continuous delivery set
+`"local_qualification": true` in the private configuration and run
+`just phone install-watch`. Leave it out for the hosted CI policy.
+The local watcher fetches `origin/main` and reuses the signed build when
+app sources have not changed. It needs Git access, Xcode, an iOS simulator
+and the toolchain in [Build and qualify](./docs/build.md).
+
+The Mac runs Rune phone tests, builds a simulator app and server from the
+same detached revision, and qualifies input and lifecycle over both QUIC
+and WSS before building for the phone. See `qualification/run.log` in the
+private state directory. Only a successful run records `qualification/passed`
+for that full SHA. Failed tests leave the previous page available. This mode
+applies only to private device delivery; store releases keep their own gates.
+
 ## Reconcile before building or signing
 
-Take the newest main revision whose `ci` workflow passed on push, or an explicit
+In hosted mode take the newest main revision whose `ci` workflow passed on push, or an explicit
 `--rev`; both need the canonical exact-source `ci-green` check, native qualification
 included, before anything is built or installed. Desktop publication does not install
 the phone, and a debug simulator artifact is not a device build.
@@ -147,8 +164,8 @@ cargo xtask ios serve-ota \
 
 It serves that directory and nothing else, never rewrites a published build, and
 removes one once three newer ones exist. Each request re-reads the children with
-HTML caching off and picks the highest numeric marketing version, then build
-number, among matching Rune device IPA and manifest metadata, skipping anything
+HTML caching off and offers the two newest distinct builds by numeric marketing
+version, then build number, among matching Rune device IPA and manifest metadata, skipping anything
 incomplete, mismatched, off-platform, external or symlinked. Discovery is not
 verification, so publish only approved immutable sites.
 

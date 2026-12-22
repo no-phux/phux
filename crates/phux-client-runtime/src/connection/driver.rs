@@ -16,6 +16,7 @@ use crate::reconnect::{earned_immediate, ladder_for};
 
 use crate::control::{ControlError, Status};
 
+mod duplex;
 pub(crate) mod frames;
 mod ping;
 mod silence;
@@ -103,7 +104,7 @@ pub async fn run_session(
             backoff = options.ladder.floor;
         }
         trace.record(end_phase(&tried.end));
-        let end = silence::explain(&target, tried.end).await;
+        let end = silence::explain(&target, tried.end, &mut signals.close).await;
         match finish_attempt(&shared, end, attempts, options.initial_attempts) {
             Decision::Stop => {
                 trace.record("session_ended");
@@ -468,7 +469,7 @@ impl<'a> Pump<'a> {
             self.wake.as_ref(),
             crate::control::ControlPlane::take_outbound,
         );
-        self.write_all(frames).await
+        self.write_attached(frames).await
     }
 
     /// The path changed: migrate a QUIC connection onto a fresh socket,
@@ -493,11 +494,10 @@ impl<'a> Pump<'a> {
             let expired = control.expire_operations();
             (expired, control.take_outbound())
         };
-        self.write_all(frames).await?;
         if expired {
             (self.wake)();
         }
-        Ok(())
+        self.write_attached(frames).await
     }
 
     async fn accept_inbound(
@@ -520,10 +520,10 @@ impl<'a> Pump<'a> {
         // apply stalled every reader, a consumer's UI thread included.
         let fed = frames::feed_shared_unlocked(self.shared, frames);
         let outbound = frames::with_plane(self.shared, crate::control::ControlPlane::take_outbound);
-        self.write_all(outbound).await?;
-        // Edge-triggered: a frame flood costs one callback, not one per
-        // frame, and the callback runs with no lock held.
+        // Wake once per batch, unlocked, before a slow peer can stall
+        // the write and delay presentation of the frames already applied.
         (self.wake)();
+        self.write_attached(outbound).await?;
         // A retired or mismatched generation is visible to the
         // embedder as InvalidState; it must not tear the socket down.
         fed.or_else(|error| match error {

@@ -318,6 +318,7 @@ async fn a_hook_ask_is_answered_by_its_agent_moving_on() {
             question: "Claude needs attention".to_owned(),
             suggestions: Vec::new(),
             elapsed_seconds: None,
+            resource: None,
         };
         let transition = s.report_agent_asked(terminal, AskedSource::Hook, payload);
         crate::hub::metadata_mirror::publish_asked_flag(s, &wire, s.agent_is_asked(terminal));
@@ -371,6 +372,7 @@ async fn a_retracted_ask_asked_again_is_pushed_again() {
             question: "Claude needs attention".to_owned(),
             suggestions: Vec::new(),
             elapsed_seconds,
+            resource: None,
         };
         let transition =
             state.with_mut(|s| s.report_agent_asked(terminal, AskedSource::Hook, payload));

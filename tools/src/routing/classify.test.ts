@@ -135,6 +135,7 @@ test.each<[string[], Surface[]]>([
   [[".github/actions/setup-web-cache/action.yml"], ["web"]],
   [[".github/actions/rune-host/action.yml"], ["rune"]],
   [[".github/actions/setup-bun/action.yml"], ALL],
+  [[".github/actions/setup-jdix/action.yml"], ["integrations"]],
   [[".cargo/config.toml"], ["phux", "web", "native", "rune"]],
   [["tools/src/lib/git.ts"], ["web"]],
   [["tools/src/routing/routes.ts"], []],

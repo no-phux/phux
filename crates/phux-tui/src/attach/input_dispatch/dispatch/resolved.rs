@@ -160,6 +160,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
                     question: String::new(),
                     suggestions: Vec::new(),
                     elapsed_seconds: None,
+                    resource: None,
                 },
             })
             .await?;

@@ -39,6 +39,8 @@ phux-client-core = { path = "../../crates/phux-client-core" }
 # The design tokens, the theme solver and the status vocabulary.
 phux-design = { path = "../../crates/phux-design" }
 bytes = "1"
+# Reads the whoami record that says a share link's view is read-only.
+serde_json = "1"
 wasm-bindgen = "=0.2.130"
 js-sys = "0.3"
 wasm-bindgen-futures = "0.4"
@@ -86,11 +88,13 @@ web-sys = { version = "0.3", features = [
     "Navigator",
     "Clipboard",
     "Performance",
+    "History",
+    "ResizeObserver",
+    "VisualViewport",
     "console",
 ] }
 
 [dev-dependencies]
-serde_json = "1"
 wasm-bindgen-test = "0.3"
 # Frame builders the session transcripts feed; pure Rust and wasm-safe.
 phux-wire-fixtures = { path = "../../crates/phux-wire-fixtures" }

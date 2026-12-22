@@ -16,6 +16,16 @@ carries its privacy manifest (`Tailnet/PrivacyInfo.xcprivacy`, copied to the roo
 and declares `ITSAppUsesNonExemptEncryption` false, since only the OS's TLS and QUIC
 are used, so store uploads need no per-build export-compliance answer.
 
+## Universal pairing links
+
+A custom scheme is anyone's to register, so another app could receive a
+`phux://connect` enrollment ticket. `--associated-domain applinks:phux.sh` (repeat
+for several) records the domains in `Info.plist` as `PhuxAssociatedDomains`; the
+distributor signs them as `com.apple.developer.associated-domains`, which its
+profile must grant. `https://phux.sh/connect?…` then opens the app itself, and
+`App.swift` takes it through the same import and confirmation as a scheme link; it
+opens no other web link.
+
 ## Widgets and the Lock Screen card
 
 `--app-group group.dev.phux.mobile` also builds `PlugIns/PhuxWidgets.appex`

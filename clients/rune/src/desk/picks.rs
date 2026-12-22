@@ -73,6 +73,15 @@ impl Desk {
             return;
         }
         self.cancel_waiting_on(old);
+        self.expire_paste_on(old);
+        if self
+            .connection
+            .find
+            .as_ref()
+            .is_some_and(|find| &find.terminal == old)
+        {
+            self.close_find();
+        }
         let tabs = &mut self.connection.tabs;
         let tab_of = |id: &ResourceId| {
             let tab = tabs.list.iter().find(|tab| tab.resources.contains(id));

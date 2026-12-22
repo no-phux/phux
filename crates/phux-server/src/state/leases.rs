@@ -81,6 +81,21 @@ impl ServerState {
         })
     }
 
+    /// Whether someone else's lease pauses `client`'s input to `document`:
+    /// a lease on it or on any other child of its pane, since an app's tree
+    /// and surface drive the same app (`docs/authority.md#handing-off`).
+    #[must_use]
+    pub(crate) fn document_input_blocked(&self, document: ResourceId, client: ClientId) -> bool {
+        let siblings = self
+            .registry()
+            .resource(document)
+            .and_then(|record| record.parent)
+            .map_or_default(|pane| self.registry().children(pane));
+        std::iter::once(document)
+            .chain(siblings)
+            .any(|id| self.leases.blocked(id, client))
+    }
+
     /// The kind of principal `client` acts as: its grant's, or a person for
     /// a connection with none, which [`Self::actor_for`] attributes to the
     /// owner.

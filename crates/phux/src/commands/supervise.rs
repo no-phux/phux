@@ -155,12 +155,10 @@ pub(crate) fn signal(args: crate::commands::SignalArgs, socket: Option<PathBuf>)
             }
             check_applied("signal", target, delivered.outcome)?;
             if json {
-                return Ok(crate::output::json(&serde_json::json!({
-                    "schema_version": SUPERVISE_SCHEMA_VERSION,
-                    "target": target,
-                    "signal": signal.name(),
-                    "delivered": true,
-                })));
+                return Ok(crate::output::json(&phux_client::signal::signal_document(
+                    target,
+                    signal.name(),
+                )));
             }
             outln!("phux: signalled {target} ({})", signal.name());
             Ok(ExitCode::SUCCESS)

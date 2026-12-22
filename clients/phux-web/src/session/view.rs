@@ -76,6 +76,10 @@ impl Connection {
         }
         self.cols = cols;
         self.rows = rows;
+        // A view-only connection sizes nothing; the server refuses it anyway.
+        if self.view_only {
+            return None;
+        }
         self.kernel.as_ref()?;
         Some(encode(&FrameKind::ViewportResize {
             viewport: self.viewport(),

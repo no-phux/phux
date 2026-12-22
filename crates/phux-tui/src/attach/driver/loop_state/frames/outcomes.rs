@@ -271,9 +271,10 @@ impl super::super::SessionLoop {
         if outcome.clear_layout {
             self.clear_stored_layout().await;
         }
-        // The persisted layout lands after `ATTACHED`'s one-pane fallback:
-        // reflow every restored window here, before the full paint, so the
-        // first window selection is a paint rather than a corrective resize.
+        // The persisted layout lands after `ATTACHED`'s one-pane fallback,
+        // which sized nothing: size every restored window here, before the
+        // full paint, so the first window selection is a paint rather than
+        // a corrective resize.
         let bind_reflow_owed = std::mem::take(&mut self.bind_reflow_owed);
         if outcome.layout_get_answered || bind_reflow_owed {
             self.size_workspace_panes(conn, sidebar).await?;

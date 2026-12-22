@@ -235,7 +235,10 @@ fn ui_cycle_overlays() {
                 );
                 "find-bar"
             }
-            "toast" => "toast-offer",
+            "toast" => {
+                assert!(rt.find("toast-offer").is_none(), "click for actions");
+                "toast"
+            }
             "toast-error" => {
                 assert_eq!(rt.state.toasts().entries().len(), 1);
                 assert!(rt.find("toast-offer").is_none());
@@ -485,6 +488,12 @@ fn assert_alert(rt: &Runtime<Desk>, text: &str) {
         .map(|e| e.text.expect("alert text"))
         .collect();
     assert_eq!(alerts, [text]);
+    // Check the exported native tree too: a parent button label containing
+    // the message can deduplicate away its live alert in Rune's a11y walk.
+    let tree = rt.accessibility_json();
+    let alert = find_by(&tree, "role", "alert");
+    assert_eq!(alert["name"], text);
+    assert!(has(alert, "live-assertive"), "errors announce immediately");
 }
 
 /// The toast is a notifications region with a named way to dismiss it,

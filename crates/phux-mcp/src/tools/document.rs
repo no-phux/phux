@@ -4,7 +4,7 @@
 //! (field docs are the property descriptions). The CLI verbs print
 //! differently shaped `--json` documents, so these stay here.
 
-use phux_client::agent::document::{V1, objects};
+use phux_client::agent::document::objects;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -62,7 +62,7 @@ pub(crate) struct SendKeysRequest {
     /// immediately before `Enter` is sent as one submission-safe paste.
     // Wider than the adapter's 64 items of 4096 bytes: a long literal
     // prompt is one key.
-    #[schemars(length(min = 1, max = 4096), inner(length(max = 1_048_576)))]
+    #[schemars(length(min = 1, max = 4096), inner(length(min = 1, max = 1_048_576)))]
     pub keys: Vec<String>,
     /// Hold the input until nobody has typed into the pane for this many seconds and no typed line
     /// is pending, then send it whole. Use it when a person may be typing in the pane.
@@ -108,26 +108,6 @@ pub(crate) struct WatchRequest {
     pub socket: Option<String>,
 }
 
-/// `phux_send_keys`: input the pane accepted.
-#[derive(Debug, Serialize, JsonSchema)]
-pub(crate) struct SentDocument {
-    /// Always `true`: a refusal is a tool error.
-    pub sent: bool,
-    /// The pane's canonical selector.
-    pub pane: String,
-}
-
-/// `phux_paste`: a paste the pane accepted.
-#[derive(Debug, Serialize, JsonSchema)]
-pub(crate) struct PastedDocument {
-    /// Always `true`: a refusal is a tool error.
-    pub sent: bool,
-    /// The pane's canonical selector.
-    pub pane: String,
-    /// Whether the payload was marked untrusted.
-    pub untrusted: bool,
-}
-
 /// `phux_wait`: how the poll ended.
 #[derive(Debug, Serialize, JsonSchema)]
 pub(crate) struct WaitDocument {
@@ -140,25 +120,6 @@ pub(crate) struct WaitDocument {
 
 fn wait_outcome(_: &mut SchemaGenerator) -> Schema {
     json_schema!({ "type": "string", "enum": ["met", "timed_out"] })
-}
-
-/// `phux_kill` (and `phux_app_close`): a close the server accepted.
-#[derive(Debug, Serialize, JsonSchema)]
-pub(crate) struct KillDocument {
-    /// Document version.
-    pub schema_version: V1,
-    /// Always `true`: the frozen 1.x close-ack field, not exit evidence.
-    pub killed: bool,
-    /// The target as given.
-    pub target: String,
-    /// Always `true`: the server accepted the close.
-    pub accepted: bool,
-    /// Always `false`: the reply does not wait for the processes to end.
-    pub end_observed: bool,
-    /// How many members a session kill ended, when the server said.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "u32")]
-    pub members: Option<u32>,
 }
 
 /// `phux_watch`: a bounded batch of watch items, in push order.
@@ -180,6 +141,7 @@ mod tests {
     use phux_client::agent::document::V1;
     use phux_client::launch::{LaunchListDocument, LaunchableDocument, LaunchedDocument};
     use phux_client::run::{RunDocument, RunResult};
+    use phux_client::send_keys::{PastedDocument, SentDocument};
     use phux_client::upload::{UploadDocument, UploadOutcome, UploadReceipt};
     use phux_protocol::ids::ResourceId;
     use serde_json::json;
@@ -192,15 +154,11 @@ mod tests {
     /// match their published schemas.
     #[test]
     fn the_core_documents_match_their_published_schemas() {
-        let pane = || "@7".to_owned();
-        let sent = json!(SentDocument {
-            sent: true,
-            pane: pane()
-        });
+        let panes = [ResourceId::local(7)];
+        let sent = json!(SentDocument::new(&panes, 1));
         validate_output("phux_send_keys", &result_document(sent));
         let pasted = json!(PastedDocument {
-            sent: true,
-            pane: pane(),
+            sent: SentDocument::new(&panes, 1),
             untrusted: false
         });
         validate_output("phux_paste", &result_document(pasted));

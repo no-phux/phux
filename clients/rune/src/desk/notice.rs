@@ -382,7 +382,7 @@ impl Desk {
     /// of sight.
     pub(super) fn note_posted(&mut self, terminal: &ResourceId, note: &Note) -> bool {
         // The main window speaks for both; the quick terminal would repeat it.
-        if self.quick.is_some() {
+        if self.quick.is_some() || self.recently_closed(terminal) {
             return false;
         }
         let pane = self
@@ -429,6 +429,9 @@ impl Desk {
     /// toasts it but would post it twice, and its click would reach only
     /// the main window, which doesn't know the id.
     fn posts_note(&self, terminal: &ResourceId, note: &Note) -> bool {
+        if self.recently_closed(terminal) {
+            return false;
+        }
         if !self.posts_alerts() || !note.alerts() || !self.settings.notifications {
             return false;
         }

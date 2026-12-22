@@ -261,6 +261,53 @@ fn reconnect_feedback_retry_touch_runs_the_existing_recovery_handler() {
 }
 
 #[test]
+fn phone_notice_stays_below_the_reconnect_banner_and_takes_its_tap() {
+    for (size, large) in [((320, 568), false), ((393, 852), true)] {
+        let (client, mut rt) = detailed_at(size, 2.0);
+        rt.set_system_reduced_motion(true);
+        arrange(&mut rt, false, true, large, "reconnecting");
+        let words = "Draft kept. Check the pane before sending again. End of notice.";
+        rt.update(|d, _| d.say(crate::desk::NoticeKind::Error, words));
+        settle_for_snapshot(&mut rt);
+        let bar = crate::ui::element(&rt, "phone-top");
+        let banner = crate::ui::element(&rt, "reconnect-banner");
+        let toast = crate::ui::element(&rt, "toast");
+        let stage = crate::ui::element(&rt, "phone-stage");
+        assert!(
+            banner.rect[1] >= bar.rect[1] + bar.rect[3],
+            "banner clears the top bar: {banner:?} under {bar:?}"
+        );
+        assert!(
+            toast.rect[1] >= banner.rect[1] + banner.rect[3],
+            "notice below the banner: {toast:?} under {banner:?}"
+        );
+        assert!(
+            crate::test_support::drive::within(toast.rect, toast.visible)
+                && crate::test_support::drive::within(toast.rect, stage.rect),
+            "notice clipped: {toast:?} within {stage:?}"
+        );
+        assert!(rt.accessibility_json().to_string().contains(words));
+        for key in ["toast-close", "banner-retry"] {
+            let target = crate::ui::element(&rt, key);
+            let (x, y) = (
+                target.rect[0] + target.rect[2] / 2.0,
+                target.rect[1] + target.rect[3] / 2.0,
+            );
+            let hit = rt.element_at(x, y).expect("something takes the tap");
+            assert!(
+                hit.path().split('/').any(|part| part == key),
+                "{key} covered by {}",
+                hit.path()
+            );
+        }
+        tap(&mut rt, "toast-close", 1.0);
+        assert!(rt.state.toasts().is_empty(), "the notice took its tap");
+        assert!(rt.find("reconnect-banner").is_some());
+        no_terminal_events(&client);
+    }
+}
+
+#[test]
 fn reconnect_feedback_padding_shields_a_nonoverflowing_card_from_the_terminal() {
     let (client, mut rt) = detailed();
     rt.set_viewport((393.0, 480.0), 2.0);

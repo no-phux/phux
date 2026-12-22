@@ -192,7 +192,9 @@ fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     } else {
         s.s3
     };
-    if desk.bare.is_some() || desk.quick.is_some() {
+    // No chrome while the pane shown is the terminal UI's: the session it
+    // is about to leave keeps its chrome, and its sizes, until it has left.
+    if desk.bare_chromeless() || desk.quick.is_some() {
         return bare(desk, p, chrome.height > 0.0, band, cx);
     }
     let flush = desk.flush();
@@ -430,6 +432,18 @@ fn surface_view(surface: Surface, desk: &Desk, p: &Tokens, top: f32, cx: &Cx<Des
     }
 }
 
+/// The height of the band the bare window keeps over its pane: what the
+/// traffic lights need, and nothing where the system draws the title bar.
+/// The window less this is the pane (`Desk::bare_grid`).
+pub(crate) fn bare_band(desk: &Desk, t: &Tokens, cx: &Cx<Desk>) -> f32 {
+    let chrome = desktop_chrome(desk, cx);
+    if chrome.height > 0.0 {
+        t.space.titlebar_h.max(chrome.height)
+    } else {
+        0.0
+    }
+}
+
 /// The bare window: the pane edge to edge under a band the traffic lights
 /// and a drag can use, with the same sheets over it.
 fn bare(desk: &Desk, p: &Tokens, native_band: bool, band_h: f32, cx: &mut Cx<Desk>) -> El {
@@ -455,7 +469,14 @@ fn bare(desk: &Desk, p: &Tokens, native_band: bool, band_h: f32, cx: &mut Cx<Des
         // readable even if the terminal program overrides the theme.
         cx.caption_color(crate::theme::on_fill(fill));
     }
-    let root = el().w_full().h_full().fill(fill).child(main);
+    // The same hook as the chromed root: a drag of the window's corner is
+    // throttled here too, not a resize per cell crossed.
+    let root = el()
+        .w_full()
+        .h_full()
+        .fill(fill)
+        .on_layout(|d: &mut Desk, rect| d.window_laid_out([rect[2], rect[3]]))
+        .child(main);
     floating(root, desk, p, band_h, cx)
 }
 

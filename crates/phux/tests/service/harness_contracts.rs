@@ -109,6 +109,23 @@ fn resync_logging_is_opt_in_and_reloads_in_place() {
     }
 }
 
+/// `config reload` names the top-level sections that differ from the
+/// config the server last applied: none until the file changes, then
+/// only the edited one, once.
+#[test]
+#[ignore = "spawns a real phux server; run via `just e2e`"]
+fn config_reload_names_the_sections_it_changed() {
+    let server = ServerSpawn::new("reload-diff").isolated_home().start();
+    let changed = || server.json(&["config", "reload", "--json"])["changed"].clone();
+    assert_eq!(changed(), serde_json::json!([]));
+    let mut edit = phux_cmd(crate::runner::phux_bin());
+    edit.envs(server.isolated_home().env())
+        .args(["config", "labs", "set", "resync-logs", "on"]);
+    crate::common::Out::of(&mut edit).ok();
+    assert_eq!(changed(), serde_json::json!(["labs"]));
+    assert_eq!(changed(), serde_json::json!([]));
+}
+
 fn assert_release_check_off(cmd: &std::process::Command) {
     let value = cmd
         .get_envs()

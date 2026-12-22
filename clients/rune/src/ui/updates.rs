@@ -122,7 +122,7 @@ pub(super) fn card(desk: &Desk, p: &Tokens) -> Option<El> {
         "Dismiss",
         super::CloseAt::Card,
         t,
-        |d: &mut Desk| d.updater.dismiss(),
+        Desk::dismiss_update,
     );
     let headline = notice_card::title(headline(updater, false), t).wrap();
     let mut card = notice_card::Card::new("update-card", headline, close);
@@ -179,7 +179,7 @@ pub(super) fn pill(desk: &Desk, p: &Tokens) -> Option<El> {
             Size::SMALL,
             t,
         )
-        .on_press(|d: &mut Desk| d.updater.reopen())
+        .on_press(Desk::reopen_update)
         .radius(t.radius.full)
     })
 }

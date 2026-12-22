@@ -3,7 +3,7 @@ name: using-phux-mcp
 description: Drives persistent terminals and terminal-hosted agents through the phux MCP server. Use when phux MCP tools are available for interactive programs, durable shell state, bounded observation, or agent supervision; use using-phux for direct CLI work.
 compatibility: Requires an MCP host configured to launch the installed phux mcp stdio server.
 metadata:
-  version: "0.186.0" # x-release-please-version
+  version: "0.187.0" # x-release-please-version
 ---
 
 # Using phux through MCP
@@ -15,10 +15,8 @@ examples. `phux mcp` is the installed stdio entry point;
 registration does not start a phux server.
 
 Native OMP, OpenCode, and Pi integrations also register `phux` tools, a narrower
-set that is not the MCP contract; use `using-phux-tools` for those. OMP and
-OpenCode use MCP's names. Pi uses older tool names (`phux_list` is MCP's
-`phux_ls`; `using-phux-tools` lists the rest) and older argument names
-(`timeout_seconds`, `retain_seconds` for `timeout_secs`, `retain_secs`).
+set that is not the MCP contract; use `using-phux-tools` for those. They use
+MCP's tool and argument names.
 
 ## Workflow
 

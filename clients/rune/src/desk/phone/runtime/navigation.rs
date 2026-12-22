@@ -13,6 +13,7 @@ mod layout;
 mod names;
 mod organize;
 mod render;
+mod responsive;
 mod review;
 mod rune_host;
 mod search;
@@ -157,6 +158,82 @@ fn top_buttons_have_distinct_destinations_and_never_type_into_the_terminal() {
     assert!(!rt.state.palette_open);
     assert!(rt.find("phone-action-NewTerminal").is_some());
     no_terminal_input(&client);
+}
+
+#[test]
+fn dismissing_sessions_during_a_slow_pick_keeps_the_old_grid_inert() {
+    let (_, mut rt) = detailed();
+    rt.update(|d, _| {
+        d.open_phone_sessions();
+        d.phone_pick_pane(&ResourceId::local(3), "phux");
+        assert!(d.phone_picking().is_some());
+        d.close_phone_navigation();
+        assert!(!d.phone_touches(&ResourceId::local(1)));
+        d.open_phone_actions();
+        assert_eq!(d.phone_page(), Some(Page::Actions));
+    });
+    rt.update(Desk::pass_pick_hold);
+    assert_eq!(rt.state.phone_page(), Some(Page::Actions));
+    assert!(rt.state.switch_pending());
+    assert!(rt.state.switch_covers());
+}
+
+#[test]
+fn a_new_pick_gets_its_own_timeout_while_the_previous_grid_is_late() {
+    use crate::desk::phone::swipe::{GIVE_UP, PICK_HOLD};
+
+    let (_, mut rt) = detailed();
+    rt.update(|d, tx| {
+        d.open_phone_sessions();
+        d.phone_pick_pane(&ResourceId::local(3), "phux");
+        d.pass_pick_hold(tx);
+        assert!(d.switch_covers());
+        d.clock += GIVE_UP - PICK_HOLD / 4.0;
+        d.open_phone_sessions();
+        d.phone_pick_pane(&ResourceId::local(2), "phux");
+        d.clock += PICK_HOLD / 2.0;
+        d.land_swipe(tx);
+        assert!(d.switch_covers());
+        assert_eq!(d.selection_target(), Some(&ResourceId::local(2)));
+    });
+}
+
+#[test]
+fn a_slow_pick_does_not_clear_a_newer_search() {
+    let (_, mut rt) = detailed();
+    rt.update(|d, tx| {
+        d.open_phone_sessions();
+        d.phone_pick_pane(&ResourceId::local(3), "phux");
+        assert!(d.phone_picking().is_some());
+        d.phone.as_mut().unwrap().query.replace_text("editor");
+        d.phone_search_edited(tx);
+    });
+    rt.update(Desk::pass_pick_hold);
+    assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
+    assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "editor");
+    assert!(rt.state.phone_picking().is_none());
+}
+
+#[test]
+fn rapid_cycles_accumulate_before_the_next_grid_arrives() {
+    for cycle in [Desk::cycle, Desk::cycle_in_session] {
+        let (_, mut rt) = detailed();
+        rt.update(|d, _| {
+            d.connection.tabs.list = vec![crate::desk::Tab {
+                id: [1; 16],
+                name: "terminal".into(),
+                resources: (1..=3).map(ResourceId::local).collect(),
+                active: true,
+                locked: false,
+            }];
+            for (step, target) in [(1, 2), (1, 3), (-1, 2), (-1, 1)] {
+                cycle(d, step);
+                assert_eq!(d.shown_resource(), Some(&ResourceId::local(1)));
+                assert_eq!(d.selection_target(), Some(&ResourceId::local(target)));
+            }
+            assert!(!d.switch_pending());
+        });
+    }
 }
 
 #[test]

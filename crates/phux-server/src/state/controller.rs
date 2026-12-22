@@ -58,7 +58,9 @@ impl ServerState {
     // the record names the hub, not the person's device. Carrying the origin
     // through the hub needs a field on the hub link.
     pub(crate) fn note_controller(&mut self, terminal: &WireResourceId, client: ClientId) {
-        if self.clients.controllers.get(terminal) == Some(&client) {
+        if self.idspace.resource_from_wire(terminal).is_none()
+            || self.clients.controllers.get(terminal) == Some(&client)
+        {
             return;
         }
         let Some(route) = crate::runtime::route_for(self, client) else {
@@ -85,6 +87,9 @@ impl ServerState {
     /// `client`, attached, typed into `terminal`, doing `line` to its
     /// input line.
     pub(crate) fn note_typing(&mut self, terminal: &WireResourceId, client: ClientId, line: Line) {
+        if self.idspace.resource_from_wire(terminal).is_none() {
+            return;
+        }
         let open = self
             .clients
             .typing
@@ -119,9 +124,8 @@ impl ServerState {
 
     /// Withdraw every record naming `client`, whose connection closed.
     pub(super) fn clear_controller(&mut self, client: ClientId) {
-        // A line left pending stays: its text is still in the pane.
-        // ponytail: one entry per pane with a line left pending outlives the
-        // pane; prune on pane removal if that ever adds up.
+        // A line left pending stays until the pane is reaped: its text is still
+        // in the pane.
         self.clients
             .typing
             .retain(|_, typing| typing.by != client || typing.line_open);

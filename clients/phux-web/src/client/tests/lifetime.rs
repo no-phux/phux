@@ -80,6 +80,7 @@ async fn a_version_refusal_marks_the_canvas_and_never_redials() {
             cols: 80,
             rows: 24,
             input_delivery: app.borrow().session.input_delivery_state(),
+            live: crate::client::LiveClient::default(),
         }));
     let refusal = FrameKind::Error {
         request_id: None,
@@ -90,7 +91,7 @@ async fn a_version_refusal_marks_the_canvas_and_never_redials() {
         crate::client::handle_frame(&app, refusal),
         ReceiveFlow::Stop
     );
-    assert!(app.borrow().session.is_version_refused());
+    assert!(app.borrow().session.is_refused());
     assert!(
         app.borrow().reconnect.borrow().is_none(),
         "reconnect dropped"
@@ -108,6 +109,52 @@ async fn a_version_refusal_marks_the_canvas_and_never_redials() {
         .unwrap_or_default();
     assert!(reason.contains("client protocol 9.0"), "{reason}");
     assert!(crate::session::is_version_refusal(&reason), "{reason}");
+}
+
+/// A revoked or expired link ends the page for good: the server's goodbye
+/// (`ERROR`, then `DETACHED` with the reason) drops the armed reconnect
+/// instead of redialing into a 401 forever.
+#[wasm_bindgen_test]
+async fn a_revoked_link_stops_redialing_and_says_so() {
+    use phux_protocol::wire::frame::{DetachReason, ErrorCode};
+    let ws = open_websocket().await;
+    let vt = Vt::load().await.unwrap();
+    let tx = crate::client::WireTx::new(ws);
+    let canvas = test_canvas();
+    let (app, _ready) = crate::client::build_app(&vt, tx, canvas.clone(), 80, 24, false).unwrap();
+    app.borrow()
+        .reconnect
+        .replace(Some(crate::client::ReconnectConfig {
+            ws_url: "ws://127.0.0.1:9/".to_owned(),
+            token: None,
+            canvas: canvas.clone(),
+            cols: 80,
+            rows: 24,
+            input_delivery: app.borrow().session.input_delivery_state(),
+            live: crate::client::LiveClient::default(),
+        }));
+    let _ = crate::client::handle_frame(
+        &app,
+        FrameKind::Error {
+            request_id: None,
+            code: ErrorCode::PermissionDenied,
+            message: "authorization revoked".to_owned(),
+        },
+    );
+    let ended = FrameKind::Detached {
+        reason: Some(DetachReason::AuthorizationRevoked),
+        message: "authorization revoked".to_owned(),
+    };
+    assert_eq!(crate::client::handle_frame(&app, ended), ReceiveFlow::Stop);
+    assert!(app.borrow().session.is_refused());
+    assert!(
+        app.borrow().reconnect.borrow().is_none(),
+        "reconnect dropped"
+    );
+    let reason = canvas
+        .get_attribute(crate::client::ERROR_ATTRIBUTE)
+        .unwrap_or_default();
+    assert!(reason.contains("revoked"), "{reason}");
 }
 
 #[wasm_bindgen_test]

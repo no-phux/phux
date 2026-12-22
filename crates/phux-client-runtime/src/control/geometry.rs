@@ -29,8 +29,15 @@ impl ControlPlane {
     /// `ATTACH_RESOURCE` (this caller's, or a session switch's) carries it
     /// when the server advertises `features_ext2.ATTACH_SIZE`: the first
     /// screen comes at that size and no `RESIZE_TERMINAL`, nor a second
-    /// screen, follows. Replaces an earlier hint; one terminal at a time.
+    /// screen, follows. A connection's first session `ATTACH` admitting it
+    /// sends the size just ahead instead
+    /// (`size_ahead_of_session_attach`). Replaces an earlier hint;
+    /// one terminal at a time.
     pub fn set_attach_size(&mut self, terminal_id: &ResourceId, size: AttachSize) {
+        // Already on its way with this size: keep the request that carries it.
+        if self.attach_sent_size(terminal_id) == Some(size) {
+            return;
+        }
         self.attach_size = Some(AttachSizeHint {
             terminal: terminal_id.clone(),
             size,
@@ -46,8 +53,38 @@ impl ControlPlane {
         self.attach_size
             .as_ref()
             .filter(|hint| &hint.terminal == terminal_id && hint.request.is_some())
-            .filter(|hint| self.attach_request_for_terminal(terminal_id) == hint.request)
+            .filter(|hint| {
+                self.attach_request_for_terminal(terminal_id) == hint.request
+                    || (self.active_attach_id == hint.request
+                        && self.terminal_attach_pending(terminal_id))
+            })
             .map(|hint| hint.size)
+    }
+
+    /// The first session `ATTACH` of a connection that casts no geometry
+    /// vote admits a hinted terminal with no size of its own: its size goes
+    /// out as a `RESIZE_TERMINAL` just ahead of the `ATTACH`, so the screen
+    /// the attach captures is already at it. Gated on `ATTACH_SIZE`, whose
+    /// server sends a reflow's owed resync before a fresh capture: one
+    /// screen. True when it went out; the caller records the `ATTACH` as
+    /// carrying it once that is queued.
+    pub(super) fn size_ahead_of_session_attach(&mut self) -> bool {
+        let Some(hint) = self.attach_size.clone() else {
+            return false;
+        };
+        if self.votes_on_geometry()
+            || !self.terminal_attach_pending(&hint.terminal)
+            || self.pending_attach_size(&hint.terminal).is_none()
+        {
+            return false;
+        }
+        self.queue_frame(&FrameKind::ResizeTerminal {
+            terminal_id: hint.terminal,
+            cols: hint.size.cols,
+            rows: hint.size.rows,
+            cell_px: hint.size.cell_px,
+        });
+        true
     }
 
     /// The hinted size an attach of `terminal_id` being queued now carries:

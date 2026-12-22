@@ -778,6 +778,22 @@
           "default": false,
           "description": "Accept paired devices over iroh: they dial this server's endpoint id,\ndirectly when the network allows and through n0's public relays\notherwise. Needs `[policy] mode = \"paired\"`. `phux pair --iroh` sets\nit.",
           "type": "boolean"
+        },
+        "relays": {
+          "default": [],
+          "description": "Relays to use in place of n0's public ones, as `https://` URLs of\niroh relay servers you run (`iroh-relay`). Devices reach them on\ndemand when they dial this server; nothing changes on the device.\nEmpty (the default) uses n0's.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "relays-append": {
+          "default": [],
+          "description": "Relays to use in place of n0's public ones, as `https://` URLs of\niroh relay servers you run (`iroh-relay`). Devices reach them on\ndemand when they dial this server; nothing changes on the device.\nEmpty (the default) uses n0's.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "type": "object"
@@ -3312,7 +3328,8 @@
         }
       ],
       "default": {
-        "enabled": false
+        "enabled": false,
+        "relays": []
       },
       "description": "`[iroh]`: direct device-to-device connections dialed by this\nserver's endpoint id (`docs/remote.md#direct-device-connections`)."
     },

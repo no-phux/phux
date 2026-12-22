@@ -194,6 +194,38 @@ fn a_switch_another_replaces_drops_what_was_typed_for_it() {
 }
 
 #[test]
+fn returning_to_a_pick_before_poll_does_not_resurrect_held_input() {
+    let mut world = World::new(LATE);
+    world.show(2, "s2");
+    world.frame();
+    world.rt.update(|desk, _| {
+        desk.send_typed(&Typed::Text("stale".into()));
+        assert!(desk.connection.opening.switch.held.is_some());
+        desk.show(&id(1), "budget");
+        desk.show(&id(2), "s2");
+        desk.send_typed(&Typed::Text("fresh".into()));
+    });
+    world.until_shown(2, LATE + 4, |_| {});
+    world.frames(2);
+    let sent: String = world.typed.iter().map(|(_, text)| text.as_str()).collect();
+    assert_eq!(sent, "fresh");
+}
+
+#[test]
+fn a_new_connection_retires_input_held_for_a_pending_switch() {
+    let mut world = World::new(LATE);
+    world.show(2, "s2");
+    world.frame();
+    world.rt.update(|desk, _| {
+        desk.send_typed(&Typed::Text("stale".into()));
+        assert!(desk.connection.opening.switch.held.is_some());
+        desk.connection.view_epoch += 1;
+        desk.tend_held();
+        assert!(desk.connection.opening.switch.held.is_none());
+    });
+}
+
+#[test]
 fn a_session_left_and_visited_again_shows_at_once_and_on_the_pane_left() {
     let mut world = World::new(4);
     world.show(4, "s2");

@@ -1,25 +1,17 @@
 //! The attached session's arrangement record, read and written over a
 //! control connection of its own.
 
+use phux_client::layout_ops::LayoutOpsError;
 use phux_protocol::ids::SessionId;
 
 use super::{AttachError, Connection, Notice, RepaintAccumulator, SidebarReservation, Step};
 use crate::attach::arrangement_link::ArrangementLink;
 use crate::layout::ArrangementDoc;
 
-async fn read_scoped_arrangement(
-    link: &mut ArrangementLink,
-    geometry: &mut crate::layout::ClientGeometry,
-    drag: &mut Option<crate::attach::input_dispatch::DragGrab>,
-) -> Result<(Option<ArrangementDoc>, bool), phux_client::layout_ops::LayoutOpsError> {
-    let document = link.read().await?;
-    let reset = link.take_geometry_reset();
-    if reset {
-        geometry.clear();
-        *drag = None;
-    }
-    Ok((document, reset))
-}
+/// How long the attach's first arrangement read may keep every pane
+/// unsized. A local control door answers well inside it, and its answer
+/// then sizes each pane once.
+const FIRST_READ_SIZING_DEADLINE: std::time::Duration = std::time::Duration::from_millis(500);
 
 impl super::SessionLoop {
     /// A failed control read is not an authoritative absent layout.
@@ -58,25 +50,32 @@ impl super::SessionLoop {
             return Ok(());
         }
         let prev_rects = self.leaf_rects(sidebar);
-        let Some(link) = self.arrangement.as_mut() else {
+        // Out of `self` for the read, so a slow one can size meanwhile.
+        let Some(mut link) = self.arrangement.take() else {
             return Ok(());
         };
         let session = link.session();
         let initial = !self.layout_read_complete;
-        let (document, initial, geometry_reset) = match read_scoped_arrangement(
-            link,
-            &mut self.mirror.geometry,
-            &mut self.drag,
-        )
-        .await
-        {
+        let first_load = !link.loaded();
+        let read = self
+            .read_within_sizing_deadline(conn, sidebar, &mut link, initial)
+            .await;
+        let geometry_reset = matches!(read, Ok(Ok(_))) && link.take_geometry_reset();
+        self.arrangement = Some(link);
+        if geometry_reset {
+            self.mirror.geometry.clear();
+            self.drag = None;
+        }
+        let (document, initial) = match read? {
             // A successful retry must also settle any edits held across the
             // failure, even when the stored layout is absent.
-            Ok((document, reset)) => (
-                document,
-                initial || !self.deferred_arrangement_edits.is_empty(),
-                reset,
-            ),
+            Ok(document) => {
+                let initial = initial || !self.deferred_arrangement_edits.is_empty();
+                // The first layout this link loads names windows nothing
+                // sized while the read was failing: owe them a full pass.
+                self.bind_reflow_owed |= first_load && !initial && document.is_some();
+                (document, initial)
+            }
             Err(err) => {
                 tracing::warn!(%session, error = %err, reason = %err, "arrangement read failed");
                 self.apply_notices(
@@ -85,7 +84,7 @@ impl super::SessionLoop {
                 );
                 // Release the bootstrap fence only. The unread link still
                 // prevents healing, replaying held edits, and saving.
-                (None, initial, false)
+                (None, initial)
             }
         };
         if let Some(placement) = self
@@ -120,6 +119,31 @@ impl super::SessionLoop {
         self.record_frame_focus(focused_before);
         self.fold_frame_outcome(conn, out, sidebar, outcome, prev_rects.as_ref(), repaint)
             .await
+    }
+
+    /// Read `link`. The attach's first read holds back every pane's size
+    /// (see `sizing_awaits_first_read`), so one that outlasts
+    /// [`FIRST_READ_SIZING_DEADLINE`] sizes the fallback this client shows
+    /// meanwhile; the answer sizes the real layout when it lands. A slow
+    /// control door then costs a second resize, never an unsized session.
+    async fn read_within_sizing_deadline(
+        &mut self,
+        conn: &mut Connection,
+        sidebar: Option<SidebarReservation>,
+        link: &mut ArrangementLink,
+        initial: bool,
+    ) -> Result<Result<Option<ArrangementDoc>, LayoutOpsError>, AttachError> {
+        let read = link.read();
+        if !initial {
+            return Ok(read.await);
+        }
+        tokio::pin!(read);
+        if let Ok(answer) = tokio::time::timeout(FIRST_READ_SIZING_DEADLINE, &mut read).await {
+            return Ok(answer);
+        }
+        tracing::info!("arrangement read is slow; sizing the bootstrap pane meanwhile");
+        self.size_workspace_panes(conn, sidebar).await?;
+        Ok(read.await)
     }
 
     /// Hand the peer arrangement reads a sweep or an `ARRANGEMENT_CHANGED`

@@ -97,7 +97,7 @@ fn on_off(on: bool) -> String {
     if on { "On" } else { "Off" }.to_owned()
 }
 
-/// A phone doesn't pair a phone, and has no toolbar to hide.
+/// A phone doesn't pair a phone, and has no toolbar to hide or ⌘C to copy with.
 const fn desktop_only(desk: &Desk) -> bool {
     desk.phone.is_none()
 }
@@ -163,7 +163,8 @@ const COPY_SELECT: Spec = Spec {
     title: "Copy on select",
     detail: |_| "Finishing a selection puts it on the clipboard.",
     aliases: "clipboard selection",
-    shown: always,
+    // A phone has no ⌘C: lifting a hold always copies what it selected.
+    shown: desktop_only,
     managed: |d| d.file.copy_on_select.is_some(),
     row: Row::Switch {
         key: "set-copy-select",

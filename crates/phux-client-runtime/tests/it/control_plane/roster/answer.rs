@@ -292,6 +292,7 @@ fn an_answer_never_waits_behind_input_to_the_same_pane() -> Result<(), &'static 
             question: "Continue?".into(),
             suggestions: vec![],
             elapsed_seconds: None,
+            resource: None,
         },
     );
     plane.apply_answer(&other, "other", "Yes");
@@ -348,6 +349,7 @@ fn a_late_delivery_withdraws_only_the_original_question() -> Result<(), &'static
                 question: prompt.into(),
                 suggestions: vec![],
                 elapsed_seconds: Some(10),
+                resource: None,
             },
         );
         answer(&mut plane, request, CommandResult::Ok);

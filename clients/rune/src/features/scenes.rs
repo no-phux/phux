@@ -23,11 +23,18 @@ use crate::ui::tokens::{Paint, Tokens};
 /// Seconds a scene takes to cover the window, and to clear it.
 const COVER: f64 = 0.5;
 const CLEAR: f64 = 0.55;
-/// The least and the most a covered window waits for what comes next: a
-/// terminal UI that never draws still shows, late, as it would have.
+/// The least and the most a covered window waits for what comes next, once
+/// the round trip it covers waits on nothing more (`Desk::bare_waiting`,
+/// which its own deadlines bound): the terminal UI's pane drawn at the size
+/// the window fitted it going in, the panes the window came from drawn at
+/// theirs coming out (`Desk::bare_settled`). A terminal UI that never draws
+/// still shows, late, as it would have.
 const HOLD_MIN: f64 = 0.06;
 const HOLD_MAX: f64 = 2.0;
-const FRAME: Duration = Duration::from_millis(8);
+/// One frame of a cover on the move, in seconds.
+const FRAME: f64 = 0.008;
+/// The least a wake is asked for, so a deadline a hair away is not a spin.
+const SOON: f64 = 0.01;
 /// A script longer than this is not a scene.
 const MAX_SOURCE: u64 = 64 * 1024;
 /// The palette rows' id prefix, and the row that turns the cut off.
@@ -46,8 +53,18 @@ pub(crate) struct Hooks;
 
 impl super::Feature for Hooks {
     fn before_poll(&self, desk: &mut Desk) -> bool {
-        // A window with no connection has nothing to wait for under a cover.
-        desk.connection.client.is_none() && desk.features.scenes.cut.take().is_some()
+        // A window with no connection has nothing to wait for under a
+        // cover, and no terminal UI to stay in.
+        if desk.connection.client.is_some() {
+            return false;
+        }
+        desk.features.scenes.cut.take().is_some() | desk.drop_bare()
+    }
+
+    fn shutdown(&self, desk: &mut Desk) {
+        // The window is closing: the session it made for the terminal UI
+        // would otherwise outlive it, attached to the session it showed.
+        desk.drop_bare();
     }
 
     fn poll(&self, desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
@@ -61,6 +78,7 @@ impl super::Feature for Hooks {
         }
         let t = Tokens::for_window(desk, cx);
         scenes.still.set(t.motion.reduced);
+        scenes.bare.measure_band(crate::ui::bare_band(desk, &t, cx));
         let Some(cut) = &scenes.cut else {
             return root;
         };
@@ -187,8 +205,13 @@ pub(crate) struct Scenes {
     cover: Live<f32>,
     /// Reduced motion, as the last view build saw it: nothing plays.
     still: Cell<bool>,
-    /// Whether the last poll saw the terminal UI up.
-    was_bare: bool,
+    /// Whether the last poll saw the terminal UI on screen.
+    was_up: bool,
+    /// What a held cover last saw of what it waits for
+    /// (`Desk::bare_cover_mark`).
+    mark: u64,
+    /// What the bare window keeps beside its round trip (`desk/bare.rs`).
+    pub(crate) bare: crate::desk::bare::Aside,
 }
 
 impl Default for Scenes {
@@ -197,7 +220,9 @@ impl Default for Scenes {
             cut: None,
             cover: Live::new(0.0),
             still: Cell::new(false),
-            was_bare: false,
+            was_up: false,
+            mark: 0,
+            bare: crate::desk::bare::Aside::default(),
         }
     }
 }
@@ -257,8 +282,8 @@ fn ease(t: f64) -> f32 {
     num::narrow(t * t * (3.0 - 2.0 * t))
 }
 
-fn step(cut: &Cut, settled: bool, clock: f64) -> Step {
-    match cut.phase {
+fn step(phase: Phase, settled: bool, clock: f64) -> Step {
+    match phase {
         Phase::Covering { since } if clock - since >= COVER => Step::Switch,
         Phase::Covering { since } => Step::Cover(ease((clock - since) / COVER)),
         Phase::Held { since } => {
@@ -274,50 +299,123 @@ fn step(cut: &Cut, settled: bool, clock: f64) -> Step {
     }
 }
 
-/// Play the cut on. True when the view must be built again: the cut began,
-/// changed phase, or ended.
+/// When a held cover is next worth a poll, in seconds: at once after one
+/// that saw something move, since the layout that follows measures the
+/// panes and nothing else brings a poll after it; else when its hold is
+/// over. A cover held over nothing new asks for no frame until then.
+fn held_wake(since: f64, settled: bool, moved: bool, clock: f64) -> f64 {
+    if moved {
+        return FRAME;
+    }
+    let waited = clock - since;
+    let limit = if settled { HOLD_MIN } else { HOLD_MAX };
+    (limit - waited).max(SOON)
+}
+
+/// What one poll of the scenes asks for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Tick {
+    /// The view must be built again: the cut began, changed phase, or
+    /// ended, or the chrome went or came back.
+    rebuilt: bool,
+    /// Seconds until the next poll, when one is needed though nothing
+    /// arrives. None while the window waits on nothing: it draws nothing.
+    wake: Option<f64>,
+}
+
 fn tick(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
-    let bare = desk.bare.is_some();
-    let was_bare = std::mem::replace(&mut desk.features.scenes.was_bare, bare);
-    let Some(cut) = &desk.features.scenes.cut else {
-        // The terminal UI ended itself (a detach): the window it left
-        // comes back the way it would have had the chord taken it there.
-        if bare || !was_bare {
-            return false;
-        }
+    let tick = advance(desk, clock);
+    if let Some(wake) = tick.wake {
+        tx.wake_after(Duration::from_secs_f64(wake.max(0.0)));
+    }
+    tick.rebuilt
+}
+
+/// The sooner of two waits.
+fn sooner(a: Option<f64>, b: Option<f64>) -> Option<f64> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
+}
+
+/// Play the cut on, and carry the round trip past a deadline no attached
+/// poll acted on.
+fn advance(desk: &mut Desk, clock: f64) -> Tick {
+    desk.expire_bare();
+    // After `open_wanted`: a pane shown this poll loses its chrome this poll.
+    let landed = desk.bare_landed();
+    // The round trip's deadlines pass though nothing arrives.
+    let deadline = desk.bare_wake().map(|left| left.max(SOON));
+    let up = desk.bare_shown();
+    let was_up = std::mem::replace(&mut desk.features.scenes.was_up, up);
+    // The chrome goes and comes back with the round trip's state.
+    let chromeless = desk.bare_chromeless();
+    let landed = landed | (desk.features.scenes.bare.drew(chromeless) != chromeless);
+    // The terminal UI left the screen with no cut playing (a detach, or the
+    // person went somewhere else): the window it left comes back the way
+    // it would have had the chord taken it there.
+    let left = was_up && !up && !desk.features.scenes.cutting();
+    let begun = left && {
         let name = desk.bare_scene();
         let held = Phase::Held { since: clock };
-        return desk
-            .features
-            .scenes
-            .begin(name.as_deref(), held, false, clock);
+        let scenes = &mut desk.features.scenes;
+        scenes.begin(name.as_deref(), held, false, clock)
     };
-    let next = step(cut, desk.bare_settled(cut.entering), clock);
-    let scenes = &mut desk.features.scenes;
-    let rebuilt = match next {
-        Step::Wait => false,
+    let waiting = desk.bare_waiting();
+    let Some(cut) = &mut desk.features.scenes.cut else {
+        return Tick {
+            rebuilt: landed,
+            wake: deadline,
+        };
+    };
+    if let (Phase::Held { since }, true) = (&mut cut.phase, waiting) {
+        // The hold's own clock starts when the round trip stops waiting:
+        // the cover stays down for as long as its deadlines allow.
+        *since = clock;
+    }
+    let (entering, phase) = (cut.entering, cut.phase);
+    let settled = desk.bare_settled(entering);
+    let (rebuilt, wake) = match step(phase, settled, clock) {
+        Step::Wait => {
+            let mark = desk.bare_cover_mark();
+            let moved = std::mem::replace(&mut desk.features.scenes.mark, mark) != mark;
+            let held = |since| held_wake(since, settled, moved, clock);
+            // A round trip still waiting wakes for its own deadline.
+            (false, held_since(phase).filter(|_| !waiting).map(held))
+        }
         Step::Cover(by) => {
-            scenes.cover.set(by);
-            false
+            desk.features.scenes.cover.set(by);
+            (false, Some(FRAME))
         }
         Step::Switch => {
-            scenes.cover.set(1.0);
-            set_phase(scenes, Phase::Held { since: clock });
-            desk.switch_bare();
-            true
+            desk.features.scenes.cover.set(1.0);
+            set_phase(&mut desk.features.scenes, Phase::Held { since: clock });
+            desk.cut_bare(entering);
+            (true, Some(FRAME))
         }
         Step::Clear => {
-            set_phase(scenes, Phase::Clearing { since: clock });
-            true
+            set_phase(&mut desk.features.scenes, Phase::Clearing { since: clock });
+            (true, Some(FRAME))
         }
         Step::Done => {
-            scenes.cover.set(0.0);
-            scenes.cut = None;
-            return true;
+            desk.features.scenes.cover.set(0.0);
+            desk.features.scenes.cut = None;
+            (true, None)
         }
     };
-    tx.wake_after(FRAME);
-    rebuilt
+    Tick {
+        rebuilt: rebuilt | landed | begun,
+        // After a switch the round trip has a deadline it had not before.
+        wake: sooner(wake, desk.bare_wake().map(|left| left.max(SOON))),
+    }
+}
+
+const fn held_since(phase: Phase) -> Option<f64> {
+    match phase {
+        Phase::Held { since } => Some(since),
+        Phase::Covering { .. } | Phase::Clearing { .. } => None,
+    }
 }
 
 const fn set_phase(scenes: &mut Scenes, phase: Phase) {

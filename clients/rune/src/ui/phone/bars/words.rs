@@ -46,10 +46,13 @@ pub(super) fn words(desk: &Desk) -> (String, Option<String>, bool) {
 }
 
 /// What the bar says of the link with no session to name: a terminal
-/// offline is being reconnected, as `place_detail` says beside a session.
+/// offline is being reconnected, as `place_detail` says beside a session,
+/// or plainly offline when it waits for a person.
 fn reaching(desk: &Desk) -> Option<&'static str> {
-    if desk.offline() {
+    if desk.reconnecting() {
         Some("Reconnecting…")
+    } else if desk.offline() {
+        Some("Offline…")
     } else if desk.link_state() == State::Working {
         Some("Connecting…")
     } else {
@@ -126,8 +129,10 @@ fn place_detail(desk: &Desk, session: &str) -> Vec<String> {
         .as_ref()
         .map(|shown| desk.activities.mark(&shown.resource).word());
     // Offline, its last state is stale: say what the app is doing instead.
-    let state = if desk.offline() {
+    let state = if desk.reconnecting() {
         Some("reconnecting")
+    } else if desk.offline() {
+        Some("offline")
     } else {
         state
     };

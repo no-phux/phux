@@ -57,7 +57,7 @@ impl Desk {
     }
 
     /// A newly created session is still awaiting its receipt or seed pane.
-    pub(in crate::desk::phone) fn session_creation_pending(&self) -> bool {
+    pub(crate) fn session_creation_pending(&self) -> bool {
         self.connection.pending_session.is_some()
             && (self.link.creating.is_some()
                 || (self.link.created.is_some()
@@ -151,16 +151,22 @@ impl Desk {
         if !unsettled || since >= GIVE_UP {
             phone.swipe.switch.covered = None;
             self.fall_through();
-        } else if covered.cue {
-            tx.wake_after(std::time::Duration::from_secs_f64(GIVE_UP - since));
-            return false;
-        } else if since >= CUE {
-            covered.cue = true;
-        } else {
-            tx.wake_after(std::time::Duration::from_secs_f64(CUE - since));
-            return false;
+            tx.animated();
+            return true;
         }
-        tx.animated();
-        true
+        // Keep the give-up deadline armed even on the poll that raises the
+        // cue: with no animation frame after it, only this wake can end a
+        // switch that never lands.
+        let cue_changed = !covered.cue && since >= CUE;
+        covered.cue |= cue_changed;
+        let deadline = if covered.cue { GIVE_UP } else { CUE };
+        tx.wake_after_key(
+            rune::WakeKey::new(0x7377_6974_6368_7569),
+            std::time::Duration::from_secs_f64(deadline - since),
+        );
+        if cue_changed {
+            tx.animated();
+        }
+        cue_changed
     }
 }

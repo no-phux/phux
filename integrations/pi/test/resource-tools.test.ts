@@ -64,9 +64,9 @@ test("resource tool schemas are strict and require exact document targets", () =
   assert.equal((PhuxTreeSnapshotParams as unknown as { properties: { target: { pattern: string } } }).properties.target.pattern, "^(?:[^/\\s]+/)?@[0-9]+$");
 });
 
-test("phux_list prints every resource kind beside the sessions", async () => {
+test("phux_ls prints every resource kind beside the sessions", async () => {
   const { run } = fixture(() => completed(LIST));
-  const listed = await run("phux_list", {});
+  const listed = await run("phux_ls", {});
   assert.equal(text(listed), [
     "sessions=1 resources=4",
     "work\twindows=1\tattached=false",
@@ -78,11 +78,11 @@ test("phux_list prints every resource kind beside the sessions", async () => {
   assert.equal(listed.details.summary, "1 session(s), 4 resource(s)");
 });
 
-test("phux_list keeps the header, sessions and first resources of a large fleet", async () => {
+test("phux_ls keeps the header, sessions and first resources of a large fleet", async () => {
   const resources = Array.from({ length: 400 }, (_, index) => ({ id: `@${index + 1}`, kind: "terminal", name: `pane ${index + 1}`, parent: null }));
   const sessions = Array.from({ length: 15 }, (_, index) => ({ name: `session-${index}`, windows: 1, attached: false }));
   const { run } = fixture(() => completed({ ...LIST, sessions, resources }));
-  const listed = text(await run("phux_list", {}));
+  const listed = text(await run("phux_ls", {}));
   const lines = listed.split("\n");
   assert.ok(Buffer.byteLength(listed) <= MAX_MODEL_BYTES);
   assert.equal(lines[0], "sessions=15 resources=400");
@@ -109,7 +109,7 @@ test("document tools call the CLI verbs and return the shared runtime's results"
   assert.equal(tree.details.operation, "tree_snapshot");
   assert.equal(tree.details.target, "@2");
 
-  const waited = await run("phux_tree_wait", { target: "@2", until: "OK", timeout_seconds: 7 });
+  const waited = await run("phux_tree_wait", { target: "@2", until: "OK", timeout_secs: 7 });
   await run("phux_tree_wait", { target: "@2", until: "OK" });
   assert.equal(waited.details.summary, "tree_wait target=@2 outcome=timed_out");
 

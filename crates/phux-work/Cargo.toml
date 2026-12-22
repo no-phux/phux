@@ -12,6 +12,9 @@ authors.workspace = true
 [lints]
 workspace = true
 
+[features]
+decision-inbox = []
+
 [dependencies]
 jiff.workspace = true
 phux-protocol.workspace = true
