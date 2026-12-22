@@ -30,7 +30,9 @@ impl super::SessionLoop {
         let Some(dial) = self.control_dial.as_deref() else {
             return;
         };
-        self.arrangement = Some(ArrangementLink::lazy(dial.clone(), session));
+        let mut link = ArrangementLink::lazy(dial.clone(), session);
+        link.stand_in(&self.mirror.workspace);
+        self.arrangement = Some(link);
         // Peers' records are read off the loop on their own connection.
         self.peer_reader = Some(crate::attach::peer_arrangements::PeerReader::spawn(
             dial.clone(),
@@ -84,7 +86,10 @@ impl super::SessionLoop {
                     repaint,
                 );
                 // Release the bootstrap fence only. The unread link still
-                // prevents healing, replaying held edits, and saving.
+                // prevents healing, replaying held edits, and saving. Held
+                // edits need a read that works, so ask again; without any, a
+                // failed read does not spin.
+                self.arrangement_read_owed = !self.deferred_arrangement_edits.is_empty();
                 (None, initial)
             }
         };
@@ -112,11 +117,14 @@ impl super::SessionLoop {
             return Ok(());
         }
         let focused_before = self.mirror.focused_resource.clone();
-        let mut outcome = self.mirror.adopt_layout(document, initial);
+        // Only the attach's own first read may be set aside. A retry that
+        // settles held edits is adopted, whatever it names.
+        let mut outcome = (self.mirror).adopt_layout(document, !self.layout_read_complete);
+        outcome.layout_get_answered |= initial;
         if outcome.layout_discarded
             && let Some(link) = self.arrangement.as_mut()
         {
-            link.discard();
+            link.stand_in(&self.mirror.workspace);
         }
         crate::attach::input_dispatch::DragGrab::retire_divider(&mut self.drag);
         self.plugin_sessions
@@ -185,9 +193,8 @@ impl super::SessionLoop {
     /// Save `document`'s changes to the arrangement record; nothing without a
     /// link. Nothing is written before a read succeeded (there is nothing to
     /// tell this client's changes from): the edit is reported unsaved. An
-    /// edit of a tab another client just changed is not saved either; the
-    /// stored layout is read again and shown, and a pane that edit opened
-    /// gets a tab of its own there.
+    /// edit of a tab another client just changed is not saved either
+    /// ([`Self::save_after_the_next_read`]).
     pub(super) async fn write_arrangement(&mut self, document: &ArrangementDoc) {
         let Some(link) = self.arrangement.as_mut() else {
             return;
@@ -200,10 +207,7 @@ impl super::SessionLoop {
                 reason = "layout not loaded",
                 "arrangement save refused"
             );
-            self.arrangement_read_owed = true;
-            self.show_notices([Notice::warn(
-                "layout not saved: the stored layout is not loaded yet".to_owned(),
-            )]);
+            self.save_after_the_next_read(document, "the stored layout is not loaded yet");
             return;
         }
         if let Err(err) = link.write(document).await {
@@ -213,18 +217,11 @@ impl super::SessionLoop {
                 reason = %err,
                 "arrangement save refused"
             );
-            let mut said = format!("layout not saved: {err}");
             if matches!(err, LayoutOpsError::Overlap(_)) {
-                self.arrangement_read_owed = true;
-                let opened = link.placed_since(document);
-                if !opened.is_empty() {
-                    said.push_str("; the new pane gets its own tab");
-                }
-                let place = |pane| DeferredArrangementEdit::Place { pane };
-                self.deferred_arrangement_edits
-                    .extend(opened.into_iter().map(place));
+                self.save_after_the_next_read(document, &err.to_string());
+            } else {
+                self.show_notices([Notice::warn(format!("layout not saved: {err}"))]);
             }
-            self.show_notices([Notice::warn(said)]);
         } else {
             tracing::debug!(
                 %session,
@@ -233,5 +230,24 @@ impl super::SessionLoop {
                 "arrangement save committed"
             );
         }
+    }
+
+    /// `document` was not saved, for `reason`: read the stored layout and show
+    /// that. A pane this client opened since it last matched would be in no
+    /// tab there, so it gets one of its own.
+    fn save_after_the_next_read(&mut self, document: &ArrangementDoc, reason: &str) {
+        self.arrangement_read_owed = true;
+        let opened = (self.arrangement.as_ref()).map_or_default(|link| link.placed_since(document));
+        let mut said = format!("layout not saved: {reason}");
+        if !opened.is_empty() {
+            said.push_str("; the new pane gets its own tab");
+        }
+        for pane in opened {
+            let place = DeferredArrangementEdit::Place { pane };
+            if !self.deferred_arrangement_edits.contains(&place) {
+                self.deferred_arrangement_edits.push(place);
+            }
+        }
+        self.show_notices([Notice::warn(said)]);
     }
 }
