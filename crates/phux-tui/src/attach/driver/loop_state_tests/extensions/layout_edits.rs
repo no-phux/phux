@@ -73,6 +73,10 @@ impl Scene {
         self.state.arrangement = Some(link);
         self.state.layout_read_complete = false;
         self.state.mirror.workspace = ArrangementDoc::single(self.a.clone());
+        self.state.mirror.focused_resource = Some(self.a.clone());
+        if let Some(link) = self.state.arrangement.as_mut() {
+            link.stand_in(&self.state.mirror.workspace);
+        }
         for pane in [&self.b, &self.extra] {
             self.state.mirror.panes.remove(pane);
         }
@@ -214,6 +218,70 @@ fn a_pane_whose_split_lost_its_place_gets_its_own_tab() {
     });
 }
 
+/// The same, with a popup closing between the refused save and the read after
+/// it. That redraws the old layout, where the new pane looks placed already.
+#[test]
+fn a_frame_before_the_next_read_does_not_lose_the_new_pane() {
+    on_a_server("frame-between.sock", async |scene| {
+        let gone = scene.a.clone();
+        scene
+            .peer_edit(|doc| {
+                doc.remove_pane(&gone);
+            })
+            .await?;
+        let new = scene.open_pane().await?;
+        let anchor = scene.a.clone();
+        split_beside(&mut scene.state.mirror.workspace, &anchor, &new);
+        scene.state.mirror.panes.insert(
+            new.clone(),
+            crate::attach::pane_state::PaneSlot::new_with_size(80, 24)?,
+        );
+        scene.state.broadcast_layout().await;
+        assert!(scene.state.arrangement_read_owed);
+        let popup = ResourceId::local(99);
+        let mut slot = crate::attach::pane_state::PaneSlot::new_with_size(80, 24)?;
+        slot.floating = Some("popup".to_owned());
+        scene.state.mirror.panes.insert(popup.clone(), slot);
+        let ended = FrameKind::ResourceClosed {
+            terminal_id: popup,
+            exit_status: Some(0),
+            reason: phux_protocol::wire::frame::CloseReason::Unknown,
+            signal: None,
+        };
+        let sidebar = scene.state.sidebar();
+        (scene.state)
+            .on_server_frame(&mut scene.client, &mut scene.out, sidebar, Ok(ended))
+            .await?;
+        let stored = scene.stored().await?;
+        assert_eq!(stored.group_of(&new), Some(1), "{stored:?}");
+        assert!(scene.state.mirror.arranges(&new), "and on screen");
+        Ok(())
+    });
+}
+
+/// The layout connection is down for that read. The pane keeps waiting for
+/// its tab, the read is still owed, and the next one that works gives it one.
+#[test]
+fn a_pane_waiting_for_its_tab_outlasts_a_failed_read() {
+    use crate::attach::input_dispatch::DeferredArrangementEdit;
+    on_a_server("cut-read.sock", async |scene| {
+        let pane = scene.extra.clone();
+        let place = DeferredArrangementEdit::Place { pane };
+        let socket = std::mem::replace(&mut scene.socket, "/nonexistent/phux.sock".into());
+        scene.as_just_attached()?;
+        scene.state.mirror.members.insert(scene.extra.clone());
+        scene.state.deferred_arrangement_edits.push(place.clone());
+        scene.settle().await;
+        assert_eq!(scene.state.deferred_arrangement_edits, [place]);
+        assert!(scene.state.arrangement_read_owed);
+        scene.socket = socket;
+        scene.as_just_attached()?;
+        scene.settle().await;
+        assert_eq!(scene.stored().await?.group_of(&scene.extra), Some(1));
+        Ok(())
+    });
+}
+
 /// The stored layout holds only another host's pane, which this attach was not
 /// told of, so the first read is set aside. That is no edit of it: a save
 /// waits until the layout is loaded, and then keeps the remote tab.
@@ -235,6 +303,43 @@ fn a_layout_set_aside_is_not_written_over() {
         let stored = scene.stored().await?;
         assert_eq!(stored.panes(), [remote]);
         assert_eq!(stored.groups[0].name, "mine");
+        Ok(())
+    });
+}
+
+/// A session holding only another host's pane: the first read is set aside.
+/// The first tab this client opens then is in the layout beside the remote
+/// one, and the pane it stood in with is not.
+#[test]
+fn the_first_tab_opened_over_a_layout_set_aside_is_kept() {
+    on_a_server("first-tab.sock", async |scene| {
+        let remote = ResourceId::satellite(phux_protocol::ids::SatelliteHost::new("edge"), 4);
+        let tab = remote.clone();
+        scene
+            .peer_edit(|doc| *doc = ArrangementDoc::single(tab))
+            .await?;
+        // Heard of already, so nothing but the new tab asks for another read.
+        let heard = remote.clone();
+        scene
+            .until(move |state| state.mirror.arranges(&heard))
+            .await;
+        scene.as_just_attached()?;
+        scene.settle().await;
+        let last = scene.extra.local_id();
+        for chord in ["C-a", "c"] {
+            key(&mut scene.state, &mut scene.client, &mut scene.out, chord).await;
+        }
+        let new = move |id: &ResourceId| id.local_id() > last;
+        let opened = new;
+        scene
+            .until(move |state| state.mirror.panes.keys().any(&opened))
+            .await;
+        scene.until(|state| !state.arrangement_unloaded()).await;
+        let made = scene.state.mirror.panes.keys().find(|id| new(id)).cloned();
+        let made = made.ok_or("no new pane")?;
+        let stored = scene.stored().await?;
+        assert_eq!(stored.panes(), [remote, made.clone()], "{stored:?}");
+        assert!(scene.state.mirror.arranges(&made), "and on screen");
         Ok(())
     });
 }

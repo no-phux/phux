@@ -83,3 +83,21 @@ pub(super) const fn org_attach(error: &OrgError) -> Option<&AttachError> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use phux_client::layout::RebaseConflict;
+
+    use super::*;
+
+    /// Both ways an edit loses to another client are a script's cue to read
+    /// again and retry.
+    #[test]
+    fn an_edit_lost_to_another_client_is_a_conflict() {
+        let overlap = RebaseConflict::Tab("\"build\"".to_owned());
+        for error in [LayoutOpsError::Overlap(overlap), LayoutOpsError::Conflict] {
+            let error = layout(&error);
+            assert!(error.to_string().contains("code=conflict"), "{error}");
+        }
+    }
+}

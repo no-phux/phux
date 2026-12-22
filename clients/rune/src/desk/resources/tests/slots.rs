@@ -164,3 +164,34 @@ fn an_edit_of_an_overtaken_layout_is_not_sent() {
     assert!(matches!(sent, Some(Err(_))), "{sent:?}");
     assert!(outbound(&client).is_empty());
 }
+
+/// Closing a mirror that shares a spot with a terminal leaves the terminal in
+/// the layout, whichever of the two shows.
+#[test]
+fn closing_a_stacked_mirror_keeps_the_terminal() {
+    let records = mirrors([ResourceKind::Terminal, ResourceKind::AccessibilityTree]);
+    for shown in [0, 1] {
+        let mut arrangement = doc(LayoutNode::Leaf(id(1 + u32::from(shown == 1))));
+        arrangement.slots.push(Slot {
+            strip: vec![id(1), id(2)],
+            default: shown,
+            shown,
+        });
+        let (client, mut rt) = fixture(&records, &arrangement);
+        outbound(&client);
+        rt.update(|d, _| d.close_resource(id(2)));
+        let written = outbound(&client).into_iter().find_map(|frame| match frame {
+            FrameKind::Command {
+                command: Command::ArrangementReplace { document, .. },
+                ..
+            } => Some(document),
+            _ => None,
+        });
+        let left: Vec<_> = (written.iter().flat_map(|doc| &doc.groups))
+            .flat_map(|group| phux_client_core::layout::wire::wire_leaves(&group.tree))
+            .map(|leaf| (leaf.target, leaf.tabs.len()))
+            .collect();
+        let kept = phux_protocol::wire::frame::EntryTarget::Member(records[0].key);
+        assert_eq!(left, [(kept, 0)], "mirror shown: {}", shown == 1);
+    }
+}

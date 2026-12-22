@@ -32,7 +32,8 @@ pub(in crate::attach) struct ArrangementLink {
     loaded: bool,
     /// The arrangement this client's copy last matched: what was read, or
     /// what it saved since. A save sends the difference from it, so what
-    /// other clients did meanwhile stays.
+    /// other clients did meanwhile stays. Until a read is adopted, the
+    /// stand-in shown instead, so what was opened over that is known.
     base: ArrangementDoc,
     /// Last read's key-space data, from the same cut as the presented layout.
     action_placement: Option<ActionPlacement>,
@@ -199,11 +200,12 @@ impl ArrangementLink {
         self.loaded
     }
 
-    /// The layout last read was not adopted. This client's copy is no edit of
-    /// it, so nothing may be saved until a read is.
-    pub(in crate::attach) fn discard(&mut self) {
+    /// This client shows `shown` in place of a layout it has not adopted.
+    /// That is no edit of the stored one, so nothing may be saved until a
+    /// read is adopted.
+    pub(in crate::attach) fn stand_in(&mut self, shown: &ArrangementDoc) {
         self.loaded = false;
-        self.base = ArrangementDoc::default();
+        self.base = shown.clone();
     }
 
     /// The panes `document` places that the arrangement it was made from
