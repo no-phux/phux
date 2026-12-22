@@ -199,6 +199,8 @@ pub struct ServerState {
     /// Rung on a config reload to re-read `[[mirrors]]`; `None` until the
     /// standing-mirror supervisor is installed.
     standing_mirrors: Option<std::sync::Arc<tokio::sync::Notify>>,
+    /// The config a reload diffs against, by top-level section.
+    config_sections: crate::runtime::ConfigSections,
     /// Who wrote each `phux.push/v1/<device>` grant, and what was last
     /// pushed to it (ADR-0155).
     push_grants: crate::push::PushGrants,

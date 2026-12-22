@@ -388,6 +388,11 @@ pub struct ConfigReloadOutcome {
     /// re-read one. Attached clients judge their own config separately.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refused: Option<String>,
+    /// The top-level config sections that differ from the config the server
+    /// last applied, sorted; empty when none did. Absent when refused, and
+    /// from a server that cannot say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed: Option<Vec<String>>,
 }
 
 /// `Global`-scope key family of the server-owned approval records.

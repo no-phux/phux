@@ -23,6 +23,11 @@ impl ServerState {
     pub(crate) const fn standing_mirrors(&self) -> Option<&std::sync::Arc<tokio::sync::Notify>> {
         self.standing_mirrors.as_ref()
     }
+
+    /// The config a reload diffs against, by top-level section.
+    pub(crate) const fn config_sections_mut(&mut self) -> &mut crate::runtime::ConfigSections {
+        &mut self.config_sections
+    }
 }
 
 impl super::SharedState {
