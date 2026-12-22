@@ -195,7 +195,8 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         placement: Option<CreatePlacement>,
     },
-    /// Move one resource between sessions. Membership only.
+    /// Move one resource between sessions, with everything bound to it
+    /// there. Membership only.
     ResourceMove {
         /// The resource.
         resource: ResourceKey,
@@ -208,7 +209,8 @@ pub enum Op {
         /// Observed revision of `to`.
         to_expected: Revision,
     },
-    /// Move a fixed set of resources into one session, atomically.
+    /// Move a fixed set of resources into one session, atomically, each with
+    /// everything bound to it.
     ResourceMoveMany {
         /// The resources, at most [`MAX_MOVE_BATCH`], no duplicates.
         resources: Vec<ResourceKey>,

@@ -16,7 +16,6 @@ use crate::support::{Harness, INSTANCE, shell};
 
 /// What `invariants_hold_after_every_step` tolerates.
 pub const KNOWN: &[Fault] = &[
-    Fault::ChildLeftBehind,
     Fault::ChildMovedAlone,
     Fault::LockedTabMovedAway,
     Fault::LockedTabClosed,
@@ -102,17 +101,7 @@ fn two_sessions() -> (Harness, SessionKey, SessionKey) {
     (h, work, other)
 }
 
-/// Moving a terminal leaves the document its program publishes behind.
-#[test]
-#[should_panic(expected = "broke [ChildLeftBehind]")]
-fn a_move_carries_bound_children() {
-    let (mut h, work, other) = two_sessions();
-    let terminal = h.shell_in(work);
-    h.create_resource(work, document(terminal));
-    h.judge(&h.moving(terminal, other)).expect("move");
-}
-
-/// The reverse: a bound child can be moved away from its parent. Refusing it
+/// A bound child can be moved away from its parent. Refusing it
 /// takes away something people can do today, so it is the owner's call.
 #[test]
 #[should_panic(expected = "broke [ChildMovedAlone]")]

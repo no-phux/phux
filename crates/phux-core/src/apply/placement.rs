@@ -1,9 +1,9 @@
 //! Placement: extracted from the shared module.
 use super::{
-    ActivationId, ArrangementKey, ArrangementOwner, CreatePlacement, Created, Event, ExitPolicy,
-    FreshKeys, Group, HashSet, InverseEdit, MAX_MOVE_BATCH, NewResource, OperationId, Out,
-    RecordRef, Refusal, ResourceKey, Revision, RevisionPin, SessionKey, SourcePin, Tx, Undo,
-    arrangement_replace, set_intake,
+    ActivationId, ArrangementKey, ArrangementOwner, BTreeMap, BTreeSet, CreatePlacement, Created,
+    Event, ExitPolicy, FreshKeys, Group, HashSet, InverseEdit, MAX_MOVE_BATCH, NewResource,
+    OperationId, Out, RecordRef, Refusal, ResourceKey, Revision, RevisionPin, SessionKey,
+    SourcePin, Tx, Undo, arrangement_replace, set_intake,
 };
 
 // ---- membership ------------------------------------------------------------
@@ -146,8 +146,48 @@ pub(super) fn validate_placement_target(
     Ok(())
 }
 
-/// Move `moves` (resource, destination) and build the undo that puts each
-/// back where it was, including the source arrangement a move prunes.
+/// `moves`, each followed by what is bound to the moved resource and shares
+/// its session. A bound resource that `moves` names itself goes only where
+/// it says.
+fn with_bound(tx: &Tx<'_>, moves: &[(ResourceKey, SessionKey)]) -> Vec<(ResourceKey, SessionKey)> {
+    let sources: BTreeSet<SessionKey> = moves
+        .iter()
+        .filter_map(|(resource, _)| tx.resource(*resource).map(|r| r.session))
+        .collect();
+    let mut bound: BTreeMap<ResourceKey, Vec<ResourceKey>> = BTreeMap::new();
+    for member in sources
+        .iter()
+        .filter_map(|session| tx.session(*session))
+        .flat_map(|session| &session.members)
+    {
+        if let Some(parent) = tx.resource(*member).and_then(|r| r.provenance.parent) {
+            bound.entry(parent).or_default().push(*member);
+        }
+    }
+    if bound.is_empty() {
+        return moves.to_vec();
+    }
+    let mut seen: HashSet<ResourceKey> = moves.iter().map(|(resource, _)| *resource).collect();
+    let mut all = Vec::with_capacity(moves.len());
+    for &(resource, to) in moves {
+        let from = tx.resource(resource).map(|r| r.session);
+        let mut lineage = vec![resource];
+        while let Some(next) = lineage.pop() {
+            all.push((next, to));
+            let children = bound.get(&next).into_iter().flatten().copied();
+            lineage.extend(children.filter(|child| {
+                from != Some(to)
+                    && tx.resource(*child).map(|r| r.session) == from
+                    && seen.insert(*child)
+            }));
+        }
+    }
+    all
+}
+
+/// Move `moves` (resource, destination) with what is bound to them, and
+/// build the undo that puts each back where it was, including the source
+/// arrangement a move prunes.
 pub(super) fn move_with_undo(
     tx: &mut Tx<'_>,
     moves: &[(ResourceKey, SessionKey)],
@@ -155,7 +195,7 @@ pub(super) fn move_with_undo(
     let mut inverse = Vec::new();
     let mut layouts = Vec::new();
     let mut touched = Vec::new();
-    for &(resource, to) in moves {
+    for (resource, to) in with_bound(tx, moves) {
         let from = tx.resource(resource).ok_or(Refusal::NotFound)?.session;
         if from == to {
             continue;

@@ -8,7 +8,6 @@ use super::*;
 
 /// What the random run tolerates.
 const KNOWN: &[Fault] = &[
-    Fault::ChildLeftBehind,
     Fault::ChildMovedAlone,
     Fault::LockedTabMovedAway,
     Fault::LockedTabClosed,
