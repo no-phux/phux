@@ -70,6 +70,9 @@ pub enum Error {
         /// What is wrong with it.
         why: String,
     },
+    /// The backup is of another host's store. Nothing was changed.
+    #[error("{} is a store of another host; its blocks and keys are not this one's", .0.display())]
+    OtherHost(PathBuf),
     /// The disk is full. The store is as it was.
     #[error("the disk that holds the 2.0 store at {} is full; free some space and try again", .0.display())]
     Full(PathBuf),
@@ -110,6 +113,12 @@ impl Error {
         use rusqlite::ErrorCode::{CannotOpen, DiskFull, SystemIoFailure};
         use std::io::ErrorKind::{QuotaExceeded, StorageFull};
         match self {
+            // It could not make its shared-memory file as large as it must be.
+            Self::Sqlite(rusqlite::Error::SqliteFailure(error, _))
+                if error.extended_code == rusqlite::ffi::SQLITE_IOERR_SHMSIZE =>
+            {
+                true
+            }
             Self::Sqlite(error) => match error.sqlite_error_code() {
                 Some(DiskFull) => true,
                 Some(SystemIoFailure | CannotOpen) => left().is_some_and(|left| left < NEEDS),
@@ -142,11 +151,11 @@ impl Error {
 }
 
 /// With less than this free, a failure to read or write is put down to that.
-/// SQLite's shared-memory file alone takes 32 KiB.
-const NEEDS: u64 = 64 * 1024;
+/// SQLite needs room for its shared-memory file and for a commit.
+pub(super) const NEEDS: u64 = 1024 * 1024;
 
 /// Free bytes for this user where the store is.
-fn space_left(path: &Path) -> Option<u64> {
+pub(super) fn space_left(path: &Path) -> Option<u64> {
     let disk = rustix::fs::statvfs(path.parent()?).ok()?;
     (disk.f_blocks > 0).then(|| disk.f_bavail.saturating_mul(disk.f_frsize))
 }
@@ -196,11 +205,11 @@ mod tests {
         use rusqlite::ffi::{SQLITE_BUSY, SQLITE_FULL, SQLITE_IOERR_READ, SQLITE_IOERR_SHMSIZE};
         let full = |error: &Error, left| error.is_full(|| left);
         assert!(full(&sqlite(SQLITE_FULL), Some(1 << 30)));
-        for code in [SQLITE_IOERR_SHMSIZE, SQLITE_IOERR_READ] {
-            assert!(full(&sqlite(code), Some(0)), "{code}");
-            assert!(!full(&sqlite(code), Some(1 << 30)), "{code}");
-            assert!(!full(&sqlite(code), None), "{code}");
-        }
+        // Only a full disk stops it from making that file larger.
+        assert!(full(&sqlite(SQLITE_IOERR_SHMSIZE), Some(1 << 30)));
+        assert!(full(&sqlite(SQLITE_IOERR_READ), Some(600 * 1024)));
+        assert!(!full(&sqlite(SQLITE_IOERR_READ), Some(1 << 30)));
+        assert!(!full(&sqlite(SQLITE_IOERR_READ), None));
         assert!(!full(&sqlite(SQLITE_BUSY), Some(0)));
         let io = |kind: std::io::ErrorKind| Error::Io(kind.into());
         assert!(full(&io(std::io::ErrorKind::StorageFull), None));

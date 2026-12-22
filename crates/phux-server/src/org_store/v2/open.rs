@@ -143,6 +143,12 @@ impl Store {
 
     /// [`Self::open`], without the offer of a backup.
     pub(super) fn read(path: &Path, now: Stamp) -> Result<Opened, Error> {
+        Self::read_as(path, now, false)
+    }
+
+    /// [`Self::read`]. A store that `is_behind` is a backup: what it gave out
+    /// since is not in it, as after a lost write-ahead file.
+    pub(super) fn read_as(path: &Path, now: Stamp, is_behind: bool) -> Result<Opened, Error> {
         schema::check_place(path)?;
         let none = |empty: fn(PathBuf) -> Error| {
             let old = schema::old_store_beside(path);
@@ -185,13 +191,14 @@ impl Store {
         }
         let mut aside = Aside::default();
         let (mut rows, claimed) = read::everything(&tx, &shape, &meta, now, &mut aside)?;
-        if lost {
+        let is_behind = lost || is_behind;
+        if is_behind {
             // Numbers may have been given out that nobody here knows of.
             rows.next_alias.0 = rows.next_alias.0.saturating_add(LOST_ALIASES);
             db.put_next_alias(rows.next_alias)?;
         }
         let mut doubts = Doubts {
-            all: lost,
+            all: is_behind,
             ..Doubts::default()
         };
         doubts.note(&aside);
