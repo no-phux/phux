@@ -7,7 +7,7 @@ use super::ResourceFrame;
 use crate::runtime::apps::terminal::history::{HistoryPageRequest, serve_history_request};
 use crate::runtime::apps::terminal::input_lane::{InputLaneHandle, InputStalled, RoutedInput};
 use crate::runtime::commands::terminal::{
-    handle_frame_ack, handle_terminal_input, handle_terminal_resize,
+    handle_frame_ack, handle_terminal_input, handle_terminal_resize, on_attached_input,
 };
 use crate::runtime::connections::dispatch::{ConnectionEnding, FrameFlow, direction_invalid};
 use crate::state::{ClientId, Line, SharedState};
@@ -152,27 +152,34 @@ async fn route_input(
     FrameFlow::Continue(())
 }
 
-/// Write one legacy printable key on the receive task when the PTY writer
-/// is idle. `true` means the event was consumed (written or refused).
-fn try_inline_key(
+/// Note that `client_id` is typing, then write a legacy printable key on the
+/// receive task when the PTY writer is idle. `true` means the event was
+/// consumed (written or refused).
+///
+/// Both under one lock, and the note first, so a quiet-gated `APPLY_INPUT`
+/// admitted after this key is refused rather than written ahead of it.
+fn note_and_try_inline(
     state: &SharedState,
     client_id: ClientId,
     terminal_id: &WireResourceId,
     input: &TerminalInput,
 ) -> bool {
-    if !phux_perf::echo_hop::fast_path_enabled() {
+    let line = typed_line(input);
+    let inline = matches!(input, TerminalInput::Key(_)) && phux_perf::echo_hop::fast_path_enabled();
+    if line.is_none() && !inline {
         return false;
     }
-    if !matches!(input, TerminalInput::Key(_)) {
-        return false;
-    }
-    let result = crate::runtime::commands::terminal::with_attached_input_destination(
-        state,
-        client_id,
-        terminal_id,
-        "INPUT_KEY",
-        |_, handle| handle.ordered_input.try_inline(input),
-    );
+    let result = state.with_mut(|s| {
+        if let Some(line) = line {
+            s.note_typing(terminal_id, client_id, line);
+        }
+        if !inline {
+            return None;
+        }
+        on_attached_input(s, client_id, terminal_id, "INPUT_KEY", |_, handle| {
+            handle.ordered_input.try_inline(input)
+        })
+    });
     matches!(
         result,
         Some(
@@ -195,12 +202,7 @@ async fn route_client_input(
     credit: Option<phux_terminal_api::actor::InputCredit>,
 ) {
     phux_perf::echo_hop::record("server_recv");
-    // Before delivery, so a quiet-gated `APPLY_INPUT` admitted after this
-    // key is refused rather than written ahead of it.
-    if let Some(line) = typed_line(&input) {
-        state.with_mut(|s| s.note_typing(&terminal_id, client_id, line));
-    }
-    if try_inline_key(state, client_id, &terminal_id, &input) {
+    if note_and_try_inline(state, client_id, &terminal_id, &input) {
         return;
     }
     let frame_label = match &input {
