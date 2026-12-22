@@ -2,8 +2,16 @@ use phux_core::arrangement::{Arrangement, EntryRef, Group, LayoutNode, SplitDir}
 use phux_core::keys::{ArrangementKey, Revision};
 use phux_core::{ArrangementOwner, ResourceKey, SessionKey};
 
-use super::{expire, hold, reopen, restore, shown};
-use crate::state::{ServerState, SharedState};
+use super::{expire, reopen, restore, shown};
+use crate::state::{ClientId, ServerState, SharedState};
+
+fn hold(
+    s: &mut ServerState,
+    ids: &[phux_protocol::ids::ResourceId],
+    end_session: bool,
+) -> Result<Option<u64>, phux_protocol::wire::frame::CommandResult> {
+    super::hold(s, ClientId(7), ids, end_session)
+}
 
 fn key(n: u8) -> ResourceKey {
     ResourceKey::from_bytes([n; 16])
@@ -205,7 +213,7 @@ async fn ending_a_held_session_spares_the_one_a_pane_moved_to() {
             assert_eq!(s.move_resource_to(moves, other, &owner), Ok(()));
             (held.ok().flatten().unwrap_or_default(), ended, other)
         });
-        expire(&state, seq);
+        expire(&state, seq, &tokio_util::sync::CancellationToken::new());
         state.with(|s| {
             assert!(s.registry().session(ended).is_none(), "the held one ends");
             assert!(s.registry().session(other).is_some(), "the other stays");

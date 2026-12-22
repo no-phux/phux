@@ -2,7 +2,8 @@
 //! leaves its session's layout at once, but its processes and scrollback
 //! stay for a grace the client chooses, so any client can put it back where
 //! it stood. When the grace ends it closes for real through the ordinary
-//! close path, which ends the process and drops its buffers. A pane placed
+//! close path, which ends the process and drops its buffers; a session through
+//! `SESSION_KILL`, unless someone opened a terminal in it since. A pane placed
 //! again or moved to another session meanwhile is wanted: its close is off.
 //!
 //! ponytail: holds live in memory only. A hot upgrade inside a grace keeps
@@ -13,11 +14,15 @@ use std::time::Duration;
 
 use phux_core::arrangement::{Arrangement, EntryRef, Group, LayoutNode, SplitDir};
 use phux_core::ids::ResourceId;
-use phux_core::{ArrangementOwner, Op, ResourceKey, SessionKey};
+use phux_core::{ArrangementOwner, Op, Resource, ResourceKey, ResourceKind, SessionKey};
 use phux_protocol::ids::ResourceId as WireResourceId;
-use phux_protocol::wire::frame::{CommandResult, CommandValue, ErrorCode};
+use phux_protocol::wire::frame::{CloseReason, CommandResult, CommandValue, ErrorCode};
+use tokio_util::sync::CancellationToken;
+use tracing::warn;
 
-use crate::state::{ServerState, SharedState};
+use crate::runtime::committed_close::{announce, commit_close, commit_user_close};
+use crate::state::org_operation::end_held_session;
+use crate::state::{ClientId, CloseAttribution, ServerState, SharedState};
 
 /// The longest grace a client may ask for.
 pub(crate) const MAX_GRACE: Duration = Duration::from_secs(600);
@@ -31,6 +36,15 @@ pub(crate) struct HeldClose {
     /// The session's groups before the close, to put them back from.
     before: Vec<Group>,
     end_session: bool,
+    by: Closer,
+}
+
+/// The connection that asked for a close, with who it spoke for then: it may
+/// be gone when the wait ends.
+#[derive(Debug, Clone)]
+struct Closer {
+    client: ClientId,
+    actor: phux_core::Actor,
 }
 
 /// Every close still in its grace, newest last.
@@ -48,27 +62,29 @@ fn invalid(message: impl Into<String>) -> CommandResult {
 /// `grace_ms`; `0` closes them at once.
 pub(crate) fn handle_hold(
     state: &SharedState,
+    client: ClientId,
     ids: &[WireResourceId],
     grace_ms: u32,
     end_session: bool,
+    root_token: &CancellationToken,
 ) -> CommandResult {
     if grace_ms == 0 {
         return if end_session {
-            super::commands::kill::kill_session_panes(state, ids, None)
+            super::commands::kill::kill_session_panes(state, ids)
         } else {
             super::commands::kill::handle_close_tab_resources(state, ids)
         };
     }
-    let seq = match state.with_mut(|s| hold(s, ids, end_session)) {
+    let seq = match state.with_mut(|s| hold(s, client, ids, end_session)) {
         Ok(Some(seq)) => seq,
         Ok(None) => return CommandResult::Ok,
         Err(refused) => return refused,
     };
     let grace = Duration::from_millis(u64::from(grace_ms)).min(MAX_GRACE);
-    let state = state.clone();
+    let (state, root_token) = (state.clone(), root_token.clone());
     tokio::task::spawn_local(async move {
         tokio::time::sleep(grace).await;
-        expire(&state, seq);
+        expire(&state, seq, &root_token);
     });
     CommandResult::Ok
 }
@@ -82,22 +98,65 @@ pub(crate) fn handle_reopen(state: &SharedState, ids: &[WireResourceId]) -> Comm
 }
 
 /// Close a held close whose grace ran out, unless it was reopened.
-fn expire(state: &SharedState, seq: u64) {
-    let Some((held, wire)) = state.with_mut(|s| {
+fn expire(state: &SharedState, seq: u64, root_token: &CancellationToken) {
+    let Some((held, whole)) = state.with_mut(|s| {
         settle(s);
         let closes = &mut s.held_closes_mut().closes;
         let at = closes.iter().position(|c| c.seq == seq)?;
         let held = closes.remove(at);
-        let wire: Vec<_> = held.keys.iter().filter_map(|key| wire_of(s, key)).collect();
-        Some((held, wire))
+        let whole = held.end_session && nothing_joined(s, &held);
+        Some((held, whole))
     }) else {
         return;
     };
-    let _ = if held.end_session {
-        super::commands::kill::kill_session_panes(state, &wire, Some(held.session))
+    let Closer { client, actor } = &held.by;
+    let ended = if whole {
+        end_held_session(state, held.session, *client, actor, root_token)
+            .map_err(|refusal| refusal.to_string())
     } else {
-        super::commands::kill::handle_close_tab_resources(state, &wire)
+        close_panes(state, &held)
     };
+    if let Err(reason) = ended {
+        // The caller was told `OK` long ago: this is all that says it.
+        warn!(%reason, end_session = held.end_session, "a close was refused when its undo time ran out");
+    }
+}
+
+/// Whether ending `held`'s session ends no running terminal its close did not
+/// name: someone may have opened one there since. The designated Intake
+/// session is never deleted, only emptied.
+fn nothing_joined(s: &ServerState, held: &HeldClose) -> bool {
+    let running = |resource: &Resource| {
+        let current = |a: &phux_core::Activation| a.state.is_current();
+        resource.kind == ResourceKind::Terminal && resource.activation.as_ref().is_some_and(current)
+    };
+    held.session != s.org().authority().intake_session()
+        && s.org().session(&held.session).is_some_and(|session| {
+            (session.members.iter())
+                .filter(|key| s.org().resource(key).is_some_and(running))
+                .all(|key| held.keys.contains(key))
+        })
+}
+
+/// Close the held terminals themselves. A closed session's go even from a
+/// locked tab, as `SESSION_KILL` would have it.
+fn close_panes(state: &SharedState, held: &HeldClose) -> Result<(), String> {
+    let committed = state.with_mut(|s| {
+        let ids = held.keys.iter().filter_map(|k| s.registry().resource_id(k));
+        let ids: Vec<ResourceId> = ids.collect();
+        let attribution = CloseAttribution {
+            actor: Some(held.by.client),
+            operation_id: None,
+        };
+        if held.end_session {
+            let plan = s.plan_close(&ids, CloseReason::Killed);
+            Ok(commit_close(s, plan, attribution))
+        } else {
+            commit_user_close(s, &ids, attribution)
+        }
+    });
+    announce(state, committed.map_err(|refused| format!("{refused:?}"))?);
+    Ok(())
 }
 
 /// Call off what no longer applies: a pane that left the session, or that a
@@ -132,6 +191,7 @@ fn wire_of(s: &ServerState, key: &ResourceKey) -> Option<WireResourceId> {
 /// already held, which adds nothing.
 fn hold(
     s: &mut ServerState,
+    client: ClientId,
     ids: &[WireResourceId],
     end_session: bool,
 ) -> Result<Option<u64>, CommandResult> {
@@ -171,6 +231,10 @@ fn hold(
         }
         before
     };
+    let by = Closer {
+        client,
+        actor: s.actor_for(client),
+    };
     let held = s.held_closes_mut();
     // If a session kill arrives for terminals already held by a pane/tab
     // close, escalate those holds so expiry still ends the session.
@@ -178,6 +242,7 @@ fn hold(
         for existing in &mut held.closes {
             if existing.session == session && existing.keys.iter().any(|k| keys.contains(k)) {
                 existing.end_session = true;
+                existing.by = by.clone();
             }
         }
     }
@@ -198,6 +263,7 @@ fn hold(
         session,
         before,
         end_session,
+        by,
     });
     Ok(Some(seq))
 }

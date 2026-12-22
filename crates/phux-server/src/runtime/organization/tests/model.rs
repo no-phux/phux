@@ -273,7 +273,14 @@ impl Model {
     }
 
     pub(super) fn hold(&self, rs: &[ResourceKey], end_session: bool) -> CommandResult {
-        handle_hold(&self.state, &self.wires(rs), GRACE_MS, end_session)
+        handle_hold(
+            &self.state,
+            CLIENT,
+            &self.wires(rs),
+            GRACE_MS,
+            end_session,
+            &self.root,
+        )
     }
 
     pub(super) fn reopen(&self, r: Option<ResourceKey>) -> CommandResult {

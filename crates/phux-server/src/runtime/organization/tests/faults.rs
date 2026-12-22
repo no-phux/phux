@@ -1,9 +1,9 @@
-//! Faults the server has today, each reproduced here and expected to fail.
+//! Faults the server had, each reproduced by name.
 //!
-//! A test here states the right behavior and is marked `#[should_panic]`, so
-//! it passes while the fault exists and fails the moment it is fixed. Then
-//! delete the attribute, and take its fault out of `known` in
-//! `model/random.rs`, so the random run starts enforcing it.
+//! A test for one that is still there states the right behavior and is marked
+//! `#[should_panic]`, so it fails the moment the fault is fixed. Then delete
+//! the attribute, and take the fault out of `known` in `model/random.rs`, so
+//! the random run starts enforcing it.
 
 use phux_core::{Org, ResourceKey};
 
@@ -122,11 +122,61 @@ fn moving_a_closed_pane_cancels_its_close() {
     assert_eq!(outcome, Ok(()));
 }
 
-/// Closing a session with a locked tab answers `OK`, then the refusal at the
-/// end of the grace is dropped and the session stays. `SESSION_KILL` ends the
-/// same session.
+/// Moving a pane out of a closed session keeps the pane, and with it the
+/// throwaway session it now holds open. The closed session still ends, though
+/// nothing it was closed with is left in it.
 #[test]
-#[should_panic(expected = "the session ends with its grace")]
+fn a_closed_session_ends_without_a_pane_that_moved_out() {
+    let outcome = with_model(async |model| {
+        let (pane, two) = (*model.members("one").first()?, model.session("two")?);
+        for gone in model.members("two") {
+            model.exit(gone);
+        }
+        model.state.with_mut(|s| {
+            let owner = phux_core::Actor::owner();
+            s.set_session_keep_empty("one", true, &owner);
+        });
+        assert_eq!(model.hold(&[pane], true), CommandResult::Ok);
+        model.move_to(&[pane], two)?;
+        model.state.with_mut(|s| {
+            let owner = phux_core::Actor::owner();
+            s.set_session_keep_empty("two", false, &owner);
+        });
+        model.expire().await;
+        assert!(exists(model, pane), "moving it takes it out of the close");
+        assert!(
+            model.session("two").is_some(),
+            "nor does its new session end"
+        );
+        assert!(model.session("one").is_none(), "the closed session ends");
+        Some(())
+    });
+    assert_eq!(outcome, Ok(()));
+}
+
+/// So does one whose panes all exited during the grace.
+#[test]
+fn a_closed_session_ends_when_its_panes_already_exited() {
+    let outcome = with_model(async |model| {
+        let panes = model.members("one");
+        assert_eq!(model.hold(&panes, true), CommandResult::Ok);
+        for pane in panes {
+            model.exit(pane);
+        }
+        assert!(
+            model.session("one").is_some(),
+            "a saved session outlives them"
+        );
+        model.expire().await;
+        assert!(model.session("one").is_none(), "the closed session ends");
+        Some(())
+    });
+    assert_eq!(outcome, Ok(()));
+}
+
+/// Closing a session with a locked tab ends it with the grace, as
+/// `SESSION_KILL` does at once.
+#[test]
 fn closing_a_session_with_a_locked_tab_ends_it() {
     let outcome = with_model(async |model| {
         let session = model.session("one")?;
