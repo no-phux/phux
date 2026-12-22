@@ -124,10 +124,11 @@ fn tell(seed: u64, history: &[Step]) -> String {
         return format!("seed {seed} breaks a promise only sometimes");
     };
     names(&format!(
-        "seed {seed}: broken promise: {}\n  {}\n  after {} steps:\n    {tale}",
+        "seed {seed}: broken promise: {}\n  {}\n  after {} steps:\n    {tale}\n  last step: {:?}",
         fault.promise,
         fault.what,
         history.len(),
+        history.last(),
     ))
 }
 

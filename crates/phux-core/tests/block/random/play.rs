@@ -1,5 +1,9 @@
 //! Carrying out a history, one step after another.
 
+use std::cell::Cell;
+use std::panic::{self, AssertUnwindSafe};
+use std::sync::Once;
+
 use phux_core::block::{
     Caller, CloseTarget, CreatorGeneration, CreatorName, Fate, HostKey, Op, Outcome, PlaceAt,
     RunId, StartNow, Why,
@@ -17,7 +21,17 @@ use super::world::{Mail, World};
 pub fn play(history: &[Step], tell: bool) -> World {
     let mut world = World::new(tell);
     for step in history {
-        world.step(step);
+        let result = quietly(|| {
+            world.step(step);
+        });
+        // The model checks itself in a debug build. What it finds is a fault
+        // like any other, with a seed and a short history. If the judge found
+        // one first, that says more.
+        if let Err(what) = result
+            && world.faults.is_empty()
+        {
+            world.fault("nothing panics", what);
+        }
         if !world.faults.is_empty() {
             return world;
         }
@@ -26,6 +40,32 @@ pub fn play(history: &[Step], tell: bool) -> World {
         world.check_store(at);
     }
     world
+}
+
+thread_local! {
+    static QUIET: Cell<bool> = const { Cell::new(false) };
+    static LAST: Cell<String> = const { Cell::new(String::new()) };
+}
+
+/// Run something that may panic, and say how it did. Shrinking plays a
+/// history hundreds of times, so nothing is printed.
+fn quietly(run: impl FnOnce()) -> Result<(), String> {
+    static HOOK: Once = Once::new();
+    HOOK.call_once(|| {
+        let loud = panic::take_hook();
+        panic::set_hook(Box::new(move |info| {
+            if QUIET.get() {
+                let text = info.to_string();
+                LAST.set(text);
+            } else {
+                loud(info);
+            }
+        }));
+    });
+    QUIET.set(true);
+    let result = panic::catch_unwind(AssertUnwindSafe(run));
+    QUIET.set(false);
+    result.map_err(|_| LAST.take())
 }
 
 impl World {
