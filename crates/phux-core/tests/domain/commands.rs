@@ -36,6 +36,7 @@ fn create(name: &str, lifetime: SessionLifetime, resource: Option<NewResource>) 
     }
 }
 
+mod bound;
 mod execution;
 mod organization;
 mod process;

@@ -7,6 +7,7 @@
 //!   points back at its session;
 //! * no ephemeral session is empty after commit: removing or moving out its
 //!   last member deletes it in the same transition;
+//! * a resource that moves takes everything bound to it in its session along;
 //! * the designated Intake session is never ephemeral and never deleted;
 //! * a session arrangement names only that session's members: entries for
 //!   a resource that leaves are pruned in the same transition;

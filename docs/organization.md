@@ -16,7 +16,8 @@ validates authority, record key and activation, rather than adopting whatever
 object now has the same number.
 
 - Every resource belongs to exactly one session. Moving it keeps its identity
-  and process. Removing the last member of an Ephemeral session deletes the
+  and process, and takes along what is bound to it: an agent conversation, a
+  document its program publishes. Removing the last member of an Ephemeral session deletes the
   session in the same transition; the Intake session cannot be deleted.
 - A move needs `ORGANIZE` on the resource, its session and the destination,
   by `RESOURCE_MOVE` or the older `MOVE_RESOURCE`.
