@@ -27,6 +27,7 @@ pub const OUTSIDE_FACTS: Facts = Facts {
     controllable: false,
     ends_with: EndsWith::Itself,
     holds_server: false,
+    converses: false,
     ..FACTS
 };
 

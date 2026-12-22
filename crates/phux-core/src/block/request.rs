@@ -7,6 +7,7 @@ use super::facts::Facts;
 use super::ids::{BlockRef, HostKey};
 use super::layout::{LayoutNode, Share, Side, Stack};
 use super::names::{ExternalId, FlavorRef};
+use super::open::Open;
 use super::party::{Attribution, Reach, Role};
 use super::record::{OnEnd, Why};
 use super::run::{CloseTarget, Outcome};
@@ -158,6 +159,23 @@ pub struct NewStack {
     pub blocks: Vec<NewBlock>,
     /// The index of the one in front.
     pub front: u16,
+}
+
+/// Why a creator takes something back ([`Op::Withdraw`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Withdrawn {
+    /// It ended. Its last run is kept with how, among the past ones.
+    Ended {
+        /// How.
+        outcome: Open<Outcome>,
+    },
+    /// It was put away. It may come back, and what remembers its name still
+    /// does.
+    Archived,
+    /// It goes on, and is no longer shared with phux. Its name goes from
+    /// everything that remembers it, answers kept for retries included.
+    NotShared,
 }
 
 /// A block a 1.x layout shows from another host ([`Op::SessionArrange`]). All
@@ -448,6 +466,21 @@ pub enum Op {
         /// That request.
         original: OperationId,
     },
+    /// Ask once more for a start nobody confirmed. Only from the server.
+    ///
+    /// The registration that was asked is gone, and its request may never have
+    /// arrived. The run goes to `generation`, which must be live and newer,
+    /// keeps its number, and is still starting: whoever is asked now can say
+    /// that it started or failed. The creator must be one that never starts
+    /// the same run twice.
+    StartAgain {
+        /// The block.
+        block: BlockKey,
+        /// The run.
+        run: RunId,
+        /// The registration that is asked now.
+        generation: CreatorGeneration,
+    },
     /// A run started. Only from the server or the owning creator.
     ///
     /// The creator may also start the next run by itself, on a block that was
@@ -509,12 +542,14 @@ pub enum Op {
         /// SHA-256 of the bytes; absent when there is nothing any more.
         digest: Option<[u8; 32]>,
     },
-    /// A creator takes back what it announced: archived, or no longer shared.
-    /// The block goes, running or not, and is not marked as closed, so it may
-    /// come back. Its name goes from every receipt too. Only from the server
-    /// or the owning creator, also for a block that is already gone.
+    /// A creator takes back what it announced ([`Withdrawn`]). The block goes,
+    /// running or not, and is not marked as closed, so it may come back. Only
+    /// from the server or the owning creator, also for a block that is already
+    /// gone.
     Withdraw {
         /// The block.
         block: BlockKey,
+        /// Why.
+        why: Withdrawn,
     },
 }

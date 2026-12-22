@@ -75,7 +75,7 @@ pub use record::{
     Payload, Place, Why, unknown_needs,
 };
 pub use request::{
-    ArrangedTab, Filled, NewBlock, NewStack, NewTab, Op, PlaceAt, RemoteEntry, StartNow,
+    ArrangedTab, Filled, NewBlock, NewStack, NewTab, Op, PlaceAt, RemoteEntry, StartNow, Withdrawn,
 };
 pub use rule::{Broken, Record, Rule};
 pub use run::{CloseTarget, Outcome, Owed, PendingClose, PendingStop, Run, RunState};
