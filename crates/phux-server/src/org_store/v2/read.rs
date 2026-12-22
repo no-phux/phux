@@ -327,6 +327,7 @@ pub(super) fn everything<'s>(
         table::CALLERS,
         table::CREATORS,
         table::REGISTRATIONS,
+        table::HOMES,
         table::TOMBSTONES,
     ] {
         others(conn, shape, def, aside)?;

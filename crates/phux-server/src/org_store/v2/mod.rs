@@ -260,6 +260,7 @@ impl Store {
         if let Some(receipt) = &transition.receipt {
             receipts += db.put_receipt(receipt)?;
         }
+        db.put_homes(&transition.deltas, beside)?;
         for (block, name) in &beside.forget {
             read::forget(&db, *block, name.as_deref())?;
         }

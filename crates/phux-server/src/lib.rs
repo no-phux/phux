@@ -14,6 +14,9 @@ pub mod audit;
 pub mod auth;
 pub mod autosave;
 pub mod connector;
+// Unused until lane 3.2 runs the first kind on it.
+#[cfg(any(test, feature = "line2"))]
+pub mod creators;
 pub mod daemon;
 pub mod delegation;
 #[cfg(feature = "line2")]

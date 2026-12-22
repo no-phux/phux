@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use phux_core::Stamp;
 use phux_core::block::{
     Alias, BlockKey, Delta, Kept, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, Opaque, Payload, Receipt,
-    Run, Session, Tab, write_row,
+    Run, RunId, Session, Tab, write_row,
 };
 use rusqlite::Transaction;
 use rusqlite::types::Value;
@@ -35,6 +35,10 @@ pub struct Beside {
     /// The deltas take the name out of every record, and this out of what was
     /// set aside.
     pub forget: BTreeMap<BlockKey, Option<String>>,
+    /// The line each run that begins now begins in, by its proof's hash
+    /// ([`super::Store::homes`]). It stays as long as the run is on its block,
+    /// or has a stop pending.
+    pub homes: Vec<((BlockKey, RunId), [u8; 32])>,
 }
 
 /// The bytes of one block, once they are the ones its request named.
@@ -129,6 +133,35 @@ impl Db<'_> {
         let mut payload = payload(self.tx, self.shape, block)?.unwrap_or_else(empty);
         edit(&mut payload);
         self.put_payload(block, &payload)
+    }
+
+    /// Note where runs began, and forget it for those that are gone.
+    pub(super) fn put_homes(&self, deltas: &[Delta], beside: &Beside) -> Result<(), Error> {
+        for ((block, run), line) in &beside.homes {
+            let [block, run] = run_key(*block, *run);
+            let values = vec![block, run, Value::Blob(line.to_vec())];
+            self.shape.put(self.tx, table::HOMES, values)?;
+        }
+        for delta in deltas {
+            match delta {
+                Delta::DropStop(block, run) => {
+                    table::drop(self.tx, table::HOMES, &run_key(*block, *run))?;
+                }
+                Delta::PastRun(block, run) => {
+                    table::drop(self.tx, table::HOMES, &run_key(*block, run.id))?;
+                }
+                Delta::DropBlock(block) => {
+                    let mut gone = self.tx.prepare_cached(
+                        "DELETE FROM homes WHERE block = ?1
+                             AND run NOT IN (SELECT run FROM stops WHERE block = ?1)",
+                    )?;
+                    let [block] = block_key(*block);
+                    gone.execute([block])?;
+                }
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     fn put_run(&self, block: BlockKey, run: &Kept<Run>) -> Result<(), Error> {
