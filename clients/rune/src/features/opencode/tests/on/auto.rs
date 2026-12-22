@@ -19,15 +19,9 @@ fn desktop(auto: bool) -> (Replica, Runtime<Desk>) {
     let mut desk = replica.window();
     replica.show(&mut desk);
     desk.labs.flags.insert(OPENCODE_TIMELINE.to_owned(), true);
-    desk.labs
-        .flags
-        .insert(OPENCODE_AUTO_VIEW.to_owned(), auto);
-    let mut rt = crate::test_support::runtime(
-        desk,
-        crate::ui::view,
-        SIZE,
-        rune::Env::new(true, SCALE),
-    );
+    desk.labs.flags.insert(OPENCODE_AUTO_VIEW.to_owned(), auto);
+    let mut rt =
+        crate::test_support::runtime(desk, crate::ui::view, SIZE, rune::Env::new(true, SCALE));
     rt.on_key = Some(Desk::key);
     list_agents_on(&replica.client, &replica.terminal, &[]);
     settle(&mut rt);
@@ -40,9 +34,7 @@ fn phone(auto: bool) -> (Replica, Runtime<Desk>) {
     desk.settings_open = false;
     replica.show(&mut desk);
     desk.labs.flags.insert(OPENCODE_TIMELINE.to_owned(), true);
-    desk.labs
-        .flags
-        .insert(OPENCODE_AUTO_VIEW.to_owned(), auto);
+    desk.labs.flags.insert(OPENCODE_AUTO_VIEW.to_owned(), auto);
     let mut rt =
         crate::test_support::runtime(desk, crate::ui::view, PHONE, rune::Env::new(true, SCALE));
     rt.on_key = Some(Desk::key);
@@ -51,7 +43,11 @@ fn phone(auto: bool) -> (Replica, Runtime<Desk>) {
     (replica, rt)
 }
 
-fn list_twice(replica: &Replica, second: &ResourceId, agents: &[(ResourceId, &ResourceId, &str, &str)]) {
+fn list_twice(
+    replica: &Replica,
+    second: &ResourceId,
+    agents: &[(ResourceId, &ResourceId, &str, &str)],
+) {
     let window = WindowId::new(1);
     let session = SessionId::new(1);
     let mut resources = vec![
@@ -144,15 +140,9 @@ fn a_background_terminals_conversation_does_not_steal_focus() {
     let mut desk = replica.window();
     replica.show(&mut desk);
     desk.labs.flags.insert(OPENCODE_TIMELINE.to_owned(), true);
-    desk.labs
-        .flags
-        .insert(OPENCODE_AUTO_VIEW.to_owned(), true);
-    let mut rt = crate::test_support::runtime(
-        desk,
-        crate::ui::view,
-        SIZE,
-        rune::Env::new(true, SCALE),
-    );
+    desk.labs.flags.insert(OPENCODE_AUTO_VIEW.to_owned(), true);
+    let mut rt =
+        crate::test_support::runtime(desk, crate::ui::view, SIZE, rune::Env::new(true, SCALE));
     rt.on_key = Some(Desk::key);
     settle(&mut rt);
     list_twice(
