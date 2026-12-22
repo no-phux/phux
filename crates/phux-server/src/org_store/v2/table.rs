@@ -25,7 +25,7 @@ macro_rules! tables {
     ($($id:ident = $name:literal, $keys:literal of [$($column:literal),*];)*) => {
         $(pub(super) const $id: &Def =
             &Def { name: $name, columns: &[$($column),*], keys: $keys };)*
-        const ALL: &[&Def] = &[$($id),*];
+        pub(super) const ALL: &[&Def] = &[$($id),*];
     };
 }
 
@@ -304,6 +304,51 @@ fn execute(
     let values = values.chain([sum]).chain(rowid.map(Value::Integer));
     tx.prepare_cached(sql)?.execute(params_from_iter(values))?;
     Ok(())
+}
+
+/// Whether the indexes of a table can be built from its rows. They can't when
+/// damage gave two rows the same key or number.
+pub(super) fn build_indexes(tx: &Transaction<'_>, def: &Def) -> Result<bool, Error> {
+    match tx.execute_batch(&format!("REINDEX {}", def.name)) {
+        Err(error) if is_taken(&error) => Ok(false),
+        built => Ok(built.map(|()| true)?),
+    }
+}
+
+fn is_taken(error: &rusqlite::Error) -> bool {
+    error.sqlite_error_code() == Some(rusqlite::ErrorCode::ConstraintViolation)
+}
+
+/// Empty a table and its indexes, whatever state those are in.
+pub(super) fn clear(tx: &Transaction<'_>, def: &Def) -> Result<(), Error> {
+    tx.execute_batch(&format!("DELETE FROM {}", def.name))?;
+    Ok(())
+}
+
+/// Put a row where it was, as `cells` or as it is. `false` when another row
+/// has its key or number.
+pub(super) fn put_back(
+    tx: &Transaction<'_>,
+    raw: &Raw<'_>,
+    cells: Option<Cells<'_>>,
+) -> Result<bool, Error> {
+    let sum = cells
+        .as_ref()
+        .map_or(raw.sum, |cells| Some(sum(raw.def, cells)));
+    let cells = cells.unwrap_or_else(|| raw.cells.clone());
+    let names: String = cells.iter().map(|(name, _)| quoted(name) + ", ").collect();
+    let sql = format!(
+        "INSERT INTO {} ({names}sum, rowid) VALUES ({}?, ?)",
+        raw.def.name,
+        "?, ".repeat(cells.len()),
+    );
+    let values = cells.into_iter().map(|(_, value)| value);
+    let sum = Value::Blob(sum.unwrap_or_default().to_vec());
+    let values = values.chain([sum, Value::Integer(raw.rowid)]);
+    match tx.prepare_cached(&sql)?.execute(params_from_iter(values)) {
+        Err(error) if is_taken(&error) => Ok(false),
+        put => Ok(put.map(|_| true)?),
+    }
 }
 
 /// Remove the row with these keys.

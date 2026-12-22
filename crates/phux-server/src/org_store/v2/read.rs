@@ -2,7 +2,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use phux_core::block::{Alias, HostKey, Receipt, Rows, read_row};
+use phux_core::block::{
+    Alias, Block, External, HostKey, Kept, Owed, PendingClose, PendingStop, Receipt, Rows, Run,
+    Session, Tab, read_row,
+};
 use phux_core::{OperationId, SessionKey, Stamp};
 use rusqlite::Connection;
 use rusqlite::types::Value;
@@ -11,7 +14,8 @@ use super::error::Error;
 use super::mend::{Aside, SetAside, Then};
 use super::rows::{self, Judged, Row, key16, number, stamp, text};
 use super::schema::READS;
-use super::table::{self, Def, Raw, Shape};
+use super::table::{self, Cells, Def, Raw, Shape};
+use super::write::Db;
 
 /// A request that was carried out and whose answer can't be told: its receipt
 /// is damaged, or it came from 1.x. Its id stays used, so a retry is refused
@@ -81,19 +85,100 @@ pub(super) fn is_finished(conn: &Connection) -> Result<bool, Error> {
 /// Returns what was wrong with them.
 ///
 /// In a transaction that must not be kept if this fails.
-pub(super) fn check_pages(conn: &Connection) -> Result<Option<String>, Error> {
-    let faults = page_faults(conn)?;
+pub(super) fn check_pages(db: &Db<'_>) -> Result<Option<String>, Error> {
+    let faults = page_faults(db.tx)?;
     let Some(first) = faults.into_iter().next() else {
         return Ok(None);
     };
-    let again = conn
-        .execute_batch("REINDEX")
-        .map_err(Error::from)
-        .and_then(|()| page_faults(conn));
-    match again {
+    let built = table::ALL.iter().try_for_each(|def| {
+        if table::build_indexes(db.tx, def)? {
+            return Ok(());
+        }
+        tell_apart(db, def)
+    });
+    match built.and_then(|()| page_faults(db.tx)) {
         Ok(left) if left.is_empty() => Ok(Some(first)),
         _ => Err(Error::damaged(first)),
     }
+}
+
+/// Damage gave two rows of a table the same key or number, so no index can
+/// hold both. Put right what the checksums prove, before anything is looked
+/// up in the table; what still repeats another row is set aside.
+fn tell_apart(db: &Db<'_>, def: &'static Def) -> Result<(), Error> {
+    let mut whole = Vec::new();
+    let mut damaged = Vec::new();
+    db.shape.each(db.tx, def, |raw| {
+        if raw.is_whole() {
+            whole.push(raw);
+        } else {
+            damaged.push((prove(&raw), raw));
+        }
+        Ok(())
+    })?;
+    table::clear(db.tx, def)?;
+    // Those that are certain first, so that no other can take their place.
+    damaged.sort_by_key(|(proof, _)| proof.is_none());
+    let whole = whole.into_iter().map(|raw| (None, raw));
+    for (proof, raw) in whole.chain(damaged) {
+        let (cells, why) = proof.unzip();
+        if let Some(why) = why {
+            db.shelve_raw(&raw, &why)?;
+        }
+        if !table::put_back(db.tx, &raw, cells)? {
+            db.shelve_raw(&raw, "damage gave it the key or number of another row")?;
+        }
+    }
+    Ok(())
+}
+
+/// What a damaged row was, and what was wrong with it, when its checksum
+/// proves it.
+fn prove<'s>(raw: &Raw<'s>) -> Option<(Cells<'s>, String)> {
+    fn by_text<'s, T: Row>(raw: &Raw<'s>) -> Option<(Cells<'s>, String)> {
+        match rows::judge::<T>(raw) {
+            Judged::Mended(_, cells, why) => Some((cells, why)),
+            _ => None,
+        }
+    }
+    let of_records = [
+        (Session::DEF, by_text::<Session> as fn(&Raw<'s>) -> _),
+        (Tab::DEF, by_text::<Tab>),
+        (Block::DEF, by_text::<Block>),
+        (PendingClose::DEF, by_text::<PendingClose>),
+        (Owed::DEF, by_text::<Owed>),
+        (PendingStop::DEF, by_text::<PendingStop>),
+        (External::DEF, by_text::<External>),
+        (table::RECEIPTS, |raw| {
+            let (_, cells) = receipt_was(raw)?;
+            Some((cells, COLUMN_RIGHTED.to_owned()))
+        }),
+        (table::RUNS, run_was),
+    ];
+    let known = of_records.iter().find(|(def, _)| def.name == raw.def.name);
+    known.and_then(|(_, prove)| prove(raw)).or_else(|| {
+        let why = "its checksum was damaged, and is put right";
+        raw.was(&raw.cells)
+            .then(|| (raw.cells.clone(), why.to_owned()))
+    })
+}
+
+const COLUMN_RIGHTED: &str = "a column of it was damaged, and is put right";
+
+/// A damaged receipt whose text and checksum agree.
+fn receipt_was<'s>(raw: &Raw<'s>) -> Option<(Receipt, Cells<'s>)> {
+    let receipt = read_row::<Receipt>(text(Some(raw.get("receipt")))?).ok()?;
+    let [key] = rows::close_key(receipt.operation);
+    let cells = raw.with(vec![key, rows::integer(receipt.at.as_millis())]);
+    raw.was(&cells).then_some((receipt, cells))
+}
+
+/// A past run, whose text has its number.
+fn run_was<'s>(raw: &Raw<'s>) -> Option<(Cells<'s>, String)> {
+    let run = read_row::<Kept<Run>>(text(Some(raw.get("record")))?).ok()?;
+    let number = rows::integer(run.id.get());
+    let cells = raw.with(vec![raw.get("block").clone(), number]);
+    raw.was(&cells).then(|| (cells, COLUMN_RIGHTED.to_owned()))
 }
 
 fn page_faults(conn: &Connection) -> Result<Vec<String>, Error> {
@@ -149,13 +234,11 @@ fn others<'s>(
         if raw.is_whole() {
             return Ok(());
         }
-        let (why, then) = if raw.was(&raw.cells) {
-            let why = "its checksum was damaged, and is put right";
-            (why, Then::Write(raw.cells.clone()))
-        } else {
-            ("it does not match its checksum", Then::Drop)
-        };
-        aside.found.push((raw, why.to_owned(), then));
+        let (why, then) = prove(&raw).map_or_else(
+            || ("it does not match its checksum".to_owned(), Then::Drop),
+            |(cells, why)| (why, Then::Write(cells)),
+        );
+        aside.found.push((raw, why, then));
         Ok(())
     })
 }
@@ -182,15 +265,12 @@ fn receipts<'s>(
             }
             return Ok(());
         }
-        if let Some(receipt) = &read {
-            let [key] = rows::close_key(receipt.operation);
-            let cells = raw.with(vec![key, rows::integer(receipt.at.as_millis())]);
-            if raw.was(&cells) {
-                receipts.push(receipt.clone());
-                let why = "a column of it was damaged, and is put right";
-                aside.found.push((raw, why.to_owned(), Then::Write(cells)));
-                return Ok(());
-            }
+        if let Some((receipt, cells)) = receipt_was(&raw) {
+            receipts.push(receipt);
+            aside
+                .found
+                .push((raw, COLUMN_RIGHTED.to_owned(), Then::Write(cells)));
+            return Ok(());
         }
         // Either id may be the damaged one, so both stay used.
         let said = read.map(|receipt| receipt.operation);

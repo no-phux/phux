@@ -3,6 +3,10 @@
 //! SQLite takes a damaged frame for the end of the file and quietly forgets
 //! every commit after it. A crash looks the same but for one thing: it leaves
 //! nothing of the same series behind the break.
+//!
+//! So a file that was cut short in the middle can't be told from a crash: the
+//! commits in the part that is gone are lost without a word. That it is empty,
+//! or gone altogether, can be told, because the store says that one follows.
 //! <https://www.sqlite.org/fileformat2.html#the_write_ahead_log>
 
 use std::ffi::OsString;
