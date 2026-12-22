@@ -38,7 +38,10 @@ Most agents want it in a settings file, like this:
 ```json
 {
   "mcpServers": {
-    "phux": { "command": "phux", "args": ["mcp"] }
+    "phux": {
+      "command": "phux",
+      "args": ["mcp"]
+    }
   }
 }
 ```
