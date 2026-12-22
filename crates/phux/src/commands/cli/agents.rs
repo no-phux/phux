@@ -355,7 +355,8 @@ pub(crate) struct DenyArgs {
             without writing escape sequences into the pane. The command \
             neither attaches nor resizes the pane.",
     example = "phux ask work:1.0 --id deploy --suggest Yes --suggest No \"Deploy?\"",
-    example = "phux ask @3 --json \"Need approval\""
+    example = "phux ask @3 --json \"Need approval\"",
+    example = "phux ask @3 --surface @7 --suggest Done \"Sign in to GitHub on this screen\""
 )]
 pub(crate) struct AskArgs {
     /// Target selector: session, session:tab, session:tab.pane,
@@ -377,6 +378,11 @@ pub(crate) struct AskArgs {
     /// seconds.
     #[usage(long, value_name = "DURATION")]
     pub(crate) elapsed_seconds: Option<crate::commands::duration::DurationArg>,
+
+    /// A screen the person opens to answer: a document resource such as a
+    /// `pixel_surface`, by id (`@7`). Clients offer to open it.
+    #[usage(long, value_name = "ID")]
+    pub(crate) surface: Option<String>,
 
     #[usage(flatten)]
     pub(crate) json: JsonOpt,

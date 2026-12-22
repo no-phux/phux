@@ -202,6 +202,7 @@ pub(super) fn decode_report_asked_command(dec: &mut Decoder<'_>) -> Result<Comma
         question,
         suggestions,
         elapsed_seconds,
+        resource,
     } = decode_asked_event(dec)?
     else {
         unreachable!("decode_asked_event always returns AgentEvent::Asked");
@@ -212,6 +213,7 @@ pub(super) fn decode_report_asked_command(dec: &mut Decoder<'_>) -> Result<Comma
         question,
         suggestions,
         elapsed_seconds,
+        resource,
     })
 }
 

@@ -24,6 +24,7 @@ fn the_button_that_sent_an_answer_says_so_in_its_place() {
                 text: "Title".into(),
                 suggestions: vec![],
                 since: None,
+                surface: None,
             };
             let terminal = ResourceId::local(1);
             rune::el()

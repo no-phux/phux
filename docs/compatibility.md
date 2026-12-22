@@ -165,7 +165,7 @@ Successful [foreground calls](./agents.md#mcp) return one object. V is
 | `phux_new` | 1 | `session`, `terminal_id`, `resource_id?` |
 | `phux_kill`, `phux_app_close` | 1 | `target`, `members?`, `killed: true`, `accepted: true`, `end_observed: false` |
 | `phux_detach` | 1 | `session` (null for all), `detached` (count) |
-| `phux_ask` | 1 | `event`, `id`, `question`, `suggestions`, `elapsed_seconds`, `terminal`, `resource_id?` |
+| `phux_ask` | 1 | `event`, `id`, `question`, `suggestions`, `elapsed_seconds`, `terminal`, `resource_id?`, `surface?` |
 | `phux_launch` | 1 | `integrations[]` for a list; else `integration`, `plugin`, `argv`, `terminal_id`, `resource_id?` |
 
 A close acknowledges the request; wait separately for exit.

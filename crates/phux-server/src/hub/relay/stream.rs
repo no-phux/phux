@@ -150,6 +150,21 @@ impl RelaySession {
                 };
                 Some(AgentEvent::ResourceSpawned { kind, parent })
             }
+            // The screen to open is the satellite's; one the hub cannot
+            // name is dropped, the question kept.
+            AgentEvent::Asked {
+                id,
+                question,
+                suggestions,
+                elapsed_seconds,
+                resource,
+            } => Some(AgentEvent::Asked {
+                id,
+                question,
+                suggestions,
+                elapsed_seconds,
+                resource: resource.and_then(|r| self.retag_resource(terminal, &r)),
+            }),
             // Every subscriber sees a native result, so it is kept, naming
             // the satellite's agent session. The operation id stays: the hub
             // forwards no native command, so no hub consumer owns it, and

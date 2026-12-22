@@ -41,6 +41,7 @@ pub(super) fn ask(d: &mut Desk, terminal: &ResourceId) {
             text: "The arm64 build is ready. Run the native input checks before publishing?".into(),
             suggestions: vec!["Run the checks".into(), "Wait".into()],
             waiting_seconds: None,
+            resource: None,
         },
         &[],
     );
@@ -287,6 +288,7 @@ fn the_question_card_closes_until_the_agent_asks_again() -> Result {
                 text: "Publish the phone update now?".into(),
                 suggestions: vec!["Publish".into()],
                 waiting_seconds: None,
+                resource: None,
             },
             &[],
         );

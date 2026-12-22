@@ -255,6 +255,7 @@ fn waiting_card(desk: &Desk, waiting: &Waiting, picked: bool, t: &Tokens) -> El 
             .color(t.roles.text.text.paint())
             .wrap(),
     );
+    body = body.children(inline::open_surface(ask, &waiting.session, phone, t));
     if !ask.typed() {
         let panel = super::questions::panel(desk, &waiting.terminal, ask, t);
         return body.child(panel);

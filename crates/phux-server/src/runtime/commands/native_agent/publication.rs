@@ -329,6 +329,7 @@ pub(super) fn sync_ask_inventory(state: &SharedState, agent: &ResourceId) {
                         .map(|option| option.label)
                         .collect(),
                     elapsed_seconds: None,
+                    resource: None,
                 },
             )
             .emit_payload()

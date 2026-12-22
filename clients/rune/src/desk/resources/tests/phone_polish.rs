@@ -168,6 +168,7 @@ fn an_asking_pane_is_titled_by_its_current_question() -> Checked {
             text: text.to_owned(),
             suggestions: Vec::new(),
             waiting_seconds: None,
+            resource: None,
         };
         rt.update(|d, _| {
             d.activities.apply(&asked, &[]);

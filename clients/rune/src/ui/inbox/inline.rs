@@ -10,7 +10,8 @@ use crate::desk::Desk;
 use crate::inbox;
 use crate::ui::overlay::notice_card;
 use crate::ui::tokens::{Paint, Tokens};
-use crate::ui::{CloseAt, MOD, close_button};
+use crate::ui::{Button, CloseAt, MOD, Size, close_button};
+use rune_kit::ButtonVariant;
 
 /// The question the focused pane's agent is asking, while neither find nor
 /// the inbox covers it, and while that pane holds the keyboard (not a
@@ -79,6 +80,13 @@ pub(crate) fn ask_card(desk: &Desk, p: &Tokens) -> Option<(ResourceId, El)> {
             .wrap(),
     );
     card.body.extend(answers(desk, &id, &ask, t));
+    let session = desk
+        .connection
+        .topology
+        .as_ref()
+        .and_then(|top| top.pane(&id));
+    let session = session.map_or("", |pane| pane.session_name.as_str());
+    card.body.extend(open_surface(&ask, session, phone, t));
     let card = notice_card::card(card, phone, false, t)
         .role("group")
         .label("Agent question")
@@ -126,6 +134,25 @@ fn answers(desk: &Desk, id: &ResourceId, ask: &Ask, t: &Tokens) -> Option<El> {
     let phone = desk.phone.is_some();
     (!ask.suggestions.is_empty() && ask.answerable())
         .then(|| chips(id, ask, false, desk.answering(id), phone, t))
+}
+
+/// "Open screen", keyed `ask-surface-{id}`: shows the screen the agent asks
+/// the person to use (`phux ask --surface`), as picking a pane does. `None`
+/// for a plain question.
+pub(super) fn open_surface(ask: &Ask, session: &str, phone: bool, t: &Tokens) -> Option<El> {
+    let surface = ask.surface.clone()?;
+    let session = session.to_owned();
+    let size = Size::LARGE.touch(phone);
+    let button = Button::new(
+        format!("ask-surface-{surface}"),
+        "Open screen",
+        ButtonVariant::Outline,
+        size,
+    );
+    Some(button.build(t).on_press(move |d: &mut Desk| {
+        d.close_inbox();
+        d.show(&surface, &session);
+    }))
 }
 
 fn ask_hint(busy: bool, ask: &Ask, phone: bool) -> String {

@@ -239,6 +239,9 @@ macro_rules! supervisory_commands {
         suggestions: Vec<String>,
         /// Optional seconds the agent has already been waiting.
         elapsed_seconds: Option<u64>,
+        /// A document resource (normally a `pixel_surface` under the pane) the
+        /// person should open to answer; `None` for a plain question.
+        resource: Option<ResourceId>,
     },
     /// Feed hook-sourced lifecycle evidence into the pane's detector without
     /// writing `phux.agent/v1` or disabling subsequent screen derivation.

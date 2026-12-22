@@ -9,6 +9,7 @@
 
 mod agent_endpoint;
 mod agent_session;
+mod ask_surface;
 mod attach_roles;
 mod common;
 mod conditional_kill;

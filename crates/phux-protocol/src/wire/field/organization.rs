@@ -185,6 +185,9 @@ pub mod event_asked {
     pub const SUGGESTION: u32 = 3;
     /// Optional seconds waiting (`u64`); absent = unknown.
     pub const ELAPSED_SECONDS: u32 = 4;
+    /// Optional document resource to open to answer (positional tagged
+    /// `ResourceId`); absent = a plain question.
+    pub const RESOURCE: u32 = 5;
 }
 
 /// `AgentEvent::ResourceSpawned` body fields (`docs/protocol.md#commands-events-resources`);

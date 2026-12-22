@@ -337,6 +337,7 @@ async fn an_ask_sentinel_lands_in_the_ledger_the_hook_shares() {
             question: "Deploy to prod?".to_owned(),
             suggestions: vec!["Yes".to_owned(), "No".to_owned()],
             elapsed_seconds: None,
+            resource: None,
         };
         drain(
             &state,

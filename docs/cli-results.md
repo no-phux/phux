@@ -35,7 +35,7 @@ still return a receipt on stdout.
 | `kill` | `target`, `killed` (nullable), `accepted: true`, `end_observed: false`. Acceptance alone cannot establish process exit. |
 | `rename` | `session` (new name), `renamed_from` |
 | `detach` | `session`, `detached` (count) |
-| `ask` | `event: "asked"`, `terminal`, `id`, `question`, `suggestions[]`, nullable `elapsed_seconds`. [Limits](./building.md#read-and-answer-asks). |
+| `ask` | `event: "asked"`, `terminal`, `id`, `question`, `suggestions[]`, nullable `elapsed_seconds`, `surface?`. [Limits](./building.md#read-and-answer-asks). |
 | `approvals`; `approve`, `deny` | [Records](./agents.md#approval-records) and decisions. |
 | `upload` | `receipt` (`terminal_id`, `transfer_id`, `outcome`, `path`, `code`, `message`). `completed` proves retention. `refused` and `unknown` exit 1. Never automatically retry uncertain delivery. |
 | `download` | `receipt` (`host`, `remote_path`, `local_path`, `bytes`, `outcome`, `code`, `message`). `completed` proves verification; `refused` exits 1. |

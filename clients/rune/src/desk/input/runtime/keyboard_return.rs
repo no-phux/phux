@@ -125,6 +125,7 @@ fn asked() -> (Arc<Client>, rune::Runtime<Desk>, String) {
                 text: "Continue?".into(),
                 suggestions: vec!["yes".into(), "no".into()],
                 waiting_seconds: None,
+                resource: None,
             },
             &[],
         );

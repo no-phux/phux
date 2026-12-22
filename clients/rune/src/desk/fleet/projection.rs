@@ -254,6 +254,7 @@ mod tests {
                 text: "Ship it?".to_owned(),
                 suggestions: Vec::new(),
                 waiting_seconds: None,
+                resource: None,
             },
             &[],
         );
@@ -313,6 +314,7 @@ mod tests {
                 text: "Ship it?".to_owned(),
                 suggestions: Vec::new(),
                 waiting_seconds: None,
+                resource: None,
             },
             &[],
         );

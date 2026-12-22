@@ -70,8 +70,16 @@ pub(in crate::wire) fn encode_agent_event(event: &AgentEvent, enc: &mut Encoder<
                 question,
                 suggestions,
                 elapsed_seconds,
+                resource,
             } => {
-                encode_asked_fields(id, question, suggestions, *elapsed_seconds, &mut body_enc);
+                encode_asked_fields(
+                    id,
+                    question,
+                    suggestions,
+                    *elapsed_seconds,
+                    resource.as_ref(),
+                    &mut body_enc,
+                );
                 EVENT_TAG_ASKED
             }
             AgentEvent::CwdChanged { cwd } => {
@@ -182,6 +190,7 @@ pub(super) fn encode_asked_fields(
     question: &str,
     suggestions: &[String],
     elapsed_seconds: Option<u64>,
+    resource: Option<&crate::ids::ResourceId>,
     enc: &mut Encoder<'_>,
 ) {
     // Shared by `Command::ReportAsked` and `AgentEvent::Asked` so they cannot
@@ -194,6 +203,11 @@ pub(super) fn encode_asked_fields(
     if let Some(secs) = elapsed_seconds {
         enc.write_field_with(field::event_asked::ELAPSED_SECONDS, |e| {
             e.write_u64_be(secs);
+        });
+    }
+    if let Some(resource) = resource {
+        enc.write_field_with(field::event_asked::RESOURCE, |e| {
+            encode_terminal_id(resource, e);
         });
     }
 }

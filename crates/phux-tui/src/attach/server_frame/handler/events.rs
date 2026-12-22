@@ -337,12 +337,14 @@ pub(super) fn current_question_outcome<W: crate::attach::RenderSink>(
                         id,
                         question,
                         suggestions,
+                        resource,
                         ..
                     } => Some(AgentEvent::Asked {
                         id,
                         question,
                         suggestions,
                         elapsed_seconds: None,
+                        resource,
                     }),
                     CurrentQuestion::Provider { .. } => None,
                 })
