@@ -166,7 +166,7 @@ The kind's facet.
 | `RESIZE_TERMINAL` | frame `0x23` | BIND | yes | none | shipped |
 | `HISTORY_REQUEST` | frame `0x16` | OBSERVE | no | none | shipped |
 | `FRAME_ACK` | frame `0x21` | OBSERVE | no | none | shipped |
-| `MOVE_RESOURCE` | frame `0x2a` | BIND | yes | `move_resource` | shipped |
+| `MOVE_RESOURCE` | frame `0x2a` | ORGANIZE | yes | `move_resource` | shipped |
 | `GET_SCREEN` | command `0x07` | OBSERVE | no | none | shipped |
 | `ROUTE_INPUT` | command `0x08` | INPUT | yes | none | shipped |
 | `APPLY_INPUT` | command `0x14` | INPUT | yes | `acknowledged_input` | shipped |
@@ -344,7 +344,7 @@ Every client-originated frame lands on exactly one row.
 | `SPAWN_RESOURCE { kind: not TERMINAL, parent: None }` or `{ kind: TERMINAL, parent: Some }` | deny | `None` |
 | `SPAWN_RESOURCE { control: Some }` | deny | `None` |
 | `RESIZE_TERMINAL` | BIND | `NamedTerminal` |
-| `MOVE_RESOURCE` | BIND | `MovedAndOwnerTerminals` |
+| `MOVE_RESOURCE` | ORGANIZE | `MoveSessions` |
 | `SUBSCRIBE_EVENTS { terminal: Some }` | OBSERVE | `NamedTerminal` |
 | `SUBSCRIBE_EVENTS { terminal: None }` | OBSERVE | `ObservableTerminals` |
 | `GET_METADATA { Global, "phux.whoami/v1" }` | exempt: self | `CallingConnection` |

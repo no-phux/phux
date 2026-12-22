@@ -89,7 +89,7 @@ rule_table! {
     // (`docs/authority.md`).
     F_SPAWN_MACHINE_CONTROL = deny("`SPAWN_RESOURCE { control: Some }`");
     F_RESIZE_TERMINAL = verbs("`RESIZE_TERMINAL`", [Bind], NamedTerminal);
-    F_MOVE_RESOURCE = verbs("`MOVE_RESOURCE`", [Bind], MovedAndOwnerTerminals);
+    F_MOVE_RESOURCE = verbs("`MOVE_RESOURCE`", [Organize], MoveSessions);
     F_SUBSCRIBE_EVENTS_ONE = verbs(
         "`SUBSCRIBE_EVENTS { terminal: Some }`", [Observe], NamedTerminal
     );

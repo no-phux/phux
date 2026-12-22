@@ -219,3 +219,35 @@ fn clearing_keep_empty_is_terminate_on_the_named_session() {
     };
     assert!(!admits(&world, &all, &delete));
 }
+
+/// `MOVE_RESOURCE` is judged as `RESOURCE_MOVE` is. A key that may bind a pane
+/// and fully control another session can't pull the pane in there, where it
+/// could then type into it and end it.
+#[test]
+fn moving_a_terminal_needs_organize_on_it_and_on_both_sessions() {
+    let world = world();
+    let (from, to) = (world.org.session, world.org.other_session);
+    let pane = local_id(&world.alpha);
+    let moving = |terminal: &WireResourceId| FrameKind::MoveResource {
+        request_id: 1,
+        terminal: terminal.clone(),
+        owner_terminal: world.beta.clone(),
+    };
+    let pull = moving(&world.alpha);
+    let mine = format!("*@session:{to}");
+    for theirs in [
+        format!("bind@terminal:{pane}"),
+        format!("observe,create,bind,input,signal,terminate@session:{from}"),
+        // Its session loses it, so the pane alone is not enough.
+        format!("organize@terminal:{pane}"),
+    ] {
+        let grant = scoped(&[&theirs, &mine]);
+        assert!(!admits(&world, &grant, &pull), "{theirs}");
+    }
+    let both = [&*format!("organize@session:{from}"), &*format!("organize@session:{to}")];
+    assert!(admits(&world, &scoped(&both), &pull));
+    let absent = moving(&WireResourceId::local(999));
+    assert!(!admits(&world, &scoped(&both), &absent));
+    // A grant on everything passes, so the handler can say what is wrong.
+    assert!(admits(&world, &scoped(&["organize@global"]), &absent));
+}

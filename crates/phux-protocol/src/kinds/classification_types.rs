@@ -199,8 +199,6 @@ pub enum Subject {
     SessionsOfNamedTerminals,
     /// Every Terminal the connection is attached to; zero targets is a no-op.
     AttachedTerminals,
-    /// Both the moved Terminal and the destination-owner Terminal.
-    MovedAndOwnerTerminals,
     /// Every Terminal the connection may observe, as a filtered
     /// subscription; server-global events require the Global selector.
     ObservableTerminals,
@@ -254,8 +252,8 @@ pub enum Subject {
     /// The resource the command's `ResourceKey` names, matched through its
     /// current session's Group.
     KeyedResource,
-    /// Every session a membership move takes a resource from, and the
-    /// destination session; all-or-nothing.
+    /// Every resource a membership move names, every session it takes one
+    /// from, and the destination session; all-or-nothing.
     MoveSessions,
     /// Every session and resource the undone operation's recorded inverse
     /// touches, under current membership.

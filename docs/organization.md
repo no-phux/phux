@@ -18,6 +18,8 @@ object now has the same number.
 - Every resource belongs to exactly one session. Moving it keeps its identity
   and process. Removing the last member of an Ephemeral session deletes the
   session in the same transition; the Intake session cannot be deleted.
+- A move needs `ORGANIZE` on the resource, its session and the destination,
+  by `RESOURCE_MOVE` or the older `MOVE_RESOURCE`.
 - An arrangement is presentation, not membership. It names only members of
   its session, and moving a member prunes its old entries atomically.
 - Splits are binary, with finite ratios strictly between zero and one.
