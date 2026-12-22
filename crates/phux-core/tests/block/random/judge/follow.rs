@@ -8,6 +8,7 @@ use phux_core::block::{
 };
 use phux_core::{SessionKey, Verb};
 
+use super::edits::names_block;
 use super::view::View;
 use super::{Case, Faults, hold};
 
@@ -106,8 +107,12 @@ fn works_for(case: &Case<'_>, new: &NewBlock, is: &Block, out: &mut Faults) {
     }
     let Open::Known(ActsFor::One(who)) = &is.acts_for else {
         // Or it is a block that is back, and would work for itself.
-        let mut ids = case.before.externals.values();
-        let back = new.acts_for.is_none() && ids.any(|id| id.block == is.key);
+        let mut others = case.before.blocks.values();
+        let back = new.acts_for.is_none()
+            && others.any(|other| {
+                let who = other.acts_for.known();
+                matches!(who, Some(ActsFor::One(who)) if names_block(who, is.key))
+            });
         let said = new.acts_for == Some(Role::Unknown) || back;
         hold(out, said, "whose work it does is known", || {
             format!("{is:?}")
