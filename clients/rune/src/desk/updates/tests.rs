@@ -18,6 +18,8 @@ fn updater() -> Updater {
         message: None,
         asked: false,
         dismissed: None,
+        others: BTreeSet::new(),
+        anyway: None,
         copied: false,
         done: crate::desk::worker::Replies::default(),
         waker: None,
@@ -334,10 +336,9 @@ fn busy_work_hides_the_button() {
 fn a_protocol_change_warns_unless_the_server_lands_on_it() {
     let mut updater = updater();
     updater.release = Some(release("2.0"));
-    updater.cli = Some(Cli {
-        available: false,
-        ..cli("1.0")
-    });
+    // Someone goes on although the server stays: the warning is what is left.
+    updater.go_on_anyway();
+    updater.cli = Some(cli("1.0"));
     assert!(updater.protocol_warning().is_some());
     updater.cli = Some(cli("2.0"));
     assert_eq!(updater.protocol_warning(), None);

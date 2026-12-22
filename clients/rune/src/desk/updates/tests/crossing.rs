@@ -142,9 +142,111 @@ fn a_server_update_this_app_can_follow_goes_first_beside_a_newer_app() {
     updater.cli.as_mut().unwrap().protocol_current = Some(own);
     assert_eq!(updater.action(), Some(Action::UpdateServer { retry: true }));
 
-    // Then the app is offered again.
+    // Then the app waits until this computer's server can come along.
     updater.pending_handoff = false;
     updater.staged = None;
     updater.cli.as_mut().unwrap().available = false;
+    assert_eq!(updater.action(), None);
+    updater.cli = Some(cli("99.0"));
+    assert_eq!(updater.action(), Some(Action::DownloadForBoth));
+}
+
+/// A newer app can't open the servers this one is using, so it is not offered
+/// while one of them has yet to move. The card names them and what to run.
+#[test]
+fn an_app_that_would_leave_servers_behind_waits_for_them() {
+    let others = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+    let mut updater = updater();
+    updater.release = Some(release("99.0"));
+    updater.cli = Some(Cli {
+        available: false,
+        ..cli(&updates::own_protocol())
+    });
+    assert_eq!(updater.action(), None);
+    let waits = updater.app_waits().expect("it waits");
+    assert!(waits.contains("this computer"), "{waits}");
+    assert!(
+        !waits.contains("First run"),
+        "the app does that one: {waits}"
+    );
+    assert!(updater.card_open(), "the card says so without being asked");
+
+    // This computer's phux comes along, and the other machine does not.
+    updater.cli = Some(cli("99.0"));
+    assert_eq!(updater.action(), Some(Action::DownloadForBoth));
+    assert!(updater.note_others(others(&["mini"])));
+    assert_eq!(updater.action(), None);
+    let waits = updater.app_waits().expect("it waits");
+    assert!(waits.contains("phux on mini, which is"), "{waits}");
+    assert!(waits.contains("run `phux update` on mini."), "{waits}");
+    // Downloaded before that was known, it waits just the same.
+    updater.staged = Some("99.0.0".to_owned());
+    assert_eq!(updater.action(), None);
+    updater.staged = None;
+
+    // A server nobody uses any more must not hold the app for ever.
+    updater.note_others(others(&["attic", "mini"]));
+    updater.go_on_anyway();
+    assert_eq!(updater.app_waits(), None);
+    assert_eq!(updater.action(), Some(Action::DownloadForBoth));
+    // That was about this version. The next one asks again.
+    updater.release.as_mut().unwrap().version = "99.1.0".to_owned();
+    assert_eq!(updater.action(), None);
+
+    // Once they moved on, or for an app of this major, nothing waits.
+    updater.note_others(others(&[]));
+    assert_eq!(updater.action(), Some(Action::DownloadForBoth));
+    updater.note_others(others(&["mini"]));
+    updater.release = Some(release(&updates::own_protocol()));
+    updater.cli = None;
     assert_eq!(updater.action(), Some(Action::Download));
+}
+
+/// Going on past a server is possible even when its own update keeps failing,
+/// and then the app goes without it.
+#[test]
+fn the_app_can_go_without_a_server_that_only_takes_its_own_update() {
+    let mut updater = updater();
+    updater.release = Some(release("99.0"));
+    updater.cli = Some(cli(&updates::own_protocol()));
+    let alone = Some(Action::UpdateServer { retry: false });
+    assert_eq!(updater.action(), alone);
+    updater.go_on_anyway();
+    assert_eq!(updater.action(), Some(Action::Download));
+    assert!(updater.protocol_warning().is_some(), "it still says so");
+    assert_eq!(updater.server_waits(), None);
+}
+
+/// The list of other machines follows what the window really speaks to.
+#[test]
+fn a_machine_leaves_the_list_only_when_its_server_moved_on() {
+    use phux_client_runtime::control::Status;
+    let mut desk = crate::test_support::window();
+    desk.machines.current = Some("mini".to_owned());
+    desk.connection.status = Status::Attached;
+    desk.note_other_servers();
+    let listed = |desk: &Desk| desk.updater.others.iter().cloned().collect::<Vec<_>>();
+    assert_eq!(listed(&desk), ["mini"]);
+    let refusal = |words: &str| Err(format!("`phux ls` failed: {words}"));
+    desk.machines
+        .glances
+        .insert(Some("box".to_owned()), Ok(Vec::new()));
+    desk.note_other_servers();
+    assert_eq!(listed(&desk), ["box", "mini"]);
+
+    // Asleep or offline is not updated.
+    desk.connection.status = Status::Connecting;
+    desk.machines
+        .glances
+        .insert(Some("box".to_owned()), refusal("timed out"));
+    desk.note_other_servers();
+    assert_eq!(listed(&desk), ["box", "mini"]);
+
+    let newer = "this phux is older than the server on /tmp/phux.sock";
+    desk.machines
+        .glances
+        .insert(Some("box".to_owned()), refusal(newer));
+    desk.link.incompatible = Some("client offered 1.4.0, server requires 2.x; no".to_owned());
+    desk.note_other_servers();
+    assert!(listed(&desk).is_empty());
 }
