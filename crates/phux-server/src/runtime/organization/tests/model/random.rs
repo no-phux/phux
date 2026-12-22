@@ -16,10 +16,9 @@ fn known(model: &Model, step: &Step) -> Vec<Fault> {
             let original = ow::core_operation(&undo);
             oracle::undo_brings_back(&model.org(), &original)
         }),
-        // `KILL_RESOURCES` deletes a session it empties, remote tabs and all.
-        // A session close that runs out ends its panes the same way, whatever
-        // session they have moved to since.
-        Step::Kill { tab: false, .. } | Step::Expire => vec![
+        // A session close that runs out ends its panes, whatever session they
+        // have moved to since, and that session with them.
+        Step::Expire => vec![
             Fault::PersistentSessionEnded,
             Fault::RemotePaneEndedWithSession,
         ],

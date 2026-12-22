@@ -35,12 +35,9 @@ fn exists(model: &Model, pane: ResourceKey) -> bool {
     model.now().resource(&pane).is_some()
 }
 
-/// `KILL_RESOURCES` naming every pane of a persistent session deletes the
-/// session, and needs only `signal` for it; `SESSION_DELETE` needs
-/// `terminate`. Documented (`docs/organization.md#close-intents`), so ending
-/// it is the owner's call.
+/// `KILL_RESOURCES` naming every pane of a persistent session needs only
+/// `signal`, so it leaves the session; `SESSION_DELETE` needs `terminate`.
 #[test]
-#[should_panic(expected = "broke [PersistentSessionEnded]")]
 fn killing_every_pane_with_signal_keeps_a_persistent_session() {
     let outcome = with_model(async |model| {
         let session = model.session("one")?;
