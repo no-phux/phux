@@ -1,4 +1,5 @@
 import { UsageError, type Command } from "../lib/command.ts";
+import { installBlood, rollBlood } from "./blood.ts";
 import { DOCTOR_SCOPES, doctor, isDoctorScope } from "./doctor.ts";
 import { e2eAssignments, selectE2e } from "./e2e.ts";
 import { claim, DEFAULT_LEASE_SECONDS, release, verify } from "./lease.ts";
@@ -40,6 +41,21 @@ export const commands: Record<string, Command> = {
       }
       return installZig(directory);
     },
+  },
+  "install-blood": {
+    summary: "Build the pinned Blood compiler under DIRECTORY; prints only its directory.",
+    usage: "DIRECTORY",
+    run(args) {
+      const [directory, ...rest] = args;
+      if (directory === undefined || rest.length > 0) {
+        throw new UsageError("takes one DIRECTORY (prints the compiler directory)");
+      }
+      return installBlood(directory);
+    },
+  },
+  "roll-blood": {
+    summary: "Move the Blood pin to its newest commit with passing CI; prints the commit.",
+    run: () => rollBlood(),
   },
   "native-smoke": {
     summary: "Native contributor smoke: doctor, codec and VT tests, CLI and MCP build.",

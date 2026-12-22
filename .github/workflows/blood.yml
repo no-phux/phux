@@ -1,0 +1,118 @@
+# Blood's terminal engine in place of libghostty (blood/README.md).
+#
+# `pinned` builds the engine with the commit in .config/blood-toolchain.json and runs phux's
+# terminal suites on it; a test outside blood/ghostty/known-failures.txt fails the job.
+# `tip` does the same with Blood's newest green commit, and moves the pin on BLOOD when it passes.
+name: blood
+
+on:
+  push:
+    branches: [BLOOD]
+  schedule:
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engine:
+    name: engine (${{ matrix.toolchain }})
+    # Forks have neither the branch nor the build caches.
+    if: github.repository == 'no-phux/phux'
+    strategy:
+      fail-fast: false
+      matrix:
+        toolchain: [pinned, tip]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    outputs:
+      tip: ${{ steps.roll.outputs.commit }}
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: BLOOD
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - name: Blood's newest green commit
+        id: roll
+        if: matrix.toolchain == 'tip'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "commit=$(bun tools/main.ts roll-blood)" >> "$GITHUB_OUTPUT"
+      # Building the compiler takes minutes and depends only on the pin.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/blood-toolchains
+          key: blood-toolchain-v1-${{ runner.arch }}-${{ hashFiles('.config/blood-toolchain.json') }}
+      - name: Build Blood
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 lld-18
+          echo "BLOOD=$(bun tools/main.ts install-blood ~/blood-toolchains)/blood" >> "$GITHUB_ENV"
+      # The interface follows libghostty's headers, so they come from the pinned source.
+      - name: libghostty headers
+        run: |
+          revision=$(sed -n 's/^revision=//p' clients/phux-web/scripts/build-vt-wasm.sh)
+          digest=$(sed -n 's/^archive_sha256=//p' clients/phux-web/scripts/build-vt-wasm.sh)
+          curl -fsSL --retry 3 "https://codeload.github.com/phall1/ghostty/tar.gz/$revision" -o "$RUNNER_TEMP/ghostty.tar.gz"
+          echo "$digest  $RUNNER_TEMP/ghostty.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/ghostty.tar.gz" -C "$RUNNER_TEMP" "ghostty-$revision/include"
+          echo "GHOSTTY_INCLUDE=$RUNNER_TEMP/ghostty-$revision/include" >> "$GITHUB_ENV"
+      # Blood keeps compiled units and proven tests by content, so an unchanged engine is free.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: blood/ghostty/.blood
+          key: blood-store-v1-${{ runner.arch }}-${{ hashFiles('.config/blood-toolchain.json') }}-${{ hashFiles('blood/ghostty/**') }}
+          restore-keys: blood-store-v1-${{ runner.arch }}-${{ hashFiles('.config/blood-toolchain.json') }}-
+      - name: Build the engine
+        run: |
+          sh blood/ghostty/build.sh static "$RUNNER_TEMP/engine"
+          BLOOD_WASM_LINKER=wasm-ld-18 sh blood/ghostty/build.sh wasm "$RUNNER_TEMP/engine.wasm"
+      - name: Browser engine smoke
+        run: node clients/phux-web/scripts/smoke-vt-wasm.mjs "$RUNNER_TEMP/engine.wasm"
+      - uses: ./.github/actions/setup-rust-lane
+        with:
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          cache-lane: blood
+      - name: phux's terminal suites
+        env:
+          GHOSTTY_DIR: ${{ runner.temp }}/engine
+        run: nix develop -c sh blood/ghostty/suites.sh "$RUNNER_TEMP/suites" phux
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: suites-${{ matrix.toolchain }}
+          path: ${{ runner.temp }}/suites
+          if-no-files-found: ignore
+
+  roll:
+    name: move the pin
+    needs: engine
+    if: github.ref_name == 'BLOOD' || github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: BLOOD
+      - name: Commit the tested commit
+        env:
+          TIP: ${{ needs.engine.outputs.tip }}
+        run: |
+          [[ "$TIP" =~ ^[0-9a-f]{40}$ ]]
+          sed -i -E "s/(\"commit\": \")[0-9a-f]{40}/\1$TIP/" .config/blood-toolchain.json
+          git diff --quiet && { echo "already at $TIP"; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qam "chore(blood): move the compiler to ${TIP:0:10}"
+          git push origin HEAD:BLOOD

@@ -137,6 +137,9 @@ const ROUTES: Record<string, Surface[]> = {
   // How the native and web-engine lanes get libghostty's Zig; the Nix
   // lanes use flake.nix's compiler.
   ".config/zig-toolchain.json": [...SHARED, ...ZIG, "rune"],
+  // The Blood engine has its own workflow, blood.yml.
+  ".config/blood-toolchain.json": [],
+  "blood/**": [],
   // The lint lane runs build-features-check against the real graph.
   "just/{gates,test,build}.just": ["phux"],
   "just/test.just": ["phux", "native"],

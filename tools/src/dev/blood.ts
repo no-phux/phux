@@ -1,0 +1,184 @@
+// The Blood compiler phux's engine is built with. Blood publishes few releases and changes daily,
+// so the pin is a commit whose CI passed. A digest-pinned release builds that commit.
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { join, resolve } from "node:path";
+import { Failure } from "../lib/command.ts";
+import { status } from "../lib/output.ts";
+import { ROOT } from "../lib/repo.ts";
+import { str, table } from "../lib/value.ts";
+import { output, sh } from "./shell.ts";
+
+const REPO = "anomalyco/blood";
+const PIN = ".config/blood-toolchain.json";
+const HOSTS: Record<string, string> = {
+  "Darwin/arm64": "macos-arm64",
+  "Linux/x86_64": "linux-x86_64",
+  "Linux/aarch64": "linux-arm64",
+  "Linux/arm64": "linux-arm64",
+};
+
+export interface BloodPin {
+  readonly commit: string;
+  readonly bootstrap: {
+    readonly version: string;
+    readonly archives: Readonly<Record<string, string>>;
+  };
+}
+
+export function parseBloodPin(text: string): BloodPin {
+  const root = table(JSON.parse(text));
+  const bootstrap = table(root["bootstrap"]);
+  const commit = str(root["commit"]) ?? "";
+  const version = str(bootstrap["version"]) ?? "";
+  if (!/^[0-9a-f]{40}$/.test(commit)) throw new Failure(`${PIN}: commit must be a full commit id`);
+  if (!/^\d+\.\d+\.\d+$/.test(version))
+    throw new Failure(`${PIN}: bootstrap.version must be X.Y.Z`);
+  const archives: Record<string, string> = {};
+  for (const [host, digest] of Object.entries(table(bootstrap["archives"]))) {
+    const value = str(digest) ?? "";
+    if (!/^[0-9a-f]{64}$/.test(value)) throw new Failure(`${PIN}: bad digest for ${host}`);
+    archives[host] = value;
+  }
+  return { commit, bootstrap: { version, archives } };
+}
+
+/** Run a step quietly; on failure show what it printed. Stdout is only for the result. */
+function step(argv: readonly string[], cwd: string, env: Record<string, string> = {}): void {
+  const ran = sh(
+    ["env", ...Object.entries(env).map(([key, value]) => `${key}=${value}`), ...argv],
+    { cwd },
+  );
+  if (ran.code === 0) return;
+  process.stderr.write(ran.stdout + ran.stderr);
+  throw new Failure(`${argv.slice(0, 2).join(" ")} failed (exit ${ran.code})`);
+}
+
+function sha256(path: string): string {
+  return new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex");
+}
+
+/** The release compiler, checked against the pinned digest and unpacked under `stage`. */
+function bootstrapCompiler(pin: BloodPin, stage: string): string {
+  const host = HOSTS[`${output(["uname", "-s"])}/${output(["uname", "-m"])}`];
+  const digest = host === undefined ? undefined : pin.bootstrap.archives[host];
+  if (host === undefined || digest === undefined)
+    throw new Failure("Blood publishes no compiler for this host");
+  const { version } = pin.bootstrap;
+  const archive = `blood-${version}-${host}.tar.gz`;
+  const url = `https://github.com/${REPO}/releases/download/v${version}/${archive}`;
+  step(
+    [
+      "curl",
+      "-fsSL",
+      "--retry",
+      "3",
+      "--connect-timeout",
+      "20",
+      "--max-time",
+      "600",
+      url,
+      "-o",
+      archive,
+    ],
+    stage,
+  );
+  const actual = sha256(join(stage, archive));
+  if (actual !== digest)
+    throw new Failure(`${archive}: checksum mismatch (expected ${digest}, got ${actual})`);
+  const directory = join(stage, "bootstrap");
+  mkdirSync(directory);
+  step(["tar", "-xzf", join(stage, archive)], directory);
+  const found = [...new Bun.Glob("**/blood").scanSync({ cwd: directory, onlyFiles: true })];
+  const compiler = found.toSorted((left, right) => left.length - right.length)[0];
+  if (compiler === undefined) throw new Failure(`${archive} holds no blood executable`);
+  return join(directory, compiler);
+}
+
+/**
+ * Build the pinned commit under DIRECTORY and print ONLY the directory that holds `blood`.
+ * The directory is named by commit, so an existing one is reused as it is.
+ */
+export function installBlood(directory: string, pin = readBloodPin()): number {
+  mkdirSync(directory, { recursive: true });
+  const base = resolve(directory);
+  const dest = join(base, `blood-${pin.commit.slice(0, 10)}`);
+  if (existsSync(join(dest, "blood"))) {
+    console.log(dest);
+    return 0;
+  }
+  const stage = mkdtempSync(join(base, ".blood-build."));
+  try {
+    status("info", `building Blood ${pin.commit.slice(0, 10)} with ${pin.bootstrap.version}`);
+    const bootstrap = bootstrapCompiler(pin, stage);
+    const source = join(stage, "source");
+    mkdirSync(source);
+    step(["git", "init", "-q"], source);
+    step(["git", "fetch", "-q", "--depth", "1", `https://github.com/${REPO}`, pin.commit], source);
+    step(["git", "checkout", "-q", "--detach", "FETCH_HEAD"], source);
+    const workspace = join(stage, "workspace");
+    step(["sh", "tools/stage-bootstrap-ws.sh", workspace], source);
+    const built = join(stage, "built");
+    mkdirSync(built);
+    const env = { SOURCE_DATE_EPOCH: "0", ...jobs() };
+    step(
+      [
+        bootstrap,
+        "build",
+        "--db",
+        join(stage, "db"),
+        "blood.drive.main",
+        "-o",
+        join(built, "blood"),
+      ],
+      workspace,
+      env,
+    );
+    step([join(built, "blood"), "build", "--std-store", join(built, "std-store")], workspace, env);
+    renameSync(built, dest);
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+  }
+  console.log(dest);
+  return 0;
+}
+
+function jobs(): Record<string, string> {
+  const value = process.env["BLOOD_JOBS"];
+  return value === undefined ? {} : { BLOOD_JOBS: value };
+}
+
+export function readBloodPin(root = ROOT): BloodPin {
+  return parseBloodPin(readFileSync(join(root, PIN), "utf8"));
+}
+
+/** The newest commit on Blood's default branch whose whole CI run passed. */
+export function newestGreen(runs: unknown): string {
+  for (const run of Array.isArray(runs) ? runs : []) {
+    const sha = str(table(run)["headSha"]) ?? "";
+    if (/^[0-9a-f]{40}$/.test(sha)) return sha;
+  }
+  throw new Failure("found no passing Blood CI run");
+}
+
+/** Move the pin to Blood's newest green commit; prints the commit. Building and testing it is the caller's job. */
+export function rollBlood(root = ROOT): number {
+  const query = ["gh", "run", "list", "-R", REPO, "--branch", "dev", "--workflow", "ci.yml"];
+  const ran = sh([...query, "--status", "success", "--limit", "1", "--json", "headSha"], {});
+  if (ran.code !== 0) throw new Failure(`could not list Blood's CI runs: ${ran.stderr.trim()}`);
+  const commit = newestGreen(JSON.parse(ran.stdout));
+  const path = join(root, PIN);
+  const text = readFileSync(path, "utf8");
+  const pin = parseBloodPin(text);
+  if (pin.commit === commit) status("ok", "already at Blood's newest green commit");
+  else writeFileSync(path, text.replace(pin.commit, commit));
+  console.log(commit);
+  return 0;
+}
