@@ -48,6 +48,8 @@ const STUCK_SECONDS: i64 = 6 * 3600;
 /// A refused bump head older than this is rebuilt on main: ci finishes well
 /// inside it, so an older head is failed, cancelled or never ran.
 const STALE_SECONDS: i64 = 3 * 3600;
+/// How many commits from the bump onward the tag step asks ci about.
+const GREEN_SEARCH: usize = 60;
 const PRIOR_FAILURES: u32 = 20;
 const WORKFLOW_FILE: &str = "rune-auto-release.yml";
 

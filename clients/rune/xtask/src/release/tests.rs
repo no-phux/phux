@@ -341,6 +341,23 @@ fn a_stale_refused_head_is_rebuilt_on_main_and_fails_the_run_once() {
 }
 
 #[test]
+fn a_bump_that_merged_red_is_tagged_at_the_first_green_commit_after_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut sh = Fake::new(vec![
+        Reply::Out("aaa"),
+        Reply::Out("bbb\nccc"),
+        Reply::Done(1, "", "ci.yml is failure on main"),
+        Reply::Done(0, "", ""),
+    ]);
+    let mut t = train(&mut sh, dir.path(), "1");
+    assert_eq!(t.tag_step("0.1.2").ok(), Some(0));
+    assert_eq!(t.printed, ["tagged rune-v0.1.2 at bbb"]);
+    let commands = sh.argv();
+    assert!(commands.contains(&call(&["git", "tag", "rune-v0.1.2", "bbb"])));
+    assert!(!commands.contains(&call(&["bun", "tools/main.ts", "ci-green", "ccc"])));
+}
+
+#[test]
 fn success_requeries_live_pr_and_binds_auto_merge_to_the_guarded_head() {
     let dir = tempfile::tempdir().unwrap();
     let mut sh = Fake::new(vec![

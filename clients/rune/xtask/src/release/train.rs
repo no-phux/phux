@@ -8,9 +8,9 @@ use anyhow::{Context, Result, bail};
 use serde_json::Value;
 
 use super::{
-    BRANCH, LOCK, MANIFEST, NEWS, NOTES, PATHS, PRIOR_FAILURES, STALE_SECONDS, STUCK_SECONDS,
-    Shell, WORKFLOW_FILE, already_reported, bump, news, next_version, notes, shippable, stale_line,
-    stuck_exit, stuck_line,
+    BRANCH, GREEN_SEARCH, LOCK, MANIFEST, NEWS, NOTES, PATHS, PRIOR_FAILURES, STALE_SECONDS,
+    STUCK_SECONDS, Shell, WORKFLOW_FILE, already_reported, bump, news, next_version, notes,
+    shippable, stale_line, stuck_exit, stuck_line,
 };
 use crate::feed::{TAG_PREFIX, cargo_version};
 
@@ -117,7 +117,7 @@ impl Train<'_> {
         Ok(Some(logs))
     }
 
-    fn tag_step(&mut self, version: &str) -> Result<u8> {
+    pub(crate) fn tag_step(&mut self, version: &str) -> Result<u8> {
         let tag = format!("{TAG_PREFIX}{version}");
         let sha = self.sh.out(&[
             "git",
@@ -129,16 +129,11 @@ impl Train<'_> {
             "--",
             MANIFEST,
         ])?;
-        if self
-            .sh
-            .run(&["bun", "tools/main.ts", "ci-green", &sha])?
-            .code
-            == 0
-        {
-            self.sh.out(&["git", "tag", &tag, &sha])?;
+        if let Some(green) = self.green_release_commit(&sha)? {
+            self.sh.out(&["git", "tag", &tag, &green])?;
             self.sh
                 .out(&["git", "push", "origin", &format!("refs/tags/{tag}")])?;
-            self.print(format!("tagged {tag} at {sha}"));
+            self.print(format!("tagged {tag} at {green}"));
             return Ok(0);
         }
         let committed: i64 = self
@@ -164,6 +159,24 @@ impl Train<'_> {
         }
         self.print(line);
         Ok(1)
+    }
+
+    /// The bump commit if it is green, else the oldest green commit after it
+    /// on main. Every later commit still carries the bump's version, and a
+    /// bump that merged red can never go green itself.
+    fn green_release_commit(&mut self, bump: &str) -> Result<Option<String>> {
+        let range = format!("{bump}..HEAD");
+        let later = self
+            .sh
+            .out(&["git", "rev-list", "--reverse", "--first-parent", &range])?;
+        let candidates = std::iter::once(bump).chain(later.split_whitespace());
+        for sha in candidates.take(GREEN_SEARCH) {
+            let green = self.sh.run(&["bun", "tools/main.ts", "ci-green", sha])?;
+            if green.code == 0 {
+                return Ok(Some(sha.to_owned()));
+            }
+        }
+        Ok(None)
     }
 
     /// Find the same-repository bump; never arm a fork's matching branch.
