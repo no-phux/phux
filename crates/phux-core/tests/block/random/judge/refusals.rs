@@ -225,6 +225,11 @@ fn would_empty(case: &Case<'_>, tab: phux_core::block::TabKey) -> bool {
     let staying = case.before.staying(tab);
     let leaves: BTreeSet<_> = match case.op {
         Op::Close { target, .. } => case.before.taken_by(*target),
+        // What it takes the place of goes, and it may be stopping itself.
+        Op::Place {
+            block,
+            at: PlaceAt::InsteadOf { block: old },
+        } => [*block, *old].into(),
         Op::Place { block, .. } | Op::StopRun { block, .. } => [*block].into(),
         _ => return true,
     };

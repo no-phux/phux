@@ -126,7 +126,8 @@ fn works_for(case: &Case<'_>, new: &NewBlock, is: &Block, out: &mut Faults) {
     let stands_for = stands_for.map(|who| Open::Known(Party::Principal(who.into())));
     let started = match who.party {
         Open::Known(Party::Block(helper)) => {
-            let helper = case.before.blocks.get(&helper.block);
+            // It may be one made by this very request.
+            let helper = case.after.blocks.get(&helper.block);
             helper.is_some_and(|helper| helper.started_by.party == own)
         }
         _ => false,

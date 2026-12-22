@@ -188,7 +188,13 @@ fn is_there(case: &Case<'_>, key: BlockKey, at: &PlaceAt) -> bool {
         (PlaceAt::InsteadOf { block }, tab) => {
             let Some(old) = case.before.spots.get(block) else {
                 let old = case.before.blocks.get(block);
-                return tab.is_none() && old.is_some_and(|old| old.detached == is.detached);
+                // Unless it was drawn in the very block that takes its place.
+                return tab.is_none()
+                    && old.is_some_and(|old| {
+                        let why = is.detached.as_ref().and_then(|d| d.why.known());
+                        let itself = drawn_with(old) == Some(key);
+                        old.detached == is.detached || (itself && why == Some(&Why::NotPlaced))
+                    });
             };
             let took = |name| if name == *block { key } else { name };
             tab.is_some_and(|tab| {
