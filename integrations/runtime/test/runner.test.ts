@@ -159,7 +159,8 @@ test("a lifeline child ends with its parent, even one killed outright", async ()
     await new Promise((resolve) => child.stdout.once("data", resolve));
     child.kill("SIGKILL");
     const deadline = Date.now() + 5000;
-    while (!existsSync(marker)) {
+    // The file is there, still empty, before its content is.
+    while (!existsSync(marker) || readFileSync(marker, "utf8") === "") {
       assert.ok(Date.now() < deadline, "the grandchild never saw its lifeline close");
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
