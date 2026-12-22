@@ -118,13 +118,15 @@ impl Topology {
             .stderr(Stdio::null())
             .spawn()
             .expect("spawn phux server");
+        // Before anything that can fail: nothing stops them otherwise.
+        let server = Reaped(server);
         wait_for_server(&server_home);
         connect_relay(&server_home, &relay_addr, &relay_fp, &tunnel_token);
         Self {
             _relay_home: relay_home,
             server_home,
-            _relay: Reaped(relay),
-            _server: Reaped(server),
+            _relay: relay,
+            _server: server,
             relay_addr,
             relay_fp,
         }
@@ -213,14 +215,15 @@ fn connect_relay(home: &Home, relay: &str, fingerprint: &str, token: &str) {
 /// `phux relay run` on an ephemeral loopback port; returns the child and the
 /// address its banner reports. Stderr keeps draining on a thread so the
 /// relay never blocks on a full pipe.
-fn start_relay(home: &Home) -> (Child, String) {
-    let mut relay = home
+fn start_relay(home: &Home) -> (Reaped, String) {
+    let relay = home
         .command(&["relay", "run", "--listen", "127.0.0.1:0"])
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawn phux relay");
-    let stderr = relay.stderr.take().expect("relay stderr");
+    let mut relay = Reaped(relay);
+    let stderr = relay.0.stderr.take().expect("relay stderr");
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         for line in BufReader::new(stderr).lines().map_while(Result::ok) {
