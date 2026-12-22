@@ -95,16 +95,16 @@ impl Desk {
         let Some(client) = self.connection.client.clone() else {
             return false;
         };
-        let Some((session, doc)) = (self.session_of_closing(&ids))
+        let Some(session) = (self.session_of_closing(&ids))
             .or_else(|| self.selected_key())
             .filter(|_| !ids.is_empty())
-            .and_then(|key| {
-                let held = client.organization().arrangement_document(&key)?;
-                Some((key, held.2))
-            })
         else {
             return false;
         };
+        // Only tells a tab from a pane, so a layout not read yet must not
+        // cost the undo the question promised.
+        let doc = client.organization().arrangement_document(&session);
+        let doc = doc.map_or_default(|held| held.2);
         let tabs: Vec<_> = (closes.iter())
             .map(|ids| self.whole_tab_index(&doc, ids).is_some())
             .collect();

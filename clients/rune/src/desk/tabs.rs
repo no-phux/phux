@@ -174,13 +174,14 @@ impl Desk {
     /// tab" must not take the first one for it. A new pane whose layout write
     /// is on its way keeps the tab it came from marked, `before`.
     fn mark_active_tab(&mut self, before: Option<[u8; 16]>) {
-        let Some(shown) = self.shown_layout_owner() else {
+        let Some(shown) = self.shown_resource() else {
             return;
         };
-        if self.connection.tabs.list.iter().any(|tab| tab.holds(shown)) {
-            return;
-        }
-        let active = before.filter(|_| self.awaits_placement(shown));
+        // A conversation is in its terminal's tab, on the phone too.
+        let shown = self.companion(shown).map_or(shown, |(parent, _)| parent);
+        let mut tabs = self.connection.tabs.list.iter();
+        let active = tabs.find(|tab| tab.holds(shown)).map(|tab| tab.id);
+        let active = active.or_else(|| before.filter(|_| self.awaits_placement(shown)));
         for tab in &mut self.connection.tabs.list {
             tab.active = Some(tab.id) == active;
         }

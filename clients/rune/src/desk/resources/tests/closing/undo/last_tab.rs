@@ -98,3 +98,27 @@ fn undo_off_ends_the_tab_at_once() {
     assert_eq!(closes(&sent), 1, "{sent:?}");
     assert!(!rt.state.recently_closed(&id(3)), "nothing to reopen");
 }
+
+/// The question promised an undo, so a pane of a session whose layout was
+/// not read yet is held like any other.
+#[test]
+fn a_pane_of_a_session_not_read_yet_can_still_be_undone() {
+    let (client, mut rt) = held(&running::<1>(), &doc(LayoutNode::Leaf(id(1))), false);
+    outbound(&client);
+    rt.update(|d, _| {
+        let topology = d.connection.topology.as_mut().unwrap();
+        let mut other = topology.sessions[0].clone();
+        other.id = 2;
+        other.key = phux_protocol::ids::SessionKey::new([9; 16]);
+        "other".clone_into(&mut other.name);
+        topology.sessions.push(other);
+        let mut pane = topology.panes[0].clone();
+        (pane.terminal_id, pane.session_id) = (id(9), 2);
+        topology.panes.push(pane);
+        assert_eq!(d.undo_secs(&[id(9)]), Some(60));
+        d.close_resource(id(9));
+    });
+    let sent = sent_commands(&client);
+    assert_eq!(holds(&sent), [(vec![id(9)], false)], "{sent:?}");
+    assert_eq!(closes(&sent), 0, "{sent:?}");
+}
