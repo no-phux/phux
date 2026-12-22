@@ -7,6 +7,7 @@ use rusqlite::Connection;
 use super::*;
 
 mod frozen;
+pub(crate) mod record_fields;
 mod writer_fence;
 
 #[test]

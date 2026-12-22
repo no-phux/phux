@@ -8,6 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::*;
+use phux_frozen::fields;
 
 #[derive(Serialize, Deserialize)]
 struct Log {
@@ -36,8 +37,38 @@ fn verified(bytes: &[u8]) -> Result<Value, String> {
 
 #[test]
 fn released_records_read_back_and_still_verify() {
-    phux_frozen::custom_json("audit-log", verified)
-        // A null is part of what was signed.
-        .may_be_absent(&["records.detail.alpha.a"])
-        .check();
+    let format = phux_frozen::custom_json("audit-log", verified);
+    format.check();
+    // A new field does not compile until it is listed, and then fails until
+    // the newest fixture fills it.
+    format.fills(&[
+        fields!(
+            "records",
+            AuditRecord {
+                v,
+                seq,
+                ts,
+                host,
+                kind,
+                actor,
+                action,
+                target,
+                outcome,
+                detail,
+                prev,
+                hash,
+                sig
+            }
+        ),
+        fields!(
+            "records.actor",
+            AuditActor {
+                credential,
+                principal,
+                subject,
+                on_behalf_of,
+                transport
+            }
+        ),
+    ]);
 }

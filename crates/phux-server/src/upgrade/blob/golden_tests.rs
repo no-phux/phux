@@ -13,6 +13,10 @@ use phux_frozen::Format;
 use serde_json::Value;
 
 use super::*;
+use crate::org_store::tests::record_fields::record_fields;
+
+mod carried_fields;
+use carried_fields::carried_fields;
 
 fn format() -> Format<'static> {
     phux_frozen::custom_json("upgrade-blob", |bytes| {
@@ -26,6 +30,15 @@ fn format() -> Format<'static> {
 #[test]
 fn golden_blobs_hold_every_released_shape() {
     format().check();
+}
+
+/// A field added to a carried type does not compile here until it is listed,
+/// and then fails until the newest fixture fills it.
+#[test]
+fn the_newest_golden_blob_fills_every_carried_field() {
+    let mut types = record_fields("org.sessions", "org.resources", "org.arrangements");
+    types.extend(carried_fields());
+    format().fills(&types);
 }
 
 #[test]
