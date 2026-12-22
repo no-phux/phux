@@ -25,7 +25,7 @@ pub enum LayoutError {
 }
 
 impl LayoutNode<Stack> {
-    /// Every block here, in reading order, the hidden ones of each stack
+    /// Every block here, first sides first, the hidden ones of each stack
     /// included.
     pub fn blocks(&self) -> impl Iterator<Item = BlockKey> {
         self.leaves()

@@ -335,7 +335,7 @@ impl Model {
         None
     }
 
-    /// Every stack touching one side of where `key` is, in reading order.
+    /// Every stack touching one side of where `key` is, in order along it.
     /// Closing blocks are ignored. More than one block in the answer means
     /// the direction names no single one.
     ///

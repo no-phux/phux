@@ -10,8 +10,9 @@ use crate::keys::BlockKey;
 
 /// Every stack touching any part of one side of `block`'s spot.
 ///
-/// In reading order: top to bottom, then left to right. `None` when `block`
-/// is not in `layout`. A stack counts whole, whichever block is in front.
+/// In order along that side: top to bottom, or left to right. `None` when
+/// `block` is not in `layout`. A stack counts whole, whichever block is in
+/// front.
 ///
 /// This answers a request that names a direction, which must not guess
 /// between several. Moving keyboard focus is a different question: it picks
@@ -29,8 +30,9 @@ pub fn neighbors(layout: &LayoutNode<Stack>, block: BlockKey, side: Side) -> Opt
     Some(touching)
 }
 
-/// Every stack under `node` with the rectangle it is drawn in. Neighbors on
-/// one side all sit across one divider, so this order is reading order.
+/// Every stack under `node` with the rectangle it is drawn in, the first side
+/// of each split before the second. All neighbors on one side sit across one
+/// divider, so among them this is their order along it.
 fn draw<'a>(node: &'a LayoutNode<Stack>, rect: Rect, out: &mut Vec<(Rect, &'a Stack)>) {
     match node {
         LayoutNode::Leaf(stack) => out.push((rect, stack)),

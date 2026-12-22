@@ -10,7 +10,11 @@ use serde::ser::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
-/// Fields a newer build added, written back untouched.
+/// Fields a newer build added, written back equal in value.
+///
+/// Except numbers `serde_json` can't hold: without its `float_roundtrip`
+/// feature a fraction can move by its last binary digit, and an integer past
+/// 64 bits is rounded. A stored row should hold neither.
 pub type Extra = BTreeMap<String, Value>;
 
 /// Bytes owned by a creator. Core stores, hashes and forwards them.
@@ -100,7 +104,8 @@ fn tag(value: &Value) -> Option<&str> {
 ///
 /// Every struct a stored row holds is wrapped in this, so rewriting the row
 /// can't drop part of it. Replacing the value replaces its unknown fields
-/// too: they described the old one.
+/// too: they described the old one. A field found deeper stays with the
+/// struct it was in for as long as there is one there.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct Kept<T> {
     /// What this build understands.
