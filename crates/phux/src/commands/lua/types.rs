@@ -32,7 +32,7 @@ pub(super) fn run(check: Option<&Path>) -> ExitCode {
 fn render() -> String {
     let mut operations = phux_server::runtime::public_api_operations();
     let mut error_schema = phux_protocol::api::error_schema();
-    // The serde_json preserve_order feature can differ across builds.
+    // The digest names the catalog, not the order its fields are declared in.
     operations.sort_all_objects();
     error_schema.sort_all_objects();
     // Include validation constraints that LuaLS cannot express (ranges, patterns, etc.).
