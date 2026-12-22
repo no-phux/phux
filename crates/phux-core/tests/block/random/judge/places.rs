@@ -1,6 +1,6 @@
 //! What was put somewhere is where it was put.
 
-use phux_core::block::{BlockKey, NewTab, Op, PlaceAt, Share, Tab, TabKey};
+use phux_core::block::{ArrangedTab, BlockKey, NewTab, Op, PlaceAt, Share, Tab, TabKey, Why};
 use phux_core::{SessionKey, SessionLifetime};
 
 use super::tree::Tree;
@@ -31,6 +31,7 @@ pub fn check(case: &Case<'_>, out: &mut Faults) {
                 company(case, key, out);
             }
         }
+        Op::SessionArrange { session, tabs, .. } => arranged(case, *session, tabs, out),
         Op::Swap { a, b } => {
             let was = |key| case.before.spots.get(&key);
             let is = |key| case.after.spots.get(&key);
@@ -60,6 +61,41 @@ pub fn check(case: &Case<'_>, out: &mut Faults) {
             ..
         } => session(case, name, *lifetime, made, out),
         _ => {}
+    }
+}
+
+/// A whole layout: these tabs in this order, and what it leaves out is in no
+/// tab.
+fn arranged(case: &Case<'_>, session: SessionKey, asked: &[ArrangedTab], out: &mut Faults) {
+    let order = &case.after.sessions[&session].tabs;
+    hold(
+        out,
+        order.iter().eq(asked.iter().map(|tab| &tab.key)),
+        WHERE,
+        || format!("{order:?} for {asked:?}"),
+    );
+    for new in asked {
+        let is = &case.after.tabs[&new.key];
+        let as_asked = Tab {
+            layout: new.layout.clone(),
+            ..is.clone()
+        };
+        let same = Tree::of(is).plain() == Tree::of(&as_asked).plain();
+        hold(out, same && is.name == new.name, WHERE, || {
+            format!("{new:?} became {is:?}")
+        });
+    }
+    for (key, was) in &case.before.spots {
+        let ours = case.before.tabs[was].session == session;
+        let left_out = ours && !case.after.spots.contains_key(key);
+        let detached = case.at(*key).detached.as_deref();
+        let why = detached.and_then(|detached| detached.why.known());
+        hold(
+            out,
+            !left_out || why == Some(&Why::NotPlaced),
+            WHERE,
+            || format!("{:?} was left out", case.at(*key)),
+        );
     }
 }
 

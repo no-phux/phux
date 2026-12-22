@@ -32,9 +32,9 @@ pub enum Mail {
     /// Start a block another host opened here.
     Open(HostKey, Box<NewBlock>),
     /// Another host closed one of ours.
-    Close(HostKey, BlockKey),
+    Close(HostKey, BlockKey, OperationId, bool),
     /// The host a close was owed to has heard of it.
-    Closed(HostKey, BlockKey),
+    Closed(HostKey, BlockKey, OperationId),
 }
 
 pub struct World {
@@ -112,6 +112,7 @@ impl World {
             server: machine.server,
             creators: &machine.creators,
             filled: &ask.filled,
+            line1: matches!(command.op, phux_core::block::Op::SessionArrange { .. }),
             may: &|verb, record| {
                 let barred = ask.barred.as_ref();
                 barred.is_none_or(|(no, on)| (*no, on) != (verb, record))
@@ -170,6 +171,7 @@ impl World {
         machine.model = model;
         machine.store.write(&applied.transition);
         machine.bury(&before, &after);
+        self.check_beside(at, &command.op);
         self.post(at, &ask, &applied);
         self.ask_again(at, &command, &ask, &applied);
         self.machines[at].done.push(Done {
@@ -240,9 +242,15 @@ impl World {
                     let to = self.host_number(block.host);
                     self.mail.push((to, Mail::Open(from, Box::new(new))));
                 }
-                Effect::Tell { host, block } => {
+                Effect::Tell {
+                    host,
+                    block,
+                    close,
+                    force,
+                } => {
                     let to = self.host_number(*host);
-                    self.mail.push((to, Mail::Close(from, *block)));
+                    self.mail
+                        .push((to, Mail::Close(from, *block, *close, *force)));
                 }
                 _ => {}
             }
@@ -255,7 +263,7 @@ impl World {
             return;
         }
         let again = self.apply(at, command, ask);
-        judge::history::retried(&again, first, &mut self.faults);
+        judge::history::retried(&again, first, false, &mut self.faults);
     }
 
     /// Send an earlier request again, or a different one under its id.
@@ -270,13 +278,31 @@ impl World {
         let (first, after) = (done.applied.clone(), Rc::clone(&done.after));
         let kept = self.machines[at].model.receipt(command.operation).is_some();
         if !kept {
-            let report = first.transition.receipt.is_none();
+            let report = first.transition.receipt.is_none() && self.once(at, &command, &first);
+            if first.transition.receipt.is_none() && !report {
+                return;
+            }
             self.say(|| format!("host {at}: {:?} comes again", command.operation));
             let before = self.machines[at].view();
             if self.deliver(at, command.operation, ask).is_some() && report {
                 let now = self.machines[at].view();
                 judge::history::reported_twice(&before, &now, &mut self.faults);
             }
+            return;
+        }
+        let kept = self.machines[at].model.receipt(command.operation);
+        let renamed = kept.is_some_and(|kept| kept.op != command.op);
+        // A creator that lost its connection asks again through a new one.
+        if let Some(by) = &mut ask.caller.creator {
+            let live = self.machines[at].creators.get(&by.name);
+            let Some(newest) = live.and_then(|live| live.last()) else {
+                return;
+            };
+            by.generation = *newest;
+        }
+        // 1.x tells anyone the first answer.
+        let line1 = matches!(command.op, phux_core::block::Op::SessionArrange { .. });
+        if line1 && matches!(again, Again::OtherCaller) {
             return;
         }
         match again {
@@ -296,12 +322,83 @@ impl World {
         let answer = self.apply(at, &command, &ask);
         self.say(|| format!("host {at}: {command:?} again ({again:?})\n      -> {answer:?}"));
         match again {
-            Again::Same => judge::history::retried(&answer, &first, &mut self.faults),
+            Again::Same => judge::history::retried(&answer, &first, renamed, &mut self.faults),
             _ if answer == Err(Refusal::Reused) => {}
             _ => self.fault(
                 "an id means one request by one caller",
                 format!("{again:?} of {command:?} got {answer:?}, first left {after:?}"),
             ),
+        }
+    }
+
+    /// Whether a report heard a second time must count once.
+    ///
+    /// Most need no such promise: the server hands each to the model once, in
+    /// the order it was sent, so the same words again are news. Not these. An
+    /// answer comes over a host link and may come twice, a timer may fire
+    /// twice, and a start or an end names one run that starts and ends once.
+    fn once(&self, at: usize, command: &Command, first: &Applied) -> bool {
+        use phux_core::block::Op;
+        match &command.op {
+            Op::CloseExpired { .. } | Op::OwedSettled { .. } => true,
+            // One whose block is gone is told to stop once more: that does no
+            // harm, and never stopping does.
+            Op::RunStarted { block, run, .. } => {
+                let mut stops = self.machines[at].model.stops();
+                let here = self.machines[at].model.block(*block);
+                let here = here.and_then(|block| block.run.as_ref());
+                // Nor one another server heard: that is news to this one.
+                here.is_none_or(|run| run.server == self.machines[at].server)
+                    && !stops.any(|stop| (stop.block, stop.run.id) == (*block, *run))
+            }
+            // Unless the block is another life under the same key, whose runs
+            // may count from one again.
+            Op::RunEnded { block, .. } => {
+                let done = self.machines[at].done.iter();
+                let mut done = done.filter(|done| done.applied.operation == first.operation);
+                let alias = |view: &super::judge::view::View| {
+                    view.blocks.get(block).map(|block| block.alias)
+                };
+                let was = done.next_back().map(|done| alias(&done.before));
+                was == Some(alias(&self.machines[at].view()))
+            }
+            _ => false,
+        }
+    }
+
+    /// What the store keeps beside the rows belongs to blocks that are here.
+    fn check_beside(&mut self, at: usize, op: &phux_core::block::Op) {
+        use super::store::Table::{Gone, Options, Saved};
+        use phux_core::block::{Op, Outcome};
+        let machine = &self.machines[at];
+        let store = &machine.store;
+        let wrong = machine.model.blocks().find(|block| {
+            // One put back under its key did not go.
+            !store.has(Options, block.key) || store.has(Gone, block.key)
+        });
+        let mut faults = Vec::new();
+        if let Some(block) = wrong {
+            faults.push(format!("{:?} has no options or is marked gone", block.key));
+        }
+        let saved = match op {
+            Op::RunSaved { block, digest, .. } => Some((*block, digest.is_some())),
+            Op::RunEnded {
+                block,
+                outcome: Outcome::Exited { .. },
+                ..
+            } => Some((*block, false)),
+            _ => None,
+        };
+        if let Some((block, want)) =
+            saved.filter(|(block, _)| machine.model.block(*block).is_some())
+        {
+            let has = store.has(Saved, block);
+            if has != want {
+                faults.push(format!("saved state of {block:?} by {op:?}"));
+            }
+        }
+        for what in faults {
+            self.fault("what a block needs to run again is kept with it", what);
         }
     }
 

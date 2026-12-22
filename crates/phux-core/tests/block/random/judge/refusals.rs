@@ -4,12 +4,12 @@
 use std::collections::BTreeSet;
 
 use phux_core::block::{
-    ActsFor, BlockKey, Broken, CloseTarget, Home, NewBlock, Op, PlaceAt, Record, Refusal, Rule,
+    Block, BlockKey, Broken, CloseTarget, Home, NewBlock, Op, PlaceAt, Record, Refusal, Role, Rule,
     RunState, Why,
 };
 
 use super::view::{View, drawn_with, is_live};
-use super::{Case, Faults, Undone, hold, undoing};
+use super::{Case, Faults, hold};
 
 pub fn check(case: &Case<'_>, refusal: &Refusal, out: &mut Faults) {
     if let Refusal::Breaks(broken) = refusal {
@@ -39,6 +39,11 @@ pub fn check(case: &Case<'_>, refusal: &Refusal, out: &mut Faults) {
     );
 }
 
+/// What another host never said about its own block may be going.
+fn may_run(block: &Block) -> bool {
+    is_live(block) || (block.borrowed && block.run.is_none())
+}
+
 fn there(view: &View, record: &Record) -> bool {
     match record {
         Record::Session(key) => view.sessions.contains_key(key),
@@ -54,11 +59,11 @@ fn is_true(case: &Case<'_>, refusal: &Refusal) -> bool {
     let view = case.before;
     let block = |key: &BlockKey| view.blocks.get(key);
     match refusal {
-        Refusal::Unauthorized { verb, on } => {
+        Refusal::Unauthorized { verb, on, .. } => {
             case.ask.barred.as_ref() == Some(&(*verb, on.clone()))
         }
         Refusal::NotTheOwner => !may_say(case),
-        Refusal::NotFound(record) => !there(view, record),
+        Refusal::NotFound(record) => !there(view, record) || another_debt(case),
         Refusal::Conflict { current } => match case.op {
             Op::SessionAccept { session, expected } => {
                 view.sessions[session].revision == *current && current != expected
@@ -75,6 +80,7 @@ fn is_true(case: &Case<'_>, refusal: &Refusal) -> bool {
             | Op::RunResumed { block: key, .. }
             | Op::RunEnded { block: key, .. }
             | Op::RunLost { block: key, .. }
+            | Op::RunSaved { block: key, .. }
             | Op::StopRun { block: key, .. }) = case.op
             else {
                 return false;
@@ -99,21 +105,36 @@ fn is_true(case: &Case<'_>, refusal: &Refusal) -> bool {
                 Op::SessionRename { name: new, .. } | Op::SessionCreate { name: new, .. } => {
                     name == Some(new)
                 }
-                Op::Undo { .. } => name.is_some(),
+                // The one that has it now, not the one that wants it back.
+                Op::Undo { .. } => {
+                    let undone = case.undone.map(|undone| undone.sessions());
+                    name.is_some() && undone.is_none_or(|undone| !undone.contains(key))
+                }
                 _ => false,
             }
         }
-        Refusal::StillRunning(key) => block(key).is_some_and(is_live),
+        Refusal::StillRunning(key) => block(key).is_some_and(may_run),
         Refusal::Uncertain(key) => {
             let run = block(key).and_then(|block| block.run.as_ref());
-            run.is_some_and(|run| run.state == RunState::Lost)
+            run.map_or_else(
+                || block(key).is_some_and(|block| block.borrowed),
+                |run| run.state == RunState::Lost,
+            )
         }
         Refusal::OnlyOnce(key) => block(key).is_some_and(|b| !b.facts.can_run_again),
-        Refusal::CreatorAway(name) => !case.creators.contains_key(name),
+        Refusal::CreatorAway(name) => case.creators.get(name).is_none_or(BTreeSet::is_empty),
         Refusal::ClosedHere { block: key, .. } => block(key).is_none(),
         Refusal::AlreadyHere(key) => twice(case) || block(key).is_some(),
+        Refusal::IdTaken(key) => {
+            let mut ids = view.externals.values();
+            twice(case) || ids.any(|id| id.block == *key)
+        }
+        Refusal::NothingToLock(tab) => {
+            // For a new tab nothing is closing, and it is never asked.
+            view.tabs.contains_key(tab) && view.staying(*tab).is_empty()
+        }
         Refusal::CloseOwed(key) => view.owed.keys().any(|(_, owed)| owed == key),
-        Refusal::Bound(key) => {
+        Refusal::Bound { block: key, .. } => {
             let own = block(key).is_some_and(|b| b.bound_to.is_some() || drawn_with(b).is_some());
             own || view.blocks.values().any(|b| b.bound_to == Some(*key)) || named(case, *key)
         }
@@ -124,7 +145,15 @@ fn is_true(case: &Case<'_>, refusal: &Refusal) -> bool {
             Record::Block(key) => !view.blocks[key].needs.is_empty(),
             _ => false,
         },
-        Refusal::ChangedSince(record) => case.undone.is_some_and(|u| changed(view, &u, record)),
+        Refusal::ChangedSince(_) => match case.op {
+            Op::SessionArrange { session, seen, .. } => {
+                let now = view.sessions[session].tabs.iter();
+                let now = now.map(|key| (*key, view.tabs[key].revision));
+                !now.eq(seen.iter().copied())
+            }
+            // Whichever record it names, something is not as it was left.
+            _ => case.undone.is_some_and(|undone| *undone.after != *view),
+        },
         Refusal::TooEarly(until) => case.now < *until,
         Refusal::Reused | Refusal::Unwritable { .. } | Refusal::NameReserved(_) => false,
         // Nothing to undo, a layout that can't take it, a contradiction: the
@@ -158,6 +187,8 @@ fn may_say(case: &Case<'_>) -> bool {
         } => (block, Some(*generation)),
         Op::RunEnded { block, .. }
         | Op::RunLost { block, .. }
+        | Op::RunSaved { block, .. }
+        | Op::Withdraw { block }
         | Op::SetActsFor { block, .. }
         | Op::Rebind { block, .. } => (block, None),
         _ => return server,
@@ -171,12 +202,14 @@ fn may_say(case: &Case<'_>) -> bool {
     }
     let by = caller.creator.as_ref();
     let own = by.is_some_and(|by| {
-        block.home == Home::Here
-            && by.name == block.made_by.creator
-            && case.creators.get(&by.name) == Some(&by.generation)
+        block.home == Home::Here && by.name == block.made_by.creator && super::is_heard(case)
     });
-    let reports = matches!(case.op, Op::RunEnded { .. } | Op::RunLost { .. });
-    own && !(reports && held != by.map(|by| by.generation))
+    let reports = matches!(
+        case.op,
+        Op::RunEnded { .. } | Op::RunLost { .. } | Op::RunSaved { .. } | Op::Withdraw { .. }
+    );
+    let older = generation.is_some_and(|generation| held > Some(generation));
+    own && !older && !(reports && held != by.map(|by| by.generation))
 }
 
 fn would_empty(case: &Case<'_>, tab: phux_core::block::TabKey) -> bool {
@@ -189,23 +222,13 @@ fn would_empty(case: &Case<'_>, tab: phux_core::block::TabKey) -> bool {
     staying.is_subset(&leaves)
 }
 
-fn changed(view: &View, undone: &Undone<'_>, record: &Record) -> bool {
-    let left = undone.after;
-    match record {
-        Record::Session(key) => {
-            let of = |view: &View| view.sessions.get(key).map(undoing::session);
-            of(view) != of(left)
-        }
-        Record::Tab(key) => {
-            let of = |view: &View| view.tabs.get(key).map(undoing::tab);
-            of(view) != of(left)
-        }
-        Record::Block(key) => {
-            let of = |view: &View| view.blocks.get(key).map(undoing::block);
-            of(view) != of(left)
-        }
-        _ => false,
-    }
+/// Another host answered an earlier close than the one it is owed.
+fn another_debt(case: &Case<'_>) -> bool {
+    let Op::OwedSettled { host, block, close } = case.op else {
+        return false;
+    };
+    let owed = case.before.owed.get(&(*host, *block));
+    owed.is_some_and(|owed| owed.close != *close)
 }
 
 /// Whether the request itself, read against the records its caller could
@@ -262,7 +285,7 @@ fn asks_for(case: &Case<'_>, broken: &Broken) -> bool {
             | Op::TabOpen { .. }
             | Op::SessionCreate { .. }
             | Op::SessionEnsure { .. } => true,
-            Op::Open { block, .. } => matches!(block.acts_for, Some(ActsFor::One(_))),
+            Op::Open { block, .. } => matches!(block.acts_for, Some(Role::One(_))),
             _ => false,
         },
         _ => false,

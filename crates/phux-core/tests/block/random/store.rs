@@ -4,7 +4,9 @@
 use std::collections::BTreeMap;
 
 use phux_core::SessionKey;
-use phux_core::block::{Alias, Delta, HostKey, Model, Rows, Transition, read_row, write_row};
+use phux_core::block::{
+    Alias, BlockKey, Delta, HostKey, Model, Rows, Transition, read_row, write_row,
+};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -18,7 +20,13 @@ pub enum Table {
     Close,
     External,
     Owed,
+    Stop,
     Receipt,
+    /// What a store keeps beside a block: its options, its saved state, and
+    /// that it went.
+    Options,
+    Saved,
+    Gone,
 }
 
 pub struct Store {
@@ -60,6 +68,12 @@ impl Store {
         for row in &rows.owed {
             store.put(Table::Owed, format!("{} {}", row.host, row.block), row);
         }
+        for row in &rows.stops {
+            store.put(Table::Stop, format!("{} {}", row.block, row.run.id), row);
+        }
+        for row in &rows.blocks {
+            store.put(Table::Options, row.key.to_string(), &[7_u8; 32]);
+        }
         for row in &rows.externals {
             store.put(Table::External, format!("{} {}", row.creator, row.id), row);
         }
@@ -85,13 +99,31 @@ impl Store {
                 Delta::PutTab(row) => self.put(Table::Tab, row.key.to_string(), &**row),
                 Delta::DropTab(key) => self.drop(Table::Tab, key.to_string()),
                 Delta::PutBlock(row) => self.put(Table::Block, row.key.to_string(), &**row),
-                Delta::DropBlock(key) => self.drop(Table::Block, key.to_string()),
+                Delta::PutOptions(key, digest) => {
+                    self.put(Table::Options, key.to_string(), digest);
+                }
+                Delta::PutSaved(key, digest) => self.put(Table::Saved, key.to_string(), digest),
+                Delta::DropSaved(key) => self.drop(Table::Saved, key.to_string()),
+                Delta::DropBlock(key) => {
+                    for table in [Table::Block, Table::Options, Table::Saved] {
+                        self.drop(table, key.to_string());
+                    }
+                    self.put(Table::Gone, key.to_string(), key);
+                }
+                Delta::DropTombstone(key) => self.drop(Table::Gone, key.to_string()),
                 Delta::PutClose(row) => self.put(Table::Close, row.close.to_string(), &**row),
                 Delta::DropClose(key) => self.drop(Table::Close, key.to_string()),
                 Delta::PutOwed(row) => {
                     self.put(Table::Owed, format!("{} {}", row.host, row.block), &**row);
                 }
                 Delta::DropOwed(host, block) => self.drop(Table::Owed, format!("{host} {block}")),
+                Delta::PutStop(row) => {
+                    self.put(Table::Stop, format!("{} {}", row.block, row.run.id), &**row);
+                }
+                Delta::DropStop(block, run) => self.drop(Table::Stop, format!("{block} {run}")),
+                Delta::PutReceipt(row) => {
+                    self.put(Table::Receipt, row.operation.to_string(), &**row);
+                }
                 Delta::PutExternal(row) => {
                     let key = format!("{} {}", row.creator, row.id);
                     self.put(Table::External, key, &**row);
@@ -107,6 +139,11 @@ impl Store {
 
     pub fn forget(&mut self, operation: phux_core::OperationId) {
         self.drop(Table::Receipt, operation.to_string());
+    }
+
+    /// Whether a block has a row in a table beside its own.
+    pub fn has(&self, table: Table, block: BlockKey) -> bool {
+        self.rows.contains_key(&(table, block.to_string()))
     }
 
     fn all<T: DeserializeOwned>(&self, table: Table) -> Vec<T> {
@@ -125,6 +162,7 @@ impl Store {
             blocks: self.all(Table::Block),
             closes: self.all(Table::Close),
             owed: self.all(Table::Owed),
+            stops: self.all(Table::Stop),
             externals: self.all(Table::External),
             receipts: self.all(Table::Receipt),
         };

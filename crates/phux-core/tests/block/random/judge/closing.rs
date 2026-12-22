@@ -6,9 +6,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use phux_core::OperationId;
 use phux_core::Verb;
 use phux_core::block::{
-    BlockKey, CloseTarget, Effect, Event, Gone, Home, HostKey, Op, PendingClose, Record,
+    BlockKey, CloseTarget, Effect, Event, Gone, Home, HostKey, Op, PendingClose, Record, RunState,
 };
 
+use super::edits::names_block;
 use super::view::{View, is_guest, is_live};
 use super::{Case, Faults, hold};
 
@@ -31,7 +32,12 @@ pub fn check(case: &Case<'_>, out: &mut Faults) {
         let taken = case.before.taken_by(*target);
         let ends = |key: &&BlockKey| {
             let block = &case.before.blocks[*key];
-            is_live(block) && !unshown(case.before, *target, **key)
+            // What another host never said about its own block may be going.
+            let live = block
+                .run
+                .as_ref()
+                .map_or(block.borrowed, |_| is_live(block));
+            live && !unshown(case.before, *target, **key)
         };
         let running = taken.iter().find(ends);
         hold(
@@ -42,6 +48,7 @@ pub fn check(case: &Case<'_>, out: &mut Faults) {
         );
     }
     stops(case, out);
+    waiting(case, out);
     debts(case, out);
 }
 
@@ -83,6 +90,7 @@ fn locks(case: &Case<'_>, out: &mut Faults) {
             | Op::RunLost { .. }
             | Op::RunStarted { .. }
             | Op::RunResumed { .. }
+            | Op::Withdraw { .. }
             | Op::CloseExpired { .. }
     );
     for tab in case.before.tabs.values().filter(|tab| tab.locked) {
@@ -142,11 +150,14 @@ fn closes(case: &Case<'_>, out: &mut Faults) {
             Op::Close { target, force: true, undo_for_ms: 1.., .. } if *target == was.target
         );
         let kept = |is: &PendingClose| {
-            let force = was.force || harder;
-            *is == PendingClose {
-                force,
-                ..was.clone()
+            let mut want = was.clone();
+            want.force |= harder;
+            if let Op::Withdraw { block } = case.op
+                && names_block(&want.by, *block)
+            {
+                want.by.label = None;
             }
+            *is == want
         };
         let is = case.after.closes.get(key);
         let fine = is.map_or_else(|| may_vanish(case, *key, was), kept);
@@ -281,11 +292,16 @@ fn stops(case: &Case<'_>, out: &mut Faults) {
         want.extend(gone.iter().filter(here).map(|key| (*key, force)));
     }
     match case.op {
-        Op::RunEnded { block, .. } => {
+        Op::RunEnded { block, .. } | Op::Withdraw { block } => {
             let others = gone.iter().filter(|key| *key != block && runs(key));
             want.extend(others.map(|key| (*key, false)));
         }
         Op::StopRun { block, force, .. } if runs(block) => want.push((*block, *force)),
+        // It is still there, and has no block any more: stop it again.
+        Op::RunStarted { block, run, .. } | Op::RunResumed { block, run, .. } => {
+            let stop = case.before.stops.get(&(*block, *run));
+            want.extend(stop.map(|stop| (*block, stop.force)));
+        }
         _ => {}
     }
     let effects = case.applied.map_or(&[][..], |applied| &applied.effects);
@@ -295,8 +311,10 @@ fn stops(case: &Case<'_>, out: &mut Faults) {
             Effect::Stop {
                 block, run, force, ..
             } => {
-                let was = &case.before.blocks[&block.block];
-                let held = was.run.as_ref().is_some_and(|was| was.id == *run);
+                let was = case.before.blocks.get(&block.block);
+                let held = was.and_then(|was| was.run.as_ref());
+                let held = held.is_some_and(|was| was.id == *run)
+                    || case.before.stops.contains_key(&(block.block, *run));
                 hold(
                     out,
                     held,
@@ -318,6 +336,82 @@ fn stops(case: &Case<'_>, out: &mut Faults) {
     );
 }
 
+/// A program whose block is gone is remembered until someone says it is over.
+fn waiting(case: &Case<'_>, out: &mut Faults) {
+    const KEPT: &str = "a program is never left running with nothing to remember it";
+    let mut want: BTreeSet<_> = case.before.stops.keys().copied().collect();
+    let force = match case.op {
+        Op::Close { force, .. } => *force,
+        Op::CloseExpired { close } => case.before.closes[close].force,
+        _ => false,
+    };
+    let asked = match case.op {
+        Op::CloseExpired { close } => *close,
+        _ => case.operation,
+    };
+    for key in case.gone() {
+        let block = &case.before.blocks[&key];
+        // It said itself that it is over, or only that it is not shared now.
+        let named = matches!(
+            case.op,
+            Op::RunEnded { block, .. } | Op::Withdraw { block } if *block == key
+        );
+        if block.home != Home::Here || !is_live(block) || named {
+            continue;
+        }
+        let Some(run) = &block.run else {
+            continue;
+        };
+        want.insert((key, run.id));
+        let row = case.after.stops.get(&(key, run.id));
+        let whole = row.is_some_and(|row| {
+            row.run == *run
+                && row.creator == block.made_by.creator
+                && row.ends_with == block.facts.ends_with
+                && (row.force, row.close, row.since) == (force, asked, case.now)
+        });
+        hold(out, whole, KEPT, || format!("{block:?} left {row:?}"));
+    }
+    match case.op {
+        Op::RunEnded { block, run, .. } => {
+            want.remove(&(*block, *run));
+        }
+        // Nobody holds it and nobody knows its process.
+        Op::RunLost { block, run } => {
+            let stop = case.before.stops.get(&(*block, *run));
+            if stop.is_some_and(|stop| stop.run.proc.is_none()) {
+                want.remove(&(*block, *run));
+            }
+        }
+        Op::Withdraw { block } => want.retain(|(key, _)| key != block),
+        _ => {}
+    }
+    let is: BTreeSet<_> = case.after.stops.keys().copied().collect();
+    hold(out, is == want, KEPT, || format!("{is:?}, not {want:?}"));
+    for (key, was) in &case.before.stops {
+        let about = matches!(
+            case.op,
+            Op::RunStarted { block, run, .. } | Op::RunResumed { block, run, .. }
+                if (*block, *run) == *key
+        );
+        let is = case.after.stops.get(key);
+        let mut same = was.clone();
+        if let Some(is) = is.filter(|_| about) {
+            // Who has it now, and what process it is.
+            same.run.generation = is.run.generation;
+            same.run.server = case.server;
+            same.run.state = RunState::Stopping;
+            same.run.proc.clone_from(&is.run.proc);
+        }
+        hold(
+            out,
+            is.is_none_or(|is| *is == same),
+            "an edit changes only what it names",
+            || format!("{was:?} became {is:?}"),
+        );
+    }
+}
+
 /// What another host must be told: closed blocks that run there, unless they
 /// lived there before and only their tab or session closed.
 fn debts(case: &Case<'_>, out: &mut Faults) {
@@ -333,15 +427,28 @@ fn debts(case: &Case<'_>, out: &mut Faults) {
         }
     }
     want.extend(&tell);
-    if let Op::OwedSettled { host, block } = case.op {
-        want.remove(&(*host, *block));
+    if let Op::OwedSettled { host, block, close } = case.op {
+        // Only the close it answers: a later one is still owed.
+        let owed = case.before.owed.get(&(*host, *block));
+        if owed.is_some_and(|owed| owed.close == *close) {
+            want.remove(&(*host, *block));
+        }
     }
     let owed: BTreeSet<_> = case.after.owed.keys().copied().collect();
     let effects = case.applied.map_or(&[][..], |applied| &applied.effects);
     let told: BTreeSet<_> = effects
         .iter()
         .filter_map(|effect| match effect {
-            Effect::Tell { host, block } => Some((*host, *block)),
+            Effect::Tell {
+                host,
+                block,
+                close,
+                force,
+            } => {
+                let owed = case.after.owed.get(&(*host, *block));
+                let same = owed.is_some_and(|owed| (owed.close, owed.force) == (*close, *force));
+                same.then_some((*host, *block))
+            }
             _ => None,
         })
         .collect();

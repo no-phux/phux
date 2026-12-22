@@ -215,6 +215,17 @@ fn leftovers(view: &View, out: &mut Faults) {
             || format!("{close:?}"),
         );
     }
+    for stop in view.stops.values() {
+        let block = view.blocks.get(&stop.block);
+        let run = block.and_then(|block| block.run.as_ref());
+        let still = run.is_some_and(|run| run.id == stop.run.id);
+        hold(
+            out,
+            !still && stop.run.state.may_be_running(),
+            "a stop waits only for a run that goes on without its block",
+            || format!("{stop:?}"),
+        );
+    }
     for owed in view.owed.values() {
         let still = view.blocks.get(&owed.block);
         let still = still.is_some_and(|block| block.home == Home::On(owed.host));

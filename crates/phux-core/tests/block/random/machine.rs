@@ -17,7 +17,10 @@ use super::store::Store;
 pub const CREATORS: [&str; 3] = ["acme.local", "acme.outside", "zeta.unheard-of"];
 /// How many of them register.
 pub const REGISTER: usize = 2;
-pub const IDS: [&str; 3] = ["talk", "board", "log"];
+pub const IDS: [&str; 6] = ["talk", "board", "log", "mail", "chat", "note"];
+
+/// Every live registration, by creator.
+pub type Creators = BTreeMap<CreatorName, BTreeSet<CreatorGeneration>>;
 
 /// A request that was carried out.
 pub struct Done {
@@ -43,8 +46,8 @@ pub struct Machine {
     pub server: InstanceId,
     /// The last registration of each creator, as stored.
     pub registered: BTreeMap<CreatorName, CreatorGeneration>,
-    /// Those here now.
-    pub creators: BTreeMap<CreatorName, CreatorGeneration>,
+    /// Those here now: one creator may be here more than once.
+    pub creators: Creators,
     pub done: Vec<Done>,
     /// Sessions, tabs and blocks that were here once.
     pub gone_sessions: Vec<SessionKey>,
@@ -70,13 +73,16 @@ impl Machine {
         let model = Model::new(host, intake, Stamp(1));
         let registered = CREATORS[..REGISTER].iter();
         let registered: BTreeMap<_, _> = registered
-            .map(|name| (name.parse().unwrap(), CreatorGeneration(2)))
+            .map(|name| (name.parse::<CreatorName>().unwrap(), CreatorGeneration(2)))
             .collect();
         Self {
             store: Store::of(&model),
             model,
             server,
-            creators: registered.clone(),
+            creators: registered
+                .iter()
+                .map(|(name, last)| (name.clone(), [*last].into()))
+                .collect(),
             registered,
             done: Vec::new(),
             gone_sessions: Vec::new(),
@@ -122,12 +128,17 @@ impl Machine {
         self.model.session(key)
     }
 
-    /// Register a creator again. Its number is stored, so it never repeats.
-    pub fn register(&mut self, creator: usize) {
+    /// Register a creator again, beside the registrations it has or in their
+    /// place. Its number is stored, so it never repeats.
+    pub fn register(&mut self, creator: usize, beside: bool) {
         let name: CreatorName = CREATORS[creator].parse().unwrap();
         let generation = self.registered.entry(name.clone()).or_default();
         *generation = generation.next();
-        self.creators.insert(name, *generation);
+        let live = self.creators.entry(name).or_default();
+        if !beside {
+            live.clear();
+        }
+        live.insert(*generation);
     }
 
     /// Remember what left.

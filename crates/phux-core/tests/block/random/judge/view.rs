@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use phux_core::block::{
     Alias, Block, BlockKey, CloseTarget, CreatorName, External, ExternalId, Home, HostKey, Model,
-    OnEnd, Open, Owed, PendingClose, RunState, Session, Tab, TabKey, Why,
+    OnEnd, Open, Owed, PendingClose, PendingStop, RunId, RunState, Session, Tab, TabKey, Why,
 };
 use phux_core::{OperationId, SessionKey, SessionLifetime};
 
@@ -19,6 +19,8 @@ pub struct View {
     pub blocks: BTreeMap<BlockKey, Block>,
     pub closes: BTreeMap<OperationId, PendingClose>,
     pub owed: BTreeMap<(HostKey, BlockKey), Owed>,
+    /// Runs that must still end and whose block is gone.
+    pub stops: BTreeMap<(BlockKey, RunId), PendingStop>,
     pub externals: BTreeMap<(CreatorName, ExternalId), External>,
     /// Which tab each block is in.
     pub spots: BTreeMap<BlockKey, TabKey>,
@@ -48,6 +50,10 @@ impl View {
             owed: model
                 .owed()
                 .map(|o| ((o.host, o.block), o.clone()))
+                .collect(),
+            stops: model
+                .stops()
+                .map(|s| ((s.block, s.run.id), s.clone()))
                 .collect(),
             externals: externals.collect(),
         }

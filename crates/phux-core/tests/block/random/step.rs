@@ -41,6 +41,8 @@ pub enum Who {
 pub enum Voice {
     Creator,
     Server,
+    /// Another live registration of the same creator, if it has one.
+    Sibling,
     /// The same creator's earlier registration, still talking.
     Earlier,
     OtherCreator,
@@ -129,6 +131,8 @@ pub enum Word {
     /// 0: exited, 1: finished, 2: never started, 3: nobody saw.
     Ended(u8),
     Lost,
+    /// What it saved, or that there is nothing any more.
+    Saved(bool),
 }
 
 /// How a request sent again differs from the first.
@@ -165,6 +169,16 @@ pub enum Act {
     ActsFor(Pick, Acts, Voice),
     Rebind(Pick, Option<Pick>, Option<Pick>, Voice),
     Facts(Pick, u8),
+    Withdraw(Pick, Voice),
+    /// A client of 1.x sends the whole layout of a session: its tabs turned
+    /// round this far, one block fewer, one tab more; as it is or was.
+    Arrange {
+        session: Pick,
+        turn: u8,
+        without: Option<Pick>,
+        apart: Option<Pick>,
+        stale: bool,
+    },
     Close {
         target: Target,
         undo: u8,
@@ -186,7 +200,8 @@ pub enum Act {
     Restart(u8, bool),
     /// A creator's program dies, or only its connection.
     CreatorGone(u8, bool),
-    CreatorBack(u8),
+    /// It registers again, beside what it has or in place of it.
+    CreatorBack(u8, bool),
     /// A newer build had this store and wrote things this one does not know.
     Newer(u8, Pick),
     /// Something 1.x left: a remote entry nobody can match, or a session
@@ -256,6 +271,7 @@ fn voice() -> impl Strategy<Value = Voice> {
     prop_oneof![
         8 => Just(Voice::Creator),
         4 => Just(Voice::Server),
+        2 => Just(Voice::Sibling),
         1 => Just(Voice::Earlier),
         1 => Just(Voice::OtherCreator),
         1 => Just(Voice::Client),
@@ -345,6 +361,7 @@ fn word() -> impl Strategy<Value = Word> {
         2 => Just(Word::Resumed),
         3 => (0..4_u8).prop_map(Word::Ended),
         1 => Just(Word::Lost),
+        1 => any::<bool>().prop_map(Word::Saved),
     ]
 }
 
@@ -381,6 +398,14 @@ fn organizing() -> impl Strategy<Value = Act> {
         1 => (pick(), often(name())).prop_map(|(t, n)| Act::TabRename(t, n)),
         3 => (pick(), prop::bool::weighted(0.7)).prop_map(|(t, l)| Act::Lock(t, l)),
         3 => (pick(), pick(), 0..4_u8).prop_map(|(t, s, i)| Act::TabMove(t, s, i)),
+        2 => (pick(), 0..3_u8, sometimes(pick()), sometimes(pick()), prop::bool::weighted(0.1))
+            .prop_map(|(session, turn, without, apart, stale)| Act::Arrange {
+                session,
+                turn,
+                without,
+                apart,
+                stale,
+            }),
     ]
 }
 
@@ -404,6 +429,7 @@ fn hearing() -> impl Strategy<Value = Act> {
         3 => (pick(), often(pick()), often(pick()), voice())
             .prop_map(|(b, p, r, v)| Act::Rebind(b, p, r, v)),
         2 => (pick(), 0..5_u8).prop_map(|(b, f)| Act::Facts(b, f)),
+        1 => (pick(), voice()).prop_map(|(b, v)| Act::Withdraw(b, v)),
     ]
 }
 
@@ -419,8 +445,8 @@ fn upheaval() -> impl Strategy<Value = Act> {
         1 => (0..6_u8).prop_map(Act::Forget),
         2 => (0..8_u8, any::<bool>()).prop_map(|(b, p)| Act::Restart(b, p)),
         2 => (0..3_u8, any::<bool>()).prop_map(|(c, d)| Act::CreatorGone(c, d)),
-        3 => (0..3_u8).prop_map(Act::CreatorBack),
-        3 => (0..16_u8, pick()).prop_map(|(w, p)| Act::Newer(w, p)),
+        3 => (0..3_u8, any::<bool>()).prop_map(|(c, b)| Act::CreatorBack(c, b)),
+        3 => (0..18_u8, pick()).prop_map(|(w, p)| Act::Newer(w, p)),
         1 => (often(pick()), any::<bool>()).prop_map(|(s, p)| Act::Import(s, p)),
     ]
 }

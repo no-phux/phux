@@ -3,8 +3,8 @@
 //! understand is left alone.
 
 use phux_core::block::{
-    ActsFor, Alias, Block, BlockKey, Event, Home, NewBlock, Op, Open, Party, PlaceAt, Record,
-    RunState, StartNow,
+    ActsFor, Alias, Block, BlockKey, Chosen, Event, Home, NewBlock, Op, Open, Party, PlaceAt,
+    Record, Role, RunState, StartNow,
 };
 use phux_core::{SessionKey, Verb};
 
@@ -69,9 +69,16 @@ fn as_asked(case: &Case<'_>, out: &mut Faults) {
             Op::Open { on, .. } => on.map_or(Home::Here, Home::On),
             _ => Home::Here,
         };
+        // A creator only suggests a name; whoever opens a block chooses one.
+        let decided = block.start != StartNow::AlreadyRunning;
         let same = is.alias == opened.alias
             && block.key.is_none_or(|key| key == is.key)
             && is.made_by.known == block.made_by
+            && is.chosen.known
+                == (Chosen {
+                    name: decided && block.name.is_some(),
+                    reach: decided,
+                })
             && is.facts.known == filled.facts
             && is.started_by.known == filled.started_by
             && is.name == block.name
@@ -98,7 +105,10 @@ fn works_for(case: &Case<'_>, new: &NewBlock, is: &Block, out: &mut Faults) {
         return;
     }
     let Open::Known(ActsFor::One(who)) = &is.acts_for else {
-        let said = new.acts_for == Some(ActsFor::Unknown);
+        // Or it is a block that is back, and would work for itself.
+        let mut ids = case.before.externals.values();
+        let back = new.acts_for.is_none() && ids.any(|id| id.block == is.key);
+        let said = new.acts_for == Some(Role::Unknown) || back;
         hold(out, said, "whose work it does is known", || {
             format!("{is:?}")
         });
@@ -183,7 +193,23 @@ fn ids(case: &Case<'_>, out: &mut Faults) {
         let last = left.and_then(|block| block.run.as_ref()).map(|run| run.id);
         let back = case.made().contains(&was.block);
         let mut want = was.clone();
-        want.last_run = last.or(was.last_run);
+        want.last_run = last.max(was.last_run);
+        // It goes on from what readers last saw, and never back.
+        want.last_revision = is.last_revision;
+        let seen = left.map(|block| block.revision).max(was.last_revision);
+        hold(
+            out,
+            is.last_revision >= seen,
+            "a revision never means two states",
+            || format!("{is:?} after {seen:?}"),
+        );
+        let now = case.after.blocks.get(&was.block).filter(|_| back);
+        hold(
+            out,
+            now.is_none_or(|now| Some(now.revision) > was.last_revision),
+            "a revision never means two states",
+            || format!("{now:?} came back after {was:?}"),
+        );
         if left.is_some() || back {
             // Judged with the close, or by the block that is back.
             want.closed = is.closed;
@@ -221,7 +247,20 @@ fn demands(case: &Case<'_>, out: &mut Faults) {
     const LEFT: &str = "a row that needs a newer build is not edited";
     let block = |key: &BlockKey| {
         let row = case.before.blocks.get(key);
-        row.is_some_and(|row| !row.needs.is_empty() && case.after.blocks.get(key) != Some(row))
+        let is = case.after.blocks.get(key);
+        // What runs in it is a fact, not an edit.
+        let edited = |row: &Block| {
+            is.is_none_or(|is| {
+                let (run, revision) = (is.run.clone(), is.revision);
+                let same = Block {
+                    run,
+                    revision,
+                    ..row.clone()
+                };
+                same != *is
+            })
+        };
+        row.is_some_and(|row| !row.needs.is_empty() && edited(row))
     };
     let edited = match case.op {
         Op::Place { block: key, .. }
@@ -240,7 +279,7 @@ fn demands(case: &Case<'_>, out: &mut Faults) {
         _ => false,
     };
     hold(out, !edited, LEFT, || format!("block by {:?}", case.op));
-    if case.landing().is_some() || matches!(case.op, Op::RunEnded { .. }) {
+    if case.landing().is_some() || matches!(case.op, Op::RunEnded { .. } | Op::Withdraw { .. }) {
         return;
     }
     for was in case

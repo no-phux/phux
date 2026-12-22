@@ -9,7 +9,7 @@ use phux_core::{Attrs, InstanceId, ProcIdentity};
 use super::judge;
 use super::machine::{Ask, CREATORS, REGISTER};
 use super::organize::lifetime;
-use super::request::{facts, maker, name, relayed};
+use super::request::{facts, name, relayed};
 use super::step::{Act, At, New, On, Pick, Start, Step, Voice, Word};
 use super::world::{Mail, World};
 
@@ -44,12 +44,13 @@ impl World {
             | Act::Rebind(..)
             | Act::Report(..)
             | Act::Facts(..)
+            | Act::Withdraw(..)
             | Act::Expire(..) => return self.hear(at, step),
             Act::Retry(..)
             | Act::Forget(_)
             | Act::Restart(..)
             | Act::CreatorGone(..)
-            | Act::CreatorBack(_)
+            | Act::CreatorBack(..)
             | Act::Newer(..)
             | Act::Import(..)
             | Act::Mail(_) => return self.upheaval(at, &step.act),
@@ -204,9 +205,9 @@ impl World {
             }
             Act::ActsFor(block, acts, voice) => {
                 let block = machine.a_block(*block)?;
-                let creator = maker(machine, Some(block));
+                let creator = machine.maker_of(block);
                 let acts_for = machine.acts(*acts, creator.as_str());
-                let acts_for = acts_for.unwrap_or(phux_core::block::ActsFor::Shared);
+                let acts_for = acts_for.unwrap_or(phux_core::block::Role::Shared);
                 let caller = machine.voice(*voice, &creator, step.who);
                 (caller, Op::SetActsFor { block, acts_for })
             }
@@ -219,15 +220,21 @@ impl World {
                     runs_in: to(runs_in).map(|key| machine.reference(key)),
                 };
                 (
-                    machine.voice(*voice, &maker(machine, Some(block)), step.who),
+                    machine.voice(*voice, &machine.maker_of(block), step.who),
                     op,
                 )
             }
+            Act::Withdraw(block, voice) => {
+                let block = machine.a_block(*block)?;
+                let caller = machine.voice(*voice, &machine.maker_of(block), step.who);
+                (caller, Op::Withdraw { block })
+            }
             Act::Report(block, word, which, voice) => {
                 let block = machine.a_block(*block)?;
-                let creator = maker(machine, Some(block));
+                let creator = machine.maker_of(block);
                 let caller = machine.voice(*voice, &creator, step.who);
-                let here = machine.creators.get(&creator).copied();
+                let here = machine.creators.get(&creator);
+                let here = here.and_then(|live| live.last().copied());
                 let generation = caller.creator.as_ref().map(|by| by.generation);
                 let generation = generation.or(here).unwrap_or_default();
                 let run = machine.a_run(block, *which);
@@ -260,10 +267,13 @@ impl World {
             }
             Act::Restart(back, there) => self.restart(at, *back, *there),
             Act::CreatorGone(creator, died) => self.creator_gone(at, *creator, *died),
-            Act::CreatorBack(creator) => {
+            Act::CreatorBack(creator, beside) => {
                 let creator = usize::from(*creator) % REGISTER;
-                self.machines[at].register(creator);
-                self.say(|| format!("host {at}: {} registers again", CREATORS[creator]));
+                self.machines[at].register(creator, *beside);
+                self.say(|| {
+                    let name = CREATORS[creator];
+                    format!("host {at}: {name} registers again, others stay: {beside}")
+                });
             }
             Act::Newer(what, which) => {
                 self.say(|| format!("host {at}: a newer build writes {what} into row {which:?}"));
@@ -295,12 +305,15 @@ impl World {
         let fates: Vec<_> = machine.model.after_restart(server).collect();
         judge::history::fates(&machine.view(), server, &fates, &mut self.faults);
         for creator in (0..REGISTER).filter(|n| back & (1 << n) != 0) {
-            self.machines[at].register(creator);
+            self.machines[at].register(creator, false);
         }
         for (block, run, fate) in fates {
             let outcome = Outcome::Unobserved;
+            // One that is there and has no block is told to stop again.
+            let has_block = self.machines[at].model.block(block).is_some();
             let op = match fate {
                 Fate::Stays => continue,
+                Fate::Ask(_) if there && !has_block => continue,
                 Fate::Ended => Op::RunEnded {
                     block,
                     run,
@@ -378,13 +391,13 @@ impl World {
                     },
                 );
             }
-            Mail::Close(by, block) => {
+            Mail::Close(by, block, close, force) => {
                 let target = CloseTarget::Block(block);
                 let op = Op::Close {
                     target,
                     undo_for_ms: 0,
                     only_if_empty: false,
-                    force: false,
+                    force,
                 };
                 let filled = Vec::new();
                 self.send(
@@ -398,10 +411,12 @@ impl World {
                 );
                 if self.machines[to].model.block(block).is_none() {
                     let (back, here) = (from(self, by), self.machines[to].host());
-                    self.mail.push((back, Mail::Closed(here, block)));
+                    self.mail.push((back, Mail::Closed(here, block, close)));
                 }
             }
-            Mail::Closed(host, block) => self.by_server(to, Op::OwedSettled { host, block }),
+            Mail::Closed(host, block, close) => {
+                self.by_server(to, Op::OwedSettled { host, block, close });
+            }
         }
         Some(())
     }
@@ -449,5 +464,10 @@ fn report(
             outcome: outcome(n),
         },
         Word::Lost => Op::RunLost { block, run },
+        Word::Saved(some) => Op::RunSaved {
+            block,
+            run,
+            digest: some.then_some([9; 32]),
+        },
     }
 }

@@ -1,11 +1,11 @@
 //! What people ask for: moving, naming, closing and undoing.
 
-use phux_core::block::{BlockKey, Op, RunId};
-use phux_core::{Revision, SessionLifetime};
+use phux_core::block::{ArrangedTab, BlockKey, LayoutNode, Op, RunId, Stack, Tab, TabKey};
+use phux_core::{Revision, SessionKey, SessionLifetime};
 
 use super::machine::Machine;
 use super::request::{name, part, reach};
-use super::step::{Act, Which};
+use super::step::{Act, Pick, Which};
 
 /// How long a close can be undone.
 const UNDO_MS: [u32; 4] = [5000, 0, 60_000, 1];
@@ -21,6 +21,10 @@ pub const fn lifetime(ephemeral: bool) -> SessionLifetime {
 impl Machine {
     pub fn a_run(&self, block: BlockKey, which: Which) -> RunId {
         let run = self.model.block(block).and_then(|block| block.run.as_ref());
+        // The block may be gone and its run not over yet.
+        let mut stops = self.model.stops();
+        let stop = stops.find(|stop| stop.block == block);
+        let run = run.or_else(|| stop.map(|stop| &stop.run));
         let now = run.map_or(0, |run| run.id.get());
         RunId(match which {
             Which::Current => now,
@@ -90,6 +94,16 @@ impl Machine {
                 block: self.a_block(*block)?,
                 reach: reach(*private),
             },
+            Act::Arrange {
+                session,
+                turn,
+                without,
+                apart,
+                stale,
+            } => {
+                let session = self.a_session(*session)?;
+                self.arrange(session, *turn, *without, *apart, *stale)?
+            }
             _ => return None,
         })
     }
@@ -134,5 +148,77 @@ impl Machine {
             },
             _ => return None,
         })
+    }
+
+    /// What a client of 1.x sends after its user changed something: every
+    /// tab of the session, whole.
+    fn arrange(
+        &self,
+        session: SessionKey,
+        turn: u8,
+        without: Option<Pick>,
+        apart: Option<Pick>,
+        stale: bool,
+    ) -> Option<Op> {
+        let order = &self.model.session(session)?.tabs;
+        let old: Vec<_> = order
+            .iter()
+            .filter_map(|key| self.model.tab(*key))
+            .collect();
+        let seen = old.iter().map(|tab| {
+            let version = tab.revision.get().saturating_sub(u64::from(stale));
+            (tab.key, Revision(version))
+        });
+        let seen = seen.collect();
+        let all: Vec<_> = old.iter().flat_map(|tab| Tab::blocks(tab)).collect();
+        let without = without.and_then(|pick| pick.of(&all, &[]));
+        let apart = apart.and_then(|pick| pick.of(&all, &[]));
+        let stays = |block| Some(block) != without && Some(block) != apart;
+        let kept = |tab: &&Tab| {
+            Some(ArrangedTab {
+                key: tab.key,
+                name: tab.name.clone(),
+                layout: plain(&tab.layout.retain(stays)?),
+            })
+        };
+        let mut tabs: Vec<_> = old.iter().filter_map(kept).collect();
+        if let Some(block) = apart {
+            // The client chooses the key; it is the only tab with this one.
+            tabs.push(ArrangedTab {
+                key: TabKey::from_bytes(self.new_tab_key()),
+                name: Some("apart".to_owned()),
+                layout: LayoutNode::Leaf(block.into()),
+            });
+        }
+        let len = tabs.len().max(1);
+        tabs.rotate_left(usize::from(turn) % len);
+        Some(Op::SessionArrange {
+            session,
+            seen,
+            tabs,
+        })
+    }
+
+    fn new_tab_key(&self) -> [u8; 16] {
+        let nth = u16::try_from(self.done.len()).unwrap();
+        let mut key = super::world::numbered(nth);
+        key[..2].copy_from_slice(b"1x");
+        key
+    }
+}
+
+/// A layout without what the client did not understand.
+fn plain(node: &LayoutNode<Stack>) -> LayoutNode<Stack> {
+    match node {
+        LayoutNode::Leaf(stack) => {
+            let blocks = stack.blocks().to_vec();
+            let front = blocks.iter().position(|b| *b == stack.default_front());
+            let front = u16::try_from(front.unwrap_or(0)).unwrap();
+            LayoutNode::Leaf(Stack::new(blocks, front).unwrap())
+        }
+        LayoutNode::Split(split) => {
+            let (first, second) = (plain(&split.first), plain(&split.second));
+            LayoutNode::split(split.axis, split.share, first, second)
+        }
     }
 }

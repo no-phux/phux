@@ -24,9 +24,12 @@ pub fn remember(machine: &mut Machine, before: &View, after: &View, out: &mut Fa
         let Some(is) = is.filter(|is| block.home == Home::Here && Some(*is) != was) else {
             continue;
         };
+        // Once a run is known to be over, nobody has a word left to say about
+        // it, and a block without an id of its own may count from one again.
+        let settled = was.is_none() && !before.stops.contains_key(&(block.key, is));
         hold(
             out,
-            machine.runs.insert((block.key, is)),
+            machine.runs.insert((block.key, is)) || (settled && block.external.is_none()),
             "a run number never means two runs",
             || format!("run {is:?} of {:?} began again", block.key),
         );
@@ -34,7 +37,16 @@ pub fn remember(machine: &mut Machine, before: &View, after: &View, out: &mut Fa
 }
 
 /// The answer to a request sent again while its first answer is kept.
-pub fn retried(again: &Result<Applied, Refusal>, first: &Applied, out: &mut Faults) {
+pub fn retried(
+    again: &Result<Applied, Refusal>,
+    first: &Applied,
+    op_changed: bool,
+    out: &mut Faults,
+) {
+    // Its creator took back a name in it: it is not the same request now.
+    if again == &Err(Refusal::Reused) && op_changed {
+        return;
+    }
     let same = again.as_ref().is_ok_and(|again| {
         let quiet = &again.transition;
         again.replayed

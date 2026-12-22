@@ -3,15 +3,12 @@
 //! what is closing or whether it is sound; each is worked out again from the
 //! plain records.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
-use phux_core::block::{
-    Applied, Block, BlockKey, CloseTarget, CreatorGeneration, CreatorName, Op, PlaceAt, Refusal,
-    TabKey,
-};
+use phux_core::block::{Applied, Block, BlockKey, CloseTarget, Op, PlaceAt, Refusal, TabKey};
 use phux_core::{InstanceId, OperationId, SessionKey, Stamp};
 
-use super::machine::{Ask, Done};
+use super::machine::{Ask, Creators, Done};
 use view::View;
 
 mod closing;
@@ -53,7 +50,7 @@ pub struct Case<'a> {
     pub ask: &'a Ask,
     pub now: Stamp,
     pub server: InstanceId,
-    pub creators: &'a BTreeMap<CreatorName, CreatorGeneration>,
+    pub creators: &'a Creators,
     pub applied: Option<&'a Applied>,
     /// For an undo, the request it names, if it was ever carried out.
     pub undone: Option<Undone<'a>>,
@@ -111,6 +108,16 @@ impl<'a> Undone<'a> {
     }
 }
 
+/// Whether the caller speaks as a registration that is there now, if it
+/// speaks as a creator at all.
+pub fn is_heard(case: &Case<'_>) -> bool {
+    let by = case.ask.caller.creator.as_ref();
+    by.is_none_or(|by| {
+        let live = case.creators.get(&by.name);
+        live.is_some_and(|live| live.contains(&by.generation))
+    })
+}
+
 impl Case<'_> {
     pub fn gone(&self) -> BTreeSet<BlockKey> {
         let keys = self.before.blocks.keys();
@@ -124,6 +131,14 @@ impl Case<'_> {
         keys.filter(|key| !self.before.blocks.contains_key(key))
             .copied()
             .collect()
+    }
+
+    /// The block a report or a request about a run names, as it was.
+    pub fn op_block(&self) -> Option<&Block> {
+        match self.op {
+            Op::RunStarted { block, .. } => self.before.blocks.get(block),
+            _ => None,
+        }
     }
 
     /// What a close that lands with this request names.
@@ -172,6 +187,12 @@ pub fn accepted(case: &Case<'_>, out: &mut Faults) {
         // The rest reads records that must be sound.
         return;
     }
+    hold(
+        out,
+        is_heard(case),
+        "an earlier registration of a creator is not heard",
+        || format!("{:?}, here: {:?}", case.ask.caller, case.creators),
+    );
     edits::check(case, out);
     places::check(case, out);
     closing::check(case, out);

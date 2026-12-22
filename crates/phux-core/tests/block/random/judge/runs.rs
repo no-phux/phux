@@ -9,6 +9,7 @@ use phux_core::block::{
 use super::view::is_live;
 use super::{Case, Faults, hold};
 
+const OWN: &str = "only its own creator speaks for a block";
 const SAYS: &str = "a run is what was last said about it";
 
 pub fn check(case: &Case<'_>, out: &mut Faults) {
@@ -20,11 +21,25 @@ pub fn check(case: &Case<'_>, out: &mut Faults) {
         | Op::RunResumed { block, .. }
         | Op::RunEnded { block, .. }
         | Op::RunLost { block, .. }
+        | Op::RunSaved { block, .. }
         | Op::StopRun { block, .. }
         | Op::RunAgain { block, .. } => *block,
         _ => return,
     };
-    let was = case.before.blocks[&key].run.as_ref();
+    // About a run whose block is gone: judged with what waits to stop.
+    let Some(block) = case.before.blocks.get(&key) else {
+        return;
+    };
+    if matches!(
+        case.op,
+        Op::RunStarted { run, .. }
+            | Op::RunResumed { run, .. }
+            | Op::RunEnded { run, .. }
+            | Op::RunLost { run, .. } if case.before.stops.contains_key(&(key, *run))
+    ) {
+        return;
+    }
+    let was = block.run.as_ref();
     let is = case.after.blocks.get(&key).and_then(|b| b.run.as_ref());
     if let Op::RunEnded { outcome, .. } = case.op {
         ended(case, key, outcome, was, is, out);
@@ -48,7 +63,13 @@ fn said(case: &Case<'_>, was: Option<&Kept<Run>>, is: &Kept<Run>) -> bool {
     let live = was.filter(|was| was.state.may_be_running());
     let same = live.filter(|was| was.id == is.id);
     let whole = same.is_none_or(|was| was.extra == is.extra && was.started == is.started);
-    let next = live.is_none() && was.is_none_or(|was| was.id < is.id);
+    // Another host may be further on than the run it was asked for.
+    let elsewhere = |was: &Kept<Run>| {
+        let home = case.op_block().map(|block| &block.home);
+        was.state == RunState::Starting && home != Some(&Home::Here)
+    };
+    let over = live.is_none_or(elsewhere);
+    let next = over && was.is_none_or(|was| was.id < is.id);
     whole
         && match case.op {
             Op::RunStarted {
@@ -57,18 +78,22 @@ fn said(case: &Case<'_>, was: Option<&Kept<Run>>, is: &Kept<Run>) -> bool {
                 proc,
                 ..
             } => {
-                let asked =
-                    same.filter(|was| matches!(was.state, RunState::Starting | RunState::Stopping));
-                let state = asked.map_or(RunState::Running, |was| stops(was.state));
-                (asked.is_some() || next)
+                let state = same.map_or(RunState::Running, |was| stops(was.state));
+                // Said again, it adds the process and takes nothing back.
+                let again = same.filter(|was| was.state != RunState::Starting);
+                let lost = same.is_some_and(|was| was.state == RunState::Lost);
+                let proc_was = same.and_then(|was| was.proc.as_deref());
+                (same.is_some() || next)
+                    && !lost
+                    && again.is_none_or(|was| was.generation == *generation)
                     && (is.id, is.generation, is.state) == (*run, *generation, state)
-                    && proc.is_none_or(|proc| is.proc.as_deref() == Some(&proc))
+                    && is.server == case.server
+                    && is.proc.as_deref() == proc_was.or(proc.as_ref())
             }
             Op::RunResumed {
                 run, generation, ..
             } => same.is_some_and(|was| {
-                was.state != RunState::Starting
-                    && (is.id, is.generation, is.state) == (*run, *generation, stops(was.state))
+                (is.id, is.generation, is.state) == (*run, *generation, stops(was.state))
                     && is.server == case.server
             }),
             Op::RunLost { run, .. } => {
@@ -86,6 +111,7 @@ fn said(case: &Case<'_>, was: Option<&Kept<Run>>, is: &Kept<Run>) -> bool {
             Op::RunAgain { .. } => {
                 next && is.state == RunState::Starting && is.server == case.server
             }
+            Op::RunSaved { run, .. } => was == Some(is) && is.id == *run,
             _ => true,
         }
 }
@@ -128,39 +154,44 @@ fn ended(
     });
 }
 
-/// Only the server, or the block's own creator as it is registered now,
-/// says these.
+/// Only the server, or the block's own creator, says these.
 fn speaker(case: &Case<'_>, out: &mut Faults) {
-    let about = match case.op {
-        Op::RunStarted { block, .. }
-        | Op::RunResumed { block, .. }
-        | Op::RunEnded { block, .. }
-        | Op::RunLost { block, .. }
-        | Op::SetActsFor { block, .. }
-        | Op::Rebind { block, .. } => case.before.blocks.get(block),
-        Op::Open { block, .. } if block.start == StartNow::AlreadyRunning => {
-            let new = case.placing().map(|(key, _)| case.at(key));
-            case.found().or(new)
-        }
-        _ => return,
-    };
     let caller = &case.ask.caller;
     if caller.actor == phux_core::Actor::system() {
         return;
     }
-    let made = about.map(|block| (&block.made_by.creator, &block.home));
-    let by = caller.creator.as_ref();
-    let own = by.is_some_and(|by| made == Some((&by.name, &Home::Here)));
-    hold(out, own, "only its own creator speaks for a block", || {
-        format!("{by:?} for {made:?}")
-    });
-    let now = by.is_some_and(|by| case.creators.get(&by.name) == Some(&by.generation));
-    hold(
-        out,
-        now || !own,
-        "an earlier registration of a creator is not heard",
-        || format!("{by:?}, registered now: {:?}", case.creators),
-    );
+    let key = match case.op {
+        Op::RunStarted { block, .. }
+        | Op::RunResumed { block, .. }
+        | Op::RunEnded { block, .. }
+        | Op::RunLost { block, .. }
+        | Op::RunSaved { block, .. }
+        | Op::Withdraw { block }
+        | Op::SetActsFor { block, .. }
+        | Op::Rebind { block, .. } => *block,
+        Op::Open { block, .. } if block.start == StartNow::AlreadyRunning => {
+            let new = case.placing().map(|(key, _)| key);
+            let found = case.found().map(|found| found.key);
+            let Some(key) = found.or(new) else {
+                return;
+            };
+            key
+        }
+        _ => return,
+    };
+    let Some(by) = caller.creator.as_ref().map(|by| &by.name) else {
+        hold(out, false, OWN, || format!("{caller:?} for {key:?}"));
+        return;
+    };
+    let block = case.before.blocks.get(&key);
+    let block = block.or_else(|| case.after.blocks.get(&key));
+    let own = block.is_some_and(|b| b.made_by.creator == *by && b.home == Home::Here);
+    // A block that is gone may still have a run, or an id to come back by.
+    let mut stops = case.before.stops.values();
+    let mut ids = case.before.externals.values();
+    let left = stops.any(|stop| stop.block == key && stop.creator == *by)
+        || (block.is_none() && ids.any(|id| id.block == key && id.creator == *by));
+    hold(out, own || left, OWN, || format!("{by:?} for {block:?}"));
 }
 
 /// A run another replaced is kept, with what a newer build said about it.

@@ -1,9 +1,9 @@
 //! From small numbers to a real request, resolved against one host.
 
 use phux_core::block::{
-    ActsFor, Attribution, Block, BlockKey, BlockRef, Caller, CloseTarget, CreatorGeneration,
+    Attribution, Block, BlockKey, BlockRef, Caller, Claim, CloseTarget, CreatorGeneration,
     CreatorName, EndsWith, Evidence, Facts, Filled, FlavorRef, HostKey, LayoutNode, NewBlock,
-    NewStack, NewTab, OnEnd, OutsideKind, Party, PlaceAt, Reach, Record, Registered, Share,
+    NewStack, NewTab, OnEnd, OutsideKind, Party, PlaceAt, Reach, Record, Registered, Role, Share,
     StartNow, Why,
 };
 use phux_core::{Actor, PrincipalId, SessionKey, Verb};
@@ -102,6 +102,15 @@ impl Machine {
         }
     }
 
+    /// The creator of a block, or of what still runs of one that is gone.
+    pub fn maker_of(&self, key: BlockKey) -> CreatorName {
+        let mut stops = self.model.stops();
+        let stop = stops.find(|stop| stop.block == key);
+        let block = self.model.block(key).map(|block| &block.made_by.creator);
+        let known = block.or_else(|| stop.map(|stop| &stop.creator));
+        known.map_or_else(|| CREATORS[0].parse().unwrap(), Clone::clone)
+    }
+
     /// Who says something about the work of `creator`. One that is not here
     /// can only be heard from its earlier registration.
     pub fn voice(&self, voice: Voice, creator: &CreatorName, client: Who) -> Caller {
@@ -118,17 +127,28 @@ impl Machine {
         match voice {
             Voice::Creator => {
                 let here = self.creators.get(creator);
-                here.map_or_else(Caller::server, |generation| speaks(creator, *generation))
+                let newest = here.and_then(|live| live.last());
+                newest.map_or_else(Caller::server, |generation| speaks(creator, *generation))
+            }
+            Voice::Sibling => {
+                let here = self.creators.get(creator);
+                let oldest = here.and_then(|live| live.first());
+                oldest.map_or_else(Caller::server, |generation| speaks(creator, *generation))
             }
             Voice::Server => Caller::server(),
             Voice::Earlier => {
-                let here = self.creators.contains_key(creator);
                 let last = last.unwrap_or_default().get();
-                let earlier = last.saturating_sub(u64::from(here));
-                speaks(creator, CreatorGeneration(earlier))
+                let live = self.creators.get(creator);
+                let is_live =
+                    |n: &u64| live.is_some_and(|live| live.contains(&CreatorGeneration(*n)));
+                let gone = (0..=last).rev().find(|n| !is_live(n));
+                speaks(creator, CreatorGeneration(gone.unwrap_or_default()))
             }
             Voice::OtherCreator => {
-                let generation = self.creators.get(other).copied();
+                let generation = self
+                    .creators
+                    .get(other)
+                    .and_then(|live| live.last().copied());
                 speaks(other, generation.unwrap_or_default())
             }
             Voice::Client => self.caller(client),
@@ -254,28 +274,26 @@ impl Machine {
         })
     }
 
-    pub fn acts(&self, acts: Acts, creator: &str) -> Option<ActsFor> {
+    pub fn acts(&self, acts: Acts, creator: &str) -> Option<Role> {
         let party = match acts {
             Acts::Default => return None,
-            Acts::Unknown => return Some(ActsFor::Unknown),
-            Acts::Shared => return Some(ActsFor::Shared),
-            Acts::For(pick) => pick.of(&self.blocks(), &self.gone_blocks).map_or_else(
-                || outside(creator).party,
-                |key| Party::Block(self.reference(key)).into(),
-            ),
+            Acts::Unknown => return Some(Role::Unknown),
+            Acts::Shared => return Some(Role::Shared),
+            Acts::For(pick) => pick
+                .of(&self.blocks(), &self.gone_blocks)
+                .map_or_else(|| ada(creator), |key| Party::Block(self.reference(key))),
         };
-        let who = Attribution {
-            party,
-            evidence: Evidence::Unconfirmed.into(),
-            label: Some("someone".to_owned()),
-        };
-        Some(ActsFor::One(who.into()))
+        let label = Some("someone".to_owned());
+        Some(Role::One(Claim { party, label }))
     }
 
     /// A block as its opener describes it, and what the server adds.
     pub fn new_block(&self, new: &New, caller: &Caller) -> (NewBlock, Filled) {
         let creator = CREATORS[usize::from(new.maker) % CREATORS.len()];
         let runs_in = new.runs_in.and_then(|pick| self.a_block(pick));
+        // An announcement needs an id; one without gets one few others have.
+        let own = matches!(new.start, Start::Already).then(|| IDS[3 + self.done.len() % 3]);
+        let id = new.id.map(|n| IDS[usize::from(n) % 3]).or(own);
         // Nobody can start what only an absent creator could; it is saved.
         let away = creator == CREATORS[2] && matches!(new.start, Start::Yes);
         let block = NewBlock {
@@ -285,6 +303,7 @@ impl Machine {
                 creator: creator.parse().unwrap(),
                 flavor: "plain".parse().unwrap(),
                 from: None,
+                base: None,
             },
             name: new.name.map(name),
             options_digest: [7; 32],
@@ -293,9 +312,7 @@ impl Machine {
             runs_in: runs_in.map(|key| self.reference(key)),
             acts_for: self.acts(new.acts, creator),
             reach: reach(new.private),
-            external: new
-                .id
-                .map(|n| IDS[usize::from(n) % IDS.len()].parse().unwrap()),
+            external: id.map(|id| id.parse().unwrap()),
             start: match new.start {
                 Start::Yes if !away => StartNow::Yes,
                 Start::Yes | Start::Later => StartNow::Later,
@@ -345,26 +362,20 @@ pub const fn reach(private: bool) -> Reach {
     }
 }
 
+fn ada(creator: &str) -> Party {
+    Party::Outside {
+        creator: creator.parse().unwrap(),
+        id: "ada".parse().unwrap(),
+        kind: OutsideKind::Person.into(),
+    }
+}
+
 /// Someone only the creator knows.
 fn outside(creator: &str) -> Attribution {
     let creator: CreatorName = creator.parse().unwrap();
     Attribution {
-        party: Party::Outside {
-            creator: creator.clone(),
-            id: "ada".parse().unwrap(),
-            kind: OutsideKind::Person.into(),
-        }
-        .into(),
+        party: ada(creator.as_str()).into(),
         evidence: Evidence::Vouched { by: creator }.into(),
         label: Some("Ada".to_owned()),
     }
-}
-
-/// The creator that made a block, or any if it is gone.
-pub fn maker(machine: &Machine, key: Option<BlockKey>) -> CreatorName {
-    let block = key.and_then(|key| machine.model.block(key));
-    block.map_or_else(
-        || CREATORS[0].parse().unwrap(),
-        |block| block.made_by.creator.clone(),
-    )
 }

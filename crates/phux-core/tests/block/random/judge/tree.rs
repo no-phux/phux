@@ -95,6 +95,29 @@ impl Tree {
         }
     }
 
+    /// Without anything this build does not know.
+    pub fn plain(&self) -> Self {
+        let mut tree = self.clone();
+        tree.forget();
+        tree
+    }
+
+    fn forget(&mut self) {
+        match self {
+            Self::Spot { rest, .. } => rest.clear(),
+            Self::Cut {
+                rest,
+                first,
+                second,
+                ..
+            } => {
+                rest.retain(|name, _| name == "axis");
+                first.forget();
+                second.forget();
+            }
+        }
+    }
+
     /// The same with every block called by another name.
     pub fn renamed(&self, name: &impl Fn(BlockKey) -> BlockKey) -> Self {
         let mut tree = self.clone();

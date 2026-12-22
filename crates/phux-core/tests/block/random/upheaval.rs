@@ -15,7 +15,7 @@ use super::step::Pick;
 use super::store::{Store, Table};
 
 /// Where unknown data goes: a table and a path inside the row.
-const PLACES: [(Table, &[&str]); 16] = [
+const PLACES: [(Table, &[&str]); 18] = [
     (Table::Block, &[]),
     (Table::Block, &["run"]),
     (Table::Block, &["detached"]),
@@ -29,6 +29,8 @@ const PLACES: [(Table, &[&str]); 16] = [
     (Table::Close, &[]),
     (Table::External, &[]),
     (Table::Owed, &[]),
+    (Table::Stop, &[]),
+    (Table::Stop, &["run"]),
     // Not a field but a choice.
     (Table::Block, &["acts_for"]),
     // Not data but a demand: only a build that knows it may change the row.
@@ -103,7 +105,11 @@ impl Machine {
 
     fn adopt(&mut self, rows: phux_core::block::Rows) {
         self.model = Model::load(rows).expect("what is imported is sound");
-        self.store = Store::of(&self.model);
+        // What the store keeps beside the rows is not in them.
+        let old = std::mem::replace(&mut self.store, Store::of(&self.model));
+        let beside = old.rows.into_iter();
+        let beside = beside.filter(|((table, _), _)| matches!(table, Table::Saved | Table::Gone));
+        self.store.rows.extend(beside);
     }
 }
 
@@ -125,6 +131,7 @@ fn unmatched(key: BlockKey, alias: Alias, session: phux_core::SessionKey, placed
             creator: super::machine::CREATORS[0].parse().unwrap(),
             flavor: "plain".parse().unwrap(),
             from: None,
+            base: None,
         }
         .into(),
         name: None,
@@ -138,6 +145,7 @@ fn unmatched(key: BlockKey, alias: Alias, session: phux_core::SessionKey, placed
         }
         .into(),
         acts_for: phux_core::block::ActsFor::Unknown.into(),
+        chosen: phux_core::block::Kept::default(),
         reach: Reach::Granted,
         created: since,
         on_end: phux_core::block::OnEnd::Remove,
