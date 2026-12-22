@@ -1,6 +1,6 @@
 //! Closing: planned whole, undoable for a while, then landed whole.
 
-use std::sync::Arc;
+use std::collections::BTreeSet;
 
 use super::answer::{Closing, Effect, Gone, Refusal};
 use super::work::Work;
@@ -25,7 +25,7 @@ impl Work<'_> {
             Op::UndoClose { close } => self.undo_close(*close),
             Op::CloseExpired { close } => {
                 let missing = Refusal::NotFound(Record::Close(*close));
-                let close = self.model.closes.remove(close).ok_or(missing)?;
+                let close = self.drop_close(*close).ok_or(missing)?;
                 if self.now < close.until {
                     return Err(Refusal::TooEarly(close.until));
                 }
@@ -38,7 +38,7 @@ impl Work<'_> {
                 if owed.is_none_or(|owed| owed.close != *close) {
                     return Err(Refusal::NotFound(Record::Owed { host, block }));
                 }
-                self.model.owed.remove(&(host, block));
+                self.drop_owed((host, block));
                 Ok(())
             }
             _ => Ok(()),
@@ -66,14 +66,14 @@ impl Work<'_> {
             self.landed.push(self.operation);
             return self.land(target, force, self.operation);
         }
-        let same = self.model.closes.values_mut();
-        if let Some(same) = same.into_iter().find(|close| close.target == target) {
+        let same = self.model.closes_of(target).next();
+        if let Some(same) = same {
             // Closing already. Asking again does not make it take longer to
             // undo; asking harder counts.
-            if force && !same.force {
-                Arc::make_mut(same).force = true;
+            if let Some(mut same) = self.close_mut(same) {
+                same.force |= force;
             }
-            self.reply.closing = Some(closing(same));
+            self.reply.closing = self.model.closes.get(&same).map(|same| closing(same));
             return Ok(());
         }
         let close = PendingClose {
@@ -86,7 +86,7 @@ impl Work<'_> {
             extra: Extra::new(),
         };
         self.reply.closing = Some(closing(&close));
-        self.model.closes.insert(close.close, Arc::new(close));
+        self.write(close);
         Ok(())
     }
 
@@ -102,16 +102,16 @@ impl Work<'_> {
             }
             CloseTarget::Session(key) => {
                 self.session(key)?;
-                self.model.blocks_of(key).map(|block| block.key).collect()
+                self.model.members_of(key).map(|(_, block)| block).collect()
             }
         };
-        let mut all = Vec::new();
+        let (mut all, mut seen) = (Vec::new(), BTreeSet::new());
         for key in named {
-            for key in self.model.with_bound(key) {
-                if !all.contains(&key) {
-                    all.push(key);
-                }
+            if seen.contains(&key) {
+                continue;
             }
+            let bound = self.model.with_bound(key).into_iter();
+            all.extend(bound.filter(|key| seen.insert(*key)));
         }
         Ok(all)
     }
@@ -146,10 +146,10 @@ impl Work<'_> {
         force: bool,
         asked: OperationId,
     ) -> Result<(), Refusal> {
-        let closes: Vec<_> = self.model.closes.values().map(Arc::clone).collect();
-        for close in closes.iter().filter(|close| close.target == target) {
-            self.model.closes.remove(&close.close);
-            self.landed.push(close.close);
+        let closes: Vec<_> = self.model.closes_of(target).collect();
+        for close in closes {
+            self.drop_close(close);
+            self.landed.push(close);
         }
         for key in self.closed_by(target)? {
             let block = self.block(key)?.clone();
@@ -163,20 +163,26 @@ impl Work<'_> {
             // one place it ran must not stop it resuming in another.
             let named = target == CloseTarget::Block(key) || block.bound_to.is_none();
             let now = self.now;
-            if let Some(external) = self.external_mut(&block).filter(|_| named) {
+            if let Some(mut external) = self.external_mut(&block).filter(|_| named) {
                 external.closed = Some(now);
             }
             self.drop_block(key, Gone::Closed)?;
         }
         if let CloseTarget::Session(key) = target {
-            self.model.sessions.remove(&key);
+            self.drop_session(key);
         }
         Ok(())
     }
 
     /// Have a block's run ended: here by its creator, elsewhere by its host,
     /// which is owed the close until it says it heard.
-    fn end(&mut self, block: &Block, bound_to: Option<BlockKey>, force: bool, close: OperationId) {
+    pub(super) fn end(
+        &mut self,
+        block: &Block,
+        bound_to: Option<BlockKey>,
+        force: bool,
+        close: OperationId,
+    ) {
         let Home::On(host) = block.home else {
             self.stop_for_good(block, bound_to, force, close);
             return;
@@ -190,7 +196,7 @@ impl Work<'_> {
             force,
             extra: Extra::new(),
         };
-        self.model.owed.insert((host, block), Arc::new(owed));
+        self.write(owed);
         self.effects.push(Effect::Tell {
             host,
             block,
@@ -207,15 +213,14 @@ impl Work<'_> {
             self.may_close(close.target, &self.closed_by(close.target)?)?;
             close.close
         } else {
-            let theirs = |close: &&PendingClose| {
+            let mut newest = self.model.newest_closes();
+            let newest = newest.find(|close| {
                 let blocks = self.closed_by(close.target);
                 blocks.is_ok_and(|blocks| self.may_close(close.target, &blocks).is_ok())
-            };
-            let newest = self.model.closes().filter(theirs);
-            let newest = newest.max_by_key(|close| (close.asked, close.close));
+            });
             newest.ok_or(Refusal::NothingToUndo)?.close
         };
-        self.model.closes.remove(&close);
+        self.drop_close(close);
         Ok(())
     }
 }
@@ -223,7 +228,7 @@ impl Work<'_> {
 /// Whether a close of `target` only takes `block` off this host's screens:
 /// it lives on another host, was not opened from here, and is not itself what
 /// the caller named.
-fn only_unshown(block: &Block, target: CloseTarget) -> bool {
+pub(super) fn only_unshown(block: &Block, target: CloseTarget) -> bool {
     let elsewhere = block.borrowed || matches!(block.home, Home::Unmatched { .. });
     elsewhere && target != CloseTarget::Block(block.key)
 }

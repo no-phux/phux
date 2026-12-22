@@ -2,7 +2,6 @@
 //! request.
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
 use super::answer::Refusal;
 use super::work::Work;
@@ -44,7 +43,7 @@ impl Work<'_> {
         for key in old.iter().filter(|key| !keys.contains(key)) {
             self.may_edit(Record::Tab(*key))?;
             self.not_closing(CloseTarget::Tab(*key))?;
-            self.model.tabs.remove(key);
+            self.drop_tab_row(*key);
         }
         for tab in tabs {
             self.arrange_tab(session, tab)?;
@@ -80,7 +79,7 @@ impl Work<'_> {
                 revision: Revision::FIRST,
                 extra: Extra::new(),
             };
-            self.model.tabs.insert(new.key, Arc::new(tab));
+            self.write(tab);
             return Ok(());
         };
         if old.session != session {
@@ -94,7 +93,7 @@ impl Work<'_> {
         if !same {
             self.not_closing(CloseTarget::Tab(new.key))?;
         }
-        let tab = self.tab_mut(new.key)?;
+        let mut tab = self.tab_mut(new.key)?;
         tab.name.clone_from(&new.name);
         if !same {
             tab.layout.clone_from(&new.layout);

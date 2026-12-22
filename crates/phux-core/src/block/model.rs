@@ -1,20 +1,22 @@
 //! [`Model`]: one host's records, and where each block is.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::ids::{Alias, BlockRef, HostKey};
+use super::index::Index;
 use super::layout::{LayoutNode, Side, Stack};
+use super::map::Map;
 use super::names::{CreatorName, ExternalId};
 use super::neighbors;
 use super::open::{Extra, Open};
 use super::ops::Receipt;
 use super::record::{Block, Home, Place, Why};
 use super::rule::{Broken, Record, Rule};
-use super::run::{CloseTarget, Owed, PendingClose, PendingStop};
+use super::run::{Owed, PendingClose, PendingStop};
 use super::session::{Session, Tab};
 use crate::activation::{SessionLifetime, Stamp};
 use crate::keys::{BlockKey, OperationId, Revision, RunId, SessionKey, TabKey};
@@ -99,15 +101,16 @@ pub struct Model {
     pub(super) host: HostKey,
     pub(super) intake: SessionKey,
     pub(super) next_alias: Alias,
-    pub(super) sessions: BTreeMap<SessionKey, Arc<Session>>,
-    pub(super) tabs: BTreeMap<TabKey, Arc<Tab>>,
-    pub(super) blocks: BTreeMap<BlockKey, Arc<Block>>,
-    pub(super) closes: BTreeMap<OperationId, Arc<PendingClose>>,
-    pub(super) owed: BTreeMap<(HostKey, BlockKey), Arc<Owed>>,
-    pub(super) stops: BTreeMap<(BlockKey, RunId), Arc<PendingStop>>,
-    pub(super) externals: BTreeMap<(CreatorName, ExternalId), Arc<External>>,
+    pub(super) sessions: Map<SessionKey, Arc<Session>>,
+    pub(super) tabs: Map<TabKey, Arc<Tab>>,
+    pub(super) blocks: Map<BlockKey, Arc<Block>>,
+    pub(super) closes: Map<OperationId, Arc<PendingClose>>,
+    pub(super) owed: Map<(HostKey, BlockKey), Arc<Owed>>,
+    pub(super) stops: Map<(BlockKey, RunId), Arc<PendingStop>>,
+    pub(super) externals: Map<(CreatorName, ExternalId), Arc<External>>,
     /// First answers, by the request that got them.
-    pub(super) receipts: BTreeMap<OperationId, Arc<Receipt>>,
+    pub(super) receipts: Map<OperationId, Arc<Receipt>>,
+    pub(super) index: Index,
 }
 
 impl Model {
@@ -127,19 +130,22 @@ impl Model {
             revision: Revision::FIRST,
             extra: Extra::new(),
         };
-        Self {
+        let mut model = Self {
             host,
             intake,
             next_alias: Alias(1),
-            sessions: BTreeMap::from([(intake, Arc::new(session))]),
-            tabs: BTreeMap::new(),
-            blocks: BTreeMap::new(),
-            closes: BTreeMap::new(),
-            owed: BTreeMap::new(),
-            stops: BTreeMap::new(),
-            externals: BTreeMap::new(),
-            receipts: BTreeMap::new(),
-        }
+            sessions: Map::default(),
+            tabs: Map::default(),
+            blocks: Map::default(),
+            closes: Map::default(),
+            owed: Map::default(),
+            stops: Map::default(),
+            externals: Map::default(),
+            receipts: Map::default(),
+            index: Index::default(),
+        };
+        model.put_session(Arc::new(session));
+        model
     }
 
     /// The model `rows` describe, checked by the same rules as a change to
@@ -151,7 +157,7 @@ impl Model {
     /// sets it aside, and ignores none.
     pub fn load(rows: Rows) -> Result<Self, Vec<Broken>> {
         let mut twice = Twice::default();
-        let model = Self {
+        let mut model = Self {
             host: rows.host,
             intake: rows.intake,
             next_alias: rows.next_alias,
@@ -175,7 +181,9 @@ impl Model {
                 |(creator, id)| Record::External { creator, id },
             ),
             receipts: twice.index(rows.receipts, |r| r.operation, Record::Receipt),
+            index: Index::default(),
         };
+        model.index = Index::of(&model);
         let mut broken = twice.broken;
         broken.extend(model.check());
         if broken.is_empty() {
@@ -192,14 +200,14 @@ impl Model {
             host: self.host,
             intake: self.intake,
             next_alias: self.next_alias,
-            sessions: plain(self.sessions),
-            tabs: plain(self.tabs),
-            blocks: plain(self.blocks),
-            closes: plain(self.closes),
-            owed: plain(self.owed),
-            stops: plain(self.stops),
-            externals: plain(self.externals),
-            receipts: plain(self.receipts),
+            sessions: plain(&self.sessions),
+            tabs: plain(&self.tabs),
+            blocks: plain(&self.blocks),
+            closes: plain(&self.closes),
+            owed: plain(&self.owed),
+            stops: plain(&self.stops),
+            externals: plain(&self.externals),
+            receipts: plain(&self.receipts),
         }
     }
 
@@ -257,7 +265,8 @@ impl Model {
 
     /// Every block of a session, in a tab or not.
     pub fn blocks_of(&self, session: SessionKey) -> impl Iterator<Item = &Block> {
-        self.blocks().filter(move |block| block.session == session)
+        let members = self.members_of(session);
+        members.filter_map(|(_, block)| self.block(block))
     }
 
     /// Every close that can still be undone.
@@ -295,22 +304,22 @@ impl Model {
     /// `keep_at_most`. Returns the requests forgotten: a retry of one is a
     /// new request from then on.
     pub fn prune_receipts(&mut self, before: Stamp, keep_at_most: usize) -> Vec<OperationId> {
-        let receipts = self.receipts.values();
-        let mut by_age: Vec<_> = receipts.map(|r| (r.at, r.operation)).collect();
-        by_age.sort_unstable();
-        let old = by_age.partition_point(|(at, _)| *at < before);
-        let over = by_age.len().saturating_sub(keep_at_most);
-        by_age.truncate(old.max(over));
-        for (_, operation) in &by_age {
-            self.receipts.remove(operation);
+        let over = self.receipts.len().saturating_sub(keep_at_most);
+        let oldest = self.receipts_by_age().enumerate();
+        let pruned: Vec<_> = oldest
+            .take_while(|(n, (at, _))| *n < over || *at < before)
+            .map(|(_, (_, operation))| operation)
+            .collect();
+        for operation in &pruned {
+            self.drop_receipt(operation);
         }
-        by_age.into_iter().map(|(_, operation)| operation).collect()
+        pruned
     }
 
     /// The tab that holds a block, in front of its stack or not.
     #[must_use]
     pub fn tab_of(&self, key: BlockKey) -> Option<&Tab> {
-        self.tabs().find(|tab| tab.layout.holds(key))
+        self.tab(self.tabs_with(key).next()?)
     }
 
     /// Where a block is.
@@ -328,15 +337,10 @@ impl Model {
     /// and what it runs in never tie it to another's life.
     #[must_use]
     pub fn with_bound(&self, key: BlockKey) -> Vec<BlockKey> {
-        let mut all = vec![key];
+        let (mut all, mut seen) = (vec![key], BTreeSet::from([key]));
         let mut at = 0;
         while let Some(parent) = all.get(at).copied() {
-            let children = self.blocks().filter(|b| b.bound_to == Some(parent));
-            let new: Vec<_> = children
-                .map(|b| b.key)
-                .filter(|b| !all.contains(b))
-                .collect();
-            all.extend(new);
+            all.extend(self.children_of(parent).filter(|child| seen.insert(*child)));
             at += 1;
         }
         all
@@ -346,19 +350,7 @@ impl Model {
     /// session's, or one that covers a block it is bound to.
     #[must_use]
     pub fn is_closing(&self, key: BlockKey) -> bool {
-        self.closes().any(|close| self.covers(close.target, key))
-    }
-
-    /// Whether closing `target` closes `key`.
-    pub(super) fn covers(&self, target: CloseTarget, key: BlockKey) -> bool {
-        self.chain(key, |block| block.bound_to)
-            .any(|block| match target {
-                CloseTarget::Block(target) => block.key == target,
-                CloseTarget::Session(target) => block.session == target,
-                CloseTarget::Tab(target) => self
-                    .tab(target)
-                    .is_some_and(|tab| tab.layout.holds(block.key)),
-            })
+        self.closed_with(key).is_some()
     }
 
     /// A tab as clients draw it: closing blocks collapsed, their spots kept
@@ -443,8 +435,8 @@ pub(super) fn shown_with(block: &Block) -> Option<BlockKey> {
     }
 }
 
-fn plain<K, V: Clone>(index: BTreeMap<K, Arc<V>>) -> Vec<V> {
-    index.into_values().map(Arc::unwrap_or_clone).collect()
+fn plain<K, V: Clone>(rows: &Map<K, Arc<V>>) -> Vec<V> {
+    rows.values().map(|row| (**row).clone()).collect()
 }
 
 /// Rows indexed by key, and those that share one.
@@ -459,8 +451,8 @@ impl Twice {
         rows: Vec<V>,
         key: impl Fn(&V) -> K,
         record: impl Fn(K) -> Record,
-    ) -> BTreeMap<K, Arc<V>> {
-        let mut index = BTreeMap::new();
+    ) -> Map<K, Arc<V>> {
+        let mut index = Map::default();
         for row in rows {
             let key = key(&row);
             if index.insert(key.clone(), Arc::new(row)).is_some() {

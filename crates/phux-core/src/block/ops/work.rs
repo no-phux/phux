@@ -1,10 +1,8 @@
 //! [`Work`]: the copy a request is carried out on, and the small steps every
 //! request is made of.
 
-use std::collections::BTreeMap;
-use std::sync::Arc;
-
-use super::answer::{Delta, Effect, Gone, Refusal, Reply};
+use super::answer::{Delta, Effect, Refusal, Reply};
+use super::rows::{Left, Touched};
 use super::{Caller, Command, Given};
 use crate::activation::Stamp;
 use crate::actor::Verb;
@@ -17,7 +15,7 @@ use crate::block::record::{Block, Detached, Home, unknown_needs};
 use crate::block::request::{Filled, Op};
 use crate::block::rule::Record;
 use crate::block::run::{CloseTarget, Run};
-use crate::block::session::{Session, Tab};
+use crate::block::session::Tab;
 use crate::keys::{BlockKey, FreshKeys, OperationId, SessionKey, TabKey};
 
 /// A request being carried out.
@@ -37,7 +35,9 @@ pub(super) struct Work<'a> {
     pub(super) effects: Vec<Effect>,
     pub(super) reply: Reply,
     /// Why each removed block went.
-    pub(super) gone: BTreeMap<BlockKey, Gone>,
+    pub(super) gone: Left,
+    /// Every row written or removed.
+    pub(super) touched: Touched,
     /// Runs another run replaced.
     pub(super) past: Vec<(BlockKey, Kept<Run>)>,
     /// Writes to what a store keeps beside a block.
@@ -57,7 +57,7 @@ impl<'a> Work<'a> {
     ) -> Self {
         Self {
             before,
-            model: before.without_receipts(),
+            model: before.clone(),
             operation: command.operation,
             given,
             caller,
@@ -66,7 +66,8 @@ impl<'a> Work<'a> {
             filled: given.filled.iter(),
             effects: Vec::new(),
             reply: Reply::default(),
-            gone: BTreeMap::new(),
+            gone: Left::new(),
+            touched: Touched::default(),
             past: Vec::new(),
             beside: Vec::new(),
             landed: Vec::new(),
@@ -159,39 +160,6 @@ impl<'a> Work<'a> {
 
     // ---- records -------------------------------------------------------------
 
-    pub(super) fn session(&self, key: SessionKey) -> Result<&Session, Refusal> {
-        let missing = Refusal::NotFound(Record::Session(key));
-        self.model.session(key).ok_or(missing)
-    }
-
-    pub(super) fn session_mut(&mut self, key: SessionKey) -> Result<&mut Session, Refusal> {
-        let missing = Refusal::NotFound(Record::Session(key));
-        let session = self.model.sessions.get_mut(&key).ok_or(missing)?;
-        Ok(Arc::make_mut(session))
-    }
-
-    pub(super) fn tab(&self, key: TabKey) -> Result<&Tab, Refusal> {
-        let missing = Refusal::NotFound(Record::Tab(key));
-        self.model.tab(key).ok_or(missing)
-    }
-
-    pub(super) fn tab_mut(&mut self, key: TabKey) -> Result<&mut Tab, Refusal> {
-        let missing = Refusal::NotFound(Record::Tab(key));
-        let tab = self.model.tabs.get_mut(&key).ok_or(missing)?;
-        Ok(Arc::make_mut(tab))
-    }
-
-    pub(super) fn block(&self, key: BlockKey) -> Result<&Block, Refusal> {
-        let missing = Refusal::NotFound(Record::Block(key));
-        self.model.block(key).ok_or(missing)
-    }
-
-    pub(super) fn block_mut(&mut self, key: BlockKey) -> Result<&mut Block, Refusal> {
-        let missing = Refusal::NotFound(Record::Block(key));
-        let block = self.model.blocks.get_mut(&key).ok_or(missing)?;
-        Ok(Arc::make_mut(block))
-    }
-
     /// The tab a block is in.
     pub(super) fn tab_with(&self, key: BlockKey) -> Result<TabKey, Refusal> {
         self.block(key)?;
@@ -231,16 +199,17 @@ impl<'a> Work<'a> {
     /// Refuse if a close already covers `target`: nothing new may join what
     /// an old timer will sweep away.
     pub(super) fn not_closing(&self, target: CloseTarget) -> Result<(), Refusal> {
-        let covers = |by: CloseTarget| match target {
-            CloseTarget::Block(key) => self.model.covers(by, key),
-            CloseTarget::Session(_) => by == target,
+        let close = match target {
+            CloseTarget::Block(key) => self.model.closed_with(key),
+            CloseTarget::Session(_) => self.model.closes_of(target).next(),
             CloseTarget::Tab(key) => {
                 let session = self.model.tab(key).map(|tab| tab.session);
-                by == target || session.is_some_and(|key| by == CloseTarget::Session(key))
+                let session = session.map(CloseTarget::Session);
+                let mut covers = std::iter::once(target).chain(session);
+                covers.find_map(|by| self.model.closes_of(by).next())
             }
         };
-        let close = self.model.closes().find(|close| covers(close.target));
-        close.map_or(Ok(()), |close| Err(Refusal::Closing(close.close)))
+        close.map_or(Ok(()), |close| Err(Refusal::Closing(close)))
     }
 
     // ---- places --------------------------------------------------------------
@@ -262,7 +231,7 @@ impl<'a> Work<'a> {
     fn drop_tab(&mut self, key: TabKey) -> Result<(), Refusal> {
         let session = self.tab(key)?.session;
         self.session_mut(session)?.tabs.retain(|tab| *tab != key);
-        self.model.tabs.remove(&key);
+        self.drop_tab_row(key);
         Ok(())
     }
 
@@ -274,9 +243,10 @@ impl<'a> Work<'a> {
         tab: TabKey,
         index: Option<u16>,
     ) -> Result<(), Refusal> {
-        let tabs = &mut self.session_mut(session)?.tabs;
-        let at = index.map_or(tabs.len(), |at| usize::from(at).min(tabs.len()));
-        tabs.insert(at, tab);
+        let mut session = self.session_mut(session)?;
+        let last = session.tabs.len();
+        let at = index.map_or(last, |at| usize::from(at).min(last));
+        session.tabs.insert(at, tab);
         Ok(())
     }
 
@@ -299,7 +269,7 @@ impl<'a> Work<'a> {
             revision: crate::keys::Revision::FIRST,
             extra: crate::block::Extra::new(),
         };
-        self.model.tabs.insert(key, Arc::new(tab));
+        self.write(tab);
         self.order_tab(session, key, index)?;
         self.reply.tabs.push(key);
         Ok(key)
@@ -309,28 +279,5 @@ impl<'a> Work<'a> {
     pub(super) fn detach(&mut self, key: BlockKey, detached: Detached) -> Result<(), Refusal> {
         self.block_mut(key)?.detached = Some(detached.into());
         Ok(())
-    }
-
-    /// Remove a block's record and its spot. Remembers its last run for the
-    /// day its creator brings it back.
-    pub(super) fn drop_block(&mut self, key: BlockKey, why: Gone) -> Result<(), Refusal> {
-        self.take_out(key)?;
-        let missing = Refusal::NotFound(Record::Block(key));
-        let block = self.model.blocks.remove(&key).ok_or(missing)?;
-        if let Some(external) = self.external_mut(&block) {
-            external.last_run = block.run.as_ref().map(|run| run.id).max(external.last_run);
-            external.last_revision = Some(block.revision);
-        }
-        self.gone.insert(key, why);
-        Ok(())
-    }
-
-    /// The record of the creator's own id for a block of this host.
-    pub(super) fn external_mut(&mut self, block: &Block) -> Option<&mut crate::block::External> {
-        if block.home != Home::Here {
-            return None;
-        }
-        let name = (block.made_by.creator.clone(), block.external.clone()?);
-        self.model.externals.get_mut(&name).map(Arc::make_mut)
     }
 }

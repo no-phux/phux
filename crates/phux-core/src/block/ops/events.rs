@@ -1,7 +1,7 @@
 //! What happened, told from how the records differ.
 
 use super::answer::{Event, Spot};
-use super::commit::changes;
+use super::rows::changes;
 use super::work::Work;
 use crate::block::model::Model;
 use crate::block::open::Open;
@@ -11,14 +11,18 @@ use crate::keys::BlockKey;
 impl Work<'_> {
     pub(super) fn events(&self) -> Vec<Event> {
         let mut out = Vec::new();
-        for (was, is) in changes(&self.before.sessions, &self.model.sessions) {
+        for (was, is) in changes(
+            &self.touched.sessions,
+            &self.before.sessions,
+            &self.model.sessions,
+        ) {
             match (was, is) {
                 (None, Some(new)) => out.push(Event::SessionMade(new.key)),
                 (Some(old), None) => out.push(Event::SessionGone(old.key)),
                 _ => {}
             }
         }
-        for (was, is) in changes(&self.before.tabs, &self.model.tabs) {
+        for (was, is) in changes(&self.touched.tabs, &self.before.tabs, &self.model.tabs) {
             match (was, is) {
                 (None, Some(new)) => out.push(Event::TabMade(new.key)),
                 (Some(old), None) => out.push(Event::TabGone(old.key)),
@@ -27,8 +31,12 @@ impl Work<'_> {
         }
         // A block moves when its tab or session changes, and its own row
         // need not change for the first.
-        for key in self.model.blocks.keys() {
-            self.block_events(*key, &mut out);
+        let mut moved = self.touched.blocks.clone();
+        for (was, is) in changes(&self.touched.tabs, &self.before.tabs, &self.model.tabs) {
+            moved.extend(was.into_iter().chain(is).flat_map(|tab| tab.blocks()));
+        }
+        for key in moved {
+            self.block_events(key, &mut out);
         }
         out.extend(self.gone.iter().map(|(key, why)| Event::Left(*key, *why)));
         self.close_events(&mut out);
@@ -60,7 +68,11 @@ impl Work<'_> {
 
     fn close_events(&self, out: &mut Vec<Event>) {
         out.extend(self.landed.iter().copied().map(Event::CloseLanded));
-        for (was, is) in changes(&self.before.closes, &self.model.closes) {
+        for (was, is) in changes(
+            &self.touched.closes,
+            &self.before.closes,
+            &self.model.closes,
+        ) {
             match (was, is) {
                 (None, Some(new)) => out.push(Event::Closing {
                     close: new.close,

@@ -373,3 +373,67 @@ fn a_refusal_says_what_a_person_can_do() {
     let lost = Refusal::Uncertain(a).to_string();
     assert!(lost.contains("close it"), "{lost}");
 }
+
+#[test]
+fn nothing_is_heard_about_a_block_whose_host_is_not_known() {
+    let mut rows = rows(vec![leaf(1)], &[]);
+    let block = block_key(1);
+    block_mut(&mut rows, 1).home = Home::Unmatched {
+        host_name: "far".to_owned(),
+        old_id: 7,
+    };
+    let mut host = Host::new();
+    host.model = load(rows);
+    let started = Op::RunStarted {
+        block,
+        run: phux_core::block::RunId::FIRST,
+        generation: CreatorGeneration(1),
+        proc: None,
+    };
+    let refused = host.try_as(&phux_core::block::Caller::server(), started);
+    assert!(matches!(refused, Err(Refusal::Invalid(_))));
+}
+
+#[test]
+fn two_blocks_are_never_drawn_in_each_other() {
+    let mut host = Host::new();
+    let session = host.work();
+    let a = host.block(new_tab(session));
+    let shown = |block| PlaceAt::Detached {
+        session,
+        why: Why::ShownWith { block },
+    };
+    let bound = NewBlock {
+        bound_to: Some(a),
+        ..announced("talk")
+    };
+    let b = host.announce(bound, shown(a));
+    let c = host.block(shown(b));
+    let runs_in = Some(BlockRef {
+        host: HOST,
+        block: c,
+    });
+    let rebind = Op::Rebind {
+        block: b,
+        bound_to: None,
+        runs_in,
+    };
+    host.try_as(&creator(OUTSIDE, 3), rebind).unwrap();
+    let why = &host.model.block(b).unwrap().detached.as_ref().unwrap().why;
+    assert_eq!(*why, Why::NotPlaced.into());
+}
+
+#[test]
+fn a_move_between_tabs_of_one_session_is_told_once() {
+    let mut host = Host::new();
+    let session = host.work();
+    let a = host.block(new_tab(session));
+    let b = host.block(beside(a, Side::Right));
+    let c = host.block(new_tab(session));
+    let at = beside(c, Side::Right);
+    let moved = host.ok(Op::Place { block: b, at });
+    assert_eq!(moved.transition.events, [Event::Moved(b)]);
+    let swapped = host.ok(Op::Swap { a, b });
+    let both = [a, b].map(Event::Moved);
+    assert_eq!(swapped.transition.events, both);
+}
