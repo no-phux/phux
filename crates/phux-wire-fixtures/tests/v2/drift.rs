@@ -200,8 +200,6 @@ fn the_wire_has_every_field_of_every_row() {
         revision,
         extra: _,
     } = first[0].clone();
-    let by = started_by.clone();
-    let stopped = run.clone().unwrap();
     understood::<wire::Block>(&json!(core::Block {
         key,
         alias,
@@ -209,8 +207,8 @@ fn the_wire_has_every_field_of_every_row() {
         home,
         borrowed,
         facts,
-        made_by: made_by.clone(),
-        name: name.clone(),
+        made_by,
+        name,
         detached,
         bound_to,
         runs_in,
@@ -222,10 +220,27 @@ fn the_wire_has_every_field_of_every_row() {
         on_end,
         run,
         external,
-        needs: needs.clone(),
+        needs,
         revision,
         extra: extra(),
     }));
+    has_every_other_field(&first[0]);
+}
+
+fn has_every_other_field(first: &core::Block) {
+    let extra = core::Extra::new;
+    let core::Block {
+        key,
+        session: owner,
+        name,
+        needs,
+        revision,
+        created,
+        ..
+    } = first.clone();
+    let by = first.started_by.clone();
+    let made_by = first.made_by.clone();
+    let stopped = first.run.clone().unwrap();
     let layout = core::LayoutNode::Split(Box::new(core::Split {
         axis: core::Axis::Row,
         share: core::Share::HALF,

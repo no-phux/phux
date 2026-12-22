@@ -65,7 +65,8 @@ pub(super) fn check<T: Record>(bytes: &[u8]) -> Result<(), Fault> {
 /// Read a record.
 ///
 /// Text over [`Record::MAX_BYTES`] is refused unread. Text that nests past
-/// [`MAX_NESTING`] or repeats a key, at any depth, is damage: which of two values was meant is anyone's guess.
+/// [`MAX_NESTING`] or repeats a key, at any depth, is damage: which of two
+/// values was meant is anyone's guess.
 pub(super) fn read<T: Record>(bytes: &[u8]) -> Result<T, Fault> {
     check::<T>(bytes)?;
     let record: T = parse(bytes).map_err(|e| fault::<T>(&e))?;

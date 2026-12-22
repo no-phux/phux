@@ -150,6 +150,9 @@ fn worst(message: &Sample, size: impl Fn(usize) -> usize) -> Vec<(usize, usize, 
 fn no_message_to_a_server_takes_much_memory() {
     for message in messages().iter().filter(|m| matches!(m, Sample::Up(_))) {
         for (used, size, what) in worst(message, |limit| limit * 9 / 10) {
+            // Fifty times its size at most: copies are few, and none is per
+            // level.
+            assert!(used < 80 * size + MIB / 4, "{what}: {used} for {size}");
             assert!(
                 used < 16 * MIB,
                 "{what}: {used} bytes for a frame of {size}"

@@ -203,6 +203,24 @@ fn printing_a_message_never_shows_what_it_carries() {
     }
 }
 
+/// Every kind of answer, and one of a kind nobody here knows.
+#[test]
+fn printing_an_answer_never_shows_it() {
+    for answer in [
+        r#"{"text":"hunter2"}"#,
+        r#"{"choice":{"chosen":["hunter2"],"custom":"hunter2"}}"#,
+        r#"{"several":{"a":{"text":"hunter2"}}}"#,
+        r#"{"fields":{"password":"hunter2"}}"#,
+        r#"{"drawn":"hunter2"}"#,
+    ] {
+        for (name, id) in [("ASK_ANSWER", 8), ("BLOCK_ANSWER", 11)] {
+            let (message, frame) = with_field(name, id, answer);
+            let shown = format!("{:?}", message.try_read_like(&frame).unwrap());
+            assert!(!shown.contains("hunter2"), "{shown}");
+        }
+    }
+}
+
 fn with_field(name: &str, id: u32, value: &str) -> (Sample, Bytes) {
     let message = messages().into_iter().find(|m| m.name() == name).unwrap();
     let mut all = fields(&message.frame());
@@ -273,6 +291,7 @@ fn a_question_only_opens_a_web_page() {
         ("http://acme.example", true),
         ("javascript:alert(1)", false),
         ("file:///etc/passwd", false),
+        ("ftp://acme.example", false),
         ("https://", false),
         ("https:///etc", false),
         ("https://a b", false),
