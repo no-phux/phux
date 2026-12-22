@@ -135,27 +135,51 @@ impl Updater {
                 list(&waiting)
             ));
         }
-        // Nobody has to run anything for a phux this app updates by itself.
-        let offered_here =
-            self.managed().is_some() && self.cli.as_ref().is_none_or(|cli| cli.mutable);
-        let by_hand: Vec<_> = (waiting.iter().copied())
-            .filter(|name| *name != HERE || !offered_here)
-            .collect();
+        let by_hand = self.by_hand();
         let mut text = format!(
             "Phux app {} can't open phux on {}, which {} not updated yet.",
             release.version,
             list(&waiting),
             if waiting.len() == 1 { "is" } else { "are" },
         );
-        if !by_hand.is_empty() {
+        // The card already says how when a package manager owns the phux here.
+        let owned = (self.cli.as_ref())
+            .is_some_and(|cli| cli.available && !cli.mutable && cli.native_command.is_some());
+        let to_run: Vec<_> = (by_hand.iter().copied())
+            .filter(|name| *name != HERE || !owned)
+            .collect();
+        if !to_run.is_empty() {
             text += " First run `phux update` on ";
-            text += &list(&by_hand);
+            text += &list(&to_run);
             text.push('.');
         }
         if by_hand.len() < waiting.len() {
             text += " The update for this computer's phux will be offered here when it is out.";
         }
         Some(text)
+    }
+
+    /// The machines among [`Self::left_behind`] where a person has to update
+    /// phux: all but a phux here that this app updates by itself.
+    fn by_hand(&self) -> Vec<&str> {
+        let offered_here =
+            self.managed().is_some() && self.cli.as_ref().is_none_or(|cli| cli.mutable);
+        (self.left_behind().into_iter())
+            .filter(|name| *name != HERE || !offered_here)
+            .collect()
+    }
+
+    /// The major the next step takes this computer's server to, when that is the
+    /// one after this app's: [`preview_command`] shows beforehand what it would
+    /// do. None while nothing here is about to move there.
+    pub fn moves_here_to(&self) -> Option<u16> {
+        let release = self.release.as_ref()?;
+        let major: u16 = release.protocol.split('.').next()?.parse().ok()?;
+        let next = phux_protocol::PROTOCOL_VERSION.major + 1;
+        let with_the_app = self.left_behind().is_empty()
+            && (self.staged.is_some() || self.app_due())
+            && self.comes_along(&release.protocol);
+        (major == next && (with_the_app || self.by_hand().contains(&HERE))).then_some(major)
     }
 
     /// Take the app on offer, whatever it leaves behind. The next step is due
@@ -175,6 +199,12 @@ impl Updater {
         self.sync_hold();
         true
     }
+}
+
+/// Fetches phux `major` into a temporary folder and has it say what it would do
+/// with the sessions here. It installs and changes nothing.
+pub(crate) fn preview_command(major: u16) -> String {
+    format!("curl -fsSL https://phux.sh/preview-{major} | sh")
 }
 
 /// `a`, `a and b`, `a, b and c`.

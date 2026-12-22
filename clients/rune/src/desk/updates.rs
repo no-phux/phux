@@ -488,6 +488,7 @@ impl Updater {
 }
 
 mod crossing;
+pub(crate) use crossing::preview_command;
 mod desk_actions;
 
 #[cfg(test)]

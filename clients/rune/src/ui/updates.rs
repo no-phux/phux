@@ -13,10 +13,10 @@ use rune::{El, TextStyle, col, row, text};
 use rune_kit::{ButtonVariant, Progress};
 
 use super::settings::{Toggle, primary, secondary, toggle};
-use super::tokens::{Paint, Tokens};
+use super::tokens::{MONO, Paint, Tokens};
 use super::{Button, Level, Size, button, delay, heading};
 use crate::desk::Desk;
-use crate::desk::updates::{Action, Updater, Work};
+use crate::desk::updates::{Action, Updater, Work, preview_command};
 use crate::updates::VERSION;
 
 /// The update's one primary action, a kit `Submit` button in the Tab
@@ -69,7 +69,11 @@ fn headline(updater: &Updater, in_place: bool) -> String {
         // Never "up to date" over an error: the lines below say what failed.
         (_, None, _) if updater.message.is_some() => "Couldn't check for updates".to_owned(),
         (_, None, Some(version)) if !updater.left_behind().is_empty() => {
-            format!("Phux app {version} waits for a server")
+            let servers = match updater.left_behind().len() {
+                1 => "a server",
+                _ => "your servers",
+            };
+            format!("Phux app {version} waits for {servers}")
         }
         (_, _, Some(version)) if updater.staged.is_some() => {
             format!("Phux app {version} installs on restart")
@@ -130,6 +134,38 @@ fn lines(desk: &Desk, t: &Tokens, style: TextStyle) -> El {
     list
 }
 
+/// How to see beforehand what the next major would do with the sessions here,
+/// while the next step takes them there. A command, so in the mono face.
+fn preview(updater: &Updater, key: &'static str, style: TextStyle, t: &Tokens) -> Option<El> {
+    let major = updater.moves_here_to()?;
+    let command = preview_command(major);
+    let line = text(command.clone())
+        .font(style.family(MONO))
+        .color(t.roles.text.text.paint())
+        .wrap()
+        .grow(1.0)
+        .min_w(0.0);
+    let copy = button(key, "Copy", ButtonVariant::Outline, Size::SMALL, t)
+        .on_press(move |_: &mut Desk, tx: &mut rune::Tx| tx.copy(command.clone()));
+    let why = format!(
+        "See first what {major}.0 would do with your sessions. This installs and changes nothing:"
+    );
+    Some(
+        col()
+            .w_full()
+            .gap(t.space.s0_5)
+            .child(text(why).font(style).color(t.roles.text.dim.paint()).wrap())
+            .child(
+                row()
+                    .w_full()
+                    .gap(t.space.s2)
+                    .items_center()
+                    .child(line)
+                    .child(copy),
+            ),
+    )
+}
+
 /// The update, while it is due: a member of the notification stack
 /// (`overlay::stack`), above any question and toast, that never takes the
 /// keyboard by itself.
@@ -156,6 +192,8 @@ pub(super) fn card(desk: &Desk, p: &Tokens) -> Option<El> {
     if !detail(updater, desk.machines.current.as_deref()).is_empty() {
         card.body.push(lines(desk, t, t.ty.caption));
     }
+    card.body
+        .extend(preview(updater, "update-preview-copy", t.ty.caption, t));
     card.body
         .extend(percent.map(|percent| progress(percent, t).key("update-card-progress")));
     // The way around comes before the one primary action, at the corner.
@@ -320,7 +358,13 @@ pub(super) fn settings(desk: &Desk, t: &Tokens) -> El {
                         .wrap(),
                 ),
         )
-        .child(lines(desk, t, secondary(t)));
+        .child(lines(desk, t, secondary(t)))
+        .children(preview(
+            updater,
+            "update-preview-copy-settings",
+            secondary(t),
+            t,
+        ));
     if let Work::Downloading(percent) = updater.work {
         section = section.child(progress(percent, t));
     }
