@@ -1,0 +1,344 @@
+//! A refusal gives a reason that is true, and only a request that asks for
+//! something impossible is told it would break a rule.
+
+use std::collections::BTreeSet;
+
+use phux_core::block::{
+    ActsFor, BlockKey, Broken, CloseTarget, Home, NewBlock, Op, PlaceAt, Record, Refusal, Rule,
+    RunState, Why,
+};
+
+use super::view::{View, drawn_with, is_live};
+use super::{Case, Faults, Undone, hold, undoing};
+
+pub fn check(case: &Case<'_>, refusal: &Refusal, out: &mut Faults) {
+    if let Refusal::Breaks(broken) = refusal {
+        hold(
+            out,
+            asks_for(case, broken),
+            "a request that looks valid is not told it breaks a rule",
+            || format!("{:?}: {broken}", case.op),
+        );
+        return;
+    }
+    hold(
+        out,
+        is_true(case, refusal),
+        "a refusal gives a true reason",
+        || format!("{:?}: {refusal:?}", case.op),
+    );
+    let straight_after = case
+        .undone
+        .is_some_and(|undone| *undone.after == *case.before);
+    let vague = matches!(refusal, Refusal::ChangedSince(_) | Refusal::NotFound(_));
+    hold(
+        out,
+        !(straight_after && vague),
+        "what was just done can be undone",
+        || format!("{:?}: {refusal:?}", case.op),
+    );
+}
+
+fn there(view: &View, record: &Record) -> bool {
+    match record {
+        Record::Session(key) => view.sessions.contains_key(key),
+        Record::Tab(key) => view.tabs.contains_key(key),
+        Record::Block(key) => view.blocks.contains_key(key),
+        Record::Close(key) => view.closes.contains_key(key),
+        Record::Owed { host, block } => view.owed.contains_key(&(*host, *block)),
+        _ => true,
+    }
+}
+
+fn is_true(case: &Case<'_>, refusal: &Refusal) -> bool {
+    let view = case.before;
+    let block = |key: &BlockKey| view.blocks.get(key);
+    match refusal {
+        Refusal::Unauthorized { verb, on } => {
+            case.ask.barred.as_ref() == Some(&(*verb, on.clone()))
+        }
+        Refusal::NotTheOwner => !may_say(case),
+        Refusal::NotFound(record) => !there(view, record),
+        Refusal::Conflict { current } => match case.op {
+            Op::SessionAccept { session, expected } => {
+                view.sessions[session].revision == *current && current != expected
+            }
+            Op::RunAgain {
+                block: key,
+                expected,
+                ..
+            } => view.blocks[key].revision == *current && current != expected,
+            _ => false,
+        },
+        Refusal::Stale { current } => {
+            let (Op::RunStarted { block: key, .. }
+            | Op::RunResumed { block: key, .. }
+            | Op::RunEnded { block: key, .. }
+            | Op::RunLost { block: key, .. }
+            | Op::StopRun { block: key, .. }) = case.op
+            else {
+                return false;
+            };
+            block(key).is_some_and(|b| b.run.as_ref().map(|run| run.id) == *current)
+        }
+        Refusal::Closing(close) => view.closes.contains_key(close),
+        Refusal::TabLocked(tab) => {
+            let locked = view.tabs.get(tab).is_some_and(|tab| tab.locked);
+            locked && would_empty(case, *tab)
+        }
+        Refusal::Intake => match case.op {
+            Op::Close { target, .. } => *target == CloseTarget::Session(view.intake),
+            Op::SessionSetLifetime { session, .. } => *session == view.intake,
+            _ => false,
+        },
+        Refusal::NameTaken(key) => {
+            let name = view.sessions.get(key).map(|row| row.name.as_str());
+            match case.op {
+                Op::SessionRename { name: new, .. } | Op::SessionCreate { name: new, .. } => {
+                    name == Some(new)
+                }
+                Op::Undo { .. } => name.is_some(),
+                _ => false,
+            }
+        }
+        Refusal::StillRunning(key) => block(key).is_some_and(is_live),
+        Refusal::Uncertain(key) => {
+            let run = block(key).and_then(|block| block.run.as_ref());
+            run.is_some_and(|run| run.state == RunState::Lost)
+        }
+        Refusal::OnlyOnce(key) => block(key).is_some_and(|b| !b.facts.can_run_again),
+        Refusal::CreatorAway(name) => !case.creators.contains_key(name),
+        Refusal::ClosedHere { block: key, .. } => block(key).is_none(),
+        Refusal::AlreadyHere(key) => twice(case) || block(key).is_some(),
+        Refusal::CloseOwed(key) => view.owed.keys().any(|(_, owed)| owed == key),
+        Refusal::Bound(key) => {
+            let own = block(key).is_some_and(|b| b.bound_to.is_some() || drawn_with(b).is_some());
+            own || view.blocks.values().any(|b| b.bound_to == Some(*key)) || named(case, *key)
+        }
+        Refusal::NoPlace(key) => !view.spots.contains_key(key),
+        Refusal::TooNew { record, .. } => match record {
+            Record::Session(key) => !view.sessions[key].needs.is_empty(),
+            Record::Tab(key) => !view.tabs[key].needs.is_empty(),
+            Record::Block(key) => !view.blocks[key].needs.is_empty(),
+            _ => false,
+        },
+        Refusal::ChangedSince(record) => case.undone.is_some_and(|u| changed(view, &u, record)),
+        Refusal::TooEarly(until) => case.now < *until,
+        Refusal::Reused | Refusal::Unwritable { .. } | Refusal::NameReserved(_) => false,
+        // Nothing to undo, a layout that can't take it, a contradiction: the
+        // request alone decides.
+        _ => true,
+    }
+}
+
+fn named(case: &Case<'_>, key: BlockKey) -> bool {
+    matches!(case.op, Op::Rebind { block, .. } if *block == key)
+}
+
+/// Whether one request opens the same creator's id twice.
+const fn twice(case: &Case<'_>) -> bool {
+    matches!(
+        case.op,
+        Op::TabOpen { .. } | Op::SessionCreate { .. } | Op::SessionEnsure { .. }
+    )
+}
+
+/// Whether the caller had every right to say what it said.
+fn may_say(case: &Case<'_>) -> bool {
+    let caller = &case.ask.caller;
+    let server = caller.actor == phux_core::Actor::system();
+    let (key, generation) = match case.op {
+        Op::RunStarted {
+            block, generation, ..
+        }
+        | Op::RunResumed {
+            block, generation, ..
+        } => (block, Some(*generation)),
+        Op::RunEnded { block, .. }
+        | Op::RunLost { block, .. }
+        | Op::SetActsFor { block, .. }
+        | Op::Rebind { block, .. } => (block, None),
+        _ => return server,
+    };
+    let Some(block) = case.before.blocks.get(key) else {
+        return false;
+    };
+    let held = block.run.as_ref().map(|run| run.generation);
+    if server {
+        return generation.is_none_or(|generation| held <= Some(generation));
+    }
+    let by = caller.creator.as_ref();
+    let own = by.is_some_and(|by| {
+        block.home == Home::Here
+            && by.name == block.made_by.creator
+            && case.creators.get(&by.name) == Some(&by.generation)
+    });
+    let reports = matches!(case.op, Op::RunEnded { .. } | Op::RunLost { .. });
+    own && !(reports && held != by.map(|by| by.generation))
+}
+
+fn would_empty(case: &Case<'_>, tab: phux_core::block::TabKey) -> bool {
+    let staying = case.before.staying(tab);
+    let leaves: BTreeSet<_> = match case.op {
+        Op::Close { target, .. } => case.before.taken_by(*target),
+        Op::Place { block, .. } | Op::StopRun { block, .. } => [*block].into(),
+        _ => return true,
+    };
+    staying.is_subset(&leaves)
+}
+
+fn changed(view: &View, undone: &Undone<'_>, record: &Record) -> bool {
+    let left = undone.after;
+    match record {
+        Record::Session(key) => {
+            let of = |view: &View| view.sessions.get(key).map(undoing::session);
+            of(view) != of(left)
+        }
+        Record::Tab(key) => {
+            let of = |view: &View| view.tabs.get(key).map(undoing::tab);
+            of(view) != of(left)
+        }
+        Record::Block(key) => {
+            let of = |view: &View| view.blocks.get(key).map(undoing::block);
+            of(view) != of(left)
+        }
+        _ => false,
+    }
+}
+
+/// Whether the request itself, read against the records its caller could
+/// see, asks for what the rule forbids.
+fn asks_for(case: &Case<'_>, broken: &Broken) -> bool {
+    let blank = |name: &str| name.trim().is_empty();
+    let view = case.before;
+    let itself = match case.op {
+        Op::Rebind {
+            block,
+            bound_to,
+            runs_in,
+        } => {
+            let runs_in = runs_in.map(|other| other.block);
+            [*bound_to, runs_in].contains(&Some(*block))
+        }
+        Op::RunStarted { run, .. } => run.get() == 0,
+        _ => false,
+    };
+    if itself {
+        return true;
+    }
+    match &broken.rule {
+        Rule::BadName => match case.op {
+            Op::SessionCreate { .. } | Op::SessionEnsure { .. } | Op::TabOpen { .. } => true,
+            Op::SessionRename { name, .. } => blank(name),
+            Op::TabRename { name, .. } | Op::BlockRename { name, .. } => {
+                name.as_deref().is_some_and(blank)
+            }
+            Op::Open { block, .. } => block.name.as_deref().is_some_and(blank),
+            _ => false,
+        },
+        Rule::EphemeralEmpty => {
+            matches!(case.op, Op::SessionCreate { .. } | Op::SessionEnsure { .. })
+        }
+        Rule::NotPlaceable(_) => !matches!(case.op, Op::Undo { .. }),
+        Rule::ShownNowhere(_) => drawn_nowhere(case),
+        Rule::Unbound => matches!(
+            case.op,
+            Op::Rebind { bound_to: None, .. }
+                | Op::SetFacts { .. }
+                | Op::Open { .. }
+                | Op::TabOpen { .. }
+                | Op::SessionCreate { .. }
+                | Op::SessionEnsure { .. }
+        ),
+        // An ephemeral session left with only what is bound to another's.
+        Rule::NoSession(_) => binds_wrong(view, case),
+        Rule::BoundToMissing(_) | Rule::BoundToUnfit(_) | Rule::BoundApart(_) | Rule::BoundLoop => {
+            binds_wrong(view, case)
+        }
+        Rule::ActsForLoop => match case.op {
+            Op::SetActsFor { .. }
+            | Op::TabOpen { .. }
+            | Op::SessionCreate { .. }
+            | Op::SessionEnsure { .. } => true,
+            Op::Open { block, .. } => matches!(block.acts_for, Some(ActsFor::One(_))),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// Whether the request draws something in a block that is not there, is in
+/// another session, or is drawn in it in turn.
+fn drawn_nowhere(case: &Case<'_>) -> bool {
+    let (key, at) = match case.op {
+        Op::Place { block, at } => (Some(*block), at),
+        Op::Open { at, .. } => (None, at),
+        _ => return false,
+    };
+    let PlaceAt::Detached {
+        session,
+        why: Why::ShownWith { block },
+    } = at
+    else {
+        return false;
+    };
+    let mut seen = BTreeSet::new();
+    let mut next = Some(*block);
+    while let Some(at) = next.filter(|at| seen.insert(*at)) {
+        if Some(at) == key {
+            return true;
+        }
+        next = case.before.blocks.get(&at).and_then(drawn_with);
+    }
+    let shows = case.before.blocks.get(block);
+    shows.is_none_or(|shows| shows.session != *session)
+}
+
+/// Whether the parent a request names is one the block can't have.
+fn binds_wrong(view: &View, case: &Case<'_>) -> bool {
+    let unfit = |new: &NewBlock, session, home: &Home| {
+        let parent = new.bound_to.map(|key| view.blocks.get(&key));
+        parent.is_some_and(|parent| {
+            parent.is_none_or(|parent| {
+                Some(parent.session) != session
+                    || parent.home != *home
+                    || !parent.facts.can_be_bound_to
+            })
+        })
+    };
+    match case.op {
+        Op::Open { block, at, on } => {
+            let of = |key: &BlockKey| view.blocks.get(key).map(|block| block.session);
+            let session = match at {
+                PlaceAt::NewTab { session, .. } | PlaceAt::Detached { session, .. } => {
+                    Some(*session)
+                }
+                PlaceAt::Beside { block, .. }
+                | PlaceAt::Stack { with: block }
+                | PlaceAt::InsteadOf { block } => of(block),
+                PlaceAt::Edge { tab, .. } => view.tabs.get(tab).map(|tab| tab.session),
+            };
+            unfit(block, session, &on.map_or(Home::Here, Home::On))
+        }
+        // Blocks made together, or what a creator declares: neither is
+        // the caller's to know.
+        Op::TabOpen { .. }
+        | Op::SessionCreate { .. }
+        | Op::SessionEnsure { .. }
+        | Op::SetFacts { .. } => true,
+        Op::Rebind {
+            block,
+            bound_to: Some(parent),
+            ..
+        } => {
+            let (child, parent) = (&view.blocks[block], view.blocks.get(parent));
+            let under = view.taken_by(CloseTarget::Block(*block));
+            parent.is_none_or(|parent| {
+                under.contains(&parent.key)
+                    || parent.home != child.home
+                    || !parent.facts.can_be_bound_to
+            })
+        }
+        _ => false,
+    }
+}

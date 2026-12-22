@@ -1,0 +1,364 @@
+//! An edit changes only what it names: every other record is as it was, to
+//! the last field nobody here understands.
+
+use std::collections::BTreeSet;
+
+use phux_core::block::{
+    Block, BlockKey, Detached, Op, PlaceAt, Session, StartNow, Tab, TabKey, Why,
+};
+use phux_core::{SessionKey, SessionLifetime};
+
+use super::tree::Tree;
+use super::view::{View, drawn_with};
+use super::{Case, Faults, hold, undoing};
+
+const ONLY: &str = "an edit changes only what it names";
+const KEPT: &str = "closing blocks never ends a kept session";
+
+pub fn check(case: &Case<'_>, out: &mut Faults) {
+    let new = case.made();
+    let gone = case.gone();
+    let may_go = may_go(case);
+    hold(
+        out,
+        gone.is_subset(&may_go),
+        "nothing else is closed",
+        || format!("{gone:?} went, of {may_go:?}"),
+    );
+    hold(out, new.len() <= asked_for(case.op), ONLY, || {
+        format!("{new:?} appeared")
+    });
+    let mut moved: BTreeSet<_> = gone.union(&new).copied().collect();
+    moved.extend(placed(case));
+    for was in case.before.tabs.values() {
+        match case.after.tabs.get(&was.key) {
+            Some(is) => tab(case, was, is, &moved, out),
+            None => tab_gone(case, was, &moved, out),
+        }
+    }
+    let undone = case
+        .undone
+        .map_or_else(BTreeSet::new, |undone| undone.tabs());
+    let tabs = case.after.tabs.keys();
+    let made = tabs.filter(|key| !case.before.tabs.contains_key(key) && !undone.contains(key));
+    let (made, may) = (made.count(), tabs_asked_for(case));
+    hold(
+        out,
+        made == may,
+        "a request makes the tabs it asks for",
+        || format!("{made} instead of {may}"),
+    );
+    for was in case.before.blocks.values() {
+        if let Some(is) = case.after.blocks.get(&was.key) {
+            block(case, was, is, out);
+        }
+    }
+    for was in case.before.sessions.values() {
+        match case.after.sessions.get(&was.key) {
+            Some(is) => session(case, was, is, out),
+            None => session_gone(case, was, out),
+        }
+    }
+}
+
+fn tab_gone(case: &Case<'_>, was: &Tab, moved: &BTreeSet<BlockKey>, out: &mut Faults) {
+    let undone = case
+        .undone
+        .is_some_and(|undone| undone.tabs().contains(&was.key));
+    let emptied = case.before.inside(was.key).is_subset(moved);
+    hold(out, undone || emptied, ONLY, || {
+        format!("{was:?} went, though not all in it did")
+    });
+}
+
+fn may_go(case: &Case<'_>) -> BTreeSet<BlockKey> {
+    if let Some(target) = case.landing() {
+        return case.before.taken_by(target);
+    }
+    match case.op {
+        Op::RunEnded { block, .. } => case.before.with_bound([*block].into()),
+        Op::Place {
+            at: PlaceAt::InsteadOf { block },
+            ..
+        }
+        | Op::Open {
+            at: PlaceAt::InsteadOf { block },
+            ..
+        } => [*block].into(),
+        _ => BTreeSet::new(),
+    }
+}
+
+fn asked_for(op: &Op) -> usize {
+    let within = |tab: &phux_core::block::NewTab| -> usize {
+        let stacks = tab.layout.leaves().into_iter();
+        stacks.map(|stack| stack.blocks.len()).sum()
+    };
+    match op {
+        Op::Open { .. } => 1,
+        Op::TabOpen { tab, .. } => within(tab),
+        Op::SessionCreate { tabs, .. } | Op::SessionEnsure { tabs, .. } => {
+            tabs.iter().map(within).sum()
+        }
+        _ => 0,
+    }
+}
+
+fn tabs_asked_for(case: &Case<'_>) -> usize {
+    match case.op {
+        Op::TabOpen { .. } => 1,
+        Op::SessionCreate { tabs, .. } => tabs.len(),
+        Op::SessionEnsure { tabs, .. } if !case.made().is_empty() => tabs.len(),
+        _ => usize::from(matches!(case.placing(), Some((_, PlaceAt::NewTab { .. })))),
+    }
+}
+
+/// The blocks a request says to put somewhere.
+fn placed(case: &Case<'_>) -> Vec<BlockKey> {
+    match case.op {
+        Op::Place { block, .. } => vec![*block],
+        Op::Swap { a, b } => vec![*a, *b],
+        _ => Vec::new(),
+    }
+}
+
+fn tab(case: &Case<'_>, was: &Tab, is: &Tab, moved: &BTreeSet<BlockKey>, out: &mut Faults) {
+    if was == is {
+        return;
+    }
+    let mut want = was.clone();
+    let names = |key: &TabKey| *key == was.key;
+    match case.op {
+        Op::TabRename { tab, name } if names(tab) => want.name.clone_from(name),
+        Op::TabLock { tab, locked } if names(tab) => want.locked = *locked,
+        Op::TabMove { tab, to, .. } if names(tab) => want.session = *to,
+        _ => {}
+    }
+    let undone = case
+        .undone
+        .filter(|undone| undone.tabs().contains(&was.key));
+    if let Some(before) = undone.and_then(|undone| undone.before.tabs.get(&was.key)) {
+        want = before.clone();
+    } else if was.layout != is.layout {
+        layout(case, was, is, moved, out);
+        want.layout = is.layout.clone();
+    }
+    want.revision = was.revision;
+    if want != *was {
+        want.revision = was.revision.next();
+    }
+    hold(out, want == *is, ONLY, || {
+        format!("tab was {was:?}\n  is {is:?}\n  not {want:?}")
+    });
+}
+
+/// Without the blocks that came or went, the layout is the same: every
+/// divider, front and unknown field.
+fn layout(case: &Case<'_>, was: &Tab, is: &Tab, moved: &BTreeSet<BlockKey>, out: &mut Faults) {
+    let (mut want, now) = (Tree::of(was), Tree::of(is));
+    let same = match case.op {
+        Op::SetDivider {
+            between: (a, b),
+            share,
+        } => {
+            let there = want.holds(*a) && want.holds(*b);
+            there && want.divide(*a, *b, u64::from(share.get())) && want == now
+        }
+        Op::SetFront { block } => {
+            want.each_spot(&mut |blocks, front| {
+                if let Some(at) = blocks.iter().position(|key| key == block) {
+                    *front = at;
+                }
+            });
+            want == now
+        }
+        Op::Swap { a, b } => {
+            let other = |key| match key {
+                key if key == *a => *b,
+                key if key == *b => *a,
+                key => key,
+            };
+            want.renamed(&other) == now
+        }
+        _ => want.bare(moved) == now.bare(moved),
+    };
+    hold(out, same, ONLY, || {
+        format!("layout was {was:?}\n  is {is:?}")
+    });
+}
+
+fn block(case: &Case<'_>, was: &Block, is: &Block, out: &mut Faults) {
+    if was == is {
+        return;
+    }
+    let mut want = was.clone();
+    named(case, &mut want, is);
+    if is.session != want.session && follows(case, is) {
+        want.session = is.session;
+    }
+    let host = drawn_with(was);
+    let left = host.is_some_and(|host| {
+        let host = case.after.blocks.get(&host);
+        host.is_none_or(|host| host.session != is.session)
+    });
+    if left && want.detached == was.detached {
+        let why = Why::NotPlaced.into();
+        let since = case.now;
+        want.detached = Some(Detached { why, since }.into());
+    }
+    if want != *was {
+        want.revision = was.revision.next();
+    }
+    hold(out, want == *is, ONLY, || {
+        format!("block was {was:?}\n  is {is:?}\n  not {want:?}")
+    });
+}
+
+/// Change in `want` what the request names. What it only decides the server
+/// works out, so that is taken from `is` and judged elsewhere.
+fn named(case: &Case<'_>, want: &mut Block, is: &Block) {
+    let key = is.key;
+    match case.op {
+        Op::BlockRename { block, name } if *block == key => want.name.clone_from(name),
+        Op::SetReach { block, reach } if *block == key => want.reach = *reach,
+        Op::SetFacts { block, facts } if *block == key => want.facts = (*facts).into(),
+        Op::SetActsFor { block, .. } if *block == key => want.acts_for = is.acts_for.clone(),
+        Op::Rebind {
+            block,
+            bound_to,
+            runs_in,
+        } if *block == key => {
+            want.bound_to = *bound_to;
+            want.runs_in = *runs_in;
+            // Drawn where it was tied before, it is drawn where it is now.
+            if is.detached.is_some() && drawn_with(want).is_some() {
+                want.detached.clone_from(&is.detached);
+            }
+        }
+        Op::RunStarted { block, .. }
+        | Op::RunResumed { block, .. }
+        | Op::RunEnded { block, .. }
+        | Op::RunLost { block, .. }
+        | Op::StopRun { block, .. }
+        | Op::RunAgain { block, .. }
+            if *block == key =>
+        {
+            want.run.clone_from(&is.run);
+        }
+        Op::Place { .. } | Op::Swap { .. } if placed(case).contains(&key) => {
+            want.detached.clone_from(&is.detached);
+            want.session = is.session;
+        }
+        Op::Open { block, .. } if block.start == StartNow::AlreadyRunning => {
+            if case.found().is_some_and(|found| found.key == key) {
+                want.name.clone_from(&block.name);
+                want.reach = block.reach;
+                want.acts_for = is.acts_for.clone();
+                want.run.clone_from(&is.run);
+            }
+        }
+        Op::Undo { .. } => {
+            let undone = case.undone.filter(|undone| undone.blocks().contains(&key));
+            if let Some(before) = undone.and_then(|undone| undone.before.blocks.get(&key)) {
+                undoing::give(before, want);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Everything tied to `all`: bound to one, or drawn in the spot of one, or
+/// with `up` what one is bound to.
+fn tied(view: &View, mut all: BTreeSet<BlockKey>, up: bool) -> BTreeSet<BlockKey> {
+    loop {
+        let more = view.blocks.values().filter(|block| {
+            let within = |key: Option<BlockKey>| key.is_some_and(|key| all.contains(&key));
+            let mut above = all.iter().filter_map(|key| view.blocks.get(key));
+            within(block.bound_to)
+                || within(drawn_with(block))
+                || (up && above.any(|other| other.bound_to == Some(block.key)))
+        });
+        let before = all.len();
+        let more: Vec<_> = more.map(|block| block.key).collect();
+        all.extend(more);
+        if all.len() == before {
+            return all;
+        }
+    }
+}
+
+/// Whether a block changed session only because it belongs to one that did.
+fn follows(case: &Case<'_>, is: &Block) -> bool {
+    let (movers, up) = match case.op {
+        Op::TabMove { tab, .. } => (case.before.inside(*tab), true),
+        Op::Rebind { block, .. } => ([*block].into(), false),
+        _ => (placed(case).into_iter().collect(), false),
+    };
+    let there = |key: &BlockKey| case.at(*key).session == is.session;
+    let movers = movers.into_iter().filter(there).collect();
+    tied(case.before, movers, up).contains(&is.key)
+}
+
+fn session(case: &Case<'_>, was: &Session, is: &Session, out: &mut Faults) {
+    let mut want = was.clone();
+    let names = |key: &SessionKey| *key == was.key;
+    match case.op {
+        Op::SessionRename { session, name } if names(session) => want.name.clone_from(name),
+        Op::SessionSetLifetime { session, lifetime } if names(session) => {
+            want.lifetime = *lifetime;
+        }
+        Op::SessionSetProject { session, project } if names(session) => {
+            want.attrs.project_link.clone_from(project);
+        }
+        Op::SessionAccept { session, .. } if names(session) => want.awaiting = false,
+        _ => {}
+    }
+    let undone = case.undone;
+    let undone = undone.filter(|undone| undone.sessions().contains(&was.key));
+    if let Some(undone) = undone {
+        undoing::give_session(&undone.before.sessions[&was.key], &mut want);
+    } else {
+        // Tabs come and go; the rest stay in their order.
+        let elsewhere = |view: &View, key: &TabKey| view.tabs.get(key).map(|tab| tab.session);
+        let moved = |key: &TabKey| matches!(case.op, Op::TabMove { tab, .. } if tab == key);
+        let stays = |key: &&TabKey| {
+            let own = Some(was.key);
+            !moved(key) && elsewhere(case.before, key) == own && elsewhere(case.after, key) == own
+        };
+        let same = was
+            .tabs
+            .iter()
+            .filter(stays)
+            .eq(is.tabs.iter().filter(stays));
+        hold(out, same, ONLY, || {
+            format!("order was {:?}, is {:?}", was.tabs, is.tabs)
+        });
+        want.tabs.clone_from(&is.tabs);
+    }
+    if want != *was {
+        want.revision = was.revision.next();
+    }
+    want.view = is.view;
+    hold(out, want == *is, ONLY, || {
+        format!("session was {was:?}\n  is {is:?}\n  not {want:?}")
+    });
+}
+
+fn session_gone(case: &Case<'_>, was: &Session, out: &mut Faults) {
+    use phux_core::block::CloseTarget::Session as Whole;
+    let closed = case.landing() == Some(Whole(was.key));
+    let ephemeral = was.lifetime == SessionLifetime::Ephemeral
+        || matches!(
+            case.op,
+            Op::SessionSetLifetime { session, lifetime: SessionLifetime::Ephemeral }
+                if *session == was.key
+        )
+        || case.undone.is_some_and(|undone| {
+            let before = undone.before.sessions.get(&was.key);
+            before.is_some_and(|row| row.lifetime == SessionLifetime::Ephemeral)
+        });
+    let left = case.after.is_empty(was.key);
+    hold(out, closed || (ephemeral && left), KEPT, || {
+        format!("{was:?} went")
+    });
+}
