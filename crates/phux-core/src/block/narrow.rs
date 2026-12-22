@@ -7,9 +7,9 @@
 
 use std::collections::BTreeSet;
 
-use super::check::{Found, is_ephemeral, place_rules};
+use super::check::{Found, Loops, is_ephemeral, place_rules};
 use super::ids::HostKey;
-use super::model::Model;
+use super::model::{Model, shown_with};
 use super::ops::{Touched, changes};
 use super::record::{Block, Home};
 use super::rule::{Broken, Record, Rule};
@@ -26,6 +26,10 @@ struct Suspects {
     homes: BTreeSet<SessionKey>,
     tabs: BTreeSet<TabKey>,
     blocks: BTreeSet<BlockKey>,
+    /// Blocks whose way to another changed: a new loop goes through one.
+    linked: BTreeSet<BlockKey>,
+    /// Blocks a tab holds more than once.
+    twice: BTreeSet<BlockKey>,
     /// Blocks that may be in another spot, though their row is the same.
     moved: BTreeSet<BlockKey>,
     closes: BTreeSet<OperationId>,
@@ -38,22 +42,33 @@ fn relied_on(block: &Block) -> (SessionKey, &Home, bool) {
     (block.session, &block.home, block.facts.can_be_bound_to)
 }
 
-/// The blocks a changed tab gained or lost, and any it holds twice.
-fn moved(was: Option<&Tab>, is: Option<&Tab>) -> BTreeSet<BlockKey> {
+/// What a loop could go through.
+fn links(block: &Block) -> impl PartialEq + use<'_> {
+    (
+        block.bound_to,
+        shown_with(block),
+        &block.acts_for,
+        &block.home,
+    )
+}
+
+/// The blocks a changed tab gained or lost, and those it holds twice.
+fn moved(was: Option<&Tab>, is: Option<&Tab>, all: &mut Suspects) {
     let before: BTreeSet<_> = was.into_iter().flat_map(Tab::blocks).collect();
     let mut after = BTreeSet::new();
     let held = is.into_iter().flat_map(Tab::blocks);
     let twice: Vec<_> = held.filter(|block| !after.insert(*block)).collect();
-    let mut moved: BTreeSet<_> = before.symmetric_difference(&after).copied().collect();
-    moved.extend(twice);
-    moved
+    all.moved.extend(before.symmetric_difference(&after));
+    all.moved.extend(&twice);
+    all.twice.extend(twice);
 }
 
 impl Model {
     /// Every fault among the rows a request touched and those that depend on
     /// them, given that `before` had none.
     pub(super) fn check_touched(&self, before: &Self, touched: &Touched) -> Vec<Broken> {
-        let suspects = self.suspects(before, touched);
+        let (suspects, loops) = self.suspects(before, touched);
+        let spots = |key| self.spots_of(key, &suspects.twice);
         let mut out = Found::default();
         self.check_host(&mut out);
         for session in suspects
@@ -77,12 +92,12 @@ impl Model {
             self.check_tab(tab, &mut out);
         }
         for block in suspects.blocks.iter().filter_map(|key| self.block(*key)) {
-            self.check_block(block, &self.spots_of(block.key), &mut out);
+            self.check_block(block, &spots(block.key), &loops, &mut out);
             self.check_number_alone(block, &mut out);
         }
         for block in suspects.moved.difference(&suspects.blocks) {
             if let Some(block) = self.block(*block) {
-                let rules = place_rules(block, &self.spots_of(block.key));
+                let rules = place_rules(block, &spots(block.key));
                 out.all(&Record::Block(block.key), rules);
             }
         }
@@ -107,7 +122,7 @@ impl Model {
         out.once()
     }
 
-    fn suspects(&self, before: &Self, touched: &Touched) -> Suspects {
+    fn suspects(&self, before: &Self, touched: &Touched) -> (Suspects, Loops) {
         let mut all = Suspects {
             sessions: touched.sessions.clone(),
             tabs: touched.tabs.clone(),
@@ -135,20 +150,21 @@ impl Model {
                 all.closes
                     .extend(self.closes_of(CloseTarget::Tab(gone.key)));
             }
-            all.moved
-                .extend(moved(was.map(AsRef::as_ref), is.map(AsRef::as_ref)));
+            moved(was.map(AsRef::as_ref), is.map(AsRef::as_ref), &mut all);
         }
         for (was, is) in changes(&touched.blocks, &before.blocks, &self.blocks) {
             self.suspect_block(was.map(AsRef::as_ref), is.map(AsRef::as_ref), &mut all);
         }
-        let looped = all.blocks.iter().filter_map(|key| self.block(*key));
-        let looped: Vec<_> = looped.flat_map(|block| self.looped_with(block)).collect();
-        all.blocks.extend(looped);
+        let loops = self.loops_through(&all.linked);
+        all.blocks.extend(loops.blocks());
         for name in &touched.externals {
+            // The block it names, and the one it named and may no longer.
+            let is = self.externals.get(name);
+            let was = before.externals.get(name);
             all.blocks
-                .extend(self.externals.get(name).map(|external| external.block));
+                .extend(was.into_iter().chain(is).map(|row| row.block));
         }
-        all
+        (all, loops)
     }
 
     fn suspect_block(&self, was: Option<&Block>, is: Option<&Block>, all: &mut Suspects) {
@@ -164,6 +180,13 @@ impl Model {
                 Home::On(host) => Some((host, key)),
                 _ => None,
             }));
+        if was.map(links) != is.map(links) {
+            all.linked.insert(key);
+        }
+        // How deep it is bound is how deep everything bound to it is.
+        if was.map(|b| b.bound_to) != is.map(|b| b.bound_to) && is.is_some() {
+            all.blocks.extend(self.with_bound(key));
+        }
         if was.map(relied_on) == is.map(relied_on) {
             return;
         }
@@ -189,7 +212,8 @@ impl Model {
     }
 
     /// Every spot a block is in, the one its session orders first first.
-    fn spots_of(&self, block: BlockKey) -> Vec<TabKey> {
+    /// `twice` has the blocks one tab holds more than once.
+    fn spots_of(&self, block: BlockKey, twice: &BTreeSet<BlockKey>) -> Vec<TabKey> {
         let mut tabs: Vec<_> = self.tabs_with(block).collect();
         if tabs.len() > 1 {
             tabs.sort_by_key(|key| {
@@ -203,13 +227,10 @@ impl Model {
                 )
             });
         }
-        let times = |tab: &TabKey| {
-            let blocks = self.tab(*tab).into_iter().flat_map(Tab::blocks);
-            blocks.filter(|held| *held == block).count()
-        };
-        tabs.iter()
-            .flat_map(|tab| std::iter::repeat_n(*tab, times(tab)))
-            .collect()
+        if twice.contains(&block) {
+            tabs.extend(tabs.first().copied());
+        }
+        tabs
     }
 
     fn check_name_alone(&self, key: SessionKey, name: &str, out: &mut Found) {

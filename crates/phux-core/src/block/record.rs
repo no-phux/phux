@@ -19,6 +19,10 @@ pub const MAX_OPTIONS_BYTES: usize = 256 * 1024;
 /// Most bytes in [`Payload::saved`].
 pub const MAX_SAVED_BYTES: usize = 1024 * 1024;
 
+/// Most blocks from one to the last it is bound to in the end, both counted.
+/// Keeps following a binding cheap, whoever made the blocks.
+pub const MAX_BOUND_DEPTH: usize = 64;
+
 /// Feature names this build understands in a row's `needs`.
 const KNOWN_NEEDS: &[&str] = &[];
 
@@ -61,6 +65,7 @@ pub struct Block {
     pub detached: Option<Kept<Detached>>,
     /// Lives and dies with that block. Same host, same session. This is the
     /// only link between lifetimes.
+    /// At most [`MAX_BOUND_DEPTH`] deep.
     pub bound_to: Option<BlockKey>,
     /// The block it can be seen running in. A relation only: it decides
     /// nothing about lifetime or permission, and may name a block that is

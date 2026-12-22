@@ -109,10 +109,47 @@ fn two_live_registrations_each_have_their_own_runs() {
         host.try_as(&creator(OUTSIDE, 3), theirs).unwrap_err(),
         Refusal::NotTheOwner
     );
+    // And silently taken by none of the others.
+    let run = host.run(four);
+    let generation3 = generation(3);
+    let held = Refusal::HeldElsewhere {
+        block: four,
+        generation: generation(4),
+    };
+    let resumed = Op::RunResumed {
+        block: four,
+        run,
+        generation: generation3,
+        proc: None,
+    };
+    let started = Op::RunStarted {
+        block: four,
+        run,
+        generation: generation3,
+        proc: None,
+    };
+    let announced = open(announced("four"), detached(INTAKE));
+    for op in [announced, resumed, started] {
+        let refused = host.try_as(&creator(OUTSIDE, 3), op).unwrap_err();
+        assert_eq!(refused, held);
+    }
+    // Nor by a newer one.
+    let newer = Op::RunResumed {
+        block: three,
+        run: host.run(three),
+        generation: generation(4),
+        proc: None,
+    };
+    let refused = host.try_as(&creator(OUTSIDE, 4), newer).unwrap_err();
+    let by_three = Refusal::HeldElsewhere {
+        block: three,
+        generation: generation3,
+    };
+    assert_eq!(refused, by_three);
     let withdraw = Op::Withdraw { block: four };
     assert_eq!(
         host.try_as(&creator(OUTSIDE, 3), withdraw).unwrap_err(),
-        Refusal::NotTheOwner
+        held
     );
     let own = end(&host, three);
     host.try_as(&creator(OUTSIDE, 3), own).unwrap();
@@ -220,4 +257,60 @@ fn a_remote_run_further_on_replaces_one_that_never_started() {
         "that one runs"
     );
     host.ok(close(CloseTarget::Block(far), 0));
+}
+
+#[test]
+fn a_pending_stop_is_not_taken_from_who_must_heed_it() {
+    let mut host = Host::new();
+    let live = [generation(3), generation(4)].into();
+    host.creators.insert(OUTSIDE.parse().unwrap(), live);
+    let four = creator(OUTSIDE, 4);
+    let talk = host.try_as(&four, open(announced("talk"), detached(INTAKE)));
+    let talk = talk.unwrap().reply.blocks[0].block;
+    let run = host.run(talk);
+    host.ok(close(CloseTarget::Block(talk), 0));
+    let started = |generation| Op::RunStarted {
+        block: talk,
+        run,
+        generation,
+        proc: None,
+    };
+    let resumed = |generation| Op::RunResumed {
+        block: talk,
+        run,
+        generation,
+        proc: None,
+    };
+    let held = Refusal::HeldElsewhere {
+        block: talk,
+        generation: generation(4),
+    };
+    let three = creator(OUTSIDE, 3);
+    let withdraw = Op::Withdraw { block: talk };
+    for op in [started(generation(3)), resumed(generation(3)), withdraw] {
+        assert_eq!(host.try_as(&three, op).unwrap_err(), held);
+    }
+    // Once that one is gone, whoever still has it may say so.
+    host.register(OUTSIDE, 5);
+    let five = creator(OUTSIDE, 5);
+    host.try_as(&five, resumed(generation(5))).unwrap();
+    assert_eq!(
+        host.model.stops().next().unwrap().run.generation,
+        generation(5)
+    );
+}
+
+#[test]
+fn a_lost_run_is_anyones_to_take_back() {
+    let mut host = Host::new();
+    let live = [generation(3), generation(4)].into();
+    host.creators.insert(OUTSIDE.parse().unwrap(), live);
+    let talk = open(announced("talk"), detached(INTAKE));
+    let made = host.try_as(&creator(OUTSIDE, 3), talk.clone()).unwrap();
+    let block = made.reply.blocks[0].block;
+    let run = host.run(block);
+    host.report(Op::RunLost { block, run });
+    host.try_as(&creator(OUTSIDE, 4), talk).unwrap();
+    let run = host.model.block(block).unwrap().run.as_ref().unwrap();
+    assert_eq!(run.generation, generation(4));
 }

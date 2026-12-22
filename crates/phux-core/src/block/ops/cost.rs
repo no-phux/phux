@@ -333,3 +333,84 @@ fn a_request_costs_what_it_touches_whatever_the_size_of_the_host() -> Result<(),
     }
     Ok(())
 }
+
+/// A tab of `blocks` blocks, halved again and again.
+fn wide(blocks: usize) -> Result<LayoutNode<NewStack>, Failed> {
+    if blocks == 1 {
+        let blocks = vec![new_block()?];
+        return Ok(LayoutNode::Leaf(NewStack { blocks, front: 0 }));
+    }
+    let half = blocks / 2;
+    let (first, second) = (wide(half)?, wide(blocks - half)?);
+    Ok(LayoutNode::split(Axis::Column, Share::HALF, first, second))
+}
+
+/// What opening and closing one tab of `blocks` blocks visits.
+fn wide_costs(blocks: usize) -> Result<Vec<(&'static str, u64)>, Failed> {
+    let (mut host, Placed { session, .. }) = host(2)?;
+    let mut open = || -> Result<_, Failed> {
+        let tab = NewTab {
+            name: None,
+            locked: false,
+            layout: wide(blocks)?,
+        };
+        let (made, steps) = host.send(Op::TabOpen {
+            session,
+            index: None,
+            tab,
+        })?;
+        let tab = *made.tabs.first().ok_or("a tab")?;
+        Ok((tab, steps))
+    };
+    let (tab, opened) = open()?;
+    open()?;
+    let (_, asked) = host.send(close(CloseTarget::Tab(tab), 5000))?;
+    let (_, closed) = host.send(close(CloseTarget::Tab(tab), 0))?;
+    let (_, ended) = host.send(close(CloseTarget::Session(session), 0))?;
+    Ok(vec![
+        ("opening a wide tab", opened),
+        ("asking to close it", asked),
+        ("closing it", closed),
+        ("closing its session", ended),
+    ])
+}
+
+/// What a chain of `blocks` blocks, each bound to the last, visits.
+fn chain_costs(blocks: usize) -> Result<Vec<(&'static str, u64)>, Failed> {
+    let (
+        mut host,
+        Placed {
+            session, b, far, ..
+        },
+    ) = host(2)?;
+    let mut last = b;
+    for _ in 1..blocks {
+        let bound = NewBlock {
+            bound_to: Some(last),
+            ..new_block()?
+        };
+        let why = Why::NotPlaced;
+        last = host.open(bound, PlaceAt::Detached { session, why })?;
+    }
+    let at = beside(far);
+    let (_, moved) = host.send(Op::Place { block: b, at })?;
+    let (_, closed) = host.send(close(CloseTarget::Block(b), 0))?;
+    Ok(vec![("moving a chain", moved), ("closing it", closed)])
+}
+
+#[test]
+fn a_large_tab_or_chain_costs_no_more_a_block_than_a_small_one() -> Result<(), Failed> {
+    let wide = (wide_costs(40)?, wide_costs(400)?, 10);
+    let chain = (chain_costs(8)?, chain_costs(64)?, 8);
+    for (small, large, times) in [wide, chain] {
+        for ((name, small), (_, large)) in small.into_iter().zip(large) {
+            // Ways down a map get a little longer too. Anything done to all
+            // of it once for each block grows by the square.
+            assert!(
+                large < 2 * times * small,
+                "{name}: {times} times the blocks visit {large} nodes, not {small}"
+            );
+        }
+    }
+    Ok(())
+}

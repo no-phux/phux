@@ -309,14 +309,14 @@ fn rotate_left<K: Clone, V: Clone>(link: &mut Link<K, V>) {
     *link = Some(up);
 }
 
-/// Counts one node visited, in this crate's own tests. That is how they tell
+/// Counts one node or one leaf of a layout visited, in this crate's own tests. That is how they tell
 /// a request that looks at what it touches from one that looks at the whole
 /// host, without a clock.
 #[cfg(not(test))]
-const fn step() {}
+pub(super) const fn step() {}
 
 #[cfg(test)]
-fn step() {
+pub(super) fn step() {
     STEPS.set(STEPS.get() + 1);
 }
 

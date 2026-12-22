@@ -71,8 +71,8 @@ pub use ops::{
 };
 pub use party::{ActsFor, Attribution, Claim, Evidence, OutsideKind, Party, Reach, Role};
 pub use record::{
-    Block, Chosen, Detached, Home, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, OnEnd, Payload, Place, Why,
-    unknown_needs,
+    Block, Chosen, Detached, Home, MAX_BOUND_DEPTH, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, OnEnd,
+    Payload, Place, Why, unknown_needs,
 };
 pub use request::{ArrangedTab, Filled, NewBlock, NewStack, NewTab, Op, PlaceAt, StartNow};
 pub use rule::{Broken, Record, Rule};

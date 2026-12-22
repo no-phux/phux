@@ -278,6 +278,13 @@ fn binding_cases() -> Vec<Case> {
             block_mut(r, 4).home = unmatched("b");
             block_mut(r, 4).bound_to = Some(block_key(1));
         }),
+        (a_block(164), Rule::BoundTooDeep, |r| {
+            // 64 deep is fine, and one more is not.
+            r.blocks.extend((100..=164).map(block));
+            for n in 101..=164 {
+                block_mut(r, n).bound_to = Some(block_key(n - 1));
+            }
+        }),
         (a_block(4), Rule::BoundLoop, |r| {
             block_mut(r, 4).bound_to = Some(block_key(4));
         }),
@@ -368,7 +375,7 @@ every_rule! {
     NoSession NotOrdered TooDeep HoldsMissing HoldsForeign
     PlacedTwice PlacedAndDetached NoPlace ShownNowhere NotPlaceable
     AliasTaken AliasNotSpent HomeIsHere BorrowedHere
-    Unbound BoundToMissing BoundToUnfit BoundApart BoundLoop ActsForLoop
+    Unbound BoundToMissing BoundToUnfit BoundApart BoundLoop BoundTooDeep ActsForLoop
     ExternalTaken ExternalNotRecorded ExternalElsewhere ExternalNotClosed
     RunZero RunDisagrees
     ClosesMissing ClosesIntake OwedHere OwedButHere StopButHere StopOver

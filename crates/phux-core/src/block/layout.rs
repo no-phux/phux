@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::map::step;
 use super::open::Extra;
 use crate::keys::BlockKey;
 
@@ -175,7 +176,10 @@ impl<L> LayoutNode<L> {
     pub fn leaves(&self) -> Vec<&L> {
         fn collect<'a, L>(node: &'a LayoutNode<L>, out: &mut Vec<&'a L>) {
             match node {
-                LayoutNode::Leaf(leaf) => out.push(leaf),
+                LayoutNode::Leaf(leaf) => {
+                    step();
+                    out.push(leaf);
+                }
                 LayoutNode::Split(split) => {
                     collect(&split.first, out);
                     collect(&split.second, out);
@@ -213,7 +217,10 @@ impl<L> LayoutNode<L> {
     #[must_use]
     pub fn filter_map<M>(&self, keep: &mut impl FnMut(&L) -> Option<M>) -> Option<LayoutNode<M>> {
         let split = match self {
-            Self::Leaf(leaf) => return keep(leaf).map(LayoutNode::Leaf),
+            Self::Leaf(leaf) => {
+                step();
+                return keep(leaf).map(LayoutNode::Leaf);
+            }
             Self::Split(split) => split,
         };
         match (split.first.filter_map(keep), split.second.filter_map(keep)) {

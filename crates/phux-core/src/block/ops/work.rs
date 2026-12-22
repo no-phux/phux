@@ -1,6 +1,8 @@
 //! [`Work`]: the copy a request is carried out on, and the small steps every
 //! request is made of.
 
+use std::collections::BTreeSet;
+
 use super::answer::{Delta, Effect, Refusal, Reply};
 use super::rows::{Left, Touched};
 use super::{Caller, Command, Given};
@@ -228,6 +230,22 @@ impl<'a> Work<'a> {
         Ok(())
     }
 
+    /// Take blocks out of every tab that holds one, each tab once however
+    /// many it loses.
+    pub(super) fn take_out_all(&mut self, blocks: &[BlockKey]) -> Result<(), Refusal> {
+        let gone: BTreeSet<_> = blocks.iter().copied().collect();
+        let tabs = gone.iter().flat_map(|block| self.model.tabs_with(*block));
+        let tabs: BTreeSet<_> = tabs.collect();
+        for key in tabs {
+            let left = self.tab(key)?.layout.retain(|block| !gone.contains(&block));
+            match left {
+                Some(layout) => self.tab_mut(key)?.layout = layout,
+                None => self.drop_tab(key)?,
+            }
+        }
+        Ok(())
+    }
+
     fn drop_tab(&mut self, key: TabKey) -> Result<(), Refusal> {
         let session = self.tab(key)?.session;
         self.session_mut(session)?.tabs.retain(|tab| *tab != key);
@@ -265,7 +283,7 @@ impl<'a> Work<'a> {
             name,
             locked: false,
             layout,
-            needs: std::collections::BTreeSet::new(),
+            needs: BTreeSet::new(),
             revision: crate::keys::Revision::FIRST,
             extra: crate::block::Extra::new(),
         };

@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::block::map::step;
 use crate::block::open::Extra;
 use crate::keys::BlockKey;
 
@@ -129,6 +130,7 @@ impl Stack {
     /// or the last.
     #[must_use]
     pub fn filter(&self, keep: impl Fn(BlockKey) -> bool) -> Option<Self> {
+        self.blocks.iter().for_each(|_| step());
         let front = usize::from(self.front);
         let ahead = self.blocks[..front].iter().filter(|b| keep(**b)).count();
         let blocks: Vec<_> = self.blocks.iter().copied().filter(|b| keep(*b)).collect();

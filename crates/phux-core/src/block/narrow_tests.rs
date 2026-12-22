@@ -29,6 +29,9 @@ use crate::session::Attrs;
 const HOST: HostKey = HostKey::from_bytes([0xaa; 16]);
 const FAR: HostKey = HostKey::from_bytes([0xbb; 16]);
 
+/// Bound to each other, the last [`MAX_BOUND_DEPTH`] less one deep.
+const CHAIN: std::ops::RangeInclusive<u8> = 100..=162;
+
 const fn session(n: u8) -> SessionKey {
     SessionKey::from_bytes([n; 16])
 }
@@ -63,9 +66,61 @@ fn a_run(id: u64) -> Run {
     }
 }
 
+fn claim(id: u8, of: u8) -> Option<External> {
+    let (creator, id) = name(id)?;
+    Some(External {
+        creator,
+        id,
+        block: block(of),
+        closed: None,
+        last_run: None,
+        last_revision: None,
+        extra: Extra::new(),
+    })
+}
+
+fn close(n: u8, target: CloseTarget) -> PendingClose {
+    PendingClose {
+        close: OperationId::from_bytes([n; 16]),
+        by: Caller::server().attribution().into(),
+        target,
+        asked: Stamp(1),
+        until: Stamp(2),
+        force: false,
+        extra: Extra::new(),
+    }
+}
+
+fn stop(n: u8, run: Run) -> Option<PendingStop> {
+    Some(PendingStop {
+        block: block(n),
+        creator: name(0)?.0,
+        run: run.into(),
+        ends_with: EndsWith::Server,
+        bound_to: None,
+        close: OperationId::from_bytes([1; 16]),
+        since: Stamp(1),
+        force: false,
+        extra: Extra::new(),
+    })
+}
+
+fn owed(n: u8, host: HostKey) -> Owed {
+    Owed {
+        host,
+        block: block(n),
+        close: OperationId::from_bytes([1; 16]),
+        since: Stamp(1),
+        force: false,
+        extra: Extra::new(),
+    }
+}
+
 /// Sessions 0 (intake) and 1; tab 1 with blocks 1 and 2, tab 2 with block 3;
 /// block 4 bound to 1 and drawn in it, block 5 of another host and loose, and
-/// block 6 drawn in 2. Session 2 lasts only for block 7.
+/// block 6 drawn in 2. Session 2 lasts only for block 7. Blocks 100 to 162 are
+/// each bound to the one before, one short of the limit. Id 0 names block 1,
+/// and there is a close, a stop and an owed close.
 fn sound() -> Option<Model> {
     let mut rows = Model::new(HOST, session(0), Stamp(1)).into_rows();
     rows.next_alias = Alias(100);
@@ -104,7 +159,7 @@ fn sound() -> Option<Model> {
         can_be_bound_to: true,
         ..Facts::UNSEEN
     };
-    for n in 1..=7_u8 {
+    for n in (1..=7_u8).chain(CHAIN) {
         let why = match n {
             4 => Why::ShownWith { block: block(1) },
             6 => Why::ShownWith { block: block(2) },
@@ -128,7 +183,11 @@ fn sound() -> Option<Model> {
             .into(),
             name: None,
             detached: (n > 3).then(|| Detached { why, since }.into()),
-            bound_to: (n == 4).then(|| block(1)),
+            bound_to: match n {
+                4 => Some(block(1)),
+                101..=162 => Some(block(n - 1)),
+                _ => None,
+            },
             runs_in: None,
             started_by: Caller::server().attribution().into(),
             chosen: Kept::default(),
@@ -137,12 +196,17 @@ fn sound() -> Option<Model> {
             created: Stamp(1),
             on_end: OnEnd::Remove,
             run: Some(a_run(1).into()),
-            external: None,
+            external: name(0).filter(|_| n == 1).map(|(_, id)| id),
             needs: BTreeSet::new(),
             revision: Revision::FIRST,
             extra: Extra::new(),
         });
     }
+    rows.next_alias = Alias(1000);
+    rows.externals.push(claim(0, 1)?);
+    rows.closes.push(close(9, CloseTarget::Block(block(2))));
+    rows.stops.push(stop(8, a_run(1))?);
+    rows.owed.push(owed(9, FAR));
     Model::load(rows).ok()
 }
 
@@ -164,7 +228,7 @@ fn harm_to_block() -> impl Strategy<Value = HarmBlock> {
     prop_oneof![
         yes().prop_map(HarmBlock::Home),
         (0..3_u8).prop_map(HarmBlock::Session),
-        some().prop_map(HarmBlock::Bind),
+        prop::option::of(prop_oneof![1..9_u8, Just(162)]).prop_map(HarmBlock::Bind),
         some().prop_map(HarmBlock::Show),
         (1..9_u8).prop_map(HarmBlock::ActFor),
         (yes(), yes(), yes()).prop_map(|(x, y, z)| HarmBlock::Facts(x, y, z)),
@@ -225,7 +289,7 @@ enum Harm {
 }
 
 fn harm() -> impl Strategy<Value = Harm> {
-    let (s, t, b) = (0..3_u8, 1..4_u8, 1..9_u8);
+    let (s, t, b) = (0..3_u8, 1..4_u8, 1..10_u8);
     let some = prop::option::of(1..9_u8);
     let yes = any::<bool>();
     let target = prop_oneof![
@@ -301,19 +365,11 @@ fn do_harm(model: &mut Model, touched: &mut Touched, harm: Harm) -> Option<()> {
             model.drop_block(&block(n));
         }
         Harm::Block(n, harm) => change_block(model, touched, n, |b| harm_block(b, harm)),
-        Harm::Claim(n, id, of) => {
-            let (creator, id) = name(id)?;
+        Harm::Claim(n, n_id, of) => {
+            let (creator, id) = name(n_id)?;
             change_block(model, touched, n, |b| b.external = Some(id.clone()));
-            touched.externals.insert((creator.clone(), id.clone()));
-            let external = External {
-                creator,
-                id,
-                block: block(of?),
-                closed: None,
-                last_run: None,
-                last_revision: None,
-                extra: Extra::new(),
-            };
+            touched.externals.insert((creator, id));
+            let external = claim(n_id, of?)?;
             model.put_external(&Arc::new(external));
         }
         Harm::Fill(n, blocks) => {
@@ -331,15 +387,7 @@ fn do_harm(model: &mut Model, touched: &mut Touched, harm: Harm) -> Option<()> {
             s.lifetime = SessionLifetime::Ephemeral;
         }),
         Harm::Close(n, target) => {
-            let close = PendingClose {
-                close: OperationId::from_bytes([n; 16]),
-                by: Caller::server().attribution().into(),
-                target,
-                asked: Stamp(1),
-                until: Stamp(2),
-                force: false,
-                extra: Extra::new(),
-            };
+            let close = close(n, target);
             touched.closes.insert(close.close);
             model.put_close(Arc::new(close));
         }
@@ -348,29 +396,12 @@ fn do_harm(model: &mut Model, touched: &mut Touched, harm: Harm) -> Option<()> {
             if over {
                 run.state = RunState::Ended;
             }
-            let stop = PendingStop {
-                block: block(n),
-                creator: name(0)?.0,
-                run: run.into(),
-                ends_with: EndsWith::Server,
-                bound_to: None,
-                close: OperationId::from_bytes([1; 16]),
-                since: Stamp(1),
-                force: false,
-                extra: Extra::new(),
-            };
+            let stop = stop(n, run)?;
             touched.stops.insert((stop.block, stop.run.id));
             model.put_stop(Arc::new(stop));
         }
         Harm::Owe(n, far) => {
-            let owed = Owed {
-                host: if far { FAR } else { HOST },
-                block: block(n),
-                close: OperationId::from_bytes([1; 16]),
-                since: Stamp(1),
-                force: false,
-                extra: Extra::new(),
-            };
+            let owed = owed(n, if far { FAR } else { HOST });
             touched.owed.insert((owed.host, owed.block));
             model.put_owed(Arc::new(owed));
         }

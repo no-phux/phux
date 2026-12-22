@@ -178,7 +178,40 @@ impl Work<'_> {
         Ok(())
     }
 
-    /// Refuse a registration the caller does not hold, or an older one than
+    /// Refuse if a live registration of a creator of this host, other than
+    /// `claimed`, has a run. A lost one is nobody's.
+    pub(super) fn not_held(
+        &self,
+        block: BlockKey,
+        creator: &CreatorName,
+        run: &Run,
+        claimed: CreatorGeneration,
+    ) -> Result<(), Refusal> {
+        let generation = run.generation;
+        let live = self.given.creators.get(creator);
+        let held = run.state.may_be_running() && run.state != RunState::Lost;
+        if held && generation != claimed && live.is_some_and(|live| live.contains(&generation)) {
+            return Err(Refusal::HeldElsewhere { block, generation });
+        }
+        Ok(())
+    }
+
+    /// [`Self::not_held`] for the calling creator. The server speaks for all.
+    fn not_held_by_other(
+        &self,
+        block: BlockKey,
+        creator: &CreatorName,
+        run: &Run,
+    ) -> Result<(), Refusal> {
+        let caller = self.caller.creator.as_ref();
+        let caller = caller.filter(|_| !self.caller.is_server());
+        caller.map_or(Ok(()), |caller| {
+            self.not_held(block, creator, run, caller.generation)
+        })
+    }
+
+    /// Refuse a registration the caller does not hold, one that is not the
+    /// one that has the run while that is live, or an older one than
     /// the run already belongs to.
     fn holds(&self, block: &Block, generation: CreatorGeneration) -> Result<(), Refusal> {
         self.speaks_for(block)?;
@@ -187,6 +220,9 @@ impl Work<'_> {
             .creator
             .as_ref()
             .filter(|_| !self.caller.is_server());
+        if let Some(run) = block.run.as_ref().filter(|_| block.home == Home::Here) {
+            self.not_held(block.key, &block.made_by.creator, run, generation)?;
+        }
         let run = block.run.as_ref().map(|run| run.generation);
         let other = caller.is_some_and(|caller| caller.generation != generation);
         if other || run.is_some_and(|run| generation < run) {
@@ -331,7 +367,9 @@ impl Work<'_> {
 
     /// Remove a block that is over, and end what is bound to it.
     fn drop_with_bound(&mut self, key: BlockKey, why: Gone) -> Result<(), Refusal> {
-        for bound in self.model.with_bound(key) {
+        let all = self.model.with_bound(key);
+        self.take_out_all(&all)?;
+        for bound in all {
             if bound == key {
                 self.drop_block(key, why)?;
                 continue;
@@ -356,17 +394,8 @@ impl Work<'_> {
         let theirs = |creator: &CreatorName| self.caller.is_server() || Some(creator) == name;
         if let Some(block) = self.model.block(key) {
             self.speaks_for(block)?;
-            // Another registration that is still there may hold it.
-            let other = block.run.as_ref().filter(|run| {
-                let caller = self.caller.creator.as_ref();
-                let live = self.given.creators.get(&block.made_by.creator);
-                run.state.may_be_running()
-                    && run.state != RunState::Lost
-                    && caller.is_some_and(|caller| caller.generation != run.generation)
-                    && live.is_some_and(|live| live.contains(&run.generation))
-            });
-            if other.is_some() {
-                return Err(Refusal::NotTheOwner);
+            if let Some(run) = &block.run {
+                self.not_held_by_other(key, &block.made_by.creator, run)?;
             }
         } else {
             let mut known = self.model.claims_on(key);
@@ -375,8 +404,11 @@ impl Work<'_> {
             }
         }
         let stops = self.model.stops_of(key);
-        let stops = stops.filter(|stop| theirs(&stop.creator));
-        let stops: Vec<_> = stops.map(|stop| (key, stop.run.id)).collect();
+        let theirs: Vec<_> = stops.filter(|stop| theirs(&stop.creator)).collect();
+        for stop in &theirs {
+            self.not_held_by_other(key, &stop.creator, &stop.run)?;
+        }
+        let stops: Vec<_> = theirs.iter().map(|stop| (key, stop.run.id)).collect();
         for stop in stops {
             self.drop_stop(stop);
         }
