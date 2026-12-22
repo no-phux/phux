@@ -1,7 +1,8 @@
 //! Binary-level tests for `phux project link` / `unlink`: the link lands on
 //! the session's own server as `project.link`, `phux ls --json` reports it
 //! as `project_link`, and the CLI keeps the `--json` and exit-code contract
-//! for a missing session and a pane target.
+//! for a missing session and a pane target. Then the checkout a session
+//! records, which decides whose session `phux worktree` opens and ends.
 
 use crate::common;
 
@@ -68,4 +69,91 @@ fn project_link_sets_trims_reports_and_clears_the_link() {
 
     drop(server);
     drop(dir);
+}
+
+/// A repository in `root/name`, with a linked worktree beside it called
+/// `example`.
+fn repo_with_worktree(root: &Path, name: &str) -> (String, String) {
+    let repo = root.join(name).join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    for args in [
+        vec!["init", "-q"],
+        vec!["config", "user.email", "t@example.invalid"],
+        vec!["config", "user.name", "phux test"],
+        vec!["commit", "-q", "--allow-empty", "-m", "seed"],
+        vec!["worktree", "add", "-q", "-b", "example", "../example"],
+    ] {
+        let mut git = std::process::Command::new("git");
+        let done = git.current_dir(&repo).args(&args).status().unwrap();
+        assert!(done.success(), "git {args:?}");
+    }
+    let text = |path: std::path::PathBuf| path.to_string_lossy().into_owned();
+    (text(repo), text(root.join(name).join("example")))
+}
+
+fn worktree(server: &common::ServerGuard, args: &[&str]) -> common::Out {
+    let args = [&["worktree"], args].concat();
+    common::Out::of(&mut server.cmd_global(&args))
+}
+
+fn session_names(server: &common::ServerGuard) -> Vec<String> {
+    let names = links(&server.socket).into_iter().map(|(name, _)| name);
+    names.filter(|name| name != "work").collect()
+}
+
+/// Two repositories each have a worktree called `example`. Neither opening
+/// nor removing one reaches the session of the other.
+#[test]
+#[ignore = "spawns a real phux server; run via `just e2e`."]
+fn worktree_commands_leave_another_repositorys_session_alone() {
+    let server = common::ServerGuard::start("wtname");
+    let dir = tempfile::tempdir().unwrap();
+    let (repo_a, tree_a) = repo_with_worktree(dir.path(), "a");
+    let (repo_b, tree_b) = repo_with_worktree(dir.path(), "b");
+    let opened = worktree(&server, &["open", &tree_b, "--repo", &repo_b, "--json"]).json();
+    assert_eq!(opened["session"], "example");
+
+    let refused = worktree(&server, &["open", &tree_a, "--repo", &repo_a, "--json"]);
+    assert_eq!(refused.code, 1, "{refused:?}");
+    let listed = worktree(&server, &["list", &repo_a, "--json"]).json();
+    let rows = listed["worktrees"].as_array().unwrap();
+    assert!(rows.iter().all(|row| row["bound"] == false), "{listed}");
+
+    let removed = worktree(&server, &["remove", &tree_a, "--repo", &repo_a, "--json"]).json();
+    assert_eq!(removed["killed_session"], false, "{removed}");
+    assert!(!Path::new(&tree_a).exists());
+    assert_eq!(session_names(&server), ["example"], "b's session runs on");
+
+    let removed = worktree(&server, &["remove", &tree_b, "--repo", &repo_b, "--json"]).json();
+    assert_eq!(removed["killed_session"], true, "{removed}");
+    assert!(session_names(&server).is_empty());
+}
+
+/// A worktree's session is found by its checkout whatever it is called, so
+/// removing the worktree never leaves a shell in a deleted directory. With
+/// two of them it is not clear what to end, so nothing is.
+#[test]
+#[ignore = "spawns a real phux server; run via `just e2e`."]
+fn removing_a_worktree_ends_its_session_under_any_name() {
+    let server = common::ServerGuard::start("wtother");
+    let dir = tempfile::tempdir().unwrap();
+    let (repo, tree) = repo_with_worktree(dir.path(), "a");
+    assert!(worktree(&server, &["open", &tree, "--repo", &repo]).success());
+    server.success(&["rename", "example", "other"]);
+    let again = worktree(&server, &["open", &tree, "--repo", &repo, "--json"]).json();
+    assert_eq!(again["session"], "other", "{again}");
+    assert_eq!(session_names(&server), ["other"]);
+
+    server.success(&["new", "--json", "-s", "second", "--cwd", &tree]);
+    let remove = ["remove", &tree, "--repo", &repo, "--json"];
+    let refused = worktree(&server, &remove);
+    assert_eq!(refused.code, 1, "{refused:?}");
+    assert!(Path::new(&tree).exists());
+    assert_eq!(session_names(&server), ["other", "second"]);
+
+    server.success(&["kill", "--yes", "second"]);
+    let removed = worktree(&server, &remove).json();
+    assert_eq!(removed["killed_session"], true, "{removed}");
+    assert_eq!(removed["session"], "other", "{removed}");
+    assert!(session_names(&server).is_empty());
 }

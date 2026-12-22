@@ -1,19 +1,20 @@
-//! `phux worktree` — git worktrees bound to sessions by name.
+//! `phux worktree` — git worktrees bound to sessions.
 //!
 //! A composition layer: it shells out to `git worktree` and reuses `new` / `ls`
-//! / `kill`; the server learns nothing about git. The binding is a pure
-//! function of the worktree path ([`session_name_for`]), so it is never stale.
+//! / `kill`; the server learns nothing about git. A new session's name is a
+//! pure function of the worktree path ([`session_name_for`]); which session
+//! belongs to a worktree is read from the checkout it recorded ([`binding`]).
 //! Every verb carries `--json`; `new` and `open` return the seed pane's
 //! `terminal_id` so a fan-out script can send its first prompt.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use phux_config::socket::default_socket_path;
-
-use crate::commands::{WorktreeAction, cli_runtime};
+use crate::commands::WorktreeAction;
 
 use super::git::{WorktreeInfo, git_bytes, git_text, parse_worktrees};
+pub(crate) use binding::live_session_names;
+use binding::{bindings, end_bound_session, live_sessions};
 use session::{NewRequest, run_new, run_open};
 
 #[expect(
@@ -22,6 +23,7 @@ use session::{NewRequest, run_new, run_open};
 )]
 pub(crate) use session::{TaskSession, create_task_worktree};
 
+mod binding;
 mod session;
 
 /// Fallback session name when a worktree basename sanitizes to nothing;
@@ -72,7 +74,7 @@ pub(crate) fn session_name_for(path: &Path) -> String {
 struct BoundWorktree {
     info: WorktreeInfo,
     session: String,
-    /// Whether a session by that name exists right now. `None` when no
+    /// Whether a session made in it exists right now. `None` when no
     /// server is running, which is a different fact from "not bound".
     bound: Option<bool>,
 }
@@ -174,12 +176,17 @@ fn run_list(path: &Path, json: bool, socket: Option<&Path>) -> ExitCode {
     };
     // A missing server is not a listing failure — the worktrees are still
     // real. `bound` degrades to `None` and the human view says "-".
-    let live = live_session_names(socket);
+    let live = live_sessions(socket);
     let bound: Vec<BoundWorktree> = entries
         .into_iter()
         .map(|info| {
-            let session = session_name_for(&info.path);
-            let bound = live.as_ref().map(|names| names.contains(&session));
+            let derived = session_name_for(&info.path);
+            let found = live.as_ref().map(|sessions| {
+                let binding = bindings(sessions, &info.path);
+                binding.session(&derived).map(str::to_owned)
+            });
+            let bound = found.as_ref().map(Option::is_some);
+            let session = found.flatten().unwrap_or(derived);
             BoundWorktree {
                 info,
                 session,
@@ -247,11 +254,12 @@ fn run_remove(
         return report(json, &refusal);
     }
 
-    let name = session_name_for(&entry.path);
-    let killed_session = match kill_bound_session(&name, &entry.path, socket, json) {
-        Ok(killed) => killed,
+    let ended = match end_bound_session(&entry.path, socket, json) {
+        Ok(ended) => ended,
         Err(refusal) => return report(json, &refusal),
     };
+    let killed_session = ended.is_some();
+    let name = ended.unwrap_or_else(|| session_name_for(&entry.path));
 
     let path_str = entry.path.to_string_lossy().into_owned();
     let mut args: Vec<&str> = vec!["worktree", "remove"];
@@ -323,55 +331,6 @@ fn refuse_doomed_removal(entry: &WorktreeInfo, force: bool) -> Option<Refusal> {
         ));
     }
     None
-}
-
-/// Kill the session bound to this worktree and wait until it is gone;
-/// returns whether there was one. Runs before git, which refuses to remove a
-/// worktree a shell still holds open.
-fn kill_bound_session(
-    name: &str,
-    path: &Path,
-    socket: Option<&Path>,
-    json: bool,
-) -> Result<bool, Refusal> {
-    if !live_session_names(socket).is_some_and(|names| names.iter().any(|live| live == name)) {
-        return Ok(false);
-    }
-
-    // `phux worktree rm` names this worktree, and removing it means ending
-    // the session bound to it: the verb itself is the consent the dangerous
-    // kill needs, so it does not ask again.
-    if super::kill::run_kill(
-        name,
-        None,
-        super::server_target::ServerSpec::local(socket.map(Path::to_path_buf)),
-        |_| Ok(()),
-    ) != ExitCode::SUCCESS
-    {
-        return Err(Refusal::workspace(
-            format!(
-                "could not kill session '{name}' bound to {} — worktree left in place",
-                path.display()
-            ),
-            "kill the session yourself with `phux kill`, then retry",
-        ));
-    }
-
-    // `kill` returns once accepted, not once the panes are gone; wait so git
-    // does not find the cwd still held.
-    if !wait_for_session_gone(name, socket) {
-        return Err(Refusal::workspace(
-            format!(
-                "session '{name}' did not shut down within {WAIT_FOR_KILL_MS}ms — worktree left in place; retry, or pass --force once its processes exit"
-            ),
-            "retry once the session's processes exit",
-        ));
-    }
-
-    if !json {
-        outln!("killed session {name}");
-    }
-    Ok(true)
 }
 
 /// Every worktree of the repo containing `path`.
@@ -484,50 +443,6 @@ fn summarize_porcelain(text: &str) -> Option<String> {
         (m, 0) => Some(format!("{m} modified file(s)")),
         (m, u) => Some(format!("{m} modified and {u} untracked file(s)")),
     }
-}
-
-/// How long `remove` waits for a killed session to leave the snapshot.
-const WAIT_FOR_KILL_MS: u64 = 3000;
-
-/// Poll interval while waiting for teardown. Small relative to the budget so
-/// the common case (already gone) costs one round trip.
-const WAIT_POLL_MS: u64 = 50;
-
-/// Block until no session named `name` exists or the budget runs out. An
-/// unreachable server counts as gone.
-fn wait_for_session_gone(name: &str, socket: Option<&Path>) -> bool {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(WAIT_FOR_KILL_MS);
-    loop {
-        match live_session_names(socket) {
-            None => return true,
-            Some(names) if !names.iter().any(|live| live == name) => return true,
-            Some(_) => {}
-        }
-        if std::time::Instant::now() >= deadline {
-            return false;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(WAIT_POLL_MS));
-    }
-}
-
-/// Session names on the server, or `None` when no server runs (shown as `?`
-/// versus `-`).
-pub(crate) fn live_session_names(socket: Option<&Path>) -> Option<Vec<String>> {
-    let socket_path = socket.map_or_else(default_socket_path, Path::to_path_buf);
-    let rt = cli_runtime().ok()?;
-    // `sessions` never aggregates across a federation, so a degraded view is
-    // still exact here.
-    let snapshot = rt
-        .block_on(phux_client::state::get_state(&socket_path))
-        .ok()?
-        .into_snapshot_ignoring_degradation();
-    Some(
-        snapshot
-            .sessions
-            .iter()
-            .map(|session| session.name.clone())
-            .collect(),
-    )
 }
 
 #[cfg(test)]

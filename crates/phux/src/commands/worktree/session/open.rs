@@ -6,10 +6,12 @@ use std::time::Duration;
 
 use phux_client::attach::connection::Connection;
 use phux_client::org::{self, OrgError};
+use phux_client::session::recorded_checkout;
 use phux_protocol::wire::frame::{Committed, ExecState, LaunchSpec, SessionLifetime};
 
 use crate::commands::server_target::ServerTarget;
-use crate::commands::worktree::{binding_json, report, resolve_target, session_name_for};
+use crate::commands::worktree::binding::{bindings, live_sessions, made_in};
+use crate::commands::worktree::{Refusal, binding_json, report, resolve_target, session_name_for};
 use crate::commands::{attach, cli_runtime, ensure_socket_path_fits, new};
 
 pub(in crate::commands::worktree) fn run_open(
@@ -23,7 +25,7 @@ pub(in crate::commands::worktree) fn run_open(
         Ok(found) => found,
         Err(err) => return report(json, &err),
     };
-    let name = session_name_for(&entry.path);
+    let derived = session_name_for(&entry.path);
     let socket_path = socket.unwrap_or_else(phux_config::socket::default_socket_path);
     if let Err(code) = ensure_socket_path_fits(&socket_path) {
         return code;
@@ -42,6 +44,10 @@ pub(in crate::commands::worktree) fn run_open(
     };
     let server = ServerTarget::local(&socket_path);
     new::ensure_local_unseeded_server(&server, json);
+    let name = match session_to_open(&socket_path, &entry.path, derived) {
+        Ok(name) => name,
+        Err(refusal) => return report(json, &refusal),
+    };
     let (mut conn, receipt) =
         match rt.block_on(ensure_open_session(&server, &name, &entry.path)) {
             Ok(opened) => opened,
@@ -112,6 +118,25 @@ pub(in crate::commands::worktree) fn run_open(
             entry.path.display()
         );
         ExitCode::SUCCESS
+    }
+}
+
+/// The session this worktree already has, whatever it is called, else
+/// `derived` for a new one; refused when another checkout's session has that
+/// name.
+fn session_to_open(socket: &Path, path: &Path, derived: String) -> Result<String, Refusal> {
+    let sessions = live_sessions(Some(socket)).unwrap_or_default();
+    let binding = bindings(&sessions, path);
+    if let Some(name) = binding.session(&derived) {
+        return Ok(name.to_owned());
+    }
+    match binding.namesake {
+        // A session with no record may still be this worktree's own.
+        Some(other) if recorded_checkout(&other.attrs).is_some() => Err(Refusal::workspace(
+            format!("session '{derived}' {}", made_in(other)),
+            "rename that session with `phux rename`, then retry",
+        )),
+        _ => Ok(derived),
     }
 }
 
