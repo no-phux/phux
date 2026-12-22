@@ -86,6 +86,31 @@ impl Actions {
     }
 }
 
+impl Actions {
+    /// One row per enabled plugin's `[[panes]]` declaration.
+    pub(crate) fn pane_items(&self) -> impl Iterator<Item = Item> + '_ {
+        let generation = self.snapshot.as_ref().map_or(0, |s| s.generation);
+        self.snapshot
+            .iter()
+            .flat_map(|s| s.entries.iter())
+            .filter_map(move |entry| {
+                let phux_plugin::catalog::Contribution::Pane(pane) = &entry.contribution else {
+                    return None;
+                };
+                Some(Item {
+                    title: pane.title.clone(),
+                    detail: entry.id.plugin.clone(),
+                    kind: "pane",
+                    target: Target::PluginPane {
+                        plugin: entry.id.plugin.clone(),
+                        pane: entry.id.local.clone(),
+                        generation,
+                    },
+                })
+            })
+    }
+}
+
 /// Run `job` on a thread of its own, waking the window with its answer.
 pub(crate) fn worker<T: Send + 'static>(
     waker: Option<rune::Waker>,

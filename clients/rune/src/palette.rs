@@ -40,6 +40,13 @@ pub enum Target {
     Action(Shortcut),
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     Extension(phux_plugin::ConfiguredAction, u64),
+    /// A plugin's `[[panes]]` declaration, from catalog generation `generation`.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    PluginPane {
+        plugin: String,
+        pane: String,
+        generation: u64,
+    },
     MoveToTab,
     /// A theme by id; `None` is System.
     Theme(Option<&'static str>),

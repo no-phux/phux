@@ -14,20 +14,31 @@ impl Desk {
     /// A new tab in `cwd` running `command` (`None`: the shell), as
     /// `new_tab`.
     pub(super) fn new_tab_at(&mut self, cwd: Option<String>, command: Option<Vec<String>>) {
-        let Some(client) = self.connection.client.clone() else {
+        if self.connection.client.is_none() {
             return;
-        };
+        }
         if self.connection.shown.is_none() {
             return self.new_terminal_running(cwd, command);
         }
+        self.new_tab_with(SpawnRequest {
+            command,
+            cwd,
+            ..SpawnRequest::default()
+        });
+    }
+
+    /// A new tab of the selected session running `spawn` (its command, cwd
+    /// and env), placed when the server answers.
+    pub(in crate::desk) fn new_tab_with(&mut self, spawn: SpawnRequest) {
+        let Some(client) = self.connection.client.clone() else {
+            return;
+        };
         let Some(request) = self.spawn_request(
             &client,
             SpawnRequest {
-                command,
-                cwd,
-                env: None,
                 session_id: client.selected_session(),
                 initial_size: self.tab_spawn_size(),
+                ..spawn
             },
         ) else {
             return;

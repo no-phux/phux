@@ -35,7 +35,7 @@ impl Desk {
             Err(why) => return d.reply(id, refused(why)),
         };
         if placement == PluginPanePlacement::Overlay {
-            if !self.declared_popup(d.serial, title, request) {
+            if !self.declared_popup(Some(d.serial), title, request) {
                 return d.reply(id, refused("A popup is already open."));
             }
             d.waiting = Some(Waiting::Overlay { request: id });

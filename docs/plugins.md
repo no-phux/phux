@@ -216,11 +216,16 @@ from the client's working directory.
 | `[[links]]` | no (the URL picker copies) | ⌘-click |
 | `[[sidebar]]` | between Agents and Sessions | between the session list and its footer |
 | `[[widgets]]` | its status-bar slot | `exec` and `text`, in the title bar |
-| `[[panes]]` | palette, keys | no |
+| `[[panes]]` | palette, keys | palette |
 | `[ui]` | no | with `[labs] plugin-ui` ([In-app UI](#in-app-ui)) |
 
 The desktop app runs plugins on Linux and macOS. Its phone form draws actions
 only, and the iOS app runs no plugin commands.
+
+The desktop palette opens a `[[panes]]` row as an ordinary terminal on a local
+server only (the package root must be on the server's filesystem): `split`
+beside the focused pane, `tab` and `zoomed` in a new tab, `overlay` in the
+popup box.
 
 A `[[sidebar]]` section is a heading over `rows` reserved rows, one per pane of
 the attached session whose `format` resolves every token (`none` when no pane

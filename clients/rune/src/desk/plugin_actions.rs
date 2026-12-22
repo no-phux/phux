@@ -33,6 +33,7 @@ mod legacy;
 mod native;
 mod native_cleanup;
 mod ownership;
+mod palette_pane;
 mod pane_command;
 mod presentation;
 mod reads;
