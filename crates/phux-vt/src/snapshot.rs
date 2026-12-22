@@ -80,6 +80,10 @@ type Result<T> = std::result::Result<T, SnapshotCaptureError>;
 impl EncodedSnapshot {
     /// Encode once with an aggregate-bounded sink, then index staged units.
     ///
+    /// An image too large for one transport unit is left out: its pixels are
+    /// missing from the copy, but the pane's text, history and other images
+    /// stay attachable.
+    ///
     /// # Errors
     /// Returns an engine, allocation, framing, or budget error before publication.
     pub fn capture(terminal: &mut Terminal<'_>, limits: SnapshotCaptureLimits) -> Result<Self> {
@@ -93,6 +97,7 @@ impl EncodedSnapshot {
             return Err(error);
         }
         encoded?;
+        drop_oversized_images(&mut sink.bytes, limits.max_record_bytes);
         // Discard geometric-growth spare capacity before exposing slices. The
         // server charges this allocation by its exact retained byte length.
         Self::index(Bytes::from_owner(sink.bytes.into_boxed_slice()), limits)
@@ -127,6 +132,32 @@ impl EncodedSnapshot {
             }
         }
         Ok(snapshot)
+    }
+}
+
+/// Remove each `IMAGE` record wider than `max_record_bytes`, in one pass.
+/// Records carry their own checksum, so the rest stay valid. Malformed framing
+/// is kept for [`EncodedSnapshot::index`] to refuse.
+fn drop_oversized_images(bytes: &mut Vec<u8>, max_record_bytes: usize) {
+    let mut read = ENVELOPE.len();
+    let mut kept = read;
+    while let Some(header) = bytes.get(read..read.saturating_add(HEADER_BYTES)) {
+        let tag = u16::from_le_bytes([header[0], header[1]]);
+        let len = u32::from_le_bytes([header[2], header[3], header[4], header[5]]) as usize;
+        let size = HEADER_BYTES.saturating_add(len);
+        let Some(end) = read.checked_add(size).filter(|end| *end <= bytes.len()) else {
+            break;
+        };
+        if tag != IMAGE || size <= max_record_bytes {
+            if kept != read {
+                bytes.copy_within(read..end, kept);
+            }
+            kept += size;
+        }
+        read = end;
+    }
+    if kept != read {
+        bytes.drain(kept..read);
     }
 }
 
