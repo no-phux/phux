@@ -4091,11 +4091,14 @@ dependencies = [
 name = "phux-resource"
 version = "0.187.0"
 dependencies = [
+ "base64 0.23.1",
  "bytes",
  "libc",
  "nix 0.31.3",
  "phux-core",
  "phux-protocol",
+ "serde",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
