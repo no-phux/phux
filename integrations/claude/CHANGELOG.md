@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.8.4](https://github.com/no-phux/phux/compare/claude-plugin-v0.8.3...claude-plugin-v0.8.4) (2026-12-22)
+
+
+### Bug Fixes
+
+* **agent:** an idle notification sets idle without raising an ask ([#3815](https://github.com/no-phux/phux/issues/3815)) ([f4356e4](https://github.com/no-phux/phux/commit/f4356e455d78249ccd0451b15bb4f16c8fae9eb3))
+* **agent:** label Grok transcript entries with their provider ([afee0fd](https://github.com/no-phux/phux/commit/afee0fd25cb28e78690440cb38f7546f7a517aed))
+* **cli:** confirm sandboxed agents through the server ([d1dfb67](https://github.com/no-phux/phux/commit/d1dfb679ac27f866d46b588a706eead0d3d402b0))
+* **integrations:** report for a pane only when phux confirms it ([c1ec0af](https://github.com/no-phux/phux/commit/c1ec0af82154435ea4704a8e4d6b8a183aad133c))
+* **integrations:** settle mail as its reader and keep hooks in time ([8479064](https://github.com/no-phux/phux/commit/8479064aaeddc34813fcaac8b484bb3c84d321f1))
+
 ## [0.8.3](https://github.com/no-phux/phux/compare/claude-plugin-v0.8.2...claude-plugin-v0.8.3) (2026-12-21)
 
 
