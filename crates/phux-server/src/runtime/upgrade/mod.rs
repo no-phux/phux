@@ -66,8 +66,8 @@ pub(crate) enum UpgradeError {
         /// What went wrong after the actor accepted the request.
         reason: &'static str,
     },
-    /// The live session tree changed while pane actors prepared their replies.
-    #[error("server state changed while collecting upgrade handoffs; retry the upgrade")]
+    /// The live session tree changed while the upgrade was being prepared.
+    #[error("server state changed while preparing the upgrade; retry the upgrade")]
     TreeChanged,
     /// A pane in the tree has an exited engine its exit watcher has not
     /// reaped yet. Same class as [`Self::TreeChanged`]: the reap is imminent.
@@ -150,9 +150,38 @@ pub(super) struct UpgradePlan {
     _listener_fd: OwnedFd,
     /// Each carried delegated socket's duplicated listener (ADR-0163 §5).
     _delegated_listeners: Vec<OwnedFd>,
+    carried: Carried,
     /// Each kind's cut, holding what crosses until exec. Lifted only if
     /// `exec` returns, so the old image keeps serving.
     cuts: Vec<Box<dyn UpgradeCut>>,
+}
+
+/// The records the blob's panes and sessions name. The resumed image reads
+/// them from the store and cannot start when one is gone, so none may go
+/// between the blob and the exec.
+struct Carried {
+    panes: Vec<phux_core::ResourceKey>,
+    sessions: Vec<phux_core::SessionKey>,
+}
+
+impl Carried {
+    fn of(blob: &StateBlob) -> Self {
+        Self {
+            panes: blob.panes.iter().filter_map(|pane| pane.key).collect(),
+            sessions: blob.sessions.iter().filter_map(|s| s.key).collect(),
+        }
+    }
+
+    fn require(&self, state: &SharedState) -> Result<(), UpgradeError> {
+        let intact = state.with(|s| {
+            self.panes.iter().all(|key| s.org().resource(key).is_some())
+                && self
+                    .sessions
+                    .iter()
+                    .all(|key| s.org().session(key).is_some())
+        });
+        intact.then_some(()).ok_or(UpgradeError::TreeChanged)
+    }
 }
 
 /// Everything `prepare_upgrade` reads out of the live server under one lock,
@@ -219,9 +248,15 @@ async fn prepare_upgrade_inner(state: &SharedState) -> Result<UpgradePlan, Upgra
         let blob_fd = blob_file.as_raw_fd();
         let executable = pin_validated_executable(flags.upgrade_source_exe.as_deref())?;
         preflight_blob(&executable.path, &mut blob_file)?;
+        // The preflight held this thread, so timers that came due meanwhile
+        // (a held close running out) have not fired. Let them, while the
+        // caller can still be told to retry.
+        tokio::time::sleep(Duration::from_millis(1)).await;
         // Handoffs and candidate probes yield or run subprocesses. A different
         // connection may have written since the initial validation.
         validate_upgrade_org(state)?;
+        let carried = Carried::of(&blob);
+        carried.require(state)?;
         let fd_flags = clear_inherited_cloexec(blob_fd, listener_fd, &blob, &cuts)?;
         Ok((
             listener,
@@ -230,20 +265,22 @@ async fn prepare_upgrade_inner(state: &SharedState) -> Result<UpgradePlan, Upgra
             executable,
             fd_flags,
             delegated_listeners,
+            carried,
         ))
     }
     .await;
 
-    let (listener, blob_file, blob_fd, executable, fd_flags, delegated_listeners) = match staged {
-        Ok(parts) => parts,
-        Err(error) => {
-            // Await responsive actors before reporting the failure (#1035).
-            // Drop retains responsibility for actors that miss rollback's
-            // deadline, including ones that never answered their initial cut.
-            lift(&mut cuts).await;
-            return Err(error);
-        }
-    };
+    let (listener, blob_file, blob_fd, executable, fd_flags, delegated_listeners, carried) =
+        match staged {
+            Ok(parts) => parts,
+            Err(error) => {
+                // Await responsive actors before reporting the failure (#1035).
+                // Drop retains responsibility for actors that miss rollback's
+                // deadline, including ones that never answered their initial cut.
+                lift(&mut cuts).await;
+                return Err(error);
+            }
+        };
 
     Ok(UpgradePlan {
         executable,
@@ -254,6 +291,7 @@ async fn prepare_upgrade_inner(state: &SharedState) -> Result<UpgradePlan, Upgra
         _blob_file: blob_file,
         _listener_fd: listener,
         _delegated_listeners: delegated_listeners,
+        carried,
         cuts,
     })
 }
@@ -397,7 +435,7 @@ impl UpgradePlan {
         };
         // The caller awaited the acknowledgement after preparation. Recheck
         // now too, before releasing anything or invoking the irreversible exec.
-        if let Err(error) = validate_upgrade_org(state) {
+        if let Err(error) = validate_upgrade_org(state).and_then(|()| self.carried.require(state)) {
             return std::io::Error::new(std::io::ErrorKind::InvalidData, error);
         }
         let mut command = Command::new(&exe);

@@ -184,6 +184,9 @@ impl Model {
             Step::SessionKill { s } => {
                 let s = session(self, *s)?;
                 intent.ends.push(s);
+                // A child moved away from its pane still closes with it, in
+                // whatever tab it is now ([`Fault::ChildMovedAlone`]).
+                intent.empties_locks = true;
                 let operation = self.operation()?;
                 self.send(Command::SessionKill {
                     operation,
