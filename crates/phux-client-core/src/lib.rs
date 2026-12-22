@@ -63,6 +63,7 @@ pub mod note;
 pub mod org_ops;
 pub mod organization;
 pub mod organize;
+pub mod other_major;
 pub mod pane_label;
 pub mod perf;
 pub mod predict;

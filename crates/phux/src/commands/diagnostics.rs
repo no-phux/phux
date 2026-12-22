@@ -6,6 +6,7 @@ use std::process::ExitCode;
 
 use phux_client::attach::{AttachError, is_incompatible_protocol};
 use phux_client::contract::START_SERVER_REMEDY;
+use phux_client::explain::other_version_lines;
 
 use crate::commands::json_err;
 
@@ -19,7 +20,7 @@ pub(crate) const UNANSWERED_SOCKET_HINT: &str = "see the server log for why this
 
 /// How a socket probe failed, for `phux doctor`.
 pub(crate) enum SocketFailure {
-    /// A live server from an older release. `lines` is the recovery.
+    /// A live server of another version. `lines` says which side to update.
     Incompatible(Vec<String>),
     /// `ConnectionRefused` or `NotFound`: nothing is listening.
     Dead,
@@ -29,20 +30,13 @@ pub(crate) enum SocketFailure {
 
 /// Classify `err` for doctor. A live incompatible server is never [`SocketFailure::Dead`].
 pub(crate) fn socket_failure(socket: &Path, err: &AttachError, pid: Option<i32>) -> SocketFailure {
-    if is_incompatible_protocol(err) {
-        SocketFailure::Incompatible(old_server_recovery_lines(socket, pid))
+    if let AttachError::IncompatibleProtocol(message) = err {
+        SocketFailure::Incompatible(other_version_lines(socket, message, pid))
     } else if err.is_no_server() {
         SocketFailure::Dead
     } else {
         SocketFailure::Other
     }
-}
-
-/// The recovery for a live server that does not speak this binary's protocol.
-///
-/// Shared with MCP through `phux_client::explain::old_server_recovery_lines`.
-pub(crate) fn old_server_recovery_lines(socket: &Path, pid: Option<i32>) -> Vec<String> {
-    phux_client::explain::old_server_recovery_lines(socket, pid)
 }
 
 /// The server pid when `err` is an incompatible protocol, otherwise `None`.
@@ -88,8 +82,8 @@ pub(super) fn no_server_lines(
     server_log: &Path,
     pid: Option<i32>,
 ) -> Vec<String> {
-    if is_incompatible_protocol(err) {
-        return old_server_recovery_lines(socket_path, pid);
+    if let AttachError::IncompatibleProtocol(message) = err {
+        return other_version_lines(socket_path, message, pid);
     }
     let refusal = json_err::transport_refusal(err, socket_path, verb, pid);
     let mut lines = vec![refusal.message];
@@ -175,7 +169,9 @@ pub(super) fn attach_error_lines(
             ),
             "run `phux doctor` for a health check".to_owned(),
         ],
-        AttachError::IncompatibleProtocol(_) => old_server_recovery_lines(socket_path, pid),
+        AttachError::IncompatibleProtocol(message) => {
+            other_version_lines(socket_path, message, pid)
+        }
         other => {
             let version = phux_protocol::PROTOCOL_VERSION;
             vec![

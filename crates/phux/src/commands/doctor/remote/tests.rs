@@ -289,7 +289,8 @@ fn an_incompatible_remote_probe_is_not_told_to_remove_the_socket() {
     let check = remote_probe_failure(std::path::Path::new("/tmp/old.sock"), &err, Some(4242));
     assert_eq!(check.status, Status::Fail);
     let text = format!("{}\n{}", check.detail, check.hint.expect("hint"));
-    assert!(text.contains("kill 4242"), "{text}");
+    assert!(text.contains("is older than this phux"), "{text}");
+    assert!(!text.contains("kill"), "{text}");
     assert!(
         !text.contains("stale") && !text.contains("remove"),
         "{text}"

@@ -402,7 +402,7 @@ fn reconcile_version_skew(socket_path: &Path) {
     });
     let lines = skew_handover_lines(&theirs, ours, &result, socket_path, pid);
     // "Upgrading it in place" only after the server has accepted the hand-over.
-    // An incompatible refusal prints the stop-and-start recovery instead.
+    // An incompatible refusal says which side to update instead.
     let started = matches!(result, Ok(crate::commands::upgrade::UpgradeAck::Upgrading));
     for line in &lines {
         if started {
@@ -426,7 +426,7 @@ pub(super) fn skew_handover_lines(
     pid: Option<i32>,
 ) -> Vec<String> {
     use crate::commands::upgrade::UpgradeAck;
-    use phux_client::attach::is_incompatible_protocol;
+    use phux_client::attach::AttachError;
     match result {
         Ok(UpgradeAck::Upgrading) => vec![format!(
             "the running server is {theirs}, this binary is {ours} — upgrading it in place"
@@ -434,8 +434,8 @@ pub(super) fn skew_handover_lines(
         Ok(UpgradeAck::Refused(message) | UpgradeAck::Unexpected(message)) => vec![format!(
             "the server declined the upgrade ({message}); continuing on {theirs}"
         )],
-        Err(err) if is_incompatible_protocol(err) => {
-            crate::commands::diagnostics::old_server_recovery_lines(socket, pid)
+        Err(AttachError::IncompatibleProtocol(message)) => {
+            phux_client::explain::other_version_lines(socket, message, pid)
         }
         Err(err) => vec![format!(
             "could not upgrade the running server ({err}); continuing on {theirs}"

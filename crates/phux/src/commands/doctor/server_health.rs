@@ -28,31 +28,33 @@ pub(super) fn check_server_health(socket_path: &std::path::Path) -> Vec<Check> {
         .filter(|theirs| *theirs != ours)
         .map(|theirs| (theirs, ours));
 
-    let incompatible = version_skew.is_some() && incompatible_running_server(socket_path);
-    let pid = incompatible
-        .then(|| crate::commands::diagnostics::server_pid(socket_path))
-        .flatten();
+    let recovery = version_skew
+        .and_then(|_| other_version_refusal(socket_path))
+        .map(|message| {
+            let pid = crate::commands::diagnostics::server_pid(socket_path);
+            phux_client::explain::other_version_lines(socket_path, &message, pid).join("\n")
+        });
     server_health_checks(
         crash_loop,
         legacy_unit,
         armed_unit.as_deref(),
         version_skew,
-        incompatible.then_some((socket_path, pid)),
+        recovery,
         || phux_server::health::recent_starts(phux_server::health::CRASH_LOOP_WINDOW).len(),
     )
 }
 
-/// Whether the live server at `socket` refused this binary's protocol.
-fn incompatible_running_server(socket: &std::path::Path) -> bool {
+/// What the live server at `socket` said when it refused this binary's
+/// protocol; `None` when it did not.
+fn other_version_refusal(socket: &std::path::Path) -> Option<String> {
     if !socket.exists() {
-        return false;
+        return None;
     }
-    let Ok(runtime) = crate::commands::build_cli_runtime() else {
-        return false;
-    };
-    runtime
-        .block_on(phux_client::state::get_state(socket))
-        .is_err_and(|err| phux_client::attach::is_incompatible_protocol(&err))
+    let runtime = crate::commands::build_cli_runtime().ok()?;
+    match runtime.block_on(phux_client::state::get_state(socket)) {
+        Err(phux_client::attach::AttachError::IncompatibleProtocol(message)) => Some(message),
+        _ => None,
+    }
 }
 
 /// The pure half of [`check_server_health`]. `recent_starts` is only read for
@@ -62,7 +64,7 @@ pub(super) fn server_health_checks(
     legacy_unit: Option<&std::path::Path>,
     armed_unit: Option<&std::path::Path>,
     version_skew: Option<(&str, &str)>,
-    recovery: Option<(&std::path::Path, Option<i32>)>,
+    recovery: Option<String>,
     recent_starts: impl FnOnce() -> usize,
 ) -> Vec<Check> {
     let mut checks = Vec::new();
@@ -135,15 +137,11 @@ pub(super) fn server_health_checks(
 
 /// Choose the remedy by release ordering. Checkout builds that cannot be
 /// ordered retain auto-attach's replaced-binary hand-over policy.
-fn version_skew_hint(
-    theirs: &str,
-    ours: &str,
-    recovery: Option<(&std::path::Path, Option<i32>)>,
-) -> String {
+fn version_skew_hint(theirs: &str, ours: &str, recovery: Option<String>) -> String {
     use crate::commands::version::package;
 
-    if let Some((socket, pid)) = recovery {
-        return crate::commands::diagnostics::old_server_recovery_lines(socket, pid).join("\n");
+    if let Some(recovery) = recovery {
+        return recovery;
     }
 
     match (package(theirs), package(ours)) {

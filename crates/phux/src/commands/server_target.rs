@@ -515,6 +515,9 @@ impl RemoteServer {
     /// The way out: the overlay hint for an unanswered dial, else where to
     /// look on each end.
     fn remedy(&self, err: &AttachError) -> String {
+        if let AttachError::IncompatibleProtocol(why) = err {
+            return phux_client::explain::other_version_remedy(&self.name, why);
+        }
         native::reachability_hint(err, self.loopback).map_or_else(
             || {
                 format!(
