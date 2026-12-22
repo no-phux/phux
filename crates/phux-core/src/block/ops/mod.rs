@@ -34,6 +34,7 @@ mod commit;
 mod cost;
 mod events;
 mod forget;
+mod holders;
 mod open;
 mod place;
 mod restart;
@@ -269,6 +270,7 @@ const fn only_from_server(op: &Op) -> bool {
             | Op::OwedSettled { .. }
             | Op::SetFacts { .. }
             | Op::StartAgain { .. }
+            | Op::HandOver { .. }
     )
 }
 

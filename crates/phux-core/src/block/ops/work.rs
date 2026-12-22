@@ -106,6 +106,7 @@ impl<'a> Work<'a> {
             Op::StopRun { .. }
             | Op::RunAgain { .. }
             | Op::StartAgain { .. }
+            | Op::HandOver { .. }
             | Op::RunStarted { .. }
             | Op::RunResumed { .. }
             | Op::RunEnded { .. }

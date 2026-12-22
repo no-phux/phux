@@ -5,7 +5,6 @@ use super::close::{may_be_running, only_unshown};
 use super::work::Work;
 use crate::activation::ProcIdentity;
 use crate::actor::Verb;
-use crate::block::facts::EndsWith;
 use crate::block::names::CreatorName;
 use crate::block::open::{Kept, Open};
 use crate::block::record::{Block, Home, OnEnd};
@@ -32,6 +31,11 @@ impl Work<'_> {
                 run,
                 generation,
             } => self.start_again(*block, *run, *generation),
+            Op::HandOver {
+                block,
+                run,
+                generation,
+            } => self.hand_over(*block, *run, *generation),
             Op::RunStarted {
                 block,
                 run,
@@ -85,7 +89,11 @@ impl Work<'_> {
         }
     }
 
-    fn edit_run(&mut self, key: BlockKey, edit: impl FnOnce(&mut Run)) -> Result<(), Refusal> {
+    pub(super) fn edit_run(
+        &mut self,
+        key: BlockKey,
+        edit: impl FnOnce(&mut Run),
+    ) -> Result<(), Refusal> {
         let none = Refusal::Stale { current: None };
         let mut block = self.block_mut(key)?;
         edit(block.run.as_mut().ok_or(none)?);
@@ -122,7 +130,7 @@ impl Work<'_> {
     }
 
     /// The block's run, if it is `run` and may still be running.
-    fn current(&self, key: BlockKey, run: RunId) -> Result<&Run, Refusal> {
+    pub(super) fn current(&self, key: BlockKey, run: RunId) -> Result<&Run, Refusal> {
         let current = self.block(key)?.run.as_deref();
         let stale = Refusal::Stale {
             current: current.map(|run| run.id),
@@ -185,24 +193,6 @@ impl Work<'_> {
         Ok(())
     }
 
-    /// Refuse if a live registration of a creator of this host, other than
-    /// `claimed`, has a run. A lost one is nobody's.
-    pub(super) fn not_held(
-        &self,
-        block: BlockKey,
-        creator: &CreatorName,
-        run: &Run,
-        claimed: CreatorGeneration,
-    ) -> Result<(), Refusal> {
-        let generation = run.generation;
-        let live = self.given.creators.get(creator);
-        let held = run.state.may_be_running() && run.state != RunState::Lost;
-        if held && generation != claimed && live.is_some_and(|live| live.contains(&generation)) {
-            return Err(Refusal::HeldElsewhere { block, generation });
-        }
-        Ok(())
-    }
-
     /// [`Self::not_held`] for the calling creator. The server speaks for all.
     fn not_held_by_other(
         &self,
@@ -235,50 +225,6 @@ impl Work<'_> {
         if other || run.is_some_and(|run| generation < run) {
             return Err(Refusal::NotTheOwner);
         }
-        Ok(())
-    }
-
-    /// Ask another registration for a start nobody confirmed.
-    fn start_again(
-        &mut self,
-        key: BlockKey,
-        id: RunId,
-        generation: CreatorGeneration,
-    ) -> Result<(), Refusal> {
-        let block = self.block(key)?;
-        if block.home != Home::Here {
-            return Err(Refusal::Invalid("its own host asks for its starts"));
-        }
-        let run = self.current(key, id)?;
-        if run.state != RunState::Starting {
-            let current = Some(run.id);
-            return Err(Refusal::Stale { current });
-        }
-        // The server that was asked may have started it and gone before it
-        // could say so. A second one would then run beside the first.
-        if block.facts.ends_with == EndsWith::Server {
-            return Err(Refusal::Uncertain(key));
-        }
-        let creator = &block.made_by.creator;
-        self.not_held(key, creator, run, generation)?;
-        if generation <= run.generation {
-            return Err(Refusal::NotTheOwner);
-        }
-        let live = self.given.creators.get(creator);
-        if !live.is_some_and(|live| live.contains(&generation)) {
-            return Err(Refusal::CreatorAway(creator.clone()));
-        }
-        let start = Effect::Start {
-            block: self.reference(block),
-            run: id,
-            generation,
-        };
-        let server = self.given.server;
-        self.edit_run(key, |run| {
-            run.generation = generation;
-            run.server = server;
-        })?;
-        self.effects.push(start);
         Ok(())
     }
 

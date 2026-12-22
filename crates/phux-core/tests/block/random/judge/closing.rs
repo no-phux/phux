@@ -92,6 +92,7 @@ fn locks(case: &Case<'_>, out: &mut Faults) {
             | Op::RunStarted { .. }
             | Op::RunResumed { .. }
             | Op::StartAgain { .. }
+            | Op::HandOver { .. }
             | Op::Withdraw { .. }
             | Op::CloseExpired { .. }
     );
@@ -306,7 +307,9 @@ fn stops(case: &Case<'_>, out: &mut Faults) {
         }
         Op::StopRun { block, force, .. } if runs(block) => want.push((*block, *force)),
         // It is still there, and has no block any more: stop it again.
-        Op::RunStarted { block, run, .. } | Op::RunResumed { block, run, .. } => {
+        Op::RunStarted { block, run, .. }
+        | Op::RunResumed { block, run, .. }
+        | Op::HandOver { block, run, .. } => {
             let stop = case.before.stops.get(&(*block, *run));
             want.extend(stop.map(|stop| (*block, stop.force)));
         }
@@ -399,7 +402,9 @@ fn waiting(case: &Case<'_>, out: &mut Faults) {
     for (key, was) in &case.before.stops {
         let about = matches!(
             case.op,
-            Op::RunStarted { block, run, .. } | Op::RunResumed { block, run, .. }
+            Op::RunStarted { block, run, .. }
+            | Op::RunResumed { block, run, .. }
+            | Op::HandOver { block, run, .. }
                 if (*block, *run) == *key
         );
         let is = case.after.stops.get(key);
@@ -408,7 +413,10 @@ fn waiting(case: &Case<'_>, out: &mut Faults) {
             // Who has it now, and what process it is.
             same.run.generation = is.run.generation;
             same.run.server = case.server;
-            same.run.state = RunState::Stopping;
+            // Only its creator says that it is still going.
+            if !matches!(case.op, Op::HandOver { .. }) {
+                same.run.state = RunState::Stopping;
+            }
             same.run.proc.clone_from(&is.run.proc);
         }
         hold(
