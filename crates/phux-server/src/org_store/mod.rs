@@ -111,8 +111,13 @@ pub enum StoreError {
     #[error("org store io: {0}")]
     Io(#[from] std::io::Error),
     /// The copy a migration needs first failed, so nothing was migrated.
-    #[error("org store not migrated: {0}")]
-    Snapshot(#[from] phux_work::snapshot::SnapshotError),
+    #[error("org store {} not migrated: {source}", .path.display())]
+    Snapshot {
+        /// The store that was left as it was.
+        path: PathBuf,
+        /// Why it could not be copied.
+        source: phux_work::snapshot::SnapshotError,
+    },
     /// The file's schema is newer than this binary reads.
     #[error("org store schema version {found} is newer than this binary reads ({supported})")]
     UnsupportedVersion {

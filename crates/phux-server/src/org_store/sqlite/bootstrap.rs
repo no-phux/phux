@@ -92,9 +92,17 @@ fn migrate(conn: &mut Connection, path: &Path, migrations: &[&str]) -> Result<()
         return Ok(());
     }
     if version > 0 {
-        snapshot(path, &snapshot_dir(path), &format!("schema-{version}"))?;
+        // Leftover partial copies stay: a resumed server can be here without
+        // the store lock, so one may belong to another process.
+        snapshot(path, &snapshot_dir(path), &format!("schema-{version}")).map_err(|source| {
+            StoreError::Snapshot {
+                path: path.to_path_buf(),
+                source,
+            }
+        })?;
     }
-    // A server can run without the store lock on a filesystem that has none.
+    // A server can run without the store lock on a filesystem that has none,
+    // and no other SQLite program honors it.
     // Refuse to migrate a commit the snapshot may not hold.
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     check_writer(&tx, data_version, path)?;
