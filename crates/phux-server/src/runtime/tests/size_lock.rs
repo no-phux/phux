@@ -39,7 +39,7 @@ fn a_locked_view_keeps_its_explicit_sizes_until_it_unlocks() {
     assert_eq!(state.with(|s| s.terminal_size_owner(pane)), Some(desk));
 
     handle_viewport_resize(&state, phone, &ViewportInfo::new(40, 28));
-    handle_client_activity(&state, phone);
+    state.with_mut(|s| note_client_activity(s, phone));
     handle_terminal_resize(&state, phone, &wire, (40, 28), None);
     assert_eq!(drain(&mut receiver), None, "the phone resizes nothing");
     assert_eq!(dims(), (150, 40));
@@ -51,7 +51,7 @@ fn a_locked_view_keeps_its_explicit_sizes_until_it_unlocks() {
     );
 
     handle_size_lock(&state, desk, b"bogus");
-    handle_client_activity(&state, phone);
+    state.with_mut(|s| note_client_activity(s, phone));
     assert_eq!(
         drain(&mut receiver),
         None,
@@ -59,7 +59,7 @@ fn a_locked_view_keeps_its_explicit_sizes_until_it_unlocks() {
     );
 
     handle_size_lock(&state, desk, b"false");
-    handle_client_activity(&state, phone);
+    state.with_mut(|s| note_client_activity(s, phone));
     assert_eq!(
         drain(&mut receiver),
         Some((40, 28)),

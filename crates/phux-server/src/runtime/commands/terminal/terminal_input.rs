@@ -61,12 +61,10 @@ pub(crate) async fn handle_viewport_colors(
 /// `client_id` used one of its panes. Under the `active` window-size policy
 /// a view that wasn't already the last one used takes its panes back to
 /// its own size; otherwise nothing happens.
-pub(crate) fn handle_client_activity(state: &SharedState, client_id: ClientId) {
-    state.with_mut(|s| {
-        if s.note_client_activity(client_id) {
-            refit_client_terminals(s, client_id, None, "ACTIVE_VIEW");
-        }
-    });
+pub(crate) fn note_client_activity(s: &mut crate::ServerState, client_id: ClientId) {
+    if s.note_client_activity(client_id) {
+        refit_client_terminals(s, client_id, None, "ACTIVE_VIEW");
+    }
 }
 
 /// `phux.view.size-lock/v1` from `client_id`: `true` claims its size lock,
