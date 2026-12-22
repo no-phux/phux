@@ -10,7 +10,6 @@ use super::*;
 const KNOWN: &[Fault] = &[
     Fault::ChildMovedAlone,
     Fault::LockedTabMovedAway,
-    Fault::LockedTabClosed,
     Fault::RemotePaneEndedWithSession,
     Fault::PersistentSessionEnded,
     Fault::PlacedTwice,

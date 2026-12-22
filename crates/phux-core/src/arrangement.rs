@@ -16,8 +16,11 @@ use thiserror::Error;
 
 use crate::keys::{ArrangementKey, FreshKeys, ResourceKey, Revision, SessionKey, WorkspaceKey};
 
+mod lock;
 mod slot;
 
+pub(crate) use lock::held_open;
+pub use lock::{locked_tab_closed_by, tab_label};
 pub use slot::carry_tabs;
 
 /// A node in a binary split tree whose leaves are `L`.
@@ -487,42 +490,6 @@ impl Arrangement {
             .collect();
         changed || before != self.groups.len()
     }
-}
-
-/// The locked tab closing `closing` would empty, by its label.
-///
-/// That is the first locked group of their sessions' arrangements whose
-/// every member entry is in `closing`; `None` when no locked tab would go.
-#[must_use]
-pub fn locked_tab_closed_by(org: &crate::org::Org, closing: &[ResourceKey]) -> Option<String> {
-    let sessions: HashSet<SessionKey> = closing
-        .iter()
-        .filter_map(|key| org.resource(key).map(|r| r.session))
-        .collect();
-    sessions.into_iter().find_map(|session| {
-        let key = org.session(&session)?.arrangement?;
-        let groups = &org.arrangement(&key)?.groups;
-        groups.iter().enumerate().find_map(|(index, group)| {
-            let members: Vec<_> = group
-                .tree
-                .leaves()
-                .into_iter()
-                .flat_map(EntryRef::slot_entries)
-                .filter_map(EntryRef::resource)
-                .collect();
-            let emptied = !members.is_empty() && members.iter().all(|m| closing.contains(m));
-            (group.locked && emptied).then(|| tab_label(group, index))
-        })
-    })
-}
-
-/// How a refusal names a group: its name, else its position.
-#[must_use]
-pub fn tab_label(group: &Group, index: usize) -> String {
-    group
-        .name
-        .as_ref()
-        .map_or_else(|| format!("tab {index}"), |name| format!("tab {name:?}"))
 }
 
 /// [`Arrangement::validate`] over a bare group list.

@@ -5,101 +5,18 @@
 //! delete the attribute, move the test to its topic, and take its [`Fault`]
 //! out of [`KNOWN`], so the random sequences start enforcing it.
 
-use phux_core::{
-    ArrangementOwner, CreatePlacement, EntryRef, EntryTarget, Group, Op, Refusal, ResourceKey,
-    SessionKey, SessionLifetime, SourcePin, TerminateMode,
-};
+use phux_core::{ArrangementOwner, CreatePlacement, EntryRef, Op, SessionLifetime};
 
-use crate::layout_steps::{document, split_evenly};
-use crate::oracle::{Fault, faults};
-use crate::support::{Harness, INSTANCE, shell};
+use crate::layout_steps::document;
+use crate::oracle::Fault;
+use crate::support::{INSTANCE, local, remote, shell, tab, two_sessions};
 
 /// What `invariants_hold_after_every_step` tolerates.
 pub const KNOWN: &[Fault] = &[
     Fault::ChildMovedAlone,
     Fault::LockedTabMovedAway,
-    Fault::LockedTabClosed,
     Fault::RemotePaneEndedWithSession,
 ];
-
-fn remote(entry: u8) -> EntryRef {
-    let host = "box".to_owned();
-    EntryRef::new([entry; 16], EntryTarget::Satellite { host, id: 7 })
-}
-
-const fn local(entry: u8, resource: ResourceKey) -> EntryRef {
-    EntryRef::member([entry; 16], resource)
-}
-
-fn tab(id: u8, slots: Vec<EntryRef>) -> Group {
-    Group {
-        id: [id; 16],
-        name: None,
-        tree: split_evenly(slots).expect("a slot"),
-        locked: false,
-    }
-}
-
-impl Harness {
-    /// Write `tabs` as the layout of `s`.
-    fn show(&mut self, s: SessionKey, tabs: Vec<Group>) {
-        let key = self.session(s).arrangement.expect("arranged");
-        let expected = self.reg.org().arrangement(&key).expect("kept").revision;
-        self.run(Op::ArrangementReplace {
-            owner: ArrangementOwner::Session(s),
-            expected,
-            groups: tabs,
-            slot_tabs: true,
-        })
-        .expect("layout");
-    }
-
-    fn lock(&mut self, s: SessionKey, tab: u8) {
-        self.run(Op::ArrangementLock {
-            owner: ArrangementOwner::Session(s),
-            group: [tab; 16],
-            locked: true,
-        })
-        .expect("lock");
-    }
-
-    /// Run `op` and require that it broke no rule; a refusal breaks none.
-    fn judge(&mut self, op: &Op) -> Result<(), Refusal> {
-        let before = self.reg.org().clone();
-        self.run(op.clone())?;
-        let broken = faults(&before, self.reg.org(), &op.into());
-        assert!(broken.is_empty(), "broke {broken:?}");
-        Ok(())
-    }
-
-    fn moving(&self, resource: ResourceKey, to: SessionKey) -> Op {
-        let from = self.resource(resource).session;
-        Op::ResourceMoveMany {
-            resources: vec![resource],
-            sources: vec![SourcePin {
-                session: from,
-                expected: self.session(from).revision,
-            }],
-            to,
-            to_expected: self.session(to).revision,
-        }
-    }
-
-    fn terminating(&self, resource: ResourceKey) -> Op {
-        Op::ResourceTerminate {
-            resource,
-            activation: self.resource(resource).activation.expect("launched").id,
-            mode: TerminateMode::Graceful,
-        }
-    }
-}
-
-fn two_sessions() -> (Harness, SessionKey, SessionKey) {
-    let mut h = Harness::new();
-    let work = h.create_session("work", SessionLifetime::Persistent);
-    let other = h.create_session("other", SessionLifetime::Persistent);
-    (h, work, other)
-}
 
 /// A bound child can be moved away from its parent. Refusing it
 /// takes away something people can do today, so it is the owner's call.
@@ -121,32 +38,6 @@ fn a_locked_tab_survives_a_move() {
     h.show(work, vec![tab(1, vec![local(1, pane)])]);
     h.lock(work, 1);
     let _ = h.judge(&h.moving(pane, other));
-}
-
-/// Ending the panes of a locked tab one at a time empties it: the second
-/// close counts the first pane, which is already stopping, as staying.
-#[test]
-#[should_panic(expected = "broke [LockedTabClosed]")]
-fn a_locked_tab_survives_repeated_terminates() {
-    let (mut h, work, _) = two_sessions();
-    let (left, right) = (h.shell_in(work), h.shell_in(work));
-    h.show(work, vec![tab(1, vec![local(1, left), local(2, right)])]);
-    h.lock(work, 1);
-    h.judge(&h.terminating(left)).expect("one pane stays");
-    let _ = h.judge(&h.terminating(right));
-}
-
-/// A locked tab that also shows a pane on another host refuses to close its
-/// local pane, though the tab would stay.
-#[test]
-#[should_panic(expected = "the remote pane keeps the tab")]
-fn a_remote_pane_keeps_a_locked_tab() {
-    let (mut h, work, _) = two_sessions();
-    let pane = h.shell_in(work);
-    h.show(work, vec![tab(1, vec![local(1, pane), remote(2)])]);
-    h.lock(work, 1);
-    h.judge(&h.terminating(pane))
-        .expect("the remote pane keeps the tab");
 }
 
 /// A split beside a pane that sits behind another in its slot is refused,
