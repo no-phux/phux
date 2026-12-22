@@ -12,7 +12,7 @@ mod create;
 mod empty;
 mod rename;
 
-pub use checkout::{recorded_checkout, sessions_at_checkout};
+pub use checkout::{DIRECTORY, recorded_checkout, same_place, sessions_at_checkout};
 pub use create::{
     CreateOutcome, CreateSessionError, CreateSessionRequest, create_session, launch_failure_reason,
 };

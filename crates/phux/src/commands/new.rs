@@ -37,6 +37,7 @@ pub(crate) fn run(args: crate::commands::NewArgs, socket: Option<std::path::Path
                 empty,
                 ephemeral,
                 idempotency_key,
+                attrs: Vec::new(),
             },
             command,
             env.into_iter().map(|item| (item.key, item.value)).collect(),
@@ -73,6 +74,7 @@ pub(crate) fn run_new(
         empty,
         ephemeral,
         idempotency_key,
+        attrs,
     } = mode;
     let requested = match requested_session_name(name, session, json) {
         Ok(requested) => requested,
@@ -98,7 +100,7 @@ pub(crate) fn run_new(
         if empty {
             return run_new_empty_attached(&rt, &target, requested);
         }
-        return run_new_attached(&rt, &target, requested, command, cwd, lifetime);
+        return run_new_attached(&rt, &target, requested, command, cwd, lifetime, attrs);
     }
     // Clap enforces `--json` => `-s NAME`; this guard only keeps a future caller
     // from panicking.
@@ -135,7 +137,7 @@ pub(crate) const fn session_lifetime(empty: bool, ephemeral: bool) -> SessionLif
 /// How `phux new` runs: headless (`--json`), whether the session starts
 /// with no terminal (`--empty`), its lifetime override (`--ephemeral`), and
 /// whether the create is keyed (`--idempotency-key`, ADR-0126).
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct NewMode {
     /// `--json`: create without attaching and print a document.
     pub(crate) json: bool,
@@ -145,6 +147,8 @@ pub(crate) struct NewMode {
     pub(crate) ephemeral: bool,
     /// `--idempotency-key`, already parsed: the create's `request_token`.
     pub(crate) idempotency_key: Option<IdempotencyKey>,
+    /// More attributes for a session created to attach to.
+    pub(crate) attrs: Vec<(String, String)>,
 }
 
 /// Resolve the server `phux new` talks to; a socket path too long for
@@ -168,6 +172,7 @@ fn run_new_attached(
     command: Vec<String>,
     cwd: Option<PathBuf>,
     lifetime: SessionLifetime,
+    attrs: Vec<(String, String)>,
 ) -> ExitCode {
     if let Some(path) = target.socket_path()
         && let Err(code) = super::attach::nested_attach_guard(path)
@@ -183,6 +188,7 @@ fn run_new_attached(
         command,
         seed_cwd(cwd, target.is_remote()),
         lifetime,
+        attrs,
     )) {
         Ok(target) => target,
         Err(code) => return code,

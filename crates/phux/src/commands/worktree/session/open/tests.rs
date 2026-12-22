@@ -108,7 +108,7 @@ async fn worktree_ensure_carries_project_identity_in_the_atomic_request() {
         "[remote \"origin\"]\nurl = git@github.com:team/work.git\n",
     )
     .unwrap();
-    let expected = phux_client::project_identity::creation_attrs(
+    let mut expected = phux_client::project_identity::creation_attrs(
         checkout.path(),
         &crate::commands::ls::local_hostname(),
         None,
@@ -117,6 +117,7 @@ async fn worktree_ensure_carries_project_identity_in_the_atomic_request() {
         !expected.is_empty(),
         "fixture must exercise nonempty atomic project attributes"
     );
+    expected.extend(own_directory(checkout.path()));
     let server = ServerTarget::Local(fixture.socket.clone());
     let (conn, _) = ensure_open_session(&server, "work", checkout.path())
         .await

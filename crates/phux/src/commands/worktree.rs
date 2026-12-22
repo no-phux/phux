@@ -111,10 +111,19 @@ pub(crate) fn run(args: crate::commands::WorktreeArgs, socket: Option<PathBuf>) 
         } => run_open(target, repo, socket, *attach, *json),
         WorktreeAction::Remove {
             target,
+            end_session,
+            discard_changes,
             force,
             repo,
             json,
-        } => run_remove(target, *force, repo, socket.as_deref(), *json),
+        } => {
+            let consent = Consent {
+                end_session: *end_session || *force,
+                discard_changes: *discard_changes || *force,
+                leave_doubtful: *force,
+            };
+            run_remove(target, consent, repo, socket.as_deref(), *json)
+        }
     }
 }
 
@@ -241,9 +250,20 @@ fn print_list_human(entries: &[BoundWorktree]) {
     }
 }
 
+/// What the caller of `worktree remove` accepts beyond the plain case.
+#[derive(Debug, Clone, Copy)]
+struct Consent {
+    /// Ending a session made there by something else, under another name.
+    end_session: bool,
+    /// Losing uncommitted and untracked files.
+    discard_changes: bool,
+    /// Leaving a session running that may be the worktree's own.
+    leave_doubtful: bool,
+}
+
 fn run_remove(
     target: &str,
-    force: bool,
+    consent: Consent,
     repo: &Path,
     socket: Option<&Path>,
     json: bool,
@@ -253,11 +273,11 @@ fn run_remove(
         Err(err) => return report(json, &err),
     };
 
-    if let Some(refusal) = refuse_doomed_removal(&entry, force) {
+    if let Some(refusal) = refuse_doomed_removal(&entry, consent.discard_changes) {
         return report(json, &refusal);
     }
 
-    let ended = match end_bound_session(&entry.path, socket, force, json) {
+    let ended = match end_bound_session(&entry.path, socket, consent, json) {
         Ok(ended) => ended,
         Err(refusal) => return report(json, &refusal),
     };
@@ -266,7 +286,7 @@ fn run_remove(
 
     let path_str = entry.path.to_string_lossy().into_owned();
     let mut args: Vec<&str> = vec!["worktree", "remove"];
-    if force {
+    if consent.discard_changes {
         args.push("--force");
     }
     args.push(&path_str);
@@ -303,7 +323,7 @@ fn run_remove(
 
 /// Refusals git would issue anyway, checked BEFORE the session kill so a
 /// refused remove has no side effects.
-fn refuse_doomed_removal(entry: &WorktreeInfo, force: bool) -> Option<Refusal> {
+fn refuse_doomed_removal(entry: &WorktreeInfo, discard: bool) -> Option<Refusal> {
     if entry.current {
         return Some(Refusal::workspace(
             "refusing to remove the worktree you are standing in — run this from another checkout",
@@ -325,13 +345,13 @@ fn refuse_doomed_removal(entry: &WorktreeInfo, force: bool) -> Option<Refusal> {
             "run `git worktree unlock` and retry",
         ));
     }
-    if !force && let Some(dirt) = dirty_summary(&entry.path) {
+    if !discard && let Some(dirt) = dirty_summary(&entry.path) {
         return Some(Refusal::workspace(
             format!(
-                "{} has {dirt} — commit, stash, or pass --force (the session was left running)",
+                "{} has {dirt} — commit, stash, or pass --discard-changes (the session was left running)",
                 entry.path.display()
             ),
-            "commit or stash the work, or pass --force to discard it",
+            "commit or stash the work, or pass --discard-changes to lose it",
         ));
     }
     None

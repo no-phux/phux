@@ -10387,9 +10387,10 @@ Remove a worktree, killing the session bound to it first
 
 The session is killed before git runs, because a shell sitting in the directory
 holds it open. A session of the same name made elsewhere is left running.
-Refuses the worktree you are standing in, and one with several sessions. Without
-`--force`, also refuses to end a session that has another name, or to leave one
-that may be the worktree's own.
+Refuses the worktree you are standing in, and one with several sessions. Also
+refuses to end a session that `phux worktree` did not make and that has another
+name (`--end-session`), to lose uncommitted work (`--discard-changes`), and to
+leave a session that may be the worktree's own.
 
 Usage: phux worktree remove [FLAGS] <TARGET>
 
@@ -10397,14 +10398,18 @@ Arguments:
   <TARGET>  Worktree path, branch, or derived session name.
 
 Flags:
-      --force          Remove it despite local changes, or an unexpected
-                       session.
-      --repo <PATH>    Path inside the repository the worktree belongs to.
-                       (default: .)
-      --json           Print JSON instead of text (`phux help json`).
-  -h, --help           Print help
+      --end-session      End the session made there, whatever its name and
+                         whoever made it.
+      --discard-changes  Remove it although it has uncommitted or untracked
+                         files.
+      --force            Both of these, and leave a session that may be its own
+                         running.
+      --repo <PATH>      Path inside the repository the worktree belongs to.
+                         (default: .)
+      --json             Print JSON instead of text (`phux help json`).
+  -h, --help             Print help
 
 Global flags:
-      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>   Colour: auto (default), always, never
+      --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>     Colour: auto (default), always, never
 ```
