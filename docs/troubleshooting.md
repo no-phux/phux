@@ -47,13 +47,16 @@ If the profile is correct, see [recovery](#after-a-crash-or-reboot).
 
 ## Versions
 
-**`incompatible protocol: client offered X, server requires Y`.**
-An older server may still be running. **Save work in every pane first.**
-Stopping the server ends those programs.
+**`this phux is older than the server`**, or `incompatible protocol: client
+offered X, server requires Y` with a higher Y. The server was updated and this
+program was not. Nothing is wrong with the server; leave it running.
 
-1. Find the socket and PID with `phux doctor` or `lsof -nP /path/to/phux.sock`.
-2. Verify the process with `ps -p PID -o pid=,args=`. Never kill by name or port.
-3. Stop only the verified server with `kill PID`, then run `phux server --ensure`.
+1. Update phux here: `phux update`, or your package manager.
+2. Start the program that complained again: it keeps the version it started with.
+
+**`the server is older than this phux`.** Everything in it keeps running, and the
+phux that started it can still open it. It changes version only when it
+restarts, which ends what runs in it, so finish there first.
 
 **`the running server is X; this binary is Y`.** Run `phux upgrade`; panes survive.
 

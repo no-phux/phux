@@ -250,14 +250,14 @@ const CLOSE_EFFECT: &str = "closing them keeps every pane and agent process runn
 /// a resource handle whose registry entry is gone (the other half of
 /// phux-twft), which no client verb can reach.
 const UNLISTED_BLOCKER: &str = "this server predates agent-session-safe handoff and is holding \
-     a resource it no longer lists, so no client command can clear it; only a server restart \
-     (`phux kill --server`, which ends every pane) replaces it";
+     a resource it no longer lists, so no client command can clear it; it stays on its version, \
+     with everything in it running, until it is restarted, which ends every pane";
 
 /// The legacy refusal again after closing every listed session.
 const STILL_BLOCKED: &str = "still refused after closing the agent sessions: a harness may have \
      opened a new one, or the server is holding a resource it no longer lists; run the upgrade \
-     again, and if it keeps refusing only a server restart (`phux kill --server`, which ends \
-     every pane) replaces it";
+     again, and if it keeps refusing the server stays on its version, with everything in it \
+     running, until it is restarted, which ends every pane";
 
 /// The exact commands that close `ids` and retry, for a caller with no one to
 /// ask.

@@ -7,6 +7,8 @@
 pub use phux_client_runtime::session::unexpected_reply;
 use std::path::Path;
 
+use phux_client_core::other_major::{Older, older_side};
+use phux_protocol::PROTOCOL_VERSION;
 use phux_protocol::wire::frame::CommandResult;
 
 /// Explain a [`CommandResult`] a caller did not expect, attributed to `verb`:
@@ -30,71 +32,74 @@ pub fn server_too_old(what: &str, feature: &str) -> String {
     )
 }
 
-/// Lines for a live server that refused this binary's protocol.
+/// Lines for a live server that speaks another protocol than this binary.
 ///
-/// `pid` must identify the owner of this socket, not merely an owned live
-/// process. Even a known pid must be inspected again before signaling it.
-/// Stopping this process closes only the panes it is running.
+/// `message` is the server's refusal, which says which side is older. `pid` is
+/// the socket owner's, named for an old server only. Nothing here suggests
+/// stopping a server: that ends every program running in it.
 #[must_use]
-pub fn old_server_recovery_lines(socket: &Path, pid: Option<i32>) -> Vec<String> {
-    let mut lines = vec![format!(
-        "the server on {} is a live phux server from an older release and does not speak \
-         this binary's protocol",
-        socket.display()
-    )];
-    let Some(socket) = socket.to_str() else {
-        lines.push(
-            "the socket path is not UTF-8; inspect its owner using an OS-native tool, \
-                    then restart against that exact path; no shell recovery command is emitted"
-                .to_owned(),
-        );
-        lines.push("stopping it closes only the panes it is running".to_owned());
-        return lines;
-    };
-    lines.push(format!(
-        "identify and confirm this socket's current owner with `lsof -nP -- {}`",
-        shell_quote(socket)
-    ));
-    lines.push(stop_server_line(pid.filter(|pid| *pid > 0)));
-    lines.push(format!(
-        "then start a fresh server on the same socket under the selected profile with `{}`",
-        restart_command(socket, &phux_config::instance::profile())
-    ));
-    lines.push("stopping it closes only the panes it is running".to_owned());
-    lines.push(format!(
-        "selected-profile server log: {}",
-        phux_config::instance::server_log_path().display()
-    ));
-    lines
-}
-
-fn stop_server_line(pid: Option<i32>) -> String {
-    pid.map_or_else(
-        || {
-            "inspect the reported positive owner PID with `ps -p PID -o pid=,ppid=,user=,args=`; \
-            only after verifying it still owns this socket, stop that exact PID"
-                .to_owned()
-        },
-        |pid| {
+pub fn other_version_lines(socket: &Path, message: &str, pid: Option<i32>) -> Vec<String> {
+    let ours = PROTOCOL_VERSION.major;
+    let socket = socket.display();
+    match older_side(message) {
+        Older::Client(major) => vec![
             format!(
-                "inspect the socket owner with `ps -p {pid} -o pid=,ppid=,user=,args=`; \
-             only if it still owns this socket, stop it with `kill {pid}`"
-            )
-        },
-    )
+                "this phux is older than the server on {socket}: it speaks protocol {ours}, the \
+                 server {major}"
+            ),
+            "the server is fine, and everything in it keeps running".to_owned(),
+            UPDATE_HERE.to_owned(),
+            "if phux is updated already, start this program again: it keeps the version it \
+             started with"
+                .to_owned(),
+        ],
+        Older::Server(major) => vec![
+            format!(
+                "the server on {socket} is older than this phux: it speaks protocol {major}, this \
+                 phux {ours}"
+            ),
+            "everything in it keeps running, and the phux that started it can still open it"
+                .to_owned(),
+            "it changes to a newer phux only when it restarts, which ends what runs in it, so \
+             finish there first"
+                .to_owned(),
+            pid.filter(|pid| *pid > 0).map_or_else(
+                || {
+                    format!(
+                        "server log: {}",
+                        phux_config::instance::server_log_path().display()
+                    )
+                },
+                |pid| {
+                    format!(
+                        "server process: {pid}; log: {}",
+                        phux_config::instance::server_log_path().display()
+                    )
+                },
+            ),
+        ],
+        Older::Unknown => vec![
+            format!("the server on {socket} and this phux can't talk to each other: {message}"),
+            "everything in it keeps running".to_owned(),
+            "update whichever is older: `phux update` updates this phux, `phux upgrade` hands \
+             the server this phux and keeps every pane"
+                .to_owned(),
+        ],
+    }
 }
 
-/// Single-quote a shell word, including embedded apostrophes.
-fn shell_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "'\"'\"'"))
-}
+/// How this copy of phux is updated.
+const UPDATE_HERE: &str =
+    "update phux here: `phux update`, or the package manager that installed it";
 
-fn restart_command(socket: &str, profile: &str) -> String {
-    format!(
-        "PHUX_PROFILE={} phux server --ensure --socket {}",
-        shell_quote(profile),
-        shell_quote(socket)
-    )
+/// The one-line advice for a server on another machine, `name`.
+#[must_use]
+pub fn other_version_remedy(name: &str, message: &str) -> String {
+    match older_side(message) {
+        Older::Client(_) => format!("phux on {name} is newer than this one; {UPDATE_HERE}"),
+        Older::Server(_) => format!("phux on {name} is older than this one; update it there"),
+        Older::Unknown => format!("update phux on {name} or here, whichever is older"),
+    }
 }
 
 /// The owner pid proven by this socket's peer credentials, when available.
@@ -160,7 +165,6 @@ fn our_uid() -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use phux_protocol::PROTOCOL_VERSION;
     use phux_protocol::wire::frame::{CommandValue, ErrorCode};
 
     use super::*;
@@ -210,100 +214,50 @@ mod tests {
         }
     }
 
+    /// What a 2.0 server answers a 1.x client, word for word.
+    const NEWER: &str = "incompatible protocol: client offered 1.4.0, server requires 2.x; update \
+                         phux there; a program started before an update keeps the old version \
+                         until it is started again";
+    const OLDER: &str = "incompatible protocol: client offered 1.4.0, server requires 0.9.x; \
+                         update the phux server so protocol major.minor match";
+
+    /// Whichever side is older, the advice names it and never how to end the
+    /// server's programs.
     #[test]
-    fn old_server_recovery_inspects_only_the_socket_owner_and_restarts_that_socket() {
+    fn another_version_is_told_which_side_to_update_and_never_to_stop_the_server() {
         let socket = Path::new("/tmp/phux.sock");
-        let with_pid = old_server_recovery_lines(socket, Some(4242)).join("\n");
-        assert!(with_pid.contains("`kill 4242`"), "{with_pid}");
-        assert!(
-            with_pid.contains("`ps -p 4242 -o pid=,ppid=,user=,args=`"),
-            "{with_pid}"
-        );
-        assert!(
-            with_pid.contains("`lsof -nP -- '/tmp/phux.sock'`"),
-            "{with_pid}"
-        );
-        assert!(
-            with_pid.contains("phux server --ensure --socket '/tmp/phux.sock'`"),
-            "{with_pid}"
-        );
-        assert!(with_pid.contains("closes only the panes"), "{with_pid}");
-        assert!(with_pid.find("`ps -p").unwrap() < with_pid.find("`kill 4242`").unwrap());
-        assert!(with_pid.contains("/server.log"), "{with_pid}");
-        assert_recovery_is_clean(&with_pid);
-
-        let unknown = old_server_recovery_lines(socket, None).join("\n");
-        assert!(
-            unknown.contains("`lsof -nP -- '/tmp/phux.sock'`"),
-            "{unknown}"
-        );
-        assert!(
-            unknown.contains("`ps -p PID -o pid=,ppid=,user=,args=`"),
-            "{unknown}"
-        );
-        assert!(
-            unknown.contains("phux server --ensure --socket '/tmp/phux.sock'`"),
-            "{unknown}"
-        );
-        assert!(!unknown.contains("`kill "), "{unknown}");
-        assert_recovery_is_clean(&unknown);
-    }
-
-    #[test]
-    fn recovery_never_names_nonpositive_pids() {
-        for pid in [0, -1, -4242] {
-            let recovery =
-                old_server_recovery_lines(Path::new("/tmp/old.sock"), Some(pid)).join("\n");
-            assert!(!recovery.contains("`kill "), "{recovery}");
-            assert!(recovery.contains("`ps -p PID "), "{recovery}");
+        for (message, says) in [
+            (
+                NEWER,
+                &["this phux is older than the server", "`phux update`"][..],
+            ),
+            (OLDER, &["the server on /tmp/phux.sock is older", "4242"]),
+            (
+                "no session records",
+                &["`phux upgrade`", "no session records"],
+            ),
+        ] {
+            let text = other_version_lines(socket, message, Some(4242)).join("\n");
+            for part in says {
+                assert!(text.contains(part), "{part}: {text}");
+            }
+            assert!(text.contains("keeps running"), "{text}");
+            for word in ["kill", "stop", "lsof", "stale", "remove"] {
+                assert!(!text.contains(word), "{word}: {text}");
+            }
         }
+        let newer = other_version_lines(socket, NEWER, Some(4242)).join("\n");
+        assert!(!newer.contains("4242"), "{newer}");
+        let older = other_version_lines(socket, OLDER, Some(0)).join("\n");
+        assert!(!older.contains("process"), "{older}");
     }
 
-    #[cfg(unix)]
     #[test]
-    fn recovery_quotes_socket_paths_and_preserves_selected_profiles() {
-        let directory = tempfile::tempdir().expect("private shell directory");
-        let socket = "/tmp/a profile's $(touch NEVER_RUN); `echo bad`.sock";
-        let quoted = shell_quote(socket);
-        let lines = old_server_recovery_lines(Path::new(socket), None).join("\n");
-        assert!(
-            lines.contains(&format!("`lsof -nP -- {quoted}`")),
-            "{lines}"
-        );
-        assert_recovery_is_clean(&lines);
-        for profile in ["dev", "default", "another-profile"] {
-            let command = restart_command(socket, profile);
-            // Replace the phux executable with a harmless shell function to inspect
-            // argv/environment. No phux process, socket, or signal is involved.
-            let output = std::process::Command::new("sh")
-                .current_dir(directory.path())
-                .arg("-c")
-                .arg(format!(
-                    "phux() {{ printf '%s\\n' \"$PHUX_PROFILE\" \"$@\"; }}; {command}"
-                ))
-                .output()
-                .expect("shell");
-            assert!(output.status.success());
-            assert_eq!(
-                String::from_utf8(output.stdout).expect("UTF-8"),
-                format!("{profile}\nserver\n--ensure\n--socket\n{socket}\n")
-            );
-        }
-        let other = restart_command("/tmp/other.sock", "other");
-        assert!(!other.contains(&quoted), "{other}");
-        assert!(other.contains("PHUX_PROFILE='other'"), "{other}");
-        assert!(!directory.path().join("NEVER_RUN").exists());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_non_utf8_socket_gets_no_lossy_shell_command() {
-        use std::os::unix::ffi::OsStrExt;
-        let socket = Path::new(std::ffi::OsStr::from_bytes(b"/tmp/\xff.sock"));
-        let lines = old_server_recovery_lines(socket, Some(4242)).join("\n");
-        assert!(lines.contains("not UTF-8"), "{lines}");
-        assert!(!lines.contains("`kill "), "{lines}");
-        assert!(!lines.contains("phux server --ensure"), "{lines}");
+    fn a_remote_of_another_version_names_the_machine_to_update() {
+        let newer = other_version_remedy("studio", NEWER);
+        assert!(newer.contains("`phux update`"), "{newer}");
+        let older = other_version_remedy("studio", OLDER);
+        assert!(older.contains("update it there"), "{older}");
     }
 
     #[cfg(unix)]
@@ -394,18 +348,5 @@ mod tests {
         assert_eq!(server_pid(&socket_a), Some(pid_a));
         assert_eq!(server_pid(&socket_b), Some(pid_b));
         assert_eq!(server_pid(&directory.path().join("missing.sock")), None);
-    }
-
-    fn assert_recovery_is_clean(text: &str) {
-        for forbidden in [
-            "phux upgrade",
-            "stale",
-            "survive",
-            "remove",
-            "pkill",
-            "killall",
-        ] {
-            assert!(!text.contains(forbidden), "{forbidden} in {text}");
-        }
     }
 }

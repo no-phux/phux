@@ -170,91 +170,74 @@ fn attach_error_lines_name_their_cause_and_remedy() {
     );
 }
 
-/// A live old server prints the stop-and-start recovery, with the pid when
-/// it is known, and never the generic doctor / upgrade / stale / remove advice.
-#[test]
-fn incompatible_lines_are_the_stop_recovery_with_and_without_a_pid() {
-    let socket = Path::new("/tmp/old.sock");
-    let log = Path::new("/state/phux/server.log");
-    let err = AttachError::IncompatibleProtocol(
-        "incompatible protocol: client offered 1.4.0, server requires 0.9.x; \
-         update the phux server so protocol major.minor match"
-            .to_owned(),
+/// What a 2.0 server answers this build, word for word, and what a 0.9 one did.
+fn version_refusals() -> [String; 2] {
+    let version = phux_protocol::PROTOCOL_VERSION;
+    let offered = format!(
+        "incompatible protocol: client offered {}.{}.{}, server requires",
+        version.major, version.minor, version.patch,
     );
-    for pid in [Some(4242), None] {
-        let lines = no_server_lines(&err, socket, "ls", log, pid);
-        assert_eq!(
-            lines,
-            crate::commands::diagnostics::old_server_recovery_lines(socket, pid)
-        );
-        assert_eq!(
-            attach_error_lines(&err, socket, "main", log, pid),
-            lines,
-            "attach and connect print the same recovery"
-        );
-        let text = lines.join("\n");
-        assert_stop_recovery(&text, pid);
-        assert!(text.contains("`lsof -nP -- '/tmp/old.sock'`"), "{text}");
+    [
+        format!(
+            "{offered} 2.x; update phux there; a program started before an update keeps the old \
+             version until it is started again"
+        ),
+        format!("{offered} 0.9.x; update the phux server so protocol major.minor match"),
+    ]
+}
+
+/// A live server of another version is explained by which side to update, the
+/// same for connecting and attaching.
+#[test]
+fn a_server_of_another_version_is_never_called_stale_or_to_be_stopped() {
+    let socket = Path::new("/tmp/other.sock");
+    let log = Path::new("/state/phux/server.log");
+    for message in version_refusals() {
+        let err = AttachError::IncompatibleProtocol(message.clone());
+        for pid in [Some(4242), None] {
+            let lines = no_server_lines(&err, socket, "ls", log, pid);
+            assert_eq!(attach_error_lines(&err, socket, "main", log, pid), lines);
+            assert_names_the_older_side(&lines.join("\n"), &message);
+        }
     }
 }
 
-/// A scripted server that refuses `HELLO` the way v0.110 (`0.9.x`) does.
-/// The client classifies it by `VERSION_INCOMPATIBLE`, and every hint names
-/// `kill <pid>` plus `phux server --ensure` without calling the live socket stale.
+/// A scripted server that refuses `HELLO` in 2.0's words and in 0.9's. Every
+/// path a person meets it on says which side to update.
 #[cfg(unix)]
 #[test]
-fn a_v0_110_hello_refusal_prints_the_stop_and_start_recovery() {
+fn every_command_explains_a_hello_refused_by_version() {
     use std::process::ExitCode;
 
-    let version = phux_protocol::PROTOCOL_VERSION;
-    let message = format!(
-        "incompatible protocol: client offered {}.{}.{}, server requires 0.9.x; \
-         update the phux server so protocol major.minor match",
-        version.major, version.minor, version.patch,
-    );
-    let dir = tempfile::tempdir().expect("temp dir");
-    let (socket, _seen) = old_protocol_server(dir.path(), message.clone());
+    for message in version_refusals() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let (socket, _seen) = old_protocol_server(dir.path(), message.clone());
+        let pid = crate::commands::diagnostics::server_pid(&socket);
+        assert_eq!(pid, i32::try_from(std::process::id()).ok());
 
-    let pid = crate::commands::diagnostics::server_pid(&socket)
-        .expect("peer credentials name the scripted server");
-    let ours = i32::try_from(std::process::id()).expect("pid fits in i32");
-    assert_eq!(
-        pid, ours,
-        "the in-process scripted server's pid is this test"
-    );
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        let state = runtime.block_on(phux_client::state::get_state(&socket));
+        let err = state.expect_err("HELLO was refused");
+        assert!(
+            matches!(&err, AttachError::IncompatibleProtocol(text) if text == &message),
+            "{err:?}"
+        );
+        let upgrade = crate::commands::upgrade::request_upgrade(&socket);
+        assert!(
+            matches!(&upgrade, Err(AttachError::IncompatibleProtocol(text)) if text == &message),
+            "{upgrade:?}"
+        );
+        let code = crate::commands::diagnostics::report_no_server(&err, &socket, "upgrade");
+        assert_eq!(code, ExitCode::FAILURE);
 
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("runtime");
-    let state = runtime.block_on(phux_client::state::get_state(&socket));
-    let err = state.expect_err("HELLO was refused");
-    assert!(
-        matches!(&err, AttachError::IncompatibleProtocol(text) if text == &message),
-        "{err:?}"
-    );
-
-    let upgrade = crate::commands::upgrade::request_upgrade(&socket);
-    assert!(
-        matches!(&upgrade, Err(AttachError::IncompatibleProtocol(text)) if text == &message),
-        "{upgrade:?}"
-    );
-
-    let code = crate::commands::diagnostics::report_no_server(&err, &socket, "upgrade");
-    assert_eq!(code, ExitCode::FAILURE);
-
-    let log = Path::new("/state/phux/server.log");
-    for text in [
-        no_server_lines(&err, &socket, "upgrade", log, Some(pid)).join("\n"),
-        attach_error_lines(&err, &socket, "main", log, Some(pid)).join("\n"),
-    ] {
-        assert_stop_recovery(&text, Some(pid));
+        let check = super::doctor::check_server(&socket);
+        assert_eq!(check.status, super::doctor::Status::Fail);
+        let doctor = format!("{}\n{}", check.detail, check.hint.unwrap_or_default());
+        assert_names_the_older_side(&doctor, &message);
     }
-
-    let check = super::doctor::check_server(&socket);
-    assert_eq!(check.status, super::doctor::Status::Fail);
-    let doctor = format!("{}\n{}", check.detail, check.hint.unwrap_or_default());
-    assert_stop_recovery(&doctor, Some(pid));
 }
 
 #[cfg(unix)]
@@ -291,26 +274,25 @@ fn old_protocol_server(
     (socket, seen)
 }
 
-/// The stop-and-start recovery: `kill PID` and `ps` when the pid is known,
-/// otherwise `lsof`, and never the stale / upgrade / remove advice.
-fn assert_stop_recovery(text: &str, pid: Option<i32>) {
-    if let Some(pid) = pid {
-        assert!(text.contains(&format!("`kill {pid}`")), "{text}");
-        let ps = format!("`ps -p {pid} -o pid=,ppid=,user=,args=`");
-        assert!(text.contains(&ps), "{text}");
+/// The advice for the refusal `message`: the older side by name, and nothing
+/// that would end what runs in the server.
+fn assert_names_the_older_side(text: &str, message: &str) {
+    let says = if message.contains("requires 2.x") {
+        ["this phux is older than the server", "`phux update`"]
     } else {
-        assert!(!text.contains("`kill "), "{text}");
+        ["is older than this phux", "finish there first"]
+    };
+    for part in says {
+        assert!(text.contains(part), "{part}: {text}");
     }
-    assert!(text.contains("phux server --ensure --socket '"), "{text}");
-    assert!(text.contains("closes only the panes"), "{text}");
+    assert!(text.contains("keeps running"), "{text}");
     for forbidden in [
+        "kill",
+        "stop",
         "stale",
-        "phux upgrade",
-        "survive",
         "remove",
+        "lsof",
         "run `phux doctor`",
-        "pkill",
-        "killall",
     ] {
         assert!(!text.contains(forbidden), "{forbidden} in {text}");
     }

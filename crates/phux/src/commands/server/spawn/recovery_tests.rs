@@ -7,61 +7,23 @@ mod tests {
     use super::skew_handover_lines;
     use crate::commands::upgrade::UpgradeAck;
 
-    fn incompatible() -> AttachError {
-        AttachError::IncompatibleProtocol(
-            "incompatible protocol: client offered 1.4.0, server requires 0.9.x; \
-             update the phux server so protocol major.minor match"
-                .to_owned(),
-        )
-    }
-
+    /// Attaching to a server of another version says which side to update, and
+    /// never claims to go on or to upgrade it.
     #[test]
-    fn an_incompatible_refusal_prints_the_stop_recovery() {
-        let text = skew_handover_lines(
-            "0.9.0",
-            "1.4.0",
-            &Err(incompatible()),
-            Path::new("/tmp/old.sock"),
-            Some(4242),
-        )
-        .join("\n");
-        assert!(text.contains("`kill 4242`"), "{text}");
-        assert!(
-            text.contains("`ps -p 4242 -o pid=,ppid=,user=,args=`"),
-            "{text}"
-        );
-        assert!(
-            text.contains("phux server --ensure --socket '/tmp/old.sock'`"),
-            "{text}"
-        );
-        assert!(!text.contains("in place"), "{text}");
-        assert!(!text.contains("continuing on"), "{text}");
-        for forbidden in [
-            "stale",
-            "phux upgrade",
-            "survive",
-            "remove",
-            "pkill",
-            "killall",
+    fn a_server_of_another_version_names_the_side_to_update() {
+        for (requires, says) in [
+            ("2.x; update phux there", "this phux is older than the server"),
+            ("0.9.x; update the phux server", "is older than this phux"),
         ] {
-            assert!(!text.contains(forbidden), "{forbidden} in {text}");
+            let message = format!("client offered 1.4.0, server requires {requires}");
+            let refused = Err(AttachError::IncompatibleProtocol(message));
+            let socket = Path::new("/tmp/other.sock");
+            let text = skew_handover_lines("a", "b", &refused, socket, Some(4242)).join("\n");
+            assert!(text.contains(says), "{text}");
+            for forbidden in ["in place", "continuing on", "kill", "stop", "stale", "remove"] {
+                assert!(!text.contains(forbidden), "{forbidden} in {text}");
+            }
         }
-
-        let unknown = skew_handover_lines(
-            "0.9.0",
-            "1.4.0",
-            &Err(incompatible()),
-            Path::new("/tmp/old.sock"),
-            None,
-        )
-        .join("\n");
-        assert!(
-            unknown.contains("`lsof -nP -- '/tmp/old.sock'`"),
-            "{unknown}"
-        );
-        assert!(!unknown.contains("pkill"), "{unknown}");
-        assert!(!unknown.contains("killall"), "{unknown}");
-        assert!(!unknown.contains("`kill "), "{unknown}");
     }
 
     /// An accepted handover is the only in-place line; a compatible
