@@ -289,3 +289,26 @@ fn an_unmatched_block_gives_its_exact_spot_to_the_one_it_was() {
         ));
     }
 }
+
+#[test]
+fn a_key_that_was_a_block_here_stays_that_block() {
+    let mut host = Host::new();
+    let session = host.work();
+    let talk = NewBlock {
+        external: Some("talk".parse().unwrap()),
+        ..new_block(LOCAL)
+    };
+    let key = host.open(talk, new_tab(session));
+    host.ok(close(CloseTarget::Block(key), 0));
+    let borrowed = NewBlock {
+        key: Some(key),
+        borrow: true,
+        ..new_block(LOCAL)
+    };
+    let borrowed = Op::Open {
+        block: Box::new(borrowed),
+        at: new_tab(session),
+        on: Some(FAR),
+    };
+    assert!(matches!(host.refused(borrowed), Refusal::Invalid(_)));
+}

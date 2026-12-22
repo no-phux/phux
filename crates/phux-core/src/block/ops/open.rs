@@ -227,6 +227,14 @@ impl Work<'_> {
         if self.model.block(key).is_some() {
             return Err(Refusal::AlreadyHere(key));
         }
+        // A creator's id here names this key for good, so it can be neither
+        // another host's block nor one with another id.
+        let own = id
+            .as_ref()
+            .map(|id| (new.made_by.creator.clone(), id.clone()));
+        if self.model.claims_on(key).any(|claim| Some(claim) != own) {
+            return Err(Refusal::Invalid("that key is another block of this host"));
+        }
         if on.is_some_and(|host| self.model.owed.contains_key(&(host, key))) {
             return Err(Refusal::CloseOwed(key));
         }
