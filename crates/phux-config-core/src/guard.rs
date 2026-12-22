@@ -156,6 +156,33 @@ fn refuse_in(layout: &Layout, path: &Path) -> Result<(), String> {
         .map_or(Ok(()), |root| Err(refusal(path, &root)))
 }
 
+/// Refuse a path where an installed 1.x phux, released or built from source,
+/// keeps its state. The unfinished 2.0 server may use only a profile of its
+/// own or a scratch directory, however it was built.
+///
+/// # Errors
+///
+/// The refusal, as a message for the caller to surface.
+pub fn refuse_line_two(path: &Path) -> Result<(), String> {
+    refuse_line_two_in(&current_layout(), path)
+}
+
+fn refuse_line_two_in(layout: &Layout, path: &Path) -> Result<(), String> {
+    let dev = format!("phux-{}", instance::DEV_PROFILE);
+    let used = layout.roots().into_iter().flat_map(|root| {
+        let beside = root.with_file_name(&dev);
+        [root, beside]
+    });
+    let root = used.into_iter().find(|root| is_inside(path, root));
+    root.map_or(Ok(()), |root| {
+        Err(format!(
+            "refusing to put a 2.0 store at {}: phux 1.x keeps its state in {}",
+            path.display(),
+            root.display()
+        ))
+    })
+}
+
 /// What starts each remedy line of a refusal.
 ///
 /// A refusal is a short failure line, then one `hint: ` line per remedy. A
@@ -266,6 +293,31 @@ mod tests {
             assert!(refusal.contains("development build"), "{refusal}");
             assert!(refusal.contains("PHUX_WS_TOKENS"), "{refusal}");
         }
+    }
+
+    /// Every build of the 2.0 server keeps out of both 1.x profiles, through a
+    /// symlink too.
+    #[test]
+    fn line_two_keeps_out_of_every_1x_profile() {
+        let home = Path::new("/phux-test-home/u");
+        let layout = layout(home);
+        for profile in ["phux", "phux-dev"] {
+            for base in [".local/state", ".config", ".local/share"] {
+                let path = home.join(base).join(profile).join("org/v2.sqlite3");
+                let refusal = refuse_line_two_in(&layout, &path).expect_err(profile);
+                assert!(refusal.contains("1.x keeps its state"), "{refusal}");
+            }
+        }
+        let own = home.join(".local/state/phux-v2/org/v2.sqlite3");
+        assert!(refuse_line_two_in(&layout, &own).is_ok());
+
+        let temp = tempfile::tempdir().unwrap();
+        let state = temp.path().join("real/.local/state/phux");
+        std::fs::create_dir_all(&state).unwrap();
+        let link = temp.path().join("scratch");
+        std::os::unix::fs::symlink(&state, &link).unwrap();
+        let layout = super::tests::layout(&temp.path().join("real"));
+        assert!(refuse_line_two_in(&layout, &link.join("v2.sqlite3")).is_err());
     }
 
     /// The refusal is a short failure line and one `hint: ` line per
