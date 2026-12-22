@@ -275,9 +275,10 @@ fn binding_cases() -> Vec<Case> {
             block_mut(r, 4).home = Home::On(FAR);
             block_mut(r, 4).bound_to = Some(block_key(1));
         }),
-        (a_block(4), Rule::BoundApart(block_key(1)), |r| {
+        (a_block(4), Rule::BoundToUnfit(block_key(1)), |r| {
+            // It is only there to give its spot to the real one.
             block_mut(r, 1).home = unmatched("a");
-            block_mut(r, 4).home = unmatched("b");
+            block_mut(r, 4).home = unmatched("a");
             block_mut(r, 4).bound_to = Some(block_key(1));
         }),
         (a_block(164), Rule::BoundTooDeep, |r| {

@@ -155,7 +155,8 @@ pub enum Rule {
     /// The block it is bound to does not exist.
     #[error("is bound to missing block {0}")]
     BoundToMissing(BlockKey),
-    /// The block it is bound to takes no bound blocks.
+    /// The block it is bound to takes no bound blocks. One that waits to be
+    /// matched never does: it goes when the real one takes its spot.
     #[error("is bound to block {0}, which takes none")]
     BoundToUnfit(BlockKey),
     /// The block it is bound to is in another session or on another host.

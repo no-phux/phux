@@ -7,7 +7,7 @@ use crate::actor::Verb;
 use crate::block::ids::BlockRef;
 use crate::block::model::shown_with;
 use crate::block::party::Role;
-use crate::block::record::{Block, Detached, Why};
+use crate::block::record::{Block, Detached, Home, Why};
 use crate::block::request::Op;
 use crate::block::rule::Record;
 use crate::block::run::CloseTarget;
@@ -97,7 +97,13 @@ impl Work<'_> {
         if let Some(parent) = bound_to {
             self.may(Verb::Organize, Record::Block(parent))?;
             self.not_closing(CloseTarget::Block(parent))?;
-            session = self.block(parent)?.session;
+            let to = self.block(parent)?;
+            if matches!(to.home, Home::Unmatched { .. }) {
+                return Err(Refusal::Invalid(
+                    "nothing can be bound to a block that waits to be matched",
+                ));
+            }
+            session = to.session;
             if session != block.session {
                 self.may(Verb::Organize, Record::Session(session))?;
                 self.not_closing(CloseTarget::Session(session))?;

@@ -470,3 +470,30 @@ fn a_binding_has_a_deepest_level() {
     let closed = host.ok(close(CloseTarget::Block(first), 0));
     assert_eq!(closed.effects.len(), phux_core::block::MAX_BOUND_DEPTH);
 }
+
+#[test]
+fn nothing_is_bound_to_a_block_that_waits_to_be_matched() {
+    let mut rows = rows(vec![leaf(1)], &[2]);
+    for n in [1, 2] {
+        block_mut(&mut rows, n).home = Home::Unmatched {
+            host_name: "far".to_owned(),
+            old_id: n.into(),
+        };
+    }
+    let mut host = Host::new();
+    host.model = load(rows);
+    let rebind = Op::Rebind {
+        block: block_key(2),
+        bound_to: Some(block_key(1)),
+        runs_in: None,
+    };
+    let refused = host
+        .try_as(&phux_core::block::Caller::server(), rebind)
+        .unwrap_err();
+    assert!(matches!(refused, Refusal::Invalid(_)), "{refused}");
+    // So a person can always put the real one in its place.
+    let at = PlaceAt::InsteadOf {
+        block: block_key(1),
+    };
+    host.ok(open(new_block(LOCAL), at));
+}
