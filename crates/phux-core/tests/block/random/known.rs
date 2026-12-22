@@ -308,3 +308,21 @@ fn the_entries_of_an_old_layout_come_move_and_go() {
     // The restart reports the run that was only starting as lost.
     holds(history, (6, 0));
 }
+
+#[test]
+fn an_old_layout_does_not_undo_what_its_client_did_not_see() {
+    let stale = Act::Arrange {
+        session: FIRST,
+        turn: 0,
+        without: None,
+        apart: None,
+        stale: true,
+        entry: None,
+    };
+    let history = vec![
+        open(NEW, At::NewTab(None, None)),
+        Act::TabRename(FIRST, Some(1)),
+        stale,
+    ];
+    holds(history, (2, 1));
+}

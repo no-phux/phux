@@ -11,13 +11,21 @@ use super::{Case, Faults, hold};
 pub fn check(case: &Case<'_>, out: &mut Faults) {
     let Op::SessionArrange {
         session,
+        seen,
         tabs: asked,
         remote,
-        ..
     } = case.op
     else {
         return;
     };
+    let order = case.before.sessions[session].tabs.iter();
+    let now = order.map(|key| (*key, case.before.tabs[key].revision));
+    hold(
+        out,
+        now.eq(seen.iter().copied()),
+        "an old layout replaces only what its client saw",
+        || format!("saw {seen:?}, met {:?}", case.before.tabs),
+    );
     tabs(case, *session, asked, out);
     entries(case, *session, remote, out);
 }
