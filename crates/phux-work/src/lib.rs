@@ -49,6 +49,7 @@ pub mod mission;
 mod operation;
 mod schema;
 mod service;
+pub mod snapshot;
 mod start;
 mod store;
 mod wire;

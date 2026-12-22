@@ -516,6 +516,14 @@ impl Activities {
         self.terminals.get(id)?.last_exit
     }
 
+    /// Whether a shell command in `id` has already run past [`LONG_COMMAND`].
+    pub(crate) fn long_command_running(&self, id: &ResourceId) -> bool {
+        self.terminals
+            .get(id)
+            .and_then(|a| a.command_since)
+            .is_some_and(|since| since.elapsed() >= LONG_COMMAND)
+    }
+
     /// The declared agent's kind slug, as in `claude`.
     pub fn agent_kind(&self, id: &ResourceId) -> Option<&str> {
         self.agent(id)?.kind.as_deref()

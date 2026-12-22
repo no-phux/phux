@@ -1,10 +1,30 @@
-**Phux app 0.1.101**: 8 changes since 0.1.100.
+**Phux app 0.1.102**: 28 changes since 0.1.101.
 
-- Rebuild a stale release bump on any train run
-- Step split layout tests headlessly between painted frames
-- Bind OpenCode autocomplete to native input and qualify explicit question sends
-- Keep letters scattered inside words out of the results
-- Cut to the terminal UI behind a scripted scene, from the palette
-- Keep Terminal and OpenCode in the same top-right pane switch
-- Polish settings and sidebar and switch OpenCode per pane
-- Allow 8 MiB kitty pages on hubs and isolate refused panes
+- Match the kitty graphics test to libghostty 1.1 and format the opencode timeline
+- Auto-open OpenCode timeline from a terminal with a lab
+- Keep closes quiet and compact desktop toasts
+- Unify session header hover and close the gap beside the arrow
+- Keep exited placed panes in their layout (rune: exited line, return/click closes) (#3817)
+- Keep a closed update card closed across launches (#3814)
+- Answering a question hands its screen back (#3805)
+- Tag a red release bump at the first green commit after it
+- Agent questions can point at a surface (#3787)
+- A person driving a surface pauses agents until they hand back (#3786)
+- Phone satellite inbox tap and whole-link hold (#3785)
+- Draw a paused new-pane button disabled, not at a raw opacity (#3794)
+- Close and blur find when leaving a pane or opening a tab
+- Bound input replay and keep phone actions consistent through slow switches and reconnects
+- Shrink the private install page and resume interrupted IPA downloads
+- Retain the qualification server outside the build cache
+- Keep paste ordered with keys across resize and refuse hidden targets
+- Keep mobile navigation and keyboard feedback ahead of slow replies
+- Qualify private phone builds on the Mac and offer the previous build
+- Take pane sizes back on return and know a sizer-naming server by its records
+- Stop animation frames echoing once a second while idle
+- End the terminal UI session on every exit and hold the cover until home is fitted
+- Size panes only from the layout on screen, by the window in use
+- Make the terminal UI window a round trip that ends its session
+- Make pane sizes converge on what the server holds
+- Keep a window's dividers and slot tabs per session
+- Open phux.sh/connect universal links through pairing confirmation (#3781)
+- Send the phone's first pane size ahead of its session attach (#3737)

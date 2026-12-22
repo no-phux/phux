@@ -432,10 +432,14 @@ impl Desk {
         if self.recently_closed(terminal) {
             return false;
         }
-        if !self.posts_alerts() || !note.alerts() || !self.settings.notifications {
+        if !self.posts_alerts()
+            || !note.alerts()
+            || !self.settings.notifications
+            || !self.pane_alerts(terminal)
+        {
             return false;
         }
-        !self.visible_panes().contains(terminal)
+        self.settings.alert_focused || !self.visible_panes().contains(terminal)
     }
 
     /// The front toast goes; the one behind it comes forward.

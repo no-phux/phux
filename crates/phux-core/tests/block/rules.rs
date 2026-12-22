@@ -540,7 +540,7 @@ fn a_loop_through_a_block_on_another_host_is_still_a_loop() {
         let mut far = here(1);
         far.host = FAR;
         let who = party(Party::Block(far), Evidence::Relayed { by: FAR });
-        block_mut(r, 4).acts_for = ActsFor::One(who.into()).into();
+        block_mut(r, 4).acts_for = ActsFor::One(Box::new(who.into())).into();
     });
     let looped = |n| Broken {
         record: a_block(n),

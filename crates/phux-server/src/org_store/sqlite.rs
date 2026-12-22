@@ -32,8 +32,8 @@ pub struct SqliteOrgStore {
 
 impl SqliteOrgStore {
     /// Open (creating if needed) the store at `path`, migrating its schema
-    /// forward. An existing file is copied to `<path>.bak-v<N>` before a
-    /// migration touches it.
+    /// forward. An existing store is copied under `backups/` beside it
+    /// before a migration touches it, and is not migrated if that fails.
     ///
     /// # Errors
     ///
