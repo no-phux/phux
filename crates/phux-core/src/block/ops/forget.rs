@@ -65,6 +65,36 @@ fn new_blocks(op: &Op) -> Vec<&NewBlock> {
     }
 }
 
+/// Every place where a request says whose work something does.
+fn roles(op: &Op) -> Vec<&Role> {
+    let set = match op {
+        Op::SetActsFor { acts_for, .. } => Some(acts_for),
+        _ => None,
+    };
+    let new = new_blocks(op).into_iter();
+    new.filter_map(|new| new.acts_for.as_ref())
+        .chain(set)
+        .collect()
+}
+
+const fn block_in(role: &Role) -> Option<BlockKey> {
+    match role {
+        Role::One(who) => match &who.party {
+            Party::Block(block) => Some(block.block),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn forget_in(role: &mut Role, key: BlockKey) {
+    if block_in(role) == Some(key)
+        && let Role::One(who) = role
+    {
+        who.label = None;
+    }
+}
+
 impl Receipt {
     /// Every block whose name this may hold: those it opened, renamed or
     /// named a party by, and those its undo would name.
@@ -74,14 +104,7 @@ impl Receipt {
             all.insert(*block);
         }
         all.extend(self.reply.blocks.iter().map(|opened| opened.block));
-        let claims = new_blocks(&self.op).into_iter();
-        all.extend(claims.filter_map(|new| match &new.acts_for {
-            Some(Role::One(who)) => match &who.party {
-                Party::Block(block) => Some(block.block),
-                _ => None,
-            },
-            _ => None,
-        }));
+        all.extend(roles(&self.op).into_iter().filter_map(block_in));
         all
     }
 
@@ -93,10 +116,8 @@ impl Receipt {
             if opened.next() == Some(key) {
                 new.name = None;
             }
-            if let Some(Role::One(who)) = &mut new.acts_for
-                && matches!(&who.party, Party::Block(block) if block.block == key)
-            {
-                who.label = None;
+            if let Some(role) = &mut new.acts_for {
+                forget_in(role, key);
             }
         };
         let mut in_tab = |tab: &mut NewTab| {
@@ -104,12 +125,8 @@ impl Receipt {
                 .each_leaf(&mut |stack| stack.blocks.iter_mut().for_each(&mut forget));
         };
         match &mut self.op {
-            Op::Open { block, .. } => {
-                let (name, blocks) = (&mut block.name, &self.reply.blocks);
-                if blocks.iter().any(|opened| opened.block == key) {
-                    *name = None;
-                }
-            }
+            Op::Open { block, .. } => forget(block),
+            Op::SetActsFor { acts_for, .. } => forget_in(acts_for, key),
             Op::TabOpen { tab, .. } => in_tab(tab),
             Op::SessionCreate { tabs, .. } | Op::SessionEnsure { tabs, .. } => {
                 tabs.iter_mut().for_each(in_tab);

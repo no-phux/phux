@@ -3,6 +3,7 @@
 mod announcing;
 mod closing;
 mod edges;
+mod forgetting;
 mod host;
 mod line1;
 mod opening;
