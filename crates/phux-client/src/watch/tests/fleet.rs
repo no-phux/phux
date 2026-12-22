@@ -153,3 +153,48 @@ async fn a_server_wide_watch_follows_a_new_terminal_without_a_wire_wildcard() {
             if update.terminal.as_ref() == Some(&ResourceId::local(8))
     )));
 }
+
+/// A caller with a timer drops `recv_item` when it fires. If that happens while
+/// a new pane's subscriptions wait for room in the socket, the pane must not go
+/// unfollowed unnoticed: nobody would hear its agent.
+#[tokio::test]
+async fn a_new_pane_is_never_dropped_unnoticed_when_the_wait_is_cut_off()
+-> Result<(), Box<dyn std::error::Error>> {
+    let spec = ScriptSpec::new()
+        .state(snapshot(Vec::new()))
+        .end(EndOfScript::ServeUntilDetach);
+    let dir = tempfile::tempdir()?;
+    let (socket, _server) = serve_one(dir.path(), spec);
+    let mut watch = crate::watch::subscribe_fleet(&socket).await?;
+    let spawned = (0..20_000).map(|id| FrameKind::Event {
+        terminal: Some(ResourceId::local(id)),
+        event: AgentEvent::ResourceSpawned {
+            kind: ResourceKind::Terminal,
+            parent: None,
+        },
+        stamp: None,
+    });
+    watch.pending.extend(spawned);
+
+    // One poll each: the server never gets to run, so it reads nothing and the
+    // socket fills up.
+    let mut followed = 0;
+    let after = loop {
+        let mut item = Box::pin(watch.recv_item());
+        let polled = std::future::poll_fn(|cx| std::task::Poll::Ready(item.as_mut().poll(cx)));
+        match polled.await {
+            std::task::Poll::Ready(item) => {
+                assert!(item?.is_some());
+                followed += 1;
+            }
+            std::task::Poll::Pending => {
+                drop(item);
+                break watch.recv_item().await;
+            }
+        }
+    };
+    let told = matches!(&after, Err(error) if error.to_string().contains("subscribe again"));
+    assert!(told, "a pane was lost and nobody was told: {after:?}");
+    assert!(followed > 0);
+    Ok(())
+}

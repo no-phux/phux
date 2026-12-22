@@ -5712,7 +5712,7 @@
                       "type": "null"
                     }
                   ],
-                  "description": "What to add to [`super::SessionView::left`], before the oldest\nover its limit goes. Absent: only this client no longer sees it.\n\nOne with the same block and the same `at` as an entry there takes\nits place instead. The server sends that when the creator says\n\"not shared\" afterwards, and the name must go."
+                  "description": "What to add to [`super::SessionView::left`], before the oldest\nover its limit goes. Absent: only this client no longer sees it.\n\nBlocks that leave together come in the order they are added there.\n\nOne with the same block and the same `at` as an entry there takes\nits place instead. The server sends that when the creator says\n\"not shared\" afterwards, and the name must go."
                 }
               },
               "required": [

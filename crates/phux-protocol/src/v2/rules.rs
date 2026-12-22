@@ -22,6 +22,7 @@
 //! | Rule | Test |
 //! | --- | --- |
 //! | One change that takes several `EVENT`s sends them together, with `more` on all but the last. | `view_plus_events_equals_a_fresh_view` |
+//! | Blocks that leave in one change have the same `at`. Their [`Change::BlockGone`](super::Change::BlockGone)s are sent in the order the server adds them to [`SessionView::left`](super::SessionView::left), so that a client keeps the same list and drops the same ones over its limit. | `blocks_that_leave_together_are_sent_in_the_order_they_are_listed` |
 //! | An event nobody got is said to be missed ([`Change::Missed`](super::Change::Missed)), even when nothing else follows. | `a_dropped_last_event_is_said` |
 //! | A client that goes on with another's typing keeps that one's number. A popup names its own client and no other. | `a_client_that_comes_back_keeps_its_number_and_popups` |
 //!

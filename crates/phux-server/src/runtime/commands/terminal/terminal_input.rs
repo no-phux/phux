@@ -61,12 +61,10 @@ pub(crate) async fn handle_viewport_colors(
 /// `client_id` used one of its panes. Under the `active` window-size policy
 /// a view that wasn't already the last one used takes its panes back to
 /// its own size; otherwise nothing happens.
-pub(crate) fn handle_client_activity(state: &SharedState, client_id: ClientId) {
-    state.with_mut(|s| {
-        if s.note_client_activity(client_id) {
-            refit_client_terminals(s, client_id, None, "ACTIVE_VIEW");
-        }
-    });
+pub(crate) fn note_client_activity(s: &mut crate::ServerState, client_id: ClientId) {
+    if s.note_client_activity(client_id) {
+        refit_client_terminals(s, client_id, None, "ACTIVE_VIEW");
+    }
 }
 
 /// `phux.view.size-lock/v1` from `client_id`: `true` claims its size lock,
@@ -159,18 +157,7 @@ pub(crate) fn with_attached_input_destination<R>(
         // The host checked before dispatch; the input lane may have waited.
         // Recheck the same authority under the lock held through delivery.
         let (pane, resource) = attached_input_resource(s, client_id, wire_terminal_id)?;
-        // Typing only: a focus report or another view's pointer is not it.
-        if matches!(frame_label, "INPUT_KEY" | "INPUT_PASTE") {
-            s.note_controller(wire_terminal_id, client_id);
-        }
-        let touched_session = s.attached().get(&client_id).map(|c| c.session);
-        if let Some(session) = touched_session {
-            s.touch_session(session);
-        }
-        // R14: the member that last took human input.
-        if let Some(session) = s.registry().session_of(pane) {
-            let _ = s.registry_mut().set_recent(session, Some(pane));
-        }
+        note_attached_input(s, client_id, wire_terminal_id, pane, frame_label);
         let handle = match resource.terminal() {
             Ok(terminal) => terminal,
             Err(error) => {
@@ -182,6 +169,28 @@ pub(crate) fn with_attached_input_destination<R>(
         };
         Some(action(pane, handle))
     })
+}
+
+/// Record what `client_id`'s input to `pane` says about who uses it.
+pub(crate) fn note_attached_input(
+    s: &mut crate::ServerState,
+    client_id: ClientId,
+    wire_terminal_id: &phux_protocol::ids::ResourceId,
+    pane: phux_core::ids::ResourceId,
+    frame_label: &'static str,
+) {
+    // Typing only: a focus report or another view's pointer is not it.
+    if matches!(frame_label, "INPUT_KEY" | "INPUT_PASTE") {
+        s.note_controller(wire_terminal_id, client_id);
+    }
+    let touched_session = s.attached().get(&client_id).map(|c| c.session);
+    if let Some(session) = touched_session {
+        s.touch_session(session);
+    }
+    // R14: the member that last took human input.
+    if let Some(session) = s.registry().session_of(pane) {
+        let _ = s.registry_mut().set_recent(session, Some(pane));
+    }
 }
 
 pub(crate) fn handle_terminal_input(

@@ -52,8 +52,9 @@ fn waiting(
         timeout_ms: u64::try_from(timeout.as_millis()).unwrap(),
         limit: 0,
     };
+    // Started here: a thread that is slow to run would hide part of its wait.
+    let started = Instant::now();
     thread::spawn(move || {
-        let started = Instant::now();
         let mail = client.wait_mail(request).expect("wait");
         (mail, started.elapsed())
     })

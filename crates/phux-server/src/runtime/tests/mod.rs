@@ -5,7 +5,7 @@ use crate::runtime::apps::terminal::test_support::{
 };
 use crate::runtime::commands::terminal::seed::*;
 use crate::runtime::commands::terminal::{
-    handle_client_activity, handle_terminal_input, handle_terminal_resize, handle_viewport_resize,
+    handle_terminal_input, handle_terminal_resize, handle_viewport_resize, note_client_activity,
 };
 use crate::runtime::committed_close;
 use crate::runtime::config::{

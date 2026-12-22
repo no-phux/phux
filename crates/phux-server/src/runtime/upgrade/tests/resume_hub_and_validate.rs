@@ -235,6 +235,23 @@ fn the_candidate_vets_the_blob_before_the_irreversible_exec() {
     assert_eq!(left, "staged", "the resume must read from the start");
 }
 
+/// A candidate that can't read the config says why on stdout, and so does the
+/// refusal: "exited with 1" leaves a person nothing to fix.
+#[test]
+fn a_refused_config_names_the_setting() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let refuses = write_stub_phux(
+        dir.path(),
+        "#!/bin/sh\n[ \"$1\" = config ] || exit 0\necho 'theme.nmae: unknown key'\nexit 1\n",
+    );
+    let answer = validate_binary(&refuses).map_err(|error| error.to_string());
+    assert!(
+        matches!(&answer, Err(why) if why.contains("theme.nmae: unknown key")),
+        "{answer:?}"
+    );
+    Ok(())
+}
+
 /// A hung candidate costs the deadline, not the server: it is killed and
 /// reaped by its own PID, and the upgrade is refused while the panes are ours.
 #[test]

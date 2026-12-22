@@ -76,12 +76,12 @@ fn a_builtin_the_config_already_lists_loads_once() {
 }
 
 #[test]
-fn an_unknown_name_fails_the_check_and_loads_nothing() {
+fn an_unknown_name_warns_and_loads_nothing() {
     let home = TestHome::new();
     std::fs::create_dir_all(home.config_toml().parent().unwrap()).unwrap();
     std::fs::write(home.config_toml(), "[builtin-plugins]\ncontinum = true\n").unwrap();
     let (code, output, error) = home.run(&["config", "check"]);
-    assert_ne!(code, 0, "{output}");
+    assert_eq!(code, 0, "a newer phux may ship it: {output}{error}");
     let text = format!("{output}{error}");
     assert!(text.contains("builtin-plugins.continum"), "{text}");
     assert!(text.contains("did you mean `continuum`?"), "{text}");

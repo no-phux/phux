@@ -1,6 +1,76 @@
 [
   {
     "date": "2026-12-22",
+    "title": "Give up a session close the store keeps refusing",
+    "body": "In 0.1.103."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Keep undo for panes of a session not read yet",
+    "body": "In 0.1.103."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Keep a locked tab in its session",
+    "body": "In 0.1.103."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Show the session a script kept, not its namesake",
+    "body": "In 0.1.103."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Never open an existing session in a new window",
+    "body": "In 0.1.103."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Open nothing between two sessions",
+    "body": "In 0.1.103."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Give a new terminal in a session its own tab",
+    "body": "In 0.1.103."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "End a closed tab at once when undo is off",
+    "body": "In 0.1.103."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "End a session only when its every pane is closing",
+    "body": "In 0.1.103."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Mark no tab active when the pane on screen is in none",
+    "body": "In 0.1.103."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Note ids, a per-pane rate limit, and note history in resource show",
+    "body": "In 0.1.103."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Give a pane opened over an unread layout its own tab",
+    "body": "In 0.1.103."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Act on whole tabs and never send an overtaken layout edit",
+    "body": "In 0.1.103."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Keep a session listed until the server closes it",
+    "body": "In 0.1.103."
+  },
+  {
+    "date": "2026-12-22",
     "title": "Auto-open OpenCode timeline from a terminal with a lab",
     "body": "In 0.1.102."
   },
@@ -328,75 +398,5 @@
     "date": "2026-12-21",
     "title": "Resend typed keys a dropped connection lost, once",
     "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-21",
-    "title": "Put tabs and a session menu at the top when the sidebar folds",
-    "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-21",
-    "title": "Phone polish from the rune android check",
-    "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Keep buffered keys with their pane and server",
-    "body": "In Rune 0.1.99."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Cover phone session creation and fast-attach seed pane",
-    "body": "In Rune 0.1.98."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Hold keys typed while a dropped link dials back",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Start an agent from the ios action button by voice",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Keep a server restart from landing the phone on sessions",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Follow android's font size and draw the undo pill on android",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Option as meta picks off, both, left only or right only",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Open the main window hidden until it has more than its ground",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Hide desktop-only Interface size from phone Settings",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Keep Sessions presses bound to the same conversation across layout changes",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Fit OpenCode choices before the parent grid is measured",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Keep OpenCode choices visible in narrow desktop panes",
-    "body": "In Rune 0.1.97."
   }
 ]

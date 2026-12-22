@@ -32,6 +32,21 @@ status=$("$phux" status --json 2>/dev/null) || exit 0
 case $status in
   *'"pane_problem": "'* | *'"pane_problem":"'*) exit 0 ;;
 esac
+# A phux of another protocol major gets no reports: a command could mean
+# something else there. One that does not name its protocol is not refused.
+major=
+case $status in
+  *'"client_protocol"'*'"major"'*)
+    major=${status#*'"client_protocol"'}
+    major=${major#*'"major"'}
+    major=${major#*:}
+    major=${major# }
+    major=${major%%[!0-9]*}
+    ;;
+esac
+if [ "${major:-1}" != 1 ]; then
+  exit 0
+fi
 case $status in
   *'"resource_kinds"'*) streams=yes ;;
 esac

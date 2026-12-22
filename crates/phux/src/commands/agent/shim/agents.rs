@@ -23,7 +23,7 @@ use super::{InstallReport, SCHEMA_MARKER, detected_shell};
 
 /// Behavioral version of the launch-only wrapper (see [`super::SHIM_SCHEMA`]
 /// for Claude's). Version 2 preserves explicit chat launches outside panes.
-pub(super) const AGENT_SHIM_SCHEMA: u32 = 3;
+pub(super) const AGENT_SHIM_SCHEMA: u32 = 4;
 
 /// `(subcommands, flags)` that mean a one-shot or non-interactive run, as
 /// `case` patterns. These go straight to the real binary, never into phux.
@@ -85,6 +85,18 @@ in_pane() {{
   case $status_json in
     *'"pane_problem": "'* | *'"pane_problem":"'*) return 1 ;;
   esac
+  # Nothing is reported to a phux of another protocol major.
+  major=
+  case $status_json in
+    *'"client_protocol"'*'"major"'*)
+      major=${{status_json#*'"client_protocol"'}}
+      major=${{major#*'"major"'}}
+      major=${{major#*:}}
+      major=${{major# }}
+      major=${{major%%[!0-9]*}}
+      ;;
+  esac
+  [ "${{major:-{protocol}}}" = {protocol} ]
 }}
 
 inner=false
@@ -149,6 +161,7 @@ exec "$real" "$@"
 "#,
         marker = SCHEMA_MARKER,
         schema = AGENT_SHIM_SCHEMA,
+        protocol = phux_protocol::PROTOCOL_VERSION.major,
         real = sh_quote(&real.to_string_lossy()),
         phux = sh_quote(&phux.to_string_lossy()),
         shim = sh_quote(&shim.to_string_lossy()),

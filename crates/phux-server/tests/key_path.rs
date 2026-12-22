@@ -114,7 +114,7 @@ impl Typing {
 fn each_key_costs_what_it_did() {
     alloc::enable();
     let queued = |allocations| PerKey {
-        state_locks: 11,
+        state_locks: 6,
         writer_locks: 5,
         handoffs: 3,
         allocations,
@@ -122,7 +122,7 @@ fn each_key_costs_what_it_did() {
 
     let mut shell = Typing::new();
     let letter = PerKey {
-        state_locks: 8,
+        state_locks: 3,
         writer_locks: 3,
         handoffs: 0,
         allocations: 1,

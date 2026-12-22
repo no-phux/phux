@@ -43,6 +43,7 @@ use crate::runtime::apps::terminal::attach::{
 use crate::runtime::apps::terminal::input_lane::{ConnectionLane, StagedLane};
 use crate::runtime::command_tasks::CommandTasks;
 use crate::runtime::forward::Forwards;
+use crate::runtime::upgrade::gate::Gate;
 use crate::state::{ClientId, DEFAULT_CLIENT_MAILBOX, Outbound, SharedState};
 use crate::transport::{FrameReader, FrameWriter};
 
@@ -78,6 +79,7 @@ struct Connection {
     held_commands: JoinSet<()>,
     forwards: Forwards,
     typed: TypedStream,
+    upgrade_gate: Gate,
 }
 
 /// The transport: frames are handed to the dispatcher, and nothing is sent.
@@ -119,6 +121,7 @@ impl Connection {
             held_commands: &mut self.held_commands,
             forwards: &self.forwards,
             typed: &self.typed,
+            upgrade_gate: &self.upgrade_gate,
         }
         .admit_and_dispatch(&mut NoTransport, framed)
         .now_or_never()
@@ -214,6 +217,7 @@ impl KeyPath {
                     held_commands: JoinSet::new(),
                     forwards: Forwards::default(),
                     typed: TypedStream::default(),
+                    upgrade_gate: state.with(|s| s.upgrade_gate().clone()),
                 }
             })
         };
