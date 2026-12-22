@@ -205,7 +205,17 @@ fn may_say(case: &Case<'_>) -> bool {
     let Some(block) = case.before.blocks.get(key) else {
         return false;
     };
-    let held = block.run.as_ref().map(|run| run.generation);
+    // A run of its earlier life may still be waiting to stop.
+    let named = match case.op {
+        Op::RunStarted { run, .. }
+        | Op::RunResumed { run, .. }
+        | Op::RunEnded { run, .. }
+        | Op::RunLost { run, .. } => Some(*run),
+        _ => None,
+    };
+    let stop = named.and_then(|run| case.before.stops.get(&(*key, run)));
+    let run = stop.map(|stop| &stop.run).or(block.run.as_ref());
+    let held = run.map(|run| run.generation);
     if server {
         return generation.is_none_or(|generation| held <= Some(generation));
     }
