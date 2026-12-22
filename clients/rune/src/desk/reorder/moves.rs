@@ -34,6 +34,10 @@ pub(super) struct Placing {
     since: Instant,
 }
 
+/// A move takes a tab out of its layout, which its lock refuses, and a layout
+/// write in the other session could not lock it again.
+const LOCKED: &str = "This tab is locked. Unlock it to move it to another session.";
+
 const PLACEMENT_WAIT: Duration = Duration::from_secs(3);
 
 pub(super) fn tab_placement(
@@ -100,6 +104,10 @@ impl Desk {
         if resource.session != from || from == to {
             return;
         }
+        let tab = self.row_tab(super::Grab::Resource(id, from));
+        if tab.is_some_and(|tab| tab.locked && tab.members().eq([&live])) {
+            return self.say(NoticeKind::Info, LOCKED);
+        }
         match client.with_control(|control| control.move_resource(resource.key, to)) {
             Ok(operation) => {
                 let follow = self
@@ -145,6 +153,9 @@ impl Desk {
         source: Option<SessionKey>,
         to: SessionKey,
     ) {
+        if tab.locked {
+            return self.say(NoticeKind::Info, LOCKED);
+        }
         let Some(client) = self.attached_client().cloned() else {
             return;
         };
