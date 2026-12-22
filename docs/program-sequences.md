@@ -14,7 +14,7 @@ See [OSC 7501](./program-protocol.md) for program status and
 
 `OSC 0 ; text ST` and `OSC 2 ; text ST` set the pane title. On change phux
 sends `title_changed` to `phux watch` and MCP, runs title
-[agent rules](./agents.md#agent-states), and checks for a
+[agent rules](./agent-reference.md#agent-states), and checks for a
 [`phux-ask` question](#questions-the-phux-ask-title). Empty means no title,
 no length limit. A user-given tab name wins. OSC 1 does nothing; `CSI 21 t` is
 not answered.
@@ -98,7 +98,7 @@ printf '\033]1337;SetUserVar=phux_icon=\007'   # remove
 Value is base64 of 1–32 UTF-8 bytes with no space, control, or direction
 override. Empty removes it; an invalid value or another variable changes
 nothing. It lasts until changed or server restart, is published as `icon` in
-`phux.pane-occupant/v1`, and wins over [`[[icons]]`](./clients.md#pane-icons)
+`phux.pane-occupant/v1`, and wins over [`[[icons]]`](./client-options.md#pane-icons)
 config.
 
 ## Cursor colour (OSC 12 and 112)
@@ -180,7 +180,7 @@ phux agent clear "@$PHUX_TERMINAL_ID"
   when the write did not land.
 - `phux agent report-state` is for hooks; `phux agent session open` plus
   `phux agent emit` feeds a session
-  ([agents](./agents.md#agents-without-an-integration)); `phux ask` raises a
+  ([agents](./agent-reference.md#agents-without-an-integration)); `phux ask` raises a
   question.
 - **`report-state` and `emit` change the record only for programs phux's rules
   recognize.** Others use OSC 7501 or `phux agent set`.

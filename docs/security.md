@@ -11,7 +11,7 @@ Use separate OS accounts when programs must be isolated from each other.
 
 | Who needs access? | Start here |
 | --- | --- |
-| Your own device | [Pair it](./remote.md#pairing-with-a-link). Treat the credential as full access. |
+| Your own device | [Pair it](./remote-reference.md#pairing-with-a-link). Treat the credential as full access. |
 | A script or collaborator | Issue a [read-only key](#read-only-keys). Grant only the actions needed. |
 | A browser viewer | A [share link](#share-links); it expires. |
 | Someone exchanging files or messages | Use a [share grant](#share-grants) or [chat](./chat.md). |
@@ -83,7 +83,7 @@ its live connections end at once, with no overlap.
 
 ## Share links
 
-A [share link](./remote.md#sharing-a-session-read-only) is a pairing-store
+A [share link](./remote-reference.md#sharing-a-session-read-only) is a pairing-store
 bearer granting only `inventory,observe@session:KEY`, rebuilt from the key
 at each connection. Only WSS admits it, with no certificate. Each attach
 becomes a `VIEWER` with no viewport; the server refuses input, leases,
@@ -221,7 +221,7 @@ still unauthenticated; new programs should use OSC 7577.
 
 ## Kept scrollback
 
-Off by default. With [`[restore] scrollback`](./concepts.md#kept-scrollback)
+Off by default. With [`[restore] scrollback`](./recovery.md#kept-scrollback)
 the server writes what each pane last printed to disk, and that can hold
 secrets. `org/v1.scrollback/` in the [state directory](./reference/files.md#state)
 (0700, one 0600 file per pane; a server on another socket has its own beside

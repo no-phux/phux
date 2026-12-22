@@ -42,7 +42,7 @@ networks.
 | --- | --- | --- |
 | Execution | Origin server and sandbox provider | Scoped request for one execution, its result, or explicit unknown outcome |
 | Communication | Home keeper for shared mail/claims | Addressed messages and receipts; claims are advisory |
-| Observation | Each reporting principal | [Signed counts](./remote.md#signed-fleet-reports) over bounded children |
+| Observation | Each reporting principal | [Signed counts](./remote-reference.md#signed-fleet-reports) over bounded children |
 | Coordination | One writer per work shard | Future paired commands with operation IDs and fenced activation |
 | Presentation | Client | Visible resources, drill-down requests, explicit decisions |
 
@@ -98,7 +98,7 @@ including `on_behalf_of` when a delegated principal exercises another
 principal's grant. Delegation only narrows. The current local agent grant
 carries Inventory, Observe, Input, and Bind on its own session (12 hours
 default, 24 max) in an [in-memory ledger](../crates/phux-server/src/delegation.rs),
-not the workload registry ([agent safety](./agents.md#safety)).
+not the workload registry ([agent safety](./agent-reference.md#safety)).
 
 Minting or withdrawing a delegated credential requires Terminate on the owner
 socket; scoped grants cannot mint and there is no Mint capability. A scoped
@@ -117,7 +117,7 @@ no implicit path to local credentials merely because an adapter can call phux.
 
 ### Origin checks
 
-Each server [checks scope on its own dispatch](./remote.md#who-can-do-what); a
+Each server [checks scope on its own dispatch](./remote-reference.md#who-can-do-what); a
 hub's admission is not authority elsewhere. **Reverse join is different:** its
 streams splice into the satellite's owner socket, giving the hub that server's
 owner authority ([uplink](../crates/phux-server/src/uplink.rs)); use only

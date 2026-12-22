@@ -55,7 +55,7 @@ A mutation failure may carry `error.recovery`:
   `scope.id` is unknown, not inferable.
 
 Do not parse identities out of messages. Mail has its own
-[recovery rules](./agents.md#mail-and-path-claims).
+[recovery rules](./agent-reference.md#mail-and-path-claims).
 
 ## Agent and mail results
 

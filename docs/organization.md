@@ -135,7 +135,7 @@ Organization records own execution, not scheduling. The
 [work store](../crates/phux-work/src/lib.rs) has one keeper writer per store on
 its host; missions use its client and never open SQLite. Operation ids
 deduplicate mutations and expected revisions refuse stale edits. Mail and path
-claims are advisory ([agents](./agents.md#mail-and-path-claims)).
+claims are advisory ([agents](./agent-reference.md#mail-and-path-claims)).
 
 [`phux mission start`](./reference/cli.md#phux-mission-start) creates a
 worktree, brief, session and worker under an agent cap, pinning the queued

@@ -93,7 +93,7 @@ frames, PNG or JPEG), and `Document` (one content type fixed at open,
 and reconnect, and is named for what it observes (`--app Safari`, `display`, a
 page title) or by `--name`. Clients draw by type: images as images, JSON
 pretty-printed, Markdown through the [Markdown
-viewer](./config.md#markdown-viewer), other text as source (HTML not
+viewer](./desktop-settings.md#markdown-viewer), other text as source (HTML not
 rendered). A client attaches only kinds its `HELLO` lists, so a document-only
 client needs no Terminal codec.
 
@@ -259,7 +259,7 @@ D-Bus; `phux agent surface mirror` captures with `grim` on wlroots (Hyprland,
 Sway; window targets need Hyprland), input via virtual-pointer/virtual-keyboard
 falling back to `wtype`/`wlrctl`/`ydotool`. On macOS window mirror needs Screen
 Recording and input Accessibility, held by the app that started it ([macOS
-permissions](./install.md#macos-permissions)). Input bursts notify who is in
+permissions](./install-options.md#macos-permissions)). Input bursts notify who is in
 control and log the sender credential, never the text.
 
 ## Supervision

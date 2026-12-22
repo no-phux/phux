@@ -128,7 +128,7 @@ and dnf repositories from the three newest releases with packages
 ([`build-package-repo.sh`](../packaging/build-package-repo.sh)), signs them,
 and replaces the `repodata` release's assets. It also pushes the AUR `phux-bin`
 PKGBUILD when `AUR_SSH_PRIVATE_KEY` is set. Users add the repositories through
-the [install script](./install.md#linux-package-repositories).
+the [install script](./install-options.md#linux-package-repositories).
 
 ```sh
 gh workflow run packages.yml --ref main    # republish without a release

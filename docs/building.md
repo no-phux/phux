@@ -307,7 +307,7 @@ and `PaneDescriptor::ports`).
 ## Host checklist
 
 `phux doctor --json` ends with `checklist`, which clients also get by asking
-the server ([What works here](./troubleshooting.md#what-works-here)):
+the server ([What works here](./troubleshooting.md)):
 
 ```json
 {"schema_version": 1, "items": [{"id": "notifications", "title": "Asks and notifications",

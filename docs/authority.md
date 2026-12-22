@@ -9,7 +9,7 @@ title: Authority over pages, windows, and displays
 Grant access to the smallest surface that covers the task: a page, an application window or a whole display.
 
 A display can expose every visible application. Input can control the machine.
-Grant [viewing and input separately](./remote.md#who-can-do-what).
+Grant [viewing and input separately](./remote-reference.md#who-can-do-what).
 
 ## Control classes
 

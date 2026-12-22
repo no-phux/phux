@@ -53,7 +53,7 @@ If the pane is an idle shell you control, you can run `phux_run` with:
 Check `isError` before reading `structuredContent`. For background calls,
 use a fresh nonzero 32-digit hex `idempotency_key` and check
 `phux_operation_status` in the same adapter process. A successful lookup
-can report a failed operation. See [delivery and recovery](./agents.md#mcp).
+can report a failed operation. See [delivery and recovery](./agent-reference.md#mcp).
 
 ## Runtime limits
 
@@ -85,7 +85,7 @@ phux mcp --schema | jq '.[] | select(.name == "phux_agent_wait") | .inputSchema.
 ```
 
 Use absolute paths for claims and mail conversation records. Keep the
-[mail operation ID](./agents.md#mail-and-path-claims) separate from the
+[mail operation ID](./agent-reference.md#mail-and-path-claims) separate from the
 adapter's idempotency key.
 
 ## Pane creation and execution inputs

@@ -36,7 +36,7 @@ print a receipt.
 | `rename` | `session` (new name), `renamed_from`, `renamed` (`from`, `to`) |
 | `detach` | `session`, `detached` (count) |
 | `ask` | `event: "asked"`, `terminal`, `id`, `question`, `suggestions[]`, nullable `elapsed_seconds`, `surface?`. [Limits](./building.md#read-and-answer-asks). |
-| `approvals`; `approve`, `deny` | [Records](./agents.md#approval-records) and decisions. |
+| `approvals`; `approve`, `deny` | [Records](./agent-reference.md#approval-records) and decisions. |
 | `upload` | `receipt` (`terminal_id`, `transfer_id`, `outcome`, `path`, `code`, `message`). `completed` proves retention. `refused` and `unknown` exit 1. Never auto-retry uncertain delivery. |
 | `download` | `receipt` (`host`, `remote_path`, `local_path`, `bytes`, `outcome`, `code`, `message`). `completed` proves verification; `refused` exits 1. |
 

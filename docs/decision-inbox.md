@@ -1,6 +1,6 @@
 ---
-group: automate
-order: 2.5
+group: internals
+order: 9
 ---
 
 # Decision Inbox

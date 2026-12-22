@@ -208,7 +208,7 @@ The hub must run `paired`; the satellite may stay `local`. Share keys and full j
 
 ### Mail across a hub
 
-On a joined satellite, `phux mail`, `phux claim`, and MCP mail/claim tools use the hub's store, sharing mail and claims ([mail and path claims](./agents.md#mail-and-path-claims)). Address as at home: in box `min-api`, hub `@749` is `hub/@749`; on the hub, box `@3` is `min-api/@3`.
+On a joined satellite, `phux mail`, `phux claim`, and MCP mail/claim tools use the hub's store, sharing mail and claims ([mail and path claims](./agent-reference.md#mail-and-path-claims)). Address as at home: in box `min-api`, hub `@749` is `hub/@749`; on the hub, box `@3` is `min-api/@3`.
 
 Hub files satellite work under its name. A satellite writes any address, lists every claim, but cannot read, take, or acknowledge hub mail or renew/release claims. An unreachable hub fails the command; never fall back locally. `phux host add --role satellite` keeps its own mail. Claims compare paths as written, so another mount path doesn't conflict with the hub.
 
@@ -300,3 +300,18 @@ Revoking refuses new connections and closes admitted live ones without restart, 
 - **`incompatible protocol`**: releases too far apart; follow [Versions](./troubleshooting.md#versions) remotely.
 - **Older remote server, same protocol major**: `ssh HOST phux update`, then `ssh HOST phux upgrade`; panes survive.
 - **A paired phone can't close sessions, or organize panes**: it predates those permissions; on the server run `phux workload repair-paired sha256:ID` (from `phux workload list`), then reconnect.
+
+### Other VPNs and odd routes
+
+**A VPN other than Tailscale.** Set `PHUX_OVERLAY_ADDRS` to this machine's VPN address, replacing Tailscale discovery; an empty or invalid list disables it. Example: default profile with [`paired` mode and automatic listeners](#who-can-connect).
+
+With a `phux service install` unit, run `systemctl --user edit phux.service` and add `Environment=PHUX_OVERLAY_ADDRS=100.92.1.7` under `[Service]` (use your address both places). **Save your work: restarting ends running jobs.** From outside phux:
+
+```sh
+phux server restart
+PHUX_OVERLAY_ADDRS=100.92.1.7 phux pair
+```
+
+**A paired device keeps reconnecting.** `remote-replies` in `phux doctor` means this machine has no route back. Check `route -n get ADDR` (macOS) or `ip route get ADDR` (Linux) and fix it.
+
+**A phone will not pair.** It must share the link's network with one VPN or DNS profile active. On iOS, allow Local Network; otherwise use a [relay](#relays).
