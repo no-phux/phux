@@ -8,9 +8,12 @@
 use std::collections::BTreeSet;
 use std::error::Error;
 
+use phux_core::org::{RevisionPin, Undo};
 use phux_core::{Delta, ExecState, ResourceKey, ResourceKind};
+use phux_frozen::fields;
 use phux_frozen::sqlite::{Fixture, Store, dump};
 
+use super::record_fields::record_fields;
 use super::*;
 
 type Outcome = Result<(), Box<dyn Error>>;
@@ -85,6 +88,30 @@ fn every_released_store_shape_loads_unchanged() -> Outcome {
     }
     // Nothing writes `migrations` yet.
     format.is_newest(&newest, &["migrations"])
+}
+
+#[test]
+fn the_newest_store_fills_every_stored_field() -> Outcome {
+    let mut types = record_fields("sessions.record", "resources.record", "arrangements.record");
+    types.extend([
+        fields!(
+            "receipts.receipt",
+            Receipt {
+                operation,
+                actor,
+                op,
+                at,
+                reply,
+                undo
+            }
+        ),
+        fields!("receipts.receipt.undo", Undo { inverse, pins }),
+        fields!(
+            "receipts.receipt.undo.pins",
+            RevisionPin { record, revision }
+        ),
+    ]);
+    Store::new("org-store").fills(&types, &[])
 }
 
 /// The shapes a refactor is likeliest to lose, by name: without these the
