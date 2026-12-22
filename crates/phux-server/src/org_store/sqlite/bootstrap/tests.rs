@@ -66,10 +66,13 @@ fn a_failed_snapshot_stops_the_migration() -> Outcome {
     drop(stored(&path)?);
     std::fs::write(dir.path().join("backups"), "in the way")?;
     let refused = open_with(&path, NEXT);
-    assert!(
-        matches!(refused, Err(StoreError::Snapshot(_))),
-        "{refused:?}"
-    );
+    let Err(err @ StoreError::Snapshot { .. }) = refused else {
+        return Err(format!("expected a refusal, got {refused:?}").into());
+    };
+    let message = err.to_string();
+    for named in [path.clone(), phux_work::snapshot::snapshot_dir(&path)] {
+        assert!(message.contains(&*named.to_string_lossy()), "{message}");
+    }
     assert_eq!(contents(&path)?, (1, 1, false));
     assert!(SqliteOrgStore::open(&path)?.load()?.is_some());
     Ok(())
@@ -96,5 +99,40 @@ fn a_snapshot_does_not_disturb_a_live_writer() -> Outcome {
     store.commit(&Transition::default(), 1, Stamp(2))?;
     assert!(store.load()?.is_some());
     assert_eq!(contents(&copy)?, (1, 1, false));
+    Ok(())
+}
+
+/// Another program commits after the snapshot is published and before the
+/// migration, so the snapshot misses its change.
+#[test]
+fn a_commit_after_the_snapshot_stops_the_migration() -> Outcome {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("v1.sqlite3");
+    drop(stored(&path)?);
+    let other = Connection::open(&path)?;
+    other.execute_batch("BEGIN IMMEDIATE; UPDATE sessions SET name = 'changed';")?;
+    let published = || {
+        snapshots(&path)
+            .unwrap_or_default()
+            .iter()
+            .any(|file| file.extension().is_some_and(|ext| ext == "sqlite3"))
+    };
+    let refused = std::thread::scope(|scope| {
+        let opening = scope.spawn(|| open_with(&path, NEXT));
+        while !opening.is_finished() && !published() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        other.execute_batch("COMMIT").map(|()| opening.join())
+    })?;
+    assert!(
+        matches!(refused, Ok(Err(StoreError::StaleWriter(_)))),
+        "{refused:?}"
+    );
+    assert_eq!(contents(&path)?, (1, 1, false));
+    let name: String =
+        Connection::open(&path)?.query_row("SELECT name FROM sessions", [], |row| row.get(0))?;
+    assert_eq!(name, "changed");
+    drop(open_with(&path, NEXT)?);
+    assert_eq!(contents(&path)?, (2, 1, true), "a retry migrates");
     Ok(())
 }

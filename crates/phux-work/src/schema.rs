@@ -13,10 +13,10 @@
 
 use std::path::Path;
 
-use rusqlite::{Connection, Transaction};
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 use crate::error::Error;
-use crate::snapshot::{snapshot, snapshot_dir};
+use crate::snapshot::{clear_stale_partials, data_version, snapshot, snapshot_dir};
 
 /// The newest `user_version` this binary reads or writes.
 pub(crate) const USER_VERSION: i64 = 3;
@@ -106,6 +106,8 @@ pub(crate) fn prepare_supported(conn: &Connection, supported: i64) -> Result<(),
         return Err(Error::Corrupt(format!("journal_mode is {mode}")));
     }
     conn.pragma_update(None, "synchronous", "FULL")?;
+    // Read before `user_version`, so a later commit cannot go unnoticed.
+    let data_version = data_version(conn)?;
     let version = user_version(conn)?;
     match version {
         0 => {
@@ -119,10 +121,7 @@ pub(crate) fn prepare_supported(conn: &Connection, supported: i64) -> Result<(),
             tx.commit()?;
         }
         1 | 2 if version < supported && supported <= USER_VERSION => {
-            // The caller holds the store lock, so nothing commits between
-            // the snapshot and the migration.
-            snapshot_before_migrating(conn, version)?;
-            let tx = conn.unchecked_transaction()?;
+            let tx = snapshot_then_begin(conn, version, data_version)?;
             if supported >= 3 {
                 tx.execute_batch(LAUNCH_INTENT)?;
                 tx.execute_batch(EXECUTION_BINDING)?;
@@ -146,15 +145,32 @@ pub(crate) fn prepare_supported(conn: &Connection, supported: i64) -> Result<(),
     Ok(())
 }
 
-/// Keep a verified copy of the store as it is before a migration changes it.
-fn snapshot_before_migrating(conn: &Connection, version: i64) -> Result<(), Error> {
-    let path = conn
-        .path()
-        .filter(|path| !path.is_empty())
-        .ok_or_else(|| Error::Store("work store not migrated: its path is unknown".to_owned()))?;
-    let path = Path::new(path);
-    snapshot(path, &snapshot_dir(path), &format!("schema-{version}"))?;
-    Ok(())
+/// Keep a verified copy of the store, then begin the transaction that
+/// migrates it.
+///
+/// The caller holds the store lock, but only phux honors it: another SQLite
+/// program can still commit. The copy may miss a commit made since
+/// `expected`, the store's `data_version`, was read, so that refuses the
+/// migration. The next open tries again.
+fn snapshot_then_begin(
+    conn: &Connection,
+    version: i64,
+    expected: i64,
+) -> Result<Transaction<'_>, Error> {
+    let path = conn.path().unwrap_or_default();
+    let refused = |why: &str| Error::Store(format!("work store {path} not migrated: {why}"));
+    if path.is_empty() {
+        return Err(refused("its path is unknown"));
+    }
+    let dir = snapshot_dir(Path::new(path));
+    clear_stale_partials(&dir);
+    snapshot(Path::new(path), &dir, &format!("schema-{version}"))
+        .map_err(|err| refused(&err.to_string()))?;
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    if data_version(&tx)? != expected {
+        return Err(refused("another program changed it during the backup"));
+    }
+    Ok(tx)
 }
 
 /// Install the pre-marker schema and stamp `user_version` 1.
