@@ -53,15 +53,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: echo "commit=$(bun tools/main.ts roll-blood)" >> "$GITHUB_OUTPUT"
       # Building the compiler takes minutes and depends only on the pin.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: toolchain
         with:
           path: ~/blood-toolchains
           key: blood-toolchain-v1-${{ runner.arch }}-${{ hashFiles('.config/blood-toolchain.json') }}
       - name: Build Blood
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang-18 lld-18
+          # Clang 18 cannot read the IR of a wasm build.
+          sudo apt-get install -y --no-install-recommends clang-20 lld-20
+          echo "BLOOD_CC=clang-20" >> "$GITHUB_ENV"
           echo "BLOOD=$(bun tools/main.ts install-blood ~/blood-toolchains)/blood" >> "$GITHUB_ENV"
+      # Saved at once, so that a failing engine does not cost the next run a compiler build.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        with:
+          path: ~/blood-toolchains
+          key: ${{ steps.toolchain.outputs.cache-primary-key }}
       # The engine's sources come from the compiler's commit, so a new commit needs a new lock.
       - name: Fetch the engine's packages
         working-directory: blood/ghostty
@@ -96,7 +105,7 @@ jobs:
       - name: Build the engine
         run: |
           sh blood/ghostty/build.sh static "$RUNNER_TEMP/engine"
-          BLOOD_WASM_LINKER=wasm-ld-18 sh blood/ghostty/build.sh wasm "$RUNNER_TEMP/engine.wasm"
+          BLOOD_WASM_LINKER=wasm-ld-20 sh blood/ghostty/build.sh wasm "$RUNNER_TEMP/engine.wasm"
       - name: Browser engine smoke
         run: node clients/phux-web/scripts/smoke-vt-wasm.mjs "$RUNNER_TEMP/engine.wasm"
       - uses: ./.github/actions/setup-rust-lane
