@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use phux_core::block::{BlockKey, TabKey};
 
-use super::live::Ask;
+use super::ask::Ask;
 use super::view::SessionView;
 
 /// One block in a list.
@@ -23,6 +23,9 @@ pub struct Row {
     pub seen_in: Option<BlockKey>,
     /// Whether it waits for a person.
     pub needs_you: bool,
+    /// Whether it can be told things and can ask. A list of agents is the
+    /// rows with this, whoever made them.
+    pub converses: bool,
 }
 
 /// Every block that is not closing: those in tabs, in the order of the tabs
@@ -45,6 +48,7 @@ pub fn rows(view: &SessionView) -> Vec<Row> {
                     behind: stack.default_front() != block,
                     seen_in: None,
                     needs_you: needs_you(block),
+                    converses: view.block(block).is_some_and(|b| b.facts.converses),
                 });
             }
         }
@@ -57,6 +61,7 @@ pub fn rows(view: &SessionView) -> Vec<Row> {
                 behind: false,
                 seen_in: view.position(block.key).map(|(_, spot)| spot),
                 needs_you: needs_you(block.key),
+                converses: block.facts.converses,
             });
         }
     }

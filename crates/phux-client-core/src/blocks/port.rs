@@ -4,7 +4,8 @@ use phux_core::block::{Block, BlockKey, HostKey, PendingClose, Session, Tab, Tab
 use phux_core::{InstanceId, OperationId};
 use thiserror::Error;
 
-use super::live::{Ask, Down, InputLease, Live, SizeOwner, Status};
+use super::ask::{Ask, AskAnswer};
+use super::live::{Down, InputLease, Live, SizeOwner, Status};
 use super::request::Request;
 
 /// What a client asks of whatever connects it to a server.
@@ -19,7 +20,13 @@ pub trait Port {
     /// code asks this and never for a version.
     fn rules(&self) -> Rules;
 
-    /// Send one request. What it did arrives as an [`Update`].
+    /// This client's number among those connected, to tell itself from its
+    /// other windows ([`Live::sized_by`]). `None` when the server gave none.
+    fn client(&self) -> Option<u32>;
+
+    /// Send one request. What became of it arrives as an
+    /// [`Outcome`](super::Outcome), and what it changed as an [`Update`], in
+    /// either order.
     ///
     /// Sending it again with the same `operation` does nothing twice.
     ///
@@ -27,6 +34,15 @@ pub trait Port {
     ///
     /// When it could not be sent. Then nothing happened.
     fn send(&mut self, operation: OperationId, request: &Request) -> Result<(), Self::Error>;
+
+    /// Answer a block's question. What became of that arrives as an
+    /// [`Outcome`](super::Outcome) too. An answer whose outcome is unknown is
+    /// never sent again.
+    ///
+    /// # Errors
+    ///
+    /// When it could not be sent. Then nothing happened.
+    fn answer(&mut self, operation: OperationId, answer: &AskAnswer) -> Result<(), Self::Error>;
 }
 
 /// Rules that depend on the server.
@@ -107,7 +123,7 @@ pub struct Update {
     /// Where it comes in the order of changes.
     pub at: At,
     /// What changed, in any order. Empty when it was nothing this module
-    /// keeps.
+    /// keeps, or a kind of change the server knows this client can't use.
     pub changes: Vec<Change>,
 }
 
@@ -155,7 +171,8 @@ pub enum Change {
     Lease(BlockKey, Option<InputLease>),
     /// A block went down or came back.
     Down(BlockKey, Option<Down>),
-    /// A change this build does not know. Only a new read can tell what it
-    /// did.
+    /// A change that could not be read. Only a new read can tell what it did.
+    /// A server does not send a new kind of change to a client that did not
+    /// say it knows it, so this is a fault and not a sign of age.
     Unknown,
 }

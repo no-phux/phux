@@ -46,7 +46,8 @@ impl Press {
             }
             4 => {
                 let tab = *self.a.get(&tabs);
-                let as_left = client.own.focus_in(view, tab);
+                let as_left = client.own.screen_in(view, tab);
+                let as_left = as_left.map(|screen| (screen.focus, screen.zoomed));
                 assert_eq!(client.own.show_tab(view, tab), as_left.is_some());
                 if let Some((focus, zoomed)) = as_left {
                     let screen = client.own.screen(view).unwrap();
@@ -79,13 +80,19 @@ fn is_seen(client: &Client) -> Option<Screen> {
     let focused = client.own.focused(view);
     assert_eq!(screen.as_ref().map(|screen| screen.focus), focused);
     let screen = screen?;
-    let shown = screen.shown();
+    let shown = screen.drawn();
     assert!(shown.contains(&screen.focus), "{screen:?}");
     if screen.zoomed {
-        assert_eq!(shown, [screen.focus]);
+        assert_eq!(screen.layout.leaves().len(), 1);
     }
     for spot in screen.layout.leaves() {
-        assert!(spot.strip.contains(&spot.shown));
+        assert!(spot.strip.contains(&spot.member));
+        assert!(spot.drawn == spot.member || spot.guests.contains(&spot.drawn));
+        assert!(
+            spot.guests
+                .iter()
+                .all(|block| view.closing(*block).is_none())
+        );
         assert!(
             spot.strip
                 .iter()
@@ -109,21 +116,29 @@ fn is_seen(client: &Client) -> Option<Screen> {
 #[derive(Debug)]
 struct Held {
     screen: Option<Screen>,
-    tabs: BTreeMap<TabKey, (BlockKey, bool)>,
+    /// The block of the layout, what is drawn there, and the zoom.
+    tabs: BTreeMap<TabKey, (BlockKey, BlockKey, bool)>,
     fronts: BTreeMap<BlockKey, Vec<BlockKey>>,
+    closing: Vec<BlockKey>,
 }
 
 fn held(client: &Client) -> Held {
     let view = client.view();
-    let on_screen = client.own.focused(view);
+    let member = |screen: &Screen| view.drawn_in(screen.focus).unwrap_or(screen.focus);
+    let screen = client.own.screen(view);
+    let on_screen = screen.as_ref().map(member);
     let mut held = Held {
-        screen: client.own.screen(view),
+        screen,
         tabs: BTreeMap::new(),
         fronts: BTreeMap::new(),
+        closing: Vec::new(),
     };
+    let blocks = view.blocks().map(|block| block.key);
+    held.closing = blocks.filter(|key| view.closing(*key).is_some()).collect();
     for tab in view.tabs() {
-        if let Some(left) = client.own.focus_in(view, tab.key) {
-            held.tabs.insert(tab.key, left);
+        if let Some(left) = client.own.screen_in(view, tab.key) {
+            held.tabs
+                .insert(tab.key, (member(&left), left.focus, left.zoomed));
         }
     }
     // Only stacks where the person chose something other than the default
@@ -132,10 +147,10 @@ fn held(client: &Client) -> Held {
         // What is closing has a front of its own to come back to.
         let drawn = view.drawn(screen.tab.unwrap()).unwrap();
         for spot in screen.layout.leaves() {
-            let stack = drawn.stack_of(spot.shown).unwrap();
-            let chosen = stack.default_front() != spot.shown || on_screen == Some(spot.shown);
+            let stack = drawn.stack_of(spot.member).unwrap();
+            let chosen = stack.default_front() != spot.member || on_screen == Some(spot.member);
             if chosen && stack.blocks().len() > 1 {
-                held.fronts.insert(spot.shown, stack.blocks().to_vec());
+                held.fronts.insert(spot.member, stack.blocks().to_vec());
             }
         }
     }
@@ -150,14 +165,22 @@ fn stack_of(layout: &LayoutNode<Stack>, block: BlockKey) -> Option<&[BlockKey]> 
 fn survived(before: &Held, client: &Client) {
     let view = client.view();
     let after = held(client);
-    let stays = |block: BlockKey| view.closing(block).is_none() && view.tab_of(block).is_some();
+    let member = |block: BlockKey| view.drawn_in(block).unwrap_or(block);
+    let stays = |block: BlockKey| {
+        let seen = [block, member(block)];
+        let open = seen.iter().all(|block| view.closing(*block).is_none());
+        open && view.tab_of(member(block)).is_some()
+    };
     if let Some(screen) = &before.screen {
         let (focus, now) = (screen.focus, after.screen.as_ref());
         if stays(focus) {
             // Wherever it went.
             let now = now.unwrap();
-            assert_eq!((now.focus, now.zoomed), (focus, screen.zoomed));
-            assert_eq!(now.tab, view.tab_of(focus));
+            assert_eq!(now.focus, focus);
+            // One that was in no spot has no zoom to bring.
+            let in_a_spot = screen.tab.is_some() && screen.floating.is_none();
+            assert!(now.zoomed == screen.zoomed || !in_a_spot);
+            assert_eq!(now.tab, view.tab_of(member(focus)));
         } else if let Some(tab) = screen.tab
             && let Some(now) = now
             && view.drawn(tab).is_some()
@@ -166,16 +189,24 @@ fn survived(before: &Held, client: &Client) {
         }
     }
     let on_screen = before.screen.as_ref().and_then(|screen| screen.tab);
-    for (tab, (focus, zoomed)) in &before.tabs {
-        let here = view.tab_of(*focus) == Some(*tab) && stays(*focus);
+    // It was with a popup, which may have been given a spot in the tab.
+    let floated = before
+        .screen
+        .as_ref()
+        .is_some_and(|screen| screen.floating.is_some());
+    for (tab, (spot, focus, zoomed)) in &before.tabs {
+        let here = view.tab_of(*spot) == Some(*tab) && stays(*focus) && member(*focus) == *spot;
         // A tab nobody looked at yet starts with what the server puts first.
-        let looked_at = client.own.focus_in(view, *tab);
+        let looked_at = client.own.screen_in(view, *tab);
+        let looked_at = looked_at.map(|screen| (screen.focus, screen.zoomed));
         // The keyboard may have come along into this one.
         let joined = after
             .screen
             .as_ref()
-            .is_some_and(|screen| screen.tab == Some(*tab) && on_screen != Some(*tab));
-        if here && !joined && (*zoomed || on_screen == Some(*tab)) {
+            .is_some_and(|screen| screen.tab == Some(*tab) && (on_screen != Some(*tab) || floated));
+        // Or an undo gave it back to the block that had it.
+        let back = looked_at.is_some_and(|(focus, _)| before.closing.contains(&focus));
+        if here && !joined && !back && (*zoomed || on_screen == Some(*tab)) {
             assert_eq!(looked_at, Some((*focus, *zoomed)));
         }
     }
@@ -189,13 +220,15 @@ fn survived(before: &Held, client: &Client) {
         let covered_by_keyboard = after
             .screen
             .as_ref()
-            .is_some_and(|screen| screen.focus != *front && company.contains(&screen.focus));
+            .map(|screen| member(screen.focus))
+            .is_some_and(|focus| focus != *front && company.contains(&focus));
         let visible = after
             .screen
             .as_ref()
             .is_some_and(|screen| screen.tab == Some(tab) && !screen.zoomed);
         if same && visible && !covered_by_keyboard {
-            assert!(after.screen.as_ref().unwrap().shown().contains(front));
+            let spots = after.screen.as_ref().unwrap().layout.leaves();
+            assert!(spots.iter().any(|spot| spot.member == *front));
         }
     }
 }

@@ -1,8 +1,8 @@
 //! Blocks nobody here can draw, and agents without a terminal.
 
 use phux_client_core::blocks::{
-    Action, Activity, Ask, AskForm, Card, ClientRef, Down, DownWhy, InputLease, SessionView, Size,
-    SizeOwner, State, Status, card, questions, rows,
+    Action, Activity, Ask, AskForm, Card, ClientRef, Down, DownWhy, Holder, InputLease, Live,
+    SessionView, Size, SizeOwner, State, Status, card, questions, rows,
 };
 use phux_core::block::{Block, Home, NewBlock, Open, Outcome, RunId, Side};
 use serde_json::json;
@@ -46,7 +46,7 @@ fn a_block_from_a_creator_this_client_has_never_heard_of_shows_a_card() {
     host.now(board, |live| live.status = Some(says("Sprint 12")));
     let client = Client::new(&host, session);
     // It keeps its spot, in lists and on screen.
-    assert_eq!(client.screen().shown(), [shell, board]);
+    assert_eq!(client.screen().drawn(), [shell, board]);
     assert_eq!(rows(client.view()).len(), 2);
     assert_eq!(
         card(client.view(), board),
@@ -76,12 +76,12 @@ fn an_agent_with_no_terminal_is_a_row_and_can_ask() {
     let mut client = Client::new(&host, session);
     let found: Vec<_> = rows(client.view())
         .into_iter()
-        .map(|row| (row.block, row.seen_in, row.needs_you))
+        .map(|row| (row.block, row.seen_in, row.needs_you, row.converses))
         .collect();
     let expected = [
-        (shell, None, false),
-        (alone, None, true),
-        (hooked, Some(shell), false),
+        (shell, None, false, false),
+        (alone, None, true, true),
+        (hooked, Some(shell), false, true),
     ];
     assert_eq!(found, expected);
     let asked = |client: &Client| -> Vec<_> {
@@ -103,9 +103,19 @@ fn an_agent_with_no_terminal_is_a_row_and_can_ask() {
             again: None,
         });
     });
+    // In a tab it is still one.
+    let mut placed = host.read(session).unwrap();
+    let row = placed.blocks.iter_mut().find(|row| row.block.key == shell);
+    row.unwrap().block.facts.converses = true;
+    assert!(rows(&SessionView::new(placed))[0].converses);
     // Nobody is there to take an answer.
     assert_eq!(card_of(&host, alone).actions[0], Action::Rename);
     host.now(alone, |live| live.down = None);
+    client.listen(&host);
+    // Nor is an answer offered that would not be taken.
+    host.now(alone, |live| live.asks[0].answerable = false);
+    assert_eq!(card_of(&host, alone).actions[0], Action::Rename);
+    host.now(alone, |live| live.asks[0].answerable = true);
     client.listen(&host);
     // It can be opened, and a second question keeps its place in the order.
     client.focus(alone);
@@ -322,4 +332,32 @@ fn live_facts_read_from_what_a_server_sends() {
     let down: Down =
         serde_json::from_value(json!({"why": "overloaded", "note": null, "again": 7})).unwrap();
     assert_eq!(down.why, DownWhy::Overloaded.into());
+}
+
+#[test]
+fn a_client_knows_itself_from_its_other_windows() {
+    let us = |id| ClientRef {
+        id,
+        name: "desktop".to_owned(),
+    };
+    let size = |owner| SizeOwner {
+        size: Size {
+            width: 80,
+            height: 24,
+            unit: phux_client_core::blocks::SizeUnit::Cells.into(),
+            cell: None,
+        },
+        owner,
+        pinned: false,
+        waiting: Vec::new(),
+    };
+    let mut live = Live::default();
+    assert_eq!(live.sized_by(Some(4)), Holder::Nobody);
+    assert_eq!(live.typed_by(Some(4)), Holder::Nobody);
+    live.size = Some(size(None));
+    assert_eq!(live.sized_by(Some(4)), Holder::Nobody);
+    live.size = Some(size(Some(us(4))));
+    assert_eq!(live.sized_by(Some(4)), Holder::Us);
+    assert_eq!(live.sized_by(Some(5)), Holder::Other(&us(4)));
+    assert_eq!(live.sized_by(None), Holder::Other(&us(4)));
 }

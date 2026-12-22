@@ -6,7 +6,9 @@ use phux_client_core::blocks::{
 use phux_core::OperationId;
 use phux_core::block::{BlockRef, CloseTarget, NewBlock, NoPosition, Op, Side, Why};
 
-use crate::host::{Client, FAR, Host, SHELL, agent, at, here, new_block, new_tab, nowhere, with};
+use crate::host::{
+    Client, FAR, Host, SHELL, agent, at, here, new_block, new_tab, nowhere, shell, with,
+};
 
 #[test]
 fn two_clients_edit_two_tabs_and_both_stay() {
@@ -16,14 +18,8 @@ fn two_clients_edit_two_tabs_and_both_stay() {
     let (tab_one, tab_two) = (host.tab(first), host.tab(second));
     // Both decide from what they saw before either did anything.
     let edits = [
-        (
-            &one,
-            Request::open(new_block(SHELL), at(first, Side::Right), None),
-        ),
-        (
-            &two,
-            Request::open(new_block(SHELL), at(second, Side::Below), None),
-        ),
+        (&one, Request::open(&shell(), at(first, Side::Right), None)),
+        (&two, Request::open(&shell(), at(second, Side::Below), None)),
         (&one, Request::rename_tab(tab_one, Some("api".to_owned()))),
         (&two, Request::rename_tab(tab_two, Some("web".to_owned()))),
         (&two, Request::lock_tab(tab_two, true)),
@@ -76,7 +72,7 @@ fn no_request_carries_a_layout_of_blocks_that_exist() {
         let text = serde_json::to_string(request.op()).unwrap();
         assert!(!text.contains("layout") && !text.contains("leaf"), "{text}");
     }
-    let close = |request: Request| match request.into() {
+    let close = |request: Request| match request.op().clone() {
         Op::Close {
             only_if_empty,
             force,
@@ -154,7 +150,7 @@ fn a_stale_read_never_overwrites_a_fresh_one() {
 #[test]
 fn a_read_that_still_misses_something_is_followed_by_another() {
     let (mut host, session, shell) = Host::with_shell();
-    let mut mirror = Mirror::new();
+    let mut mirror: Mirror = Mirror::new();
     let early = host.read(session).unwrap();
     host.open(SHELL, at(shell, Side::Right));
     host.open(SHELL, at(shell, Side::Left));
@@ -169,7 +165,7 @@ fn a_read_that_still_misses_something_is_followed_by_another() {
 fn more_updates_than_are_kept_ask_for_another_read() {
     let (mut host, session, shell) = Host::with_shell();
     let early = host.read(session).unwrap();
-    let mut mirror = Mirror::new();
+    let mut mirror: Mirror = Mirror::new();
     for n in 0..1100 {
         host.does(Request::rename_block(shell, Some(n.to_string())));
         let last = host.sent[&session].last().unwrap().clone();
@@ -259,7 +255,7 @@ fn an_unknown_change_asks_for_a_read_and_one_about_nothing_here_does_not() {
     let gone = update(&host, At::View(next), vec![Change::SessionGone]);
     assert_eq!(view.apply(gone.clone()), Step::Gone);
     assert!(view.block(shell).is_some());
-    let mut mirror = Mirror::new();
+    let mut mirror: Mirror = Mirror::new();
     let _ = mirror.read(host.read(session).unwrap());
     assert_eq!(mirror.update(gone), Heard::Gone);
     assert_eq!(
@@ -359,12 +355,30 @@ fn closing_a_tab_counts_what_is_hidden_in_it() {
         keys.sort_unstable();
         keys
     };
-    let tab = view.takes_along(CloseTarget::Tab(host.tab(shell)));
+    let tab = view.takes_along(CloseTarget::Tab(host.tab(shell))).ends;
     assert_eq!(sorted(tab), sorted(vec![shell, hidden, bound]));
-    let block = view.takes_along(CloseTarget::Block(hidden));
+    let block = view.takes_along(CloseTarget::Block(hidden)).ends;
     assert_eq!(sorted(block), sorted(vec![hidden, bound]));
     let all = view.takes_along(CloseTarget::Session(session));
-    assert_eq!(sorted(all), sorted(vec![shell, hidden, bound, loose]));
+    assert_eq!(all.stays, []);
+    assert_eq!(sorted(all.ends), sorted(vec![shell, hidden, bound, loose]));
+    // One that only is shown here goes on where it lives, unless it is what
+    // a person closes.
+    let mut read = host.read(session).unwrap();
+    let row = read.blocks.iter_mut().find(|row| row.block.key == hidden);
+    let row = &mut row.unwrap().block;
+    (row.home, row.borrowed) = (phux_core::block::Home::On(FAR), true);
+    let view = SessionView::new(read);
+    let tab = view.takes_along(CloseTarget::Tab(host.tab(shell)));
+    assert_eq!(
+        (sorted(tab.ends), tab.stays),
+        (sorted(vec![shell, bound]), vec![hidden])
+    );
+    let block = view.takes_along(CloseTarget::Block(hidden));
+    assert_eq!(
+        (sorted(block.ends), block.stays),
+        (sorted(vec![hidden, bound]), vec![])
+    );
 }
 
 #[test]
@@ -438,5 +452,21 @@ fn a_broken_read_is_shown_and_not_refused() {
     assert_eq!(listed, [&[shell, hidden][..], &numbered].concat());
     let mut own = Own::new();
     assert!(own.focus(&view, hidden));
-    assert_eq!(own.screen(&view).unwrap().shown(), [shell, hidden]);
+    assert_eq!(own.screen(&view).unwrap().drawn(), [shell, hidden]);
+}
+
+#[test]
+fn a_session_that_is_not_there_any_more_is_gone() {
+    let (mut host, session, _) = Host::with_shell();
+    let mut client = Client::new(&host, session);
+    assert_eq!(client.mirror.missed(), Heard::ReadAgain);
+    assert_eq!(client.mirror.gone(), Heard::Gone);
+    assert!(client.mirror.is_gone() && !client.mirror.is_current());
+    // Its last picture is still there, and nothing brings it back.
+    assert!(client.mirror.view().is_some());
+    assert_eq!(client.mirror.read(host.read(session).unwrap()), Heard::Gone);
+    host.does(Request::rename_session(session, "x".to_owned()));
+    let late = host.sent[&session].last().unwrap().clone();
+    assert_eq!(client.mirror.update(late), Heard::Gone);
+    assert_eq!(client.mirror.missed(), Heard::Gone);
 }

@@ -4,12 +4,13 @@
 use std::collections::BTreeMap;
 
 use phux_client_core::blocks::{
-    At, BlockRead, Change, Live, Mirror, Own, Port, Read, Request, Rules, Update,
+    AskAnswer, At, BlockRead, Change, Closing, Done, Live, Made, Mirror, NotDone, Opening, Outcome,
+    Own, Port, Read, Refused, Request, Rules, Update,
 };
 use phux_core::block::{
     BlockKey, BlockRef, Caller, Command, CreatorGeneration, EndsWith, Facts, Filled, FlavorRef,
-    Given, HostKey, Model, NewBlock, OnEnd, Op, PlaceAt, Reach, Refusal, Registered, Side,
-    StartNow, TabKey, Why, apply,
+    Given, HostKey, Model, NewBlock, NewTab, OnEnd, Op, Opaque, PlaceAt, Reach, Refusal,
+    Registered, Side, StartNow, TabKey, Why, apply,
 };
 use phux_core::{
     Actor, Attrs, InstanceId, OperationId, SequentialKeys, SessionKey, SessionLifetime, Stamp,
@@ -32,6 +33,7 @@ const FACTS: Facts = Facts {
     controllable: true,
     ends_with: EndsWith::Server,
     holds_server: true,
+    converses: false,
 };
 
 pub struct Host {
@@ -43,6 +45,9 @@ pub struct Host {
     pub counts: BTreeMap<SessionKey, u64>,
     /// Everything sent about each session, in order.
     pub sent: BTreeMap<SessionKey, Vec<Update>>,
+    /// What it answered, and the options it was given.
+    pub outcomes: Vec<Outcome>,
+    pub options: Vec<Opaque>,
     creators:
         BTreeMap<phux_core::block::CreatorName, std::collections::BTreeSet<CreatorGeneration>>,
     keys: SequentialKeys,
@@ -79,6 +84,24 @@ pub fn agent(id: &str) -> NewBlock {
         start: StartNow::AlreadyRunning,
         ..new_block(OUTSIDE)
     }
+}
+
+pub fn open_op(block: NewBlock, at: PlaceAt) -> Op {
+    let block = Box::new(block);
+    Op::Open {
+        block,
+        at,
+        on: None,
+    }
+}
+
+/// What an app sends to open a shell.
+pub fn shell() -> Opening {
+    let options = Opaque {
+        format: "terminal.launch/1".into(),
+        bytes: vec![1, 2, 3].into(),
+    };
+    Opening::new(new_block(SHELL).made_by, options)
 }
 
 pub const fn here(block: BlockKey) -> BlockRef {
@@ -123,6 +146,8 @@ impl Host {
             live: BTreeMap::new(),
             counts: BTreeMap::new(),
             sent: BTreeMap::new(),
+            outcomes: Vec::new(),
+            options: Vec::new(),
             creators: creators.into(),
             keys: SequentialKeys::new(*b"blockkey"),
             operations: 0,
@@ -152,7 +177,7 @@ impl Host {
     }
 
     pub fn open_block(&mut self, block: NewBlock, at: PlaceAt) -> BlockKey {
-        let made = self.ask(Request::open(block, at, None).into());
+        let made = self.ask(open_op(block, at));
         made.unwrap().blocks[0].block
     }
 
@@ -181,7 +206,7 @@ impl Host {
     }
 
     pub fn does(&mut self, request: Request) -> phux_core::block::Reply {
-        self.ask(request.into()).unwrap()
+        self.ask(request.op().clone()).unwrap()
     }
 
     const fn operation(&mut self) -> OperationId {
@@ -196,13 +221,25 @@ impl Host {
         op: Op,
     ) -> Result<phux_core::block::Reply, Refusal> {
         self.now += 1;
-        let count = usize::from(matches!(op, Op::Open { .. }));
+        let made = |tab: &NewTab| -> usize {
+            let stacks = tab.layout.leaves().into_iter();
+            stacks.map(|stack| stack.blocks.len()).sum()
+        };
+        let count = match &op {
+            Op::Open { .. } => 1,
+            Op::TabOpen { tab, .. } => made(tab),
+            Op::SessionCreate { tabs, .. } | Op::SessionEnsure { tabs, .. } => {
+                tabs.iter().map(made).sum()
+            }
+            _ => 0,
+        };
         let mut facts = FACTS;
         if let Op::Open { block, .. } = &op
             && block.made_by.creator.as_str() == OUTSIDE
         {
             facts.controllable = false;
             facts.can_run_again = false;
+            facts.converses = true;
             facts.ends_with = EndsWith::Itself;
         }
         let filled = vec![
@@ -426,13 +463,63 @@ impl Port for Host {
         }
     }
 
+    fn client(&self) -> Option<u32> {
+        Some(1)
+    }
+
     fn send(&mut self, operation: OperationId, request: &Request) -> Result<(), Refusal> {
         let owner = Caller {
             actor: Actor::owner(),
             ..Caller::server()
         };
-        self.carry_out(&owner, operation, request.op().clone())
-            .map(drop)
+        let result = match self.carry_out(&owner, operation, request.op().clone()) {
+            Ok(reply) => {
+                self.options.extend(request.options().iter().cloned());
+                Ok(self.done(reply))
+            }
+            Err(why) => Err(NotDone::Refused(Box::new(Refused {
+                reason: "refused".to_owned(),
+                message: why.to_string(),
+                ..Refused::default()
+            }))),
+        };
+        self.outcomes.push(Outcome { operation, result });
+        Ok(())
+    }
+
+    fn answer(&mut self, _: OperationId, _: &AskAnswer) -> Result<(), Refusal> {
+        Ok(())
+    }
+}
+
+impl Host {
+    fn done(&self, reply: phux_core::block::Reply) -> Done {
+        let made = |opened: &phux_core::block::Opened| Made {
+            block: opened.block,
+            alias: opened.alias,
+            run: None,
+        };
+        let views = self
+            .model
+            .sessions()
+            .map(|session| (session.key, session.view));
+        Done {
+            session: reply.session,
+            tabs: reply.tabs,
+            blocks: reply.blocks.iter().map(made).collect(),
+            closing: reply.closing.map(|closing| Closing {
+                close: closing.close,
+                until: closing.until,
+            }),
+            views: views.collect(),
+        }
+    }
+
+    /// An app's request, and its number.
+    pub fn app_asks(&mut self, request: &Request) -> OperationId {
+        let operation = self.operation();
+        Port::send(self, operation, request).unwrap();
+        operation
     }
 }
 

@@ -13,9 +13,9 @@ fn focus_and_zoom_are_nobody_elses() {
     let before = host.model.clone();
     one.focus(right);
     assert!(one.own.zoom(one.mirror.view().unwrap(), true));
-    assert_eq!(one.screen().shown(), [right]);
+    assert_eq!(one.screen().drawn(), [right]);
     assert_eq!(two.focused(), Some(left));
-    assert_eq!(two.screen().shown(), [left, right]);
+    assert_eq!(two.screen().drawn(), [left, right]);
     assert_eq!(host.model, before);
 }
 
@@ -29,7 +29,7 @@ fn moving_the_keyboard_from_a_zoomed_block_shows_the_other() {
     client.focus(to);
     let screen = client.screen();
     assert_eq!((screen.focus, screen.zoomed), (right, false));
-    assert_eq!(screen.shown(), [left, right]);
+    assert_eq!(screen.drawn(), [left, right]);
 }
 
 #[test]
@@ -66,8 +66,8 @@ fn the_keyboard_goes_with_its_block_to_another_tab() {
     assert_eq!(screen.tab, Some(host.tab(other)));
     assert_eq!((screen.focus, screen.zoomed), (right, true));
     // The tab it left is as anyone would expect to find it.
-    let left_behind = client.own.focus_in(client.view(), host.tab(left));
-    assert_eq!(left_behind, Some((behind, false)));
+    let left_behind = client.own.screen_in(client.view(), host.tab(left)).unwrap();
+    assert_eq!((left_behind.focus, left_behind.zoomed), (behind, false));
 }
 
 #[test]
@@ -99,7 +99,7 @@ fn a_chosen_front_stays_whatever_others_do() {
     let mut client = Client::new(&host, session);
     client.focus(behind);
     client.focus(shell);
-    assert_eq!(client.screen().shown(), [shell, behind]);
+    assert_eq!(client.screen().drawn(), [shell, behind]);
     // Others change the default, the stack's place and its company.
     let third = host.open(SHELL, with(front));
     let other = host.open(SHELL, at(shell, Side::Above));
@@ -107,7 +107,7 @@ fn a_chosen_front_stays_whatever_others_do() {
     host.does(Request::swap(other, front));
     host.does(Request::close(CloseTarget::Block(other), 0));
     client.listen(&host);
-    assert_eq!(client.screen().shown(), [front, shell, behind]);
+    assert_eq!(client.screen().drawn(), [front, shell, behind]);
 }
 
 #[test]
@@ -120,10 +120,10 @@ fn the_block_chosen_last_is_in_front_and_then_the_one_before_it() {
     for block in [third, second, shell] {
         client.focus(block);
     }
-    assert_eq!(client.screen().shown(), [shell, second]);
+    assert_eq!(client.screen().drawn(), [shell, second]);
     host.does(Request::close(CloseTarget::Block(second), 0));
     client.listen(&host);
-    assert_eq!(client.screen().shown(), [shell, third]);
+    assert_eq!(client.screen().drawn(), [shell, third]);
 }
 
 #[test]
@@ -140,28 +140,36 @@ fn a_block_put_behind_another_does_not_come_out_in_front() {
     let unsettled = client.own.clone();
     client.listen(&host);
     assert_eq!(unsettled.screen(client.view()), Some(client.screen()));
-    assert_eq!(client.screen().shown(), [third, shell, front]);
+    assert_eq!(client.screen().drawn(), [third, shell, front]);
     // The block with the keyboard is never covered.
     host.does(Request::place(third, with(front)));
     client.listen(&host);
-    assert_eq!(client.screen().shown(), [shell, third]);
+    assert_eq!(client.screen().drawn(), [shell, third]);
     client.focus(shell);
-    assert_eq!(client.screen().shown(), [shell, third]);
+    assert_eq!(client.screen().drawn(), [shell, third]);
 }
 
 #[test]
-fn a_tab_that_goes_leaves_the_next_one_on_screen() {
+fn a_tab_that_goes_leaves_the_last_one_used_on_screen() {
     let (mut host, session, first) = Host::with_shell();
     let second = host.open(SHELL, new_tab(session));
     let third = host.open(SHELL, new_tab(session));
     let mut client = Client::new(&host, session);
+    client.focus(first);
     client.focus(second);
     let closed = host.does(Request::close(CloseTarget::Tab(host.tab(second)), 5000));
     client.listen(&host);
-    assert_eq!(client.focused(), Some(third));
+    assert_eq!(client.focused(), Some(first));
     host.does(Request::undo_close(Some(closed.closing.unwrap().close)));
     client.listen(&host);
-    assert_eq!(client.focused(), Some(third));
+    assert_eq!(client.focused(), Some(first));
+    // Nobody used one before: its neighbor.
+    let mut fresh = Client::new(&host, session);
+    host.does(Request::close(CloseTarget::Block(first), 5000));
+    fresh.listen(&host);
+    assert_eq!(fresh.focused(), Some(second));
+    host.does(Request::undo_close(None));
+    client.listen(&host);
     for gone in [second, third] {
         host.does(Request::close(CloseTarget::Block(gone), 0));
     }
@@ -180,13 +188,13 @@ fn a_block_in_no_tab_can_be_shown_and_followed_into_one() {
     let mut client = Client::new(&host, session);
     client.focus(helper);
     let screen = client.screen();
-    assert_eq!((screen.tab, screen.shown()), (None, vec![helper]));
+    assert_eq!((screen.tab, screen.drawn()), (None, vec![helper]));
     assert!(!client.own.zoom(client.mirror.view().unwrap(), true));
     assert_eq!(client.own.look(client.view(), Side::Left), None);
     host.does(Request::place(helper, at(shell, Side::Below)));
     client.listen(&host);
     assert_eq!(client.focused(), Some(helper));
-    assert_eq!(client.screen().shown(), [shell, helper]);
+    assert_eq!(client.screen().drawn(), [shell, helper]);
     // Taken off screen, it does not pop back up.
     host.does(Request::hide(helper, session));
     client.listen(&host);

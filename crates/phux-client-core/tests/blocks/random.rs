@@ -10,7 +10,7 @@ use proptest::prelude::*;
 use proptest::sample::Index;
 
 use crate::cards::{ask, says};
-use crate::host::{Client, Host, SHELL, agent, here, new_block, new_tab};
+use crate::host::{Client, Host, SHELL, agent, here, new_block, new_tab, open_op};
 
 /// Something that happens to the host. The numbers pick what it happens to.
 #[derive(Debug, Clone)]
@@ -61,7 +61,9 @@ impl Deed {
             return host.ask(self.opens(None, new_tab(session))).is_ok();
         };
         let Some(tab) = pick(&tabs, self.a) else {
-            return host.ask(Request::place(a, new_tab(session)).into()).is_ok();
+            return host
+                .ask(Request::place(a, new_tab(session)).op().clone())
+                .is_ok();
         };
         if self.kind >= 30 {
             self.changes_live(host, a);
@@ -91,7 +93,7 @@ impl Deed {
             },
             _ => new_block(SHELL),
         };
-        Request::open(block, at, None).into()
+        open_op(block, at)
     }
 
     fn somewhere(&self, by: BlockKey, session: SessionKey) -> PlaceAt {
@@ -104,7 +106,12 @@ impl Deed {
             },
             3 => PlaceAt::Detached {
                 session,
-                why: Why::Hidden,
+                why: match self.a.index(2) {
+                    0 => Why::Hidden,
+                    _ => Why::Popup {
+                        client: "1".to_owned(),
+                    },
+                },
             },
             n => PlaceAt::Beside {
                 block: by,
@@ -153,7 +160,7 @@ impl Deed {
                 }
             }
         };
-        request.into()
+        request.op().clone()
     }
 
     /// What only the server says.
@@ -233,16 +240,15 @@ fn agrees(host: &Host, view: &SessionView) {
         assert_eq!(view.drawn(tab.key), model.drawn(tab.key));
     }
     for block in model.blocks_of(session) {
-        // What it runs in may be in another session, which only the server
-        // can look into.
+        assert_eq!(view.place(block.key), model.place(block.key));
+        // It may be seen in another session, which only the server can look
+        // into.
         let position = model.position(block.key);
         let here = |tab| model.tab(tab).is_some_and(|tab| tab.session == session);
-        let ours = position.filter(|(tab, _)| here(*tab));
-        assert_eq!(view.position(block.key), ours);
-        assert_eq!(view.place(block.key), model.place(block.key));
-        if ours != position {
+        if position.is_some_and(|(tab, _)| !here(tab)) {
             continue;
         }
+        assert_eq!(view.position(block.key), position);
         for side in SIDES {
             let ours = view.beside(block.key, side).map(|beside| match beside {
                 phux_client_core::blocks::Beside::Nothing => Vec::new(),

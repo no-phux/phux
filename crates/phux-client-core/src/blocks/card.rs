@@ -17,8 +17,7 @@ use super::view::SessionView;
 pub struct Card {
     /// The block.
     pub block: BlockKey,
-    /// Its name, else what it calls itself, else its flavor. For showing
-    /// only; never send it back as a name.
+    /// What to call it ([`title`]).
     pub title: String,
     /// The creator and the flavor, such as `acme.board / wide`. Empty when
     /// this client may not see the block.
@@ -92,7 +91,7 @@ pub fn card(view: &SessionView, key: BlockKey) -> Card {
     let (Some(block), Some(live)) = (view.block(key), view.live_of(key)) else {
         return Card {
             block: key,
-            title: "Hidden block".to_owned(),
+            title: HIDDEN.to_owned(),
             made_by: String::new(),
             number: None,
             state: State::Unseen,
@@ -105,7 +104,7 @@ pub fn card(view: &SessionView, key: BlockKey) -> Card {
     let made_by = &block.made_by;
     Card {
         block: key,
-        title: title(block, live),
+        title: title_of(block, live),
         made_by: format!("{} / {}", made_by.creator, made_by.flavor),
         number: Some(block.alias.to_string()),
         note: note(live),
@@ -116,8 +115,17 @@ pub fn card(view: &SessionView, key: BlockKey) -> Card {
 }
 
 const UNKNOWN: &str = "unknown";
+const HIDDEN: &str = "Hidden block";
 
-fn title(block: &Block, live: &Live) -> String {
+/// What to call a block: its name, else what it calls itself, else its
+/// flavor. For showing only; never send it back as a name.
+#[must_use]
+pub fn title(view: &SessionView, key: BlockKey) -> String {
+    let row = view.block(key).zip(view.live_of(key));
+    row.map_or_else(|| HIDDEN.to_owned(), |(block, live)| title_of(block, live))
+}
+
+fn title_of(block: &Block, live: &Live) -> String {
     let given = |text: &Option<String>| text.clone().filter(|text| !text.trim().is_empty());
     let says = live.status.as_ref().and_then(|status| given(&status.title));
     let made = || block.made_by.flavor.to_string();
@@ -171,7 +179,7 @@ fn actions(block: &Block, live: &Live, state: &State) -> Vec<Action> {
     }
     let mut out = Vec::new();
     let up = live.down.is_none();
-    if up && !live.asks.is_empty() {
+    if up && live.asks.iter().any(|ask| ask.takes_answer(true)) {
         out.push(Action::Answer);
     }
     if block.facts.controllable && matches!(state, State::Running(_)) {
@@ -217,7 +225,7 @@ fn named(view: &SessionView, who: &Attribution) -> String {
         // Its name now, while it is here; the one it had, once it is gone.
         Party::Block(other) => {
             let here = view.local(*other);
-            let row = here.and_then(|key| Some(title(view.block(key)?, view.live_of(key)?)));
+            let row = here.map(|key| title(view, key));
             row.or_else(label)
                 .unwrap_or_else(|| "another block".to_owned())
         }

@@ -3,18 +3,22 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use phux_core::block::{
-    Block, BlockKey, BlockRef, CloseTarget, Detached, Home, HostKey, LayoutNode, MAX_BOUND_DEPTH,
-    NoPosition, Open, PendingClose, Place, Session, Side, Stack, Tab, TabKey, Why, neighbors,
+    Block, BlockKey, BlockRef, CloseTarget, Home, HostKey, LayoutNode, MAX_BOUND_DEPTH, NoPosition,
+    Open, PendingClose, Place, Session, Side, Stack, Tab, TabKey, Why, neighbors,
 };
 use phux_core::{InstanceId, OperationId};
 
-use super::live::{Ask, Live};
+use super::ask::Ask;
+use super::live::Live;
+use super::mirror::Followed;
 use super::port::{At, BlockRead, Change, Read, Update};
 
 mod change;
 
 const FIRST_TAB: TabKey = TabKey::from_bytes([0; 16]);
 const LAST_TAB: TabKey = TabKey::from_bytes([0xff; 16]);
+const FIRST_BLOCK: BlockKey = BlockKey::from_bytes([0; 16]);
+const LAST_BLOCK: BlockKey = BlockKey::from_bytes([0xff; 16]);
 const FIRST_CLOSE: OperationId = OperationId::from_bytes([0; 16]);
 
 /// One session as its server has it: a [`Read`], and every [`Update`] since.
@@ -33,6 +37,8 @@ pub struct SessionView {
     closes: BTreeMap<OperationId, PendingClose>,
     /// Blocks by the tab that holds them. Worked out from `tabs`.
     spots: BTreeSet<(BlockKey, TabKey)>,
+    /// Blocks drawn in another's spot, by that one. Worked out from `blocks`.
+    guests: BTreeSet<(BlockKey, BlockKey)>,
     /// Closes by what they close. Worked out from `closes`.
     targets: BTreeSet<(CloseTarget, OperationId)>,
 }
@@ -50,6 +56,17 @@ pub enum Step {
     ReadAgain,
     /// The session is gone. Nothing else changed, for whoever still shows it.
     Gone,
+}
+
+/// What a close would take along ([`SessionView::takes_along`]), in no
+/// particular order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TakenAlong {
+    /// These end.
+    pub ends: Vec<BlockKey>,
+    /// These only leave the screen. They live on another host and go on
+    /// there.
+    pub stays: Vec<BlockKey>,
 }
 
 /// What is on one side of a block.
@@ -81,6 +98,7 @@ impl SessionView {
             blocks: BTreeMap::new(),
             closes: BTreeMap::new(),
             spots: BTreeSet::new(),
+            guests: BTreeSet::new(),
             targets: BTreeSet::new(),
         };
         view.session.view = view.view;
@@ -88,7 +106,7 @@ impl SessionView {
             view.set_tab(tab.key, Some(tab));
         }
         for block in read.blocks {
-            view.blocks.insert(block.block.key, block);
+            view.set_block(block.block.key, Some(block));
         }
         for close in read.closes {
             view.set_close(close.close, Some(close));
@@ -207,18 +225,57 @@ impl SessionView {
         })
     }
 
-    /// Everything a close would take along, in no particular order, so that a
-    /// person can be asked first. Blocks hidden in a stack count.
+    /// Everything a close would take along, so that a person can be asked
+    /// first. Blocks hidden in a stack count.
     #[must_use]
-    pub fn takes_along(&self, target: CloseTarget) -> Vec<BlockKey> {
+    pub fn takes_along(&self, target: CloseTarget) -> TakenAlong {
         let within = |key: BlockKey| match target {
             CloseTarget::Block(block) => block == key,
             CloseTarget::Tab(tab) => self.spots.contains(&(key, tab)),
             CloseTarget::Session(session) => session == self.session.key,
         };
-        let all = self.blocks.keys().copied();
-        all.filter(|key| self.with_parents(*key).any(within))
+        let mut out = TakenAlong::default();
+        for block in self.blocks() {
+            if !self.with_parents(block.key).any(within) {
+                continue;
+            }
+            let elsewhere = block.borrowed || matches!(block.home, Home::Unmatched { .. });
+            if elsewhere && target != CloseTarget::Block(block.key) {
+                out.stays.push(block.key);
+            } else {
+                out.ends.push(block.key);
+            }
+        }
+        out
+    }
+
+    /// The blocks that can be drawn in `key`'s spot instead of it, such as
+    /// the conversation of a terminal. None that is closing.
+    #[must_use]
+    pub fn guests_of(&self, key: BlockKey) -> Vec<BlockKey> {
+        let guests = self.guests.range((key, FIRST_BLOCK)..=(key, LAST_BLOCK));
+        let guests = guests.map(|(_, guest)| *guest);
+        guests
+            .filter(|guest| self.closing(*guest).is_none())
             .collect()
+    }
+
+    /// The client a block floats over ([`super::Port::client`]), if it is a
+    /// popup. It closes with that client.
+    #[must_use]
+    pub fn popup_of(&self, key: BlockKey) -> Option<u32> {
+        match &self.block(key)?.detached.as_ref()?.why {
+            Open::Known(Why::Popup { client }) => client.parse().ok(),
+            _ => None,
+        }
+    }
+
+    /// The block in a tab whose spot `key` is drawn in, when it has none of
+    /// its own.
+    #[must_use]
+    pub fn drawn_in(&self, key: BlockKey) -> Option<BlockKey> {
+        let host = shown_with(self.block(key)?)?;
+        self.tab_of(host).is_some().then_some(host)
     }
 
     /// A tab as it is drawn: without what is closing, whose spots stay in the
@@ -251,14 +308,7 @@ impl SessionView {
                 continue;
             };
             next.extend(block.runs_in.and_then(|other| self.local(other)));
-            if let Some(detached) = block.detached.as_deref()
-                && let Detached {
-                    why: Open::Known(Why::ShownWith { block }),
-                    ..
-                } = detached
-            {
-                next.push(*block);
-            }
+            next.extend(shown_with(block));
         }
         None
     }
@@ -317,5 +367,30 @@ impl SessionView {
     /// `key`, then what it is bound to, and so on.
     fn with_parents(&self, key: BlockKey) -> impl Iterator<Item = BlockKey> {
         std::iter::successors(Some(key), |key| self.block(*key)?.bound_to).take(MAX_BOUND_DEPTH)
+    }
+}
+
+impl Followed for SessionView {
+    type Read = Read;
+    type Update = Update;
+
+    fn from_read(read: Read) -> Self {
+        Self::new(read)
+    }
+
+    fn take(&mut self, update: Update) -> Step {
+        self.apply(update)
+    }
+
+    fn is_ahead_of(&self, read: &Read) -> bool {
+        self.server == read.server && (read.view < self.view || read.live < self.live)
+    }
+}
+
+/// The block whose spot a detached one is drawn in.
+fn shown_with(block: &Block) -> Option<BlockKey> {
+    match block.detached.as_ref()?.why {
+        Open::Known(Why::ShownWith { block }) => Some(block),
+        _ => None,
     }
 }
