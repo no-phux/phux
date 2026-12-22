@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use phux_core::block::{HostKey, Model, Transition};
 use phux_core::{SessionKey, Stamp};
 
-use super::put_back;
+use super::{Whose, put_back};
 use crate::org_store::v2::error::Error;
 use crate::org_store::v2::log::beside;
 use crate::org_store::v2::{Beside, Seed, Store};
@@ -39,7 +39,7 @@ fn a_restore_cut_short_never_looks_like_no_store() -> Checked {
         let dir = tempfile::tempdir()?;
         let (path, backup) = crashed(dir.path())?;
         let mut left = steps;
-        let kept = put_back(&path, &backup, Stamp(3), &mut || {
+        let kept = put_back(&path, &backup, Whose::ThisHost, Stamp(3), &mut || {
             let go_on = left > 0;
             left = usize::saturating_sub(left, 1);
             go_on
@@ -51,7 +51,7 @@ fn a_restore_cut_short_never_looks_like_no_store() -> Checked {
         for file in kept {
             assert!(file.exists(), "{steps}: {}", file.display());
         }
-        Store::restore(&path, &backup, Stamp(3))?;
+        Store::restore(&path, &backup, Whose::ThisHost, Stamp(3))?;
         let opened = Store::open(&path, Stamp(4))?;
         assert_eq!((opened.journal_seq, opened.mended), (0, false), "{steps}");
     }
