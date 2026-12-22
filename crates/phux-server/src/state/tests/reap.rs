@@ -120,15 +120,15 @@ fn reap_clears_agent_asked_state() {
 }
 
 #[test]
-fn reaping_a_pane_clears_client_bookkeeping_and_disconnect_never_resurrects_wire_id() {
+fn reaping_a_pane_clears_client_bookkeeping_and_disconnect_never_resurrects_wire_id()
+-> Result<(), Box<dyn std::error::Error>> {
     use phux_protocol::policy::TransportType;
     let mut s = ServerState::new();
     let (_sid, pid) = s.seed_session("work");
     let client = s.clients_mut().new_client_id();
     s.clients_mut()
         .set_peer_identity(client, crate::test_support::peer(TransportType::UnixSocket));
-    s.attach_default_caps(client, "work", mk_tx())
-        .expect("attach");
+    s.attach_default_caps(client, "work", mk_tx())?;
     let wire = s.idspace.intern_resource(pid);
 
     s.note_sized_by(pid, Some(client));
@@ -181,25 +181,24 @@ fn reaping_a_pane_clears_client_bookkeeping_and_disconnect_never_resurrects_wire
     assert!(!s.clients.sized_by.contains_key(&pid));
     assert!(!s.clients.controllers.contains_key(&wire));
     assert!(!s.clients.typing.contains_key(&wire));
+    Ok(())
 }
 
 #[test]
-fn disconnecting_after_reaping_a_preserved_pane_keeps_its_finished_handle() {
+fn disconnecting_after_reaping_a_preserved_pane_keeps_its_finished_handle()
+-> Result<(), Box<dyn std::error::Error>> {
     let mut s = ServerState::new();
-    let (_sid, pid) = s
-        .create_terminal(
-            TerminalTarget::NewSession {
-                name: "placed",
-                lifetime: phux_core::SessionLifetime::Persistent,
-            },
-            phux_core::TerminalLaunch::default(),
-            phux_core::ExitPolicy::Retain,
-            &phux_core::Actor::owner(),
-        )
-        .expect("placed");
+    let (_sid, pid) = s.create_terminal(
+        TerminalTarget::NewSession {
+            name: "placed",
+            lifetime: phux_core::SessionLifetime::Persistent,
+        },
+        phux_core::TerminalLaunch::default(),
+        phux_core::ExitPolicy::Retain,
+        &phux_core::Actor::owner(),
+    )?;
     let sizer = s.clients_mut().new_client_id();
-    s.attach_default_caps(sizer, "placed", mk_tx())
-        .expect("attach");
+    s.attach_default_caps(sizer, "placed", mk_tx())?;
     let wire = s.idspace.intern_resource(pid);
     s.note_sized_by(pid, Some(sizer));
 
@@ -227,4 +226,5 @@ fn disconnecting_after_reaping_a_preserved_pane_keeps_its_finished_handle() {
     assert_eq!(s.idspace.finished_wire(pid), Some(&wire));
     assert!(s.idspace.resource_wire(pid).is_none());
     assert_eq!(s.idspace.next_terminal_wire(), next_wire);
+    Ok(())
 }
