@@ -9,17 +9,19 @@
 //! - A child whose parent is gone is bound to nothing and needs nothing.
 //! - A tab with nothing left to show is left out.
 //! - Control characters in a name are dropped, and a name with nothing left
-//!   is no name.
+//!   is no name. A session must have one, unlike any other: one that had to
+//!   be changed gets the session's key added.
+//! - Run zero is the first.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use phux_core::block::{
     ActsFor, Alias, Block, BlockKey, BlockRef, CreatorName, Detached, EndsWith, Extra, Facts,
-    FlavorRef, Home, Kept, Model, OnEnd, Reach, Rows, Session, Tab, TabKey, Why,
+    FlavorRef, Home, Kept, OnEnd, Reach, Rows, RunId, Session, Tab, TabKey, Why,
 };
 use phux_core::{
-    ExitPolicy, LaunchSpec, Org, Resource, ResourceKey, ResourceKind, SessionKey, SessionLifetime,
-    Stamp,
+    ActivationId, ExitPolicy, LaunchSpec, Org, Resource, ResourceKey, ResourceKind, SessionKey,
+    SessionLifetime, Stamp,
 };
 use sha2::{Digest, Sha256};
 
@@ -42,14 +44,8 @@ pub(super) const KINDS: [ResourceKind; 6] = [
 ];
 
 /// The whole model the 1.x records describe.
-///
-/// `known` is the model kept so far, if there is one: a tab in it keeps its
-/// key.
-pub(crate) fn take(org: &Org, known: Option<&Model>) -> Rows {
+pub(super) fn take(org: &Org) -> Rows {
     let read = Reader { org };
-    let mut keys = TabKeys::new(known);
-    let mut by_age: Vec<_> = org.sessions().collect();
-    by_age.sort_by_key(|session| (session.created, session.key));
     let mut rows = Rows {
         host: org.authority().id,
         intake: org.authority().intake_session(),
@@ -64,8 +60,8 @@ pub(crate) fn take(org: &Org, known: Option<&Model>) -> Rows {
         receipts: Vec::new(),
     };
     let mut placed = BTreeSet::new();
-    for old in by_age {
-        let layout = read.layout(old.key, &mut keys);
+    for old in org.sessions() {
+        let layout = read.layout(old.key);
         placed.extend(layout.tabs.iter().flat_map(Tab::blocks));
         rows.sessions.extend(read.session(old.key, &layout.tabs));
         rows.blocks
@@ -158,7 +154,7 @@ impl Reader<'_> {
         let old = self.org.session(&key).filter(|_| self.holds(key))?;
         Some(Session {
             key,
-            name: old.name.clone(),
+            name: session_name(key, &old.name),
             lifetime: old.lifetime,
             awaiting: old.awaiting_organization,
             tabs: tabs.iter().map(|tab| tab.key).collect(),
@@ -181,39 +177,16 @@ impl Reader<'_> {
     }
 }
 
-/// Which key each tab has. 1.x lets the groups of two sessions share an id,
-/// and the model never does.
-///
-/// The first session to use an id has it as its key, and any other gets one
-/// worked out from its own key and the id. A tab that is known already keeps
-/// what it has, so its key does not change when the first one goes.
-pub(super) struct TabKeys<'a> {
-    known: Option<&'a Model>,
-    used: BTreeMap<TabKey, SessionKey>,
+/// The key of a tab. Always worked out from both ids, because 1.x lets the
+/// groups of two sessions share one and the model never does. So it depends on
+/// nothing else, and is the same after every start.
+pub(super) fn tab_key(session: SessionKey, group: [u8; 16]) -> TabKey {
+    TabKey::from_bytes(derived("tab", &[session.as_bytes(), &group]))
 }
 
-impl<'a> TabKeys<'a> {
-    pub(super) const fn new(known: Option<&'a Model>) -> Self {
-        Self {
-            known,
-            used: BTreeMap::new(),
-        }
-    }
-
-    pub(super) fn of(&mut self, session: SessionKey, group: [u8; 16]) -> TabKey {
-        let same = TabKey::from_bytes(group);
-        let own = TabKey::from_bytes(derived("tab", &[session.as_bytes(), &group]));
-        let known = |key| Some(self.known?.tab(key)?.session);
-        let theirs = |holder: Option<SessionKey>| holder.is_some_and(|other| other != session);
-        let taken = theirs(known(same)) || theirs(self.used.get(&same).copied());
-        let key = if known(own) == Some(session) || taken {
-            own
-        } else {
-            same
-        };
-        self.used.insert(key, session);
-        key
-    }
+/// The number of a run. 1.x never gives out zero, but reads a record with it.
+pub(super) fn run_id(old: ActivationId) -> RunId {
+    RunId(old.get()).max(RunId::FIRST)
 }
 
 /// Sixteen bytes worked out from others, the same every time.
@@ -323,4 +296,17 @@ pub(super) fn name(old: &str) -> Option<String> {
     let mut name: String = old.chars().filter(|c| !c.is_control()).collect();
     name.truncate(name.floor_char_boundary(phux_core::session::MAX_NAME_BYTES));
     (!name.trim().is_empty()).then_some(name)
+}
+
+fn session_name(key: SessionKey, old: &str) -> String {
+    match name(old) {
+        Some(name) if name == old => name,
+        changed => {
+            let mut name = changed.unwrap_or_else(|| "unnamed".to_owned());
+            let key = format!(" {key}");
+            let room = phux_core::session::MAX_NAME_BYTES - key.len();
+            name.truncate(name.floor_char_boundary(room));
+            name + &key
+        }
+    }
 }

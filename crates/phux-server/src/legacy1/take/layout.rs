@@ -11,7 +11,7 @@ use phux_core::{
 };
 
 use super::super::given::unknown;
-use super::{Reader, TabKeys, block_key, derived, flavor_of, name};
+use super::{Reader, block_key, derived, flavor_of, name, tab_key};
 
 /// A session's tabs, and the blocks only they know of.
 #[derive(Default)]
@@ -84,7 +84,7 @@ impl Reader<'_> {
     }
 
     /// The tabs of a session.
-    pub(in crate::legacy1) fn layout(self, session: SessionKey, keys: &mut TabKeys<'_>) -> Layout {
+    pub(in crate::legacy1) fn layout(self, session: SessionKey) -> Layout {
         let mut out = Layout::default();
         let Some(old) = self.org.session(&session) else {
             return out;
@@ -96,7 +96,7 @@ impl Reader<'_> {
                 continue;
             };
             out.tabs.push(Tab {
-                key: keys.of(session, group.id),
+                key: tab_key(session, group.id),
                 session,
                 name: group.name.as_deref().and_then(name),
                 locked: group.locked,

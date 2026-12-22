@@ -12,7 +12,7 @@ use phux_core::{
 
 use super::Step;
 use super::given::{GENERATION, unknown};
-use super::take::{Reader, TabKeys, block_key, take};
+use super::take::{Reader, block_key, take};
 
 /// The records `step` changed that are not the same in `model`.
 pub(super) fn touched(model: &Model, step: &Step<'_>) -> Vec<Record> {
@@ -62,7 +62,7 @@ fn block(model: &Model, read: Reader<'_>, key: ResourceKey) -> Option<Record> {
 }
 
 fn tabs(model: &Model, read: Reader<'_>, session: SessionKey) -> Vec<Record> {
-    let layout = read.layout(session, &mut TabKeys::new(Some(model)));
+    let layout = read.layout(session);
     let order: Vec<_> = layout.tabs.iter().map(|tab| tab.key).collect();
     let is = model.session(session);
     let mut differs = Vec::new();
@@ -86,7 +86,7 @@ fn tabs(model: &Model, read: Reader<'_>, session: SessionKey) -> Vec<Record> {
 
 /// Every record that is not the same in `model`.
 pub(super) fn all(model: &Model, org: &Org) -> Vec<Record> {
-    let want = take(org, Some(model));
+    let want = take(org);
     let is = model.clone().into_rows();
     let mut differs = Vec::new();
     let sessions = |rows: Vec<Session>| -> BTreeMap<_, _> {

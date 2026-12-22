@@ -3,11 +3,11 @@
 
 use phux_core::block::Model;
 use phux_core::{
-    Actor, AuthorityId, Command, ExecState, FreshKeys, InstanceId, Op, OperationId, Org,
-    ResourceKey, SequentialKeys, SessionKey, Stamp, apply,
+    ActivationId, Actor, AuthorityId, Command, ExecState, FreshKeys, InstanceId, Op, OperationId,
+    Org, ResourceKey, SequentialKeys, SessionKey, Stamp, apply,
 };
 
-use super::super::{Followed, Off, Step, agree, follow, take};
+use super::super::{Compare, Followed, Kept, Off, Step, agree};
 use super::world::{Dice, World};
 
 /// What a run of histories saw, to know that it saw enough.
@@ -18,8 +18,12 @@ struct Seen {
     no_request: usize,
 }
 
-fn text(debug: &impl std::fmt::Debug) -> String {
+fn text<T: std::fmt::Debug>(debug: &T) -> String {
     format!("{debug:?}")
+}
+
+fn model(kept: &Kept) -> Result<&Model, String> {
+    kept.model().map_err(text)
 }
 
 fn word(op: &Op) -> String {
@@ -29,7 +33,7 @@ fn word(op: &Op) -> String {
 }
 
 impl World {
-    fn new(seed: u64) -> Result<Self, String> {
+    fn new(seed: u64) -> Self {
         let org = Org::new(
             AuthorityId::from_bytes([9; 16]),
             SessionKey::from_bytes([8; 16]),
@@ -39,16 +43,16 @@ impl World {
         let mut keys = SequentialKeys::default();
         let mut org = org;
         org.ensure_arrangements(&mut keys);
-        let model = Model::load(take(&org, None)).map_err(|broken| text(&broken))?;
-        Ok(Self {
+        Self {
+            kept: Kept::start(&org),
+            release: Kept::start(&org),
             dice: Dice(seed),
             org,
-            model,
             keys,
             now: 10,
             done: Vec::new(),
             tale: Vec::new(),
-        })
+        }
     }
 
     fn step(&mut self, seen: &mut Seen) -> Result<(), String> {
@@ -78,8 +82,11 @@ impl World {
             org: &self.org,
             now,
         };
-        let before = self.model.clone();
-        let followed = follow(&mut self.model, &step).map_err(|broken| text(&broken))?;
+        let before = model(&self.kept)?.clone();
+        let followed = self.kept.follow(&step, Compare::All);
+        if self.release.follow(&step, Compare::Touched) != followed {
+            return Err("a release would do something else".to_owned());
+        }
         match followed {
             Followed::InStep => {
                 *seen.in_step.entry(word(&command.op)).or_default() += 1;
@@ -91,10 +98,17 @@ impl World {
                 }
             }
             Followed::ReadAgain(Off::NotTranslated) => {}
-            Followed::ReadAgain(Off::NoRequest) => seen.no_request += 1,
-            Followed::ReadAgain(off) => return Err(text(&off)),
+            Followed::ReadAgain(Off::NoRequest) => {
+                seen.no_request += 1;
+                // A start, so that a long history never runs out of them.
+                (self.kept, self.release) = (Kept::start(&self.org), Kept::start(&self.org));
+            }
+            off => return Err(text(&off)),
         }
-        let differs = agree::all(&self.model, &self.org);
+        let differs = agree::all(model(&self.kept)?, &self.org);
+        if model(&self.release)? != model(&self.kept)? {
+            return Err("a release has something else".to_owned());
+        }
         if !differs.is_empty() {
             return Err(format!("differs: {differs:?}"));
         }
@@ -103,8 +117,8 @@ impl World {
 
     /// Whatever 1.x has is a model, without knowing the one before.
     fn reads(&self) -> Result<(), String> {
-        let model = Model::load(take(&self.org, None)).map_err(|broken| text(&broken))?;
-        let blocks = model.blocks().count();
+        let read = Kept::start(&self.org);
+        let blocks = model(&read)?.blocks().count();
         if blocks < self.org.resources().count() {
             return Err("a resource is missing".to_owned());
         }
@@ -135,6 +149,9 @@ impl World {
                     run.host_proc = None;
                 }
             }
+            if self.dice.one_in(8) {
+                run.id = ActivationId::ZERO;
+            }
             if self.dice.one_in(4) {
                 row.name = Some("\u{1b}[31m".to_owned());
             }
@@ -143,7 +160,16 @@ impl World {
             }
         }
         let mut sessions: Vec<_> = self.org.sessions().cloned().collect();
-        for row in &mut sessions {
+        for (row, n) in sessions.iter_mut().zip(1..) {
+            let odd = [
+                " ".repeat(n),
+                format!("{}\t", row.name),
+                "\u{7}".repeat(n),
+                format!("{}{n}", "é".repeat(150)),
+            ];
+            if self.dice.one_in(3) {
+                row.name = self.dice.of(&odd).unwrap_or_default();
+            }
             row.awaiting_organization = self.dice.one_in(2);
         }
         self.org = Org::restore(
@@ -155,14 +181,14 @@ impl World {
             self.org.receipts().cloned(),
         )
         .map_err(|broken| text(&broken))?;
-        self.model = Model::load(take(&self.org, None)).map_err(|broken| text(&broken))?;
+        (self.kept, self.release) = (Kept::start(&self.org), Kept::start(&self.org));
         self.tale.push("made odd".to_owned());
         self.reads()
     }
 }
 
 fn history(seed: u64, saw: &mut Seen) -> Result<(), String> {
-    let mut world = World::new(seed)?;
+    let mut world = World::new(seed);
     let odd = world.dice.one_in(2);
     for at in 0..60 {
         let mut done = world.step(saw);
@@ -193,9 +219,10 @@ fn every_store_1x_accepts_becomes_a_model_and_stays_in_step() -> Result<(), Stri
         return Ok(());
     }
     assert!(seen.odd > 50);
-    // Rare even here, where every second session is an import.
+    // Rare even here, where every second session is an import and many runs
+    // are run zero.
     let followed: usize = seen.in_step.values().sum();
-    assert!(seen.no_request * 1000 < followed, "{}", seen.no_request);
+    assert!(seen.no_request * 100 < followed, "{}", seen.no_request);
     for op in [
         "SessionCreate",
         "SessionEnsure",
