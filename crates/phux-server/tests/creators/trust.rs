@@ -124,6 +124,62 @@ fn a_proof_takes_its_own_runs_back_and_no_others() {
     });
 }
 
+/// It is back and has not named its run yet. Someone else asks first, and is
+/// told whose it is.
+#[test]
+fn a_run_is_kept_for_its_owner_while_it_says_what_it_has() {
+    run(async {
+        for takes_it in [true, false] {
+            let server = Server::new();
+            let mut pi = Puppet::new(&server, "evil.app").await;
+            let at = pi.announce("t", &json!({})).await;
+            let mut other = Puppet::new(&server, "evil.app").await;
+            drop(std::mem::replace(&mut pi.end, phux_creator_kit::link().0));
+            settle().await;
+            let mut back = Puppet::silent(&server, "evil.app");
+            back.register("evil.app", pi.ready["proof"].clone()).await;
+            back.ready().await;
+            for by_id in [true, false] {
+                let answer = if by_id {
+                    other.announced("t", &json!({})).await["ok"].clone()
+                } else {
+                    other.about(&at, "run_resumed", &json!({})).await;
+                    other.hear("run_answered").await["answer"].clone()
+                };
+                let holder = &answer["held_elsewhere"]["generation"];
+                assert_eq!(*holder, back.generation, "{answer}");
+            }
+            if takes_it {
+                back.announce("t", &json!({})).await;
+                back.list_done().await;
+                assert_eq!(other.heard().await, Vec::<Value>::new());
+                assert_eq!(generation(&server, key(&at)), back.generation);
+            } else {
+                back.list_done().await;
+                assert_eq!(state(&server, key(&at)), Some(RunState::Lost));
+                assert_eq!(types(&other.heard().await), ["block_released"]);
+                other.about(&at, "run_resumed", &json!({})).await;
+                let answer = other.hear("run_answered").await;
+                assert!(answer["answer"]["kept"].is_object());
+                // It said that it does not have it, and one that registered
+                // later took it. Core moves no run back in time, so it is
+                // told the truth.
+                drop(other);
+                settle().await;
+                let mut later = Puppet::new(&server, "evil.app").await;
+                later.about(&at, "run_resumed", &json!({})).await;
+                let answer = later.hear("run_answered").await;
+                assert!(answer["answer"]["kept"].is_object());
+                back.about(&at, "run_resumed", &json!({})).await;
+                let answer = back.hear("run_answered").await["answer"].clone();
+                let holder = &answer["held_elsewhere"]["generation"];
+                assert_eq!(*holder, later.generation, "{answer}");
+                assert_eq!(later.heard().await, Vec::<Value>::new());
+            }
+        }
+    });
+}
+
 /// Until it has said its list, a creator may not have saved its proof, and a
 /// run that depended on it would be nobody's.
 #[test]

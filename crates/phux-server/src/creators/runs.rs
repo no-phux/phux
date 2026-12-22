@@ -1,13 +1,15 @@
 //! Starting runs, taking them back, stopping them, and who has them.
 
-use phux_core::block::{BlockKey, Caller, Op, Outcome, RunId, RunState};
+use phux_core::block::{
+    BlockKey, Caller, CreatorGeneration, Op, Outcome, Refusal, RunId, RunState,
+};
 use phux_core::{ProcIdentity, Stamp};
 use phux_resource::creator::{
     Contributed, Gone, GoneWhy, RunAnswer, RunAt, Start, StartFailed, ToCreator,
 };
 
 use super::ask::Wait;
-use super::registry::{ConnId, Failed, Registry, base_of, creator, how, is_open};
+use super::registry::{ConnId, Failed, Registration, Registry, base_of, creator, how, is_open};
 use super::{Around, Beside, Keep, Opening, ProofHash};
 
 /// Runs of one connection that are remembered as closed here.
@@ -170,35 +172,77 @@ impl<K: Keep, A: Around> Registry<K, A> {
     ///
     /// Another live one does, unless the run began in this one's own line.
     /// Then that other took it while its owner was away. It loses it now, and
-    /// is told.
+    /// is told. So does the line a run began in while it is still saying what
+    /// it has: it may be about to name this one.
     pub(super) fn kept_from(
         &mut self,
         id: ConnId,
         key: BlockKey,
         now: Stamp,
-    ) -> Result<Option<phux_core::block::CreatorGeneration>, Failed> {
-        let Some((holder, held)) = self.owner(key).filter(|(holder, _)| *holder != id) else {
-            return Ok(None);
-        };
+    ) -> Result<Option<CreatorGeneration>, Failed> {
         let Some(at) = self.registration(id) else {
             return Ok(None);
         };
         let (line, generation) = (at.line, at.generation);
+        let Some((holder, held)) = self.owner(key).filter(|(holder, _)| *holder != id) else {
+            let coming = self.is_coming(key).filter(|(_, other)| other.line != line);
+            let coming = coming.map(|(_, other)| other.generation);
+            if coming.is_some() {
+                self.wait_for(id, key);
+            }
+            return Ok(coming);
+        };
         if self.home_of(key, held.run) != Some(line) {
             self.wait_for(id, key);
             return Ok(Some(held.generation));
         }
-        // Core takes a run from nobody who is there. The server says for the
-        // holder that it has let go, which is what it is told next.
-        let op = Op::RunLost {
-            block: key,
-            run: held.run,
+        let (block, run) = (held.block, held.run);
+        let block_state = self.model.block(block).and_then(|block| block.run.as_ref());
+        let is_starting = block_state.is_some_and(|run| run.state == RunState::Starting);
+        // The holder was asked to start it and has not said that it did. Its
+        // owner says that it has it.
+        let op = if is_starting {
+            Op::RunStarted {
+                block,
+                run,
+                generation: held.generation,
+                proc: None,
+            }
+        } else {
+            Op::HandOver {
+                block,
+                run,
+                generation,
+            }
         };
-        self.change(&Caller::server(), op, &[], Beside::default(), now)?;
+        let changed = self.change(&Caller::server(), op, &[], Beside::default(), now);
+        match changed {
+            Ok(_) if is_starting => return self.kept_from(id, key, now),
+            Ok(_) => {}
+            // It registered after this one, and core moves no run back to an
+            // older registration.
+            Err(Failed::Refused(Refusal::NotTheOwner)) => {
+                self.wait_for(id, key);
+                return Ok(Some(held.generation));
+            }
+            Err(failed) => return Err(failed),
+        }
         self.wait_for(holder, key);
         let answer = RunAnswer::HeldElsewhere { generation };
         self.say(holder, ToCreator::RunAnswered { at: held, answer });
         Ok(None)
+    }
+
+    /// The registration of the line a run began in, while that is still
+    /// saying what it has.
+    fn is_coming(&self, key: BlockKey) -> Option<(ConnId, &Registration)> {
+        let run = self.model.block(key)?.run.as_ref()?.id;
+        let home = self.home_of(key, run)?;
+        let mut up = self.conns.iter().filter_map(|(id, conn)| {
+            let at = conn.registered.as_ref()?;
+            Some((*id, at))
+        });
+        up.find(|(_, at)| at.line == home && !at.listed)
     }
 
     /// Remember that `id` was refused a run, to tell it when that changes.
@@ -222,12 +266,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
                 continue;
             };
             for (block, (run, external)) in &at.waiting {
-                let home = self.home_of(*block, *run);
-                let is_coming = self.conns.values().any(|conn| {
-                    let other = conn.registered.as_ref();
-                    other.is_some_and(|at| !at.listed && Some(at.line) == home)
-                });
-                if self.owner(*block).is_none() && !is_coming {
+                if self.owner(*block).is_none() && self.is_coming(*block).is_none() {
                     free.push((*id, *block, *run, external.clone()));
                 }
             }

@@ -19,7 +19,7 @@ pub type May<'a> = &'a dyn Fn(phux_core::Verb, &Record) -> bool;
 
 /// What comes with a request.
 pub struct Asked<'a> {
-    /// What the caller's grant allows ([`Given::may`]).
+    /// What the caller's grant allows ([`phux_core::block::Given::may`]).
     pub may: May<'a>,
     /// The options of every new block, found by their digests.
     pub options: Vec<Opaque>,
