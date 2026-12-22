@@ -2,7 +2,9 @@
 
 use phux_agent_session::session::AgentSessionResource as _;
 use std::os::fd::AsRawFd;
+use std::path::Path;
 
+use super::super::plan::resume_args;
 use super::super::validate::*;
 use super::super::*;
 pub(super) use crate::runtime::upgrade::kinds::agent_session::{
@@ -110,41 +112,44 @@ pub(super) fn empty_agent_cut() -> AgentSessionBootstrap {
     }
 }
 
-/// The source is an owned non-executable file, so the actual exec syscall
-/// fails safely without replacing this test process or touching an install.
-pub(super) fn unexecutable_plan(
-    seal: AgentSessionSeal,
-) -> (UpgradePlan, std::fs::File, rustix::io::FdFlags) {
+/// An owned non-executable file, so an actual exec syscall fails safely
+/// without replacing this test process or touching an install.
+pub(super) fn unexecutable() -> PinnedExecutable {
     use std::os::unix::fs::PermissionsExt as _;
 
-    let listener = tempfile::tempfile().unwrap();
-    let original = fd_flags(listener.as_raw_fd());
-    let blob_file = tempfile::tempfile().unwrap();
-    let mut guard = FdFlagsGuard::new();
-    guard.clear_cloexec(blob_file.as_raw_fd()).unwrap();
-    guard.clear_cloexec(listener.as_raw_fd()).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("non-executable");
     std::fs::write(&path, b"not an executable\n").unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    PinnedExecutable {
+        source_path: path.clone(),
+        path,
+        dir,
+    }
+}
+
+/// A plan staged from `state` as it is, whose exec fails.
+pub(super) fn unexecutable_plan(
+    state: &SharedState,
+    seal: AgentSessionSeal,
+) -> (UpgradePlan, std::fs::File, rustix::io::FdFlags) {
+    let listener = tempfile::tempfile().unwrap();
+    let listener_fd = listener.as_raw_fd();
+    let original = fd_flags(listener_fd);
+    let blob = state.with_mut(|s| {
+        s.intern_upgrade_wires();
+        s.assemble_upgrade_blob(listener_fd)
+    });
+    let cuts = vec![AgentSessionUpgrade::holding(seal)];
     let plan = UpgradePlan {
-        executable: PinnedExecutable {
-            source_path: path.clone(),
-            path,
-            dir,
-        },
-        blob_fd: blob_file.as_raw_fd(),
+        executable: unexecutable(),
         socket_path: PathBuf::from("/unused-test-socket"),
         flags: RuntimeFlags::default(),
-        fd_flags: guard,
-        _blob_file: blob_file,
-        _listener_fd: dup_listener(listener.as_raw_fd()).unwrap(),
-        _delegated_listeners: Vec::new(),
-        carried: Carried {
-            panes: Vec::new(),
-            sessions: Vec::new(),
-        },
-        cuts: vec![AgentSessionUpgrade::holding(seal)],
+        listener_fd,
+        listener: dup_listener(listener_fd).unwrap(),
+        staged: Staged::write(state, listener_fd, blob, &cuts).unwrap(),
+        cuts,
+        held: state.with(|s| s.upgrade_gate().close()).unwrap(),
     };
     (plan, listener, original)
 }

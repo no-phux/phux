@@ -18,6 +18,7 @@ mod paired;
 mod runner;
 
 mod agent_stats_e2e;
+mod busy_upgrade_e2e;
 mod chat_e2e;
 mod checklist_e2e;
 mod document_upgrade_e2e;
