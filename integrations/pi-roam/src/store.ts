@@ -32,6 +32,8 @@ export const MailStore = phuxMailPlugin.local("store", {
 		all: method(obj({}), arr(Row)),
 		/** Writes `row`; `false`, writing nothing, when its address is or was another session's. */
 		put: method(Row, bool()),
+		/** Changes the address alone, so an "off" at the same moment stays; `false` as for `put`. */
+		rename: method(obj({ thing: AddressId, address: str() }), bool()),
 		/** Turns receiving on or off, for the session the thing is in now: an address moved there takes its mail along. */
 		setOn: method(obj({ thing: AddressId, session: SessionId, on: bool() })),
 		/** Records why no mail arrives now (`""`: it does). */
@@ -53,6 +55,20 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(MailStore, (_params, self) => {
 		const rows = self.table(Rows);
 		const given = self.table(Given);
+		type Tx = Parameters<Parameters<typeof self.tx>[0]>[0];
+		/** Gives `address` to `thing`'s session; `false` when it is or was another's. */
+		const give = async (tx: Tx, { thing, session, address }: Pick<Row, "thing" | "session" | "address">) => {
+			const owner = await tx.get(given, { address });
+			if (owner !== undefined && owner.session !== session) return false;
+			for await (const other of tx.rows(
+				rows,
+				query(Rows).where((row) => eq(row.address, address)),
+			)) {
+				if (other.thing !== thing) return false;
+			}
+			tx.put(given, { address, session });
+			return true;
+		};
 		return {
 			rows: self.queries(
 				rows,
@@ -70,16 +86,15 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				}, ctx),
 			put: (row, ctx) =>
 				self.tx(async (tx) => {
-					const owner = await tx.get(given, { address: row.address });
-					if (owner !== undefined && owner.session !== row.session) return false;
-					for await (const other of tx.rows(
-						rows,
-						query(Rows).where((r) => eq(r.address, row.address)),
-					)) {
-						if (other.thing !== row.thing) return false;
-					}
+					if (!(await give(tx, row))) return false;
 					tx.put(rows, row);
-					tx.put(given, { address: row.address, session: row.session });
+					return true;
+				}, ctx),
+			rename: ({ thing, address }, ctx) =>
+				self.tx(async (tx) => {
+					const row = await tx.get(rows, { thing });
+					if (row === undefined || !(await give(tx, { ...row, address }))) return false;
+					tx.update(rows, { thing }, { address, problem: "" });
 					return true;
 				}, ctx),
 			setOn: ({ thing, session, on }, ctx) =>

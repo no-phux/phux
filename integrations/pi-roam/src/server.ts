@@ -60,12 +60,14 @@ export default defineFacet((host) => {
 				},
 				rename: async ({ address }, ctx) => {
 					await checkOwner(caller, ctx);
-					if (!(await store.put({ ...now(), address, problem: "" }, ctx))) throw taken(address);
+					if (!(await store.rename({ thing, address }, ctx))) throw taken(address);
 					return null;
 				},
 				send: async ({ mail, call }, ctx) => {
 					const { address } = mine();
-					if (mail.to === address) throw invalid("args", "phux mail: that is this session's own address");
+					// A linked host names this one `hub`.
+					if (mail.to.replace(/^hub\//, "") === address)
+						throw invalid("args", "phux mail: that is this session's own address");
 					return { id: await send(address, mail, `${sessionOf(workspace)}:${thing}:${call}`, ctx.abortSignal) };
 				},
 				agents: async (_args, ctx) => {

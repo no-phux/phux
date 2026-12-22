@@ -163,6 +163,32 @@ describe("a connected session", () => {
 		);
 	});
 
+	it("lets its session's worker stop once it has answered", async () => {
+		const chosen = await session("Blocks lead");
+		await connect(owner, chosen);
+		await p.send("@7", "roam-blocks-lead", "one");
+		await eventually(
+			() => answered(chosen),
+			({ length }) => length === 1,
+		);
+		const worker = async (): Promise<string> => (await t.workers(context))[chosen]?.status ?? "stopped";
+		await eventually(worker, (status) => status === "stopped");
+		await p.send("@7", "roam-blocks-lead", "two");
+		await eventually(
+			() => answered(chosen),
+			({ length }) => length === 2,
+		);
+	});
+
+	it("stays off when it is renamed", async () => {
+		const chosen = await session("Blocks lead");
+		const thing = await connect(owner, chosen);
+		await editing(chosen, thing, (edit, ctx) => edit.setOn({ on: false }, ctx));
+		await editing(chosen, thing, (edit, ctx) => edit.rename({ address: "roam-new" }, ctx));
+		const { on, address } = await editing(chosen, thing, async (edit) => edit.mailbox.value);
+		assert.deepEqual({ on, address }, { on: false, address: "roam-new" });
+	});
+
 	it("never runs phux as the pane the Pi was started in", { skip: IS_REAL }, async () => {
 		await connect(owner, await session("Blocks lead"));
 		const calls = await eventually(

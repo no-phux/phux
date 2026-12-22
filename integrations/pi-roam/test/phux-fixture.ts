@@ -30,8 +30,8 @@ export async function phux(): Promise<Phux> {
 	const dir = await mkdtemp(join(tmpdir(), "phux-mail-"));
 	const bin = REAL ?? fileURLToPath(new URL("fake-phux.mjs", import.meta.url));
 	const before = { ...process.env };
-	// State and sockets of its own: the plugin and the test's agents share one mail store, apart from this user's.
-	const own = { FAKE_PHUX_DIR: dir, XDG_STATE_HOME: dir, XDG_RUNTIME_DIR: dir };
+	// State, sockets and config of its own: the plugin and the test's agents share one mail store, apart from this user's.
+	const own = { FAKE_PHUX_DIR: dir, XDG_STATE_HOME: dir, XDG_RUNTIME_DIR: dir, XDG_CONFIG_HOME: dir };
 	Object.assign(process.env, own, { PHUX_BIN: bin, PHUX_TERMINAL_ID: "3053" });
 	const env = { ...own, HOME: dir, PATH: process.env.PATH };
 	const run = async (...args: string[]) =>

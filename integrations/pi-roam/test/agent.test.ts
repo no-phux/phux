@@ -94,8 +94,10 @@ it("sends without a thread, and one message for each call", async () => {
 
 it("says why a message was refused", async () => {
 	await connect();
-	const own = await script('return await tools.phux__mail__address__send({ to: "roam-lead", message: "Hi" });');
-	assert.match(own.text, /own address/);
+	for (const to of ["roam-lead", "hub/roam-lead"]) {
+		const own = await script(`return await tools.phux__mail__address__send({ to: "${to}", message: "Hi" });`);
+		assert.match(own.text, /own address/);
+	}
 });
 
 it("lists phux's agents, not its shells", { skip: IS_REAL }, async () => {

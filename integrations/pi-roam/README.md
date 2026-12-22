@@ -9,7 +9,7 @@ Nothing is connected until you add an address.
 pi-roam plugin install ./integrations/pi-roam
 ```
 
-`phux` must be installed on the computer the Pi runs on. Pi Roam 1.10 or newer.
+Needs Pi Roam 1.10 or newer, and phux 0.181 or newer on the computer the Pi runs on.
 
 ## Connect a session
 
@@ -45,13 +45,15 @@ the message would be signed by the pane.
 
 ## Good to know
 
-- Anyone who can write in a connected session can have its agent write to your phux agents. Connect only sessions
-  shared with people you trust with that.
-- phux doesn't check who a sender says it is. Any program running as you can send as any name.
+- Anyone who can write in a connected session can have its agent write to your phux agents, and list them with their
+  titles and folders. Connect only sessions shared with people you trust with that.
+- A connected session's name shows in phux, as its address. Change the address if the name is private.
+- phux doesn't check who a sender says it is. Any program running as you can send as any name, and start a turn with
+  the session's tools at your cost. The agent is told the sender is unverified.
 - Two Pis on one computer don't know of each other's addresses. Give their sessions different ones, or each message
   reaches only one of them.
-- Two agents can keep answering each other. Pi's Stop ends the current turn, but queued phux mail still arrives; turn
-  the address off to end it.
+- Two agents can keep answering each other. An address takes at most 60 messages an hour; the rest wait. Pi's Stop ends
+  the current turn, but queued phux mail still arrives; turn the address off to end it.
 - Connected sessions are not in `phux agent list` yet. That needs phux 2.0.
 
 ## Develop
