@@ -239,6 +239,7 @@ const fn facts(kind: ResourceKind) -> Facts {
             EndsWith::Creator
         },
         holds_server: true,
+        converses: matches!(kind, ResourceKind::AgentSession),
     }
 }
 
