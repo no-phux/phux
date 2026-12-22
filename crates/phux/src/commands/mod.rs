@@ -68,6 +68,8 @@ pub(crate) mod coord;
 pub(crate) mod cp;
 pub(crate) mod credentials;
 pub(crate) mod ctx;
+#[cfg(feature = "decision-inbox")]
+pub(crate) mod decision;
 pub(crate) mod detach;
 pub(crate) mod doctor;
 pub(crate) mod download;
