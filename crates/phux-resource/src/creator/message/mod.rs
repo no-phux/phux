@@ -16,7 +16,7 @@ use super::port::{Report, RunAt};
 use super::text::ignored;
 
 pub use from_creator::FromCreator;
-pub use to_creator::{Asked, Limits, OnRecord, Ready, ToCreator};
+pub use to_creator::{Asked, Limits, OnRecord, Ready, RefusedCode, ToCreator};
 
 /// Most bytes in one line. A snapshot at its limit fits, in base64.
 pub const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;

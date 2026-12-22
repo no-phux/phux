@@ -7,7 +7,7 @@ use phux_core::OperationId;
 use phux_core::Stamp;
 use phux_core::block::{
     BlockKey, BlockRef, Claim, CreatorGeneration, ExternalId, FlavorName, Opaque, Open, Outcome,
-    Reach, Role, RunId,
+    Reach, Role, RunId, Withdrawn,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -193,7 +193,7 @@ pub enum Announced {
     },
 }
 
-/// Core's answer to a creator that says it still holds a run. There always is
+/// Core's answer to a creator that says it still has a run. There always is
 /// one: a creator that is not told would go on with something nobody can see.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -216,6 +216,7 @@ pub enum RunAnswer {
         generation: CreatorGeneration,
     },
     /// It ended, by what core knows, or it is another run than the block's.
+    /// Whatever the creator still has of it ends now.
     Over,
 }
 
@@ -239,24 +240,6 @@ pub enum GoneWhy {
         /// That block.
         block: BlockKey,
     },
-}
-
-/// Why a creator takes something back.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Withdrawn {
-    /// It ended.
-    Ended {
-        /// How.
-        outcome: Open<Outcome>,
-    },
-    /// It was put away. It may come back.
-    Archived,
-    /// It goes on, and is no longer shared with phux. Core forgets everything
-    /// it was told about it but the creator's own id: its name, its status,
-    /// its output and whatever repeats them, such as a stored answer to a
-    /// retry.
-    NotShared,
 }
 
 /// Core, as a linked creator reaches it. The server implements this; a

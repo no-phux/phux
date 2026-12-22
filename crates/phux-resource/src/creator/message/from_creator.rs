@@ -1,6 +1,6 @@
 //! What a creator that is a program of its own says to core.
 
-use phux_core::block::{BlockKey, BlockRef, CreatorGeneration, ExternalId};
+use phux_core::block::{BlockKey, BlockRef, CreatorGeneration, ExternalId, Withdrawn};
 use phux_core::{OperationId, ProcIdentity};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -11,7 +11,7 @@ use crate::creator::ask::AnswerVerdict;
 use crate::creator::call::{CallFailed, StartFailed};
 use crate::creator::linked::Review;
 use crate::creator::output::{Cut, ViewFailed};
-use crate::creator::port::{Announce, RunAt, Withdrawn};
+use crate::creator::port::{Announce, RunAt};
 use crate::creator::tag::AskId;
 use crate::creator::values::Refused;
 
@@ -27,8 +27,9 @@ pub enum FromCreator {
         /// follows from that one: it takes over at once, also from a
         /// connection core still believes in, and is offered every run of all
         /// the registrations before it. Without one it starts anew beside
-        /// whoever is there. A proof core does not know is refused; a number
-        /// would only be a guess.
+        /// whoever is there. A proof core does not know is refused
+        /// ([`RefusedCode::Proof`](super::RefusedCode)); a number would only
+        /// be a guess.
         #[serde(default)]
         proof: Option<Secret>,
     },
@@ -44,7 +45,10 @@ pub enum FromCreator {
         #[serde(default)]
         proc: Option<ProcIdentity>,
     },
-    /// Everything that still exists has been announced or resumed.
+    /// Everything that still exists has been announced or resumed. A run of
+    /// its own line that was not is lost. One it was only offered, because
+    /// nobody holds it, is left as it was: whoever has it may be back in a
+    /// moment.
     ListDone {
         /// The registration.
         generation: CreatorGeneration,

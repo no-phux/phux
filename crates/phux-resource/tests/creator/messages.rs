@@ -51,7 +51,7 @@ fn to_creator() -> Vec<Value> {
                 "runs": [{"block": block, "run": 1, "flavor": "wide", "contributed": poster(), "external": "x", "state": "lost"}],
             }),
         ),
-        typed("creator_refused", &json!({"why": ["no"]})),
+        typed("creator_refused", &json!({"code": "proof", "why": ["no"]})),
         typed(
             "block_start",
             &json!({"generation": 3, "start": {
@@ -122,7 +122,13 @@ fn to_creator() -> Vec<Value> {
             "block_released",
             &json!({"block": KEY, "run": 1, "external": "x"}),
         ),
-        typed("refused", &json!({"what": "block_status", "why": "old"})),
+        typed(
+            "refused",
+            &json!({
+                "what": "block_status", "why": "old", "block": KEY, "run": 1,
+                "external": "x", "request": 4,
+            }),
+        ),
         typed("unsupported", &json!({"what": "sing"})),
     ]
 }

@@ -28,7 +28,9 @@ pub enum ToCreator {
     /// It is not, or it broke a limit, and the connection ends. Runs it held
     /// stay as they are, as after any other cut.
     CreatorRefused {
-        /// Everything that was wrong.
+        /// What to do about it.
+        code: RefusedCode,
+        /// Everything that was wrong, for a person.
         why: Vec<String>,
     },
     /// Its own successor registered ([`FromCreator::CreatorRegister`]), and
@@ -40,7 +42,10 @@ pub enum ToCreator {
     /// Core says it again, after `list_done`, to a proven successor that did
     /// not resume a run still starting: the first one may never have arrived.
     /// So a creator notes the block and run before it starts anything, and
-    /// never starts the same two twice.
+    /// never starts the same two twice. Repeated by a server that restarted
+    /// it has no size and no hints, which are not stored, and another way in
+    /// ([`Start::access`]): for a run the creator already has, that one
+    /// replaces the first.
     BlockStart {
         /// The registration that will own it.
         generation: CreatorGeneration,
@@ -165,12 +170,45 @@ pub enum ToCreator {
         what: String,
         /// Why.
         why: String,
+        /// The block it named.
+        #[serde(default)]
+        block: Option<BlockKey>,
+        /// The run it named.
+        #[serde(default)]
+        run: Option<RunId>,
+        /// The creator's own id it named.
+        #[serde(default)]
+        external: Option<ExternalId>,
+        /// The request it answered.
+        #[serde(default)]
+        request: Option<u32>,
     },
     /// This phux does not know that message.
     Unsupported {
         /// Its type.
         what: String,
     },
+}
+
+/// Why a creator was refused, as far as it can act on it. An unknown word is
+/// [`Self::Other`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RefusedCode {
+    /// Its declaration can't be used. It must be changed.
+    Declaration,
+    /// It is not who this connection was made for.
+    Name,
+    /// Core does not know the proof it gave. Core keeps the newest proof of
+    /// every line for good, and all of them while a run or a stop depends on
+    /// one, so nothing the creator had is still on record. It ends what it
+    /// still has and registers again without a proof.
+    Proof,
+    /// It sent more than it had credit for.
+    Credit,
+    /// Another reason.
+    #[serde(other)]
+    Other,
 }
 
 /// What a creator learns when it is registered.
@@ -189,8 +227,11 @@ pub struct Ready {
     /// How much it may send.
     pub limits: Limits,
     /// Every run it may take back: those of all the registrations it follows
-    /// from, or, for one that follows from none, those nobody holds. It
-    /// resumes those it still holds and then says `list_done`.
+    /// from, or, for one that follows from none, those nobody holds.
+    ///
+    /// It resumes those it still has, and those it knows are over: for one
+    /// that ended it says so again right after, because core may have
+    /// stopped before it wrote the end down. Then it says `list_done`.
     pub runs: Vec<OnRecord>,
 }
 

@@ -6,6 +6,7 @@ use std::fmt;
 use phux_protocol::kinds::{Verb, Verbs};
 use serde_json::{Map, Value};
 
+use super::call::TELL;
 use super::declare::{
     CONTRACT, Declaration, Effect, EventSpec, Flavor, MethodSpec, Need, OutputSpec,
 };
@@ -149,6 +150,12 @@ fn check_flavor(flavor: &Flavor, at: &str, out: &mut Faults) {
     out.when(!creates, &join(at, "open_need"), || {
         "opening needs at least the permission to create".to_owned()
     });
+    let told = flavor.method(TELL).is_some();
+    out.when(
+        told && !flavor.facts.converses,
+        &join(at, "facts.converses"),
+        || format!("true for a flavor with {TELL}: it can be told things"),
+    );
     out.when(
         flavor.facts.controllable != flavor.is_driven(),
         &join(at, "facts.controllable"),

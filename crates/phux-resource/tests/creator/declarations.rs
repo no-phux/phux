@@ -231,6 +231,23 @@ fn opening_needs_the_permission_to_create_unless_it_says_more() {
     assert_eq!(need(&json).class.unwrap().name(), "display");
 }
 
+/// So any client can list what can be talked to, without knowing a creator.
+#[test]
+fn a_flavor_that_can_be_told_things_says_that_it_converses() {
+    let mut json = declaration();
+    let tell = json!({
+        "name": "phux.tell/1", "effect": "write", "timeout_ms": 5,
+        "need": {"verbs": ["input"]},
+    });
+    let methods = json["flavors"][0]["methods"].as_array_mut().unwrap();
+    methods.push(tell);
+    let faults = Declaration::read(&json).unwrap_err();
+    assert_eq!(faults[0].at, "flavors.0.facts.converses");
+    json["flavors"][0]["facts"]["converses"] = json!(true);
+    let read = Declaration::read(&json).unwrap().declaration;
+    assert!(read.flavors[0].facts.converses);
+}
+
 #[test]
 fn what_is_not_a_read_needs_at_least_the_permission_to_type() {
     let read = Declaration::read(&declaration()).unwrap().declaration;

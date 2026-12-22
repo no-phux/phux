@@ -17,7 +17,8 @@ use super::values::Refused;
 /// Most bytes in a whole question, and in a whole reply, written as text.
 pub const MAX_ASK_BYTES: usize = 64 * 1024;
 
-/// One question. Unique in its run by `id`; asking again with the same id and
+/// One question. Only a block of a flavor that converses
+/// ([`phux_core::block::Facts::converses`]) may ask. Unique in its run by `id`; asking again with the same id and
 /// a higher revision changes it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ask {

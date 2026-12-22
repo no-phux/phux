@@ -82,13 +82,14 @@ pub struct Start {
     /// What an earlier run saved.
     #[serde(default, with = "super::text::opaque_or_none")]
     pub saved: Option<Opaque>,
-    /// Its size, when a viewer has one.
+    /// Its size, when a viewer has one and this start is not a repeat.
     #[serde(default)]
     pub size: Option<Size>,
     /// Where it was opened.
     #[serde(default)]
     pub hints: StartHints,
-    /// This run's own way into phux, for the program it starts.
+    /// This run's own way into phux, for the program it starts. Each time a
+    /// start is repeated it is another one.
     #[serde(default)]
     pub access: Option<Access>,
 }

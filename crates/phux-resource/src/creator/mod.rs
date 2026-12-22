@@ -66,17 +66,17 @@ pub use input::{
 pub use linked::{BlockIo, Carried, Creator, Local, Resume, Review, Start, Started};
 pub use message::{
     Answered, Asked, Bytes as OpaqueText, FromCreator, Limits, Line, LineError, MAX_LINE_BYTES,
-    OnRecord, Ready, Reported, ToCore, ToCreator,
+    OnRecord, Ready, RefusedCode, Reported, ToCore, ToCreator,
 };
 pub use output::{
     Adapt, Cut, CutWhy, Item, LogCursor, LogRecord, LogStep, MAX_BLOCKS, MAX_EVENT_BYTES,
     MAX_OPEN_ASKS, MAX_RECORD_BYTES, MAX_SNAPSHOT_BYTES, NewRecord, NewSnapshot, OpenView,
     SnapshotValue, ViewFailed, ViewLane, ViewStart,
 };
-pub use phux_core::block::{Claim, Role};
+pub use phux_core::block::{Claim, Role, Withdrawn};
 pub use port::{
     Announce, Announced, BlockPort, CoreSide, CreatorPort, Gone, GoneWhy, LogWriter, Report,
-    RunAnswer, RunAt, SnapshotWriter, StreamSide, StreamWriter, Undeclared, Withdrawn,
+    RunAnswer, RunAt, SnapshotWriter, StreamSide, StreamWriter, Undeclared,
 };
 pub use tag::{AskId, Body, Tag};
 pub use values::{
