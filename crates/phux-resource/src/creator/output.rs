@@ -103,7 +103,7 @@ pub struct LogCursor {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LogStep {
     /// A record.
-    Record(LogRecord),
+    Record(Box<LogRecord>),
     /// These are gone, both ends included.
     Gap {
         /// The first one missing.

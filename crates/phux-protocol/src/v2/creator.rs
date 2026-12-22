@@ -149,7 +149,7 @@ pub enum Role {
     #[default]
     Unknown,
     /// One party's.
-    One(Kept<Claim>),
+    One(Box<Kept<Claim>>),
     /// Several people or agents direct it.
     Shared,
 }
