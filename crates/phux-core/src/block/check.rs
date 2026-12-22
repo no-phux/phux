@@ -194,7 +194,8 @@ impl Model {
             return [Some(Rule::BoundToMissing(key)), None, None, None];
         };
         let together = parent.session == block.session && same_host(&parent.home, &block.home);
-        let fit = parent.facts.can_be_bound_to;
+        let matched = !matches!(parent.home, Home::Unmatched { .. });
+        let fit = parent.facts.can_be_bound_to && matched;
         let above = self.chain(block.key, |b| b.bound_to);
         let depth = above.take(MAX_BOUND_DEPTH + 1).count();
         [
