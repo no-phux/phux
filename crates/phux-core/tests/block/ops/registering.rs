@@ -1,8 +1,8 @@
 //! Which registrations of a creator are heard.
 
 use phux_core::block::{
-    Caller, CloseTarget, CreatorGeneration, Effect, NewBlock, OnEnd, Op, Outcome, Refusal, Role,
-    RunState, Withdrawn,
+    Caller, CloseTarget, CreatorGeneration, Effect, EndsWith, NewBlock, OnEnd, Op, Outcome,
+    Refusal, Role, RunState, Withdrawn,
 };
 
 use super::host::{
@@ -329,6 +329,9 @@ fn a_lost_run_is_anyones_to_take_back() {
 fn a_start_nobody_confirmed_is_asked_of_the_next_registration() {
     let mut host = Host::new();
     let session = host.work();
+    // What runs in the server's hands may have started unseen.
+    let shell = host.open(new_block(LOCAL), new_tab(session));
+    host.facts.ends_with = EndsWith::Creator;
     let asked = host.open(new_block(LOCAL), new_tab(session));
     let run = host.run(asked);
     let again = |n| Op::StartAgain {
@@ -358,6 +361,14 @@ fn a_start_nobody_confirmed_is_asked_of_the_next_registration() {
         Refusal::NotTheOwner,
         "not newer"
     );
+
+    let unseen = Op::StartAgain {
+        block: shell,
+        run: host.run(shell),
+        generation: generation(4),
+    };
+    let refused = host.try_as(&server, unseen).unwrap_err();
+    assert_eq!(refused, Refusal::Uncertain(shell));
 
     let told = host.report(again(4));
     assert!(matches!(

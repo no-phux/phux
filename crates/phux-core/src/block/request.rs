@@ -472,7 +472,8 @@ pub enum Op {
     /// arrived. The run goes to `generation`, which must be live and newer,
     /// keeps its number, and is still starting: whoever is asked now can say
     /// that it started or failed. The creator must be one that never starts
-    /// the same run twice.
+    /// the same run twice. Refused for what runs in the server's hands
+    /// ([`super::EndsWith::Server`]): it may have started unseen.
     StartAgain {
         /// The block.
         block: BlockKey,

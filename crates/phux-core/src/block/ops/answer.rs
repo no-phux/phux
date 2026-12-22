@@ -67,7 +67,10 @@ pub enum Delta {
     PutSaved(BlockKey, [u8; 32]),
     /// Forget a block's saved state, if it had any.
     DropSaved(BlockKey),
-    /// Remove a block, its options, its saved state and its past runs.
+    /// Remove a block, its options, its saved state and its past runs. A
+    /// [`Self::PastRun`] for it in the same transition comes later and stays:
+    /// how something ended that its creator took back. Nothing else removes
+    /// that one, so a store needs an age limit for it.
     DropBlock(BlockKey),
     /// A block that was gone is back under its key: forget that it went.
     DropTombstone(BlockKey),
