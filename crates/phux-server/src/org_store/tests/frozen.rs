@@ -1,19 +1,19 @@
 //! Frozen organization stores: what an already-released server left on disk.
 //!
-//! The rows are the `phux-core` records as JSON, so renaming a field or a
-//! variant there changes this file. Each fixture is loaded and written into
-//! a new store, which must then hold what the fixture holds; the newest
-//! fixture byte for byte. `phux_frozen::sqlite` says how to freeze a change.
+//! The rows are JSON of the format's own types ([`super::v1`]), so renaming a
+//! field or a variant there changes this file. Each fixture is loaded and
+//! written into a new store, which must then hold what the fixture holds; the
+//! newest fixture byte for byte. `phux_frozen::sqlite` says how to freeze a change.
 
 use std::collections::BTreeSet;
 use std::error::Error;
 
-use phux_core::org::{RevisionPin, Undo};
 use phux_core::{Delta, ExecState, ResourceKey, ResourceKind};
 use phux_frozen::fields;
 use phux_frozen::sqlite::{Fixture, Store, dump};
 
 use super::record_fields::record_fields;
+use super::v1::{RevisionPin, Undo};
 use super::*;
 
 type Outcome = Result<(), Box<dyn Error>>;
@@ -96,7 +96,7 @@ fn the_newest_store_fills_every_stored_field() -> Outcome {
     types.extend([
         fields!(
             "receipts.receipt",
-            Receipt {
+            v1::Receipt {
                 operation,
                 actor,
                 op,

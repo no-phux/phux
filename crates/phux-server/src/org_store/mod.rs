@@ -10,7 +10,8 @@
 //! Writes are incremental: each [`phux_core::Delta`] upserts or deletes one row, so a
 //! membership move touches a few rows however many records exist. Records
 //! are stored as JSON beside the indexed columns queries need (session
-//! membership, execution state, intake).
+//! membership, execution state, intake), in the format's own types (`v1`):
+//! a change to `phux-core` never changes a stored byte.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -23,6 +24,7 @@ use phux_core::{
 };
 
 mod sqlite;
+pub(crate) mod v1;
 pub use sqlite::{SCHEMA_VERSION, SqliteOrgStore};
 
 /// Receipts older than this are pruned.
