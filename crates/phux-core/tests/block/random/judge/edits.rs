@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use phux_core::block::{
     ActsFor, Attribution, Block, BlockKey, Detached, Home, Kept, Op, Open, Party, PlaceAt, Session,
-    StartNow, Tab, TabKey, Why,
+    StartNow, Tab, TabKey, Why, Withdrawn,
 };
 use phux_core::{SessionKey, SessionLifetime};
 
@@ -108,7 +108,7 @@ fn may_go_if_closed(case: &Case<'_>) -> BTreeSet<BlockKey> {
         return case.before.taken_by(target);
     }
     match case.op {
-        Op::RunEnded { block, .. } | Op::Withdraw { block } => {
+        Op::RunEnded { block, .. } | Op::Withdraw { block, .. } => {
             case.before.with_bound([*block].into())
         }
         Op::Place {
@@ -272,7 +272,10 @@ fn named(case: &Case<'_>, want: &mut Block, is: &Block) {
     let by = case.ask.caller.creator.as_ref();
     let speaks = want.home == Home::Here && by.is_some_and(|by| by.name == want.made_by.creator);
     match case.op {
-        Op::Withdraw { block } => {
+        Op::Withdraw {
+            block,
+            why: Withdrawn::NotShared,
+        } => {
             // Its name is taken back wherever it was remembered.
             for who in [Some(&mut want.started_by), works_for(&mut want.acts_for)] {
                 let who = who.filter(|who| names_block(who, *block));
@@ -318,6 +321,7 @@ fn named(case: &Case<'_>, want: &mut Block, is: &Block) {
         | Op::RunEnded { block, .. }
         | Op::RunLost { block, .. }
         | Op::StopRun { block, .. }
+        | Op::StartAgain { block, .. }
         | Op::RunAgain { block, .. }
             if *block == key =>
         {

@@ -9,7 +9,7 @@ use phux_core::block::{
 use phux_core::{Actor, PrincipalId, SessionKey, Verb};
 
 use super::machine::{CREATORS, IDS, Machine};
-use super::step::{Acts, At, New, Pick, Start, Tab, Target, Voice, Who};
+use super::step::{Acts, At, New, Pick, Start, Tab, Target, Voice, Who, Word};
 
 const FACTS: Facts = Facts {
     placeable: true,
@@ -19,6 +19,7 @@ const FACTS: Facts = Facts {
     controllable: true,
     ends_with: EndsWith::Server,
     holds_server: true,
+    converses: false,
 };
 
 /// What a creator may declare: something that runs here, something that runs
@@ -29,6 +30,7 @@ pub const fn facts(n: u8) -> Facts {
         0 => FACTS,
         1 => Facts {
             can_run_again: false,
+            converses: true,
             ends_with: EndsWith::Itself,
             ..FACTS
         },
@@ -182,6 +184,20 @@ impl Machine {
 
     pub fn a_block(&self, pick: Pick) -> Option<BlockKey> {
         pick.of(&self.blocks(), &self.gone_blocks)
+    }
+
+    /// The block a creator speaks about. Seldom anything but one that is
+    /// starting is worth asking for again.
+    pub fn to_ask_for(&self, pick: Pick, word: Word) -> Option<BlockKey> {
+        let starts = |row: &&phux_core::block::Block| {
+            let run = row.run.as_ref();
+            run.is_some_and(|run| run.state == phux_core::block::RunState::Starting)
+        };
+        let starting: Vec<_> = self.model.blocks().filter(starts).map(|b| b.key).collect();
+        if matches!(word, Word::Again) && !starting.is_empty() {
+            return pick.of(&starting, &[]);
+        }
+        self.a_block(pick)
     }
 
     /// One in a tab, or in the same tab as another.

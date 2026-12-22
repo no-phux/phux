@@ -40,7 +40,7 @@ fn later_block() -> Value {
         "facts": {
             "placeable": true, "needs_binding": false, "can_be_bound_to": false,
             "can_run_again": false, "controllable": false, "ends_with": "itself",
-            "holds_server": false, "later": true,
+            "holds_server": false, "converses": false, "later": true,
         },
         "made_by": {"creator": "future.thing", "flavor": "new-kind", "from": "acme",
             "base": "plain", "later": 1},
@@ -335,4 +335,16 @@ fn a_block_without_a_borrowed_mark_was_opened_from_here() {
     let mut row = later_block();
     row.as_object_mut().unwrap().remove("borrowed");
     assert!(!serde_json::from_value::<Block>(row).unwrap().borrowed);
+}
+
+#[test]
+fn an_older_row_says_nothing_of_whether_it_converses() {
+    let mut row = serde_json::to_value(crate::support::block(1)).unwrap();
+    let facts = row["facts"].as_object_mut().unwrap();
+    assert!(facts.remove("converses").is_some());
+    let read: Block = serde_json::from_value(row.clone()).unwrap();
+    assert!(!read.facts.converses);
+    row["facts"]["converses"] = json!(true);
+    let read: Block = serde_json::from_value(row).unwrap();
+    assert!(read.facts.converses && read.facts.extra.is_empty());
 }
