@@ -53,7 +53,9 @@ and look for `phux`, then quit OpenCode and start it again.
 - **A list of who's waiting.** <kbd>Ctrl+A</kbd> then <kbd>q</kbd> jumps to the
   agent that needs you.
 
-## Verify and reconnect
+<a id="verify-and-reconnect"></a>
+
+## In OpenCode Desktop
 
 The plugin also puts phux terminals inside OpenCode Desktop, as tabs you can
 close without ending what runs in them.
