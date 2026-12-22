@@ -80,7 +80,9 @@ pub struct NewBlock {
     pub made_by: FlavorRef,
     /// Its name.
     pub name: Option<String>,
-    /// SHA-256 of the options. The options travel beside the command, so
+    /// SHA-256 of the options' bytes, exactly as the creator gave them. Never
+    /// of JSON written again: the order of its members is up to the build,
+    /// and a retry with another digest is another request. The options travel beside the command, so
     /// receipts never hold secrets and core never has to redact them.
     pub options_digest: [u8; 32],
     /// What happens to the record when its run ends.
@@ -158,6 +160,21 @@ pub struct NewStack {
     pub front: u16,
 }
 
+/// A block a 1.x layout shows from another host ([`Op::SessionArrange`]). All
+/// it knows of it is where it was, so it becomes [`super::Home::Unmatched`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoteEntry {
+    /// Its key here. The adapter works it out from what the layout says, the
+    /// same every time.
+    pub key: BlockKey,
+    /// What it is taken to be, until it is matched.
+    pub made_by: FlavorRef,
+    /// The host's 1.x name.
+    pub host_name: String,
+    /// Its number there, which may mean another block by now.
+    pub old_id: u32,
+}
+
 /// A tab in a whole layout ([`Op::SessionArrange`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArrangedTab {
@@ -228,7 +245,9 @@ pub enum Op {
     /// the tab keys itself.
     ///
     /// A block left out stays in the session, in no tab. A tab that keeps its
-    /// key keeps its lock, and one left out must not be locked.
+    /// key keeps its lock, and one left out must not be locked. The unmatched
+    /// blocks of the session are exactly the entries listed: missing ones are
+    /// made, and others go. Nothing is sent to their hosts.
     SessionArrange {
         /// The session.
         session: SessionKey,
@@ -236,6 +255,8 @@ pub enum Op {
         seen: Vec<(TabKey, Revision)>,
         /// Its new tabs, in order.
         tabs: Vec<ArrangedTab>,
+        /// Every entry in them that is from another host.
+        remote: Vec<RemoteEntry>,
     },
     /// Open several blocks and their layout, all or nothing.
     TabOpen {
