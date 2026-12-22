@@ -203,7 +203,7 @@ pub enum Op {
         /// The project.
         project: Option<String>,
     },
-    /// Accept an imported session ([`super::Session::intake`]).
+    /// Accept an imported session ([`super::Session::awaiting`]).
     SessionAccept {
         /// The session.
         session: SessionKey,

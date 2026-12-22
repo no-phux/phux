@@ -144,8 +144,12 @@ fn every_other_row_comes_back_whole() {
         "asked": 5, "until": 9, "force": true, "later": 1,
     }));
     returns::<External>(&json!({
-        "creator": "pi.roam", "id": "s-1", "block": block_key(1), "closed": 4, "later": 1,
+        "creator": "pi.roam", "id": "s-1", "block": block_key(1), "closed": 4,
+        "last_run": 7, "later": 1,
     }));
+    let old = json!({"creator": "pi.roam", "id": "s-1", "block": block_key(1), "closed": null});
+    let old: External = serde_json::from_value(old).unwrap();
+    assert_eq!(old.last_run, None);
     returns::<Owed>(&json!({
         "host": FAR, "block": block_key(1), "close": session_key(5), "since": 9, "later": 1,
     }));
