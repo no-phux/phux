@@ -6,6 +6,7 @@ use phux_protocol::ids::SessionId;
 
 use super::{AttachError, Connection, Notice, RepaintAccumulator, SidebarReservation, Step};
 use crate::attach::arrangement_link::ArrangementLink;
+use crate::attach::input_dispatch::DeferredArrangementEdit;
 use crate::layout::ArrangementDoc;
 
 /// How long the attach's first arrangement read may keep every pane
@@ -112,6 +113,11 @@ impl super::SessionLoop {
         }
         let focused_before = self.mirror.focused_resource.clone();
         let mut outcome = self.mirror.adopt_layout(document, initial);
+        if outcome.layout_discarded
+            && let Some(link) = self.arrangement.as_mut()
+        {
+            link.discard();
+        }
         crate::attach::input_dispatch::DragGrab::retire_divider(&mut self.drag);
         self.plugin_sessions
             .observe_legacy_presentation(&self.mirror.workspace, &self.mirror.panes);
@@ -180,7 +186,8 @@ impl super::SessionLoop {
     /// link. Nothing is written before a read succeeded (there is nothing to
     /// tell this client's changes from): the edit is reported unsaved. An
     /// edit of a tab another client just changed is not saved either; the
-    /// stored layout is read again and shown.
+    /// stored layout is read again and shown, and a pane that edit opened
+    /// gets a tab of its own there.
     pub(super) async fn write_arrangement(&mut self, document: &ArrangementDoc) {
         let Some(link) = self.arrangement.as_mut() else {
             return;
@@ -206,8 +213,18 @@ impl super::SessionLoop {
                 reason = %err,
                 "arrangement save refused"
             );
-            self.arrangement_read_owed |= matches!(err, LayoutOpsError::Overlap(_));
-            self.show_notices([Notice::warn(format!("layout not saved: {err}"))]);
+            let mut said = format!("layout not saved: {err}");
+            if matches!(err, LayoutOpsError::Overlap(_)) {
+                self.arrangement_read_owed = true;
+                let opened = link.placed_since(document);
+                if !opened.is_empty() {
+                    said.push_str("; the new pane gets its own tab");
+                }
+                let place = |pane| DeferredArrangementEdit::Place { pane };
+                self.deferred_arrangement_edits
+                    .extend(opened.into_iter().map(place));
+            }
+            self.show_notices([Notice::warn(said)]);
         } else {
             tracing::debug!(
                 %session,

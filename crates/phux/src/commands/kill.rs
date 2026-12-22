@@ -202,7 +202,10 @@ async fn kill_selected(
         match phux_client::kill::resolve(&mut conn, selector, target, key, &mut notices).await {
             Ok(plan) => {
                 // A miss is said before any `--yes` is asked for.
-                if let Err(code) = confirm(&format!("kill {target}")) {
+                let unseen = plan.unseen().map_or_else(String::new, |(all, stacked)| {
+                    format!(" ({all} panes, {stacked} of them stacked behind another)")
+                });
+                if let Err(code) = confirm(&format!("kill {target}{unseen}")) {
                     return code;
                 }
                 plan.run(&mut conn).await

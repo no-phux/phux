@@ -58,7 +58,7 @@ pub(super) fn layout(error: &LayoutOpsError) -> ApiError {
         LayoutOpsError::ForeignTarget(_) | LayoutOpsError::MissingLayout => {
             ApiError::not_found(error.to_string())
         }
-        LayoutOpsError::Conflict | LayoutOpsError::Refused(_) => {
+        LayoutOpsError::Conflict | LayoutOpsError::Overlap(_) | LayoutOpsError::Refused(_) => {
             ApiError::new("conflict", error.to_string())
         }
         LayoutOpsError::Wire(_) => internal(error.to_string()),

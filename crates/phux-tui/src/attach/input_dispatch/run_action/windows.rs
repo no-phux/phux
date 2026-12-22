@@ -87,8 +87,7 @@ pub(in crate::attach) fn reopen_views(
     }
     let first = ctx.workspace.groups.len();
     for id in hidden {
-        let name = ctx.workspace.default_group_name();
-        ctx.workspace.add_group(name, id);
+        ctx.workspace.add_unnamed_group(id);
     }
     let _ = ctx.workspace.select(first);
     effects.set_focus = ctx.workspace.active_group().and_then(|ls| ls.focus.clone());

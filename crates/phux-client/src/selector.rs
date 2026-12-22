@@ -40,6 +40,7 @@ use crate::org::OrgInventory;
 
 mod agent;
 mod resolve;
+pub(crate) use resolve::group_index;
 
 pub use agent::{
     AgentIndex, AgentResolveError, AgentTarget, agent_address, is_withdrawn_agent_record,

@@ -198,6 +198,13 @@ pub(super) async fn close_window(ctx: &mut Ctx, args: &Args) -> Result<Value, Ap
     if blocks.is_empty() {
         return Err(ApiError::not_found("the session has no such window"));
     }
+    // Closing them one by one would end all but the last before the server
+    // refuses.
+    if doc.groups[index].locked {
+        return Err(ApiError::bad_request(
+            "the window is locked; unlock it first",
+        ));
+    }
     for block in &blocks {
         kill(ctx, block).await?;
     }

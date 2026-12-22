@@ -75,23 +75,62 @@ fn a_rename_and_a_layout_change_of_one_tab_both_apply() -> Result<(), RebaseConf
     Ok(())
 }
 
+/// Both clients split, or stack onto, one tab: every new pane goes in.
+#[test]
+fn new_panes_both_add_to_one_tab_all_go_in() -> Result<(), RebaseConflict> {
+    let mut base = tabs(2);
+    stack(&mut base, &[2, 5]);
+    let ours = edited(&base, |doc| {
+        split(doc, 0, 8);
+        split(doc, 0, 9);
+        let _ = doc.add_tab(&t(10), &t(2));
+    });
+    let theirs = edited(&base, |doc| {
+        split(doc, 0, 11);
+        let _ = doc.add_tab(&t(12), &t(5));
+    });
+    let merged = rebase(&base, &ours, &theirs, alive)?;
+    let mut panes = merged.panes();
+    panes.sort();
+    assert_eq!(panes, [1, 2, 5, 8, 9, 10, 11, 12].map(t));
+    assert_eq!(merged.groups.len(), 2);
+    // The pane it was split from is gone: there is nowhere to put it back.
+    let closed = edited(&base, |doc| {
+        doc.remove_pane(&t(1));
+    });
+    assert!(rebase(&base, &ours, &closed, alive).is_err());
+    Ok(())
+}
+
 #[test]
 fn two_edits_of_one_thing_conflict() {
     let base = tabs(2);
     let conflict =
         |ours: ArrangementDoc, theirs: ArrangementDoc| rebase(&base, &ours, &theirs, alive).err();
-    let tab = |name: &str| Some(RebaseConflict::Tab(name.to_owned()));
+    let tab = |name: &str| Some(RebaseConflict::Tab(format!("{name:?}")));
     let with = |edit: fn(&mut ArrangementDoc)| edited(&base, edit);
+    // A tab nobody named goes by the number the bar shows, from 0.
+    let numbered = edited(&base, |doc| {
+        doc.add_unnamed_group(t(7));
+        split(doc, 2, 9);
+    });
+    let resized = |to: f32| {
+        edited(&numbered, |doc| {
+            if let Some(LayoutNode::Split { ratio, .. }) = &mut doc.groups[2].state.tree {
+                *ratio = to;
+            }
+        })
+    };
     assert_eq!(
-        conflict(with(|doc| split(doc, 0, 8)), with(|doc| split(doc, 0, 9))),
-        tab("tab 1")
+        rebase(&numbered, &resized(0.3), &resized(0.4), alive),
+        Err(RebaseConflict::Tab("2".to_owned()))
     );
     assert_eq!(
         conflict(
             with(|doc| doc.groups[1].rename("a".to_owned())),
             with(|doc| doc.groups[1].rename("b".to_owned()))
         ),
-        tab("a")
+        tab("b")
     );
     // Closing a tab the peer just put a pane in would strand that pane.
     assert_eq!(

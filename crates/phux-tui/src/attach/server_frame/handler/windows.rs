@@ -87,7 +87,10 @@ pub(in crate::attach) fn adopt_layout(
     };
     outcome.layout_replaced = true;
     if initial && layout_names_only_absent_panes(&incoming, panes, surface) {
-        tracing::debug!("persisted layout names only panes absent from the snapshot; discarding");
+        tracing::debug!(
+            "the layout names only remote panes this attach was not told of; discarding"
+        );
+        outcome.layout_discarded = true;
         return outcome;
     }
     *workspace = reconcile_loaded_workspace(incoming, workspace, focus.as_ref());
@@ -99,9 +102,11 @@ pub(in crate::attach) fn adopt_layout(
     outcome
 }
 
-/// Whether a persisted layout names panes and none is in the `ATTACHED`
-/// snapshot: a stale tree of dead panes that would hide the empty
-/// state. A known non-Terminal leaf (a document's placeholder) is present.
+/// Whether a persisted layout names only panes of other hosts, none in the
+/// `ATTACHED` snapshot: a stale tree of dead panes that would hide the empty
+/// state. A local pane is read off a live record, so one the snapshot lacks
+/// is newer than it, not dead. A known non-Terminal leaf (a document's
+/// placeholder) is present.
 fn layout_names_only_absent_panes(
     incoming: &ArrangementDoc,
     panes: &HashMap<ResourceId, PaneSlot>,
@@ -114,7 +119,8 @@ fn layout_names_only_absent_panes(
         .flat_map(crate::layout::leaves)
         .peekable();
     leaves.peek().is_some()
-        && leaves.all(|leaf| !panes.contains_key(&leaf) && !surface.contains(&leaf))
+        && leaves
+            .all(|leaf| !leaf.is_local() && !panes.contains_key(&leaf) && !surface.contains(&leaf))
 }
 
 /// Leaves this client holds no pane for and must attach. A known
