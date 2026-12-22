@@ -332,6 +332,11 @@ const TRISTATE_ROWS: &[(&str, &str)] = &[
          `phux config reload`; failed recoveries still warn",
     ),
     (
+        "labs.block-model",
+        "unset — off. `true` repeats every change to sessions, tabs and panes in the form \
+         phux 2.0 will use and logs any difference, after `phux config reload`",
+    ),
+    (
         "policy.mode",
         "unset — `local`, and a configured remote listener, relay connector, \
          or workload authority location refuses to start the server. \

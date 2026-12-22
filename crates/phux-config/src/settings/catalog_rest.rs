@@ -167,4 +167,14 @@ pub(super) const ROWS: &[SettingSpec] = &[
                  Apply with phux config reload.",
         applies: Applies::LiveReload,
     },
+    SettingSpec {
+        key: "labs.block-model",
+        section: SettingSection::Labs,
+        kind: SettingKind::OptionalBool,
+        summary: "Check every change against the coming 2.0 model",
+        detail: "Unset and false do nothing. True keeps a copy of sessions, tabs and panes in \
+                 the form phux 2.0 will use, repeats each change in it and logs any \
+                 difference. Nothing uses the copy. Apply with phux config reload.",
+        applies: Applies::LiveReload,
+    },
 ];

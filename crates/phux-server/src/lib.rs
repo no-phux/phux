@@ -24,8 +24,7 @@ pub mod hooks;
 pub mod hub;
 pub mod id_bridge;
 pub mod keep_awake;
-#[cfg(debug_assertions)]
-mod legacy1; // compared with 1.x in debug builds only
+mod legacy1;
 pub mod org_scale;
 pub mod org_store;
 pub mod org_wire;
@@ -57,6 +56,7 @@ pub use resource::{
     ResourceCore, ResourceFacet, ResourceHandle, ResourceId, ResourceKind, WrongResourceKind,
 };
 pub use runtime::{ServerConfig, ServerEnv, ServerError, ServerRuntime};
+pub use state::configure_block_model;
 pub use state::{
     AttachError, AttachedClient, ClientId, DEFAULT_GROUP_ID, Outbound, ServerState, SharedState,
 };
