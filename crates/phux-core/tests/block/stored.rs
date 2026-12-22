@@ -1,5 +1,7 @@
 //! Rows as text: how deep they may nest, and what a damaged one does.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use phux_core::block::{
     Block, LayoutNode, MAX_LAYOUT_DEPTH, MAX_ROW_NESTING, Op, Tab, read_row, write_row,
 };
@@ -119,6 +121,57 @@ fn an_unknown_field_cannot_shadow_a_known_one() {
 fn text_after_a_row_is_an_error() {
     let text = write_row(&block(1)).unwrap();
     assert!(read_row::<Block>(&format!("{text} {{}}")).is_err());
+}
+
+/// The same JSON with the members of every object the other way round.
+fn turned(value: &Value) -> String {
+    match value {
+        Value::Object(fields) => {
+            let mut fields: Vec<_> = fields.iter().collect();
+            fields.sort_by(|a, b| b.0.cmp(a.0));
+            let member = |(k, v): (&String, &Value)| format!("{}:{}", json!(k), turned(v));
+            let fields: Vec<_> = fields.into_iter().map(member).collect();
+            format!("{{{}}}", fields.join(","))
+        }
+        Value::Array(items) => {
+            let items: Vec<_> = items.iter().map(turned).collect();
+            format!("[{}]", items.join(","))
+        }
+        plain => plain.to_string(),
+    }
+}
+
+fn hash_of(value: &impl Hash) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// `serde_json` keeps members sorted or as written, by a feature that any
+/// crate in a build turns on for all. Run this with and without
+/// `--features serde_json/preserve_order`.
+#[test]
+fn the_order_of_members_means_nothing() {
+    let mut value = serde_json::to_value(block(1)).unwrap();
+    let later = json!({"b": {"d": 1, "c": [{"f": 2, "e": 3}]}, "a": 4});
+    value["later"] = later.clone();
+    value["facts"]["later"] = later.clone();
+    value["acts_for"] = json!({ "later": later });
+    let (one, other) = (value.to_string(), turned(&value));
+    assert_ne!(one, other);
+    let row: Block = read_row(&one).unwrap();
+    let same: Block = read_row(&other).unwrap();
+    assert_eq!(row, same);
+    assert_eq!(hash_of(&row.facts), hash_of(&same.facts));
+    assert_eq!(hash_of(&row.acts_for), hash_of(&same.acts_for));
+    let written = write_row(&same).unwrap();
+    assert_eq!(read_row::<Block>(&written).unwrap(), row);
+
+    // A retry is compared with the request in the receipt.
+    let request = tab_of(new_leaf());
+    let text = turned(&serde_json::to_value(&request).unwrap());
+    assert_ne!(text, write_row(&request).unwrap());
+    assert_eq!(read_row::<Op>(&text).unwrap(), request);
 }
 
 proptest! {

@@ -83,7 +83,8 @@ impl Work<'_> {
                 session,
                 seen,
                 tabs,
-            } => self.arrange(*session, seen, tabs),
+                remote,
+            } => self.arrange(*session, seen, tabs, remote),
             _ => Ok(()),
         }
     }

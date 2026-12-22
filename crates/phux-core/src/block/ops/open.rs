@@ -111,9 +111,7 @@ impl Work<'_> {
             self.not_closing(CloseTarget::Block(parent))?;
         }
         let run = self.first_run(new, on, last_run)?;
-        let alias = self.model.next_alias;
-        let next = alias.0.checked_add(1).map(Alias);
-        self.model.next_alias = next.ok_or(Refusal::Invalid("this host is out of numbers"))?;
+        let alias = self.take_number()?;
         let block = self.record_of(new, filled, key, session);
         let block = Block {
             alias,
@@ -139,6 +137,14 @@ impl Work<'_> {
         self.write(block);
         self.reply.blocks.push(Opened { block: key, alias });
         Ok(key)
+    }
+
+    /// The next number for a block, which is then spent.
+    pub(super) fn take_number(&mut self) -> Result<Alias, Refusal> {
+        let alias = self.model.next_alias;
+        let next = alias.0.checked_add(1).map(Alias);
+        self.model.next_alias = next.ok_or(Refusal::Invalid("this host is out of numbers"))?;
+        Ok(alias)
     }
 
     fn record_of(
