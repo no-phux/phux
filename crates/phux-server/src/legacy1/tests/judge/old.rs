@@ -49,16 +49,27 @@ fn readable(name: Option<&str>) -> Option<String> {
     (!kept.trim().is_empty()).then_some(kept)
 }
 
-/// A session has to have a name, and its own. 1.x took none that can't be
-/// read; a damaged one is what can be read of it, or `unnamed`, and then the
-/// session's key, so that it is nobody else's.
+/// Most bytes in a session's name.
+const LONGEST: usize = 256;
+
+/// A session has to have a name, and its own. A damaged one is what can be
+/// read of it, or `unnamed`, and then the session's key, so that it is nobody
+/// else's. The first part is cut, by whole letters, to leave room for that.
 fn session_name(row: &phux_core::Session) -> String {
     let kept = readable(Some(&row.name));
-    if kept.as_deref() == Some(row.name.as_str()) {
+    if kept.as_deref() == Some(row.name.as_str()) && row.name.len() <= LONGEST {
         return row.name.clone();
     }
     let kept = kept.unwrap_or_else(|| "unnamed".to_owned());
-    format!("{kept} {}", row.key)
+    let key = format!(" {}", row.key);
+    let mut name = String::new();
+    for letter in kept.chars() {
+        if name.len() + letter.len_utf8() + key.len() > LONGEST {
+            break;
+        }
+        name.push(letter);
+    }
+    name + &key
 }
 
 /// Reads layouts, and remembers which panes it has met: one listed twice is
@@ -291,6 +302,18 @@ fn failure(row: &Activation) -> Ending {
     Ending::NeverStarted(stage.unwrap_or_else(|| without.to_owned()), errno)
 }
 
+/// Whether what 1.x names as parents leads from a pane back to it.
+fn goes_round(org: &Org, row: &Resource) -> bool {
+    let mut at = row.provenance.parent;
+    for _ in 0..=org.resources().count() {
+        if at == Some(row.key) {
+            return true;
+        }
+        at = at.and_then(|key| org.resource(&key)?.provenance.parent);
+    }
+    false
+}
+
 /// The rare things `org` holds, so that a run can tell it met each of them.
 pub(super) fn rarities(org: &Org) -> Vec<&'static str> {
     let server = describe(org);
@@ -349,6 +372,14 @@ pub(super) fn rarities(org: &Org) -> Vec<&'static str> {
             org.sessions().any(|row| session_name(row) != row.name),
         ),
         ("a run zero", runs.clone().any(|run| run.id.get() == 0)),
+        (
+            "parents that go round",
+            org.resources().any(|row| goes_round(org, row)),
+        ),
+        (
+            "a session name too long",
+            org.sessions().any(|row| row.name.len() > LONGEST),
+        ),
         ("an end nobody noted", runs.any(contradicts)),
     ];
     let met = all.into_iter().filter(|(_, met)| *met);

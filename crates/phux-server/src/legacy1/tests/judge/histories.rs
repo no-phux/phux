@@ -319,7 +319,9 @@ fn shrink(fault: &Fault, mut events: Vec<Event>) -> Result<(Fault, Vec<Event>), 
 
 /// Requests that must each have been judged often, damage, and what is rare
 /// in the records.
-const REACHED: [&str; 34] = [
+const REACHED: [&str; 36] = [
+    "parents that go round",
+    "a session name too long",
     "a session name that can't be shown",
     "a run zero",
     "a stack",

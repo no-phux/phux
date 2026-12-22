@@ -111,30 +111,33 @@ fn names(rows: &mut Rows, dice: &mut Dice) -> Option<()> {
             group.name = Some(dice.of(&names)?);
         }
     }
+    // Longer than any may be, in letters that are not cut in half.
+    let mut some = names.to_vec();
+    some.push("ä".repeat(200));
     for row in &mut rows.sessions {
         if dice.one_in(6) {
-            row.name = dice.of(&names)?;
+            row.name = dice.of(&some)?;
         }
     }
     Some(())
 }
 
-/// A parent that is gone, is no terminal, or is somewhere else.
+/// A parent that is gone, is no terminal, is somewhere else, or is the pane
+/// itself. Two may name each other.
 fn parents(rows: &mut Rows, dice: &mut Dice) -> Option<()> {
     let mut all: Vec<_> = rows.resources.iter().map(|row| row.key).collect();
     all.push(ResourceKey::from_bytes([0xee; 16]));
     for row in &mut rows.resources {
-        row.provenance.parent = row.provenance.parent.filter(|parent| *parent < row.key);
-    }
-    // Never round in a circle. 1.x opens such a store and then runs out of
-    // stack at the first question about a lock (reported, 22 December).
-    for (at, row) in rows.resources.iter_mut().enumerate() {
-        let earlier = &all[..at];
-        let gone = &all[all.len() - 1..];
-        let parent = dice.of(&[earlier, gone].concat())?;
+        let parent = dice.of(&all)?;
         if dice.one_in(3) {
             row.provenance.parent = Some(parent);
         }
+    }
+    if let [first, second, ..] = &mut rows.resources[..]
+        && dice.one_in(3)
+    {
+        first.provenance.parent = Some(second.key);
+        second.provenance.parent = Some(first.key);
     }
     Some(())
 }
