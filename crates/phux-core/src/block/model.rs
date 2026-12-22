@@ -2,15 +2,16 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use super::check::{Broken, Record, Rule};
 use super::ids::{Alias, BlockRef, HostKey};
 use super::layout::{LayoutNode, Side, Stack};
 use super::names::{CreatorName, ExternalId};
 use super::neighbors;
 use super::open::{Extra, Open};
-use super::record::{Block, Place, Why};
+use super::record::{Block, Home, Place, Why};
+use super::rule::{Broken, Record, Rule};
 use super::run::{CloseTarget, Owed, PendingClose};
 use super::session::{Session, Tab};
 use crate::activation::{SessionLifetime, Stamp};
@@ -42,8 +43,8 @@ pub struct Rows {
 }
 
 /// The block a creator's own id names, forever. It outlives the block, so
-/// announcing something a person closed does not bring it back.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+/// announcing the same thing again always means the same key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct External {
     /// The creator.
     pub creator: CreatorName,
@@ -51,6 +52,13 @@ pub struct External {
     pub id: ExternalId,
     /// The block, which may be gone.
     pub block: BlockKey,
+    /// When a person closed it here. It then stays closed until a person asks
+    /// for it back. Absent when it is gone for any other reason: it ended or
+    /// was withdrawn, and may be announced again.
+    pub closed: Option<Stamp>,
+    /// Fields this build does not know.
+    #[serde(flatten)]
+    pub extra: Extra,
 }
 
 /// Why a block has no spot to look around from.
@@ -81,7 +89,7 @@ pub struct Model {
     pub(super) blocks: BTreeMap<BlockKey, Block>,
     pub(super) closes: BTreeMap<OperationId, PendingClose>,
     pub(super) owed: BTreeMap<(HostKey, BlockKey), Owed>,
-    pub(super) externals: BTreeMap<(CreatorName, ExternalId), BlockKey>,
+    pub(super) externals: BTreeMap<(CreatorName, ExternalId), External>,
 }
 
 impl Model {
@@ -92,7 +100,7 @@ impl Model {
             key: intake,
             name: crate::org::INTAKE_NAME.to_owned(),
             lifetime: SessionLifetime::Persistent,
-            intake: false,
+            awaiting: false,
             tabs: Vec::new(),
             view: 0,
             attrs: Attrs::default().into(),
@@ -136,15 +144,11 @@ impl Model {
                 |o| (o.host, o.block),
                 |(host, block)| Record::Owed { host, block },
             ),
-            externals: twice
-                .index(
-                    rows.externals,
-                    |e| (e.creator.clone(), e.id.clone()),
-                    |(creator, id)| Record::External { creator, id },
-                )
-                .into_iter()
-                .map(|(name, external)| (name, external.block))
-                .collect(),
+            externals: twice.index(
+                rows.externals,
+                |e| (e.creator.clone(), e.id.clone()),
+                |(creator, id)| Record::External { creator, id },
+            ),
         };
         let mut broken = twice.broken;
         broken.extend(model.check());
@@ -167,11 +171,7 @@ impl Model {
             blocks: self.blocks.into_values().collect(),
             closes: self.closes.into_values().collect(),
             owed: self.owed.into_values().collect(),
-            externals: self
-                .externals
-                .into_iter()
-                .map(|((creator, id), block)| External { creator, id, block })
-                .collect(),
+            externals: self.externals.into_values().collect(),
         }
     }
 
@@ -242,11 +242,10 @@ impl Model {
         self.owed.values()
     }
 
-    /// The block a creator's own id names. It may be gone: a person closed
-    /// it here.
+    /// What a creator's own id names, if it was ever used here.
     #[must_use]
-    pub fn external(&self, creator: &CreatorName, id: &ExternalId) -> Option<BlockKey> {
-        self.externals.get(&(creator.clone(), id.clone())).copied()
+    pub fn external(&self, creator: &CreatorName, id: &ExternalId) -> Option<&External> {
+        self.externals.get(&(creator.clone(), id.clone()))
     }
 
     /// The tab that holds a block, in front of its stack or not.
@@ -329,7 +328,7 @@ impl Model {
             let Some(block) = self.block(key) else {
                 continue;
             };
-            next.extend(block.runs_in.and_then(|other| self.here(other)));
+            next.extend(block.runs_in.and_then(|other| self.local(other)));
             next.extend(shown_with(block));
         }
         None
@@ -352,9 +351,16 @@ impl Model {
         Ok(found.into_iter().cloned().collect())
     }
 
-    /// The key of a reference to a block of this host.
-    pub(super) fn here(&self, block: BlockRef) -> Option<BlockKey> {
-        (block.host == self.host).then_some(block.block)
+    /// The record here that a reference names: one with its key whose home
+    /// is the host it names. Another host's block has one while it is shown
+    /// here.
+    pub(super) fn local(&self, block: BlockRef) -> Option<BlockKey> {
+        let home = match self.block(block.block)?.home {
+            Home::Here => self.host,
+            Home::On(host) => host,
+            Home::Unmatched { .. } => return None,
+        };
+        (home == block.host).then_some(block.block)
     }
 
     /// The block `key` names, the one `next` leads to from there, and so on.
@@ -371,7 +377,7 @@ impl Model {
 }
 
 /// The block whose spot a detached one is drawn in.
-fn shown_with(block: &Block) -> Option<BlockKey> {
+pub(super) fn shown_with(block: &Block) -> Option<BlockKey> {
     match block.detached.as_ref()?.why {
         Open::Known(Why::ShownWith { block }) => Some(block),
         _ => None,

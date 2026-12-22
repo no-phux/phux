@@ -3,15 +3,15 @@
 use std::collections::BTreeSet;
 
 use phux_core::block::{
-    Alias, Broken, CloseTarget, CreatorGeneration, Evidence, External, Extra, Home, HostKey,
-    MAX_LAYOUT_DEPTH, Model, Owed, Party, PendingClose, Record, Rows, Rule, Run, RunId, RunState,
-    Why,
+    ActsFor, Alias, Broken, CloseTarget, CreatorGeneration, Evidence, External, Extra, Home,
+    HostKey, MAX_LAYOUT_DEPTH, Model, Open, Outcome, Owed, Party, PendingClose, Record, Rows, Rule,
+    Run, RunId, RunState, Why,
 };
 use phux_core::{InstanceId, OperationId, Revision, SessionLifetime, Stamp};
 
 use crate::support::{
-    FAR, HOST, INTAKE, acts_for, block, block_key, block_mut, detached, leaf, load, party, row,
-    rows, session, session_key, tab, tab_key,
+    FAR, HOST, INTAKE, acts_for, block, block_key, block_mut, detached, here, leaf, load, party,
+    row, rows, session, session_key, tab, tab_key,
 };
 
 /// Tab 1 holds blocks 1 and 2, tab 2 holds block 3, and block 4 is
@@ -31,6 +31,8 @@ fn external(block: u8) -> External {
         creator: "acme.board".parse().unwrap(),
         id: "x".parse().unwrap(),
         block: block_key(block),
+        closed: None,
+        extra: Extra::new(),
     }
 }
 
@@ -39,7 +41,9 @@ fn close(target: CloseTarget) -> PendingClose {
         close: OperationId::from_bytes([5; 16]),
         by: party(Party::Unknown, Evidence::Unconfirmed).into(),
         target,
+        asked: Stamp(1),
         until: Stamp(9),
+        force: false,
         extra: Extra::new(),
     }
 }
@@ -65,6 +69,20 @@ const fn run(id: RunId) -> Run {
         outcome: None,
         proc: None,
     }
+}
+
+fn unmatched(host: &str) -> Home {
+    Home::Unmatched {
+        host_name: host.to_owned(),
+        old_id: 1,
+    }
+}
+
+fn show_with(rows: &mut Rows, n: u8, with: u8) {
+    let why = Why::ShownWith {
+        block: block_key(with),
+    };
+    block_mut(rows, n).detached = Some(detached(why).into());
 }
 
 type Case = (Record, Rule, fn(&mut Rows));
@@ -94,6 +112,12 @@ fn host_and_session_cases() -> Vec<Case> {
             empty.lifetime = SessionLifetime::Ephemeral;
             r.sessions.push(empty);
         }),
+        (one.clone(), Rule::RevisionZero, |r| {
+            r.sessions[1].revision = Revision::ZERO;
+        }),
+        (one.clone(), Rule::BadName, |r| {
+            r.sessions[1].name.clear();
+        }),
         (one.clone(), Rule::OrdersOtherTab(tab_key(9)), |r| {
             r.sessions[1].tabs.push(tab_key(9));
         }),
@@ -106,6 +130,12 @@ fn host_and_session_cases() -> Vec<Case> {
 fn tab_cases() -> Vec<Case> {
     let two = Record::Tab(tab_key(2));
     vec![
+        (two.clone(), Rule::RevisionZero, |r| {
+            r.tabs[1].revision = Revision::ZERO;
+        }),
+        (two.clone(), Rule::BadName, |r| {
+            r.tabs[1].name = Some("a\nb".to_owned());
+        }),
         (two.clone(), Rule::NotOrdered, |r| {
             r.sessions[1].tabs.pop();
         }),
@@ -175,6 +205,24 @@ fn block_cases() -> Vec<Case> {
         (a_block(4), Rule::ExternalNotRecorded, |r| {
             block_mut(r, 4).external = Some(external(4).id);
         }),
+        (a_block(4), Rule::BorrowedHere, |r| {
+            block_mut(r, 4).borrowed = true;
+        }),
+        (a_block(4), Rule::ShownNowhere(block_key(9)), |r| {
+            show_with(r, 4, 9);
+        }),
+        (a_block(4), Rule::ShownNowhere(block_key(1)), |r| {
+            show_with(r, 4, 1);
+            block_mut(r, 4).session = INTAKE;
+        }),
+        (a_block(4), Rule::ShownNowhere(block_key(4)), |r| {
+            show_with(r, 4, 4);
+        }),
+        (a_block(4), Rule::RunDisagrees, |r| {
+            let mut late = run(RunId::FIRST);
+            late.ended = Some(Stamp(2));
+            block_mut(r, 4).run = Some(late.into());
+        }),
         (a_block(4), Rule::RunZero, |r| {
             block_mut(r, 4).run = Some(run(RunId::ZERO).into());
         }),
@@ -197,6 +245,15 @@ fn binding_cases() -> Vec<Case> {
             block_mut(r, 4).session = INTAKE;
             block_mut(r, 4).bound_to = Some(block_key(1));
         }),
+        (a_block(4), Rule::BoundApart(block_key(1)), |r| {
+            block_mut(r, 4).home = Home::On(FAR);
+            block_mut(r, 4).bound_to = Some(block_key(1));
+        }),
+        (a_block(4), Rule::BoundApart(block_key(1)), |r| {
+            block_mut(r, 1).home = unmatched("a");
+            block_mut(r, 4).home = unmatched("b");
+            block_mut(r, 4).bound_to = Some(block_key(1));
+        }),
         (a_block(4), Rule::BoundLoop, |r| {
             block_mut(r, 4).bound_to = Some(block_key(4));
         }),
@@ -206,9 +263,16 @@ fn binding_cases() -> Vec<Case> {
 fn other_cases() -> Vec<Case> {
     let closing = Record::Close(OperationId::from_bytes([5; 16]));
     let External { creator, id, .. } = external(3);
+    let named = Record::External { creator, id };
     vec![
         (closing.clone(), Rule::ClosesMissing, |r| {
             r.closes.push(close(CloseTarget::Tab(tab_key(9))));
+        }),
+        (closing.clone(), Rule::ClosesMissing, |r| {
+            r.closes.push(close(CloseTarget::Block(block_key(9))));
+        }),
+        (closing.clone(), Rule::ClosesMissing, |r| {
+            r.closes.push(close(CloseTarget::Session(session_key(9))));
         }),
         (closing, Rule::ClosesIntake, |r| {
             r.closes.push(close(CloseTarget::Session(INTAKE)));
@@ -222,55 +286,60 @@ fn other_cases() -> Vec<Case> {
             |r| r.owed.push(owed(HOST)),
         ),
         (
-            Record::External { creator, id },
-            Rule::ExternalElsewhere(block_key(3)),
-            |r| r.externals.push(external(3)),
+            Record::Owed {
+                host: FAR,
+                block: block_key(1),
+            },
+            Rule::OwedButHere,
+            |r| {
+                block_mut(r, 1).home = Home::On(FAR);
+                r.owed.push(owed(FAR));
+            },
         ),
+        (named.clone(), Rule::ExternalElsewhere(block_key(3)), |r| {
+            r.externals.push(external(3));
+        }),
+        (named.clone(), Rule::ExternalElsewhere(block_key(3)), |r| {
+            // Another host's block carries it, so it is not this host's id.
+            block_mut(r, 3).external = Some(external(3).id);
+            block_mut(r, 3).home = Home::On(FAR);
+            r.externals.push(external(3));
+        }),
+        (named, Rule::ExternalNotClosed(block_key(3)), |r| {
+            block_mut(r, 3).external = Some(external(3).id);
+            r.externals.push(External {
+                closed: Some(Stamp(1)),
+                ..external(3)
+            });
+        }),
     ]
 }
 
-/// A number for each rule. A new rule does not compile until it has one,
+/// Names every rule once. A new rule does not compile until it is listed,
 /// and [`every_broken_record_is_named`] fails until it has a case.
-const fn number(rule: &Rule) -> usize {
-    match rule {
-        Rule::StoredTwice => 0,
-        Rule::RevisionZero => 1,
-        Rule::BadName => 2,
-        Rule::IntakeMissing(_) => 3,
-        Rule::IntakeEphemeral => 4,
-        Rule::NameTaken(_) => 5,
-        Rule::OrdersOtherTab(_) => 6,
-        Rule::OrdersTabTwice(_) => 7,
-        Rule::EphemeralEmpty => 8,
-        Rule::NoSession(_) => 9,
-        Rule::NotOrdered => 10,
-        Rule::TooDeep => 11,
-        Rule::HoldsMissing(_) => 12,
-        Rule::HoldsForeign(_) => 13,
-        Rule::PlacedTwice(_) => 14,
-        Rule::PlacedAndDetached(_) => 15,
-        Rule::NoPlace => 16,
-        Rule::NotPlaceable(_) => 17,
-        Rule::AliasTaken(_) => 18,
-        Rule::AliasNotSpent(_) => 19,
-        Rule::HomeIsHere => 20,
-        Rule::Unbound => 21,
-        Rule::BoundToMissing(_) => 22,
-        Rule::BoundToUnfit(_) => 23,
-        Rule::BoundApart(_) => 24,
-        Rule::BoundLoop => 25,
-        Rule::ActsForLoop => 26,
-        Rule::ExternalTaken(_) => 27,
-        Rule::ExternalNotRecorded => 28,
-        Rule::RunZero => 29,
-        Rule::ExternalElsewhere(_) => 30,
-        Rule::ClosesMissing => 31,
-        Rule::ClosesIntake => 32,
-        Rule::OwedHere => 33,
-    }
+macro_rules! every_rule {
+    ($($rule:ident)*) => {
+        const fn name(rule: &Rule) -> &'static str {
+            match rule {
+                $(Rule::$rule { .. } => stringify!($rule),)*
+            }
+        }
+
+        const RULES: &[&str] = &[$(stringify!($rule)),*];
+    };
 }
 
-const RULES: usize = 34;
+every_rule! {
+    StoredTwice RevisionZero BadName
+    IntakeMissing IntakeEphemeral NameTaken OrdersOtherTab OrdersTabTwice EphemeralEmpty
+    NoSession NotOrdered TooDeep HoldsMissing HoldsForeign
+    PlacedTwice PlacedAndDetached NoPlace ShownNowhere NotPlaceable
+    AliasTaken AliasNotSpent HomeIsHere BorrowedHere
+    Unbound BoundToMissing BoundToUnfit BoundApart BoundLoop ActsForLoop
+    ExternalTaken ExternalNotRecorded ExternalElsewhere ExternalNotClosed
+    RunZero RunDisagrees
+    ClosesMissing ClosesIntake OwedHere OwedButHere
+}
 
 #[test]
 fn every_broken_record_is_named() {
@@ -283,8 +352,8 @@ fn every_broken_record_is_named() {
         other_cases(),
     ]
     .concat();
-    let covered: BTreeSet<_> = cases.iter().map(|(_, rule, _)| number(rule)).collect();
-    assert_eq!(covered, (0..RULES).collect(), "every rule has a case");
+    let covered: BTreeSet<_> = cases.iter().map(|(_, rule, _)| name(rule)).collect();
+    assert_eq!(covered, RULES.iter().copied().collect());
     for (record, rule, change) in cases {
         assert_eq!(broken(change), [Broken { record, rule }]);
     }
@@ -365,13 +434,127 @@ fn every_broken_record_is_reported_at_once() {
 #[test]
 fn a_reference_outlives_the_block_it_names() {
     let mut rows = sound();
-    let gone = crate::support::here(200);
+    let gone = here(200);
     let four = block_mut(&mut rows, 4);
     four.runs_in = Some(gone);
     four.started_by = party(Party::Block(gone), Evidence::Issued).into();
     four.acts_for = acts_for(200);
-    four.detached = Some(detached(Why::ShownWith { block: gone.block }).into());
     rows.externals.push(external(200));
     rows.owed.push(owed(FAR));
     load(rows);
+}
+
+#[test]
+fn a_tab_of_another_session_is_not_this_ones_to_order() {
+    let all = broken(|r| {
+        let mut other = session(2);
+        other.tabs.push(tab_key(2));
+        r.sessions.push(other);
+    });
+    let rule = Rule::OrdersOtherTab(tab_key(2));
+    let record = Record::Session(session_key(2));
+    assert_eq!(all, [Broken { record, rule }]);
+}
+
+#[test]
+fn a_tab_without_its_session_is_named() {
+    let all = broken(|r| r.tabs[1].session = session_key(9));
+    let missing = Broken {
+        record: Record::Tab(tab_key(2)),
+        rule: Rule::NoSession(session_key(9)),
+    };
+    assert!(all.contains(&missing), "{all:?}");
+}
+
+#[test]
+fn the_first_of_two_spots_is_the_one_shown_first() {
+    // Keys say tab 1 comes first; the session says tab 2 does.
+    let twin = broken(|r| {
+        r.tabs[1].layout = row(5000, leaf(3), leaf(1));
+        r.sessions[1].tabs.reverse();
+    });
+    let rule = Rule::PlacedTwice(tab_key(2));
+    let record = a_block(1);
+    assert_eq!(twin, [Broken { record, rule }]);
+}
+
+#[test]
+fn two_blocks_shown_with_each_other_are_shown_nowhere() {
+    let all = broken(|r| {
+        r.blocks.push(block(5));
+        show_with(r, 4, 5);
+        show_with(r, 5, 4);
+    });
+    let shown = |n, with| Broken {
+        record: a_block(n),
+        rule: Rule::ShownNowhere(block_key(with)),
+    };
+    assert_eq!(all, [shown(4, 5), shown(5, 4)]);
+}
+
+#[test]
+fn a_loop_through_a_block_on_another_host_is_still_a_loop() {
+    let all = broken(|r| {
+        // 1 lives on the other host and is shown here.
+        block_mut(r, 1).home = Home::On(FAR);
+        block_mut(r, 1).acts_for = acts_for(4);
+        let mut far = here(1);
+        far.host = FAR;
+        let who = party(Party::Block(far), Evidence::Relayed { by: FAR });
+        block_mut(r, 4).acts_for = ActsFor::One(who.into()).into();
+    });
+    let looped = |n| Broken {
+        record: a_block(n),
+        rule: Rule::ActsForLoop,
+    };
+    assert_eq!(all, [looped(1), looped(4)]);
+}
+
+#[test]
+fn another_hosts_creator_numbers_its_own_blocks() {
+    let mut rows = sound();
+    for n in [3, 4] {
+        block_mut(&mut rows, n).external = Some(external(3).id);
+    }
+    block_mut(&mut rows, 4).home = Home::On(FAR);
+    rows.externals.push(external(3));
+    load(rows);
+}
+
+#[test]
+fn a_run_says_one_thing() {
+    use RunState::{Ended, Failed, Lost, Running, Starting, Stopping};
+    let exited = Outcome::Exited { code: 0 };
+    let failed = Outcome::NotStarted {
+        stage: "exec".to_owned(),
+        errno: Some(2),
+    };
+    let later = Open::Unknown(serde_json::json!("evaporated"));
+    let agrees = |state, ended: bool, outcome: Option<Open<Outcome>>| {
+        let mut run = run(RunId::FIRST);
+        run.state = state;
+        run.ended = ended.then_some(Stamp(2));
+        run.outcome = outcome;
+        run.agrees()
+    };
+    for state in [Starting, Running, Stopping, Lost] {
+        assert!(agrees(state, false, None), "{state:?}");
+        assert!(!agrees(state, true, None), "{state:?}");
+        assert!(
+            !agrees(state, false, Some(exited.clone().into())),
+            "{state:?}"
+        );
+        assert!(
+            !agrees(state, true, Some(exited.clone().into())),
+            "{state:?}"
+        );
+    }
+    for (state, own, other) in [(Ended, &exited, &failed), (Failed, &failed, &exited)] {
+        assert_eq!(own.ends_in(), state);
+        assert!(agrees(state, true, Some(own.clone().into())));
+        assert!(agrees(state, true, Some(later.clone())));
+        assert!(!agrees(state, true, Some(other.clone().into())));
+        assert!(!agrees(state, true, None));
+        assert!(!agrees(state, false, Some(own.clone().into())));
+    }
 }

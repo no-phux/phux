@@ -22,9 +22,12 @@
 //!
 //! [`BlockRef`] and [`Home`] are closed: they say *which* block and *where*,
 //! so an unknown field in one is an error, not something to drop. So are the
-//! plain enums the rules depend on ([`Home`], [`OnEnd`], [`Reach`],
-//! [`RunState`], [`EndsWith`], [`Axis`]). A store that adds to one of these
-//! must raise its minimum reader.
+//! choices the rules depend on: [`Home`], [`OnEnd`], [`Reach`], [`RunState`],
+//! [`EndsWith`], [`CloseTarget`], [`LayoutNode`], [`Axis`] and
+//! [`crate::SessionLifetime`]. A store that adds to one of these must raise
+//! its minimum reader.
+//!
+//! Rows are written and read by [`write_row`] and [`read_row`].
 
 mod check;
 mod facts;
@@ -37,10 +40,11 @@ mod open;
 mod party;
 mod record;
 mod request;
+mod rule;
 mod run;
 mod session;
+mod stored;
 
-pub use check::{Broken, Record, Rule};
 pub use facts::{EndsWith, Facts};
 pub use geometry::neighbors;
 pub use ids::{Alias, BlockRef, HostKey};
@@ -56,8 +60,10 @@ pub use record::{
     Block, Detached, Home, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, OnEnd, Payload, Place, Why,
     unknown_needs,
 };
-pub use request::{NewBlock, NewTab, Op, PlaceAt, StartNow};
+pub use request::{Filled, NewBlock, NewTab, Op, PlaceAt, StartNow};
+pub use rule::{Broken, Record, Rule};
 pub use run::{CloseTarget, Outcome, Owed, PendingClose, Run, RunState};
 pub use session::{Session, Tab};
+pub use stored::{MAX_ROW_NESTING, read_row, write_row};
 
 pub use crate::keys::{BlockKey, CreatorGeneration, RunId, TabKey};

@@ -16,10 +16,10 @@ mod stack;
 pub use edit::LayoutError;
 pub use stack::{Stack, StackError};
 
-/// Most levels in a tab's layout, counting the leaf. Chosen so the deepest
-/// tab still loads under `serde_json`'s default nesting limit of 128: each
-/// level takes two.
-pub const MAX_LAYOUT_DEPTH: usize = 60;
+/// Most levels in a tab's layout, counting the leaf: what 1.x accepts, so
+/// every tab it stored fits. Each level takes two of JSON, past
+/// `serde_json`'s default limit; read a tab with [`super::read_row`].
+pub const MAX_LAYOUT_DEPTH: usize = 64;
 
 /// A tab's layout, or part of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

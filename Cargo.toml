@@ -138,7 +138,9 @@ jiff = { version = "0.2.38", features = ["serde"] }
 uuid = { version = "1", features = ["v4"] }
 serde = { version = "1", features = ["derive"] }
 # Upgrade snapshots can exceed serde's default depth; see state/upgrade_blob.rs.
-serde_json = { version = "1", features = ["unbounded_depth"] }
+# float_roundtrip: a stored fraction this build does not know must come back
+# exactly (crates/phux-core/src/block/open.rs).
+serde_json = { version = "1", features = ["float_roundtrip", "unbounded_depth"] }
 # SIMD search skips plain-text runs in the PTY output hot path.
 memchr = "2"
 toml = "1"

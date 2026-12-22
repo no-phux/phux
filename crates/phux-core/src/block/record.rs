@@ -42,6 +42,11 @@ pub struct Block {
     pub session: SessionKey,
     /// Where it runs. A block on another host is still a member here.
     pub home: Home,
+    /// Whether it already existed on its own host when it was shown here.
+    /// Closing its spot then only takes it off this host's screens; a block
+    /// opened from here ends. Never set on a block of this host.
+    #[serde(default)]
+    pub borrowed: bool,
     /// What its creator declared.
     pub facts: Kept<Facts>,
     /// The creator and preset that made it.

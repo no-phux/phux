@@ -29,7 +29,21 @@ pub struct Run {
     pub outcome: Option<Open<Outcome>>,
     /// A supervised process, when there is one, to tell "still running" from
     /// "gone" after a restart.
-    pub proc: Option<ProcIdentity>,
+    pub proc: Option<Kept<ProcIdentity>>,
+}
+
+impl Run {
+    /// Whether the run's state, its end and its outcome say the same thing:
+    /// an end and an outcome exactly when it ended or failed, and failed
+    /// exactly when it never started.
+    #[must_use]
+    pub fn agrees(&self) -> bool {
+        let over = matches!(self.state, RunState::Ended | RunState::Failed);
+        let known = self.outcome.as_ref().and_then(Open::known);
+        self.ended.is_some() == over
+            && self.outcome.is_some() == over
+            && known.is_none_or(|outcome| outcome.ends_in() == self.state)
+    }
 }
 
 /// Where a run is in its life.
@@ -80,6 +94,17 @@ pub enum Outcome {
     Unobserved,
 }
 
+impl Outcome {
+    /// The state a run with this outcome is in.
+    #[must_use]
+    pub const fn ends_in(&self) -> RunState {
+        match self {
+            Self::NotStarted { .. } => RunState::Failed,
+            _ => RunState::Ended,
+        }
+    }
+}
+
 /// What a close names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -102,8 +127,13 @@ pub struct PendingClose {
     pub by: Kept<Attribution>,
     /// What it closes.
     pub target: CloseTarget,
+    /// When they asked. The newest close is the last one asked for, whatever
+    /// its undo time.
+    pub asked: Stamp,
     /// When it lands.
     pub until: Stamp,
+    /// Stop what does not stop when asked, once it lands.
+    pub force: bool,
     /// Fields this build does not know.
     #[serde(flatten)]
     pub extra: Extra,

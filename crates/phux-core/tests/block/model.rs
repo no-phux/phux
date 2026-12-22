@@ -17,7 +17,9 @@ fn close(rows: &mut Rows, target: CloseTarget) {
         close: OperationId::from_bytes([n; 16]),
         by: party(Party::Unknown, Evidence::Unconfirmed).into(),
         target,
+        asked: Stamp(1),
         until: Stamp(9),
+        force: false,
         extra: Extra::new(),
     });
 }
@@ -164,6 +166,18 @@ fn a_detached_block_looks_from_the_spot_it_is_seen_in() {
         "where it is drawn"
     );
 
+    let mut borrowed = base();
+    let mut far = here(1);
+    far.host = FAR;
+    block_mut(&mut borrowed, 1).home = Home::On(FAR);
+    block_mut(&mut borrowed, 1).borrowed = true;
+    block_mut(&mut borrowed, 5).runs_in = Some(far);
+    let found = right_of(borrowed.clone(), 5);
+    assert_eq!(found, Ok(vec![vec![2]]), "in a block of another host");
+    block_mut(&mut borrowed, 5).runs_in = Some(here(1));
+    let wrong_host = Err(NoPosition::NoPlace(block_key(5)));
+    assert_eq!(right_of(borrowed, 5), wrong_host);
+
     let mut through = base();
     block_mut(&mut through, 5).runs_in = Some(here(6));
     block_mut(&mut through, 6).runs_in = Some(here(3));
@@ -185,7 +199,7 @@ fn a_block_with_no_spot_says_so() {
         block_mut(r, 6).runs_in = Some(here(5));
     });
     assert_eq!(looped, no_place);
-    // The same key on another host is not that block's spot here.
+    // This host's block 1 is not the far host's, though the keys match.
     let elsewhere = nowhere(|r| {
         let mut other = here(1);
         other.host = FAR;

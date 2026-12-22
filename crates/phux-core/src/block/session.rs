@@ -21,14 +21,23 @@ pub struct Session {
     /// Whether it survives empty.
     pub lifetime: SessionLifetime,
     /// An imported session waiting for someone to accept it. Not the host's
-    /// own intake session, which is [`super::Model::intake`].
+    /// intake session, which is [`super::Model::intake`].
     #[serde(default)]
-    pub intake: bool,
+    pub awaiting: bool,
     /// Its tabs, in order.
     pub tabs: Vec<TabKey>,
-    /// Rises with every change to this session's tabs, places or closes.
+    /// Rises with every change to anything a reader of the whole session
+    /// sees: the session, its tabs, places and closes, and its blocks, names
+    /// included.
+    ///
+    /// A counter kept beside the record, not part of it. Raising it leaves
+    /// [`Self::revision`] alone, so an edit to a tab makes no caller's
+    /// expected revision stale, and it rises even when [`Self::needs`] names
+    /// something unknown.
     pub view: u64,
-    /// Descriptive attributes.
+    /// Descriptive attributes. No request replaces the repository in them;
+    /// code that does must replace the whole value, or fields nobody knows
+    /// about the old one stay.
     pub attrs: Kept<Attrs>,
     /// When it was made.
     pub created: Stamp,
@@ -36,7 +45,7 @@ pub struct Session {
     /// ([`super::unknown_needs`]).
     #[serde(default)]
     pub needs: BTreeSet<String>,
-    /// Bumps on every committed change to this record.
+    /// Bumps on every committed change to this record except [`Self::view`].
     pub revision: Revision,
     /// Fields this build does not know.
     #[serde(flatten)]

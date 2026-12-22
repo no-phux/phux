@@ -4,14 +4,14 @@
 use serde::{Deserialize, Serialize};
 
 use super::facts::Facts;
-use super::ids::BlockRef;
+use super::ids::{BlockRef, HostKey};
 use super::layout::{LayoutNode, Share, Side};
 use super::names::{ExternalId, FlavorRef};
 use super::party::{ActsFor, Attribution, Reach};
-use super::record::{Home, OnEnd, Why};
-use super::run::{CloseTarget, Outcome, RunState};
+use super::record::{OnEnd, Why};
+use super::run::{CloseTarget, Outcome};
 use crate::activation::{ProcIdentity, SessionLifetime};
-use crate::keys::{BlockKey, OperationId, Revision, RunId, SessionKey, TabKey};
+use crate::keys::{BlockKey, CreatorGeneration, OperationId, Revision, RunId, SessionKey, TabKey};
 use crate::session::Attrs;
 
 /// Where to put a block. A share left out is [`Share::HALF`].
@@ -51,6 +51,13 @@ pub enum PlaceAt {
         /// The new divider, as in [`Self::Beside`].
         share: Option<Share>,
     },
+    /// In the exact spot of a block that could not be matched
+    /// ([`super::Home::Unmatched`]), whose record goes. Refused for any other
+    /// block: nothing else gives up its spot to a new one.
+    InsteadOf {
+        /// That block.
+        block: BlockKey,
+    },
     /// In no tab.
     Detached {
         /// The session.
@@ -60,19 +67,16 @@ pub enum PlaceAt {
     },
 }
 
-/// A block to make.
-///
-/// The server fills `facts` and `started_by`, so a retry of one request may
-/// carry different ones; they are not part of what makes two requests equal.
+/// A block to make, as its opener describes it. What only the server can
+/// say about it is [`Filled`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewBlock {
-    /// Only from a host link: use exactly this key, so both hosts agree.
+    /// Exactly this key, because another host already chose it: a host link
+    /// passes on a new block, or one that exists there is shown here. Absent
+    /// everywhere else.
     pub key: Option<BlockKey>,
     /// The creator and preset.
     pub made_by: FlavorRef,
-    /// What the registered creator declared for that flavor, or
-    /// [`Facts::UNSEEN`]. Filled by the server; never taken from a client.
-    pub facts: Facts,
     /// Its name.
     pub name: Option<String>,
     /// SHA-256 of the options. The options travel beside the command, so
@@ -84,10 +88,6 @@ pub struct NewBlock {
     pub bound_to: Option<BlockKey>,
     /// The block it can be seen running in.
     pub runs_in: Option<BlockRef>,
-    /// Who started it on the creator's side. Only for a block its creator
-    /// announces, with [`super::Evidence::Vouched`]; everywhere else it is
-    /// absent and the caller is recorded.
-    pub started_by: Option<Attribution>,
     /// Whose work it does. Absent: whoever the caller acts for, else the
     /// caller.
     pub acts_for: Option<ActsFor>,
@@ -95,8 +95,28 @@ pub struct NewBlock {
     pub reach: Reach,
     /// The creator's own id for it.
     pub external: Option<ExternalId>,
+    /// Whether it already exists on another host and is only shown here
+    /// ([`super::Block::borrowed`]).
+    #[serde(default)]
+    pub borrowed: bool,
     /// Whether it starts now.
     pub start: StartNow,
+}
+
+/// What only the server can say about a new block. It goes to `apply` beside
+/// the request, one for each [`NewBlock`] in it, in the order the request
+/// lists them.
+///
+/// No caller sends it, so it has no serialized form, and a retry that finds
+/// different ones is still the same request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Filled {
+    /// What the registered creator declared for the flavor, or
+    /// [`Facts::UNSEEN`].
+    pub facts: Facts,
+    /// The caller; for a block its creator announces, whoever the creator
+    /// says, with [`super::Evidence::Vouched`].
+    pub started_by: Attribution,
 }
 
 /// Whether a new block starts.
@@ -199,6 +219,10 @@ pub enum Op {
         locked: bool,
     },
     /// Move a tab, and every block in it, to a place in a session's order.
+    ///
+    /// Blocks bound to one in the tab, or that one in it is bound to, come
+    /// along when they are detached. Refused, naming the block, when one is
+    /// placed in another tab: a bound pair is never split between sessions.
     TabMove {
         /// The tab.
         tab: TabKey,
@@ -213,8 +237,8 @@ pub enum Op {
         block: Box<NewBlock>,
         /// Where it goes.
         at: PlaceAt,
-        /// Where it runs.
-        on: Home,
+        /// The host it runs on; this one if left out.
+        on: Option<HostKey>,
     },
     /// Put a block somewhere else.
     Place {
@@ -256,6 +280,25 @@ pub enum Op {
         /// The new reach.
         reach: Reach,
     },
+    /// Change whose work a block does. Only from the creator that announced
+    /// it, which may move its own block between [`ActsFor::One`] and
+    /// [`ActsFor::Shared`].
+    SetActsFor {
+        /// The block.
+        block: BlockKey,
+        /// Whose work it does now.
+        acts_for: ActsFor,
+    },
+    /// Tie a block to others anew, as when a conversation resumes in another
+    /// terminal. Both links are replaced; one left out is removed.
+    Rebind {
+        /// The block.
+        block: BlockKey,
+        /// The block it now lives and dies with.
+        bound_to: Option<BlockKey>,
+        /// The block it can now be seen running in.
+        runs_in: Option<BlockRef>,
+    },
     /// Close something, undoable for a while.
     Close {
         /// What.
@@ -276,6 +319,22 @@ pub enum Op {
     CloseExpired {
         /// The close.
         close: OperationId,
+    },
+    /// Another host confirmed a close it was owed, or was itself removed.
+    /// Only from the server.
+    OwedSettled {
+        /// The host.
+        host: HostKey,
+        /// The block closed there.
+        block: BlockKey,
+    },
+    /// Replace what a block's creator declared, after it was installed or
+    /// updated. Only from the server.
+    SetFacts {
+        /// The block.
+        block: BlockKey,
+        /// What the creator declares now.
+        facts: Facts,
     },
     /// Stop a run and keep its block.
     StopRun {
@@ -306,17 +365,30 @@ pub enum Op {
         block: BlockKey,
         /// The run.
         run: RunId,
+        /// The creator's registration that started it.
+        generation: CreatorGeneration,
         /// Its process, when there is one.
         proc: Option<ProcIdentity>,
     },
-    /// A run ended. Only from the server or the owning creator.
+    /// A creator that registered again still has a run: one that was
+    /// running, or lost. Only from the server or the owning creator.
+    RunResumed {
+        /// The block.
+        block: BlockKey,
+        /// The run.
+        run: RunId,
+        /// The creator's new registration, which owns the run from now on.
+        generation: CreatorGeneration,
+        /// Its process, when there is one.
+        proc: Option<ProcIdentity>,
+    },
+    /// A run ended, or never started ([`Outcome::ends_in`] says which). Only
+    /// from the server or the owning creator.
     RunEnded {
         /// The block.
         block: BlockKey,
         /// The run.
         run: RunId,
-        /// The state it ended in.
-        state: RunState,
         /// How it ended.
         outcome: Outcome,
     },
