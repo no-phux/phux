@@ -38,5 +38,7 @@ test("the scan reads every way to set it", () => {
   expect(settings("Given { server, line1 }")).toHaveLength(1);
   expect(settings("        line1,")).toHaveLength(1);
   expect(settings("ends && !self.given.line1")).toEqual([]);
-  expect(settings("pub line1: bool,\nline1: false,\n// line1: true\nif given.line1 == true {}")).toEqual([]);
+  expect(
+    settings("pub line1: bool,\nline1: false,\n// line1: true\nif given.line1 == true {}"),
+  ).toEqual([]);
 });

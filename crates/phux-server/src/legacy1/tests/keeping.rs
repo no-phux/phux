@@ -179,3 +179,23 @@ fn everything_is_read_only_so_often() -> Result<(), String> {
     assert!(matches!(differs, Followed::GaveUp(_)), "{differs:?}");
     Ok(())
 }
+
+/// Why debug builds compare everything: a release looks only at what changed.
+#[test]
+fn comparing_everything_finds_what_was_missed_before() -> Result<(), String> {
+    for (compare, finds) in [(Compare::Touched, false), (Compare::All, true)] {
+        let mut server = Server::new();
+        server.commit(create("missed"))?;
+        let op = create("seen");
+        let applied = server.commit(op.clone())?;
+        let step = Step {
+            op: &op,
+            transition: &applied.transition,
+            org: &server.org,
+            now: Stamp(2),
+        };
+        let followed = server.kept.follow(&step, compare);
+        assert_eq!(followed != Followed::InStep, finds, "{followed:?}");
+    }
+    Ok(())
+}
