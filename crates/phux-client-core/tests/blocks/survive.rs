@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use phux_client_core::blocks::Screen;
+use phux_client_core::blocks::{Own, Screen};
 use phux_core::block::{BlockKey, LayoutNode, Share, Side, Stack, TabKey};
 use proptest::prelude::*;
 use proptest::sample::Index;
@@ -38,10 +38,14 @@ impl Press {
         match self.kind {
             0..4 => {
                 let before = client.own.clone();
-                if client.own.focus(view, a) {
+                let popups = view.popups_of(1);
+                if !client.own.focus(view, a) {
+                    assert_eq!(client.own, before);
+                } else if popups.is_empty() || popups.contains(&a) {
                     assert_eq!(client.own.focused(view), Some(a));
                 } else {
-                    assert_eq!(client.own, before);
+                    assert_eq!(under(client).focused(view), Some(a));
+                    assert_eq!(client.own.focused(view), before.focused(view));
                 }
             }
             4 => {
@@ -50,7 +54,7 @@ impl Press {
                 let as_left = as_left.map(|screen| (screen.focus, screen.zoomed));
                 assert_eq!(client.own.show_tab(view, tab), as_left.is_some());
                 if let Some((focus, zoomed)) = as_left {
-                    let screen = client.own.screen(view).unwrap();
+                    let screen = under(client).screen(view).unwrap();
                     assert_eq!((screen.focus, screen.zoomed), (focus, zoomed));
                 }
             }
@@ -73,6 +77,13 @@ impl Press {
     }
 }
 
+/// The same client if nothing floated: what is under its popups.
+fn under(client: &Client) -> Own {
+    let mut own = client.own.clone();
+    own.set_client(None);
+    own
+}
+
 /// The keyboard is with something on screen, and the screen is this session's.
 fn is_seen(client: &Client) -> Option<Screen> {
     let view = client.view();
@@ -80,6 +91,10 @@ fn is_seen(client: &Client) -> Option<Screen> {
     let focused = client.own.focused(view);
     assert_eq!(screen.as_ref().map(|screen| screen.focus), focused);
     let screen = screen?;
+    // No popup of this client is ever out of sight.
+    let popups = view.popups_of(1);
+    assert!(popups.iter().all(|popup| screen.drawn().contains(popup)));
+    assert!(popups.is_empty() || popups.contains(&screen.focus));
     let shown = screen.drawn();
     assert!(shown.contains(&screen.focus), "{screen:?}");
     if screen.zoomed {
@@ -125,7 +140,8 @@ struct Held {
 fn held(client: &Client) -> Held {
     let view = client.view();
     let member = |screen: &Screen| view.drawn_in(screen.focus).unwrap_or(screen.focus);
-    let screen = client.own.screen(view);
+    let own = under(client);
+    let screen = own.screen(view);
     let on_screen = screen.as_ref().map(member);
     let mut held = Held {
         screen,
@@ -136,7 +152,7 @@ fn held(client: &Client) -> Held {
     let blocks = view.blocks().map(|block| block.key);
     held.closing = blocks.filter(|key| view.closing(*key).is_some()).collect();
     for tab in view.tabs() {
-        if let Some(left) = client.own.screen_in(view, tab.key) {
+        if let Some(left) = own.screen_in(view, tab.key) {
             held.tabs
                 .insert(tab.key, (member(&left), left.focus, left.zoomed));
         }
@@ -162,9 +178,14 @@ fn stack_of(layout: &LayoutNode<Stack>, block: BlockKey) -> Option<&[BlockKey]> 
 }
 
 /// What one commit by someone else may do to them.
-fn survived(before: &Held, client: &Client) {
+fn survived(before: &Held, popups: &[BlockKey], client: &Client) {
     let view = client.view();
     let after = held(client);
+    // One that had the keyboard was given a spot, and went there with it.
+    let settled = after.screen.as_ref().map(|screen| screen.focus);
+    if settled.is_some_and(|focus| popups.contains(&focus)) {
+        return;
+    }
     let member = |block: BlockKey| view.drawn_in(block).unwrap_or(block);
     let stays = |block: BlockKey| {
         let seen = [block, member(block)];
@@ -178,8 +199,7 @@ fn survived(before: &Held, client: &Client) {
             let now = now.unwrap();
             assert_eq!(now.focus, focus);
             // One that was in no spot has no zoom to bring.
-            let in_a_spot = screen.tab.is_some() && screen.floating.is_none();
-            assert!(now.zoomed == screen.zoomed || !in_a_spot);
+            assert!(now.zoomed == screen.zoomed || screen.tab.is_none());
             assert_eq!(now.tab, view.tab_of(member(focus)));
         } else if let Some(tab) = screen.tab
             && let Some(now) = now
@@ -189,11 +209,6 @@ fn survived(before: &Held, client: &Client) {
         }
     }
     let on_screen = before.screen.as_ref().and_then(|screen| screen.tab);
-    // It was with a popup, which may have been given a spot in the tab.
-    let floated = before
-        .screen
-        .as_ref()
-        .is_some_and(|screen| screen.floating.is_some());
     for (tab, (spot, focus, zoomed)) in &before.tabs {
         let here = view.tab_of(*spot) == Some(*tab) && stays(*focus) && member(*focus) == *spot;
         // A tab nobody looked at yet starts with what the server puts first.
@@ -203,7 +218,7 @@ fn survived(before: &Held, client: &Client) {
         let joined = after
             .screen
             .as_ref()
-            .is_some_and(|screen| screen.tab == Some(*tab) && (on_screen != Some(*tab) || floated));
+            .is_some_and(|screen| screen.tab == Some(*tab) && on_screen != Some(*tab));
         // Or an undo gave it back to the block that had it.
         let back = looked_at.is_some_and(|(focus, _)| before.closing.contains(&focus));
         if here && !joined && !back && (*zoomed || on_screen == Some(*tab)) {
@@ -243,12 +258,13 @@ proptest! {
                 press.done(&mut client);
             }
             let before = held(&client);
+            let popups = client.view().popups_of(1);
             let _ = deed.done(&mut host);
             if host.model.session(session).is_none() {
                 return Ok(());
             }
             client.listen(&host);
-            survived(&before, &client);
+            survived(&before, &popups, &client);
         }
     }
 

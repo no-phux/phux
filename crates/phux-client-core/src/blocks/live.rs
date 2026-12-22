@@ -25,9 +25,43 @@ pub struct Live {
     pub lease: Option<InputLease>,
     /// Its open questions, in the order they were asked.
     pub asks: Vec<Ask>,
+    /// When it last finished what it was asked, whoever looked. The server
+    /// decides what counts, so that every client says it of the same moment.
+    pub finished: Option<Stamp>,
+    /// What happened in it since this person last looked at it, on any of
+    /// their devices ([`super::Port::showing`]).
+    pub unseen: Option<Unseen>,
+}
+
+/// Something that happened in a block and this person has not seen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unseen {
+    /// What: the strongest of what happened.
+    pub what: Open<Happened>,
+    /// When it did.
+    pub since: Stamp,
+}
+
+/// What can happen in a block while nobody looks, the weakest first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Happened {
+    /// It wrote something.
+    Output,
+    /// It rang.
+    Bell,
+    /// It finished what it was asked.
+    Finished,
 }
 
 impl Live {
+    /// Whether it finished and this person has not looked since.
+    #[must_use]
+    pub fn finished_unseen(&self) -> bool {
+        let what = self.unseen.as_ref().map(|unseen| &unseen.what);
+        what == Some(&Open::Known(Happened::Finished))
+    }
+
     /// Whether it waits for a person: it says so, or a question is open.
     #[must_use]
     pub fn needs_you(&self) -> bool {

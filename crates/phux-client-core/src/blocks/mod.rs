@@ -19,6 +19,9 @@
 //! [`Screen::tile`] turns the shares into rectangles, in cells or pixels.
 //! [`HostView`] is every session of a host, followed by the same [`Mirror`].
 //!
+//! [`Mirror::news`] says what a person should hear about, and
+//! [`Live::unseen`] what they have not looked at yet.
+//!
 //! [`rows`] lists every block, an agent without a terminal like any other,
 //! and [`card`] describes one that this client can't draw.
 //!
@@ -41,6 +44,7 @@ mod host;
 mod list;
 mod live;
 mod mirror;
+mod news;
 mod outcome;
 mod own;
 mod port;
@@ -56,14 +60,15 @@ pub use host::{
 };
 pub use list::{Question, Row, questions, rows};
 pub use live::{
-    Activity, ClientRef, Down, DownWhy, Holder, InputLease, Live, Progress, Size, SizeOwner,
-    SizeUnit, Status,
+    Activity, ClientRef, Down, DownWhy, Happened, Holder, InputLease, Live, Progress, Size,
+    SizeOwner, SizeUnit, Status, Unseen,
 };
 pub use mirror::{Followed, Heard, Mirror};
+pub use news::{News, Notes, Told};
 pub use outcome::{Closing, Done, Made, NotDone, Outcome, Refused};
 pub use own::{Own, Then};
-pub use port::{At, BlockRead, Change, Port, Read, Rules, Torn, Update};
+pub use port::{At, BlockRead, Change, Left, LeftWhy, Port, Read, Rules, Showing, Torn, Update};
 pub use request::{OpenStack, OpenTab, Opening, Request};
 pub use screen::{Screen, Spot};
 pub use tile::{Area, Divider, Measure, Tile, Tiles};
-pub use view::{Beside, SessionView, Step, TakenAlong};
+pub use view::{Beside, MOST_LEFT, SessionView, Step, TakenAlong};

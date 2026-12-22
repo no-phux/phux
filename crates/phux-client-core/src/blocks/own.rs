@@ -3,18 +3,21 @@
 use std::collections::BTreeMap;
 
 use phux_core::OperationId;
-use phux_core::block::{BlockKey, LayoutNode, Side, Stack, TabKey};
+use phux_core::block::{BlockKey, LayoutNode, Side, TabKey};
 use serde::{Deserialize, Serialize};
 
 use super::card::title;
 use super::outcome::Outcome;
+use super::port::Showing;
 use super::screen::{Screen, Spot, nearest};
 use super::view::SessionView;
 
 mod fronts;
+mod now;
 mod wish;
 
 use fronts::Front;
+use now::Now;
 pub use wish::Then;
 use wish::{Moved, Wish};
 
@@ -36,10 +39,17 @@ use wish::{Moved, Wish};
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Own {
-    /// A block in no tab, shown by itself or floating over the tab.
+    /// Which client this is.
+    #[serde(skip)]
+    us: Option<u32>,
+    /// The popup on top, when that is not the newest.
+    #[serde(skip)]
+    raised: Option<BlockKey>,
+    /// The popup that had the keyboard when this last settled.
+    #[serde(skip)]
+    popup: Option<BlockKey>,
+    /// A block in no tab, shown by itself.
     alone: Option<BlockKey>,
-    /// Whether that one floats. It is then on screen only as a popup.
-    floats: bool,
     tab: Option<TabKey>,
     /// Where that tab was in the order, for when it goes.
     index: usize,
@@ -71,25 +81,26 @@ struct InTab {
 /// Most blocks remembered in [`Own::used`].
 const MOST_USED: usize = 256;
 
-/// What the choices come to in a tab as it is now.
-struct Now {
-    tab: TabKey,
-    /// The layout with this client's own dividers.
-    layout: LayoutNode<Stack>,
-    /// The block of the layout with the keyboard.
-    focus: BlockKey,
-    zoomed: bool,
-}
-
 impl Own {
-    /// Nothing chosen yet: the first tab and its first block.
+    /// Nothing chosen yet: the first tab and its first block. `us` is
+    /// [`super::Port::client`], whose popups are drawn here.
     #[must_use]
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(us: Option<u32>) -> Self {
+        Self {
+            us,
+            ..Self::default()
+        }
+    }
+
+    /// This client has another number, after a reconnect, or after it was
+    /// read from where it was written down.
+    pub const fn set_client(&mut self, us: Option<u32>) {
+        self.us = us;
     }
 
     /// Follow the session after it changed.
     pub fn settle(&mut self, view: &SessionView) {
+        self.follow_popup(view);
         self.follow(view);
         if let Some(now) = self.now(view) {
             // Its block went to another tab, and the zoom with it. What was
@@ -111,41 +122,43 @@ impl Own {
             .retain(|host, guest| view.drawn_in(*guest) == Some(*host));
         self.settle_dividers(view);
         self.settle_wish(view);
-        if let Some(focus) = self.focused(view) {
-            self.use_block(focus);
+        if let Some(under) = self.under(view) {
+            self.use_block(under);
         }
+        self.popup = self.popups(view).last().copied();
     }
 
     /// What to draw. `None` when the session has nothing to show.
+    ///
+    /// This client's own popups are always part of it, over whatever else is
+    /// shown, so that no program runs in one that nobody can see.
     #[must_use]
     pub fn screen(&self, view: &SessionView) -> Option<Screen> {
-        let alone = self.is_alone(view);
-        let popup = alone.filter(|block| view.popup_of(*block).is_some());
-        let under = || self.draw(view, &self.now(view)?);
-        if let Some(floating) = popup
-            && let Some(under) = under()
-        {
-            return Some(Screen {
-                floating: Some(floating),
-                focus: floating,
-                ..under
-            });
+        let mut popups = self.popups(view);
+        let under = self.is_alone(view).map(by_itself);
+        let under = under.or_else(|| self.draw(view, &self.now(view)?));
+        // With nothing under it, one is all there is.
+        let mut screen =
+            under.or_else(|| (!popups.is_empty()).then(|| by_itself(popups.remove(0))))?;
+        screen.focus = popups.last().copied().unwrap_or(screen.focus);
+        screen.floating = popups;
+        Some(screen)
+    }
+
+    /// What to tell the server about it ([`super::Port::showing`]). `seen`:
+    /// whether a person can see this client now, and it is not in the
+    /// background.
+    #[must_use]
+    pub fn showing(&self, view: &SessionView, seen: bool) -> Showing {
+        let screen = self.screen(view);
+        let visible = screen.as_ref().filter(|_| seen).map(Screen::drawn);
+        Showing {
+            session: view.session().key,
+            tab: screen.as_ref().and_then(|screen| screen.tab),
+            block: screen.as_ref().map(|screen| screen.focus),
+            zoomed: screen.is_some_and(|screen| screen.zoomed),
+            visible: visible.unwrap_or_default(),
         }
-        let Some(block) = alone else {
-            return under();
-        };
-        Some(Screen {
-            tab: None,
-            layout: LayoutNode::Leaf(Spot {
-                drawn: block,
-                member: block,
-                strip: vec![block],
-                guests: Vec::new(),
-            }),
-            floating: None,
-            focus: block,
-            zoomed: false,
-        })
     }
 
     /// Any tab as it would come up here, for a preview, a swipe, or to size
@@ -155,25 +168,29 @@ impl Own {
         self.draw(view, &self.now_in(view, tab)?)
     }
 
-    /// The block that gets what is typed.
+    /// The block that gets what is typed: this client's topmost popup, else
+    /// the one it shows.
     #[must_use]
     pub fn focused(&self, view: &SessionView) -> Option<BlockKey> {
-        let alone = self.is_alone(view);
-        alone.or_else(|| Some(self.drawn(view, self.now(view)?.focus)))
+        let popup = self.popups(view).last().copied();
+        popup.or_else(|| self.under(view))
     }
 
     /// Show a block and give it the keyboard: its tab, in front of its
     /// stack, and no longer behind another that is zoomed. One that is shown
-    /// with another is drawn in that one's spot, a popup floats, and any
-    /// other in no tab is shown by itself. False when it is not here or is
-    /// closing; [`Self::focus_when_here`] waits for it.
+    /// with another is drawn in that one's spot, and any other in no tab is
+    /// shown by itself. False when it is not here or is closing;
+    /// [`Self::focus_when_here`] waits for it.
+    ///
+    /// While this client has a popup, that keeps the keyboard and this
+    /// changes what is under it. Of several popups it raises one.
     pub fn focus(&mut self, view: &SessionView, block: BlockKey) -> bool {
         self.wish = None;
         self.go(view, block)
     }
 
-    /// Show a tab as it was left. False when it is not here or all of it is
-    /// closing.
+    /// Show a tab as it was left, under a popup if there is one. False when
+    /// it is not here or all of it is closing.
     pub fn show_tab(&mut self, view: &SessionView, tab: TabKey) -> bool {
         self.wish = None;
         let Some(now) = self.now_in(view, tab) else {
@@ -189,6 +206,10 @@ impl Own {
     /// program is resized by it unless this client owns the block's size.
     /// False when no spot of a tab has the keyboard.
     pub fn zoom(&mut self, view: &SessionView, on: bool) -> bool {
+        self.popups(view).is_empty() && self.zoom_under(view, on)
+    }
+
+    fn zoom_under(&mut self, view: &SessionView, on: bool) -> bool {
         if self.is_alone(view).is_some() {
             return false;
         }
@@ -207,7 +228,7 @@ impl Own {
     /// [`SessionView::beside`], which gives everyone the same answer.
     #[must_use]
     pub fn look(&self, view: &SessionView, side: Side) -> Option<BlockKey> {
-        if self.is_alone(view).is_some() {
+        if self.is_alone(view).is_some() || !self.popups(view).is_empty() {
             return None;
         }
         let now = self.now(view)?;
@@ -218,7 +239,7 @@ impl Own {
     /// The block that had the keyboard before this one and can have it again.
     #[must_use]
     pub fn last_block(&self, view: &SessionView) -> Option<BlockKey> {
-        let focused = self.focused(view);
+        let focused = self.under(view);
         let mut used = self.used.iter().rev().copied();
         used.find(|block| {
             let here = view.block(*block).is_some() || view.tab_of(*block).is_some();
@@ -260,13 +281,16 @@ impl Own {
         if view.closing(block).is_some() {
             return false;
         }
+        if self.is_our_popup(view, block) {
+            self.raised = Some(block);
+            return true;
+        }
         let host = view.drawn_in(block);
         let member = host.unwrap_or(block);
         let Some(tab) = view.tab_of(member) else {
             let here = view.block(block).is_some();
             if here {
                 self.alone = Some(block);
-                self.floats = view.popup_of(block).is_some();
                 self.use_block(block);
             }
             return here;
@@ -295,6 +319,34 @@ impl Own {
         true
     }
 
+    /// This client's popups, the topmost last.
+    fn popups(&self, view: &SessionView) -> Vec<BlockKey> {
+        let mut popups = self.us.map_or_else(Vec::new, |us| view.popups_of(us));
+        if let Some(raised) = popups.iter().position(|popup| Some(*popup) == self.raised) {
+            popups[raised..].rotate_left(1);
+        }
+        popups
+    }
+
+    fn is_our_popup(&self, view: &SessionView, block: BlockKey) -> bool {
+        self.us.is_some() && view.popup_of(block) == self.us
+    }
+
+    /// The block with the keyboard under any popup.
+    fn under(&self, view: &SessionView) -> Option<BlockKey> {
+        let alone = self.is_alone(view);
+        alone.or_else(|| Some(self.drawn(view, self.now(view)?.focus)))
+    }
+
+    /// Go along with the popup that had the keyboard, when it was given a
+    /// spot.
+    fn follow_popup(&mut self, view: &SessionView) {
+        let had = self.popup.take();
+        if let Some(had) = had.filter(|had| tab_with(view, *had).is_some()) {
+            self.go(view, had);
+        }
+    }
+
     /// Go along with the block that had the keyboard, into a spot of its own
     /// or another's, but not off the screen.
     fn follow(&mut self, view: &SessionView) {
@@ -302,7 +354,7 @@ impl Own {
         self.alone = self.is_alone(view);
         let last = self.used.last().copied().filter(|last| {
             let seen = tab_with(view, *last).is_some() && view.closing(*last).is_none();
-            seen && self.focused(view) != Some(*last)
+            seen && self.under(view) != Some(*last)
         });
         let Some(last) = last else {
             return;
@@ -312,7 +364,7 @@ impl Own {
         let kept = kept.and_then(|tab| self.tabs.get_mut(&tab));
         let zoomed = kept.is_some_and(|kept| std::mem::take(&mut kept.zoomed));
         if self.go(view, last) && !was_alone {
-            self.zoom(view, zoomed);
+            self.zoom_under(view, zoomed);
         }
     }
 
@@ -338,8 +390,8 @@ impl Own {
     fn is_alone(&self, view: &SessionView) -> Option<BlockKey> {
         self.alone.filter(|block| {
             let loose = view.block(*block).is_some() && tab_with(view, *block).is_none();
-            let hidden = self.floats && view.popup_of(*block).is_none();
-            loose && !hidden && view.closing(*block).is_none()
+            let popup = self.is_our_popup(view, *block);
+            loose && !popup && view.closing(*block).is_none()
         })
     }
 
@@ -349,94 +401,6 @@ impl Own {
             view.drawn_in(*guest) == Some(member) && view.closing(*guest).is_none()
         });
         guest.unwrap_or(member)
-    }
-
-    /// What is on screen: the chosen tab, or where its block went.
-    fn now(&self, view: &SessionView) -> Option<Now> {
-        let chosen = self.tab.and_then(|tab| Some((tab, self.tabs.get(&tab)?)));
-        // Nobody types into a tab that is under a block shown by itself.
-        if let Some((tab, own)) = chosen.filter(|_| self.is_alone(view).is_none())
-            && let Some(went) = view.tab_of(own.focus)
-            && went != tab
-            && let Some(now) = self.now_in(view, went)
-            && now.layout.holds(own.focus)
-        {
-            let (focus, zoomed) = (own.focus, own.zoomed);
-            return Some(Now {
-                focus,
-                zoomed,
-                ..now
-            });
-        }
-        let kept = self.tab.and_then(|tab| self.now_in(view, tab));
-        kept.or_else(|| {
-            let mut used = self.used.iter().rev();
-            used.find_map(|block| self.now_in(view, tab_with(view, *block)?))
-        })
-        .or_else(|| {
-            let order = &view.session().tabs;
-            let (left, right) = order.split_at(self.index.min(order.len()));
-            let mut near = right.iter().chain(left.iter().rev());
-            near.find_map(|tab| self.now_in(view, *tab))
-        })
-    }
-
-    /// The same for one tab.
-    fn now_in(&self, view: &SessionView, tab: TabKey) -> Option<Now> {
-        let mut layout = view.drawn(tab)?;
-        for divider in &self.dividers {
-            // One whose blocks are not both here is about another tab.
-            let _ = layout.set_divider(divider.a, divider.b, divider.share);
-        }
-        let own = self.tabs.get(&tab);
-        let same = own.filter(|own| layout.holds(own.focus));
-        // Whatever it shared its spot with takes over the spot.
-        let mates = own.and_then(|own| self.fronts.get(&own.focus));
-        let mate = mates.and_then(|front| {
-            let mut leaves = layout.leaves().into_iter();
-            leaves.find(|stack| front.behind.iter().any(|mate| stack.holds(*mate)))
-        });
-        let focus = same
-            .map(|own| own.focus)
-            .or_else(|| mate.map(|stack| self.in_front(stack, None)))
-            .or_else(|| {
-                let used = self.used.iter().rev();
-                let mut members = used.map(|block| view.drawn_in(*block).unwrap_or(*block));
-                members.find(|member| layout.holds(*member))
-            })
-            .or_else(|| {
-                let first = layout.leaves().first().copied()?;
-                Some(self.in_front(first, None))
-            })?;
-        let zoomed = own.is_some_and(|own| own.zoomed) && (same.is_some() || mate.is_some());
-        Some(Now {
-            tab,
-            layout,
-            focus,
-            zoomed,
-        })
-    }
-
-    fn draw(&self, view: &SessionView, now: &Now) -> Option<Screen> {
-        let mut spots = |stack: &Stack| {
-            let seen = !now.zoomed || stack.holds(now.focus);
-            seen.then(|| {
-                let member = self.in_front(stack, Some(now.focus));
-                Spot {
-                    drawn: self.drawn(view, member),
-                    member,
-                    strip: stack.blocks().to_vec(),
-                    guests: view.guests_of(member),
-                }
-            })
-        };
-        Some(Screen {
-            tab: Some(now.tab),
-            layout: now.layout.filter_map(&mut spots)?,
-            floating: None,
-            focus: self.drawn(view, now.focus),
-            zoomed: now.zoomed,
-        })
     }
 
     /// Remember a tab as it is now, on screen.
@@ -456,6 +420,22 @@ impl Own {
         self.used.push(block);
         let extra = self.used.len().saturating_sub(MOST_USED);
         self.used.drain(..extra);
+    }
+}
+
+/// A block that is all there is on screen.
+fn by_itself(block: BlockKey) -> Screen {
+    Screen {
+        tab: None,
+        layout: LayoutNode::Leaf(Spot {
+            drawn: block,
+            member: block,
+            strip: vec![block],
+            guests: Vec::new(),
+        }),
+        floating: Vec::new(),
+        focus: block,
+        zoomed: false,
     }
 }
 

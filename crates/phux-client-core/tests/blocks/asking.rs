@@ -84,6 +84,32 @@ fn a_person_who_went_elsewhere_is_not_called_back() {
 }
 
 #[test]
+fn a_new_tab_comes_up_with_the_block_in_front() {
+    let (mut host, session, left) = Host::with_shell();
+    let mut client = Client::new(&host, session);
+    let stack = |front| {
+        LayoutNode::Leaf(OpenStack {
+            blocks: vec![shell(), shell()],
+            front,
+        })
+    };
+    let tab = OpenTab {
+        name: None,
+        locked: false,
+        layout: LayoutNode::split(Axis::Row, Share::HALF, stack(1), stack(0)),
+    };
+    let request = Request::open_tab(session, None, &tab);
+    then(&mut host, &mut client, &request, Then::Focus, false);
+    let made = &host.outcomes[0].result.as_ref().unwrap().blocks;
+    assert_eq!(client.focused(), Some(made[1].block));
+    // One that joins a stack is itself what was asked for.
+    let request = Request::open(&shell(), crate::host::with(left), None);
+    then(&mut host, &mut client, &request, Then::Focus, true);
+    let made = host.outcomes[1].result.as_ref().unwrap().blocks[0].block;
+    assert_eq!(client.focused(), Some(made));
+}
+
+#[test]
 fn what_another_request_made_does_not_get_the_keyboard() {
     let (mut host, session, left) = Host::with_shell();
     let mut client = Client::new(&host, session);
@@ -370,11 +396,13 @@ fn what_a_client_chose_comes_back_after_a_restart() {
     client.own.zoom(client.mirror.view().unwrap(), true);
     client.focus(other);
     let text = serde_json::to_string(&client.own).unwrap();
-    let back: Own = serde_json::from_str(&text).unwrap();
+    let mut back: Own = serde_json::from_str(&text).unwrap();
+    // A number is only good while connected.
+    back.set_client(Some(1));
     assert_eq!(back, client.own);
     let there = back.screen_in(client.view(), host.tab(left)).unwrap();
     assert_eq!((there.focus, there.zoomed), (right, true));
     // One written by an older build lacks what came later.
     let bare: Own = serde_json::from_str("{}").unwrap();
-    assert_eq!(bare, Own::new());
+    assert_eq!(bare, Own::new(None));
 }

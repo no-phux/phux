@@ -9,6 +9,10 @@ use super::view::SessionView;
 
 /// One block in a list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts, each its own mark in a list"
+)]
 pub struct Row {
     /// The block.
     pub block: BlockKey,
@@ -26,6 +30,12 @@ pub struct Row {
     /// Whether it can be told things and can ask. A list of agents is the
     /// rows with this, whoever made them.
     pub converses: bool,
+    /// Whether it finished what it was asked and this person has not looked
+    /// since, on any device.
+    pub finished_unseen: bool,
+    /// The client it floats over ([`super::Port::client`]), if it is a popup.
+    /// It is on screen there, so there is nothing to reopen.
+    pub popup_of: Option<u32>,
 }
 
 /// Every block that is not closing: those in tabs, in the order of the tabs
@@ -34,6 +44,7 @@ pub struct Row {
 /// Whatever made a block and whatever it runs in, it has a row here.
 #[must_use]
 pub fn rows(view: &SessionView) -> Vec<Row> {
+    let finished = |key| view.live_of(key).is_some_and(super::Live::finished_unseen);
     let needs_you = |key| view.live_of(key).is_some_and(super::Live::needs_you);
     let mut out = Vec::new();
     let mut listed = BTreeSet::new();
@@ -48,6 +59,8 @@ pub fn rows(view: &SessionView) -> Vec<Row> {
                     behind: stack.default_front() != block,
                     seen_in: None,
                     needs_you: needs_you(block),
+                    finished_unseen: finished(block),
+                    popup_of: None,
                     converses: view.block(block).is_some_and(|b| b.facts.converses),
                 });
             }
@@ -61,6 +74,8 @@ pub fn rows(view: &SessionView) -> Vec<Row> {
                 behind: false,
                 seen_in: view.position(block.key).map(|(_, spot)| spot),
                 needs_you: needs_you(block.key),
+                finished_unseen: finished(block.key),
+                popup_of: view.popup_of(block.key),
                 converses: block.facts.converses,
             });
         }

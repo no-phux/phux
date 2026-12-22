@@ -53,7 +53,7 @@ fn measure(blocks: usize, rounds: u64) -> [(&'static str, Duration); 4] {
     let keys: Vec<_> = read.blocks.iter().map(|row| row.block.clone()).collect();
     for _ in 0..5 {
         let mut view = SessionView::new(read.clone());
-        let mut own = Own::new();
+        let mut own = Own::new(Some(1));
         own.settle(&view);
         let server = view.server();
         let mut time = |which: usize, run: &mut dyn FnMut(u64, &mut SessionView, &mut Own)| {

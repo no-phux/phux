@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 
+use super::news::{News, Told};
 use super::view::{SessionView, Step};
 
 /// Most updates kept while waiting for a read. The oldest go first: if the
@@ -15,18 +16,25 @@ pub trait Followed: Sized {
     type Read;
     /// What changed at once.
     type Update;
+    /// What is worth telling a person about the changes.
+    type Notes: Default + Clone + std::fmt::Debug;
 
     /// It, as it was read.
     fn from_read(read: Self::Read) -> Self;
 
     /// Take in what changed, all of it or nothing.
-    fn take(&mut self, update: Self::Update) -> Step;
+    fn take(&mut self, update: Self::Update, notes: &mut Self::Notes) -> Step;
+
+    /// Note what is new here since `old`, which a whole read took the place
+    /// of. `None`: this is the first.
+    fn note_since(&self, old: Option<&Self>, notes: &mut Self::Notes);
 
     /// Whether a read of the same server process is older than this.
     fn is_ahead_of(&self, read: &Self::Read) -> bool;
 }
 
-/// A [`SessionView`], or a [`super::HostView`], that is read again when an update was missed.
+/// A [`SessionView`], or a [`super::HostView`], that is read again when an
+/// update was missed.
 ///
 /// Subscribe before the first read. Updates that arrive while a read is on
 /// its way are kept and follow it, and what is shown stays until then.
@@ -37,6 +45,7 @@ pub struct Mirror<V: Followed = SessionView> {
     held: VecDeque<V::Update>,
     current: bool,
     gone: bool,
+    notes: V::Notes,
 }
 
 /// What to do after telling a [`Mirror`] something.
@@ -62,12 +71,13 @@ impl<V: Followed> Default for Mirror<V> {
 impl<V: Followed> Mirror<V> {
     /// Nothing yet: ask for it.
     #[must_use]
-    pub const fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             view: None,
             held: VecDeque::new(),
             current: false,
             gone: false,
+            notes: V::Notes::default(),
         }
     }
 
@@ -127,8 +137,10 @@ impl<V: Followed> Mirror<V> {
         }
         let mut view = V::from_read(read);
         self.current = true;
+        // What was held is part of what is new since the old picture.
+        let mut unused = V::Notes::default();
         while let Some(update) = self.held.pop_front() {
-            match view.take(update) {
+            match view.take(update, &mut unused) {
                 Step::Done | Step::Old => {}
                 // The next read includes it.
                 Step::ReadAgain => {
@@ -141,6 +153,7 @@ impl<V: Followed> Mirror<V> {
                 }
             }
         }
+        view.note_since(self.view.as_ref(), &mut self.notes);
         self.view = Some(view);
         match (self.gone, self.current) {
             (true, _) => Heard::Gone,
@@ -161,7 +174,7 @@ impl<V: Followed> Mirror<V> {
             self.held.push_back(update);
             return Heard::Same;
         };
-        match view.take(update) {
+        match view.take(update, &mut self.notes) {
             Step::Done => Heard::Changed,
             Step::Old => Heard::Same,
             Step::ReadAgain => {
@@ -173,5 +186,14 @@ impl<V: Followed> Mirror<V> {
                 Heard::Gone
             }
         }
+    }
+}
+
+impl Mirror<SessionView> {
+    /// What happened since the last call that a person should hear about,
+    /// also when it was only found by reading again. Share one [`Told`]
+    /// between all sessions of a host.
+    pub fn news(&mut self, told: &mut Told) -> Vec<News> {
+        told.hear(&mut self.notes)
     }
 }

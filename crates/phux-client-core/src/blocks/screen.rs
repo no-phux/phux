@@ -11,9 +11,10 @@ pub struct Screen {
     /// Its spots. A zoomed one, or a block shown by itself, is the only one.
     /// [`Self::tile`] says where each goes.
     pub layout: LayoutNode<Spot>,
-    /// A popup to draw over them.
-    pub floating: Option<BlockKey>,
-    /// The block that gets what is typed: the floating one, else one that is
+    /// This client's popups to draw over them, the topmost last. They are
+    /// here for as long as they exist; close or hide one with a request.
+    pub floating: Vec<BlockKey>,
+    /// The block that gets what is typed: the topmost popup, else one that is
     /// drawn in a spot above.
     pub focus: BlockKey,
     /// Whether one spot fills the tab, whatever else the tab holds.
@@ -37,11 +38,12 @@ pub struct Spot {
 }
 
 impl Screen {
-    /// Every block that is drawn, the floating one last.
+    /// Every block that is drawn, the popups last.
     #[must_use]
     pub fn drawn(&self) -> Vec<BlockKey> {
         let spots = self.layout.leaves().into_iter();
-        spots.map(|spot| spot.drawn).chain(self.floating).collect()
+        let floating = self.floating.iter().copied();
+        spots.map(|spot| spot.drawn).chain(floating).collect()
     }
 }
 

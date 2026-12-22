@@ -1,6 +1,6 @@
 //! Blocks drawn in another's spot or over the tab, and what was used before.
 
-use phux_client_core::blocks::Request;
+use phux_client_core::blocks::{Request, Then, rows};
 use phux_core::block::{CloseTarget, PlaceAt, Share, Side, Why};
 
 use crate::cards::says;
@@ -104,54 +104,177 @@ fn a_block_that_was_shown_by_itself_leaves_the_zoom_under_it() {
     assert!(under.zoomed);
 }
 
-#[test]
-fn a_popup_floats_over_the_tab() {
-    let (mut host, session, left) = Host::with_shell();
-    let right = host.open(SHELL, at(left, Side::Right));
-    let mut client = Client::new(&host, session);
-    client.focus(right);
-    let popup = |client: &str| PlaceAt::Detached {
+fn popup(session: phux_core::SessionKey, client: &str) -> PlaceAt {
+    PlaceAt::Detached {
         session,
         why: Why::Popup {
             client: client.to_owned(),
         },
-    };
-    let ours = host.open(SHELL, popup("1"));
-    let theirs = host.open(SHELL, popup("22"));
+    }
+}
+
+#[test]
+fn a_popup_of_this_client_is_there_for_as_long_as_it_exists() {
+    let (mut host, session, left) = Host::with_shell();
+    let right = host.open(SHELL, at(left, Side::Right));
+    let other = host.open(SHELL, new_tab(session));
+    let mut client = Client::new(&host, session);
+    client.focus(right);
+    let ours = host.open(SHELL, popup(session, "1"));
+    let theirs = host.open(SHELL, popup(session, "22"));
     client.listen(&host);
-    // It is over nothing until this client says so.
-    assert_eq!(client.screen().floating, None);
-    assert_eq!(client.view().popup_of(ours), Some(1));
-    assert_eq!(client.view().popup_of(theirs), Some(22));
-    assert_eq!(client.view().popup_of(left), None);
-    client.focus(ours);
+    // Nobody has to ask for it, and another's is not shown here.
     let screen = client.screen();
-    assert_eq!((screen.floating, screen.focus), (Some(ours), ours));
-    assert_eq!(screen.tab, Some(host.tab(left)));
+    assert_eq!((screen.floating.clone(), screen.focus), (vec![ours], ours));
     assert_eq!(screen.drawn(), [left, right, ours]);
     assert_eq!(client.focused(), Some(ours));
+    // Whatever is called up goes under it.
+    client.focus(left);
+    assert_eq!(client.focused(), Some(ours));
+    let view = client.mirror.view().unwrap();
+    assert!(client.own.show_tab(view, host.tab(other)));
+    let view = client.mirror.view().unwrap();
+    client.own.focus_when_here(view, right);
+    let screen = client.screen();
+    assert_eq!((screen.tab, screen.focus), (Some(host.tab(right)), ours));
+    assert_eq!(client.own.look(client.view(), Side::Left), None);
+    let view = client.mirror.view().unwrap();
+    assert!(!client.own.zoom(view, true));
     // Any tab for itself has nothing over it.
     let tab = client.own.screen_in(client.view(), host.tab(left)).unwrap();
-    assert_eq!((tab.floating, tab.focus), (None, right));
-    // Taken off screen, it does not come back as a whole screen of its own.
+    assert_eq!((tab.floating, tab.focus), (vec![], right));
+    // Lists say whose it is.
+    let marked: Vec<_> = rows(client.view())
+        .iter()
+        .filter_map(|row| Some((row.block, row.popup_of?)))
+        .collect();
+    assert_eq!(marked, [(ours, 1), (theirs, 22)]);
+    // It goes when that is asked for, and what is under it is there.
     host.does(Request::hide(ours, session));
     client.listen(&host);
-    assert_eq!(client.screen().focus, right);
-    host.does(Request::place(ours, popup("1")));
+    let screen = client.screen();
+    assert_eq!((screen.floating, screen.focus), (vec![], right));
+    host.does(Request::place(ours, popup(session, "1")));
     client.listen(&host);
-    client.focus(ours);
-    host.does(Request::close(CloseTarget::Block(ours), 0));
+    assert_eq!(client.focused(), Some(ours));
+    host.does(Request::close(CloseTarget::Block(ours), 5000));
+    client.listen(&host);
+    assert_eq!(client.focused(), Some(right));
+    host.does(Request::undo_close(None));
+    client.listen(&host);
+    assert_eq!(client.focused(), Some(ours));
+}
+
+#[test]
+fn a_popup_asked_for_comes_up_though_the_person_went_elsewhere() {
+    let (mut host, session, left) = Host::with_shell();
+    let right = host.open(SHELL, at(left, Side::Right));
+    let mut client = Client::new(&host, session);
+    let open = Request::open(&crate::host::shell(), popup(session, "1"), None);
+    let operation = host.app_asks(&open);
+    client.own.asked(operation, Then::Focus);
+    client.focus(right);
+    client.listen(&host);
+    let outcome = host.outcomes[0].clone();
+    client.own.answered(client.mirror.view().unwrap(), &outcome);
+    let made = outcome.result.unwrap().blocks[0].block;
+    let screen = client.screen();
+    assert_eq!((screen.floating, screen.focus), (vec![made], made));
+}
+
+#[test]
+fn the_newest_popup_is_on_top_until_another_is_raised() {
+    let (mut host, session, shell) = Host::with_shell();
+    let first = host.open(SHELL, popup(session, "1"));
+    let second = host.open(SHELL, popup(session, "1"));
+    let third = host.open(SHELL, popup(session, "1"));
+    let mut client = Client::new(&host, session);
+    assert_eq!(client.screen().floating, [first, second, third]);
+    client.focus(first);
+    assert_eq!(client.screen().floating, [second, third, first]);
+    assert_eq!(client.focused(), Some(first));
+    // With no tab under them, one is all there is, and the rest is over it.
+    host.does(Request::close(CloseTarget::Block(shell), 0));
     client.listen(&host);
     let screen = client.screen();
-    assert_eq!((screen.floating, screen.focus), (None, right));
-    // With no tab under it, it is all there is.
-    for block in [left, right] {
-        host.does(Request::close(CloseTarget::Block(block), 0));
-    }
+    assert_eq!(screen.tab, None);
+    assert_eq!(screen.drawn().len(), 3);
+    assert!(screen.drawn().contains(&screen.focus));
+    assert_eq!(screen.focus, first);
+}
+
+#[test]
+fn a_block_shown_by_itself_that_becomes_a_popup_is_drawn_once() {
+    let (mut host, session, shell) = Host::with_shell();
+    let loose = host.open(SHELL, nowhere(session));
+    let mut client = Client::new(&host, session);
+    client.focus(loose);
+    assert_eq!(client.screen().drawn(), [loose]);
+    host.does(Request::place(loose, popup(session, "1")));
     client.listen(&host);
-    client.focus(theirs);
+    assert_eq!(client.screen().drawn(), [shell, loose]);
+    assert_eq!(client.focused(), Some(loose));
+    // The oldest is the one with the lowest number, whatever its key.
+    let second = host.open(SHELL, popup(session, "1"));
+    let mut read = host.read(session).unwrap();
+    let row = read.blocks.iter_mut().find(|row| row.block.key == second);
+    row.unwrap().block.alias = phux_core::block::Alias(0);
+    let view = phux_client_core::blocks::SessionView::new(read);
+    assert_eq!(view.popups_of(1), [second, loose]);
+}
+
+#[test]
+fn a_popup_that_gets_a_spot_keeps_the_keyboard() {
+    let (mut host, session, _) = Host::with_shell();
+    let other = host.open(SHELL, new_tab(session));
+    let ours = host.open(SHELL, popup(session, "1"));
+    let mut client = Client::new(&host, session);
+    host.does(Request::place(ours, at(other, Side::Right)));
+    client.listen(&host);
     let screen = client.screen();
-    assert_eq!((screen.tab, screen.drawn()), (None, vec![theirs]));
+    assert_eq!((screen.tab, screen.focus), (Some(host.tab(other)), ours));
+    assert!(client.own.last_block(client.view()).is_some());
+}
+
+#[test]
+fn a_client_with_a_new_number_has_new_popups() {
+    let (mut host, session, shell) = Host::with_shell();
+    let old = host.open(SHELL, popup(session, "1"));
+    let new = host.open(SHELL, popup(session, "7"));
+    let mut client = Client::new(&host, session);
+    assert_eq!(client.focused(), Some(old));
+    client.own.set_client(Some(7));
+    client.settle();
+    assert_eq!(client.focused(), Some(new));
+    client.own.set_client(None);
+    client.settle();
+    assert_eq!(client.focused(), Some(shell));
+}
+
+#[test]
+fn what_a_client_shows_is_told_with_everything_that_is_drawn() {
+    let (mut host, session, left) = Host::with_shell();
+    let right = host.open(SHELL, at(left, Side::Right));
+    host.open(SHELL, with(right));
+    let mut client = Client::new(&host, session);
+    let showing = |client: &Client, seen| client.own.showing(client.view(), seen);
+    let tab = Some(host.tab(left));
+    let first = showing(&client, true);
+    assert_eq!(
+        (first.session, first.tab, first.block),
+        (session, tab, Some(left))
+    );
+    assert_eq!((first.visible, first.zoomed), (vec![left, right], false));
+    client.own.zoom(client.mirror.view().unwrap(), true);
+    let zoomed = showing(&client, true);
+    assert_eq!((zoomed.visible, zoomed.zoomed), (vec![left], true));
+    let ours = host.open(SHELL, popup(session, "1"));
+    client.listen(&host);
+    let over = showing(&client, true);
+    assert_eq!((over.block, over.visible), (Some(ours), vec![left, ours]));
+    // In the background nobody sees any of it.
+    let away = showing(&client, false);
+    assert_eq!((away.tab, away.visible), (tab, vec![]));
 }
 
 #[test]
