@@ -1,4 +1,5 @@
 Converted from the phux server on this Mac, 22 December 2026, 19:40.
+Nothing in your 1.x files was changed. They are in "/Users/you/.local/state/phux/org".
 Every @number below is the one it has now.
 
                    before    now

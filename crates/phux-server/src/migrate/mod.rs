@@ -24,7 +24,7 @@ mod tests;
 pub use convert::{Converted, LAUNCH, ROW, Standing, convert};
 pub use external::conversation_id;
 pub use names::{BlockAt, SessionAt, TabAt, Text};
-pub use old::{Live, Old};
+pub use old::{Live, Old, Source};
 pub use report::{Counts, NotHere, Note, Part, Report};
 
 /// Why nothing was converted.

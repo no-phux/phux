@@ -63,6 +63,27 @@ pub struct BlockAt {
     pub tab: Option<TabAt>,
 }
 
+/// Text from a store with everything written out that could move the cursor,
+/// start a line or turn the text around. A long one is cut.
+pub(super) struct Shown<'a>(pub(super) &'a str);
+
+/// How much of a text is shown. No program anyone knows is called more.
+const SHOWN: usize = 80;
+
+impl fmt::Display for Shown<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use fmt::Write as _;
+        for c in self.0.chars().take(SHOWN) {
+            match c {
+                '"' | '\'' | '\\' => f.write_char(c)?,
+                c => write!(f, "{}", c.escape_debug())?,
+            }
+        }
+        let is_cut = self.0.chars().nth(SHOWN).is_some();
+        f.write_str(if is_cut { "…" } else { "" })
+    }
+}
+
 /// A name as it is typed: quoted only when it has to be.
 struct Typed<'a>(&'a str);
 
@@ -104,7 +125,7 @@ impl BlockAt {
             if let Some(name) = &self.name {
                 write!(f, " {name:?}")?;
             }
-            write!(f, " ({})", self.what)
+            write!(f, " ({})", Shown(&self.what))
         })
     }
 }

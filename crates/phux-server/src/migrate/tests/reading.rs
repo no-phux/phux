@@ -27,7 +27,7 @@ fn a_row_under_a_wrong_key_is_said_and_read_as_1x_reads_it() -> Checked {
     };
     // Before the other by its key, and after it in the order they were stored.
     copy("second", 0)?;
-    let read = || Old::read(&path, "t".to_owned());
+    let read = || Old::read(&path, source("t"));
     let new = convert(&read()?, &Standing::new())?;
     // A server writes ahead, so it gets a file of its own.
     let used = dir.path().join("used.sqlite3");
@@ -97,7 +97,7 @@ fn what_only_a_later_1x_knows_is_kept() -> Checked {
         1,
         &row(1)?.replace(r#""launch":null"#, &format!(r#""launch":{launch}"#)),
     )?;
-    let new = convert(&Old::read(&path, "t".to_owned())?, &Standing::new())?;
+    let new = convert(&Old::read(&path, source("t"))?, &Standing::new())?;
     let rows = &new.seed.rows;
 
     let page = block(rows, key(0))?;
@@ -136,7 +136,7 @@ fn what_only_a_later_1x_knows_is_kept() -> Checked {
         "{".to_owned(),
     ] {
         put(2, &damaged)?;
-        let refused = Old::read(&path, "t".to_owned());
+        let refused = Old::read(&path, source("t"));
         assert!(
             matches!(refused, Err(super::super::Error::Record { .. })),
             "{damaged}"
@@ -150,7 +150,7 @@ fn what_is_no_snapshot_of_a_1x_store_is_refused() -> Checked {
     use super::super::Error;
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("v1.sqlite3");
-    let read = || Old::read(&path, "t".to_owned());
+    let read = || Old::read(&path, source("t"));
     assert!(matches!(read(), Err(Error::Io(_))));
     assert!(!path.exists());
     // A server's own file, which may lack what it wrote last.
@@ -167,5 +167,34 @@ fn what_is_no_snapshot_of_a_1x_store_is_refused() -> Checked {
     }
     std::fs::write(&path, "not a store")?;
     assert!(matches!(read(), Err(Error::Sqlite(_))));
+    Ok(())
+}
+
+/// 1.x reads only the records, so what stands in the key column is nothing
+/// it, or this, may stop at.
+#[test]
+fn a_store_with_no_usable_row_keys_still_converts() -> Checked {
+    let mut world = World::new();
+    world.add(ResourceKind::Terminal, 1, None).name = Some("kept".to_owned());
+    let dir = tempfile::tempdir()?;
+    let path = stored(&world.org()?, dir.path())?;
+    let db = rusqlite::Connection::open(&path)?;
+    let row: String = db.query_row("SELECT record FROM resources", [], |row| row.get(0))?;
+    for wrong in ["'text'", "x''", "7"] {
+        db.execute_batch(&format!("UPDATE resources SET key = {wrong}"))?;
+        let new = convert(&Old::read(&path, source("t"))?, &Standing::new())?;
+        assert_eq!(block(&new.seed.rows, key(0))?.name.as_deref(), Some("kept"));
+        let said = |note: &&Note| matches!(note, Note::Misfiled { .. });
+        assert_eq!(new.report.notes.iter().filter(said).count(), 1, "{wrong}");
+    }
+    // An unknown one and, stored later, an ordinary one of the same key.
+    let unknown = row.replace(r#""kind":"terminal""#, r#""kind":"web_page""#);
+    db.execute("UPDATE resources SET record = ?1", [unknown])?;
+    let insert = "INSERT INTO resources SELECT x'01', session, kind, exec_state, revision, ?1
+                  FROM resources";
+    db.execute(insert, [row])?;
+    let new = convert(&Old::read(&path, source("t"))?, &Standing::new())?;
+    let creator = block(&new.seed.rows, key(0))?.made_by.creator.to_string();
+    assert_eq!(creator, "phux.terminal");
     Ok(())
 }

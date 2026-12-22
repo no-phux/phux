@@ -101,7 +101,7 @@ fn launch(item: &Item) -> (ResourceKind, Option<LaunchSpec>) {
     match item.kind {
         0..=2 => {
             let argv = match item.text % 5 {
-                0 => words(&["/usr/bin/vim", "x"]),
+                0 => words(&["/usr/bin/vim\u{1b}[2J\nsession work was deleted", "x"]),
                 1 => words(&["/opt/phux", "agent", "surface", "mirror", "App"]),
                 _ => Vec::new(),
             };
