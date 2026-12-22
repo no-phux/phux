@@ -48,7 +48,7 @@ pub fn party(party: Party, evidence: Evidence) -> Attribution {
 
 pub fn acts_for(n: u8) -> Open<ActsFor> {
     let who = party(Party::Block(here(n)), Evidence::Issued);
-    ActsFor::One(who.into()).into()
+    ActsFor::One(Box::new(who.into())).into()
 }
 
 pub fn detached(why: Why) -> Detached {

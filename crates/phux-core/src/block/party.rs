@@ -64,7 +64,7 @@ pub enum ActsFor {
     /// Nobody said.
     Unknown,
     /// One party.
-    One(Kept<Attribution>),
+    One(Box<Kept<Attribution>>),
     /// Several people or agents direct it. Each message carries its own
     /// sender; the block names none.
     Shared,
