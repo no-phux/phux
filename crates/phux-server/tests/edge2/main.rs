@@ -1,0 +1,15 @@
+//! The 2.0 edge without a connection: what a viewer reads, and what it is
+//! told afterwards.
+
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    unreachable_pub,
+    reason = "integration tests"
+)]
+
+mod follow;
+mod host;
+mod play;
+mod reading;
