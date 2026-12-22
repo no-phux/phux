@@ -10,6 +10,7 @@ import {
   SchemaValidationError,
   string,
   strings,
+  version1,
 } from "./validate.js";
 export * from "./agent-session-documents.js";
 export { ownsAgentDeclaration, parseAgentRecord, type AgentAttention, type AgentRecord, type AgentState } from "./agent-record.js";
@@ -326,9 +327,7 @@ export function parseSpawnResult(value: unknown): SpawnResult {
 
 export function parseLaunchResult(value: unknown): LaunchResult {
   const root = record(value, "$ (phux launch --json CLI shape)");
-  if (root.schema_version !== 1) {
-    throw new SchemaValidationError("$.schema_version", "the supported value 1");
-  }
+  version1(root);
   const integration = string(root.integration, "$.integration");
   const plugin = string(root.plugin, "$.plugin");
   if (integration.trim().length === 0) throw new SchemaValidationError("$.integration", "non-empty");
@@ -346,9 +345,7 @@ export function parseLaunchResult(value: unknown): LaunchResult {
 
 function spatialRoot(value: unknown, operation: string): RecordValue {
   const root = record(value, `$ (phux ${operation} --json CLI shape)`);
-  if (root.schema_version !== 1) {
-    throw new SchemaValidationError("$.schema_version", "the supported value 1");
-  }
+  version1(root);
   if (root.operation !== operation) {
     throw new SchemaValidationError("$.operation", JSON.stringify(operation));
   }
@@ -456,7 +453,7 @@ export function parseWatchEvent(value: unknown, path = "$ (phux watch --json lin
 
 export function parseRenderedFrame(value: unknown): RenderedFrame {
   const root = record(value, "$ (phux snapshot --rendered --json CLI shape)");
-  if (root.schema_version !== 1) throw new SchemaValidationError("$.schema_version", "the supported value 1");
+  version1(root);
   const cols = integer(root.cols, "$.cols", 1, 65_535);
   const rows = integer(root.rows, "$.rows", 1, 65_535);
   if (!Array.isArray(root.cells)) throw new SchemaValidationError("$.cells", "an array");
@@ -497,9 +494,7 @@ const AGENT_FAMILY = /^[a-z0-9_]{1,64}$/;
 
 export function parseAgentStateList(value: unknown): AgentStateList {
   const root = record(value, "$ (phux agent list --json CLI shape)");
-  if (root.schema_version !== 1) {
-    throw new SchemaValidationError("$.schema_version", "the supported value 1");
-  }
+  version1(root);
   if (!Array.isArray(root.agents)) throw new SchemaValidationError("$.agents", "an array");
 
   const agents = root.agents.map((item, index): AgentPane => {
@@ -573,7 +568,8 @@ export function parseVersionedDocument(value: unknown): Record<string, unknown> 
 }
 
 export function parseAgentPromptResult(value: unknown): Record<string, unknown> {
-  const root = parseVersionedDocument(value);
+  const root = record(value, "$");
+  version1(root);
   string(root.terminal, "$.terminal");
   oneOf(root.delivery, "$.delivery", ["acked"] as const);
   string(root.operation_id, "$.operation_id");
@@ -582,7 +578,8 @@ export function parseAgentPromptResult(value: unknown): Record<string, unknown> 
 }
 
 export function parseAgentWaitResult(value: unknown): Record<string, unknown> {
-  const root = parseVersionedDocument(value);
+  const root = record(value, "$");
+  version1(root);
   string(root.terminal, "$.terminal");
   boolean(root.satisfied, "$.satisfied");
   string(root.state, "$.state");
@@ -590,7 +587,8 @@ export function parseAgentWaitResult(value: unknown): Record<string, unknown> {
 }
 
 export function parseStatusResult(value: unknown): Record<string, unknown> {
-  const root = parseVersionedDocument(value);
+  const root = record(value, "$");
+  version1(root);
   boolean(root.running, "$.running");
   return root;
 }

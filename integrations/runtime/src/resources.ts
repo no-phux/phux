@@ -7,6 +7,7 @@ import {
   SchemaValidationError,
   string,
   type RecordValue,
+  version1,
 } from "./validate.js";
 
 /** Kinds `phux ls --json` names today (crates/phux-core/src/session_list.rs). */
@@ -102,12 +103,6 @@ function optionalString(row: RecordValue, key: string, path: string): Record<str
   return row[key] === undefined || row[key] === null ? {} : { [key]: string(row[key], `${path}.${key}`) };
 }
 
-/** These documents are version 1 since they shipped; a newer one is refused, not misread. */
-function version1(root: RecordValue): 1 {
-  if (root.schema_version !== 1) throw new SchemaValidationError("$.schema_version", "the supported value 1");
-  return 1;
-}
-
 function nullableInteger(value: unknown, path: string, min: number, max: number): number | null {
   return value === null || value === undefined ? null : integer(value, path, min, max);
 }
@@ -192,7 +187,7 @@ export function parseSurfaceFacts(value: unknown): SurfaceFacts {
 
 export function parseResourceWaitResult(value: unknown): ResourceWaitFields & Record<string, unknown> {
   const root = record(value, "$");
-  integer(root.schema_version, "$.schema_version", 1);
+  version1(root);
   return {
     ...root,
     resource: string(root.resource, "$.resource"),
