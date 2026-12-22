@@ -335,6 +335,13 @@ impl Desk {
         let Some(topology) = &self.connection.topology else {
             return false;
         };
+        if std::mem::take(&mut self.machines.makes_session) {
+            let asked = self.launch.session.take();
+            let free = asked.filter(|name| topology.session_named(name).is_none());
+            let name = free.unwrap_or_else(|| self.fresh_session_name(None));
+            self.create_session(name);
+            return true;
+        }
         if let Some(back) = self.returning_session(client, topology) {
             return back.key.map_or_else(
                 || self.select_home_named(client, &back.name),

@@ -248,6 +248,7 @@ impl Desk {
     fn extra_window(opening: Opening, me: AppHandle<Self>) -> Self {
         let mut desk = Self::open(&opening.launch, opening.machine);
         desk.launch.session = Some(opening.session);
+        desk.machines.makes_session = true;
         desk.machines.extra = Some(opening.key);
         let zoom = desk.ui_zoom();
         desk.window_laid_out([opening.size.0 / zoom, opening.size.1 / zoom]);
