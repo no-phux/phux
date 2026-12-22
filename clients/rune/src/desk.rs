@@ -202,8 +202,6 @@ pub struct Desk {
     pub settings: settings::Settings,
     /// `config.toml`'s `[rune]` keys, which win over saved choices.
     pub file: phux_config_core::RuneCfg,
-    /// `config.toml`'s `[notifications]` keys that carry over to Rune.
-    pub notifications_file: phux_config_core::ClientNotifications,
     /// `[labs] predictive-echo` (or the `[experimental]` key it replaced):
     /// unset draws typing ahead of the echo on another machine's terminals
     /// only.
@@ -389,7 +387,6 @@ impl Desk {
             developer_mode,
             labs,
             file,
-            notifications_file: tui_notifications,
         };
         desk.inbox.alerts.policy =
             crate::alerts::Policy::new(&desk.file.activity, tui_notifications);

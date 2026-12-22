@@ -29,7 +29,7 @@ impl Desk {
 
     /// Toggle alerting for panes on screen; `[notifications] suppress-focused` wins.
     pub fn toggle_alert_focused(&mut self) {
-        if self.file_managed(self.notifications_file.suppress_focused.is_some()) {
+        if self.file_managed(self.inbox.alerts.policy.focus_from_file) {
             return;
         }
         self.settings.alert_focused = !self.settings.alert_focused;

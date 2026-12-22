@@ -262,7 +262,7 @@ const ALERT_FOCUSED: Spec = Spec {
     },
     aliases: "alerts notifications focused visible on screen suppress-focused display monitor",
     shown: |d| (NOTIFICATIONS.shown)(d),
-    managed: |d| d.notifications_file.suppress_focused.is_some(),
+    managed: |d| d.inbox.alerts.policy.focus_from_file,
     row: Row::Switch {
         key: "set-alert-focused",
         on: |d| d.settings.alert_focused,

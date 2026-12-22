@@ -154,7 +154,6 @@ fn sound_only_policy_plays_sound_without_a_banner_in_the_focused_pane() {
         std::path::Path::new("config.toml"),
     )
     .expect("parses");
-    desk.notifications_file = config.notifications;
     desk.settings = desk
         .settings
         .clone()
@@ -206,7 +205,7 @@ fn settings_toggle_persists_and_config_suppress_focused_wins() {
         std::path::Path::new("config.toml"),
     )
     .expect("parses");
-    desk.notifications_file = config.notifications;
+    desk.inbox.alerts.policy = Policy::new(&config.rune.activity, config.notifications);
     desk.settings = Settings::load(&desk.prefs).over_notifications(config.notifications);
     assert!(!desk.settings.alert_focused, "suppress-focused = true wins");
     desk.toggle_alert_focused();
