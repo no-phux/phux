@@ -383,3 +383,20 @@ fn a_garbage_share_value_is_an_error() {
     assert!(!report.is_ok(), "{report:?}");
     assert_eq!(report.findings[0].severity, Severity::Error, "{report:?}");
 }
+
+/// A newer phux may have labs this one lacks. Going back to this one runs its
+/// check first, and that must not fail over a choice that does nothing here.
+#[test]
+fn a_lab_this_phux_lacks_only_warns() {
+    let report = run("[labs]\nfrom-a-newer-phux = false\n");
+    assert!(report.is_ok(), "{report:?}");
+    assert_eq!(paths(&report), vec!["labs.from-a-newer-phux"]);
+    let finding = &report.findings[0];
+    assert_eq!(finding.severity, Severity::Warning);
+    assert_eq!(finding.fault, Fault::UnknownName);
+    assert!(
+        finding.message.contains("it does nothing"),
+        "{}",
+        finding.message
+    );
+}
