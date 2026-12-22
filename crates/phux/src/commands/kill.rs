@@ -231,13 +231,11 @@ fn report_selected(
                 warn!("partial results — {message}");
             }
             if json {
-                return crate::output::json(&serde_json::json!({
-                    "schema_version": KILL_SCHEMA_VERSION,
-                    "target": target,
-                    "killed": done.killed,
-                    "accepted": true,
-                    "end_observed": false,
-                }));
+                return crate::output::json(&phux_client::kill::KillDocument::new(
+                    target,
+                    done.killed,
+                    done.killed,
+                ));
             }
             if let Some(killed) = done.killed {
                 out!("{}", summary_line(killed, target));

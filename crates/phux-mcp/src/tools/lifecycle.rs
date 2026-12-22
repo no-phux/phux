@@ -34,14 +34,11 @@ pub(crate) async fn phux_kill(args: &Value) -> Result<Value, ToolError> {
     warn_partial_view("kill", &notices);
     match result {
         Ok(done) => {
-            Ok(json!(document::KillDocument {
-                schema_version: phux_client::agent::document::V1,
-                killed: true,
-                target,
-                accepted: true,
-                end_observed: false,
-                members: done.killed,
-            }))
+            Ok(json!(phux_client::kill::KillDocument::new(
+                &target,
+                true,
+                done.killed
+            )))
         }
         Err(err) => Err(kill_error(err, &target)),
     }
