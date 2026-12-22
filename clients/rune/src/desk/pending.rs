@@ -104,8 +104,8 @@ impl Desk {
             }
             Some(Pending::CloseSession(key, _)) => {
                 if !self.hold_session(key)
-                    && let Some(client) = &self.connection.client
-                    && let Err(error) = client.with_control(|control| control.kill_session(key))
+                    && let Some(client) = self.connection.client.clone()
+                    && let Err(error) = self.ask_to_end(&client, key)
                 {
                     self.say(NoticeKind::Error, format!("Session not closed: {error}"));
                 }
