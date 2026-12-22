@@ -84,8 +84,9 @@ const SECTIONS: &[Section] = &[
         key: "builtin-plugins",
         header: "[builtin-plugins]",
         summary: "First-party plugins compiled into phux, on or off by \
-                  short name (`phux plugin enable NAME`); a name phux does \
-                  not ship is a `phux config check` error and loads nothing.",
+                  short name (`phux plugin enable NAME`); `phux config \
+                  check` warns about a name phux does not ship, which loads \
+                  nothing.",
     },
     Section {
         key: "satellites",
