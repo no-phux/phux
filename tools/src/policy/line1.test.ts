@@ -1,0 +1,35 @@
+// Only one file may say that a caller speaks 1.x.
+//
+// `Given::line1` lets a request do what 2.0 does not allow: replace a whole
+// session's layout, use reserved names, lock a tab whose last block is
+// stopping. It is for the adapter that repeats what 1.x already accepted
+// (crates/phux-server/src/legacy1). Anywhere else it would open those doors to
+// a 2.0 client. When the adapter goes, so does this file.
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { Glob } from "bun";
+import { repoPath, ROOT } from "../lib/repo.ts";
+
+const ADAPTER = "crates/phux-server/src/legacy1/given.rs";
+
+/** Lines of `source` that set `line1` to anything but a plain `false`. */
+function settings(source: string): string[] {
+  const code = source.split("\n").map((line) => line.replace(/\/\/.*$/, ""));
+  return code.filter(
+    (line) =>
+      /\bline1\s*(?::|=(?!=))/.test(line) && !/\bline1\s*(?::\s*(?:false|bool)\b|=\s*false\b)/.test(line),
+  );
+}
+
+test("only the 1.x adapter says a caller speaks 1.x", () => {
+  const paths = [...new Glob("crates/*/src/**/*.rs").scanSync(ROOT)];
+  const found = paths.filter((path) => settings(readFileSync(repoPath(path), "utf8")).length > 0);
+  expect(found, "`line1` may be set only in the adapter").toEqual([ADAPTER]);
+});
+
+test("the scan reads every way to set it", () => {
+  expect(settings("line1: true,")).toHaveLength(1);
+  expect(settings("given.line1 = old;")).toHaveLength(1);
+  expect(settings("    line1: self.old,")).toHaveLength(1);
+  expect(settings("pub line1: bool,\nline1: false,\n// line1: true\nif given.line1 == true {}")).toEqual([]);
+});
