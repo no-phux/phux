@@ -11,10 +11,11 @@ use crate::activation::{ProcIdentity, Stamp};
 use crate::actor::{Actor, Verb};
 use crate::block::layout::LayoutError;
 use crate::block::names::CreatorName;
+use crate::block::open::Kept;
 use crate::block::record::{Block, Place};
 use crate::block::request::Op;
 use crate::block::rule::{Broken, Record};
-use crate::block::run::{CloseTarget, Outcome, Owed, PendingClose, Run, RunState};
+use crate::block::run::{CloseTarget, Outcome, Owed, PendingClose, PendingStop, Run, RunState};
 use crate::block::session::{Session, Tab};
 use crate::block::{Alias, External};
 use crate::keys::{BlockKey, CreatorGeneration, OperationId, Revision, RunId, SessionKey, TabKey};
@@ -56,11 +57,20 @@ pub enum Delta {
     PutTab(Arc<Tab>),
     /// Remove a tab.
     DropTab(TabKey),
-    /// Write a block. The options a new or restarted one came with go beside
-    /// it in the same commit.
+    /// Write a block.
     PutBlock(Arc<Block>),
-    /// Remove a block, its options and its past runs.
+    /// Store the options that came beside the request for this block, in
+    /// place of any it had. The digest is theirs. A block written without
+    /// this keeps the options it has.
+    PutOptions(BlockKey, [u8; 32]),
+    /// Store the saved state that came beside the request. The digest is its.
+    PutSaved(BlockKey, [u8; 32]),
+    /// Forget a block's saved state, if it had any.
+    DropSaved(BlockKey),
+    /// Remove a block, its options, its saved state and its past runs.
     DropBlock(BlockKey),
+    /// A block that was gone is back under its key: forget that it went.
+    DropTombstone(BlockKey),
     /// Write a close that can still be undone.
     PutClose(Arc<PendingClose>),
     /// Remove one: undone, landed or pointless.
@@ -69,10 +79,16 @@ pub enum Delta {
     PutOwed(Arc<Owed>),
     /// Remove one: it was told.
     DropOwed(HostKey, BlockKey),
+    /// Write a run that must end and whose block is gone.
+    PutStop(Arc<PendingStop>),
+    /// Remove one: it ended.
+    DropStop(BlockKey, RunId),
+    /// Rewrite a receipt, without a name its creator took back.
+    PutReceipt(Arc<Receipt>),
     /// Write what a creator's own id names.
     PutExternal(Arc<External>),
     /// Keep a run that another replaced on its block.
-    PastRun(BlockKey, Run),
+    PastRun(BlockKey, Kept<Run>),
     /// The next number a block gets.
     NextAlias(Alias),
 }
@@ -134,6 +150,8 @@ pub enum Gone {
     /// It was only shown here and is not any more. It goes on where it
     /// lives.
     Unshown,
+    /// Its creator took it back.
+    Withdrawn,
     /// Another block took its spot ([`crate::block::PlaceAt::InsteadOf`]).
     Replaced,
 }
@@ -153,8 +171,9 @@ pub enum Effect {
         generation: CreatorGeneration,
     },
     /// Stop a run. Its block may be gone already, so this carries what is
-    /// needed. What does not stop within the server's grace period is
-    /// killed: nothing goes on unseen.
+    /// needed, and there is a [`PendingStop`] until the end is reported. What
+    /// does not stop within the server's grace period is killed: nothing goes
+    /// on unseen.
     Stop {
         /// The block and the host it runs on.
         block: BlockRef,
@@ -176,6 +195,10 @@ pub enum Effect {
         host: HostKey,
         /// The block to close there.
         block: BlockKey,
+        /// The close to name when it is confirmed ([`Op::OwedSettled`]).
+        close: OperationId,
+        /// Kill it there at once, without asking first.
+        force: bool,
     },
 }
 
@@ -249,16 +272,19 @@ pub struct Receipt {
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum Refusal {
     /// The caller may not do this to one of the records it involves.
-    #[error("may not {verb:?} {on}")]
+    #[error("not allowed to {} {on}{}", doing(*verb), because(*bound_to))]
     Unauthorized {
         /// What it takes.
         verb: Verb,
         /// The record.
         on: Record,
+        /// The block it is bound to, when that is why the request involves
+        /// it.
+        bound_to: Option<BlockKey>,
     },
     /// Only the server or the block's own creator, as it is registered now,
     /// may report this.
-    #[error("only the server or the owning creator may say this")]
+    #[error("only the server or the block's own creator, as registered now, may say this")]
     NotTheOwner,
     /// A named record does not exist.
     #[error("{0} does not exist")]
@@ -298,7 +324,10 @@ pub enum Refusal {
     StillRunning(BlockKey),
     /// Nobody holds the block's last run and it may still be going, so
     /// another can't start beside it.
-    #[error("block {0} was lost and may still be running")]
+    #[error(
+        "block {0} may still be running where nobody here can see it; close it, or wait for \
+         its creator to come back"
+    )]
     Uncertain(BlockKey),
     /// The block's creator said it can't be started again.
     #[error("block {0} can't be started again")]
@@ -308,7 +337,7 @@ pub enum Refusal {
     CreatorAway(CreatorName),
     /// Someone closed what this creator announces, so it stays closed until
     /// someone opens it again.
-    #[error("closed here at {at:?}")]
+    #[error("someone closed block {block} here; it comes back when someone opens it")]
     ClosedHere {
         /// The block it was.
         block: BlockKey,
@@ -318,14 +347,30 @@ pub enum Refusal {
     /// The key belongs to a block that is recorded here.
     #[error("block {0} is already here")]
     AlreadyHere(BlockKey),
+    /// The creator's own id for a new block names a different block, here or
+    /// gone.
+    #[error("its creator's id already means block {0}")]
+    IdTaken(BlockKey),
+    /// Every block in the tab is closing or stopping, so there is nothing a
+    /// lock could keep.
+    #[error("everything in tab {0} is closing or stopping")]
+    NothingToLock(TabKey),
     /// The block would be shown again while its host is still owed its
     /// close.
     #[error("block {0} is being closed on its host")]
     CloseOwed(BlockKey),
     /// The block and the one it is bound to can't be parted, and one of them
     /// has a spot of its own in the way.
-    #[error("block {0} is bound to one that would leave it behind")]
-    Bound(BlockKey),
+    #[error(
+        "blocks {block} and {to} belong together and would end up in different sessions; \
+         take {block} off screen first, or move them in one tab"
+    )]
+    Bound {
+        /// The block in the way.
+        block: BlockKey,
+        /// Its other half.
+        to: BlockKey,
+    },
     /// The request places something by a block that is in no tab.
     #[error("block {0} has no place")]
     NoPlace(BlockKey),
@@ -347,7 +392,7 @@ pub enum Refusal {
     #[error("nothing to undo")]
     NothingToUndo,
     /// A close's time is not up.
-    #[error("the close lands at {0:?}")]
+    #[error("the close can still be undone")]
     TooEarly(Stamp),
     /// The result would break a rule.
     #[error(transparent)]
@@ -363,6 +408,22 @@ pub enum Refusal {
     /// The request contradicts itself.
     #[error("{0}")]
     Invalid(&'static str),
+}
+
+const fn doing(verb: Verb) -> &'static str {
+    match verb {
+        Verb::Observe => "see",
+        Verb::Interact => "use",
+        Verb::Organize => "change",
+        Verb::Create => "open something in",
+        Verb::Terminate => "end",
+    }
+}
+
+fn because(bound_to: Option<BlockKey>) -> String {
+    bound_to.map_or_else(String::new, |to| {
+        format!(", which is bound to block {to} and goes with it")
+    })
 }
 
 /// Where a block is, for telling whether it moved.

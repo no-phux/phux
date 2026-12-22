@@ -7,7 +7,7 @@ use super::HostKey;
 use super::ids::Alias;
 use super::layout::MAX_LAYOUT_DEPTH;
 use super::names::{CreatorName, ExternalId};
-use crate::keys::{BlockKey, OperationId, SessionKey, TabKey};
+use crate::keys::{BlockKey, OperationId, RunId, SessionKey, TabKey};
 use crate::session::MAX_NAME_BYTES;
 
 /// A record that breaks a rule: the one to repair or set aside.
@@ -46,6 +46,18 @@ pub enum Record {
         /// The block.
         block: BlockKey,
     },
+    /// A run that must end and whose block is gone.
+    #[error("stop of block {block} run {run}")]
+    Stop {
+        /// The block it ran.
+        block: BlockKey,
+        /// The run.
+        run: RunId,
+    },
+    /// Another host. Not a row that is loaded: what a permission to open
+    /// something there is about.
+    #[error("host {0}")]
+    OtherHost(HostKey),
     /// The first answer to a request.
     #[error("receipt {0}")]
     Receipt(OperationId),
@@ -185,4 +197,10 @@ pub enum Rule {
     /// A close is owed for a block that has not left this host's records.
     #[error("is owed for a block still recorded here")]
     OwedButHere,
+    /// A stop is pending for a run its block still has.
+    #[error("is pending for a run its block still has")]
+    StopButHere,
+    /// A stop is pending for a run that is over.
+    #[error("is pending for a run that is over")]
+    StopOver,
 }

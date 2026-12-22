@@ -3,9 +3,9 @@
 use std::collections::BTreeSet;
 
 use phux_core::block::{
-    ActsFor, Alias, Broken, CloseTarget, CreatorGeneration, Evidence, External, Extra, Home,
-    HostKey, MAX_LAYOUT_DEPTH, Model, Open, Outcome, Owed, Party, PendingClose, Record, Rows, Rule,
-    Run, RunId, RunState, Why,
+    ActsFor, Alias, Broken, CloseTarget, CreatorGeneration, EndsWith, Evidence, External, Extra,
+    Home, HostKey, MAX_LAYOUT_DEPTH, Model, Open, Outcome, Owed, Party, PendingClose, PendingStop,
+    Record, Rows, Rule, Run, RunId, RunState, Why,
 };
 use phux_core::{InstanceId, OperationId, Revision, SessionLifetime, Stamp};
 
@@ -33,6 +33,7 @@ fn external(block: u8) -> External {
         block: block_key(block),
         closed: None,
         last_run: None,
+        last_revision: None,
         extra: Extra::new(),
     }
 }
@@ -55,6 +56,7 @@ const fn owed(host: HostKey) -> Owed {
         block: block_key(1),
         close: OperationId::from_bytes([5; 16]),
         since: Stamp(1),
+        force: false,
         extra: Extra::new(),
     }
 }
@@ -69,6 +71,27 @@ const fn run(id: RunId) -> Run {
         ended: None,
         outcome: None,
         proc: None,
+    }
+}
+
+fn stop(run: Run) -> PendingStop {
+    PendingStop {
+        block: block_key(4),
+        creator: "acme.board".parse().unwrap(),
+        run: run.into(),
+        ends_with: EndsWith::Server,
+        bound_to: None,
+        close: OperationId::from_bytes([5; 16]),
+        since: Stamp(1),
+        force: false,
+        extra: Extra::new(),
+    }
+}
+
+const fn stop_record() -> Record {
+    Record::Stop {
+        block: block_key(4),
+        run: RunId::FIRST,
     }
 }
 
@@ -297,6 +320,15 @@ fn other_cases() -> Vec<Case> {
                 r.owed.push(owed(FAR));
             },
         ),
+        (stop_record(), Rule::StopButHere, |r| {
+            block_mut(r, 4).run = Some(run(RunId::FIRST).into());
+            r.stops.push(stop(run(RunId::FIRST)));
+        }),
+        (stop_record(), Rule::StopOver, |r| {
+            let mut over = run(RunId::FIRST);
+            over.state = RunState::Ended;
+            r.stops.push(stop(over));
+        }),
         (named.clone(), Rule::ExternalElsewhere(block_key(3)), |r| {
             r.externals.push(external(3));
         }),
@@ -339,7 +371,7 @@ every_rule! {
     Unbound BoundToMissing BoundToUnfit BoundApart BoundLoop ActsForLoop
     ExternalTaken ExternalNotRecorded ExternalElsewhere ExternalNotClosed
     RunZero RunDisagrees
-    ClosesMissing ClosesIntake OwedHere OwedButHere
+    ClosesMissing ClosesIntake OwedHere OwedButHere StopButHere StopOver
 }
 
 #[test]
@@ -377,6 +409,12 @@ fn every_kind_of_record_is_checked_for_a_twin() {
     twice(|r| r.closes.push(r.closes[0].clone()));
     twice(|r| r.owed.push(r.owed[0].clone()));
     twice(|r| r.externals.push(external(8)));
+    twice(|r| {
+        let mut later = run(RunId(9));
+        r.stops.push(stop(later.clone()));
+        later.state = RunState::Stopping;
+        r.stops.push(stop(later));
+    });
 }
 
 #[test]

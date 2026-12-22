@@ -3,7 +3,7 @@
 
 use phux_core::block::{
     ActsFor, Block, Evidence, External, Home, Kept, Opaque, Open, Outcome, Owed, Party,
-    PendingClose, Session, Stack, Tab, Why, unknown_needs,
+    PendingClose, PendingStop, Session, Stack, Tab, Why, unknown_needs,
 };
 use phux_core::{Attrs, Stamp};
 use serde::Serialize;
@@ -42,12 +42,14 @@ fn later_block() -> Value {
             "can_run_again": false, "controllable": false, "ends_with": "itself",
             "holds_server": false, "later": true,
         },
-        "made_by": {"creator": "future.thing", "flavor": "new-kind", "from": "acme", "later": 1},
+        "made_by": {"creator": "future.thing", "flavor": "new-kind", "from": "acme",
+            "base": "plain", "later": 1},
         "name": null,
         "detached": {"why": {"in_a_dock": {"edge": "top"}}, "since": 5, "later": "x"},
         "bound_to": null,
         "runs_in": {"host": HOST, "block": block_key(2)},
         "started_by": attribution(),
+        "chosen": {"name": true, "reach": false, "later": 1},
         "acts_for": {"one": attribution()},
         "reach": "owner_only",
         "created": 3,
@@ -145,13 +147,22 @@ fn every_other_row_comes_back_whole() {
     }));
     returns::<External>(&json!({
         "creator": "pi.roam", "id": "s-1", "block": block_key(1), "closed": 4,
-        "last_run": 7, "later": 1,
+        "last_run": 7, "last_revision": 4, "later": 1,
     }));
     let old = json!({"creator": "pi.roam", "id": "s-1", "block": block_key(1), "closed": null});
     let old: External = serde_json::from_value(old).unwrap();
     assert_eq!(old.last_run, None);
     returns::<Owed>(&json!({
-        "host": FAR, "block": block_key(1), "close": session_key(5), "since": 9, "later": 1,
+        "host": FAR, "block": block_key(1), "close": session_key(5), "since": 9,
+        "force": true, "later": 1,
+    }));
+    returns::<PendingStop>(&json!({
+        "block": block_key(1), "creator": "a.b", "ends_with": "server", "bound_to": block_key(2),
+        "close": session_key(5), "since": 9, "force": false, "later": 1,
+        "run": {
+            "id": 2, "server": session_key(9), "generation": 4, "state": "stopping",
+            "started": 3, "ended": null, "outcome": null, "proc": null, "later": 1,
+        },
     }));
 }
 

@@ -30,13 +30,16 @@ impl Work<'_> {
                     return Err(Refusal::TooEarly(close.until));
                 }
                 self.landed.push(close.close);
-                self.land(close.target, close.force)
+                self.land(close.target, close.force, close.close)
             }
-            Op::OwedSettled { host, block } => {
+            Op::OwedSettled { host, block, close } => {
                 let (host, block) = (*host, *block);
-                let missing = Refusal::NotFound(Record::Owed { host, block });
-                let settled = self.model.owed.remove(&(host, block));
-                settled.map(drop).ok_or(missing)
+                let owed = self.model.owed.get(&(host, block));
+                if owed.is_none_or(|owed| owed.close != *close) {
+                    return Err(Refusal::NotFound(Record::Owed { host, block }));
+                }
+                self.model.owed.remove(&(host, block));
+                Ok(())
             }
             _ => Ok(()),
         }
@@ -53,14 +56,15 @@ impl Work<'_> {
         self.may_close(target, &blocks)?;
         if only_if_empty {
             let mut ending = blocks.iter().filter_map(|key| self.model.block(*key));
-            let running = ending.find(|block| !only_unshown(block, target) && is_live(block));
+            let running =
+                ending.find(|block| !only_unshown(block, target) && may_be_running(block));
             if let Some(block) = running {
                 return Err(Refusal::StillRunning(block.key));
             }
         }
         if undo_for_ms == 0 {
             self.landed.push(self.operation);
-            return self.land(target, force);
+            return self.land(target, force, self.operation);
         }
         let same = self.model.closes.values_mut();
         if let Some(same) = same.into_iter().find(|close| close.target == target) {
@@ -125,7 +129,9 @@ impl Work<'_> {
             } else {
                 Verb::Terminate
             };
-            self.may(verb, Record::Block(*key))?;
+            let to = self.block(*key)?.bound_to;
+            let to = to.filter(|to| target != CloseTarget::Block(*key) && blocks.contains(to));
+            self.may_as(verb, Record::Block(*key), to)?;
         }
         Ok(())
     }
@@ -134,7 +140,12 @@ impl Work<'_> {
     ///
     /// Nothing can have joined it since it was asked: that is refused while
     /// a close is pending.
-    fn land(&mut self, target: CloseTarget, force: bool) -> Result<(), Refusal> {
+    fn land(
+        &mut self,
+        target: CloseTarget,
+        force: bool,
+        asked: OperationId,
+    ) -> Result<(), Refusal> {
         let closes: Vec<_> = self.model.closes.values().map(Arc::clone).collect();
         for close in closes.iter().filter(|close| close.target == target) {
             self.model.closes.remove(&close.close);
@@ -146,7 +157,8 @@ impl Work<'_> {
                 self.drop_block(key, Gone::Unshown)?;
                 continue;
             }
-            self.end(&block, force);
+            let bound_to = block.bound_to.filter(|_| target != CloseTarget::Block(key));
+            self.end(&block, bound_to, force, asked);
             // What is only bound to something closed may come back: closing
             // one place it ran must not stop it resuming in another.
             let named = target == CloseTarget::Block(key) || block.bound_to.is_none();
@@ -164,21 +176,27 @@ impl Work<'_> {
 
     /// Have a block's run ended: here by its creator, elsewhere by its host,
     /// which is owed the close until it says it heard.
-    fn end(&mut self, block: &Block, force: bool) {
+    fn end(&mut self, block: &Block, bound_to: Option<BlockKey>, force: bool, close: OperationId) {
         let Home::On(host) = block.home else {
-            self.effects.extend(self.stop(block, force));
+            self.stop_for_good(block, bound_to, force, close);
             return;
         };
+        let block = block.key;
         let owed = Owed {
             host,
-            block: block.key,
-            close: self.operation,
+            block,
+            close,
             since: self.now,
+            force,
             extra: Extra::new(),
         };
-        self.model.owed.insert((host, block.key), Arc::new(owed));
-        let block = block.key;
-        self.effects.push(Effect::Tell { host, block });
+        self.model.owed.insert((host, block), Arc::new(owed));
+        self.effects.push(Effect::Tell {
+            host,
+            block,
+            close,
+            force,
+        });
     }
 
     /// Undo a close: the named one, or the newest the caller may undo.
@@ -210,9 +228,11 @@ fn only_unshown(block: &Block, target: CloseTarget) -> bool {
     elsewhere && target != CloseTarget::Block(block.key)
 }
 
-fn is_live(block: &Block) -> bool {
+/// Whether something may be going in a block. What its own host never said
+/// about a borrowed one counts as going.
+pub(super) fn may_be_running(block: &Block) -> bool {
     let run = block.run.as_ref();
-    run.is_some_and(|run| run.state.may_be_running())
+    run.map_or(block.borrowed, |run| run.state.may_be_running())
 }
 
 const fn closing(close: &PendingClose) -> Closing {

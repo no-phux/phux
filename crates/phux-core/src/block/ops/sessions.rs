@@ -80,6 +80,11 @@ impl Work<'_> {
                 self.session_mut(*session)?.awaiting = false;
                 Ok(())
             }
+            Op::SessionArrange {
+                session,
+                seen,
+                tabs,
+            } => self.arrange(*session, seen, tabs),
             _ => Ok(()),
         }
     }
@@ -93,7 +98,7 @@ impl Work<'_> {
         if own.is_some_and(|own| self.named(name) == Some(own)) {
             return Ok(());
         }
-        if RESERVED.contains(&name) {
+        if RESERVED.contains(&name) && !self.given.line1 {
             return Err(Refusal::NameReserved(name.to_owned()));
         }
         let taken = self.named(name);
