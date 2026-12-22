@@ -6,7 +6,7 @@ use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use phux_work::snapshot::{SnapshotError, snapshot, snapshot_in_use};
+use phux_work::snapshot::{snapshot, snapshot_in_use};
 
 use super::Failure;
 
@@ -57,8 +57,14 @@ pub(in crate::migrate) fn take_with(
                 true,
             ),
             Lock::Free(lock) => (
-                files(store, into, lock.map(|lock| (lock, patience)), copied)
-                    .and_then(|files| Ok(snapshot(&files, into, label)?)),
+                files(
+                    store,
+                    into,
+                    lock.map(|lock| (lock, patience)),
+                    copied,
+                    free_bytes(into)?,
+                )
+                .and_then(|files| Ok(snapshot(&files, into, label)?)),
                 false,
             ),
         };
@@ -120,11 +126,12 @@ fn beside(store: &Path, part: &str) -> PathBuf {
 /// Copy the files of a store nobody has open, as they are. They count only
 /// when none changed from the first look to the last. Until then `lock` is
 /// kept, but no longer than a server would wait for it.
-fn files(
+pub(in crate::migrate) fn files(
     store: &Path,
     into: &Path,
     lock: Option<(File, Duration)>,
     copied: &mut dyn FnMut(),
+    available: u64,
 ) -> Result<PathBuf, Failure> {
     let reading = |source| Failure::Io {
         doing: "reading",
@@ -136,17 +143,30 @@ fn files(
         parts.map(|part| stamp(&beside(store, part))).collect()
     };
     let before = stamps().map_err(reading)?;
-    let sizes = before.iter().flatten().map(|(_, _, len, _)| len);
-    // Once as they are, and once more as a single file.
-    check_space(into, sizes.sum::<u64>().saturating_mul(2) + HEADROOM)?;
+    // Count the raw files and the snapshot. Never read past this budget,
+    // even if a writer grows the store after the space check.
+    let needed = before
+        .iter()
+        .flatten()
+        .fold(HEADROOM, |total, (_, _, len, _)| {
+            total.saturating_add(len.saturating_mul(2))
+        });
+    if available < needed {
+        return Err(Failure::NoSpace {
+            dir: into.to_owned(),
+            needed,
+            available,
+        });
+    }
     let dir = into.join("files");
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir(&dir).map_err(reading)?;
     let copy = dir.join("store.sqlite3");
     let mut lock = lock.map(|(lock, patience)| (lock, Instant::now() + patience));
     for (part, there) in PARTS.iter().zip(&before) {
-        if there.is_some() {
-            copy_file(&beside(store, part), &beside(&copy, part), &mut lock).map_err(reading)?;
+        if let Some((_, _, len, _)) = there {
+            copy_file(&beside(store, part), &beside(&copy, part), *len, &mut lock)
+                .map_err(reading)?;
         }
     }
     copied();
@@ -156,8 +176,13 @@ fn files(
     Ok(copy)
 }
 
-fn copy_file(from: &Path, to: &Path, lock: &mut Option<(File, Instant)>) -> io::Result<()> {
-    let mut from = File::open(from)?;
+fn copy_file(
+    from: &Path,
+    to: &Path,
+    len: u64,
+    lock: &mut Option<(File, Instant)>,
+) -> io::Result<()> {
+    let mut from = File::open(from)?.take(len);
     let mut to = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -173,19 +198,17 @@ fn copy_file(from: &Path, to: &Path, lock: &mut Option<(File, Instant)>) -> io::
     }
 }
 
-fn check_space(dir: &Path, needed: u64) -> Result<(), Failure> {
-    let Ok(stat) = rustix::fs::statvfs(dir) else {
-        return Ok(());
+fn free_bytes(dir: &Path) -> Result<u64, Failure> {
+    let failed = |source| Failure::Io {
+        doing: "checking free space in",
+        path: dir.to_owned(),
+        source,
     };
-    let available = stat.f_bavail.saturating_mul(stat.f_frsize);
-    // Some filesystems report no size.
-    if stat.f_blocks == 0 || available >= needed {
-        return Ok(());
+    let stat = rustix::fs::statvfs(dir).map_err(|error| failed(error.into()))?;
+    if stat.f_blocks == 0 || stat.f_frsize == 0 || stat.f_bavail > stat.f_blocks {
+        return Err(failed(io::Error::other("unknown filesystem capacity")));
     }
-    Err(SnapshotError::NoSpace {
-        dir: dir.to_owned(),
-        needed,
-        available,
-    }
-    .into())
+    stat.f_bavail
+        .checked_mul(stat.f_frsize)
+        .ok_or_else(|| failed(io::Error::other("free space overflow")))
 }
