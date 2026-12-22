@@ -36,8 +36,8 @@ pub struct Session {
     /// something unknown.
     pub view: u64,
     /// Descriptive attributes. No request replaces the repository in them;
-    /// code that does must replace the whole value, or fields nobody knows
-    /// about the old one stay.
+    /// code that does must also drop `repository` from their `extra`, or
+    /// what a newer build said about the old one stays.
     pub attrs: Kept<Attrs>,
     /// When it was made.
     pub created: Stamp,

@@ -6,7 +6,7 @@ use phux_core::block::{
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
-use crate::requests::{new_block, tab_of};
+use crate::requests::{new_leaf, tab_of};
 use crate::support::{block, leaf, row, tab};
 
 /// A tab as deep as one may be, with its last leaf at the bottom.
@@ -43,8 +43,8 @@ fn the_deepest_tab_and_its_unknown_fields_come_back() {
 #[test]
 fn a_request_for_the_deepest_tab_fits_in_a_row() {
     let last = MAX_LAYOUT_DEPTH - 1;
-    let layout = (0..last).fold(LayoutNode::Leaf(vec![new_block()]), |inner, _| {
-        let beside = LayoutNode::Leaf(vec![new_block()]);
+    let layout = (0..last).fold(new_leaf(), |inner, _| {
+        let beside = new_leaf();
         LayoutNode::split(
             phux_core::block::Axis::Row,
             crate::support::share(5000),

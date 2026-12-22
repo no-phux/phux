@@ -324,7 +324,9 @@ counter!(
     RunId
 );
 counter!(
-    /// Rises each time a creator registers with the server.
+    /// Rises each time a creator registers, per creator. The last one is
+    /// stored, so it never repeats after a restart. Zero: a run converted
+    /// from 1.x that no creator has taken back yet.
     CreatorGeneration
 );
 counter!(
