@@ -27,11 +27,7 @@ async fn phux_wait(args: &Value) -> Result<Value, ToolError> {
         Ok(result) => result,
         Err(err) => return Err(target.refused("phux_wait", Verb::Wait, &socket, err).await),
     };
-    let outcome = match result.outcome {
-        WaitOutcome::Met => "met",
-        WaitOutcome::TimedOut => "timed_out",
-    };
-    Ok(json!(document::WaitDocument { outcome, polls: result.polls }))
+    Ok(json!(phux_client::wait::WaitDocument::from(&result)))
 }
 
 /// `phux_watch` — a bounded batch of watch items (events, and `agent_state`,

@@ -1,0 +1,25 @@
+{
+  "cols": 9,
+  "cursor": null,
+  "lines": [
+    "the quick",
+    "brown fox"
+  ],
+  "outcome": "met",
+  "pane": 1,
+  "polls": 1,
+  "rows": 2,
+  "schema_version": 3,
+  "scrollback": [
+    "h1",
+    "h2",
+    "h3"
+  ],
+  "soft_wrap": {
+    "lines": [
+      0
+    ],
+    "scrollback": []
+  },
+  "title": "zsh"
+}

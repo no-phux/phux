@@ -166,6 +166,22 @@ fn wait_until_meets_the_marker_or_times_out() {
     };
     assert_eq!(wait("WAIT_MARKER_XYZ", "5"), 0);
     assert_eq!(wait("STRING_THAT_NEVER_APPEARS_QZX", "1"), 124);
+    // `--json` prints the screen with `phux_wait`'s `outcome` and `polls`.
+    for (marker, outcome, exit) in [
+        ("WAIT_MARKER_XYZ", "met", 0),
+        ("STRING_THAT_NEVER_APPEARS_QZX", "timed_out", 124),
+    ] {
+        let argv = ["wait", "@1", "--json", "--until", marker, "--timeout", "1"];
+        let (code, stdout, stderr) = server.run(&argv);
+        assert_eq!(code, exit, "{stderr}");
+        let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap_or_default();
+        assert_eq!(doc["outcome"], outcome, "{stdout}");
+        assert!(
+            doc["polls"].as_u64().is_some_and(|polls| polls > 0),
+            "{doc}"
+        );
+        assert!(doc["lines"].is_array(), "{doc}");
+    }
 }
 
 #[test]

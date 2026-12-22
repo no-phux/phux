@@ -1,9 +1,8 @@
 //! Poll-floor wait primitive (ADR-0022 §4).
 //!
 //! Polls the side-effect-free [`get_screen`] read until a condition holds:
-//! no shell integration, no new wire frames, safe against a pane another
-//! client is using. Conditions are evaluated client-side, so new ones are
-//! ordinary code rather than a frozen wire enum.
+//! no shell integration or new wire frames, safe on a pane another client
+//! uses. Conditions run client-side: new ones are code, not a wire enum.
 //!
 //! Every condition matches [`match_lines`] (rows as *written*, soft wraps
 //! joined), never `ScreenState::lines`: a needle straddling a wrap is absent
@@ -26,7 +25,10 @@ use crate::snapshot::ScreenPollConnection;
 
 #[cfg(test)]
 mod deadline_tests;
+mod document;
 mod wake;
+
+pub use document::WaitDocument;
 
 /// Default gap between polls; a text wait also wakes on pane output.
 pub const DEFAULT_POLL_INTERVAL: Duration = Duration::from_millis(150);

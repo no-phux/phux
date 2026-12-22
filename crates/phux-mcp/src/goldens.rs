@@ -227,6 +227,12 @@ const CASES: &[Case] = &[
         spec: || ScriptSpec::new().state(state()),
     },
     Case {
+        golden: "wait",
+        tool: "phux_wait",
+        args: || json!({ "target": "@1", "until": "brown", "timeout_secs": 5 }),
+        spec: || ScriptSpec::new().state(state()).screen(&screen()),
+    },
+    Case {
         golden: "signal",
         tool: "phux_signal",
         args: || json!({ "target": "@1", "signal": "freeze" }),
