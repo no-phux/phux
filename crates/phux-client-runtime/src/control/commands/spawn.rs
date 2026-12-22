@@ -354,6 +354,7 @@ impl ControlPlane {
             on_exit: ExitPolicy::Remove,
             launch_mode: LaunchMode::Immediate,
             placement: Some(Box::new(CreatePlacement::NewGroup)),
+            retain_secs: None,
         };
         let operation = self
             .journal_org_operation(command)

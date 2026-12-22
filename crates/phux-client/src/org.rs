@@ -173,6 +173,11 @@ pub async fn request(
 ) -> Result<(OrgOutcome, Degradation), OrgError> {
     let required_ext2 = match &command {
         Command::SessionEnsure { .. } => Some(ServerFeatureExt2::SessionEnsure),
+        // An older server would skip the field and keep no screen.
+        Command::ResourceCreate {
+            retain_secs: Some(_),
+            ..
+        } => Some(ServerFeatureExt2::CreateRetain),
         Command::ProcessStop { .. }
         | Command::ResourceCreate {
             kind: ResourceKind::Process,

@@ -69,6 +69,7 @@ async fn create(
         on_exit: ExitPolicy::Remove,
         launch_mode: LaunchMode::Immediate,
         placement: placement.map(Box::new),
+        retain_secs: None,
     };
     let result = phux_client::org::commit(ctx.conn().await?, 1, command).await;
     let receipt = ctx.settle_org(result)?;

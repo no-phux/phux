@@ -155,6 +155,7 @@ pub(in crate::wire) fn encode_org_command(command: &Command, enc: &mut Encoder<'
             on_exit,
             launch_mode,
             placement,
+            retain_secs,
         } => {
             write_operation(enc, operation);
             write_session(enc, field::org::SESSION, session);
@@ -173,6 +174,9 @@ pub(in crate::wire) fn encode_org_command(command: &Command, enc: &mut Encoder<'
             enc.write_u8_field(field::org::ON_EXIT, on_exit.to_u8());
             if *launch_mode != LaunchMode::Immediate {
                 enc.write_u8_field(field::org::LAUNCH_MODE, launch_mode.to_u8());
+            }
+            if let Some(secs) = retain_secs {
+                enc.write_u32_field(field::org::RETAIN_SECS, *secs);
             }
         }
         Command::ResourceMove {

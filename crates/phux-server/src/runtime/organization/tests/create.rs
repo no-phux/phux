@@ -26,6 +26,7 @@ fn lookup_refuses_another_sessions_creation_receipt() {
                 name: None,
                 on_exit: ExitPolicy::Retain,
                 launch_mode: LaunchMode::Immediate,
+                retain_secs: None,
             },
             &root,
         ));
@@ -175,6 +176,7 @@ fn a_deferred_create_stays_dormant_until_relaunched_with_its_provenance() {
             name: None,
             on_exit: phux_protocol::wire::frame::ExitPolicy::Remove,
             launch_mode: LaunchMode::Deferred,
+            retain_secs: None,
         };
         let receipt = committed(handle(&state, CLIENT, create, &root));
         let resource = receipt.resource.expect("a record");
@@ -263,6 +265,7 @@ fn a_resource_key_grant_reaches_the_activation_a_relaunch_starts() {
             name: None,
             on_exit: phux_protocol::wire::frame::ExitPolicy::Remove,
             launch_mode: LaunchMode::Deferred,
+            retain_secs: None,
         };
         let resource = committed(handle(&state, CLIENT, create, &root))
             .resource

@@ -58,7 +58,7 @@ async fn connect(
 }
 
 #[tokio::test]
-async fn process_create_and_stop_refuse_before_sending_without_process_support()
+async fn process_and_retained_creates_refuse_before_sending_without_support()
 -> Result<(), Box<dyn std::error::Error>> {
     let spec = org_spec(OrgFixture::new()).server_features_ext2(ServerFeatureExt2Set::with(&[
         ServerFeatureExt2::SessionEnsure,
@@ -75,6 +75,7 @@ async fn process_create_and_stop_refuse_before_sending_without_process_support()
         on_exit: ExitPolicy::Retain,
         launch_mode: LaunchMode::Immediate,
         placement: None,
+        retain_secs: None,
     };
     assert!(matches!(
         request(&mut conn, 1, command).await,
@@ -88,6 +89,22 @@ async fn process_create_and_stop_refuse_before_sending_without_process_support()
     };
     assert!(matches!(
         request(&mut conn, 2, stop).await,
+        Err(OrgError::Unsupported)
+    ));
+    // Without CREATE_RETAIN an older server would skip the field.
+    let retained = Command::ResourceCreate {
+        operation: mint_operation(),
+        session: SessionKey::new([8; 16]).ok_or("invalid session key")?,
+        kind: ResourceKind::Terminal,
+        launch: None,
+        name: None,
+        on_exit: ExitPolicy::Retain,
+        launch_mode: LaunchMode::Immediate,
+        placement: None,
+        retain_secs: Some(30),
+    };
+    assert!(matches!(
+        request(&mut conn, 3, retained).await,
         Err(OrgError::Unsupported)
     ));
     drop(conn);
@@ -203,6 +220,7 @@ async fn placed_create_refuses_before_sending_to_an_older_organization_server() 
         on_exit: ExitPolicy::Retain,
         launch_mode: LaunchMode::Immediate,
         placement: Some(Box::new(CreatePlacement::NewGroup)),
+        retain_secs: None,
     };
     assert!(matches!(
         commit(&mut conn, 1, command).await,

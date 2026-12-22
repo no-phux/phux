@@ -57,7 +57,7 @@ impl PlacedSpawnError {
             ),
             Self::Organization(OrgError::Unsupported) => (
                 codes::UNSUPPORTED_SERVER,
-                "use a server that advertises CREATE_PLACEMENT; no legacy fallback was attempted",
+                "upgrade the server: placement needs CREATE_PLACEMENT, retention CREATE_RETAIN",
                 1,
             ),
             Self::Organization(OrgError::Refused(Refusal::DuplicateOperation)) => (

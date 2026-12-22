@@ -340,6 +340,7 @@ impl Model {
             on_exit: ExitPolicy::Remove,
             launch_mode: LaunchMode::Deferred,
             placement: Some(Box::new(placement)),
+            retain_secs: None,
         }))
     }
 

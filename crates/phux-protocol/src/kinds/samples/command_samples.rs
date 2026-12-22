@@ -173,10 +173,11 @@ fn org_command_samples() -> Vec<(Command, &'static Rule)> {
                 name: None,
                 on_exit: ExitPolicy::Remove,
                 launch_mode: LaunchMode::Immediate,
+                retain_secs: None,
             },
             &C_RESOURCE_CREATE,
         ),
-        (Command::ResourceCreate { operation: operation(), session: session_key(), kind: ResourceKind::Terminal, launch: None, name: None, on_exit: ExitPolicy::Retain, launch_mode: LaunchMode::Immediate, placement: Some(Box::new(crate::wire::frame::CreatePlacement::NewGroup)) }, &C_RESOURCE_CREATE_PLACED),
+        (Command::ResourceCreate { operation: operation(), session: session_key(), kind: ResourceKind::Terminal, launch: None, name: None, on_exit: ExitPolicy::Retain, launch_mode: LaunchMode::Immediate, placement: Some(Box::new(CreatePlacement::NewGroup)), retain_secs: None }, &C_RESOURCE_CREATE_PLACED),
         (
             Command::ResourceMove {
                 operation: operation(),

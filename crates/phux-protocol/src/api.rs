@@ -357,6 +357,7 @@ impl TerminalCreate {
             on_exit: ExitPolicy::Retain,
             launch_mode: LaunchMode::Immediate,
             placement: Some(Box::new(self.placement.wire()?)),
+            retain_secs: None,
         })
     }
 }

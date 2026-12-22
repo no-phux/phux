@@ -65,78 +65,88 @@ fn exited(snapshot: &SessionSnapshot, pane: &ResourceId) -> bool {
 /// layout as `Exited`, its last output readable, until a kill takes it out.
 #[test]
 fn a_placed_retained_pane_stays_in_its_window_until_killed() {
-    phux_server_testkit::run_local(async {
-        let (server, _owner) = demo(|cfg| {
-            cfg.retain = RetainPolicy {
-                by_default: true,
-                ..RetainPolicy::default()
-            };
-        })
-        .await;
-        let mut probe = server.connect().await;
-        let page = organization(&mut probe, 10).await;
-        let session = page.sessions.iter().find(|s| s.name == "demo").unwrap().key;
-        let launch = LaunchSpec::new(vec![
-            "/bin/sh".into(),
-            "-c".into(),
-            "echo PLACED_MARK; exit 3".into(),
-        ]);
-        let create = Command::ResourceCreate {
-            operation: OperationId::new([0x17; 16]).unwrap(),
-            session,
-            kind: phux_protocol::ids::ResourceKind::Terminal,
-            launch: Some(Box::new(launch)),
-            name: None,
-            on_exit: ExitPolicy::Remove,
-            launch_mode: LaunchMode::Immediate,
-            placement: Some(Box::new(CreatePlacement::NewGroup)),
-        };
-        let CommandResult::OkWith(CommandValue::Committed(receipt)) =
-            command(&mut probe, 11, create).await
-        else {
-            panic!("RESOURCE_CREATE failed");
-        };
-        let key = receipt.resource.unwrap();
-        let terminal = receipt.target.unwrap().resource;
+    phux_server_testkit::run_local(stays_until_killed(true, None));
+}
 
-        let snapshot = wait_for_state(&mut probe, 1000, "the placed pane to exit", |s| {
-            exited(s, &terminal)
-        })
-        .await;
-        let exit = find(&snapshot, &terminal).and_then(|r| r.exit).unwrap();
-        assert_eq!(exit.exit_status, Some(3));
-        let screen = Command::GetScreen {
-            terminal_id: terminal.clone(),
-            request_scrollback: None,
-            cells: false,
-            format: 0,
-        };
-        let screen = command(&mut probe, 20, screen).await;
-        assert!(format!("{screen:?}").contains("PLACED_MARK"), "{screen:?}");
-        let record = organization(&mut probe, 21)
-            .await
-            .resources
-            .into_iter()
-            .find(|r| r.key == key)
-            .expect("the record stays");
-        assert_eq!(
-            record.live.as_ref(),
-            Some(&terminal),
-            "its live handle stays"
-        );
-        assert_eq!(
-            record.activation.map(|a| a.state),
-            Some(ExecState::Completed)
-        );
-        assert!(placed(&mut probe, 30, key).await, "it stays in its window");
+/// A placed create that asks for retention (`phux spawn --target --retain=30`)
+/// is kept the same way with the operator default off.
+#[test]
+fn a_placed_create_asking_for_retention_stays_in_its_window() {
+    phux_server_testkit::run_local(stays_until_killed(false, Some(30)));
+}
 
-        let kill = phux_server_testkit::kill(terminal.clone());
-        assert_eq!(command(&mut probe, 40, kill).await, CommandResult::Ok);
-        wait_for_state(&mut probe, 2000, "the purge", |s| {
-            find(s, &terminal).is_none()
-        })
-        .await;
-        assert!(!placed(&mut probe, 50, key).await, "a kill takes it out");
-        server.stop().await;
-    });
+async fn stays_until_killed(by_default: bool, retain_secs: Option<u32>) {
+    let (server, _owner) = demo(|cfg| {
+        cfg.retain = RetainPolicy {
+            by_default,
+            ..RetainPolicy::default()
+        };
+    })
+    .await;
+    let mut probe = server.connect().await;
+    let page = organization(&mut probe, 10).await;
+    let session = page.sessions.iter().find(|s| s.name == "demo").unwrap().key;
+    let launch = LaunchSpec::new(vec![
+        "/bin/sh".into(),
+        "-c".into(),
+        "echo PLACED_MARK; exit 3".into(),
+    ]);
+    let create = Command::ResourceCreate {
+        operation: OperationId::new([0x17; 16]).unwrap(),
+        session,
+        kind: phux_protocol::ids::ResourceKind::Terminal,
+        launch: Some(Box::new(launch)),
+        name: None,
+        on_exit: ExitPolicy::Remove,
+        launch_mode: LaunchMode::Immediate,
+        placement: Some(Box::new(CreatePlacement::NewGroup)),
+        retain_secs,
+    };
+    let CommandResult::OkWith(CommandValue::Committed(receipt)) =
+        command(&mut probe, 11, create).await
+    else {
+        panic!("RESOURCE_CREATE failed");
+    };
+    let key = receipt.resource.unwrap();
+    let terminal = receipt.target.unwrap().resource;
+
+    let snapshot = wait_for_state(&mut probe, 1000, "the placed pane to exit", |s| {
+        exited(s, &terminal)
+    })
+    .await;
+    let exit = find(&snapshot, &terminal).and_then(|r| r.exit).unwrap();
+    assert_eq!(exit.exit_status, Some(3));
+    let screen = Command::GetScreen {
+        terminal_id: terminal.clone(),
+        request_scrollback: None,
+        cells: false,
+        format: 0,
+    };
+    let screen = command(&mut probe, 20, screen).await;
+    assert!(format!("{screen:?}").contains("PLACED_MARK"), "{screen:?}");
+    let record = organization(&mut probe, 21)
+        .await
+        .resources
+        .into_iter()
+        .find(|r| r.key == key)
+        .expect("the record stays");
+    assert_eq!(
+        record.live.as_ref(),
+        Some(&terminal),
+        "its live handle stays"
+    );
+    assert_eq!(
+        record.activation.map(|a| a.state),
+        Some(ExecState::Completed)
+    );
+    assert!(placed(&mut probe, 30, key).await, "it stays in its window");
+
+    let kill = phux_server_testkit::kill(terminal.clone());
+    assert_eq!(command(&mut probe, 40, kill).await, CommandResult::Ok);
+    wait_for_state(&mut probe, 2000, "the purge", |s| {
+        find(s, &terminal).is_none()
+    })
+    .await;
+    assert!(!placed(&mut probe, 50, key).await, "a kill takes it out");
+    server.stop().await;
 }

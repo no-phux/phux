@@ -35,9 +35,9 @@ pub struct PlacedSpawn {
 struct SpawnIntent {
     launch: LaunchSpec,
     operation: OperationId,
-    /// `Retain` for a retained spawn: its record keeps how it ended (a
-    /// durable result, ADR-0162), not its screen.
-    on_exit: ExitPolicy,
+    /// Seconds a retained spawn stays, exited, in its layout with its
+    /// screen (ADR-0124); `0` asks for the server default.
+    retain_secs: Option<u32>,
 }
 
 /// Why placed spawn could not return a live Terminal handle.
@@ -117,8 +117,8 @@ impl PlacedSpawn {
     /// Adapt the launch options shared with the original unplaced spawn.
     ///
     /// # Errors
-    /// Refuses a retention duration, which a placed create cannot carry: a
-    /// bare retain (`retain_secs = 0`) keeps the pane's record and outcome.
+    /// Refuses resource fields a placed create cannot carry and a ratio
+    /// outside (0, 1).
     pub fn from_spawn_frame(
         frame: FrameKind,
         dir: SplitDir,
@@ -233,12 +233,6 @@ impl SpawnIntent {
         else {
             return Err(PlacedSpawnError::Invalid("expected a Terminal spawn"));
         };
-        let retain = resource.as_ref().and_then(|r| r.retain_secs);
-        if retain.is_some_and(|secs| secs != 0) {
-            return Err(PlacedSpawnError::Invalid(
-                "a placed pane keeps its exit record, not a timed screen; drop the duration",
-            ));
-        }
         if resource.as_ref().is_some_and(|r| {
             r.kind != ResourceKind::Terminal || r.parent.is_some() || r.bind_instance
         }) {
@@ -248,14 +242,10 @@ impl SpawnIntent {
         }
         Ok(Self {
             launch: launch_spec(command, cwd, env, agent_session, provenance),
+            retain_secs: resource.as_ref().and_then(|r| r.retain_secs),
             operation: resource
                 .and_then(|r| r.idempotency_key)
                 .unwrap_or_else(org::mint_operation),
-            on_exit: if retain.is_some() {
-                ExitPolicy::Retain
-            } else {
-                ExitPolicy::Remove
-            },
         })
     }
 
@@ -268,7 +258,7 @@ impl SpawnIntent {
         placement: CreatePlacement,
     ) -> Result<SpawnResult, PlacedSpawnError> {
         let operation = self.operation;
-        let on_exit = self.on_exit;
+        let retain_secs = self.retain_secs;
         let program = self
             .launch
             .command
@@ -280,9 +270,14 @@ impl SpawnIntent {
             kind: ResourceKind::Terminal,
             launch: Some(Box::new(self.launch)),
             name: None,
-            on_exit,
+            on_exit: if retain_secs.is_some() {
+                ExitPolicy::Retain
+            } else {
+                ExitPolicy::Remove
+            },
             launch_mode: LaunchMode::Immediate,
             placement: Some(Box::new(placement)),
+            retain_secs,
         };
         match org::commit(conn, request_id, command).await {
             Ok(receipt) if receipt.authority == Some(authority) => {
@@ -451,7 +446,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_retained_placed_spawn_keeps_its_record_and_takes_no_duration() {
+    fn a_placed_spawn_carries_its_retention() {
         let frame = |secs: Option<Option<u32>>| FrameKind::SpawnResource {
             request_id: 1,
             group: phux_protocol::ids::GroupId::new(1),
@@ -469,15 +464,12 @@ mod tests {
                 )
             }),
         };
-        let policy = |secs: Option<Option<u32>>| {
-            SpawnIntent::from_frame(frame(secs), None).map(|i| i.on_exit)
+        let retain = |secs: Option<Option<u32>>| {
+            SpawnIntent::from_frame(frame(secs), None).map(|i| i.retain_secs)
         };
-        assert!(matches!(policy(None), Ok(ExitPolicy::Remove)));
-        assert!(matches!(policy(Some(Some(0))), Ok(ExitPolicy::Retain)));
-        assert!(matches!(
-            policy(Some(Some(30))),
-            Err(PlacedSpawnError::Invalid(_))
-        ));
+        assert!(matches!(retain(None), Ok(None)));
+        assert!(matches!(retain(Some(Some(0))), Ok(Some(0))));
+        assert!(matches!(retain(Some(Some(30))), Ok(Some(30))));
     }
 
     #[test]
