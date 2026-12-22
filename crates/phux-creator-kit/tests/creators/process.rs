@@ -14,12 +14,22 @@ use phux_resource::creator::{AnswerVerdict, CallFailed, Reply, TELL};
 
 use super::support::{acme, block, listed, said};
 
+/// Where the stand-in was built, as `cargo test` or nextest says at run time.
+fn program() -> std::ffi::OsString {
+    let mut names = [
+        "CARGO_BIN_EXE_phux-creator-stand-in",
+        "NEXTEST_BIN_EXE_phux-creator-stand-in",
+    ]
+    .into_iter();
+    names.find_map(std::env::var_os).expect("a test driver")
+}
+
 /// The program, and core's end of a connection to it.
 struct Program(Child);
 
 impl Program {
     fn start(state: &Path) -> (Self, Link) {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_phux-creator-stand-in"))
+        let mut child = Command::new(program())
             .arg(state)
             .env_clear()
             .stdin(Stdio::piped())
