@@ -6,16 +6,16 @@ lifecycle metadata for Grok Build sessions in phux panes. It requires `phux`
 server.
 
 ```sh
-grok plugin marketplace add no-phux/phux
-grok plugin install phux@phux --trust
+grok plugin install 'no-phux/phux#integrations/grok' --trust
 ```
 
-If the marketplace download times out (Grok allows 15 seconds), install from a
-checkout:
+The marketplace route (`grok plugin marketplace add no-phux/phux`) can time out:
+Grok allows 15 seconds for the download.
+
+From a checkout:
 
 ```sh
-git clone --depth 1 https://github.com/no-phux/phux
-grok plugin install ./phux/integrations/grok --trust
+grok plugin install ./integrations/grok --trust
 ```
 
 Grok also loads plugins installed for Claude Code. Both phux plugins are named

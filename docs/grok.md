@@ -13,15 +13,11 @@ when it needs you, and it can open panes of its own.
 
 ## Set it up
 
-[Install phux](./install.md) first. Then download the plugin and install it,
-once:
+[Install phux](./install.md) first. Then add the plugin, once:
 
 ```sh
-git clone --depth 1 https://github.com/no-phux/phux
-grok plugin install ./phux/integrations/grok --trust
+grok plugin install 'no-phux/phux#integrations/grok' --trust
 ```
-
-Keep the `phux` folder; Grok uses the plugin from there.
 
 Go to a project and start Grok in a phux session:
 
@@ -57,8 +53,9 @@ for `phux`, then quit Grok and start it again.
 
 ## Good to know
 
-- **Why not the plugin marketplace?** Grok gives the download 15 seconds, and
-  ours takes longer. When we tried it, it timed out every time.
+- **Skip the plugin marketplace.** Grok gives that download 15 seconds and ours
+  takes longer, so it timed out every time we tried. The command above fetches
+  the plugin directly.
 - **Use Claude Code too?** Grok also loads Claude's plugins. Install this one as
   well, or phux will think your Grok is a Claude.
 - To let your phone show the conversation, the plugin passes it to the phux
