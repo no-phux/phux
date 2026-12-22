@@ -250,7 +250,11 @@ fn legacy_or_invalid_agent_records_fail_closed() {
 
 #[test]
 fn frozen_workspace_archive() {
-    phux_frozen::custom_json("workspace-archive", |bytes| {
+    use phux_client::archive::WorkspaceArchive;
+    use phux_frozen::fields;
+    use phux_protocol::native_agent::SpawnNativeAgent;
+
+    let format = phux_frozen::custom_json("workspace-archive", |bytes| {
         let text = std::str::from_utf8(bytes).map_err(|error| error.to_string())?;
         let archive = parse_archive(text)?;
         serde_json::to_value(archive).map_err(|error| error.to_string())
@@ -260,6 +264,76 @@ fn frozen_workspace_archive() {
         "sessions.windows.panes.native_launch.guardian",
         "sessions.windows.panes.native_launch.guardian_expected",
         "sessions.windows.panes.native_launch.guardian_key",
-    ])
-    .check();
+    ]);
+    format.check();
+    // A new field does not compile until it is listed, and then fails until
+    // the newest fixture fills it.
+    format.fills(&[
+        fields!(
+            "",
+            WorkspaceArchive {
+                schema_version,
+                sessions
+            }
+        ),
+        fields!(
+            "sessions",
+            WorkspaceSession {
+                name,
+                active,
+                cwd,
+                host,
+                project,
+                project_link,
+                command,
+                windows
+            }
+        ),
+        fields!(
+            "sessions.windows",
+            WorkspaceWindow {
+                name,
+                active,
+                layout,
+                panes
+            }
+        ),
+        fields!(
+            "sessions.windows.panes",
+            WorkspacePane {
+                active,
+                title,
+                cwd,
+                command,
+                agent_session,
+                native_launch,
+                env,
+                cols,
+                rows
+            }
+        ),
+        fields!(
+            "sessions.windows.panes.agent_session",
+            WorkspaceAgentSession {
+                plugin_id,
+                integration_id,
+                native_id
+            }
+        ),
+        fields!(
+            "sessions.windows.panes.native_launch",
+            SpawnNativeAgent {
+                session,
+                backend,
+                provider,
+                command,
+                cwd,
+                env,
+                native_id,
+                guardian,
+                guardian_key,
+                guardian_expected
+            }
+        ),
+    ]);
 }
