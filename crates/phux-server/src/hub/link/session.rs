@@ -3,9 +3,9 @@
 use super::{
     AbortOnDrop, Arc, BACKOFF_BASE, BACKOFF_CAP, Backoff, CancellationToken, Cell, DialSpec,
     Duration, FramingError, HubEntry, HubLinkStatuses, LINK_KEEPALIVE_INTERVAL, LINK_SEND_TIMEOUT,
-    LINK_WRITE_QUEUE, LinkConn, LinkReader, LinkStatus, LinkTransport, LinkWrite, QueuedLinkWrite,
-    RELAY_DELIVERY_RETRY_INTERVAL, Rc, SatelliteHost, drive_link_writer, encode_frame_too_large,
-    info, plan_link, queue_link_write, read_link_token, warn,
+    LINK_WRITE_QUEUE, LinkConn, LinkReader, LinkStatus, LinkTransport, LinkWrite, PROTOCOL_VERSION,
+    QueuedLinkWrite, RELAY_DELIVERY_RETRY_INTERVAL, Rc, SatelliteHost, drive_link_writer,
+    encode_frame_too_large, info, plan_link, queue_link_write, read_link_token, warn,
 };
 
 /// Supervise one satellite link: plan, dial, relay, redial, until `cancel`
@@ -39,56 +39,58 @@ pub(crate) async fn run_link<T: LinkTransport>(
     };
 
     let mut backoff = Backoff::new(BACKOFF_BASE, BACKOFF_CAP);
+    // Which side to update, while the satellite speaks another major.
+    let mut other_major: Option<String> = None;
     loop {
         let attempt = backoff.failures().saturating_add(1);
         let inbound = matches!(spec, DialSpec::Inbound);
-        statuses.set(
-            &host,
-            if inbound {
-                LinkStatus::Awaiting
-            } else {
-                LinkStatus::Connecting { attempt }
-            },
-        );
+        if other_major.is_none() {
+            statuses.set(&host, dialing(inbound, attempt));
+        }
         let connect = async {
             // Re-read the token every attempt (rotation).
             let token = read_link_token(spec.token_file())?;
             transport.connect(&host, &spec, token).await
         };
         // Fail relay requests fast while the dial is in flight.
-        let Some(outcome) = inbox.drain_until(connect, "link is connecting").await else {
+        let why = other_major.as_deref().unwrap_or("link is connecting");
+        let Some(outcome) = inbox.drain_until(connect, why).await else {
             return;
         };
+        let known = std::mem::take(&mut other_major);
+        if let Err(error) = &outcome
+            && let Some(reason) = other_major_reason(&host, error)
+        {
+            let news = known.as_ref() != Some(&reason);
+            if inbox
+                .leave_alone(&statuses, &reason, news, inbound)
+                .await
+                .is_none()
+            {
+                return;
+            }
+            other_major = Some(reason);
+            continue;
+        }
 
         let (failed_attempt, last_error) = match outcome {
             Ok(conn) => {
                 info!(satellite = %host, target = %spec, "hub link established");
                 statuses.set(&host, LinkStatus::Connected);
                 let connected_at = tokio::time::Instant::now();
-                let session = run_relay_session(
-                    &host,
-                    conn,
-                    &mut inbox.relay_rx,
-                    &mut inbox.unsub_rx,
-                    &mut inbox.resume,
-                    &cancel,
-                    journal.as_ref(),
-                    &operations,
-                    Arc::clone(&resource_kinds),
-                );
-                match session.await {
-                    Some(reason) => {
-                        warn!(
-                            satellite = %host,
-                            reason = %reason,
-                            "hub link lost; scheduling redial"
-                        );
-                        // A fast death is a failed attempt (`settle_after_loss`).
-                        (backoff.settle_after_loss(connected_at.elapsed()), reason)
-                    }
-                    // Cancelled or every handle dropped: supervisor done.
-                    None => return,
-                }
+                let Some(reason) = inbox
+                    .relay(
+                        conn,
+                        journal.as_ref(),
+                        &operations,
+                        Arc::clone(&resource_kinds),
+                    )
+                    .await
+                else {
+                    return;
+                };
+                // A fast death is a failed attempt (`settle_after_loss`).
+                (backoff.settle_after_loss(connected_at.elapsed()), reason)
             }
             Err(error) => {
                 warn!(
@@ -117,14 +119,42 @@ pub(crate) async fn run_link<T: LinkTransport>(
                 last_error,
             },
         );
-        let backoff_sleep = tokio::time::sleep(retry_in);
-        let slept = inbox
-            .drain_until(backoff_sleep, "link is backing off before redial")
-            .await;
+        let why = "link is backing off before redial";
+        let slept = inbox.drain_until(tokio::time::sleep(retry_in), why).await;
         if slept.is_none() {
             return;
         }
     }
+}
+
+/// The status of a link that is being dialed, or that waits to be.
+const fn dialing(inbound: bool, attempt: u32) -> LinkStatus {
+    if inbound {
+        LinkStatus::Awaiting
+    } else {
+        LinkStatus::Connecting { attempt }
+    }
+}
+
+/// How long the hub leaves a satellite of another protocol major alone, even
+/// when it is asked for.
+const RECHECK_AFTER: Duration = Duration::from_secs(60);
+
+/// What to tell people when `error` is `host` turning this hub away for its
+/// protocol major: which side is older and how to update it.
+pub(super) fn other_major_reason(host: &SatelliteHost, error: &str) -> Option<String> {
+    let (_, requires) = error.split_once("server requires ")?;
+    let theirs: u16 = requires.split_once('.')?.0.parse().ok()?;
+    let ours = PROTOCOL_VERSION.major;
+    let (behind, there) = match theirs.cmp(&ours) {
+        std::cmp::Ordering::Greater => ("this hub".to_owned(), "here".to_owned()),
+        std::cmp::Ordering::Less => (host.to_string(), format!("on {host}")),
+        std::cmp::Ordering::Equal => return None,
+    };
+    Some(format!(
+        "{behind} needs updating: {host} speaks protocol {theirs} and this hub {ours}. Run \
+         `phux update` {there}. Everything on {host} keeps running"
+    ))
 }
 
 /// A link whose plan was refused is never dialed: publish the refusal,
@@ -165,6 +195,75 @@ pub(super) struct LinkInbox<'a> {
 }
 
 impl LinkInbox<'_> {
+    /// Serve `conn` until it is lost, and why. `None` when the supervisor is
+    /// done: cancelled, or every handle dropped.
+    async fn relay<C: LinkConn>(
+        &mut self,
+        conn: C,
+        journal: Option<&crate::state::SharedState>,
+        operations: &crate::hub::operation_fence::OperationFence,
+        resource_kinds: crate::hub::relay::ResourceKindCatalog,
+    ) -> Option<String> {
+        let reason = run_relay_session(
+            self.host,
+            conn,
+            &mut self.relay_rx,
+            &mut self.unsub_rx,
+            &mut self.resume,
+            self.cancel,
+            journal,
+            operations,
+            resource_kinds,
+        )
+        .await?;
+        warn!(satellite = %self.host, reason = %reason, "hub link lost; scheduling redial");
+        Some(reason)
+    }
+
+    /// Say that the satellite needs `reason`, and return once a new look at it
+    /// is worth it. An inbound satellite dials by itself; no other is dialed
+    /// again before someone asks for it. `None` ends the link.
+    async fn leave_alone(
+        &mut self,
+        statuses: &HubLinkStatuses,
+        reason: &str,
+        news: bool,
+        inbound: bool,
+    ) -> Option<()> {
+        if news {
+            warn!(satellite = %self.host, %reason, "satellite speaks another protocol");
+        }
+        let reason = reason.to_owned();
+        statuses.set(
+            self.host,
+            LinkStatus::NeedsUpdating {
+                reason: reason.clone(),
+            },
+        );
+        if inbound {
+            return Some(());
+        }
+        self.drain_until_asked(RECHECK_AFTER, &reason).await
+    }
+
+    /// [`Self::drain_until`] a relay request comes in after `quiet` has passed.
+    /// That one still fails with `why`; it is what makes a new look worth it.
+    async fn drain_until_asked(&mut self, quiet: Duration, why: &str) -> Option<()> {
+        self.drain_until(tokio::time::sleep(quiet), why).await?;
+        loop {
+            tokio::select! {
+                () = self.cancel.cancelled() => return None,
+                request = self.relay_rx.recv() => {
+                    crate::hub::relay::fail_fast(request?.request, self.host, why);
+                    return Some(());
+                }
+                unsubscribe = self.unsub_rx.recv() => {
+                    self.resume.withdraw(&unsubscribe?.unsubscribe);
+                }
+            }
+        }
+    }
+
     /// Await `until` while no link is up to carry relay traffic: every
     /// relay request fails fast with `why`, and unsubscribes withdraw what
     /// the next connection would resume. `None` means the supervisor

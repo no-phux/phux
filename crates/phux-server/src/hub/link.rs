@@ -11,7 +11,9 @@
 //!
 //! **Fail closed.** `plan_link` refuses a routable endpoint without both a
 //! token file and a pin, and plaintext `ws://` to routable hosts; a refusal
-//! (`LinkStatus::Refused`) is never retried. Lost links redial with capped
+//! (`LinkStatus::Refused`) is never retried. A satellite of another protocol
+//! major (`LinkStatus::NeedsUpdating`) is dialed again only when someone asks
+//! for it. Lost links redial with capped
 //! backoff, reset only after `LINK_STABLE_AFTER` of uptime; while down, queued
 //! requests fail fast with `SatelliteUnreachable`. Liveness is bounded by
 //! `LINK_KEEPALIVE_INTERVAL`/`LINK_IDLE_TIMEOUT` on every transport and writes
