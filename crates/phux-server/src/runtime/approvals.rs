@@ -5,6 +5,7 @@
 
 use std::time::Duration;
 
+use phux_core::SessionKey;
 use phux_protocol::ids::ApprovalId;
 use phux_protocol::wire::frame::{
     APPROVAL_APPROVE, APPROVAL_DECIDE_KEY_PREFIX, APPROVAL_DENY, ApprovalOutcome, Command,
@@ -15,6 +16,10 @@ use tokio::task::JoinSet;
 
 use super::commands::CommandContext;
 use crate::state::{ClientId, Decision, HoldRefusal, OpenedApproval, Outbound, SharedState};
+
+/// Why an approved session end did not run.
+const SESSION_CHANGED: &str =
+    "a pane moved to another session while this waited; the approval was for the session it was in";
 
 /// How a held command's wait ended.
 enum Ending {
@@ -92,6 +97,7 @@ async fn wait_for_decision(
         id,
         mut decision,
         ttl,
+        ends,
     } = opened;
     // However the wait ends (the connection closing aborts this task), a
     // still-pending approval is withdrawn. After any other ending the
@@ -101,7 +107,7 @@ async fn wait_for_decision(
         id,
     };
     let ending = await_ending(&ctx, id, ttl, &mut decision).await;
-    finish(&ctx, request_id, command, id, ending).await;
+    finish(&ctx, request_id, command, (id, &ends), ending).await;
 }
 
 /// A request that joined a pending hold: it waits for the same decision,
@@ -124,7 +130,8 @@ async fn wait_joined(
         decided = &mut decision => decided.map_or(Ending::Gone, Ending::Decided),
         () = ctx.token.cancelled() => Ending::Gone,
     };
-    finish(&ctx, request_id, command, id, ending).await;
+    // Only keyed commands join, and none of those ends a session by its panes.
+    finish(&ctx, request_id, command, (id, &[]), ending).await;
 }
 
 /// Answer the requester as the ending says: run the approved command, or
@@ -134,12 +141,12 @@ async fn finish(
     ctx: &CommandContext,
     request_id: u32,
     command: Command,
-    id: ApprovalId,
+    (id, ends): (ApprovalId, &[SessionKey]),
     ending: Ending,
 ) {
     let refusal = match ending {
         Ending::Decided(Decision::Approve) => {
-            return run_approved(ctx, request_id, command, id).await;
+            return run_approved(ctx, request_id, command, id, ends).await;
         }
         Ending::Gone => return,
         Ending::Decided(Decision::Deny) => "approval denied",
@@ -190,13 +197,25 @@ async fn expire_or_take(
 
 /// Run an approved command once, as the requester, after classifying it
 /// again under the requester's current grant and topology. A Terminal that
-/// moved out of the grant since, or a grant revoked since, is refused.
-async fn run_approved(ctx: &CommandContext, request_id: u32, command: Command, id: ApprovalId) {
-    let admitted = ctx
-        .state
-        .with(|s| crate::policy::authorize_command(s, ctx.client_id, &command))
-        .is_ok();
-    if !admitted {
+/// moved out of the grant since, or a grant revoked since, is refused. So is
+/// an end of a session other than `ends`, the ones the approver was shown.
+async fn run_approved(
+    ctx: &CommandContext,
+    request_id: u32,
+    command: Command,
+    id: ApprovalId,
+    ends: &[SessionKey],
+) {
+    let refusal = ctx.state.with(|s| {
+        if crate::policy::authorize_command(s, ctx.client_id, &command).is_err() {
+            Some((ErrorCode::PermissionDenied, "permission denied"))
+        } else if crate::policy::sessions_ended_through_panes(s, &command) != ends {
+            Some((ErrorCode::PreconditionFailed, SESSION_CHANGED))
+        } else {
+            None
+        }
+    });
+    if let Some((code, message)) = refusal {
         crate::audit::emit(
             crate::audit::Kind::CommandRefused,
             ctx.state.with(|s| s.audit_actor(ctx.client_id)),
@@ -205,13 +224,7 @@ async fn run_approved(ctx: &CommandContext, request_id: u32, command: Command, i
             crate::audit::Outcome::Denied,
             serde_json::json!({"id":id.to_string(),"phase":"recheck"}),
         );
-        reply(
-            &ctx.out_tx,
-            request_id,
-            ErrorCode::PermissionDenied,
-            "permission denied",
-        )
-        .await;
+        reply(&ctx.out_tx, request_id, code, message).await;
         return;
     }
     // Holdable commands (SIGNAL, TERMINATE, document INPUT) never route to

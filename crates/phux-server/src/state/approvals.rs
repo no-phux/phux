@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use phux_core::SessionKey;
 use phux_protocol::ids::{ApprovalId, ResourceId as WireResourceId};
 use phux_protocol::wire::frame::{
     ActorRef, AgentEvent, ApprovalOutcome, Command, Scope, TerminalSignal,
@@ -78,6 +79,9 @@ pub(crate) struct OpenedApproval {
     pub decision: oneshot::Receiver<Decision>,
     /// How long the approval waits before it expires.
     pub ttl: Duration,
+    /// The sessions the command ends through its panes, as its record shows
+    /// them. Approved after a pane moved, it must not end another.
+    pub ends: Vec<SessionKey>,
 }
 
 /// Why an action could not be held.
@@ -177,10 +181,12 @@ impl ServerState {
                 .map(|client| self.clients.actor_ref(client)),
             _ => None,
         };
+        let ends = crate::policy::sessions_ended_through_panes(self, command);
         let record = approval_record(
             &self.clients.actor_ref(requester),
             id,
             command,
+            &ends,
             ttl,
             provider.as_ref(),
         );
@@ -208,7 +214,12 @@ impl ServerState {
             crate::audit::Outcome::Held,
             json!({ "id": id.to_string(), "client": requester.0 }),
         );
-        Ok(OpenedApproval { id, decision, ttl })
+        Ok(OpenedApproval {
+            id,
+            decision,
+            ttl,
+            ends,
+        })
     }
 
     /// Join an identical keyed request (same requester, command, and
@@ -362,6 +373,7 @@ fn approval_record(
     requester: &ActorRef,
     id: ApprovalId,
     command: &Command,
+    ends: &[SessionKey],
     ttl: Duration,
     provider: Option<&ActorRef>,
 ) -> Vec<u8> {
@@ -372,7 +384,7 @@ fn approval_record(
         "id": id.to_string(),
         "requester": actor_json(requester),
         "method": crate::audit::command_name(command),
-        "subjects": subjects(command),
+        "subjects": subjects(command, ends),
         "requested_at_ms": requested_at_ms,
         "expires_at_ms": requested_at_ms.saturating_add(ttl_ms),
     });
@@ -403,8 +415,9 @@ fn actor_json(actor: &ActorRef) -> Value {
 
 /// The subjects the held command names, in the registry selector grammar
 /// (`terminal:3`, `terminal:<host>/3`, `session:<key>`, `resource:<key>`,
-/// `global`), or `session:<name>` for a forced detach of one session.
-fn subjects(command: &Command) -> Vec<String> {
+/// `global`), or `session:<name>` for a forced detach of one session. The
+/// sessions it `ends` come before the panes it closes.
+fn subjects(command: &Command, ends: &[SessionKey]) -> Vec<String> {
     match command {
         Command::DetachClients {
             session: Some(name),
@@ -415,8 +428,11 @@ fn subjects(command: &Command) -> Vec<String> {
         Command::ResourceRemove { resource, .. } => return vec![format!("resource:{resource}")],
         _ => {}
     }
-    let terminals: Vec<String> = crate::policy::held_terminals(command)
-        .map(crate::audit::terminal_selector)
+    let ended = (ends.iter())
+        .filter_map(|key| crate::org_wire::session_key(*key))
+        .map(|key| format!("session:{key}"));
+    let terminals: Vec<String> = ended
+        .chain(crate::policy::held_terminals(command).map(crate::audit::terminal_selector))
         .collect();
     if terminals.is_empty() {
         vec!["global".to_owned()]
