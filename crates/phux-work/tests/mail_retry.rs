@@ -7,10 +7,15 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::thread;
 use std::time::{Duration, Instant};
 
+/// For a machine that is busy, not for the keeper: it opens the store and
+/// syncs each commit before it answers, and with 250 of these tests at once
+/// every answer came, the last after 4 s. A keeper that never answers still fails.
+const PATIENCE: Duration = Duration::from_secs(60);
+
 fn owned_keeper(endpoint: &Endpoint) -> thread::JoinHandle<KeeperExit> {
     let serving = endpoint.clone();
     let keeper = thread::spawn(move || run_keeper(&serving, Duration::from_secs(2)).unwrap());
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + PATIENCE;
     while UnixStream::connect(&endpoint.socket).is_err() {
         assert!(Instant::now() < deadline, "owned keeper did not start");
         thread::sleep(Duration::from_millis(5));
@@ -31,18 +36,18 @@ fn mail_recovers_same_durable_operation_after_a_real_keeper_reply_is_lost() {
     let actual = endpoint.socket.clone();
     let proxy = thread::spawn(move || {
         let (mut caller, _) = listener.accept().unwrap();
-        caller
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
+        caller.set_read_timeout(Some(PATIENCE)).unwrap();
         let mut request = String::new();
-        BufReader::new(&mut caller).read_line(&mut request).unwrap();
+        BufReader::new(&mut caller)
+            .read_line(&mut request)
+            .expect("the caller's send");
         let mut backend = UnixStream::connect(actual).unwrap();
-        backend
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
+        backend.set_read_timeout(Some(PATIENCE)).unwrap();
         backend.write_all(request.as_bytes()).unwrap();
         let mut committed = String::new();
-        BufReader::new(&backend).read_line(&mut committed).unwrap();
+        BufReader::new(&backend)
+            .read_line(&mut committed)
+            .expect("the keeper's answer to the send");
         assert!(!committed.is_empty(), "real keeper completed the exchange");
         // The store committed and replied to the proxy. Drop that reply and
         // close the caller side: its write is uncertain, not rejected.
