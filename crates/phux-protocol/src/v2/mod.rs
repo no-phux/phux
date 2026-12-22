@@ -96,10 +96,12 @@ pub use layout::{
 pub use message::{FieldSpec, MessageSpec};
 pub use names::{AskId, CreatorName, ExternalId, FlavorName, FlavorRef, NameError, PluginId};
 pub use open::{Extra, Kept, Open};
-pub use party::{ActsFor, Attribution, Evidence, OutsideKind, Party, PrincipalId, Reach};
-pub use record::{Block, Detached, Home, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, OnEnd, Why};
+pub use party::{
+    ActsFor, Attribution, Claim, Evidence, OutsideKind, Party, PrincipalId, Reach, Role,
+};
+pub use record::{Block, Chosen, Detached, Home, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, OnEnd, Why};
 pub use request::{NewBlock, NewStack, NewTab, Op, PlaceAt, StartNow};
-pub use run::{CloseTarget, Outcome, Owed, PendingClose, ProcIdentity, Run, RunState};
+pub use run::{CloseTarget, Outcome, Owed, PendingClose, PendingStop, ProcIdentity, Run, RunState};
 pub use server::{DeliveryKind, EndWhy, Failure, ToClient};
 pub use session::{Attrs, Repository, Session, SessionLifetime, Tab};
 pub use status::{Activity, ClientRef, InputLease, Progress, Size, SizeOwner, SizeUnit, Status};
@@ -117,7 +119,7 @@ use bytes::{Bytes, BytesMut};
 
 use crate::wire::compress;
 use crate::wire::frame::{MAX_FRAME_LEN, TYPE_FRAME_COMPRESSED};
-use creator::{Announce, Announced, Claim, Standing, StartSummary, Withdrawn};
+use creator::{Announce, Announced, Standing, StartSummary, Withdrawn};
 
 // The limits are what the largest honest one needs, with room to spare. What
 // a server sends in parts is limited to a part, and one part holds at least
@@ -128,7 +130,6 @@ json::records! {
     request DataAt 4;
     request Target 4;
     row Attribution 16;
-    row Claim 16;
     row ProcIdentity 4;
     row Outcome 16;
     row Status 16;
@@ -150,6 +151,11 @@ json::records! {
     row Matches 1024;
     row FlavorList 1024;
     row CreatorList 2048;
+}
+
+impl Record for creator::Claim {
+    const NAME: &'static str = "CreatorClaim";
+    const MAX_BYTES: usize = 16 * 1024;
 }
 
 macro_rules! wrappers {

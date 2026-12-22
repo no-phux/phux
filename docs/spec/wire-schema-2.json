@@ -1260,7 +1260,7 @@
           "id": 12,
           "name": "by",
           "required": false,
-          "type": "Claim"
+          "type": "CreatorClaim"
         },
         {
           "doc": "The record.",
@@ -4268,7 +4268,7 @@
     "Applied": 1048576,
     "Ask": 65536,
     "Attribution": 16384,
-    "Claim": 16384,
+    "CreatorClaim": 16384,
     "CreatorList": 2097152,
     "DataAt": 4096,
     "Declaration": 1048576,
@@ -4361,7 +4361,7 @@
         "acts_for": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Role"
+              "$ref": "#/$defs/CreatorRole"
             }
           ],
           "default": "unknown",
@@ -4371,7 +4371,7 @@
         "again": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Claim"
+              "$ref": "#/$defs/CreatorClaim"
             },
             {
               "type": "null"
@@ -4431,7 +4431,7 @@
         "started_by": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Claim"
+              "$ref": "#/$defs/CreatorClaim"
             },
             {
               "type": "null"
@@ -5045,6 +5045,14 @@
           ],
           "description": "Lives and dies with that block. Same host, same session. This is the\nonly link between lifetimes."
         },
+        "chosen": {
+          "$ref": "#/$defs/Chosen",
+          "default": {
+            "name": false,
+            "reach": false
+          },
+          "description": "What someone other than its creator decided. The creator announcing it\nagain does not change that."
+        },
         "created": {
           "$ref": "#/$defs/Stamp",
           "description": "When it was made."
@@ -5437,6 +5445,10 @@
                   "$ref": "#/$defs/BlockKey",
                   "description": "The block closed there."
                 },
+                "close": {
+                  "$ref": "#/$defs/OperationId",
+                  "description": "The close."
+                },
                 "host": {
                   "$ref": "#/$defs/HostKey",
                   "description": "The host."
@@ -5444,13 +5456,54 @@
               },
               "required": [
                 "host",
-                "block"
+                "block",
+                "close"
               ],
               "type": "object"
             }
           },
           "required": [
             "owed_settled"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A run must still end, though its block is gone.",
+          "properties": {
+            "ending": {
+              "$ref": "#/$defs/PendingStop"
+            }
+          },
+          "required": [
+            "ending"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "It has.",
+          "properties": {
+            "ending_over": {
+              "properties": {
+                "block": {
+                  "$ref": "#/$defs/BlockKey",
+                  "description": "The block it ran."
+                },
+                "run": {
+                  "$ref": "#/$defs/RunId",
+                  "description": "The run."
+                }
+              },
+              "required": [
+                "block",
+                "run"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ending_over"
           ],
           "type": "object"
         },
@@ -5805,24 +5858,36 @@
         }
       ]
     },
+    "Chosen": {
+      "description": "Which of the things a creator says about a block someone else decided.",
+      "properties": {
+        "name": {
+          "default": false,
+          "description": "Its name.",
+          "type": "boolean"
+        },
+        "reach": {
+          "default": false,
+          "description": "Who may see it.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "Claim": {
-      "description": "Someone, on a creator's word. It says nothing about how the creator\nknows, because only the server may: everyone else reads it as\n[`super::Evidence::Vouched`].",
+      "description": "A party as a request names it. It carries no evidence, because no sender\ncan give any: what is stored says what phux knows.",
       "properties": {
         "label": {
-          "description": "Their name.",
+          "default": null,
+          "description": "Their name as people know it. Used only from a block's own creator;\nfor anyone else phux uses the name it knows.",
           "type": [
             "string",
             "null"
           ]
         },
         "party": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Party"
-            }
-          ],
-          "description": "Who.",
-          "x-open": true
+          "$ref": "#/$defs/Party",
+          "description": "Who."
         }
       },
       "required": [
@@ -5974,6 +6039,31 @@
         }
       ]
     },
+    "CreatorClaim": {
+      "description": "Someone, on a creator's word.\n\nIt is [`super::Claim`], and keeps a kind of party this build does not\nknow. It says nothing about how the creator\nknows, because only the server may: everyone else reads it as\n[`super::Evidence::Vouched`].",
+      "properties": {
+        "label": {
+          "description": "Their name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "party": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Party"
+            }
+          ],
+          "description": "Who.",
+          "x-open": true
+        }
+      },
+      "required": [
+        "party"
+      ],
+      "type": "object"
+    },
     "CreatorGeneration": {
       "description": "Rises each time a creator registers.",
       "format": "uint64",
@@ -6042,6 +6132,34 @@
     "CreatorName": {
       "description": "3 to 128 bytes: two or more dot-separated kebab-case parts",
       "type": "string"
+    },
+    "CreatorRole": {
+      "description": "Whose work an announced block does.",
+      "oneOf": [
+        {
+          "const": "unknown",
+          "description": "Nobody said.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One party's.",
+          "properties": {
+            "one": {
+              "$ref": "#/$defs/CreatorClaim"
+            }
+          },
+          "required": [
+            "one"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "shared",
+          "description": "Several people or agents direct it.",
+          "type": "string"
+        }
+      ]
     },
     "DataAt": {
       "description": "What a plugin's value belongs to. It goes when that does.",
@@ -6605,6 +6723,18 @@
     "FlavorRef": {
       "description": "The exact preset that made a block, and who contributed it.",
       "properties": {
+        "base": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FlavorName"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The flavor of the creator's own that a contributed one stands on: its\nfacts and outputs. Absent when `flavor` is the creator's own. It never\nchanges for a block."
+        },
         "creator": {
           "$ref": "#/$defs/CreatorName",
           "description": "The creator."
@@ -6726,7 +6856,7 @@
     },
     "HostView": {
       "additionalProperties": true,
-      "description": "A host: its sessions, the hosts it is linked to and who is connected.",
+      "description": "A host: its sessions, the hosts it is linked to, who is connected and\nwhat has yet to end.",
       "properties": {
         "clients": {
           "description": "Every connected client.",
@@ -6760,6 +6890,13 @@
           "description": "What the host is called.",
           "type": "string"
         },
+        "owed": {
+          "description": "Closes another host has not confirmed.",
+          "items": {
+            "$ref": "#/$defs/Owed"
+          },
+          "type": "array"
+        },
         "server": {
           "$ref": "#/$defs/InstanceId",
           "description": "Its server process. When it changes, `live` starts again."
@@ -6768,6 +6905,13 @@
           "description": "Every session, those of linked hosts included.",
           "items": {
             "$ref": "#/$defs/SessionLine"
+          },
+          "type": "array"
+        },
+        "stops": {
+          "description": "Runs here that must still end, though their blocks are gone.",
+          "items": {
+            "$ref": "#/$defs/PendingStop"
           },
           "type": "array"
         }
@@ -6780,7 +6924,9 @@
         "live",
         "sessions",
         "hosts",
-        "clients"
+        "clients",
+        "owed",
+        "stops"
       ],
       "type": "object"
     },
@@ -7147,13 +7293,13 @@
         "acts_for": {
           "anyOf": [
             {
-              "$ref": "#/$defs/ActsFor"
+              "$ref": "#/$defs/Role"
             },
             {
               "type": "null"
             }
           ],
-          "description": "Whose work it does. Absent: whoever the caller acts for, else the\ncaller."
+          "description": "Whose work it does. Absent: whoever the caller acts for, else the\ncaller, or unknown where that would have the block work for itself."
         },
         "borrow": {
           "description": "Only show it here; nothing is started ([`super::Block::borrowed`]).\nNeeds a key and another host.",
@@ -7179,7 +7325,7 @@
               "type": "null"
             }
           ],
-          "description": "The creator's own id for it."
+          "description": "The creator's own id for it. A creator's announcement needs one: it is\nwhat makes announcing the same thing twice harmless."
         },
         "key": {
           "anyOf": [
@@ -7675,7 +7821,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Make a block.",
+          "description": "Make a block, or find the one its creator's own id already names here.\n\nAnnouncing one that is here ([`StartNow::AlreadyRunning`]) updates its\nname, whom it acts for, its reach and its run, and never its place.\nOne that left may come back under the same key. If a person closed it,\nan announcement is refused and any other request to open it brings it\nback.",
           "properties": {
             "open": {
               "properties": {
@@ -7713,7 +7859,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Put a block somewhere else.",
+          "description": "Put a block somewhere else. If it is closing, that close is undone.\n\nTo another session it takes what is bound to it and what is drawn in\nits spot. Refused, naming the block, when that would part it from one\nwith a spot of its own, or from the block it is bound to.",
           "properties": {
             "place": {
               "properties": {
@@ -7882,12 +8028,12 @@
         },
         {
           "additionalProperties": false,
-          "description": "Change whose work a block does. Only from the creator that announced\nit, which may move its own block between [`ActsFor::One`] and\n[`ActsFor::Shared`].",
+          "description": "Change whose work a block does. Only from the creator that announced\nit, which may move its own block between [`Role::One`] and\n[`Role::Shared`].",
           "properties": {
             "set_acts_for": {
               "properties": {
                 "acts_for": {
-                  "$ref": "#/$defs/ActsFor",
+                  "$ref": "#/$defs/Role",
                   "description": "Whose work it does now."
                 },
                 "block": {
@@ -7909,7 +8055,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Tie a block to others anew, as when a conversation resumes in another\nterminal. Both links are replaced; one left out is removed.",
+          "description": "Tie a block to others anew, as when a conversation resumes in another\nterminal. Both links are replaced; one left out is removed. Only from\nthe server or the owning creator.\n\nIt takes its new parent's session, with what is bound to it, and is\nrefused if it would have to leave a tab for that. Shown with a block it\nwas tied to, it is shown with the new one instead.",
           "properties": {
             "rebind": {
               "properties": {
@@ -7958,7 +8104,7 @@
             "close": {
               "properties": {
                 "force": {
-                  "description": "Stop what does not stop when asked.",
+                  "description": "Kill at once when it lands, instead of asking first and killing\nafter a grace period.",
                   "type": "boolean"
                 },
                 "only_if_empty": {
@@ -8027,7 +8173,7 @@
                   "description": "The block."
                 },
                 "force": {
-                  "description": "Stop it even if it does not stop when asked.",
+                  "description": "Kill it at once, instead of asking first and killing after a grace\nperiod.",
                   "type": "boolean"
                 },
                 "run": {
@@ -8092,7 +8238,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Undo an earlier request.",
+          "description": "Undo an earlier request that only organized things, exactly: a tab\ncomes back as it was. Refused once anything it touched has changed.\nUndoing the undo does it again.",
           "properties": {
             "undo": {
               "properties": {
@@ -8295,6 +8441,11 @@
           "$ref": "#/$defs/OperationId",
           "description": "The request that asked for it."
         },
+        "force": {
+          "default": false,
+          "description": "Kill it at once, without asking it to stop first.",
+          "type": "boolean"
+        },
         "host": {
           "$ref": "#/$defs/HostKey",
           "description": "The host that must be told."
@@ -8407,7 +8558,7 @@
           "description": "The request that asked for it."
         },
         "force": {
-          "description": "Stop what does not stop when asked, once it lands.",
+          "description": "Kill what it closes at once when it lands. Without this it is asked to\nstop first and killed after the server's grace period.",
           "type": "boolean"
         },
         "target": {
@@ -8426,6 +8577,62 @@
         "asked",
         "until",
         "force"
+      ],
+      "type": "object"
+    },
+    "PendingStop": {
+      "additionalProperties": true,
+      "description": "A run on this host that must end and whose block is already gone.\n\nWhat [`Owed`] is for another host. It is kept until its creator or the server\nsays the run is over, so that a crash can't leave a program running that\nnothing remembers.",
+      "properties": {
+        "block": {
+          "$ref": "#/$defs/BlockKey",
+          "description": "The block it ran."
+        },
+        "bound_to": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BlockKey"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The block it was bound to, if that is why it had to go."
+        },
+        "close": {
+          "$ref": "#/$defs/OperationId",
+          "description": "The request that ended its block."
+        },
+        "creator": {
+          "$ref": "#/$defs/CreatorName",
+          "description": "Who runs it."
+        },
+        "ends_with": {
+          "$ref": "#/$defs/EndsWith",
+          "description": "What a restart of the server means for it."
+        },
+        "force": {
+          "default": false,
+          "description": "Kill it at once, without asking it to stop first.",
+          "type": "boolean"
+        },
+        "run": {
+          "$ref": "#/$defs/Run",
+          "description": "The run as it was when its block went, process and registration\nincluded."
+        },
+        "since": {
+          "$ref": "#/$defs/Stamp",
+          "description": "Since when."
+        }
+      },
+      "required": [
+        "block",
+        "creator",
+        "run",
+        "ends_with",
+        "close",
+        "since"
       ],
       "type": "object"
     },
@@ -8571,7 +8778,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "In the exact spot of a block that could not be matched\n([`super::Home::Unmatched`]), whose record goes. Refused for any other\nblock: nothing else gives up its spot to a new one.",
+          "description": "Exactly where a block that could not be matched is\n([`super::Home::Unmatched`]), whose record goes: the same spot, or the\nsame reason for having none. Refused for any other block: nothing else\ngives up its place to a new one.",
           "properties": {
             "instead_of": {
               "properties": {
@@ -8951,11 +9158,11 @@
       "type": "integer"
     },
     "Role": {
-      "description": "Whose work an announced block does.",
+      "description": "Whose work a block is to do, as a request says it. What is stored is\n[`ActsFor`].",
       "oneOf": [
         {
           "const": "unknown",
-          "description": "Nobody said.",
+          "description": "The sender does not say.",
           "type": "string"
         },
         {
@@ -9257,13 +9464,6 @@
           "minimum": 0,
           "type": "integer"
         },
-        "owed": {
-          "description": "Closes another host has not confirmed.",
-          "items": {
-            "$ref": "#/$defs/Owed"
-          },
-          "type": "array"
-        },
         "server": {
           "$ref": "#/$defs/InstanceId",
           "description": "That host's server process. When it changes, `live` starts again."
@@ -9294,8 +9494,7 @@
         "session",
         "tabs",
         "blocks",
-        "closes",
-        "owed"
+        "closes"
       ],
       "type": "object"
     },

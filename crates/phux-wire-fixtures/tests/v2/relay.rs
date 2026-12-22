@@ -21,7 +21,8 @@ fn later_view() -> Value {
     view["blocks"].as_array_mut().unwrap().truncate(1);
     let block = &mut view["blocks"][0]["block"];
     block["made_by"] = json!({
-        "creator": "future.thing", "flavor": "new-kind", "from": "acme", "later": news(),
+        "creator": "future.thing", "flavor": "new-kind", "from": "acme", "base": null,
+        "later": news(),
     });
     block["detached"] = json!({"why": {"in_a_dock": {"edge": "top"}}, "since": 5, "later": "x"});
     block["run"]["outcome"] = json!({"evaporated": 9});
@@ -43,7 +44,6 @@ fn later_view() -> Value {
     view["tabs"][0]["layout"]["split"]["later"] = news();
     view["tabs"][0]["layout"]["split"]["first"]["leaf"]["later"] = news();
     view["closes"][0]["by"]["later"] = news();
-    view["owed"][0]["later"] = news();
     view["later"] = news();
     view
 }
@@ -78,7 +78,7 @@ fn through(frame: &Bytes) -> Bytes {
 
 /// Kept by the hub as it keeps its own rows, and sent from there.
 fn stored(frame: &Bytes) -> Bytes {
-    use phux_core::block::{Block, Owed, PendingClose, Session, Tab, read_row, write_row};
+    use phux_core::block::{Block, PendingClose, Session, Tab, read_row, write_row};
     fn keep<R, W>(sent: &W) -> W
     where
         R: serde::Serialize + serde::de::DeserializeOwned,
@@ -92,7 +92,6 @@ fn stored(frame: &Bytes) -> Bytes {
     view.session = keep::<Session, _>(&view.session);
     view.tabs = view.tabs.iter().map(keep::<Tab, _>).collect();
     view.closes = view.closes.iter().map(keep::<PendingClose, _>).collect();
-    view.owed = view.owed.iter().map(keep::<Owed, _>).collect();
     for BlockView { block, .. } in &mut view.blocks {
         *block = keep::<Block, _>(block);
     }
@@ -404,6 +403,7 @@ pub fn may_be_new(op: &Value, changed: &Value) -> bool {
         "creator",
         "flavor",
         "from",
+        "base",
         "external",
     ];
     match (op, changed) {

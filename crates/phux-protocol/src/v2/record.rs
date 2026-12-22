@@ -54,6 +54,10 @@ pub struct Block {
     pub runs_in: Option<BlockRef>,
     /// Who opened it. Never changes.
     pub started_by: Kept<Attribution>,
+    /// What someone other than its creator decided. The creator announcing it
+    /// again does not change that.
+    #[serde(default)]
+    pub chosen: Kept<Chosen>,
     /// Whose work it is doing.
     pub acts_for: Open<ActsFor>,
     /// Who may see that it exists.
@@ -75,6 +79,17 @@ pub struct Block {
     /// Fields this build does not know.
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+/// Which of the things a creator says about a block someone else decided.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct Chosen {
+    /// Its name.
+    #[serde(default)]
+    pub name: bool,
+    /// Who may see it.
+    #[serde(default)]
+    pub reach: bool,
 }
 
 /// Where a block runs.

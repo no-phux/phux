@@ -98,7 +98,7 @@ fn answers() -> Vec<ToClient> {
             session: Some(session(1)),
             view: Some(41),
             live: Some(10),
-            event: sample("Event", 19),
+            event: sample("Event", 21),
             body: Some(opaque()),
         }
         .into(),

@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use super::keys::{BlockKey, BlockRef, HostKey, OperationId, Revision, RunId, SessionKey, TabKey};
 use super::layout::{LayoutNode, Share, Side};
 use super::names::{ExternalId, FlavorRef};
-use super::party::{ActsFor, Reach};
+use super::party::{Reach, Role};
 use super::record::{OnEnd, Why};
 use super::run::CloseTarget;
 use super::session::{Attrs, SessionLifetime};
@@ -54,9 +54,10 @@ pub enum PlaceAt {
         /// The new divider, as in [`Self::Beside`].
         share: Option<Share>,
     },
-    /// In the exact spot of a block that could not be matched
-    /// ([`super::Home::Unmatched`]), whose record goes. Refused for any other
-    /// block: nothing else gives up its spot to a new one.
+    /// Exactly where a block that could not be matched is
+    /// ([`super::Home::Unmatched`]), whose record goes: the same spot, or the
+    /// same reason for having none. Refused for any other block: nothing else
+    /// gives up its place to a new one.
     InsteadOf {
         /// That block.
         block: BlockKey,
@@ -92,11 +93,12 @@ pub struct NewBlock {
     /// The block it can be seen running in.
     pub runs_in: Option<BlockRef>,
     /// Whose work it does. Absent: whoever the caller acts for, else the
-    /// caller.
-    pub acts_for: Option<ActsFor>,
+    /// caller, or unknown where that would have the block work for itself.
+    pub acts_for: Option<Role>,
     /// Who may see that it exists.
     pub reach: Reach,
-    /// The creator's own id for it.
+    /// The creator's own id for it. A creator's announcement needs one: it is
+    /// what makes announcing the same thing twice harmless.
     pub external: Option<ExternalId>,
     /// Only show it here; nothing is started ([`super::Block::borrowed`]).
     /// Needs a key and another host.
@@ -231,7 +233,13 @@ pub enum Op {
         /// Where in its order.
         index: u16,
     },
-    /// Make a block.
+    /// Make a block, or find the one its creator's own id already names here.
+    ///
+    /// Announcing one that is here ([`StartNow::AlreadyRunning`]) updates its
+    /// name, whom it acts for, its reach and its run, and never its place.
+    /// One that left may come back under the same key. If a person closed it,
+    /// an announcement is refused and any other request to open it brings it
+    /// back.
     Open {
         /// The block.
         block: Box<NewBlock>,
@@ -240,7 +248,11 @@ pub enum Op {
         /// The host it runs on; this one if left out.
         on: Option<HostKey>,
     },
-    /// Put a block somewhere else.
+    /// Put a block somewhere else. If it is closing, that close is undone.
+    ///
+    /// To another session it takes what is bound to it and what is drawn in
+    /// its spot. Refused, naming the block, when that would part it from one
+    /// with a spot of its own, or from the block it is bound to.
     Place {
         /// The block.
         block: BlockKey,
@@ -281,16 +293,21 @@ pub enum Op {
         reach: Reach,
     },
     /// Change whose work a block does. Only from the creator that announced
-    /// it, which may move its own block between [`ActsFor::One`] and
-    /// [`ActsFor::Shared`].
+    /// it, which may move its own block between [`Role::One`] and
+    /// [`Role::Shared`].
     SetActsFor {
         /// The block.
         block: BlockKey,
         /// Whose work it does now.
-        acts_for: ActsFor,
+        acts_for: Role,
     },
     /// Tie a block to others anew, as when a conversation resumes in another
-    /// terminal. Both links are replaced; one left out is removed.
+    /// terminal. Both links are replaced; one left out is removed. Only from
+    /// the server or the owning creator.
+    ///
+    /// It takes its new parent's session, with what is bound to it, and is
+    /// refused if it would have to leave a tab for that. Shown with a block it
+    /// was tied to, it is shown with the new one instead.
     Rebind {
         /// The block.
         block: BlockKey,
@@ -307,7 +324,8 @@ pub enum Op {
         undo_for_ms: u32,
         /// Refuse unless nothing is running in it.
         only_if_empty: bool,
-        /// Stop what does not stop when asked.
+        /// Kill at once when it lands, instead of asking first and killing
+        /// after a grace period.
         force: bool,
     },
     /// Undo a close that has not landed.
@@ -321,7 +339,8 @@ pub enum Op {
         block: BlockKey,
         /// The run.
         run: RunId,
-        /// Stop it even if it does not stop when asked.
+        /// Kill it at once, instead of asking first and killing after a grace
+        /// period.
         force: bool,
     },
     /// Start a block again.
@@ -333,7 +352,9 @@ pub enum Op {
         /// SHA-256 of new options; absent keeps the stored ones.
         options_digest: Option<[u8; 32]>,
     },
-    /// Undo an earlier request.
+    /// Undo an earlier request that only organized things, exactly: a tab
+    /// comes back as it was. Refused once anything it touched has changed.
+    /// Undoing the undo does it again.
     Undo {
         /// That request.
         original: OperationId,

@@ -4,12 +4,12 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::ask::Ask;
-use super::keys::{BlockKey, BlockRef, HostKey, OperationId, SessionKey, TabKey};
+use super::keys::{BlockKey, BlockRef, HostKey, OperationId, RunId, SessionKey, TabKey};
 use super::names::AskId;
 use super::open::{Extra, Kept, Open};
 use super::party::Attribution;
 use super::record::Block;
-use super::run::{Owed, PendingClose};
+use super::run::{Owed, PendingClose, PendingStop};
 use super::session::{Session, Tab};
 use super::status::{InputLease, SizeOwner, Status};
 use super::view::{ClientLine, CreatorLine, Down, HostLine, SessionLine};
@@ -71,6 +71,17 @@ pub enum Change {
         host: HostKey,
         /// The block closed there.
         block: BlockKey,
+        /// The close.
+        close: OperationId,
+    },
+    /// A run must still end, though its block is gone.
+    Ending(Box<PendingStop>),
+    /// It has.
+    EndingOver {
+        /// The block it ran.
+        block: BlockKey,
+        /// The run.
+        run: RunId,
     },
     /// What a block says about itself changed.
     Status {

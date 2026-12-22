@@ -52,10 +52,14 @@ open_byte! {
     }
 }
 
-/// Someone, on a creator's word. It says nothing about how the creator
+/// Someone, on a creator's word.
+///
+/// It is [`super::Claim`], and keeps a kind of party this build does not
+/// know. It says nothing about how the creator
 /// knows, because only the server may: everyone else reads it as
 /// [`super::Evidence::Vouched`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "CreatorClaim")]
 pub struct Claim {
     /// Who.
     pub party: Open<Party>,
@@ -108,6 +112,7 @@ const fn owner_only() -> Reach {
 /// Whose work an announced block does.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
+#[schemars(rename = "CreatorRole")]
 pub enum Role {
     /// Nobody said.
     #[default]

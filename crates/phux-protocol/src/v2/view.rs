@@ -12,11 +12,12 @@ use super::keys::{
 use super::names::{CreatorName, FlavorName, FlavorRef};
 use super::open::{Extra, Kept, Open};
 use super::record::Block;
-use super::run::{Owed, PendingClose};
+use super::run::{Owed, PendingClose, PendingStop};
 use super::session::{Session, Tab};
 use super::status::{ClientRef, InputLease, SizeOwner, Status};
 
-/// A host: its sessions, the hosts it is linked to and who is connected.
+/// A host: its sessions, the hosts it is linked to, who is connected and
+/// what has yet to end.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct HostView {
     /// The host.
@@ -35,6 +36,10 @@ pub struct HostView {
     pub hosts: Vec<Kept<HostLine>>,
     /// Every connected client.
     pub clients: Vec<Kept<ClientLine>>,
+    /// Closes another host has not confirmed.
+    pub owed: Vec<Owed>,
+    /// Runs here that must still end, though their blocks are gone.
+    pub stops: Vec<PendingStop>,
     /// Fields this build does not know.
     #[serde(flatten)]
     pub extra: Extra,
@@ -122,8 +127,6 @@ pub struct SessionView {
     pub blocks: Vec<BlockView>,
     /// Closes that can still be undone.
     pub closes: Vec<PendingClose>,
-    /// Closes another host has not confirmed.
-    pub owed: Vec<Owed>,
     /// Fields this build does not know.
     #[serde(flatten)]
     pub extra: Extra,

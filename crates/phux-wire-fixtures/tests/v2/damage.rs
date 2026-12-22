@@ -195,7 +195,7 @@ fn printing_a_message_never_shows_what_it_carries() {
             "9, 9, 9",
             "7, 7, 7",
             "8, 8, 8",
-            "chosen",
+            "custom: Some(\"c\")",
             "Confirm(",
         ] {
             assert!(!shown.contains(secret), "{secret}: {shown}");

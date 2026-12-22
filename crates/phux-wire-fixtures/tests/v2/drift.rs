@@ -46,6 +46,11 @@ fn view() -> Value {
     record("SessionView").swap_remove(0)
 }
 
+fn host(name: &str) -> Vec<Value> {
+    let view = record("HostView").swap_remove(0);
+    view[name].as_array().unwrap().clone()
+}
+
 fn rows(name: &str) -> Vec<Value> {
     view()[name].as_array().unwrap().clone()
 }
@@ -59,7 +64,10 @@ fn core_understands_everything_the_wire_can_say() {
     rows("closes")
         .iter()
         .for_each(understood::<core::PendingClose>);
-    rows("owed").iter().for_each(understood::<core::Owed>);
+    host("owed").iter().for_each(understood::<core::Owed>);
+    host("stops")
+        .iter()
+        .for_each(understood::<core::PendingStop>);
     for row in rows("blocks") {
         understood::<core::Block>(&row["block"]);
     }
@@ -77,7 +85,7 @@ fn core_understands_everything_the_wire_can_say() {
 
 /// Requests a peer has no way to send. `RUN_*` reports have messages of
 /// their own.
-const NOT_ON_THE_WIRE: [&str; 7] = [
+const NOT_ON_THE_WIRE: [&str; 10] = [
     "close_expired",
     "owed_settled",
     "set_facts",
@@ -85,6 +93,10 @@ const NOT_ON_THE_WIRE: [&str; 7] = [
     "run_resumed",
     "run_ended",
     "run_lost",
+    "run_saved",
+    "withdraw",
+    // Only for clients older than 2.0.
+    "session_arrange",
 ];
 
 fn assert_same<C: DeserializeOwned, W: DeserializeOwned>(what: &str) {
@@ -103,6 +115,9 @@ fn the_wire_has_every_name_core_has() {
     }
     same!(
         ActsFor,
+        Chosen,
+        Claim,
+        Role,
         Attribution,
         Axis,
         BlockRef,
@@ -174,6 +189,7 @@ fn the_wire_has_every_field_of_every_row() {
         bound_to,
         runs_in,
         started_by,
+        chosen,
         acts_for,
         reach,
         created,
@@ -185,6 +201,7 @@ fn the_wire_has_every_field_of_every_row() {
         extra: _,
     } = first[0].clone();
     let by = started_by.clone();
+    let stopped = run.clone().unwrap();
     understood::<wire::Block>(&json!(core::Block {
         key,
         alias,
@@ -192,12 +209,13 @@ fn the_wire_has_every_field_of_every_row() {
         home,
         borrowed,
         facts,
-        made_by,
+        made_by: made_by.clone(),
         name: name.clone(),
         detached,
         bound_to,
         runs_in,
         started_by,
+        chosen,
         acts_for,
         reach,
         created,
@@ -254,6 +272,18 @@ fn the_wire_has_every_field_of_every_row() {
         block: key,
         close,
         since: created,
+        force: true,
+        extra: extra(),
+    }));
+    understood::<wire::PendingStop>(&json!(core::PendingStop {
+        block: key,
+        creator: made_by.creator.clone(),
+        run: stopped,
+        ends_with: core::EndsWith::Itself,
+        bound_to: Some(key),
+        close,
+        since: created,
+        force: true,
         extra: extra(),
     }));
 }
@@ -270,6 +300,12 @@ fn both_treat_the_future_alike() {
     }
     for close in rows("closes") {
         future::each(&close, alike::<core::PendingClose, wire::PendingClose>);
+    }
+    for row in host("owed") {
+        future::each(&row, alike::<core::Owed, wire::Owed>);
+    }
+    for row in host("stops") {
+        future::each(&row, alike::<core::PendingStop, wire::PendingStop>);
     }
     for who in record("Attribution") {
         future::each(&who, alike::<core::Attribution, wire::Attribution>);

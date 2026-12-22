@@ -47,17 +47,9 @@ const CLOSED: [&str; 13] = [
     "SessionOn",
 ];
 
-/// What a request may hold unknown, because a row keeps it as it is: a split,
-/// and whom a block acts for.
-const KEPT_IN_REQUESTS: [&str; 7] = [
-    "Attribution",
-    "Evidence",
-    "Evidence.relayed",
-    "OutsideKind",
-    "Party",
-    "PrincipalId",
-    "Split_NewStack",
-];
+/// What a request may hold unknown, because a row keeps it as it is: a field
+/// of a split, and what kind of party a block acts for.
+const KEPT_IN_REQUESTS: [&str; 3] = ["OutsideKind", "PrincipalId", "Split_NewStack"];
 
 #[test]
 fn nothing_a_later_build_adds_is_lost_in_silence() {

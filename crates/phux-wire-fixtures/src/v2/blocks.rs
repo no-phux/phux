@@ -46,7 +46,7 @@ pub(super) fn facts(ends_with: &str) -> Value {
 }
 
 pub(super) fn made_by() -> Value {
-    json!({"creator": "acme.board", "flavor": "wide", "from": "acme"})
+    json!({"creator": "acme.board", "flavor": "wide", "from": "acme", "base": "plain"})
 }
 
 pub(super) fn proc() -> Value {
@@ -97,6 +97,7 @@ fn row(n: usize) -> Value {
         "bound_to": block(2), "runs_in": here(2),
         "started_by": pick(attributions()), "acts_for": pick(acts_for),
         "reach": (["owner_only", "granted"][n % 2]), "created": 3,
+        "chosen": {"name": true, "reach": true},
         "on_end": (["remove", "keep"][n % 2]), "run": run, "external": "their id",
         "needs": ["later"], "revision": 12,
     })
@@ -151,7 +152,15 @@ pub(super) fn closes() -> Vec<Value> {
 }
 
 pub(super) fn owed() -> Value {
-    json!({"host": FAR, "block": block(1), "close": OPERATION, "since": 5})
+    json!({"host": FAR, "block": block(1), "close": OPERATION, "since": 5, "force": true})
+}
+
+pub(super) fn stop() -> Value {
+    let run = row(0)["run"].clone();
+    json!({
+        "block": block(1), "creator": "acme.board", "run": run, "ends_with": "itself",
+        "bound_to": block(2), "close": OPERATION, "since": 5, "force": true,
+    })
 }
 
 fn new_block(start: &str, acts_for: &Value) -> Value {
@@ -166,7 +175,8 @@ fn new_tab() -> Value {
     let stack =
         |start, acts_for| json!({"leaf": {"blocks": [new_block(start, &acts_for)], "front": 0}});
     let first = stack("yes", json!("unknown"));
-    let second = stack("later", json!({"one": owner()}));
+    let who = json!({"party": {"principal": "owner"}, "label": "Anna"});
+    let second = stack("later", json!({"one": who}));
     json!({
         "name": "build", "locked": true,
         "layout": {"split": {"axis": "row", "share": 5000, "first": first, "second": second}},

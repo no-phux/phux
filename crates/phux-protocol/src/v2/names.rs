@@ -188,4 +188,9 @@ pub struct FlavorRef {
     pub flavor: FlavorName,
     /// The plugin that contributed the flavor, if not the creator itself.
     pub from: Option<PluginId>,
+    /// The flavor of the creator's own that a contributed one stands on: its
+    /// facts and outputs. Absent when `flavor` is the creator's own. It never
+    /// changes for a block.
+    #[serde(default)]
+    pub base: Option<FlavorName>,
 }

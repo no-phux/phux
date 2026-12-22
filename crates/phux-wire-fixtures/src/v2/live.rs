@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use super::blocks::{
-    OPERATION, SERVER, a_session, a_tab, blocks, closes, facts, made_by, owed, owner,
+    OPERATION, SERVER, a_session, a_tab, blocks, closes, facts, made_by, owed, owner, stop,
 };
 use super::creator::declaration;
 use super::{FAR, HOST, block, here, session, tab};
@@ -81,7 +81,7 @@ fn block_views() -> Vec<Value> {
 fn session_view() -> Value {
     json!({
         "host": HOST, "server": SERVER, "view": 40, "live": 9, "session": a_session(),
-        "tabs": [a_tab()], "blocks": block_views(), "closes": closes(), "owed": [owed()],
+        "tabs": [a_tab()], "blocks": block_views(), "closes": closes(),
     })
 }
 
@@ -122,7 +122,9 @@ fn changes() -> Vec<Value> {
         json!({"closing": closes()[0]}),
         json!({"closing_over": {"close": OPERATION, "undone": true}}),
         json!({"owed": owed()}),
-        json!({"owed_settled": {"host": FAR, "block": key}}),
+        json!({"owed_settled": {"host": FAR, "block": key, "close": OPERATION}}),
+        json!({"ending": stop()}),
+        json!({"ending_over": {"block": key, "run": 2}}),
         json!({"status": {"block": key, "status": status("idle")}}),
         json!({"ask": {"block": key, "ask": asks()[0]}}),
         json!({"ask_over": {"block": key, "ask": "q1"}}),
@@ -155,7 +157,7 @@ pub(super) fn records() -> Vec<(&'static str, Vec<Value>)> {
             "HostView",
             vec![json!({
                 "host": HOST, "server": SERVER, "name": "studio", "intake": session(9), "live": 3,
-                "sessions": [session_line()], "hosts": links.map(host_line), "clients": [client_line()],
+                "sessions": [session_line()], "hosts": links.map(host_line), "clients": [client_line()], "owed": [owed()], "stops": [stop()],
             })],
         ),
         ("SessionView", vec![session_view()]),

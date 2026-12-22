@@ -95,7 +95,7 @@ pub(super) fn records() -> Vec<(&'static str, Vec<Value>)> {
     withdrawn.extend(outcomes().into_iter().map(ended));
     vec![
         ("Declaration", vec![declaration()]),
-        ("Claim", vec![claim()]),
+        ("CreatorClaim", vec![claim()]),
         ("Announce", (0..3).map(announce).collect()),
         (
             "Announced",
@@ -226,7 +226,7 @@ fn outputs() -> Vec<FromCreator> {
             at: Some(Stamp(9)),
             kind: "said".into(),
             withheld: Some(true),
-            by: Some(sample("Claim", 0)),
+            by: Some(sample("CreatorClaim", 0)),
             body: data(),
         }),
         about!(SnapshotOutput {
