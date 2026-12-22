@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use opencode_kit::client::{PreparedToolEvent, StreamDelta, StreamPartLifecycle, StreamStep};
 use opencode_kit::model::{Message, PreparedToolProgress, Transcript};
+use phux_protocol::ids::ResourceId;
 
 mod stream;
 /// Maximum per-session `(version, changed_from)` records retained for
@@ -123,6 +124,9 @@ pub(crate) struct OpenCode {
     /// so `rune::region_with` around the timeline skips composer keystrokes
     /// without ever serving a stale disclosure, copy, media, or math frame.
     pub(super) view_fx_rev: u64,
+    /// Conversations the window has already listed, so auto-view switches
+    /// each one only when it first appears in a shown terminal.
+    pub(super) auto_seen: HashSet<(ResourceId, String)>,
     /// The live connection, when there is one (`live`).
     pub(super) live: super::live::Live,
     /// The machine identity (`link.server`, `machines.current`) the current
@@ -199,6 +203,7 @@ impl OpenCode {
         session_view::forget_sessions(&ids);
         self.sessions = rune::Tracked::default();
         self.pre_hydration_gapped.clear();
+        self.auto_seen.clear();
         self.titles.clear();
         self.code_wrap.clear();
         self.view_fx_rev = self.view_fx_rev.wrapping_add(1);

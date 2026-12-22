@@ -71,6 +71,11 @@ only this window's local correlation, not host work.
 → OpenCode timeline** hides conversations and launch controls; searching
 `OpenCode` on phone points to that setting rather than changing it.
 
+`[labs] opencode-auto-view` is off by default. Turn it on in **Settings → Labs
+→ OpenCode auto view** to switch the terminal on screen to the native timeline
+when OpenCode starts there. It requires `opencode-timeline`. Choosing
+**Terminal** stays on the shell, and a background terminal never takes focus.
+
 - **Existing TUI:** run it in a Phux pane with the
   [`@phux/opencode`](../../integrations/opencode-v2/README.md) companion
   enabled and open a conversation there. The companion reports the exact TUI
