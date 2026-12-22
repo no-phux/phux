@@ -255,7 +255,7 @@ fn harm_block(b: &mut Block, harm: HarmBlock) {
                 block: block(to),
             };
             who.party = Party::Block(to).into();
-            b.acts_for = ActsFor::One(who.into()).into();
+            b.acts_for = ActsFor::One(Box::new(who.into())).into();
         }
         HarmBlock::Facts(placeable, needs_binding, can_be_bound_to) => {
             let known = b.facts.known;

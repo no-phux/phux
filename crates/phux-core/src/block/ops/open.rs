@@ -330,7 +330,7 @@ impl Work<'_> {
         let Some(role) = &new.acts_for else {
             let mut known = behind.into_iter().chain([own]);
             let fits = known.find(|who| !self.leads_to(who, key));
-            let role = fits.map_or(ActsFor::Unknown, |who| ActsFor::One(who.into()));
+            let role = fits.map_or(ActsFor::Unknown, |who| ActsFor::One(Box::new(who.into())));
             return Ok(role.into());
         };
         if on.is_none() && self.is_creator_of(new) {
@@ -347,7 +347,7 @@ impl Work<'_> {
         let mut who = who.filter(|who| who.party.known() == Some(&claim.party));
         let who = who.next().or_else(|| self.started_by(&own, claim));
         let who = who.ok_or(Refusal::Invalid("the caller does not act for that party"))?;
-        Ok(ActsFor::One(who.into()).into())
+        Ok(ActsFor::One(Box::new(who.into())).into())
     }
 
     /// Whether work done for `who` would come back round to `key`.
@@ -416,5 +416,5 @@ pub(super) fn vouched(role: &Role, creator: &CreatorName) -> Result<ActsFor, Ref
         evidence: evidence.into(),
         label: claim.label.clone(),
     };
-    Ok(ActsFor::One(who.into()))
+    Ok(ActsFor::One(Box::new(who.into())))
 }
