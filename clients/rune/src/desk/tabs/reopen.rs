@@ -183,6 +183,10 @@ impl Desk {
     /// Hide whole tabs for their grace with one arrangement write. False,
     /// with nothing written, when any of them can't be hidden.
     fn hide_closed_tabs(&mut self, tabs: &[Vec<ResourceId>]) -> bool {
+        // With Undo off nothing brings the tab back, so it ends now.
+        if self.undo_close_secs() == 0 {
+            return false;
+        }
         let ids = tabs.concat();
         if tabs.iter().any(Vec::is_empty) || !ids.iter().all(ResourceId::is_local) {
             return false;

@@ -84,3 +84,17 @@ fn closing_every_pane_ends_the_session() {
     rt.update(|d, _| d.close_resource(id(1)));
     assert!(ends_session(&sent_commands(&client)));
 }
+
+/// The question said the programs end when the tab closes.
+#[test]
+fn undo_off_ends_the_tab_at_once() {
+    let mut arrangement = doc(split(1, 2));
+    arrangement.add_group("other".to_owned(), id(3));
+    arrangement.active = 0;
+    let (client, mut rt) = held(&running::<3>(), &arrangement, false);
+    rt.update(|d, _| d.set_undo_close_secs(0));
+    close_second_tab(&client, &mut rt);
+    let sent = sent_commands(&client);
+    assert_eq!(closes(&sent), 1, "{sent:?}");
+    assert!(!rt.state.recently_closed(&id(3)), "nothing to reopen");
+}
