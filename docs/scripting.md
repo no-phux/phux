@@ -270,9 +270,11 @@ phux notify --level warn "deploy 90%" "us-east still rolling"
 The app and the terminal UI show it as a toast; an out-of-sight `warn` or
 `error` also raises a notification, per `[notifications]` in
 [config](./reference/config.md). Each note replaces the pane's last one and
-is stored as `phux.note/v1` pane metadata. A pane's OSC 9 and 777 become
-its note too, marked `"notify": true` so it notifies out of sight like a
-`warn` note, unless `[notifications] from-programs = "off"`
+is stored as `phux.note/v1` pane metadata. `phux resource show --json` lists
+the pane's last five as `notes`, one per `--id`. A pane may post five notes
+at once, then one a second; the server silently drops the rest. A pane's
+OSC 9 and 777 become its note too, marked `"notify": true` so it notifies
+out of sight like a `warn` note, unless `[notifications] from-programs = "off"`
 ([program protocol](./program-protocol.md#relationship-to-other-sequences)).
 
 ## The clipboard

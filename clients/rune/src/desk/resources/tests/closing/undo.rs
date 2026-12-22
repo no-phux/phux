@@ -74,6 +74,7 @@ fn live_notes_from_a_closed_tab_stay_quiet_but_open_tabs_still_report() {
             body: None,
             at: 1,
             notify: true,
+            id: None,
         };
         rt.update(|d, tx| {
             d.apply(
@@ -99,6 +100,7 @@ fn live_notes_from_a_closed_tab_stay_quiet_but_open_tabs_still_report() {
                     body: None,
                     at: 2,
                     notify: false,
+                    id: None,
                 }),
                 live: true,
             },

@@ -6,6 +6,7 @@ use std::path::Path;
 
 use phux_core::process::TerminalProcessState;
 use phux_protocol::ids::ResourceId;
+use phux_protocol::note::NoteHistory;
 use phux_protocol::wire::frame::{
     Command, CommandResult, CommandValue, PaneNotify, RESOURCE_NOTIFY_KEY, RESOURCE_TAGS_KEY, Scope,
 };
@@ -54,6 +55,9 @@ pub struct ResourceDetails {
     /// (`phux.ports/v1`); `None` for another kind, or when the server has no
     /// answer (no sample yet, a platform it cannot ask, an older server).
     pub ports: Option<Vec<crate::ports::ListeningPort>>,
+    /// The Terminal's last notes, oldest first (`phux.note-history/v1`);
+    /// `None` for another kind, before its first note, or on an older server.
+    pub notes: Option<Vec<phux_protocol::note::Note>>,
     /// Degradation notices collected along the way.
     pub unreachable: Vec<String>,
 }
@@ -130,6 +134,21 @@ pub async fn show(socket: &Path, resource: &ResourceId) -> Result<ResourceDetail
     } else {
         None
     };
+    let notes = if is_terminal {
+        use phux_protocol::wire::frame::RESOURCE_NOTE_HISTORY_KEY;
+        read_json(
+            &mut conn,
+            resource,
+            9,
+            RESOURCE_NOTE_HISTORY_KEY,
+            &mut unreachable,
+        )
+        .await?
+        .and_then(|record| serde_json::from_value::<NoteHistory>(record).ok())
+        .map(|history| history.notes)
+    } else {
+        None
+    };
     drop(conn);
     Ok(ResourceDetails {
         session: session_name(&snapshot, &info),
@@ -142,6 +161,7 @@ pub async fn show(socket: &Path, resource: &ResourceId) -> Result<ResourceDetail
         controller,
         sized_by,
         ports,
+        notes,
         unreachable,
     })
 }
@@ -357,6 +377,10 @@ mod tests {
                     br#"{"ports":[{"port":5173,"address":"127.0.0.1","family":"ipv4","pid":43}]}"#
                         .to_vec(),
                 ),
+                phux_protocol::wire::frame::RESOURCE_NOTE_HISTORY_KEY => Some(
+                    br#"{"notes":[{"level":"warn","title":"deploy done","at":9,"id":"deploy"}]}"#
+                        .to_vec(),
+                ),
                 _ => None,
             });
         let details = show_against(spec, ResourceId::local(7))
@@ -384,6 +408,10 @@ mod tests {
             doc["ports"],
             json!([{"port": 5173, "address": "127.0.0.1", "family": "ipv4", "pid": 43}])
         );
+        assert_eq!(
+            doc["notes"],
+            json!([{"level": "warn", "title": "deploy done", "at": 9, "id": "deploy"}])
+        );
         assert!(doc["agent_session"].is_null());
     }
 
@@ -400,6 +428,7 @@ mod tests {
             details.to_json()["ports"].is_null(),
             "no record is no answer"
         );
+        assert!(details.to_json()["notes"].is_null());
     }
 
     #[tokio::test]

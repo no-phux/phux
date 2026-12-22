@@ -31,6 +31,8 @@ pub struct MetadataStore {
     /// Bumped by every change to a key the workspace archive reads
     /// ([`is_archived_key`]); part of the autosave revision (ADR-0150).
     archived_revision: u64,
+    /// Each pane's note rate limit, while it has spent any (`super::notes`).
+    pub(super) note_gates: HashMap<WireResourceId, std::time::Instant>,
 }
 
 /// Whether `phux workspace save` reads `key`: a native agent-session
@@ -328,6 +330,15 @@ impl ServerState {
         if prev.as_ref() == Some(&value) {
             return Vec::new();
         }
+        let note_history = match scope {
+            Scope::Resource(pane) if key == phux_protocol::wire::frame::RESOURCE_NOTE_KEY => {
+                if !self.note_due(pane, std::time::Instant::now()) {
+                    return Vec::new();
+                }
+                self.note_history_with(pane, &value)
+            }
+            _ => None,
+        };
         if matches!(scope, Scope::Global) && key == phux_config::KeepAwake::MODE_KEY {
             crate::keep_awake::nudge();
         }
@@ -358,6 +369,13 @@ impl ServerState {
         }
         let delivered = self.broadcast_metadata_change(scope, key, Some(&value), writer);
         let _ = self.metadata.set(scope, key, value);
+        if let Some(history) = note_history {
+            self.metadata_set(
+                scope,
+                phux_protocol::wire::frame::RESOURCE_NOTE_HISTORY_KEY,
+                history,
+            );
+        }
         delivered
     }
 

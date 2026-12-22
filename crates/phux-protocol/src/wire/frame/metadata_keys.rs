@@ -170,9 +170,9 @@ pub fn decode_pane_parent(value: &[u8]) -> Option<u32> {
 
 /// Terminal-scoped key holding the latest note posted with `phux notify`.
 ///
-/// UTF-8 JSON `{ "level", "title", "body"?, "at" }`, `level` one of `info`,
-/// `warn`, `error` (`docs/scripting.md#notes`). Each note replaces the last.
-/// Stored opaquely.
+/// UTF-8 JSON `{ "level", "title", "body"?, "at", "id"? }`, `level` one of
+/// `info`, `warn`, `error` (`docs/scripting.md#notes`). Each note replaces the
+/// last. The server rate-limits it per pane.
 pub const RESOURCE_NOTE_KEY: &str = "phux.note/v1";
 
 /// Terminal-scoped key holding the pane's notify mode ([`PaneNotify`]).
@@ -289,6 +289,10 @@ pub const RESOURCE_SIZED_BY_KEY: &str = "phux.sized-by/v1";
 /// cannot ask, and once the pane's processes stop being readable. Clients
 /// must not set or delete it.
 pub const RESOURCE_PORTS_KEY: &str = "phux.ports/v1";
+
+/// Server-owned Terminal-scoped record of the pane's last five notes,
+/// oldest first, one per `id`: UTF-8 JSON `{ "notes": [...] }`.
+pub const RESOURCE_NOTE_HISTORY_KEY: &str = "phux.note-history/v1";
 
 /// Server-owned global index of OSC 7577 program-resume records.
 ///

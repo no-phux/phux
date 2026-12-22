@@ -63,6 +63,7 @@ pub(crate) fn dispatch(
             args.body.as_deref(),
             args.level,
             args.pane.as_deref(),
+            args.id.as_deref(),
             args.json.json,
             socket,
         ),

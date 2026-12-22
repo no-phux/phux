@@ -121,14 +121,15 @@ fn metadata_samples() -> Vec<(FrameKind, &'static Rule)> {
 /// The server-owned keys outside the approval records, in any scope.
 fn server_owned_samples() -> Vec<(FrameKind, &'static Rule)> {
     use crate::wire::frame::{
-        RESOURCE_CONTROLLER_KEY, RESOURCE_PORTS_KEY, RESOURCE_PROGRAM_STATUS_KEY,
-        RESOURCE_PROGRAM_STATUS_RECORD_PREFIX, RESOURCE_SIZED_BY_KEY,
+        RESOURCE_CONTROLLER_KEY, RESOURCE_NOTE_HISTORY_KEY, RESOURCE_PORTS_KEY,
+        RESOURCE_PROGRAM_STATUS_KEY, RESOURCE_PROGRAM_STATUS_RECORD_PREFIX, RESOURCE_SIZED_BY_KEY,
     };
     let mut samples = Vec::new();
     for key in [
         RESOURCE_CONTROLLER_KEY,
         RESOURCE_SIZED_BY_KEY,
         RESOURCE_PORTS_KEY,
+        RESOURCE_NOTE_HISTORY_KEY,
         RESOURCE_PROGRAM_STATUS_KEY,
         RESOURCE_PROGRAM_STATUS_RECORD_PREFIX,
         "phux.program-status.record/v1/build/test",

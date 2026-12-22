@@ -38,6 +38,7 @@ pub mod forward;
 pub mod ids;
 pub mod kinds;
 pub mod native_agent;
+pub mod note;
 pub mod open_url;
 pub mod policy;
 pub mod scope;
