@@ -26,6 +26,21 @@ fn act_button(action: Action, key: &'static str, size: Size, t: &Tokens) -> El {
         .on_press(|d: &mut Desk, tx: &mut rune::Tx| d.update_act(tx))
 }
 
+/// The way past a server that will never be updated, while the app waits.
+fn anyway_button(updater: &Updater, key: &'static str, size: Size, t: &Tokens) -> Option<El> {
+    let waits = !updater.busy() && !updater.left_behind().is_empty();
+    waits.then(|| {
+        button(
+            key,
+            "Update the app anyway",
+            ButtonVariant::Outline,
+            size,
+            t,
+        )
+        .on_press(|d: &mut Desk, tx: &mut rune::Tx| d.update_app_anyway(tx))
+    })
+}
+
 /// Real transfer progress only; verifying has no percentage to show.
 fn progress(percent: u8, t: &Tokens) -> El {
     Progress::new(Some(f32::from(percent) / 100.0))
@@ -53,6 +68,9 @@ fn headline(updater: &Updater, in_place: bool) -> String {
         (_, None, _) if updater.only_waits() => "A phux update waits for a newer app".to_owned(),
         // Never "up to date" over an error: the lines below say what failed.
         (_, None, _) if updater.message.is_some() => "Couldn't check for updates".to_owned(),
+        (_, None, Some(version)) if !updater.left_behind().is_empty() => {
+            format!("Phux app {version} waits for a server")
+        }
         (_, _, Some(version)) if updater.staged.is_some() => {
             format!("Phux app {version} installs on restart")
         }
@@ -92,6 +110,8 @@ fn detail(updater: &Updater, remote: Option<&str>) -> Vec<String> {
         .message
         .clone()
         .filter(|said| Some(said) != waits.as_ref());
+    // One wait at a time: a server update that goes first says its own.
+    lines.extend(updater.app_waits().filter(|_| updater.action().is_none()));
     lines.extend(waits);
     lines.extend(said);
     lines
@@ -141,6 +161,8 @@ pub(super) fn card(desk: &Desk, p: &Tokens) -> Option<El> {
         .extend(percent.map(|percent| progress(percent, t).key("update-card-progress")));
     card.actions
         .extend((updater.action()).map(|action| act_button(action, "update-act", Size::SMALL, t)));
+    card.actions
+        .extend(anyway_button(updater, "update-anyway", Size::SMALL, t));
     Some(notice_card::card(card, false, false, t))
 }
 
@@ -270,6 +292,8 @@ pub(super) fn settings(desk: &Desk, t: &Tokens) -> El {
         }
         buttons = buttons.child(act);
     }
+    let size = Size::LARGE.touch(true);
+    buttons = buttons.children(anyway_button(updater, "update-anyway-settings", size, t));
     buttons = buttons.children(check_button(desk, t));
     let installed = updater
         .cli
@@ -326,6 +350,7 @@ pub(super) fn warnings(desk: &Desk, t: &Tokens) -> Option<El> {
     let s = &t.space;
     let updater = &desk.updater;
     let mut messages: Vec<_> = updater.message.iter().cloned().collect();
+    messages.extend(updater.app_waits());
     if let Some((now, incoming)) = updater.protocol_warning() {
         messages.push(format!(
             "Protocol {now} → {incoming}. The server needs updating too."
@@ -397,6 +422,38 @@ mod tests {
         // A check that failed still says so.
         desk.updater.message = Some("phux: offline".into());
         assert_eq!(headline(&desk.updater, false), "Couldn't check for updates");
+    }
+
+    /// An app that would leave a server behind offers one thing: going on.
+    #[test]
+    fn a_waiting_app_names_the_server_and_can_be_taken_anyway() {
+        let mut desk = Desk::with_preferences(
+            &Resolved::offline("waiting app"),
+            None,
+            rune::prefs::Prefs::memory(),
+        );
+        desk.updater.install = Ok("/not-an-installed-app".into());
+        desk.updater.hold_for_test("1.0");
+        desk.updater.cli = None;
+        desk.updater.release = Some(crate::updates::Release {
+            version: "999.0.0".into(),
+            sha256: String::new(),
+            size: 1,
+            protocol: "999.0".into(),
+        });
+        let said = headline(&desk.updater, false);
+        assert_eq!(said, "Phux app 999.0.0 waits for a server");
+        let lines = detail(&desk.updater, None).join(" ");
+        assert!(lines.contains("this computer"), "{lines}");
+        let mut rt = crate::test_support::runtime(
+            desk,
+            crate::ui::view,
+            (1100.0, 720.0),
+            rune::Env::new(false, 1.0),
+        );
+        rt.frame(0.0);
+        assert!(rt.find("update-act").is_none());
+        assert!(crate::ui::element(&rt, "update-anyway").focusable);
     }
 
     /// Every pressable is focusable, the card's action included;

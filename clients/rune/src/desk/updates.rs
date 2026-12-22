@@ -1,6 +1,7 @@
 //! The updater's state: one worker at a time, its results drained on Rune's
 //! poll. Downloading never restarts anything; that stays a separate click.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -98,6 +99,11 @@ pub struct Updater {
     /// The version whose card was closed; a newer one reopens it. Kept in
     /// prefs, so a closed card stays closed across launches.
     dismissed: Option<String>,
+    /// Other machines whose servers this app has spoken to since it started
+    /// and that have not moved past it.
+    others: BTreeSet<String>,
+    /// The app version someone chose to take whatever it leaves behind.
+    anyway: Option<String>,
     /// Diagnostics just went to the clipboard; the button says so for a moment.
     pub copied: bool,
     done: super::worker::Replies<Done>,
@@ -138,6 +144,8 @@ impl Updater {
             message: None,
             asked: false,
             dismissed: prefs.get("update_dismissed"),
+            others: BTreeSet::new(),
+            anyway: None,
             copied: false,
             done: super::worker::Replies::default(),
             waker: None,
@@ -258,64 +266,14 @@ impl Updater {
     /// The server has an update this app may start.
     pub fn phux_due(&self) -> bool {
         self.phux_ready()
-            && [updates::own_protocol(), self.next_app()]
-                .iter()
-                .any(|app| !self.locks_out(app, !self.pending_handoff))
-    }
-
-    /// The server's update suits the app that is running and not the newer one
-    /// on offer. It goes first and by itself: the newer app may need it.
-    fn phux_goes_alone(&self) -> bool {
-        self.phux_due() && self.locks_out(&self.next_app(), !self.pending_handoff)
+            && (!self.locks_out(&self.next_app(), !self.pending_handoff)
+                || !self.goes_on()
+                    && !self.locks_out(&updates::own_protocol(), !self.pending_handoff))
     }
 
     fn phux_ready(&self) -> bool {
         self.managed().is_some()
             && (self.pending_handoff || self.cli.as_ref().is_some_and(|c| c.available && c.mutable))
-    }
-
-    /// What the app speaks once the update it has, or is offered, is in.
-    fn next_app(&self) -> String {
-        let release = self.release.as_ref();
-        release
-            .filter(|_| self.staged.is_some() || self.app_due())
-            .map_or_else(updates::own_protocol, |release| release.protocol.clone())
-    }
-
-    /// Whether the server update leads where an app of protocol `app` can't
-    /// follow, as far as the last check knows. A phux that doesn't say where it
-    /// leads stays in its major. Without `install` the server goes to what is
-    /// on disk.
-    fn locks_out(&self, app: &str, install: bool) -> bool {
-        let leads = self.cli.as_ref().and_then(|cli| {
-            let on_disk = cli.protocol_current.as_ref().filter(|_| !install);
-            on_disk.or(cli.protocol_target.as_ref())
-        });
-        leads.is_some_and(|leads| !updates::same_protocol_line(leads, app))
-    }
-
-    /// Why the server's update is held back, when it is: neither this app nor
-    /// the one on offer could open what it leads to.
-    pub fn server_waits(&self) -> Option<String> {
-        let held = self.phux_ready() && !self.phux_due();
-        held.then(|| self.waits_text())
-    }
-
-    /// Whether a held update is all there is to say: nothing failed.
-    pub fn only_waits(&self) -> bool {
-        self.message.as_ref().map_or_else(
-            || self.server_waits().is_some(),
-            |message| *message == self.waits_text(),
-        )
-    }
-
-    fn waits_text(&self) -> String {
-        let cli = self.cli.as_ref();
-        let target = cli.map_or_else(String::new, |cli| format!(" {}", cli.target_label));
-        format!(
-            "phux{target} needs a newer app than this one. The server waits until this app can \
-             be updated too, and everything in it keeps running."
-        )
     }
 
     pub fn action(&self) -> Option<Action> {
@@ -326,6 +284,9 @@ impl Updater {
             return Some(Action::UpdateServer {
                 retry: self.pending_handoff,
             });
+        }
+        if !self.left_behind().is_empty() {
+            return None;
         }
         match (self.staged.is_some(), self.app_due(), self.phux_due()) {
             (true, _, true) => Some(Action::RestartAndUpdateServer),
@@ -338,26 +299,6 @@ impl Updater {
             }),
             (false, false, false) => None,
         }
-    }
-
-    /// `(the server now, incoming)` when the new app speaks another protocol
-    /// major and this update won't move the server there.
-    pub fn protocol_warning(&self) -> Option<(String, String)> {
-        if self.phux_goes_alone() {
-            return None;
-        }
-        let incoming = self.release.as_ref().filter(|_| self.app_due())?;
-        let cli = self.cli.as_ref();
-        let now = cli
-            .and_then(|cli| cli.protocol_current.clone())
-            .unwrap_or_else(updates::own_protocol);
-        if updates::same_protocol_line(&now, &incoming.protocol) {
-            return None;
-        }
-        let lands = cli
-            .and_then(|cli| cli.protocol_target.as_deref())
-            .is_some_and(|target| updates::same_protocol_line(target, &incoming.protocol));
-        (!(lands && self.phux_due())).then(|| (now, incoming.protocol.clone()))
     }
 
     fn download(&mut self) {
@@ -435,7 +376,9 @@ impl Updater {
 
     pub fn card_open(&self) -> bool {
         let closed = self.dismissed.is_some() && self.dismissed == self.card_version();
-        let live = self.action().is_some() || !matches!(self.work, Work::Idle | Work::Checking);
+        let live = self.action().is_some()
+            || !self.left_behind().is_empty()
+            || !matches!(self.work, Work::Idle | Work::Checking);
         (live || self.asked) && !closed
     }
 
@@ -461,7 +404,7 @@ impl Updater {
         self.dismissed.as_deref()
     }
 
-    /// A staged app stays out while the server still needs moving, so a plain
+    /// A staged app stays out while a server still needs moving, so a plain
     /// quit can't land a new app on an old server.
     #[expect(
         clippy::print_stderr,
@@ -469,7 +412,8 @@ impl Updater {
     )]
     fn sync_hold(&self) {
         if let (Ok(path), Some(_)) = (&self.install, &self.staged)
-            && let Err(error) = install::hold(path, self.phux_due())
+            && let Err(error) =
+                install::hold(path, self.phux_due() || !self.left_behind().is_empty())
         {
             eprintln!("{error}");
         }
@@ -543,6 +487,7 @@ impl Updater {
     }
 }
 
+mod crossing;
 mod desk_actions;
 
 #[cfg(test)]

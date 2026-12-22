@@ -5,7 +5,7 @@ use super::*;
 impl Desk {
     /// Drain finished work. True when the window should repaint.
     pub(in crate::desk) fn pump_updates(&mut self, tx: &mut Tx) -> bool {
-        let mut changed = false;
+        let mut changed = self.note_other_servers();
         while let Ok(done) = self.updater.done.receiver.try_recv() {
             changed = true;
             let updater = &mut self.updater;
