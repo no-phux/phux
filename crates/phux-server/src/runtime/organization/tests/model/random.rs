@@ -9,7 +9,6 @@ use super::*;
 /// What the random run tolerates.
 const KNOWN: &[Fault] = &[
     Fault::ChildMovedAlone,
-    Fault::LockedTabMovedAway,
     Fault::RemotePaneEndedWithSession,
     Fault::PersistentSessionEnded,
     Fault::PlacedTwice,

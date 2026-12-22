@@ -100,3 +100,39 @@ fn a_replace_cannot_leave_a_locked_tab_to_a_stopping_pane() {
     h.judge(&write(&h, vec![tab(1, vec![local(2, staying)])]))
         .expect("the pane that stays keeps it");
 }
+
+/// Moving the last pane that keeps a locked tab is refused whole, a batch
+/// included; a pane with company may go.
+#[test]
+fn a_move_cannot_empty_a_locked_tab() {
+    let (mut h, work, other) = two_sessions();
+    let [one, two, loose] = [(); 3].map(|()| h.shell_in(work));
+    h.show(work, vec![tab(1, vec![local(1, one), local(2, two)])]);
+    h.lock(work, 1);
+    let all = Op::ResourceMoveMany {
+        resources: vec![loose, one, two],
+        sources: vec![SourcePin {
+            session: work,
+            expected: h.session(work).revision,
+        }],
+        to: other,
+        to_expected: h.session(other).revision,
+    };
+    refused(h.judge(&all));
+    h.judge(&h.moving(one, other))
+        .expect("the other pane stays");
+    refused(h.judge(&h.moving(two, other)));
+    h.judge(&h.moving(two, work))
+        .expect("staying put is no move");
+}
+
+/// Undoing a move is a move: a tab locked around the pane since stays.
+#[test]
+fn undoing_a_move_cannot_empty_a_locked_tab() {
+    let (mut h, work, other) = two_sessions();
+    let pane = h.shell_in(work);
+    let moved = h.move_resource(pane, work, other).expect("move");
+    h.show(other, vec![tab(1, vec![local(1, pane)])]);
+    h.lock(other, 1);
+    refused(h.undo(moved.operation).map(drop));
+}
