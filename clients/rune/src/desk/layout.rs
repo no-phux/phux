@@ -12,7 +12,7 @@ use phux_client_core::layout::{
 };
 use phux_client_runtime::Client;
 use phux_client_runtime::control::Status;
-use phux_protocol::ids::{ResourceId, SessionKey};
+use phux_protocol::ids::{ResourceId, Revision, SessionKey};
 
 use super::Desk;
 
@@ -22,10 +22,18 @@ pub(crate) type SplitPath = Vec<bool>;
 /// The smallest share a divider drag leaves either side.
 const MIN_RATIO: f32 = 0.1;
 
+/// The session an arrangement was read for and the revision it was read at.
+/// An edit of it is sent under that revision, never a later one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Held {
+    pub(super) session: SessionKey,
+    pub(super) revision: Revision,
+}
+
 impl Desk {
     /// The selected session's key, and its arrangement when the replica
     /// holds it (fetching it once when it does not).
-    pub(super) fn arrangement(&mut self, client: &Client) -> Option<(SessionKey, ArrangementDoc)> {
+    pub(super) fn arrangement(&mut self, client: &Client) -> Option<(Held, ArrangementDoc)> {
         let selected = self
             .selected_entry(client)
             .and_then(|session| Some((session.key?, session.arrangement)));
@@ -34,14 +42,15 @@ impl Desk {
             self.reconcile_client_geometry(None, None);
             return None;
         };
-        if let Some((owner, mut doc, observation)) = self.geometry_document(client, key) {
+        if let Some((owner, revision, mut doc, observation)) = self.geometry_document(client, key) {
             // Edits land on what this window shows: its tabs, not the
             // stored defaults, which the write keeps.
             self.connection.slot_choice.show(key, &mut doc);
             let shown = self.shown_layout_owner();
             super::tabs::focus_group(&mut doc, shown);
             self.reconcile_client_geometry(owner, Some((key, &doc, &observation)));
-            return Some((key, doc));
+            let session = key;
+            return Some((Held { session, revision }, doc));
         }
         self.reconcile_client_geometry(None, None);
         if let Some(arrangement) = held

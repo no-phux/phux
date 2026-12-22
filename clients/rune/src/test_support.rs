@@ -178,6 +178,7 @@ pub(crate) fn settings_window() -> Desk {
 /// An empty, unlocked tab `i`, named after it.
 pub(crate) fn tab(i: u8, active: bool) -> crate::desk::Tab {
     crate::desk::Tab {
+        stacked: Vec::new(),
         locked: false,
         id: [i; 16],
         name: format!("tab {i}"),

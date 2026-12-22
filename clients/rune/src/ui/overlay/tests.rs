@@ -463,6 +463,7 @@ fn a_menu_pick_runs_its_action_and_a_locked_tab_cannot_close() {
             name: "work".into(),
             resources: Vec::new(),
             active: true,
+            stacked: Vec::new(),
             locked: true,
         }];
         d.pointer.menu_for = crate::desk::MenuFor::Tab([7; 16]);

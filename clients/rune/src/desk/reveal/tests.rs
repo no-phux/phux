@@ -161,6 +161,7 @@ fn a_session_or_tab_is_found_exactly_or_refused() {
         name: "one".to_owned(),
         resources: vec![ResourceId::local(1)],
         active: true,
+        stacked: Vec::new(),
         locked: false,
     };
     desk.connection.tabs.by_session.insert(1, vec![tab]);

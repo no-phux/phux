@@ -115,6 +115,7 @@ fn grouping_a_member_retires_its_old_row_drop_rectangle() {
             name: "Split".to_owned(),
             resources: vec![live(9), live(7)],
             active: true,
+            stacked: Vec::new(),
             locked: false,
         }],
     );
@@ -476,6 +477,7 @@ fn push_tab(desk: &mut Desk, id: [u8; 16], name: &str, resources: Vec<ResourceId
         name: name.into(),
         resources,
         active: true,
+        stacked: Vec::new(),
         locked: false,
     });
 }

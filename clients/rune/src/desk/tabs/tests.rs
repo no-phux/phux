@@ -74,6 +74,7 @@ fn sidebar_main_press_keeps_stable_identity_but_returns_to_the_remembered_member
         name: "Navigation".to_owned(),
         resources: [1, 2, 3].map(id).to_vec(),
         active: true,
+        stacked: Vec::new(),
         locked: false,
     };
     desk.connection.tabs.focus.insert(tab.id, id(3));

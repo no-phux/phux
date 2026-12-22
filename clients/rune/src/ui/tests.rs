@@ -139,6 +139,7 @@ fn chrome_tooltips_carry_effective_chords() {
                 name: format!("tab {n}"),
                 resources: vec![phux_protocol::ids::ResourceId::local(u32::from(n))],
                 active: n == 1,
+                stacked: Vec::new(),
                 locked: false,
             })
             .collect();

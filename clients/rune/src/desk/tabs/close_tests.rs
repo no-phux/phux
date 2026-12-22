@@ -231,6 +231,7 @@ fn a_tab_menu_moves_to_the_other_sessions() {
         name: "1".into(),
         resources: vec![ResourceId::local(1)],
         active: true,
+        stacked: Vec::new(),
         locked: false,
     }];
     desk.pointer.menu_for = crate::desk::MenuFor::Tab(id);

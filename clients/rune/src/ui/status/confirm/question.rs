@@ -68,7 +68,7 @@ impl Names for On<'_> {
         let tabs = &self.0.connection.tabs.list;
         let tab = tabs
             .iter()
-            .find(|tab| panes.iter().all(|id| tab.resources.contains(id)))?;
+            .find(|tab| panes.iter().all(|id| tab.holds(id)))?;
         Some(self.0.tab_label(tab))
     }
 
