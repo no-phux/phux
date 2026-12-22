@@ -4,7 +4,7 @@
 use super::*;
 
 /// The front reopen toast: its id and words.
-fn reopen_toast(rt: &Runtime<Desk>) -> Option<(u64, String)> {
+pub(super) fn reopen_toast(rt: &Runtime<Desk>) -> Option<(u64, String)> {
     (rt.state.toasts().entries().iter())
         .find(|e| e.options.action.is_some_and(|(label, _)| label == "Undo"))
         .map(|e| (e.id, e.options.text.clone()))
@@ -163,7 +163,7 @@ fn two_tabs_held() -> (Arc<Client>, Runtime<Desk>) {
 }
 
 /// [`two_tabs_held`] in the window, or on a `phone`.
-fn two_tabs_held_on(phone: bool) -> (Arc<Client>, Runtime<Desk>) {
+pub(super) fn two_tabs_held_on(phone: bool) -> (Arc<Client>, Runtime<Desk>) {
     let mut arrangement = doc(split(1, 2));
     arrangement.add_group("other".to_owned(), id(3));
     arrangement.active = 0;
@@ -190,7 +190,7 @@ fn two_tabs_held_on(phone: bool) -> (Arc<Client>, Runtime<Desk>) {
 }
 
 /// The Undo Close commands the window sent, with their request ids.
-fn undo_commands(client: &Client) -> Vec<(u32, Command)> {
+pub(super) fn undo_commands(client: &Client) -> Vec<(u32, Command)> {
     outbound(client)
         .into_iter()
         .filter_map(|frame| match frame {
@@ -276,14 +276,15 @@ fn closing_the_last_tab_can_hold_the_session() {
     step(&mut rt);
     outbound(&client);
     rt.update(|d, tx| d.shortcut(crate::keys::Shortcut::CloseTab, tx));
-    let sent = sent_commands(&client);
-    let held = sent.iter().find_map(|c| match c {
+    let sent = undo_commands(&client);
+    let held = sent.iter().find_map(|(_, c)| match c {
         Command::HoldClose {
             ids, end_session, ..
         } => Some((ids.len(), *end_session)),
         _ => None,
     });
     assert_eq!(held, Some((3, true)), "{sent:?}");
+    super::ending::answer_end(&client, &mut rt, &sent, &CommandResult::Ok);
     let topology = rt.state.connection.topology.as_ref().unwrap();
     assert!(topology.sessions.is_empty(), "the held session is unlisted");
 }
@@ -394,7 +395,8 @@ fn close_session_confirmation_matches_undo_behavior() -> Result<(), String> {
         outbound(&client);
         rt.update(|d, _| d.confirm_pending());
         step(&mut rt);
-        let held = sent_commands(&client).iter().any(|c| {
+        let sent = undo_commands(&client);
+        let held = sent.iter().any(|(_, c)| {
             matches!(
                 c,
                 Command::HoldClose {
@@ -409,6 +411,7 @@ fn close_session_confirmation_matches_undo_behavior() -> Result<(), String> {
                 "phone {phone}: confirming did not hold the session"
             ));
         }
+        super::ending::answer_end(&client, &mut rt, &sent, &CommandResult::Ok);
         assert_eq!(
             reopen_toast(&rt).is_some(),
             phone,
