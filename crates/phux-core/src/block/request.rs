@@ -240,6 +240,13 @@ pub enum Op {
         /// The revision the caller saw.
         expected: Revision,
     },
+    /// Have an imported session wait to be accepted again. Only for a client
+    /// older than 2.0 ([`super::Given::line1`]), whose undo of an accept says
+    /// no more than this. Every other undo is [`Self::Undo`].
+    SessionAwait {
+        /// The session.
+        session: SessionKey,
+    },
     /// Replace every tab of a session. Only for a client older than 2.0
     /// ([`super::Given::line1`]), which sends no smaller request and chooses
     /// the tab keys itself.

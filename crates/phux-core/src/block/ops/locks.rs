@@ -39,16 +39,19 @@ impl Work<'_> {
     pub(super) fn check_locks(&self, tabs: &BTreeSet<TabKey>) -> Result<(), Refusal> {
         for key in tabs {
             let (was, is) = (self.before.tab(*key), self.model.tab(*key));
-            let left = is.map(|tab| self.staying(&self.model, tab));
+            let left = is.map(|tab| Self::staying(&self.model, tab));
             let Some(was) = was.filter(|tab| tab.locked) else {
-                if left == Some(0) && is.is_some_and(|tab| tab.locked) {
+                // 1.x locks a tab that is about to empty itself, and nothing
+                // else about it differs.
+                let nothing = left == Some(0) && !(self.given.line1 && self.holds_open(is));
+                if nothing && is.is_some_and(|tab| tab.locked) {
                     return Err(Refusal::NothingToLock(*key));
                 }
                 continue;
             };
             // A tab with nothing staying already is not what this emptied,
             // unless it takes the tab itself.
-            let emptied = left.is_none_or(|left| left == 0 && self.staying(self.before, was) > 0);
+            let emptied = left.is_none_or(|left| left == 0 && Self::staying(self.before, was) > 0);
             if emptied {
                 return Err(Refusal::TabLocked(*key));
             }
@@ -56,18 +59,22 @@ impl Work<'_> {
         Ok(())
     }
 
-    /// How many of a tab's blocks are neither closing nor on their way out. To
-    /// 1.x a block that is asked to stop is still there.
-    fn staying(&self, model: &Model, tab: &Tab) -> usize {
+    /// How many of a tab's blocks are neither closing nor on their way out.
+    fn staying(model: &Model, tab: &Tab) -> usize {
         let stays = |key: &BlockKey| {
             let leaving = model.block(*key).is_none_or(|block| {
                 let state = block.run.as_ref().map(|run| run.state);
-                let ends = state == Some(RunState::Stopping) && block.on_end == OnEnd::Remove;
-                ends && !self.given.line1
+                state == Some(RunState::Stopping) && block.on_end == OnEnd::Remove
             });
             !leaving && !model.is_closing(*key)
         };
         tab.blocks().filter(stays).count()
+    }
+
+    /// Whether a tab holds a block nobody is closing, stopping or not.
+    fn holds_open(&self, tab: Option<&Tab>) -> bool {
+        let mut blocks = tab.into_iter().flat_map(Tab::blocks);
+        blocks.any(|key| !self.model.is_closing(key))
     }
 
     /// Looking at every tab must find what looking at a few did.
