@@ -3,7 +3,7 @@
 use super::*;
 use crate::updates::{Release, VERSION, own_protocol};
 
-/// The major after this app's: 2.0, for an app of 1.x.
+/// What an app of 1.x is offered.
 const NEXT: &str = "2.0";
 
 /// The app's feed offers a version of protocol `protocol`.

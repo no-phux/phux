@@ -169,17 +169,17 @@ impl Updater {
             .collect()
     }
 
-    /// The major the next step takes this computer's server to, when that is the
-    /// one after this app's: [`preview_command`] shows beforehand what it would
-    /// do. None while nothing here is about to move there.
-    pub fn moves_here_to(&self) -> Option<u16> {
-        let release = self.release.as_ref()?;
-        let major: u16 = release.protocol.split('.').next()?.parse().ok()?;
-        let next = phux_protocol::PROTOCOL_VERSION.major + 1;
+    /// Whether the next step takes this computer's server from 1.x to 2.0, which
+    /// [`PREVIEW_2`] can show beforehand.
+    pub fn moves_here_to_2(&self) -> bool {
+        let Some(release) = &self.release else {
+            return false;
+        };
         let with_the_app = self.left_behind().is_empty()
             && (self.staged.is_some() || self.app_due())
             && self.comes_along(&release.protocol);
-        (major == next && (with_the_app || self.by_hand().contains(&HERE))).then_some(major)
+        crosses_to_2(&updates::own_protocol(), &release.protocol)
+            && (with_the_app || self.by_hand().contains(&HERE))
     }
 
     /// Take the app on offer, whatever it leaves behind. The next step is due
@@ -201,10 +201,14 @@ impl Updater {
     }
 }
 
-/// Fetches phux `major` into a temporary folder and has it say what it would do
-/// with the sessions here. It installs and changes nothing.
-pub(crate) fn preview_command(major: u16) -> String {
-    format!("curl -fsSL https://phux.sh/preview-{major} | sh")
+/// Fetches phux 2.0 into a temporary folder and has it say what it would do with
+/// the sessions here. It installs and changes nothing. Only this address is
+/// promised: a later major has none.
+pub(crate) const PREVIEW_2: &str = "curl -fsSL https://phux.sh/preview-2 | sh";
+
+/// Whether an app of protocol `own` is offered one of 2.0, coming from 1.x.
+pub(super) fn crosses_to_2(own: &str, offered: &str) -> bool {
+    updates::same_protocol_line(own, "1") && updates::same_protocol_line(offered, "2")
 }
 
 /// `a`, `a and b`, `a, b and c`.
