@@ -19,9 +19,9 @@ const ZIG: Surface[] = ["native", "web_engine"];
  * the root changelog. These leave the docs-only fast path.
  */
 const DOC_INPUTS: Record<string, Surface[]> = {
-  // README, the wire schema and the config and plugin schemas are Rust inputs.
+  // README, the wire schemas and the config and plugin schemas are Rust inputs.
   "README.md": ["phux"],
-  "docs/spec/wire-schema.json": ["phux"],
+  "docs/spec/wire-schema{,-2}.json": ["phux"],
   "docs/spec/{config,plugin}.schema.json": ["phux"],
   "docs/{reference,assets}/**": ["phux"],
   // Rune's app-keys reference tests compare app-keys.md and check the
