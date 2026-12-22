@@ -14,7 +14,6 @@
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Duration;
 
 use phux_client_runtime::pairing::{CONNECT_URI_PREFIX, LEGACY_CONNECT_URI_PREFIX};
 pub(crate) use phux_client_runtime::pairing::{ConnectLink, parse_connect_link};
@@ -43,7 +42,7 @@ mod rebind;
 use manage::run_credential_action;
 use paired_mode::{bound_or_refusal, bound_remote_listener};
 use phux_config::overlay::MagicDns;
-use rebind::wait_for_rebind;
+pub(crate) use rebind::rebind_server;
 
 use usage::Subcommands;
 
@@ -270,45 +269,6 @@ use live::live_listeners;
 use live::{
     ListenerQueryError, LiveListeners, no_live_server, query_listeners_with, query_live_listeners,
 };
-
-/// How long to wait for the restarted server to answer, and then for an
-/// overlay listener to show up, after `phux upgrade` re-binds it.
-const REBIND_WAIT: Duration = Duration::from_secs(15);
-/// Once the restarted server is answering and still unbound, how long
-/// overlay detection gets before the refusal names `--listen` / `--quic`.
-const LISTENER_SETTLE: Duration = Duration::from_secs(3);
-/// Cadence of the post-restart listener poll.
-const REBIND_POLL: Duration = Duration::from_millis(100);
-/// One `GET_STATE` during that poll. A wedged accept must not hold the wait.
-const REBIND_QUERY_TIMEOUT: Duration = Duration::from_millis(500);
-
-/// Re-exec the server so the config just written takes effect, then wait
-/// until it answers again. Panes stay attached (`phux upgrade`).
-pub(crate) fn rebind_server(socket: &Path) -> Result<(), String> {
-    let outcome = super::upgrade::LiveUpgrade::new(socket, false).and_then(|mut env| {
-        // Same consent as `phux upgrade` with no `--close-agent-sessions`:
-        // a current server re-binds without a second question. Only a
-        // server old enough to refuse while agent sessions exist asks again.
-        super::upgrade::drive(
-            &mut env,
-            super::upgrade::Consent::detect(false),
-            Some(socket),
-        )
-    });
-    match outcome {
-        Ok(super::upgrade::UpgradeAck::Upgrading) => wait_for_rebind(socket),
-        Ok(
-            super::upgrade::UpgradeAck::Refused(message)
-            | super::upgrade::UpgradeAck::Unexpected(message),
-        ) => Err(format!(
-            "could not restart the server to bind a listener: {message}"
-        )),
-        Err(err) => Err(format!(
-            "could not restart the server at {} to bind a listener: {err}",
-            socket.display()
-        )),
-    }
-}
 
 /// Refuse, before anything is minted, a link or QR that cannot work: `--host`
 /// names a wss endpoint, so it needs a bound wss listener behind it, and
