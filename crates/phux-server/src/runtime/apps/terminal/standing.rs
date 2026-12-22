@@ -458,4 +458,32 @@ mod tests {
         })
         .await;
     }
+
+    /// The supervisor takes any session whose name starts like one of its
+    /// own, so `phux new -s mirror-notes` has its panes killed on the next
+    /// tick. Expected to fail until ownership is recorded with the session;
+    /// then delete `#[should_panic]`.
+    #[tokio::test(flavor = "current_thread")]
+    #[should_panic(expected = "a person's session is left alone")]
+    async fn a_session_that_only_shares_the_prefix_is_never_stopped() {
+        crate::runtime::test_support::local(async move {
+            let state = SharedState::new();
+            let pane = state.with_mut(|s| s.seed_session("mirror-notes").1);
+            let engine = CancellationToken::new();
+            let _ = state.with_mut(|s| {
+                let handle = crate::runtime::apps::terminal::test_support::detached_terminal();
+                s.register_resource_handle(pane, handle, engine.clone())
+            });
+            tick(
+                &state,
+                BTreeMap::new(),
+                &mut BTreeMap::new(),
+                &BTreeSet::new(),
+                Instant::now(),
+                &CancellationToken::new(),
+            );
+            assert!(!engine.is_cancelled(), "a person's session is left alone");
+        })
+        .await;
+    }
 }
