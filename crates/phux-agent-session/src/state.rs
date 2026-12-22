@@ -69,6 +69,10 @@ impl EvidenceSource {
 pub struct AgentRecordArbiter {
     /// Each Terminal's marks; a Terminal with none set has no entry.
     marks: HashMap<WireResourceId, Marks>,
+    /// The foreground group each Terminal's declared name is bound to; see
+    /// [`Self::hosts_declaration`]. Not carried across an upgrade: the next
+    /// host binds again.
+    hosts: HashMap<WireResourceId, i32>,
 }
 
 /// What the arbiter knows about one Terminal's stored record. Public so a
@@ -150,6 +154,7 @@ impl AgentRecordArbiter {
             explicit_kind: record.is_some_and(|r| r.kind.as_ref().is_some_and(|k| !k.is_empty())),
         };
         self.update(terminal, |stored| *stored = marks);
+        self.hosts.remove(terminal);
     }
 
     /// This Terminal's marks, to carry across an upgrade.
@@ -167,6 +172,17 @@ impl AgentRecordArbiter {
     /// resumes full ownership.
     pub fn note_explicit_delete(&mut self, terminal: &WireResourceId) {
         self.marks.remove(terminal);
+        self.hosts.remove(terminal);
+    }
+
+    /// Whether the shell or interpreter leading foreground `group` hosts the
+    /// agent that declared this Terminal's name. The first host after a
+    /// declaration claims it; once that group is gone (its wrapper killed
+    /// before it cleared the record), a later script is not named after it.
+    // ponytail: a bare pgid, so a recycled one inherits the name; pair it
+    // with the leader's start time if that is ever seen.
+    pub fn hosts_declaration(&mut self, terminal: &WireResourceId, group: i32) -> bool {
+        *self.hosts.entry(terminal.clone()).or_insert(group) == group
     }
 
     /// Withdraw a declaration whose subject is provably gone.
@@ -226,6 +242,7 @@ impl AgentRecordArbiter {
     /// Drop all bookkeeping for a reaped Terminal.
     pub fn forget(&mut self, terminal: &WireResourceId) {
         self.marks.remove(terminal);
+        self.hosts.remove(terminal);
     }
 }
 

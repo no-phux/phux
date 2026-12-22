@@ -98,7 +98,8 @@ pub(crate) fn spawn_agent_state_drain(
 /// icon in it. Before the detector's first reading there is no record to
 /// write; the icon joins it then. A shell or interpreter hosting an agent
 /// that declared a name (`phux agent set --name`, `PHUX_AGENT_NAME`) is
-/// named after it, so lists read `fox · repo`, not `sh · repo`.
+/// named after it, so lists read `fox · repo`, not `sh · repo`; a later
+/// host in another process group is not.
 fn publish_occupant(
     s: &mut ServerState,
     wire_terminal_id: &WireResourceId,
@@ -113,6 +114,8 @@ fn publish_occupant(
         .host
         .then(|| declared_name(s, wire_terminal_id, &scope))
         .flatten()
+        && s.agent_records_mut()
+            .hosts_declaration(wire_terminal_id, record.group)
     {
         record.foreground = name;
     }
