@@ -81,6 +81,11 @@ fn every_fault_is_named_where_it_is() {
             "flavors.0.outputs.0.watch",
         ),
         (
+            "/flavors/0/open_need",
+            json!({"verbs": ["observe"]}),
+            "flavors.0.open_need",
+        ),
+        (
             "/flavors/0/options_schema",
             json!("{"),
             "flavors.0.options_schema",
@@ -185,6 +190,18 @@ fn an_effect_that_is_missing_or_unknown_is_dangerous() {
         assert_eq!(read.methods[0].effect, Effect::Dangerous);
         assert_eq!(read.methods[0].repeat, Repeat::Once);
     }
+}
+
+#[test]
+fn opening_needs_the_permission_to_create_unless_it_says_more() {
+    let mut json = declaration();
+    let need = |json: &Value| {
+        let read = Declaration::read(json).unwrap().declaration;
+        read.flavors[0].open_need.clone()
+    };
+    assert!(need(&json).verbs.contains(Verb::Create));
+    json["flavors"][0]["open_need"] = json!({"verbs": ["create"], "class": "display"});
+    assert_eq!(need(&json).class.unwrap().name(), "display");
 }
 
 #[test]

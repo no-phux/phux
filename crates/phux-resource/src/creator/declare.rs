@@ -57,6 +57,11 @@ pub struct Flavor {
     /// begin on the creator's side and are announced.
     #[serde(default = "yes")]
     pub opens: bool,
+    /// What opening one takes. It names more than the permission to create
+    /// when a new one could see or do more than its own block, such as a
+    /// picture of a whole display.
+    #[serde(default = "create")]
+    pub open_need: Need,
     /// JSON Schema text for the options, for forms and for programs.
     #[serde(default)]
     pub options_schema: Option<String>,
@@ -77,6 +82,10 @@ pub struct Flavor {
 
 const fn yes() -> bool {
     true
+}
+
+const fn create() -> Need {
+    Need::of(&[Verb::Create])
 }
 
 /// One output of a flavor.

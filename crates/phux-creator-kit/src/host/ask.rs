@@ -1,8 +1,8 @@
 //! What people and programs ask of a block, on its way to its creator.
 
 use phux_core::block::{
-    ActsFor, Attribution, BlockKey, CreatorName, Evidence, FlavorName, Opaque, Party, Payload,
-    Reach, RunId, RunState,
+    ActsFor, Attribution, BlockKey, CreatorName, Evidence, FlavorName, Opaque, Party, Reach, RunId,
+    RunState,
 };
 use phux_core::{OperationId, PrincipalId};
 use phux_resource::creator::{
@@ -500,11 +500,6 @@ impl State {
             generation,
             state: RunState::Starting,
         })?;
-        let payload = Payload {
-            options: options.clone(),
-            saved: saved.clone(),
-        };
-        self.records.payloads.insert(block, payload);
         let start = Start {
             block: self.records.here(block),
             run,

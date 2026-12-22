@@ -120,6 +120,7 @@ impl Creator for Board {
                 other_names: vec![named("canvas")],
                 title: "Board".to_owned(),
                 opens: true,
+                open_need: Need::of(&[Verb::Create]),
                 options_schema: Some(r#"{"type":"string"}"#.to_owned()),
                 options_format: named(OPTIONS),
                 outputs: vec![

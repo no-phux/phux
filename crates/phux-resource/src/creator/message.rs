@@ -112,7 +112,9 @@ pub enum ToCreator {
         #[serde(flatten)]
         at: RunAt,
     },
-    /// Stop. Answered with `block_ended` when it has.
+    /// Stop. Answered with `block_ended` when it has. Also sent when the
+    /// server stops for good; one that only replaces itself says nothing and
+    /// the connection drops.
     BlockStop {
         /// The run.
         #[serde(flatten)]
@@ -456,6 +458,7 @@ const REPORTS: &[&str] = &[
     "block_lost",
     "block_status",
     "block_output",
+    "block_keep",
     "block_event",
     "block_ask",
     "block_unask",

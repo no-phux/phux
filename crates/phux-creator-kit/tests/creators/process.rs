@@ -1,11 +1,15 @@
 //! The stand-in as a real program, killed in the middle of things.
 
+use std::cell::RefCell;
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
-use phux_core::block::RunState;
-use phux_creator_kit::{Host, Link, Use, link, owner, tell};
+use phux_core::block::{CreatorName, RunState};
+use phux_creator_kit::conformance::{Clock, check};
+use phux_creator_kit::{
+    Form, Host, Link, Samples, StandInSubject, Subject, Use, link, owner, tell,
+};
 use phux_resource::creator::{AnswerVerdict, CallFailed, Reply, TELL};
 
 use super::support::{acme, block, listed, said};
@@ -50,6 +54,44 @@ impl Drop for Program {
         self.0.kill().unwrap();
         self.0.wait().unwrap();
     }
+}
+
+/// The program, described to the checks. Connecting again kills the last one.
+struct Killed {
+    dir: tempfile::TempDir,
+    running: RefCell<Option<Program>>,
+}
+
+impl Subject for Killed {
+    fn creator(&self) -> CreatorName {
+        acme()
+    }
+
+    fn form(&self) -> Form {
+        Form::Outside
+    }
+
+    fn connect(&self) -> Link {
+        drop(self.running.take());
+        let (program, end) = Program::start(&self.dir.path().join("campfire.json"));
+        self.running.replace(Some(program));
+        end
+    }
+
+    fn samples(&self) -> Samples {
+        StandInSubject::default().samples()
+    }
+}
+
+/// The same checks, in real time, across a real process boundary.
+#[test]
+fn a_real_program_passes_the_same_checks() {
+    let verdict = check(Clock::Real, || Killed {
+        dir: tempfile::tempdir().unwrap(),
+        running: RefCell::new(None),
+    });
+    assert_eq!(verdict.failures(), Vec::<String>::new(), "{verdict}");
+    assert_eq!(verdict.skipped().len(), 9, "{verdict}");
 }
 
 #[test]

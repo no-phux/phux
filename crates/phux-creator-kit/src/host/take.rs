@@ -1,6 +1,6 @@
 //! What a creator says, checked before it is believed.
 
-use phux_core::block::{Outcome, RunState};
+use phux_core::block::{MAX_SAVED_BYTES, Outcome, RunState};
 use phux_resource::creator::{
     AnswerVerdict, FromCreator, LineError, Refused, Report, RunAt, ToCore, ToCreator, Withdrawn,
 };
@@ -241,6 +241,12 @@ impl State {
                 let flavor = flavor.ok_or("its flavor is not declared")?;
                 live.add(flavor, &output, item, &conn.name, now)?;
             }
+            Report::BlockKeep { saved } => {
+                if saved.bytes.len() > MAX_SAVED_BYTES {
+                    return Err("keeps too much".to_owned());
+                }
+                self.kept.insert(at.block, saved);
+            }
             Report::BlockEvent { name, body } => {
                 if declaration.event(name.as_str()).is_none() {
                     return Err(format!("event {name} is not declared"));
@@ -276,6 +282,7 @@ const fn name(report: &Report) -> &'static str {
         Report::BlockLost => "block_lost",
         Report::BlockStatus(_) => "block_status",
         Report::BlockOutput { .. } => "block_output",
+        Report::BlockKeep { .. } => "block_keep",
         Report::BlockEvent { .. } => "block_event",
         Report::BlockAsk(_) => "block_ask",
         Report::BlockUnask { .. } => "block_unask",

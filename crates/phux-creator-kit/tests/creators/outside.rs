@@ -4,9 +4,10 @@
 use phux_core::block::{
     ActsFor, BlockKey, Evidence, Home, OutsideKind, Party, Reach, RunId, RunState,
 };
-use phux_creator_kit::{Host, Restart, StandInSubject, Subject, Use, owner, tell};
+use phux_creator_kit::{EchoSubject, Host, Restart, StandInSubject, Subject, Use, owner, tell};
 use phux_resource::creator::{
-    Activity, AnswerVerdict, CallFailed, FromCreator, Reply, RunAt, TELL, ToCore,
+    Activity, AnswerVerdict, Body, CallFailed, FromCreator, Input, InputAct, Reply, RunAt, Stop,
+    TELL, ToCore,
 };
 use serde_json::{Value, json};
 
@@ -421,6 +422,37 @@ fn a_run_it_does_not_take_back_is_lost_and_can_still_return() {
         assert_eq!(host.run(plan).unwrap().state, RunState::Running);
         assert_eq!(host.faults(), Vec::<String>::new());
         host.cut(&second);
+    });
+}
+
+/// A linked creator that is typed into keeps what it must without being
+/// asked, because one that is gone can't be asked.
+#[test]
+fn what_a_creator_keeps_is_there_after_its_run_is_over() {
+    run(async {
+        let host = Host::new();
+        let echo = EchoSubject::default();
+        let _connected = host.connect(&echo.creator(), echo.connect());
+        host.settle().await;
+        let opens = echo.samples().opens.unwrap();
+        let name = echo.creator();
+        let opened = host.open(&name, &opens.flavor, opens.good, None).await;
+        let (block, run) = opened.unwrap();
+        assert_eq!(host.kept(block), None);
+        let input = Input {
+            format: "text/plain".parse().unwrap(),
+            body: Body::from("bye\n"),
+            act: InputAct::Typed,
+            operation: Some(host.operation()),
+            quiet_ms: None,
+        };
+        host.input(block, input).await.unwrap();
+        host.stop(block, Stop::Now);
+        host.until("it ended", |host| host.ended(block, run))
+            .await
+            .unwrap();
+        assert_eq!(host.kept(block).unwrap().bytes, "hello bye\n");
+        assert_eq!(host.faults(), Vec::<String>::new());
     });
 }
 

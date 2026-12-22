@@ -210,6 +210,7 @@ fn reports() -> Vec<Value> {
             "kind": "said", "at": 9, "source_seq": 4, "by": alice, "withheld": true, "body": "aGk=",
         }})),
         output(json!({"snapshot": {"format": "a/1", "size": null, "body": "aGk="}})),
+        about("block_keep", &json!({"saved": opaque()})),
         about("block_event", &json!({"name": "wiped", "body": opaque()})),
         about(
             "block_ask",
@@ -272,7 +273,7 @@ fn every_message_type_is_known_and_sampled() {
     }
     let mut types = accepted::<phux_resource::creator::FromCreator>();
     types.extend(accepted::<phux_resource::creator::Report>());
-    assert_eq!(types.len(), 22, "{types:?}");
+    assert_eq!(types.len(), 23, "{types:?}");
     for what in types {
         assert!(sampled(&to_core(), &what), "{what} has no sample");
     }

@@ -28,6 +28,7 @@ use super::{RunKey, bad_options, lock, named, now, opaque};
 const OPTIONS: &str = "toy.echo/1";
 const SCREEN: &str = "screen";
 const TEXT: &str = "text/plain";
+const SAVED: &str = "toy.echo-screen/1";
 const CARRIED: &str = "toy.echo-carried/1";
 
 /// The creator `toy.echo`.
@@ -128,6 +129,7 @@ impl Creator for Echo {
                 other_names: Vec::new(),
                 title: "Echo".to_owned(),
                 opens: true,
+                open_need: Need::of(&[Verb::Create]),
                 options_schema: None,
                 options_format: named(OPTIONS),
                 outputs: vec![OutputSpec {
@@ -270,6 +272,9 @@ impl Run {
         }
         screen.shown.extend_from_slice(bytes);
         screen.writer.write(bytes.clone());
+        if bytes.ends_with(b"\n") {
+            self.port.keep(opaque(SAVED, screen.shown.clone()));
+        }
         true
     }
 
@@ -317,7 +322,7 @@ impl BlockIo for Run {
 
     fn save(&self) -> Local<Result<Option<Opaque>, Refused>> {
         let shown = lock(&self.screen).shown.clone();
-        now(Ok(Some(opaque("toy.echo-screen/1", shown))))
+        now(Ok(Some(opaque(SAVED, shown))))
     }
 
     fn stop(&self, how: Stop) {
@@ -335,7 +340,8 @@ impl BlockIo for Run {
         if !open.formats.contains(&named(TEXT)) {
             return now(Err(ViewFailed::NoFormat));
         }
-        now(Ok(ViewStart::Shared(lock(&self.screen).cut())))
+        let cut = lock(&self.screen).cut();
+        now(Ok(ViewStart::Shared { cut, adapt: None }))
     }
 
     fn carry(&self) -> Local<Result<Option<Carried>, Refused>> {

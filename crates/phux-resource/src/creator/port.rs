@@ -52,6 +52,13 @@ pub enum Report {
         /// What is new.
         item: Item,
     },
+    /// What a later run would need, to be kept now: nobody can ask a creator
+    /// that is gone. It replaces what was kept before.
+    BlockKeep {
+        /// It, at most [`phux_core::block::MAX_SAVED_BYTES`].
+        #[serde(with = "super::text::opaque")]
+        saved: Opaque,
+    },
     /// Something happened that subscribers may want to hear.
     BlockEvent {
         /// The event.
@@ -266,6 +273,12 @@ impl BlockPort {
     /// What it is doing now.
     pub fn status(&self, status: Status) {
         self.report(Report::BlockStatus(status));
+    }
+
+    /// Keep this for a later run, in place of what was kept before. Core may
+    /// also ask ([`BlockIo::save`]), but not once this creator is gone.
+    pub fn keep(&self, saved: Opaque) {
+        self.report(Report::BlockKeep { saved });
     }
 
     /// Something happened.

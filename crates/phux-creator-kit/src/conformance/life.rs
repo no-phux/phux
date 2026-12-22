@@ -1,7 +1,7 @@
 //! From the first word to the end of a run.
 
 use phux_core::block::{MAX_SAVED_BYTES, RunState};
-use phux_resource::creator::Stop;
+use phux_resource::creator::{Body, Input, InputAct, Stop, Tag};
 
 use super::bench::{Bench, Checked, ensure, worked};
 use crate::subject::{Opens, Subject};
@@ -109,6 +109,35 @@ pub(super) async fn saves_what_a_later_run_can_start_from<S: Subject>(
     let saved = worked(bench.host.save(block).await)?;
     let size = saved.as_ref().map_or(0, |saved| saved.bytes.len());
     ensure(size <= MAX_SAVED_BYTES, "it saved too much")?;
-    let started = bench.host.open(&bench.name, &flavor, good, saved).await;
-    worked(started).map(|_| ())
+    let started = bench
+        .host
+        .open(&bench.name, &flavor, good.clone(), saved)
+        .await;
+    worked(started)?;
+    // What it asked to be kept is all there is once it is gone.
+    if let Some(sample) = bench.samples.input.clone() {
+        for body in sample.pieces {
+            let format = sample.format.clone();
+            bench.host.input(block, plain(format, body)).await?;
+        }
+        bench.host.settle().await;
+    }
+    if let Some(kept) = bench.host.kept(block) {
+        let started = bench
+            .host
+            .open(&bench.name, &flavor, good, Some(kept))
+            .await;
+        worked(started)?;
+    }
+    Ok(())
+}
+
+const fn plain(format: Tag, body: Body) -> Input {
+    Input {
+        format,
+        body,
+        act: InputAct::Typed,
+        operation: None,
+        quiet_ms: None,
+    }
 }

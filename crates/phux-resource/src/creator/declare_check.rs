@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
-use phux_protocol::kinds::Verbs;
+use phux_protocol::kinds::{Verb, Verbs};
 use serde_json::{Map, Value};
 
 use super::declare::{CONTRACT, Declaration, Effect, Flavor, MethodSpec, MethodTarget, Need};
@@ -130,6 +130,10 @@ impl Declaration {
             flavor.options_schema.as_deref(),
             &join(at, "options_schema"),
         );
+        let creates = flavor.open_need.verbs.contains(Verb::Create);
+        out.when(!creates, &join(at, "open_need"), || {
+            "opening needs at least the permission to create".to_owned()
+        });
         let driven = self
             .methods
             .iter()

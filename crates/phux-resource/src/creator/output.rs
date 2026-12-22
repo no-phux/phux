@@ -1,5 +1,8 @@
 //! What a block shows, in each of the three ways it can reach a viewer.
 
+use std::fmt;
+use std::sync::Arc;
+
 use phux_core::Stamp;
 use phux_core::block::{Attribution, RunId};
 use serde::{Deserialize, Serialize};
@@ -175,10 +178,43 @@ pub struct OpenView {
 pub enum ViewStart {
     /// Core sends this picture, then every chunk after it, the same ones
     /// every other viewer gets.
-    Shared(Cut),
+    Shared {
+        /// The picture, already fit for this viewer.
+        cut: Cut,
+        /// How to fit each chunk to it, when it can't draw them as they are.
+        /// Only a linked creator can say.
+        adapt: Option<Adapt>,
+    },
     /// The creator sends this viewer its own messages. Only a linked creator
     /// can.
     Own(ViewLane),
+}
+
+/// Fits a stream's chunks to one viewer, such as one with fewer colors.
+///
+/// Called for every chunk on whatever thread serves the viewer, so it may
+/// not wait. It keeps nothing from one chunk to the next: core may skip some
+/// and start over from a new picture.
+#[derive(Clone)]
+pub struct Adapt(Arc<dyn Fn(&Body) -> Body + Send + Sync>);
+
+impl Adapt {
+    /// Fit each chunk with `fit`.
+    pub fn new(fit: impl Fn(&Body) -> Body + Send + Sync + 'static) -> Self {
+        Self(Arc::new(fit))
+    }
+
+    /// `chunk`, as this viewer can draw it.
+    #[must_use]
+    pub fn fit(&self, chunk: &Body) -> Body {
+        (self.0)(chunk)
+    }
+}
+
+impl fmt::Debug for Adapt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Adapt")
+    }
 }
 
 /// A private conversation between one viewer and a creator. Core carries it

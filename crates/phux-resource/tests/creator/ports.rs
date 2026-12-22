@@ -6,7 +6,7 @@ use phux_core::block::{
     BlockKey, BlockRef, CreatorGeneration, CreatorName, Evidence, Outcome, Party, RunId,
 };
 use phux_resource::creator::{
-    Announce, Announced, BlockIo, BlockPort, Body, Claim, CoreSide, Credits, Cut, CutWhy,
+    Adapt, Announce, Announced, BlockIo, BlockPort, Body, Claim, CoreSide, Credits, Cut, CutWhy,
     Declaration, InputVerdict, Item, Local, NewRecord, Receipt, Refused, Report, RunAt, StreamSide,
     Tag, Withdrawn,
 };
@@ -171,6 +171,13 @@ fn a_receipt_dropped_untold_says_nobody_knows() {
         *told.lock().unwrap(),
         [InputVerdict::Taken, InputVerdict::Unknown]
     );
+}
+
+/// One viewer of a shared stream may need it in fewer colors.
+#[test]
+fn a_shared_stream_can_be_fitted_to_one_viewer() {
+    let plain = Adapt::new(|chunk| Body::from(chunk.to_ascii_lowercase()));
+    assert_eq!(plain.fit(&Body::from("RED")), Body::from("red"));
 }
 
 #[test]

@@ -5,8 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use phux_core::block::{
     ActsFor, Attribution, Block, BlockKey, BlockRef, CreatorGeneration, CreatorName, Detached,
     External, ExternalId, Extra, Facts, FlavorName, FlavorRef, Home, HostKey, LayoutNode, Model,
-    OnEnd, Outcome, Payload, Reach, Rows, Run, RunId, RunState, Tab, TabKey, Why, read_row,
-    write_row,
+    OnEnd, Outcome, Reach, Rows, Run, RunId, RunState, Tab, TabKey, Why, read_row, write_row,
 };
 use phux_core::{FreshKeys, InstanceId, Revision, SequentialKeys, SessionKey, Stamp};
 use phux_resource::creator::Refused;
@@ -48,7 +47,6 @@ pub(super) struct Records {
     clock: u64,
     pub(super) server: InstanceId,
     pub(super) generations: BTreeMap<CreatorName, CreatorGeneration>,
-    pub(super) payloads: BTreeMap<BlockKey, Payload>,
 }
 
 impl Records {
@@ -62,7 +60,6 @@ impl Records {
             keys,
             clock: 1,
             generations: BTreeMap::new(),
-            payloads: BTreeMap::new(),
         }
     }
 
@@ -252,9 +249,6 @@ impl Records {
                 external.closed = Some(now);
             }
         })?;
-        for key in &gone {
-            self.payloads.remove(key);
-        }
         Ok(gone)
     }
 

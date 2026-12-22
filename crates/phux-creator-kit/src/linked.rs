@@ -410,7 +410,7 @@ fn over<T: 'static, E: 'static>(error: E) -> Local<Result<T, E>> {
 /// A viewer over a link can only be served the shared way.
 fn shared(view: Result<ViewStart, ViewFailed>) -> Result<Cut, ViewFailed> {
     match view? {
-        ViewStart::Shared(cut) => Ok(cut),
+        ViewStart::Shared { cut, .. } => Ok(cut),
         ViewStart::Own(_) => Err(ViewFailed::NoFormat),
     }
 }

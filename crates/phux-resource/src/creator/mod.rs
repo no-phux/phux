@@ -67,7 +67,7 @@ pub use message::{
     OnRecord, Ready, Reported, ToCore, ToCreator,
 };
 pub use output::{
-    Cut, CutWhy, Item, LogCursor, LogRecord, LogStep, MAX_RECORD_BYTES, MAX_SNAPSHOT_BYTES,
+    Adapt, Cut, CutWhy, Item, LogCursor, LogRecord, LogStep, MAX_RECORD_BYTES, MAX_SNAPSHOT_BYTES,
     NewRecord, NewSnapshot, OpenView, SnapshotValue, ViewFailed, ViewLane, ViewStart,
 };
 pub use port::{

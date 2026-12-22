@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use phux_core::OperationId;
 use phux_core::block::{
-    Block, BlockKey, CreatorGeneration, CreatorName, Model, Outcome, Run, RunId, RunState,
+    Block, BlockKey, CreatorGeneration, CreatorName, Model, Opaque, Outcome, Run, RunId, RunState,
 };
 use phux_resource::creator::{
     Ask, Cut, Declaration, FromCreator, Limits, LogRecord, MAX_LINE_BYTES, MAX_RECORD_BYTES,
@@ -71,6 +71,8 @@ struct State {
     waits: BTreeMap<Wait, (u32, oneshot::Sender<FromCreator>)>,
     /// What each run was started with.
     starts: BTreeMap<(BlockKey, RunId), Start>,
+    /// What each block last asked to be kept.
+    kept: BTreeMap<BlockKey, Opaque>,
     /// How each run that is over ended. Rows of ended blocks are gone.
     ended: BTreeMap<(BlockKey, RunId), Outcome>,
     /// Runs closed here whose creator may not have heard yet.
@@ -136,6 +138,7 @@ impl Host {
                 live: BTreeMap::new(),
                 waits: BTreeMap::new(),
                 starts: BTreeMap::new(),
+                kept: BTreeMap::new(),
                 ended: BTreeMap::new(),
                 closed: BTreeSet::new(),
                 late: 0,
@@ -386,6 +389,12 @@ impl Host {
             let stream = live.streams.iter().find(|(name, _)| **name == *output);
             stream.map_or_default(|(_, stream)| stream.cuts.clone())
         })
+    }
+
+    /// What a block last asked to be kept for a later run.
+    #[must_use]
+    pub fn kept(&self, key: BlockKey) -> Option<Opaque> {
+        self.see(|state| state.kept.get(&key).cloned())
     }
 
     /// The names of the events a block announced.
