@@ -119,6 +119,11 @@ pub enum Note {
         /// The block it ends with.
         parent: Option<Box<BlockAt>>,
     },
+    /// It was in a tab and has nothing to show there: a job.
+    NothingToShow {
+        /// The block, which is in no tab.
+        block: BlockAt,
+    },
     /// What it ended with is gone, so it ends by itself.
     OnItsOwn {
         /// The block.
@@ -208,6 +213,7 @@ impl Note {
             | Self::EmptyTab { .. } => Part::Gone,
             Self::OnlyFirstSpot { .. }
             | Self::MovedToParent { .. }
+            | Self::NothingToShow { .. }
             | Self::OnItsOwn { .. }
             | Self::TooDeep { .. }
             | Self::RenamedSession { .. }
@@ -336,6 +342,10 @@ impl fmt::Display for Note {
                 write!(f, "{}", list(others))
             }
             Self::MovedToParent { block, to, parent } => moved(f, block, to, parent.as_deref()),
+            Self::NothingToShow { block } => write!(
+                f,
+                "{block}: it is a job with nothing to show, so it is in no tab now"
+            ),
             Self::OnItsOwn { block } => write!(
                 f,
                 "{block}: the pane it was to end with is gone, so it ends by itself"

@@ -60,7 +60,8 @@ pub fn convert(old: &Old, standing: &Standing) -> Result<Converted, Error> {
         names: Names::of(old, &rows),
         rows,
         report: Report {
-            from: old.from.clone(),
+            from: old.from.what.clone(),
+            files: old.from.files.clone(),
             before: Counts::of(&old.org),
             requests: old.claimed.len(),
             ..Report::default()
@@ -84,7 +85,7 @@ pub fn convert(old: &Old, standing: &Standing) -> Result<Converted, Error> {
         payloads,
         claimed: old.claimed.clone(),
         journal_seq: old.journal_seq,
-        migrated_from: Some(old.from.clone()),
+        migrated_from: Some(old.from.what.clone()),
         ..Seed::new(model.into_rows())
     };
     Ok(Converted { seed, report })

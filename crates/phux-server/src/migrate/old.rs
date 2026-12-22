@@ -2,12 +2,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use phux_core::{
     Arrangement, Authority, AuthorityId, InstanceId, OperationId, Org, Resource, ResourceKey,
     Session, SessionKey, Stamp,
 };
+use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, OptionalExtension as _};
 use serde_json::Value;
 
@@ -29,7 +30,16 @@ pub struct Old {
     pub(super) misfiled: Vec<Note>,
     pub(super) claimed: Vec<Claimed>,
     pub(super) journal_seq: u64,
-    pub(super) from: String,
+    pub(super) from: Source,
+}
+
+/// Where records came from, for the report.
+#[derive(Debug, Clone)]
+pub struct Source {
+    /// Which server, and when.
+    pub what: String,
+    /// Where its 1.x files are.
+    pub files: PathBuf,
 }
 
 /// What only the server that runs knows.
@@ -54,10 +64,9 @@ pub(super) enum Strange {
 }
 
 impl Old {
-    /// The records of a live 1.x server. `from` says for a person where they
-    /// came from.
+    /// The records of a live 1.x server.
     #[must_use]
-    pub fn of(org: &Org, journal_seq: u64, live: Live, from: String) -> Self {
+    pub fn of(org: &Org, journal_seq: u64, live: Live, from: Source) -> Self {
         let claimed = org.receipts().map(|receipt| Claimed {
             operation: receipt.operation,
             at: receipt.at,
@@ -86,7 +95,7 @@ impl Old {
     ///
     /// [`Error`] when a 1.x server would refuse the store too. A resource
     /// only a later 1.x knows is no error.
-    pub fn read(copy: &Path, from: String) -> Result<Self, Error> {
+    pub fn read(copy: &Path, from: Source) -> Result<Self, Error> {
         if is_in_use(copy)? {
             return Err(Error::NotACopy);
         }
@@ -112,6 +121,8 @@ impl Old {
                 why,
             })?;
             let own = *resource.key.as_bytes();
+            // Of two records with one key the last counts, whatever it is.
+            strange.remove(&resource.key);
             strange.extend(odd.map(|odd| (resource.key, odd)));
             resources.push((key, own, resource));
         }
@@ -175,7 +186,14 @@ fn is_in_use(copy: &Path) -> Result<bool, Error> {
 /// them: of two records with one key it keeps the last.
 fn texts(conn: &Connection, table: &str) -> Result<Vec<(Vec<u8>, String)>, Error> {
     let mut rows = conn.prepare(&format!("SELECT key, record FROM {table} ORDER BY rowid"))?;
-    let rows = rows.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    let rows = rows.query_map([], |row| {
+        // 1.x never looks at it, so it may be anything.
+        let key = match row.get_ref(0)? {
+            ValueRef::Blob(key) | ValueRef::Text(key) => key.to_vec(),
+            _ => Vec::new(),
+        };
+        Ok((key, row.get(1)?))
+    })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
@@ -230,7 +248,8 @@ fn shown(key: &[u8]) -> String {
 fn claimed(conn: &Connection) -> Result<Vec<Claimed>, Error> {
     let mut rows = conn.prepare("SELECT operation, at FROM receipts ORDER BY at, operation")?;
     let rows = rows.query_map([], |row| {
-        Ok((row.get::<_, Vec<u8>>(0)?, row.get::<_, i64>(1)?))
+        let id = row.get_ref(0)?.as_blob().unwrap_or_default().to_vec();
+        Ok((id, row.get_ref(1)?.as_i64().unwrap_or(0)))
     })?;
     let mut claimed = Vec::new();
     for row in rows {

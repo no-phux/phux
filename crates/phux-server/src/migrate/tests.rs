@@ -28,8 +28,15 @@ fn standing() -> Standing {
     BTreeMap::from([("mirror-app".to_owned(), command)])
 }
 
+fn source(what: &str) -> Source {
+    Source {
+        what: what.to_owned(),
+        files: "/tmp/org".into(),
+    }
+}
+
 fn of(org: &Org) -> Old {
-    Old::of(org, 40, Live::default(), "test".to_owned())
+    Old::of(org, 40, Live::default(), source("test"))
 }
 
 /// Write `org` as a 1.x server does, and take a copy as an upgrade does.
@@ -101,6 +108,10 @@ fn every_old_key_is_accounted_for(old: &Old, new: &Converted) -> Result<(), Stri
 fn no_key_is_shown(new: &Converted) -> Result<(), String> {
     for note in &new.report.notes {
         let text = note.to_string();
+        // Nor may anything stored move the cursor or start a line.
+        if text.chars().any(char::is_control) {
+            return Err(format!("{text:?}"));
+        }
         let mut words = text.split(|c: char| !c.is_ascii_alphanumeric());
         let is_key = |word: &str| word.len() == 26 && word.parse::<SessionKey>().is_ok();
         if !matches!(note, Note::RenamedSession { .. }) && words.any(is_key) {
@@ -183,6 +194,7 @@ fn random_records_reach_what_must_change() -> Checked {
         "only_first_spot",
         "moved_to_parent",
         "on_its_own",
+        "nothing_to_show",
         "renamed_session",
         "renamed_tab",
         "renamed_block",
@@ -212,7 +224,7 @@ fn a_store_and_the_records_it_came_from_convert_alike() {
         let org = org::org(&plan).map_err(fail)?;
         let dir = tempfile::tempdir()?;
         let copy = stored(&org, dir.path()).map_err(fail)?;
-        let read = Old::read(&copy, "test".to_owned()).map_err(|e| fail(e.into()))?;
+        let read = Old::read(&copy, source("test")).map_err(|e| fail(e.into()))?;
         let read = convert(&read, &standing()).map_err(|e| fail(e.into()))?;
         let live = convert(&of(&org), &standing()).map_err(|e| fail(e.into()))?;
         prop_assert_eq!(&read.report, &live.report);
@@ -238,7 +250,7 @@ fn converting_twice_gives_identical_bytes() -> Checked {
     let before = std::fs::read(&path)?;
     let mut made = Vec::new();
     for name in ["a", "b"] {
-        let old = Old::read(&path, "v1.sqlite3 at 7".to_owned())?;
+        let old = Old::read(&path, source("v1.sqlite3 at 7"))?;
         let new = convert(&old, &Standing::new())?;
         let at = dir.path().join(name);
         std::fs::create_dir(&at)?;
@@ -270,7 +282,7 @@ fn converting_twice_gives_identical_bytes() -> Checked {
 #[test]
 fn a_released_store_converts_and_says_what_changed() -> Checked {
     let dir = tempfile::tempdir()?;
-    let old = Old::read(&frozen(dir.path())?, "test".to_owned())?;
+    let old = Old::read(&frozen(dir.path())?, source("test"))?;
     let new = convert(&old, &Standing::new())?;
     every_old_key_is_accounted_for(&old, &new)?;
     numbers_are_kept(&old, &new)?;
