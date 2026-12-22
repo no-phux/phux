@@ -8,31 +8,40 @@ use phux_core::block::{BlockKey, LayoutNode, Side, Stack, TabKey};
 pub struct Screen {
     /// The tab on screen. Absent when a detached block is shown by itself.
     pub tab: Option<TabKey>,
-    /// Its spots. A zoomed block or one shown by itself is the only one.
+    /// Its spots. A zoomed one, or a block shown by itself, is the only one.
+    /// [`Self::tile`] says where each goes.
     pub layout: LayoutNode<Spot>,
-    /// The block that gets what is typed. It is always the one shown in one
-    /// of the spots above.
+    /// A popup to draw over them.
+    pub floating: Option<BlockKey>,
+    /// The block that gets what is typed: the floating one, else one that is
+    /// drawn in a spot above.
     pub focus: BlockKey,
-    /// Whether it fills the tab, whatever else the tab holds.
+    /// Whether one spot fills the tab, whatever else the tab holds.
     pub zoomed: bool,
 }
 
 /// One spot on screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Spot {
-    /// The block to draw.
-    pub shown: BlockKey,
-    /// Every block here in strip order, the shown one included. More than
-    /// one, and the others are hidden behind it.
+    /// The block to draw: [`Self::member`], or one of [`Self::guests`] this
+    /// client chose instead.
+    pub drawn: BlockKey,
+    /// The block of the stack that is in front.
+    pub member: BlockKey,
+    /// Every block of the stack in strip order, the one in front included.
+    /// More than one, and the others are hidden behind it.
     pub strip: Vec<BlockKey>,
+    /// Blocks that can be drawn here instead of [`Self::member`], such as the
+    /// conversation of a terminal. Giving one the keyboard does that.
+    pub guests: Vec<BlockKey>,
 }
 
 impl Screen {
-    /// Every block that can be seen.
+    /// Every block that is drawn, the floating one last.
     #[must_use]
-    pub fn shown(&self) -> Vec<BlockKey> {
+    pub fn drawn(&self) -> Vec<BlockKey> {
         let spots = self.layout.leaves().into_iter();
-        spots.map(|spot| spot.shown).collect()
+        spots.map(|spot| spot.drawn).chain(self.floating).collect()
     }
 }
 

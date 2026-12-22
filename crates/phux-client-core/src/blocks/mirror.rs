@@ -2,22 +2,39 @@
 
 use std::collections::VecDeque;
 
-use super::port::{Read, Update};
 use super::view::{SessionView, Step};
 
 /// Most updates kept while waiting for a read. The oldest go first: if the
 /// read does not include them, the gap they leave asks for another one.
 const MOST_HELD: usize = 1024;
 
-/// A [`SessionView`] that is read again when an update was missed.
+/// Something read once and then kept up to date: a [`SessionView`] or a
+/// [`super::HostView`].
+pub trait Followed: Sized {
+    /// One whole read of it.
+    type Read;
+    /// What changed at once.
+    type Update;
+
+    /// It, as it was read.
+    fn from_read(read: Self::Read) -> Self;
+
+    /// Take in what changed, all of it or nothing.
+    fn take(&mut self, update: Self::Update) -> Step;
+
+    /// Whether a read of the same server process is older than this.
+    fn is_ahead_of(&self, read: &Self::Read) -> bool;
+}
+
+/// A [`SessionView`], or a [`super::HostView`], that is read again when an update was missed.
 ///
 /// Subscribe before the first read. Updates that arrive while a read is on
 /// its way are kept and follow it, and what is shown stays until then.
-#[derive(Debug, Clone, Default)]
-pub struct Mirror {
-    view: Option<SessionView>,
+#[derive(Debug, Clone)]
+pub struct Mirror<V: Followed = SessionView> {
+    view: Option<V>,
     /// Updates that arrived since a read was asked for.
-    held: VecDeque<Update>,
+    held: VecDeque<V::Update>,
     current: bool,
     gone: bool,
 }
@@ -36,17 +53,28 @@ pub enum Heard {
     Gone,
 }
 
-impl Mirror {
-    /// Nothing yet: ask for the session.
+impl<V: Followed> Default for Mirror<V> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<V: Followed> Mirror<V> {
+    /// Nothing yet: ask for it.
     #[must_use]
-    pub fn new() -> Self {
-        Self::default()
+    pub const fn new() -> Self {
+        Self {
+            view: None,
+            held: VecDeque::new(),
+            current: false,
+            gone: false,
+        }
     }
 
     /// The session, once it was read. Out of date unless
     /// [`Self::is_current`].
     #[must_use]
-    pub const fn view(&self) -> Option<&SessionView> {
+    pub const fn view(&self) -> Option<&V> {
         self.view.as_ref()
     }
 
@@ -59,28 +87,48 @@ impl Mirror {
     /// The connection was replaced, or the server says that updates were
     /// dropped. Always asks for the session again.
     pub fn missed(&mut self) -> Heard {
+        if self.gone {
+            return Heard::Gone;
+        }
         self.held.clear();
         self.current = false;
         Heard::ReadAgain
     }
 
+    /// A read was answered with "no such session", as after a reconnect.
+    pub fn gone(&mut self) -> Heard {
+        self.held.clear();
+        self.current = false;
+        self.gone = true;
+        Heard::Gone
+    }
+
+    /// Whether it is gone. What is here was its last state.
+    #[must_use]
+    pub const fn is_gone(&self) -> bool {
+        self.gone
+    }
+
     /// The session was read.
-    pub fn read(&mut self, read: Read) -> Heard {
-        let ours = self.view.as_ref();
-        let older = ours.is_some_and(|ours| {
-            ours.server() == read.server && (read.view < ours.view() || read.live < ours.live())
-        });
-        if older {
+    pub fn read(&mut self, read: V::Read) -> Heard {
+        if self.gone {
+            return Heard::Gone;
+        }
+        if self
+            .view
+            .as_ref()
+            .is_some_and(|ours| ours.is_ahead_of(&read))
+        {
             return if self.current {
                 Heard::Same
             } else {
                 Heard::ReadAgain
             };
         }
-        let mut view = SessionView::new(read);
+        let mut view = V::from_read(read);
         self.current = true;
         while let Some(update) = self.held.pop_front() {
-            match view.apply(update) {
+            match view.take(update) {
                 Step::Done | Step::Old => {}
                 // The next read includes it.
                 Step::ReadAgain => {
@@ -102,7 +150,7 @@ impl Mirror {
     }
 
     /// Something changed.
-    pub fn update(&mut self, update: Update) -> Heard {
+    pub fn update(&mut self, update: V::Update) -> Heard {
         if self.gone {
             return Heard::Gone;
         }
@@ -113,7 +161,7 @@ impl Mirror {
             self.held.push_back(update);
             return Heard::Same;
         };
-        match view.apply(update) {
+        match view.take(update) {
             Step::Done => Heard::Changed,
             Step::Old => Heard::Same,
             Step::ReadAgain => {

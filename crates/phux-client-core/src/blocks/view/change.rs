@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use super::{
     Ask, At, Block, BlockKey, BlockRead, Change, CloseTarget, Live, OperationId, PendingClose,
-    Session, SessionView, Step, Tab, TabKey, Update,
+    Session, SessionView, Step, Tab, TabKey, Update, shown_with,
 };
 
 /// What a record was before an update, to put it back.
@@ -74,7 +74,7 @@ impl SessionView {
                 true
             }
             Change::BlockGone(key) => {
-                let old = self.blocks.remove(&key);
+                let old = self.set_block(key, None);
                 before.push(Was::Block(key, old.map(Box::new)));
                 true
             }
@@ -104,11 +104,11 @@ impl SessionView {
 
     fn change_block(&mut self, block: Block, before: &mut Vec<Was>) {
         let key = block.key;
-        let old = self.blocks.remove(&key);
+        let old = self.set_block(key, None);
         let live = old
             .as_ref()
             .map_or_else(Live::default, |old| old.live.clone());
-        self.blocks.insert(key, BlockRead { block, live });
+        self.set_block(key, Some(BlockRead { block, live }));
         before.push(Was::Block(key, old.map(Box::new)));
     }
 
@@ -132,8 +132,7 @@ impl SessionView {
                 Was::Session(old) => self.session = *old,
                 Was::Tab(key, old) => drop(self.set_tab(key, old.map(|old| *old))),
                 Was::Close(key, old) => drop(self.set_close(key, old.map(|old| *old))),
-                Was::Block(key, Some(old)) => drop(self.blocks.insert(key, *old)),
-                Was::Block(key, None) => drop(self.blocks.remove(&key)),
+                Was::Block(key, old) => drop(self.set_block(key, old.map(|old| *old))),
             }
         }
     }
@@ -170,6 +169,20 @@ impl SessionView {
         self.block(key).is_none_or(|block| {
             block.session == self.session.key && tabs + usize::from(block.detached.is_some()) == 1
         })
+    }
+
+    /// Put a block in place of the one with its key, and return that.
+    pub(super) fn set_block(&mut self, key: BlockKey, new: Option<BlockRead>) -> Option<BlockRead> {
+        let guest = |row: &BlockRead| Some((shown_with(&row.block)?, key));
+        let old = self.blocks.remove(&key);
+        if let Some(entry) = old.as_ref().and_then(guest) {
+            self.guests.remove(&entry);
+        }
+        if let Some(new) = new {
+            self.guests.extend(guest(&new));
+            self.blocks.insert(key, new);
+        }
+        old
     }
 
     /// Put a tab in place of the one with its key, and return that.

@@ -10,6 +10,8 @@ use phux_core::Stamp;
 use phux_core::block::{Attribution, Open};
 use serde::{Deserialize, Serialize};
 
+use super::ask::Ask;
+
 /// All of it, for one block. The default is what a new block starts with.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Live {
@@ -162,119 +164,35 @@ pub struct InputLease {
     pub until: Option<Stamp>,
 }
 
-/// An open question. It belongs to the block that asks, whether or not that
-/// block runs in a terminal.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Ask {
-    /// Names it within the block.
-    pub id: String,
-    /// Rises if the question changes. An answer names the one it answers.
-    pub revision: u64,
-    /// The question.
-    pub title: String,
-    /// More about it.
-    pub body: Option<String>,
-    /// How to answer.
-    pub form: Open<AskForm>,
-    /// Where to answer when that can't be done here.
-    pub open_in: Option<String>,
-    /// Whether an answer sent through phux is taken at all.
-    pub answerable: bool,
-    /// Who may answer. Left out, or not known to this build, only a person.
-    #[serde(default = "only_a_person")]
-    pub answer_by: Open<AnswerBy>,
-    /// When it stops waiting.
-    pub until: Option<Stamp>,
-    /// Whether the agent itself said this. Otherwise it was read off a
-    /// screen.
-    pub exact: bool,
+/// Who holds something only one client can.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Holder<'a> {
+    /// Nobody.
+    Nobody,
+    /// This client.
+    Us,
+    /// Another one, which may be another window of the same app.
+    Other(&'a ClientRef),
 }
 
-const fn only_a_person() -> Open<AnswerBy> {
-    Open::Known(AnswerBy::Person)
-}
-
-impl Ask {
-    /// Whether it can be answered from here, by a person or by an agent.
-    /// When not, show its title and body, and [`Self::open_in`].
+impl Live {
+    /// Who sizes the block. `us` is [`super::Port::client`].
     #[must_use]
-    pub fn takes_answer(&self, from_a_person: bool) -> bool {
-        let form = self.form.known().is_some_and(AskForm::is_understood);
-        let anyone = self.answer_by == Open::Known(AnswerBy::Anyone);
-        self.answerable && form && (from_a_person || anyone)
+    pub fn sized_by(&self, us: Option<u32>) -> Holder<'_> {
+        holder(self.size.as_ref().and_then(|size| size.owner.as_ref()), us)
+    }
+
+    /// Who alone may type into the block. Nobody: anyone allowed to may.
+    #[must_use]
+    pub fn typed_by(&self, us: Option<u32>) -> Holder<'_> {
+        holder(self.lease.as_ref().map(|lease| &lease.holder), us)
     }
 }
 
-/// How a question is answered.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AskForm {
-    /// Yes or no.
-    Confirm,
-    /// Pick from a list.
-    Choice {
-        /// The choices.
-        options: Vec<AskOption>,
-        /// Whether more than one may be picked.
-        many: bool,
-        /// Whether other text may be given instead.
-        custom: bool,
-    },
-    /// Write something.
-    Text {
-        /// Whether it may have several lines.
-        multiline: bool,
-    },
-    /// Several questions at once.
-    Several {
-        /// The questions.
-        items: Vec<AskItem>,
-    },
-    /// Fill in fields.
-    Fields {
-        /// Their JSON Schema, as text.
-        schema: String,
-    },
-}
-
-impl AskForm {
-    /// Whether every part of it is a form this build knows.
-    fn is_understood(&self) -> bool {
-        match self {
-            Self::Several { items } => items.iter().all(|item| item.form.known().is_some()),
-            _ => true,
-        }
+fn holder(who: Option<&ClientRef>, us: Option<u32>) -> Holder<'_> {
+    match who {
+        None => Holder::Nobody,
+        Some(who) if us == Some(who.id) => Holder::Us,
+        Some(who) => Holder::Other(who),
     }
-}
-
-/// One choice.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AskOption {
-    /// What an answer names.
-    pub id: String,
-    /// What a person reads.
-    pub label: String,
-    /// More about it.
-    pub note: Option<String>,
-}
-
-/// One question of several.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AskItem {
-    /// What an answer names.
-    pub id: String,
-    /// The question.
-    pub title: String,
-    /// How to answer it.
-    pub form: Open<AskForm>,
-}
-
-/// Who may answer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AnswerBy {
-    /// Only a person.
-    Person,
-    /// Anyone with permission, agents included.
-    Anyone,
 }

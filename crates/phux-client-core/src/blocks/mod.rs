@@ -12,11 +12,21 @@
 //!   else.
 //!
 //! To change something, a client sends a small [`Request`] through its
-//! [`Port`] and waits for the update. It never edits a layout and has no way
-//! to send one.
+//! [`Port`] and hears an [`Outcome`]. It never edits a layout and has no way
+//! to send one. A block it opens gets the keyboard when it arrives, without
+//! the client keeping track ([`Own::asked`]).
+//!
+//! [`Screen::tile`] turns the shares into rectangles, in cells or pixels.
+//! [`HostView`] is every session of a host, followed by the same [`Mirror`].
 //!
 //! [`rows`] lists every block, an agent without a terminal like any other,
 //! and [`card`] describes one that this client can't draw.
+//!
+//! # Not here
+//!
+//! Output, typing, claiming a size and asking to be the only one who types
+//! belong to an open view of one block, not to a session. Here is only who
+//! holds the last two now ([`Live`]).
 //!
 //! # The port
 //!
@@ -25,25 +35,35 @@
 //! [`Update`], and a [`Request`] into one of its messages, is that protocol's
 //! adapter, and nothing else has to change when the protocol does.
 
+mod ask;
 mod card;
+mod host;
 mod list;
 mod live;
 mod mirror;
+mod outcome;
 mod own;
 mod port;
 mod request;
 mod screen;
+mod tile;
 mod view;
 
-pub use card::{Action, Card, State, card};
+pub use ask::{AnswerBy, Ask, AskAnswer, AskForm, AskItem, AskOption, AskReply, NotAnAnswer};
+pub use card::{Action, Card, State, card, title};
+pub use host::{
+    ClientLine, HostChange, HostLine, HostRead, HostUpdate, HostView, Link, SessionLine,
+};
 pub use list::{Question, Row, questions, rows};
 pub use live::{
-    Activity, AnswerBy, Ask, AskForm, AskItem, AskOption, ClientRef, Down, DownWhy, InputLease,
-    Live, Progress, Size, SizeOwner, SizeUnit, Status,
+    Activity, ClientRef, Down, DownWhy, Holder, InputLease, Live, Progress, Size, SizeOwner,
+    SizeUnit, Status,
 };
-pub use mirror::{Heard, Mirror};
-pub use own::Own;
+pub use mirror::{Followed, Heard, Mirror};
+pub use outcome::{Closing, Done, Made, NotDone, Outcome, Refused};
+pub use own::{Own, Then};
 pub use port::{At, BlockRead, Change, Port, Read, Rules, Torn, Update};
-pub use request::Request;
+pub use request::{OpenStack, OpenTab, Opening, Request};
 pub use screen::{Screen, Spot};
-pub use view::{Beside, SessionView, Step};
+pub use tile::{Area, Divider, Measure, Tile, Tiles};
+pub use view::{Beside, SessionView, Step, TakenAlong};

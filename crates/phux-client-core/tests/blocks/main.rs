@@ -4,14 +4,19 @@
     clippy::expect_used,
     clippy::unwrap_used,
     clippy::panic,
+    clippy::needless_pass_by_value,
     unreachable_pub,
     reason = "integration tests"
 )]
 
+mod asking;
 mod cards;
 mod follow;
+mod guests;
 mod host;
+mod hosts;
 mod own;
 mod random;
 mod speed;
 mod survive;
+mod tiles;
