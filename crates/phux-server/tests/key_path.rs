@@ -94,7 +94,10 @@ impl Typing {
             self.pane.output(chunk.clone());
             assert!(self.server.forward_output() > chunk.len(), "forwarded");
         };
-        (0..KEYS).for_each(|_| forward());
+        // Once round the broadcast ring: macOS allocates each slot's mutex
+        // when it is first locked.
+        let ring = phux_server::resource::output_broadcast_capacity() as u64;
+        (0..ring.max(KEYS)).for_each(|_| forward());
         let before = (alloc::stats().unwrap().allocs, SharedState::locks_taken());
         (0..KEYS).for_each(|_| forward());
         let after = (alloc::stats().unwrap().allocs, SharedState::locks_taken());
@@ -133,6 +136,6 @@ fn each_key_costs_what_it_did() {
     kitty.pane.output(Bytes::from_static(typing::KITTY_KEYS_ON));
     assert_eq!(kitty.measure(typing::letter()), queued(4));
 
-    // The way back: one copy out of the reader's buffer, and no lock.
-    assert_eq!(shell.measure_output(), (1, 0));
+    // The way back: a chunk alone is not copied, and takes no lock.
+    assert_eq!(shell.measure_output(), (0, 0));
 }
