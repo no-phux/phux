@@ -15,7 +15,10 @@ use rusqlite::Connection;
 use rusqlite::types::ValueRef;
 use serde_json::{Map, Value, json};
 
-use super::{BLESS_ENV, crate_dir, fixture_paths, lost_values, unexercised};
+use super::{
+    BLESS_ENV, Fields, blessed, blessing, crate_dir, fixture_paths, lost_values, unexercised,
+    unfilled,
+};
 
 type Outcome<T> = Result<T, Box<dyn Error>>;
 
@@ -80,18 +83,20 @@ impl<'a> Store<'a> {
     }
 
     /// Require the newest fixture to be `sql`, byte for byte, and to give
-    /// every table a row and every field a value, except `unwritten`: paths
-    /// such as `table.column` that no released image writes. With
-    /// `PHUX_BLESS_FROZEN=<name>`, write `sql` as the next fixture instead.
+    /// every table a row and every field it holds a value, except
+    /// `unwritten`: paths such as `table.column` that no released image
+    /// writes. With `PHUX_BLESS_FROZEN=<name>`, write `sql` as the next
+    /// fixture instead, and fail.
     ///
     /// # Errors
     /// A fixture that cannot be read or written, or SQL that does not run.
     pub fn is_newest(&self, sql: &str, unwritten: &[&str]) -> Outcome<()> {
-        if std::env::var(BLESS_ENV).is_ok_and(|format| format == self.name) {
+        if blessing(self.name) {
             let next = fixture_paths(&self.dir).len() + 1;
             std::fs::create_dir_all(&self.dir)?;
-            std::fs::write(self.dir.join(format!("{next:04}.sql")), sql)?;
-            return Ok(());
+            let next = self.dir.join(format!("{next:04}.sql"));
+            std::fs::write(&next, sql)?;
+            blessed(&next);
         }
         let newest = self.fixtures()?.pop().ok_or("no fixture")?;
         let differs = newest.sql.lines().zip(sql.lines()).find(|(a, b)| a != b);
@@ -108,6 +113,23 @@ impl<'a> Store<'a> {
         assert!(
             empty.is_empty(),
             "{}/{} leaves these unexercised: {empty:?}",
+            self.name,
+            newest.name
+        );
+        Ok(())
+    }
+
+    /// Require the newest fixture to fill every field of `types`, except
+    /// `unwritten`.
+    ///
+    /// # Errors
+    /// A fixture that cannot be read, or SQL that does not run.
+    pub fn fills(&self, types: &[Fields], unwritten: &[&str]) -> Outcome<()> {
+        let newest = self.fixtures()?.pop().ok_or("no fixture")?;
+        let empty = unfilled(&rows(&newest.sql)?, types, unwritten);
+        assert!(
+            empty.is_empty(),
+            "{}/{} does not fill these stored fields: {empty:?}",
             self.name,
             newest.name
         );

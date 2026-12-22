@@ -11,13 +11,21 @@
 //!
 //! - reads every fixture through the real type and requires nothing lost;
 //! - requires the newest to match what this image writes, so a new field
-//!   fails until a fixture freezes it;
-//! - requires the newest to give every field a value, or a rename of that
-//!   field would prove nothing.
+//!   that is always written fails until a fixture freezes it;
+//! - requires the newest to give every field it holds a value, or a rename of
+//!   that field would prove nothing.
+//!
+//! Neither sees a new field that is skipped while empty: the fixture lacks it
+//! and so does what this image writes. [`Format::fills`] does, for the types
+//! a test lists with [`fields!`]. Such a field does not compile until it is
+//! listed, and then fails until the newest fixture fills it. New enum variants
+//! and their fields still need a fixture by hand.
 //!
 //! To freeze a change, set `PHUX_BLESS_FROZEN=<name>` and run the test: it
-//! writes the next fixture from the newest one. Edit that new file to fill
-//! any field it leaves empty; it is yours until it merges.
+//! writes the next fixture from the newest one, then fails, so a run that
+//! wrote is never mistaken for one that checked. Edit that new file to fill
+//! any field it leaves empty; it is yours until it merges. Unset the variable
+//! and run again. It is refused where `CI` is set.
 
 #![allow(
     clippy::expect_used,
@@ -40,6 +48,35 @@ pub mod sqlite;
 pub const BLESS_ENV: &str = "PHUX_BLESS_FROZEN";
 
 type Reread<'a> = dyn Fn(&[u8]) -> Result<Value, String> + 'a;
+
+/// The fields of one stored type, and where a fixture holds it. Built with
+/// [`fields!`].
+#[derive(Debug, Clone)]
+pub struct Fields {
+    /// Path to the type's object, indices dropped; empty for the root.
+    pub at: String,
+    /// Its fields, by stored name.
+    pub names: &'static [&'static str],
+}
+
+/// List every field of a stored struct: `fields!("panes", Pane { id, title })`.
+///
+/// It destructures without `..`, so a field missing here does not compile.
+/// Write `field => "stored"` for one serde stores under another name.
+#[macro_export]
+macro_rules! fields {
+    ($at:expr, $type:path { $($field:ident $(=> $stored:literal)?),+ $(,)? }) => {{
+        const _: fn(&$type) = |value| {
+            let $type { $($field: _),+ } = value;
+        };
+        $crate::Fields {
+            at: ::std::string::String::from($at),
+            names: &[$($crate::fields!(@name $field $($stored)?)),+],
+        }
+    }};
+    (@name $field:ident $stored:literal) => { $stored };
+    (@name $field:ident) => { ::std::stringify!($field) };
+}
 
 /// One persisted format and how to read it.
 pub struct Format<'a> {
@@ -153,9 +190,8 @@ impl<'a> Format<'a> {
             );
         }
         let (name, bytes) = fixtures.last().expect("a fixture");
-        if std::env::var(BLESS_ENV).is_ok_and(|format| format == self.name) {
-            self.bless(name, &self.read(name, bytes));
-            return;
+        if blessing(self.name) {
+            blessed(&self.bless(name, &self.read(name, bytes)));
         }
         let frozen = (self.parse)(bytes);
         assert_eq!(
@@ -175,6 +211,20 @@ impl<'a> Format<'a> {
         );
     }
 
+    /// Require the newest fixture to fill every field of `types`.
+    pub fn fills(&self, types: &[Fields]) {
+        let fixtures = self.fixtures();
+        let Some((name, bytes)) = fixtures.last() else {
+            return;
+        };
+        let empty = unfilled(&(self.parse)(bytes), types, self.may_be_absent);
+        assert!(
+            empty.is_empty(),
+            "{}/{name} does not fill these stored fields: {empty:?}",
+            self.name
+        );
+    }
+
     fn read(&self, name: &str, bytes: &[u8]) -> Value {
         (self.reread)(bytes).unwrap_or_else(|error| {
             panic!(
@@ -185,7 +235,7 @@ impl<'a> Format<'a> {
     }
 
     /// Write the fixture after `newest`.
-    fn bless(&self, newest: &str, current: &Value) {
+    fn bless(&self, newest: &str, current: &Value) -> PathBuf {
         let number: u32 = newest
             .split('.')
             .next()
@@ -194,8 +244,32 @@ impl<'a> Format<'a> {
         let next = self
             .dir
             .join(format!("{:04}.{}", number + 1, self.extension));
-        std::fs::write(next, (self.render)(current)).expect("write fixture");
+        std::fs::write(&next, (self.render)(current)).expect("write fixture");
+        next
     }
+}
+
+/// Whether this run should write the next fixture of `name`.
+fn blessing(name: &str) -> bool {
+    let var = |name| std::env::var(name).ok();
+    asked_to_bless(name, var(BLESS_ENV).as_deref(), var("CI").as_deref())
+}
+
+fn asked_to_bless(name: &str, bless: Option<&str>, ci: Option<&str>) -> bool {
+    let asked = bless == Some(name);
+    assert!(
+        !asked || ci.is_none_or(str::is_empty),
+        "{BLESS_ENV}={name} is refused where CI is set: a fixture is frozen by hand"
+    );
+    asked
+}
+
+/// End a run that wrote a fixture: it checked nothing.
+fn blessed(path: &Path) -> ! {
+    panic!(
+        "wrote {}; fill what it leaves empty, unset {BLESS_ENV} and run again",
+        path.display()
+    )
 }
 
 fn crate_dir() -> PathBuf {
@@ -235,6 +309,25 @@ fn lost_values(frozen: &Value, current: &Value, path: &str, lost: &mut Vec<Strin
     }
 }
 
+/// Every field of `types` that nothing in `value` fills, except `known`.
+fn unfilled(value: &Value, types: &[Fields], known: &[&str]) -> Vec<String> {
+    let (mut filled, mut absent) = (BTreeSet::new(), BTreeSet::new());
+    sort_paths(value, "", &mut filled, &mut absent);
+    types
+        .iter()
+        .flat_map(|fields| fields.names.iter().map(|name| join(&fields.at, name)))
+        .filter(|path| !filled.contains(path) && !known.contains(&path.as_str()))
+        .collect()
+}
+
+fn join(path: &str, key: &str) -> String {
+    if path.is_empty() {
+        key.to_owned()
+    } else {
+        format!("{path}.{key}")
+    }
+}
+
 /// Paths, indices dropped, that nothing in `value` fills. One filled
 /// occurrence exercises the field.
 fn unexercised(value: &Value) -> Vec<String> {
@@ -262,12 +355,7 @@ fn sort_paths(
         Value::Object(fields) => {
             filled.insert(path.to_owned());
             for (key, field) in fields {
-                let child = if path.is_empty() {
-                    key.clone()
-                } else {
-                    format!("{path}.{key}")
-                };
-                sort_paths(field, &child, filled, absent);
+                sort_paths(field, &join(path, key), filled, absent);
             }
         }
         _ => drop(filled.insert(path.to_owned())),
@@ -294,6 +382,38 @@ mod tests {
     fn one_filled_occurrence_exercises_a_field_and_none_does_not() {
         let value = json!({"a": [{"x": null}, {"x": 1}], "b": {"y": []}});
         assert_eq!(unexercised(&value), ["b.y"]);
+    }
+
+    #[test]
+    fn a_listed_field_the_fixture_lacks_is_unfilled() {
+        struct Pane {
+            _id: u32,
+            _title: Option<String>,
+            _size: Option<u32>,
+        }
+        let types = [fields!("panes", Pane { _id => "id", _title => "title", _size })];
+        let value = json!({"panes": [{"id": 1, "title": null}, {"id": 2, "title": "a"}]});
+        assert_eq!(unfilled(&value, &types, &[]), ["panes._size"]);
+        assert!(unfilled(&value, &types, &["panes._size"]).is_empty());
+    }
+
+    #[test]
+    fn blessing_needs_the_exact_name() {
+        assert!(asked_to_bless("mail", Some("mail"), None));
+        assert!(!asked_to_bless("mail", Some("1"), None));
+        assert!(!asked_to_bless("mail", None, Some("true")));
+    }
+
+    #[test]
+    #[should_panic(expected = "refused where CI is set")]
+    fn ci_never_blesses() {
+        asked_to_bless("mail", Some("mail"), Some("true"));
+    }
+
+    #[test]
+    #[should_panic(expected = "run again")]
+    fn a_run_that_wrote_a_fixture_fails() {
+        blessed(Path::new("0002.json"));
     }
 
     #[derive(Serialize, Deserialize)]
