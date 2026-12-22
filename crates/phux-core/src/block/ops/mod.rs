@@ -34,6 +34,7 @@ mod commit;
 mod cost;
 mod events;
 mod forget;
+mod locks;
 mod open;
 mod place;
 mod restart;
