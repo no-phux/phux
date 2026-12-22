@@ -40,16 +40,22 @@ impl World {
             InstanceId::from_bytes([7; 16]),
             Stamp(1),
         );
-        let mut keys = SequentialKeys::default();
-        let mut org = org;
+        Self::over(org, seed)
+    }
+
+    /// Histories that go on from records there are.
+    fn over(mut org: Org, seed: u64) -> Self {
+        // Far from the keys of any frozen record.
+        let mut keys = SequentialKeys::new(*b"stepping");
         org.ensure_arrangements(&mut keys);
+        let latest = org.receipts().map(|row| row.at.as_millis()).max();
         Self {
             kept: Kept::start(&org),
             release: Kept::start(&org),
             dice: Dice(seed),
             org,
             keys,
-            now: 10,
+            now: latest.unwrap_or(0) + 10,
             done: Vec::new(),
             tale: Vec::new(),
         }
@@ -189,16 +195,36 @@ impl World {
 fn history(seed: u64, saw: &mut Seen) -> Result<(), String> {
     let mut world = World::new(seed);
     let odd = world.dice.one_in(2);
-    for at in 0..60 {
-        let mut done = world.step(saw);
-        if done.is_ok() && odd && at == 30 {
-            done = world.make_odd(saw);
+    world.go(30, saw)?;
+    if odd {
+        world.make_odd(saw)?;
+    }
+    world.go(30, saw)
+}
+
+impl World {
+    fn go(&mut self, steps: usize, saw: &mut Seen) -> Result<(), String> {
+        for _ in 0..steps {
+            self.step(saw).map_err(|why| {
+                let from = self.tale.len().saturating_sub(12);
+                format!("{why}\n  {}", self.tale[from..].join("\n  "))
+            })?;
         }
-        done.map_err(|why| {
-            let from = world.tale.len().saturating_sub(12);
-            let tale = world.tale[from..].join("\n  ");
-            format!("seed {seed}: {why}\n  {tale}")
-        })?;
+        Ok(())
+    }
+}
+
+/// Go on from `org` in several ways, each step followed and compared.
+pub(super) fn goes_on_from(org: &Org) -> Result<(), String> {
+    let mut saw = Seen::default();
+    for seed in 0..6 {
+        let mut world = World::over(org.clone(), seed);
+        let gone_on = world.go(60, &mut saw);
+        gone_on.map_err(|why| format!("seed {seed}: {why}"))?;
+    }
+    let followed: usize = saw.in_step.values().sum();
+    if followed < 50 {
+        return Err(format!("only {followed} requests were followed"));
     }
     Ok(())
 }
@@ -212,7 +238,7 @@ fn every_store_1x_accepts_becomes_a_model_and_stays_in_step() -> Result<(), Stri
     let many = set("PROPTEST_CASES").unwrap_or(200);
     let mut seen = Seen::default();
     for seed in first..first + many {
-        history(seed, &mut seen)?;
+        history(seed, &mut seen).map_err(|why| format!("seed {seed}: {why}"))?;
     }
     if many < 200 {
         return Ok(());
