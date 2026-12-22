@@ -597,6 +597,14 @@ pub(crate) fn command_samples() -> Vec<(Command, &'static Rule)> {
             &C_HOLD_CLOSE,
         ),
         (
+            Command::HoldClose {
+                ids: vec![terminal()],
+                grace_ms: 60_000,
+                end_session: true,
+            },
+            &C_HOLD_CLOSE_SESSION,
+        ),
+        (
             Command::ReopenClosed {
                 ids: vec![terminal()],
             },

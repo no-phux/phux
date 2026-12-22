@@ -2,8 +2,8 @@ use phux_core::arrangement::{Arrangement, EntryRef, Group, LayoutNode, SplitDir}
 use phux_core::keys::{ArrangementKey, Revision};
 use phux_core::{ArrangementOwner, ResourceKey, SessionKey};
 
-use super::{hold, reopen, restore, shown};
-use crate::state::ServerState;
+use super::{expire, hold, reopen, restore, shown};
+use crate::state::{ServerState, SharedState};
 
 fn key(n: u8) -> ResourceKey {
     ResourceKey::from_bytes([n; 16])
@@ -183,4 +183,33 @@ fn end_session_escalates_already_held_panes() -> Result<(), String> {
         "existing hold must escalate to end_session"
     );
     Ok(())
+}
+
+/// A held session's end reaches that session only: a pane moved during the
+/// grace into another persistent session doesn't take that one down too.
+#[tokio::test(flavor = "current_thread")]
+async fn ending_a_held_session_spares_the_one_a_pane_moved_to() {
+    crate::runtime::test_support::local(async {
+        let state = SharedState::new();
+        let owner = phux_core::Actor::owner();
+        let (seq, ended, other) = state.with_mut(|s| {
+            let (ended, stays) = s.seed_session("ended");
+            let (other, moves) = s.seed_session("other");
+            for name in ["ended", "other"] {
+                s.set_session_keep_empty(name, true, &owner);
+            }
+            assert_eq!(s.move_resource_to(moves, ended, &owner), Ok(()));
+            let wires = [stays, moves].map(|pane| s.idspace.intern_resource(pane));
+            let held = hold(s, &wires, true);
+            assert!(matches!(held, Ok(Some(_))), "a new close: {held:?}");
+            assert_eq!(s.move_resource_to(moves, other, &owner), Ok(()));
+            (held.ok().flatten().unwrap_or_default(), ended, other)
+        });
+        expire(&state, seq);
+        state.with(|s| {
+            assert!(s.registry().session(ended).is_none(), "the held one ends");
+            assert!(s.registry().session(other).is_some(), "the other stays");
+        });
+    })
+    .await;
 }

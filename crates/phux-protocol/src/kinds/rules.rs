@@ -159,7 +159,11 @@ rule_table! {
     C_INPUT = verbs("`ROUTE_INPUT`, `APPLY_INPUT`", [Input], NamedTerminal);
     C_KILL_RESOURCES = verbs("`KILL_RESOURCES`", [Signal], EveryNamedTerminal);
     C_CLOSE_TAB_RESOURCES = verbs("`CLOSE_TAB_RESOURCES`", [Signal], EveryNamedTerminal);
-    C_HOLD_CLOSE = verbs("`HOLD_CLOSE`", [Signal], EveryNamedTerminal);
+    C_HOLD_CLOSE = verbs("`HOLD_CLOSE { end_session: false }`", [Signal], EveryNamedTerminal);
+    // Ends a session, so it needs what `SESSION_KILL` needs.
+    C_HOLD_CLOSE_SESSION = verbs(
+        "`HOLD_CLOSE { end_session: true }`", [Terminate], SessionsOfNamedTerminals
+    );
     C_REOPEN_CLOSED = verbs("`REOPEN_CLOSED { ids: [..] }`", [Signal], EveryNamedTerminal);
     C_REOPEN_NEWEST = verbs("`REOPEN_CLOSED { ids: [] }`", [Signal], Global);
     C_RESIZE_TERMINAL = deny("`RESIZE_TERMINAL` (unallocated)");
