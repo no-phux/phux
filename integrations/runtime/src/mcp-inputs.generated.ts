@@ -487,7 +487,7 @@ export const MCP_INPUTS = {
       "type": "string"
     },
     "retain_secs": {
-      "description": "Unplaced spawn only. Keep the pane inspectable this many seconds after its process exits (0: the server's default).",
+      "description": "Keep the pane inspectable this many seconds after its process exits (0: the server's default). A placed pane also stays in its layout, exited, with its last screen.",
       "maximum": 86400,
       "minimum": 0,
       "type": "integer"

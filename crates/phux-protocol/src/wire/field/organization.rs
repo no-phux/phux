@@ -125,6 +125,10 @@ pub mod org {
     pub const ENSURED_CREATED: u32 = 53;
     /// Finished resource's former handle on the serving instance (tagged `ResourceId`).
     pub const FINISHED_RESOURCE: u32 = 54;
+    /// Seconds a created Terminal is kept, exited, after its process exits
+    /// (`u32`, ADR-0124); `0` asks for the server default. Requires
+    /// `features_ext2.CREATE_RETAIN`.
+    pub const RETAIN_SECS: u32 = 55;
 }
 
 /// Fields of a `LaunchSpec` value (`docs/organization.md`).

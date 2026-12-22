@@ -109,6 +109,7 @@ fn replaying_process_creation_still_requires_the_local_owner() -> Result<(), Str
         on_exit: ExitPolicy::Retain,
         launch_mode: LaunchMode::Immediate,
         placement: None,
+        retain_secs: None,
     };
     let activation = record.activation.as_ref().ok_or("missing activation")?;
     let stop = Command::ProcessStop {

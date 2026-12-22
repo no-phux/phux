@@ -287,6 +287,7 @@ fn organization_samples(world: &World, t: &WireResourceId) -> Vec<FrameKind> {
             name: None,
             on_exit: ExitPolicy::Remove,
             launch_mode: phux_protocol::wire::frame::LaunchMode::Immediate,
+            retain_secs: None,
         }),
         command(Command::ResourceMove {
             operation: op,
@@ -362,6 +363,7 @@ fn organization_samples(world: &World, t: &WireResourceId) -> Vec<FrameKind> {
             name: None,
             on_exit: ExitPolicy::Retain,
             launch_mode: phux_protocol::wire::frame::LaunchMode::Immediate,
+            retain_secs: None,
         }),
     ]
 }

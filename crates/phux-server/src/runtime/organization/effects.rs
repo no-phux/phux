@@ -13,15 +13,21 @@ use crate::state::{ActivationToken, CloseAttribution, ClosePlan, ServerState, Sh
 
 use super::ORPHAN_GRACE;
 
-/// Run one effect a commit asked for.
-pub(crate) fn run_effect(state: &SharedState, effect: Effect, root_token: &CancellationToken) {
+/// Run one effect a commit asked for. `retain_secs` is what a created
+/// Terminal asked to be retained for after exit (ADR-0124).
+pub(crate) fn run_effect(
+    state: &SharedState,
+    effect: Effect,
+    root_token: &CancellationToken,
+    retain_secs: Option<u32>,
+) {
     match effect {
         Effect::Launch {
             resource,
             activation,
             spec,
         } => {
-            launch(state, resource, activation, &spec, root_token);
+            launch(state, resource, activation, &spec, root_token, retain_secs);
         }
         Effect::Terminate {
             resource,
@@ -52,13 +58,14 @@ fn launch(
     activation: phux_core::ActivationId,
     spec: &phux_core::LaunchSpec,
     root_token: &CancellationToken,
+    retain_secs: Option<u32>,
 ) {
     let Some((id, kind, token)) = state.with(|s| pending_launch(s, resource, activation)) else {
         return;
     };
     let result = match spec {
         phux_core::LaunchSpec::Terminal(spec) if kind == phux_core::ResourceKind::Terminal => {
-            crate::state::execute_admitted_terminal(state, id, token, spec, root_token)
+            crate::state::execute_admitted_terminal(state, id, token, spec, root_token, retain_secs)
         }
         phux_core::LaunchSpec::Process(spec) if kind == phux_core::ResourceKind::Process => {
             super::process::launch(state, token, spec, root_token)

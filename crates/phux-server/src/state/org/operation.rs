@@ -83,6 +83,11 @@ fn execute(
     root_token: &CancellationToken,
 ) -> CommandResult {
     let mut arrangement_save = None;
+    // ADR-0124: what a created Terminal asked to be retained for, for its launch.
+    let retain_secs = match &request {
+        phux_protocol::wire::frame::Command::ResourceCreate { retain_secs, .. } => *retain_secs,
+        _ => None,
+    };
     // A placed create answers after its launch so the receipt observes the
     // activation the effect recorded.
     let committed = state.with_mut(|s| {
@@ -143,7 +148,7 @@ fn execute(
     };
     crate::runtime::connections::detach_clients_of_killed_session(state, detached);
     for effect in std::mem::take(&mut applied.effects) {
-        run_effect(state, effect, root_token);
+        run_effect(state, effect, root_token, retain_secs);
     }
     state.with_mut(|s| answer(s, &applied))
 }
@@ -344,7 +349,7 @@ fn finish_session_kill(
     }
     let (answer, effects) = committed?;
     for effect in effects {
-        run_effect(state, effect, root_token);
+        run_effect(state, effect, root_token, None);
     }
     Ok(answer)
 }

@@ -179,7 +179,7 @@ fn spawn_json_failures_keep_the_json_error_contract() {
 
 #[test]
 #[ignore = "spawns a real phux server; run via `just e2e`."]
-fn placed_spawn_commits_once_and_refuses_legacy_options() {
+fn placed_spawn_commits_once_and_keeps_its_own_retention() {
     const KEY: &str = "1d9f63e8c5b3a2f1e0d9c8b1a8e9146d";
     let server = Server::start();
     let (listing, _) = server.json(&["ls", "--json"]);
@@ -221,10 +221,10 @@ fn placed_spawn_commits_once_and_refuses_legacy_options() {
     assert_eq!(receipt["terminal_id"], first["terminal_id"]);
     assert!(receipt["placement"]["entry"].is_string());
 
+    // A placed spawn carries its own retention since the create grew a field for it.
     let out = server.phux(&["spawn", "--json", "--target", target, "--retain=30"]);
-    assert_eq!(out.status.code(), Some(2), "{out:?}");
-    assert_eq!(last_stderr_json(&out)["error"]["code"], "usage_error");
-    assert_eq!(server.terminal_count(), 2);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(server.terminal_count(), 3);
 }
 
 #[test]

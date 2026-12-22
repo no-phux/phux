@@ -21,8 +21,9 @@ pub(crate) fn execute_terminal(
     activation: ActivationToken,
     spec: &phux_core::TerminalLaunch,
     root_token: &CancellationToken,
+    retain_secs: Option<u32>,
 ) -> Result<(), String> {
-    let (scrollback, cmd, dims) = state.with_mut(|s| {
+    let (scrollback, cmd, dims, retain_secs) = state.with_mut(|s| {
         let cmd = s
             .config()
             .attach_create_seeds_pty
@@ -44,7 +45,9 @@ pub(crate) fn execute_terminal(
         if let Some(pane) = s.registry_mut().terminal_mut(resource) {
             pane.dims = dims;
         }
-        (s.config().scrollback, cmd, dims)
+        // ADR-0124: a requested retention is capped as a spawn's is.
+        let retain_secs = retain_secs.and_then(|secs| s.config().retain.resolve(Some(secs)));
+        (s.config().scrollback, cmd, dims, retain_secs)
     });
     let cmd = cmd.map(|mut cmd| {
         state.with_mut(|s| {
@@ -61,7 +64,10 @@ pub(crate) fn execute_terminal(
         scrollback,
         root_token,
         None,
-        crate::runtime::commands::SpawnAttribution::default(),
+        crate::runtime::commands::SpawnAttribution {
+            retain_secs,
+            ..Default::default()
+        },
         true,
     )
     .map(|_| ())

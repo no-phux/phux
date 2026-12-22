@@ -481,13 +481,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn timed_retention_refuses_a_placed_spawn_before_connecting() {
+    async fn timed_retention_takes_a_placed_spawn_to_the_server() -> Result<(), serde_json::Error> {
         let args = json!({ "target": "@1", "retain_secs": 30, "socket": "/nonexistent/phux.sock" });
-        let error = spawn(&args).await.unwrap_err();
-        let document: Value = serde_json::from_str(&error.0).unwrap();
-        assert_eq!(document["error"]["code"], "usage_error");
-        let message = document["error"]["message"].as_str().unwrap();
-        assert!(message.contains("drop the duration"), "{message}");
+        let reply = match spawn(&args).await {
+            Ok(document) => document.to_string(),
+            Err(error) => error.0,
+        };
+        let document: Value = serde_json::from_str(&reply)?;
+        assert_ne!(document["error"]["code"], "usage_error", "{document}");
+        Ok(())
     }
 
     #[test]

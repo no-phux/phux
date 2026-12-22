@@ -33,6 +33,7 @@ fn headless_process_creation_and_exit_use_organization_frames() {
             on_exit: ExitPolicy::Retain,
             launch_mode: LaunchMode::Immediate,
             placement: None,
+            retain_secs: None,
         },
     });
     let activation = ActivationInfo::new(

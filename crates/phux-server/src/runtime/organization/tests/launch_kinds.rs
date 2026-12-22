@@ -151,7 +151,7 @@ fn failed_effect_settles_only_its_own_activation() {
             .unwrap()
         });
         let effect = commit.applied.effects.into_iter().next().unwrap();
-        super::super::effects::run_effect(&state, effect, &CancellationToken::new());
+        super::super::effects::run_effect(&state, effect, &CancellationToken::new(), None);
         let failed = state.with(|s| s.org().resource(&before.key).unwrap().clone());
         assert_eq!(
             failed.activation.as_ref().unwrap().state,
@@ -181,7 +181,7 @@ fn failed_effect_settles_only_its_own_activation() {
             activation: failed.activation.unwrap().id,
             spec: before.launch.unwrap(),
         };
-        super::super::effects::run_effect(&state, old, &CancellationToken::new());
+        super::super::effects::run_effect(&state, old, &CancellationToken::new(), None);
         assert_eq!(
             state.with(|s| s.org().resource(&before.key).unwrap().clone()),
             before_stale
@@ -215,6 +215,7 @@ fn existing_launch_receipt_replays_even_when_the_kind_no_longer_supports_launch(
             &state,
             commit.applied.effects.into_iter().next().unwrap(),
             &CancellationToken::new(),
+            None,
         );
         let after_failure = state.with(|s| s.org().resource(&before.key).unwrap().clone());
         let result = handle(
@@ -344,6 +345,7 @@ fn an_immediate_create_takes_the_size_of_the_view_in_use() {
             name: None,
             on_exit: phux_protocol::wire::frame::ExitPolicy::Remove,
             launch_mode: LaunchMode::Immediate,
+            retain_secs: None,
         };
         let resource = committed(handle(&state, CLIENT, create, &root)).resource;
         let dims = state.with(|s| {

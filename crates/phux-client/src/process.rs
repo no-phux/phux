@@ -61,6 +61,7 @@ pub async fn create(
         on_exit: ExitPolicy::Retain,
         launch_mode: LaunchMode::Immediate,
         placement: None,
+        retain_secs: None,
     };
     verify(conn, session, operation, command).await
 }

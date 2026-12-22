@@ -105,6 +105,7 @@ fn dormant_resource_commit_needs_resource_identity_not_a_live_target() {
         on_exit: ExitPolicy::Retain,
         launch_mode: LaunchMode::Deferred,
         placement: None,
+        retain_secs: None,
     };
     let receipt = Committed::new(operation(1), Revision::new(1));
     assert!(matches!(
