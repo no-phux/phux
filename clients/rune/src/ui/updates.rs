@@ -16,7 +16,7 @@ use super::settings::{Toggle, primary, secondary, toggle};
 use super::tokens::{MONO, Paint, Tokens};
 use super::{Button, Level, Size, button, delay, heading};
 use crate::desk::Desk;
-use crate::desk::updates::{Action, Updater, Work, preview_command};
+use crate::desk::updates::{Action, PREVIEW_2, Updater, Work};
 use crate::updates::VERSION;
 
 /// The update's one primary action, a kit `Submit` button in the Tab
@@ -134,22 +134,22 @@ fn lines(desk: &Desk, t: &Tokens, style: TextStyle) -> El {
     list
 }
 
-/// How to see beforehand what the next major would do with the sessions here,
-/// while the next step takes them there. A command, so in the mono face.
+/// How to see beforehand what 2.0 would do with the sessions here, while the
+/// next step takes them there. A command, so in the mono face.
 fn preview(updater: &Updater, key: &'static str, style: TextStyle, t: &Tokens) -> Option<El> {
-    let major = updater.moves_here_to()?;
-    let command = preview_command(major);
-    let line = text(command.clone())
+    if !updater.moves_here_to_2() {
+        return None;
+    }
+    let line = text(PREVIEW_2)
         .font(style.family(MONO))
         .color(t.roles.text.text.paint())
         .wrap()
         .grow(1.0)
         .min_w(0.0);
     let copy = button(key, "Copy", ButtonVariant::Outline, Size::SMALL, t)
-        .on_press(move |_: &mut Desk, tx: &mut rune::Tx| tx.copy(command.clone()));
-    let why = format!(
-        "See first what {major}.0 would do with your sessions. This installs and changes nothing:"
-    );
+        .on_press(|_: &mut Desk, tx: &mut rune::Tx| tx.copy(PREVIEW_2.to_owned()));
+    let why = "First see what 2.0 would do with your sessions. This installs nothing and changes \
+               nothing:";
     Some(
         col()
             .w_full()

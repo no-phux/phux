@@ -255,3 +255,19 @@ fn a_machine_leaves_the_list_only_when_its_server_moved_on() {
     desk.note_other_servers();
     assert!(listed(&desk).is_empty());
 }
+
+/// The check has an address for 2.0 and for nothing else. An app must not show
+/// it for its own major's updates, nor invent one for a later major.
+#[test]
+fn only_the_step_from_1_to_2_can_be_tried_first() {
+    use super::super::crossing::crosses_to_2;
+    assert!(crosses_to_2("1.4", "2.0"));
+    for (own, offered) in [
+        ("1.4", "1.5"),
+        ("1.4", "3.0"),
+        ("2.0", "2.1"),
+        ("2.0", "3.0"),
+    ] {
+        assert!(!crosses_to_2(own, offered), "{own} to {offered}");
+    }
+}
