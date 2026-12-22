@@ -86,4 +86,7 @@ pub(super) enum PtySource {
         /// Surviving child PID on the slave side.
         child_pid: i32,
     },
+    /// Parts a fixture made; nothing runs behind them.
+    #[cfg(any(test, feature = "test-support"))]
+    Stub(Box<super::typing_fixture::StubPty>),
 }
