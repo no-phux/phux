@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use phux_core::block::{
-    Alias, Attribution, Block, BlockKey, Evidence, Extra, Home, LayoutNode, Model, Party, Reach,
-    Tab, TabKey, Why,
+    Alias, Attribution, Block, BlockKey, Evidence, Extra, FlavorRef, Home, LayoutNode, Model,
+    Party, Reach, Tab, TabKey, Why,
 };
 use phux_core::{Revision, Stamp};
 use serde_json::{Value, json};
@@ -13,6 +13,9 @@ use super::machine::Machine;
 use super::request::facts;
 use super::step::Pick;
 use super::store::{Store, Table};
+
+/// How many blocks may be bound in a row, both ends counted.
+pub const MOST_BOUND: usize = 64;
 
 /// Where unknown data goes: a table and a path inside the row.
 const PLACES: [(Table, &[&str]); 18] = [
@@ -103,6 +106,36 @@ impl Machine {
         self.adopt(rows);
     }
 
+    /// Add `keys`, each bound to the one before and the first to a block that
+    /// is here, or to none: as many as fit.
+    pub fn chain(&mut self, keys: &[BlockKey], under: Option<Pick>) {
+        let view = self.view();
+        let here = self
+            .model
+            .blocks()
+            .filter(|block| block.home == Home::Here && block.facts.can_be_bound_to);
+        let here: Vec<_> = here.map(|block| block.key).collect();
+        let under = under.and_then(|pick| pick.of(&here, &[]));
+        let above = under.map_or(0, |key| view.parents(key).len());
+        let session = under.and_then(|key| self.model.block(key));
+        let session = session.map_or_else(|| self.model.intake(), |block| block.session);
+        let mut rows = self.model.clone().into_rows();
+        let mut parent = under;
+        for key in keys.iter().take(MOST_BOUND.saturating_sub(above)) {
+            let alias = rows.next_alias;
+            rows.next_alias = Alias(alias.0 + 1);
+            rows.blocks.push(Block {
+                home: Home::Here,
+                bound_to: parent,
+                facts: facts(0).into(),
+                ..unmatched(*key, alias, session, false)
+            });
+            self.aliases.insert(alias, *key);
+            parent = Some(*key);
+        }
+        self.adopt(rows);
+    }
+
     fn adopt(&mut self, rows: phux_core::block::Rows) {
         self.model = Model::load(rows).expect("what is imported is sound");
         // What the store keeps beside the rows is not in them.
@@ -110,6 +143,15 @@ impl Machine {
         let beside = old.rows.into_iter();
         let beside = beside.filter(|((table, _), _)| matches!(table, Table::Saved | Table::Gone));
         self.store.rows.extend(beside);
+    }
+}
+
+pub fn plain_flavor() -> FlavorRef {
+    FlavorRef {
+        creator: super::machine::CREATORS[0].parse().unwrap(),
+        flavor: "plain".parse().unwrap(),
+        from: None,
+        base: None,
     }
 }
 
@@ -127,13 +169,7 @@ fn unmatched(key: BlockKey, alias: Alias, session: phux_core::SessionKey, placed
         },
         borrowed: false,
         facts: facts(1).into(),
-        made_by: phux_core::block::FlavorRef {
-            creator: super::machine::CREATORS[0].parse().unwrap(),
-            flavor: "plain".parse().unwrap(),
-            from: None,
-            base: None,
-        }
-        .into(),
+        made_by: plain_flavor().into(),
         name: None,
         detached: (!placed).then(|| detached.into()),
         bound_to: None,

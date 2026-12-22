@@ -4,18 +4,14 @@ use std::cell::Cell;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::Once;
 
-use phux_core::block::{
-    Caller, CloseTarget, CreatorGeneration, CreatorName, Fate, HostKey, Op, Outcome, PlaceAt,
-    RunId, StartNow, Why,
-};
-use phux_core::{Attrs, InstanceId, ProcIdentity};
+use phux_core::block::{Caller, CreatorGeneration, CreatorName, Op, Outcome, RunId, StartNow};
+use phux_core::{Attrs, ProcIdentity};
 
-use super::judge;
-use super::machine::{Ask, CREATORS, REGISTER};
+use super::machine::{Ask, CREATORS};
 use super::organize::lifetime;
-use super::request::{facts, name, relayed};
+use super::request::{facts, name};
 use super::step::{Act, At, New, On, Pick, Start, Step, Voice, Word};
-use super::world::{Mail, World};
+use super::world::World;
 
 /// Play a history until something is wrong.
 pub fn play(history: &[Step], tell: bool) -> World {
@@ -91,6 +87,9 @@ impl World {
             | Act::Restart(..)
             | Act::CreatorGone(..)
             | Act::CreatorBack(..)
+            | Act::RegistrationGone(..)
+            | Act::Chain(..)
+            | Act::Deepen(_)
             | Act::Newer(..)
             | Act::Import(..)
             | Act::Mail(_) => return self.upheaval(at, &step.act),
@@ -291,176 +290,6 @@ impl World {
             barred: None,
         };
         self.send(at, ask).map(drop)
-    }
-
-    fn upheaval(&mut self, at: usize, act: &Act) -> Option<()> {
-        match act {
-            Act::Retry(pick, again) => {
-                let nth = pick.latest(self.machines[at].done.len())?;
-                self.retry(at, nth, *again);
-            }
-            Act::Forget(keep) => {
-                let machine = &mut self.machines[at];
-                let old = phux_core::Stamp(self.now.saturating_sub(100_000));
-                for operation in machine.model.prune_receipts(old, usize::from(*keep)) {
-                    machine.store.forget(operation);
-                }
-                self.say(|| format!("host {at}: keeps at most {keep} receipts"));
-            }
-            Act::Restart(back, there) => self.restart(at, *back, *there),
-            Act::CreatorGone(creator, died) => self.creator_gone(at, *creator, *died),
-            Act::CreatorBack(creator, beside) => {
-                let creator = usize::from(*creator) % REGISTER;
-                self.machines[at].register(creator, *beside);
-                self.say(|| {
-                    let name = CREATORS[creator];
-                    format!("host {at}: {name} registers again, others stay: {beside}")
-                });
-            }
-            Act::Newer(what, which) => {
-                self.say(|| format!("host {at}: a newer build writes {what} into row {which:?}"));
-                if let Err(broken) = self.machines[at].newer_build(*what, *which) {
-                    self.fault("what a newer build wrote can be read", broken);
-                }
-            }
-            Act::Import(into, placed) => {
-                let (block, tab) = (self.fresh_block(), self.fresh_tab());
-                self.machines[at].import(block, tab, *into, *placed);
-                self.say(|| format!("host {at}: imports {block:?} in {tab:?} ({placed})"));
-            }
-            Act::Mail(pick) => self.carry(*pick)?,
-            _ => return None,
-        }
-        Some(())
-    }
-
-    fn restart(&mut self, at: usize, back: u8, there: bool) {
-        self.check_store(at);
-        let server = InstanceId::from_bytes(self.fresh());
-        self.say(|| format!("host {at}: restarts as {server:?}"));
-        let machine = &mut self.machines[at];
-        if let Ok(model) = machine.store.load() {
-            machine.model = model;
-        }
-        machine.server = server;
-        machine.creators.clear();
-        let fates: Vec<_> = machine.model.after_restart(server).collect();
-        judge::history::fates(&machine.view(), server, &fates, &mut self.faults);
-        for creator in (0..REGISTER).filter(|n| back & (1 << n) != 0) {
-            self.machines[at].register(creator, false);
-        }
-        for (block, run, fate) in fates {
-            let outcome = Outcome::Unobserved;
-            // One that is there and has no block is told to stop again.
-            let has_block = self.machines[at].model.block(block).is_some();
-            let op = match fate {
-                Fate::Stays => continue,
-                Fate::Ask(_) if there && !has_block => continue,
-                Fate::Ended => Op::RunEnded {
-                    block,
-                    run,
-                    outcome,
-                },
-                Fate::Ask(_) if !there => Op::RunEnded {
-                    block,
-                    run,
-                    outcome,
-                },
-                Fate::Ask(_) | Fate::Lost => Op::RunLost { block, run },
-            };
-            self.by_server(at, op);
-        }
-    }
-
-    fn by_server(&mut self, at: usize, op: Op) {
-        let ask = Ask {
-            caller: Caller::server(),
-            op,
-            filled: Vec::new(),
-            barred: None,
-        };
-        self.send(at, ask);
-    }
-
-    fn creator_gone(&mut self, at: usize, creator: u8, died: bool) {
-        let name: CreatorName = CREATORS[usize::from(creator) % REGISTER].parse().unwrap();
-        self.say(|| format!("host {at}: {name} is gone (its program too: {died})"));
-        self.machines[at].creators.remove(&name);
-        if !died {
-            return;
-        }
-        let ended: Vec<_> = self.machines[at].model.ended_with(&name).collect();
-        for (block, run) in ended {
-            let outcome = Outcome::Unobserved;
-            self.by_server(
-                at,
-                Op::RunEnded {
-                    block,
-                    run,
-                    outcome,
-                },
-            );
-        }
-    }
-
-    /// Deliver one message between hosts.
-    fn carry(&mut self, pick: Pick) -> Option<()> {
-        if self.mail.is_empty() {
-            return None;
-        }
-        let (to, mail) = self.mail.remove(usize::from(pick.0) % self.mail.len());
-        let facts = facts(0);
-        let from = |world: &Self, host: HostKey| world.host_number(host);
-        match mail {
-            Mail::Open(by, block) => {
-                let caller = relayed(by);
-                let started_by = caller.attribution();
-                let session = self.machines[to].model.intake();
-                let why = Why::ShownOn { host: by };
-                let op = Op::Open {
-                    block,
-                    at: PlaceAt::Detached { session, why },
-                    on: None,
-                };
-                let filled = vec![phux_core::block::Filled { facts, started_by }];
-                self.send(
-                    to,
-                    Ask {
-                        caller,
-                        op,
-                        filled,
-                        barred: None,
-                    },
-                );
-            }
-            Mail::Close(by, block, close, force) => {
-                let target = CloseTarget::Block(block);
-                let op = Op::Close {
-                    target,
-                    undo_for_ms: 0,
-                    only_if_empty: false,
-                    force,
-                };
-                let filled = Vec::new();
-                self.send(
-                    to,
-                    Ask {
-                        caller: relayed(by),
-                        op,
-                        filled,
-                        barred: None,
-                    },
-                );
-                if self.machines[to].model.block(block).is_none() {
-                    let (back, here) = (from(self, by), self.machines[to].host());
-                    self.mail.push((back, Mail::Closed(here, block, close)));
-                }
-            }
-            Mail::Closed(host, block, close) => {
-                self.by_server(to, Op::OwedSettled { host, block, close });
-            }
-        }
-        Some(())
     }
 }
 

@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use phux_core::block::{ActsFor, Block, BlockKey, CloseTarget, Home, Open, Party, RunState};
 
+use super::super::upheaval::MOST_BOUND;
 use super::view::{View, drawn_with};
 use super::{Faults, hold};
 
@@ -133,6 +134,13 @@ fn ties(view: &View, block: &Block, out: &mut Faults) {
             || format!("{block:?} drawn in {there:?}"),
         );
     }
+    let row = view.parents(block.key).len();
+    hold(
+        out,
+        row <= MOST_BOUND,
+        "no more than 64 blocks are bound in a row",
+        || format!("{row} up from {block:?}"),
+    );
     let of = |key: BlockKey| view.blocks.get(&key);
     let bound = returns(block.key, |key| of(key)?.bound_to);
     let drawn = returns(block.key, |key| drawn_with(of(key)?));

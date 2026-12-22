@@ -1,6 +1,8 @@
 //! What people ask for: moving, naming, closing and undoing.
 
-use phux_core::block::{ArrangedTab, BlockKey, LayoutNode, Op, RunId, Stack, Tab, TabKey};
+use phux_core::block::{
+    ArrangedTab, Axis, BlockKey, Home, LayoutNode, Op, RemoteEntry, RunId, Stack, Tab, TabKey,
+};
 use phux_core::{Revision, SessionKey, SessionLifetime};
 
 use super::machine::Machine;
@@ -100,9 +102,10 @@ impl Machine {
                 without,
                 apart,
                 stale,
+                entry,
             } => {
                 let session = self.a_session(*session)?;
-                self.arrange(session, *turn, *without, *apart, *stale)?
+                self.arrange(session, *turn, *without, *apart, *stale, *entry)?
             }
             _ => return None,
         })
@@ -159,6 +162,7 @@ impl Machine {
         without: Option<Pick>,
         apart: Option<Pick>,
         stale: bool,
+        entry: Option<u8>,
     ) -> Option<Op> {
         let order = &self.model.session(session)?.tabs;
         let old: Vec<_> = order
@@ -185,26 +189,79 @@ impl Machine {
         if let Some(block) = apart {
             // The client chooses the key; it is the only tab with this one.
             tabs.push(ArrangedTab {
-                key: TabKey::from_bytes(self.new_tab_key()),
+                key: TabKey::from_bytes(legacy_key(self.nth(), *b"1x")),
                 name: Some("apart".to_owned()),
                 layout: LayoutNode::Leaf(block.into()),
             });
         }
         let len = tabs.len().max(1);
         tabs.rotate_left(usize::from(turn) % len);
+        // Every unmatched block still in it, which is all 1.x knows of one.
+        let left = tabs.iter().flat_map(|tab| tab.layout.leaves());
+        let left = left.flat_map(|stack| stack.blocks().to_vec());
+        let mut remote: Vec<_> = left.filter_map(|key| self.entry(key)).collect();
+        if let Some(n) = entry {
+            // An entry has the same key every time it is written down. Three
+            // exist, so one may be here, elsewhere, or have been here once.
+            let key = BlockKey::from_bytes(legacy_key(u16::from(n % 3) + 1, *b"1r"));
+            let there = remote.iter_mut().find(|entry| entry.key == key);
+            if let Some(there) = there {
+                // The old client points it at something else.
+                there.old_id += 1;
+            } else {
+                remote.push(RemoteEntry {
+                    key,
+                    made_by: super::upheaval::plain_flavor(),
+                    host_name: "attic".to_owned(),
+                    old_id: u32::from(n),
+                });
+                // In a tab of its own, or behind what is there already.
+                let behind = tabs.first_mut().filter(|_| n >= 3);
+                if let Some(tab) = behind {
+                    let whole = LayoutNode::Leaf(key.into());
+                    let old = tab.layout.clone();
+                    tab.layout = LayoutNode::split(Axis::Row, part(4000), old, whole);
+                } else {
+                    tabs.push(ArrangedTab {
+                        key: TabKey::from_bytes(legacy_key(self.nth(), *b"1e")),
+                        name: None,
+                        layout: LayoutNode::Leaf(key.into()),
+                    });
+                }
+            }
+        }
         Some(Op::SessionArrange {
             session,
             seen,
             tabs,
+            remote,
         })
     }
 
-    fn new_tab_key(&self) -> [u8; 16] {
-        let nth = u16::try_from(self.done.len()).unwrap();
-        let mut key = super::world::numbered(nth);
-        key[..2].copy_from_slice(b"1x");
-        key
+    /// What a 1.x layout says about a block that is not here.
+    fn entry(&self, key: BlockKey) -> Option<RemoteEntry> {
+        let block = self.model.block(key)?;
+        let Home::Unmatched { host_name, old_id } = &block.home else {
+            return None;
+        };
+        Some(RemoteEntry {
+            key,
+            made_by: block.made_by.known.clone(),
+            host_name: host_name.clone(),
+            old_id: *old_id,
+        })
     }
+
+    fn nth(&self) -> u16 {
+        u16::try_from(self.done.len()).unwrap()
+    }
+}
+
+/// A key a 1.x client made up.
+fn legacy_key(nth: u16, kind: [u8; 2]) -> [u8; 16] {
+    let mut key = super::world::numbered(nth);
+    key[..2].copy_from_slice(&kind);
+    key
 }
 
 /// A layout without what the client did not understand.

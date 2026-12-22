@@ -78,6 +78,20 @@ pub struct New {
     pub private: bool,
 }
 
+/// A block with nothing special about it.
+pub const PLAIN: New = New {
+    maker: 0,
+    facts: 0,
+    start: Start::Yes,
+    keep: false,
+    name: None,
+    bound: None,
+    runs_in: None,
+    acts: Acts::Default,
+    id: None,
+    private: false,
+};
+
 /// Where the block runs.
 #[derive(Debug, Clone, Copy)]
 pub enum On {
@@ -178,6 +192,8 @@ pub enum Act {
         without: Option<Pick>,
         apart: Option<Pick>,
         stale: bool,
+        /// An entry of another host it brings in, or points elsewhere.
+        entry: Option<u8>,
     },
     Close {
         target: Target,
@@ -202,6 +218,15 @@ pub enum Act {
     CreatorGone(u8, bool),
     /// It registers again, beside what it has or in place of it.
     CreatorBack(u8, bool),
+    /// One of a creator's registrations goes, the newest or the oldest; what
+    /// it held may be taken over.
+    RegistrationGone(u8, bool),
+    /// The store holds a long row of blocks, each bound to the one before:
+    /// this many below a block.
+    Chain(Pick, u8),
+    /// One more at the end of the longest row: a new block, or one that is
+    /// here with all that is bound to it.
+    Deepen(Option<Pick>),
     /// A newer build had this store and wrote things this one does not know.
     Newer(u8, Pick),
     /// Something 1.x left: a remote entry nobody can match, or a session
@@ -398,13 +423,18 @@ fn organizing() -> impl Strategy<Value = Act> {
         1 => (pick(), often(name())).prop_map(|(t, n)| Act::TabRename(t, n)),
         3 => (pick(), prop::bool::weighted(0.7)).prop_map(|(t, l)| Act::Lock(t, l)),
         3 => (pick(), pick(), 0..4_u8).prop_map(|(t, s, i)| Act::TabMove(t, s, i)),
-        2 => (pick(), 0..3_u8, sometimes(pick()), sometimes(pick()), prop::bool::weighted(0.1))
-            .prop_map(|(session, turn, without, apart, stale)| Act::Arrange {
+        3 => (
+            (pick(), 0..3_u8, sometimes(pick()), sometimes(pick())),
+            prop::bool::weighted(0.1),
+            sometimes(0..6_u8),
+        )
+            .prop_map(|((session, turn, without, apart), stale, entry)| Act::Arrange {
                 session,
                 turn,
                 without,
                 apart,
                 stale,
+                entry,
             }),
     ]
 }
@@ -445,7 +475,8 @@ fn upheaval() -> impl Strategy<Value = Act> {
         1 => (0..6_u8).prop_map(Act::Forget),
         2 => (0..8_u8, any::<bool>()).prop_map(|(b, p)| Act::Restart(b, p)),
         2 => (0..3_u8, any::<bool>()).prop_map(|(c, d)| Act::CreatorGone(c, d)),
-        3 => (0..3_u8, any::<bool>()).prop_map(|(c, b)| Act::CreatorBack(c, b)),
+        4 => (0..3_u8, any::<bool>()).prop_map(|(c, b)| Act::CreatorBack(c, b)),
+        2 => (0..3_u8, any::<bool>()).prop_map(|(c, n)| Act::RegistrationGone(c, n)),
         3 => (0..18_u8, pick()).prop_map(|(w, p)| Act::Newer(w, p)),
         1 => (often(pick()), any::<bool>()).prop_map(|(s, p)| Act::Import(s, p)),
     ]
@@ -471,18 +502,30 @@ fn links() -> impl Strategy<Value = Act> {
     ]
 }
 
+/// Rows of bound blocks, close to as long as they may be.
+fn rows() -> impl Strategy<Value = Act> {
+    prop_oneof![
+        1 => (pick(), 58..64_u8).prop_map(|(b, n)| Act::Chain(b, n)),
+        2 => sometimes(pick()).prop_map(Act::Deepen),
+    ]
+}
+
 /// How much of each kind a history has. Many of one kind get further than a
 /// little of everything.
-const MIXES: [[u32; 7]; 6] = [
-    [5, 5, 4, 3, 2, 1, 1],
-    [2, 5, 2, 0, 1, 5, 0],
-    [3, 4, 6, 1, 0, 2, 0],
-    [4, 1, 2, 7, 4, 0, 0],
-    [2, 1, 1, 1, 1, 0, 6],
-    [3, 3, 3, 1, 4, 2, 1],
+const MIXES: [[u32; 8]; 8] = [
+    [5, 5, 4, 3, 2, 1, 1, 0],
+    [2, 5, 2, 0, 1, 5, 0, 0],
+    [3, 4, 6, 1, 0, 2, 0, 0],
+    [4, 1, 2, 7, 4, 0, 0, 0],
+    [2, 1, 1, 1, 1, 0, 6, 0],
+    [3, 3, 3, 1, 4, 2, 1, 0],
+    // Creators that come, go and speak for the same runs.
+    [3, 0, 1, 9, 5, 0, 0, 0],
+    // Blocks bound in rows as long as they may be.
+    [2, 2, 2, 2, 1, 1, 0, 2],
 ];
 
-fn step(mix: [u32; 7]) -> impl Strategy<Value = Step> {
+fn step(mix: [u32; 8]) -> impl Strategy<Value = Step> {
     let host = prop_oneof![6 => Just(0_u8), 1 => Just(1_u8), 1 => Just(2_u8)];
     let barred = prop_oneof![
         12 => Just(None),
@@ -496,6 +539,7 @@ fn step(mix: [u32; 7]) -> impl Strategy<Value = Step> {
         mix[4] => upheaval().boxed(),
         mix[5] => pick().prop_map(Act::Undo),
         mix[6] => links().boxed(),
+        mix[7] => rows().boxed(),
     ];
     (host, who(), barred, act).prop_map(|(host, who, barred, act)| Step {
         host,
@@ -506,6 +550,9 @@ fn step(mix: [u32; 7]) -> impl Strategy<Value = Step> {
 }
 
 pub fn history(seed: u64) -> BoxedStrategy<Vec<Step>> {
-    let mix = MIXES[usize::try_from(seed % 6).unwrap()];
+    // The last mix is slow to check, and a few of it say enough.
+    let slow = seed % 32 == 31;
+    let mix = if slow { 7 } else { seed % 7 };
+    let mix = MIXES[usize::try_from(mix).unwrap()];
     prop::collection::vec(step(mix), 1..70).boxed()
 }

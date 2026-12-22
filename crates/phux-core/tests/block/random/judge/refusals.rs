@@ -10,6 +10,7 @@ use phux_core::block::{
 
 use phux_core::SessionKey;
 
+use super::super::upheaval::MOST_BOUND;
 use super::view::{View, drawn_with, is_live};
 use super::{Case, Faults, hold};
 
@@ -81,6 +82,9 @@ fn is_true(case: &Case<'_>, refusal: &Refusal) -> bool {
             case.ask.barred.as_ref() == Some(&(*verb, on.clone()))
         }
         Refusal::NotTheOwner => !may_say(case),
+        Refusal::HeldElsewhere { block, generation } => {
+            super::held::is_true(case, *block, *generation)
+        }
         Refusal::NotFound(record) => !there(view, record) || another_debt(case),
         Refusal::Conflict { current } => match case.op {
             Op::SessionAccept { session, expected } => {
@@ -304,6 +308,7 @@ fn asks_for(case: &Case<'_>, broken: &Broken) -> bool {
         Rule::BoundToMissing(_) | Rule::BoundToUnfit(_) | Rule::BoundApart(_) | Rule::BoundLoop => {
             binds_wrong(view, case)
         }
+        Rule::BoundTooDeep => too_deep(case),
         Rule::ActsForLoop => match case.op {
             Op::SetActsFor { .. }
             | Op::TabOpen { .. }
@@ -387,6 +392,35 @@ fn binds_wrong(view: &View, case: &Case<'_>) -> bool {
                     || parent.home != child.home
                     || !parent.facts.can_be_bound_to
             })
+        }
+        _ => false,
+    }
+}
+
+/// Whether the request binds a block below so many others that the row, with
+/// what is bound below it in turn, gets longer than one may be.
+fn too_deep(case: &Case<'_>) -> bool {
+    let view = case.before;
+    let above = |parent: &BlockKey| view.parents(*parent).len();
+    match case.op {
+        Op::Open { block, .. } => block
+            .bound_to
+            .as_ref()
+            .is_some_and(|p| above(p) >= MOST_BOUND),
+        Op::Rebind {
+            block,
+            bound_to: Some(parent),
+            ..
+        } => {
+            let top = view.parents(*block).len();
+            let under = view.taken_by(CloseTarget::Block(*block));
+            let below = under.iter().map(|key| view.parents(*key).len() - top + 1);
+            above(parent) + below.max().unwrap_or(1) > MOST_BOUND
+        }
+        // Each of its blocks may be bound to one that is here.
+        Op::TabOpen { .. } | Op::SessionCreate { .. } | Op::SessionEnsure { .. } => {
+            let mut longest = view.blocks.keys().map(above);
+            longest.any(|depth| depth >= MOST_BOUND)
         }
         _ => false,
     }

@@ -87,7 +87,23 @@ fn tab_gone(case: &Case<'_>, was: &Tab, moved: &BTreeSet<BlockKey>, out: &mut Fa
     });
 }
 
+/// An old layout is also the only place its unmatched blocks exist.
 fn may_go(case: &Case<'_>) -> BTreeSet<BlockKey> {
+    let mut all = may_go_if_closed(case);
+    if let Op::SessionArrange {
+        session, remote, ..
+    } = case.op
+    {
+        let ours = case.before.blocks.values().filter(|block| {
+            block.session == *session && matches!(block.home, Home::Unmatched { .. })
+        });
+        let listed = |key| remote.iter().any(|entry| entry.key == key);
+        all.extend(ours.map(|block| block.key).filter(|key| !listed(*key)));
+    }
+    all
+}
+
+fn may_go_if_closed(case: &Case<'_>) -> BTreeSet<BlockKey> {
     if let Some(target) = case.landing() {
         return case.before.taken_by(target);
     }
@@ -118,6 +134,8 @@ fn asked_for(op: &Op) -> usize {
         Op::SessionCreate { tabs, .. } | Op::SessionEnsure { tabs, .. } => {
             tabs.iter().map(within).sum()
         }
+        // Entries it knows and this host does not.
+        Op::SessionArrange { remote, .. } => remote.len(),
         _ => 0,
     }
 }
@@ -262,6 +280,11 @@ fn named(case: &Case<'_>, want: &mut Block, is: &Block) {
                     who.label = None;
                 }
             }
+        }
+        // An old client may point its entry at something else.
+        Op::SessionArrange { remote, .. } if remote.iter().any(|entry| entry.key == key) => {
+            want.home = is.home.clone();
+            want.detached.clone_from(&is.detached);
         }
         Op::BlockRename { block, name } if *block == key => {
             // Its creator only suggests; what someone chose stays.

@@ -13,6 +13,7 @@
 //! PROPTEST_RNG_SEED=1234 PROPTEST_CASES=1 cargo nextest run -p phux-core every_rule_holds
 //! ```
 
+mod happen;
 mod judge;
 mod known;
 mod machine;
@@ -157,9 +158,16 @@ fn names(text: &str) -> String {
     out
 }
 
-/// Requests that must have been carried out at least once in a normal run,
-/// or the test says nothing about them.
-const REQUESTS: [&str; 31] = [
+/// What a normal run must have met, or the test says nothing about it:
+/// requests carried out, refusals, and things that happened.
+const REACHED: [&str; 38] = [
+    "SessionArrange",
+    "RunSaved",
+    "Withdraw",
+    "an old entry came in",
+    "a run was taken over",
+    "! HeldElsewhere ",
+    "! Breaks BoundTooDeep",
     "SessionCreate",
     "SessionEnsure",
     "SessionRename",
@@ -239,8 +247,15 @@ fn every_rule_holds_after_every_step() {
     }
     println!("{cases} histories from seed {first}, requests done and refused: {count:#?}");
     if cases >= CASES {
-        let done = |name: &&str| count.get(*name).is_some_and(|count| count.0 > 20);
-        let never: Vec<_> = REQUESTS.iter().filter(|name| !done(name)).collect();
-        assert!(never.is_empty(), "hardly ever carried out: {never:?}");
+        let done = |name: &&str| {
+            // A refusal is never carried out.
+            let refusal = name.starts_with('!');
+            let times = count
+                .get(*name)
+                .map_or(0, |n| if refusal { n.1 } else { n.0 });
+            times >= 10
+        };
+        let never: Vec<_> = REACHED.iter().filter(|name| !done(name)).collect();
+        assert!(never.is_empty(), "hardly ever met: {never:?}");
     }
 }

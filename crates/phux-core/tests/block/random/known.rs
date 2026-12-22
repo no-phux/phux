@@ -4,6 +4,7 @@
 use phux_core::block::Side;
 
 use super::play::play;
+use super::step::PLAIN as NEW;
 use super::step::{
     Act, Acts, Again, At, New, On, Pick, Start, Step, Tab, Target, Voice, Which, Who, Word,
 };
@@ -12,19 +13,6 @@ const FIRST: Pick = Pick(0);
 const SECOND: Pick = Pick(1);
 /// One that is gone.
 const GONE: Pick = Pick(240);
-
-const NEW: New = New {
-    maker: 0,
-    facts: 0,
-    start: Start::Yes,
-    keep: false,
-    name: None,
-    bound: None,
-    runs_in: None,
-    acts: Acts::Default,
-    id: None,
-    private: false,
-};
 
 const fn on(host: u8, act: Act) -> Step {
     Step {
@@ -72,7 +60,7 @@ fn holds_on(history: &[Step], reached: (u32, u32)) {
     let requests = world
         .count
         .iter()
-        .filter(|(name, _)| !name.starts_with('!'));
+        .filter(|(name, _)| name.starts_with(char::is_uppercase));
     let sum = requests.fold((0, 0), |sum, (_, n)| (sum.0 + n.0, sum.1 + n.1));
     assert_eq!(sum, reached, "went another way\n{}", super::names(&tale));
 }
@@ -246,4 +234,77 @@ fn one_block_out_of_reach_keeps_the_whole_tab_open() {
         let history = [on(0, Act::TabOpen(FIRST, None, two.clone())), barred];
         holds_on(&history, (1, 1));
     }
+}
+
+#[test]
+fn a_run_stays_with_the_registration_that_has_it() {
+    let talk = New {
+        start: Start::Already,
+        id: Some(0),
+        ..NEW
+    };
+    let says = |word, voice| Act::Report(FIRST, word, Which::Current, voice);
+    let history = vec![
+        open(talk.clone(), At::Off(None, 0)),
+        // Another window of the same program opens; the first one stays.
+        Act::CreatorBack(0, true),
+        says(Word::Resumed, Voice::Creator),
+        open(talk, At::Off(None, 0)),
+        Act::Withdraw(FIRST, Voice::Creator),
+        // The first one lost it, so now the other may have it.
+        says(Word::Lost, Voice::Sibling),
+        says(Word::Resumed, Voice::Creator),
+        // And back, once the one that has it is gone.
+        Act::RegistrationGone(0, true),
+        says(Word::Lost, Voice::Server),
+        Act::CreatorBack(0, true),
+        says(Word::Resumed, Voice::Creator),
+    ];
+    // Carried out: open, lost, resumed, lost, resumed.
+    holds(history, (5, 3));
+}
+
+#[test]
+fn a_row_of_bound_blocks_ends_at_64() {
+    let below = |pick| New {
+        bound: Some(pick),
+        ..NEW
+    };
+    let last = Pick(63);
+    // 62 under one that is here: one more fits, and then no other.
+    let history = vec![
+        open(NEW, At::NewTab(None, None)),
+        Act::Chain(FIRST, 62),
+        open(below(Pick(62)), At::Off(None, 0)),
+        open(below(last), At::Off(None, 0)),
+        // The whole row under another block would be too long as well.
+        open(NEW, At::NewTab(None, None)),
+        Act::Rebind(FIRST, Some(Pick(64)), None, Voice::Server),
+        // It closes as one.
+        close(Target::Block(FIRST), 1),
+    ];
+    holds(history, (4, 2));
+}
+
+#[test]
+fn the_entries_of_an_old_layout_come_move_and_go() {
+    let arrange = |without, entry| Act::Arrange {
+        session: FIRST,
+        turn: 0,
+        without,
+        apart: None,
+        stale: false,
+        entry,
+    };
+    let history = vec![
+        open(NEW, At::NewTab(None, None)),
+        // In a tab of its own, pointed elsewhere, left out, and back in.
+        arrange(None, Some(0)),
+        arrange(None, Some(0)),
+        arrange(Some(SECOND), None),
+        arrange(None, Some(3)),
+        Act::Restart(1, true),
+    ];
+    // The restart reports the run that was only starting as lost.
+    holds(history, (6, 0));
 }

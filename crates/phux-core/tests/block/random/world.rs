@@ -8,6 +8,7 @@ use phux_core::block::{
 };
 use phux_core::{FreshKeys, InstanceId, OperationId, SessionKey, Stamp};
 
+use super::judge::view::View;
 use super::judge::{self, Case, Fault, Undone};
 use super::machine::{Ask, Done, Machine};
 
@@ -171,6 +172,7 @@ impl World {
         machine.model = model;
         machine.store.write(&applied.transition);
         machine.bury(&before, &after);
+        self.count_events(&before, &after);
         self.check_beside(at, &command.op);
         self.post(at, &ask, &applied);
         self.ask_again(at, &command, &ask, &applied);
@@ -182,6 +184,32 @@ impl World {
             after,
         });
         Some(applied)
+    }
+
+    /// Count what no request says by its name, so a run can tell it happened.
+    fn count_events(&mut self, before: &View, after: &View) {
+        let mut happened = Vec::new();
+        for is in after.blocks.values() {
+            let was = before.blocks.get(&is.key);
+            let run = |block: &phux_core::block::Block| {
+                let run = block.run.as_ref();
+                run.map(|run| (run.id, run.generation))
+            };
+            let (old, new) = (was.and_then(run), run(is));
+            if let (Some(old), Some(new)) = (old, new)
+                && old.0 == new.0
+                && old.1 != new.1
+            {
+                happened.push("a run was taken over");
+            }
+            let entry = matches!(is.home, Home::Unmatched { .. });
+            if entry && was.is_none() {
+                happened.push("an old entry came in");
+            }
+        }
+        for what in happened {
+            self.count.entry(what.to_owned()).or_default().0 += 1;
+        }
     }
 
     fn record(
@@ -201,7 +229,11 @@ impl World {
             Ok(_) => count.0 += 1,
             Err(refusal) => {
                 count.1 += 1;
-                let refusal = format!("! {}", word(format!("{refusal:?}")));
+                let rule = match refusal {
+                    Refusal::Breaks(broken) => word(format!("{:?}", broken.rule)),
+                    _ => String::new(),
+                };
+                let refusal = format!("! {} {rule}", word(format!("{refusal:?}")));
                 self.count.entry(refusal).or_default().1 += 1;
             }
         }
@@ -374,7 +406,9 @@ impl World {
         let store = &machine.store;
         let wrong = machine.model.blocks().find(|block| {
             // One put back under its key did not go.
-            !store.has(Options, block.key) || store.has(Gone, block.key)
+            // An entry nobody can match has nothing that could start.
+            let starts = !matches!(block.home, Home::Unmatched { .. });
+            (starts && !store.has(Options, block.key)) || store.has(Gone, block.key)
         });
         let mut faults = Vec::new();
         if let Some(block) = wrong {
