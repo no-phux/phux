@@ -284,9 +284,9 @@ fn run_cli() -> ExitCode {
     // A development build whose state directory resolves to production
     // (`PHUX_PROFILE=default` outside a temp sandbox) would log, record, and
     // provision into the day-to-day installation's state. Nothing runs.
-    if let Err(refusal) =
-        phux_config::production::refuse_dev_on_production_state(&phux_config::instance::state_dir())
-    {
+    if let Err(refusal) = phux_config::production::refuse_dev_on_production_state(
+        &phux_config::instance::state_dir_as_found(),
+    ) {
         // The refusal carries its own remedies; `--help` would not help.
         return commands::json_err::emit(
             json_output_requested(),

@@ -199,3 +199,24 @@ pub(crate) struct AuditArgs {
     #[usage(subcommand)]
     pub(crate) action: AuditAction,
 }
+
+/// Show what moving to phux 2.0 would do with your things
+///
+/// Changes nothing. It reads the sessions, tabs and panes a phux 1.x keeps
+/// here, from private copies it removes again, and says what would become of
+/// each. A running server is not asked and not touched. Exits 0 when there is
+/// nothing to look at, 10 when there is, and 1 when nothing can be said.
+#[cfg(feature = "line2")]
+#[derive(Debug, Args)]
+#[usage(
+    example = "phux preview-upgrade",
+    example = "phux preview-upgrade --json"
+)]
+pub(crate) struct PreviewUpgradeArgs {
+    /// Look at this snapshot of a store instead
+    #[usage(long, value_name = "SNAPSHOT")]
+    pub(crate) from: Option<std::path::PathBuf>,
+    /// Print JSON instead of text (`phux help json`).
+    #[usage(long)]
+    pub(crate) json: bool,
+}

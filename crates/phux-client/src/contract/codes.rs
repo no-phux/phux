@@ -333,3 +333,7 @@ pub const TIMED_OUT: &str = "timed_out";
 // re-exports them with the shared ones above.
 mod spatial;
 pub use spatial::*;
+
+// What `phux preview-upgrade` refuses with.
+mod preview;
+pub use preview::*;

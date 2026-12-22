@@ -164,7 +164,7 @@ impl Standing {
 
 /// Every standing session to keep, by name, with the argv it runs, and why any
 /// entry asks for none; a first word `phux` is this server's own binary.
-fn units(
+pub(crate) fn units(
     mirrors: &[MirrorConfigEntry],
     producers: &[ProducerConfigEntry],
 ) -> (BTreeMap<String, Vec<String>>, Vec<String>) {
