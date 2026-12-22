@@ -2,11 +2,11 @@
 //! the handoff is prepared.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use phux_client::attach::connection::Connection;
-use phux_protocol::ids::OperationId;
-use phux_protocol::wire::frame::{Command, CommandResult, LaunchSpec, SessionLifetime};
+use phux_protocol::ids::{OperationId, ResourceId};
+use phux_protocol::wire::frame::{Command, CommandResult, FrameKind, LaunchSpec, SessionLifetime};
 
 use crate::common::{self, ServerGuard};
 
@@ -57,6 +57,52 @@ fn nothing_confirmed_during_an_upgrade_is_lost() {
     });
     let lost = kept.iter().filter(|value| value.is_none()).count();
     assert_eq!(lost, 0, "of {} keys", keys.len());
+}
+
+/// A client that asks for the upgrade and stops reading holds up only its own
+/// answer. Everyone else's requests wait for the upgrade, so it must go on.
+#[test]
+#[ignore = "spawns a real phux server + performs a real in-place re-exec; run via `just e2e`."]
+fn a_client_that_stops_reading_cannot_freeze_the_upgrade() {
+    let server = start();
+    let noisy = ["spawn", "--json", "--", "sh", "-c", "exec yes"];
+    let noisy = common::Out::of(&mut server.cmd_global(&noisy)).json();
+    let noisy = u32::try_from(noisy["terminal_id"].as_u64().unwrap()).unwrap();
+    let runtime = common::runtime();
+    let _stalled = runtime.block_on(async {
+        let mut conn = Connection::connect(&server.socket).await.unwrap();
+        let attach = Command::AttachResource {
+            terminal_id: ResourceId::local(noisy),
+            role_policy: None,
+            agent_after_seq: None,
+            size: None,
+        };
+        for (request_id, command) in [(1, attach), (2, Command::Upgrade)] {
+            // Long enough for its mailbox and socket to fill.
+            let ask = FrameKind::Command {
+                request_id,
+                command,
+            };
+            conn.send(&ask).await.unwrap();
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+        conn
+    });
+    // One request may meet the exec itself and lose its connection.
+    let asked = Instant::now();
+    let (_, _, first) = server.run(&["ls"]);
+    let waited = asked.elapsed();
+    assert!(waited < Duration::from_secs(8), "{waited:?}: {first}");
+    let starts = server.xdg.state.join("phux-dev/server-starts.log");
+    let resumed = || std::fs::read_to_string(&starts).unwrap().lines().count() == 2;
+    assert!(
+        common::eventually(Duration::from_secs(5), resumed),
+        "the upgrade went on"
+    );
+    assert!(common::eventually(Duration::from_secs(5), || exists(
+        &server,
+        u64::from(noisy)
+    )));
 }
 
 /// Create sessions and write values over one connection, redialing when an
