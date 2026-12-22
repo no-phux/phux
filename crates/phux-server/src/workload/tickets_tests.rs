@@ -120,7 +120,8 @@ fn satellite_tickets_refuse_bad_names_and_ticket_ids_are_strict() {
 /// one the device derives from the ticket and its own key, a rejection
 /// refuses it, and an approval issues.
 #[test]
-fn a_confirm_ticket_issues_only_once_its_code_is_approved() {
+fn a_confirm_ticket_issues_only_once_its_code_is_approved() -> Result<(), Box<dyn std::error::Error>>
+{
     let dir = crate::test_support::private_tempdir();
     let paths = super::super::WorkloadPaths {
         ca_cert: dir.path().join("workload-ca.pem"),
@@ -129,14 +130,11 @@ fn a_confirm_ticket_issues_only_once_its_code_is_approved() {
     };
     let path = tickets_path(&paths.registry);
     for approve in [false, true] {
-        let minted = mint_ticket(&path, scopes(), 3600, 600).unwrap();
-        require_confirmation(&path, &minted.id, "bearer-1").unwrap();
-        let secret = hex::decode(&minted.secret_hex).unwrap();
-        let key = rcgen::KeyPair::generate().unwrap();
-        let csr = rcgen::CertificateParams::new(Vec::<String>::new())
-            .unwrap()
-            .serialize_request(&key)
-            .unwrap();
+        let minted = mint_ticket(&path, scopes(), 3600, 600)?;
+        require_confirmation(&path, &minted.id, "bearer-1")?;
+        let secret = hex::decode(&minted.secret_hex)?;
+        let key = rcgen::KeyPair::generate()?;
+        let csr = rcgen::CertificateParams::new(Vec::<String>::new())?.serialize_request(&key)?;
         // What the device shows: its own key's SPKI, as rcgen spells it.
         let shown = phux_dial::enroll::pairing_code(
             &secret,
@@ -147,10 +145,8 @@ fn a_confirm_ticket_issues_only_once_its_code_is_approved() {
             let claim = scope.spawn(|| enroll_with_ticket(&paths, &secret, csr.der()).is_ok());
             let pending = loop {
                 let found = claims(&path)
-                    .unwrap()
-                    .into_iter()
-                    .find(|claim| claim.ticket == minted.id);
-                if let Some(found) = found {
+                    .map(|all| all.into_iter().find(|claim| claim.ticket == minted.id));
+                if let Ok(Some(found)) = found {
                     break found;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(20));
@@ -158,11 +154,12 @@ fn a_confirm_ticket_issues_only_once_its_code_is_approved() {
             assert_eq!(pending.code, shown);
             assert_eq!(pending.bearer, "bearer-1");
             assert_eq!(pending.approved, None, "the claim waits for the person");
-            assert!(decide_claim(&path, &minted.id, approve).unwrap());
-            claim.join().unwrap()
+            assert!(matches!(decide_claim(&path, &minted.id, approve), Ok(true)));
+            claim.join().is_ok_and(|issued| issued)
         });
         assert_eq!(issued, approve);
     }
+    Ok(())
 }
 
 #[test]
