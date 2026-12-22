@@ -109,7 +109,8 @@ final class OnboardingController: UITableViewController {
                 detail: "This phone will connect to \(invite.host). Only continue if that's your computer.")
         case .enrolling(let name):
             OnboardingHero(symbol: nil, title: "Pairing with \(name)…",
-                detail: "Giving this phone its own key. This takes a few seconds.")
+                detail: flow.code.map { "Confirm this code on your computer: \($0)" }
+                    ?? "Giving this phone its own key. This takes a few seconds.")
         case .finish:
             OnboardingHero(symbol: "key", title: "Almost there", detail: flow.message ?? "")
         }

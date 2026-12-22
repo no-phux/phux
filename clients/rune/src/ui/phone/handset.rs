@@ -121,11 +121,14 @@ fn screen(shell: &Shell, t: &Tokens) -> Vec<El> {
             primary("handset-confirm", "Pair & Connect", t).on_press(Desk::handset_confirm),
             quiet("handset-cancel", "Cancel", t).on_press(Desk::handset_cancel),
         ],
-        Stage::Enrolling(invite) => vec![
+        Stage::Enrolling(invite, code) => vec![
             hero(
                 "handset-enrolling",
                 &format!("Pairing with {}\u{2026}", invite.name),
-                "Giving this phone its own key. This takes a few seconds.",
+                &code.as_ref().map_or_else(
+                    || "Giving this phone its own key. This takes a few seconds.".to_owned(),
+                    |code| format!("Confirm this code on your computer: {code}"),
+                ),
                 t,
             )
             .role("status"),
