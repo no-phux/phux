@@ -70,13 +70,14 @@ fn ticket(hub: &Path, quic: &str) -> serde_json::Value {
 }
 
 /// Retry spawning on satellite `sat` until it fails (a reload is applied
-/// asynchronously); the failing output.
+/// asynchronously); the failing output. Each one that still starts ends at
+/// once, so a slow reload leaves no panes behind.
 fn spawn_refused(hub: &Path) -> Out {
     let start = Instant::now();
     loop {
         let out = phux(
             hub,
-            &["spawn", "--satellite", "sat", "--json", "--", "/bin/cat"],
+            &["spawn", "--satellite", "sat", "--json", "--", "true"],
         );
         if !out.success() {
             return out;
