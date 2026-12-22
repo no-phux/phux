@@ -56,9 +56,10 @@ function matrixValue(row: Table, path: string): unknown {
 }
 
 function runnerProperty(value: unknown, key: string | number): unknown {
-  if (typeof key === "number") return list(value)[key];
+  // Actions coerces the index according to the container, regardless of quoting.
+  if (Array.isArray(value)) return value[Math.floor(Number(key))];
   // Actions context dictionaries ignore case; preserve the original runner label.
-  const wanted = key.toLowerCase();
+  const wanted = String(key).toLowerCase();
   return Object.entries(table(value)).find(([name]) => name.toLowerCase() === wanted)?.[1];
 }
 

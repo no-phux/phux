@@ -68,6 +68,8 @@ test("indexed matrix labels count only the selected runner across shards", () =>
   const legs = (runner: string) =>
     appleLegs("test", { "runs-on": runner, strategy }).map((leg) => leg.runsOn);
   expect(legs("${{ matrix.target.runners[0] }}")).toEqual(["xcode-27", "xcode-27"]);
+  expect(legs("${{ matrix.target.runners['0'] }}")).toEqual(["xcode-27", "xcode-27"]);
+  expect(legs("${{ matrix.target.runners['missing'] }}")).toEqual([]);
   expect(legs("${{ matrix.target['runners'][ 1 ] }}")).toEqual(["macos-26", "macos-26"]);
   expect(legs("${{ matrix.target.runners[2] }}")).toEqual([]);
   expect(legs("${{ matrix.target.runners }}")).toEqual([
@@ -76,4 +78,10 @@ test("indexed matrix labels count only the selected runner across shards", () =>
     "xcode-27",
     "xcode-27",
   ]);
+});
+
+test("numeric indices look up string keys on matrix objects", () => {
+  const strategy = { matrix: { target: [{ "1": "macos-26" }, { "1": "ubuntu-24.04" }] } };
+  const legs = appleLegs("build", { "runs-on": "${{ matrix.target[1] }}", strategy });
+  expect(legs.map((leg) => leg.runsOn)).toEqual(["macos-26"]);
 });
