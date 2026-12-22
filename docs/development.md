@@ -40,7 +40,7 @@ mise exec github:jdx/jdix@1.1.0 -- jdix x --no-build \
   .#actionlint .#shellcheck .#just .#nodejs_26 .#python3 .#jq .#minisign -- just guards
 ```
 
-For integrations, keep Node 26, npm and Bun on PATH and run:
+For integrations, keep Node 26.15.1 or newer, npm and Bun on PATH and run:
 
 ```sh
 mise exec github:jdx/jdix@1.1.0 -- jdix x --no-build .#just -- just agent-integrations-check

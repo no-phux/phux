@@ -180,13 +180,20 @@ describe("a connected session", () => {
 		);
 	});
 
-	it("stays off when it is renamed", async () => {
+	it("stays off when it is renamed at the same moment", async () => {
 		const chosen = await session("Blocks lead");
 		const thing = await connect(owner, chosen);
-		await editing(chosen, thing, (edit, ctx) => edit.setOn({ on: false }, ctx));
-		await editing(chosen, thing, (edit, ctx) => edit.rename({ address: "roam-new" }, ctx));
-		const { on, address } = await editing(chosen, thing, async (edit) => edit.mailbox.value);
-		assert.deepEqual({ on, address }, { on: false, address: "roam-new" });
+		for (let n = 0; n < 20; n++) {
+			await editing(chosen, thing, async (edit, ctx) => {
+				await edit.setOn({ on: true }, ctx);
+				await delay(60);
+				await Promise.all([edit.setOn({ on: false }, ctx), edit.rename({ address: `roam-n${n}` }, ctx)]);
+				// The page's copy follows a moment after the writes.
+				await delay(60);
+				const { on, address } = edit.mailbox.value;
+				assert.deepEqual({ on, address }, { on: false, address: `roam-n${n}` });
+			});
+		}
 	});
 
 	it("never runs phux as the pane the Pi was started in", { skip: IS_REAL }, async () => {
