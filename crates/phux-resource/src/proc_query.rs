@@ -145,7 +145,7 @@ pub fn process_start_ms(pid: i32) -> Option<u64> {
 }
 
 /// `pid`'s parent, or `None` (gone, or no answer on this platform).
-/// Linux reads `/proc/<pid>/stat` field 4; macOS reads `pbi_ppid`.
+/// Linux reads `/proc/<pid>/stat` field 4; macOS asks `proc_pidinfo`.
 #[must_use]
 pub fn process_parent(pid: i32) -> Option<i32> {
     if pid <= 0 {
@@ -284,9 +284,27 @@ mod start {
         )
     }
 
+    /// `PROC_PIDT_SHORTBSDINFO`: unlike [`bsd_info`] it answers for another
+    /// user's process, so a walk passes `sudo` and `login`.
     #[cfg(target_os = "macos")]
     pub(super) fn parent(pid: i32) -> Option<i32> {
-        i32::try_from(bsd_info(pid)?.pbi_ppid).ok()
+        // SAFETY: `proc_bsdshortinfo` is a plain C struct of integers and a
+        // char array; all-zero is a valid value for every field.
+        let mut info: libc::proc_bsdshortinfo = unsafe { std::mem::zeroed() };
+        let size = i32::try_from(std::mem::size_of::<libc::proc_bsdshortinfo>()).ok()?;
+        // SAFETY: as in `bsd_info`: `info` is owned and `size` is its size.
+        let written = unsafe {
+            libc::proc_pidinfo(
+                pid,
+                libc::PROC_PIDT_SHORTBSDINFO,
+                0,
+                std::ptr::addr_of_mut!(info).cast::<std::os::raw::c_void>(),
+                size,
+            )
+        };
+        (written >= size)
+            .then(|| i32::try_from(info.pbsi_ppid).ok())
+            .flatten()
     }
 
     /// Field 4 (`ppid`) of `/proc/<pid>/stat`, parsed after the last `)`.
