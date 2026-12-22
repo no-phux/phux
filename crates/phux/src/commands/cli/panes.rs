@@ -30,11 +30,7 @@ pub(crate) struct SpawnArgs {
     pub(crate) target: Option<String>,
 
     /// Open a new tab in this existing local session.
-    #[usage(
-        long,
-        value_name = "NAME",
-        conflicts("--target", "--satellite", "--retain")
-    )]
+    #[usage(long, value_name = "NAME", conflicts("--target", "--satellite"))]
     pub(crate) session: Option<String>,
 
     /// Placement axis: `horizontal` stacks the panes, `vertical`
@@ -59,7 +55,9 @@ pub(crate) struct SpawnArgs {
 
     /// Keep the pane inspectable after its process exits, for this long
     /// (a bare number is seconds; bare `--retain`: the server's default),
-    /// through `phux resource show` and `wait`. Unplaced spawn only.
+    /// through `phux resource show` and `wait`. A placed pane (`--target`,
+    /// `--session`) takes no DURATION: it keeps its exit as a record
+    /// (`phux resource show ^KEY`); `defaults.retain-on-exit` keeps its screen.
     #[usage(long, value_name = "DURATION", num_args = 0..=1, default_missing = "0")]
     pub(crate) retain: Option<
         crate::commands::duration::DurationArg<
