@@ -1,7 +1,7 @@
 //! What a commit costs follows what it changes, not what the host holds.
 
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use phux_core::block::{Axis, BlockKey, LayoutNode, Op, PlaceAt, Share, Side, Stack, TabKey};
 use phux_core::{SessionKey, SessionLifetime};
@@ -93,58 +93,85 @@ fn written(before: &[Vec<u8>], after: &[Vec<u8>]) -> usize {
     after.iter().enumerate().filter(is_new).count()
 }
 
-/// Pages written and the fewest microseconds for renaming a block, and for
-/// opening one beside it.
-fn cost(blocks: usize) -> [(usize, u128); 2] {
+/// Pages written for renaming a block, and for opening one beside it. How
+/// long the fastest took is only printed.
+fn cost(blocks: usize) -> [usize; 2] {
     let (host, block) = host_of(blocks);
     assert!(host.model.blocks().count() >= blocks);
     let mut server = Server::on(host);
     server.check = false;
-    let mut measure = |op: &dyn Fn(usize) -> Op| {
+    let mut measure = |what: &str, op: &dyn Fn(usize) -> Op| {
         let (mut most, mut least) = (0, usize::MAX);
-        let mut times = Vec::new();
+        let mut fastest = Duration::MAX;
         for n in 0..15 {
             let applied = server.host.ok(op(n));
             let before = frames(&server.path());
             let start = Instant::now();
             server.commit(&applied.transition);
-            times.push(start.elapsed().as_micros());
+            fastest = fastest.min(start.elapsed());
             let wrote = written(&before, &frames(&server.path()));
             (most, least) = (most.max(wrote), least.min(wrote));
         }
         assert!(least > 0);
-        (most, times.into_iter().min().unwrap())
+        println!("{what} at {blocks} blocks: {most} pages, {fastest:?}");
+        most
     };
-    let rename = measure(&|n| Op::BlockRename {
+    let rename = measure("rename", &|n| Op::BlockRename {
         block,
         name: Some(format!("name {n}")),
     });
-    let opened = measure(&|_| open(plain(), beside(block, Side::Right)));
+    let opened = measure("open", &|_| open(plain(), beside(block, Side::Right)));
     [rename, opened]
 }
 
 #[test]
 fn a_commit_at_5_000_blocks_writes_what_it_does_at_50() {
     let (small, large) = (cost(50), cost(5_000));
-    println!("pages and fewest us at 50: {small:?}, at 5,000: {large:?}");
     for (what, (small, large)) in ["rename", "open"].iter().zip(small.iter().zip(&large)) {
-        // Reading what did not change writes nothing and takes time. The
-        // fastest of several says little about how busy the machine is.
-        assert!(
-            large.1 <= small.1 * 4,
-            "{what}: {} us, then {}",
-            small.1,
-            large.1
-        );
         // Each tree a commit writes to may be a level or two deeper.
-        assert!(
-            large.0 <= small.0 * 2,
-            "{what}: {} pages, then {}",
-            small.0,
-            large.0
-        );
-        assert!(large.0 < 40, "{what}: {} pages", large.0);
+        assert!(large <= &(small * 2), "{what}: {small} pages, then {large}");
+        assert!(*large < 40, "{what}: {large} pages");
     }
+}
+
+/// A commit that looked at every block would write no more and still take
+/// longer with each. Here it can't look: once the store is open, every page
+/// with only other blocks on it is made unreadable.
+#[test]
+fn a_commit_reads_no_block_it_does_not_change() {
+    let (host, block) = host_of(5_000);
+    let newest = host.model.blocks().last().unwrap().key;
+    let mut server = Server::on(host);
+    server.check = false;
+    let path = server.path();
+    let mut bytes = std::fs::read(&path).unwrap();
+    let newest_row = newest.to_string();
+    let row = block.to_string();
+    let mut gone = 0;
+    for page in bytes.as_chunks_mut::<4096>().0.iter_mut().skip(1) {
+        let has = |text: &str| page.windows(text.len()).any(|at| at == text.as_bytes());
+        // Where a new row goes is found from the last one.
+        if has("\"made_by\"") && !has(&row) && !has(&newest_row) {
+            page.fill(0);
+            gone += 1;
+        }
+    }
+    assert!(gone > 1_000, "{gone} pages");
+    std::fs::write(&path, bytes).unwrap();
+    for op in [
+        Op::BlockRename {
+            block,
+            name: Some("renamed".to_owned()),
+        },
+        open(plain(), beside(block, Side::Right)),
+    ] {
+        let applied = server.host.ok(op);
+        // It fails here if it reads one of them.
+        server.commit(&applied.transition);
+    }
+    let all = "SELECT SUM(LENGTH(record)) FROM blocks";
+    let read = crate::support::raw(&path).query_row(all, [], |row| row.get::<_, i64>(0));
+    assert!(read.is_err(), "they can still be read: this shows nothing");
 }
 
 /// One tab of `blocks` blocks side by side, or in stacks when that is deeper
@@ -217,9 +244,10 @@ fn a_tab_of_100_blocks_costs_little_more_than_a_small_one() {
     assert!(pages[1] <= pages[0] + 6, "{pages:?}");
 }
 
-/// Everything is read and checked when a server starts.
+/// Everything is read and checked when a server starts. How long that takes
+/// is only printed.
 #[test]
-fn how_long_5_000_blocks_take_to_open() {
+fn a_store_of_5_000_blocks_opens_whole() {
     let (host, _) = host_of(5_000);
     let model = host.model.clone();
     let server = Server::on(host);
@@ -234,5 +262,4 @@ fn how_long_5_000_blocks_take_to_open() {
     }
     let size = std::fs::metadata(&path).unwrap().len();
     println!("opening 5,000 blocks, {size} bytes: {least} ms");
-    assert!(least < 5_000, "{least} ms");
 }

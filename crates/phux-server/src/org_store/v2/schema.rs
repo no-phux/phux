@@ -204,7 +204,17 @@ pub(super) fn check_place(path: &Path) -> Result<(), Error> {
 /// One server per store. Released when this drops, or with the process.
 #[derive(Debug)]
 pub(super) struct Lock {
-    _file: File,
+    file: File,
+}
+
+impl Drop for Lock {
+    /// Closing the file is not enough. A child this process is just starting
+    /// has a copy of it until it runs its own program, and the lock lasts as
+    /// long as any copy. Unlocking ends it for all of them.
+    fn drop(&mut self) {
+        // Closing it is what is left, and that follows.
+        let _ = rustix::fs::flock(&self.file, rustix::fs::FlockOperation::Unlock);
+    }
 }
 
 impl Lock {
@@ -218,7 +228,7 @@ impl Lock {
             .mode(0o600)
             .open(beside(path, ".lock"))?;
         match flock(&file, FlockOperation::NonBlockingLockExclusive) {
-            Ok(()) => Ok(Self { _file: file }),
+            Ok(()) => Ok(Self { file }),
             Err(rustix::io::Errno::WOULDBLOCK) => Err(Error::InUse(path.to_path_buf())),
             Err(errno) => Err(Error::Io(errno.into())),
         }
