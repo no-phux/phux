@@ -44,7 +44,7 @@ priv fn call_with<T: std.Copy>(t: Any, option: u64, move l: Lent, move value: T)
 }
 
 /// Splits `NNN;rest` into the command number and the rest.
-priv fn command_of(body: [u8]) -> Option<(u64, u64)> {
+pub fn command_of(body: [u8]) -> Option<(u64, u64)> {
     let semi = std.bytes.find_byte(body, 0, body.len(), 0x3Bu8)
     if number(body[0..semi]) is .Some(v) { .Some((v, std.num.min(semi + 1, body.len()))) } else { .None }
 }
@@ -185,6 +185,7 @@ priv fn percent_decoded(src: [u8]) -> std.bytes.Bytes {
 /// Undoes `printf %q`: backslash escapes, and `$'...'` quoting with C escapes.
 priv fn shell_unquoted(src: [u8]) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
+    if src.len() > 0 && src[0] == 0x27u8 && src[src.len() - 1] != 0x27u8 { return out }
     let quoted = src.len() >= 3 && src[0] == '$' && src[1] == 0x27u8 && src[src.len() - 1] == 0x27u8
     let at: u64 = if quoted { 2 } else { 0 }
     let end = if quoted { src.len() - 1 } else { src.len() }

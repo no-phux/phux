@@ -195,8 +195,6 @@ pub fn ghostty_snapshot_encode(a0: Any, a1: CReader) -> i32 { UNSUPPORTED }
 pub fn ghostty_snapshot_encode_alloc(a0: Any, a1: Any, a2: Any, a3: Any) -> i32 { UNSUPPORTED }
 @export("ghostty_snapshot_encode_buf")
 pub fn ghostty_snapshot_encode_buf(a0: Any, a1: Any, a2: std.ffi.CSize, a3: Any) -> i32 { UNSUPPORTED }
-@export("ghostty_style_is_default")
-pub fn ghostty_style_is_default(a0: Any) -> bool { false }
 @export("ghostty_sys_log_stderr")
 pub fn ghostty_sys_log_stderr(a0: Any, a1: i32, a2: Any, a3: std.ffi.CSize, a4: Any, a5: std.ffi.CSize) {}
 @export("ghostty_terminal_compress")

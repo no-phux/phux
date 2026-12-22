@@ -24,7 +24,6 @@ phux-client-core engine::ghostty::tests::projection::native_search_and_anchors_r
 phux-client-core engine::ghostty::tests::projection::search_keeps_sparse_cells_at_soft_wraps_but_not_hard_line_padding
 phux-client-core engine::ghostty::tests::synthesized::live_bells_reach_effects_in_synthesized_and_native_replicas
 phux-client-core engine::ghostty::tests::synthesized::native_staging_capacity_reports_owned_feed_allocation
-phux-client-core grid::tests::snapshot::overscan_is_visible_to_the_hook_but_not_the_dense_viewport
 phux-client-core multi_pane::tests::layout_snapshots
 phux-client-core session::tests::real_native_wire_kernel_path_publishes_then_imports_multiple_pages
 phux-terminal actor::effects::tests::a_full_reset_clears_progress_and_every_record

@@ -1,0 +1,67 @@
+/// The parts of operating system commands libghostty keeps in the terminal and Blood does not.
+namespace gvt
+
+pub const SHAPE_TEXT: i32 = 8
+
+/// Applies `body`, a command the engine has already seen.
+pub fn note_command(mut term: Term, body: [u8]) {
+    let .Some((command, at)) = command_of(body) else { return }
+    let rest = body[at..body.len()]
+    match command {
+        7 => { term.pwd.clear(); term.pwd.push_bytes(rest) },
+        9 => if std.bytes.starts_with(rest, std.bytes.of_str("9;")) { term.pwd.clear(); term.pwd.push_bytes(rest[2..rest.len()]) },
+        22 => note_shape(mut term, rest),
+        133 => note_prompt(mut term, rest),
+        1337 => {
+            let key = std.bytes.of_str("CurrentDir=")
+            if std.bytes.starts_with(rest, key) { term.pwd.clear(); term.pwd.push_bytes(rest[key.len()..rest.len()]) }
+        },
+        _ => {},
+    }
+}
+
+/// The prompt marks Blood ignores: `P` and `I` mark where the cursor is, `N` and `L` first move
+/// to an empty line.
+priv fn note_prompt(mut term: Term, rest: [u8]) {
+    if rest.len() == 0 || (rest.len() > 1 && rest[1] != ';') { return }
+    let kind = rest[0]
+    if kind == 'L' || kind == 'N' {
+        if active_screen(term.vt).cursor.col > 0 { term.vt.feed(std.bytes.of_str("\r\n")) }
+    }
+    if kind == 'P' || kind == 'N' { mark(mut term, .Prompt, .Prompt) }
+    if kind == 'I' { mark(mut term, .Input, .Input) }
+}
+
+priv fn mark(mut term: Term, semantic: vt.SemanticKind, phase: vt.PromptPhase) {
+    if term.vt.is_alt_screen() { mark_on(mut term.vt.alt, semantic, phase) } else { mark_on(mut term.vt.primary, semantic, phase) }
+}
+
+priv fn mark_on(mut s: vt.Screen, semantic: vt.SemanticKind, phase: vt.PromptPhase) {
+    let row = s.live_abs_row(s.cursor.row)
+    let row_id = s.row_meta(row).row_id()
+    s.semantic = semantic
+    s.invalidate_style_cache()
+    s.marks.record(vt.PromptMark { row_id, abs_row: row, col: s.cursor.col, phase })
+}
+
+priv fn note_shape(mut term: Term, name: [u8]) {
+    if name.len() == 0 { term.mouse_shape = SHAPE_TEXT; return }
+    let names: [str; 34] = [
+        "default", "context-menu", "help", "pointer", "progress", "wait", "cell", "crosshair", "text", "vertical-text",
+        "alias", "copy", "move", "no-drop", "not-allowed", "grab", "grabbing", "all-scroll", "col-resize", "row-resize",
+        "n-resize", "e-resize", "s-resize", "w-resize", "ne-resize", "nw-resize", "se-resize", "sw-resize", "ew-resize",
+        "ns-resize", "nesw-resize", "nwse-resize", "zoom-in", "zoom-out",
+    ]
+    let value: i32 = 0
+    for n in names {
+        if is_text(name, n) { term.mouse_shape = value; return }
+        value += 1
+    }
+    let old: [(str, i32); 22] = [
+        ("left_ptr", 0), ("question_arrow", 2), ("hand", 3), ("left_ptr_watch", 4), ("watch", 5), ("cross", 7), ("xterm", 8),
+        ("dnd-link", 10), ("dnd-copy", 11), ("dnd-move", 12), ("dnd-no-drop", 13), ("crossed_circle", 14), ("hand1", 15),
+        ("right_side", 21), ("top_side", 20), ("top_right_corner", 24), ("top_left_corner", 25), ("bottom_side", 22),
+        ("bottom_right_corner", 26), ("bottom_left_corner", 27), ("left_side", 23), ("fleur", 17),
+    ]
+    for (n, shape) in old { if is_text(name, n) { term.mouse_shape = shape } }
+}

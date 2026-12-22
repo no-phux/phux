@@ -48,6 +48,21 @@ pub fn get_mode(term: Term, word: u16) -> Option<bool> {
     }
 }
 
+/// Modes that only a running program may turn on, so they have no default for the host to choose.
+priv fn has_default(word: u16) -> bool {
+    match word {
+        3 | 6 | 9 | 12 | 47 | 69 | 1000 | 1001 | 1002 | 1003 | 1005 | 1006 | 1015 | 1016 | 1047 | 1048 | 1049 | 2026 | 2033 => false,
+        _ => true,
+    }
+}
+
+/// Puts the cursor in the style the host chose for programs that have not picked one.
+pub fn apply_default_cursor(mut term: Term) {
+    term.vt.primary.cursor.shape = term.default_shape
+    term.vt.alt.cursor.shape = term.default_shape
+    term.vt.modes.cursor_blink = term.default_blink
+}
+
 /// Changes a mode's value alone: no cursor movement, screen switch or report.
 pub fn set_mode(mut term: Term, word: u16, on: bool) -> i32 {
     if is_extra_mode(word) && word != 66 { set_extra_mode(mut term, word, on); return OK }
@@ -144,7 +159,10 @@ pub fn terminal_set(t: Any, option: i32, value: Any) -> i32 {
 priv fn set_option(mut term: Term, option: i32, value: Any) -> i32 needs { std.Unsafe } {
     match option {
         10 => { term.vt.sink.title_str = optional_text(value) },
-        11 => { term.vt.sink.cwd_str = optional_text(value) },
+        11 => {
+            term.pwd.clear()
+            if optional<CStrView>(value) is .Some(s) { append_view(mut term.pwd, s) }
+        },
         12 => { term.fg = optional<CRgb>(value); term.vt.palette.base_fg = to_rgb(term.fg ?? from_rgb(vt.DEFAULT_FG_DARK)) },
         13 => { term.bg = optional<CRgb>(value); term.vt.palette.base_bg = to_rgb(term.bg ?? from_rgb(vt.DEFAULT_BG_DARK)) },
         14 => { term.cursor = optional<CRgb>(value); term.vt.palette.base_cursor = to_rgb(term.cursor ?? from_rgb(vt.DEFAULT_CURSOR_DARK)) },
@@ -162,8 +180,8 @@ priv fn set_option(mut term: Term, option: i32, value: Any) -> i32 needs { std.U
         19 => { term.kitty_shm = optional<bool>(value) ?? false },
         20 | 21 | 25 | 37 | 38 | 40 | 41 | 45 | 46 => {},
         22 => return set_selection(mut term, value),
-        23 => { term.vt.primary.cursor.shape = cursor_shape(optional<i32>(value) ?? 1) },
-        24 => { term.vt.modes.cursor_blink = optional<bool>(value) ?? false },
+        23 => { term.default_shape = cursor_shape(optional<i32>(value) ?? 1); apply_default_cursor(mut term) },
+        24 => { term.default_blink = optional<bool>(value) ?? false; apply_default_cursor(mut term) },
         28 => {
             term.max_bytes = optional<Word>(value).map { move n => n.to_u64() } ?? UNLIMITED
             apply_scrollback(mut term)
@@ -176,6 +194,7 @@ priv fn set_option(mut term: Term, option: i32, value: Any) -> i32 needs { std.U
         33 => { term.title_report = optional<bool>(value) ?? false },
         34 => {
             let .Some(m) = optional<CModeConfig>(value) else { return INVALID }
+            if !has_default(m.mode) { return INVALID }
             term.default_modes.retain { d => d.mode != m.mode }
             term.default_modes.push(m)
             return set_mode(mut term, m.mode, m.value)
@@ -189,7 +208,7 @@ priv fn set_option(mut term: Term, option: i32, value: Any) -> i32 needs { std.U
     OK
 }
 
-priv fn append_view(mut out: std.bytes.Bytes, s: CStrView) needs { std.Unsafe } {
+pub fn append_view(mut out: std.bytes.Bytes, s: CStrView) needs { std.Unsafe } {
     for i in 0..s.len.to_u64() { out.push_byte(s.ptr.ptr().read_at(i)) }
 }
 
@@ -279,7 +298,7 @@ priv fn get_data(t: Any, term: Term, data: i32, out: Any) -> i32 needs { std.Uns
         10 => store<CStyle>(out, c_style(if term.vt.is_alt_screen() { term.vt.alt.style } else { term.vt.primary.style })),
         11 => store<bool>(out, !(term.vt.modes.mouse_tracking is .None)),
         12 => keep_text(t, 0, std.bytes.of_str(term.vt.title()), out),
-        13 => keep_text(t, 1, std.bytes.of_str(term.vt.cwd()), out),
+        13 => keep_text(t, 1, term.pwd.view_of(), out),
         14 => store<Word>(out, word(term.vt.total_rows())),
         15 => store<Word>(out, word(term.vt.scrollback_len())),
         16 => store<u32>(out, term.vt.cols().to_u32() * term.cell_w),
@@ -312,8 +331,8 @@ priv fn get_data(t: Any, term: Term, data: i32, out: Any) -> i32 needs { std.Uns
         38 => store<bool>(out, at_ground(term)),
         39 => store<bool>(out, at_prompt(term.vt)),
         40 => store<Word>(out, word(MAX_CLIPBOARD)),
-        41 => store<i32>(out, 8),
-        42 => memory_usage(term.vt, out),
+        41 => store<i32>(out, term.mouse_shape),
+        42 => memory_usage(term, out),
         43 => if term.shift_capture is .Some(on) { store<bool>(out, on) } else { NO_VALUE },
         44 => store<bool>(out, term.vt.modes.modify_other_keys is .All),
         _ => INVALID,
@@ -333,13 +352,15 @@ priv fn at_prompt(t: vt.Terminal) -> bool {
 }
 
 /// `GhosttyTerminalMemoryUsage`: a size, a flag, then six counters for each screen.
-priv fn memory_usage(t: vt.Terminal, out: Any) -> i32 needs { std.Unsafe } {
+priv fn memory_usage(term: Term, out: Any) -> i32 needs { std.Unsafe } {
     if load<Word>(out).to_u64() < 112 { return INVALID }
     let _ = store<bool>(out.at(8), true)
+    let t = term.vt
     let stats = t.scrollback_stats()
+    let alternate: u64 = if term.alt_used { 1 } else { 0 }
     let counters: [u64; 12] = [
         t.page_count(), t.allocated_cell_bytes(), t.allocated_cell_bytes(), stats.cold_pages, stats.compressed_bytes,
-        t.kitty_used_bytes(), 1, 0, 0, 0, 0, 0,
+        t.kitty_used_bytes(), alternate, 0, 0, 0, 0, 0,
     ]
     for i in 0..12 { let _ = store<u64>(out.at(16 + i * 8), counters[i]) }
     OK

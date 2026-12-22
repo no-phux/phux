@@ -25,6 +25,10 @@ priv enum Step {
     /// Synchronized output started or stopped.
     Hold(bool),
     Reset,
+    /// `CSI 0 SP q`: back to the host's cursor.
+    DefaultCursor,
+    /// `OSC 7501 ; ?`, which asks for program status support; the bytes end the answer.
+    StatusQuery(str),
 }
 
 pub fn write(t: Any, data: [u8]) needs { std.Unsafe, Heap, Call } {
@@ -67,6 +71,8 @@ priv fn advance(mut term: Term, data: [u8], from: u64) -> (u64, Step) {
         if !(step is .Plain) || swallow {
             feed(mut term, data[from..if swallow { esc } else { end }])
             if step is .Reset { after_reset(mut term) }
+            if step is .Osc { from: body, to } { note_command(mut term, data[body..to]) }
+            if step is .DefaultCursor { apply_default_cursor(mut term) }
             return (end, move step)
         }
         at = end
@@ -80,6 +86,7 @@ priv fn feed(mut term: Term, data: [u8]) {
     term.vt.feed(data)
     settle_scroll(mut term.vt.primary)
     settle_scroll(mut term.vt.alt)
+    if term.vt.is_alt_screen() { term.alt_used = true }
     if term.continuation_max > 0 { track_tail(mut term, data) }
 }
 
@@ -189,7 +196,11 @@ priv fn osc_end(data: [u8], from: u64) -> Option<u64> {
 priv fn classify(mut term: Term, data: [u8], esc: u64, end: u64) -> (Step, bool) {
     match data[esc + 1] {
         '[' => classify_csi(mut term, data[esc + 2..end]),
-        ']' => (classify_osc(data, esc + 2, end), false),
+        ']' => {
+            let step = classify_osc(data, esc + 2, end)
+            let swallow = step is .StatusQuery(_)
+            (move step, swallow)
+        },
         'c' => (.Reset, false),
         _ => (.Plain, false),
     }
@@ -202,6 +213,7 @@ priv fn classify_osc(data: [u8], from: u64, end: u64) -> Step {
     if stop <= from { return .Plain }
     // Hyperlinks are the one command common enough in output to be worth not stopping for.
     if stop >= from + 2 && data[from] == '8' && data[from + 1] == ';' { return .Plain }
+    if is_text(data[from..stop], "7501;?") { return .StatusQuery(if last == 0x07u8 { "\x07" } else { "\x1b\\" }) }
     .Osc { from, to: stop }
 }
 
@@ -214,7 +226,7 @@ priv fn classify_csi(mut term: Term, body: [u8]) -> (Step, bool) {
         'c' => classify_attributes(params),
         'q' => if is_text(params, ">") || is_text(params, ">0") {
             (.Reply("\x1bP>|libghostty\x1b\\"), true)
-        } else { (.Plain, false) },
+        } else if is_text(params, " ") || is_text(params, "0 ") { (.DefaultCursor, false) } else { (.Plain, false) },
         'n' => if is_text(params, "?996") { (.Scheme, true) } else { (.Plain, false) },
         's' => { note_shift_capture(mut term, params); (.Plain, false) },
         'h' => note_modes(mut term, params, true),
@@ -223,7 +235,7 @@ priv fn classify_csi(mut term: Term, body: [u8]) -> (Step, bool) {
     }
 }
 
-priv fn is_text(a: [u8], b: str) -> bool { std.bytes.eq(a, std.bytes.of_str(b)) }
+pub fn is_text(a: [u8], b: str) -> bool { std.bytes.eq(a, std.bytes.of_str(b)) }
 
 priv fn number(b: [u8]) -> Option<u64> {
     if b.len() == 0 || b.len() > 9 { return .None }
@@ -264,7 +276,7 @@ priv fn note_modes(mut term: Term, params: [u8], on: bool) -> (Step, bool) {
     while at <= params.len() {
         let stop = std.bytes.find_byte(params, at, params.len(), 0x3Bu8)
         if number(params[at..stop]) is .Some(mode) {
-            if private && mode == 2026 { step = .Hold(on) }
+            if private && mode == 2026 && on != term.vt.modes.sync_output { step = .Hold(on) }
             if mode < 32768 {
                 let word = mode.to_u16() | (if private { 0 } else { ANSI_MODE })
                 if is_extra_mode(word) { set_extra_mode(mut term, word, on) }
@@ -299,7 +311,10 @@ pub fn notify(t: Any, option: u64) needs { std.Unsafe, Call } {
 
 priv fn perform(t: Any, data: [u8], move step: Step) needs { std.Unsafe, Heap, Call } {
     match move step {
-        .Plain => {},
+        .Plain | .DefaultCursor => {},
+        .StatusQuery(end) => if hook(t, OPT_PROGRAM_STATUS) != 0 {
+            reply(t, std.bytes.of_str("\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth${end}"))
+        },
         .Osc { from, to } => osc(t, data[from..to]),
         .Size(kind) => report_size(t, kind),
         .Title => report_title(t),

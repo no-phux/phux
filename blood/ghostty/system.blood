@@ -33,3 +33,12 @@ pub fn unicode_grapheme_width(points: Any, len: std.ffi.CSize, width: Any) -> st
         size(count)
     }
 }
+
+@export("ghostty_style_is_default")
+pub fn style_is_default(style: Any) -> bool {
+    provide { std.Unsafe } {
+        if style.is_null() { return true }
+        let s = load<CStyle>(style)
+        s.fg.tag == 0 && s.bg.tag == 0 && s.underline.tag == 0 && s.flags == 0
+    }
+}

@@ -60,6 +60,15 @@ pub struct Term {
     pub kitty_temp_dir: std.bytes.Bytes,
     pub shift_capture: Option<bool>,
     pub title_report: bool,
+    /// `GhosttyMouseShape`, as `OSC 22` last set it.
+    pub mouse_shape: i32,
+    /// The working directory as the program sent it, which need not be text.
+    pub pwd: std.bytes.Bytes,
+    /// The cursor `CSI 0 SP q` and a reset return to.
+    pub default_shape: vt.CursorShape,
+    pub default_blink: bool,
+    /// Whether a program has ever used the alternate screen.
+    pub alt_used: bool,
     pub tracked: Vec<Tracked>,
 }
 
@@ -153,7 +162,7 @@ pub fn new_term(cols: u64, rows: u64) -> Term {
         bg: .None,
         cursor: .None,
         palette: [],
-        extra_modes: [1036],
+        extra_modes: [1035, 1036, 0x800C],
         default_modes: [],
         max_lines: UNLIMITED,
         max_bytes: DEFAULT_SCROLLBACK_BYTES,
@@ -163,6 +172,11 @@ pub fn new_term(cols: u64, rows: u64) -> Term {
         kitty_temp_dir: std.bytes.Bytes.new(),
         shift_capture: .None,
         title_report: false,
+        mouse_shape: SHAPE_TEXT,
+        pwd: std.bytes.Bytes.new(),
+        default_shape: .Block,
+        default_blink: false,
+        alt_used: false,
         tracked: [],
     }
     install_palette(mut term, move palette)
@@ -257,7 +271,6 @@ pub fn terminal_reset(t: Any) {
         let events: Vec<vt.Event> = []
         term.vt.drain_events(mut events)
         give(t, move term)
-        clear_program_status(t)
         if held { render_hold(t, false) }
     } }
 }
@@ -267,7 +280,10 @@ pub fn after_reset(mut term: Term) {
     term.tracked.clear()
     term.held.clear()
     term.tail.clear()
+    term.pwd.clear()
+    term.mouse_shape = SHAPE_TEXT
     apply_defaults(mut term)
+    apply_default_cursor(mut term)
 }
 
 @export("ghostty_terminal_scroll_viewport")
