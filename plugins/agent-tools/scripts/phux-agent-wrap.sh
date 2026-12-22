@@ -90,7 +90,7 @@ fi
 
 if [ -z "$agent_target" ] && [ -n "${PHUX_TERMINAL_ID:-}" ]; then
   # A process detached from its pane keeps the variable; phux tells.
-  case $("$phux_bin" status --json 2>/dev/null) in
+  case $(PHUX_TIMEOUT="${PHUX_TIMEOUT:-2}" "$phux_bin" status --json 2>/dev/null) in
     *'"pane_problem": "'* | *'"pane_problem":"'*) ;;
     *) agent_target="@${PHUX_TERMINAL_ID}" ;;
   esac

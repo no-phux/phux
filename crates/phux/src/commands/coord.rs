@@ -25,7 +25,7 @@ use super::json_err::{self, codes};
 mod delivery;
 mod mail;
 use delivery::HookEvent;
-use mail::{ack, read, send};
+use mail::{ack, mail_address, read, send};
 
 /// Schema of every `phux mail` and `phux claim` JSON document.
 const SCHEMA: &str = "phux.coord/v1";
@@ -222,9 +222,11 @@ pub(crate) struct AsOpt {
     me: Option<String>,
 }
 
-/// Who this process speaks as.
-fn whoami(me: &AsOpt) -> String {
-    crate::environment::caller_address(me.me.as_deref())
+/// Who holds a claim this process takes or changes: never a guess, since
+/// the claim outlives the call.
+fn holder(me: &AsOpt, json: bool) -> Result<String, ExitCode> {
+    let caller = crate::environment::caller(me.me.as_deref());
+    crate::environment::caller_address(caller.checked()).map_err(|refusal| refusal.emit(json))
 }
 
 pub(crate) fn mail(args: crate::commands::MailArgs) -> ExitCode {
@@ -285,30 +287,13 @@ pub(crate) fn mail(args: crate::commands::MailArgs) -> ExitCode {
     }
 }
 
-/// A chat changes mail's default address, never the generic claim holder.
-fn mail_address(action: &MailAction) -> Result<String, ExitCode> {
-    let (me, json) = match action {
-        MailAction::Send { me, json, .. }
-        | MailAction::Read { me, json, .. }
-        | MailAction::Ack { me, json, .. }
-        | MailAction::Wait { me, json, .. }
-        | MailAction::Settle { me, json, .. }
-        | MailAction::Release { me, json, .. } => (me, json.json),
-        MailAction::HookContext { me, .. } => (me, false),
-    };
-    // Validate even with --as: a broken explicit record must not fall back.
-    let chat = mail_conversation(json)?;
-    let explicit = me
-        .me
-        .as_deref()
-        .or_else(|| chat.as_ref().map(|chat| chat.local_address.as_str()));
-    delivery::refuse_without_inbox(action, explicit, json)?;
-    Ok(crate::environment::caller_address(explicit))
-}
-
 pub(crate) fn claim(args: crate::commands::ClaimArgs) -> ExitCode {
     let action = args.action;
-    match &action {
+    run_claim(&action).unwrap_or_else(|code| code)
+}
+
+fn run_claim(action: &ClaimAction) -> Result<ExitCode, ExitCode> {
+    Ok(match action {
         ClaimAction::Take {
             paths,
             shared,
@@ -321,7 +306,7 @@ pub(crate) fn claim(args: crate::commands::ClaimArgs) -> ExitCode {
             *shared,
             ttl.map(DurationArg::secs_ceil),
             note.as_deref(),
-            &whoami(me),
+            &holder(me, json.json)?,
             json.json,
         ),
         ClaimAction::Renew {
@@ -332,14 +317,16 @@ pub(crate) fn claim(args: crate::commands::ClaimArgs) -> ExitCode {
         } => renew(
             *fence,
             ttl.map(DurationArg::secs_ceil),
-            &whoami(me),
+            &holder(me, json.json)?,
             json.json,
         ),
-        ClaimAction::Release { fence, me, json } => release(*fence, &whoami(me), json.json),
+        ClaimAction::Release { fence, me, json } => {
+            release(*fence, &holder(me, json.json)?, json.json)
+        }
         ClaimAction::List { path, holder, json } => {
             list(path.as_deref(), holder.clone(), json.json)
         }
-    }
+    })
 }
 
 /// The hub's store when this host joined one, else this host's.

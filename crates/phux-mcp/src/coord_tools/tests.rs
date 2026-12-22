@@ -1,9 +1,7 @@
 use super::*;
 
 fn parse(name: &str, args: &Value) -> Result<Operation, ToolError> {
-    Operation::parse(name, args, &mut |explicit| {
-        explicit.unwrap_or("nobody").to_owned()
-    })
+    Operation::parse(name, args, &mut Who::new(|| OwnPane::None))
 }
 
 #[test]

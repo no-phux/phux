@@ -10,11 +10,12 @@ use std::io::Write as _;
 use std::os::fd::AsFd as _;
 use std::process::ExitCode;
 
+use phux_client::own_pane::Caller;
 use phux_work::{Client, Mail, OperationId, ReleaseMail, SettleMail, WaitMail};
 use serde_json::{Value, json};
 use usage::ValueEnum;
 
-use super::{MailAction, SCHEMA, emit, mail_store as store};
+use super::{SCHEMA, emit, mail_store as store};
 
 /// How long `wait` holds when nothing is waiting, in seconds.
 const DEFAULT_WAIT_SECS: u64 = 300;
@@ -146,38 +147,23 @@ pub(super) fn hook_context(event: HookEvent, me: &str) -> ExitCode {
     })
 }
 
-/// Take no mail for a harness that is not in the pane it was told: it takes
-/// mail unattended, and falling back to `$USER` would hand it a person's. A
-/// hook explains that at the start of a session, then says nothing.
-pub(super) fn refuse_without_inbox(
-    action: &MailAction,
-    explicit: Option<&str>,
-    json: bool,
-) -> Result<(), ExitCode> {
-    let event = match action {
-        MailAction::HookContext { event, .. } => Some(*event),
-        MailAction::Wait { .. } => None,
-        _ => return Ok(()),
-    };
-    let (_, Some(why)) = crate::environment::caller(explicit) else {
-        return Ok(());
-    };
-    match event {
-        None => Err(super::usage_error(
-            json,
-            format!("{why}; took no mail"),
-            "say whose mail to take: `--as ADDRESS`, or set PHUX_AGENT_ADDRESS",
-        )),
-        Some(HookEvent::SessionStart) => {
-            let text = format!(
-                "[phux] Mail is off for this agent: {why}. Set {} to its address to turn it on.",
-                phux_work::ADDRESS_ENV
-            );
-            outln!("{}", hook_reply(HookEvent::SessionStart, &text));
-            Err(ExitCode::SUCCESS)
-        }
-        Some(_) => Err(ExitCode::SUCCESS),
+/// Whose mail a hook takes, or how it ends without any. A hook explains at
+/// the start of a session why this agent gets none, then says nothing. When
+/// its pane could not be checked the mail waits for the next hook.
+pub(super) fn hook_address(event: HookEvent, caller: Caller) -> Result<String, ExitCode> {
+    let left = caller.doubt.as_ref().filter(|doubt| doubt.disproved);
+    if let (Some(doubt), HookEvent::SessionStart) = (left, event) {
+        let text = format!(
+            "[phux] Mail is off for this agent: {doubt}. Set {} to its address to turn it on.",
+            phux_work::ADDRESS_ENV
+        );
+        outln!("{}", hook_reply(event, &text));
     }
+    let caller = caller.with_inbox().map_err(|refused| {
+        warn!("{}", refused.refusal.message);
+        ExitCode::SUCCESS
+    })?;
+    Ok(caller.address)
 }
 
 pub(super) fn release(ids: &[String], me: &str, json: bool) -> ExitCode {

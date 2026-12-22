@@ -114,7 +114,8 @@ pub(crate) fn run_status(json: bool, socket: Option<PathBuf>) -> ExitCode {
     match rt.block_on(collect(&socket_path)) {
         Ok(mut report) => {
             report.pane_problem = crate::environment::own_pane_on(&socket_path)
-                .unconfirmed()
+                .doubt()
+                .filter(|doubt| doubt.disproved)
                 .map(ToString::to_string);
             if json {
                 print_json(&report)

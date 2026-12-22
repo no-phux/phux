@@ -394,6 +394,17 @@ fn phux_spawn_follows_its_caller_session_and_directory() {
             assert_eq!(shown_stray["session"], "beta", "{shown_stray}");
             assert_eq!(parent_of(&mut detached, &stray_id, None).await, Value::Null);
 
+            // Nor is the person's inbox its own.
+            for args in [json!({}), json!({"all": true, "peek": true})] {
+                let refused = detached.call("phux_mail_read", args).await;
+                let error = &refused["structuredContent"];
+                assert_eq!(error["error"]["code"], "usage_error", "{refused}");
+                assert!(
+                    error["remedy"].as_str().unwrap().contains("`as`"),
+                    "{refused}"
+                );
+            }
+
             // A caller whose pane already exited is not refused; spawn falls back cleanly.
             let mut outlived = Mcp::start_with_env(&socket, &[("PHUX_TERMINAL_ID", "9999")]).await;
             let (_, shown_orphan) =

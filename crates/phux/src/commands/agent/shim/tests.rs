@@ -26,7 +26,7 @@ pub(super) fn rendered() -> String {
 /// bytes of a hook payload ever reached a `phux` process.
 pub(super) const FAKE_PHUX: &str = concat!(
     "#!/bin/sh\n",
-    "[ \"$*\" != 'status --json' ] || { printf '%s\\n' \"${FAKE_STATUS:-}\"; exit 0; }\n",
+    "[ \"$*\" != 'status --json' ] || { printf '%s\\n' \"${FAKE_STATUS:-{\\\"running\\\":true}}\"; exit 0; }\n",
     "printf '%s\\n' \"$*\" >> \"$FAKE_LOG\"\n",
     "case \"$1 ${2:-}\" in\n",
     "  \"agent hook-payload\") cat > /dev/null; printf '%s\\n' \"$FAKE_FIELDS\"; exit 0 ;;\n",

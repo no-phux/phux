@@ -231,16 +231,34 @@ fn mail_and_claims_reach_the_store_without_the_cli() {
     assert_eq!(released["released"], 1);
     assert!(sent.get("identity_note").is_none(), "{sent}");
 
-    // Told it is in a pane that nothing confirms, it does not speak as it.
+    // Told it is in a pane whose server is not there to ask: it may say
+    // something as the pane, with the doubt, and take or change nothing.
     let to = json!({"to": ["@730"], "thread": "pr-1", "message": "who"});
-    let sent = calls_as(
+    let replies = calls_as(
         root.path(),
         ("PHUX_TERMINAL_ID", "749"),
-        &[("phux_mail_send", to)],
+        &[
+            ("phux_mail_send", to),
+            ("phux_mail_read", json!({"all": true})),
+            ("phux_mail_ack", json!({"id": sent["mail"]["id"]})),
+            ("phux_claim_take", json!({"paths": ["/work/c"]})),
+            ("phux_claim_list", json!({})),
+        ],
     );
-    assert_eq!(sent[0]["mail"]["from"], "someone", "{sent:?}");
-    let note = sent[0]["identity_note"].as_str().unwrap();
-    assert!(note.contains("@749") && note.contains("`as`"), "{note}");
+    let [sent, refused @ .., claims] = replies.as_slice() else {
+        panic!("five replies: {replies:?}");
+    };
+    assert_eq!(sent["mail"]["from"], "@749", "{sent}");
+    let note = sent["identity_note"].as_str().unwrap();
+    assert!(
+        note.contains("could not check") && note.contains("`as`"),
+        "{note}"
+    );
+    for refused in refused {
+        assert_eq!(refused["error"]["code"], "caller_unknown", "{refused}");
+        assert_eq!(refused["exit_code"], 4, "{refused}");
+    }
+    assert_eq!(claims["claims"], json!([]), "{claims}");
 
     keeper.join().unwrap().unwrap();
 }

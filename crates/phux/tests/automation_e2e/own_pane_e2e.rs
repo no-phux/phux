@@ -104,6 +104,24 @@ fn a_detached_process_takes_no_mail_and_targets_no_pane_by_default() {
     let wait = detached("wait", "mail wait --timeout 0 --json");
     assert_eq!(wait.status, 2, "{wait:?}");
     assert!(wait.err.contains("--as"), "{wait:?}");
+    let id = "0123456789abcdef0123456789abcdef";
+    for (name, args) in [
+        ("read", "mail read --json".to_owned()),
+        ("read-all", "mail read --all --peek --json".to_owned()),
+        ("ack", format!("mail ack {id} --json")),
+        ("release", format!("mail release {id} --json")),
+        ("settle", format!("mail settle {id} --json")),
+    ] {
+        let refused = detached(name, &args);
+        assert_eq!(refused.status, 2, "{name}: {refused:?}");
+        assert!(refused.err.contains("--as"), "{name}: {refused:?}");
+        assert!(!refused.err.contains("private"), "{name}: {refused:?}");
+    }
+    let named = detached(
+        "read-named",
+        &format!("mail read --peek --as {USER} --json"),
+    );
+    assert_eq!(named.json()["mail"][0]["body"], "private", "still unread");
     let hook = detached("hook", "mail hook-context --event session-start");
     let context = hook.json()["hookSpecificOutput"]["additionalContext"].to_string();
     assert!(context.contains("Mail is off"), "{context}");

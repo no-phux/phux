@@ -13,26 +13,14 @@ use phux_protocol::wire::frame::{Command, CommandResult, ErrorCode};
 
 use crate::commands::ctx;
 use crate::commands::json_err::{Refusal, codes};
-use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
+use crate::exit_codes::EXIT_FAILURE;
 
 /// The server answers within [`OPEN_URL_SECS`]; the rest is for the trip.
 const REPLY_DEADLINE: Duration = Duration::from_secs(OPEN_URL_SECS + 10);
 
 pub(crate) fn run(args: &crate::commands::OpenUrlArgs, socket: Option<PathBuf>) -> ExitCode {
     ctx::run_local(socket, args.json, |ctx| {
-        let own = crate::environment::own_pane_on(ctx.socket());
-        let pane = own.target().ok_or_else(|| {
-            let remedy = "run it in a pane of the server it talks to";
-            Refusal::new(
-                codes::USAGE_ERROR,
-                own.unconfirmed().map_or_else(
-                    || "not running in a phux pane".to_owned(),
-                    ToString::to_string,
-                ),
-                remedy,
-                EXIT_USAGE,
-            )
-        })?;
+        let pane = crate::environment::surely_own_pane_on(ctx.socket())?;
         ctx.rt.block_on(async {
             let unreachable = |err| ctx.unreachable(&err, "open-url");
             let mut conn = Connection::connect(ctx.socket())

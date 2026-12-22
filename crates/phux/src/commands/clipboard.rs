@@ -17,7 +17,7 @@ use phux_protocol::wire::frame::{
 use crate::commands::cli::{ClipboardAction, ClipboardArgs};
 use crate::commands::ctx;
 use crate::commands::json_err::{Refusal, codes};
-use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
+use crate::exit_codes::EXIT_FAILURE;
 
 /// The server answers a paste within [`CLIPBOARD_SECS`]; the rest is for the
 /// trip.
@@ -25,19 +25,7 @@ const REPLY_DEADLINE: Duration = Duration::from_secs(CLIPBOARD_SECS + 10);
 
 pub(crate) fn run(args: &ClipboardArgs, socket: Option<PathBuf>) -> ExitCode {
     ctx::run_local(socket, false, |ctx| {
-        let own = crate::environment::own_pane_on(ctx.socket());
-        let pane = own.target().ok_or_else(|| {
-            let remedy = "run it in a pane of the server it talks to";
-            Refusal::new(
-                codes::USAGE_ERROR,
-                own.unconfirmed().map_or_else(
-                    || "not running in a phux pane".to_owned(),
-                    ToString::to_string,
-                ),
-                remedy,
-                EXIT_USAGE,
-            )
-        })?;
+        let pane = crate::environment::surely_own_pane_on(ctx.socket())?;
         let op = match args.action {
             ClipboardAction::Copy => ClipboardOp::Copy {
                 text: stdin_text()?,

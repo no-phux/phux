@@ -80,7 +80,9 @@ shim={shim}
 # from its pane keeps the variable; phux tells.
 in_pane() {{
   [ -n "${{PHUX_TERMINAL_ID:-}}" ] || return 1
-  case $("$phux" status --json 2>/dev/null) in
+  # One short wait for a server that does not answer, not one per call.
+  status_json=$(PHUX_TIMEOUT="${{PHUX_TIMEOUT:-2}}" "$phux" status --json 2>/dev/null) || return 1
+  case $status_json in
     *'"pane_problem": "'* | *'"pane_problem":"'*) return 1 ;;
   esac
 }}

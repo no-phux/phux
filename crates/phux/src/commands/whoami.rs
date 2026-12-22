@@ -59,18 +59,25 @@ fn print_record(json: bool, fetched: &Fetched, own: &OwnPane) {
 }
 
 /// The server's record plus what this process knows of itself: `pane`, and
-/// `pane_problem` when the environment names a pane it is not confirmed to
-/// run in. The agent hooks read these before they act for a pane.
+/// about one its environment names and it is not confirmed to run in,
+/// `pane_problem` when it does not, `pane_doubt` when that is not known.
 fn with_pane(mut record: serde_json::Value, own: &OwnPane) -> serde_json::Value {
+    let doubt = |disproved| {
+        own.doubt()
+            .filter(|doubt| doubt.disproved == disproved)
+            .map(ToString::to_string)
+    };
     record["pane"] = own.id().map(|id| format!("@{id}")).into();
-    record["pane_problem"] = own.unconfirmed().map(ToString::to_string).into();
+    record["pane_problem"] = doubt(true).into();
+    record["pane_doubt"] = doubt(false).into();
     record
 }
 
 fn pane_line(own: &OwnPane) -> String {
     match own {
         OwnPane::Confirmed(id) => format!("@{id}"),
-        OwnPane::Unconfirmed(why) => format!("{NONE} ({why})"),
+        OwnPane::Doubted(doubt) if doubt.disproved => format!("{NONE} ({doubt})"),
+        OwnPane::Doubted(doubt) => format!("{} ({doubt})", doubt.claimed),
         OwnPane::None => NONE.to_owned(),
     }
 }
@@ -123,7 +130,7 @@ pub(crate) fn run(
 mod tests {
     use phux_protocol::wire::frame::{ServingUser, WhoamiRecord};
 
-    use phux_client::own_pane::{OwnPane, Unconfirmed};
+    use phux_client::own_pane::{Doubt, OwnPane};
 
     use super::{pane_line, prose_lines, with_pane};
 
@@ -196,15 +203,22 @@ mod tests {
         let doc = with_pane(raw(), &OwnPane::Confirmed(5));
         assert_eq!(doc["pane"], "@5");
         assert!(doc["pane_problem"].is_null(), "{doc}");
-        let doubt = OwnPane::Unconfirmed(Unconfirmed {
-            claimed: "@5".to_owned(),
-            reason: "it left".to_owned(),
-            hook_subject: None,
-        });
-        let doc = with_pane(raw(), &doubt);
-        assert!(doc["pane"].is_null(), "{doc}");
-        let problem = doc["pane_problem"].as_str().unwrap_or_default();
-        assert!(problem.contains("@5") && problem.contains("it left"));
-        assert_eq!(pane_line(&doubt), format!("none ({problem})"));
+        for (disproved, says, silent, shown) in [
+            (true, "pane_problem", "pane_doubt", "none"),
+            (false, "pane_doubt", "pane_problem", "@5"),
+        ] {
+            let own = OwnPane::Doubted(Doubt {
+                claimed: "@5".to_owned(),
+                id: Some(5),
+                disproved,
+                reason: "it left".to_owned(),
+                hook: false,
+            });
+            let doc = with_pane(raw(), &own);
+            assert!(doc["pane"].is_null() && doc[silent].is_null(), "{doc}");
+            let why = doc[says].as_str().unwrap_or_default();
+            assert!(why.contains("@5") && why.contains("it left"), "{doc}");
+            assert_eq!(pane_line(&own), format!("{shown} ({why})"));
+        }
     }
 }

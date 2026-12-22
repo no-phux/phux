@@ -12,6 +12,9 @@ pub const SERVER_DISCONNECTED: &str = "server_disconnected";
 /// The server did not answer the handshake or a request within the
 /// `PHUX_TIMEOUT` deadline. Exit 4.
 pub const TIMEOUT: &str = "timeout";
+/// Which pane the caller runs in could not be checked, and what it asked for
+/// must not go to anybody else. Nothing was changed; retry. Exit 4.
+pub const CALLER_UNKNOWN: &str = "caller_unknown";
 /// Any other transport or protocol failure while talking to the server.
 pub const TRANSPORT: &str = "transport";
 /// The local coordinator did not become available inside the bounded
