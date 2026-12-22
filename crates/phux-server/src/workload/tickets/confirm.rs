@@ -105,6 +105,7 @@ pub(super) fn await_approval(
     wait: std::time::Duration,
 ) -> Result<(), WorkloadError> {
     let deadline = std::time::Instant::now() + wait;
+    let mut timed_out = false;
     loop {
         let approved = load(path)?
             .tickets
@@ -114,13 +115,16 @@ pub(super) fn await_approval(
         match approved {
             Some(true) => return Ok(()),
             Some(false) => break,
+            // Answered just before the timeout: the read above saw it.
+            // Still nothing (the claim is gone) is a no.
+            None if timed_out => break,
             // No answer is a no, recorded so the waiting `phux pair` stops.
             // An approval racing it loses: `decide_claim` answers once.
             None if std::time::Instant::now() >= deadline => {
-                if !decide_claim(path, id, false)? {
-                    continue;
+                if decide_claim(path, id, false)? {
+                    break;
                 }
-                break;
+                timed_out = true;
             }
             None => std::thread::sleep(std::time::Duration::from_millis(250)),
         }

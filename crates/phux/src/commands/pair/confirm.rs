@@ -32,10 +32,22 @@ fn answer(tokens: &Path, claim: &Claim, approve: bool) -> Result<bool, String> {
     if approve {
         phux_server::auth::hold_credential(tokens, bearer, false).map_err(|err| err.to_string())?;
     }
-    let answered = tickets::decide_claim(&tickets_path(), &claim.ticket, approve)
-        .map_err(|err| err.to_string())?;
-    if approve != answered {
-        // Refused here, or approved here after it was already refused.
+    let path = tickets_path();
+    let answered =
+        tickets::decide_claim(&path, &claim.ticket, approve).map_err(|err| err.to_string())?;
+    // Answered first elsewhere: that answer stands, so a late approval
+    // must not revoke a bearer another terminal just released.
+    let refused = if answered {
+        !approve
+    } else {
+        tickets::claims(&path)
+            .map_err(|err| err.to_string())?
+            .into_iter()
+            .find(|held| held.ticket == claim.ticket)
+            .and_then(|held| held.approved)
+            != Some(true)
+    };
+    if refused {
         phux_server::auth::revoke_credential(tokens, bearer).map_err(|err| err.to_string())?;
     }
     Ok(answered)
