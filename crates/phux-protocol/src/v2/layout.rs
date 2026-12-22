@@ -15,6 +15,7 @@ pub const MAX_LAYOUT_DEPTH: usize = 64;
 /// A tab's layout, or part of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
+#[schemars(rename = "LayoutNode_{L}")]
 pub enum LayoutNode<L> {
     /// One spot.
     Leaf(L),
@@ -24,6 +25,7 @@ pub enum LayoutNode<L> {
 
 /// A rectangle divided in two.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "Split_{L}")]
 pub struct Split<L> {
     /// How the two sides are arranged.
     pub axis: Axis,

@@ -12,7 +12,7 @@ use super::record::Block;
 use super::run::{Owed, PendingClose};
 use super::session::{Session, Tab};
 use super::status::{InputLease, SizeOwner, Status};
-use super::view::{ClientLine, CreatorLine, Down, HostLine};
+use super::view::{ClientLine, CreatorLine, Down, HostLine, SessionLine};
 
 /// The body of an `EVENT`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -35,6 +35,11 @@ pub enum Change {
     Session(Box<Session>),
     /// A session is gone.
     SessionGone,
+    /// A line of the host's list of sessions was added or changed. Sent with
+    /// the host's own lists, beside what those who watch the session get.
+    Line(Box<Kept<SessionLine>>),
+    /// A line of the host's list of sessions is gone.
+    LineGone(SessionOn),
     /// A tab was made or changed.
     Tab(Box<Tab>),
     /// A tab is gone.

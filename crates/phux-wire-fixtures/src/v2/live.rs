@@ -103,12 +103,18 @@ fn creator_line() -> Value {
     })
 }
 
+fn session_line() -> Value {
+    json!({"host": HOST, "session": a_session(), "blocks": 4, "needs_you": 1})
+}
+
 fn changes() -> Vec<Value> {
     let key = block(1);
     vec![
         json!("missed"),
         json!({"session": a_session()}),
         json!("session_gone"),
+        json!({"line": session_line()}),
+        json!({"line_gone": {"host": HOST, "session": session(1)}}),
         json!({"tab": a_tab()}),
         json!({"tab_gone": {"tab": tab(1)}}),
         json!({"block": blocks()[0]}),
@@ -136,9 +142,6 @@ fn changes() -> Vec<Value> {
 
 pub(super) fn records() -> Vec<(&'static str, Vec<Value>)> {
     let links = ["up", "unreachable", "needs_update", "different_host"];
-    let line = json!({
-        "host": HOST, "session": a_session(), "blocks": 4, "needs_you": 1,
-    });
     let found = json!({
         "block": here(1), "alias": 7, "name": "tests", "session": session(1),
         "made_by": made_by(),
@@ -152,7 +155,7 @@ pub(super) fn records() -> Vec<(&'static str, Vec<Value>)> {
             "HostView",
             vec![json!({
                 "host": HOST, "server": SERVER, "name": "studio", "intake": session(9), "live": 3,
-                "sessions": [line], "hosts": links.map(host_line), "clients": [client_line()],
+                "sessions": [session_line()], "hosts": links.map(host_line), "clients": [client_line()],
             })],
         ),
         ("SessionView", vec![session_view()]),

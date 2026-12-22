@@ -2,6 +2,8 @@
 
 use serde_json::{Value, json};
 
+use crate::coverage::Room;
+
 /// Call `check` with `value` changed the way a later build might, once for
 /// every place in it: a field more in an object, and another choice for a
 /// word or a tagged object.
@@ -16,6 +18,27 @@ pub fn each(value: &Value, mut check: impl FnMut(&Value)) {
             }
         }
     }
+}
+
+/// `value` with what a later build could have at `room`: a field more, or
+/// another choice, with and without something in it.
+pub fn at(value: &Value, room: &Room) -> Vec<Value> {
+    let news: &[fn(&mut Value)] = if room.is_choice {
+        &[
+            |at| *at = json!("a_later_choice"),
+            |at| *at = json!({"a_later_choice": news()}),
+        ]
+    } else {
+        &[|at| {
+            add_field(at);
+        }]
+    };
+    let all = news.iter().map(|change| {
+        let mut changed = value.clone();
+        change(changed.pointer_mut(&room.at).unwrap());
+        changed
+    });
+    all.collect()
 }
 
 fn collect(value: &Value, path: String, out: &mut Vec<String>) {

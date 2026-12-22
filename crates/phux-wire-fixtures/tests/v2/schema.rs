@@ -4,16 +4,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
 use phux_protocol::ids::StreamId;
 use phux_protocol::v2::creator::{
-    Announce, Announced, Claim, CutWhy, Failure, InputVerdict, Standing, StartSummary, Withdrawn,
+    Announce, Announced, Claim, CutWhy, InputVerdict, Standing, StartSummary, Withdrawn,
 };
 use phux_protocol::v2::{
     Act, Applied, Ask, Attribution, ByteSpec, CreatorList, DataAt, Declaration, DeliveryKind,
-    EndWhy, Event, FlavorList, Hold, HostView, Matches, MessageSpec, Op, Outcome, ProcIdentity,
-    Record, Refusal, Reply, SessionView, Status, Subscription, TYPES, Target, Tell, TellResult,
-    Verdict,
+    EndWhy, Event, Failure, FlavorList, Hold, HostView, Matches, MessageSpec, Op, Outcome,
+    ProcIdentity, Record, Refusal, Reply, SessionView, Status, Subscription, TYPES, Target, Tell,
+    TellResult, Verdict,
 };
 use phux_protocol::wire::frame::FrameKind;
 use phux_wire_fixtures::v2::messages;
@@ -33,47 +34,70 @@ const BYTES: [ByteSpec; 8] = [
     CutWhy::SPEC,
 ];
 
+/// Call `$with` with every record there is.
+macro_rules! each_record {
+    ($with:ident) => {
+        $with!(
+            Op,
+            Subscription,
+            DataAt,
+            Target,
+            Attribution,
+            Declaration,
+            ProcIdentity,
+            Outcome,
+            Status,
+            Ask,
+            Tell,
+            TellResult,
+            Refusal,
+            Applied,
+            HostView,
+            SessionView,
+            Matches,
+            FlavorList,
+            CreatorList,
+            Event,
+            Claim,
+            Announce,
+            Announced,
+            Withdrawn,
+            Standing,
+            StartSummary,
+            Reply
+        )
+    };
+}
+
 fn add<T: Record>(all: &mut SchemaGenerator) {
     let schema = all.subschema_for::<T>();
     assert_eq!(schema.as_value()["$ref"], format!("#/$defs/{}", T::NAME));
 }
 
 /// Every record's JSON Schema, those only found inside others included.
-pub fn records() -> Map<String, Value> {
+pub fn records() -> &'static Map<String, Value> {
+    static ALL: OnceLock<Map<String, Value>> = OnceLock::new();
+    ALL.get_or_init(generate)
+}
+
+fn generate() -> Map<String, Value> {
     let mut all = SchemaGenerator::default();
     macro_rules! add {
         ($($record:ty),* $(,)?) => {$( add::<$record>(&mut all); )*};
     }
-    add!(
-        Op,
-        Subscription,
-        DataAt,
-        Target,
-        Attribution,
-        Declaration,
-        ProcIdentity,
-        Outcome,
-        Status,
-        Ask,
-        Tell,
-        TellResult,
-        Refusal,
-        Applied,
-        HostView,
-        SessionView,
-        Matches,
-        FlavorList,
-        CreatorList,
-        Event,
-        Claim,
-        Announce,
-        Announced,
-        Withdrawn,
-        Standing,
-        StartSummary,
-    );
-    all.subschema_for::<Reply>();
+    each_record!(add);
     all.take_definitions(true)
+}
+
+/// Most bytes the record called `name` may have; 0 when it is not one.
+pub fn limit_of(name: &str) -> usize {
+    macro_rules! limits {
+        ($($record:ty),* $(,)?) => { [$((<$record as Record>::NAME, <$record as Record>::MAX_BYTES)),*] };
+    }
+    let all = each_record!(limits);
+    all.iter()
+        .find(|(record, _)| *record == name)
+        .map_or(0, |found| found.1)
 }
 
 fn message(from: &str, spec: &MessageSpec) -> Value {
@@ -93,6 +117,12 @@ fn message(from: &str, spec: &MessageSpec) -> Value {
     row
 }
 
+/// Whether a message has a field that is this record.
+fn is_field(name: &str) -> bool {
+    let mut specs = SETS.iter().flat_map(|(_, specs)| specs.iter());
+    specs.any(|spec| spec.fields.iter().any(|field| field.ty == name))
+}
+
 fn schema() -> Value {
     let mut all: Vec<_> = SETS
         .iter()
@@ -110,19 +140,26 @@ fn schema() -> Value {
             .map(|(name, byte, doc)| json!({ "name": name, "byte": byte, "doc": doc.trim() }));
         (spec.name.to_owned(), json!(choices.collect::<Vec<_>>()))
     });
+    let records = records();
+    let kept: Vec<_> = records.keys().filter(|name| is_field(name)).collect();
+    let limits: Map<_, _> = kept
+        .iter()
+        .map(|name| ((*name).clone(), json!(limit_of(name))))
+        .collect();
     json!({
         "description": [
             "Protocol 2.0, unfinished: no released phux speaks it. docs/spec/wire-schema.json is the protocol in use.",
             "Generated from crates/phux-protocol/src/v2 by `PHUX_UPDATE_WIRE_SCHEMA=1 cargo test -p phux-wire-fixtures --features line2 --test v2 schema`. A test fails when the two differ.",
             "A frame is `length: u32 || type byte || fields`. A field is `id: varint || 4 || length: varint || value`, in any order. A field a reader does not know is skipped. All numbers are big-endian.",
-            "`types` says how each value is written, `choices` lists the one-byte ones, and `records` holds the JSON Schema of the rest. A record keeps fields and choices its reader does not know; a request (Op, Subscription, DataAt, Target) that holds one is refused, unless it is in a part that is stored as it is: a split, or whom a block acts for.",
+            "`types` says how each value is written, `choices` lists the one-byte ones, and `records` holds the JSON Schema of the rest. A record keeps fields and choices its reader does not know; a request (Op, Subscription, DataAt, Target) that holds one is refused, unless it is in a part that is stored as it is: a split, or whom a block acts for. `record_limits` is the most bytes each may have as text.",
             "The first five fields of HELLO, all of PING, PONG, DETACH and DETACHED, and the first three of ERROR are what 1.x sends."
         ],
         "version": "2.0.0",
         "types": TYPES.iter().map(|(name, doc)| ((*name).to_owned(), json!(doc))).collect::<Map<_, _>>(),
         "choices": choices.collect::<Map<_, _>>(),
         "messages": all.into_iter().map(|(_, row)| row).collect::<Vec<_>>(),
-        "records": records(),
+        "record_limits": limits,
+        "records": records,
     })
 }
 
@@ -249,6 +286,7 @@ fn no_message_takes_a_byte_that_1x_uses() {
 #[test]
 fn the_shared_field_ids_mean_one_thing() {
     let shared = [(1, "request_id"), (2, "stream"), (3, "caller")];
+    let clients = [(15, "asked_by")];
     let creators = [(4, "generation"), (5, "block"), (6, "run")];
     for (from, specs) in SETS {
         for spec in specs.iter().filter(|spec| !is_greeting(spec.name)) {
@@ -264,7 +302,9 @@ fn the_shared_field_ids_mean_one_thing() {
                 if spec.name == "ERROR" && field.id > 1 {
                     continue;
                 }
-                for (id, name) in shared.iter().chain(creators.iter().filter(|_| creator)) {
+                let own = creators.iter().filter(|_| creator);
+                let own = own.chain(clients.iter().filter(|_| from == "client"));
+                for (id, name) in shared.iter().chain(own) {
                     let same = (field.id == *id) == (field.name == *name);
                     assert!(same, "{}.{} is {}", spec.name, field.name, field.id);
                 }

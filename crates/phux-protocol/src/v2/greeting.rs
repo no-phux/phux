@@ -132,6 +132,7 @@ pub fn refuse_version(offered: Version, out: &mut BytesMut) -> Result<(), Fault>
         code: ErrorCode::VersionIncompatible,
         message,
         refusal: None,
+        outcome: None,
     }
     .encode(out)?;
     Detached {

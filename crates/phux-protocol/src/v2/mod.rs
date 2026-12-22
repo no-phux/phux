@@ -28,12 +28,20 @@
 //!
 //! | Where | Then |
 //! | --- | --- |
-//! | A message | `UNSUPPORTED`, with its request number |
+//! | A message | `UNSUPPORTED`: as an `ERROR` with its request number, or as a message of that name when it had none |
 //! | A field of a message | Skipped; kept when a hub passes the message on ([`relay`]) |
 //! | A creator, flavor, format, method, reason or feature name | It is text, so it is ordinary data |
 //! | A field or choice in any other record | Kept and written back ([`Extra`], [`Kept`], [`Open`]) |
 //! | A field or choice in a request | Refused, because doing half of what was asked is worse. The exception is what goes into a row as it is ([`Split`], [`ActsFor::One`]), which the row then keeps |
 //! | A choice the rules depend on, such as [`Home`] or [`RunState`] | Refused, wherever it is |
+//!
+//! # Adding to it later
+//!
+//! An older server skips a field it does not know. So a new field that
+//! *narrows* a request ("only if", "no more than") is sent only to a server
+//! whose `HELLO_OK.features` names it, or the older server does the wider
+//! thing. A new kind of answer that can come in parts has `more` from the
+//! start, because an older client would take the first part for the whole.
 //!
 //! `docs/spec/wire-schema-2.json` lists every message, field and record. It
 //! is generated from the declarations here.
@@ -65,7 +73,7 @@ mod view;
 
 pub use ask::{
     AnswerBy, Ask, AskForm, AskItem, AskOption, Reply, TELL, TOLD, Tell, TellResult, Verdict,
-    WhenBusy,
+    WebLink, WhenBusy,
 };
 pub use client::{Act, FromClient, Hello, Hold, Target};
 pub use creator::{FromCreator, ToCreator};
@@ -79,8 +87,8 @@ pub use fault::{Fault, Unreadable};
 pub use greeting::{LEGACY_CAPS, VERSION, offered_version, refuse_version};
 pub use json::{MAX_NESTING, Record};
 pub use keys::{
-    Alias, BlockKey, BlockRef, CreatorGeneration, HostKey, InstanceId, KeyError, OperationId,
-    Revision, RunId, SessionKey, Stamp, TabKey,
+    Alias, BlockKey, BlockRef, CreatorGeneration, HostKey, InstanceId, KeyError, LogId,
+    OperationId, Revision, RunId, SessionKey, Stamp, TabKey,
 };
 pub use layout::{
     Axis, LayoutNode, MAX_LAYOUT_DEPTH, Share, ShareError, Side, Split, Stack, StackError,
@@ -92,11 +100,12 @@ pub use party::{ActsFor, Attribution, Evidence, OutsideKind, Party, PrincipalId,
 pub use record::{Block, Detached, Home, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, OnEnd, Why};
 pub use request::{NewBlock, NewStack, NewTab, Op, PlaceAt, StartNow};
 pub use run::{CloseTarget, Outcome, Owed, PendingClose, ProcIdentity, Run, RunState};
-pub use server::{DeliveryKind, EndWhy, ToClient};
+pub use server::{DeliveryKind, EndWhy, Failure, ToClient};
 pub use session::{Attrs, Repository, Session, SessionLifetime, Tab};
 pub use status::{Activity, ClientRef, InputLease, Progress, Size, SizeOwner, SizeUnit, Status};
 pub use value::{
-    ByteSpec, CallerToken, Data, MAX_FORMAT_BYTES, MAX_LIST, Opaque, TYPES, Text, Written,
+    ByteSpec, Data, MAX_FORMAT_BYTES, MAX_LIST, Opaque, Private, Secret, TYPES, Text, TypedToken,
+    Written,
 };
 pub use view::{
     Applied, BlockView, ClientLine, CreatorLine, CreatorList, Down, DownWhy, FlavorLine,
@@ -110,40 +119,52 @@ use crate::wire::compress;
 use crate::wire::frame::{MAX_FRAME_LEN, TYPE_FRAME_COMPRESSED};
 use creator::{Announce, Announced, Claim, Standing, StartSummary, Withdrawn};
 
+// The limits are what the largest honest one needs, with room to spare. What
+// a server sends in parts is limited to a part, and one part holds at least
+// the largest single thing in it.
 json::records! {
-    request Op;
-    request Subscription;
-    request DataAt;
-    request Target;
-    row Attribution;
-    row Declaration;
-    row FlavorRef;
-    row Claim;
-    row ProcIdentity;
-    row Outcome;
-    row Status;
-    row Ask;
-    row Tell;
-    row TellResult;
-    row Refusal;
-    row Applied;
-    row HostView;
-    row SessionView;
-    row Matches;
-    row FlavorList;
-    row CreatorList;
-    row Event;
-    row Announce;
-    row Announced;
-    row Withdrawn;
-    row Standing;
-    row StartSummary;
+    request Op 256;
+    request Subscription 256;
+    request DataAt 4;
+    request Target 4;
+    row Attribution 16;
+    row Claim 16;
+    row ProcIdentity 4;
+    row Outcome 16;
+    row Status 16;
+    row Ask 64;
+    row Reply 64;
+    row Refusal 64;
+    row Announce 64;
+    row Announced 16;
+    row Withdrawn 16;
+    row StartSummary 256;
+    row Declaration 1024;
+    row Standing 2048;
+    row Tell 512;
+    row TellResult 16;
+    row Applied 1024;
+    row Event 1024;
+    row HostView 1024;
+    row SessionView 1024;
+    row Matches 1024;
+    row FlavorList 1024;
+    row CreatorList 2048;
 }
 
-/// An answer to a form of question this build does not know goes on too.
-impl Record for Open<Reply> {
-    const NAME: &'static str = "Reply";
-    const IS_REQUEST: bool = false;
+macro_rules! wrappers {
+    ($($wrapper:ident $private:expr;)*) => {$(
+        impl<T: Record> Record for $wrapper<T> {
+            const NAME: &'static str = T::NAME;
+            const MAX_BYTES: usize = T::MAX_BYTES;
+            const IS_PRIVATE: bool = $private;
+        }
+    )*};
+}
+wrappers! {
+    Kept T::IS_PRIVATE;
+    Open T::IS_PRIVATE;
+    Private true;
 }
 
 /// Any message a server gets.
@@ -188,16 +209,9 @@ impl FromServer {
     ///
     /// [`Unreadable`], with the request it was about.
     pub fn decode(frame: &Bytes) -> Result<Self, Unreadable> {
-        let (byte, body) = whole(frame)?;
-        if byte != TYPE_FRAME_COMPRESSED {
-            return Self::read(frame, byte, body);
-        }
-        let inner = inflate(frame, body).map_err(|fault| Unreadable {
-            request_id: None,
-            fault,
-        })?;
-        let (byte, body) = whole(&inner)?;
-        Self::read(&inner, byte, body)
+        let frame = unpacked(frame)?;
+        let (byte, body) = whole(&frame)?;
+        Self::read(&frame, byte, body)
     }
 
     fn read(frame: &Bytes, byte: u8, body: &[u8]) -> Result<Self, Unreadable> {
@@ -206,6 +220,18 @@ impl FromServer {
             .or_else(|| ToCreator::read(frame, byte, body).map(|read| read.map(Self::Creator)));
         known(read, byte, body)
     }
+}
+
+/// `frame`, or the one inside it when it is compressed.
+fn unpacked(frame: &Bytes) -> Result<Bytes, Unreadable> {
+    let (byte, body) = whole(frame)?;
+    if byte != TYPE_FRAME_COMPRESSED {
+        return Ok(frame.clone());
+    }
+    inflate(frame, body).map_err(|fault| Unreadable {
+        request_id: None,
+        fault,
+    })
 }
 
 fn whole(frame: &Bytes) -> Result<(u8, &[u8]), Unreadable> {
@@ -217,7 +243,7 @@ fn whole(frame: &Bytes) -> Result<(u8, &[u8]), Unreadable> {
 
 fn known<T>(read: Option<Result<T, Fault>>, byte: u8, body: &[u8]) -> Result<T, Unreadable> {
     read.unwrap_or_else(|| Err(Fault::unknown("message", format_args!("{byte:#04x}"))))
-        .map_err(|fault| message::unreadable(body, fault))
+        .map_err(|fault| message::unreadable(byte, body, fault))
 }
 
 /// The one frame that holds `frame` compressed, as 1.x writes it. `None` when

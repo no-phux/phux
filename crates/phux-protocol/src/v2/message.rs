@@ -1,7 +1,7 @@
 //! One declaration per message: its struct, its bytes and its schema row.
 //!
 //! A frame is what 1.x sends: `u32` length, type byte, then fields of `id ||
-//! 4 || length || value`. Three field ids mean one thing in every message
+//! 4 || length || value`. Four field ids mean one thing in every message
 //! below, so a hub can route a frame without knowing the message:
 //!
 //! | Id | Meaning |
@@ -9,6 +9,7 @@
 //! | 1 | The request this asks or answers (`u32`) |
 //! | 2 | The view's stream number (`u64`) |
 //! | 3 | Which attached caller speaks (`u32`) |
+//! | 15 | From a client: who asked another host for it (`Attribution`) |
 //!
 //! `HELLO`, `HELLO_OK`, `PING`, `PONG`, `DETACH` and `DETACHED` keep their
 //! 1.x ids instead, and so do fields 2 and 3 of `ERROR`.
@@ -27,6 +28,8 @@ pub(super) const FIELD_REQUEST: u32 = 1;
 pub(super) const FIELD_STREAM: u32 = 2;
 /// Id of the caller field.
 pub(super) const FIELD_CALLER: u32 = 3;
+/// Id of the field that says who asked another host.
+pub(super) const FIELD_ASKED_BY: u32 = 15;
 
 /// One message's schema row.
 #[derive(Debug, Clone, Copy)]
@@ -160,8 +163,20 @@ pub(super) fn frame(
     }
 }
 
+/// Whether a message is about its connection and nothing else. These keep
+/// their 1.x fields, so the shared ids mean other things in them.
+pub(super) const fn is_greeting(byte: u8) -> bool {
+    matches!(byte, 0x01 | 0x03 | 0x7F | 0x80 | 0x82 | 0xFF)
+}
+
 /// `fault` in a frame whose request can still be read.
-pub(super) fn unreadable(body: &[u8], fault: Fault) -> Unreadable {
+pub(super) fn unreadable(byte: u8, body: &[u8], fault: Fault) -> Unreadable {
+    if is_greeting(byte) {
+        return Unreadable {
+            request_id: None,
+            fault,
+        };
+    }
     let mut dec = Decoder::new(body);
     let mut request_id = None;
     while let Ok(Some((id, value))) = dec.read_field() {

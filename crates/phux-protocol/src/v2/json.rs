@@ -21,16 +21,24 @@ pub const MAX_NESTING: usize = 256;
 pub trait Record: Serialize + DeserializeOwned + JsonSchema {
     /// Its name in the schema.
     const NAME: &'static str;
+    /// Most bytes it may have as text, checked before any of it is read. A
+    /// record takes many times its text in memory, and nobody has checked
+    /// yet who sent it.
+    const MAX_BYTES: usize;
     /// Whether it asks for something. A request is refused if any part of it
     /// is unknown here; anything else keeps the unknown part.
-    const IS_REQUEST: bool;
+    const IS_REQUEST: bool = false;
+    /// Whether an error about it may not repeat any of it.
+    const IS_PRIVATE: bool = false;
 }
 
-/// Name each record and say whether it is a `request` or a `row`.
+/// Name each record, say whether it is a `request` or a `row`, and how many
+/// KiB it may have.
 macro_rules! records {
-    ($($kind:ident $name:ident;)*) => {$(
+    ($($kind:ident $name:ident $kib:literal;)*) => {$(
         impl $crate::v2::json::Record for $name {
             const NAME: &'static str = stringify!($name);
+            const MAX_BYTES: usize = $kib * 1024;
             const IS_REQUEST: bool = $crate::v2::json::records!(@$kind);
         }
     )*};
@@ -42,21 +50,24 @@ pub(super) use records;
 /// `record` as text [`read`] accepts.
 pub(super) fn write<T: Record>(record: &T) -> Result<Vec<u8>, Fault> {
     let bytes = serde_json::to_vec(record).map_err(|e| fault::<T>(&e))?;
-    scan(&bytes).map_err(|e| fault::<T>(&e))?;
+    check::<T>(&bytes)?;
     Ok(bytes)
 }
 
 /// Check that `bytes` are JSON within the bounds of a record.
 pub(super) fn check<T: Record>(bytes: &[u8]) -> Result<(), Fault> {
+    if bytes.len() > T::MAX_BYTES {
+        return Err(Fault::Long(T::NAME));
+    }
     scan(bytes).map_err(|e| fault::<T>(&e))
 }
 
 /// Read a record.
 ///
-/// Text that nests past [`MAX_NESTING`] or repeats a key, at any depth, is
-/// damage: which of two values was meant is anyone's guess.
+/// Text over [`Record::MAX_BYTES`] is refused unread. Text that nests past
+/// [`MAX_NESTING`] or repeats a key, at any depth, is damage: which of two values was meant is anyone's guess.
 pub(super) fn read<T: Record>(bytes: &[u8]) -> Result<T, Fault> {
-    scan(bytes).map_err(|e| fault::<T>(&e))?;
+    check::<T>(bytes)?;
     let record: T = parse(bytes).map_err(|e| fault::<T>(&e))?;
     if T::IS_REQUEST {
         let sent: Value = parse(bytes).map_err(|e| fault::<T>(&e))?;
@@ -68,16 +79,32 @@ pub(super) fn read<T: Record>(bytes: &[u8]) -> Result<T, Fault> {
     Ok(record)
 }
 
-/// `serde`'s own words for a choice or a field it was not told about.
+/// What went wrong, without repeating a value: it may be something someone
+/// typed in the wrong place.
 fn fault<T: Record>(error: &Error) -> Fault {
     let why = error.to_string();
-    if why.starts_with("unknown variant") || why.starts_with("unknown field") {
-        return Fault::Unknown {
-            what: T::NAME,
-            value: why,
-        };
+    // `serde`'s own words for a choice or a field it was not told about.
+    let unknown = why.starts_with("unknown variant") || why.starts_with("unknown field");
+    let said = if T::IS_PRIVATE {
+        format!("at line {} column {}", error.line(), error.column())
+    } else {
+        without_value(&why)
+    };
+    if unknown {
+        return Fault::unknown(T::NAME, said);
     }
-    Fault::damaged(T::NAME, why)
+    Fault::damaged(T::NAME, said)
+}
+
+/// `serde` writes `invalid type: string "hunter2", expected a boolean`.
+fn without_value(why: &str) -> String {
+    let invalid = ["invalid type", "invalid value", "invalid length"];
+    let kind = invalid.into_iter().find(|kind| why.starts_with(kind));
+    match (kind, why.rsplit_once(", expected ")) {
+        (Some(kind), Some((_, expected))) => format!("{kind}, expected {expected}"),
+        (Some(kind), None) => kind.to_owned(),
+        (None, _) => why.to_owned(),
+    }
 }
 
 fn parse<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, Error> {

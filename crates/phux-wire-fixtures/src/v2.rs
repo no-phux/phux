@@ -7,8 +7,8 @@
 
 use bytes::{Bytes, BytesMut};
 use phux_protocol::v2::{
-    BlockKey, BlockRef, FromClient, FromCreator, FromServer, HostKey, SessionKey, TabKey, ToClient,
-    ToCreator, ToServer,
+    BlockKey, BlockRef, FromClient, FromCreator, FromServer, HostKey, MessageSpec, SessionKey,
+    TabKey, ToClient, ToCreator, ToServer, Unreadable,
 };
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -61,15 +61,21 @@ pub enum Sample {
 }
 
 impl Sample {
+    /// Its schema row.
+    #[must_use]
+    pub const fn spec(&self) -> MessageSpec {
+        match self {
+            Self::Up(ToServer::Client(message)) => message.spec(),
+            Self::Up(ToServer::Creator(message)) => message.spec(),
+            Self::Down(FromServer::Client(message)) => message.spec(),
+            Self::Down(FromServer::Creator(message)) => message.spec(),
+        }
+    }
+
     /// Its name in the schema.
     #[must_use]
     pub const fn name(&self) -> &'static str {
-        match self {
-            Self::Up(ToServer::Client(message)) => message.spec().name,
-            Self::Up(ToServer::Creator(message)) => message.spec().name,
-            Self::Down(FromServer::Client(message)) => message.spec().name,
-            Self::Down(FromServer::Creator(message)) => message.spec().name,
-        }
+        self.spec().name
     }
 
     /// It as one frame.
@@ -92,16 +98,25 @@ impl Sample {
 
     /// What `frame` reads as, sent the way this one was.
     ///
+    /// # Errors
+    ///
+    /// [`Unreadable`] when it can't be read.
+    pub fn try_read_like(&self, frame: &Bytes) -> Result<Self, Unreadable> {
+        match self {
+            Self::Up(_) => ToServer::decode(frame).map(Self::Up),
+            Self::Down(_) => FromServer::decode(frame).map(Self::Down),
+        }
+    }
+
+    /// [`Self::try_read_like`] for a frame that must be good.
+    ///
     /// # Panics
     ///
     /// When it can't be read.
     #[must_use]
     pub fn read_like(&self, frame: &Bytes) -> Self {
-        match self {
-            Self::Up(_) => ToServer::decode(frame).map(Self::Up),
-            Self::Down(_) => FromServer::decode(frame).map(Self::Down),
-        }
-        .unwrap_or_else(|e| panic!("{}: {e}", self.name()))
+        let read = self.try_read_like(frame);
+        read.unwrap_or_else(|e| panic!("{}: {e}", self.name()))
     }
 }
 

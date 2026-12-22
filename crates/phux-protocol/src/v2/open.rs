@@ -73,7 +73,7 @@ impl<'de, T: DeserializeOwned + Serialize> Deserialize<'de> for Open<T> {
         if !tags::of::<T>().contains(&tag) {
             return Ok(Self::Unknown(value));
         }
-        let choice: T = serde_json::from_value(value.clone()).map_err(D::Error::custom)?;
+        let choice = T::deserialize(&value).map_err(D::Error::custom)?;
         let known = serde_json::to_value(&choice).map_err(D::Error::custom)?;
         if loses(&value, &known) {
             return Ok(Self::Unknown(value));
@@ -161,7 +161,7 @@ impl<T: Serialize> Serialize for Kept<T> {
 impl<'de, T: DeserializeOwned + Serialize> Deserialize<'de> for Kept<T> {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let value = Value::deserialize(d)?;
-        let known: T = serde_json::from_value(value.clone()).map_err(D::Error::custom)?;
+        let known = T::deserialize(&value).map_err(D::Error::custom)?;
         let mut whole = serde_json::to_value(&known).map_err(D::Error::custom)?;
         let extra = leftover(&value, &whole);
         merge(&mut whole, &extra);

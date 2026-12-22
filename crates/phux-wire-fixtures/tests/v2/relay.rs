@@ -3,12 +3,12 @@
 use bytes::{Bytes, BytesMut};
 use phux_protocol::ids::StreamId;
 use phux_protocol::v2::client::Apply;
-use phux_protocol::v2::relay::{onward, retag_request, retag_stream, route};
+use phux_protocol::v2::relay::{Numbers, Passing};
 use phux_protocol::v2::server::SessionViewed;
 use phux_protocol::v2::{
     Attribution, BlockView, FromClient, FromServer, SessionView, ToClient, ToServer,
 };
-use phux_wire_fixtures::v2::{messages, record, sample};
+use phux_wire_fixtures::v2::{Sample, messages, record, sample};
 use serde_json::{Value, json};
 
 use crate::future::news;
@@ -125,11 +125,14 @@ fn unknown_fields_survive_two_relays() {
     }
     // The usual hub changes the number and nothing else, so even the field of
     // the message goes on.
-    let mut there = sent.to_vec();
-    retag_request(&mut there, 8).unwrap();
-    retag_request(&mut there, 7).unwrap();
-    let there = Bytes::from(there);
-    assert_eq!(route(&there).unwrap().request_id, Some(7));
+    let there = [8, 7].into_iter().fold(sent.clone(), |frame, request| {
+        let mut out = BytesMut::new();
+        let passing = Passing::from_server(&frame).unwrap();
+        passing.pass(asks(request), None, &mut out).unwrap();
+        out.freeze()
+    });
+    let numbers = Passing::from_server(&there).unwrap().numbers();
+    assert_eq!(numbers, asks(7));
     assert_eq!(fields(&there)[1..], fields(&sent)[1..]);
 }
 
@@ -141,91 +144,215 @@ fn an_unknown_creator_is_ordinary_data() {
     assert_eq!(made_by.flavor.as_str(), "new-kind");
 }
 
+const fn asks(request_id: u32) -> Numbers {
+    Numbers {
+        request_id: Some(request_id),
+        stream: None,
+    }
+}
+
+/// Pass a client's frame through a hub that says `person` asked.
+fn relay(frame: &Bytes, to: Numbers, person: Option<&Attribution>) -> Bytes {
+    let mut out = BytesMut::new();
+    let passing = Passing::from_client(frame).unwrap();
+    passing.pass(to, person, &mut out).unwrap();
+    out.freeze()
+}
+
+/// Every request a client can make, with a name it made up in the place of
+/// who asked and a field nobody here knows.
 #[test]
 fn a_request_goes_on_under_who_really_asked() {
+    let person = |n: usize| -> Attribution { sample("Attribution", n) };
+    let forged = serde_json::to_vec(&person(2)).unwrap();
     let later = (90, b"later".to_vec());
+    let mut passed = 0;
     for message in messages() {
         let frame = message.frame();
-        let Ok(ToServer::Client(asked)) = ToServer::decode(&frame) else {
+        let Ok(passing) = Passing::from_client(&frame) else {
             continue;
         };
-        let spec = asked.spec();
-        if route(&frame).unwrap().request_id.is_none() {
-            continue;
-        }
+        passed += 1;
         let mut sent = fields(&frame);
-        sent.push(later.clone());
-        let mut frame = build(spec.byte, &sent);
-        let person = |n: usize| -> Attribution { sample("Attribution", n) };
+        sent.retain(|(id, _)| *id != 15);
+        sent.extend([(15, forged.clone()), later.clone()]);
+        let mut frame = build(frame[4], &sent);
+        let numbers = passing.numbers();
         for (request, who) in [(50, person(0)), (60, person(1))] {
-            let mut out = BytesMut::new();
-            onward(&frame, request, &who, &mut out).unwrap();
-            frame = out.freeze();
+            let to = Numbers {
+                request_id: numbers.request_id.map(|_| request),
+                ..numbers
+            };
+            frame = relay(&frame, to, Some(&who));
         }
-        let there = route(&frame).unwrap();
-        assert_eq!((there.request_id, there.caller), (Some(60), None));
-        let got = fields(&frame);
-        assert!(got.contains(&later), "{}", spec.name);
-        let asked_by = spec.fields.iter().find(|field| field.name == "asked_by");
-        let local = |id: u32| id == 1 || id == 3 || asked_by.is_some_and(|f| f.id == id);
-        let same = |all: &[(u32, Vec<u8>)]| {
-            let rest = all.iter().filter(|(id, _)| !local(*id));
+        let name = message.name();
+        let there = Passing::from_client(&frame).unwrap();
+        assert_eq!(there.numbers().request_id, numbers.request_id.map(|_| 60));
+        assert_eq!(there.caller(), None, "{name}");
+        let rest = |all: &[(u32, Vec<u8>)]| {
+            let rest = all.iter().filter(|(id, _)| ![1, 3, 15].contains(id));
             rest.cloned().collect::<Vec<_>>()
         };
-        assert_eq!(same(&got), same(&sent), "{}", spec.name);
-        if let Some(field) = asked_by {
-            let named: Vec<_> = got.iter().filter(|(id, _)| *id == field.id).collect();
-            let [(_, who)] = named[..] else {
-                panic!("{}: {} askers", spec.name, named.len())
-            };
-            assert_eq!(
-                serde_json::from_slice::<Attribution>(who).unwrap(),
-                person(1)
-            );
-        }
-    }
-}
-
-/// Everything that changes something or types says who asked, so no hub has
-/// to leave it out.
-#[test]
-fn every_request_that_acts_has_room_for_who_asked() {
-    for name in [
-        "APPLY",
-        "SEND_INPUT",
-        "BLOCK_READ",
-        "BLOCK_CALL",
-        "ASK_ANSWER",
-    ] {
-        let spec = spec(name, "client");
-        assert!(
-            spec.fields.iter().any(|field| field.name == "asked_by"),
-            "{name}"
+        let got = fields(&frame);
+        assert_eq!(rest(&got), rest(&sent), "{name}");
+        let named: Vec<_> = got.iter().filter(|(id, _)| *id == 15).collect();
+        let [(_, who)] = named[..] else {
+            panic!("{name}: {} askers", named.len())
+        };
+        assert_eq!(
+            serde_json::from_slice::<Attribution>(who).unwrap(),
+            person(1)
         );
     }
+    assert!(passed > 20, "{passed}");
 }
 
+/// One id for who asked, so that a hub takes a forged one off even where its
+/// own build has no such field, and room for it in everything that is asked.
 #[test]
-fn a_stream_keeps_everything_but_its_number() {
-    let (one, two) = (StreamId::new(3).unwrap(), StreamId::new(u64::MAX).unwrap());
-    let mut moved = 0;
-    for message in messages() {
-        let frame = message.frame();
-        if route(&frame).unwrap().stream != Some(one) {
-            assert_eq!(route(&frame).unwrap().stream, None);
+fn every_request_has_room_for_who_asked() {
+    for spec in FromClient::SPECS {
+        let has = |id: u32, name: &str| {
+            let field = spec.fields.iter().find(|field| field.id == id);
+            assert!(
+                field.is_none_or(|field| field.name == name),
+                "{}",
+                spec.name
+            );
+            field.is_some()
+        };
+        if ["HELLO", "PING"].contains(&spec.name) {
             continue;
         }
-        moved += 1;
-        let mut there = frame.to_vec();
-        retag_stream(&mut there, two).unwrap();
+        assert_eq!(has(1, "request_id"), has(15, "asked_by"), "{}", spec.name);
+        // An identity is asked for by someone who has none yet.
+        let new = ["CALLER_ATTACH", "AGENT_REGISTER"].contains(&spec.name);
         assert_eq!(
-            route(&Bytes::from(there.clone())).unwrap().stream,
-            Some(two)
+            has(1, "request_id") && !new,
+            has(3, "caller"),
+            "{}",
+            spec.name
         );
-        retag_stream(&mut there, one).unwrap();
-        assert_eq!(there, frame);
+        assert!(
+            spec.fields.iter().all(|field| field.id <= 15),
+            "{}",
+            spec.name
+        );
     }
-    assert!(moved > 10, "{moved}");
+}
+
+/// A connection to another host carries what many clients send, and damage
+/// ends it. So nothing may go on that the next host would call damage.
+#[test]
+fn a_bad_message_stops_at_the_hub() {
+    let stream = |n: u8| (2, vec![0, 0, 0, 0, 0, 0, 0, n]);
+    let spec = spec("INPUT", "client");
+    let whole = messages()
+        .into_iter()
+        .find(|m| m.name() == "INPUT")
+        .unwrap();
+    let good = fields(&whole.frame());
+    let bad: [Vec<(u32, Vec<u8>)>; 5] = [
+        // Two streams: which one is meant?
+        [good.clone(), vec![stream(9)]].concat(),
+        // Nothing but a stream.
+        vec![stream(3)],
+        // No stream there is.
+        [vec![stream(0)], good[1..].to_vec()].concat(),
+        // A caller twice, though `INPUT` has none here.
+        [
+            good.clone(),
+            vec![(3, vec![0, 0, 0, 1]), (3, vec![0, 0, 0, 2])],
+        ]
+        .concat(),
+        // A request that is not a number.
+        [good.clone(), vec![(1, vec![0])]].concat(),
+    ];
+    assert!(Passing::from_client(&build(spec.byte, &good)).is_ok());
+    for fields in bad {
+        let frame = build(spec.byte, &fields);
+        assert!(Passing::from_client(&frame).is_err(), "{fields:?}");
+    }
+    // One this build does not know may hold a name only a hub may write.
+    let unknown = build(0x71, &[(1, vec![0, 0, 0, 1]), (15, b"{}".to_vec())]);
+    let error = Passing::from_client(&unknown).unwrap_err();
+    assert!(error.fault.is_unknown());
+    assert_eq!(error.request_id, Some(1));
+}
+
+/// A number of another kind would reach someone who asked nothing.
+#[test]
+fn a_message_goes_on_only_with_the_numbers_it_has() {
+    for message in messages() {
+        let frame = message.frame();
+        let from = match message {
+            Sample::Up(_) => Passing::from_client(&frame),
+            Sample::Down(_) => Passing::from_server(&frame),
+        };
+        let Ok(from) = from else { continue };
+        let has = from.numbers();
+        let stream = StreamId::new(u64::MAX);
+        for (request_id, stream) in [
+            (None, None),
+            (Some(5), None),
+            (None, stream),
+            (Some(5), stream),
+        ] {
+            let mut out = BytesMut::from(&b"before"[..]);
+            let to = Numbers { request_id, stream };
+            let same = has.request_id.is_some() == request_id.is_some()
+                && has.stream.is_some() == stream.is_some();
+            assert_eq!(
+                from.pass(to, None, &mut out).is_ok(),
+                same,
+                "{}",
+                message.name()
+            );
+            if !same {
+                assert_eq!(out, b"before"[..]);
+                continue;
+            }
+            let there = out.split_off(6).freeze();
+            let there = match message {
+                Sample::Up(_) => Passing::from_client(&there),
+                Sample::Down(_) => Passing::from_server(&there),
+            };
+            assert_eq!(there.unwrap().numbers(), to, "{}", message.name());
+        }
+    }
+}
+
+/// Greetings and identities are about one connection.
+#[test]
+fn what_is_about_a_connection_stays_there() {
+    let stay = [
+        "HELLO",
+        "PING",
+        "DETACH",
+        "CALLER_ATTACH",
+        "CALLER_DETACH",
+        "AGENT_REGISTER",
+        "HELLO_OK",
+        "PONG",
+        "DETACHED",
+        "CALLER_ATTACHED",
+        "AGENT_REGISTERED",
+    ];
+    for message in messages() {
+        let frame = message.frame();
+        let (passes, creators) = match &message {
+            Sample::Up(up) => (
+                Passing::from_client(&frame).is_ok(),
+                matches!(up, ToServer::Creator(_)),
+            ),
+            Sample::Down(down) => (
+                Passing::from_server(&frame).is_ok(),
+                matches!(down, FromServer::Creator(_)),
+            ),
+        };
+        let name = message.name();
+        assert_eq!(passes, !creators && !stay.contains(&name), "{name}");
+    }
 }
 
 #[test]
@@ -261,7 +388,7 @@ fn a_request_with_anything_unknown_is_refused_whole() {
 
 /// Whether what changed is text a person writes, or in a split or `acts_for`,
 /// which are stored as they are.
-fn may_be_new(op: &Value, changed: &Value) -> bool {
+pub fn may_be_new(op: &Value, changed: &Value) -> bool {
     let words = [
         "name",
         "project",

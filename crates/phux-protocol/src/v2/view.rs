@@ -101,9 +101,9 @@ pub struct ClientLine {
 /// A whole session in one read.
 ///
 /// Every block it lists is either in exactly one stack of one tab or
-/// detached. It is never larger than a frame: a session that is comes in
-/// parts, all with the same `view`, `live` and `server`, each with some of
-/// the blocks and the rest of it in the first.
+/// detached. One that is over the limit of a record comes in parts, all with
+/// the same `view`, `live` and `server`: each has some of the blocks, and
+/// the first has the rest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SessionView {
     /// The host it is on.

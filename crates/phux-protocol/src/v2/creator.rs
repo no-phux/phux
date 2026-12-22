@@ -24,30 +24,19 @@ pub use from::*;
 pub use to::*;
 
 open_byte! {
-    /// What a failed request promises.
-    pub enum Failure {
-        /// It was not tried.
-        Refused = 1,
-        /// It was tried and did not work.
-        Failed = 2,
-        /// Nobody knows whether it happened.
-        Unknown = 3,
-        /// Nothing the viewer can draw is something the creator can send.
-        NoFormat = 4,
-    }
-}
-
-open_byte! {
     /// What became of input.
     pub enum InputVerdict {
         /// It was taken.
         Taken = 1,
         /// It was refused, and nothing happened.
         Refused = 2,
-        /// It was not taken, and nothing happened: someone was typing.
+        /// None of it was: there was no room, or someone had just typed. It
+        /// may be sent again.
         NotTaken = 3,
         /// Nobody can say. It is never sent again.
         Unknown = 4,
+        /// Someone else alone may type there. Nothing happened.
+        Held = 5,
     }
 }
 
@@ -170,7 +159,7 @@ pub enum Withdrawn {
     /// It ended.
     Ended {
         /// How.
-        outcome: Outcome,
+        outcome: Open<Outcome>,
     },
     /// It was put away.
     Archived,

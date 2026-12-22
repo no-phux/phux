@@ -21,40 +21,56 @@ APPLY
   4 0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f
   5 {"session_create":{"name":"work","lifetime":"ephemeral","attrs":{"project":"p","directory":"/work","host_label":"studio","repository":{"id":"github.com/a/b","name":"b","checkout":"/work","branch":"main","linked_worktree":true,"host":"studio"},"mission_task":"0f","project_link":"p"},"tabs":[{"name":"build","locked":true,"layout":{"split":{"axis":"row","share":5000,"first":{"leaf":{"blocks":[{"key":"beeqscijbeeqscijbeeqscijbe","made_by":{"creator":"acme.board","flavor":"wide","from":"acme"},"name":"tests","options_digest":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],"on_end":"keep","bound_to":"aeaqcaibaeaqcaibaeaqcaibae","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"acts_for":"unknown","reach":"granted","external":"x","borrow":true,"start":"yes"}],"front":0}},"second":{"leaf":{"blocks":[{"key":"beeqscijbeeqscijbeeqscijbe","made_by":{"creator":"acme.board","flavor":"wide","from":"acme"},"name":"tests","options_digest":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],"on_end":"keep","bound_to":"aeaqcaibaeaqcaibaeaqcaibae","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"acts_for":{"one":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"}},"reach":"granted","external":"x","borrow":true,"start":"later"}],"front":0}}}}}]}}
   6 00000010000861636d652e782f316f706171756500000010000861636d652e782f316f7061717565
-  7 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
+  15 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
 RECEIPT_READ
   1 00000002
+  3 00000002
   4 0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f
+  15 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
 HOST_READ
   1 00000003
+  3 00000002
+  15 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
 SESSION_READ
   1 00000004
+  3 00000002
   4 01010101010101010101010101010101
   5 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  15 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
 RESOLVE
   1 00000005
   3 00000002
   4 7269676874
   5 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01010101010101010101010101010101
+  15 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
 FLAVORS_READ
   1 00000006
+  3 00000002
   4 77696465
   5 61636d652e626f617264
   6 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  15 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
 CREATORS_READ
   1 00000007
+  3 00000002
+  15 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
 SUBSCRIBE
   1 00000008
+  3 00000002
   4 {"host":true,"every_session":true,"sessions":[{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","session":"aeaqcaibaeaqcaibaeaqcaibae"}],"blocks":[{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}]}
+  15 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
 VIEW_OPEN
   1 00000009
+  3 00000002
   4 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01010101010101010101010101010101
   5 73637265656e
   6 000861636d652e612f31000861636d652e622f31
-  7 00000050000000180100080010
+  7 00000050000000180008001063656c6c73
+  11 10101010101010101010101010101010
   8 0000000000000002
   9 000000000000001e
   10 01
+  15 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
 VIEW_CLOSE
   2 0000000000000003
 INPUT
@@ -65,7 +81,7 @@ INPUT
   7 64617461
 RESIZE
   2 0000000000000003
-  4 00000050000000180100080010
+  4 00000050000000180008001063656c6c73
 VIEW_UP
   2 0000000000000003
   4 64617461
@@ -77,17 +93,20 @@ SEND_INPUT
   6 05
   7 000861636d652e782f316f7061717565
   8 000003e8
-  9 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
+  15 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
 SIZE_CLAIM
   1 0000000b
+  3 00000002
   4 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01010101010101010101010101010101
   5 03
+  15 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
 LEASE_CLAIM
   1 0000000c
   3 00000002
   4 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01010101010101010101010101010101
   5 01
   6 0000ea60
+  15 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
 SHOWING
   4 01010101010101010101010101010101
   5 01010101010101010101010101010101
@@ -98,23 +117,24 @@ SHOW
   3 00000002
   4 00000004
   5 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01010101010101010101010101010101
+  15 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
 BLOCK_READ
   1 0000000e
   3 00000002
   4 {"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}}
   5 6c6f672e6265666f7265
   6 000861636d652e782f316f7061717565
-  7 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
+  15 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
 BLOCK_CALL
   1 0000000f
   3 00000002
   4 {"creator":"acme.board"}
   5 706875782e74656c6c2f31
   6 000861636d652e782f316f7061717565
-  7 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
   8 0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f
   9 01
   10 00001388
+  15 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
 ASK_ANSWER
   1 00000010
   3 00000002
@@ -123,13 +143,15 @@ ASK_ANSWER
   6 0000000000000002
   7 0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f
   8 {"choice":{"chosen":["a"],"custom":"c"}}
-  9 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
+  15 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
 CALLER_ATTACH
   1 00000011
   4 0909090909090909090909090909090909090909090909090909090909090909
+  15 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
 CALLER_DETACH
   1 00000012
   3 00000002
+  15 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
 AGENT_REGISTER
   1 00000013
   4 632d31
@@ -138,11 +160,14 @@ AGENT_REGISTER
   7 01010101010101010101010101010101
   8 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01010101010101010101010101010101
   9 01010101010101010101010101010101
+  15 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
 DATA_READ
   1 00000014
+  3 00000002
   4 {"session":"aeaqcaibaeaqcaibaeaqcaibae"}
   5 6b
   6 01
+  15 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
 DATA_WRITE
   1 00000015
   3 00000002
@@ -150,6 +175,7 @@ DATA_WRITE
   5 6b
   6 64617461
   7 0000000000000003
+  15 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
 CREATOR_REGISTER
   1 00000001
   7 {"name":"acme.board","version":"1.2.0","contract":1,"requires":["later"],"takes_flavors":true,"flavors":[{"name":"wide","other_names":["big"],"title":"Wide","opens":false,"open_need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"options_schema":"{}","options_format":"acme.x/1","outputs":[{"name":"screen","delivery":"stream","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"}},{"name":"events","delivery":"log","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"}},{"name":"tree","delivery":"snapshot","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"display"}}],"input":["acme.stroke/1"],"size":"none","facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"creator","holds_server":false}},{"name":"wide","other_names":["big"],"title":"Wide","opens":false,"open_need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"options_schema":"{}","options_format":"acme.x/1","outputs":[{"name":"screen","delivery":"stream","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"}},{"name":"events","delivery":"log","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"}},{"name":"tree","delivery":"snapshot","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"display"}}],"input":["acme.stroke/1"],"size":"cells","facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"creator","holds_server":false}},{"name":"wide","other_names":["big"],"title":"Wide","opens":false,"open_need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"options_schema":"{}","options_format":"acme.x/1","outputs":[{"name":"screen","delivery":"stream","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"}},{"name":"events","delivery":"log","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"}},{"name":"tree","delivery":"snapshot","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"display"}}],"input":["acme.stroke/1"],"size":"pixels","facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"creator","holds_server":false}}],"methods":[{"name":"wipe","on":"block","effect":"read","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"args_schema":"{}","result_schema":"{}","repeat":"safe","timeout_ms":5000},{"name":"wipe","on":"block","effect":"write","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"args_schema":"{}","result_schema":"{}","repeat":"once","timeout_ms":5000},{"name":"wipe","on":"creator","effect":"dangerous","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"args_schema":"{}","result_schema":"{}","repeat":"once","timeout_ms":5000}],"events":[{"name":"wiped","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"schema":"{}"}]}
@@ -231,7 +257,7 @@ BLOCK_CUT
   7 73637265656e
   8 61636d652e612f31
   9 000000000000001e
-  10 00000050000000180100080010
+  10 00000050000000180008001063656c6c73
   11 01
   12 64617461
   13 01
@@ -259,7 +285,7 @@ BLOCK_SNAPSHOT
   6 0000000000000002
   7 74726565
   9 61636d652e612f31
-  10 00000050000000180100080010
+  10 00000050000000180008001063656c6c73
   11 64617461
 INPUT_TAKEN
   4 0000000000000004
@@ -319,6 +345,9 @@ ERROR
   2 00d4
   3 74686520746162206973206c6f636b6564
   4 {"reason":"tab_locked","why":["n"],"blocks":[{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}],"tabs":["aeaqcaibaeaqcaibaeaqcaibae"],"held_by":{"id":1,"name":"tui"},"again_in_ms":500}
+  5 01
+UNSUPPORTED
+  4 71
 DETACHED
   1 01
   2 627965
@@ -330,6 +359,7 @@ APPLIED
 HOST_VIEW
   1 00000003
   4 {"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","server":"kfivcukrkfivcukrkfivcukrke","name":"studio","intake":"beeqscijbeeqscijbeeqscijbe","live":3,"sessions":[{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","session":{"key":"aeaqcaibaeaqcaibaeaqcaibae","name":"work","lifetime":"persistent","awaiting":true,"tabs":["aeaqcaibaeaqcaibaeaqcaibae","aibaeaqcaibaeaqcaibaeaqcai"],"view":40,"attrs":{"project":"p","directory":"/work","host_label":"studio","repository":{"id":"github.com/a/b","name":"b","checkout":"/work","branch":"main","linked_worktree":true,"host":"studio"},"mission_task":"0f","project_link":"p"},"created":1,"needs":["later"],"revision":6},"blocks":4,"needs_you":1}],"hosts":[{"host":"xo53xo53xo53xo53xo53xo53xm","name":"studio","link":"up","note":"n"},{"host":"xo53xo53xo53xo53xo53xo53xm","name":"studio","link":"unreachable","note":"n"},{"host":"xo53xo53xo53xo53xo53xo53xm","name":"studio","link":"needs_update","note":"n"},{"host":"xo53xo53xo53xo53xo53xo53xm","name":"studio","link":"different_host","note":"n"}],"clients":[{"client":{"id":1,"name":"tui"},"platform":"macos","session":"aeaqcaibaeaqcaibaeaqcaibae","tab":"aeaqcaibaeaqcaibaeaqcaibae","block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"zoomed":true}]}
+  5 01
 SESSION_VIEW
   1 00000004
   4 {"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","server":"kfivcukrkfivcukrkfivcukrke","view":40,"live":9,"session":{"key":"aeaqcaibaeaqcaibaeaqcaibae","name":"work","lifetime":"persistent","awaiting":true,"tabs":["aeaqcaibaeaqcaibaeaqcaibae","aibaeaqcaibaeaqcaibaeaqcai"],"view":40,"attrs":{"project":"p","directory":"/work","host_label":"studio","repository":{"id":"github.com/a/b","name":"b","checkout":"/work","branch":"main","linked_worktree":true,"host":"studio"},"mission_task":"0f","project_link":"p"},"created":1,"needs":["later"],"revision":6},"tabs":[{"key":"aeaqcaibaeaqcaibaeaqcaibae","session":"aeaqcaibaeaqcaibaeaqcaibae","name":"build","locked":true,"layout":{"split":{"axis":"row","share":2500,"first":{"leaf":{"blocks":["aeaqcaibaeaqcaibaeaqcaibae"],"front":0}},"second":{"split":{"axis":"column","share":5000,"first":{"leaf":{"blocks":["aibaeaqcaibaeaqcaibaeaqcai"],"front":0}},"second":{"leaf":{"blocks":["ambqgaydambqgaydambqgaydam"],"front":0}}}}}},"needs":["later"],"revision":3}],"blocks":[{"block":{"key":"aeaqcaibaeaqcaibaeaqcaibae","alias":7,"session":"aeaqcaibaeaqcaibaeaqcaibae","home":"here","borrowed":true,"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"server","holds_server":false},"made_by":{"creator":"acme.board","flavor":"wide","from":"acme"},"name":"tests","detached":{"why":"not_placed","since":5},"bound_to":"aibaeaqcaibaeaqcaibaeaqcai","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aibaeaqcaibaeaqcaibaeaqcai"},"started_by":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"},"acts_for":"unknown","reach":"owner_only","created":3,"on_end":"remove","run":{"id":2,"server":"kfivcukrkfivcukrkfivcukrke","generation":4,"state":"starting","started":3,"ended":4,"outcome":{"exited":{"code":1}},"proc":{"pid":7,"pgid":7,"start_raw":99,"boot_id":[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3]}},"external":"their id","needs":["later"],"revision":12},"down":{"why":"not_installed","note":"open the app","again":9},"status":{"title":"t","activity":"unknown","directory":"/work","progress":{"done":1,"total":2},"note":"n"},"size":{"size":{"width":80,"height":24,"unit":"none","cell":[8,16]},"owner":{"id":1,"name":"tui"},"pinned":true,"waiting":[{"id":2,"name":"tui"}]},"lease":{"holder":{"id":1,"name":"tui"},"by":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"},"until":9},"asks":[{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":"confirm","open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"choice":{"options":[{"id":"a","label":"A","note":"n"}],"many":true,"custom":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"anyone","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"text":{"multiline":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"several":{"items":[{"id":"a","title":"A","form":"confirm"}]}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"fields":{"schema":"{}"}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true}]},{"block":{"key":"aeaqcaibaeaqcaibaeaqcaibae","alias":7,"session":"aeaqcaibaeaqcaibaeaqcaibae","home":{"on":"xo53xo53xo53xo53xo53xo53xm"},"borrowed":true,"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"creator","holds_server":false},"made_by":{"creator":"acme.board","flavor":"wide","from":"acme"},"name":"tests","detached":{"why":"hidden","since":5},"bound_to":"aibaeaqcaibaeaqcaibaeaqcai","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aibaeaqcaibaeaqcaibaeaqcai"},"started_by":{"party":{"principal":{"credential":"phone"}},"evidence":"same_session","label":"Anna"},"acts_for":{"one":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"}},"reach":"granted","created":3,"on_end":"keep","run":{"id":2,"server":"kfivcukrkfivcukrkfivcukrke","generation":4,"state":"running","started":3,"ended":4,"outcome":{"signaled":{"signal":9}},"proc":{"pid":7,"pgid":7,"start_raw":99,"boot_id":[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3]}},"external":"their id","needs":["later"],"revision":12},"down":{"why":"creator_away","note":"open the app","again":9},"status":{"title":"t","activity":"idle","directory":"/work","progress":{"done":1,"total":2},"note":"n"},"size":{"size":{"width":80,"height":24,"unit":"cells","cell":[8,16]},"owner":{"id":1,"name":"tui"},"pinned":true,"waiting":[{"id":2,"name":"tui"}]},"lease":{"holder":{"id":1,"name":"tui"},"by":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"},"until":9},"asks":[{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":"confirm","open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"choice":{"options":[{"id":"a","label":"A","note":"n"}],"many":true,"custom":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"anyone","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"text":{"multiline":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"several":{"items":[{"id":"a","title":"A","form":"confirm"}]}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"fields":{"schema":"{}"}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true}]},{"block":{"key":"aeaqcaibaeaqcaibaeaqcaibae","alias":7,"session":"aeaqcaibaeaqcaibaeaqcaibae","home":{"unmatched":{"host_name":"studio","old_id":7}},"borrowed":true,"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"itself","holds_server":false},"made_by":{"creator":"acme.board","flavor":"wide","from":"acme"},"name":"tests","detached":{"why":"no_view","since":5},"bound_to":"aibaeaqcaibaeaqcaibaeaqcai","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aibaeaqcaibaeaqcaibaeaqcai"},"started_by":{"party":{"principal":"system"},"evidence":"imported","label":"Anna"},"acts_for":"shared","reach":"owner_only","created":3,"on_end":"remove","run":{"id":2,"server":"kfivcukrkfivcukrkfivcukrke","generation":4,"state":"stopping","started":3,"ended":4,"outcome":{"finished":{"ok":true}},"proc":{"pid":7,"pgid":7,"start_raw":99,"boot_id":[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3]}},"external":"their id","needs":["later"],"revision":12},"down":{"why":"overloaded","note":"open the app","again":9},"status":{"title":"t","activity":"working","directory":"/work","progress":{"done":1,"total":2},"note":"n"},"size":{"size":{"width":80,"height":24,"unit":"pixels","cell":[8,16]},"owner":{"id":1,"name":"tui"},"pinned":true,"waiting":[{"id":2,"name":"tui"}]},"lease":{"holder":{"id":1,"name":"tui"},"by":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"},"until":9},"asks":[{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":"confirm","open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"choice":{"options":[{"id":"a","label":"A","note":"n"}],"many":true,"custom":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"anyone","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"text":{"multiline":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"several":{"items":[{"id":"a","title":"A","form":"confirm"}]}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"fields":{"schema":"{}"}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true}]},{"block":{"key":"aeaqcaibaeaqcaibaeaqcaibae","alias":7,"session":"aeaqcaibaeaqcaibaeaqcaibae","home":"here","borrowed":true,"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"server","holds_server":false},"made_by":{"creator":"acme.board","flavor":"wide","from":"acme"},"name":"tests","detached":{"why":{"shown_with":{"block":"aeaqcaibaeaqcaibaeaqcaibae"}},"since":5},"bound_to":"aibaeaqcaibaeaqcaibaeaqcai","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aibaeaqcaibaeaqcaibaeaqcai"},"started_by":{"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"},"acts_for":"unknown","reach":"granted","created":3,"on_end":"keep","run":{"id":2,"server":"kfivcukrkfivcukrkfivcukrke","generation":4,"state":"ended","started":3,"ended":4,"outcome":{"not_started":{"stage":"open","errno":2}},"proc":{"pid":7,"pgid":7,"start_raw":99,"boot_id":[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3]}},"external":"their id","needs":["later"],"revision":12},"down":{"why":"host_unreachable","note":"open the app","again":9},"status":{"title":"t","activity":"needs_you","directory":"/work","progress":{"done":1,"total":2},"note":"n"},"size":{"size":{"width":80,"height":24,"unit":"none","cell":[8,16]},"owner":{"id":1,"name":"tui"},"pinned":true,"waiting":[{"id":2,"name":"tui"}]},"lease":{"holder":{"id":1,"name":"tui"},"by":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"},"until":9},"asks":[{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":"confirm","open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"choice":{"options":[{"id":"a","label":"A","note":"n"}],"many":true,"custom":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"anyone","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"text":{"multiline":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"several":{"items":[{"id":"a","title":"A","form":"confirm"}]}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"fields":{"schema":"{}"}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true}]},{"block":{"key":"aeaqcaibaeaqcaibaeaqcaibae","alias":7,"session":"aeaqcaibaeaqcaibaeaqcaibae","home":{"on":"xo53xo53xo53xo53xo53xo53xm"},"borrowed":true,"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"creator","holds_server":false},"made_by":{"creator":"acme.board","flavor":"wide","from":"acme"},"name":"tests","detached":{"why":{"popup":{"client":"tui"}},"since":5},"bound_to":"aibaeaqcaibaeaqcaibaeaqcai","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aibaeaqcaibaeaqcaibaeaqcai"},"started_by":{"party":{"outside":{"creator":"acme.board","id":"u-1","kind":"person"}},"evidence":{"vouched":{"by":"acme.board"}},"label":"Anna"},"acts_for":{"one":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"}},"reach":"owner_only","created":3,"on_end":"remove","run":{"id":2,"server":"kfivcukrkfivcukrkfivcukrke","generation":4,"state":"failed","started":3,"ended":4,"outcome":"unobserved","proc":{"pid":7,"pgid":7,"start_raw":99,"boot_id":[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3]}},"external":"their id","needs":["later"],"revision":12},"down":{"why":"not_installed","note":"open the app","again":9},"status":{"title":"t","activity":"done","directory":"/work","progress":{"done":1,"total":2},"note":"n"},"size":{"size":{"width":80,"height":24,"unit":"cells","cell":[8,16]},"owner":{"id":1,"name":"tui"},"pinned":true,"waiting":[{"id":2,"name":"tui"}]},"lease":{"holder":{"id":1,"name":"tui"},"by":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"},"until":9},"asks":[{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":"confirm","open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"choice":{"options":[{"id":"a","label":"A","note":"n"}],"many":true,"custom":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"anyone","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"text":{"multiline":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"several":{"items":[{"id":"a","title":"A","form":"confirm"}]}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"fields":{"schema":"{}"}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true}]},{"block":{"key":"aeaqcaibaeaqcaibaeaqcaibae","alias":7,"session":"aeaqcaibaeaqcaibaeaqcaibae","home":{"unmatched":{"host_name":"studio","old_id":7}},"borrowed":true,"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"itself","holds_server":false},"made_by":{"creator":"acme.board","flavor":"wide","from":"acme"},"name":"tests","detached":{"why":{"shown_on":{"host":"xo53xo53xo53xo53xo53xo53xm"}},"since":5},"bound_to":"aibaeaqcaibaeaqcaibaeaqcai","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aibaeaqcaibaeaqcaibaeaqcai"},"started_by":{"party":{"outside":{"creator":"acme.board","id":"u-1","kind":"agent"}},"evidence":"unconfirmed","label":"Anna"},"acts_for":"shared","reach":"granted","created":3,"on_end":"keep","run":{"id":2,"server":"kfivcukrkfivcukrkfivcukrke","generation":4,"state":"lost","started":3,"ended":4,"outcome":{"exited":{"code":1}},"proc":{"pid":7,"pgid":7,"start_raw":99,"boot_id":[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3]}},"external":"their id","needs":["later"],"revision":12},"down":{"why":"creator_away","note":"open the app","again":9},"status":{"title":"t","activity":"unknown","directory":"/work","progress":{"done":1,"total":2},"note":"n"},"size":{"size":{"width":80,"height":24,"unit":"pixels","cell":[8,16]},"owner":{"id":1,"name":"tui"},"pinned":true,"waiting":[{"id":2,"name":"tui"}]},"lease":{"holder":{"id":1,"name":"tui"},"by":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"},"until":9},"asks":[{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":"confirm","open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"choice":{"options":[{"id":"a","label":"A","note":"n"}],"many":true,"custom":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"anyone","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"text":{"multiline":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"several":{"items":[{"id":"a","title":"A","form":"confirm"}]}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"fields":{"schema":"{}"}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true}]},{"block":{"key":"aeaqcaibaeaqcaibaeaqcaibae","alias":7,"session":"aeaqcaibaeaqcaibaeaqcaibae","home":"here","borrowed":true,"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"server","holds_server":false},"made_by":{"creator":"acme.board","flavor":"wide","from":"acme"},"name":"tests","detached":{"why":"not_placed","since":5},"bound_to":"aibaeaqcaibaeaqcaibaeaqcai","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aibaeaqcaibaeaqcaibaeaqcai"},"started_by":{"party":{"outside":{"creator":"acme.board","id":"u-1","kind":"program"}},"evidence":"unconfirmed","label":"Anna"},"acts_for":"unknown","reach":"owner_only","created":3,"on_end":"remove","run":{"id":2,"server":"kfivcukrkfivcukrkfivcukrke","generation":4,"state":"starting","started":3,"ended":4,"outcome":{"signaled":{"signal":9}},"proc":{"pid":7,"pgid":7,"start_raw":99,"boot_id":[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3]}},"external":"their id","needs":["later"],"revision":12},"down":{"why":"overloaded","note":"open the app","again":9},"status":{"title":"t","activity":"idle","directory":"/work","progress":{"done":1,"total":2},"note":"n"},"size":{"size":{"width":80,"height":24,"unit":"none","cell":[8,16]},"owner":{"id":1,"name":"tui"},"pinned":true,"waiting":[{"id":2,"name":"tui"}]},"lease":{"holder":{"id":1,"name":"tui"},"by":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"},"until":9},"asks":[{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":"confirm","open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"choice":{"options":[{"id":"a","label":"A","note":"n"}],"many":true,"custom":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"anyone","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"text":{"multiline":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"several":{"items":[{"id":"a","title":"A","form":"confirm"}]}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"fields":{"schema":"{}"}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true}]},{"block":{"key":"aeaqcaibaeaqcaibaeaqcaibae","alias":7,"session":"aeaqcaibaeaqcaibaeaqcaibae","home":{"on":"xo53xo53xo53xo53xo53xo53xm"},"borrowed":true,"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"creator","holds_server":false},"made_by":{"creator":"acme.board","flavor":"wide","from":"acme"},"name":"tests","detached":{"why":"hidden","since":5},"bound_to":"aibaeaqcaibaeaqcaibaeaqcai","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aibaeaqcaibaeaqcaibaeaqcai"},"started_by":{"party":"unknown","evidence":"unconfirmed","label":"Anna"},"acts_for":{"one":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"}},"reach":"granted","created":3,"on_end":"keep","run":{"id":2,"server":"kfivcukrkfivcukrkfivcukrke","generation":4,"state":"running","started":3,"ended":4,"outcome":{"finished":{"ok":true}},"proc":{"pid":7,"pgid":7,"start_raw":99,"boot_id":[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3]}},"external":"their id","needs":["later"],"revision":12},"down":{"why":"host_unreachable","note":"open the app","again":9},"status":{"title":"t","activity":"working","directory":"/work","progress":{"done":1,"total":2},"note":"n"},"size":{"size":{"width":80,"height":24,"unit":"cells","cell":[8,16]},"owner":{"id":1,"name":"tui"},"pinned":true,"waiting":[{"id":2,"name":"tui"}]},"lease":{"holder":{"id":1,"name":"tui"},"by":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"},"until":9},"asks":[{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":"confirm","open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"choice":{"options":[{"id":"a","label":"A","note":"n"}],"many":true,"custom":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"anyone","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"text":{"multiline":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"several":{"items":[{"id":"a","title":"A","form":"confirm"}]}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"fields":{"schema":"{}"}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true}]}],"closes":[{"close":"b4hq6dypb4hq6dypb4hq6dypb4","by":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"},"target":{"block":"aeaqcaibaeaqcaibaeaqcaibae"},"asked":5,"until":9,"force":true},{"close":"b4hq6dypb4hq6dypb4hq6dypb4","by":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"},"target":{"tab":"aeaqcaibaeaqcaibaeaqcaibae"},"asked":5,"until":9,"force":true},{"close":"b4hq6dypb4hq6dypb4hq6dypb4","by":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"},"target":{"session":"aeaqcaibaeaqcaibaeaqcaibae"},"asked":5,"until":9,"force":true}],"owed":[{"host":"xo53xo53xo53xo53xo53xo53xm","block":"aeaqcaibaeaqcaibaeaqcaibae","close":"b4hq6dypb4hq6dypb4hq6dypb4","since":5}]}
@@ -337,13 +367,16 @@ SESSION_VIEW
 RESOLVED
   1 00000005
   4 {"blocks":[{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"alias":7,"name":"tests","session":"aeaqcaibaeaqcaibaeaqcaibae","made_by":{"creator":"acme.board","flavor":"wide","from":"acme"}}]}
+  5 01
 FLAVORS
   1 00000006
   4 {"flavors":[{"made_by":{"creator":"acme.board","flavor":"wide","from":"acme"},"other_names":["big"],"title":"Wide","facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"itself","holds_server":false},"default":true}]}
   5 00000010000861636d652e782f316f7061717565
+  6 01
 CREATORS
   1 00000007
   4 {"creators":[{"name":"acme.board","declared":{"name":"acme.board","version":"1.2.0","contract":1,"requires":["later"],"takes_flavors":true,"flavors":[{"name":"wide","other_names":["big"],"title":"Wide","opens":false,"open_need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"options_schema":"{}","options_format":"acme.x/1","outputs":[{"name":"screen","delivery":"stream","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"}},{"name":"events","delivery":"log","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"}},{"name":"tree","delivery":"snapshot","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"display"}}],"input":["acme.stroke/1"],"size":"none","facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"creator","holds_server":false}},{"name":"wide","other_names":["big"],"title":"Wide","opens":false,"open_need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"options_schema":"{}","options_format":"acme.x/1","outputs":[{"name":"screen","delivery":"stream","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"}},{"name":"events","delivery":"log","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"}},{"name":"tree","delivery":"snapshot","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"display"}}],"input":["acme.stroke/1"],"size":"cells","facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"creator","holds_server":false}},{"name":"wide","other_names":["big"],"title":"Wide","opens":false,"open_need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"options_schema":"{}","options_format":"acme.x/1","outputs":[{"name":"screen","delivery":"stream","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"}},{"name":"events","delivery":"log","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"}},{"name":"tree","delivery":"snapshot","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"display"}}],"input":["acme.stroke/1"],"size":"pixels","facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"creator","holds_server":false}}],"methods":[{"name":"wipe","on":"block","effect":"read","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"args_schema":"{}","result_schema":"{}","repeat":"safe","timeout_ms":5000},{"name":"wipe","on":"block","effect":"write","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"args_schema":"{}","result_schema":"{}","repeat":"once","timeout_ms":5000},{"name":"wipe","on":"creator","effect":"dangerous","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"args_schema":"{}","result_schema":"{}","repeat":"once","timeout_ms":5000}],"events":[{"name":"wiped","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"schema":"{}"}]},"down":{"why":"creator_away","note":"open the app","again":9},"blocks":2}]}
+  5 01
 EVENT
   4 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   5 01010101010101010101010101010101
@@ -358,11 +391,18 @@ VIEW_OPENED
   5 61636d652e612f31
   6 0000000000000002
   7 000d61636d652e7374726f6b652f31
+  8 10101010101010101010101010101010
+VIEW_REFUSED
+  2 0000000000000003
+  4 000000000000000b
+  5 {"reason":"tab_locked","why":["n"],"blocks":[{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}],"tabs":["aeaqcaibaeaqcaibaeaqcaibae"],"held_by":{"id":1,"name":"tui"},"again_in_ms":500}
+  6 736f6d656f6e6520656c736520697320747970696e67
 CUT_BEGIN
   2 0000000000000003
   4 00000001
   5 000000000000001e
-  6 00000050000000180100080010
+  6 00000050000000180008001063656c6c73
+  7 61636d652e612f31
 CUT_CHUNK
   2 0000000000000003
   4 00000001
@@ -394,7 +434,8 @@ LOG_GAP
 SNAPSHOT
   2 0000000000000003
   4 0000000000000006
-  5 00000050000000180100080010
+  5 00000050000000180008001063656c6c73
+  7 61636d652e612f31
   6 64617461
 VIEW_DOWN
   2 0000000000000003
@@ -447,7 +488,7 @@ BLOCK_RESIZE
   4 0000000000000004
   5 01010101010101010101010101010101
   6 0000000000000002
-  7 00000050000000180100080010
+  7 00000050000000180008001063656c6c73
 CREDIT
   4 0000000000000004
   7 0000000000010000
@@ -470,7 +511,7 @@ BLOCK_START
   7 77696465
   8 000861636d652e782f316f7061717565
   9 000861636d652e782f316f7061717565
-  10 00000050000000180100080010
+  10 00000050000000180008001063656c6c73
   11 2f776f726b
   12 000861636d652e782f316f7061717565
 BLOCK_READ
@@ -499,7 +540,7 @@ BLOCK_VIEW
   6 0000000000000002
   7 73637265656e
   8 000861636d652e612f31
-  9 00000050000000180100080010
+  9 00000050000000180008001063656c6c73
 BLOCK_ANSWER
   4 0000000000000004
   5 01010101010101010101010101010101

@@ -7,10 +7,10 @@ use bytes::{Bytes, BytesMut};
 use phux_protocol::ids::StreamId;
 use phux_protocol::v2::client::{Input, Resize, ViewUp};
 use phux_protocol::v2::creator::{BlockInput, BlockResize, SnapshotOutput, StreamOutput};
-use phux_protocol::v2::relay::{retag_stream, route};
+use phux_protocol::v2::relay::{Numbers, Passing};
 use phux_protocol::v2::server::{CutChunk, LogRecord, Output, Snapshot, ViewDown};
 use phux_protocol::v2::{
-    Act, BlockKey, CreatorGeneration, Data, FromClient, FromCreator, FromServer, RunId, Size,
+    Act, BlockKey, CreatorGeneration, Data, FromClient, FromCreator, FromServer, Open, RunId, Size,
     SizeUnit, Stamp, ToClient, ToCreator, ToServer,
 };
 use phux_protocol::wire::framing::split_frame;
@@ -63,7 +63,7 @@ fn allocations(body: impl FnOnce()) -> usize {
 const SIZE: Size = Size {
     width: 80,
     height: 24,
-    unit: SizeUnit::Cells,
+    unit: Open::Known(SizeUnit::Cells),
     cell: Some((8, 16)),
 };
 
@@ -182,6 +182,7 @@ fn down(stream: StreamId, bytes: &Data) -> [ToClient; 5] {
             stream,
             version: 1,
             size: Some(SIZE),
+            format: "acme.a/1".into(),
             body: bytes(),
         }
         .into(),
@@ -272,20 +273,39 @@ fn body_of(message: &impl Carries) -> Option<*const u8> {
     message.body().map(|data| data.0.as_ptr())
 }
 
-/// What a hub does to each: find the view, and give it its next number.
+/// What a hub does to each: read it whole, and write it again under the
+/// view's number on the next connection.
 #[test]
 fn a_hub_passes_hot_messages_on_without_allocating() {
-    let next = StreamId::new(9).unwrap();
-    for (_, frame, _) in hot().into_iter().filter(|(_, frame, _)| {
-        let creators = [0x4C, 0x4E, 0xB7, 0xB8];
-        !creators.contains(&frame[4])
-    }) {
-        let mut there = frame.to_vec();
+    let next = Numbers {
+        request_id: None,
+        stream: StreamId::new(9),
+    };
+    let mut out = BytesMut::with_capacity(64 * 1024);
+    let mut passed = 0;
+    for (up, frame, _) in hot() {
+        let take = |frame: &Bytes| {
+            if up {
+                Passing::from_client(frame)
+            } else {
+                Passing::from_server(frame)
+            }
+        };
+        if take(&frame).is_err() {
+            continue;
+        }
         let count = allocations(|| {
-            assert!(route(&frame).unwrap().stream.is_some());
-            retag_stream(&mut there, next).unwrap();
+            for _ in 0..64 {
+                out.clear();
+                take(&frame).unwrap().pass(next, None, &mut out).unwrap();
+            }
         });
         assert_eq!(count, 0, "type {:#04x}", frame[4]);
-        assert_eq!(route(&there.into()).unwrap().stream, Some(next));
+        let there = take(&out.split().freeze()).unwrap();
+        assert_eq!(there.numbers(), next);
+        out.reserve(64 * 1024);
+        passed += 1;
     }
+    // Every one but the four between a creator and its own server.
+    assert_eq!(passed, 8);
 }

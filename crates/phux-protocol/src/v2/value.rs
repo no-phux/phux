@@ -4,12 +4,14 @@ use std::fmt;
 use std::marker::PhantomData;
 
 use bytes::{Bytes, BytesMut};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
 use super::fault::Fault;
 use super::json::{self, Record};
 use super::keys::{
-    BlockKey, BlockRef, CreatorGeneration, HostKey, InstanceId, OperationId, RunId, SessionKey,
-    Stamp, TabKey,
+    BlockKey, BlockRef, CreatorGeneration, HostKey, InstanceId, LogId, OperationId, RunId,
+    SessionKey, Stamp, TabKey,
 };
 use super::names::{AskId, CreatorName, ExternalId, FlavorName};
 use crate::caps::CompressionSet;
@@ -58,7 +60,7 @@ pub const TYPES: &[(&str, &str)] = &[
     ),
     (
         "size",
-        "u32 width, u32 height, u8 unit (1 cells, 2 pixels), u16 cell width, u16 cell height (0 when not known)",
+        "u32 width, u32 height, u16 cell width, u16 cell height (both 0 when not known), then the unit: `none`, `cells`, `pixels` or another word",
     ),
 ];
 
@@ -98,7 +100,7 @@ impl<'a> Span<'a> {
         bytes.map_err(|_| self.damaged(format!("{} bytes, not {N}", self.bytes.len())))
     }
 
-    fn text(self) -> Result<&'a str, Fault> {
+    pub(super) fn text(self) -> Result<&'a str, Fault> {
         std::str::from_utf8(self.bytes).map_err(|e| self.damaged(e.to_string()))
     }
 
@@ -114,7 +116,7 @@ impl<'a> Span<'a> {
         })
     }
 
-    fn cut_exact<const N: usize>(&mut self) -> Result<[u8; N], Fault> {
+    pub(super) fn cut_exact<const N: usize>(&mut self) -> Result<[u8; N], Fault> {
         self.cut(N)?.exact()
     }
 
@@ -207,33 +209,56 @@ macro_rules! keys {
         }
     )*};
 }
-keys! { HostKey SessionKey TabKey BlockKey OperationId InstanceId }
+keys! { HostKey SessionKey TabKey BlockKey OperationId InstanceId LogId }
 
-/// 16 bytes the server issued, such as a typed-input token.
-impl Value for [u8; 16] {
+impl Value for TypedToken {
     const TYPE: &'static str = "key";
 
     fn put(&self, id: u32, out: &mut BytesMut) -> Result<(), Fault> {
-        field(id, self, out);
+        field(id, &self.0, out);
         Ok(())
     }
 
     fn take(span: Span<'_>) -> Result<Self, Fault> {
-        span.exact()
+        span.exact().map(Self)
     }
 }
 
-/// The secret of an issued identity. Never printed.
+/// A secret the server issued. Never printed.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct CallerToken(pub [u8; 32]);
+pub struct Secret(pub [u8; 32]);
 
-impl fmt::Debug for CallerToken {
+impl fmt::Debug for Secret {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("CallerToken(..)")
+        f.write_str("Secret(..)")
     }
 }
 
-impl Value for CallerToken {
+/// Names one connection's typing, and lets another go on with it. Never
+/// printed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct TypedToken(pub [u8; 16]);
+
+impl fmt::Debug for TypedToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("TypedToken(..)")
+    }
+}
+
+/// A record whose content is never printed, and never repeated in an error:
+/// it may be a password someone typed.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+#[schemars(transparent)]
+pub struct Private<T>(pub T);
+
+impl<T: Record> fmt::Debug for Private<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Private({})", T::NAME)
+    }
+}
+
+impl Value for Secret {
     const TYPE: &'static str = "secret";
 
     fn put(&self, id: u32, out: &mut BytesMut) -> Result<(), Fault> {

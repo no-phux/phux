@@ -49,16 +49,29 @@ impl Fault {
     pub(super) fn damaged(what: &'static str, why: impl Into<String>) -> Self {
         Self::Damaged {
             what,
-            why: why.into(),
+            why: short(why.into()),
         }
     }
 
     pub(super) fn unknown(what: &'static str, value: impl std::fmt::Display) -> Self {
         Self::Unknown {
             what,
-            value: value.to_string(),
+            value: short(value.to_string()),
         }
     }
+}
+
+/// Most bytes an error says about what was sent. The sender chose them, and
+/// they go into logs and answers.
+const MAX_SAID: usize = 200;
+
+fn short(mut text: String) -> String {
+    if text.len() > MAX_SAID {
+        let end = (0..=MAX_SAID).rev().find(|at| text.is_char_boundary(*at));
+        text.truncate(end.unwrap_or(0));
+        text.push_str("...");
+    }
+    text
 }
 
 /// A message that could not be read, and the request to answer about it.

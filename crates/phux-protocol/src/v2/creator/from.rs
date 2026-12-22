@@ -1,12 +1,14 @@
 //! What a creator sends.
 
-use super::{Announce, Claim, CutWhy, Failure, InputVerdict, StartSummary, Withdrawn};
+use super::{Announce, Claim, CutWhy, InputVerdict, StartSummary, Withdrawn};
 use crate::v2::ask::{Ask, Verdict};
 use crate::v2::declaration::Declaration;
 use crate::v2::keys::{BlockKey, BlockRef, CreatorGeneration, OperationId, RunId, Stamp};
 use crate::v2::message::messages;
 use crate::v2::names::AskId;
+use crate::v2::open::{Kept, Open};
 use crate::v2::run::{Outcome, ProcIdentity};
+use crate::v2::server::Failure;
 use crate::v2::status::{Size, Status};
 use crate::v2::value::{Data, Opaque, Text, Written};
 
@@ -35,7 +37,7 @@ messages! {
             /// Its run.
             run: RunId = 6,
             /// The run's process, when there is one.
-            proc: Option<Box<ProcIdentity>> = 7,
+            proc: Option<Box<Kept<ProcIdentity>>> = 7,
         }
         /// It has named everything it still has. A run it left out is lost.
         ListDone = 0x44 "LIST_DONE" {
@@ -51,7 +53,7 @@ messages! {
             /// Its run.
             run: RunId = 6,
             /// The run's process, when there is one.
-            proc: Option<Box<ProcIdentity>> = 7,
+            proc: Option<Box<Kept<ProcIdentity>>> = 7,
         }
         /// A block it was asked to start never did.
         StartFailed = 0x46 "BLOCK_FAILED" {
@@ -86,7 +88,7 @@ messages! {
             /// Its run.
             run: RunId = 6,
             /// Why.
-            why: Box<Withdrawn> = 7,
+            why: Box<Open<Withdrawn>> = 7,
         }
         /// It ties a block to others anew, as when a conversation goes on in
         /// another terminal. Both links are replaced; one left out is
@@ -208,7 +210,7 @@ messages! {
             withheld: Option<bool> = 11,
             /// Who wrote it, when that is not the block itself. Leave it out
             /// of what an agent streams.
-            by: Option<Box<Claim>> = 12,
+            by: Option<Box<Kept<Claim>>> = 12,
             /// The record.
             body: Data = 13,
         }
@@ -238,7 +240,7 @@ messages! {
             /// Its run.
             run: RunId = 6,
             /// Its whole status.
-            status: Box<Status> = 7,
+            status: Box<Kept<Status>> = 7,
         }
         /// An event of the creator's own.
         Reported = 0x32 "BLOCK_EVENT" {
@@ -323,7 +325,7 @@ messages! {
             /// Its run.
             run: RunId = 6,
             /// How.
-            outcome: Box<Outcome> = 7,
+            outcome: Box<Open<Outcome>> = 7,
         }
         /// It lost hold of a run, which may still be going.
         Lost = 0x3C "BLOCK_LOST" {

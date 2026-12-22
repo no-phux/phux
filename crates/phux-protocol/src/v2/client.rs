@@ -5,14 +5,14 @@ use serde::{Deserialize, Serialize};
 
 use super::ask::Reply;
 use super::event::{DataAt, Subscription};
-use super::keys::{BlockKey, BlockRef, HostKey, OperationId, RunId, SessionKey, TabKey};
+use super::keys::{BlockKey, BlockRef, HostKey, LogId, OperationId, RunId, SessionKey, TabKey};
 use super::message::messages;
 use super::names::{AskId, CreatorName, ExternalId};
-use super::open::Open;
+use super::open::{Kept, Open};
 use super::party::Attribution;
 use super::request::Op;
 use super::status::Size;
-use super::value::{CallerToken, Data, Opaque, open_byte};
+use super::value::{Data, Opaque, Private, Secret, TypedToken, open_byte};
 use crate::caps::CompressionSet;
 use crate::ids::StreamId;
 
@@ -23,7 +23,7 @@ messages! {
     /// a connection that speaks for one caller means that one, and any other
     /// means nobody. A field named `asked_by` is taken only from a linked
     /// host, and says on whose behalf. It is shown and never grants
-    /// anything.
+    /// anything. A hub always takes it off and writes its own.
     pub enum FromClient {
         /// The first message. Fields 1 to 5 keep their 1.x bytes forever, so
         /// that a 1.x server can say why it refuses.
@@ -48,7 +48,7 @@ messages! {
             /// The device it runs on, as in 1.x.
             platform: Option<String> = 12,
             /// The dropped connection whose typing it continues, as in 1.x.
-            typed_resume: Option<[u8; 16]> = 16,
+            typed_resume: Option<TypedToken> = 16,
             /// Whether the connection speaks for several callers. A request
             /// that names none then has none.
             shared: Option<bool> = 17,
@@ -80,28 +80,40 @@ messages! {
             /// only their digests.
             options: Option<Vec<Opaque>> = 6,
             /// Who asked another host for it.
-            asked_by: Option<Box<Attribution>> = 7,
+            asked_by: Option<Box<Kept<Attribution>>> = 15,
         }
         /// Asks what an earlier request did.
         ReceiptRead = 0x58 "RECEIPT_READ" => "APPLIED" {
             /// Echoed in the answer.
             request_id: u32 = 1,
+            /// Which attached caller asks.
+            caller: Option<u32> = 3,
             /// The request.
             operation: OperationId = 4,
+            /// Who asked another host for it.
+            asked_by: Option<Box<Kept<Attribution>>> = 15,
         }
         /// Reads the host.
         HostRead = 0x59 "HOST_READ" => "HOST_VIEW" {
             /// Echoed in the answer.
             request_id: u32 = 1,
+            /// Which attached caller asks.
+            caller: Option<u32> = 3,
+            /// Who asked another host for it.
+            asked_by: Option<Box<Kept<Attribution>>> = 15,
         }
         /// Reads one session, whole.
         SessionRead = 0x5A "SESSION_READ" => "SESSION_VIEW" {
             /// Echoed in the answer.
             request_id: u32 = 1,
+            /// Which attached caller asks.
+            caller: Option<u32> = 3,
             /// The session.
             session: SessionKey = 4,
             /// The linked host it is on. Absent: this one.
             host: Option<HostKey> = 5,
+            /// Who asked another host for it.
+            asked_by: Option<Box<Kept<Attribution>>> = 15,
         }
         /// Asks which blocks some words mean: `self`, `right`, `parent`,
         /// `@7`, `^3f9a2c`, `%tests`, `studio/%tests`.
@@ -115,29 +127,43 @@ messages! {
             /// The block that `right` and the like start from. Absent: the
             /// caller's own.
             of: Option<BlockRef> = 5,
+            /// Who asked another host for it.
+            asked_by: Option<Box<Kept<Attribution>>> = 15,
         }
         /// Asks what a flavor name means on the host that will run it.
         FlavorsRead = 0x5C "FLAVORS_READ" => "FLAVORS" {
             /// Echoed in the answer.
             request_id: u32 = 1,
+            /// Which attached caller asks.
+            caller: Option<u32> = 3,
             /// The name, or `plugin/name`. Absent: every flavor.
             name: Option<String> = 4,
             /// Only this creator's.
             creator: Option<CreatorName> = 5,
             /// The linked host that will run it. Absent: this one.
             host: Option<HostKey> = 6,
+            /// Who asked another host for it.
+            asked_by: Option<Box<Kept<Attribution>>> = 15,
         }
         /// Reads what can make blocks.
         CreatorsRead = 0x5D "CREATORS_READ" => "CREATORS" {
             /// Echoed in the answer.
             request_id: u32 = 1,
+            /// Which attached caller asks.
+            caller: Option<u32> = 3,
+            /// Who asked another host for it.
+            asked_by: Option<Box<Kept<Attribution>>> = 15,
         }
         /// Says what to send `EVENT`s about.
         Subscribe = 0x5E "SUBSCRIBE" => "DONE" {
             /// Echoed in the answer.
             request_id: u32 = 1,
+            /// Which attached caller asks.
+            caller: Option<u32> = 3,
             /// Everything wanted.
             to: Box<Subscription> = 4,
+            /// Who asked another host for it.
+            asked_by: Option<Box<Kept<Attribution>>> = 15,
         }
 
         /// Watches one output of a block. With `quic_streams` it may be the
@@ -146,6 +172,8 @@ messages! {
         ViewOpen = 0x5F "VIEW_OPEN" => "VIEW_OPENED" {
             /// Echoed in the answer.
             request_id: u32 = 1,
+            /// Which attached caller asks.
+            caller: Option<u32> = 3,
             /// The block.
             block: BlockRef = 4,
             /// The output's declared name.
@@ -155,6 +183,9 @@ messages! {
             formats: Vec<String> = 6,
             /// How large it is drawn here.
             size: Option<Size> = 7,
+            /// For a log: which one it has records of. When the block has
+            /// another now, the view starts at the first record held.
+            after_log: Option<LogId> = 11,
             /// For a log: the run of the last record it has.
             after_run: Option<RunId> = 8,
             /// For a log: the number of the last record it has.
@@ -162,6 +193,8 @@ messages! {
             /// Whether it only looks. It then never owns the size and can't
             /// type.
             only_looks: Option<bool> = 10,
+            /// Who asked another host for it.
+            asked_by: Option<Box<Kept<Attribution>>> = 15,
         }
         /// Stops watching.
         ViewClose = 0x60 "VIEW_CLOSE" => "VIEW_END" {
@@ -172,7 +205,8 @@ messages! {
         Input = 0x61 "INPUT" {
             /// The view.
             stream: StreamId = 2,
-            /// Rises by one with each `INPUT` on the connection.
+            /// Rises by one with each `INPUT` on the connection. What refuses
+            /// one names it.
             seq: u64 = 4,
             /// What kind of input it is.
             act: Act = 5,
@@ -215,16 +249,20 @@ messages! {
             /// Only if nobody typed there for this long.
             quiet_ms: Option<u32> = 8,
             /// Who asked another host for it.
-            asked_by: Option<Box<Attribution>> = 9,
+            asked_by: Option<Box<Kept<Attribution>>> = 15,
         }
         /// Changes who sizes a block.
         SizeClaim = 0x65 "SIZE_CLAIM" => "DONE" {
             /// Echoed in the answer.
             request_id: u32 = 1,
+            /// Which attached caller asks.
+            caller: Option<u32> = 3,
             /// The block.
             block: BlockRef = 4,
             /// What to do.
             claim: Hold = 5,
+            /// Who asked another host for it.
+            asked_by: Option<Box<Kept<Attribution>>> = 15,
         }
         /// Asks to be the only one who may type into a block, or stops
         /// being.
@@ -239,6 +277,8 @@ messages! {
             claim: Hold = 5,
             /// For how long.
             for_ms: Option<u32> = 6,
+            /// Who asked another host for it.
+            asked_by: Option<Box<Kept<Attribution>>> = 15,
         }
         /// Says what this client shows, so others can read it. What is left
         /// out is not known.
@@ -262,6 +302,8 @@ messages! {
             client: u32 = 4,
             /// The block.
             block: BlockRef = 5,
+            /// Who asked another host for it.
+            asked_by: Option<Box<Kept<Attribution>>> = 15,
         }
 
         /// Runs a method that only reads. A method declared to do more is
@@ -278,7 +320,7 @@ messages! {
             /// Its arguments.
             args: Opaque = 6,
             /// Who asked another host for it.
-            asked_by: Option<Box<Attribution>> = 7,
+            asked_by: Option<Box<Kept<Attribution>>> = 15,
         }
         /// Runs a method that may change something. It is checked, approved
         /// and logged by the method's name before its arguments go anywhere.
@@ -293,14 +335,14 @@ messages! {
             method: String = 5,
             /// Its arguments.
             args: Opaque = 6,
-            /// Who asked another host for it.
-            asked_by: Option<Box<Attribution>> = 7,
             /// Names the request.
             operation: OperationId = 8,
             /// Whether a dangerous one is really meant.
             confirm: Option<bool> = 9,
             /// How long the caller waits.
             within_ms: Option<u32> = 10,
+            /// Who asked another host for it.
+            asked_by: Option<Box<Kept<Attribution>>> = 15,
         }
         /// Answers a block's question.
         AskAnswer = 0x6B "ASK_ANSWER" => "ANSWERED" {
@@ -317,9 +359,9 @@ messages! {
             /// Names the answer.
             operation: OperationId = 7,
             /// The answer.
-            reply: Box<Open<Reply>> = 8,
+            reply: Box<Private<Open<Reply>>> = 8,
             /// Who asked another host for it.
-            asked_by: Option<Box<Attribution>> = 9,
+            asked_by: Option<Box<Kept<Attribution>>> = 15,
         }
 
         /// Attaches an identity the server issued to this connection.
@@ -327,7 +369,9 @@ messages! {
             /// Echoed in the answer.
             request_id: u32 = 1,
             /// The identity's secret.
-            token: CallerToken = 4,
+            token: Secret = 4,
+            /// Who asked another host for it.
+            asked_by: Option<Box<Kept<Attribution>>> = 15,
         }
         /// Takes an identity off this connection. The identity stays good.
         CallerDetach = 0x6D "CALLER_DETACH" => "DONE" {
@@ -335,6 +379,8 @@ messages! {
             request_id: u32 = 1,
             /// The caller.
             caller: u32 = 3,
+            /// Who asked another host for it.
+            asked_by: Option<Box<Kept<Attribution>>> = 15,
         }
         /// Gives an agent a block and an identity. The same conversation
         /// gets the same block.
@@ -354,18 +400,24 @@ messages! {
             runs_in: Option<BlockRef> = 8,
             /// The block it ends with.
             bound_to: Option<BlockKey> = 9,
+            /// Who asked another host for it.
+            asked_by: Option<Box<Kept<Attribution>>> = 15,
         }
 
         /// Reads values kept for plugins.
         DataRead = 0x6F "DATA_READ" => "DATA" {
             /// Echoed in each answer.
             request_id: u32 = 1,
+            /// Which attached caller asks.
+            caller: Option<u32> = 3,
             /// What they belong to.
             at: Box<DataAt> = 4,
             /// The key, or the start of several.
             key: String = 5,
             /// Whether `key` is only the start.
             prefix: Option<bool> = 6,
+            /// Who asked another host for it.
+            asked_by: Option<Box<Kept<Attribution>>> = 15,
         }
         /// Keeps a value for a plugin, or removes it. No key means anything
         /// to the server.
@@ -383,6 +435,8 @@ messages! {
             /// Only if this is its revision now; 0 is for one that is not
             /// there.
             expected: Option<u64> = 7,
+            /// Who asked another host for it.
+            asked_by: Option<Box<Kept<Attribution>>> = 15,
         }
     }
 }
@@ -406,10 +460,15 @@ open_byte! {
 }
 
 impl Act {
-    /// Whether it counts as typing for resuming after a dropped link.
+    /// Whether it counts as typing: for resuming after a dropped link, for
+    /// knowing that someone types, and for who sizes the block.
+    ///
+    /// One this build does not know does. Otherwise a client could hide
+    /// typing behind a word of its own, and what it typed would be lost or
+    /// typed twice after a dropped link.
     #[must_use]
     pub const fn is_typing(self) -> bool {
-        matches!(self, Self::Typed | Self::Pasted)
+        matches!(self, Self::Typed | Self::Pasted | Self::Other(_))
     }
 }
 

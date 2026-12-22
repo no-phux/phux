@@ -2,11 +2,12 @@
 
 use super::ask::Verdict;
 use super::event::Event;
-use super::keys::{BlockRef, HostKey, InstanceId, RunId, SessionKey, Stamp};
+use super::keys::{BlockRef, HostKey, InstanceId, LogId, RunId, SessionKey, Stamp};
 use super::message::messages;
+use super::open::Kept;
 use super::party::Attribution;
 use super::status::Size;
-use super::value::{CallerToken, Data, Opaque, Text, open_byte};
+use super::value::{Data, Opaque, Secret, Text, TypedToken, open_byte};
 use super::view::{Applied, CreatorList, FlavorList, HostView, Matches, Refusal, SessionView};
 use crate::caps::CompressionSet;
 use crate::ids::StreamId;
@@ -30,7 +31,7 @@ messages! {
             /// The compression in use, as a set of one. Absent: none.
             compression: Option<CompressionSet> = 9,
             /// Names this connection's typing, for `HELLO.typed_resume`.
-            typed_stream: Option<[u8; 16]> = 10,
+            typed_stream: Option<TypedToken> = 10,
             /// How many typed `INPUT`s the resumed connection delivered.
             /// Absent: not known, and nothing may be typed again.
             typed_resumed: Option<u64> = 11,
@@ -40,7 +41,7 @@ messages! {
             client: u32 = 13,
             /// Who the server knows the caller to be. Absent: nobody it can
             /// confirm.
-            you: Option<Box<Attribution>> = 14,
+            you: Option<Box<Kept<Attribution>>> = 14,
             /// Names of optional things that are on.
             features: Option<Vec<String>> = 15,
             /// The server program's version, to show.
@@ -62,6 +63,15 @@ messages! {
             message: String = 3,
             /// What to tell a program.
             refusal: Option<Box<Refusal>> = 4,
+            /// What that promises about what was asked. Absent, nothing is
+            /// promised: do not ask again for what must not happen twice.
+            outcome: Option<Failure> = 5,
+        }
+        /// The server does not know a message that named no request. The
+        /// connection goes on.
+        NotKnown = 0xEC "UNSUPPORTED" {
+            /// The message's type byte.
+            byte: u8 = 4,
         }
         /// The server ends the connection. Same bytes as 1.x.
         Detached = 0x82 "DETACHED" {
@@ -87,8 +97,10 @@ messages! {
         HostViewed = 0xD7 "HOST_VIEW" {
             /// The request.
             request_id: u32 = 1,
-            /// The host.
+            /// The host, or a part of it.
             view: Box<HostView> = 4,
+            /// Whether another part follows.
+            more: Option<bool> = 5,
         }
         /// A session.
         SessionViewed = 0xD8 "SESSION_VIEW" {
@@ -105,6 +117,9 @@ messages! {
             request_id: u32 = 1,
             /// Every block they could mean.
             matches: Box<Matches> = 4,
+            /// Whether another part follows. More than one block in all of
+            /// them, and nothing is guessed.
+            more: Option<bool> = 5,
         }
         /// What a flavor name means.
         Flavors = 0xDA "FLAVORS" {
@@ -114,6 +129,8 @@ messages! {
             matches: Box<FlavorList> = 4,
             /// The options of each, in the same order.
             options: Vec<Opaque> = 5,
+            /// Whether another part follows.
+            more: Option<bool> = 6,
         }
         /// What can make blocks.
         Creators = 0xDB "CREATORS" {
@@ -121,6 +138,8 @@ messages! {
             request_id: u32 = 1,
             /// They.
             list: Box<CreatorList> = 4,
+            /// Whether another part follows.
+            more: Option<bool> = 5,
         }
         /// Something changed. A gap in `view` or `live` means one was
         /// missed: read again.
@@ -147,13 +166,30 @@ messages! {
             stream: StreamId = 2,
             /// How the output comes.
             delivery: DeliveryKind = 4,
-            /// The format it comes in.
+            /// The format it comes in at first. `CUT_BEGIN` and `SNAPSHOT`
+            /// each name their own.
             format: String = 5,
             /// The run that is shown.
             run: RunId = 6,
             /// The formats `INPUT` may be in, by position. Empty: it can't
             /// be typed into from here.
             input: Vec<String> = 7,
+            /// Which log it is, for `VIEW_OPEN.after_log`. A position in one
+            /// means nothing in another.
+            log: Option<LogId> = 8,
+        }
+        /// Something sent on a view was refused, and did nothing. The view
+        /// goes on.
+        ViewRefused = 0xED "VIEW_REFUSED" {
+            /// The view.
+            stream: StreamId = 2,
+            /// The `INPUT` it is about, by its number. Absent: it is not
+            /// about one.
+            input: Option<u64> = 4,
+            /// What to tell a program, such as who holds the input.
+            refusal: Box<Refusal> = 5,
+            /// What to tell a person.
+            message: String = 6,
         }
         /// A starting picture begins. What was shown before stays until it
         /// is complete.
@@ -166,6 +202,8 @@ messages! {
             after: u64 = 5,
             /// The size it is for.
             size: Option<Size> = 6,
+            /// The format it, and the output after it, is in.
+            format: Text = 7,
         }
         /// Part of a starting picture.
         CutChunk = 0xDF "CUT_CHUNK" {
@@ -214,7 +252,7 @@ messages! {
             source_seq: Option<u64> = 9,
             /// Who wrote it, when that is not the block itself. Never set on
             /// what an agent streams.
-            by: Option<Box<Attribution>> = 10,
+            by: Option<Box<Kept<Attribution>>> = 10,
             /// The record.
             body: Data = 11,
         }
@@ -237,6 +275,8 @@ messages! {
             version: u64 = 4,
             /// How large it is.
             size: Option<Size> = 5,
+            /// The format it is in.
+            format: Text = 7,
             /// The value.
             body: Data = 6,
         }
@@ -282,7 +322,7 @@ messages! {
             /// Its number on this connection.
             caller: u32 = 3,
             /// Who it is.
-            you: Box<Attribution> = 4,
+            you: Box<Kept<Attribution>> = 4,
         }
         /// An agent has a block and an identity.
         AgentRegistered = 0xEA "AGENT_REGISTERED" {
@@ -293,7 +333,7 @@ messages! {
             /// Its block.
             block: BlockRef = 4,
             /// Its secret. The server keeps only a hash.
-            token: CallerToken = 5,
+            token: Secret = 5,
         }
         /// One value kept for a plugin.
         DataValue = 0xEB "DATA" {
@@ -308,6 +348,20 @@ messages! {
             /// Whether another follows.
             more: Option<bool> = 7,
         }
+    }
+}
+
+open_byte! {
+    /// What a failed request promises.
+    pub enum Failure {
+        /// It was not tried. Nothing happened.
+        Refused = 1,
+        /// It was tried and did not work.
+        Failed = 2,
+        /// Nobody knows whether it happened.
+        Unknown = 3,
+        /// Nothing the viewer can draw is something the creator can send.
+        NoFormat = 4,
     }
 }
 

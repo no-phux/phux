@@ -3,7 +3,8 @@
 use bytes::{Bytes, BytesMut};
 use phux_protocol::v2::client::Apply;
 use phux_protocol::v2::{
-    Data, Fault, FromServer, MAX_LAYOUT_DEPTH, MAX_NESTING, Opaque, SessionView, ToServer, compress,
+    Act, Data, Fault, FromServer, MAX_LAYOUT_DEPTH, MAX_NESTING, Opaque, SessionView, ToServer,
+    compress,
 };
 use phux_wire_fixtures::v2::{Sample, messages, record, sample};
 use serde_json::{Value, json};
@@ -78,7 +79,7 @@ fn a_record_from_a_peer_is_bounded_like_a_stored_row() {
     assert!(FromServer::decode(&view_frame(&nested(MAX_NESTING - 1))).is_ok());
     let deep = fault(&nested(MAX_NESTING));
     assert!(deep.to_string().contains("nests past"), "{deep}");
-    let much_deeper = fault(&nested(2_000_000));
+    let much_deeper = fault(&nested(500_000));
     assert!(much_deeper.to_string().contains("nests past"));
     for twice in ["\"view\":1", "\"later\":{\"a\":[{\"b\":1,\"b\":2}]}"] {
         let twice = fault(&view(twice));
@@ -181,13 +182,126 @@ fn a_compressed_message_is_the_same_message() {
     }
 }
 
-/// What someone typed, and what a creator keeps, is not in a log.
+/// What someone typed, what a creator keeps and what proves who someone is:
+/// not in a log.
 #[test]
 fn printing_a_message_never_shows_what_it_carries() {
     for message in messages() {
         let shown = format!("{message:?}");
-        for secret in ["b\"data\"", "b\"opaque\"", "9, 9, 9"] {
-            assert!(!shown.contains(secret), "{shown}");
+        // The bytes and tokens in the samples, and the answers in them.
+        for secret in [
+            "b\"data\"",
+            "b\"opaque\"",
+            "9, 9, 9",
+            "7, 7, 7",
+            "8, 8, 8",
+            "chosen",
+            "Confirm(",
+        ] {
+            assert!(!shown.contains(secret), "{secret}: {shown}");
         }
+    }
+}
+
+fn with_field(name: &str, id: u32, value: &str) -> (Sample, Bytes) {
+    let message = messages().into_iter().find(|m| m.name() == name).unwrap();
+    let mut all = fields(&message.frame());
+    all.iter_mut().find(|(field, _)| *field == id).unwrap().1 = value.as_bytes().to_vec();
+    let frame = build(message.spec().byte, &all);
+    (message, frame)
+}
+
+/// An error goes into logs, and back to whoever sent the message.
+#[test]
+fn an_error_never_repeats_what_was_typed() {
+    let answers = [
+        r#"{"confirm":"hunter2"}"#,
+        r#"{"choice":"hunter2"}"#,
+        r#"{"choice":{"chosen":"hunter2"}}"#,
+        r#"{"several":{"a":{"confirm":"hunter2"}}}"#,
+        r#"{"text":["hunter2"]}"#,
+        r#"{"choice":{"hunter2":1,"hunter2":1}}"#,
+        r#"["hunter2"]"#,
+        r#""hunter2, expected hunter2"#,
+    ];
+    for answer in answers {
+        let (message, frame) = with_field("ASK_ANSWER", 8, answer);
+        let error = message.try_read_like(&frame).unwrap_err();
+        for shown in [error.to_string(), format!("{error:?}")] {
+            assert!(!shown.contains("hunter2"), "{answer}: {shown}");
+        }
+    }
+    // Elsewhere the error says what was expected, and still no value.
+    let (message, frame) = with_field("BLOCK_STATUS", 7, r#"{"title":7,"note":"hunter2"}"#);
+    let error = message.try_read_like(&frame).unwrap_err().to_string();
+    assert!(error.contains("expected a string"), "{error}");
+    let status = r#"{"title":"hunter2","progress":"hunter2, expected hunter2"}"#;
+    let (message, frame) = with_field("BLOCK_STATUS", 7, status);
+    let error = message.try_read_like(&frame).unwrap_err().to_string();
+    assert!(!error.contains("hunter2"), "{error}");
+}
+
+/// Whoever sent the message chose how long its words are.
+#[test]
+fn an_error_is_short_whatever_was_sent() {
+    let long = "x".repeat(3000);
+    let sent = [
+        with_field("BLOCK_CALL", 4, &format!("\"{long}\"")),
+        with_field("BLOCK_CALL", 4, &format!("{{\"block\":{{\"{long}\":1}}}}")),
+        with_field("ASK_ANSWER", 5, &long),
+        with_field("FLAVORS_READ", 5, &long),
+        with_field("BLOCK_RESIZE", 7, &long),
+    ];
+    for (message, frame) in sent {
+        let error = message.try_read_like(&frame).unwrap_err().to_string();
+        assert!(error.len() < 400, "{} bytes: {}", error.len(), &error[..80]);
+    }
+}
+
+/// `HELLO` starts with a name where every other message has its request.
+#[test]
+fn a_damaged_greeting_names_no_request() {
+    let frame = build(0x01, &[(1, b"rune".to_vec()), (2, vec![2])]);
+    assert_eq!(ToServer::decode(&frame).unwrap_err().request_id, None);
+}
+
+#[test]
+fn a_question_only_opens_a_web_page() {
+    let ask = record("Ask").swap_remove(0);
+    for (link, good) in [
+        ("https://acme.example/q", true),
+        ("http://acme.example", true),
+        ("javascript:alert(1)", false),
+        ("file:///etc/passwd", false),
+        ("https://", false),
+        ("https:///etc", false),
+        ("https://a b", false),
+        ("HTTPS://acme.example", false),
+    ] {
+        let mut ask = ask.clone();
+        ask["open_in"] = json!(link);
+        let (message, frame) = with_field("BLOCK_ASK", 7, &ask.to_string());
+        assert_eq!(message.try_read_like(&frame).is_ok(), good, "{link}");
+    }
+}
+
+/// A client can't hide typing behind a word of its own.
+#[test]
+fn an_unknown_kind_of_input_counts_as_typing() {
+    let typing = [Act::Typed, Act::Pasted, Act::Other(9), Act::Other(255)];
+    assert!(typing.into_iter().all(Act::is_typing));
+    let quiet = [Act::Pointer, Act::Focus, Act::Program];
+    assert!(!quiet.into_iter().any(Act::is_typing));
+}
+
+/// One block measured in something new does not hide the others.
+#[test]
+fn an_unknown_unit_is_passed_on() {
+    let numbers = "\0\0\0\x07\0\0\0\x07\0\0\0\0";
+    let (message, frame) = with_field("RESIZE", 4, &format!("{numbers}furlongs"));
+    assert_eq!(message.try_read_like(&frame).unwrap().frame(), frame);
+    for unit in ["", &"x".repeat(33)] {
+        let (message, frame) = with_field("RESIZE", 4, &format!("{numbers}{unit}"));
+        assert!(message.try_read_like(&frame).is_err());
     }
 }

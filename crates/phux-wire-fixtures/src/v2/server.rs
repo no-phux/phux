@@ -4,14 +4,16 @@ use phux_protocol::caps::CompressionSet;
 use phux_protocol::v2::server::{
     AgentRegistered, Answered, AppliedOk, BlockResult, CallerAttached, Creators, CutBegin,
     CutChunk, CutReady, DataValue, Detached, Done, EventSent, Failed, Flavors, HelloOk, HostViewed,
-    LogGap, LogRecord, Output, Pong, Resolved, SessionViewed, Snapshot, ViewDown, ViewEnd,
-    ViewOpened,
+    LogGap, LogRecord, NotKnown, Output, Pong, Resolved, SessionViewed, Snapshot, ViewDown,
+    ViewEnd, ViewOpened, ViewRefused,
 };
-use phux_protocol::v2::{CallerToken, DeliveryKind, EndWhy, RunId, Stamp, ToClient, Verdict};
+use phux_protocol::v2::{
+    DeliveryKind, EndWhy, Failure, RunId, Secret, Stamp, ToClient, TypedToken, Verdict,
+};
 use phux_protocol::wire::frame::ErrorCode;
 
 use super::blocks::SERVER;
-use super::client::{SIZE, data, opaque, stream};
+use super::client::{LOG, SIZE, data, opaque, stream};
 use super::{HOST, here, sample, session};
 
 pub(super) fn messages() -> Vec<ToClient> {
@@ -30,7 +32,7 @@ fn answers() -> Vec<ToClient> {
             server: SERVER,
             max_chunk_bytes: 65536,
             compression: Some(CompressionSet::all()),
-            typed_stream: Some([8; 16]),
+            typed_stream: Some(TypedToken([8; 16])),
             typed_resumed: Some(12),
             host: HOST,
             client: 4,
@@ -45,8 +47,10 @@ fn answers() -> Vec<ToClient> {
             code: ErrorCode::PreconditionFailed,
             message: "the tab is locked".to_owned(),
             refusal: Some(sample("Refusal", 0)),
+            outcome: Some(Failure::Refused),
         }
         .into(),
+        NotKnown { byte: 0x71 }.into(),
         Detached {
             reason: Some(1),
             message: Some("bye".to_owned()),
@@ -61,6 +65,7 @@ fn answers() -> Vec<ToClient> {
         HostViewed {
             request_id: 3,
             view: sample("HostView", 0),
+            more: Some(true),
         }
         .into(),
         SessionViewed {
@@ -72,17 +77,20 @@ fn answers() -> Vec<ToClient> {
         Resolved {
             request_id: 5,
             matches: sample("Matches", 0),
+            more: Some(true),
         }
         .into(),
         Flavors {
             request_id: 6,
             matches: sample("FlavorList", 0),
             options: vec![opaque()],
+            more: Some(true),
         }
         .into(),
         Creators {
             request_id: 7,
             list: sample("CreatorList", 0),
+            more: Some(true),
         }
         .into(),
         EventSent {
@@ -90,7 +98,7 @@ fn answers() -> Vec<ToClient> {
             session: Some(session(1)),
             view: Some(41),
             live: Some(10),
-            event: sample("Event", 17),
+            event: sample("Event", 19),
             body: Some(opaque()),
         }
         .into(),
@@ -107,6 +115,14 @@ fn views() -> Vec<ToClient> {
             format: "acme.a/1".to_owned(),
             run: RunId(2),
             input: vec!["acme.stroke/1".to_owned()],
+            log: Some(LOG),
+        }
+        .into(),
+        ViewRefused {
+            stream,
+            input: Some(11),
+            refusal: sample("Refusal", 0),
+            message: "someone else is typing".to_owned(),
         }
         .into(),
         CutBegin {
@@ -114,6 +130,7 @@ fn views() -> Vec<ToClient> {
             cut: 1,
             after: 30,
             size: Some(SIZE),
+            format: "acme.a/1".into(),
         }
         .into(),
         CutChunk {
@@ -154,6 +171,7 @@ fn views() -> Vec<ToClient> {
             stream,
             version: 6,
             size: Some(SIZE),
+            format: "acme.a/1".into(),
             body: data(),
         }
         .into(),
@@ -195,7 +213,7 @@ fn results() -> Vec<ToClient> {
             request_id: 19,
             caller: 3,
             block: here(1),
-            token: CallerToken([9; 32]),
+            token: Secret([9; 32]),
         }
         .into(),
         DataValue {

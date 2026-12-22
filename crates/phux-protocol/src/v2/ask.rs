@@ -3,7 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::de::{DeserializeOwned, Error as _};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 
 use super::keys::Stamp;
 use super::names::AskId;
@@ -32,8 +34,8 @@ pub struct Ask {
     /// How to answer. A form nobody here knows is shown as its title and
     /// body, with [`Self::open_in`].
     pub form: Open<AskForm>,
-    /// Where to answer when that can't be done here: a URL.
-    pub open_in: Option<String>,
+    /// Where to answer when that can't be done here.
+    pub open_in: Option<WebLink>,
     /// Whether an answer sent through phux is taken at all.
     pub answerable: bool,
     /// Who may answer. Left out, or not known to this build, only a person.
@@ -99,7 +101,8 @@ pub struct AskItem {
     pub id: String,
     /// The question.
     pub title: String,
-    /// How to answer it.
+    /// How to answer it. Never [`AskForm::Several`] again.
+    #[serde(deserialize_with = "single")]
     pub form: Open<AskForm>,
 }
 
@@ -130,10 +133,91 @@ pub enum Reply {
     },
     /// To [`AskForm::Text`].
     Text(String),
-    /// To [`AskForm::Several`]: one for each, by its id.
-    Several(BTreeMap<String, Open<Self>>),
+    /// To [`AskForm::Several`]: one for each, by its id, and never `Several`
+    /// again.
+    Several(#[serde(deserialize_with = "singles")] BTreeMap<String, Open<Self>>),
     /// To [`AskForm::Fields`]: an object, which only the creator checks.
-    Fields(serde_json::Value),
+    Fields(Value),
+}
+
+/// Read something that may be one of several, but not several itself. Seen
+/// before anything inside is read, so nesting can't multiply the work.
+fn single<'de, D, T>(d: D) -> Result<Open<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: DeserializeOwned + Serialize,
+{
+    open_single(Value::deserialize(d)?).map_err(D::Error::custom)
+}
+
+fn singles<'de, D, T>(d: D) -> Result<BTreeMap<String, Open<T>>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: DeserializeOwned + Serialize,
+{
+    let all = BTreeMap::<String, Value>::deserialize(d)?;
+    let read = |(id, value)| Ok((id, open_single(value).map_err(D::Error::custom)?));
+    all.into_iter().map(read).collect()
+}
+
+fn open_single<T>(value: Value) -> Result<Open<T>, serde_json::Error>
+where
+    T: DeserializeOwned + Serialize,
+{
+    if value.get("several").is_some() {
+        return Err(serde_json::Error::custom("several inside several"));
+    }
+    Open::deserialize(value)
+}
+
+/// An `http` or `https` address of at most 2048 plain bytes. A client opens
+/// it when a person asks, so no other kind of address fits in one.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(try_from = "String", into = "String")]
+#[schemars(with = "String", extend("pattern" = "^https?://[^/]", "maxLength" = 2048))]
+pub struct WebLink(Box<str>);
+
+/// Text that is not a [`WebLink`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("not a web address")]
+pub struct NotAWebLink;
+
+impl WebLink {
+    /// Check `text` and wrap it.
+    ///
+    /// # Errors
+    ///
+    /// [`NotAWebLink`] when it is not one.
+    pub fn new(text: impl Into<Box<str>>) -> Result<Self, NotAWebLink> {
+        let text = text.into();
+        let mut schemes = ["https://", "http://"].iter();
+        let rest = schemes.find_map(|scheme| text.strip_prefix(scheme));
+        let plain = text.len() <= 2048 && text.bytes().all(|b| b.is_ascii_graphic());
+        if plain && rest.is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/')) {
+            return Ok(Self(text));
+        }
+        Err(NotAWebLink)
+    }
+
+    /// The address.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for WebLink {
+    type Error = NotAWebLink;
+
+    fn try_from(text: String) -> Result<Self, NotAWebLink> {
+        Self::new(text)
+    }
+}
+
+impl From<WebLink> for String {
+    fn from(link: WebLink) -> Self {
+        link.0.into()
+    }
 }
 
 open_byte! {

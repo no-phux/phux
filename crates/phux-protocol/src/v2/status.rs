@@ -4,6 +4,7 @@
 use bytes::BytesMut;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::Value as Json;
 
 use super::fault::Fault;
 use super::keys::Stamp;
@@ -68,57 +69,77 @@ pub enum SizeUnit {
 }
 
 /// How large a block is drawn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct Size {
     /// Across.
     pub width: u32,
     /// Down.
     pub height: u32,
     /// In what.
-    pub unit: SizeUnit,
+    pub unit: Open<SizeUnit>,
     /// One cell's width and height in pixels, when known.
     pub cell: Option<(u16, u16)>,
 }
 
+impl SizeUnit {
+    const NAMES: [(Self, &'static str); 3] = [
+        (Self::None, "none"),
+        (Self::Cells, "cells"),
+        (Self::Pixels, "pixels"),
+    ];
+}
+
+/// Longest name of a unit, in bytes.
+const MAX_UNIT_BYTES: usize = 32;
+
+/// The unit is written as its name, so one this build does not know is
+/// passed on like any other word.
 impl Value for Size {
     const TYPE: &'static str = "size";
 
     fn put(&self, id: u32, out: &mut BytesMut) -> Result<(), Fault> {
+        let unit = match &self.unit {
+            Open::Known(unit) => SizeUnit::NAMES.iter().find(|(known, _)| known == unit),
+            Open::Unknown(_) => None,
+        };
+        let unit = match (unit, &self.unit) {
+            (Some((_, name)), _) => name,
+            (None, Open::Unknown(Json::String(name))) => name.as_str(),
+            _ => return Err(Fault::damaged("a size", "its unit is not a word")),
+        };
+        if unit.is_empty() || unit.len() > MAX_UNIT_BYTES {
+            return Err(Fault::Long("a size's unit"));
+        }
         let (cell_width, cell_height) = self.cell.unwrap_or_default();
-        let mut bytes = [0; 13];
+        let mut bytes = [0; 12 + MAX_UNIT_BYTES];
         bytes[..4].copy_from_slice(&self.width.to_be_bytes());
         bytes[4..8].copy_from_slice(&self.height.to_be_bytes());
-        bytes[8] = match self.unit {
-            SizeUnit::None => 0,
-            SizeUnit::Cells => 1,
-            SizeUnit::Pixels => 2,
-        };
-        bytes[9..11].copy_from_slice(&cell_width.to_be_bytes());
-        bytes[11..].copy_from_slice(&cell_height.to_be_bytes());
-        Encoder::new(out).write_field(id, &bytes);
+        bytes[8..10].copy_from_slice(&cell_width.to_be_bytes());
+        bytes[10..12].copy_from_slice(&cell_height.to_be_bytes());
+        bytes[12..12 + unit.len()].copy_from_slice(unit.as_bytes());
+        Encoder::new(out).write_field(id, &bytes[..12 + unit.len()]);
         Ok(())
     }
 
-    fn take(span: Span<'_>) -> Result<Self, Fault> {
-        let bytes: [u8; 13] = span.exact()?;
-        let (pairs, _) = bytes[9..].as_chunks::<2>();
-        let (words, _) = bytes.as_chunks::<4>();
-        let &[cell_width, cell_height] = pairs else {
-            return Err(span.damaged("it is not a size"));
-        };
+    fn take(mut span: Span<'_>) -> Result<Self, Fault> {
+        let width = u32::from_be_bytes(span.cut_exact()?);
+        let height = u32::from_be_bytes(span.cut_exact()?);
         let cell = (
-            u16::from_be_bytes(cell_width),
-            u16::from_be_bytes(cell_height),
+            u16::from_be_bytes(span.cut_exact()?),
+            u16::from_be_bytes(span.cut_exact()?),
         );
+        let unit = span.text()?;
+        if unit.is_empty() || unit.len() > MAX_UNIT_BYTES {
+            return Err(span.damaged("its unit is 1 to 32 bytes"));
+        }
+        let known = SizeUnit::NAMES.iter().find(|(_, name)| *name == unit);
         Ok(Self {
-            width: u32::from_be_bytes(words[0]),
-            height: u32::from_be_bytes(words[1]),
-            unit: match bytes[8] {
-                0 => SizeUnit::None,
-                1 => SizeUnit::Cells,
-                2 => SizeUnit::Pixels,
-                other => return Err(Fault::unknown("size unit", other)),
-            },
+            width,
+            height,
+            unit: known.map_or_else(
+                || Open::Unknown(Json::String(unit.to_owned())),
+                |(unit, _)| Open::Known(*unit),
+            ),
             cell: (cell != (0, 0)).then_some(cell),
         })
     }

@@ -85,6 +85,9 @@ key16! {
     OperationId;
     /// One server process.
     InstanceId;
+    /// One log as it is held: numbered records with nothing lost before the
+    /// first. A block whose log was lost has another one afterwards.
+    LogId;
 }
 
 macro_rules! numbers {

@@ -6,10 +6,10 @@ use crate::v2::client::Act;
 use crate::v2::keys::{BlockKey, CreatorGeneration, OperationId, RunId};
 use crate::v2::message::messages;
 use crate::v2::names::{AskId, FlavorName};
-use crate::v2::open::Open;
+use crate::v2::open::{Kept, Open};
 use crate::v2::party::Attribution;
 use crate::v2::status::Size;
-use crate::v2::value::{Data, Opaque, Text};
+use crate::v2::value::{Data, Opaque, Private, Text};
 
 messages! {
     /// A message from the server to a creator.
@@ -53,7 +53,7 @@ messages! {
             /// The creator's generation.
             generation: CreatorGeneration = 4,
             /// What.
-            answer: Box<Announced> = 7,
+            answer: Box<Open<Announced>> = 7,
         }
         /// Someone closed an announced block here. Nothing more about it is
         /// taken. It need not end.
@@ -118,7 +118,7 @@ messages! {
             /// Its arguments.
             args: Opaque = 8,
             /// Who asks, and how the server knows.
-            by: Box<Attribution> = 9,
+            by: Box<Kept<Attribution>> = 9,
             /// How long the caller waits.
             within_ms: Option<u32> = 10,
         }
@@ -137,7 +137,7 @@ messages! {
             /// Its arguments.
             args: Opaque = 8,
             /// Who asks, and how the server knows.
-            by: Box<Attribution> = 9,
+            by: Box<Kept<Attribution>> = 9,
             /// How long the caller waits.
             within_ms: Option<u32> = 10,
             /// Names the request. The same one again must not act twice.
@@ -182,9 +182,9 @@ messages! {
             /// Names the answer.
             operation: OperationId = 9,
             /// Who answered, and how the server knows.
-            by: Box<Attribution> = 10,
+            by: Box<Kept<Attribution>> = 10,
             /// The answer.
-            reply: Box<Open<Reply>> = 11,
+            reply: Box<Private<Open<Reply>>> = 11,
         }
         /// Say what a block needs to start again as it is now.
         Save = 0xBE "BLOCK_SAVE" => "BLOCK_SAVED" {

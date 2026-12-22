@@ -2,13 +2,14 @@
 
 use phux_protocol::v2::creator::{
     AnnounceBlock, Announcement, AnswerGiven, AnswerTaken, Asked, BlockInput, BlockResize,
-    ClosedHere, Credit, Cut, CutWhy, Ended, Failure, InputTaken, InputVerdict, Keep, ListDone,
-    LogOutput, Lost, MethodCall, MethodRead, MethodResult, NotKnown, NotTaken, Ready, Rebind,
-    Register, Reported, RequestFailed, Review, Reviewed, RunResumed, Save, Saved, SnapshotOutput,
-    Start, StartFailed, Started, StatusChanged, Stop, StreamOutput, Unasked, View, Withdraw,
+    ClosedHere, Credit, Cut, CutWhy, Ended, InputTaken, InputVerdict, Keep, ListDone, LogOutput,
+    Lost, MethodCall, MethodRead, MethodResult, NotKnown, NotTaken, Ready, Rebind, Register,
+    Reported, RequestFailed, Review, Reviewed, RunResumed, Save, Saved, SnapshotOutput, Start,
+    StartFailed, Started, StatusChanged, Stop, StreamOutput, Unasked, View, Withdraw,
 };
 use phux_protocol::v2::{
-    Act, BlockKey, CreatorGeneration, FromCreator, RunId, Stamp, ToCreator, Verdict, Written,
+    Act, BlockKey, CreatorGeneration, Failure, FromCreator, RunId, Stamp, ToCreator, Verdict,
+    Written,
 };
 use serde_json::{Value, json};
 

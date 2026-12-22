@@ -96,7 +96,7 @@
     "Failure": [
       {
         "byte": 1,
-        "doc": "It was not tried.",
+        "doc": "It was not tried. Nothing happened.",
         "name": "Refused"
       },
       {
@@ -150,13 +150,18 @@
       },
       {
         "byte": 3,
-        "doc": "It was not taken, and nothing happened: someone was typing.",
+        "doc": "None of it was: there was no room, or someone had just typed. It may be sent again.",
         "name": "NotTaken"
       },
       {
         "byte": 4,
         "doc": "Nobody can say. It is never sent again.",
         "name": "Unknown"
+      },
+      {
+        "byte": 5,
+        "doc": "Someone else alone may type there. Nothing happened.",
+        "name": "Held"
       }
     ],
     "Verdict": [
@@ -186,7 +191,7 @@
     "Protocol 2.0, unfinished: no released phux speaks it. docs/spec/wire-schema.json is the protocol in use.",
     "Generated from crates/phux-protocol/src/v2 by `PHUX_UPDATE_WIRE_SCHEMA=1 cargo test -p phux-wire-fixtures --features line2 --test v2 schema`. A test fails when the two differ.",
     "A frame is `length: u32 || type byte || fields`. A field is `id: varint || 4 || length: varint || value`, in any order. A field a reader does not know is skipped. All numbers are big-endian.",
-    "`types` says how each value is written, `choices` lists the one-byte ones, and `records` holds the JSON Schema of the rest. A record keeps fields and choices its reader does not know; a request (Op, Subscription, DataAt, Target) that holds one is refused, unless it is in a part that is stored as it is: a split, or whom a block acts for.",
+    "`types` says how each value is written, `choices` lists the one-byte ones, and `records` holds the JSON Schema of the rest. A record keeps fields and choices its reader does not know; a request (Op, Subscription, DataAt, Target) that holds one is refused, unless it is in a part that is stored as it is: a split, or whom a block acts for. `record_limits` is the most bytes each may have as text.",
     "The first five fields of HELLO, all of PING, PONG, DETACH and DETACHED, and the first three of ERROR are what 1.x sends."
   ],
   "messages": [
@@ -1403,7 +1408,7 @@
         },
         {
           "doc": "Who asked another host for it.",
-          "id": 7,
+          "id": 15,
           "name": "asked_by",
           "required": false,
           "type": "Attribution"
@@ -1425,11 +1430,25 @@
           "type": "u32"
         },
         {
+          "doc": "Which attached caller asks.",
+          "id": 3,
+          "name": "caller",
+          "required": false,
+          "type": "u32"
+        },
+        {
           "doc": "The request.",
           "id": 4,
           "name": "operation",
           "required": true,
           "type": "key"
+        },
+        {
+          "doc": "Who asked another host for it.",
+          "id": 15,
+          "name": "asked_by",
+          "required": false,
+          "type": "Attribution"
         }
       ],
       "from": "client",
@@ -1446,6 +1465,20 @@
           "name": "request_id",
           "required": true,
           "type": "u32"
+        },
+        {
+          "doc": "Which attached caller asks.",
+          "id": 3,
+          "name": "caller",
+          "required": false,
+          "type": "u32"
+        },
+        {
+          "doc": "Who asked another host for it.",
+          "id": 15,
+          "name": "asked_by",
+          "required": false,
+          "type": "Attribution"
         }
       ],
       "from": "client",
@@ -1464,6 +1497,13 @@
           "type": "u32"
         },
         {
+          "doc": "Which attached caller asks.",
+          "id": 3,
+          "name": "caller",
+          "required": false,
+          "type": "u32"
+        },
+        {
           "doc": "The session.",
           "id": 4,
           "name": "session",
@@ -1476,6 +1516,13 @@
           "name": "host",
           "required": false,
           "type": "key"
+        },
+        {
+          "doc": "Who asked another host for it.",
+          "id": 15,
+          "name": "asked_by",
+          "required": false,
+          "type": "Attribution"
         }
       ],
       "from": "client",
@@ -1513,6 +1560,13 @@
           "name": "of",
           "required": false,
           "type": "block"
+        },
+        {
+          "doc": "Who asked another host for it.",
+          "id": 15,
+          "name": "asked_by",
+          "required": false,
+          "type": "Attribution"
         }
       ],
       "from": "client",
@@ -1528,6 +1582,13 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "type": "u32"
+        },
+        {
+          "doc": "Which attached caller asks.",
+          "id": 3,
+          "name": "caller",
+          "required": false,
           "type": "u32"
         },
         {
@@ -1550,6 +1611,13 @@
           "name": "host",
           "required": false,
           "type": "key"
+        },
+        {
+          "doc": "Who asked another host for it.",
+          "id": 15,
+          "name": "asked_by",
+          "required": false,
+          "type": "Attribution"
         }
       ],
       "from": "client",
@@ -1566,6 +1634,20 @@
           "name": "request_id",
           "required": true,
           "type": "u32"
+        },
+        {
+          "doc": "Which attached caller asks.",
+          "id": 3,
+          "name": "caller",
+          "required": false,
+          "type": "u32"
+        },
+        {
+          "doc": "Who asked another host for it.",
+          "id": 15,
+          "name": "asked_by",
+          "required": false,
+          "type": "Attribution"
         }
       ],
       "from": "client",
@@ -1584,11 +1666,25 @@
           "type": "u32"
         },
         {
+          "doc": "Which attached caller asks.",
+          "id": 3,
+          "name": "caller",
+          "required": false,
+          "type": "u32"
+        },
+        {
           "doc": "Everything wanted.",
           "id": 4,
           "name": "to",
           "required": true,
           "type": "Subscription"
+        },
+        {
+          "doc": "Who asked another host for it.",
+          "id": 15,
+          "name": "asked_by",
+          "required": false,
+          "type": "Attribution"
         }
       ],
       "from": "client",
@@ -1604,6 +1700,13 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "type": "u32"
+        },
+        {
+          "doc": "Which attached caller asks.",
+          "id": 3,
+          "name": "caller",
+          "required": false,
           "type": "u32"
         },
         {
@@ -1635,6 +1738,13 @@
           "type": "size"
         },
         {
+          "doc": "For a log: which one it has records of. When the block has another now, the view starts at the first record held.",
+          "id": 11,
+          "name": "after_log",
+          "required": false,
+          "type": "key"
+        },
+        {
           "doc": "For a log: the run of the last record it has.",
           "id": 8,
           "name": "after_run",
@@ -1654,6 +1764,13 @@
           "name": "only_looks",
           "required": false,
           "type": "flag"
+        },
+        {
+          "doc": "Who asked another host for it.",
+          "id": 15,
+          "name": "asked_by",
+          "required": false,
+          "type": "Attribution"
         }
       ],
       "from": "client",
@@ -1687,7 +1804,7 @@
           "type": "stream"
         },
         {
-          "doc": "Rises by one with each `INPUT` on the connection.",
+          "doc": "Rises by one with each `INPUT` on the connection. What refuses one names it.",
           "id": 4,
           "name": "seq",
           "required": true,
@@ -1818,7 +1935,7 @@
         },
         {
           "doc": "Who asked another host for it.",
-          "id": 9,
+          "id": 15,
           "name": "asked_by",
           "required": false,
           "type": "Attribution"
@@ -1840,6 +1957,13 @@
           "type": "u32"
         },
         {
+          "doc": "Which attached caller asks.",
+          "id": 3,
+          "name": "caller",
+          "required": false,
+          "type": "u32"
+        },
+        {
           "doc": "The block.",
           "id": 4,
           "name": "block",
@@ -1852,6 +1976,13 @@
           "name": "claim",
           "required": true,
           "type": "Hold"
+        },
+        {
+          "doc": "Who asked another host for it.",
+          "id": 15,
+          "name": "asked_by",
+          "required": false,
+          "type": "Attribution"
         }
       ],
       "from": "client",
@@ -1896,6 +2027,13 @@
           "name": "for_ms",
           "required": false,
           "type": "u32"
+        },
+        {
+          "doc": "Who asked another host for it.",
+          "id": 15,
+          "name": "asked_by",
+          "required": false,
+          "type": "Attribution"
         }
       ],
       "from": "client",
@@ -1969,6 +2107,13 @@
           "name": "block",
           "required": true,
           "type": "block"
+        },
+        {
+          "doc": "Who asked another host for it.",
+          "id": 15,
+          "name": "asked_by",
+          "required": false,
+          "type": "Attribution"
         }
       ],
       "from": "client",
@@ -2016,7 +2161,7 @@
         },
         {
           "doc": "Who asked another host for it.",
-          "id": 7,
+          "id": 15,
           "name": "asked_by",
           "required": false,
           "type": "Attribution"
@@ -2066,13 +2211,6 @@
           "type": "opaque"
         },
         {
-          "doc": "Who asked another host for it.",
-          "id": 7,
-          "name": "asked_by",
-          "required": false,
-          "type": "Attribution"
-        },
-        {
           "doc": "Names the request.",
           "id": 8,
           "name": "operation",
@@ -2092,6 +2230,13 @@
           "name": "within_ms",
           "required": false,
           "type": "u32"
+        },
+        {
+          "doc": "Who asked another host for it.",
+          "id": 15,
+          "name": "asked_by",
+          "required": false,
+          "type": "Attribution"
         }
       ],
       "from": "client",
@@ -2153,7 +2298,7 @@
         },
         {
           "doc": "Who asked another host for it.",
-          "id": 9,
+          "id": 15,
           "name": "asked_by",
           "required": false,
           "type": "Attribution"
@@ -2180,6 +2325,13 @@
           "name": "token",
           "required": true,
           "type": "secret"
+        },
+        {
+          "doc": "Who asked another host for it.",
+          "id": 15,
+          "name": "asked_by",
+          "required": false,
+          "type": "Attribution"
         }
       ],
       "from": "client",
@@ -2203,6 +2355,13 @@
           "name": "caller",
           "required": true,
           "type": "u32"
+        },
+        {
+          "doc": "Who asked another host for it.",
+          "id": 15,
+          "name": "asked_by",
+          "required": false,
+          "type": "Attribution"
         }
       ],
       "from": "client",
@@ -2261,6 +2420,13 @@
           "name": "bound_to",
           "required": false,
           "type": "key"
+        },
+        {
+          "doc": "Who asked another host for it.",
+          "id": 15,
+          "name": "asked_by",
+          "required": false,
+          "type": "Attribution"
         }
       ],
       "from": "client",
@@ -2276,6 +2442,13 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "type": "u32"
+        },
+        {
+          "doc": "Which attached caller asks.",
+          "id": 3,
+          "name": "caller",
+          "required": false,
           "type": "u32"
         },
         {
@@ -2298,6 +2471,13 @@
           "name": "prefix",
           "required": false,
           "type": "flag"
+        },
+        {
+          "doc": "Who asked another host for it.",
+          "id": 15,
+          "name": "asked_by",
+          "required": false,
+          "type": "Attribution"
         }
       ],
       "from": "client",
@@ -2349,6 +2529,13 @@
           "name": "expected",
           "required": false,
           "type": "u64"
+        },
+        {
+          "doc": "Who asked another host for it.",
+          "id": 15,
+          "name": "asked_by",
+          "required": false,
+          "type": "Attribution"
         }
       ],
       "from": "client",
@@ -3107,6 +3294,13 @@
           "name": "refusal",
           "required": false,
           "type": "Refusal"
+        },
+        {
+          "doc": "What that promises about what was asked. Absent, nothing is promised: do not ask again for what must not happen twice.",
+          "id": 5,
+          "name": "outcome",
+          "required": false,
+          "type": "Failure"
         }
       ],
       "from": "server, to a client",
@@ -3249,11 +3443,18 @@
           "type": "u32"
         },
         {
-          "doc": "The host.",
+          "doc": "The host, or a part of it.",
           "id": 4,
           "name": "view",
           "required": true,
           "type": "HostView"
+        },
+        {
+          "doc": "Whether another part follows.",
+          "id": 5,
+          "name": "more",
+          "required": false,
+          "type": "flag"
         }
       ],
       "from": "server, to a client",
@@ -3305,6 +3506,13 @@
           "name": "matches",
           "required": true,
           "type": "Matches"
+        },
+        {
+          "doc": "Whether another part follows. More than one block in all of them, and nothing is guessed.",
+          "id": 5,
+          "name": "more",
+          "required": false,
+          "type": "flag"
         }
       ],
       "from": "server, to a client",
@@ -3334,6 +3542,13 @@
           "name": "options",
           "required": true,
           "type": "opaques"
+        },
+        {
+          "doc": "Whether another part follows.",
+          "id": 6,
+          "name": "more",
+          "required": false,
+          "type": "flag"
         }
       ],
       "from": "server, to a client",
@@ -3356,6 +3571,13 @@
           "name": "list",
           "required": true,
           "type": "CreatorList"
+        },
+        {
+          "doc": "Whether another part follows.",
+          "id": 5,
+          "name": "more",
+          "required": false,
+          "type": "flag"
         }
       ],
       "from": "server, to a client",
@@ -3437,7 +3659,7 @@
           "type": "DeliveryKind"
         },
         {
-          "doc": "The format it comes in.",
+          "doc": "The format it comes in at first. `CUT_BEGIN` and `SNAPSHOT` each name their own.",
           "id": 5,
           "name": "format",
           "required": true,
@@ -3456,6 +3678,13 @@
           "name": "input",
           "required": true,
           "type": "list"
+        },
+        {
+          "doc": "Which log it is, for `VIEW_OPEN.after_log`. A position in one means nothing in another.",
+          "id": 8,
+          "name": "log",
+          "required": false,
+          "type": "key"
         }
       ],
       "from": "server, to a client",
@@ -3492,6 +3721,13 @@
           "name": "size",
           "required": false,
           "type": "size"
+        },
+        {
+          "doc": "The format it, and the output after it, is in.",
+          "id": 7,
+          "name": "format",
+          "required": true,
+          "type": "text"
         }
       ],
       "from": "server, to a client",
@@ -3724,6 +3960,13 @@
           "type": "size"
         },
         {
+          "doc": "The format it is in.",
+          "id": 7,
+          "name": "format",
+          "required": true,
+          "type": "text"
+        },
+        {
           "doc": "The value.",
           "id": 6,
           "name": "body",
@@ -3953,6 +4196,57 @@
       "type_byte": "0xeb"
     },
     {
+      "doc": "The server does not know a message that named no request. The connection goes on.",
+      "fields": [
+        {
+          "doc": "The message's type byte.",
+          "id": 4,
+          "name": "byte",
+          "required": true,
+          "type": "u8"
+        }
+      ],
+      "from": "server, to a client",
+      "name": "UNSUPPORTED",
+      "type_byte": "0xec"
+    },
+    {
+      "doc": "Something sent on a view was refused, and did nothing. The view goes on.",
+      "fields": [
+        {
+          "doc": "The view.",
+          "id": 2,
+          "name": "stream",
+          "required": true,
+          "type": "stream"
+        },
+        {
+          "doc": "The `INPUT` it is about, by its number. Absent: it is not about one.",
+          "id": 4,
+          "name": "input",
+          "required": false,
+          "type": "u64"
+        },
+        {
+          "doc": "What to tell a program, such as who holds the input.",
+          "id": 5,
+          "name": "refusal",
+          "required": true,
+          "type": "Refusal"
+        },
+        {
+          "doc": "What to tell a person.",
+          "id": 6,
+          "name": "message",
+          "required": true,
+          "type": "text"
+        }
+      ],
+      "from": "server, to a client",
+      "name": "VIEW_REFUSED",
+      "type_byte": "0xed"
+    },
+    {
       "doc": "Answers `PING`. Same bytes as 1.x.",
       "fields": [
         {
@@ -3968,6 +4262,33 @@
       "type_byte": "0xff"
     }
   ],
+  "record_limits": {
+    "Announce": 65536,
+    "Announced": 16384,
+    "Applied": 1048576,
+    "Ask": 65536,
+    "Attribution": 16384,
+    "Claim": 16384,
+    "CreatorList": 2097152,
+    "DataAt": 4096,
+    "Declaration": 1048576,
+    "Event": 1048576,
+    "FlavorList": 1048576,
+    "HostView": 1048576,
+    "Matches": 1048576,
+    "Op": 262144,
+    "Outcome": 16384,
+    "ProcIdentity": 4096,
+    "Refusal": 65536,
+    "Reply": 65536,
+    "SessionView": 1048576,
+    "Standing": 2097152,
+    "StartSummary": 262144,
+    "Status": 16384,
+    "Subscription": 262144,
+    "Target": 4096,
+    "Withdrawn": 16384
+  },
   "records": {
     "Activity": {
       "description": "What a block is doing.",
@@ -4372,11 +4693,15 @@
           "description": "Names it within its run."
         },
         "open_in": {
-          "description": "Where to answer when that can't be done here: a URL.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WebLink"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where to answer when that can't be done here."
         },
         "revision": {
           "description": "Rises if the question changes. An answer names the one it answers.",
@@ -4537,7 +4862,7 @@
               "$ref": "#/$defs/AskForm"
             }
           ],
-          "description": "How to answer it.",
+          "description": "How to answer it. Never [`AskForm::Several`] again.",
           "x-open": true
         },
         "id": {
@@ -4952,6 +5277,32 @@
           "const": "session_gone",
           "description": "A session is gone.",
           "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A line of the host's list of sessions was added or changed. Sent with\nthe host's own lists, beside what those who watch the session get.",
+          "properties": {
+            "line": {
+              "$ref": "#/$defs/SessionLine"
+            }
+          },
+          "required": [
+            "line"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A line of the host's list of sessions is gone.",
+          "properties": {
+            "line_gone": {
+              "$ref": "#/$defs/SessionOn"
+            }
+          },
+          "required": [
+            "line_gone"
+          ],
+          "type": "object"
         },
         {
           "additionalProperties": false,
@@ -6467,7 +6818,7 @@
       "pattern": "^[a-z2-7]{26}$",
       "type": "string"
     },
-    "LayoutNode": {
+    "LayoutNode_NewStack": {
       "description": "A tab's layout, or part of it.",
       "oneOf": [
         {
@@ -6488,7 +6839,7 @@
           "description": "Two parts with a divider between them.",
           "properties": {
             "split": {
-              "$ref": "#/$defs/Split"
+              "$ref": "#/$defs/Split_NewStack"
             }
           },
           "required": [
@@ -6498,7 +6849,7 @@
         }
       ]
     },
-    "LayoutNode2": {
+    "LayoutNode_Stack": {
       "description": "A tab's layout, or part of it.",
       "oneOf": [
         {
@@ -6519,7 +6870,7 @@
           "description": "Two parts with a divider between them.",
           "properties": {
             "split": {
-              "$ref": "#/$defs/Split2"
+              "$ref": "#/$defs/Split_Stack"
             }
           },
           "required": [
@@ -6926,7 +7277,7 @@
       "description": "A tab to make, with everything in it.\n\nA block can be bound only to one that already has a key, so a bound pair\ntakes two requests: the parent, then the block bound to it.",
       "properties": {
         "layout": {
-          "$ref": "#/$defs/LayoutNode",
+          "$ref": "#/$defs/LayoutNode_NewStack",
           "description": "Its blocks."
         },
         "locked": {
@@ -8517,7 +8868,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "To [`AskForm::Several`]: one for each, by its id.",
+          "description": "To [`AskForm::Several`]: one for each, by its id, and never `Several`\nagain.",
           "properties": {
             "several": {
               "additionalProperties": {
@@ -8880,7 +9231,7 @@
     },
     "SessionView": {
       "additionalProperties": true,
-      "description": "A whole session in one read.\n\nEvery block it lists is either in exactly one stack of one tab or\ndetached. It is never larger than a frame: a session that is comes in\nparts, all with the same `view`, `live` and `server`, each with some of\nthe blocks and the rest of it in the first.",
+      "description": "A whole session in one read.\n\nEvery block it lists is either in exactly one stack of one tab or\ndetached. One that is over the limit of a record comes in parts, all with\nthe same `view`, `live` and `server`: each has some of the blocks, and\nthe first has the rest.",
       "properties": {
         "blocks": {
           "description": "Its blocks.",
@@ -9013,8 +9364,13 @@
           "type": "integer"
         },
         "unit": {
-          "$ref": "#/$defs/SizeUnit",
-          "description": "In what."
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SizeUnit"
+            }
+          ],
+          "description": "In what.",
+          "x-open": true
         },
         "width": {
           "description": "Across.",
@@ -9087,7 +9443,7 @@
         }
       ]
     },
-    "Split": {
+    "Split_NewStack": {
       "additionalProperties": true,
       "description": "A rectangle divided in two.",
       "properties": {
@@ -9096,11 +9452,11 @@
           "description": "How the two sides are arranged."
         },
         "first": {
-          "$ref": "#/$defs/LayoutNode",
+          "$ref": "#/$defs/LayoutNode_NewStack",
           "description": "The left or upper side."
         },
         "second": {
-          "$ref": "#/$defs/LayoutNode",
+          "$ref": "#/$defs/LayoutNode_NewStack",
           "description": "The right or lower side."
         },
         "share": {
@@ -9116,7 +9472,7 @@
       ],
       "type": "object"
     },
-    "Split2": {
+    "Split_Stack": {
       "additionalProperties": true,
       "description": "A rectangle divided in two.",
       "properties": {
@@ -9125,11 +9481,11 @@
           "description": "How the two sides are arranged."
         },
         "first": {
-          "$ref": "#/$defs/LayoutNode2",
+          "$ref": "#/$defs/LayoutNode_Stack",
           "description": "The left or upper side."
         },
         "second": {
-          "$ref": "#/$defs/LayoutNode2",
+          "$ref": "#/$defs/LayoutNode_Stack",
           "description": "The right or lower side."
         },
         "share": {
@@ -9352,7 +9708,7 @@
           "description": "Names it forever."
         },
         "layout": {
-          "$ref": "#/$defs/LayoutNode2",
+          "$ref": "#/$defs/LayoutNode_Stack",
           "description": "Its blocks. Never empty, because no [`Stack`] is."
         },
         "locked": {
@@ -9570,6 +9926,12 @@
       ],
       "type": "object"
     },
+    "WebLink": {
+      "description": "An `http` or `https` address of at most 2048 plain bytes. A client opens\nit when a person asks, so no other kind of address fits in one.",
+      "maxLength": 2048,
+      "pattern": "^https?://[^/]",
+      "type": "string"
+    },
     "WhenBusy": {
       "description": "What to do with a message to something busy.",
       "oneOf": [
@@ -9686,8 +10048,13 @@
             "ended": {
               "properties": {
                 "outcome": {
-                  "$ref": "#/$defs/Outcome",
-                  "description": "How."
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Outcome"
+                    }
+                  ],
+                  "description": "How.",
+                  "x-open": true
                 }
               },
               "required": [
@@ -9725,7 +10092,7 @@
     "opaque": "u16 length and UTF-8 format name, then the creator's bytes",
     "opaques": "for each entry: u32 length, then an `opaque` of that length",
     "secret": "32 bytes",
-    "size": "u32 width, u32 height, u8 unit (1 cells, 2 pixels), u16 cell width, u16 cell height (0 when not known)",
+    "size": "u32 width, u32 height, u16 cell width, u16 cell height (both 0 when not known), then the unit: `none`, `cells`, `pixels` or another word",
     "stream": "8 bytes, never zero",
     "text": "UTF-8, with no length of its own",
     "u16": "2 bytes",

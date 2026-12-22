@@ -11,7 +11,7 @@ use phux_protocol::caps::{
 use phux_protocol::v2::client::{Detach, Ping};
 use phux_protocol::v2::server::{Detached, Failed, Pong};
 use phux_protocol::v2::{
-    Fault, FromClient, FromServer, Hello, ToClient, ToServer, VERSION, offered_version,
+    Fault, FromClient, FromServer, Hello, ToClient, ToServer, TypedToken, VERSION, offered_version,
     refuse_version,
 };
 use phux_protocol::wire::frame::{DetachReason, ErrorCode, FrameKind, MAX_PRE_HELLO_FRAME_LEN};
@@ -67,7 +67,7 @@ fn full_hello() -> Hello {
     Hello {
         quic_streams: Some(true),
         platform: Some("macos".to_owned()),
-        typed_resume: Some([7; 16]),
+        typed_resume: Some(TypedToken([7; 16])),
         shared: Some(true),
         features: Some(vec!["show".to_owned(), "clipboard".to_owned()]),
         max_chunk_bytes: Some(65536),
@@ -189,6 +189,7 @@ fn the_messages_both_share_have_the_same_bytes() {
             code: ErrorCode::PermissionDenied,
             message: "no".to_owned(),
             refusal: None,
+            outcome: None,
         };
         let old_error = FrameKind::Error {
             request_id,
