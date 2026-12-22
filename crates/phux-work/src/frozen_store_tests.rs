@@ -7,21 +7,21 @@
 //!
 //! The optional `decision-inbox` table is left out: no release enables it.
 
-use std::error::Error;
 use std::path::Path;
 
 use phux_frozen::{fields, sqlite};
 use phux_protocol::ids::AuthorityId;
+use serde_json::Value;
 
 use crate::coord::{Claim, ClaimFilter, ClaimOutcome, Mail, TakeClaim};
-use crate::{ListFilter, Objective, ObjectiveState, Store};
+use crate::{Error, ListFilter, Objective, ObjectiveState, Store};
 
 mod history;
 use history::{
     AUTHORITY, History, MAIL, TASKS, alias, inbox, messages, released, start, tick, wait, written,
 };
 
-type Outcome<T = ()> = Result<T, Box<dyn Error>>;
+type Outcome<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 /// Run `check` on a copy of every fixture of `history`.
 fn each(history: &History, check: fn(&Path, &mut Store) -> Outcome) -> Outcome {
@@ -183,6 +183,67 @@ fn every_released_message_and_claim_reads_back() -> Outcome {
         let taken = store.take_mail(&wait("@8"))?;
         assert_eq!(taken[0].body, "Waiting.", "not one taken or reserved");
         claims_read_back(store)
+    })
+}
+
+/// Rewrite every stored request in key order, or in reverse key order.
+fn reorder_requests(store: &Store, reverse: bool) -> Outcome {
+    let requests: Vec<(i64, String)> = store
+        .conn
+        .prepare("SELECT rowid, digest FROM operation")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    for (rowid, request) in requests {
+        let request = reordered(serde_json::from_str(&request)?, reverse);
+        store.conn.execute(
+            "UPDATE operation SET digest = ?1 WHERE rowid = ?2",
+            rusqlite::params![request.to_string(), rowid],
+        )?;
+    }
+    Ok(())
+}
+
+fn reordered(value: Value, reverse: bool) -> Value {
+    let Value::Object(fields) = value else {
+        return value;
+    };
+    let mut fields: Vec<_> = fields.into_iter().collect();
+    fields.sort_by(|(a, _), (b, _)| if reverse { b.cmp(a) } else { a.cmp(b) });
+    fields
+        .into_iter()
+        .map(|(key, value)| (key, reordered(value, reverse)))
+        .collect()
+}
+
+/// A build orders the keys of a stored request as its `serde_json` does. A
+/// retry is the same request in any order, and another request in none.
+#[test]
+fn a_retry_is_recognized_in_any_key_order() -> Outcome {
+    each(&TASKS, |path, store| {
+        for reverse in [false, true] {
+            reorder_requests(store, reverse)?;
+            let before = released(path)?;
+            for retry in &TASKS.steps[1..] {
+                retry(store)?;
+            }
+            assert_eq!(released(path)?, before, "answered, not repeated");
+            let first = start(1, true, 11)?;
+            assert!(store.replay_start(&first)?.is_some());
+            let mut other = first;
+            other.model = "model-2".to_owned();
+            let refused = store.commit_start(other);
+            assert!(matches!(refused, Err(Error::OperationConflict { .. })));
+        }
+        Ok(())
+    })?;
+    each(&MAIL, |_, store| {
+        for reverse in [false, true] {
+            reorder_requests(store, reverse)?;
+            for message in messages()? {
+                assert!(store.send_mail(&message)?.idempotent_replay);
+            }
+        }
+        Ok(())
     })
 }
 

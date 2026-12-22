@@ -1,6 +1,6 @@
 //! Start request validation and current/legacy idempotency digests.
 
-use super::{Error, StartRequest, digest};
+use super::{Error, StartRequest, digest, same_request};
 
 pub(super) fn start_digest(request: &StartRequest) -> Result<String, Error> {
     let mut payload = serde_json::json!({
@@ -25,7 +25,7 @@ pub(super) fn legacy_start_matches(request: &StartRequest, stored: &str) -> Resu
     }
     let mut legacy = request.clone();
     legacy.authority = None;
-    Ok(start_digest(&legacy)? == stored)
+    Ok(same_request(stored, &start_digest(&legacy)?))
 }
 
 pub(super) fn validate_start(request: &StartRequest) -> Result<(), Error> {

@@ -12,11 +12,20 @@ pub(crate) fn replay<T: DeserializeOwned>(
 ) -> Result<Option<T>, Error> {
     match load_operation(conn, operation_id)? {
         None => Ok(None),
-        Some((stored, result)) if stored == digest => Ok(Some(serde_json::from_str(&result)?)),
+        Some((stored, result)) if same_request(&stored, digest) => {
+            Ok(Some(serde_json::from_str(&result)?))
+        }
         Some(_) => Err(Error::OperationConflict {
             operation_id: operation_id.to_hex(),
         }),
     }
+}
+
+/// Whether two digests name one request: by value, because the order a build
+/// writes JSON keys in is not part of the request.
+pub(crate) fn same_request(stored: &str, digest: &str) -> bool {
+    let value = |text| serde_json::from_str::<serde_json::Value>(text).ok();
+    stored == digest || value(stored).is_some_and(|stored| Some(stored) == value(digest))
 }
 
 pub(crate) fn load_operation(
