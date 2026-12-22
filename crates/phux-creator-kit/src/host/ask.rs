@@ -6,14 +6,14 @@ use phux_core::block::{
 };
 use phux_core::{OperationId, PrincipalId};
 use phux_resource::creator::{
-    Answer, AnswerBy, AnswerVerdict, Asked, Call, CallFailed, Cut, Effect, FromCreator, Input,
-    InputVerdict, MethodTarget, OpenView, Refused, Reply, Review, RunAt, Size, Start, StartFailed,
-    StartHints, Stop, Tag, ToCreator, ViewFailed,
+    Access, Answer, AnswerBy, AnswerVerdict, Asked, Call, CallFailed, Contributed, Cut, Effect,
+    FromCreator, Input, InputVerdict, OpenView, Refused, Reply, Review, RunAt, Size, Start,
+    StartFailed, StartHints, Stop, Tag, ToCreator, ViewFailed,
 };
 use tokio::sync::oneshot;
 
 use super::live::is_a_person;
-use super::records::NewRow;
+use super::records::{NewRow, base_of};
 use super::{Host, PATIENCE, State, Wait};
 
 /// One method to use, before core fills in the rest.
@@ -190,9 +190,33 @@ impl Host {
     ///
     /// Why there is no result.
     pub async fn call_undeclared(&self, block: BlockKey, used: Use) -> Result<Opaque, CallFailed> {
+        self.call_as(block, used, |at| at).await
+    }
+
+    /// Call a method of a run that is over by now, as a call that was
+    /// overtaken on its way.
+    ///
+    /// # Errors
+    ///
+    /// Why there is no result.
+    pub async fn call_overtaken(&self, block: BlockKey, used: Use) -> Result<Opaque, CallFailed> {
+        let old = |mut at: RunAt| {
+            at.run.0 += 1000;
+            at
+        };
+        self.call_as(block, used, old).await
+    }
+
+    async fn call_as(
+        &self,
+        block: BlockKey,
+        used: Use,
+        of: impl FnOnce(RunAt) -> RunAt,
+    ) -> Result<Opaque, CallFailed> {
         let (id, at) = self.owner_of(block).ok_or_else(|| CallFailed::Unknown {
             why: "its creator is away".to_owned(),
         })?;
+        let at = of(at);
         let request = self.request();
         let message = ToCreator::BlockCall(Asked {
             request,
@@ -241,10 +265,15 @@ impl Host {
     ) -> Result<Opaque, CallFailed> {
         let refused = |why: &str| CallFailed::Refused { why: why.into() };
         let (id, of) = of.ok_or_else(|| refused("its creator is away"))?;
-        let on = of.map_or(MethodTarget::Creator, |_| MethodTarget::Block);
         let spec = self.see(|state| {
             let declaration = state.conns.get(&id)?.declaration.as_ref()?;
-            declaration.method(on, used.method.as_str()).cloned()
+            let name = used.method.as_str();
+            let Some(at) = of else {
+                return declaration.method(name).cloned();
+            };
+            let block = state.records.model().block(at.block)?;
+            let (base, _) = base_of(block);
+            declaration.flavor(&base)?.method(name).cloned()
         });
         let spec = spec.ok_or_else(|| refused("no such method"))?;
         let reads = spec.effect == Effect::Read;
@@ -291,7 +320,8 @@ impl Host {
         if ask.answer_by == AnswerBy::Person && !is_a_person(&answer.by) {
             return refused("only a person may answer");
         }
-        if let Err(error) = ask.accepts(&answer) {
+        let now = self.with(|state| state.records.now());
+        if let Err(error) = ask.accepts(&answer, now) {
             return refused(&error.why);
         }
         self.answer_unchecked(id, at, answer).await
@@ -408,24 +438,37 @@ impl Host {
         self.tell(block, |at| ToCreator::BlockStop { at, how });
     }
 
-    /// Close an announced block here, the way a person does.
+    /// Close a block, the way a person does. Its row goes at once, and its
+    /// creator is told, now or when it is back.
     ///
     /// # Errors
     ///
     /// Why it stays.
     pub fn close(&self, block: BlockKey) -> Result<(), Refused> {
         self.with(|state| {
-            let run = state.records.run(block).map(|run| run.id);
-            let run = run.ok_or_else(|| Refused::new("no such block"))?;
-            let owner = state.owner(block);
-            state.records.remove(block, true)?;
-            state.live.remove(&block);
-            state.closed.insert((block, run));
-            if let Some((id, at)) = owner {
-                state.say(id, &ToCreator::BlockClosed { at });
+            let known = state.records.model().block(block).is_some();
+            if !known {
+                return Err(Refused::new("no such block"));
             }
+            state.live.remove(&block);
+            state.take_out(block, true, Some(Stop::Ask { within_ms: 1000 }));
             Ok(())
         })
+    }
+
+    /// Say something about a run as an old registration's, and about an old
+    /// run as this registration's: commands that were overtaken on their way.
+    pub fn tell_overtaken(&self, block: BlockKey, message: impl Fn(RunAt) -> ToCreator) {
+        self.with(|state| {
+            if let Some((id, at)) = state.owner(block) {
+                let mut registration = at;
+                registration.generation.0 += 1000;
+                let mut run = at;
+                run.run.0 += 1000;
+                state.say(id, &message(registration));
+                state.say(id, &message(run));
+            }
+        });
     }
 
     /// Give a block a tab of its own, the way a person does.
@@ -445,7 +488,10 @@ impl Host {
     pub fn rename(&self, block: BlockKey, name: &str) -> Result<(), Refused> {
         self.with(|state| {
             let name = Some(name.to_owned());
-            state.records.change(block, |block| block.name = name)
+            state.records.change(block, |block| {
+                block.name = name;
+                block.chosen.name = true;
+            })
         })
     }
 
@@ -476,18 +522,33 @@ impl State {
         saved: Option<Opaque>,
     ) -> Result<Start, Refused> {
         let conn = self.registered(creator);
-        let declared = conn.and_then(|conn| {
-            let flavor = conn.declaration.as_ref()?.flavor(flavor)?;
-            Some((flavor.clone(), conn.generation?))
-        });
-        let (flavor, generation) = declared.ok_or_else(|| Refused::new("no such flavor"))?;
+        let declaration = conn.and_then(|conn| conn.declaration.clone());
+        let generation = conn.and_then(|conn| conn.generation);
+        let registered = declaration.zip(generation);
+        let (declaration, generation) =
+            registered.ok_or_else(|| Refused::new("its creator is away"))?;
+        let mut added = self.contributions.iter();
+        let added = added.find(|(name, added)| name == creator && added.name == *flavor);
+        let (flavor, contributed) = match (declaration.flavor(flavor), added) {
+            (Some(own), _) => (own, None),
+            (None, Some((_, added))) => {
+                let contributed = Contributed {
+                    flavor: added.name.clone(),
+                    from: added.from.clone(),
+                };
+                (declaration.base_of(added)?, Some(contributed))
+            }
+            (None, None) => return Err(Refused::new("no such flavor")),
+        };
         if !flavor.opens {
             return Err(Refused::new("it only ever begins at its creator"));
         }
+        self.has_room(creator)?;
         let (block, run) = self.records.add(NewRow {
             key: None,
             creator: creator.clone(),
-            flavor: flavor.name.clone(),
+            base: flavor.name.clone(),
+            contributed: contributed.clone(),
             facts: flavor.facts,
             name: None,
             session: None,
@@ -503,11 +564,16 @@ impl State {
         let start = Start {
             block: self.records.here(block),
             run,
-            flavor: flavor.name,
+            flavor: flavor.name.clone(),
+            contributed,
             options,
             saved,
             size: None,
             hints: StartHints::default(),
+            access: Some(Access {
+                socket: format!("/run/phux/{block}.sock").into(),
+                token: Some(self.secret()),
+            }),
         };
         self.starts.insert((block, run), start.clone());
         Ok(start)

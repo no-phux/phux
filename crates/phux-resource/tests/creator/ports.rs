@@ -3,12 +3,12 @@
 use std::sync::{Arc, Mutex};
 
 use phux_core::block::{
-    BlockKey, BlockRef, CreatorGeneration, CreatorName, Evidence, Outcome, Party, RunId,
+    BlockKey, BlockRef, CreatorGeneration, CreatorName, Evidence, ExternalId, Outcome, Party, RunId,
 };
 use phux_resource::creator::{
     Adapt, Announce, Announced, BlockIo, BlockPort, Body, Claim, CoreSide, Credits, Cut, CutWhy,
     Declaration, InputVerdict, Item, Local, NewRecord, Receipt, Refused, Report, RunAt, StreamSide,
-    Tag, Withdrawn,
+    Tag, Withdrawn, vouched,
 };
 use serde_json::json;
 
@@ -52,6 +52,8 @@ impl CoreSide for Heard {
     }
 
     fn withdraw(&self, _: RunAt, _: Withdrawn) {}
+
+    fn withdraw_external(&self, _: CreatorGeneration, _: ExternalId, _: Withdrawn) {}
 
     fn rebind(&self, _: RunAt, _: Option<BlockKey>, _: Option<BlockRef>) {}
 
@@ -150,12 +152,15 @@ fn a_creator_vouches_only_for_its_own_people_and_never_gives_evidence() {
         },
         label: Some("Alice".to_owned()),
     };
-    let alice = at("acme.board").vouched(&acme).unwrap();
+    let alice = vouched(at("acme.board"), &acme).unwrap();
     assert_eq!(
         alice.evidence,
         Evidence::Vouched { by: acme.clone() }.into()
     );
-    at("other.service").vouched(&acme).unwrap_err();
+    vouched(at("other.service"), &acme).unwrap_err();
+    let mut long = at("acme.board");
+    long.label = Some("A".repeat(257));
+    vouched(long, &acme).unwrap_err();
 }
 
 #[test]

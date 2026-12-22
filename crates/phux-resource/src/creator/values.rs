@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use phux_core::block::{Attribution, CreatorName, Evidence, Opaque, Party};
+use phux_core::block::{Attribution, Claim, CreatorName, Evidence, Opaque, Party};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -61,6 +61,12 @@ pub struct Progress {
     pub total: Option<u32>,
 }
 
+/// Most bytes in [`Claim::label`].
+pub const MAX_LABEL_BYTES: usize = 256;
+
+/// Most bytes in a directory a creator names.
+pub const MAX_DIRECTORY_BYTES: usize = 4096;
+
 /// Most bytes in [`Status::title`] and in [`Status::note`].
 pub const MAX_STATUS_TEXT_BYTES: usize = 256;
 
@@ -97,6 +103,10 @@ impl Status {
                     "{name} is not one line of at most {MAX_STATUS_TEXT_BYTES} bytes"
                 )));
             }
+        }
+        let directory = self.directory.as_ref();
+        if directory.is_some_and(|path| path.as_os_str().len() > MAX_DIRECTORY_BYTES) {
+            return Err(Refused::new("the directory is too long"));
         }
         Ok(())
     }
@@ -142,37 +152,33 @@ pub struct StartSummary {
     pub env_names: Vec<String>,
 }
 
-/// Someone a creator names. It carries no evidence, because a creator can't
-/// give any: core marks whatever it says as [`Evidence::Vouched`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct Claim {
-    /// Who.
-    pub party: Party,
-    /// Their name as people know it.
-    #[serde(default)]
-    pub label: Option<String>,
-}
-
-impl Claim {
-    /// This claim as core records it, vouched for by `by`.
-    ///
-    /// # Errors
-    ///
-    /// [`Refused`] when it names someone only another creator can name.
-    pub fn vouched(self, by: &CreatorName) -> Result<Attribution, Refused> {
-        if let Party::Outside { creator, .. } = &self.party
-            && creator != by
-        {
-            return Err(Refused::new(format!(
-                "{by} can't name someone at {creator}"
-            )));
-        }
-        Ok(Attribution {
-            party: self.party.into(),
-            evidence: Evidence::Vouched { by: by.clone() }.into(),
-            label: self.label,
-        })
+/// `claim` as core records it, vouched for by the creator `by`. A creator
+/// gives no evidence, because it can't: this is all its word is worth.
+///
+/// # Errors
+///
+/// [`Refused`] when it names someone only another creator can name, or its
+/// label is too long.
+pub fn vouched(claim: Claim, by: &CreatorName) -> Result<Attribution, Refused> {
+    if let Party::Outside { creator, .. } = &claim.party
+        && creator != by
+    {
+        return Err(Refused::new(format!(
+            "{by} can't name someone at {creator}"
+        )));
     }
+    let label = claim.label;
+    if label
+        .as_ref()
+        .is_some_and(|label| label.len() > MAX_LABEL_BYTES)
+    {
+        return Err(Refused::new("the label is too long"));
+    }
+    Ok(Attribution {
+        party: claim.party.into(),
+        evidence: Evidence::Vouched { by: by.clone() }.into(),
+        label,
+    })
 }
 
 /// Refused before anything happened. Doing it again is safe and pointless.

@@ -6,9 +6,9 @@ use super::{NAME, TELL};
 
 pub(super) fn declaration() -> Value {
     let observe = json!({"verbs": ["observe"]});
-    let read = |name: &str, on: &str| {
+    let read = |name: &str| {
         json!({
-            "name": name, "on": on, "effect": "read", "need": observe,
+            "name": name, "effect": "read", "need": observe,
             "repeat": "safe", "timeout_ms": 5000,
         })
     };
@@ -31,6 +31,14 @@ pub(super) fn declaration() -> Value {
                     "formats": ["acme.now/1"], "watch": observe,
                 },
             ],
+            "methods": [
+                read("members"),
+                {
+                    "name": TELL, "effect": "write",
+                    "need": {"verbs": ["input"]}, "repeat": "once", "timeout_ms": 5000,
+                },
+            ],
+            "events": [{"name": "mentioned", "need": observe}],
             "facts": {
                 "placeable": true,
                 "needs_binding": false,
@@ -43,14 +51,6 @@ pub(super) fn declaration() -> Value {
             // Something this phux has never heard of.
             "mood": "warm",
         }],
-        "methods": [
-            read("members", "block"),
-            read("conversations", "creator"),
-            {
-                "name": TELL, "on": "block", "effect": "write",
-                "need": {"verbs": ["input"]}, "repeat": "once", "timeout_ms": 5000,
-            },
-        ],
-        "events": [{"name": "mentioned", "need": observe}],
+        "methods": [read("conversations")],
     })
 }

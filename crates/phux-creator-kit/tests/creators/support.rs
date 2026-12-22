@@ -2,8 +2,8 @@
 
 use std::future::Future;
 
-use phux_core::block::{BlockKey, CreatorName};
-use phux_creator_kit::{Host, Link, StandInSubject, Subject, link, stand_in};
+use phux_core::block::{BlockKey, CreatorName, RunId};
+use phux_creator_kit::{Connected, Form, Host, Link, StandInSubject, Subject, link, stand_in};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
@@ -82,4 +82,28 @@ fn pump(
             }
         }
     });
+}
+
+/// `host` with `subject` on it, as whatever it is.
+pub(crate) async fn on(host: &Host, subject: &impl Subject) -> Connected {
+    let link = subject.connect();
+    let connected = match subject.form() {
+        Form::Linked => host.connect_linked(&subject.creator(), link),
+        Form::Outside => host.connect(&subject.creator(), link),
+    };
+    host.until("it listed what it has", |host| {
+        host.has_listed(&connected).then_some(())
+    })
+    .await
+    .unwrap();
+    host.settle().await;
+    connected
+}
+
+/// One running block of a subject that opens things.
+pub(crate) async fn opened(host: &Host, subject: &impl Subject) -> (BlockKey, RunId) {
+    let opens = subject.samples().opens.unwrap();
+    let name = subject.creator();
+    let opened = host.open(&name, &opens.flavor, opens.good, None).await;
+    opened.unwrap()
 }

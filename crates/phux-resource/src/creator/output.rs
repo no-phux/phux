@@ -3,17 +3,26 @@
 use std::fmt;
 use std::sync::Arc;
 
-use phux_core::Stamp;
-use phux_core::block::{Attribution, RunId};
+use phux_core::block::{Attribution, Claim, RunId};
+use phux_core::{InstanceId, Stamp};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::sync::mpsc;
 
 use super::tag::{Body, Tag};
-use super::values::{Claim, Size};
+use super::values::Size;
 
 /// Most bytes in one record of a log.
 pub const MAX_RECORD_BYTES: usize = 64 * 1024;
+
+/// Most bytes in the body of an event.
+pub const MAX_EVENT_BYTES: usize = 64 * 1024;
+
+/// Most questions one run may have open.
+pub const MAX_OPEN_ASKS: usize = 32;
+
+/// Most blocks one creator may have.
+pub const MAX_BLOCKS: usize = 4096;
 
 /// Most bytes in a snapshot.
 pub const MAX_SNAPSHOT_BYTES: usize = 4 * 1024 * 1024;
@@ -27,8 +36,10 @@ pub struct NewRecord {
     /// unless it is later than core's own clock.
     #[serde(default)]
     pub at: Option<Stamp>,
-    /// The creator's own number for it, rising within a run. Core ignores a
-    /// repeat, so a creator that is not sure a record arrived sends it again.
+    /// The creator's own number for it, one more than the last within a run.
+    /// Core ignores a repeat, so a creator that is not sure a record arrived
+    /// sends it again. A number that is skipped is a record that was lost,
+    /// and core shows a gap there.
     #[serde(default)]
     pub source_seq: Option<u64>,
     /// Who wrote it, when a block takes messages from several people.
@@ -61,12 +72,19 @@ pub struct LogRecord {
     pub source_seq: Option<u64>,
 }
 
-/// How far a viewer has read. The run is part of it, because the next run
-/// counts from the start again.
+/// How far a viewer has read.
+///
+/// The run is part of it, because the next run counts from the start again.
+/// So is the server process that began the log: a log is kept in memory, and
+/// after a cold start the same run begins another one. A position in one log
+/// is never read against another; the viewer starts over instead.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct LogCursor {
     /// The run.
     pub run: RunId,
+    /// The server process that began the log. One that took it over in an
+    /// upgrade keeps the name.
+    pub began: InstanceId,
     /// The last record read, or zero.
     pub after: u64,
 }
@@ -141,7 +159,7 @@ pub enum CutWhy {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Item {
-    /// A stream's next change.
+    /// A stream's next change, in the format of its last picture.
     Chunk {
         /// One more than the last.
         seq: u64,

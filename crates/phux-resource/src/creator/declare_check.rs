@@ -6,7 +6,9 @@ use std::fmt;
 use phux_protocol::kinds::{Verb, Verbs};
 use serde_json::{Map, Value};
 
-use super::declare::{CONTRACT, Declaration, Effect, Flavor, MethodSpec, MethodTarget, Need};
+use super::declare::{
+    CONTRACT, Declaration, Effect, EventSpec, Flavor, MethodSpec, Need, OutputSpec,
+};
 use super::text::{ignored, join};
 
 /// Longest a method may take.
@@ -47,7 +49,8 @@ impl Declaration {
     ///
     /// A field this build does not know is ignored. A flavor, output,
     /// method or event with a value it does not know is left out alone, and
-    /// the rest is kept. Both are noted.
+    /// the rest is kept, also when it was the only thing that drove its
+    /// flavor. All of it is noted.
     ///
     /// # Errors
     ///
@@ -58,11 +61,19 @@ impl Declaration {
             return Err(vec![fault("", "not an object")]);
         };
         let mut given = given.clone();
-        keep_usable::<Flavor>(&mut given, "flavors", &mut notes);
-        keep_usable::<MethodSpec>(&mut given, "methods", &mut notes);
-        keep_usable::<super::declare::EventSpec>(&mut given, "events", &mut notes);
+        let partial = keep_usable_flavors(&mut given, &mut notes);
+        keep_usable::<MethodSpec>(&mut given, "methods", "", &mut notes);
         let given = Value::Object(given);
-        let declaration = Self::deserialize(&given)?;
+        let mut declaration = Self::deserialize(&given)?;
+        // What was left out may have been all that drove the flavor.
+        for (flavor, partial) in declaration.flavors.iter_mut().zip(partial) {
+            let driven = flavor.is_driven();
+            if partial && flavor.facts.controllable != driven {
+                flavor.facts.controllable = driven;
+                let at = format!("flavors.{}", flavor.name);
+                notes.push(fault(&at, "nothing this phux knows drives it"));
+            }
+        }
         let faults = declaration.faults();
         if !faults.is_empty() {
             return Err(faults);
@@ -95,56 +106,54 @@ impl Declaration {
                 .collect::<Vec<_>>()
         };
         out.unique("flavors", self.flavors.iter().flat_map(names));
-        out.unique(
-            "methods",
-            self.methods
-                .iter()
-                .map(|m| format!("{:?} {}", m.on, m.name)),
-        );
-        out.unique("events", self.events.iter().map(|e| e.name.to_string()));
+        out.unique("methods", self.methods.iter().map(|m| m.name.to_string()));
         for (n, flavor) in self.flavors.iter().enumerate() {
-            self.check_flavor(flavor, &format!("flavors.{n}"), &mut out);
+            check_flavor(flavor, &format!("flavors.{n}"), &mut out);
         }
         for (n, method) in self.methods.iter().enumerate() {
-            check_method(method, &format!("methods.{n}"), &mut out);
-        }
-        for (n, event) in self.events.iter().enumerate() {
-            let at = format!("events.{n}");
-            out.need(&event.need, &join(&at, "need"));
-            out.schema(event.schema.as_deref(), &join(&at, "schema"));
+            let at = format!("methods.{n}");
+            check_method(method, &at, &mut out);
+            out.when(method.drives, &join(&at, "drives"), || {
+                "only a method of a block can drive one".to_owned()
+            });
         }
         out.0
     }
+}
 
-    fn check_flavor(&self, flavor: &Flavor, at: &str, out: &mut Faults) {
-        let outputs = flavor.outputs.iter().map(|o| o.name.to_string());
-        out.unique(&join(at, "outputs"), outputs);
-        for (n, output) in flavor.outputs.iter().enumerate() {
-            let at = format!("{at}.outputs.{n}");
-            out.need(&output.watch, &join(&at, "watch"));
-            out.when(output.formats.is_empty(), &join(&at, "formats"), || {
-                "an output needs a format".to_owned()
-            });
-        }
-        out.schema(
-            flavor.options_schema.as_deref(),
-            &join(at, "options_schema"),
-        );
-        let creates = flavor.open_need.verbs.contains(Verb::Create);
-        out.when(!creates, &join(at, "open_need"), || {
-            "opening needs at least the permission to create".to_owned()
+fn check_flavor(flavor: &Flavor, at: &str, out: &mut Faults) {
+    let outputs = flavor.outputs.iter().map(|o| o.name.to_string());
+    out.unique(&join(at, "outputs"), outputs);
+    for (n, output) in flavor.outputs.iter().enumerate() {
+        let at = format!("{at}.outputs.{n}");
+        out.need(&output.watch, &join(&at, "watch"));
+        out.when(output.formats.is_empty(), &join(&at, "formats"), || {
+            "an output needs a format".to_owned()
         });
-        let driven = self
-            .methods
-            .iter()
-            .any(|method| method.drives && method.on == MethodTarget::Block);
-        let can_drive = driven || !flavor.input.is_empty();
-        out.when(
-            flavor.facts.controllable != can_drive,
-            &join(at, "facts.controllable"),
-            || "true exactly when it takes input or a method drives it".to_owned(),
-        );
     }
+    let methods = flavor.methods.iter().map(|m| m.name.to_string());
+    out.unique(&join(at, "methods"), methods);
+    for (n, method) in flavor.methods.iter().enumerate() {
+        check_method(method, &format!("{at}.methods.{n}"), out);
+    }
+    let events = flavor.events.iter().map(|e| e.name.to_string());
+    out.unique(&join(at, "events"), events);
+    for (n, event) in flavor.events.iter().enumerate() {
+        let at = format!("{at}.events.{n}");
+        out.need(&event.need, &join(&at, "need"));
+        out.schema(event.schema.as_deref(), &join(&at, "schema"));
+    }
+    let schema = flavor.options_schema.as_deref();
+    out.schema(schema, &join(at, "options_schema"));
+    let creates = flavor.open_need.verbs.contains(Verb::Create);
+    out.when(!creates, &join(at, "open_need"), || {
+        "opening needs at least the permission to create".to_owned()
+    });
+    out.when(
+        flavor.facts.controllable != flavor.is_driven(),
+        &join(at, "facts.controllable"),
+        || "true exactly when it takes input or a method drives it".to_owned(),
+    );
 }
 
 fn check_method(method: &MethodSpec, at: &str, out: &mut Faults) {
@@ -164,35 +173,56 @@ fn check_method(method: &MethodSpec, at: &str, out: &mut Faults) {
     out.schema(method.result_schema.as_deref(), &join(at, "result_schema"));
 }
 
-/// Leave out the entries of `given[list]` that don't read as a `T`, and the
-/// outputs of those that would without them.
+/// Leave out the flavors that can't be read, and the parts of the others that
+/// can't. Says for each one kept whether a part of it was left out.
+fn keep_usable_flavors(given: &mut Map<String, Value>, notes: &mut Vec<Fault>) -> Vec<bool> {
+    let mut partial = Vec::new();
+    if let Some(Value::Array(flavors)) = given.get_mut("flavors") {
+        for (n, flavor) in flavors.iter_mut().enumerate() {
+            let Value::Object(fields) = flavor else {
+                partial.push(false);
+                continue;
+            };
+            let at = format!("flavors.{n}");
+            let before = notes.len();
+            keep_usable::<OutputSpec>(fields, "outputs", &at, notes);
+            keep_usable::<MethodSpec>(fields, "methods", &at, notes);
+            keep_usable::<EventSpec>(fields, "events", &at, notes);
+            partial.push(notes.len() > before);
+        }
+    }
+    let kept = keep_usable::<Flavor>(given, "flavors", "", notes);
+    let pairs = partial.into_iter().zip(kept);
+    pairs
+        .filter_map(|(part, kept)| kept.then_some(part))
+        .collect()
+}
+
+/// Leave out the entries of `given[list]` that don't read as a `T`, and say
+/// for each whether it was kept.
 fn keep_usable<T: serde::de::DeserializeOwned>(
     given: &mut Map<String, Value>,
     list: &str,
+    within: &str,
     notes: &mut Vec<Fault>,
-) {
+) -> Vec<bool> {
     let Some(Value::Array(entries)) = given.get_mut(list) else {
-        return;
+        return Vec::new();
     };
-    let mut kept = Vec::new();
-    for (n, mut entry) in std::mem::take(entries).into_iter().enumerate() {
-        let at = format!("{list}.{n}");
-        if let Value::Object(fields) = &mut entry
-            && list == "flavors"
-        {
-            let mut inner = Vec::new();
-            keep_usable::<super::declare::OutputSpec>(fields, "outputs", &mut inner);
-            notes.extend(inner.into_iter().map(|note| Fault {
-                at: join(&at, &note.at),
-                why: note.why,
-            }));
-        }
-        match serde_json::from_value::<T>(entry.clone()) {
-            Ok(_) => kept.push(entry),
-            Err(error) => notes.push(fault(&at, &format!("left out: {error}"))),
+    let read = entries
+        .iter()
+        .map(|entry| serde_json::from_value::<T>(entry.clone()));
+    let errors: Vec<_> = read.map(Result::err).collect();
+    for (n, error) in errors.iter().enumerate() {
+        if let Some(error) = error {
+            let at = join(within, &format!("{list}.{n}"));
+            notes.push(fault(&at, &format!("left out: {error}")));
         }
     }
-    *entries = kept;
+    let kept: Vec<_> = errors.iter().map(Option::is_none).collect();
+    let mut keep = kept.iter();
+    entries.retain(|_| keep.next() == Some(&true));
+    kept
 }
 
 fn fault(at: &str, why: &str) -> Fault {

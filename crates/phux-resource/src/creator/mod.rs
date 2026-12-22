@@ -30,6 +30,7 @@
 //! contract yet: it stands beside [`crate::ResourceHandle`] until each kind
 //! moves over.
 
+mod access;
 mod ask;
 mod call;
 mod declare;
@@ -43,6 +44,7 @@ mod tag;
 mod text;
 mod values;
 
+pub use access::{Access, Secret};
 pub use ask::{
     Answer, AnswerBy, AnswerVerdict, Ask, AskForm, AskItem, AskOption, MAX_ASK_BYTES, Reply,
     WebLink,
@@ -52,8 +54,8 @@ pub use call::{
     TellResult, WhenBusy, tell_spec,
 };
 pub use declare::{
-    CONTRACT, Declaration, Delivery, Effect, EventSpec, Flavor, MethodSpec, MethodTarget, Need,
-    OutputSpec, Repeat,
+    CONTRACT, Contributed, Contribution, Declaration, Delivery, Effect, EventSpec, Flavor,
+    MethodSpec, Need, OutputSpec, Repeat,
 };
 pub use declare_check::{Fault, ReadDeclaration};
 pub use input::{
@@ -67,15 +69,17 @@ pub use message::{
     OnRecord, Ready, Reported, ToCore, ToCreator,
 };
 pub use output::{
-    Adapt, Cut, CutWhy, Item, LogCursor, LogRecord, LogStep, MAX_RECORD_BYTES, MAX_SNAPSHOT_BYTES,
-    NewRecord, NewSnapshot, OpenView, SnapshotValue, ViewFailed, ViewLane, ViewStart,
+    Adapt, Cut, CutWhy, Item, LogCursor, LogRecord, LogStep, MAX_BLOCKS, MAX_EVENT_BYTES,
+    MAX_OPEN_ASKS, MAX_RECORD_BYTES, MAX_SNAPSHOT_BYTES, NewRecord, NewSnapshot, OpenView,
+    SnapshotValue, ViewFailed, ViewLane, ViewStart,
 };
+pub use phux_core::block::{Claim, Role};
 pub use port::{
-    Announce, Announced, BlockPort, CoreSide, CreatorPort, LogWriter, Report, Role, RunAt,
-    SnapshotWriter, StreamSide, StreamWriter, Undeclared, Withdrawn,
+    Announce, Announced, BlockPort, CoreSide, CreatorPort, Gone, GoneWhy, LogWriter, Report,
+    RunAnswer, RunAt, SnapshotWriter, StreamSide, StreamWriter, Undeclared, Withdrawn,
 };
 pub use tag::{AskId, Body, Tag};
 pub use values::{
-    Activity, Claim, MAX_STATUS_TEXT_BYTES, Progress, Refused, Size, SizeUnit, StartHints,
-    StartSummary, Status, Stop,
+    Activity, MAX_DIRECTORY_BYTES, MAX_LABEL_BYTES, MAX_STATUS_TEXT_BYTES, Progress, Refused, Size,
+    SizeUnit, StartHints, StartSummary, Status, Stop, vouched,
 };

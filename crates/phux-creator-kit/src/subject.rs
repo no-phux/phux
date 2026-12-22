@@ -1,7 +1,7 @@
 //! How a creator describes itself to the checks.
 
-use phux_core::block::{Attribution, CreatorName, FlavorName, Opaque};
-use phux_resource::creator::{Body, Local, MethodTarget, Reply, Size, Tag};
+use phux_core::block::{Attribution, CreatorName, ExternalId, FlavorName, Opaque};
+use phux_resource::creator::{Body, Local, Reply, Size, Tag};
 
 use crate::link::Link;
 
@@ -27,6 +27,17 @@ pub trait Subject {
     /// Says whether it did.
     fn stir(&self) -> bool {
         false
+    }
+
+    /// How many runs it really started, if it counts.
+    fn began(&self) -> Option<usize> {
+        None
+    }
+
+    /// Something it announced stops being shared with phux, connected or
+    /// not. Says its own id and the name phux knew it by.
+    fn go_private(&self) -> Option<(ExternalId, String)> {
+        None
     }
 
     /// What to try on it.
@@ -72,6 +83,15 @@ pub struct Samples {
     pub stranger: Option<Attribution>,
 }
 
+/// Whom a method is asked of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum On {
+    /// One block.
+    Block,
+    /// The creator itself.
+    Creator,
+}
+
 /// Something to open.
 #[derive(Debug, Clone)]
 pub struct Opens {
@@ -89,7 +109,7 @@ pub struct MethodSample {
     /// Its name.
     pub method: Tag,
     /// What it is asked of.
-    pub on: MethodTarget,
+    pub on: On,
     /// Arguments it takes.
     pub args: Opaque,
 }

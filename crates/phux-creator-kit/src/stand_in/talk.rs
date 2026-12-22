@@ -16,6 +16,8 @@ pub(super) struct Talk {
     pub(super) question: Option<Value>,
     /// Someone closed it in phux: it says no more about it there.
     pub(super) closed: bool,
+    /// It is no longer shared with phux.
+    pub(super) private: bool,
     /// How phux names it on this connection.
     pub(super) at: Option<Value>,
 }
@@ -62,7 +64,7 @@ impl Talk {
             .collect();
         json!({
             "id": self.id, "name": self.name, "members": self.members, "said": said,
-            "question": self.question, "closed": self.closed,
+            "question": self.question, "closed": self.closed, "private": self.private,
         })
     }
 
@@ -76,6 +78,7 @@ impl Talk {
             said: Vec::new(),
             question: Some(json["question"].clone()).filter(|ask| !ask.is_null()),
             closed: json["closed"] == true,
+            private: json["private"] == true,
             at: None,
         };
         for said in list(&json["said"]) {

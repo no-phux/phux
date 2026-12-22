@@ -1,45 +1,49 @@
-//! A creator phux does not own.
+//! Creators phux does not own.
 //!
-//! `acme.campfire` is a small chat service that was running before phux and
-//! goes on without it. This is what its author would write from the message
-//! list alone: it uses no phux type, and a test keeps it that way. If the
-//! messages change shape, this breaks, and so would every program like it.
+//! These are what their authors would write from the message list alone: they
+//! use no phux type, and a test keeps it that way. If the messages change
+//! shape, they break, and so would every program like them. Each is plain
+//! state: a line in, lines out. Whoever carries the lines may drop them at
+//! any moment, and they are never told.
 //!
-//! Several people use it. Alice is in both conversations and has linked her
-//! account to the phux owner; Bob is in one. Whoever asks through phux is
-//! checked here, on every request: phux letting someone in says nothing
-//! about who may read Alice's taxes.
+//! [`StandIn`] is `acme.campfire`, a small chat service that was running
+//! before phux and goes on without it. Several people use it. Alice is in
+//! both conversations and has linked her account to the phux owner; Bob is in
+//! one. Whoever asks through phux is checked here, on every request: phux
+//! letting someone in says nothing about who may read Alice's taxes.
 //!
-//! It is plain state: a line in, lines out. Whoever carries the lines may
-//! drop them at any moment, and it is never told.
+//! [`Timer`] is `acme.timer`, which runs things when phux asks.
 
 mod declaration;
+mod mouth;
 mod talk;
+mod timer;
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 
 use declaration::declaration;
+use mouth::Mouth;
 use talk::{Talk, about, person, question, text};
+pub use timer::{NAME as TIMER, Timer};
 
 /// The name it is installed under.
 pub const NAME: &str = "acme.campfire";
 
 const TELL: &str = "phux.tell/1";
 
-/// The service, and its end of a connection to phux.
+/// The chat service, and its end of a connection to phux.
 #[derive(Debug, Clone)]
 pub struct StandIn {
     talks: Vec<Talk>,
-    /// The last registration phux gave it.
-    last: Option<u64>,
-    /// Bytes of output it may still send.
-    credit: u64,
-    /// Output waiting for credit.
-    waiting: VecDeque<(u64, Value)>,
+    /// What phux knows it by when it comes back.
+    proof: Value,
+    /// Its registration on this connection.
+    generation: Value,
+    mouth: Mouth,
     /// What each named request got, so a repeat gets the same.
     done: BTreeMap<String, Value>,
 }
@@ -53,6 +57,7 @@ impl Default for StandIn {
             said: Vec::new(),
             question: None,
             closed: false,
+            private: false,
             at: None,
         };
         let mut service = Self {
@@ -60,9 +65,9 @@ impl Default for StandIn {
                 talk("c-1", "Release plan", &["alice", "bob"]),
                 talk("c-2", "Alice's taxes", &["alice"]),
             ],
-            last: None,
-            credit: 0,
-            waiting: VecDeque::new(),
+            proof: Value::Null,
+            generation: Value::Null,
+            mouth: Mouth::default(),
             done: BTreeMap::new(),
         };
         service.talks[0].say("bob", "Shall we ship on Friday?");
@@ -82,9 +87,9 @@ impl StandIn {
         let done = json["done"].as_object().cloned().unwrap_or_default();
         Self {
             talks: talks.iter().map(Talk::load).collect(),
-            last: json["last"].as_u64(),
-            credit: 0,
-            waiting: VecDeque::new(),
+            proof: json["proof"].clone(),
+            generation: Value::Null,
+            mouth: Mouth::default(),
             done: done.into_iter().collect(),
         }
     }
@@ -94,138 +99,161 @@ impl StandIn {
     #[must_use]
     pub fn saved(&self) -> String {
         let talks: Vec<_> = self.talks.iter().map(Talk::save).collect();
-        json!({"talks": talks, "last": self.last, "done": self.done}).to_string()
+        json!({"talks": talks, "proof": self.proof, "done": self.done}).to_string()
     }
 
     /// A new connection to phux. The old one is gone, and whatever was on
     /// its way with it.
     pub fn connect(&mut self) -> Vec<String> {
-        self.credit = 0;
-        self.waiting.clear();
+        self.mouth = Mouth::default();
         for talk in &mut self.talks {
             talk.at = None;
         }
         let register = json!({
             "type": "creator_register",
             "declaration": declaration(),
-            "last": self.last,
+            "proof": self.proof,
         });
         vec![register.to_string()]
     }
 
     /// Alice writes in every conversation, from her own phone.
     pub fn stir(&mut self) -> Vec<String> {
-        let mut out = Vec::new();
         for n in 0..self.talks.len() {
+            let from = self.talks[n].said.len();
             self.talks[n].say("alice", "Good morning.");
-            self.show_from(n, self.talks[n].said.len() - 1);
-            self.flush(&mut out);
+            self.show_from(n, from);
         }
-        out
+        self.mouth.flush()
+    }
+
+    /// Someone makes the first shared conversation private, at Acme. Says its
+    /// id and its name, and what phux hears of it now.
+    pub fn go_private(&mut self) -> Option<(String, String, Vec<String>)> {
+        let talk = self.talks.iter_mut().find(|talk| !talk.private)?;
+        talk.private = true;
+        if let Some(at) = talk.at.take() {
+            let why = json!({"why": "not_shared"});
+            self.mouth.say(&about(&at, "block_withdraw", why));
+        }
+        Some((talk.id.clone(), talk.name.clone(), self.mouth.flush()))
     }
 
     /// Take one line from phux.
     pub fn hear(&mut self, line: &str) -> Vec<String> {
         let message: Value = serde_json::from_str(line).unwrap_or_default();
-        let mut out = Vec::new();
-        self.take(&message, &mut out);
-        self.flush(&mut out);
-        out
+        self.take(&message);
+        self.mouth.flush()
     }
 
-    fn take(&mut self, message: &Value, out: &mut Vec<String>) {
+    fn take(&mut self, message: &Value) {
         let request = &message["request"];
-        let mut say = |message: Value| out.push(message.to_string());
-        match message["type"].as_str().unwrap_or_default() {
-            "creator_ready" => self.ready(message, out),
-            "block_announced" => self.announced(message),
-            "block_closed" => {
-                if let Some(talk) = self.talk_mut(message) {
-                    talk.closed = true;
-                    talk.at = None;
+        let answer = match message["type"].as_str().unwrap_or_default() {
+            "creator_ready" => return self.ready(message),
+            "block_announced" => return self.announced(message),
+            "block_released" => {
+                let external = message["external"].clone();
+                let mut talks = self.talks.iter();
+                if let Some(n) = talks.position(|talk| external == json!(talk.id)) {
+                    self.announce(n);
                 }
+                return;
             }
+            "block_closed" => return self.closed(message),
+            "block_answer" => return self.answer(message),
+            "block_stop" => return self.stop(message),
+            "credit" => return self.mouth.fill(&message["bytes"]),
             "block_read" | "block_call" => {
-                let answer = match self.asked(message, out) {
+                let answer = match self.asked(message) {
                     Ok(result) => json!({"ok": result}),
                     Err(why) => json!({"failed": {"refused": {"why": why}}}),
                 };
-                let result = json!({"type": "block_result", "request": request, "answer": answer});
-                out.push(result.to_string());
+                json!({"type": "block_result", "request": request, "answer": answer})
             }
-            "block_answer" => self.answer(message, out),
-            "credit" => self.credit += message["bytes"].as_u64().unwrap_or_default(),
-            "block_stop" => self.stop(message, out),
-            "block_input" => {
+            "block_input" if !message["input"]["operation"].is_null() => {
+                let why = json!({"refused": {"why": "write with tell"}});
                 let operation = &message["input"]["operation"];
-                if !operation.is_null() {
-                    let why = json!({"refused": {"why": "write with tell"}});
-                    let more = json!({"operation": operation, "verdict": why});
-                    say(about(message, "input_taken", more));
-                }
+                let more = json!({"operation": operation, "verdict": why});
+                about(message, "input_taken", more)
             }
             "block_start" => {
-                let start = &message["start"];
                 let at = json!({
-                    "block": start["block"]["block"],
-                    "run": start["run"],
+                    "block": message["start"]["block"]["block"],
+                    "run": message["start"]["run"],
                     "generation": message["generation"],
                 });
                 let failed = json!({"stage": "open", "why": "conversations begin at Acme"});
-                say(about(&at, "block_failed", json!({"failed": failed})));
+                about(&at, "block_failed", json!({"failed": failed}))
             }
-            "review_start" => say(json!({
+            "review_start" => json!({
                 "type": "start_review", "request": request,
                 "answer": {"failed": {"why": "conversations begin at Acme"}},
-            })),
-            "block_view" => say(json!({
+            }),
+            "block_view" => json!({
                 "type": "block_cut", "request": request, "answer": {"failed": "no_format"},
-            })),
-            "block_save" => say(json!({
+            }),
+            "block_save" => json!({
                 "type": "block_saved", "request": request, "answer": {"ok": null},
-            })),
-            "block_resize" | "creator_refused" | "refused" | "unsupported" => {}
-            what => say(json!({"type": "unsupported", "what": what, "request": request})),
-        }
+            }),
+            // What a resumed run came to is said again when it is announced.
+            "block_input" | "block_resize" | "run_answered" | "creator_refused"
+            | "creator_replaced" | "refused" | "unsupported" => return,
+            what => json!({"type": "unsupported", "what": what, "request": request}),
+        };
+        self.mouth.say(&answer);
     }
 
     /// Take back what phux has it down for, then say everything there is.
-    fn ready(&mut self, ready: &Value, out: &mut Vec<String>) {
-        self.last = ready["generation"].as_u64();
-        self.credit = ready["limits"]["output"].as_u64().unwrap_or_default();
+    fn ready(&mut self, ready: &Value) {
+        self.proof = ready["proof"].clone();
+        self.generation = ready["generation"].clone();
+        self.mouth.fill(&ready["limits"]["credit"]);
         for run in ready["runs"].as_array().into_iter().flatten() {
             let held = self
                 .talks
                 .iter()
-                .any(|talk| run["external"] == json!(talk.id) && !talk.closed);
+                .any(|talk| run["external"] == json!(talk.id) && !talk.closed && !talk.private);
             if held {
                 let at = json!({
-                    "block": run["block"]["block"], "run": run["run"], "generation": self.last,
+                    "block": run["block"]["block"], "run": run["run"],
+                    "generation": self.generation,
                 });
-                out.push(about(&at, "run_resumed", json!({})).to_string());
+                self.mouth.say(&about(&at, "run_resumed", json!({})));
             }
         }
-        for talk in &self.talks {
-            let announce = json!({
-                "external": talk.id,
-                "flavor": "conversation",
-                "name": talk.name,
-                "started_by": person(&talk.members[0]),
-                "acts_for": "shared",
-                "status": talk.status(),
-            });
-            let message = json!({
-                "type": "block_announce", "generation": self.last, "announce": announce,
-            });
-            out.push(message.to_string());
+        for n in 0..self.talks.len() {
+            self.announce(n);
         }
-        out.push(json!({"type": "list_done", "generation": self.last}).to_string());
+        self.mouth
+            .say(&json!({"type": "list_done", "generation": self.generation}));
+    }
+
+    /// Say that a conversation exists, or that phux must forget it.
+    fn announce(&mut self, n: usize) {
+        let talk = &self.talks[n];
+        if talk.private {
+            self.mouth.say(&json!({
+                "type": "block_withdraw_external", "generation": self.generation,
+                "external": talk.id, "why": "not_shared",
+            }));
+            return;
+        }
+        let announce = json!({
+            "external": talk.id,
+            "flavor": "conversation",
+            "name": talk.name,
+            "started_by": person(&talk.members[0]),
+            "acts_for": "shared",
+            "status": talk.status(),
+        });
+        self.mouth.say(&json!({
+            "type": "block_announce", "generation": self.generation, "announce": announce,
+        }));
     }
 
     fn announced(&mut self, message: &Value) {
-        let generation = self.last;
-        let mut talks = self.talks.iter().enumerate();
-        let Some((n, _)) = talks.find(|(_, talk)| message["external"] == json!(talk.id)) else {
+        let mut talks = self.talks.iter();
+        let Some(n) = talks.position(|talk| message["external"] == json!(talk.id)) else {
             return;
         };
         let answer = &message["answer"]["ok"];
@@ -234,21 +262,36 @@ impl StandIn {
             return;
         };
         self.talks[n].at = Some(json!({
-            "block": known["block"]["block"], "run": known["run"], "generation": generation,
+            "block": known["block"]["block"], "run": known["run"],
+            "generation": self.generation,
         }));
-        // Whatever arrived before carries the same numbers and is ignored.
-        self.show_from(n, 0);
+        // What phux has already it need not hear again.
+        let has = known["logs"]["events"].as_u64().unwrap_or_default();
+        self.show_from(n, usize::try_from(has).unwrap_or_default());
         if let Some(ask) = self.talks[n].question.clone() {
-            self.queue(n, "block_ask", ask, 0);
+            self.say(n, "block_ask", ask);
         }
     }
 
-    /// Queue everything said in a conversation from the `from`th thing on.
+    /// Someone closed it in phux. It goes on at Acme, and phux is told so.
+    fn closed(&mut self, message: &Value) {
+        let ours = self.talks.iter_mut().find(|talk| talk.is_at(message));
+        let answer = ours.map_or_else(
+            || about(message, "block_lost", json!({})),
+            |talk| {
+                talk.closed = true;
+                talk.at = None;
+                about(message, "block_withdraw", json!({"why": "not_shared"}))
+            },
+        );
+        self.mouth.say(&answer);
+    }
+
+    /// Say everything in a conversation from the `from`th thing on.
     fn show_from(&mut self, n: usize, from: usize) {
         for at in from..self.talks[n].said.len() {
             let said = &self.talks[n].said[at];
             let text = if said.private { "" } else { &said.text };
-            let cost = text.len() as u64;
             let item = json!({"record": {
                 "kind": "said",
                 "source_seq": at + 1,
@@ -256,47 +299,22 @@ impl StandIn {
                 "withheld": said.private,
                 "body": STANDARD.encode(text),
             }});
-            self.queue(
-                n,
-                "block_output",
-                json!({"output": "events", "item": item}),
-                cost,
-            );
+            self.say(n, "block_output", json!({"output": "events", "item": item}));
         }
         let now = json!({"said": self.talks[n].said.len()}).to_string();
         let item = json!({"snapshot": {"format": "acme.now/1", "body": STANDARD.encode(&now)}});
-        let cost = now.len() as u64;
-        self.queue(
-            n,
-            "block_output",
-            json!({"output": "now", "item": item}),
-            cost,
-        );
+        self.say(n, "block_output", json!({"output": "now", "item": item}));
     }
 
-    fn queue(&mut self, n: usize, what: &str, more: Value, cost: u64) {
+    /// Say something about a conversation, if phux shows it.
+    fn say(&mut self, n: usize, what: &str, more: Value) {
         if let Some(at) = &self.talks[n].at {
-            self.waiting.push_back((cost, about(at, what, more)));
+            self.mouth.say(&about(at, what, more));
         }
-    }
-
-    fn flush(&mut self, out: &mut Vec<String>) {
-        while let Some((cost, _)) = self.waiting.front() {
-            let Some(left) = self.credit.checked_sub(*cost) else {
-                return;
-            };
-            self.credit = left;
-            let next = self.waiting.pop_front();
-            out.extend(next.map(|(_, message)| message.to_string()));
-        }
-    }
-
-    fn talk_mut(&mut self, at: &Value) -> Option<&mut Talk> {
-        self.talks.iter_mut().find(|talk| talk.is_at(at))
     }
 
     /// Use a method for whoever asks, if they may.
-    fn asked(&mut self, message: &Value, out: &mut Vec<String>) -> Result<Value, String> {
+    fn asked(&mut self, message: &Value) -> Result<Value, String> {
         let call = &message["call"];
         let who = self.who(&call["from"]).ok_or("Acme does not know you")?;
         let method = call["method"].as_str().unwrap_or_default();
@@ -321,7 +339,7 @@ impl StandIn {
                 if let Some(first) = self.done.get(&operation) {
                     return Ok(first.clone());
                 }
-                let told = self.tell(n, &who, &call["args"], out)?;
+                let told = self.tell(n, &who, &call["args"])?;
                 self.done.insert(operation, told.clone());
                 Ok(told)
             }
@@ -347,13 +365,7 @@ impl StandIn {
         known.then(|| id.to_owned())
     }
 
-    fn tell(
-        &mut self,
-        n: usize,
-        who: &str,
-        args: &Value,
-        out: &mut Vec<String>,
-    ) -> Result<Value, String> {
+    fn tell(&mut self, n: usize, who: &str, args: &Value) -> Result<Value, String> {
         let bytes = args["bytes"]
             .as_str()
             .and_then(|text| STANDARD.decode(text).ok());
@@ -368,25 +380,19 @@ impl StandIn {
         self.show_from(n, from);
         if words.contains('@') {
             let body = text(words);
-            self.queue(
-                n,
-                "block_event",
-                json!({"name": "mentioned", "body": body}),
-                0,
-            );
+            self.say(n, "block_event", json!({"name": "mentioned", "body": body}));
         }
         if words.starts_with("ask") && self.talks[n].question.is_none() {
             let ask = question(from, words);
             self.talks[n].question = Some(ask.clone());
-            self.queue(n, "block_ask", ask, 0);
+            self.say(n, "block_ask", ask);
             let status = self.talks[n].status();
-            self.queue(n, "block_status", status, 0);
+            self.say(n, "block_status", status);
         }
-        self.flush(out);
         Ok(json!({"format": "phux.told/1", "bytes": STANDARD.encode("\"accepted\"")}))
     }
 
-    fn answer(&mut self, message: &Value, out: &mut Vec<String>) {
+    fn answer(&mut self, message: &Value) {
         let answer = &message["answer"];
         let operation = answer["operation"].as_str().unwrap_or_default().to_owned();
         let first = self.done.get(&operation).cloned();
@@ -395,7 +401,7 @@ impl StandIn {
         let more = json!({
             "ask": answer["ask"], "operation": answer["operation"], "verdict": verdict,
         });
-        out.push(about(message, "answer_taken", more).to_string());
+        self.mouth.say(&about(message, "answer_taken", more));
     }
 
     /// Only a person of its own may answer, and only one of them.
@@ -426,20 +432,18 @@ impl StandIn {
         self.talks[n].say(&who, &words);
         self.show_from(n, from);
         let status = self.talks[n].status();
-        self.queue(n, "block_status", status, 0);
+        self.say(n, "block_status", status);
         json!("taken")
     }
 
     /// Phux asked for it to end, so the conversation is archived.
-    fn stop(&mut self, message: &Value, out: &mut Vec<String>) {
+    fn stop(&mut self, message: &Value) {
         let mut talks = self.talks.iter();
         let Some(n) = talks.position(|talk| talk.is_at(message)) else {
             return;
         };
         self.talks.remove(n);
-        self.waiting
-            .retain(|(_, waiting)| waiting["block"] != message["block"]);
-        let outcome = json!({"finished": {"ok": true}});
-        out.push(about(message, "block_ended", json!({"outcome": outcome})).to_string());
+        let outcome = json!({"outcome": {"finished": {"ok": true}}});
+        self.mouth.say(&about(message, "block_ended", outcome));
     }
 }

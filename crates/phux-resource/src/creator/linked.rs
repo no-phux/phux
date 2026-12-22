@@ -10,12 +10,13 @@ use phux_core::ProcIdentity;
 use phux_core::block::{BlockRef, FlavorName, Opaque, RunId};
 use serde::{Deserialize, Serialize};
 
+use super::access::Access;
 use super::ask::{Answer, AnswerVerdict};
 use super::call::{Call, CallFailed, StartFailed};
-use super::declare::Declaration;
+use super::declare::{Contributed, Declaration};
 use super::input::{FastPort, Input, InputVerdict};
 use super::output::{OpenView, ViewFailed, ViewStart};
-use super::port::{BlockPort, CreatorPort};
+use super::port::{BlockPort, CreatorPort, Gone};
 use super::values::{Refused, Size, StartHints, StartSummary, Stop};
 
 /// Work awaited on the server's own thread, after its state lock is
@@ -69,8 +70,12 @@ pub struct Start {
     pub block: BlockRef,
     /// The run.
     pub run: RunId,
-    /// What to make.
+    /// What to make: always a flavor the creator declared.
     pub flavor: FlavorName,
+    /// The plugin's flavor it was asked for by, when that stands on
+    /// `flavor`. For showing; `flavor` and `options` say everything.
+    #[serde(default)]
+    pub contributed: Option<Contributed>,
     /// How: exactly the bytes that were asked for or reviewed.
     #[serde(with = "super::text::opaque")]
     pub options: Opaque,
@@ -83,6 +88,9 @@ pub struct Start {
     /// Where it was opened.
     #[serde(default)]
     pub hints: StartHints,
+    /// This run's own way into phux, for the program it starts.
+    #[serde(default)]
+    pub access: Option<Access>,
 }
 
 /// A run to take back.
@@ -160,9 +168,14 @@ pub trait BlockIo: Send + Sync + Debug {
     /// Stop. The end is reported like any other end.
     fn stop(&self, how: Stop);
 
-    /// Someone closed it here, and its record is gone. Nothing said about it
-    /// is heard. It need not end: what was announced lives elsewhere.
-    fn closed(&self);
+    /// Its block is gone, so nobody can see or stop it from here any more.
+    ///
+    /// A run core asked for ends now, the way `gone` says, and reports it. One
+    /// the creator announced was there before phux and may go on: then it is
+    /// withdrawn ([`CreatorPort::withdraw`]). Core keeps the stop on record
+    /// until it hears one of the two, and asks again after a restart. Nothing
+    /// else about the run is heard.
+    fn closed(&self, gone: Gone);
 
     /// Serve one viewer of a stream.
     fn view(&self, open: OpenView) -> Local<Result<ViewStart, ViewFailed>>;

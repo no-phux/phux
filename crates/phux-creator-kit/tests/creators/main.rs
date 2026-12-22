@@ -1,5 +1,5 @@
-//! The checks against every creator the kit has, and the stand-in's own
-//! story from its first announcement to its return.
+//! The checks against every creator the kit has, and what the host must do
+//! that no creator can be asked about.
 
 #![allow(
     clippy::expect_used,
@@ -14,4 +14,5 @@ mod outside;
 mod planted;
 mod process;
 mod support;
+mod trust;
 mod typing;

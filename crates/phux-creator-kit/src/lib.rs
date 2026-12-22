@@ -8,8 +8,8 @@
 //!   same messages.
 //! - [`toy`] has two linked creators: one that is typed into and one that is
 //!   not.
-//! - [`stand_in`] is a creator phux does not own. It knows the messages and
-//!   no phux type.
+//! - [`stand_in`] has two creators phux does not own. They know the messages
+//!   and no phux type.
 //!
 //! To check a creator, describe it with a [`Subject`] and call
 //! [`conformance::check`].
@@ -26,8 +26,10 @@ mod subject;
 mod subjects;
 pub mod toy;
 
-pub use host::{Connected, Host, PATIENCE, Restart, Stored, Use, owner};
+pub use host::{Connected, Host, PATIENCE, Restart, StartTrouble, Stored, Use, owner};
 pub use link::{Link, link};
 pub use linked::Linked;
-pub use subject::{Form, InputSample, MethodSample, Opens, Samples, Subject};
-pub use subjects::{BoardSubject, EchoSubject, StandInSubject, tell};
+pub use subject::{Form, InputSample, MethodSample, On, Opens, Samples, Subject};
+pub use subjects::{
+    BoardSubject, EchoSubject, Outside, Program, StandInSubject, TimerSubject, tell,
+};

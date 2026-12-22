@@ -1,0 +1,253 @@
+//! What core says to a creator that is a program of its own.
+
+use phux_core::InstanceId;
+use phux_core::block::{
+    BlockKey, BlockRef, CreatorGeneration, ExternalId, FlavorName, HostKey, Opaque, RunId, RunState,
+};
+use serde::{Deserialize, Serialize};
+
+use super::Answered;
+#[expect(unused_imports, reason = "for the documentation")]
+use super::FromCreator;
+use crate::creator::access::Secret;
+use crate::creator::ask::Answer;
+use crate::creator::call::Call;
+use crate::creator::declare::Contributed;
+use crate::creator::input::Input;
+use crate::creator::linked::Start;
+use crate::creator::output::OpenView;
+use crate::creator::port::{Announced, Gone, RunAnswer, RunAt};
+use crate::creator::values::{Refused, Size, Stop};
+
+/// What core says to a creator.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ToCreator {
+    /// It is registered.
+    CreatorReady(Ready),
+    /// It is not, or it broke a limit, and the connection ends. Runs it held
+    /// stay as they are, as after any other cut.
+    CreatorRefused {
+        /// Everything that was wrong.
+        why: Vec<String>,
+    },
+    /// Its own successor registered ([`FromCreator::CreatorRegister`]), and
+    /// the connection ends. Whoever reads this must let go of its runs: the
+    /// successor has them.
+    CreatorReplaced,
+    /// Start a run. Answered with `block_started` or `block_failed`.
+    ///
+    /// Core says it again, after `list_done`, to a proven successor that did
+    /// not resume a run still starting: the first one may never have arrived.
+    /// So a creator notes the block and run before it starts anything, and
+    /// never starts the same two twice.
+    BlockStart {
+        /// The registration that will own it.
+        generation: CreatorGeneration,
+        /// The run.
+        start: Box<Start>,
+    },
+    /// Say what saved options would run. Answered with `start_review`.
+    ReviewStart {
+        /// Names the answer.
+        request: u32,
+        /// The flavor.
+        flavor: FlavorName,
+        /// The options.
+        #[serde(with = "crate::creator::text::opaque")]
+        saved: Opaque,
+    },
+    /// An answer to `run_resumed`. Every one gets this.
+    RunAnswered {
+        /// The run.
+        #[serde(flatten)]
+        at: RunAt,
+        /// What became of it.
+        answer: RunAnswer,
+    },
+    /// Whoever held a run this registration was refused is gone. It may
+    /// resume it, or announce it again.
+    BlockReleased {
+        /// The block.
+        block: BlockKey,
+        /// Its run.
+        run: RunId,
+        /// The creator's own id for it, if it was announced.
+        #[serde(default)]
+        external: Option<ExternalId>,
+    },
+    /// An answer to `block_announce`.
+    BlockAnnounced {
+        /// What was announced.
+        external: ExternalId,
+        /// What became of it.
+        answer: Answered<Announced, Refused>,
+    },
+    /// Input.
+    BlockInput {
+        /// The run.
+        #[serde(flatten)]
+        at: RunAt,
+        /// The input. One with an operation is answered with `input_taken`.
+        input: Input,
+    },
+    /// A new size.
+    BlockResize {
+        /// The run.
+        #[serde(flatten)]
+        at: RunAt,
+        /// The size.
+        size: Size,
+    },
+    /// Use a method that changes nothing. Answered with `block_result`.
+    BlockRead(Asked),
+    /// Use a method that changes something. Answered with `block_result`.
+    BlockCall(Asked),
+    /// A viewer wants a stream. Answered with `block_cut`.
+    BlockView {
+        /// Names the answer.
+        request: u32,
+        /// The run.
+        #[serde(flatten)]
+        at: RunAt,
+        /// What it wants.
+        view: OpenView,
+    },
+    /// Room for this many more bytes ([`Limits::credit`]).
+    Credit {
+        /// How many.
+        bytes: u64,
+    },
+    /// An answer to a question. Answered with `answer_taken`.
+    BlockAnswer {
+        /// The run that asked.
+        #[serde(flatten)]
+        at: RunAt,
+        /// The answer.
+        answer: Box<Answer>,
+    },
+    /// Say what a later run would need. Answered with `block_saved`.
+    BlockSave {
+        /// Names the answer.
+        request: u32,
+        /// The run.
+        #[serde(flatten)]
+        at: RunAt,
+    },
+    /// Stop. Answered with `block_ended` when it has. Also sent when the
+    /// server stops for good; one that only replaces itself says nothing and
+    /// the connection drops.
+    BlockStop {
+        /// The run.
+        #[serde(flatten)]
+        at: RunAt,
+        /// How.
+        how: Stop,
+    },
+    /// The block is gone, and its run is not over ([`Gone`]).
+    ///
+    /// Answered with `block_ended`; for something the creator announced and
+    /// lets go on, with `block_withdraw`; and for a run it knows nothing of,
+    /// with `block_lost`: core then looks for the process itself, if it knows
+    /// one. Core says it again after every registration until one of them
+    /// comes, so closing something while its creator is away still ends it.
+    BlockClosed {
+        /// The run.
+        #[serde(flatten)]
+        at: RunAt,
+        /// How it left, and how to end the run.
+        gone: Gone,
+    },
+    /// Something it said was not taken: it named an old run, an undeclared
+    /// output, or a block that is not its own.
+    Refused {
+        /// The type of the message.
+        what: String,
+        /// Why.
+        why: String,
+    },
+    /// This phux does not know that message.
+    Unsupported {
+        /// Its type.
+        what: String,
+    },
+}
+
+/// What a creator learns when it is registered.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ready {
+    /// This registration. Already stored, and higher than every earlier one.
+    pub generation: CreatorGeneration,
+    /// What its successor says to be recognized
+    /// ([`FromCreator::CreatorRegister`]). The same for every registration
+    /// that follows from the first, so losing this message loses nothing.
+    pub proof: Secret,
+    /// The host.
+    pub host: HostKey,
+    /// The server process.
+    pub server: InstanceId,
+    /// How much it may send.
+    pub limits: Limits,
+    /// Every run it may take back: those of all the registrations it follows
+    /// from, or, for one that follows from none, those nobody holds. It
+    /// resumes those it still holds and then says `list_done`.
+    pub runs: Vec<OnRecord>,
+}
+
+/// How much a creator may send. More than one of these at once is not taken,
+/// and more than [`Self::credit`] ends the connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Limits {
+    /// Bytes in one line.
+    pub line: u64,
+    /// Bytes in one record.
+    pub record: u64,
+    /// Bytes in one snapshot.
+    pub snapshot: u64,
+    /// Bytes in the body of one event.
+    pub event: u64,
+    /// Questions one run may have open.
+    pub asks: u64,
+    /// Blocks it may have.
+    pub blocks: u64,
+    /// Bytes before it must wait for `credit`.
+    ///
+    /// Every message after `creator_register` costs its whole length as it is
+    /// sent, before any compression, whatever it says: nothing it can send is
+    /// free. An answer costs too, so core gives credit back once it has taken
+    /// a message in, and never waits for someone to read what it said. It is
+    /// never less than the longest message, which could not be sent
+    /// otherwise.
+    pub credit: u64,
+}
+
+/// A run core has a creator down for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OnRecord {
+    /// The block.
+    pub block: BlockRef,
+    /// The run.
+    pub run: RunId,
+    /// What it is: a flavor it declared, or did when the run began.
+    pub flavor: FlavorName,
+    /// The plugin's flavor it was asked for by.
+    #[serde(default)]
+    pub contributed: Option<Contributed>,
+    /// The creator's own id for it, if it was announced.
+    #[serde(default)]
+    pub external: Option<ExternalId>,
+    /// What core last knew.
+    pub state: RunState,
+}
+
+/// A method in use.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Asked {
+    /// Names the answer.
+    pub request: u32,
+    /// The run it is asked of, or nothing for the creator itself.
+    #[serde(default)]
+    pub of: Option<RunAt>,
+    /// The use.
+    pub call: Call,
+}

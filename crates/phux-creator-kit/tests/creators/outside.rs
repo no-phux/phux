@@ -4,6 +4,7 @@
 use phux_core::block::{
     ActsFor, BlockKey, Evidence, Home, OutsideKind, Party, Reach, RunId, RunState,
 };
+use phux_creator_kit::stand_in::StandIn;
 use phux_creator_kit::{EchoSubject, Host, Restart, StandInSubject, Subject, Use, owner, tell};
 use phux_resource::creator::{
     Activity, AnswerVerdict, Body, CallFailed, FromCreator, Input, InputAct, Reply, RunAt, Stop,
@@ -205,18 +206,20 @@ fn outside_creator_blocks_survive_disconnect_and_keep_unknown_fields() {
         assert_eq!((block(&host, "c-1"), block(&host, "c-2")), (plan, taxes));
         assert_eq!(host.blocks_of(&acme()).len(), 2);
         assert_eq!(host.model().place(plan), place, "nobody asked it to move");
+        let named = host.block(taxes).unwrap().name;
+        assert_eq!(named.as_deref(), Some("Do not open"));
         assert_eq!(host.log(plan, "events"), log, "nothing was said twice");
         assert_eq!(host.asks(plan).len(), 1, "it still asks");
 
-        // Only what announcing may change did: the name, and who holds the
-        // run.
+        // Only what announcing may change did: who holds the run. The name
+        // a person gave it stays.
         let after = host.stored().unwrap();
         assert_eq!(after.tabs, before.tabs);
         assert_eq!(after.externals, before.externals);
         assert_eq!(after.sessions, before.sessions);
         for (before, after) in before.blocks.iter().zip(&after.blocks) {
             let changed = differences(&json_of(before), &json_of(after));
-            let allowed = ["name", "revision", "run.generation"];
+            let allowed = ["revision", "run.generation"];
             assert!(
                 changed.iter().all(|at| allowed.contains(&at.as_str())),
                 "{changed:?}"
@@ -395,7 +398,7 @@ fn a_run_it_does_not_take_back_is_lost_and_can_still_return() {
         // It came back empty-handed.
         let (ours, theirs) = phux_creator_kit::link();
         let second = host.connect(&acme(), theirs);
-        let register = service.register();
+        let register = service.with(StandIn::connect).remove(0);
         ours.send.send(register).await.unwrap();
         host.until("it registered", |host| host.generation(&acme()))
             .await

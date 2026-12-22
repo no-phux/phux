@@ -20,13 +20,19 @@ fn borrowed(source: &str) -> Vec<&str> {
 
 #[test]
 fn the_stand_in_uses_no_phux_type() {
-    for file in ["mod.rs", "talk.rs", "declaration.rs"] {
+    for file in [
+        "mod.rs",
+        "talk.rs",
+        "declaration.rs",
+        "mouth.rs",
+        "timer.rs",
+    ] {
         let source = source(&format!("src/stand_in/{file}"));
         assert_eq!(borrowed(&source), Vec::<&str>::new(), "{file}");
     }
     assert_eq!(
         borrowed(&source("src/bin/stand_in.rs")),
-        ["use phux_creator_kit::stand_in::StandIn;"]
+        ["use phux_creator_kit::stand_in::{StandIn, Timer};"]
     );
     assert_eq!(borrowed("use phux_core::block::Block;").len(), 1);
 }
@@ -45,7 +51,11 @@ fn no_shared_crate_names_the_stand_in() {
                     continue;
                 }
                 let text = fs::read_to_string(&path).unwrap();
-                assert!(!text.contains("campfire"), "{}", path.display());
+                assert!(
+                    !text.contains("campfire") && !text.contains("acme.timer"),
+                    "{}",
+                    path.display()
+                );
             }
         }
     }

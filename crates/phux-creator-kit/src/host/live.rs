@@ -2,11 +2,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use phux_core::block::{Attribution, CreatorName, Opaque, OutsideKind, Party};
+use phux_core::block::{Attribution, CreatorName, OutsideKind, Party};
 use phux_core::{OperationId, PrincipalId, Stamp};
 use phux_resource::creator::{
-    Ask, AskId, Cut, Delivery, Flavor, InputVerdict, Item, LogRecord, MAX_RECORD_BYTES,
-    MAX_SNAPSHOT_BYTES, NewSnapshot, SnapshotValue, Status, Tag,
+    Ask, AskId, Cut, Delivery, Flavor, InputVerdict, Item, LogRecord, MAX_OPEN_ASKS,
+    MAX_RECORD_BYTES, MAX_SNAPSHOT_BYTES, NewSnapshot, SnapshotValue, Status, Tag, vouched,
 };
 
 /// One running block's outputs, state and open questions.
@@ -19,15 +19,20 @@ pub(super) struct Live {
     pub(super) logs: BTreeMap<Tag, Log>,
     pub(super) snapshots: BTreeMap<Tag, SnapshotValue>,
     pub(super) streams: BTreeMap<Tag, Stream>,
-    pub(super) events: Vec<(Tag, Opaque)>,
+    /// Each event and the size of its body: events are passed on, not kept.
+    pub(super) events: Vec<(Tag, usize)>,
     pub(super) inputs: BTreeMap<OperationId, InputVerdict>,
 }
 
 #[derive(Debug, Default)]
 pub(super) struct Log {
+    /// The newest records, at most [`MAX_LOG_BYTES`] of them.
     pub(super) records: Vec<LogRecord>,
+    /// How many there ever were, those that are missing included.
+    count: u64,
+    pub(super) gaps: Vec<(u64, u64)>,
     /// The highest number the creator gave one.
-    source: Option<u64>,
+    pub(super) source: Option<u64>,
 }
 
 #[derive(Debug, Default)]
@@ -35,6 +40,26 @@ pub(super) struct Stream {
     pub(super) seq: u64,
     pub(super) bytes: Vec<u8>,
     pub(super) cuts: Vec<Cut>,
+}
+
+/// Most bytes of records one log keeps. The oldest go first.
+const MAX_LOG_BYTES: usize = 4 * 1024 * 1024;
+
+impl Log {
+    fn trim(&mut self) {
+        let sizes = self
+            .records
+            .iter()
+            .rev()
+            .map(|record| record.body.len() + 64);
+        let mut total = 0;
+        let fits = sizes.take_while(|size| {
+            total += size;
+            total <= MAX_LOG_BYTES
+        });
+        let drop = self.records.len() - fits.count();
+        self.records.drain(..drop);
+    }
 }
 
 impl Live {
@@ -79,15 +104,23 @@ impl Live {
                 if record.body.len() > MAX_RECORD_BYTES {
                     return Err(format!("a record of {output} is too large"));
                 }
-                let by = record.by.map(|by| by.vouched(creator)).transpose();
+                let by = record.by.map(|by| vouched(by, creator)).transpose();
                 let by = by.map_err(|refused| refused.why)?;
                 let log = self.logs.entry(output.clone()).or_default();
                 if record.source_seq.is_some() && record.source_seq <= log.source {
                     return Ok(());
                 }
+                if let Some(seq) = record.source_seq {
+                    let missed = seq - log.source.unwrap_or_default() - 1;
+                    if missed > 0 {
+                        log.gaps.push((log.count + 1, log.count + missed));
+                        log.count += missed;
+                    }
+                }
                 log.source = record.source_seq.or(log.source);
+                log.count += 1;
                 log.records.push(LogRecord {
-                    seq: log.records.len() as u64 + 1,
+                    seq: log.count,
                     at: record.at.map_or(now, |at| at.min(now)),
                     kind: record.kind,
                     by,
@@ -95,6 +128,7 @@ impl Live {
                     body: record.body,
                     source_seq: record.source_seq,
                 });
+                log.trim();
                 Ok(())
             }
             (Delivery::Snapshot, Item::Snapshot(value)) => {
@@ -128,6 +162,9 @@ impl Live {
                 return Err(format!("changed {} without raising its revision", ask.id));
             }
         }
+        if self.asks.len() >= MAX_OPEN_ASKS && !self.asks.contains_key(&ask.id) {
+            return Err(format!("asks more than {MAX_OPEN_ASKS} things at once"));
+        }
         self.asks.insert(ask.id.clone(), ask);
         Ok(())
     }
@@ -137,17 +174,6 @@ impl Live {
             self.asked.insert(ask.clone());
         }
     }
-}
-
-/// Bytes an item counts against its creator's credit.
-pub(super) fn cost(item: &Item) -> u64 {
-    let body = match item {
-        Item::Chunk { body, .. } => body,
-        Item::Cut { cut, .. } => &cut.body,
-        Item::Record(record) => &record.body,
-        Item::Snapshot(value) => &value.body,
-    };
-    body.len() as u64
 }
 
 /// Whether core has evidence that `who` is a person. An outside creator's

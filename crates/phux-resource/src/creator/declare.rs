@@ -2,13 +2,13 @@
 
 use std::collections::BTreeSet;
 
-use phux_core::block::{CreatorName, Facts, FlavorName};
+use phux_core::block::{CreatorName, Facts, FlavorName, Opaque, PluginId};
 use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::wire::frame::ControlClass;
 use serde::{Deserialize, Serialize};
 
 use super::tag::Tag;
-use super::values::SizeUnit;
+use super::values::{Refused, SizeUnit};
 
 /// The contract this build speaks.
 pub const CONTRACT: u16 = 1;
@@ -35,12 +35,10 @@ pub struct Declaration {
     /// The presets it offers.
     #[serde(default)]
     pub flavors: Vec<Flavor>,
-    /// What can be asked of it or of its blocks.
+    /// What can be asked of the creator itself. What can be asked of a block
+    /// is on its flavor.
     #[serde(default)]
     pub methods: Vec<MethodSpec>,
-    /// What its blocks may announce to subscribers.
-    #[serde(default)]
-    pub events: Vec<EventSpec>,
 }
 
 /// One preset a creator offers.
@@ -73,6 +71,14 @@ pub struct Flavor {
     /// Input formats it accepts. Empty: nothing can be typed into it.
     #[serde(default)]
     pub input: Vec<Tag>,
+    /// What can be asked of a block of this flavor. Another flavor may have a
+    /// method of the same name that takes another permission: a click in a
+    /// window is not a click on the whole display.
+    #[serde(default)]
+    pub methods: Vec<MethodSpec>,
+    /// What a block of this flavor may announce to subscribers.
+    #[serde(default)]
+    pub events: Vec<EventSpec>,
     /// What its size counts.
     #[serde(default)]
     pub size: SizeUnit,
@@ -86,6 +92,35 @@ const fn yes() -> bool {
 
 const fn create() -> Need {
     Need::of(&[Verb::Create])
+}
+
+/// A flavor a plugin adds to a creator that takes them.
+///
+/// It is a name for some options of a flavor the creator declared, and
+/// nothing more. Facts, outputs, methods and permissions are that flavor's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Contribution {
+    /// The plugin.
+    pub from: PluginId,
+    /// The name it adds.
+    pub name: FlavorName,
+    /// The declared flavor it stands on. The creator is asked for this one,
+    /// and told the name beside it ([`Contributed`]).
+    pub base: FlavorName,
+    /// Its name for people.
+    pub title: String,
+    /// Its options, in the base's format.
+    #[serde(with = "super::text::opaque")]
+    pub options: Opaque,
+}
+
+/// Which plugin's flavor a run was asked for by.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Contributed {
+    /// The name the plugin added.
+    pub flavor: FlavorName,
+    /// The plugin.
+    pub from: PluginId,
 }
 
 /// One output of a flavor.
@@ -138,16 +173,6 @@ impl Need {
     }
 }
 
-/// What a method is asked of.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MethodTarget {
-    /// One block.
-    Block,
-    /// The creator itself.
-    Creator,
-}
-
 /// What a method does. A missing or unknown word is [`Self::Dangerous`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -180,8 +205,6 @@ pub enum Repeat {
 pub struct MethodSpec {
     /// Its name.
     pub name: Tag,
-    /// What it is asked of.
-    pub on: MethodTarget,
     /// What it does.
     #[serde(default)]
     pub effect: Effect,
@@ -230,6 +253,32 @@ pub struct EventSpec {
 }
 
 impl Declaration {
+    /// The declared flavor `contribution` stands on.
+    ///
+    /// Two plugins may add the same name. Core never picks between them, so
+    /// that is not refused here.
+    ///
+    /// # Errors
+    ///
+    /// Why this creator can't take it.
+    pub fn base_of(&self, contribution: &Contribution) -> Result<&Flavor, Refused> {
+        if !self.takes_flavors {
+            return Err(Refused::new("it takes no flavors from plugins"));
+        }
+        if self.flavor(&contribution.name).is_some() {
+            return Err(Refused::new("it has a flavor of that name itself"));
+        }
+        let base = self.flavor(&contribution.base);
+        let base = base.ok_or_else(|| Refused::new("it has no such flavor to stand on"))?;
+        if !base.opens {
+            return Err(Refused::new("that flavor is only ever announced"));
+        }
+        if base.options_format != *contribution.options.format {
+            return Err(Refused::new("the options are in another format"));
+        }
+        Ok(base)
+    }
+
     /// The flavor called `name`, by its own name or another it answers to.
     #[must_use]
     pub fn flavor(&self, name: &FlavorName) -> Option<&Flavor> {
@@ -240,17 +289,10 @@ impl Declaration {
         })
     }
 
-    /// The method `name` of `on`.
+    /// The creator's own method `name`.
     #[must_use]
-    pub fn method(&self, on: MethodTarget, name: &str) -> Option<&MethodSpec> {
-        let mut methods = self.methods.iter();
-        methods.find(|method| method.on == on && method.name == *name)
-    }
-
-    /// The event `name`.
-    #[must_use]
-    pub fn event(&self, name: &str) -> Option<&EventSpec> {
-        self.events.iter().find(|event| event.name == *name)
+    pub fn method(&self, name: &str) -> Option<&MethodSpec> {
+        self.methods.iter().find(|method| method.name == *name)
     }
 }
 
@@ -259,5 +301,23 @@ impl Flavor {
     #[must_use]
     pub fn output(&self, name: &str) -> Option<&OutputSpec> {
         self.outputs.iter().find(|output| output.name == *name)
+    }
+
+    /// The method `name`.
+    #[must_use]
+    pub fn method(&self, name: &str) -> Option<&MethodSpec> {
+        self.methods.iter().find(|method| method.name == *name)
+    }
+
+    /// The event `name`.
+    #[must_use]
+    pub fn event(&self, name: &str) -> Option<&EventSpec> {
+        self.events.iter().find(|event| event.name == *name)
+    }
+
+    /// Whether anything drives a block of this flavor: input, or a method.
+    #[must_use]
+    pub fn is_driven(&self) -> bool {
+        !self.input.is_empty() || self.methods.iter().any(|method| method.drives)
     }
 }

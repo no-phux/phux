@@ -10,7 +10,7 @@ use phux_creator_kit::toy::Echo;
 use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
 use phux_resource::creator::{
     Body, Credits, Encoded, FastInput, FastPort, Inline, Input, InputAct, InputClass, InputEncoder,
-    InputError, LaneGuard, NotQueued, Prepared, Tag, TypedLine,
+    InputError, InputVerdict, LaneGuard, NotQueued, Prepared, Tag, TypedLine,
 };
 use phux_terminal_api::TerminalInput;
 use phux_terminal_api::actor::{EncodedInputRequest, InputCreditPool};
@@ -22,6 +22,7 @@ use tokio::sync::mpsc::error::TrySendError;
 /// Today's port, with a writer that notes who wrote.
 #[derive(Debug, Default)]
 struct Today {
+    fails: bool,
     wrote: Arc<Mutex<Vec<(ThreadId, String)>>>,
     queued: Arc<Mutex<Vec<EncodedInputRequest>>>,
     credits: InputCreditPool,
@@ -55,6 +56,9 @@ impl OrderedInput for Today {
         else {
             return DirectWrite::Busy;
         };
+        if self.fails {
+            return DirectWrite::Handled;
+        }
         let here = std::thread::current().id();
         self.wrote.lock().unwrap().push((here, text.clone()));
         DirectWrite::Wrote
@@ -128,12 +132,15 @@ impl FastInput for Behind {
         }
     }
 
-    fn try_inline(&self, input: &Input) -> Inline {
-        match self.port.try_inline(&key(&input.body)) {
+    fn try_inline(&self, input: &Input) -> (InputClass, Inline) {
+        let did = match self.port.try_inline(&key(&input.body)) {
             DirectWrite::Wrote => Inline::Wrote,
-            DirectWrite::Handled => Inline::Handled,
+            // Today's port says this for a line it refused and for a write
+            // that failed half way, and not which: so nobody knows.
+            DirectWrite::Handled => Inline::Handled(InputVerdict::Unknown),
             DirectWrite::Busy => Inline::Busy,
-        }
+        };
+        (self.classify(input), did)
     }
 
     fn arm_lane(&self) -> Option<LaneGuard> {
@@ -203,13 +210,14 @@ fn todays_input_port_fits_behind_the_contract_without_a_thread_hop() {
         credits: Credits::new(64),
     });
     let format: Tag = "key/1".parse().unwrap();
-    assert_eq!(fast.try_inline(&typed(&format, "a")), Inline::Wrote);
+    assert_eq!(fast.try_inline(&typed(&format, "a")).1, Inline::Wrote);
     let here = std::thread::current().id();
     assert_eq!(*wrote.lock().unwrap(), [(here, "a".to_owned())]);
 
     // Enter takes the lane, and what guards the order goes with it.
     let enter = typed(&format, "");
-    assert_eq!(fast.try_inline(&enter), Inline::Busy);
+    let (class, did) = fast.try_inline(&enter);
+    assert_eq!((class.line, did), (TypedLine::Closes, Inline::Busy));
     let ahead = fast.arm_lane();
     let mut encoder = fast.encoder().unwrap();
     let mut request = Encoded::from(encoder.prepare(&enter).unwrap().unwrap());
@@ -219,6 +227,22 @@ fn todays_input_port_fits_behind_the_contract_without_a_thread_hop() {
     assert_eq!(request.bytes, "\r");
     assert!(request.lane_ahead.is_some());
     assert!(fast.same_run(&fast.clone()));
+}
+
+/// A write that failed is not one that was delivered.
+#[test]
+fn a_failed_inline_write_is_never_called_taken() {
+    let today = Today {
+        fails: true,
+        ..Today::default()
+    };
+    let fast = FastPort::new(Behind {
+        port: InputPort::new(today),
+        credits: Credits::new(64),
+    });
+    let format: Tag = "key/1".parse().unwrap();
+    let (_, did) = fast.try_inline(&typed(&format, "a"));
+    assert_eq!(did, Inline::Handled(InputVerdict::Unknown));
 }
 
 /// Options are the creator's, so this build prints none of them.

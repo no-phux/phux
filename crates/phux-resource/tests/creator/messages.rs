@@ -4,6 +4,11 @@ use phux_resource::creator::{Body, Input, LineError, ToCore, ToCreator};
 use serde_json::{Value, json};
 
 const KEY: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaa";
+const SECRET: &str = "c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0c2U=";
+
+fn poster() -> Value {
+    json!({"flavor": "poster", "from": "acme.extras"})
+}
 
 fn at() -> Value {
     json!({"block": KEY, "run": 1, "generation": 2})
@@ -38,15 +43,21 @@ fn to_creator() -> Vec<Value> {
             "creator_ready",
             &json!({
                 "generation": 3, "host": KEY, "server": KEY,
-                "limits": {"line": 1, "record": 1, "snapshot": 1, "output": 1},
-                "runs": [{"block": block, "run": 1, "flavor": "wide", "external": "x", "state": "lost"}],
+                "limits": {
+                    "line": 1, "record": 1, "snapshot": 1, "event": 1,
+                    "asks": 1, "blocks": 1, "credit": 1,
+                },
+                "proof": SECRET,
+                "runs": [{"block": block, "run": 1, "flavor": "wide", "contributed": poster(), "external": "x", "state": "lost"}],
             }),
         ),
         typed("creator_refused", &json!({"why": ["no"]})),
         typed(
             "block_start",
             &json!({"generation": 3, "start": {
-                "block": block, "run": 1, "flavor": "wide", "options": opaque(), "saved": opaque(),
+                "block": block, "run": 1, "flavor": "wide", "contributed": poster(),
+                "access": {"socket": "/tmp/run.sock", "token": SECRET},
+                "options": opaque(), "saved": opaque(),
                 "size": {"width": 80, "height": 24, "unit": "cells", "cell": [8, 16]},
                 "hints": {"directory": "/tmp", "colors": opaque()},
             }}),
@@ -97,7 +108,20 @@ fn to_creator() -> Vec<Value> {
         ),
         about("block_save", &json!({"request": 1})),
         about("block_stop", &json!({"how": {"ask": {"within_ms": 5}}})),
-        about("block_closed", &json!({})),
+        about(
+            "block_closed",
+            &json!({"gone": {"why": {"with": {"block": KEY}}, "how": "now"}}),
+        ),
+        typed("creator_replaced", &json!({})),
+        about(
+            "run_answered",
+            &json!({"answer": {"kept": {"logs": {"events": 4}}}}),
+        ),
+        about("run_answered", &json!({"answer": "closed_here"})),
+        typed(
+            "block_released",
+            &json!({"block": KEY, "run": 1, "external": "x"}),
+        ),
         typed("refused", &json!({"what": "block_status", "why": "old"})),
         typed("unsupported", &json!({"what": "sing"})),
     ]
@@ -131,7 +155,7 @@ fn about_itself() -> Vec<Value> {
     vec![
         typed(
             "creator_register",
-            &json!({"declaration": {"any": "thing"}, "last": 2}),
+            &json!({"declaration": {"any": "thing"}, "proof": SECRET}),
         ),
         about(
             "run_resumed",
@@ -159,6 +183,10 @@ fn about_itself() -> Vec<Value> {
             }}),
         ),
         about("block_withdraw", &json!({"why": "not_shared"})),
+        typed(
+            "block_withdraw_external",
+            &json!({"generation": 2, "external": "x", "why": "not_shared"}),
+        ),
         about(
             "block_withdraw",
             &json!({"why": {"ended": {"outcome": {"finished": {"ok": true}}}}}),
@@ -199,6 +227,10 @@ fn reports() -> Vec<Value> {
     let output = |item: Value| about("block_output", &json!({"output": "o", "item": item}));
     vec![
         about("block_ended", &json!({"outcome": {"exited": {"code": 0}}})),
+        about(
+            "block_ended",
+            &json!({"outcome": {"evaporated": {"at": 3}}}),
+        ),
         about("block_lost", &json!({})),
         about("block_status", &status),
         output(json!({"chunk": {"seq": 1, "body": "aGk="}})),
@@ -267,13 +299,13 @@ fn every_message_type_is_known_and_sampled() {
         samples.iter().any(|sample| sample["type"] == what)
     };
     let types = accepted::<ToCreator>();
-    assert_eq!(types.len(), 17, "{types:?}");
+    assert_eq!(types.len(), 20, "{types:?}");
     for what in types {
         assert!(sampled(&to_creator(), &what), "{what} has no sample");
     }
     let mut types = accepted::<phux_resource::creator::FromCreator>();
     types.extend(accepted::<phux_resource::creator::Report>());
-    assert_eq!(types.len(), 23, "{types:?}");
+    assert_eq!(types.len(), 24, "{types:?}");
     for what in types {
         assert!(sampled(&to_core(), &what), "{what} has no sample");
     }
@@ -310,10 +342,38 @@ fn an_unknown_field_is_ignored_and_noted_at_any_depth() {
     assert_eq!(read.ignored, ["progress.speed"]);
 }
 
+#[test]
+fn printing_a_message_never_shows_a_secret() {
+    let shown = |line: &Value| {
+        let line = line.to_string();
+        ToCreator::from_line(&line).map_or_else(
+            |_| format!("{:?}", ToCore::from_line(&line).unwrap()),
+            |read| format!("{read:?}"),
+        )
+    };
+    let core = to_core();
+    // What a creator declares is shown as it is; it holds no secret.
+    let all = to_creator().into_iter().chain(core);
+    for line in all.filter(|line| line.to_string().contains(SECRET)) {
+        let shown = shown(&line);
+        assert!(shown.contains("(..)"), "{shown}");
+        for secret in [SECRET, "115, 101", "run.sock"] {
+            assert!(!shown.contains(secret), "{shown}");
+        }
+    }
+}
+
 /// Only core says who is speaking and how to reach something.
 #[test]
 fn a_creator_can_not_send_an_identity_or_a_way_in() {
-    for name in ["socket", "token", "credential", "evidence", "authority"] {
+    for name in [
+        "proof",
+        "socket",
+        "token",
+        "credential",
+        "evidence",
+        "authority",
+    ] {
         let given = about("block_status", &json!({name: "/tmp/x"}));
         let error = ToCore::from_line(&given.to_string()).unwrap_err();
         assert_eq!(error, LineError::Forbidden(name.to_owned()));

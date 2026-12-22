@@ -1,8 +1,8 @@
 //! Questions and answers.
 
-use phux_core::OperationId;
 use phux_core::block::{Attribution, Evidence, Party};
-use phux_resource::creator::{Answer, AnswerBy, Ask, WebLink};
+use phux_core::{OperationId, Stamp};
+use phux_resource::creator::{Answer, AnswerBy, Ask, Tell, WebLink, WhenBusy};
 use serde_json::{Value, json};
 
 fn ask(form: &Value) -> Ask {
@@ -79,7 +79,7 @@ fn an_answer_must_fit_its_form() {
     for (form, reply, fits) in cases {
         let ask = ask(&form);
         ask.check().unwrap();
-        let verdict = ask.accepts(&answer(&reply));
+        let verdict = ask.accepts(&answer(&reply), Stamp(5));
         assert_eq!(verdict.is_ok(), fits, "{form} answered {reply}");
     }
 }
@@ -88,12 +88,16 @@ fn an_answer_must_fit_its_form() {
 fn an_answer_to_another_revision_is_not_taken_for_this_one() {
     let mut ask = ask(&json!("confirm"));
     let answer = answer(&json!({"confirm": true}));
-    ask.accepts(&answer).unwrap();
+    ask.accepts(&answer, Stamp(5)).unwrap();
     ask.revision = 3;
-    ask.accepts(&answer).unwrap_err();
+    ask.accepts(&answer, Stamp(5)).unwrap_err();
     ask.revision = 2;
     ask.answerable = false;
-    ask.accepts(&answer).unwrap_err();
+    ask.accepts(&answer, Stamp(5)).unwrap_err();
+    ask.answerable = true;
+    ask.until = Some(Stamp(5));
+    ask.accepts(&answer, Stamp(5)).unwrap();
+    ask.accepts(&answer, Stamp(6)).unwrap_err();
 }
 
 #[test]
@@ -138,4 +142,39 @@ fn only_a_web_address_can_be_opened() {
     ] {
         WebLink::new(bad).expect_err(bad);
     }
+}
+
+/// A form this build doesn't know takes any reply, but not one that nests or
+/// one nobody could store.
+#[test]
+fn no_reply_nests_or_is_endless() {
+    let ask = ask(&json!({"several": {"items": [
+        {"id": "x", "title": "?", "form": {"slider": {}}},
+    ]}}));
+    let nested = json!({"several": {"x": {"several": {}}}});
+    ask.accepts(&answer(&nested), Stamp(5)).unwrap_err();
+    let long = json!({"several": {"x": {"text": "x".repeat(70_000)}}});
+    ask.accepts(&answer(&long), Stamp(5)).unwrap_err();
+    let fine = json!({"several": {"x": {"text": "x"}}});
+    ask.accepts(&answer(&fine), Stamp(5)).unwrap();
+}
+
+#[test]
+fn printing_an_answer_or_a_message_shows_none_of_its_words() {
+    for reply in [
+        json!({"text": "hunter2"}),
+        json!({"choice": {"chosen": [], "custom": "hunter2"}}),
+        json!({"several": {"x": {"text": "hunter2"}}}),
+        json!({"fields": {"password": "hunter2"}}),
+        json!({"some_newer_form": "hunter2"}),
+    ] {
+        let answer = answer(&reply);
+        let shown = format!("{answer:?} {:?}", answer.reply.known());
+        assert!(!shown.contains("hunter2"), "{shown}");
+    }
+    let tell = Tell {
+        text: "hunter2".to_owned(),
+        when_busy: WhenBusy::Queue,
+    };
+    assert_eq!(format!("{tell:?}"), "Tell(7 bytes, Queue)");
 }

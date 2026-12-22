@@ -1,14 +1,16 @@
 //! A small host: core's side of the contract over an in-memory link.
 //!
-//! It keeps real [`Model`] rows and checks every change against the model's
+//! It keeps real [`Model`](phux_core::block::Model) rows and checks every change against the model's
 //! rules, so a creator that would break one is caught here. It is a test
 //! rig: it grants permission to everyone, undoes nothing and has no viewers
 //! of its own. The server's own registry replaces it in every other place.
 
+mod announce;
 mod ask;
 mod live;
 mod records;
 mod register;
+mod see;
 mod take;
 
 use std::cell::RefCell;
@@ -16,13 +18,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::time::Duration;
 
-use phux_core::OperationId;
 use phux_core::block::{
-    Block, BlockKey, CreatorGeneration, CreatorName, Model, Opaque, Outcome, Run, RunId, RunState,
+    BlockKey, CreatorGeneration, CreatorName, Opaque, Outcome, RunId, RunState,
 };
+use phux_core::{OperationId, ProcIdentity};
 use phux_resource::creator::{
-    Ask, Cut, Declaration, FromCreator, Limits, LogRecord, MAX_LINE_BYTES, MAX_RECORD_BYTES,
-    MAX_SNAPSHOT_BYTES, Refused, RunAt, SnapshotValue, Start, Status, Tag, ToCreator,
+    Contribution, Declaration, FromCreator, Limits, MAX_BLOCKS, MAX_EVENT_BYTES, MAX_LINE_BYTES,
+    MAX_OPEN_ASKS, MAX_RECORD_BYTES, MAX_SNAPSHOT_BYTES, Refused, RunAt, Secret, Start, ToCreator,
 };
 use tokio::sync::{Notify, mpsc, oneshot};
 
@@ -31,26 +33,35 @@ pub use ask::{Use, owner};
 use live::Live;
 use records::Records;
 pub use records::Stored;
+use register::Lineage;
 
 /// How long the host waits for a creator before it says it never answered.
 pub const PATIENCE: Duration = Duration::from_secs(5);
 
-/// Bytes of output a creator may send before it needs more credit.
-const OUTPUT_CREDIT: u64 = 8 * 1024 * 1024;
+/// Bytes a creator may send before it needs more credit.
+const CREDIT: u64 = 16 * 1024 * 1024;
 
 /// One connected creator.
 struct Conn {
     /// The name it was installed under.
     name: CreatorName,
     send: mpsc::Sender<String>,
+    /// Whether it is linked, so that its word on a process is the server's.
+    linked: bool,
     declaration: Option<Declaration>,
     generation: Option<CreatorGeneration>,
+    /// The registrations it follows from ([`Lineage`]).
+    line: Option<usize>,
+    /// Whether it proved that, rather than starting anew.
+    proven: bool,
+    /// Blocks it was refused because another registration held them.
+    waiting_for: BTreeSet<BlockKey>,
     /// Runs it was told about when it registered.
     expected: Vec<(BlockKey, RunId)>,
     listed: bool,
-    /// Output bytes it may still send.
+    /// Bytes it may still send.
     credit: u64,
-    /// Output bytes taken and not given back yet. Many small ones are given
+    /// Bytes taken and not given back yet. Many small ones are given
     /// back as one: a message for each would fill the creator's queue.
     owed: u64,
 }
@@ -69,6 +80,20 @@ struct State {
     next: u32,
     live: BTreeMap<BlockKey, Live>,
     waits: BTreeMap<Wait, (u32, oneshot::Sender<FromCreator>)>,
+    /// Every line of registrations, and which one each belongs to. Stored: a
+    /// proof outlives both sides.
+    lines: Vec<Lineage>,
+    lines_of: BTreeMap<(CreatorName, CreatorGeneration), usize>,
+    /// Which connection was told of each stop that is still owed. The stops
+    /// themselves are stored.
+    told: BTreeMap<(BlockKey, RunId), u32>,
+    settled: Vec<(BlockKey, String)>,
+    /// Processes this host has seen itself.
+    seen: Vec<ProcIdentity>,
+    /// What plugins added to creators.
+    contributions: Vec<(CreatorName, Contribution)>,
+    /// What the next start runs into.
+    start_trouble: Option<StartTrouble>,
     /// What each run was started with.
     starts: BTreeMap<(BlockKey, RunId), Start>,
     /// What each block last asked to be kept.
@@ -84,7 +109,16 @@ struct State {
     /// Types of messages creators said they don't know.
     unknown: Vec<String>,
     gives_credit: bool,
-    output_credit: u64,
+    window: u64,
+}
+
+/// Where the connection breaks around a start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartTrouble {
+    /// Before the creator hears of it.
+    Undelivered,
+    /// After, but nothing it says from then on arrives.
+    Unanswered,
 }
 
 struct Inner {
@@ -137,6 +171,13 @@ impl Host {
                 next: 1,
                 live: BTreeMap::new(),
                 waits: BTreeMap::new(),
+                lines: Vec::new(),
+                lines_of: BTreeMap::new(),
+                told: BTreeMap::new(),
+                settled: Vec::new(),
+                seen: Vec::new(),
+                contributions: Vec::new(),
+                start_trouble: None,
                 starts: BTreeMap::new(),
                 kept: BTreeMap::new(),
                 ended: BTreeMap::new(),
@@ -146,7 +187,7 @@ impl Host {
                 notes: Vec::new(),
                 unknown: Vec::new(),
                 gives_credit: true,
-                output_credit: OUTPUT_CREDIT,
+                window: CREDIT,
             }),
             changed: Notify::new(),
         }))
@@ -162,35 +203,88 @@ impl Host {
         f(&self.0.state.borrow())
     }
 
-    /// Connect a creator installed under `name`.
+    /// Connect a creator installed under `name`, a program of its own.
     #[must_use]
     pub fn connect(&self, name: &CreatorName, link: Link) -> Connected {
+        self.connect_as(name, link, false, usize::MAX)
+    }
+
+    /// Connect a creator that is linked into this host.
+    #[must_use]
+    pub fn connect_linked(&self, name: &CreatorName, link: Link) -> Connected {
+        self.connect_as(name, link, true, usize::MAX)
+    }
+
+    /// Connect a program whose connection breaks right after this host has
+    /// taken `lines` lines from it.
+    #[must_use]
+    pub fn connect_until(&self, name: &CreatorName, link: Link, lines: usize) -> Connected {
+        self.connect_as(name, link, false, lines)
+    }
+
+    fn connect_as(&self, name: &CreatorName, link: Link, linked: bool, lines: usize) -> Connected {
         let Link { send, mut recv } = link;
         let id = self.with(|state| {
             let id = state.fresh_id();
-            state.conns.insert(
-                id,
-                Conn {
-                    name: name.clone(),
-                    send,
-                    declaration: None,
-                    generation: None,
-                    expected: Vec::new(),
-                    listed: false,
-                    credit: state.output_credit,
-                    owed: 0,
-                },
-            );
+            let conn = Conn {
+                name: name.clone(),
+                send,
+                linked,
+                declaration: None,
+                generation: None,
+                line: None,
+                proven: false,
+                waiting_for: BTreeSet::new(),
+                expected: Vec::new(),
+                listed: false,
+                credit: state.window,
+                owed: 0,
+            };
+            state.conns.insert(id, conn);
             id
         });
         let host = self.clone();
         let reader = tokio::task::spawn_local(async move {
-            while let Some(line) = recv.recv().await {
+            for _ in 0..lines {
+                let Some(line) = recv.recv().await else { break };
                 host.with(|state| state.hear(id, &line));
             }
             host.with(|state| state.gone(id));
         });
         Connected { id, reader }
+    }
+
+    /// Let a plugin add a flavor to a creator that is registered.
+    ///
+    /// # Errors
+    ///
+    /// Why the creator can't take it.
+    pub fn contribute(&self, creator: &CreatorName, added: Contribution) -> Result<(), Refused> {
+        let declaration = self.declaration(creator);
+        let declaration = declaration.ok_or_else(|| Refused::new("it is not registered"))?;
+        declaration.base_of(&added)?;
+        self.with(|state| state.contributions.push((creator.clone(), added)));
+        Ok(())
+    }
+
+    /// Break the connection around the next start.
+    pub fn trouble_next_start(&self, how: StartTrouble) {
+        self.with(|state| state.start_trouble = Some(how));
+    }
+
+    /// Whether whoever is on this connection has given its whole list.
+    #[must_use]
+    pub fn has_listed(&self, connected: &Connected) -> bool {
+        self.see(|state| {
+            let conn = state.conns.get(&connected.id);
+            conn.is_some_and(|conn| conn.listed)
+        })
+    }
+
+    /// Whether a connection is still up.
+    #[must_use]
+    pub fn is_connected(&self, connected: &Connected) -> bool {
+        self.see(|state| state.conns.contains_key(&connected.id))
     }
 
     /// Cut a connection from this side. The creator is not told why.
@@ -258,173 +352,22 @@ impl Host {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 
-    /// Everything a creator said that it may not say.
-    #[must_use]
-    pub fn faults(&self) -> Vec<String> {
-        self.see(|state| state.faults.clone())
-    }
-
-    /// Fields creators sent that this build does not know.
-    #[must_use]
-    pub fn notes(&self) -> Vec<String> {
-        self.see(|state| state.notes.clone())
-    }
-
-    /// Messages creators said they do not know.
-    #[must_use]
-    pub fn unknown(&self) -> Vec<String> {
-        self.see(|state| state.unknown.clone())
-    }
-
-    /// How often something was said about a run that was closed here.
-    #[must_use]
-    pub fn late(&self) -> usize {
-        self.see(|state| state.late)
-    }
-
-    /// What a creator declared, once it is registered.
-    #[must_use]
-    pub fn declaration(&self, creator: &CreatorName) -> Option<Declaration> {
-        self.see(|state| state.registered(creator)?.declaration.clone())
-    }
-
-    /// A creator's registration, while it is connected.
-    #[must_use]
-    pub fn generation(&self, creator: &CreatorName) -> Option<CreatorGeneration> {
-        self.see(|state| state.registered(creator)?.generation)
-    }
-
-    /// Whether a creator has given its whole list since it registered.
-    #[must_use]
-    pub fn listed(&self, creator: &CreatorName) -> bool {
-        self.see(|state| state.registered(creator).is_some_and(|conn| conn.listed))
-    }
-
-    /// Everything stored about blocks.
-    #[must_use]
-    pub fn model(&self) -> Model {
-        self.see(|state| state.records.model().clone())
-    }
-
-    /// One block's row.
-    #[must_use]
-    pub fn block(&self, key: BlockKey) -> Option<Block> {
-        self.see(|state| state.records.model().block(key).cloned())
-    }
-
-    /// One block's current run.
-    #[must_use]
-    pub fn run(&self, key: BlockKey) -> Option<Run> {
-        self.see(|state| state.records.run(key).cloned())
-    }
-
-    /// How a run ended, also after its block is gone.
-    #[must_use]
-    pub fn ended(&self, key: BlockKey, run: RunId) -> Option<Outcome> {
-        self.see(|state| state.ended.get(&(key, run)).cloned())
-    }
-
-    /// Every block of a creator, by key.
-    #[must_use]
-    pub fn blocks_of(&self, creator: &CreatorName) -> Vec<Block> {
-        self.see(|state| {
-            let blocks = state.records.model().blocks();
-            blocks
-                .filter(|block| block.made_by.creator == *creator)
-                .cloned()
-                .collect()
-        })
-    }
-
-    /// Whether a creator is connected and registered.
-    #[must_use]
-    pub fn is_up(&self, creator: &CreatorName) -> bool {
-        self.see(|state| state.registered(creator).is_some())
-    }
-
-    /// The last state a block reported.
-    #[must_use]
-    pub fn status(&self, key: BlockKey) -> Status {
-        self.live(key, |live| live.status.clone())
-    }
-
-    /// The questions a block is asking.
-    #[must_use]
-    pub fn asks(&self, key: BlockKey) -> Vec<Ask> {
-        self.live(key, |live| live.asks.values().cloned().collect())
-    }
-
-    /// The records of one of a block's logs.
-    #[must_use]
-    pub fn log(&self, key: BlockKey, output: &str) -> Vec<LogRecord> {
-        self.live(key, |live| {
-            let log = live.logs.iter().find(|(name, _)| **name == *output);
-            log.map_or_default(|(_, log)| log.records.clone())
-        })
-    }
-
-    /// The newest value of one of a block's snapshots.
-    #[must_use]
-    pub fn snapshot(&self, key: BlockKey, output: &str) -> Option<SnapshotValue> {
-        self.live(key, |live| {
-            let mut all = live.snapshots.iter();
-            all.find(|(name, _)| **name == *output)
-                .map(|(_, value)| value.clone())
-        })
-    }
-
-    /// The number of a stream's last chunk, and every byte since it began.
-    #[must_use]
-    pub fn stream(&self, key: BlockKey, output: &str) -> (u64, Vec<u8>) {
-        self.live(key, |live| {
-            let stream = live.streams.iter().find(|(name, _)| **name == *output);
-            stream.map_or_default(|(_, stream)| (stream.seq, stream.bytes.clone()))
-        })
-    }
-
-    /// The pictures a stream started over from.
-    #[must_use]
-    pub fn cuts(&self, key: BlockKey, output: &str) -> Vec<Cut> {
-        self.live(key, |live| {
-            let stream = live.streams.iter().find(|(name, _)| **name == *output);
-            stream.map_or_default(|(_, stream)| stream.cuts.clone())
-        })
-    }
-
-    /// What a block last asked to be kept for a later run.
-    #[must_use]
-    pub fn kept(&self, key: BlockKey) -> Option<Opaque> {
-        self.see(|state| state.kept.get(&key).cloned())
-    }
-
-    /// The names of the events a block announced.
-    #[must_use]
-    pub fn events(&self, key: BlockKey) -> Vec<Tag> {
-        self.live(key, |live| {
-            live.events.iter().map(|(name, _)| name.clone()).collect()
-        })
-    }
-
-    fn live<R: Default>(&self, key: BlockKey, f: impl FnOnce(&Live) -> R) -> R {
-        self.see(|state| state.live.get(&key).map_or_default(f))
-    }
-
-    /// Stop giving credit back, and give this much to creators that connect
-    /// from now on.
-    pub fn hold_credit(&self, credit: u64) {
+    /// Give creators that connect from now on this much credit, and stop
+    /// giving it back once they have listed what they have.
+    pub fn hold_credit(&self, window: u64) {
         self.with(|state| {
             state.gives_credit = false;
-            state.output_credit = credit;
+            state.window = window;
         });
     }
 
-    /// Give a connected creator more credit, and go on giving it back.
-    pub fn give_credit(&self, creator: &CreatorName, bytes: u64) {
+    /// Go on giving credit back, starting with what was held.
+    pub fn give_credit(&self) {
         self.with(|state| {
             state.gives_credit = true;
-            let id = state.conn_of(creator);
-            if let Some(id) = id {
-                state.credit(id, bytes);
+            let ids: Vec<_> = state.conns.keys().copied().collect();
+            for id in ids {
+                state.give_back(id, 0);
             }
         });
     }
@@ -478,6 +421,12 @@ impl State {
         let Some(conn) = self.conns.get(&id) else {
             return;
         };
+        if matches!(message, ToCreator::BlockStart { .. })
+            && self.start_trouble == Some(StartTrouble::Undelivered)
+        {
+            self.start_trouble = None;
+            return self.gone(id);
+        }
         let sent = message.to_line().map(|line| conn.send.try_send(line));
         match sent {
             Ok(Ok(())) => {}
@@ -490,41 +439,63 @@ impl State {
         }
     }
 
-    /// Give back what was taken, once it is worth a message.
+    /// Give back what was taken in, once it is worth a message.
     fn give_back(&mut self, id: u32, bytes: u64) {
-        let worth = self.output_credit / 4;
+        let worth = self.window / 4;
+        let gives = self.gives_credit;
         let Some(conn) = self.conns.get_mut(&id) else {
             return;
         };
         conn.owed += bytes;
-        if self.gives_credit && conn.owed >= worth {
-            let owed = std::mem::take(&mut conn.owed);
-            self.credit(id, owed);
+        let gives = gives || !conn.listed;
+        if gives && conn.owed > 0 && (conn.owed >= worth || conn.credit < worth) {
+            let bytes = std::mem::take(&mut conn.owed);
+            conn.credit += bytes;
+            self.say(id, &ToCreator::Credit { bytes });
         }
     }
 
-    fn credit(&mut self, id: u32, bytes: u64) {
-        if let Some(conn) = self.conns.get_mut(&id) {
-            conn.credit = conn.credit.saturating_add(bytes);
-            self.say(id, &ToCreator::Credit { bytes });
-        }
+    fn secret(&mut self) -> Secret {
+        let mut bytes = [0; 32];
+        bytes[..16].copy_from_slice(&self.records.fresh());
+        bytes[16..].copy_from_slice(&self.records.fresh());
+        Secret::from_bytes(bytes)
     }
 
     /// A connection is gone. Its blocks stay as they are; whoever waits for
     /// an answer learns that there is none.
     fn gone(&mut self, id: u32) {
+        let held: Vec<_> = self
+            .records
+            .model()
+            .blocks()
+            .map(|block| block.key)
+            .filter(|key| self.owner(*key).is_some_and(|(owner, _)| owner == id))
+            .collect();
+        self.drop_conn(id);
+        for key in held {
+            self.release(key);
+        }
+    }
+
+    fn drop_conn(&mut self, id: u32) {
         if self.conns.remove(&id).is_some() {
             // Dropping a waiter is how it learns.
             self.waits.retain(|_, (conn, _)| *conn != id);
         }
+        self.told.retain(|_, told| *told != id);
     }
 
-    const fn limits(&self) -> Limits {
+    fn limits(&self) -> Limits {
+        let at_most = |bytes: usize| self.window.min(bytes as u64);
         Limits {
-            line: MAX_LINE_BYTES as u64,
-            record: MAX_RECORD_BYTES as u64,
-            snapshot: MAX_SNAPSHOT_BYTES as u64,
-            output: self.output_credit,
+            line: at_most(MAX_LINE_BYTES),
+            record: at_most(MAX_RECORD_BYTES),
+            snapshot: at_most(MAX_SNAPSHOT_BYTES),
+            event: at_most(MAX_EVENT_BYTES),
+            asks: MAX_OPEN_ASKS as u64,
+            blocks: MAX_BLOCKS as u64,
+            credit: self.window,
         }
     }
 }

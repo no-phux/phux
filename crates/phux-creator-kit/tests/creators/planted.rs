@@ -1,9 +1,11 @@
 //! Creators with one fault each. A check that would pass them proves
 //! nothing, so each has to be caught by the check that is there for it.
 
-use phux_core::block::CreatorName;
+use phux_core::block::{CreatorName, ExternalId};
 use phux_creator_kit::conformance::{Clock, check};
-use phux_creator_kit::{BoardSubject, EchoSubject, Form, Link, Samples, StandInSubject, Subject};
+use phux_creator_kit::{
+    BoardSubject, EchoSubject, Form, Link, Samples, StandInSubject, Subject, TimerSubject,
+};
 use phux_resource::creator::Local;
 use serde_json::{Value, json};
 
@@ -49,6 +51,14 @@ impl<S: Subject> Subject for Faulty<S> {
 
     fn stir(&self) -> bool {
         self.inner.stir()
+    }
+
+    fn began(&self) -> Option<usize> {
+        self.inner.began()
+    }
+
+    fn go_private(&self) -> Option<(ExternalId, String)> {
+        self.inner.go_private()
     }
 
     fn samples(&self) -> Samples {
@@ -104,7 +114,7 @@ fn every_wrong_answer_is_caught() {
             "registers_the_same_way_twice",
             |line, _| {
                 when(line, "creator_register", |line| {
-                    if !line["last"].is_null() {
+                    if !line["proof"].is_null() {
                         line["declaration"]["version"] = json!("other");
                     }
                 })
@@ -119,9 +129,11 @@ fn every_wrong_answer_is_caught() {
                 })
             },
         ),
-        ("never answers a read", "answers_every_read", |line, _| {
-            drop_all(line, "block_result")
-        }),
+        (
+            "never answers a read",
+            "answers_every_read_and_changes_nothing",
+            |line, _| drop_all(line, "block_result"),
+        ),
         (
             "lets everyone in",
             "refuses_a_stranger_core_let_through",
@@ -229,7 +241,7 @@ fn every_wrong_word_is_caught() {
         ),
         (
             "speaks about a block that is not there",
-            "answers_every_read",
+            "answers_every_read_and_changes_nothing",
             |line, _| {
                 when(line, "block_status", |line| {
                     line["block"] = json!("aaaaaaaaaaaaaaaaaaaaaaaaaa");
@@ -265,7 +277,7 @@ fn a_creator_that_does_not_listen_is_caught() {
         |line, _| same(line),
         |line| {
             when(line, "creator_ready", |line| {
-                line["limits"]["output"] = json!(1_000_000_000);
+                line["limits"]["credit"] = json!(1_000_000_000);
             })
         },
     );
@@ -275,6 +287,221 @@ fn a_creator_that_does_not_listen_is_caught() {
         "does not stop",
         |line, _| same(line),
         |line| drop_all(line, "block_stop"),
+    );
+}
+
+/// The five creators a review found that passed every check, and one that
+/// does not look whom a message is for.
+#[test]
+fn every_creator_that_once_passed_is_caught() {
+    let lossy: ToCore = |line, _| {
+        let seq = line["item"]["record"]["source_seq"].as_u64();
+        if seq.is_some_and(|seq| seq % 3 == 0) {
+            vec![]
+        } else {
+            vec![line]
+        }
+    };
+    caught(
+        TimerSubject::default,
+        "loses_no_record",
+        "loses every third record",
+        lossy,
+        same,
+    );
+    // The same without numbers, so that only counting finds it.
+    let unnumbered: ToCore = |mut line, n| {
+        let numbered = line["item"]["record"]["source_seq"].is_u64();
+        if numbered {
+            line["item"]["record"]["source_seq"] = Value::Null;
+        }
+        if numbered && n % 3 == 0 {
+            vec![]
+        } else {
+            vec![line]
+        }
+    };
+    caught(
+        TimerSubject::default,
+        "loses_no_record",
+        "loses records it never numbered",
+        unnumbered,
+        same,
+    );
+    caught(
+        StandInSubject::default,
+        "takes_one_answer_and_no_second",
+        "takes an answer from anyone",
+        |line, _| same(line),
+        |line| {
+            when(line, "block_answer", |line| {
+                line["answer"]["by"] = the_owner();
+            })
+        },
+    );
+    caught(
+        StandInSubject::default,
+        "believes_no_name_without_evidence",
+        "believes whoever says owner",
+        |line, _| same(line),
+        |line| {
+            when(line, "block_call", |line| {
+                if line["call"]["from"]["party"] == the_owner()["party"] {
+                    line["call"]["from"] = the_owner();
+                }
+            })
+        },
+    );
+    caught(
+        TimerSubject::default,
+        "answers_every_read_and_changes_nothing",
+        "writes a record on every read",
+        |line, _| same(line),
+        |line| {
+            when(line, "block_read", |line| {
+                if line["call"]["method"] == "laps" {
+                    line["type"] = json!("block_call");
+                    line["call"]["method"] = json!("lap");
+                    line["call"]["operation"] = json!(line["request"].to_string());
+                }
+            })
+        },
+    );
+    caught(
+        TimerSubject::default,
+        "heeds_only_its_own_registration_and_run",
+        "does not look whom a message is for",
+        |line, _| same(line),
+        |mut line| {
+            let round = |n: &mut Value| {
+                if let Some(old) = n.as_u64().filter(|n| *n > 1000) {
+                    *n = json!(old - 1000);
+                }
+            };
+            if line["type"] == "block_stop" {
+                round(&mut line["run"]);
+                round(&mut line["generation"]);
+            }
+            vec![line]
+        },
+    );
+}
+
+fn the_owner() -> Value {
+    json!({"party": {"principal": "owner"}, "evidence": "issued", "label": null})
+}
+
+/// It starts a second program when a start is repeated: it never looks
+/// whether it has that run.
+#[test]
+fn a_creator_that_starts_a_second_program_is_caught() {
+    #[derive(Default)]
+    struct Forgetful(TimerSubject);
+
+    impl Subject for Forgetful {
+        fn creator(&self) -> CreatorName {
+            self.0.creator()
+        }
+
+        fn form(&self) -> Form {
+            self.0.form()
+        }
+
+        fn connect(&self) -> Link {
+            // Another run number is another job to it; core hears of one.
+            let mut starts = 1000;
+            tampered(
+                self.0.connect(),
+                |mut line| {
+                    if line["run"].as_u64() > Some(1000) {
+                        line["run"] = json!(1);
+                    }
+                    vec![line]
+                },
+                move |mut line| {
+                    if line["type"] == "block_start" {
+                        starts += 1;
+                        line["start"]["run"] = json!(starts);
+                    }
+                    vec![line]
+                },
+            )
+        }
+
+        fn began(&self) -> Option<usize> {
+            self.0.began()
+        }
+
+        fn samples(&self) -> Samples {
+            self.0.samples()
+        }
+    }
+
+    let verdict = check(Clock::Paused, Forgetful::default);
+    assert!(
+        verdict.failed("starts_once_however_often_it_is_asked"),
+        "{verdict}"
+    );
+}
+
+/// Faults in how it leaves and comes back.
+#[test]
+fn every_fault_in_coming_back_is_caught() {
+    let silent: ToCreator = |line| drop_all(line, "block_closed");
+    caught(
+        TimerSubject::default,
+        "answers_for_what_was_closed_while_it_was_away",
+        "goes on with a job that was closed",
+        |line, _| same(line),
+        silent,
+    );
+    caught(
+        TimerSubject::default,
+        "answers_for_what_was_closed_while_it_was_away",
+        "lets go of a job it was asked to run",
+        |line, _| {
+            when(line, "block_ended", |line| {
+                line["type"] = json!("block_lost")
+            })
+        },
+        same,
+    );
+    caught(
+        TimerSubject::default,
+        "starts_once_across_a_cut",
+        "does not say what it still runs",
+        |line, _| drop_all(line, "run_resumed"),
+        same,
+    );
+    let anonymous: ToCore =
+        |line, _| when(line, "creator_register", |line| line["proof"] = Value::Null);
+    caught(
+        StandInSubject::default,
+        "takes_over_from_itself",
+        "does not prove who it is",
+        anonymous,
+        same,
+    );
+    caught(
+        TimerSubject::default,
+        "returns_from_a_cut_after_any_message",
+        "leaves out what it has when it comes back",
+        |line, _| {
+            let back = line["generation"].as_u64() > Some(3);
+            if back {
+                drop_all(line, "run_resumed")
+            } else {
+                same(line)
+            }
+        },
+        same,
+    );
+    caught(
+        StandInSubject::default,
+        "leaves_no_name_when_it_goes_private",
+        "only leaves it out of its list",
+        |line, _| drop_all(line, "block_withdraw_external"),
+        same,
     );
 }
 

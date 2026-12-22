@@ -1,27 +1,24 @@
-//! Registering, announcing and taking runs back.
+//! Registering, and taking runs back.
 
 use phux_core::ProcIdentity;
-use phux_core::block::{
-    ActsFor, Attribution, BlockKey, CreatorGeneration, CreatorName, Evidence, Facts, Home, Party,
-    RunId, RunState,
-};
+use phux_core::block::{CreatorGeneration, CreatorName, Home, RunId, RunState};
 use phux_resource::creator::{
-    Announce, Announced, Answered, Declaration, OnRecord, Ready, Refused, Role, RunAt, ToCreator,
-    Withdrawn,
+    Declaration, OnRecord, Ready, Refused, RunAnswer, RunAt, Secret, ToCreator,
 };
 use serde_json::Value;
 
-use super::live::{Live, is_said_to_be_a_person};
-use super::records::NewRow;
+use super::records::base_of;
 use super::{State, is_open};
 
+/// Registrations that follow from one another. Whoever knows the proof is
+/// the next one.
+pub(super) struct Lineage {
+    pub(super) creator: CreatorName,
+    pub(super) proof: Secret,
+}
+
 impl State {
-    pub(super) fn register(
-        &mut self,
-        id: u32,
-        declaration: &Value,
-        last: Option<CreatorGeneration>,
-    ) {
+    pub(super) fn register(&mut self, id: u32, declaration: &Value, proof: Option<&Secret>) {
         let Some(conn) = self.conns.get(&id) else {
             return;
         };
@@ -41,15 +38,22 @@ impl State {
                 return self.refuse(id, why);
             }
         };
+        let Ok(line) = self.line_of(&name, proof) else {
+            return self.refuse(id, vec!["that proof was never given to it".to_owned()]);
+        };
         self.notes
             .extend(read.notes.iter().map(ToString::to_string));
+        self.replace(line);
         let generation = self.records.generations.entry(name.clone()).or_default();
         *generation = generation.next();
         let generation = *generation;
-        let runs = self.on_record(&name, last);
+        self.lines_of.insert((name.clone(), generation), line);
+        let runs = self.on_record(&name, proof.map(|_| line));
         let expected = runs.iter().map(|run| (run.block.block, run.run)).collect();
+        let proof_given = self.lines[line].proof.clone();
         let ready = Ready {
             generation,
+            proof: proof_given,
             host: self.records.model().host(),
             server: self.records.server,
             limits: self.limits(),
@@ -58,21 +62,50 @@ impl State {
         if let Some(conn) = self.conns.get_mut(&id) {
             conn.declaration = Some(read.declaration);
             conn.generation = Some(generation);
+            conn.line = Some(line);
+            conn.proven = proof.is_some();
             conn.expected = expected;
         }
         self.refresh_facts(&name);
         self.say(id, &ToCreator::CreatorReady(ready));
+        self.deliver_stops(id);
     }
 
-    fn refuse(&mut self, id: u32, why: Vec<String>) {
+    pub(super) fn refuse(&mut self, id: u32, why: Vec<String>) {
         self.faults.push(format!("refused: {}", why.join("; ")));
         self.say(id, &ToCreator::CreatorRefused { why });
         self.gone(id);
     }
 
-    /// The runs a creator is down for: those of its last registration, or
-    /// every one nobody holds.
-    fn on_record(&self, name: &CreatorName, last: Option<CreatorGeneration>) -> Vec<OnRecord> {
+    /// The line a registration continues, or a new one. A proof nobody gave
+    /// it is refused, not taken for none.
+    fn line_of(&mut self, name: &CreatorName, proof: Option<&Secret>) -> Result<usize, ()> {
+        if let Some(proof) = proof {
+            let mut lines = self.lines.iter();
+            let found = lines.position(|line| line.creator == *name && line.proof.matches(proof));
+            return found.ok_or(());
+        }
+        let proof = self.secret();
+        self.lines.push(Lineage {
+            creator: name.clone(),
+            proof,
+        });
+        Ok(self.lines.len() - 1)
+    }
+
+    /// A successor is here, so the connection before it is over, whether or
+    /// not core had noticed.
+    fn replace(&mut self, line: usize) {
+        let old = self.conns.iter().find(|(_, conn)| conn.line == Some(line));
+        if let Some(id) = old.map(|(id, _)| *id) {
+            self.say(id, &ToCreator::CreatorReplaced);
+            self.drop_conn(id);
+        }
+    }
+
+    /// The runs a creator may take back: those of every registration it
+    /// follows from, or every one nobody holds.
+    fn on_record(&self, name: &CreatorName, line: Option<usize>) -> Vec<OnRecord> {
         let model = self.records.model();
         let ours = model
             .blocks()
@@ -80,14 +113,17 @@ impl State {
         ours.filter_map(|block| {
             let run = block.run.as_ref()?;
             let over = matches!(run.state, RunState::Ended | RunState::Failed);
-            let theirs = last.is_none_or(|last| run.generation == last);
+            let made_in = self.lines_of.get(&(name.clone(), run.generation));
+            let theirs = line.is_none() || made_in.is_none() || made_in == line.as_ref();
             if over || !theirs || self.owner(block.key).is_some() {
                 return None;
             }
+            let (flavor, contributed) = base_of(block);
             Some(OnRecord {
                 block: self.records.here(block.key),
                 run: run.id,
-                flavor: block.made_by.flavor.clone(),
+                flavor,
+                contributed,
                 external: block.external.clone(),
                 state: run.state,
             })
@@ -107,176 +143,110 @@ impl State {
         let stale: Vec<_> = blocks
             .filter(|block| block.made_by.creator == *name)
             .filter_map(|block| {
-                let mut facts = declaration.flavor(&block.made_by.flavor)?.facts;
+                let (base, _) = base_of(block);
+                let mut facts = declaration.flavor(&base)?.facts;
                 facts.can_run_again &= block.external.is_none();
                 (block.facts.known != facts).then_some((block.key, facts))
             })
             .collect();
         for (key, facts) in stale {
             let changed = self.records.change(key, |block| block.facts = facts.into());
-            self.note_refusal(name, changed);
-        }
-    }
-
-    fn note_refusal(&mut self, name: &CreatorName, changed: Result<(), Refused>) {
-        if let Err(refused) = changed {
-            self.faults.push(format!("{name}: {refused}"));
-        }
-    }
-
-    pub(super) fn announce(&mut self, id: u32, announce: Announce) {
-        let external = announce.external.clone();
-        let answer = self.announced(id, announce);
-        if let Err(refused) = &answer {
-            self.faults
-                .push(format!("announcing {external}: {refused}"));
-        }
-        let answer = Answered::from(answer);
-        self.say(id, &ToCreator::BlockAnnounced { external, answer });
-    }
-
-    fn announced(&mut self, id: u32, announce: Announce) -> Result<Announced, Refused> {
-        let conn = self.conns.get(&id);
-        let known = conn.and_then(|conn| {
-            let declaration = conn.declaration.as_ref()?;
-            let facts = declaration
-                .flavor(&announce.flavor)
-                .map(|flavor| flavor.facts);
-            Some((conn.name.clone(), conn.generation?, facts))
-        });
-        let (name, generation, facts) = known.ok_or_else(|| Refused::new("not registered"))?;
-        let facts = facts.ok_or_else(|| Refused::new("the flavor is not declared"))?;
-        announce.status.check()?;
-        let again = announce
-            .again
-            .clone()
-            .map(|by| by.vouched(&name))
-            .transpose()?;
-        let asked_for = again.as_ref().is_some_and(is_said_to_be_a_person);
-        let row = self
-            .records
-            .model()
-            .external(&name, &announce.external)
-            .cloned();
-        if let Some(row) = &row
-            && let Some(closed) = row.closed
-        {
-            let block = self.records.here(row.block);
-            if !asked_for {
-                return Ok(Announced::ClosedHere { block, closed });
+            if let Err(refused) = changed {
+                self.faults.push(format!("{name}: {refused}"));
             }
-            self.records.reopen(&name, &announce.external)?;
         }
-        let key = row.map(|row| row.block);
-        if let Some(key) = key.filter(|key| self.records.model().block(*key).is_some()) {
-            return self.announced_again(id, key, generation, announce, &name);
-        }
-        self.announced_first(key, generation, facts, announce, &name)
     }
 
-    fn announced_first(
-        &mut self,
-        key: Option<BlockKey>,
-        generation: CreatorGeneration,
-        facts: Facts,
-        announce: Announce,
-        name: &CreatorName,
-    ) -> Result<Announced, Refused> {
-        let acts_for = acts_for(announce.acts_for, name)?;
-        let started_by = match announce.started_by {
-            Some(claim) => claim.vouched(name)?,
-            None => Attribution {
-                party: Party::Unknown.into(),
-                evidence: Evidence::Vouched { by: name.clone() }.into(),
-                label: None,
-            },
+    /// Whatever it comes to, the creator is told: one that heard nothing
+    /// would go on with something nobody can see.
+    pub(super) fn resume(&mut self, id: u32, at: RunAt, proc: Option<ProcIdentity>) {
+        let current = self.conns.get(&id).and_then(|conn| conn.generation);
+        if current != Some(at.generation) {
+            self.faults
+                .push(format!("resumed under registration {}", at.generation));
+            return;
+        }
+        let answer = match self.resumed(id, at, proc) {
+            Ok(answer) => answer,
+            Err(refused) => {
+                self.faults.push(format!("resuming a run: {refused}"));
+                RunAnswer::Over
+            }
         };
-        let (key, run) = self.records.add(NewRow {
-            key,
-            creator: name.clone(),
-            flavor: announce.flavor,
-            facts: Facts {
-                can_run_again: false,
-                ..facts
-            },
-            name: announce.name,
-            session: announce.session,
-            bound_to: announce.bound_to,
-            runs_in: announce.runs_in,
-            started_by,
-            acts_for,
-            reach: announce.reach,
-            external: Some(announce.external),
-            generation,
-            state: RunState::Running,
-        })?;
-        self.live.insert(
-            key,
-            Live {
-                status: announce.status,
-                ..Live::default()
-            },
-        );
-        let block = self.records.here(key);
-        Ok(Announced::New { block, run })
+        self.say(id, &ToCreator::RunAnswered { at, answer });
+        self.deliver_stops(id);
     }
 
-    /// Only its name, state, reach and whose work it does may change.
-    fn announced_again(
+    fn resumed(
         &mut self,
         id: u32,
-        key: BlockKey,
-        generation: CreatorGeneration,
-        announce: Announce,
-        name: &CreatorName,
-    ) -> Result<Announced, Refused> {
-        let block = self.records.here(key);
-        if let Some((owner, at)) = self.owner(key)
+        at: RunAt,
+        proc: Option<ProcIdentity>,
+    ) -> Result<RunAnswer, Refused> {
+        if self.records.stop(at.block, at.run).is_some() {
+            return Ok(RunAnswer::ClosedHere);
+        }
+        let Some(block) = self.records.model().block(at.block) else {
+            return Ok(RunAnswer::Over);
+        };
+        if self.conns.get(&id).map(|conn| &conn.name) != Some(&block.made_by.creator) {
+            return Err(Refused::new("it is not its own"));
+        }
+        let run = block.run.as_deref().map(|run| (run.id, run.state));
+        let holdable = run.is_some_and(|(run, state)| {
+            run == at.run && (is_open(state) || state == RunState::Lost)
+        });
+        if !holdable {
+            return Ok(RunAnswer::Over);
+        }
+        if let Some((owner, held)) = self.owner(at.block)
             && owner != id
         {
-            let generation = at.generation;
-            return Ok(Announced::HeldElsewhere { block, generation });
+            self.told_held(id, at.block);
+            let generation = held.generation;
+            return Ok(RunAnswer::HeldElsewhere { generation });
         }
-        let acts_for = acts_for(announce.acts_for, name)?;
-        self.records.change(key, |block| {
-            block.name = announce.name;
-            block.reach = announce.reach;
-            block.acts_for = acts_for.into();
-            if let Some(run) = &mut block.run {
-                run.generation = generation;
-                run.state = RunState::Running;
-            }
-        })?;
-        self.live.entry(key).or_default().status = announce.status;
-        let run = self.records.run(key).map_or(RunId::ZERO, |run| run.id);
-        Ok(Announced::Known { block, run })
+        self.take_back(at.block, at.generation)?;
+        self.set_proc(id, at, proc)?;
+        Ok(RunAnswer::Kept {
+            logs: self.logs(at.block),
+        })
     }
 
-    pub(super) fn resume(&mut self, id: u32, at: RunAt, proc: Option<ProcIdentity>) {
-        let resumed = self.resumed(id, at, proc);
-        if let Err(refused) = resumed {
-            self.faults.push(format!("resuming a run: {refused}"));
-        }
-    }
-
-    fn resumed(&mut self, id: u32, at: RunAt, proc: Option<ProcIdentity>) -> Result<(), Refused> {
-        self.check_generation(id, at)?;
-        let run = self.records.run(at.block);
-        let run = run.ok_or_else(|| Refused::new("no such block"))?;
-        let holdable = is_open(run.state) || run.state == RunState::Lost;
-        if run.id != at.run || !holdable {
-            return Err(Refused::new("that run is over"));
-        }
-        if self.owner(at.block).is_some_and(|(owner, _)| owner != id) {
-            return Err(Refused::new("another registration holds it"));
-        }
-        self.records.set_run(at.block, |run| {
-            run.generation = at.generation;
-            run.proc = proc.map(Into::into);
-            if run.state == RunState::Lost {
+    /// Give a run to a registration. One that was starting has started: its
+    /// creator says so.
+    pub(super) fn take_back(
+        &mut self,
+        block: phux_core::block::BlockKey,
+        generation: CreatorGeneration,
+    ) -> Result<(), Refused> {
+        self.records.set_run(block, |run| {
+            run.generation = generation;
+            if run.state != RunState::Stopping {
                 run.state = RunState::Running;
             }
         })
+    }
+
+    /// Record a run's process. From a program of its own that is a claim,
+    /// and a stale number could name anyone's shell, so it counts only once
+    /// this host has seen the process itself.
+    pub(super) fn set_proc(
+        &mut self,
+        id: u32,
+        at: RunAt,
+        proc: Option<ProcIdentity>,
+    ) -> Result<(), Refused> {
+        let Some(proc) = proc else {
+            return Ok(());
+        };
+        let linked = self.conns.get(&id).is_some_and(|conn| conn.linked);
+        if !linked && !self.seen.contains(&proc) {
+            self.notes.push(format!("process {} not seen", proc.pid));
+            return Ok(());
+        }
+        self.records
+            .set_run(at.block, |run| run.proc = Some(proc.into()))
     }
 
     /// Whoever speaks owns the block and names its own registration.
@@ -297,8 +267,10 @@ impl State {
         Ok(())
     }
 
-    /// Runs the creator was told about and did not take back are lost. They
-    /// did not succeed, and they did not fail.
+    /// Runs the creator was told about and did not take back are lost: they
+    /// did not succeed, and they did not fail. One that was only starting may
+    /// never have been asked for, so a proven successor is asked again. One
+    /// that starts anew may have lost its notes, and could start it twice.
     pub(super) fn list_done(&mut self, id: u32, generation: CreatorGeneration) {
         let Some(conn) = self.conns.get_mut(&id) else {
             return;
@@ -309,35 +281,42 @@ impl State {
             return;
         }
         conn.listed = true;
+        let proven = conn.proven;
         for (key, run) in std::mem::take(&mut conn.expected) {
-            let left = self.records.run(key).is_some_and(|now| {
-                now.id == run && now.generation != generation && is_open(now.state)
-            });
-            if left && self.owner(key).is_none() {
-                let lost = self.records.set_run(key, |run| run.state = RunState::Lost);
-                if let Err(refused) = lost {
-                    self.faults.push(format!("losing a run: {refused}"));
-                }
+            let now = self.records.run(key);
+            let left = now
+                .filter(|now| now.id == run && now.generation != generation && is_open(now.state))
+                .map(|now| now.state);
+            let Some(state) = left.filter(|_| self.owner(key).is_none()) else {
+                continue;
+            };
+            if state == RunState::Starting && proven {
+                self.start_over(id, key, run, generation);
+                continue;
             }
+            let lost = self.records.set_run(key, |run| run.state = RunState::Lost);
+            if let Err(refused) = lost {
+                self.faults.push(format!("losing a run: {refused}"));
+            }
+            self.release(key);
         }
     }
 
-    pub(super) fn withdraw(&mut self, at: RunAt, why: &Withdrawn) {
-        if let Withdrawn::Ended { outcome } = why {
-            self.ended.insert((at.block, at.run), outcome.clone());
-        } else {
-            self.live.remove(&at.block);
+    fn start_over(
+        &mut self,
+        id: u32,
+        key: phux_core::block::BlockKey,
+        run: RunId,
+        generation: CreatorGeneration,
+    ) {
+        let Some(start) = self.starts.get(&(key, run)).cloned() else {
+            return;
+        };
+        let owned = self.records.set_run(key, |run| run.generation = generation);
+        if let Err(refused) = owned {
+            self.faults.push(format!("starting again: {refused}"));
         }
-        if let Err(refused) = self.records.remove(at.block, false) {
-            self.faults.push(format!("withdrawing: {refused}"));
-        }
+        let start = Box::new(start);
+        self.say(id, &ToCreator::BlockStart { generation, start });
     }
-}
-
-fn acts_for(role: Role, name: &CreatorName) -> Result<ActsFor, Refused> {
-    Ok(match role {
-        Role::Unknown => ActsFor::Unknown,
-        Role::Shared => ActsFor::Shared,
-        Role::One(claim) => ActsFor::One(claim.vouched(name)?.into()),
-    })
 }

@@ -7,7 +7,7 @@ use serde_json::json;
 
 use super::bench::{Bench, Checked, ensure, need, worked};
 use crate::host::{Host, Restart};
-use crate::subject::Subject;
+use crate::subject::{Form, Subject};
 
 /// Every running block of the creator, and its run.
 fn runs(host: &Host, bench: &Bench<impl Subject>) -> BTreeMap<BlockKey, RunId> {
@@ -145,4 +145,95 @@ pub(super) async fn goes_on_beside_a_newer_host<S: Subject>(bench: &mut Bench<S>
         state == Some(RunState::Running),
         "a newer host ended its run",
     )
+}
+
+/// Core has not noticed that the old connection is dead, and may not for
+/// minutes. The creator is back all the same.
+pub(super) async fn takes_over_from_itself<S: Subject>(bench: &mut Bench<S>) -> Checked {
+    let outside = bench.subject.form() == Form::Outside;
+    need(
+        (outside && bench.samples.comes_back).then_some(()),
+        "it never registers twice at once",
+    )?;
+    let (block, _) = bench.block().await?;
+    let before = runs(&bench.host, bench);
+    let old = bench.leave_open();
+    bench.connect().await?;
+    ensure(
+        old.is_none_or(|old| !bench.host.is_connected(&old)),
+        "the old connection is still believed",
+    )?;
+    ensure(runs(&bench.host, bench) == before, "it lost something")?;
+    let held = bench.host.run(block).map(|run| run.generation);
+    ensure(
+        held == bench.host.generation(&bench.name),
+        "it did not get its run back",
+    )?;
+    ensure(bench.host.orphans().is_empty(), "nobody holds a run")
+}
+
+/// A connection can break after any message. However often it does, every
+/// run is held or known to be lost in the end, and none is two.
+pub(super) async fn returns_from_a_cut_after_any_message<S: Subject>(
+    bench: &mut Bench<S>,
+) -> Checked {
+    let outside = bench.subject.form() == Form::Outside;
+    need(
+        (outside && bench.samples.comes_back).then_some(()),
+        "it is never cut between two messages",
+    )?;
+    bench.block().await?;
+    bench.host.settle().await;
+    let before = runs(&bench.host, bench);
+    bench.cut();
+    for lines in 1..=12 {
+        bench.connect_until(lines).await;
+        ensure(
+            runs(&bench.host, bench).len() <= before.len(),
+            format!("a cut after {lines} lines made another block"),
+        )?;
+    }
+    bench.connect().await?;
+    ensure(
+        runs(&bench.host, bench) == before,
+        "it did not get back everything it had",
+    )?;
+    ensure(bench.host.orphans().is_empty(), "nobody holds a run")
+}
+
+/// It stops being shared while nobody is connected. Leaving it out of the
+/// list would keep its name in phux.
+pub(super) async fn leaves_no_name_when_it_goes_private<S: Subject>(
+    bench: &mut Bench<S>,
+) -> Checked {
+    need(
+        bench.samples.announces.then_some(()),
+        "it announces nothing",
+    )?;
+    bench.block().await?;
+    for connected in [true, false] {
+        if !connected {
+            bench.subject.hand_over().await;
+            bench.cut();
+        }
+        let private = bench.subject.go_private();
+        let (id, name) = need(private, "nothing it has can go private")?;
+        if !connected {
+            bench.connect().await?;
+        }
+        bench.host.settle().await;
+        let model = bench.host.model();
+        let row = model.external(&bench.name, &id);
+        ensure(
+            row.is_none_or(|row| model.block(row.block).is_none()),
+            format!("{id} is still shown"),
+        )?;
+        let stored = worked(bench.host.stored())?;
+        let live = bench.host.fingerprint(&bench.name);
+        ensure(
+            !format!("{stored:?} {live}").contains(&name),
+            format!("{name:?} is still written down"),
+        )?;
+    }
+    Ok(())
 }

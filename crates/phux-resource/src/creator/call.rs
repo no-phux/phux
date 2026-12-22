@@ -1,12 +1,14 @@
 //! Methods, and the one every creator may offer: telling a block something.
 
+use std::fmt;
+
 use phux_core::OperationId;
 use phux_core::block::{Attribution, Opaque, Outcome};
 use phux_protocol::kinds::Verb;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use super::declare::{Effect, MethodSpec, MethodTarget, Need, Repeat};
+use super::declare::{Effect, MethodSpec, Need, Repeat};
 use super::tag::Tag;
 use super::values::Refused;
 
@@ -101,13 +103,20 @@ pub const TOLD_FORMAT: &str = "phux.told/1";
 pub const MAX_TELL_BYTES: usize = 64 * 1024;
 
 /// Something said to whatever a block runs. Who says it is [`Call::from`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Printing one shows its size and never its text.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tell {
     /// What.
     pub text: String,
     /// What to do when it is busy.
     #[serde(default)]
     pub when_busy: WhenBusy,
+}
+
+impl fmt::Debug for Tell {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Tell({} bytes, {:?})", self.text.len(), self.when_busy)
+    }
 }
 
 /// What to do with a message for something busy.
@@ -151,7 +160,6 @@ pub enum TellResult {
 pub fn tell_spec() -> Result<MethodSpec, phux_core::block::NameError> {
     Ok(MethodSpec {
         name: Tag::new(TELL)?,
-        on: MethodTarget::Block,
         effect: Effect::Write,
         need: Need::of(&[Verb::Input]),
         drives: false,

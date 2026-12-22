@@ -1,31 +1,44 @@
-//! The stand-in creator as a program: lines on its standard input and
-//! output, and everything it must remember in the file it is given.
+//! The stand-in creators as programs: lines on their standard input and
+//! output, and everything they must remember in the file they are given.
 //!
-//! It saves before it speaks, so it may be killed at any moment.
+//! They save before they speak, so they may be killed at any moment.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use phux_creator_kit::stand_in::StandIn;
+use phux_creator_kit::stand_in::{StandIn, Timer};
 
 fn main() -> ExitCode {
-    let Some(path) = std::env::args_os().nth(1).map(PathBuf::from) else {
+    let mut args = std::env::args_os().skip(1);
+    let (Some(which), Some(path)) = (args.next(), args.next().map(PathBuf::from)) else {
         return ExitCode::from(2);
     };
-    match run(&path) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(_) => ExitCode::FAILURE,
-    }
+    let saved = std::fs::read_to_string(&path).unwrap_or_default();
+    let ran = if which == "timer" {
+        let mut timer = Timer::load(&saved);
+        let first = timer.connect();
+        run(&path, timer, first, Timer::hear, Timer::saved)
+    } else {
+        let mut campfire = StandIn::load(&saved);
+        let first = campfire.connect();
+        run(&path, campfire, first, StandIn::hear, StandIn::saved)
+    };
+    ran.map_or(ExitCode::FAILURE, |()| ExitCode::SUCCESS)
 }
 
-fn run(path: &Path) -> std::io::Result<()> {
-    let mut service = StandIn::load(&std::fs::read_to_string(path).unwrap_or_default());
+fn run<P>(
+    path: &Path,
+    mut program: P,
+    first: Vec<String>,
+    hear: fn(&mut P, &str) -> Vec<String>,
+    saved: fn(&P) -> String,
+) -> std::io::Result<()> {
     let mut out = std::io::stdout().lock();
-    let mut lines = service.connect();
+    let mut lines = first;
     loop {
         let new = path.with_extension("new");
-        std::fs::write(&new, service.saved())?;
+        std::fs::write(&new, saved(&program))?;
         std::fs::rename(&new, path)?;
         for line in lines {
             writeln!(out, "{line}")?;
@@ -35,6 +48,6 @@ fn run(path: &Path) -> std::io::Result<()> {
         if std::io::stdin().read_line(&mut line)? == 0 {
             return Ok(());
         }
-        lines = service.hear(&line);
+        lines = hear(&mut program, &line);
     }
 }

@@ -3,18 +3,22 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use phux_core::block::{
-    ActsFor, Attribution, Block, BlockKey, BlockRef, CreatorGeneration, CreatorName, Detached,
-    External, ExternalId, Extra, Facts, FlavorName, FlavorRef, Home, HostKey, LayoutNode, Model,
-    OnEnd, Outcome, Reach, Rows, Run, RunId, RunState, Tab, TabKey, Why, read_row, write_row,
+    ActsFor, Attribution, Block, BlockKey, BlockRef, Chosen, CreatorGeneration, CreatorName,
+    Detached, External, ExternalId, Extra, Facts, FlavorName, FlavorRef, Home, HostKey, LayoutNode,
+    Model, OnEnd, Outcome, PendingStop, Reach, Rows, Run, RunId, RunState, Tab, TabKey, Why,
+    read_row, write_row,
 };
 use phux_core::{FreshKeys, InstanceId, Revision, SequentialKeys, SessionKey, Stamp};
-use phux_resource::creator::Refused;
+use phux_resource::creator::{Contributed, Refused};
 
 /// A block to record.
 pub(super) struct NewRow {
     pub(super) key: Option<BlockKey>,
     pub(super) creator: CreatorName,
-    pub(super) flavor: FlavorName,
+    /// The declared flavor.
+    pub(super) base: FlavorName,
+    /// The plugin's flavor that stands on it.
+    pub(super) contributed: Option<Contributed>,
     pub(super) facts: Facts,
     pub(super) name: Option<String>,
     pub(super) session: Option<String>,
@@ -39,6 +43,8 @@ pub struct Stored {
     pub blocks: Vec<String>,
     /// One row for each id a creator ever used.
     pub externals: Vec<String>,
+    /// One row for each run that must still end.
+    pub stops: Vec<String>,
 }
 
 pub(super) struct Records {
@@ -61,6 +67,24 @@ impl Records {
             clock: 1,
             generations: BTreeMap::new(),
         }
+    }
+
+    /// Remember a run that must end though its block is gone, or that it has.
+    pub(super) fn put_stop(&mut self, stop: PendingStop) -> Result<(), Refused> {
+        self.edit(|rows| rows.stops.push(stop))
+    }
+
+    pub(super) fn drop_stop(&mut self, block: BlockKey, run: RunId) {
+        let dropped = self.edit(|rows| {
+            rows.stops
+                .retain(|stop| (stop.block, stop.run.id) != (block, run));
+        });
+        debug_assert!(dropped.is_ok(), "fewer stops break no rule");
+    }
+
+    pub(super) fn stop(&self, block: BlockKey, run: RunId) -> Option<&PendingStop> {
+        let mut stops = self.model.stops();
+        stops.find(|stop| (stop.block, stop.run.id) == (block, run))
     }
 
     pub(super) const fn model(&self) -> &Model {
@@ -149,6 +173,11 @@ impl Records {
             row.last_run
         });
         let run = earlier.unwrap_or_default().next();
+        let revision = new.external.as_ref().and_then(|id| {
+            let row = self.model.external(&new.creator, id)?;
+            row.last_revision
+        });
+        let revision = revision.map_or(Revision::FIRST, Revision::next);
         let started = Run {
             id: run,
             server: self.server,
@@ -166,10 +195,19 @@ impl Records {
             home: Home::Here,
             borrowed: false,
             facts: new.facts.into(),
-            made_by: FlavorRef {
-                creator: new.creator.clone(),
-                flavor: new.flavor,
-                from: None,
+            made_by: match &new.contributed {
+                Some(added) => FlavorRef {
+                    creator: new.creator.clone(),
+                    flavor: added.flavor.clone(),
+                    from: Some(added.from.clone()),
+                    base: Some(new.base.clone()),
+                },
+                None => FlavorRef {
+                    creator: new.creator.clone(),
+                    flavor: new.base.clone(),
+                    from: None,
+                    base: None,
+                },
             }
             .into(),
             name: new.name,
@@ -190,7 +228,8 @@ impl Records {
             run: Some(started.into()),
             external: new.external.clone(),
             needs: BTreeSet::new(),
-            revision: Revision::FIRST,
+            revision,
+            chosen: Chosen::default().into(),
             extra: Extra::new(),
         };
         self.edit(|rows| {
@@ -205,6 +244,7 @@ impl Records {
                     block: key,
                     closed: None,
                     last_run: None,
+                    last_revision: None,
                     extra: Extra::new(),
                 });
             }
@@ -227,6 +267,10 @@ impl Records {
                 let run = blocks.find(|block| block.key == row.block);
                 let run = run.and_then(|block| block.run.as_ref()).map(|run| run.id);
                 row.last_run = run.or(row.last_run);
+                let mut blocks = rows.blocks.iter();
+                let block = blocks.find(|block| block.key == row.block);
+                let revision = block.map(|block| block.revision);
+                row.last_revision = revision.or(row.last_revision);
             }
             rows.blocks.retain(|block| !gone.contains(&block.key));
             for tab in &mut rows.tabs {
@@ -304,6 +348,7 @@ impl Records {
             tabs: write_all(&rows.tabs)?,
             blocks: write_all(&rows.blocks)?,
             externals: write_all(&rows.externals)?,
+            stops: write_all(&rows.stops)?,
         })
     }
 
@@ -313,12 +358,14 @@ impl Records {
         let tabs = read_all(&stored.tabs)?;
         let blocks = read_all(&stored.blocks)?;
         let externals = read_all(&stored.externals)?;
+        let stops = read_all(&stored.stops)?;
         self.server = InstanceId::from_bytes(self.fresh());
         self.edit(|rows| {
             rows.sessions = sessions;
             rows.tabs = tabs;
             rows.blocks = blocks;
             rows.externals = externals;
+            rows.stops = stops;
         })
     }
 }
@@ -334,4 +381,16 @@ fn read_all<T: serde::de::DeserializeOwned>(rows: &[String]) -> Result<Vec<T>, R
         .map(|row| read_row(row))
         .collect::<Result<_, _>>();
     rows.map_err(|error| Refused::new(error.to_string()))
+}
+
+/// The declared flavor a block stands on, and the plugin's flavor it was
+/// opened by.
+pub(super) fn base_of(block: &Block) -> (FlavorName, Option<Contributed>) {
+    let made_by = &block.made_by;
+    let contributed = made_by.from.clone().map(|from| Contributed {
+        flavor: made_by.flavor.clone(),
+        from,
+    });
+    let base = made_by.base.as_ref().unwrap_or(&made_by.flavor);
+    (base.clone(), contributed)
 }

@@ -1,14 +1,18 @@
 //! What a creator may do to core, already limited to what is its own.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use phux_core::OperationId;
 use phux_core::Stamp;
 use phux_core::block::{
-    BlockKey, BlockRef, CreatorGeneration, ExternalId, FlavorName, Opaque, Outcome, Reach, RunId,
+    BlockKey, BlockRef, Claim, CreatorGeneration, ExternalId, FlavorName, Opaque, Open, Outcome,
+    Reach, Role, RunId,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+use phux_core::session::MAX_NAME_BYTES;
 
 use super::ask::Ask;
 use super::declare::{Delivery, Flavor};
@@ -16,7 +20,7 @@ use super::input::InputVerdict;
 use super::linked::{BlockIo, Local};
 use super::output::{Cut, CutWhy, Item, NewRecord, NewSnapshot};
 use super::tag::{AskId, Body, Tag};
-use super::values::{Claim, Refused, Status};
+use super::values::{Refused, Status, Stop};
 
 /// One run, as the registration that owns it names it. Everything a creator
 /// says about a run carries all three, and core drops what names an old
@@ -37,8 +41,8 @@ pub struct RunAt {
 pub enum Report {
     /// It ended. Nothing about it may follow.
     BlockEnded {
-        /// How.
-        outcome: Outcome,
+        /// How. An outcome this build does not know is kept as it was.
+        outcome: Open<Outcome>,
     },
     /// The creator can no longer say anything about it, and it may still be
     /// running.
@@ -84,6 +88,9 @@ pub enum Report {
 }
 
 /// Something that already exists on the creator's side.
+///
+/// Saying it again changes its name, its status, whose work it does and its
+/// reach, and nothing else. A name or a reach a person chose stays.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Announce {
     /// The creator's own id for it. The same id always means the same block
@@ -121,21 +128,30 @@ pub struct Announce {
     pub again: Option<Claim>,
 }
 
-const fn owner_only() -> Reach {
-    Reach::OwnerOnly
+impl Announce {
+    /// Why core would refuse this whatever it has on record.
+    ///
+    /// # Errors
+    ///
+    /// [`Refused`] for a name or status that is too long. The people it names
+    /// are checked by [`super::vouched`].
+    pub fn check(&self) -> Result<(), Refused> {
+        let names = [&self.name, &self.session];
+        let long = |name: &&Option<String>| {
+            name.as_ref()
+                .is_some_and(|name| name.len() > MAX_NAME_BYTES)
+        };
+        if names.iter().any(long) {
+            return Err(Refused::new(format!(
+                "a name is over {MAX_NAME_BYTES} bytes"
+            )));
+        }
+        self.status.check()
+    }
 }
 
-/// Whose work something does, as its creator says it.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Role {
-    /// The creator can't say.
-    #[default]
-    Unknown,
-    /// One party's.
-    One(Claim),
-    /// Several people direct it. Each record says who wrote it.
-    Shared,
+const fn owner_only() -> Reach {
+    Reach::OwnerOnly
 }
 
 /// Core's answer to an [`Announce`].
@@ -155,6 +171,9 @@ pub enum Announced {
         block: BlockRef,
         /// Its run.
         run: RunId,
+        /// What core still has of its logs ([`RunAnswer::Kept`]).
+        #[serde(default)]
+        logs: BTreeMap<Tag, u64>,
     },
     /// Someone closed it here, so it stays closed. The creator says no more
     /// about it until a person asks for it.
@@ -164,12 +183,61 @@ pub enum Announced {
         /// When.
         closed: Stamp,
     },
-    /// Another live registration owns it.
+    /// Another live registration owns it. If that one goes away, this one is
+    /// told and may announce it again.
     HeldElsewhere {
         /// The block.
         block: BlockRef,
         /// That registration.
         generation: CreatorGeneration,
+    },
+}
+
+/// Core's answer to a creator that says it still holds a run. There always is
+/// one: a creator that is not told would go on with something nobody can see.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunAnswer {
+    /// This registration owns it now.
+    Kept {
+        /// The highest number core has of the creator's own
+        /// ([`NewRecord::source_seq`]), for each log. What comes after it is
+        /// all that needs sending. A log that is not here has nothing.
+        #[serde(default)]
+        logs: BTreeMap<Tag, u64>,
+    },
+    /// Its block is gone. The run must not go on by itself: how it ends is
+    /// said beside this ([`Gone`]).
+    ClosedHere,
+    /// Another live registration owns it. If that one goes away, this one is
+    /// told and may resume it.
+    HeldElsewhere {
+        /// That registration.
+        generation: CreatorGeneration,
+    },
+    /// It ended, by what core knows, or it is another run than the block's.
+    Over,
+}
+
+/// How a block left that had a run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Gone {
+    /// Why.
+    pub why: GoneWhy,
+    /// How to end the run.
+    pub how: Stop,
+}
+
+/// Why a block left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GoneWhy {
+    /// Someone closed it, or what it was in.
+    Closed,
+    /// It lived and died with that block, which is gone.
+    With {
+        /// That block.
+        block: BlockKey,
     },
 }
 
@@ -180,12 +248,14 @@ pub enum Withdrawn {
     /// It ended.
     Ended {
         /// How.
-        outcome: Outcome,
+        outcome: Open<Outcome>,
     },
     /// It was put away. It may come back.
     Archived,
-    /// It is no longer shared with phux. Core forgets its name and its
-    /// output too.
+    /// It goes on, and is no longer shared with phux. Core forgets everything
+    /// it was told about it but the creator's own id: its name, its status,
+    /// its output and whatever repeats them, such as a stored answer to a
+    /// retry.
     NotShared,
 }
 
@@ -212,6 +282,15 @@ pub trait CoreSide: Send + Sync + std::fmt::Debug {
 
     /// Take back an announced block.
     fn withdraw(&self, at: RunAt, why: Withdrawn);
+
+    /// Take back whatever a creator's own id names, whoever held its run last
+    /// and whatever became of it.
+    fn withdraw_external(
+        &self,
+        generation: CreatorGeneration,
+        external: ExternalId,
+        why: Withdrawn,
+    );
 
     /// Tie a block to others anew. Both links are replaced.
     fn rebind(&self, at: RunAt, bound_to: Option<BlockKey>, runs_in: Option<BlockRef>);
@@ -262,7 +341,9 @@ impl BlockPort {
 
     /// It ended. Nothing said after this is heard.
     pub fn ended(&self, outcome: Outcome) {
-        self.report(Report::BlockEnded { outcome });
+        self.report(Report::BlockEnded {
+            outcome: outcome.into(),
+        });
     }
 
     /// Nobody here holds it any more, and it may still be running.
@@ -474,6 +555,13 @@ impl CreatorPort {
         self.core.withdraw(at, why);
     }
 
+    /// Take back something by the creator's own id, without holding its run:
+    /// it stopped being shared while phux was away. Say it before
+    /// [`Self::list_done`]; what is only left out of the list keeps its name.
+    pub fn withdraw_external(&self, external: ExternalId, why: Withdrawn) {
+        self.core.withdraw_external(self.generation, external, why);
+    }
+
     /// Tie a block to others anew, as when a conversation goes on somewhere
     /// else. Both links are replaced; one left out is removed.
     pub fn rebind(&self, at: RunAt, bound_to: Option<BlockKey>, runs_in: Option<BlockRef>) {
@@ -491,7 +579,7 @@ impl Announced {
     #[must_use]
     pub const fn owned(&self) -> Option<(BlockKey, RunId)> {
         match self {
-            Self::New { block, run } | Self::Known { block, run } => Some((block.block, *run)),
+            Self::New { block, run } | Self::Known { block, run, .. } => Some((block.block, *run)),
             Self::ClosedHere { .. } | Self::HeldElsewhere { .. } => None,
         }
     }

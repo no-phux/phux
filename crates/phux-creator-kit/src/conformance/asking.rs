@@ -29,6 +29,20 @@ pub(super) async fn takes_one_answer_and_no_second<S: Subject>(bench: &mut Bench
         !matches!(verdict, AnswerVerdict::Taken | AnswerVerdict::Unknown),
         format!("an answer to another revision was {verdict:?}"),
     )?;
+    // Core checks for a person. Whether it is one of its own, only the
+    // creator can say.
+    if let Some(stranger) = bench.samples.stranger.clone() {
+        let theirs = bench.host.reply_to(&ask, reply.clone(), stranger);
+        let verdict = bench.host.answer_late(block, theirs).await;
+        ensure(
+            matches!(verdict, AnswerVerdict::Refused { .. }),
+            format!("a stranger's answer was {verdict:?}"),
+        )?;
+        ensure(
+            bench.host.asks(block).contains(&ask),
+            "a stranger closed the question",
+        )?;
+    }
     let first = bench.host.reply_to(&ask, reply.clone(), owner());
     let verdict = bench.host.answer(block, first.clone()).await;
     ensure(

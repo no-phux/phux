@@ -4,6 +4,7 @@
 //! carries one answer back; it never decides.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 
 use phux_core::block::{Attribution, Open};
 use phux_core::{OperationId, Stamp};
@@ -13,7 +14,7 @@ use serde_json::Value;
 use super::tag::AskId;
 use super::values::Refused;
 
-/// Most bytes in a whole question, written as text.
+/// Most bytes in a whole question, and in a whole reply, written as text.
 pub const MAX_ASK_BYTES: usize = 64 * 1024;
 
 /// One question. Unique in its run by `id`; asking again with the same id and
@@ -41,7 +42,8 @@ pub struct Ask {
     /// Who may answer.
     #[serde(default)]
     pub answer_by: AnswerBy,
-    /// When it stops being asked.
+    /// When it stops being asked. Core takes no answer after this and shows
+    /// the question no more; the creator still judges one that was on its way.
     #[serde(default)]
     pub until: Option<Stamp>,
     /// Whether the creator knows this from its own source, rather than
@@ -162,8 +164,9 @@ impl From<WebLink> for String {
     }
 }
 
-/// An answer to one revision of a question.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// An answer to one revision of a question. Printing one never shows what it
+/// says.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Answer {
     /// The question.
     pub ask: AskId,
@@ -177,8 +180,20 @@ pub struct Answer {
     pub reply: Open<Reply>,
 }
 
-/// What an answer says, in the shape its [`AskForm`] asks for.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+impl fmt::Debug for Answer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Answer")
+            .field("ask", &self.ask)
+            .field("revision", &self.revision)
+            .field("operation", &self.operation)
+            .field("by", &self.by)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What an answer says, in the shape its [`AskForm`] asks for. Printing one
+/// shows its shape and nothing a person wrote.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Reply {
     /// To [`AskForm::Confirm`].
@@ -193,11 +208,24 @@ pub enum Reply {
     },
     /// To [`AskForm::Text`].
     Text(String),
-    /// To [`AskForm::Several`]: one reply for each item, by its id.
+    /// To [`AskForm::Several`]: one reply for each item, by its id. None of
+    /// them is a `Several`.
     Several(BTreeMap<String, Open<Self>>),
     /// To [`AskForm::Fields`]: an object. The creator checks it against its
     /// schema; core does not.
     Fields(Value),
+}
+
+impl fmt::Debug for Reply {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Confirm(_) => "Confirm(..)",
+            Self::Choice { .. } => "Choice(..)",
+            Self::Text(_) => "Text(..)",
+            Self::Several(_) => "Several(..)",
+            Self::Fields(_) => "Fields(..)",
+        })
+    }
 }
 
 /// What became of an answer. The creator decides, and the first one it takes
@@ -235,20 +263,27 @@ impl Ask {
         self.form.known().map_or(Ok(()), |form| form.check(false))
     }
 
-    /// Why core would not pass `answer` on. Who may answer is core's to
+    /// Why core would not pass `answer` on at `now`. Who may answer is core's to
     /// check before this.
     ///
     /// # Errors
     ///
-    /// [`Refused`] when it answers another question, another revision or
-    /// another form.
-    pub fn accepts(&self, answer: &Answer) -> Result<(), Refused> {
+    /// [`Refused`] when it is too late, or answers another question, another
+    /// revision or another form.
+    pub fn accepts(&self, answer: &Answer, now: Stamp) -> Result<(), Refused> {
         let Self { id, revision, .. } = self;
         if (&answer.ask, &answer.revision) != (id, revision) {
             return Err(Refused::new("the question has changed"));
         }
+        if self.until.is_some_and(|until| now > until) {
+            return Err(Refused::new("the question is no longer asked"));
+        }
         if !self.answerable {
             return Err(Refused::new("it can't be answered here"));
+        }
+        let size = serde_json::to_vec(&answer.reply).map_or(usize::MAX, |json| json.len());
+        if size > MAX_ASK_BYTES {
+            return Err(Refused::new(format!("over {MAX_ASK_BYTES} bytes")));
         }
         fits(&self.form, &answer.reply)
     }
@@ -320,7 +355,9 @@ impl AskForm {
             (Self::Several { items }, Reply::Several(replies)) => {
                 let answered = |item: &AskItem| {
                     let reply = replies.get(&item.id);
-                    reply.is_some_and(|reply| fits(&item.form, reply).is_ok())
+                    let nests =
+                        |reply: &Open<Reply>| matches!(reply.known(), Some(Reply::Several(_)));
+                    reply.is_some_and(|reply| !nests(reply) && fits(&item.form, reply).is_ok())
                 };
                 replies.len() == items.len() && items.iter().all(answered)
             }

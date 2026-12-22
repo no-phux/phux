@@ -2,7 +2,7 @@
 
 use phux_core::block::{EndsWith, Facts};
 use phux_protocol::kinds::Verb;
-use phux_resource::creator::{Declaration, Effect, MethodTarget, Repeat};
+use phux_resource::creator::{Contribution, Declaration, Effect, Repeat};
 use serde_json::{Value, json};
 
 pub(crate) fn facts(controllable: bool) -> Value {
@@ -31,17 +31,22 @@ pub(crate) fn declaration() -> Value {
                 "watch": {"verbs": ["observe"]},
             }],
             "input": ["acme.stroke/1"],
+            "methods": [{
+                "name": "wipe",
+                "effect": "write",
+                "need": {"verbs": ["signal"]},
+                "timeout_ms": 1000,
+            }],
+            "events": [{"name": "wiped", "need": {"verbs": ["observe"]}}],
             "size": "pixels",
             "facts": facts(true),
         }],
         "methods": [{
-            "name": "wipe",
-            "on": "block",
-            "effect": "write",
-            "need": {"verbs": ["signal"]},
+            "name": "count",
+            "effect": "read",
+            "need": {"verbs": ["inventory"]},
             "timeout_ms": 1000,
         }],
-        "events": [{"name": "wiped", "need": {"verbs": ["observe"]}}],
     })
 }
 
@@ -90,15 +95,31 @@ fn every_fault_is_named_where_it_is() {
             json!("{"),
             "flavors.0.options_schema",
         ),
-        ("/methods/0/need/verbs", json!([]), "methods.0.need"),
-        ("/methods/0/effect", json!("read"), "methods.0.need"),
-        ("/methods/0/timeout_ms", json!(0), "methods.0.timeout_ms"),
         (
-            "/methods/0/timeout_ms",
-            json!(600_001),
-            "methods.0.timeout_ms",
+            "/flavors/0/methods/0/need/verbs",
+            json!([]),
+            "flavors.0.methods.0.need",
         ),
-        ("/events/0/need/verbs", json!([]), "events.0.need"),
+        (
+            "/flavors/0/methods/0/effect",
+            json!("read"),
+            "flavors.0.methods.0.need",
+        ),
+        (
+            "/flavors/0/methods/0/timeout_ms",
+            json!(0),
+            "flavors.0.methods.0.timeout_ms",
+        ),
+        (
+            "/flavors/0/methods/0/timeout_ms",
+            json!(600_001),
+            "flavors.0.methods.0.timeout_ms",
+        ),
+        (
+            "/flavors/0/events/0/need/verbs",
+            json!([]),
+            "flavors.0.events.0.need",
+        ),
     ];
     for (pointer, value, at) in cases {
         let mut json = declaration();
@@ -112,12 +133,17 @@ fn every_fault_is_named_where_it_is() {
 
 #[test]
 fn a_name_declared_twice_is_refused() {
-    for list in ["flavors", "methods", "events"] {
+    for list in [
+        "/flavors",
+        "/methods",
+        "/flavors/0/methods",
+        "/flavors/0/events",
+    ] {
         let mut json = declaration();
-        let first = json[list][0].clone();
-        json[list].as_array_mut().unwrap().push(first);
+        let all = json.pointer_mut(list).unwrap().as_array_mut().unwrap();
+        all.push(all[0].clone());
         let faults = Declaration::read(&json).unwrap_err();
-        assert_eq!(faults[0].at, list);
+        assert_eq!(faults[0].at, list[1..].replace('/', "."));
     }
 }
 
@@ -139,8 +165,8 @@ fn a_newer_declaration_keeps_everything_this_build_understands() {
         .push(screen);
     json["methods"].as_array_mut().unwrap().push(json!({
         "name": "teleport",
-        "on": "planet",
-        "need": {"verbs": ["input"]},
+        "effect": "read",
+        "need": {"verbs": ["levitate"]},
         "timeout_ms": 5,
     }));
     let read = Declaration::read(&json).unwrap();
@@ -164,15 +190,13 @@ fn a_newer_declaration_keeps_everything_this_build_understands() {
 #[test]
 fn a_method_with_an_unknown_permission_is_off_not_open() {
     let mut json = declaration();
-    json["methods"][0]["need"]["verbs"] = json!(["observe", "launch-rockets"]);
+    json["flavors"][0]["methods"][0]["need"]["verbs"] = json!(["observe", "launch-rockets"]);
     let read = Declaration::read(&json).unwrap();
-    assert!(read.declaration.methods.is_empty());
+    assert!(read.declaration.flavors[0].methods.is_empty());
     assert!(read.notes[0].why.contains("launch-rockets"));
-    json["methods"][0]["need"] = json!({"verbs": ["input"], "class": "galaxy"});
+    json["flavors"][0]["methods"][0]["need"] = json!({"verbs": ["input"], "class": "galaxy"});
     assert!(
-        Declaration::read(&json)
-            .unwrap()
-            .declaration
+        Declaration::read(&json).unwrap().declaration.flavors[0]
             .methods
             .is_empty()
     );
@@ -182,13 +206,16 @@ fn a_method_with_an_unknown_permission_is_off_not_open() {
 fn an_effect_that_is_missing_or_unknown_is_dangerous() {
     let mut json = declaration();
     for effect in [Value::Null, json!("tickle")] {
-        json["methods"][0].as_object_mut().unwrap().remove("effect");
+        json["flavors"][0]["methods"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("effect");
         if !effect.is_null() {
-            json["methods"][0]["effect"] = effect;
+            json["flavors"][0]["methods"][0]["effect"] = effect;
         }
         let read = Declaration::read(&json).unwrap().declaration;
-        assert_eq!(read.methods[0].effect, Effect::Dangerous);
-        assert_eq!(read.methods[0].repeat, Repeat::Once);
+        assert_eq!(read.flavors[0].methods[0].effect, Effect::Dangerous);
+        assert_eq!(read.flavors[0].methods[0].repeat, Repeat::Once);
     }
 }
 
@@ -207,8 +234,92 @@ fn opening_needs_the_permission_to_create_unless_it_says_more() {
 #[test]
 fn what_is_not_a_read_needs_at_least_the_permission_to_type() {
     let read = Declaration::read(&declaration()).unwrap().declaration;
-    let wipe = read.method(MethodTarget::Block, "wipe").unwrap();
+    let wipe = read.flavors[0].method("wipe").unwrap();
     assert!(wipe.needs().contains(Verb::Input));
     assert!(wipe.needs().contains(Verb::Signal));
-    assert!(read.method(MethodTarget::Creator, "wipe").is_none());
+    assert!(read.method("wipe").is_none());
+}
+
+/// A click in a window and a click on a display have one name and two
+/// permissions, and a folder may be driven beside a document that is not.
+#[test]
+fn each_flavor_has_methods_of_its_own() {
+    let mut json = declaration();
+    let click = |class: &str| {
+        json!([{
+            "name": "click", "effect": "write", "drives": true,
+            "need": {"verbs": ["input"], "class": class}, "timeout_ms": 5,
+        }])
+    };
+    let flavor = |name: &str, methods: Value, driven: bool| {
+        let mut flavor = json["flavors"][0].clone();
+        flavor["name"] = json!(name);
+        flavor["input"] = json!([]);
+        flavor["methods"] = methods;
+        flavor["facts"] = facts(driven);
+        flavor
+    };
+    json["flavors"] = json!([
+        flavor("window", click("window"), true),
+        flavor("display", click("display"), true),
+        flavor("document", json!([]), false),
+    ]);
+    let read = Declaration::read(&json).unwrap();
+    assert_eq!(read.notes, []);
+    let class = |n: usize| {
+        let click = read.declaration.flavors[n].method("click").unwrap();
+        click.need.class.unwrap().name()
+    };
+    assert_eq!((class(0), class(1)), ("window", "display"));
+    assert!(read.declaration.flavors[2].method("click").is_none());
+}
+
+/// The only thing that drove it is left out, so it is not driven here. That
+/// is no reason to refuse everything else.
+#[test]
+fn a_flavor_that_loses_its_only_driving_method_still_loads() {
+    let mut json = declaration();
+    json["flavors"][0]["input"] = json!([]);
+    json["flavors"][0]["methods"] = json!([{
+        "name": "gaze", "drives": true, "effect": "write",
+        "need": {"verbs": ["look-at"]}, "timeout_ms": 5,
+    }]);
+    let read = Declaration::read(&json).unwrap();
+    let flavor = &read.declaration.flavors[0];
+    assert!(!flavor.facts.controllable && flavor.methods.is_empty());
+    let notes: Vec<_> = read.notes.iter().map(|note| note.at.as_str()).collect();
+    assert_eq!(notes, ["flavors.0.methods.0", "flavors.wide"]);
+}
+
+#[test]
+fn a_plugins_flavor_stands_on_one_the_creator_declared() {
+    let mut json = declaration();
+    json["takes_flavors"] = json!(true);
+    let read = |json: &Value| Declaration::read(json).unwrap().declaration;
+    let good = json!({
+        "from": "acme.extras", "name": "poster", "base": "wide", "title": "A poster",
+        "options": {"format": "acme.board/1", "bytes": ""},
+    });
+    let add = |json: &Value, change: &Value| {
+        let mut contribution = good.clone();
+        let change = change.as_object().unwrap().clone();
+        contribution.as_object_mut().unwrap().extend(change);
+        let contribution: Contribution = serde_json::from_value(contribution).unwrap();
+        read(json)
+            .base_of(&contribution)
+            .map(|base| base.name.to_string())
+    };
+    assert_eq!(add(&json, &json!({})).unwrap(), "wide");
+    for change in [
+        json!({"name": "wide"}),
+        json!({"base": "narrow"}),
+        json!({"options": {"format": "other/1", "bytes": ""}}),
+    ] {
+        add(&json, &change).expect_err(&change.to_string());
+    }
+    let mut only_announced = json.clone();
+    only_announced["flavors"][0]["opens"] = json!(false);
+    add(&only_announced, &json!({})).unwrap_err();
+    json["takes_flavors"] = json!(false);
+    add(&json, &json!({})).unwrap_err();
 }

@@ -6,7 +6,7 @@ use phux_resource::creator::CallFailed;
 
 use super::Stopped;
 use crate::host::{Connected, Host, Use, owner};
-use crate::subject::{MethodSample, Opens, Samples, Subject};
+use crate::subject::{Form, MethodSample, Opens, Samples, Subject};
 
 /// What a check says.
 pub(super) type Checked = Result<(), Stopped>;
@@ -32,12 +32,26 @@ impl<S: Subject> Bench<S> {
 
     /// Connect the creator and wait until its list is done.
     pub(super) async fn connect(&mut self) -> Checked {
-        self.connected = Some(self.host.connect(&self.name, self.subject.connect()));
-        let listed = |host: &Host| host.listed(&self.name).then_some(());
+        let link = self.subject.connect();
+        let connected = match self.subject.form() {
+            Form::Linked => self.host.connect_linked(&self.name, link),
+            Form::Outside => self.host.connect(&self.name, link),
+        };
+        let listed = |host: &Host| host.has_listed(&connected).then_some(());
         self.host
             .until("the creator listed what it has", listed)
             .await?;
+        self.connected = Some(connected);
         Ok(())
+    }
+
+    /// Connect a program that disappears once `lines` of its lines arrived.
+    pub(super) async fn connect_until(&mut self, lines: usize) {
+        let link = self.subject.connect();
+        let connected = self.host.connect_until(&self.name, link, lines);
+        self.host.settle().await;
+        self.connected = Some(connected);
+        self.cut();
     }
 
     /// Cut the connection without a word.
@@ -45,6 +59,12 @@ impl<S: Subject> Bench<S> {
         if let Some(connected) = self.connected.take() {
             self.host.cut(&connected);
         }
+    }
+
+    /// Forget the connection without cutting it, as when the other end is
+    /// dead and nobody noticed.
+    pub(super) const fn leave_open(&mut self) -> Option<Connected> {
+        self.connected.take()
     }
 
     /// Connect, and get one running block.

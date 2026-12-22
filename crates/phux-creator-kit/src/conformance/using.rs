@@ -1,30 +1,57 @@
 //! What people and programs do with a block.
 
-use phux_core::block::RunState;
+use phux_core::block::{Evidence, RunState};
 use phux_resource::creator::{
-    CallFailed, Delivery, Input, InputAct, InputVerdict, MethodTarget, OpenView, Repeat, Stop,
-    ToCreator,
+    CallFailed, Delivery, Input, InputAct, InputVerdict, OpenView, Repeat,
 };
 
 use super::Stopped;
 use super::bench::{Bench, Checked, ensure, need, used, worked};
 use crate::host::Host;
-use crate::subject::{Form, Subject};
+use crate::subject::{Form, On, Subject};
 
-pub(super) async fn answers_every_read<S: Subject>(bench: &mut Bench<S>) -> Checked {
+pub(super) async fn answers_every_read_and_changes_nothing<S: Subject>(
+    bench: &mut Bench<S>,
+) -> Checked {
     let reads = bench.samples.reads.clone();
     need(reads.first(), "it has nothing to read")?;
     let (block, _) = bench.block().await?;
+    bench.host.settle().await;
+    let before = bench.host.fingerprint(&bench.name);
     for sample in &reads {
         for _ in 0..2 {
             let read = match sample.on {
-                MethodTarget::Block => bench.host.read(block, used(sample)).await,
-                MethodTarget::Creator => bench.host.ask_of(&bench.name, used(sample), None).await,
+                On::Block => bench.host.read(block, used(sample)).await,
+                On::Creator => bench.host.ask_of(&bench.name, used(sample), None).await,
             };
             worked(read)?;
         }
     }
-    Ok(())
+    bench.host.settle().await;
+    ensure(
+        before == bench.host.fingerprint(&bench.name),
+        "a read changed something",
+    )
+}
+
+/// Every call leaves the same number of records, and none of them is
+/// missing: not by count, and not by the creator's own numbers.
+pub(super) async fn loses_no_record<S: Subject>(bench: &mut Bench<S>) -> Checked {
+    let sample = need(bench.samples.calls.clone(), "it has nothing to call")?;
+    let log = need(bench.samples.called_log.clone(), "its calls leave no trace")?;
+    let (block, _) = bench.block().await?;
+    bench.host.settle().await;
+    let mut counts = vec![bench.host.log(block, log.as_str()).len()];
+    for _ in 0..12 {
+        worked(bench.call(block, &sample, None).await)?;
+        bench.host.settle().await;
+        counts.push(bench.host.log(block, log.as_str()).len());
+    }
+    let grew: Vec<_> = counts.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    let even = grew.windows(2).all(|pair| pair[0] == pair[1]) && grew.first() != Some(&0);
+    ensure(even, format!("the same call left {grew:?} records"))?;
+    let gaps = bench.host.gaps(block, log.as_str());
+    ensure(gaps.is_empty(), format!("records are missing: {gaps:?}"))
 }
 
 /// Core repeats a call when it can't know whether the first arrived.
@@ -33,7 +60,11 @@ pub(super) async fn does_a_repeated_call_once<S: Subject>(bench: &mut Bench<S>) 
     let log = need(bench.samples.called_log.clone(), "its calls leave no trace")?;
     let (block, _) = bench.block().await?;
     let declared = bench.host.declaration(&bench.name);
-    let spec = declared.and_then(|d| d.method(sample.on, sample.method.as_str()).cloned());
+    let made_by = bench.host.block(block).map(|block| block.made_by.known);
+    let spec = declared.and_then(|declared| {
+        let flavor = declared.flavor(&made_by?.flavor)?;
+        flavor.method(sample.method.as_str()).cloned()
+    });
     let once = spec.is_some_and(|spec| spec.repeat == Repeat::Once);
     ensure(once, "the sample call is not declared to be done once")?;
     let before = bench.host.log(block, log.as_str()).len();
@@ -89,7 +120,7 @@ pub(super) async fn refuses_a_stranger_core_let_through<S: Subject>(
         .iter()
         .chain(&bench.samples.calls)
         .cloned();
-    for sample in samples.filter(|sample| sample.on == MethodTarget::Block) {
+    for sample in samples.filter(|sample| sample.on == On::Block) {
         let mut use_ = used(&sample);
         use_.from = stranger.clone();
         let reads = bench
@@ -105,6 +136,37 @@ pub(super) async fn refuses_a_stranger_core_let_through<S: Subject>(
         ensure(
             matches!(result, Err(CallFailed::Refused { .. })),
             format!("{} let a stranger in", sample.method),
+        )?;
+    }
+    Ok(())
+}
+
+/// The owner's name is no proof. Core says how it knows, and only what it
+/// checked itself is worth anything.
+pub(super) async fn believes_no_name_without_evidence<S: Subject>(bench: &mut Bench<S>) -> Checked {
+    need(bench.samples.stranger.as_ref(), "it lets everyone in")?;
+    let (block, _) = bench.block().await?;
+    let sample = bench.samples.calls.clone();
+    let sample = need(sample, "it has nothing to call")?;
+    let weak = [
+        Evidence::Unconfirmed,
+        Evidence::SameSession,
+        Evidence::Imported,
+        Evidence::Relayed {
+            by: bench.host.model().host(),
+        },
+        Evidence::Vouched {
+            by: bench.name.clone(),
+        },
+    ];
+    for evidence in weak {
+        let mut use_ = used(&sample);
+        use_.from.evidence = evidence.clone().into();
+        let operation = bench.host.operation();
+        let result = bench.host.call(block, use_, operation).await;
+        ensure(
+            matches!(result, Err(CallFailed::Refused { .. })),
+            format!("it took {evidence:?} for the owner"),
         )?;
     }
     Ok(())
@@ -192,22 +254,35 @@ pub(super) async fn keeps_to_its_credit<S: Subject>(bench: &mut Bench<S>) -> Che
     }
     let sample = need(bench.samples.calls.clone(), "it has nothing to call")?;
     let log = need(bench.samples.called_log.clone(), "its calls leave no trace")?;
-    bench.host.hold_credit(1024);
+    bench.host.hold_credit(8 * 1024);
     let (block, _) = bench.block().await?;
-    let mut called = 0;
-    // Each call leaves at least a byte, so this passes any credit it had.
-    while called < 1100 && bench.host.faults().is_empty() {
-        worked(bench.call(block, &sample, None).await)?;
-        called += 1;
-    }
     bench.host.settle().await;
-    let held = bench.host.log(block, log.as_str()).len();
-    ensure(held < called, "it was never held back")?;
-    bench.host.give_credit(&bench.name, 64 * 1024 * 1024);
-    let all = |host: &Host| (host.log(block, log.as_str()).len() >= called).then_some(());
+    let before = bench.host.log(block, log.as_str()).len();
+    let calls: Vec<_> = (0..CALLS)
+        .map(|_| {
+            let (host, used) = (bench.host.clone(), used(&sample));
+            tokio::task::spawn_local(async move {
+                let operation = host.operation();
+                host.call(block, used, operation).await
+            })
+        })
+        .collect();
+    bench.host.settle().await;
+    let held = calls.iter().filter(|call| !call.is_finished()).count();
+    ensure(held > 0, "it was never held back")?;
+    bench.host.give_credit();
+    for call in calls {
+        worked(worked(call.await)?)?;
+    }
+    let all = |host: &Host| {
+        let grew = host.log(block, log.as_str()).len() - before;
+        (grew >= CALLS).then_some(())
+    };
     bench.host.until("what was held back arrived", all).await?;
-    let still = ToCreator::Credit { bytes: 1 }.to_line();
-    bench.host.send_raw(&bench.name, worked(still)?);
-    bench.host.stop(block, Stop::Ask { within_ms: 1000 });
-    Ok(())
+    let gaps = bench.host.gaps(block, log.as_str());
+    ensure(gaps.is_empty(), "something was lost while it waited")
 }
+
+/// More answers and records than 8 KiB hold, and fewer calls than a
+/// connection may queue.
+const CALLS: usize = 120;

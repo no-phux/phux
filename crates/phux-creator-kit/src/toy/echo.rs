@@ -15,10 +15,10 @@ use phux_protocol::kinds::Verb;
 use phux_resource::creator::{
     Answer, AnswerVerdict, BlockIo, BlockPort, Body, CONTRACT, Call, CallFailed, Carried, Creator,
     CreatorPort, Credits, Cut, CutWhy, Declaration, Delivery, Effect, Encoded, FastInput, FastPort,
-    Flavor, Inline, Input, InputAct, InputClass, InputEncoder, InputError, InputVerdict, LaneGuard,
-    Local, MethodSpec, MethodTarget, Need, NotQueued, OpenView, OutputSpec, Prepared, Refused,
-    Repeat, Resume, Review, Size, SizeUnit, Start, StartFailed, StartSummary, Started, Stop,
-    StreamWriter, TypedLine, ViewFailed, ViewStart,
+    Flavor, Gone, Inline, Input, InputAct, InputClass, InputEncoder, InputError, InputVerdict,
+    LaneGuard, Local, MethodSpec, Need, NotQueued, OpenView, OutputSpec, Prepared, Refused, Repeat,
+    Resume, Review, Size, SizeUnit, Start, StartFailed, StartSummary, Started, Stop, StreamWriter,
+    TypedLine, ViewFailed, ViewStart,
 };
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -35,6 +35,7 @@ const CARRIED: &str = "toy.echo-carried/1";
 #[derive(Debug, Default)]
 pub struct Echo {
     runs: Arc<Mutex<BTreeMap<RunKey, Started>>>,
+    began: AtomicUsize,
 }
 
 impl Echo {
@@ -48,6 +49,12 @@ impl Echo {
     #[must_use]
     pub fn options(greeting: &str) -> Opaque {
         opaque(OPTIONS, greeting.to_owned())
+    }
+
+    /// How many runs it really started, repeated requests not counted.
+    #[must_use]
+    pub fn began(&self) -> usize {
+        self.began.load(Ordering::Relaxed)
     }
 
     /// Start a run, or say again what starting it gave.
@@ -74,6 +81,9 @@ impl Echo {
             errno: error.raw_os_error(),
             why: error.to_string(),
         })?;
+        if seq.is_none() {
+            self.began.fetch_add(1, Ordering::Relaxed);
+        }
         let (queue, mut queued) = mpsc::channel::<Encoded>(QUEUE);
         let run = Arc::new(Run {
             key,
@@ -123,7 +133,7 @@ impl Creator for Echo {
             version: "1".to_owned(),
             contract: CONTRACT,
             requires: BTreeSet::new(),
-            takes_flavors: false,
+            takes_flavors: true,
             flavors: vec![Flavor {
                 name: Self::flavor(),
                 other_names: Vec::new(),
@@ -139,6 +149,17 @@ impl Creator for Echo {
                     watch: Need::of(&[Verb::Observe]),
                 }],
                 input: vec![named(TEXT)],
+                methods: vec![MethodSpec {
+                    name: named("text"),
+                    effect: Effect::Read,
+                    need: Need::of(&[Verb::Observe]),
+                    drives: false,
+                    args_schema: None,
+                    result_schema: None,
+                    repeat: Repeat::Safe,
+                    timeout_ms: 1000,
+                }],
+                events: Vec::new(),
                 size: SizeUnit::Cells,
                 facts: Facts {
                     placeable: true,
@@ -150,18 +171,7 @@ impl Creator for Echo {
                     holds_server: true,
                 },
             }],
-            methods: vec![MethodSpec {
-                name: named("text"),
-                on: MethodTarget::Block,
-                effect: Effect::Read,
-                need: Need::of(&[Verb::Observe]),
-                drives: false,
-                args_schema: None,
-                result_schema: None,
-                repeat: Repeat::Safe,
-                timeout_ms: 1000,
-            }],
-            events: Vec::new(),
+            methods: Vec::new(),
         }
     }
 
@@ -332,8 +342,8 @@ impl BlockIo for Run {
         });
     }
 
-    fn closed(&self) {
-        self.stop(Stop::Now);
+    fn closed(&self, gone: Gone) {
+        self.stop(gone.how);
     }
 
     fn view(&self, open: OpenView) -> Local<Result<ViewStart, ViewFailed>> {
@@ -384,13 +394,16 @@ impl FastInput for Fast {
         }
     }
 
-    fn try_inline(&self, input: &Input) -> Inline {
+    fn try_inline(&self, input: &Input) -> (InputClass, Inline) {
         let clear = self.0.ahead.load(Ordering::Acquire) == 0;
-        if clear && is_plain(&input.body) && self.0.show(&input.body) {
+        let did = if !clear || !is_plain(&input.body) {
+            Inline::Busy
+        } else if self.0.show(&input.body) {
             Inline::Wrote
         } else {
-            Inline::Busy
-        }
+            Inline::Handled(InputVerdict::NotTaken)
+        };
+        (self.classify(input), did)
     }
 
     fn arm_lane(&self) -> Option<LaneGuard> {

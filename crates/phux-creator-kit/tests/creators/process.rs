@@ -2,13 +2,14 @@
 
 use std::cell::RefCell;
 use std::io::{BufRead as _, BufReader, Write as _};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
 use phux_core::block::{CreatorName, RunState};
 use phux_creator_kit::conformance::{Clock, check};
+use phux_creator_kit::stand_in::Timer;
 use phux_creator_kit::{
-    Form, Host, Link, Samples, StandInSubject, Subject, Use, link, owner, tell,
+    Form, Host, Link, Samples, StandInSubject, Subject, TimerSubject, Use, link, owner, tell,
 };
 use phux_resource::creator::{AnswerVerdict, CallFailed, Reply, TELL};
 
@@ -28,8 +29,9 @@ fn program() -> std::ffi::OsString {
 struct Program(Child);
 
 impl Program {
-    fn start(state: &Path) -> (Self, Link) {
+    fn start(which: &str, state: &Path) -> (Self, Link) {
         let mut child = Command::new(program())
+            .arg(which)
             .arg(state)
             .env_clear()
             .stdin(Stdio::piped())
@@ -66,15 +68,34 @@ impl Drop for Program {
     }
 }
 
-/// The program, described to the checks. Connecting again kills the last one.
+/// A program, described to the checks. Connecting again kills the last one.
 struct Killed {
+    which: &'static str,
+    name: CreatorName,
+    samples: Samples,
     dir: tempfile::TempDir,
     running: RefCell<Option<Program>>,
 }
 
+impl Killed {
+    fn new(which: &'static str, like: &impl Subject) -> Self {
+        Self {
+            which,
+            name: like.creator(),
+            samples: like.samples(),
+            dir: tempfile::tempdir().unwrap(),
+            running: RefCell::new(None),
+        }
+    }
+
+    fn state(&self) -> PathBuf {
+        self.dir.path().join("state.json")
+    }
+}
+
 impl Subject for Killed {
     fn creator(&self) -> CreatorName {
-        acme()
+        self.name.clone()
     }
 
     fn form(&self) -> Form {
@@ -83,22 +104,33 @@ impl Subject for Killed {
 
     fn connect(&self) -> Link {
         drop(self.running.take());
-        let (program, end) = Program::start(&self.dir.path().join("campfire.json"));
+        let (program, end) = Program::start(self.which, &self.state());
         self.running.replace(Some(program));
         end
     }
 
+    /// It writes down what it starts before it starts it.
+    fn began(&self) -> Option<usize> {
+        let saved = std::fs::read_to_string(self.state()).unwrap_or_default();
+        (self.which == "timer").then(|| Timer::load(&saved).began())
+    }
+
     fn samples(&self) -> Samples {
-        StandInSubject::default().samples()
+        self.samples.clone()
     }
 }
 
-/// The same checks, in real time, across a real process boundary.
+/// The same checks, in real time, across a real process boundary. Going
+/// private needs someone at Acme, whom nobody can play from here.
 #[test]
-fn a_real_program_passes_the_same_checks() {
-    let verdict = check(Clock::Real, || Killed {
-        dir: tempfile::tempdir().unwrap(),
-        running: RefCell::new(None),
+fn real_programs_pass_the_same_checks() {
+    let verdict = check(Clock::Real, || {
+        Killed::new("campfire", &StandInSubject::default())
+    });
+    assert_eq!(verdict.failures(), Vec::<String>::new(), "{verdict}");
+    assert_eq!(verdict.skipped().len(), 11, "{verdict}");
+    let verdict = check(Clock::Real, || {
+        Killed::new("timer", &TimerSubject::default())
     });
     assert_eq!(verdict.failures(), Vec::<String>::new(), "{verdict}");
     assert_eq!(verdict.skipped().len(), 9, "{verdict}");
@@ -114,7 +146,7 @@ fn a_killed_program_comes_back_to_its_blocks_and_repeats_nothing() {
     let state = dir.path().join("campfire.json");
     tokio::task::LocalSet::new().block_on(&runtime, async {
         let host = Host::new();
-        let (program, end) = Program::start(&state);
+        let (program, end) = Program::start("campfire", &state);
         let _first = host.connect(&acme(), end);
         listed(&host).await;
         let plan = block(&host, "c-1");
@@ -149,7 +181,7 @@ fn a_killed_program_comes_back_to_its_blocks_and_repeats_nothing() {
         let gone = host.call(plan, used("hello?"), host.operation()).await;
         assert!(matches!(gone, Err(CallFailed::Refused { .. })), "{gone:?}");
 
-        let (_program, end) = Program::start(&state);
+        let (_program, end) = Program::start("campfire", &state);
         let _second = host.connect(&acme(), end);
         listed(&host).await;
         assert_eq!(block(&host, "c-1"), plan);

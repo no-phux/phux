@@ -1,10 +1,11 @@
 //! From the first word to the end of a run.
 
 use phux_core::block::{MAX_SAVED_BYTES, RunState};
-use phux_resource::creator::{Body, Input, InputAct, Stop, Tag};
+use phux_resource::creator::{Body, CallFailed, Input, InputAct, Stop, Tag, ToCreator};
 
-use super::bench::{Bench, Checked, ensure, worked};
-use crate::subject::{Opens, Subject};
+use super::bench::{Bench, Checked, ensure, need, used, worked};
+use crate::host::{Host, StartTrouble};
+use crate::subject::{Form, On, Opens, Subject};
 
 /// Nothing about a creator depends on when it is asked.
 pub(super) async fn registers_the_same_way_twice<S: Subject>(bench: &mut Bench<S>) -> Checked {
@@ -29,15 +30,145 @@ pub(super) async fn starts_once_however_often_it_is_asked<S: Subject>(
     bench: &mut Bench<S>,
 ) -> Checked {
     bench.opens()?;
-    let (block, run) = bench.block().await?;
+    bench.connect().await?;
+    let before = bench.subject.began();
+    let (block, run) = bench.a_block().await?;
+    let began = bench.subject.began();
+    ensure(
+        began == before.map(|before| before + 1),
+        "it did not start one thing",
+    )?;
     let first = bench.host.run(block);
     worked(bench.host.start_again(block, run).await)?;
     ensure(
         first == bench.host.run(block),
         "the second start gave another run",
     )?;
+    ensure(began == bench.subject.began(), "it started another program")?;
+    if bench.samples.comes_back {
+        bench.subject.hand_over().await;
+        bench.cut();
+        bench.connect().await?;
+        worked(bench.host.start_again(block, run).await)?;
+        ensure(
+            began == bench.subject.began(),
+            "it started another program after it came back",
+        )?;
+    }
     bench.host.stop(block, Stop::Now);
     bench.end(block, run).await
+}
+
+/// The start arrives and its answer does not, or not even the start does.
+/// Either way there is one run in the end, and it is seen.
+pub(super) async fn starts_once_across_a_cut<S: Subject>(bench: &mut Bench<S>) -> Checked {
+    let Opens { flavor, good, .. } = bench.opens()?;
+    need(
+        (bench.subject.form() == Form::Outside).then_some(()),
+        "the server never loses a linked creator between two messages",
+    )?;
+    bench.connect().await?;
+    for trouble in [StartTrouble::Undelivered, StartTrouble::Unanswered] {
+        let before = bench.subject.began();
+        bench.host.trouble_next_start(trouble);
+        let name = bench.name.clone();
+        let started = bench.host.open(&name, &flavor, good.clone(), None).await;
+        ensure(started.is_err(), "the start was answered after all")?;
+        bench.cut();
+        bench.connect().await?;
+        let runs = |host: &Host| {
+            let blocks = host.blocks_of(&name);
+            let mut runs = blocks.iter().filter_map(|block| block.run.as_ref());
+            runs.all(|run| run.state == RunState::Running).then_some(())
+        };
+        let what = format!("{trouble:?}: the run was seen running");
+        bench.host.until(&what, runs).await?;
+        ensure(
+            bench.subject.began() == before.map(|before| before + 1),
+            format!("{trouble:?}: it did not start exactly one thing"),
+        )?;
+        ensure(bench.host.orphans().is_empty(), "nobody holds the run")?;
+    }
+    Ok(())
+}
+
+/// Commands that were overtaken on their way: one for a registration that is
+/// over, and one for a run that is.
+pub(super) async fn heeds_only_its_own_registration_and_run<S: Subject>(
+    bench: &mut Bench<S>,
+) -> Checked {
+    let (block, run) = bench.block().await?;
+    let how = Stop::Now;
+    bench
+        .host
+        .tell_overtaken(block, |at| ToCreator::BlockStop { at, how });
+    if let Some(sample) = bench.samples.input.clone() {
+        let old = sample.pieces.first().cloned().unwrap_or_default();
+        bench
+            .host
+            .tell_overtaken(block, |at| ToCreator::BlockInput {
+                at,
+                input: plain(sample.format.clone(), old.clone()),
+            });
+    }
+    let before = bench.host.fingerprint(&bench.name);
+    bench.host.settle().await;
+    ensure(
+        bench.host.ended(block, run).is_none(),
+        "it stopped a run nobody asked it to stop",
+    )?;
+    ensure(
+        before == bench.host.fingerprint(&bench.name),
+        "it did something it was told for another run",
+    )?;
+    let samples = bench.samples.reads.iter().chain(&bench.samples.calls);
+    let sample = samples.filter(|sample| sample.on == On::Block).last();
+    if let Some(sample) = sample {
+        let answered = bench.host.call_overtaken(block, used(sample)).await;
+        ensure(
+            matches!(answered, Err(CallFailed::Refused { .. })),
+            format!("a call for an old run got {answered:?}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Nobody can see or stop it any more, so it may not go on by itself. What
+/// was only announced may, and says so.
+pub(super) async fn answers_for_what_was_closed_while_it_was_away<S: Subject>(
+    bench: &mut Bench<S>,
+) -> Checked {
+    need(
+        bench.samples.comes_back.then_some(()),
+        "it holds nothing once cut off",
+    )?;
+    let (block, _) = bench.block().await?;
+    bench.subject.hand_over().await;
+    bench.cut();
+    worked(bench.host.close(block))?;
+    ensure(
+        bench.host.owed_stops().len() == 1,
+        "the host forgot what it closed",
+    )?;
+    bench.connect().await?;
+    let settled = |host: &Host| {
+        let settled = host.settled().into_iter();
+        settled.rev().find(|(settled, _)| *settled == block)
+    };
+    let (_, how) = bench
+        .host
+        .until("it said what became of the run", settled)
+        .await?;
+    let ends = bench.samples.opens.is_none() || how == "block_ended";
+    ensure(
+        ends,
+        format!("it was asked to run this, and only said {how}"),
+    )?;
+    bench.host.settle().await;
+    let late = bench.host.late();
+    bench.subject.stir();
+    bench.host.settle().await;
+    ensure(late == bench.host.late(), "it went on about it")
 }
 
 pub(super) async fn says_why_it_can_not_start<S: Subject>(bench: &mut Bench<S>) -> Checked {

@@ -21,7 +21,8 @@ pub struct Input {
     /// Names it. The creator then says what became of it.
     #[serde(default)]
     pub operation: Option<OperationId>,
-    /// Take it only if nobody has typed for this long.
+    /// Take it only if nobody has typed for this long. Otherwise it is
+    /// [`InputVerdict::NotTaken`].
     #[serde(default)]
     pub quiet_ms: Option<u32>,
 }
@@ -92,11 +93,17 @@ pub enum Line {
 /// [`Self::try_inline`] or [`Self::submit`] returns, so revoked input can't
 /// land. Neither may wait, and neither may call into core.
 pub trait FastInput: Send + Sync + fmt::Debug {
-    /// What `input` is.
+    /// What `input` is, for input that never goes inline. A key that does is
+    /// classified by [`Self::try_inline`], so it is read once.
     fn classify(&self, input: &Input) -> InputClass;
 
-    /// Deliver `input` on this thread, now, or leave it alone.
-    fn try_inline(&self, input: &Input) -> Inline;
+    /// Say what `input` is, and deliver it on this thread, now, or leave it
+    /// alone.
+    ///
+    /// Both in one call, because both need the input read and a plain key is
+    /// read once. Read it in place: copying its text would allocate for
+    /// every key.
+    fn try_inline(&self, input: &Input) -> (InputClass, Inline);
 
     /// Close the inline way until the guard is dropped. Core takes one before
     /// it queues a key, so a later key can't pass it. `None` when there is
@@ -122,12 +129,15 @@ pub trait FastInput: Send + Sync + fmt::Debug {
 }
 
 /// What [`FastInput::try_inline`] did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Inline {
     /// Delivered it.
     Wrote,
-    /// Dealt with it without delivering anything. It must not be queued.
-    Handled,
+    /// Settled it in some other way, so it must not be queued. What became of
+    /// it is not a guess: a write that failed half way is
+    /// [`InputVerdict::Unknown`], one refused before it began is
+    /// [`InputVerdict::Refused`].
+    Handled(InputVerdict),
     /// Nothing. Queue it.
     Busy,
 }

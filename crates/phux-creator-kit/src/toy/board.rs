@@ -3,15 +3,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
+use phux_core::Stamp;
 use phux_core::block::{EndsWith, Facts, FlavorName, Opaque, Outcome, Reach};
 use phux_protocol::kinds::Verb;
 use phux_resource::creator::{
     Activity, Announce, Answer, AnswerBy, AnswerVerdict, Ask, AskForm, BlockIo, BlockPort,
     CONTRACT, Call, CallFailed, Carried, Creator, CreatorPort, Declaration, Delivery, Effect,
-    EventSpec, Flavor, Input, InputVerdict, Local, MethodSpec, MethodTarget, Need, NewRecord,
-    NewSnapshot, OpenView, OutputSpec, Refused, Repeat, Reply, Resume, Review, Role, Size,
-    SizeUnit, Start, StartFailed, StartSummary, Started, Status, Stop, Undeclared, ViewFailed,
-    ViewStart,
+    EventSpec, Flavor, Gone, Input, InputVerdict, Local, MethodSpec, Need, NewRecord, NewSnapshot,
+    OpenView, OutputSpec, Refused, Repeat, Reply, Resume, Review, Role, Size, SizeUnit, Start,
+    StartFailed, StartSummary, Started, Status, Stop, Undeclared, ViewFailed, ViewStart, Withdrawn,
 };
 
 use serde_json::{Value, json};
@@ -82,11 +82,10 @@ impl Board {
     }
 }
 
-fn method(name: &str, on: MethodTarget, effect: Effect) -> MethodSpec {
+fn method(name: &str, effect: Effect) -> MethodSpec {
     let reads = effect == Effect::Read;
     MethodSpec {
         name: named(name),
-        on,
         effect,
         need: Need::of(if reads {
             &[Verb::Observe]
@@ -128,6 +127,12 @@ impl Creator for Board {
                     output(EVENTS, Delivery::Log, STROKE),
                 ],
                 input: Vec::new(),
+                methods: vec![method("draw", Effect::Write), method("look", Effect::Read)],
+                events: vec![EventSpec {
+                    name: named("drawn"),
+                    need: Need::of(&[Verb::Observe]),
+                    schema: None,
+                }],
                 size: SizeUnit::Pixels,
                 facts: Facts {
                     controllable: true,
@@ -135,16 +140,7 @@ impl Creator for Board {
                     ..Facts::UNSEEN
                 },
             }],
-            methods: vec![
-                method("draw", MethodTarget::Block, Effect::Write),
-                method("look", MethodTarget::Block, Effect::Read),
-                method("count", MethodTarget::Creator, Effect::Read),
-            ],
-            events: vec![EventSpec {
-                name: named("drawn"),
-                need: Need::of(&[Verb::Observe]),
-                schema: None,
-            }],
+            methods: vec![method("count", Effect::Read)],
         }
     }
 
@@ -163,7 +159,7 @@ impl Creator for Board {
             status: Status::default(),
             again: None,
         };
-        let io = Arc::new(Announced(wall.clone()));
+        let io = Arc::new(Announced(wall.clone(), core.clone()));
         let answer = core.announce(announce, io);
         tokio::task::spawn_local(async move {
             if let Ok((_, Some(port))) = answer.await {
@@ -374,7 +370,7 @@ impl Drawn {
         if answer.ask != ask.id {
             return AnswerVerdict::TooLate;
         }
-        if let Err(refused) = ask.accepts(answer) {
+        if let Err(refused) = ask.accepts(answer, Stamp(0)) {
             return AnswerVerdict::Refused { why: refused.why };
         }
         if answer.reply.known() == Some(&Reply::Confirm(false)) {
@@ -387,7 +383,7 @@ impl Drawn {
 
 /// The wall, which outlives its block.
 #[derive(Debug)]
-struct Announced(Arc<Sheet>);
+struct Announced(Arc<Sheet>, CreatorPort);
 
 /// A sheet phux asked for, which ends with its run.
 #[derive(Debug)]
@@ -450,8 +446,11 @@ board_io! {
     /// Stopping is not for phux to do: others draw on it too.
     fn stop(&self, _: Stop) {}
 
-    fn closed(&self) {
-        drop(self.0.detach());
+    /// It was there before phux and goes on.
+    fn closed(&self, _: Gone) {
+        if let Some(port) = self.0.detach() {
+            self.1.withdraw(port.at(), Withdrawn::NotShared);
+        }
     }
 }
 
@@ -462,9 +461,8 @@ board_io! {
         self.end(Outcome::Finished { ok: true });
     }
 
-    fn closed(&self) {
-        drop(self.sheet.detach());
-        lock(&self.over).remove(&self.key);
+    fn closed(&self, gone: Gone) {
+        self.stop(gone.how);
     }
 
     fn carry(&self) -> Local<Result<Option<Carried>, Refused>> {
