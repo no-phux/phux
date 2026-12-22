@@ -164,7 +164,8 @@ pub fn run_keeper_with(
 
 /// Carry out what this build has waiting to be accepted, and return the
 /// connections to turn away, each with its request read off: unread bytes would
-/// make closing it drop the answer too.
+/// make closing it drop the answer too. One whose request is not there in time
+/// is turned away as well, for nothing was done for it.
 fn finish_queued(listener: &UnixListener, store: &mut Store) -> Vec<UnixStream> {
     if listener.set_nonblocking(true).is_err() {
         return Vec::new();
@@ -173,7 +174,10 @@ fn finish_queued(listener: &UnixListener, store: &mut Store) -> Vec<UnixStream> 
         .map(|(stream, _)| stream)
         .filter(|stream| stream.set_nonblocking(false).is_ok())
         .filter(|stream| {
-            let line = read_within(stream, QUEUED_TIMEOUT).unwrap_or_default();
+            let read = read_within(stream, QUEUED_TIMEOUT);
+            let Some(line) = read.ok().filter(|line| line.ends_with('\n')) else {
+                return true;
+            };
             match decode(&line) {
                 // A wait would have to be parked here.
                 Decoded::Stale

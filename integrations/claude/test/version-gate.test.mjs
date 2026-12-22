@@ -18,6 +18,10 @@ test("hooks report nothing to a phux of another protocol major, and Claude's per
     const running = ["working", "tool-start", "done", "clear"].map((arm) => [arm, "{}"]);
     const runs = await driven(speaking(major), running, undefined, [told, /^$/, /^$/, /^$/]);
     assert.deepEqual(runs, running.map(() => ["status --json"]));
+    // Pane 42 of another server is another pane.
+    const servers = ["/run/a.sock", "/run/b.sock", "/run/a.sock"];
+    const elsewhere = servers.map((socket) => ["working", "{}", { PHUX_SOCKET: socket }]);
+    await driven(speaking(major), elsewhere, undefined, [told, told, /^$/]);
     const grok = fileURLToPath(new URL("../../grok/scripts/phux-hook.sh", import.meta.url));
     assert.deepEqual(await driven(speaking(major), arms, grok), asked);
   }
