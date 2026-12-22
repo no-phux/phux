@@ -1,0 +1,75 @@
+---
+group: automate
+order: 1.2
+nav: Name a session or pane
+---
+
+# Name a session or pane
+
+Most commands need to know which session, tab or pane you mean. Look up the ways
+to say it, and how long each name lasts.
+
+## All target forms
+
+A target names what a command acts on. `phux help targets` prints the full
+grammar (tabs, tags, agents, keys, linked machines); for example:
+
+| Target | Means | Example |
+| --- | --- | --- |
+| `name:G.P` | pane `P` of tab `G` (numbers from 0) | `phux send-keys work:1.0 C-c` |
+| `name:label` | a uniquely labeled pane in a session | `phux snapshot work:tests` |
+| `@N` | a pane by id | `phux run @7 'cargo test'` |
+| `%name` | the pane a named agent runs in | `phux snapshot %reviewer` |
+| `#tag` | every pane carrying a tag | `phux kill #build` |
+
+Use `phux rename @N LABEL` to label a pane. A unique label works on its
+own, or with a session prefix. Existing session and tab names take
+precedence. If several panes share a label, prefix it with the session name
+or use an explicit pane id.
+
+## Names, ids, and keys
+
+- A **name** (`work`, `work:1`) is for people and can be renamed.
+- A **pane id** (`@7`, `$PHUX_TERMINAL_ID` inside the pane) names a pane
+  that exists now. It survives a server restart, but can be reused after the
+  pane is gone. Use ids in scripts.
+- A pane's environment says it runs in phux: `TERM_PROGRAM=phux`,
+  `TERM_PROGRAM_VERSION`, `PHUX_TERMINAL_ID` and `PHUX_SOCKET`. Variables
+  naming the terminal the server was started from (`ITERM_SESSION_ID`,
+  `LC_TERMINAL`, `KITTY_WINDOW_ID` and the like) are left out.
+- A **key** (`^3f9a2c`, shown by `phux ls -l`) is the lasting identity of a
+  session or pane. `phux relaunch` or `phux restore` starts a new run in the
+  same pane: same key, new process.
+
+## Panes, pages and displays
+
+`phux ls --json` lists resources and their parents. A pane can also have
+documents attached to it. For example, a browser **page** can publish both
+an accessibility tree for reading controls and a pixel surface for seeing
+the page. `observe@window` lets a client see individual app surfaces.
+A mirrored **display** can expose every visible app on that screen.
+
+Choose the narrowest view that covers the task. Permission to observe a
+terminal does not grant access to a display. See [resource kinds](./resource-kinds.md)
+and [mirror permissions](./security.md#pages-windows-and-displays).
+
+## How long sessions and panes last
+
+A pane closes when its program exits, unless `[defaults] retain-on-exit = true`:
+then it stays in its layout with its last screen, and Rune or `phux attach`
+closes it on Return or a click. A session you create stays, empty, until you end
+it (`phux kill`). The session bare `phux` starts, and one from
+`phux new --ephemeral`, ends with its last program. `api:0` selects tab 0 in
+`api`; the action `new-tab` also accepts the tmux spelling `new-window`.
+
+`phux lock api:0` blocks tab closure until `phux unlock api:0`.
+Killing the session still closes its locked tabs.
+
+`phux new NAME` refuses an existing name, even with `--ephemeral`.
+`phux attach NAME` requires an existing session. With `defaults.attach-session`
+set, an unnamed attach reuses the configured session or creates it once.
+An older server that can't do this safely refuses the request.
+
+`phux worktree open` likewise reuses the worktree's session or creates a
+persistent one. A pane may still be starting when the command returns.
+If the result is uncertain, check `phux ls` before trying again.
