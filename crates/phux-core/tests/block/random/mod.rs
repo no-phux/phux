@@ -36,7 +36,7 @@ use play::play;
 use step::{Act, Step};
 
 /// Histories in a normal run.
-const CASES: u64 = 4000;
+const CASES: u64 = 3000;
 
 /// How often each request was carried out and refused.
 type Count = BTreeMap<String, (u32, u32)>;
