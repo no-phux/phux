@@ -4,6 +4,7 @@
 
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Barrier, Mutex};
 use std::thread;
 
@@ -15,12 +16,12 @@ use super::super::test_fix::{Fix, answer, changes, chunk, edit, ls, read, write}
 use super::{handle, store::ShareStore};
 
 fn scratch() -> (PathBuf, PathBuf) {
+    // Counted, because parallel tests can read the same clock value.
+    static NEXT: AtomicU64 = AtomicU64::new(0);
     let dir = std::env::temp_dir().join(format!(
         "phux-share-cas-{}-{}",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |elapsed| elapsed.as_nanos())
+        NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     let _ = fs::remove_dir_all(&dir);
     let root = dir.join("notes");
