@@ -40,7 +40,9 @@ use crate::agent_prompt::{ApplyVerdict, Refusal, SUBMIT_DEADLINE, backoff_schedu
 use crate::attach::AttachError;
 use crate::attach::connection::Connection;
 
+mod document;
 mod keys;
+pub use document::{PastedDocument, SentDocument};
 pub use keys::{KeySpecError, check_keys, events_for};
 
 /// Send `keys` to a pre-resolved `pane` via `ROUTE_INPUT`.

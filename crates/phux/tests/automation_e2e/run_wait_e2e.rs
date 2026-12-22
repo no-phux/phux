@@ -311,6 +311,13 @@ fn a_tag_on_two_panes_reaches_both_or_is_refused() {
         serde_json::json!(panes),
         "{receipt}"
     );
+    // The fields `phux_send_keys` returns too.
+    assert_eq!(receipt["pane"], ids[0], "{receipt}");
+    assert_eq!(receipt["events"], 2, "{receipt}");
+    let pasted = run_stdout(&server, &["paste", "--json", &ids[0], "x"]);
+    let pasted: serde_json::Value = serde_json::from_str(&pasted).expect("receipt");
+    assert_eq!(pasted["pane"], ids[0], "{pasted}");
+    assert_eq!(pasted["untrusted"], false, "{pasted}");
     for id in &ids {
         common::await_value(
             "the line in every tagged pane",

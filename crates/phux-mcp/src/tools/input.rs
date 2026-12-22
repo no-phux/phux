@@ -24,9 +24,8 @@ async fn phux_send_keys(args: &Value) -> Result<Value, ToolError> {
             .await
             .map(QuietSend::Sent),
     };
-    quiet_sent(&target, "phux_send_keys", Verb::SendKeys, &socket, sent).await?;
-    let pane = selector::format_terminal_id(&target.id);
-    Ok(json!(document::SentDocument { sent: true, pane }))
+    let events = quiet_sent(&target, "phux_send_keys", Verb::SendKeys, &socket, sent).await?;
+    Ok(json!(SentDocument::new(std::slice::from_ref(&target.id), events)))
 }
 
 /// `phux_paste` — one paste event into the pane named by the selector;
@@ -63,9 +62,11 @@ async fn phux_paste(args: &Value) -> Result<Value, ToolError> {
             .map(|()| QuietSend::Sent(1))
             .map_err(|error| SendFailure { delivered: 0, error }),
     };
-    quiet_sent(&target, "phux_paste", Verb::Paste, &socket, sent).await?;
-    let pane = selector::format_terminal_id(&target.id);
-    Ok(json!(document::PastedDocument { sent: true, pane, untrusted }))
+    let events = quiet_sent(&target, "phux_paste", Verb::Paste, &socket, sent).await?;
+    Ok(json!(PastedDocument {
+        sent: SentDocument::new(std::slice::from_ref(&target.id), events),
+        untrusted
+    }))
 }
 
 /// `when_quiet` and `timeout` in seconds, as `--when-quiet` and
@@ -112,7 +113,7 @@ fn quiet_range_error(key: &str) -> ToolError {
     ))
 }
 
-/// A send's outcome as a tool reports it: written, a transport or pane
+/// A send's outcome as a tool reports it: the events written, a transport or pane
 /// refusal, or what wrote nothing while someone typed, the CLI's
 /// `timed_out` (124) or `server_too_old` (2) document.
 async fn quiet_sent(
@@ -121,9 +122,9 @@ async fn quiet_sent(
     verb: Verb,
     socket: &Path,
     sent: Result<QuietSend, SendFailure>,
-) -> Result<(), ToolError> {
+) -> Result<usize, ToolError> {
     match sent {
-        Ok(QuietSend::Sent(_)) => Ok(()),
+        Ok(QuietSend::Sent(events)) => Ok(events),
         Ok(other) => {
             let (refusal, exit) = other.refusal(&target.id, 0);
             Err(refusal_error(&refusal, exit))

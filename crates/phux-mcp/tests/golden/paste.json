@@ -1,0 +1,11 @@
+{
+  "events": 1,
+  "pane": "@1",
+  "schema_version": 1,
+  "sent": true,
+  "terminal_id": 1,
+  "terminal_ids": [
+    1
+  ],
+  "untrusted": true
+}
