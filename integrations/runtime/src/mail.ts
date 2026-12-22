@@ -8,7 +8,8 @@
  */
 import { existsSync } from "node:fs";
 import { PhuxError } from "./errors.js";
-import { nodeProcessRunner, type ProcessResult, type ProcessRunner, type RunRequest } from "./runner.js";
+import type { ProcessResult, ProcessRunner, RunRequest } from "./runner.js";
+import { phuxGate } from "./version-gate.js";
 
 /** Taken mail, framed for the agent by `phux mail wait`. */
 export interface MailDelivery {
@@ -107,7 +108,7 @@ function runMail(
   args: readonly string[],
   extra: Pick<RunRequest, "signal" | "lifeline" | "timeoutMs">,
 ): Promise<ProcessResult> {
-  return (options.runner ?? nodeProcessRunner)({
+  return (options.runner ?? phuxGate.runner)({
     executable: executableOf(options),
     args,
     ...(options.env === undefined ? {} : { env: options.env }),

@@ -10,6 +10,7 @@ import { applyServerEvent, applyV1Event, deletedSessionId } from "./events.js";
 import { OpenCodeLifecycle } from "./lifecycle.js";
 import { createPhuxTools, type PhuxToolDefinition, type ToolContext, type ToolResult } from "../../runtime/src/tools.js";
 import { confirmOwnPane } from "../../runtime/src/own-pane.js";
+import { setIntegrationUpdate } from "../../runtime/src/version-gate.js";
 import { PARENT_PANE_RULE, parentPane } from "./parent.js";
 import { DEFAULT_MAX_TERMINALS, OwnedTerminals } from "./terminals.js";
 
@@ -28,6 +29,7 @@ export interface PhuxOpenCodeV2Options {
 
 /** This process's environment, naming a pane only when it runs in it. */
 function ownEnvironment(options: PhuxOpenCodeV2Options): NodeJS.ProcessEnv {
+  setIntegrationUpdate("opencode plugin update @phux/opencode");
   return confirmOwnPane(process.env, {
     ...(options.executable === undefined ? {} : { executable: options.executable }),
     onProblem: (problem) => console.error(`phux OpenCode: ${problem}`),
