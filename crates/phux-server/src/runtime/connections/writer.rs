@@ -16,7 +16,7 @@ use tracing::debug;
 /// Encode one outbound message onto the end of `batch`, recording its frame
 /// boundary in `ends`. Returns the message of an [`Outbound::FatalError`],
 /// after which the caller must stop draining.
-fn encode_into_batch(
+pub(super) fn encode_into_batch(
     message: Outbound,
     compression: Compression,
     scratch: &mut BytesMut,

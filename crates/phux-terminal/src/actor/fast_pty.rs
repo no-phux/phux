@@ -91,6 +91,8 @@ pub struct PtyFastPath {
     pending: AtomicUsize,
     /// Keys accepted by the input lane and not yet counted in `pending`.
     lane_ahead: AtomicUsize,
+    /// Times an inline key's echo.
+    echo: super::echo::EchoClock,
     /// Scheduling hint only: either writer may be about to elicit a reply.
     input_since_reflow: AtomicBool,
     closed: AtomicBool,
@@ -113,6 +115,7 @@ impl PtyFastPath {
             phase: AtomicU8::new(IDLE),
             pending: AtomicUsize::new(0),
             lane_ahead: AtomicUsize::new(0),
+            echo: super::echo::EchoClock::new(),
             input_since_reflow: AtomicBool::new(false),
             closed: AtomicBool::new(false),
             admit: Mutex::new(Some(input_tx)),
@@ -122,6 +125,10 @@ impl PtyFastPath {
                 writer: Some(std::mem::ManuallyDrop::new(writer)),
             }),
         })
+    }
+
+    pub(super) const fn echo(&self) -> &super::echo::EchoClock {
+        &self.echo
     }
 
     pub(super) fn begin_reflow(&self) {
@@ -210,20 +217,27 @@ impl PtyFastPath {
                 self.finish_clean();
                 return;
             };
-            if !self.claim_busy() {
-                self.finish_clean();
-                return;
-            }
-            if request.counts_pending {
-                self.pending.fetch_sub(1, Ordering::Release);
-            }
-            let control = self.service(request);
-            self.release_busy();
-            if control == WriterLoopControl::Stop {
-                self.abandon_writer();
+            if self.serve_queued(request) == WriterLoopControl::Stop {
                 return;
             }
         }
+    }
+
+    /// Write one queued request, or end the writer: `Stop`.
+    pub(super) fn serve_queued(&self, request: EncodedInputRequest) -> WriterLoopControl {
+        if !self.claim_busy() {
+            self.finish_clean();
+            return WriterLoopControl::Stop;
+        }
+        if request.counts_pending {
+            self.pending.fetch_sub(1, Ordering::Release);
+        }
+        let control = self.service(request);
+        self.release_busy();
+        if control == WriterLoopControl::Stop {
+            self.abandon_writer();
+        }
+        control
     }
 
     fn release_busy(&self) {
@@ -289,6 +303,8 @@ impl PtyFastPath {
         }
         self.input_since_reflow.store(true, Ordering::Relaxed);
         let started = Instant::now();
+        // Before the write: the echo can follow it at once.
+        self.echo.arm(started);
         let outcome = spawn::write_all_pty(&mut **writer, &self.master, bytes)
             .and_then(|()| spawn::flush_pty(&mut **writer, &self.master));
         crate::perf::INPUT_PTY_WRITE.record_elapsed(started);
@@ -299,6 +315,7 @@ impl PtyFastPath {
                 DirectWrite::Wrote
             }
             Err(err) => {
+                self.echo.disarm();
                 tracing::debug!(?err.failure, "pty fast path write failed");
                 DirectWrite::Handled
             }
@@ -342,6 +359,20 @@ impl std::fmt::Debug for PtyFastPath {
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
+thread_local! {
+    static LOCKS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Times this thread took one of a pane's writer locks.
+#[cfg(any(test, feature = "test-support"))]
+#[must_use]
+pub fn locks_taken() -> u64 {
+    LOCKS.with(std::cell::Cell::get)
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    #[cfg(any(test, feature = "test-support"))]
+    LOCKS.with(|locks| locks.set(locks.get() + 1));
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

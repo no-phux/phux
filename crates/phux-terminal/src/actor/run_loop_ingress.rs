@@ -8,10 +8,14 @@ impl TerminalActor {
     /// Service one encoded-input wakeup plus up to [`MAX_INPUT_COALESCE`]
     /// already-queued requests.
     pub(super) fn service_encoded_input_batch(&mut self, request: EncodedInputRequest) {
+        phux_perf::echo_hop::record("actor");
         self.service_encoded_input(request);
         for _ in 1..MAX_INPUT_COALESCE {
             match self.process.encoded_input_rx.try_recv() {
-                Ok(next) => self.service_encoded_input(next),
+                Ok(next) => {
+                    phux_perf::echo_hop::record("actor");
+                    self.service_encoded_input(next);
+                }
                 Err(_) => break,
             }
         }
@@ -49,9 +53,14 @@ impl TerminalActor {
                 crate::perf::ECHO_SERVER.record_duration(since_input);
             }
         }
-        self.process
-            .last_output_at
-            .set(Some(std::time::Instant::now()));
+        let now = std::time::Instant::now();
+        let inline_key = self.process.pty.as_ref();
+        if let Some(echo) = inline_key.and_then(|pty| pty.fast.echo().output(now))
+            && echo < crate::perf::ECHO_SAMPLE_CEILING
+        {
+            crate::perf::ECHO_INLINE.record_duration(echo);
+        }
+        self.process.last_output_at.set(Some(now));
         let burst = self.coalesce_pty_burst(first);
         crate::perf::PTY_BURST_BYTES.record_len(burst.payload.len());
         crate::perf::PTY_BURST_CHUNKS.record(burst.chunks);
@@ -83,6 +92,14 @@ impl TerminalActor {
             crate::perf::PTY_YIELD_WAIT.record_elapsed(yield_started);
         }
         PtyTurn::Stepped(native_step_due)
+    }
+
+    /// [`Self::service_pty_event`] for a fixture that runs no runtime:
+    /// whether it finished without waiting.
+    #[cfg(any(test, feature = "test-support"))]
+    pub(in crate::actor) fn service_pty_event_now(&mut self, evt: PtyEvent) -> bool {
+        use futures_util::FutureExt as _;
+        self.service_pty_event(Some(evt)).now_or_never().is_some()
     }
 
     /// Coalesce chunks queued behind `first` into one write and broadcast.

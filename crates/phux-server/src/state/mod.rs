@@ -371,6 +371,11 @@ thread_local! {
     };
 }
 
+#[cfg(any(test, feature = "testing"))]
+thread_local! {
+    static LOCKS: Cell<u64> = const { Cell::new(0) };
+}
+
 /// Restores the previous [`BORROWED_STATE`] cell, including on unwind.
 struct ClearBorrowed(BorrowedState);
 
@@ -403,6 +408,13 @@ impl SharedState {
         Self(state)
     }
 
+    /// Times this thread took a server's state lock.
+    #[cfg(any(test, feature = "testing"))]
+    #[must_use]
+    pub fn locks_taken() -> u64 {
+        LOCKS.with(Cell::get)
+    }
+
     /// Lock the state (prefer [`Self::with`] / `Self::with_mut`).
     ///
     /// # Panics
@@ -411,6 +423,8 @@ impl SharedState {
     /// possibly inconsistent state is worse.
     #[allow(clippy::expect_used, reason = "poison panic is the intended behavior")]
     pub fn lock(&self) -> MutexGuard<'_, ServerState> {
+        #[cfg(any(test, feature = "testing"))]
+        LOCKS.with(|locks| locks.set(locks.get() + 1));
         self.0.lock().expect("ServerState mutex poisoned")
     }
 

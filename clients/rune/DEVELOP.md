@@ -78,7 +78,7 @@ among the review frames, with no server involved.
 ## Keystroke latency
 
 Rune writes hops into the server echo trace (`PHUX_ECHO_HOPS=FILE`, lines
-`pid TAB hop TAB unix_nanos`):
+`pid TAB hop TAB unix_nanos TAB thread`):
 
 ```text
 stdin ──▶ send ──[server hops]─▶ client_recv ──▶ build ──▶ stdout

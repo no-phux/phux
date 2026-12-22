@@ -58,7 +58,7 @@ test("compare allows exactly the limit and fails missing, extra and over-limit s
   ]);
   expect(failures).toEqual([
     "FAIL missing: missing from this run",
-    "FAIL extra: not in the baseline",
+    "FAIL extra: not in the baseline (measured 1)",
     "FAIL b: measured 106 baseline 100 (+6.00%, limit +5%)",
   ]);
 });

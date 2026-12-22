@@ -9,6 +9,8 @@ mod commands;
 pub(in crate::runtime) mod dispatch;
 mod frames;
 pub(in crate::runtime) mod hello;
+#[cfg(any(test, feature = "testing"))]
+pub mod key_path;
 mod lifecycle;
 mod metadata_mutation;
 mod metadata_read;

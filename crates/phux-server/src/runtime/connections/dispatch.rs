@@ -255,7 +255,7 @@ pub(in crate::runtime) struct FrameDispatch<'a> {
 pub(crate) type FrameFlow = std::ops::ControlFlow<ConnectionEnding>;
 
 impl FrameDispatch<'_> {
-    async fn admit_and_dispatch(
+    pub(super) async fn admit_and_dispatch(
         self,
         reader: &mut impl FrameReader,
         framed: &BytesMut,
