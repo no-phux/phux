@@ -23,6 +23,7 @@ pub fn check(case: &Case<'_>, out: &mut Faults) {
         | Op::RunLost { block, .. }
         | Op::RunSaved { block, .. }
         | Op::StopRun { block, .. }
+        | Op::StartAgain { block, .. }
         | Op::RunAgain { block, .. } => *block,
         _ => return,
     };
@@ -96,6 +97,18 @@ fn said(case: &Case<'_>, was: Option<&Kept<Run>>, is: &Kept<Run>) -> bool {
                 (is.id, is.generation, is.state) == (*run, *generation, stops(was.state))
                     && is.server == case.server
             }),
+            // The same run, asked of someone newer who is here.
+            Op::StartAgain {
+                run, generation, ..
+            } => same.is_some_and(|was| {
+                let maker = case.op_block().map(|block| &block.made_by.creator);
+                let live = maker.and_then(|maker| case.creators.get(maker));
+                was.state == RunState::Starting
+                    && was.generation < *generation
+                    && live.is_some_and(|live| live.contains(generation))
+                    && (is.id, is.generation, is.state) == (*run, *generation, RunState::Starting)
+                    && is.server == case.server
+            }),
             Op::RunLost { run, .. } => {
                 same.is_some_and(|was| was.id == *run) && is.state == RunState::Lost
             }
@@ -166,7 +179,7 @@ fn speaker(case: &Case<'_>, out: &mut Faults) {
         | Op::RunEnded { block, .. }
         | Op::RunLost { block, .. }
         | Op::RunSaved { block, .. }
-        | Op::Withdraw { block }
+        | Op::Withdraw { block, .. }
         | Op::SetActsFor { block, .. }
         | Op::Rebind { block, .. } => *block,
         Op::Open { block, .. } if block.start == StartNow::AlreadyRunning => {
@@ -234,6 +247,9 @@ fn starts(case: &Case<'_>, out: &mut Faults) {
             format!("{was:?}")
         });
         want.extend(case.after.blocks.get(block).and_then(run_of));
+    }
+    if let Op::StartAgain { block, run, .. } = case.op {
+        want.push((*block, *run));
     }
     let effects = case.applied.map_or(&[][..], |applied| &applied.effects);
     let mut told: Vec<_> = effects

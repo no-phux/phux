@@ -41,6 +41,7 @@ const FACTS: Facts = Facts {
     controllable: true,
     ends_with: EndsWith::Server,
     holds_server: true,
+    converses: false,
 };
 
 /// Spread out like random keys, the same in every run.

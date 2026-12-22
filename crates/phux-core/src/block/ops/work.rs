@@ -105,6 +105,7 @@ impl<'a> Work<'a> {
             | Op::OwedSettled { .. } => self.close_op(op),
             Op::StopRun { .. }
             | Op::RunAgain { .. }
+            | Op::StartAgain { .. }
             | Op::RunStarted { .. }
             | Op::RunResumed { .. }
             | Op::RunEnded { .. }

@@ -3,7 +3,7 @@
 use phux_core::ProcIdentity;
 use phux_core::block::{
     BlockKey, Caller, CloseTarget, CreatorGeneration, Delta, Effect, Fate, NewBlock, OnEnd, Op,
-    Outcome, PendingStop, PlaceAt, Refusal, RunId, RunState, Side, StartNow,
+    Outcome, PendingStop, PlaceAt, Refusal, RunId, RunState, Side, StartNow, Withdrawn,
 };
 
 use super::host::{
@@ -361,7 +361,10 @@ fn what_is_bound_to_a_block_elsewhere_is_ended_there() {
         });
         let borrowed = borrowed.reply.blocks[0].block;
         let gone = if withdrawn {
-            host.report(Op::Withdraw { block: parent })
+            host.report(Op::Withdraw {
+                block: parent,
+                why: Withdrawn::NotShared,
+            })
         } else {
             host.ended(parent, Outcome::Exited { code: 0 })
         };
