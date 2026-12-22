@@ -448,16 +448,13 @@ fn probe_binary(exe: &Path, args: &[&str]) -> Result<(), UpgradeError> {
     if output.status.success() {
         return Ok(());
     }
-    // `config check` prints what it finds on stdout.
-    let (stderr, stdout) = (
-        String::from_utf8_lossy(&output.stderr),
-        String::from_utf8_lossy(&output.stdout),
-    );
-    let detail = if stderr.trim().is_empty() {
-        stdout.trim()
-    } else {
-        stderr.trim()
-    };
+    // `config check` prints what it finds on stdout, and may warn on stderr.
+    let printed = [&output.stdout, &output.stderr].map(|bytes| String::from_utf8_lossy(bytes));
+    let parts: Vec<_> = (printed.iter())
+        .map(|text| text.trim())
+        .filter(|text| !text.is_empty())
+        .collect();
+    let detail = parts.join("\n");
     Err(UpgradeError::Validation(if detail.is_empty() {
         format!(
             "`{} {}` exited with {}",
