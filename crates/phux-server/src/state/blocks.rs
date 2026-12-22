@@ -14,8 +14,10 @@ use super::session_table::SessionTable;
 use crate::legacy1::{Compare, Followed, Kept, Step};
 
 /// Set by `dev/test-env-runner.sh` for every test process, and inherited by
-/// the servers tests start. It has no `PHUX_` name because tests drop those.
-const FAIL: &str = "BLOCK_MODEL_DIFFERENCE_FAILS";
+/// the servers tests start. It names a file that collects the differences: what
+/// such a server prints is seldom in the test's own output. It has no `PHUX_`
+/// name because tests drop those.
+const FAIL: &str = "BLOCK_MODEL_DIFFERENCES";
 
 /// How many resources are still followed. Comparing every record after every
 /// request, as core's own debug checks do too, takes longer the more there
@@ -79,12 +81,12 @@ impl SessionTable {
 /// their fields. Never a name, a path or a command.
 fn differs(what: &str) {
     tracing::error!(target: "phux::block_model", "the block model differs from 1.x: {what}");
-    if std::env::var_os(FAIL).is_some() {
+    if let Some(file) = std::env::var_os(FAIL) {
         // Not a panic: a task would swallow it, and the test would only hang.
-        let _ = writeln!(
-            std::io::stderr(),
-            "the block model differs from 1.x: {what}"
-        );
+        let line = format!("the block model differs from 1.x: {what}\n");
+        let file = std::fs::File::options().create(true).append(true).open(file);
+        let _ = file.and_then(|mut file| file.write_all(line.as_bytes()));
+        let _ = std::io::stderr().write_all(line.as_bytes());
         std::process::abort();
     }
 }
