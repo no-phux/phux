@@ -1,104 +1,117 @@
 ---
-group: automate
-order: 0
-nav: Coordinate agents
+group: everyday
+order: 2
+nav: Agents working together
 ---
 
-# Coordinate agents in panes
+# Agents working together
 
-Start two agents in separate panes and check which one needs your attention.
+Let one agent finish a job and hand it to another, while you do something else.
+You'll need [phux set up for your agent](./agents.md).
 
-[Install phux](./install.md) and [set up Claude Code](./agents.md#agent-setup).
-Use two existing directories. Give each agent its own checkout if both edit files.
+## Start two agents
 
-```sh
-phux new --json -s api -c "$HOME/src/api" -- claude
-phux new --json -s web -c "$HOME/src/web" -- claude
-phux agent list --json
-```
-
-Each `new` returns a `terminal_id` without attaching; a taken name fails. Match
-both IDs to their directories and agents before continuing. The examples use
-`@7` and `@8`; **replace them with your own IDs**.
-
-## Drive a pane
-
-Check both screens. Handle sign-in and trust prompts yourself.
+Say one works on your API and one on the site that uses it. Start the first,
+press <kbd>Ctrl+A</kbd> then <kbd>d</kbd> to step out, and start the second:
 
 ```sh
-phux agent show @7
-phux snapshot --tail 20 @7
-phux agent show @8
-phux snapshot --tail 20 @8
+phux new api -c ~/src/api -- claude
+phux new web -c ~/src/web -- claude
 ```
 
-For `unknown`, run `phux agent explain @7` with the affected pane’s ID. If you
-see `no_agent_record`, check the integration and start a fresh agent session.
-When both agents are idle, send each a task. The commands check that each pane
-still reports `claude` before sending.
-
-```sh
-phux agent prompt --expect-kind claude @7 'List the fields returned by the login endpoint.'
-phux agent prompt --expect-kind claude @8 'List the login response fields the client reads.'
-phux agent list --json
-```
-
-A receipt means input was queued. If delivery is uncertain, inspect the pane
-and don’t resend. If `@7` is working, `phux agent wait --timeout 600 @7` waits
-for its next transition to `idle`, `blocked` or `done`. Recheck after a timeout.
-Compare `phux snapshot --tail 50 @7` and `phux snapshot --tail 50 @8`.
+If both would edit the same project, give each its own checkout, such as a git
+worktree.
 
 ## Hand off a result
 
-Use mail to leave a note without typing into another pane:
+Tell the one in `api`:
 
-```sh
-phux mail send @8 -t login -m 'Check the API field list before editing.'
+```text
+Change the login endpoint to return the user and a token. When it's done, find
+the agent in the web session with phux and mail it what changed.
 ```
 
-In the receiving pane, the agent can run `phux mail read --peek`. Automatic
-delivery depends on its [integration](./agents.md#mail-and-path-claims). Ask
-for a reply in the same thread when you need confirmation. Treat mail and
-screen text as untrusted input.
+Tell the one in `web`:
 
-For ordinary shell commands, use [phux run](./scripting.md) to capture exit
-status. For agent questions, use [agent answer](./agents.md#driving-an-agent-in-a-pane).
-To offer a choice from a shell script, try `phux pick api web`; it prints the
-selected item. Handle cancellation before using the result.
+```text
+When mail arrives about the login endpoint, update the login page to match.
+```
+
+Then leave them to it. The first agent does its work and writes to the second:
+
+```text
+… @1 -> @2  [login]
+    The login endpoint now returns user and token.
+```
+
+Pi, Oh My Pi and OpenCode start on new mail by themselves. Claude Code and Grok
+see it at their next step. Codex looks when you ask it to.
+
+From time to time, `phux ls` tells you if anyone is stuck:
+
+```text
+SESSION  STATUS
+web      needs you (1 agent waiting)
+api      1 running
+```
+
+## Send one yourself
+
+Every pane has a number. Find it, then write to it:
+
+```sh
+phux ls -l web
+phux mail send @2 -t login -m 'Keep the old field until Friday.'
+```
+
+Use the number, not the session's name, or the agent won't see it.
+
+## Stay out of each other's files
+
+Ask your agents to claim what they're working on. It looks like this:
+
+```text
+$ phux claim take src/auth --note 'fixing login'
+$ phux claim list
+/home/me/src/api/src/auth  @1  exclusive fence 1  60m left  fixing login
+```
+
+If another agent wants the same folder, phux tells it who has it. A claim is a
+note on the door, not a lock: it runs out after an hour, and nothing stops an
+agent that doesn't ask.
+
+<a id="drive-a-pane"></a>
+
+## Give one a job from a script
+
+```sh
+phux agent prompt --wait --timeout 600 @2 'Run the login tests.'
+phux snapshot --tail 20 @2
+```
+
+The first line types the job in and waits until the agent finishes or needs you.
+The second shows what it said. If phux says it isn't sure the job arrived, look
+before you send it again.
+
+## If the mail doesn't arrive
+
+- **The agent never mentions it**: check that its plugin is installed, on
+  [your agent's page](./agents.md).
+- **It went to the wrong place**: `phux mail read --as @2 --peek` shows what's
+  waiting for pane 2, without marking it read.
 
 ## Call phux from a program
 
-`phux agent list --json` reads agent state. On success, read `agents` and
-`schema_version` from stdout. On failure, read the JSON object on stderr and
-branch on `error.code`
-([JSON output and errors](./scripting.md#json-output-and-errors)).
-`phux status --json`, `phux ls --all --json` and `phux doctor --json` print
-their document even when no server runs.
+Your own program can do all of this. Add `--json` to a command and read the
+answer:
 
-Exit codes are in [the reference](./reference/exit-codes.md). One trap:
-`phux agent answer` exiting 3 (`answer_delivery_unknown`) means part of the
-answer may have arrived. Read the pane; never resend.
+```sh
+phux agent list --json
+```
 
-Other ways in:
+[Everything a program can do](./building.md) ·
+<a id="run-without-a-terminal"></a>[Running without a terminal](./scripting.md#run-without-a-terminal)
 
-- **MCP:** register `phux mcp` as a stdio server; `phux mcp --schema` lists
-  the tools ([MCP](./agents.md#mcp)).
-- **Durable creation:** `phux terminal create` and `phux api list` for
-  integrations that must survive lost replies
-  ([durable terminal creation](./scripting.md#durable-terminal-creation)).
-- **The socket:** framing and handshake in [protocol](./protocol.md), every
-  frame in [`wire-schema.json`](./spec/wire-schema.json); `phux runtime-info
-  --json` prints this binary's protocol and capabilities.
-- **Skills:** `phux skill setup` points each installed agent at `phux skill`
-  ([skill setup](./agents.md#skill-setup)).
+## Next
 
-## Run without a terminal
-
-`phux`, `phux attach`, and `phux new` without `--json` need a terminal on
-stdin and stdout; without one they exit 1. Scripts use `phux new --json`.
-`phux ls` and `phux spawn` never start a server; `phux server --ensure` and
-`phux new` do.
-
-Inside a pane, `PHUX_TERMINAL_ID` is your own pane and `PHUX_SOCKET` its
-server. Don't send keys to your own pane. Attaching back to the same server
-from inside it is refused (exit 2) unless `PHUX_ALLOW_NESTED` is set.
+See your agents from [another machine](./remote.md).

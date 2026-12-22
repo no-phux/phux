@@ -1,0 +1,108 @@
+---
+group: more
+order: 2
+nav: After a restart
+---
+
+# After a restart
+
+A reboot ends the programs in your terminals. phux brings back your sessions,
+tabs and panes, and can start some of the programs again.
+
+After a restart, see what came back and start what phux knows how to start:
+
+```sh
+phux ls
+phux restore
+```
+
+To check before you reboot what would come back:
+
+```sh
+phux doctor --reboot
+```
+
+To have the server itself start at login, run `phux service install`.
+
+## Before a reboot
+
+Run `phux doctor --reboot` **before** stopping the server. Unlike
+`phux restore --dry-run`, it includes running local panes. It checks service
+supervision, automatic startup and the server's relaunch policy, and never
+starts a process in a pane. `--json` gives a verdict, resource keys, live
+pane ids, actions and issues without printing the commands or conversation
+ids. Exit 1 means the check could not verify recovery or something needs
+attention.
+
+Save buffers, finish jobs and checkpoint agent conversations: a fresh shell
+cannot recover a running job. Review refused commands individually and rerun
+the check after changes. Without a valid server plan, the check fails.
+
+The check covers local launch recipes. Verify credentials, external session
+files and remote access separately. Before rebooting a remote machine,
+arrange disk unlock and login access, especially on a Mac with FileVault.
+
+## What starts again
+
+The next server restores sessions, tabs, panes and working directories.
+By default it relaunches programs under the rules below. With
+[`restore.on-start`](./reference/config.md) off, a reboot leaves panes
+stopped, but `phux server restart` still runs `phux restore`. For stopped panes:
+
+```sh
+phux restore       # relaunch eligible panes in all sessions
+phux relaunch @4   # start one pane again
+phux rm @4         # forget it instead
+```
+
+`phux restore` never replays an agent's one-shot task, and never types into
+a program. It starts your default shell, another shell listed in
+`/etc/shells` that a pane was started as, enabled agent integrations, a
+trusted OSC 7577 resume, and legacy `[[restore.program]]` resumes. Any other
+saved command is refused until you review its exact recipe and type yes:
+`phux relaunch ^KEY --approve-raw`, with the key `phux restore`
+prints ([why](./organization.md#restore-and-executable-authority)). To also
+resume programs that report
+[OSC 7577](./program-protocol.md#program-resume-osc-7577) (or, for older
+programs, a legacy resume token):
+
+```toml
+[restore]
+program-resume = true
+
+[[restore.trust]]
+command = "nvim"
+
+[[restore.program]]
+app = "nvim"
+command = ["nvim", "-S", "${PHUX_RESUME_TOKEN}"]
+```
+
+`program-resume` is off unless you turn it on. `[[restore.trust]]` lists the
+programs a verified OSC 7577 report may start; nothing is listed for you.
+`phux restore --dry-run` prints each escaped command before anything runs.
+The legacy `[[restore.program]]` entry is only for OSC 7501 `resume=`.
+
+`phux service install` runs the server under launchd or systemd (with
+linger on Linux), so it starts at login and after a reboot.
+
+## A pane marked lost
+
+Its program may still be running, but phux no longer controls it, and no command
+gets it back. Don't kill a process you're only guessing at, and don't edit
+phux's files. Save `phux ls --json` and the logs, then
+[report it](./troubleshooting.md#reporting-a-bug).
+
+## Kept scrollback
+
+```toml
+[restore]
+scrollback = 2000                        # lines per pane, at most 10000; 0 is off
+scrollback-exclude = ["secrets", "psql"] # session, pane, or program names
+```
+
+A pane that starts again then has its last lines in its history, above a
+`-- before the restart, … --` divider. A crash loses the last few seconds of
+output, and only the main screen is kept, never a full-screen program's.
+Read [what is on disk](./security.md#kept-scrollback) before turning it on.
+Run `phux upgrade` to apply the change without closing panes.
