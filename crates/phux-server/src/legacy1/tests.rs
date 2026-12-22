@@ -2,6 +2,7 @@
 
 mod following;
 mod frozen;
+mod judge;
 mod keeping;
 mod random;
 mod reading;
