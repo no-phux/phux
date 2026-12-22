@@ -116,6 +116,22 @@ impl Desk {
         self.generation += 1;
     }
 
+    /// Answering `question` about a screen this window drives hands the
+    /// screen back first, so the agent can act on the answer there.
+    pub(in crate::desk) fn hand_back_asked_screen(
+        &mut self,
+        terminal: &ResourceId,
+        question: &str,
+    ) {
+        let surface = (self.activities.ask(terminal).cloned())
+            .or_else(|| self.inbox.questions.ask(terminal))
+            .filter(|ask| ask.id == question)
+            .and_then(|ask| ask.surface);
+        if let Some(surface) = surface.filter(|s| self.document_driving(s)) {
+            self.hand_back_document(&surface);
+        }
+    }
+
     /// The surface on screen, when it takes input now.
     fn shown_input_document(&self) -> Option<ResourceId> {
         let id = self.connection.shown.as_ref()?.resource.clone();
