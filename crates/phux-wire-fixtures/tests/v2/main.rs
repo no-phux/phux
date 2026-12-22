@@ -9,6 +9,7 @@
     reason = "integration tests"
 )]
 
+mod contract;
 mod coverage;
 mod damage;
 mod drift;

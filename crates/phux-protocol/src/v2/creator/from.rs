@@ -226,7 +226,7 @@ messages! {
             /// The output's declared name.
             output: Text = 7,
             /// The creator's own number for it, one more than the last within
-            /// the run. One the server has already is ignored, and one that
+            /// the run, from 1. One the server has already is ignored, and one that
             /// is skipped is shown as a gap.
             source_seq: Option<u64> = 8,
             /// When. Absent, or later than the server's own clock: now.

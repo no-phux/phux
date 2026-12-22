@@ -83,6 +83,7 @@ fn announce(n: usize) -> Value {
         "runs_in": here(1), "started_by": claim(), "acts_for": roles[n],
         "reach": (["owner_only", "granted"][n % 2]), "status": status(ACTIVITIES[n]),
         "again": claim(),
+        "clear": ["name", "status", "acts_for", "reach"],
     })
 }
 

@@ -29,9 +29,11 @@ messages! {
             proof: Secret = 8,
         }
         /// Its own successor registered, and the connection ends. Whoever
-        /// reads this must let go of its runs: the successor has them.
+        /// reads this must let go of its runs, which the successor has, and
+        /// not register again by itself: a person has to know.
         Replaced = 0xC6 "CREATOR_REPLACED" {}
-        /// Start a block. Its place is already committed.
+        /// Start a block. Its place is already committed. Never sent before
+        /// the creator's `LIST_DONE`.
         ///
         /// The same block and run again is the same request: the first one may
         /// never have arrived. So a creator notes both before it starts
@@ -79,7 +81,8 @@ messages! {
         /// The block is gone, and its run is not over.
         ///
         /// The answer is `BLOCK_ENDED`; for something the creator announced
-        /// and lets go on, `BLOCK_WITHDRAW`; for a run it knows nothing of,
+        /// and lets go on, `BLOCK_WITHDRAW`, as archived when it may still be
+        /// named and as not shared when it must be forgotten; for a run it knows nothing of,
         /// `BLOCK_LOST`. The server says it again after every registration
         /// until one of them comes.
         ClosedHere = 0xC4 "BLOCK_CLOSED" => "BLOCK_ENDED" {

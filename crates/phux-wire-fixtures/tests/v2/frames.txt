@@ -208,7 +208,7 @@ BLOCK_FAILED
 BLOCK_ANNOUNCE
   1 00000002
   4 0000000000000004
-  7 {"external":"x","flavor":"wide","name":"n","session":"work","bound_to":"aeaqcaibaeaqcaibaeaqcaibae","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"started_by":{"party":{"outside":{"creator":"acme.board","id":"u-1","kind":"person"}},"label":"Anna"},"acts_for":{"one":{"party":{"outside":{"creator":"acme.board","id":"u-1","kind":"person"}},"label":"Anna"}},"reach":"granted","status":{"title":"t","activity":"idle","directory":"/work","progress":{"done":1,"total":2},"note":"n"},"again":{"party":{"outside":{"creator":"acme.board","id":"u-1","kind":"person"}},"label":"Anna"}}
+  7 {"external":"x","flavor":"wide","name":"n","session":"work","bound_to":"aeaqcaibaeaqcaibaeaqcaibae","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"started_by":{"party":{"outside":{"creator":"acme.board","id":"u-1","kind":"person"}},"label":"Anna"},"acts_for":{"one":{"party":{"outside":{"creator":"acme.board","id":"u-1","kind":"person"}},"label":"Anna"}},"reach":"granted","status":{"title":"t","activity":"idle","directory":"/work","progress":{"done":1,"total":2},"note":"n"},"clear":["name","status","acts_for","reach"],"again":{"party":{"outside":{"creator":"acme.board","id":"u-1","kind":"person"}},"label":"Anna"}}
 BLOCK_WITHDRAW
   4 0000000000000004
   5 01010101010101010101010101010101
