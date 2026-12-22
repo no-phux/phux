@@ -256,6 +256,7 @@ fn tag_round_trips_and_drives_the_hash_selector() {
     let doc: serde_json::Value =
         serde_json::from_str(&json_listed).expect("`phux tag ls --json` should emit valid JSON");
     assert_eq!(doc["schema_version"], 1, "document: {doc}");
+    assert_eq!(doc["action"], "ls", "document: {doc}");
     let terminals = doc["terminals"]
         .as_array()
         .expect("`terminals` should be an array");
