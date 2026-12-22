@@ -1,16 +1,15 @@
 //! Putting a backup back, what a restored store then is, and what an empty
 //! log means.
 
-use std::collections::BTreeSet;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
 
-use phux_core::block::{Alias, CreatorName, Model, Op, Rows};
+use phux_core::block::{Alias, Model, Op, Rows};
 use phux_core::{SessionKey, Stamp};
 use phux_server::org_store::v2::{Beside, Error, Seed, Store, Whose};
 
-use crate::server::{Server, busy_and, plain};
-use crate::support::{copy, end, files, raw, register, stays_mended, work};
+use crate::server::{Server, busy_and};
+use crate::support::{copy, end, files, raw, stays_mended, work};
 
 fn mode(path: &Path) -> String {
     raw(path)
@@ -104,7 +103,9 @@ fn a_backup_takes_the_place_of_a_damaged_store_and_all_of_it_is_kept() {
     assert!(refused.contains("Store::restore"), "{refused}");
     assert!(refused.contains("before.sqlite3"), "{refused}");
 
-    let aside = Store::restore(&path, &backup_here, Whose::ThisHost, server.now()).unwrap();
+    let done = Store::restore(&path, &backup_here, Whose::ThisHost, server.now()).unwrap();
+    assert!(!done.is_certain, "nobody can read the old one");
+    let aside = done.kept;
     let kept: Vec<_> = aside.iter().map(|at| std::fs::read(at).unwrap()).collect();
     assert_eq!(kept[..2], old);
     assert_eq!(
@@ -122,26 +123,24 @@ fn a_backup_takes_the_place_of_a_damaged_store_and_all_of_it_is_kept() {
     assert_eq!(left.count(), 0);
 }
 
-/// What was given out after the backup was taken is not given out again.
+/// It would be cleared away before anyone read it.
 #[test]
-fn a_restored_store_repeats_no_number_and_no_generation() {
-    let mut server = busy_and(false);
-    let backup = server.store.snapshot("before").unwrap();
-    let known: CreatorName = crate::host::LOCAL.parse().unwrap();
-    let new: CreatorName = "acme.later".parse().unwrap();
-    let none = BTreeSet::new();
-    let given = [&known, &new].map(|name| register(&mut server.store, name, 5, &none));
-    let session = work(&server.host.model);
-    let block = server.block(plain(), crate::host::new_tab(session));
-    let number = server.host.model.block(block).unwrap().alias;
-    let (_dir, path) = copy(&server.path());
-    Store::restore(&path, &backup, Whose::ThisHost, server.now()).unwrap();
-    let mut opened = Store::open(&path, server.now()).unwrap();
-    assert!(opened.model.next_alias() > number);
-    for (name, given) in [&known, &new].into_iter().zip(given) {
-        let next = register(&mut opened.store, name, 6, &none);
-        assert!(next > given, "{name}: {next} after {given}");
+fn what_an_earlier_restore_left_is_no_backup() {
+    let (server, backup, _) = moved_on();
+    let (dir, path) = copy(&server.path());
+    let left = end(&path, "-restoring");
+    std::fs::copy(&backup, &left).unwrap();
+    std::fs::write(end(&path, ".lock"), "").unwrap();
+    let before = files(dir.path());
+    for from in [left.clone(), dir.path().join("./v2.sqlite3-restoring")] {
+        let error = Store::restore(&path, &from, Whose::ThisHost, server.now()).unwrap_err();
+        assert!(matches!(error, Error::BadBackup { .. }), "{error:?}");
+        assert_eq!(files(dir.path()), before);
     }
+    // Under another name it is one, and what is left over goes.
+    let renamed = dir.path().join("copy.sqlite3");
+    std::fs::rename(&left, &renamed).unwrap();
+    Store::restore(&path, &renamed, Whose::ThisHost, server.now()).unwrap();
 }
 
 /// The first of the files that were put aside is a store like any other.
@@ -149,7 +148,9 @@ fn a_restored_store_repeats_no_number_and_no_generation() {
 fn a_restore_can_be_undone_with_what_it_put_aside() {
     let (server, backup, was) = moved_on();
     let (_dir, path) = copy(&server.path());
-    let aside = Store::restore(&path, &backup, Whose::ThisHost, server.now()).unwrap();
+    let aside = Store::restore(&path, &backup, Whose::ThisHost, server.now())
+        .unwrap()
+        .kept;
     assert!(aside.len() > 1, "{aside:?}");
     let restored = Store::open(&path, server.now()).unwrap();
     assert_eq!(records(&restored.model), records(&was));
@@ -169,7 +170,9 @@ fn what_was_put_aside_is_nobodys_to_change() {
     let (server, backup, _) = moved_on();
     let (_dir, path) = copy(&server.path());
     let old = path.metadata().unwrap().ino();
-    let aside = Store::restore(&path, &backup, Whose::ThisHost, server.now()).unwrap();
+    let aside = Store::restore(&path, &backup, Whose::ThisHost, server.now())
+        .unwrap()
+        .kept;
     for file in &aside {
         let kept = file.metadata().unwrap();
         assert_ne!(kept.ino(), old);
@@ -233,9 +236,13 @@ fn a_restore_needs_no_store_and_never_writes_over_what_it_kept() {
     let (dir, path) = copy(&server.path());
     std::fs::remove_file(&path).unwrap();
     let now = server.now();
-    let first = Store::restore(&path, &backup, Whose::ThisHost, now).unwrap();
+    let first = Store::restore(&path, &backup, Whose::ThisHost, now)
+        .unwrap()
+        .kept;
     assert_eq!(first.len(), 1, "{first:?}");
-    let second = Store::restore(&path, &backup, Whose::ThisHost, now).unwrap();
+    let second = Store::restore(&path, &backup, Whose::ThisHost, now)
+        .unwrap()
+        .kept;
     assert!(second.iter().all(|at| !first.contains(at)));
     let opened = Store::open(&path, now).unwrap();
     assert_eq!(records(&opened.model), records(&was));

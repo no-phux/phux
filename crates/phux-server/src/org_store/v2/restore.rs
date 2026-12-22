@@ -12,9 +12,11 @@ use phux_core::Stamp;
 use phux_core::block::HostKey;
 
 use super::Store;
+use super::creators::{self, FLOOR};
 use super::error::Error;
 use super::error::{NEEDS, space_left};
-use super::log::beside;
+use super::log::{self, beside};
+use super::open::Behind;
 use super::read::Meta;
 use super::schema::{self, Found, Lock};
 use super::table::Shape;
@@ -32,6 +34,24 @@ pub enum Whose {
     Any,
 }
 
+/// What a restore did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Restored {
+    /// Where the files of the store it replaced are now. Nothing deletes
+    /// them, and the first of them, given to [`Store::restore`], undoes it.
+    pub kept: Vec<PathBuf>,
+    /// Whether the store it replaced could be read whole. Then no number and
+    /// no generation it gave out is ever given out again.
+    ///
+    /// Otherwise nobody can say how far it had come. The store skips a
+    /// million numbers and 2^44 generations past the highest that is known
+    /// from the backup and the stores kept from earlier restores, which is
+    /// more than it can plausibly have given out, and no proof. Tell the
+    /// person: an old link or a note with a block's number could in the end
+    /// mean another block.
+    pub is_certain: bool,
+}
+
 impl Store {
     /// Put `backup` ([`Store::snapshot`], [`super::backups`]) in the place of
     /// whatever is at `path`, damaged or not. No server may be using it.
@@ -43,11 +63,10 @@ impl Store {
     /// store, says that it is damaged or lost its log, or has the backup; it
     /// is never empty where a store was.
     ///
-    /// The store that comes of it gives out no number and no generation that
-    /// was given out after the backup was taken.
-    ///
-    /// Returns where the old files are now. Nothing deletes them, and the
-    /// first of them, given to this, undoes it.
+    /// The store that comes of it goes on past every number and generation
+    /// the replaced one gave out, as far as that can be read
+    /// ([`Restored::is_certain`]). It looks for them in the backup, in the
+    /// store it replaces and in every one that was replaced before.
     ///
     /// # Errors
     ///
@@ -59,7 +78,7 @@ impl Store {
         backup: &Path,
         whose: Whose,
         now: Stamp,
-    ) -> Result<Vec<PathBuf>, Error> {
+    ) -> Result<Restored, Error> {
         put_back(path, backup, whose, now, &mut || true).map_err(|error| error.at(path))
     }
 }
@@ -71,10 +90,16 @@ fn put_back(
     whose: Whose,
     now: Stamp,
     go_on: &mut dyn FnMut() -> bool,
-) -> Result<Vec<PathBuf>, Error> {
+) -> Result<Restored, Error> {
     schema::check_place(path)?;
     let _lock = Lock::take(path)?;
     let ready = beside(path, "-restoring");
+    if is_left_over(backup, &ready) {
+        return Err(Error::BadBackup {
+            backup: backup.to_path_buf(),
+            why: "it is what a restore that was cut short left, and may be half of one".to_owned(),
+        });
+    }
     clear_all(&ready)?;
     // The backup twice, because folding its log in writes that again, and the
     // old store once more.
@@ -82,7 +107,9 @@ fn put_back(
     if space_left(path).is_some_and(|left| left < needs) {
         return Err(Error::Full(path.to_path_buf()));
     }
-    let host = match prepare(path, backup, &ready, now) {
+    let old = look_at(path);
+    let behind = go_on_from(path, old.as_ref());
+    let host = match prepare(path, backup, &ready, &behind, now) {
         Ok(host) => host,
         Err(error) => {
             clear_all(&ready)?;
@@ -95,7 +122,7 @@ fn put_back(
             });
         }
     };
-    if whose == Whose::ThisHost && host_of(path).is_some_and(|old| old != host) {
+    if whose == Whose::ThisHost && old.as_ref().is_some_and(|old| old.host != host) {
         clear_all(&ready)?;
         return Err(Error::OtherHost(backup.to_path_buf()));
     }
@@ -131,11 +158,20 @@ fn put_back(
         sync_dir(path)?;
         clear(&ready)?;
     }
-    Ok(kept)
+    Ok(Restored {
+        kept,
+        is_certain: old.is_some_and(|old| old.is_whole),
+    })
 }
 
 /// A copy of the backup that is known to open, in one file. Whose it is.
-fn prepare(path: &Path, backup: &Path, ready: &Path, now: Stamp) -> Result<HostKey, Error> {
+fn prepare(
+    path: &Path,
+    backup: &Path,
+    ready: &Path,
+    behind: &Behind,
+    now: Stamp,
+) -> Result<HostKey, Error> {
     if path.exists() && backup.canonicalize()? == path.canonicalize()? {
         return Err(Error::Exists(path.to_path_buf()));
     }
@@ -143,7 +179,7 @@ fn prepare(path: &Path, backup: &Path, ready: &Path, now: Stamp) -> Result<HostK
     // A snapshot has none. A store that was put aside may have all it did
     // last in there.
     keep(&beside(backup, "-wal"), &beside(ready, "-wal"))?;
-    let opened = Store::read_as(ready, now, true)?;
+    let opened = Store::read_as(ready, now, Some(behind))?;
     let host = opened.model.host();
     drop(opened);
     // Closing folded its log in.
@@ -154,23 +190,91 @@ fn prepare(path: &Path, backup: &Path, ready: &Path, now: Stamp) -> Result<HostK
     Ok(host)
 }
 
-/// Whose store is at `path`, if it can still tell. Leaves no trace.
-fn host_of(path: &Path) -> Option<HostKey> {
+/// What a store can still say of itself.
+struct Old {
+    host: HostKey,
+    next_alias: u32,
+    generation: u64,
+    /// Whether nothing it may have given out is missing here.
+    is_whole: bool,
+}
+
+/// Look at the store at `path`, and leave no trace.
+fn look_at(path: &Path) -> Option<Old> {
     if schema::find(path).ok()? != Found::Ours {
         return None;
     }
     let made = ["-wal", "-shm"].map(|part| beside(path, part));
     let made = made.map(|file| (!file.exists()).then_some(file));
-    let read = || -> Result<HostKey, Error> {
+    let read = || -> Result<Old, Error> {
+        let log = log::read(path)?;
         let conn = schema::connect(path)?;
-        let meta = Meta::read(&conn, &Shape::read(&conn)?)?;
-        Ok(HostKey::from_bytes(meta.fixed("host")?))
+        let shape = Shape::read(&conn)?;
+        let meta = Meta::read(&conn, &shape)?;
+        let floor = meta.get(FLOOR).and_then(|floor| floor.try_into().ok());
+        let (generation, are_whole) = creators::given_out(&conn, &shape)?;
+        Ok(Old {
+            host: HostKey::from_bytes(meta.fixed("host")?),
+            next_alias: u32::from_be_bytes(meta.fixed("next_alias")?),
+            generation: generation.max(floor.map_or(0, u64::from_be_bytes)),
+            is_whole: are_whole && !super::open::is_log_lost(log, &meta),
+        })
     };
-    let host = read().ok();
+    let old = read().ok();
     for file in made.into_iter().flatten() {
         drop(remove(&file));
     }
-    host
+    old
+}
+
+/// Where the restored store goes on: past what the store it replaces gave
+/// out, and past all that were replaced before.
+fn go_on_from(path: &Path, old: Option<&Old>) -> Behind {
+    let mut behind = Behind::default();
+    if !old.is_some_and(|old| old.is_whole) {
+        // It may itself be one that skipped ahead, after its backup and
+        // before anyone kept a copy. So this skips further than several of
+        // those together.
+        behind.skip_aliases = UNREAD_ALIASES;
+        behind.skip_generations = UNREAD_GENERATIONS;
+    }
+    let earlier: Vec<_> = replaced(path).iter().filter_map(|at| look_at(at)).collect();
+    for old in old.into_iter().chain(&earlier) {
+        behind.next_alias = behind.next_alias.max(old.next_alias);
+        behind.generation = behind.generation.max(old.generation);
+    }
+    behind
+}
+
+/// How far to go on past the last known number when a store that nobody can
+/// read is replaced.
+const UNREAD_ALIASES: u32 = 1_000_000;
+const UNREAD_GENERATIONS: u64 = 1 << 44;
+
+/// The stores earlier restores put aside.
+fn replaced(path: &Path) -> Vec<PathBuf> {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+        return Vec::new();
+    };
+    let start = [name.as_encoded_bytes(), b".replaced-"].concat();
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    let files = entries.map(|entry| entry.path()).filter(|at| {
+        let file = at.file_name().unwrap_or_default().as_encoded_bytes();
+        let number = file.strip_prefix(start.as_slice());
+        number.is_some_and(|number| number.iter().all(u8::is_ascii_digit))
+    });
+    files.collect()
+}
+
+/// Whether `file` is a copy that a restore is made in, which is cleared
+/// before anything else happens.
+fn is_left_over(file: &Path, ready: &Path) -> bool {
+    let dir = |file: &Path| file.parent().and_then(|dir| dir.canonicalize().ok());
+    let name = |file: &Path| file.file_name().unwrap_or_default().to_owned();
+    let is_named = name(file)
+        .as_encoded_bytes()
+        .starts_with(name(ready).as_encoded_bytes());
+    is_named && dir(file) == dir(ready)
 }
 
 /// What a store takes, its log included.

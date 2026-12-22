@@ -11,7 +11,7 @@ use super::Store;
 use super::error::Error;
 use super::mend::{Aside, Then};
 use super::rows::{PAST_ANY, integer, number, stamp, text, text_value};
-use super::table::{self, Shape};
+use super::table::{self, Raw, Shape};
 use super::write::Db;
 
 /// A creator's registration, as it asks for one.
@@ -122,7 +122,7 @@ impl Store {
 /// The name in `meta` of a generation no creator is given that one or a lower
 /// one of any more. There is one only after registrations were lost, whose
 /// creators nobody here may have heard of.
-const FLOOR: &str = "generation_floor";
+pub(super) const FLOOR: &str = "generation_floor";
 
 fn floor(db: &Db<'_>) -> Result<u64, Error> {
     let raw = db.shape.one(db.tx, table::META, &[text_value(FLOOR)])?;
@@ -159,8 +159,9 @@ pub(super) fn first(db: &Db<'_>, model: &Model) -> Result<(), Error> {
 pub(super) struct Doubts {
     /// Creators whose counter or a registration of whose was damaged.
     pub(super) creators: BTreeSet<String>,
-    /// Whether commits are missing, which may have been registrations.
-    pub(super) all: bool,
+    /// Set when commits are missing, which may have been registrations: the
+    /// highest generation known from elsewhere, and how many to skip then.
+    pub(super) all: Option<(u64, u64)>,
 }
 
 impl Doubts {
@@ -175,7 +176,7 @@ impl Doubts {
                 (_, Then::Write(_)) => {}
                 (Value::Text(name), _) => drop(self.creators.insert(name.clone())),
                 // It may have been anyone's.
-                _ => self.all = true,
+                _ => self.all = self.all.or(Some((0, PAST_ANY))),
             }
         }
     }
@@ -192,12 +193,12 @@ pub(super) fn raise(db: &Db<'_>, model: &Model, mut doubts: Doubts) -> Result<()
             doubts.creators.insert(name.clone());
         }
     }
-    if doubts.all {
+    if let Some((known, skip)) = doubts.all {
         let sql = "SELECT COALESCE(MAX(generation), 0) FROM creators";
         let most: i64 = db.tx.query_row(sql, [], |row| row.get(0))?;
-        let most = generation(most).get().max(floor(db)?);
+        let most = generation(most).get().max(floor(db)?).max(known);
         let most = highest.values().copied().fold(most, u64::max);
-        db.put_meta(FLOOR, &(most + PAST_ANY).to_be_bytes())?;
+        db.put_meta(FLOOR, &(most + skip).to_be_bytes())?;
     }
     let names: BTreeSet<_> = highest.keys().chain(&doubts.creators).cloned().collect();
     for name in names {
@@ -222,6 +223,27 @@ pub(super) fn raise(db: &Db<'_>, model: &Model, mut doubts: Doubts) -> Result<()
         db.put_creator(&name, next, seen, declared.map_or(Value::Null, Value::Text))?;
     }
     Ok(())
+}
+
+/// The highest generation a store gave out, and whether every row that could
+/// say so was whole.
+pub(super) fn given_out(conn: &Connection, shape: &Shape) -> Result<(u64, bool), Error> {
+    let mut most = 0;
+    let mut is_whole = true;
+    let mut see = |raw: &Raw<'_>, column: &str| {
+        is_whole &= raw.is_whole();
+        if raw.is_whole() {
+            let number = number(Some(raw.get(column))).unwrap_or(0);
+            most = generation(number).get().max(most);
+        }
+    };
+    for def in [table::CREATORS, table::REGISTRATIONS] {
+        shape.each(conn, def, |raw| {
+            see(&raw, "generation");
+            Ok(())
+        })?;
+    }
+    Ok((most, is_whole))
 }
 
 /// The highest generation each creator is named with by a block, a stop or a

@@ -61,7 +61,7 @@ pub use creators::{Creator, Registration};
 pub use error::Error;
 pub use mend::SetAside;
 pub use read::Claimed;
-pub use restore::Whose;
+pub use restore::{Restored, Whose};
 pub use schema::{FORMAT, MIN_READER, READS};
 pub use write::Beside;
 

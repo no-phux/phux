@@ -13,6 +13,7 @@ use super::error::Error;
 use super::log::{self, Log};
 use super::mend::{self, Aside};
 use super::read::{self, Meta};
+use super::rows::PAST_ANY;
 use super::schema::{self, FORMAT, Found, Lock, MIN_READER};
 use super::table::Shape;
 use super::write::Db;
@@ -143,12 +144,16 @@ impl Store {
 
     /// [`Self::open`], without the offer of a backup.
     pub(super) fn read(path: &Path, now: Stamp) -> Result<Opened, Error> {
-        Self::read_as(path, now, false)
+        Self::read_as(path, now, None)
     }
 
-    /// [`Self::read`]. A store that `is_behind` is a backup: what it gave out
-    /// since is not in it, as after a lost write-ahead file.
-    pub(super) fn read_as(path: &Path, now: Stamp, is_behind: bool) -> Result<Opened, Error> {
+    /// [`Self::read`]. With `behind` it is a backup, and does not know what was
+    /// given out since, as after a lost write-ahead file.
+    pub(super) fn read_as(
+        path: &Path,
+        now: Stamp,
+        behind: Option<&Behind>,
+    ) -> Result<Opened, Error> {
         schema::check_place(path)?;
         let none = |empty: fn(PathBuf) -> Error| {
             let old = schema::old_store_beside(path);
@@ -183,22 +188,22 @@ impl Store {
             db.shelve("index", Value::Null, "{}".to_owned(), &why)?;
         }
         let meta = Meta::read(&tx, &shape)?;
-        // A log that says nothing of itself was never there, or is empty.
-        let holds = matches!(log, Log::Whole { commits: true });
-        let lost = log == Log::Damaged || (!holds && meta.get(LOG) == Some(LOG_FOLLOWS));
+        let lost = is_log_lost(log, &meta);
         if lost {
             shelve_log(&db, path, log)?;
         }
         let mut aside = Aside::default();
         let (mut rows, claimed) = read::everything(&tx, &shape, &meta, now, &mut aside)?;
-        let is_behind = lost || is_behind;
-        if is_behind {
+        let lost = lost.then(Behind::default);
+        let behind = behind.or(lost.as_ref());
+        if let Some(behind) = behind {
             // Numbers may have been given out that nobody here knows of.
-            rows.next_alias.0 = rows.next_alias.0.saturating_add(LOST_ALIASES);
+            let next = rows.next_alias.0.max(behind.next_alias);
+            rows.next_alias.0 = next.saturating_add(behind.skip_aliases);
             db.put_next_alias(rows.next_alias)?;
         }
         let mut doubts = Doubts {
-            all: is_behind,
+            all: behind.map(|behind| (behind.generation, behind.skip_generations)),
             ..Doubts::default()
         };
         doubts.note(&aside);
@@ -284,8 +289,37 @@ impl Store {
     }
 }
 
-/// What a lost write-ahead file may have given out.
-const LOST_ALIASES: u32 = 1000;
+/// Whether a store's write-ahead file does not hold what it did.
+pub(super) fn is_log_lost(log: Log, meta: &Meta) -> bool {
+    // One that says nothing of itself was never there, or is empty.
+    let holds = matches!(log, Log::Whole { commits: true });
+    log == Log::Damaged || (!holds && meta.get(LOG) == Some(LOG_FOLLOWS))
+}
+
+/// Where a store that does not know what was given out goes on: past the
+/// highest number anyone knows of, and then further by as many as may have
+/// been given out unseen.
+#[derive(Debug)]
+pub(super) struct Behind {
+    /// The next number of the newest store there is.
+    pub(super) next_alias: u32,
+    /// The highest generation in it.
+    pub(super) generation: u64,
+    pub(super) skip_aliases: u32,
+    pub(super) skip_generations: u64,
+}
+
+impl Default for Behind {
+    /// Nothing else is known, and what is missing was done a moment ago.
+    fn default() -> Self {
+        Self {
+            next_alias: 0,
+            generation: 0,
+            skip_aliases: 1_000,
+            skip_generations: PAST_ANY,
+        }
+    }
+}
 
 /// Keep a write-ahead file that SQLite will not read to its end, before it
 /// is written over.
