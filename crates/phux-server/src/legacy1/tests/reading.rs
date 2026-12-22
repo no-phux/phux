@@ -388,3 +388,24 @@ fn what_no_model_can_hold_is_named() -> Result<(), String> {
     assert!(broken.iter().all(|broken| broken.record == tab));
     Ok(())
 }
+
+/// Clients list agents by this. A terminal an agent runs in is not one: its
+/// conversation is.
+#[test]
+fn only_an_agents_conversation_converses() -> Result<(), String> {
+    let mut blocks = vec![terminal(10, WORK)];
+    let kinds = [
+        ResourceKind::AgentSession,
+        ResourceKind::AccessibilityTree,
+        ResourceKind::PixelSurface,
+        ResourceKind::Document,
+    ];
+    let children = kinds.into_iter().zip(11..);
+    blocks.extend(children.map(|(kind, n)| resource(n, WORK, kind, Some(10))));
+    blocks.push(resource(15, WORK, ResourceKind::Process, None));
+    let model = read(&org(blocks, Vec::new(), Vec::new())?)?;
+    let converse = model.blocks().filter(|block| block.facts.converses);
+    let converse: Vec<_> = converse.map(|block| block.key).collect();
+    assert_eq!(converse, [block_key(key(11))]);
+    Ok(())
+}
