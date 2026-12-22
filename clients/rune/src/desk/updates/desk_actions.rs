@@ -31,6 +31,7 @@ impl Desk {
                     }
                 }
                 Done::CopiedShown => updater.copied = false,
+                Done::Held(leads, install) => updater.held(leads, install),
                 Done::Server(result, restart_after, installed) => {
                     match (updater.server_done(result, installed), restart_after) {
                         (true, true) => self.restart(tx),

@@ -1,5 +1,7 @@
 use super::*;
 
+mod crossing;
+
 fn updater() -> Updater {
     Updater {
         automatic: true,
@@ -481,51 +483,4 @@ fn a_too_old_server_upgrades_in_place_or_installs_what_is_due() {
         ..cli("1.0")
     };
     assert!(!run(true, Some(managed)).0);
-}
-
-/// A server that moves to a protocol this app can't speak would leave the
-/// window with nothing it can open. Until the app can move too, the server
-/// stays, and the card says who waits for whom.
-#[test]
-fn a_server_only_update_across_a_major_is_held_until_the_app_can_follow() {
-    let own = updates::own_protocol();
-    let next = "99.0";
-    let mut updater = updater();
-    updater.cli = Some(cli(&own));
-    assert_eq!(
-        updater.action(),
-        Some(Action::UpdateServer { retry: false })
-    );
-    assert_eq!(updater.server_waits(), None);
-
-    updater.cli = Some(cli(next));
-    assert_eq!(updater.action(), None);
-    let waits = updater.server_waits().unwrap_or_default();
-    assert!(waits.contains("2.0.0") && waits.contains("app"), "{waits}");
-    // Not by another way in either, nor by finishing one begun elsewhere.
-    updater.upgrade_server();
-    assert_eq!(updater.work, Work::Idle);
-    assert_eq!(updater.message.as_deref(), Some(waits.as_str()));
-    updater.pending_handoff = true;
-    updater.cli.as_mut().unwrap().protocol_current = Some(next.to_owned());
-    assert_eq!(updater.action(), None);
-    updater.pending_handoff = false;
-
-    // An app update that doesn't cross goes alone.
-    updater.release = Some(release(&own));
-    assert_eq!(updater.action(), Some(Action::Download));
-    // One that does takes the server along, and only then.
-    updater.release = Some(release(next));
-    assert_eq!(updater.server_waits(), None);
-    assert_eq!(updater.action(), Some(Action::DownloadForBoth));
-    updater.staged = Some("99.0.0".to_owned());
-    assert_eq!(updater.action(), Some(Action::RestartAndUpdateServer));
-    // A phux too old to say what it would speak is not held back.
-    updater.staged = None;
-    updater.release = None;
-    updater.cli.as_mut().unwrap().protocol_target = None;
-    assert_eq!(
-        updater.action(),
-        Some(Action::UpdateServer { retry: false })
-    );
 }

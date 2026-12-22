@@ -24,6 +24,7 @@ fn install(dir: &Path, major: u16) -> std::io::Result<std::ffi::OsString> {
     let path = dir.join("phux");
     let script = format!(
         r#"#!/bin/sh
+if [ -e '{hang}' ]; then exec sleep 60; fi
 if [ "$1" = runtime-info ]; then echo '{{"protocol":{{"major":{major}}}}}'; exit; fi
 while IFS= read -r line; do
   printf '%s\n' "$line" >> '{log}'
@@ -34,6 +35,7 @@ while IFS= read -r line; do
 done
 "#,
         log = dir.join("log").display(),
+        hang = dir.join("hang").display(),
     );
     std::fs::write(&path, script)?;
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
@@ -52,6 +54,14 @@ fn refusing(socket: &Path, message: &'static str) -> std::io::Result<()> {
     Ok(())
 }
 
+fn installed(programs: Vec<std::ffi::OsString>, socket: std::path::PathBuf) -> Installed {
+    Installed {
+        programs,
+        socket,
+        successor: false,
+    }
+}
+
 /// A running tool server whose one tool reads `socket`.
 struct Session {
     input: tokio::io::DuplexStream,
@@ -63,7 +73,10 @@ impl Session {
         let (input, reader) = tokio::io::duplex(1 << 16);
         let (writer, output) = tokio::io::duplex(1 << 16);
         let socket = installed.socket.clone();
-        let dispatcher: crate::Dispatcher = Arc::new(move |_, _| {
+        let dispatcher: crate::Dispatcher = Arc::new(move |name, _| {
+            if name == "local" {
+                return Box::pin(async { Ok(json!({ "from": "this build" })) });
+            }
             let socket = socket.clone();
             Box::pin(async move {
                 let state = phux_client::state::get_state(&socket).await;
@@ -90,10 +103,14 @@ impl Session {
         Ok(serde_json::from_str(&line)?)
     }
 
-    async fn call(&mut self, id: u32) -> Tested<Value> {
+    async fn request(&mut self, id: u32, name: &str) -> Tested {
         self.ask(&json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call",
-            "params": { "name": "phux_ls", "arguments": {} } }))
-            .await?;
+            "params": { "name": name, "arguments": {} } }))
+            .await
+    }
+
+    async fn call(&mut self, id: u32) -> Tested<Value> {
+        self.request(id, "phux_ls").await?;
         self.hear().await
     }
 }
@@ -111,7 +128,7 @@ async fn an_agent_tool_from_before_the_flip_recovers() -> Tested {
     let socket = dir.path().join("phux.sock");
     refusing(&socket, NEWER)?;
     let programs = vec!["/nonexistent/phux".into(), install(dir.path(), 2)?];
-    let mut session = Session::start(Installed { programs, socket });
+    let mut session = Session::start(installed(programs, socket));
 
     let initialize = json!({ "jsonrpc": "2.0", "id": 0, "method": "initialize",
         "params": { "clientInfo": { "name": "agent" } } });
@@ -163,7 +180,7 @@ async fn with_only_an_old_phux_installed_the_tool_says_what_to_update() -> Teste
     let socket = dir.path().join("phux.sock");
     refusing(&socket, NEWER)?;
     let programs = vec![install(dir.path(), 1)?];
-    let mut session = Session::start(Installed { programs, socket });
+    let mut session = Session::start(installed(programs, socket));
     for id in [1, 2] {
         let answer = session.call(id).await?;
         let text = answer.to_string();
@@ -185,10 +202,7 @@ async fn only_its_own_newer_server_hands_the_session_over() -> Tested {
         &older,
         "incompatible protocol: client offered 1.4.0, server requires 0.9.x; no",
     )?;
-    let installed = Installed {
-        programs,
-        socket: older,
-    };
+    let installed = installed(programs, older);
     assert!(installed.take_over(NEWER, None).await.is_none());
     let gone = Installed {
         socket: dir.path().join("gone.sock"),
@@ -196,5 +210,83 @@ async fn only_its_own_newer_server_hands_the_session_over() -> Tested {
     };
     assert!(gone.take_over(NEWER, None).await.is_none());
     assert!(gone.take_over("no such pane", None).await.is_none());
+    Ok(())
+}
+
+/// Agents call tools in parallel: every call the server refused gets the same
+/// answer, not only the one that brought the new phux in.
+#[tokio::test]
+async fn every_call_refused_at_the_switch_is_told_to_call_again() -> Tested {
+    let dir = tempfile::tempdir()?;
+    let socket = dir.path().join("phux.sock");
+    refusing(&socket, NEWER)?;
+    let programs = vec![install(dir.path(), 2)?];
+    let mut session = Session::start(installed(programs, socket));
+    for id in 1..=5 {
+        session.request(id, "phux_ls").await?;
+    }
+    let mut told = std::collections::BTreeSet::new();
+    let mut changed = 0;
+    while told.len() < 5 {
+        let answer = session.hear().await?;
+        if answer["method"] == "notifications/tools/list_changed" {
+            changed += 1;
+            continue;
+        }
+        assert_eq!(error(&answer)["code"], "phux_updated", "{answer}");
+        told.insert(answer["id"].as_u64());
+    }
+    assert!(changed <= 1, "the tools changed once");
+    Ok(())
+}
+
+/// An installed phux that hangs costs the refused call its wait and no other
+/// call anything. A waiting call can still be cancelled.
+#[tokio::test]
+async fn a_hanging_phux_holds_up_no_other_call() -> Tested {
+    let dir = tempfile::tempdir()?;
+    let socket = dir.path().join("phux.sock");
+    refusing(&socket, NEWER)?;
+    let programs = vec![install(dir.path(), 2)?];
+    std::fs::write(dir.path().join("hang"), "")?;
+    let mut session = Session::start(installed(programs, socket));
+    session.request(1, "phux_ls").await?;
+    // Let the refusal come in, so the hanging phux is what is waited for.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let asked = std::time::Instant::now();
+    session.request(2, "local").await?;
+    assert_eq!(session.hear().await?["id"], 2);
+    session
+        .ask(
+            &json!({ "jsonrpc": "2.0", "method": "notifications/cancelled",
+            "params": { "requestId": 1 } }),
+        )
+        .await?;
+    let cancelled = session.hear().await?;
+    assert_eq!(cancelled["id"], 1);
+    assert!(cancelled["error"].is_object(), "{cancelled}");
+    assert!(asked.elapsed() < Duration::from_secs(5), "waited for it");
+    Ok(())
+}
+
+/// A successor the server refuses as well was started by a phux whose own
+/// tool server is old. It starts nothing: its `phux` would start it again.
+#[tokio::test]
+async fn a_successor_never_starts_another() -> Tested {
+    let dir = tempfile::tempdir()?;
+    let socket = dir.path().join("phux.sock");
+    refusing(&socket, NEWER)?;
+    let programs = vec![install(dir.path(), 2)?];
+    let mut session = Session::start(Installed {
+        successor: true,
+        ..installed(programs, socket)
+    });
+    for id in [1, 2] {
+        let text = session.call(id).await?.to_string();
+        assert!(text.contains("incomplete"), "{text}");
+        assert!(text.contains("reinstall phux"), "{text}");
+        assert!(!text.contains("call the tool again"), "{text}");
+    }
+    assert!(!dir.path().join("log").exists(), "it started a phux");
     Ok(())
 }

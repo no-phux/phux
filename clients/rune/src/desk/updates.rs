@@ -66,6 +66,8 @@ enum Done {
     Staged(Result<Release, String>),
     /// The handoff, whether to restart after it, and whether it installed.
     Server(Result<Handoff, String>, bool, bool),
+    /// Not handed over: the protocol it leads to, and whether by installing.
+    Held(String, bool),
     CopiedShown,
 }
 
@@ -255,7 +257,7 @@ impl Updater {
 
     /// The server has an update this app may start.
     pub fn phux_due(&self) -> bool {
-        self.phux_ready() && !self.locks_out(&self.next_app())
+        self.phux_ready() && !self.locks_out(&self.next_app(), !self.pending_handoff)
     }
 
     fn phux_ready(&self) -> bool {
@@ -272,14 +274,12 @@ impl Updater {
     }
 
     /// Whether the server update leads where an app of protocol `app` can't
-    /// follow. A phux that doesn't say where it leads stays in its major.
-    fn locks_out(&self, app: &str) -> bool {
+    /// follow, as far as the last check knows. A phux that doesn't say where it
+    /// leads stays in its major. Without `install` the server goes to what is
+    /// on disk.
+    fn locks_out(&self, app: &str, install: bool) -> bool {
         let leads = self.cli.as_ref().and_then(|cli| {
-            // Installed already: the hand-over goes to what is on disk.
-            let on_disk = cli
-                .protocol_current
-                .as_ref()
-                .filter(|_| self.pending_handoff);
+            let on_disk = cli.protocol_current.as_ref().filter(|_| !install);
             on_disk.or(cli.protocol_target.as_ref())
         });
         leads.is_some_and(|leads| !updates::same_protocol_line(leads, app))
@@ -288,7 +288,7 @@ impl Updater {
     /// Why the server's update is held back, when it is: this app could not
     /// open what it leads to.
     pub fn server_waits(&self) -> Option<String> {
-        let held = self.phux_ready() && self.locks_out(&self.next_app());
+        let held = self.phux_ready() && self.locks_out(&self.next_app(), !self.pending_handoff);
         held.then(|| self.waits_text())
     }
 
@@ -349,7 +349,8 @@ impl Updater {
     }
 
     fn update_server(&mut self, restart_after: bool) {
-        self.hand_off(self.managed(), !self.pending_handoff, restart_after);
+        let app = self.next_app();
+        self.hand_off(self.managed(), !self.pending_handoff, restart_after, app);
     }
 
     /// The server is too old for a feature: install the newer release when
@@ -361,16 +362,26 @@ impl Updater {
         self.asked = true;
         self.dismissed = None;
         // This happens now, so what counts is the app that is running.
-        if (due || self.pending_handoff) && self.locks_out(&updates::own_protocol()) {
+        let app = updates::own_protocol();
+        let install = due && !self.pending_handoff;
+        if self.locks_out(&app, install) {
             self.message = Some(self.waits_text());
             return;
         }
-        self.hand_off(self.target.clone(), due && !self.pending_handoff, false);
+        self.hand_off(self.target.clone(), install, false, app);
     }
 
     /// Install and hand off (`phux update`), or only hand off to the binary
-    /// already installed (`phux upgrade`).
-    fn hand_off(&mut self, target: Option<(PathBuf, PathBuf)>, install: bool, restart: bool) {
+    /// already installed (`phux upgrade`). The phux is asked first where that
+    /// leads: the last check may be from before a release, or before a package
+    /// manager replaced it, and an app of protocol `app` must be able to follow.
+    fn hand_off(
+        &mut self,
+        target: Option<(PathBuf, PathBuf)>,
+        install: bool,
+        restart: bool,
+        app: String,
+    ) {
         let Some((phux, socket)) = target.filter(|_| !self.busy()) else {
             return;
         };
@@ -378,6 +389,11 @@ impl Updater {
         self.work = Work::Server;
         self.message = None;
         self.worker(move |send| {
+            let leads = phux::leads_to(&phux, install, channel);
+            if let Some(leads) = leads.filter(|leads| !updates::same_protocol_line(leads, &app)) {
+                send(Done::Held(leads, install));
+                return;
+            }
             let result = if install {
                 phux::install(&phux, &socket, channel)
             } else {
@@ -444,6 +460,21 @@ impl Updater {
         self.message = (!failures.is_empty()).then(|| failures.join("\n"));
         if let Some(message) = &self.message {
             diag::note(diag::EVENTS, &format!("update check failed: {message}"));
+        }
+        self.sync_hold();
+    }
+
+    /// The server stays: this app could not open what it would lead to.
+    fn held(&mut self, leads: String, install: bool) {
+        self.work = Work::Idle;
+        self.message = Some(self.waits_text());
+        if let Some(cli) = &mut self.cli {
+            let known = if install {
+                &mut cli.protocol_target
+            } else {
+                &mut cli.protocol_current
+            };
+            *known = Some(leads);
         }
         self.sync_hold();
     }
