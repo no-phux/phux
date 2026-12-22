@@ -17,7 +17,8 @@ permissions:
 
 concurrency:
   group: blood-${{ github.ref }}
-  cancel-in-progress: true
+  # A compiler build is worth finishing: it fills the cache for the next push.
+  cancel-in-progress: false
 
 jobs:
   engine:

@@ -1,5 +1,4 @@
 phux-client-core engine::ghostty::replica::clear_tests::clearing_replays_partial_kitty_command_without_transmitting_it_early
-phux-client-core engine::ghostty::replica::clear_tests::clearing_replays_pending_dcs_query_with_original_rendition
 phux-client-core engine::ghostty::selection::tests::bounded_copy_preserves_active_alternate_utf8_and_byte_limits
 phux-client-core engine::ghostty::selection::tests::bounded_copy_refuses_main_screen_anchors_while_alternate_is_active
 phux-client-core engine::ghostty::selection::tests::bounded_copy_refuses_mixed_screen_endpoints_in_both_orders
@@ -24,7 +23,6 @@ phux-client-core engine::ghostty::tests::projection::native_search_and_anchors_r
 phux-client-core engine::ghostty::tests::projection::search_keeps_sparse_cells_at_soft_wraps_but_not_hard_line_padding
 phux-client-core engine::ghostty::tests::synthesized::live_bells_reach_effects_in_synthesized_and_native_replicas
 phux-client-core engine::ghostty::tests::synthesized::native_staging_capacity_reports_owned_feed_allocation
-phux-client-core multi_pane::tests::layout_snapshots
 phux-client-core session::tests::real_native_wire_kernel_path_publishes_then_imports_multiple_pages
 phux-terminal actor::effects::tests::a_full_reset_clears_progress_and_every_record
 phux-terminal actor::keep::tests::the_primary_screen_and_its_history_are_saved_and_the_alternate_never_is

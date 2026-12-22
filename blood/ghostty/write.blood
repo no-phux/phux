@@ -33,7 +33,15 @@ priv enum Step {
 
 pub fn write(t: Any, data: [u8]) needs { std.Unsafe, Heap, Call } {
     let .Some(term) = take(t) else { return }
-    if term.held.len() == 0 { give(t, move term); run(t, data); return }
+    // libghostty answers a settings query that is cancelled as one it does not know.
+    let cancelled = data.len() > 0 && (data[0] == 0x18u8 || data[0] == 0x1Au8)
+        && std.bytes.starts_with(term.tail.view_of(), std.bytes.of_str("\x1bP$$q"))
+    if term.held.len() == 0 {
+        give(t, move term)
+        if cancelled { reply(t, std.bytes.of_str("\x1bP0$$r\x1b\\")) }
+        run(t, data)
+        return
+    }
     let joined = std.mem.take(mut term.held)
     give(t, move term)
     joined.push_bytes(data)
