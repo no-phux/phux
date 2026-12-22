@@ -105,6 +105,7 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux-tui` | terminal UI, native VT driver, and the only ratatui chrome |
 | `phux-mcp` | MCP over stdio |
 | `phux-server-testkit` | server wire-test fixtures; dev-only |
+| `phux-creator-kit` | checks any creator of blocks against the contract in `phux-resource`; dev-only |
 | `phux-wire-fixtures` | client-side frame builders; wasm-safe, dev-only |
 | `phux` | the `phux` binary: argument parsing and dispatch; `agent tree|surface|page|doc|app` run `phux-producer` |
 

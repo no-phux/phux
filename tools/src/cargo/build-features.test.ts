@@ -78,12 +78,12 @@ test("the server production graph rejects client state", () => {
   ).toEqual(["server: production graph reaches client state"]);
 });
 
-test("phux-protocol rejects VT crates and optional features, and every production graph rejects phux-server-testkit", () => {
+test("phux-protocol rejects VT crates and optional features, and every production graph rejects the dev-only kits", () => {
   const clean = parseTree(CLEAN);
   expect(
     violations({
       full: new Map(parseTree(CLEAN)).set("phux-server-testkit", new Set()),
-      mcp: clean,
+      mcp: new Map(clean).set("phux-creator-kit", new Set<string>()),
       ...HOST,
       protocol: parseTree("phux-protocol v0.120.1|extra\nphux-vt v0.120.1|\n"),
     }),
@@ -91,5 +91,6 @@ test("phux-protocol rejects VT crates and optional features, and every productio
     "phux-protocol must not compile phux-vt",
     "phux-protocol must keep no optional Cargo features",
     "full: production graph reaches dev-only phux-server-testkit",
+    "mcp: production graph reaches dev-only phux-creator-kit",
   ]);
 });

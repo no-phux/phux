@@ -23,6 +23,7 @@
 - [Plugin API](./plugins.md): declare commands in `phux-plugin.toml`.
 - [Lua](./lua.md): run Rex `init.lua` configuration, plugins, and scripts.
 - [Resource kinds](./resource-kinds.md): publish your own with `phux agent doc serve`.
+- [Write a creator](./creators.md): show your own conversations and jobs as blocks. For phux 2.0; not in a release yet.
 - [Agent integrations](./agents.md#agent-setup).
 - [Calling phux from a program](./agent-quickstart.md#call-phux-from-a-program) and [Embed phux](./embedding.md).
 
