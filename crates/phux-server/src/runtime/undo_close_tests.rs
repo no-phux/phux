@@ -254,3 +254,44 @@ fn undo_past_a_close_that_is_moot(exits: bool) -> Option<(bool, usize)> {
     let shown = super::placed(&state, session);
     Some((reopened == wires[0], shown.len()))
 }
+
+/// The pane someone typed in last stops being the session's current one when
+/// it is closed, so a command that names only the session goes to one still
+/// on screen, or at least still open. Undo makes it current again.
+#[test]
+fn a_closed_pane_is_no_longer_the_current_one() {
+    assert_eq!(current_before_and_after_undo(true), Some([1, 0]));
+    assert_eq!(current_before_and_after_undo(false), Some([1, 0]));
+}
+
+/// Which of two panes the session offers once the first is closed, and once
+/// it is reopened; the second is `placed` in the layout or not.
+fn current_before_and_after_undo(placed: bool) -> Option<[usize; 2]> {
+    let mut state = ServerState::new();
+    let (id, first) = state.seed_session("main");
+    let second = state.add_pane_to_session(id)?;
+    let session = state.registry().session_key(id)?;
+    let mut tabs = Vec::new();
+    for (n, pane) in [(1, first), (2, second)] {
+        let entry = EntryRef::member([n; 16], state.registry().resource_key(pane)?);
+        tabs.push(group(n, LayoutNode::Leaf(entry)));
+    }
+    tabs.truncate(1 + usize::from(placed));
+    let revision = super::arrangement(&state, session)?.revision;
+    super::replace(&mut state, session, revision, tabs).ok()?;
+    let _ = state.registry_mut().set_recent(id, Some(first));
+    let wire = state.idspace.intern_resource(first);
+    let other = state.idspace.intern_resource(second);
+    let current = |state: &mut ServerState| {
+        let snapshot = state.build_session_snapshot(id)?;
+        let core = state.active_resource_of_session(id)?;
+        let listed = snapshot.windows.first()?.active_resource.clone()?;
+        let same = (core == first) == (listed == wire);
+        same.then_some(usize::from(listed == other))
+    };
+    let before = current(&mut state)?;
+    hold(&mut state, std::slice::from_ref(&wire), false).ok()?;
+    let closed = current(&mut state)?;
+    reopen(&mut state, &[]).ok()?;
+    (before == 0).then_some([closed, current(&mut state)?])
+}

@@ -321,7 +321,12 @@ impl ServerState {
         &self.upgrade_gate
     }
 
-    /// Closes waiting out their Undo Close grace.
+    /// Whether `resource` was closed and only waits out its undo time.
+    pub(crate) fn is_closed_away(&self, resource: phux_core::ids::ResourceId) -> bool {
+        (self.registry().resource_key(resource)).is_some_and(|key| self.held_closes.is_away(&key))
+    }
+
+    /// The closes waiting out their undo time.
     pub(crate) const fn held_closes_mut(&mut self) -> &mut crate::runtime::undo_close::Held {
         &mut self.held_closes
     }

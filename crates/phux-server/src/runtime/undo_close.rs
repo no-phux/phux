@@ -36,6 +36,8 @@ pub(crate) struct HeldClose {
     /// The session's groups before the close, to put them back from.
     before: Vec<Group>,
     end_session: bool,
+    /// The held pane that last took input, to make current again.
+    recent: Option<ResourceKey>,
     by: Closer,
 }
 
@@ -52,6 +54,13 @@ struct Closer {
 pub(crate) struct Held {
     next: u64,
     closes: Vec<HeldClose>,
+}
+
+impl Held {
+    /// Whether `key` left its layout and is waiting to close.
+    pub(crate) fn is_away(&self, key: &ResourceKey) -> bool {
+        (self.closes.iter()).any(|close| !close.end_session && close.keys.contains(key))
+    }
 }
 
 fn invalid(message: impl Into<String>) -> CommandResult {
@@ -182,6 +191,14 @@ fn placed(s: &ServerState, session: SessionKey) -> Vec<ResourceKey> {
     arrangement(s, session).map_or_else(Vec::new, |a| a.resources())
 }
 
+fn make_recent(s: &mut ServerState, session: SessionKey, pane: Option<ResourceKey>) {
+    let registry = s.registry_mut();
+    let pane = pane.and_then(|key| registry.resource_id(&key));
+    if let Some(session) = registry.session_id(&session) {
+        let _ = registry.set_recent(session, pane);
+    }
+}
+
 fn wire_of(s: &ServerState, key: &ResourceKey) -> Option<WireResourceId> {
     let id = s.registry().resource_id(key)?;
     s.idspace.resource_wire(id).cloned()
@@ -231,6 +248,12 @@ fn hold(
         }
         before
     };
+    // A command that names only the session must not reach a pane nobody sees.
+    let recent = s.org().session(&session).and_then(|r| r.recent);
+    let recent = recent.filter(|key| !end_session && keys.contains(key));
+    if recent.is_some() {
+        make_recent(s, session, None);
+    }
     let by = Closer {
         client,
         actor: s.actor_for(client),
@@ -263,6 +286,7 @@ fn hold(
         session,
         before,
         end_session,
+        recent,
         by,
     });
     Ok(Some(seq))
@@ -307,6 +331,10 @@ fn reopen(s: &mut ServerState, ids: &[WireResourceId]) -> Result<WireResourceId,
             }
         }
         let close = remaining.remove(0);
+        let unset = (s.org().session(&close.session)).is_some_and(|r| r.recent.is_none());
+        if unset && close.recent.is_some_and(|key| close.keys.contains(&key)) {
+            make_recent(s, close.session, close.recent);
+        }
         shown = shown.or_else(|| wire_of(s, close.keys.first()?));
     }
     shown.ok_or_else(|| CommandResult::error(ErrorCode::NotFound, "nothing to reopen"))
