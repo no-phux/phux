@@ -50,3 +50,7 @@ phux-vt = { workspace = true, optional = true, features = ["kitty"] }
 phux-frozen.workspace = true
 proptest.workspace = true
 insta.workspace = true
+
+[[test]]
+name = "blocks"
+path = "tests/blocks/main.rs"
