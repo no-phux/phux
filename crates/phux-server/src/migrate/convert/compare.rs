@@ -45,14 +45,17 @@ impl Work<'_> {
             if ends_with_another && block.bound_to.is_none() {
                 notes.push(Note::OnItsOwn { block: at.clone() });
             }
-            let opened = !ends_with_another && old.provenance.parent.is_some();
-            self.report.opened_from += usize::from(opened);
             // Of one that moved, no spot is left.
             let spots = names.spots(block.key);
             if spots.len() > 1 && block.detached.is_none() {
                 let others = spots[1..].iter().map(|tab| (*tab).clone()).collect();
                 notes.push(Note::OnlyFirstSpot { block: at, others });
+            } else if !spots.is_empty() && old.session == block.session && block.detached.is_some()
+            {
+                notes.push(Note::NothingToShow { block: at });
             }
+            let opened = !ends_with_another && old.provenance.parent.is_some();
+            self.report.opened_from += usize::from(opened);
         }
         for (block, from) in renumbered {
             let block = names.block(block);

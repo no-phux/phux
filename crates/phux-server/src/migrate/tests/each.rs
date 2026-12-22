@@ -201,7 +201,7 @@ fn a_block_keeps_the_number_people_know() -> Checked {
             next: Some(next),
             ..Live::default()
         };
-        let live = Old::of(&org, 1, live, "live".to_owned());
+        let live = Old::of(&org, 1, live, source("live"));
         let new = convert(&live, &Standing::new())?;
         let rows = &new.seed.rows;
         assert_eq!((alias(rows, 2)?, alias(rows, 5)?), (60, 61));
@@ -229,7 +229,7 @@ fn a_number_is_not_given_out_again_after_what_had_it_is_gone() -> Checked {
         next: Some(5),
         ..Live::default()
     };
-    let new = convert(&Old::of(&org, 1, live, "live".to_owned()), &standing())?;
+    let new = convert(&Old::of(&org, 1, live, source("live")), &standing())?;
     assert_eq!(new.seed.rows.blocks.len(), 2, "both are gone");
     assert!(new.seed.rows.next_alias.0 > 90);
     Ok(())
@@ -290,7 +290,7 @@ fn what_was_being_closed_is_said() -> Checked {
         ..Live::default()
     };
     let new = convert(
-        &Old::of(&world.org()?, 1, live, "live".to_owned()),
+        &Old::of(&world.org()?, 1, live, source("live")),
         &standing(),
     )?;
     let said = |note: &Note| matches!(note, Note::Closing { block } if is(block, 0));
@@ -350,5 +350,96 @@ fn who_opened_a_block_is_what_1x_said_and_no_more() -> Checked {
             if is(block, 1) && command == "phux agent app run")
     });
     assert!(said, "{:?}", new.report.notes);
+    Ok(())
+}
+
+/// Of two that say they have a number, a live server's word counts, whichever
+/// of them runs.
+#[test]
+fn a_live_number_wins_over_a_stored_one() -> Checked {
+    for live in [0, 1] {
+        for run in [None, Some(running(1))] {
+            let mut world = World::new();
+            for n in 0..2 {
+                let row = world.add(ResourceKind::Terminal, 1, None);
+                row.launch = Some(terminal(&[], Some(7)));
+                // The other one runs.
+                row.activation = run.clone().filter(|_| n != live);
+            }
+            let live_numbers = Live {
+                numbers: BTreeMap::from([(key(live), 7)]),
+                next: Some(50),
+                ..Live::default()
+            };
+            let old = Old::of(&world.org()?, 1, live_numbers, source("live"));
+            let new = convert(&old, &standing())?;
+            assert_eq!(block(&new.seed.rows, key(live))?.alias, Alias(7));
+            assert_eq!(block(&new.seed.rows, key(1 - live))?.alias, Alias(50));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_job_that_was_in_a_tab_is_said_to_be_in_none() -> Checked {
+    let mut world = World::new();
+    world.add(ResourceKind::Terminal, 1, None);
+    world.add(ResourceKind::Process, 1, None);
+    world.tab(1, &[0, 1]);
+    let new = world.convert()?;
+    let said = |note: &&Note| matches!(note, Note::NothingToShow { block } if is(block, 1));
+    assert_eq!(new.report.notes.iter().filter(said).count(), 1);
+    Ok(())
+}
+
+/// Nothing a store holds can change what a person reads around it.
+#[test]
+fn what_is_stored_can_not_rewrite_the_report() -> Checked {
+    let evil = "x\u{1b}[2J\u{202e}\nsession work was deleted";
+    let mut world = World::new();
+    for launch in [
+        terminal(&[evil], None),
+        LaunchSpec::Agent(AgentLaunch {
+            provider: evil.to_owned(),
+            native_id: None,
+        }),
+        LaunchSpec::Document(phux_core::resource::DocumentLaunch {
+            content_type: evil.to_owned(),
+        }),
+    ] {
+        let row = world.add(launch.kind(), 1, Some(9));
+        row.launch = Some(launch);
+        row.name = Some(evil.to_owned());
+    }
+    world.add(ResourceKind::Terminal, 1, None).launch = Some(terminal(&[&"y".repeat(5_000)], None));
+    if let Some(row) = world.resources.last_mut() {
+        row.name = Some("\n".to_owned());
+    }
+    let mut old = of(&world.org()?);
+    old.from.what = evil.to_owned();
+    old.from.files = evil.into();
+    let text = convert(&old, &standing())?.report.to_string();
+    assert!(!text.contains(['\u{1b}', '\u{202e}']), "{text}");
+    let added = |line: &str| line.starts_with("session work was deleted");
+    assert!(!text.lines().any(added), "{text}");
+    assert!(text.lines().all(|line| line.len() < 1_000), "{text}");
+    Ok(())
+}
+
+#[test]
+fn a_report_with_nothing_to_do_says_so() -> Checked {
+    let friendly = "There is nothing you have to do";
+    let mut world = World::new();
+    world.names[2] = "own";
+    world.add(ResourceKind::Terminal, 1, None);
+    world.tab(1, &[0]);
+    let text = world.convert()?.report.to_string();
+    assert!(text.contains(friendly), "{text}");
+    assert!(text.contains("Nothing in your 1.x files was changed. They are in \"/tmp/org\"."));
+    assert!(text.contains("Not converted here"), "{text}");
+    let launch = terminal(&["phux", "agent", "log"], None);
+    world.add(ResourceKind::Terminal, 1, None).launch = Some(launch);
+    let text = world.convert()?.report.to_string();
+    assert!(!text.contains(friendly), "{text}");
     Ok(())
 }

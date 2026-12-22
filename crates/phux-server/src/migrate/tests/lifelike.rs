@@ -251,8 +251,11 @@ fn desk() -> Checked<Old> {
         next: Some(41),
         closing: BTreeSet::from([top]),
     };
-    let from = "the phux server on this Mac, 22 December 2026, 19:40";
-    Ok(Old::of(&desk.org()?, 812, live, from.to_owned()))
+    let from = Source {
+        what: "the phux server on this Mac, 22 December 2026, 19:40".to_owned(),
+        files: "/Users/you/.local/state/phux/org".into(),
+    };
+    Ok(Old::of(&desk.org()?, 812, live, from))
 }
 
 #[test]

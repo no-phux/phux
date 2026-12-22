@@ -1,10 +1,13 @@
 //! What a person should know about a conversion.
 
 use std::fmt;
+use std::path::PathBuf;
 
 use phux_core::Org;
 use phux_core::block::Rows;
 use serde::Serialize;
+
+use super::names::Shown;
 
 mod note;
 
@@ -18,6 +21,8 @@ pub use note::{Note, Part};
 pub struct Report {
     /// Where the records came from.
     pub from: String,
+    /// Where the 1.x files are.
+    pub files: PathBuf,
     /// What there was.
     pub before: Counts,
     /// What there is.
@@ -109,7 +114,13 @@ impl Counts {
 impl fmt::Display for Report {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (was, is) = (self.before, self.after);
-        writeln!(f, "Converted from {}.", self.from)?;
+        writeln!(f, "Converted from {}.", Shown(&self.from))?;
+        // Whole, or nobody can go there.
+        let files = self.files.display().to_string();
+        writeln!(
+            f,
+            "Nothing in your 1.x files was changed. They are in {files:?}."
+        )?;
         writeln!(f, "Every @number below is the one it has now.\n")?;
         writeln!(f, "{:18}{:>7}{:>7}", "", "before", "now")?;
         for (what, was, is) in [
@@ -120,6 +131,13 @@ impl fmt::Display for Report {
             ("on other hosts", was.remote, is.remote),
         ] {
             writeln!(f, "{what:18}{was:>7}{is:>7}")?;
+        }
+        if !self.notes.iter().any(|note| note.part() == Part::Look) {
+            writeln!(
+                f,
+                "\nAll that was converted here came over fine. There is nothing you have to do \
+                 about it."
+            )?;
         }
         for (part, title) in Part::ALL {
             let mut notes = self.notes.iter().filter(|note| note.part() == part);

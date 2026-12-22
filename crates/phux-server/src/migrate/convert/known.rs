@@ -7,7 +7,7 @@ use super::*;
 /// number that was given out, also to what is gone. Returns those that could
 /// not keep theirs.
 pub(super) fn number(old: &Old, rows: &mut Rows) -> Vec<(BlockKey, u32)> {
-    let mut wanted: BTreeMap<u32, Vec<(bool, BlockKey)>> = BTreeMap::new();
+    let mut wanted = BTreeMap::<u32, Vec<_>>::new();
     let mut seen = Vec::new();
     for block in &rows.blocks {
         let row = old
@@ -23,9 +23,10 @@ pub(super) fn number(old: &Old, rows: &mut Rows) -> Vec<(BlockKey, u32)> {
         seen.extend(stored);
         seen.extend(launch.and_then(|launch| launch.parent));
         if let Some(number) = live.or(stored) {
-            // Of two with one number, the one that runs keeps it.
-            let over = !may_run(block);
-            wanted.entry(number).or_default().push((over, block.key));
+            // Of two with one number, the one a live server says has it keeps
+            // it, then the one that runs.
+            let rank = (live.is_none(), !may_run(block));
+            wanted.entry(number).or_default().push((rank, block.key));
         }
     }
     let mut given = BTreeMap::new();
