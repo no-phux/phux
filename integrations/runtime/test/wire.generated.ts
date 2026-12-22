@@ -33,6 +33,7 @@ export type AskedDocument = {
   readonly resource_id?: string;
   readonly schema_version: 1;
   readonly suggestions: readonly string[];
+  readonly surface?: string | null;
   readonly terminal: string;
 };
 
