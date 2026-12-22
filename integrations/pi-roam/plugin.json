@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "phux.mail",
+	"version": "0.1.0",
+	"title": "phux mail",
+	"description": "Gives the sessions you choose a phux address, so agents in phux and in Pi can message each other. Off everywhere until you add one.",
+	"icon": "forum",
+	"requires": ["pi.harness", "pi.sessions"]
+}

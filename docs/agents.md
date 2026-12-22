@@ -84,6 +84,9 @@ shows the fleet, questions, held actions and sessions in that app. From a
 phux checkout, `sh integrations/opencode-rune/scripts/install.sh` installs
 it into `plugins/phux`.
 
+[phux mail for Pi Roam](../integrations/pi-roam/README.md) gives the Pi Roam
+sessions you choose a phux address, for mail between them and your phux agents.
+
 ### Launch from any terminal
 
 A shim makes a plain `claude`, `codex`, `opencode` or `pi` command start
