@@ -5,6 +5,7 @@ use super::{
     OperationId, Out, RecordRef, Refusal, ResourceKey, Revision, RevisionPin, SessionKey,
     SourcePin, Tx, Undo, arrangement_replace, resources::locked_refusal, set_intake,
 };
+use crate::arrangement::EntryRef;
 
 // ---- membership ------------------------------------------------------------
 
@@ -50,7 +51,7 @@ pub(super) fn place_created_resource(
     resource: ResourceKey,
     placement: &CreatePlacement,
 ) -> Result<(ArrangementKey, [u8; 16]), Refusal> {
-    use crate::arrangement::{EntryRef, Group, LayoutNode};
+    use crate::arrangement::LayoutNode;
     let key = tx
         .session(session)
         .and_then(|s| s.arrangement)
@@ -89,24 +90,27 @@ pub(super) fn place_created_resource(
     Ok((key, entry.entry))
 }
 
+/// Split the slot that holds the `anchor` entry, in front or behind another,
+/// and put `entry` in the new half.
 pub(super) fn split_created_entry(
     groups: &mut [Group],
     anchor: [u8; 16],
     target: ResourceKey,
-    entry: crate::arrangement::EntryRef,
+    entry: EntryRef,
     dir: crate::arrangement::SplitDir,
     ratio: f32,
 ) -> Result<(), Refusal> {
-    let group = groups
+    let (group, slot) = groups
         .iter_mut()
-        .find(|group| group.tree.leaves().iter().any(|leaf| leaf.entry == anchor))
+        .find_map(|group| {
+            let holds = |leaf: &&&EntryRef| leaf.slot_entries().any(|e| e.entry == anchor);
+            let slot = group.tree.leaves().iter().find(holds).copied().cloned()?;
+            Some((group, slot))
+        })
         .ok_or(Refusal::NotFound)?;
-    let anchor = group
-        .tree
-        .leaves()
-        .into_iter()
-        .find(|leaf| leaf.entry == anchor)
-        .cloned()
+    let anchor = slot
+        .slot_entries()
+        .find(|entry| entry.entry == anchor)
         .ok_or(Refusal::NotFound)?;
     if anchor.resource() != Some(target) {
         return Err(Refusal::invalid(
@@ -116,7 +120,7 @@ pub(super) fn split_created_entry(
     }
     group
         .tree
-        .split(&anchor, entry, dir, ratio)
+        .split(&slot, entry, dir, ratio)
         .map_err(|error| Refusal::invalid("placement", error.to_string()))
 }
 

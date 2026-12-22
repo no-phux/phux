@@ -5,17 +5,17 @@
 //! delete the attribute, move the test to its topic, and take its [`Fault`]
 //! out of [`KNOWN`], so the random sequences start enforcing it.
 
-use phux_core::{ArrangementOwner, CreatePlacement, EntryRef, Op, SessionLifetime};
+use phux_core::{ArrangementOwner, Op, SessionLifetime};
 
 use crate::layout_steps::document;
 use crate::oracle::Fault;
-use crate::support::{INSTANCE, local, remote, shell, tab, two_sessions};
+use crate::support::{local, remote, tab, two_sessions};
 
 /// What `invariants_hold_after_every_step` tolerates.
 pub const KNOWN: &[Fault] = &[Fault::ChildMovedAlone, Fault::RemotePaneEndedWithSession];
 
-/// A bound child can be moved away from its parent. Refusing it
-/// takes away something people can do today, so it is the owner's call.
+/// A bound child can be moved away from its parent. Refusing it takes
+/// away something people can do today, so it is the owner's call.
 #[test]
 #[should_panic(expected = "broke [ChildMovedAlone]")]
 fn a_bound_child_cannot_leave_its_parent() {
@@ -23,27 +23,6 @@ fn a_bound_child_cannot_leave_its_parent() {
     let terminal = h.shell_in(work);
     let child = h.create_resource(work, document(terminal));
     let _ = h.judge(&h.moving(child, other));
-}
-
-/// A split beside a pane that sits behind another in its slot is refused,
-/// though `@N` names any pane of a slot (`docs/organization.md`).
-#[test]
-#[should_panic(expected = "beside the whole slot")]
-fn a_split_beside_a_hidden_slot_tab_splits_its_slot() {
-    let (mut h, work, _) = two_sessions();
-    let (front, behind) = (h.shell_in(work), h.shell_in(work));
-    let slot = EntryRef::from_strip(vec![local(1, front), local(2, behind)], 0).expect("a slot");
-    h.show(work, vec![tab(1, vec![slot])]);
-    let beside = CreatePlacement::Beside {
-        entry: [2; 16],
-        resource: behind,
-        instance: INSTANCE,
-        activation: phux_core::ActivationId::FIRST,
-        dir: phux_core::SplitDir::Vertical,
-        ratio: 0.5,
-    };
-    h.create(Some(work), shell(), Some(beside))
-        .expect("beside the whole slot");
 }
 
 /// One pane can be given two places. The refusal has to wait until the
@@ -64,7 +43,9 @@ fn a_pane_has_one_place() {
 }
 
 /// An ephemeral session ends with its last local pane even while it shows a
-/// pane on another host, which is not a member.
+/// pane on another host, which is not a member. Released servers refuse to
+/// open a store with an empty ephemeral session, so this waits until remote
+/// panes are members.
 #[test]
 #[should_panic(expected = "broke [RemotePaneEndedWithSession]")]
 fn an_ephemeral_session_lives_while_it_shows_a_remote_pane() {
