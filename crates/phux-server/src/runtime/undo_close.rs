@@ -36,6 +36,9 @@ pub(crate) struct HeldClose {
     /// The session's groups before the close, to put them back from.
     before: Vec<Group>,
     end_session: bool,
+    /// Who asked for this close of a pane or tab, when closing its session
+    /// later made it end that too. Undoing the session close brings it back.
+    pane_close_by: Option<Closer>,
     /// The held pane that last took input, to make current again.
     recent: Option<ResourceKey>,
     by: Closer,
@@ -59,7 +62,19 @@ pub(crate) struct Held {
 impl Held {
     /// Whether `key` left its layout and is waiting to close.
     pub(crate) fn is_away(&self, key: &ResourceKey) -> bool {
-        (self.closes.iter()).any(|close| !close.end_session && close.keys.contains(key))
+        let left_layout = |close: &HeldClose| !close.end_session || close.pane_close_by.is_some();
+        (self.closes.iter()).any(|close| left_layout(close) && close.keys.contains(key))
+    }
+
+    /// The close of `session` is undone: closes of its panes from before end
+    /// only those panes again.
+    fn session_stays(&mut self, session: SessionKey) {
+        for close in self.closes.iter_mut().filter(|c| c.session == session) {
+            if let Some(by) = close.pane_close_by.take() {
+                close.by = by;
+                close.end_session = false;
+            }
+        }
     }
 }
 
@@ -264,7 +279,10 @@ fn hold(
     if end_session {
         for existing in &mut held.closes {
             if existing.session == session && existing.keys.iter().any(|k| keys.contains(k)) {
-                existing.end_session = true;
+                if !existing.end_session {
+                    existing.end_session = true;
+                    existing.pane_close_by = Some(existing.by.clone());
+                }
                 existing.by = by.clone();
             }
         }
@@ -286,6 +304,7 @@ fn hold(
         session,
         before,
         end_session,
+        pane_close_by: None,
         recent,
         by,
     });
@@ -308,6 +327,9 @@ fn reopen(s: &mut ServerState, ids: &[WireResourceId]) -> Result<WireResourceId,
             .partition(|c| c.keys.iter().any(|key| wanted.contains(key)));
         *closes = kept;
         picked = hit;
+    }
+    for close in picked.iter().filter(|close| close.end_session) {
+        s.held_closes_mut().session_stays(close.session);
     }
     let mut shown = None;
     // Newest first, so each puts back the layout the next one saw.
