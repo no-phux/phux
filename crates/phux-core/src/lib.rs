@@ -14,6 +14,7 @@ pub mod activation;
 pub mod actor;
 pub mod apply;
 pub mod arrangement;
+pub mod block;
 pub mod command;
 pub mod host_list;
 pub mod ids;

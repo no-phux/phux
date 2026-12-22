@@ -252,6 +252,16 @@ key16!(
     WorkspaceKey
 );
 key16!(
+    /// Names a [`crate::block::Block`] forever, on every host that knows it.
+    /// The same bytes as the 1.x [`ResourceKey`] it was converted from.
+    BlockKey
+);
+key16!(
+    /// Names a [`crate::block::Tab`] forever. The same bytes as the 1.x
+    /// [`crate::Group::id`] it was converted from.
+    TabKey
+);
+key16!(
     /// Caller-generated identity of one command, used for retry
     /// deduplication and organization receipts.
     OperationId
@@ -308,6 +318,14 @@ counter!(
     /// One execution of a resource, numbered from [`ActivationId::FIRST`]
     /// per resource.
     ActivationId
+);
+counter!(
+    /// One run of a block, numbered from [`RunId::FIRST`] per block.
+    RunId
+);
+counter!(
+    /// Rises each time a creator registers with the server.
+    CreatorGeneration
 );
 counter!(
     /// Bumps on every input-lease change of a resource.

@@ -1,0 +1,406 @@
+//! [`Model`]: one host's records, and where each block is.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use thiserror::Error;
+
+use super::check::{Broken, Record, Rule};
+use super::ids::{Alias, BlockRef, HostKey};
+use super::layout::{LayoutNode, Side, Stack};
+use super::names::{CreatorName, ExternalId};
+use super::neighbors;
+use super::open::{Extra, Open};
+use super::record::{Block, Place, Why};
+use super::run::{CloseTarget, Owed, PendingClose};
+use super::session::{Session, Tab};
+use crate::activation::{SessionLifetime, Stamp};
+use crate::keys::{BlockKey, OperationId, Revision, SessionKey, TabKey};
+use crate::session::Attrs;
+
+/// Everything stored about one host's blocks, in no particular order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rows {
+    /// This host.
+    pub host: HostKey,
+    /// The session work with no other home goes to.
+    pub intake: SessionKey,
+    /// The next number a block gets. Every alias in use is lower.
+    pub next_alias: Alias,
+    /// Its sessions.
+    pub sessions: Vec<Session>,
+    /// Their tabs.
+    pub tabs: Vec<Tab>,
+    /// Their blocks.
+    pub blocks: Vec<Block>,
+    /// Closes that can still be undone.
+    pub closes: Vec<PendingClose>,
+    /// Closes other hosts have not confirmed.
+    pub owed: Vec<Owed>,
+    /// Every creator's own id ever used here, those of closed blocks
+    /// included.
+    pub externals: Vec<External>,
+}
+
+/// The block a creator's own id names, forever. It outlives the block, so
+/// announcing something a person closed does not bring it back.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct External {
+    /// The creator.
+    pub creator: CreatorName,
+    /// Its id.
+    pub id: ExternalId,
+    /// The block, which may be gone.
+    pub block: BlockKey,
+}
+
+/// Why a block has no spot to look around from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum NoPosition {
+    /// No such block.
+    #[error("unknown block {0}")]
+    Unknown(BlockKey),
+    /// It is in no tab, and neither is anything it is shown with or runs in.
+    #[error("block {0} has no place")]
+    NoPlace(BlockKey),
+    /// It is closing, so clients no longer draw it.
+    #[error("block {0} is closing")]
+    Closing(BlockKey),
+}
+
+/// One host's records, checked. Pure data: no clock, no I/O.
+///
+/// Where a block is comes only from here ([`Self::place`]), and which blocks
+/// a tab holds only from [`Tab::blocks`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Model {
+    pub(super) host: HostKey,
+    pub(super) intake: SessionKey,
+    pub(super) next_alias: Alias,
+    pub(super) sessions: BTreeMap<SessionKey, Session>,
+    pub(super) tabs: BTreeMap<TabKey, Tab>,
+    pub(super) blocks: BTreeMap<BlockKey, Block>,
+    pub(super) closes: BTreeMap<OperationId, PendingClose>,
+    pub(super) owed: BTreeMap<(HostKey, BlockKey), Owed>,
+    pub(super) externals: BTreeMap<(CreatorName, ExternalId), BlockKey>,
+}
+
+impl Model {
+    /// A new host: an empty intake session and nothing else.
+    #[must_use]
+    pub fn new(host: HostKey, intake: SessionKey, now: Stamp) -> Self {
+        let session = Session {
+            key: intake,
+            name: crate::org::INTAKE_NAME.to_owned(),
+            lifetime: SessionLifetime::Persistent,
+            intake: false,
+            tabs: Vec::new(),
+            view: 0,
+            attrs: Attrs::default().into(),
+            created: now,
+            needs: BTreeSet::new(),
+            revision: Revision::FIRST,
+            extra: Extra::new(),
+        };
+        Self {
+            host,
+            intake,
+            next_alias: Alias(1),
+            sessions: BTreeMap::from([(intake, session)]),
+            tabs: BTreeMap::new(),
+            blocks: BTreeMap::new(),
+            closes: BTreeMap::new(),
+            owed: BTreeMap::new(),
+            externals: BTreeMap::new(),
+        }
+    }
+
+    /// The model `rows` describe, checked by the same rules as a change to
+    /// it ([`Self::check`]).
+    ///
+    /// # Errors
+    ///
+    /// Every broken record, never only the first: the caller repairs each or
+    /// sets it aside, and ignores none.
+    pub fn load(rows: Rows) -> Result<Self, Vec<Broken>> {
+        let mut twice = Twice::default();
+        let model = Self {
+            host: rows.host,
+            intake: rows.intake,
+            next_alias: rows.next_alias,
+            sessions: twice.index(rows.sessions, |s| s.key, Record::Session),
+            tabs: twice.index(rows.tabs, |t| t.key, Record::Tab),
+            blocks: twice.index(rows.blocks, |b| b.key, Record::Block),
+            closes: twice.index(rows.closes, |c| c.close, Record::Close),
+            owed: twice.index(
+                rows.owed,
+                |o| (o.host, o.block),
+                |(host, block)| Record::Owed { host, block },
+            ),
+            externals: twice
+                .index(
+                    rows.externals,
+                    |e| (e.creator.clone(), e.id.clone()),
+                    |(creator, id)| Record::External { creator, id },
+                )
+                .into_iter()
+                .map(|(name, external)| (name, external.block))
+                .collect(),
+        };
+        let mut broken = twice.broken;
+        broken.extend(model.check());
+        if broken.is_empty() {
+            Ok(model)
+        } else {
+            Err(broken)
+        }
+    }
+
+    /// Everything here, for a store to write.
+    #[must_use]
+    pub fn into_rows(self) -> Rows {
+        Rows {
+            host: self.host,
+            intake: self.intake,
+            next_alias: self.next_alias,
+            sessions: self.sessions.into_values().collect(),
+            tabs: self.tabs.into_values().collect(),
+            blocks: self.blocks.into_values().collect(),
+            closes: self.closes.into_values().collect(),
+            owed: self.owed.into_values().collect(),
+            externals: self
+                .externals
+                .into_iter()
+                .map(|((creator, id), block)| External { creator, id, block })
+                .collect(),
+        }
+    }
+
+    /// This host.
+    #[must_use]
+    pub const fn host(&self) -> HostKey {
+        self.host
+    }
+
+    /// The persistent session work with no other home goes to. It can't be
+    /// closed.
+    #[must_use]
+    pub const fn intake(&self) -> SessionKey {
+        self.intake
+    }
+
+    /// The next number a block gets.
+    #[must_use]
+    pub const fn next_alias(&self) -> Alias {
+        self.next_alias
+    }
+
+    /// One session.
+    #[must_use]
+    pub fn session(&self, key: SessionKey) -> Option<&Session> {
+        self.sessions.get(&key)
+    }
+
+    /// Every session, by key.
+    pub fn sessions(&self) -> impl Iterator<Item = &Session> {
+        self.sessions.values()
+    }
+
+    /// One tab.
+    #[must_use]
+    pub fn tab(&self, key: TabKey) -> Option<&Tab> {
+        self.tabs.get(&key)
+    }
+
+    /// Every tab, by key. A session's own order is [`Session::tabs`].
+    pub fn tabs(&self) -> impl Iterator<Item = &Tab> {
+        self.tabs.values()
+    }
+
+    /// One block.
+    #[must_use]
+    pub fn block(&self, key: BlockKey) -> Option<&Block> {
+        self.blocks.get(&key)
+    }
+
+    /// Every block, by key.
+    pub fn blocks(&self) -> impl Iterator<Item = &Block> {
+        self.blocks.values()
+    }
+
+    /// Every block of a session, in a tab or not.
+    pub fn blocks_of(&self, session: SessionKey) -> impl Iterator<Item = &Block> {
+        self.blocks().filter(move |block| block.session == session)
+    }
+
+    /// Every close that can still be undone.
+    pub fn closes(&self) -> impl Iterator<Item = &PendingClose> {
+        self.closes.values()
+    }
+
+    /// Every close another host has not confirmed.
+    pub fn owed(&self) -> impl Iterator<Item = &Owed> {
+        self.owed.values()
+    }
+
+    /// The block a creator's own id names. It may be gone: a person closed
+    /// it here.
+    #[must_use]
+    pub fn external(&self, creator: &CreatorName, id: &ExternalId) -> Option<BlockKey> {
+        self.externals.get(&(creator.clone(), id.clone())).copied()
+    }
+
+    /// The tab that holds a block, in front of its stack or not.
+    #[must_use]
+    pub fn tab_of(&self, key: BlockKey) -> Option<&Tab> {
+        self.tabs().find(|tab| tab.layout.holds(key))
+    }
+
+    /// Where a block is.
+    #[must_use]
+    pub fn place(&self, key: BlockKey) -> Option<Place> {
+        if let Some(detached) = &self.block(key)?.detached {
+            return Some(Place::Detached(detached.known.clone()));
+        }
+        self.tab_of(key).map(|tab| Place::Tab(tab.key))
+    }
+
+    /// `key` and every block that lives and dies with it, `key` first.
+    ///
+    /// Only [`Block::bound_to`] counts. Who started a block, who it acts for
+    /// and what it runs in never tie it to another's life.
+    #[must_use]
+    pub fn with_bound(&self, key: BlockKey) -> Vec<BlockKey> {
+        let mut all = vec![key];
+        let mut at = 0;
+        while let Some(parent) = all.get(at).copied() {
+            let children = self.blocks().filter(|b| b.bound_to == Some(parent));
+            let new: Vec<_> = children
+                .map(|b| b.key)
+                .filter(|b| !all.contains(b))
+                .collect();
+            all.extend(new);
+            at += 1;
+        }
+        all
+    }
+
+    /// Whether a pending close covers a block: its own, its tab's or its
+    /// session's, or one that covers a block it is bound to.
+    #[must_use]
+    pub fn is_closing(&self, key: BlockKey) -> bool {
+        self.closes().any(|close| self.covers(close.target, key))
+    }
+
+    /// Whether closing `target` closes `key`.
+    fn covers(&self, target: CloseTarget, key: BlockKey) -> bool {
+        self.chain(key, |block| block.bound_to)
+            .any(|block| match target {
+                CloseTarget::Block(target) => block.key == target,
+                CloseTarget::Session(target) => block.session == target,
+                CloseTarget::Tab(target) => self
+                    .tab(target)
+                    .is_some_and(|tab| tab.layout.holds(block.key)),
+            })
+    }
+
+    /// A tab as clients draw it: closing blocks collapsed, their spots kept
+    /// in the stored layout for an undo. `None` for an unknown tab or when
+    /// everything in it is closing.
+    #[must_use]
+    pub fn drawn(&self, tab: TabKey) -> Option<LayoutNode<Stack>> {
+        self.tab(tab)?
+            .layout
+            .retain(|block| !self.is_closing(block))
+    }
+
+    /// The tab and block whose spot stands for `key`: its own, else that of
+    /// the block it is shown with, else of the one it runs in.
+    #[must_use]
+    pub fn position(&self, key: BlockKey) -> Option<(TabKey, BlockKey)> {
+        let mut seen = BTreeSet::new();
+        let mut next = vec![key];
+        while let Some(key) = next.pop() {
+            if !seen.insert(key) {
+                continue;
+            }
+            if let Some(tab) = self.tab_of(key) {
+                return Some((tab.key, key));
+            }
+            let Some(block) = self.block(key) else {
+                continue;
+            };
+            next.extend(block.runs_in.and_then(|other| self.here(other)));
+            next.extend(shown_with(block));
+        }
+        None
+    }
+
+    /// Every stack touching one side of where `key` is, in reading order.
+    /// Closing blocks are ignored. More than one block in the answer means
+    /// the direction names no single one.
+    ///
+    /// # Errors
+    ///
+    /// [`NoPosition`] when `key` has nowhere to look from.
+    pub fn neighbors(&self, key: BlockKey, side: Side) -> Result<Vec<Stack>, NoPosition> {
+        if self.block(key).is_none() {
+            return Err(NoPosition::Unknown(key));
+        }
+        let (tab, stands_for) = self.position(key).ok_or(NoPosition::NoPlace(key))?;
+        let drawn = self.drawn(tab).ok_or(NoPosition::Closing(stands_for))?;
+        let found = neighbors(&drawn, stands_for, side).ok_or(NoPosition::Closing(stands_for))?;
+        Ok(found.into_iter().cloned().collect())
+    }
+
+    /// The key of a reference to a block of this host.
+    pub(super) fn here(&self, block: BlockRef) -> Option<BlockKey> {
+        (block.host == self.host).then_some(block.block)
+    }
+
+    /// The block `key` names, the one `next` leads to from there, and so on.
+    /// Ends at a missing block or before the first repeat.
+    pub(super) fn chain<'a>(
+        &'a self,
+        key: BlockKey,
+        next: impl Fn(&Block) -> Option<BlockKey> + 'a,
+    ) -> impl Iterator<Item = &'a Block> {
+        let mut seen = BTreeSet::new();
+        std::iter::successors(self.block(key), move |block| self.block(next(block)?))
+            .take_while(move |block| seen.insert(block.key))
+    }
+}
+
+/// The block whose spot a detached one is drawn in.
+fn shown_with(block: &Block) -> Option<BlockKey> {
+    match block.detached.as_ref()?.why {
+        Open::Known(Why::ShownWith { block }) => Some(block),
+        _ => None,
+    }
+}
+
+/// Rows indexed by key, and those that share one.
+#[derive(Default)]
+struct Twice {
+    broken: Vec<Broken>,
+}
+
+impl Twice {
+    fn index<K: Ord + Clone, V>(
+        &mut self,
+        rows: Vec<V>,
+        key: impl Fn(&V) -> K,
+        record: impl Fn(K) -> Record,
+    ) -> BTreeMap<K, V> {
+        let mut index = BTreeMap::new();
+        for row in rows {
+            let key = key(&row);
+            if index.insert(key.clone(), row).is_some() {
+                self.broken.push(Broken {
+                    record: record(key),
+                    rule: Rule::StoredTwice,
+                });
+            }
+        }
+        index
+    }
+}
