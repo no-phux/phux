@@ -95,6 +95,16 @@ fn terminal_drag(d: &mut Desk, terminal: &ResourceId, drag: &rune::Drag, tx: &mu
     if drag.phase == Phase::Down {
         tx.blur();
     }
+    // A click, not a drag, closes a pane whose program exited.
+    let still = (drag.x - drag.start_x).abs() + (drag.y - drag.start_y).abs() < 4.0;
+    if drag.phase == Phase::Up
+        && !drag.cancelled()
+        && still
+        && tx.button() == PointerButton::Primary
+        && d.close_exited(terminal)
+    {
+        return;
+    }
     // Drag points include the padding; the grid starts inside it.
     let pad = terminal_padding(d);
     let y = drag.y - pad + d.glide_points(terminal);

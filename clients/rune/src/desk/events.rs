@@ -63,6 +63,9 @@ impl Desk {
             for pane in &topology.panes {
                 self.activities.marked(&pane.terminal_id, pane.unseen);
             }
+            let first = self.connection.topology.is_none();
+            let listed = topology.panes.iter().map(|pane| &pane.terminal_id);
+            self.connection.resources.lifetimes.listed(listed, first);
             self.connection.topology = Some(topology);
             self.hide_held_sessions();
             changed = true;
@@ -294,6 +297,7 @@ impl Desk {
                 exit_status,
                 ..
             } => {
+                self.connection.resources.lifetimes.exited(&terminal_id);
                 self.popup_ended(client, &terminal_id)
                     | self.producer_ended(&terminal_id, exit_status)
             }
