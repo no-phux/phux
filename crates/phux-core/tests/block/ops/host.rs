@@ -1,7 +1,7 @@
 //! A host that applies and commits requests, and holds every one to what
 //! must be true of any.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use phux_core::block::{
     Alias, Applied, BlockKey, BlockRef, Caller, CloseTarget, Command, CreatorGeneration, Effect,
@@ -32,12 +32,14 @@ pub const OUTSIDE_FACTS: Facts = Facts {
 
 pub struct Host {
     pub model: Model,
-    pub creators: BTreeMap<phux_core::block::CreatorName, CreatorGeneration>,
+    pub creators: BTreeMap<phux_core::block::CreatorName, BTreeSet<CreatorGeneration>>,
     pub now: u64,
     pub server: InstanceId,
     /// What the caller's grant refuses.
     pub forbidden: Vec<(Verb, Record)>,
     pub facts: Facts,
+    /// The caller speaks 1.x.
+    pub line1: bool,
     keys: SequentialKeys,
     operations: u128,
 }
@@ -75,6 +77,7 @@ pub fn new_block(creator: &str) -> NewBlock {
             creator: creator.parse().unwrap(),
             flavor: "plain".parse().unwrap(),
             from: None,
+            base: None,
         },
         name: None,
         options_digest: [7; 32],
@@ -144,7 +147,8 @@ pub const fn stack_of(blocks: Vec<NewBlock>, front: u16) -> phux_core::block::La
 
 impl Host {
     pub fn new() -> Self {
-        let creators = [LOCAL, OUTSIDE].map(|name| (name.parse().unwrap(), CreatorGeneration(3)));
+        let creators =
+            [LOCAL, OUTSIDE].map(|name| (name.parse().unwrap(), [CreatorGeneration(3)].into()));
         Self {
             model: Model::new(HOST, INTAKE, Stamp(1)),
             creators: creators.into(),
@@ -152,6 +156,7 @@ impl Host {
             server: SERVER,
             forbidden: Vec::new(),
             facts: FACTS,
+            line1: false,
             keys: SequentialKeys::new(*b"blockkey"),
             operations: 0,
         }
@@ -205,6 +210,7 @@ impl Host {
             server: self.server,
             creators: &self.creators,
             filled: &filled,
+            line1: self.line1,
             may: &|verb, record| !self.forbidden.contains(&(verb, record.clone())),
         };
         let now = Stamp(self.now);
@@ -266,7 +272,10 @@ impl Host {
 
     /// An agent an outside creator announced, bound to nothing.
     pub fn announce(&mut self, new: NewBlock, at: PlaceAt) -> BlockKey {
-        let caller = creator(OUTSIDE, self.creators[&OUTSIDE.parse().unwrap()].0);
+        let caller = creator(
+            OUTSIDE,
+            self.creators[&OUTSIDE.parse().unwrap()].last().unwrap().0,
+        );
         let facts = std::mem::replace(&mut self.facts, OUTSIDE_FACTS);
         let made = self.try_as(&caller, open(new, at)).unwrap();
         self.facts = facts;
@@ -308,6 +317,12 @@ impl Host {
             on: Some(FAR),
         });
         key
+    }
+
+    /// `generation` is the only live registration of `name`.
+    pub fn register(&mut self, name: &str, generation: u64) {
+        let live = [CreatorGeneration(generation)].into();
+        self.creators.insert(name.parse().unwrap(), live);
     }
 
     pub fn expire(&mut self, close: OperationId) -> Applied {

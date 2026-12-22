@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 
 use phux_core::block::{
     ActsFor, Alias, Attribution, Axis, Block, BlockKey, BlockRef, Detached, EndsWith, Evidence,
-    Extra, Facts, FlavorRef, Home, HostKey, LayoutNode, Model, OnEnd, Open, Party, Reach, Rows,
-    Session, Share, Stack, Tab, TabKey, Why,
+    Extra, Facts, FlavorRef, Home, HostKey, Kept, LayoutNode, Model, OnEnd, Open, Party, Reach,
+    Rows, Session, Share, Stack, Tab, TabKey, Why,
 };
 use phux_core::{Attrs, PrincipalId, Revision, SessionKey, SessionLifetime, Stamp};
 use proptest::prelude::*;
@@ -81,6 +81,7 @@ pub fn block(n: u8) -> Block {
             creator: "acme.board".parse().unwrap(),
             flavor: "wide".parse().unwrap(),
             from: None,
+            base: None,
         }
         .into(),
         name: None,
@@ -93,6 +94,7 @@ pub fn block(n: u8) -> Block {
         )
         .into(),
         acts_for: ActsFor::Unknown.into(),
+        chosen: Kept::default(),
         reach: Reach::Granted,
         created: Stamp(1),
         on_end: OnEnd::Remove,

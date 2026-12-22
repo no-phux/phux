@@ -187,6 +187,17 @@ impl<L> LayoutNode<L> {
         out
     }
 
+    /// Edit every leaf in place, in the order of [`Self::leaves`].
+    pub(super) fn each_leaf(&mut self, edit: &mut impl FnMut(&mut L)) {
+        match self {
+            Self::Leaf(leaf) => edit(leaf),
+            Self::Split(split) => {
+                split.first.each_leaf(edit);
+                split.second.each_leaf(edit);
+            }
+        }
+    }
+
     /// Levels in the tree, counting the leaf: a lone leaf has one.
     #[must_use]
     pub fn depth(&self) -> usize {

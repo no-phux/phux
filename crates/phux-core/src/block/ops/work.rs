@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use super::answer::{Effect, Gone, Refusal, Reply};
+use super::answer::{Delta, Effect, Gone, Refusal, Reply};
 use super::{Caller, Command, Given};
 use crate::activation::Stamp;
 use crate::actor::Verb;
@@ -12,6 +12,7 @@ use crate::block::ids::{BlockRef, HostKey};
 use crate::block::layout::LayoutNode;
 use crate::block::layout::Stack;
 use crate::block::model::Model;
+use crate::block::open::Kept;
 use crate::block::record::{Block, Detached, Home, unknown_needs};
 use crate::block::request::{Filled, Op};
 use crate::block::rule::Record;
@@ -38,7 +39,9 @@ pub(super) struct Work<'a> {
     /// Why each removed block went.
     pub(super) gone: BTreeMap<BlockKey, Gone>,
     /// Runs another run replaced.
-    pub(super) past: Vec<(BlockKey, Run)>,
+    pub(super) past: Vec<(BlockKey, Kept<Run>)>,
+    /// Writes to what a store keeps beside a block.
+    pub(super) beside: Vec<Delta>,
     /// Closes that landed.
     pub(super) landed: Vec<OperationId>,
 }
@@ -65,6 +68,7 @@ impl<'a> Work<'a> {
             reply: Reply::default(),
             gone: BTreeMap::new(),
             past: Vec::new(),
+            beside: Vec::new(),
             landed: Vec::new(),
         }
     }
@@ -76,7 +80,8 @@ impl<'a> Work<'a> {
             | Op::SessionRename { .. }
             | Op::SessionSetLifetime { .. }
             | Op::SessionSetProject { .. }
-            | Op::SessionAccept { .. } => self.session_op(op),
+            | Op::SessionAccept { .. }
+            | Op::SessionArrange { .. } => self.session_op(op),
             Op::TabOpen { .. }
             | Op::TabRename { .. }
             | Op::TabLock { .. }
@@ -100,7 +105,9 @@ impl<'a> Work<'a> {
             | Op::RunStarted { .. }
             | Op::RunResumed { .. }
             | Op::RunEnded { .. }
-            | Op::RunLost { .. } => self.run_op(op),
+            | Op::RunLost { .. }
+            | Op::RunSaved { .. }
+            | Op::Withdraw { .. } => self.run_op(op),
             Op::Undo { original } => self.undo(*original),
         }
     }
@@ -109,10 +116,21 @@ impl<'a> Work<'a> {
 
     /// Refuse unless the caller's grant allows this.
     pub(super) fn may(&self, verb: Verb, on: Record) -> Result<(), Refusal> {
+        self.may_as(verb, on, None)
+    }
+
+    /// [`Self::may`] for a record that is involved because it is bound to
+    /// `bound_to`.
+    pub(super) fn may_as(
+        &self,
+        verb: Verb,
+        on: Record,
+        bound_to: Option<BlockKey>,
+    ) -> Result<(), Refusal> {
         if (self.given.may)(verb, &on) {
             return Ok(());
         }
-        Err(Refusal::Unauthorized { verb, on })
+        Err(Refusal::Unauthorized { verb, on, bound_to })
     }
 
     /// Refuse unless the caller may change this record and this build knows
@@ -299,8 +317,9 @@ impl<'a> Work<'a> {
         self.take_out(key)?;
         let missing = Refusal::NotFound(Record::Block(key));
         let block = self.model.blocks.remove(&key).ok_or(missing)?;
-        if let (Some(run), Some(external)) = (&block.run, self.external_mut(&block)) {
-            external.last_run = Some(run.id);
+        if let Some(external) = self.external_mut(&block) {
+            external.last_run = block.run.as_ref().map(|run| run.id).max(external.last_run);
+            external.last_revision = Some(block.revision);
         }
         self.gone.insert(key, why);
         Ok(())

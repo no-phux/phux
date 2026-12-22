@@ -57,6 +57,32 @@ pub enum OutsideKind {
     Program,
 }
 
+/// A party as a request names it. It carries no evidence, because no sender
+/// can give any: what is stored says what phux knows.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Claim {
+    /// Who.
+    pub party: Party,
+    /// Their name as people know it. Used only from a block's own creator;
+    /// for anyone else phux uses the name it knows.
+    #[serde(default)]
+    pub label: Option<String>,
+}
+
+/// Whose work a block is to do, as a request says it. What is stored is
+/// [`ActsFor`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    /// The sender does not say.
+    #[default]
+    Unknown,
+    /// One party's.
+    One(Claim),
+    /// Several people or agents direct it.
+    Shared,
+}
+
 /// Whose work a block is doing.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

@@ -31,7 +31,7 @@ impl Work<'_> {
             self.check_locks()?;
         }
         if let Some(broken) = self.model.check().into_iter().next() {
-            return Err(Refusal::Breaks(broken));
+            return Err(Self::overtaken(op, Refusal::Breaks(broken)));
         }
         self.raise_views();
         self.reply.revision = self.revision_named(op);
@@ -122,6 +122,12 @@ impl Work<'_> {
 
     /// A locked tab keeps at least one block that is staying.
     fn check_locks(&self) -> Result<(), Refusal> {
+        for tab in self.model.tabs().filter(|tab| tab.locked) {
+            let was = self.before.tab(tab.key).is_some_and(|tab| tab.locked);
+            if !was && staying(&self.model, tab) == 0 {
+                return Err(Refusal::NothingToLock(tab.key));
+            }
+        }
         for tab in self.before.tabs().filter(|tab| tab.locked) {
             let left = self.model.tab(tab.key);
             let left = left.map_or(0, |tab| staying(&self.model, tab));
@@ -232,6 +238,18 @@ impl Work<'_> {
                 }
             }
         }
+        for (was, is) in changes(&before.stops, &after.stops) {
+            match (was, is) {
+                (_, Some(row)) => {
+                    let (block, run) = (row.block, row.run.id);
+                    writable(&Record::Stop { block, run }, &**row)?;
+                    puts.push(Delta::PutStop(Arc::clone(row)));
+                }
+                (was, None) => {
+                    drops.extend(was.map(|row| Delta::DropStop(row.block, row.run.id)));
+                }
+            }
+        }
         for (_, is) in changes(&before.externals, &after.externals) {
             if let Some(row) = is {
                 let record = Record::External {
@@ -242,6 +260,7 @@ impl Work<'_> {
                 puts.push(Delta::PutExternal(Arc::clone(row)));
             }
         }
+        puts.extend(self.beside.iter().cloned());
         let past = self.past.iter().cloned();
         puts.extend(past.map(|(block, run)| Delta::PastRun(block, run)));
         if before.next_alias != after.next_alias {
@@ -254,7 +273,7 @@ impl Work<'_> {
 
 /// Requests a lock does not stop: closing the whole session, a close that
 /// was allowed when it was asked, and things that already happened.
-const fn overrides_locks(op: &Op) -> bool {
+fn overrides_locks(op: &Op) -> bool {
     let session = matches!(
         op,
         Op::Close {
@@ -283,7 +302,8 @@ const fn subject(op: &Op) -> (Option<SessionKey>, Option<TabKey>, Option<BlockKe
         Op::SessionRename { session, .. }
         | Op::SessionSetLifetime { session, .. }
         | Op::SessionSetProject { session, .. }
-        | Op::SessionAccept { session, .. } => (Some(*session), None, None),
+        | Op::SessionAccept { session, .. }
+        | Op::SessionArrange { session, .. } => (Some(*session), None, None),
         Op::TabRename { tab, .. } | Op::TabLock { tab, .. } | Op::TabMove { tab, .. } => {
             (None, Some(*tab), None)
         }
@@ -298,7 +318,8 @@ const fn subject(op: &Op) -> (Option<SessionKey>, Option<TabKey>, Option<BlockKe
         | Op::RunStarted { block, .. }
         | Op::RunResumed { block, .. }
         | Op::RunEnded { block, .. }
-        | Op::RunLost { block, .. } => (None, None, Some(*block)),
+        | Op::RunLost { block, .. }
+        | Op::RunSaved { block, .. } => (None, None, Some(*block)),
         _ => (None, None, None),
     }
 }
@@ -409,7 +430,21 @@ impl Model {
                 let name = (row.creator.clone(), row.id.clone());
                 self.externals.insert(name, Arc::clone(row));
             }
-            Delta::PastRun(..) => {}
+            Delta::PutStop(row) => {
+                self.stops.insert((row.block, row.run.id), Arc::clone(row));
+            }
+            Delta::DropStop(block, run) => {
+                self.stops.remove(&(*block, *run));
+            }
+            Delta::PutReceipt(row) => {
+                self.receipts.insert(row.operation, Arc::clone(row));
+            }
+            // Only the store keeps these.
+            Delta::PutOptions(..)
+            | Delta::PutSaved(..)
+            | Delta::DropSaved(..)
+            | Delta::DropTombstone(..)
+            | Delta::PastRun(..) => {}
             Delta::NextAlias(next) => self.next_alias = *next,
         }
     }
@@ -426,6 +461,7 @@ impl Model {
             blocks: self.blocks.clone(),
             closes: self.closes.clone(),
             owed: self.owed.clone(),
+            stops: self.stops.clone(),
             externals: self.externals.clone(),
             receipts: BTreeMap::new(),
         }

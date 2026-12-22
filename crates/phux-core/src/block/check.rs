@@ -187,7 +187,7 @@ impl Model {
     }
 
     /// The block recorded here that `block` acts for.
-    fn acts_for_block(&self, block: &Block) -> Option<BlockKey> {
+    pub(super) fn acts_for_block(&self, block: &Block) -> Option<BlockKey> {
         let Open::Known(ActsFor::One(who)) = &block.acts_for else {
             return None;
         };
@@ -231,6 +231,18 @@ impl Model {
             out.when(!exists, &record, Rule::ClosesMissing);
             let intake = close.target == CloseTarget::Session(self.intake);
             out.when(intake, &record, Rule::ClosesIntake);
+        }
+        for stop in self.stops.values() {
+            let record = Record::Stop {
+                block: stop.block,
+                run: stop.run.id,
+            };
+            let block = self.block(stop.block);
+            let run = block.and_then(|block| block.run.as_ref());
+            let still = run.is_some_and(|run| run.id == stop.run.id);
+            out.when(still, &record, Rule::StopButHere);
+            let over = !stop.run.state.may_be_running();
+            out.when(over, &record, Rule::StopOver);
         }
         for owed in self.owed.values() {
             let record = Record::Owed {
