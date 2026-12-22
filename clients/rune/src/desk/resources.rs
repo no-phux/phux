@@ -62,6 +62,7 @@ pub struct Resources {
     pub(super) link_declined: Option<std::time::Instant>,
     /// `Desk::addressable` as last built, and what from.
     pub(crate) addressable: crate::addressable::Memo,
+    pub(super) lifetimes: super::exited::Lifetimes,
 }
 
 impl std::fmt::Debug for Resources {

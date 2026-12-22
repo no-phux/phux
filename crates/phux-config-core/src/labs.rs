@@ -65,6 +65,9 @@ pub const PREDICTIVE_ECHO: &str = "predictive-echo";
 /// `[labs] opencode-timeline`: the app draws an `OpenCode` session's own timeline.
 pub const OPENCODE_TIMELINE: &str = "opencode-timeline";
 
+/// `[labs] opencode-auto-view`: a shown terminal opens its new `OpenCode` conversation in the native timeline.
+pub const OPENCODE_AUTO_VIEW: &str = "opencode-auto-view";
+
 /// `[labs] plugin-ui`: the desktop app runs plugins' `[ui]` scripts in the window.
 pub const PLUGIN_UI: &str = "plugin-ui";
 
@@ -93,6 +96,15 @@ pub const LABS: &[Lab] = &[
                  On by default in app builds with OpenCode support.",
         scope: LabScope::Client,
         default: Some(true),
+    },
+    Lab {
+        id: OPENCODE_AUTO_VIEW,
+        title: "OpenCode auto view",
+        detail: "When OpenCode starts in the terminal on screen, switch that pane to its OpenCode \
+                 timeline automatically. Switch back to Terminal whenever you like. Off by default, \
+                 and requires OpenCode timeline.",
+        scope: LabScope::Client,
+        default: Some(false),
     },
     Lab {
         id: PLUGIN_UI,

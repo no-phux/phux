@@ -139,14 +139,14 @@ fn long_unicode_search_paste_replacement_undo_and_redo_keep_the_editor() {
         rt.frame(0.0);
         assert_eq!(rt.state.settings_ui.query.text, expected);
         shortcut(&mut rt, 'a', false);
-        rt.paste("clipboard");
+        rt.paste("closing");
         rt.frame(0.0);
-        assert_eq!(rt.state.settings_ui.query.text, "clipboard");
-        assert!(rt.find("set-copy-select").is_some());
+        assert_eq!(rt.state.settings_ui.query.text, "closing");
+        assert!(rt.find("set-confirm-close").is_some());
         shortcut(&mut rt, 'z', false);
         assert_eq!(rt.state.settings_ui.query.text, expected);
         shortcut(&mut rt, 'z', true);
-        assert_eq!(rt.state.settings_ui.query.text, "clipboard");
+        assert_eq!(rt.state.settings_ui.query.text, "closing");
         shortcut(&mut rt, 'z', false);
         shortcut(&mut rt, 'z', false);
         assert!(rt.state.settings_ui.query.text.is_empty());

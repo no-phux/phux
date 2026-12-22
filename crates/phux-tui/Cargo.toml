@@ -13,6 +13,7 @@ authors.workspace = true
 workspace = true
 
 [features]
+decision-inbox = ["dep:phux-work", "phux-work/decision-inbox"]
 # Test-only driver seams plus `phux_client::testkit`; off by default.
 testkit = ["phux-client/testkit"]
 
@@ -23,6 +24,7 @@ phux-client.workspace = true
 # so the native replica host is always on.
 phux-client-core = { workspace = true, features = ["native-engine"] }
 phux-protocol.workspace = true
+phux-work = { workspace = true, optional = true }
 # Render pool, SGR and Kitty replay, and the shared cell-style projection.
 phux-vt = { workspace = true, features = ["kitty"] }
 phux-core.workspace = true

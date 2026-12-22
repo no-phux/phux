@@ -91,13 +91,8 @@ jobs:
           bun tools/main.ts docs-check
           bash install/test.sh
           bun tools/main.ts file-tokens-check --merge-base origin/main
-      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      - uses: ./.github/actions/setup-jdix
         if: needs.plan.outputs.docs_only != 'true'
-      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
-        if: needs.plan.outputs.docs_only != 'true'
-        with:
-          name: phux
-          pushFilter: '(-source$|nixpkgs\.tar\.gz$)'
       # The pinned nixpkgs tools, not the devshell: guards compile nothing.
       # PHUX_TEST_REAL_MINISIGN turns the installer's signature-check skip
       # into a failure.
@@ -106,8 +101,8 @@ jobs:
         env:
           PHUX_TEST_REAL_MINISIGN: "1"
         run: |
-          nix shell --inputs-from . nixpkgs#actionlint nixpkgs#shellcheck nixpkgs#just \
-            nixpkgs#nodejs_26 nixpkgs#python3 nixpkgs#jq nixpkgs#minisign -c just guards
+          jdix x --no-build .#actionlint .#shellcheck .#just \
+            .#nodejs_26 .#python3 .#jq .#minisign -- just guards
 
   lint:
     name: rust lint
@@ -305,9 +300,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Before setup-node: the installer's PATH entries otherwise put the
-      # image's /usr/local/bin/node (22) ahead of setup-node's 26.
-      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      - uses: ./.github/actions/setup-jdix
       # No npm cache: a PR-scoped entry is unrestorable after the PR closes
       # and only evicts main's build caches.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -318,7 +311,7 @@ jobs:
       # change that only breaks under it fails here instead of at release.
       - run: npm install --global npm@12.2.1
       # Only just from the pinned nixpkgs; Node, npm and Bun stay the ones above.
-      - run: nix shell --inputs-from . nixpkgs#just -c just agent-integrations-check
+      - run: jdix x --no-build .#just -- just agent-integrations-check
 
   # `just web-check` still runs both. The cache action saves only from main.
   web-vt:

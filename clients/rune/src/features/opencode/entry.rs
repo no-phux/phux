@@ -11,7 +11,7 @@ use crate::desk::Desk;
 use crate::ui::tokens::Paint;
 use crate::ui::{Tokens, pane_mode, pressable};
 
-fn available(desk: &Desk, parent: &ResourceId, id: &ResourceId) -> bool {
+pub(super) fn available(desk: &Desk, parent: &ResourceId, id: &ResourceId) -> bool {
     let Some(session) = session_name(desk, parent) else {
         return false;
     };
@@ -27,7 +27,7 @@ fn session_name<'a>(desk: &'a Desk, parent: &'a ResourceId) -> Option<&'a str> {
     })
 }
 
-fn current<'a>(desk: &'a Desk, parent: &ResourceId) -> Option<(&'a ResourceId, &'a str)> {
+pub(super) fn current<'a>(desk: &'a Desk, parent: &ResourceId) -> Option<(&'a ResourceId, &'a str)> {
     if !desk.labs.enabled(OPENCODE_TIMELINE) {
         return None;
     }

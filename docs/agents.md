@@ -27,6 +27,9 @@ In `phux ls`, sessions that need you come first. In the terminal UI the
 agents view and sidebar show every agent's state
 ([keys](./reference/keys.md), [sidebar](./status-bar.md#the-sidebar)).
 
+The optional [Decision Inbox](./decision-inbox.md) ranks requests across agents.
+Review a card, send feedback, or visit its live pane from the keyboard.
+
 ## Agent states
 
 Run `phux agent show @7` for the current state. `phux agent explain @7` shows
@@ -39,6 +42,9 @@ where it came from.
 | `idle` | At its prompt, nothing pending. |
 | `done` | Finished and said so. |
 | `unknown` | No current state available. |
+
+For an opt-in review queue across harnesses, see
+[Decision Inbox signals and rules](../examples/lua/attention.md).
 
 `agent prompt` and `agent wait` require a published
 [agent record](./program-sequences.md#the-agent-record). A pane can appear in
@@ -68,6 +74,10 @@ pane after installing.
 | Grok | `grok plugin marketplace add no-phux/phux`, then `grok plugin install phux@phux --trust` |
 | fx | the built-in `fx acp` profile ([ACP sessions](./acp.md)), or register [MCP](#mcp) |
 | Anything else | [MCP](#mcp), or [report state yourself](#agents-without-an-integration) |
+
+Grok also loads Claude Code plugins but runs only one plugin named `phux`,
+preferring its own. If you use both agents, install both plugins: with the
+Claude Code plugin alone, a Grok pane reports as Claude.
 
 The optional [OpenCode Rune fleet panel](../integrations/opencode-rune/README.md)
 shows the fleet, questions, held actions and sessions in that app. From a

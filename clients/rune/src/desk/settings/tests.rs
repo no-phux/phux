@@ -101,6 +101,10 @@ fn an_offer_is_a_button_that_runs_its_action() {
     let mut runtime = runtime(desk);
     let tree = runtime.accessibility_json();
     assert_eq!(find_by(&tree, "role", "status")["name"], "New here?");
+    assert!(runtime.find("toast-offer").is_none(), "click for actions");
+    assert!(runtime.accessibility_action("toast", Action::Click, None));
+    runtime.frame(1.0 / 60.0);
+    let tree = runtime.accessibility_json();
     assert_eq!(find(&tree, "toast-offer")["name"], "Show me");
     assert!(runtime.accessibility_action("toast-offer", Action::Click, None));
     runtime.frame(1.0 / 60.0);

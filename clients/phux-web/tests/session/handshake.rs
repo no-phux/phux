@@ -6,7 +6,7 @@ use super::*;
 async fn hello_ok_without_aggregate_ready_is_not_connection_ready() {
     let (session, outcome) = greeted(synth_hello()).await;
     assert!(outcome.fatal.is_none());
-    assert_eq!(outcome.send.len(), 2, "HELLO_OK subscribes before attach");
+    assert_eq!(outcome.send.len(), 3, "HELLO_OK subscribes before attach");
     assert!(matches!(
         decode_one(&outcome.send[0]),
         FrameKind::SubscribeEvents {
@@ -189,4 +189,31 @@ async fn a_revoked_or_expired_link_stops_the_client_for_good() {
         message: String::new(),
     });
     assert!(!session.is_refused(), "a restart is redialed");
+}
+
+/// The whoami asked for after `HELLO_OK`: a grant with no `input` (a share
+/// link) makes the page view-only, so it sends no resize and no input; a
+/// grant with `input` leaves it as it was.
+#[wasm_bindgen_test]
+async fn a_whoami_granting_no_input_makes_the_page_view_only() {
+    let read_only = br#"{"grant":[{"verbs":["inventory","observe"],"selector":"session:K"}]}"#;
+    let control = br#"{"grant":[{"verbs":["observe","input"],"selector":"global"}]}"#;
+    for (record, view_only) in [(&read_only[..], true), (&control[..], false)] {
+        let (mut session, outcome) = greeted(synth_hello()).await;
+        let whoami = outcome.send.last().map(|frame| decode_one(frame));
+        let Some(FrameKind::GetMetadata {
+            request_id, key, ..
+        }) = whoami
+        else {
+            panic!("HELLO_OK asks whoami last: {whoami:?}");
+        };
+        assert_eq!(key, phux_protocol::wire::frame::WHOAMI_KEY);
+        assert!(!session.view_only());
+        session.on_frame(FrameKind::MetadataValue {
+            request_id,
+            value: Some(record.to_vec()),
+        });
+        assert_eq!(session.view_only(), view_only);
+        assert_eq!(session.resize_frame(100, 40).is_none(), view_only);
+    }
 }

@@ -3,21 +3,27 @@
 use super::super::{CloseAt, Tokens, close_button, icons, row_action};
 use crate::desk::Desk;
 use phux_protocol::ids::SessionKey;
-use rune::{El, el};
+use rune::{Color, Cursor, El, el};
+
+/// The row owns hover. Each target still gives feedback on press.
+pub(super) fn header_target(target: El, t: &Tokens) -> El {
+    t.kit
+        .interactive_with(target, Color::TRANSPARENT, t.kit.c.pressed)
+}
 
 /// A session's fold: its own press, since the heading's opens the session.
 pub(super) fn fold_button(path: &str, name: &str, folded: bool, t: &Tokens) -> El {
     let path = path.to_owned();
-    let verb = if folded { "Expand" } else { "Collapse" };
-    let help = format!("{verb} session {name}");
-    crate::ui::pressable(super::element_keys::fold(&path), t)
+    let help = super::Heading::Session.fold_help(folded);
+    header_target(el().key(super::element_keys::fold(&path)), t)
+        .cursor(Cursor::Pointer)
         .size(t.space.pointer_min + t.space.s1, t.space.row_h)
         .radius(t.radius.sm)
         .center()
         .focusable(false)
         .role("button")
         .expanded(!folded)
-        .label(help.clone())
+        .label(format!("{help} {name}"))
         .help(help)
         .on_press(move |d: &mut Desk| d.toggle_fold(&path, folded))
         .child(super::outline::chevron(folded, t))

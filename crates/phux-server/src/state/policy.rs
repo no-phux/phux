@@ -220,6 +220,14 @@ impl ServerState {
         self.clients.grants.get(&client_id)
     }
 
+    /// Whether this connection holds a share link's view-only grant: its
+    /// attaches are made `VIEWER`s that size nothing.
+    #[must_use]
+    pub(crate) fn is_view_only(&self, client_id: ClientId) -> bool {
+        self.connection_grant(client_id)
+            .is_some_and(crate::policy::ConnectionGrant::is_view_only)
+    }
+
     /// Whether an uncorrelated `PERMISSION_DENIED` may be sent now (rate
     /// limited).
     pub(crate) fn admit_denial_error(&mut self, client_id: ClientId) -> bool {

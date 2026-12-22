@@ -133,10 +133,11 @@ impl ServerState {
         let wire = self.idspace.retire_terminal(pane);
         if let Some(wire) = &wire {
             self.metadata.forget_resource(wire);
-            // A viewer mark (ADR-0127) must not outlive the Terminal it names.
-            self.clients.forget_viewed_terminal(wire);
             self.push_grants.forget_pane(wire);
         }
+        // Per-pane client bookkeeping (sizing, controller, typing, viewers,
+        // explicit sizes, in-view) must not outlive the resource it names.
+        self.clients.forget_resource(pane, wire.as_ref());
         // A recycled wire id must not inherit an app's stale state.
         self.app_slots.forget_resource(pane, wire.as_ref());
         token

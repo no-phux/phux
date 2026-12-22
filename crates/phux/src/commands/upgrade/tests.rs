@@ -383,3 +383,39 @@ fn a_legacy_server_is_upgraded_after_its_agent_sessions_close() {
     assert_eq!(kills(&seen), [local(3)], "only the agent session closes");
     assert!(env.sleeps.is_empty());
 }
+
+#[test]
+fn the_restart_line_names_the_replaced_and_running_versions() {
+    let said = |previous, version| verb::restart_line(previous, version);
+    assert_eq!(
+        said(Some("0.186.0"), Some("0.187.0")),
+        (
+            "server restarted on the binary installed on disk: phux 0.186.0 -> 0.187.0; \
+             sessions preserved"
+                .to_owned(),
+            false
+        )
+    );
+    assert_eq!(
+        said(Some("0.186.0"), Some("0.186.0")),
+        (
+            "server restarted on the binary installed on disk, still phux 0.186.0 \
+             (no newer binary was installed); sessions preserved"
+                .to_owned(),
+            true
+        )
+    );
+    assert_eq!(
+        said(None, Some("0.187.0")).0,
+        "server restarted on the binary installed on disk, now phux 0.187.0; sessions preserved"
+    );
+    assert_eq!(
+        said(Some("0.186.0"), None).0,
+        "server restarting on the binary installed on disk (was phux 0.186.0); \
+         sessions preserved"
+    );
+    assert_eq!(
+        said(None, None).0,
+        "server restarting on the binary installed on disk; sessions preserved"
+    );
+}

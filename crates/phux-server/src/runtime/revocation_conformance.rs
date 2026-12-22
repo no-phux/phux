@@ -27,6 +27,7 @@ use crate::state::{ClientId, SharedState};
 use crate::workload::{ReloadingWorkloadRegistry, WorkloadRegistry};
 
 mod in_flight;
+mod share_link;
 mod stores;
 mod withdrawal;
 

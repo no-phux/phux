@@ -32,5 +32,40 @@ pub struct NewSessionDocument<'a> {
     pub terminal_id: u64,
 }
 
+/// The `phux rename --json` document for a session, which MCP `phux_rename`
+/// also returns.
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+pub struct RenameDocument<'a> {
+    /// Document version.
+    pub schema_version: crate::agent::document::V1,
+    /// The new name.
+    pub session: &'a str,
+    /// The old name.
+    pub renamed_from: &'a str,
+    /// The rename.
+    pub renamed: Renamed<'a>,
+}
+
+/// A session's old and new name.
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+pub struct Renamed<'a> {
+    /// The old name.
+    pub from: &'a str,
+    /// The new name.
+    pub to: &'a str,
+}
+
+/// The [`RenameDocument`] for `from` renamed to `to`. One builder for the
+/// CLI and the MCP `phux_rename` tool.
+#[must_use]
+pub fn rename_document(from: &str, to: &str) -> serde_json::Value {
+    serde_json::json!(RenameDocument {
+        schema_version: crate::agent::document::V1,
+        session: to,
+        renamed_from: from,
+        renamed: Renamed { from, to },
+    })
+}
+
 #[cfg(test)]
 mod tests;

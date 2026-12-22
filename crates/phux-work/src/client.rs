@@ -36,6 +36,28 @@ mod coord;
 mod lifeline;
 use lifeline::{Patience, await_reply};
 
+#[cfg(feature = "decision-inbox")]
+impl Client {
+    /// Invoke a local decision method with its v1 parameter object.
+    ///
+    /// # Errors
+    /// Returns keeper, validation or revision errors without retrying effects.
+    pub fn decision(
+        &self,
+        method: &str,
+        params: serde_json::Value,
+    ) -> Result<serde_json::Value, Error> {
+        reply!(
+            self.call(Request::Decision {
+                actor: crate::caller_address(None),
+                method: method.to_owned(),
+                params,
+            })?,
+            Decision
+        )
+    }
+}
+
 /// How long a call waits for a keeper to start answering.
 const CONNECT_BUDGET: Duration = Duration::from_secs(2);
 const PAUSE_START: Duration = Duration::from_millis(5);

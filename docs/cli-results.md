@@ -28,16 +28,16 @@ still return a receipt on stdout.
 | `launch --print` | `integration`, `plugin`, `cwd`, `working_directory`, `argv`, `native` (null or `backend` and `provider`) |
 | `launch` | PTY: `terminal_id`, `integration`, `plugin`, `argv`. Native: `terminal_id`, `agent_session_id`, `activation`, `integration`, `native: true`, `ready: false`. |
 | `run` | `command`, `exit_code`, `output`, `duration_ms`, `truncated`. Output combines both streams; truncation means the start marker fell outside the capture. A completed command returns its code (255 outside 0–255). A phux timeout exits 125 with `timed_out` on stderr. Check `error.recovery.next_action` before retrying. |
-| `send-keys`, `paste` | `sent: true`, `terminal_id` (first), `terminal_ids[]`, `events` per pane. Satellite IDs are null. With `--when-quiet`, `server_too_old` exits 2 and `timed_out` exits 124. Earlier panes in a tag can already have received input; reconcile unknown delivery before retrying. |
+| `send-keys`, `paste` | `sent: true`, `pane` and `terminal_id` (first), `terminal_ids[]`, `events` per pane; paste adds `untrusted`. Satellite IDs are null. With `--when-quiet`, `server_too_old` exits 2 and `timed_out` exits 124. Earlier tagged panes may already have the input; reconcile before retrying. |
 | `resize` | `terminal_id` (null for a satellite), `requested` and `applied` (each `cols`, `rows`), `held`. A size mismatch prints the receipt with `held: false` and exits 1. |
 | `take`, `give` | `terminal_id` (null for a satellite), `held`, `ttl_secs` (null on release or without a positive TTL) |
-| `signal` | `target`, `signal`, `delivered: true` |
-| `kill` | `target`, `killed` (nullable), `accepted: true`, `end_observed: false`. Acceptance alone cannot establish process exit. |
-| `rename` | `session` (new name), `renamed_from` |
+| `signal` | `target`, `signal`, `delivered` and `signaled` (both true) |
+| `kill` | `target`, `killed` (nullable count), `members?`, `accepted: true`, `end_observed: false`. Acceptance does not prove exit. |
+| `rename` | `session` (new name), `renamed_from`, `renamed` (`from`, `to`) |
 | `detach` | `session`, `detached` (count) |
-| `ask` | `event: "asked"`, `terminal`, `id`, `question`, `suggestions[]`, nullable `elapsed_seconds`. [Limits](./building.md#read-and-answer-asks). |
+| `ask` | `event: "asked"`, `terminal`, `id`, `question`, `suggestions[]`, nullable `elapsed_seconds`, `surface?`. [Limits](./building.md#read-and-answer-asks). |
 | `approvals`; `approve`, `deny` | [Records](./agents.md#approval-records) and decisions. |
-| `upload` | `receipt` (`terminal_id`, `transfer_id`, `outcome`, `path`, `code`, `message`). `completed` proves retention. `refused` and `unknown` exit 1. Never automatically retry uncertain delivery. |
+| `upload` | `receipt` (`terminal_id`, `transfer_id`, `outcome`, `path`, `code`, `message`). `completed` proves retention. `refused` and `unknown` exit 1. Never auto-retry uncertain delivery. |
 | `download` | `receipt` (`host`, `remote_path`, `local_path`, `bytes`, `outcome`, `code`, `message`). `completed` proves verification; `refused` exits 1. |
 
 ## Inventory and observation
@@ -120,7 +120,7 @@ fields. These modes change what to expect:
 Both styles carry booleans `bold`, `faint`, `italic`, `underline`, `blink`,
 `inverse`, `invisible`, `strikethrough`, `overline`. Each of `fg` and `bg`
 has `kind`: `default`, `palette` with `index`, or `rgb` with `r`, `g`, `b`.
-All color components and indices range from 0 to 255.
+Components and indices are 0–255.
 
 For HTML or VT, read `rendered`; `lines` and `scrollback` are empty.
 A reply missing `rendered` exits 2 (`format_unsupported`). `--since-agent`
@@ -134,15 +134,15 @@ and grant results out of logs.
 
 | Command | Fields |
 | --- | --- |
-| `share`, `workload` | Parent option inherited by the selected subcommand. Both parents require a subcommand. |
-| `api list` | `source`, `authority`, `instance`, `authorization`, `operations[]`, `error_outcomes`, `execution_contracts`, `events`. Connection failure exits 1: text on stderr, or `error.code: "transport"` JSON under `--json`. |
+| `share`, `workload` | Parent options for the chosen subcommand, which is required. |
+| `api list` | `source`, `authority`, `instance`, `authorization`, `operations[]`, `error_outcomes`, `execution_contracts`, `events`. Connection failure exits 1 (`error.code: "transport"` under `--json`). |
 | `snapshot` | Pane v3: `pane`, `cols`, `rows`, `cursor`, `lines`, `scrollback`; optional `title`, `cells`, `soft_wrap`, `truncated`, `truncated_reason`, `rendered`, `rendered_error`. Rendered view v1: `cols`, `rows`, `cursor`, dense `cells[]`. See [snapshot JSON](./scripting.md#snapshot-json) for resource variants. |
 | `watch` | One [watch event](./resource-kinds.md#watch-events) per line. Optional final stderr resume record: `cursor`, `cursor_void`. |
 | `whoami` | Raw server record: `principal`, `credential_id`, `auth_route`, `peer_uid`, `serving_user`, `host`, `server_version`, `ssh_client`. |
 | `cp` | `src`, `dst_host`, `dst_path`, `bytes`, `sha256`. |
 | `notify`, `notify-mode`, `seen` | Respectively `terminal` and `note`; `terminals` and `mode`; `terminals`. |
 | `open-url`, `pane link`, `reopen` | Respectively `url`, `opened`; `id`, `link`; `terminal_id` (string). |
-| `tag add`, `tag rm`, `tag ls` | `terminals[]` (`terminal`, `tags`). |
+| `tag add`, `tag rm`, `tag ls` | `action`, `terminals[]` (`terminal`, `tags`). |
 | `insert-pane`, `swap-pane` | `operation`, `session_id`. Insert adds `target_terminal_id`, `new_terminal_id`, `direction`, `ratio`. Swap adds `first_terminal_id`, `second_terminal_id`. |
 | `slot add`, `slot out`, `slot next`, `slot prev` | `operation`, `session_id`, `terminal_id`. Add includes `slot_terminal_id`. Out includes `direction`, `ratio`. |
 | `mv` | Pane placement: `operation`, `session_id`, `source_terminal_id`, `target_terminal_id`, `direction`, `ratio`; cross-session adds `source_session_id`, `cross_session`. Session destination uses the organization receipt below. |
@@ -186,7 +186,7 @@ and grant results out of logs.
 | `server restart` | Command report by default. With `restore.on-start = false`, a successful restart runs `restore` and returns its result. |
 | `service status` | `supported`, `installed`, `unit` (null if unsupported), `state` (`not_installed`, `armed`, `running`, `stopped`), `running`, `armed`. All four states exit 0. |
 | `server permissions` | [Privacy report and settings result](./compatibility.md#server-permissions). |
-| `upgrade` | `result: "upgrading"`, `socket`. |
+| `upgrade` | [Result](./compatibility.md#upgrade-result). |
 | `update`, `channel` | [Update result v2](./compatibility.md#update-result). |
 | `policy` | `path`, `store`, `reason`, `fix`, `profile`, `managed_by`, `min_version`, `websocket_origins`, `audit_reads`, `version`, `features`, `warnings`. Optional `explain`: `sources`, `direction`, `host`, `peer`, `decisions`. |
 

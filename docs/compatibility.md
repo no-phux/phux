@@ -159,13 +159,13 @@ Successful [foreground calls](./agents.md#mcp) return one object. V is
 | `phux_snapshot` | 3 | Numeric `pane`, `cols`, `rows`, `cursor`, `lines`, `scrollback`, `cells?`, `rendered?`, `rendered_error?`, `soft_wrap?`, `title?`, `truncated?`, `truncated_reason?` |
 | `phux_watch` | 3 | `events[]` in push order, `count` |
 | `phux_wait` | — | `outcome` (`met`/`timed_out`), `polls` |
-| `phux_send_keys`, `phux_paste` | — | `sent`, `pane`, `resource_id?`; paste adds `untrusted` |
+| `phux_send_keys`, `phux_paste` | 1 | `sent`, `pane`, `terminal_id`, `terminal_ids`, `events`, `resource_id?`; paste adds `untrusted` |
 | `phux_upload` | 1 | `receipt` |
 | `phux_run` | 1 | `command`, `duration_ms`, `exit_code`, `output`, `truncated` |
 | `phux_new` | 1 | `session`, `terminal_id`, `resource_id?` |
 | `phux_kill`, `phux_app_close` | 1 | `target`, `members?`, `killed: true`, `accepted: true`, `end_observed: false` |
 | `phux_detach` | 1 | `session` (null for all), `detached` (count) |
-| `phux_ask` | 1 | `event`, `id`, `question`, `suggestions`, `elapsed_seconds`, `terminal`, `resource_id?` |
+| `phux_ask` | 1 | `event`, `id`, `question`, `suggestions`, `elapsed_seconds`, `terminal`, `resource_id?`, `surface?` |
 | `phux_launch` | 1 | `integrations[]` for a list; else `integration`, `plugin`, `argv`, `terminal_id`, `resource_id?` |
 
 A close acknowledges the request; wait separately for exit.
@@ -280,6 +280,13 @@ exit 1 for `update_fetch_failed`, `update_checksum_invalid`,
 known ancestor gives `update_available: false` on check and
 `update_downgrade_refused` (exit 1) on install; another SHA is an upgrade.
 `--version` pins stable tags and cannot combine with `--channel next`.
+
+## Upgrade result
+
+`phux upgrade --json` returns `schema_version: 1`, `result: "upgrading"`,
+`socket`, `previous_version` (the server's version before the restart) and
+`version` (the version serving after it). Either is null when the server did
+not answer `whoami` in time.
 
 ## Session archive JSON
 

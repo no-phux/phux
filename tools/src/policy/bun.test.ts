@@ -59,7 +59,7 @@ test("every job and composite action that calls the tools package installs Bun f
 });
 
 test("guards install Bun unconditionally for tools-check", () => {
-  // `just guards` runs `just tools-check` in a `nix shell` without Bun; the
+  // `just guards` runs `just tools-check` with jdix tools excluding Bun; the
   // docs-only path's install-surface check needs it too.
   const all = steps(job(workflow("ci.yml"), "guards"));
   const setup = all.findIndex(providesBun);

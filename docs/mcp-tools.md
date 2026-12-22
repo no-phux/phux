@@ -63,7 +63,7 @@ request can still fail if a pane closes or a question changes.
 | Tool | What to check |
 | --- | --- |
 | `phux_agent_answer` | Use the current question ID and either `choice` or `text`. Set `allow_unlisted: true` only for text outside the offered choices. The CLI also limits answers to 4096 UTF-8 bytes. |
-| `phux_ask` | Omit empty suggestions. `elapsed_seconds` counts whole seconds already spent waiting. |
+| `phux_ask` | Omit empty suggestions. `elapsed_seconds` counts whole seconds already spent waiting. `surface` (`@N`) names a document the person opens to answer. |
 | `phux_wait` | `until` takes precedence over `idle_ms`. Set a deadline: `timeout_secs: 0` checks once, omission waits indefinitely. |
 | `phux_watch` | Set `timeout_secs` even with `max_events`. A quiet feed may never reach the count. The count is checked after each event. |
 | `phux_snapshot` | Omit `scrollback` and `tail` for the viewport. `cells: true` excludes `unwrap: true` and `format`. |

@@ -22,6 +22,7 @@ fn an_ask_with_no_id_sends_you_to_its_pane_instead_of_a_dead_reply() -> Result<(
             text: "Deploy to staging?".into(),
             suggestions: vec!["Yes".into(), "No".into()],
             waiting_seconds: None,
+            resource: None,
         },
         &[],
     );

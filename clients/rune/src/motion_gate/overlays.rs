@@ -137,6 +137,7 @@ fn asks(d: &mut Desk) {
             text: "Run the native input checks before publishing?".into(),
             suggestions: vec!["Run the checks".into(), "Wait".into()],
             waiting_seconds: None,
+            resource: None,
         },
         &[],
     );

@@ -181,6 +181,7 @@ pub(crate) fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
     // A launch that has not listed its agent yet has no pane, so it must be
     // paced before the empty-panes return below, on the first launch too.
     changed |= super::launch::poll(desk, now, tx);
+    changed |= super::auto::flip(desk);
     let panes = on_screen(desk);
     let client = desk.connection.client.clone();
     let oc = &mut desk.features.opencode;

@@ -2,6 +2,21 @@
 
 use super::*;
 
+#[test]
+fn decision_entry_points_follow_the_cartridge_feature() {
+    for line in [
+        "phux decision",
+        "phux decision list --json",
+        "phux decision rpc",
+    ] {
+        assert_eq!(
+            parse(line).is_ok(),
+            cfg!(feature = "decision-inbox"),
+            "{line}"
+        );
+    }
+}
+
 /// Parse `line` to its resolved [`Command`], panicking on any failure.
 fn parsed(line: &str) -> Command {
     parse(line)

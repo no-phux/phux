@@ -3,11 +3,15 @@
 //! refused this window, stays a read-only mirror and captures nothing.
 //! A press that moves drags, selecting text on the host. Cmd+V pastes this
 //! machine's clipboard into it, and Cmd+C brings the host's clipboard back.
+//! The first input takes the surface's lease, pausing agents there until
+//! Hand back (`docs/authority.md#handing-off`).
 
 use phux_client_core::document_input::{DocumentInputs, frame_point, scroll};
 use phux_client_runtime::control::Status;
 use phux_protocol::ResourceId;
-use phux_protocol::wire::frame::{CommandResult, DocumentInput, DocumentKey, MAX_CLIPBOARD_TEXT};
+use phux_protocol::wire::frame::{
+    CommandResult, DocumentInput, DocumentKey, ErrorCode, MAX_CLIPBOARD_TEXT,
+};
 use rune::{Key, Mods, Tx};
 
 use super::{Body, Desk};
@@ -81,11 +85,51 @@ impl Desk {
         if client.status() != Status::Attached || self.document_input_frame(id).is_none() {
             return None;
         }
+        let input = &mut self.connection.resources.input;
+        if let Some(take) = input.take_lease(id, std::time::Instant::now()) {
+            let request = client.with_control(|control| control.send_command(take));
+            input.sent(request, id.clone());
+        }
         let command = DocumentInputs::command(id, intent);
         let request = client.with_control(|control| control.send_command(command));
-        self.connection.resources.input.sent(request, id.clone());
+        input.sent(request, id.clone());
         client.wake();
         Some(request)
+    }
+
+    /// Whether this window drives `id`: its input took the lease, which
+    /// pauses agents there.
+    pub fn document_driving(&self, id: &ResourceId) -> bool {
+        let now = std::time::Instant::now();
+        self.connection.resources.input.driving(id, now)
+    }
+
+    /// Give `id` back to whoever else drives it, agents included.
+    pub fn hand_back_document(&mut self, id: &ResourceId) {
+        let Some(give) = self.connection.resources.input.hand_back(id) else {
+            return;
+        };
+        if let Some(client) = self.connection.client.clone() {
+            client.with_control(|control| control.send_command(give));
+            client.wake();
+        }
+        self.generation += 1;
+    }
+
+    /// Answering `question` about a screen this window drives hands the
+    /// screen back first, so the agent can act on the answer there.
+    pub(in crate::desk) fn hand_back_asked_screen(
+        &mut self,
+        terminal: &ResourceId,
+        question: &str,
+    ) {
+        let surface = (self.activities.ask(terminal).cloned())
+            .or_else(|| self.inbox.questions.ask(terminal))
+            .filter(|ask| ask.id == question)
+            .and_then(|ask| ask.surface);
+        if let Some(surface) = surface.filter(|s| self.document_driving(s)) {
+            self.hand_back_document(&surface);
+        }
     }
 
     /// The surface on screen, when it takes input now.
@@ -238,6 +282,13 @@ impl Desk {
         request: u32,
         result: &CommandResult,
     ) -> bool {
+        let held = matches!(
+            result,
+            CommandResult::Error {
+                code: ErrorCode::InputLeaseHeld,
+                ..
+            }
+        );
         match self.connection.resources.input.answer(request, result) {
             Ok(None) => false,
             Ok(Some(refusal)) => {
@@ -260,6 +311,14 @@ impl Desk {
                     NoticeKind::Error,
                     format!("Could not paste on the host: {error}"),
                 );
+                true
+            }
+            Err(_) if held => {
+                self.say(
+                    NoticeKind::Info,
+                    "Someone else is driving this. It's yours once they hand it back.",
+                );
+                self.generation += 1;
                 true
             }
             Err(error) => {

@@ -87,7 +87,7 @@ fn short_settings_and_phone_categories_have_no_fade() {
 
 #[test]
 fn keyboard_reveal_keeps_settings_controls_clear_of_the_fades() {
-    let targets = ["copy-diagnostics", "set-copy-select", "settings-theme"];
+    let targets = ["copy-diagnostics", "set-confirm-close", "settings-theme"];
     for (phone, size) in [(false, (520.0, 360.0)), (true, (320.0, 568.0))] {
         let mut rt = runtime(size, phone);
         rt.update(|d, tx| {

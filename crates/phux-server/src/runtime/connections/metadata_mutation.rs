@@ -309,11 +309,14 @@ pub(super) fn handle_set_metadata(
 
 /// Run the server's reload and encode what it did for the doorbell key.
 fn config_reload_outcome(state: &SharedState, nonce: &[u8]) -> Vec<u8> {
+    let reload = crate::runtime::services::reload_config(state);
     let outcome = phux_protocol::wire::frame::ConfigReloadOutcome {
         nonce: String::from_utf8_lossy(nonce).into_owned(),
-        refused: crate::runtime::services::reload_config(state)
+        refused: reload
+            .as_ref()
             .err()
-            .map(|reason| crate::plugin_startup::bounded_reason(&reason)),
+            .map(|reason| crate::plugin_startup::bounded_reason(reason)),
+        changed: reload.ok().flatten(),
     };
     serde_json::to_vec(&outcome).unwrap_or_else(|_| nonce.to_vec())
 }

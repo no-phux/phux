@@ -10,6 +10,7 @@ fn shell(password: bool) -> PaneOccupant {
         line_mode: password,
         icon: None,
         host: false,
+        group: 0,
     }
 }
 

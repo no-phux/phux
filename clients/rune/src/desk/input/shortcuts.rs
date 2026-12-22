@@ -24,6 +24,7 @@ impl Desk {
             return;
         }
         let tab = self.shown_tab();
+        let find_open = self.connection.find.is_some();
         match action {
             Shortcut::Copy => self.copy(tx),
             Shortcut::SelectAll => self.select_all(tx),
@@ -125,6 +126,9 @@ impl Desk {
             | Shortcut::MoveTabRight
             | Shortcut::MoveSessionUp
             | Shortcut::MoveSessionDown => self.step_shortcut(action, tx),
+        }
+        if find_open {
+            self.blur_closed_find(tx);
         }
         self.land_tab_change(tab, tx);
     }

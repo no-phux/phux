@@ -55,6 +55,8 @@ pub(crate) fn native_id(agent: &AgentSessionDescriptor) -> Option<&str> {
 }
 
 #[cfg(feature = "opencode-view")]
+mod auto;
+#[cfg(feature = "opencode-view")]
 mod compose;
 #[cfg(feature = "opencode-view")]
 mod entry;

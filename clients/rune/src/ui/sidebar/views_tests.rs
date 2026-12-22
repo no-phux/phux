@@ -257,6 +257,48 @@ fn a_folded_session_keeps_its_header_drawn_and_hides_its_rows() {
     );
 }
 
+#[test]
+fn session_name_and_chevron_share_one_hover_across_the_seam() {
+    use crate::test_support::drive::settle;
+    use crate::ui::{element, element_keys};
+    for dark in [true, false] {
+        let mut rt = listed(dark);
+        settle(&mut rt);
+        let header = element_keys::session_header(1);
+        let name = element_keys::select_session(1);
+        let fold = element_keys::fold(&session_fold_path(&rt));
+        let tools = element_keys::session_new_terminal(
+            rt.state.connection.topology.as_ref().unwrap().sessions[0]
+                .key
+                .unwrap(),
+        );
+        let (fx, y) = rt.find(&fold).unwrap();
+        let (nx, _) = rt.find(&name).unwrap();
+        let [left, _, width, _] = element(&rt, &fold).rect;
+        let seam = left + width;
+        assert!((seam - element(&rt, &name).rect[0]).abs() < 0.01);
+        let rest = element(&rt, &header);
+        let target_fills = |rt: &rune::Runtime<crate::desk::Desk>| {
+            [&name, &fold].map(|key| element(rt, key).effective_fill)
+        };
+        let idle = target_fills(&rt);
+        for x in [nx, seam + 0.5, seam - 0.5, fx, nx] {
+            rt.pointer_move(x, y);
+            settle(&mut rt);
+            let row = element(&rt, &header);
+            assert_eq!(row.rect, rest.rect);
+            assert!(row.hover > 0.99, "lost header hover at {x}");
+            assert_ne!(row.effective_fill, rest.effective_fill);
+            assert_eq!(target_fills(&rt), idle, "a second hover at {x}");
+            assert!(rt.presented(&tools).unwrap().1 > 0.99);
+        }
+        rt.pointer_move(500.0, 400.0);
+        settle(&mut rt);
+        assert!(element(&rt, &header).hover < 0.01);
+        assert!(rt.presented(&tools).unwrap().1 < 0.01);
+    }
+}
+
 /// A click on a session's chevron folds it and a second click opens it,
 /// the pointer on the header first, as a hand finds it: the folded
 /// chevron stays in sight and in reach under the pointer.

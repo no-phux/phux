@@ -54,7 +54,10 @@ phux spawn --retain=600 -- make test
   side; both need `--target`.
 - `--retain=DURATION` keeps an exited pane readable by `phux resource show` and
   `phux resource wait`. Write it with `=` so a following command is not read
-  as the number. It applies to unplaced spawns.
+  as the number. A placed spawn (`--target`, `--session`) takes bare `--retain`,
+  which keeps its exit as a record for `phux resource show ^KEY`. Under
+  `[defaults] retain-on-exit = true` a placed pane also stays in its layout,
+  exited, with its last screen, until closed or `retain-on-exit-secs` passes.
 - If a placed spawn's reply is lost, read its receipt with
   `phux terminal operation` using the session and key from the error, rather
   than spawning again.

@@ -20,6 +20,7 @@ fn ask(rt: &mut Runtime<Desk>, id: &str, suggestions: &[&str]) {
                 question: WORDS.into(),
                 suggestions: suggestions.iter().map(|word| (*word).to_owned()).collect(),
                 elapsed_seconds: None,
+                resource: None,
             },
             stamp: None,
         })
@@ -425,6 +426,7 @@ fn phone_keyboard_tab_keeps_question_navigation_and_return_answers_that_question
                     question: format!("Review build {index}?"),
                     suggestions: vec![],
                     elapsed_seconds: None,
+                    resource: None,
                 },
                 stamp: None,
             })

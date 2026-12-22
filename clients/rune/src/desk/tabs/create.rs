@@ -43,6 +43,7 @@ impl Desk {
         ) else {
             return;
         };
+        self.close_find();
         self.connection
             .pending_splits
             .insert(request, (self.placement_session(&client), None));

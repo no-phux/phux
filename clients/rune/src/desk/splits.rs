@@ -122,6 +122,7 @@ impl Desk {
         ) else {
             return;
         };
+        self.close_find();
         self.unzoom_tab_of(&target);
         self.connection
             .pending_splits

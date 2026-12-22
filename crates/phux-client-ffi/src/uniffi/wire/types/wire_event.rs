@@ -149,6 +149,7 @@ pub enum WireEvent {
     /// the wire `AgentEvent::Asked` so Swift can populate its `AgentQuestion`
     /// without re-deriving the prompt from the grid: `id`/`question`/`suggestions`
     /// map one-for-one and `waiting_seconds` is the optional `elapsed_seconds`.
+    /// `surface` is the screen (document resource id) to open to answer.
     ///
     /// An announcement only: `AgentAskedState` is the level that retracts it.
     AgentAsked {
@@ -157,6 +158,7 @@ pub enum WireEvent {
         text: String,
         suggestions: Vec<String>,
         waiting_seconds: Option<u64>,
+        surface: Option<String>,
     },
     /// Whether a question is pending in the pane now: the server-owned
     /// `phux.agent.asked/v1` flag, read on attach, followed live, and re-read
@@ -338,7 +340,7 @@ impl core::fmt::Debug for WireEvent {
             CommandFinished { terminal_id, exit_code },
             CwdChanged { terminal_id, cwd },
             InputHolderChanged { terminal_id, holder, mine },
-            AgentAsked { terminal_id, question_id, text, suggestions, waiting_seconds },
+            AgentAsked { terminal_id, question_id, text, suggestions, waiting_seconds, surface },
             AgentAskedState { terminal_id, asked },
             BackgroundWork { terminal_id, running },
             PortsChanged { terminal_id, ports },

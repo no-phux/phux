@@ -92,7 +92,7 @@ pub enum Kind {
     /// A `PUT_FILE` chunk was authorized.
     #[serde(rename = "file.put")]
     FilePut,
-    /// A Terminal's input lease was taken or given back.
+    /// A Terminal's, tree's or surface's input lease was taken or given back.
     #[serde(rename = "input.lease")]
     InputLease,
     /// A `FORWARD_OPEN` dialed its target, or a server listener accepted a

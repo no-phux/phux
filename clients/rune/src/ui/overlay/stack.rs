@@ -1,11 +1,11 @@
 //! The one notification stack: bottom left on a desktop (top of the stage
 //! on a phone), in the kit's notifications region. Nearest the window's
 //! foot are the toasts, above them the focused pane's question, above that
-//! an update. Every member is the same card (`notice_card`), enters, leaves
-//! and makes room for the others on the toast's slot transition, and holds
+//! an update. Compact toast strips open into detail cards (`notice_card`).
+//! Every member enters, leaves and makes room on the toast's slot transition, and holds
 //! its place by its key; nothing else floats in a corner.
 
-use rune::{El, col, row};
+use rune::{El, Key, KeyEvent, Tx, col, row};
 use rune_kit::toast_stack::{PEEK, ToastEntry, VISIBLE};
 use rune_kit::{Button, ButtonVariant, ControlSize, ToastRegion};
 
@@ -87,12 +87,9 @@ pub(in crate::ui) fn notices(desk: &Desk, p: &Tokens) -> Option<El> {
     Some(region)
 }
 
-/// The toasts, clear of the live pill. Each leads with a brief headline
-/// over one line of detail. Collapsed, the front one shows with up to two
-/// more peeking behind it; the pointer over the toasts, or a click that
-/// pins them, opens every one of up to [`VISIBLE`] at its own height,
-/// detail and all, newest nearest the edge, growing up on the list spring.
-/// Timers pause while they are open (`Desk::toasts`).
+/// Compact, single-line toasts, newest nearest the edge. Hover reveals
+/// older entries and pauses their timers; only a click opens their details
+/// and actions. Collapsed, up to two older entries peek behind the front.
 fn toasts(desk: &Desk, t: &Tokens) -> Option<El> {
     if desk.inbox.open {
         return None;
@@ -120,8 +117,11 @@ fn toasts(desk: &Desk, t: &Tokens) -> Option<El> {
     };
     let lines = shown.into_iter().map(|entry| {
         let front = entry.id == front.id;
-        let card = toast_card(desk, entry, front, open, t);
-        let card = if front && !open {
+        let card = toast_card(desk, entry, front, toasts.pinned(), t);
+        // Keep the front toast's ancestry stable when details open, so
+        // keyboard focus survives the change from strip to card.
+        let card = if front {
+            let behind = if open { 0 } else { behind };
             peeked(card, behind, corner.top(), t)
         } else {
             card
@@ -211,11 +211,9 @@ fn peeked(card: El, behind: usize, below: bool, t: &Tokens) -> El {
         .child(card)
 }
 
-/// One toast, a [`notice_card::Card`] like every member: the machine's
-/// dot and an error's mark, its headline, its close; its detail under
-/// them, one line collapsed and whole open; its offer at the foot. A
-/// click pins the stack open, or lets it go. The front toast keeps the
-/// plain keys (`toast`, `toast-offer`, `toast-close`); those behind it add
+/// One useful line with a quiet close, machine dot and error mark. A
+/// click reveals the full card and its actions, or collapses it. The front
+/// toast keeps the plain keys (`toast`, `toast-offer`, `toast-close`); those behind it add
 /// their id.
 fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, open: bool, t: &Tokens) -> El {
     let notice = &entry.options;
@@ -231,7 +229,7 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, open: bool, 
     let ground = t.roles.layer.overlay;
     // An offer a chord also reaches shows that chord's keycaps.
     let chord = (notice.chord).and_then(|c| desk.features.keys.chords(c).into_iter().next());
-    let offer = notice.action.map(|(label, _)| {
+    let offer = notice.action.filter(|_| open).map(|(label, _)| {
         chord
             .map_or_else(
                 || Button::new(label),
@@ -261,15 +259,69 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, open: bool, 
         }));
     card.body.extend(detail);
     card.actions.extend(offer);
-    notice_card::card(card, false, false, t)
-        .on_drag(keep_from_pane)
+    let card = if open {
+        notice_card::card(card, false, false, t)
+    } else {
+        compact_toast(card, t)
+    };
+    let (label, help) = if open {
+        ("Hide notification details", "Click to collapse")
+    } else {
+        ("Show notification details", "Click for details")
+    };
+    let focus_key = key("toast");
+    card.on_drag(keep_from_pane)
+        .on_key(move |d: &mut Desk, event, tx| toast_key(d, &focus_key, event, tx))
+        .role("button")
+        .focusable(true)
+        .label(label)
         .on_press(|d: &mut Desk| d.pin_toasts())
         .cursor(rune::Cursor::Pointer)
-        .help(if desk.toasts().pinned() {
-            "Click to let go"
-        } else {
-            "Click to keep open"
-        })
+        .help(help)
+}
+
+/// Only the disclosure itself takes these keys: its action and close keep
+/// their own handling. Held keys never repeatedly open and close a toast.
+fn toast_key(desk: &mut Desk, key: &str, event: &KeyEvent, tx: &Tx) -> bool {
+    if tx.focused() != Some(key) || event.mods != rune::Mods::NONE {
+        return false;
+    }
+    let activate = match &event.key {
+        Key::Enter => true,
+        Key::Text(text) => text == " ",
+        Key::Escape => desk.toasts().pinned(),
+        _ => false,
+    };
+    if !activate {
+        return false;
+    }
+    if !tx.key_repeat() {
+        desk.pin_toasts();
+    }
+    true
+}
+
+/// The resting toast: a tight, softly rounded glass strip, not a card.
+fn compact_toast(c: notice_card::Card, t: &Tokens) -> El {
+    let s = &t.space;
+    let strip = row()
+        .key(c.key)
+        .w_full()
+        .max_w(EXTENTS.toast_w)
+        .min_h(s.row_h)
+        .pl(s.s3)
+        .pr(s.s1)
+        .py(s.s1)
+        .gap(s.s2)
+        .items_center()
+        .children(c.lead)
+        .child(c.title.grow(1.0).min_w(0.0))
+        .child(c.close);
+    Surface::new(Tier::Floating)
+        .radius(t.radius.md)
+        .ground(Ground::glass(Glass::Toast, t.roles.layer.overlay, false))
+        .edge(Edging::Sheen)
+        .dress(strip.continuous_corners(), t)
 }
 
 /// A toast's headline and the detail under it. The headline is the voice,
@@ -277,15 +329,19 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, open: bool, 
 /// announcement, or the headline when the words are brief enough to be
 /// their own.
 fn toast_words(notice: &Notice, open: bool, t: &Tokens) -> (El, Option<El>) {
+    if !open {
+        return (
+            notice_text(notice, t)
+                .max_lines(1)
+                .truncate()
+                .color(t.roles.text.text.paint()),
+            None,
+        );
+    }
     let headline = notice_card::title(notice.headline().to_owned(), t);
     if notice.detail().is_none() {
         return (headline.role("status"), None);
     }
     let detail = notice_text(notice, t).color(t.roles.text.dim.paint());
-    let detail = if open {
-        detail
-    } else {
-        detail.max_lines(1).truncate()
-    };
     (headline.a11y_hidden(), Some(detail))
 }

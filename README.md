@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  A terminal multiplexer that keeps your shells running and shows which coding agents need you.
+  A persistent workspace for your terminals, apps, and agents across machines.
 </p>
 
 ![Two panes in the phux desktop app: a wave drawn in the terminal and the Python code that draws it.](./docs/assets/workspace.webp)

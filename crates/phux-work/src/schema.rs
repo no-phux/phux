@@ -129,6 +129,10 @@ pub(crate) fn prepare_supported(conn: &Connection, supported: i64) -> Result<(),
     // Additive tables leave `user_version` alone, so a binary that predates
     // them still opens the store and ignores them.
     conn.execute_batch(crate::coord::SCHEMA)?;
+    #[cfg(feature = "decision-inbox")]
+    if supported >= 3 {
+        conn.execute_batch(crate::decision::SCHEMA)?;
+    }
     conn.execute_batch(LAUNCH_INTENT)?;
     Ok(())
 }

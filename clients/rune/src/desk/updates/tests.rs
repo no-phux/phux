@@ -355,6 +355,36 @@ fn a_dismissed_card_stays_shut_until_a_newer_version() {
 }
 
 #[test]
+fn a_closed_card_stays_closed_after_a_relaunch_until_a_newer_version() {
+    let resolved = Resolved::offline("dismissal prefs");
+    let mut desk = crate::test_support::window();
+    desk.updater = updater();
+    desk.updater.release = Some(release("1.0"));
+    assert!(desk.updater.card_open());
+    desk.dismiss_update();
+    assert_eq!(
+        desk.prefs.get::<String>("update_dismissed").as_deref(),
+        Some("99.0.0")
+    );
+
+    let mut relaunched = Updater::new(&desk.prefs, &resolved);
+    relaunched.release = Some(release("1.0"));
+    relaunched.install = Ok(PathBuf::from("/Applications/Phux.app"));
+    assert!(
+        !relaunched.card_open(),
+        "a closed card stays closed across launches"
+    );
+    relaunched.release = Some(Release {
+        version: "100.0.0".to_owned(),
+        ..release("1.0")
+    });
+    assert!(relaunched.card_open(), "a newer version opens it again");
+
+    desk.reopen_update();
+    assert_eq!(desk.prefs.get::<String>("update_dismissed"), None);
+}
+
+#[test]
 fn asking_always_answers_and_closing_ends_it() {
     let mut updater = updater();
     updater.check_now();

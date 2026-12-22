@@ -50,6 +50,7 @@ mod panes;
 mod path_query;
 mod resources;
 mod view;
+mod view_only;
 
 pub use attach::AttachPreference;
 use attach::Discovery;
@@ -244,6 +245,9 @@ pub struct Connection {
     spawn_initial_size: bool,
     /// The server advertised `ORGANIZATION` in `HELLO_OK`.
     organization: bool,
+    /// The whoami request in flight, and whether its record granted no input.
+    whoami_pending: Option<u32>,
+    view_only: bool,
     attach_preference: AttachPreference,
     discovery: Discovery,
     /// The attached session's persistent key, when the server reports one.
@@ -312,6 +316,8 @@ impl Connection {
             pane_error: None,
             spawn_initial_size: false,
             organization: false,
+            whoami_pending: None,
+            view_only: false,
             attach_preference: AttachPreference::default(),
             discovery: Discovery::Idle,
             session_key: None,

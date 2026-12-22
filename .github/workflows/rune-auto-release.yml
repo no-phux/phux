@@ -8,7 +8,8 @@
 # hand steps still work. Logic: clients/rune/xtask/src/release (`cargo xtask release`).
 # A bump PR the guard still refuses three hours after its head was cut is
 # rebuilt on main by the next run of any trigger, which fails once to say so.
-# A release SHA that is still not green after six hours fails the run once.
+# A bump that merged red is tagged at the first green commit after it on main.
+# A release with no green commit after six hours fails the run once.
 # Later runs find that line in this workflow's failed logs and exit 0.
 #
 # Push as the release App, never GITHUB_TOKEN: its pushes trigger no

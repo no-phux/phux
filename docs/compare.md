@@ -17,6 +17,7 @@ Try a familiar task in phux while your existing workspace keeps running.
 | Ghostty as your terminal | Run `phux` inside it. Import a [theme](./themes.md) separately from key bindings. |
 | Rex Lua configuration | Point phux at your [init.lua](./lua.md#point-phux-at-the-file) and inspect `phux lua keymap`. |
 | Herdr workspaces or cmux tabs | Organize sessions by [project](./projects.md#grouping-sessions) and inspect agent state with `phux agent list`. |
+| One's agent inbox on your phone | [Pair the phone](./clients.md#phones) with the computer that runs your agents. Their questions arrive in the Inbox; phux has no account or telemetry ([privacy](./privacy.md)). |
 | OpenCode (Rune) | Use the [phux plugin](../integrations/opencode-rune/README.md) to see agents in the OpenCode app. The phux [desktop app](./clients.md#desktop) is a separate client for phux sessions. |
 
 ## Choose by the job

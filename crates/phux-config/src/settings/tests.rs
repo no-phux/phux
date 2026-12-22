@@ -14,6 +14,7 @@ const OPTIONAL_KEYS: &[&str] = &[
     "defaults.attach-session",
     "labs.predictive-echo",
     "labs.opencode-timeline",
+    "labs.opencode-auto-view",
     "labs.plugin-ui",
     "labs.bypane-companion",
     "labs.resync-logs",

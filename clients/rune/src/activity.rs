@@ -19,7 +19,10 @@ use phux_protocol::wire::frame::PaneUnseen;
 /// A shell command this long that finishes off screen is worth a mark.
 const LONG_COMMAND: Duration = Duration::from_secs(5);
 
+mod ask;
 mod seen;
+
+pub(crate) use ask::Ask;
 
 /// Shared by question timestamps and their captions.
 pub(crate) fn question_now() -> Instant {
@@ -68,34 +71,6 @@ pub(crate) struct Activity {
     unseen: Option<PaneUnseen>,
     /// When the mark last changed, for ranking what needs you.
     pub changed_at: Option<Instant>,
-}
-
-/// A question an agent is waiting on.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Ask {
-    pub id: String,
-    pub text: String,
-    pub suggestions: Vec<String>,
-    /// When it started waiting, when known.
-    pub since: Option<Instant>,
-}
-
-/// How ACP question ids start (`phux-agent-host`): the agent runs behind the
-/// protocol, not at a shell, and the terminal refuses typing.
-const ACP_QUESTION: &str = "acp-question:";
-
-impl Ask {
-    /// Whether typing into the terminal can answer it.
-    pub fn typed(&self) -> bool {
-        !self.id.starts_with(ACP_QUESTION)
-    }
-
-    /// Whether Rune can send an answer to it: typed, and naming itself. An
-    /// ask with no id can't be told from the next one, so the runtime
-    /// refuses to type into it; it is answered in its pane.
-    pub fn answerable(&self) -> bool {
-        self.typed() && !self.id.is_empty()
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -272,6 +247,7 @@ impl Activity {
                 text,
                 suggestions,
                 waiting_seconds,
+                resource,
                 ..
             } => {
                 let waited = Duration::from_secs(waiting_seconds.unwrap_or(0));
@@ -281,6 +257,7 @@ impl Activity {
                     text: text.clone(),
                     suggestions: suggestions.clone(),
                     since: Some(now.checked_sub(waited).unwrap_or(now)),
+                    surface: resource.clone(),
                 });
             }
             Event::CommandStarted { .. } => {

@@ -2107,6 +2107,9 @@ Flags:
                                   order.
       --elapsed-seconds <DURATION>  How long the agent has already been waiting.
                                   A bare number is seconds.
+      --surface <ID>              A screen the person opens to answer: a
+                                  document resource such as a `pixel_surface`,
+                                  by id (`@7`). Clients offer to open it.
       --json                      Print JSON instead of text (`phux help json`).
   -h, --help                      Print help
 
@@ -2118,6 +2121,8 @@ Examples:
     $ phux ask work:1.0 --id deploy --suggest Yes --suggest No "Deploy?"
 
     $ phux ask @3 --json "Need approval"
+
+    $ phux ask @3 --surface @7 --suggest Done "Sign in to GitHub on this screen"
 ```
 
 ## `phux attach`
@@ -8220,6 +8225,7 @@ Commands:
   grant    Mint a folder-scoped share grant
   grants   List share grants
   grep     Search files in a share
+  link     Print a read-only browser link to one session
   ls       List one directory in a share
   mv       Move one file, replacing the destination only when `--to-rev` matches
   pull     Copy files from a share onto this machine
@@ -8419,6 +8425,34 @@ Global flags:
       --socket <PATH>             Server socket (default: `$PHUX_SOCKET`)
       --color <WHEN>              Colour: auto (default), always, never
       --json                      Print JSON instead of text (`phux help json`).
+```
+
+## `phux share link`
+
+```text
+Print a read-only browser link to one session
+
+Anyone with the link watches SESSION live in a browser and cannot type, resize,
+or reach another session. It ends at `--ttl` or on `phux pair revoke ID`; `phux
+pair ls` lists it. Needs a WebSocket listener (`[policy] mode = "paired"`). The
+link is a secret.
+
+Usage: phux share link [--ttl <DURATION>] [--host <HOST:PORT>] <SESSION>
+
+Arguments:
+  <SESSION>  Session name.
+
+Flags:
+      --ttl <DURATION>    Lifetime, at most 1d. A bare number is seconds.
+                          (default: 1h)
+      --host <HOST:PORT>  The `HOST:PORT` or `wss://` URL browsers dial, instead
+                          of the listener's own address.
+  -h, --help              Print help
+
+Global flags:
+      --socket <PATH>     Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>      Colour: auto (default), always, never
+      --json              Print JSON instead of text (`phux help json`).
 ```
 
 ## `phux share ls`
@@ -9024,8 +9058,8 @@ Flags:
       --retain [DURATION]        Keep the pane inspectable after its process
                                  exits, for this long (a bare number is seconds;
                                  bare `--retain`: the server's default), through
-                                 `phux resource show` and `wait`. Unplaced spawn
-                                 only.
+                                 `phux resource show` and `wait`. Placed: no
+                                 DURATION; it keeps only its exit record.
       --idempotency-key <HEX32>  Make the spawn safe to retry: a repeat with the
                                  same key (32 hex digits) and the same request
                                  answers the first pane instead of spawning

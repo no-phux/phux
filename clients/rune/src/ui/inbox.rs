@@ -255,6 +255,7 @@ fn waiting_card(desk: &Desk, waiting: &Waiting, picked: bool, t: &Tokens) -> El 
             .color(t.roles.text.text.paint())
             .wrap(),
     );
+    body = body.children(inline::open_surface(ask, &waiting.session, phone, t));
     if !ask.typed() {
         let panel = super::questions::panel(desk, &waiting.terminal, ask, t);
         return body.child(panel);
@@ -429,7 +430,7 @@ fn item_row(desk: &Desk, item: &Item, index: usize, picked: bool, t: &Tokens) ->
         .label(item_name(item, t))
         .focus_selected(picked);
     row.pressable(t)
-        .on_press(move |d: &mut Desk, tx: &mut rune::Tx| d.pick_item(index, tx))
+        .on_press(move |d: &mut Desk, tx: &mut rune::Tx| d.tap_item(index, tx))
         .child(body.role("group"))
 }
 

@@ -227,22 +227,41 @@ fn a_hold_selects_by_words_and_lifting_copies_the_selection() {
     no_input(&client);
 }
 
+/// A hold on a URL selects the whole URL, scheme and all, wherever on it
+/// the finger lands and across a soft wrap; a word stops at its colon
+/// (phux-cf5ww.14).
 #[test]
-fn a_hold_on_a_url_copies_it_with_its_scheme() {
-    let (client, mut rt) = fixture(true);
-    output(&client, 1, 1, b"\x1b[2J\x1b[Hsee https://phux.sh/a now\r\n");
-    poll(&mut rt);
-    let [x, y] = rt.state.connection.origins[&id(1)];
-    let m = rt.state.metrics();
-    let (x, y) = (x + 14.5 * m.cell_w, y + 0.5 * m.cell_h);
-    touch(&mut rt, Started, x, y);
-    poll_at(&mut rt, 1.0);
-    poll_at(&mut rt, 1.4);
-    assert!(rt.copy_request.is_none(), "copy waits for lift");
-    touch(&mut rt, Ended, x, y);
-    let copied = rt.copy_request.take().expect("lifting copies");
-    assert_eq!(copied.content().text(), "https://phux.sh/a");
-    no_input(&client);
+fn a_hold_on_a_url_selects_and_copies_it_with_its_scheme() {
+    // On the URL's scheme, its host, and past a wrap at the grid's edge.
+    for (n, row, col) in [(0, 0.5, 5.5), (1, 0.5, 14.5), (2, 1.5, 1.5)] {
+        let (client, mut rt) = fixture(true);
+        let view = rt.state.connection.shown.as_ref().unwrap().view.unwrap();
+        let cols = usize::from(client.acquire_view(view).unwrap().cols);
+        let lead = if n == 2 { cols - 10 } else { 4 };
+        let pad = "x ".repeat(lead / 2);
+        let line = format!("\x1b[2J\x1b[H{pad}https://phux.sh/a. now\r\n");
+        output(&client, 1, 1, line.as_bytes());
+        poll(&mut rt);
+        let [x, y] = rt.state.connection.origins[&id(1)];
+        let m = rt.state.metrics();
+        let (x, y) = (x + col * m.cell_w, y + row * m.cell_h);
+        let t = 1.0 + f64::from(n);
+        poll_at(&mut rt, t);
+        touch(&mut rt, Started, x, y);
+        poll_at(&mut rt, t + 0.4);
+        assert!(rt.copy_request.is_none(), "copy waits for lift");
+        touch(&mut rt, Moved, x, y);
+        touch(&mut rt, Ended, x, y);
+        let selected = client.engine().unwrap().view_selection_text(view).unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&selected),
+            "https://phux.sh/a",
+            "case {n}"
+        );
+        let copied = rt.copy_request.take().expect("lifting copies");
+        assert_eq!(copied.content().text(), "https://phux.sh/a");
+        no_input(&client);
+    }
 }
 
 #[test]

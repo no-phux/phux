@@ -25,6 +25,7 @@ pub(crate) const CONNECTING: &str = "Connecting… Try again once the window is 
 
 impl Desk {
     pub(super) fn wait_for_session(&mut self, name: String) {
+        self.close_find();
         self.connection.view_choice += 1;
         self.connection.pending_session_origin = self.connection.callback_fence();
         self.connection.pending_session = Some(name);

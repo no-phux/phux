@@ -262,6 +262,7 @@ impl Desk {
     /// Type `text` as the answer to `question`. The runtime refuses a stale
     /// question, so a reply can't land on whatever the agent moved on to.
     pub fn answer(&mut self, terminal: &ResourceId, question: &str, text: &str) {
+        self.hand_back_asked_screen(terminal, question);
         let Some(client) = &self.connection.client else {
             return;
         };
@@ -528,5 +529,6 @@ fn decision_notice(outcome: &DecisionOutcome) -> Option<String> {
 
 mod dismiss;
 mod notify;
+mod tap;
 #[cfg(test)]
 mod tests;

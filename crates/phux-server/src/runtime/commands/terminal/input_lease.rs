@@ -2,10 +2,29 @@
 
 use phux_protocol::wire::frame::{CommandResult, ControlAction, ErrorCode, InputMode};
 
+use crate::resource::ResourceHandle;
 use crate::runtime::commands::terminal::input_route::{LeaseGrant, terminal_handle};
-use crate::state::{ClientId, SharedState};
+use crate::state::{ClientId, ServerState, SharedState};
 
-/// Handle `ACQUIRE_INPUT` (ADR-0033): take the pane's exclusive input lease.
+/// The local Terminal, accessibility tree or pixel surface behind `id`: a
+/// person driving an app's tree or surface holds its lease as a pane's, and
+/// [`ServerState::document_input_blocked`] pauses everyone else's input to
+/// that app (`docs/authority.md#handing-off`).
+fn leasable(
+    s: &ServerState,
+    id: &phux_protocol::ids::ResourceId,
+) -> Result<(phux_core::ids::ResourceId, ResourceHandle), CommandResult> {
+    use phux_core::ResourceKind::{AccessibilityTree, PixelSurface};
+    let document = s
+        .idspace
+        .resource_from_wire(id)
+        .and_then(|core| Some((core, s.resources().handle(core)?.clone())))
+        .filter(|(_, handle)| matches!(handle.kind, AccessibilityTree | PixelSurface));
+    document.map_or_else(|| terminal_handle(s, id), Ok)
+}
+
+/// Handle `ACQUIRE_INPUT` (ADR-0033): take the pane's, tree's or surface's
+/// exclusive input lease.
 /// `Cooperative` fails with `InputLeaseHeld` against another holder; `Seize`
 /// preempts. A grant broadcasts `TerminalControl` and arms `ttl_ms`
 /// (`0` = never). Satellite ids never reach here (`route_to_satellite`).
@@ -17,7 +36,7 @@ pub(crate) async fn handle_acquire_input(
     ttl_ms: u32,
 ) -> CommandResult {
     let granted = state.with_mut(|s| {
-        let (core, handle) = terminal_handle(s, terminal_id)?;
+        let (core, handle) = leasable(s, terminal_id)?;
         let prior = s.leases().holder(core);
         if mode == InputMode::Cooperative
             && let Some(holder) = prior
@@ -151,7 +170,7 @@ pub(crate) async fn handle_release_input(
     terminal_id: &phux_protocol::ids::ResourceId,
 ) -> CommandResult {
     let released = state.with_mut(|s| {
-        let (core, handle) = terminal_handle(s, terminal_id)?;
+        let (core, handle) = leasable(s, terminal_id)?;
         let did_release = s.release_input_lease(core, client_id);
         if did_release {
             // The lease's TTL goes with it.

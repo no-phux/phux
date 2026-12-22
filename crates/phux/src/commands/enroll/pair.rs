@@ -210,18 +210,25 @@ pub(crate) fn write_token(path: &Path, token: &str) -> Result<(), String> {
     }
     // Create with the restrictive mode rather than chmod-after-write: a
     // world-readable window, however brief, is a window on a bearer token.
+    // `mode` applies only on create, so tighten any pre-existing file on the
+    // open descriptor before writing, and refuse symlinks via `O_NOFOLLOW`.
     #[cfg(unix)]
     {
         use std::io::Write as _;
-        use std::os::unix::fs::OpenOptionsExt as _;
+        use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
         let mut file = std::fs::OpenOptions::new()
             .write(true)
             .create(true)
             .truncate(true)
             .mode(0o600)
+            .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits().cast_signed())
             .open(path)
             .map_err(|err| format!("could not write {}: {err}", path.display()))?;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))
+            .map_err(|err| format!("could not write {}: {err}", path.display()))?;
         writeln!(file, "{token}")
+            .map_err(|err| format!("could not write {}: {err}", path.display()))?;
+        file.sync_all()
             .map_err(|err| format!("could not write {}: {err}", path.display()))?;
     }
     #[cfg(not(unix))]

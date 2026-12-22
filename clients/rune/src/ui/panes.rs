@@ -417,7 +417,6 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
         .child(grid_layer)
         .children(sized_by::note(desk, id, &frame, area, held, pad, ink))
         .children(overlay::history(desk, id, &frame, area, ink))
-        .children(tab_badge(desk, id, t))
         .children(super::pane_marks::marks(desk, id, t));
     let reader = desk.grid_reader();
     let host = grid::beneath_reader(host, &frame, &desk.metrics(), reader, pad);
@@ -433,21 +432,6 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
         super::rows::drop_outline(rim(radius), true, t)
     }));
     keyed(desk, id, frame, t)
-}
-
-/// `2/3` in the corner of a pane among a split's tabs.
-fn tab_badge(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
-    let slot = (desk.connection.slots.iter()).find(|slot| slot.strip.contains(id))?;
-    let at = slot.strip.iter().position(|tab| tab == id)? + 1;
-    let label = format!("{at}/{}", slot.strip.len());
-    Some(
-        rune::text(label)
-            .key(format!("slot-tab-{id}"))
-            .font(t.ty.caption)
-            .color(t.roles.text.dim.paint())
-            .pin(None, Some(t.space.s1), Some(t.space.s2), None)
-            .inert(),
-    )
 }
 
 /// A pane as a card, or bare on a phone, where the terminal runs edge to edge
@@ -487,7 +471,8 @@ fn terminal_layer(
         .offset(0.0, -rise)
         .offset_motion(rune::Anim::INSTANT);
     let glide = grid::glide(desk.settings.terminal.cursor_smooth, t);
-    let caret = grid::caret(frame, keyboard, &metrics, colors, desk.blink.glow(t), glide);
+    let caret = grid::caret(frame, keyboard, &metrics, colors, desk.blink.glow(t), glide)
+        .filter(|_| desk.exited(id).is_none());
     // The viewport's size: the fringe row runs past it, clipped.
     let mut layer = el()
         .size(

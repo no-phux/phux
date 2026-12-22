@@ -168,6 +168,24 @@ fn every_registered_hook_arm_is_handled_and_vice_versa() {
     assert!(!stream.contains("run_phux ask"));
 }
 
+/// A finished turn's idle ping settles the state through `done` and never
+/// reaches `blocked`, whose arm raises the attention ask; permission and
+/// elicitation prompts still do.
+#[test]
+fn only_real_asks_route_to_blocked() {
+    let arm = |kind: &str| {
+        HOOKS
+            .iter()
+            .find(|(event, matcher, _)| {
+                *event == "Notification" && matcher.split('|').any(|m| m == kind)
+            })
+            .map(|(_, _, arm)| *arm)
+    };
+    assert_eq!(arm("idle_prompt"), Some("done"));
+    assert_eq!(arm("permission_prompt"), Some("blocked"));
+    assert_eq!(arm("elicitation_dialog"), Some("blocked"));
+}
+
 /// The text of `wrapper` between the first occurrence of `from` and
 /// the next occurrence of `to`.
 pub(super) fn section<'a>(wrapper: &'a str, from: &str, to: &str) -> &'a str {

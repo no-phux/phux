@@ -312,6 +312,11 @@ const TRISTATE_ROWS: &[(&str, &str)] = &[
         "unset — on. `false` hides OpenCode conversations in the app on desktop and phone",
     ),
     (
+        "labs.opencode-auto-view",
+        "unset — off. `true` switches a shown terminal to a new OpenCode conversation \
+         automatically and requires `labs.opencode-timeline`",
+    ),
+    (
         "labs.plugin-ui",
         "unset — off. `true` runs plugins' `[ui]` scripts in a desktop app \
          build with the `plugin-ui` feature",
