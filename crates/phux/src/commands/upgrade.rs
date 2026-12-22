@@ -8,15 +8,15 @@
 
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 use std::time::Duration;
 
 use phux_client::attach::AttachError;
+
 use phux_config::socket::default_socket_path;
 use phux_protocol::ids::ResourceId;
 
 use crate::commands::server_target::ServerTarget;
-use crate::commands::{cli_runtime, report_no_server, warn_interleaved_degradation};
+use crate::commands::{cli_runtime, warn_interleaved_degradation};
 use crate::output::Severity;
 
 /// What a server said when asked to graceful-upgrade.
@@ -37,6 +37,10 @@ pub(crate) const TRANSIENT_BACKOFF: [Duration; 3] = [
     Duration::from_millis(1500),
     Duration::from_millis(3000),
 ];
+
+/// How long the old image has to `exec` after its ack. Preparation and
+/// validation happen before the ack, so this is normally a blink.
+const EXEC_WAIT: Duration = Duration::from_secs(5);
 
 /// Server refusals that ask the caller to try again: `TreeChanged` and
 /// `PaneExiting` say so, and `HandoffDeadline` is the same race measured by
@@ -286,6 +290,9 @@ pub(crate) struct LiveUpgrade<'a> {
     socket: &'a Path,
     runtime: tokio::runtime::Runtime,
     quiet: bool,
+    /// After an ack, hold the connection until the old image closes it at
+    /// `exec`, so a later connection reaches the new image.
+    await_exec: bool,
 }
 
 impl<'a> LiveUpgrade<'a> {
@@ -301,13 +308,14 @@ impl<'a> LiveUpgrade<'a> {
             socket,
             runtime,
             quiet,
+            await_exec: false,
         })
     }
 }
 
 impl UpgradeEnv for LiveUpgrade<'_> {
     fn send_upgrade(&mut self) -> Result<UpgradeAck, AttachError> {
-        let socket = self.socket;
+        let (socket, await_exec) = (self.socket, self.await_exec);
         self.runtime.block_on(async move {
             let mut conn = ServerTarget::local(socket).connect().await?;
             match phux_client::upgrade::upgrade(&mut conn, 0).await {
@@ -316,6 +324,10 @@ impl UpgradeEnv for LiveUpgrade<'_> {
                 // upgrade is under way.
                 Ok((ack, degradation)) => {
                     warn_interleaved_degradation(&degradation);
+                    if await_exec && ack == UpgradeAck::Upgrading {
+                        let closed = async { while conn.recv().await.is_ok() {} };
+                        let _ = tokio::time::timeout(EXEC_WAIT, closed).await;
+                    }
                     Ok(ack)
                 }
                 Err(AttachError::Disconnected) => Ok(UpgradeAck::Upgrading),
@@ -389,58 +401,8 @@ pub(crate) fn resolve_socket(socket: Option<PathBuf>) -> (PathBuf, Option<PathBu
     (socket.clone().unwrap_or_else(default_socket_path), socket)
 }
 
-/// `phux upgrade` — ask the running server to graceful-upgrade itself in place.
-///
-/// The server snapshots every pane, re-execs the on-disk binary, and re-adopts
-/// the live PTYs, so the shells / editors / agents in every session survive
-/// the binary update. Attached clients (including this one's siblings) see a
-/// brief disconnect and reconnect. Transient refusals are retried briefly;
-/// an older server blocked by agent sessions gets them closed with consent.
-/// Exit codes: 0 on a clean ack or the expected re-exec disconnect, 1 on no
-/// server, 2 on a server-side refusal.
-///
-/// This verb does not fetch anything. `phux update` is the user-facing command
-/// that discovers, downloads, verifies, and installs a release and then calls
-/// this one.
-pub(crate) fn run_upgrade(
-    socket: Option<PathBuf>,
-    close_agent_sessions: bool,
-    json: bool,
-) -> ExitCode {
-    let (socket_path, explicit) = resolve_socket(socket);
-    // Machine output never prompts; the flag still grants the recovery.
-    let consent = if json && !close_agent_sessions {
-        Consent::Advise
-    } else {
-        Consent::detect(close_agent_sessions)
-    };
-    let outcome = LiveUpgrade::new(&socket_path, json)
-        .and_then(|mut env| drive(&mut env, consent, explicit.as_deref()));
-
-    match outcome {
-        Ok(UpgradeAck::Upgrading) if json => crate::output::json(&serde_json::json!({
-            "schema_version": 1,
-            "result": "upgrading",
-            "socket": socket_path.display().to_string(),
-        })),
-        Ok(UpgradeAck::Upgrading) => {
-            // Says what happened: this verb fetches nothing, so the version
-            // changes only if a newer binary was already installed.
-            ok!("server restarting on the binary installed on disk; sessions preserved");
-            hint!("nothing was downloaded; `phux update` installs a newer release");
-            ExitCode::SUCCESS
-        }
-        Ok(UpgradeAck::Refused(message)) => {
-            error!("upgrade refused: {message}");
-            ExitCode::from(2)
-        }
-        Ok(UpgradeAck::Unexpected(message)) => {
-            error!("{message}");
-            ExitCode::from(2)
-        }
-        Err(err) => report_no_server(&err, &socket_path, "upgrade"),
-    }
-}
+mod verb;
+pub(crate) use verb::run_upgrade;
 
 #[cfg(test)]
 mod tests;

@@ -281,6 +281,13 @@ known ancestor gives `update_available: false` on check and
 `update_downgrade_refused` (exit 1) on install; another SHA is an upgrade.
 `--version` pins stable tags and cannot combine with `--channel next`.
 
+## Upgrade result
+
+`phux upgrade --json` returns `schema_version: 1`, `result: "upgrading"`,
+`socket`, `previous_version` (the server's version before the restart) and
+`version` (the version serving after it). Either is null when the server did
+not answer `whoami` in time.
+
 ## Session archive JSON
 
 `phux archive export` writes `schema_version: 3` to stdout or atomically
