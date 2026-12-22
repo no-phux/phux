@@ -3,23 +3,24 @@
 use phux_core::block::{Model, Record};
 use phux_core::{
     Actor, Applied, ArrangementOwner, Attrs, AuthorityId, Command, EntryRef, EntryTarget,
-    FreshKeys, Group, InstanceId, LayoutNode, Op, OperationId, Org, SequentialKeys, SessionKey,
-    SessionLifetime, SplitDir, Stamp, apply,
+    FreshKeys, Group, InstanceId, LayoutNode, Op, OperationId, Org, Reply, SequentialKeys,
+    SessionKey, SessionLifetime, SplitDir, Stamp, apply,
 };
 
 use super::super::take::tab_key;
 use super::super::{Compare, Followed, Kept, Lost, READS, SAME_KIND, Step};
 
-const INTAKE: SessionKey = SessionKey::from_bytes([8; 16]);
+pub(super) const INTAKE: SessionKey = SessionKey::from_bytes([8; 16]);
 
-struct Server {
-    org: Org,
+/// 1.x with a model beside it, as a release has them.
+pub(super) struct Server {
+    pub(super) org: Org,
     keys: SequentialKeys,
-    kept: Kept,
+    pub(super) kept: Kept,
 }
 
 impl Server {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let id = AuthorityId::from_bytes([9; 16]);
         let mut org = Org::new(id, INTAKE, InstanceId::from_bytes([7; 16]), Stamp(1));
         let mut keys = SequentialKeys::default();
@@ -62,8 +63,22 @@ impl Server {
         Ok(self.kept.follow(&step, Compare::Touched))
     }
 
-    fn follow(&mut self, op: &Op) -> Result<Followed, String> {
+    pub(super) fn follow(&mut self, op: &Op) -> Result<Followed, String> {
         self.run(op.clone(), op)
+    }
+
+    /// Follow `op`, which the model must do the same. Its id and answer.
+    pub(super) fn in_step(&mut self, op: &Op) -> Result<(OperationId, Reply), String> {
+        match self.follow(op)? {
+            Followed::InStep => {}
+            followed => return Err(format!("{followed:?}")),
+        }
+        let last = self
+            .org
+            .receipts()
+            .max_by_key(|row| (row.at, row.operation));
+        let last = last.ok_or("no receipt")?;
+        Ok((last.operation, last.reply))
     }
 
     fn arrange(&mut self, groups: Vec<Group>) -> Result<Followed, String> {

@@ -1,5 +1,6 @@
 //! Tests of the model kept beside 1.x.
 
+mod following;
 mod keeping;
 mod random;
 mod reading;

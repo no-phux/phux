@@ -271,7 +271,15 @@ impl World {
                 session,
                 lifetime: self.lifetime(),
             },
-            6 => Op::SessionDelete { session },
+            6 => {
+                // One with nothing in it, when there is one.
+                let empty = self.org.sessions().filter(|row| {
+                    row.members.is_empty() && row.key != self.org.authority().intake_session()
+                });
+                let empty: Vec<_> = empty.map(|row| row.key).collect();
+                let session = self.dice.of(&empty).unwrap_or(session);
+                Op::SessionDelete { session }
+            }
             7 if self.dice.one_in(3) => Op::SessionKill { session },
             _ => Op::InboxResolve {
                 session,

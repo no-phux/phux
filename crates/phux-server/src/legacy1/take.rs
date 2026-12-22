@@ -87,19 +87,12 @@ pub(super) struct Reader<'a> {
 }
 
 impl Reader<'_> {
-    /// The terminal a child is bound to: only kinds that had to have a parent
-    /// are, and only while it is there.
-    pub(super) fn bound_to(self, old: &Resource) -> Option<ResourceKey> {
-        let parent = old.provenance.parent.filter(|_| old.kind.requires_parent());
-        parent.filter(|key| {
-            let parent = self.org.resource(key);
-            parent.is_some_and(|parent| parent.kind.can_parent())
-        })
-    }
-
     /// The session a block is in: a child is where its parent is.
     pub(super) fn session_of(self, old: &Resource) -> SessionKey {
-        let parent = self.bound_to(old).and_then(|key| self.org.resource(&key));
+        let parent = self
+            .org
+            .bound_to(old)
+            .and_then(|key| self.org.resource(&key));
         parent.map_or(old.session, |parent| parent.session)
     }
 
@@ -110,7 +103,7 @@ impl Reader<'_> {
 
     pub(super) fn facts(self, old: &Resource) -> Facts {
         Facts {
-            needs_binding: self.bound_to(old).is_some(),
+            needs_binding: self.org.bound_to(old).is_some(),
             ..facts(old.kind)
         }
     }
@@ -129,7 +122,7 @@ impl Reader<'_> {
             made_by: made_by(old),
             name: old.name.as_deref().and_then(name),
             detached: Some(detached(why(old.kind))),
-            bound_to: self.bound_to(old).map(block_key),
+            bound_to: self.org.bound_to(old).map(block_key),
             runs_in: runs_in.map(|key| BlockRef {
                 host: self.org.authority().id,
                 block: block_key(key),
