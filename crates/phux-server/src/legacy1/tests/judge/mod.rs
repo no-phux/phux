@@ -1,6 +1,6 @@
 //! A second opinion on how 1.x records are read as a block model.
 //!
-//! It shares nothing with [`super::super::take()`] and was written without
+//! It shares nothing with [`super::super::take`] and was written without
 //! reading it, nor the code that translates requests or compares the two. It
 //! goes only by what is written down: docs/organization.md for what a 1.x
 //! record means, and the plan for blocks for what each is to become. Both

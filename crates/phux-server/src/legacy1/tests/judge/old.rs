@@ -12,8 +12,7 @@ use phux_core::{
 };
 
 use super::plain::{
-    Area, Ending, Facts, Key, Name, Pane, Place, Program, Run, Server, Session, Shown, State, Tab,
-    What,
+    Area, Ending, Facts, Key, Pane, Place, Program, Run, Server, Session, Shown, State, Tab, What,
 };
 
 /// The four kinds that exist only under a terminal.
@@ -48,6 +47,18 @@ fn session_of(org: &Org, pane: &Resource) -> Key {
 fn readable(name: Option<&str>) -> Option<String> {
     let kept: String = name?.chars().filter(|c| !c.is_control()).collect();
     (!kept.trim().is_empty()).then_some(kept)
+}
+
+/// A session has to have a name, and its own. 1.x took none that can't be
+/// read; a damaged one is what can be read of it, or `unnamed`, and then the
+/// session's key, so that it is nobody else's.
+fn session_name(row: &phux_core::Session) -> String {
+    let kept = readable(Some(&row.name));
+    if kept.as_deref() == Some(row.name.as_str()) {
+        return row.name.clone();
+    }
+    let kept = kept.unwrap_or_else(|| "unnamed".to_owned());
+    format!("{kept} {}", row.key)
 }
 
 /// Reads layouts, and remembers which panes it has met: one listed twice is
@@ -145,11 +156,10 @@ pub(super) fn describe(org: &Org) -> Server<f32> {
             |pane: &Resource| session_of(org, pane) == key && parent_of(org, pane).is_none();
         let kept = panes.any(keeps) || !remotes(&tabs).is_empty();
         let ends_when_empty = row.lifetime == SessionLifetime::Ephemeral;
-        let plain = readable(Some(&row.name)).filter(|name| *name == row.name);
         sessions.insert(
             key,
             Session {
-                name: plain.map_or(Name::Unreadable, Name::Plain),
+                name: session_name(row),
                 ends_when_empty,
                 awaiting: row.awaiting_organization,
                 attrs: row.attrs.clone(),
@@ -250,7 +260,8 @@ fn run(row: &Activation) -> Run {
         .host_proc
         .map(|proc| (proc.pid, proc.pgid, proc.start_raw, proc.boot_id));
     Run {
-        number: row.id.get(),
+        // Zero names no run.
+        number: row.id.get().max(1),
         state,
         at: ended.is_some().then_some(at),
         ended,
@@ -280,12 +291,6 @@ fn failure(row: &Activation) -> Ending {
     Ending::NeverStarted(stage.unwrap_or_else(|| without.to_owned()), errno)
 }
 
-pub(super) fn has_unreadable_session(org: &Org) -> bool {
-    let server = describe(org);
-    let mut names = server.sessions.values().map(|row| &row.name);
-    names.any(|name| *name == Name::Unreadable)
-}
-
 /// The rare things `org` holds, so that a run can tell it met each of them.
 pub(super) fn rarities(org: &Org) -> Vec<&'static str> {
     let server = describe(org);
@@ -309,7 +314,11 @@ pub(super) fn rarities(org: &Org) -> Vec<&'static str> {
     let away = |(row, parent): &(&Resource, Option<&Resource>)| {
         parent.is_some_and(|parent| parent.session != row.session)
     };
-    let mut runs = org.resources().filter_map(|row| row.activation.as_ref());
+    let runs: Vec<_> = org
+        .resources()
+        .filter_map(|row| row.activation.as_ref())
+        .collect();
+    let mut runs = runs.into_iter();
     let contradicts = |run: &Activation| {
         let over = matches!(run.state, ExecState::Completed | ExecState::Failed);
         over && (run.outcome.is_none() || run.ended.is_none())
@@ -335,6 +344,11 @@ pub(super) fn rarities(org: &Org) -> Vec<&'static str> {
             org.resources()
                 .any(|row| readable(row.name.as_deref()) != row.name),
         ),
+        (
+            "a session name that can't be shown",
+            org.sessions().any(|row| session_name(row) != row.name),
+        ),
+        ("a run zero", runs.clone().any(|run| run.id.get() == 0)),
         ("an end nobody noted", runs.any(contradicts)),
     ];
     let met = all.into_iter().filter(|(_, met)| *met);
