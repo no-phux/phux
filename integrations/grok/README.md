@@ -16,6 +16,13 @@ From a checkout:
 grok plugin install ./integrations/grok --trust
 ```
 
+Grok also loads plugins installed for Claude Code. Both phux plugins are named
+`phux`, and Grok keeps its own, so with both installed a Grok pane gets one set
+of lifecycle hooks and one MCP server. With only the Claude Code plugin, Grok
+runs that plugin's hooks and the pane reports as Claude; install this one too.
+`[compat.claude]` settings don't reach Claude plugins, and
+`[plugins] disabled = ["phux"]` in `~/.grok/config.toml` turns off both.
+
 The plugin starts the MCP server. Lifecycle hooks declare Grok's identity at
 session start, emit attention asks, and clear the declaration at session end.
 On servers that serve agent session resources they also open a session under
