@@ -1,18 +1,13 @@
 //! Every field of the types only the upgrade blob stores.
 
-use phux_agent_session::asked::{AskedPayload, AskedState};
-use phux_agent_session::session::{
-    AppendAccepted, NativeAppendAccepted, NativeAppendIdentity, StreamAsk,
-};
-use phux_agent_session::state::Marks;
-use phux_core::Authority;
 use phux_frozen::{Fields, fields};
-use phux_protocol::native_agent::questions::QuestionRef;
-use phux_protocol::native_agent::{
-    NativeCapabilities, NativeCommand, NativeCommandResult, NativeOption, NativePublicationReceipt,
-    NativeQuestion, NativeQuestionItem, NativeView, SpawnNativeAgent,
-};
 
+use super::super::v1::{
+    AppendAccepted, AskedPayload, AskedState, Authority, Marks, NativeAppendAccepted,
+    NativeAppendIdentity, NativeCapabilities, NativeCommand, NativeCommandResult, NativeOption,
+    NativePublication, NativePublicationReceipt, NativeQuestion, NativeQuestionItem, NativeView,
+    QuestionRef, SpawnNativeAgent, StreamAsk,
+};
 use super::super::*;
 
 /// Every type but the records.

@@ -3,11 +3,12 @@
 use std::path::{Path, PathBuf};
 
 use phux_core::{
-    Arrangement, ArrangementOwner, Authority, AuthorityId, Delta, Key16 as _, OperationId, Org,
-    Receipt, Resource, Session, SessionKey, Stamp, Transition,
+    Arrangement, Authority, AuthorityId, Delta, Key16 as _, OperationId, Org, Receipt, Resource,
+    Session, SessionKey, Stamp, Transition,
 };
 use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehavior, params};
 
+use super::v1::{self, Stored};
 use super::{
     OrgStore, RECEIPT_CAP, RECEIPT_HORIZON_MS, StoreError, StoredOrg, TOMBSTONE_HORIZON_MS,
     UnreadableReceipt,
@@ -113,6 +114,7 @@ fn put_authority(tx: &Transaction<'_>, authority: &Authority) -> Result<(), Stor
 }
 
 fn put_session(tx: &Transaction<'_>, s: &Session) -> Result<(), StoreError> {
+    let row = s.to_row();
     exec(
         tx,
         "INSERT INTO sessions (key, name, lifetime, awaiting, revision, record)
@@ -120,27 +122,30 @@ fn put_session(tx: &Transaction<'_>, s: &Session) -> Result<(), StoreError> {
          ON CONFLICT(key) DO UPDATE SET name = excluded.name, lifetime = excluded.lifetime,
              awaiting = excluded.awaiting, revision = excluded.revision, record = excluded.record",
         params![
-            s.key.as_bytes().as_slice(),
-            s.name,
-            s.lifetime.as_str(),
-            s.awaiting_organization,
-            to_i64(s.revision.get()),
+            row.key.0.as_slice(),
+            row.name,
+            row.lifetime.column(),
+            row.awaiting_organization,
+            to_i64(row.revision),
             // Fixed-depth fields: even a large member vector adds no JSON nesting.
-            serde_json::to_string(s)?,
+            row_json(&row)?,
         ],
     )?;
     Ok(())
+}
+
+/// Encode a row's JSON. The bound is what keeps a `phux-core` type out.
+fn row_json<R: v1::Row>(row: &R) -> Result<String, serde_json::Error> {
+    serde_json::to_string(row)
 }
 
 /// Check potentially recursive row JSON with the exact `load()` decoder.
 ///
 /// Fixed-depth session/resource records need no repeated key deserialization.
 /// Keep this check for arrangements and receipt payloads that can contain trees.
-fn stored_json<T: serde::Serialize + serde::de::DeserializeOwned>(
-    value: &T,
-) -> Result<String, StoreError> {
-    let encoded = serde_json::to_string(value)?;
-    let _: T = decode_row(&encoded)?;
+fn checked_json<R: v1::Row>(row: &R) -> Result<String, StoreError> {
+    let encoded = row_json(row)?;
+    let _: R = decode_row(&encoded)?;
     Ok(encoded)
 }
 
@@ -149,15 +154,16 @@ fn stored_json<T: serde::Serialize + serde::de::DeserializeOwned>(
 /// default limit refused new panes in a window of about 60. The depth stays
 /// bounded: every stored arrangement first passes the wire validation in
 /// `state::org`, and this file is the server's own, never a peer's.
-fn decode_row<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, serde_json::Error> {
+fn decode_row<R: v1::Row>(text: &str) -> Result<R, serde_json::Error> {
     let mut de = serde_json::Deserializer::from_str(text);
     de.disable_recursion_limit();
-    let value = T::deserialize(&mut de)?;
+    let row = R::deserialize(&mut de)?;
     de.end()?;
-    Ok(value)
+    Ok(row)
 }
 
 fn put_resource(tx: &Transaction<'_>, r: &Resource) -> Result<(), StoreError> {
+    let row = r.to_row();
     exec(
         tx,
         "INSERT INTO resources (key, session, kind, exec_state, revision, record)
@@ -166,33 +172,32 @@ fn put_resource(tx: &Transaction<'_>, r: &Resource) -> Result<(), StoreError> {
              exec_state = excluded.exec_state, revision = excluded.revision,
              record = excluded.record",
         params![
-            r.key.as_bytes().as_slice(),
-            r.session.as_bytes().as_slice(),
-            r.kind.as_str(),
-            r.activation.as_ref().map(|a| a.state.as_str()),
-            to_i64(r.revision.get()),
+            row.key.0.as_slice(),
+            row.session.0.as_slice(),
+            row.kind.column(),
+            row.activation.as_ref().map(|a| a.state.column()),
+            to_i64(row.revision),
             // Launch restore data is opaque bytes, not a recursive JSON value.
-            serde_json::to_string(r)?,
+            row_json(&row)?,
         ],
     )?;
     Ok(())
 }
 
 fn put_arrangement(tx: &Transaction<'_>, a: &Arrangement) -> Result<(), StoreError> {
-    let owner: [u8; 16] = match a.owner {
-        ArrangementOwner::Session(k) => k.to_bytes(),
-        ArrangementOwner::Workspace(k) => k.to_bytes(),
-    };
+    let row = a.to_row();
+    let (v1::ArrangementOwner::Session(owner) | v1::ArrangementOwner::Workspace(owner)) =
+        &row.owner;
     exec(
         tx,
         "INSERT INTO arrangements (key, owner, revision, record) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT(key) DO UPDATE SET owner = excluded.owner, revision = excluded.revision,
              record = excluded.record",
         params![
-            a.key.as_bytes().as_slice(),
-            owner.as_slice(),
-            to_i64(a.revision.get()),
-            stored_json(a)?,
+            row.key.0.as_slice(),
+            owner.0.as_slice(),
+            to_i64(row.revision),
+            checked_json(&row)?,
         ],
     )?;
     Ok(())
@@ -236,29 +241,30 @@ fn apply_delta(tx: &Transaction<'_>, delta: &Delta, now: Stamp) -> Result<(), St
 
 /// Membership payloads contain only keys/revisions, unless their inverse
 /// restores a pruned layout. Other operation kinds keep the checked path.
-fn receipt_json(receipt: &Receipt) -> Result<String, StoreError> {
+fn receipt_json(receipt: &v1::Receipt) -> Result<String, StoreError> {
     let membership = matches!(
         &receipt.op,
-        phux_core::Op::ResourceMove { .. } | phux_core::Op::ResourceMoveMany { .. }
+        v1::Op::ResourceMove { .. } | v1::Op::ResourceMoveMany { .. }
     );
     let layout_undo = receipt.undo.as_ref().is_some_and(|undo| {
         undo.inverse
             .iter()
-            .any(|edit| matches!(edit, phux_core::InverseEdit::Arrangement { .. }))
+            .any(|edit| matches!(edit, v1::InverseEdit::Arrangement { .. }))
     });
     if membership && !layout_undo {
-        Ok(serde_json::to_string(receipt)?)
+        Ok(row_json(receipt)?)
     } else {
-        stored_json(receipt)
+        checked_json(receipt)
     }
 }
 
 /// Store `receipt`; returns whether it added a row rather than replacing
 /// one.
 fn put_receipt(tx: &Transaction<'_>, receipt: &Receipt) -> Result<bool, StoreError> {
+    let row = receipt.to_row();
     let existed = tx
         .prepare_cached("SELECT 1 FROM receipts WHERE operation = ?1")?
-        .query_row([receipt.operation.as_bytes().as_slice()], |_| Ok(()))
+        .query_row([row.operation.0.as_slice()], |_| Ok(()))
         .optional()?
         .is_some();
     exec(
@@ -266,9 +272,9 @@ fn put_receipt(tx: &Transaction<'_>, receipt: &Receipt) -> Result<bool, StoreErr
         "INSERT INTO receipts (operation, at, receipt) VALUES (?1, ?2, ?3)
          ON CONFLICT(operation) DO UPDATE SET at = excluded.at, receipt = excluded.receipt",
         params![
-            receipt.operation.as_bytes().as_slice(),
-            to_i64(receipt.at.as_millis()),
-            receipt_json(receipt)?,
+            row.operation.0.as_slice(),
+            to_i64(row.at),
+            receipt_json(&row)?,
         ],
     )?;
     Ok(!existed)
@@ -322,12 +328,12 @@ impl SqliteOrgStore {
             .optional()?)
     }
 
-    fn records<T: serde::de::DeserializeOwned>(&self, sql: &str) -> Result<Vec<T>, StoreError> {
+    fn records<T: Stored<Row: v1::Row>>(&self, sql: &str) -> Result<Vec<T>, StoreError> {
         let mut stmt = self.conn.prepare(sql)?;
         let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
         let mut out = Vec::new();
         for text in rows {
-            out.push(decode_row(&text?)?);
+            out.push(T::from_row(decode_row(&text?)?));
         }
         Ok(out)
     }
@@ -377,7 +383,9 @@ impl SqliteOrgStore {
 fn decode_receipt(row: &rusqlite::Row<'_>) -> Result<Receipt, String> {
     let column = row.get_ref(2).map_err(|error| error.to_string())?;
     let text = column.as_str().map_err(|error| error.to_string())?;
-    decode_row(text).map_err(|error| error.to_string())
+    decode_row(text)
+        .map(Receipt::from_row)
+        .map_err(|error| error.to_string())
 }
 
 impl OrgStore for SqliteOrgStore {

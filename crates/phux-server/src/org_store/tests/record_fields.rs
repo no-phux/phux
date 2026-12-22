@@ -1,17 +1,14 @@
-//! Every field of the `phux-core` records a server stores, in the store and
+//! Every field of the records a server stores ([`super::v1`]), in the store and
 //! again in the upgrade blob. A field added to one does not compile here until
 //! it is listed, and then fails until both newest fixtures fill it.
 
-use phux_core::activation::{Activation, LaunchDiagnostic, ProcIdentity};
-use phux_core::project_identity::SessionProject;
-use phux_core::resource::{
-    AgentLaunch, DocumentLaunch, ProcessLaunch, Provenance, ResumeToken, SurfaceLaunch, TreeLaunch,
-};
-use phux_core::{
-    Actor, Arrangement, Attrs, EntryRef, ExitOutcome, Group, ProgramResume, Resource, Session,
-    TerminalLaunch,
-};
 use phux_frozen::{Fields, fields};
+
+use crate::org_store::v1::{
+    Activation, Actor, AgentLaunch, Arrangement, Attrs, DocumentLaunch, EntryRef, ExitOutcome,
+    Group, LaunchDiagnostic, ProcIdentity, ProcessLaunch, ProgramResume, Provenance, Resource,
+    ResumeToken, Session, SessionProject, SurfaceLaunch, TerminalLaunch, TreeLaunch,
+};
 
 /// The records' fields, where a fixture keeps each kind of record.
 pub(crate) fn record_fields(session: &str, resource: &str, arrangement: &str) -> Vec<Fields> {
