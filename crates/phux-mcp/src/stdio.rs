@@ -6,15 +6,14 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::task::{AbortHandle, JoinSet};
 
-use phux_client::contract::codes;
-
 use super::{Dispatcher, MCP_PROTOCOL_VERSION, default_dispatcher};
 use crate::contracts::tool_content;
 use crate::jsonrpc::{
     INTERNAL_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, PARSE_ERROR, REQUEST_CANCELLED, Request,
 };
-use crate::successor::{Installed, Successor};
+use crate::successor::Installed;
 use crate::tools;
+use relay::{Relay, Step};
 
 /// Drive the protocol with each tool call an abortable task. Only this loop
 /// writes, so output stays framed while replies complete out of order.
@@ -79,129 +78,35 @@ where
                 }
             }
             joined = in_flight.tasks.join_next(), if !in_flight.tasks.is_empty() => {
-                if let Some(Ok((key, mut response, failure))) = joined
-                    && in_flight.pending.remove(&key).is_some()
+                if let Some(Ok((key, response, failure))) = joined
+                    && in_flight.pending.contains_key(&key)
+                    && let Some(response) =
+                        relay.settle(&key, response, failure, installed, initialize.as_ref())
                 {
-                    let changed = relay
-                        .take_over(installed, failure, initialize.as_ref(), &mut response)
-                        .await;
+                    in_flight.pending.remove(&key);
                     write_response(&mut writer, &response).await?;
-                    if changed {
-                        write_response(&mut writer, &tools_changed()).await?;
+                }
+            }
+            step = relay.next() => match step {
+                Step::Messages(messages) => {
+                    for message in messages {
+                        write_line(&mut writer, &message).await?;
                     }
                 }
-            }
-            answer = relay.next() => {
-                for message in answer {
-                    write_line(&mut writer, &message).await?;
+                Step::Settled(answers, tools_changed) => {
+                    for (key, response) in answers {
+                        // A call cancelled while it waited has its answer.
+                        if in_flight.pending.remove(&key).is_some() {
+                            write_response(&mut writer, &response).await?;
+                        }
+                    }
+                    if let Some(notice) = tools_changed {
+                        write_response(&mut writer, &notice).await?;
+                    }
                 }
-            }
+            },
         }
     }
-}
-
-/// The newer tool server that answers once it has taken over.
-#[derive(Default)]
-struct Relay {
-    successor: Option<Successor>,
-    /// Requests it has yet to answer, by key.
-    asked: std::collections::HashMap<String, Value>,
-}
-
-impl Relay {
-    /// Send `line` to the successor. `false` when there is none, or when the
-    /// line cancels a call this program still runs.
-    fn pass_on(&mut self, line: &str, in_flight: &InFlight) -> bool {
-        let Some(successor) = &self.successor else {
-            return false;
-        };
-        let message = line.trim();
-        let request = parse_request(message).ok();
-        let cancels = (request.as_ref())
-            .filter(|request| request.method == "notifications/cancelled")
-            .and_then(|request| request.params.as_ref()?.get("requestId"));
-        if cancels.is_some_and(|id| in_flight.pending.contains_key(&request_key(id))) {
-            return false;
-        }
-        if let Some(id) = request.and_then(|request| request.id) {
-            self.asked.insert(request_key(&id), id);
-        }
-        successor.send(message);
-        true
-    }
-
-    /// What to write to the client next. Pending while nothing has taken over.
-    async fn next(&mut self) -> Vec<String> {
-        let Some(successor) = &mut self.successor else {
-            return std::future::pending().await;
-        };
-        if let Ok(Some(message)) = successor.next().await {
-            if let Ok(answer) = serde_json::from_str::<Value>(&message)
-                && answer.get("method").is_none()
-            {
-                self.asked.remove(&request_key(&answer["id"]));
-            }
-            return vec![message];
-        }
-        // It ended. This program answers again, and tries it again when the
-        // server refuses the next call.
-        self.successor = None;
-        let lost = self.asked.drain().map(|(_, id)| {
-            let why = "the newer phux tool server ended before it answered; try again";
-            response_line(&crate::jsonrpc::error(id, INTERNAL_ERROR, why))
-        });
-        lost.collect()
-    }
-
-    /// Let the installed phux take over when `failure` says the server speaks a
-    /// newer major. Returns whether it did. `response`, the failed call's, then
-    /// says to call again: the call is not repeated here, because an earlier
-    /// part of it may have been carried out before the server changed.
-    async fn take_over(
-        &mut self,
-        installed: &Installed,
-        failure: Option<String>,
-        initialize: Option<&Value>,
-        response: &mut Value,
-    ) -> bool {
-        let Some(failure) = failure.filter(|_| self.successor.is_none()) else {
-            return false;
-        };
-        let Some(result) = installed.take_over(&failure, initialize).await else {
-            return false;
-        };
-        let id = response["id"].clone();
-        let (code, message, remedy, took_over) = match result {
-            Ok(successor) => {
-                self.successor = Some(successor);
-                let message = "phux was updated while this agent was running; its tools now come \
-                               from the new version";
-                (
-                    codes::UPDATED,
-                    message.to_owned(),
-                    "call the tool again",
-                    true,
-                )
-            }
-            Err(why) => {
-                let message = format!(
-                    "the phux server was updated past these tools, and no installed phux can take \
-                     over: {why}"
-                );
-                let remedy = "update phux on this computer, then call the tool again; the server \
-                              is fine, leave it running";
-                (codes::TRANSPORT, message, remedy, false)
-            }
-        };
-        let error = tools::contract_error(code, message, remedy, 1);
-        *response = crate::jsonrpc::success(id, tool_content(&error.document(), true));
-        took_over
-    }
-}
-
-/// The client may list the tools again: the new version's differ.
-fn tools_changed() -> Value {
-    json!({ "jsonrpc": "2.0", "method": "notifications/tools/list_changed" })
 }
 
 /// In-flight tool calls, keyed by the JSON-RPC request id each answers.
@@ -428,5 +333,6 @@ async fn handle_tools_call_with(
     }
 }
 
+mod relay;
 #[cfg(test)]
 mod tests;

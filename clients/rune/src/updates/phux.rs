@@ -122,6 +122,18 @@ pub(crate) fn check(phux: &Path, channel: Option<Channel>) -> Result<Cli, String
     parse_check(&json(&output)?)
 }
 
+/// The protocol the server would speak once `phux` is handed it, after
+/// updating first when `install`. None when this phux doesn't say.
+pub(crate) fn leads_to(phux: &Path, install: bool, channel: Option<Channel>) -> Option<String> {
+    if install {
+        return check(phux, channel).ok()?.protocol_target;
+    }
+    let output = run_for(phux, &["runtime-info", "--json"], CHECK_TIMEOUT).ok()?;
+    let version = &json(&output).ok()?["protocol"];
+    let part = |key: &str| version[key].as_u64();
+    Some(format!("{}.{}", part("major")?, part("minor")?))
+}
+
 pub(crate) fn install(
     phux: &Path,
     socket: &Path,
