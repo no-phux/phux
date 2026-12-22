@@ -81,10 +81,9 @@ fn schema_is_exactly_the_live_tools_list_catalog() {
 /// derived hints are an MCP contract. Comparing two renders of the same
 /// catalog cannot catch a reorder; this pins the catalog.
 ///
-/// The comparison is on parsed JSON, not bytes. Object key order follows
-/// `serde_json`'s `preserve_order` feature, which workspace builds turn on
-/// through other crates, so the key order inside an object is not stable
-/// across builds. Array order, including the tool order, is still compared.
+/// The comparison is on parsed JSON, not bytes: the key order inside an object
+/// is not part of the contract. Array order, including the tool order, is
+/// still compared.
 #[test]
 fn schema_matches_the_catalog_golden() {
     let schema = run(&["--schema"]);
