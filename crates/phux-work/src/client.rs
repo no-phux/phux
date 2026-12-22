@@ -61,10 +61,15 @@ impl Client {
 
 /// How long a call waits for a keeper to start answering.
 const CONNECT_BUDGET: Duration = Duration::from_secs(2);
+/// How long a call keeps asking while keepers of another build turn it away. A
+/// keeper that says so has done nothing, so asking again is always safe, and
+/// two phux versions in use at once take turns with the store.
+const OTHER_BUILD_BUDGET: Duration = Duration::from_secs(10);
 const PAUSE_START: Duration = Duration::from_millis(5);
 const PAUSE_CAP: Duration = Duration::from_millis(100);
-/// Keepers one call may start: the first, one more if that one lost a race
-/// with a keeper still releasing the store, and one to replace a stale build.
+/// Keepers one call may start: the first, and more if that one lost a race with
+/// a keeper still releasing the store. Counted anew after a keeper of another
+/// build, which takes this build's place.
 const MAX_SPAWNS: u32 = 3;
 /// How long a call waits for the keeper's reply once connected.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
@@ -290,8 +295,7 @@ impl Client {
                 let reply = remote.exchange(&line, patience.reply, patience.lifeline)?;
                 let response = serde_json::from_str(&reply)
                     .map_err(|err| Error::Keeper(format!("unreadable reply: {err}")))?;
-                classify_reply(response, false)?
-                    .ok_or_else(|| Error::Keeper("the far keeper is another build".to_owned()))
+                Ok(classify_reply(response)?)
             }
         }
     }
@@ -301,22 +305,21 @@ impl Local {
     /// A legacy parser can reject a new operation before checking compatibility.
     /// Probe it once with the stable, read-only v1 List shape. With a different
     /// compatibility stamp it retires before dispatching even that operation.
-    /// Only an explicit Stale response permits replacement; compatible parser
+    /// Only an explicit Stale response, [`Failed::Stale`], permits replacement; compatible parser
     /// errors are returned unchanged and never retried as mutations.
     fn compatible_exchange(
         &self,
         stream: &UnixStream,
         line: &str,
-        allow_upgrade: bool,
         patience: Patience<'_>,
-    ) -> Result<Option<Response>, Failed> {
+    ) -> Result<Response, Failed> {
         let response = exchange(stream, line, patience)?;
         let legacy_rejection = matches!(
             &response,
             Response::Fault(Fault::BadRequest { keeper: None, .. })
         );
-        if !allow_upgrade || !legacy_rejection {
-            return Ok(classify_reply(response, allow_upgrade)?);
+        if !legacy_rejection {
+            return classify_reply(response);
         }
         let probe = encode_request(Request::List(ListFilter {
             repo: None,
@@ -325,10 +328,8 @@ impl Local {
         let probe_stream = UnixStream::connect(&self.endpoint.socket)
             .map_err(|err| Error::Keeper(format!("legacy compatibility probe: {err}")))?;
         match exchange(&probe_stream, &probe, prompt())? {
-            stale @ Response::Fault(Fault::Stale { .. }) => {
-                Ok(classify_reply(stale, allow_upgrade)?)
-            }
-            _ => Ok(classify_reply(response, allow_upgrade)?),
+            stale @ Response::Fault(Fault::Stale { .. }) => classify_reply(stale),
+            _ => classify_reply(response),
         }
     }
 
@@ -363,7 +364,8 @@ impl Local {
         let mut pause = PAUSE_START;
         let mut keeper: Option<Child> = None;
         let mut spawns = 0;
-        let mut replaced_stale = false;
+        // The build of the last keeper that turned this call away.
+        let mut other_build = None;
         // The socket of the keeper that said it is leaving. Releases before
         // this one answered with it still open, so the next connection can
         // reach a keeper that will read nothing more.
@@ -374,14 +376,15 @@ impl Local {
                 // mean a different thing, so ask neither and connect again.
                 Ok((_, None)) if leaving.is_some() => {}
                 Ok((stream, socket)) => {
-                    match self.compatible_exchange(&stream, line, !replaced_stale, patience) {
+                    match self.compatible_exchange(&stream, line, patience) {
+                        Ok(response) => return Ok(response),
                         // That keeper exits after saying so; start this build's.
-                        Ok(None) => {
-                            replaced_stale = true;
+                        Err(Failed::Stale(build)) => {
+                            other_build = Some(build);
                             keeper = None;
+                            spawns = 0;
                             leaving = socket;
                         }
-                        Ok(Some(response)) => return Ok(response),
                         Err(Failed::Unanswered(_)) if socket.is_some() && socket == leaving => {}
                         Err(failed) => return Err(failed.into()),
                     }
@@ -397,10 +400,13 @@ impl Local {
                 }
             }
             let elapsed = started.elapsed();
-            if elapsed >= CONNECT_BUDGET {
-                return Err(Error::Busy);
+            let budget = other_build
+                .as_ref()
+                .map_or(CONNECT_BUDGET, |_| OTHER_BUILD_BUDGET);
+            if elapsed >= budget {
+                return Err(other_build.map_or(Error::Busy, |keeper| Error::OtherBuild { keeper }));
             }
-            std::thread::sleep(pause.min(CONNECT_BUDGET.saturating_sub(elapsed)));
+            std::thread::sleep(pause.min(budget.saturating_sub(elapsed)));
             pause = (pause * 2).min(PAUSE_CAP);
         }
     }
@@ -431,6 +437,8 @@ enum Failed {
     /// The keeper closed the connection without one. It may have carried the
     /// request out, unless it is known to have stopped reading.
     Unanswered(Error),
+    /// The keeper is this other build. It did nothing and is leaving.
+    Stale(String),
     Other(Error),
 }
 
@@ -444,17 +452,18 @@ impl From<Failed> for Error {
     fn from(failed: Failed) -> Self {
         match failed {
             Failed::Unanswered(error) | Failed::Other(error) => error,
+            Failed::Stale(keeper) => Self::OtherBuild { keeper },
         }
     }
 }
 
-/// None is an explicit incompatibility acknowledgement, never a missing reply.
-/// Transport failures remain errors; no extra allocation or owner state is needed.
-fn classify_reply(response: Response, allow_upgrade: bool) -> Result<Option<Response>, Error> {
+/// [`Failed::Stale`] is an explicit incompatibility acknowledgement, never a
+/// missing reply.
+fn classify_reply(response: Response) -> Result<Response, Failed> {
     match response {
-        Response::Fault(Fault::Stale { .. }) if allow_upgrade => Ok(None),
-        Response::Fault(fault) => Err(fault.into()),
-        response => Ok(Some(response)),
+        Response::Fault(Fault::Stale { keeper }) => Err(Failed::Stale(keeper)),
+        Response::Fault(fault) => Err(Failed::Other(fault.into())),
+        response => Ok(response),
     }
 }
 
