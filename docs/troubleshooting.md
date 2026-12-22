@@ -1,141 +1,126 @@
 ---
-group: help
-order: 0
-nav: Troubleshooting
+group: everyday
+order: 5
+nav: When something breaks
 ---
 
-# Troubleshooting
+# When something breaks
 
-**Closed a pane by accident?** Run `phux reopen` immediately; exit 1 means nothing is left.
-
-After a server restart, use [recovery](#after-a-crash-or-reboot) instead.
-
-For connection trouble, run `phux doctor` before changing the remote host.
+Start with one command. It checks your whole setup, says what's wrong, and tells
+you how to fix it.
 
 ```sh
-phux doctor                 # this machine
-phux doctor --remote mini   # another host
-phux status
+phux doctor
+```
+
+If the trouble is with another machine, ask that one:
+
+```sh
+phux doctor --remote mini
+```
+
+<a id="what-works-here"></a>
+
+At the end it lists what works on this computer and what's switched off. Switched
+off isn't broken; it tells you how to turn it on.
+
+## Something is gone
+
+**I closed a pane by mistake.** Run `phux reopen` right away. If you closed it in
+an app that offers Undo, it comes back with everything still running.
+
+<a id="after-a-crash-or-reboot"></a>
+
+**My programs ended.** The computer or the phux server restarted. Your sessions
+are still there. `phux restore` starts what it can:
+[After a restart](./recovery.md).
+
+**My sessions aren't listed.** Look at the `Instance` line in `phux doctor`. A
+phux you built yourself keeps its own, separate sessions.
+
+<a id="the-server"></a>
+
+## It won't start or connect
+
+**`no server running`.** Run `phux`. That starts it.
+
+**It still won't start.** It's usually a mistake in your settings file. This
+points at the line:
+
+```sh
 phux config check
-phux logs --server -f       # --client: terminal UI
 ```
 
-### What works here
+**It keeps restarting.** `phux doctor` names the log to read. If you set up the
+service long ago, `phux service reconcile` brings it up to date.
 
-`phux doctor` explains how to fix each failed check. Disabled features
-show `–` and don't affect the exit code. See [JSON output](./building.md#host-checklist).
+<a id="versions"></a>
 
-## Reporting a bug
+**`the running server is X; this binary is Y`.** You updated phux and the old one
+is still running. Run `phux upgrade`. Your terminals stay open.
 
-1. Run `phux report new` for versions and logs. To include the screen,
-   press <kbd>C-a</kbd> <kbd>B</kbd> instead.
-2. Review `phux report show`. **Remove secrets before sharing.**
-3. [File an issue](https://github.com/no-phux/phux/issues) with your OS,
-   install method, `phux version` output and steps to reproduce the problem.
+**`incompatible protocol`.** The two versions are too far apart to talk.
+[How to move over without losing work](./install-options.md#version-errors).
 
-## The server
+<a id="attaching"></a>
 
-**`no server running at ...`.** `phux` or `phux new` starts one; read-only commands like `ls` and `snapshot` do not.
+**`refusing to attach from inside one of this server's own panes`.** You're
+already in phux. Press <kbd>Ctrl+A</kbd> then <kbd>s</kbd> to switch sessions.
 
-**The server didn't start.** The log names the cause: usually config doesn't parse (`phux config check`), or a network listener is set without `[policy] mode`; see [Who can connect](./remote.md#who-can-connect).
+<a id="networks"></a>
 
-**The server keeps restarting.** `phux doctor` reports crash-looping and names the log. `phux service reconcile` fixes an old service unit without stopping anything.
+**Another machine or a phone won't connect.**
+[From another machine](./remote.md#troubleshooting) and
+[Phones](./clients.md#phones) have the usual causes.
 
-**My sessions are gone.** Check the `instance` line in `phux doctor`.
-Development builds use the `dev` profile unless you set `PHUX_PROFILE`.
-If the profile is correct, see [recovery](#after-a-crash-or-reboot).
+<a id="keys-clipboard-and-agents"></a>
 
-## Versions
+## Keys, copying and agents
 
-**`incompatible protocol: client offered X, server requires Y`.**
-An older server may still be running. **Save work in every pane first.**
-Stopping the server ends those programs.
+**A key does nothing.** `phux config keys` lists every key and what it does.
 
-1. Find the socket and PID with `phux doctor` or `lsof -nP /path/to/phux.sock`.
-2. Verify the process with `ps -p PID -o pid=,args=`. Never kill by name or port.
-3. Stop only the verified server with `kill PID`, then run `phux server --ensure`.
+**Copied text doesn't arrive.** Your terminal has to allow programs to set the
+clipboard. Look for "OSC 52" in its settings.
 
-**`the running server is X; this binary is Y`.** Run `phux upgrade`; panes survive.
+<a id="debugging"></a>
 
-**Update fails with `new binary failed validation` and an `extends layer ... No such file or directory`.** Fix the missing `extends` path, run `phux config check`, and retry.
-
-## Attaching
-
-**Attaching needs a terminal on stdin or stdout.** Use headless commands in [Scripting](./scripting.md).
-
-**`refusing to attach from inside one of this server's own panes`.** Switch with <kbd>C-a</kbd> <kbd>s</kbd>, or set `PHUX_ALLOW_NESTED=1`.
-
-**Remote attach fails.** See [Remote machines](./remote.md#troubleshooting).
-
-## Networks
-
-**A VPN other than Tailscale.** Set `PHUX_OVERLAY_ADDRS` to this machine's VPN address, replacing Tailscale discovery; an empty or invalid list disables it. Example: default profile with [`paired` mode and automatic listeners](./remote.md#who-can-connect).
-
-With a `phux service install` unit, run `systemctl --user edit phux.service` and add `Environment=PHUX_OVERLAY_ADDRS=100.92.1.7` under `[Service]` (use your address both places). **Save your work: restarting ends running jobs.** From outside phux:
+**An agent is waiting, but phux doesn't say so.** Check its plugin on
+[your agent's page](./agents.md), then start the agent again. To see why phux
+thinks what it thinks, name its pane:
 
 ```sh
-phux server restart
-PHUX_OVERLAY_ADDRS=100.92.1.7 phux pair
+phux agent explain @7
 ```
 
-**A paired device keeps reconnecting.** `remote-replies` in `phux doctor` means this machine has no route back. Check `route -n get ADDR` (macOS) or `ip route get ADDR` (Linux) and fix it.
+<a id="lag"></a>
 
-**A phone will not pair.** It must share the link's network with one VPN or DNS profile active. On iOS, allow Local Network; otherwise use a [relay](./remote.md#relays).
-
-## Keys, clipboard, and agents
-
-**Keys do nothing.** `phux config check` reports bindings that don't parse; `phux config keys` prints bindings in effect. See [Key bindings](./keys.md).
-
-**Copy doesn't reach the clipboard.** It uses OSC 52; allow it in your terminal.
-
-**A remote program can't open a browser.** Try `phux open-url https://phux.sh` in the pane; if it works, set `browser-shim = true` under `[defaults]` on the host, run `phux upgrade`, and open a new pane. [Opening links](./ssh.md#opening-links) lists clients that accept the prompt.
-
-**A pane lacks an SSH login variable.** Set it under `[defaults.env]`, run `phux upgrade`, and open a new pane; existing shells keep their environment. Precedence: `--env`, `[defaults.env]`, server environment, platform default.
-
-**An agent's state is wrong.** See [Debugging](#debugging); override screen rules in `~/.config/phux/agent-rules/`.
-
-## Debugging
-
-```sh
-phux agent explain @7                                # why this state
-phux agent explain --file screen.txt --kind claude   # test rules on a saved screen
-phux watch --json @7
-phux agent log @7
-```
-
-## Lag
+**Typing feels slow.** This shows where the time goes, once a second:
 
 ```sh
 phux perf --watch 1
-phux perf trace --seconds 5  # open in https://ui.perfetto.dev
 ```
 
-Before blaming the network, see whether time goes to input, output, or a slow client. MCP: `phux_perf` and `phux_perf_trace`.
+`phux perf trace --seconds 5` records it in detail, to open in
+[Perfetto](https://ui.perfetto.dev).
 
-## Shares
+## Reporting a bug
 
-**`stale_revision`.** The file changed since `base_rev`. Re-read, reconcile, and retry with the new revision.
+Press <kbd>Ctrl+A</kbd> then <kbd>B</kbd>. phux saves a report with its logs and
+what's on your screen. If you'd rather leave the screen out, run
+`phux report new`.
 
-**`forbidden`.** The path is excluded (`.git`, `.env`, `node_modules`, `.venv`, `target`, configured `excludes`, including case-folded spellings), `--if-absent` hit an existing name, the file is a symlink, fifo, or has multiple names, or restore targets an existing path.
+Read it first, and take out anything private:
 
-**`cursor_expired`.** Your cursor fell outside the retained journal. List the share again, then [resume the change feed](./share.md#change-feed) with `--after` set to `oldest`.
+```sh
+phux report show
+```
 
-**`not_yet_available`.** Remote `pull` and `push` cannot transfer files yet; use [upload or download](./remote.md#moving-files) given host access.
+Then [open an issue](https://github.com/no-phux/phux/issues) and say what you
+did, what you expected and what happened. Or ask on
+[Discord](https://discord.gg/dUv5rzdHp).
 
-**`too_large`.** A size or write rate exceeded its cap; the message names the limit. Raise the matching `[share]` key or write less. The file ceiling is fixed. Removing past the bulk-delete rail waits for `phux share confirm ID`.
+## Looking for something?
 
-## After a crash or reboot
-
-If panes remain stopped, find the session with `phux ls`, review `phux restore --dry-run work`, then run `phux restore work` to relaunch [eligible programs](./concepts.md#after-a-restart); omit the session name for all.
-
-A pane marked **lost** may still run a process phux no longer controls; no command recovers it. Do not kill a guessed PID or edit the store; save `phux ls --json`, the error, and logs, then report it.
-
-## Downgrading
-
-An older phux refuses a newer store with `org store schema version N is newer than this binary reads (M)`. Before installing an older release:
-
-1. `phux archive export -o sessions.json`
-2. `phux kill --server`
-3. Back up the state directory's `org/` and `work/` folders.
-
-Never move `org/` or `work/` aside to start empty: the server loses track of every pane. `work/` migrates on first open, breaking older binaries.
+- [Server logs](./reference/cli.md#phux-logs)
+- <a id="shares"></a>[Errors from shared files](./share.md#errors)
+- <a id="downgrading"></a>[Go back to an older phux](./install-options.md#downgrading)

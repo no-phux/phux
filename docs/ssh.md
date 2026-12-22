@@ -59,6 +59,10 @@ phux host renew mini --hardware-key            # migrate file key
 
 The key never leaves the chip; the file only references this Mac's enclave, so a copy signs nothing elsewhere. It doesn't stop same-user programs here from asking the enclave to sign without a prompt. Renewal keeps the old key until the server accepts the new certificate. `phux host ls` shows `hardware` or `file`; machines without an enclave refuse the flag unchanged.
 
+## Environment variables from your login
+
+**A pane lacks an SSH login variable.** Set it under `[defaults.env]`, run `phux upgrade`, and open a new pane; existing shells keep their environment. Precedence: `--env`, `[defaults.env]`, server environment, platform default.
+
 ## Attaching over SSH
 
 ```sh
@@ -82,7 +86,7 @@ The server opens that listener only in `paired` mode and admits only an enrolled
 phux forward -L 3000:localhost:3000 --remote mini
 ```
 
-Like `ssh -L` over phux: listens on `127.0.0.1:3000` here and carries connections to `localhost:3000` on `mini` until Ctrl-C; `-L 3000` is equivalent. Repeat `-L` for more ports; if one can't listen, none does. On a drop, open connections close but listeners stay and resume after reconnect; a cut-off transfer ends early, not with an error. No `-D`/UDP; forwards don't reach a [linked machine](./remote.md#linking-machines).
+Like `ssh -L` over phux: listens on `127.0.0.1:3000` here and carries connections to `localhost:3000` on `mini` until Ctrl-C; `-L 3000` is equivalent. Repeat `-L` for more ports; if one can't listen, none does. On a drop, open connections close but listeners stay and resume after reconnect; a cut-off transfer ends early, not with an error. No `-D`/UDP; forwards don't reach a [linked machine](./remote-reference.md#linking-machines).
 
 ```sh
 phux forward @3 --remote mini        # pane @3's ports
@@ -211,7 +215,7 @@ phux while you browse, return to phux to resume the connection.
 A forward listens on loopback, so any local program can connect and reach that port on the server's machine as you, as with `ssh -L`; on a phone that includes every other app, past the sandbox. Stop unneeded forwards.
 
 Forwarding requires `[forward] tcp` and `input@global`. The first connection
-can still fail if nothing is listening remotely. A [linked machine](./remote.md#linking-machines)
+can still fail if nothing is listening remotely. A [linked machine](./remote-reference.md#linking-machines)
 cannot forward its pane's `localhost` links. The `--remote` terminal UI
 needs the same port free locally and keeps the forward until exit.
 
