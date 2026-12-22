@@ -3,11 +3,13 @@
 
 use phux_core::{
     AgentLaunch, Attrs, ExitPolicy, LaunchMode, LaunchSpec, NewResource, Op, OperationId, Reply,
-    ResourceKey, Revision, SessionKey, SessionLifetime, TerminalLaunch,
+    ResourceKey, Revision, SessionKey, SessionLifetime, Stamp, TerminalLaunch, block,
 };
 
-use super::super::Followed;
+use super::super::given::Asker;
 use super::super::take::block_key;
+use super::super::translate::translate;
+use super::super::{Followed, Step, agree};
 use super::keeping::{INTAKE, Server};
 
 fn new(launch: LaunchSpec, parent: Option<ResourceKey>) -> NewResource {
@@ -121,5 +123,44 @@ fn a_child_shows_where_1x_lists_it_once_its_parent_is_gone() -> Result<(), Strin
         })?,
         Followed::InStep
     ));
+    Ok(())
+}
+
+/// A release looks only at what changed. 1.x says nothing of a child that
+/// went with its parent, so the tab that shows it now must be looked at too.
+#[test]
+fn a_release_looks_at_the_tab_a_child_came_to() -> Result<(), String> {
+    let mut apart = Apart::new()?;
+    let (child, other) = (block_key(apart.child), apart.other);
+    let before = apart.server.kept.model().map_err(ToString::to_string)?;
+    let before = before.clone();
+    let op = Op::ResourceMove {
+        resource: apart.terminal,
+        from: INTAKE,
+        from_expected: apart.revision(INTAKE),
+        to: other,
+        to_expected: apart.revision(other),
+    };
+    let applied = apart.server.commit(op.clone())?;
+    let step = Step {
+        op: &op,
+        transition: &applied.transition,
+        org: &apart.server.org,
+        now: Stamp(2),
+    };
+    let mut next = translate(&before, &step).map_err(|off| format!("{off:?}"))?;
+    assert_eq!(agree::touched(&before, &next, &step), []);
+    // The same, but the child is in no tab.
+    let hidden = block::Op::Place {
+        block: child,
+        at: block::PlaceAt::Detached {
+            session: other,
+            why: block::Why::NotPlaced,
+        },
+    };
+    let mut old = Asker::new(apart.server.org.instance(), Stamp(2));
+    let asked = old.ask(&mut next, hidden, None, &[]);
+    asked.map_err(|refused| format!("{refused:?}"))?;
+    assert_ne!(agree::touched(&before, &next, &step), []);
     Ok(())
 }
