@@ -231,15 +231,12 @@ pub fn grid_ref_hyperlink_uri(r: Any, buf: Any, cap: std.ffi.CSize, written: Any
     } } }
 }
 
-@export("ghostty_terminal_grid_ref")
-pub fn terminal_grid_ref(t: Any, point: CPoint, out: Any) -> i32 {
-    provide { std.Unsafe } {
-        let .Some(term) = take(t) else { return INVALID }
-        defer { give(t, move term) }
-        if point.x.to_u64() >= term.vt.cols() { return INVALID }
-        let .Some(row) = row_of_point(term.vt, point.tag, point.y) else { return INVALID }
-        store<CGridRef>(out, make_ref(t, term.vt, row, point.x))
-    }
+pub fn terminal_grid_ref(t: Any, point: CPoint, out: Any) -> i32 needs { std.Unsafe } {
+    let .Some(term) = take(t) else { return INVALID }
+    defer { give(t, move term) }
+    if point.x.to_u64() >= term.vt.cols() { return INVALID }
+    let .Some(row) = row_of_point(term.vt, point.tag, point.y) else { return INVALID }
+    store<CGridRef>(out, make_ref(t, term.vt, row, point.x))
 }
 
 @export("ghostty_terminal_point_from_grid_ref")

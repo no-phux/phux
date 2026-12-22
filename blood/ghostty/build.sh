@@ -12,6 +12,18 @@ out=$2
 shift 2
 here=$(cd "$(dirname "$0")" && pwd)
 build() { "${BLOOD:?set BLOOD to the compiler}" build gvt --rt-prefix gvt "$@" </dev/null; }
+# Blood cannot choose code by target, so files named NAME.CPU replace NAME.blood in a copy.
+stage() {
+    work=$here/.work/$1/gvt
+    mkdir -p "$work"
+    command rm -f "$work"/*.blood
+    cp "$here"/*.blood "$here/package.lock" "$work/"
+    for file in "$here"/*."$1"; do cp "$file" "$work/$(basename "$file" ".$1").blood"; done
+    here=$work
+}
+cpu=$(uname -m)
+case " $*" in *" --target "*) cpu=${*#*--target }; cpu=${cpu%%-*} ;; esac
+if [ "$kind" = wasm ]; then stage wasm32; elif [ "$cpu" = x86_64 ]; then stage x86_64; fi
 case $out in /*) ;; *) out=$PWD/$out ;; esac
 case $kind in
 static)
@@ -26,12 +38,6 @@ dynamic)
     build --emit cdylib -o "$out" "$@"
     ;;
 wasm)
-    # Blood cannot pick a type by target, so the 32-bit widths replace a file in a copy.
-    work=$here/.blood/wasm32/gvt
-    mkdir -p "$work"
-    command rm -f "$work"/*.blood
-    cp "$here"/*.blood "$here/package.lock" "$work/"
-    cp "$here/word.wasm32" "$work/word.blood"
     # The host puts its callbacks in the function table, so the table is exported and can grow.
     printf '#!/bin/sh\nexec %s "$@" --export-table --growable-table\n' "${BLOOD_WASM_LINKER:-wasm-ld}" >"$work/../ld"
     chmod +x "$work/../ld"

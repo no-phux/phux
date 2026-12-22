@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { ROOT } from "../lib/repo.ts";
 import { newestGreen, parseBloodPin, readBloodPin } from "./blood.ts";
 
 const COMMIT = "a".repeat(40);
@@ -28,4 +31,12 @@ test("a pin needs a full commit and full digests", () => {
 test("the newest passing run names the commit", () => {
   expect(newestGreen([{ headSha: COMMIT }, { headSha: "c".repeat(40) }])).toBe(COMMIT);
   expect(() => newestGreen([])).toThrow("no passing");
+});
+
+test("the engine and its lock come from the compiler's commit", () => {
+  const { commit } = readBloodPin();
+  for (const file of ["package.blood", "package.lock"]) {
+    const text = readFileSync(join(ROOT, "blood/ghostty", file), "utf8");
+    expect(new Set(text.match(/\b[0-9a-f]{40}\b/g))).toEqual(new Set([commit]));
+  }
 });

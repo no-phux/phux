@@ -18,6 +18,8 @@ import { output, sh } from "./shell.ts";
 
 const REPO = "anomalyco/blood";
 const PIN = ".config/blood-toolchain.json";
+/** Takes Blood's terminal engine from the same commit as the compiler. */
+const PACKAGE = "blood/ghostty/package.blood";
 const HOSTS: Record<string, string> = {
   "Darwin/arm64": "macos-arm64",
   "Linux/x86_64": "linux-x86_64",
@@ -168,7 +170,10 @@ export function newestGreen(runs: unknown): string {
   throw new Failure("found no passing Blood CI run");
 }
 
-/** Move the pin to Blood's newest green commit; prints the commit. Building and testing it is the caller's job. */
+/**
+ * Move the compiler and engine pins to Blood's newest green commit; prints the commit. Locking the
+ * package (`blood pkg lock`), building and testing are the caller's job.
+ */
 export function rollBlood(root = ROOT): number {
   const query = ["gh", "run", "list", "-R", REPO, "--branch", "dev", "--workflow", "ci.yml"];
   const ran = sh([...query, "--status", "success", "--limit", "1", "--json", "headSha"], {});
@@ -178,7 +183,11 @@ export function rollBlood(root = ROOT): number {
   const text = readFileSync(path, "utf8");
   const pin = parseBloodPin(text);
   if (pin.commit === commit) status("ok", "already at Blood's newest green commit");
-  else writeFileSync(path, text.replace(pin.commit, commit));
+  else {
+    writeFileSync(path, text.replace(pin.commit, commit));
+    const manifest = join(root, PACKAGE);
+    writeFileSync(manifest, readFileSync(manifest, "utf8").replaceAll(pin.commit, commit));
+  }
   console.log(commit);
   return 0;
 }

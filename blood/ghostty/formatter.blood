@@ -156,22 +156,17 @@ pub fn formatter_get(formatter: Any, option: i32, out: Any) -> i32 {
 /// Bytes handed to a writer at a time.
 priv const WRITE_CHUNK: u64 = 4096
 
-/// The writer is a struct of two words, which C passes in two registers. The compiler looks for a
-/// pointer to it instead, so the words are parameters of their own.
-@export("ghostty_formatter_format")
-pub fn formatter_format(formatter: Any, call: Any, user: Any) -> i32 {
-    provide { std.Unsafe } { provide { Call } {
-        if call.is_null() { return INVALID }
-        let .Some(bytes) = output_of(formatter) else { return INVALID }
-        let data = bytes.view_of()
-        let at: u64 = 0
-        while at < data.len() {
-            let end = std.num.min(at + WRITE_CHUNK, data.len())
-            if !Call.write(call.raw(), user, data[at..end]) { return IO_ERROR }
-            at = end
-        }
-        OK
-    } }
+pub fn formatter_format(formatter: Any, call: Any, user: Any) -> i32 needs { std.Unsafe, Call } {
+    if call.is_null() { return INVALID }
+    let .Some(bytes) = output_of(formatter) else { return INVALID }
+    let data = bytes.view_of()
+    let at: u64 = 0
+    while at < data.len() {
+        let end = std.num.min(at + WRITE_CHUNK, data.len())
+        if !Call.write(call.raw(), user, data[at..end]) { return IO_ERROR }
+        at = end
+    }
+    OK
 }
 
 @export("ghostty_formatter_format_buf")

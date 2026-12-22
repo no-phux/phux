@@ -298,23 +298,20 @@ pub fn after_reset(mut term: Term) {
     apply_default_cursor(mut term)
 }
 
-@export("ghostty_terminal_scroll_viewport")
-pub fn terminal_scroll_viewport(t: Any, how: CScroll) -> i32 {
-    provide { std.Unsafe } {
-        let .Some(term) = take(t) else { return INVALID }
-        defer { give(t, move term) }
-        let history = term.vt.scrollback_len()
-        match how.tag {
-            0 => term.vt.scroll(.Top),
-            1 => term.vt.scroll(.Bottom),
-            // libghostty counts down as positive; Blood counts into history as positive.
-            2 => term.vt.scroll(.Delta(0 - how.value.to_i64())),
-            3 => scroll_to_row(mut term.vt, how.value.to_u64(), history),
-            4 => scroll_to_prompt(mut term.vt, how.value.to_i64(), history),
-            _ => return INVALID,
-        }
-        OK
+pub fn terminal_scroll_viewport(t: Any, how: CScroll) -> i32 needs { std.Unsafe } {
+    let .Some(term) = take(t) else { return INVALID }
+    defer { give(t, move term) }
+    let history = term.vt.scrollback_len()
+    match how.tag {
+        0 => term.vt.scroll(.Top),
+        1 => term.vt.scroll(.Bottom),
+        // libghostty counts down as positive; Blood counts into history as positive.
+        2 => term.vt.scroll(.Delta(0 - how.value.to_i64())),
+        3 => scroll_to_row(mut term.vt, how.value.to_u64(), history),
+        4 => scroll_to_prompt(mut term.vt, how.value.to_i64(), history),
+        _ => return INVALID,
     }
+    OK
 }
 
 /// Puts row `row`, counted from the oldest, at the top of the viewport.

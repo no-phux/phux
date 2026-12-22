@@ -1,0 +1,55 @@
+/// The calls that take a struct by value, for x86-64 outside Windows.
+///
+/// Blood passes every struct to an exported function as a pointer. Here one above 16 bytes is
+/// copied to the stack, after six register parameters, so the unused registers are named too.
+/// Smaller ones arrive in registers, one 8-byte word each; two floats share one.
+namespace gvt
+
+priv fn stacked_point(tag: u64, at: u64) -> CPoint {
+    CPoint { tag: (tag & 0xFFFF_FFFF).to_u32().cast_signed(), pad0: 0, x: (at & 0xFFFF).to_u16(), y: (at >> 32).to_u32(), pad1: 0 }
+}
+priv fn stacked_scroll(tag: u64, value: u64) -> CScroll {
+    CScroll { tag: (tag & 0xFFFF_FFFF).to_u32().cast_signed(), pad0: 0, value: word(value), pad1: 0 }
+}
+
+@export("ghostty_terminal_selection_contains")
+pub fn c_terminal_selection_contains(t: Any, value: Any, out: Any, r3: u64, r4: u64, r5: u64, s0: u64, s1: u64, s2: u64) -> i32 {
+    provide { std.Unsafe } { terminal_selection_contains(t, value, stacked_point(s0, s1), out) }
+}
+@export("ghostty_terminal_grid_ref")
+pub fn c_terminal_grid_ref(t: Any, out: Any, r2: u64, r3: u64, r4: u64, r5: u64, s0: u64, s1: u64, s2: u64) -> i32 {
+    provide { std.Unsafe } { terminal_grid_ref(t, stacked_point(s0, s1), out) }
+}
+@export("ghostty_terminal_grid_ref_track")
+pub fn c_terminal_grid_ref_track(t: Any, out: Any, r2: u64, r3: u64, r4: u64, r5: u64, s0: u64, s1: u64, s2: u64) -> i32 {
+    provide { std.Unsafe } { provide { Heap } { terminal_grid_ref_track(t, stacked_point(s0, s1), out) } }
+}
+@export("ghostty_tracked_grid_ref_set")
+pub fn c_tracked_grid_ref_set(ref: Any, t: Any, r2: u64, r3: u64, r4: u64, r5: u64, s0: u64, s1: u64, s2: u64) -> i32 {
+    provide { std.Unsafe } { tracked_grid_ref_set(ref, t, stacked_point(s0, s1)) }
+}
+@export("ghostty_terminal_scroll_viewport")
+pub fn c_terminal_scroll_viewport(t: Any, r1: u64, r2: u64, r3: u64, r4: u64, r5: u64, s0: u64, s1: u64, s2: u64) -> i32 {
+    provide { std.Unsafe } { terminal_scroll_viewport(t, stacked_scroll(s0, s1)) }
+}
+@export("ghostty_formatter_format")
+pub fn c_formatter_format(formatter: Any, call: Any, user: Any) -> i32 {
+    provide { std.Unsafe } { provide { Call } { formatter_format(formatter, call, user) } }
+}
+@export("ghostty_key_event_set_utf8")
+pub fn c_key_event_set_utf8(event: Any, ptr: Any, len: std.ffi.CSize) -> i32 {
+    provide { std.Unsafe } { key_event_set_utf8(event, CStrView { ptr, len: word(len.to_u64()) }) }
+}
+@export("ghostty_key_event_set_win32")
+pub fn c_key_event_set_win32(event: Any, bits: u64) -> i32 {
+    provide { std.Unsafe } { key_event_set_win32(event, CKeyWin32 {
+        virtual_key: (bits & 0xFFFF).to_u16(), scan_code: ((bits >> 16) & 0xFFFF).to_u16(),
+        extended: ((bits >> 32) & 1) != 0, has_unicode_char: ((bits >> 40) & 1) != 0,
+        unicode_char: ((bits >> 48) & 0xFFFF).to_u16(),
+    }) }
+}
+@export("ghostty_mouse_event_set_position")
+pub fn c_mouse_event_set_position(event: Any, both: f64) -> i32 {
+    let bits = both.to_bits()
+    provide { std.Unsafe } { mouse_event_set_position(event, f32.from_bits((bits & 0xFFFF_FFFF).to_u32()), f32.from_bits((bits >> 32).to_u32())) }
+}

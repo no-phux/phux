@@ -336,19 +336,16 @@ pub fn corners(a: vt.AbsPoint, b: vt.AbsPoint, rectangle: bool) -> (vt.AbsPoint,
      vt.AbsPoint.new(std.num.max(a.abs_row, b.abs_row), std.num.max(a.col, b.col)))
 }
 
-@export("ghostty_terminal_selection_contains")
-pub fn terminal_selection_contains(t: Any, value: Any, point: CPoint, out: Any) -> i32 {
-    provide { std.Unsafe } {
-        if out.is_null() { return INVALID }
-        with_ends(t, value) { term, a, b, rectangle => {
-            let .Some(row) = row_of_point(term.vt, point.tag, point.y) else { return INVALID }
-            let p = vt.AbsPoint.new(row, point.x.to_u64())
-            if p.col >= term.vt.cols() { return INVALID }
-            let (first, last) = corners(a, b, rectangle)
-            let inside = !is_before(p, first) && !is_before(last, p)
-            store<bool>(out, inside && (!rectangle || (p.col >= first.col && p.col <= last.col)))
-        } }
-    }
+pub fn terminal_selection_contains(t: Any, value: Any, point: CPoint, out: Any) -> i32 needs { std.Unsafe } {
+    if out.is_null() { return INVALID }
+    with_ends(t, value) { term, a, b, rectangle => {
+        let .Some(row) = row_of_point(term.vt, point.tag, point.y) else { return INVALID }
+        let p = vt.AbsPoint.new(row, point.x.to_u64())
+        if p.col >= term.vt.cols() { return INVALID }
+        let (first, last) = corners(a, b, rectangle)
+        let inside = !is_before(p, first) && !is_before(last, p)
+        store<bool>(out, inside && (!rectangle || (p.col >= first.col && p.col <= last.col)))
+    } }
 }
 
 @export("ghostty_terminal_selection_equal")

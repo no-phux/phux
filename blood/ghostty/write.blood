@@ -371,7 +371,7 @@ priv fn perform(t: Any, data: [u8], move step: Step) needs { std.Unsafe, Heap, C
         .Scheme => report_scheme(t),
         .Reply(text) => reply(t, std.bytes.of_str(text)),
         .Hold(held) => render_hold(t, held),
-        .Reset => { clear_program_status(t); notify(t, OPT_RESET) },
+        .Reset => { clear_progress(t); clear_program_status(t); notify(t, OPT_RESET) },
     }
 }
 

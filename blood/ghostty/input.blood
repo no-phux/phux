@@ -115,13 +115,10 @@ pub fn key_event_set_composing(event: Any, composing: bool) -> i32 {
 pub fn key_event_get_composing(event: Any) -> bool { provide { std.Unsafe } { key_at(event).composing } }
 
 /// The event borrows the text; the caller keeps it alive.
-@export("ghostty_key_event_set_utf8")
-pub fn key_event_set_utf8(event: Any, text: CStrView) -> i32 {
-    provide { std.Unsafe } {
-        let .Some(e) = key_event(event) else { return INVALID }
-        e.text = if text.len.to_u64() == 0 { no_text() } else { text }
-        store<CKeyEvent>(event, e)
-    }
+pub fn key_event_set_utf8(event: Any, text: CStrView) -> i32 needs { std.Unsafe } {
+    let .Some(e) = key_event(event) else { return INVALID }
+    e.text = if text.len.to_u64() == 0 { no_text() } else { text }
+    store<CKeyEvent>(event, e)
 }
 @export("ghostty_key_event_get_utf8")
 pub fn key_event_get_utf8(event: Any) -> CStrView { provide { std.Unsafe } { key_at(event).text } }
@@ -137,14 +134,11 @@ pub fn key_event_set_unshifted_codepoint(event: Any, codepoint: u32) -> i32 {
 @export("ghostty_key_event_get_unshifted_codepoint")
 pub fn key_event_get_unshifted_codepoint(event: Any) -> u32 { provide { std.Unsafe } { key_at(event).unshifted } }
 
-@export("ghostty_key_event_set_win32")
-pub fn key_event_set_win32(event: Any, win32: CKeyWin32) -> i32 {
+pub fn key_event_set_win32(event: Any, win32: CKeyWin32) -> i32 needs { std.Unsafe } {
     if win32.virtual_key > 0xFF || win32.scan_code > 0xFF { return INVALID }
-    provide { std.Unsafe } {
-        let .Some(e) = key_event(event) else { return INVALID }
-        e.win32 = win32
-        store<CKeyEvent>(event, e)
-    }
+    let .Some(e) = key_event(event) else { return INVALID }
+    e.win32 = win32
+    store<CKeyEvent>(event, e)
 }
 @export("ghostty_key_event_get_win32")
 pub fn key_event_get_win32(event: Any) -> CKeyWin32 { provide { std.Unsafe } { key_at(event).win32 } }
@@ -320,13 +314,10 @@ pub fn mouse_event_get_mods(event: Any) -> u16 {
 }
 /// C passes `GhosttyMousePosition` by value: in two float registers on arm64, which is what two
 /// float parameters read. Blood reads such a record wrongly when it is declared as one.
-@export("ghostty_mouse_event_set_position")
-pub fn mouse_event_set_position(event: Any, x: f32, y: f32) -> i32 {
-    provide { std.Unsafe } {
-        let .Some(e) = mouse_event(event) else { return INVALID }
-        e.at = CPosition { x, y }
-        store<CMouseEvent>(event, e)
-    }
+pub fn mouse_event_set_position(event: Any, x: f32, y: f32) -> i32 needs { std.Unsafe } {
+    let .Some(e) = mouse_event(event) else { return INVALID }
+    e.at = CPosition { x, y }
+    store<CMouseEvent>(event, e)
 }
 @export("ghostty_mouse_event_get_position")
 pub fn mouse_event_get_position(event: Any) -> CPosition {

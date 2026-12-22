@@ -1,0 +1,47 @@
+/// The calls that take a struct by value, for arm64.
+///
+/// Blood passes every struct to an exported function as a pointer. arm64 does that only above 16
+/// bytes; smaller ones arrive in registers, one 8-byte word each, or one float each. Other
+/// processors differ, so `build.sh` replaces this file with `byvalue.x86_64` or `byvalue.wasm32`.
+namespace gvt
+
+@export("ghostty_terminal_selection_contains")
+pub fn c_terminal_selection_contains(t: Any, value: Any, point: CPoint, out: Any) -> i32 {
+    provide { std.Unsafe } { terminal_selection_contains(t, value, point, out) }
+}
+@export("ghostty_terminal_grid_ref")
+pub fn c_terminal_grid_ref(t: Any, point: CPoint, out: Any) -> i32 {
+    provide { std.Unsafe } { terminal_grid_ref(t, point, out) }
+}
+@export("ghostty_terminal_grid_ref_track")
+pub fn c_terminal_grid_ref_track(t: Any, point: CPoint, out: Any) -> i32 {
+    provide { std.Unsafe } { provide { Heap } { terminal_grid_ref_track(t, point, out) } }
+}
+@export("ghostty_tracked_grid_ref_set")
+pub fn c_tracked_grid_ref_set(ref: Any, t: Any, point: CPoint) -> i32 {
+    provide { std.Unsafe } { tracked_grid_ref_set(ref, t, point) }
+}
+@export("ghostty_terminal_scroll_viewport")
+pub fn c_terminal_scroll_viewport(t: Any, how: CScroll) -> i32 {
+    provide { std.Unsafe } { terminal_scroll_viewport(t, how) }
+}
+@export("ghostty_formatter_format")
+pub fn c_formatter_format(formatter: Any, call: Any, user: Any) -> i32 {
+    provide { std.Unsafe } { provide { Call } { formatter_format(formatter, call, user) } }
+}
+@export("ghostty_key_event_set_utf8")
+pub fn c_key_event_set_utf8(event: Any, ptr: Any, len: std.ffi.CSize) -> i32 {
+    provide { std.Unsafe } { key_event_set_utf8(event, CStrView { ptr, len: word(len.to_u64()) }) }
+}
+@export("ghostty_key_event_set_win32")
+pub fn c_key_event_set_win32(event: Any, bits: u64) -> i32 {
+    provide { std.Unsafe } { key_event_set_win32(event, CKeyWin32 {
+        virtual_key: (bits & 0xFFFF).to_u16(), scan_code: ((bits >> 16) & 0xFFFF).to_u16(),
+        extended: ((bits >> 32) & 1) != 0, has_unicode_char: ((bits >> 40) & 1) != 0,
+        unicode_char: ((bits >> 48) & 0xFFFF).to_u16(),
+    }) }
+}
+@export("ghostty_mouse_event_set_position")
+pub fn c_mouse_event_set_position(event: Any, x: f32, y: f32) -> i32 {
+    provide { std.Unsafe } { mouse_event_set_position(event, x, y) }
+}

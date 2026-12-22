@@ -112,21 +112,18 @@ priv fn settle(mut s: vt.Screen, alternate: bool, old: Vec<Tracked>, replaced: V
     }
 }
 
-@export("ghostty_terminal_grid_ref_track")
-pub fn terminal_grid_ref_track(t: Any, point: CPoint, out: Any) -> i32 {
-    provide { std.Unsafe } { provide { Heap } {
-        if out.is_null() { return INVALID }
-        let _ = store<Any>(out, null())
-        let .Some(term) = take(t) else { return INVALID }
-        defer { give(t, move term) }
-        let .Some(row) = row_of_point(term.vt, point.tag, point.y) else { return INVALID }
-        if point.x.to_u64() >= term.vt.cols() { return INVALID }
-        let handle = c_malloc(std.mem.size_of<CTracked>())
-        if handle.is_null() { return OUT_OF_MEMORY }
-        let _ = store<CTracked>(handle, CTracked { block: t, reserved: 0 })
-        track(mut term, handle.raw(), row, point.x)
-        store<Any>(out, handle)
-    } }
+pub fn terminal_grid_ref_track(t: Any, point: CPoint, out: Any) -> i32 needs { std.Unsafe, Heap } {
+    if out.is_null() { return INVALID }
+    let _ = store<Any>(out, null())
+    let .Some(term) = take(t) else { return INVALID }
+    defer { give(t, move term) }
+    let .Some(row) = row_of_point(term.vt, point.tag, point.y) else { return INVALID }
+    if point.x.to_u64() >= term.vt.cols() { return INVALID }
+    let handle = c_malloc(std.mem.size_of<CTracked>())
+    if handle.is_null() { return OUT_OF_MEMORY }
+    let _ = store<CTracked>(handle, CTracked { block: t, reserved: 0 })
+    track(mut term, handle.raw(), row, point.x)
+    store<Any>(out, handle)
 }
 
 @export("ghostty_tracked_grid_ref_free")
@@ -186,16 +183,13 @@ pub fn tracked_grid_ref_point(ref: Any, tag: i32, out: Any) -> i32 {
     }
 }
 
-@export("ghostty_tracked_grid_ref_set")
-pub fn tracked_grid_ref_set(ref: Any, t: Any, point: CPoint) -> i32 {
-    provide { std.Unsafe } {
-        if ref.is_null() || t.is_null() { return INVALID }
-        if load<CTracked>(ref).block.raw() != t.raw() { return INVALID }
-        let .Some(term) = take(t) else { return INVALID }
-        defer { give(t, move term) }
-        let .Some(row) = row_of_point(term.vt, point.tag, point.y) else { return INVALID }
-        if point.x.to_u64() >= term.vt.cols() { return INVALID }
-        track(mut term, ref.raw(), row, point.x)
-        OK
-    }
+pub fn tracked_grid_ref_set(ref: Any, t: Any, point: CPoint) -> i32 needs { std.Unsafe } {
+    if ref.is_null() || t.is_null() { return INVALID }
+    if load<CTracked>(ref).block.raw() != t.raw() { return INVALID }
+    let .Some(term) = take(t) else { return INVALID }
+    defer { give(t, move term) }
+    let .Some(row) = row_of_point(term.vt, point.tag, point.y) else { return INVALID }
+    if point.x.to_u64() >= term.vt.cols() { return INVALID }
+    track(mut term, ref.raw(), row, point.x)
+    OK
 }

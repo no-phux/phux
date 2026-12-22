@@ -20,7 +20,6 @@ phux-client-core engine::ghostty::tests::projection::native_search_and_anchors_r
 phux-client-core engine::ghostty::tests::synthesized::live_bells_reach_effects_in_synthesized_and_native_replicas
 phux-client-core engine::ghostty::tests::synthesized::native_staging_capacity_reports_owned_feed_allocation
 phux-client-core session::tests::real_native_wire_kernel_path_publishes_then_imports_multiple_pages
-phux-terminal actor::effects::tests::a_full_reset_clears_progress_and_every_record
 phux-terminal actor::run_loop::tests_consumer_cancellation::installed_raw_and_gated_consumers_retire_with_full_detach_mailbox
 phux-terminal actor::run_loop::tests_consumer_cancellation::old_withdrawal_and_late_request_cannot_remove_the_replacement
 phux-terminal actor::run_loop::tests_native_reply_lifetime::a_full_pane_of_idle_cursors_makes_room_for_a_ninth_viewer
@@ -92,7 +91,6 @@ phux-terminal grid::synthesizer::tests::snapshot::synthesizer_skips_wide_cell_ta
 phux-terminal grid::synthesizer::tests::styling::snapshot_preserves_adjacent_color_change
 phux-terminal grid::synthesizer::tests::styling::snapshot_preserves_blank_cell_background
 phux-terminal grid::synthesizer::tests::styling::snapshot_preserves_underline_and_overline
-phux-terminal input::key::tests::legacy_printable_press_and_repeat_copy_the_text
 phux-terminal native_state::tests::bootstrap::advertises_official_progressive_snapshot_v1
 phux-terminal native_state::tests::bootstrap::encoded_generation_handoff_does_not_copy_history
 phux-terminal native_state::tests::bootstrap::failed_bounded_encoding_returns_the_canonical_terminal

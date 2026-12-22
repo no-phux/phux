@@ -266,6 +266,11 @@ pub fn program_status(t: Any, status: vt.ProgramStatus) needs { std.Unsafe, Heap
     call_with<CStatus>(t, OPT_PROGRAM_STATUS, move l, CStatus { state: code, kind, progress, id, app, title, message })
 }
 
+pub fn clear_progress(t: Any) needs { std.Unsafe, Heap, Call } {
+    if hook(t, OPT_PROGRESS_REPORT) == 0 { return }
+    call_with<CProgress>(t, OPT_PROGRESS_REPORT, Lent { blocks: [] }, CProgress { state: 0, progress: -1 })
+}
+
 pub fn clear_program_status(t: Any) needs { std.Unsafe, Heap, Call } {
     if hook(t, OPT_PROGRAM_STATUS) == 0 { return }
     let l = Lent { blocks: [] }
