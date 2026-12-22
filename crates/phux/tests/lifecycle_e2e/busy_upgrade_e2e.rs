@@ -2,7 +2,7 @@
 //! the handoff is prepared.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use phux_client::attach::connection::Connection;
@@ -36,13 +36,16 @@ const OPEN: usize = 4;
 fn nothing_confirmed_during_an_upgrade_is_lost() {
     let server = start();
     let done = AtomicBool::new(false);
+    let confirmed_so_far = AtomicUsize::new(0);
     let confirmed: Vec<_> = std::thread::scope(|scope| {
         let clients: Vec<_> = (0..CLIENTS)
             .map(|client| {
-                let (server, done) = (&server, &done);
-                scope.spawn(move || ask_until(server, client, done))
+                let (server, done, count) = (&server, &done, &confirmed_so_far);
+                scope.spawn(move || ask_until(server, client, done, count))
             })
             .collect();
+        // Also when something below fails: they would ask forever.
+        let end = End(&done);
         std::thread::sleep(Duration::from_millis(100));
         for _ in 0..2 {
             server.upgrade();
@@ -50,13 +53,25 @@ fn nothing_confirmed_during_an_upgrade_is_lost() {
         // With few panes an upgrade leaves little time to lose anything in.
         // For this one the server waits a second to be heard before it goes.
         let noisy = noisy_pane(&server);
+        let before = confirmed_so_far.load(Ordering::Relaxed);
         let stalled = common::runtime();
         let _stalled = stalled.block_on(ask_and_stop_reading(&server, noisy));
         assert!(
             common::eventually(Duration::from_secs(20), || starts(&server) == 4),
             "the upgrade went on"
         );
-        done.store(true, Ordering::Relaxed);
+        // They were at it when it began, and are again after it.
+        let begun = confirmed_so_far.load(Ordering::Relaxed);
+        assert!(
+            begun > before,
+            "nobody asked while the last one was asked for"
+        );
+        let again = || confirmed_so_far.load(Ordering::Relaxed) > begun + usize::from(CLIENTS);
+        assert!(
+            common::eventually(Duration::from_secs(20), again),
+            "nobody asked after the last upgrade"
+        );
+        drop(end);
         let answers = clients.into_iter().map(|client| client.join().unwrap());
         answers.collect()
     });
@@ -140,6 +155,15 @@ async fn ask_and_stop_reading(server: &ServerGuard, noisy: u32) -> Connection {
     conn
 }
 
+/// Tells the clients to stop when it goes.
+struct End<'a>(&'a AtomicBool);
+
+impl Drop for End<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
 /// What the server confirmed to one client.
 #[derive(Default)]
 struct Confirmed {
@@ -152,8 +176,8 @@ struct Confirmed {
     written: Vec<String>,
 }
 
-fn operation(kind: u8, client: u8, n: u8) -> OperationId {
-    let bytes = [[kind + client; 8], [n; 8]].concat();
+fn operation(kind: u8, client: u8, n: u64) -> OperationId {
+    let bytes = [[kind + client; 8], n.to_be_bytes()].concat();
     OperationId::new(bytes.try_into().unwrap()).unwrap()
 }
 
@@ -161,15 +185,20 @@ fn operation(kind: u8, client: u8, n: u8) -> OperationId {
 /// upgrade drops it. The oldest session is closed before another is opened,
 /// which also shows that it was there. A request that got no answer is sent
 /// again under the same operation, so none is left that nobody knows of.
-fn ask_until(server: &ServerGuard, client: u8, done: &AtomicBool) -> Confirmed {
+/// `count` rises with every session that is confirmed.
+fn ask_until(
+    server: &ServerGuard,
+    client: u8,
+    done: &AtomicBool,
+    count: &AtomicUsize,
+) -> Confirmed {
     let mut all = Confirmed::default();
     common::runtime().block_on(async {
         let mut link = None;
-        let (mut session, mut close) = (1_u8, 1_u8);
-        for n in 0_u8..u8::MAX {
-            if done.load(Ordering::Relaxed) || session == u8::MAX {
-                break;
-            }
+        let (mut n, mut session, mut close) = (0_u64, 1, 1);
+        // Only the end of the last upgrade ends this, however long it takes.
+        while !done.load(Ordering::Relaxed) {
+            n += 1;
             tokio::time::sleep(Duration::from_millis(60)).await;
             let mut conn = match link.take() {
                 Some(conn) => conn,
@@ -221,6 +250,7 @@ fn ask_until(server: &ServerGuard, client: u8, done: &AtomicBool) -> Confirmed {
                 && let Some(key) = receipt.session
             {
                 all.open.push_back((name, key));
+                count.fetch_add(1, Ordering::Relaxed);
             }
             link = Some(conn);
         }
