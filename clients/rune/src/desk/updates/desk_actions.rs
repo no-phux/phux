@@ -121,6 +121,25 @@ impl Desk {
         self.updater.show_copied(COPIED_FOR);
     }
 
+    /// Close the update card until a newer version, across launches.
+    pub fn dismiss_update(&mut self) {
+        self.updater.dismiss();
+        self.save_update_dismissal();
+    }
+
+    /// The status-line pill brings the card back.
+    pub fn reopen_update(&mut self) {
+        self.updater.reopen();
+        self.save_update_dismissal();
+    }
+
+    fn save_update_dismissal(&mut self) {
+        let _ = match self.updater.dismissed() {
+            Some(version) => self.prefs.set("update_dismissed", version),
+            None => self.prefs.remove("update_dismissed"),
+        };
+    }
+
     pub fn toggle_update_automatic(&mut self) {
         self.updater.automatic = !self.updater.automatic;
         let _ = self.prefs.set("update_automatic", &self.updater.automatic);
