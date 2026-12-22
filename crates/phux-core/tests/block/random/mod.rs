@@ -14,6 +14,7 @@
 //! ```
 
 mod judge;
+mod known;
 mod machine;
 mod organize;
 mod play;

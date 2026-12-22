@@ -160,7 +160,9 @@ impl World {
             }
             On::Borrowed(host, pick) => {
                 let host = elsewhere(host);
-                block.key = Some(pick.of(&self.at_home(host), &[])?);
+                // From a list that may be old: the block may be gone.
+                let gone = &self.machines[host].gone_blocks;
+                block.key = Some(pick.of(&self.at_home(host), gone)?);
                 block.borrow = true;
                 block.start = StartNow::Later;
                 Some(host)

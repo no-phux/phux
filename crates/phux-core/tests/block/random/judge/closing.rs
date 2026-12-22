@@ -293,7 +293,10 @@ fn stops(case: &Case<'_>, out: &mut Faults) {
     }
     match case.op {
         Op::RunEnded { block, .. } | Op::Withdraw { block } => {
-            let others = gone.iter().filter(|key| *key != block && runs(key));
+            // One on another host is told there.
+            let here = |key: &&BlockKey| case.before.blocks[*key].home == Home::Here;
+            let others = gone.iter().filter(here);
+            let others = others.filter(|key| *key != block && runs(key));
             want.extend(others.map(|key| (*key, false)));
         }
         Op::StopRun { block, force, .. } if runs(block) => want.push((*block, *force)),
@@ -421,6 +424,17 @@ fn debts(case: &Case<'_>, out: &mut Faults) {
         for key in case.gone() {
             if let Home::On(host) = case.before.blocks[&key].home
                 && !unshown(case.before, target, key)
+            {
+                tell.insert((host, key));
+            }
+        }
+    }
+    // What is bound to a block that ends goes with it, there too.
+    if let Op::RunEnded { block, .. } | Op::Withdraw { block } = case.op {
+        for key in case.gone().into_iter().filter(|key| key != block) {
+            let row = &case.before.blocks[&key];
+            if let Home::On(host) = row.home
+                && !row.borrowed
             {
                 tell.insert((host, key));
             }

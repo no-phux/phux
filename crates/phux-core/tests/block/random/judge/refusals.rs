@@ -8,6 +8,8 @@ use phux_core::block::{
     RunState, Why,
 };
 
+use phux_core::SessionKey;
+
 use super::view::{View, drawn_with, is_live};
 use super::{Case, Faults, hold};
 
@@ -37,6 +39,22 @@ pub fn check(case: &Case<'_>, refusal: &Refusal, out: &mut Faults) {
         "what was just done can be undone",
         || format!("{:?}: {refusal:?}", case.op),
     );
+}
+
+/// Whether the session named in the refusal has the name that is wanted: the
+/// one that has it now, not the one that wants it back.
+fn has_the_name(case: &Case<'_>, key: SessionKey) -> bool {
+    let name = case.before.sessions.get(&key).map(|row| &row.name);
+    match case.op {
+        Op::SessionRename { name: new, .. } | Op::SessionCreate { name: new, .. } => {
+            name == Some(new)
+        }
+        Op::Undo { .. } => case.undone.is_some_and(|undone| {
+            let mut back = undone.sessions().into_iter();
+            back.any(|back| back != key && name == Some(&undone.before.sessions[&back].name))
+        }),
+        _ => false,
+    }
 }
 
 /// What another host never said about its own block may be going.
@@ -87,7 +105,11 @@ fn is_true(case: &Case<'_>, refusal: &Refusal) -> bool {
             };
             block(key).is_some_and(|b| b.run.as_ref().map(|run| run.id) == *current)
         }
-        Refusal::Closing(close) => view.closes.contains_key(close),
+        Refusal::Closing(close) => view.closes.get(close).is_some_and(|close| {
+            // Placing a block, or half of a bound pair, takes its close back.
+            let own = |key: BlockKey| close.target == CloseTarget::Block(key);
+            !matches!(case.op, Op::Place { block, .. } if view.parents(*block).into_iter().any(own))
+        }),
         Refusal::TabLocked(tab) => {
             let locked = view.tabs.get(tab).is_some_and(|tab| tab.locked);
             // Or it asks for a lock on what a close is about to empty.
@@ -99,20 +121,7 @@ fn is_true(case: &Case<'_>, refusal: &Refusal) -> bool {
             Op::SessionSetLifetime { session, .. } => *session == view.intake,
             _ => false,
         },
-        Refusal::NameTaken(key) => {
-            let name = view.sessions.get(key).map(|row| row.name.as_str());
-            match case.op {
-                Op::SessionRename { name: new, .. } | Op::SessionCreate { name: new, .. } => {
-                    name == Some(new)
-                }
-                // The one that has it now, not the one that wants it back.
-                Op::Undo { .. } => {
-                    let undone = case.undone.map(|undone| undone.sessions());
-                    name.is_some() && undone.is_none_or(|undone| !undone.contains(key))
-                }
-                _ => false,
-            }
-        }
+        Refusal::NameTaken(key) => has_the_name(case, *key),
         Refusal::StillRunning(key) => block(key).is_some_and(may_run),
         Refusal::Uncertain(key) => {
             let run = block(key).and_then(|block| block.run.as_ref());

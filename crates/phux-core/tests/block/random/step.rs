@@ -417,7 +417,7 @@ fn ending() -> impl Strategy<Value = Act> {
         4 => often(pick()).prop_map(Act::UndoClose),
         6 => (pick(), prop::bool::weighted(0.1)).prop_map(|(c, e)| Act::Expire(c, e)),
         3 => (pick(), which(), any::<bool>()).prop_map(|(b, r, f)| Act::Stop(b, r, f)),
-        3 => (pick(), prop::bool::weighted(0.1)).prop_map(|(b, o)| Act::RunAgain(b, o)),
+        5 => (pick(), prop::bool::weighted(0.1)).prop_map(|(b, o)| Act::RunAgain(b, o)),
     ]
 }
 
@@ -475,7 +475,7 @@ fn links() -> impl Strategy<Value = Act> {
 /// little of everything.
 const MIXES: [[u32; 7]; 6] = [
     [5, 5, 4, 3, 2, 1, 1],
-    [2, 5, 2, 0, 0, 5, 0],
+    [2, 5, 2, 0, 1, 5, 0],
     [3, 4, 6, 1, 0, 2, 0],
     [4, 1, 2, 7, 4, 0, 0],
     [2, 1, 1, 1, 1, 0, 6],
