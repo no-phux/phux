@@ -25,6 +25,11 @@ const ARMS = {
   SessionEnd: "clear",
 };
 
+// The idle ping after a finished turn only settles the state through `done`;
+// permission and elicitation notifications stay attention asks.
+const NOTIFICATION_ARMS = { "permission_prompt|elicitation_dialog": "blocked", idle_prompt: "done" };
+const armFor = (event, group) => (event === "Notification" ? NOTIFICATION_ARMS[group.matcher] : ARMS[event]);
+
 test("declares one marketplace-ready plugin with phux MCP and bounded lifecycle hooks", async () => {
   const manifest = JSON.parse(await readFile(new URL("../.claude-plugin/plugin.json", import.meta.url)));
   const packageManifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url)));
@@ -37,7 +42,7 @@ test("declares one marketplace-ready plugin with phux MCP and bounded lifecycle 
   for (const [event, groups] of Object.entries(hooks.hooks)) {
     for (const group of groups) {
       const [lifecycle, mail, ...rest] = group.hooks;
-      assert.deepEqual(lifecycle.args, ["${CLAUDE_PLUGIN_ROOT}/scripts/phux-hook.sh", ARMS[event]]);
+      assert.deepEqual(lifecycle.args, ["${CLAUDE_PLUGIN_ROOT}/scripts/phux-hook.sh", armFor(event, group)]);
       assert.deepEqual(rest, []);
       if (MAIL_EVENTS.includes(event)) {
         assert.deepEqual(mail.args, ["${CLAUDE_PLUGIN_ROOT}/scripts/phux-mail.sh", event], `${event} takes mail in its own hook`);
@@ -50,7 +55,7 @@ test("declares one marketplace-ready plugin with phux MCP and bounded lifecycle 
       }
     }
   }
-  assert.equal(hooks.hooks.Notification[0].matcher, "permission_prompt|idle_prompt|elicitation_dialog");
+  assert.deepEqual(hooks.hooks.Notification.map(group => group.matcher), Object.keys(NOTIFICATION_ARMS));
 });
 
 /**
@@ -138,6 +143,24 @@ test("SDK-owned Claude and Grok workers never publish through legacy hooks", asy
       assert.ok(ordinary.includes(`agent set @42 --name ${provider} --kind ${provider}`));
       assert.ok(ordinary.some(line => line.startsWith(`agent session open @42 --provider ${provider}`)));
     }
+  }
+});
+
+test("an idle notification settles the turn without an ask, and a permission one still asks", async () => {
+  for (const provider of ["claude", "grok"]) {
+    const hookScript = fileURLToPath(new URL(`../../${provider}/scripts/phux-hook.sh`, import.meta.url));
+    const hooks = JSON.parse(await readFile(new URL(`../../${provider}/hooks/hooks.json`, import.meta.url)));
+    // The arm each notification type reaches, routed as the agent routes it.
+    const armOf = (type) => hooks.hooks.Notification
+      .find(group => new RegExp(`^(?:${group.matcher})$`).test(type))?.hooks[0].args[1];
+    const notified = (type) => ({ FAKE_FIELDS: `sess-1 Notification - ${type} 0 - -` });
+    const [idle, permission] = await driven({ FAKE_FEATURES: '["report_agent_state","resource_kinds"]' }, [
+      [armOf("idle_prompt"), "{}", notified("idle_prompt")],
+      [armOf("permission_prompt"), "{}", notified("permission_prompt")],
+    ], hookScript);
+    assert.ok(idle.includes("agent emit @42 --type stop"), `${provider} idle settles the turn: ${idle}`);
+    assert.ok(idle.every(line => !line.startsWith("ask ")), `${provider} idle raises no ask: ${idle}`);
+    assert.ok(permission.some(line => line.startsWith("ask @42 ")), `${provider} permission still asks: ${permission}`);
   }
 });
 

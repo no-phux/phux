@@ -31,7 +31,7 @@ const MANIFEST: &str = "claude-install.json";
 /// Behavioral version of the generated wrapper, stamped into the script so
 /// an installed copy (which a binary upgrade does not rewrite) can be
 /// recognized as stale by `install-claude` and `phux doctor`.
-pub(crate) const SHIM_SCHEMA: u32 = 7;
+pub(crate) const SHIM_SCHEMA: u32 = 8;
 
 /// Prefix of the wrapper's schema stamp line. A `#` comment, so it is inert
 /// to `/bin/sh` and greppable without executing anything.
@@ -39,7 +39,8 @@ const SCHEMA_MARKER: &str = "# phux-shim-schema: ";
 
 /// The Claude Code hooks the installer registers: `(event, matcher, arm)`,
 /// each becoming `<shim> --phux-hook <arm>`. Every arm must be handled by the
-/// wrapper's `stream_state`.
+/// wrapper's `stream_state`. The idle ping after a finished turn only settles
+/// the state through `done`; real asks take `blocked`.
 const HOOKS: &[(&str, &str, &str)] = &[
     ("SessionStart", "", "start"),
     ("UserPromptSubmit", "", "working"),
@@ -49,9 +50,10 @@ const HOOKS: &[(&str, &str, &str)] = &[
     ("PermissionRequest", "", "blocked"),
     (
         "Notification",
-        "permission_prompt|idle_prompt|elicitation_dialog",
+        "permission_prompt|elicitation_dialog",
         "blocked",
     ),
+    ("Notification", "idle_prompt", "done"),
     ("Stop", "", "done"),
     ("SessionEnd", "", "clear"),
 ];
