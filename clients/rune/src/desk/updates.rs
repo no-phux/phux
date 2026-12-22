@@ -93,7 +93,8 @@ pub struct Updater {
     pub message: Option<String>,
     /// Someone asked: the card answers even when the answer is "up to date".
     asked: bool,
-    /// The version whose card was closed; a newer one reopens it.
+    /// The version whose card was closed; a newer one reopens it. Kept in
+    /// prefs, so a closed card stays closed across launches.
     dismissed: Option<String>,
     /// Diagnostics just went to the clipboard; the button says so for a moment.
     pub copied: bool,
@@ -134,7 +135,7 @@ impl Updater {
             pending_handoff: false,
             message: None,
             asked: false,
-            dismissed: None,
+            dismissed: prefs.get("update_dismissed"),
             copied: false,
             done: super::worker::Replies::default(),
             waker: None,
@@ -359,6 +360,11 @@ impl Updater {
 
     pub fn reopen(&mut self) {
         self.dismissed = None;
+    }
+
+    /// The version whose card is closed, if any.
+    pub fn dismissed(&self) -> Option<&str> {
+        self.dismissed.as_deref()
     }
 
     /// A staged app stays out while the server still needs moving, so a plain

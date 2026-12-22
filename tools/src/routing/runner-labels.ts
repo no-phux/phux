@@ -35,11 +35,12 @@ export function runnerLabels(value: unknown): string[] {
   return [];
 }
 
-const matrixExpression = /\$\{\{\s*matrix((?:\.|\[)[^}]+?)\s*\}\}/i;
+const matrixExpression = /\$\{\{\s*matrix\s*((?:\.|\[)[^}]+?)\s*\}\}/i;
 
 // Actions paths can mix property names and array indices, e.g. matrix.target.runners[0].
 function matrixValue(row: Table, path: string): unknown {
-  const parts = [...path.matchAll(/\.([\w-]+)|\[\s*(?:'([^']+)'|(\d+))\s*\]/g)];
+  // Consume whitespace between tokens without changing quoted property names.
+  const parts = [...path.matchAll(/(?:\.\s*([\w-]+)|\[\s*(?:'([^']+)'|(\d+))\s*\])\s*/g)];
   if (parts.map(([token]) => token).join("") !== path) return undefined;
   return parts.reduce<unknown>(
     (value, part) => runnerProperty(value, part[1] ?? part[2] ?? Number(part[3])),

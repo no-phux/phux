@@ -20,7 +20,10 @@ use crate::store::{
 /// Keeper compatibility includes a semantic epoch, even during development
 /// within one package version. Bump the epoch for incompatible request or
 /// mutation semantics; otherwise an already-running keeper could retain them.
+#[cfg(not(feature = "decision-inbox"))]
 pub(crate) const BUILD: &str = concat!(env!("CARGO_PKG_VERSION"), "/keeper-7");
+#[cfg(feature = "decision-inbox")]
+pub(crate) const BUILD: &str = concat!(env!("CARGO_PKG_VERSION"), "/keeper-7+decision-1");
 
 /// Longest request or response line, in bytes.
 pub(crate) const MAX_LINE: u64 = 1 << 20;
@@ -34,6 +37,12 @@ pub(crate) struct Envelope {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub(crate) enum Request {
+    #[cfg(feature = "decision-inbox")]
+    Decision {
+        actor: String,
+        method: String,
+        params: serde_json::Value,
+    },
     Add(AddObjective),
     List(ListFilter),
     Show {
@@ -76,6 +85,8 @@ pub(crate) enum Request {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "result", content = "value", rename_all = "snake_case")]
 pub(crate) enum Response {
+    #[cfg(feature = "decision-inbox")]
+    Decision(serde_json::Value),
     Applied(Applied),
     Objective(Objective),
     Objectives(Vec<Objective>),

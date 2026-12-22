@@ -1,6 +1,16 @@
 import { expect, test } from "bun:test";
 import { appleLegs } from "./runner-labels.ts";
 
+test("spaces between matrix path tokens preserve Apple shards and quoted keys", () => {
+  const target = [{ "build os": ["macos-26"] }, { "build os": ["ubuntu-24.04"] }];
+  const strategy = { matrix: { target, shard: [1, 2] } };
+  const legs = appleLegs("build", {
+    "runs-on": "${{ matrix . target [ 'build os' ] [ 0 ] }}",
+    strategy,
+  });
+  expect(legs.map((leg) => leg.runsOn)).toEqual(["macos-26", "macos-26"]);
+});
+
 test("composed runner labels count Apple shards with their resolved versions", () => {
   const strategy = { matrix: { os: ["macos", "ubuntu"], version: [26, 27], shard: [1, 2] } };
   const legs = (runner: string) =>

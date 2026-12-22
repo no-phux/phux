@@ -14,6 +14,8 @@ mod chrome;
 mod config_ui;
 mod entry;
 mod headless;
+#[cfg(feature = "decision-inbox")]
+pub mod inbox;
 mod loop_exit;
 mod loop_state;
 mod main_loop;
