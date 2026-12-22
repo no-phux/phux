@@ -8,8 +8,7 @@ use phux_core::{
     Session, SessionKey, SessionLifetime, SplitDir, Stamp,
 };
 
-use super::super::take;
-use super::super::take::block_key;
+use super::super::take::{block_key, tab_key, take};
 
 const INTAKE: SessionKey = SessionKey::from_bytes([1; 16]);
 const WORK: SessionKey = SessionKey::from_bytes([2; 16]);
@@ -97,7 +96,7 @@ fn org(resources: Vec<Resource>, intake: Vec<Group>, work: Vec<Group>) -> Result
 }
 
 fn read(org: &Org) -> Result<Model, String> {
-    Model::load(take(org, None)).map_err(|broken| format!("{broken:?}"))
+    Model::load(take(org)).map_err(|broken| format!("{broken:?}"))
 }
 
 fn tabs(model: &Model, session: SessionKey) -> Vec<&Tab> {
@@ -187,23 +186,50 @@ fn a_divider_is_the_nearest_share_there_is() -> Result<(), String> {
 }
 
 #[test]
-fn a_repeated_tab_id_is_the_older_sessions_and_never_changes_hands() -> Result<(), String> {
-    let blocks = vec![terminal(10, WORK), terminal(11, INTAKE)];
-    let intake = vec![group(5, leaf(20, 11))];
-    let both = org(blocks, intake.clone(), vec![group(5, leaf(21, 10))])?;
-    let model = read(&both)?;
-    let same = phux_core::block::TabKey::from_bytes([5; 16]);
-    assert_eq!(tabs(&model, WORK)[0].key, same);
-    let other = tabs(&model, INTAKE)[0].key;
-    assert_ne!(other, same);
-    assert_eq!(read(&both)?, model, "the same every time");
+fn a_tab_has_the_same_key_whatever_else_there_is() -> Result<(), String> {
+    let blocks = || vec![terminal(10, WORK), terminal(11, INTAKE)];
+    let intake = || vec![group(5, leaf(20, 11))];
+    let both = read(&org(blocks(), intake(), vec![group(5, leaf(21, 10))])?)?;
+    let one = read(&org(blocks(), intake(), Vec::new())?)?;
+    let key = tabs(&both, INTAKE)[0].key;
+    assert_ne!(key, tabs(&both, WORK)[0].key, "one id in two sessions");
+    assert_eq!(key, tabs(&one, INTAKE)[0].key);
+    Ok(())
+}
 
-    // The older one's is gone. Whoever knew the other goes on knowing it.
-    let blocks = vec![terminal(10, WORK), terminal(11, INTAKE)];
-    let one = org(blocks, intake, Vec::new())?;
-    let next = Model::load(take(&one, Some(&model))).map_err(|broken| format!("{broken:?}"))?;
-    assert_eq!(tabs(&next, INTAKE)[0].key, other);
-    assert_eq!(tabs(&read(&one)?, INTAKE)[0].key, same);
+#[test]
+fn a_session_with_an_odd_name_gets_one_of_its_own() -> Result<(), String> {
+    let long = "é".repeat(200);
+    for (old, new) in [
+        ("ab\t", format!("ab {WORK}")),
+        (" ", format!("unnamed {WORK}")),
+        (long.as_str(), format!("{} {WORK}", "é".repeat(114))),
+        (" fine ", " fine ".to_owned()),
+    ] {
+        let sound = org(Vec::new(), Vec::new(), Vec::new())?;
+        let sessions = sound.sessions().cloned().map(|mut row| {
+            row.name = if row.key == WORK { old } else { "ab" }.to_owned();
+            row
+        });
+        let odd = Org::restore(
+            *sound.authority(),
+            sound.instance(),
+            sessions,
+            [],
+            sound.arrangements().cloned(),
+            [],
+        )
+        .map_err(|broken| broken.to_string())?;
+        let model = read(&odd)?;
+        assert_eq!(
+            model.session(WORK).map(|row| row.name.as_str()),
+            Some(new.as_str())
+        );
+        assert_eq!(
+            model.session(INTAKE).map(|row| row.name.as_str()),
+            Some("ab")
+        );
+    }
     Ok(())
 }
 
@@ -253,6 +279,19 @@ fn a_child_is_where_its_parent_is_and_free_without_one() -> Result<(), String> {
     assert!(!free.facts.needs_binding && free.detached.is_none());
     assert_eq!((block(13)?.session, block(13)?.bound_to), (INTAKE, None));
     assert_eq!(tabs(&model, INTAKE).len(), 1);
+    Ok(())
+}
+
+#[test]
+fn run_zero_is_the_first() -> Result<(), String> {
+    let mut block = terminal(10, WORK);
+    let instance = InstanceId::from_bytes([4; 16]);
+    block.activation = Some(Activation::starting(ActivationId(0), instance, Stamp(9)));
+    let model = read(&org(vec![block], Vec::new(), Vec::new())?)?;
+    let run = model
+        .block(block_key(key(10)))
+        .and_then(|row| row.run.as_ref());
+    assert_eq!(run.map(|run| run.id.get()), Some(1));
     Ok(())
 }
 
@@ -344,8 +383,8 @@ fn what_no_model_can_hold_is_named() -> Result<(), String> {
         };
     }
     let org = org(vec![terminal(10, WORK)], Vec::new(), vec![group(5, tree)])?;
-    let broken = Model::load(take(&org, None)).err().ok_or("it loaded")?;
-    let tab = Record::Tab(phux_core::block::TabKey::from_bytes([5; 16]));
+    let broken = Model::load(take(&org)).err().ok_or("it loaded")?;
+    let tab = Record::Tab(tab_key(WORK, [5; 16]));
     assert!(broken.iter().all(|broken| broken.record == tab));
     Ok(())
 }

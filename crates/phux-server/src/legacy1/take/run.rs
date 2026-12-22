@@ -1,7 +1,7 @@
 //! A 1.x activation as a run.
 
 use phux_core::activation::LaunchStage;
-use phux_core::block::{Outcome, Run, RunId, RunState};
+use phux_core::block::{Outcome, Run, RunState};
 use phux_core::{Activation, ExecState, ExitOutcome};
 
 use super::super::given::GENERATION;
@@ -19,7 +19,7 @@ pub(super) fn run(old: &Activation) -> Run {
         ExecState::Failed => RunState::Failed,
     };
     Run {
-        id: RunId(old.id.get()),
+        id: super::run_id(old.id),
         server: old.instance,
         generation: GENERATION,
         state,

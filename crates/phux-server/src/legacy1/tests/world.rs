@@ -1,6 +1,5 @@
 //! Random requests of every kind 1.x knows, likely enough to be accepted.
 
-use phux_core::block::Model;
 use phux_core::command::MAX_MOVE_BATCH;
 use phux_core::{
     ActivationId, AgentLaunch, Arrangement, ArrangementOwner, Attrs, CreatePlacement, EntryRef,
@@ -10,6 +9,8 @@ use phux_core::{
     SequentialKeys, SessionKey, SessionLifetime, SourcePin, SplitDir, TerminalLaunch,
     TerminateMode,
 };
+
+use super::super::Kept;
 
 /// A small generator of numbers, the same for the same seed.
 pub(super) struct Dice(pub(super) u64);
@@ -34,11 +35,13 @@ impl Dice {
     }
 }
 
-/// One 1.x server's records, and the model beside them.
+/// One 1.x server's records, and the model beside them: one that compares
+/// everything, and one as a release has it.
 pub(super) struct World {
     pub(super) dice: Dice,
     pub(super) org: Org,
-    pub(super) model: Model,
+    pub(super) kept: Kept,
+    pub(super) release: Kept,
     pub(super) keys: SequentialKeys,
     pub(super) now: u64,
     pub(super) done: Vec<OperationId>,
