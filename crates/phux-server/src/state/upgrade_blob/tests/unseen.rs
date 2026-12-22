@@ -3,8 +3,8 @@
 
 use phux_protocol::ids::ResourceId as WireResourceId;
 use phux_protocol::wire::frame::{
-    AgentEvent, PaneUnseen, RESOURCE_AGENT_KEY, RESOURCE_LINK_KEY, RESOURCE_NOTE_KEY,
-    RESOURCE_TAGS_KEY, RESOURCE_UNSEEN_KEY, Scope,
+    AgentEvent, PaneUnseen, RESOURCE_AGENT_KEY, RESOURCE_LINK_KEY, RESOURCE_NOTE_HISTORY_KEY,
+    RESOURCE_NOTE_KEY, RESOURCE_TAGS_KEY, RESOURCE_UNSEEN_KEY, Scope,
 };
 
 use crate::state::SharedState;
@@ -38,7 +38,7 @@ fn a_mark_crosses_an_upgrade_with_its_pane() {
     assert_eq!(held(&next, &crossed), Some(PaneUnseen::Bell));
 }
 
-/// Tags, links and the last note have no other writer to put them back. What
+/// Tags, links and the last notes have no other writer to put them back. What
 /// a program reports for itself, such as its agent state, is left to it.
 #[test]
 fn what_people_wrote_about_a_pane_crosses_an_upgrade() {
@@ -50,6 +50,11 @@ fn what_people_wrote_about_a_pane_crosses_an_upgrade() {
         (RESOURCE_TAGS_KEY, r#"["build"]"#),
         (RESOURCE_LINK_KEY, r#"[{"target":2,"kind":"tests"}]"#),
         (RESOURCE_NOTE_KEY, r#"{"level":"info","title":"done"}"#),
+        // Written after the note, whose write starts a history of its own.
+        (
+            RESOURCE_NOTE_HISTORY_KEY,
+            r#"{"notes":[{"title":"began"},{"title":"done"}]}"#,
+        ),
     ];
     state.with_mut(|s| {
         for (key, value) in written.into_iter().chain([(RESOURCE_AGENT_KEY, "{}")]) {
