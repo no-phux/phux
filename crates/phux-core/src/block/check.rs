@@ -4,12 +4,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::layout::MAX_LAYOUT_DEPTH;
-use super::model::{Model, shown_with};
+use super::model::{External, Model, shown_with};
 use super::open::Open;
 use super::party::{ActsFor, Party};
 use super::record::{Block, Home};
 use super::rule::{Broken, Record, Rule};
-use super::run::CloseTarget;
+use super::run::{CloseTarget, Owed, PendingClose, PendingStop};
 use super::session::{Session, Tab};
 use crate::activation::SessionLifetime;
 use crate::keys::{BlockKey, Revision, RunId, TabKey};
@@ -34,11 +34,7 @@ impl Model {
         }
         for block in self.blocks.values() {
             let spots = spots.get(&block.key).map_or(&[][..], Vec::as_slice);
-            let record = Record::Block(block.key);
-            out.all(&record, self.block_rules(block));
-            out.all(&record, place_rules(block, spots));
-            out.all(&record, self.creator_rules(block));
-            out.all(&record, self.binding_rules(block));
+            self.check_block(block, spots, &mut out);
         }
         self.check_unique(&mut out);
         self.check_closes(&mut out);
@@ -50,9 +46,15 @@ impl Model {
     /// its session orders first.
     fn spots(&self) -> BTreeMap<BlockKey, Vec<TabKey>> {
         let mut spots: BTreeMap<_, Vec<_>> = BTreeMap::new();
-        let ordered = self.sessions.values().flat_map(|s| &s.tabs);
+        let ordered = self.sessions.values().flat_map(|session| {
+            let tabs = session.tabs.iter();
+            tabs.filter(|tab| {
+                self.tab(**tab)
+                    .is_some_and(|tab| tab.session == session.key)
+            })
+        });
         let mut seen = BTreeSet::new();
-        for tab in ordered.chain(self.tabs.keys()) {
+        for tab in ordered.chain(self.tabs.iter().map(|(key, _)| key)) {
             let tab = self.tab(*tab).filter(|tab| seen.insert(tab.key));
             for (tab, block) in tab
                 .into_iter()
@@ -64,7 +66,7 @@ impl Model {
         spots
     }
 
-    fn check_host(&self, out: &mut Found) {
+    pub(super) fn check_host(&self, out: &mut Found) {
         match self.session(self.intake) {
             None => out.add(Record::Host, Rule::IntakeMissing(self.intake)),
             Some(session) if session.lifetime == SessionLifetime::Ephemeral => {
@@ -74,7 +76,7 @@ impl Model {
         }
     }
 
-    fn check_session(&self, session: &Session, kept: bool, out: &mut Found) {
+    pub(super) fn check_session(&self, session: &Session, kept: bool, out: &mut Found) {
         let record = Record::Session(session.key);
         out.when(
             session.revision == Revision::ZERO,
@@ -83,7 +85,7 @@ impl Model {
         );
         out.when(!is_name(&session.name), &record, Rule::BadName);
         out.when(
-            !kept && session.lifetime == SessionLifetime::Ephemeral,
+            !kept && is_ephemeral(session),
             &record,
             Rule::EphemeralEmpty,
         );
@@ -95,7 +97,7 @@ impl Model {
         }
     }
 
-    fn check_tab(&self, tab: &Tab, out: &mut Found) {
+    pub(super) fn check_tab(&self, tab: &Tab, out: &mut Found) {
         let record = Record::Tab(tab.key);
         out.when(tab.revision == Revision::ZERO, &record, Rule::RevisionZero);
         let named = tab.name.as_deref().is_none_or(is_name);
@@ -117,6 +119,14 @@ impl Model {
                 }
             }
         }
+    }
+
+    pub(super) fn check_block(&self, block: &Block, spots: &[TabKey], out: &mut Found) {
+        let record = Record::Block(block.key);
+        out.all(&record, self.block_rules(block));
+        out.all(&record, place_rules(block, spots));
+        out.all(&record, self.creator_rules(block));
+        out.all(&record, self.binding_rules(block));
     }
 
     fn block_rules(&self, block: &Block) -> [Option<Rule>; 8] {
@@ -197,6 +207,21 @@ impl Model {
         }
     }
 
+    /// Every block in a loop with this one: each breaks the rule as much.
+    pub(super) fn looped_with(&self, block: &Block) -> Vec<BlockKey> {
+        let mut all = Vec::new();
+        if self.is_loop(block, |b| b.bound_to) {
+            all.extend(self.chain(block.key, |b| b.bound_to));
+        }
+        if self.is_loop(block, shown_with) {
+            all.extend(self.chain(block.key, shown_with));
+        }
+        if self.is_loop(block, |b| self.acts_for_block(b)) {
+            all.extend(self.chain(block.key, |b| self.acts_for_block(b)));
+        }
+        all.into_iter().map(|block| block.key).collect()
+    }
+
     /// Whether following `next` from `block` leads back to it.
     fn is_loop(&self, block: &Block, next: impl Fn(&Block) -> Option<BlockKey>) -> bool {
         self.chain(block.key, &next)
@@ -221,62 +246,71 @@ impl Model {
     }
 
     fn check_closes(&self, out: &mut Found) {
-        for close in self.closes.values() {
-            let record = Record::Close(close.close);
-            let exists = match close.target {
-                CloseTarget::Block(key) => self.block(key).is_some(),
-                CloseTarget::Tab(key) => self.tab(key).is_some(),
-                CloseTarget::Session(key) => self.session(key).is_some(),
-            };
-            out.when(!exists, &record, Rule::ClosesMissing);
-            let intake = close.target == CloseTarget::Session(self.intake);
-            out.when(intake, &record, Rule::ClosesIntake);
-        }
-        for stop in self.stops.values() {
-            let record = Record::Stop {
-                block: stop.block,
-                run: stop.run.id,
-            };
-            let block = self.block(stop.block);
-            let run = block.and_then(|block| block.run.as_ref());
-            let still = run.is_some_and(|run| run.id == stop.run.id);
-            out.when(still, &record, Rule::StopButHere);
-            let over = !stop.run.state.may_be_running();
-            out.when(over, &record, Rule::StopOver);
-        }
-        for owed in self.owed.values() {
-            let record = Record::Owed {
-                host: owed.host,
-                block: owed.block,
-            };
-            out.when(owed.host == self.host, &record, Rule::OwedHere);
-            let home = self.block(owed.block).map(|block| &block.home);
-            let still = home == Some(&Home::On(owed.host)) && owed.host != self.host;
-            out.when(still, &record, Rule::OwedButHere);
-        }
+        self.closes
+            .values()
+            .for_each(|row| self.check_close(row, out));
+        self.stops
+            .values()
+            .for_each(|row| self.check_stop(row, out));
+        self.owed.values().for_each(|row| self.check_owed(row, out));
+    }
+
+    pub(super) fn check_close(&self, close: &PendingClose, out: &mut Found) {
+        let record = Record::Close(close.close);
+        out.when(!self.has(close.target), &record, Rule::ClosesMissing);
+        let intake = close.target == CloseTarget::Session(self.intake);
+        out.when(intake, &record, Rule::ClosesIntake);
+    }
+
+    pub(super) fn check_stop(&self, stop: &PendingStop, out: &mut Found) {
+        let record = Record::Stop {
+            block: stop.block,
+            run: stop.run.id,
+        };
+        let block = self.block(stop.block);
+        let run = block.and_then(|block| block.run.as_ref());
+        let still = run.is_some_and(|run| run.id == stop.run.id);
+        out.when(still, &record, Rule::StopButHere);
+        let over = !stop.run.state.may_be_running();
+        out.when(over, &record, Rule::StopOver);
+    }
+
+    pub(super) fn check_owed(&self, owed: &Owed, out: &mut Found) {
+        let record = Record::Owed {
+            host: owed.host,
+            block: owed.block,
+        };
+        out.when(owed.host == self.host, &record, Rule::OwedHere);
+        let home = self.block(owed.block).map(|block| &block.home);
+        let still = home == Some(&Home::On(owed.host)) && owed.host != self.host;
+        out.when(still, &record, Rule::OwedButHere);
     }
 
     fn check_externals(&self, out: &mut Found) {
         for external in self.externals.values() {
-            let Some(block) = self.block(external.block) else {
-                continue;
-            };
-            let carries = block.home == Home::Here
-                && block.made_by.creator == external.creator
-                && block.external.as_ref() == Some(&external.id);
-            let record = Record::External {
-                creator: external.creator.clone(),
-                id: external.id.clone(),
-            };
-            out.when(!carries, &record, Rule::ExternalElsewhere(block.key));
-            let closed = external.closed.is_some();
-            out.when(closed, &record, Rule::ExternalNotClosed(block.key));
+            self.check_external(external, out);
         }
+    }
+
+    pub(super) fn check_external(&self, external: &External, out: &mut Found) {
+        let Some(block) = self.block(external.block) else {
+            return;
+        };
+        let carries = block.home == Home::Here
+            && block.made_by.creator == external.creator
+            && block.external.as_ref() == Some(&external.id);
+        let record = Record::External {
+            creator: external.creator.clone(),
+            id: external.id.clone(),
+        };
+        out.when(!carries, &record, Rule::ExternalElsewhere(block.key));
+        let closed = external.closed.is_some();
+        out.when(closed, &record, Rule::ExternalNotClosed(block.key));
     }
 }
 
 /// One place per block: exactly one spot, or a reason for none.
-fn place_rules(block: &Block, spots: &[TabKey]) -> [Option<Rule>; 3] {
+pub(super) fn place_rules(block: &Block, spots: &[TabKey]) -> [Option<Rule>; 3] {
     let Some(first) = spots.first() else {
         let lost = block.detached.is_none().then_some(Rule::NoPlace);
         return [lost, None, None];
@@ -289,6 +323,10 @@ fn place_rules(block: &Block, spots: &[TabKey]) -> [Option<Rule>; 3] {
             .then_some(Rule::PlacedAndDetached(*first)),
         (!block.facts.placeable).then_some(Rule::NotPlaceable(*first)),
     ]
+}
+
+pub(super) fn is_ephemeral(session: &Session) -> bool {
+    session.lifetime == SessionLifetime::Ephemeral
 }
 
 fn same_host(a: &Home, b: &Home) -> bool {
@@ -304,20 +342,31 @@ pub(super) fn is_name(name: &str) -> bool {
 
 /// What a check has found so far.
 #[derive(Default)]
-struct Found(Vec<Broken>);
+pub(super) struct Found(Vec<Broken>);
 
 impl Found {
-    fn add(&mut self, record: Record, rule: Rule) {
+    /// What was found, each fault once: two paths may lead to one row.
+    pub(super) fn once(self) -> Vec<Broken> {
+        let mut all = Vec::with_capacity(self.0.len());
+        for broken in self.0 {
+            if !all.contains(&broken) {
+                all.push(broken);
+            }
+        }
+        all
+    }
+
+    pub(super) fn add(&mut self, record: Record, rule: Rule) {
         self.0.push(Broken { record, rule });
     }
 
-    fn when(&mut self, broken: bool, record: &Record, rule: Rule) {
+    pub(super) fn when(&mut self, broken: bool, record: &Record, rule: Rule) {
         if broken {
             self.add(record.clone(), rule);
         }
     }
 
-    fn all(&mut self, record: &Record, rules: impl IntoIterator<Item = Option<Rule>>) {
+    pub(super) fn all(&mut self, record: &Record, rules: impl IntoIterator<Item = Option<Rule>>) {
         for rule in rules.into_iter().flatten() {
             self.add(record.clone(), rule);
         }

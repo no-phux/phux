@@ -331,3 +331,48 @@ fn a_store_hears_what_to_keep_beside_a_block() {
     };
     host.open(later, at);
 }
+
+#[test]
+fn what_is_bound_to_a_block_elsewhere_is_ended_there() {
+    for withdrawn in [false, true] {
+        let mut host = Host::new();
+        let session = host.work();
+        let parent = host.remote(false, new_tab(session));
+        let child = NewBlock {
+            bound_to: Some(parent),
+            ..new_block(LOCAL)
+        };
+        let opened = host.ok(Op::Open {
+            block: Box::new(child),
+            at: detached(session),
+            on: Some(FAR),
+        });
+        let child = opened.reply.blocks[0].block;
+        let borrowed = NewBlock {
+            bound_to: Some(parent),
+            key: Some(crate::support::block_key(0xfe)),
+            borrow: true,
+            ..new_block(LOCAL)
+        };
+        let borrowed = host.ok(Op::Open {
+            block: Box::new(borrowed),
+            at: detached(session),
+            on: Some(FAR),
+        });
+        let borrowed = borrowed.reply.blocks[0].block;
+        let gone = if withdrawn {
+            host.report(Op::Withdraw { block: parent })
+        } else {
+            host.ended(parent, Outcome::Exited { code: 0 })
+        };
+        let told: Vec<_> = gone.effects.iter().collect();
+        assert!(
+            matches!(told[..], [Effect::Tell { host: FAR, block, .. }] if *block == child),
+            "{told:?}"
+        );
+        assert_eq!(host.model.stops().count(), 0);
+        let owed: Vec<_> = host.model.owed().map(|owed| owed.block).collect();
+        assert_eq!(owed, [child], "one that already lived there goes on");
+        assert!(host.model.block(borrowed).is_none());
+    }
+}

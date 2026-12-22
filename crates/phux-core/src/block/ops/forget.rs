@@ -1,10 +1,13 @@
 //! Taking a name back: a block that is no longer shared leaves no trace of
 //! what it was called.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use super::answer::{Delta, Receipt};
+use super::undo::Undo;
 use super::work::Work;
+use crate::block::index::mentioned;
 use crate::block::open::{Kept, Open};
 use crate::block::party::{ActsFor, Attribution, Party, Role};
 use crate::block::request::{NewBlock, NewTab, Op};
@@ -14,51 +17,74 @@ impl Work<'_> {
     /// Remove a block's name from every receipt and undo, and from what other
     /// records remember it by.
     pub(super) fn forget_name(&mut self, key: BlockKey) {
-        for receipt in self.before.receipts.values() {
-            let mut changed = (**receipt).clone();
+        let receipts = self.before.receipts_naming(key);
+        for receipt in receipts.filter_map(|id| self.before.receipt(id)) {
+            let mut changed = receipt.clone();
             changed.forget_name(key);
-            if changed != **receipt {
+            if changed != *receipt {
                 self.beside.push(Delta::PutReceipt(Arc::new(changed)));
             }
         }
-        let blocks = self.model.blocks();
-        let remember = blocks.filter(|block| {
-            let acts_for = match &block.acts_for {
-                Open::Known(ActsFor::One(who)) => remembers(who, key),
-                _ => false,
-            };
-            acts_for || remembers(&block.started_by, key)
-        });
-        let remember: Vec<_> = remember.map(|block| block.key).collect();
-        for block in remember {
-            if let Some(block) = self.model.blocks.get_mut(&block) {
-                let block = Arc::make_mut(block);
+        let blocks: Vec<_> = self.model.blocks_naming(key).collect();
+        for block in blocks {
+            if let Ok(mut block) = self.block_mut(block) {
                 forget_label(&mut block.started_by, key);
                 if let Open::Known(ActsFor::One(who)) = &mut block.acts_for {
                     forget_label(who, key);
                 }
             }
         }
-        for close in self.model.closes.values_mut() {
-            if remembers(&close.by, key) {
-                forget_label(&mut Arc::make_mut(close).by, key);
+        let closes: Vec<_> = self.model.closes_by(key).collect();
+        for close in closes {
+            if let Some(mut close) = self.close_mut(close) {
+                forget_label(&mut close.by, key);
             }
         }
     }
 }
 
-fn remembers(who: &Kept<Attribution>, key: BlockKey) -> bool {
-    let party = who.party.known();
-    who.label.is_some() && matches!(party, Some(Party::Block(block)) if block.block == key)
-}
-
 fn forget_label(who: &mut Kept<Attribution>, key: BlockKey) {
-    if remembers(who, key) {
+    if mentioned(who) == Some(key) {
         who.label = None;
     }
 }
 
+/// The blocks a request asks to make.
+fn new_blocks(op: &Op) -> Vec<&NewBlock> {
+    match op {
+        Op::Open { block, .. } => vec![block],
+        Op::TabOpen { tab, .. } => {
+            let stacks = tab.layout.leaves().into_iter();
+            stacks.flat_map(|stack| &stack.blocks).collect()
+        }
+        Op::SessionCreate { tabs, .. } | Op::SessionEnsure { tabs, .. } => {
+            let stacks = tabs.iter().flat_map(|tab| tab.layout.leaves());
+            stacks.flat_map(|stack| &stack.blocks).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
 impl Receipt {
+    /// Every block whose name this may hold: those it opened, renamed or
+    /// named a party by, and those its undo would name.
+    pub(in crate::block) fn names_blocks(&self) -> BTreeSet<BlockKey> {
+        let mut all: BTreeSet<_> = self.undo.iter().flat_map(Undo::names_blocks).collect();
+        if let Op::BlockRename { block, .. } = &self.op {
+            all.insert(*block);
+        }
+        all.extend(self.reply.blocks.iter().map(|opened| opened.block));
+        let claims = new_blocks(&self.op).into_iter();
+        all.extend(claims.filter_map(|new| match &new.acts_for {
+            Some(Role::One(who)) => match &who.party {
+                Party::Block(block) => Some(block.block),
+                _ => None,
+            },
+            _ => None,
+        }));
+        all
+    }
+
     /// Take a block's name out of what was asked and out of the undo. The
     /// same request sent again is then no longer the one this answers.
     fn forget_name(&mut self, key: BlockKey) {

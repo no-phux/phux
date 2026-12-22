@@ -1,7 +1,6 @@
 //! Making blocks, and finding the one a creator's own id already names.
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
 use super::answer::{Delta, Effect, Opened, Refusal};
 use super::work::Work;
@@ -78,7 +77,7 @@ impl Work<'_> {
         // which is a fact.
         if self.understood(&Record::Block(key)).is_ok() {
             let acts_for = self.acts_for(new, key, None)?;
-            let block = self.block_mut(key)?;
+            let mut block = self.block_mut(key)?;
             if !block.chosen.name {
                 block.name.clone_from(&new.name);
             }
@@ -137,7 +136,7 @@ impl Work<'_> {
             self.beside.push(Delta::DropTombstone(key));
         }
         self.beside.push(Delta::PutOptions(key, new.options_digest));
-        self.model.blocks.insert(key, Arc::new(block));
+        self.write(block);
         self.reply.blocks.push(Opened { block: key, alias });
         Ok(key)
     }
@@ -241,7 +240,6 @@ impl Work<'_> {
         let back = new.key.is_some() || gone.is_some();
         if let Some(id) = id {
             let creator = new.made_by.creator.clone();
-            let name = (creator.clone(), id.clone());
             let external = known.map_or(
                 External {
                     creator,
@@ -257,7 +255,7 @@ impl Work<'_> {
                     ..known
                 },
             );
-            self.model.externals.insert(name, Arc::new(external));
+            self.write(external);
         }
         Ok(Identity {
             key,
