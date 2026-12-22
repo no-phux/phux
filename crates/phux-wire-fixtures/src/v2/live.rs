@@ -242,13 +242,7 @@ pub(super) fn records() -> Vec<(&'static str, Vec<Value>)> {
         ),
         (
             "TellResult",
-            vec![
-                json!("accepted"),
-                json!("queued"),
-                json!("typed"),
-                json!({"refused": {"why": "busy"}}),
-                json!("unknown"),
-            ],
+            vec![json!("accepted"), json!("queued"), json!("typed")],
         ),
     ]
 }

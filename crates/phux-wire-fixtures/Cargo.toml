@@ -32,4 +32,5 @@ serde_json = { workspace = true, optional = true }
 # The two models that must stay the same shape, side by side.
 [dev-dependencies]
 phux-core.workspace = true
+phux-resource.workspace = true
 schemars = "1.2.3"

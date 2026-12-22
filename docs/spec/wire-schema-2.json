@@ -1258,7 +1258,7 @@
           "type": "text"
         },
         {
-          "doc": "The creator's own number for it, one more than the last within the run. One the server has already is ignored, and one that is skipped is shown as a gap.",
+          "doc": "The creator's own number for it, one more than the last within the run, from 1. One the server has already is ignored, and one that is skipped is shown as a gap.",
           "id": 8,
           "name": "source_seq",
           "required": false,
@@ -2791,7 +2791,7 @@
     },
     {
       "answer": "BLOCK_STARTED",
-      "doc": "Start a block. Its place is already committed. The same block and run again is the same request: the first one may never have arrived. So a creator notes both before it starts anything, and never starts the same two twice. Said again by a server that restarted, it has no size, directory or colors, which are not stored, and another way in, which replaces the first.",
+      "doc": "Start a block. Its place is already committed. Never sent before the creator's `LIST_DONE`. The same block and run again is the same request: the first one may never have arrived. So a creator notes both before it starts anything, and never starts the same two twice. Said again by a server that restarted, it has no size, directory or colors, which are not stored, and another way in, which replaces the first.",
       "fields": [
         {
           "doc": "The creator's generation.",
@@ -3456,7 +3456,7 @@
     },
     {
       "answer": "BLOCK_ENDED",
-      "doc": "The block is gone, and its run is not over. The answer is `BLOCK_ENDED`; for something the creator announced and lets go on, `BLOCK_WITHDRAW`; for a run it knows nothing of, `BLOCK_LOST`. The server says it again after every registration until one of them comes.",
+      "doc": "The block is gone, and its run is not over. The answer is `BLOCK_ENDED`; for something the creator announced and lets go on, `BLOCK_WITHDRAW`, as archived when it may still be named and as not shared when it must be forgotten; for a run it knows nothing of, `BLOCK_LOST`. The server says it again after every registration until one of them comes.",
       "fields": [
         {
           "doc": "The creator's generation.",
@@ -3549,7 +3549,7 @@
       "type_byte": "0xc5"
     },
     {
-      "doc": "Its own successor registered, and the connection ends. Whoever reads this must let go of its runs: the successor has them.",
+      "doc": "Its own successor registered, and the connection ends. Whoever reads this must let go of its runs, which the successor has, and not register again by itself: a person has to know.",
       "fields": [],
       "from": "server, to a creator",
       "name": "CREATOR_REPLACED",
@@ -4627,17 +4627,23 @@
     },
     "Announce": {
       "additionalProperties": true,
-      "description": "Something a creator says exists. The same creator and `external` is\nalways the same block.\n\nAnnouncing it again changes only its name, status, whom it acts for and\nits reach.",
+      "description": "Something a creator says exists. The same creator and `external` is\nalways the same block.\n\nAnnouncing it again changes only its name, status, whom it acts for and\nits reach. What is left out stays as it is; what has to go is named in\n[`Self::clear`].",
       "properties": {
         "acts_for": {
           "anyOf": [
             {
-              "$ref": "#/$defs/CreatorRole"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/CreatorRole"
+                }
+              ],
+              "x-open": true
+            },
+            {
+              "type": "null"
             }
           ],
-          "default": "unknown",
-          "description": "Whose work it does.",
-          "x-open": true
+          "description": "Whose work it does. Unknown until it is said."
         },
         "again": {
           "anyOf": [
@@ -4661,9 +4667,22 @@
           ],
           "description": "The block it lives and dies with."
         },
+        "clear": {
+          "default": [],
+          "description": "What to set back to how it is before anything is said. A word this\nbuild does not know names something it does not have, and is ignored.",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Clear"
+              }
+            ],
+            "x-open": true
+          },
+          "type": "array"
+        },
         "external": {
           "$ref": "#/$defs/ExternalId",
-          "description": "The creator's own id for it."
+          "description": "The creator's own id for it. phux keeps it for good and may log it, so\nit must say nothing: never a title, a path or a person's name."
         },
         "flavor": {
           "$ref": "#/$defs/FlavorName",
@@ -4677,9 +4696,15 @@
           ]
         },
         "reach": {
-          "$ref": "#/$defs/Reach",
-          "default": "owner_only",
-          "description": "Who may see that it exists."
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Reach"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Who may see that it exists. Only the owner until it is said."
         },
         "runs_in": {
           "anyOf": [
@@ -4711,15 +4736,15 @@
           "description": "Who started it."
         },
         "status": {
-          "$ref": "#/$defs/Status",
-          "default": {
-            "activity": "unknown",
-            "directory": null,
-            "note": null,
-            "progress": null,
-            "title": null
-          },
-          "description": "Its status."
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Status"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its status. It replaces the last one whole."
         }
       },
       "required": [
@@ -6273,6 +6298,31 @@
         "party"
       ],
       "type": "object"
+    },
+    "Clear": {
+      "description": "Something about an announced block that can be taken back.",
+      "oneOf": [
+        {
+          "const": "name",
+          "description": "Its name.",
+          "type": "string"
+        },
+        {
+          "const": "status",
+          "description": "Its status.",
+          "type": "string"
+        },
+        {
+          "const": "acts_for",
+          "description": "Whose work it does.",
+          "type": "string"
+        },
+        {
+          "const": "reach",
+          "description": "Who may see it: only the owner again.",
+          "type": "string"
+        }
+      ]
     },
     "ClientLine": {
       "description": "One connected client and what it last said it shows. What it left out is\nnot known.",
@@ -9917,7 +9967,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Another live registration owns it. If that one goes away, this one is\ntold.",
+          "description": "Another live registration owns it. If that one goes away, this one is\ntold.\n\nIt also comes unasked, when a creator's own line takes a run back.",
           "properties": {
             "held_elsewhere": {
               "properties": {
@@ -10717,7 +10767,7 @@
       "type": "object"
     },
     "TellResult": {
-      "description": "What became of a message. Queued is not delivered, and delivered is not\nunderstood.",
+      "description": "What became of a message.\n\nQueued is not delivered, and delivered is not understood. One that was refused, or that nobody can say about, is a\nfailed call like any other, and is never sent again by another way.",
       "oneOf": [
         {
           "const": "accepted",
@@ -10732,33 +10782,6 @@
         {
           "const": "typed",
           "description": "phux typed it at the prompt of an agent that has no other way in.",
-          "type": "string"
-        },
-        {
-          "additionalProperties": false,
-          "description": "It was not taken.",
-          "properties": {
-            "refused": {
-              "properties": {
-                "why": {
-                  "description": "Why.",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "why"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "refused"
-          ],
-          "type": "object"
-        },
-        {
-          "const": "unknown",
-          "description": "Nobody can say. It is never sent again by another way.",
           "type": "string"
         }
       ]

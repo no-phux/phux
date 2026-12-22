@@ -88,10 +88,12 @@ pub struct Claim {
 /// always the same block.
 ///
 /// Announcing it again changes only its name, status, whom it acts for and
-/// its reach.
+/// its reach. What is left out stays as it is; what has to go is named in
+/// [`Self::clear`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Announce {
-    /// The creator's own id for it.
+    /// The creator's own id for it. phux keeps it for good and may log it, so
+    /// it must say nothing: never a title, a path or a person's name.
     pub external: ExternalId,
     /// Its preset.
     pub flavor: FlavorName,
@@ -106,15 +108,16 @@ pub struct Announce {
     pub runs_in: Option<BlockRef>,
     /// Who started it.
     pub started_by: Option<Kept<Claim>>,
-    /// Whose work it does.
+    /// Whose work it does. Unknown until it is said.
+    pub acts_for: Option<Open<Role>>,
+    /// Who may see that it exists. Only the owner until it is said.
+    pub reach: Option<Reach>,
+    /// Its status. It replaces the last one whole.
+    pub status: Option<Kept<Status>>,
+    /// What to set back to how it is before anything is said. A word this
+    /// build does not know names something it does not have, and is ignored.
     #[serde(default)]
-    pub acts_for: Open<Role>,
-    /// Who may see that it exists.
-    #[serde(default = "owner_only")]
-    pub reach: Reach,
-    /// Its status.
-    #[serde(default)]
-    pub status: Kept<Status>,
+    pub clear: Vec<Open<Clear>>,
     /// The person who asked for it back after it was closed here. Absent:
     /// nobody did, and it stays closed.
     pub again: Option<Kept<Claim>>,
@@ -123,8 +126,18 @@ pub struct Announce {
     pub extra: Extra,
 }
 
-const fn owner_only() -> Reach {
-    Reach::OwnerOnly
+/// Something about an announced block that can be taken back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Clear {
+    /// Its name.
+    Name,
+    /// Its status.
+    Status,
+    /// Whose work it does.
+    ActsFor,
+    /// Who may see it: only the owner again.
+    Reach,
 }
 
 /// Whose work an announced block does.
@@ -209,6 +222,8 @@ pub enum RunAnswer {
     ClosedHere,
     /// Another live registration owns it. If that one goes away, this one is
     /// told.
+    ///
+    /// It also comes unasked, when a creator's own line takes a run back.
     HeldElsewhere {
         /// That registration.
         generation: CreatorGeneration,
