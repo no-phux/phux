@@ -4,8 +4,7 @@
 //! nothing. Keys, and what a layout became, come from the 1.x records.
 
 use phux_core::block::{
-    ArrangedTab, CloseTarget, LayoutNode, Model, NewBlock, NewStack, NewTab, Op, PlaceAt, Reach,
-    Side, StartNow, Tab, TabKey,
+    LayoutNode, Model, NewBlock, NewStack, NewTab, Op, PlaceAt, Reach, Role, Side, StartNow, Tab,
 };
 use phux_core::{
     CreatePlacement, Created, Delta, LaunchSpec, Op as Old, Reply, Resource, ResourceKey,
@@ -14,7 +13,7 @@ use phux_core::{
 use sha2::{Digest, Sha256};
 
 use super::given::{Asker, GENERATION};
-use super::take::{Layout, Reader, block_key, outcome, run_id, share, why};
+use super::take::{Reader, block_key, outcome, run_id, share, tab_key, why};
 use super::{Off, Step};
 
 /// The model after `step`, as its own rules have it.
@@ -22,12 +21,7 @@ use super::{Off, Step};
 /// Every 1.x request is named: a new one does not compile until someone says
 /// what it means.
 pub(super) fn translate(model: &Model, step: &Step<'_>) -> Result<Model, Off> {
-    let mut work = Work {
-        step,
-        read: Reader { org: step.org },
-        model: model.clone(),
-        asker: Asker::new(step.org.instance(), step.now),
-    };
+    let mut work = Work::new(model, step);
     match step.op {
         Old::SessionCreate { .. } | Old::SessionEnsure { .. } => work.new_session()?,
         Old::SessionRename { session, name } => {
@@ -66,11 +60,10 @@ pub(super) fn translate(model: &Model, step: &Step<'_>) -> Result<Model, Off> {
             resource,
             activation,
             mode,
-        } => work.ask(Op::StopRun {
-            block: block_key(*resource),
-            run: run_id(*activation),
-            force: *mode == TerminateMode::Force,
-        })?,
+        } => {
+            let force = *mode == TerminateMode::Force;
+            work.stop(block_key(*resource), run_id(*activation), force)?;
+        }
         Old::ResourceRelaunch {
             resource, launch, ..
         } => work.run_again(*resource, launch.as_ref())?,
@@ -101,17 +94,33 @@ pub(super) fn translate(model: &Model, step: &Step<'_>) -> Result<Model, Off> {
             run: run_id(*activation),
             digest: Some(digest(launch)),
         })?,
-        // 1.x is about to change what these do, in `fix/stop-losing-work`.
-        Old::SessionDelete { .. }
-        | Old::SessionKill { .. }
-        | Old::ResourceMove { .. }
-        | Old::ResourceMoveMany { .. }
-        | Old::OrganizationUndo { .. }
-        | Old::ResourceRemove { .. }
-        | Old::ArrangementLock { .. } => return Err(Off::NotTranslated),
+        Old::ResourceMove { to, .. } | Old::ResourceMoveMany { to, .. } => {
+            work.moved()?;
+            work.arrange(*to)?;
+        }
+        Old::OrganizationUndo { .. } => work.undone()?,
+        Old::ArrangementLock {
+            owner,
+            group,
+            locked,
+        } => {
+            if let phux_core::ArrangementOwner::Session(session) = owner {
+                let tab = tab_key(*session, *group);
+                // One with nothing the model could show is not there.
+                if work.model.tab(tab).is_some() {
+                    work.lock(tab, *locked)?;
+                }
+            }
+        }
+        Old::SessionDelete { .. } => {}
+        Old::SessionKill { session } => work.killed(*session)?,
+        Old::ResourceRemove { resource } => work.removed(*resource)?,
     }
+    work.end_sessions()?;
     Ok(work.model)
 }
+
+mod leave;
 
 struct Work<'a> {
     step: &'a Step<'a>,
@@ -120,7 +129,16 @@ struct Work<'a> {
     asker: Asker,
 }
 
-impl Work<'_> {
+impl<'a> Work<'a> {
+    fn new(model: &Model, step: &'a Step<'a>) -> Self {
+        Self {
+            step,
+            read: Reader { org: step.org },
+            model: model.clone(),
+            asker: Asker::new(step.org.instance(), step.now),
+        }
+    }
+
     fn ask(&mut self, op: Op) -> Result<(), Off> {
         self.ask_with(op, None, &[])
     }
@@ -150,15 +168,9 @@ impl Work<'_> {
         if self.read.holds(session) && self.model.session(session).is_none() {
             return self.make_session(session, None);
         }
-        // To 1.x it was empty. The model counts what it shows from elsewhere.
-        let remote = self.model.blocks_of(session).next().is_some();
-        if self.read.org.session(&session).is_none() && remote {
-            return self.on(session, |session| Op::Close {
-                target: CloseTarget::Session(session),
-                undo_for_ms: 0,
-                only_if_empty: true,
-                force: false,
-            });
+        if self.read.org.session(&session).is_none() {
+            // It was empty, and goes.
+            return Ok(());
         }
         self.on(session, |session| Op::SessionSetLifetime {
             session,
@@ -217,11 +229,7 @@ impl Work<'_> {
                 .iter()
                 .any(|tab| tab.blocks().any(|b| b == first))
         });
-        let row = self.read.session(key, &[]);
-        if row.as_ref().is_some_and(|row| row.awaiting) {
-            return Err(Off::NoRequest);
-        }
-        if let Some(row) = row {
+        if let Some(row) = self.read.session(key, &[]) {
             let tab = shown.map(|first| NewTab {
                 name: None,
                 locked: false,
@@ -248,7 +256,7 @@ impl Work<'_> {
         if let Some(first) = first.filter(|_| shown.is_none()) {
             self.open(first, None)?;
         }
-        self.settle_lifetime(key)
+        self.settle(key)
     }
 
     /// Make a session that starts with nothing, until something is in it.
@@ -256,9 +264,6 @@ impl Work<'_> {
         let Some(row) = self.read.session(key, &[]) else {
             return Ok(());
         };
-        if row.awaiting {
-            return Err(Off::NoRequest);
-        }
         let op = Op::SessionCreate {
             name: row.name,
             lifetime: SessionLifetime::Persistent,
@@ -268,24 +273,23 @@ impl Work<'_> {
         self.ask_with(op, None, &[*key.as_bytes()])
     }
 
-    fn settle_lifetime(&mut self, key: SessionKey) -> Result<(), Off> {
-        let want = self.read.session(key, &[]).map(|row| row.lifetime);
-        let is = self.model.session(key).map(|row| row.lifetime);
-        let (Some(lifetime), Some(_)) = (want.filter(|_| want != is), is) else {
+    /// Give a session that was made or filled what it could not start with.
+    fn settle(&mut self, key: SessionKey) -> Result<(), Off> {
+        let want = self.read.session(key, &[]);
+        let (Some(want), Some(is)) = (want, self.model.session(key)) else {
             return Ok(());
         };
-        self.on(key, |session| Op::SessionSetLifetime { session, lifetime })
-    }
-
-    fn tabs(&self, session: SessionKey) -> Vec<Tab> {
-        let row = self.model.session(session);
-        let keys = row.map_or(&[][..], |row| &row.tabs).iter();
-        keys.filter_map(|key| self.model.tab(*key).cloned())
-            .collect()
-    }
-
-    fn lock(&mut self, tab: TabKey, locked: bool) -> Result<(), Off> {
-        self.ask(Op::TabLock { tab, locked })
+        let (awaiting, lifetime) = (is.awaiting, is.lifetime);
+        if want.awaiting && !awaiting {
+            self.ask(Op::SessionAwait { session: key })?;
+        }
+        if want.lifetime == lifetime {
+            return Ok(());
+        }
+        self.on(key, |session| Op::SessionSetLifetime {
+            session,
+            lifetime: want.lifetime,
+        })
     }
 
     fn new_block(&mut self, placement: Option<&CreatePlacement>) -> Result<(), Off> {
@@ -298,7 +302,7 @@ impl Work<'_> {
             self.make_empty(session)?;
         }
         self.place_new(new, session, placement)?;
-        self.settle_lifetime(session)
+        self.settle(session)
     }
 
     fn place_new(
@@ -358,7 +362,8 @@ impl Work<'_> {
             on_end: row.on_end,
             bound_to: row.bound_to,
             runs_in: row.runs_in,
-            acts_for: None,
+            // Nothing in 1.x says it, so nothing is made up.
+            acts_for: Some(Role::Unknown),
             reach: Reach::Granted,
             external: None,
             borrow: false,
@@ -408,8 +413,7 @@ impl Work<'_> {
 
     fn ended(&mut self, key: ResourceKey) -> Result<(), Off> {
         let Some(old) = self.read.org.resource(&key) else {
-            // It took its record along. 1.x leaves its children.
-            return Err(Off::NotTranslated);
+            return self.ended_and_gone(key);
         };
         let run = old.activation.as_ref();
         let Some((run, outcome)) = run.and_then(|run| Some((run.id, outcome(run)?))) else {
@@ -420,49 +424,6 @@ impl Work<'_> {
             run: run_id(run),
             outcome,
         })
-    }
-
-    fn layout(&self, session: SessionKey) -> Layout {
-        self.read.layout(session)
-    }
-
-    /// Give a session the layout 1.x has.
-    fn arrange(&mut self, session: SessionKey) -> Result<(), Off> {
-        if self.model.session(session).is_none() {
-            // It shows something from elsewhere now.
-            if !self.read.holds(session) {
-                return Ok(());
-            }
-            self.make_empty(session)?;
-        }
-        let layout = self.layout(session);
-        let old = self.tabs(session);
-        let kept = |tab: &Tab| layout.tabs.iter().any(|new| new.key == tab.key);
-        // 1.x still has it, but nothing in it that the model could show.
-        for tab in old.iter().filter(|tab| tab.locked && !kept(tab)) {
-            self.lock(tab.key, false)?;
-        }
-        let seen = self.tabs(session);
-        let seen = seen.iter().map(|tab| (tab.key, tab.revision)).collect();
-        let tabs = layout.tabs.iter().map(|tab| ArrangedTab {
-            key: tab.key,
-            name: tab.name.clone(),
-            layout: tab.layout.clone(),
-        });
-        let op = Op::SessionArrange {
-            session,
-            seen,
-            tabs: tabs.collect(),
-            remote: layout.remote.into_iter().map(|entry| entry.0).collect(),
-        };
-        self.ask(op)?;
-        for tab in &layout.tabs {
-            let is = self.model.tab(tab.key).is_some_and(|is| is.locked);
-            if tab.locked && !is {
-                self.lock(tab.key, true)?;
-            }
-        }
-        self.settle_lifetime(session)
     }
 }
 

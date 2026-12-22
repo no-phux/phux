@@ -71,12 +71,8 @@ pub(crate) enum Followed {
 /// Why the model did not do the same.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Off {
-    /// This kind of request is not translated yet.
-    NotTranslated,
-    /// The model has no request for it. Only for two things a damaged or very
-    /// old store can lead to: an imported session nobody accepted yet, which
-    /// had nothing the model could hold, has something now; and the first run
-    /// after run zero.
+    /// The model has no request for it: the first run after run zero, which
+    /// only a damaged record can have.
     NoRequest,
     /// The model refused what 1.x did.
     Refused {
@@ -145,7 +141,7 @@ impl Kept {
             }
             Err(off) => off,
         };
-        self.state = if self.may_read(step.op, &off) {
+        self.state = if self.may_read(step.op) {
             read(step.org)
         } else {
             Err(Lost::Differs(about(&off, step)))
@@ -158,12 +154,7 @@ impl Kept {
     }
 
     /// Whether to read everything once more, and count it.
-    fn may_read(&mut self, op: &Op, off: &Off) -> bool {
-        // Expected, so it says nothing about the model. This goes when every
-        // request is translated, before a release follows any.
-        if *off == Off::NotTranslated {
-            return true;
-        }
+    fn may_read(&mut self, op: &Op) -> bool {
         let times = self.differed.entry(discriminant(op)).or_default();
         *times += 1;
         self.reads += 1;
@@ -178,7 +169,7 @@ fn read(org: &Org) -> Result<Model, Lost> {
 /// The model after `step`, if it does the same.
 fn same(model: &Model, step: &Step<'_>, compare: Compare) -> Result<Model, Off> {
     let next = translate::translate(model, step)?;
-    let mut differs = agree::touched(&next, step);
+    let mut differs = agree::touched(model, &next, step);
     if compare == Compare::All && differs.is_empty() {
         differs = agree::all(&next, step.org);
     }
