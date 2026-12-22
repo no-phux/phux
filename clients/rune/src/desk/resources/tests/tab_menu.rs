@@ -345,3 +345,39 @@ fn tab_commands_do_not_start_from_a_tab_the_pane_is_not_in() {
     step(&mut rt);
     assert_eq!(focus(&rt), Some(id(1)));
 }
+
+/// On the phone a conversation is what is on screen, not its terminal; it is
+/// still in that terminal's tab.
+#[test]
+fn a_conversation_on_the_phone_keeps_its_terminals_tab_active() {
+    use phux_client_runtime::control::{AgentSessionDescriptor, ResourceDescriptor};
+    let mut arrangement = doc(LayoutNode::Leaf(id(1)));
+    arrangement.add_group("two".to_owned(), id(2));
+    arrangement.active = 0;
+    let (client, mut rt) = fixture(&records(), &arrangement);
+    rt.update(|d, _| {
+        d.phone = Some(crate::desk::phone::Phone::default());
+        let topology = d.connection.topology.as_mut().unwrap();
+        let session_id = topology.pane(&id(2)).unwrap().session_id;
+        topology.agent_sessions.push(AgentSessionDescriptor {
+            id: id(42),
+            parent: Some(id(2)),
+            provider: Some("opencode".into()),
+            native_id: Some("ses_two".into()),
+            state: Some("working".into()),
+        });
+        topology.resources.push(ResourceDescriptor {
+            id: id(42),
+            kind: ResourceKind::AgentSession,
+            session_id,
+            parent: Some(id(2)),
+            title: None,
+            cells: None,
+        });
+        d.show(&id(42), "work");
+        assert_eq!(d.shown_resource(), Some(&id(42)));
+        d.sync_tabs(&client, &[id(1), id(2), id(3)]);
+        let active = d.connection.tabs.list.iter().map(|tab| tab.active);
+        assert_eq!(active.collect::<Vec<_>>(), [false, true]);
+    });
+}
