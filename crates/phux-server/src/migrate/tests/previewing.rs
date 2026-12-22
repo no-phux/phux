@@ -319,15 +319,40 @@ fn what_cannot_be_said_is_refused_with_its_reason() -> Checked {
 #[test]
 fn a_store_larger_than_the_disk_is_refused_before_it_is_copied() -> Checked {
     let home = Home::new()?;
-    // It says it is that large and takes nothing.
-    File::create(&home.places.store)?.set_len(1 << 42)?;
+    // Simulate a small disk, not a huge store: even a broken check is harmless.
+    fs::write(&home.places.store, b"data")?;
     let private = Private::create(&home.temp())?;
-    let refused = take(&home.places.store, private.path(), "org");
+    let available = 1024 * 1024 + 7;
+    let refused = crate::migrate::preview::take::files(
+        &home.places.store,
+        private.path(),
+        None,
+        &mut || (),
+        available,
+    );
     assert!(
-        matches!(refused, Err(Failure::NoSpace { .. })),
+        matches!(refused, Err(Failure::NoSpace { needed, .. }) if needed == available + 1),
         "{refused:?}"
     );
     assert!(!private.path().join("files").exists());
+    Ok(())
+}
+
+#[test]
+fn a_missing_destination_fails_the_space_check() -> Checked {
+    let home = Home::new()?;
+    fs::write(&home.places.store, b"data")?;
+    let result = take(&home.places.store, &home.temp().join("missing"), "org");
+    assert!(
+        matches!(
+            result,
+            Err(Failure::Io {
+                doing: "checking free space in",
+                ..
+            })
+        ),
+        "{result:?}"
+    );
     Ok(())
 }
 
