@@ -5,8 +5,8 @@ order: 4
 
 # Pi
 
-Run Pi in phux and it keeps going when you close the terminal, tells you when it
-needs you, and picks up messages from your other agents by itself.
+Run Pi in phux and it keeps going when you close the terminal, it knows about
+your other agents, and it starts on their messages by itself.
 
 ## Set it up
 
@@ -54,11 +54,11 @@ start it again.
   when it's ready." You both see the same pane.
 - **A sense of the room.** Pi knows which other agents are open and what
   they're doing, so you can say "ask the one in web".
-- **A list of who's waiting.** <kbd>Ctrl+A</kbd> then <kbd>q</kbd> jumps to the
-  agent that needs you.
 
 ## Good to know
 
+- Pi runs commands without asking first, so you won't see it marked
+  `needs you` the way some agents are.
 - The list of other agents is added to each message you send. Start Pi with
   `PHUX_CONTEXT_AWARENESS=0` to leave it out.
 - To let your phone show the conversation, Pi passes it to the phux server on

@@ -5,8 +5,8 @@ order: 5
 
 # Oh My Pi
 
-Run Oh My Pi in phux and it keeps going when you close the terminal, tells you
-when it needs you, and picks up messages from your other agents by itself.
+Run Oh My Pi in phux and it keeps going when you close the terminal, it can open
+panes of its own, and it starts on messages from your other agents by itself.
 
 ## Set it up
 
@@ -29,16 +29,20 @@ If one was already open, start a new one so it loads the plugin.
 Type `/phux-status`. It names the pane it's running in and says whether it can
 reach phux.
 
-Now press <kbd>Ctrl+A</kbd>, let go, and press <kbd>d</kbd>. Oh My Pi carries on
-without you. When it asks for approval, you'll see:
+Then send it a message from another terminal and watch it answer. First find its
+pane:
 
-```text
-$ phux ls
-SESSION  STATUS
-api      needs you (1 agent waiting)
+```sh
+phux ls -l api
 ```
 
-`phux attach api` takes you to the question.
+If that says `@1`:
+
+```sh
+phux mail send @1 -t hello -m 'Say hi if you can read this.'
+```
+
+It starts on that without you touching its keyboard.
 
 **No `/phux-status`?** Run `omp plugin list` and look for `@phux/omp`, then quit
 and start it again.
@@ -48,11 +52,13 @@ and start it again.
 - **Mail that wakes it up.** Another agent can hand it a job while it sits idle.
 - **Panes of its own.** Try "Start the dev server in a new phux pane and tell me
   when it's ready." You both see the same pane.
-- **A list of who's waiting.** <kbd>Ctrl+A</kbd> then <kbd>q</kbd> jumps to the
-  agent that needs you.
+- **It keeps its place.** Close the terminal, come back with `phux attach api`,
+  and it's where you left it.
 
 ## Good to know
 
+- phux doesn't notice yet when Oh My Pi asks you something; it still says
+  `1 running`. Look in on it now and then.
 - To get a newer version: `omp plugin upgrade @phux/omp`.
 - To remove it: `omp plugin uninstall @phux/omp`.
 
