@@ -14,6 +14,7 @@
 //! ```
 
 mod happen;
+mod heirs;
 mod judge;
 mod known;
 mod machine;

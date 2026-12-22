@@ -104,6 +104,7 @@ impl World {
                 self.machines[at].import(block, tab, *into, *placed);
                 self.say(|| format!("host {at}: imports {block:?} in {tab:?} ({placed})"));
             }
+            Act::Heir(heir) => self.heir(at, *heir)?,
             Act::Mail(pick) => self.carry(*pick)?,
             _ => return None,
         }
@@ -120,11 +121,18 @@ impl World {
         }
         machine.server = server;
         machine.creators.clear();
-        let fates: Vec<_> = machine.model.after_restart(server).collect();
-        judge::history::fates(&machine.view(), server, &fates, &mut self.faults);
         for creator in (0..REGISTER).filter(|n| back & (1 << n) != 0) {
             self.machines[at].register(creator, false);
         }
+        self.look(at, there);
+    }
+
+    /// A new server looks at the runs it finds.
+    pub fn look(&mut self, at: usize, there: bool) {
+        let machine = &self.machines[at];
+        let server = machine.server;
+        let fates: Vec<_> = machine.model.after_restart(server).collect();
+        judge::history::fates(&machine.view(), server, &fates, &mut self.faults);
         for (block, run, fate) in fates {
             let outcome = Outcome::Unobserved;
             // One that is there and has no block is told to stop again.
