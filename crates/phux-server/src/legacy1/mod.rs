@@ -26,6 +26,7 @@ use std::mem::{Discriminant, discriminant};
 use phux_core::block::{self, Broken, Model, Record};
 use phux_core::{Delta, Op, Org, Stamp, Transition};
 
+#[cfg(debug_assertions)]
 pub(crate) use describe::word;
 #[cfg(feature = "line2")]
 pub(crate) use take::tab_key;

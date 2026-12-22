@@ -24,8 +24,13 @@ pub mod hooks;
 pub mod hub;
 pub mod id_bridge;
 pub mod keep_awake;
-#[cfg(debug_assertions)]
-mod legacy1; // compared with 1.x in debug builds only
+// Compared with 1.x in debug builds, and read by the converter.
+#[cfg(any(debug_assertions, feature = "line2"))]
+#[cfg_attr(
+    not(debug_assertions),
+    expect(dead_code, reason = "the converter only reads")
+)]
+mod legacy1;
 #[cfg(feature = "line2")]
 pub mod migrate;
 pub mod org_scale;

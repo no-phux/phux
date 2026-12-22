@@ -5,16 +5,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::Bytes;
 use phux_core::block::{
     Alias, Attribution, Block, BlockKey, Detached, Evidence, External, Extra, Facts, FlavorRef,
-    Home, LayoutNode, MAX_LAYOUT_DEPTH, MAX_OPTIONS_BYTES, Model, Opaque, Party, Payload, Record,
-    Rows, RunState, Stack, Tab, TabKey, Why,
+    Home, LayoutNode, MAX_LAYOUT_DEPTH, MAX_OPTIONS_BYTES, Model, Opaque, Party, Payload, Rows,
+    RunState, Stack, TabKey, Why,
 };
 use phux_core::{
-    Actor, EntryRef, LaunchSpec, Org, PrincipalId, Resource, ResourceKey, ResourceKind, Session,
-    Stamp,
+    Actor, LaunchSpec, PrincipalId, Resource, ResourceKey, ResourceKind, Session, Stamp,
 };
 
 use super::Error;
 use super::external::conversation_id;
+use super::names::Names;
 use super::old::{Old, Strange};
 use super::report::{Counts, Note, Report};
 use crate::legacy1::{block_key, tab_key, take};
@@ -52,20 +52,24 @@ pub struct Converted {
 /// [`Error::Rules`], which would be a fault here: every store a 1.x server
 /// opens converts.
 pub fn convert(old: &Old, standing: &Standing) -> Result<Converted, Error> {
+    let mut rows = take(&old.org);
+    // First, because what is left out below had a number too.
+    let renumbered = known::number(old, &mut rows);
     let mut work = Work {
         old,
-        rows: take(&old.org),
+        names: Names::of(old, &rows),
+        rows,
         report: Report {
+            from: old.from.clone(),
             before: Counts::of(&old.org),
             requests: old.claimed.len(),
             ..Report::default()
         },
     };
-    work.say_what_was_read();
+    work.say_what_was_read(renumbered);
     work.leave_standing_out(standing);
     work.join_apps();
     work.flatten();
-    work.number();
     work.know_strangers();
     work.name_conversations();
     work.attribute();
@@ -88,6 +92,8 @@ pub fn convert(old: &Old, standing: &Standing) -> Result<Converted, Error> {
 
 struct Work<'a> {
     old: &'a Old,
+    /// What everything was called, for the report.
+    names: Names,
     rows: Rows,
     report: Report,
 }
@@ -97,8 +103,8 @@ pub(super) fn is_here(block: &Block) -> bool {
 }
 
 impl Work<'_> {
-    fn note(&mut self, note: Note) {
-        self.report.notes.push(note);
+    fn note(&mut self, note: impl IntoIterator<Item = Note>) {
+        self.report.notes.extend(note);
     }
 
     fn block(&mut self, key: BlockKey) -> Option<&mut Block> {
@@ -126,20 +132,19 @@ impl Work<'_> {
                 && inside
                     .clone()
                     .all(|block| is_here(block) && made(block.bound_to.or(Some(block.key))));
-            if !own || inside.clone().next().is_none() {
-                self.note(Note::NotStanding {
-                    session: session.name.clone(),
-                });
+            let is_empty = inside.clone().next().is_none();
+            let blocks = self.names.blocks(inside.by_ref().map(|block| block.key));
+            let at = self.names.session(session.key);
+            if !own || is_empty {
+                let session = at;
+                self.note([Note::NotStanding { session, is_empty }]);
                 continue;
             }
-            let blocks: Vec<_> = inside.by_ref().map(|block| block.key.into()).collect();
             self.rows.blocks.retain(|row| row.session != session.key);
             self.rows.tabs.retain(|row| row.session != session.key);
             self.rows.sessions.retain(|row| row.key != session.key);
-            self.note(Note::Standing {
-                session: session.name.clone(),
-                blocks,
-            });
+            let session = at;
+            self.note([Note::Standing { session, blocks }]);
         }
     }
 
@@ -167,9 +172,22 @@ impl Work<'_> {
     }
 
     fn join(&mut self, picture: BlockKey, tree: BlockKey) {
+        let joined = (self.names.block(tree)).zip(self.names.block(picture));
+        self.note(
+            joined
+                .clone()
+                .map(|(tree, block)| Note::PartOf { tree, block }),
+        );
         let tabs = &self.rows.tabs;
         if tabs.iter().any(|tab| tab.layout.holds(picture)) {
-            self.keep_in_tabs(|block| block != tree);
+            for tab in self.keep_in_tabs(|block| block != tree) {
+                let tab = self.names.tab(tab);
+                let block = joined.clone().map(|(_, block)| block);
+                self.note(
+                    tab.zip(block)
+                        .map(|(tab, block)| Note::JoinedTab { tab, block }),
+                );
+            }
         } else if let Some(tab) = self.rows.tabs.iter_mut().find(|tab| tab.layout.holds(tree))
             && tab.layout.replace(tree, picture).is_ok()
             && let Some(block) = self.block(picture)
@@ -181,14 +199,11 @@ impl Work<'_> {
             block.name = block.name.take().or(name);
         }
         self.rows.blocks.retain(|block| block.key != tree);
-        self.note(Note::PartOf {
-            tree: tree.into(),
-            block: picture.into(),
-        });
     }
 
-    /// Take blocks out of every tab, and each tab with nothing left.
-    fn keep_in_tabs(&mut self, keep: impl Fn(BlockKey) -> bool) {
+    /// Take blocks out of every tab, and each tab with nothing left, which it
+    /// returns.
+    fn keep_in_tabs(&mut self, keep: impl Fn(BlockKey) -> bool) -> BTreeSet<TabKey> {
         let mut gone = BTreeSet::new();
         self.rows
             .tabs
@@ -202,6 +217,7 @@ impl Work<'_> {
         for session in &mut self.rows.sessions {
             session.tabs.retain(|tab| !gone.contains(tab));
         }
+        gone
     }
 
     /// 1.x refuses a tab with more levels than 2.0 allows, so only a damaged
@@ -227,10 +243,8 @@ impl Work<'_> {
                     block.detached = Some(Detached { why, since }.into());
                 }
             }
-            self.note(Note::TooDeep {
-                tab: tab.into(),
-                blocks: blocks.into_iter().map(Into::into).collect(),
-            });
+            let blocks = self.names.blocks(blocks);
+            self.note(self.names.tab(tab).map(|tab| Note::TooDeep { tab, blocks }));
         }
     }
 
@@ -238,6 +252,8 @@ impl Work<'_> {
         let named = self.rows.tabs.iter().filter_map(|tab| tab.name.as_deref());
         let numbered = named.filter(|name| name.bytes().all(|b| b.is_ascii_digit()));
         self.report.numbered_tabs = numbered.count();
+        let sessions = self.old.org.sessions();
+        self.report.last_used = sessions.filter(|s| s.recent.is_some()).count();
         self.report.after = Counts::after(&self.rows);
     }
 }
