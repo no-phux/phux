@@ -320,6 +320,12 @@ fn report_validation(entries: &[RegistryEntry], json: bool) -> ExitCode {
     }
     for entry in entries {
         outln!("valid {}", entry.manifest.id);
+        if !entry.manifest.skipped.is_empty() {
+            outln!(
+                "  has parts for a newer phux, which this one leaves out: {}",
+                entry.manifest.skipped.join(", ")
+            );
+        }
         if let Some(ui) = &entry.manifest.ui
             && plugin::ui_contract_is_newer(&ui.contract)
         {
