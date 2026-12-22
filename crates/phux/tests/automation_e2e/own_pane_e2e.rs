@@ -276,7 +276,6 @@ fn a_shell_with_its_own_process_ids_is_still_in_the_pane() {
     let allowed = pane.run(&format!("{SANDBOX} true"));
     if allowed.status != 0 {
         // A runner may forbid user namespaces. The unit tests hold the rule.
-        println!("skipped: {}", allowed.err);
         return;
     }
     let phux = phux();
