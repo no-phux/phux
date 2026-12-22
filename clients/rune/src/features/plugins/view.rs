@@ -65,11 +65,11 @@ mod drawn {
         let tabs = &desk.connection.tabs.list;
         let tabbed = tabs.iter().enumerate().flat_map(|(index, tab)| {
             let window = desk.tab_label(tab);
-            (tab.resources.iter()).map(move |id| pane(desk, id, index, window.clone()))
+            (tab.members()).map(move |id| pane(desk, id, index, window.clone()))
         });
         let alone = (rest.iter())
             .filter(|r| r.kind == ResourceKind::Terminal)
-            .filter(|r| !tabs.iter().any(|tab| tab.resources.contains(&r.id)))
+            .filter(|r| !tabs.iter().any(|tab| tab.holds(&r.id)))
             .enumerate()
             .map(|(at, r)| pane(desk, &r.id, tabs.len() + at, r.label.clone()));
         tabbed.chain(alone).collect()

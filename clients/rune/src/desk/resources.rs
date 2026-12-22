@@ -538,9 +538,9 @@ impl Desk {
                     .get(id)
                     .map(|d| d.record.key)
             }));
-        if let Some((session, mut doc)) = self.arrangement(&client) {
+        if let Some((base, mut doc)) = self.arrangement(&client) {
             remove_document_leaves(&mut doc, ids);
-            self.write_arrangement(&client, session, &doc, "Mirror view not closed");
+            self.write_arrangement(&client, base, &doc, "Mirror view not closed");
         }
         if self
             .connection

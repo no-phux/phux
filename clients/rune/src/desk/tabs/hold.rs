@@ -6,7 +6,6 @@
 
 use std::time::Duration;
 
-use phux_client_core::layout::leaves;
 use phux_protocol::ids::{ResourceId, SessionKey};
 use phux_protocol::text::quoted;
 use phux_protocol::wire::frame::{CommandResult, CommandValue, SessionLifetime};
@@ -80,16 +79,17 @@ impl Desk {
         let Some(client) = self.connection.client.clone() else {
             return false;
         };
-        let Some((session, doc)) = self.arrangement(&client).filter(|_| !ids.is_empty()) else {
+        let Some((base, doc)) = self.arrangement(&client).filter(|_| !ids.is_empty()) else {
             return false;
         };
+        let session = base.session;
         let tabs: Vec<_> = (closes.iter())
             .map(|ids| self.whole_tab_index(&doc, ids).is_some())
             .collect();
         // A tab already held may still be in the layout until the server's
         // edit arrives.
-        let open = (doc.groups.iter())
-            .filter(|g| (g.state.tree.iter().flat_map(leaves)).any(|id| !self.recently_closed(&id)))
+        let open = (0..doc.groups.len())
+            .filter(|at| doc.panes_in(*at).iter().any(|id| !self.recently_closed(id)))
             .count();
         let every_tab = tabs.iter().filter(|tab| **tab).count() >= open;
         if every_tab && !self.keeps_empty_sessions() {
@@ -233,7 +233,7 @@ impl Desk {
                 )
             }
             _ => (self.connection.tabs.list.iter())
-                .find(|tab| first.is_some_and(|id| tab.resources.contains(id)))
+                .find(|tab| first.is_some_and(|id| tab.holds(id)))
                 .map_or_else(
                     || "Closed tab".to_owned(),
                     |tab| format!("Closed {}", quoted(self.tab_label(tab))),

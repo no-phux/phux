@@ -83,6 +83,7 @@ fn crowded_tabs_visual_review_frames() {
                             name: name.to_owned(),
                             resources: vec![ResourceId::local(u32::from(id))],
                             active: id as usize == titles.len(),
+                            stacked: Vec::new(),
                             locked: id == 9,
                         })
                         .collect();
@@ -137,6 +138,7 @@ fn tab_preview_visual_review_frames() {
                 name: name.to_owned(),
                 resources: resources.iter().copied().map(ResourceId::local).collect(),
                 active: id == 1,
+                stacked: Vec::new(),
                 locked: false,
             };
             d.connection.tabs.list = vec![
