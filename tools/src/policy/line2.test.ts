@@ -1,0 +1,67 @@
+// The unfinished 2.0 code sits behind the Cargo feature `line2`. `next` ships
+// green main every few hours, so nothing that is shipped may turn it on.
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { Glob } from "bun";
+import { repoPath, ROOT } from "../lib/repo.ts";
+import { isTable } from "../lib/value.ts";
+
+const read = (path: string): string => readFileSync(repoPath(path), "utf8");
+
+/** Files under each pattern, every one of which must find some. */
+function scan(...globs: string[]): string[] {
+  return globs.flatMap((glob) => {
+    const found = [...new Glob(glob).scanSync({ cwd: ROOT, dot: true })];
+    if (found.length === 0) throw new Error(`${glob} matches nothing`);
+    return found;
+  });
+}
+
+/** What a manifest does that turns `line2` on without being asked. */
+function turnsOn(manifest: string): string[] {
+  const toml = Bun.TOML.parse(manifest) as Record<string, unknown>;
+  const features = isTable(toml["features"]) ? toml["features"] : {};
+  const faults: string[] = [];
+  for (const [name, enables] of Object.entries(features)) {
+    if (name !== "line2" && JSON.stringify(enables).includes("line2")) faults.push(name);
+  }
+  // Every other mention is a dependency asking for it, except the `line2`
+  // feature itself and a test that needs it.
+  const dependencies = (table: Record<string, unknown>): void => {
+    for (const [name, value] of Object.entries(table)) {
+      if (!isTable(value) || name === "features") continue;
+      if (JSON.stringify(value["features"] ?? []).includes("line2")) faults.push(name);
+      dependencies(value);
+    }
+  };
+  dependencies(toml);
+  return faults;
+}
+
+test("no crate or app turns line2 on by itself", () => {
+  const manifests = scan("Cargo.toml", "crates/*/Cargo.toml", "clients/*/Cargo.toml");
+  expect(manifests.length).toBeGreaterThan(30);
+  for (const path of manifests) expect([path, turnsOn(read(path))]).toEqual([path, []]);
+});
+
+test("nothing that builds a release names line2, or asks for every feature", () => {
+  const scripts = scan(
+    "packaging/**/*.sh",
+    "flake.nix",
+    "nix/package.nix",
+    ".github/workflows/*.yml",
+    "tools/src/release/**/*.ts",
+  );
+  expect(scripts).toContain("packaging/build-release-binaries.sh");
+  const named = scripts.filter((path) => /line2|phux2/.test(read(path)));
+  expect(named).toEqual([]);
+  expect(read("packaging/build-release-binaries.sh")).not.toContain("--all-features");
+});
+
+test("the check above would notice", () => {
+  expect(turnsOn('[features]\ndefault = ["line2"]')).toEqual(["default"]);
+  expect(turnsOn('[features]\nfast = ["phux-protocol/line2"]')).toEqual(["fast"]);
+  expect(turnsOn('[dependencies]\np = { path = "p", features = ["line2"] }')).toEqual(["p"]);
+  expect(turnsOn('[target."cfg(unix)".dependencies.p]\nfeatures = ["line2"]')).toEqual(["p"]);
+  expect(turnsOn('[features]\nline2 = ["p/line2"]')).toEqual([]);
+});
