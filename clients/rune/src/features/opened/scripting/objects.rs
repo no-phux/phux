@@ -80,8 +80,8 @@ define_class!(
         /// `show` sent to a session (the sdef's `<responds-to>`).
         #[unsafe(method(handleShowScriptCommand:))]
         fn handle_show(&self, command: &AnyObject) -> *mut AnyObject {
-            let session = Some(self.ivars().name.clone());
-            mac::handle(command, || Ok(Request::Show { session }))
+            let show = show(self);
+            mac::handle(command, || Ok(show))
         }
     }
 );
@@ -165,10 +165,24 @@ fn action(command: &crate::keys::Command) -> Retained<AnyObject> {
     made.into()
 }
 
-/// A session object's name, for `show`.
+/// A session object's name.
+#[cfg(test)]
 pub(super) fn session_name(object: &AnyObject) -> Option<String> {
     let session = object.downcast_ref::<ScriptSession>()?;
     Some(session.ivars().name.clone())
+}
+
+/// The request to show the session `object` stands for, when it is one.
+pub(super) fn show_object(object: &AnyObject) -> Option<Request> {
+    object.downcast_ref::<ScriptSession>().map(show)
+}
+
+fn show(session: &ScriptSession) -> Request {
+    let SessionFields { id, name, .. } = session.ivars();
+    Request::ShowSession {
+        id: id.clone(),
+        name: name.clone(),
+    }
 }
 
 /// An action object's name, for `perform`.

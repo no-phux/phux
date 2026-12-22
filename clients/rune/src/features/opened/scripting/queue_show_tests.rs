@@ -348,3 +348,26 @@ fn a_window_that_cannot_speak_keeps_the_published_view() {
         "a window that may not speak leaves the published VIEW alone"
     );
 }
+
+/// A script kept a session, which was renamed, and another took its name. The
+/// one it kept shows. Gone, it is said to be, and the namesake stays put.
+#[test]
+fn a_kept_session_shows_by_its_id_whatever_has_its_name_now() {
+    let mut world = World::new(LATE);
+    let show = |id: &str| Request::ShowSession {
+        id: id.to_owned(),
+        name: "budget".to_owned(),
+    };
+    let (seen, reply) = watcher();
+    world.queue(show("2"), reply());
+    assert!(answer_within(&mut world, &seen, LATE + 8));
+    assert_eq!(world.shown(), Some(id(2)), "session 2, not budget");
+
+    let (seen, reply) = watcher();
+    world.queue(show("9"), reply());
+    assert!(answer_within(&mut world, &seen, 2));
+    let heard = answers(&seen);
+    let said = "Session budget is no longer open.".to_owned();
+    assert_eq!(heard.first().map(|heard| &heard.0), Some(&Err(said)));
+    assert_eq!(world.shown(), Some(id(2)));
+}

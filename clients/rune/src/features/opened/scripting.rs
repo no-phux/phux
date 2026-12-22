@@ -55,8 +55,24 @@ pub(super) enum Request {
     Show {
         session: Option<String>,
     },
+    /// Show the session a script holds as an object: by its id, since another
+    /// may have its name by now.
+    ShowSession {
+        id: String,
+        name: String,
+    },
     /// A palette command, as `perform` names it.
     Perform(Shortcut),
+}
+
+impl Request {
+    /// The session's id, when it was asked for by one.
+    fn id(&self) -> Option<&str> {
+        match self {
+            Self::ShowSession { id, .. } => Some(id),
+            _ => None,
+        }
+    }
 }
 
 /// A session as a script sees it: the server's id for it while it is open,

@@ -238,7 +238,11 @@ fn the_application_lists_the_published_sessions() {
     let current = objects::get(c"phuxScriptCurrentSession").expect("current");
     assert_eq!(text(&current, "name"), "qual-as");
     assert_eq!(text(&current, "uniqueID"), "7");
-    assert_eq!(objects::session_name(&current).as_deref(), Some("qual-as"));
+    let shown = objects::show_object(&current);
+    assert!(
+        matches!(&shown, Some(Request::ShowSession { id, name }) if !id.is_empty() && name == "qual-as"),
+        "{shown:?}"
+    );
     // A reference needs the application's class from a loaded dictionary,
     // which only the bundle has; where Cocoa scripting knows it, the
     // reference is by id among the application's sessions.
