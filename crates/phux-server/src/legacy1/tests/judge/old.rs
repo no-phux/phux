@@ -239,10 +239,10 @@ fn run(row: &Activation) -> Run {
         ExecState::Failed => State::NeverStarted,
     };
     let ended = match row.state {
-        ExecState::Completed => vec![ending(row.outcome)],
-        ExecState::Abandoned => vec![Ending::NobodySaw],
-        ExecState::Failed => failures(row),
-        _ => Vec::new(),
+        ExecState::Completed => Some(ending(row.outcome)),
+        ExecState::Abandoned => Some(Ending::NobodySaw),
+        ExecState::Failed => Some(failure(row)),
+        _ => None,
     };
     // A missing end is taken from the start.
     let at = row.ended.unwrap_or(row.started).as_millis();
@@ -252,7 +252,7 @@ fn run(row: &Activation) -> Run {
     Run {
         number: row.id.get(),
         state,
-        at: (!ended.is_empty()).then_some(at),
+        at: ended.is_some().then_some(at),
         ended,
         process,
     }
@@ -267,26 +267,17 @@ fn ending(outcome: Option<Outcome>) -> Ending {
     signal.or(code).unwrap_or(Ending::Unsaid)
 }
 
-/// A start that failed keeps its stage and error number. It says
-/// `interrupted` when nobody saw it end, and `unknown` when nothing was noted.
-/// The plan does not say which wins when both a stage and "nobody saw" are
-/// there, so either is right.
-fn failures(row: &Activation) -> Vec<Ending> {
-    let mut all = Vec::new();
-    if let Some(noted) = row.diagnostic {
+/// A start that failed keeps its stage and error number. With none noted it
+/// says `interrupted` when nobody saw it end, else `unknown`.
+fn failure(row: &Activation) -> Ending {
+    let stage = row.diagnostic.map(|noted| {
         let stage = serde_json::to_value(noted.stage).unwrap_or_default();
-        let stage = stage.as_str().unwrap_or_default().to_owned();
-        all.push(Ending::NeverStarted(stage, noted.errno));
-    }
-    if row.outcome == Some(Outcome::Unobserved) {
-        let errno = row.diagnostic.and_then(|noted| noted.errno);
-        all.push(Ending::NeverStarted("interrupted".to_owned(), errno));
-        all.push(Ending::NeverStarted("interrupted".to_owned(), None));
-    }
-    if all.is_empty() {
-        all.push(Ending::NeverStarted("unknown".to_owned(), None));
-    }
-    all
+        stage.as_str().unwrap_or_default().to_owned()
+    });
+    let unseen = row.outcome == Some(Outcome::Unobserved);
+    let without = if unseen { "interrupted" } else { "unknown" };
+    let errno = row.diagnostic.and_then(|noted| noted.errno);
+    Ending::NeverStarted(stage.unwrap_or_else(|| without.to_owned()), errno)
 }
 
 pub(super) fn has_unreadable_session(org: &Org) -> bool {

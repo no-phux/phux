@@ -90,7 +90,7 @@ pub(super) fn sample() -> Result<Org, String> {
         left: Box::new(left),
         right: Box::new(right),
     };
-    let right = split(SplitDir::Vertical, 0.25, slot(&[4], 0)?, slot(&[0], 0)?);
+    let right = split(SplitDir::Vertical, 0.666_66, slot(&[4], 0)?, slot(&[0], 0)?);
     let tree = split(SplitDir::Horizontal, 0.3, slot(&[1, 2, 3], 1)?, right);
     let group = |id, name: Option<&str>, tree, locked| Group {
         id: [id; 16],

@@ -23,8 +23,9 @@ pub(super) fn damage(org: &Org, seed: u64) -> Option<Org> {
         resources: org.resources().cloned().collect(),
         layouts: org.arrangements().cloned().collect(),
     };
-    let kinds: [fn(&mut Rows, &mut Dice) -> Option<()>; 7] =
-        [runs, names, parents, stray, places, tabs, lifetimes];
+    let kinds: [fn(&mut Rows, &mut Dice) -> Option<()>; 8] = [
+        runs, names, parents, stray, places, tabs, dividers, lifetimes,
+    ];
     for _ in 0..3 {
         // One that finds nothing to spoil spoils nothing.
         dice.of(&kinds)?(&mut rows, &mut dice);
@@ -232,6 +233,20 @@ fn tabs(rows: &mut Rows, dice: &mut Dice) -> Option<()> {
         }
     }
     Some(())
+}
+
+/// Dividers dragged to anywhere, most of them between two shares.
+fn dividers(rows: &mut Rows, dice: &mut Dice) -> Option<()> {
+    let some: Vec<u16> = (1..10_000).collect();
+    for layout in &mut rows.layouts {
+        for group in &mut layout.groups {
+            group.tree.for_each_ratio_mut(&mut |ratio| {
+                let part = dice.of(&some).map_or(0.5, f32::from);
+                *ratio = (part + 0.7) / 10_001.0;
+            });
+        }
+    }
+    dice.of(&[()])
 }
 
 fn lifetimes(rows: &mut Rows, dice: &mut Dice) -> Option<()> {
