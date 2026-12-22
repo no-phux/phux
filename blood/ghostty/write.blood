@@ -334,7 +334,7 @@ priv fn report_size(t: Any, kind: u64) needs { std.Unsafe, Heap, Call } {
 priv fn report_title(t: Any) needs { std.Unsafe, Call } {
     let .Some(term) = take(t) else { return }
     let on = term.title_report
-    let text = "\x1b]l{term.vt.title()}\x1b\\"
+    let text = "\x1b]l${term.vt.title()}\x1b\\"
     give(t, move term)
     if on { reply(t, std.bytes.of_str(text)) }
 }

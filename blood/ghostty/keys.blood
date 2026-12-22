@@ -158,7 +158,7 @@ priv fn fixterms(mut out: std.bytes.Bytes, ev: CKeyEvent, typed: u32) {
     let shifted_letter = (mods & SHIFT) != 0 && typed >= 0x41 && typed <= 0x5A
     let cp = if shifted_letter { typed + 32 } else { typed }
     if ev.unshifted != cp { mods = mods & (CTRL | ALT) }
-    out.push_str("\x1b[{cp};{mod_code(mods)}u")
+    out.push_str("\x1b[${cp};${mod_code(mods)}u")
 }
 
 /// xterm's modifyOtherKeys level 2. Returns whether it applied.
@@ -169,7 +169,7 @@ priv fn other_key(mut out: std.bytes.Bytes, ev: CKeyEvent, text: Typed, opts: CK
     if on_apple() && !option_is_alt(ev.mods, opts.option_as_alt) { mods = mods & (SHIFT | CTRL | SUPER) }
     let applies = (cp >= 0x40 && cp <= 0x7F) || (mods & (CTRL | ALT | SUPER)) != 0 || cp == 0x20
     if !applies || mods == 0 { return false }
-    out.push_str("\x1b[27;{mod_code(mods)};{cp}~")
+    out.push_str("\x1b[27;${mod_code(mods)};${cp}~")
     true
 }
 
@@ -233,40 +233,40 @@ priv fn function_key(key: i32, mods: u16, opts: CKeyOptions) -> Option<str> {
     if key == ENTER || key == ESCAPE {
         let (plain, number): (str, i32) = if key == ENTER { ("\r", 13) } else { ("\x1b", 27) }
         if mods == 0 { return .Some(plain) }
-        if mods == ALT && !opts.other_keys { return .Some("\x1b{plain}") }
-        return .Some("\x1b[27;{code};{number}~")
+        if mods == ALT && !opts.other_keys { return .Some("\x1b${plain}") }
+        return .Some("\x1b[27;${code};${number}~")
     }
     if cursor_final(key) is .Some(final) {
-        if mods != 0 { return .Some("\x1b[1;{code}{final}") }
-        return .Some(if opts.cursor_app { "\x1bO{final}" } else { "\x1b[{final}" })
+        if mods != 0 { return .Some("\x1b[1;${code}${final}") }
+        return .Some(if opts.cursor_app { "\x1bO${final}" } else { "\x1b[${final}" })
     }
     if keypad_text(key) is .Some((final, normal)) {
         if opts.ignore_keypad || !opts.keypad_app { return .Some(normal) }
-        return .Some(if mods == 0 { "\x1bO{final}" } else { "\x1bO{code}{final}" })
+        return .Some(if mods == 0 { "\x1bO${final}" } else { "\x1bO${code}${final}" })
     }
     if key >= 121 && key <= 124 {
         let final = std.text.from_scalar(0x50 + (key - 121).to_u32())
-        if mods == 0 { return .Some("\x1bO{final}") }
-        return .Some(if key == 123 { "\x1b[13;{code}~" } else { "\x1b[1;{code}{final}" })
+        if mods == 0 { return .Some("\x1bO${final}") }
+        return .Some(if key == 123 { "\x1b[13;${code}~" } else { "\x1b[1;${code}${final}" })
     }
     let number = tilde_number(key)
     if number == 0 { return .None }
-    .Some(if mods == 0 { "\x1b[{number}~" } else { "\x1b[{number};{code}~" })
+    .Some(if mods == 0 { "\x1b[${number}~" } else { "\x1b[${number};${code}~" })
 }
 
 priv fn backspace(mods: u16, opts: CKeyOptions) -> str {
     if mods == 0 { return if opts.backarrow { "\x08" } else { "\x7f" } }
     if mods == CTRL { return if opts.backarrow { "\x7f" } else { "\x08" } }
-    if opts.other_keys { return "\x1b[27;{mod_code(mods)};127~" }
+    if opts.other_keys { return "\x1b[27;${mod_code(mods)};127~" }
     let erase = if (mods & CTRL) != 0 { "\x08" } else { "\x7f" }
-    if (mods & ALT) != 0 { "\x1b{erase}" } else { erase }
+    if (mods & ALT) != 0 { "\x1b${erase}" } else { erase }
 }
 
 priv fn tab(mods: u16, opts: CKeyOptions) -> str {
     if mods == 0 { return "\t" }
     if mods == SHIFT && !opts.other_keys { return "\x1b[Z" }
     if mods == ALT && !opts.other_keys { return "\x1b\t" }
-    "\x1b[27;{mod_code(mods)};9~"
+    "\x1b[27;${mod_code(mods)};9~"
 }
 
 /// The final byte of a cursor key, on the main block or the keypad.
@@ -287,7 +287,7 @@ priv fn cursor_final(key: i32) -> Option<str> {
 priv fn keypad_text(key: i32) -> Option<(str, str)> {
     if key >= 80 && key <= 89 {
         let final = std.text.from_scalar(0x70 + (key - 80).to_u32())
-        return .Some((final, "{key - 80}"))
+        return .Some((final, "${key - 80}"))
     }
     match key {
         95 => .Some(("n", ".")),
@@ -409,14 +409,14 @@ priv fn kitty_sequence(mut out: std.bytes.Bytes, ev: CKeyEvent, text: Typed, opt
     let event: u8 = if (opts.kitty & REPORT_EVENTS) == 0 { 0 } else if ev.action == RELEASE { 3 }
         else if ev.action == REPEAT { 2 } else { 1 }
     if k.final != 'u' && k.final != '~' {
-        out.push_str(if event != 0 { "\x1b[1;{code}:{event}" } else if code > 1 { "\x1b[1;{code}" } else { "\x1b[" })
+        out.push_str(if event != 0 { "\x1b[1;${code}:${event}" } else if code > 1 { "\x1b[1;${code}" } else { "\x1b[" })
         out.push_byte(k.final)
         return
     }
-    out.push_str("\x1b[{k.code}")
+    out.push_str("\x1b[${k.code}")
     if (opts.kitty & REPORT_ALTERNATES) != 0 && !is_control(k.code) { kitty_alternates(mut out, ev, text, k.code) }
     let has_mods = event > 1 || code > 1
-    if event > 1 { out.push_str(";{code}:{event}") } else if code > 1 { out.push_str(";{code}") }
+    if event > 1 { out.push_str(";${code}:${event}") } else if code > 1 { out.push_str(";${code}") }
     if (opts.kitty & REPORT_TEXT) != 0 && event != 3 && !blocks_text(ev.mods, opts) {
         kitty_text(mut out, text, has_mods)
     }
@@ -436,15 +436,15 @@ priv fn kitty_alternates(mut out: std.bytes.Bytes, ev: CKeyEvent, text: Typed, c
     let shifted = first != 0 && first != code && (ev.mods & SHIFT) != 0
     let base = key_char(ev.key)
     let has_base = base != 0 && base != code && (first == 0 || (first != base && text.scalars.len() == 1))
-    if shifted { out.push_str(":{first}") } else if has_base { out.push_str(":") }
-    if has_base { out.push_str(":{base}") }
+    if shifted { out.push_str(":${first}") } else if has_base { out.push_str(":") }
+    if has_base { out.push_str(":${base}") }
 }
 
 priv fn kitty_text(mut out: std.bytes.Bytes, text: Typed, has_mods: bool) {
     let first = true
     for cp in text.scalars {
         if is_control(cp) { continue }
-        out.push_str(if !first { ":{cp}" } else if has_mods { ";{cp}" } else { ";;{cp}" })
+        out.push_str(if !first { ":${cp}" } else if has_mods { ";${cp}" } else { ";;${cp}" })
         first = false
     }
 }

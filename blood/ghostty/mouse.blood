@@ -201,12 +201,12 @@ priv fn encode_mouse(mut e: CMouseEncoder, ev: CMouseEvent) -> std.bytes.Bytes {
             let _ = out.push_scalar(33 + x)
             let _ = out.push_scalar(33 + y)
         },
-        FORMAT_SGR => out.push_str("\x1b[<{button};{x + 1};{y + 1}{end}"),
-        FORMAT_URXVT => out.push_str("\x1b[{32 + button};{x + 1};{y + 1}M"),
+        FORMAT_SGR => out.push_str("\x1b[<${button};${x + 1};${y + 1}${end}"),
+        FORMAT_URXVT => out.push_str("\x1b[${32 + button};${x + 1};${y + 1}M"),
         _ => {
             let px = (ev.at.x.to_f64() - e.grid.left.to_f64()).round().to_i32()
             let py = (ev.at.y.to_f64() - e.grid.top.to_f64()).round().to_i32()
-            out.push_str("\x1b[<{button};{px};{py}{end}")
+            out.push_str("\x1b[<${button};${px};${py}${end}")
         },
     }
     move out

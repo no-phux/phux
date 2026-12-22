@@ -318,11 +318,13 @@ pub fn mouse_event_set_mods(event: Any, mods: u16) -> i32 {
 pub fn mouse_event_get_mods(event: Any) -> u16 {
     provide { std.Unsafe } { if event.is_null() { 0 } else { load<CMouseEvent>(event).mods } }
 }
+/// C passes `GhosttyMousePosition` by value: in two float registers on arm64, which is what two
+/// float parameters read. Blood reads such a record wrongly when it is declared as one.
 @export("ghostty_mouse_event_set_position")
-pub fn mouse_event_set_position(event: Any, at: CPosition) -> i32 {
+pub fn mouse_event_set_position(event: Any, x: f32, y: f32) -> i32 {
     provide { std.Unsafe } {
         let .Some(e) = mouse_event(event) else { return INVALID }
-        e.at = at
+        e.at = CPosition { x, y }
         store<CMouseEvent>(event, e)
     }
 }
@@ -393,11 +395,11 @@ pub fn size_report_encode(style: i32, of: Any, buf: Any, cap: std.ffi.CSize, wri
 pub fn size_report(style: i32, s: CSizeReport) -> str {
     let (high, wide) = (s.rows.to_u64() * s.cell_h.to_u64(), s.cols.to_u64() * s.cell_w.to_u64())
     match style {
-        0 => "\x1b[48;{s.rows};{s.cols};{high};{wide}t",
-        1 => "\x1b[4;{high};{wide}t",
-        2 => "\x1b[6;{s.cell_h};{s.cell_w}t",
-        3 => "\x1b[8;{s.rows};{s.cols}t",
-        _ => "\x1b[9;{s.rows};{s.cols}t",
+        0 => "\x1b[48;${s.rows};${s.cols};${high};${wide}t",
+        1 => "\x1b[4;${high};${wide}t",
+        2 => "\x1b[6;${s.cell_h};${s.cell_w}t",
+        3 => "\x1b[8;${s.rows};${s.cols}t",
+        _ => "\x1b[9;${s.rows};${s.cols}t",
     }
 }
 
@@ -406,6 +408,6 @@ pub fn mode_report_encode(mode: u16, state: i32, buf: Any, cap: std.ffi.CSize, w
     provide { std.Unsafe } {
         if written.is_null() || state < 0 || state > 4 { return INVALID }
         let mark = if (mode & ANSI_MODE) != 0 { "" } else { "?" }
-        fill_buffer(buf, cap, written, std.bytes.of_str("\x1b[{mark}{mode & 0x7FFF};{state}$$y"))
+        fill_buffer(buf, cap, written, std.bytes.of_str("\x1b[${mark}${mode & 0x7FFF};${state}$$y"))
     }
 }
