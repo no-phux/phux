@@ -176,9 +176,11 @@ impl super::SessionLoop {
         Ok(Step::Continue)
     }
 
-    /// Write `document` as the arrangement record; nothing without a link.
-    /// Nothing is written before a read succeeded (a blind compare-and-swap
-    /// would replace the record whole): the edit is reported unsaved.
+    /// Save `document`'s changes to the arrangement record; nothing without a
+    /// link. Nothing is written before a read succeeded (there is nothing to
+    /// tell this client's changes from): the edit is reported unsaved. An
+    /// edit of a tab another client just changed is not saved either; the
+    /// stored layout is read again and shown.
     pub(super) async fn write_arrangement(&mut self, document: &ArrangementDoc) {
         let Some(link) = self.arrangement.as_mut() else {
             return;
@@ -204,6 +206,7 @@ impl super::SessionLoop {
                 reason = %err,
                 "arrangement save refused"
             );
+            self.arrangement_read_owed |= matches!(err, LayoutOpsError::Overlap(_));
             self.show_notices([Notice::warn(format!("layout not saved: {err}"))]);
         } else {
             tracing::debug!(

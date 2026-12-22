@@ -17,7 +17,7 @@ use thiserror::Error;
 
 use crate::attach::AttachError;
 use crate::layout::wire::{EntryBinding, HandleMap, WireError};
-use crate::layout::{ArrangementDoc, LayoutError, MutationError};
+use crate::layout::{ArrangementDoc, LayoutError, MutationError, RebaseConflict};
 use crate::org::OrgError;
 
 pub use crate::layout::LayoutMutation;
@@ -94,6 +94,10 @@ pub enum LayoutOpsError {
     /// Every compare-and-swap attempt lost to a concurrent writer.
     #[error("the arrangement kept changing underneath this edit; retry")]
     Conflict,
+    /// Another client changed the same tab since this edit began. Nothing
+    /// was written.
+    #[error(transparent)]
+    Overlap(#[from] RebaseConflict),
 }
 
 /// A session arrangement as read from the server, with what writing it back

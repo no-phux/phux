@@ -167,6 +167,7 @@ fn focus_in_window(
     target: ResourceId,
 ) {
     switch_window(ctx, effects, |workspace| {
+        workspace.show_tab(&target);
         workspace.select(index);
     });
     if let Some(layout) = ctx.workspace.active_group_mut() {

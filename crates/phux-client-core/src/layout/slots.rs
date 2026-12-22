@@ -59,6 +59,61 @@ impl ArrangementDoc {
         })
     }
 
+    /// Every pane in the tab at `index`: each leaf, then the panes stacked
+    /// behind it, in strip order. This is the one answer to "what is in this
+    /// tab"; walking the tree alone misses the stacked panes.
+    #[must_use]
+    pub fn panes_in(&self, index: usize) -> Vec<ResourceId> {
+        let tree = self.groups.get(index).and_then(|g| g.state.tree.as_ref());
+        tree.map_or_default(super::leaves)
+            .into_iter()
+            .flat_map(|leaf| {
+                let behind = self.slot_of(&leaf).map_or_default(|slot| {
+                    let others = slot.strip.iter().filter(|pane| **pane != leaf);
+                    others.cloned().collect::<Vec<_>>()
+                });
+                std::iter::once(leaf).chain(behind)
+            })
+            .collect()
+    }
+
+    /// Every arranged pane, tab by tab as [`Self::panes_in`] lists them.
+    #[must_use]
+    pub fn panes(&self) -> Vec<ResourceId> {
+        (0..self.groups.len())
+            .flat_map(|index| self.panes_in(index))
+            .collect()
+    }
+
+    /// Take `pane` out of the arrangement, with its tab when it was alone
+    /// there; `false` when it was not in it. In a stack the next pane takes
+    /// its place.
+    pub fn remove_pane(&mut self, pane: &ResourceId) -> bool {
+        let Some(index) = self.group_of(pane) else {
+            return false;
+        };
+        if self.drop_tab(pane).is_some() {
+            return true;
+        }
+        let state = &mut self.groups[index].state;
+        state.tree = (state.tree.as_ref()).and_then(|tree| super::kill_pane(tree, pane).ok()?);
+        super::repair_focus(state);
+        self.prune_empty_groups();
+        true
+    }
+
+    /// Go to `pane`: its tab becomes active, its stack shows it, and it takes
+    /// the focus. Client-local. `false` when it is not arranged.
+    pub fn focus_pane(&mut self, pane: &ResourceId) -> bool {
+        let Some(index) = self.group_of(pane) else {
+            return false;
+        };
+        self.show_tab(pane);
+        self.active = index;
+        self.groups[index].state.focus = Some(pane.clone());
+        true
+    }
+
     /// Show `pane`, a tab of its slot, where that slot's tab shows now.
     /// Client-local: nothing is written. Focus follows when it was on the
     /// slot.
@@ -175,7 +230,7 @@ impl ArrangementDoc {
     /// Drop `pane` from its slot, if it is a tab: the slot shows its next
     /// tab when `pane` was showing, and becomes a plain leaf at one tab.
     /// The tab the slot shows after; `None` when `pane` is no tab.
-    pub(crate) fn drop_tab(&mut self, pane: &ResourceId) -> Option<ResourceId> {
+    pub fn drop_tab(&mut self, pane: &ResourceId) -> Option<ResourceId> {
         let index = self.slot_index(pane)?;
         let group = self.group_of(pane);
         let slot = &mut self.slots[index];

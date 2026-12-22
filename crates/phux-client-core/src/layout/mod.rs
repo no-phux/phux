@@ -155,13 +155,16 @@ pub struct Group {
     /// Random 16-byte identity, minted when the group is created and kept
     /// for as long as it exists, whatever its tree holds.
     pub id: [u8; 16],
-    /// Display name, shown in the tab bar.
+    /// Display name, shown in the tab bar. For a tab stored without one it
+    /// is its position; [`Self::rename`] gives it one.
     pub name: String,
     /// This group's pane layout and per-client focus.
     pub state: LayoutState,
     /// Locked against close (the server's `TAB_LOCK`): closing it, or its
     /// last pane, is refused until it is unlocked.
     pub locked: bool,
+    /// The name made up for a tab stored without one.
+    made_up_name: Option<String>,
 }
 
 impl Group {
@@ -180,7 +183,32 @@ impl Group {
             name,
             state,
             locked: false,
+            made_up_name: None,
         }
+    }
+
+    /// This group as stored without a name, shown as `name` until it is
+    /// given one.
+    #[must_use]
+    pub(crate) fn unnamed(id: [u8; 16], name: String, state: LayoutState) -> Self {
+        Self {
+            made_up_name: Some(name.clone()),
+            ..Self::with_id(id, name, state)
+        }
+    }
+
+    /// Give the tab the name a person chose; an empty one takes it away.
+    pub fn rename(&mut self, name: String) {
+        self.name = name;
+        self.made_up_name = None;
+    }
+
+    /// The name to store: `None` for a tab nobody named, whatever is shown
+    /// for it.
+    #[must_use]
+    pub fn stored_name(&self) -> Option<&str> {
+        let made_up = self.made_up_name.as_ref() == Some(&self.name);
+        (!made_up && !self.name.is_empty()).then_some(self.name.as_str())
     }
 
     /// This group, locked or not.
@@ -203,6 +231,7 @@ mod arrangement;
 mod geometry;
 mod mutation;
 mod ops;
+mod rebase;
 mod slots;
 
 pub use arrangement::ArrangementDoc;
@@ -210,6 +239,7 @@ pub use geometry::{ClientGeometry, GeometryError, TopologyClock, TopologySnapsho
 pub use mutation::{LayoutMutation, MutationError, adopt_unarranged_groups, apply_mutation};
 pub use ops::{contains, focus_direction, kill_pane, leaves, set_ratio_at, split_at};
 use ops::{repair_focus, shifted_index};
+pub use rebase::{RebaseConflict, rebase};
 pub use slots::Slot;
 
 #[cfg(test)]

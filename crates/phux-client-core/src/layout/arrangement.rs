@@ -193,7 +193,7 @@ impl ArrangementDoc {
     /// Rename the active group. No-op when the arrangement is empty.
     pub fn rename_active(&mut self, name: String) {
         if let Some(g) = self.groups.get_mut(self.active) {
-            g.name = name;
+            g.rename(name);
         }
     }
 

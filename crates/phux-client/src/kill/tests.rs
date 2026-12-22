@@ -476,3 +476,47 @@ fn kill_documents_carry_both_surfaces_fields() {
         })
     );
 }
+
+/// A tab whose layout cannot be read is refused: without it `work:0` would
+/// mean every pane of the session, and each would be killed.
+#[tokio::test]
+async fn failed_layout_read_refuses_the_target() {
+    let fixture = two_shells_in_one_tab();
+    let refusal = Refusal::InvalidArgument {
+        field: "arrangement".to_owned(),
+        reason: "unreadable".to_owned(),
+    };
+    let spec = org_spec(fixture.refuse_next("arrangement_get", refusal));
+    let (killed, _, seen) = run_selected_through(spec, "work:0").await;
+    assert!(
+        matches!(
+            killed,
+            Err(KillError::Agent(
+                crate::selector::AgentResolveError::LayoutUnread { .. }
+            ))
+        ),
+        "{killed:?}"
+    );
+    let kills = commands(&seen, |command| {
+        matches!(
+            command,
+            Command::KillResource { .. } | Command::KillResources { .. }
+        )
+    });
+    assert_eq!(kills, 0, "{seen:?}");
+}
+
+/// Session `work`: two shells, only the first arranged.
+fn two_shells_in_one_tab() -> OrgFixture {
+    use phux_protocol::wire::frame::{
+        ArrangementDoc, ArrangementGroup, ArrangementNode, EntryRef, EntryTarget,
+    };
+    let mut fixture = OrgFixture::new();
+    let work = fixture.session("work", SessionLifetime::Persistent);
+    let shown = fixture.shell(work);
+    fixture.shell(work);
+    let leaf = ArrangementNode::Leaf(EntryRef::new([1; 16], EntryTarget::Member(shown)));
+    let groups = vec![ArrangementGroup::new([7; 16], None, leaf)];
+    fixture.arrangement(work, ArrangementDoc { groups });
+    fixture
+}

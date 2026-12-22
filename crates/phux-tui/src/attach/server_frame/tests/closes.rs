@@ -243,3 +243,25 @@ fn an_ephemeral_session_deletion_defers_to_its_last_close() {
         })
     );
 }
+
+/// The shown pane of a stack ends: the next one takes its place, and the
+/// save that follows still arranges the rest.
+#[test]
+fn the_shown_pane_of_a_stack_ending_brings_up_the_next() {
+    let mut doc = ArrangementDoc::single(tid(1));
+    doc.slots.push(crate::layout::Slot {
+        strip: vec![tid(1), tid(2), tid(3)],
+        default: 0,
+        shown: 0,
+    });
+    let mut h = H::on(doc, &[&tid(1), &tid(2), &tid(3)]);
+    let outcome = h.send(closed(&tid(1), Some(0)));
+    assert!(!outcome.exit);
+    assert_eq!(window_leaves(&h.mirror.workspace, 0), [tid(2)]);
+    assert_eq!(h.mirror.focused_resource, Some(tid(2)));
+    assert_eq!(h.mirror.workspace.group_of(&tid(3)), Some(0));
+    // One behind it ends: the shown one stays.
+    h.send(closed(&tid(3), Some(0)));
+    assert_eq!(window_leaves(&h.mirror.workspace, 0), [tid(2)]);
+    assert!(h.mirror.workspace.slots.is_empty());
+}

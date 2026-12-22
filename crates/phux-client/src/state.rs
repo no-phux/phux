@@ -398,7 +398,8 @@ fn resolve_agent_in(
 ///
 /// # Errors
 ///
-/// [`AgentResolveError`] if an agent name or pane label fails to resolve uniquely.
+/// [`AgentResolveError`] if an agent name or pane label fails to resolve
+/// uniquely, or a tab's layout cannot be read.
 pub async fn resolve_targets(
     socket: &Path,
     selector: &Selector,
@@ -411,7 +412,10 @@ pub async fn resolve_targets(
         }
         Selector::Tag(_) | Selector::Group(..) | Selector::Pane(..) | Selector::Key(_) => {
             match Connection::connect(socket).await {
-                Ok(mut conn) => resolve_with_reads(&mut conn, selector, snapshot).await,
+                Ok(mut conn) => resolve_with_reads(&mut conn, selector, snapshot).await?,
+                Err(err) if matches!(selector, Selector::Group(..) | Selector::Pane(..)) => {
+                    return Err(layout_unread(selector, &err));
+                }
                 Err(_) => selector::resolve(selector, snapshot),
             }
         }
@@ -421,19 +425,22 @@ pub async fn resolve_targets(
 }
 
 /// Resolve a form that needs reads beyond the snapshot, doing those reads
-/// on `conn`; a failed read resolves as if its input were absent.
+/// on `conn`. A failed tag or key read resolves as a miss; a failed layout
+/// read is an error, since without it a tab would mean its whole session.
 async fn resolve_with_reads(
     conn: &mut Connection,
     selector: &Selector,
     snapshot: &SessionSnapshot,
-) -> Vec<ResourceId> {
-    match selector {
+) -> Result<Vec<ResourceId>, AgentResolveError> {
+    let matches = match selector {
         Selector::Tag(_) => {
             let tags = fetch_tag_index(conn, snapshot).await;
             selector::resolve_with_tags(selector, snapshot, &tags)
         }
         Selector::Group(name, _) | Selector::Pane(name, _, _) => {
-            let arrangements = fetch_arrangement(conn, snapshot, name).await;
+            let arrangements = fetch_arrangement(conn, snapshot, name)
+                .await
+                .map_err(|err| layout_unread(selector, &err))?;
             selector::resolve_in(
                 selector,
                 snapshot,
@@ -458,27 +465,44 @@ async fn resolve_with_reads(
             )
         }
         _ => selector::resolve(selector, snapshot),
+    };
+    Ok(matches)
+}
+
+fn layout_unread(selector: &Selector, reason: &impl std::fmt::Display) -> AgentResolveError {
+    AgentResolveError::LayoutUnread {
+        name: selector.to_string(),
+        message: reason.to_string(),
     }
 }
 
-/// The arrangement of the session named `name`, when it has one this
-/// connection can read.
+/// The arrangement of the session named `name`; none when the server says it
+/// has none, or keeps no organization records.
+///
+/// # Errors
+///
+/// [`LayoutOpsError`](crate::layout_ops::LayoutOpsError) when the read fails.
 pub async fn fetch_arrangement(
     conn: &mut Connection,
     snapshot: &SessionSnapshot,
     name: &str,
-) -> Arrangements {
+) -> Result<Arrangements, crate::layout_ops::LayoutOpsError> {
+    use crate::layout_ops::{LayoutOps, LayoutOpsError};
     let mut arrangements = Arrangements::new();
     let Some(session) = snapshot.sessions.iter().find(|s| s.name == name) else {
-        return arrangements;
+        return Ok(arrangements);
     };
-    if let Ok(document) = crate::layout_ops::LayoutOps::new(conn, session.id, 0x5100)
-        .read()
-        .await
-    {
-        arrangements.insert(session.id, document);
+    let read = LayoutOps::new(conn, session.id, 0x5100).read().await;
+    match read {
+        Ok(document) => {
+            arrangements.insert(session.id, document);
+        }
+        Err(
+            LayoutOpsError::MissingLayout | LayoutOpsError::Org(crate::org::OrgError::Unsupported),
+        ) => {}
+        Err(err) => return Err(err),
     }
-    arrangements
+    Ok(arrangements)
 }
 
 /// [`resolve_targets`] on an open connection, for verbs that act on the same
@@ -486,7 +510,8 @@ pub async fn fetch_arrangement(
 ///
 /// # Errors
 ///
-/// [`AgentResolveError`] if an agent name or pane label fails to resolve uniquely.
+/// [`AgentResolveError`] if an agent name or pane label fails to resolve
+/// uniquely, or a tab's layout cannot be read.
 pub async fn resolve_targets_on(
     conn: &mut Connection,
     selector: &Selector,
@@ -498,7 +523,7 @@ pub async fn resolve_targets_on(
             return Ok(vec![target.terminal]);
         }
         Selector::Tag(_) | Selector::Group(..) | Selector::Pane(..) | Selector::Key(_) => {
-            resolve_with_reads(conn, selector, snapshot).await
+            resolve_with_reads(conn, selector, snapshot).await?
         }
         _ => selector::resolve(selector, snapshot),
     };

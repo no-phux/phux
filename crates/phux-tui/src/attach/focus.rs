@@ -5,7 +5,7 @@
 use phux_protocol::ResourceId;
 use phux_protocol::input::focus::FocusEvent;
 
-use crate::layout::{self, ArrangementDoc};
+use crate::layout::ArrangementDoc;
 
 /// What the panes have heard about keyboard focus (DEC 1004). The pane that
 /// takes keys hears focus-in once; the pane it leaves, by a pane, tab or
@@ -178,14 +178,7 @@ impl FocusHistory {
     /// Drop history when its pane closed/disappeared or equals current focus.
     pub(super) fn repair(&mut self, current: Option<&ResourceId>, workspace: &ArrangementDoc) {
         let valid = self.previous.as_ref().is_some_and(|previous| {
-            Some(previous) != current
-                && workspace.groups.iter().any(|window| {
-                    window
-                        .state
-                        .tree
-                        .as_ref()
-                        .is_some_and(|tree| layout::leaves(tree).contains(previous))
-                })
+            Some(previous) != current && workspace.group_of(previous).is_some()
         });
         if !valid {
             self.previous = None;
@@ -445,8 +438,10 @@ mod tests {
             tree: Some(tree.map_err(|_| "split")?),
             focus: Some(tid(4)),
         };
-        let out = crate::attach::actions::apply_terminal_closed(&state, &tid(4), &back.trail());
-        assert_eq!(out.ok().and_then(|out| out.focus), Some(tid(2)));
+        let group = crate::layout::Group::new("1".to_owned(), state);
+        let mut doc = ArrangementDoc::from_groups(vec![group]);
+        crate::attach::actions::fold_out(&mut doc, &tid(4), &back.trail()).map_err(|_| "fold")?;
+        assert_eq!(doc.groups[0].state.focus, Some(tid(2)));
         Ok(())
     }
 

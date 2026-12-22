@@ -9,7 +9,7 @@ use phux_protocol::wire::frame::{ErrorCode, SpawnError, SpawnResult};
 
 use super::closed::resolve_resource_op;
 use super::metadata::metadata_error_outcome;
-use super::spawned::{apply_split_spawned, handle_terminal_spawned, window_holding_pane};
+use super::spawned::{apply_split_spawned, handle_terminal_spawned};
 use super::{FrameCtx, FrameOutcome};
 use crate::attach::actions;
 use crate::attach::actions::{Adopt, ParkedAdopt, PendingSplit, PendingWindow};
@@ -374,7 +374,7 @@ pub(in crate::attach) fn pane_is_referenced(
     let adopting_split = pending_splits
         .values()
         .any(|split| split.adopt.as_ref().map(Adopt::pane) == Some(pane));
-    window_holding_pane(workspace, pane).is_some() || adopting_window || adopting_split
+    workspace.group_of(pane).is_some() || adopting_window || adopting_split
 }
 
 /// Open a satellite pane's window once its attach succeeded, with the same
