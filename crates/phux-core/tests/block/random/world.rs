@@ -167,6 +167,7 @@ impl World {
         let after = Rc::new(super::judge::view::View::of(&model, &super::machine::ids()));
         let case = case(&after, Some(&applied), undone);
         judge::accepted(&case, &mut self.faults);
+        judge::history::receipts(&case, &machine.model, &model, &mut self.faults);
         judge::history::remember(machine, &before, &after, &mut self.faults);
         let machine = &mut self.machines[at];
         machine.model = model;
