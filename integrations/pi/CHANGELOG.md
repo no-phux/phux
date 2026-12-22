@@ -24,6 +24,19 @@
 - Preserve command exits, wait timeouts, delivery receipts/uncertainty, and
   output-only diagnostics without retrying mutations.
 
+## [0.13.0](https://github.com/no-phux/phux/compare/pi-extension-v0.12.2...pi-extension-v0.13.0) (2026-12-22)
+
+
+### Features
+
+* **pi:** use the MCP tool and argument names ([#3779](https://github.com/no-phux/phux/issues/3779)) ([0335e62](https://github.com/no-phux/phux/commit/0335e62a0d3f039ba106b07f3f0990f8eba491e3))
+
+
+### Bug Fixes
+
+* **integrations:** report for a pane only when phux confirms it ([c1ec0af](https://github.com/no-phux/phux/commit/c1ec0af82154435ea4704a8e4d6b8a183aad133c))
+* **lease:** a --ttl take outlives the command ([#3841](https://github.com/no-phux/phux/issues/3841)) ([2e37f35](https://github.com/no-phux/phux/commit/2e37f3571673505215e8dc9f5135c252e238928e))
+
 ## [0.12.2](https://github.com/no-phux/phux/compare/pi-extension-v0.12.1...pi-extension-v0.12.2) (2026-12-21)
 
 

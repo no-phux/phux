@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.2](https://github.com/no-phux/phux/compare/opencode-plugin-v0.16.1...opencode-plugin-v0.16.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **integrations:** report for a pane only when phux confirms it ([c1ec0af](https://github.com/no-phux/phux/commit/c1ec0af82154435ea4704a8e4d6b8a183aad133c))
+
 ## [0.16.1](https://github.com/no-phux/phux/compare/opencode-plugin-v0.16.0...opencode-plugin-v0.16.1) (2026-12-21)
 
 
