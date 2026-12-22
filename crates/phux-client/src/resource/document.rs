@@ -48,6 +48,7 @@ impl ResourceDetails {
             controller: self.controller.as_ref(),
             sized_by: self.sized_by.as_ref(),
             ports: self.ports.as_deref(),
+            notes: self.notes.as_deref(),
             agent_session: info.agent.as_ref().map(|facet| {
                 json!({
                     "provider": facet.provider,
@@ -109,6 +110,10 @@ pub struct ResourceShowDocument<'a> {
     /// The TCP ports the Terminal's process tree listens on.
     #[schemars(schema_with = "ports")]
     pub ports: Option<&'a [crate::ports::ListeningPort]>,
+    /// The Terminal's last notes, oldest first; a note with an `id` replaced
+    /// the earlier one with that id.
+    #[schemars(schema_with = "notes")]
+    pub notes: Option<&'a [phux_protocol::note::Note]>,
     /// The `AgentSession` facet.
     #[schemars(schema_with = "object_or_null")]
     pub agent_session: Option<Value>,
@@ -128,6 +133,24 @@ fn ports(_: &mut SchemaGenerator) -> Schema {
                 "pid": { "type": "integer" }
             },
             "required": ["port", "address", "family", "pid"]
+        }
+    })
+}
+
+fn notes(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({
+        "type": ["array", "null"],
+        "items": {
+            "type": "object",
+            "properties": {
+                "level": { "type": "string", "enum": ["info", "warn", "error"] },
+                "title": { "type": "string" },
+                "body": { "type": "string" },
+                "at": { "type": "integer" },
+                "notify": { "type": "boolean" },
+                "id": { "type": "string" }
+            },
+            "required": ["level", "title", "at"]
         }
     })
 }
@@ -302,6 +325,7 @@ mod tests {
             controller: None,
             sized_by: None,
             ports: None,
+            notes: None,
             unreachable: Vec::new(),
         };
         assert_eq!(
@@ -312,7 +336,7 @@ mod tests {
                 r#""producer":null,"control":null,"input_holder":null,"viewers":[],"#,
                 r#""process":null,"tags":["build"],"notify":null,"agent":null,"#,
                 r#""program_status":null,"controller":null,"sized_by":null,"ports":null,"#,
-                r#""agent_session":null,"unreachable":[]}"#,
+                r#""notes":null,"agent_session":null,"unreachable":[]}"#,
             ))
         );
     }

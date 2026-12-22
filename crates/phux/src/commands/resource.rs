@@ -351,6 +351,7 @@ fn print_show(details: &ResourceDetails, json: bool) -> ExitCode {
         "program_status",
         "controller",
         "sized_by",
+        "notes",
         "agent_session",
     ] {
         if let Some(line) = human_field(&doc, key) {

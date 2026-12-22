@@ -5609,8 +5609,9 @@ Post a note for a pane, shown as a toast
 
 The desktop app and the TUI show the note as a toast; a `warn` or `error` note
 for a pane out of sight also raises a system notification. Each note replaces
-the pane's last one. Inside a pane the note is about that pane; elsewhere, the
-focused pane.
+the pane's last one. The pane keeps its last five notes for `phux resource
+show`, where a note replaces the one with its `--id`. Inside a pane the note is
+about that pane; elsewhere, the focused pane.
 
 Usage: phux notify [FLAGS] <TITLE> [BODY]
 
@@ -5624,6 +5625,8 @@ Flags:
                        (default: info)
       --pane <TARGET>  The pane the note is about (a selector). Default: this
                        pane.
+      --id <ID>        Name the note, so a later note with this id replaces it
+                       in the pane's history.
       --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 
@@ -5635,6 +5638,8 @@ Examples:
     $ phux notify "formatted 3 files"
 
     $ phux notify --level error "build failed" "3 errors in src/lib.rs"
+
+    $ phux notify --id deploy "deploy 90%"
 ```
 
 ## `phux notify-mode`

@@ -194,6 +194,7 @@ pub static KINDS: [KindSpec; 6] = [
             crate::wire::frame::RESOURCE_CONTROLLER_KEY,
             crate::wire::frame::RESOURCE_SIZED_BY_KEY,
             crate::wire::frame::RESOURCE_PORTS_KEY,
+            crate::wire::frame::RESOURCE_NOTE_HISTORY_KEY,
             RESOURCE_TAGS_KEY,
             RESOURCE_LINK_KEY,
             crate::wire::frame::RESOURCE_NOTE_KEY,

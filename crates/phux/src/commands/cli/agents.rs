@@ -128,10 +128,13 @@ pub(crate) struct GiveArgs {
     long_about = "Post a note for a pane, shown as a toast\n\n\
             The desktop app and the TUI show the note as a toast; a `warn` or `error` note \
             for a pane out of sight also raises a system notification. Each \
-            note replaces the pane's last one. Inside a pane the note is about \
-            that pane; elsewhere, the focused pane.",
+            note replaces the pane's last one. The pane keeps its last five \
+            notes for `phux resource show`, where a note replaces the one with \
+            its `--id`. Inside a pane the note is about that pane; elsewhere, \
+            the focused pane.",
     example = "phux notify \"formatted 3 files\"",
-    example = "phux notify --level error \"build failed\" \"3 errors in src/lib.rs\""
+    example = "phux notify --level error \"build failed\" \"3 errors in src/lib.rs\"",
+    example = "phux notify --id deploy \"deploy 90%\""
 )]
 pub(crate) struct NotifyArgs {
     /// What the note says, on one line.
@@ -147,6 +150,11 @@ pub(crate) struct NotifyArgs {
     /// The pane the note is about (a selector). Default: this pane.
     #[usage(long, value_name = "TARGET", complete = crate::commands::completers::targets)]
     pub(crate) pane: Option<String>,
+
+    /// Name the note, so a later note with this id replaces it in the
+    /// pane's history.
+    #[usage(long, value_name = "ID")]
+    pub(crate) id: Option<String>,
 
     #[usage(flatten)]
     pub(crate) json: JsonOpt,

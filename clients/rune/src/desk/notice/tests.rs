@@ -22,6 +22,7 @@ fn a_note_toasts_naming_its_pane_and_an_error_reads_as_one() {
         body: Some("3 errors".to_owned()),
         at: 1,
         notify: false,
+        id: None,
     };
     assert!(desk.note_posted(&ResourceId::local(3), &note));
     let notice = desk.notice.as_ref().expect("a toast");
@@ -43,6 +44,7 @@ fn a_note_from_an_undescribed_pane_never_names_its_raw_id() {
         body: None,
         at: 1,
         notify: false,
+        id: None,
     };
     assert!(desk.note_posted(&ResourceId::local(9), &note));
     let notice = desk.notice.as_ref().expect("a toast");
@@ -56,6 +58,7 @@ fn note(level: NoteLevel, notify: bool) -> Note {
         body: None,
         at: 1,
         notify,
+        id: None,
     }
 }
 
@@ -194,6 +197,7 @@ fn a_note_from_a_pane_out_of_sight_offers_to_show_it() {
         body: None,
         at: 1,
         notify: false,
+        id: None,
     };
     desk.focused = true;
     desk.note_posted(&terminal, &note);

@@ -38,6 +38,7 @@ mod legacy_snapshot;
 
 mod lifecycle_state;
 mod metadata;
+mod notes;
 mod org;
 mod plugin_startup;
 mod policy;
