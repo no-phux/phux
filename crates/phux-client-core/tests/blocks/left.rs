@@ -169,3 +169,35 @@ fn a_name_that_is_taken_back_goes_from_what_left_and_is_no_news() {
     assert_eq!(client.view().left().len(), 3);
     assert_eq!(news(&mut client, &mut Told::new()).len(), 1);
 }
+
+/// Two blocks that leave in one commit leave at the same moment, so only the
+/// order they were sent in says which is first.
+#[test]
+fn blocks_that_leave_together_are_listed_as_the_server_lists_them() {
+    // Two, and more than are kept, so that the order decides which are.
+    for count in [2, MOST_LEFT + 3] {
+        let (mut host, session, first) = Host::with_shell();
+        for _ in 1..count {
+            host.open(SHELL, crate::host::with(first));
+        }
+        let before = SessionView::new(host.read(session).unwrap());
+        let tab = CloseTarget::Tab(host.tab(first));
+        host.does(Request::close(tab, 0));
+        let sent = host.sent[&session].last().unwrap().clone();
+        let fresh = SessionView::new(host.read(session).unwrap());
+        assert_eq!(fresh.left().len(), count.min(MOST_LEFT));
+        assert!(
+            fresh
+                .left()
+                .iter()
+                .all(|left| left.at == fresh.left()[0].at)
+        );
+        for by in 0..sent.changes.len() {
+            let mut update = sent.clone();
+            crate::random::mix(&mut update.changes, by);
+            let mut view = before.clone();
+            assert_eq!(view.apply(update), Step::Done);
+            assert_eq!(view, fresh, "turned by {by}");
+        }
+    }
+}

@@ -211,8 +211,10 @@ pub struct Update {
     pub server: InstanceId,
     /// Where it comes in the order of changes.
     pub at: At,
-    /// What changed, in any order. Empty when it was nothing this module
-    /// keeps, or a kind of change the server knows this client can't use.
+    /// What changed. The order means nothing, with one exception: several
+    /// [`Change::Left`] stand as the server sent them, which is their order in
+    /// [`Read::left`]. Empty when it was nothing this module keeps, or a kind
+    /// of change the server knows this client can't use.
     pub changes: Vec<Change>,
 }
 
