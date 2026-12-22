@@ -34,6 +34,7 @@ mod commit;
 mod cost;
 mod events;
 mod forget;
+mod locks;
 mod open;
 mod place;
 mod restart;
@@ -166,7 +167,7 @@ pub struct Given<'a> {
     /// already names a block. Reports about runs are not asked about.
     pub may: &'a dyn Fn(Verb, &Record) -> bool,
     /// The caller speaks 1.x, through the server's adapter. It may send
-    /// [`Op::SessionArrange`], use names 2.0 keeps for itself, and hear the
+    /// [`Op::SessionArrange`] and [`Op::SessionAwait`], use names 2.0 keeps for itself, and hear the
     /// first answer to another principal's request, all as in 1.x.
     pub line1: bool,
 }
