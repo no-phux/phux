@@ -84,7 +84,9 @@ fn is_true(case: &Case<'_>, refusal: &Refusal) -> bool {
         Refusal::Closing(close) => view.closes.contains_key(close),
         Refusal::TabLocked(tab) => {
             let locked = view.tabs.get(tab).is_some_and(|tab| tab.locked);
-            locked && would_empty(case, *tab)
+            // Or it asks for a lock on what a close is about to empty.
+            let late = matches!(case.op, Op::TabLock { .. } | Op::Undo { .. });
+            (locked && would_empty(case, *tab)) || (late && view.staying(*tab).is_empty())
         }
         Refusal::Intake => match case.op {
             Op::Close { target, .. } => *target == CloseTarget::Session(view.intake),
