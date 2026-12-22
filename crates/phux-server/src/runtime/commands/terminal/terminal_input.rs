@@ -153,33 +153,42 @@ pub(crate) fn with_attached_input_destination<R>(
     frame_label: &'static str,
     action: impl FnOnce(phux_core::ids::ResourceId, &TerminalHandle) -> R,
 ) -> Option<R> {
-    state.with_mut(|s| {
-        // The host checked before dispatch; the input lane may have waited.
-        // Recheck the same authority under the lock held through delivery.
-        let (pane, resource) = attached_input_resource(s, client_id, wire_terminal_id)?;
-        // Typing only: a focus report or another view's pointer is not it.
-        if matches!(frame_label, "INPUT_KEY" | "INPUT_PASTE") {
-            s.note_controller(wire_terminal_id, client_id);
+    state.with_mut(|s| on_attached_input(s, client_id, wire_terminal_id, frame_label, action))
+}
+
+/// [`with_attached_input_destination`] for a caller already holding the lock.
+pub(crate) fn on_attached_input<R>(
+    s: &mut crate::ServerState,
+    client_id: ClientId,
+    wire_terminal_id: &phux_protocol::ids::ResourceId,
+    frame_label: &'static str,
+    action: impl FnOnce(phux_core::ids::ResourceId, &TerminalHandle) -> R,
+) -> Option<R> {
+    // The host checked before dispatch; the input lane may have waited.
+    // Recheck the same authority under the lock held through delivery.
+    let (pane, resource) = attached_input_resource(s, client_id, wire_terminal_id)?;
+    // Typing only: a focus report or another view's pointer is not it.
+    if matches!(frame_label, "INPUT_KEY" | "INPUT_PASTE") {
+        s.note_controller(wire_terminal_id, client_id);
+    }
+    let touched_session = s.attached().get(&client_id).map(|c| c.session);
+    if let Some(session) = touched_session {
+        s.touch_session(session);
+    }
+    // R14: the member that last took human input.
+    if let Some(session) = s.registry().session_of(pane) {
+        let _ = s.registry_mut().set_recent(session, Some(pane));
+    }
+    let handle = match resource.terminal() {
+        Ok(terminal) => terminal,
+        Err(error) => {
+            warn!(?client_id, ?wire_terminal_id, frame_label, %error, "dropping input");
+            // docs/protocol.md#input: no reply frame, so an uncorrelated ERROR.
+            send_wrong_kind_error(s, client_id, error);
+            return None;
         }
-        let touched_session = s.attached().get(&client_id).map(|c| c.session);
-        if let Some(session) = touched_session {
-            s.touch_session(session);
-        }
-        // R14: the member that last took human input.
-        if let Some(session) = s.registry().session_of(pane) {
-            let _ = s.registry_mut().set_recent(session, Some(pane));
-        }
-        let handle = match resource.terminal() {
-            Ok(terminal) => terminal,
-            Err(error) => {
-                warn!(?client_id, ?wire_terminal_id, frame_label, %error, "dropping input");
-                // docs/protocol.md#input: no reply frame, so an uncorrelated ERROR.
-                send_wrong_kind_error(s, client_id, error);
-                return None;
-            }
-        };
-        Some(action(pane, handle))
-    })
+    };
+    Some(action(pane, handle))
 }
 
 pub(crate) fn handle_terminal_input(
