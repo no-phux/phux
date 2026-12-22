@@ -312,6 +312,7 @@ const fn subject(op: &Op) -> (Option<SessionKey>, Option<TabKey>, Option<BlockKe
         | Op::SessionSetLifetime { session, .. }
         | Op::SessionSetProject { session, .. }
         | Op::SessionAccept { session, .. }
+        | Op::SessionAwait { session }
         | Op::SessionArrange { session, .. } => (Some(*session), None, None),
         Op::TabRename { tab, .. } | Op::TabLock { tab, .. } | Op::TabMove { tab, .. } => {
             (None, Some(*tab), None)

@@ -79,6 +79,14 @@ impl Work<'_> {
                 self.session_mut(*session)?.awaiting = false;
                 Ok(())
             }
+            Op::SessionAwait { session } => {
+                if !self.given.line1 {
+                    return Err(Refusal::Invalid("only for clients older than 2.0"));
+                }
+                self.may_edit(Record::Session(*session))?;
+                self.session_mut(*session)?.awaiting = true;
+                Ok(())
+            }
             Op::SessionArrange {
                 session,
                 seen,
