@@ -200,6 +200,20 @@ impl Desk {
         true
     }
 
+    /// The server could not carry out a close it had held: what it says about
+    /// that, with the session listed again.
+    pub(super) fn close_kept(&mut self, message: &str) {
+        let topology = (self.connection.client.as_ref()).and_then(|client| client.topology());
+        if let Some(topology) = topology {
+            self.connection.topology = Some(topology);
+            self.hide_held_sessions();
+        }
+        let mut words = message.chars();
+        let first = words.next().map(char::to_uppercase);
+        let text: String = first.into_iter().flatten().chain(words).collect();
+        self.say(NoticeKind::Error, format!("{text}."));
+    }
+
     /// Say once for each close that it waits: for approval, or for a server
     /// that hasn't answered.
     pub(super) fn tend_endings(&mut self, tx: &mut Tx) -> bool {
