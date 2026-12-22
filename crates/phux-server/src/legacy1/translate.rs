@@ -5,7 +5,7 @@
 
 use phux_core::block::{
     ArrangedTab, CloseTarget, LayoutNode, Model, NewBlock, NewStack, NewTab, Op, PlaceAt, Reach,
-    RunId, Side, StartNow, Tab, TabKey,
+    Side, StartNow, Tab, TabKey,
 };
 use phux_core::{
     CreatePlacement, Created, Delta, LaunchSpec, Op as Old, Reply, Resource, ResourceKey,
@@ -14,7 +14,7 @@ use phux_core::{
 use sha2::{Digest, Sha256};
 
 use super::given::{Asker, GENERATION};
-use super::take::{Layout, Reader, TabKeys, block_key, outcome, share, why};
+use super::take::{Layout, Reader, block_key, outcome, run_id, share, why};
 use super::{Off, Step};
 
 /// The model after `step`, as its own rules have it.
@@ -68,7 +68,7 @@ pub(super) fn translate(model: &Model, step: &Step<'_>) -> Result<Model, Off> {
             mode,
         } => work.ask(Op::StopRun {
             block: block_key(*resource),
-            run: RunId(activation.get()),
+            run: run_id(*activation),
             force: *mode == TerminateMode::Force,
         })?,
         Old::ResourceRelaunch {
@@ -80,7 +80,7 @@ pub(super) fn translate(model: &Model, step: &Step<'_>) -> Result<Model, Off> {
             proc,
         } => work.ask(Op::RunStarted {
             block: block_key(*resource),
-            run: RunId(activation.get()),
+            run: run_id(*activation),
             generation: GENERATION,
             proc: *proc,
         })?,
@@ -90,7 +90,7 @@ pub(super) fn translate(model: &Model, step: &Step<'_>) -> Result<Model, Off> {
             activation,
         } => work.ask(Op::RunLost {
             block: block_key(*resource),
-            run: RunId(activation.get()),
+            run: run_id(*activation),
         })?,
         Old::ResourceLaunchReported {
             resource,
@@ -98,7 +98,7 @@ pub(super) fn translate(model: &Model, step: &Step<'_>) -> Result<Model, Off> {
             launch,
         } => work.ask(Op::RunSaved {
             block: block_key(*resource),
-            run: RunId(activation.get()),
+            run: run_id(*activation),
             digest: Some(digest(launch)),
         })?,
         // 1.x is about to change what these do, in `fix/stop-losing-work`.
@@ -390,6 +390,15 @@ impl Work<'_> {
     fn run_again(&mut self, key: ResourceKey, launch: Option<&LaunchSpec>) -> Result<(), Off> {
         let block = block_key(key);
         let row = self.model.block(block);
+        let last = row.and_then(|row| row.run.as_ref()).map(|run| run.id);
+        let next = self
+            .read
+            .org
+            .resource(&key)
+            .and_then(|old| old.activation.as_ref());
+        if last >= next.map(|next| run_id(next.id)) {
+            return Err(Off::NoRequest);
+        }
         self.ask(Op::RunAgain {
             block,
             expected: row.map_or(phux_core::Revision::ZERO, |row| row.revision),
@@ -408,14 +417,13 @@ impl Work<'_> {
         };
         self.ask(Op::RunEnded {
             block: block_key(key),
-            run: RunId(run.get()),
+            run: run_id(run),
             outcome,
         })
     }
 
     fn layout(&self, session: SessionKey) -> Layout {
-        let mut keys = TabKeys::new(Some(&self.model));
-        self.read.layout(session, &mut keys)
+        self.read.layout(session)
     }
 
     /// Give a session the layout 1.x has.
