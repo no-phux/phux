@@ -113,7 +113,6 @@ impl Counts {
 
 impl fmt::Display for Report {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (was, is) = (self.before, self.after);
         writeln!(f, "Converted from {}.", Shown(&self.from))?;
         // Whole, or nobody can go there.
         let files = self.files.display().to_string();
@@ -122,7 +121,32 @@ impl fmt::Display for Report {
             "Nothing in your 1.x files was changed. They are in {files:?}."
         )?;
         writeln!(f, "Every @number below is the one it has now.\n")?;
-        writeln!(f, "{:18}{:>7}{:>7}", "", "before", "now")?;
+        self.write_table(f, "now")?;
+        if !self.needs_a_look() {
+            writeln!(
+                f,
+                "\nAll that was converted here came over fine. There is nothing you have to do \
+                 about it."
+            )?;
+        }
+        self.write_notes(f)?;
+        writeln!(f, "\nNot converted here, and not checked")?;
+        let mut rest = self.not_here.0.iter();
+        rest.try_for_each(|what| writeln!(f, "- {what}"))
+    }
+}
+
+impl Report {
+    /// Whether a person has to look at something.
+    #[must_use]
+    pub fn needs_a_look(&self) -> bool {
+        self.notes.iter().any(|note| note.part() == Part::Look)
+    }
+
+    /// How many there were and are, the latter under `after`.
+    pub(super) fn write_table(&self, f: &mut fmt::Formatter<'_>, after: &str) -> fmt::Result {
+        let (was, is) = (self.before, self.after);
+        writeln!(f, "{:18}{:>7}{after:>7}", "", "before")?;
         for (what, was, is) in [
             ("sessions", was.sessions, is.sessions),
             ("tabs", was.tabs, is.tabs),
@@ -132,13 +156,11 @@ impl fmt::Display for Report {
         ] {
             writeln!(f, "{what:18}{was:>7}{is:>7}")?;
         }
-        if !self.notes.iter().any(|note| note.part() == Part::Look) {
-            writeln!(
-                f,
-                "\nAll that was converted here came over fine. There is nothing you have to do \
-                 about it."
-            )?;
-        }
+        Ok(())
+    }
+
+    /// Everything that is not simply what it was.
+    pub(super) fn write_notes(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for (part, title) in Part::ALL {
             let mut notes = self.notes.iter().filter(|note| note.part() == part);
             if let Some(first) = notes.next() {
@@ -146,14 +168,9 @@ impl fmt::Display for Report {
                 notes.try_for_each(|note| writeln!(f, "- {note}."))?;
             }
         }
-        self.write_counts(f)?;
-        writeln!(f, "\nNot converted here, and not checked")?;
-        let mut rest = self.not_here.0.iter();
-        rest.try_for_each(|what| writeln!(f, "- {what}"))
+        self.write_counts(f)
     }
-}
 
-impl Report {
     fn write_counts(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let counts = [
             (

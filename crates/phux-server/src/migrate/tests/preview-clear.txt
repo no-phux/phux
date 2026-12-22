@@ -1,0 +1,22 @@
+What moving to phux 2.0 would do with your things. Nothing was moved or changed.
+Your 1.x files are in "/Users/you/.local/state/phux/org". Your server is running and was left alone.
+
+                   before  after
+sessions                3      3
+tabs                    2      2
+blocks here             2      2
+  in no tab             0      0
+on other hosts          0      0
+
+These sessions, tabs and blocks all come over fine, with nothing to do afterwards.
+What has not been checked is listed at the end.
+
+Only a running server knows
+- the numbers of agent conversations, documents and app pictures
+- which number the next pane would get
+- whether you closed something a moment ago that can still be brought back
+- whether a device had locked a size; it would take its size again
+So an @number can come out differently in the real move. That report has the final ones.
+
+Besides these
+- 1 paired device: will move, not checked yet

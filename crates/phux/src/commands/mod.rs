@@ -115,6 +115,8 @@ pub(crate) mod plan_usage;
 pub(crate) mod play;
 pub(crate) mod plugin;
 pub(crate) mod policy;
+#[cfg(feature = "line2")]
+pub(crate) mod preview_upgrade;
 pub(crate) mod process;
 pub(crate) mod program_resume;
 pub(crate) mod project;

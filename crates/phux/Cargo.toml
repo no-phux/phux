@@ -22,6 +22,9 @@ test = false
 [features]
 decision-inbox = ["phux-work/decision-inbox", "phux-lua/decision-inbox", "phux-tui/decision-inbox"]
 
+# The unfinished 2.0: `phux preview-upgrade`. No release turns it on yet.
+line2 = ["phux-server/line2"]
+
 [dependencies]
 # Offline fleet attestations use dedicated keys, never terminal credentials.
 ed25519-dalek = "3"
