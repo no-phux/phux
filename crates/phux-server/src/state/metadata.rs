@@ -101,7 +101,8 @@ impl ServerInterceptedKey {
 
 impl MetadataStore {
     /// The Group- and Global-scope entries a graceful upgrade carries.
-    /// Terminal-scope values are left for their writers to republish.
+    /// Terminal-scope values are left for their writers to republish, but for
+    /// the few that have none ([`super::ServerState::carried_pane_metadata`]).
     pub(crate) fn upgrade_entries(&self) -> impl Iterator<Item = (Option<GroupId>, &str, &[u8])> {
         let group = self.group.iter().flat_map(|(gid, values)| {
             values
