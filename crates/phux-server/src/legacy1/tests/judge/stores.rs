@@ -79,9 +79,7 @@ fn every_frozen_handoff_is_what_it_means() -> Result<(), String> {
     Ok(())
 }
 
-/// The samples come with `test/freeze-1x-formats`.
 #[test]
-#[ignore = "until the frozen organization stores are on this branch"]
 fn every_frozen_store_is_what_it_means() -> Result<(), String> {
     for file in fixtures("frozen/org-store")? {
         let sql = std::fs::read_to_string(&file).map_err(|why| why.to_string())?;
