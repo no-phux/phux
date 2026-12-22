@@ -97,12 +97,6 @@ fn each_mistake_is_located_classified_and_explained() {
             &[&floor],
         ),
         (
-            "[builtin-plugins]\ncontinum = true\n",
-            "builtin-plugins.continum",
-            Fault::UnknownName,
-            &["no built-in plugin called `continum` (did you mean `continuum`?)"],
-        ),
-        (
             "[keybindings.prefix-table]\nq = \"kill-pain\"\n",
             "keybindings.prefix-table.q",
             Fault::UnknownName,
@@ -382,6 +376,18 @@ fn a_garbage_share_value_is_an_error() {
     let report = run("share = 1\n");
     assert!(!report.is_ok(), "{report:?}");
     assert_eq!(report.findings[0].severity, Severity::Error, "{report:?}");
+}
+
+/// As for a lab: the name may be a newer phux's plugin.
+#[test]
+fn a_built_in_plugin_this_phux_lacks_only_warns() {
+    let report = run("[builtin-plugins]\ncontinum = true\n");
+    assert!(report.is_ok(), "{report:?}");
+    assert_eq!(paths(&report), vec!["builtin-plugins.continum"]);
+    let finding = &report.findings[0];
+    assert_eq!(finding.severity, Severity::Warning);
+    let hint = "no built-in plugin called `continum` (did you mean `continuum`?)";
+    assert!(finding.message.contains(hint), "{}", finding.message);
 }
 
 /// A newer phux may have labs this one lacks. Going back to this one runs its

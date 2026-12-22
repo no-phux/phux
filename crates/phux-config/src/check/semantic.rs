@@ -214,22 +214,26 @@ fn labs_findings(
         .map(|lab| lab.id)
         .collect();
     for id in labs.unknown() {
-        let path = format!("labs.{id}");
-        let source = attribute(&path, provenance);
         let message = format!(
             "no lab is called `{id}`{}; it does nothing (phux config labs lists them)",
             suggest(id, &ids)
         );
-        findings.push(Finding {
-            fault: Fault::UnknownName,
-            ..Finding::warning(path, message, source)
-        });
+        findings.push(unknown_switch(format!("labs.{id}"), message, provenance));
+    }
+}
+
+/// A switch for something this phux does not have. It may be a newer one's.
+fn unknown_switch(path: String, message: String, provenance: &ConfigProvenance) -> Finding {
+    let source = attribute(&path, provenance);
+    Finding {
+        fault: Fault::UnknownName,
+        ..Finding::warning(path, message, source)
     }
 }
 
 /// A `[builtin-plugins]` name phux does not ship loads nothing: a typo, or
-/// a plugin that was retired. It still loads, so an old file keeps
-/// working; the check names it.
+/// a plugin that was retired or is newer than this phux. Only a warning, as
+/// for a lab.
 fn builtin_plugin_findings(
     config: &Config,
     provenance: &ConfigProvenance,
@@ -237,18 +241,13 @@ fn builtin_plugin_findings(
 ) {
     let names = crate::plugin::builtin::BUILTIN_PLUGINS;
     for name in crate::plugin::builtin::unknown(config) {
-        push_semantic(
-            findings,
-            provenance,
-            format!("builtin-plugins.{name}"),
-            Fault::UnknownName,
-            format!(
-                "phux ships no built-in plugin called `{name}`{}; it does nothing \
-                 (built-ins: {})",
-                suggest(name, names),
-                names.join(", ")
-            ),
+        let message = format!(
+            "phux ships no built-in plugin called `{name}`{}; it does nothing (built-ins: {})",
+            suggest(name, names),
+            names.join(", ")
         );
+        let path = format!("builtin-plugins.{name}");
+        findings.push(unknown_switch(path, message, provenance));
     }
 }
 
