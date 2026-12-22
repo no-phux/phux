@@ -10387,7 +10387,9 @@ Remove a worktree, killing the session bound to it first
 
 The session is killed before git runs, because a shell sitting in the directory
 holds it open. A session of the same name made elsewhere is left running.
-Refuses the worktree you are standing in, and one with several sessions.
+Refuses the worktree you are standing in, and one with several sessions. Without
+`--force`, also refuses to end a session that has another name, or to leave one
+that may be the worktree's own.
 
 Usage: phux worktree remove [FLAGS] <TARGET>
 
@@ -10395,8 +10397,8 @@ Arguments:
   <TARGET>  Worktree path, branch, or derived session name.
 
 Flags:
-      --force          Pass --force to git, removing a worktree with local
-                       changes.
+      --force          Remove it despite local changes, or an unexpected
+                       session.
       --repo <PATH>    Path inside the repository the worktree belongs to.
                        (default: .)
       --json           Print JSON instead of text (`phux help json`).

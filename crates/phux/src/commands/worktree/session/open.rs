@@ -6,11 +6,10 @@ use std::time::Duration;
 
 use phux_client::attach::connection::Connection;
 use phux_client::org::{self, OrgError};
-use phux_client::session::recorded_checkout;
 use phux_protocol::wire::frame::{Committed, ExecState, LaunchSpec, SessionLifetime};
 
 use crate::commands::server_target::ServerTarget;
-use crate::commands::worktree::binding::{bindings, live_sessions, made_in};
+use crate::commands::worktree::binding::{bindings, live_sessions, made_in, may_be_from};
 use crate::commands::worktree::{Refusal, binding_json, report, resolve_target, session_name_for};
 use crate::commands::{attach, cli_runtime, ensure_socket_path_fits, new};
 
@@ -131,8 +130,8 @@ fn session_to_open(socket: &Path, path: &Path, derived: String) -> Result<String
         return Ok(name.to_owned());
     }
     match binding.namesake {
-        // A session with no record may still be this worktree's own.
-        Some(other) if recorded_checkout(&other.attrs).is_some() => Err(Refusal::workspace(
+        // One that doesn't say where it was made may be this worktree's own.
+        Some(other) if !may_be_from(other, path) => Err(Refusal::workspace(
             format!("session '{derived}' {}", made_in(other)),
             "rename that session with `phux rename`, then retry",
         )),

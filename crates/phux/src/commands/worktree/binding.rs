@@ -4,9 +4,11 @@
 
 use std::path::Path;
 
+use phux_client::project_identity;
 use phux_client::selector;
 use phux_client::session::{recorded_checkout, sessions_at_checkout};
 use phux_config::socket::default_socket_path;
+use phux_core::project_identity::attr;
 use phux_protocol::wire::info::SessionInfo;
 
 use crate::commands::{cli_runtime, server_target::ServerTarget};
@@ -43,6 +45,20 @@ pub(super) fn bindings<'a>(sessions: &'a [SessionInfo], path: &Path) -> Binding<
     Binding { here, namesake }
 }
 
+/// Whether `session` may have been made in the worktree at `path` though it
+/// does not say so: it recorded no checkout, or one that has since moved away
+/// from a checkout of the same repository.
+pub(super) fn may_be_from(session: &SessionInfo, path: &Path) -> bool {
+    let Some(recorded) = recorded_checkout(&session.attrs) else {
+        return true;
+    };
+    let host = crate::commands::ls::local_hostname();
+    let project = || project_identity::discover(path, &host, None).map(|project| project.id);
+    let recorded_project = session.attrs.iter().find(|(name, _)| name == attr::ID);
+    !Path::new(recorded).exists()
+        && recorded_project.is_some_and(|(_, id)| project().as_ref() == Some(id))
+}
+
 /// Where a session that is not this worktree's was made, in words.
 pub(super) fn made_in(session: &SessionInfo) -> String {
     recorded_checkout(&session.attrs).map_or_else(
@@ -51,25 +67,42 @@ pub(super) fn made_in(session: &SessionInfo) -> String {
     )
 }
 
-/// End the session made in this worktree and wait until it is gone; returns
-/// its name, or `None` when there was none. Runs before git, which refuses to
-/// remove a worktree a shell still holds open. Several leave it unclear what
-/// the caller means to end, so none is.
+/// What a removal did about the worktree's sessions.
+#[derive(Debug, Default)]
+pub(super) struct Ended {
+    /// The session it ended.
+    pub(super) session: Option<String>,
+    /// A session with the worktree's name that it left alone.
+    pub(super) left_running: Option<String>,
+}
+
+/// End the session made in this worktree and wait until it is gone. Runs
+/// before git, which refuses to remove a worktree a shell still holds open.
+/// Refuses, unless `force`, where the caller may not expect what happens: the
+/// session has another name, or one that would be left running may be the
+/// worktree's own. Several leave it unclear what to end, so none is.
 pub(super) fn end_bound_session(
     path: &Path,
     socket: Option<&Path>,
+    force: bool,
     json: bool,
-) -> Result<Option<String>, Refusal> {
+) -> Result<Ended, Refusal> {
     let sessions = live_sessions(socket).unwrap_or_default();
     let binding = bindings(&sessions, path);
     let name = match binding.here.as_slice() {
-        [] => {
-            if let Some(other) = binding.namesake.filter(|_| !json) {
-                outln!("left session {} running: it {}", other.name, made_in(other));
-            }
-            return Ok(None);
+        [] => None,
+        [only] if force || only.name == session_name_for(path) => Some(only.name.as_str()),
+        [only] => {
+            return Err(Refusal::workspace(
+                format!(
+                    "this would end session '{}', which was made in {}; worktree left in place",
+                    only.name,
+                    path.display()
+                ),
+                "end it with `phux kill` and retry, or pass --force, which also discards \
+                 uncommitted changes",
+            ));
         }
-        [only] => only.name.as_str(),
         several => {
             let names: Vec<_> = several.iter().map(|s| s.name.as_str()).collect();
             return Err(Refusal::workspace(
@@ -82,6 +115,31 @@ pub(super) fn end_bound_session(
                 "end the ones you no longer need with `phux kill`, then retry",
             ));
         }
+    };
+
+    if let Some(other) = binding.namesake {
+        if !force && may_be_from(other, path) {
+            return Err(Refusal::workspace(
+                format!(
+                    "session '{}' may be running in {}: it {}; worktree left in place",
+                    other.name,
+                    path.display(),
+                    made_in(other)
+                ),
+                "end or rename that session and retry, or pass --force, which leaves it running \
+                 and discards uncommitted changes",
+            ));
+        }
+        if !json {
+            outln!("left session {} running: it {}", other.name, made_in(other));
+        }
+    }
+    let left_running = binding.namesake.map(|other| other.name.clone());
+    let Some(name) = name else {
+        return Ok(Ended {
+            session: None,
+            left_running,
+        });
     };
 
     // `phux worktree rm` names this worktree, and removing it means ending
@@ -111,7 +169,10 @@ pub(super) fn end_bound_session(
     if !json {
         outln!("killed session {name}");
     }
-    Ok(Some(name.to_owned()))
+    Ok(Ended {
+        session: Some(name.to_owned()),
+        left_running,
+    })
 }
 
 /// Close the session named `name` through the same plan as `phux kill`, saying
