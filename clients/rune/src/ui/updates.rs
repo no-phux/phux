@@ -50,6 +50,7 @@ fn headline(updater: &Updater, in_place: bool) -> String {
         (Work::Server, ..) => "Updating phux and handing the server off…".to_owned(),
         (Work::Checking, ..) if !in_place => "Checking…".to_owned(),
         (_, Some(Action::UpdateServer { .. }), _) => "A phux update is ready".to_owned(),
+        (_, None, _) if updater.only_waits() => "A phux update waits for a newer app".to_owned(),
         // Never "up to date" over an error: the lines below say what failed.
         (_, None, _) if updater.message.is_some() => "Couldn't check for updates".to_owned(),
         (_, _, Some(version)) if updater.staged.is_some() => {
@@ -374,6 +375,28 @@ mod tests {
             rune::prefs::Prefs::memory(),
         );
         assert!(detail(&desk.updater, Some("mini")).is_empty());
+    }
+
+    /// A held server update is no failed check, and not "up to date" either.
+    #[test]
+    fn a_held_server_update_has_its_own_heading() {
+        let mut desk = Desk::with_preferences(
+            &Resolved::offline("held update"),
+            None,
+            rune::prefs::Prefs::memory(),
+        );
+        desk.updater.hold_for_test("99.0");
+        let held = "A phux update waits for a newer app";
+        assert_eq!(headline(&desk.updater, false), held);
+        // Asked for by hand, the same words come back as the answer, once.
+        desk.updater.upgrade_server();
+        assert_eq!(headline(&desk.updater, false), held);
+        let said = detail(&desk.updater, None);
+        let waits = said.iter().filter(|line| line.contains("newer app"));
+        assert_eq!(waits.count(), 1, "{said:?}");
+        // A check that failed still says so.
+        desk.updater.message = Some("phux: offline".into());
+        assert_eq!(headline(&desk.updater, false), "Couldn't check for updates");
     }
 
     /// Every pressable is focusable, the card's action included;

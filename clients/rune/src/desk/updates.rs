@@ -257,7 +257,16 @@ impl Updater {
 
     /// The server has an update this app may start.
     pub fn phux_due(&self) -> bool {
-        self.phux_ready() && !self.locks_out(&self.next_app(), !self.pending_handoff)
+        self.phux_ready()
+            && [updates::own_protocol(), self.next_app()]
+                .iter()
+                .any(|app| !self.locks_out(app, !self.pending_handoff))
+    }
+
+    /// The server's update suits the app that is running and not the newer one
+    /// on offer. It goes first and by itself: the newer app may need it.
+    fn phux_goes_alone(&self) -> bool {
+        self.phux_due() && self.locks_out(&self.next_app(), !self.pending_handoff)
     }
 
     fn phux_ready(&self) -> bool {
@@ -285,11 +294,19 @@ impl Updater {
         leads.is_some_and(|leads| !updates::same_protocol_line(leads, app))
     }
 
-    /// Why the server's update is held back, when it is: this app could not
-    /// open what it leads to.
+    /// Why the server's update is held back, when it is: neither this app nor
+    /// the one on offer could open what it leads to.
     pub fn server_waits(&self) -> Option<String> {
-        let held = self.phux_ready() && self.locks_out(&self.next_app(), !self.pending_handoff);
+        let held = self.phux_ready() && !self.phux_due();
         held.then(|| self.waits_text())
+    }
+
+    /// Whether a held update is all there is to say: nothing failed.
+    pub fn only_waits(&self) -> bool {
+        self.message.as_ref().map_or_else(
+            || self.server_waits().is_some(),
+            |message| *message == self.waits_text(),
+        )
     }
 
     fn waits_text(&self) -> String {
@@ -304,6 +321,11 @@ impl Updater {
     pub fn action(&self) -> Option<Action> {
         if self.busy() {
             return None;
+        }
+        if self.phux_goes_alone() {
+            return Some(Action::UpdateServer {
+                retry: self.pending_handoff,
+            });
         }
         match (self.staged.is_some(), self.app_due(), self.phux_due()) {
             (true, _, true) => Some(Action::RestartAndUpdateServer),
@@ -321,6 +343,9 @@ impl Updater {
     /// `(the server now, incoming)` when the new app speaks another protocol
     /// major and this update won't move the server there.
     pub fn protocol_warning(&self) -> Option<(String, String)> {
+        if self.phux_goes_alone() {
+            return None;
+        }
         let incoming = self.release.as_ref().filter(|_| self.app_due())?;
         let cli = self.cli.as_ref();
         let now = cli
@@ -349,7 +374,12 @@ impl Updater {
     }
 
     fn update_server(&mut self, restart_after: bool) {
-        let app = self.next_app();
+        // Without a restart the app that is running has to open what results.
+        let app = if restart_after {
+            self.next_app()
+        } else {
+            updates::own_protocol()
+        };
         self.hand_off(self.managed(), !self.pending_handoff, restart_after, app);
     }
 
