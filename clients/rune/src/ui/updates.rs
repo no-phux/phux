@@ -86,7 +86,13 @@ fn detail(updater: &Updater, remote: Option<&str>) -> Vec<String> {
             "This changes the protocol from {now} to {incoming}; the server needs updating too."
         ));
     }
-    lines.extend(updater.message.clone());
+    let waits = updater.server_waits();
+    let said = updater
+        .message
+        .clone()
+        .filter(|said| Some(said) != waits.as_ref());
+    lines.extend(waits);
+    lines.extend(said);
     lines
 }
 
