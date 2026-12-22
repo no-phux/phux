@@ -25,6 +25,12 @@ priv enum Step {
     /// Synchronized output started or stopped.
     Hold(bool),
     Reset,
+    /// Another screen shows.
+    Screen,
+    /// The screen that shows, or else the alternate one, was wiped, images and all.
+    Wiped { alternate: bool },
+    /// A Kitty image waits for the host to decode it.
+    Decode,
     /// Bytes for the engine in place of the sequence.
     Instead(std.bytes.Bytes),
     /// `CSI 0 SP q`: back to the host's cursor.
@@ -33,7 +39,7 @@ priv enum Step {
     StatusQuery(str),
 }
 
-pub fn write(t: Any, data: [u8]) needs { std.Unsafe, Heap, Call } {
+pub fn write(t: Any, data: [u8]) needs { std.Unsafe, Heap, Call, std.os.Libc, Media } {
     let .Some(term) = take(t) else { return }
     // libghostty answers a settings query that is cancelled as one it does not know.
     let cancelled = data.len() > 0 && (data[0] == 0x18u8 || data[0] == 0x1Au8)
@@ -50,7 +56,7 @@ pub fn write(t: Any, data: [u8]) needs { std.Unsafe, Heap, Call } {
     run(t, joined.view_of())
 }
 
-priv fn run(t: Any, data: [u8]) needs { std.Unsafe, Heap, Call } {
+priv fn run(t: Any, data: [u8]) needs { std.Unsafe, Heap, Call, std.os.Libc, Media } {
     let at: u64 = 0
     while at < data.len() {
         let .Some(term) = take(t) else { return }
@@ -58,6 +64,7 @@ priv fn run(t: Any, data: [u8]) needs { std.Unsafe, Heap, Call } {
         let events: Vec<vt.Event> = []
         term.vt.drain_events(mut events)
         give(t, move term)
+        if step is .Decode { decode_images(t, mut events) }
         deliver(t, move events)
         perform(t, data, move step)
         at = next
@@ -65,7 +72,8 @@ priv fn run(t: Any, data: [u8]) needs { std.Unsafe, Heap, Call } {
 }
 
 /// Feeds from `from` through the next sequence the host cares about.
-priv fn advance(mut term: Term, data: [u8], from: u64) -> (u64, Step) {
+priv fn advance(mut term: Term, data: [u8], from: u64) -> (u64, Step) needs { std.Unsafe, Heap, std.os.Libc, Media } {
+    if in_graphics(term) { return advance_graphics(mut term, data, from) }
     let n = data.len()
     let at = from
     let limit = std.num.min(n, from + MAX_FEED)
@@ -77,6 +85,7 @@ priv fn advance(mut term: Term, data: [u8], from: u64) -> (u64, Step) {
             hold(mut term, data[esc..n])
             return (n, .Plain)
         }
+        if data[esc + 1] == '_' { feed(mut term, data[from..end]); return (end, .Plain) }
         let (step, swallow) = classify(mut term, data, esc, end)
         if !(step is .Plain) || swallow {
             feed(mut term, data[from..if swallow { esc } else { end }])
@@ -85,8 +94,10 @@ priv fn advance(mut term: Term, data: [u8], from: u64) -> (u64, Step) {
                 term.vt.modes.left_right_margin = false
                 feed(mut term, bytes.view_of())
                 term.vt.modes.left_right_margin = margins
+                if bytes.len() > 3 && bytes.view_of()[bytes.len() - 1] == 'J' && is_whole(bytes.view_of()[2..bytes.len() - 1]) { wipe_images(mut term, term.vt.is_alt_screen()) }
             }
             if step is .Reset { after_reset(mut term) }
+            if step is .Wiped { alternate } { wipe_images(mut term, alternate || term.vt.is_alt_screen()) }
             if step is .Osc { from: body, to } { note_command(mut term, data[body..to]) }
             if step is .DefaultCursor { apply_default_cursor(mut term) }
             return (end, move step)
@@ -99,11 +110,33 @@ priv fn advance(mut term: Term, data: [u8], from: u64) -> (u64, Step) {
     (at, .Plain)
 }
 
+/// Feeds an application string up to its terminator, then the terminator on its own.
+priv fn advance_graphics(mut term: Term, data: [u8], from: u64) -> (u64, Step) needs { std.Unsafe, Heap, std.os.Libc, Media } {
+    let n = data.len()
+    let esc = std.bytes.find_byte(data, from, n, 0x1Bu8)
+    if esc > from {
+        mute_graphics(mut term, data[from])
+        feed(mut term, data[from..esc])
+        return (esc, .Plain)
+    }
+    if esc + 1 == n { hold(mut term, data[esc..n]); return (n, .Plain) }
+    if data[esc + 1] != '\\' { feed(mut term, data[esc..esc + 2]); return (esc + 2, .Plain) }
+    let waits = finish_graphics(mut term)
+    catch_up(mut term, data[esc..esc + 2])
+    (esc + 2, if waits { .Decode } else { .Plain })
+}
+
 priv fn feed(mut term: Term, data: [u8]) {
     if data.len() == 0 { return }
     if term.vt.modes.grapheme_cluster { term.vt.feed(data) } else { feed_flags(mut term.vt, data) }
+    catch_up(mut term, data)
+}
+
+/// Brings the engine and its continuation up to date after it was fed `data`.
+priv fn catch_up(mut term: Term, data: [u8]) {
     settle_scroll(mut term.vt.primary)
     settle_scroll(mut term.vt.alt)
+    follow_screen(mut term)
     if term.vt.is_alt_screen() { term.alt_used = true }
     if term.continuation_max > 0 { track_tail(mut term, data) }
 }
@@ -289,13 +322,18 @@ priv fn classify_erase(term: Term, params: [u8], final_b: u8) -> (Step, bool) {
     let selective = params.len() > 0 && params[0] == '?'
     let kind = params[if selective { 1 } else { 0 }..params.len()]
     if kind.len() > 0 && final_b == 'K' && (number(kind) ?? 0) > 2 { return (.Plain, true) }
-    if !selective && !term.vt.modes.left_right_margin { return (.Plain, false) }
+    if !selective && !term.vt.modes.left_right_margin {
+        return (if final_b == 'J' && is_whole(kind) { .Wiped { alternate: false } } else { .Plain }, false)
+    }
     let out = std.bytes.Bytes.new()
     out.push_bytes(std.bytes.of_str("\x1b["))
     out.push_bytes(kind)
     out.push_byte(final_b)
     (.Instead(move out), true)
 }
+
+/// Erases the whole screen, not a part of it or the history.
+priv fn is_whole(kind: [u8]) -> bool { let n = number(kind) ?? 0; n == 2 || n == 22 }
 
 priv fn classify_window(params: [u8]) -> (Step, bool) {
     let .Some(v) = number(params) else { return (.Plain, false) }
@@ -327,6 +365,9 @@ priv fn note_modes(mut term: Term, params: [u8], on: bool) -> (Step, bool) {
         let stop = std.bytes.find_byte(params, at, params.len(), 0x3Bu8)
         if number(params[at..stop]) is .Some(mode) {
             if private && mode == 2026 && on != term.vt.modes.sync_output { step = .Hold(on) }
+            if private && (mode == 47 || mode == 1047 || mode == 1049) && (step is .Plain) {
+                step = if mode == (if on { 1049 } else { 1047 }) { .Wiped { alternate: true } } else { .Screen }
+            }
             if mode < 32768 {
                 let word = mode.to_u16() | (if private { 0 } else { ANSI_MODE })
                 if is_extra_mode(word) || is_screen_mode(word) { set_extra_mode(mut term, word, on) }
@@ -361,7 +402,7 @@ pub fn notify(t: Any, option: u64) needs { std.Unsafe, Call } {
 
 priv fn perform(t: Any, data: [u8], move step: Step) needs { std.Unsafe, Heap, Call } {
     match move step {
-        .Plain | .DefaultCursor | .Instead(_) => {},
+        .Plain | .DefaultCursor | .Instead(_) | .Screen | .Wiped { .. } | .Decode => {},
         .StatusQuery(end) => if hook(t, OPT_PROGRAM_STATUS) != 0 {
             reply(t, std.bytes.of_str("\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth${end}"))
         },

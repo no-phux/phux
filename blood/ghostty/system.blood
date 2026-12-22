@@ -1,12 +1,5 @@
-/// Process-wide options and the functions that need no terminal.
+/// Functions that need no terminal.
 namespace gvt
-
-/// Blood decodes PNG itself, draws no secure random numbers here and writes no log, so the
-/// callbacks are accepted and never called.
-@export("ghostty_sys_set")
-pub fn sys_set(option: i32, value: Any) -> i32 {
-    if option == 0 { INVALID } else if option < 0 || option > 4 { UNSUPPORTED } else { OK }
-}
 
 /// Columns one codepoint takes when it is printed on its own.
 @export("ghostty_unicode_codepoint_width")

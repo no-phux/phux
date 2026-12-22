@@ -16,6 +16,9 @@ pub const UNSUPPORTED: i32 = -8
 extern service Heap {
     fn malloc(n: std.ffi.CSize) -> Option<std.ffi.MutPtr<u8>> = "malloc";
     fn free(p: std.ffi.MutPtr<u8>) = "free";
+    fn copy(to: Any, from: Any, len: std.ffi.CSize) -> Any = "memcpy";
+    /// Where `data` lies. `memset` returns its first argument, and with `none` = 0 writes nothing.
+    fn address(data: [u8], none: std.ffi.CSize) -> Any = "memset";
 }
 pub fn c_malloc(n: u64) -> Any needs { std.Unsafe, Heap } {
     if Heap.malloc(size(n)) is .Some(p) { address(p.raw()) } else { null() }
@@ -31,6 +34,7 @@ extern service Call {
     @indirect fn hold(fp: u64, terminal: Any, user: Any, held: bool);
     @indirect fn write(fp: u64, user: Any, data: [u8]) -> bool;
     @indirect fn read(fp: u64, user: Any, data: Any, cap: std.ffi.CSize, got: Any) -> bool;
+    @indirect fn decode(fp: u64, user: Any, allocator: Any, data: [u8], out: Any) -> bool;
     @indirect fn alloc(fp: u64, ctx: Any, len: std.ffi.CSize, align: u8, ret: std.ffi.CSize) -> Any;
     @indirect fn release(fp: u64, ctx: Any, memory: Any, len: std.ffi.CSize, align: u8, ret: std.ffi.CSize);
 }

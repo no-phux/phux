@@ -91,10 +91,3 @@ priv fn cell_utf8(raw: u64, e: Extra, out: Any) -> i32 needs { std.Unsafe } {
     copy_out(b.ptr, text.view_of())
     OK
 }
-
-/// Image placements reach the render state in `images.blood`; until then the walk is empty.
-priv fn image_iterator_reset(state: Any, out: Any) -> i32 needs { std.Unsafe } {
-    let walk = load<Any>(out)
-    if walk.is_null() { return INVALID }
-    store<RowWalk>(walk, RowWalk { frame: state, y: -1 })
-}

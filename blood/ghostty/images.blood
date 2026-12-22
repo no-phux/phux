@@ -1,0 +1,277 @@
+/// `ghostty_kitty_graphics_*`: stored images and placements, over Blood's `KittyGraphicsStore`.
+///
+/// A graphics handle is the terminal's own pointer. An image handle is a small C record the
+/// terminal keeps per image and refreshes on every lookup, so it outlives the iterator it came
+/// from; its pixels point into the store and stay put until the terminal is written to.
+/// A placement iterator owns a copy of the active screen's placements.
+namespace gvt
+
+@repr(C) @derive(Copy)
+pub struct ImageInfo {
+    pub id: u32, pub number: u32, pub width: u32, pub height: u32, pub format: i32, pub reserved: u32,
+    pub generation: u64, pub data: Any, pub len: u64,
+}
+
+/// The C record handed out for image `id`.
+@derive(Copy)
+pub struct ImageHandle { pub id: u32, pub at: Any }
+
+pub const VIRTUAL: i32 = 0
+pub const RELATIVE: i32 = 1
+pub const FIXED: i32 = 2
+
+/// One placement with its raw request and, when its chain of parents ends at a fixed one, the
+/// cell it starts in. `row` counts from the first row the screen ever had.
+@repr(C) @derive(Copy)
+pub struct Placed {
+    pub image_id: u32, pub placement_id: u32, pub x_off: u32, pub y_off: u32,
+    pub src_x: u32, pub src_y: u32, pub src_w: u32, pub src_h: u32,
+    pub cols: u32, pub rows: u32, pub z: i32, pub kind: i32,
+    pub external: bool, pub preferred: bool, pub rooted: bool, pub alternate: bool,
+    pub row: i64, pub col: i64,
+}
+
+@repr(C) @derive(Copy)
+priv struct PlacementWalk { items: Any, count: u64, at: i64, mask: u32, reserved: u32 }
+
+@repr(C) @derive(Copy)
+priv struct ImageWalk { items: Any, count: u64, at: i64 }
+
+/// A cell's size in pixels; zero while the host has not told.
+@derive(Copy)
+pub struct CellPixels { pub w: u32, pub h: u32 }
+
+priv const PARENT_LIMIT: u64 = 8
+priv const ALL_LAYERS: u32 = 7
+
+pub fn cell_pixels(term: Term) -> CellPixels { CellPixels { w: term.cell_w, h: term.cell_h } }
+
+// ---- Images ----
+
+/// Blood numbers changes per store; the terminal's number and the screen keep stores apart.
+pub fn unique_generation(term: Term, count: u64) -> u64 {
+    let store = term.vt.instance_id() * 2 + (if term.images_alternate { 1 } else { 0 })
+    (store << 40) | (count & 0xFF_FFFF_FFFF)
+}
+
+pub fn image_generation(term: Term, image: vt.KittyImage) -> u64 {
+    let shown = image.current_frame.to_u64()
+    let own = if shown >= 2 && shown - 2 < image.frames.len() { image.frames[shown - 2].data_gen } else { image.root_gen }
+    unique_generation(term, own)
+}
+
+priv fn image_info(term: Term, image: vt.KittyImage) -> ImageInfo needs { std.Unsafe, Heap } {
+    let shown = image.current_frame.to_u64()
+    let framed = shown >= 2 && shown - 2 < image.frames.len()
+    let (format, data, len) = if framed { pixels_of(image.frames[shown - 2].data) } else { pixels_of(image.root) }
+    ImageInfo {
+        id: image.id, number: image.number, width: image.width, height: image.height, format, reserved: 0,
+        generation: image_generation(term, image), data, len,
+    }
+}
+
+/// The C format, address and length of stored pixels.
+priv fn pixels_of(data: vt.KittyImageData) -> (i32, Any, u64) needs { std.Unsafe, Heap } {
+    match data {
+        .Rgb(bytes) => (0, Heap.address(bytes.view_of(), size(0)), bytes.len()),
+        .Rgba(bytes) => (1, Heap.address(bytes.view_of(), size(0)), bytes.len()),
+        .Png { .. } => (1, null(), 0),
+    }
+}
+
+/// The handle for the image at `index`, refreshed. Null when memory ran out.
+priv fn image_handle(mut term: Term, index: u64) -> Any needs { std.Unsafe, Heap } {
+    let info = image_info(term, term.vt.sink.kitty.images[index])
+    let at = null()
+    for h in term.image_handles { if h.id == info.id { at = h.at } }
+    if at.is_null() {
+        at = c_malloc(std.mem.size_of<ImageInfo>())
+        if at.is_null() { return at }
+        term.image_handles.push(ImageHandle { id: info.id, at })
+    }
+    let _ = store<ImageInfo>(at, info)
+    at
+}
+
+/// Frees the handles of images that are gone. A handle is only good until the next write, so the
+/// caller cannot still be holding one of these.
+priv fn prune_image_handles(mut term: Term) needs { std.Unsafe, Heap } {
+    let kept: Vec<ImageHandle> = []
+    for h in term.image_handles {
+        if term.vt.sink.kitty.get_image(h.id) is .Some(_) { kept.push(h) } else { c_release(h.at) }
+    }
+    term.image_handles = move kept
+}
+
+pub fn free_image_handles(mut term: Term) needs { std.Unsafe, Heap } {
+    for h in term.image_handles { c_release(h.at) }
+    term.image_handles.clear()
+}
+
+@export("ghostty_kitty_graphics_image")
+pub fn kitty_image(graphics: Any, id: u32) -> Any {
+    provide { std.Unsafe } { provide { Heap } {
+        let .Some(term) = take(graphics) else { return null() }
+        defer { give(graphics, move term) }
+        prune_image_handles(mut term)
+        let .Some(index) = term.vt.sink.kitty.get_image(id) else { return null() }
+        image_handle(mut term, index)
+    } }
+}
+
+@export("ghostty_kitty_graphics_image_get")
+pub fn kitty_image_get(image: Any, data: i32, out: Any) -> i32 {
+    provide { std.Unsafe } { kitty_image_data(image, data, out) }
+}
+
+priv fn kitty_image_data(image: Any, data: i32, out: Any) -> i32 needs { std.Unsafe } {
+    if data < 0 || data > 9 { return UNSUPPORTED }
+    if data == 0 || image.is_null() || out.is_null() { return INVALID }
+    let i = load<ImageInfo>(image)
+    match data {
+        1 => store<u32>(out, i.id),
+        2 => store<u32>(out, i.number),
+        3 => store<u32>(out, i.width),
+        4 => store<u32>(out, i.height),
+        5 => store<i32>(out, i.format),
+        6 => store<i32>(out, 0),
+        7 => {
+            if i.data.is_null() { return NO_VALUE }
+            let _ = store<Any>(out, i.data)
+            store<Word>(out.at(std.mem.size_of<Any>()), word(i.len))
+        },
+        8 => store<Word>(out, word(i.len)),
+        _ => store<u64>(out, i.generation),
+    }
+}
+
+/// Runs `one` for each key until it fails; writes how many succeeded.
+@inline
+pub fn each_key(count: std.ffi.CSize, keys: Any, values: Any, written: Any, one: |i32, Any| -> i32) -> i32 needs { std.Unsafe } {
+    if keys.is_null() || values.is_null() { return INVALID }
+    let done: u64 = 0
+    let result = OK
+    while done < count.to_u64() && result == OK {
+        result = one(load<i32>(keys.at(done * 4)), load<Any>(values.at(done * std.mem.size_of<Any>())))
+        if result == OK { done += 1 }
+    }
+    if !written.is_null() { let _ = store<Word>(written, word(done)) }
+    result
+}
+
+@export("ghostty_kitty_graphics_image_get_multi")
+pub fn kitty_image_get_multi(image: Any, count: std.ffi.CSize, keys: Any, values: Any, written: Any) -> i32 {
+    provide { std.Unsafe } { each_key(count, keys, values, written, { k, out => kitty_image_data(image, k, out) }) }
+}
+
+@export("ghostty_kitty_graphics_image_iterator_new")
+pub fn kitty_image_iterator_new(allocator: Any, out: Any) -> i32 {
+    provide { std.Unsafe } { provide { Heap, Call } {
+        handle_new<ImageWalk>(allocator, out, ImageWalk { items: null(), count: 0, at: -1 })
+    } }
+}
+
+@export("ghostty_kitty_graphics_image_iterator_free")
+pub fn kitty_image_iterator_free(walk: Any) {
+    provide { std.Unsafe } { provide { Heap, Call } {
+        if walk.is_null() { return }
+        c_release(load<ImageWalk>(walk).items)
+        handle_free(walk)
+    } }
+}
+
+@export("ghostty_kitty_graphics_image_iterator_next")
+pub fn kitty_image_iterator_next(walk: Any) -> bool {
+    provide { std.Unsafe } {
+        if walk.is_null() { return false }
+        let w = load<ImageWalk>(walk)
+        let more = w.at + 1 < w.count.to_i64()
+        let _ = store<ImageWalk>(walk, ImageWalk { at: if more { w.at + 1 } else { w.count.to_i64() }, ..w })
+        more
+    }
+}
+
+@export("ghostty_kitty_graphics_image_iterator_get_image")
+pub fn kitty_image_iterator_get_image(walk: Any) -> Any {
+    provide { std.Unsafe } {
+        if walk.is_null() { return null() }
+        let w = load<ImageWalk>(walk)
+        if w.at < 0 || w.at >= w.count.to_i64() { return null() }
+        load<Any>(w.items.at(w.at.to_u64() * 8))
+    }
+}
+
+priv fn start_image_walk(mut term: Term, walk: Any) -> i32 needs { std.Unsafe, Heap } {
+    prune_image_handles(mut term)
+    let count = term.vt.sink.kitty.images.len()
+    let items = c_malloc(count * 8 + 8)
+    if items.is_null() { return OUT_OF_MEMORY }
+    for i in 0..count {
+        let handle = image_handle(mut term, i)
+        if handle.is_null() { c_release(items); return OUT_OF_MEMORY }
+        let _ = store<Any>(items.at(i * 8), handle)
+    }
+    c_release(load<ImageWalk>(walk).items)
+    store<ImageWalk>(walk, ImageWalk { items, count, at: -1 })
+}
+
+// ---- Animation ----
+
+/// When the current frame of an animated image went up.
+@derive(Copy)
+pub struct Shown { pub id: u32, pub frame: u32, pub since: u64 }
+
+/// Milliseconds frame `number` stays up; 0 means it is never shown.
+priv fn frame_gap(image: vt.KittyImage, number: u32) -> u64 {
+    let n = number.to_u64()
+    let gap = if n >= 2 && n - 2 < image.frames.len() { image.frames[n - 2].gap_ms } else { image.root_gap_ms }
+    std.num.max(gap, 0).to_u64()
+}
+
+priv fn plays(st: vt.KittyGraphicsStore, image: vt.KittyImage) -> bool {
+    if (image.anim_state is .Stopped) || image.frames.len() == 0 { return false }
+    let total = frame_gap(image, 1)
+    for f in image.frames { total += std.num.max(f.gap_ms, 0).to_u64() }
+    if total == 0 { return false }
+    for p in st.placements { if p.image_id == image.id { return true } }
+    false
+}
+
+/// Moves image `index` on by at most one frame and returns when it is due next, if it is.
+priv fn tick_image(mut term: Term, index: u64, now: u64) -> Option<u64> {
+    let id = term.vt.sink.kitty.images[index].id
+    let frame = std.num.max(term.vt.sink.kitty.images[index].current_frame, 1)
+    let since = now
+    for s in term.shown { if s.id == id && s.frame == frame && s.since <= now { since = s.since } }
+    let due = since + frame_gap(term.vt.sink.kitty.images[index], frame)
+    if now >= due {
+        if term.vt.sink.kitty.advance_frame_at(index) is .Some(next) {
+            frame = next
+            since = now
+            due = now + frame_gap(term.vt.sink.kitty.images[index], next)
+        }
+    }
+    term.shown.retain { s => s.id != id }
+    term.shown.push(Shown { id, frame, since })
+    if due > now { .Some(due) } else { .None }
+}
+
+@export("ghostty_kitty_graphics_animation_tick")
+pub fn kitty_animation_tick(graphics: Any, now: u64, next: Any) -> i32 {
+    provide { std.Unsafe } {
+        if next.is_null() { return INVALID }
+        let .Some(term) = take(graphics) else { return INVALID }
+        defer { give(graphics, move term) }
+        let soonest: Option<u64> = .None
+        for i in 0..term.vt.sink.kitty.images.len() {
+            if !plays(term.vt.sink.kitty, term.vt.sink.kitty.images[i]) {
+                let id = term.vt.sink.kitty.images[i].id
+                term.shown.retain { s => s.id != id }
+                continue
+            }
+            if tick_image(mut term, i, now) is .Some(due) { soonest = .Some(std.num.min(soonest ?? due, due)) }
+        }
+        let .Some(due) = soonest else { return NO_VALUE }
+        store<u64>(next, due)
+    }
+}

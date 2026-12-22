@@ -70,6 +70,17 @@ pub struct Term {
     /// Whether a program has ever used the alternate screen.
     pub alt_used: bool,
     pub tracked: Vec<Tracked>,
+    /// C records handed out as image handles, and the animations being timed.
+    pub image_handles: Vec<ImageHandle>,
+    pub shown: Vec<Shown>,
+    /// The Kitty graphics command being received.
+    pub command: Option<vt.KittyCommand>,
+    pub before: Mark,
+    /// The id the next image sent without one gets, far from those programs choose.
+    pub next_image: u32,
+    /// The hidden screen's images, and whether the engine holds those of the alternate screen.
+    pub other_images: vt.KittyGraphicsStore,
+    pub images_alternate: bool,
 }
 
 pub fn take(t: Any) -> Option<Term> needs { std.Unsafe } {
@@ -190,7 +201,15 @@ pub fn new_term(cols: u64, rows: u64) -> Term {
         default_blink: false,
         alt_used: false,
         tracked: [],
+        image_handles: [],
+        shown: [],
+        command: .None,
+        next_image: FIRST_IMAGE,
+        before: Mark { row: 0, col: 0, history: 0 },
+        other_images: vt.KittyGraphicsStore.new(),
+        images_alternate: false,
     }
+    limit_images(mut term, DEFAULT_KITTY_LIMIT)
     install_palette(mut term, move palette)
     apply_defaults(mut term)
     term
@@ -238,7 +257,7 @@ pub fn terminal_new(allocator: Any, out: Any, cols: u16, rows: u16) -> i32 {
 pub fn terminal_free(t: Any) {
     provide { std.Unsafe } { provide { Heap } {
         if t.is_null() { return }
-        if take(t) is .Some(term) { abandon(term); give(t, move term) }
+        if take(t) is .Some(term) { abandon(term); free_image_handles(mut term); give(t, move term) }
         let _ = std.hot.try_box_drop<Term>(load<u64>(t))
         for slot in 0..2 { c_release(load<Any>(t.at(AT_STRINGS + slot * 16))) }
         c_release(t)
@@ -247,7 +266,7 @@ pub fn terminal_free(t: Any) {
 
 @export("ghostty_terminal_vt_write")
 pub fn terminal_vt_write(t: Any, data: [u8]) {
-    provide { std.Unsafe } { provide { Heap, Call } { write(t, data) } }
+    provide { std.Unsafe } { provide { Heap, Call, Media } { provide { std.os.Libc } { write(t, data) } } }
 }
 
 @export("ghostty_terminal_resize")
@@ -261,7 +280,9 @@ pub fn terminal_resize(t: Any, cols: u16, rows: u16, cell_w: u32, cell_h: u32) -
         let pixels: Option<vt.PixelSize> = if cell_w == 0 || cell_h == 0 { .None } else {
             .Some(vt.PixelSize.new(cols.to_u32() * cell_w, rows.to_u32() * cell_h))
         }
+        gather_placements(mut term)
         resize_tracked(mut term, grid, pixels)
+        part_placements(mut term)
         let held = term.vt.modes.sync_output
         term.vt.modes.sync_output = false
         cap_rows(mut term)
@@ -294,6 +315,9 @@ pub fn after_reset(mut term: Term) {
     lose_tracked(mut term)
     term.held.clear()
     term.tail.clear()
+    term.vt.sink.kitty.clear_all()
+    term.other_images.clear_all()
+    follow_screen(mut term)
     term.pwd.clear()
     term.mouse_shape = SHAPE_TEXT
     apply_defaults(mut term)

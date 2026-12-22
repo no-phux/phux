@@ -10,5 +10,5 @@ Package {
         Dep { name: "vt", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "b834134105379987514955195bc19143b2fcd19a", path: "pkg/vt" }, caps: [.Env] }
         Dep { name: "ui.tokens", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "b834134105379987514955195bc19143b2fcd19a", path: "pkg/ui/tokens" } }
     ]
-    ffi: Ffi { symbols: ["ghostty_*", "malloc", "free", "@indirect"] }
+    ffi: Ffi { symbols: ["ghostty_*", "malloc", "free", "memcpy", "memset", "shm_open", "shm_unlink", "mmap", "munmap", "readlink", "@indirect"] }
 }

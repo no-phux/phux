@@ -175,7 +175,7 @@ priv fn set_option(mut term: Term, option: i32, value: Any) -> i32 needs { std.U
             if !value.is_null() { for i in 0..256 { palette[i] = load<CRgb>(value.at(i * 3)) } }
             install_palette(mut term, move palette)
         },
-        16 => { term.kitty_limit = optional<u64>(value) ?? 10_000_000 },
+        16 => { limit_images(mut term, optional<u64>(value) ?? 10_000_000) },
         17 => { term.kitty_file = optional<bool>(value) ?? false },
         18 => {
             term.kitty_temp_dir.clear()

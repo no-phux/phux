@@ -36,6 +36,10 @@ pub struct Frame {
     pub below: u16,
     pub want_above: u16,
     pub want_below: u16,
+    /// What `drawn.blood` lists to draw, and a number that changes when it does.
+    pub images: Any,
+    pub image_count: u64,
+    pub image_changes: u64,
 }
 
 @repr(C) @derive(Copy)
@@ -74,6 +78,7 @@ pub fn render_state_new(allocator: Any, out: Any) -> i32 {
             wide_tail: false, has_cursor_color: false, in_view: false, style: 1, cursor_x: 0, cursor_y: 0,
             background: black, foreground: CRgb { r: 255, g: 255, b: 255 }, cursor: black, top_id: 0,
             lines: null(), cells: null(), styles: null(), extras: null(), palette, above: 0, below: 0, want_above: 0, want_below: 0,
+            images: null(), image_count: 0, image_changes: 0,
         })
     } }
 }
@@ -101,6 +106,7 @@ pub fn render_state_free(state: Any) {
         let f = load<Frame>(state)
         free_grid(f)
         c_release(f.palette)
+        c_release(f.images)
         c_release(state)
     } }
 }
@@ -119,6 +125,7 @@ pub fn render_state_update(state: Any, t: Any) -> i32 {
         defer { give(t, move term) }
         let f = load<Frame>(state)
         update_frame(mut f, term)
+        update_images(mut f, mut term)
         store<Frame>(state, f)
     } }
 }
@@ -260,8 +267,8 @@ pub fn render_state_get(state: Any, data: i32, out: Any) -> i32 {
             19 => frame_colors(f, out),
             20 => { let _ = store<u16>(out, f.above); store<u16>(out.at(2), f.below) },
             21 => { let _ = store<u16>(out, f.want_above); store<u16>(out.at(2), f.want_below) },
-            22 => image_iterator_reset(state, out),
-            23 => store<u64>(out, 0),
+            22 => start_render_images(state, out),
+            23 => store<u64>(out, f.image_changes),
             _ => INVALID,
         }
     }
@@ -389,17 +396,3 @@ pub fn render_state_row_set(walk: Any, option: i32, value: Any) -> i32 {
         store<Line>(at, Line { dirty: load<bool>(value), ..load<Line>(at) })
     }
 }
-
-@export("ghostty_render_state_image_iterator_new")
-pub fn image_iterator_new(allocator: Any, out: Any) -> i32 {
-    provide { std.Unsafe } { provide { Heap } { new_record<RowWalk>(out, RowWalk { frame: null(), y: -1 }) } }
-}
-
-@export("ghostty_render_state_image_iterator_free")
-pub fn image_iterator_free(walk: Any) { provide { std.Unsafe } { provide { Heap } { c_release(walk) } } }
-
-@export("ghostty_render_state_image_iterator_next")
-pub fn image_iterator_next(walk: Any) -> bool { false }
-
-@export("ghostty_render_state_image_get")
-pub fn image_get(walk: Any, data: i32, out: Any) -> i32 { INVALID }

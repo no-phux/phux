@@ -1,0 +1,14 @@
+/// `media.blood` for a wasm32 build: a browser has no files or shared memory to read, so a Kitty
+/// command that points at one is refused.
+namespace gvt
+
+/// Named by the callers in both builds, and never called in this one.
+extern service Media { fn unused(p: Any) = "free"; }
+extern service OwnAllocator { fn unused(p: Any) = "free"; }
+
+pub fn read_medium(term: Term, request: vt.KittyTransferRequest) -> Result<Vec<u8>, vt.KittyTransferError> needs { std.Unsafe, Heap, std.os.Libc, Media } { .Err(.Unsupported) }
+
+/// Blood cannot take a function's address here, so a decoder gets libghostty's default allocator,
+/// null, which `ghostty_alloc` accepts.
+pub fn write_allocator(at: Any) needs { std.Unsafe, OwnAllocator } {}
+pub fn allocator_at(at: Any) -> Any { null() }

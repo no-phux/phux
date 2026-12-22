@@ -1,0 +1,380 @@
+/// Kitty graphics commands on their way in: the storage limit, files and shared memory a program
+/// may point at, and PNG pixels, which the host decodes.
+///
+/// Blood runs a command when its terminator arrives. `finish_graphics` holds that moment, so each
+/// command's reply, failure and pixels are settled before the next one starts.
+namespace gvt
+
+/// Largest payload read from a file or a decoder, libghostty's own bound.
+pub const MAX_PAYLOAD: u64 = 400_000_000
+
+/// Which `GhosttySysOption` words the process keeps, and where.
+priv const SYS_USERDATA: u64 = 1
+priv const SYS_DECODE_PNG: u64 = 2
+priv const AT_ALLOCATOR: u64 = 32
+priv const PROCESS_BYTES: u64 = 80
+
+/// The one block of C memory shared by the process. Blood has no mutable globals; the runtime's
+/// latch keeps the address of whichever block came first.
+priv fn process_words() -> Any needs { std.Unsafe, Heap } {
+    let fresh = c_malloc(PROCESS_BYTES)
+    for i in 0..PROCESS_BYTES / 8 { let _ = store<u64>(fresh.at(i * 8), 0) }
+    // The latch sets the lowest bit, which no heap address has.
+    let kept = std.sync.latch_process_seed(fresh.raw()) - 1
+    if kept != fresh.raw() { c_release(fresh) }
+    address(kept)
+}
+
+@export("ghostty_sys_set")
+pub fn sys_set(option: i32, value: Any) -> i32 {
+    provide { std.Unsafe } { provide { Heap, OwnAllocator } {
+        if option == 0 { return INVALID }
+        if option < 0 || option > 4 { return UNSUPPORTED }
+        // Random numbers and log lines are never asked of the host.
+        if option > 2 { return OK }
+        let words = process_words()
+        write_allocator(words.at(AT_ALLOCATOR))
+        std.sync.fence(.SeqCst)
+        store<Any>(words.at(option.to_u64() * 8), value)
+    } }
+}
+
+// ---- One store per screen ----
+
+/// Blood keeps one store for both screens; libghostty, like Kitty, gives each its own, so a program
+/// on the alternate screen cannot touch the images behind it. The engine holds the store of the
+/// screen that shows, and `Term.other_images` the other one.
+pub fn images_on(term: Term, alternate: bool) -> view vt.KittyGraphicsStore {
+    if alternate == term.images_alternate { term.vt.sink.kitty } else { term.other_images }
+}
+
+/// Swaps the stores once the engine has switched screens.
+pub fn follow_screen(mut term: Term) {
+    if term.vt.is_alt_screen() == term.images_alternate { return }
+    let hidden = std.mem.replace<vt.KittyGraphicsStore>(mut term.vt.sink.kitty, vt.KittyGraphicsStore.new())
+    term.vt.sink.kitty = std.mem.replace<vt.KittyGraphicsStore>(mut term.other_images, move hidden)
+    term.images_alternate = !term.images_alternate
+}
+
+/// Lends the engine the hidden placements while it moves every placement to its new row.
+pub fn gather_placements(mut term: Term) {
+    let hidden = std.mem.take(mut term.other_images.placements)
+    for p in move hidden { term.vt.sink.kitty.placements.push(move p) }
+}
+
+pub fn part_placements(mut term: Term) {
+    let shown: Vec<vt.KittyPlacement> = []
+    let all = std.mem.take(mut term.vt.sink.kitty.placements)
+    for p in move all {
+        if p.alt_screen == term.images_alternate { shown.push(move p) } else { term.other_images.placements.push(move p) }
+    }
+    term.vt.sink.kitty.placements = move shown
+}
+
+/// Drops the placements a wiped screen showed and the images left without one. Those that have
+/// scrolled out of it stay.
+pub fn wipe_images(mut term: Term, alternate: bool) {
+    let s = screen_of(term.vt, alternate)
+    let bottom = if alternate { s.rows - 1 } else { s.evicted_rows + s.live_abs_row(s.rows - 1) }
+    let (last, grid) = ((s.rows - 1).to_u32(), vt.GridSize.new(s.rows, s.cols))
+    let command = std.bytes.of_str("a=d,d=A")
+    if alternate == term.images_alternate {
+        let _ = term.vt.sink.kitty.execute(command, last, 0, bottom, vt.RowId.new(0), alternate, grid, .None)
+    } else {
+        let _ = term.other_images.execute(command, last, 0, bottom, vt.RowId.new(0), alternate, grid, .None)
+    }
+}
+
+// ---- Limit ----
+
+/// Applies the storage limit to both screens.
+pub fn limit_images(mut term: Term, limit: u64) {
+    term.kitty_limit = limit
+    limit_store(mut term.vt.sink.kitty, limit)
+    limit_store(mut term.other_images, limit)
+}
+
+/// 0 drops everything; a lower limit drops images until the rest fits, first those that are not
+/// placed, then the oldest.
+priv fn limit_store(mut st: vt.KittyGraphicsStore, limit: u64) {
+    if limit == 0 { st.clear_all() }
+    while st.used_bytes() > limit && st.images.len() > 0 {
+        let before = st.images.len()
+        let id = st.images[first_unplaced(st) ?? 0].id
+        delete_image(mut st, id)
+        if st.images.len() == before { break }
+    }
+    st.max_bytes = limit
+}
+
+priv fn first_unplaced(st: vt.KittyGraphicsStore) -> Option<u64> {
+    for i in 0..st.images.len() {
+        let id = st.images[i].id
+        let used = false
+        for p in st.placements { if p.image_id == id { used = true } }
+        if !used { return .Some(i) }
+    }
+    .None
+}
+
+/// Deletes an image and its placements, as `a=d,d=I` does.
+priv fn delete_image(mut st: vt.KittyGraphicsStore, id: u32) {
+    let command = std.bytes.Bytes.new()
+    command.push_str("a=d,d=I,i=")
+    command.push_u64(id.to_u64())
+    for alternate in [false, true] {
+        let _ = st.execute(command.view_of(), 0, 0, 0, vt.RowId.new(0), alternate, vt.GridSize.new(1, 1), .None)
+    }
+}
+
+// ---- Commands ----
+
+/// Whether the engine is inside an application string.
+pub fn in_graphics(term: Term) -> bool {
+    (term.vt.parser.state is .SosPmApcString) || (term.vt.parser.state is .SosPmApcEsc)
+}
+
+/// Keeps a disabled terminal from collecting a command: libghostty does not even reply then.
+pub fn mute_graphics(mut term: Term, next: u8) {
+    if term.kitty_limit == 0 && term.vt.parser.str_kind == 1u8 && next == 'G' { term.vt.parser.str_kind = 0u8 }
+}
+
+/// Feeds the terminator of an application string, serving the file a Kitty command points at.
+/// Says whether a PNG now waits for `decode_images`.
+pub fn finish_graphics(mut term: Term) -> bool needs { std.Unsafe, Heap, std.os.Libc, Media } {
+    if term.vt.parser.str_kind != 2u8 { term.vt.feed([0x1Bu8, 0x5Cu8]); return false }
+    if !term.vt.kitty_has_pending() { term.command = vt.kitty_parse_command(term.vt.parser.str_buf.view_of()) }
+    name_image(mut term)
+    let changes = term.vt.sink.kitty.revision()
+    let replies = term.vt.sink.events.len()
+    term.before = cursor_now(term.vt)
+    let step = term.vt.feed_until_kitty_transfer([0x1Bu8, 0x5Cu8])
+    if step.request is .Some(request) { term.vt.complete_kitty_transfer(read_medium(term, request)) }
+    if term.vt.sink.kitty.revision() != changes { settle_placement(mut term) }
+    if term.vt.sink.events.len() > replies { settle_reply(mut term) }
+    has_png(term.vt.sink.kitty)
+}
+
+pub const FIRST_IMAGE: u32 = 2147483647
+
+/// Gives an image sent without an id one no program would choose; Blood would take the lowest free
+/// one, which the program may use next for another image.
+priv fn name_image(mut term: Term) {
+    if term.vt.kitty_has_pending() || !is_nameless(term.command) { return }
+    while term.vt.sink.kitty.get_image(term.next_image) is .Some(_) { term.next_image += 1 }
+    let named = std.bytes.Bytes.with_capacity(term.vt.parser.str_buf.len() + 16)
+    named.push_str("i=")
+    named.push_u64(term.next_image.to_u64())
+    if term.vt.parser.str_buf.view_of()[0] != 0x3Bu8 { named.push_byte(0x2Cu8) }
+    named.push_bytes(term.vt.parser.str_buf.view_of())
+    term.vt.parser.str_buf = move named
+    term.next_image += 1
+}
+
+priv fn is_nameless(command: Option<vt.KittyCommand>) -> bool {
+    let .Some(c) = command else { return false }
+    let sends = (c.action is .Transmit) || (c.action is .TransmitAndDisplay)
+    sends && c.image_id == 0 && c.image_number == 0
+}
+
+/// The cursor, with the count of dropped rows that tells whether the screen has scrolled since.
+@derive(Copy)
+pub struct Mark { pub row: u64, pub col: u64, pub history: u64 }
+
+priv fn cursor_now(t: vt.Terminal) -> Mark {
+    let s = active_screen(t)
+    Mark { row: s.cursor.row, col: s.cursor.col, history: s.evicted_rows + s.scrollback_len() }
+}
+
+/// Puts the cursor back where it was before a command that failed after all.
+priv fn undo_cursor(mut term: Term) {
+    let mark = term.before
+    if cursor_now(term.vt).history != mark.history { return }
+    if term.vt.is_alt_screen() {
+        term.vt.alt.cursor.row = mark.row
+        term.vt.alt.cursor.col = mark.col
+    } else {
+        term.vt.primary.cursor.row = mark.row
+        term.vt.primary.cursor.col = mark.col
+    }
+}
+
+/// Words the reply to the command just run as libghostty does, or takes it back.
+priv fn settle_reply(mut term: Term) needs { std.Unsafe, Heap } {
+    let last = try { term.vt.sink.events.pop()? } catch { _ => return }
+    let .Reply(bytes) = move last else { return }
+    // Kitty answers only a program that named its image.
+    if is_nameless(term.command) { return }
+    let text = text_of(bytes.view_of())
+    let c = term.command
+    let ok = text.ends_with(";OK\x1b\\")
+    let animates = match c { .Some(k) => k.action is .Animate, .None => false }
+    if ok && animates { return }
+    let blind = match c { .Some(k) => (k.action is .Query) && (k.format is .Png), .None => false }
+    let error = if ok { if blind && !has_decoder() { NO_DECODER } else { "" } } else { error_text(text) }
+    if error == "" { term.vt.sink.events.push(.Reply(move bytes)) } else { term.vt.sink.events.push(.Reply(with_error(bytes.view_of(), error))) }
+}
+
+priv const NO_DECODER: str = "EINVAL: unsupported format"
+priv const BAD_DATA: str = "EINVAL: invalid data"
+
+/// libghostty's words for a failure Blood reported; "" keeps Blood's.
+priv fn error_text(reply: str) -> str {
+    if reply.contains("unsupported transmission medium") { return "EINVAL: unsupported medium" }
+    if reply.contains("unsupported image format") { return NO_DECODER }
+    if reply.contains("missing image dimensions") { return "EINVAL: dimensions required" }
+    if reply.contains("image dimensions too large") { return "EINVAL: dimensions too large" }
+    if reply.contains("image exceeds storage limit") { return "ENOMEM: out of memory" }
+    if reply.contains("image not found") { return "ENOENT: image not found" }
+    if reply.contains("parent placement not found") { return "ENOPARENT: parent placement not found" }
+    if reply.contains("relative placement cycle") { return "ECYCLE: parent chain creates a cycle" }
+    for data in ["invalid base64", "invalid zlib", "size mismatch", "length mismatch", "png header", "invalid transfer", "transfer payload", "exceeds limit"] {
+        if reply.contains(data) { return BAD_DATA }
+    }
+    ""
+}
+
+/// `reply` up to its first `;`, then `error`.
+priv fn with_error(reply: [u8], error: str) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(reply[0..std.bytes.find_byte(reply, 0, reply.len(), 0x3Bu8)])
+    out.push_byte(0x3Bu8)
+    out.push_str(error)
+    out.push_str("\x1b\\")
+    out
+}
+
+/// The placement the command just made or replaced, if it shows an image.
+priv fn placed_by(term: Term, c: vt.KittyCommand) -> Option<u64> {
+    if !((c.action is .TransmitAndDisplay) || (c.action is .Place)) { return .None }
+    let st = term.vt.sink.kitty
+    if st.images.len() == 0 || st.placements.len() == 0 { return .None }
+    let named = if c.image_id != 0 { Option.Some(c.image_id) } else { st.find_by_number(c.image_number) }
+    let image = named ?? st.images[st.images.len() - 1].id
+    let alternate = term.vt.is_alt_screen()
+    if c.placement_id != 0 { return find_placement(st, alternate, image, c.placement_id, false) }
+    let last = st.placements.len() - 1
+    if st.placements[last].image_id == image && st.placements[last].alt_screen == alternate { .Some(last) } else { .None }
+}
+
+/// Finishes what Blood leaves out of showing an image.
+priv fn settle_placement(mut term: Term) {
+    let .Some(c) = term.command else { return }
+    let .Some(index) = placed_by(term, c) else { return }
+    // Blood keeps the rectangle it worked out; the interface reports the one that was asked for.
+    term.vt.sink.kitty.placements[index].src_w = c.src_w
+    term.vt.sink.kitty.placements[index].src_h = c.src_h
+    let p = term.vt.sink.kitty.placements[index]
+    if c.no_cursor_move { return }
+    if p.anchor is .Absolute { col, .. } { wrap_cursor(mut term, col.to_u64() + p.cols.to_u64(), p.rows.to_u64()) }
+}
+
+/// Blood stops at the right edge after an image; Kitty and libghostty go to the start of the next
+/// line when the image reaches past it.
+priv fn wrap_cursor(mut term: Term, end: u64, rows: u64) {
+    if end < term.vt.cols() { return }
+    // Blood has already moved down as far as it ever does for an image taller than the screen.
+    if rows <= term.vt.rows() { term.vt.feed([0x1Bu8, 0x44u8]) }
+    if term.vt.is_alt_screen() { term.vt.alt.cursor.col = 0 } else { term.vt.primary.cursor.col = 0 }
+}
+
+// ---- PNG ----
+
+priv fn is_png(data: vt.KittyImageData) -> bool { data is .Png { .. } }
+
+priv fn has_png(st: vt.KittyGraphicsStore) -> bool {
+    for image in st.images { if is_png(image.root) { return true } }
+    false
+}
+
+@repr(C) @derive(Copy)
+priv struct CImage { w: u32, h: u32, data: Any, len: Word }
+
+/// Turns every PNG just stored into pixels with the host's decoder, or rejects it.
+///
+/// The decoder runs with the engine in its box, since it may be slow and is the host's code.
+/// Blood already counted a PNG at its decoded size, so the budget does not change.
+pub fn decode_images(t: Any, mut events: Vec<vt.Event>) needs { std.Unsafe, Heap, Call } {
+    loop {
+        let .Some(term) = take(t) else { return }
+        let found = take_png(mut term)
+        give(t, move term)
+        let .Some((id, png)) = move found else { return }
+        let pixels = decode_png(png.view_of())
+        let .Some(term) = take(t) else { return }
+        let good = put_pixels(mut term, id, move pixels)
+        if !good {
+            delete_image(mut term.vt.sink.kitty, id)
+            undo_cursor(mut term)
+            reject_reply(mut events, id, term.command)
+        }
+        give(t, move term)
+    }
+}
+
+/// The first undecoded image and its PNG bytes; the store holds an empty PNG meanwhile.
+priv fn take_png(mut term: Term) -> Option<(u32, std.bytes.Bytes)> {
+    for i in 0..term.vt.sink.kitty.images.len() {
+        if !is_png(term.vt.sink.kitty.images[i].root) { continue }
+        let id = term.vt.sink.kitty.images[i].id
+        let empty = vt.KittyImageData.Rgba(std.bytes.Bytes.new())
+        if std.mem.replace<vt.KittyImageData>(mut term.vt.sink.kitty.images[i].root, move empty) is .Png { bytes, .. } {
+            return .Some((id, move bytes))
+        }
+    }
+    .None
+}
+
+priv struct Pixels { w: u32, h: u32, bytes: std.bytes.Bytes }
+
+priv fn put_pixels(mut term: Term, id: u32, move pixels: Option<Pixels>) -> bool {
+    let .Some(p) = move pixels else { return false }
+    let .Some(i) = term.vt.sink.kitty.get_image(id) else { return true }
+    let same = p.w == term.vt.sink.kitty.images[i].width && p.h == term.vt.sink.kitty.images[i].height
+    if !same { return false }
+    term.vt.sink.kitty.images[i].root = .Rgba(p.bytes)
+    true
+}
+
+priv fn has_decoder() -> bool needs { std.Unsafe, Heap } { load<u64>(process_words().at(SYS_DECODE_PNG * 8)) != 0 }
+
+priv fn decode_png(png: [u8]) -> Option<Pixels> needs { std.Unsafe, Heap, Call } {
+    let words = process_words()
+    let decoder = load<u64>(words.at(SYS_DECODE_PNG * 8))
+    if decoder == 0 { return .None }
+    let out = c_malloc(std.mem.size_of<CImage>())
+    if out.is_null() { return .None }
+    defer c_release(out)
+    let _ = store<CImage>(out, CImage { w: 0, h: 0, data: null(), len: word(0) })
+    if !Call.decode(decoder, load<Any>(words.at(SYS_USERDATA * 8)), allocator_at(words.at(AT_ALLOCATOR)), png, out) { return .None }
+    let image = load<CImage>(out)
+    defer c_release(image.data)
+    if image.data.is_null() || image.len.to_u64() != image.w.to_u64() * image.h.to_u64() * 4 { return .None }
+    let bytes = std.bytes.Bytes.with_capacity(image.len.to_u64())
+    bytes.resize(image.len.to_u64(), 0u8)
+    let _ = Heap.copy(Heap.address(bytes.view_of(), size(0)), image.data, size(image.len.to_u64()))
+    .Some(Pixels { w: image.w, h: image.h, bytes })
+}
+
+/// Turns the reply to a command from success into the failure the decoder reported. A program that
+/// asked to hear only of failures has no reply yet.
+priv fn reject_reply(mut events: Vec<vt.Event>, id: u32, command: Option<vt.KittyCommand>) needs { std.Unsafe, Heap } {
+    let error = if has_decoder() { BAD_DATA } else { NO_DECODER }
+    let last = events.len()
+    if last > 0 {
+        if events[last - 1] is .Reply(bytes) {
+            events[last - 1] = .Reply(with_error(bytes.view_of(), error))
+            return
+        }
+    }
+    let .Some(c) = command else { return }
+    if c.image_id == 0 || !(c.quiet is .ErrorsOnly) { return }
+    let whole = "\x1b_Gi=$id;"
+    events.push(.Reply(with_error(std.bytes.of_str(whole), error)))
+}
+
+pub fn text_of(bytes: [u8]) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_bytes(bytes)
+    std.text.from_utf8_lossy(b)
+}
