@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "sessions": [
+    {
+      "name": "alpha",
+      "active": true,
+      "cwd": "/home/u/proj",
+      "command": [
+        "/bin/sh"
+      ],
+      "windows": [
+        {
+          "name": "main",
+          "active": true,
+          "layout": {
+            "kind": "split",
+            "dir": "horizontal",
+            "ratio": 0.5,
+            "left": {
+              "kind": "pane",
+              "pane": 0
+            },
+            "right": {
+              "kind": "pane",
+              "pane": 1
+            }
+          },
+          "panes": [
+            {
+              "active": true,
+              "title": "editor",
+              "cwd": "/home/u/proj",
+              "command": [
+                "nvim"
+              ],
+              "cols": 80,
+              "rows": 24
+            },
+            {
+              "active": false,
+              "title": "agent",
+              "cwd": "/home/u/proj",
+              "cols": 80,
+              "rows": 24
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "empty",
+      "active": false,
+      "windows": []
+    }
+  ]
+}
