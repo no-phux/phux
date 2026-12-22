@@ -1,30 +1,16 @@
-**Phux app 0.1.102**: 28 changes since 0.1.101.
+**Phux app 0.1.103**: 14 changes since 0.1.102.
 
-- Match the kitty graphics test to libghostty 1.1 and format the opencode timeline
-- Auto-open OpenCode timeline from a terminal with a lab
-- Keep closes quiet and compact desktop toasts
-- Unify session header hover and close the gap beside the arrow
-- Keep exited placed panes in their layout (rune: exited line, return/click closes) (#3817)
-- Keep a closed update card closed across launches (#3814)
-- Answering a question hands its screen back (#3805)
-- Tag a red release bump at the first green commit after it
-- Agent questions can point at a surface (#3787)
-- A person driving a surface pauses agents until they hand back (#3786)
-- Phone satellite inbox tap and whole-link hold (#3785)
-- Draw a paused new-pane button disabled, not at a raw opacity (#3794)
-- Close and blur find when leaving a pane or opening a tab
-- Bound input replay and keep phone actions consistent through slow switches and reconnects
-- Shrink the private install page and resume interrupted IPA downloads
-- Retain the qualification server outside the build cache
-- Keep paste ordered with keys across resize and refuse hidden targets
-- Keep mobile navigation and keyboard feedback ahead of slow replies
-- Qualify private phone builds on the Mac and offer the previous build
-- Take pane sizes back on return and know a sizer-naming server by its records
-- Stop animation frames echoing once a second while idle
-- End the terminal UI session on every exit and hold the cover until home is fitted
-- Size panes only from the layout on screen, by the window in use
-- Make the terminal UI window a round trip that ends its session
-- Make pane sizes converge on what the server holds
-- Keep a window's dividers and slot tabs per session
-- Open phux.sh/connect universal links through pairing confirmation (#3781)
-- Send the phone's first pane size ahead of its session attach (#3737)
+- Give up a session close the store keeps refusing
+- Keep undo for panes of a session not read yet
+- Keep a locked tab in its session
+- Show the session a script kept, not its namesake
+- Never open an existing session in a new window
+- Open nothing between two sessions
+- Give a new terminal in a session its own tab
+- End a closed tab at once when undo is off
+- End a session only when its every pane is closing
+- Mark no tab active when the pane on screen is in none
+- Note ids, a per-pane rate limit, and note history in resource show (#3834)
+- Give a pane opened over an unread layout its own tab
+- Act on whole tabs and never send an overtaken layout edit
+- Keep a session listed until the server closes it
