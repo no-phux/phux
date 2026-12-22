@@ -258,6 +258,17 @@ impl World {
                 self.send(at, ask);
             }
         }
+        // It proves that beside whoever has the run.
+        if let Act::Report(block, Word::Proved, Which::Current, _) = &step.act {
+            let machine = &mut self.machines[at];
+            let block = machine.to_ask_for(*block, Word::Proved)?;
+            let maker = machine.maker_of(block);
+            let nth = CREATORS.iter().position(|name| *name == maker.as_str());
+            if let Some(nth) = nth.filter(|nth| *nth < REGISTER) {
+                machine.register(nth, true);
+                self.say(|| format!("host {at}: {maker} registers with a proof"));
+            }
+        }
         let machine = &self.machines[at];
         let (caller, op) = match &step.act {
             Act::Expire(pick, early) => {
@@ -380,6 +391,11 @@ fn report(
             block,
             run,
             outcome: outcome(n),
+        },
+        Word::Proved => Op::HandOver {
+            block,
+            run,
+            generation,
         },
         Word::Again => Op::StartAgain {
             block,

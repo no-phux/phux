@@ -138,9 +138,9 @@ impl Case<'_> {
     /// The block a report or a request about a run names, as it was.
     pub fn op_block(&self) -> Option<&Block> {
         match self.op {
-            Op::StartAgain { block, .. } | Op::RunStarted { block, .. } => {
-                self.before.blocks.get(block)
-            }
+            Op::StartAgain { block, .. }
+            | Op::HandOver { block, .. }
+            | Op::RunStarted { block, .. } => self.before.blocks.get(block),
             _ => None,
         }
     }
