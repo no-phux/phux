@@ -38,6 +38,17 @@ impl Desk {
             .insert(request, (self.placement_session(&client), None));
     }
 
+    /// A terminal in a tab of its own, made with it, in the session `request`
+    /// names; it shows once the server has made it.
+    pub(in crate::desk) fn spawn_tab(
+        &mut self,
+        client: &phux_client_runtime::Client,
+        request: SpawnRequest,
+    ) {
+        let request = self.submit_on(client, |control| control.submit_tab_spawn(request));
+        self.connection.pending_spawns.extend(request);
+    }
+
     /// A tab in a local folder: Finder's service (`services.rs`), a folder
     /// opened with the app, or a `phux://folder/` link (`reveal.rs`).
     pub fn terminal_at_folder(&mut self, folder: &std::path::Path) {

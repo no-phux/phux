@@ -465,7 +465,7 @@ impl Desk {
             self.show_session(&name);
         }
         let initial_size = self.tab_spawn_size();
-        if let Some(request) = self.spawn_request(
+        self.spawn_tab(
             &client,
             SpawnRequest {
                 command: None,
@@ -474,8 +474,6 @@ impl Desk {
                 session_id: Some(session),
                 initial_size,
             },
-        ) {
-            self.connection.pending_spawns.push(request);
-        }
+        );
     }
 }
