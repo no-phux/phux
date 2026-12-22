@@ -1,0 +1,126 @@
+//! One start of a block until it ends, and the closes that end it.
+
+use serde::{Deserialize, Serialize};
+
+use super::ids::HostKey;
+use super::open::{Extra, Kept, Open};
+use super::party::Attribution;
+use crate::activation::{ProcIdentity, Stamp};
+use crate::keys::{
+    BlockKey, CreatorGeneration, InstanceId, OperationId, RunId, SessionKey, TabKey,
+};
+
+/// One start of a block, until it ends.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Run {
+    /// Its number, per block.
+    pub id: RunId,
+    /// The server process that started it.
+    pub server: InstanceId,
+    /// The creator's registration that owns it. An older one is refused.
+    pub generation: CreatorGeneration,
+    /// Where it is in its life.
+    pub state: RunState,
+    /// When it was started.
+    pub started: Stamp,
+    /// When it ended, if it has.
+    pub ended: Option<Stamp>,
+    /// How it ended, once known.
+    pub outcome: Option<Open<Outcome>>,
+    /// A supervised process, when there is one, to tell "still running" from
+    /// "gone" after a restart.
+    pub proc: Option<ProcIdentity>,
+}
+
+/// Where a run is in its life.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunState {
+    /// Asked to start; its creator has not said it did.
+    Starting,
+    /// Running.
+    Running,
+    /// Asked to stop; the end has not been seen.
+    Stopping,
+    /// It ended.
+    Ended,
+    /// It never started.
+    Failed,
+    /// Nobody holds it, and it may still be running.
+    Lost,
+}
+
+/// How a run ended.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    /// A process exited.
+    Exited {
+        /// Its exit code.
+        code: i32,
+    },
+    /// A signal ended a process.
+    Signaled {
+        /// The signal number.
+        signal: i32,
+    },
+    /// Something that is not a process finished.
+    Finished {
+        /// Whether it worked.
+        ok: bool,
+    },
+    /// It never started.
+    NotStarted {
+        /// The creator's word for how far it got.
+        stage: String,
+        /// The OS error, when there is one.
+        errno: Option<i32>,
+    },
+    /// It ended while nobody was watching.
+    Unobserved,
+}
+
+/// What a close names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CloseTarget {
+    /// One block, and everything bound to it.
+    Block(BlockKey),
+    /// Whatever the tab holds when the close lands.
+    Tab(TabKey),
+    /// A whole session.
+    Session(SessionKey),
+}
+
+/// A close that can still be undone. Stored, so an upgrade keeps it and
+/// every client sees when it lands.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingClose {
+    /// The request that asked for it.
+    pub close: OperationId,
+    /// Who asked.
+    pub by: Kept<Attribution>,
+    /// What it closes.
+    pub target: CloseTarget,
+    /// When it lands.
+    pub until: Stamp,
+    /// Fields this build does not know.
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// A close its block's own host has not confirmed yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Owed {
+    /// The host that must be told.
+    pub host: HostKey,
+    /// The block to close there. It has already left this host's records.
+    pub block: BlockKey,
+    /// The request that asked for it.
+    pub close: OperationId,
+    /// Since when.
+    pub since: Stamp,
+    /// Fields this build does not know.
+    #[serde(flatten)]
+    pub extra: Extra,
+}

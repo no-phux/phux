@@ -1,0 +1,63 @@
+//! The 2.0 model: everything on a screen or behind it is a [`Block`].
+//!
+//! A creator makes a block; core knows who made it, where it is and how it
+//! ended, and never what it is. The records here are the stored shape and
+//! the shared vocabulary: [`Session`], [`Tab`], [`Block`] and the requests
+//! ([`Op`]) that change them. [`Model`] holds one host's records and answers
+//! where a block is; [`Model::check`] names every record that breaks a rule.
+//!
+//! Nothing outside this module uses it yet. It stands beside the 1.x records
+//! ([`crate::org`]) until the server moves over, so names that exist in both
+//! are reached through this module and not re-exported from the crate root.
+//!
+//! # What survives a build that does not understand it
+//!
+//! | In a stored record | Kept by |
+//! | --- | --- |
+//! | An unknown creator, flavor or output | They are strings, so every value is ordinary data |
+//! | An unknown field on a row, a split or a stack | [`Extra`] |
+//! | An unknown field inside a value a row holds | [`Kept`] |
+//! | An unknown choice | [`Open::Unknown`] |
+//! | Options and saved state | [`Opaque`], which core never reads |
+//!
+//! [`BlockRef`] and [`Home`] are closed: they say *which* block and *where*,
+//! so an unknown field in one is an error, not something to drop. So are the
+//! plain enums the rules depend on ([`Home`], [`OnEnd`], [`Reach`],
+//! [`RunState`], [`EndsWith`], [`Axis`]). A store that adds to one of these
+//! must raise its minimum reader.
+
+mod check;
+mod facts;
+mod geometry;
+mod ids;
+mod layout;
+mod model;
+mod names;
+mod open;
+mod party;
+mod record;
+mod request;
+mod run;
+mod session;
+
+pub use check::{Broken, Record, Rule};
+pub use facts::{EndsWith, Facts};
+pub use geometry::neighbors;
+pub use ids::{Alias, BlockRef, HostKey};
+pub use layout::{
+    Axis, LayoutError, LayoutNode, MAX_LAYOUT_DEPTH, Share, ShareError, Side, Split, Stack,
+    StackError,
+};
+pub use model::{External, Model, NoPosition, Rows};
+pub use names::{CreatorName, ExternalId, FlavorName, FlavorRef, NameError, PluginId};
+pub use open::{Extra, Kept, Opaque, Open};
+pub use party::{ActsFor, Attribution, Evidence, OutsideKind, Party, Reach};
+pub use record::{
+    Block, Detached, Home, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, OnEnd, Payload, Place, Why,
+    unknown_needs,
+};
+pub use request::{NewBlock, NewTab, Op, PlaceAt, StartNow};
+pub use run::{CloseTarget, Outcome, Owed, PendingClose, Run, RunState};
+pub use session::{Session, Tab};
+
+pub use crate::keys::{BlockKey, CreatorGeneration, RunId, TabKey};

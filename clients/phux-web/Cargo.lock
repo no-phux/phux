@@ -313,8 +313,10 @@ dependencies = [
 name = "phux-core"
 version = "0.187.0"
 dependencies = [
+ "bytes",
  "schemars",
  "serde",
+ "serde_json",
  "sha2",
  "slotmap",
  "thiserror",

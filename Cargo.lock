@@ -3889,6 +3889,7 @@ dependencies = [
 name = "phux-core"
 version = "0.187.0"
 dependencies = [
+ "bytes",
  "phux-frozen",
  "proptest",
  "schemars 1.2.3",
