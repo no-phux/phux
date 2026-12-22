@@ -119,6 +119,14 @@ fn a_proof_takes_its_own_runs_back_and_no_others() {
         other.about(&at, "run_resumed", &json!({})).await;
         let answer = other.hear("run_answered").await;
         assert!(answer["answer"]["held_elsewhere"].is_object());
+        // Nor for one that registered after its owner.
+        let mut later = Puppet::new(&server, "evil.app").await;
+        assert_eq!(later.ready["runs"], json!([]));
+        later.about(&at, "run_resumed", &json!({})).await;
+        let answer = later.hear("run_answered").await;
+        assert!(answer["answer"]["held_elsewhere"].is_object());
+        assert_eq!(generation(&server, key(&at)), back.generation);
+        assert_eq!(back.heard().await, Vec::<Value>::new());
         drop(back);
         assert_eq!(other.hear("block_released").await["block"], at["block"]);
     });
