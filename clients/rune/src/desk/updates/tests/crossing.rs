@@ -2,6 +2,15 @@
 
 use super::*;
 
+impl Updater {
+    /// An update of the managed phux that leads to `protocol`.
+    pub(crate) fn hold_for_test(&mut self, protocol: &str) {
+        self.target = Some(("/phux".into(), "/sock".into()));
+        self.manage_phux = true;
+        self.cli = Some(cli(protocol));
+    }
+}
+
 /// A server that moves to a protocol this app can't speak would leave the
 /// window with nothing it can open. Until the app can move too, the server
 /// stays, and the card says who waits for whom.
@@ -105,4 +114,37 @@ fn a_server_is_never_handed_to_a_phux_this_app_cannot_follow() {
             assert_eq!(updater.work, Work::Idle, "{known:?} {pending}");
         }
     }
+}
+
+/// Once 2.0 is out the app's feed offers a 2.0 app, while a phux that has to
+/// take the last 1.x release first is offered that. The app that is running can
+/// open it, so it is offered now, by itself, and not hidden behind the new app.
+#[test]
+fn a_server_update_this_app_can_follow_goes_first_beside_a_newer_app() {
+    let own = updates::own_protocol();
+    let mut updater = updater();
+    updater.cli = Some(cli(&own));
+    updater.release = Some(release("99.0"));
+    let alone = Some(Action::UpdateServer { retry: false });
+    assert_eq!(updater.server_waits(), None);
+    assert_eq!(updater.action(), alone);
+    assert_eq!(
+        updater.protocol_warning(),
+        None,
+        "the app is not updated now"
+    );
+    // Downloaded already, the newer app still waits its turn.
+    updater.staged = Some("99.0.0".to_owned());
+    assert_eq!(updater.server_waits(), None);
+    assert_eq!(updater.action(), alone);
+    // A refused hand-over is finished the same way.
+    updater.pending_handoff = true;
+    updater.cli.as_mut().unwrap().protocol_current = Some(own);
+    assert_eq!(updater.action(), Some(Action::UpdateServer { retry: true }));
+
+    // Then the app is offered again.
+    updater.pending_handoff = false;
+    updater.staged = None;
+    updater.cli.as_mut().unwrap().available = false;
+    assert_eq!(updater.action(), Some(Action::Download));
 }
