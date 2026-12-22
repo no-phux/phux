@@ -21,6 +21,8 @@ object now has the same number.
   the destination, in the same transition. Removing the last member of an
   Ephemeral session deletes the session in the same transition; the Intake
   session cannot be deleted.
+- A move needs `ORGANIZE` on the resource, its session and the destination,
+  by `RESOURCE_MOVE` or the older `MOVE_RESOURCE`.
 - An arrangement is presentation, not membership. It names only members of
   its session, and moving a member prunes its old entries atomically.
 - Splits are binary, with finite ratios strictly between zero and one.
@@ -78,12 +80,23 @@ never fall back to lookup followed by create.
 | Request | Target | Reply |
 | --- | --- | --- |
 | `KILL_RESOURCE` | live handle and bound descendants | close committed by the serving host |
-| `KILL_RESOURCES` | host-local groups; naming every member can delete a persistent session | keyed replies per id |
-| `CLOSE_TAB_RESOURCES` | host-local groups; keeps keep-empty sessions; needs its feature bit | forwards satellite groups without waiting |
+| `KILL_RESOURCES` | host-local groups; keeps an emptied persistent session | keyed replies per id |
+| `CLOSE_TAB_RESOURCES` | host-local groups; keeps an emptied persistent session; needs its feature bit | forwards satellite groups without waiting |
 | `RESOURCE_TERMINATE` | handle, instance and activation | `Accepted` confirms admission; lifecycle events report the effect |
 
 `KILL_RESOURCE_IF` checks allocation instance for delayed cleanup.
-`SESSION_KILL` ends the session and overrides locks. Every close is planned
+Closing panes never deletes a persistent session, even when it closes the last
+one; an Ephemeral session still ends with its last member. Ending a session
+is a request of its own and needs `TERMINATE` on that session:
+`SESSION_KILL`, which overrides locks, `SESSION_DELETE`, or `HOLD_CLOSE` with
+`end_session`. Making a persistent session Ephemeral lets it end, at once when
+it is empty, so that needs `TERMINATE` too, with or without panes in it:
+clearing its `phux.session.keep_empty/v1` mark needs `TERMINATE`, and
+`SESSION_SET_LIFETIME` to Ephemeral needs `ORGANIZE` and `TERMINATE`. Clients
+older than `SESSION_KILL` delete an empty session by clearing that mark, so
+they need `TERMINATE` for it. An older server or satellite still deletes a
+persistent session when one `KILL_RESOURCES` names all its members. Every
+close is planned
 first; admission and teardown use the same plan, and children close before
 parents. A lost reply leaves the outcome unknown: reconcile from the serving
 host's state and receipts ([retries](./protocol.md)).

@@ -89,7 +89,7 @@ rule_table! {
     // (`docs/authority.md`).
     F_SPAWN_MACHINE_CONTROL = deny("`SPAWN_RESOURCE { control: Some }`");
     F_RESIZE_TERMINAL = verbs("`RESIZE_TERMINAL`", [Bind], NamedTerminal);
-    F_MOVE_RESOURCE = verbs("`MOVE_RESOURCE`", [Bind], MovedAndOwnerTerminals);
+    F_MOVE_RESOURCE = verbs("`MOVE_RESOURCE`", [Organize], MoveSessions);
     F_SUBSCRIBE_EVENTS_ONE = verbs(
         "`SUBSCRIBE_EVENTS { terminal: Some }`", [Observe], NamedTerminal
     );
@@ -108,9 +108,11 @@ rule_table! {
         [Create, Bind],
         Global,
     );
+    // Lets the session end, now or with its last pane. Needed with panes in it
+    // too, or closing them after would end it on `SIGNAL` alone.
     F_KEEP_EMPTY_CLEAR = verbs(
         r#"`SET_METADATA { Global, "phux.session.keep_empty/v1" }` with value `name\0false`"#,
-        [Signal],
+        [Terminate],
         NamedSession,
     );
     F_KEEP_EMPTY_OTHER = deny(
@@ -159,7 +161,11 @@ rule_table! {
     C_INPUT = verbs("`ROUTE_INPUT`, `APPLY_INPUT`", [Input], NamedTerminal);
     C_KILL_RESOURCES = verbs("`KILL_RESOURCES`", [Signal], EveryNamedTerminal);
     C_CLOSE_TAB_RESOURCES = verbs("`CLOSE_TAB_RESOURCES`", [Signal], EveryNamedTerminal);
-    C_HOLD_CLOSE = verbs("`HOLD_CLOSE`", [Signal], EveryNamedTerminal);
+    C_HOLD_CLOSE = verbs("`HOLD_CLOSE { end_session: false }`", [Signal], EveryNamedTerminal);
+    // Ends a session, so it needs what `SESSION_KILL` needs.
+    C_HOLD_CLOSE_SESSION = verbs(
+        "`HOLD_CLOSE { end_session: true }`", [Terminate], SessionsOfNamedTerminals
+    );
     C_REOPEN_CLOSED = verbs("`REOPEN_CLOSED { ids: [..] }`", [Signal], EveryNamedTerminal);
     C_REOPEN_NEWEST = verbs("`REOPEN_CLOSED { ids: [] }`", [Signal], Global);
     C_RESIZE_TERMINAL = deny("`RESIZE_TERMINAL` (unallocated)");
@@ -275,9 +281,13 @@ rule_table! {
     C_GET_CREATION = verbs("`GET_CREATION`", [Inventory], KeyedSession);
     C_SESSION_CREATE = verbs("`SESSION_CREATE`, `SESSION_ENSURE`", [Create], Global);
     C_SESSION_ORGANIZE = verbs(
-        "`SESSION_RENAME`, `SESSION_SET_PROJECT`, `SESSION_SET_LIFETIME`, `INBOX_RESOLVE`",
+        "`SESSION_RENAME`, `SESSION_SET_PROJECT`, `SESSION_SET_LIFETIME` otherwise, `INBOX_RESOLVE`",
         [Organize],
         KeyedSession,
+    );
+    // As `F_KEEP_EMPTY_CLEAR`, for the organization command.
+    C_SESSION_SET_EPHEMERAL = verbs(
+        "`SESSION_SET_LIFETIME { lifetime: Ephemeral }`", [Organize, Terminate], KeyedSession
     );
     C_SESSION_DELETE = verbs("`SESSION_DELETE`, `SESSION_KILL`", [Terminate], KeyedSession);
     C_RESOURCE_CREATE = verbs("`RESOURCE_CREATE`", [Create], KeyedSession);

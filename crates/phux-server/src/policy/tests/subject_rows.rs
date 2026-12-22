@@ -183,8 +183,8 @@ fn rows(world: &mut World) -> Vec<Row> {
                 terminal: t.clone(),
                 owner_terminal: world.beta.clone(),
             },
-            &[&[&s("bind", &ta), &s("bind", &tb)]],
-            &[&[&s("bind", &ta)], &[&s("bind", &tb)]],
+            &[&[&s("organize", &ga), &s("organize", &gb)]],
+            &[&[&s("organize", &ga)], &[&s("organize", &gb)]],
         ),
         on_terminal(
             FrameKind::SubscribeEvents {
@@ -230,8 +230,8 @@ fn rows(world: &mut World) -> Vec<Row> {
                 SESSION_KEEP_EMPTY_KEY,
                 &encode_session_keep_empty("alpha", false),
             ),
-            &[&[&s("signal", &ga)], &[&s("signal", "host")]],
-            &[&[&s("signal", &gb)], &[&s("signal", &ta)]],
+            &[&[&s("terminate", &ga)], &[&s("terminate", "host")]],
+            &[&[&s("terminate", &gb)], &[&s("terminate", &ta)]],
         ),
         denied(set(Scope::Global, SESSION_KEEP_EMPTY_KEY, b"alpha")),
         on_global(set(Scope::Global, CONFIG_RELOAD_KEY, b"1"), "signal"),

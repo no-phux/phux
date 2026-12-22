@@ -31,9 +31,18 @@ impl HeldWords {
 /// catalog name in sentence case ("Rename session").
 #[must_use]
 pub fn held_words(approval: &Approval) -> HeldWords {
-    let object = objects(&approval.subjects);
+    let sessions: Vec<_> = (approval.subjects.iter())
+        .filter(|subject| subject.starts_with("session:"))
+        .cloned()
+        .collect();
+    // An undoable close that ends a session also lists the panes in it.
+    let object = if approval.method == "HOLD_CLOSE" && !sessions.is_empty() {
+        objects(&sessions)
+    } else {
+        objects(&approval.subjects)
+    };
     let verb = match approval.method.as_str() {
-        "KILL_RESOURCE" | "KILL_RESOURCES" | "KILL_RESOURCE_IF" | "SESSION_KILL" => {
+        "KILL_RESOURCE" | "KILL_RESOURCES" | "KILL_RESOURCE_IF" | "SESSION_KILL" | "HOLD_CLOSE" => {
             "Close".to_owned()
         }
         "SESSION_DELETE" => "Delete".to_owned(),
@@ -176,6 +185,11 @@ mod tests {
             line("SESSION_KILL", None, &["session:work"]),
             "Close session 'work'"
         );
+        assert_eq!(
+            line("HOLD_CLOSE", None, &["session:work", "terminal:1"]),
+            "Close session 'work'"
+        );
+        assert_eq!(line("HOLD_CLOSE", None, &["terminal:1"]), "Close pane @1");
         assert_eq!(line("SHUTDOWN", None, &["global"]), "Shut down the server");
         assert_eq!(
             line(

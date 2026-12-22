@@ -80,7 +80,7 @@ macro_rules! organization_commands {
         project: Option<String>,
     },
     /// Change a session's lifetime; `Ephemeral` on an empty session deletes
-    /// it.
+    /// it, and needs `TERMINATE` as well as `ORGANIZE`, empty or not.
     SessionSetLifetime {
         /// Caller-generated operation id.
         operation: OperationId,

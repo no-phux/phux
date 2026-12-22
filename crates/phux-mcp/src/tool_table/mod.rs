@@ -294,7 +294,7 @@ pub(crate) const TOOLS: &[Row] = &[
     cli(
         "phux_move_pane",
         "mv",
-        Touches::Wire(&[RESOLVE, "GET_METADATA", METADATA_WRITE, "MOVE_RESOURCE"]),
+        Touches::Wire(&[RESOLVE, "GET_METADATA", METADATA_WRITE, "RESOURCE_MOVE"]),
     ),
     cli("phux_swap_pane", "swap-pane", UPDATE_METADATA),
     residue(

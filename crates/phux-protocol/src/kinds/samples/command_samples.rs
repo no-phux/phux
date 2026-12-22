@@ -139,6 +139,14 @@ fn org_command_samples() -> Vec<(Command, &'static Rule)> {
                 session: session_key(),
                 lifetime: SessionLifetime::Ephemeral,
             },
+            &C_SESSION_SET_EPHEMERAL,
+        ),
+        (
+            Command::SessionSetLifetime {
+                operation: operation(),
+                session: session_key(),
+                lifetime: SessionLifetime::Persistent,
+            },
             &C_SESSION_ORGANIZE,
         ),
         (
@@ -595,6 +603,14 @@ pub(crate) fn command_samples() -> Vec<(Command, &'static Rule)> {
                 end_session: false,
             },
             &C_HOLD_CLOSE,
+        ),
+        (
+            Command::HoldClose {
+                ids: vec![terminal()],
+                grace_ms: 60_000,
+                end_session: true,
+            },
+            &C_HOLD_CLOSE_SESSION,
         ),
         (
             Command::ReopenClosed {

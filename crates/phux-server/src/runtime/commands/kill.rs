@@ -83,7 +83,8 @@ fn kill_if_refusal(
 /// Handle `KILL_RESOURCES`: close every local id under one lock,
 /// then relay each satellite's part and await every answer. An unkeyed batch
 /// answers `OK` (skips and relay failures are logged); a keyed batch
-/// answers one outcome per id, merged across hops.
+/// answers one outcome per id, merged across hops. A persistent session it
+/// empties stays; only an explicit end deletes one.
 pub(crate) async fn handle_kill_terminals(
     state: &SharedState,
     client_id: ClientId,
@@ -91,7 +92,7 @@ pub(crate) async fn handle_kill_terminals(
     operation_id: Option<phux_protocol::ids::IdempotencyKey>,
 ) -> CommandResult {
     let attribution = kill_attribution(client_id, operation_id);
-    let local = match kill_local_batch(state, ids, attribution, false) {
+    let local = match kill_local_batch(state, ids, attribution, Batch::Kill) {
         Ok(local) => local,
         Err(refused) => return refused,
     };
@@ -120,29 +121,32 @@ pub(crate) async fn handle_kill_terminals(
 }
 
 /// `CLOSE_TAB_RESOURCES` (ADR-0114): the atomic local close of
-/// [`handle_kill_terminals`] that keeps keep-empty sessions. Unkeyed; the
-/// satellite parts are relayed detached and not awaited.
+/// [`handle_kill_terminals`]. Unkeyed; the satellite parts are relayed
+/// detached and not awaited.
 pub(crate) fn handle_close_tab_resources(
     state: &SharedState,
     ids: &[phux_protocol::ids::ResourceId],
 ) -> CommandResult {
-    if let Err(refused) =
-        kill_local_batch(state, ids, crate::state::CloseAttribution::default(), true)
-    {
+    let attribution = crate::state::CloseAttribution::default();
+    if let Err(refused) = kill_local_batch(state, ids, attribution, Batch::CloseTab) {
         return refused;
     }
     relay_close_tab_partitions(state, ids);
     CommandResult::Ok
 }
 
-/// The local close of a whole session's panes that, like an unkeyed
-/// `KILL_RESOURCES`, deletes the session they empty: an expired Undo Close
-/// of a session.
+/// The local close of a whole session's panes that also deletes the session
+/// they empty, a persistent one included: a `HOLD_CLOSE` with `end_session`,
+/// admitted on `TERMINATE` for the session. `held` is the session a finished
+/// grace was for, the only one it may delete; `None` ends at once every
+/// session `ids` empties, as admission checked each.
 pub(crate) fn kill_session_panes(
     state: &SharedState,
     ids: &[phux_protocol::ids::ResourceId],
+    held: Option<phux_core::SessionKey>,
 ) -> CommandResult {
-    match kill_local_batch(state, ids, crate::state::CloseAttribution::default(), false) {
+    let attribution = crate::state::CloseAttribution::default();
+    match kill_local_batch(state, ids, attribution, Batch::EndSession(held)) {
         Ok(_) => CommandResult::Ok,
         Err(refused) => refused,
     }
@@ -181,20 +185,50 @@ struct LocalKillResults {
     not_found: Vec<phux_protocol::ids::ResourceId>,
 }
 
+/// The command a local batch close serves.
+#[derive(Clone, Copy)]
+enum Batch {
+    Kill,
+    CloseTab,
+    /// Also delete the sessions the batch empties, or only the one given.
+    EndSession(Option<phux_core::SessionKey>),
+}
+
+impl Batch {
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Kill => "KILL_RESOURCES",
+            Self::CloseTab => "CLOSE_TAB_RESOURCES",
+            Self::EndSession(_) => "HOLD_CLOSE",
+        }
+    }
+
+    /// The sessions to delete once `targets` are closed.
+    fn ended_sessions(
+        self,
+        s: &crate::state::ServerState,
+        targets: &[phux_core::ids::ResourceId],
+    ) -> Vec<phux_core::ids::SessionId> {
+        let Self::EndSession(held) = self else {
+            return Vec::new();
+        };
+        let mut covered = s.sessions_covered_by(targets);
+        if held.is_some() {
+            covered.retain(|id| s.registry().session_key(*id) == held);
+        }
+        covered
+    }
+}
+
 /// Close the local ids of a batch under one lock and return which named a
-/// live resource and which named nothing. `preserve_keep_empty` is
-/// `CLOSE_TAB_RESOURCES`.
+/// live resource and which named nothing.
 fn kill_local_batch(
     state: &SharedState,
     ids: &[phux_protocol::ids::ResourceId],
     attribution: crate::state::CloseAttribution,
-    preserve_keep_empty: bool,
+    batch: Batch,
 ) -> Result<LocalKillResults, CommandResult> {
-    let label = if preserve_keep_empty {
-        "CLOSE_TAB_RESOURCES"
-    } else {
-        "KILL_RESOURCES"
-    };
+    let label = batch.label();
     let (results, committed) = state.with_mut(|s| {
         let mut targets = Vec::with_capacity(ids.len());
         let mut results = LocalKillResults::default();
@@ -207,19 +241,12 @@ fn kill_local_batch(
                 results.not_found.push(wire_id.clone());
             }
         }
-        // A batch naming every pane of a persistent session keeps its
-        // destructive legacy meaning: the emptied session is deleted too.
-        // CLOSE_TAB_RESOURCES keeps it (ADR-0114).
-        let covered = if preserve_keep_empty {
-            Vec::new()
-        } else {
-            s.sessions_covered_by(&targets)
-        };
+        let ended = batch.ended_sessions(s, &targets);
         let mut committed = commit_user_close(s, &targets, attribution)?;
         let actor = attribution
             .actor
             .map_or_else(phux_core::Actor::owner, |client| s.actor_for(client));
-        for name in s.delete_emptied_sessions(&covered, &actor) {
+        for name in s.delete_emptied_sessions(&ended, &actor) {
             let _ = s.metadata_broadcast(
                 &phux_protocol::wire::frame::Scope::Global,
                 ServerInterceptedKey::SessionKeepEmpty,
