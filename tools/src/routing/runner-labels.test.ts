@@ -1,6 +1,19 @@
 import { expect, test } from "bun:test";
 import { appleLegs } from "./runner-labels.ts";
 
+test("unresolved runner expressions cannot silently drop Apple shards", () => {
+  const strategy = { matrix: { apple: [true, false], shard: [1, 2] } };
+  for (const runner of [
+    "${{ matrix.apple && 'macos-26' || 'ubuntu-24.04' }}",
+    "${{ format('{0}-26', matrix.os) }}",
+    "${{ inputs.platform }}-${{ matrix.shard }}",
+  ]) {
+    expect(() => appleLegs("build", { "runs-on": runner, strategy })).toThrow(
+      "Review Apple budget for dynamic runner",
+    );
+  }
+});
+
 test("spaces between matrix path tokens preserve Apple shards and quoted keys", () => {
   const target = [{ "build os": ["macos-26"] }, { "build os": ["ubuntu-24.04"] }];
   const strategy = { matrix: { target, shard: [1, 2] } };
