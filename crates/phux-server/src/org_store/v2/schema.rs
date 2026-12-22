@@ -120,6 +120,13 @@ CREATE TABLE registrations (
     sum BLOB NOT NULL,
     PRIMARY KEY (creator, generation)
 );
+CREATE TABLE homes (
+    block BLOB NOT NULL,
+    run INTEGER NOT NULL,
+    proof_hash BLOB NOT NULL,
+    sum BLOB NOT NULL,
+    PRIMARY KEY (block, run)
+);
 CREATE TABLE receipts (
     operation BLOB PRIMARY KEY,
     at INTEGER NOT NULL,

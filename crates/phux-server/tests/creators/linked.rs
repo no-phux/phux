@@ -1,0 +1,185 @@
+//! Creators built into the server, through [`Linked`].
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use phux_core::block::{BlockKey, CreatorName, Op, RunId, RunState};
+use phux_creator_kit::toy::{Board, Echo};
+use phux_creator_kit::{Core, Restart, Use, owner};
+use phux_resource::creator::{
+    Body, Creator, Input, InputAct, InputVerdict, OpenView, Resume, Stop, Tag,
+};
+use phux_server::creators::{Linked, QUEUED_MESSAGES};
+
+use crate::core::{Server, new_block, nowhere, run};
+use crate::puppet::settle;
+
+fn tag(text: &str) -> Tag {
+    text.parse().unwrap()
+}
+
+/// Link a creator in, as the server would.
+fn hold(
+    server: &Server,
+    creator: Arc<dyn Creator>,
+    carried: BTreeMap<(BlockKey, RunId), Resume>,
+) -> Linked {
+    let name = creator.declare().name;
+    let (linked, said) = Linked::new(creator, carried, None);
+    let peer = Box::new(linked.clone());
+    let id = server.with(|registry, _| registry.connect_linked(&name, peer));
+    let server = server.clone();
+    tokio::task::spawn_local(async move {
+        while let Some(message) = said.next().await {
+            server.with(|registry, now| registry.hear(id, message, 0, now));
+        }
+        server.with(|registry, _| registry.disconnected(id));
+    });
+    linked
+}
+
+fn text(body: &'static str) -> Input {
+    Input {
+        format: tag("text/plain"),
+        body: Body::from(body),
+        act: InputAct::Typed,
+        operation: Some(phux_core::OperationId::from_bytes([7; 16])),
+        quiet_ms: None,
+    }
+}
+
+#[test]
+fn a_linked_creator_starts_is_typed_into_and_ends() {
+    run(async {
+        let server = Server::new();
+        let echo = Arc::new(Echo::default());
+        let name: CreatorName = echo.declare().name;
+        drop(hold(&server, echo.clone(), BTreeMap::new()));
+        settle().await;
+        let opened = Core::open(&server, &name, &Echo::flavor(), Echo::options("hi "), None);
+        let (block, run) = opened.await.unwrap();
+        let verdict = Core::input(&server, block, text("a")).await;
+        assert_eq!(verdict, Some(InputVerdict::Taken));
+        settle().await;
+        let (seq, bytes) = Core::stream(&server, block, &tag("screen"));
+        assert!(seq > 0 && String::from_utf8_lossy(&bytes).contains('a'));
+        let view = OpenView {
+            output: tag("screen"),
+            formats: echo.declare().flavors[0].outputs[0].formats.clone(),
+            size: None,
+        };
+        let cut = Core::view(&server, block, view).await.unwrap();
+        assert_eq!(cut.after, seq);
+        assert!(Core::save(&server, block).await.is_ok());
+        Core::stop(&server, block, Stop::Now);
+        settle().await;
+        assert!(Core::ended(&server, block, run).is_some());
+        assert_eq!(echo.began(), 1);
+    });
+}
+
+#[test]
+fn a_linked_creator_announces_and_asks() {
+    run(async {
+        let server = Server::new();
+        let board = Arc::new(Board::default());
+        let name: CreatorName = board.declare().name;
+        drop(hold(&server, board, BTreeMap::new()));
+        settle().await;
+        let model = Core::model(&server);
+        let own: Vec<_> = model.blocks().filter(|b| b.external.is_some()).collect();
+        assert_eq!(own.len(), 1, "its own block");
+        assert_eq!(own[0].made_by.creator, name);
+        // Closing it is answered: it goes on there.
+        Core::close(&server, own[0].key).unwrap();
+        settle().await;
+        assert_eq!(Core::model(&server).stops().count(), 0);
+    });
+}
+
+/// What an upgrade carried over goes on under the same run, and what could
+/// not be carried is lost.
+#[test]
+fn a_carried_run_goes_on_in_the_next_server() {
+    run(async {
+        for is_carried in [true, false] {
+            let server = Server::new();
+            let echo = Arc::new(Echo::default());
+            let name: CreatorName = echo.declare().name;
+            let linked = hold(&server, echo, BTreeMap::new());
+            settle().await;
+            let options = Echo::options("hi ");
+            let opened = Core::open(&server, &name, &Echo::flavor(), options, None);
+            let (block, run) = opened.await.unwrap();
+            Core::input(&server, block, text("a")).await;
+            let mut carried = linked.hand_over().await;
+            assert_eq!(carried.len(), 1);
+            if !is_carried {
+                carried.clear();
+            }
+            Core::restart(&server, Restart::Upgrade).await.unwrap();
+            drop(hold(&server, Arc::new(Echo::default()), carried));
+            settle().await;
+            let model = Core::model(&server);
+            let now = model.block(block).unwrap().run.clone().unwrap();
+            assert_eq!(now.id, run);
+            if !is_carried {
+                // Without a proof it is not of the same line, so nobody can
+                // say yet that it is lost.
+                assert_eq!(now.state, RunState::Running);
+                assert_eq!(Core::input(&server, block, text("b")).await, None);
+                continue;
+            }
+            let verdict = Core::input(&server, block, text("b")).await;
+            assert_eq!(verdict, Some(InputVerdict::Taken));
+            settle().await;
+            let (_, bytes) = Core::stream(&server, block, &tag("screen"));
+            assert!(String::from_utf8_lossy(&bytes).ends_with("ab"));
+        }
+    });
+}
+
+/// It has no credit, so its queue is what bounds it.
+#[test]
+fn a_linked_creator_that_floods_is_given_up() {
+    run(async {
+        let server = Server::new();
+        let echo = Arc::new(Echo::default());
+        let name = echo.declare().name;
+        let (linked, said) = Linked::new(echo, BTreeMap::new(), None);
+        let id = server.with(|registry, _| registry.connect_linked(&name, Box::new(linked)));
+        let register = said.next().await.unwrap();
+        server.with(|registry, now| registry.hear(id, register, 0, now));
+        settle().await;
+        let options = Echo::options("hi ");
+        let op = Op::Open {
+            block: Box::new(new_block(&name, &Echo::flavor(), &options)),
+            at: nowhere(),
+            on: None,
+        };
+        // The creator is done with its list, which nobody has taken yet.
+        let opened = server.ask_with(op, vec![options], None).unwrap();
+        let block = opened.reply.blocks[0].block;
+        settle().await;
+        for _ in 0..=QUEUED_MESSAGES {
+            let used = Use {
+                method: tag("text"),
+                args: Echo::options(""),
+                from: owner(),
+            };
+            drop(server.ask_of(&name, block, used));
+        }
+        settle().await;
+        let mut taken = 0;
+        while said.next().await.is_some() {
+            taken += 1;
+        }
+        assert_eq!(taken, QUEUED_MESSAGES);
+        server.with(|registry, _| registry.disconnected(id));
+        assert!(!server.see(|registry| registry.is_connected(id)));
+        // Nobody knows whether what it was starting runs.
+        let model = Core::model(&server);
+        let run = model.block(block).unwrap().run.clone().unwrap();
+        assert_eq!(run.state, RunState::Starting);
+    });
+}

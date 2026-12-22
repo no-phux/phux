@@ -141,11 +141,11 @@ fn a_damaged_counter_locks_nobody_out_and_repeats_nothing() {
             let mut server = Server::new();
             let mut held = BTreeSet::new();
             for proof in 1..=3 {
-                let given = register(&mut server.store, &name, proof, &held);
+                register(&mut server.store, &name, proof, &held);
                 if proof < 3 && change.contains("generation = 3") {
                     continue;
                 }
-                held.insert(phux_core::block::CreatorGeneration(given));
+                held.insert([proof; 32]);
             }
             let path = server.path();
             let (_dir, _, now) = server.stop();
