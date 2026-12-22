@@ -110,8 +110,7 @@ fn detail(updater: &Updater, remote: Option<&str>) -> Vec<String> {
         .message
         .clone()
         .filter(|said| Some(said) != waits.as_ref());
-    // One wait at a time: a server update that goes first says its own.
-    lines.extend(updater.app_waits().filter(|_| updater.action().is_none()));
+    lines.extend(updater.app_waits());
     lines.extend(waits);
     lines.extend(said);
     lines
@@ -159,10 +158,11 @@ pub(super) fn card(desk: &Desk, p: &Tokens) -> Option<El> {
     }
     card.body
         .extend(percent.map(|percent| progress(percent, t).key("update-card-progress")));
-    card.actions
-        .extend((updater.action()).map(|action| act_button(action, "update-act", Size::SMALL, t)));
+    // The way around comes before the one primary action, at the corner.
     card.actions
         .extend(anyway_button(updater, "update-anyway", Size::SMALL, t));
+    card.actions
+        .extend((updater.action()).map(|action| act_button(action, "update-act", Size::SMALL, t)));
     Some(notice_card::card(card, false, false, t))
 }
 
@@ -350,7 +350,6 @@ pub(super) fn warnings(desk: &Desk, t: &Tokens) -> Option<El> {
     let s = &t.space;
     let updater = &desk.updater;
     let mut messages: Vec<_> = updater.message.iter().cloned().collect();
-    messages.extend(updater.app_waits());
     if let Some((now, incoming)) = updater.protocol_warning() {
         messages.push(format!(
             "Protocol {now} → {incoming}. The server needs updating too."

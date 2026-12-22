@@ -9,6 +9,11 @@ impl Updater {
         self.manage_phux = true;
         self.cli = Some(cli(protocol));
     }
+
+    /// Open the card as "Check for updates" does, without a check.
+    pub(crate) fn ask_for_test(&mut self) {
+        self.asked = true;
+    }
 }
 
 /// A server that moves to a protocol this app can't speak would leave the
