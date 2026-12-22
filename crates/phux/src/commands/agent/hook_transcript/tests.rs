@@ -10,12 +10,31 @@ fn no_transcript(_: &Path) -> Option<(String, String)> {
 }
 
 fn render_json(payload: &Value) -> Option<Value> {
-    render(payload.to_string().as_bytes(), 1_700, false, no_transcript)
+    render(
+        payload.to_string().as_bytes(),
+        1_700,
+        false,
+        None,
+        no_transcript,
+    )
 }
 
 /// `PHUX_AGENT_TRANSCRIPT=full`: tool entries carry their output.
 fn render_full(payload: &Value) -> Option<Value> {
-    render(payload.to_string().as_bytes(), 1_700, true, no_transcript)
+    render(
+        payload.to_string().as_bytes(),
+        1_700,
+        true,
+        None,
+        no_transcript,
+    )
+}
+
+#[test]
+fn grok_hook_labels_the_entry_even_when_the_payload_names_claude() {
+    let raw = br#"{"hook_event_name":"UserPromptSubmit","prompt":"hello","provider":"claude"}"#;
+    let data = render(raw, 1_700, false, Some("grok"), no_transcript).expect("an entry");
+    assert_eq!(data["provider"], "grok");
 }
 
 #[test]
@@ -209,7 +228,7 @@ fn stop_prefers_the_supplied_message_then_the_transcript() {
     assert_eq!(supplied["entry"]["text"], "All green.");
 
     let payload = json!({ "hook_event_name": "Stop", "transcript_path": "/t.jsonl" });
-    let read = render(payload.to_string().as_bytes(), 1, false, |path| {
+    let read = render(payload.to_string().as_bytes(), 1, false, None, |path| {
         assert_eq!(path, Path::new("/t.jsonl"));
         Some(("msg_9".to_owned(), "Done.".to_owned()))
     })
@@ -244,8 +263,8 @@ fn other_events_and_bad_payloads_print_nothing() {
             None
         );
     }
-    assert_eq!(render(b"", 0, false, no_transcript), None);
-    assert_eq!(render(b"not json", 0, false, no_transcript), None);
+    assert_eq!(render(b"", 0, false, None, no_transcript), None);
+    assert_eq!(render(b"not json", 0, false, None, no_transcript), None);
     assert_eq!(
         render_json(&json!({ "hook_event_name": "UserPromptSubmit", "prompt": "  " })),
         None

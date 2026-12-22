@@ -124,7 +124,7 @@ emit_transcript() {
   [ -n "$payload" ] || return 0
   [ -s "$payload" ] || return 0
   entry=$(mktemp 2>/dev/null) || return 0
-  if "$phux" agent hook-transcript < "$payload" > "$entry" 2>/dev/null && [ -s "$entry" ]; then
+  if PHUX_AGENT_KIND=claude "$phux" agent hook-transcript < "$payload" > "$entry" 2>/dev/null && [ -s "$entry" ]; then
     emit_once "$entry" --type provider_raw --data -
   fi
   rm -f "$entry"
