@@ -80,8 +80,23 @@ fn holder(case: &Case<'_>) -> Option<(BlockKey, CreatorGeneration)> {
     (here && going && other).then_some((key, run.generation))
 }
 
+/// Who else, still here, must stop an earlier run of a block that its creator
+/// takes back: that settles those too.
+fn stopping<'a>(case: &'a Case<'_>) -> impl Iterator<Item = (BlockKey, CreatorGeneration)> + 'a {
+    let by = case.ask.caller.creator.as_ref();
+    let stops = case.before.stops.values().filter(move |stop| {
+        let named = matches!(case.op, Op::Withdraw { block, .. } if *block == stop.block);
+        let live = case.creators.get(&stop.creator);
+        let here = live.is_some_and(|live| live.contains(&stop.run.generation));
+        let other =
+            by.is_some_and(|by| by.name == stop.creator && by.generation != stop.run.generation);
+        named && here && other && stop.run.state != RunState::Lost
+    });
+    stops.map(|stop| (stop.block, stop.run.generation))
+}
+
 pub fn check(case: &Case<'_>, out: &mut Faults) {
-    let holder = holder(case);
+    let holder = holder(case).or_else(|| stopping(case).next());
     hold(out, holder.is_none(), HOLDS, || {
         format!("{holder:?} still had it when {:?} was done", case.op)
     });
@@ -89,5 +104,13 @@ pub fn check(case: &Case<'_>, out: &mut Faults) {
 
 /// Whether a refusal names the one that really has it.
 pub fn is_true(case: &Case<'_>, block: BlockKey, generation: CreatorGeneration) -> bool {
-    holder(case) == Some((block, generation))
+    let who = (block, generation);
+    holder(case) == Some(who) || stopping(case).any(|other| other == who)
+}
+
+/// Whether an announcement, which goes to the newest registration here, is
+/// about a run that a later one had before it went.
+pub fn had_later(case: &Case<'_>) -> bool {
+    let claim = claim(case).filter(|_| matches!(case.op, Op::Open { .. }));
+    claim.is_some_and(|(_, run, claimed)| claimed.is_some_and(|by| by < run.generation))
 }

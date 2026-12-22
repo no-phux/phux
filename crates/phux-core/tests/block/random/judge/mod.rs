@@ -15,6 +15,7 @@ mod arranged;
 mod closing;
 mod edits;
 mod follow;
+pub mod heirs;
 mod held;
 pub mod history;
 mod places;

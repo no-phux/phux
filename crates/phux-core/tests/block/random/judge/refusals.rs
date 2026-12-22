@@ -4,8 +4,8 @@
 use std::collections::BTreeSet;
 
 use phux_core::block::{
-    Block, BlockKey, Broken, CloseTarget, EndsWith, Home, NewBlock, Op, PlaceAt, Record, Refusal,
-    Role, Rule, RunState, Why,
+    Block, BlockKey, Broken, CloseTarget, CreatorName, EndsWith, Home, NewBlock, Op, PlaceAt,
+    Record, Refusal, Role, Rule, RunState, Why,
 };
 
 use phux_core::SessionKey;
@@ -81,7 +81,7 @@ fn is_true(case: &Case<'_>, refusal: &Refusal) -> bool {
         Refusal::Unauthorized { verb, on, .. } => {
             case.ask.barred.as_ref() == Some(&(*verb, on.clone()))
         }
-        Refusal::NotTheOwner => !may_say(case),
+        Refusal::NotTheOwner => !may_say(case) || super::held::had_later(case),
         Refusal::HeldElsewhere { block, generation } => {
             super::held::is_true(case, *block, *generation)
         }
@@ -141,7 +141,7 @@ fn is_true(case: &Case<'_>, refusal: &Refusal) -> bool {
             )
         }
         Refusal::OnlyOnce(key) => block(key).is_some_and(|b| !b.facts.can_run_again),
-        Refusal::CreatorAway(name) => case.creators.get(name).is_none_or(BTreeSet::is_empty),
+        Refusal::CreatorAway(name) => is_away(case, name),
         Refusal::ClosedHere { block: key, .. } => block(key).is_none(),
         Refusal::AlreadyHere(key) => twice(case) || block(key).is_some(),
         Refusal::IdTaken(key) => {
@@ -191,6 +191,17 @@ const fn twice(case: &Case<'_>) -> bool {
         case.op,
         Op::TabOpen { .. } | Op::SessionCreate { .. } | Op::SessionEnsure { .. }
     )
+}
+
+/// Whether a creator is not here, or not as the registration a request names.
+fn is_away(case: &Case<'_>, name: &CreatorName) -> bool {
+    let live = case.creators.get(name);
+    match case.op {
+        Op::HandOver { generation, .. } | Op::StartAgain { generation, .. } => {
+            live.is_none_or(|live| !live.contains(generation))
+        }
+        _ => live.is_none_or(BTreeSet::is_empty),
+    }
 }
 
 /// Whether the caller had every right to say what it said.
