@@ -22,11 +22,16 @@ fn claim<'a>(case: &'a Case<'_>) -> Option<(BlockKey, &'a Run, Option<CreatorGen
             run,
             generation,
             ..
+        }
+        | Op::StartAgain {
+            block,
+            run,
+            generation,
         } => (*block, Some(*run), Some(*generation)),
         Op::RunEnded { block, run, .. }
         | Op::RunLost { block, run }
         | Op::RunSaved { block, run, .. } => (*block, Some(*run), by),
-        Op::Withdraw { block } => (*block, None, by),
+        Op::Withdraw { block, .. } => (*block, None, by),
         Op::Open { block, .. } if block.start == StartNow::AlreadyRunning => {
             let found = case.before.externals.iter().find(|((creator, id), _)| {
                 *creator == block.made_by.creator && Some(id) == block.external.as_ref()

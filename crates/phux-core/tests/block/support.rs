@@ -66,6 +66,7 @@ pub const FACTS: Facts = Facts {
     controllable: true,
     ends_with: EndsWith::Server,
     holds_server: true,
+    converses: false,
 };
 
 /// Block `n`, in session 1, detached.
