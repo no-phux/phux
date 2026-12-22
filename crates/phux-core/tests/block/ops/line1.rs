@@ -261,13 +261,44 @@ fn an_old_client_may_lock_a_tab_whose_last_block_is_stopping() {
     let session = host.work();
     let a = host.block(new_tab(session));
     let (tab, run) = (host.tab(a), host.run(a));
-    host.ok(Op::StopRun {
-        block: a,
+    let stop = |block, run| Op::StopRun {
+        block,
         run,
         force: false,
-    });
-    let lock = Op::TabLock { tab, locked: true };
-    assert_eq!(host.refused(lock.clone()), Refusal::NothingToLock(tab));
+    };
+    host.ok(stop(a, run));
+    let lock = |locked| Op::TabLock { tab, locked };
+    assert_eq!(host.refused(lock(true)), Refusal::NothingToLock(tab));
     host.line1 = true;
-    host.ok(lock);
+    host.ok(lock(true));
+
+    // Nor is it more than that: a lock still counts one that is stopping as
+    // gone when another leaves.
+    host.ok(lock(false));
+    let b = host.block(beside(a, phux_core::block::Side::Right));
+    host.ok(lock(true));
+    let leave = Op::Place {
+        block: b,
+        at: super::host::detached(session),
+    };
+    assert_eq!(host.refused(leave), Refusal::TabLocked(tab));
+    // And one that is closing is nothing to lock.
+    host.ok(lock(false));
+    host.ok(close(CloseTarget::Tab(tab), 5000));
+    assert!(host.try_as(&owner(), lock(true)).is_err());
+}
+
+#[test]
+fn only_an_old_client_has_a_session_wait_again() {
+    let mut host = Host::new();
+    let session = host.work();
+    let wait = Op::SessionAwait { session };
+    assert!(matches!(host.refused(wait.clone()), Refusal::Invalid(_)));
+    host.line1 = true;
+    host.ok(wait);
+    let row = host.model.session(session).unwrap();
+    assert!(row.awaiting);
+    let expected = row.revision;
+    host.ok(Op::SessionAccept { session, expected });
+    assert!(!host.model.session(session).unwrap().awaiting);
 }
