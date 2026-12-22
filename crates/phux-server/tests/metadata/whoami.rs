@@ -31,6 +31,13 @@ fn whoami_reports_each_connections_route_and_refuses_client_writes() {
         let me = nix::unistd::getuid().as_raw();
 
         let (mut plain, _) = connect_as(&server.socket, "whoami", full_caps()).await;
+        let raw = get(&mut plain, 9, Scope::Global).await.unwrap();
+        let raw: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+        assert_eq!(
+            raw.get("peer_pane"),
+            Some(&serde_json::Value::Null),
+            "{raw}"
+        );
         let record = whoami(&mut plain, 1).await;
         assert_eq!(record.schema_version, 1);
         assert_eq!(record.auth_route, "uds");

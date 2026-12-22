@@ -289,3 +289,23 @@ fn a_failed_save_is_retried_without_writing_on_every_frame() {
         ResourceId::local(9)
     );
 }
+
+/// New Window makes a session. The name it picked before this window knew
+/// what the server has may be taken: it takes another, never that session.
+#[test]
+fn a_new_window_never_opens_an_existing_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let (client, mut desk) = open(&dir.path().join("prefs.json"), 1, 1, 2, false);
+    desk.launch.session = Some("work".into());
+    desk.machines.makes_session = true;
+    assert!(desk.settle_home(&client));
+    assert_eq!(client.selected_session(), None);
+    let made = (crate::wire_fixture::outbound(&client).into_iter()).find_map(|frame| match frame {
+        phux_protocol::wire::frame::FrameKind::Command {
+            command: Command::SessionCreate { name, .. },
+            ..
+        } => Some(name),
+        _ => None,
+    });
+    assert!(made.is_some_and(|name| name != "work" && name != "newest"));
+}

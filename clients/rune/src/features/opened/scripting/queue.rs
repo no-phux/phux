@@ -191,7 +191,7 @@ impl Desk {
                             .is_some()
                 })
             }),
-            Request::Show { session: Some(_) } => {
+            Request::Show { session: Some(_) } | Request::ShowSession { .. } => {
                 self.connection.client.is_none() || self.view_is_qualified()
             }
             _ => true,
@@ -250,7 +250,7 @@ impl Desk {
         }
         let folder = match request {
             Request::Run { folder, .. } | Request::NewSession { folder, .. } => folder.as_deref(),
-            Request::Show { .. } | Request::Perform(_) => None,
+            Request::Show { .. } | Request::ShowSession { .. } | Request::Perform(_) => None,
         };
         if folder.is_some() && self.machines.current.is_some() {
             return Err(
@@ -275,7 +275,8 @@ impl Desk {
             }
             Request::Show {
                 session: Some(name),
-            } => match self.begin_show(name) {
+            }
+            | Request::ShowSession { name, .. } => match self.begin_show(name, request.id()) {
                 Ok(ran) => ran,
                 Err(why) => {
                     // A missing session restores the error line; a failed

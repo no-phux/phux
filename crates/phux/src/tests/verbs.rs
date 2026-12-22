@@ -191,16 +191,18 @@ fn spatial_ratio_validates_at_parse_time() {
 }
 
 /// `take --ttl` beyond the u32 millisecond range is a usage error, not a
-/// silent clamp; the exact boundary (4294967 * 1000 <= `u32::MAX`), an
-/// explicit 0, and no `--ttl` parse.
+/// silent clamp, and the exact boundary (4294967 * 1000 <= `u32::MAX`)
+/// parses. A lease with no TTL would end as the command exits, so `--ttl`
+/// is required and at least a second.
 #[test]
 fn take_ttl_above_u32_ms_range_validates_at_parse_time() {
     assert_parses(&[
         ("phux take @1 --ttl 4294968", false),
         ("phux take @1 --ttl 4294967295", false),
         ("phux take @1 --ttl 4294967", true),
-        ("phux take @1 --ttl 0", true),
-        ("phux take @1", true),
+        ("phux take @1 --ttl 1", true),
+        ("phux take @1 --ttl 0", false),
+        ("phux take @1", false),
     ]);
 }
 

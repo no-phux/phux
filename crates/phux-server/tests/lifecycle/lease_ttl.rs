@@ -7,6 +7,8 @@
 use std::time::Duration;
 
 use phux_protocol::ids::ResourceId;
+use phux_protocol::input::InputEvent;
+use phux_protocol::input::focus::FocusEvent;
 use phux_protocol::wire::frame::{AgentEvent, Command, CommandResult, ControlAction, InputMode};
 use phux_server_testkit::command;
 use tokio::net::UnixStream;
@@ -127,6 +129,51 @@ fn a_released_or_replaced_lease_never_expires_a_later_one() {
         assert_no_control(&mut events, Duration::from_millis(800), |_| true).await;
 
         drop((owner, events, driver));
+        server.stop().await;
+    });
+}
+
+/// A pane's TTL lease is its principal's (`features_ext2.PRINCIPAL_LEASE`):
+/// a one-shot `phux take --ttl` closing its connection leaves it held, a
+/// later connection of the same principal types and gives it back, and an
+/// abandoned one still expires.
+#[test]
+fn a_ttl_lease_outlives_the_connection_that_took_it() {
+    phux_server_testkit::run_local(async {
+        let (server, owner, pane, mut events) = start().await;
+        let mut taker = server.connect().await;
+        acquire(&mut taker, 1, &pane, InputMode::Seize, 60_000).await;
+        control(&mut events, ControlAction::Acquired).await;
+        drop(taker);
+        assert_no_control(&mut events, Duration::from_millis(300), |_| true).await;
+
+        let mut later = server.connect().await;
+        assert!(
+            find(&state(&mut later, 1).await, &pane)
+                .unwrap()
+                .input_holder
+                .is_some(),
+            "the lease outlived the command"
+        );
+        let input =
+            phux_server_testkit::route_input(pane.clone(), InputEvent::Focus(FocusEvent::Gained));
+        assert_eq!(command(&mut later, 2, input).await, CommandResult::Ok);
+        release(&mut later, 3, &pane).await;
+        control(&mut events, ControlAction::Released).await;
+        assert_eq!(
+            find(&state(&mut later, 4).await, &pane)
+                .unwrap()
+                .input_holder,
+            None
+        );
+
+        let mut taker = server.connect().await;
+        acquire(&mut taker, 1, &pane, InputMode::Seize, 150).await;
+        control(&mut events, ControlAction::Acquired).await;
+        drop(taker);
+        control(&mut events, ControlAction::Expired).await;
+
+        drop((owner, events, later));
         server.stop().await;
     });
 }

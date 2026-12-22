@@ -82,7 +82,7 @@ lost.
 - A kill, signal, or detach your grant holds for approval waits for a human:
   `phux approvals` lists it, and you cannot approve your own.
 - Treat set-valued selectors as reads unless the broader mutation is intended;
-  a one-shot `take`/`give` is not a durable lease.
+  `take --ttl` holds a pane for your principal until the TTL or your `give`.
 
 <!-- phux-skill-region: agent -->
 ## Supervising agents
@@ -139,6 +139,10 @@ phux claim take ~/work/shared-checkout --note "landing #1622"
 phux claim renew 42 --ttl 3600           # use the fence returned by take
 phux claim release 42                    # exactly that acquisition, when done
 ```
+
+A job you leave in the background is not in your pane once its shell exits, so
+its mail and claims are refused or not signed as you. Give it
+`--as "@$PHUX_TERMINAL_ID"`, or set `PHUX_AGENT_ADDRESS` to that.
 
 You speak as your pane (`@N`), including headless children. Keep the returned
 fence: it identifies the whole acquired path set. Taking again never renews

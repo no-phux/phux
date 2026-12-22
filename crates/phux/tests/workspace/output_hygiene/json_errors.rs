@@ -70,7 +70,7 @@ fn every_ctx_verb_reports_a_refusal_as_one_contract_line() {
         &["send-keys", "--json", "--socket", sock, "work", "x"],
         &["paste", "work", "text", "--json", "--socket", sock],
         &["rename", "work", "other", "--json", "--socket", sock],
-        &["take", "work", "--json", "--socket", sock],
+        &["take", "work", "--ttl", "30", "--json", "--socket", sock],
         &["give", "work", "--json", "--socket", sock],
         &["signal", "work", "freeze", "--json", "--socket", sock],
         &["approvals", "--json", "--socket", sock],
@@ -90,7 +90,7 @@ fn every_ctx_verb_reports_a_refusal_as_one_contract_line() {
         &["rm", bad, "--json", "--socket", sock],
         &["send-keys", "--json", "--socket", sock, bad, "x"],
         &["paste", bad, "text", "--json", "--socket", sock],
-        &["take", bad, "--json", "--socket", sock],
+        &["take", bad, "--ttl", "30", "--json", "--socket", sock],
         &["give", bad, "--json", "--socket", sock],
         &["signal", bad, "freeze", "--json", "--socket", sock],
     ] {

@@ -33,6 +33,10 @@
       "types": "./dist/src/mail.d.ts",
       "import": "./dist/src/mail.js"
     },
+    "./own-pane": {
+      "types": "./dist/src/own-pane.d.ts",
+      "import": "./dist/src/own-pane.js"
+    },
     "./runner": {
       "types": "./dist/src/runner.d.ts",
       "import": "./dist/src/runner.js"

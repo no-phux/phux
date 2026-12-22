@@ -440,4 +440,6 @@ pub(crate) fn command_target(command: &phux_protocol::wire::frame::Command) -> O
 #[cfg(test)]
 mod fold_tests;
 #[cfg(test)]
+mod frozen_tests;
+#[cfg(test)]
 mod tests;

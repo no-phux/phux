@@ -52,7 +52,7 @@ def smoke(phux, scratch):
         "XDG_STATE_HOME": str(scratch / "state"),
         "XDG_RUNTIME_DIR": str(scratch / "run"),
         "PHUX_PROFILE": "codex-smoke",
-        "PHUX_TERMINAL_ID": "749",
+        "PHUX_AGENT_ADDRESS": "@749",
         "PHUX_WORK_IDLE_EXIT_SECS": "30",
         "OPENAI_BASE_URL": "http://127.0.0.1:1",
         "GIT_ALLOW_PROTOCOL": "file",
@@ -109,4 +109,4 @@ def smoke(phux, scratch):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="px-codex-", dir="/tmp") as directory:
         smoke(Path(sys.argv[1]).absolute(), Path(directory))
-    print("Codex plugin install, pane routing, peek, and acknowledgement passed")
+    print("Codex plugin install, address routing, peek, and acknowledgement passed")

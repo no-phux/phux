@@ -21,14 +21,18 @@ fn world() -> (ServerState, ResourceId) {
     let (_, pane) = state.seed_session("work");
     state.set_connection_grant(HUMAN, ConnectionGrant::owner());
     for agent in [AGENT, OTHER_AGENT] {
-        let grant = ConnectionGrant::scoped(
-            TerminalScopeSet::parse_all(&["*@global"]).unwrap(),
-            Some(agent_id(agent)),
-        )
-        .unwrap();
-        state.set_connection_grant(agent, grant);
+        state.set_connection_grant(agent, automation(agent));
     }
     (state, pane)
+}
+
+/// `credential`'s automation grant, holding every verb.
+fn automation(credential: ClientId) -> ConnectionGrant {
+    ConnectionGrant::scoped(
+        TerminalScopeSet::parse_all(&["*@global"]).unwrap(),
+        Some(agent_id(credential)),
+    )
+    .unwrap()
 }
 
 /// [`world`] plus a paired phone (a registry credential enrolled for a
@@ -185,4 +189,66 @@ fn detach_releases_local_and_satellite_leases_together() {
 
     assert_eq!(state.leases().holder(pane), None);
     assert_eq!(state.federation().satellite_lease_holder(&host, 9), None);
+}
+
+/// A second connection of [`AGENT`]'s credential: the same principal.
+const AGENT_AGAIN: ClientId = ClientId(6);
+
+/// A TTL lease is its principal's: the taker's connection closing leaves
+/// it held, every connection of that principal types and gives it back,
+/// and anyone else is locked out and refused the give.
+#[test]
+fn a_principals_lease_outlives_its_connection_until_given_back() {
+    let (mut state, pane) = world();
+    state.set_connection_grant(AGENT_AGAIN, automation(AGENT));
+    state.set_input_lease(pane, AGENT);
+    state.pin_input_lease(pane, AGENT);
+
+    state.forget_connection(AGENT);
+
+    assert_eq!(state.leases().holder(pane), Some(AGENT), "still held");
+    assert!(
+        !state.input_blocked(pane, AGENT_AGAIN),
+        "the principal types"
+    );
+    for other in [HUMAN, OTHER_AGENT] {
+        assert!(state.input_blocked(pane, other), "{other:?} is locked out");
+        assert_eq!(state.give_input_lease(pane, other), Err(()));
+    }
+    assert!(
+        !state.lease_protected_from(pane, OTHER_AGENT),
+        "still an agent's lease, with no precedence over another agent"
+    );
+    assert_eq!(state.give_input_lease(pane, AGENT_AGAIN), Ok(true));
+    assert_eq!(state.leases().holder(pane), None);
+    assert_eq!(state.give_input_lease(pane, OTHER_AGENT), Ok(false), "open");
+}
+
+/// A grant with no TTL is the connection's again, even one taking over a
+/// principal's lease, and its detach releases it.
+#[test]
+fn a_plain_grant_unpins_and_a_detach_then_releases_it() {
+    let (mut state, pane) = world();
+    state.set_input_lease(pane, AGENT);
+    state.pin_input_lease(pane, AGENT);
+    state.set_input_lease(pane, OTHER_AGENT);
+    assert!(state.leases().principal(pane).is_none());
+
+    state.detach(OTHER_AGENT);
+
+    assert_eq!(state.leases().holder(pane), None);
+}
+
+/// A principal's lease ends at its TTL like any other.
+#[test]
+fn a_principals_lease_expires() {
+    let (mut state, pane) = world();
+    state.set_input_lease(pane, AGENT);
+    state.pin_input_lease(pane, AGENT);
+    state.forget_connection(AGENT);
+
+    assert_eq!(state.expire_input_lease(pane), Some(AGENT));
+
+    assert!(state.leases().principal(pane).is_none());
+    assert!(!state.input_blocked(pane, OTHER_AGENT));
 }

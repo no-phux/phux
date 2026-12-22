@@ -38,18 +38,19 @@ use lifeline::{Patience, await_reply};
 
 #[cfg(feature = "decision-inbox")]
 impl Client {
-    /// Invoke a local decision method with its v1 parameter object.
+    /// Invoke a local decision method with its v1 parameter object, as `actor`.
     ///
     /// # Errors
     /// Returns keeper, validation or revision errors without retrying effects.
     pub fn decision(
         &self,
+        actor: &str,
         method: &str,
         params: serde_json::Value,
     ) -> Result<serde_json::Value, Error> {
         reply!(
             self.call(Request::Decision {
-                actor: crate::caller_address(None),
+                actor: actor.to_owned(),
                 method: method.to_owned(),
                 params,
             })?,

@@ -44,7 +44,8 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
     EnvGroup {
         title: "Set in a pane",
         about: "The server sets these for the program a pane runs. `PHUX_TERMINAL_ID` \
-                is the pane's id as bare digits; `phux` verbs read it to mean \"this pane\".",
+                is the pane's id as bare digits; `phux` verbs read it to mean \"this pane\" \
+                in a process that still runs there.",
         names: &[
             "PHUX_FD_SHRINK_CWD",
             "PHUX_FD_SHRINK_STRICT_CWD",

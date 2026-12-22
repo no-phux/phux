@@ -8,6 +8,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use phux_client::own_pane::OwnPane;
 use serde::Serialize;
 use usage::ValueEnum;
 
@@ -480,15 +481,24 @@ pub(crate) fn doctor_summary() -> Result<(Vec<&'static str>, Vec<&'static str>),
 /// The hidden `phux skill session-start` hook: one line of context for an
 /// agent's new session. Always exits 0.
 pub(crate) fn session_start(socket: Option<PathBuf>) -> ExitCode {
-    let pane = crate::environment::own_terminal_id();
+    let at = socket
+        .clone()
+        .unwrap_or_else(phux_config::socket::default_socket_path);
+    let pane = crate::environment::own_pane_on(&at);
     let guide = "Run `phux skill` for the guide to driving phux panes, sessions and agents.";
     match pane {
-        Some(id) => {
+        OwnPane::Confirmed(id) => {
             let session = session_name(socket, id)
                 .map_or_default(|name| format!(" in session {}", crate::output::quoted(name)));
             outln!("phux: this agent runs inside phux pane @{id}{session}. {guide}");
         }
-        None => outln!("phux is installed, but this agent is not inside a phux pane. {guide}"),
+        OwnPane::Doubted(doubt) if doubt.disproved() => {
+            outln!("phux is installed, but this agent is not inside a phux pane: {doubt}. {guide}");
+        }
+        OwnPane::Doubted(doubt) => outln!("phux is installed. {doubt}. {guide}"),
+        OwnPane::None => {
+            outln!("phux is installed, but this agent is not inside a phux pane. {guide}");
+        }
     }
     ExitCode::SUCCESS
 }

@@ -15,13 +15,11 @@ fn panes(state: &SharedState, name: &str) -> Vec<phux_core::ids::ResourceId> {
 
 fn sleeper(name: &str) -> BTreeMap<String, Vec<String>> {
     let command = ["/bin/sh", "-c", "exec sleep 30"].map(str::to_owned);
-    units(
-        &[],
-        &[ProducerConfigEntry {
-            name: name.to_owned(),
-            command: command.into(),
-        }],
-    )
+    let entry = ProducerConfigEntry {
+        name: name.to_owned(),
+        command: command.into(),
+    };
+    units(&[], &[entry]).0
 }
 
 fn engine_state() -> SharedState {
@@ -89,7 +87,8 @@ async fn reload_adds_and_removes_standing_mirrors_and_producers() {
             producer("empty", &[]),
         ];
         let names = ["mirror-display", "producer-feed", "producer-sleep"];
-        let wanted = units(&[mirror], &producers);
+        let (wanted, skipped) = units(&[mirror], &producers);
+        assert_eq!(skipped, ["producer-empty: the entry has no command"]);
         assert_eq!(wanted.keys().map(String::as_str).collect::<Vec<_>>(), names);
         let mut slots = BTreeMap::new();
         tick(
@@ -143,7 +142,7 @@ async fn an_adopted_producer_on_a_replaced_binary_restarts() {
             name: "feed".to_owned(),
             command: vec!["phux".to_owned(), "30".to_owned()],
         };
-        let wanted = units(&[], &[producer]);
+        let (wanted, _) = units(&[], &[producer]);
         let name = "producer-feed";
         let none = BTreeSet::new();
         let mut started = BTreeMap::new();
@@ -161,16 +160,22 @@ async fn an_adopted_producer_on_a_replaced_binary_restarts() {
         let mut adopted = BTreeMap::new();
         tick_now(&state, wanted.clone(), &mut adopted, &token);
         assert_eq!(panes(&state, name), first, "recognized, not restarted");
-        assert!(outdated(&state, &wanted, &adopted).await.is_empty());
+        assert!(
+            outdated(&state, recognized(&adopted, &wanted))
+                .await
+                .is_empty()
+        );
         let next = dir.path().join("phux.new");
         std::fs::write(&next, "#!/bin/sh\nexec sleep 30\n").expect("write");
         std::fs::set_permissions(&next, std::fs::Permissions::from_mode(0o755)).expect("chmod");
         std::fs::rename(&next, &fake).expect("swap");
         assert!(
-            outdated(&state, &wanted, &started).await.is_empty(),
+            outdated(&state, recognized(&started, &wanted))
+                .await
+                .is_empty(),
             "started here"
         );
-        let found = outdated(&state, &wanted, &adopted).await;
+        let found = outdated(&state, recognized(&adopted, &wanted)).await;
         assert_eq!(found.iter().map(String::as_str).collect::<Vec<_>>(), [name]);
         tick(&state, wanted, &mut adopted, &found, Instant::now(), &token);
         assert!(live(&state, &adopted, name), "restarted");
@@ -363,6 +368,29 @@ async fn a_changed_argument_builder_restarts_the_mirror() {
                 assert!(replaced(&state, name, &before).await);
             }
         }
+        token.cancel();
+    })
+    .await;
+}
+
+/// An entry edited after a hot upgrade is replaced on the next reload too: a
+/// recognized pane is held to its entry for as long as it runs.
+#[tokio::test(flavor = "current_thread")]
+async fn an_entry_edited_after_an_upgrade_runs_its_new_command() {
+    crate::runtime::test_support::local(async move {
+        let name = "producer-feed";
+        let state = engine_state();
+        let token = CancellationToken::new();
+        tick_now(&state, sleeper("feed"), &mut BTreeMap::new(), &token);
+        let old = panes(&state, name);
+        let mut next = BTreeMap::new();
+        tick_now(&state, sleeper("feed"), &mut next, &token);
+        tick_now(&state, sleeper("feed"), &mut next, &token);
+        assert_eq!(panes(&state, name), old, "unchanged, so left running");
+        let edited = ["/bin/sh", "-c", "exec sleep 31"].map(str::to_owned);
+        let wanted = BTreeMap::from([(name.to_owned(), edited.to_vec())]);
+        tick_now(&state, wanted, &mut next, &token);
+        assert!(replaced(&state, name, &old).await, "in place of the old");
         token.cancel();
     })
     .await;

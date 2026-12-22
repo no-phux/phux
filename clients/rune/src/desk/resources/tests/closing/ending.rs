@@ -236,3 +236,29 @@ fn a_refused_session_kill_is_said_too() {
     let said = said(&rt);
     assert!(said.iter().any(|t| t.contains("repair-paired")), "{said:?}");
 }
+
+/// A close the server held, then could not carry out, comes back with what the
+/// server says about it: the session is listed again, not just gone.
+#[test]
+fn a_session_the_server_could_not_close_is_listed_again_with_its_reason() {
+    let (client, mut rt) = two_tabs_held_on(false);
+    let sent = close(&client, &mut rt);
+    answer_end(&client, &mut rt, &sent, &CommandResult::Ok);
+    assert!(!listed(&rt), "held, so off the list");
+    rt.state.clock += 700.0;
+    rt.update(Desk::expire_closed_tabs);
+    let message = "session 'work' is still open: a close in it could not be carried out (full)";
+    let fed = client.feed(FrameKind::Error {
+        request_id: None,
+        code: ErrorCode::Unavailable,
+        message: message.to_owned(),
+    });
+    assert!(fed.is_ok());
+    step(&mut rt);
+    assert!(listed(&rt));
+    assert!(
+        said(&rt).iter().any(|text| text.contains("still open")),
+        "{:?}",
+        said(&rt)
+    );
+}

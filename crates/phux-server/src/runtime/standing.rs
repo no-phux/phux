@@ -7,8 +7,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use phux_config::{MirrorConfigEntry, ProducerConfigEntry};
+use tokio::sync::Notify;
 
 use crate::hub::link::Backoff;
+use crate::state::SharedState;
 
 /// What the supervisor keeps: `[[mirrors]]` and `[[producers]]`.
 pub type StandingEntries = (Vec<MirrorConfigEntry>, Vec<ProducerConfigEntry>);
@@ -34,6 +36,44 @@ impl MirrorSource {
     /// The entries it names now.
     pub(crate) fn read(&self) -> Result<StandingEntries, String> {
         (self.0)()
+    }
+}
+
+/// The running supervisor, as the rest of the server reaches it.
+#[derive(Clone)]
+pub(crate) struct StandingHandle {
+    wake: Arc<Notify>,
+    reload: Arc<Reload>,
+}
+
+type Reload = dyn Fn(&SharedState) -> Vec<String> + Send + Sync;
+
+impl std::fmt::Debug for StandingHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("StandingHandle(..)")
+    }
+}
+
+impl StandingHandle {
+    pub(crate) fn new(
+        wake: Arc<Notify>,
+        reload: impl Fn(&SharedState) -> Vec<String> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            wake,
+            reload: Arc::new(reload),
+        }
+    }
+
+    /// Have the supervisor look at once, for a mirror a client asked for.
+    pub(crate) fn wake(&self) {
+        self.wake.notify_one();
+    }
+
+    /// Read the entries again and apply them now. Returns every entry left
+    /// unapplied, with the reason.
+    pub(crate) fn reload(&self, state: &SharedState) -> Vec<String> {
+        (self.reload)(state)
     }
 }
 

@@ -16,6 +16,8 @@ export interface MailDelivery {
   readonly text: string;
   /** The taken message ids, oldest first. */
   readonly ids: readonly string[];
+  /** Whose mail it is. Settle it as that address: this process may no longer be told apart as it. */
+  readonly reader?: string;
   /** A leased take must be settled once the receiving host accepts it. */
   readonly receipt?: string;
 }
@@ -71,8 +73,8 @@ export async function waitForMail(options: MailWaitOptions, signal: AbortSignal)
  * Return taken mail that never reached the conversation, so the next wait
  * takes it again (`phux mail release`).
  */
-export async function releaseMail(options: MailCliOptions, ids: readonly string[]): Promise<void> {
-  const args = ["mail", "release", "--json", "--", ...ids];
+export async function releaseMail(options: MailCliOptions, ids: readonly string[], reader?: string): Promise<void> {
+  const args = ["mail", "release", "--json", ...speakAs(reader), "--", ...ids];
   const result = await runMail(options, args, { timeoutMs: RELEASE_TIMEOUT_MS });
   if (result.termination !== "completed" || result.exitCode !== 0) {
     throw mailFailed("release", result, [executableOf(options), ...args]);
@@ -82,14 +84,18 @@ export async function releaseMail(options: MailCliOptions, ids: readonly string[
 /** Settle a leased delivery, or release by message ID for an older caller. */
 export async function settleMail(options: MailCliOptions, delivery: MailDelivery, admitted: boolean): Promise<void> {
   if (delivery.receipt === undefined) {
-    if (!admitted) await releaseMail(options, delivery.ids);
+    if (!admitted) await releaseMail(options, delivery.ids, delivery.reader);
     return;
   }
-  const args = ["mail", "settle", "--json", ...(admitted ? [] : ["--release"]), delivery.receipt];
+  const args = ["mail", "settle", "--json", ...speakAs(delivery.reader), ...(admitted ? [] : ["--release"]), delivery.receipt];
   const result = await runMail(options, args, { timeoutMs: RELEASE_TIMEOUT_MS });
   if (result.termination !== "completed" || result.exitCode !== 0) {
     throw mailFailed("settle", result, [executableOf(options), ...args]);
   }
+}
+
+function speakAs(reader: string | undefined): string[] {
+  return reader === undefined ? [] : ["--as", reader];
 }
 
 function executableOf(options: MailCliOptions): string {
@@ -120,7 +126,7 @@ export function parseMailWait(stdout: string, argv: readonly string[] = ["phux",
   const invalid = (detail: string) =>
     new PhuxError("invalid_response", `phux mail wait returned an invalid document: ${detail}`, { argv });
   if (document === null || typeof document !== "object") throw invalid("not an object");
-  const { schema, mail, text, receipt } = document as Record<string, unknown>;
+  const { schema, mail, text, receipt, reader } = document as Record<string, unknown>;
   if (schema !== "phux.coord/v1") throw invalid("schema is not phux.coord/v1");
   if (!Array.isArray(mail)) throw invalid("mail is not an array");
   const ids = mail.map((message: unknown) => {
@@ -130,9 +136,10 @@ export function parseMailWait(stdout: string, argv: readonly string[] = ["phux",
   });
   if (ids.length === 0) return null;
   if (typeof text !== "string") throw invalid("text is missing beside taken mail");
-  if (receipt === undefined) return { text, ids };
+  const taken = { text, ids, ...(typeof reader === "string" ? { reader } : {}) };
+  if (receipt === undefined) return taken;
   if (typeof receipt !== "string" || !/^[0-9a-f]{32}$/.test(receipt)) throw invalid("invalid delivery receipt");
-  return { text, ids, receipt };
+  return { ...taken, receipt };
 }
 
 function mailFailed(verb: string, result: ProcessResult, argv: readonly string[]): PhuxError {

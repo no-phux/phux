@@ -197,3 +197,41 @@ fn typed_spawn_into_empty_session_retains_both_operation_and_request() {
     assert!(matches!(org_outcomes(&events).as_slice(),
         [(actual, OrgOutcome::Refused(Refusal::NotFound))] if *actual == operation));
 }
+
+/// A terminal asked for as a tab is made with one, whoever else is in the
+/// session, at the size asked for. A server that cannot place it starts it as
+/// before.
+#[test]
+fn a_tab_spawn_is_placed_in_its_session() {
+    let tab = |plane: &mut ControlPlane| {
+        plane.submit_tab_spawn(SpawnRequest {
+            session_id: Some(1),
+            initial_size: Some((120, 40)),
+            ..SpawnRequest::default()
+        });
+        commands(plane)
+    };
+    let sent = tab(&mut with_empty_session(true));
+    let [
+        (
+            _,
+            Command::ResourceCreate {
+                session,
+                launch,
+                placement,
+                ..
+            },
+        ),
+    ] = sent.as_slice()
+    else {
+        panic!("expected one RESOURCE_CREATE, got {sent:?}");
+    };
+    assert_eq!(*session, skey(1));
+    let size = launch.as_ref().and_then(|launch| launch.size);
+    assert_eq!(size, Some((120, 40)));
+    assert!(matches!(
+        placement.as_deref(),
+        Some(CreatePlacement::NewGroup)
+    ));
+    assert!(tab(&mut with_empty_session(false)).is_empty(), "no create");
+}

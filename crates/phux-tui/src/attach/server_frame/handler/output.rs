@@ -208,7 +208,7 @@ fn finish_output_frame<W: crate::attach::RenderSink>(
     let focused_cursor = tail
         .focused_resource
         .and_then(|fid| tail.panes.get(fid))
-        .and_then(|slot| slot.renderer.last_cursor());
+        .and_then(PaneSlot::cursor);
     // With no cursor, park at the focused pane's origin, never the bar's tail.
     let fallback_origin = tail
         .focused_resource

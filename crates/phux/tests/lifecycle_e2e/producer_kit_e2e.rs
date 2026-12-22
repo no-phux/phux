@@ -181,8 +181,8 @@ fn only_configured_producers_are_stopped_even_after_an_upgrade() {
     assert_eq!(server.run(&["snapshot", &notes]).0, 0, "theirs runs on");
 }
 
-/// An entry edited before the server stops and starts, restarts, or upgrades
-/// runs its new command, and the old one is gone.
+/// An entry edited before the server stops and starts, restarts, upgrades, or
+/// after that reloads, runs its new command, and the old one is gone.
 #[test]
 #[ignore = "spawns a real phux server + performs a real in-place re-exec; run via `just e2e`."]
 fn an_edited_producer_runs_its_new_command_after_any_restart() {
@@ -219,7 +219,12 @@ fn an_edited_producer_runs_its_new_command_after_any_restart() {
         ),
         ("restart", &[&["server", "restart"]]),
         ("upgrade", &[&["upgrade"]]),
+        ("reload", &[&["config", "reload"]]),
     ] {
+        if run == "reload" {
+            // Its server recognizes a pane it didn't start.
+            phux(&["upgrade"]);
+        }
         write(run);
         for step in steps {
             phux(step);
@@ -234,4 +239,45 @@ fn an_edited_producer_runs_its_new_command_after_any_restart() {
     std::fs::write(&config, "").unwrap();
     phux(&["config", "reload"]);
     assert!(common::eventually(WAIT, || !common::process_exists(old)));
+}
+
+/// A reload that leaves an entry as it was says so, and names the session in
+/// its way. Once that is gone the same reload applies it.
+#[test]
+#[ignore = "spawns a real phux server; run via `just e2e`."]
+fn a_reload_says_which_producers_it_could_not_apply() {
+    let server = ServerGuard::builder("prodsay").isolated_home().start();
+    let config = server
+        .isolated_home()
+        .root()
+        .join("config/phux/config.toml");
+    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let entry = |name: &str, command: &str| {
+        format!("[[producers]]\nname = \"{name}\"\ncommand = [{command}]\n")
+    };
+    let sleep = r#""/bin/sleep", "600""#;
+    let entries = [
+        entry("feed", sleep),
+        entry("tv", sleep),
+        entry("none", r#""""#),
+    ];
+    server.success(&["new", "--json", "-s", "producer-feed"]);
+    std::fs::write(&config, entries.concat()).unwrap();
+
+    let told = server.json(&["config", "reload", "--json"]);
+    assert_eq!(told["applied"], false, "{told}");
+    let kept = told["not_applied"].as_array().expect("not_applied");
+    let names = |name: &str| kept.iter().any(|k| k.as_str().unwrap().starts_with(name));
+    assert!(
+        names("producer-feed: ") && names("producer-none: "),
+        "{told}"
+    );
+    assert!(!names("producer-tv"), "{told}");
+    assert_eq!(told["lines"].as_array().unwrap().len(), 3, "{told}");
+
+    server.success(&["rename", "producer-feed", "mine"]);
+    std::fs::write(&config, entries[..2].concat()).unwrap();
+    let told = server.json(&["config", "reload", "--json"]);
+    assert_eq!(told["applied"], true, "{told}");
+    assert_eq!(told["not_applied"], serde_json::json!([]), "{told}");
 }

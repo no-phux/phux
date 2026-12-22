@@ -165,7 +165,13 @@ async fn wait_for_change(live: &mut Option<FleetSubscription>, client: &Client, 
         // A missed live event or unavailable stream also heals on a level read.
         for _ in 0..6 {
             tokio::time::sleep(Duration::from_millis(500)).await;
-            let page = client.decision("decision.events", json!({"after":cursor,"limit":1}));
+            let method = "decision.events";
+            let page = super::decision_live::actor(method).and_then(|actor| {
+                let params = json!({"after":cursor,"limit":1});
+                client
+                    .decision(&actor, method, params)
+                    .map_err(|err| err.to_string())
+            });
             if !page.is_ok_and(|page| page["cursor"].as_u64() == Some(cursor)) {
                 break;
             }

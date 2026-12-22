@@ -114,23 +114,33 @@ pub(in crate::runtime) fn spawn_shutdown_folder<F>(
 
 /// Everything the config-reload doorbell re-reads: `[[satellites]]`,
 /// uplinks, plugins, and standing mirrors/producers. `Err` is why the
-/// satellites or uplinks kept running as they were; plugins and mirrors
-/// reconcile later and report on their own. `Ok` names the top-level
-/// sections that changed since the last applied config, `None` when the
-/// server cannot say.
-pub(in crate::runtime) fn reload_config(
-    state: &SharedState,
-) -> Result<Option<Vec<String>>, String> {
+/// satellites or uplinks kept running as they were; plugins reconcile later
+/// and report on their own.
+pub(in crate::runtime) fn reload_config(state: &SharedState) -> Result<ReloadedConfig, String> {
     let reread = state.with_mut(|s| s.config_sections_mut().clone()).reread();
     let satellites = crate::hub::reload_satellites(state);
     let uplinks = crate::uplink::reload_uplinks(state);
     crate::plugin_startup::request_reload(state);
-    state.request_standing_reload();
+    let not_applied = state.reload_standing();
     satellites.and(uplinks)?;
-    Ok(reread.map(|(changed, next)| {
+    let changed = reread.map(|(changed, next)| {
         state.with_mut(|s| s.config_sections_mut().commit(next));
         changed
-    }))
+    });
+    Ok(ReloadedConfig {
+        changed,
+        not_applied,
+    })
+}
+
+/// What an applied reload did.
+pub(in crate::runtime) struct ReloadedConfig {
+    /// The top-level sections that changed since the last applied config,
+    /// `None` when the server cannot say.
+    pub(in crate::runtime) changed: Option<Vec<String>>,
+    /// Each standing mirror or producer that does not run as its entry says,
+    /// with the reason.
+    pub(in crate::runtime) not_applied: Vec<String>,
 }
 
 /// Treat SIGHUP as a config reload, never an exit: the default disposition

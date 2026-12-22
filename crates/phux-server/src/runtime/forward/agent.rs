@@ -29,6 +29,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
 use crate::runtime::commands::CommandContext;
+use crate::runtime::peer_pane::{PeerPane, pane_of_process};
 use crate::state::{ClientId, Outbound, SharedState};
 
 /// Requests waiting on the offering client at once; one more is refused.
@@ -303,30 +304,13 @@ pub(super) async fn serve(state: &SharedState, mut stream: UnixStream, deadline:
     }
 }
 
-/// The pane whose process connected `stream`: the one whose child is an
-/// ancestor of the peer, or leads its session. A hint only: any process of
-/// this user can arrange to look like a pane's.
+/// The pane whose process connected `stream` ([`pane_of_process`]).
 fn pane_of(state: &SharedState, stream: &UnixStream) -> Option<ResourceId> {
     let pid = stream.peer_cred().ok()?.pid()?;
-    let lineage = phux_resource::proc_query::lineage(pid);
-    state.with(|s| {
-        let children: HashMap<i32, _> = s
-            .resources()
-            .resource_ids()
-            .into_iter()
-            // A child (an agent session) is never the pane itself.
-            .filter(|pane| s.resource_parent(*pane).is_none())
-            .filter_map(|pane| {
-                let activation = s.registry().record(pane)?.activation.as_ref()?;
-                let child = activation
-                    .host_proc
-                    .filter(|_| activation.state.is_current())?;
-                Some((child.pid, pane))
-            })
-            .collect();
-        let pane = lineage.iter().find_map(|pid| children.get(pid))?;
-        s.idspace.resource_wire(*pane).cloned()
-    })
+    match state.with(|s| pane_of_process(s, pid)) {
+        PeerPane::In(pane) => Some(pane),
+        PeerPane::Outside | PeerPane::Unknown => None,
+    }
 }
 
 /// Tell the clients watching `pane`, as its note, that a request from it

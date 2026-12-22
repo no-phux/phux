@@ -70,6 +70,10 @@ pub use server_guard::ServerSpawn;
 #[allow(unused_imports, reason = "not every suite spawns a ServerGuard")]
 pub use server_guard::{ServerGuard, socket_dir};
 
+mod in_pane;
+#[allow(unused_imports, reason = "not every suite runs commands in a pane")]
+pub use in_pane::{InPane, Recorded};
+
 mod pty;
 #[allow(
     unused_imports,

@@ -280,4 +280,4 @@ impl OrgStore for MemOrgStore {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

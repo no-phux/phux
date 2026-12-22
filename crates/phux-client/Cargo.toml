@@ -47,6 +47,8 @@ schemars = "1.2.3"
 phux-dial.workspace = true
 # `hub_mail`: a satellite's mail and claims over QUIC to its hub.
 phux-work.workspace = true
+# `own_pane`: this process's ancestry.
+phux-resource.workspace = true
 quinn.workspace = true
 # The one transport (ADR-0171) and reconnect policy (ADR-0133).
 phux-client-runtime = { path = "../phux-client-runtime", default-features = false }

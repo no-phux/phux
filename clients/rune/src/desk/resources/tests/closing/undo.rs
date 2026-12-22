@@ -169,6 +169,21 @@ pub(super) fn two_tabs_held_on(phone: bool) -> (Arc<Client>, Runtime<Desk>) {
     let mut arrangement = doc(split(1, 2));
     arrangement.add_group("other".to_owned(), id(3));
     arrangement.active = 0;
+    let (client, mut rt) = held(&mirrors([ResourceKind::Terminal; 3]), &arrangement, phone);
+    rt.update(|d, _| {
+        d.settings.tab_bar = phux_config_core::rune::TabBar::Top;
+        d.focus_pane(&id(2));
+    });
+    step(&mut rt);
+    (client, rt)
+}
+
+/// `records` laid out as `arrangement` on a server that holds closes.
+fn held(
+    records: &[ResourceRecord],
+    arrangement: &ArrangementDoc,
+    phone: bool,
+) -> (Arc<Client>, Runtime<Desk>) {
     let hello = phux_wire_fixtures::HelloOk::new(
         vec![1; 16],
         phux_protocol::caps::ServerCapabilities::default(),
@@ -181,14 +196,7 @@ pub(super) fn two_tabs_held_on(phone: bool) -> (Arc<Client>, Runtime<Desk>) {
         phux_protocol::caps::ServerFeatureExt2::UndoClose,
     ]))
     .build();
-    let records = mirrors([ResourceKind::Terminal; 3]);
-    let (client, mut rt) = super::super::fixture_from(&records, &arrangement, phone, hello);
-    rt.update(|d, _| {
-        d.settings.tab_bar = phux_config_core::rune::TabBar::Top;
-        d.focus_pane(&id(2));
-    });
-    step(&mut rt);
-    (client, rt)
+    super::super::fixture_from(records, arrangement, phone, hello)
 }
 
 /// The Undo Close commands the window sent, with their request ids.
@@ -463,3 +471,5 @@ fn cmd_w_on_a_sessions_only_pane_takes_it_off_screen() -> Result<(), String> {
     }
     Ok(())
 }
+
+mod last_tab;

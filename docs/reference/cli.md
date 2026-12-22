@@ -68,7 +68,7 @@ Agents:
   mail          Send, read, and acknowledge mail between agents
   claim         Claim paths so other agents leave them alone
   approvals     List actions held for approval
-  take          Take exclusive input control of a pane
+  take          Take exclusive input control of a pane for a while
   give          Give back input control taken with `take`
   pick          Offer a list in the attached client and print the choice
   chat          Talk with a friend or agent over native phux mail
@@ -3995,9 +3995,10 @@ Global flags:
 ```text
 Give back input control taken with `take`
 
-Releases the input lease this command's connection holds. Another connection's
-lease (a `phux attach --take`) is left alone: release that with its `give-input`
-key or by detaching. A no-op if you do not hold the lease. TARGET is a selector.
+Releases a lease you took with `phux take`. Someone else's lease (another
+principal's, or a `phux attach --take`) is refused, not released: release that
+with its `give-input` key or by detaching. A no-op if nobody holds the pane.
+TARGET is a selector.
 
 Usage: phux give [--json] <TARGET>
 
@@ -4913,7 +4914,7 @@ a hub, in the hub's. An agent is addressed by its pane (`@749`, `pi@749`,
 `hub/@749`); anything outside a pane uses a name. `send` stores mail. Without an
 inbox integration, the recipient must read it explicitly. Reply in the same
 thread to confirm receipt. You speak as `--as`, else `$PHUX_AGENT_ADDRESS`, else
-your pane, else `$USER`.
+the pane you run in (`phux whoami` shows it), else `$USER`.
 
 Exit status: 0 success; 1 the message is unknown or the store failed; 2 the
 command line was refused.
@@ -9256,21 +9257,22 @@ Global flags:
 ## `phux take`
 
 ```text
-Take exclusive input control of a pane
+Take exclusive input control of a pane for a while
 
-While held, only this connection's input reaches the pane; every other client's
-keystrokes and `send-keys` are locked out. The lease ends when this command
-exits: to keep it, use `phux attach --take` or the `take-input` key.
+While held, only your input reaches the pane: every connection of the principal
+you act as (on the owner socket, every local client) may type, and everyone
+else's keystrokes and `send-keys` are locked out. The lease outlives this
+command and holds until `--ttl` passes or `phux give`. To hold it only while
+attached, use `phux attach --take` or the `take-input` key.
 
-Usage: phux take [--ttl <DURATION>] [--json] <TARGET>
+Usage: phux take --ttl <DURATION> [--json] <TARGET>
 
 Arguments:
   <TARGET>  Target selector (resolves to one pane).
 
 Flags:
-      --ttl <DURATION>  Have the server release the lease after this long, if
-                        this command has not exited first. A bare number is
-                        seconds; at most 4294967s.
+      --ttl <DURATION>  How long to hold the lease before the server releases
+                        it. A bare number is seconds; 1s to 4294967s.
       --json            Print JSON instead of text (`phux help json`).
   -h, --help            Print help
 
@@ -9279,7 +9281,7 @@ Global flags:
       --color <WHEN>    Colour: auto (default), always, never
 
 Examples:
-    $ phux take work:1.0
+    $ phux take --ttl 10m work:1.0
 
     $ phux take --ttl 300 @7
 
@@ -10392,9 +10394,10 @@ Remove a worktree, killing the session bound to it first
 
 The session is killed before git runs, because a shell sitting in the directory
 holds it open. A session of the same name made elsewhere is left running.
-Refuses the worktree you are standing in, and one with several sessions. Without
-`--force`, also refuses to end a session that has another name, or to leave one
-that may be the worktree's own.
+Refuses the worktree you are standing in, and one with several sessions. Also
+refuses to end a session that `phux worktree` did not make and that has another
+name (`--end-session`), to lose uncommitted work (`--discard-changes`), and to
+leave a session that may be the worktree's own.
 
 Usage: phux worktree remove [FLAGS] <TARGET>
 
@@ -10402,14 +10405,18 @@ Arguments:
   <TARGET>  Worktree path, branch, or derived session name.
 
 Flags:
-      --force          Remove it despite local changes, or an unexpected
-                       session.
-      --repo <PATH>    Path inside the repository the worktree belongs to.
-                       (default: .)
-      --json           Print JSON instead of text (`phux help json`).
-  -h, --help           Print help
+      --end-session      End the session made there, whatever its name and
+                         whoever made it.
+      --discard-changes  Remove it although it has uncommitted or untracked
+                         files.
+      --force            Both of these, and leave a session that may be its own
+                         running.
+      --repo <PATH>      Path inside the repository the worktree belongs to.
+                         (default: .)
+      --json             Print JSON instead of text (`phux help json`).
+  -h, --help             Print help
 
 Global flags:
-      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>   Colour: auto (default), always, never
+      --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>     Colour: auto (default), always, never
 ```

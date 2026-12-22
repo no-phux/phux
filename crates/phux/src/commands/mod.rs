@@ -391,14 +391,5 @@ pub(crate) fn warn_interleaved_degradation(degradation: &phux_client::state::Deg
     }
 }
 
-/// One-shot: open a fresh connection, send `command`, return its result.
-pub(crate) async fn request_command(
-    socket_path: &Path,
-    command: WireCommand,
-) -> Result<CommandResult, AttachError> {
-    let mut conn = Connection::connect(socket_path).await?;
-    command_on(&mut conn, 1, command).await
-}
-
 #[cfg(test)]
 mod tests;

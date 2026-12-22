@@ -183,8 +183,19 @@ stream_state() {{
   esac
 }}
 
+# Whether this runs in the pane its environment names. A process detached
+# from its pane keeps the variable; phux tells.
+in_pane() {{
+  [ -n "${{PHUX_TERMINAL_ID:-}}" ] || return 1
+  # One short wait for a server that does not answer, not one per call.
+  status_json=$(PHUX_TIMEOUT="${{PHUX_TIMEOUT:-2}}" "$phux" status --json 2>/dev/null) || return 1
+  case $status_json in
+    *'"pane_problem": "'* | *'"pane_problem":"'*) return 1 ;;
+  esac
+}}
+
 set_state() {{
-  [ -n "${{PHUX_TERMINAL_ID:-}}" ] || return 0
+  in_pane || return 0
   target="@$PHUX_TERMINAL_ID"
   # Identity is written once, at start.
   case "$1" in
@@ -207,6 +218,8 @@ if [ "${{1:-}}" = "--phux-hook" ]; then
   trap 'exit 130' INT
   trap 'exit 143' TERM
   trap 'exit 129' HUP
+  # The hook has 5 s in all.
+  export PHUX_TIMEOUT="${{PHUX_TIMEOUT:-2}}"
   read_payload
   set_state "$2"
   exit 0

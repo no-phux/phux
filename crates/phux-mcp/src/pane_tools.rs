@@ -137,11 +137,10 @@ pub(crate) async fn spawn(args: &Value) -> Result<Value, ToolError> {
     let socket = socket_arg(args)?;
     // A satellite's panes are not this server's, and a pane id from another
     // server's PHUX_SOCKET is meaningless here.
-    let own = request
-        .satellite
-        .is_none()
-        .then(|| phux_client::spawn::own_terminal_id_on(&socket))
-        .flatten();
+    let own = match request.satellite {
+        Some(_) => None,
+        None => phux_client::own_pane::resolve(&socket).target(),
+    };
     // An unplaced spawn joins the pane it was started from (when still live).
     let owner_terminal = match own {
         Some(parent) if request.target.is_none() => phux_client::spawn::owner_pane(&socket, parent)

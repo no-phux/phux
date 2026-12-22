@@ -1,44 +1,26 @@
 /// Write an executable `claude` that paints nothing and holds, so every
-/// lifecycle edge must come from the session stream.
-fn write_quiet_claude(dir: &std::path::Path) -> PathBuf {
+/// lifecycle edge must come from the session stream. It runs the hooks
+/// `pane` is asked to.
+fn write_quiet_claude(dir: &std::path::Path, pane: &common::InPane) -> PathBuf {
     let path = dir.join("claude");
-    crate::common::write_executable(&path, "#!/bin/sh\nprintf '\\033[2J\\033[H'\nsleep 120\n");
+    let script = format!("#!/bin/sh\nprintf '\\033[2J\\033[H'\n{}\n", pane.source());
+    crate::common::write_executable(&path, script);
     path
 }
 
 /// As [`run_hook`], with Claude's JSON payload on the hook's stdin — the
 /// shape Claude Code actually hands a hook.
 fn run_hook_with_payload(
+    pane: &common::InPane,
     shim: &std::path::Path,
     event: &str,
-    terminal_id: u32,
-    socket: &std::path::Path,
     payload: &serde_json::Value,
 ) {
-    use std::io::Write as _;
-
-    let mut child = common::phux_cmd(shim)
-        .args(["--phux-hook", event])
-        .env("PHUX_TERMINAL_ID", terminal_id.to_string())
-        .env("PHUX_SOCKET", socket)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap_or_else(|err| panic!("run the installed shim's {event} hook: {err}"));
-    child
-        .stdin
-        .take()
-        .expect("piped stdin")
-        .write_all(payload.to_string().as_bytes())
-        .expect("write the hook payload");
-    let out = child.wait_with_output().expect("wait for the hook");
-    assert!(
-        out.status.success(),
-        "the {event} hook exited {:?}; stderr={}",
-        out.status.code(),
-        String::from_utf8_lossy(&out.stderr)
-    );
+    let file = pane.dir().join("payload");
+    std::fs::write(&file, payload.to_string()).expect("write the hook payload");
+    let line = format!("'{}' --phux-hook {event} <'{}'", shim.display(), file.display());
+    let out = pane.run(&line);
+    assert_eq!(out.status, 0, "the {event} hook: {out:?}");
 }
 
 impl ServerGuard {
@@ -135,7 +117,8 @@ fn the_generated_claude_shim_feeds_the_agent_session_stream() {
     let home = tempfile::tempdir().expect("create temp HOME");
     let bin = home.path().join("bin");
     std::fs::create_dir_all(&bin).expect("create bin dir");
-    let fake_claude = write_quiet_claude(&bin);
+    let pane = common::InPane::new();
+    let fake_claude = write_quiet_claude(&bin, &pane);
     let data = home.path().join("data");
 
     let install = common::phux_cmd(crate::runner::phux_bin())
@@ -186,7 +169,7 @@ fn the_generated_claude_shim_feeds_the_agent_session_stream() {
         base
     };
     let hook = |arm: &str, event: &str, extra: serde_json::Value| {
-        run_hook_with_payload(&shim, arm, terminal_id, &server.socket, &payload(event, extra));
+        run_hook_with_payload(&pane, &shim, arm, &payload(event, extra));
     };
     let assert_private = |records: &[serde_json::Value]| {
         let all = serde_json::to_string(records).expect("serialize log");

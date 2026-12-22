@@ -206,7 +206,7 @@ pub async fn terminal_process(
 
 /// The `process` object of a `GET_TERMINAL_STATE` document, or `None` when
 /// it is absent (an older server) or unreadable.
-fn parse_process(json: &str) -> Option<TerminalProcessState> {
+pub(crate) fn parse_process(json: &str) -> Option<TerminalProcessState> {
     // Skip the per-cell grid instead of allocating it for every pane in `ls --process`.
     #[derive(serde::Deserialize)]
     struct Facet {

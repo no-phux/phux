@@ -23,7 +23,7 @@ use super::{InstallReport, SCHEMA_MARKER, detected_shell};
 
 /// Behavioral version of the launch-only wrapper (see [`super::SHIM_SCHEMA`]
 /// for Claude's). Version 2 preserves explicit chat launches outside panes.
-pub(super) const AGENT_SHIM_SCHEMA: u32 = 2;
+pub(super) const AGENT_SHIM_SCHEMA: u32 = 3;
 
 /// `(subcommands, flags)` that mean a one-shot or non-interactive run, as
 /// `case` patterns. These go straight to the real binary, never into phux.
@@ -76,6 +76,17 @@ real={real}
 phux=${{PHUX_AGENT_PHUX_BIN:-{phux}}}
 shim={shim}
 
+# Whether this runs in the pane its environment names. A process detached
+# from its pane keeps the variable; phux tells.
+in_pane() {{
+  [ -n "${{PHUX_TERMINAL_ID:-}}" ] || return 1
+  # One short wait for a server that does not answer, not one per call.
+  status_json=$(PHUX_TIMEOUT="${{PHUX_TIMEOUT:-2}}" "$phux" status --json 2>/dev/null) || return 1
+  case $status_json in
+    *'"pane_problem": "'* | *'"pane_problem":"'*) return 1 ;;
+  esac
+}}
+
 inner=false
 if [ "${{1:-}}" = "--phux-inner" ]; then
   inner=true
@@ -104,7 +115,7 @@ fi
 # Chat launches already own their process context. Do not move them into a
 # new pane; the CLI validates the inherited record when it is used.
 if [ "$inner" = true ] || [ -n "${{PHUX_TERMINAL_ID:-}}" ] || [ -n "${{PHUX_CHAT_RECORD:-}}" ]; then
-  if [ -n "${{PHUX_TERMINAL_ID:-}}" ]; then
+  if in_pane; then
     target="@$PHUX_TERMINAL_ID"
     # Identity only, never a state: the screen rules derive that.
     "$phux" agent set "$target" --name {name} --kind {name} >/dev/null 2>&1 || :

@@ -109,10 +109,25 @@ fn refuse_viewer_input(
     let Some(terminal) = named_terminal(request) else {
         return Ok(());
     };
-    if is_input_request(request) && s.clients().is_viewer(client, terminal) {
+    if is_input_request(request)
+        && s.clients().is_viewer(client, terminal)
+        && !document_lease(s, request, terminal)
+    {
         return Err(Denial::VIEWER);
     }
     Ok(())
+}
+
+/// Taking an app's tree or surface from a person's screen: clients watch
+/// documents as a `VIEWER` so they size nothing, and a lease still needs
+/// `BIND`, so a view-only grant cannot take one.
+fn document_lease(s: &ServerState, request: Request<'_>, id: &WireResourceId) -> bool {
+    use phux_core::ResourceKind::{AccessibilityTree, PixelSurface};
+    matches!(request, Request::Command(Command::AcquireInput { .. }))
+        && s.idspace
+            .resource_from_wire(id)
+            .and_then(|core| s.resources().handle(core))
+            .is_some_and(|handle| matches!(handle.kind, AccessibilityTree | PixelSurface))
 }
 
 /// `ACQUIRE_INPUT`, or any row that needs `INPUT` on a named Terminal:

@@ -21,9 +21,18 @@ run_phux() {
 }
 
 # Does the server serve AgentSession resources? `phux status --json` lists
-# `resource_kinds` under `features` when it does. Probed once per hook.
+# `resource_kinds` under `features` when it does. Probed once per hook. The
+# same answer has a `pane_problem` when this process does not run in the pane
+# its environment names, as one that was detached from it does not: nothing
+# here is about that pane then. PHUX_TIMEOUT bounds that whole answer, so a
+# slow server costs one short wait here and not one per call: the hook has 5 s.
+export PHUX_TIMEOUT="${PHUX_TIMEOUT:-2}"
 streams=no
-case $("$phux" status --json 2>/dev/null) in
+status=$("$phux" status --json 2>/dev/null) || exit 0
+case $status in
+  *'"pane_problem": "'* | *'"pane_problem":"'*) exit 0 ;;
+esac
+case $status in
   *'"resource_kinds"'*) streams=yes ;;
 esac
 

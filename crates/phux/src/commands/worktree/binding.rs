@@ -6,14 +6,14 @@ use std::path::Path;
 
 use phux_client::project_identity;
 use phux_client::selector;
-use phux_client::session::{recorded_checkout, sessions_at_checkout};
+use phux_client::session::{DIRECTORY, recorded_checkout, same_place, sessions_at_checkout};
 use phux_config::socket::default_socket_path;
-use phux_core::project_identity::attr;
+use phux_core::project_identity::{MAX_ATTR_BYTES, attr};
 use phux_protocol::wire::info::SessionInfo;
 
 use crate::commands::{cli_runtime, server_target::ServerTarget};
 
-use super::{Refusal, session_name_for};
+use super::{Consent, Refusal, session_name_for};
 
 /// What the live sessions say about one worktree.
 pub(super) struct Binding<'a> {
@@ -43,6 +43,25 @@ pub(super) fn bindings<'a>(sessions: &'a [SessionInfo], path: &Path) -> Binding<
         .find(|session| session.name == derived)
         .filter(|named| here.iter().all(|session| session.id != named.id));
     Binding { here, namesake }
+}
+
+/// Whether `session` was made for the worktree at `path`: `phux worktree` and
+/// `phux project open` record it as the session's own directory
+/// ([`own_directory`]), where any other session has only its repository.
+fn made_for(session: &SessionInfo, path: &Path) -> bool {
+    let own = session.attrs.iter().find(|(name, _)| name == DIRECTORY);
+    own.is_some_and(|(_, directory)| same_place(Path::new(directory), path))
+}
+
+/// The attribute that marks a new session as made for the worktree at `path`;
+/// none for a path too long to record.
+pub(super) fn own_directory(path: &Path) -> Vec<(String, String)> {
+    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let text = path.to_str().filter(|text| text.len() <= MAX_ATTR_BYTES);
+    (text
+        .map(|text| (DIRECTORY.to_owned(), text.to_owned()))
+        .into_iter())
+    .collect()
 }
 
 /// Whether `session` may have been made in the worktree at `path` though it
@@ -78,20 +97,27 @@ pub(super) struct Ended {
 
 /// End the session made in this worktree and wait until it is gone. Runs
 /// before git, which refuses to remove a worktree a shell still holds open.
-/// Refuses, unless `force`, where the caller may not expect what happens: the
-/// session has another name, or one that would be left running may be the
-/// worktree's own. Several leave it unclear what to end, so none is.
+/// Refuses, without `consent`, where the caller may not expect what happens:
+/// the session has another name and `phux worktree` did not make it, or one
+/// that would be left running may be the worktree's own. Several leave it
+/// unclear what to end, so none is.
 pub(super) fn end_bound_session(
     path: &Path,
     socket: Option<&Path>,
-    force: bool,
+    consent: Consent,
     json: bool,
 ) -> Result<Ended, Refusal> {
     let sessions = live_sessions(socket).unwrap_or_default();
     let binding = bindings(&sessions, path);
     let name = match binding.here.as_slice() {
         [] => None,
-        [only] if force || only.name == session_name_for(path) => Some(only.name.as_str()),
+        [only]
+            if consent.end_session
+                || only.name == session_name_for(path)
+                || made_for(only, path) =>
+        {
+            Some(only.name.as_str())
+        }
         [only] => {
             return Err(Refusal::workspace(
                 format!(
@@ -99,8 +125,7 @@ pub(super) fn end_bound_session(
                     only.name,
                     path.display()
                 ),
-                "end it with `phux kill` and retry, or pass --force, which also discards \
-                 uncommitted changes",
+                "pass --end-session to end it too, or end it with `phux kill` and retry",
             ));
         }
         several => {
@@ -118,7 +143,7 @@ pub(super) fn end_bound_session(
     };
 
     if let Some(other) = binding.namesake {
-        if !force && may_be_from(other, path) {
+        if !consent.leave_doubtful && may_be_from(other, path) {
             return Err(Refusal::workspace(
                 format!(
                     "session '{}' may be running in {}: it {}; worktree left in place",
@@ -160,7 +185,7 @@ pub(super) fn end_bound_session(
     if !wait_for_session_gone(name, socket) {
         return Err(Refusal::workspace(
             format!(
-                "session '{name}' did not shut down within {WAIT_FOR_KILL_MS}ms — worktree left in place; retry, or pass --force once its processes exit"
+                "session '{name}' did not shut down within {WAIT_FOR_KILL_MS}ms — worktree left in place; retry once its processes exit"
             ),
             "retry once the session's processes exit",
         ));

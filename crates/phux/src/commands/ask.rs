@@ -32,9 +32,12 @@ pub(crate) fn run(args: crate::commands::AskArgs, socket: Option<PathBuf>) -> Ex
         ctx.rt.block_on(async {
             // An agent asks from its own pane: there `.` is that pane, not
             // whichever pane a person last focused, maybe in another session.
-            let own = crate::environment::own_terminal_id_on(ctx.socket())
-                .filter(|_| selector == Selector::Current)
-                .map(Selector::ResourceId);
+            let own = if selector == Selector::Current {
+                crate::environment::default_target_on(ctx.socket())?
+            } else {
+                None
+            };
+            let own = own.map(Selector::ResourceId);
             let selector = own.as_ref().unwrap_or(&selector);
             let pane = resolve_terminal_target(ctx.socket(), selector, Verb::Ask).await?;
             let payload = AskedPayload {

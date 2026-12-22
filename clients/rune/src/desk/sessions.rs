@@ -3,8 +3,8 @@
 
 use crate::num;
 use phux_client_runtime::control::{
-    ControlOptions, PredictionStyle, SessionDescriptor, SessionRecovery, SpawnRequest, Status,
-    Topology,
+    ControlOptions, ControlPlane, PredictionStyle, SessionDescriptor, SessionRecovery,
+    SpawnRequest, Status, Topology, WorkflowSubmission,
 };
 use phux_client_runtime::{Client, ClientOptions, Runtime, Target};
 use phux_protocol::ids::{ResourceId, SessionKey};
@@ -180,7 +180,7 @@ impl Desk {
         cwd: Option<String>,
         command: Option<Vec<String>>,
     ) {
-        let Some(request) = self.spawn_request(
+        self.spawn_tab(
             client,
             SpawnRequest {
                 command,
@@ -189,10 +189,7 @@ impl Desk {
                 session_id,
                 initial_size: self.tab_spawn_size(),
             },
-        ) else {
-            return;
-        };
-        self.connection.pending_spawns.push(request);
+        );
     }
 
     /// Platform-local pending-selection projection of canonical acceptance.
@@ -206,14 +203,23 @@ impl Desk {
         request: SpawnRequest,
         host: Option<phux_protocol::ids::SatelliteHost>,
     ) -> Option<u32> {
+        self.submit_on(client, |control| match host {
+            Some(host) => control.submit_satellite_spawn(host, request),
+            None => control.submit_spawn(request),
+        })
+    }
+
+    /// `submit`, only to the server this window is showing.
+    pub(super) fn submit_on(
+        &mut self,
+        client: &Client,
+        submit: impl FnOnce(&mut ControlPlane) -> WorkflowSubmission,
+    ) -> Option<u32> {
         let server = self.connection.view_server.as_deref();
         let submission = client.with_control(|control| {
             (control.connection_epoch() == self.connection.view_epoch
                 && control.server().map(|info| info.id.as_slice()) == server)
-                .then(|| match host {
-                    Some(host) => control.submit_satellite_spawn(host, request),
-                    None => control.submit_spawn(request),
-                })
+                .then(|| submit(control))
         });
         let Some(submission) = submission else {
             self.connection.error =

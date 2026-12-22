@@ -8,6 +8,7 @@ use phux_config::socket::default_socket_path;
 
 use crate::commands::{cli_runtime, ensure_socket_path_fits, new, server, server_target};
 
+use super::binding::own_directory;
 use super::{binding_json, collect, fail_json, git_bytes, repo_root, session_name_for};
 
 mod open;
@@ -191,7 +192,10 @@ fn bind_session(req: Binding<'_>) -> ExitCode {
             Some(name.to_owned()),
             Some(cwd.to_path_buf()),
             server_target::ServerSpec::local(socket),
-            new::NewMode::default(),
+            new::NewMode {
+                attrs: own_directory(cwd),
+                ..new::NewMode::default()
+            },
             command,
             Vec::new(),
         );
@@ -235,7 +239,7 @@ fn bind_session(req: Binding<'_>) -> ExitCode {
         None,
         // A worktree's session is named after it: persistent.
         phux_protocol::wire::frame::SessionLifetime::Persistent,
-        &[],
+        &own_directory(cwd),
     )) {
         // The create already told us the seed pane's id; `--json` just stops
         // throwing it away.
@@ -352,6 +356,7 @@ async fn seed_mission_session(
         &super::super::ls::local_hostname(),
         None,
     );
+    attrs.extend(own_directory(dest));
     attrs.push(("mission.task".to_owned(), mission_task.to_owned()));
     let request = CreateSessionRequest {
         name,

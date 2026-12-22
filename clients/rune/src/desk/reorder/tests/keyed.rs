@@ -294,3 +294,22 @@ fn a_moved_tab_takes_its_stacked_panes() {
         super::super::moves::tab_placement(&client.organization(), &desk.connection.tabs.list[0]);
     assert_eq!(placed.slots, doc.slots);
 }
+
+/// A layout write can't lock a tab, so one that moved would arrive unlocked.
+/// It stays, whole or by its only pane, and says why.
+#[test]
+fn a_locked_tab_does_not_move_to_another_session() {
+    let (client, mut desk) = connected();
+    let mut doc = ArrangementDoc::single(live(7));
+    doc.groups[0].locked = true;
+    install_arrangement(&client, 1, &doc, 1);
+    desk.connection.tabs.list = crate::desk::tabs::list(&doc, &[live(7)]);
+    let tabs = desk.connection.tabs.list.clone();
+    desk.connection.tabs.by_session.insert(1, tabs);
+    outbound(&client);
+    desk.move_sidebar_tab(doc.groups[0].id, key(2));
+    desk.move_sidebar_resource(7, key(1), key(2));
+    let sent = outbound(&client);
+    assert!(sent.is_empty(), "{sent:?}");
+    assert!(crate::test_support::notice(&desk).contains("Unlock it to move it"));
+}

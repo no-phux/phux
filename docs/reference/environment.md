@@ -58,7 +58,7 @@ phux owns every name that starts with `PHUX_`. A plugin, a distro or a script of
 
 ### Set in a pane
 
-The server sets these for the program a pane runs. `PHUX_TERMINAL_ID` is the pane's id as bare digits; `phux` verbs read it to mean "this pane".
+The server sets these for the program a pane runs. `PHUX_TERMINAL_ID` is the pane's id as bare digits; `phux` verbs read it to mean "this pane" in a process that still runs there.
 
 `PHUX_FD_SHRINK_CWD`, `PHUX_FD_SHRINK_STRICT_CWD`, `PHUX_TERMINAL_ID`, `PHUX_ZDOTDIR`
 

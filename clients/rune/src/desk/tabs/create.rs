@@ -20,6 +20,9 @@ impl Desk {
         if self.connection.shown.is_none() {
             return self.new_terminal_running(cwd, command);
         }
+        if self.between_sessions() {
+            return;
+        }
         let Some(request) = self.spawn_request(
             &client,
             SpawnRequest {
@@ -36,6 +39,17 @@ impl Desk {
         self.connection
             .pending_splits
             .insert(request, (self.placement_session(&client), None));
+    }
+
+    /// A terminal in a tab of its own, made with it, in the session `request`
+    /// names; it shows once the server has made it.
+    pub(in crate::desk) fn spawn_tab(
+        &mut self,
+        client: &phux_client_runtime::Client,
+        request: SpawnRequest,
+    ) {
+        let request = self.submit_on(client, |control| control.submit_tab_spawn(request));
+        self.connection.pending_spawns.extend(request);
     }
 
     /// A tab in a local folder: Finder's service (`services.rs`), a folder

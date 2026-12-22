@@ -1,10 +1,11 @@
 //! Resolved action execution, layout fences, and chord interception.
 
 use super::{
-    AttachError, ChordOutcome, DeferredArrangementEdit, EventEnv, InputEvent, StageOutcome,
-    apply_action_effects, consume_chord, defers_for_layout_read, edits_workspace, run_action,
-    scroll_focused_pane_viewport,
+    AttachError, ChordOutcome, DeferredArrangementEdit, EventEnv, InputEvent, ResourceId,
+    StageOutcome, apply_action_effects, consume_chord, defers_for_layout_read, edits_workspace,
+    run_action, scroll_focused_pane_viewport,
 };
+use crate::render::overlay::confirm::KILL_TARGETS_ARG;
 
 impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     /// Close the floating overlay, if one is open, by killing its
@@ -24,6 +25,22 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
             .send(&super::super::args::kill_resource_frame(&id, request_id))
             .await?;
         Ok(true)
+    }
+
+    /// Close `pane` once its retained process exited, as a confirmed
+    /// `kill-pane` (ADR-0124: Return or a click on it); false for a live one.
+    pub(super) async fn close_exited(&mut self, pane: &ResourceId) -> Result<bool, AttachError> {
+        if !crate::attach::pane_state::pane_exited(self.panes, pane) {
+            return Ok(false);
+        }
+        let target = toml::Value::String(crate::render::overlay::confirm::selector(pane));
+        let args = [(
+            KILL_TARGETS_ARG.to_owned(),
+            toml::Value::Array(vec![target]),
+        )];
+        let kill = crate::attach::resolved("kill-pane", args.into());
+        self.run_resolved_from(&kill, phux_plugin::ActionSource::Tui)
+            .await
     }
 
     /// Queue a hidden-view edit until the layout read completes. With no

@@ -17,6 +17,10 @@ async function launch(extra: NodeJS.ProcessEnv) {
     await writeFile(log, "");
     await writeFile(executable, `#!${process.execPath}
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+if (process.argv[2] === "status") {
+  console.log(process.env.TEST_STATUS ?? "{}");
+  process.exit();
+}
 appendFileSync(process.env.TEST_LOG, JSON.stringify({
   args: process.argv.slice(2), record: process.env.PHUX_CHAT_RECORD,
   address: process.env.PHUX_AGENT_ADDRESS, binary: process.env.PHUX_BIN,
@@ -122,6 +126,13 @@ test("a service refusal releases chat mail through the same record and pinned bi
     record: "/private/chat record", address: "buddy", binary: result.executable,
   });
   expect(result.errors).toHaveLength(1);
+});
+
+test("a TUI detached from its pane reports for no pane and takes no pane's mail", async () => {
+  const result = await launch({ PHUX_TERMINAL_ID: "42", TEST_STATUS: JSON.stringify({ pane_problem: "it left @42" }) });
+  expect(result.slots).toEqual([]);
+  expect(result.lifecycle).toEqual([]);
+  expect(result.calls).toEqual([]);
 });
 
 test("an ordinary pane retains visible-session lifecycle, permissions, and mail", async () => {

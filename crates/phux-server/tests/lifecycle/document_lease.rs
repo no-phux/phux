@@ -7,7 +7,7 @@
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{
     AgentEvent, Command, CommandResult, ControlClass, DocumentInput, ErrorCode, InputMode,
-    SpawnResource,
+    RolePolicy, SpawnResource,
 };
 use phux_server_testkit::{assert_command_error, command, next_event};
 use tokio::net::UnixStream;
@@ -52,6 +52,9 @@ fn a_person_driving_a_surface_pauses_other_input_to_the_app_until_handed_back() 
             mode,
             ttl_ms: 0,
         };
+        // As the apps do: watch the surface as a viewer, then take it.
+        let watch = Command::attach_terminal(surface.clone(), Some(RolePolicy::VIEWER));
+        assert_eq!(command(&mut person, 9, watch).await, CommandResult::Ok);
         let taken = command(&mut person, 10, take(InputMode::Cooperative)).await;
         assert_eq!(taken, CommandResult::Ok);
         lease_changed(&mut events, &surface, true).await;

@@ -6,6 +6,7 @@ import { PhuxCli } from "../../runtime/src/adapter.js";
 import { ActivePane } from "./active-pane.js";
 import { OpenCodeLifecycle } from "./lifecycle.js";
 import { hasChatMailbox, openCodeMail } from "./mail.js";
+import { confirmOwnPane } from "../../runtime/src/own-pane.js";
 import { parentPane } from "./parent.js";
 
 /** Pane and chat identity belong to the TUI process, never to the shared service. */
@@ -13,11 +14,14 @@ export default Plugin.define({
   id: "phux.tui",
   setup(ctx) {
     if (process.env.PHUX_AGENT_REPORTING === "0") return;
-    const parent = parentPane(process.env.PHUX_TERMINAL_ID);
-    if (parent === null && !hasChatMailbox(process.env)) return;
+    const env = confirmOwnPane(process.env, {
+      onProblem: (problem) => console.error(`phux OpenCode: ${problem}`),
+    });
+    const parent = parentPane(env.PHUX_TERMINAL_ID);
+    if (parent === null && !hasChatMailbox(env)) return;
 
     const active = parent === null ? undefined : new ActivePane(new OpenCodeLifecycle({
-      cli: new PhuxCli({ env: process.env }),
+      cli: new PhuxCli({ env }),
       target: () => parent,
       onError: (error) => console.error("phux OpenCode presence:", error),
     }));
@@ -26,7 +30,7 @@ export default Plugin.define({
     const mail = openCodeMail({
       sessions: ctx.client.session,
       visibleSession: () => visibleSession,
-      env: process.env,
+      env,
       onError: (error) => console.error("phux OpenCode mail:", error),
     });
     const removeSlot = ctx.ui.slot({

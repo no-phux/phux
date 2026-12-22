@@ -436,7 +436,7 @@ pub(crate) fn run(args: crate::commands::SpawnArgs, socket: Option<PathBuf>) -> 
         .emit(json.json);
     }
     // A satellite's panes are not this server's.
-    let own = if satellite.is_some() || session.is_some() {
+    let own = if parent.is_some() || satellite.is_some() || session.is_some() {
         None
     } else {
         let socket = socket.clone().unwrap_or_else(default_socket_path);

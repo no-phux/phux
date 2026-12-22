@@ -13,7 +13,9 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::net::UnixListener;
+use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 const DEADLINE: Duration = Duration::from_secs(20);
 const KEY: &str = "0123456789abcdef0123456789abcdef";
@@ -29,10 +31,11 @@ fn held_signal(held: Arc<AtomicBool>) -> FnPolicy {
         })
     })
 }
-struct Mcp {
-    child: Child,
-    input: ChildStdin,
-    output: BufReader<ChildStdout>,
+struct Mcp<I = ChildStdin, O = ChildStdout> {
+    /// `None` when a pane runs it.
+    child: Option<Child>,
+    input: I,
+    output: BufReader<O>,
     id: u32,
     catalog: Value,
 }
@@ -42,11 +45,7 @@ impl Mcp {
     }
 
     async fn start_with_env(socket: &std::path::Path, extra_env: &[(&str, &str)]) -> Self {
-        let program = ["CARGO_BIN_EXE_phux-mcp", "NEXTEST_BIN_EXE_phux-mcp"]
-            .into_iter()
-            .find_map(std::env::var_os)
-            .unwrap();
-        let mut command = Command::new(program);
+        let mut command = Command::new(program());
         for key in [
             "PHUX_WS_TOKENS",
             "PHUX_WS_TLS_CERT",
@@ -71,11 +70,51 @@ impl Mcp {
             .spawn()
             .unwrap();
         let input = child.stdin.take().unwrap();
-        let output = BufReader::new(child.stdout.take().unwrap());
+        let output = child.stdout.take().unwrap();
+        Self::over(Some(child), input, output).await
+    }
+
+    async fn stop(mut self) {
+        self.child.take().unwrap().kill().await.unwrap();
+    }
+}
+
+fn program() -> std::ffi::OsString {
+    ["CARGO_BIN_EXE_phux-mcp", "NEXTEST_BIN_EXE_phux-mcp"]
+        .into_iter()
+        .find_map(std::env::var_os)
+        .unwrap()
+}
+
+/// A pane command that runs the adapter as the pane's own process, its
+/// stdio a connection to `at`: phux checks where it runs, so a child of the
+/// test cannot stand in for one in a pane.
+fn pane_command(at: &std::path::Path) -> Vec<String> {
+    let start = "import os, socket, sys
+s = socket.socket(socket.AF_UNIX)
+s.connect(sys.argv[1])
+os.dup2(s.fileno(), 0)
+os.dup2(s.fileno(), 1)
+os.environ['PHUX_PROFILE'] = 'mcp-ergonomics-test'
+os.execv(sys.argv[2], sys.argv[2:])";
+    let at = at.display().to_string();
+    let program = program().into_string().unwrap();
+    let argv = ["python3", "-c", start, &at, &program];
+    argv.map(str::to_owned).to_vec()
+}
+
+async fn in_pane(listener: UnixListener) -> Mcp<OwnedWriteHalf, OwnedReadHalf> {
+    let accepted = tokio::time::timeout(DEADLINE, listener.accept()).await;
+    let (output, input) = accepted.unwrap().unwrap().0.into_split();
+    Mcp::over(None, input, output).await
+}
+
+impl<I: AsyncWrite + Unpin, O: AsyncRead + Unpin> Mcp<I, O> {
+    async fn over(child: Option<Child>, input: I, output: O) -> Self {
         let mut mcp = Self {
             child,
             input,
-            output,
+            output: BufReader::new(output),
             id: 0,
             catalog: Value::Null,
         };
@@ -196,8 +235,8 @@ fn stdio_mutation_returns_without_human_wait_and_only_authorized_approval_releas
             foreground["background"] = json!(false);
             let replay = mcp.call("phux_signal", foreground).await;
             assert_eq!(replay["isError"], false, "replay succeeds even after its target exited");
-            approver.child.kill().await.unwrap();
-            mcp.child.kill().await.unwrap();
+            approver.stop().await;
+            mcp.stop().await;
             owner.shutdown().await;
             drop(shutdown);
             server.await.unwrap().unwrap();
@@ -209,8 +248,8 @@ async fn create_named_session(
     conn: &mut phux_client::attach::connection::Connection,
     name: &str,
     cwd: &str,
+    command: Vec<String>,
 ) -> u64 {
-    let command = vec!["sleep".to_owned(), "600".to_owned()];
     let env = std::collections::BTreeMap::new();
     let request = phux_client::session::CreateSessionRequest {
         name,
@@ -232,7 +271,11 @@ async fn create_named_session(
     }
 }
 
-async fn parent_of(mcp: &mut Mcp, resource_id: &str, socket: Option<&str>) -> Value {
+async fn parent_of<I: AsyncWrite + Unpin, O: AsyncRead + Unpin>(
+    mcp: &mut Mcp<I, O>,
+    resource_id: &str,
+    socket: Option<&str>,
+) -> Value {
     let args = socket.map_or_else(|| json!({}), |path| json!({"socket": path}));
     let listed = mcp.call("phux_ls", args).await;
     assert_eq!(listed["isError"], false, "{listed}");
@@ -245,7 +288,11 @@ async fn parent_of(mcp: &mut Mcp, resource_id: &str, socket: Option<&str>) -> Va
         .clone()
 }
 
-async fn spawn_and_show(mcp: &mut Mcp, spawn_args: Value, socket: Option<&str>) -> (String, Value) {
+async fn spawn_and_show<I: AsyncWrite + Unpin, O: AsyncRead + Unpin>(
+    mcp: &mut Mcp<I, O>,
+    spawn_args: Value,
+    socket: Option<&str>,
+) -> (String, Value) {
     let spawned = mcp.call("phux_spawn", spawn_args).await;
     assert_eq!(spawned["isError"], false, "{spawned}");
     let resource_id = spawned["structuredContent"]["resource_id"]
@@ -302,8 +349,12 @@ fn phux_spawn_follows_its_caller_session_and_directory() {
             let mut owner = phux_client::attach::connection::Connection::connect(&socket)
                 .await
                 .unwrap();
-            let alpha_pane = create_named_session(&mut owner, "alpha", alpha_cwd).await;
-            let beta_pane = create_named_session(&mut owner, "beta", beta_cwd).await;
+            let stdio = temp.path().join("stdio.sock");
+            let listener = UnixListener::bind(&stdio).unwrap();
+            let sleep = vec!["sleep".to_owned(), "600".to_owned()];
+            let alpha_pane =
+                create_named_session(&mut owner, "alpha", alpha_cwd, pane_command(&stdio)).await;
+            let beta_pane = create_named_session(&mut owner, "beta", beta_cwd, sleep).await;
             let alpha_id = alpha_pane.to_string();
             let alpha_selector = format!("@{alpha_pane}");
             let beta_selector = format!("@{beta_pane}");
@@ -312,8 +363,7 @@ fn phux_spawn_follows_its_caller_session_and_directory() {
             touch_session(&socket, "beta").await;
 
             // Caller inside alpha spawns without target/cwd: joins alpha, inherits cwd, records parent.
-            let mut in_alpha =
-                Mcp::start_with_env(&socket, &[("PHUX_TERMINAL_ID", &alpha_id)]).await;
+            let mut in_alpha = in_pane(listener).await;
             let (child_id, shown) =
                 spawn_and_show(&mut in_alpha, json!({"command": ["sleep", "600"]}), None).await;
             assert_eq!(shown["session"], "alpha", "{shown}");
@@ -335,6 +385,25 @@ fn phux_spawn_follows_its_caller_session_and_directory() {
                 parent_of(&mut in_alpha, &placed_id, None).await,
                 alpha_selector
             );
+
+            // One told it is in alpha that is not running there is not taken for it.
+            let mut detached =
+                Mcp::start_with_env(&socket, &[("PHUX_TERMINAL_ID", &alpha_id)]).await;
+            let (stray_id, shown_stray) =
+                spawn_and_show(&mut detached, json!({"command": ["sleep", "600"]}), None).await;
+            assert_eq!(shown_stray["session"], "beta", "{shown_stray}");
+            assert_eq!(parent_of(&mut detached, &stray_id, None).await, Value::Null);
+
+            // Nor is the person's inbox its own.
+            for args in [json!({}), json!({"all": true, "peek": true})] {
+                let refused = detached.call("phux_mail_read", args).await;
+                let error = &refused["structuredContent"];
+                assert_eq!(error["error"]["code"], "usage_error", "{refused}");
+                assert!(
+                    error["remedy"].as_str().unwrap().contains("`as`"),
+                    "{refused}"
+                );
+            }
 
             // A caller whose pane already exited is not refused; spawn falls back cleanly.
             let mut outlived = Mcp::start_with_env(&socket, &[("PHUX_TERMINAL_ID", "9999")]).await;
@@ -362,9 +431,10 @@ fn phux_spawn_follows_its_caller_session_and_directory() {
                 Value::Null
             );
 
-            cross_server.child.kill().await.unwrap();
-            outlived.child.kill().await.unwrap();
-            in_alpha.child.kill().await.unwrap();
+            cross_server.stop().await;
+            outlived.stop().await;
+            detached.stop().await;
+            drop(in_alpha);
             owner.shutdown().await;
             drop(shutdown);
             server.await.unwrap().unwrap();

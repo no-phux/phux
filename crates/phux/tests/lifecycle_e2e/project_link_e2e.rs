@@ -170,36 +170,49 @@ fn a_session_that_may_be_the_worktrees_stops_its_removal() {
     }
 }
 
-/// A worktree's session is found by its checkout whatever it is called. One
-/// with another name may be there for more than the worktree, so ending it
-/// takes `--force`. With two of them it is not clear what to end, so nothing
-/// is.
+/// A session `worktree new` or `open` made is the worktree's own under any
+/// name, so removing the worktree ends it. One that merely started there may
+/// be for more: ending it takes `--end-session`, which keeps uncommitted work.
+/// With two of them it is not clear what to end, so nothing is.
 #[test]
 #[ignore = "spawns a real phux server; run via `just e2e`."]
-fn removing_a_worktree_asks_before_ending_a_session_with_another_name() {
+fn removing_a_worktree_ends_its_own_session_and_asks_about_others() {
     let server = common::ServerGuard::start("wtother");
     let dir = tempfile::tempdir().unwrap();
     let (repo, tree) = repo_with_worktree(dir.path(), "a");
-    assert!(worktree(&server, &["open", &tree, "--repo", &repo]).success());
-    server.success(&["rename", "example", "other"]);
-    let again = worktree(&server, &["open", &tree, "--repo", &repo, "--json"]).json();
-    assert_eq!(again["session"], "other", "{again}");
-    assert_eq!(session_names(&server), ["other"]);
+    let named = ["new", "two", "-s", "mine", "--repo", &repo, "--json"];
+    let two = worktree(&server, &named).json();
+    let two = two["path"].as_str().unwrap();
+    let removed = worktree(&server, &["remove", two, "--repo", &repo, "--json"]).json();
+    assert_eq!(removed["session"], "mine", "{removed}");
+    assert_eq!(removed["killed_session"], true, "{removed}");
 
+    let open = ["open", &tree, "--repo", &repo, "--json"];
+    worktree(&server, &open).json();
+    server.success(&["rename", "example", "other"]);
+    assert_eq!(worktree(&server, &open).json()["session"], "other");
+    assert_eq!(session_names(&server), ["other"]);
     server.success(&["new", "--json", "-s", "second", "--cwd", &tree]);
     let remove = ["remove", &tree, "--repo", &repo, "--json"];
-    let refused = worktree(&server, &remove);
-    assert_eq!(refused.code, 1, "{refused:?}");
-    assert!(Path::new(&tree).exists());
+    let with = |flags: &[&str]| worktree(&server, &[&remove[..], flags].concat());
+    assert_eq!(with(&["--force"]).code, 1, "two sessions");
     assert_eq!(session_names(&server), ["other", "second"]);
+    server.success(&["kill", "--yes", "other"]);
 
-    server.success(&["kill", "--yes", "second"]);
-    let refused = worktree(&server, &remove);
+    let refused = with(&[]);
     assert_eq!(refused.code, 1, "{refused:?}");
-    assert!(refused.stderr.contains("other"), "{refused:?}");
-    assert_eq!(session_names(&server), ["other"]);
-    let removed = worktree(&server, &[&remove[..], &["--force"]].concat()).json();
+    assert!(refused.stderr.contains("second"), "{refused:?}");
+    std::fs::write(Path::new(&tree).join("work.txt"), "unsaved").unwrap();
+    assert_eq!(with(&["--discard-changes"]).code, 1, "not the session");
+    let refused = with(&["--end-session"]);
+    assert_eq!(refused.code, 1, "{refused:?}");
+    assert!(refused.stderr.contains("untracked"), "{refused:?}");
+    assert_eq!(session_names(&server), ["second"], "nothing ended yet");
+    assert!(Path::new(&tree).exists());
+
+    std::fs::remove_file(Path::new(&tree).join("work.txt")).unwrap();
+    let removed = with(&["--end-session"]).json();
+    assert_eq!(removed["session"], "second", "{removed}");
     assert_eq!(removed["killed_session"], true, "{removed}");
-    assert_eq!(removed["session"], "other", "{removed}");
     assert!(session_names(&server).is_empty());
 }

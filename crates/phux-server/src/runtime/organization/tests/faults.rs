@@ -244,3 +244,45 @@ fn a_held_session_ends_once_its_store_takes_the_write() {
         assert_eq!(outcome, Ok(()));
     }
 }
+
+/// A store that keeps refusing is given a few minutes. Then the session stays
+/// for good, whatever the store does later, and a client in it is told once.
+#[test]
+fn a_close_the_store_keeps_refusing_is_given_up_and_said() {
+    let outcome = with_model(async |model| {
+        let (tx, mut mailbox) = tokio::sync::mpsc::channel(8);
+        let store = crate::org_store::MemOrgStore::default();
+        let fail = store.fail_commits();
+        let attached = model.state.with_mut(|s| {
+            s.set_org_store(Box::new(store));
+            let caps = phux_protocol::caps::ClientCapabilities::default();
+            let limits = phux_protocol::caps::BootstrapLimits::default();
+            let profile = phux_protocol::caps::BootstrapProfile::SynthesizedVtRaw;
+            s.attach(ClientId(7), "one", tx, caps, profile, limits)
+        });
+        assert!(attached.is_ok());
+        model.hold(&model.members("one"), true);
+        fail.store(true, std::sync::atomic::Ordering::Relaxed);
+        tokio::time::sleep(std::time::Duration::from_secs(120)).await;
+        assert!(mailbox.try_recv().is_err(), "still trying");
+        tokio::time::sleep(std::time::Duration::from_secs(120)).await;
+        fail.store(false, std::sync::atomic::Ordering::Relaxed);
+        tokio::time::sleep(std::time::Duration::from_secs(600)).await;
+        assert!(model.session("one").is_some(), "the session stays");
+        let said = mailbox.try_recv().ok()?;
+        let crate::state::Outbound::Frame(phux_protocol::wire::frame::FrameKind::Error {
+            message,
+            ..
+        }) = said
+        else {
+            return None;
+        };
+        assert!(
+            message.starts_with("session 'one' is still open"),
+            "{message}"
+        );
+        assert!(mailbox.try_recv().is_err(), "said once");
+        Some(())
+    });
+    assert_eq!(outcome, Ok(()));
+}

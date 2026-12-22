@@ -6,8 +6,9 @@
 //! [`phux_work::Client`], or its hub's when this host joined one
 //! ([`phux_client::hub_mail`]), and returns the same `phux.coord/v1`
 //! document as the CLI verb it mirrors. The adapter runs in the agent's pane, so it speaks as
-//! that pane unless `as` says otherwise ([`phux_work::caller_address`]).
+//! that pane unless `as` says otherwise ([`phux_client::own_pane::Caller`]).
 
+use phux_client::own_pane::{self, Caller, OwnPane, Refused};
 use phux_client::recovery::{EffectCertainty, NextAction, Recovery, ScopeKind};
 use std::path::Path;
 
@@ -17,7 +18,7 @@ use phux_work::{
     ClaimTakeRequest, Client, CoordSchema, DEFAULT_CLAIM_SECS, Endpoint, Launcher, MailAckDocument,
     MailAckRequest, MailReadDocument, MailReadRequest, MailSendDocument, MailSendRequest, OpaqueId,
     OperationId, ReadMail, ReleaseClaim, RenewClaim, SendMail, TakeClaim, WorkStoreScope,
-    caller_address, claim_path,
+    claim_path,
 };
 use serde_json::{Value, json};
 
@@ -56,7 +57,8 @@ fn boxed_call<'a>(name: &'static str, args: &'a Value) -> ToolFuture<'a> {
 /// An unknown name, a malformed argument, or the store's refusal, carrying
 /// the CLI's `phux.coord/v1` error document.
 async fn call(name: &str, args: &Value) -> Result<Value, ToolError> {
-    let operation = Operation::parse(name, args)?;
+    let mut who = Who::new(own_pane::resolve_ambient);
+    let operation = Operation::parse(name, args, &mut who)?;
     let client = if matches!(
         operation,
         Operation::Send(_) | Operation::Read(_) | Operation::Ack(_)
@@ -65,9 +67,45 @@ async fn call(name: &str, args: &Value) -> Result<Value, ToolError> {
     } else {
         store()?
     };
-    tokio::task::spawn_blocking(move || operation.run(&client))
+    let mut document = tokio::task::spawn_blocking(move || operation.run(&client))
         .await
-        .map_err(|err| ToolError::new(format!("work store call did not finish: {err}")))?
+        .map_err(|err| ToolError::new(format!("work store call did not finish: {err}")))??;
+    if let Some(note) = who.note {
+        document["identity_note"] = format!("{note}. Pass `as` to say who you are").into();
+    }
+    Ok(document)
+}
+
+/// Who a call speaks as, and the doubt its result carries.
+struct Who {
+    own_pane: fn() -> OwnPane,
+    note: Option<String>,
+}
+
+impl Who {
+    const fn new(own_pane: fn() -> OwnPane) -> Self {
+        Self {
+            own_pane,
+            note: None,
+        }
+    }
+
+    /// The sender of a message.
+    fn sender(&mut self, explicit: Option<&str>) -> Result<String, ToolError> {
+        self.settle(Ok(Caller::new(explicit, self.own_pane)))
+    }
+
+    /// The owner of an inbox a call reads or changes, or of a claim.
+    fn owner(&mut self, explicit: Option<&str>) -> Result<String, ToolError> {
+        self.settle(Caller::new(explicit, self.own_pane).checked())
+    }
+
+    fn settle(&mut self, caller: Result<Caller, Refused>) -> Result<String, ToolError> {
+        let caller = caller
+            .map_err(|refused| crate::tools::refusal_error(&refused.refusal, refused.exit))?;
+        self.note = caller.note();
+        Ok(caller.address)
+    }
 }
 
 /// A shared MCP host must receive the conversation explicitly, not inherit
@@ -89,16 +127,13 @@ fn mail_store(record: Option<&str>) -> Result<Client, ToolError> {
     Ok(Client::remote(std::sync::Arc::new(link)))
 }
 
-/// Who a mail call speaks as: `as`, else the conversation's inbox, else
-/// the adapter's pane.
-fn mail_me(r#as: Option<&str>, record: Option<&str>) -> Result<String, ToolError> {
+/// Who a mail call says it is: `as`, else the conversation's inbox. `None`
+/// leaves it to the adapter's pane.
+fn mail_me(r#as: Option<&str>, record: Option<&str>) -> Result<Option<String>, ToolError> {
     if let Some(explicit) = r#as {
-        return Ok(explicit.to_owned());
+        return Ok(Some(explicit.to_owned()));
     }
-    match mail_record(record)? {
-        Some(chat) => Ok(chat.local_address),
-        None => Ok(caller_address(None)),
-    }
+    Ok(mail_record(record)?.map(|chat| chat.local_address))
 }
 
 /// The hub's work store when this host joined one, else this host's,
@@ -136,14 +171,14 @@ enum Operation {
 }
 
 impl Operation {
-    fn parse(name: &str, args: &Value) -> Result<Self, ToolError> {
+    fn parse(name: &str, args: &Value, who: &mut Who) -> Result<Self, ToolError> {
         match name {
-            "phux_mail_send" => mail_send(args),
-            "phux_mail_read" => mail_read(args),
-            "phux_mail_ack" => mail_ack(args),
-            "phux_claim_take" => claim_take(args),
-            "phux_claim_renew" => claim_renew(args),
-            "phux_claim_release" => claim_release(args),
+            "phux_mail_send" => mail_send(args, who),
+            "phux_mail_read" => mail_read(args, who),
+            "phux_mail_ack" => mail_ack(args, who),
+            "phux_claim_take" => claim_take(args, who),
+            "phux_claim_renew" => claim_renew(args, who),
+            "phux_claim_release" => claim_release(args, who),
             "phux_claim_list" => claim_list(args),
             other => Err(ToolError::new(format!(
                 "unknown coordination tool: {other}"
@@ -258,7 +293,8 @@ fn failure(err: &phux_work::Error) -> ToolError {
         Error::NoClaim { .. } => (
             "claim_not_found",
             1,
-            "inspect `phux claim list`; acquire anew rather than renewing an expired receipt",
+            "inspect `phux claim list`; acquire anew rather than renewing an expired receipt. \
+             If another address took it, such as the pane this agent has left, pass it as `as`",
         ),
         Error::OperationConflict { .. } => (
             "mission_operation_conflict",
@@ -303,7 +339,7 @@ const fn fence(fence: i64) -> u64 {
     fence.unsigned_abs()
 }
 
-fn mail_send(args: &Value) -> Result<Operation, ToolError> {
+fn mail_send(args: &Value, who: &mut Who) -> Result<Operation, ToolError> {
     let request = typed_args::<MailSendRequest>(args)?;
     let operation_id = request
         .operation_id
@@ -311,9 +347,12 @@ fn mail_send(args: &Value) -> Result<Operation, ToolError> {
         .map_or_else(OperationId::generate, OperationId::parse)
         .map_err(|err| failure(&err))?;
     Ok(Operation::Send(SendMail {
-        from: mail_me(
-            request.r#as.as_deref(),
-            request.conversation_record.as_deref(),
+        from: who.sender(
+            mail_me(
+                request.r#as.as_deref(),
+                request.conversation_record.as_deref(),
+            )?
+            .as_deref(),
         )?,
         thread: request.thread,
         to: request.to,
@@ -322,12 +361,15 @@ fn mail_send(args: &Value) -> Result<Operation, ToolError> {
     }))
 }
 
-fn mail_read(args: &Value) -> Result<Operation, ToolError> {
+fn mail_read(args: &Value, who: &mut Who) -> Result<Operation, ToolError> {
     let request = typed_args::<MailReadRequest>(args)?;
     Ok(Operation::Read(ReadMail {
-        reader: mail_me(
-            request.r#as.as_deref(),
-            request.conversation_record.as_deref(),
+        reader: who.owner(
+            mail_me(
+                request.r#as.as_deref(),
+                request.conversation_record.as_deref(),
+            )?
+            .as_deref(),
         )?,
         thread: request.thread,
         all: request.all,
@@ -336,7 +378,7 @@ fn mail_read(args: &Value) -> Result<Operation, ToolError> {
     }))
 }
 
-fn mail_ack(args: &Value) -> Result<Operation, ToolError> {
+fn mail_ack(args: &Value, who: &mut Who) -> Result<Operation, ToolError> {
     let request = typed_args::<MailAckRequest>(args)?;
     let id: OpaqueId = serde_json::from_value(Value::from(request.id.as_str())).map_err(|_| {
         ToolError::new(format!(
@@ -345,21 +387,24 @@ fn mail_ack(args: &Value) -> Result<Operation, ToolError> {
         ))
     })?;
     Ok(Operation::Ack(AckMail {
-        reader: mail_me(
-            request.r#as.as_deref(),
-            request.conversation_record.as_deref(),
+        reader: who.owner(
+            mail_me(
+                request.r#as.as_deref(),
+                request.conversation_record.as_deref(),
+            )?
+            .as_deref(),
         )?,
         id,
     }))
 }
 
-fn claim_take(args: &Value) -> Result<Operation, ToolError> {
+fn claim_take(args: &Value, who: &mut Who) -> Result<Operation, ToolError> {
     let request = typed_args::<ClaimTakeRequest>(args)?;
     if request.paths.is_empty() {
         return Err(ToolError::new("`paths` names at least one path"));
     }
     Ok(Operation::Take(TakeClaim {
-        holder: caller_address(request.r#as.as_deref()),
+        holder: who.owner(request.r#as.as_deref())?,
         paths: request
             .paths
             .iter()
@@ -371,19 +416,19 @@ fn claim_take(args: &Value) -> Result<Operation, ToolError> {
     }))
 }
 
-fn claim_renew(args: &Value) -> Result<Operation, ToolError> {
+fn claim_renew(args: &Value, who: &mut Who) -> Result<Operation, ToolError> {
     let request = typed_args::<ClaimRenewRequest>(args)?;
     Ok(Operation::Renew(RenewClaim {
-        holder: caller_address(request.r#as.as_deref()),
+        holder: who.owner(request.r#as.as_deref())?,
         fence: fence(request.fence),
         ttl_secs: request.ttl_secs.unwrap_or(DEFAULT_CLAIM_SECS),
     }))
 }
 
-fn claim_release(args: &Value) -> Result<Operation, ToolError> {
+fn claim_release(args: &Value, who: &mut Who) -> Result<Operation, ToolError> {
     let request = typed_args::<ClaimReleaseRequest>(args)?;
     Ok(Operation::Release(ReleaseClaim {
-        holder: caller_address(request.r#as.as_deref()),
+        holder: who.owner(request.r#as.as_deref())?,
         fence: fence(request.fence),
     }))
 }
