@@ -82,6 +82,10 @@ pub(super) fn write_pidfile(path: &Path, pid: i32, group: i32) -> std::io::Resul
             .truncate(true)
             .mode(startup_log::LOG_FILE_MODE)
             .open(&tmp)?;
+        // `mode` applies only on create; a leftover temp keeps its own.
+        file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(
+            startup_log::LOG_FILE_MODE,
+        ))?;
         file.write_all(&body)?;
     }
     std::fs::rename(&tmp, path)?;
