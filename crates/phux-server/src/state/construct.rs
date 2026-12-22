@@ -41,7 +41,7 @@ impl ServerState {
             upgrade_gate: crate::runtime::upgrade::gate::Gate::default(),
             hook_dispatcher: None,
             plugin_startup: None,
-            standing_mirrors: None,
+            standing: None,
             config_sections: crate::runtime::ConfigSections::default(),
             push_grants: crate::push::PushGrants::default(),
             // Mints this process's incarnation and starts the idle clock —

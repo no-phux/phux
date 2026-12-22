@@ -394,6 +394,11 @@ pub struct ConfigReloadOutcome {
     /// from a server that cannot say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed: Option<Vec<String>>,
+    /// Each `[[mirrors]]` or `[[producers]]` entry that does not run as it
+    /// says after this reload: `SESSION: reason`. Absent when all do, and from
+    /// a server that does not check.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_applied: Vec<String>,
 }
 
 /// `Global`-scope key family of the server-owned approval records.

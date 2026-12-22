@@ -82,7 +82,7 @@ mod posture;
 mod server;
 mod services;
 pub(crate) mod spawn_reply;
-mod standing;
+pub(crate) mod standing;
 mod startup;
 
 pub use config::{

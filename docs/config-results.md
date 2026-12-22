@@ -94,7 +94,7 @@ These reports use `schema_version: 1` except `config agents`, which uses 2.
 | `config path` | `path`, `exists`. |
 | `config show` | Requires `--layers`. See [configuration inputs and provenance](#configuration-inputs-and-provenance) for `config_path`, `layers[]` and `keys[]`. |
 | `config init` | `command`, `ok`, `lines[]`. |
-| `config reload` | `command`, `ok`, `lines[]`, `applied` (`true` on confirmation, `null` for older servers), `changed` (the top-level sections that differ from the config the server last applied, sorted; `[]` when none; `null` for older servers). Server refusal keeps the running config, writes the reason to stderr (plain text, not JSON) and exits 1. |
+| `config reload` | `command`, `ok`, `lines[]`, `applied` (`true` on confirmation, `false` when `not_applied[]` names mirrors or producers that don't run as configured, `null` for older servers), `changed` (the top-level sections that differ from the config the server last applied, sorted; `[]` when none; `null` for older servers). Server refusal keeps the running config, writes the reason to stderr (plain text, not JSON) and exits 1. |
 | `config keys` | `prefix` (`keys`, `source`), `bindings[]` (`table`, `keys`, `action`, `args`, `source`), `skipped[]` (`binding`, `error`). |
 | `config agents` | `live`, `agents[]` (see below). |
 | `config plugins` | `plugins[]` with `id`, `name`, `version`, `min_phux_version`, `description`, `manifest_path`, `plugin_root`, `enabled`, `platforms`, `build`, `agents`, `actions`, `events`, `panes`, `links`, `profiles`. |

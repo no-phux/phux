@@ -50,38 +50,55 @@ pub(super) fn run_config_reload(socket: Option<PathBuf>, json: bool) -> ExitCode
 }
 
 fn print_reload_applied(reloaded: Reloaded, json: bool) -> ExitCode {
-    let line = match &reloaded {
+    let (applied, changed, not_applied) = match reloaded {
+        Reloaded::Signalled => (None, None, Vec::new()),
         Reloaded::Applied {
-            changed: Some(changed),
-        } if changed.is_empty() => {
-            "config OK; the server applied it (no section changed) and attached clients are reloading".to_owned()
-        }
-        Reloaded::Applied {
-            changed: Some(changed),
-        } => format!(
-            "config OK; the server applied it (changed: {}) and attached clients are reloading",
-            changed.join(", ")
-        ),
-        Reloaded::Applied { changed: None } => {
-            "config OK; the server applied it and attached clients are reloading".to_owned()
-        }
-        Reloaded::Signalled => "config OK; reload signalled to the server and attached clients".to_owned(),
+            changed,
+            not_applied,
+        } => (Some(not_applied.is_empty()), changed, not_applied),
     };
+    let lines = reload_lines(applied, changed.as_deref(), &not_applied);
     if json {
         return crate::output::json(&serde_json::json!({
             "schema_version": 1,
             "command": "config reload",
             "ok": true,
-            "applied": matches!(reloaded, Reloaded::Applied { .. }).then_some(true),
-            "changed": match reloaded {
-                Reloaded::Applied { changed } => changed,
-                Reloaded::Signalled => None,
-            },
-            "lines": [line],
+            "applied": applied,
+            "changed": changed,
+            "not_applied": not_applied,
+            "lines": lines,
         }));
     }
-    outln!("{line}");
+    for line in lines {
+        outln!("{line}");
+    }
     ExitCode::SUCCESS
+}
+
+/// What the server did with the config, never claiming more than it said.
+fn reload_lines(
+    applied: Option<bool>,
+    changed: Option<&[String]>,
+    not_applied: &[String],
+) -> Vec<String> {
+    if applied.is_none() {
+        return vec!["config OK; reload signalled to the server and attached clients".to_owned()];
+    }
+    let what = match changed {
+        Some([]) => " (no section changed)".to_owned(),
+        Some(changed) => format!(" (changed: {})", changed.join(", ")),
+        None => String::new(),
+    };
+    let except = if not_applied.is_empty() {
+        ""
+    } else {
+        ", except as listed below,"
+    };
+    let first = format!(
+        "config OK; the server applied it{what}{except} and attached clients are reloading"
+    );
+    let kept = not_applied.iter().map(|why| format!("not applied: {why}"));
+    std::iter::once(first).chain(kept).collect()
 }
 
 /// What a confirmed [`ring_config_reload`] learned.
@@ -91,8 +108,12 @@ pub(crate) enum Reloaded {
     Signalled,
     /// The server applied its re-read. `changed` names the top-level
     /// sections that differ from its last applied config, `None` from a
-    /// server too old to say.
-    Applied { changed: Option<Vec<String>> },
+    /// server too old to say. `not_applied` says which standing entries do
+    /// not run as configured.
+    Applied {
+        changed: Option<Vec<String>>,
+        not_applied: Vec<String>,
+    },
 }
 
 /// Why [`ring_config_reload`] did not confirm the doorbell.
@@ -169,6 +190,7 @@ fn reload_outcome(value: Option<&[u8]>, nonce: &str) -> Result<Reloaded, ReloadR
             Some(reason) => Err(ReloadRingError::Refused(reason)),
             None => Ok(Reloaded::Applied {
                 changed: outcome.changed,
+                not_applied: outcome.not_applied,
             }),
         },
         _ => Ok(Reloaded::Signalled),
@@ -198,6 +220,27 @@ mod tests {
         assert_eq!(super::reload_refusal(&path), None);
     }
 
+    /// The lines claim what the server said it did, and no more.
+    #[test]
+    fn the_lines_name_what_was_not_applied() {
+        use super::reload_lines;
+        let changed = ["producers".to_owned()];
+        assert_eq!(
+            reload_lines(Some(false), Some(&changed), &["producer-a: no".to_owned()]),
+            [
+                "config OK; the server applied it (changed: producers), except as listed below, and attached clients are reloading",
+                "not applied: producer-a: no",
+            ]
+        );
+        assert_eq!(
+            reload_lines(Some(true), Some(&[]), &[]),
+            [
+                "config OK; the server applied it (no section changed) and attached clients are reloading"
+            ]
+        );
+        assert!(!reload_lines(None, None, &[]).concat().contains("applied"));
+    }
+
     /// The read-back of a server that reports its reload: applied, refused
     /// with the reason, or another ring's outcome (says nothing about ours).
     #[test]
@@ -208,11 +251,11 @@ mod tests {
         let refused = br#"{"nonce":"n1","refused":"duplicate satellite `sat`"}"#;
         assert!(matches!(
             reload_outcome(Some(applied), "n1"),
-            Ok(Reloaded::Applied { changed: None })
+            Ok(Reloaded::Applied { changed: None, .. })
         ));
         assert!(matches!(
             reload_outcome(Some(named), "n1"),
-            Ok(Reloaded::Applied { changed: Some(changed) }) if changed == ["theme"]
+            Ok(Reloaded::Applied { changed: Some(changed), .. }) if changed == ["theme"]
         ));
         assert!(matches!(
             reload_outcome(Some(refused), "n1"),

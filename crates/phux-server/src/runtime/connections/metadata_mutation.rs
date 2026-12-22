@@ -316,7 +316,16 @@ fn config_reload_outcome(state: &SharedState, nonce: &[u8]) -> Vec<u8> {
             .as_ref()
             .err()
             .map(|reason| crate::plugin_startup::bounded_reason(reason)),
-        changed: reload.ok().flatten(),
+        not_applied: (reload.as_ref()).map_or_else(
+            |_| Vec::new(),
+            |done| {
+                let reasons = done.not_applied.iter();
+                reasons
+                    .map(|why| crate::plugin_startup::bounded_reason(why))
+                    .collect()
+            },
+        ),
+        changed: reload.ok().and_then(|done| done.changed),
     };
     serde_json::to_vec(&outcome).unwrap_or_else(|_| nonce.to_vec())
 }

@@ -200,7 +200,7 @@ pub struct ServerState {
     plugin_startup: Option<crate::plugin_startup::StartupHandle>,
     /// Rung on a config reload to re-read `[[mirrors]]`; `None` until the
     /// standing-mirror supervisor is installed.
-    standing_mirrors: Option<std::sync::Arc<tokio::sync::Notify>>,
+    standing: Option<crate::runtime::standing::StandingHandle>,
     /// The config a reload diffs against, by top-level section.
     config_sections: crate::runtime::ConfigSections,
     /// Who wrote each `phux.push/v1/<device>` grant, and what was last

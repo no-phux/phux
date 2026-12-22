@@ -108,7 +108,7 @@ async fn start(state: &SharedState, target: String, jpeg: bool) -> CommandResult
         Ok(name) => name,
         Err(refused) => return refused,
     };
-    state.request_standing_reload();
+    state.wake_standing();
     let deadline = Instant::now() + SURFACE_WAIT;
     let surface = loop {
         if let Some(id) = state.with_mut(|s| surface_in(s, &name)) {
@@ -148,7 +148,7 @@ fn stop(state: &SharedState, target: &str) -> CommandResult {
             ),
         ),
         Ok(true) => {
-            state.request_standing_reload();
+            state.wake_standing();
             json(&serde_json::json!({ "session": name }))
         }
     }

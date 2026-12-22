@@ -162,7 +162,7 @@ already have a session of that name it is left alone, and the producer waits
 until you rename it.
 
 Producers restart with backoff (1 s doubling to 60 s), survive `phux upgrade`,
-and follow `phux config reload`. An entry you changed also takes effect at the
+and follow `phux config reload`, which names each one it could not start. An entry you changed also takes effect at the
 next restart or upgrade. Reload after removing one, before you upgrade: the new
 server looks only for the panes of entries it has.
 
