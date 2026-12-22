@@ -127,15 +127,20 @@ fn install_over_a_stale_shim_upgrades_it_and_uninstall_removes_exactly_its_own_f
     let json: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&settings).unwrap()).unwrap();
     let hooks = json["hooks"].as_object().expect("hooks object");
-    assert_eq!(hooks.len(), HOOKS.len());
+    let groups: usize = hooks
+        .values()
+        .map(|groups| groups.as_array().map_or(0, Vec::len))
+        .sum();
+    assert_eq!(groups, HOOKS.len());
     let shim = sh_quote(&shim_dir.join("claude").to_string_lossy());
     for (event, matcher, arm) in HOOKS {
-        let entry = &hooks[*event][0];
-        assert_eq!(entry["matcher"], *matcher, "{event}");
-        assert_eq!(
-            entry["hooks"][0]["command"],
-            format!("{shim} --phux-hook {arm}"),
-            "{event}"
+        let command = format!("{shim} --phux-hook {arm}");
+        assert!(
+            hooks[*event].as_array().is_some_and(|groups| groups
+                .iter()
+                .any(|group| group["matcher"] == *matcher
+                    && group["hooks"][0]["command"] == command.as_str())),
+            "{event} {matcher:?} -> {arm}"
         );
     }
 

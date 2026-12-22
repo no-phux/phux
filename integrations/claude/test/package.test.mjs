@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmod, mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-
-const root = new URL("../", import.meta.url);
-const script = fileURLToPath(new URL("../scripts/phux-hook.sh", import.meta.url));
+import { driven, fakePhux } from "./hook-harness.mjs";
 
 // The nine registrations and the arm each one dispatches to.
 // The events whose replies reach Claude's model, each with a mail hook.
@@ -25,6 +23,11 @@ const ARMS = {
   SessionEnd: "clear",
 };
 
+// The idle ping after a finished turn only settles the state through `done`;
+// permission and elicitation notifications stay attention asks.
+const NOTIFICATION_ARMS = { "permission_prompt|elicitation_dialog": "blocked", idle_prompt: "done" };
+const armFor = (event, group) => (event === "Notification" ? NOTIFICATION_ARMS[group.matcher] : ARMS[event]);
+
 test("declares one marketplace-ready plugin with phux MCP and bounded lifecycle hooks", async () => {
   const manifest = JSON.parse(await readFile(new URL("../.claude-plugin/plugin.json", import.meta.url)));
   const packageManifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url)));
@@ -37,7 +40,7 @@ test("declares one marketplace-ready plugin with phux MCP and bounded lifecycle 
   for (const [event, groups] of Object.entries(hooks.hooks)) {
     for (const group of groups) {
       const [lifecycle, mail, ...rest] = group.hooks;
-      assert.deepEqual(lifecycle.args, ["${CLAUDE_PLUGIN_ROOT}/scripts/phux-hook.sh", ARMS[event]]);
+      assert.deepEqual(lifecycle.args, ["${CLAUDE_PLUGIN_ROOT}/scripts/phux-hook.sh", armFor(event, group)]);
       assert.deepEqual(rest, []);
       if (MAIL_EVENTS.includes(event)) {
         assert.deepEqual(mail.args, ["${CLAUDE_PLUGIN_ROOT}/scripts/phux-mail.sh", event], `${event} takes mail in its own hook`);
@@ -50,75 +53,8 @@ test("declares one marketplace-ready plugin with phux MCP and bounded lifecycle 
       }
     }
   }
-  assert.equal(hooks.hooks.Notification[0].matcher, "permission_prompt|idle_prompt|elicitation_dialog");
+  assert.deepEqual(hooks.hooks.Notification.map(group => group.matcher), Object.keys(NOTIFICATION_ARMS));
 });
-
-/**
- * A fake `phux` that logs every argv line, answers the capability probe from
- * `FAKE_FEATURES`, stands in for `agent hook-payload` with the canned
- * `FAKE_FIELDS` line and for `agent hook-transcript` with `FAKE_TRANSCRIPT`
- * (the real helpers are pinned in the phux crate), and logs
- * whatever an `emit --data -` was fed on stdin. A phux old enough to lack the
- * helper is modelled by an empty `FAKE_FIELDS`.
- */
-async function fakePhux(temp) {
-  const fake = join(temp, "phux");
-  await writeFile(fake, `#!/bin/sh
-printf '%s\\n' "$*" >> "$PHUX_TEST_LOG"
-case "$1 \${2:-}" in
-  "status --json") printf '{"running":true,"features":%s}\\n' "\${FAKE_FEATURES:-[]}"; exit 0 ;;
-  "agent hook-payload") cat > /dev/null; [ -z "\${FAKE_FIELDS:-}" ] || printf '%s\\n' "$FAKE_FIELDS"; exit 0 ;;
-  "agent hook-transcript") cat > /dev/null; [ -z "\${FAKE_TRANSCRIPT:-}" ] || printf '%s\\n' "$FAKE_TRANSCRIPT"; exit 0 ;;
-  "mail hook-context") [ -z "\${FAKE_MAIL:-}" ] || printf '%s\\n' "$FAKE_MAIL"; exit 0 ;;
-esac
-case "$*" in *"--data -") printf 'stdin:%s\\n' "$(cat)" >> "$PHUX_TEST_LOG" ;; esac
-if [ "$1 \${2:-}" = "agent emit" ] && [ -n "\${FAKE_REFUSALS:-}" ]; then
-  left=$(cat "$FAKE_REFUSALS")
-  if [ "$left" -gt 0 ]; then
-    printf '%s\\n' "$((left - 1))" > "$FAKE_REFUSALS"
-    printf 'phux: agent emit: overflow: %s\\n' "\${FAKE_REFUSAL:-the server is upgrading; retry the append}" >&2
-    exit 2
-  fi
-fi
-exit 0
-`);
-  await chmod(fake, 0o755);
-  return fake;
-}
-
-async function driven(env, runs, hookScript = script) {
-  const temp = await mkdtemp(join(tmpdir(), "phux-claude-hook-"));
-  const log = join(temp, "argv.log");
-  const fake = await fakePhux(temp);
-  try {
-    await writeFile(log, "");
-    const lines = [];
-    for (const [action, payload, extra] of runs) {
-      // Disabled hooks may exit without reading. A prewritten input descriptor
-      // preserves the real payload without a parent pipe-write/EPIPE race.
-      const inputPath = join(temp, "payload.json");
-      await writeFile(inputPath, payload);
-      const input = await open(inputPath, "r");
-      let output;
-      try {
-        output = execFileSync("sh", [hookScript, action], {
-          cwd: root,
-          env: { ...process.env, PHUX_AGENT_PHUX_BIN: fake, PHUX_TERMINAL_ID: "42", PHUX_TEST_LOG: log, ...env, ...extra },
-          encoding: "utf8",
-          stdio: [input.fd, "pipe", "pipe"],
-        });
-      } finally {
-        await input.close();
-      }
-      assert.equal(output, "", `${action} must print nothing back to Claude`);
-      lines.push((await readFile(log, "utf8")).trim().split("\n"));
-      await writeFile(log, "");
-    }
-    return lines;
-  } finally {
-    await rm(temp, { recursive: true, force: true });
-  }
-}
 
 test("SDK-owned Claude and Grok workers never publish through legacy hooks", async () => {
   for (const provider of ["claude", "grok"]) {
@@ -138,6 +74,24 @@ test("SDK-owned Claude and Grok workers never publish through legacy hooks", asy
       assert.ok(ordinary.includes(`agent set @42 --name ${provider} --kind ${provider}`));
       assert.ok(ordinary.some(line => line.startsWith(`agent session open @42 --provider ${provider}`)));
     }
+  }
+});
+
+test("an idle notification settles the turn without an ask, and a permission one still asks", async () => {
+  for (const provider of ["claude", "grok"]) {
+    const hookScript = fileURLToPath(new URL(`../../${provider}/scripts/phux-hook.sh`, import.meta.url));
+    const hooks = JSON.parse(await readFile(new URL(`../../${provider}/hooks/hooks.json`, import.meta.url)));
+    // The arm each notification type reaches, routed as the agent routes it.
+    const armOf = (type) => hooks.hooks.Notification
+      .find(group => new RegExp(`^(?:${group.matcher})$`).test(type))?.hooks[0].args[1];
+    const notified = (type) => ({ FAKE_FIELDS: `sess-1 Notification - ${type} 0 - -` });
+    const [idle, permission] = await driven({ FAKE_FEATURES: '["report_agent_state","resource_kinds"]' }, [
+      [armOf("idle_prompt"), "{}", notified("idle_prompt")],
+      [armOf("permission_prompt"), "{}", notified("permission_prompt")],
+    ], hookScript);
+    assert.ok(idle.includes("agent emit @42 --type stop"), `${provider} idle settles the turn: ${idle}`);
+    assert.ok(idle.every(line => !line.startsWith("ask ")), `${provider} idle raises no ask: ${idle}`);
+    assert.ok(permission.some(line => line.startsWith("ask @42 ")), `${provider} permission still asks: ${permission}`);
   }
 });
 
