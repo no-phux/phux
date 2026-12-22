@@ -193,3 +193,29 @@ fn closing_a_session_with_a_locked_tab_ends_it() {
     });
     assert_eq!(outcome, Ok(()));
 }
+
+/// Undoing a session close leaves an earlier pane close what it was. Its pane
+/// is kept when it is placed again, and the session outlives it when not.
+#[test]
+fn undoing_a_session_close_leaves_an_earlier_pane_close_as_it_was() {
+    for back in [true, false] {
+        let outcome = with_model(async |model| {
+            let session = model.session("one")?;
+            let (first, second) = (*model.members("one").first()?, model.terminal(session)?);
+            model.show(session, &[vec![vec![first]], vec![vec![second]]], false)?;
+            model.hold(&[second], false);
+            model.hold(&[first, second], true);
+            model.reopen(None);
+            if back {
+                model.show(session, &[vec![vec![first]], vec![vec![second]]], false)?;
+            } else {
+                model.exit(first);
+            }
+            model.expire().await;
+            assert_eq!(exists(model, second), back, "only a pane put back stays");
+            assert!(model.session("one").is_some(), "nothing ends the session");
+            Some(())
+        });
+        assert_eq!(outcome, Ok(()));
+    }
+}
