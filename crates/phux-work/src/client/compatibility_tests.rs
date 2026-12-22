@@ -209,19 +209,9 @@ fn a_leaving_keeper_carries_out_what_its_own_build_has_waiting() -> Tested {
     let keeper = std::thread::spawn(move || {
         crate::service::run_keeper(&serving, Duration::from_secs(60)).map(drop)
     });
-    let connect = || {
-        let deadline = Instant::now() + Duration::from_secs(30);
-        loop {
-            match UnixStream::connect(&endpoint.socket) {
-                Err(err) if Instant::now() > deadline => return Err(err),
-                Err(_) => std::thread::sleep(Duration::from_millis(5)),
-                connected => return connected,
-            }
-        }
-    };
     // Accepted first, and read until its line is there: the next one waits.
-    let mut other = connect()?;
-    let mut own = connect()?;
+    let mut other = connect_when_up(&endpoint)?;
+    let mut own = connect_when_up(&endpoint)?;
     own.write_all(encode_request(Request::OpenRuns)?.as_bytes())?;
     other.write_all(b"{\"build\":\"another\",\"request\":{\"op\":\"open_runs\"}}\n")?;
     let mut answer = String::new();
@@ -232,4 +222,59 @@ fn a_leaving_keeper_carries_out_what_its_own_build_has_waiting() -> Tested {
     BufReader::new(&other).read_line(&mut told)?;
     assert!(told.contains("stale"), "{told}");
     Ok(keeper.join().map_err(|_| "the keeper panicked")??)
+}
+
+/// A caller can connect and then be held up on a busy machine. A leaving keeper
+/// can't wait for its request. It is told to ask again, even when it sends only
+/// after that, and never that its write may have happened.
+#[test]
+fn a_caller_too_slow_for_a_leaving_keeper_is_told_to_ask_again() -> Tested {
+    let dir = tempfile::tempdir()?;
+    let endpoint = Endpoint::new(dir.path(), dir.path());
+    let serving = endpoint.clone();
+    let keeper = std::thread::spawn(move || {
+        crate::service::run_keeper(&serving, Duration::from_secs(60)).map(drop)
+    });
+    let mut other = connect_when_up(&endpoint)?;
+    let silent = connect_when_up(&endpoint)?;
+    let mut halfway = connect_when_up(&endpoint)?;
+    let line = encode_request(Request::OpenRuns)?;
+    let (start, rest) = line.as_bytes().split_at(10);
+    halfway.write_all(start)?;
+    other.write_all(b"{\"build\":\"another\",\"request\":{\"op\":\"open_runs\"}}\n")?;
+    keeper.join().map_err(|_| "the keeper panicked")??;
+    for (stream, line) in [
+        (&silent, line.as_str()),
+        (&halfway, std::str::from_utf8(rest)?),
+    ] {
+        let answer = exchange(stream, line, prompt());
+        assert!(
+            matches!(
+                answer,
+                Err(Failed::Stale(_)) | Ok(Response::Fault(Fault::Stale { .. }))
+            ),
+            "{answer:?}"
+        );
+    }
+    Ok(())
+}
+
+/// Two callers that wait equally long stay in step, and each keeps sending the
+/// other's keeper away until both give up.
+#[test]
+fn callers_do_not_pause_in_step() {
+    let pauses: std::collections::BTreeSet<_> = (0..50).map(|_| part_of(PAUSE_CAP)).collect();
+    assert!(pauses.len() > 25, "{pauses:?}");
+    assert!(pauses.iter().all(|pause| *pause <= PAUSE_CAP));
+}
+
+fn connect_when_up(endpoint: &Endpoint) -> std::io::Result<UnixStream> {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        match UnixStream::connect(&endpoint.socket) {
+            Err(err) if Instant::now() > deadline => return Err(err),
+            Err(_) => std::thread::sleep(Duration::from_millis(5)),
+            connected => return connected,
+        }
+    }
 }

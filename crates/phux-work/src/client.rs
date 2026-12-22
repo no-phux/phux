@@ -389,6 +389,12 @@ impl Local {
                         Err(failed) => return Err(failed.into()),
                     }
                 }
+                // One keeper has just left. A caller that can start none waits for
+                // whoever does.
+                Err(err)
+                    if socket_unavailable(&err)
+                        && self.launcher.is_none()
+                        && other_build.is_some() => {}
                 Err(err) if socket_unavailable(&err) => {
                     self.start_if_needed(&mut keeper, &mut spawns)?;
                 }
@@ -406,9 +412,19 @@ impl Local {
             if elapsed >= budget {
                 return Err(other_build.map_or(Error::Busy, |keeper| Error::OtherBuild { keeper }));
             }
-            std::thread::sleep(pause.min(budget.saturating_sub(elapsed)));
+            std::thread::sleep(part_of(pause).min(budget.saturating_sub(elapsed)));
             pause = (pause * 2).min(PAUSE_CAP);
         }
+    }
+}
+
+/// A random part of `pause`. Two callers of different builds that paused equally
+/// long would stay in step and send each other's keeper away until both gave up.
+fn part_of(pause: Duration) -> Duration {
+    let mut random = [0; 4];
+    match getrandom::fill(&mut random) {
+        Ok(()) => pause.mul_f64(f64::from(u32::from_ne_bytes(random)) / f64::from(u32::MAX)),
+        Err(_) => pause,
     }
 }
 
@@ -516,12 +532,18 @@ fn exchange(stream: &UnixStream, line: &str, patience: Patience<'_>) -> Result<R
     or_closed(stream.set_read_timeout(Some(patience.reply))).map_err(broken)?;
     or_closed(stream.set_write_timeout(Some(REPLY_TIMEOUT))).map_err(broken)?;
     let mut writer = stream;
-    writer.write_all(line.as_bytes()).map_err(broken)?;
+    // A leaving keeper may have answered before this was sent, and closed.
+    let unsent = match writer.write_all(line.as_bytes()).map_err(broken) {
+        Err(Failed::Unanswered(error)) => Some(error),
+        sent => sent.map(|()| None)?,
+    };
     await_reply(stream, patience)?;
     let mut reply = String::new();
-    BufReader::new(stream.take(MAX_LINE))
-        .read_line(&mut reply)
-        .map_err(broken)?;
+    let read = BufReader::new(stream.take(MAX_LINE)).read_line(&mut reply);
+    if let Some(error) = unsent.filter(|_| reply.is_empty()) {
+        return Err(Failed::Unanswered(error));
+    }
+    read.map_err(broken)?;
     if reply.is_empty() {
         let error = Error::Keeper("keeper closed the connection".to_owned());
         return Err(Failed::Unanswered(error));
