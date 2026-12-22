@@ -42,12 +42,13 @@ No desktop app? Run this and scan what it prints:
 phux pair --enable --qr
 ```
 
-When an agent has a question, it shows above the terminal. Tapping an answer sends
-it right away.
+When an agent has a question, it shows above the terminal. Some agents give you
+answers to tap; a tap sends it right away. For the rest, type.
 
-**The phone can't connect?** It has to be able to reach your computer: be on the
-same network, or have both on [Tailscale](https://docs.phux.sh/tailscale). On
-iPhone, allow Local Network when it asks. [More ways in](./remote-reference.md#relays).
+**The phone can't connect?** It has to be able to reach your computer. The easy
+way is to have both on [Tailscale](https://docs.phux.sh/tailscale). Without it, run
+`phux pair --iroh` and scan that code; it finds its own way through. On iPhone,
+allow Local Network when it asks.
 
 **It says "Outcome unknown" after you answered?** The connection dropped halfway.
 Read the terminal before you answer again.

@@ -8,6 +8,9 @@ order: 4
 Run Pi in phux and it keeps going when you close the terminal, it knows about
 your other agents, and it starts on their messages by itself.
 
+![Two Pi sessions in the phux desktop app. The one in api is fixing tests. The sidebar shows the one in web with a check mark, because it is done.](./assets/pi.webp)
+*Pi works in api. The one in web is done.*
+
 ## Set it up
 
 [Install phux](./install.md) first. Then add the extension, once:

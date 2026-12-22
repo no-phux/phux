@@ -7,15 +7,20 @@ nav: Agents working together
 # Agents working together
 
 Let one agent finish a job and hand it to another, while you do something else.
-You'll need [phux set up for your agent](./agents.md).
+It takes one sentence to each.
 
 ## Start two agents
 
-Say one works on your API and one on the site that uses it. Start the first,
-press <kbd>Ctrl+A</kbd> then <kbd>d</kbd> to step out, and start the second:
+[Set phux up for your agent](./agents.md) first. Say one agent works on your API
+and one on the site that uses it. Start the first:
 
 ```sh
 phux new api -c ~/src/api -- claude
+```
+
+Press <kbd>Ctrl+A</kbd> then <kbd>d</kbd> to step out, and start the second:
+
+```sh
 phux new web -c ~/src/web -- claude
 ```
 
@@ -26,16 +31,12 @@ worktree.
 
 Tell the one in `api`:
 
-```text
-Change the login endpoint to return the user and a token. When it's done, find
-the agent in the web session with phux and mail it what changed.
-```
+> Change the login endpoint to return the user and a token. When it's done, find
+> the agent in the web session with phux and mail it what changed.
 
 Tell the one in `web`:
 
-```text
-When mail arrives about the login endpoint, update the login page to match.
-```
+> When mail arrives about the login endpoint, update the login page to match.
 
 Then leave them to it. The first agent does its work and writes to the second:
 
@@ -47,7 +48,7 @@ Then leave them to it. The first agent does its work and writes to the second:
 Pi, Oh My Pi and OpenCode start on new mail by themselves. Claude Code and Grok
 see it at their next step. Codex looks when you ask it to.
 
-From time to time, `phux ls` tells you if anyone is stuck:
+`phux ls` tells you if anyone is stuck:
 
 ```text
 SESSION  STATUS

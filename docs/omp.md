@@ -8,6 +8,9 @@ order: 5
 Run Oh My Pi in phux and it keeps going when you close the terminal, it can open
 panes of its own, and it starts on messages from your other agents by itself.
 
+![Two Oh My Pi sessions in the phux desktop app. The one in api is fixing tests. The sidebar shows the one in web with a check mark, because it is done.](./assets/omp.webp)
+*Oh My Pi works in api. The one in web is done.*
+
 ## Set it up
 
 [Install phux](./install.md) first. Then add the plugin, once:

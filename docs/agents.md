@@ -42,9 +42,7 @@ opened them in. Close it, or lose your connection, and they carry on.
 dev server in a pane, read what it prints and stop it later. You can watch, or
 take over the keyboard. Try asking:
 
-```text
-Start the dev server in a new phux pane and tell me when it's ready.
-```
+> Start the dev server in a new phux pane and tell me when it's ready.
 
 **They can work together.** Agents leave each other messages and say which
 files they're changing. [Agents working together](./agent-quickstart.md).

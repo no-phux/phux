@@ -8,6 +8,9 @@ order: 6
 Run Grok in phux and it keeps working when you close the terminal, you can see
 when it needs you, and it can open panes of its own.
 
+![Two Grok sessions in the phux desktop app. The one in api is fixing tests. The sidebar marks the one in web as "needs you".](./assets/grok.webp)
+*Grok works in api. The one in web has a question.*
+
 ## Set it up
 
 [Install phux](./install.md) first. Then download the plugin and install it,

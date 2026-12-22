@@ -8,6 +8,9 @@ order: 2
 Run Codex in phux and you can walk away from it. It keeps working when you close
 the terminal, you can see when it needs you, and it can open panes of its own.
 
+![Two Codex sessions in the phux desktop app. The one in api is fixing tests. The sidebar marks the one in web as "needs you".](./assets/codex.webp)
+*Codex works in api. The one in web has a question.*
+
 ## Set it up
 
 [Install phux](./install.md) first. Then add the plugin, once:
@@ -29,9 +32,7 @@ If a Codex was already open, start a new one; plugins load when Codex starts.
 
 Ask Codex this:
 
-```text
-Which phux panes are running right now?
-```
+> Which phux panes are running right now?
 
 It looks for itself and lists them, its own pane included. Now press
 <kbd>Ctrl+A</kbd>, let go, and press <kbd>d</kbd>. Codex carries on without you.

@@ -8,6 +8,9 @@ order: 3
 Run OpenCode in phux and it keeps going when you close the terminal, tells you
 when it needs you, and picks up messages from your other agents by itself.
 
+![Two OpenCode sessions in the phux desktop app. The one in api is fixing tests. The sidebar marks the one in web as "needs you".](./assets/opencode.webp)
+*OpenCode works in api. The one in web has a question.*
+
 ## Install
 
 [Install phux](./install.md) first. Then add the plugin, once:

@@ -58,6 +58,9 @@ quit Claude and start it again.
 - **Claude on your phone.** [Pair it](./clients.md#phones), see what Claude is
   asking, and type your answer from the sofa. The phone apps are in beta.
 
+![Claude Code on a phone, asking to run git push. Its numbered answers fill the lower half of the screen.](./assets/claude-code-phone.webp)
+*The same question, on a phone.*
+
 ## Good to know
 
 - Claude's auto mode asks for permission less often, so you'll see `needs you`

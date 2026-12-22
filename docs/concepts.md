@@ -10,13 +10,13 @@ phux keeps your programs running in the background, and shows them to you
 wherever you happen to be. Five words cover the rest.
 
 ```text
-your programs            what you look at them with
+You look through     phux keeps
 
-session "api"            a terminal
-  tab ── pane, pane  ◀── the desktop app
-  tab ── pane            your phone
-session "web"            another agent
-  tab ── pane
+a terminal ───┐      session "api"
+desktop app ──┼──▶     tab: claude
+your phone ───┘        tab: tests, logs
+                     session "web"
+                       tab: codex
 ```
 
 ## Server
