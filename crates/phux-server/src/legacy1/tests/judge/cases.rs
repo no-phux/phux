@@ -11,7 +11,7 @@ use phux_core::{
     SessionKey, SessionLifetime, SplitDir, Stamp,
 };
 
-use super::super::super::take;
+use super::super::super::Kept;
 use super::{Kind, judge};
 
 const INTAKE: SessionKey = SessionKey::from_bytes([8; 16]);
@@ -266,8 +266,9 @@ const WRONG: [(&[Kind], Spoil); 23] = [
 fn each_wrong_thing_is_named_for_what_it_is() -> Result<(), String> {
     let org = sample()?;
     let load = |rows| Model::load(rows).map_err(|broken| format!("{broken:?}"));
-    let right = load(take(&org, None))?;
-    assert_eq!(judge(&org, &right).to_string(), "no difference");
+    let kept = Kept::start(&org);
+    let right = kept.model().map_err(|lost| format!("{lost:?}"))?;
+    assert_eq!(judge(&org, right).to_string(), "no difference");
     for (at, (kinds, spoil)) in WRONG.iter().enumerate() {
         let mut rows = right.clone().into_rows();
         spoil(&mut rows).ok_or_else(|| format!("nothing to spoil for {at}: {kinds:?}"))?;

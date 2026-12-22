@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use super::plain::{Area, Name, Pane, Run, Server, Session, Shown, Tab, What};
+use super::plain::{Area, Pane, Run, Server, Session, Shown, Tab, What};
 use super::{Kind, Report};
 
 /// The key the model gave each tab and each remote entry, by session and 1.x
@@ -52,9 +52,7 @@ fn session(
     out: &mut Report,
     keys: &mut Keys,
 ) {
-    // One that can't be read becomes one that can; which is not written down.
-    let named = was.name == Name::Unreadable || was.name == is.name;
-    out.unless(named, Kind::SessionName);
+    out.unless(was.name == is.name, Kind::SessionName);
     out.unless(
         was.ends_when_empty == is.ends_when_empty,
         Kind::SessionLifetime,
