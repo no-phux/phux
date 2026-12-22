@@ -211,6 +211,7 @@ fn entries_flatten_manifest_actions_with_keys() {
         themes: Vec::new(),
         startup: Vec::new(),
         ui: None,
+        skipped: Vec::new(),
     };
     let mut hidden_manifest = manifest.clone();
     hidden_manifest.id = "com.example.hidden".to_owned();

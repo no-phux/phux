@@ -25,6 +25,12 @@ pub(super) struct RawPluginManifest {
     name: String,
     version: String,
     min_phux_version: String,
+    /// The newest form this manifest has parts for: `1`, the default, or a
+    /// newer one, whose parts an older phux leaves out instead of refusing
+    /// the plugin.
+    #[serde(default, rename = "manifest")]
+    #[schemars(range(min = 1))]
+    _manifest: Option<u32>,
     /// The Lua API revision the plugin's Lua was written for, as Rex's
     /// `rex_api`. phux refuses a plugin that needs a newer one.
     #[serde(default)]
@@ -187,8 +193,8 @@ pub fn load_plugin_manifest(path: &Path) -> Result<PluginManifest, PluginManifes
         .parent()
         .ok_or_else(|| PluginManifestError::Invalid("manifest path has no parent".to_owned()))?
         .to_path_buf();
-    let raw: RawPluginManifest =
-        toml::from_str(&source.input).map_err(|err| PluginManifestError::Parse {
+    let (raw, skipped) =
+        super::newer::read(&source.input).map_err(|err| PluginManifestError::Parse {
             path: source.display_path,
             message: err.message().to_owned(),
         })?;
@@ -283,6 +289,7 @@ pub fn load_plugin_manifest(path: &Path) -> Result<PluginManifest, PluginManifes
         themes,
         startup,
         ui,
+        skipped,
     })
 }
 

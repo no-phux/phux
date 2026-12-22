@@ -127,6 +127,9 @@ fields for each section. Start with `id`, `name`, `version` and `min_phux_versio
 - Sidebar `rows`: 1–8 (default 3). Widget `slot`: `left`, `center`, `right`
   (default); other options depend on the widget `kind`.
 - `rex_api`, if present, must be the integer `1`.
+- `manifest = 2` says the package also has parts for a newer phux. This one
+  loads what it knows and `phux plugin validate` lists what it leaves out.
+  Without that line an unknown key refuses the plugin.
 - Lua script names share the eight-entry limit and ID namespace with
   `[[startup]]`. Paths are relative, `/`-separated `.lua` files under the plugin
   root; symlinks are refused, including intermediate directories.
