@@ -307,11 +307,20 @@ fn stops(case: &Case<'_>, out: &mut Faults) {
         }
         Op::StopRun { block, force, .. } if runs(block) => want.push((*block, *force)),
         // It is still there, and has no block any more: stop it again.
-        Op::RunStarted { block, run, .. }
-        | Op::RunResumed { block, run, .. }
-        | Op::HandOver { block, run, .. } => {
+        Op::RunStarted { block, run, .. } | Op::RunResumed { block, run, .. } => {
             let stop = case.before.stops.get(&(*block, *run));
             want.extend(stop.map(|stop| (*block, stop.force)));
+        }
+        // So is whoever is given one that was asked to stop.
+        Op::HandOver { block, run, .. } => {
+            let stop = case.before.stops.get(&(*block, *run));
+            let own = case.before.blocks.get(block);
+            let own = own.and_then(|own| own.run.as_ref());
+            let asked = own.is_some_and(|own| own.state == RunState::Stopping);
+            let force = stop
+                .map(|stop| stop.force)
+                .or_else(|| asked.then_some(false));
+            want.extend(force.map(|force| (*block, force)));
         }
         _ => {}
     }
@@ -412,9 +421,9 @@ fn waiting(case: &Case<'_>, out: &mut Faults) {
         if let Some(is) = is.filter(|_| about) {
             // Who has it now, and what process it is.
             same.run.generation = is.run.generation;
-            same.run.server = case.server;
             // Only its creator says that it is still going.
             if !matches!(case.op, Op::HandOver { .. }) {
+                same.run.server = case.server;
                 same.run.state = RunState::Stopping;
             }
             same.run.proc.clone_from(&is.run.proc);

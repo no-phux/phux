@@ -111,7 +111,8 @@ fn said(case: &Case<'_>, was: Option<&Kept<Run>>, is: &Kept<Run>) -> bool {
                     && was.generation < *generation
                     && live.is_some_and(|live| live.contains(generation))
                     && (is.id, is.generation, is.state) == (*run, *generation, was.state)
-                    && is.server == case.server
+                    // Nobody has looked whether it is still there.
+                    && is.server == was.server
                     && is.proc == was.proc
             }),
             // The same run, asked of someone newer who is here.

@@ -94,6 +94,7 @@ impl World {
             | Act::Deepen(_)
             | Act::Newer(..)
             | Act::Import(..)
+            | Act::Heir(_)
             | Act::Mail(_) => return self.upheaval(at, &step.act),
             act => machine.organizing(act).or_else(|| machine.ending(act))?,
         };
@@ -350,7 +351,7 @@ fn outcome(n: u8) -> Outcome {
     }
 }
 
-fn withdrawn(n: u8) -> Withdrawn {
+pub fn withdrawn(n: u8) -> Withdrawn {
     match n {
         0 | 1 => Withdrawn::Ended {
             outcome: outcome(n * 2).into(),
@@ -360,7 +361,7 @@ fn withdrawn(n: u8) -> Withdrawn {
     }
 }
 
-fn report(
+pub fn report(
     block: phux_core::block::BlockKey,
     run: RunId,
     word: Word,
