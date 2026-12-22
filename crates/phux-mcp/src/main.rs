@@ -44,6 +44,7 @@ mod plugin_tools;
 mod resource_tools;
 mod share_tools;
 mod stdio;
+mod successor;
 mod terminal_tools;
 mod tool_table;
 mod tools;
