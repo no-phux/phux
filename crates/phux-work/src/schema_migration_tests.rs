@@ -99,3 +99,66 @@ fn v2_migration_preserves_the_binding_without_guessing_an_execution() {
         })
     ));
 }
+
+/// A version `version` store with one task, closed.
+fn old_store(path: &std::path::Path, version: i64) -> Result<(), Box<dyn std::error::Error>> {
+    if version == 1 {
+        schema::install_version_one(&rusqlite::Connection::open(path)?)?;
+    } else {
+        drop(Store::open_as(path, version)?);
+    }
+    rusqlite::Connection::open(path)?.execute(
+        "INSERT INTO objective (
+            id, repo, alias_number, display_alias, title, description,
+            state, revision, created_at, updated_at, archived
+         ) VALUES (randomblob(16), 'phux', 1, 'phux/1', 'Kept', '', 'todo', 1, '', '', 0)",
+        [],
+    )?;
+    Ok(())
+}
+
+/// The `user_version`, task titles and tables of the store at `path`.
+fn contents(
+    path: &std::path::Path,
+) -> Result<(i64, String, Vec<String>), Box<dyn std::error::Error>> {
+    let conn = rusqlite::Connection::open(path)?;
+    let title = conn.query_row("SELECT title FROM objective", [], |row| row.get(0))?;
+    Ok((schema::user_version(&conn)?, title, catalog(&conn)))
+}
+
+#[test]
+fn migrating_an_old_work_store_leaves_a_snapshot() -> Result<(), Box<dyn std::error::Error>> {
+    for version in [1, 2] {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("work-v1.sqlite");
+        old_store(&path, version)?;
+        let before = contents(&path)?;
+        assert_eq!(Store::open(&path)?.user_version()?, 3);
+        let backups = crate::snapshot::snapshot_dir(&path);
+        let copies: Vec<_> = std::fs::read_dir(&backups)?.collect::<Result<_, _>>()?;
+        assert_eq!(copies.len(), 1);
+        assert_eq!(contents(&copies[0].path())?, before);
+        drop(Store::open(&path)?);
+        assert_eq!(
+            std::fs::read_dir(&backups)?.count(),
+            1,
+            "a current store is not copied"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_failed_snapshot_stops_the_migration() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("work-v1.sqlite");
+    old_store(&path, 2)?;
+    let before = contents(&path)?;
+    std::fs::write(dir.path().join("backups"), "in the way")?;
+    let refused = Store::open(&path);
+    assert!(matches!(refused, Err(Error::Store(_))), "{refused:?}");
+    assert_eq!(contents(&path)?, before);
+    std::fs::remove_file(dir.path().join("backups"))?;
+    assert_eq!(Store::open(&path)?.user_version()?, 3);
+    Ok(())
+}

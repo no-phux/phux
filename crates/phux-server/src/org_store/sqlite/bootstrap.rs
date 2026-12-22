@@ -2,9 +2,10 @@
 
 use std::path::Path;
 
-use rusqlite::Connection;
+use phux_work::snapshot::{snapshot, snapshot_dir};
+use rusqlite::{Connection, TransactionBehavior};
 
-use super::StoreError;
+use super::{StoreError, check_writer};
 
 /// The schema version this binary writes.
 pub const SCHEMA_VERSION: i64 = 1;
@@ -60,33 +61,44 @@ CREATE TABLE migrations (
 "];
 
 pub(super) fn open(path: &Path) -> Result<Connection, StoreError> {
+    open_with(path, MIGRATIONS)
+}
+
+/// [`open`] for a binary whose schema is the last of `migrations`.
+fn open_with(path: &Path, migrations: &[&str]) -> Result<Connection, StoreError> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let existed = path.exists();
     let mut conn = Connection::open(path)?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "synchronous", "FULL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
     conn.busy_timeout(std::time::Duration::from_secs(5))?;
-    migrate(&mut conn, path, existed)?;
+    migrate(&mut conn, path, migrations)?;
     Ok(conn)
 }
 
-fn migrate(conn: &mut Connection, path: &Path, existed: bool) -> Result<(), StoreError> {
+fn migrate(conn: &mut Connection, path: &Path, migrations: &[&str]) -> Result<(), StoreError> {
+    let supported = i64::try_from(migrations.len()).unwrap_or(i64::MAX);
+    let data_version: i64 = conn.pragma_query_value(None, "data_version", |row| row.get(0))?;
     let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if version > SCHEMA_VERSION {
+    if version > supported {
         return Err(StoreError::UnsupportedVersion {
             found: version,
-            supported: SCHEMA_VERSION,
+            supported,
         });
     }
-    if version == SCHEMA_VERSION {
+    if version == supported {
         return Ok(());
     }
-    backup(conn, path, existed, version)?;
-    let tx = conn.transaction()?;
-    for (index, sql) in MIGRATIONS
+    if version > 0 {
+        snapshot(path, &snapshot_dir(path), &format!("schema-{version}"))?;
+    }
+    // A server can run without the store lock on a filesystem that has none.
+    // Refuse to migrate a commit the snapshot may not hold.
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    check_writer(&tx, data_version, path)?;
+    for (index, sql) in migrations
         .iter()
         .enumerate()
         .skip(usize::try_from(version).unwrap_or(0))
@@ -99,11 +111,5 @@ fn migrate(conn: &mut Connection, path: &Path, existed: bool) -> Result<(), Stor
     Ok(())
 }
 
-fn backup(conn: &Connection, path: &Path, existed: bool, version: i64) -> Result<(), StoreError> {
-    if existed && version > 0 {
-        let backup = path.with_extension(format!("sqlite3.bak-v{version}"));
-        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
-        std::fs::copy(path, backup)?;
-    }
-    Ok(())
-}
+#[cfg(test)]
+mod tests;

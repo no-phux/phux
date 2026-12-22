@@ -7,10 +7,16 @@
 //! launch intent) still do not bump `user_version`.
 //! Version 3 adds an exact execution pin to bindings, and refuses to open a
 //! newer store in an old keeper that would trust restart-local handles.
+//!
+//! A store at an older version is copied by [`crate::snapshot`] before it is
+//! migrated, and is not migrated when that copy fails.
+
+use std::path::Path;
 
 use rusqlite::{Connection, Transaction};
 
 use crate::error::Error;
+use crate::snapshot::{snapshot, snapshot_dir};
 
 /// The newest `user_version` this binary reads or writes.
 pub(crate) const USER_VERSION: i64 = 3;
@@ -113,6 +119,9 @@ pub(crate) fn prepare_supported(conn: &Connection, supported: i64) -> Result<(),
             tx.commit()?;
         }
         1 | 2 if version < supported && supported <= USER_VERSION => {
+            // The caller holds the store lock, so nothing commits between
+            // the snapshot and the migration.
+            snapshot_before_migrating(conn, version)?;
             let tx = conn.unchecked_transaction()?;
             if supported >= 3 {
                 tx.execute_batch(LAUNCH_INTENT)?;
@@ -134,6 +143,17 @@ pub(crate) fn prepare_supported(conn: &Connection, supported: i64) -> Result<(),
         conn.execute_batch(crate::decision::SCHEMA)?;
     }
     conn.execute_batch(LAUNCH_INTENT)?;
+    Ok(())
+}
+
+/// Keep a verified copy of the store as it is before a migration changes it.
+fn snapshot_before_migrating(conn: &Connection, version: i64) -> Result<(), Error> {
+    let path = conn
+        .path()
+        .filter(|path| !path.is_empty())
+        .ok_or_else(|| Error::Store("work store not migrated: its path is unknown".to_owned()))?;
+    let path = Path::new(path);
+    snapshot(path, &snapshot_dir(path), &format!("schema-{version}"))?;
     Ok(())
 }
 
