@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { PhuxError } from "../src/errors.js";
-import { MailInbox, parseMailWait, releaseMail, waitForMail, type MailDelivery } from "../src/mail.js";
+import { MailInbox, parseMailWait, releaseMail, settleMail, waitForMail, type MailDelivery } from "../src/mail.js";
 import type { ProcessRunner, RunRequest } from "../src/runner.js";
 
 const TAKEN = JSON.stringify({
@@ -25,6 +25,7 @@ test("a wait is bound to this process, honours PHUX_BIN, and outlasts the keeper
   assert.deepEqual(delivery, {
     text: "[phux mail] A message from other agents.",
     ids: ["0123456789abcdef0123456789abcdef"],
+    reader: "@730",
   });
   assert.equal(requests[0]?.executable, "/opt/phux");
   assert.deepEqual(requests[0]?.args, ["mail", "wait", "--json", "--until-stdin-closes", "--timeout", "60"]);
@@ -133,6 +134,25 @@ test("stopping during reconnect backoff cancels the next wait", async () => {
   await until(() => !inbox.running);
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(source.calls(), 1);
+});
+
+test("taken mail is settled and released as the address that took it", async () => {
+  const receipt = "0123456789abcdef0123456789abcdef";
+  const taken = { schema: "phux.coord/v1", reader: "@5", mail: [{ id: "a" }], text: "hi" };
+  const calls: (readonly string[])[] = [];
+  const runner: ProcessRunner = async (request) => {
+    calls.push(request.args);
+    return { termination: "completed", exitCode: 0, stdout: "{}", stderr: "" };
+  };
+  const leased = parseMailWait(JSON.stringify({ ...taken, receipt }))!;
+  await settleMail({ runner }, leased, true);
+  await settleMail({ runner }, leased, false);
+  await settleMail({ runner }, parseMailWait(JSON.stringify(taken))!, false);
+  assert.deepEqual(calls, [
+    ["mail", "settle", "--json", "--as", "@5", receipt],
+    ["mail", "settle", "--json", "--as", "@5", "--release", receipt],
+    ["mail", "release", "--json", "--as", "@5", "--", "a"],
+  ]);
 });
 
 test("an uncertain settlement retries the same receipt without a second admission", async () => {

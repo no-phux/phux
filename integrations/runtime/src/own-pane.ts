@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 
-/** Longer than phux itself waits for the pane's server. */
-const TIMEOUT_MS = 8_000;
+/** The agent starts behind this. A server that is slow to answer changes nothing. */
+const TIMEOUT_MS = 3_000;
 
 export interface OwnPaneOptions {
   /** The `phux` to run; defaults to `$PHUX_BIN` in `env`, else `phux`. */

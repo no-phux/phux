@@ -8,6 +8,8 @@
         "PHUX_AGENT_ADDRESS",
         "PHUX_PROFILE",
         "PHUX_SOCKET",
+        "TMUX",
+        "TMUX_PANE",
         "XDG_CONFIG_HOME",
         "XDG_STATE_HOME",
         "XDG_RUNTIME_DIR"

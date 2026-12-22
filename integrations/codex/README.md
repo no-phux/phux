@@ -9,7 +9,7 @@ codex plugin add phux@phux
 ```
 
 Start a new Codex session inside a phux pane. The plugin starts `phux mcp` and
-passes through the pane and profile environment. Ask Codex to check its phux
+passes through the pane, tmux and profile environment. Ask Codex to check its phux
 mail or invoke the `phux:phux-mail` skill; it reads on demand and acknowledges
 each message after handling it. An idle Codex waits for a prompt.
 

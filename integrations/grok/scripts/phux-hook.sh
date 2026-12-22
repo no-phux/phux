@@ -24,9 +24,11 @@ run_phux() {
 # `resource_kinds` under `features` when it does. Probed once per hook. The
 # same answer has a `pane_problem` when this process does not run in the pane
 # its environment names, as one that was detached from it does not: nothing
-# here is about that pane then.
+# here is about that pane then. A server that does not answer costs one short
+# wait here, not one per call below: the hook has 5 s.
+export PHUX_TIMEOUT="${PHUX_TIMEOUT:-2}"
 streams=no
-status=$("$phux" status --json 2>/dev/null) || :
+status=$("$phux" status --json 2>/dev/null) || exit 0
 case $status in
   *'"pane_problem": "'* | *'"pane_problem":"'*) exit 0 ;;
 esac
