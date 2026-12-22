@@ -32,6 +32,7 @@ fn external(block: u8) -> External {
         id: "x".parse().unwrap(),
         block: block_key(block),
         closed: None,
+        last_run: None,
         extra: Extra::new(),
     }
 }

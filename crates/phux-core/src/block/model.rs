@@ -15,7 +15,7 @@ use super::rule::{Broken, Record, Rule};
 use super::run::{CloseTarget, Owed, PendingClose};
 use super::session::{Session, Tab};
 use crate::activation::{SessionLifetime, Stamp};
-use crate::keys::{BlockKey, OperationId, Revision, SessionKey, TabKey};
+use crate::keys::{BlockKey, OperationId, Revision, RunId, SessionKey, TabKey};
 use crate::session::Attrs;
 
 /// Everything stored about one host's blocks, in no particular order.
@@ -56,6 +56,11 @@ pub struct External {
     /// for it back. Absent when it is gone for any other reason: it ended or
     /// was withdrawn, and may be announced again.
     pub closed: Option<Stamp>,
+    /// The last run of a block with this id that is gone. The block that
+    /// comes back has the same key, so its runs count on from here: a run
+    /// number never means two runs.
+    #[serde(default)]
+    pub last_run: Option<RunId>,
     /// Fields this build does not know.
     #[serde(flatten)]
     pub extra: Extra,
