@@ -95,7 +95,7 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux-client-core` | sans-IO session kernel, layout, predictive echo; compiles to wasm |
 | `phux-client-runtime` | native client: dialing, reconnect, engine thread, grid publication |
 | `phux-client` | headless client behind CLI and MCP |
-| `phux-client-ffi` | the one binding crate (UniFFI Swift and Kotlin) |
+| `phux-client-ffi` | the one binding crate (UniFFI Swift and Kotlin), [ends with 2.0](./embedding.md#the-swift-and-kotlin-library-is-ending) |
 | `phux-resource` | kind-neutral substrate: stream, lifecycle, facets, companions |
 | `phux-agent-session` | `AgentSession` record stream and `phux.agent/v1` state |
 | `phux-terminal` | Terminal kind: PTY, libghostty actor, replay, input encoding, agent detection |
