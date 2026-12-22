@@ -13,7 +13,7 @@ use phux_core::{Key16, SessionLifetime};
 
 use super::Kind;
 use super::plain::{
-    Area, Ending, Facts, Name, Pane, Place, Program, Run, Server, Session, Shown, State, Tab, What,
+    Area, Ending, Facts, Pane, Place, Program, Run, Server, Session, Shown, State, Tab, What,
 };
 
 pub(super) fn describe(model: &Model) -> Server<u16> {
@@ -30,7 +30,7 @@ pub(super) fn describe(model: &Model) -> Server<u16> {
         sessions.insert(
             row.key.to_bytes(),
             Session {
-                name: Name::Plain(row.name.clone()),
+                name: row.name.clone(),
                 ends_when_empty: row.lifetime == SessionLifetime::Ephemeral,
                 awaiting: row.awaiting,
                 attrs: row.attrs.known.clone(),

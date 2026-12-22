@@ -2,9 +2,9 @@
 //! older version, an old client or a careless hand may have left.
 
 use phux_core::{
-    Arrangement, EntryRef, EntryTarget, ExecState, ExitOutcome, Group, LaunchDiagnostic,
-    LaunchStage, LayoutNode, Org, Outcome, Resource, ResourceKey, ResourceKind, Session,
-    SessionLifetime, SplitDir,
+    ActivationId, Arrangement, EntryRef, EntryTarget, ExecState, ExitOutcome, Group,
+    LaunchDiagnostic, LaunchStage, LayoutNode, Org, Outcome, Resource, ResourceKey, ResourceKind,
+    Session, SessionLifetime, SplitDir,
 };
 
 use super::super::world::Dice;
@@ -78,6 +78,9 @@ fn runs(rows: &mut Rows, dice: &mut Dice) -> Option<()> {
         };
         run.state = dice.of(&states)?;
         run.outcome = dice.of(&outcomes)?;
+        if dice.one_in(6) {
+            run.id = ActivationId::ZERO;
+        }
         run.ended = dice.one_in(2).then_some(run.started);
         run.diagnostic = dice.one_in(2).then_some(LaunchDiagnostic {
             stage: dice.of(&reached)?,
@@ -121,8 +124,15 @@ fn parents(rows: &mut Rows, dice: &mut Dice) -> Option<()> {
     let mut all: Vec<_> = rows.resources.iter().map(|row| row.key).collect();
     all.push(ResourceKey::from_bytes([0xee; 16]));
     for row in &mut rows.resources {
-        let parent = dice.of(&all)?;
-        if parent != row.key && dice.one_in(3) {
+        row.provenance.parent = row.provenance.parent.filter(|parent| *parent < row.key);
+    }
+    // Never round in a circle. 1.x opens such a store and then runs out of
+    // stack at the first question about a lock (reported, 22 December).
+    for (at, row) in rows.resources.iter_mut().enumerate() {
+        let earlier = &all[..at];
+        let gone = &all[all.len() - 1..];
+        let parent = dice.of(&[earlier, gone].concat())?;
+        if dice.one_in(3) {
             row.provenance.parent = Some(parent);
         }
     }

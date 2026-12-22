@@ -28,8 +28,9 @@ fn fixtures(folder: &str) -> Result<Vec<PathBuf>, String> {
 
 /// Judge one server's records. What it says has no name in it.
 fn check(org: &Org) -> Result<String, String> {
-    let model = read(org).map_err(|rules| format!("no model: {rules}"))?;
-    let report = judge(org, &model);
+    let kept = read(org).map_err(|rules| format!("no model: {rules}"))?;
+    let model = kept.model().map_err(|_| "no model")?;
+    let report = judge(org, model);
     let size = format!(
         "{} sessions, {} panes, {} tabs",
         org.sessions().count(),

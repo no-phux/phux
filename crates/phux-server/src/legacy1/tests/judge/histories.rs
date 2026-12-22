@@ -9,7 +9,7 @@ use phux_core::{
     SessionKey, Stamp, apply,
 };
 
-use super::super::super::{Step, follow, take};
+use super::super::super::{Compare, Followed, Kept, Lost, Off, Step};
 use super::super::world::{Dice, World};
 use super::compare::{Keys, compare};
 use super::damage::damage;
@@ -32,6 +32,8 @@ enum Fault {
     Read(Report),
     /// They read as no model at all: the rules it would break.
     NoModel(String),
+    /// The model did something else and was read again, which would hide it.
+    NotFollowed(&'static str),
 }
 
 impl Fault {
@@ -42,6 +44,7 @@ impl Fault {
                 a.0.keys().any(|kind| b.has(*kind))
             }
             (Self::NoModel(a), Self::NoModel(b)) => a == b,
+            (Self::NotFollowed(a), Self::NotFollowed(b)) => a == b,
             _ => false,
         }
     }
@@ -60,13 +63,29 @@ fn rules(broken: &[phux_core::block::Broken]) -> String {
     all.join(" ")
 }
 
-pub(super) fn read(org: &Org) -> Result<Model, String> {
-    Model::load(take(org, None)).map_err(|broken| rules(&broken))
+/// The names of the rules that leave no model.
+fn why_not(lost: &Lost) -> String {
+    match lost {
+        Lost::Broken(broken) => rules(broken),
+        Lost::Differs(_) => "it differed too often".to_owned(),
+    }
+}
+
+/// What a server that starts on these records has.
+pub(super) fn read(org: &Org) -> Result<Kept, String> {
+    let kept = Kept::start(org);
+    let lost = kept.model().err().map(why_not);
+    lost.map_or(Ok(kept), Err)
+}
+
+fn model(kept: &Kept) -> Result<&Model, Fault> {
+    kept.model().map_err(|lost| Fault::NoModel(why_not(lost)))
 }
 
 struct Play {
     org: Org,
-    model: Model,
+    /// As a release keeps it: it compares only what a request touched.
+    kept: Kept,
     keys: Keys,
     /// How often a request was carried out, by name.
     done: BTreeMap<String, usize>,
@@ -87,10 +106,10 @@ impl Play {
             Stamp(1),
         );
         org.ensure_arrangements(&mut SequentialKeys::new(*b"thefirst"));
-        let model = read(&org)?;
+        let kept = read(&org)?;
         Ok(Self {
             org,
-            model,
+            kept,
             keys: Keys::default(),
             done: BTreeMap::new(),
         })
@@ -136,8 +155,18 @@ impl Play {
             org: &self.org,
             now: Stamp(now),
         };
-        // Whether it kept in step or read them again is its own to say.
-        follow(&mut self.model, &step).map_err(|broken| Fault::NoModel(rules(&broken)))?;
+        match self.kept.follow(&step, Compare::Touched) {
+            // Only a damaged record has a run zero, and what follows it.
+            Followed::InStep | Followed::ReadAgain(Off::NoRequest) => {}
+            Followed::ReadAgain(off) | Followed::GaveUp(off) => {
+                return Err(Fault::NotFollowed(match off {
+                    Off::NoRequest => "no request, again and again",
+                    Off::Refused { .. } => "refused",
+                    Off::Differs(_) => "differs",
+                }));
+            }
+            Followed::OutOfStep => return Err(Fault::NotFollowed("no model")),
+        }
         *self.done.entry(word(&command.op)).or_default() += 1;
         Ok(true)
     }
@@ -147,24 +176,15 @@ impl Play {
         let Some(org) = damage(&self.org, seed) else {
             return Ok(false);
         };
-        // A session needs a name. 1.x never took one nobody can read, and
-        // what becomes of it is not written down: there may be no model, and
-        // then for that reason only. The history goes on without.
-        if old::has_unreadable_session(&org) {
-            *self
-                .done
-                .entry("no readable session name".to_owned())
-                .or_default() += 1;
-            return match read(&org) {
-                Err(rules) if rules != "BadName" => Err(Fault::NoModel(rules)),
-                _ => Ok(false),
-            };
-        }
         self.org = org;
-        self.model = read(&self.org).map_err(Fault::NoModel)?;
+        self.kept = read(&self.org).map_err(Fault::NoModel)?;
         self.keys = Keys::default();
         *self.done.entry("spoiled".to_owned()).or_default() += 1;
         Ok(true)
+    }
+
+    fn model(&self) -> Result<&Model, Fault> {
+        model(&self.kept)
     }
 
     fn check(&mut self) -> Result<(), Fault> {
@@ -172,19 +192,15 @@ impl Play {
             *self.done.entry(met.to_owned()).or_default() += 1;
         }
         let old = old::describe(&self.org);
-        let (mut report, keys) = compare(&old, &new::describe(&self.model));
+        let (mut report, keys) = compare(&old, &new::describe(self.model()?));
         report.moved(&self.keys, &keys);
         if !report.is_empty() {
             return Err(Fault::Followed(report));
         }
         let again = read(&self.org).map_err(Fault::NoModel)?;
-        let (mut report, read) = compare(&old, &new::describe(&again));
-        // A restart gives what comes from another machine the same key.
-        let entries = |keys: &Keys| Keys {
-            tabs: BTreeMap::new(),
-            entries: keys.entries.clone(),
-        };
-        report.moved(&entries(&keys), &entries(&read));
+        let (mut report, read) = compare(&old, &new::describe(model(&again)?));
+        // A restart gives everything the same key.
+        report.moved(&keys, &read);
         if !report.is_empty() {
             return Err(Fault::Read(report));
         }
@@ -228,7 +244,8 @@ fn history(
     let mut world = World {
         dice: Dice(seed),
         org: play.org.clone(),
-        model: play.model.clone(),
+        kept: Kept::start(&play.org),
+        release: Kept::start(&play.org),
         keys: SequentialKeys::default(),
         now: 10,
         done: Vec::new(),
@@ -266,7 +283,8 @@ fn history(
     Ok(None)
 }
 
-/// The same fault with as little as possible happening before it.
+/// The same fault with as little as possible happening before it: runs of
+/// events go, then any two, as what made something goes only with what used it.
 fn shrink(fault: &Fault, mut events: Vec<Event>) -> Result<(Fault, Vec<Event>), String> {
     let mut best = fault.clone();
     let mut width = events.len() / 2;
@@ -282,13 +300,28 @@ fn shrink(fault: &Fault, mut events: Vec<Event>) -> Result<(Fault, Vec<Event>), 
         }
         width /= 2;
     }
+    let (mut a, mut b) = (0, 1);
+    while a + 1 < events.len() {
+        let mut fewer = events.clone();
+        fewer.remove(b);
+        fewer.remove(a);
+        if let Some(found) = play(&fewer)?.filter(|found| found.is_like(fault)) {
+            (best, events) = (found, fewer);
+            (a, b) = (0, 1);
+        } else if b + 1 < events.len() {
+            b += 1;
+        } else {
+            (a, b) = (a + 1, a + 2);
+        }
+    }
     Ok((best, events))
 }
 
 /// Requests that must each have been judged often, damage, and what is rare
 /// in the records.
-const REACHED: [&str; 33] = [
-    "no readable session name",
+const REACHED: [&str; 34] = [
+    "a session name that can't be shown",
+    "a run zero",
     "a stack",
     "a remote entry",
     "a pane listed twice",

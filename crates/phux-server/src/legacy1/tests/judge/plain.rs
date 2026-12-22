@@ -22,21 +22,13 @@ pub(super) struct Server<D> {
 
 #[derive(Debug)]
 pub(super) struct Session<D> {
-    pub(super) name: Name,
+    pub(super) name: String,
     pub(super) ends_when_empty: bool,
     pub(super) awaiting: bool,
     pub(super) attrs: Attrs,
     pub(super) tabs: Vec<Tab<D>>,
     /// Nothing is in it that keeps it, once every pane is where it belongs.
     pub(super) may_be_gone: bool,
-}
-
-/// A session's name. 1.x refuses one that can't be read, but a damaged store
-/// may have one, and what becomes of it is not written down.
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum Name {
-    Plain(String),
-    Unreadable,
 }
 
 #[derive(Debug)]
