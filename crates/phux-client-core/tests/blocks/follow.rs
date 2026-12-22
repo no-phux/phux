@@ -450,7 +450,7 @@ fn a_broken_read_is_shown_and_not_refused() {
     let listed: Vec<_> = rows(&view).into_iter().map(|row| row.block).collect();
     let numbered = [older.block.key, lost.block.key];
     assert_eq!(listed, [&[shell, hidden][..], &numbered].concat());
-    let mut own = Own::new();
+    let mut own = Own::new(Some(1));
     assert!(own.focus(&view, hidden));
     assert_eq!(own.screen(&view).unwrap().drawn(), [shell, hidden]);
 }

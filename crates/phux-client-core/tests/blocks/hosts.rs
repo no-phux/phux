@@ -28,6 +28,7 @@ fn line(host: phux_core::block::HostKey, n: u8, needs_you: u32) -> SessionLine {
         session,
         blocks: 3,
         needs_you,
+        unseen: needs_you / 2,
     }
 }
 
@@ -100,6 +101,7 @@ fn a_sidebar_follows_every_session_and_its_counts() {
     // Its own first, the oldest first.
     assert_eq!(names(&mirror), of(&[("s2", 2), ("s1", 0), ("s9", 1)]));
     assert_eq!(mirror.view().unwrap().needs_you(), 3);
+    assert_eq!(mirror.view().unwrap().unseen(), 1);
     assert_eq!(
         mirror.update(update(6, vec![changed(line(HOST, 1, 4))])),
         Heard::Changed
@@ -192,7 +194,7 @@ proptest! {
                 truth.insert((host, key), line(host, n, needs_you));
                 changed(line(host, n, needs_you))
             };
-            let _ = view.take(update(live, vec![change]));
+            let _ = view.take(update(live, vec![change]), &mut ());
             let fresh = HostView::from_read(read(live, truth.values().cloned().collect()));
             prop_assert_eq!(&view, &fresh);
         }

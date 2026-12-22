@@ -11,7 +11,8 @@ use phux_core::{InstanceId, OperationId};
 use super::ask::Ask;
 use super::live::Live;
 use super::mirror::Followed;
-use super::port::{At, BlockRead, Change, Read, Update};
+use super::news::{Before, Notes};
+use super::port::{At, BlockRead, Change, Left, Read, Update};
 
 mod change;
 
@@ -20,6 +21,10 @@ const LAST_TAB: TabKey = TabKey::from_bytes([0xff; 16]);
 const FIRST_BLOCK: BlockKey = BlockKey::from_bytes([0; 16]);
 const LAST_BLOCK: BlockKey = BlockKey::from_bytes([0xff; 16]);
 const FIRST_CLOSE: OperationId = OperationId::from_bytes([0; 16]);
+
+/// Most blocks in [`SessionView::left`]. When another leaves, the oldest is
+/// dropped.
+pub const MOST_LEFT: usize = 32;
 
 /// One session as its server has it: a [`Read`], and every [`Update`] since.
 ///
@@ -35,6 +40,9 @@ pub struct SessionView {
     tabs: BTreeMap<TabKey, Tab>,
     blocks: BTreeMap<BlockKey, BlockRead>,
     closes: BTreeMap<OperationId, PendingClose>,
+    left: Vec<Left>,
+    /// Popups, by the client they float over. Worked out from `blocks`.
+    popups: BTreeSet<(u32, BlockKey)>,
     /// Blocks by the tab that holds them. Worked out from `tabs`.
     spots: BTreeSet<(BlockKey, TabKey)>,
     /// Blocks drawn in another's spot, by that one. Worked out from `blocks`.
@@ -97,6 +105,8 @@ impl SessionView {
             tabs: BTreeMap::new(),
             blocks: BTreeMap::new(),
             closes: BTreeMap::new(),
+            left: read.left,
+            popups: BTreeSet::new(),
             spots: BTreeSet::new(),
             guests: BTreeSet::new(),
             targets: BTreeSet::new(),
@@ -116,7 +126,7 @@ impl SessionView {
 
     /// Take in what changed, all of it or nothing.
     pub fn apply(&mut self, update: Update) -> Step {
-        self.take_in(update)
+        self.take_in(update, &mut Notes::default())
     }
 
     /// The host the session is on.
@@ -264,10 +274,25 @@ impl SessionView {
     /// popup. It closes with that client.
     #[must_use]
     pub fn popup_of(&self, key: BlockKey) -> Option<u32> {
-        match &self.block(key)?.detached.as_ref()?.why {
-            Open::Known(Why::Popup { client }) => client.parse().ok(),
-            _ => None,
-        }
+        popup(self.block(key)?)
+    }
+
+    /// The popups of one client that are not closing, the oldest first.
+    #[must_use]
+    pub fn popups_of(&self, client: u32) -> Vec<BlockKey> {
+        let all = self
+            .popups
+            .range((client, FIRST_BLOCK)..=(client, LAST_BLOCK));
+        let all = all.map(|(_, key)| *key);
+        let mut open: Vec<_> = all.filter(|key| self.closing(*key).is_none()).collect();
+        open.sort_by_key(|key| self.block(*key).map(|block| block.alias));
+        open
+    }
+
+    /// The blocks that left it last, the oldest first.
+    #[must_use]
+    pub fn left(&self) -> &[Left] {
+        &self.left
     }
 
     /// The block in a tab whose spot `key` is drawn in, when it has none of
@@ -354,6 +379,18 @@ impl SessionView {
         (home == block.host).then_some(block.block)
     }
 
+    pub(super) fn row(&self, key: BlockKey) -> Option<&BlockRead> {
+        self.blocks.get(&key)
+    }
+
+    pub(super) fn still_has(&self, target: CloseTarget) -> bool {
+        match target {
+            CloseTarget::Block(key) => self.blocks.contains_key(&key),
+            CloseTarget::Tab(key) => self.tabs.contains_key(&key),
+            CloseTarget::Session(key) => key == self.session.key,
+        }
+    }
+
     fn tabs_with(&self, key: BlockKey) -> impl Iterator<Item = TabKey> {
         let spots = self.spots.range((key, FIRST_TAB)..=(key, LAST_TAB));
         spots.map(|(_, tab)| *tab)
@@ -373,17 +410,44 @@ impl SessionView {
 impl Followed for SessionView {
     type Read = Read;
     type Update = Update;
+    type Notes = Notes;
 
     fn from_read(read: Read) -> Self {
         Self::new(read)
     }
 
-    fn take(&mut self, update: Update) -> Step {
-        self.apply(update)
+    fn take(&mut self, update: Update, notes: &mut Notes) -> Step {
+        self.take_in(update, notes)
+    }
+
+    fn note_since(&self, old: Option<&Self>, notes: &mut Notes) {
+        let row = |key: &BlockKey| old.and_then(|old| old.blocks.get(key));
+        let gone = old.into_iter().flat_map(|old| old.blocks.keys());
+        let before = Before {
+            blocks: gone
+                .chain(self.blocks.keys())
+                .map(|key| (*key, row(key)))
+                .collect(),
+            closes: old
+                .into_iter()
+                .flat_map(|old| old.closes.values())
+                .map(|close| (close.close, close.target))
+                .collect(),
+            left: old.map_or(&[], |old| &old.left),
+        };
+        notes.compare(&before, self, old.is_none());
     }
 
     fn is_ahead_of(&self, read: &Read) -> bool {
         self.server == read.server && (read.view < self.view || read.live < self.live)
+    }
+}
+
+/// The client a block is a popup of.
+fn popup(block: &Block) -> Option<u32> {
+    match &block.detached.as_ref()?.why {
+        Open::Known(Why::Popup { client }) => client.parse().ok(),
+        _ => None,
     }
 }
 

@@ -66,7 +66,7 @@ const fn screen(layout: LayoutNode<Spot>) -> Screen {
     Screen {
         tab: None,
         layout,
-        floating: None,
+        floating: Vec::new(),
         focus: BlockKey::from_bytes([1; 16]),
         zoomed: false,
     }

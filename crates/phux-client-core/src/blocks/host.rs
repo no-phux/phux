@@ -58,6 +58,10 @@ pub struct SessionLine {
     pub blocks: u32,
     /// How many of them wait for a person.
     pub needs_you: u32,
+    /// In how many of them something finished or rang and this person has
+    /// not looked since.
+    #[serde(default)]
+    pub unseen: u32,
 }
 
 /// One linked host.
@@ -177,6 +181,13 @@ impl HostView {
         lines.map(|line| u64::from(line.needs_you)).sum()
     }
 
+    /// In how many blocks something finished or rang unseen, everywhere.
+    #[must_use]
+    pub fn unseen(&self) -> u64 {
+        let lines = self.sessions.values();
+        lines.map(|line| u64::from(line.unseen)).sum()
+    }
+
     /// Every linked host.
     pub fn hosts(&self) -> impl Iterator<Item = &HostLine> {
         self.hosts.values()
@@ -216,6 +227,7 @@ impl HostView {
 impl Followed for HostView {
     type Read = HostRead;
     type Update = HostUpdate;
+    type Notes = ();
 
     fn from_read(read: HostRead) -> Self {
         let mut view = Self {
@@ -238,7 +250,7 @@ impl Followed for HostView {
         view
     }
 
-    fn take(&mut self, update: HostUpdate) -> Step {
+    fn take(&mut self, update: HostUpdate, (): &mut ()) -> Step {
         if update.server == self.server && update.live <= self.live {
             return Step::Old;
         }
@@ -252,6 +264,8 @@ impl Followed for HostView {
         }
         Step::Done
     }
+
+    fn note_since(&self, _: Option<&Self>, (): &mut ()) {}
 
     fn is_ahead_of(&self, read: &HostRead) -> bool {
         self.server == read.server && read.live < self.live

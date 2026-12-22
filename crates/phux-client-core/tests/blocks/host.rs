@@ -4,17 +4,19 @@
 use std::collections::BTreeMap;
 
 use phux_client_core::blocks::{
-    AskAnswer, At, BlockRead, Change, Closing, Done, Live, Made, Mirror, NotDone, Opening, Outcome,
-    Own, Port, Read, Refused, Request, Rules, Update,
+    AskAnswer, At, BlockRead, Change, Closing, Done, Left, LeftWhy, Live, MOST_LEFT, Made, NotDone,
+    Opening, Outcome, Port, Read, Refused, Request, Rules, Showing, Update,
 };
 use phux_core::block::{
-    BlockKey, BlockRef, Caller, Command, CreatorGeneration, EndsWith, Facts, Filled, FlavorRef,
-    Given, HostKey, Model, NewBlock, NewTab, OnEnd, Op, Opaque, PlaceAt, Reach, Refusal,
-    Registered, Side, StartNow, TabKey, Why, apply,
+    BlockKey, BlockRef, Caller, Command, CreatorGeneration, EndsWith, Event, Facts, Filled,
+    FlavorRef, Given, Gone, HostKey, Model, NewBlock, NewTab, OnEnd, Op, Opaque, PlaceAt, Reach,
+    Refusal, Registered, Side, StartNow, TabKey, Why, apply,
 };
 use phux_core::{
     Actor, Attrs, InstanceId, OperationId, SequentialKeys, SessionKey, SessionLifetime, Stamp,
 };
+
+pub use crate::client::Client;
 
 pub const HOST: HostKey = HostKey::from_bytes([0xaa; 16]);
 pub const FAR: HostKey = HostKey::from_bytes([0xbb; 16]);
@@ -43,8 +45,11 @@ pub struct Host {
     /// What is true of blocks now, and by session how often that changed.
     pub live: BTreeMap<BlockKey, Live>,
     pub counts: BTreeMap<SessionKey, u64>,
+    /// The blocks that left each session last.
+    pub left: BTreeMap<SessionKey, Vec<Left>>,
     /// Everything sent about each session, in order.
     pub sent: BTreeMap<SessionKey, Vec<Update>>,
+    last_outcome: Option<phux_core::block::Outcome>,
     /// What it answered, and the options it was given.
     pub outcomes: Vec<Outcome>,
     pub options: Vec<Opaque>,
@@ -145,7 +150,9 @@ impl Host {
             now: 1000,
             live: BTreeMap::new(),
             counts: BTreeMap::new(),
+            left: BTreeMap::new(),
             sent: BTreeMap::new(),
+            last_outcome: None,
             outcomes: Vec::new(),
             options: Vec::new(),
             creators: creators.into(),
@@ -183,6 +190,9 @@ impl Host {
 
     /// Something only the server or a creator says.
     pub fn report(&mut self, op: Op) -> bool {
+        if let Op::RunEnded { outcome, .. } = &op {
+            self.last_outcome = Some(outcome.clone());
+        }
         let operation = self.operation();
         self.carry_out(&Caller::server(), operation, op).is_ok()
     }
@@ -261,13 +271,13 @@ impl Host {
         let applied = apply(&self.model, &command, &given, caller, now, &mut self.keys)?;
         let before = self.model.clone();
         self.model.commit(&applied.transition);
-        self.tell_all(&before);
+        self.tell_all(&before, &applied.transition.events);
         Ok(applied.reply)
     }
 
     /// Tell whoever watches each session what a commit changed in it, worked
     /// out from how two reads of it differ.
-    fn tell_all(&mut self, before: &Model) {
+    fn tell_all(&mut self, before: &Model, events: &[Event]) {
         let old = before.sessions().map(|session| session.key);
         let mut sessions: Vec<_> = old.chain(self.model.sessions().map(|s| s.key)).collect();
         sessions.sort_unstable();
@@ -282,12 +292,23 @@ impl Host {
                 }
                 continue;
             };
-            let changes = differences(&was, &is);
+            let mut changes = differences(&was, &is);
             // A change nobody was told of would never be seen.
             let raised = is.session.view - was.session.view;
             assert_eq!(raised, u64::from(!changes.is_empty()), "{changes:?}");
             if raised == 0 {
                 continue;
+            }
+            for block in &was.blocks {
+                if is.blocks.iter().any(|now| now.key == block.key) {
+                    continue;
+                }
+                let left = self.why_left(block, events);
+                changes.push(Change::Left(Box::new(left.clone())));
+                let all = self.left.entry(session).or_default();
+                all.push(left);
+                let extra = all.len().saturating_sub(MOST_LEFT);
+                all.drain(..extra);
             }
             self.send(session, At::View(is.session.view), changes);
             let came = is.blocks.iter().map(|block| block.key);
@@ -298,6 +319,34 @@ impl Host {
         }
         let model = &self.model;
         self.live.retain(|key, _| model.block(*key).is_some());
+    }
+
+    /// Why a block is no longer where it was, from what core says happened.
+    fn why_left(&self, was: &phux_core::block::Block, events: &[Event]) -> Left {
+        let gone = events.iter().find_map(|event| match event {
+            Event::Left(key, why) if *key == was.key => Some(*why),
+            _ => None,
+        });
+        let why = match gone {
+            Some(Gone::Closed) => LeftWhy::Closed,
+            Some(Gone::Ended) => LeftWhy::Ended {
+                outcome: self.last_outcome.clone().unwrap().into(),
+            },
+            Some(Gone::Withdrawn) => LeftWhy::Withdrawn,
+            Some(Gone::Unshown) => LeftWhy::Unshown,
+            Some(Gone::Replaced) => LeftWhy::Replaced,
+            None => LeftWhy::Moved {
+                to: self.model.block(was.key).unwrap().session,
+            },
+        };
+        Left {
+            block: was.key,
+            name: was.name.clone(),
+            made_by: was.made_by.known.clone(),
+            converses: was.facts.converses,
+            at: Stamp(self.now),
+            why: why.into(),
+        }
     }
 
     /// Something about a block that is not stored changed.
@@ -328,6 +377,12 @@ impl Host {
         }
         if was.lease != is.lease {
             changes.push(Change::Lease(key, is.lease.clone()));
+        }
+        if was.finished != is.finished {
+            changes.push(Change::Finished(key, is.finished.unwrap()));
+        }
+        if was.unseen != is.unseen {
+            changes.push(Change::Unseen(key, is.unseen.clone()));
         }
         if was.down != is.down {
             changes.push(Change::Down(key, is.down.clone()));
@@ -376,6 +431,7 @@ impl Host {
             tabs: rows.tabs,
             blocks: rows.blocks.into_iter().map(block).collect(),
             closes: rows.closes,
+            left: self.left.get(&session).cloned().unwrap_or_default(),
         })
     }
 
@@ -391,6 +447,7 @@ impl Host {
         self.live.clear();
         self.counts.clear();
         self.sent.clear();
+        self.left.clear();
     }
 }
 
@@ -490,6 +547,19 @@ impl Port for Host {
     fn answer(&mut self, _: OperationId, _: &AskAnswer) -> Result<(), Refusal> {
         Ok(())
     }
+
+    fn showing(&mut self, _: &Showing) -> Result<(), Refusal> {
+        Ok(())
+    }
+
+    fn seen(&mut self, blocks: &[(BlockKey, Stamp)]) -> Result<(), Refusal> {
+        for (block, up_to) in blocks {
+            self.now(*block, |live| {
+                live.unseen.take_if(|unseen| unseen.since <= *up_to);
+            });
+        }
+        Ok(())
+    }
 }
 
 impl Host {
@@ -520,71 +590,5 @@ impl Host {
         let operation = self.operation();
         Port::send(self, operation, request).unwrap();
         operation
-    }
-}
-
-/// One client of one session.
-pub struct Client {
-    pub session: SessionKey,
-    pub mirror: Mirror,
-    pub own: Own,
-    /// How much of what was sent has reached it.
-    pub heard: usize,
-}
-
-impl Client {
-    pub fn new(host: &Host, session: SessionKey) -> Self {
-        let mut client = Self {
-            session,
-            mirror: Mirror::new(),
-            own: Own::new(),
-            heard: host.sent.get(&session).map_or(0, Vec::len),
-        };
-        client.read(host);
-        client
-    }
-
-    pub const fn view(&self) -> &phux_client_core::blocks::SessionView {
-        self.mirror.view().unwrap()
-    }
-
-    pub fn read(&mut self, host: &Host) {
-        if let Some(read) = host.read(self.session) {
-            let _ = self.mirror.read(read);
-            self.settle();
-        }
-    }
-
-    pub fn settle(&mut self) {
-        if let Some(view) = self.mirror.view() {
-            self.own.settle(view);
-        }
-    }
-
-    /// Hear everything that was sent.
-    pub fn listen(&mut self, host: &Host) {
-        let sent = host.sent.get(&self.session).into_iter().flatten();
-        for update in sent.skip(self.heard) {
-            self.heard += 1;
-            let heard = self.mirror.update(update.clone());
-            assert_eq!(
-                heard,
-                phux_client_core::blocks::Heard::Changed,
-                "{update:?}"
-            );
-            self.settle();
-        }
-    }
-
-    pub fn focus(&mut self, block: BlockKey) {
-        assert!(self.own.focus(self.mirror.view().unwrap(), block));
-    }
-
-    pub fn focused(&self) -> Option<BlockKey> {
-        self.own.focused(self.view())
-    }
-
-    pub fn screen(&self) -> phux_client_core::blocks::Screen {
-        self.own.screen(self.view()).unwrap()
     }
 }

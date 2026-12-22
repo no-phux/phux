@@ -1,11 +1,14 @@
 //! Between a protocol and the rest of this module.
 
-use phux_core::block::{Block, BlockKey, HostKey, PendingClose, Session, Tab, TabKey};
-use phux_core::{InstanceId, OperationId};
+use phux_core::block::{
+    Block, BlockKey, FlavorRef, HostKey, Open, Outcome, PendingClose, Session, Tab, TabKey,
+};
+use phux_core::{InstanceId, OperationId, SessionKey, Stamp};
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::ask::{Ask, AskAnswer};
-use super::live::{Down, InputLease, Live, SizeOwner, Status};
+use super::live::{Down, InputLease, Live, SizeOwner, Status, Unseen};
 use super::request::Request;
 
 /// What a client asks of whatever connects it to a server.
@@ -43,6 +46,24 @@ pub trait Port {
     ///
     /// When it could not be sent. Then nothing happened.
     fn answer(&mut self, operation: OperationId, answer: &AskAnswer) -> Result<(), Self::Error>;
+
+    /// Say what this client shows ([`super::Own::showing`]), whenever that
+    /// changed. Looking clears [`Live::unseen`] on every device of the same
+    /// person, and others can see who looks where.
+    ///
+    /// # Errors
+    ///
+    /// When it could not be sent.
+    fn showing(&mut self, showing: &Showing) -> Result<(), Self::Error>;
+
+    /// Clear [`Live::unseen`] of blocks that are not shown, as "mark as read"
+    /// does. Each with the [`super::Unseen::since`] that was read, so that
+    /// what happened after it stays.
+    ///
+    /// # Errors
+    ///
+    /// When it could not be sent.
+    fn seen(&mut self, blocks: &[(BlockKey, Stamp)]) -> Result<(), Self::Error>;
 }
 
 /// Rules that depend on the server.
@@ -53,6 +74,22 @@ pub struct Rules {
     pub shared_dividers: bool,
     /// One client at a time sizes a block. Otherwise the last to resize does.
     pub one_size_owner: bool,
+}
+
+/// What one client shows, for the server to know.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Showing {
+    /// The session.
+    pub session: SessionKey,
+    /// The tab.
+    pub tab: Option<TabKey>,
+    /// The block with the keyboard.
+    pub block: Option<BlockKey>,
+    /// Whether one spot fills the tab.
+    pub zoomed: bool,
+    /// Every block a person at this client can see now. Empty while the app
+    /// is in the background or the screen is off.
+    pub visible: Vec<BlockKey>,
 }
 
 /// A whole session, as one read returned it.
@@ -74,6 +111,51 @@ pub struct Read {
     pub blocks: Vec<BlockRead>,
     /// Closes that can still be undone.
     pub closes: Vec<PendingClose>,
+    /// The blocks that left it last, the oldest first: at most
+    /// [`super::MOST_LEFT`].
+    pub left: Vec<Left>,
+}
+
+/// A block that is no longer in the session, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Left {
+    /// The block it was.
+    pub block: BlockKey,
+    /// Its name, if someone gave it one and its creator still shares it. Say
+    /// who made it otherwise.
+    pub name: Option<String>,
+    /// Who made it.
+    pub made_by: FlavorRef,
+    /// Whether it could be told things and could ask.
+    pub converses: bool,
+    /// When.
+    pub at: Stamp,
+    /// Why.
+    pub why: Open<LeftWhy>,
+}
+
+/// Why a block left a session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LeftWhy {
+    /// Someone closed it.
+    Closed,
+    /// It ended, and nothing keeps its record.
+    Ended {
+        /// How.
+        outcome: Open<Outcome>,
+    },
+    /// Its creator took it back.
+    Withdrawn,
+    /// It is in another session now.
+    Moved {
+        /// That one.
+        to: SessionKey,
+    },
+    /// It was only shown here and goes on where it lives.
+    Unshown,
+    /// Another block took its spot.
+    Replaced,
 }
 
 /// One block of a [`Read`].
@@ -155,6 +237,9 @@ pub enum Change {
     Block(Box<Block>),
     /// A block is gone, or went to another session.
     BlockGone(BlockKey),
+    /// Why one is gone. Beside [`Self::BlockGone`], unless it only is no
+    /// longer shown to this client.
+    Left(Box<Left>),
     /// Something is closing and can still be undone.
     Closing(Box<PendingClose>),
     /// A close landed or was undone.
@@ -165,6 +250,10 @@ pub enum Change {
     Ask(BlockKey, Box<Ask>),
     /// A question no longer waits.
     AskOver(BlockKey, String),
+    /// A block finished what it was asked.
+    Finished(BlockKey, Stamp),
+    /// What this person has not seen of a block. Absent: nothing.
+    Unseen(BlockKey, Option<Unseen>),
     /// Who sizes a block, or its size.
     Size(BlockKey, Option<SizeOwner>),
     /// Who alone may type into a block.
