@@ -112,8 +112,10 @@ fn killed_at_random_moments() {
                 "{seq}"
             );
             let name = "acme.kill".parse().unwrap();
-            let creator = opened.store.creator(&name).unwrap().unwrap();
-            assert!(creator.generation.0 >= given);
+            // Killed before its first registration, there is no such creator.
+            let creator = opened.store.creator(&name).unwrap();
+            let last = creator.map_or(0, |creator| creator.generation.0);
+            assert!(last >= given, "{last} left of {given}");
         }
     }
     println!("{kept} commits and {given} registrations over 25 kills");
