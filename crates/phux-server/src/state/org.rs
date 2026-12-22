@@ -113,8 +113,8 @@ pub(crate) mod operation;
 struct PreparedCommit {
     applied: Applied,
     now: Stamp,
-    #[cfg(debug_assertions)]
-    op: Op,
+    /// The request, for the block model to follow.
+    op: Option<Op>,
 }
 
 impl PreparedCommit {
@@ -131,8 +131,8 @@ struct PersistedCommit {
     /// `false` for a replay: the store was not written and memory must stay
     /// as it is.
     stored: bool,
-    #[cfg(debug_assertions)]
-    op: Op,
+    /// The request, for the block model to follow.
+    op: Option<Op>,
 }
 
 impl PersistedCommit {
@@ -352,8 +352,7 @@ impl ServerState {
         Ok(PreparedCommit {
             applied,
             now,
-            #[cfg(debug_assertions)]
-            op: cmd.op.clone(),
+            op: super::blocks::follows().then(|| cmd.op.clone()),
         })
     }
 
@@ -362,18 +361,12 @@ impl ServerState {
         prepared: PreparedCommit,
         leading_journal: u64,
     ) -> Result<PersistedCommit, Refusal> {
-        let PreparedCommit {
-            applied,
-            now,
-            #[cfg(debug_assertions)]
-            op,
-        } = prepared;
+        let PreparedCommit { applied, now, op } = prepared;
         if applied.replayed {
             return Ok(PersistedCommit {
                 applied,
                 now,
                 stored: false,
-                #[cfg(debug_assertions)]
                 op,
             });
         }
@@ -410,7 +403,6 @@ impl ServerState {
             applied,
             now,
             stored: true,
-            #[cfg(debug_assertions)]
             op,
         })
     }
@@ -430,15 +422,10 @@ impl ServerState {
             };
         }
         let PersistedCommit {
-            applied,
-            now,
-            #[cfg(debug_assertions)]
-            op,
-            ..
+            applied, now, op, ..
         } = persisted;
         let handles = self.sessions.registry.commit(&applied.transition);
-        #[cfg(debug_assertions)]
-        self.sessions.follow(&op, &applied.transition, now);
+        self.sessions.follow(op.as_ref(), &applied.transition, now);
         if applied.transition.receipt.is_some() {
             let floor = Stamp(now.as_millis().saturating_sub(RECEIPT_HORIZON_MS));
             let _ = self.sessions.registry.prune_receipts(floor, RECEIPT_CAP);

@@ -33,10 +33,8 @@ pub(crate) struct SessionTable {
     /// Sessions a commit deleted whose clients still await
     /// `DETACHED { SESSION_KILLED }`.
     killed_pending: Vec<SessionId>,
-    /// The same records as the 2.0 block model has them, only to compare. In
-    /// debug builds: a release has neither it nor any call to it. It is here
-    /// because it is replaced whenever the registry is.
-    #[cfg(debug_assertions)]
+    /// The same records as the 2.0 block model has them, only to compare. It is
+    /// here because it is replaced whenever the registry is.
     pub(super) blocks: super::blocks::Beside,
 }
 
@@ -45,7 +43,6 @@ impl SessionTable {
     #[must_use]
     pub(super) fn new(registry: Registry) -> Self {
         Self {
-            #[cfg(debug_assertions)]
             blocks: super::blocks::Beside::start(registry.org()),
             registry,
             last_touched: HashMap::new(),
@@ -59,20 +56,14 @@ impl SessionTable {
     /// Replace every record. Each gets a fresh handle.
     pub(super) fn install(&mut self, org: phux_core::Org) {
         self.registry = Registry::new(org);
-        #[cfg(debug_assertions)]
-        {
-            self.blocks = super::blocks::Beside::start(self.registry.org());
-        }
+        self.blocks = super::blocks::Beside::start(self.registry.org());
     }
 
     /// Change records without a request, as only a test does.
     #[cfg(test)]
     pub(crate) fn rewrite(&mut self, transition: &phux_core::Transition) {
         let _ = self.registry.commit(transition);
-        #[cfg(debug_assertions)]
-        {
-            self.blocks = super::blocks::Beside::start(self.registry.org());
-        }
+        self.blocks = super::blocks::Beside::start(self.registry.org());
     }
 
     // -- last-touch ordering -------------------------------------------

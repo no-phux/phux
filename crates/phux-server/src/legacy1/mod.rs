@@ -51,8 +51,7 @@ pub(crate) struct Step<'a> {
 /// Which records are compared after each request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Compare {
-    /// Those it changed. What a release is to do.
-    #[cfg_attr(not(test), expect(dead_code, reason = "no release follows yet"))]
+    /// Those it changed. What a release does.
     Touched,
     /// Those, then every one there is. For debug builds and tests.
     All,

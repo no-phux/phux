@@ -18,8 +18,8 @@ use phux_protocol::ids::GroupId;
 mod app_slots;
 mod approvals;
 mod bindings;
-#[cfg(debug_assertions)]
 mod blocks;
+pub use blocks::configure_block_model;
 mod client;
 mod client_table;
 mod conditional_kill;
