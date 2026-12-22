@@ -9,7 +9,12 @@
     "frame_encode/encode": 1989,
     "history_resync/resync": 7008,
     "history_slice/slice": 438078,
+    "key_inline/letter": 19376,
+    "key_queued/ctrl": 30073,
+    "key_queued/enter": 30296,
+    "key_queued/kitty_letter": 30766,
     "org_commit/commit": 300981,
+    "output_forward/chunk": 9741,
     "pty_batch_handoff/join": 20217,
     "vt_apply/apply": 357549
   }
