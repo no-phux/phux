@@ -154,7 +154,7 @@ fn checked_json<R: v1::Row>(row: &R) -> Result<String, StoreError> {
 /// default limit refused new panes in a window of about 60. The depth stays
 /// bounded: every stored arrangement first passes the wire validation in
 /// `state::org`, and this file is the server's own, never a peer's.
-fn decode_row<R: v1::Row>(text: &str) -> Result<R, serde_json::Error> {
+pub(crate) fn decode_row<R: v1::Row>(text: &str) -> Result<R, serde_json::Error> {
     let mut de = serde_json::Deserializer::from_str(text);
     de.disable_recursion_limit();
     let row = R::deserialize(&mut de)?;
