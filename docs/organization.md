@@ -16,18 +16,22 @@ validates authority, record key and activation, rather than adopting whatever
 object now has the same number.
 
 - Every resource belongs to exactly one session. Moving it keeps its identity
-  and process. Removing the last member of an Ephemeral session deletes the
-  session in the same transition; the Intake session cannot be deleted.
+  and process, and takes along what is bound to it: an agent conversation, a
+  document its program publishes. Any of those that had a place gets a tab in
+  the destination, in the same transition. Removing the last member of an
+  Ephemeral session deletes the session in the same transition; the Intake
+  session cannot be deleted.
 - An arrangement is presentation, not membership. It names only members of
   its session, and moving a member prunes its old entries atomically.
 - Splits are binary, with finite ratios strictly between zero and one.
 - Focus, selection, scroll, zoom and the shown slot tab are client-local. A
   shared layout edit never takes over a person's focus.
-- A locked tab (`ARRANGEMENT_LOCK`, feature `TAB_LOCK`) refuses any close or
-  `ARRANGEMENT_REPLACE` that would empty or drop it, with no change. A
-  replace carries locks over by tab id, so a client that does not know the
-  flag cannot clear it. `SESSION_KILL` overrides locks; a natural exit is not
-  a close.
+- A locked tab (`ARRANGEMENT_LOCK`, feature `TAB_LOCK`) refuses any close,
+  move to another session or `ARRANGEMENT_REPLACE` that would empty or drop
+  it, with no change. A replace carries locks over by tab id, so a client that
+  does not know the flag cannot clear it. A pane that is already closing does
+  not keep a tab, a pane on another host does. `SESSION_KILL` overrides locks;
+  a natural exit is not a close.
 
 The pure [core apply](../crates/phux-core/src/apply.rs) owns these invariants
 and [arrangement validation](../crates/phux-core/src/arrangement.rs) owns tree

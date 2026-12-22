@@ -122,6 +122,8 @@ rusqlite.workspace = true
 # `socket`: a test sizes its flood from the consumer socket's send buffer.
 nix = { version = "0.31", default-features = false, features = ["socket"] }
 phux-frozen = { workspace = true, features = ["sqlite"] }
+# Random command sequences for the organization model.
+proptest.workspace = true
 # Terminal fixtures for the host's own tests.
 phux-terminal = { workspace = true, features = ["test-support"] }
 phux-terminal-api = { workspace = true, features = ["test-support"] }

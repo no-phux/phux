@@ -1,10 +1,11 @@
 //! Placement: extracted from the shared module.
 use super::{
-    ActivationId, ArrangementKey, ArrangementOwner, CreatePlacement, Created, Event, ExitPolicy,
-    FreshKeys, Group, HashSet, InverseEdit, MAX_MOVE_BATCH, NewResource, OperationId, Out,
-    RecordRef, Refusal, ResourceKey, Revision, RevisionPin, SessionKey, SourcePin, Tx, Undo,
-    arrangement_replace, set_intake,
+    ActivationId, ArrangementKey, ArrangementOwner, BTreeMap, BTreeSet, CreatePlacement, Created,
+    Event, ExitPolicy, FreshKeys, Group, HashSet, InverseEdit, MAX_MOVE_BATCH, NewResource,
+    OperationId, Out, RecordRef, Refusal, ResourceKey, Revision, RevisionPin, SessionKey,
+    SourcePin, Tx, Undo, arrangement_replace, first_group, resources::locked_refusal, set_intake,
 };
+use crate::arrangement::EntryRef;
 
 // ---- membership ------------------------------------------------------------
 
@@ -50,7 +51,7 @@ pub(super) fn place_created_resource(
     resource: ResourceKey,
     placement: &CreatePlacement,
 ) -> Result<(ArrangementKey, [u8; 16]), Refusal> {
-    use crate::arrangement::{EntryRef, Group, LayoutNode};
+    use crate::arrangement::LayoutNode;
     let key = tx
         .session(session)
         .and_then(|s| s.arrangement)
@@ -89,24 +90,27 @@ pub(super) fn place_created_resource(
     Ok((key, entry.entry))
 }
 
+/// Split the slot that holds the `anchor` entry, in front or behind another,
+/// and put `entry` in the new half.
 pub(super) fn split_created_entry(
     groups: &mut [Group],
     anchor: [u8; 16],
     target: ResourceKey,
-    entry: crate::arrangement::EntryRef,
+    entry: EntryRef,
     dir: crate::arrangement::SplitDir,
     ratio: f32,
 ) -> Result<(), Refusal> {
-    let group = groups
+    let (group, slot) = groups
         .iter_mut()
-        .find(|group| group.tree.leaves().iter().any(|leaf| leaf.entry == anchor))
+        .find_map(|group| {
+            let holds = |leaf: &&&EntryRef| leaf.slot_entries().any(|e| e.entry == anchor);
+            let slot = group.tree.leaves().iter().find(holds).copied().cloned()?;
+            Some((group, slot))
+        })
         .ok_or(Refusal::NotFound)?;
-    let anchor = group
-        .tree
-        .leaves()
-        .into_iter()
-        .find(|leaf| leaf.entry == anchor)
-        .cloned()
+    let anchor = slot
+        .slot_entries()
+        .find(|entry| entry.entry == anchor)
         .ok_or(Refusal::NotFound)?;
     if anchor.resource() != Some(target) {
         return Err(Refusal::invalid(
@@ -116,7 +120,7 @@ pub(super) fn split_created_entry(
     }
     group
         .tree
-        .split(&anchor, entry, dir, ratio)
+        .split(&slot, entry, dir, ratio)
         .map_err(|error| Refusal::invalid("placement", error.to_string()))
 }
 
@@ -146,17 +150,96 @@ pub(super) fn validate_placement_target(
     Ok(())
 }
 
-/// Move `moves` (resource, destination) and build the undo that puts each
-/// back where it was, including the source arrangement a move prunes.
-pub(super) fn move_with_undo(
+/// One resource on its way to a session.
+struct Moving {
+    resource: ResourceKey,
+    to: SessionKey,
+    /// The named resource that takes this one along, for one no caller named.
+    with: Option<ResourceKey>,
+}
+
+/// `moves` and nothing else.
+fn exactly(moves: &[(ResourceKey, SessionKey)]) -> Vec<Moving> {
+    let named = |&(resource, to): &(ResourceKey, SessionKey)| Moving {
+        resource,
+        to,
+        with: None,
+    };
+    moves.iter().map(named).collect()
+}
+
+/// `moves`, each followed by what is bound to the moved resource and shares
+/// its session. A bound resource that `moves` names itself goes only where
+/// it says.
+fn with_bound(tx: &Tx<'_>, moves: &[(ResourceKey, SessionKey)]) -> Vec<Moving> {
+    let session = |key: ResourceKey| tx.resource(key).map(|r| r.session);
+    let sources: BTreeSet<SessionKey> = moves
+        .iter()
+        .filter_map(|(resource, _)| session(*resource))
+        .collect();
+    let mut bound: BTreeMap<ResourceKey, Vec<ResourceKey>> = BTreeMap::new();
+    for member in sources
+        .iter()
+        .filter_map(|session| tx.session(*session))
+        .flat_map(|session| &session.members)
+    {
+        if let Some(parent) = tx.resource(*member).and_then(|r| r.provenance.parent) {
+            bound.entry(parent).or_default().push(*member);
+        }
+    }
+    let mut seen: HashSet<ResourceKey> = moves.iter().map(|(resource, _)| *resource).collect();
+    let mut all = Vec::with_capacity(moves.len());
+    for &(named, to) in moves {
+        let from = session(named);
+        let mut next = all.len();
+        all.push(Moving {
+            resource: named,
+            to,
+            with: None,
+        });
+        while from != Some(to)
+            && let Some(parent) = all.get(next).map(|moving| moving.resource)
+        {
+            let children = bound.get(&parent).into_iter().flatten().copied();
+            let along = children.filter(|child| session(*child) == from && seen.insert(*child));
+            all.extend(along.map(|resource| Moving {
+                resource,
+                to,
+                with: Some(named),
+            }));
+            next += 1;
+        }
+    }
+    all
+}
+
+/// Make `moves` and build the undo that puts each back where it was,
+/// including the source arrangement a move prunes. Refused when it would
+/// empty a locked tab.
+///
+/// The caller places what it named. What came along was not named, so
+/// whatever of it had a place gets a tab in the destination here, one for
+/// each resource it came with.
+fn move_with_undo(
     tx: &mut Tx<'_>,
-    moves: &[(ResourceKey, SessionKey)],
+    fresh: &mut dyn FreshKeys,
+    moves: Vec<Moving>,
 ) -> Result<Option<Undo>, Refusal> {
     let mut inverse = Vec::new();
     let mut layouts = Vec::new();
     let mut touched = Vec::new();
-    for &(resource, to) in moves {
-        let from = tx.resource(resource).ok_or(Refusal::NotFound)?.session;
+    let leaving: Vec<ResourceKey> = moves
+        .iter()
+        .filter(|m| tx.resource(m.resource).is_some_and(|r| r.session != m.to))
+        .map(|m| m.resource)
+        .collect();
+    if let Some(tab) = crate::arrangement::locked_tab_closed_by(tx.org, &leaving) {
+        return Err(locked_refusal(&tab));
+    }
+    let mut shown: BTreeMap<(SessionKey, ResourceKey), Vec<ResourceKey>> = BTreeMap::new();
+    for Moving { resource, to, with } in moves {
+        let record = tx.resource(resource).ok_or(Refusal::NotFound)?;
+        let (from, parent) = (record.session, record.provenance.parent);
         if from == to {
             continue;
         }
@@ -165,24 +248,32 @@ pub(super) fn move_with_undo(
             .and_then(|s| s.arrangement)
             .and_then(|key| tx.arrangement(key))
             .filter(|a| a.resources().contains(&resource))
-            && !layouts
+        {
+            if !layouts
                 .iter()
                 .any(|e| matches!(e, InverseEdit::Arrangement { key, .. } if *key == a.key))
-        {
-            touched.push(RecordRef::Arrangement(a.key));
-            layouts.push(InverseEdit::Arrangement {
-                key: a.key,
-                groups: a.groups.clone(),
-            });
+            {
+                touched.push(RecordRef::Arrangement(a.key));
+                layouts.push(InverseEdit::Arrangement {
+                    key: a.key,
+                    groups: a.groups.clone(),
+                });
+            }
+            if let Some(named) = with {
+                shown.entry((to, named)).or_default().push(resource);
+            }
         }
         if tx.move_resource(resource, to)? != to {
             inverse.push(InverseEdit::Membership { resource, to: from });
-            touched.extend([
-                RecordRef::Resource(resource),
-                RecordRef::Session(from),
-                RecordRef::Session(to),
-            ]);
+            // One that moves with its parent is held to being beside it
+            // still, not to its revision ([`require_beside_parent`]).
+            let beside = parent.is_some_and(|parent| leaving.contains(&parent));
+            touched.extend((!beside).then_some(RecordRef::Resource(resource)));
+            touched.extend([RecordRef::Session(from), RecordRef::Session(to)]);
         }
+    }
+    for ((session, _), resources) in shown {
+        place_in_new_tab(tx, fresh, session, &resources)?;
     }
     inverse.extend(layouts);
     Ok((!inverse.is_empty()).then(|| Undo {
@@ -191,8 +282,43 @@ pub(super) fn move_with_undo(
     }))
 }
 
+/// Add a tab to `session` that shows `resources`.
+fn place_in_new_tab(
+    tx: &mut Tx<'_>,
+    fresh: &mut dyn FreshKeys,
+    session: SessionKey,
+    resources: &[ResourceKey],
+) -> Result<(), Refusal> {
+    let current = tx
+        .session(session)
+        .and_then(|s| s.arrangement)
+        .and_then(|key| tx.arrangement(key));
+    let (revision, mut groups) = current.map_or((Revision::ZERO, Vec::new()), |a| {
+        (a.revision, a.groups.clone())
+    });
+    groups.extend(first_group(resources, fresh));
+    let owner = ArrangementOwner::Session(session);
+    arrangement_replace(tx, fresh, owner, revision, &groups, true).map(drop)
+}
+
+/// An undo that moves `resource` back without pinning its revision: it moved
+/// with its parent and must still be in the same session.
+fn require_beside_parent(tx: &Tx<'_>, resource: ResourceKey) -> Result<(), Refusal> {
+    let record = tx.resource(resource).ok_or(Refusal::Conflict {
+        current: Revision::ZERO,
+    })?;
+    let parent = record.provenance.parent.and_then(|p| tx.resource(p));
+    if parent.is_some_and(|parent| parent.session == record.session) {
+        return Ok(());
+    }
+    Err(Refusal::Conflict {
+        current: record.revision,
+    })
+}
+
 pub(super) fn resource_move(
     tx: &mut Tx<'_>,
+    fresh: &mut dyn FreshKeys,
     resource: ResourceKey,
     (from, from_expected): (SessionKey, Revision),
     (to, to_expected): (SessionKey, Revision),
@@ -205,7 +331,7 @@ pub(super) fn resource_move(
     }
     tx.checked_session(from, from_expected)?;
     tx.checked_session(to, to_expected)?;
-    let undo = move_with_undo(tx, &[(resource, to)])?;
+    let undo = move_with_undo(tx, fresh, with_bound(tx, &[(resource, to)]))?;
     let revision = tx.resource(resource).map(|r| r.revision);
     let out = Out::ok(revision);
     Ok(match undo {
@@ -216,6 +342,7 @@ pub(super) fn resource_move(
 
 pub(super) fn resource_move_many(
     tx: &mut Tx<'_>,
+    fresh: &mut dyn FreshKeys,
     resources: &[ResourceKey],
     sources: &[SourcePin],
     to: SessionKey,
@@ -249,7 +376,7 @@ pub(super) fn resource_move_many(
         }
     }
     let moves: Vec<(ResourceKey, SessionKey)> = resources.iter().map(|r| (*r, to)).collect();
-    let undo = move_with_undo(tx, &moves)?;
+    let undo = move_with_undo(tx, fresh, with_bound(tx, &moves))?;
     let revision = tx.session(to).map(|s| s.revision);
     let out = Out::ok(revision);
     Ok(match undo {
@@ -260,6 +387,7 @@ pub(super) fn resource_move_many(
 
 pub(super) fn organization_undo(
     tx: &mut Tx<'_>,
+    fresh: &mut dyn FreshKeys,
     original: OperationId,
     expected: &[RevisionPin],
 ) -> Result<Out, Refusal> {
@@ -287,6 +415,10 @@ pub(super) fn organization_undo(
                         "the original session no longer exists",
                     ));
                 }
+                let pinned = RecordRef::Resource(*resource);
+                if !undo.pins.iter().any(|pin| pin.record == pinned) {
+                    require_beside_parent(tx, *resource)?;
+                }
                 moves.push((*resource, *to));
             }
             InverseEdit::Intake {
@@ -296,7 +428,7 @@ pub(super) fn organization_undo(
             InverseEdit::Arrangement { key, groups } => layouts.push((*key, groups)),
         }
     }
-    let mut redo = move_with_undo(tx, &moves)?.unwrap_or(Undo {
+    let mut redo = move_with_undo(tx, fresh, exactly(&moves))?.unwrap_or(Undo {
         inverse: Vec::new(),
         pins: Vec::new(),
     });

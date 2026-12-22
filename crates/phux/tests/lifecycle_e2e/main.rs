@@ -18,12 +18,14 @@ mod paired;
 mod runner;
 
 mod agent_stats_e2e;
+mod busy_upgrade_e2e;
 mod chat_e2e;
 mod checklist_e2e;
 mod document_upgrade_e2e;
 mod empty_session_e2e;
 mod failure_ux_e2e;
 mod forward_e2e;
+mod held_close_upgrade_e2e;
 mod hermetic;
 mod host_add_e2e;
 mod idle_exit_e2e;

@@ -38,6 +38,7 @@ impl ServerState {
             open_urls: crate::runtime::open_url::OpenUrls::default(),
             clipboard_pastes: crate::runtime::clipboard::Pastes::default(),
             held_closes: crate::runtime::undo_close::Held::default(),
+            upgrade_gate: crate::runtime::upgrade::gate::Gate::default(),
             hook_dispatcher: None,
             plugin_startup: None,
             standing_mirrors: None,

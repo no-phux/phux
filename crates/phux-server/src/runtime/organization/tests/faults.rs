@@ -1,0 +1,151 @@
+//! Faults the server has today, each reproduced here and expected to fail.
+//!
+//! A test here states the right behavior and is marked `#[should_panic]`, so
+//! it passes while the fault exists and fails the moment it is fixed. Then
+//! delete the attribute, and take its fault out of `known` in
+//! `model/random.rs`, so the random run starts enforcing it.
+
+use phux_core::{Org, ResourceKey};
+
+use super::model::Model;
+use super::model::oracle::Intent;
+use super::*;
+use crate::policy::{ConnectionGrant, Request, enforce};
+
+type Outcome = Result<(), String>;
+
+/// Run `body` over a fresh model with time paused, so held closes expire on
+/// demand.
+fn with_model(body: impl AsyncFnOnce(&mut Model) -> Option<()>) -> Outcome {
+    let mut done = None;
+    run(async {
+        tokio::time::pause();
+        done = body(&mut Model::new()).await;
+    });
+    done.ok_or_else(|| "the fixture is missing something it named".to_owned())
+}
+
+#[track_caller]
+fn no_fault(model: &Model, before: &Org, intent: &Intent) {
+    let broken = model.broken(before, intent);
+    assert!(broken.is_empty(), "broke {broken:?}");
+}
+
+fn exists(model: &Model, pane: ResourceKey) -> bool {
+    model.now().resource(&pane).is_some()
+}
+
+/// `KILL_RESOURCES` naming every pane of a persistent session deletes the
+/// session, and needs only `signal` for it; `SESSION_DELETE` needs
+/// `terminate`. Documented (`docs/organization.md#close-intents`), so ending
+/// it is the owner's call.
+#[test]
+#[should_panic(expected = "broke [PersistentSessionEnded]")]
+fn killing_every_pane_with_signal_keeps_a_persistent_session() {
+    let outcome = with_model(async |model| {
+        let session = model.session("one")?;
+        let panes = model.members("one");
+        let wire = ow::session_key(session)?;
+        let scopes = [format!("signal@session:{wire}")];
+        let scopes = phux_protocol::scope::TerminalScopeSet::parse_all(&scopes).ok()?;
+        let grant = ConnectionGrant::scoped(scopes, None).ok()?;
+        let kill = Command::KillResources {
+            ids: panes.iter().filter_map(|p| model.wire(*p)).collect(),
+            operation_id: None,
+        };
+        let delete = Command::SessionDelete {
+            operation: op(9),
+            session: wire,
+        };
+        let admits = |command: &Command| {
+            model
+                .state
+                .with(|s| enforce(s, CLIENT, &grant, Request::Command(command)).is_ok())
+        };
+        assert!(admits(&kill), "signal admits the kill");
+        assert!(!admits(&delete), "signal does not admit the delete");
+
+        let before = model.now();
+        model.kill(&panes).await;
+        no_fault(model, &before, &Intent::default());
+        Some(())
+    });
+    assert_eq!(outcome, Ok(()));
+}
+
+/// A closed pane someone placed again during its grace gets a second place
+/// when the close is undone.
+#[test]
+#[should_panic(expected = "broke [PlacedTwice]")]
+fn undoing_a_close_keeps_the_place_a_pane_was_given_since() {
+    let outcome = with_model(async |model| {
+        let session = model.session("one")?;
+        let (first, second) = (*model.members("one").first()?, model.terminal(session)?);
+        model.show(session, &[vec![vec![first]], vec![vec![second]]], false)?;
+        model.hold(&[second], false);
+        model.show(session, &[vec![vec![first], vec![second]]], false)?;
+
+        let before = model.now();
+        model.reopen(None);
+        let intent = Intent {
+            rewrites: true,
+            ..Intent::default()
+        };
+        no_fault(model, &before, &intent);
+        Some(())
+    });
+    assert_eq!(outcome, Ok(()));
+}
+
+/// The same pane, left alone, is closed when the first close's grace ends.
+#[test]
+#[should_panic(expected = "placing it again cancels the close")]
+fn placing_a_closed_pane_again_cancels_its_close() {
+    let outcome = with_model(async |model| {
+        let session = model.session("one")?;
+        let pane = *model.members("one").first()?;
+        model.hold(&[pane], false);
+        model.show(session, &[vec![vec![pane]]], false)?;
+        model.expire().await;
+        assert!(exists(model, pane), "placing it again cancels the close");
+        Some(())
+    });
+    assert_eq!(outcome, Ok(()));
+}
+
+/// Moving it to another session does not save it either.
+#[test]
+#[should_panic(expected = "moving it cancels the close")]
+fn moving_a_closed_pane_cancels_its_close() {
+    let outcome = with_model(async |model| {
+        let (pane, two) = (*model.members("one").first()?, model.session("two")?);
+        model.hold(&[pane], false);
+        model.move_to(&[pane], two)?;
+        model.expire().await;
+        assert!(exists(model, pane), "moving it cancels the close");
+        Some(())
+    });
+    assert_eq!(outcome, Ok(()));
+}
+
+/// Closing a session with a locked tab answers `OK`, then the refusal at the
+/// end of the grace is dropped and the session stays. `SESSION_KILL` ends the
+/// same session.
+#[test]
+#[should_panic(expected = "the session ends with its grace")]
+fn closing_a_session_with_a_locked_tab_ends_it() {
+    let outcome = with_model(async |model| {
+        let session = model.session("one")?;
+        let panes = model.members("one");
+        model.show(session, &[vec![panes.clone()]], false)?;
+        model.lock(session, [1; 16], true)?;
+        assert_eq!(model.hold(&panes, true), CommandResult::Ok);
+        model.expire().await;
+        assert!(
+            model.session("one").is_none(),
+            "the session ends with its grace"
+        );
+        Some(())
+    });
+    assert_eq!(outcome, Ok(()));
+}

@@ -116,7 +116,7 @@ async fn an_external_commit_after_preparation_refuses_exec_and_lifts_the_cut() {
             s.set_org_store(Box::new(store));
         });
         let (_, seal) = capture_blob(&state).await;
-        let (plan, listener, flags) = unexecutable_plan(seal);
+        let (plan, listener, flags) = unexecutable_plan(&state, seal);
         let db = rusqlite::Connection::open(&path).unwrap();
         db.execute("DELETE FROM resources", []).unwrap();
         let error = plan.exec(&state).await;
