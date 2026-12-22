@@ -366,23 +366,12 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     }
 
     fn remove_owned_arrangement(&mut self, owned: &OwnedPane) -> bool {
-        let Some(group) = self
-            .ctx
-            .workspace
-            .groups
-            .iter_mut()
-            .find(|group| Some(group.id) == owned.group)
-        else {
+        let pane = &owned.target.resource;
+        let placed = (self.ctx.workspace.group_of(pane))
+            .is_some_and(|index| Some(self.ctx.workspace.groups[index].id) == owned.group);
+        if !placed || crate::attach::actions::fold_out(self.ctx.workspace, pane, &[]).is_err() {
             return false;
-        };
-        let Ok(state) = crate::attach::actions::apply_terminal_closed(
-            &group.state,
-            &owned.target.resource,
-            &[],
-        ) else {
-            return false;
-        };
-        group.state = state;
+        }
         self.ctx.geometry.reconcile(self.ctx.workspace);
         self.ctx.workspace.prune_empty_groups();
         self.ctx.geometry.reconcile(self.ctx.workspace);
@@ -415,18 +404,8 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
 }
 
 fn window_for(workspace: &crate::layout::ArrangementDoc, pane: &ResourceId) -> Option<usize> {
-    let mut matches = workspace
-        .groups
-        .iter()
-        .enumerate()
-        .filter(|(_, group)| {
-            group
-                .state
-                .tree
-                .as_ref()
-                .is_some_and(|tree| crate::layout::leaves(tree).contains(pane))
-        })
-        .map(|(index, _)| index);
+    let mut matches =
+        (0..workspace.groups.len()).filter(|index| workspace.panes_in(*index).contains(pane));
     let index = matches.next()?;
     matches.next().is_none().then_some(index)
 }

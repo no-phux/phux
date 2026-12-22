@@ -239,18 +239,8 @@ impl super::SessionLoop {
     }
 
     pub(super) fn focus_resource_in_workspace(&mut self, id: &ResourceId) -> bool {
-        let Some(idx) = self.mirror.workspace.groups.iter().position(|window| {
-            window
-                .state
-                .tree
-                .as_ref()
-                .is_some_and(|tree| crate::layout::leaves(tree).iter().any(|leaf| leaf == id))
-        }) else {
+        if !self.mirror.workspace.focus_pane(id) {
             return false;
-        };
-        let _ = self.mirror.workspace.select(idx);
-        if let Some(ls) = self.mirror.workspace.active_group_mut() {
-            ls.focus = Some(id.clone());
         }
         self.focus_history
             .transition(&mut self.mirror.focused_resource, Some(id.clone()));
@@ -264,14 +254,7 @@ impl super::SessionLoop {
         let Some(session) = self.peers.focused_session else {
             return false;
         };
-        let placed: Vec<ResourceId> = self
-            .mirror
-            .workspace
-            .groups
-            .iter()
-            .filter_map(|group| group.state.tree.as_ref())
-            .flat_map(crate::layout::leaves)
-            .collect();
+        let placed = self.mirror.workspace.panes();
         let live = session_terminals(&self.peers.windows, &self.peers.resources, session);
         let unplaced: Vec<ResourceId> = live
             .into_iter()

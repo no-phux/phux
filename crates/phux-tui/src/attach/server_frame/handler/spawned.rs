@@ -13,8 +13,6 @@ use crate::attach::actions::{
 use crate::attach::outcome::AttachError;
 use crate::attach::paint::content_rect;
 use crate::attach::pane_state::PaneSlot;
-use crate::layout;
-use crate::layout::ArrangementDoc;
 use crate::render::chrome::status_bar::Notice;
 
 /// Split-pane reply: apply the parked split on Ok, bell on Err.
@@ -258,7 +256,7 @@ pub(super) fn apply_split_spawned<W: crate::attach::RenderSink>(
     pending: &PendingSplit,
 ) -> Result<FrameOutcome, AttachError> {
     let keep_existing = pending.opens_existing();
-    let Some(index) = window_holding_pane(ctx.workspace, &pending.focused_at_request) else {
+    let Some(index) = ctx.workspace.group_of(&pending.focused_at_request) else {
         return Ok(abandon_split(
             ctx,
             &new_id,
@@ -344,15 +342,4 @@ fn split_dropped<W: crate::attach::RenderSink>(
         kill_orphans: unreferenced(ctx, new_id).into_iter().collect(),
         ..FrameOutcome::default()
     }
-}
-
-/// The index of the window whose layout has `pane` as a leaf.
-pub(super) fn window_holding_pane(workspace: &ArrangementDoc, pane: &ResourceId) -> Option<usize> {
-    workspace.groups.iter().position(|window| {
-        window
-            .state
-            .tree
-            .as_ref()
-            .is_some_and(|tree| layout::leaves(tree).contains(pane))
-    })
 }

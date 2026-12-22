@@ -53,25 +53,13 @@ fn apply_close_view(
     zoomed: &mut Option<ResourceId>,
     focused: &mut Option<ResourceId>,
 ) -> bool {
-    let Some(index) = super::pickers::window_holding(workspace, target) else {
+    if let Err(err) = crate::attach::actions::fold_out(workspace, target, &[]) {
         tracing::info!(
             action = "close-view",
-            reason = "pane not in the adopted layout",
+            reason = %err,
             "arrangement save skipped"
         );
         return false;
-    };
-    let state = &workspace.groups[index].state;
-    match crate::attach::actions::apply_terminal_closed(state, target, &[]) {
-        Ok(state) => workspace.groups[index].state = state,
-        Err(err) => {
-            tracing::info!(
-                action = "close-view",
-                reason = %err,
-                "arrangement save skipped"
-            );
-            return false;
-        }
     }
     workspace.prune_empty_groups();
     if zoomed.as_ref() == Some(target) {

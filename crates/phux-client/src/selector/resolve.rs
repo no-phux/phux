@@ -105,9 +105,9 @@ pub fn resolve_in(
         Selector::Current => terminals_in_session(snapshot, snapshot.focused_session),
         Selector::Session(name) => session_id_by_name(snapshot, name)
             .map_or_else(Vec::new, |sid| terminals_in_session(snapshot, sid)),
-        Selector::Group(name, group) => resolve_group(snapshot, context, name, group),
+        Selector::Group(name, group) => resolve_group(snapshot, context, name, group, Reach::Every),
         Selector::Pane(name, group, pane_index) => {
-            let panes = resolve_group(snapshot, context, name, group);
+            let panes = resolve_group(snapshot, context, name, group, Reach::Shown);
             panes
                 .into_iter()
                 .nth(*pane_index as usize)
@@ -276,8 +276,19 @@ fn terminals_in_session(snapshot: &SessionSnapshot, session: SessionId) -> Vec<R
         .collect()
 }
 
-/// Terminals in the group `name`/`group` names: the group's leaves in
-/// depth-first order when the session's arrangement is known; else, from a
+/// Which panes of a tab a group form means.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    /// All of them: `name:G` is the tab.
+    Every,
+    /// The one each split position shows: `name:G.P` counts positions
+    /// (docs/organization.md#slot-tabs).
+    Shown,
+}
+
+/// Terminals in the group `name`/`group` names: the group's panes in
+/// depth-first order when the session's arrangement is known, a stack's
+/// shown pane before the ones behind it; else, from a
 /// server that reports resource sessions, group `0` (or `window-0`) is all
 /// the session's Terminals; else (an older server) the legacy window's Terminals in
 /// snapshot order.
@@ -286,18 +297,26 @@ fn resolve_group(
     context: &ResolveContext<'_>,
     name: &str,
     group: &GroupRef,
+    reach: Reach,
 ) -> Vec<ResourceId> {
     let Some(sid) = session_id_by_name(snapshot, name) else {
         return Vec::new();
     };
     if let Some(arrangement) = context.arrangements.and_then(|all| all.get(&sid)) {
-        let found = match group {
-            GroupRef::Index(n) => arrangement.groups.get(usize::from(*n)),
-            GroupRef::Tag(tag) => arrangement.groups.iter().find(|g| g.name == *tag),
+        let index = match group {
+            GroupRef::Index(n) => usize::from(*n),
+            GroupRef::Tag(tag) => {
+                let found = arrangement.groups.iter().position(|g| g.name == *tag);
+                found.unwrap_or(usize::MAX)
+            }
         };
-        return found
-            .and_then(|g| g.state.tree.as_ref())
-            .map_or_default(crate::layout::leaves)
+        let panes = match reach {
+            Reach::Every => arrangement.panes_in(index),
+            Reach::Shown => (arrangement.groups.get(index))
+                .and_then(|g| g.state.tree.as_ref())
+                .map_or_default(crate::layout::leaves),
+        };
+        return panes
             .into_iter()
             .filter(|id| {
                 crate::resource::find(snapshot, id).is_some_and(crate::resource::is_terminal)

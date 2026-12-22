@@ -30,6 +30,10 @@ pub(in crate::attach) struct ArrangementLink {
     /// Whether a read has succeeded: until one has, the client holds no
     /// copy of the stored arrangement to write over, so it must not write.
     loaded: bool,
+    /// The arrangement this client's copy last matched: what was read, or
+    /// what it saved since. A save sends the difference from it, so what
+    /// other clients did meanwhile stays.
+    base: ArrangementDoc,
     /// Last read's key-space data, from the same cut as the presented layout.
     action_placement: Option<ActionPlacement>,
     /// Last successful identity survives failed reads, without granting authority.
@@ -165,6 +169,7 @@ impl ArrangementLink {
             conn: None,
             next_request_id: 1,
             loaded: false,
+            base: ArrangementDoc::from_groups(Vec::new()),
             action_placement: None,
             identity: None,
             geometry_reset_owed: false,
@@ -228,6 +233,7 @@ impl ArrangementLink {
         #[cfg(test)]
         if let Some(memory) = &self.memory {
             self.loaded = true;
+            self.base = memory.stored.clone().unwrap_or_default();
             return Ok(memory.stored.clone());
         }
         let session = self.session;
@@ -262,31 +268,54 @@ impl ArrangementLink {
             Err(err) => return Err(self.settle(err)),
         };
         self.loaded = true;
+        self.base = read.clone().unwrap_or_default();
         Ok(read)
     }
 
-    /// Replace the session's arrangement with `document` (compare-and-swap
-    /// retried on conflict).
+    /// Save what `document` changes against the last read or save, on top of
+    /// what other clients stored since.
     ///
     /// # Errors
     ///
-    /// Transport, refusal, or translation failures.
+    /// Transport, refusal, or translation failures, and
+    /// [`LayoutOpsError::Overlap`] when another client changed the same tab.
     pub(in crate::attach) async fn write(
         &mut self,
         document: &ArrangementDoc,
     ) -> Result<(), LayoutOpsError> {
         #[cfg(test)]
         if let Some(memory) = self.memory.as_mut() {
-            memory.stored = Some(document.clone());
+            let stored = memory.stored.take().unwrap_or_default();
+            let merged = crate::layout::rebase(&self.base, document, &stored, |_| false);
+            memory.stored = Some(merged.clone().unwrap_or(stored));
+            merged?;
             memory.writes += 1;
+            self.base = document.clone();
             return Ok(());
         }
         let session = self.session;
         let first = self.take_request_ids();
-        let result = LayoutOps::new(self.connection().await?, session, first)
-            .write_and_confirm(document)
-            .await;
-        result.map(|_| ()).map_err(|err| self.settle(err))
+        let base = std::mem::take(&mut self.base);
+        let result = match self.connection().await {
+            Ok(conn) => {
+                LayoutOps::new(conn, session, first)
+                    .save(&base, document)
+                    .await
+            }
+            Err(err) => Err(err),
+        };
+        match result {
+            // Not what was stored, which may hold another client's edits
+            // `document` lacks: those would look like removals next time.
+            Ok(_) => {
+                self.base = document.clone();
+                Ok(())
+            }
+            Err(err) => {
+                self.base = base;
+                Err(self.settle(err))
+            }
+        }
     }
 
     fn observe_identity(

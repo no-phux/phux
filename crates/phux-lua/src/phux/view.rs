@@ -73,15 +73,9 @@ pub(super) fn window_label(group: &Group) -> String {
     }
 }
 
-/// The group whose tree holds `id`.
+/// The group holding `id`, shown or stacked behind another block.
 pub(super) fn group_of<'a>(doc: &'a ArrangementDoc, id: &ResourceId) -> Option<&'a Group> {
-    doc.groups.iter().find(|group| {
-        group
-            .state
-            .tree
-            .as_ref()
-            .is_some_and(|tree| tree.leaves().contains(&id))
-    })
+    doc.groups.get(doc.group_of(id)?)
 }
 
 /// A `session.list_blocks` entry, or `session.describe_block`'s `block`.

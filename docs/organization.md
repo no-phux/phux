@@ -30,6 +30,10 @@ object now has the same number.
   replace carries locks over by tab id, so a client that does not know the
   flag cannot clear it. `SESSION_KILL` overrides locks; a natural exit is not
   a close.
+- `ARRANGEMENT_REPLACE` writes the whole document, so a client redoes its own
+  change on a fresh read before each write and keeps what others did since
+  its copy was read. When both changed one tab it writes nothing and says so.
+- A tab without a name is shown by its position and written back without one.
 
 The pure [core apply](../crates/phux-core/src/apply.rs) owns these invariants
 and [arrangement validation](../crates/phux-core/src/arrangement.rs) owns tree
@@ -52,7 +56,8 @@ terminal, never a subtree.
 - A member appears once per arrangement, tabs included. Losing the default
   promotes the next tab; losing the last collapses the leaf and its split.
 - A slot is one unit for split, zoom, swap and move. `name:G.P` counts slots;
-  `@N` names any tab.
+  `@N` names any tab, and `name:G` covers every tab of every slot in `G`, so
+  closing `G` closes them all.
 - The stored default is what a fresh attach and older clients show. It moves
   only on add, remove, reorder, or [`phux slot next|prev`](./reference/cli.md#phux-slot);
   attached client keys ([keys](./reference/keys.md)) change only that client.

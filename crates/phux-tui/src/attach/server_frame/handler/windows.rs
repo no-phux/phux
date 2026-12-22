@@ -182,14 +182,7 @@ fn window_containing_focus(
     workspace: &ArrangementDoc,
     focus: Option<&ResourceId>,
 ) -> Option<usize> {
-    let focus = focus?;
-    workspace.groups.iter().position(|window| {
-        window
-            .state
-            .tree
-            .as_ref()
-            .is_some_and(|tree| crate::layout::leaves(tree).contains(focus))
-    })
+    workspace.group_of(focus?)
 }
 
 /// Preserve a valid local focus while adopting `state`'s tree; otherwise the

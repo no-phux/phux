@@ -404,3 +404,66 @@ fn lua_process_changed_follows_foreground_changes_on_a_live_pane() {
     let returned = next_event(&events, "terminal.process_changed");
     assert_eq!(returned.fields["foreground"]["name"], "sh");
 }
+
+/// A block stacked behind another is placed in its window, and closing the
+/// window closes it too. It was the session's only window: the session stays.
+#[test]
+fn closing_a_window_closes_stacked_blocks() -> Result<(), Box<dyn std::error::Error>> {
+    use phux_client::layout::LayoutMutation;
+    use phux_client::layout_ops::LayoutOps;
+
+    let server = Server::start();
+    let host = server.host();
+    let created = call(&host, "session.create", json!({"label": "stack"}));
+    let session = created["session_id"].clone();
+    let window = call(
+        &host,
+        "session.new_window",
+        json!({"session_id": session, "layout": {"split": {
+            "direction": "horizontal",
+            "before": {"block": {"options": sh()}},
+            "after": {"block": {"options": sh()}},
+        }}}),
+    );
+    let blocks = block_list(&window["block_ids"]);
+    let stacked = LayoutMutation::SlotAdd {
+        pane: ids::parse_block(&blocks[1])?,
+        to: ids::parse_block(&blocks[0])?,
+    };
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let mut conn =
+                phux_client::attach::connection::Connection::connect(&server.socket).await?;
+            let state = phux_client::state::get_state_on(&mut conn).await?;
+            let (snapshot, _) = state.into_parts();
+            let named = (snapshot.sessions.iter()).find(|session| session.name == "stack");
+            let id = named.ok_or("no session")?.id;
+            LayoutOps::new(&mut conn, id, 1).mutate(stacked).await?;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        })?;
+
+    let listing = json!({ "session_id": session });
+    let listed = call(&host, "session.list_blocks", listing.clone());
+    let hidden = (listed["blocks"].as_array().into_iter().flatten())
+        .find(|block| block["block_id"] == blocks[1].as_str());
+    assert_eq!(
+        hidden.map(|block| &block["window_id"]),
+        Some(&window["window_id"]),
+        "{listed}"
+    );
+    call(
+        &host,
+        "session.close_window",
+        json!({"session_id": session, "window_id": window["window_id"]}),
+    );
+    eventually(&host, "session.list_blocks", &listing, |listed| {
+        !blocks
+            .iter()
+            .any(|id| listed.to_string().contains(&format!("{id}\"")))
+    });
+    let sessions = call(&host, "session.list", json!({}));
+    assert!(sessions.to_string().contains("\"stack\""), "{sessions}");
+    Ok(())
+}

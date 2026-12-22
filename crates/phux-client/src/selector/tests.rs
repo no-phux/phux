@@ -396,6 +396,29 @@ fn group_forms_resolve_against_the_arrangement() {
     }
 }
 
+/// `name:N` is the whole tab, the panes stacked behind a shown one too, that
+/// one first; `name:N.M` counts what shows.
+#[test]
+fn a_tab_target_reaches_stacked_panes() {
+    use crate::layout::Slot;
+    let snap = fixture();
+    let mut arrangement = ArrangementDoc::single(ResourceId::local(101));
+    arrangement.slots.push(Slot {
+        strip: ids(&[100, 101, 102]),
+        default: 1,
+        shown: 1,
+    });
+    let arrangements = Arrangements::from([(SessionId::new(1), arrangement)]);
+    let context = ResolveContext {
+        arrangements: Some(&arrangements),
+        ..ResolveContext::default()
+    };
+    let found = |raw| parse(raw).map(|selector| resolve_in(&selector, &snap, &context));
+    assert_eq!(found("work:0").ok(), Some(ids(&[101, 100, 102])));
+    assert_eq!(found("work:0.0").ok(), Some(ids(&[101])));
+    assert_eq!(found("work:0.1").ok(), Some(vec![]));
+}
+
 /// `^key` names a session's or a resource's record, through the
 /// organization records; without them it misses.
 #[test]
