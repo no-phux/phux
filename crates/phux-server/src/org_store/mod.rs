@@ -62,14 +62,7 @@ impl OrgStoreLocation {
     /// session name both used would make the next start refuse the store.
     #[must_use]
     pub fn for_socket(socket: &Path) -> Self {
-        let org = phux_config::instance::state_dir().join("org");
-        if socket == phux_config::instance::runtime_dir().join("phux.sock") {
-            return Self::Path(org.join("v1.sqlite3"));
-        }
-        Self::Path(
-            org.join("sockets")
-                .join(format!("{}.v1.sqlite3", escape_socket(socket))),
-        )
+        Self::Path(store_in(&phux_config::instance::state_dir(), socket))
     }
 
     /// Open the store this location names.
@@ -84,6 +77,16 @@ impl OrgStoreLocation {
             Self::Memory => Box::new(MemOrgStore::default()),
         })
     }
+}
+
+/// Where in the state directory `state` the server on `socket` keeps its store.
+pub(crate) fn store_in(state: &Path, socket: &Path) -> PathBuf {
+    let org = state.join("org");
+    if socket == phux_config::instance::runtime_dir().join("phux.sock") {
+        return org.join("v1.sqlite3");
+    }
+    org.join("sockets")
+        .join(format!("{}.v1.sqlite3", escape_socket(socket)))
 }
 
 /// A socket path as one file name: ASCII letters, digits, `-`, and `_`
