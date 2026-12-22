@@ -86,7 +86,7 @@ test-report *ARGS: worktree-claim && (worktree-verify "test-report")
 # `line2` compiles protocol 2 in beside 1.x, so its tests run too. It may
 # change nothing else, and no release turns it on
 # (tools/src/policy/line2.test.ts).
-TEST_FEATURES := "--features phux-server/measure,phux-protocol/line2,phux-wire-fixtures/line2"
+TEST_FEATURES := "--features phux-server/measure,phux-client/line2,phux-protocol/line2,phux-wire-fixtures/line2"
 
 
 # Compile every target `just test` and `just e2e` run into one nextest archive

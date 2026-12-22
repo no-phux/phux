@@ -18,6 +18,9 @@ default = ["engine"]
 engine = ["dep:libghostty-vt", "phux-client-runtime/engine"]
 # `phux_client::testkit`, the scripted server; enabled from dev-dependencies.
 testkit = ["phux-client-runtime/testing", "dep:phux-wire-fixtures"]
+# The unfinished 2.0 commands (`blocks`). No release turns it on
+# (tools/src/policy/line2.test.ts).
+line2 = ["phux-protocol/line2"]
 
 [dependencies]
 phux-protocol.workspace = true
@@ -81,3 +84,8 @@ futures-util = { version = "0.3", default-features = false, features = ["std", "
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 # `test-util` for paused clocks; `fs` for `command_isolation`.
 tokio = { workspace = true, features = ["test-util", "fs"] }
+
+[[test]]
+name = "blocks"
+path = "tests/blocks/main.rs"
+required-features = ["line2"]

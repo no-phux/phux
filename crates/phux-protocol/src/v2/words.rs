@@ -27,12 +27,13 @@
 use std::fmt;
 use std::str::FromStr;
 
-use schemars::JsonSchema;
-use serde::Deserialize;
-
 use super::keys::Alias;
 use super::layout::Side;
 use crate::ids::{KEY_MIN_PREFIX, KEY_TEXT_LEN};
+
+mod place;
+
+pub use place::{Place, PlaceArgs, PlaceWord};
 
 /// The words that are never a name. No session can be given one.
 pub const WORDS: [&str; 6] = ["self", "right", "left", "above", "below", "starter"];
@@ -121,6 +122,14 @@ pub enum WordsError {
     /// Not the start of a key after `^`.
     #[error("`{0}` is not the start of a key: that is `^` and 6 to 26 of a-z and 2-7")]
     Key(String),
+    /// One of the six words, not quite as it is written.
+    #[error(
+        "`{0}` is written `{1}`; if something is called that, name it by its key, as in `^3fga2c`"
+    )]
+    Nearly(String, &'static str),
+    /// Words phux answers with, and does not take.
+    #[error("`{0}` says two things: give the side, and the block it starts from as `of`")]
+    Answer(String),
     /// Nothing, too much, or something that can't be seen where a name goes.
     #[error("`{0}` has no usable name: 1 to 256 bytes, without control characters")]
     Name(String),
@@ -130,6 +139,18 @@ pub enum WordsError {
     /// Where to start was said, and nothing starts there.
     #[error("`of` goes with left, right, above or below, and `{0}` is none of them")]
     NoStart(Target),
+    /// A tool's argument for a place, not quite as it is written.
+    #[error("`{0}` is no argument: write `{1}`")]
+    Argument(String, &'static str),
+    /// A tool's argument for a place that holds something else.
+    #[error("`{0}` takes {1}")]
+    ArgumentKind(&'static str, &'static str),
+    /// `of` with no block after it.
+    #[error("`{0}` needs a block after it, such as `@7`")]
+    NoBlock(&'static str),
+    /// Two blocks to start from.
+    #[error("say once where to start, not both `{0}` and `{1}`")]
+    TwoStarts(String, String),
     /// Two places for one block.
     #[error("say one place, not both `{0}` and `{1}`")]
     TwoPlaces(PlaceWord, PlaceWord),
@@ -152,7 +173,13 @@ impl WordsError {
             Self::Empty => "no_target",
             Self::Dot | Self::Equals | Self::Counted(_) => "retired_target",
             Self::NotOneBlock(..) => "not_one_block",
-            Self::TwoPlaces(..) | Self::PlaceAlone(..) | Self::OnlyStart => "invalid_place",
+            Self::TwoPlaces(..)
+            | Self::PlaceAlone(..)
+            | Self::OnlyStart
+            | Self::TwoStarts(..)
+            | Self::NoBlock(_)
+            | Self::Argument(..)
+            | Self::ArgumentKind(..) => "invalid_place",
             _ => "invalid_target",
         }
     }
@@ -173,19 +200,17 @@ impl FromStr for Target {
         if let Some(side) = side(said) {
             return Ok(Self::Beside(side));
         }
+        not_a_name(said)?;
         // The last mark after a slash: a host may be called anything.
-        let slash = said
-            .rmatch_indices('/')
-            .find(|(at, _)| said[at + 1..].starts_with(['@', '^', '%']));
-        let (host, rest) = match slash {
-            Some((at, _)) => (Some(Host(checked(&said[..at], said)?)), &said[at + 1..]),
+        let (host, rest) = match host_ends(said) {
+            Some(at) => (Some(Host(checked(&said[..at], said)?)), &said[at + 1..]),
             None => (None, said),
         };
         if let Some(target) = marked(rest, host, said)? {
             return Ok(target);
         }
         if said.contains("/#") {
-            return Err(WordsError::TagElsewhere(said.to_owned()));
+            return Err(WordsError::TagElsewhere(shown(said)));
         }
         let Some((session, tab)) = said.split_once(':') else {
             return Ok(Self::Named(name(said, said)?));
@@ -193,10 +218,61 @@ impl FromStr for Target {
         // `work:1` and `work:1.0`.
         let counts = |c: char| c.is_ascii_digit() || c == '.';
         if tab.starts_with(|c: char| c.is_ascii_digit()) && tab.chars().all(counts) {
-            return Err(WordsError::Counted(said.to_owned()));
+            return Err(WordsError::Counted(shown(said)));
         }
         Ok(Self::Tab(name(session, said)?, name(tab, said)?))
     }
+}
+
+/// Whether text is made of what keys are made of.
+fn is_key(text: &str) -> bool {
+    let mut bytes = text.bytes();
+    bytes.all(|b| b.is_ascii_alphabetic() || (b'2'..=b'7').contains(&b))
+}
+
+/// Where the name of a host ends: at the last slash before a mark.
+fn host_ends(said: &str) -> Option<usize> {
+    let mut slashes = said.rmatch_indices('/');
+    let marked = |at: usize| said[at + 1..].starts_with(['@', '^', '%']);
+    slashes.find(|(at, _)| marked(*at)).map(|(at, _)| at)
+}
+
+/// Refuse what is so close to one of the six words, or to an answer of ours,
+/// that it can't be meant as a name.
+fn not_a_name(said: &str) -> Result<(), WordsError> {
+    let mut parts = said.split_whitespace();
+    let first = parts.next().unwrap_or_default();
+    let word = WORDS.iter().find(|word| word.eq_ignore_ascii_case(first));
+    let Some(word) = word else {
+        return Ok(());
+    };
+    let more = parts.next();
+    if more.is_none() {
+        return Err(WordsError::Nearly(shown(said), word));
+    }
+    // `right of self`, `above @7`.
+    let to = parts.next().filter(|_| more == Some("of")).or(more);
+    let block = to.is_some_and(|to| is_plainly_a_block(to) || to.eq_ignore_ascii_case("of"));
+    if side(word).is_some() && block {
+        return Err(WordsError::Answer(shown(said)));
+    }
+    Ok(())
+}
+
+/// Whether a word can only name a block: one of the six, or one with a mark.
+fn is_plainly_a_block(word: &str) -> bool {
+    let marked = word.starts_with(['@', '^', '%', '#']) || host_ends(word).is_some();
+    marked || WORDS.contains(&word)
+}
+
+/// What was said, short and without anything that could move a cursor.
+fn shown(said: &str) -> String {
+    const MOST: usize = 60;
+    let mut short: String = said.chars().take(MOST).collect();
+    if short.len() < said.len() {
+        short.push('…');
+    }
+    short.replace(char::is_control, " ")
 }
 
 /// What a mark and the text after it name, or `None` without a mark.
@@ -208,14 +284,13 @@ fn marked(text: &str, host: Option<Host>, said: &str) -> Result<Option<Target>, 
         Some('@') => {
             let digits = !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit());
             let number = rest.parse().ok().filter(|_| digits);
-            let number = number.ok_or_else(|| WordsError::Number(said.to_owned()))?;
+            let number = number.ok_or_else(|| WordsError::Number(shown(said)))?;
             Target::Number(host, Alias(number))
         }
         Some('^') => {
             let long = (KEY_MIN_PREFIX..=KEY_TEXT_LEN).contains(&rest.len());
-            let digit = |b: u8| b.is_ascii_alphabetic() || (b'2'..=b'7').contains(&b);
-            if !long || !rest.bytes().all(digit) {
-                return Err(WordsError::Key(said.to_owned()));
+            if !long || !is_key(rest) {
+                return Err(WordsError::Key(shown(said)));
             }
             Target::Key(host, KeyStart(rest.to_ascii_lowercase().into()))
         }
@@ -234,7 +309,7 @@ fn checked(text: &str, said: &str) -> Result<Box<str>, WordsError> {
     if visible && text.len() <= MAX_NAME_BYTES {
         return Ok(text.into());
     }
-    Err(WordsError::Name(said.replace(char::is_control, " ")))
+    Err(WordsError::Name(shown(said)))
 }
 
 fn side(word: &str) -> Option<Side> {
@@ -254,6 +329,30 @@ const SIDES: [(&str, Side); 4] = [
 fn side_word(side: Side) -> &'static str {
     let found = SIDES.iter().find(|(_, other)| *other == side);
     found.map_or("beside", |(name, _)| name)
+}
+
+impl Target {
+    /// What to say as well when nothing is called this: it may have been
+    /// meant in a way 2.0 does not take.
+    #[must_use]
+    pub fn hint(&self) -> Option<&'static str> {
+        let counts = |tab: &str| {
+            let end = tab.rsplit_once('.').map(|(_, end)| end);
+            end.is_some_and(|end| !end.is_empty() && end.bytes().all(|b| b.is_ascii_digit()))
+        };
+        match self {
+            Self::Named(name) if name.as_str() == "parent" => {
+                Some("the block that opened you is `starter`")
+            }
+            Self::Named(name) if name.as_str().len() == KEY_TEXT_LEN && is_key(name.as_str()) => {
+                Some("a key is written with `^` before it")
+            }
+            Self::Tab(_, tab) if counts(tab.as_str()) => {
+                Some("blocks in a tab are not counted any more: use the block's name or number")
+            }
+            _ => None,
+        }
+    }
 }
 
 impl fmt::Display for Target {
@@ -327,12 +426,15 @@ impl Phrase {
     ///
     /// [`WordsError::NotOneBlock`] for a tag or a tab.
     pub fn one_block(self) -> Result<Self, WordsError> {
-        let what = match &self.target {
-            Target::Tag(_) => "every block with a tag",
-            Target::Tab(..) => "a tab",
-            _ => return Ok(self),
-        };
-        Err(WordsError::NotOneBlock(self.target, what))
+        for target in std::iter::once(&self.target).chain(&self.of) {
+            let what = match target {
+                Target::Tag(_) => "every block with a tag",
+                Target::Tab(..) => "a tab",
+                _ => continue,
+            };
+            return Err(WordsError::NotOneBlock(target.clone(), what));
+        }
+        Ok(self)
     }
 }
 
@@ -347,164 +449,5 @@ impl fmt::Display for Phrase {
         write!(f, "{}", self.target)?;
         let of = self.of.as_ref();
         of.map_or(Ok(()), |of| write!(f, " of {of}"))
-    }
-}
-
-/// Where to put a block.
-///
-/// [`fmt::Display`] is what an answer says about it: `right of self`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum Place {
-    /// On a side of a block's spot.
-    Beside(Side, Phrase),
-    /// Behind a block, in its spot.
-    Stack(Phrase),
-    /// In a tab of its own.
-    NewTab,
-    /// In no tab.
-    Detached,
-}
-
-/// One word for a place, before the block it goes with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum PlaceWord {
-    /// `--right`, `right_of` and the other sides.
-    Side(Side),
-    /// `--stack`, `stack_with`.
-    Stack,
-    /// `--tab`, `new_tab`.
-    Tab,
-    /// `--detached`, `detached`.
-    Detached,
-}
-
-impl fmt::Display for PlaceWord {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Side(side) => side_word(*side),
-            Self::Stack => "stack",
-            Self::Tab => "tab",
-            Self::Detached => "detached",
-        })
-    }
-}
-
-impl Place {
-    /// Read the places that were said, each with the block given to it, and
-    /// where that starts. `None` when none was.
-    ///
-    /// Without a block, a side or a stack is the asker's own, or that of
-    /// `of`.
-    ///
-    /// # Errors
-    ///
-    /// [`WordsError`] for more than one place, or for words that name no
-    /// single block.
-    pub fn read<'a>(
-        said: impl IntoIterator<Item = (PlaceWord, Option<&'a str>)>,
-        of: Option<&str>,
-    ) -> Result<Option<Self>, WordsError> {
-        let mut said = said.into_iter();
-        let Some((word, block)) = said.next() else {
-            return of.map_or(Ok(None), |_| Err(WordsError::OnlyStart));
-        };
-        if let Some((other, _)) = said.next() {
-            return Err(WordsError::TwoPlaces(word, other));
-        }
-        let near = || match (block, of) {
-            (None, None) => Ok(Target::Asker.into()),
-            (None, Some(of)) => Phrase::read(of, None)?.one_block(),
-            (Some(block), of) => Phrase::read(block, of)?.one_block(),
-        };
-        Ok(Some(match word {
-            PlaceWord::Side(side) => Self::Beside(side, near()?),
-            PlaceWord::Stack => Self::Stack(near()?),
-            PlaceWord::Tab | PlaceWord::Detached => {
-                if let Some(given) = block.or(of) {
-                    return Err(WordsError::PlaceAlone(word, given.to_owned()));
-                }
-                if word == PlaceWord::Tab {
-                    Self::NewTab
-                } else {
-                    Self::Detached
-                }
-            }
-        }))
-    }
-
-    /// The block it is about, if it is about one.
-    #[must_use]
-    pub const fn near(&self) -> Option<&Phrase> {
-        match self {
-            Self::Beside(_, near) | Self::Stack(near) => Some(near),
-            Self::NewTab | Self::Detached => None,
-        }
-    }
-}
-
-impl fmt::Display for Place {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Beside(side @ (Side::Left | Side::Right), near) => {
-                write!(f, "{} of {near}", side_word(*side))
-            }
-            Self::Beside(side, near) => write!(f, "{} {near}", side_word(*side)),
-            Self::Stack(near) => write!(f, "in a stack with {near}"),
-            Self::NewTab => f.write_str("in a new tab"),
-            Self::Detached => f.write_str("in no tab"),
-        }
-    }
-}
-
-/// A place as a tool's arguments say it: `{"right_of": "self"}`.
-///
-/// A tool puts these beside its own arguments.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, JsonSchema)]
-#[serde(default, deny_unknown_fields)]
-pub struct PlaceArgs {
-    /// Put it right of this block. `self` is the block you run in.
-    pub right_of: Option<String>,
-    /// Put it left of this block.
-    pub left_of: Option<String>,
-    /// Put it above this block.
-    pub above: Option<String>,
-    /// Put it below this block.
-    pub below: Option<String>,
-    /// Put it behind this block, in the same spot.
-    pub stack_with: Option<String>,
-    /// Put it in a tab of its own.
-    pub new_tab: bool,
-    /// Put it in no tab.
-    pub detached: bool,
-    /// When the block above is itself a side, such as `right`: the block that
-    /// side starts from. Left out, it starts from `self`.
-    pub of: Option<String>,
-}
-
-impl PlaceArgs {
-    /// Read them.
-    ///
-    /// # Errors
-    ///
-    /// As [`Place::read`].
-    pub fn read(&self) -> Result<Option<Place>, WordsError> {
-        let near = [
-            (PlaceWord::Side(Side::Right), &self.right_of),
-            (PlaceWord::Side(Side::Left), &self.left_of),
-            (PlaceWord::Side(Side::Above), &self.above),
-            (PlaceWord::Side(Side::Below), &self.below),
-            (PlaceWord::Stack, &self.stack_with),
-        ];
-        let near = near.into_iter();
-        let near = near.filter_map(|(word, block)| Some((word, Some(block.as_deref()?))));
-        let alone = [
-            (PlaceWord::Tab, self.new_tab),
-            (PlaceWord::Detached, self.detached),
-        ];
-        let alone = alone.into_iter().filter(|(_, said)| *said);
-        Place::read(
-            near.chain(alone.map(|(word, _)| (word, None))),
-            self.of.as_deref(),
-        )
     }
 }
