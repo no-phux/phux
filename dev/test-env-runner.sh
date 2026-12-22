@@ -29,6 +29,7 @@ keep_phux_var() {
     case "$1" in
         PHUX_AUTO_SPAWN_EXIT_AFTER_IDLE | PHUX_NO_UPDATE_CHECK) return 0 ;;
         PHUX_TEST_* | PHUX_CAPTURE_* | PHUX_UPDATE_* | PHUX_PERF_* | PHUX_E2E_*) return 0 ;;
+        PHUX_BLESS_FROZEN) return 0 ;;
         PHUX_DECODE_FUZZ_* | PHUX_GLASS_PREVIEW_* | PHUX_PIXELS_DUMP) return 0 ;;
         PHUX_GALLERY_OWNER | PHUX_LIVE_PATH_TABLE_ONLY | PHUX_TRACE_DIR | PHUX_WSL_DISTRO) return 0 ;;
         PHUX_DESKTOP_DEV_SOCKET) return 1 ;;

@@ -33,6 +33,9 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+#[cfg(feature = "sqlite")]
+pub mod sqlite;
+
 /// Names the format whose next fixture a test run should write.
 pub const BLESS_ENV: &str = "PHUX_BLESS_FROZEN";
 
