@@ -16,7 +16,7 @@ use phux_protocol::wire::frame::{FrameKind, HistoryTombstoneReason};
 use super::dispatch::{FrameFlow, direction_invalid};
 use super::frames::frame_resource;
 use crate::runtime::apps::ConnectionLane;
-use crate::runtime::apps::{FrameAdmission, app_for};
+use crate::runtime::apps::app_for;
 use crate::runtime::connections::hello::NegotiatedConnection;
 use crate::runtime::connections::plumbing::ClientPlumbing;
 use crate::state::{ClientId, SharedState};
@@ -41,20 +41,21 @@ pub(super) async fn serve(ctx: ResourceFrame<'_>, frame: FrameKind) -> FrameFlow
     let Some(wire) = frame_resource(&frame) else {
         return direction_invalid(ctx.client_id, &frame);
     };
-    let resolved = ctx.state.with(|s| s.resolve_resource(wire).into_owned());
+    // One lock from the lookup to the verdict: nothing in between awaits.
+    let resolved = ctx.state.with_mut(|s| {
+        let resolved = s.resolve_resource(wire).into_owned();
+        if input::admit(s, ctx.client_id, &resolved, &frame) {
+            Some(resolved)
+        } else {
+            None
+        }
+    });
+    let Some(resolved) = resolved else {
+        return FrameFlow::Continue(());
+    };
     match resolved {
         ResolvedOwned::Local(local) => {
             let app = app_for(local.handle.kind);
-            let admission = app.frame_admission(&frame);
-            // Using a view changes its active-size vote even when a lease,
-            // retained exit, or guardian blocks delivery. Authorization has
-            // already run; activity must precede these delivery checks.
-            if matches!(admission, FrameAdmission::AttachedInput) {
-                note_activity(&ctx, &frame);
-            }
-            if !input::admit(&ctx, admission, local.id) {
-                return FrameFlow::Continue(());
-            }
             if let Some((code, message)) = app.frame_error(&frame) {
                 if local.handle.kind == phux_core::ResourceKind::AgentSession {
                     let _ = ctx
@@ -81,25 +82,7 @@ pub(super) async fn serve(ctx: ResourceFrame<'_>, frame: FrameKind) -> FrameFlow
             }
             FrameFlow::Continue(())
         }
-        ResolvedOwned::Unknown => {
-            note_activity(&ctx, &frame);
-            unavailable(&ctx, frame).await
-        }
-    }
-}
-
-/// Structured input changes the active view independently of delivery
-/// admission. Remote and unknown ids retain the same activity accounting.
-fn note_activity(ctx: &ResourceFrame<'_>, frame: &FrameKind) {
-    use phux_protocol::input::{focus::FocusEvent, mouse::MouseAction};
-    let used = match frame {
-        FrameKind::InputKey { .. } | FrameKind::InputPaste { .. } => true,
-        FrameKind::InputFocus { event, .. } => matches!(event, FocusEvent::Gained),
-        FrameKind::InputMouse { event, .. } => matches!(event.action, MouseAction::Press),
-        _ => false,
-    };
-    if used {
-        crate::runtime::commands::terminal::handle_client_activity(ctx.state, ctx.client_id);
+        ResolvedOwned::Unknown => unavailable(&ctx, frame).await,
     }
 }
 

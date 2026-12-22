@@ -18,7 +18,8 @@ pub(super) fn forward(
     };
     let input = structured_input(&frame);
     if input {
-        super::note_activity(ctx, &frame);
+        ctx.state
+            .with_mut(|s| super::input::note_activity(s, ctx.client_id, &frame));
     }
     if !rewrite(&mut frame, route.local_wire_id()) {
         return Some(frame);
