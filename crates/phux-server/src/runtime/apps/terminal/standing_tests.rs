@@ -255,3 +255,115 @@ async fn a_recognized_pane_closes_when_its_entry_goes() {
     })
     .await;
 }
+
+/// Whether the session `name` soon runs exactly one pane, other than `old`.
+async fn replaced(state: &SharedState, name: &str, old: &[phux_core::ids::ResourceId]) -> bool {
+    for _ in 0..100 {
+        let now = panes(state, name);
+        if now.len() == 1 && now != old {
+            return true;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    false
+}
+
+/// The pane this supervisor runs for `name`.
+fn own_pane(running: &BTreeMap<String, Unit>, name: &str) -> Option<ResourceKey> {
+    running.get(name)?.own.map(|own| own.pane)
+}
+
+/// An entry edited before a hot upgrade still names the session of the server
+/// before it: the pane it carried is replaced, once.
+#[tokio::test(flavor = "current_thread")]
+async fn an_entry_edited_before_an_upgrade_runs_its_new_command() {
+    crate::runtime::test_support::local(async move {
+        let name = "producer-feed";
+        let state = engine_state();
+        let token = CancellationToken::new();
+        tick_now(&state, sleeper("feed"), &mut BTreeMap::new(), &token);
+        let old = panes(&state, name);
+        let edited = ["/bin/sh", "-c", "exec sleep 31"].map(str::to_owned);
+        let wanted = BTreeMap::from([(name.to_owned(), edited.to_vec())]);
+        let mut next = BTreeMap::new();
+        tick_now(&state, wanted.clone(), &mut next, &token);
+        assert!(live(&state, &next, name), "the new command runs");
+        assert!(replaced(&state, name, &old).await, "in place of the old");
+        let now = own_pane(&next, name);
+        tick_now(&state, wanted, &mut next, &token);
+        assert_eq!(own_pane(&next, name), now, "and is left running");
+        token.cancel();
+    })
+    .await;
+}
+
+/// `phux attach` made this throwaway session, on a server that recorded such
+/// panes as its own. It runs a plain shell, so it is a person's.
+#[tokio::test(flavor = "current_thread")]
+async fn a_shell_in_a_session_an_older_server_made_is_a_persons() {
+    crate::runtime::test_support::local(async move {
+        let name = "producer-feed";
+        let state = engine_state();
+        let token = CancellationToken::new();
+        let shell = crate::runtime::apps::terminal::launch::named_session_command(
+            &state,
+            name,
+            None,
+            None,
+            BTreeMap::new(),
+        );
+        let origin = SeedOrigin {
+            lifetime: phux_core::SessionLifetime::Ephemeral,
+            ..SeedOrigin::default()
+        };
+        let limits = phux_config::ScrollbackLimits::default();
+        let made = seed_session(&state, name, Some(shell), limits, &token, None, origin);
+        assert!(made.is_ok());
+        let theirs = panes(&state, name);
+        let mut running = BTreeMap::new();
+        tick_now(&state, sleeper("feed"), &mut running, &token);
+        assert_eq!(own_pane(&running, name), None);
+        assert_eq!(panes(&state, name), theirs);
+        token.cancel();
+    })
+    .await;
+}
+
+/// A release that builds an entry's `phux` arguments differently restarts it.
+/// A macOS mirror's pane runs none of them, so there is nothing to restart.
+#[tokio::test(flavor = "current_thread")]
+async fn a_changed_argument_builder_restarts_the_mirror() {
+    use std::os::unix::fs::PermissionsExt as _;
+    crate::runtime::test_support::local(async move {
+        let dir = tempfile::tempdir().ok();
+        let fake = dir.as_ref().map(|dir| dir.path().join("phux"));
+        let made = fake.as_ref().is_some_and(|fake| {
+            std::fs::write(fake, "#!/bin/sh\nexec sleep 30\n").is_ok()
+                && std::fs::set_permissions(fake, std::fs::Permissions::from_mode(0o755)).is_ok()
+        });
+        assert!(made);
+        let state = engine_state();
+        state.with_mut(|s| s.config_mut().native_host_executable = fake);
+        let token = CancellationToken::new();
+        for name in ["mirror-display", "producer-tree"] {
+            let wanted = |args: &[&str]| {
+                let args = args.iter().map(|arg| (*arg).to_owned()).collect();
+                BTreeMap::from([(name.to_owned(), args)])
+            };
+            let old = wanted(&["phux", "agent", "surface", "mirror", "display"]);
+            tick_now(&state, old, &mut BTreeMap::new(), &token);
+            let before = panes(&state, name);
+            let new = wanted(&["phux", "agent", "surface", "mirror", "--", "display"]);
+            let mut next = BTreeMap::new();
+            tick_now(&state, new, &mut next, &token);
+            assert!(live(&state, &next, name));
+            if cfg!(target_os = "macos") && name == "mirror-display" {
+                assert_eq!(panes(&state, name), before);
+            } else {
+                assert!(replaced(&state, name, &before).await);
+            }
+        }
+        token.cancel();
+    })
+    .await;
+}

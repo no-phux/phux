@@ -25,13 +25,12 @@ use tracing::{info, warn};
 use crate::runtime::commands::terminal::seed::{
     SpawnOwnership, seed_session, spawn_pane_with_pty_and_colors,
 };
+use crate::runtime::commands::terminal::spawn::launch_of;
 use crate::runtime::commands::{SeedOrigin, SpawnAttribution};
 use crate::runtime::standing::{MirrorSource, Slot, StandingEntries, TICK};
 use crate::state::{ServerState, SharedState};
 
-/// What a macOS mirror session's pane runs while Rune mirrors into it. A
-/// server recognizes the panes of the one before it by their command
-/// ([`adopt`]), so changing this text orphans them on upgrade.
+/// What a macOS mirror session's pane runs while Rune mirrors into it.
 const MACOS_HOLDER: &str = "echo 'The phux app keeps this mirror: macOS gives Screen Recording to the app that captures. Keep it open.'; exec tail -f /dev/null";
 
 /// One entry: its restart bookkeeping and the pane that runs it.
@@ -190,12 +189,15 @@ fn tick(
     });
     for (name, args) in wanted {
         let unit = running.entry(name.clone()).or_default();
+        let mut edited = false;
         if unit.own.is_none_or(|own| !named(state, own, &name)) {
-            unit.own = adopt(state, &name, &args);
+            let found = adopt(state, &name, &args);
+            edited = found.is_some_and(|(_, current)| !current);
+            unit.own = found.map(|(own, _)| own);
         }
         let mut alive = unit.own.filter(|own| state.with(|s| is_live(s, *own)));
         if let Some(own) = alive
-            && (unit.slot.changed(&args) || outdated.contains(&name))
+            && (edited || unit.slot.changed(&args) || outdated.contains(&name))
         {
             if outdated.contains(&name) {
                 info!(session = %name, "standing session runs a replaced phux binary; restarting it");
@@ -227,27 +229,44 @@ fn named(state: &SharedState, own: Own, name: &str) -> bool {
 }
 
 /// The pane an earlier supervisor started for this entry, found after a hot
-/// upgrade or a cold start: the server created it, in the session `name`, and
-/// it runs the entry's command. A person's session never matches, because
-/// they created its panes, or because it runs something else.
-fn adopt(state: &SharedState, name: &str, args: &[String]) -> Option<Own> {
-    let command = command(state, name, args.to_vec()).ok()?;
-    let ours = args.first().is_some_and(|word| word == "phux");
+/// upgrade or a cold start, and whether it runs what the entry now says. It is
+/// ours when the server itself created it in the throwaway session `name`,
+/// whatever it runs: the entry may have been edited since. A person's session
+/// never matches, because they created its pane.
+fn adopt(state: &SharedState, name: &str, args: &[String]) -> Option<(Own, bool)> {
+    // Without the server's binary nothing better could be started.
+    let wanted = command(state, name, args.to_vec()).ok();
+    let phux = args.first().is_some_and(|word| word == "phux");
+    // Servers before this one also recorded the shell `phux attach` starts in
+    // a new session as their own.
+    let shell = crate::runtime::apps::terminal::launch::named_session_command(
+        state,
+        name,
+        None,
+        None,
+        BTreeMap::new(),
+    );
+    let shell = launch_of(Some(&shell)).argv;
     state.with(|s| {
         let org = s.org();
         let session = org.session_by_name(name)?;
-        let found = session.members.iter().filter_map(|key| org.resource(key));
-        found
-            .filter(|pane| {
-                pane.provenance.created_by.principal == PrincipalId::System
-                    && matches!(&pane.launch, Some(LaunchSpec::Terminal(launch))
-                        if same_command(&launch.argv, &command, ours))
+        let ephemeral = session.lifetime == phux_core::SessionLifetime::Ephemeral;
+        let panes = session.members.iter().filter_map(|key| org.resource(key));
+        panes
+            .filter(|pane| pane.provenance.created_by.principal == PrincipalId::System)
+            .filter_map(|pane| {
+                let Some(LaunchSpec::Terminal(launch)) = &pane.launch else {
+                    return None;
+                };
+                let current =
+                    (wanted.as_ref()).is_none_or(|wanted| same_command(&launch.argv, wanted, phux));
+                let own = Own {
+                    session: session.key,
+                    pane: pane.key,
+                };
+                (current || (ephemeral && launch.argv != shell)).then_some((own, current))
             })
-            .map(|pane| Own {
-                session: session.key,
-                pane: pane.key,
-            })
-            .max_by_key(|own| is_live(s, *own))
+            .max_by_key(|(own, _)| is_live(s, *own))
     })
 }
 
