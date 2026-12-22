@@ -253,9 +253,52 @@ impl Updater {
                 .is_some_and(Release::newer_than_installed)
     }
 
+    /// The server has an update this app may start.
     pub fn phux_due(&self) -> bool {
+        self.phux_ready() && !self.locks_out(&self.next_app())
+    }
+
+    fn phux_ready(&self) -> bool {
         self.managed().is_some()
             && (self.pending_handoff || self.cli.as_ref().is_some_and(|c| c.available && c.mutable))
+    }
+
+    /// What the app speaks once the update it has, or is offered, is in.
+    fn next_app(&self) -> String {
+        let release = self.release.as_ref();
+        release
+            .filter(|_| self.staged.is_some() || self.app_due())
+            .map_or_else(updates::own_protocol, |release| release.protocol.clone())
+    }
+
+    /// Whether the server update leads where an app of protocol `app` can't
+    /// follow. A phux that doesn't say where it leads stays in its major.
+    fn locks_out(&self, app: &str) -> bool {
+        let leads = self.cli.as_ref().and_then(|cli| {
+            // Installed already: the hand-over goes to what is on disk.
+            let on_disk = cli
+                .protocol_current
+                .as_ref()
+                .filter(|_| self.pending_handoff);
+            on_disk.or(cli.protocol_target.as_ref())
+        });
+        leads.is_some_and(|leads| !updates::same_protocol_line(leads, app))
+    }
+
+    /// Why the server's update is held back, when it is: this app could not
+    /// open what it leads to.
+    pub fn server_waits(&self) -> Option<String> {
+        let held = self.phux_ready() && self.locks_out(&self.next_app());
+        held.then(|| self.waits_text())
+    }
+
+    fn waits_text(&self) -> String {
+        let cli = self.cli.as_ref();
+        let target = cli.map_or_else(String::new, |cli| format!(" {}", cli.target_label));
+        format!(
+            "phux{target} needs a newer app than this one. The server waits until this app can \
+             be updated too, and everything in it keeps running."
+        )
     }
 
     pub fn action(&self) -> Option<Action> {
@@ -317,6 +360,11 @@ impl Updater {
         let due = self.cli.as_ref().is_some_and(|c| c.available && c.mutable);
         self.asked = true;
         self.dismissed = None;
+        // This happens now, so what counts is the app that is running.
+        if (due || self.pending_handoff) && self.locks_out(&updates::own_protocol()) {
+            self.message = Some(self.waits_text());
+            return;
+        }
         self.hand_off(self.target.clone(), due && !self.pending_handoff, false);
     }
 

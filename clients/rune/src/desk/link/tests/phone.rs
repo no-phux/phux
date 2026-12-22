@@ -348,7 +348,7 @@ fn a_stuck_phone_header_says_offline_not_reconnecting() {
                 );
             };
             check(failed(QUIC_REFUSED), "No longer paired");
-            check(incompatible, "Update Phux");
+            check(incompatible, "Update this app");
             check(closed, "Disconnected");
         },
     );
@@ -377,6 +377,34 @@ fn a_stopped_server_dims_the_terminal_and_says_so_over_it() {
             unshown.connection.shown = None;
             let tree = drawn(unshown, PHONE).accessibility_json().to_string();
             assert!(tree.contains("phux on mini stopped"), "{tree}");
+        },
+    );
+}
+
+/// A phone that is behind its computer says to update itself, in the words a
+/// 2.0 server's refusal leads to.
+#[test]
+fn a_newer_server_tells_the_phone_which_side_to_update() {
+    crate::test_support::isolated_preferences(
+        "desk::link::tests::phone::a_newer_server_tells_the_phone_which_side_to_update",
+        || {
+            for (requires, title) in [
+                ("2.x; update phux there", "Everything on mini keeps running"),
+                ("0.9.x; update the phux server", "Update phux on"),
+            ] {
+                let mut desk = failed("");
+                desk.connection.status = Status::Failed;
+                desk.failed_with(&format!(
+                    "server error VersionIncompatible: incompatible protocol: client offered \
+                     1.4.0, server requires {requires}"
+                ));
+                let tree = drawn(desk, PHONE).accessibility_json().to_string();
+                assert!(tree.contains(title), "{title}: {tree}");
+                // The server's own sentence is for the server's side.
+                for word in ["kill", "stop the server", "update phux there", "`"] {
+                    assert!(!tree.contains(word), "{word}: {tree}");
+                }
+            }
         },
     );
 }
