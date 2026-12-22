@@ -4,12 +4,12 @@ use std::collections::BTreeMap;
 
 use phux_core::block::{
     ActsFor, Attribution, BlockKey, CreatorGeneration, CreatorName, Evidence, ExternalId, Extra,
-    Facts, Party, PendingStop, RunId, RunState,
+    Facts, Party, PendingStop, Reach, RunId, RunState,
 };
 use phux_core::{OperationId, Stamp};
 use phux_resource::creator::{
-    Announce, Announced, Answered, Gone, GoneWhy, MAX_BLOCKS, Refused, Role, RunAt, Stop, Tag,
-    ToCreator, Withdrawn, vouched,
+    Announce, Announced, Answered, Clear, Gone, GoneWhy, MAX_BLOCKS, Refused, Role, RunAt, Status,
+    Stop, Tag, ToCreator, Withdrawn, vouched,
 };
 
 use super::live::{Live, is_said_to_be_a_person};
@@ -77,7 +77,7 @@ impl State {
         name: &CreatorName,
     ) -> Result<Announced, Refused> {
         self.has_room(name)?;
-        let acts_for = acts_for(announce.acts_for, name)?;
+        let acts_for = acts_for(announce.acts_for.unwrap_or_default(), name)?;
         let started_by = match announce.started_by {
             Some(claim) => vouched(claim, name)?,
             None => Attribution {
@@ -101,15 +101,16 @@ impl State {
             runs_in: announce.runs_in,
             started_by,
             acts_for,
-            reach: announce.reach,
+            reach: announce.reach.unwrap_or(Reach::OwnerOnly),
             external: Some(announce.external),
             generation,
             state: RunState::Running,
         })?;
+        self.begins(key, run, generation);
         self.live.insert(
             key,
             Live {
-                status: announce.status,
+                status: announce.status.unwrap_or_default(),
                 ..Live::default()
             },
         );
@@ -128,7 +129,8 @@ impl State {
         Err(Refused::new(format!("it has {MAX_BLOCKS} blocks already")))
     }
 
-    /// Only its name, state, reach and whose work it does may change.
+    /// Only its name, status, reach and whose work it does may change. What
+    /// is left out stays, and what is to go is named.
     fn announced_again(
         &mut self,
         id: u32,
@@ -138,25 +140,40 @@ impl State {
         name: &CreatorName,
     ) -> Result<Announced, Refused> {
         let block = self.records.here(key);
-        if let Some((owner, at)) = self.owner(key)
-            && owner != id
-        {
-            self.told_held(id, key);
-            let generation = at.generation;
+        if let Some(generation) = self.kept_from(id, key) {
             return Ok(Announced::HeldElsewhere { block, generation });
         }
-        let acts_for = acts_for(announce.acts_for, name)?;
+        let acts_for = announce.acts_for.map(|role| acts_for(role, name));
+        let acts_for = acts_for.transpose()?;
+        let clear = announce.clear;
         self.records.change(key, |block| {
             if !block.chosen.name {
-                block.name = announce.name;
+                if clear.contains(&Clear::Name) {
+                    block.name = None;
+                }
+                block.name = announce.name.or_else(|| block.name.take());
             }
             if !block.chosen.reach {
-                block.reach = announce.reach;
+                if clear.contains(&Clear::Reach) {
+                    block.reach = Reach::OwnerOnly;
+                }
+                block.reach = announce.reach.unwrap_or(block.reach);
             }
-            block.acts_for = acts_for.into();
+            if clear.contains(&Clear::ActsFor) {
+                block.acts_for = ActsFor::Unknown.into();
+            }
+            if let Some(acts_for) = acts_for {
+                block.acts_for = acts_for.into();
+            }
         })?;
         self.take_back(key, generation)?;
-        self.live.entry(key).or_default().status = announce.status;
+        let live = self.live.entry(key).or_default();
+        if clear.contains(&Clear::Status) {
+            live.status = Status::default();
+        }
+        if let Some(status) = announce.status {
+            live.status = status;
+        }
         let run = self.records.run(key).map_or(RunId::ZERO, |run| run.id);
         let logs = self.logs(key);
         Ok(Announced::Known { block, run, logs })
@@ -207,7 +224,18 @@ impl State {
             self.live.remove(&block);
             self.starts.remove(&(block, run));
         }
+        if *why == Withdrawn::NotShared {
+            self.forget(block);
+        }
         self.take_out(block, false, None);
+    }
+
+    /// Everything a creator ever said about a block goes, what it asked to be
+    /// kept included. Its row is taken out separately.
+    pub(super) fn forget(&mut self, block: BlockKey) {
+        self.live.remove(&block);
+        self.kept.remove(&block);
+        self.starts.retain(|(key, _), _| *key != block);
     }
 
     /// By the creator's own id, whoever held it last and whatever became of
@@ -225,7 +253,7 @@ impl State {
         let Some(block) = row.map(|row| row.block) else {
             return Ok(());
         };
-        if self.owner(block).is_some_and(|(owner, _)| owner != id) {
+        if self.kept_from(id, block).is_some() {
             return Err(Refused::new("another registration holds it"));
         }
         let stops = self.records.model().stops();
@@ -238,6 +266,8 @@ impl State {
         }
         if self.records.model().block(block).is_some() {
             self.withdraw(block, why);
+        } else if *why == Withdrawn::NotShared {
+            self.forget(block);
         }
         Ok(())
     }

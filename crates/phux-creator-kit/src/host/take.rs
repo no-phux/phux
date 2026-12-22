@@ -140,7 +140,11 @@ impl State {
                 self.answered(id, wait, FromCreator::BlockFailed { at, failed })
             }
             FromCreator::BlockWithdraw { at, why } => {
-                if !self.settle_stop(id, at) {
+                if self.settle_stop(id, at) {
+                    if why == Withdrawn::NotShared {
+                        self.forget(at.block);
+                    }
+                } else {
                     self.about(id, at)?;
                     self.withdraw(at.block, &why);
                 }

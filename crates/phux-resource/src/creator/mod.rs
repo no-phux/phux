@@ -18,6 +18,8 @@
 //!   back what it still holds.
 //! - Who asks is filled in by core and never by a client.
 //!
+//! An author of a program of its own starts at `docs/creators.md`.
+//!
 //! # What core relies on
 //!
 //! - One start per run, one end per run, and nothing after the end.
@@ -32,13 +34,16 @@
 //!
 //! 1. **No run is orphaned.** A successor that gives the proof is offered
 //!    every run of all the registrations it follows from, however many of
-//!    them took nothing back. It takes over at once from a connection the
+//!    them took nothing back. It gets them too, also from a registration
+//!    outside its line that took one while it was away: that one is told
+//!    `held_elsewhere`. It takes over at once from a connection the
 //!    server still believes in, which gets `creator_replaced`. What that one
 //!    said before is taken first.
 //! 2. **No proof is guessed or lost.** A proof is random, and only its hash is
 //!    stored. The newest of every line is kept for good, and all of them while
 //!    a run or a stop depends on one. An unknown one is refused with
-//!    [`RefusedCode::Proof`].
+//!    [`RefusedCode::Proof`]. No start is sent before `list_done`, so that a
+//!    creator has saved its proof before anything depends on it.
 //! 3. **Every resume is answered**, and every announcement. Whoever was told
 //!    that another holds a run is told when that one is gone.
 //! 4. **No run goes on without a block.** When a block leaves with a run that
@@ -54,21 +59,24 @@
 //! 7. **Nothing is dropped in silence.** What is not taken gets `refused`, with
 //!    what it named; the connection stays. The one exception is what crossed a
 //!    `block_closed` on its way.
-//! 8. **Everything sent is paid for and bounded** ([`Limits`]). Credit is given
+//! 8. **Nothing is repeated late.** A call, an answer or input with an
+//!    operation is sent again at most [`REMEMBER_MS`] after it was first
+//!    sent. After that its fate stays unknown.
+//! 9. **Everything sent is paid for and bounded** ([`Limits`]). Credit is given
 //!    back once a message is taken in and stored, never when someone read it.
 //!    A message that is not paid for ends the connection unread. A linked
 //!    creator has no credit; one that fills its queue is marked down.
-//! 9. **A creator's word is only that.** Whom it names is recorded as
-//!    vouched, and never as evidence of a person. A process a program of its
-//!    own names is not used before the server has seen it itself.
-//! 10. **What is no longer shared leaves no name**, in answers kept for
+//! 10. **A creator's word is only that.** Whom it names is recorded as
+//!     vouched, and never as evidence of a person. A process a program of
+//!     its own names is not used before the server has seen it itself.
+//! 11. **What is no longer shared leaves no name**, in answers kept for
 //!     retries either. It can be withdrawn by the creator's own id, in any
 //!     state, also when it was away. **That id itself is kept for good**, so
 //!     that the same thing is never taken for a new one. A creator must never
 //!     put a title, a path, a person's name or anything else private in it.
-//! 11. **A run's [`Access`] is its own.** It is made new for each try at
+//! 12. **A run's [`Access`] is its own.** It is made new for each try at
 //!     starting, never stored with options, and never printed.
-//! 12. **A name or a reach a person chose stays** when a creator announces the
+//! 13. **A name or a reach a person chose stays** when a creator announces the
 //!     same thing again. So do facts that no longer fit how a block is, until
 //!     they do.
 //!
@@ -99,8 +107,8 @@ pub use ask::{
     WebLink,
 };
 pub use call::{
-    Call, CallFailed, MAX_TELL_BYTES, StartFailed, TELL, TELL_FORMAT, TOLD_FORMAT, Tell,
-    TellResult, WhenBusy, tell_spec,
+    Call, CallFailed, MAX_TELL_BYTES, REMEMBER_MS, StartFailed, TELL, TELL_FORMAT, TOLD_FORMAT,
+    Tell, TellResult, WhenBusy, tell_spec,
 };
 pub use declare::{
     CONTRACT, Contributed, Contribution, Declaration, Delivery, Effect, EventSpec, Flavor,
@@ -119,12 +127,12 @@ pub use message::{
 };
 pub use output::{
     Adapt, Cut, CutWhy, Item, LogCursor, LogRecord, LogStep, MAX_BLOCKS, MAX_EVENT_BYTES,
-    MAX_OPEN_ASKS, MAX_OPEN_ASKS_BYTES, MAX_RECORD_BYTES, MAX_SNAPSHOT_BYTES, NewRecord,
-    NewSnapshot, OpenView, SnapshotValue, ViewFailed, ViewLane, ViewStart,
+    MAX_OPEN_ASKS, MAX_OPEN_ASKS_BYTES, MAX_RECORD_BYTES, MAX_RECORD_GAP, MAX_SNAPSHOT_BYTES,
+    NewRecord, NewSnapshot, OpenView, SnapshotValue, ViewFailed, ViewLane, ViewStart,
 };
 pub use phux_core::block::{Claim, Role, Withdrawn};
 pub use port::{
-    Announce, Announced, BlockPort, CoreSide, CreatorPort, Gone, GoneWhy, LogWriter, Report,
+    Announce, Announced, BlockPort, Clear, CoreSide, CreatorPort, Gone, GoneWhy, LogWriter, Report,
     RunAnswer, RunAt, SnapshotWriter, StreamSide, StreamWriter, Undeclared,
 };
 pub use tag::{AskId, Body, Tag};

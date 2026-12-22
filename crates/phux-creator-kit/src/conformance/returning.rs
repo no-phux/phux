@@ -230,6 +230,8 @@ pub(super) async fn leaves_no_name_when_it_goes_private<S: Subject, C: Core>(
             row.is_none_or(|row| model.block(row.block).is_none()),
             format!("{id} is still shown"),
         )?;
+        let kept = row.and_then(|row| bench.host.core.heard(row.block).kept);
+        ensure(kept.is_none(), format!("what {id} kept is still there"))?;
         let stored = bench.host.core.written();
         let live = bench.host.fingerprint();
         ensure(
@@ -238,4 +240,27 @@ pub(super) async fn leaves_no_name_when_it_goes_private<S: Subject, C: Core>(
         )?;
     }
     Ok(())
+}
+
+/// Two copies with one proof would throw each other out forever. The one
+/// that was replaced stops, and only a person starts it again.
+pub(super) async fn stays_away_once_it_was_replaced<S: Subject, C: Core>(
+    bench: &Bench<S, C>,
+) -> Checked {
+    bench.block().await?;
+    let redials = need(
+        bench.subject.redials(),
+        "nobody can see whether it would connect again",
+    )?;
+    ensure(redials, "it would not come back from an ordinary cut")?;
+    bench.host.tap.say(&json!({"type": "creator_replaced"}));
+    bench.host.settle().await;
+    let faults = bench.host.tap.faults();
+    bench.host.cut();
+    bench.host.settle().await;
+    ensure(faults.is_empty(), "being replaced confused it")?;
+    ensure(
+        bench.subject.redials() != Some(true),
+        "it would connect again and throw its successor out",
+    )
 }

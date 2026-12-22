@@ -34,7 +34,8 @@ pub enum FromCreator {
         proof: Option<Secret>,
     },
     /// It still holds a run, which this registration owns from now on if
-    /// `run_answered` says so. A run that was still starting is running. Said
+    /// `run_answered` says so. Needed for runs core asked for; something that
+    /// was announced is taken back by announcing it again. A run that was still starting is running. Said
     /// again for a run it already owns, it only adds the process.
     RunResumed {
         /// The run.

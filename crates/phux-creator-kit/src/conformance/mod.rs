@@ -137,6 +137,7 @@ pub fn check_on<S: Subject, C: Core>(
         returning::repeats_no_record_after_it_comes_back,
         returning::leaves_alone_what_was_closed_here,
         returning::takes_over_from_itself,
+        returning::stays_away_once_it_was_replaced,
         returning::returns_from_a_cut_after_any_message,
         returning::leaves_no_name_when_it_goes_private,
         returning::goes_on_beside_a_newer_host,

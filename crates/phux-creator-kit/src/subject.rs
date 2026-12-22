@@ -34,6 +34,12 @@ pub trait Subject {
         None
     }
 
+    /// Whether it would connect again by itself now. `None` when nobody can
+    /// tell from here. A linked creator never connects.
+    fn redials(&self) -> Option<bool> {
+        None
+    }
+
     /// Something it announced stops being shared with phux, connected or
     /// not. Says its own id and the name phux knew it by.
     fn go_private(&self) -> Option<(ExternalId, String)> {

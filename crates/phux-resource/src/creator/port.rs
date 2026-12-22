@@ -1,6 +1,6 @@
 //! What a creator may do to core, already limited to what is its own.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use phux_core::OperationId;
@@ -89,8 +89,14 @@ pub enum Report {
 
 /// Something that already exists on the creator's side.
 ///
-/// Saying it again changes its name, its status, whose work it does and its
-/// reach, and nothing else. A name or a reach a person chose stays.
+/// Said once when it begins, and again after every reconnect: that takes its
+/// run back, so [`super::FromCreator::RunResumed`] is needed only for runs
+/// core asked for.
+///
+/// Saying it again may change its name, its status, whose work it does and
+/// its reach, and nothing else. What is left out stays as it was, and what is
+/// to go is named in [`Self::clear`]. A name or a reach a person chose stays
+/// either way.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Announce {
     /// The creator's own id for it. The same id always means the same block
@@ -119,15 +125,19 @@ pub struct Announce {
     /// Who started it. Only the first announcement decides.
     #[serde(default)]
     pub started_by: Option<Claim>,
-    /// Whose work it does.
+    /// Whose work it does. Unknown until it is said.
     #[serde(default)]
-    pub acts_for: Role,
-    /// Who may see that it exists.
-    #[serde(default = "owner_only")]
-    pub reach: Reach,
-    /// What it is doing.
+    pub acts_for: Option<Role>,
+    /// Who may see that it exists. Only the owner until it is said.
     #[serde(default)]
-    pub status: Status,
+    pub reach: Option<Reach>,
+    /// What it is doing. It replaces the last status whole.
+    #[serde(default)]
+    pub status: Option<Status>,
+    /// What to set back to how it is before anything is said. A word core does
+    /// not know names something it does not have either, and is ignored.
+    #[serde(default)]
+    pub clear: BTreeSet<Clear>,
     /// The person who asked for it back, after someone closed it here.
     #[serde(default)]
     pub again: Option<Claim>,
@@ -151,12 +161,25 @@ impl Announce {
                 "a name is over {MAX_NAME_BYTES} bytes"
             )));
         }
-        self.status.check()
+        self.status.as_ref().map_or(Ok(()), Status::check)
     }
 }
 
-const fn owner_only() -> Reach {
-    Reach::OwnerOnly
+/// Something said about an announced block that can be taken back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Clear {
+    /// Its name.
+    Name,
+    /// Its status.
+    Status,
+    /// Whose work it does.
+    ActsFor,
+    /// Who may see it: only the owner again.
+    Reach,
+    /// A word of a newer creator.
+    #[serde(other)]
+    Unknown,
 }
 
 /// Core's answer to an [`Announce`].
@@ -216,6 +239,10 @@ pub enum RunAnswer {
     ClosedHere,
     /// Another live registration owns it. If that one goes away, this one is
     /// told and may resume it.
+    ///
+    /// This one may come without being asked. Then the creator the run
+    /// belongs to is back with its proof and has taken it, and whoever held it
+    /// meanwhile lets go of it.
     HeldElsewhere {
         /// That registration.
         generation: CreatorGeneration,

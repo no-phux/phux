@@ -1,7 +1,7 @@
 //! Registering, and taking runs back.
 
 use phux_core::ProcIdentity;
-use phux_core::block::{CreatorGeneration, CreatorName, EndsWith, Home, RunId, RunState};
+use phux_core::block::{BlockKey, CreatorGeneration, CreatorName, EndsWith, Home, RunId, RunState};
 use phux_resource::creator::{
     Declaration, OnRecord, Ready, Refused, RefusedCode, RunAnswer, RunAt, Secret, Start,
     StartHints, ToCreator,
@@ -120,9 +120,11 @@ impl State {
         ours.filter_map(|block| {
             let run = block.run.as_ref()?;
             let over = matches!(run.state, RunState::Ended | RunState::Failed);
-            let made_in = self.lines_of.get(&(name.clone(), run.generation));
-            let theirs = line.is_none() || made_in.is_none() || made_in == line.as_ref();
-            if over || !theirs || self.owner(block.key).is_some() {
+            // The line a run began in owns it, whoever has it meanwhile.
+            let home = self.home_of(block.key, run.id, run.generation);
+            let theirs = line.is_none() || home.is_none() || home == line;
+            let held = self.owner(block.key).is_some() && (line.is_none() || home != line);
+            if over || !theirs || held {
                 return None;
             }
             let (flavor, contributed) = base_of(block);
@@ -201,11 +203,7 @@ impl State {
         if !holdable {
             return Ok(RunAnswer::Over);
         }
-        if let Some((owner, held)) = self.owner(at.block)
-            && owner != id
-        {
-            self.told_held(id, at.block);
-            let generation = held.generation;
+        if let Some(generation) = self.kept_from(id, at.block) {
             return Ok(RunAnswer::HeldElsewhere { generation });
         }
         self.take_back(at.block, at.generation)?;
@@ -215,11 +213,41 @@ impl State {
         })
     }
 
+    /// The line a run began in. A run nobody noted, from before there were
+    /// lines, belongs to none.
+    fn home_of(&self, block: BlockKey, run: RunId, generation: CreatorGeneration) -> Option<usize> {
+        let noted = self.homes.get(&(block, run)).copied();
+        noted.or_else(|| {
+            let creator = &self.records.model().block(block)?.made_by.creator;
+            self.lines_of.get(&(creator.clone(), generation)).copied()
+        })
+    }
+
+    /// The registration that keeps a run from connection `id`, if one does.
+    ///
+    /// Another live one does, unless the run began in this one's own line.
+    /// Then that other took it while its owner was away. It loses it now, and
+    /// is told.
+    pub(super) fn kept_from(&mut self, id: u32, block: BlockKey) -> Option<CreatorGeneration> {
+        let (owner, held) = self.owner(block).filter(|(owner, _)| *owner != id)?;
+        let home = self.home_of(block, held.run, held.generation);
+        let conn = self.conns.get(&id)?;
+        if home.is_none() || home != conn.line {
+            self.told_held(id, block);
+            return Some(held.generation);
+        }
+        let generation = conn.generation?;
+        let answer = RunAnswer::HeldElsewhere { generation };
+        self.told_held(owner, block);
+        self.say(owner, &ToCreator::RunAnswered { at: held, answer });
+        None
+    }
+
     /// Give a run to a registration. One that was starting has started: its
     /// creator says so.
     pub(super) fn take_back(
         &mut self,
-        block: phux_core::block::BlockKey,
+        block: BlockKey,
         generation: CreatorGeneration,
     ) -> Result<(), Refused> {
         self.records.set_run(block, |run| {
@@ -300,13 +328,7 @@ impl State {
         }
     }
 
-    fn start_over(
-        &mut self,
-        id: u32,
-        key: phux_core::block::BlockKey,
-        run: RunId,
-        generation: CreatorGeneration,
-    ) {
+    fn start_over(&mut self, id: u32, key: BlockKey, run: RunId, generation: CreatorGeneration) {
         let Some(start) = self.starts.get(&(key, run)).cloned() else {
             return;
         };

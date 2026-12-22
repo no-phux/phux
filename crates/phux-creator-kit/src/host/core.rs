@@ -50,7 +50,13 @@ impl Core for Host {
     }
 
     fn written(&self) -> String {
-        format!("{:?}", self.stored())
+        // Printing hides what a creator keeps, and this looks for a name.
+        let kept: Vec<_> = self.see(|state| {
+            let kept = state.kept.values();
+            kept.map(|kept| String::from_utf8_lossy(&kept.bytes).into_owned())
+                .collect()
+        });
+        format!("{:?} {kept:?}", self.stored())
     }
 
     fn ended(&self, block: BlockKey, run: RunId) -> Option<Outcome> {

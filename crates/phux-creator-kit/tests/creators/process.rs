@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::io::{BufRead as _, BufReader, Write as _};
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
@@ -36,6 +37,7 @@ impl Program {
             .env_clear()
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
+            .stderr(Stdio::null())
             .spawn()
             .unwrap();
         let (ours, theirs) = link();
@@ -63,7 +65,8 @@ impl Program {
 impl Drop for Program {
     /// SIGKILL: it can't say goodbye, or save anything more.
     fn drop(&mut self) {
-        self.0.kill().unwrap();
+        // It may have ended by itself.
+        drop(self.0.kill());
         self.0.wait().unwrap();
     }
 }
@@ -113,6 +116,13 @@ impl Subject for Killed {
     fn began(&self) -> Option<usize> {
         let saved = std::fs::read_to_string(self.state()).unwrap_or_default();
         (self.which == "timer").then(|| Timer::load(&saved).began())
+    }
+
+    /// One that gave up has ended, and nothing starts it again.
+    fn redials(&self) -> Option<bool> {
+        let mut running = self.running.borrow_mut();
+        let ended = running.as_mut()?.0.try_wait().unwrap();
+        Some(ended.is_none())
     }
 
     fn samples(&self) -> Samples {
@@ -166,6 +176,10 @@ fn a_killed_program_comes_back_to_its_blocks_and_repeats_nothing() {
             .await
             .unwrap();
         let log = said(&host, plan);
+
+        // Its proof is in there: whoever reads it can take its place.
+        let mode = std::fs::metadata(&state).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
 
         drop(program);
         host.until("the connection ended", |host| {

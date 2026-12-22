@@ -6,8 +6,8 @@ use phux_core::block::{Attribution, CreatorName, OutsideKind, Party};
 use phux_core::{OperationId, PrincipalId, Stamp};
 use phux_resource::creator::{
     Ask, AskId, Cut, Delivery, Flavor, InputVerdict, Item, LogRecord, MAX_OPEN_ASKS,
-    MAX_OPEN_ASKS_BYTES, MAX_RECORD_BYTES, MAX_SNAPSHOT_BYTES, NewSnapshot, SnapshotValue, Status,
-    Tag, vouched,
+    MAX_OPEN_ASKS_BYTES, MAX_RECORD_BYTES, MAX_RECORD_GAP, MAX_SNAPSHOT_BYTES, NewSnapshot,
+    SnapshotValue, Status, Tag, vouched,
 };
 
 /// One running block's outputs, state and open questions.
@@ -108,14 +108,21 @@ impl Live {
                 let by = record.by.map(|by| vouched(by, creator)).transpose();
                 let by = by.map_err(|refused| refused.why)?;
                 let log = self.logs.entry(output.clone()).or_default();
+                if record.source_seq == Some(0) {
+                    return Err("the first record is number 1, not 0".to_owned());
+                }
                 if record.source_seq.is_some() && record.source_seq <= log.source {
                     return Ok(());
                 }
                 if let Some(seq) = record.source_seq {
                     let missed = seq - log.source.unwrap_or_default() - 1;
+                    let count = log.count.checked_add(missed);
+                    let count = count.filter(|_| missed <= MAX_RECORD_GAP);
+                    let count =
+                        count.ok_or_else(|| format!("number {seq} is far past the last"))?;
                     if missed > 0 {
-                        log.gaps.push((log.count + 1, log.count + missed));
-                        log.count += missed;
+                        log.gaps.push((log.count + 1, count));
+                        log.count = count;
                     }
                 }
                 log.source = record.source_seq.or(log.source);

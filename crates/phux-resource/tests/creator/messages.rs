@@ -1,6 +1,6 @@
 //! Every message as a line, and what a line may not say.
 
-use phux_resource::creator::{Body, Input, LineError, ToCore, ToCreator};
+use phux_resource::creator::{Body, Clear, FromCreator, Input, LineError, ToCore, ToCreator};
 use serde_json::{Value, json};
 
 const KEY: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -185,6 +185,7 @@ fn about_itself() -> Vec<Value> {
             &json!({"generation": 2, "announce": {
                 "external": "x", "flavor": "wide", "name": "n", "session": "s", "bound_to": KEY,
                 "runs_in": block, "started_by": alice, "acts_for": "shared", "reach": "owner_only",
+                "clear": ["name", "acts_for"],
                 "status": status, "again": alice,
             }}),
         ),
@@ -309,12 +310,31 @@ fn every_message_type_is_known_and_sampled() {
     for what in types {
         assert!(sampled(&to_creator(), &what), "{what} has no sample");
     }
-    let mut types = accepted::<phux_resource::creator::FromCreator>();
+    let mut types = accepted::<FromCreator>();
     types.extend(accepted::<phux_resource::creator::Report>());
     assert_eq!(types.len(), 24, "{types:?}");
     for what in types {
         assert!(sampled(&to_core(), &what), "{what} has no sample");
     }
+}
+
+/// Leaving something out and taking it back are two things, and a word this
+/// build does not know takes back what it does not have.
+#[test]
+fn an_announcement_says_only_what_it_means_to_change() {
+    let line = |announce: Value| {
+        json!({"type": "block_announce", "generation": 1, "announce": announce}).to_string()
+    };
+    let read = |announce: Value| match ToCore::from_line(&line(announce)).unwrap().message {
+        ToCore::Said(FromCreator::BlockAnnounce { announce, .. }) => *announce,
+        other => panic!("{other:?}"),
+    };
+    let short = read(json!({"external": "x", "flavor": "wide"}));
+    assert_eq!((&short.name, &short.status), (&None, &None));
+    assert_eq!((&short.acts_for, short.reach), (&None, None));
+    assert!(short.clear.is_empty());
+    let clears = json!({"external": "x", "flavor": "wide", "clear": ["status", "halo"]});
+    assert_eq!(read(clears).clear, [Clear::Status, Clear::Unknown].into());
 }
 
 #[test]

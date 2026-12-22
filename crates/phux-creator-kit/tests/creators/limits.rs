@@ -148,6 +148,38 @@ fn a_jump_in_a_creators_numbers_is_a_gap() {
     });
 }
 
+/// Numbers begin at 1. One that began at 0 is told so, and no number breaks
+/// the counting.
+#[test]
+fn a_records_number_can_not_break_the_counting() {
+    run(async {
+        let host = Host::new();
+        let mut evil = Puppet::new(&host, "evil.app").await;
+        let at = evil.announce("t", &json!({})).await;
+        let number = |n: u64| {
+            let record = json!({"kind": "x", "source_seq": n});
+            json!({"output": "log", "item": {"record": record}})
+        };
+        evil.about(&at, "block_output", &number(0)).await;
+        let refused = evil.hear("refused").await;
+        assert!(
+            refused["why"].to_string().contains("number 1, not 0"),
+            "{refused}"
+        );
+        evil.about(&at, "block_output", &number(1)).await;
+        evil.about(&at, "block_output", &number(u64::MAX)).await;
+        let refused = evil.hear("refused").await;
+        assert!(refused["why"].to_string().contains("far past"), "{refused}");
+        // Late is still late, also after that.
+        evil.about(&at, "block_output", &number(0)).await;
+        evil.hear("refused").await;
+        evil.about(&at, "block_output", &number(2)).await;
+        host.settle().await;
+        assert_eq!(host.log(key(&at), "log").len(), 2);
+        assert_eq!(host.gaps(key(&at), "log"), []);
+    });
+}
+
 /// Many large questions are as bad as one endless one. What one of them
 /// leaves behind when it closes or shrinks is free again.
 #[test]

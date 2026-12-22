@@ -24,6 +24,7 @@ pub struct Timer {
     proof: Value,
     generation: Value,
     mouth: Mouth,
+    replaced: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -101,6 +102,12 @@ impl Timer {
             "type": "creator_register", "declaration": declaration(), "proof": self.proof,
         });
         vec![register.to_string()]
+    }
+
+    /// Whether it would connect again if the connection broke.
+    #[must_use]
+    pub const fn redials(&self) -> bool {
+        !self.replaced
     }
 
     /// Every job finishes a lap by itself.
@@ -191,8 +198,12 @@ impl Timer {
                 });
                 about(message, "answer_taken", more)
             }
-            "block_input" | "block_resize" | "block_announced" | "creator_refused"
-            | "creator_replaced" | "refused" | "unsupported" => return,
+            "block_input" | "block_resize" | "block_announced" | "creator_refused" | "refused"
+            | "unsupported" => return,
+            "creator_replaced" => {
+                self.replaced = true;
+                return;
+            }
             what => json!({"type": "unsupported", "what": what, "request": request}),
         };
         self.mouth.say(&answer);

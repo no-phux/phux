@@ -15,6 +15,11 @@ use super::values::Size;
 /// Most bytes in one record of a log.
 pub const MAX_RECORD_BYTES: usize = 64 * 1024;
 
+/// Most records that may be missing before one ([`NewRecord::source_seq`]).
+/// More is not a gap but a mistake, such as a time used as a number, and
+/// everything after it would count as a repeat.
+pub const MAX_RECORD_GAP: u64 = 1_000_000_000;
+
 /// Most bytes in the body of an event.
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;
 
@@ -40,10 +45,11 @@ pub struct NewRecord {
     /// unless it is later than core's own clock.
     #[serde(default)]
     pub at: Option<Stamp>,
-    /// The creator's own number for it, one more than the last within a run.
+    /// The creator's own number for it: 1 for a run's first record, and then
+    /// one more each time. 0 is refused.
     /// Core ignores a repeat, so a creator that is not sure a record arrived
     /// sends it again. A number that is skipped is a record that was lost,
-    /// and core shows a gap there.
+    /// and core shows a gap there, of at most [`MAX_RECORD_GAP`].
     #[serde(default)]
     pub source_seq: Option<u64>,
     /// Who wrote it, when a block takes messages from several people.

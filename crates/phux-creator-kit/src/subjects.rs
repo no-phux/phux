@@ -1,6 +1,6 @@
 //! The kit's own creators, described to the checks.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -191,6 +191,9 @@ pub trait Program: Default + 'static {
         None
     }
 
+    /// See [`Subject::redials`].
+    fn redials(&self) -> bool;
+
     /// See [`Subject::samples`].
     fn samples() -> Samples;
 }
@@ -201,6 +204,7 @@ pub trait Program: Default + 'static {
 pub struct Outside<P> {
     program: Rc<RefCell<P>>,
     send: RefCell<Option<mpsc::Sender<String>>>,
+    connections: Rc<Cell<u64>>,
 }
 
 /// The chat service.
@@ -256,6 +260,9 @@ impl<P: Program> Subject for Outside<P> {
         self.send.replace(Some(send.clone()));
         let program = self.program.clone();
         let first = program.borrow_mut().connect();
+        let number = self.connections.get() + 1;
+        self.connections.set(number);
+        let newest = self.connections.clone();
         tokio::task::spawn_local(async move {
             let mut lines = first;
             loop {
@@ -267,6 +274,10 @@ impl<P: Program> Subject for Outside<P> {
                 let Some(line) = recv.recv().await else {
                     return;
                 };
+                // It hung up on this one when it made the next.
+                if newest.get() != number {
+                    return;
+                }
                 lines = program.borrow_mut().hear(&line);
             }
         });
@@ -282,6 +293,10 @@ impl<P: Program> Subject for Outside<P> {
 
     fn began(&self) -> Option<usize> {
         self.program.borrow().began()
+    }
+
+    fn redials(&self) -> Option<bool> {
+        Some(self.program.borrow().redials())
     }
 
     fn go_private(&self) -> Option<(ExternalId, String)> {
@@ -314,6 +329,10 @@ impl Program for StandIn {
 
     fn go_private(&mut self) -> Option<(String, String, Vec<String>)> {
         Self::go_private(self)
+    }
+
+    fn redials(&self) -> bool {
+        Self::redials(self)
     }
 
     fn samples() -> Samples {
@@ -357,6 +376,10 @@ impl Program for Timer {
 
     fn began(&self) -> Option<usize> {
         Some(Self::began(self))
+    }
+
+    fn redials(&self) -> bool {
+        Self::redials(self)
     }
 
     fn samples() -> Samples {

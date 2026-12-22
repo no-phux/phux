@@ -10,11 +10,14 @@
 
 mod boundary;
 mod conformance;
+mod guide;
 mod limits;
+mod lines;
 mod outside;
 mod planted;
 mod process;
 mod puppet;
+mod returning;
 mod starting;
 mod support;
 mod trust;

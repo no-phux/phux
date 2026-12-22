@@ -28,7 +28,8 @@ pub struct Call {
     /// core is not permission there.
     pub from: Attribution,
     /// Names this call. Absent on a read. A repeat of a method declared
-    /// [`Repeat::Once`] gets the first answer and does nothing more.
+    /// [`Repeat::Once`] gets the first answer and does nothing more. A
+    /// creator remembers it for [`REMEMBER_MS`].
     #[serde(default)]
     pub operation: Option<OperationId>,
     /// How long core will wait.
@@ -90,6 +91,10 @@ impl StartFailed {
     }
 }
 
+/// How long a creator remembers a finished operation, and what became of it:
+/// 24 hours. Core never sends one again later than that.
+pub const REMEMBER_MS: u64 = 24 * 60 * 60 * 1000;
+
 /// The name of the method that tells a block something.
 pub const TELL: &str = "phux.tell/1";
 
@@ -132,9 +137,12 @@ pub enum WhenBusy {
     Refuse,
 }
 
-/// What became of a message. Queued is not delivered, and delivered is not
-/// understood.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// What became of a message that was taken. Queued is not delivered, and
+/// delivered is not understood.
+///
+/// One that was not taken has no result: like any other call it failed
+/// ([`CallFailed`]), refused with a reason, or with nobody knowing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TellResult {
     /// It was handed over.
@@ -143,13 +151,6 @@ pub enum TellResult {
     Queued,
     /// It was typed at a prompt, because nothing better was there to take it.
     Typed,
-    /// It was not taken.
-    Refused {
-        /// Why.
-        why: String,
-    },
-    /// Nobody can say. It is not sent again, by this way or another.
-    Unknown,
 }
 
 /// The declaration of [`TELL`], for a creator that offers it.

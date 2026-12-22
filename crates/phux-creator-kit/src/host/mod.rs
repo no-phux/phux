@@ -85,6 +85,8 @@ struct State {
     /// proof outlives both sides.
     lines: Vec<Lineage>,
     lines_of: BTreeMap<(CreatorName, CreatorGeneration), usize>,
+    /// The line each run began in. Stored: a run is given back to it.
+    homes: BTreeMap<(BlockKey, RunId), usize>,
     /// Which connection was told of each stop that is still owed. The stops
     /// themselves are stored.
     told: BTreeMap<(BlockKey, RunId), u32>,
@@ -148,6 +150,7 @@ impl Host {
                 waits: BTreeMap::new(),
                 lines: Vec::new(),
                 lines_of: BTreeMap::new(),
+                homes: BTreeMap::new(),
                 told: BTreeMap::new(),
                 seen: Vec::new(),
                 contributions: Vec::new(),
@@ -386,6 +389,16 @@ impl State {
         Access {
             socket: format!("/run/phux/{block}.sock").into(),
             token: Some(self.secret()),
+        }
+    }
+
+    /// Note the line a run begins in.
+    fn begins(&mut self, block: BlockKey, run: RunId, generation: CreatorGeneration) {
+        let creator = self.records.model().block(block);
+        let creator = creator.map(|block| block.made_by.creator.clone());
+        let line = creator.and_then(|creator| self.lines_of.get(&(creator, generation)));
+        if let Some(line) = line.copied() {
+            self.homes.insert((block, run), line);
         }
     }
 

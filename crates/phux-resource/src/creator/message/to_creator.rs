@@ -33,9 +33,13 @@ pub enum ToCreator {
         /// Everything that was wrong, for a person.
         why: Vec<String>,
     },
-    /// Its own successor registered ([`FromCreator::CreatorRegister`]), and
-    /// the connection ends. Whoever reads this must let go of its runs: the
-    /// successor has them.
+    /// Someone else registered with its proof
+    /// ([`FromCreator::CreatorRegister`]), and the connection ends.
+    ///
+    /// Whoever reads this lets go of its runs, does not connect again by
+    /// itself, and tells a person. It is the older of two copies: usually the
+    /// one that is being replaced, but if both came back by themselves they
+    /// would throw each other out forever.
     CreatorReplaced,
     /// Start a run. Answered with `block_started` or `block_failed`.
     ///
@@ -152,7 +156,8 @@ pub enum ToCreator {
     /// The block is gone, and its run is not over ([`Gone`]).
     ///
     /// Answered with `block_ended`; for something the creator announced and
-    /// lets go on, with `block_withdraw`; and for a run it knows nothing of,
+    /// lets go on, with `block_withdraw`, `archived` if it may still be named
+    /// here and `not_shared` if it must be forgotten; and for a run it knows nothing of,
     /// with `block_lost`: core then looks for the process itself, if it knows
     /// one. Core says it again after every registration until one of them
     /// comes, so closing something while its creator is away still ends it.
@@ -218,7 +223,12 @@ pub struct Ready {
     pub generation: CreatorGeneration,
     /// What its successor says to be recognized
     /// ([`FromCreator::CreatorRegister`]). The same for every registration
-    /// that follows from the first, so losing this message loses nothing.
+    /// that follows from the first.
+    ///
+    /// **It is a password.** Whoever has it, on a connection made for this
+    /// creator, gets everything the creator has. It is saved before
+    /// `list_done` is said, in a file only its owner can read, and is never
+    /// logged and never copied to a second installation.
     pub proof: Secret,
     /// The host.
     pub host: HostKey,
@@ -256,7 +266,7 @@ pub struct Limits {
     ///
     /// Every message after `creator_register` costs its whole length as it is
     /// sent, before any compression, whatever it says: nothing it can send is
-    /// free. An answer costs too, so core gives credit back once it has taken
+    /// free. For a line that is its bytes in UTF-8 without the line ending. An answer costs too, so core gives credit back once it has taken
     /// a message in, and never waits for someone to read what it said. It is
     /// never less than the longest message, which could not be sent
     /// otherwise.

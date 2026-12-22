@@ -429,6 +429,10 @@ impl State {
         saved: Option<Opaque>,
     ) -> Result<Start, Refused> {
         let conn = self.registered(creator);
+        // It has saved its proof once it has listed what it has.
+        if conn.is_some_and(|conn| !conn.listed) {
+            return Err(Refused::new("its creator is still saying what it has"));
+        }
         let declaration = conn.and_then(|conn| conn.declaration.clone());
         let generation = conn.and_then(|conn| conn.generation);
         let registered = declaration.zip(generation);
@@ -468,6 +472,7 @@ impl State {
             generation,
             state: RunState::Starting,
         })?;
+        self.begins(block, run, generation);
         let start = Start {
             block: self.records.here(block),
             run,

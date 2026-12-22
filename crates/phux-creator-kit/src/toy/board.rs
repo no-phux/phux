@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use phux_core::Stamp;
-use phux_core::block::{EndsWith, Facts, FlavorName, Opaque, Outcome, Reach};
+use phux_core::block::{EndsWith, Facts, FlavorName, Opaque, Outcome};
 use phux_protocol::kinds::Verb;
 use phux_resource::creator::{
     Activity, Announce, Answer, AnswerBy, AnswerVerdict, Ask, AskForm, BlockIo, BlockPort,
@@ -155,9 +155,10 @@ impl Creator for Board {
             bound_to: None,
             runs_in: None,
             started_by: None,
-            acts_for: Role::Shared,
-            reach: Reach::OwnerOnly,
-            status: Status::default(),
+            acts_for: Some(Role::Shared),
+            reach: None,
+            status: None,
+            clear: BTreeSet::new(),
             again: None,
         };
         let io = Arc::new(Announced(wall.clone(), core.clone()));
@@ -450,7 +451,7 @@ board_io! {
     /// It was there before phux and goes on.
     fn closed(&self, _: Gone) {
         if let Some(port) = self.0.detach() {
-            self.1.withdraw(port.at(), Withdrawn::NotShared);
+            self.1.withdraw(port.at(), Withdrawn::Archived);
         }
     }
 }

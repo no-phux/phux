@@ -44,7 +44,11 @@ pub struct StandIn {
     /// Its registration on this connection.
     generation: Value,
     mouth: Mouth,
-    /// What each named request got, so a repeat gets the same.
+    /// Another copy of it took its place. It stays away until a person starts
+    /// it again.
+    replaced: bool,
+    /// What each named request got, so a repeat gets the same. A service that
+    /// runs for years forgets each after 24 hours.
     done: BTreeMap<String, Value>,
 }
 
@@ -68,6 +72,7 @@ impl Default for StandIn {
             proof: Value::Null,
             generation: Value::Null,
             mouth: Mouth::default(),
+            replaced: false,
             done: BTreeMap::new(),
         };
         service.talks[0].say("bob", "Shall we ship on Friday?");
@@ -90,6 +95,7 @@ impl StandIn {
             proof: json["proof"].clone(),
             generation: Value::Null,
             mouth: Mouth::default(),
+            replaced: false,
             done: done.into_iter().collect(),
         }
     }
@@ -115,6 +121,12 @@ impl StandIn {
             "proof": self.proof,
         });
         vec![register.to_string()]
+    }
+
+    /// Whether it would connect again if the connection broke.
+    #[must_use]
+    pub const fn redials(&self) -> bool {
+        !self.replaced
     }
 
     /// Alice writes in every conversation, from her own phone.
@@ -196,8 +208,12 @@ impl StandIn {
                 "type": "block_saved", "request": request, "answer": {"ok": null},
             }),
             // What a resumed run came to is said again when it is announced.
-            "block_input" | "block_resize" | "run_answered" | "creator_refused"
-            | "creator_replaced" | "refused" | "unsupported" => return,
+            "creator_replaced" => {
+                self.replaced = true;
+                return;
+            }
+            "block_input" | "block_resize" | "run_answered" | "creator_refused" | "refused"
+            | "unsupported" => return,
             what => json!({"type": "unsupported", "what": what, "request": request}),
         };
         self.mouth.say(&answer);
@@ -265,6 +281,10 @@ impl StandIn {
             "block": known["block"]["block"], "run": known["run"],
             "generation": self.generation,
         }));
+        // What a later run would need. Here it is only a draft with the name.
+        let draft =
+            json!({"format": "acme.draft/1", "bytes": STANDARD.encode(&self.talks[n].name)});
+        self.say(n, "block_keep", json!({"saved": draft}));
         // What phux has already it need not hear again.
         let has = known["logs"]["events"].as_u64().unwrap_or_default();
         self.show_from(n, usize::try_from(has).unwrap_or_default());
@@ -274,6 +294,7 @@ impl StandIn {
     }
 
     /// Someone closed it in phux. It goes on at Acme, and phux is told so.
+    /// Nothing about it is a secret, so phux may remember its name.
     fn closed(&mut self, message: &Value) {
         let ours = self.talks.iter_mut().find(|talk| talk.is_at(message));
         let answer = ours.map_or_else(
@@ -281,7 +302,7 @@ impl StandIn {
             |talk| {
                 talk.closed = true;
                 talk.at = None;
-                about(message, "block_withdraw", json!({"why": "not_shared"}))
+                about(message, "block_withdraw", json!({"why": "archived"}))
             },
         );
         self.mouth.say(&answer);
