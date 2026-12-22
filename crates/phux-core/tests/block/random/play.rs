@@ -243,6 +243,20 @@ impl World {
                 machine.register(nth, false);
                 self.say(|| format!("host {at}: {maker} registers anew"));
             }
+            // What the server itself runs is only refused, so mostly the
+            // creator now says that it runs elsewhere.
+            if !self.now.is_multiple_of(4) {
+                let ask = Ask {
+                    caller: Caller::server(),
+                    op: Op::SetFacts {
+                        block,
+                        facts: facts(1),
+                    },
+                    filled: Vec::new(),
+                    barred: None,
+                };
+                self.send(at, ask);
+            }
         }
         let machine = &self.machines[at];
         let (caller, op) = match &step.act {

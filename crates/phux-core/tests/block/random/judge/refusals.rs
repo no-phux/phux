@@ -4,8 +4,8 @@
 use std::collections::BTreeSet;
 
 use phux_core::block::{
-    Block, BlockKey, Broken, CloseTarget, Home, NewBlock, Op, PlaceAt, Record, Refusal, Role, Rule,
-    RunState, Why,
+    Block, BlockKey, Broken, CloseTarget, EndsWith, Home, NewBlock, Op, PlaceAt, Record, Refusal,
+    Role, Rule, RunState, Why,
 };
 
 use phux_core::SessionKey;
@@ -128,6 +128,10 @@ fn is_true(case: &Case<'_>, refusal: &Refusal) -> bool {
         },
         Refusal::NameTaken(key) => has_the_name(case, *key),
         Refusal::StillRunning(key) => block(key).is_some_and(may_run),
+        // It may have started unseen.
+        Refusal::Uncertain(key) if matches!(case.op, Op::StartAgain { .. }) => {
+            block(key).is_some_and(|block| block.facts.ends_with == EndsWith::Server)
+        }
         Refusal::Uncertain(key) => {
             let run = block(key).and_then(|block| block.run.as_ref());
             run.map_or_else(
