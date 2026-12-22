@@ -11,10 +11,12 @@
 
 mod asking;
 mod cards;
+mod client;
 mod follow;
 mod guests;
 mod host;
 mod hosts;
+mod news;
 mod own;
 mod random;
 mod speed;

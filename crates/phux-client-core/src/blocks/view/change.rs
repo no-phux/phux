@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use super::{
-    Ask, At, Block, BlockKey, BlockRead, Change, CloseTarget, Live, OperationId, PendingClose,
-    Session, SessionView, Step, Tab, TabKey, Update, shown_with,
+    Ask, At, Before, Block, BlockKey, BlockRead, Change, CloseTarget, Left, Live, MOST_LEFT, Notes,
+    OperationId, PendingClose, Session, SessionView, Step, Tab, TabKey, Update, popup, shown_with,
 };
 
 /// What a record was before an update, to put it back.
@@ -13,10 +13,11 @@ enum Was {
     Tab(TabKey, Option<Box<Tab>>),
     Block(BlockKey, Option<Box<BlockRead>>),
     Close(OperationId, Option<Box<PendingClose>>),
+    Left(Vec<Left>),
 }
 
 impl SessionView {
-    pub(super) fn take_in(&mut self, update: Update) -> Step {
+    pub(super) fn take_in(&mut self, update: Update, notes: &mut Notes) -> Step {
         if update.server != self.server {
             return Step::ReadAgain;
         }
@@ -48,7 +49,28 @@ impl SessionView {
             At::View(new) => (self.view, self.session.view) = (new, new),
             At::Live(new) => self.live = new,
         }
+        self.note(&before, notes);
         Step::Done
+    }
+
+    /// Note what an update brought, from what it touched.
+    fn note(&self, was: &[Was], notes: &mut Notes) {
+        let mut before = Before {
+            left: &self.left,
+            ..Before::default()
+        };
+        // The first is how it was before all of it.
+        for was in was.iter().rev() {
+            match was {
+                Was::Block(key, old) => {
+                    before.blocks.insert(*key, old.as_deref());
+                }
+                Was::Close(_, Some(old)) => before.closes.push((old.close, old.target)),
+                Was::Left(old) => before.left = old,
+                _ => {}
+            }
+        }
+        notes.compare(&before, self, false);
     }
 
     /// Make one change. False when it is about something that is not here.
@@ -78,6 +100,15 @@ impl SessionView {
                 before.push(Was::Block(key, old.map(Box::new)));
                 true
             }
+            Change::Left(left) => {
+                before.push(Was::Left(self.left.clone()));
+                self.left.push(*left);
+                let extra = self.left.len().saturating_sub(MOST_LEFT);
+                self.left.drain(..extra);
+                true
+            }
+            Change::Finished(key, at) => self.now(key, before, |live| live.finished = Some(at)),
+            Change::Unseen(key, unseen) => self.now(key, before, |live| live.unseen = unseen),
             Change::Closing(close) => {
                 let key = close.close;
                 let old = self.set_close(key, Some(*close));
@@ -130,6 +161,7 @@ impl SessionView {
         for was in before.into_iter().rev() {
             match was {
                 Was::Session(old) => self.session = *old,
+                Was::Left(old) => self.left = old,
                 Was::Tab(key, old) => drop(self.set_tab(key, old.map(|old| *old))),
                 Was::Close(key, old) => drop(self.set_close(key, old.map(|old| *old))),
                 Was::Block(key, old) => drop(self.set_block(key, old.map(|old| *old))),
@@ -151,7 +183,7 @@ impl SessionView {
                     blocks.extend(old.chain(new.into_iter().flat_map(Tab::blocks)));
                 }
                 Was::Block(key, _) => drop(blocks.insert(*key)),
-                Was::Close(..) => {}
+                Was::Close(..) | Was::Left(_) => {}
             }
         }
         (!order || self.order_is_whole()) && blocks.into_iter().all(|key| self.is_in_one_place(key))
@@ -175,11 +207,16 @@ impl SessionView {
     pub(super) fn set_block(&mut self, key: BlockKey, new: Option<BlockRead>) -> Option<BlockRead> {
         let guest = |row: &BlockRead| Some((shown_with(&row.block)?, key));
         let old = self.blocks.remove(&key);
+        let floats = |row: &BlockRead| Some((popup(&row.block)?, key));
         if let Some(entry) = old.as_ref().and_then(guest) {
             self.guests.remove(&entry);
         }
+        if let Some(entry) = old.as_ref().and_then(floats) {
+            self.popups.remove(&entry);
+        }
         if let Some(new) = new {
             self.guests.extend(guest(&new));
+            self.popups.extend(floats(&new));
             self.blocks.insert(key, new);
         }
         old

@@ -7,8 +7,9 @@ use super::{OperationId, Outcome, Own, SessionView};
 /// What to do once a request was answered ([`Own::asked`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Then {
-    /// Give the keyboard to the first block it makes, unless the person goes
-    /// somewhere else first.
+    /// Give the keyboard to the block it makes, or to the one in front of the
+    /// first spot of the tab it makes, unless the person goes somewhere else
+    /// first.
     Focus,
     /// It moves the divider between these two for everyone. Draw it where it
     /// was dragged until that is so, and back where it stood if refused.
@@ -25,6 +26,8 @@ pub(super) enum Wish {
         block: BlockKey,
         /// The session's view that must have it, if it has it at all.
         by: Option<u64>,
+        /// It is the first of a new tab. What is in front there gets it.
+        in_new_tab: bool,
     },
 }
 
@@ -71,6 +74,7 @@ impl Own {
             self.wish = made.map(|made| Wish::Block {
                 block: made.block,
                 by,
+                in_new_tab: done.is_some_and(|done| !done.tabs.is_empty()),
             });
         }
         let asked = |moved: &Moved| moved.asked == Some(outcome.operation);
@@ -87,7 +91,11 @@ impl Own {
     /// goes somewhere else first.
     pub fn focus_when_here(&mut self, view: &SessionView, block: BlockKey) {
         if !self.focus(view, block) {
-            self.wish = Some(Wish::Block { block, by: None });
+            self.wish = Some(Wish::Block {
+                block,
+                by: None,
+                in_new_tab: false,
+            });
         }
     }
 
@@ -124,9 +132,19 @@ impl Own {
     }
 
     pub(super) fn settle_wish(&mut self, view: &SessionView) {
-        let Some(Wish::Block { block, by }) = self.wish else {
+        let Some(Wish::Block {
+            block,
+            by,
+            in_new_tab,
+        }) = self.wish
+        else {
             return;
         };
+        let front = || {
+            let tab = view.tab(view.tab_of(block)?)?;
+            Some(tab.layout.stack_of(block)?.default_front())
+        };
+        let block = in_new_tab.then(front).flatten().unwrap_or(block);
         // Once the view has all of the change, the block is here or it never
         // will be: it went to another session, or is gone again.
         if self.go(view, block) || by.is_some_and(|by| view.view() >= by) {
