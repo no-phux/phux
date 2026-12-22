@@ -309,14 +309,14 @@ impl Local {
         line: &str,
         allow_upgrade: bool,
         patience: Patience<'_>,
-    ) -> Result<Option<Response>, Error> {
+    ) -> Result<Option<Response>, Failed> {
         let response = exchange(stream, line, patience)?;
         let legacy_rejection = matches!(
             &response,
             Response::Fault(Fault::BadRequest { keeper: None, .. })
         );
         if !allow_upgrade || !legacy_rejection {
-            return classify_reply(response, allow_upgrade);
+            return Ok(classify_reply(response, allow_upgrade)?);
         }
         let probe = encode_request(Request::List(ListFilter {
             repo: None,
@@ -325,9 +325,19 @@ impl Local {
         let probe_stream = UnixStream::connect(&self.endpoint.socket)
             .map_err(|err| Error::Keeper(format!("legacy compatibility probe: {err}")))?;
         match exchange(&probe_stream, &probe, prompt())? {
-            stale @ Response::Fault(Fault::Stale { .. }) => classify_reply(stale, allow_upgrade),
-            _ => classify_reply(response, allow_upgrade),
+            stale @ Response::Fault(Fault::Stale { .. }) => {
+                Ok(classify_reply(stale, allow_upgrade)?)
+            }
+            _ => Ok(classify_reply(response, allow_upgrade)?),
         }
+    }
+
+    /// Connect, and say which socket that was when it is certain.
+    fn connect(&self) -> std::io::Result<(UnixStream, Option<SocketFile>)> {
+        let path = &self.endpoint.socket;
+        let before = SocketFile::at(path);
+        let stream = UnixStream::connect(path)?;
+        Ok((stream, before.filter(|_| before == SocketFile::at(path))))
     }
 
     fn start_if_needed(&self, keeper: &mut Option<Child>, spawns: &mut u32) -> Result<(), Error> {
@@ -352,16 +362,23 @@ impl Local {
         let mut keeper: Option<Child> = None;
         let mut spawns = 0;
         let mut replaced_stale = false;
+        // The socket of the keeper that said it is leaving. Releases before
+        // this one answered with it still open, so the next connection can
+        // reach a keeper that will read nothing more.
+        let mut leaving = None;
         loop {
-            match UnixStream::connect(&self.endpoint.socket) {
-                Ok(stream) => {
-                    match self.compatible_exchange(&stream, line, !replaced_stale, patience)? {
+            match self.connect() {
+                Ok((stream, socket)) => {
+                    match self.compatible_exchange(&stream, line, !replaced_stale, patience) {
                         // That keeper exits after saying so; start this build's.
-                        None => {
+                        Ok(None) => {
                             replaced_stale = true;
                             keeper = None;
+                            leaving = socket;
                         }
-                        Some(response) => return Ok(response),
+                        Ok(Some(response)) => return Ok(response),
+                        Err(Failed::Unanswered(_)) if socket.is_some() && socket == leaving => {}
+                        Err(failed) => return Err(failed.into()),
                     }
                 }
                 Err(err) if socket_unavailable(&err) => {
@@ -380,6 +397,48 @@ impl Local {
             }
             std::thread::sleep(pause.min(CONNECT_BUDGET.saturating_sub(elapsed)));
             pause = (pause * 2).min(PAUSE_CAP);
+        }
+    }
+}
+
+/// One keeper's socket. The next keeper binds a new file at the same path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SocketFile {
+    file: (u64, u64),
+    created: (i64, i64),
+}
+
+impl SocketFile {
+    fn at(path: &std::path::Path) -> Option<Self> {
+        use std::os::unix::fs::MetadataExt as _;
+        let meta = std::fs::symlink_metadata(path).ok()?;
+        Some(Self {
+            file: (meta.dev(), meta.ino()),
+            // A file number is used again once it is free.
+            created: (meta.ctime(), meta.ctime_nsec()),
+        })
+    }
+}
+
+/// Why an exchange gave no reply.
+#[derive(Debug)]
+enum Failed {
+    /// The keeper closed the connection without one. It may have carried the
+    /// request out, unless it is known to have stopped reading.
+    Unanswered(Error),
+    Other(Error),
+}
+
+impl From<Error> for Failed {
+    fn from(error: Error) -> Self {
+        Self::Other(error)
+    }
+}
+
+impl From<Failed> for Error {
+    fn from(failed: Failed) -> Self {
+        match failed {
+            Failed::Unanswered(error) | Failed::Other(error) => error,
         }
     }
 }
@@ -419,8 +478,19 @@ const fn prompt() -> Patience<'static> {
     }
 }
 
-fn exchange(stream: &UnixStream, line: &str, patience: Patience<'_>) -> Result<Response, Error> {
-    let broken = |err: std::io::Error| Error::Keeper(format!("exchange failed: {err}"));
+fn exchange(stream: &UnixStream, line: &str, patience: Patience<'_>) -> Result<Response, Failed> {
+    let broken = |err: std::io::Error| {
+        let closed = matches!(
+            err.kind(),
+            std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::BrokenPipe
+        );
+        let error = Error::Keeper(format!("exchange failed: {err}"));
+        if closed {
+            Failed::Unanswered(error)
+        } else {
+            Failed::Other(error)
+        }
+    };
     stream
         .set_read_timeout(Some(patience.reply))
         .map_err(broken)?;
@@ -435,9 +505,11 @@ fn exchange(stream: &UnixStream, line: &str, patience: Patience<'_>) -> Result<R
         .read_line(&mut reply)
         .map_err(broken)?;
     if reply.is_empty() {
-        return Err(Error::Keeper("keeper closed the connection".to_owned()));
+        let error = Error::Keeper("keeper closed the connection".to_owned());
+        return Err(Failed::Unanswered(error));
     }
-    serde_json::from_str(&reply).map_err(|err| Error::Keeper(format!("unreadable reply: {err}")))
+    serde_json::from_str(&reply)
+        .map_err(|err| Error::Keeper(format!("unreadable reply: {err}")).into())
 }
 
 fn unexpected(response: &Response) -> Error {
