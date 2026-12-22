@@ -324,7 +324,13 @@ impl World {
                 }
             }
             _ => {
-                let original = self.dice.of(&self.done.clone())?;
+                // The newest that can be, as a person would: what it touched
+                // must not have changed since.
+                let undoable = |id: &&OperationId| {
+                    let receipt = self.org.receipt(id);
+                    receipt.is_some_and(|receipt| receipt.undo.is_some())
+                };
+                let original = *self.done.iter().rev().find(undoable)?;
                 let undo = self.org.receipt(&original)?.undo.as_ref()?;
                 let pins = undo.pins.iter().filter_map(|pin| {
                     let revision = self.org.revision_of(pin.record)?;
@@ -431,7 +437,7 @@ impl World {
                 })
             }
             4 | 5 => self.about_layout(),
-            6 if self.dice.one_in(2) => self.about_membership(),
+            6 => self.about_membership(),
             _ => self.about_run(),
         }
     }

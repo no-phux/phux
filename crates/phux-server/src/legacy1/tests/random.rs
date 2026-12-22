@@ -92,12 +92,11 @@ impl World {
                 *seen.in_step.entry(word(&command.op)).or_default() += 1;
                 // Had the model done nothing, looking only at what changed
                 // would have shown it.
-                let few = agree::touched(&before, &step).is_empty();
+                let few = agree::touched(&before, &before, &step).is_empty();
                 if few != agree::all(&before, &self.org).is_empty() {
                     return Err("looking at what changed missed something".to_owned());
                 }
             }
-            Followed::ReadAgain(Off::NotTranslated) => {}
             Followed::ReadAgain(Off::NoRequest) => {
                 seen.no_request += 1;
                 // A start, so that a long history never runs out of them.
@@ -219,8 +218,7 @@ fn every_store_1x_accepts_becomes_a_model_and_stays_in_step() -> Result<(), Stri
         return Ok(());
     }
     assert!(seen.odd > 50);
-    // Rare even here, where every second session is an import and many runs
-    // are run zero.
+    // Rare even here, where many runs are run zero.
     let followed: usize = seen.in_step.values().sum();
     assert!(seen.no_request * 100 < followed, "{}", seen.no_request);
     for op in [
@@ -229,6 +227,13 @@ fn every_store_1x_accepts_becomes_a_model_and_stays_in_step() -> Result<(), Stri
         "SessionRename",
         "SessionSetProject",
         "SessionSetLifetime",
+        "SessionDelete",
+        "SessionKill",
+        "ResourceMove",
+        "ResourceMoveMany",
+        "ResourceRemove",
+        "OrganizationUndo",
+        "ArrangementLock",
         "InboxResolve",
         "ResourceCreate",
         "ArrangementReplace",
