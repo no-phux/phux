@@ -158,7 +158,7 @@ fn every_request_is_written_as_its_name_and_fields() {
         json!({"set_facts": {"block": block, "facts": {
             "placeable": true, "needs_binding": false, "can_be_bound_to": false,
             "can_run_again": false, "controllable": true, "ends_with": "creator",
-            "holds_server": false,
+            "holds_server": false, "converses": false,
         }}}),
         json!({"stop_run": {"block": block, "run": 1, "force": false}}),
         json!({"run_again": {"block": block, "expected": 2, "options_digest": digest}}),
@@ -168,12 +168,19 @@ fn every_request_is_written_as_its_name_and_fields() {
         json!({"run_ended": {"block": block, "run": 1, "outcome": {"exited": {"code": 0}}}}),
         json!({"run_lost": {"block": block, "run": 1}}),
         json!({"run_saved": {"block": block, "run": 1, "digest": digest}}),
-        json!({"withdraw": {"block": block}}),
+        json!({"withdraw": {"block": block, "why": "archived"}}),
+        json!({"withdraw": {"block": block, "why": {"ended": {"outcome": {"finished": {"ok": true}}}}}}),
+        json!({"start_again": {"block": block, "run": 1, "generation": 2}}),
         json!({"session_arrange": {
             "session": session, "seen": [[tab, 3]],
             "tabs": [{"key": tab, "name": null, "layout": {"leaf": {
                 "blocks": [block], "front": 0,
             }}}],
+            "remote": [{
+                "key": block,
+                "made_by": {"creator": "a.b", "flavor": "c", "from": null, "base": null},
+                "host_name": "far", "old_id": 7,
+            }],
         }}),
     ]);
 }

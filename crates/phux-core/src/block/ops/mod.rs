@@ -30,11 +30,14 @@ mod arrange;
 mod blocks;
 mod close;
 mod commit;
+#[cfg(test)]
+mod cost;
 mod events;
 mod forget;
 mod open;
 mod place;
 mod restart;
+mod rows;
 mod runs;
 mod sessions;
 mod stops;
@@ -46,6 +49,7 @@ pub use answer::{
     Applied, Closing, Delta, Effect, Event, Gone, Opened, Receipt, Refusal, Reply, Transition,
 };
 pub use restart::Fate;
+pub(in crate::block) use rows::{Touched, changes};
 pub use undo::Undo;
 use work::Work;
 
@@ -261,7 +265,10 @@ fn new_blocks(op: &Op) -> usize {
 const fn only_from_server(op: &Op) -> bool {
     matches!(
         op,
-        Op::CloseExpired { .. } | Op::OwedSettled { .. } | Op::SetFacts { .. }
+        Op::CloseExpired { .. }
+            | Op::OwedSettled { .. }
+            | Op::SetFacts { .. }
+            | Op::StartAgain { .. }
     )
 }
 

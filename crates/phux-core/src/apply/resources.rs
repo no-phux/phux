@@ -4,6 +4,7 @@ use super::{
     Event, ExecState, ExitPolicy, FreshKeys, Group, LaunchSpec, Out, Outcome, ProcIdentity,
     Refusal, Resource, ResourceKey, Revision, TerminateMode, Tx, check_name, validate_groups,
 };
+use crate::arrangement::held_open;
 
 // ---- resources -------------------------------------------------------------
 
@@ -54,7 +55,8 @@ pub(super) fn resource_terminate(
     mode: TerminateMode,
 ) -> Result<Out, Refusal> {
     let a = matching_activation(tx, resource, activation)?;
-    if let Some(tab) = crate::arrangement::locked_tab_closed_by(tx.org, &[resource]) {
+    if let Some(tab) = crate::arrangement::locked_tab_closed_by(tx.org, &lineage(tx.org, resource))
+    {
         return Err(locked_refusal(&tab));
     }
     if !(a.state.is_current() || a.state == ExecState::Lost) {
@@ -72,6 +74,19 @@ pub(super) fn resource_terminate(
         proc: a.host_proc,
     });
     Ok(Out::accepted())
+}
+
+/// `resource` and everything bound to it, which closes with it.
+fn lineage(org: &crate::org::Org, resource: ResourceKey) -> Vec<ResourceKey> {
+    let mut all = vec![resource];
+    let mut next = 0;
+    while let Some(&parent) = all.get(next) {
+        let bound = |r: &&Resource| r.provenance.parent == Some(parent) && !all.contains(&r.key);
+        let children: Vec<_> = org.resources().filter(bound).map(|r| r.key).collect();
+        all.extend(children);
+        next += 1;
+    }
+    all
 }
 
 /// Refuse while `resource`'s activation is current or lost.
@@ -170,7 +185,7 @@ pub(super) fn arrangement_replace(
             .is_some_and(|r| r.kind != crate::ResourceKind::Process)
     });
     validate_groups(groups, visible).map_err(|e| Refusal::invalid("groups", e.to_string()))?;
-    let groups = carry_locks(existing.and_then(|k| tx.arrangement(k)), groups)?;
+    let groups = carry_locks(tx.org, existing.and_then(|k| tx.arrangement(k)), groups)?;
     let (key, revision, created) = if let Some(key) = existing {
         let a = tx.arrangement_mut(key).ok_or(Refusal::NotFound)?;
         a.groups = groups;
@@ -210,8 +225,12 @@ pub(super) fn arrangement_replace(
 /// A replacement's groups with each lock as it stands: a replacement never
 /// locks or unlocks (only [`arrangement_lock`] does), so a client that does
 /// not know the flag cannot drop it. Refused when it would drop a locked
-/// group.
-fn carry_locks(current: Option<&Arrangement>, groups: &[Group]) -> Result<Vec<Group>, Refusal> {
+/// group, or leave it only panes that are already closing.
+fn carry_locks(
+    org: &crate::org::Org,
+    current: Option<&Arrangement>,
+    groups: &[Group],
+) -> Result<Vec<Group>, Refusal> {
     let locked: Vec<(usize, &Group)> = current.map_or_default(|a| {
         a.groups
             .iter()
@@ -219,10 +238,12 @@ fn carry_locks(current: Option<&Arrangement>, groups: &[Group]) -> Result<Vec<Gr
             .filter(|(_, g)| g.locked)
             .collect()
     });
-    if let Some((index, gone)) = locked
-        .iter()
-        .find(|(_, g)| !groups.iter().any(|n| n.id == g.id))
-    {
+    let kept = |old: &Group| {
+        groups
+            .iter()
+            .any(|new| new.id == old.id && (held_open(org, new, &[]) || !held_open(org, old, &[])))
+    };
+    if let Some((index, gone)) = locked.iter().find(|(_, g)| !kept(g)) {
         return Err(locked_refusal(&crate::arrangement::tab_label(gone, *index)));
     }
     Ok(groups
@@ -234,8 +255,8 @@ fn carry_locks(current: Option<&Arrangement>, groups: &[Group]) -> Result<Vec<Gr
         .collect())
 }
 
-/// The refusal a close of a locked tab gets.
-fn locked_refusal(tab: &str) -> Refusal {
+/// The refusal a change that would empty a locked tab gets.
+pub(super) fn locked_refusal(tab: &str) -> Refusal {
     Refusal::invalid("group", format!("{tab} is locked; unlock it first"))
 }
 

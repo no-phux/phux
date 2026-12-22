@@ -107,9 +107,17 @@ pub enum StoreError {
     /// A record did not encode or decode.
     #[error("org store record codec: {0}")]
     Codec(#[from] serde_json::Error),
-    /// Creating the store directory or its backup failed.
+    /// Creating the store directory failed.
     #[error("org store io: {0}")]
     Io(#[from] std::io::Error),
+    /// The copy a migration needs first failed, so nothing was migrated.
+    #[error("org store {} not migrated: {source}", .path.display())]
+    Snapshot {
+        /// The store that was left as it was.
+        path: PathBuf,
+        /// Why it could not be copied.
+        source: phux_work::snapshot::SnapshotError,
+    },
     /// The file's schema is newer than this binary reads.
     #[error("org store schema version {found} is newer than this binary reads ({supported})")]
     UnsupportedVersion {

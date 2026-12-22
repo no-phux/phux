@@ -6,12 +6,13 @@
 
 use std::time::Duration;
 
-use phux_client_core::layout::{ArrangementDoc, Group, kill_pane, leaves};
+use phux_client_core::layout::{ArrangementDoc, Group, kill_pane};
 use phux_client_runtime::Client;
 use phux_client_runtime::control::Status;
 use phux_protocol::ids::{ResourceId, SessionKey};
 use rune::Tx;
 
+use crate::desk::layout::Held;
 use crate::desk::{Desk, NoticeKind};
 
 /// How long a closed tab's terminals wait to be reopened, in seconds: as
@@ -170,8 +171,8 @@ impl Desk {
     ) -> Option<usize> {
         let mut closing = ids.to_vec();
         closing.sort();
-        doc.groups.iter().position(|group: &Group| {
-            let mut held: Vec<_> = (group.state.tree.iter().flat_map(leaves))
+        (0..doc.groups.len()).position(|index| {
+            let mut held: Vec<_> = (doc.panes_in(index).into_iter())
                 .filter(|id| !self.is_document(id))
                 .collect();
             held.sort();
@@ -189,7 +190,7 @@ impl Desk {
         let Some(client) = self.connection.client.clone() else {
             return false;
         };
-        let Some((session, mut doc)) = self.arrangement(&client) else {
+        let Some((base, mut doc)) = self.arrangement(&client) else {
             return false;
         };
         let found: Option<Vec<_>> = (tabs.iter())
@@ -217,14 +218,14 @@ impl Desk {
                 doc.active = doc.active.saturating_sub(1);
             }
             closed.push(Closed {
-                session,
+                session: base.session,
                 group: Some((group, index)),
                 kind: Kind::Tab,
                 terminals,
                 until: self.clock + GRACE,
             });
         }
-        if self.submit_arrangement(&client, session, &doc).is_err() {
+        if self.submit_arrangement(&client, base, &doc).is_err() {
             return false;
         }
         let closed_slots = self.closing_slots(&ids);
@@ -306,8 +307,12 @@ impl Desk {
                 continue;
             };
             let org = client.organization();
-            let Some((_, _, mut doc, _)) = org.arrangement_document(&closed.session) else {
+            let Some((_, revision, mut doc, _)) = org.arrangement_document(&closed.session) else {
                 continue;
+            };
+            let base = Held {
+                session: closed.session,
+                revision,
             };
             let mut group = group;
             group.state.tree = (closed.terminals.iter())
@@ -322,7 +327,7 @@ impl Desk {
                 .unwrap_or(first);
             doc.groups.insert(at, group);
             doc.active = at;
-            if let Err(error) = self.submit_arrangement(&client, closed.session, &doc) {
+            if let Err(error) = self.submit_arrangement(&client, base, &doc) {
                 self.request_terminal_close(alive);
                 return self.say(NoticeKind::Error, format!("Tab not reopened: {error}"));
             }

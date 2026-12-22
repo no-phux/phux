@@ -61,9 +61,8 @@ impl LegacyInvocation {
         workspace
             .groups
             .iter()
-            .find(|candidate| candidate.id == group)
-            .and_then(|candidate| candidate.state.tree.as_ref())
-            .is_some_and(|tree| crate::layout::leaves(tree).contains(anchor))
+            .position(|candidate| candidate.id == group)
+            .is_some_and(|index| workspace.panes_in(index).contains(anchor))
     }
 
     pub(in crate::attach) async fn shutdown(&mut self) {

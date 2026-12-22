@@ -57,6 +57,14 @@ pub(crate) fn bring_to_front() {
 thread_local! {
     /// How often a test's window would have come forward.
     pub(crate) static BROUGHT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Alerts posted since the last [`take_posted`] call in tests.
+    static POSTED: std::cell::RefCell<Vec<Alert>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Alerts posted since the last call, in tests.
+#[cfg(test)]
+pub(crate) fn take_posted() -> Vec<Alert> {
+    POSTED.take()
 }
 
 /// Tests count the window coming forward instead.
@@ -271,6 +279,8 @@ impl Default for Alerts {
 /// Post `alert`, with `sound` where the system plays it with the
 /// notification (Linux); elsewhere the sound plays on its own.
 fn post(alert: &Alert, sound: &Sound) {
+    #[cfg(test)]
+    POSTED.with_borrow_mut(|posted| posted.push(alert.clone()));
     #[cfg(target_os = "linux")]
     linux::post(&alert.id, &alert.title, &alert.body, sound);
     #[cfg(not(target_os = "linux"))]
@@ -333,13 +343,13 @@ impl Alerts {
             .filter(|item| mode_of(item).alerts())
             .filter_map(alert)
             .collect();
-        let replaying = self.quiet_until.is_some_and(|t| Instant::now() < t);
+        let replaying = self.replaying();
         let changes = self.tracker.sync(alerts, visible, !enabled || replaying);
         if !replaying {
             self.fresh.extend(changes.fresh);
         }
         for alert in changes.post {
-            self.raise(alert);
+            self.raise(alert, true);
         }
         for id in &changes.remove {
             if let Some(request) = self.bouncing.remove(id) {
@@ -357,9 +367,13 @@ impl Alerts {
         }
     }
 
+    fn replaying(&self) -> bool {
+        self.quiet_until.is_some_and(|t| Instant::now() < t)
+    }
+
     /// What one newly raised alert does: a notification, a bounce, a
     /// sound, as its status's channels say.
-    fn raise(&mut self, alert: Alert) {
+    fn raise(&mut self, alert: Alert, track_bounce: bool) {
         let Some(status) = alert.status else {
             return post(&alert, &Sound::Off);
         };
@@ -373,9 +387,21 @@ impl Alerts {
         }
         if channels.bounce
             && let Some(request) = crate::dock::attention(status == Status::Blocked)
+            && track_bounce
         {
             self.bouncing.insert(alert.id, request);
         }
+    }
+
+    /// Raise one alert now, outside the list: an edge (such as an agent
+    /// finishing in a focused pane), following its status's channels without
+    /// adding a persistent inbox or Dock badge.
+    pub fn raise_edge(&mut self, alert: Alert) {
+        if self.replaying() {
+            return;
+        }
+        self.posted.insert(alert.id.clone(), alert.target.clone());
+        self.raise(alert, false);
     }
 
     /// Whether `item` counts on the Dock's badge.

@@ -262,9 +262,12 @@ async fn failed_exec_restores_flags_before_waiting_for_rollback_application() {
             after_seq: None,
         })
         .unwrap();
-    let (plan, listener, original) = unexecutable_plan(AgentSessionSeal {
-        bootstraps: vec![bootstrap],
-    });
+    let (plan, listener, original) = unexecutable_plan(
+        &state,
+        AgentSessionSeal {
+            bootstraps: vec![bootstrap],
+        },
+    );
     {
         let exec = plan.exec(&state);
         tokio::pin!(exec);

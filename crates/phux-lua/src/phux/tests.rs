@@ -404,3 +404,75 @@ fn lua_process_changed_follows_foreground_changes_on_a_live_pane() {
     let returned = next_event(&events, "terminal.process_changed");
     assert_eq!(returned.fields["foreground"]["name"], "sh");
 }
+
+/// A block stacked behind another is placed in its window, and closing the
+/// window closes it too. It was the session's only window: the session stays.
+#[test]
+fn closing_a_window_closes_stacked_blocks() -> Result<(), Box<dyn std::error::Error>> {
+    use phux_client::layout::LayoutMutation;
+    use phux_client::layout_ops::LayoutOps;
+
+    let server = Server::start();
+    let host = server.host();
+    let created = call(&host, "session.create", json!({"label": "stack"}));
+    let session = created["session_id"].clone();
+    let window = call(
+        &host,
+        "session.new_window",
+        json!({"session_id": session, "layout": {"split": {
+            "direction": "horizontal",
+            "before": {"block": {"options": sh()}},
+            "after": {"block": {"options": sh()}},
+        }}}),
+    );
+    let blocks = block_list(&window["block_ids"]);
+    let stacked = LayoutMutation::SlotAdd {
+        pane: ids::parse_block(&blocks[1])?,
+        to: ids::parse_block(&blocks[0])?,
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let mut conn = runtime.block_on(phux_client::attach::connection::Connection::connect(
+        &server.socket,
+    ))?;
+    let (arrangement, tab) = runtime.block_on(async {
+        let state = phux_client::state::get_state_on(&mut conn).await?;
+        let (snapshot, _) = state.into_parts();
+        let named = (snapshot.sessions.iter()).find(|session| session.name == "stack");
+        let id = named.ok_or("no session")?.id;
+        let mut ops = LayoutOps::new(&mut conn, id, 1);
+        ops.mutate(stacked).await?;
+        let read = ops.read_arrangement().await?;
+        let tab = read.document.groups.first().ok_or("no tab")?.id;
+        Ok::<_, Box<dyn std::error::Error>>((read.key, tab))
+    })?;
+    let close = json!({"session_id": session, "window_id": window["window_id"]});
+
+    // Locked, it refuses whole: no block ends first.
+    let lock = phux_client::org::lock_group(&mut conn, arrangement, tab, true);
+    runtime.block_on(lock)?;
+    let refused = host.call("session.close_window", args(close.clone()));
+    assert!(refused.is_err_and(|error| error.to_string().contains("locked")));
+    let unlock = phux_client::org::lock_group(&mut conn, arrangement, tab, false);
+    runtime.block_on(unlock)?;
+
+    let listing = json!({ "session_id": session });
+    let listed = call(&host, "session.list_blocks", listing.clone());
+    let hidden = (listed["blocks"].as_array().into_iter().flatten())
+        .find(|block| block["block_id"] == blocks[1].as_str());
+    assert_eq!(
+        hidden.map(|block| &block["window_id"]),
+        Some(&window["window_id"]),
+        "{listed}"
+    );
+    call(&host, "session.close_window", close);
+    eventually(&host, "session.list_blocks", &listing, |listed| {
+        !blocks
+            .iter()
+            .any(|id| listed.to_string().contains(&format!("{id}\"")))
+    });
+    let sessions = call(&host, "session.list", json!({}));
+    assert!(sessions.to_string().contains("\"stack\""), "{sessions}");
+    Ok(())
+}

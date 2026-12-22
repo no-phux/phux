@@ -319,11 +319,13 @@ fn repeated_kitty_image_redraws_stay_within_negotiated_history_page_limit() -> a
 
         let mut manager =
             NativeTerminalManager::new(terminal, 1).map_err(|failure| failure.error)?;
-        assert_eq!(
-            manager.capture(BootstrapLimits::default()).unwrap_err(),
-            NativeStateError::LimitExceeded,
-            "an image above the 1 MiB default exceeds the default history page limit"
+        let (cursor, max_bytes, max_rows) =
+            install_leased_generation(&mut manager, BootstrapLimits::default());
+        assert!(
+            matches!(history_at(&manager, &cursor, 0, max_bytes, max_rows), Ok(only) if only.finish),
+            "an image above the 1 MiB default is left out of default history pages"
         );
+        assert!(manager.release_generation(&cursor).is_ok());
         let opted_in = BootstrapLimits::clamped(
             phux_protocol::DEFAULT_BOOTSTRAP_CHUNK_BYTES,
             phux_protocol::MAX_HISTORY_PAGE_BYTES,

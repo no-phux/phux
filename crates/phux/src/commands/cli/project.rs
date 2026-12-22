@@ -24,8 +24,9 @@ pub(crate) struct ProjectArgs {
 
 /// Manage git worktrees and their bound sessions
 ///
-/// Each worktree binds to one session whose name is derived from the
-/// worktree's directory basename; phux stores no worktree state.
+/// A worktree's session is the one made in its directory, whatever it is
+/// called now. A new one is named after the directory; phux stores no
+/// worktree state.
 #[derive(Debug, Args)]
 #[usage(
     example = "phux worktree new feature/login",
@@ -170,7 +171,7 @@ pub(crate) enum ProjectAction {
     },
 }
 
-/// `phux worktree <action>` — git worktrees bound to sessions by name.
+/// `phux worktree <action>` — git worktrees and their sessions.
 #[derive(Debug, Subcommands)]
 pub(crate) enum WorktreeAction {
     /// List the repository's worktrees and their bound sessions
@@ -231,7 +232,8 @@ pub(crate) enum WorktreeAction {
     /// Open the session bound to an existing worktree, creating it if absent
     ///
     /// Idempotent: an already-live session is reported and left alone, so
-    /// scripts and keybindings can call this without checking first.
+    /// scripts and keybindings can call this without checking first. Refuses
+    /// when a session made in another directory has the worktree's name.
     Open {
         /// Worktree path, branch, or derived session name.
         target: String,
@@ -252,14 +254,16 @@ pub(crate) enum WorktreeAction {
     /// Remove a worktree, killing the session bound to it first
     ///
     /// The session is killed before git runs, because a shell sitting in
-    /// the directory holds it open. Refuses the worktree you are standing
-    /// in.
+    /// the directory holds it open. A session of the same name made elsewhere
+    /// is left running. Refuses the worktree you are standing in, and one
+    /// with several sessions. Without `--force`, also refuses to end a session
+    /// that has another name, or to leave one that may be the worktree's own.
     #[usage(alias = "rm")]
     Remove {
         /// Worktree path, branch, or derived session name.
         target: String,
 
-        /// Pass --force to git, removing a worktree with local changes.
+        /// Remove it despite local changes, or an unexpected session.
         #[usage(long)]
         force: bool,
 

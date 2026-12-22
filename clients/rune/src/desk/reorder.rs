@@ -207,7 +207,7 @@ impl Desk {
             return;
         }
         if phase == Phase::Down {
-            let members = self.row_tab(grab).map(|tab| tab.resources.clone());
+            let members = (self.row_tab(grab)).map(|tab| tab.members().cloned().collect());
             self.connection.reorder.origin = Some(Origin {
                 tab_x: self.strip_tab_x(grab),
                 point,
@@ -252,7 +252,7 @@ impl Desk {
 
     fn unchanged(&self, grab: Grab, start: &Origin) -> bool {
         start.grab == grab
-            && start.members.as_deref() == self.row_tab(grab).map(|tab| tab.resources.as_slice())
+            && start.members == (self.row_tab(grab)).map(|tab| tab.members().cloned().collect())
     }
 
     fn finish_drop(&mut self, grab: Grab, target: Grab) {
@@ -385,14 +385,14 @@ impl Desk {
         let Some(client) = self.connection.client.clone() else {
             return;
         };
-        let Some((session, mut doc)) = self.arrangement(&client) else {
+        let Some((base, mut doc)) = self.arrangement(&client) else {
             return;
         };
         if doc
             .add_tab(&ResourceId::local(id), &ResourceId::local(to))
             .is_ok()
         {
-            self.write_arrangement(&client, session, &doc, "Not added as a tab");
+            self.write_arrangement(&client, base, &doc, "Not added as a tab");
         }
     }
 
@@ -402,11 +402,11 @@ impl Desk {
         let Some(client) = self.connection.client.clone() else {
             return false;
         };
-        let Some((session, mut doc)) = self.arrangement(&client) else {
+        let Some((base, mut doc)) = self.arrangement(&client) else {
             return false;
         };
         let moved = rows::move_group(&mut doc, from, to)
-            && self.write_arrangement(&client, session, &doc, "Tab not moved");
+            && self.write_arrangement(&client, base, &doc, "Tab not moved");
         if moved {
             self.tab_moved_here(from, to);
         }

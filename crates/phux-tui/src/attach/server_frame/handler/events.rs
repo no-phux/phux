@@ -5,7 +5,7 @@ use phux_protocol::ids::{ClientId, ResourceId};
 use phux_protocol::wire::frame::{AgentEvent, ArrangementOwner, FrameKind, ResourceLifecycle};
 
 use super::closed::session_deleted;
-use super::spawned::{close_floating, hold_failed_floating, window_holding_pane};
+use super::spawned::{close_floating, hold_failed_floating};
 use super::{FrameCtx, FrameOutcome, KernelRoute, input_authority_notice};
 use crate::render::chrome::status_bar::Notice;
 
@@ -96,7 +96,7 @@ pub(super) fn handle_agent_event<W: crate::attach::RenderSink>(
         {
             let learned = ctx.leaves.note_spawned(&terminal, kind);
             FrameOutcome {
-                layout_replaced: learned && window_holding_pane(ctx.workspace, &terminal).is_some(),
+                layout_replaced: learned && ctx.workspace.group_of(&terminal).is_some(),
                 members_dirty: true,
                 foreign_pane_set_dirty: true,
                 ..FrameOutcome::default()
@@ -277,7 +277,7 @@ fn fold_agent_ask<W: crate::attach::RenderSink>(
     terminal: ResourceId,
     event: AgentEvent,
 ) -> FrameOutcome {
-    let local = window_holding_pane(ctx.workspace, &terminal).is_some();
+    let local = ctx.workspace.group_of(&terminal).is_some();
     let question = match &event {
         AgentEvent::Asked { question, .. } if !question.trim().is_empty() => Some(question.clone()),
         _ => None,

@@ -20,7 +20,9 @@
 rust = { version = "1.100.1", mr_boxington = true }
 # Ghostty needs Zig >= 0.17; 0.17.0 crashes building it cold on Linux (#2249).
 zig = "0.17.1"
-node = "26"
+# Exact: Pi Roam (integrations/pi-roam) refuses to run on an older 26, and "26"
+# is satisfied by whichever one a machine or a CI runner already has.
+node = "26.15.1"
 # flake.nix reads this value directly, so the Nix shell cannot lag behind it
 # the way it did at 1.3.13 while this said 1.4.0. The demo image in
 # no-phux/website pins the same tag; this file does not check that image.

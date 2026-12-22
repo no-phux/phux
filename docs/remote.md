@@ -307,4 +307,4 @@ Revoking refuses new connections and closes admitted live ones without restart, 
 - **Token revoked or certificate authority changed**: rerun `phux host add NAME`.
 - **`incompatible protocol`**: releases too far apart; follow [Versions](./troubleshooting.md#versions) remotely.
 - **Older remote server, same protocol major**: `ssh HOST phux update`, then `ssh HOST phux upgrade`; panes survive.
-- **A paired phone can't close or organize panes**: it predates those permissions; on the server run `phux workload repair-paired sha256:ID` (from `phux workload list`), then reconnect.
+- **A paired phone can't close sessions, or organize panes**: it predates those permissions; on the server run `phux workload repair-paired sha256:ID` (from `phux workload list`), then reconnect.

@@ -1,13 +1,13 @@
 //! What a client older than 2.0 needs, through the server's adapter.
 
 use phux_core::block::{
-    ArrangedTab, BlockKey, Caller, CloseTarget, Command, Op, Place, Refusal, Rule, Side, TabKey,
-    Why,
+    ArrangedTab, BlockKey, Caller, CloseTarget, Command, Event, Gone, Home, Op, Party, Place,
+    Refusal, RemoteEntry, Rule, Side, TabKey, Why,
 };
 use phux_core::{Actor, PrincipalId, Revision, SessionKey, SessionLifetime};
 
-use super::host::{Host, beside, close, new_tab, owner};
-use crate::support::{leaf, row, stack, tab_key};
+use super::host::{Host, LOCAL, beside, close, new_block, new_tab, owner};
+use crate::support::{block_key, leaf, row, stack, tab_key};
 
 fn seen(host: &Host, session: SessionKey) -> Vec<(TabKey, Revision)> {
     let tabs = &host.model.session(session).unwrap().tabs;
@@ -37,6 +37,7 @@ fn a_whole_layout_replaces_every_tab_and_keeps_the_ids_it_chose() {
         session,
         seen: seen(host, session),
         tabs,
+        remote: Vec::new(),
     };
     let chosen = tab_key(0x77);
     let tabs = vec![alone(chosen, b), alone(one, a)];
@@ -84,6 +85,7 @@ fn a_whole_layout_respects_locks_closes_and_what_it_can_not_say() {
         session,
         seen: seen(host, session),
         tabs,
+        remote: Vec::new(),
     };
     let gone = arrange(&host, vec![alone(two, b)]);
     assert_eq!(host.refused(gone), Refusal::TabLocked(one));
@@ -131,6 +133,7 @@ fn what_an_old_client_can_not_have_kept_is_kept_for_it() {
         session,
         seen: seen(&host, session),
         tabs,
+        remote: Vec::new(),
     });
     let after = host.model.tab(key).unwrap();
     assert_eq!(
@@ -169,4 +172,85 @@ fn an_old_client_keeps_its_names_and_its_retries() {
     assert_eq!(heard.reply, made.reply);
     host.line1 = false;
     assert_eq!(host.send(&other, &command).unwrap_err(), Refusal::Reused);
+}
+
+#[test]
+fn an_old_layout_may_bring_and_drop_remote_entries() {
+    let mut host = Host::new();
+    host.line1 = true;
+    let session = host.work();
+    let a = host.block(new_tab(session));
+    let one = host.tab(a);
+    let entry = |n: u8, old_id| RemoteEntry {
+        key: block_key(n),
+        made_by: new_block(LOCAL).made_by,
+        host_name: "far".to_owned(),
+        old_id,
+    };
+    let arrange = |host: &Host, tabs, remote| Op::SessionArrange {
+        session,
+        seen: seen(host, session),
+        tabs,
+        remote,
+    };
+    let (two, x, y) = (tab_key(0x77), block_key(0xf1), block_key(0xf2));
+    let stacked = ArrangedTab {
+        key: two,
+        name: None,
+        layout: stack(&[0xf1, 0xf2], 1),
+    };
+    let both = vec![alone(one, a), stacked];
+    let op = arrange(&host, both.clone(), vec![entry(0xf1, 7), entry(0xf2, 8)]);
+    let made = host.ok(op);
+    assert!(made.effects.is_empty(), "nothing is asked of that host");
+    let block = host.model.block(x).unwrap();
+    let home = Home::Unmatched {
+        host_name: "far".to_owned(),
+        old_id: 7,
+    };
+    assert_eq!(
+        (&block.home, block.borrowed, host.tab(x)),
+        (&home, true, two)
+    );
+    assert_eq!(block.started_by.party, Party::Unknown.into());
+    assert!(host.alias(y) > host.alias(x));
+
+    // Sent again it changes nothing; pointed elsewhere it is the same entry.
+    let same = arrange(&host, both.clone(), vec![entry(0xf1, 7), entry(0xf2, 8)]);
+    assert!(host.ok(same).transition.deltas.is_empty());
+    let alias = host.alias(x);
+    let turned = arrange(&host, both.clone(), vec![entry(0xf1, 9), entry(0xf2, 8)]);
+    host.ok(turned);
+    let block = host.model.block(x).unwrap();
+    assert!(matches!(block.home, Home::Unmatched { old_id: 9, .. }));
+    assert_eq!(block.alias, alias);
+
+    // What the list and the layout disagree about is refused.
+    for remote in [vec![entry(0xf1, 9)], vec![]] {
+        let wrong = arrange(&host, both.clone(), remote);
+        assert!(matches!(host.refused(wrong), Refusal::Invalid(_)));
+    }
+    let extra = arrange(&host, vec![alone(one, a)], vec![entry(0xf1, 9)]);
+    assert!(matches!(host.refused(extra), Refusal::Invalid(_)));
+    let mut taken = entry(0, 1);
+    taken.key = a;
+    let taken = arrange(&host, vec![alone(one, a)], vec![taken]);
+    assert_eq!(host.refused(taken), Refusal::AlreadyHere(a));
+
+    // Left out, it goes, and its host hears nothing.
+    let left = arrange(
+        &host,
+        vec![alone(one, a), alone(two, y)],
+        vec![entry(0xf2, 8)],
+    );
+    let gone = host.ok(left);
+    assert!(
+        gone.transition
+            .events
+            .contains(&Event::Left(x, Gone::Unshown))
+    );
+    assert!(gone.effects.is_empty() && host.model.owed().count() == 0);
+    let none = arrange(&host, vec![alone(one, a)], Vec::new());
+    host.ok(none);
+    assert_eq!(host.model.blocks().count(), 1);
 }

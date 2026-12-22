@@ -9,7 +9,6 @@ use crate::attach::input_dispatch::args::{
 };
 use crate::attach::input_dispatch::ctx::DispatchCtx;
 use crate::attach::input_dispatch::effects::{ActionEffects, ReattachTarget};
-use crate::attach::input_dispatch::pickers::window_holding;
 use crate::render::overlay::PromptOverlay;
 
 use super::{ActionCall, attach_frame, attach_in_flight, focus_in_window, spawn_place};
@@ -139,7 +138,7 @@ pub(super) fn open_satellite_pane(
     target: ResourceId,
     name: String,
 ) {
-    if let Some(index) = window_holding(ctx.workspace, &target) {
+    if let Some(index) = ctx.workspace.group_of(&target) {
         focus_in_window(ctx, effects, index, target);
         return;
     }

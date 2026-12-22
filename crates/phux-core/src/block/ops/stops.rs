@@ -1,7 +1,5 @@
 //! Stopping runs, and remembering the ones whose block is already gone.
 
-use std::sync::Arc;
-
 use super::answer::{Effect, Refusal};
 use super::work::Work;
 use crate::activation::ProcIdentity;
@@ -71,17 +69,12 @@ impl Work<'_> {
             extra: Extra::new(),
         };
         self.effects.push(stop.effect(self.model.host));
-        let key = (stop.block, stop.run.id);
-        self.model.stops.insert(key, Arc::new(stop));
+        self.write(stop);
     }
 
     /// The last run a key had whose end nobody has confirmed.
     pub(super) fn last_stop(&self, key: BlockKey) -> Option<RunId> {
-        let stops = self.model.stops.values();
-        let runs = stops
-            .filter(|stop| stop.block == key)
-            .map(|stop| stop.run.id);
-        runs.max()
+        self.model.stops_of(key).map(|stop| stop.run.id).last()
     }
 
     /// The stop pending for a run whose block is gone, if the caller may
@@ -95,6 +88,9 @@ impl Work<'_> {
         let Some(stop) = self.model.stops.get(&(key, run)) else {
             return Ok(None);
         };
+        if let Some(claimed) = generation {
+            self.not_held(key, &stop.creator, &stop.run, claimed)?;
+        }
         if self.caller.is_server() {
             return Ok(Some(stop));
         }
@@ -121,7 +117,7 @@ impl Work<'_> {
             return Ok(false);
         };
         if !lost || stop.run.proc.is_none() {
-            self.model.stops.remove(&(key, run));
+            self.drop_stop((key, run));
         }
         Ok(true)
     }
@@ -146,7 +142,7 @@ impl Work<'_> {
             stop.run.proc = Some(proc.into());
         }
         self.effects.push(stop.effect(self.model.host));
-        self.model.stops.insert((key, run), Arc::new(stop));
+        self.write(stop);
         Ok(true)
     }
 }

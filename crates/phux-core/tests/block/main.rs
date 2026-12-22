@@ -14,6 +14,7 @@ mod geometry;
 mod model;
 mod names;
 mod ops;
+mod random;
 mod records;
 mod requests;
 mod rules;

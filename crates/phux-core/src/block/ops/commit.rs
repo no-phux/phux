@@ -1,15 +1,17 @@
 //! From a carried-out request to what is committed, and into the model once
 //! it is.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use serde::Serialize;
 
 use super::answer::{Applied, Delta, Receipt, Refusal, Transition};
+use super::rows::changes;
 use super::work::Work;
 use super::{Undo, is_report};
 use crate::activation::SessionLifetime;
+use crate::block::map::Map;
 use crate::block::model::{Model, shown_with};
 use crate::block::record::{Block, Detached, OnEnd, Why};
 use crate::block::request::Op;
@@ -23,15 +25,19 @@ impl Work<'_> {
     /// Hold the result to every check and work out what changed.
     pub(super) fn finish(mut self, op: &Op) -> Result<Applied, Refusal> {
         self.settle();
-        let before = self.before;
-        settle_revisions(&before.sessions, &mut self.model.sessions);
-        settle_revisions(&before.tabs, &mut self.model.tabs);
-        settle_revisions(&before.blocks, &mut self.model.blocks);
+        self.settle_revisions();
         if !overrides_locks(op) {
-            self.check_locks()?;
+            let tabs = self.tabs_losing_blocks();
+            let checked = self.check_locks(&tabs);
+            #[cfg(debug_assertions)]
+            self.assert_no_other_lock(&checked);
+            checked?;
         }
-        if let Some(broken) = self.model.check().into_iter().next() {
-            return Err(Self::overtaken(op, Refusal::Breaks(broken)));
+        let broken = self.model.check_touched(self.before, &self.touched);
+        #[cfg(debug_assertions)]
+        self.model.assert_checked(&broken);
+        if let Some(broken) = broken.into_iter().next() {
+            return Err(self.overtaken(op, Refusal::Breaks(broken)));
         }
         self.raise_views();
         self.reply.revision = self.revision_named(op);
@@ -61,7 +67,7 @@ impl Work<'_> {
             op: op.clone(),
             at: self.now,
             reply: self.reply.clone(),
-            undo: Undo::of(op, self.before, &self.model),
+            undo: Undo::of(op, self.before, &self.model, &self.touched),
         };
         let record = Record::Receipt(receipt.operation);
         if receipt.undo.is_some() && writable(&record, &receipt).is_err() {
@@ -78,33 +84,59 @@ impl Work<'_> {
     /// Only for what was sound before. What the request itself asked for
     /// wrongly is left for the check to refuse.
     fn settle(&mut self) {
-        let blocks = self.model.blocks();
-        let stranded = blocks.filter(|block| self.is_stranded(block));
-        let stranded: Vec<_> = stranded.map(|block| block.key).collect();
+        let mut stranded = BTreeSet::new();
+        for block in &self.touched.blocks {
+            stranded.extend(self.model.guests_of(*block).chain([*block]));
+        }
+        stranded.retain(|key| self.model.block(*key).is_some_and(|b| self.is_stranded(b)));
         for key in stranded {
-            let detached = Detached {
-                why: Why::NotPlaced.into(),
-                since: self.now,
-            };
-            if let Some(block) = self.model.blocks.get_mut(&key) {
-                Arc::make_mut(block).detached = Some(detached.into());
+            let (why, since) = (Why::NotPlaced.into(), self.now);
+            if let Ok(mut block) = self.block_mut(key) {
+                block.detached = Some(Detached { why, since }.into());
             }
         }
-        let unbound = self.model.blocks().filter(|block| block.bound_to.is_none());
-        let kept: BTreeSet<_> = unbound.map(|block| block.session).collect();
-        let (before, intake) = (self.before, self.model.intake);
-        self.model.sessions.retain(|key, session| {
-            session.lifetime == SessionLifetime::Persistent
-                || kept.contains(key)
-                || *key == intake
-                || before.session(*key).is_none()
-        });
-        let (sessions, tabs, blocks) = (&self.model.sessions, &self.model.tabs, &self.model.blocks);
-        self.model.closes.retain(|_, close| match close.target {
-            CloseTarget::Session(key) => sessions.contains_key(&key),
-            CloseTarget::Tab(key) => tabs.contains_key(&key),
-            CloseTarget::Block(key) => blocks.contains_key(&key),
-        });
+        for key in self.sessions_of_touched_blocks() {
+            self.end_if_empty(key);
+        }
+        for key in self.touched.sessions.clone() {
+            self.end_if_empty(key);
+        }
+        let (sessions, tabs, blocks) = (
+            &self.touched.sessions,
+            &self.touched.tabs,
+            &self.touched.blocks,
+        );
+        let gone = sessions.iter().copied().map(CloseTarget::Session);
+        let gone = gone.chain(tabs.iter().copied().map(CloseTarget::Tab));
+        let gone = gone.chain(blocks.iter().copied().map(CloseTarget::Block));
+        let gone = gone.filter(|target| !self.model.has(*target));
+        let pointless: Vec<_> = gone
+            .flat_map(|target| self.model.closes_of(target))
+            .collect();
+        for close in pointless {
+            self.drop_close(close);
+        }
+    }
+
+    /// Every session a touched block was or is in.
+    fn sessions_of_touched_blocks(&self) -> BTreeSet<SessionKey> {
+        let blocks = self.touched.blocks.iter();
+        let was = blocks.clone().filter_map(|key| self.before.block(*key));
+        let is = blocks.filter_map(|key| self.model.block(*key));
+        was.chain(is).map(|block| block.session).collect()
+    }
+
+    /// An ephemeral session ends with the last block that keeps it. One this
+    /// request made empty is left for the check.
+    fn end_if_empty(&mut self, key: SessionKey) {
+        let ends = self
+            .model
+            .session(key)
+            .is_some_and(|session| session.lifetime == SessionLifetime::Ephemeral);
+        let known = self.before.session(key).is_some();
+        if ends && known && key != self.model.intake && !self.model.is_kept(key) {
+            self.drop_session(key);
+        }
     }
 
     /// Whether the block it is shown with left it behind, in this request.
@@ -120,47 +152,91 @@ impl Work<'_> {
                 .is_none_or(|host| host.session != block.session)
     }
 
-    /// A locked tab keeps at least one block that is staying.
-    fn check_locks(&self) -> Result<(), Refusal> {
-        for tab in self.model.tabs().filter(|tab| tab.locked) {
-            let was = self.before.tab(tab.key).is_some_and(|tab| tab.locked);
-            if !was && staying(&self.model, tab) == 0 {
-                return Err(Refusal::NothingToLock(tab.key));
+    /// Every tab that may have lost a block that was staying, or its unlocked
+    /// state: touched ones, those of touched blocks, and those a new close
+    /// reaches.
+    fn tabs_losing_blocks(&self) -> BTreeSet<TabKey> {
+        let mut tabs = self.touched.tabs.clone();
+        let mut blocks = self.touched.blocks.clone();
+        for close in &self.touched.closes {
+            match self.model.closes.get(close).map(|close| close.target) {
+                Some(CloseTarget::Block(key)) => blocks.extend(self.model.with_bound(key)),
+                Some(CloseTarget::Tab(key)) => {
+                    tabs.insert(key);
+                    let held = self.model.tab(key).into_iter().flat_map(Tab::blocks);
+                    blocks.extend(held.flat_map(|block| self.model.with_bound(block)));
+                }
+                Some(CloseTarget::Session(key)) => tabs.extend(self.model.tabs_of(key)),
+                None => {}
             }
         }
-        for tab in self.before.tabs().filter(|tab| tab.locked) {
-            let left = self.model.tab(tab.key);
-            let left = left.map_or(0, |tab| staying(&self.model, tab));
+        for block in blocks {
+            tabs.extend(self.model.tabs_with(block));
+        }
+        tabs
+    }
+
+    /// A locked tab keeps at least one block that is staying.
+    fn check_locks(&self, tabs: &BTreeSet<TabKey>) -> Result<(), Refusal> {
+        for key in tabs {
+            let (was, is) = (self.before.tab(*key), self.model.tab(*key));
+            let left = is.map(|tab| staying(&self.model, tab));
+            let Some(was) = was.filter(|tab| tab.locked) else {
+                if left == Some(0) && is.is_some_and(|tab| tab.locked) {
+                    return Err(Refusal::NothingToLock(*key));
+                }
+                continue;
+            };
             // A tab with nothing staying already is not what this emptied,
             // unless it takes the tab itself.
-            let gone = self.model.tab(tab.key).is_none();
-            let emptied = gone || (left == 0 && staying(self.before, tab) > 0);
+            let emptied = left.is_none_or(|left| left == 0 && staying(self.before, was) > 0);
             if emptied {
-                return Err(Refusal::TabLocked(tab.key));
+                return Err(Refusal::TabLocked(*key));
             }
         }
         Ok(())
     }
 
+    /// Looking at every tab must find what looking at a few did.
+    #[cfg(debug_assertions)]
+    fn assert_no_other_lock(&self, found: &Result<(), Refusal>) {
+        crate::block::map::uncounted(|| {
+            let all = self.before.tabs().chain(self.model.tabs());
+            let all = all.map(|tab| tab.key).collect();
+            assert_eq!(self.check_locks(&all).is_ok(), found.is_ok());
+        });
+    }
+
     /// Raise the view of every session a reader would now see differently.
     fn raise_views(&mut self) {
         let mut seen = BTreeSet::new();
-        for (was, is) in changes(&self.before.sessions, &self.model.sessions) {
+        for (was, is) in changes(
+            &self.touched.sessions,
+            &self.before.sessions,
+            &self.model.sessions,
+        ) {
             seen.extend(was.or(is).map(|session| session.key));
         }
-        for (was, is) in changes(&self.before.tabs, &self.model.tabs) {
+        for (was, is) in changes(&self.touched.tabs, &self.before.tabs, &self.model.tabs) {
             seen.extend(was.into_iter().chain(is).map(|tab| tab.session));
         }
-        for (was, is) in changes(&self.before.blocks, &self.model.blocks) {
+        for (was, is) in changes(
+            &self.touched.blocks,
+            &self.before.blocks,
+            &self.model.blocks,
+        ) {
             seen.extend(was.into_iter().chain(is).map(|block| block.session));
         }
-        for (was, is) in changes(&self.before.closes, &self.model.closes) {
+        for (was, is) in changes(
+            &self.touched.closes,
+            &self.before.closes,
+            &self.model.closes,
+        ) {
             let target = was.or(is).map(|close| close.target);
             seen.extend(target.and_then(|target| self.session_of(target)));
         }
         for key in seen {
-            if let Some(session) = self.model.sessions.get_mut(&key) {
-                let session = Arc::make_mut(session);
+            if let Ok(mut session) = self.session_mut(key) {
                 session.view = session.view.saturating_add(1);
             }
         }
@@ -192,9 +268,9 @@ impl Work<'_> {
     /// Every record write, removals first: a name or a number one record
     /// gives up may be another's by the end.
     fn deltas(&self) -> Result<Vec<Delta>, Refusal> {
-        let (before, after) = (self.before, &self.model);
+        let (before, after, touched) = (self.before, &self.model, &self.touched);
         let (mut drops, mut puts) = (Vec::new(), Vec::new());
-        for (was, is) in changes(&before.sessions, &after.sessions) {
+        for (was, is) in changes(&touched.sessions, &before.sessions, &after.sessions) {
             match (was, is) {
                 (_, Some(row)) => {
                     writable(&Record::Session(row.key), &**row)?;
@@ -203,7 +279,7 @@ impl Work<'_> {
                 (was, None) => drops.extend(was.map(|row| Delta::DropSession(row.key))),
             }
         }
-        for (was, is) in changes(&before.tabs, &after.tabs) {
+        for (was, is) in changes(&touched.tabs, &before.tabs, &after.tabs) {
             match (was, is) {
                 (_, Some(row)) => {
                     writable(&Record::Tab(row.key), &**row)?;
@@ -212,7 +288,7 @@ impl Work<'_> {
                 (was, None) => drops.extend(was.map(|row| Delta::DropTab(row.key))),
             }
         }
-        for (was, is) in changes(&before.blocks, &after.blocks) {
+        for (was, is) in changes(&touched.blocks, &before.blocks, &after.blocks) {
             match (was, is) {
                 (_, Some(row)) => {
                     writable(&Record::Block(row.key), &**row)?;
@@ -221,7 +297,7 @@ impl Work<'_> {
                 (was, None) => drops.extend(was.map(|row| Delta::DropBlock(row.key))),
             }
         }
-        for (was, is) in changes(&before.closes, &after.closes) {
+        for (was, is) in changes(&touched.closes, &before.closes, &after.closes) {
             match (was, is) {
                 (_, Some(row)) => {
                     writable(&Record::Close(row.close), &**row)?;
@@ -230,7 +306,7 @@ impl Work<'_> {
                 (was, None) => drops.extend(was.map(|row| Delta::DropClose(row.close))),
             }
         }
-        for (was, is) in changes(&before.owed, &after.owed) {
+        for (was, is) in changes(&touched.owed, &before.owed, &after.owed) {
             match (was, is) {
                 (_, Some(row)) => puts.push(Delta::PutOwed(Arc::clone(row))),
                 (was, None) => {
@@ -238,7 +314,7 @@ impl Work<'_> {
                 }
             }
         }
-        for (was, is) in changes(&before.stops, &after.stops) {
+        for (was, is) in changes(&touched.stops, &before.stops, &after.stops) {
             match (was, is) {
                 (_, Some(row)) => {
                     let (block, run) = (row.block, row.run.id);
@@ -250,7 +326,7 @@ impl Work<'_> {
                 }
             }
         }
-        for (_, is) in changes(&before.externals, &after.externals) {
+        for (_, is) in changes(&touched.externals, &before.externals, &after.externals) {
             if let Some(row) = is {
                 let record = Record::External {
                     creator: row.creator.clone(),
@@ -331,22 +407,6 @@ fn writable<T: Serialize>(record: &Record, row: &T) -> Result<(), Refusal> {
     })
 }
 
-pub(super) type Change<'a, V> = (Option<&'a Arc<V>>, Option<&'a Arc<V>>);
-
-/// Every row that differs, as it was and as it is.
-pub(super) fn changes<'a, K: Ord, V>(
-    before: &'a BTreeMap<K, Arc<V>>,
-    after: &'a BTreeMap<K, Arc<V>>,
-) -> impl Iterator<Item = Change<'a, V>> {
-    let dropped = before.iter().filter(|(key, _)| !after.contains_key(key));
-    let put = after.iter().filter_map(|(key, row)| {
-        let was = before.get(key);
-        let same = was.is_some_and(|was| Arc::ptr_eq(was, row));
-        (!same).then_some((was, Some(row)))
-    });
-    dropped.map(|(_, row)| (Some(row), None)).chain(put)
-}
-
 trait Versioned: Clone + PartialEq {
     fn revision(&mut self) -> &mut Revision;
 }
@@ -363,22 +423,43 @@ macro_rules! versioned {
 
 versioned! { Session Tab Block }
 
-/// One step for each row that changed, none for one that came out the same.
-fn settle_revisions<K: Ord, V: Versioned>(
-    before: &BTreeMap<K, Arc<V>>,
-    after: &mut BTreeMap<K, Arc<V>>,
-) {
-    for (key, row) in after {
-        let Some(was) = before.get(key).filter(|was| !Arc::ptr_eq(was, row)) else {
-            continue;
-        };
-        if **was == **row {
-            *row = Arc::clone(was);
-            continue;
+impl Work<'_> {
+    /// One step for each row that changed, none for one that came out the
+    /// same.
+    fn settle_revisions(&mut self) {
+        let before = self.before;
+        let sessions = stepped(
+            &self.touched.sessions,
+            &before.sessions,
+            &self.model.sessions,
+        );
+        let tabs = stepped(&self.touched.tabs, &before.tabs, &self.model.tabs);
+        let blocks = stepped(&self.touched.blocks, &before.blocks, &self.model.blocks);
+        for row in sessions {
+            self.model.put_session(row);
         }
+        for row in tabs {
+            self.model.put_tab(row);
+        }
+        for row in blocks {
+            self.model.put_block(row);
+        }
+    }
+}
+
+/// Every row that changed, one revision on.
+fn stepped<K: Ord, V: Versioned>(
+    touched: &BTreeSet<K>,
+    before: &Map<K, Arc<V>>,
+    after: &Map<K, Arc<V>>,
+) -> Vec<Arc<V>> {
+    let rows = changes(touched, before, after).filter_map(|(was, is)| was.and(is));
+    let mut rows: Vec<_> = rows.cloned().collect();
+    for row in &mut rows {
         let revision = Arc::make_mut(row).revision();
         *revision = revision.next();
     }
+    rows
 }
 
 impl Model {
@@ -389,55 +470,53 @@ impl Model {
             self.write(delta);
         }
         if let Some(receipt) = &transition.receipt {
-            let receipt = Arc::new(receipt.clone());
-            self.receipts.insert(receipt.operation, receipt);
+            self.put_receipt(Arc::new(receipt.clone()));
         }
     }
 
     fn write(&mut self, delta: &Delta) {
         match delta {
             Delta::PutSession(row) => {
-                self.sessions.insert(row.key, Arc::clone(row));
+                self.put_session(Arc::clone(row));
             }
             Delta::DropSession(key) => {
-                self.sessions.remove(key);
+                self.drop_session(key);
             }
             Delta::PutTab(row) => {
-                self.tabs.insert(row.key, Arc::clone(row));
+                self.put_tab(Arc::clone(row));
             }
             Delta::DropTab(key) => {
-                self.tabs.remove(key);
+                self.drop_tab(key);
             }
             Delta::PutBlock(row) => {
-                self.blocks.insert(row.key, Arc::clone(row));
+                self.put_block(Arc::clone(row));
             }
             Delta::DropBlock(key) => {
-                self.blocks.remove(key);
+                self.drop_block(key);
             }
             Delta::PutClose(row) => {
-                self.closes.insert(row.close, Arc::clone(row));
+                self.put_close(Arc::clone(row));
             }
             Delta::DropClose(key) => {
-                self.closes.remove(key);
+                self.drop_close(key);
             }
             Delta::PutOwed(row) => {
-                self.owed.insert((row.host, row.block), Arc::clone(row));
+                self.put_owed(Arc::clone(row));
             }
             Delta::DropOwed(host, block) => {
-                self.owed.remove(&(*host, *block));
+                self.drop_owed(&(*host, *block));
             }
             Delta::PutExternal(row) => {
-                let name = (row.creator.clone(), row.id.clone());
-                self.externals.insert(name, Arc::clone(row));
+                self.put_external(row);
             }
             Delta::PutStop(row) => {
-                self.stops.insert((row.block, row.run.id), Arc::clone(row));
+                self.put_stop(Arc::clone(row));
             }
             Delta::DropStop(block, run) => {
-                self.stops.remove(&(*block, *run));
+                self.drop_stop(&(*block, *run));
             }
             Delta::PutReceipt(row) => {
-                self.receipts.insert(row.operation, Arc::clone(row));
+                self.put_receipt(Arc::clone(row));
             }
             // Only the store keeps these.
             Delta::PutOptions(..)
@@ -446,24 +525,6 @@ impl Model {
             | Delta::DropTombstone(..)
             | Delta::PastRun(..) => {}
             Delta::NextAlias(next) => self.next_alias = *next,
-        }
-    }
-
-    /// A copy to work on. Rows are shared until one changes. Receipts stay
-    /// behind: there may be thousands, and no request reads another's.
-    pub(super) fn without_receipts(&self) -> Self {
-        Self {
-            host: self.host,
-            intake: self.intake,
-            next_alias: self.next_alias,
-            sessions: self.sessions.clone(),
-            tabs: self.tabs.clone(),
-            blocks: self.blocks.clone(),
-            closes: self.closes.clone(),
-            owed: self.owed.clone(),
-            stops: self.stops.clone(),
-            externals: self.externals.clone(),
-            receipts: BTreeMap::new(),
         }
     }
 }

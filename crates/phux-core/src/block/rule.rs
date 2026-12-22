@@ -7,6 +7,7 @@ use super::HostKey;
 use super::ids::Alias;
 use super::layout::MAX_LAYOUT_DEPTH;
 use super::names::{CreatorName, ExternalId};
+use super::record::MAX_BOUND_DEPTH;
 use crate::keys::{BlockKey, OperationId, RunId, SessionKey, TabKey};
 use crate::session::MAX_NAME_BYTES;
 
@@ -154,7 +155,8 @@ pub enum Rule {
     /// The block it is bound to does not exist.
     #[error("is bound to missing block {0}")]
     BoundToMissing(BlockKey),
-    /// The block it is bound to takes no bound blocks.
+    /// The block it is bound to takes no bound blocks. One that waits to be
+    /// matched never does: it goes when the real one takes its spot.
     #[error("is bound to block {0}, which takes none")]
     BoundToUnfit(BlockKey),
     /// The block it is bound to is in another session or on another host.
@@ -163,6 +165,9 @@ pub enum Rule {
     /// The block is bound to itself, through others or not.
     #[error("is bound to itself")]
     BoundLoop,
+    /// The block is bound to one that is bound to another, and so on too far.
+    #[error("is bound more than {MAX_BOUND_DEPTH} deep")]
+    BoundTooDeep,
     /// The block works for itself, through others or not.
     #[error("acts for itself")]
     ActsForLoop,

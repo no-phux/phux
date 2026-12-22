@@ -112,8 +112,8 @@ until someone approves or denies them:
 
 | Scope | Holds |
 | --- | --- |
-| `?signal@SEL` | Kills, signals, and forced detaches |
-| `?terminate@SEL` | Ending or removing a session or pane |
+| `?signal@SEL` | Killing panes, signals, and forced detaches |
+| `?terminate@SEL` | Ending or removing a session, even undoably; ending a pane by `RESOURCE_TERMINATE` |
 | `?input@page`, `?input@window`, `?input@display` (optionally `:HOST`) | Input to mirrors of that class |
 
 ```text

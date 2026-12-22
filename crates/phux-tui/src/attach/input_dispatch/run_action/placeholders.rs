@@ -6,15 +6,11 @@ use phux_protocol::ResourceId;
 use crate::attach::actions;
 use crate::attach::input_dispatch::ctx::DispatchCtx;
 use crate::attach::input_dispatch::effects::ActionEffects;
-use crate::attach::input_dispatch::pickers::window_holding;
 
 /// The placeholder leaves of window `index`.
 fn views_in(ctx: &DispatchCtx<'_>, index: usize) -> Vec<ResourceId> {
     ctx.workspace
-        .groups
-        .get(index)
-        .and_then(|group| group.state.tree.as_ref())
-        .map_or_default(crate::layout::leaves)
+        .panes_in(index)
         .into_iter()
         .filter(|leaf| ctx.is_surface_leaf(leaf))
         .collect()
@@ -30,13 +26,11 @@ pub(super) fn close_views(
     let mut closed = false;
     let trail = ctx.focus_history.visits.trail();
     for (index, view) in views {
-        let Some(group) = ctx.workspace.groups.get_mut(*index) else {
+        if ctx.workspace.group_of(view) != Some(*index)
+            || actions::fold_out(ctx.workspace, view, &trail).is_err()
+        {
             continue;
-        };
-        let Ok(state) = actions::apply_terminal_closed(&group.state, view, &trail) else {
-            continue;
-        };
-        group.state = state;
+        }
         if ctx.zoomed.as_ref() == Some(view) {
             *ctx.zoomed = None;
         }
@@ -72,13 +66,8 @@ pub(super) fn views_closed_by_kill(
     named_views: &[ResourceId],
 ) -> Vec<(usize, ResourceId)> {
     let mut views: Vec<(usize, ResourceId)> = Vec::new();
-    for (index, group) in ctx.workspace.groups.iter().enumerate() {
-        let leaves = group
-            .state
-            .tree
-            .as_ref()
-            .map_or_default(crate::layout::leaves);
-        let (placeholders, panes): (Vec<_>, Vec<_>) = leaves
+    for index in 0..ctx.workspace.groups.len() {
+        let (placeholders, panes): (Vec<_>, Vec<_>) = (ctx.workspace.panes_in(index))
             .into_iter()
             .partition(|leaf| ctx.is_surface_leaf(leaf));
         let dies = !panes.is_empty() && panes.iter().all(|pane| terminals.contains(pane));
@@ -87,7 +76,7 @@ pub(super) fn views_closed_by_kill(
         }
     }
     for view in named_views {
-        if let Some(index) = window_holding(ctx.workspace, view)
+        if let Some(index) = ctx.workspace.group_of(view)
             && !views.iter().any(|(_, known)| known == view)
         {
             views.push((index, view.clone()));

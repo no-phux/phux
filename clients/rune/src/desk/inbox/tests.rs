@@ -2,6 +2,7 @@ use super::*;
 
 mod delivery;
 mod dismiss;
+mod focused_alerts;
 mod handoff;
 
 #[test]

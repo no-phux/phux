@@ -383,3 +383,38 @@ fn an_undo_that_no_longer_fits_says_what_changed() {
         Refusal::NameTaken(_)
     ));
 }
+
+#[test]
+fn undo_names_the_session_that_has_the_name_now() {
+    let mut host = Host::new();
+    let first = host.session("x", SessionLifetime::Persistent, Vec::new());
+    let lifetime = SessionLifetime::Ephemeral;
+    let ended = Op::SessionSetLifetime {
+        session: first,
+        lifetime,
+    };
+    let original = send(&mut host, ended);
+    let second = host.session("x", SessionLifetime::Persistent, Vec::new());
+    let refused = host.refused(Op::Undo { original });
+    assert_eq!(refused, Refusal::NameTaken(second));
+    // Also when undoing changes that session too.
+    let tabs = vec![phux_core::block::NewTab {
+        name: None,
+        locked: false,
+        layout: super::host::stack_of(vec![new_block(LOCAL)], 0),
+    }];
+    let short = host.session("short", SessionLifetime::Ephemeral, tabs);
+    let tab = host.model.session(short).unwrap().tabs[0];
+    let moved = Op::TabMove {
+        tab,
+        to: second,
+        index: 0,
+    };
+    let original = send(&mut host, moved);
+    host.ok(Op::SessionRename {
+        session: second,
+        name: "short".to_owned(),
+    });
+    let refused = host.refused(Op::Undo { original });
+    assert_eq!(refused, Refusal::NameTaken(second));
+}

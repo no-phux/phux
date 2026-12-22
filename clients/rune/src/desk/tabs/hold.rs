@@ -6,7 +6,6 @@
 
 use std::time::Duration;
 
-use phux_client_core::layout::leaves;
 use phux_protocol::ids::{ResourceId, SessionKey};
 use phux_protocol::text::quoted;
 use phux_protocol::wire::frame::{CommandResult, CommandValue, SessionLifetime};
@@ -80,20 +79,21 @@ impl Desk {
         let Some(client) = self.connection.client.clone() else {
             return false;
         };
-        let Some((session, doc)) = self.arrangement(&client).filter(|_| !ids.is_empty()) else {
+        let Some((base, doc)) = self.arrangement(&client).filter(|_| !ids.is_empty()) else {
             return false;
         };
+        let session = base.session;
         let tabs: Vec<_> = (closes.iter())
             .map(|ids| self.whole_tab_index(&doc, ids).is_some())
             .collect();
         // A tab already held may still be in the layout until the server's
         // edit arrives.
-        let open = (doc.groups.iter())
-            .filter(|g| (g.state.tree.iter().flat_map(leaves)).any(|id| !self.recently_closed(&id)))
+        let open = (0..doc.groups.len())
+            .filter(|at| doc.panes_in(*at).iter().any(|id| !self.recently_closed(id)))
             .count();
         let every_tab = tabs.iter().filter(|tab| **tab).count() >= open;
         if every_tab && !self.keeps_empty_sessions() {
-            return self.hold_session(session) || Self::end_session_now(&client, session);
+            return self.hold_session(session) || self.end_session_now(&client, session);
         }
         let Some(grace) = self
             .undo_grace()
@@ -127,44 +127,57 @@ impl Desk {
         true
     }
 
-    /// Hold every terminal of the session `key`, which closes with them when
-    /// the time limit ends; until then this window lists it nowhere.
+    /// Ask the server to hold every terminal of the session `key`, which
+    /// closes with them when the time limit ends. True once asked: the
+    /// session stays listed until the server says it holds it
+    /// ([`Self::session_held`]).
     pub(in crate::desk) fn hold_session(&mut self, key: SessionKey) -> bool {
         let (Some(grace), Some(client)) = (self.undo_grace(), self.connection.client.clone())
         else {
             return false;
         };
-        let Some(name) = (self.connection.topology.as_ref())
-            .and_then(|topology| topology.session_keyed(&key))
-            .map(|session| session.name.clone())
-        else {
-            return false;
-        };
+        if self.is_ending(key) {
+            return true;
+        }
         let ids = self.session_panes(key);
-        if ids.is_empty()
-            || !ids.iter().all(ResourceId::is_local)
-            || client
-                .with_control(|c| c.hold_close(ids.clone(), grace, true))
-                .is_none()
-        {
+        if ids.is_empty() || !ids.iter().all(ResourceId::is_local) {
             return false;
         }
+        let Some(request) = client.with_control(|c| c.hold_close(ids.clone(), grace, true)) else {
+            return false;
+        };
+        self.follow_hold(request, key, ids, grace);
+        true
+    }
+
+    /// The server holds the session `key` for `grace`: until that ends this
+    /// window lists it nowhere, and can reopen it.
+    pub(in crate::desk) fn session_held(
+        &mut self,
+        client: &phux_client_runtime::Client,
+        key: SessionKey,
+        ids: Vec<ResourceId>,
+        grace: Duration,
+    ) {
+        let name = (self.connection.topology.as_ref())
+            .and_then(|topology| topology.session_keyed(&key))
+            .map_or_else(String::new, |session| session.name.clone());
         let selected = self.selected_key() == Some(key);
         let until = self.clock + grace.as_secs_f64();
-        let closed = Closed::held(key, Kind::Session, ids.clone(), until);
         let closed_slots = self.closing_slots(&ids);
+        let closed = Closed::held(key, Kind::Session, ids, until);
         self.connection.tabs.closed.push(closed);
         self.connection
             .tabs
             .recent
             .retain(|id| !closed_slots.contains(id));
         self.forget_zoom(&closed_slots);
-        self.retire_closed_views(&client, &closed_slots);
+        self.retire_closed_views(client, &closed_slots);
         if let Some(topology) = self.connection.topology.as_mut() {
             topology.sessions.retain(|s| s.key != Some(key));
         }
         if selected {
-            self.close_shown(&client, &closed_slots);
+            self.close_shown(client, &closed_slots);
             // The phone shows one session: it lands on Sessions, where the
             // rest are, rather than in whichever comes next.
             if self.phone.is_some() {
@@ -175,13 +188,12 @@ impl Desk {
         }
         self.drop_closed_slots(&closed_slots);
         self.offer_undo(&format!("Closed session {}", quoted(&name)));
-        true
     }
 
     /// "Closing last tab: Close session" with no time limit to wait out.
     /// False when the server can't, so the tab closes as before.
-    fn end_session_now(client: &phux_client_runtime::Client, key: SessionKey) -> bool {
-        client.with_control(|c| c.kill_session(key)).is_ok()
+    fn end_session_now(&mut self, client: &phux_client_runtime::Client, key: SessionKey) -> bool {
+        self.ask_to_end(client, key).is_ok()
     }
 
     /// The lifetime a new session gets: one that closes with its last tab
@@ -233,7 +245,7 @@ impl Desk {
                 )
             }
             _ => (self.connection.tabs.list.iter())
-                .find(|tab| first.is_some_and(|id| tab.resources.contains(id)))
+                .find(|tab| first.is_some_and(|id| tab.holds(id)))
                 .map_or_else(
                     || "Closed tab".to_owned(),
                     |tab| format!("Closed {}", quoted(self.tab_label(tab))),

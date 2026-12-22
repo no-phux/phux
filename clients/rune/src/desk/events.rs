@@ -39,7 +39,7 @@ impl Desk {
         let mut changed = observation.status != self.connection.status;
         if observation.connection_epoch != self.connection.epoch {
             self.connection.split_picker = None;
-            changed |= self.retire_pending();
+            changed |= self.retire_pending() | self.forget_endings();
             self.connection.resources.clipboard_reads.retire_terminals();
             if let Some(panel) = self.quick.as_mut() {
                 panel.forget_move();
@@ -144,7 +144,9 @@ impl Desk {
 
     pub(super) fn apply(&mut self, client: &Client, event: Event, tx: &mut Tx) -> bool {
         let on_screen = self.visible_panes();
+        let focused_before = self.focused_alert_before(&event, &on_screen);
         let marked = self.activities.apply(&event, &on_screen);
+        self.alert_focused_edge(&event, focused_before);
         let rang = self.ring_in_view(&event, &on_screen, tx);
         let inbox = self.inbox_event(client, &event);
         marked | rang | inbox | self.apply_view(client, event, tx)
@@ -234,6 +236,7 @@ impl Desk {
                 let extension = false;
                 extension
                     | self.session_creation_outcome(client, operation, &outcome)
+                    | self.ending_outcome(operation, &outcome)
                     | self.restore_outcome(operation, &outcome)
                     | self.quick_move_outcome(client, operation, &outcome)
                     | self.sidebar_move_outcome(client, operation, &outcome)
@@ -400,7 +403,8 @@ impl Desk {
                 answered
             }
             Event::CommandResult { request_id, result } => {
-                self.reopen_result(request_id, &result)
+                self.ending_result(client, request_id, &result)
+                    || self.reopen_result(request_id, &result)
                     || self.session_preview_result(request_id, &result)
                     || self.document_input_result(request_id, &result)
                     || self.document_subscription_result(client, request_id, result)

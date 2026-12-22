@@ -3,6 +3,7 @@ use super::*;
 fn named(count: u8, active: u8) -> Vec<Tab> {
     (0..count)
         .map(|i| Tab {
+            stacked: Vec::new(),
             locked: false,
             id: [i; 16],
             name: format!("a tab with a long name {i}"),

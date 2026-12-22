@@ -261,6 +261,14 @@ impl FrameDispatch<'_> {
         framed: &BytesMut,
     ) -> FrameFlow {
         let origin = reader.frame_origin();
+        // Answered now, a request would be lost with this image if an
+        // upgrade is about to replace it.
+        let gate = self.state.with(|s| s.upgrade_gate().clone());
+        tokio::select! {
+            biased;
+            () = self.token.cancelled() => return FrameFlow::Continue(()),
+            () = gate.passed() => {}
+        }
         // Count before admission, as the client did when sending. Hold the
         // guard through dispatch so a resume's count is final.
         let Ok(_typed) = super::typed::admit(self.typed, framed).await else {

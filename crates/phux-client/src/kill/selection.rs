@@ -283,6 +283,8 @@ pub struct Plan {
     target: String,
     key: Option<IdempotencyKey>,
     what: Closes,
+    /// How many of its panes are stacked behind another.
+    stacked: usize,
 }
 
 #[derive(Debug)]
@@ -313,6 +315,7 @@ pub async fn resolve(
         target: target.to_owned(),
         key,
         what,
+        stacked: 0,
     };
     if let (Some(key), Some(id)) = (key, selector.explicit_id()) {
         return Ok(plan(Closes::Exact(id, key)));
@@ -335,21 +338,47 @@ pub async fn resolve(
         notices.extend(degradation.notices().iter().cloned());
         return Ok(plan(Closes::Members(session, ids)));
     }
-    let terminals = crate::state::resolve_targets_on(conn, selector, &snapshot).await?;
-    if terminals.is_empty() {
+    let tab = crate::state::tab_panes_on(conn, selector, &snapshot).await?;
+    if tab.panes.is_empty() {
         return Err(target_miss(target, degradation));
     }
+    // One close per pane would end every pane but the last, which the server
+    // then refuses: a lock is all or nothing.
+    if tab.locked {
+        return Err(KillError::Refused {
+            label: format!("tab {target}"),
+            message: "the tab is locked; unlock it first".to_owned(),
+            interleaved: degradation.notices().to_vec(),
+            identity: KillIdentity::new(key),
+        });
+    }
     notices.extend(degradation.notices().iter().cloned());
-    Ok(plan(Closes::Terminals(terminals)))
+    Ok(Plan {
+        stacked: tab.stacked,
+        ..plan(Closes::Terminals(tab.panes))
+    })
 }
 
 impl Plan {
+    /// How many panes it closes and how many of those do not show, being
+    /// stacked behind another: what a person cannot see they are ending.
+    /// `None` when they all show.
+    #[must_use]
+    pub const fn unseen(&self) -> Option<(usize, usize)> {
+        match &self.what {
+            Closes::Terminals(panes) if self.stacked > 0 => Some((panes.len(), self.stacked)),
+            _ => None,
+        }
+    }
+
     /// The second half of [`selected`]: close what [`resolve`] found.
     ///
     /// # Errors
     /// As [`selected`].
     pub async fn run(self, conn: &mut Connection) -> Result<Selected, KillError> {
-        let Self { target, key, what } = self;
+        let Self {
+            target, key, what, ..
+        } = self;
         match (what, key) {
             (Closes::Exact(id, key), _) => kill_keyed(conn, &target, vec![id], key).await,
             (Closes::Session(session, name), Some(operation)) => {

@@ -59,14 +59,14 @@ Addressed to the server or the connection rather than to one resource.
 | `phux.session.create/v1` | metadata key | CREATE, BIND | yes | none | shipped |
 | `phux.session.name/v1` | metadata key | BIND | yes | none | shipped |
 | `phux.view.size-lock/v1` | metadata key | BIND | yes | none | shipped |
-| `phux.session.keep_empty/v1` | metadata key | CREATE, BIND, SIGNAL | yes | `keep_empty_sessions` | shipped |
+| `phux.session.keep_empty/v1` | metadata key | CREATE, BIND, TERMINATE | yes | `keep_empty_sessions` | shipped |
 | `phux.config.reload/v1` | metadata key | SIGNAL | yes | none | shipped |
 | `phux.approval.decide/v1/` | metadata key | SIGNAL | yes | `approvals` | shipped |
 | `phux.whoami/v1` | metadata key | exempt: self | no | `whoami` | shipped |
 | `GET_ORGANIZATION` | command `0x1e` | INVENTORY | no | `organization` (features_ext) | shipped |
 | `SESSION_CREATE` | command `0x1f` | CREATE | yes | `organization` (features_ext) | shipped |
 | `SESSION_RENAME` | command `0x20` | ORGANIZE | yes | `organization` (features_ext) | shipped |
-| `SESSION_SET_LIFETIME` | command `0x21` | ORGANIZE | yes | `organization` (features_ext) | shipped |
+| `SESSION_SET_LIFETIME` | command `0x21` | ORGANIZE, TERMINATE | yes | `organization` (features_ext) | shipped |
 | `SESSION_DELETE` | command `0x22` | TERMINATE | yes | `organization` (features_ext) | shipped |
 | `RESOURCE_CREATE` | command `0x23` | CREATE, ORGANIZE | yes | `organization` (features_ext) | shipped |
 | `RESOURCE_MOVE` | command `0x24` | ORGANIZE | yes | `organization` (features_ext) | shipped |
@@ -121,13 +121,13 @@ Shared across resource kinds. Only resources with an output stream support attac
 | `KILL_RESOURCE_IF` | command `0x1b` | SIGNAL | yes | `conditional_kill` | shipped |
 | `KILL_RESOURCES` | command `0x09` | SIGNAL | yes | none | shipped |
 | `CLOSE_TAB_RESOURCES` | command `0x1d` | SIGNAL | yes | `close_tab_resources` | shipped |
-| `HOLD_CLOSE` | command `0x5e` | SIGNAL | yes | `undo_close` (features_ext2) | shipped |
+| `HOLD_CLOSE` | command `0x5e` | SIGNAL, TERMINATE | yes | `undo_close` (features_ext2) | shipped |
 | `REOPEN_CLOSED` | command `0x5f` | SIGNAL | yes | `undo_close` (features_ext2) | shipped |
 | `SUBSCRIBE_RESOURCE_EVENTS` | command `0x0d` | OBSERVE | no | none | shipped |
 | `SUBSCRIBE_EVENTS` | frame `0x41` | OBSERVE | no | none | shipped |
 | `GET_STATE` | command `0x05` | INVENTORY | no | none | shipped |
 | `GET_METADATA` | frame `0x50` | OBSERVE | no | none | shipped |
-| `SET_METADATA` | frame `0x51` | CREATE, BIND, SIGNAL | yes | none | shipped |
+| `SET_METADATA` | frame `0x51` | CREATE, BIND, SIGNAL, TERMINATE | yes | none | shipped |
 | `DELETE_METADATA` | frame `0x52` | BIND | yes | none | shipped |
 | `LIST_METADATA` | frame `0x53` | INVENTORY | no | none | shipped |
 | `SUBSCRIBE_METADATA` | frame `0x54` | OBSERVE | no | none | shipped |
@@ -166,7 +166,7 @@ The kind's facet.
 | `RESIZE_TERMINAL` | frame `0x23` | BIND | yes | none | shipped |
 | `HISTORY_REQUEST` | frame `0x16` | OBSERVE | no | none | shipped |
 | `FRAME_ACK` | frame `0x21` | OBSERVE | no | none | shipped |
-| `MOVE_RESOURCE` | frame `0x2a` | BIND | yes | `move_resource` | shipped |
+| `MOVE_RESOURCE` | frame `0x2a` | ORGANIZE | yes | `move_resource` | shipped |
 | `GET_SCREEN` | command `0x07` | OBSERVE | no | none | shipped |
 | `ROUTE_INPUT` | command `0x08` | INPUT | yes | none | shipped |
 | `APPLY_INPUT` | command `0x14` | INPUT | yes | `acknowledged_input` | shipped |
@@ -344,14 +344,14 @@ Every client-originated frame lands on exactly one row.
 | `SPAWN_RESOURCE { kind: not TERMINAL, parent: None }` or `{ kind: TERMINAL, parent: Some }` | deny | `None` |
 | `SPAWN_RESOURCE { control: Some }` | deny | `None` |
 | `RESIZE_TERMINAL` | BIND | `NamedTerminal` |
-| `MOVE_RESOURCE` | BIND | `MovedAndOwnerTerminals` |
+| `MOVE_RESOURCE` | ORGANIZE | `MoveSessions` |
 | `SUBSCRIBE_EVENTS { terminal: Some }` | OBSERVE | `NamedTerminal` |
 | `SUBSCRIBE_EVENTS { terminal: None }` | OBSERVE | `ObservableTerminals` |
 | `GET_METADATA { Global, "phux.whoami/v1" }` | exempt: self | `CallingConnection` |
 | Other `GET_METADATA` | OBSERVE | `MetadataScope` |
 | `SET_METADATA { Global, "phux.session.create/v1" }` | CREATE+BIND | `Global { owner_uds_only: false }` |
 | `SET_METADATA { Global, "phux.session.keep_empty/v1" }` with value `name\0true` | CREATE+BIND | `Global { owner_uds_only: false }` |
-| `SET_METADATA { Global, "phux.session.keep_empty/v1" }` with value `name\0false` | SIGNAL | `NamedSession` |
+| `SET_METADATA { Global, "phux.session.keep_empty/v1" }` with value `name\0false` | TERMINATE | `NamedSession` |
 | `SET_METADATA { Global, "phux.session.keep_empty/v1" }` with any other value | deny | `None` |
 | `SET_METADATA { Global, "phux.config.reload/v1" }` | SIGNAL | `Global { owner_uds_only: false }` |
 | `SET_METADATA { Global, "phux.approval.decide/v1/<id>" }` with value `approve` or `deny` | SIGNAL | `HeldAction` |
@@ -381,7 +381,8 @@ Every command nested in `COMMAND` lands on exactly one row; the envelope alone g
 | `ROUTE_INPUT`, `APPLY_INPUT` | INPUT | `NamedTerminal` |
 | `KILL_RESOURCES` | SIGNAL | `EveryNamedTerminal` |
 | `CLOSE_TAB_RESOURCES` | SIGNAL | `EveryNamedTerminal` |
-| `HOLD_CLOSE` | SIGNAL | `EveryNamedTerminal` |
+| `HOLD_CLOSE { end_session: false }` | SIGNAL | `EveryNamedTerminal` |
+| `HOLD_CLOSE { end_session: true }` | TERMINATE | `SessionsOfNamedTerminals` |
 | `REOPEN_CLOSED { ids: [..] }` | SIGNAL | `EveryNamedTerminal` |
 | `REOPEN_CLOSED { ids: [] }` | SIGNAL | `Global { owner_uds_only: false }` |
 | `RESIZE_TERMINAL` (unallocated) | deny | `None` |
@@ -433,7 +434,8 @@ Every command nested in `COMMAND` lands on exactly one row; the envelope alone g
 | `DESCRIBE_API` | INVENTORY | `Global { owner_uds_only: false }` |
 | `GET_CREATION` | INVENTORY | `KeyedSession` |
 | `SESSION_CREATE`, `SESSION_ENSURE` | CREATE | `Global { owner_uds_only: false }` |
-| `SESSION_RENAME`, `SESSION_SET_PROJECT`, `SESSION_SET_LIFETIME`, `INBOX_RESOLVE` | ORGANIZE | `KeyedSession` |
+| `SESSION_RENAME`, `SESSION_SET_PROJECT`, `SESSION_SET_LIFETIME` otherwise, `INBOX_RESOLVE` | ORGANIZE | `KeyedSession` |
+| `SESSION_SET_LIFETIME { lifetime: Ephemeral }` | ORGANIZE+TERMINATE | `KeyedSession` |
 | `SESSION_DELETE`, `SESSION_KILL` | TERMINATE | `KeyedSession` |
 | `RESOURCE_CREATE` | CREATE | `KeyedSession` |
 | `RESOURCE_CREATE` with placement | CREATE+ORGANIZE | `KeyedSession` |

@@ -1,7 +1,6 @@
 //! Requests about a session itself.
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
 use super::answer::Refusal;
 use super::work::Work;
@@ -67,8 +66,8 @@ impl Work<'_> {
                 if !project.as_ref().is_none_or(sound) {
                     return Err(Refusal::Invalid("not a project name"));
                 }
-                let attrs = &mut self.session_mut(*session)?.attrs;
-                attrs.project_link.clone_from(project);
+                let mut session = self.session_mut(*session)?;
+                session.attrs.project_link.clone_from(project);
                 Ok(())
             }
             Op::SessionAccept { session, expected } => {
@@ -84,14 +83,14 @@ impl Work<'_> {
                 session,
                 seen,
                 tabs,
-            } => self.arrange(*session, seen, tabs),
+                remote,
+            } => self.arrange(*session, seen, tabs, remote),
             _ => Ok(()),
         }
     }
 
     fn named(&self, name: &str) -> Option<SessionKey> {
-        let found = self.model.sessions().find(|session| session.name == name);
-        found.map(|session| session.key)
+        self.model.sessions_named(name).next()
     }
 
     fn check_name(&self, name: &str, own: Option<SessionKey>) -> Result<(), Refusal> {
@@ -127,7 +126,7 @@ impl Work<'_> {
             revision: Revision::FIRST,
             extra: Extra::new(),
         };
-        self.model.sessions.insert(key, Arc::new(session));
+        self.write(session);
         self.reply.session = Some(key);
         self.reply.made = true;
         for tab in tabs {

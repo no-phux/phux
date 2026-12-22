@@ -14,6 +14,17 @@ test("unresolved runner expressions cannot silently drop Apple shards", () => {
   }
 });
 
+test("matrix values cannot hide dynamic runner labels from the Apple budget", () => {
+  const dynamic = "${{ inputs.platform }}";
+  const strategy = { matrix: { include: [{ os: dynamic, labels: ["self-hosted", dynamic] }] } };
+  const legs = (runner: string) => appleLegs("build", { "runs-on": runner, strategy });
+  for (const runner of ["${{ matrix.os }}", "${{ matrix.os }}-26", "${{ matrix.labels }}"]) {
+    expect(() => legs(runner)).toThrow("Review Apple budget for dynamic runner");
+  }
+  expect(legs("ubuntu-24.04")).toEqual([]);
+  expect(legs("macos-26")).toHaveLength(1);
+});
+
 test("spaces between matrix path tokens preserve Apple shards and quoted keys", () => {
   const target = [{ "build os": ["macos-26"] }, { "build os": ["ubuntu-24.04"] }];
   const strategy = { matrix: { target, shard: [1, 2] } };

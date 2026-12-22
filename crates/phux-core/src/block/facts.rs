@@ -28,6 +28,11 @@ pub struct Facts {
     pub ends_with: EndsWith,
     /// Whether a running one stops an idle server from exiting.
     pub holds_server: bool,
+    /// Whether it can be told things and can ask, as an agent can. Core does
+    /// nothing with it: clients list what converses without knowing any
+    /// creator. Absent in older rows, and false.
+    #[serde(default)]
+    pub converses: bool,
 }
 
 impl Facts {
@@ -41,6 +46,7 @@ impl Facts {
         controllable: false,
         ends_with: EndsWith::Itself,
         holds_server: false,
+        converses: false,
     };
 }
 

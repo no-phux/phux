@@ -29,7 +29,6 @@ pub(in crate::attach) fn new_window(
     }: ActionCall<'_, '_>,
 ) {
     let request_id = ctx.take_request_id();
-    let name = ctx.workspace.default_group_name();
     let place = spawn_place(resolved, focused, panes);
     let mut frame = FrameKind::SpawnResource {
         request_id,
@@ -48,7 +47,11 @@ pub(in crate::attach) fn new_window(
         resource: None,
     };
     bind_satellite_spawn(&mut frame);
-    effects.spawn_window = Some((request_id, PendingWindow { name, adopt: None }, frame));
+    let window = PendingWindow {
+        name: String::new(),
+        adopt: None,
+    };
+    effects.spawn_window = Some((request_id, window, frame));
 }
 
 /// Request a directory listing (`docs/protocol.md#commands-events-resources`) on [`listing_host`],

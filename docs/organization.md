@@ -16,18 +16,29 @@ validates authority, record key and activation, rather than adopting whatever
 object now has the same number.
 
 - Every resource belongs to exactly one session. Moving it keeps its identity
-  and process. Removing the last member of an Ephemeral session deletes the
-  session in the same transition; the Intake session cannot be deleted.
+  and process, and takes along what is bound to it: an agent conversation, a
+  document its program publishes. Any of those that had a place gets a tab in
+  the destination, in the same transition. Removing the last member of an
+  Ephemeral session deletes the session in the same transition; the Intake
+  session cannot be deleted.
+- A move needs `ORGANIZE` on the resource, its session and the destination,
+  by `RESOURCE_MOVE` or the older `MOVE_RESOURCE`.
 - An arrangement is presentation, not membership. It names only members of
   its session, and moving a member prunes its old entries atomically.
 - Splits are binary, with finite ratios strictly between zero and one.
 - Focus, selection, scroll, zoom and the shown slot tab are client-local. A
   shared layout edit never takes over a person's focus.
-- A locked tab (`ARRANGEMENT_LOCK`, feature `TAB_LOCK`) refuses any close or
-  `ARRANGEMENT_REPLACE` that would empty or drop it, with no change. A
-  replace carries locks over by tab id, so a client that does not know the
-  flag cannot clear it. `SESSION_KILL` overrides locks; a natural exit is not
-  a close.
+- A locked tab (`ARRANGEMENT_LOCK`, feature `TAB_LOCK`) refuses any close,
+  move to another session or `ARRANGEMENT_REPLACE` that would empty or drop
+  it, with no change. A replace carries locks over by tab id, so a client that
+  does not know the flag cannot clear it. A pane that is already closing does
+  not keep a tab, a pane on another host does. `SESSION_KILL` overrides locks;
+  a natural exit is not a close.
+- `ARRANGEMENT_REPLACE` writes the whole document, so a client redoes its own
+  change on a fresh read before each write and keeps what others did since
+  its copy was read. New panes both added to one tab all go in; when both
+  changed a tab in any other way it writes nothing and says so.
+- A tab without a name is shown by its position and written back without one.
 
 The pure [core apply](../crates/phux-core/src/apply.rs) owns these invariants
 and [arrangement validation](../crates/phux-core/src/arrangement.rs) owns tree
@@ -50,7 +61,8 @@ terminal, never a subtree.
 - A member appears once per arrangement, tabs included. Losing the default
   promotes the next tab; losing the last collapses the leaf and its split.
 - A slot is one unit for split, zoom, swap and move. `name:G.P` counts slots;
-  `@N` names any tab.
+  `@N` names any tab. `kill` and `tag` take `name:G` as every tab of every
+  slot in `G`; other commands take what each slot shows.
 - The stored default is what a fresh attach and older clients show. It moves
   only on add, remove, reorder, or [`phux slot next|prev`](./reference/cli.md#phux-slot);
   attached client keys ([keys](./reference/keys.md)) change only that client.
@@ -74,15 +86,31 @@ never fall back to lookup followed by create.
 | Request | Target | Reply |
 | --- | --- | --- |
 | `KILL_RESOURCE` | live handle and bound descendants | close committed by the serving host |
-| `KILL_RESOURCES` | host-local groups; naming every member can delete a persistent session | keyed replies per id |
-| `CLOSE_TAB_RESOURCES` | host-local groups; keeps keep-empty sessions; needs its feature bit | forwards satellite groups without waiting |
+| `KILL_RESOURCES` | host-local groups; keeps an emptied persistent session | keyed replies per id |
+| `CLOSE_TAB_RESOURCES` | host-local groups; keeps an emptied persistent session; needs its feature bit | forwards satellite groups without waiting |
 | `RESOURCE_TERMINATE` | handle, instance and activation | `Accepted` confirms admission; lifecycle events report the effect |
 
 `KILL_RESOURCE_IF` checks allocation instance for delayed cleanup.
-`SESSION_KILL` ends the session and overrides locks. Every close is planned
+Closing panes never deletes a persistent session, even when it closes the last
+one; an Ephemeral session still ends with its last member. Ending a session
+is a request of its own and needs `TERMINATE` on that session:
+`SESSION_KILL`, which overrides locks, `SESSION_DELETE`, or `HOLD_CLOSE` with
+`end_session`. Making a persistent session Ephemeral lets it end, at once when
+it is empty, so that needs `TERMINATE` too, with or without panes in it:
+clearing its `phux.session.keep_empty/v1` mark needs `TERMINATE`, and
+`SESSION_SET_LIFETIME` to Ephemeral needs `ORGANIZE` and `TERMINATE`. Clients
+older than `SESSION_KILL` delete an empty session by clearing that mark, so
+they need `TERMINATE` for it. An older server or satellite still deletes a
+persistent session when one `KILL_RESOURCES` names all its members. Every
+close is planned
 first; admission and teardown use the same plan, and children close before
 parents. A lost reply leaves the outcome unknown: reconcile from the serving
 host's state and receipts ([retries](./protocol.md)).
+
+A close waiting out its undo time is off for a pane placed in a tab again or
+moved to another session. A session whose wait ends stays if someone opened a
+terminal in it meanwhile; only what was closed ends. An upgrade forgets waiting
+closes: those panes run on in no tab.
 
 ## Commit before publication
 

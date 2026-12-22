@@ -9,7 +9,7 @@ use phux_protocol::wire::frame::{ErrorCode, SpawnError, SpawnResult};
 
 use super::closed::resolve_resource_op;
 use super::metadata::metadata_error_outcome;
-use super::spawned::{apply_split_spawned, handle_terminal_spawned, window_holding_pane};
+use super::spawned::{apply_split_spawned, handle_terminal_spawned};
 use super::{FrameCtx, FrameOutcome};
 use crate::attach::actions;
 use crate::attach::actions::{Adopt, ParkedAdopt, PendingSplit, PendingWindow};
@@ -299,10 +299,10 @@ fn adopt_refused<W: crate::attach::RenderSink>(
     tracing::warn!(%host, %reason, code = ?refusal.code, "satellite attach refused");
     let _ = actions::write_bell(ctx.out);
     let text = match parked {
-        ParkedAdopt::Window(window) => {
+        ParkedAdopt::Window(window) if !window.name.is_empty() => {
             format!("could not open {} on {host}: {reason}", window.name)
         }
-        ParkedAdopt::Split(_) => format!("could not open on {host}: {reason}"),
+        _ => format!("could not open on {host}: {reason}"),
     };
     FrameOutcome {
         notices: vec![Notice::warn(text)],
@@ -374,7 +374,7 @@ pub(in crate::attach) fn pane_is_referenced(
     let adopting_split = pending_splits
         .values()
         .any(|split| split.adopt.as_ref().map(Adopt::pane) == Some(pane));
-    window_holding_pane(workspace, pane).is_some() || adopting_window || adopting_split
+    workspace.group_of(pane).is_some() || adopting_window || adopting_split
 }
 
 /// Open a satellite pane's window once its attach succeeded, with the same
@@ -399,7 +399,7 @@ fn open_adopted_window<W: crate::attach::RenderSink>(
 // client ever lives in one process.
 pub(in crate::attach) static NEW_TAB_AFTER_CURRENT: AtomicBool = AtomicBool::new(false);
 
-/// Add an active window on `pane`: at the end, or right after the window in
+/// Add an active window on `pane`, unnamed when `name` is empty: at the end, or right after the window in
 /// view when `after_current`.
 fn place_new_window(
     workspace: &mut ArrangementDoc,
@@ -409,7 +409,11 @@ fn place_new_window(
 ) {
     let current = workspace.active;
     let had_windows = !workspace.groups.is_empty();
-    workspace.add_group(name.to_owned(), pane);
+    if name.is_empty() {
+        workspace.add_unnamed_group(pane);
+    } else {
+        workspace.add_group(name.to_owned(), pane);
+    }
     if after_current && had_windows {
         let _ = workspace.move_group(workspace.groups.len() - 1, current + 1);
     }

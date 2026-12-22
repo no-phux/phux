@@ -287,9 +287,10 @@ pub(super) fn window_infos(
         .map(|(i, w)| {
             let focus = w.state.focus.as_ref();
             let active = i == workspace.active;
-            let leaves = w.state.tree.as_ref().map_or_default(crate::layout::leaves);
-            // ANY asking leaf marks the tab, not just the focused one.
-            let attention = leaves
+            let held = workspace.panes_in(i);
+            // ANY asking pane marks the tab, not just the focused one, and
+            // not just those showing.
+            let attention = held
                 .iter()
                 .any(|id| panes.get(id).is_some_and(|slot| slot.attention));
             // The branch line under the label — the focused
@@ -307,7 +308,7 @@ pub(super) fn window_infos(
                 zoomed: active && zoomed.is_some(),
                 attention,
                 branch,
-                exited: window_exited_mark(&leaves, focus, panes),
+                exited: window_exited_mark(&held, focus, panes),
                 badge: None,
                 unseen: None,
                 glyphs: crate::render::theme::Glyphs::default(),

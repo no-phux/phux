@@ -27,7 +27,10 @@ fn session_name<'a>(desk: &'a Desk, parent: &'a ResourceId) -> Option<&'a str> {
     })
 }
 
-pub(super) fn current<'a>(desk: &'a Desk, parent: &ResourceId) -> Option<(&'a ResourceId, &'a str)> {
+pub(super) fn current<'a>(
+    desk: &'a Desk,
+    parent: &ResourceId,
+) -> Option<(&'a ResourceId, &'a str)> {
     if !desk.labs.enabled(OPENCODE_TIMELINE) {
         return None;
     }

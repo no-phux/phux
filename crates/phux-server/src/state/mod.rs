@@ -190,6 +190,8 @@ pub struct ServerState {
     clipboard_pastes: crate::runtime::clipboard::Pastes,
     /// Closes waiting out their Undo Close grace.
     held_closes: crate::runtime::undo_close::Held,
+    /// Holds client frames while an upgrade carries the state across.
+    upgrade_gate: crate::runtime::upgrade::gate::Gate,
     /// Event-hook dispatcher; `None` when no hooks are configured (firing
     /// is then a no-op).
     hook_dispatcher: Option<crate::hooks::HookDispatcher>,
@@ -314,7 +316,17 @@ impl ServerState {
         &mut self.open_urls
     }
 
-    /// The pastes waiting on a client's answer.
+    /// What holds client frames while an upgrade carries the state across.
+    pub(crate) const fn upgrade_gate(&self) -> &crate::runtime::upgrade::gate::Gate {
+        &self.upgrade_gate
+    }
+
+    /// Whether `resource` was closed and only waits out its undo time.
+    pub(crate) fn is_closed_away(&self, resource: phux_core::ids::ResourceId) -> bool {
+        (self.registry().resource_key(resource)).is_some_and(|key| self.held_closes.is_away(&key))
+    }
+
+    /// The closes waiting out their undo time.
     pub(crate) const fn held_closes_mut(&mut self) -> &mut crate::runtime::undo_close::Held {
         &mut self.held_closes
     }

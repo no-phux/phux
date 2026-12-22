@@ -81,13 +81,17 @@ pub(crate) async fn resolve(
         .into_parts();
     let ids = phux_client::state::resolve_targets_on(conn, &parsed, &snapshot)
         .await
-        .map_err(|err| {
-            Refusal::new(
+        .map_err(|err| match err {
+            // Nothing was looked up, so nothing is known to be missing.
+            phux_client::selector::AgentResolveError::LayoutUnread { .. } => {
+                crate::commands::agent_refusal(&err, false)
+            }
+            err => Refusal::new(
                 codes::NO_SUCH_TARGET,
                 format!("{verb}: {err}"),
                 "run `phux ls` to see sessions and panes",
                 1,
-            )
+            ),
         })?;
     let [id] = ids.as_slice() else {
         if ids.is_empty() {

@@ -110,6 +110,7 @@ impl Desk {
         changed |= self.tick_open_url(tx);
         changed |= self.tick_galaxy(tx);
         self.expire_closed_tabs(tx);
+        changed |= self.tend_endings(tx);
         // After `open_wanted`, so a pane just shown is followed this poll.
         changed |= crate::features::poll(self, clock, tx);
         self.settle_pointer();

@@ -47,7 +47,8 @@ pub const SESSION_CREATE_RESULT_KEY_PREFIX: &str = "phux.session.created/v1/";
 /// Global key setting a session's keep-empty mark.
 ///
 /// Value `name\0true` or `name\0false`, applied and broadcast, not stored. Clearing
-/// the mark on a windowless session removes it. Gated on
+/// the mark on a windowless session removes it, and always needs `TERMINATE` on
+/// the session. Gated on
 /// [`ServerFeature::KeepEmptySessions`](crate::caps::ServerFeature::KeepEmptySessions).
 pub const SESSION_KEEP_EMPTY_KEY: &str = "phux.session.keep_empty/v1";
 

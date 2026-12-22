@@ -1,11 +1,9 @@
 //! Undoing a request that only organized things.
 
-use std::sync::Arc;
-
 use serde::{Deserialize, Serialize};
 
 use super::answer::Refusal;
-use super::commit::changes;
+use super::rows::{Touched, changes};
 use super::work::Work;
 use crate::activation::SessionLifetime;
 use crate::actor::Verb;
@@ -15,7 +13,7 @@ use crate::block::open::Kept;
 use crate::block::party::Reach;
 use crate::block::record::{Block, Chosen, Detached};
 use crate::block::request::Op;
-use crate::block::rule::Record;
+use crate::block::rule::{Record, Rule};
 use crate::block::run::CloseTarget;
 use crate::block::session::{Session, Tab};
 use crate::keys::{BlockKey, OperationId, Revision, SessionKey, TabKey};
@@ -171,12 +169,12 @@ const fn can_undo(op: &Op) -> bool {
 impl Undo {
     /// How to undo what `op` did, or `None` if it can't be. A request that
     /// made or removed a block can't.
-    pub(super) fn of(op: &Op, before: &Model, after: &Model) -> Option<Self> {
+    pub(super) fn of(op: &Op, before: &Model, after: &Model, touched: &Touched) -> Option<Self> {
         if !can_undo(op) {
             return None;
         }
         let mut all = Vec::new();
-        for (was, is) in changes(&before.sessions, &after.sessions) {
+        for (was, is) in changes(&touched.sessions, &before.sessions, &after.sessions) {
             match (was, is) {
                 (Some(was), Some(is)) => {
                     let change = SessionChange::between(was, is);
@@ -188,7 +186,7 @@ impl Undo {
                 (None, _) => {}
             }
         }
-        for (was, is) in changes(&before.tabs, &after.tabs) {
+        for (was, is) in changes(&touched.tabs, &before.tabs, &after.tabs) {
             match (was, is) {
                 (Some(was), Some(is)) => {
                     let change = TabChange::between(was, is);
@@ -199,7 +197,7 @@ impl Undo {
                 (None, None) => {}
             }
         }
-        for (was, is) in changes(&before.blocks, &after.blocks) {
+        for (was, is) in changes(&touched.blocks, &before.blocks, &after.blocks) {
             let change = BlockChange::between(was?, is?);
             all.extend(change.map(|change| Change::Block(Box::new(change))));
         }
@@ -208,6 +206,14 @@ impl Undo {
 }
 
 impl Undo {
+    /// Blocks whose name it would change.
+    pub(super) fn names_blocks(&self) -> impl Iterator<Item = BlockKey> {
+        self.changes.iter().filter_map(|change| match change {
+            Change::Block(change) if change.name.is_some() => Some(change.key),
+            _ => None,
+        })
+    }
+
     /// Drop what it would do to a block's name.
     pub(super) fn forget_name(&mut self, key: BlockKey) {
         for change in &mut self.changes {
@@ -271,7 +277,7 @@ impl Work<'_> {
             revision,
             ..session
         };
-        self.model.sessions.insert(session.key, Arc::new(session));
+        self.write(session);
         Ok(())
     }
 
@@ -291,7 +297,7 @@ impl Work<'_> {
         if !change.stands(self.session(key)?) {
             return Err(Refusal::ChangedSince(record));
         }
-        let session = self.session_mut(key)?;
+        let mut session = self.session_mut(key)?;
         set(change.name, &mut session.name);
         set(change.lifetime, &mut session.lifetime);
         set(change.awaiting, &mut session.awaiting);
@@ -313,7 +319,7 @@ impl Work<'_> {
         if is.as_ref() != Some(&was) {
             return Err(Refusal::ChangedSince(record));
         }
-        self.model.tabs.remove(&made.key);
+        self.drop_tab_row(made.key);
         Ok(())
     }
 
@@ -323,7 +329,7 @@ impl Work<'_> {
         self.not_closing(CloseTarget::Session(tab.session))?;
         let revision = tab.revision.next();
         let tab = Tab { revision, ..tab };
-        self.model.tabs.insert(tab.key, Arc::new(tab));
+        self.write(tab);
         Ok(())
     }
 
@@ -334,7 +340,7 @@ impl Work<'_> {
         if !change.stands(self.tab(key)?) {
             return Err(Refusal::ChangedSince(record));
         }
-        let tab = self.tab_mut(key)?;
+        let mut tab = self.tab_mut(key)?;
         set(change.session, &mut tab.session);
         set(change.name, &mut tab.name);
         set(change.locked, &mut tab.locked);
@@ -358,7 +364,7 @@ impl Work<'_> {
             self.may(Verb::Organize, session)?;
             self.not_closing(CloseTarget::Session(before.0))?;
         }
-        let block = self.block_mut(key)?;
+        let mut block = self.block_mut(key)?;
         if let Some(Pair { before, .. }) = change.place {
             (block.session, block.detached) = before;
         }
@@ -370,13 +376,18 @@ impl Work<'_> {
 
     /// An undo that would break a rule was overtaken: something it does not
     /// touch changed so that the old state no longer fits.
-    pub(super) fn overtaken(op: &Op, why: Refusal) -> Refusal {
-        match (op, why) {
-            (Op::Undo { .. }, Refusal::Breaks(broken)) => match broken.rule {
-                crate::block::Rule::NameTaken(other) => Refusal::NameTaken(other),
-                _ => Refusal::ChangedSince(broken.record),
-            },
-            (_, why) => why,
+    pub(super) fn overtaken(&self, op: &Op, why: Refusal) -> Refusal {
+        let (Op::Undo { .. }, Refusal::Breaks(broken)) = (op, &why) else {
+            return why;
+        };
+        match (&broken.record, &broken.rule) {
+            // Of the two that share the name, the one that had it already.
+            (Record::Session(one), Rule::NameTaken(other)) => {
+                let was = self.before.session(*other).map(|session| &session.name);
+                let ours = was != self.model.session(*other).map(|session| &session.name);
+                Refusal::NameTaken(if ours { *one } else { *other })
+            }
+            (record, _) => Refusal::ChangedSince(record.clone()),
         }
     }
 }

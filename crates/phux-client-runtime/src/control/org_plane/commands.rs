@@ -10,7 +10,7 @@ use phux_client_core::org_ops::{
 };
 use phux_protocol::ResourceId;
 use phux_protocol::caps::ServerFeatureExt;
-use phux_protocol::ids::{OperationId, ResourceKey, SessionKey};
+use phux_protocol::ids::{OperationId, ResourceKey, Revision, SessionKey};
 use phux_protocol::wire::frame::{
     Command, Committed, MAX_ORG_BATCH, SessionLifetime, TerminateMode,
 };
@@ -292,25 +292,32 @@ impl ControlPlane {
         })
     }
 
-    /// Replace `session`'s arrangement with a handle-space `document`, at the
-    /// revision the replica holds (compare-and-swap: a `CONFLICT` outcome
-    /// means re-read and redo).
+    /// Replace `session`'s arrangement with a handle-space `document` made
+    /// from the one read at revision `base` (compare-and-swap: a `CONFLICT`
+    /// outcome means re-read and redo). The replica may have moved on since
+    /// `document` was made; sending it under the newer revision would erase
+    /// what changed, so it is refused here.
     /// A server that advertises `SLOT_TABS` takes the document's slot tabs
     /// as written; an older one keeps its own.
     ///
     /// # Errors
     ///
     /// [`ArrangementSubmitError`] — the replica does not hold the
-    /// arrangement, a leaf has no key, or the submission failed.
+    /// arrangement, or holds a later one, a leaf has no key, or the
+    /// submission failed.
     pub fn replace_arrangement(
         &mut self,
         session: SessionKey,
+        base: Revision,
         document: &HandleDoc,
     ) -> Result<OperationId, ArrangementSubmitError> {
         let (key, revision, _, binding) = self
             .organization
             .arrangement_document(&session)
             .ok_or(ArrangementSubmitError::NotHeld)?;
+        if revision != base {
+            return Err(ArrangementSubmitError::Stale);
+        }
         let wire = to_protocol(document, self.organization.handles(), &binding)?;
         let features = self
             .server
@@ -379,6 +386,9 @@ pub enum ArrangementSubmitError {
     /// The replica does not hold the session's arrangement; fetch it first.
     #[error("the session's arrangement is not loaded")]
     NotHeld,
+    /// The arrangement changed since the document was made from it.
+    #[error("the layout changed meanwhile")]
+    Stale,
     /// A leaf names a handle with no resource key.
     #[error(transparent)]
     Wire(#[from] WireError),

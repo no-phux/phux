@@ -14,13 +14,62 @@ async fn actual_exec_failure_resumes_the_next_append_without_a_barrier() {
             try_append(&append, "{\"type\":\"stop\"}").await,
             Err(phux_agent_session::session::AppendRejection::Overflow(_))
         ));
-        let (plan, _listener, _) = unexecutable_plan(seal);
+        let (plan, _listener, _) = unexecutable_plan(&state, seal);
         assert_eq!(
             plan.exec(&state).await.kind(),
             std::io::ErrorKind::PermissionDenied
         );
         let next = append_records(&append, "{\"type\":\"stop\"}").await;
         assert_eq!(next.first_seq, 2, "failed appends consumed no sequence");
+    })
+    .await;
+}
+
+/// The acknowledgement yields, so the tree can move between the staged blob
+/// and the exec. What ended leaves the blob, what was written is carried, and
+/// a pane that no cut covers calls the exec off.
+#[tokio::test(flavor = "current_thread")]
+async fn the_exec_carries_the_tree_as_it_is_and_never_drops_a_new_pane() {
+    crate::runtime::test_support::local(async {
+        let state = SharedState::new();
+        let _ = state.with_mut(old_image_with_agent_sessions);
+        let (_, seal) = capture_blob(&state).await;
+        let (mut plan, _listener, _) = unexecutable_plan(&state, seal);
+        let before = plan.staged.blob.panes.len();
+        assert!(before > 0);
+
+        let key = "test.written-late/v1";
+        state.with_mut(|s| {
+            let pane = &plan.staged.blob.panes[0];
+            let wire = phux_protocol::ids::ResourceId::local(pane.wire_id);
+            if let Some(core) = s.idspace.resource_from_wire(&wire) {
+                let _ = s.reap_resource(core);
+            }
+            let global = phux_protocol::wire::frame::Scope::Global;
+            let _ = s.metadata_set(&global, key, b"late".to_vec());
+        });
+        assert!(plan.restage(&state).is_ok());
+        assert_eq!(plan.staged.blob.panes.len(), before - 1);
+        let mut bytes = Vec::new();
+        assert!(std::io::Read::read_to_end(&mut plan.staged.file, &mut bytes).is_ok());
+        let Ok(written) = StateBlob::from_bytes(&bytes) else {
+            panic!("the staged file is a blob");
+        };
+        assert_eq!(written.panes.len(), before - 1, "the file was staged again");
+        assert!(written.metadata.iter().any(|entry| entry.key == key));
+
+        state
+            .with_mut(|s| {
+                let (_, pane) = s.seed_session("late");
+                let live = crate::runtime::apps::terminal::test_support::blank_terminal(80, 24);
+                s.register_resource_handle(pane, live.handle, live.token)
+            })
+            .unwrap();
+        let error = plan.exec(&state).await.to_string();
+        assert!(error.contains("retry the upgrade"), "{error}");
+        let gate = state.with(|s| s.upgrade_gate().clone());
+        let waited = tokio::time::timeout(Duration::from_secs(5), gate.passed()).await;
+        assert!(waited.is_ok(), "a called-off upgrade lets clients through");
     })
     .await;
 }

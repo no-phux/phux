@@ -1,5 +1,135 @@
 [
   {
+    "date": "2026-12-22",
+    "title": "Auto-open OpenCode timeline from a terminal with a lab",
+    "body": "In 0.1.102."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Keep closes quiet and compact desktop toasts",
+    "body": "In 0.1.102."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Unify session header hover and close the gap beside the arrow",
+    "body": "In 0.1.102."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Keep exited placed panes in their layout (rune: exited line, return/click closes)",
+    "body": "In 0.1.102."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Keep a closed update card closed across launches",
+    "body": "In 0.1.102."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Answering a question hands its screen back",
+    "body": "In 0.1.102."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Tag a red release bump at the first green commit after it",
+    "body": "In 0.1.102."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Agent questions can point at a surface",
+    "body": "In 0.1.102."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "A person driving a surface pauses agents until they hand back",
+    "body": "In 0.1.102."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Phone satellite inbox tap and whole-link hold",
+    "body": "In 0.1.102."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Draw a paused new-pane button disabled, not at a raw opacity",
+    "body": "In 0.1.102."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Close and blur find when leaving a pane or opening a tab",
+    "body": "In 0.1.102."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Bound input replay and keep phone actions consistent through slow switches and reconnects",
+    "body": "In 0.1.102."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Shrink the private install page and resume interrupted IPA downloads",
+    "body": "In 0.1.102."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Keep paste ordered with keys across resize and refuse hidden targets",
+    "body": "In 0.1.102."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Keep mobile navigation and keyboard feedback ahead of slow replies",
+    "body": "In 0.1.102."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Qualify private phone builds on the Mac and offer the previous build",
+    "body": "In 0.1.102."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Take pane sizes back on return and know a sizer-naming server by its records",
+    "body": "In 0.1.102."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Stop animation frames echoing once a second while idle",
+    "body": "In 0.1.102."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "End the terminal UI session on every exit and hold the cover until home is fitted",
+    "body": "In 0.1.102."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Size panes only from the layout on screen, by the window in use",
+    "body": "In 0.1.102."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Make the terminal UI window a round trip that ends its session",
+    "body": "In 0.1.102."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Make pane sizes converge on what the server holds",
+    "body": "In 0.1.102."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Keep a window's dividers and slot tabs per session",
+    "body": "In 0.1.102."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Open phux.sh/connect universal links through pairing confirmation",
+    "body": "In 0.1.102."
+  },
+  {
+    "date": "2026-12-22",
+    "title": "Send the phone's first pane size ahead of its session attach",
+    "body": "In 0.1.102."
+  },
+  {
     "date": "2026-12-21",
     "title": "Rebuild a stale release bump on any train run",
     "body": "In 0.1.101."
@@ -267,136 +397,6 @@
   {
     "date": "2026-12-19",
     "title": "Keep OpenCode choices visible in narrow desktop panes",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Set the window's ground and its picture from config.toml",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Keep the phone accessory keys as compact keycaps",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Named surface presets for every floating surface",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Set the notification corner and hover reveals from config.toml",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Allow confirmed OpenCode launches time to publish identity",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Choose the notification stack's corner and switch hover reveals",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "One notification stack for toasts, questions and updates",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Foxfire house palette for phux and phux-light",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Preview a tab after the pointer rests on it",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Run the phone app under Rune's own Android host",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Peek the folded sidebar from the window's edge",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Read OpenCode theme files and follow the themes folder live",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Trim the theme catalog and add OpenCode, Vesper and Ayu",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Replace the dither plate with a selectable window ground",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Pin desktop sessions and streamline navigation, commands and settings",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Wave-8 polish: connecting state, dnf update switch, colour scheme, row menus",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Wave-8 phone polish (pane actions, chips, subtitle, session end, names, About)",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Stop repainting an idle window for an unchanged plugin catalog",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Teach the phone key bar and calm the spacebar trackpad",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Find and drag crowded tabs and return to the right conversation",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Zoom the whole desktop window and add Classic tabs",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Give keys, fields and workspace chrome a consistent matte finish",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Make sidebar sessions, split drags and OpenCode views predictable",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Keep native OpenCode controls and conversations in their terminal panes",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Resolve Finder file reference URLs and refuse remote file paths",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Point desktop NOTICE at the bundled third-party licenses",
     "body": "In Rune 0.1.97."
   }
 ]

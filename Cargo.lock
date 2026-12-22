@@ -4156,6 +4156,7 @@ dependencies = [
  "phux-terminal-api",
  "phux-vt",
  "phux-work",
+ "proptest",
  "quinn",
  "rcgen",
  "regex",

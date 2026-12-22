@@ -538,9 +538,9 @@ impl Desk {
                     .get(id)
                     .map(|d| d.record.key)
             }));
-        if let Some((session, mut doc)) = self.arrangement(&client) {
+        if let Some((base, mut doc)) = self.arrangement(&client) {
             remove_document_leaves(&mut doc, ids);
-            self.write_arrangement(&client, session, &doc, "Mirror view not closed");
+            self.write_arrangement(&client, base, &doc, "Mirror view not closed");
         }
         if self
             .connection
@@ -559,14 +559,7 @@ impl Desk {
 }
 
 fn remove_document_leaves(doc: &mut phux_client_core::layout::ArrangementDoc, ids: &[ResourceId]) {
-    for group in &mut doc.groups {
-        for id in ids {
-            if let Some(tree) = &group.state.tree
-                && phux_client_core::layout::leaves(tree).contains(id)
-            {
-                group.state.tree = phux_client_core::layout::kill_pane(tree, id).ok().flatten();
-            }
-        }
+    for id in ids {
+        doc.remove_pane(id);
     }
-    doc.prune_empty_groups();
 }
