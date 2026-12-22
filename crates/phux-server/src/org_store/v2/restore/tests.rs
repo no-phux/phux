@@ -48,7 +48,7 @@ fn a_restore_cut_short_never_looks_like_no_store() -> Checked {
             Ok(opened) => said.push((opened.journal_seq, opened.mended)),
             Err(error) => assert!(matches!(error, Error::Damaged { .. }), "{steps}: {error}"),
         }
-        for file in kept {
+        for file in kept.kept {
             assert!(file.exists(), "{steps}: {}", file.display());
         }
         Store::restore(&path, &backup, Whose::ThisHost, Stamp(3))?;

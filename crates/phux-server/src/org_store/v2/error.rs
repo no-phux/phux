@@ -113,9 +113,13 @@ impl Error {
         use rusqlite::ErrorCode::{CannotOpen, DiskFull, SystemIoFailure};
         use std::io::ErrorKind::{QuotaExceeded, StorageFull};
         match self {
-            // It could not make its shared-memory file as large as it must be.
+            // It could not make its shared-memory file as large as it must
+            // be, or not even begin it. One it may not open has another code.
             Self::Sqlite(rusqlite::Error::SqliteFailure(error, _))
-                if error.extended_code == rusqlite::ffi::SQLITE_IOERR_SHMSIZE =>
+                if matches!(
+                    error.extended_code,
+                    rusqlite::ffi::SQLITE_IOERR_SHMSIZE | rusqlite::ffi::SQLITE_IOERR_SHMOPEN
+                ) =>
             {
                 true
             }
@@ -202,11 +206,14 @@ mod tests {
 
     #[test]
     fn a_full_disk_is_called_one_whatever_sqlite_calls_it() {
-        use rusqlite::ffi::{SQLITE_BUSY, SQLITE_FULL, SQLITE_IOERR_READ, SQLITE_IOERR_SHMSIZE};
+        use rusqlite::ffi::{
+            SQLITE_BUSY, SQLITE_FULL, SQLITE_IOERR_READ, SQLITE_IOERR_SHMOPEN, SQLITE_IOERR_SHMSIZE,
+        };
         let full = |error: &Error, left| error.is_full(|| left);
         assert!(full(&sqlite(SQLITE_FULL), Some(1 << 30)));
         // Only a full disk stops it from making that file larger.
         assert!(full(&sqlite(SQLITE_IOERR_SHMSIZE), Some(1 << 30)));
+        assert!(full(&sqlite(SQLITE_IOERR_SHMOPEN), Some(1 << 30)));
         assert!(full(&sqlite(SQLITE_IOERR_READ), Some(600 * 1024)));
         assert!(!full(&sqlite(SQLITE_IOERR_READ), Some(1 << 30)));
         assert!(!full(&sqlite(SQLITE_IOERR_READ), None));
