@@ -371,6 +371,10 @@ fn retain_and_key_flags_parse_before_the_command() {
         Some(0),
         "bare --retain asks for the server default"
     );
+    for placed in ["--target=@1", "--session=api"] {
+        crate::parse_cli(["phux", "spawn", placed, "--retain", "--", "true"])
+            .unwrap_or_else(|e| panic!("{placed} takes --retain: {e:?}"));
+    }
 }
 
 #[test]

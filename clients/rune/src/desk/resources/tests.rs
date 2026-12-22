@@ -512,6 +512,7 @@ fn mixed_layout_keeps_terminal_view_and_readonly_secondary_document() {
 
 mod addressable;
 mod closing;
+mod exited;
 mod input;
 mod lifecycle;
 mod native;

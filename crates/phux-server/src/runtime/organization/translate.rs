@@ -140,7 +140,13 @@ pub(crate) fn translate(
                                     )
                                 })
                         }),
-                    on_exit,
+                    // ADR-0124: under `defaults.retain-on-exit` a Terminal is
+                    // kept on exit as a spawned one is, so it keeps its leaf.
+                    on_exit: if kind == ResourceKind::Terminal && s.config().retain.by_default {
+                        phux_core::ExitPolicy::Retain
+                    } else {
+                        on_exit
+                    },
                     parent: None,
                     launch_mode: ow::core_launch_mode(launch_mode),
                 },

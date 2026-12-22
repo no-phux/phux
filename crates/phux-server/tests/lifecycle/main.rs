@@ -29,6 +29,7 @@ mod plugin_startup;
 mod resource_frames;
 mod restore_launched;
 mod retain_on_exit;
+mod retain_placed;
 mod server_lifecycle;
 mod since_agent;
 mod spawn_size;

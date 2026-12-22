@@ -35,6 +35,9 @@ pub struct PlacedSpawn {
 struct SpawnIntent {
     launch: LaunchSpec,
     operation: OperationId,
+    /// `Retain` for a retained spawn: its record keeps how it ended (a
+    /// durable result, ADR-0162), not its screen.
+    on_exit: ExitPolicy,
 }
 
 /// Why placed spawn could not return a live Terminal handle.
@@ -114,8 +117,8 @@ impl PlacedSpawn {
     /// Adapt the launch options shared with the original unplaced spawn.
     ///
     /// # Errors
-    /// Refuses timed retention rather than pretending that a durable exit
-    /// result implements it.
+    /// Refuses a retention duration, which a placed create cannot carry: a
+    /// bare retain (`retain_secs = 0`) keeps the pane's record and outcome.
     pub fn from_spawn_frame(
         frame: FrameKind,
         dir: SplitDir,
@@ -230,9 +233,10 @@ impl SpawnIntent {
         else {
             return Err(PlacedSpawnError::Invalid("expected a Terminal spawn"));
         };
-        if resource.as_ref().is_some_and(|r| r.retain_secs.is_some()) {
+        let retain = resource.as_ref().and_then(|r| r.retain_secs);
+        if retain.is_some_and(|secs| secs != 0) {
             return Err(PlacedSpawnError::Invalid(
-                "placed spawn does not support timed screen retention",
+                "a placed pane keeps its exit record, not a timed screen; drop the duration",
             ));
         }
         if resource.as_ref().is_some_and(|r| {
@@ -247,6 +251,11 @@ impl SpawnIntent {
             operation: resource
                 .and_then(|r| r.idempotency_key)
                 .unwrap_or_else(org::mint_operation),
+            on_exit: if retain.is_some() {
+                ExitPolicy::Retain
+            } else {
+                ExitPolicy::Remove
+            },
         })
     }
 
@@ -259,6 +268,7 @@ impl SpawnIntent {
         placement: CreatePlacement,
     ) -> Result<SpawnResult, PlacedSpawnError> {
         let operation = self.operation;
+        let on_exit = self.on_exit;
         let program = self
             .launch
             .command
@@ -270,7 +280,7 @@ impl SpawnIntent {
             kind: ResourceKind::Terminal,
             launch: Some(Box::new(self.launch)),
             name: None,
-            on_exit: ExitPolicy::Remove,
+            on_exit,
             launch_mode: LaunchMode::Immediate,
             placement: Some(Box::new(placement)),
         };
@@ -439,6 +449,36 @@ fn legacy_result(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_retained_placed_spawn_keeps_its_record_and_takes_no_duration() {
+        let frame = |secs: Option<Option<u32>>| FrameKind::SpawnResource {
+            request_id: 1,
+            group: phux_protocol::ids::GroupId::new(1),
+            command: None,
+            cwd: None,
+            env: None,
+            term: None,
+            satellite: None,
+            owner_terminal: None,
+            agent_session: None,
+            initial_size: None,
+            resource: secs.map(|secs| {
+                Box::new(
+                    phux_protocol::wire::frame::SpawnResource::default().with_retain_secs(secs),
+                )
+            }),
+        };
+        let policy = |secs: Option<Option<u32>>| {
+            SpawnIntent::from_frame(frame(secs), None).map(|i| i.on_exit)
+        };
+        assert!(matches!(policy(None), Ok(ExitPolicy::Remove)));
+        assert!(matches!(policy(Some(Some(0))), Ok(ExitPolicy::Retain)));
+        assert!(matches!(
+            policy(Some(Some(30))),
+            Err(PlacedSpawnError::Invalid(_))
+        ));
+    }
 
     #[test]
     fn a_pane_missing_from_the_layout_is_not_placed() {

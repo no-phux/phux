@@ -483,12 +483,12 @@ mod tests {
 
     #[tokio::test]
     async fn timed_retention_refuses_a_placed_spawn_before_connecting() {
-        let args = json!({ "target": "@1", "retain_secs": 0, "socket": "/nonexistent/phux.sock" });
+        let args = json!({ "target": "@1", "retain_secs": 30, "socket": "/nonexistent/phux.sock" });
         let error = spawn(&args).await.unwrap_err();
         let document: Value = serde_json::from_str(&error.0).unwrap();
         assert_eq!(document["error"]["code"], "usage_error");
         let message = document["error"]["message"].as_str().unwrap();
-        assert!(message.contains("timed screen retention"), "{message}");
+        assert!(message.contains("drop the duration"), "{message}");
     }
 
     #[test]

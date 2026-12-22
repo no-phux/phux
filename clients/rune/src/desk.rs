@@ -33,6 +33,7 @@ mod copy_mode;
 mod defaults;
 use defaults::{apply_file_keys, launch_with_defaults};
 mod events;
+mod exited;
 mod find;
 mod fleet;
 mod frame;
