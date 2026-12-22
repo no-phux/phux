@@ -1,7 +1,9 @@
 //! Random histories: whatever happens, and however it arrives, following a
 //! session gives what reading it gives.
 
-use phux_client_core::blocks::{Activity, Down, DownWhy, Heard, Live, Request, SessionView, rows};
+use phux_client_core::blocks::{
+    Activity, Change, Down, DownWhy, Heard, Live, Request, SessionView, rows,
+};
 use phux_core::block::{
     BlockKey, CloseTarget, NewBlock, Op, Outcome, PlaceAt, Share, Side, TabKey, Why,
 };
@@ -270,6 +272,21 @@ fn is_fresh(host: &Host, client: &Client) {
     assert_eq!(*client.view(), SessionView::new(read));
 }
 
+/// Turn a commit's changes round, all but the order of what left: that is a
+/// list, and the server sends it in its order.
+pub fn mix(changes: &mut [Change], by: usize) {
+    let is_left = |change: &&mut Change| matches!(change, Change::Left(_));
+    let left: Vec<_> = changes
+        .iter_mut()
+        .filter(is_left)
+        .map(|c| c.clone())
+        .collect();
+    changes.rotate_left(by % changes.len().max(1));
+    for (spot, left) in changes.iter_mut().filter(is_left).zip(left) {
+        *spot = left;
+    }
+}
+
 /// How a message gets to a client.
 #[derive(Debug, Clone, Copy)]
 enum Way {
@@ -334,8 +351,7 @@ proptest! {
                     Way::Twice => (2, false),
                     Way::Lost => (0, false),
                     Way::Mixed(by) => {
-                        let by = by % update.changes.len();
-                        update.changes.rotate_left(by);
+                        mix(&mut update.changes, *by);
                         (1, false)
                     }
                     Way::Breaks => (1, true),
