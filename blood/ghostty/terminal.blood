@@ -262,11 +262,13 @@ pub fn terminal_resize(t: Any, cols: u16, rows: u16, cell_w: u32, cell_h: u32) -
             .Some(vt.PixelSize.new(cols.to_u32() * cell_w, rows.to_u32() * cell_h))
         }
         resize_tracked(mut term, grid, pixels)
+        let held = term.vt.modes.sync_output
         term.vt.modes.sync_output = false
         cap_rows(mut term)
         let events: Vec<vt.Event> = []
         term.vt.drain_events(mut events)
         give(t, move term)
+        if held { render_hold(t, false) }
         deliver(t, move events)
         OK
     } }
