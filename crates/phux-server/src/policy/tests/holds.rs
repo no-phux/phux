@@ -78,6 +78,50 @@ fn ending_a_session_through_hold_close_is_held_like_a_session_kill() {
     assert_eq!(admission(&mut world, &[&free], &end), Ok(Run));
 }
 
+/// Neither order of "make it Ephemeral" and "close its panes" ends a
+/// persistent session without `TERMINATE`: the lifetime command is held where
+/// `SESSION_KILL` is, and the keep-empty write, a frame, is refused there.
+#[test]
+fn making_a_session_ephemeral_needs_terminate_with_or_without_panes() {
+    use super::Admission::{Hold, Run};
+    use phux_protocol::wire::frame::SessionLifetime::{Ephemeral, Persistent, Unknown};
+    let mut world = world();
+    let owner = phux_core::Actor::owner();
+    world.state.set_session_keep_empty("alpha", true, &owner);
+    let (key, operation) = (world.org.session, world.org.operation);
+    let set_to = |lifetime| Command::SessionSetLifetime {
+        operation,
+        session: key,
+        lifetime,
+    };
+    let clear = set(
+        Scope::Global,
+        SESSION_KEEP_EMPTY_KEY,
+        &encode_session_keep_empty("alpha", false),
+    );
+    let on = |verbs: &str| format!("{verbs}@session:{key}");
+    for panes in [true, false] {
+        if !panes {
+            let (pane, beta) = (world.alpha_core, world.beta_session);
+            assert_eq!(world.state.move_resource_to(pane, beta, &owner), Ok(()));
+        }
+        let without = on("signal,organize,bind,create");
+        assert!(admission(&mut world, &[&without], &set_to(Ephemeral)).is_err());
+        assert!(super::authorize_frame(&world.state, CLIENT, &clear).is_err());
+        assert_eq!(admission(&mut world, &[&without], &set_to(Persistent)), Ok(Run));
+        assert_eq!(admission(&mut world, &[&without], &set_to(Unknown(9))), Ok(Run));
+        let only_terminate = on("terminate");
+        assert!(admission(&mut world, &[&only_terminate], &set_to(Ephemeral)).is_err());
+        assert_eq!(super::authorize_frame(&world.state, CLIENT, &clear), Ok(()));
+        let held = on("signal,organize,?terminate");
+        assert_eq!(admission(&mut world, &[&held], &set_to(Ephemeral)), Ok(Hold));
+        let refused = super::authorize_frame(&world.state, CLIENT, &clear);
+        assert_eq!(refused.map_err(|denial| denial.subject), Err("held"));
+        let both = on("organize,terminate");
+        assert_eq!(admission(&mut world, &[&both], &set_to(Ephemeral)), Ok(Run));
+    }
+}
+
 /// `?input@CLASS` holds document input to that class and nothing else.
 #[test]
 fn held_document_input_holds_send_document_input() {

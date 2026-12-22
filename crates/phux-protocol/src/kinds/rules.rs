@@ -108,9 +108,11 @@ rule_table! {
         [Create, Bind],
         Global,
     );
+    // Lets the session end, now or with its last pane. Needed with panes in it
+    // too, or closing them after would end it on `SIGNAL` alone.
     F_KEEP_EMPTY_CLEAR = verbs(
         r#"`SET_METADATA { Global, "phux.session.keep_empty/v1" }` with value `name\0false`"#,
-        [Signal],
+        [Terminate],
         NamedSession,
     );
     F_KEEP_EMPTY_OTHER = deny(
@@ -279,9 +281,13 @@ rule_table! {
     C_GET_CREATION = verbs("`GET_CREATION`", [Inventory], KeyedSession);
     C_SESSION_CREATE = verbs("`SESSION_CREATE`, `SESSION_ENSURE`", [Create], Global);
     C_SESSION_ORGANIZE = verbs(
-        "`SESSION_RENAME`, `SESSION_SET_PROJECT`, `SESSION_SET_LIFETIME`, `INBOX_RESOLVE`",
+        "`SESSION_RENAME`, `SESSION_SET_PROJECT`, `SESSION_SET_LIFETIME` otherwise, `INBOX_RESOLVE`",
         [Organize],
         KeyedSession,
+    );
+    // As `F_KEEP_EMPTY_CLEAR`, for the organization command.
+    C_SESSION_SET_EPHEMERAL = verbs(
+        "`SESSION_SET_LIFETIME { lifetime: Ephemeral }`", [Organize, Terminate], KeyedSession
     );
     C_SESSION_DELETE = verbs("`SESSION_DELETE`, `SESSION_KILL`", [Terminate], KeyedSession);
     C_RESOURCE_CREATE = verbs("`RESOURCE_CREATE`", [Create], KeyedSession);

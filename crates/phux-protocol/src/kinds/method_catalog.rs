@@ -351,7 +351,8 @@ pub static SERVER_METHODS: &[MethodSpec] = methods! {
         ext(Organization);
     "SESSION_CREATE" => Command(COMMAND_TAG_SESSION_CREATE) [C_SESSION_CREATE] ext(Organization);
     "SESSION_RENAME" => Command(COMMAND_TAG_SESSION_RENAME) [C_SESSION_ORGANIZE] ext(Organization);
-    "SESSION_SET_LIFETIME" => Command(COMMAND_TAG_SESSION_SET_LIFETIME) [C_SESSION_ORGANIZE]
+    "SESSION_SET_LIFETIME" => Command(COMMAND_TAG_SESSION_SET_LIFETIME)
+        [C_SESSION_ORGANIZE, C_SESSION_SET_EPHEMERAL]
         ext(Organization);
     "SESSION_DELETE" => Command(COMMAND_TAG_SESSION_DELETE) [C_SESSION_DELETE]
         ext(Organization) dangerous;

@@ -191,8 +191,10 @@ fn a_global_key_other_than_whoami_needs_observe_on_global() {
     assert!(admits(&world, &scoped(&["observe@global"]), &other));
 }
 
+/// Clearing the mark lets the session end, now or with its last pane, so it
+/// needs `TERMINATE` on the session, with or without panes in it.
 #[test]
-fn clearing_keep_empty_is_signal_on_the_named_session() {
+fn clearing_keep_empty_is_terminate_on_the_named_session() {
     let world = world();
     let clear = |name: &str| {
         set(
@@ -201,12 +203,13 @@ fn clearing_keep_empty_is_signal_on_the_named_session() {
             &encode_session_keep_empty(name, false),
         )
     };
-    let on_alpha = scoped(&[&format!("signal@group:{}", world.alpha_group)]);
+    let on_alpha = scoped(&[&format!("terminate@group:{}", world.alpha_group)]);
+    assert!(admits(&world, &on_alpha, &clear("alpha")));
     assert!(
         !admits(&world, &on_alpha, &clear("nowhere")),
         "an absent session is refused like a foreign one"
     );
-    assert!(admits(&world, &scoped(&["signal@host"]), &clear("nowhere")));
+    assert!(admits(&world, &scoped(&["terminate@host"]), &clear("nowhere")));
     // Deleting the key stays default-deny.
     let all = scoped(&["*@global"]);
     let delete = FrameKind::DeleteMetadata {

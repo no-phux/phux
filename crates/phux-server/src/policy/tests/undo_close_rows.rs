@@ -2,8 +2,9 @@
 /// nothing, like `CLOSE_TAB_RESOURCES`; a reopen naming none needs it
 /// globally. A hold that ends the session needs TERMINATE on each session it
 /// names a Terminal of, as `SESSION_KILL` does: a grant on the Terminals
-/// alone is not enough.
-fn undo_close_rows(world: &World) -> [Row; 5] {
+/// alone is not enough. Making a session Ephemeral lets it end, so it needs
+/// TERMINATE beside ORGANIZE.
+fn undo_close_rows(world: &World) -> [Row; 6] {
     let (alpha, beta) = (local_id(&world.alpha), local_id(&world.beta));
     let both = vec![world.alpha.clone(), world.beta.clone()];
     let admit = [format!("signal@terminal:{alpha}"), format!("signal@terminal:{beta}")];
@@ -20,7 +21,15 @@ fn undo_close_rows(world: &World) -> [Row; 5] {
     let ends_beta = format!("terminate@session:{}", world.org.other_session);
     let panes = format!("*@terminal:{alpha},*@terminal:{beta}");
     let panes: Vec<&str> = panes.split(',').collect();
+    let ephemeral = command(Command::SessionSetLifetime {
+        operation: world.org.operation,
+        session: world.org.session,
+        lifetime: phux_protocol::wire::frame::SessionLifetime::Ephemeral,
+    });
+    let changes_alpha = format!("organize,terminate@session:{}", world.org.session);
+    let changes_beta = format!("organize,terminate@session:{}", world.org.other_session);
     [
+        row(ephemeral, &[&[&changes_alpha]], &[&[&changes_beta]]),
         row(hold(&both, false), &[admit], &[&[&only_alpha]]),
         row(
             hold(&both[..1], true),

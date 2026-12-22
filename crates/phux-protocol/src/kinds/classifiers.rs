@@ -167,6 +167,9 @@ pub fn command_rule(command: &Command) -> &'static Rule {
         Command::HostChecklist => &C_HOST_CHECKLIST,
         Command::GetCreation { .. } => &C_GET_CREATION,
         Command::SessionCreate { .. } | Command::SessionEnsure { .. } => &C_SESSION_CREATE,
+        Command::SessionSetLifetime { lifetime: SessionLifetime::Ephemeral, .. } => {
+            &C_SESSION_SET_EPHEMERAL
+        }
         Command::SessionRename { .. }
         | Command::SessionSetProject { .. }
         | Command::SessionSetLifetime { .. }
