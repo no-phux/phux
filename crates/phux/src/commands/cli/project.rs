@@ -256,14 +256,24 @@ pub(crate) enum WorktreeAction {
     /// The session is killed before git runs, because a shell sitting in
     /// the directory holds it open. A session of the same name made elsewhere
     /// is left running. Refuses the worktree you are standing in, and one
-    /// with several sessions. Without `--force`, also refuses to end a session
-    /// that has another name, or to leave one that may be the worktree's own.
+    /// with several sessions. Also refuses to end a session that `phux worktree`
+    /// did not make and that has another name (`--end-session`), to lose
+    /// uncommitted work (`--discard-changes`), and to leave a session that may
+    /// be the worktree's own.
     #[usage(alias = "rm")]
     Remove {
         /// Worktree path, branch, or derived session name.
         target: String,
 
-        /// Remove it despite local changes, or an unexpected session.
+        /// End the session made there, whatever its name and whoever made it.
+        #[usage(long)]
+        end_session: bool,
+
+        /// Remove it although it has uncommitted or untracked files.
+        #[usage(long)]
+        discard_changes: bool,
+
+        /// Both of these, and leave a session that may be its own running.
         #[usage(long)]
         force: bool,
 

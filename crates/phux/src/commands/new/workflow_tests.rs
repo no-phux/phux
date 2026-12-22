@@ -270,6 +270,7 @@ async fn interactive_new_is_exact_for_both_lifetimes_and_selects_the_receipt_key
             vec!["agent".into()],
             Some("/work".into()),
             lifetime,
+            Vec::new(),
         )
         .await;
         assert_eq!(result.unwrap(), AttachTarget::ById(SessionId::new(7)));
@@ -299,6 +300,7 @@ async fn interactive_new_collision_unknown_and_lost_receipts_never_ensure_or_ret
                 Vec::new(),
                 None,
                 lifetime,
+                Vec::new(),
             )
             .await;
             assert!(result.is_err());

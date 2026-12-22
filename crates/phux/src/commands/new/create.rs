@@ -324,6 +324,7 @@ pub(super) async fn create_attached_session(
     command: Vec<String>,
     cwd: Option<String>,
     lifetime: SessionLifetime,
+    extra_attrs: Vec<(String, String)>,
 ) -> Result<phux_protocol::wire::frame::AttachTarget, ExitCode> {
     use phux_protocol::wire::frame::{Command, LaunchSpec};
     let mut conn = server
@@ -340,7 +341,7 @@ pub(super) async fn create_attached_session(
             CreateSessionError::Org(phux_client::org::OrgError::Unsupported),
         ));
     }
-    let attrs = match (cwd.as_deref(), server.is_remote()) {
+    let mut attrs = match (cwd.as_deref(), server.is_remote()) {
         (Some(dir), false) => phux_client::project_identity::creation_attrs(
             std::path::Path::new(dir),
             &super::super::ls::local_hostname(),
@@ -348,6 +349,7 @@ pub(super) async fn create_attached_session(
         ),
         _ => Vec::new(),
     };
+    attrs.extend(extra_attrs);
     let launch = LaunchSpec::new(command).with_cwd(cwd);
     let receipt = phux_client::org::commit(
         &mut conn,
