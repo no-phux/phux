@@ -23,8 +23,8 @@ pub(super) fn damage(org: &Org, seed: u64) -> Option<Org> {
         resources: org.resources().cloned().collect(),
         layouts: org.arrangements().cloned().collect(),
     };
-    let kinds: [fn(&mut Rows, &mut Dice) -> Option<()>; 8] = [
-        runs, names, parents, stray, places, tabs, dividers, lifetimes,
+    let kinds: [fn(&mut Rows, &mut Dice) -> Option<()>; 9] = [
+        runs, names, parents, stray, places, tabs, dividers, lifetimes, deep,
     ];
     for _ in 0..3 {
         // One that finds nothing to spoil spoils nothing.
@@ -260,6 +260,14 @@ fn dividers(rows: &mut Rows, dice: &mut Dice) -> Option<()> {
         }
     }
     dice.of(&[()])
+}
+
+/// One tab as deep as may be, or deeper than anyone may ask for today.
+fn deep(rows: &mut Rows, dice: &mut Dice) -> Option<()> {
+    let groups = rows.layouts.iter_mut();
+    let mut groups: Vec<_> = groups.flat_map(|layout| &mut layout.groups).collect();
+    let at = dice.of(&(0..groups.len()).collect::<Vec<_>>())?;
+    super::limits::deepen(groups[at], dice)
 }
 
 fn lifetimes(rows: &mut Rows, dice: &mut Dice) -> Option<()> {
