@@ -192,6 +192,18 @@ in_pane() {{
   case $status_json in
     *'"pane_problem": "'* | *'"pane_problem":"'*) return 1 ;;
   esac
+  # Nothing is reported to a phux of another protocol major.
+  major=
+  case $status_json in
+    *'"client_protocol"'*'"major"'*)
+      major=${{status_json#*'"client_protocol"'}}
+      major=${{major#*'"major"'}}
+      major=${{major#*:}}
+      major=${{major# }}
+      major=${{major%%[!0-9]*}}
+      ;;
+  esac
+  [ "${{major:-{protocol}}}" = {protocol} ]
 }}
 
 set_state() {{
@@ -297,6 +309,7 @@ exec "$real" "$@"
 "#,
         marker = SCHEMA_MARKER,
         schema = SHIM_SCHEMA,
+        protocol = phux_protocol::PROTOCOL_VERSION.major,
         real = sh_quote(&real.to_string_lossy()),
         phux = sh_quote(&phux.to_string_lossy()),
         shim = sh_quote(&shim.to_string_lossy()),

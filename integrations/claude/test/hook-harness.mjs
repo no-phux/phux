@@ -43,7 +43,7 @@ exit 0
   return fake;
 }
 
-export async function driven(env, runs, hookScript = script) {
+export async function driven(env, runs, hookScript = script, outputs = []) {
   const temp = await mkdtemp(join(tmpdir(), "phux-claude-hook-"));
   const log = join(temp, "argv.log");
   const fake = await fakePhux(temp);
@@ -67,7 +67,8 @@ export async function driven(env, runs, hookScript = script) {
       } finally {
         await input.close();
       }
-      assert.equal(output, "", `${action} must print nothing back to Claude`);
+      if (outputs.length === 0) assert.equal(output, "", `${action} must print nothing back to Claude`);
+      else assert.match(output, outputs.shift());
       lines.push((await readFile(log, "utf8")).trim().split("\n"));
       await writeFile(log, "");
     }

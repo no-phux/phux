@@ -47,7 +47,9 @@ if (app !== undefined) {
   const settled = () => process.env.TEST_REFUSE === "1"
     ? errors.length > 0
     : readFileSync(process.env.TEST_LOG!, "utf8").includes('"settle"');
-  while ((admitted.length === 0 || !settled()) && Date.now() < deadline) {
+  // A phux of another protocol delivers nothing: its refusal is the end.
+  const refused = () => process.env.TEST_RUNTIME !== undefined && errors.length > 0;
+  while ((admitted.length === 0 || !settled()) && !refused() && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }

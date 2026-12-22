@@ -31,7 +31,7 @@ const MANIFEST: &str = "claude-install.json";
 /// Behavioral version of the generated wrapper, stamped into the script so
 /// an installed copy (which a binary upgrade does not rewrite) can be
 /// recognized as stale by `install-claude` and `phux doctor`.
-pub(crate) const SHIM_SCHEMA: u32 = 9;
+pub(crate) const SHIM_SCHEMA: u32 = 10;
 
 /// Prefix of the wrapper's schema stamp line. A `#` comment, so it is inert
 /// to `/bin/sh` and greppable without executing anything.

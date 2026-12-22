@@ -2,8 +2,16 @@ import { retryUpgradeSeal } from "./agent-session.js";
 import { commandFailed, diagnosticSuffix, screenParser, treeWaitOutcome } from "./cli-failure.js";
 import { PhuxError } from "./errors.js";
 import {
+  pushSpatialGeometry,
+  requireNonNegativeInteger,
+  requirePositiveInteger,
+  validateDistinctTargets,
+  validatePlacement,
+  validateSpatial,
+} from "./arguments.js";
+import { phuxGate, type VersionGate } from "./version-gate.js";
+import {
   DEFAULT_MAX_OUTPUT_BYTES,
-  nodeProcessRunner,
   type ProcessResult,
   type ProcessRunner,
   type RunRequest,
@@ -82,6 +90,8 @@ export interface PhuxCliOptions {
   readonly cwd?: string;
   readonly env?: NodeJS.ProcessEnv;
   readonly runner?: ProcessRunner;
+  /** Checks the protocol of a caller's own `runner`; phux's own runner is always checked. */
+  readonly gate?: VersionGate;
   readonly maxStdoutBytes?: number;
   readonly maxStderrBytes?: number;
 }
@@ -225,6 +235,7 @@ export class PhuxCli {
   private readonly cwd: string | undefined;
   private readonly env: NodeJS.ProcessEnv | undefined;
   private readonly runner: ProcessRunner;
+  private readonly gate: VersionGate | undefined;
   private readonly maxStdoutBytes: number;
   private readonly maxStderrBytes: number;
 
@@ -233,7 +244,8 @@ export class PhuxCli {
     this.socket = options.socket;
     this.cwd = options.cwd;
     this.env = options.env;
-    this.runner = options.runner ?? nodeProcessRunner;
+    this.gate = options.gate ?? (options.runner === undefined ? phuxGate : undefined);
+    this.runner = this.gate?.runner ?? options.runner!;
     this.maxStdoutBytes = options.maxStdoutBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
     this.maxStderrBytes = options.maxStderrBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
     requireNonNegativeInteger(this.maxStdoutBytes, "maxStdoutBytes");
@@ -525,7 +537,7 @@ export class PhuxCli {
     if (result.exitCode !== 0 && (result.exitCode !== 124 || result.stdout.trim() === "")) {
       throw commandFailed("wait", this.executable, args, result);
     }
-    const screen = parseJson("wait", this.executable, result.stdout, args, screenParser("wait", options.target));
+    const screen = await this.parsed("wait", args, result.stdout, screenParser("wait", options.target));
     return {
       outcome: result.exitCode === 124 ? "timed_out" : "satisfied",
       screen,
@@ -544,7 +556,7 @@ export class PhuxCli {
     if (result.exitCode !== 0 && result.stdout.trim().length === 0) {
       throw commandFailed("run", this.executable, args, result);
     }
-    const parsed = parseJson("run", this.executable, result.stdout, args, parseRunResult);
+    const parsed = await this.parsed("run", args, result.stdout, parseRunResult);
     const expectedExit = parsed.exit_code >= 0 && parsed.exit_code <= 255 ? parsed.exit_code : 255;
     if (result.exitCode !== expectedExit) {
       throw invalidResponse(
@@ -668,7 +680,7 @@ export class PhuxCli {
   ): Promise<Record<string, unknown>> {
     const result = await this.completed(verb, args, options, true);
     if (result.stdout.trim() === "") throw commandFailed(verb, this.executable, args, result);
-    const document = parseJson(verb, this.executable, result.stdout, args, parser);
+    const document = await this.parsed(verb, args, result.stdout, parser);
     if (result.exitCode !== expectedExit(document)) {
       throw invalidResponse(verb, this.executable, args, "result outcome does not match process exit status");
     }
@@ -721,6 +733,7 @@ export class PhuxCli {
     try {
       result = await this.execute(args, { ...options, timeoutMs: options.durationMs });
     } catch (cause) {
+      if (cause instanceof PhuxError) throw cause;
       throw new PhuxError("unavailable", `could not start phux executable ${JSON.stringify(this.executable)}: ${errorText(cause)}`, {
         argv: [this.executable, ...args], cause,
       });
@@ -747,7 +760,21 @@ export class PhuxCli {
     stdin?: string,
   ): Promise<T> {
     const result = await this.completed(verb, args, options, false, stdin);
-    return parseJson(verb, this.executable, result.stdout, args, parser);
+    return this.parsed(verb, args, result.stdout, parser);
+  }
+
+  /** Parse an answer. One that makes no sense may be from a phux updated since the last check. */
+  private async parsed<T>(verb: string, args: string[], stdout: string, parser: (value: unknown) => T): Promise<T> {
+    try {
+      return parseJson(verb, this.executable, stdout, args, parser);
+    } catch (error) {
+      await this.gate?.check({
+        executable: this.executable,
+        ...(this.env === undefined ? {} : { env: this.env }),
+        ...(this.cwd === undefined ? {} : { cwd: this.cwd }),
+      }, true);
+      throw error;
+    }
   }
 
   private async completed(
@@ -761,6 +788,7 @@ export class PhuxCli {
     try {
       result = await this.execute(args, options, stdin);
     } catch (cause) {
+      if (cause instanceof PhuxError) throw cause;
       const message = isMissingExecutable(cause)
         ? `phux executable ${JSON.stringify(this.executable)} was not found; install phux or configure its absolute path`
         : `could not start phux executable ${JSON.stringify(this.executable)}: ${errorText(cause)}`;
@@ -948,69 +976,6 @@ function isMissingExecutable(error: unknown): boolean {
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-const SATELLITE_PANE_SELECTOR = /^[^/\s]+\/@\d+$/;
-
-function validatePlacement(options: PlacementOptions & { readonly satellite?: string }, allowSatellite: boolean): void {
-  if (options.target === undefined && (options.split !== undefined || options.ratio !== undefined)) {
-    throw new TypeError("target is required when split or ratio is provided");
-  }
-  if (options.target !== undefined) {
-    if (options.target.trim().length === 0) throw new TypeError("target must be non-empty");
-    if (SATELLITE_PANE_SELECTOR.test(options.target)) {
-      throw new TypeError("explicit placement is local-only; satellite pane targets are unsupported");
-    }
-  }
-  if (options.satellite !== undefined) {
-    if (!allowSatellite) throw new TypeError("satellite is not supported for launch placement");
-    if (options.target !== undefined) throw new TypeError("satellite and target placement cannot be combined");
-  }
-  if (options.split !== undefined && options.split !== "horizontal" && options.split !== "vertical") {
-    throw new TypeError("split must be horizontal or vertical");
-  }
-  if (options.ratio !== undefined) requireRatio(options.ratio);
-}
-
-function validateSpatial(first: string, second: string, options: SpatialOptions): void {
-  validateDistinctTargets(first, second);
-  if (options.direction !== undefined && options.direction !== "horizontal" && options.direction !== "vertical") {
-    throw new TypeError("direction must be horizontal or vertical");
-  }
-  if (options.ratio !== undefined) requireRatio(options.ratio);
-}
-
-function validateDistinctTargets(first: string, second: string): void {
-  if (first.trim().length === 0 || second.trim().length === 0) {
-    throw new TypeError("spatial targets must be non-empty");
-  }
-  if (first === second) throw new TypeError("spatial actions require two distinct targets");
-  if (SATELLITE_PANE_SELECTOR.test(first) || SATELLITE_PANE_SELECTOR.test(second)) {
-    throw new TypeError("spatial actions require local pane targets");
-  }
-}
-
-function pushSpatialGeometry(args: string[], options: SpatialOptions): void {
-  if (options.direction !== undefined) args.push("--split", options.direction);
-  if (options.ratio !== undefined) args.push("--ratio", String(options.ratio));
-}
-
-function requireRatio(value: number): void {
-  if (!Number.isFinite(value) || value <= 0 || value >= 1) {
-    throw new RangeError("ratio must be finite and strictly between 0 and 1");
-  }
-}
-
-function requireNonNegativeInteger(value: number, name: string): void {
-  if (!Number.isSafeInteger(value) || value < 0) {
-    throw new RangeError(`${name} must be a non-negative safe integer`);
-  }
-}
-
-function requirePositiveInteger(value: number, name: string): void {
-  if (!Number.isSafeInteger(value) || value < 1) {
-    throw new RangeError(`${name} must be a positive safe integer`);
-  }
 }
 
 const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;

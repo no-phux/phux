@@ -7,6 +7,7 @@ import { ActivePane } from "./active-pane.js";
 import { OpenCodeLifecycle } from "./lifecycle.js";
 import { hasChatMailbox, openCodeMail } from "./mail.js";
 import { confirmOwnPane } from "../../runtime/src/own-pane.js";
+import { reportOnce, setIntegrationUpdate } from "../../runtime/src/version-gate.js";
 import { parentPane } from "./parent.js";
 
 /** Pane and chat identity belong to the TUI process, never to the shared service. */
@@ -14,16 +15,19 @@ export default Plugin.define({
   id: "phux.tui",
   setup(ctx) {
     if (process.env.PHUX_AGENT_REPORTING === "0") return;
+    setIntegrationUpdate("opencode plugin update @phux/opencode");
     const env = confirmOwnPane(process.env, {
       onProblem: (problem) => console.error(`phux OpenCode: ${problem}`),
     });
+    if (env.PHUX_AGENT_REPORTING === "0") return;
+    const report = reportOnce((error) => console.error("phux OpenCode:", error));
     const parent = parentPane(env.PHUX_TERMINAL_ID);
     if (parent === null && !hasChatMailbox(env)) return;
 
     const active = parent === null ? undefined : new ActivePane(new OpenCodeLifecycle({
       cli: new PhuxCli({ env }),
       target: () => parent,
-      onError: (error) => console.error("phux OpenCode presence:", error),
+      onError: report,
     }));
     let visibleSession: string | undefined;
     // Mail goes to the session this TUI shows, never into its terminal.
@@ -31,7 +35,7 @@ export default Plugin.define({
       sessions: ctx.client.session,
       visibleSession: () => visibleSession,
       env,
-      onError: (error) => console.error("phux OpenCode mail:", error),
+      onError: report,
     });
     const removeSlot = ctx.ui.slot({
       append: "app",

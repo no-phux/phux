@@ -5,7 +5,7 @@
 # tool input, or tool output. Conversation text reaches phux only on stdin:
 # the transcript entry `phux agent hook-transcript` prints (ADR-0156), and the
 # raw payload under `PHUX_AGENT_EMIT_RAW=1`. Best effort and silent: every phux call is
-# allowed to fail, and nothing is printed back to Claude. Mail has its own hook,
+# allowed to fail, and nothing is printed for the model. Mail has its own hook,
 # `phux-mail.sh`.
 set -u
 
@@ -32,6 +32,29 @@ status=$("$phux" status --json 2>/dev/null) || exit 0
 case $status in
   *'"pane_problem": "'* | *'"pane_problem":"'*) exit 0 ;;
 esac
+# A phux of another protocol major gets no reports: a command could mean
+# something else there. One that does not name its protocol is not refused.
+major=
+case $status in
+  *'"client_protocol"'*'"major"'*)
+    major=${status#*'"client_protocol"'}
+    major=${major#*'"major"'}
+    major=${major#*:}
+    major=${major# }
+    major=${major%%[!0-9]*}
+    ;;
+esac
+if [ "${major:-1}" != 1 ]; then
+  if [ "$1" = start ]; then
+    # Claude shows a `systemMessage` to the person and not to the model.
+    if [ "$major" -gt 1 ]; then
+      printf '{"systemMessage":"The phux plugin needs updating: phux speaks protocol %s and this plugin speaks 1. Run `claude plugin update phux@phux`, then restart Claude."}\n' "$major"
+    else
+      printf '{"systemMessage":"phux needs updating: it speaks protocol %s and this plugin speaks 1. Run `phux update`."}\n' "$major"
+    fi
+  fi
+  exit 0
+fi
 case $status in
   *'"resource_kinds"'*) streams=yes ;;
 esac
