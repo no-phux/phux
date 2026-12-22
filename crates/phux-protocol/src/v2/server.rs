@@ -2,7 +2,7 @@
 
 use super::ask::Verdict;
 use super::event::Event;
-use super::keys::{BlockRef, HostKey, InstanceId, LogId, RunId, SessionKey, Stamp};
+use super::keys::{BlockRef, HostKey, InstanceId, LogId, OperationId, RunId, SessionKey, Stamp};
 use super::message::messages;
 use super::open::Kept;
 use super::party::Attribution;
@@ -37,7 +37,10 @@ messages! {
             typed_resumed: Option<u64> = 11,
             /// This host.
             host: HostKey = 12,
-            /// This client's number.
+            /// This client's number. The server process never gives it to
+            /// another. A connection that goes on with another's typing
+            /// (`typed_resumed` is there) keeps that one's number, and with it
+            /// its place in line for a size and its popups.
             client: u32 = 13,
             /// Who the server knows the caller to be. Absent: nobody it can
             /// confirm.
@@ -66,6 +69,10 @@ messages! {
             /// What that promises about what was asked. Absent, nothing is
             /// promised: do not ask again for what must not happen twice.
             outcome: Option<Failure> = 5,
+            /// The operation that was asked for, when the request had one. It
+            /// still says which request this was after a reconnect, when
+            /// `request_id` no longer does.
+            operation: Option<OperationId> = 6,
         }
         /// The server does not know a message that named no request. The
         /// connection goes on.
@@ -85,6 +92,8 @@ messages! {
         Done = 0xD5 "DONE" {
             /// The request.
             request_id: u32 = 1,
+            /// The operation, when the request had one.
+            operation: Option<OperationId> = 4,
         }
         /// What a change did.
         AppliedOk = 0xD6 "APPLIED" {
@@ -169,6 +178,9 @@ messages! {
             /// Whether another with the same number, for the same session,
             /// follows.
             more: Option<bool> = 10,
+            /// The operation that did it, so a client knows its own block
+            /// even when this comes before `APPLIED`. Absent: no request did.
+            operation: Option<OperationId> = 11,
         }
 
         /// A view is open. Everything about it carries its stream number.
@@ -318,6 +330,8 @@ messages! {
             request_id: u32 = 1,
             /// The result.
             result: Opaque = 4,
+            /// The operation, when the request had one.
+            operation: Option<OperationId> = 5,
         }
         /// What became of an answer.
         Answered = 0xE8 "ANSWERED" {
@@ -327,6 +341,8 @@ messages! {
             verdict: Verdict = 4,
             /// Why, when it was refused.
             why: Option<String> = 5,
+            /// The operation, when the request had one.
+            operation: Option<OperationId> = 6,
         }
         /// A caller is attached.
         CallerAttached = 0xE9 "CALLER_ATTACHED" {

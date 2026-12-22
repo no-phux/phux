@@ -277,7 +277,7 @@
           "type": "flag"
         },
         {
-          "doc": "Names of optional things it can do.",
+          "doc": "Names of optional things it can do, and of kinds of change it knows that are not in 2.0.0.",
           "id": 18,
           "name": "features",
           "required": false,
@@ -2625,7 +2625,7 @@
           "type": "key"
         },
         {
-          "doc": "This client's number.",
+          "doc": "This client's number. The server process never gives it to another. A connection that goes on with another's typing (`typed_resumed` is there) keeps that one's number, and with it its place in line for a size and its popups.",
           "id": 13,
           "name": "client",
           "required": true,
@@ -3301,6 +3301,13 @@
           "name": "outcome",
           "required": false,
           "type": "Failure"
+        },
+        {
+          "doc": "The operation that was asked for, when the request had one. It still says which request this was after a reconnect, when `request_id` no longer does.",
+          "id": 6,
+          "name": "operation",
+          "required": false,
+          "type": "key"
         }
       ],
       "from": "server, to a client",
@@ -3404,6 +3411,13 @@
           "name": "request_id",
           "required": true,
           "type": "u32"
+        },
+        {
+          "doc": "The operation, when the request had one.",
+          "id": 4,
+          "name": "operation",
+          "required": false,
+          "type": "key"
         }
       ],
       "from": "server, to a client",
@@ -3635,6 +3649,13 @@
           "name": "more",
           "required": false,
           "type": "flag"
+        },
+        {
+          "doc": "The operation that did it, so a client knows its own block even when this comes before `APPLIED`. Absent: no request did.",
+          "id": 11,
+          "name": "operation",
+          "required": false,
+          "type": "key"
         }
       ],
       "from": "server, to a client",
@@ -4059,6 +4080,13 @@
           "name": "result",
           "required": true,
           "type": "opaque"
+        },
+        {
+          "doc": "The operation, when the request had one.",
+          "id": 5,
+          "name": "operation",
+          "required": false,
+          "type": "key"
         }
       ],
       "from": "server, to a client",
@@ -4088,6 +4116,13 @@
           "name": "why",
           "required": false,
           "type": "text"
+        },
+        {
+          "doc": "The operation, when the request had one.",
+          "id": 6,
+          "name": "operation",
+          "required": false,
+          "type": "key"
         }
       ],
       "from": "server, to a client",
@@ -4607,6 +4642,17 @@
           },
           "type": "array"
         },
+        "closing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Closing"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The close it asked for, while that can still be undone."
+        },
         "operation": {
           "$ref": "#/$defs/OperationId",
           "description": "The request."
@@ -4628,17 +4674,6 @@
             "$ref": "#/$defs/TabKey"
           },
           "type": "array"
-        },
-        "undo_until": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Stamp"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Until when it can be undone."
         },
         "views": {
           "description": "The `view` of every session it changed, after it.",
@@ -5272,7 +5307,12 @@
       "oneOf": [
         {
           "const": "missed",
-          "description": "Events were dropped. Read again.",
+          "description": "Events were dropped. Read again. The server says so even when nothing\nelse follows, because nobody could tell otherwise.",
+          "type": "string"
+        },
+        {
+          "const": "other",
+          "description": "Something this client did not say it knows. Take the number and do\nnothing else: what the client can show is as it was.",
           "type": "string"
         },
         {
@@ -5963,7 +6003,7 @@
       "type": "object"
     },
     "ClientRef": {
-      "description": "A connected client. The number is only good while it is connected.",
+      "description": "A connected client. The number is good while it is connected, or comes\nback as the same one (`HELLO_OK.client`).",
       "properties": {
         "id": {
           "description": "Its number, which `HELLO_OK` told it.",
@@ -6025,6 +6065,24 @@
           "type": "object"
         }
       ]
+    },
+    "Closing": {
+      "description": "A close that can still be undone.",
+      "properties": {
+        "close": {
+          "$ref": "#/$defs/OperationId",
+          "description": "What [`super::Op::UndoClose`] names. It is an earlier request's when\nthe same thing was closing already."
+        },
+        "until": {
+          "$ref": "#/$defs/Stamp",
+          "description": "When it lands."
+        }
+      },
+      "required": [
+        "close",
+        "until"
+      ],
+      "type": "object"
     },
     "ControlClass": {
       "description": "What input to a block reaches.",
@@ -6436,7 +6494,7 @@
               "$ref": "#/$defs/Change"
             }
           ],
-          "description": "What changed. One this build does not know still raises the numbers\nthe message carries, so reading again is always right.",
+          "description": "What changed.\n\nA server sends a kind of change that is not in 2.0.0 only to a client\nwhose `HELLO.features` names it, and [`Change::Other`] to the rest.\nSo one this build does not know is a mistake, and the answer to it is\nto read again.",
           "x-open": true
         }
       },
@@ -10205,7 +10263,7 @@
             "popup": {
               "properties": {
                 "client": {
-                  "description": "The client.",
+                  "description": "The client: `HELLO_OK.client` in decimal. A server refuses any but\nthe sender's own.",
                   "type": "string"
                 }
               },

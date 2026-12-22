@@ -133,6 +133,7 @@ pub fn refuse_version(offered: Version, out: &mut BytesMut) -> Result<(), Fault>
         message,
         refusal: None,
         outcome: None,
+        operation: None,
     }
     .encode(out)?;
     Detached {

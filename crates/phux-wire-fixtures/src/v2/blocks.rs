@@ -69,7 +69,7 @@ fn whys() -> Vec<Value> {
         json!("hidden"),
         json!("no_view"),
         json!({"shown_with": {"block": block(1)}}),
-        json!({"popup": {"client": "tui"}}),
+        json!({"popup": {"client": "4"}}),
         json!({"shown_on": {"host": FAR}}),
     ]
 }

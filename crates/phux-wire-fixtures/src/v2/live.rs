@@ -111,6 +111,7 @@ fn changes() -> Vec<Value> {
     let key = block(1);
     vec![
         json!("missed"),
+        json!("other"),
         json!({"session": a_session()}),
         json!("session_gone"),
         json!({"line": session_line()}),
@@ -170,7 +171,7 @@ pub(super) fn records() -> Vec<(&'static str, Vec<Value>)> {
                 "operation": OPERATION, "again": true,
                 "blocks": [{"block": here(1), "alias": 7, "run": 1}], "tabs": [tab(1)],
                 "session": session(1), "views": [{"session": session(1), "view": 41}],
-                "undo_until": 9,
+                "closing": {"close": OPERATION, "until": 9},
             })],
         ),
         (

@@ -146,7 +146,8 @@ pub enum Why {
     },
     /// A floating block owned by one client. It closes with that client.
     Popup {
-        /// The client.
+        /// The client: `HELLO_OK.client` in decimal. A server refuses any but
+        /// the sender's own.
         client: String,
     },
     /// Opened from another host, which holds its place.

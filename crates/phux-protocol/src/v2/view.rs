@@ -266,11 +266,21 @@ pub struct Applied {
     pub session: Option<SessionKey>,
     /// The `view` of every session it changed, after it.
     pub views: Vec<Kept<ViewAt>>,
-    /// Until when it can be undone.
-    pub undo_until: Option<Stamp>,
+    /// The close it asked for, while that can still be undone.
+    pub closing: Option<Kept<Closing>>,
     /// Fields this build does not know.
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+/// A close that can still be undone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Closing {
+    /// What [`super::Op::UndoClose`] names. It is an earlier request's when
+    /// the same thing was closing already.
+    pub close: OperationId,
+    /// When it lands.
+    pub until: Stamp,
 }
 
 /// One block a request made.

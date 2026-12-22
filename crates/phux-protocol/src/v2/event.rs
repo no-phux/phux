@@ -17,8 +17,12 @@ use super::view::{ClientLine, CreatorLine, Down, HostLine, SessionLine};
 /// The body of an `EVENT`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Event {
-    /// What changed. One this build does not know still raises the numbers
-    /// the message carries, so reading again is always right.
+    /// What changed.
+    ///
+    /// A server sends a kind of change that is not in 2.0.0 only to a client
+    /// whose `HELLO.features` names it, and [`Change::Other`] to the rest.
+    /// So one this build does not know is a mistake, and the answer to it is
+    /// to read again.
     pub change: Open<Change>,
     /// Fields this build does not know.
     #[serde(flatten)]
@@ -29,8 +33,12 @@ pub struct Event {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Change {
-    /// Events were dropped. Read again.
+    /// Events were dropped. Read again. The server says so even when nothing
+    /// else follows, because nobody could tell otherwise.
     Missed,
+    /// Something this client did not say it knows. Take the number and do
+    /// nothing else: what the client can show is as it was.
+    Other,
     /// A session was made or changed.
     Session(Box<Session>),
     /// A session is gone.

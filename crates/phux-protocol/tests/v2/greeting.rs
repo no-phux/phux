@@ -190,6 +190,7 @@ fn the_messages_both_share_have_the_same_bytes() {
             message: "no".to_owned(),
             refusal: None,
             outcome: None,
+            operation: None,
         };
         let old_error = FrameKind::Error {
             request_id,

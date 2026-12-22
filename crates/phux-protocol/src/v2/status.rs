@@ -145,7 +145,8 @@ impl Value for Size {
     }
 }
 
-/// A connected client. The number is only good while it is connected.
+/// A connected client. The number is good while it is connected, or comes
+/// back as the same one (`HELLO_OK.client`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct ClientRef {
     /// Its number, which `HELLO_OK` told it.

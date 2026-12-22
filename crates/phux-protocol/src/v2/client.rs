@@ -52,7 +52,8 @@ messages! {
             /// Whether the connection speaks for several callers. A request
             /// that names none then has none.
             shared: Option<bool> = 17,
-            /// Names of optional things it can do.
+            /// Names of optional things it can do, and of kinds of change it
+            /// knows that are not in 2.0.0.
             features: Option<Vec<String>> = 18,
             /// Most bytes it takes in one `CUT_CHUNK`.
             max_chunk_bytes: Option<u32> = 19,

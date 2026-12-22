@@ -43,6 +43,10 @@
 //! thing. A new kind of answer that can come in parts has `more` from the
 //! start, because an older client would take the first part for the whole.
 //!
+//! A new kind of change goes only to a client whose `HELLO.features` names
+//! it. The others get [`Change::Other`] with the same number, so that no
+//! phone reads a whole session again for something it can't show.
+//!
 //! `docs/spec/wire-schema-2.json` lists every message, field and record. It
 //! is generated from the declarations here.
 
@@ -110,7 +114,7 @@ pub use value::{
     Written,
 };
 pub use view::{
-    Applied, BlockView, ClientLine, CreatorLine, CreatorList, Down, DownWhy, FlavorLine,
+    Applied, BlockView, ClientLine, Closing, CreatorLine, CreatorList, Down, DownWhy, FlavorLine,
     FlavorList, HostLine, HostView, Link, Made, Match, Matches, Refusal, SessionLine, SessionView,
     ViewAt,
 };

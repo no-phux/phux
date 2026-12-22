@@ -352,6 +352,24 @@ fn every_request_names_its_answer() {
     }
 }
 
+/// Whoever names a request by its operation gets that back, done or not.
+/// `APPLIED` has it inside its record, whose shape is checked above.
+#[test]
+fn every_answer_names_the_operation() {
+    let mut answers = BTreeSet::from(["ERROR"]);
+    for spec in SETS[0].1 {
+        if spec.fields.iter().any(|field| field.name == "operation") {
+            answers.insert(spec.answer);
+        }
+    }
+    assert!(answers.remove("APPLIED"));
+    assert_eq!(answers.len(), 4, "{answers:?}");
+    for spec in SETS[2].1.iter().filter(|spec| answers.contains(spec.name)) {
+        let field = spec.fields.iter().find(|field| field.name == "operation");
+        assert!(field.is_some_and(|field| !field.required), "{}", spec.name);
+    }
+}
+
 /// Typing, output, sizes and everything else sent per key or per chunk.
 #[test]
 fn nothing_sent_per_key_or_per_chunk_holds_json() {

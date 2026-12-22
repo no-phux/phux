@@ -12,7 +12,7 @@ use phux_protocol::v2::{
 };
 use phux_protocol::wire::frame::ErrorCode;
 
-use super::blocks::SERVER;
+use super::blocks::{OPERATION, SERVER};
 use super::client::{LOG, SIZE, data, opaque, stream};
 use super::{HOST, here, sample, session};
 
@@ -48,6 +48,7 @@ fn answers() -> Vec<ToClient> {
             message: "the tab is locked".to_owned(),
             refusal: Some(sample("Refusal", 0)),
             outcome: Some(Failure::Refused),
+            operation: Some(OPERATION),
         }
         .into(),
         NotKnown { byte: 0x71 }.into(),
@@ -56,7 +57,11 @@ fn answers() -> Vec<ToClient> {
             message: Some("bye".to_owned()),
         }
         .into(),
-        Done { request_id: 8 }.into(),
+        Done {
+            request_id: 8,
+            operation: Some(OPERATION),
+        }
+        .into(),
         AppliedOk {
             request_id: 1,
             applied: sample("Applied", 0),
@@ -98,9 +103,10 @@ fn answers() -> Vec<ToClient> {
             session: Some(session(1)),
             view: Some(41),
             live: Some(10),
-            event: sample("Event", 21),
+            event: sample("Event", 22),
             body: Some(opaque()),
             more: Some(true),
+            operation: Some(OPERATION),
         }
         .into(),
     ]
@@ -196,12 +202,14 @@ fn results() -> Vec<ToClient> {
         BlockResult {
             request_id: 14,
             result: opaque(),
+            operation: Some(OPERATION),
         }
         .into(),
         Answered {
             request_id: 16,
             verdict: Verdict::Refused,
             why: Some("not now".to_owned()),
+            operation: Some(OPERATION),
         }
         .into(),
         CallerAttached {
