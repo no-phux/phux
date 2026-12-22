@@ -54,6 +54,7 @@ fn clicking_desktop_chrome_returns_typing_to_the_terminal() {
                 name: "Shell".into(),
                 resources: vec![ResourceId::local(1)],
                 active: true,
+                stacked: Vec::new(),
                 locked: false,
             },
             crate::desk::Tab {
@@ -61,6 +62,7 @@ fn clicking_desktop_chrome_returns_typing_to_the_terminal() {
                 name: "Other tab".into(),
                 resources: vec![ResourceId::local(2)],
                 active: false,
+                stacked: Vec::new(),
                 locked: false,
             },
         ];

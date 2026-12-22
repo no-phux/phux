@@ -64,7 +64,7 @@ async fn adopt(state: &mut SessionLoop, client: &mut Connection, out: &mut Vec<u
         .await
         .unwrap();
 }
-async fn add_third(socket: &std::path::Path) -> ResourceId {
+pub(super) async fn add_third(socket: &std::path::Path) -> ResourceId {
     let mut control = Connection::connect(socket).await.unwrap();
     let inventory = fetch_all(&mut control, 1).await;
     let session = inventory
@@ -91,14 +91,11 @@ fn pair(a: &ResourceId, b: &ResourceId, dir: SplitDir) -> LayoutNode {
 }
 async fn write(socket: &std::path::Path, state: &SessionLoop, document: &ArrangementDoc) {
     let mut control = Connection::connect(socket).await.unwrap();
-    phux_client::layout_ops::LayoutOps::new(
-        &mut control,
-        state.peers.focused_session.unwrap(),
-        4000,
-    )
-    .write_and_confirm(document)
-    .await
-    .unwrap();
+    let session = state.peers.focused_session.unwrap();
+    let mut ops = phux_client::layout_ops::LayoutOps::new(&mut control, session, 4000);
+    // A failed read leaves nothing to save over, and the save says so.
+    let read = ops.read().await.unwrap_or_default();
+    ops.save(&read, document).await.unwrap();
 }
 async fn await_doorbell(
     state: &mut SessionLoop,

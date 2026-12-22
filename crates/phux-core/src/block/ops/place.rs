@@ -1,5 +1,7 @@
 //! Where a block goes, and what has to go with it.
 
+use std::collections::BTreeSet;
+
 use super::answer::{Gone, Refusal};
 use super::work::Work;
 use crate::actor::Verb;
@@ -52,9 +54,11 @@ impl Work<'_> {
     /// Undo the closes that name a block or one it is bound to.
     fn keep_open(&mut self, key: BlockKey) {
         let chain = self.model.chain(key, |block| block.bound_to);
-        let chain: Vec<_> = chain.map(|block| CloseTarget::Block(block.key)).collect();
-        let closes = &mut self.model.closes;
-        closes.retain(|_, close| !chain.contains(&close.target));
+        let closes = chain.flat_map(|block| self.model.closes_of(CloseTarget::Block(block.key)));
+        let closes: Vec<_> = closes.collect();
+        for close in closes {
+            self.drop_close(close);
+        }
     }
 
     /// Where a place is, if something may be put there now.
@@ -106,8 +110,8 @@ impl Work<'_> {
             }
             PlaceAt::Beside { block, side, share } => {
                 let tab = self.tab_with(*block)?;
-                let layout = &mut self.tab_mut(tab)?.layout;
-                Ok(layout.insert_beside(key, *block, *side, *share)?)
+                let mut tab = self.tab_mut(tab)?;
+                Ok(tab.layout.insert_beside(key, *block, *side, *share)?)
             }
             PlaceAt::Stack { with } => {
                 let tab = self.tab_with(*with)?;
@@ -180,28 +184,32 @@ impl Work<'_> {
         parents: bool,
     ) -> Result<Vec<BlockKey>, Refusal> {
         let mut all = blocks.to_vec();
+        let mut seen: BTreeSet<_> = blocks.iter().copied().collect();
         let mut at = 0;
         while let Some(key) = all.get(at).copied() {
             at += 1;
-            let parent = self.block(key)?.bound_to.filter(|_| parents);
-            for other in self.model.blocks() {
-                let bound = other.bound_to == Some(key) || parent == Some(other.key);
-                let drawn = other.bound_to.is_none() && shown_with(other) == Some(key);
-                if !(bound || drawn) || all.contains(&other.key) {
+            let mut tied: BTreeSet<_> = self.model.children_of(key).collect();
+            tied.extend(self.block(key)?.bound_to.filter(|_| parents));
+            tied.extend(self.model.guests_of(key).filter(|guest| {
+                let guest = self.model.block(*guest);
+                guest.is_some_and(|guest| guest.bound_to.is_none())
+            }));
+            for other in tied {
+                if !seen.insert(other) {
                     continue;
                 }
-                if other.detached.is_none() {
+                if self.block(other)?.detached.is_none() {
                     return Err(Refusal::Bound {
-                        block: other.key,
+                        block: other,
                         to: key,
                     });
                 }
-                all.push(other.key);
+                all.push(other);
             }
         }
         for key in &all {
             let parent = self.block(*key)?.bound_to;
-            if let Some(parent) = parent.filter(|parent| !all.contains(parent)) {
+            if let Some(parent) = parent.filter(|parent| !seen.contains(parent)) {
                 return Err(Refusal::Bound {
                     block: *key,
                     to: parent,

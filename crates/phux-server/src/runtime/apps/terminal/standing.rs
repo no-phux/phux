@@ -5,7 +5,9 @@
 //! ephemeral session: an exited pane is replaced after a backoff, a hot
 //! upgrade's carried pane is adopted, one whose binary was replaced since it
 //! started is restarted, and a config reload closes removed entries and
-//! restarts changed ones. On macOS the pane only holds the session and Rune
+//! restarts changed ones. It touches only panes it started: a person's
+//! session that happens to have an entry's name, or their split beside a
+//! producer, is left alone. On macOS the pane only holds the session and Rune
 //! runs the mirror into it, so the TCC prompts are Rune's.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -13,8 +15,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use phux_config::mirror::MIRROR_SESSION_PREFIX;
-use phux_config::producer::PRODUCER_SESSION_PREFIX;
 use phux_config::{MirrorConfigEntry, ProducerConfigEntry};
+use phux_core::{LaunchSpec, PrincipalId, ResourceKey, SessionKey};
 use phux_terminal_api::actor::TerminalResource as _;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
@@ -23,12 +25,29 @@ use tracing::{info, warn};
 use crate::runtime::commands::terminal::seed::{
     SpawnOwnership, seed_session, spawn_pane_with_pty_and_colors,
 };
+use crate::runtime::commands::terminal::spawn::launch_of;
 use crate::runtime::commands::{SeedOrigin, SpawnAttribution};
 use crate::runtime::standing::{MirrorSource, Slot, StandingEntries, TICK};
-use crate::state::SharedState;
+use crate::state::{ServerState, SharedState};
 
 /// What a macOS mirror session's pane runs while Rune mirrors into it.
 const MACOS_HOLDER: &str = "echo 'The phux app keeps this mirror: macOS gives Screen Recording to the app that captures. Keep it open.'; exec tail -f /dev/null";
+
+/// One entry: its restart bookkeeping and the pane that runs it.
+#[derive(Debug, Default)]
+struct Unit {
+    slot: Slot,
+    own: Option<Own>,
+}
+
+/// A pane this supervisor started, or recognized as its predecessor's, and
+/// the session it was started in. The session's name proves nothing: anyone
+/// may use it.
+#[derive(Debug, Clone, Copy)]
+struct Own {
+    session: SessionKey,
+    pane: ResourceKey,
+}
 
 /// Start the supervisor for `source` on the current `LocalSet`.
 pub(crate) fn install(state: &SharedState, source: &MirrorSource, root_token: &CancellationToken) {
@@ -45,16 +64,16 @@ async fn supervise(
     root_token: CancellationToken,
 ) {
     let mut entries = read(&source, StandingEntries::default());
-    let mut slots = BTreeMap::new();
+    let mut running = BTreeMap::new();
     loop {
         state.with_mut(|s| s.mirror_demand_mut().config.clone_from(&entries.0));
         let mirrors = state.with(|s| s.mirror_demand().wanted());
         let units = units(&mirrors, &entries.1);
-        let outdated = outdated(&state, &units, &slots).await;
+        let outdated = outdated(&state, &units, &running).await;
         tick(
             &state,
             units,
-            &mut slots,
+            &mut running,
             &outdated,
             Instant::now(),
             &root_token,
@@ -116,7 +135,7 @@ fn units(
 async fn outdated(
     state: &SharedState,
     wanted: &BTreeMap<String, Vec<String>>,
-    slots: &BTreeMap<String, Slot>,
+    running: &BTreeMap<String, Unit>,
 ) -> BTreeSet<String> {
     let Ok(installed) = state.with(|s| s.config().native_host_executable()) else {
         return BTreeSet::new();
@@ -125,141 +144,210 @@ async fn outdated(
     for (name, argv) in wanted {
         let ours = argv.first().is_some_and(|word| word == "phux")
             && !(cfg!(target_os = "macos") && name.starts_with(MIRROR_SESSION_PREFIX));
-        if !ours || slots.get(name).is_some_and(Slot::was_started) {
+        let unit = running.get(name).filter(|unit| !unit.slot.was_started());
+        let Some(own) = unit.filter(|_| ours).and_then(|unit| unit.own) else {
             continue;
-        }
-        for terminal in terminals(state, name) {
-            let process = crate::runtime::commands::terminal::query_process_facet(&terminal).await;
-            let Some(child) = process.and_then(|p| p.exit.is_none().then_some(p.child?)) else {
-                continue;
-            };
-            if phux_resource::proc_query::runs_replaced_executable(child.pid, &installed)
-                == Some(true)
-            {
-                outdated.insert(name.clone());
-            }
+        };
+        let Some(terminal) = terminal(state, own) else {
+            continue;
+        };
+        let process = crate::runtime::commands::terminal::query_process_facet(&terminal).await;
+        let Some(child) = process.and_then(|p| p.exit.is_none().then_some(p.child?)) else {
+            continue;
+        };
+        if phux_resource::proc_query::runs_replaced_executable(child.pid, &installed) == Some(true)
+        {
+            outdated.insert(name.clone());
         }
     }
     outdated
 }
 
-/// The terminal handles of `name`'s panes.
-fn terminals(state: &SharedState, name: &str) -> Vec<phux_terminal_api::actor::TerminalHandle> {
+/// The handle of the pane `own` names.
+fn terminal(state: &SharedState, own: Own) -> Option<phux_terminal_api::actor::TerminalHandle> {
     state.with(|s| {
-        let Some(session) = s.sessions().find_by_name(name) else {
-            return Vec::new();
-        };
-        s.sessions()
-            .terminal_members(session)
-            .into_iter()
-            .filter_map(|pane| s.resources().handle(pane)?.terminal().ok().cloned())
-            .collect()
+        let pane = s.registry().resource_id(&own.pane)?;
+        s.resources().handle(pane)?.terminal().ok().cloned()
     })
 }
 
 fn tick(
     state: &SharedState,
     wanted: BTreeMap<String, Vec<String>>,
-    slots: &mut BTreeMap<String, Slot>,
+    running: &mut BTreeMap<String, Unit>,
     outdated: &BTreeSet<String>,
     now: Instant,
     root_token: &CancellationToken,
 ) {
-    let owned: Vec<String> = state.with(|s| {
-        s.registry()
-            .sessions()
-            .map(|(_, session)| session.name.clone())
-            .filter(|name| {
-                name.starts_with(MIRROR_SESSION_PREFIX) || name.starts_with(PRODUCER_SESSION_PREFIX)
-            })
-            .collect()
+    running.retain(|name, unit| {
+        let keep = wanted.contains_key(name);
+        if !keep && let Some(own) = unit.own.filter(|own| named(state, *own, name)) {
+            info!(session = %name, "standing session removed from config; stopping it");
+            stop(state, own);
+        }
+        keep
     });
-    for name in owned.iter().filter(|name| !wanted.contains_key(*name)) {
-        info!(session = %name, "standing session removed from config; stopping it");
-        stop(state, name);
-    }
-    slots.retain(|name, _| wanted.contains_key(name));
     for (name, args) in wanted {
-        let slot = slots.entry(name.clone()).or_default();
-        let mut alive = live(state, &name);
-        if alive && (slot.changed(&args) || outdated.contains(&name)) {
+        let unit = running.entry(name.clone()).or_default();
+        let mut edited = false;
+        if unit.own.is_none_or(|own| !named(state, own, &name)) {
+            let found = adopt(state, &name, &args);
+            edited = found.is_some_and(|(_, current)| !current);
+            unit.own = found.map(|(own, _)| own);
+        }
+        let mut alive = unit.own.filter(|own| state.with(|s| is_live(s, *own)));
+        if let Some(own) = alive
+            && (edited || unit.slot.changed(&args) || outdated.contains(&name))
+        {
             if outdated.contains(&name) {
                 info!(session = %name, "standing session runs a replaced phux binary; restarting it");
             } else {
                 info!(session = %name, "standing mirror changed; restarting it");
             }
-            stop(state, &name);
-            *slot = Slot::default();
-            alive = false;
+            stop(state, own);
+            unit.slot = Slot::default();
+            alive = None;
         }
-        if slot.due(alive, now) {
-            slot.started(now, args.clone());
-            if let Err(error) = start(state, &name, args, root_token) {
-                warn!(session = %name, %error, "standing mirror failed to start");
+        if unit.slot.due(alive.is_some(), now) {
+            unit.slot.started(now, args.clone());
+            match start(state, &name, args, unit.own, root_token) {
+                Ok(own) => unit.own = Some(own),
+                Err(error) => warn!(session = %name, %error, "standing mirror failed to start"),
             }
         }
     }
 }
 
-/// Whether `name` holds a pane whose process still runs.
-fn live(state: &SharedState, name: &str) -> bool {
+/// Whether `own`'s session still exists under `name`. One a person renamed
+/// is theirs.
+fn named(state: &SharedState, own: Own, name: &str) -> bool {
     state.with(|s| {
-        s.sessions().find_by_name(name).is_some_and(|session| {
-            s.sessions()
-                .terminal_members(session)
-                .into_iter()
-                .any(|pane| {
-                    s.resources().handle(pane).is_some() && s.retained().exit(pane).is_none()
-                })
-        })
+        s.org()
+            .session_by_name(name)
+            .is_some_and(|session| session.key == own.session)
     })
 }
 
-/// Close every pane of `name`; its ephemeral session goes with the last.
-fn stop(state: &SharedState, name: &str) {
+/// The pane an earlier supervisor started for this entry, found after a hot
+/// upgrade or a cold start, and whether it runs what the entry now says. It is
+/// ours when the server itself created it in the throwaway session `name`,
+/// whatever it runs: the entry may have been edited since. A person's session
+/// never matches, because they created its pane.
+fn adopt(state: &SharedState, name: &str, args: &[String]) -> Option<(Own, bool)> {
+    // Without the server's binary nothing better could be started.
+    let wanted = command(state, name, args.to_vec()).ok();
+    let phux = args.first().is_some_and(|word| word == "phux");
+    // Servers before this one also recorded the shell `phux attach` starts in
+    // a new session as their own.
+    let shell = crate::runtime::apps::terminal::launch::named_session_command(
+        state,
+        name,
+        None,
+        None,
+        BTreeMap::new(),
+    );
+    let shell = launch_of(Some(&shell)).argv;
+    state.with(|s| {
+        let org = s.org();
+        let session = org.session_by_name(name)?;
+        let ephemeral = session.lifetime == phux_core::SessionLifetime::Ephemeral;
+        let panes = session.members.iter().filter_map(|key| org.resource(key));
+        panes
+            .filter(|pane| pane.provenance.created_by.principal == PrincipalId::System)
+            .filter_map(|pane| {
+                let Some(LaunchSpec::Terminal(launch)) = &pane.launch else {
+                    return None;
+                };
+                let current =
+                    (wanted.as_ref()).is_none_or(|wanted| same_command(&launch.argv, wanted, phux));
+                let own = Own {
+                    session: session.key,
+                    pane: pane.key,
+                };
+                (current || (ephemeral && launch.argv != shell)).then_some((own, current))
+            })
+            .max_by_key(|(own, _)| is_live(s, *own))
+    })
+}
+
+/// Whether two launches run the same command. The server's own binary may
+/// have moved in an update.
+fn same_command(launched: &[String], wanted: &[String], ours: bool) -> bool {
+    let (Some((old, old_args)), Some((new, new_args))) =
+        (launched.split_first(), wanted.split_first())
+    else {
+        return false;
+    };
+    let file = |path: &str| {
+        std::path::Path::new(path)
+            .file_name()
+            .map(ToOwned::to_owned)
+    };
+    old_args == new_args && (old == new || (ours && file(old) == file(new)))
+}
+
+/// Whether `own`'s process still runs, in the session it was started in.
+fn is_live(s: &ServerState, own: Own) -> bool {
+    s.org()
+        .resource(&own.pane)
+        .is_some_and(|pane| pane.session == own.session)
+        && s.registry().resource_id(&own.pane).is_some_and(|pane| {
+            s.resources().handle(pane).is_some() && s.retained().exit(pane).is_none()
+        })
+}
+
+/// Close the entry's pane; its ephemeral session goes with the last.
+fn stop(state: &SharedState, own: Own) {
     state.with_mut(|s| {
-        let Some(session) = s.sessions().find_by_name(name) else {
+        if !is_live(s, own) {
+            return;
+        }
+        let Some(pane) = s.registry().resource_id(&own.pane) else {
             return;
         };
-        let panes: Vec<_> = s
-            .sessions()
-            .terminal_members(session)
-            .into_iter()
-            .filter(|pane| s.resources().handle(*pane).is_some())
-            .collect();
-        for pane in &panes {
-            s.mark_terminating(*pane);
-        }
+        s.mark_terminating(pane);
         let _ = s.mark_and_cancel(
-            &panes,
+            &[pane],
             phux_protocol::wire::frame::CloseReason::Killed,
             crate::state::CloseAttribution::default(),
         );
     });
 }
 
+/// What the entry `name` with `args` runs.
+fn command(state: &SharedState, name: &str, args: Vec<String>) -> Result<Vec<String>, String> {
+    if cfg!(target_os = "macos") && name.starts_with(MIRROR_SESSION_PREFIX) {
+        // `phux agent surface standing` (Rune's child) mirrors into this pane.
+        return Ok(["/bin/sh", "-c", MACOS_HOLDER].map(str::to_owned).into());
+    }
+    if args.first().is_none_or(|word| word != "phux") {
+        return Ok(args);
+    }
+    let exe = state
+        .with(|s| s.config().native_host_executable())
+        .map_err(|err| err.to_string())?;
+    let mut command = vec![exe.to_string_lossy().into_owned()];
+    command.extend(args.into_iter().skip(1));
+    Ok(command)
+}
+
 /// Start the mirror in a new session `name`, or in the existing one a
 /// retained exit or a cold start left behind, after removing its ended panes.
+/// A session of that name that is not `own`'s is a person's: nothing starts
+/// in it.
 fn start(
     state: &SharedState,
     name: &str,
     args: Vec<String>,
+    own: Option<Own>,
     root_token: &CancellationToken,
-) -> Result<(), String> {
-    let command = if cfg!(target_os = "macos") && name.starts_with(MIRROR_SESSION_PREFIX) {
-        // `phux agent surface standing` (Rune's child) mirrors into this pane.
-        drop(args);
-        ["/bin/sh", "-c", MACOS_HOLDER].map(str::to_owned).into()
-    } else if args.first().is_some_and(|word| word == "phux") {
-        let exe = state
-            .with(|s| s.config().native_host_executable())
-            .map_err(|err| err.to_string())?;
-        let mut command = vec![exe.to_string_lossy().into_owned()];
-        command.extend(args.into_iter().skip(1));
-        command
-    } else {
-        args
-    };
+) -> Result<Own, String> {
+    if own.is_none() && state.with(|s| s.org().session_by_name(name).is_some()) {
+        return Err(format!(
+            "a session named {name} already exists and was not started for this entry; rename it"
+        ));
+    }
+    let command = command(state, name, args)?;
     let cmd = crate::runtime::apps::terminal::launch::named_session_command(
         state,
         name,
@@ -302,7 +390,8 @@ fn start(
             None,
             SpawnAttribution::default(),
         )
-        .map(|_| ()),
+        .map_err(|err| err.to_string())?
+        .ok_or_else(|| "its session refused the pane".to_owned())?,
         None => seed_session(
             state,
             name,
@@ -315,147 +404,20 @@ fn start(
                 ..SeedOrigin::default()
             },
         )
-        .map(|_| ()),
+        .map_err(|err| err.to_string())?,
     };
-    started.map_err(|err| err.to_string())?;
     info!(session = %name, "standing mirror started");
-    Ok(())
+    state
+        .with(|s| {
+            let pane = s.registry().record(started)?;
+            Some(Own {
+                session: pane.session,
+                pane: pane.key,
+            })
+        })
+        .ok_or_else(|| "its pane ended at once".to_owned())
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A reload that adds entries starts their sessions, a `phux` producer
-    /// on the server's own binary and any other command as given; one that
-    /// drops them closes the sessions.
-    #[tokio::test(flavor = "current_thread")]
-    async fn reload_adds_and_removes_standing_mirrors_and_producers() {
-        use std::os::unix::fs::PermissionsExt as _;
-        let dir = tempfile::tempdir().expect("tempdir");
-        let fake = dir.path().join("phux");
-        std::fs::write(&fake, "#!/bin/sh\nexec sleep 30\n").expect("write");
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-        crate::runtime::test_support::local(async move {
-            let state = SharedState::new();
-            state.set_terminal_engine(Arc::new(phux_terminal::TerminalEngine));
-            state.with_mut(|s| s.config_mut().native_host_executable = Some(fake));
-            let token = CancellationToken::new();
-            let mirror = MirrorConfigEntry {
-                target: "display".to_owned(),
-                format: None,
-                quality: None,
-                max_width: None,
-                interval_ms: None,
-            };
-            let producer = |name: &str, command: &[&str]| ProducerConfigEntry {
-                name: name.to_owned(),
-                command: command.iter().map(|w| (*w).to_owned()).collect(),
-            };
-            let producers = [
-                producer("feed", &["phux", "agent", "doc", "notifications"]),
-                producer("Sleep", &["/bin/sh", "-c", "exec sleep 30"]),
-                producer("empty", &[]),
-            ];
-            let names = ["mirror-display", "producer-feed", "producer-sleep"];
-            let wanted = units(&[mirror], &producers);
-            assert_eq!(wanted.keys().map(String::as_str).collect::<Vec<_>>(), names);
-            let mut slots = BTreeMap::new();
-            tick(
-                &state,
-                wanted,
-                &mut slots,
-                &BTreeSet::new(),
-                Instant::now(),
-                &token,
-            );
-            for name in names {
-                assert!(live(&state, name), "{name} started");
-            }
-            tick(
-                &state,
-                BTreeMap::new(),
-                &mut slots,
-                &BTreeSet::new(),
-                Instant::now(),
-                &token,
-            );
-            let mut gone = false;
-            for _ in 0..100 {
-                gone = state.with(|s| names.iter().all(|n| s.sessions().find_by_name(n).is_none()));
-                if gone {
-                    break;
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-            }
-            assert!(gone, "removed entries' sessions close");
-            token.cancel();
-        })
-        .await;
-    }
-
-    /// An adopted `phux` producer keeps running until `phux update` replaces
-    /// the binary under it; then it is restarted on the installed one. One
-    /// this supervisor started is left alone.
-    #[tokio::test(flavor = "current_thread")]
-    async fn an_adopted_producer_on_a_replaced_binary_restarts() {
-        use std::os::unix::fs::PermissionsExt as _;
-        let dir = tempfile::tempdir().expect("tempdir");
-        let fake = dir.path().join("phux");
-        let sleep = ["/bin/sleep", "/usr/bin/sleep"]
-            .into_iter()
-            .find(|p| std::path::Path::new(p).exists())
-            .expect("sleep");
-        // macOS kills a copied system binary: link it, swap in a script.
-        std::os::unix::fs::symlink(sleep, &fake).expect("link");
-        crate::runtime::test_support::local(async move {
-            let state = SharedState::new();
-            state.set_terminal_engine(Arc::new(phux_terminal::TerminalEngine));
-            state.with_mut(|s| s.config_mut().native_host_executable = Some(fake.clone()));
-            let token = CancellationToken::new();
-            let producer = ProducerConfigEntry {
-                name: "feed".to_owned(),
-                command: vec!["phux".to_owned(), "30".to_owned()],
-            };
-            let wanted = units(&[], &[producer]);
-            let name = "producer-feed";
-            let none = BTreeSet::new();
-            let mut started = BTreeMap::new();
-            tick(
-                &state,
-                wanted.clone(),
-                &mut started,
-                &none,
-                Instant::now(),
-                &token,
-            );
-            assert!(live(&state, name));
-            let panes = |state: &SharedState| {
-                state.with(|s| {
-                    s.sessions()
-                        .terminal_members(s.sessions().find_by_name(name).unwrap())
-                })
-            };
-            let first = panes(&state);
-            // A hot upgrade's supervisor has no slot for what it adopts.
-            let adopted = BTreeMap::new();
-            assert!(outdated(&state, &wanted, &adopted).await.is_empty());
-            let next = dir.path().join("phux.new");
-            std::fs::write(&next, "#!/bin/sh\nexec sleep 30\n").expect("write");
-            std::fs::set_permissions(&next, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-            std::fs::rename(&next, &fake).expect("swap");
-            assert!(
-                outdated(&state, &wanted, &started).await.is_empty(),
-                "started here"
-            );
-            let found = outdated(&state, &wanted, &adopted).await;
-            assert_eq!(found.iter().map(String::as_str).collect::<Vec<_>>(), [name]);
-            let mut adopted = adopted;
-            tick(&state, wanted, &mut adopted, &found, Instant::now(), &token);
-            assert!(live(&state, name), "restarted");
-            assert_ne!(panes(&state), first, "on a new pane");
-            token.cancel();
-        })
-        .await;
-    }
-}
+#[path = "standing_tests.rs"]
+mod tests;

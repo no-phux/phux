@@ -196,7 +196,10 @@ pub(crate) fn page() -> Page {
          - `org/` is what the server keeps across a restart. The profile's own \
            socket uses `org/v1.sqlite3`; any other socket uses \
            `org/sockets/<escaped socket path>.v1.sqlite3`. SQLite keeps `-wal` \
-           and `-shm` files beside each.\n\
+           and `-shm` files beside each. Before phux changes a store's schema it \
+           copies the store to `org/backups/<store file name>/` (`backups/` \
+           beside any other store, `work/` included); a copy can hold secrets, \
+           such as launch environments, and phux never deletes it.\n\
          - `remotes/` holds, per host, the bearer token `<name>.token` and the \
            enrolled client identity `<name>.client.<digest>.pem` and `.key`. \
            `satellites/` holds a hub's `<name>.token` files. `connectors/` holds \

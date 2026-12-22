@@ -2,7 +2,9 @@
 //! leaves its session's layout at once, but its processes and scrollback
 //! stay for a grace the client chooses, so any client can put it back where
 //! it stood. When the grace ends it closes for real through the ordinary
-//! close path, which ends the process and drops its buffers.
+//! close path, which ends the process and drops its buffers; a session through
+//! `SESSION_KILL`, unless someone opened a terminal in it since. A pane placed
+//! again or moved to another session meanwhile is wanted: its close is off.
 //!
 //! ponytail: holds live in memory only. A hot upgrade inside a grace keeps
 //! the held panes running but out of the layout until their session closes;
@@ -12,26 +14,45 @@ use std::time::Duration;
 
 use phux_core::arrangement::{Arrangement, EntryRef, Group, LayoutNode, SplitDir};
 use phux_core::ids::ResourceId;
-use phux_core::{ArrangementOwner, Op, ResourceKey, SessionKey};
+use phux_core::{ArrangementOwner, Op, Refusal, Resource, ResourceKey, ResourceKind, SessionKey};
 use phux_protocol::ids::ResourceId as WireResourceId;
-use phux_protocol::wire::frame::{CommandResult, CommandValue, ErrorCode};
+use phux_protocol::wire::frame::{CloseReason, CommandResult, CommandValue, ErrorCode};
+use tokio_util::sync::CancellationToken;
+use tracing::warn;
 
-use crate::state::{ServerState, SharedState};
+use crate::runtime::committed_close::{announce, commit_close, commit_user_close};
+use crate::state::org_operation::end_held_session;
+use crate::state::{ClientId, CloseAttribution, ServerState, SharedState};
 
 /// The longest grace a client may ask for.
 pub(crate) const MAX_GRACE: Duration = Duration::from_secs(600);
 
+/// How long a close the store refused waits before it is tried again.
+const RETRY: Duration = Duration::from_secs(5);
+
 /// One close waiting out its grace.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct HeldClose {
     seq: u64,
-    /// The Terminals as the client named them, closed by these at expiry.
-    wire: Vec<WireResourceId>,
     keys: Vec<ResourceKey>,
     session: SessionKey,
     /// The session's groups before the close, to put them back from.
     before: Vec<Group>,
     end_session: bool,
+    /// Who asked for this close of a pane or tab, when closing its session
+    /// later made it end that too. Undoing the session close brings it back.
+    pane_close_by: Option<Closer>,
+    /// The held pane that last took input, to make current again.
+    recent: Option<ResourceKey>,
+    by: Closer,
+}
+
+/// The connection that asked for a close, with who it spoke for then: it may
+/// be gone when the wait ends.
+#[derive(Debug, Clone)]
+struct Closer {
+    client: ClientId,
+    actor: phux_core::Actor,
 }
 
 /// Every close still in its grace, newest last.
@@ -39,6 +60,25 @@ pub(crate) struct HeldClose {
 pub(crate) struct Held {
     next: u64,
     closes: Vec<HeldClose>,
+}
+
+impl Held {
+    /// Whether `key` left its layout and is waiting to close.
+    pub(crate) fn is_away(&self, key: &ResourceKey) -> bool {
+        let left_layout = |close: &HeldClose| !close.end_session || close.pane_close_by.is_some();
+        (self.closes.iter()).any(|close| left_layout(close) && close.keys.contains(key))
+    }
+
+    /// The close of `session` is undone: closes of its panes from before end
+    /// only those panes again.
+    fn session_stays(&mut self, session: SessionKey) {
+        for close in self.closes.iter_mut().filter(|c| c.session == session) {
+            if let Some(by) = close.pane_close_by.take() {
+                close.by = by;
+                close.end_session = false;
+            }
+        }
+    }
 }
 
 fn invalid(message: impl Into<String>) -> CommandResult {
@@ -49,23 +89,31 @@ fn invalid(message: impl Into<String>) -> CommandResult {
 /// `grace_ms`; `0` closes them at once.
 pub(crate) fn handle_hold(
     state: &SharedState,
+    client: ClientId,
     ids: &[WireResourceId],
     grace_ms: u32,
     end_session: bool,
+    root_token: &CancellationToken,
 ) -> CommandResult {
     if grace_ms == 0 {
-        return close_now(state, ids, end_session);
+        return if end_session {
+            super::commands::kill::kill_session_panes(state, ids)
+        } else {
+            super::commands::kill::handle_close_tab_resources(state, ids)
+        };
     }
-    let seq = match state.with_mut(|s| hold(s, ids, end_session)) {
+    let seq = match state.with_mut(|s| hold(s, client, ids, end_session)) {
         Ok(Some(seq)) => seq,
         Ok(None) => return CommandResult::Ok,
         Err(refused) => return refused,
     };
     let grace = Duration::from_millis(u64::from(grace_ms)).min(MAX_GRACE);
-    let state = state.clone();
+    let (state, root_token) = (state.clone(), root_token.clone());
     tokio::task::spawn_local(async move {
         tokio::time::sleep(grace).await;
-        expire(&state, seq);
+        while expire(&state, seq, &root_token).is_err() {
+            tokio::time::sleep(RETRY).await;
+        }
     });
     CommandResult::Ok
 }
@@ -78,35 +126,130 @@ pub(crate) fn handle_reopen(state: &SharedState, ids: &[WireResourceId]) -> Comm
     }
 }
 
-fn close_now(state: &SharedState, ids: &[WireResourceId], end_session: bool) -> CommandResult {
-    if end_session {
-        super::commands::kill::kill_session_panes(state, ids)
+/// The store refused the write a close needs; it still waits, and can still be
+/// undone.
+#[derive(Debug)]
+struct StoreRefused;
+
+/// Close a held close whose grace ran out, unless it was reopened.
+fn expire(
+    state: &SharedState,
+    seq: u64,
+    root_token: &CancellationToken,
+) -> Result<(), StoreRefused> {
+    let Some((held, whole)) = state.with_mut(|s| {
+        settle(s);
+        let held = s.held_closes_mut().closes.iter().find(|c| c.seq == seq)?;
+        let held = held.clone();
+        let whole = held.end_session && nothing_joined(s, &held);
+        Some((held, whole))
+    }) else {
+        return Ok(());
+    };
+    let Closer { client, actor } = &held.by;
+    let ended = if whole {
+        end_held_session(state, held.session, *client, actor, root_token).map_err(|refusal| {
+            let retry = matches!(refusal, Refusal::StoreFailure { .. });
+            (refusal.to_string(), retry)
+        })
     } else {
-        super::commands::kill::handle_close_tab_resources(state, ids)
+        close_panes(state, &held).map_err(|reason| (reason, false))
+    };
+    if let Err((reason, true)) = &ended {
+        warn!(%reason, "a closed session could not be ended yet; trying again");
+        return Err(StoreRefused);
+    }
+    state.with_mut(|s| s.held_closes_mut().closes.retain(|c| c.seq != seq));
+    if let Err((reason, _)) = ended {
+        // The caller was told `OK` long ago: this is all that says it.
+        warn!(%reason, end_session = held.end_session, "a close was refused when its undo time ran out");
+    }
+    Ok(())
+}
+
+/// Whether ending `held`'s session ends no running terminal its close did not
+/// name: someone may have opened one there since. The designated Intake
+/// session is never deleted, only emptied.
+fn nothing_joined(s: &ServerState, held: &HeldClose) -> bool {
+    let running = |resource: &Resource| {
+        let current = |a: &phux_core::Activation| a.state.is_current();
+        resource.kind == ResourceKind::Terminal && resource.activation.as_ref().is_some_and(current)
+    };
+    held.session != s.org().authority().intake_session()
+        && s.org().session(&held.session).is_some_and(|session| {
+            (session.members.iter())
+                .filter(|key| s.org().resource(key).is_some_and(running))
+                .all(|key| held.keys.contains(key))
+        })
+}
+
+/// Close the held terminals themselves. A closed session's go even from a
+/// locked tab, as `SESSION_KILL` would have it.
+fn close_panes(state: &SharedState, held: &HeldClose) -> Result<(), String> {
+    let committed = state.with_mut(|s| {
+        let ids = held.keys.iter().filter_map(|k| s.registry().resource_id(k));
+        let ids: Vec<ResourceId> = ids.collect();
+        let attribution = CloseAttribution {
+            actor: Some(held.by.client),
+            operation_id: None,
+        };
+        if held.end_session {
+            let plan = s.plan_close(&ids, CloseReason::Killed);
+            Ok(commit_close(s, plan, attribution))
+        } else {
+            commit_user_close(s, &ids, attribution)
+        }
+    });
+    announce(state, committed.map_err(|refused| format!("{refused:?}"))?);
+    Ok(())
+}
+
+/// Call off what no longer applies: a pane that left the session, or that a
+/// closed pane or tab now shows again somewhere. Closing a session leaves its
+/// layout alone, so there a place says nothing.
+fn settle(s: &mut ServerState) {
+    let mut closes = std::mem::take(&mut s.held_closes_mut().closes);
+    closes.retain_mut(|close| {
+        let Some(session) = s.org().session(&close.session) else {
+            return false;
+        };
+        let placed = placed(s, close.session);
+        close.keys.retain(|key| {
+            session.members.contains(key) && (close.end_session || !placed.contains(key))
+        });
+        close.end_session || !close.keys.is_empty()
+    });
+    s.held_closes_mut().closes = closes;
+}
+
+/// Every resource `session`'s layout shows.
+fn placed(s: &ServerState, session: SessionKey) -> Vec<ResourceKey> {
+    arrangement(s, session).map_or_else(Vec::new, |a| a.resources())
+}
+
+fn make_recent(s: &mut ServerState, session: SessionKey, pane: Option<ResourceKey>) {
+    let registry = s.registry_mut();
+    let pane = pane.and_then(|key| registry.resource_id(&key));
+    if let Some(session) = registry.session_id(&session) {
+        let _ = registry.set_recent(session, pane);
     }
 }
 
-/// Close a held close whose grace ran out, unless it was reopened.
-fn expire(state: &SharedState, seq: u64) {
-    let Some(held) = state.with_mut(|s| {
-        let closes = &mut s.held_closes_mut().closes;
-        let at = closes.iter().position(|c| c.seq == seq)?;
-        Some(closes.remove(at))
-    }) else {
-        return;
-    };
-    let _ = close_now(state, &held.wire, held.end_session);
+fn wire_of(s: &ServerState, key: &ResourceKey) -> Option<WireResourceId> {
+    let id = s.registry().resource_id(key)?;
+    s.idspace.resource_wire(id).cloned()
 }
 
 /// The new close's sequence number; `None` when every terminal it names is
 /// already held, which adds nothing.
 fn hold(
     s: &mut ServerState,
+    client: ClientId,
     ids: &[WireResourceId],
     end_session: bool,
 ) -> Result<Option<u64>, CommandResult> {
+    settle(s);
     let mut keys = Vec::with_capacity(ids.len());
-    let mut wires = Vec::with_capacity(ids.len());
     let mut session = None;
     for wire in ids {
         let key = (s.idspace.resource_from_wire(wire))
@@ -120,7 +263,6 @@ fn hold(
         session = owner;
         if !keys.contains(&key) {
             keys.push(key);
-            wires.push(wire.clone());
         }
     }
     let Some(session) = session else {
@@ -142,13 +284,27 @@ fn hold(
         }
         before
     };
+    // A command that names only the session must not reach a pane nobody sees.
+    let recent = s.org().session(&session).and_then(|r| r.recent);
+    let recent = recent.filter(|key| !end_session && keys.contains(key));
+    if recent.is_some() {
+        make_recent(s, session, None);
+    }
+    let by = Closer {
+        client,
+        actor: s.actor_for(client),
+    };
     let held = s.held_closes_mut();
     // If a session kill arrives for terminals already held by a pane/tab
     // close, escalate those holds so expiry still ends the session.
     if end_session {
         for existing in &mut held.closes {
             if existing.session == session && existing.keys.iter().any(|k| keys.contains(k)) {
-                existing.end_session = true;
+                if !existing.end_session {
+                    existing.end_session = true;
+                    existing.pane_close_by = Some(existing.by.clone());
+                }
+                existing.by = by.clone();
             }
         }
     }
@@ -157,12 +313,7 @@ fn hold(
     // Moved to a later close (a second tap on Close, a pane of a closed
     // tab), Undo would reopen it from a layout it was already gone from,
     // and the first close's timer would still end it.
-    let fresh = |key: &ResourceKey| !held.closes.iter().any(|c| c.keys.contains(key));
-    let (wire, keys): (Vec<_>, Vec<_>) = wires
-        .into_iter()
-        .zip(keys)
-        .filter(|(_, key)| fresh(key))
-        .unzip();
+    keys.retain(|key| !held.closes.iter().any(|c| c.keys.contains(key)));
     if keys.is_empty() {
         return Ok(None);
     }
@@ -170,11 +321,13 @@ fn hold(
     let seq = held.next;
     held.closes.push(HeldClose {
         seq,
-        wire,
         keys,
         session,
         before,
         end_session,
+        pane_close_by: None,
+        recent,
+        by,
     });
     Ok(Some(seq))
 }
@@ -184,6 +337,7 @@ fn reopen(s: &mut ServerState, ids: &[WireResourceId]) -> Result<WireResourceId,
         .filter_map(|wire| s.idspace.resource_from_wire(wire))
         .filter_map(|id| s.registry().resource_key(id))
         .collect();
+    settle(s);
     let closes = &mut s.held_closes_mut().closes;
     let mut picked = Vec::new();
     if ids.is_empty() {
@@ -195,20 +349,21 @@ fn reopen(s: &mut ServerState, ids: &[WireResourceId]) -> Result<WireResourceId,
         *closes = kept;
         picked = hit;
     }
+    for close in picked.iter().filter(|close| close.end_session) {
+        s.held_closes_mut().session_stays(close.session);
+    }
     let mut shown = None;
     // Newest first, so each puts back the layout the next one saw.
     // On a layout-commit error, return remaining holds so they are not orphaned.
     let mut remaining: Vec<HeldClose> = picked.into_iter().rev().collect();
     while let Some(close) = remaining.first() {
-        let members = (s.org().session(&close.session)).map_or_default(|r| r.members.clone());
-        let alive: Vec<_> = (close.keys.iter())
-            .filter(|key| members.contains(key))
-            .copied()
-            .collect();
         if let Some(current) = arrangement(s, close.session)
             && !close.before.is_empty()
         {
-            let groups = restore(&current, &close.before, &alive);
+            let placed = current.resources();
+            let away = close.keys.iter().filter(|key| !placed.contains(key));
+            let away: Vec<_> = away.copied().collect();
+            let groups = restore(&current, &close.before, &away);
             if groups != current.groups
                 && let Err(err) = replace(s, close.session, current.revision, groups)
             {
@@ -218,11 +373,12 @@ fn reopen(s: &mut ServerState, ids: &[WireResourceId]) -> Result<WireResourceId,
                 return Err(err);
             }
         }
-        let _ = remaining.remove(0);
-        shown = shown.or_else(|| {
-            let id = s.registry().resource_id(alive.first()?)?;
-            s.idspace.resource_wire(id).cloned()
-        });
+        let close = remaining.remove(0);
+        let unset = (s.org().session(&close.session)).is_some_and(|r| r.recent.is_none());
+        if unset && close.recent.is_some_and(|key| close.keys.contains(&key)) {
+            make_recent(s, close.session, close.recent);
+        }
+        shown = shown.or_else(|| wire_of(s, close.keys.first()?));
     }
     shown.ok_or_else(|| CommandResult::error(ErrorCode::NotFound, "nothing to reopen"))
 }

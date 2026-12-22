@@ -14,6 +14,8 @@ use crate::support::{
     row, rows, session, session_key, tab, tab_key,
 };
 
+mod loops;
+
 /// Tab 1 holds blocks 1 and 2, tab 2 holds block 3, and block 4 is
 /// detached. Every rule holds.
 fn sound() -> Rows {
@@ -273,10 +275,18 @@ fn binding_cases() -> Vec<Case> {
             block_mut(r, 4).home = Home::On(FAR);
             block_mut(r, 4).bound_to = Some(block_key(1));
         }),
-        (a_block(4), Rule::BoundApart(block_key(1)), |r| {
+        (a_block(4), Rule::BoundToUnfit(block_key(1)), |r| {
+            // It is only there to give its spot to the real one.
             block_mut(r, 1).home = unmatched("a");
-            block_mut(r, 4).home = unmatched("b");
+            block_mut(r, 4).home = unmatched("a");
             block_mut(r, 4).bound_to = Some(block_key(1));
+        }),
+        (a_block(164), Rule::BoundTooDeep, |r| {
+            // 64 deep is fine, and one more is not.
+            r.blocks.extend((100..=164).map(block));
+            for n in 101..=164 {
+                block_mut(r, n).bound_to = Some(block_key(n - 1));
+            }
         }),
         (a_block(4), Rule::BoundLoop, |r| {
             block_mut(r, 4).bound_to = Some(block_key(4));
@@ -368,7 +378,7 @@ every_rule! {
     NoSession NotOrdered TooDeep HoldsMissing HoldsForeign
     PlacedTwice PlacedAndDetached NoPlace ShownNowhere NotPlaceable
     AliasTaken AliasNotSpent HomeIsHere BorrowedHere
-    Unbound BoundToMissing BoundToUnfit BoundApart BoundLoop ActsForLoop
+    Unbound BoundToMissing BoundToUnfit BoundApart BoundLoop BoundTooDeep ActsForLoop
     ExternalTaken ExternalNotRecorded ExternalElsewhere ExternalNotClosed
     RunZero RunDisagrees
     ClosesMissing ClosesIntake OwedHere OwedButHere StopButHere StopOver
@@ -427,36 +437,6 @@ fn one_block_in_two_spots_of_one_tab_is_in_two_places() {
             record: a_block(3),
             rule
         }]
-    );
-}
-
-#[test]
-fn every_block_in_a_longer_loop_is_named() {
-    let named = |change: fn(&mut Rows), rule: &Rule| {
-        let expected = [1, 2, 3].map(|n| Broken {
-            record: a_block(n),
-            rule: rule.clone(),
-        });
-        assert_eq!(broken(change), expected);
-    };
-    named(
-        |r| {
-            block_mut(r, 1).bound_to = Some(block_key(2));
-            block_mut(r, 2).bound_to = Some(block_key(3));
-            block_mut(r, 3).bound_to = Some(block_key(1));
-            // Bound to the loop, but not in it.
-            block_mut(r, 4).bound_to = Some(block_key(1));
-        },
-        &Rule::BoundLoop,
-    );
-    named(
-        |r| {
-            block_mut(r, 1).acts_for = acts_for(2);
-            block_mut(r, 2).acts_for = acts_for(3);
-            block_mut(r, 3).acts_for = acts_for(1);
-            block_mut(r, 4).acts_for = acts_for(1);
-        },
-        &Rule::ActsForLoop,
     );
 }
 
@@ -529,24 +509,6 @@ fn two_blocks_shown_with_each_other_are_shown_nowhere() {
         rule: Rule::ShownNowhere(block_key(with)),
     };
     assert_eq!(all, [shown(4, 5), shown(5, 4)]);
-}
-
-#[test]
-fn a_loop_through_a_block_on_another_host_is_still_a_loop() {
-    let all = broken(|r| {
-        // 1 lives on the other host and is shown here.
-        block_mut(r, 1).home = Home::On(FAR);
-        block_mut(r, 1).acts_for = acts_for(4);
-        let mut far = here(1);
-        far.host = FAR;
-        let who = party(Party::Block(far), Evidence::Relayed { by: FAR });
-        block_mut(r, 4).acts_for = ActsFor::One(who.into()).into();
-    });
-    let looped = |n| Broken {
-        record: a_block(n),
-        rule: Rule::ActsForLoop,
-    };
-    assert_eq!(all, [looped(1), looped(4)]);
 }
 
 #[test]

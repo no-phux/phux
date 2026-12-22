@@ -129,10 +129,8 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
             .groups
             .iter()
             .position(|candidate| candidate.id == group)?;
-        let tree = self.ctx.workspace.groups[index].state.tree.as_ref()?;
-        crate::layout::leaves(tree)
-            .contains(anchor)
-            .then_some(index)
+        let panes = self.ctx.workspace.panes_in(index);
+        panes.contains(anchor).then_some(index)
     }
 
     pub(super) fn extension_anchor_visible(&self, invocation: &Invocation) -> bool {
@@ -149,13 +147,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         if crate::attach::floating::floating_pane(self.panes) == Some(pane) {
             return true;
         }
-        self.ctx.workspace.groups.iter().any(|group| {
-            group
-                .state
-                .tree
-                .as_ref()
-                .is_some_and(|tree| crate::layout::leaves(tree).contains(pane))
-        })
+        self.ctx.workspace.group_of(pane).is_some()
     }
 
     pub(super) fn pane_facts(&self, invocation: &Invocation, facts: &Facts) -> EffectValue {

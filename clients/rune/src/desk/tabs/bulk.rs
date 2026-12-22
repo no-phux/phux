@@ -48,7 +48,7 @@ impl Desk {
         let locked = picked.iter().filter(|(_, tab)| tab.locked).count();
         let tabs: Vec<Vec<ResourceId>> = (picked.into_iter())
             .filter(|(_, tab)| !tab.locked)
-            .map(|(_, tab)| tab.resources.clone())
+            .map(|(_, tab)| tab.members().cloned().collect())
             .collect();
         if locked > 0 {
             self.say(NoticeKind::Info, "Locked tabs stay open.");
@@ -122,14 +122,18 @@ impl Desk {
         let Some(shown) = self.shown_layout_owner().cloned() else {
             return;
         };
-        let tab = (self.connection.tabs.list.iter()).find(|tab| tab.resources.contains(&shown));
+        let tab = (self.connection.tabs.list.iter()).find(|tab| tab.holds(&shown));
         let Some(tab) = tab else {
             return;
         };
         if tab.locked {
             return self.say(NoticeKind::Info, LOCKED);
         }
-        let others = (tab.resources.iter()).filter(|id| **id != shown).cloned();
+        // What is stacked with the focused pane stays with it.
+        let slots = &self.connection.slots;
+        let slot = slots.iter().find(|slot| slot.strip.contains(&shown));
+        let kept = |id: &ResourceId| *id == shown || slot.is_some_and(|s| s.strip.contains(id));
+        let others = tab.members().filter(|id| !kept(id)).cloned();
         let (documents, others): (Vec<_>, Vec<_>) = others.partition(|id| self.is_document(id));
         if !documents.is_empty() {
             self.hide_documents(&documents);
@@ -154,7 +158,7 @@ impl Desk {
         let Some(shown) = self.shown_layout_owner().cloned() else {
             return;
         };
-        let Some((session, mut doc)) = self.arrangement(&client) else {
+        let Some((base, mut doc)) = self.arrangement(&client) else {
             return;
         };
         let holds = |tree: &phux_client_core::layout::LayoutNode| leaves(tree).contains(&shown);
@@ -177,7 +181,7 @@ impl Desk {
             return;
         };
         doc.groups[from].state.tree = Some(rest);
-        doc.add_group(doc.default_group_name(), shown);
+        doc.add_unnamed_group(shown);
         // Beside the tab it left, not at the end.
         let Some(group) = doc.groups.pop() else {
             return;
@@ -185,7 +189,7 @@ impl Desk {
         doc.groups.insert(from + 1, group);
         doc.active = from + 1;
         self.connection.zoomed = None;
-        self.write_arrangement(&client, session, &doc, "Pane not moved");
+        self.write_arrangement(&client, base, &doc, "Pane not moved");
         self.refresh_layout(&client);
     }
 }

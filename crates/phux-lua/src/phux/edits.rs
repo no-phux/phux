@@ -92,15 +92,22 @@ pub(super) async fn set_window_label(ctx: &mut Ctx, args: &Args) -> Result<Value
     let found = ctx.session(args).await?;
     let window = args::required(args, "window_id")?;
     let label = args::text(args, "label")?.unwrap_or_default().to_owned();
-    let mut doc = ctx.arranged(found.session.id).await?.doc;
+    let read = ctx.arranged(found.session.id).await?.doc;
+    let mut doc = read.clone();
     let index = window_index(&doc, &found.session, window)?;
-    doc.groups[index].name = label;
-    write(ctx, found.session.id, &doc).await
+    doc.groups[index].rename(label);
+    save(ctx, found.session.id, &read, &doc).await
 }
 
-/// Writes `doc` as the session's arrangement; `{revision}`.
-async fn write(ctx: &mut Ctx, session: SessionId, doc: &ArrangementDoc) -> Result<Value, ApiError> {
-    let result = ctx.layout_ops(session).await?.write_and_confirm(doc).await;
+/// Saves what `doc` changes in `read`, the arrangement it was made from;
+/// `{revision}`.
+async fn save(
+    ctx: &mut Ctx,
+    session: SessionId,
+    read: &ArrangementDoc,
+    doc: &ArrangementDoc,
+) -> Result<Value, ApiError> {
+    let result = ctx.layout_ops(session).await?.save(read, doc).await;
     ctx.settle_layout(result)?;
     revised(ctx, session).await
 }
@@ -164,7 +171,8 @@ pub(super) fn focused(
         .ok_or_else(|| ApiError::not_found("the window has no blocks"))
 }
 
-/// Closes one Terminal.
+/// Closes one Terminal. Never a batch: `KILL_RESOURCES` naming every
+/// Terminal of a persistent session deletes the session too.
 async fn kill(ctx: &mut Ctx, block: &ResourceId) -> Result<(), ApiError> {
     let result = phux_client::kill::kill_resource(ctx.conn().await?, 1, block.clone()).await;
     match ctx.settle(result)?.0 {
@@ -177,7 +185,8 @@ async fn kill(ctx: &mut Ctx, block: &ResourceId) -> Result<(), ApiError> {
     }
 }
 
-/// `session.close_window`: closes every block in the window.
+/// `session.close_window`: closes every block in the window, those stacked
+/// behind another included.
 pub(super) async fn close_window(ctx: &mut Ctx, args: &Args) -> Result<Value, ApiError> {
     let found = ctx.session(args).await?;
     let doc = ctx.arranged(found.session.id).await?.doc;
@@ -185,14 +194,19 @@ pub(super) async fn close_window(ctx: &mut Ctx, args: &Args) -> Result<Value, Ap
         Some(window) => window_index(&doc, &found.session, window)?,
         None => doc.active,
     };
-    let leaves: Vec<ResourceId> = doc
-        .groups
-        .get(index)
-        .and_then(|group| group.state.tree.as_ref())
-        .map(|tree| tree.leaves().into_iter().cloned().collect())
-        .ok_or_else(|| ApiError::not_found("the session has no such window"))?;
-    for leaf in &leaves {
-        kill(ctx, leaf).await?;
+    let blocks = doc.panes_in(index);
+    if blocks.is_empty() {
+        return Err(ApiError::not_found("the session has no such window"));
+    }
+    // Closing them one by one would end all but the last before the server
+    // refuses.
+    if doc.groups[index].locked {
+        return Err(ApiError::bad_request(
+            "the window is locked; unlock it first",
+        ));
+    }
+    for block in &blocks {
+        kill(ctx, block).await?;
     }
     revised(ctx, found.session.id).await
 }
@@ -268,7 +282,7 @@ pub(super) async fn move_block(ctx: &mut Ctx, args: &Args) -> Result<Value, ApiE
         .clone();
     let side = Side::parse(args)?;
     let doc = ctx.arranged(found.session.id).await?.doc;
-    if view::group_of(&doc, &source).is_some() {
+    if doc.group_of(&source).is_some() {
         move_placed(ctx, &source, &anchor, side).await?;
     } else {
         let split = LayoutMutation::Split {
@@ -353,7 +367,8 @@ pub(super) async fn resize_pane(ctx: &mut Ctx, args: &Args) -> Result<Value, Api
     let dir = layout::parse_direction(args.get("direction"))?
         .ok_or_else(|| ApiError::bad_request("direction is required"))?;
     let ratio = layout::parse_ratio(args.get("ratio"))?;
-    let mut doc = ctx.arranged(session.id).await?.doc;
+    let read = ctx.arranged(session.id).await?.doc;
+    let mut doc = read.clone();
     let edited = doc.groups.iter_mut().find_map(|group| {
         let tree = group.state.tree.as_ref()?;
         let resized = layout::set_border(tree, dir, (&before, &after), ratio)?;
@@ -368,5 +383,5 @@ pub(super) async fn resize_pane(ctx: &mut Ctx, args: &Args) -> Result<Value, Api
             ids::block_id(&after)
         ))
     })?;
-    write(ctx, session.id, &doc).await
+    save(ctx, session.id, &read, &doc).await
 }

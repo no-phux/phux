@@ -6,9 +6,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::super::apps::terminal;
 use super::super::send_error;
-use crate::runtime::commands::SeedOrigin;
 use crate::runtime::commands::terminal::seed::seed_session;
-use crate::state::{Outbound, SharedState};
+use crate::runtime::commands::{SeedOrigin, SpawnAttribution};
+use crate::state::{ClientId, Outbound, SharedState};
 use tracing::{debug, warn};
 
 /// Resolve `target` to the session the attach joins: the one the dispatch
@@ -17,6 +17,7 @@ use tracing::{debug, warn};
 /// concurrent rename cannot redirect the attach.
 pub(super) async fn resolve_attach_target(
     state: &SharedState,
+    client: ClientId,
     target: AttachTarget,
     pinned: Option<phux_core::ids::SessionId>,
     out_tx: &tokio::sync::mpsc::Sender<Outbound>,
@@ -35,15 +36,16 @@ pub(super) async fn resolve_attach_target(
             "AttachTarget::Last: the server holds no session to attach".to_owned()
         }
         AttachTarget::CreateIfMissing { name, command, cwd } => {
-            return create_attach_session(
+            return create_attach_session(SessionSeed {
                 state,
+                client,
                 name,
                 command,
                 cwd,
                 out_tx,
                 root_token,
                 default_colors,
-            )
+            })
             .await;
         }
         _ => "unknown AttachTarget variant".to_owned(),
@@ -54,24 +56,8 @@ pub(super) async fn resolve_attach_target(
 
 /// `CreateIfMissing` whose session did not exist: create it, then pin the
 /// id it was created under.
-async fn create_attach_session(
-    state: &SharedState,
-    name: String,
-    command: Option<Vec<String>>,
-    cwd: Option<String>,
-    out_tx: &tokio::sync::mpsc::Sender<Outbound>,
-    root_token: &CancellationToken,
-    default_colors: Option<phux_protocol::caps::TerminalDefaultColors>,
-) -> Option<phux_core::ids::SessionId> {
-    let seed = SessionSeed {
-        state,
-        name,
-        command,
-        cwd,
-        out_tx,
-        root_token,
-        default_colors,
-    };
+async fn create_attach_session(seed: SessionSeed<'_>) -> Option<phux_core::ids::SessionId> {
+    let (state, out_tx) = (seed.state, seed.out_tx);
     let name = resolve_create_if_missing(seed).await?;
     let created = state.with(|s| s.sessions().find_by_name(&name));
     if created.is_none() {
@@ -88,6 +74,8 @@ async fn create_attach_session(
 /// what the app that seeds one needs to create it.
 pub(crate) struct SessionSeed<'a> {
     pub(crate) state: &'a SharedState,
+    /// The attaching connection, which the new pane is made for.
+    pub(crate) client: ClientId,
     /// The session to attach, created when it does not exist.
     pub(crate) name: String,
     /// The wire's command for the seed, if any.
@@ -106,6 +94,7 @@ pub(crate) struct SessionSeed<'a> {
 async fn resolve_create_if_missing(seed: SessionSeed<'_>) -> Option<String> {
     let SessionSeed {
         state,
+        client,
         name,
         command,
         cwd,
@@ -152,6 +141,11 @@ async fn resolve_create_if_missing(seed: SessionSeed<'_>) -> Option<String> {
         default_colors,
         SeedOrigin {
             lifetime: phux_core::SessionLifetime::Ephemeral,
+            // A person's pane: the standing supervisor takes the server's own.
+            attribution: SpawnAttribution {
+                actor: Some(client),
+                ..SpawnAttribution::default()
+            },
             ..SeedOrigin::default()
         },
     );

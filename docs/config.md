@@ -228,10 +228,11 @@ the app's shortcuts ([Key bindings](./keys.md#rune-shortcuts)).
 
 ### Program activity
 
-What the app does when a terminal you aren't looking at reaches a status:
-one table per status, each key optional. Unset keys keep defaults;
-`blocked`, `done` and `sound` from the terminal UI's `[notifications]` carry
-over until `[rune.activity]` sets them.
+What the app does when a terminal reaches a status: one table per status,
+each key optional. Unset keys keep defaults; `blocked`, `done`, `sound` and
+`suppress-focused` from the terminal UI's `[notifications]` carry over
+(`suppress-focused = false`, or Settings → Notifications → **Alert for the
+focused pane**, also alerts for panes in view).
 
 ```toml
 [rune.activity.blocked]   # an agent blocked or asking you

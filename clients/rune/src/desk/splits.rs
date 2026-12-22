@@ -473,7 +473,7 @@ impl Desk {
         if !self.split_sources_ready(client, target, new) {
             return None;
         }
-        let placed = self.arrangement(client).map(|(session, mut doc)| {
+        let placed = self.arrangement(client).map(|(base, mut doc)| {
             // Split where the target lives. One no group holds gets its own
             // tab, so no other tab's tree is overwritten.
             super::tabs::focus_group(&mut doc, Some(target));
@@ -483,12 +483,12 @@ impl Desk {
                 .and_then(|g| g.tree.as_ref())
                 .is_some_and(holds)
             {
-                doc.add_group(doc.default_group_name(), target.clone());
+                doc.add_unnamed_group(target.clone());
             }
-            (session, doc)
+            (base, doc)
         });
         let mut written = None;
-        if let Some((session, mut doc)) = placed
+        if let Some((held, mut doc)) = placed
             && let Some(group) = doc.active_group_mut()
         {
             let tree = group
@@ -504,9 +504,9 @@ impl Desk {
                 group.tree = Some(split);
                 group.focus = Some(new.clone());
                 written = self
-                    .submit_arrangement(client, session, &doc)
+                    .submit_arrangement(client, held, &doc)
                     .ok()
-                    .map(|operation| (operation, Some((session, doc))));
+                    .map(|operation| (operation, Some((held.session, doc))));
             }
         }
         if written.is_some() {

@@ -27,6 +27,8 @@ mod geometry_adoption;
 mod health;
 #[path = "extensions/input.rs"]
 mod input;
+#[path = "extensions/layout_edits.rs"]
+mod layout_edits;
 #[path = "extensions/legacy.rs"]
 mod legacy;
 #[path = "extensions/lua.rs"]
@@ -218,7 +220,8 @@ async fn seed_at(
         .unwrap();
     let live = inventory.session(&session).unwrap().live.unwrap();
     let mut ops = phux_client::layout_ops::LayoutOps::new(&mut control, live, 100);
-    let mut workspace = ops.read_arrangement().await.unwrap().document;
+    let read = ops.read_arrangement().await.unwrap().document;
+    let mut workspace = read.clone();
     let state = &mut workspace.groups[0].state;
     state.tree = Some(
         crate::layout::split_at(
@@ -230,7 +233,7 @@ async fn seed_at(
         )
         .unwrap(),
     );
-    ops.write_and_confirm(&workspace).await.unwrap();
+    ops.save(&read, &workspace).await.unwrap();
     let foreign = phux_client::org::create_session(
         &mut control,
         phux_client::org::mint_operation(),

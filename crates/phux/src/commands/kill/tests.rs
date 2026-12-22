@@ -35,7 +35,7 @@ async fn kill_without_yes_names_a_miss_first_and_never_closes() -> Result<(), St
                 socket: Some(socket),
                 remote: None,
             };
-            run_kill(target, None, spec, |action| {
+            run_kill(target, None, false, spec, |action| {
                 confirm::consent(false, false, action, || None)
             })
         })

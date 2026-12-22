@@ -276,8 +276,17 @@ fn terminals_in_session(snapshot: &SessionSnapshot, session: SessionId) -> Vec<R
         .collect()
 }
 
-/// Terminals in the group `name`/`group` names: the group's leaves in
-/// depth-first order when the session's arrangement is known; else, from a
+/// Where `group` is in `arrangement`.
+pub(crate) fn group_index(arrangement: &ArrangementDoc, group: &GroupRef) -> Option<usize> {
+    match group {
+        GroupRef::Index(n) => Some(usize::from(*n)).filter(|n| *n < arrangement.groups.len()),
+        GroupRef::Tag(tag) => arrangement.groups.iter().position(|g| g.name == *tag),
+    }
+}
+
+/// Terminals in the group `name`/`group` names: the pane each split
+/// position shows, in depth-first order, when the session's arrangement is
+/// known; else, from a
 /// server that reports resource sessions, group `0` (or `window-0`) is all
 /// the session's Terminals; else (an older server) the legacy window's Terminals in
 /// snapshot order.
@@ -291,12 +300,8 @@ fn resolve_group(
         return Vec::new();
     };
     if let Some(arrangement) = context.arrangements.and_then(|all| all.get(&sid)) {
-        let found = match group {
-            GroupRef::Index(n) => arrangement.groups.get(usize::from(*n)),
-            GroupRef::Tag(tag) => arrangement.groups.iter().find(|g| g.name == *tag),
-        };
-        return found
-            .and_then(|g| g.state.tree.as_ref())
+        return group_index(arrangement, group)
+            .and_then(|index| arrangement.groups[index].state.tree.as_ref())
             .map_or_default(crate::layout::leaves)
             .into_iter()
             .filter(|id| {

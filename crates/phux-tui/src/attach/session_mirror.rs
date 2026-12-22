@@ -100,15 +100,9 @@ impl SessionMirror {
         members
     }
 
-    /// Whether any window of the arrangement shows `id`.
+    /// Whether the arrangement holds `id`, shown or stacked behind another.
     pub(in crate::attach) fn arranges(&self, id: &ResourceId) -> bool {
-        self.workspace.groups.iter().any(|group| {
-            group
-                .state
-                .tree
-                .as_ref()
-                .is_some_and(|tree| crate::layout::leaves(tree).contains(id))
-        })
+        self.workspace.group_of(id).is_some()
     }
 
     /// Classifies this session's leaves: a non-Terminal one tiles a
@@ -161,19 +155,14 @@ pub(in crate::attach) fn session_lifetime(session: &SessionInfo) -> SessionLifet
     })
 }
 
-/// `members` that hold no leaf in `workspace` and are not the floating
+/// `members` with no place in `workspace`, stacks included, that are not the floating
 /// overlay, sorted.
 pub(in crate::attach) fn unarranged_members(
     members: &HashSet<ResourceId>,
     workspace: &ArrangementDoc,
     panes: &HashMap<ResourceId, PaneSlot>,
 ) -> Vec<ResourceId> {
-    let arranged: HashSet<ResourceId> = workspace
-        .groups
-        .iter()
-        .filter_map(|group| group.state.tree.as_ref())
-        .flat_map(crate::layout::leaves)
-        .collect();
+    let arranged: HashSet<ResourceId> = workspace.panes().into_iter().collect();
     let floating = super::floating::floating_pane(panes);
     let mut out: Vec<ResourceId> = members
         .iter()

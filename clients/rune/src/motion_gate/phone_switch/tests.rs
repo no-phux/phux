@@ -169,6 +169,7 @@ fn the_page_keeps_the_drawn_terminals_tab_while_the_next_is_selected() {
         name: n.to_string(),
         resources: vec![ResourceId::local(u32::from(n))],
         active: true,
+        stacked: Vec::new(),
         locked: false,
     };
     d.connection.tabs.list = vec![tab(2)];

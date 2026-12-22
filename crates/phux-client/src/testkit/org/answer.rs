@@ -17,9 +17,7 @@ impl OrgFixture {
                     CommandResult::Refused(Refusal::DuplicateOperation)
                 };
             }
-            let name = command_name(command);
-            if let Some(position) = self.refusals.iter().position(|(n, _)| *n == name) {
-                let (_, refusal) = self.refusals.remove(position).expect("present");
+            if let Some(refusal) = self.injected_refusal(command) {
                 return CommandResult::Refused(refusal);
             }
             let (result, inverse) = match self.mutate(command) {
@@ -33,6 +31,9 @@ impl OrgFixture {
                 inverse,
             });
             return result;
+        }
+        if let Some(refusal) = self.injected_refusal(command) {
+            return CommandResult::Refused(refusal);
         }
         match command {
             Command::GetOrganization {
@@ -49,6 +50,13 @@ impl OrgFixture {
                 capability: "scripted".to_owned(),
             }),
         }
+    }
+
+    /// What [`Self::refuse_next`] holds for this command, once.
+    fn injected_refusal(&mut self, command: &Command) -> Option<Refusal> {
+        let name = command_name(command);
+        let position = self.refusals.iter().position(|(n, _)| *n == name)?;
+        Some(self.refusals.remove(position).expect("present").1)
     }
 
     fn page(&self, filter: OrgFilter, page_size: u32, cursor: Option<&[u8]>) -> CommandResult {
@@ -281,6 +289,7 @@ const fn command_name(command: &Command) -> &'static str {
         Command::InboxResolve { .. } => "inbox_resolve",
         Command::OrganizationUndo { .. } => "organization_undo",
         Command::ArrangementReplace { .. } => "arrangement_replace",
+        Command::ArrangementGet { .. } => "arrangement_get",
         _ => "other",
     }
 }

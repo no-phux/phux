@@ -174,6 +174,11 @@ fn every_request_is_written_as_its_name_and_fields() {
             "tabs": [{"key": tab, "name": null, "layout": {"leaf": {
                 "blocks": [block], "front": 0,
             }}}],
+            "remote": [{
+                "key": block,
+                "made_by": {"creator": "a.b", "flavor": "c", "from": null, "base": null},
+                "host_name": "far", "old_id": 7,
+            }],
         }}),
     ]);
 }

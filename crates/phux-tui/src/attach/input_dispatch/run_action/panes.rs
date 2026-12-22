@@ -14,7 +14,7 @@ use crate::attach::input_dispatch::args::{
 use crate::attach::input_dispatch::ctx::DispatchCtx;
 use crate::attach::input_dispatch::dispatch::predicted_split_size;
 use crate::attach::input_dispatch::effects::{ActionEffects, PaneMoveIntent};
-use crate::attach::input_dispatch::pickers::{move_pane_picker_items, window_holding};
+use crate::attach::input_dispatch::pickers::move_pane_picker_items;
 use crate::layout::{LayoutState, SplitDir};
 use crate::render::overlay::SelectList;
 
@@ -198,7 +198,7 @@ fn open_existing_pane(
     dir: SplitDir,
     target: ResourceId,
 ) {
-    if let Some(index) = window_holding(ctx.workspace, &target) {
+    if let Some(index) = ctx.workspace.group_of(&target) {
         focus_in_window(ctx, effects, index, target);
         return;
     }
@@ -477,20 +477,11 @@ pub(in crate::attach) fn last_pane(
         effects.bell = true;
         return;
     };
-    let owner = ctx.workspace.groups.iter().position(|window| {
-        window
-            .state
-            .tree
-            .as_ref()
-            .is_some_and(|tree| crate::layout::leaves(tree).contains(&target))
-    });
-    let Some(window) = owner else {
+    if !ctx.workspace.focus_pane(&target) {
         tracing::debug!(terminal = ?target, "last-pane MRU target is no longer live");
         effects.bell = true;
         return;
-    };
-    ctx.workspace.active = window;
-    ctx.workspace.groups[window].state.focus = Some(target.clone());
+    }
     effects.layout_mutated = true;
     effects.set_focus = Some(target);
 }

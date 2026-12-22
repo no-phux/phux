@@ -87,6 +87,9 @@ pub(super) async fn handle_shutdown(
     root_token.cancel();
 }
 
+/// How long an upgrade waits for its requester to take the ack.
+const UPGRADE_ACK_LIMIT: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// Handle `UPGRADE` (ADR-0032): prepare the graceful re-exec, ack the client,
 /// then replace the process. Acks itself (rather than returning a
 /// `CommandResult`) because on success it never returns.
@@ -98,7 +101,12 @@ pub(super) async fn handle_upgrade(
     let result = match super::super::upgrade::prepare_upgrade(state).await {
         Ok(plan) => {
             // Best-effort ack flushed before exec; the client reconnects.
-            reply::send(out_tx, request_id, CommandResult::Ok).await;
+            // Every client's requests are held until the exec, so one that
+            // stopped reading goes without its answer.
+            let ack = reply::send(out_tx, request_id, CommandResult::Ok);
+            if tokio::time::timeout(UPGRADE_ACK_LIMIT, ack).await.is_err() {
+                warn!("UPGRADE: the client is not reading its replies; upgrading without the ack");
+            }
             tokio::task::yield_now().await;
             info!("UPGRADE: re-exec'ing the new binary");
             let err = plan.exec(state).await;

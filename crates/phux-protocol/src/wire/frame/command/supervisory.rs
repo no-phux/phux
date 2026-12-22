@@ -129,7 +129,7 @@ macro_rules! supervisory_commands {
     },
     /// Terminate every Terminal in `ids` in one acquisition of the server's
     /// state lock, so no command observes a half-killed group.
-    /// Unknown ids are skipped.
+    /// Unknown ids are skipped. Emptying a persistent session keeps it.
     KillResources {
         /// The Terminals to terminate.
         ids: Vec<ResourceId>,
@@ -372,8 +372,9 @@ macro_rules! supervisory_commands {
         /// `0` asks for the server default.
         linger_secs: u32,
     },
-    /// [`Self::KillResources`] that does not release keep-empty on a fully
-    /// covered session (`docs/protocol.md#commands-events-resources`). Gated on
+    /// [`Self::KillResources`] without a key or an answer from satellites. A
+    /// server from before both kept an emptied persistent session deletes it
+    /// for `KILL_RESOURCES` only (`docs/organization.md#close-intents`). Gated on
     /// [`ServerFeature::CloseTabResources`](crate::caps::ServerFeature::CloseTabResources).
     CloseTabResources {
         /// The Terminals to terminate.
@@ -382,7 +383,8 @@ macro_rules! supervisory_commands {
     /// Undo Close: take Terminals out of their session's layout but keep
     /// them running for `grace_ms` (capped at ten minutes), then close them
     /// as [`Self::CloseTabResources`] would; with `end_session`, their
-    /// session is killed then instead. Gated on `features_ext2.UNDO_CLOSE`.
+    /// session is killed then instead, which needs `TERMINATE` on it. Gated
+    /// on `features_ext2.UNDO_CLOSE`.
     HoldClose {
         /// The Terminals, all in one session.
         ids: Vec<ResourceId>,

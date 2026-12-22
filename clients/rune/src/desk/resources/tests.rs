@@ -88,6 +88,15 @@ fn seed(client: &Client, records: &[ResourceRecord]) -> Option<u32> {
 }
 
 fn install_arrangement(client: &Client, records: &[ResourceRecord], doc: &ArrangementDoc) {
+    install_arrangement_at(client, records, doc, 1);
+}
+
+fn install_arrangement_at(
+    client: &Client,
+    records: &[ResourceRecord],
+    doc: &ArrangementDoc,
+    revision: u64,
+) {
     let request = client
         .with_control(|control| control.fetch_arrangement(arrangement()))
         .unwrap();
@@ -96,7 +105,7 @@ fn install_arrangement(client: &Client, records: &[ResourceRecord], doc: &Arrang
     let value = ArrangementValue::new(
         arrangement(),
         ArrangementOwner::Session(session()),
-        Revision::new(1),
+        Revision::new(revision),
         document,
     );
     answer(client, request, CommandValue::Arrangement(Box::new(value)));

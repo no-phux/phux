@@ -7,7 +7,7 @@ use crate::actor::Verb;
 use crate::block::ids::BlockRef;
 use crate::block::model::shown_with;
 use crate::block::party::Role;
-use crate::block::record::{Block, Detached, Why};
+use crate::block::record::{Block, Detached, Home, Why};
 use crate::block::request::Op;
 use crate::block::rule::Record;
 use crate::block::run::CloseTarget;
@@ -19,7 +19,7 @@ impl Work<'_> {
             Op::BlockRename { block, name } => {
                 self.may_edit(Record::Block(*block))?;
                 let creator = self.caller.made(self.block(*block)?);
-                let block = self.block_mut(*block)?;
+                let mut block = self.block_mut(*block)?;
                 // What someone decided is not its creator's to change.
                 if creator && block.chosen.name {
                     return Ok(());
@@ -31,7 +31,7 @@ impl Work<'_> {
             Op::SetReach { block, reach } => {
                 self.may_edit(Record::Block(*block))?;
                 let creator = self.caller.made(self.block(*block)?);
-                let block = self.block_mut(*block)?;
+                let mut block = self.block_mut(*block)?;
                 if creator && block.chosen.reach {
                     return Ok(());
                 }
@@ -97,7 +97,13 @@ impl Work<'_> {
         if let Some(parent) = bound_to {
             self.may(Verb::Organize, Record::Block(parent))?;
             self.not_closing(CloseTarget::Block(parent))?;
-            session = self.block(parent)?.session;
+            let to = self.block(parent)?;
+            if matches!(to.home, Home::Unmatched { .. }) {
+                return Err(Refusal::Invalid(
+                    "nothing can be bound to a block that waits to be matched",
+                ));
+            }
+            session = to.session;
             if session != block.session {
                 self.may(Verb::Organize, Record::Session(session))?;
                 self.not_closing(CloseTarget::Session(session))?;
@@ -115,16 +121,23 @@ impl Work<'_> {
             block.bound_to,
             block.runs_in.and_then(|r| self.model.local(r)),
         ];
-        // It can be drawn only in a block of its own session.
-        let near = |key: &BlockKey| self.model.block(*key).is_some_and(|b| b.session == session);
-        let runs_in_here = runs_in.and_then(|r| self.model.local(r)).filter(near);
-        let is_in = runs_in_here.or(bound_to);
+        // It can be drawn only in a block of its own session, and not in one
+        // that is drawn in it.
+        let can_show = |host: &BlockKey| {
+            let near = self
+                .model
+                .block(*host)
+                .is_some_and(|b| b.session == session);
+            near && !self.model.chain(*host, shown_with).any(|b| b.key == key)
+        };
+        let runs_in_here = runs_in.and_then(|r| self.model.local(r)).filter(can_show);
+        let is_in = runs_in_here.or_else(|| bound_to.filter(can_show));
         let follows = shown_with(&block).is_some_and(|host| was_in.contains(&Some(host)));
         let since = self.now;
-        let block = self.block_mut(key)?;
+        let mut block = self.block_mut(key)?;
         block.bound_to = bound_to;
         block.runs_in = runs_in;
-        if follows && shown_with(block) != is_in {
+        if follows && shown_with(&block) != is_in {
             let why = is_in.map_or(Why::NotPlaced, |block| Why::ShownWith { block });
             let why = why.into();
             block.detached = Some(Detached { why, since }.into());

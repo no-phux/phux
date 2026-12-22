@@ -16,6 +16,9 @@ pub(in crate::attach) enum DeferredArrangementEdit {
     CloseView { target: ResourceId },
     /// Show every session member the adopted arrangement leaves out.
     ReopenViews,
+    /// Give `pane` a tab of its own unless the adopted arrangement has it: a
+    /// new pane whose place was lost to another client's edit.
+    Place { pane: ResourceId },
 }
 
 /// Apply `edits` to the workspace the layout read adopted; `true` when it
@@ -39,6 +42,9 @@ pub(in crate::attach) fn apply_deferred_arrangement_edits(
             DeferredArrangementEdit::ReopenViews => {
                 apply_reopen_views(workspace, members, panes, focused)
             }
+            DeferredArrangementEdit::Place { pane } => {
+                place(workspace, &pane, members, panes, focused)
+            }
         };
         geometry.reconcile(workspace);
     }
@@ -53,25 +59,13 @@ fn apply_close_view(
     zoomed: &mut Option<ResourceId>,
     focused: &mut Option<ResourceId>,
 ) -> bool {
-    let Some(index) = super::pickers::window_holding(workspace, target) else {
+    if let Err(err) = crate::attach::actions::fold_out(workspace, target, &[]) {
         tracing::info!(
             action = "close-view",
-            reason = "pane not in the adopted layout",
+            reason = %err,
             "arrangement save skipped"
         );
         return false;
-    };
-    let state = &workspace.groups[index].state;
-    match crate::attach::actions::apply_terminal_closed(state, target, &[]) {
-        Ok(state) => workspace.groups[index].state = state,
-        Err(err) => {
-            tracing::info!(
-                action = "close-view",
-                reason = %err,
-                "arrangement save skipped"
-            );
-            return false;
-        }
     }
     workspace.prune_empty_groups();
     if zoomed.as_ref() == Some(target) {
@@ -80,6 +74,23 @@ fn apply_close_view(
     *focused = workspace
         .active_group()
         .and_then(|group| group.focus.clone());
+    true
+}
+
+/// A tab for `pane`, still running and in none.
+fn place(
+    workspace: &mut ArrangementDoc,
+    pane: &ResourceId,
+    members: &HashSet<ResourceId>,
+    panes: &HashMap<ResourceId, PaneSlot>,
+    focused: &mut Option<ResourceId>,
+) -> bool {
+    let running = members.contains(pane) || panes.contains_key(pane);
+    if !running || workspace.group_of(pane).is_some() {
+        return false;
+    }
+    workspace.add_unnamed_group(pane.clone());
+    *focused = Some(pane.clone());
     true
 }
 
@@ -101,8 +112,7 @@ fn apply_reopen_views(
     }
     let first = workspace.groups.len();
     for id in hidden {
-        let name = workspace.default_group_name();
-        workspace.add_group(name, id);
+        workspace.add_unnamed_group(id);
     }
     let _ = workspace.select(first);
     *focused = workspace

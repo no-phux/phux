@@ -7,7 +7,7 @@ use crate::attach::actions;
 use crate::attach::input_dispatch::args::{index_arg, kill_resource_frame, name_arg};
 use crate::attach::input_dispatch::ctx::DispatchCtx;
 use crate::attach::input_dispatch::effects::ActionEffects;
-use crate::attach::input_dispatch::pickers::{switch_window, window_holding};
+use crate::attach::input_dispatch::pickers::switch_window;
 use crate::layout::ArrangementDoc;
 use crate::render::overlay::PromptOverlay;
 
@@ -26,7 +26,7 @@ pub(in crate::attach) fn previous_window(ActionCall { ctx, effects, .. }: Action
 /// `last-tab`: back to the tab this client switched away from last.
 pub(in crate::attach) fn last_window(ActionCall { ctx, effects, .. }: ActionCall<'_, '_>) {
     let left = ctx.focus_history.left_window().cloned();
-    let index = left.and_then(|pane| window_holding(ctx.workspace, &pane));
+    let index = left.and_then(|pane| ctx.workspace.group_of(&pane));
     let Some(index) = index.filter(|index| *index != ctx.workspace.active) else {
         effects.bell = true;
         return;
@@ -51,18 +51,11 @@ pub(in crate::attach) fn close_view(
         effects.bell = true;
         return;
     };
-    let Some(index) = window_holding(ctx.workspace, &target) else {
+    let trail = ctx.focus_history.visits.trail();
+    if let Err(err) = actions::fold_out(ctx.workspace, &target, &trail) {
+        tracing::warn!(error = %err, "close-view: the layout could not fold the view");
         effects.bell = true;
         return;
-    };
-    let trail = ctx.focus_history.visits.trail();
-    match actions::apply_terminal_closed(&ctx.workspace.groups[index].state, &target, &trail) {
-        Ok(state) => ctx.workspace.groups[index].state = state,
-        Err(err) => {
-            tracing::warn!(error = %err, "close-view: the layout could not fold the view");
-            effects.bell = true;
-            return;
-        }
     }
     ctx.workspace.prune_empty_groups();
     if ctx.zoomed.as_ref() == Some(&target) {
@@ -94,8 +87,7 @@ pub(in crate::attach) fn reopen_views(
     }
     let first = ctx.workspace.groups.len();
     for id in hidden {
-        let name = ctx.workspace.default_group_name();
-        ctx.workspace.add_group(name, id);
+        ctx.workspace.add_unnamed_group(id);
     }
     let _ = ctx.workspace.select(first);
     effects.set_focus = ctx.workspace.active_group().and_then(|ls| ls.focus.clone());
@@ -154,16 +146,13 @@ fn confirm_kill_window(ctx: &mut DispatchCtx<'_>, effects: &mut ActionEffects) {
 }
 
 /// The confirm for killing the active window's terminals; `None` when no
-/// window is active or it holds no terminal. Placeholder leaves are neither
+/// window is active or it holds no terminal. Panes stacked behind another
+/// count: the tab holds them too. Placeholder leaves are neither
 /// counted nor killed: the kill only closes their views.
 pub(in crate::attach::input_dispatch) fn kill_window_confirm(
     ctx: &DispatchCtx<'_>,
 ) -> Option<crate::render::overlay::ConfirmOverlay> {
-    let leaves: Vec<ResourceId> = ctx
-        .workspace
-        .active_group()
-        .and_then(|ls| ls.tree.as_ref().map(crate::layout::leaves))
-        .unwrap_or_default()
+    let leaves: Vec<ResourceId> = (ctx.workspace.panes_in(ctx.workspace.active))
         .into_iter()
         .filter(|leaf| !ctx.is_surface_leaf(leaf))
         .collect();
@@ -227,28 +216,13 @@ fn tab_name(index: usize, name: &str) -> String {
 /// Where else `leaf` is arranged: another window of this session, or a
 /// peer session's cached arrangement.
 fn shown_elsewhere(ctx: &DispatchCtx<'_>, active: usize, leaf: &ResourceId) -> Vec<String> {
-    let holds = |doc: &ArrangementDoc| {
-        doc.groups.iter().any(|group| {
-            group
-                .state
-                .tree
-                .as_ref()
-                .is_some_and(|tree| crate::layout::leaves(tree).contains(leaf))
-        })
-    };
+    let holds = |doc: &ArrangementDoc| doc.group_of(leaf).is_some();
     let mut out: Vec<String> = ctx
         .workspace
         .groups
         .iter()
         .enumerate()
-        .filter(|(index, group)| {
-            *index != active
-                && group
-                    .state
-                    .tree
-                    .as_ref()
-                    .is_some_and(|tree| crate::layout::leaves(tree).contains(leaf))
-        })
+        .filter(|(index, _)| *index != active && ctx.workspace.panes_in(*index).contains(leaf))
         .map(|(index, group)| format!("tab {}", tab_name(index, &group.name)))
         .collect();
     let mut sessions: Vec<String> = ctx
@@ -318,7 +292,7 @@ pub(in crate::attach) fn select_window(
     if toggle == Some(true) && index == ctx.workspace.active {
         let left = ctx.focus_history.left_window().cloned();
         index = left
-            .and_then(|pane| window_holding(ctx.workspace, &pane))
+            .and_then(|pane| ctx.workspace.group_of(&pane))
             .unwrap_or(index);
     }
     switch_window(ctx, effects, |w| {

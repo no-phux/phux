@@ -1,7 +1,6 @@
 //! Making blocks, and finding the one a creator's own id already names.
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
 use super::answer::{Delta, Effect, Opened, Refusal};
 use super::work::Work;
@@ -78,7 +77,7 @@ impl Work<'_> {
         // which is a fact.
         if self.understood(&Record::Block(key)).is_ok() {
             let acts_for = self.acts_for(new, key, None)?;
-            let block = self.block_mut(key)?;
+            let mut block = self.block_mut(key)?;
             if !block.chosen.name {
                 block.name.clone_from(&new.name);
             }
@@ -112,9 +111,7 @@ impl Work<'_> {
             self.not_closing(CloseTarget::Block(parent))?;
         }
         let run = self.first_run(new, on, last_run)?;
-        let alias = self.model.next_alias;
-        let next = alias.0.checked_add(1).map(Alias);
-        self.model.next_alias = next.ok_or(Refusal::Invalid("this host is out of numbers"))?;
+        let alias = self.take_number()?;
         let block = self.record_of(new, filled, key, session);
         let block = Block {
             alias,
@@ -137,9 +134,17 @@ impl Work<'_> {
             self.beside.push(Delta::DropTombstone(key));
         }
         self.beside.push(Delta::PutOptions(key, new.options_digest));
-        self.model.blocks.insert(key, Arc::new(block));
+        self.write(block);
         self.reply.blocks.push(Opened { block: key, alias });
         Ok(key)
+    }
+
+    /// The next number for a block, which is then spent.
+    pub(super) fn take_number(&mut self) -> Result<Alias, Refusal> {
+        let alias = self.model.next_alias;
+        let next = alias.0.checked_add(1).map(Alias);
+        self.model.next_alias = next.ok_or(Refusal::Invalid("this host is out of numbers"))?;
+        Ok(alias)
     }
 
     fn record_of(
@@ -228,6 +233,14 @@ impl Work<'_> {
         if self.model.block(key).is_some() {
             return Err(Refusal::AlreadyHere(key));
         }
+        // A creator's id here names this key for good, so it can be neither
+        // another host's block nor one with another id.
+        let own = id
+            .as_ref()
+            .map(|id| (new.made_by.creator.clone(), id.clone()));
+        if self.model.claims_on(key).any(|claim| Some(claim) != own) {
+            return Err(Refusal::Invalid("that key is another block of this host"));
+        }
         if on.is_some_and(|host| self.model.owed.contains_key(&(host, key))) {
             return Err(Refusal::CloseOwed(key));
         }
@@ -241,7 +254,6 @@ impl Work<'_> {
         let back = new.key.is_some() || gone.is_some();
         if let Some(id) = id {
             let creator = new.made_by.creator.clone();
-            let name = (creator.clone(), id.clone());
             let external = known.map_or(
                 External {
                     creator,
@@ -257,7 +269,7 @@ impl Work<'_> {
                     ..known
                 },
             );
-            self.model.externals.insert(name, Arc::new(external));
+            self.write(external);
         }
         Ok(Identity {
             key,
@@ -318,7 +330,7 @@ impl Work<'_> {
         let Some(role) = &new.acts_for else {
             let mut known = behind.into_iter().chain([own]);
             let fits = known.find(|who| !self.leads_to(who, key));
-            let role = fits.map_or(ActsFor::Unknown, |who| ActsFor::One(who.into()));
+            let role = fits.map_or(ActsFor::Unknown, |who| ActsFor::One(Box::new(who.into())));
             return Ok(role.into());
         };
         if on.is_none() && self.is_creator_of(new) {
@@ -335,7 +347,7 @@ impl Work<'_> {
         let mut who = who.filter(|who| who.party.known() == Some(&claim.party));
         let who = who.next().or_else(|| self.started_by(&own, claim));
         let who = who.ok_or(Refusal::Invalid("the caller does not act for that party"))?;
-        Ok(ActsFor::One(who.into()).into())
+        Ok(ActsFor::One(Box::new(who.into())).into())
     }
 
     /// Whether work done for `who` would come back round to `key`.
@@ -404,5 +416,5 @@ pub(super) fn vouched(role: &Role, creator: &CreatorName) -> Result<ActsFor, Ref
         evidence: evidence.into(),
         label: claim.label.clone(),
     };
-    Ok(ActsFor::One(who.into()))
+    Ok(ActsFor::One(Box::new(who.into())))
 }

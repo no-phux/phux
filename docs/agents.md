@@ -84,6 +84,9 @@ shows the fleet, questions, held actions and sessions in that app. From a
 phux checkout, `sh integrations/opencode-rune/scripts/install.sh` installs
 it into `plugins/phux`.
 
+[phux mail for Pi Roam](../integrations/pi-roam/README.md) gives the Pi Roam
+sessions you choose a phux address, for mail between them and your phux agents.
+
 ### Launch from any terminal
 
 A shim makes a plain `claude`, `codex`, `opencode` or `pi` command start
@@ -350,7 +353,7 @@ first. An action decided during the scan can disappear from the list.
 | --- | --- |
 | `id` | 32 lowercase hex digits. Pass this string to `approve` or `deny`. |
 | `requester` | `client` (numeric connection ID), optional `credential_id` and optional untrusted `client_name` |
-| `method`, `subjects[]` | Command name and target selectors. A held signal adds `signal`. |
+| `method`, `subjects[]` | Command name and target selectors. A `HOLD_CLOSE` that ends a session lists `session:KEY` first; if its panes are in another session when approved, it is refused. A held signal adds `signal`. |
 | `requested_at_ms`, `expires_at_ms` | Unix milliseconds |
 | `credential` | Only for credential requests. `provider` has the same fields as `requester`. `request` contains the provider name (`provider`), 1–16 ordered `references[]` and untrusted `purpose` text. Values stay out of the record. |
 

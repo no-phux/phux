@@ -1,7 +1,7 @@
 //! Starting, stopping, and what creators report about their runs.
 
 use super::answer::{Delta, Effect, Gone, Refusal};
-use super::close::may_be_running;
+use super::close::{may_be_running, only_unshown};
 use super::work::Work;
 use crate::activation::ProcIdentity;
 use crate::actor::Verb;
@@ -47,8 +47,7 @@ impl Work<'_> {
                     return Ok(());
                 }
                 self.reports_on(*block, *run)?;
-                self.run_mut(*block)?.state = RunState::Lost;
-                Ok(())
+                self.edit_run(*block, |run| run.state = RunState::Lost)
             }
             Op::RunSaved { block, run, digest } => {
                 self.reports_on(*block, *run)?;
@@ -79,10 +78,11 @@ impl Work<'_> {
         }
     }
 
-    fn run_mut(&mut self, key: BlockKey) -> Result<&mut Run, Refusal> {
+    fn edit_run(&mut self, key: BlockKey, edit: impl FnOnce(&mut Run)) -> Result<(), Refusal> {
         let none = Refusal::Stale { current: None };
-        let run = self.block_mut(key)?.run.as_mut().ok_or(none)?;
-        Ok(&mut run.known)
+        let mut block = self.block_mut(key)?;
+        edit(block.run.as_mut().ok_or(none)?);
+        Ok(())
     }
 
     /// Put a new run on a block and keep the one it replaces.
@@ -109,7 +109,7 @@ impl Work<'_> {
         self.effects.extend(self.stop(self.block(key)?, force));
         // A lost run stays lost until someone knows it ended.
         if matches!(state, RunState::Starting | RunState::Running) {
-            self.run_mut(key)?.state = RunState::Stopping;
+            self.edit_run(key, |run| run.state = RunState::Stopping)?;
         }
         Ok(())
     }
@@ -178,7 +178,40 @@ impl Work<'_> {
         Ok(())
     }
 
-    /// Refuse a registration the caller does not hold, or an older one than
+    /// Refuse if a live registration of a creator of this host, other than
+    /// `claimed`, has a run. A lost one is nobody's.
+    pub(super) fn not_held(
+        &self,
+        block: BlockKey,
+        creator: &CreatorName,
+        run: &Run,
+        claimed: CreatorGeneration,
+    ) -> Result<(), Refusal> {
+        let generation = run.generation;
+        let live = self.given.creators.get(creator);
+        let held = run.state.may_be_running() && run.state != RunState::Lost;
+        if held && generation != claimed && live.is_some_and(|live| live.contains(&generation)) {
+            return Err(Refusal::HeldElsewhere { block, generation });
+        }
+        Ok(())
+    }
+
+    /// [`Self::not_held`] for the calling creator. The server speaks for all.
+    fn not_held_by_other(
+        &self,
+        block: BlockKey,
+        creator: &CreatorName,
+        run: &Run,
+    ) -> Result<(), Refusal> {
+        let caller = self.caller.creator.as_ref();
+        let caller = caller.filter(|_| !self.caller.is_server());
+        caller.map_or(Ok(()), |caller| {
+            self.not_held(block, creator, run, caller.generation)
+        })
+    }
+
+    /// Refuse a registration the caller does not hold, one that is not the
+    /// one that has the run while that is live, or an older one than
     /// the run already belongs to.
     fn holds(&self, block: &Block, generation: CreatorGeneration) -> Result<(), Refusal> {
         self.speaks_for(block)?;
@@ -187,6 +220,9 @@ impl Work<'_> {
             .creator
             .as_ref()
             .filter(|_| !self.caller.is_server());
+        if let Some(run) = block.run.as_ref().filter(|_| block.home == Home::Here) {
+            self.not_held(block.key, &block.made_by.creator, run, generation)?;
+        }
         let run = block.run.as_ref().map(|run| run.generation);
         let other = caller.is_some_and(|caller| caller.generation != generation);
         if other || run.is_some_and(|run| generation < run) {
@@ -209,6 +245,11 @@ impl Work<'_> {
         }
         let block = self.block(key)?;
         self.holds(block, generation)?;
+        // Its number may mean another block by now, so nothing said about it
+        // can be about this one.
+        if matches!(block.home, Home::Unmatched { .. }) {
+            return Err(Refusal::Invalid("its host is not known"));
+        }
         let run = block.run.as_deref();
         let current = run.map(|run| run.id);
         let not_it = Refusal::Stale { current };
@@ -240,16 +281,16 @@ impl Work<'_> {
             }
         }
         let server = self.given.server;
-        let run = self.run_mut(key)?;
-        if run.state == RunState::Starting {
-            run.state = RunState::Running;
-        }
-        run.generation = generation;
-        run.server = server;
-        if run.proc.is_none() {
-            run.proc = proc.map(Into::into);
-        }
-        Ok(())
+        self.edit_run(key, |run| {
+            if run.state == RunState::Starting {
+                run.state = RunState::Running;
+            }
+            run.generation = generation;
+            run.server = server;
+            if run.proc.is_none() {
+                run.proc = proc.map(Into::into);
+            }
+        })
     }
 
     /// A creator that came back still has a run, whatever phux last heard of
@@ -268,7 +309,7 @@ impl Work<'_> {
         self.current(key, id)?;
         self.take_back(key, generation)?;
         if let Some(proc) = proc {
-            self.run_mut(key)?.proc = Some(proc.into());
+            self.edit_run(key, |run| run.proc = Some(proc.into()))?;
         }
         Ok(())
     }
@@ -291,13 +332,13 @@ impl Work<'_> {
             return self.begin(key, run);
         }
         let server = self.given.server;
-        let run = self.run_mut(key)?;
-        run.generation = generation;
-        run.server = server;
-        if run.state != RunState::Stopping {
-            run.state = RunState::Running;
-        }
-        Ok(())
+        self.edit_run(key, |run| {
+            run.generation = generation;
+            run.server = server;
+            if run.state != RunState::Stopping {
+                run.state = RunState::Running;
+            }
+        })
     }
 
     /// A run ended. Its block goes too unless it is kept, or how it ended is
@@ -308,10 +349,11 @@ impl Work<'_> {
         }
         self.reports_on(key, id)?;
         let now = self.now;
-        let run = self.run_mut(key)?;
-        run.state = outcome.ends_in();
-        run.ended = Some(now);
-        run.outcome = Some(outcome.clone().into());
+        self.edit_run(key, |run| {
+            run.state = outcome.ends_in();
+            run.ended = Some(now);
+            run.outcome = Some(outcome.clone().into());
+        })?;
         let seen = !matches!(outcome, Outcome::NotStarted { .. } | Outcome::Unobserved);
         if !seen || self.block(key)?.on_end == OnEnd::Keep {
             // It exited, so whoever ran it was done. A signal, or an end
@@ -325,13 +367,20 @@ impl Work<'_> {
 
     /// Remove a block that is over, and end what is bound to it.
     fn drop_with_bound(&mut self, key: BlockKey, why: Gone) -> Result<(), Refusal> {
-        for bound in self.model.with_bound(key) {
+        let all = self.model.with_bound(key);
+        self.take_out_all(&all)?;
+        for bound in all {
             if bound == key {
                 self.drop_block(key, why)?;
                 continue;
             }
             let block = self.block(bound)?.clone();
-            self.stop_for_good(&block, block.bound_to, false, self.operation);
+            // What already lived elsewhere is not ended with something here.
+            if only_unshown(&block, CloseTarget::Block(key)) {
+                self.drop_block(bound, Gone::Unshown)?;
+                continue;
+            }
+            self.end(&block, block.bound_to, false, self.operation);
             self.drop_block(bound, Gone::Ended)?;
         }
         Ok(())
@@ -345,29 +394,23 @@ impl Work<'_> {
         let theirs = |creator: &CreatorName| self.caller.is_server() || Some(creator) == name;
         if let Some(block) = self.model.block(key) {
             self.speaks_for(block)?;
-            // Another registration that is still there may hold it.
-            let other = block.run.as_ref().filter(|run| {
-                let caller = self.caller.creator.as_ref();
-                let live = self.given.creators.get(&block.made_by.creator);
-                run.state.may_be_running()
-                    && run.state != RunState::Lost
-                    && caller.is_some_and(|caller| caller.generation != run.generation)
-                    && live.is_some_and(|live| live.contains(&run.generation))
-            });
-            if other.is_some() {
-                return Err(Refusal::NotTheOwner);
+            if let Some(run) = &block.run {
+                self.not_held_by_other(key, &block.made_by.creator, run)?;
             }
         } else {
-            let mut known = self.model.externals.values();
-            if !known.any(|known| known.block == key && theirs(&known.creator)) {
+            let mut known = self.model.claims_on(key);
+            if !known.any(|(creator, _)| theirs(&creator)) {
                 return Err(Refusal::NotFound(Record::Block(key)));
             }
         }
-        let stops = self.model.stops.values();
-        let stops = stops.filter(|stop| stop.block == key && theirs(&stop.creator));
-        let stops: Vec<_> = stops.map(|stop| (key, stop.run.id)).collect();
+        let stops = self.model.stops_of(key);
+        let theirs: Vec<_> = stops.filter(|stop| theirs(&stop.creator)).collect();
+        for stop in &theirs {
+            self.not_held_by_other(key, &stop.creator, &stop.run)?;
+        }
+        let stops: Vec<_> = theirs.iter().map(|stop| (key, stop.run.id)).collect();
         for stop in stops {
-            self.model.stops.remove(&stop);
+            self.drop_stop(stop);
         }
         if self.model.block(key).is_some() {
             self.drop_with_bound(key, Gone::Withdrawn)?;

@@ -104,6 +104,7 @@ mod tests {
     fn tabs(ids: &[u8]) -> Vec<Tab> {
         (ids.iter())
             .map(|&i| Tab {
+                stacked: Vec::new(),
                 locked: false,
                 id: [i; 16],
                 name: i.to_string(),

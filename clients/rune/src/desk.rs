@@ -32,6 +32,7 @@ pub(crate) mod connection;
 mod copy_mode;
 mod defaults;
 use defaults::{apply_file_keys, launch_with_defaults};
+mod ending;
 mod events;
 mod exited;
 mod find;
@@ -319,7 +320,9 @@ impl Desk {
         let file_error = file_error.or(key_error);
         let sidebar_open = prefs.get("sidebar_open").unwrap_or(true);
         let views = views::Views::new(sidebar_views, &prefs);
-        let settings = settings::Settings::load(&prefs).over(&file);
+        let settings = settings::Settings::load(&prefs)
+            .over(&file)
+            .over_notifications(tui_notifications);
         let font_due = !settings.font_family.is_empty();
         let mut desk = Self {
             connection: connection::Connection::default(),

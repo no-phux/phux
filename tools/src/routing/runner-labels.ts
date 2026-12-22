@@ -7,7 +7,12 @@ export function appleLegs(jobId: string, lane: Table): AppleLeg[] {
   const matrix = table(lane["strategy"])["matrix"];
   if (!labels.some((label) => isAppleRunner(label) || label.includes("${{"))) return [];
   return budgetRows(matrix).flatMap((row) => {
-    const runner = labels.flatMap((label) => resolveLabel(label, row)).find(isAppleRunner);
+    const resolved = labels.flatMap((label) => resolveLabel(label, row));
+    // A matrix value can itself supply an expression. Check after substitution.
+    const dynamic = resolved.find((label) => label.includes("${{"));
+    if (dynamic !== undefined)
+      throw new Error(`Review Apple budget for dynamic runner: ${dynamic}`);
+    const runner = resolved.find(isAppleRunner);
     if (runner === undefined) return [];
     const leg = str(row["name"]) ?? str(row["target"]) ?? str(row["lane"]);
     return [namedLeg(jobId, lane, runner, leg)];
@@ -60,10 +65,6 @@ function runnerProperty(value: unknown, key: string | number): unknown {
 function resolveLabel(label: string, row: Table): string[] {
   // A standalone expression can select a list of labels. Embedded values are text.
   const parts = label.split(matrixExpression);
-  // Only matrix paths are evaluated here. Other expressions may also select Apple runners.
-  if (parts.some((part) => part.includes("${{"))) {
-    throw new Error(`Review Apple budget for dynamic runner: ${label}`);
-  }
   const [prefix, path, suffix] = parts;
   if (parts.length === 3 && prefix === "" && path && suffix === "") {
     return runnerLabels(matrixValue(row, path));

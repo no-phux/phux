@@ -6,6 +6,7 @@ use phux_protocol::ids::{ResourceId, SessionKey};
 
 use super::{Desk, Grab};
 use crate::desk::Tab;
+use crate::desk::layout::Held;
 
 impl Desk {
     fn row_tabs(&self, owner: SessionKey) -> Option<&[Tab]> {
@@ -29,7 +30,7 @@ impl Desk {
             Grab::Resource(id, owner) => self
                 .row_tabs(owner)?
                 .iter()
-                .find(|tab| tab.resources.contains(&ResourceId::local(id))),
+                .find(|tab| tab.holds(&ResourceId::local(id))),
             Grab::Split(id, owner) => self.row_tabs(owner)?.iter().find(|tab| tab.id == id),
             _ => None,
         }
@@ -50,7 +51,7 @@ impl Desk {
             .filter_map(|id| {
                 let rect = Grab::Resource(id.local_id()?, owner);
                 let tab = self.row_tab(rect)?;
-                let grab = if tab.resources.len() > 1 {
+                let grab = if tab.members().count() > 1 {
                     Grab::Split(tab.id, owner)
                 } else {
                     rect
@@ -105,11 +106,16 @@ impl Desk {
             self.move_tab(from, to);
             return;
         }
-        let Some((_, _, mut doc, _)) = client.organization().arrangement_document(&owner) else {
+        let Some((_, revision, mut doc, _)) = client.organization().arrangement_document(&owner)
+        else {
             return;
         };
+        let base = Held {
+            session: owner,
+            revision,
+        };
         if move_group(&mut doc, from, to)
-            && self.write_arrangement(&client, owner, &doc, "Tab not moved")
+            && self.write_arrangement(&client, base, &doc, "Tab not moved")
         {
             self.background_tab_moved(owner, from, to);
         }

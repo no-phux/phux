@@ -143,3 +143,95 @@ fn folder_lists_a_directory_and_navigates_into_a_subdirectory() {
     folder.kill().ok();
     folder.wait().ok();
 }
+
+/// `phux new -s producer-notes` is a person's session, not a standing one, so
+/// it keeps running. A configured producer is still recognized by the server
+/// an upgrade starts, which stops it once its entry is removed.
+#[test]
+#[ignore = "spawns a real phux server + performs a real in-place re-exec; run via `just e2e`."]
+fn only_configured_producers_are_stopped_even_after_an_upgrade() {
+    const WAIT: Duration = Duration::from_secs(20);
+    let builder = ServerGuard::builder("prodown")
+        .isolated_home()
+        .seed_command("exec sleep 600");
+    let config = builder.home().root().join("config/phux/config.toml");
+    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let entry = "[[producers]]\nname = \"feed\"\ncommand = [\"/bin/sleep\", \"600\"]\n";
+    std::fs::write(&config, entry).unwrap();
+    let server = builder.start();
+    let lists = |name: &str| {
+        let ls = server.json(&["ls", "--json"]);
+        let sessions = ls["sessions"].as_array().cloned().unwrap_or_default();
+        sessions.iter().any(|session| session["name"] == name)
+    };
+    assert!(common::eventually(WAIT, || lists("producer-feed")));
+    let notes = server.json(&["new", "--json", "-s", "producer-notes"]);
+    let notes = format!("@{}", notes["terminal_id"]);
+
+    server.upgrade();
+    std::thread::sleep(Duration::from_secs(5));
+    assert!(lists("producer-feed"), "the upgrade carries it");
+    std::fs::write(&config, "").unwrap();
+    server.success(&["config", "reload"]);
+    assert!(
+        common::eventually(WAIT, || !lists("producer-feed")),
+        "the removed entry's session closes"
+    );
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(server.run(&["snapshot", &notes]).0, 0, "theirs runs on");
+}
+
+/// An entry edited before the server stops and starts, restarts, or upgrades
+/// runs its new command, and the old one is gone.
+#[test]
+#[ignore = "spawns a real phux server + performs a real in-place re-exec; run via `just e2e`."]
+fn an_edited_producer_runs_its_new_command_after_any_restart() {
+    const WAIT: Duration = Duration::from_secs(20);
+    let dir = common::socket_dir();
+    let socket = dir.path().join("phux.sock");
+    let log = dir.path().join("runs");
+    let config = common::isolated_xdg().config.join("phux/config.toml");
+    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let write = |run: &str| {
+        let script = format!("echo {run} $$ >> {}; exec sleep 600", log.display());
+        let entry = format!(
+            "[[producers]]\nname = \"feed\"\ncommand = [\"/bin/sh\", \"-c\", \"{script}\"]\n"
+        );
+        std::fs::write(&config, entry).unwrap();
+    };
+    let phux = |args: &[&str]| common::backstopped(&socket, args).ok();
+    let pid_of = |run: &str| {
+        common::until(WAIT, || {
+            let runs = std::fs::read_to_string(&log).ok()?;
+            let line = runs.lines().find_map(|line| line.strip_prefix(run))?;
+            line.trim().parse::<u32>().ok()
+        })
+    };
+
+    write("first");
+    let _server = common::AutoSpawnedServer::new(crate::runner::phux_bin(), socket.clone());
+    phux(&["new", "--json", "-s", "work"]);
+    let mut old = pid_of("first").expect("the producer starts");
+    for (run, steps) in [
+        (
+            "cold",
+            &[&["kill", "--server"][..], &["new", "--json", "-s", "again"]][..],
+        ),
+        ("restart", &[&["server", "restart"]]),
+        ("upgrade", &[&["upgrade"]]),
+    ] {
+        write(run);
+        for step in steps {
+            phux(step);
+        }
+        let new = pid_of(run).unwrap_or_else(|| panic!("{run}: the edited command never ran"));
+        assert!(
+            common::eventually(WAIT, || !common::process_exists(old)),
+            "{run}: the old command still runs"
+        );
+        old = new;
+    }
+    std::fs::write(&config, "").unwrap();
+    phux(&["config", "reload"]);
+    assert!(common::eventually(WAIT, || !common::process_exists(old)));
+}

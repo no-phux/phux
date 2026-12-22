@@ -277,10 +277,6 @@ fn note_arrangement_result(
 /// members (legacy kill teardown) and then mirrors into memory, so a refusal
 /// changes nothing (`STORE_FAILURE`, retryable). One lock holds the whole
 /// sequence. A replay answers without the member count or closing again.
-#[allow(
-    clippy::too_many_lines,
-    reason = "persist the kill, close engines, then mirror, in one lock"
-)]
 pub(crate) fn session_kill(
     state: &SharedState,
     client_id: ClientId,
@@ -294,111 +290,161 @@ pub(crate) fn session_kill(
     };
     let operation = ow::core_operation(operation);
     let key = ow::core_session_key(session);
-    let (closed, committed) = state.with_mut(|s| {
+    let killed = state.with_mut(|s| {
         if let Err(refusal) = admit_request(s, client_id, &request) {
             return (None, Err(refusal));
         }
-        let mut members = None;
-        let mut live = Vec::new();
-        let mut member_keys = Vec::new();
-        if s.org().receipt(&operation).is_none() {
-            let Some(record) = s.org().session(&key) else {
-                return (None, Err(Refusal::NotFound));
-            };
-            if key == s.org().authority().intake_session() {
-                return (
-                    None,
-                    Err(Refusal::InvalidArgument {
-                        field: "session",
-                        reason: "the designated intake session cannot be deleted".to_owned(),
-                    }),
-                );
-            }
-            members = Some(u32::try_from(record.members.len()).unwrap_or(u32::MAX));
-            member_keys = record.members.clone();
-            live = record
-                .members
-                .iter()
-                .filter_map(|member| s.registry().resource_id(member))
-                .filter(|id| s.resources().handle(*id).is_some())
-                .collect();
-        }
-        // Engines this kill will close. Their `pane_closed` records are
-        // journaled before the kill's own events, so the stored journal
-        // position counts them. A `Terminate` for one of them would signal
-        // the group again after the teardown, so those effects are dropped.
-        let plan = s.plan_close(&live, phux_protocol::wire::frame::CloseReason::Killed);
-        let leading = u64::try_from(plan.resources().len()).unwrap_or(u64::MAX);
-        let closing_keys: HashSet<_> = plan
-            .resources()
-            .filter_map(|id| s.registry().resource_key(id))
-            .collect();
         let actor = s.actor_for(client_id);
-        let command = phux_core::Command {
-            operation,
-            op: Op::SessionKill { session: key },
-        };
-        let persisted = match s.persist_command_from(&command, &actor, leading) {
-            Ok(persisted) => persisted,
-            Err(refusal) => return (None, Err(refusal)),
-        };
-        if !persisted.stored() {
-            let commit = s.mirror_persisted(persisted, &actor, Some(client_id));
-            let answer = answer(s, &commit.applied);
-            return (None, Ok((answer, commit.applied.effects)));
-        }
-        // The store has the kill and memory still names the engines. Do not
-        // let the close write the members again: that transition would put
-        // back rows this kill already deleted.
-        s.suppress_retirement(&member_keys);
-        let mut closed = crate::runtime::committed_close::commit_close(
-            s,
-            plan,
-            crate::state::CloseAttribution {
-                actor: Some(client_id),
-                operation_id: None,
-            },
-        );
-        s.clear_retirement_suppression();
-        let commit = s.mirror_persisted(persisted, &actor, Some(client_id));
-        let detached: Vec<_> = s
-            .take_killed_sessions()
-            .into_iter()
-            .flat_map(|session| s.clients().attached_in_session(session))
-            .collect();
-        closed.extend_killed_clients(detached);
-        let answer = match (answer(s, &commit.applied), members) {
-            (CommandResult::OkWith(CommandValue::Committed(receipt)), Some(_)) => {
-                CommandResult::OkWith(CommandValue::Committed(Box::new(
-                    receipt.with_members(members),
-                )))
-            }
-            (answer, _) => answer,
-        };
-        let mut effects = commit.applied.effects;
-        effects.retain(|effect| {
-            !matches!(
-                effect,
-                Effect::Terminate { resource, .. } if closing_keys.contains(resource)
-            )
-        });
-        (Some(closed), Ok((answer, effects)))
+        commit_session_kill(s, operation, key, client_id, &actor)
     });
-    if let Some(closed) = closed {
-        crate::runtime::committed_close::announce(state, closed);
-    }
-    match committed {
-        Ok((answer, effects)) => {
-            for effect in effects {
-                run_effect(state, effect, root_token);
-            }
-            answer
-        }
+    match finish_session_kill(state, killed, root_token) {
+        Ok(answer) => answer,
         Err(refusal) => {
             debug!(?client_id, %refusal, "session kill refused");
             CommandResult::Refused(ow::refusal(&refusal))
         }
     }
+}
+
+/// The `SESSION_KILL` a finished Undo Close owes, under a fresh operation.
+/// `client` was admitted for it when it closed the session, as `actor`, and
+/// may be gone by now.
+///
+/// # Errors
+///
+/// The [`Refusal`]; nothing was closed.
+pub(crate) fn end_held_session(
+    state: &SharedState,
+    key: phux_core::SessionKey,
+    client: ClientId,
+    actor: &phux_core::Actor,
+    root_token: &CancellationToken,
+) -> Result<(), Refusal> {
+    let killed = state.with_mut(|s| {
+        let operation = s.mint_operation();
+        commit_session_kill(s, operation, key, client, actor)
+    });
+    finish_session_kill(state, killed, root_token).map(drop)
+}
+
+/// What a session kill closed, and its answer with the effects still to run.
+type SessionKilled = (
+    Option<crate::runtime::committed_close::CommittedClose>,
+    Result<(CommandResult, Vec<Effect>), Refusal>,
+);
+
+/// Announce the closes and run the effects, off the lock.
+fn finish_session_kill(
+    state: &SharedState,
+    (closed, committed): SessionKilled,
+    root_token: &CancellationToken,
+) -> Result<CommandResult, Refusal> {
+    if let Some(closed) = closed {
+        crate::runtime::committed_close::announce(state, closed);
+    }
+    let (answer, effects) = committed?;
+    for effect in effects {
+        run_effect(state, effect, root_token);
+    }
+    Ok(answer)
+}
+
+/// The admitted kill itself, under the caller's lock.
+#[allow(
+    clippy::too_many_lines,
+    reason = "persist the kill, close engines, then mirror, in one lock"
+)]
+fn commit_session_kill(
+    s: &mut ServerState,
+    operation: phux_core::OperationId,
+    key: phux_core::SessionKey,
+    client_id: ClientId,
+    actor: &phux_core::Actor,
+) -> SessionKilled {
+    let mut members = None;
+    let mut live = Vec::new();
+    let mut member_keys = Vec::new();
+    if s.org().receipt(&operation).is_none() {
+        let Some(record) = s.org().session(&key) else {
+            return (None, Err(Refusal::NotFound));
+        };
+        if key == s.org().authority().intake_session() {
+            return (
+                None,
+                Err(Refusal::InvalidArgument {
+                    field: "session",
+                    reason: "the designated intake session cannot be deleted".to_owned(),
+                }),
+            );
+        }
+        members = Some(u32::try_from(record.members.len()).unwrap_or(u32::MAX));
+        member_keys = record.members.clone();
+        live = record
+            .members
+            .iter()
+            .filter_map(|member| s.registry().resource_id(member))
+            .filter(|id| s.resources().handle(*id).is_some())
+            .collect();
+    }
+    // Engines this kill will close. Their `pane_closed` records are
+    // journaled before the kill's own events, so the stored journal
+    // position counts them. A `Terminate` for one of them would signal
+    // the group again after the teardown, so those effects are dropped.
+    let plan = s.plan_close(&live, phux_protocol::wire::frame::CloseReason::Killed);
+    let leading = u64::try_from(plan.resources().len()).unwrap_or(u64::MAX);
+    let closing_keys: HashSet<_> = plan
+        .resources()
+        .filter_map(|id| s.registry().resource_key(id))
+        .collect();
+    let command = phux_core::Command {
+        operation,
+        op: Op::SessionKill { session: key },
+    };
+    let persisted = match s.persist_command_from(&command, actor, leading) {
+        Ok(persisted) => persisted,
+        Err(refusal) => return (None, Err(refusal)),
+    };
+    if !persisted.stored() {
+        let commit = s.mirror_persisted(persisted, actor, Some(client_id));
+        let answer = answer(s, &commit.applied);
+        return (None, Ok((answer, commit.applied.effects)));
+    }
+    // The store has the kill and memory still names the engines. Do not
+    // let the close write the members again: that transition would put
+    // back rows this kill already deleted.
+    s.suppress_retirement(&member_keys);
+    let mut closed = crate::runtime::committed_close::commit_close(
+        s,
+        plan,
+        crate::state::CloseAttribution {
+            actor: Some(client_id),
+            operation_id: None,
+        },
+    );
+    s.clear_retirement_suppression();
+    let commit = s.mirror_persisted(persisted, actor, Some(client_id));
+    let detached: Vec<_> = s
+        .take_killed_sessions()
+        .into_iter()
+        .flat_map(|session| s.clients().attached_in_session(session))
+        .collect();
+    closed.extend_killed_clients(detached);
+    let answer = match (answer(s, &commit.applied), members) {
+        (CommandResult::OkWith(CommandValue::Committed(receipt)), Some(_)) => {
+            CommandResult::OkWith(CommandValue::Committed(Box::new(
+                receipt.with_members(members),
+            )))
+        }
+        (answer, _) => answer,
+    };
+    let mut effects = commit.applied.effects;
+    effects.retain(|effect| {
+        !matches!(
+            effect,
+            Effect::Terminate { resource, .. } if closing_keys.contains(resource)
+        )
+    });
+    (Some(closed), Ok((answer, effects)))
 }
 
 /// A relaunch of a record whose exited engine is still retained is refused:

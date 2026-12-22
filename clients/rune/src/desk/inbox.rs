@@ -444,14 +444,29 @@ impl Desk {
     }
 
     fn alert_inputs(&self) -> AlertInputs {
+        let on_screen = if self.settings.alert_focused {
+            Vec::new()
+        } else {
+            self.visible_panes()
+        };
         AlertInputs {
             marks: self.activities.revision(),
             listed: self.listed(),
-            on_screen: self.visible_panes(),
+            on_screen,
             focused: self.focused,
             open: self.inbox.open,
             enabled: self.settings.notifications,
         }
+    }
+
+    /// Whether `terminal` is allowed to raise notifications (`phux.notify/v1`).
+    pub(super) fn pane_alerts(&self, terminal: &ResourceId) -> bool {
+        self.inbox
+            .muted
+            .get(terminal)
+            .copied()
+            .unwrap_or_default()
+            .alerts()
     }
 
     /// Once a reconnect has attached, its list is the truth. Commands it left
