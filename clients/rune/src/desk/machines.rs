@@ -35,6 +35,9 @@ pub struct Machines {
     pub open: bool,
     /// The remote this window is on; `None` is this computer.
     pub current: Option<String>,
+    /// A New Window that has yet to make its session: it opens on a new one,
+    /// never on one the server has by the name it was given.
+    pub(super) makes_session: bool,
     /// The CLI that holds the registry.
     pub phux: Option<PathBuf>,
     pub hosts: Vec<Host>,
@@ -102,6 +105,7 @@ impl Machines {
         Self {
             open: false,
             current,
+            makes_session: false,
             phux,
             hosts: Vec::new(),
             peers: Vec::new(),
@@ -394,6 +398,7 @@ impl Desk {
         }
         self.replace_connection(super::link::Replacement::Machine);
         self.launch.session = session;
+        self.machines.makes_session = false;
         self.machines.current = machine;
         self.want_glances();
         self.close_machines();
