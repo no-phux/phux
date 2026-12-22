@@ -4,10 +4,14 @@
 #![allow(dead_code, reason = "shared test support")]
 
 use phux_core::{
-    Actor, Applied, AuthorityId, Command, ExitPolicy, InstanceId, LaunchSpec, NewResource, Op,
-    OperationId, Org, Refusal, Registry, Resource, ResourceKey, ResourceKind, SequentialKeys,
-    Session, SessionKey, SessionLifetime, Stamp, TerminalLaunch,
+    Actor, Applied, ArrangementOwner, AuthorityId, Command, EntryRef, EntryTarget, ExitPolicy,
+    Group, InstanceId, LaunchSpec, NewResource, Op, OperationId, Org, Refusal, Registry, Resource,
+    ResourceKey, ResourceKind, SequentialKeys, Session, SessionKey, SessionLifetime, SourcePin,
+    Stamp, TerminalLaunch, TerminateMode,
 };
+
+use crate::layout_steps::split_evenly;
+use crate::oracle::faults;
 
 pub const INSTANCE: InstanceId = InstanceId::from_bytes([9; 16]);
 
@@ -158,6 +162,58 @@ impl Harness {
         })
     }
 
+    /// Write `tabs` as the layout of `s`.
+    pub fn show(&mut self, s: SessionKey, tabs: Vec<Group>) {
+        let key = self.session(s).arrangement.expect("arranged");
+        let expected = self.reg.org().arrangement(&key).expect("kept").revision;
+        self.run(Op::ArrangementReplace {
+            owner: ArrangementOwner::Session(s),
+            expected,
+            groups: tabs,
+            slot_tabs: true,
+        })
+        .expect("layout");
+    }
+
+    pub fn lock(&mut self, s: SessionKey, tab: u8) {
+        self.run(Op::ArrangementLock {
+            owner: ArrangementOwner::Session(s),
+            group: [tab; 16],
+            locked: true,
+        })
+        .expect("lock");
+    }
+
+    /// Run `op` and require that it broke no rule; a refusal breaks none.
+    pub fn judge(&mut self, op: &Op) -> Result<(), Refusal> {
+        let before = self.reg.org().clone();
+        self.run(op.clone())?;
+        let broken = faults(&before, self.reg.org(), &op.into());
+        assert!(broken.is_empty(), "broke {broken:?}");
+        Ok(())
+    }
+
+    pub fn moving(&self, resource: ResourceKey, to: SessionKey) -> Op {
+        let from = self.resource(resource).session;
+        Op::ResourceMoveMany {
+            resources: vec![resource],
+            sources: vec![SourcePin {
+                session: from,
+                expected: self.session(from).revision,
+            }],
+            to,
+            to_expected: self.session(to).revision,
+        }
+    }
+
+    pub fn terminating(&self, resource: ResourceKey) -> Op {
+        Op::ResourceTerminate {
+            resource,
+            activation: self.resource(resource).activation.expect("launched").id,
+            mode: TerminateMode::Graceful,
+        }
+    }
+
     pub fn shell_in(&mut self, session: SessionKey) -> ResourceKey {
         self.create_resource(session, shell())
     }
@@ -190,4 +246,31 @@ pub fn job() -> NewResource {
         on_exit: ExitPolicy::Retain,
         ..shell()
     }
+}
+
+/// An entry showing a pane on another host.
+pub fn remote(entry: u8) -> EntryRef {
+    let host = "box".to_owned();
+    EntryRef::new([entry; 16], EntryTarget::Satellite { host, id: 7 })
+}
+
+pub const fn local(entry: u8, resource: ResourceKey) -> EntryRef {
+    EntryRef::member([entry; 16], resource)
+}
+
+pub fn tab(id: u8, slots: Vec<EntryRef>) -> Group {
+    Group {
+        id: [id; 16],
+        name: None,
+        tree: split_evenly(slots).expect("a slot"),
+        locked: false,
+    }
+}
+
+/// Persistent sessions `work` and `other`, both empty.
+pub fn two_sessions() -> (Harness, SessionKey, SessionKey) {
+    let mut h = Harness::new();
+    let work = h.create_session("work", SessionLifetime::Persistent);
+    let other = h.create_session("other", SessionLifetime::Persistent);
+    (h, work, other)
 }

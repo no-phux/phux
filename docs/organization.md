@@ -29,8 +29,9 @@ object now has the same number.
 - A locked tab (`ARRANGEMENT_LOCK`, feature `TAB_LOCK`) refuses any close or
   `ARRANGEMENT_REPLACE` that would empty or drop it, with no change. A
   replace carries locks over by tab id, so a client that does not know the
-  flag cannot clear it. `SESSION_KILL` overrides locks; a natural exit is not
-  a close.
+  flag cannot clear it. A pane that is already closing does not keep a tab, a
+  pane on another host does. `SESSION_KILL` overrides locks; a natural exit
+  is not a close.
 - `ARRANGEMENT_REPLACE` writes the whole document, so a client redoes its own
   change on a fresh read before each write and keeps what others did since
   its copy was read. New panes both added to one tab all go in; when both

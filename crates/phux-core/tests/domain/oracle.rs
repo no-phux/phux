@@ -133,9 +133,13 @@ fn children(before: &Org, after: &Org, faults: &mut Vec<Fault>) {
 }
 
 /// Every locked tab something kept open is still there, locked and kept open.
+/// A tab only a remote pane kept, in a session that is gone, is
+/// [`Fault::RemotePaneEndedWithSession`] instead.
 fn keeps_locked_tabs((before, was): (&Org, &[Group]), (after, now): (&Org, &[Group])) -> bool {
+    let ended = now.is_empty();
     was.iter()
         .filter(|g| g.locked && held_open(before, g))
+        .filter(|g| !ended || !shows_remote(g))
         .all(|g| {
             now.iter()
                 .any(|n| n.id == g.id && n.locked && held_open(after, n))
@@ -188,7 +192,7 @@ fn leaving(org: &Org, key: ResourceKey) -> bool {
             .is_some_and(|a| a.state == ExecState::Stopping)
     };
     let Some(record) = org.resource(&key) else {
-        return true;
+        return false;
     };
     (stopping(&key) && record.on_exit == ExitPolicy::Remove)
         || record
