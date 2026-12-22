@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: blood-${{ github.ref }}
@@ -29,11 +30,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { toolchain: pinned, cpu: arm64, runner: ubuntu-24.04-arm }
+          - os: ubuntu-24.04-arm
+            cpu: arm64
+            toolchain: pinned
           # C passes structs differently here, so the engine's entry points do too.
-          - { toolchain: pinned, cpu: x86_64, runner: ubuntu-24.04 }
-          - { toolchain: tip, cpu: arm64, runner: ubuntu-24.04-arm }
-    runs-on: ${{ matrix.runner }}
+          - os: ubuntu-24.04
+            cpu: x86_64
+            toolchain: pinned
+          - os: ubuntu-24.04-arm
+            cpu: arm64
+            toolchain: tip
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     outputs:
       tip: ${{ steps.roll.outputs.commit }}
@@ -52,12 +59,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: echo "commit=$(bun tools/main.ts roll-blood)" >> "$GITHUB_OUTPUT"
-      # Building the compiler takes minutes and depends only on the pin.
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Building the compiler takes minutes and depends only on the pin. It is kept as an artifact,
+      # because the cache budget belongs to main. Any fork can upload one by this name, so only
+      # those from this repository's own BLOOD runs count.
+      - name: Reuse a built compiler
         id: toolchain
-        with:
-          path: ~/blood-toolchains
-          key: blood-toolchain-v1-${{ runner.arch }}-${{ hashFiles('.config/blood-toolchain.json') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          commit=$(jq -r .commit .config/blood-toolchain.json)
+          name="blood-${commit:0:10}-${{ matrix.cpu }}"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=100" --jq '
+            [.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "BLOOD"
+              and .workflow_run.head_repository_id == .workflow_run.repository_id)][0].workflow_run.id // empty')
+          if [ -n "$run" ]; then
+            gh run download "$run" --name "$name" --dir "$RUNNER_TEMP/toolchain"
+            mkdir -p ~/blood-toolchains
+            tar -xf "$RUNNER_TEMP/toolchain/toolchain.tar" -C ~/blood-toolchains
+            echo "reused=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Build Blood
         run: |
           sudo apt-get update
@@ -65,12 +86,14 @@ jobs:
           sudo apt-get install -y --no-install-recommends clang-20 lld-20
           echo "BLOOD_CC=clang-20" >> "$GITHUB_ENV"
           echo "BLOOD=$(bun tools/main.ts install-blood ~/blood-toolchains)/blood" >> "$GITHUB_ENV"
-      # Saved at once, so that a failing engine does not cost the next run a compiler build.
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: steps.toolchain.outputs.cache-hit != 'true'
+          tar -cf "$RUNNER_TEMP/toolchain.tar" -C ~/blood-toolchains .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.toolchain.outputs.reused != 'true'
         with:
-          path: ~/blood-toolchains
-          key: ${{ steps.toolchain.outputs.cache-primary-key }}
+          name: ${{ steps.toolchain.outputs.name }}
+          path: ${{ runner.temp }}/toolchain.tar
+          retention-days: 30
+          overwrite: true
       # The engine's sources come from the compiler's commit, so a new commit needs a new lock.
       - name: Fetch the engine's packages
         working-directory: blood/ghostty
@@ -94,14 +117,6 @@ jobs:
           echo "$digest  $RUNNER_TEMP/ghostty.tar.gz" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/ghostty.tar.gz" -C "$RUNNER_TEMP" "ghostty-$revision/include"
           echo "GHOSTTY_INCLUDE=$RUNNER_TEMP/ghostty-$revision/include" >> "$GITHUB_ENV"
-      # Blood keeps compiled units and proven tests by content, so an unchanged engine is free.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            blood/ghostty/.blood
-            blood/ghostty/.work
-          key: blood-store-v1-${{ runner.arch }}-${{ hashFiles('.config/blood-toolchain.json') }}-${{ hashFiles('blood/ghostty/**') }}
-          restore-keys: blood-store-v1-${{ runner.arch }}-${{ hashFiles('.config/blood-toolchain.json') }}-
       - name: Build the engine
         run: |
           sh blood/ghostty/build.sh static "$RUNNER_TEMP/engine"
