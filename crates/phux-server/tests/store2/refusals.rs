@@ -153,6 +153,29 @@ fn one_server_at_a_time() {
     Store::open(&path, now).unwrap();
 }
 
+/// A program that is just being started has a copy of every open file until
+/// it runs. The lock must not last as long as that.
+#[test]
+fn a_child_that_is_starting_does_not_keep_the_lock() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let server = Server::new();
+    let path = server.path();
+    let (_dir, _, now) = server.stop();
+    let done = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                while !done.load(Ordering::Relaxed) {
+                    std::process::Command::new("true").status().unwrap();
+                }
+            });
+        }
+        let opened = (0..150).try_for_each(|_| Store::open(&path, now).map(drop));
+        done.store(true, Ordering::Relaxed);
+        opened.unwrap();
+    });
+}
+
 #[test]
 fn a_foreign_write_ends_this_servers_writes() {
     let mut server = Server::new();
