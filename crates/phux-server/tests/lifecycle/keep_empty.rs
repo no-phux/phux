@@ -2,13 +2,13 @@
 //! `phux.session.keep_empty/v1` mark and a create's `keep_empty`/`empty`
 //! flags are translated into `SessionLifetime` commits (`true` persistent,
 //! a bare create ephemeral). A persistent session survives its last
-//! resource, an ephemeral one is deleted with it, a legacy group kill keeps
-//! its destructive meaning, and every path that empties or deletes a
+//! resource however it closes, an ephemeral one is deleted with it, only an
+//! explicit end deletes a persistent one, and every path that empties or deletes a
 //! session cleans up its layout keys. Each server keeps a pre-seeded,
 //! persistent `anchor` session, so these assertions are about the session,
 //! not the server's own exit.
 
-use phux_protocol::ids::{GroupId, ResourceId};
+use phux_protocol::ids::{GroupId, IdempotencyKey, ResourceId};
 use phux_protocol::wire::frame::{
     Command, CommandResult, DetachReason, FrameKind, SESSION_KEEP_EMPTY_KEY, Scope, SpawnResult,
     encode_session_keep_empty,
@@ -78,17 +78,66 @@ async fn released_then_detached(
     (released, reason)
 }
 
-/// A group kill of a keep-empty session broadcasts the released mark, then
-/// detaches its attached client with `SESSION_KILLED`.
+/// The panes of a persistent session named by one `KILL_RESOURCES`, keyed or
+/// not, all close and the session stays: listed, empty, still persistent,
+/// and with its attached client. An ephemeral one still ends with its last
+/// pane.
 #[test]
-fn group_kill_detaches_clients_attached_to_a_keep_empty_session() {
+fn killing_every_pane_ends_only_an_ephemeral_session() {
+    phux_server_testkit::run_local(async {
+        let (server, mut conn) = start().await;
+        for (n, name, keyed, keep) in [
+            (1, "keyed", true, true),
+            (2, "unkeyed", false, true),
+            (3, "brief", true, false),
+        ] {
+            let first = create_seeded(&mut conn, n * 100, name, keep).await;
+            let mut client = attached_watcher(&server, name).await;
+            let SpawnResult::Ok(second) = spawn_resource(&mut client, 7, sh("read _")).await else {
+                panic!("{name}: no second pane");
+            };
+            let kill = Command::KillResources {
+                ids: vec![first, second],
+                operation_id: keyed
+                    .then(|| IdempotencyKey::new([u8::try_from(n).unwrap(); 16]))
+                    .flatten(),
+            };
+            let result = command(&mut conn, n * 100 + 50, kill).await;
+            assert_eq!(keyed, matches!(result, CommandResult::OkWith(_)));
+            assert!(!matches!(result, CommandResult::Error { .. }), "{result:?}");
+
+            let after = state(&mut conn, n * 100 + 51).await;
+            if keep {
+                let kept = session(&after, name).unwrap_or_else(|| panic!("{name} was deleted"));
+                assert!(kept.keep_empty && kept.is_empty(), "{name}: {kept:?}");
+                let seen = state(&mut client, 60).await;
+                assert!(session(&seen, name).is_some(), "{name}: still attached");
+            } else {
+                assert!(session(&after, name).is_none(), "{name} stayed");
+                let detached = released_then_detached(&mut client, name).await;
+                assert_eq!(detached.1, Some(DetachReason::SessionKilled));
+            }
+        }
+        drop(conn);
+        server.stop().await;
+    });
+}
+
+/// `HOLD_CLOSE` that ends the session, with no grace, broadcasts the released
+/// mark, then detaches its attached client with `SESSION_KILLED`.
+#[test]
+fn an_explicit_end_detaches_clients_attached_to_a_keep_empty_session() {
     phux_server_testkit::run_local(async {
         let (server, mut conn) = start().await;
         let pane = create_seeded(&mut conn, 1, "kept", true).await;
         let mut client = attached_watcher(&server, "kept").await;
 
-        let kill_all = phux_server_testkit::kill_all(vec![pane]);
-        command_ok(&mut conn, 2, kill_all).await;
+        let end = Command::HoldClose {
+            ids: vec![pane],
+            grace_ms: 0,
+            end_session: true,
+        };
+        command_ok(&mut conn, 2, end).await;
         assert_eq!(
             released_then_detached(&mut client, "kept").await,
             (true, Some(DetachReason::SessionKilled))

@@ -289,6 +289,7 @@ pub(super) fn needs_for(
     match subject {
         Subject::NamedTerminal => named_terminal(request).map(|id| terminal_needs(s, verbs, id)),
         Subject::EveryNamedTerminal => Some(every_named(s, verbs, request)),
+        Subject::SessionsOfNamedTerminals => Some(sessions_of_named(s, verbs, request)),
         Subject::AttachedTerminals => Some(attached_terminals(s, client, verbs)),
         Subject::MovedAndOwnerTerminals => moved_and_owner(s, verbs, request),
         Subject::ResolvedGroup | Subject::SelectedLocalGroup | Subject::NamedSession => {
@@ -354,6 +355,7 @@ const fn subject_kind(subject: Subject) -> &'static str {
         }
         Subject::KeyedSession
         | Subject::MoveSessions
+        | Subject::SessionsOfNamedTerminals
         | Subject::UndoneOperation
         | Subject::ArrangementOwner
         | Subject::ResolvedGroup

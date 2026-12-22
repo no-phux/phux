@@ -74,12 +74,18 @@ never fall back to lookup followed by create.
 | Request | Target | Reply |
 | --- | --- | --- |
 | `KILL_RESOURCE` | live handle and bound descendants | close committed by the serving host |
-| `KILL_RESOURCES` | host-local groups; naming every member can delete a persistent session | keyed replies per id |
-| `CLOSE_TAB_RESOURCES` | host-local groups; keeps keep-empty sessions; needs its feature bit | forwards satellite groups without waiting |
+| `KILL_RESOURCES` | host-local groups; keeps an emptied persistent session | keyed replies per id |
+| `CLOSE_TAB_RESOURCES` | host-local groups; keeps an emptied persistent session; needs its feature bit | forwards satellite groups without waiting |
 | `RESOURCE_TERMINATE` | handle, instance and activation | `Accepted` confirms admission; lifecycle events report the effect |
 
 `KILL_RESOURCE_IF` checks allocation instance for delayed cleanup.
-`SESSION_KILL` ends the session and overrides locks. Every close is planned
+Closing panes never deletes a persistent session, even when it closes the last
+one; an Ephemeral session still ends with its last member. Ending a session
+is a request of its own and needs `TERMINATE` on that session:
+`SESSION_KILL`, which overrides locks, `SESSION_DELETE`, or `HOLD_CLOSE` with
+`end_session`. Making an empty session Ephemeral deletes it too. An older
+server or satellite still deletes a persistent session when one
+`KILL_RESOURCES` names all its members. Every close is planned
 first; admission and teardown use the same plan, and children close before
 parents. A lost reply leaves the outcome unknown: reconcile from the serving
 host's state and receipts ([retries](./protocol.md)).

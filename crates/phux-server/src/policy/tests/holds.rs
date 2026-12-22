@@ -49,6 +49,35 @@ fn held_terminate_holds_only_terminating_commands() {
     );
 }
 
+/// Closing panes is a `SIGNAL` action and ends no persistent session. A
+/// `HOLD_CLOSE` that ends the session is held where `SESSION_KILL` is, and
+/// refused without `TERMINATE`.
+#[test]
+fn ending_a_session_through_hold_close_is_held_like_a_session_kill() {
+    use super::Admission::{Hold, Run};
+    let mut world = world();
+    let close = |end_session| Command::HoldClose {
+        ids: vec![world.alpha.clone()],
+        grace_ms: 1_000,
+        end_session,
+    };
+    let (panes, end) = (close(false), close(true));
+    let kill = Command::KillResources {
+        ids: vec![world.alpha.clone()],
+        operation_id: None,
+    };
+    let key = world.org.session;
+    let guarded = format!("signal,?terminate@session:{key}");
+    assert_eq!(admission(&mut world, &[&guarded], &end), Ok(Hold));
+    assert_eq!(admission(&mut world, &[&guarded], &panes), Ok(Run));
+    assert_eq!(admission(&mut world, &[&guarded], &kill), Ok(Run));
+    let signal = format!("signal@session:{key}");
+    assert!(admission(&mut world, &[&signal], &end).is_err());
+    assert_eq!(admission(&mut world, &[&signal], &panes), Ok(Run));
+    let free = format!("terminate@session:{key}");
+    assert_eq!(admission(&mut world, &[&free], &end), Ok(Run));
+}
+
 /// `?input@CLASS` holds document input to that class and nothing else.
 #[test]
 fn held_document_input_holds_send_document_input() {

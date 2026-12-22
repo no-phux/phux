@@ -138,6 +138,25 @@ fn terminal_subject(s: &ServerState, wire: &WireResourceId) -> Point {
     Point::Terminal(TerminalPoint::of(s, wire))
 }
 
+/// `HOLD_CLOSE { end_session: true }`: the session of every named Terminal,
+/// all-or-nothing. An id in no local session is judged as a Terminal, so a
+/// broad grant still learns that it is gone.
+fn sessions_of_named(s: &ServerState, verbs: Verbs, request: Request<'_>) -> Vec<Need> {
+    let Request::Command(command) = request else {
+        return Vec::new();
+    };
+    super::batch_terminals(command)
+        .iter()
+        .map(|id| {
+            let terminal = TerminalPoint::of(s, id);
+            let point = terminal
+                .local_group()
+                .map_or(Point::Terminal(terminal), Point::Group);
+            Need::new(verbs, point)
+        })
+        .collect()
+}
+
 /// `APPEND_RESOURCE_OUTPUT` is admitted through the parent only; a
 /// parentless local resource is its own subject; a satellite child fails
 /// closed.

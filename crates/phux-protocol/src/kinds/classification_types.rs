@@ -193,6 +193,10 @@ pub enum Subject {
     NamedTerminal,
     /// Every Terminal the command names, all-or-nothing.
     EveryNamedTerminal,
+    /// The session of every Terminal the command names, all-or-nothing: a
+    /// grant on the Terminals alone does not suffice. An id in no local
+    /// session is matched as a Terminal.
+    SessionsOfNamedTerminals,
     /// Every Terminal the connection is attached to; zero targets is a no-op.
     AttachedTerminals,
     /// Both the moved Terminal and the destination-owner Terminal.

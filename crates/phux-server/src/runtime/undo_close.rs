@@ -54,7 +54,11 @@ pub(crate) fn handle_hold(
     end_session: bool,
 ) -> CommandResult {
     if grace_ms == 0 {
-        return close_now(state, ids, end_session);
+        return if end_session {
+            super::commands::kill::kill_session_panes(state, ids, None)
+        } else {
+            super::commands::kill::handle_close_tab_resources(state, ids)
+        };
     }
     let seq = match state.with_mut(|s| hold(s, ids, end_session)) {
         Ok(Some(seq)) => seq,
@@ -78,14 +82,6 @@ pub(crate) fn handle_reopen(state: &SharedState, ids: &[WireResourceId]) -> Comm
     }
 }
 
-fn close_now(state: &SharedState, ids: &[WireResourceId], end_session: bool) -> CommandResult {
-    if end_session {
-        super::commands::kill::kill_session_panes(state, ids)
-    } else {
-        super::commands::kill::handle_close_tab_resources(state, ids)
-    }
-}
-
 /// Close a held close whose grace ran out, unless it was reopened.
 fn expire(state: &SharedState, seq: u64) {
     let Some(held) = state.with_mut(|s| {
@@ -95,7 +91,11 @@ fn expire(state: &SharedState, seq: u64) {
     }) else {
         return;
     };
-    let _ = close_now(state, &held.wire, held.end_session);
+    let _ = if held.end_session {
+        super::commands::kill::kill_session_panes(state, &held.wire, Some(held.session))
+    } else {
+        super::commands::kill::handle_close_tab_resources(state, &held.wire)
+    };
 }
 
 /// The new close's sequence number; `None` when every terminal it names is

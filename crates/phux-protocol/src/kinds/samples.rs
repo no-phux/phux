@@ -328,7 +328,8 @@ fn dangerous_methods_are_exactly_the_adr_0128_list() {
 }
 
 /// R07: the v2 verbs gate only the organization commands and the
-/// delegation commands that came with them. Every legacy command
+/// delegation commands that came with them, plus a `HOLD_CLOSE` that ends a
+/// session, which is a `SESSION_KILL` after a wait. Every other legacy command
 /// and frame keeps exactly the verbs it needed before, so no stored grant
 /// loses an operation, and every organization method is gated on
 /// `features_ext.ORGANIZATION`.
@@ -343,6 +344,8 @@ fn only_organization_commands_need_the_v2_verbs() {
         ) {
             assert_eq!(rule.verb_set(), Verbs::of(&[Verb::Terminate]));
             assert!(rule.subject.requires_owner_uds(), "{command:?}");
+        } else if let Command::HoldClose { end_session, .. } = command {
+            assert_eq!(needs_v2, end_session);
         } else if command.is_organization() {
             let method = command_method(encoded_command_tag(&command)).unwrap();
             let ext = |feature| Some(FeatureGate::ext(feature));

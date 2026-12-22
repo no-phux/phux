@@ -229,7 +229,7 @@ impl ServerState {
     }
 
     /// Sessions whose every Terminal member is in `targets` (and that have
-    /// one): what a legacy group kill deletes once it has emptied them.
+    /// one): what an explicit session end deletes once it has emptied them.
     #[must_use]
     pub(crate) fn sessions_covered_by(&self, targets: &[ResourceId]) -> Vec<SessionId> {
         self.sessions
