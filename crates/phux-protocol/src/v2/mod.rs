@@ -76,8 +76,8 @@ mod value;
 mod view;
 
 pub use ask::{
-    AnswerBy, Ask, AskForm, AskItem, AskOption, Reply, TELL, TOLD, Tell, TellResult, Verdict,
-    WebLink, WhenBusy,
+    AnswerBy, Ask, AskForm, AskItem, AskOption, NotAWebLink, Reply, TELL, TOLD, Tell, TellResult,
+    Verdict, WebLink, WhenBusy,
 };
 pub use client::{Act, FromClient, Hello, Hold, Target};
 pub use creator::{FromCreator, ToCreator};
