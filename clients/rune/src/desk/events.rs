@@ -4,7 +4,7 @@ use phux_client_runtime::Client;
 
 use phux_client_runtime::control::{Event, Observation};
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::DetachReason;
+use phux_protocol::wire::frame::{DetachReason, ErrorCode};
 use rune::Tx;
 
 use super::{Desk, NoticeKind};
@@ -337,6 +337,14 @@ impl Desk {
             }
             Event::ConnectionOpened { .. } => {
                 self.link.ended = None;
+                true
+            }
+            Event::ServerError {
+                code: ErrorCode::Unavailable,
+                message,
+                request_id: None,
+            } => {
+                self.close_kept(&message);
                 true
             }
             Event::OrganizationUnavailable { .. } => {

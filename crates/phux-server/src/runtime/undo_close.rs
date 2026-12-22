@@ -29,6 +29,9 @@ pub(crate) const MAX_GRACE: Duration = Duration::from_secs(600);
 
 /// How long a close the store refused waits before it is tried again.
 const RETRY: Duration = Duration::from_secs(5);
+/// How often: about three minutes. Past that someone may well be working in
+/// the session again, so it stays.
+const RETRIES: u32 = 36;
 
 /// One close waiting out its grace.
 #[derive(Debug, Clone)]
@@ -111,7 +114,13 @@ pub(crate) fn handle_hold(
     let (state, root_token) = (state.clone(), root_token.clone());
     tokio::task::spawn_local(async move {
         tokio::time::sleep(grace).await;
-        while expire(&state, seq, &root_token).is_err() {
+        let mut left = RETRIES;
+        while let Err(StoreRefused(reason)) = expire(&state, seq, &root_token) {
+            if left == 0 {
+                give_up(&state, seq, &reason);
+                return;
+            }
+            left -= 1;
             tokio::time::sleep(RETRY).await;
         }
     });
@@ -127,9 +136,9 @@ pub(crate) fn handle_reopen(state: &SharedState, ids: &[WireResourceId]) -> Comm
 }
 
 /// The store refused the write a close needs; it still waits, and can still be
-/// undone.
+/// undone. Holds what the store said.
 #[derive(Debug)]
-struct StoreRefused;
+struct StoreRefused(String);
 
 /// Close a held close whose grace ran out, unless it was reopened.
 fn expire(
@@ -155,16 +164,50 @@ fn expire(
     } else {
         close_panes(state, &held).map_err(|reason| (reason, false))
     };
-    if let Err((reason, true)) = &ended {
-        warn!(%reason, "a closed session could not be ended yet; trying again");
-        return Err(StoreRefused);
+    match ended {
+        Ok(()) => {
+            state.with_mut(|s| s.held_closes_mut().closes.retain(|c| c.seq != seq));
+            Ok(())
+        }
+        Err((reason, true)) => Err(StoreRefused(reason)),
+        Err((reason, false)) => {
+            give_up(state, seq, &reason);
+            Ok(())
+        }
     }
-    state.with_mut(|s| s.held_closes_mut().closes.retain(|c| c.seq != seq));
-    if let Err((reason, _)) = ended {
-        // The caller was told `OK` long ago: this is all that says it.
-        warn!(%reason, end_session = held.end_session, "a close was refused when its undo time ran out");
-    }
-    Ok(())
+}
+
+/// Drop a close that can't be carried out and leave what it named open. The
+/// caller was told `OK` long ago, so say it here: to the log, and to whoever
+/// closed it or is in the session.
+fn give_up(state: &SharedState, seq: u64, reason: &str) {
+    let Some((name, told)) = state.with_mut(|s| {
+        let held = s.held_closes_mut();
+        let at = held.closes.iter().position(|c| c.seq == seq)?;
+        let close = held.closes.remove(at);
+        if close.end_session {
+            held.session_stays(close.session);
+        }
+        let name = s.org().session(&close.session)?.name.clone();
+        let session = s.registry().session_id(&close.session);
+        let told: Vec<_> = (s.attached().values())
+            .filter(|client| client.id == close.by.client || Some(client.session) == session)
+            .map(|client| client.tx.clone())
+            .collect();
+        Some((name, told))
+    }) else {
+        return;
+    };
+    warn!(session = %name, %reason, "a close could not be carried out; what it named stays open");
+    let message = format!(
+        "session {} is still open: a close in it could not be carried out ({reason})",
+        phux_protocol::text::quoted(&name)
+    );
+    tokio::task::spawn_local(async move {
+        for mailbox in told {
+            super::send_error(&mailbox, ErrorCode::Unavailable, &message).await;
+        }
+    });
 }
 
 /// Whether ending `held`'s session ends no running terminal its close did not
