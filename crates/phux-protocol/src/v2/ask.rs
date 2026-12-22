@@ -262,8 +262,10 @@ pub enum WhenBusy {
     Refuse,
 }
 
-/// What became of a message. Queued is not delivered, and delivered is not
-/// understood.
+/// What became of a message.
+///
+/// Queued is not delivered, and delivered is not understood. One that was refused, or that nobody can say about, is a
+/// failed call like any other, and is never sent again by another way.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TellResult {
@@ -273,11 +275,4 @@ pub enum TellResult {
     Queued,
     /// phux typed it at the prompt of an agent that has no other way in.
     Typed,
-    /// It was not taken.
-    Refused {
-        /// Why.
-        why: String,
-    },
-    /// Nobody can say. It is never sent again by another way.
-    Unknown,
 }

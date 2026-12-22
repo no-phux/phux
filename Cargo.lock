@@ -4332,6 +4332,7 @@ dependencies = [
  "bytes",
  "phux-core",
  "phux-protocol",
+ "phux-resource",
  "schemars 1.2.3",
  "serde",
  "serde_json",
