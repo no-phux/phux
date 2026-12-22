@@ -287,7 +287,13 @@ impl ControlPlane {
             } => {
                 self.refresh_seeded_arrangements(filter, arrangements);
                 self.org_seeded();
-                if let Some(scope) = self.organization.take_replay_refresh() {
+                let refresh = self.organization.take_replay_refresh();
+                // A gap during one session's read asked for everything, which
+                // that read stood in the way of; until it is read, every event
+                // is refused.
+                if !self.organization.is_live() {
+                    self.queue_org_seed(OrgFilter::All);
+                } else if let Some(scope) = refresh {
                     self.queue_org_seed(scope);
                 }
             }
