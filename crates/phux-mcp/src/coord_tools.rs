@@ -95,13 +95,8 @@ impl Who {
         self.settle(Ok(Caller::new(explicit, self.own_pane)))
     }
 
-    /// The owner of the inbox a call reads or changes.
-    fn reader(&mut self, explicit: Option<&str>) -> Result<String, ToolError> {
-        self.settle(Caller::new(explicit, self.own_pane).with_inbox())
-    }
-
-    /// The holder of a claim.
-    fn holder(&mut self, explicit: Option<&str>) -> Result<String, ToolError> {
+    /// The owner of an inbox a call reads or changes, or of a claim.
+    fn owner(&mut self, explicit: Option<&str>) -> Result<String, ToolError> {
         self.settle(Caller::new(explicit, self.own_pane).checked())
     }
 
@@ -369,7 +364,7 @@ fn mail_send(args: &Value, who: &mut Who) -> Result<Operation, ToolError> {
 fn mail_read(args: &Value, who: &mut Who) -> Result<Operation, ToolError> {
     let request = typed_args::<MailReadRequest>(args)?;
     Ok(Operation::Read(ReadMail {
-        reader: who.reader(
+        reader: who.owner(
             mail_me(
                 request.r#as.as_deref(),
                 request.conversation_record.as_deref(),
@@ -392,7 +387,7 @@ fn mail_ack(args: &Value, who: &mut Who) -> Result<Operation, ToolError> {
         ))
     })?;
     Ok(Operation::Ack(AckMail {
-        reader: who.reader(
+        reader: who.owner(
             mail_me(
                 request.r#as.as_deref(),
                 request.conversation_record.as_deref(),
@@ -409,7 +404,7 @@ fn claim_take(args: &Value, who: &mut Who) -> Result<Operation, ToolError> {
         return Err(ToolError::new("`paths` names at least one path"));
     }
     Ok(Operation::Take(TakeClaim {
-        holder: who.holder(request.r#as.as_deref())?,
+        holder: who.owner(request.r#as.as_deref())?,
         paths: request
             .paths
             .iter()
@@ -424,7 +419,7 @@ fn claim_take(args: &Value, who: &mut Who) -> Result<Operation, ToolError> {
 fn claim_renew(args: &Value, who: &mut Who) -> Result<Operation, ToolError> {
     let request = typed_args::<ClaimRenewRequest>(args)?;
     Ok(Operation::Renew(RenewClaim {
-        holder: who.holder(request.r#as.as_deref())?,
+        holder: who.owner(request.r#as.as_deref())?,
         fence: fence(request.fence),
         ttl_secs: request.ttl_secs.unwrap_or(DEFAULT_CLAIM_SECS),
     }))
@@ -433,7 +428,7 @@ fn claim_renew(args: &Value, who: &mut Who) -> Result<Operation, ToolError> {
 fn claim_release(args: &Value, who: &mut Who) -> Result<Operation, ToolError> {
     let request = typed_args::<ClaimReleaseRequest>(args)?;
     Ok(Operation::Release(ReleaseClaim {
-        holder: who.holder(request.r#as.as_deref())?,
+        holder: who.owner(request.r#as.as_deref())?,
         fence: fence(request.fence),
     }))
 }

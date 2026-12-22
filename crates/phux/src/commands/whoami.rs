@@ -64,7 +64,7 @@ fn print_record(json: bool, fetched: &Fetched, own: &OwnPane) {
 fn with_pane(mut record: serde_json::Value, own: &OwnPane) -> serde_json::Value {
     let doubt = |disproved| {
         own.doubt()
-            .filter(|doubt| doubt.disproved == disproved)
+            .filter(|doubt| doubt.disproved() == disproved)
             .map(ToString::to_string)
     };
     record["pane"] = own.id().map(|id| format!("@{id}")).into();
@@ -76,7 +76,7 @@ fn with_pane(mut record: serde_json::Value, own: &OwnPane) -> serde_json::Value 
 fn pane_line(own: &OwnPane) -> String {
     match own {
         OwnPane::Confirmed(id) => format!("@{id}"),
-        OwnPane::Doubted(doubt) if doubt.disproved => format!("{NONE} ({doubt})"),
+        OwnPane::Doubted(doubt) if doubt.disproved() => format!("{NONE} ({doubt})"),
         OwnPane::Doubted(doubt) => format!("{} ({doubt})", doubt.claimed),
         OwnPane::None => NONE.to_owned(),
     }
@@ -130,7 +130,7 @@ pub(crate) fn run(
 mod tests {
     use phux_protocol::wire::frame::{ServingUser, WhoamiRecord};
 
-    use phux_client::own_pane::{Doubt, OwnPane};
+    use phux_client::own_pane::{Certainty, Doubt, OwnPane};
 
     use super::{pane_line, prose_lines, with_pane};
 
@@ -203,14 +203,14 @@ mod tests {
         let doc = with_pane(raw(), &OwnPane::Confirmed(5));
         assert_eq!(doc["pane"], "@5");
         assert!(doc["pane_problem"].is_null(), "{doc}");
-        for (disproved, says, silent, shown) in [
-            (true, "pane_problem", "pane_doubt", "none"),
-            (false, "pane_doubt", "pane_problem", "@5"),
+        for (certainty, says, silent, shown) in [
+            (Certainty::Disproved, "pane_problem", "pane_doubt", "none"),
+            (Certainty::Hidden, "pane_doubt", "pane_problem", "@5"),
         ] {
             let own = OwnPane::Doubted(Doubt {
                 claimed: "@5".to_owned(),
                 id: Some(5),
-                disproved,
+                certainty,
                 reason: "it left".to_owned(),
                 hook: false,
             });

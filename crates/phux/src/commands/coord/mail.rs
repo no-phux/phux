@@ -27,7 +27,7 @@ pub(super) fn mail_address(action: &MailAction) -> Result<String, ExitCode> {
         MailAction::HookContext { event, .. } => {
             return super::delivery::hook_address(*event, caller);
         }
-        _ => caller.with_inbox(),
+        _ => caller.checked(),
     };
     crate::environment::caller_address(caller).map_err(|refusal| refusal.emit(json))
 }

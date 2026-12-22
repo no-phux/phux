@@ -88,24 +88,43 @@ fn walk_tree(root: i32, children: impl Fn(i32) -> Vec<i32>) -> Vec<i32> {
     tree
 }
 
+/// What [`ancestry`] read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ancestry {
+    /// The process, its ancestors nearest first, then its session leader.
+    pub pids: Vec<i32>,
+    /// The walk reached init, so a process not listed is no ancestor.
+    pub complete: bool,
+}
+
 /// `pid`, its ancestors nearest first, then its session leader.
 ///
 /// What tells which resource's process started it. The leader still tells it
 /// for a process whose parent exited. Ends at a query that fails.
 #[must_use]
-pub fn lineage(pid: i32) -> Vec<i32> {
+pub fn ancestry(pid: i32) -> Ancestry {
     const MAX_ANCESTORS: usize = 64;
     let mut pids: Vec<i32> = std::iter::successors(Some(pid).filter(|pid| *pid > 1), |pid| {
         super::start::parent(*pid).filter(|parent| *parent > 1)
     })
     .take(MAX_ANCESTORS)
     .collect();
+    let complete = pids
+        .last()
+        .and_then(|oldest| super::start::parent(*oldest))
+        .is_some_and(|parent| parent <= 1);
     if pid > 0
         && let Ok(leader) = nix::unistd::getsid(Some(nix::unistd::Pid::from_raw(pid)))
     {
         pids.push(leader.as_raw());
     }
-    pids
+    Ancestry { pids, complete }
+}
+
+/// The pids of [`ancestry`].
+#[must_use]
+pub fn lineage(pid: i32) -> Vec<i32> {
+    ancestry(pid).pids
 }
 
 #[cfg(target_os = "linux")]
@@ -157,7 +176,8 @@ const fn child_pids(_pid: i32) -> Vec<i32> {
 #[cfg(test)]
 mod tests {
     use super::{
-        MAX_TREE, group_members, in_group, lineage, outside_group, process_tree, walk_tree,
+        MAX_TREE, ancestry, group_members, in_group, lineage, outside_group, process_tree,
+        walk_tree,
     };
 
     #[test]
@@ -189,6 +209,8 @@ mod tests {
         let session = nix::unistd::getsid(None).unwrap().as_raw();
         assert_eq!(pids.last(), Some(&session));
         assert!(lineage(0).is_empty() && lineage(-1).is_empty());
+        let me = nix::unistd::getpid().as_raw();
+        assert!(ancestry(me).complete && !ancestry(0).complete);
     }
 
     /// shell 1 → leader 2 (group 2) → helper 3 (group 2) and detached 4 (group 4).

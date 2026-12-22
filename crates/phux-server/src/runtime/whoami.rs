@@ -16,6 +16,7 @@ use phux_protocol::wire::frame::{
 };
 use phux_protocol::wire::ssh_origin::SshOrigin;
 
+use super::peer_pane::{PeerPane, pane_of_process};
 use crate::auth::AuthenticatedCredential;
 use crate::policy::Authority;
 use crate::state::{ClientId, ServerState};
@@ -53,20 +54,43 @@ pub(super) fn record_for(s: &ServerState, client_id: ClientId) -> Option<Vec<u8>
         record,
         grant,
         on_behalf_of,
+        peer_pane: peer_pane(s, client_id, peer),
     })
     .ok()
 }
 
-/// The record plus two additive schema-1 fields: `grant`, what this
+/// The pane the asking process runs in, null in none. `None` when that is
+/// not known, and for a bridged ssh client, whose process is not here.
+fn peer_pane(
+    s: &ServerState,
+    client_id: ClientId,
+    peer: &PeerIdentity,
+) -> Option<serde_json::Value> {
+    if s.clients().ssh_origin(client_id).is_some() {
+        return None;
+    }
+    let pid = i32::try_from(peer.pid?).ok().filter(|pid| *pid > 0)?;
+    match pane_of_process(s, pid) {
+        PeerPane::In(pane) => Some(pane.to_string().into()),
+        PeerPane::Outside => Some(serde_json::Value::Null),
+        PeerPane::Unknown => None,
+    }
+}
+
+/// The record plus three additive schema-1 fields: `grant`, what this
 /// connection may do in the registry grammar (`docs/remote.md#who-can-do-what`),
 /// and `on_behalf_of`, who delegated a delegated key (`owner` or the
-/// minting credential id), `null` otherwise.
+/// minting credential id), `null` otherwise. `peer_pane` is the pane a local
+/// process asks from, `null` in none, absent when unknown: the server sees
+/// that process where the process, in a sandbox, cannot see the pane's.
 #[derive(serde::Serialize)]
 struct RecordWithGrant {
     #[serde(flatten)]
     record: WhoamiRecord,
     grant: Vec<GrantEntry>,
     on_behalf_of: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    peer_pane: Option<serde_json::Value>,
 }
 
 /// One grant: its verbs (lowercase, in bit order), its selector, and the

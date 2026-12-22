@@ -1,6 +1,6 @@
 //! Who a process speaks as, and what it may do while that is in doubt.
 
-use super::{Doubt, OwnPane};
+use super::{Certainty, Doubt, OwnPane};
 use crate::contract::{Refusal, codes};
 
 /// Who this process speaks as in mail, claims and decisions.
@@ -34,7 +34,7 @@ impl Caller {
             doubt = own.doubt().cloned();
             match own {
                 OwnPane::Confirmed(id) => Some(id),
-                OwnPane::Doubted(doubt) if !doubt.disproved => doubt.id,
+                OwnPane::Doubted(doubt) if !doubt.disproved() => doubt.id,
                 OwnPane::None | OwnPane::Doubted(_) => None,
             }
         });
@@ -49,44 +49,32 @@ impl Caller {
             .map(|doubt| format!("{doubt}; speaking as {}", self.address))
     }
 
-    /// The caller of something that lasts under its name, such as a claim.
+    /// The caller of something that takes, changes or lasts under its name:
+    /// its mail, a claim.
     ///
     /// # Errors
     ///
-    /// The refusal, to retry, when its pane could not be checked.
+    /// The refusal when its pane could not be checked, to retry, and when it
+    /// was shown not to be in it: the person's inbox is not a detached
+    /// agent's, and a claim in the person's name misleads the others.
     pub fn checked(self) -> Result<Self, Refused> {
-        match &self.doubt {
-            Some(doubt) if !doubt.disproved => Err(Refused {
-                refusal: Refusal::new(
-                    codes::CALLER_UNKNOWN,
-                    format!("{doubt}; nothing was changed"),
-                    "retry, or say who you are: `--as ADDRESS` (MCP: `as`), or set \
-                     PHUX_AGENT_ADDRESS",
-                ),
-                exit: 4,
-            }),
-            _ => Ok(self),
-        }
-    }
-
-    /// The owner of the inbox a call reads or changes.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::checked`], and when the caller was shown not to be in its
-    /// pane: the person's inbox is not a detached agent's.
-    pub fn with_inbox(self) -> Result<Self, Refused> {
-        let caller = self.checked()?;
-        let Some(doubt) = &caller.doubt else {
-            return Ok(caller);
+        let (code, exit, remedy) = match self.doubt.as_ref().map(|doubt| doubt.certainty) {
+            None | Some(Certainty::Hidden) => return Ok(self),
+            Some(Certainty::Unknown) => (codes::CALLER_UNKNOWN, 4, "retry, or say who you are"),
+            Some(Certainty::Disproved) => (codes::USAGE_ERROR, 2, "say who you are"),
         };
+        let doubt = self.doubt.map_or_default(|doubt| doubt.to_string());
         Err(Refused {
             refusal: Refusal::new(
-                codes::USAGE_ERROR,
-                format!("{doubt}; no mail was read or changed"),
-                "say whose mail it is: `--as ADDRESS` (MCP: `as`), or set PHUX_AGENT_ADDRESS",
+                code,
+                format!("{doubt}; nothing was read or changed"),
+                format!(
+                    "{remedy}: `--as ADDRESS` (MCP: `as`), or set {}. A background job of the \
+                     agent in that pane passes `--as \"@$PHUX_TERMINAL_ID\"`",
+                    phux_work::ADDRESS_ENV
+                ),
             ),
-            exit: 2,
+            exit,
         })
     }
 }

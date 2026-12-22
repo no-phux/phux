@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, Once, PoisonError};
 
-use phux_client::own_pane::{Caller, OwnPane, Refused};
+use phux_client::own_pane::{Caller, Certainty, OwnPane, Refused};
 
 use crate::commands::json_err::{Refusal, codes};
 use crate::exit_codes::{EXIT_UNREACHABLE, EXIT_USAGE};
@@ -30,7 +30,7 @@ pub(crate) fn own_terminal_id_on(socket: &Path) -> Option<u32> {
         (Some(doubt), None) => warn_once(format_args!(
             "{doubt}; acting as if outside a pane. Name the pane to use it anyway"
         )),
-        (Some(doubt), Some(id)) if !doubt.disproved => {
+        (Some(doubt), Some(id)) if !doubt.disproved() => {
             warn_once(format_args!("{doubt}; acting on @{id}"));
         }
         _ => {}
@@ -72,7 +72,7 @@ pub(crate) fn default_target_on(socket: &Path) -> Result<Option<u32>, Refusal> {
 pub(crate) fn surely_own_pane_on(socket: &Path) -> Result<u32, Refusal> {
     let own = own_pane_on(socket);
     let doubt = own.doubt();
-    if let Some(doubt) = doubt.filter(|doubt| !doubt.disproved) {
+    if let Some(doubt) = doubt.filter(|doubt| doubt.certainty == Certainty::Unknown) {
         return Err(Refusal::new(
             codes::CALLER_UNKNOWN,
             doubt.to_string(),
@@ -100,8 +100,7 @@ pub(crate) fn caller(explicit: Option<&str>) -> Caller {
     })
 }
 
-/// The address of [`caller`], or of what [`Caller::checked`] or
-/// [`Caller::with_inbox`] leaves of it.
+/// The address of [`caller`], or of what [`Caller::checked`] leaves of it.
 pub(crate) fn caller_address(caller: Result<Caller, Refused>) -> Result<String, Refusal> {
     let caller = caller.map_err(|refused| {
         let Refused { refusal, exit } = refused;

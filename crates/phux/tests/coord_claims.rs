@@ -309,7 +309,7 @@ fn actual_cli_keeps_native_identity_and_fences_the_whole_lease() {
 }
 
 #[test]
-fn unsafe_release_forms_and_malformed_native_context_take_nothing() {
+fn unsafe_release_forms_and_malformed_native_context_fail_closed() {
     let cli = CliStore::new();
     let first = cli.json("@749", &["claim", "take", "/workspace/a", "--json"], 0);
     for args in [
@@ -319,17 +319,16 @@ fn unsafe_release_forms_and_malformed_native_context_take_nothing() {
     ] {
         assert!(!cli.run("@749", &args).status.success(), "{args:?}");
     }
-    // A pane id that is none names no holder: the claim is the person's.
+    // A pane id that is none names no holder.
     let mut malformed = command(cli.root.path(), "");
     malformed.env("PHUX_TERMINAL_ID", "not-a-pane").args([
         "claim",
         "take",
-        "/workspace/a",
+        "/workspace/elsewhere",
         "--json",
     ]);
-    let refused = json_document(&malformed.output().unwrap(), 1);
-    assert_eq!(refused["holder"], "same-user", "{refused}");
-    assert_eq!(refused["claim"]["outcome"], "conflict");
+    let refused = json_document(&malformed.output().unwrap(), 2);
+    assert_eq!(refused["error"]["code"], "usage_error", "{refused}");
     assert_eq!(
         cli.json("@749", &["claim", "list", "--json"], 0)["claims"],
         first["claim"]["claims"]

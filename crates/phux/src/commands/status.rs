@@ -31,8 +31,8 @@ use phux_protocol::PROTOCOL_VERSION;
 use phux_protocol::caps::{ServerFeature, ServerFeatureSet};
 use phux_protocol::wire::info::{SessionInfo, SessionSnapshot};
 use phux_protocol::wire::{RemoteListenerSlot, RemoteListenerTransport, RemoteListenersReport};
-use time::format_uptime;
 pub(super) use time::format_utc;
+use time::{format_uptime, within_timeout};
 
 use phux_config::machine_policy::Feature;
 
@@ -111,11 +111,11 @@ pub(crate) fn run_status(json: bool, socket: Option<PathBuf>) -> ExitCode {
         Ok(rt) => rt,
         Err(code) => return code,
     };
-    match rt.block_on(collect(&socket_path)) {
+    match rt.block_on(within_timeout(collect(&socket_path))) {
         Ok(mut report) => {
             report.pane_problem = crate::environment::own_pane_on(&socket_path)
                 .doubt()
-                .filter(|doubt| doubt.disproved)
+                .filter(|doubt| doubt.disproved())
                 .map(ToString::to_string);
             if json {
                 print_json(&report)

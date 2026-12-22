@@ -140,6 +140,10 @@ phux claim renew 42 --ttl 3600           # use the fence returned by take
 phux claim release 42                    # exactly that acquisition, when done
 ```
 
+A job you leave in the background is not in your pane once its shell exits, so
+its mail and claims are refused or not signed as you. Give it
+`--as "@$PHUX_TERMINAL_ID"`, or set `PHUX_AGENT_ADDRESS` to that.
+
 You speak as your pane (`@N`), including headless children. Keep the returned
 fence: it identifies the whole acquired path set. Taking again never renews
 another acquisition, even from your own pane. Renew and release require that

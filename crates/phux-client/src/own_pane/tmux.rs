@@ -3,20 +3,28 @@
 //! A tmux server is a daemon, so nothing in it descends from the phux pane
 //! it is used in, but the client drawing it does.
 
-use super::check::Own;
+use phux_resource::proc_query::Ancestry;
+
+fn set(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|value| !value.is_empty())
+}
+
+/// Whether the environment names a tmux pane.
+pub(super) fn named() -> bool {
+    set("TMUX").is_some() && set("TMUX_PANE").is_some()
+}
 
 /// The tmux clients showing the tmux pane this process is in, or why that
 /// could not be learned. Empty outside tmux, and for a process that left it.
 ///
 /// The caller bounds the wait; dropping this kills the `tmux` it runs.
-pub(super) async fn clients(own: &Own) -> Result<Vec<i32>, String> {
-    let set = |name| std::env::var(name).ok().filter(|value| !value.is_empty());
+pub(super) async fn clients(own: &Ancestry) -> Result<Vec<i32>, String> {
     let (Some(tmux), Some(pane)) = (set("TMUX"), set("TMUX_PANE")) else {
         return Ok(Vec::new());
     };
     // A daemon keeps these variables as it does phux's, so ask only from
     // under the tmux server they name.
-    if server(&tmux).is_some_and(|pid| own.complete && !own.has(pid)) {
+    if server(&tmux).is_some_and(|pid| own.complete && !own.pids.contains(&pid)) {
         return Ok(Vec::new());
     }
     let listed = tokio::process::Command::new("tmux")
@@ -41,8 +49,11 @@ pub(super) fn server(tmux: &str) -> Option<i32> {
 
 /// The client pids after the pane pid in `listed`, when that pane pid is in
 /// `own`.
-pub(super) fn shown_by(listed: &str, own: &Own) -> Vec<i32> {
+pub(super) fn shown_by(listed: &str, own: &Ancestry) -> Vec<i32> {
     let mut pids = listed.lines().map(|line| line.trim().parse::<i32>().ok());
-    let in_pane = pids.next().flatten().is_some_and(|pid| own.has(pid));
+    let in_pane = pids
+        .next()
+        .flatten()
+        .is_some_and(|pid| own.pids.contains(&pid));
     pids.flatten().filter(|_| in_pane).collect()
 }

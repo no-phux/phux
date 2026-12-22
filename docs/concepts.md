@@ -136,23 +136,31 @@ lead its session. `phux whoami` shows the result.
 | Where the command runs | Its pane |
 | --- | --- |
 | The pane's shell, an agent there, its tools, hooks and MCP servers | confirmed |
-| A background job (`&`, `nohup`), even once its parent exits | confirmed while the pane's first process runs |
+| A background job (`&`, `nohup`) of the pane's own shell, even once its parent exits | confirmed while the pane's first process runs |
+| A background job of an agent's shell tool, once that tool's shell exits | not its pane |
 | `setsid` or `sudo` with its parent still running | confirmed |
 | tmux, while a tmux client in the pane shows it | confirmed |
 | A daemon (its own session, parent gone), a detached tmux, most other multiplexers | not its pane |
-| A Linux sandbox or container with its own process ids; a server that does not answer | unknown |
+| A Linux sandbox or container with its own process ids | what the server says |
+| Any of these while the server does not answer | unknown |
 
 phux says why when the pane is not confirmed.
 
-- **Not its pane:** it is not used. Messages and claims are signed `$USER`.
-  Reading, acknowledging or taking mail is refused, since `$USER` is a
-  person's inbox, and a command that needs a target asks for one.
+- **Not its pane:** it is not used. A message is signed `$USER`. Reading or
+  taking mail and claiming paths are refused, since those are a person's, and
+  a command that needs a target asks for one.
 - **Unknown:** nothing is done as anybody else. A message is sent as the pane,
   with a warning; claims and anything that reads or changes mail fail with
   `caller_unknown` (exit 4) and change nothing. Retry, or name yourself.
 
-To speak as a pane or a name anyway, pass `--as` or set `PHUX_AGENT_ADDRESS`
-(an agent in such a sandbox needs it); to act on a pane, name it (`@7`). In a
+Codex and Claude Code can run shell commands in a sandbox that hides the
+pane's processes. The server still sees the command, and confirms it. When it
+cannot (it is older than this check, or tmux is in between), the pane is
+trusted, and the doubt is printed and shown as `pane_doubt`.
+
+To speak as a pane or a name anyway, pass `--as` or set
+`PHUX_AGENT_ADDRESS`; to act on a pane, name it (`@7`). An agent's background
+job needs this: `--as "@$PHUX_TERMINAL_ID"`. In a
 [hook](./hooks.md), the variable is the pane the event is about: commands act
 on it by default, but do not speak as it.
 

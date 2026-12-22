@@ -492,7 +492,7 @@ pub(crate) fn session_start(socket: Option<PathBuf>) -> ExitCode {
                 .map_or_default(|name| format!(" in session {}", crate::output::quoted(name)));
             outln!("phux: this agent runs inside phux pane @{id}{session}. {guide}");
         }
-        OwnPane::Doubted(doubt) if doubt.disproved => {
+        OwnPane::Doubted(doubt) if doubt.disproved() => {
             outln!("phux is installed, but this agent is not inside a phux pane: {doubt}. {guide}");
         }
         OwnPane::Doubted(doubt) => outln!("phux is installed. {doubt}. {guide}"),

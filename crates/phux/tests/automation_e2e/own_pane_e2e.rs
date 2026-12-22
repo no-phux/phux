@@ -111,6 +111,9 @@ fn a_detached_process_takes_no_mail_and_targets_no_pane_by_default() {
         ("ack", format!("mail ack {id} --json")),
         ("release", format!("mail release {id} --json")),
         ("settle", format!("mail settle {id} --json")),
+        ("claim", "claim take /work/a --json".to_owned()),
+        ("renew", "claim renew 1 --json".to_owned()),
+        ("claim-release", "claim release 1 --json".to_owned()),
     ] {
         let refused = detached(name, &args);
         assert_eq!(refused.status, 2, "{name}: {refused:?}");
@@ -161,14 +164,24 @@ fn a_detached_process_takes_no_mail_and_targets_no_pane_by_default() {
         (&took["reader"], took["mail"].as_array().unwrap().len()),
         (&"@1".into(), 1)
     );
+    drop(server);
+}
+
+#[test]
+#[ignore = "spawns a real phux server; run via `just e2e`."]
+fn a_process_in_the_pane_is_the_pane_by_default() {
+    let (_server, pane) = server_and_pane("own-pane-inside");
     let who = pane.phux(&["whoami", "--json"]).json();
     assert_eq!(who["pane"], "@1", "{who}");
+    assert_eq!(
+        who["peer_pane"], "@1",
+        "the server sees it there too: {who}"
+    );
     assert!(who["pane_problem"].is_null(), "{who}");
     assert_eq!(
         pane.phux(&["resource", "show", "--json"]).json()["resource"],
         "@1"
     );
-    drop(server);
 }
 
 /// A server hook's `PHUX_TERMINAL_ID` is the pane its event is about, not
@@ -250,4 +263,36 @@ fn a_process_in_tmux_in_the_pane_speaks_as_the_pane_while_it_is_shown() {
     assert_eq!(from(&shown), "@1", "{shown:?}");
     assert_eq!(from(&left), USER, "a daemon left tmux too");
     assert_eq!(from(&hidden), USER, "no client shows it");
+}
+
+/// Codex and Claude Code may run a shell in a sandbox with process ids of
+/// its own. It cannot see the pane's process; the server sees it.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "spawns a real phux server; run via `just e2e`."]
+fn a_shell_with_its_own_process_ids_is_still_in_the_pane() {
+    const SANDBOX: &str = "unshare --user --map-current-user --pid --fork --mount-proc";
+    let (_server, pane) = server_and_pane("own-pane-sandbox");
+    let allowed = pane.run(&format!("{SANDBOX} true"));
+    if allowed.status != 0 {
+        // A runner may forbid user namespaces. The unit tests hold the rule.
+        println!("skipped: {}", allowed.err);
+        return;
+    }
+    let phux = phux();
+    // Started here, so the keeper outlives the sandboxes.
+    assert_eq!(pane.phux(&["claim", "list"]).status, 0);
+    let who = pane.run(&format!("{SANDBOX} {phux} whoami --json")).json();
+    assert_eq!(who["pane"], "@1", "{who}");
+    let taken = pane.run(&format!("{SANDBOX} {phux} claim take /work/a --json"));
+    assert_eq!(taken.json()["holder"], "@1");
+    assert_eq!(taken.err, "");
+    // A detached service's sandboxed shell is still not the pane's.
+    let started = pane.run(&format!(
+        "cd '{}'\npython3 daemonize.py ./record left {SANDBOX} {phux} claim take /work/b --json",
+        pane.dir().display()
+    ));
+    assert_eq!(started.status, 0, "{started:?}");
+    let left = pane.recorded("left");
+    assert_eq!(left.status, 2, "{left:?}");
 }

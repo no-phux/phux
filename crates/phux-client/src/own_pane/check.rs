@@ -6,10 +6,13 @@ use std::time::Duration;
 
 use phux_core::process::TerminalProcessState;
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, ErrorCode};
-use phux_resource::proc_query::{lineage, process_parent};
+use phux_protocol::wire::frame::{
+    Command, CommandResult, CommandValue, ErrorCode, Scope, WHOAMI_KEY,
+};
+use phux_resource::proc_query::{Ancestry, ancestry, lineage};
+use serde_json::Value;
 
-use super::{Doubt, OwnPane, tmux};
+use super::{Certainty, Doubt, OwnPane, tmux};
 use crate::attach::AttachError;
 use crate::attach::connection::Connection;
 
@@ -20,29 +23,6 @@ pub(super) const DEADLINE: Duration = Duration::from_secs(2);
 /// when it re-executes itself for an upgrade.
 const RETRY_PAUSE: Duration = Duration::from_millis(200);
 
-/// This process and its ancestors, then its session leader.
-#[derive(Debug)]
-pub(super) struct Own {
-    pub(super) pids: Vec<i32>,
-    /// The walk reached init, so an ancestor that is not listed is none.
-    pub(super) complete: bool,
-}
-
-impl Own {
-    fn read() -> Self {
-        let pids = i32::try_from(std::process::id()).map_or_default(lineage);
-        let oldest = pids.len().checked_sub(2).and_then(|at| pids.get(at));
-        let complete = oldest
-            .and_then(|pid| process_parent(*pid))
-            .is_some_and(|parent| parent <= 1);
-        Self { pids, complete }
-    }
-
-    pub(super) fn has(&self, pid: i32) -> bool {
-        self.pids.contains(&pid)
-    }
-}
-
 /// What the check found.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Found {
@@ -52,7 +32,15 @@ pub(super) enum Found {
     Not(String),
     /// It could not be told.
     Unknown(String),
+    /// It cannot be told from here.
+    Hidden,
 }
+
+/// The ancestry of a process that has none to read.
+const NOBODY: Ancestry = Ancestry {
+    pids: Vec::new(),
+    complete: false,
+};
 
 /// Check pane `id` on a thread of its own: callers are both sync and async,
 /// and neither a wedged server nor a stuck tmux may hold them past
@@ -79,33 +67,37 @@ pub(super) fn run(socket: &Path, id: u32) -> OwnPane {
         Ok(Err(err)) => (Found::Unknown(err.to_string()), false),
         Err(_) => (Found::Unknown("the check failed".to_owned()), false),
     };
-    let doubt = |disproved, reason| {
+    let doubt = |certainty, reason| {
         OwnPane::Doubted(Doubt {
             claimed: format!("@{id}"),
             id: Some(id),
-            disproved,
+            certainty,
             reason,
             hook,
         })
     };
     match found {
         Found::Here => OwnPane::Confirmed(id),
-        Found::Not(reason) => doubt(true, reason),
-        Found::Unknown(reason) => doubt(false, reason),
+        Found::Not(reason) => doubt(Certainty::Disproved, reason),
+        Found::Unknown(reason) => doubt(Certainty::Unknown, reason),
+        Found::Hidden => doubt(
+            Certainty::Hidden,
+            "it is in a sandbox or container that hides the pane's processes".to_owned(),
+        ),
     }
 }
 
 /// What was found, and whether this is a hook the pane's server runs.
 async fn check(socket: &Path, id: u32) -> (Found, bool) {
-    let own = Own::read();
+    let own = i32::try_from(std::process::id()).map_or(NOBODY, ancestry);
     let seen = exchange(socket, id).await;
     let server = seen.as_ref().ok().and_then(|seen| seen.server);
-    let hook = in_hook() && server.is_some_and(|pid| own.has(pid));
-    let root = match pane_process(seen) {
+    let hook = in_hook() && server.is_some_and(|pid| own.pids.contains(&pid));
+    let root = match pane_process(seen, id, tmux::named()) {
         Ok(root) => root,
         Err(found) => return (found, hook),
     };
-    if own.has(root) {
+    if own.pids.contains(&root) {
         return (Found::Here, hook);
     }
     let clients = match tmux::clients(&own).await {
@@ -122,20 +114,19 @@ fn in_hook() -> bool {
     std::env::var_os("PHUX_EVENT").is_some_and(|event| !event.is_empty())
 }
 
+const NOT_HERE: &str = "this process is not running in it: it left the pane, inherited the \
+                        variable elsewhere, or is a hook told which pane its event is about";
+
 /// The finding for a process the pane's own is no ancestor of. `shown`: a
 /// tmux client in the pane shows it.
-pub(super) fn elsewhere(own: &Own, shown: bool) -> Found {
+pub(super) fn elsewhere(own: &Ancestry, shown: bool) -> Found {
     if shown {
         return Found::Here;
     }
     if !own.complete {
         return Found::Unknown("not all of its parent processes can be read".to_owned());
     }
-    Found::Not(
-        "this process is not running in it: it left the pane, inherited the variable \
-         elsewhere, or is a hook told which pane its event is about"
-            .to_owned(),
-    )
+    Found::Not(NOT_HERE.to_owned())
 }
 
 /// What the server says of the pane.
@@ -144,6 +135,11 @@ pub(super) struct Seen {
     /// The server's pid, from the socket's peer credentials.
     pub(super) server: Option<i32>,
     pub(super) pane: Pane,
+    /// The pane's process cannot be looked for from here.
+    pub(super) hidden: bool,
+    /// When [`Self::hidden`], the `peer_pane` of its whoami record. `None`
+    /// from a server that does not say, as one older than the field.
+    pub(super) says: Option<Value>,
 }
 
 #[derive(Debug)]
@@ -154,16 +150,14 @@ pub(super) enum Pane {
     Known(Option<TerminalProcessState>),
 }
 
-/// The pid of the pane's process, or what its absence says.
-pub(super) fn pane_process(seen: Result<Seen, AttachError>) -> Result<i32, Found> {
+/// The pid of pane `id`'s process, or what its absence says. `in_tmux`: the
+/// environment names a tmux pane, which only this side could look into.
+pub(super) fn pane_process(
+    seen: Result<Seen, AttachError>,
+    id: u32,
+    in_tmux: bool,
+) -> Result<i32, Found> {
     let seen = seen.map_err(|err| Found::Unknown(format!("its server did not say: {err}")))?;
-    // Linux reports a peer outside this pid namespace as 0: a container, or
-    // the sandbox an agent runs its commands in. Pids name nothing across it.
-    if seen.server == Some(0) {
-        return Err(Found::Unknown(
-            "it is in a sandbox or container that hides the pane's processes".to_owned(),
-        ));
-    }
     let process = match seen.pane {
         Pane::Gone => return Err(Found::Not("its server has no such pane".to_owned())),
         Pane::Known(process) => process,
@@ -173,7 +167,25 @@ pub(super) fn pane_process(seen: Result<Seen, AttachError>) -> Result<i32, Found
     if process.exit.is_some() {
         return Err(Found::Not("the pane's program has ended".to_owned()));
     }
-    Ok(process.child.ok_or_else(unsaid)?.pid)
+    let root = process.child.ok_or_else(unsaid)?.pid;
+    if !seen.hidden {
+        return Ok(root);
+    }
+    Err(match seen.says {
+        Some(Value::String(pane)) if pane == format!("@{id}") => Found::Here,
+        Some(Value::String(_)) => Found::Not(NOT_HERE.to_owned()),
+        Some(Value::Null) if !in_tmux => Found::Not(NOT_HERE.to_owned()),
+        _ => Found::Hidden,
+    })
+}
+
+/// Whether the pane's process `root` is out of sight. Linux reports a server outside this pid namespace as 0: a container, or the
+/// sandbox an agent runs its commands in. Pids name nothing across it.
+fn out_of_sight(server: Option<i32>, root: i32) -> bool {
+    use rustix::process::{Pid, test_kill_process};
+    server == Some(0)
+        || Pid::from_raw(root)
+            .is_some_and(|root| test_kill_process(root) == Err(rustix::io::Errno::SRCH))
 }
 
 async fn exchange(socket: &Path, id: u32) -> Result<Seen, AttachError> {
@@ -204,7 +216,33 @@ async fn ask(socket: &Path, id: u32) -> Result<Seen, AttachError> {
         } => Pane::Gone,
         _ => Pane::Known(None),
     };
-    Ok(Seen { server, pane })
+    let root = match &pane {
+        Pane::Known(Some(process)) => process.child.map(|child| child.pid),
+        _ => None,
+    };
+    let hidden = root.is_some_and(|root| out_of_sight(server, root));
+    let says = if hidden {
+        peer_pane(&mut conn).await?
+    } else {
+        None
+    };
+    Ok(Seen {
+        server,
+        pane,
+        hidden,
+        says,
+    })
+}
+
+/// Which pane the server sees this process in, when it says.
+async fn peer_pane(conn: &mut Connection) -> Result<Option<Value>, AttachError> {
+    let (answer, _) = conn
+        .request_metadata(2, Scope::Global, WHOAMI_KEY.to_owned())
+        .await?
+        .into_parts();
+    let record = answer.ok().flatten();
+    let record = record.and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+    Ok(record.and_then(|record| record.get("peer_pane").cloned()))
 }
 
 /// The server closed on us rather than refusing or being absent.

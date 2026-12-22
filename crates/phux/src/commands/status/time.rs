@@ -1,4 +1,6 @@
-//! How `phux status` writes times.
+//! How `phux status` writes times, and how long it takes.
+
+use phux_client::attach::AttachError;
 
 /// `secs` since the epoch as a fixed-format UTC timestamp. UTC rather than
 /// local time so the render is deterministic (testable) and greppable across
@@ -21,4 +23,19 @@ pub(super) fn format_uptime(secs: i64) -> String {
         (0, h, m) => format!("{h}h {m}m"),
         (d, h, _) => format!("{d}d {h}h"),
     }
+}
+
+/// Hold the whole report to a `PHUX_TIMEOUT` that is set, not each of its
+/// requests: an agent hook asks for one short wait and has 5 s in all.
+pub(super) async fn within_timeout<T>(
+    report: impl Future<Output = Result<T, AttachError>>,
+) -> Result<T, AttachError> {
+    let set = std::env::var(crate::environment::TIMEOUT_ENV).ok();
+    let limit = set.and_then(|raw| crate::environment::deadline_from(Some(&raw)).ok().flatten());
+    let Some(limit) = limit else {
+        return report.await;
+    };
+    tokio::time::timeout(limit, report)
+        .await
+        .unwrap_or_else(|_| Err(AttachError::Io(std::io::ErrorKind::TimedOut.into())))
 }

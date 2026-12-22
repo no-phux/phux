@@ -35,6 +35,7 @@ pub(crate) mod open_url;
 pub mod operation_dedupe;
 pub(crate) mod organization;
 mod path_search;
+mod peer_pane;
 pub mod perf_control;
 /// Shared per-generation state both pane output pumps enforce.
 mod privacy;

@@ -7,9 +7,9 @@
 //! process, as its server reports it, must be an ancestor of this one or
 //! lead its session.
 //!
-//! The check has three answers. A claim it could not check is not one it
-//! disproved: an agent whose server is slow is still in its pane, so
-//! [`Caller`] never makes it somebody else.
+//! A claim that could not be checked is not one that was disproved: an agent
+//! whose server is slow is still in its pane, so [`Caller`] never makes it
+//! somebody else. [`Certainty`] tells the cases apart.
 //!
 //! This keeps phux from acting for the wrong pane by mistake. It is not a
 //! security boundary: every process that reaches the owner's socket already
@@ -43,9 +43,8 @@ pub struct Doubt {
     pub claimed: String,
     /// [`Self::claimed`] as a pane id; `None` when it is not one.
     pub id: Option<u32>,
-    /// This process is known not to run there. Otherwise it could not be
-    /// checked, and may.
-    pub disproved: bool,
+    /// What is known of it.
+    pub certainty: Certainty,
     /// Why, as a clause.
     pub reason: String,
     /// This is a server hook and the pane is the one its event is about:
@@ -53,9 +52,30 @@ pub struct Doubt {
     pub hook: bool,
 }
 
+/// How far a pane this process was told it runs in is in doubt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Certainty {
+    /// This process does not run there.
+    Disproved,
+    /// It could not be told, and may be on another try.
+    Unknown,
+    /// It cannot be told from here: a sandbox or container hides the pane's
+    /// processes, and the server does not say. Asking again never helps, and
+    /// agents run their shells this way, so the pane is taken at its word.
+    Hidden,
+}
+
+impl Doubt {
+    /// Whether this process is shown not to run in the pane.
+    #[must_use]
+    pub const fn disproved(&self) -> bool {
+        matches!(self.certainty, Certainty::Disproved)
+    }
+}
+
 impl std::fmt::Display for Doubt {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let unchecked = if self.disproved {
+        let unchecked = if self.disproved() {
             ""
         } else {
             "phux could not check that this process runs there: "
@@ -75,7 +95,7 @@ impl OwnPane {
     pub const fn target(&self) -> Option<u32> {
         match self {
             Self::Confirmed(id) => Some(*id),
-            Self::Doubted(doubt) if doubt.hook || !doubt.disproved => doubt.id,
+            Self::Doubted(doubt) if doubt.hook || !doubt.disproved() => doubt.id,
             Self::None | Self::Doubted(_) => None,
         }
     }
@@ -115,7 +135,7 @@ pub fn resolve(socket: &Path) -> OwnPane {
         return OwnPane::Doubted(Doubt {
             claimed: claimed.to_owned(),
             id: None,
-            disproved: true,
+            certainty: Certainty::Disproved,
             reason: "that is not a pane id".to_owned(),
             hook: false,
         });

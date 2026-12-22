@@ -151,7 +151,7 @@ pub(super) fn hook_context(event: HookEvent, me: &str) -> ExitCode {
 /// the start of a session why this agent gets none, then says nothing. When
 /// its pane could not be checked the mail waits for the next hook.
 pub(super) fn hook_address(event: HookEvent, caller: Caller) -> Result<String, ExitCode> {
-    let left = caller.doubt.as_ref().filter(|doubt| doubt.disproved);
+    let left = caller.doubt.as_ref().filter(|doubt| doubt.disproved());
     if let (Some(doubt), HookEvent::SessionStart) = (left, event) {
         let text = format!(
             "[phux] Mail is off for this agent: {doubt}. Set {} to its address to turn it on.",
@@ -159,7 +159,7 @@ pub(super) fn hook_address(event: HookEvent, caller: Caller) -> Result<String, E
         );
         outln!("{}", hook_reply(event, &text));
     }
-    let caller = caller.with_inbox().map_err(|refused| {
+    let caller = caller.checked().map_err(|refused| {
         warn!("{}", refused.refusal.message);
         ExitCode::SUCCESS
     })?;
