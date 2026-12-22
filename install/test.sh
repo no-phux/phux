@@ -12,6 +12,7 @@ cd "$ROOT"
 bash packaging/skills/test-export.sh
 bash packaging/test-pack-release.sh
 bash install/test-install.sh
+bash install/test-preview-2.sh
 bash install/test-install-server-app.sh
 bash install/test-install-rune.sh
 bash install/test-install-app-macos.sh

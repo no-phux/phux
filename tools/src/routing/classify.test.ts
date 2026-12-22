@@ -313,6 +313,7 @@ test("content republishes on docs, installers and product skills only", () => {
     [["docs/SETUP.md"], true],
     [["scripts/install.sh"], true],
     [["scripts/install-desktop.sh"], true],
+    [["scripts/preview-2.sh"], true],
     [[".agents/skills/using-phux/SKILL.md"], true],
     [["packaging/skills/package/package.json"], true],
     [["packaging/skills/allowlist"], true],
