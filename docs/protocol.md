@@ -229,4 +229,8 @@ and agent endpoints.
   just docs-gen
   ```
 
+- Protocol 2 is being built beside this one in `crates/phux-protocol/src/v2`,
+  behind the Cargo feature `line2`. No released phux speaks it. Its schema is
+  [`wire-schema-2.json`](./spec/wire-schema-2.json), written by
+  `PHUX_UPDATE_WIRE_SCHEMA=1 cargo test -p phux-wire-fixtures --features line2 --test v2 schema`.
 - Add roundtrip and snapshot tests in `crates/phux-protocol/tests/it/`.
