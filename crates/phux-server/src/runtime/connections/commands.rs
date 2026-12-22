@@ -2,6 +2,7 @@ use super::hello::NegotiatedConnection;
 use super::hello::{
     before_hello_close, decode_client_frame, is_pre_hello_type, reject_frame_before_hello,
 };
+use super::lifecycle::refuse_other_major;
 use super::plumbing::ConnectionClose;
 use crate::runtime::apps::{ConnectionLane, InputLane};
 use crate::state::{ClientId, Outbound, SharedState};
@@ -105,6 +106,14 @@ pub(super) fn validate_dispatch_frame(
     // decoders (server-to-client snapshots and lists included).
     if negotiated.is_none() && !is_pre_hello_type(framed) {
         return Err(before_hello_close(client_id).into());
+    }
+    // The version comes before the rest of HELLO: another major may have
+    // changed all of it, and is owed "update", not "malformed".
+    if negotiated.is_none()
+        && let Some(v) = phux_protocol::wire::decode::offered_version(framed)
+        && let Some(close) = refuse_other_major(client_id, v.major, v.minor, v.patch)
+    {
+        return Err(close.into());
     }
     let frame = decode_client_frame(framed, negotiated)?;
     if negotiated.is_some_and(|selection| selection.quic_streams())

@@ -35,6 +35,43 @@ macro_rules! decode_body_dispatch {
 
 crate::wire::frame::frame_catalog!(decode_body_dispatch);
 
+/// The version a framed `HELLO` offers, read before anything else in it.
+///
+/// A client of another major may have changed every other field, and is
+/// refused by this alone. Minor and patch only word the refusal, so they are 0
+/// when they can't be read. `None` when `framed` is another frame or names no
+/// major.
+#[must_use]
+pub fn offered_version(framed: &[u8]) -> Option<crate::Version> {
+    use field::hello as f;
+    let (tag, body) = framed
+        .get(crate::wire::LENGTH_PREFIX_LEN..)?
+        .split_first()?;
+    if *tag != crate::wire::frame::TYPE_HELLO {
+        return None;
+    }
+    let mut fields = Decoder::new(body);
+    fields.body_end = Some(body.len());
+    let mut version = crate::Version {
+        major: 0,
+        minor: 0,
+        patch: 0,
+    };
+    let mut named = false;
+    while let Ok(Some((id, value))) = fields.read_field() {
+        let Ok(number) = <[u8; 2]>::try_from(value).map(u16::from_be_bytes) else {
+            continue;
+        };
+        match id {
+            f::PROTOCOL_MAJOR => (version.major, named) = (number, true),
+            f::PROTOCOL_MINOR => version.minor = number,
+            f::PROTOCOL_PATCH => version.patch = number,
+            _ => {}
+        }
+    }
+    named.then_some(version)
+}
+
 impl Decoder<'_> {
     pub(super) fn decode_hello(&mut self) -> Result<FrameKind, DecodeError> {
         use field::hello as f;
