@@ -3,7 +3,9 @@
 
 use std::collections::BTreeSet;
 
-use phux_core::block::{Block, LayoutNode, NewBlock, NewTab, OnEnd, Op, PlaceAt, Reach, StartNow};
+use phux_core::block::{
+    Block, LayoutNode, NewBlock, NewStack, NewTab, OnEnd, Op, PlaceAt, Reach, StartNow,
+};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
@@ -23,16 +25,27 @@ pub fn new_block() -> NewBlock {
         acts_for: None,
         reach: Reach::Granted,
         external: None,
-        borrowed: false,
+        borrow: false,
         start: StartNow::Yes,
     }
 }
 
-pub const fn tab_of(layout: LayoutNode<Vec<NewBlock>>) -> Op {
+pub fn new_leaf() -> LayoutNode<NewStack> {
+    LayoutNode::Leaf(NewStack {
+        blocks: vec![new_block()],
+        front: 0,
+    })
+}
+
+pub const fn tab_of(layout: LayoutNode<NewStack>) -> Op {
     Op::TabOpen {
         session: session_key(1),
         index: None,
-        tab: NewTab { name: None, layout },
+        tab: NewTab {
+            name: None,
+            locked: false,
+            layout,
+        },
     }
 }
 
@@ -48,7 +61,7 @@ fn new_block_json() -> Value {
         "acts_for": "shared",
         "reach": "owner_only",
         "external": "s-1",
-        "borrowed": true,
+        "borrow": true,
         "start": "already_running",
     })
 }
@@ -97,10 +110,13 @@ fn every_request_is_written_as_its_name_and_fields() {
     });
     let new_tab = json!({
         "name": "build",
+        "locked": true,
         "layout": {"split": {
             "axis": "column", "share": 2500,
-            "first": {"leaf": [new_block_json()]},
-            "second": {"leaf": [new_block_json(), new_block_json()]},
+            "first": {"leaf": {"blocks": [new_block_json()], "front": 0}},
+            "second": {"leaf": {
+                "blocks": [new_block_json(), new_block_json()], "front": 1,
+            }},
         }},
     });
     let make = json!({

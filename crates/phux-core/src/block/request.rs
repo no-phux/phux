@@ -95,10 +95,9 @@ pub struct NewBlock {
     pub reach: Reach,
     /// The creator's own id for it.
     pub external: Option<ExternalId>,
-    /// Whether it already exists on another host and is only shown here
-    /// ([`super::Block::borrowed`]).
-    #[serde(default)]
-    pub borrowed: bool,
+    /// Only show it here; nothing is started ([`super::Block::borrowed`]).
+    /// Needs a key and another host.
+    pub borrow: bool,
     /// Whether it starts now.
     pub start: StartNow,
 }
@@ -132,13 +131,29 @@ pub enum StartNow {
 }
 
 /// A tab to make, with everything in it.
+///
+/// A block can be bound only to one that already has a key, so a bound pair
+/// takes two requests: the parent, then the block bound to it. A store that
+/// writes whole records, such as a migration, goes through
+/// [`super::Model::load`] instead.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewTab {
     /// Its name.
     pub name: Option<String>,
-    /// Its blocks. Each leaf is one stack, the first block in front; an
-    /// empty one is refused.
-    pub layout: LayoutNode<Vec<NewBlock>>,
+    /// Whether it starts locked.
+    pub locked: bool,
+    /// Its blocks.
+    pub layout: LayoutNode<NewStack>,
+}
+
+/// A stack to make. Refused when it is empty or its front is past its last
+/// block, as a [`super::Stack`] is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewStack {
+    /// Its blocks, in strip order.
+    pub blocks: Vec<NewBlock>,
+    /// The index of the one in front.
+    pub front: u16,
 }
 
 /// One request.
@@ -371,7 +386,7 @@ pub enum Op {
         proc: Option<ProcIdentity>,
     },
     /// A creator that registered again still has a run: one that was
-    /// running, or lost. Only from the server or the owning creator.
+    /// running, stopping or lost. Only from the server or the owning creator.
     RunResumed {
         /// The block.
         block: BlockKey,

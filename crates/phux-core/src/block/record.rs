@@ -44,7 +44,9 @@ pub struct Block {
     pub home: Home,
     /// Whether it already existed on its own host when it was shown here.
     /// Closing its spot then only takes it off this host's screens; a block
-    /// opened from here ends. Never set on a block of this host.
+    /// opened from here ends. Never set on a block of this host. One that is
+    /// [`Home::Unmatched`] counts as borrowed, set or not: nothing safe can
+    /// be sent to its host.
     #[serde(default)]
     pub borrowed: bool,
     /// What its creator declared.

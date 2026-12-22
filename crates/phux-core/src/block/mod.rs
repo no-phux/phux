@@ -60,7 +60,7 @@ pub use record::{
     Block, Detached, Home, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, OnEnd, Payload, Place, Why,
     unknown_needs,
 };
-pub use request::{Filled, NewBlock, NewTab, Op, PlaceAt, StartNow};
+pub use request::{Filled, NewBlock, NewStack, NewTab, Op, PlaceAt, StartNow};
 pub use rule::{Broken, Record, Rule};
 pub use run::{CloseTarget, Outcome, Owed, PendingClose, Run, RunState};
 pub use session::{Session, Tab};

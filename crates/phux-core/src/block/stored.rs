@@ -41,9 +41,7 @@ pub fn write_row<T: Serialize>(row: &T) -> Result<String, Error> {
 pub fn read_row<T: DeserializeOwned>(text: &str) -> Result<T, Error> {
     scan(text)?;
     let mut reader = unbounded(text);
-    let row = T::deserialize(&mut reader)?;
-    reader.end()?;
-    Ok(row)
+    T::deserialize(&mut reader)
 }
 
 /// Check a whole document's nesting and keys before anything trusts it.
