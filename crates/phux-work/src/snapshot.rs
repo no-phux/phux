@@ -20,7 +20,6 @@ use std::time::Duration;
 use rusqlite::types::{ToSqlOutput, ValueRef};
 use rusqlite::{Connection, OpenFlags};
 
-use crate::error::Error;
 use crate::id::OpaqueId;
 
 /// Copies tried before a store that keeps changing is refused.
@@ -29,18 +28,31 @@ const ATTEMPTS: usize = 5;
 /// Free space asked for beyond the source's own size.
 const HEADROOM: u64 = 1024 * 1024;
 
+/// Extension of an unpublished copy.
+const PARTIAL: &str = "partial";
+
+/// Extension of the journal SQLite can keep beside one.
+const PARTIAL_JOURNAL: &str = "partial-journal";
+
 /// Why no snapshot was published. The source is unchanged.
 #[derive(Debug, thiserror::Error)]
 pub enum SnapshotError {
     /// The filesystem refused a create, sync, or rename.
-    #[error("snapshot io: {0}")]
-    Io(#[from] io::Error),
+    #[error("snapshot in {}: {source}", .dir.display())]
+    Io {
+        /// Where the snapshot was going.
+        dir: PathBuf,
+        /// What the filesystem said.
+        source: io::Error,
+    },
     /// SQLite could not read the source or write the copy.
     #[error("snapshot: {0}")]
     Sqlite(#[from] rusqlite::Error),
     /// The filesystem holding the snapshots is too full.
-    #[error("snapshot needs {needed} bytes free, {available} available")]
+    #[error("snapshot needs {needed} bytes free in {}, {available} available", .dir.display())]
     NoSpace {
+        /// Where the snapshot was going.
+        dir: PathBuf,
         /// Bytes the copy may take.
         needed: u64,
         /// Bytes free now.
@@ -52,12 +64,6 @@ pub enum SnapshotError {
     /// Other connections committed during every attempt.
     #[error("the store kept changing while it was copied")]
     Changing,
-}
-
-impl From<SnapshotError> for Error {
-    fn from(err: SnapshotError) -> Self {
-        Self::Store(format!("work store not migrated: {err}"))
-    }
 }
 
 /// Where the snapshots of the store at `source` go: `backups/<file name>/`
@@ -90,22 +96,27 @@ fn snapshot_with(
     label: &str,
     copied: &mut dyn FnMut() -> rusqlite::Result<()>,
 ) -> Result<PathBuf, SnapshotError> {
-    check_label(label)?;
+    let in_dir = |source| SnapshotError::Io {
+        dir: dir.to_owned(),
+        source,
+    };
+    check_label(label).map_err(in_dir)?;
     let conn = open_read_only(source)?;
-    create_private_dir(dir)?;
+    create_private_dir(dir).map_err(in_dir)?;
     for _ in 0..ATTEMPTS {
         let version = data_version(&conn)?;
         let expected = Contents::read(&conn)?;
-        check_space(space_needed(&conn)?, space_available(dir)?)?;
-        let partial = Partial::create(dir)?;
+        let available = space_available(dir).map_err(in_dir)?;
+        check_space(dir, space_needed(&conn)?, available)?;
+        let partial = Partial::create(dir).map_err(in_dir)?;
         vacuum_into(&conn, &partial.path)?;
         copied()?;
         // Unchanged means nothing committed since before the count, so the
         // copy must match it exactly.
         if data_version(&conn)? == version {
-            File::open(&partial.path)?.sync_all()?;
+            sync(&partial.path).map_err(in_dir)?;
             expected.check(&partial.path)?;
-            return partial.publish(dir, label);
+            return partial.publish(dir, label).map_err(in_dir);
         }
     }
     Err(SnapshotError::Changing)
@@ -133,7 +144,7 @@ fn open_read_only(path: &Path) -> rusqlite::Result<Connection> {
 
 /// Changes when any other connection commits to, or resets the write-ahead
 /// file of, the store `conn` reads.
-fn data_version(conn: &Connection) -> rusqlite::Result<i64> {
+pub(crate) fn data_version(conn: &Connection) -> rusqlite::Result<i64> {
     conn.pragma_query_value(None, "data_version", |row| row.get(0))
 }
 
@@ -155,9 +166,13 @@ fn space_available(dir: &Path) -> io::Result<Option<u64>> {
     Ok((stat.f_blocks > 0).then(|| stat.f_bavail.saturating_mul(stat.f_frsize)))
 }
 
-const fn check_space(needed: u64, available: Option<u64>) -> Result<(), SnapshotError> {
+fn check_space(dir: &Path, needed: u64, available: Option<u64>) -> Result<(), SnapshotError> {
     match available {
-        Some(available) if available < needed => Err(SnapshotError::NoSpace { needed, available }),
+        Some(available) if available < needed => Err(SnapshotError::NoSpace {
+            dir: dir.to_owned(),
+            needed,
+            available,
+        }),
         _ => Ok(()),
     }
 }
@@ -213,7 +228,7 @@ struct Partial {
 impl Partial {
     /// Create it empty and owner-only; SQLite fills an empty file in place.
     fn create(dir: &Path) -> io::Result<Self> {
-        let path = dir.join(format!(".{}.partial", unique()?));
+        let path = dir.join(format!(".{}.{PARTIAL}", unique()?));
         OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -222,7 +237,7 @@ impl Partial {
         Ok(Self { path })
     }
 
-    fn publish(self, dir: &Path, label: &str) -> Result<PathBuf, SnapshotError> {
+    fn publish(self, dir: &Path, label: &str) -> io::Result<PathBuf> {
         let time = jiff::Timestamp::now().strftime("%Y%m%dT%H%M%SZ");
         // The random part keeps the rename from landing on an older snapshot.
         let path = dir.join(format!("{label}-{time}-{}.sqlite3", unique()?));
@@ -236,7 +251,32 @@ impl Drop for Partial {
     fn drop(&mut self) {
         // After a publish the name is already gone.
         let _ = fs::remove_file(&self.path);
+        let _ = fs::remove_file(self.path.with_extension(PARTIAL_JOURNAL));
     }
+}
+
+/// Remove unpublished copies a crash left in `dir`. Published snapshots stay.
+///
+/// Only for a caller that holds the store's lock: without it, another process
+/// may still be writing one of these.
+pub(crate) fn clear_stale_partials(dir: &Path) {
+    // Best effort: a leftover costs space, never correctness.
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        if entry.file_name().to_str().is_some_and(is_partial) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Whether `name` is one [`Partial::create`] or its SQLite journal takes.
+fn is_partial(name: &str) -> bool {
+    name.strip_prefix('.')
+        .and_then(|name| name.split_once('.'))
+        .is_some_and(|(id, extension)| {
+            id.len() == 32
+                && id.bytes().all(|byte| byte.is_ascii_hexdigit())
+                && [PARTIAL, PARTIAL_JOURNAL].contains(&extension)
+        })
 }
 
 fn unique() -> io::Result<String> {
@@ -265,7 +305,11 @@ fn sync_dir(dir: &Path) -> io::Result<()> {
     } else {
         dir
     };
-    File::open(dir)?.sync_all()
+    sync(dir)
+}
+
+fn sync(path: &Path) -> io::Result<()> {
+    File::open(path)?.sync_all()
 }
 
 #[cfg(test)]

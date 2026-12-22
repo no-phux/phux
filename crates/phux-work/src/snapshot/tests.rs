@@ -7,7 +7,10 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
 
-use super::{ATTEMPTS, SnapshotError, check_space, snapshot, snapshot_dir, snapshot_with};
+use super::{
+    ATTEMPTS, Partial, SnapshotError, check_space, clear_stale_partials, snapshot, snapshot_dir,
+    snapshot_with,
+};
 
 type Outcome = Result<(), Box<dyn Error>>;
 
@@ -195,13 +198,81 @@ fn a_label_cannot_leave_the_directory() -> Outcome {
 
 #[test]
 fn a_full_disk_is_refused_before_copying() {
-    assert!(check_space(10, Some(10)).is_ok());
-    assert!(check_space(10, None).is_ok());
-    assert!(matches!(
-        check_space(10, Some(9)),
-        Err(SnapshotError::NoSpace {
-            needed: 10,
-            available: 9
-        })
-    ));
+    let dir = Path::new("/state/backups");
+    assert!(check_space(dir, 10, Some(10)).is_ok());
+    assert!(check_space(dir, 10, None).is_ok());
+    let refused = check_space(dir, 10, Some(9)).map_err(|err| err.to_string());
+    assert_eq!(
+        refused,
+        Err("snapshot needs 10 bytes free in /state/backups, 9 available".to_owned())
+    );
+}
+
+/// Each case is a readable database that differs from the source in one of
+/// the ways the check looks for.
+#[test]
+fn a_copy_that_does_not_match_is_not_published() -> Outcome {
+    for damage in [
+        "DELETE FROM early WHERE v = 'one'",
+        "DROP TABLE early",
+        "PRAGMA user_version = 8",
+        "UPDATE early SET v = NULL;
+         PRAGMA writable_schema = ON;
+         UPDATE sqlite_schema SET sql = 'CREATE TABLE early (v TEXT NOT NULL)'
+         WHERE name = 'early';",
+    ] {
+        let dir = tempfile::tempdir()?;
+        let (path, _owner) = live_store(dir.path())?;
+        let backups = snapshot_dir(&path);
+        let mut damaged = 0;
+        let refused = snapshot_with(&path, &backups, "x", &mut || {
+            for partial in names(&backups).unwrap_or_default() {
+                Connection::open(partial)?.execute_batch(damage)?;
+                damaged += 1;
+            }
+            Ok(())
+        });
+        assert_eq!(damaged, 1);
+        assert!(
+            matches!(refused, Err(SnapshotError::Damaged(_))),
+            "{damage}: {refused:?}"
+        );
+        assert!(names(&backups)?.is_empty(), "{damage}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_dropped_copy_takes_its_journal_with_it() -> Outcome {
+    let dir = tempfile::tempdir()?;
+    let partial = Partial::create(dir.path())?;
+    let mut journal = partial.path.clone().into_os_string();
+    journal.push("-journal");
+    fs::write(journal, "")?;
+    drop(partial);
+    assert!(names(dir.path())?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn clearing_leftovers_removes_only_unpublished_copies() -> Outcome {
+    let dir = tempfile::tempdir()?;
+    let (path, _owner) = live_store(dir.path())?;
+    let backups = snapshot_dir(&path);
+    let kept = snapshot(&path, &backups, "schema-7")?;
+    let id = "0123456789abcdef0123456789abcdef";
+    let other = backups.join(".mine.partial");
+    fs::write(&other, "")?;
+    fs::write(backups.join(format!(".{id}.partial")), "")?;
+    fs::write(backups.join(format!(".{id}.partial-journal")), "")?;
+    // A snapshot alone never clears: another process may own the partial.
+    let second = snapshot(&path, &backups, "schema-7")?;
+    assert_eq!(names(&backups)?.len(), 5);
+    clear_stale_partials(&backups);
+    let mut left = names(&backups)?;
+    left.sort();
+    let mut expected = vec![other, kept, second];
+    expected.sort();
+    assert_eq!(left, expected);
+    Ok(())
 }

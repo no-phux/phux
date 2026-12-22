@@ -133,8 +133,12 @@ fn migrating_an_old_work_store_leaves_a_snapshot() -> Result<(), Box<dyn std::er
         let path = dir.path().join("work-v1.sqlite");
         old_store(&path, version)?;
         let before = contents(&path)?;
-        assert_eq!(Store::open(&path)?.user_version()?, 3);
         let backups = crate::snapshot::snapshot_dir(&path);
+        std::fs::create_dir_all(&backups)?;
+        let stale = backups.join(".0123456789abcdef0123456789abcdef.partial");
+        std::fs::write(&stale, "left by a crash")?;
+        assert_eq!(Store::open(&path)?.user_version()?, 3);
+        assert!(!stale.exists());
         let copies: Vec<_> = std::fs::read_dir(&backups)?.collect::<Result<_, _>>()?;
         assert_eq!(copies.len(), 1);
         assert_eq!(contents(&copies[0].path())?, before);
@@ -156,9 +160,50 @@ fn a_failed_snapshot_stops_the_migration() -> Result<(), Box<dyn std::error::Err
     let before = contents(&path)?;
     std::fs::write(dir.path().join("backups"), "in the way")?;
     let refused = Store::open(&path);
-    assert!(matches!(refused, Err(Error::Store(_))), "{refused:?}");
+    let Err(Error::Store(message)) = refused else {
+        return Err(format!("expected a refusal, got {refused:?}").into());
+    };
+    for named in [path.clone(), crate::snapshot::snapshot_dir(&path)] {
+        assert!(message.contains(&*named.to_string_lossy()), "{message}");
+    }
     assert_eq!(contents(&path)?, before);
     std::fs::remove_file(dir.path().join("backups"))?;
     assert_eq!(Store::open(&path)?.user_version()?, 3);
     Ok(())
+}
+
+/// The `sqlite3` command line and the like ignore the store's flock. One
+/// commits here after the snapshot is published and before the migration.
+#[test]
+fn a_commit_after_the_snapshot_stops_the_migration() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("work-v1.sqlite");
+    old_store(&path, 2)?;
+    let backups = crate::snapshot::snapshot_dir(&path);
+    let other = rusqlite::Connection::open(&path)?;
+    other.execute_batch("BEGIN IMMEDIATE; UPDATE objective SET title = 'Changed';")?;
+    let refused = std::thread::scope(|scope| {
+        let opening = scope.spawn(|| Store::open(&path));
+        while !opening.is_finished() && !published(&backups) {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        other.execute_batch("COMMIT").map(|()| opening.join())
+    })?;
+    assert!(
+        matches!(&refused, Ok(Err(Error::Store(why))) if why.contains("another program")),
+        "{refused:?}"
+    );
+    let (version, title, _) = contents(&path)?;
+    assert_eq!((version, title.as_str()), (2, "Changed"));
+    assert_eq!(Store::open(&path)?.user_version()?, 3, "a retry migrates");
+    Ok(())
+}
+
+/// Whether `dir` holds a finished snapshot.
+fn published(dir: &std::path::Path) -> bool {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| entry.path().extension().is_some_and(|ext| ext == "sqlite3"))
 }
