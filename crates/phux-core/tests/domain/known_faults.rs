@@ -12,11 +12,7 @@ use crate::oracle::Fault;
 use crate::support::{INSTANCE, local, remote, shell, tab, two_sessions};
 
 /// What `invariants_hold_after_every_step` tolerates.
-pub const KNOWN: &[Fault] = &[
-    Fault::ChildMovedAlone,
-    Fault::LockedTabMovedAway,
-    Fault::RemotePaneEndedWithSession,
-];
+pub const KNOWN: &[Fault] = &[Fault::ChildMovedAlone, Fault::RemotePaneEndedWithSession];
 
 /// A bound child can be moved away from its parent. Refusing it
 /// takes away something people can do today, so it is the owner's call.
@@ -27,17 +23,6 @@ fn a_bound_child_cannot_leave_its_parent() {
     let terminal = h.shell_in(work);
     let child = h.create_resource(work, document(terminal));
     let _ = h.judge(&h.moving(child, other));
-}
-
-/// Moving the last pane out of a locked tab removes the tab.
-#[test]
-#[should_panic(expected = "broke [LockedTabMovedAway]")]
-fn a_locked_tab_survives_a_move() {
-    let (mut h, work, other) = two_sessions();
-    let pane = h.shell_in(work);
-    h.show(work, vec![tab(1, vec![local(1, pane)])]);
-    h.lock(work, 1);
-    let _ = h.judge(&h.moving(pane, other));
 }
 
 /// A split beside a pane that sits behind another in its slot is refused,

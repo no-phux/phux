@@ -3,7 +3,7 @@ use super::{
     ActivationId, ArrangementKey, ArrangementOwner, BTreeMap, BTreeSet, CreatePlacement, Created,
     Event, ExitPolicy, FreshKeys, Group, HashSet, InverseEdit, MAX_MOVE_BATCH, NewResource,
     OperationId, Out, RecordRef, Refusal, ResourceKey, Revision, RevisionPin, SessionKey,
-    SourcePin, Tx, Undo, arrangement_replace, set_intake,
+    SourcePin, Tx, Undo, arrangement_replace, resources::locked_refusal, set_intake,
 };
 
 // ---- membership ------------------------------------------------------------
@@ -187,7 +187,7 @@ fn with_bound(tx: &Tx<'_>, moves: &[(ResourceKey, SessionKey)]) -> Vec<(Resource
 
 /// Move `moves` (resource, destination) with what is bound to them, and
 /// build the undo that puts each back where it was, including the source
-/// arrangement a move prunes.
+/// arrangement a move prunes. Refused when it would empty a locked tab.
 pub(super) fn move_with_undo(
     tx: &mut Tx<'_>,
     moves: &[(ResourceKey, SessionKey)],
@@ -195,7 +195,16 @@ pub(super) fn move_with_undo(
     let mut inverse = Vec::new();
     let mut layouts = Vec::new();
     let mut touched = Vec::new();
-    for (resource, to) in with_bound(tx, moves) {
+    let moves = with_bound(tx, moves);
+    let leaving: Vec<ResourceKey> = moves
+        .iter()
+        .filter(|(resource, to)| tx.resource(*resource).is_some_and(|r| r.session != *to))
+        .map(|(resource, _)| *resource)
+        .collect();
+    if let Some(tab) = crate::arrangement::locked_tab_closed_by(tx.org, &leaving) {
+        return Err(locked_refusal(&tab));
+    }
+    for (resource, to) in moves {
         let from = tx.resource(resource).ok_or(Refusal::NotFound)?.session;
         if from == to {
             continue;

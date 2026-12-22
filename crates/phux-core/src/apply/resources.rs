@@ -255,8 +255,8 @@ fn carry_locks(
         .collect())
 }
 
-/// The refusal a close of a locked tab gets.
-fn locked_refusal(tab: &str) -> Refusal {
+/// The refusal a change that would empty a locked tab gets.
+pub(super) fn locked_refusal(tab: &str) -> Refusal {
     Refusal::invalid("group", format!("{tab} is locked; unlock it first"))
 }
 
