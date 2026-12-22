@@ -133,6 +133,7 @@ impl ServerRuntime {
         let autosave = self.autosave;
         let on_listening = self.on_listening;
         state.with_mut(|s| {
+            *s.config_sections_mut() = self.config_sections;
             s.lifecycle_mut().set_upgrade_context(
                 listener.as_raw_fd(),
                 socket_path.clone(),

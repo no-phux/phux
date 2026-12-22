@@ -261,6 +261,10 @@ pub(crate) fn run_server(
         Ok(config) => config,
         Err(code) => return code,
     };
+    // Before the machine policy edits it, so a reload diffs like for like.
+    let sections = phux_server::runtime::ConfigSections::new(&config, || {
+        config_loader::load().map_err(|err| err.to_string())
+    });
     // The administrator's policy overrides the user's config and flags.
     let policy = phux_config::machine_policy::MachinePolicy::read();
     let ([listen, quic], connect) =
@@ -362,7 +366,7 @@ pub(crate) fn run_server(
     if let Some(autosave) = autosave {
         server = server.autosave(autosave);
     }
-    server = with_config_reload(server, uplinks);
+    server = with_config_reload(server, uplinks).config_sections(sections);
     // Hub mode: the runtime validates the satellite registry
     // before it accepts clients.
     if hub {

@@ -21,6 +21,7 @@ pub(crate) mod clipboard;
 mod command_tasks;
 pub mod commands;
 pub(crate) mod committed_close;
+mod config_sections;
 pub mod connections;
 mod credentials;
 pub mod delegation;
@@ -66,6 +67,7 @@ mod test_support;
 mod workload_auth;
 
 pub(crate) use commands::*;
+pub use config_sections::ConfigSections;
 pub(crate) use connections::*;
 pub use process_env::ServerEnv;
 pub use standing::{MirrorSource, Slot as MirrorSlot, StandingEntries};
