@@ -5,7 +5,7 @@ use phux_server::org_store::v2::{Opened, Store};
 use rusqlite::types::Value;
 
 use crate::server::busy;
-use crate::support::{crashed, raw};
+use crate::support::{crashed, raw, reseal};
 
 const TABLES: [&str; 7] = [
     "sessions",
@@ -237,6 +237,7 @@ fn a_row_that_disagrees_with_its_columns_is_damaged() {
         assert_eq!(changed, 1, "{change}");
         let opened = settles(&path, change);
         let aside = opened.store.set_aside().unwrap();
+        assert_eq!(opened.model, server.host.model, "{change}");
         let named = aside
             .iter()
             .any(|row| row.reason.contains(&format!("its {column} column")));
@@ -289,6 +290,7 @@ fn a_broken_rule_is_mended_and_what_was_there_is_kept() {
                 rusqlite::params![text, rowid],
             )
             .unwrap();
+        reseal(&raw(&path), table);
         let what = format!("{table} {field}");
         let opened = settles(&path, &what);
         assert!(opened.mended, "{what}");
@@ -312,5 +314,38 @@ fn a_broken_rule_is_mended_and_what_was_there_is_kept() {
                 >= same(&server.host.model, &server.host.model),
             "{what}"
         );
+    }
+}
+
+/// It still parses, and is not what was stored.
+#[test]
+fn a_damaged_text_that_still_reads_is_not_believed() {
+    let server = busy();
+    let dir = tempfile::tempdir().unwrap();
+    let model = &server.host.model;
+    let block = model.blocks().find(|block| block.name.is_none()).unwrap();
+    for (from, to) in [
+        ("\"reach\":\"granted\"", "\"reach\":\"owner_only\""),
+        ("\"name\":null", "\"name\":\"x\""),
+        // The field takes its default, and its value looks like news.
+        ("\"bound_to\"", "\"bound_tp\""),
+        ("\"on_end\"", "\"on_enc\""),
+    ] {
+        let path = crashed(&server.path(), dir.path());
+        let sql = "UPDATE blocks SET record = replace(record, ?1, ?2)
+                   WHERE key = ?3 AND instr(record, ?1) > 0";
+        let key = block.key.as_bytes().as_slice();
+        let changed = raw(&path).execute(sql, rusqlite::params![from, to, key]);
+        assert_eq!(changed.unwrap(), 1, "{from}");
+        let opened = settles(&path, from);
+        assert!(opened.mended, "{from}");
+        let aside = opened.store.set_aside().unwrap();
+        let kept = aside
+            .iter()
+            .any(|row| String::from_utf8_lossy(&row.record).contains(to));
+        assert!(kept, "{from}: {aside:?}");
+        let now = opened.model.block(block.key).unwrap();
+        assert_eq!((now.name.as_deref(), now.alias), (None, block.alias));
+        assert_eq!(now.run.as_ref().unwrap().state, RunState::Lost, "{from}");
     }
 }

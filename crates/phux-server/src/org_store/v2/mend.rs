@@ -12,129 +12,100 @@ use phux_core::block::{
     ActsFor, Alias, Block, BlockKey, Broken, Detached, External, Extra, Home, LayoutNode, Model,
     Open, Record, Rows, Rule, RunId, RunState, Session, Stack, Tab, TabKey, Why,
 };
-use phux_core::{Revision, SessionKey, SessionLifetime, Stamp};
+use phux_core::{OperationId, Revision, SessionKey, SessionLifetime, Stamp};
 use rusqlite::types::Value;
-use rusqlite::{Transaction, params, params_from_iter};
 
 use super::error::Error;
-use super::rows::{self, Row, plain_session, whole};
-use super::write::{exec, put_next_alias};
+use super::rows::{Row, plain_session};
+use super::table::{self, Cells, Raw};
+use super::write::Db;
 
 /// Rounds of repair before what is still broken is taken out, and as many
 /// again before the store gives up. Each round fixes everything it finds, and
 /// a fix can uncover at most what it touches.
 const ROUNDS: usize = 8;
 
-/// A row that was taken out of its table, or changed, because it could not be
-/// used as it was.
+/// A row that was taken out of its table, or changed, because it was damaged
+/// or could not be used as it was.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SetAside {
-    /// The table it was in.
+    /// Its number here. Later ones are higher.
+    pub id: i64,
+    /// The table it was in, or `log` or `index` for damage to one of those.
     pub table: String,
     /// When.
     pub at: Stamp,
-    /// Why.
+    /// Why, for a person.
     pub reason: String,
-    /// What it held, unchanged. May hold secrets.
+    /// The text it held, unchanged. May hold secrets.
     pub record: Vec<u8>,
+    /// Its other columns as JSON, with bytes in hex. May hold secrets.
+    pub columns: String,
+    /// When a person was told ([`super::Store::seen`]).
+    pub seen: Option<Stamp>,
 }
 
+/// What becomes of a damaged row once it is set aside.
 #[derive(Debug)]
-struct Unreadable {
-    table: &'static str,
-    rowid: i64,
-    reason: String,
-    /// Whether something stands in for it, under the same key.
-    replaced: bool,
+pub(super) enum Then<'s> {
+    /// It goes.
+    Drop,
+    /// This stands in for it, under the same key.
+    StandIn(Record),
+    /// It is what it was before the damage.
+    Write(Cells<'s>),
 }
 
 /// What has been found wrong so far.
 #[derive(Debug, Default)]
-pub(super) struct Aside {
-    /// Each row that could not be read.
-    unreadable: Vec<Unreadable>,
-    /// Records that only stand in for one.
-    stand_ins: BTreeSet<Record>,
-    /// Why each readable row was changed or taken out.
+pub(super) struct Aside<'s> {
+    /// Each damaged row, and why.
+    pub(super) found: Vec<(Raw<'s>, String, Then<'s>)>,
+    /// Requests whose receipts are among them.
+    pub(super) claims: BTreeSet<OperationId>,
+    /// Why each whole row was changed or taken out.
     reasons: BTreeMap<Record, Vec<String>>,
 }
 
-impl Aside {
-    pub(super) fn unreadable(
-        &mut self,
-        table: &'static str,
-        rowid: i64,
-        stand_in: Option<Record>,
-        reason: String,
-    ) {
-        self.unreadable.push(Unreadable {
-            table,
-            rowid,
-            reason,
-            replaced: stand_in.is_some(),
-        });
-        self.stand_ins.extend(stand_in);
-    }
-
-    fn is_empty(&self) -> bool {
-        self.unreadable.is_empty() && self.reasons.is_empty()
-    }
-}
-
-/// The model `rows` describe, and whether the file had to be changed for it.
-pub(super) fn load(
-    tx: &Transaction<'_>,
-    rows: Rows,
-    mut aside: Aside,
-    now: Stamp,
-) -> Result<(Model, bool), Error> {
+/// The model `rows` describe, after putting the file right where it had to
+/// be.
+pub(super) fn load(db: Db<'_>, rows: Rows, mut aside: Aside<'_>) -> Result<Model, Error> {
     let before = rows.clone();
+    let stand_ins = aside.found.iter().filter_map(|(_, _, then)| match then {
+        Then::StandIn(record) => Some(record.clone()),
+        _ => None,
+    });
+    let stand_ins = stand_ins.collect();
     let mut mender = Mender {
         rows,
-        aside: &mut aside,
-        now,
+        stand_ins,
+        reasons: &mut aside.reasons,
+        now: db.now,
     };
     let model = mender.settle()?;
-    if aside.is_empty() {
-        return Ok((model, false));
+    let stand_ins = mender.stand_ins;
+    if aside.found.is_empty() && aside.reasons.is_empty() {
+        return Ok(model);
     }
-    let after = model.clone().into_rows();
-    set_aside(tx, &before, &after, &aside, now)?;
-    Ok((model, true))
-}
-
-/// Copy every damaged or changed row to `quarantine`, then write what takes
-/// its place.
-fn set_aside(
-    tx: &Transaction<'_>,
-    before: &Rows,
-    after: &Rows,
-    aside: &Aside,
-    now: Stamp,
-) -> Result<(), Error> {
-    for row in &aside.unreadable {
-        let (table, rowid) = (row.table, row.rowid);
-        let copy = format!(
-            "INSERT INTO quarantine (source, key, at, reason, record)
-             SELECT '{table}', {}, ?1, ?2, record FROM {table} WHERE rowid = ?3",
-            first_key(table),
-        );
-        exec(
-            tx,
-            &copy,
-            params![whole(now.as_millis()), row.reason, rowid],
-        )?;
-        // What stands in for it is written over it, so that columns only a
-        // newer build knows stay.
-        if !row.replaced {
-            exec(
-                tx,
-                &format!("DELETE FROM {table} WHERE rowid = ?1"),
-                [rowid],
-            )?;
+    for (raw, why, then) in aside.found {
+        db.shelve_raw(&raw, &why)?;
+        match then {
+            Then::Drop => table::drop_raw(db.tx, &raw)?,
+            // Written over it below, so that columns only a newer build knows
+            // stay.
+            Then::StandIn(_) => {}
+            Then::Write(cells) => table::rewrite(db.tx, &raw, cells)?,
         }
     }
-    let writes = Writes { tx, aside, now };
+    for operation in aside.claims {
+        db.claim(operation, db.now)?;
+    }
+    let after = model.clone().into_rows();
+    let writes = Writes {
+        db,
+        stand_ins,
+        reasons: aside.reasons,
+    };
     writes.table(&before.sessions, &after.sessions)?;
     writes.table(&before.tabs, &after.tabs)?;
     writes.table(&before.blocks, &after.blocks)?;
@@ -143,24 +114,15 @@ fn set_aside(
     writes.table(&before.stops, &after.stops)?;
     writes.table(&before.externals, &after.externals)?;
     if before.next_alias != after.next_alias {
-        put_next_alias(tx, after.next_alias)?;
+        db.put_next_alias(after.next_alias)?;
     }
-    Ok(())
-}
-
-fn first_key(table: &str) -> &'static str {
-    match table {
-        "closes" => "close",
-        "owed" | "stops" => "block",
-        "externals" => "external",
-        _ => "key",
-    }
+    Ok(model)
 }
 
 struct Writes<'a> {
-    tx: &'a Transaction<'a>,
-    aside: &'a Aside,
-    now: Stamp,
+    db: Db<'a>,
+    stand_ins: BTreeSet<Record>,
+    reasons: BTreeMap<Record, Vec<String>>,
 }
 
 impl Writes<'_> {
@@ -171,50 +133,39 @@ impl Writes<'_> {
         let changed = |name: &Record| was.get(name) != is.get(name);
         for (name, row) in was.iter().filter(|(name, _)| changed(name)) {
             let mut keys = row.columns();
-            keys.truncate(T::KEYS);
-            if !self.aside.stand_ins.contains(name) {
-                self.copy::<T>(name, &keys)?;
+            keys.truncate(T::DEF.keys);
+            if !self.stand_ins.contains(name) {
+                self.shelve::<T>(name, &keys)?;
             }
             if !is.contains_key(name) {
-                rows::drop::<T>(self.tx, &keys)?;
+                table::drop(self.db.tx, T::DEF, &keys)?;
             }
         }
         for (name, row) in &is {
-            if changed(name) || self.aside.stand_ins.contains(name) {
-                rows::put(self.tx, *row)?;
+            if changed(name) || self.stand_ins.contains(name) {
+                self.db.put(*row)?;
             }
         }
         Ok(())
     }
 
-    fn copy<T: Row>(&self, name: &Record, keys: &[Value]) -> Result<(), Error> {
+    fn shelve<T: Row>(&self, name: &Record, keys: &[Value]) -> Result<(), Error> {
         // One without a reason of its own changed to mend another.
-        let reasons = self.aside.reasons.get(name).map_or_else(
+        let reasons = self.reasons.get(name).map_or_else(
             || "changed with a damaged one".to_owned(),
             |all| all.join("; "),
         );
-        let copy = format!(
-            "INSERT INTO quarantine (at, reason, source, key, record)
-             SELECT ?, ?, '{}', {}, record FROM {} WHERE {}",
-            T::TABLE,
-            first_key(T::TABLE),
-            T::TABLE,
-            rows::named::<T>(),
-        );
-        let mut values = vec![
-            Value::Integer(whole(self.now.as_millis())),
-            Value::Text(reasons),
-        ];
-        values.extend_from_slice(keys);
-        exec(self.tx, &copy, params_from_iter(values))?;
-        Ok(())
+        let raw = self.db.shape.one(self.db.tx, T::DEF, keys)?;
+        raw.map_or(Ok(()), |raw| self.db.shelve_raw(&raw, &reasons))
     }
 }
 
 /// Brings rows back to the rules.
 struct Mender<'a> {
     rows: Rows,
-    aside: &'a mut Aside,
+    /// Records that only stand in for a damaged one.
+    stand_ins: BTreeSet<Record>,
+    reasons: &'a mut BTreeMap<Record, Vec<String>>,
     now: Stamp,
 }
 
@@ -228,7 +179,7 @@ impl Mender<'_> {
             };
             for one in &broken {
                 let why = one.rule.to_string();
-                let reasons = self.aside.reasons.entry(one.record.clone()).or_default();
+                let reasons = self.reasons.entry(one.record.clone()).or_default();
                 if !reasons.contains(&why) {
                     reasons.push(why);
                 }
@@ -240,7 +191,7 @@ impl Mender<'_> {
             }
         }
         let all: Vec<_> = broken.iter().map(Broken::to_string).collect();
-        Err(Error::Damaged(all.join("; ")))
+        Err(Error::damaged(all.join("; ")))
     }
 
     fn session(&mut self, key: SessionKey) -> Option<&mut Session> {
@@ -395,7 +346,7 @@ impl Mender<'_> {
     }
 
     fn stands_in(&self, key: BlockKey) -> bool {
-        self.aside.stand_ins.contains(&Record::Block(key))
+        self.stand_ins.contains(&Record::Block(key))
     }
 
     fn change(&mut self, key: BlockKey, change: impl FnOnce(&mut Block)) {

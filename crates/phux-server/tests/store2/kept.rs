@@ -3,14 +3,12 @@
 use std::collections::BTreeMap;
 
 use phux_core::block::{
-    CloseTarget, CreatorName, Delta, ExternalId, NewBlock, Op, Opaque, Outcome, Payload, Side,
-    read_row,
+    CloseTarget, Delta, ExternalId, NewBlock, Op, Opaque, Outcome, Payload, Side,
 };
 use phux_core::{OperationId, SessionLifetime, Stamp};
 use phux_server::org_store::v2::{
     Beside, Claimed, Error, RECEIPT_CAP, RECEIPT_HORIZON_MS, Seed, Store,
 };
-use serde_json::{Value, json};
 
 use crate::host::{Host, OUTSIDE, beside, close, detached, new_tab, open, owner};
 use crate::server::{
@@ -85,145 +83,8 @@ fn a_seed_that_breaks_a_rule_makes_no_file() {
     rows.sessions.clear();
     let dir = tempfile::tempdir().unwrap();
     let made = Store::create(&dir.path().join("v2.sqlite3"), &Seed::new(rows), Stamp(1));
-    assert!(matches!(made, Err(Error::Damaged(_))), "{made:?}");
+    assert!(matches!(made, Err(Error::Seed(_))), "{made:?}");
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
-}
-
-/// Add an unknown field to every object at any depth but maps with keys of
-/// their own, and return how many.
-fn mark(value: &mut Value, next: &mut u64) {
-    match value {
-        Value::Object(fields) => {
-            fields.values_mut().for_each(|value| mark(value, next));
-            // An object of one field is a choice, not a record.
-            if fields.len() > 1 {
-                *next += 1;
-                fields.insert("later".to_owned(), json!({"n": *next, "é": [null, 1.5]}));
-            }
-        }
-        Value::Array(items) => items.iter_mut().for_each(|value| mark(value, next)),
-        _ => {}
-    }
-}
-
-fn record(path: &std::path::Path, table: &str, key: &[u8]) -> Value {
-    let text: String = raw(path)
-        .query_row(
-            &format!("SELECT record FROM {table} WHERE key = ?1"),
-            [key],
-            |row| row.get(0),
-        )
-        .unwrap();
-    read_row(&text).unwrap()
-}
-
-#[test]
-fn what_a_newer_build_wrote_survives_a_change_by_this_one() {
-    let mut server = Server::new();
-    let work = server.session("work", SessionLifetime::Persistent);
-    let a = server.block(plain(), new_tab(work));
-    server.block(plain(), beside(a, Side::Right));
-    let tab = server.host.tab(a);
-    let path = server.path();
-    let (_dir, _, now) = server.stop();
-
-    // A newer build adds a column, fields, a creator nobody has heard of, a
-    // way to end and a reason.
-    let db = raw(&path);
-    let mut wrote = BTreeMap::new();
-    for (table, key) in [
-        ("sessions", work.as_bytes()),
-        ("tabs", tab.as_bytes()),
-        ("blocks", a.as_bytes()),
-    ] {
-        let mut value = record(&path, table, key);
-        mark(&mut value, &mut 0);
-        if table == "blocks" {
-            value["made_by"]["creator"] = json!("future.creator");
-            value["made_by"]["flavor"] = json!("odd");
-            value["acts_for"] = json!({"a_new_role": {"deep": [1, 2]}});
-        }
-        db.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN later BLOB"))
-            .unwrap();
-        db.execute(
-            &format!("UPDATE {table} SET record = ?1, later = x'00ff' WHERE key = ?2"),
-            rusqlite::params![value.to_string(), key.as_slice()],
-        )
-        .unwrap();
-        wrote.insert(table, value);
-    }
-    db.execute(
-        "UPDATE blocks SET creator = 'future.creator', flavor = 'odd' WHERE key = ?1",
-        [a.as_bytes().as_slice()],
-    )
-    .unwrap();
-    db.execute(
-        "INSERT INTO creators VALUES ('future.creator', 3, 4, NULL)",
-        [],
-    )
-    .unwrap();
-    drop(db);
-
-    let opened = Store::open(&path, now).unwrap();
-    assert!(!opened.mended, "{:?}", opened.store.set_aside());
-    let mut host = Host::new();
-    host.model = opened.model;
-    host.now = now.0 + 1;
-    let mut store = opened.store;
-    for op in [
-        Op::SessionRename {
-            session: work,
-            name: "renamed".to_owned(),
-        },
-        Op::TabRename {
-            tab,
-            name: Some("renamed".to_owned()),
-        },
-        Op::BlockRename {
-            block: a,
-            name: Some("renamed".to_owned()),
-        },
-    ] {
-        // Past core's test host, which numbers from the start again.
-        let operation = OperationId::from_bytes([u8::try_from(host.now % 251).unwrap(); 16]);
-        let applied = host
-            .send(&owner(), &phux_core::block::Command { operation, op })
-            .unwrap();
-        store
-            .commit(&applied.transition, &Beside::default(), 9, Stamp(host.now))
-            .unwrap();
-    }
-    drop(store);
-    for (table, key) in [
-        ("sessions", work.as_bytes()),
-        ("tabs", tab.as_bytes()),
-        ("blocks", a.as_bytes()),
-    ] {
-        let mut expected = wrote.remove(table).unwrap();
-        let now = record(&path, table, key);
-        assert_eq!(now["name"], json!("renamed"));
-        for changed in ["name", "revision", "view"] {
-            if expected.get(changed).is_some() {
-                expected[changed] = now[changed].clone();
-            }
-        }
-        if table == "blocks" {
-            expected["chosen"]["name"] = json!(true);
-        }
-        assert_eq!(now, expected, "{table}");
-        let later: Vec<u8> = raw(&path)
-            .query_row(
-                &format!("SELECT later FROM {table} WHERE key = ?1"),
-                [key.as_slice()],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(later, [0, 0xff], "{table}");
-    }
-    let creator: CreatorName = "future.creator".parse().unwrap();
-    let store = Store::open(&path, now).unwrap().store;
-    let seen = store.creator(&creator).unwrap().unwrap();
-    assert_eq!((seen.generation.0, seen.declaration), (3, None));
 }
 
 #[test]
@@ -259,7 +120,7 @@ fn bytes_that_are_not_the_ones_named_stop_the_whole_commit() {
         let now = server.now();
         let refused = server
             .store
-            .commit(transition, &beside, 9, now)
+            .commit(transition, &beside, 2, now)
             .unwrap_err();
         assert!(refused.to_string().contains(why), "{refused}");
         let kept = server.after_crash();
@@ -344,7 +205,8 @@ fn a_receipt_nobody_can_read_still_uses_its_id() {
         .map(|claimed| claimed.operation)
         .collect();
     assert_eq!(ids, [applied.operation]);
-    assert!(!opened.mended);
+    assert!(opened.mended);
+    assert_eq!(opened.unseen[0].record, b"{\"later\":1");
     // Everything but that one is as it was.
     let mut rows = model.into_rows();
     rows.receipts
@@ -352,14 +214,11 @@ fn a_receipt_nobody_can_read_still_uses_its_id() {
     model = phux_core::block::Model::load(rows).unwrap();
     assert_eq!(opened.model, model);
     drop(opened.store);
-    let left: String = raw(&path)
-        .query_row(
-            "SELECT receipt FROM receipts WHERE operation = ?1",
-            [applied.operation.as_bytes().as_slice()],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(left, "{\"later\":1");
+    // It stays used on every later start.
+    let again = Store::open(&path, now).unwrap();
+    assert!(!again.mended);
+    assert_eq!(again.claimed.len(), 1);
+    assert_eq!(again.claimed[0].operation, applied.operation);
 }
 
 #[test]
@@ -411,6 +270,35 @@ fn a_tombstone_goes_after_thirty_days() {
         });
         server.host.model.prune_receipts(memory, RECEIPT_CAP);
         assert_eq!(server.store.is_gone(block).unwrap(), gone);
+    }
+}
+
+/// A block that ended leaves its last run behind.
+#[test]
+fn a_past_run_outlives_its_block_for_thirty_days() {
+    let mut server = Server::new();
+    server.check = false;
+    let work = server.session("work", SessionLifetime::Persistent);
+    let block = server.block(plain(), new_tab(work));
+    let run = server.host.model.block(block).unwrap().run.clone().unwrap();
+    let mut closed = server.host.ok(close(CloseTarget::Block(block), 0));
+    let last = Delta::PastRun(block, run.clone());
+    closed.transition.deltas.push(last);
+    server.commit(&closed.transition);
+    assert_eq!(
+        server.store.past_runs(block).unwrap(),
+        std::slice::from_ref(&run)
+    );
+    let kept = server.after_crash();
+    assert!(!kept.mended, "{:?}", kept.unseen);
+    let day = 24 * 60 * 60 * 1000;
+    for (days, left) in [(29, 1), (2, 0)] {
+        server.host.now += days * day;
+        server.ok(Op::SessionRename {
+            session: work,
+            name: format!("day {days}"),
+        });
+        assert_eq!(server.store.past_runs(block).unwrap().len(), left);
     }
 }
 

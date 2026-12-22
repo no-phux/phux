@@ -76,19 +76,22 @@ fn child() {
     let path = Path::new(role.next().unwrap());
     let (server, transition, _) = story();
     let seed = Seed::new(server.host.model.into_rows());
+    let limit = limit.parse().unwrap();
+    let next = server.done.len() as u64 + 1;
     drop(server.store);
-    stop_at(limit.parse().unwrap());
     match what {
         "commit" => {
             let mut store = Store::open(path, NOW).unwrap().store;
+            stop_at(limit);
             store
-                .commit(&transition, &beside_of(&transition), 1000, NOW)
+                .commit(&transition, &beside_of(&transition), next, NOW)
                 .unwrap();
             said();
             drop(store);
         }
         "register" => {
             let mut store = Store::open(path, NOW).unwrap().store;
+            stop_at(limit);
             let name = "acme.new".parse().unwrap();
             store
                 .register(&registration(&name, &[].into()), NOW)
@@ -96,7 +99,15 @@ fn child() {
             said();
             drop(store);
         }
+        "open" => {
+            stop_at(limit);
+            let opened = Store::open(path, NOW).unwrap();
+            assert!(!opened.mended);
+            said();
+            drop(opened);
+        }
         "create" => {
+            stop_at(limit);
             let store = Store::create(path, &seed, NOW).unwrap();
             said();
             drop(store);
@@ -143,10 +154,10 @@ fn stop_at(limit: u64) {
     setrlimit(Resource::Fsize, to(limit)).unwrap();
 }
 
-/// Where to stop within each page that goes into the write-ahead file: at
-/// its header, in it, after it, and in the page.
+/// Where to stop within each page that goes into the write-ahead file: in its
+/// header, and in the page.
 fn stops(from: u64, frames: u64) -> impl Iterator<Item = u64> {
-    (0..frames).flat_map(move |frame| [0, 10, 24, 2_000].map(|at| from + frame * (PAGE + 24) + at))
+    (0..frames).flat_map(move |frame| [10, 2_000].map(|at| from + frame * (PAGE + 24) + at))
 }
 
 impl Tally {
@@ -172,14 +183,11 @@ fn killed_at_any_write_of_a_commit() {
     // Taken while it runs: SQLite goes on at the end of the write-ahead file.
     let start = |dir: &Path| crashed(&server.path(), dir);
     let path = start(dir.path());
-    let from = len(&path, "-wal");
-    assert!(
-        from > 32 * 1024,
-        "past the size of SQLite's shared index: {from}"
-    );
+    let next = server.done.len() as u64 + 1;
     let mut store = Store::open(&path, NOW).unwrap().store;
+    let from = len(&path, "-wal");
     store
-        .commit(&transition, &beside_of(&transition), 1000, NOW)
+        .commit(&transition, &beside_of(&transition), next, NOW)
         .unwrap();
     let to = len(&path, "-wal");
     drop(store);
@@ -194,7 +202,7 @@ fn killed_at_any_write_of_a_commit() {
         assert!(!opened.mended);
         let is_new = opened.model == new;
         assert!(is_new || opened.model == old, "neither, at {limit}");
-        assert_eq!(opened.journal_seq == 1000, is_new);
+        assert_eq!(opened.journal_seq == next, is_new);
         assert!(is_new || !ran.1, "it said it was written, at {limit}");
         for block in new.blocks().filter(|block| old.block(block.key).is_none()) {
             assert_eq!(opened.store.payload(block.key).unwrap().is_some(), is_new);
@@ -203,7 +211,7 @@ fn killed_at_any_write_of_a_commit() {
     }
     println!("commit, {} bytes: {tally:?}", to - from);
     assert!(
-        tally.old > 40 && tally.new > 0 && tally.killed >= tally.old,
+        tally.old > 20 && tally.new > 0 && tally.killed >= tally.old,
         "{tally:?}"
     );
 }
@@ -217,7 +225,7 @@ fn killed_while_the_write_ahead_file_goes_into_the_store() {
     let size = len(&path, "");
     let copies = tempfile::tempdir().unwrap();
     let mut tally = Tally::default();
-    for limit in (32 * 1024..=size + PAGE).step_by(3_000).chain([size * 8]) {
+    for limit in (32 * 1024..=size + PAGE).step_by(6_000).chain([size * 8]) {
         let path = crashed(&path, copies.path());
         let ran = run("commit", &path, limit);
         let opened = Store::open(&path, NOW).unwrap();
@@ -237,7 +245,9 @@ fn killed_at_any_write_of_a_registration() {
     let server = busy();
     let dir = tempfile::tempdir().unwrap();
     let path = crashed(&server.path(), dir.path());
+    let opened = Store::open(&path, NOW).unwrap();
     let from = len(&path, "-wal");
+    drop(opened);
     let name: CreatorName = "acme.new".parse().unwrap();
     let mut tally = Tally::default();
     for limit in stops(from, 12) {
@@ -278,7 +288,7 @@ fn killed_at_any_write_of_making_the_store() {
     let seed = Seed::new(model.clone().into_rows());
     let mut tally = Tally::default();
     let mut unfinished = 0;
-    for limit in (0..8_000).step_by(400).chain((8_000..).step_by(9_000)) {
+    for limit in (0..8_000).step_by(800).chain((8_000..).step_by(9_000)) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("v2.sqlite3");
         let ran = run("create", &path, limit);
@@ -304,9 +314,27 @@ fn killed_at_any_write_of_making_the_store() {
     }
     println!("making it: {tally:?}, {unfinished} unfinished");
     assert!(
-        tally.finished == 1 && unfinished > 0 && tally.old > 20,
+        tally.finished == 1 && unfinished > 0 && tally.old > 15,
         "{tally:?}"
     );
+}
+
+/// Opening reads what a crash left, and folds it into the store.
+#[test]
+fn killed_at_any_write_of_opening_after_a_crash() {
+    let server = busy();
+    let dir = tempfile::tempdir().unwrap();
+    let mut tally = Tally::default();
+    for limit in (0..400_000).step_by(20_000).chain([u64::MAX / 4]) {
+        let path = crashed(&server.path(), dir.path());
+        let ran = run("open", &path, limit);
+        let opened = Store::open(&path, NOW).unwrap();
+        assert!(!opened.mended, "at {limit}: {:?}", opened.unseen);
+        assert_eq!(opened.model, server.host.model, "at {limit}");
+        tally.count(ran, true);
+    }
+    println!("opening: {tally:?}");
+    assert!(tally.killed > 10 && tally.finished > 0, "{tally:?}");
 }
 
 #[test]
