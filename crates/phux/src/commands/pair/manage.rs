@@ -1,4 +1,4 @@
-//! `phux pair ls|prune|rotate|revoke`: edit the credential store, no server.
+//! `phux pair ls|prune|rotate|revoke|confirm|reject`: edit the stores, no server.
 
 use std::process::ExitCode;
 
@@ -17,6 +17,8 @@ pub(super) fn run_credential_action(
             overlap_seconds,
         } => run_pair_rotate(tokens, &credential_id, overlap_seconds.secs_i64(), json),
         PairAction::Revoke { credential_id } => run_pair_revoke(tokens, &credential_id, json),
+        PairAction::Confirm { code } => super::confirm::run_decide(tokens, &code, true, json),
+        PairAction::Reject { code } => super::confirm::run_decide(tokens, &code, false, json),
     }
 }
 

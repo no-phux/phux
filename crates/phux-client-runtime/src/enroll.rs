@@ -196,6 +196,22 @@ pub fn enroll_target_blocking(
     result
 }
 
+/// The six-digit code to show while [`enroll_target_blocking`] runs.
+///
+/// `docs/remote.md#confirming-a-pairing`: a server paired with
+/// `phux pair --confirm` shows the same code and holds the enrollment until
+/// the person there approves it.
+///
+/// # Errors
+///
+/// A ticket that is not 64 hex digits, or a key that is not P-256.
+pub fn pairing_code(ticket_hex: &str, signer: &dyn DeviceSigner) -> Result<String, String> {
+    let ticket = parse_ticket(ticket_hex)?;
+    let key = DeviceKeyData::of(signer)?;
+    let spki = rcgen::PublicKeyData::subject_public_key_info(&key);
+    Ok(phux_dial::enroll::pairing_code(&ticket, &spki))
+}
+
 fn parse_ticket(ticket_hex: &str) -> Result<Vec<u8>, String> {
     let ticket = ticket_hex.trim();
     let bytes = (ticket.len() == 64 && ticket.bytes().all(|byte| byte.is_ascii_hexdigit()))

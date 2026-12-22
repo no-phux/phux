@@ -1,12 +1,48 @@
 //! Waiting for a restarted server to bind its listeners again.
 
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use super::{
-    LISTENER_SETTLE, ListenerQueryError, REBIND_POLL, REBIND_QUERY_TIMEOUT, REBIND_WAIT,
-    query_listeners_with,
-};
+use super::{ListenerQueryError, query_listeners_with};
+
+/// How long to wait for the restarted server to answer, and then for an
+/// overlay listener to show up, after `phux upgrade` re-binds it.
+const REBIND_WAIT: Duration = Duration::from_secs(15);
+/// Once the restarted server is answering and still unbound, how long
+/// overlay detection gets before the refusal names `--listen` / `--quic`.
+const LISTENER_SETTLE: Duration = Duration::from_secs(3);
+/// Cadence of the post-restart listener poll.
+const REBIND_POLL: Duration = Duration::from_millis(100);
+/// One `GET_STATE` during that poll. A wedged accept must not hold the wait.
+const REBIND_QUERY_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// Re-exec the server so the config just written takes effect, then wait
+/// until it answers again. Panes stay attached (`phux upgrade`).
+pub(crate) fn rebind_server(socket: &Path) -> Result<(), String> {
+    let outcome = crate::commands::upgrade::LiveUpgrade::new(socket, false).and_then(|mut env| {
+        // Same consent as `phux upgrade` with no `--close-agent-sessions`:
+        // a current server re-binds without a second question. Only a
+        // server old enough to refuse while agent sessions exist asks again.
+        crate::commands::upgrade::drive(
+            &mut env,
+            crate::commands::upgrade::Consent::detect(false),
+            Some(socket),
+        )
+    });
+    match outcome {
+        Ok(crate::commands::upgrade::UpgradeAck::Upgrading) => wait_for_rebind(socket),
+        Ok(
+            crate::commands::upgrade::UpgradeAck::Refused(message)
+            | crate::commands::upgrade::UpgradeAck::Unexpected(message),
+        ) => Err(format!(
+            "could not restart the server to bind a listener: {message}"
+        )),
+        Err(err) => Err(format!(
+            "could not restart the server at {} to bind a listener: {err}",
+            socket.display()
+        )),
+    }
+}
 
 /// One poll of the restarting server's listeners.
 #[derive(Clone, Copy)]
@@ -48,7 +84,7 @@ impl Rebind {
 
 /// Poll until a listener is bound, or until the restarted server has been
 /// up long enough that overlay detection would have recorded one.
-pub(super) fn wait_for_rebind(socket: &Path) -> Result<(), String> {
+fn wait_for_rebind(socket: &Path) -> Result<(), String> {
     let runtime = crate::commands::build_cli_runtime()
         .map_err(|err| format!("could not build a runtime to wait for the server: {err}"))?;
     let deadline = Instant::now() + REBIND_WAIT;
