@@ -8,14 +8,16 @@ use proptest::prelude::*;
 use proptest::strategy::ValueTree as _;
 use proptest::test_runner::TestCaseError;
 
-use super::report::{Counts, Text};
 use super::*;
 use crate::legacy1::{block_key, tab_key};
 use crate::org_store::v2::Store;
 use crate::org_store::{OrgStore as _, SqliteOrgStore};
 
 mod each;
+mod lifelike;
 mod org;
+mod reading;
+mod world;
 
 type Checked<T = ()> = Result<T, Box<dyn Error>>;
 
@@ -27,7 +29,7 @@ fn standing() -> Standing {
 }
 
 fn of(org: &Org) -> Old {
-    Old::of(org, 40, BTreeMap::new(), "test".to_owned())
+    Old::of(org, 40, Live::default(), "test".to_owned())
 }
 
 /// Write `org` as a 1.x server does, and take a copy as an upgrade does.
@@ -53,13 +55,13 @@ fn every_old_key_is_accounted_for(old: &Old, new: &Converted) -> Result<(), Stri
     let mut standing = BTreeSet::new();
     for note in &new.report.notes {
         match note {
-            Note::PartOf { tree, .. } => drop(blocks.insert(tree.0)),
+            Note::PartOf { tree, .. } => drop(blocks.insert(tree.key.0)),
             Note::Standing { session, blocks: b } => {
-                standing.insert(session.clone());
-                blocks.extend(b.iter().map(|key| key.0));
+                standing.insert(session.name.clone());
+                blocks.extend(b.iter().map(|block| block.key.0));
             }
-            Note::EmptySession { session } => drop(sessions.insert(session.0)),
-            Note::EmptyTab { tab, .. } => drop(tabs.insert(tab.0)),
+            Note::EmptySession { session } => drop(sessions.insert(session.key.0)),
+            Note::EmptyTab { tab } | Note::JoinedTab { tab, .. } => drop(tabs.insert(tab.key.0)),
             _ => {}
         }
     }
@@ -94,10 +96,24 @@ fn every_old_key_is_accounted_for(old: &Old, new: &Converted) -> Result<(), Stri
     Ok(())
 }
 
+/// A person can't look up a key. Only a session that had no usable name shows
+/// one, because it is its name now.
+fn no_key_is_shown(new: &Converted) -> Result<(), String> {
+    for note in &new.report.notes {
+        let text = note.to_string();
+        let mut words = text.split(|c: char| !c.is_ascii_alphanumeric());
+        let is_key = |word: &str| word.len() == 26 && word.parse::<SessionKey>().is_ok();
+        if !matches!(note, Note::RenamedSession { .. }) && words.any(is_key) {
+            return Err(text);
+        }
+    }
+    Ok(())
+}
+
 /// What a person can tell from the numbers they know.
 fn numbers_are_kept(old: &Old, new: &Converted) -> Result<(), String> {
     let changed = new.report.notes.iter().filter_map(|note| match note {
-        Note::Renumbered { block, .. } => Some(block.0),
+        Note::Renumbered { block, .. } => Some(block.key.0),
         _ => None,
     });
     let changed: BTreeSet<_> = changed.collect();
@@ -132,6 +148,7 @@ fn any_1x_records_convert_and_every_key_is_accounted_for() {
         let new = convert(&old, &standing()).map_err(|error| fail(error.to_string()))?;
         every_old_key_is_accounted_for(&old, &new).map_err(fail)?;
         numbers_are_kept(&old, &new).map_err(fail)?;
+        no_key_is_shown(&new).map_err(fail)?;
         prop_assert!(Model::load(new.seed.rows.clone()).is_ok());
         prop_assert_eq!(new.report.before, Counts::of(&old.org));
         prop_assert_eq!(new.seed.claimed.len(), old.org.receipts().count());
@@ -158,6 +175,7 @@ fn random_records_reach_what_must_change() -> Checked {
     }
     for what in [
         "part_of",
+        "joined_tab",
         "standing",
         "not_standing",
         "empty_session",
@@ -165,7 +183,9 @@ fn random_records_reach_what_must_change() -> Checked {
         "only_first_spot",
         "moved_to_parent",
         "on_its_own",
-        "renamed",
+        "renamed_session",
+        "renamed_tab",
+        "renamed_block",
         "renumbered",
         "same_conversation",
         "old_command",
@@ -254,13 +274,16 @@ fn a_released_store_converts_and_says_what_changed() -> Checked {
     let new = convert(&old, &Standing::new())?;
     every_old_key_is_accounted_for(&old, &new)?;
     numbers_are_kept(&old, &new)?;
+    no_key_is_shown(&new)?;
     let text = new.report.to_string();
     for said in [
-        "was in 2 spots",
-        "moved from session",
-        "has to be connected again",
-        "tabs are named by a number",
-        "requests are remembered as done",
+        "that is its only spot now",
+        "it moved to session",
+        "Connect it again",
+        "named only by a number",
+        "remembered as done",
+        "mail, claims, missions and decisions",
+        "saved scrollback",
     ] {
         assert!(text.contains(said), "{said}:\n{text}");
     }
@@ -280,10 +303,6 @@ fn block(rows: &Rows, key: ResourceKey) -> Checked<&Block> {
 fn tab_blocks(rows: &Rows) -> BTreeMap<TabKey, Vec<BlockKey>> {
     let tabs = rows.tabs.iter();
     tabs.map(|tab| (tab.key, tab.blocks().collect())).collect()
-}
-
-const fn text(key: ResourceKey) -> Text<BlockKey> {
-    Text(block_key(key))
 }
 
 fn session_named(rows: &Rows, name: &str) -> Option<SessionKey> {

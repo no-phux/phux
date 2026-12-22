@@ -1,0 +1,40 @@
+Converted from the phux server on this Mac, 22 December 2026, 19:40.
+Every @number below is the one it has now.
+
+                   before    now
+sessions                6      5
+tabs                   10      7
+blocks here            15     13
+  in no tab             4      5
+on other hosts          1      1
+
+Please look at these
+- @41 (a pane on mini) in tab work:2 "build box": it showed @4 on "mini", which may be another pane by now. Connect it again.
+- @15 (htop) in session work, in no tab: you had closed it and could still undo that. It runs on; close it again or put it in a tab.
+- @21 (phux) in tab "app test":0: it was started with `phux agent app run`, which may not work when it is started again.
+
+No longer there
+- tab work:3 "plan": all it showed is in another tab or session, or can't be shown.
+- session mirror-app with @9 (phux): phux opened it for your config and opens it again.
+- @23 (tree of Safari) in tab "app test":1 "inspector" (locked): it is now part of @22 (picture of Safari), the same app.
+- tab "app test":1 "inspector" (locked): it showed only the tree of an app that is now part of @22 (picture of Safari) in tab "app test":0.
+
+Changed
+- session "notes\u{1b}[31m" is now called "notes[31m i4f4hq6dypb4hq6dypb4hq6dym".
+- @6 (claude conversation) in session review, in no tab: the pane it was to end with is gone, so it ends by itself.
+- @30 "review plan" (text/markdown) in tab work:3 "plan": it moved to session review, because it ends with @12 "reviewer" (claude). It is in no tab there.
+- @4 (shell) in tab work:0 "editor": that is its only spot now, and no longer also tab work:1 "2" (locked).
+- @42 (claude) in tab review:1 "old run": it was @7, which another pane had too.
+- @8 (claude conversation of @42) in session review, in no tab: it is the same conversation as @13 (claude conversation of @12), and that is the one its agent goes on in.
+
+Also
+- 2 tabs named only by a number, perhaps by an old phux.
+- 1 pane without the note from which other pane it was opened.
+- 1 session without the note which pane was used last.
+
+Not converted here, and not checked
+- mail, claims, missions and decisions (the work store)
+- what each device and key may do (grants, tokens and tickets)
+- saved scrollback
+- the autosave file and other archives of sessions
+- sizes that a device had locked

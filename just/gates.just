@@ -57,6 +57,8 @@ rust-lint: worktree-claim lint-debt fmt-check lint doc deny
     cargo check --locked -p phux-client -p phux-mcp --all-targets --no-default-features --features phux-client/testkit
     cargo check --locked -p phux --no-default-features --bin phux
     cargo check --locked -p phux-tui --all-targets --no-default-features
+    # As a release builds it: some modules are there only with debug assertions.
+    cargo check --locked -p phux-server --features line2 --config profile.dev.package.phux-server.debug-assertions=false
     bun tools/main.ts ghostty-pin
 
 

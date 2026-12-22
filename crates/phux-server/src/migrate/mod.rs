@@ -15,6 +15,7 @@
 
 mod convert;
 mod external;
+mod names;
 mod old;
 mod report;
 #[cfg(test)]
@@ -22,8 +23,9 @@ mod tests;
 
 pub use convert::{Converted, LAUNCH, ROW, Standing, convert};
 pub use external::conversation_id;
-pub use old::Old;
-pub use report::{Counts, Note, Report};
+pub use names::{BlockAt, SessionAt, TabAt, Text};
+pub use old::{Live, Old};
+pub use report::{Counts, NotHere, Note, Part, Report};
 
 /// Why nothing was converted.
 #[derive(Debug, thiserror::Error)]
@@ -34,6 +36,16 @@ pub enum Error {
     /// It is not a store this build knows how to read.
     #[error("the file has schema {0}, and only a 1.x store of schema 1 can be converted")]
     Schema(i64),
+    /// The file could not be looked at.
+    #[error("the copy of the 1.x store could not be read: {0}")]
+    Io(#[from] std::io::Error),
+    /// It is a store in use, or a plain copy of one: what was written last
+    /// is in another file beside it.
+    #[error(
+        "this is a 1.x store itself and not a snapshot of one; what was done last may be in \
+         another file, so take a snapshot first"
+    )]
+    NotACopy,
     /// There is a file, and no server ever wrote its records to it.
     #[error("the 1.x store holds nothing")]
     Empty,
@@ -42,7 +54,7 @@ pub enum Error {
     Record {
         /// Its table.
         table: &'static str,
-        /// Its key in hex, or the name of a value.
+        /// Its key as phux writes it, or the name of a value.
         key: String,
         /// What is wrong with it.
         why: String,

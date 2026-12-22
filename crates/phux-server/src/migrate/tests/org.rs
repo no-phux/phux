@@ -27,6 +27,8 @@ pub(super) struct Plan {
     groups: Vec<(usize, usize, bool, Vec<Vec<usize>>)>,
     lifetimes: Vec<bool>,
     receipts: usize,
+    /// The session of an app whose picture and tree have a tab each.
+    app: Option<usize>,
 }
 
 const NAMES: [&str; 8] = ["", " ", "1", "22", "editor", "a\u{7}b", "é漢", "\n"];
@@ -63,13 +65,14 @@ pub(super) fn plan() -> impl Strategy<Value = Plan> {
         proptest::collection::vec(item, 0..14),
         proptest::collection::vec(group, 0..7),
         proptest::collection::vec(any::<bool>(), 4),
-        0..4_usize,
+        (0..4_usize, proptest::option::weighted(0.2, n())),
     )
-        .prop_map(|(items, groups, lifetimes, receipts)| Plan {
+        .prop_map(|(items, groups, lifetimes, (receipts, app))| Plan {
             items,
             groups,
             lifetimes,
             receipts,
+            app,
         })
 }
 
@@ -154,7 +157,7 @@ fn activation(item: &Item) -> Option<Activation> {
 pub(super) fn org(plan: &Plan) -> Checked<Org> {
     let sessions = plan.lifetimes.len() + 1;
     let parent = |item: &Item| item.parent.map(|p| p % plan.items.len());
-    let resources: Vec<_> = plan
+    let mut resources: Vec<_> = plan
         .items
         .iter()
         .enumerate()
@@ -189,6 +192,8 @@ pub(super) fn org(plan: &Plan) -> Checked<Org> {
             }
         })
         .collect();
+    let app = plan.app.map(|session| session % sessions);
+    resources.extend(app.into_iter().flat_map(app_in));
     let mut rows = Vec::new();
     let mut layouts = Vec::new();
     for n in 0..sessions {
@@ -202,7 +207,10 @@ pub(super) fn org(plan: &Plan) -> Checked<Org> {
         layouts.push(Arrangement {
             key: arrangement,
             owner: ArrangementOwner::Session(session_key(n)),
-            groups: groups(plan, n, sessions, &members),
+            groups: groups(plan, n, sessions, &members)
+                .into_iter()
+                .chain(app_tabs().into_iter().filter(|_| app == Some(n)))
+                .collect(),
             revision: Revision(2),
         });
         rows.push(Session {
@@ -242,6 +250,41 @@ pub(super) fn org(plan: &Plan) -> Checked<Org> {
     Ok(Org::restore(
         authority, none, rows, resources, layouts, receipts,
     )?)
+}
+
+/// A terminal with an app's picture and its tree.
+fn app_in(session: usize) -> [Resource; 3] {
+    let row = |n: usize, kind, parent: Option<usize>| Resource {
+        key: resource_key(n),
+        session: session_key(session),
+        name: None,
+        kind,
+        provenance: Provenance {
+            created_by: Actor::owner(),
+            operation: OperationId::from_bytes([1; 16]),
+            parent: parent.map(resource_key),
+        },
+        launch: None,
+        on_exit: ExitPolicy::Retain,
+        durable_result: false,
+        activation: None,
+        revision: Revision::FIRST,
+    };
+    [
+        row(60, ResourceKind::Terminal, None),
+        row(61, ResourceKind::PixelSurface, Some(60)),
+        row(62, ResourceKind::AccessibilityTree, Some(60)),
+    ]
+}
+
+/// A tab for each of the two.
+fn app_tabs() -> [Group; 2] {
+    [61, 62].map(|n| Group {
+        id: key(n + 100),
+        name: (n == 62).then(|| "inspector".to_owned()),
+        tree: LayoutNode::Leaf(EntryRef::member(key(n + 110), resource_key(n))),
+        locked: n == 62,
+    })
 }
 
 fn groups(plan: &Plan, session: usize, sessions: usize, members: &[ResourceKey]) -> Vec<Group> {
