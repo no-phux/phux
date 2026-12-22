@@ -156,9 +156,14 @@ Linux only).
 
 Each `[[producers]]` in `config.toml` requires `name` and `command` (argv; a
 first word `phux` uses the server binary). `[[producers-append]]` takes
-`command`; `command-append` is invalid. Reserve `producer-<name>` sessions.
+`command`; `command-append` is invalid. Each runs in a session named
+`producer-<name>`. The server closes only the pane it started there. If you
+already have a session of that name it is left alone, and the producer waits
+until you rename it.
+
 Producers restart with backoff (1 s doubling to 60 s), survive `phux upgrade`,
-and follow `phux config reload`.
+and follow `phux config reload`. Reload after removing or changing an entry,
+before you upgrade: the new server recognizes a pane by its entry.
 
 ```toml
 [[producers]]
@@ -203,9 +208,9 @@ class `window`, so `input@window` applies.
 ## Standing mirrors
 
 Each `[[mirrors]]` requires `target` for `phux agent surface mirror`:
-`display`, `display:OUTPUT`, `App`, or `App:title`. Reserve `mirror-*` sessions;
-names use lowercase ASCII letters/digits, collapse runs to `-`, drop trailing
-hyphens (`display:HDMI-A-1` → `mirror-display-hdmi-a-1`).
+`display`, `display:OUTPUT`, `App`, or `App:title`. Each runs in a `mirror-*`
+session, on the same terms as a [producer's](#standing-producers); names use
+lowercase ASCII letters/digits, collapse runs to `-`, drop trailing hyphens (`display:HDMI-A-1` → `mirror-display-hdmi-a-1`).
 
 `phux config reload` updates mirrors; exited mirrors restart with backoff. On
 macOS keep the desktop app open: it runs `phux agent surface standing` with
