@@ -21,6 +21,10 @@ pub const MAX_EVENT_BYTES: usize = 64 * 1024;
 /// Most questions one run may have open.
 pub const MAX_OPEN_ASKS: usize = 32;
 
+/// Most bytes all of them may have together, each written as text. A question
+/// alone may have [`super::MAX_ASK_BYTES`].
+pub const MAX_OPEN_ASKS_BYTES: usize = 1024 * 1024;
+
 /// Most blocks one creator may have.
 pub const MAX_BLOCKS: usize = 4096;
 

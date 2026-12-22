@@ -6,7 +6,7 @@ use phux_creator_kit::stand_in::{StandIn, Timer};
 use phux_creator_kit::{
     EchoSubject, Host, StandInSubject, Subject, Tap, TimerSubject, Trouble, Use, link, owner, tell,
 };
-use phux_resource::creator::{CallFailed, Reply, TELL};
+use phux_resource::creator::{AnswerVerdict, CallFailed, Reply, TELL};
 use serde_json::json;
 
 use super::puppet::{Puppet, declaration, key, none};
@@ -408,5 +408,100 @@ fn a_creator_whose_proof_is_unknown_is_told_to_start_fresh() {
             (&line["type"], &line["code"]),
             (&json!("creator_refused"), &json!("proof"))
         );
+    });
+}
+
+/// Nothing was taken back by the registrations in between, so what they
+/// were offered is offered again. After its list is done it is lost, and may
+/// still be taken back.
+#[test]
+fn a_successor_is_offered_the_runs_of_its_whole_line() {
+    run(async {
+        let host = Host::new();
+        let mut first = Puppet::new(&host, "evil.app").await;
+        let at = first.announce("t", &json!({})).await;
+        let mut last = first.again(&host).await;
+        for _ in 0..2 {
+            last = last.again(&host).await;
+            let offered = last.ready["runs"].as_array().unwrap();
+            assert_eq!(offered.len(), 1);
+            assert_eq!(offered[0]["block"]["block"], at["block"]);
+        }
+        assert_eq!(host.run(key(&at)).unwrap().state, RunState::Lost);
+        last.about(&at, "run_resumed", &json!({})).await;
+        assert!(last.hear("run_answered").await["answer"]["kept"].is_object());
+        assert_eq!(host.run(key(&at)).unwrap().state, RunState::Running);
+        assert_eq!(
+            first.hear("creator_replaced").await["type"],
+            "creator_replaced"
+        );
+    });
+}
+
+/// It was told, and the connection broke before it answered.
+#[test]
+fn a_stop_nobody_answered_is_said_again() {
+    run(async {
+        let host = Host::new();
+        let mut first = Puppet::new(&host, "evil.app").await;
+        let at = first.announce("t", &json!({})).await;
+        host.close(key(&at)).unwrap();
+        first.hear("block_closed").await;
+        let mut second = first.again(&host).await;
+        assert_eq!(host.owed_stops().len(), 1);
+        // It was said while the list was still to come.
+        let mut third = second.again(&host).await;
+        for puppet in [&mut second, &mut third] {
+            let told = puppet.hear("block_closed").await;
+            assert_eq!(told["block"], at["block"]);
+            assert_eq!(told["generation"], puppet.generation);
+        }
+        let outcome = json!({"outcome": {"finished": {"ok": true}}});
+        third.about(&at, "block_ended", &outcome).await;
+        host.settle().await;
+        assert_eq!(host.owed_stops(), []);
+        let mut fourth = third.again(&host).await;
+        host.settle().await;
+        let mut rest = Vec::new();
+        while let Ok(line) = fourth.end.recv.try_recv() {
+            rest.push(line);
+        }
+        assert!(
+            !rest.iter().any(|line| line.contains("block_closed")),
+            "{rest:?}"
+        );
+    });
+}
+
+/// The right connection, under a registration that is not its own.
+#[test]
+fn a_verdict_under_another_registration_settles_nothing() {
+    run(async {
+        let host = Host::new();
+        let mut agent = Puppet::new(&host, "evil.app").await;
+        let at = agent.announce("t", &json!({})).await;
+        let ask = json!({
+            "id": "q", "revision": 1, "title": "?", "form": "confirm", "answerable": true,
+        });
+        agent.about(&at, "block_ask", &ask).await;
+        host.settle().await;
+        let ask = host.asks(key(&at)).remove(0);
+        let answer = host.reply_to(&ask, Reply::Confirm(true), owner());
+        let waiting = {
+            let (host, block) = (host.clone(), key(&at));
+            tokio::task::spawn_local(async move { host.answer(block, answer).await })
+        };
+        let given = agent.hear("block_answer").await;
+        let mut verdict = json!({
+            "ask": "q", "operation": given["answer"]["operation"], "verdict": "taken",
+            "generation": 99,
+        });
+        agent.about(&at, "answer_taken", &verdict).await;
+        host.settle().await;
+        assert!(!waiting.is_finished());
+        assert_eq!(host.asks(key(&at)).len(), 1);
+        verdict["generation"] = agent.generation.clone();
+        agent.about(&at, "answer_taken", &verdict).await;
+        assert_eq!(waiting.await.unwrap(), AnswerVerdict::Taken);
     });
 }

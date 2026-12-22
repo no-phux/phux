@@ -95,7 +95,7 @@ pub enum FromCreator {
     },
     /// It takes back whatever its own id names, without holding the run: it
     /// was closed to phux while the connection was down. Said before
-    /// `list_done`. A block left out of the list is only lost, and keeps its
+    /// `list_done`. Core forgets everything about it but that id. A block left out of the list is only lost, and keeps its
     /// name.
     BlockWithdrawExternal {
         /// The registration.

@@ -247,7 +247,8 @@ pub struct Limits {
     pub snapshot: u64,
     /// Bytes in the body of one event.
     pub event: u64,
-    /// Questions one run may have open.
+    /// Questions one run may have open. All of them together may also be no
+    /// longer than [`crate::creator::MAX_OPEN_ASKS_BYTES`].
     pub asks: u64,
     /// Blocks it may have.
     pub blocks: u64,

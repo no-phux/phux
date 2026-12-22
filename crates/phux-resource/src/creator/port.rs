@@ -95,6 +95,11 @@ pub enum Report {
 pub struct Announce {
     /// The creator's own id for it. The same id always means the same block
     /// on this host.
+    ///
+    /// Core keeps it for good, also after the thing is no longer shared
+    /// ([`Withdrawn::NotShared`]), and may show it in a log. So it must say
+    /// nothing: a random or running number, never a title, a path, a person's
+    /// name or anything else private.
     pub external: ExternalId,
     /// What it is.
     pub flavor: FlavorName,

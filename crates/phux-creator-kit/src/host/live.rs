@@ -6,7 +6,8 @@ use phux_core::block::{Attribution, CreatorName, OutsideKind, Party};
 use phux_core::{OperationId, PrincipalId, Stamp};
 use phux_resource::creator::{
     Ask, AskId, Cut, Delivery, Flavor, InputVerdict, Item, LogRecord, MAX_OPEN_ASKS,
-    MAX_RECORD_BYTES, MAX_SNAPSHOT_BYTES, NewSnapshot, SnapshotValue, Status, Tag, vouched,
+    MAX_OPEN_ASKS_BYTES, MAX_RECORD_BYTES, MAX_SNAPSHOT_BYTES, NewSnapshot, SnapshotValue, Status,
+    Tag, vouched,
 };
 
 /// One running block's outputs, state and open questions.
@@ -164,6 +165,14 @@ impl Live {
         }
         if self.asks.len() >= MAX_OPEN_ASKS && !self.asks.contains_key(&ask.id) {
             return Err(format!("asks more than {MAX_OPEN_ASKS} things at once"));
+        }
+        let size = |ask: &Ask| serde_json::to_vec(ask).map_or(usize::MAX, |json| json.len());
+        let others = self.asks.values().filter(|open| open.id != ask.id);
+        let total = others.map(size).fold(size(&ask), usize::saturating_add);
+        if total > MAX_OPEN_ASKS_BYTES {
+            return Err(format!(
+                "its open questions are over {MAX_OPEN_ASKS_BYTES} bytes together"
+            ));
         }
         self.asks.insert(ask.id.clone(), ask);
         Ok(())

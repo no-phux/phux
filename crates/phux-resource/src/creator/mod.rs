@@ -63,7 +63,9 @@
 //!    own names is not used before the server has seen it itself.
 //! 10. **What is no longer shared leaves no name**, in answers kept for
 //!     retries either. It can be withdrawn by the creator's own id, in any
-//!     state, also when it was away.
+//!     state, also when it was away. **That id itself is kept for good**, so
+//!     that the same thing is never taken for a new one. A creator must never
+//!     put a title, a path, a person's name or anything else private in it.
 //! 11. **A run's [`Access`] is its own.** It is made new for each try at
 //!     starting, never stored with options, and never printed.
 //! 12. **A name or a reach a person chose stays** when a creator announces the
@@ -117,8 +119,8 @@ pub use message::{
 };
 pub use output::{
     Adapt, Cut, CutWhy, Item, LogCursor, LogRecord, LogStep, MAX_BLOCKS, MAX_EVENT_BYTES,
-    MAX_OPEN_ASKS, MAX_RECORD_BYTES, MAX_SNAPSHOT_BYTES, NewRecord, NewSnapshot, OpenView,
-    SnapshotValue, ViewFailed, ViewLane, ViewStart,
+    MAX_OPEN_ASKS, MAX_OPEN_ASKS_BYTES, MAX_RECORD_BYTES, MAX_SNAPSHOT_BYTES, NewRecord,
+    NewSnapshot, OpenView, SnapshotValue, ViewFailed, ViewLane, ViewStart,
 };
 pub use phux_core::block::{Claim, Role, Withdrawn};
 pub use port::{

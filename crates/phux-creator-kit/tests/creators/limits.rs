@@ -147,3 +147,41 @@ fn a_jump_in_a_creators_numbers_is_a_gap() {
         assert_eq!(host.gaps(key(&at), "log"), [(3, 4)]);
     });
 }
+
+/// Many large questions are as bad as one endless one. What one of them
+/// leaves behind when it closes or shrinks is free again.
+#[test]
+fn open_questions_are_bounded_together() {
+    run(async {
+        let host = Host::new();
+        let mut evil = Puppet::new(&host, "evil.app").await;
+        let at = evil.announce("t", &json!({})).await;
+        let ask = |n: usize, revision: u64, length: usize| {
+            json!({
+                "id": format!("q{n}"), "revision": revision, "title": "?",
+                "form": "confirm", "body": "x".repeat(length),
+            })
+        };
+        for n in 0..32 {
+            evil.about(&at, "block_ask", &ask(n, 1, 60_000)).await;
+        }
+        let refused = evil.hear("refused").await;
+        assert_eq!(refused["what"], "block_ask");
+        assert!(refused["why"].to_string().contains("together"), "{refused}");
+        host.settle().await;
+        let open = host.asks(key(&at)).len();
+        assert_eq!(open, 17, "1 MiB holds 17 of them");
+        evil.about(&at, "block_unask", &json!({"ask": "q0"})).await;
+        evil.about(&at, "block_ask", &ask(40, 1, 60_000)).await;
+        // A changed question takes the place of the old one. Counted beside
+        // it, the first of these would not fit.
+        evil.about(&at, "block_ask", &ask(1, 2, 50_000)).await;
+        host.settle().await;
+        let asks = host.asks(key(&at));
+        assert!(asks.iter().any(|ask| ask.revision == 2), "it did not fit");
+        evil.about(&at, "block_ask", &ask(1, 3, 10)).await;
+        evil.about(&at, "block_ask", &ask(41, 1, 60_000)).await;
+        host.settle().await;
+        assert_eq!(host.asks(key(&at)).len(), open + 1);
+    });
+}

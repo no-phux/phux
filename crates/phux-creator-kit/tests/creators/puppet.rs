@@ -12,6 +12,8 @@ pub(crate) const fn none() -> Vec<String> {
 pub(crate) struct Puppet {
     pub(crate) end: Link,
     pub(crate) generation: Value,
+    /// What it was told when it registered.
+    pub(crate) ready: Value,
 }
 
 impl Puppet {
@@ -28,15 +30,23 @@ impl Puppet {
         let mut puppet = Self {
             end,
             generation: Value::Null,
+            ready: Value::Null,
         };
         let register = json!({
             "type": "creator_register", "declaration": declaration, "proof": proof,
         });
         puppet.say(&register).await;
-        puppet.generation = puppet.hear("creator_ready").await["generation"].clone();
+        puppet.ready = puppet.hear("creator_ready").await;
+        puppet.generation = puppet.ready["generation"].clone();
         puppet.say(&json!({"type": "list_done"})).await;
         host.settle().await;
         puppet
+    }
+
+    /// Come back as the one that follows from it. Its old connection is left
+    /// for core to replace.
+    pub(crate) async fn again(&self, host: &Host) -> Self {
+        Self::with(host, &declaration(), self.ready["proof"].clone()).await
     }
 
     /// Say something, under its own registration unless it names another.
