@@ -146,6 +146,11 @@ With `ACKNOWLEDGED_INPUT`, one logical batch is one `APPLY_INPUT`.
   unsubmitted; otherwise `PRECONDITION_FAILED`, nothing written, same id may
   retry. Without the bit never send it: an older server ignores it and writes
   at once.
+- With `features_ext2.PRINCIPAL_LEASE`, a pane's `ACQUIRE_INPUT` with a
+  `ttl_ms` is held by the caller's principal: any of its connections may type
+  or `RELEASE_INPUT` it, and closing the taker's connection leaves it held.
+  `RELEASE_INPUT` answers `INPUT_LEASE_HELD` while someone else holds it. An
+  older server releases a lease when its connection closes.
 - Legacy `INPUT_*` and `ROUTE_INPUT` are ordered by connection backpressure
   with no per-frame receipts; never split one logical command into pastes. To
   confirm ordered input send a protocol `PING` after the frames; only a `PONG`

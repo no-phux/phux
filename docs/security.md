@@ -21,9 +21,8 @@ Review [outbound connections](./privacy.md) and test [network plugins](./network
 separately. A TCP provider for WebSockets cannot enforce QUIC policy.
 
 To stop another client typing while you handle a prompt, press `C-a W` in the
-terminal UI, then `C-a g` when done. `phux take @7` holds input only until
-that command exits. `phux give @7` cannot release a different connection's
-lease.
+terminal UI, then `C-a g` when done. `phux take --ttl 10m @7` holds input for
+your principal until the TTL or `phux give @7`.
 
 ## Scopes
 

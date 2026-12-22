@@ -114,6 +114,9 @@ When changing a decision, update its tests and documentation.
   registry entry; the CA only lets the certificate verify.
 - Humans outrank agents on input leases. Scoped grants can be held for
   approval; the owner never is.
+- A pane's input lease with a TTL belongs to the taker's principal and
+  outlives its connection, so a one-shot `phux take --ttl` holds. Without a
+  TTL, and on a document, it is the connection's and ends with it.
 - Plan usage is a plugin writing Global metadata key `phux.usage/v1`, not a
   wire verb: last-writer-wins host facts belong in metadata.
 - A program can hand phux a resume token (OSC 7501 `resume=`) but never a

@@ -69,8 +69,8 @@ phux spawn --retain=600 -- make test
 | `phux pick test deploy` | Writes the choice to stdout. Exit 1 on cancellation, 2 without a terminal. |
 | `phux upload --json @7 ./report.txt` | Transfers a local file to the pane's machine without pasting. Check the receipt even on nonzero exit; an unknown outcome needs reconciliation. |
 | `phux download edge:/srv/report.txt ./report.txt` | Copies from a linked machine. Verifies SHA-256 before moving the file into place. Refuses to overwrite by default. |
-| `phux take --ttl 30 @7` | Acquires exclusive input for this connection only. It ends when the command exits, even before the TTL. Use `phux attach --take` to keep control. |
-| `phux give @7` | Releases only this connection's lease. To release another attached client's lease, use that client's `give-input` key or detach it. |
+| `phux take --ttl 30 @7` | Holds exclusive input for your principal (on the owner socket, every local client) until the TTL or `give`. |
+| `phux give @7` | Releases your lease. Exits 2 while someone else holds it: use their `give-input` key or detach them. |
 | `phux detach work` | Detaches every client of `work`. Omitting the session targets **every attached client**. |
 | `phux reopen` | Restores the last close still eligible for Undo Close. Exits 1 when none remains. |
 

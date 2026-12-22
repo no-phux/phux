@@ -4,12 +4,15 @@
 //!
 //! Both clear together on the holder's detach
 //! (`ServerState::release_all_input_leases`); a stranded entry leaves a pane
-//! nobody can type into. The protocol around the ledger (relays, `Seized`
+//! nobody can type into. A lease taken with a TTL belongs to the taker's
+//! principal instead and outlives the connection that took it. The protocol around the ledger (relays, `Seized`
 //! and `Released` notifications) lives in the runtime, behind `ServerState`
 //! accessors. Everything here is `pub(super)` and sync.
 
 use std::collections::HashMap;
 
+use phux_core::PrincipalId;
+use phux_core::actor::PrincipalKind;
 use phux_core::ids::ResourceId;
 
 use super::client::ClientId;
@@ -20,6 +23,9 @@ pub(crate) struct LeaseTable {
     /// Per-pane lease: only the holder's input reaches the PTY (others are
     /// dropped but still acked). Absent means `Open`.
     input: HashMap<ResourceId, ClientId>,
+    /// The principal a TTL lease belongs to: every connection of it may
+    /// type and give, and the taker's detach leaves it held.
+    principals: HashMap<ResourceId, (PrincipalId, PrincipalKind)>,
     /// Per-pane lease epoch (ADR-0163 §7): the number of holder changes,
     /// so `0` until the first grant. Kept after the lease is released so
     /// epochs never repeat while the pane lives.
@@ -58,17 +64,40 @@ impl LeaseTable {
         self.input.get(&terminal).copied()
     }
 
-    /// Whether another client's lease blocks `client`'s input.
+    /// Whether another connection's lease blocks `client`'s input;
+    /// `ServerState::input_blocked` also lets a principal's lease through to
+    /// its own connections.
     #[must_use]
-    pub(crate) fn blocked(&self, terminal: ResourceId, client: ClientId) -> bool {
+    pub(super) fn blocked(&self, terminal: ResourceId, client: ClientId) -> bool {
         self.input
             .get(&terminal)
             .is_some_and(|holder| *holder != client)
     }
 
+    /// The principal `terminal`'s lease belongs to, when it outlives its
+    /// connection.
+    #[must_use]
+    pub(crate) fn principal(&self, terminal: ResourceId) -> Option<&(PrincipalId, PrincipalKind)> {
+        self.principals.get(&terminal)
+    }
+
+    /// Hand the lease to the principal of the connection now holding it.
+    pub(super) fn pin(
+        &mut self,
+        terminal: ResourceId,
+        principal: PrincipalId,
+        kind: PrincipalKind,
+    ) {
+        if self.input.contains_key(&terminal) {
+            self.principals.insert(terminal, (principal, kind));
+        }
+    }
+
     /// Grant the lease to `client`, returning the prior holder. A change of
-    /// holder opens a new epoch.
+    /// holder opens a new epoch. The grant is `client`'s connection's until
+    /// [`Self::pin`]ned.
     pub(super) fn acquire(&mut self, terminal: ResourceId, client: ClientId) -> Option<ClientId> {
+        self.principals.remove(&terminal);
         let prior = self.input.insert(terminal, client);
         if prior != Some(client) {
             self.bump_epoch(terminal);
@@ -81,6 +110,7 @@ impl LeaseTable {
     pub(super) fn release(&mut self, terminal: ResourceId, client: ClientId) -> bool {
         if self.input.get(&terminal) == Some(&client) {
             self.input.remove(&terminal);
+            self.principals.remove(&terminal);
             self.bump_epoch(terminal);
             true
         } else {
@@ -98,6 +128,7 @@ impl LeaseTable {
     pub(super) fn forget_resource(&mut self, terminal: ResourceId) {
         Self::abort(self.expiry.remove(&terminal));
         self.input.remove(&terminal);
+        self.principals.remove(&terminal);
         self.epochs.remove(&terminal);
     }
 
@@ -106,12 +137,13 @@ impl LeaseTable {
         *epoch = epoch.saturating_add(1);
     }
 
-    /// Every pane whose input lease `client` currently holds (for disconnect
-    /// broadcasts).
+    /// Every pane whose input lease `client`'s connection holds, so its
+    /// detach releases it; a principal's lease is not among them.
     #[must_use]
     pub(crate) fn held_by(&self, client: ClientId) -> Vec<ResourceId> {
         self.input
             .iter()
+            .filter(|(pane, _)| !self.principals.contains_key(pane))
             .filter_map(|(pane, holder)| (*holder == client).then_some(*pane))
             .collect()
     }

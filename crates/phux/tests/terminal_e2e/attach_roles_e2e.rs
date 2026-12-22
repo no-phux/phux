@@ -90,3 +90,24 @@ fn attach_take_seizes_and_attach_viewer_cannot_type() {
     assert!(!screen(&server).contains("VIEWER_42"));
     drop((viewer, taker));
 }
+
+/// `phux take --ttl` holds the pane after the command exits, and `phux give`
+/// from the same principal (the owner socket) hands it back.
+#[test]
+#[ignore = "spawns a real phux server; run via `just e2e`."]
+fn take_with_a_ttl_holds_after_the_command_exits_until_give() {
+    let server = ServerGuard::builder("take-ttl")
+        .env("SHELL", "/bin/sh")
+        .start();
+    wait_until("the pane is listed", || {
+        pane(&server).input_holder.is_none()
+    });
+
+    server.success(&["take", "--ttl", "600", SESSION]);
+    assert!(
+        pane(&server).input_holder.is_some(),
+        "held after take exited"
+    );
+    server.success(&["give", SESSION]);
+    assert_eq!(pane(&server).input_holder, None, "given back");
+}
