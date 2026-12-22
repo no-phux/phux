@@ -3585,7 +3585,7 @@
       "type_byte": "0xdb"
     },
     {
-      "doc": "Something changed. A gap in `view` or `live` means one was missed: read again.",
+      "doc": "Something changed. A gap in `view` or `live` means one was missed: read again. One change can take several of these, all with the same number: a block that moves between tabs changes both. Gather them until one comes without `more`, then apply them at once. What is between is no state the session was ever in. If the connection ends first, the number was never reached: drop them and read again. Each has exactly one of `view` and `live`, and `missed` has neither. A change to both kinds is sent as two, `view` first.",
       "fields": [
         {
           "doc": "The host it happened on.",
@@ -3609,7 +3609,7 @@
           "type": "u64"
         },
         {
-          "doc": "The session's or host's `live` after any other change.",
+          "doc": "The session's `live` after any other change, or the host's after any change to its lists.",
           "id": 7,
           "name": "live",
           "required": false,
@@ -3628,6 +3628,13 @@
           "name": "body",
           "required": false,
           "type": "opaque"
+        },
+        {
+          "doc": "Whether another with the same number, for the same session, follows.",
+          "id": 10,
+          "name": "more",
+          "required": false,
+          "type": "flag"
         }
       ],
       "from": "server, to a client",
@@ -5349,7 +5356,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "A block was made or changed, or came into the session.",
+          "description": "A block was made or changed, or came into the session. This is only\nwhat is stored. When it came in with a status, a size, a lease, a\nquestion or a reason it is down, the server sends each of them next,\nas if it had just changed; until then it has none.",
           "properties": {
             "block": {
               "$ref": "#/$defs/Block"
@@ -6881,7 +6888,7 @@
           "description": "The session that takes in what names no other."
         },
         "live": {
-          "description": "Rises with every change to something here that is not stored.",
+          "description": "Rises with every change to anything here.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"

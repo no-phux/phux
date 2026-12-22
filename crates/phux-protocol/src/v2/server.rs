@@ -143,6 +143,15 @@ messages! {
         }
         /// Something changed. A gap in `view` or `live` means one was
         /// missed: read again.
+        ///
+        /// One change can take several of these, all with the same number: a
+        /// block that moves between tabs changes both. Gather them until one
+        /// comes without `more`, then apply them at once. What is between is
+        /// no state the session was ever in. If the connection ends first,
+        /// the number was never reached: drop them and read again.
+        ///
+        /// Each has exactly one of `view` and `live`, and `missed` has neither.
+        /// A change to both kinds is sent as two, `view` first.
         EventSent = 0xDC "EVENT" {
             /// The host it happened on.
             host: HostKey = 4,
@@ -150,12 +159,16 @@ messages! {
             session: Option<SessionKey> = 5,
             /// The session's `view` after a stored change.
             view: Option<u64> = 6,
-            /// The session's or host's `live` after any other change.
+            /// The session's `live` after any other change, or the host's
+            /// after any change to its lists.
             live: Option<u64> = 7,
             /// What changed.
             event: Box<Event> = 8,
             /// What a creator says about its own event.
             body: Option<Opaque> = 9,
+            /// Whether another with the same number, for the same session,
+            /// follows.
+            more: Option<bool> = 10,
         }
 
         /// A view is open. Everything about it carries its stream number.

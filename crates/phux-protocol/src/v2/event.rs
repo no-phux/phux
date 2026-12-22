@@ -47,7 +47,10 @@ pub enum Change {
         /// The tab.
         tab: TabKey,
     },
-    /// A block was made or changed, or came into the session.
+    /// A block was made or changed, or came into the session. This is only
+    /// what is stored. When it came in with a status, a size, a lease, a
+    /// question or a reason it is down, the server sends each of them next,
+    /// as if it had just changed; until then it has none.
     Block(Box<Block>),
     /// A block left the session, or is gone.
     BlockGone {

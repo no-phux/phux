@@ -28,7 +28,7 @@ pub struct HostView {
     pub name: String,
     /// The session that takes in what names no other.
     pub intake: SessionKey,
-    /// Rises with every change to something here that is not stored.
+    /// Rises with every change to anything here.
     pub live: u64,
     /// Every session, those of linked hosts included.
     pub sessions: Vec<Kept<SessionLine>>,

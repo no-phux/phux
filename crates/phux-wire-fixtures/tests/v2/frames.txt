@@ -384,6 +384,7 @@ EVENT
   7 000000000000000a
   8 {"change":{"custom":{"block":"aeaqcaibaeaqcaibaeaqcaibae","name":"wiped"}}}
   9 000861636d652e782f316f7061717565
+  10 01
 VIEW_OPENED
   1 00000009
   2 0000000000000003

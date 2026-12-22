@@ -100,6 +100,7 @@ fn answers() -> Vec<ToClient> {
             live: Some(10),
             event: sample("Event", 21),
             body: Some(opaque()),
+            more: Some(true),
         }
         .into(),
     ]
