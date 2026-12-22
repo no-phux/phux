@@ -324,7 +324,7 @@ phux config labs developer on
 
 Client-scoped labs apply on next attach (the app applies at once);
 server-scoped ones on `phux config reload` or next server start. A removed
-lab still loads; `phux config check` names it.
+lab still loads; `phux config check` warns about it.
 
 ## Predictive echo
 
