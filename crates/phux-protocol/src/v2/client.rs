@@ -77,8 +77,9 @@ messages! {
             operation: OperationId = 4,
             /// The change.
             op: Box<Op> = 5,
-            /// Options for each new block in it, in order. The request holds
-            /// only their digests.
+            /// Options for each new block in it, in order, or the new ones to
+            /// run a block again with. The request holds only the SHA-256 of
+            /// each one's bytes, exactly as they are here.
             options: Option<Vec<Opaque>> = 6,
             /// Who asked another host for it.
             asked_by: Option<Box<Kept<Attribution>>> = 15,

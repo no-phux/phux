@@ -1400,7 +1400,7 @@
           "type": "Op"
         },
         {
-          "doc": "Options for each new block in it, in order. The request holds only their digests.",
+          "doc": "Options for each new block in it, in order, or the new ones to run a block again with. The request holds only the SHA-256 of each one's bytes, exactly as they are here.",
           "id": 6,
           "name": "options",
           "required": false,
@@ -3296,7 +3296,7 @@
           "type": "Refusal"
         },
         {
-          "doc": "What that promises about what was asked. Absent, nothing is promised: do not ask again for what must not happen twice.",
+          "doc": "What that promises about what was asked. Always there for a request that has an operation. Absent, nothing is promised: do not ask again for what must not happen twice.",
           "id": 5,
           "name": "outcome",
           "required": false,

@@ -66,8 +66,9 @@ messages! {
             message: String = 3,
             /// What to tell a program.
             refusal: Option<Box<Refusal>> = 4,
-            /// What that promises about what was asked. Absent, nothing is
-            /// promised: do not ask again for what must not happen twice.
+            /// What that promises about what was asked. Always there for a
+            /// request that has an operation. Absent, nothing is promised: do
+            /// not ask again for what must not happen twice.
             outcome: Option<Failure> = 5,
             /// The operation that was asked for, when the request had one. It
             /// still says which request this was after a reconnect, when
