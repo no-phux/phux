@@ -128,6 +128,13 @@ impl Updater {
     pub fn app_waits(&self) -> Option<String> {
         let waiting = self.left_behind();
         let release = self.release.as_ref().filter(|_| !waiting.is_empty())?;
+        if self.phux_goes_alone() {
+            return Some(format!(
+                "Phux app {} is out too, but can't open phux on {} yet. This update goes first.",
+                release.version,
+                list(&waiting)
+            ));
+        }
         // Nobody has to run anything for a phux this app updates by itself.
         let offered_here =
             self.managed().is_some() && self.cli.as_ref().is_none_or(|cli| cli.mutable);
