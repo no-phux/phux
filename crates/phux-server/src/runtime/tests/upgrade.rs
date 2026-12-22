@@ -92,7 +92,7 @@ async fn graceful_upgrade_retires_durable_screens_without_purging_results() {
         let key = record.key;
         record.on_exit = ExitPolicy::Retain;
         record.durable_result = true;
-        old.registry_mut().commit(&Transition {
+        old.rewrite_records(&Transition {
             deltas: vec![Delta::PutResource(Box::new(record))],
             ..Transition::default()
         });

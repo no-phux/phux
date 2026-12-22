@@ -45,7 +45,7 @@ impl Work<'_> {
             remote: layout.remote.into_iter().map(|entry| entry.0).collect(),
         };
         self.ask(op)?;
-        self.settle_locks(session)?;
+        self.settle_locks(&layout.tabs)?;
         self.settle(session)
     }
 
@@ -64,18 +64,23 @@ impl Work<'_> {
     /// place for, such as a pane that is in another tab first. To 1.x that
     /// keeps a locked tab, and the model can't see it. 1.x has judged its own
     /// locks already.
-    fn loosen(&mut self, session: SessionKey) -> Result<(), Off> {
+    ///
+    /// Whether any was: [`Self::settle_locks`] locks them again.
+    fn loosen(&mut self, session: SessionKey) -> Result<bool, Off> {
         let tabs = self.tabs(session).into_iter().filter(|tab| tab.locked);
         let locked: Vec<_> = tabs.map(|tab| tab.key).collect();
         if locked.is_empty() || !self.layout(session).left_out {
-            return Ok(());
+            return Ok(false);
         }
-        locked.into_iter().try_for_each(|tab| self.lock(tab, false))
+        for tab in locked {
+            self.lock(tab, false)?;
+        }
+        Ok(true)
     }
 
     /// Lock what 1.x has locked, and nothing else.
-    fn settle_locks(&mut self, session: SessionKey) -> Result<(), Off> {
-        for tab in self.layout(session).tabs {
+    fn settle_locks(&mut self, tabs: &[Tab]) -> Result<(), Off> {
+        for tab in tabs {
             let is = self.model.tab(tab.key).map(|is| is.locked);
             if is.is_some_and(|is| is != tab.locked) {
                 self.lock(tab.key, tab.locked)?;
@@ -86,21 +91,20 @@ impl Work<'_> {
 
     pub(super) fn stop(&mut self, block: BlockKey, run: RunId, force: bool) -> Result<(), Off> {
         let session = self.model.tab_of(block).map(|tab| tab.session);
-        if let Some(session) = session {
-            self.loosen(session)?;
-        }
+        let loose = match session {
+            Some(session) if self.loosen(session)? => Some(session),
+            _ => None,
+        };
         self.ask(Op::StopRun { block, run, force })?;
-        session.map_or(Ok(()), |session| self.settle_locks(session))
+        loose.map_or(Ok(()), |session| {
+            self.settle_locks(&self.layout(session).tabs)
+        })
     }
 
-    /// Take a block off screen, wherever it is.
+    /// Take a block off screen, if it is on one.
     fn detach(&mut self, block: BlockKey) -> Result<(), Off> {
-        let Some(session) = self.model.tab_of(block).map(|tab| tab.session) else {
-            return Ok(());
-        };
-        self.loosen(session)?;
-        self.put(block, session)?;
-        self.settle_locks(session)
+        let session = self.model.tab_of(block).map(|tab| tab.session);
+        session.map_or(Ok(()), |session| self.put(block, session))
     }
 
     /// Put a block, and what is bound to it, in a session and no tab.
@@ -120,8 +124,9 @@ impl Work<'_> {
     }
 
     /// Move the resources this request moved. Each leaves its tab: placing it
-    /// is another request, or the rest of this one.
-    pub(super) fn moved(&mut self) -> Result<(), Off> {
+    /// is another request, or the rest of this one. Returns the sessions they
+    /// went to.
+    pub(super) fn moved(&mut self) -> Result<BTreeSet<SessionKey>, Off> {
         let deltas = self.step.transition.deltas.iter();
         let moved: Vec<_> = deltas
             .filter_map(|delta| match delta {
@@ -129,9 +134,20 @@ impl Work<'_> {
                 _ => None,
             })
             .collect();
+        let from = moved
+            .iter()
+            .filter_map(|key| self.model.block(block_key(*key)));
+        let from: BTreeSet<_> = from.map(|block| block.session).collect();
+        let mut loose = Vec::new();
+        for session in from {
+            if self.loosen(session)? {
+                loose.push(session);
+            }
+        }
         for key in &moved {
             self.detach(block_key(*key))?;
         }
+        let mut joined = BTreeSet::new();
         for key in moved {
             let Some(old) = self.read.org.resource(&key) else {
                 continue;
@@ -148,13 +164,19 @@ impl Work<'_> {
             }
             self.put(block, to)?;
             self.settle(to)?;
+            joined.insert(to);
         }
-        Ok(())
+        for session in loose {
+            self.settle_locks(&self.layout(session).tabs)?;
+        }
+        Ok(joined)
     }
 
     /// Undo from what 1.x kept for it: the model has no receipts.
     pub(super) fn undone(&mut self) -> Result<(), Off> {
-        self.moved()?;
+        // A child listed there may have waited for its parent, in a layout
+        // that 1.x had no need to change.
+        let mut joined = self.moved()?;
         let deltas = self.step.transition.deltas.clone();
         for delta in &deltas {
             match delta {
@@ -172,13 +194,19 @@ impl Work<'_> {
                 }
                 Delta::PutArrangement(row) => {
                     if let phux_core::ArrangementOwner::Session(session) = row.owner {
-                        self.arrange(session)?;
+                        // It puts the locks back with the layout.
+                        for tab in self.tabs(session) {
+                            if tab.locked {
+                                self.lock(tab.key, false)?;
+                            }
+                        }
+                        joined.insert(session);
                     }
                 }
                 _ => {}
             }
         }
-        Ok(())
+        self.arrange_all(joined)
     }
 
     /// Untie what is bound to a block that goes and that 1.x keeps. It is
@@ -259,7 +287,10 @@ impl Work<'_> {
             self.lock(tab, false)?;
         }
         self.close(CloseTarget::Block(block), true)?;
-        self.settle_locks(session)
+        if locked {
+            self.settle_locks(&self.layout(session).tabs)?;
+        }
+        Ok(())
     }
 
     pub(super) fn killed(&mut self, session: SessionKey) -> Result<(), Off> {

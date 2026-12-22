@@ -83,7 +83,7 @@ impl ServerState {
         if arranged_now {
             crate::state::org::ensure_arrangements(&mut org);
         }
-        self.sessions.registry = phux_core::Registry::new(org);
+        self.sessions.install(org);
         self.bind_session_wires(blob, &keyed)?;
         Ok((keyed, arranged_now))
     }

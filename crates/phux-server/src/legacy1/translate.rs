@@ -96,6 +96,7 @@ pub(super) fn translate(model: &Model, step: &Step<'_>) -> Result<Model, Off> {
         })?,
         Old::ResourceMove { to, .. } | Old::ResourceMoveMany { to, .. } => {
             work.moved()?;
+            // Even if nothing moved: 1.x may show a child there already.
             work.arrange(*to)?;
         }
         Old::OrganizationUndo { .. } => work.undone()?,

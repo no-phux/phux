@@ -13,6 +13,7 @@
 //! next start or upgrade, and [`Kept::model`] says so.
 
 mod agree;
+mod describe;
 mod given;
 mod take;
 #[cfg(test)]
@@ -25,6 +26,7 @@ use std::mem::{Discriminant, discriminant};
 use phux_core::block::{self, Broken, Model, Record};
 use phux_core::{Delta, Op, Org, Stamp, Transition};
 
+pub(crate) use describe::word;
 use take::{block_key, take};
 
 /// How often one kind of request may differ before the model is given up.
@@ -49,7 +51,8 @@ pub(crate) struct Step<'a> {
 /// Which records are compared after each request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Compare {
-    /// Those it changed. What a release does.
+    /// Those it changed. What a release is to do.
+    #[cfg_attr(not(test), expect(dead_code, reason = "no release follows yet"))]
     Touched,
     /// Those, then every one there is. For debug builds and tests.
     All,
@@ -82,7 +85,15 @@ pub(crate) enum Off {
         why: Box<block::Refusal>,
     },
     /// It did something else to these records.
-    Differs(Vec<Record>),
+    Differs(Vec<Differs>),
+}
+
+/// A record that is not the same in the model and in 1.x.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Differs {
+    record: Record,
+    /// Where in it, never what.
+    fields: Vec<String>,
 }
 
 /// Why there is no model.
@@ -184,7 +195,7 @@ fn same(model: &Model, step: &Step<'_>, compare: Compare) -> Result<Model, Off> 
 /// changed if the model did not do it at all.
 fn about(off: &Off, step: &Step<'_>) -> Vec<Record> {
     if let Off::Differs(records) = off {
-        return records.clone();
+        return records.iter().map(|row| row.record.clone()).collect();
     }
     let changed = step.transition.deltas.iter().filter_map(|delta| {
         Some(match delta {

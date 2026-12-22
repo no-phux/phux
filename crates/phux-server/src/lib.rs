@@ -24,8 +24,8 @@ pub mod hooks;
 pub mod hub;
 pub mod id_bridge;
 pub mod keep_awake;
-#[cfg(test)]
-mod legacy1; // nothing in the running server calls it yet
+#[cfg(debug_assertions)]
+mod legacy1; // compared with 1.x in debug builds only
 pub mod org_scale;
 pub mod org_store;
 pub mod org_wire;
