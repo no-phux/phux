@@ -85,11 +85,16 @@ fn core_understands_everything_the_wire_can_say() {
 
 /// Requests a peer has no way to send. `RUN_*` reports have messages of
 /// their own.
-const NOT_ON_THE_WIRE: [&str; 11] = [
+///
+/// Whoever adds a request to core that only the server makes adds its name
+/// here, as it is in JSON, in the same commit. One that a client may send
+/// goes into `phux_protocol::v2::Op` instead, and so into the schema.
+const NOT_ON_THE_WIRE: &[&str] = &[
     "close_expired",
     "owed_settled",
     "set_facts",
     "start_again",
+    "hand_over",
     "run_started",
     "run_resumed",
     "run_ended",
@@ -98,6 +103,7 @@ const NOT_ON_THE_WIRE: [&str; 11] = [
     "withdraw",
     // Only for clients older than 2.0.
     "session_arrange",
+    "session_await",
 ];
 
 fn assert_same<C: DeserializeOwned, W: DeserializeOwned>(what: &str) {
@@ -161,7 +167,11 @@ fn the_wire_has_every_request_a_peer_may_send() {
     let mut ops = names::<core::Op>();
     let all = ops.len();
     ops.retain(hidden);
-    assert_eq!(ops, names::<wire::Op>());
+    assert_eq!(
+        ops,
+        names::<wire::Op>(),
+        "core and the wire differ; a request only the server makes belongs in NOT_ON_THE_WIRE"
+    );
     assert!(
         all > ops.len() + NOT_ON_THE_WIRE.len(),
         "core lost some of them"
