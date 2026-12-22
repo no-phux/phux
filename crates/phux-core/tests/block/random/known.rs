@@ -3,6 +3,7 @@
 
 use phux_core::block::Side;
 
+use super::heirs::Heir;
 use super::play::play;
 use super::step::PLAIN as NEW;
 use super::step::{
@@ -344,4 +345,47 @@ fn a_block_not_shared_any_more_is_named_in_no_answer() {
         on(0, Act::Withdraw(FIRST, 3, Voice::Creator)),
     ];
     holds_on(&history, (3, 0));
+}
+
+/// A run goes to a registration with a proof: it must be told of a stop, a
+/// new server must still look at the run, and the one before must not take it
+/// back once the new one is away, nor settle what waits to stop.
+#[test]
+fn a_proven_registration_gets_a_run_with_all_that_is_open_about_it() {
+    let plain = Heir {
+        run: FIRST,
+        stopped: false,
+        restarted: false,
+        gone: false,
+        wrong: None,
+        says: Ok(Word::Ended(0)),
+    };
+    let going = || {
+        vec![
+            open(NEW, At::NewTab(None, None)),
+            Act::Report(FIRST, Word::Started, Which::Current, Voice::Creator),
+        ]
+    };
+    let after = |more: Vec<Act>| [going(), more].concat();
+    let stopped = Heir {
+        stopped: true,
+        ..plain
+    };
+    holds(after(vec![Act::Heir(stopped)]), (4, 1));
+    let taken_back = Heir {
+        gone: true,
+        says: Err(2),
+        ..plain
+    };
+    holds(after(vec![Act::Heir(taken_back)]), (3, 1));
+    let closed = close(Target::Block(FIRST), 0);
+    holds(after(vec![closed, Act::Heir(taken_back)]), (4, 1));
+    let restarted = Heir {
+        restarted: true,
+        ..plain
+    };
+    let history = after(vec![Act::Heir(restarted)]);
+    let history: Vec<_> = history.into_iter().map(|act| on(0, act)).collect();
+    let world = play(&history, true);
+    assert!(world.faults.is_empty(), "{:#?}", world.faults);
 }

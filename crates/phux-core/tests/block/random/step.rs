@@ -4,6 +4,8 @@
 use phux_core::block::Side;
 use proptest::prelude::*;
 
+use super::heirs::{Heir, Wrong};
+
 /// Which of several. Past [`GHOSTS`] it is one that is gone.
 #[derive(Debug, Clone, Copy)]
 pub struct Pick(pub u8);
@@ -239,6 +241,7 @@ pub enum Act {
     Import(Option<Pick>, bool),
     /// A host link carries one message.
     Mail(Pick),
+    Heir(Heir),
 }
 
 /// One thing that happens on one host.
@@ -397,6 +400,30 @@ fn word() -> impl Strategy<Value = Word> {
     ]
 }
 
+fn heir() -> impl Strategy<Value = Heir> {
+    let wrong = prop_oneof![Just(Wrong::Same), Just(Wrong::Away), Just(Wrong::Asks)];
+    let says = prop_oneof![
+        3 => word().prop_map(Ok),
+        1 => (0..4_u8).prop_map(Err),
+    ];
+    (
+        pick(),
+        any::<bool>(),
+        prop::bool::weighted(0.3),
+        any::<bool>(),
+        rarely(wrong),
+        says,
+    )
+        .prop_map(|(run, stopped, restarted, gone, wrong, says)| Heir {
+            run,
+            stopped,
+            restarted,
+            gone,
+            wrong,
+            says,
+        })
+}
+
 /// Making sessions, tabs and blocks.
 fn making() -> impl Strategy<Value = Act> {
     let on = prop_oneof![
@@ -505,6 +532,7 @@ fn links() -> impl Strategy<Value = Act> {
         3 => (new(), at(), on).prop_map(|(n, a, o)| Act::Open(n, a, o, Voice::Server)),
         2 => close,
         4 => pick().prop_map(Act::Mail),
+        3 => heir().prop_map(Act::Heir),
         1 => (pick(), Just(Again::Same)).prop_map(|(o, a)| Act::Retry(o, a)),
     ]
 }
