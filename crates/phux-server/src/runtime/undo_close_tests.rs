@@ -213,3 +213,36 @@ async fn ending_a_held_session_spares_the_one_a_pane_moved_to() {
     })
     .await;
 }
+
+/// Undo reopens the newest close that still has a pane to bring back: one
+/// whose pane has exited, or was put back by hand, does not hide the one
+/// before it.
+#[test]
+fn undo_skips_a_close_with_nothing_left_to_bring_back() {
+    assert_eq!(undo_past_a_close_that_is_moot(true), Some((true, 1)));
+    assert_eq!(undo_past_a_close_that_is_moot(false), Some((true, 2)));
+}
+
+/// Close two panes, then let the second exit or place it again. Returns
+/// whether an undo names the first, and how many panes are shown after it.
+fn undo_past_a_close_that_is_moot(exits: bool) -> Option<(bool, usize)> {
+    let mut state = ServerState::new();
+    let (id, first) = state.seed_session("main");
+    let second = state.add_pane_to_session(id)?;
+    let session = state.registry().session_key(id)?;
+    let wires = [first, second].map(|pane| state.idspace.intern_resource(pane));
+    for wire in &wires {
+        hold(&mut state, std::slice::from_ref(wire), false).ok()?;
+    }
+    if exits {
+        let _ = state.reap_resource(second);
+    } else {
+        let now = super::arrangement(&state, session)?;
+        let entry = EntryRef::member([77; 16], state.registry().resource_key(second)?);
+        let back = vec![group(7, LayoutNode::Leaf(entry))];
+        super::replace(&mut state, session, now.revision, back).ok()?;
+    }
+    let reopened = reopen(&mut state, &[]).ok()?;
+    let shown = super::placed(&state, session);
+    Some((reopened == wires[0], shown.len()))
+}

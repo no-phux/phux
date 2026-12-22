@@ -2,7 +2,8 @@
 //! leaves its session's layout at once, but its processes and scrollback
 //! stay for a grace the client chooses, so any client can put it back where
 //! it stood. When the grace ends it closes for real through the ordinary
-//! close path, which ends the process and drops its buffers.
+//! close path, which ends the process and drops its buffers. A pane placed
+//! again or moved to another session meanwhile is wanted: its close is off.
 //!
 //! ponytail: holds live in memory only. A hot upgrade inside a grace keeps
 //! the held panes running but out of the layout until their session closes;
@@ -25,8 +26,6 @@ pub(crate) const MAX_GRACE: Duration = Duration::from_secs(600);
 #[derive(Debug)]
 pub(crate) struct HeldClose {
     seq: u64,
-    /// The Terminals as the client named them, closed by these at expiry.
-    wire: Vec<WireResourceId>,
     keys: Vec<ResourceKey>,
     session: SessionKey,
     /// The session's groups before the close, to put them back from.
@@ -84,18 +83,49 @@ pub(crate) fn handle_reopen(state: &SharedState, ids: &[WireResourceId]) -> Comm
 
 /// Close a held close whose grace ran out, unless it was reopened.
 fn expire(state: &SharedState, seq: u64) {
-    let Some(held) = state.with_mut(|s| {
+    let Some((held, wire)) = state.with_mut(|s| {
+        settle(s);
         let closes = &mut s.held_closes_mut().closes;
         let at = closes.iter().position(|c| c.seq == seq)?;
-        Some(closes.remove(at))
+        let held = closes.remove(at);
+        let wire: Vec<_> = held.keys.iter().filter_map(|key| wire_of(s, key)).collect();
+        Some((held, wire))
     }) else {
         return;
     };
     let _ = if held.end_session {
-        super::commands::kill::kill_session_panes(state, &held.wire, Some(held.session))
+        super::commands::kill::kill_session_panes(state, &wire, Some(held.session))
     } else {
-        super::commands::kill::handle_close_tab_resources(state, &held.wire)
+        super::commands::kill::handle_close_tab_resources(state, &wire)
     };
+}
+
+/// Call off what no longer applies: a pane that left the session, or that a
+/// closed pane or tab now shows again somewhere. Closing a session leaves its
+/// layout alone, so there a place says nothing.
+fn settle(s: &mut ServerState) {
+    let mut closes = std::mem::take(&mut s.held_closes_mut().closes);
+    closes.retain_mut(|close| {
+        let Some(session) = s.org().session(&close.session) else {
+            return false;
+        };
+        let placed = placed(s, close.session);
+        close.keys.retain(|key| {
+            session.members.contains(key) && (close.end_session || !placed.contains(key))
+        });
+        close.end_session || !close.keys.is_empty()
+    });
+    s.held_closes_mut().closes = closes;
+}
+
+/// Every resource `session`'s layout shows.
+fn placed(s: &ServerState, session: SessionKey) -> Vec<ResourceKey> {
+    arrangement(s, session).map_or_else(Vec::new, |a| a.resources())
+}
+
+fn wire_of(s: &ServerState, key: &ResourceKey) -> Option<WireResourceId> {
+    let id = s.registry().resource_id(key)?;
+    s.idspace.resource_wire(id).cloned()
 }
 
 /// The new close's sequence number; `None` when every terminal it names is
@@ -105,8 +135,8 @@ fn hold(
     ids: &[WireResourceId],
     end_session: bool,
 ) -> Result<Option<u64>, CommandResult> {
+    settle(s);
     let mut keys = Vec::with_capacity(ids.len());
-    let mut wires = Vec::with_capacity(ids.len());
     let mut session = None;
     for wire in ids {
         let key = (s.idspace.resource_from_wire(wire))
@@ -120,7 +150,6 @@ fn hold(
         session = owner;
         if !keys.contains(&key) {
             keys.push(key);
-            wires.push(wire.clone());
         }
     }
     let Some(session) = session else {
@@ -157,12 +186,7 @@ fn hold(
     // Moved to a later close (a second tap on Close, a pane of a closed
     // tab), Undo would reopen it from a layout it was already gone from,
     // and the first close's timer would still end it.
-    let fresh = |key: &ResourceKey| !held.closes.iter().any(|c| c.keys.contains(key));
-    let (wire, keys): (Vec<_>, Vec<_>) = wires
-        .into_iter()
-        .zip(keys)
-        .filter(|(_, key)| fresh(key))
-        .unzip();
+    keys.retain(|key| !held.closes.iter().any(|c| c.keys.contains(key)));
     if keys.is_empty() {
         return Ok(None);
     }
@@ -170,7 +194,6 @@ fn hold(
     let seq = held.next;
     held.closes.push(HeldClose {
         seq,
-        wire,
         keys,
         session,
         before,
@@ -184,6 +207,7 @@ fn reopen(s: &mut ServerState, ids: &[WireResourceId]) -> Result<WireResourceId,
         .filter_map(|wire| s.idspace.resource_from_wire(wire))
         .filter_map(|id| s.registry().resource_key(id))
         .collect();
+    settle(s);
     let closes = &mut s.held_closes_mut().closes;
     let mut picked = Vec::new();
     if ids.is_empty() {
@@ -200,15 +224,13 @@ fn reopen(s: &mut ServerState, ids: &[WireResourceId]) -> Result<WireResourceId,
     // On a layout-commit error, return remaining holds so they are not orphaned.
     let mut remaining: Vec<HeldClose> = picked.into_iter().rev().collect();
     while let Some(close) = remaining.first() {
-        let members = (s.org().session(&close.session)).map_or_default(|r| r.members.clone());
-        let alive: Vec<_> = (close.keys.iter())
-            .filter(|key| members.contains(key))
-            .copied()
-            .collect();
         if let Some(current) = arrangement(s, close.session)
             && !close.before.is_empty()
         {
-            let groups = restore(&current, &close.before, &alive);
+            let placed = current.resources();
+            let away = close.keys.iter().filter(|key| !placed.contains(key));
+            let away: Vec<_> = away.copied().collect();
+            let groups = restore(&current, &close.before, &away);
             if groups != current.groups
                 && let Err(err) = replace(s, close.session, current.revision, groups)
             {
@@ -218,11 +240,8 @@ fn reopen(s: &mut ServerState, ids: &[WireResourceId]) -> Result<WireResourceId,
                 return Err(err);
             }
         }
-        let _ = remaining.remove(0);
-        shown = shown.or_else(|| {
-            let id = s.registry().resource_id(alive.first()?)?;
-            s.idspace.resource_wire(id).cloned()
-        });
+        let close = remaining.remove(0);
+        shown = shown.or_else(|| wire_of(s, close.keys.first()?));
     }
     shown.ok_or_else(|| CommandResult::error(ErrorCode::NotFound, "nothing to reopen"))
 }
