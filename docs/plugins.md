@@ -130,6 +130,9 @@ fields for each section. Start with `id`, `name`, `version` and `min_phux_versio
 - `manifest = 2` says the package also has parts for a newer phux. This one
   loads what it knows and `phux plugin validate` lists what it leaves out.
   Without that line an unknown key refuses the plugin.
+  Keep `min_phux_version` at the oldest phux the package works with, a 1.x
+  version: an older phux refuses a package that asks for a newer one, whatever
+  else it carries.
 - Lua script names share the eight-entry limit and ID namespace with
   `[[startup]]`. Paths are relative, `/`-separated `.lua` files under the plugin
   root; symlinks are refused, including intermediate directories.
