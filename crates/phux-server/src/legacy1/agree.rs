@@ -3,9 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use phux_core::block::{
-    ActsFor, Alias, Block, BlockKey, Kept, Model, Record, Session, Tab, TabKey, Why,
-};
+use phux_core::block::{Alias, Block, BlockKey, Kept, Model, Record, Session, Tab, TabKey, Why};
 use phux_core::{
     ArrangementOwner, Delta, InstanceId, Org, ResourceKey, Revision, SessionKey, Stamp,
 };
@@ -14,19 +12,33 @@ use super::Step;
 use super::given::{GENERATION, unknown};
 use super::take::{Reader, block_key, take};
 
-/// The records `step` changed that are not the same in `model`.
-pub(super) fn touched(model: &Model, step: &Step<'_>) -> Vec<Record> {
+/// The records `step` changed that are not the same in `model`, which was
+/// `before`. What is bound to a block that changed is looked at too: 1.x says
+/// nothing about it.
+pub(super) fn touched(before: &Model, model: &Model, step: &Step<'_>) -> Vec<Record> {
     let read = Reader { org: step.org };
     let mut differs = Vec::new();
     for delta in &step.transition.deltas {
-        match delta {
-            Delta::PutSession(old) => {
-                let is = model.session(old.key);
-                // Its order is compared with its tabs, when they changed.
-                let same =
-                    is.cloned().map(session_said) == read.session(old.key, &[]).map(session_said);
-                differs.extend((!same).then_some(Record::Session(old.key)));
+        let key = match delta {
+            Delta::PutResource(old) => old.key,
+            Delta::RemoveResource(key) => *key,
+            _ => continue,
+        };
+        for bound in before.with_bound(block_key(key)) {
+            let old = ResourceKey::from_bytes(*bound.as_bytes());
+            differs.extend(block(model, read, old));
+            // One that changed session may be in a tab there.
+            let was = before.block(bound).map(|row| row.session);
+            let is = read.org.resource(&old).map(|old| read.session_of(old));
+            if let Some(is) = is.filter(|_| is != was) {
+                differs.extend(session(model, read, is));
+                differs.extend(tabs(model, read, is));
             }
+        }
+    }
+    for delta in &step.transition.deltas {
+        match delta {
+            Delta::PutSession(old) => differs.extend(session(model, read, old.key)),
             Delta::DeleteSession(key) => {
                 let gone = model.session(*key).is_none();
                 differs.extend((!gone).then_some(Record::Session(*key)));
@@ -46,6 +58,13 @@ pub(super) fn touched(model: &Model, step: &Step<'_>) -> Vec<Record> {
         }
     }
     differs
+}
+
+fn session(model: &Model, read: Reader<'_>, key: SessionKey) -> Option<Record> {
+    let is = model.session(key).cloned().map(session_said);
+    // Its order is compared with its tabs, when they changed.
+    let same = is == read.session(key, &[]).map(session_said);
+    (!same).then_some(Record::Session(key))
 }
 
 fn block(model: &Model, read: Reader<'_>, key: ResourceKey) -> Option<Record> {
@@ -159,7 +178,6 @@ fn block_said(mut row: Block) -> Block {
         alias: Alias(0),
         started_by: unknown().into(),
         chosen: Kept::default(),
-        acts_for: ActsFor::Unknown.into(),
         created: Stamp(0),
         revision: Revision::FIRST,
         ..row
