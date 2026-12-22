@@ -298,7 +298,7 @@ mod tests {
     /// Every build of the 2.0 server keeps out of both 1.x profiles, through a
     /// symlink too.
     #[test]
-    fn line_two_keeps_out_of_every_1x_profile() {
+    fn line_two_keeps_out_of_every_1x_profile() -> std::io::Result<()> {
         let home = Path::new("/phux-test-home/u");
         let layout = layout(home);
         for profile in ["phux", "phux-dev"] {
@@ -311,13 +311,14 @@ mod tests {
         let own = home.join(".local/state/phux-v2/org/v2.sqlite3");
         assert!(refuse_line_two_in(&layout, &own).is_ok());
 
-        let temp = tempfile::tempdir().unwrap();
+        let temp = tempfile::tempdir()?;
         let state = temp.path().join("real/.local/state/phux");
-        std::fs::create_dir_all(&state).unwrap();
+        std::fs::create_dir_all(&state)?;
         let link = temp.path().join("scratch");
-        std::os::unix::fs::symlink(&state, &link).unwrap();
+        std::os::unix::fs::symlink(&state, &link)?;
         let layout = super::tests::layout(&temp.path().join("real"));
         assert!(refuse_line_two_in(&layout, &link.join("v2.sqlite3")).is_err());
+        Ok(())
     }
 
     /// The refusal is a short failure line and one `hint: ` line per
