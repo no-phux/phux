@@ -30,7 +30,8 @@ object now has the same number.
   a close.
 - `ARRANGEMENT_REPLACE` writes the whole document, so a client redoes its own
   change on a fresh read before each write and keeps what others did since
-  its copy was read. When both changed one tab it writes nothing and says so.
+  its copy was read. New panes both added to one tab all go in; when both
+  changed a tab in any other way it writes nothing and says so.
 - A tab without a name is shown by its position and written back without one.
 
 The pure [core apply](../crates/phux-core/src/apply.rs) owns these invariants
@@ -54,8 +55,8 @@ terminal, never a subtree.
 - A member appears once per arrangement, tabs included. Losing the default
   promotes the next tab; losing the last collapses the leaf and its split.
 - A slot is one unit for split, zoom, swap and move. `name:G.P` counts slots;
-  `@N` names any tab, and `name:G` covers every tab of every slot in `G`, so
-  closing `G` closes them all.
+  `@N` names any tab. `kill` and `tag` take `name:G` as every tab of every
+  slot in `G`; other commands take what each slot shows.
 - The stored default is what a fresh attach and older clients show. It moves
   only on add, remove, reorder, or [`phux slot next|prev`](./reference/cli.md#phux-slot);
   attached client keys ([keys](./reference/keys.md)) change only that client.

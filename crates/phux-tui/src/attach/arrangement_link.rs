@@ -199,6 +199,21 @@ impl ArrangementLink {
         self.loaded
     }
 
+    /// The layout last read was not adopted. This client's copy is no edit of
+    /// it, so nothing may be saved until a read is.
+    pub(in crate::attach) fn discard(&mut self) {
+        self.loaded = false;
+        self.base = ArrangementDoc::default();
+    }
+
+    /// The panes `document` places that the arrangement it was made from
+    /// did not have.
+    pub(in crate::attach) fn placed_since(&self, document: &ArrangementDoc) -> Vec<ResourceId> {
+        let mut placed = document.panes();
+        placed.retain(|pane| self.base.group_of(pane).is_none());
+        placed
+    }
+
     /// Consume a proven arrangement identity change, not an I/O failure.
     pub(in crate::attach) fn take_geometry_reset(&mut self) -> bool {
         std::mem::take(&mut self.geometry_reset_owed)

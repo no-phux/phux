@@ -60,6 +60,25 @@ impl Scene {
         Ok(ops.save(&read, &document).await?)
     }
 
+    /// Another pane of the session, in no tab yet.
+    async fn open_pane(&self) -> Result<ResourceId, Box<dyn std::error::Error>> {
+        Ok(geometry_adoption::add_third(&self.socket).await)
+    }
+
+    /// Back to just attached: pane `a` alone, and no layout read yet.
+    fn as_just_attached(&mut self) -> Outcome {
+        let session = self.state.peers.focused_session.ok_or("no session")?;
+        let dial = crate::attach::Dial::uds(&self.socket);
+        let link = crate::attach::arrangement_link::ArrangementLink::lazy(dial, session);
+        self.state.arrangement = Some(link);
+        self.state.layout_read_complete = false;
+        self.state.mirror.workspace = ArrangementDoc::single(self.a.clone());
+        for pane in [&self.b, &self.extra] {
+            self.state.mirror.panes.remove(pane);
+        }
+        Ok(())
+    }
+
     async fn settle(&mut self) {
         self.state.arrangement_read_owed = true;
         settle_read(&mut self.state, &mut self.client, &mut self.out).await;
@@ -74,6 +93,17 @@ impl Scene {
     async fn until(&mut self, ready: impl Fn(&SessionLoop) -> bool) {
         drive(&mut self.state, &mut self.client, &mut self.out, ready).await;
     }
+}
+
+/// Split `new` off the right of `beside`.
+fn split_beside(doc: &mut ArrangementDoc, beside: &ResourceId, new: &ResourceId) {
+    let split = crate::layout::LayoutMutation::Split {
+        target: beside.clone(),
+        new_pane: new.clone(),
+        dir: crate::layout::SplitDir::Horizontal,
+        ratio: 0.5,
+    };
+    assert!(crate::layout::apply_mutation(doc, &split).is_ok());
 }
 
 /// The other client's tab lands after this client's last read. Saving a
@@ -130,6 +160,110 @@ fn an_edit_of_a_tab_a_peer_just_changed_is_reported_not_saved() {
         assert_eq!(scene.state.mirror.workspace.groups[0].name, "theirs");
         scene.rename("mine").await;
         assert_eq!(scene.stored().await?.groups[0].name, "mine");
+        Ok(())
+    });
+}
+
+/// Both clients split the same pane. Both new panes are in the tab.
+#[test]
+fn two_clients_splitting_one_tab_orphan_nothing() {
+    on_a_server("both-split.sock", async |scene| {
+        let peers = scene.extra.clone();
+        let beside = scene.a.clone();
+        scene
+            .peer_edit(|doc| split_beside(doc, &beside, &peers))
+            .await?;
+        let new = scene.open_pane().await?;
+        let anchor = scene.a.clone();
+        split_beside(&mut scene.state.mirror.workspace, &anchor, &new);
+        scene.state.broadcast_layout().await;
+        let stored = scene.stored().await?;
+        assert_eq!(stored.groups.len(), 1);
+        for pane in [&scene.a, &scene.b, &peers, &new] {
+            assert_eq!(stored.group_of(pane), Some(0), "{pane} in {stored:?}");
+        }
+        Ok(())
+    });
+}
+
+/// The peer closed the view this client split. There is nowhere to put the
+/// new pane back, so it gets a tab of its own.
+#[test]
+fn a_pane_whose_split_lost_its_place_gets_its_own_tab() {
+    on_a_server("split-lost.sock", async |scene| {
+        let gone = scene.a.clone();
+        scene
+            .peer_edit(|doc| {
+                doc.remove_pane(&gone);
+            })
+            .await?;
+        let new = scene.open_pane().await?;
+        let anchor = scene.a.clone();
+        split_beside(&mut scene.state.mirror.workspace, &anchor, &new);
+        scene.state.mirror.panes.insert(
+            new.clone(),
+            crate::attach::pane_state::PaneSlot::new_with_size(80, 24)?,
+        );
+        scene.state.broadcast_layout().await;
+        scene.settle().await;
+        let stored = scene.stored().await?;
+        assert_eq!(stored.group_of(&new), Some(1), "{stored:?}");
+        assert_eq!(stored.groups[1].stored_name(), None);
+        assert_eq!(stored.group_of(&scene.a), None, "the peer closed it");
+        Ok(())
+    });
+}
+
+/// The stored layout holds only another host's pane, which this attach was not
+/// told of, so the first read is set aside. That is no edit of it: a save
+/// waits until the layout is loaded, and then keeps the remote tab.
+#[test]
+fn a_layout_set_aside_is_not_written_over() {
+    on_a_server("set-aside.sock", async |scene| {
+        let remote = ResourceId::satellite(phux_protocol::ids::SatelliteHost::new("edge"), 4);
+        let tab = remote.clone();
+        scene
+            .peer_edit(|doc| *doc = ArrangementDoc::single(tab))
+            .await?;
+        scene.as_just_attached()?;
+        scene.settle().await;
+        assert!(scene.state.arrangement_unloaded());
+        scene.rename("mine").await;
+        assert_eq!(scene.stored().await?.panes(), std::slice::from_ref(&remote));
+        scene.settle().await;
+        scene.rename("mine").await;
+        let stored = scene.stored().await?;
+        assert_eq!(stored.panes(), [remote]);
+        assert_eq!(stored.groups[0].name, "mine");
+        Ok(())
+    });
+}
+
+/// The first layout read is slow. Meanwhile a peer adds a tab and the pane
+/// this client attached to ends. What the read then brings is shown and kept.
+#[test]
+fn a_late_first_read_keeps_a_peers_layout() {
+    on_a_server("late-read.sock", async |scene| {
+        scene.as_just_attached()?;
+        let added = scene.extra.clone();
+        scene
+            .peer_edit(|doc| doc.add_group("peer".to_owned(), added))
+            .await?;
+        let mut control = Connection::connect(&scene.socket).await?;
+        for pane in [&scene.a, &scene.b] {
+            phux_client::kill::kill_resource(&mut control, 1, pane.clone()).await?;
+        }
+        scene.settle().await;
+        let ended = scene.a.clone();
+        scene
+            .until(move |state| !state.mirror.panes.contains_key(&ended))
+            .await;
+        let extra = scene.extra.clone();
+        assert!(scene.state.mirror.arranges(&extra), "the peer's tab shows");
+        scene.state.broadcast_layout().await;
+        let stored = scene.stored().await?;
+        assert_eq!(stored.group_of(&extra), Some(0), "{stored:?}");
+        assert_eq!(stored.groups[0].name, "peer");
         Ok(())
     });
 }

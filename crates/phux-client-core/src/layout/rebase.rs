@@ -4,7 +4,8 @@
 //! record whole. [`rebase`] is what keeps that from erasing another client's
 //! edit made meanwhile: it compares the copy the edit started from (`base`)
 //! with the edited copy (`ours`) and with a fresh read (`theirs`), tab by
-//! tab, and applies only what this client changed. A tab both changed is a
+//! tab, and applies only what this client changed. New panes both split into
+//! one tab all go in ([`added`]). Any other tab both changed is a
 //! [`RebaseConflict`], and then nothing is to be written.
 
 use std::collections::HashSet;
@@ -14,11 +15,14 @@ use thiserror::Error;
 
 use super::{ArrangementDoc, Group, LayoutNode, Slot};
 
+mod added;
+
 /// Why an edit cannot be redone on the stored arrangement.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum RebaseConflict {
-    /// Both clients changed this tab.
-    #[error("another client changed tab {0:?} at the same time")]
+    /// Both clients changed this tab: its name in quotes, or its place in the
+    /// tab bar when nobody named it.
+    #[error("another client changed tab {0} at the same time")]
     Tab(String),
     /// Both clients reordered the tabs, differently.
     #[error("another client reordered the tabs at the same time")]
@@ -57,14 +61,10 @@ pub fn rebase(
         ours: &ours,
         theirs,
     };
-    let mut merged = ArrangementDoc::new();
-    for id in docs.order()? {
-        if let Some((group, slots)) = docs.merged(id)? {
-            merged.groups.push(group);
-            merged.slots.extend(slots);
-        }
-    }
-    docs.check(&merged)?;
+    let mut merged = match docs.merge() {
+        Err(RebaseConflict::Tab(label)) => added::merge(&docs).ok_or(RebaseConflict::Tab(label))?,
+        merged => merged?,
+    };
     let active = ours.groups.get(ours.active).map(|group| group.id);
     merged.active = (merged.groups.iter())
         .position(|group| Some(group.id) == active)
@@ -102,8 +102,18 @@ impl Tab<'_> {
             .collect()
     }
 
+    /// What the tab bar calls it: a tab is numbered from 0 unless someone
+    /// gave it a name that is more than a number.
     fn conflict(self) -> RebaseConflict {
-        RebaseConflict::Tab(self.group.name.clone())
+        let named = (self.group.stored_name())
+            .filter(|name| !name.bytes().all(|byte| byte.is_ascii_digit()));
+        RebaseConflict::Tab(named.map_or_else(
+            || {
+                let at = self.doc.groups.iter().position(|g| g.id == self.group.id);
+                at.unwrap_or_default().to_string()
+            },
+            |name| format!("{name:?}"),
+        ))
     }
 }
 
@@ -162,6 +172,19 @@ fn ids(doc: &ArrangementDoc) -> Vec<GroupId> {
 }
 
 impl Sides<'_> {
+    /// Both edits applied, tab by tab.
+    fn merge(&self) -> Result<ArrangementDoc, RebaseConflict> {
+        let mut merged = ArrangementDoc::new();
+        for id in self.order()? {
+            if let Some((group, slots)) = self.merged(id)? {
+                merged.groups.push(group);
+                merged.slots.extend(slots);
+            }
+        }
+        self.check(&merged)?;
+        Ok(merged)
+    }
+
     /// The tab `id` after both edits; `None` when one of them removed it.
     fn merged(&self, id: GroupId) -> Result<Option<(Group, Vec<Slot>)>, RebaseConflict> {
         let sides = (tab(self.base, id), tab(self.ours, id), tab(self.theirs, id));
@@ -267,14 +290,14 @@ fn both(
     } else if ours.same_layout(theirs) || base.is_some_and(|base| theirs.same_layout(base)) {
         ours
     } else {
-        return Err(ours.conflict());
+        return Err(theirs.conflict());
     };
     let name = if base.is_some_and(|base| ours.same_name(base)) {
         theirs
     } else if ours.same_name(theirs) || base.is_some_and(|base| theirs.same_name(base)) {
         ours
     } else {
-        return Err(ours.conflict());
+        return Err(theirs.conflict());
     };
     let mut group = name.group.clone();
     group.state = layout.group.state.clone();

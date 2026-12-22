@@ -275,8 +275,7 @@ impl super::SessionLoop {
         let active = workspace.active;
         for id in unplaced {
             tracing::info!(resource = %id, "placing a live pane the stored layout omits");
-            let name = workspace.default_group_name();
-            workspace.add_group(name, id);
+            workspace.add_unnamed_group(id);
             self.mirror.geometry.reconcile(workspace);
         }
         workspace.active = active;
@@ -309,10 +308,7 @@ impl super::SessionLoop {
                     .find(|window| window.id == info.window_id)
             })
             .flatten()
-            .map_or_else(
-                || self.mirror.workspace.default_group_name(),
-                |window| window.name.clone(),
-            );
+            .map(|window| window.name.clone());
         let inventory_leaves = crate::layout::leaves(&layout);
         if self.mirror.workspace.groups.len() == 1 {
             let bootstrap = self.mirror.workspace.groups[0]
@@ -323,7 +319,9 @@ impl super::SessionLoop {
             if bootstrap.len() == 1 && inventory_leaves.iter().any(|leaf| bootstrap.contains(leaf))
             {
                 let w = &mut self.mirror.workspace.groups[0];
-                w.name = name;
+                if let Some(name) = name {
+                    w.rename(name);
+                }
                 w.state.tree = Some(layout);
                 w.state.focus = Some(id.clone());
                 self.mirror.workspace.active = 0;
@@ -331,7 +329,10 @@ impl super::SessionLoop {
                 return true;
             }
         }
-        self.mirror.workspace.add_group(name, id.clone());
+        match name {
+            Some(name) => self.mirror.workspace.add_group(name, id.clone()),
+            None => self.mirror.workspace.add_unnamed_group(id.clone()),
+        }
         if let Some(ls) = self.mirror.workspace.active_group_mut() {
             ls.tree = Some(layout);
             ls.focus = Some(id.clone());

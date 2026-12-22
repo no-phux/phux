@@ -85,6 +85,29 @@ fn closing_a_tab_closes_stacked_panes() {
     );
 }
 
+/// Killing a locked tab ends nothing, stacked panes included. A verb that
+/// takes one pane still takes a tab showing one, whatever is behind it.
+#[test]
+#[ignore = "spawns a real server; runs in the e2e lane"]
+fn killing_a_locked_tab_closes_nothing() {
+    let server = start();
+    let shown = format!("@{}", running(&server)[0]);
+    let hidden = format!("@{}", spawn(&server, &["spawn", "--target", &shown]));
+    server.success(&["slot", "add", &hidden, "--to", &shown]);
+    server.success(&["slot", "next", "work:0"]);
+    let (code, _, stderr) = server.run(&["kill", "work:0"]);
+    assert_ne!(code, 0);
+    assert!(stderr.contains("2 panes, 1 of them stacked"), "{stderr}");
+    server.success(&["lock", "work:0"]);
+    let before = running(&server);
+    let (code, _, stderr) = server.run(&["kill", "--yes", "work:0"]);
+    assert_ne!(code, 0);
+    assert!(stderr.contains("locked"), "{stderr}");
+    assert_eq!(running(&server), before);
+    server.success(&["unlock", "work:0"]);
+    server.success(&["kill", "--yes", "work:0"]);
+}
+
 /// Closing the only tab of a persistent session, a stack here, leaves the
 /// session empty rather than ending it.
 #[test]

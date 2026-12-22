@@ -430,19 +430,32 @@ fn closing_a_window_closes_stacked_blocks() -> Result<(), Box<dyn std::error::Er
         pane: ids::parse_block(&blocks[1])?,
         to: ids::parse_block(&blocks[0])?,
     };
-    tokio::runtime::Builder::new_current_thread()
+    let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
-        .build()?
-        .block_on(async {
-            let mut conn =
-                phux_client::attach::connection::Connection::connect(&server.socket).await?;
-            let state = phux_client::state::get_state_on(&mut conn).await?;
-            let (snapshot, _) = state.into_parts();
-            let named = (snapshot.sessions.iter()).find(|session| session.name == "stack");
-            let id = named.ok_or("no session")?.id;
-            LayoutOps::new(&mut conn, id, 1).mutate(stacked).await?;
-            Ok::<_, Box<dyn std::error::Error>>(())
-        })?;
+        .build()?;
+    let mut conn = runtime.block_on(phux_client::attach::connection::Connection::connect(
+        &server.socket,
+    ))?;
+    let (arrangement, tab) = runtime.block_on(async {
+        let state = phux_client::state::get_state_on(&mut conn).await?;
+        let (snapshot, _) = state.into_parts();
+        let named = (snapshot.sessions.iter()).find(|session| session.name == "stack");
+        let id = named.ok_or("no session")?.id;
+        let mut ops = LayoutOps::new(&mut conn, id, 1);
+        ops.mutate(stacked).await?;
+        let read = ops.read_arrangement().await?;
+        let tab = read.document.groups.first().ok_or("no tab")?.id;
+        Ok::<_, Box<dyn std::error::Error>>((read.key, tab))
+    })?;
+    let close = json!({"session_id": session, "window_id": window["window_id"]});
+
+    // Locked, it refuses whole: no block ends first.
+    let lock = phux_client::org::lock_group(&mut conn, arrangement, tab, true);
+    runtime.block_on(lock)?;
+    let refused = host.call("session.close_window", args(close.clone()));
+    assert!(refused.is_err_and(|error| error.to_string().contains("locked")));
+    let unlock = phux_client::org::lock_group(&mut conn, arrangement, tab, false);
+    runtime.block_on(unlock)?;
 
     let listing = json!({ "session_id": session });
     let listed = call(&host, "session.list_blocks", listing.clone());
@@ -453,11 +466,7 @@ fn closing_a_window_closes_stacked_blocks() -> Result<(), Box<dyn std::error::Er
         Some(&window["window_id"]),
         "{listed}"
     );
-    call(
-        &host,
-        "session.close_window",
-        json!({"session_id": session, "window_id": window["window_id"]}),
-    );
+    call(&host, "session.close_window", close);
     eventually(&host, "session.list_blocks", &listing, |listed| {
         !blocks
             .iter()

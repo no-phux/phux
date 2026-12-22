@@ -45,7 +45,8 @@ async fn prepare(
         (Some(terminal), _) => vec![terminal],
         // Without the layout a tab would mean its whole session.
         (None, Selector::Group(..) | Selector::Pane(..) | Selector::Key(_)) => {
-            crate::state::resolve_targets_on(&mut conn, selector, &snapshot).await?
+            let tab = crate::state::tab_panes_on(&mut conn, selector, &snapshot).await?;
+            tab.panes
         }
         (None, _) => selector::resolve_with_tags(selector, &snapshot, &index),
     };

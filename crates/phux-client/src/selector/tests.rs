@@ -396,10 +396,11 @@ fn group_forms_resolve_against_the_arrangement() {
     }
 }
 
-/// `name:N` is the whole tab, the panes stacked behind a shown one too, that
-/// one first; `name:N.M` counts what shows.
+/// A tab form names what the tab shows, one pane per split position: a verb
+/// that takes one pane must never land on one stacked out of sight. `kill` and
+/// `tag` reach those through `state::tab_panes_on`.
 #[test]
-fn a_tab_target_reaches_stacked_panes() {
+fn a_tab_target_names_the_shown_panes() {
     use crate::layout::Slot;
     let snap = fixture();
     let mut arrangement = ArrangementDoc::single(ResourceId::local(101));
@@ -414,7 +415,7 @@ fn a_tab_target_reaches_stacked_panes() {
         ..ResolveContext::default()
     };
     let found = |raw| parse(raw).map(|selector| resolve_in(&selector, &snap, &context));
-    assert_eq!(found("work:0").ok(), Some(ids(&[101, 100, 102])));
+    assert_eq!(found("work:0").ok(), Some(ids(&[101])));
     assert_eq!(found("work:0.0").ok(), Some(ids(&[101])));
     assert_eq!(found("work:0.1").ok(), Some(vec![]));
 }
