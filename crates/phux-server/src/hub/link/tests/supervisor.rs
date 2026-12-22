@@ -129,7 +129,7 @@ async fn refused_link_fails_relay_commands_fast() {
 
 /// A satellite of another protocol major is no network fault: no wait makes it
 /// answer. The hub says which side to update, leaves it alone, and looks again
-/// only when someone asks for it, a minute or more after the last time.
+/// when someone asks for it, a minute or more after the last time.
 #[tokio::test(start_paused = true)]
 async fn a_satellite_of_another_major_needs_updating_and_is_not_redialed() {
     use phux_protocol::wire::frame::{Command, CommandResult};
@@ -163,7 +163,7 @@ async fn a_satellite_of_another_major_needs_updating_and_is_not_redialed() {
 
             tokio::time::sleep(Duration::from_secs(50)).await;
             assert!(asked(&link).await.contains(says));
-            tokio::time::sleep(Duration::from_secs(3600)).await;
+            tokio::time::sleep(Duration::from_secs(400)).await;
             assert_eq!(transport.calls.get(), 1, "left alone while nobody asks");
             assert!(
                 asked(&link).await.contains(says),
@@ -173,6 +173,29 @@ async fn a_satellite_of_another_major_needs_updating_and_is_not_redialed() {
             assert_eq!(transport.calls.get(), 2);
             link.cancel.cancel();
         }
+    })
+    .await;
+}
+
+/// Nobody may ask for that machine again. Once it is updated it comes back all
+/// the same, though the hub looks only every ten minutes.
+#[tokio::test(start_paused = true)]
+async fn an_updated_satellite_comes_back_though_nobody_asks() {
+    on_local(async {
+        let refused = || Err("server requires 0.9.x; update the phux server".to_owned());
+        let transport =
+            ScriptTransport::new(vec![refused(), refused(), Ok(ScriptConn::open_forever())]);
+        let link = supervise(loopback_entry(), transport.clone());
+        link.wait(|s| matches!(s, LinkStatus::NeedsUpdating { .. }))
+            .await;
+        for looks in 1..=2 {
+            tokio::time::sleep(Duration::from_secs(590)).await;
+            assert_eq!(transport.calls.get(), looks, "left alone for ten minutes");
+            tokio::time::sleep(Duration::from_secs(15)).await;
+            assert_eq!(transport.calls.get(), looks + 1);
+        }
+        link.reach(LinkStatus::Connected).await;
+        link.cancel.cancel();
     })
     .await;
 }

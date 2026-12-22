@@ -74,7 +74,7 @@ pub(crate) enum LinkStatus {
     /// The link is established and authenticated.
     Connected,
     /// The satellite speaks another protocol major, so no retry can help.
-    /// Dialed again only when someone asks for it.
+    /// Dialed again when someone asks for it, or after some minutes.
     NeedsUpdating {
         /// Which side is older, and how to update it.
         reason: String,
