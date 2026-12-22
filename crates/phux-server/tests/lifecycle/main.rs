@@ -14,6 +14,7 @@ mod common;
 mod conditional_kill;
 mod crash_restart;
 mod document_input;
+mod document_lease;
 mod documents;
 mod fixed_cwd;
 mod idempotency;
