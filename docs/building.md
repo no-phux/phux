@@ -111,7 +111,7 @@ no Enter. Without bracketed paste, strip controls and replace line breaks.
 
 `phux` finds the server; `--socket` or `PHUX_SOCKET` picks another. With no
 server, commands exit 1 with `no_server`: tell the user to run `phux server`
-or `phux service install` rather than starting one. Joined [hub](./remote.md#linking-machines)
+or `phux service install` rather than starting one. Joined [hub](./remote-reference.md#linking-machines)
 machines appear as `mini/@7`. A phone speaks the [protocol](./protocol.md)
 over QUIC after `phux pair` and gets wire frames instead of this JSON.
 
@@ -154,7 +154,7 @@ phux agent list --json
 ```
 
 One row per pane (`agent.kind: "unknown"` if none). `terminal` is the address
-other commands take; `state` follows [agent states](./agents.md#agent-states);
+other commands take; `state` follows [agent states](./agent-reference.md#agent-states);
 `attention` sorts rows. Show `explanation` (also `phux agent explain`). `title`
 is the program title, else the pane's `phux rename` label. `address` is the
 `%name`, else `null` with `address_refusal` saying why. `phux agent show --json

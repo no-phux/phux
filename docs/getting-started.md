@@ -1,86 +1,92 @@
 ---
 group: start
 order: 2
-nav: Quickstart
+nav: Your first session
 ---
 
-# Getting started
+# Your first session
 
-Split a session into two panes, detach, then come back to the same two shells.
+Start something in a terminal, close the terminal, and come back to find it
+still running. It takes about two minutes.
 
-![Two panes in the demo session. Detaching reveals the local prompt. Reattaching shows the same two process IDs.](./assets/detach.svg)
+![A clock runs in a session called demo. You detach and get your own prompt back. When you attach again, the clock has kept going.](./assets/detach.svg)
 
 ## In a terminal
 
-[Install phux](./install.md), then open a terminal outside phux.
-If you're using the desktop app, [start there](#in-the-desktop-app).
+[Install phux](./install.md) if you haven't, then open a terminal and run:
 
 ```sh
 phux new demo
 ```
 
-If `demo` already exists, use a new name throughout this exercise.
-
-## The prefix
-
-Press **Ctrl+A**, release both keys, then press **%**. You now have two panes
-side by side. In the new shell, print its PID:
+You get an ordinary shell with a sidebar and a status bar. Give it something
+to do:
 
 ```sh
-printf 'shell pid: %s\n' "$$"
+while sleep 1; do date; done
 ```
-
-`C-a` means Ctrl+A. Pause after it to see the [available keys](./reference/keys.md)
-or press Space to open the command palette.
 
 ## Detach and come back
 
-Press `C-a d`. Back in the original terminal, run:
+Press <kbd>Ctrl+A</kbd>, let go, then press <kbd>d</kbd>. You're back where you
+started, and phux tells you how to return:
+
+```text
+phux: detached from demo, still running; come back with `phux attach demo`
+```
+
+Close the whole terminal if you like. Then open a new one and run:
 
 ```sh
-phux ls
 phux attach demo
 ```
 
-Repeat the `printf` in the same pane. The PID should match.
-`exit` ends a shell. [Restarting the server](./concepts.md#what-survives-what)
-ends running jobs.
+The clock never stopped. A build, a dev server or a coding agent would have
+kept going too.
 
-To finish, detach again. If you created `demo` and are done with it,
-`phux kill demo` asks before ending the session. Use `phux detach demo` only
-to disconnect **every** client viewing `demo`; omitting the name disconnects
-all clients on the server.
+## The prefix
+
+Every phux key starts with <kbd>Ctrl+A</kbd>, written `C-a`. These five are
+enough for the first day:
+
+- `C-a %` splits the pane side by side. `C-a "` splits it top and bottom.
+- `C-a o` moves to the next pane.
+- `C-a c` opens a new tab.
+- `C-a d` detaches.
+- `C-a Space` searches every command, so you can forget the other four.
+
+Press `C-a` and wait a moment, and phux shows you what can come next.
+
+## If it didn't work
+
+- **`phux: command not found`**: open a new terminal so it picks up the install.
+- **`demo` is already taken**: pick another name, or run `phux attach demo`.
+- **The clock is gone**: a restart of the computer, or of the phux server, ends
+  running programs. [What survives what](./concepts.md#what-survives-what).
+- **Something else**: run `phux doctor`. It says what is wrong and how to fix it.
+
+Done playing? `phux kill demo` ends the session. It asks first.
 
 ## In the desktop app
 
-Open [the desktop app](./install.md#desktop-app) on the same host.
-Select an existing session or create one. Open the command palette
-(<kbd>⌘K</kbd> on macOS, <kbd>Ctrl+Shift+K</kbd> on Linux) and choose **Split right**.
-Quit and reopen the app to see both shells again.
-
-[Desktop shortcuts](./reference/app-keys.md) · [Pair a phone](./clients.md#phones)
-
-## Run an agent
-
-[Set up your agent](./agents.md#agent-setup), then start it in one pane and
-run `phux agent list` in another. In the terminal UI, `C-a q` jumps to an agent that needs you
-and `C-a Q` returns. [Coordinate two agents](./agent-quickstart.md).
-
-## Scroll and copy
-
-Press `C-a [` to enter copy mode. Search with `/`, type a term and press
-Enter. Press `v` to start selecting, move with the arrows, then press `y`
-to copy. Over SSH, your terminal must allow OSC 52 for clipboard access.
-See [copy mode keys](./keys.md#copy-mode-keys).
+The [desktop app](./install.md#desktop-app) shows the same sessions, `demo`
+included. Press <kbd>⌘K</kbd> on macOS or <kbd>Ctrl+Shift+K</kbd> on Linux to
+search every command. Quit the app whenever you like; your programs keep
+running. [All the app's keys](./reference/app-keys.md).
 
 ## Coming from tmux
 
-Use `C-a` in place of `C-b`. `tmux new-window` becomes `C-a c`; `C-a i`
-shows pane numbers; `C-a q` jumps to a pane that needs attention. Preview
-[tmux or Zellij key migration](./config.md#coming-from-another-multiplexer)
-before changing your bindings.
+You already know most of this. Use `C-a` where you used `C-b`, and
+[bring your own keys](./config.md#coming-from-another-multiplexer) if you'd
+rather not relearn them.
+
+<a id="scroll-and-copy"></a>
+
+To scroll back and copy, press `C-a [`. The
+[copy mode keys](./keys.md#copy-mode-keys) will feel familiar.
+
+<a id="run-an-agent"></a>
 
 ## Next
 
-Save a [project layout](./projects.md), [attach over SSH](./ssh.md#attaching-over-ssh),
-or [script a pane](./scripting.md).
+Put a coding agent in there: [pick your agent](./agents.md).

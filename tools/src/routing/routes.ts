@@ -28,7 +28,7 @@ const DOC_INPUTS: Record<string, Surface[]> = {
   // desktop shortcuts taught in getting-started.md.
   "docs/reference/app-keys.md": ["rune"],
   "docs/getting-started.md": ["rune"],
-  "docs/agents.md": ["phux"],
+  "docs/agent-reference.md": ["phux"],
   // examples_e2e runs this page's automation example.
   "docs/scripting.md": ["phux"],
   // client_contract.rs checks this page's JSON examples.

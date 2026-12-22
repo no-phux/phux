@@ -29,7 +29,7 @@ If something breaks, run `phux doctor` and check [troubleshooting](./troubleshoo
 
 ## Agents and automation
 
-- **Run agents:** [Set up an agent](./agents.md) · [Find one waiting for you](https://docs.phux.sh/agent-waiting) · [OpenCode](./opencode.md) · [ACP sessions](./acp.md)
+- **Run agents:** [Pick your agent](./agents.md) · [Claude Code](./claude-code.md) · [Commands and states](./agent-reference.md) · [Find one waiting for you](https://docs.phux.sh/agent-waiting) · [OpenCode](./opencode.md) · [ACP sessions](./acp.md)
 - **Give an agent a terminal:** [Agent quickstart](./agent-quickstart.md) · [Connect over MCP](https://docs.phux.sh/terminal-mcp)
 - **Write a script:** [Run a command in a pane](https://docs.phux.sh/pane-command) · [Scripting](./scripting.md) · [Examples](../examples/README.md)
 
@@ -37,7 +37,7 @@ If something breaks, run `phux doctor` and check [troubleshooting](./troubleshoo
 
 ## Remote and mobile
 
-[Connect a machine](./remote.md) · [Pair a phone](./clients.md#phones) ·
+[Connect a machine](./remote.md) · [Remote access in detail](./remote-reference.md) · [Pair a phone](./clients.md#phones) ·
 [SSH](./ssh.md) · [Tailscale](https://docs.phux.sh/tailscale) ·
 [Private displays](./private-displays.md) · [macOS VMs](./macos-leases.md)
 

@@ -14,7 +14,7 @@
 //             the site nav (`group:` and numeric `order:`), or opts out with
 //             `publish: false`. The website reads this; there is no catalog.
 //   words     user pages say tab and pane (./words.ts)
-//   jargon    start and connect pages name no internals (./words.ts)
+//   jargon    start, agents, everyday and connect pages name no internals (./words.ts)
 //
 // The command list comes from docs/reference/cli.md, which a unit test keeps
 // identical to the binary, so this needs no build.
@@ -492,6 +492,9 @@ export function citations(text: string): [number, string][] {
 /** Nav groups. no-phux/website renders exactly these, in this order. */
 export const NAV_GROUPS = [
   "start",
+  "agents",
+  "everyday",
+  "more",
   "customize",
   "automate",
   "connect",
