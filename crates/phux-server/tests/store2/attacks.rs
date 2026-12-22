@@ -134,7 +134,7 @@ fn a_damaged_counter_locks_nobody_out_and_repeats_nothing() {
         "UPDATE creators SET generation = 1 WHERE name = 'acme.gen'",
         "UPDATE creators SET generation = 'x' WHERE name = 'acme.gen'",
         "UPDATE creators SET name = 'acme.gem' WHERE name = 'acme.gen'",
-        "UPDATE registrations SET generation = 1 WHERE generation = 3 AND creator = 'acme.gen'",
+        "UPDATE registrations SET generation = 77 WHERE generation = 3 AND creator = 'acme.gen'",
         "UPDATE registrations SET creator = x'00' WHERE generation = 3 AND creator = 'acme.gen'",
     ] {
         for holds in [true, false] {

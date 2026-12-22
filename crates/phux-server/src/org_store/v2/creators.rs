@@ -24,8 +24,8 @@ pub struct Registration<'a> {
     /// The hash of the secret that lets it prove later that it is the same
     /// one. The secret itself is never stored.
     pub proof_hash: [u8; 32],
-    /// Every earlier generation that still matters: live ones, and those a
-    /// run or a stop names. The proofs of all others are forgotten.
+    /// Every earlier generation a live connection has, or a run or a stop
+    /// names. The rows of all others go, but for the newest of each line.
     pub held: &'a BTreeSet<CreatorGeneration>,
 }
 
@@ -68,13 +68,8 @@ impl Store {
         let next = known.max(floor(&db)?) + 1;
         let declaration = text_value(registration.declaration);
         db.put_creator(name, next, now, declaration)?;
-        let earlier: Vec<i64> = tx
-            .prepare_cached("SELECT generation FROM registrations WHERE creator = ?1")?
-            .query_map([name], |row| row.get(0))?
-            .collect::<Result<_, _>>()?;
-        let held = |known: &i64| registration.held.contains(&generation(*known));
-        for gone in earlier.iter().filter(|known| !held(known)) {
-            let keys = [text_value(name), Value::Integer(*gone)];
+        for (gone, _) in outlived(&db, registration)? {
+            let keys = [text_value(name), integer(gone.get())];
             table::drop(&tx, table::REGISTRATIONS, &keys)?;
         }
         let values = vec![
@@ -87,26 +82,43 @@ impl Store {
         Ok(CreatorGeneration(next))
     }
 
-    /// The generation whose proof hashes to this, so that a creator that
-    /// shows it follows from that one. Works across a restart.
+    /// Every registration that was given the proof with this hash, so that a
+    /// creator that shows it follows from all of them. Empty when nobody was
+    /// given it, or it was cancelled. Works across a restart.
     ///
     /// # Errors
     ///
     /// [`Error`] when the store can't be read.
-    pub fn proven(
+    pub fn line(
         &self,
         creator: &CreatorName,
         proof_hash: &[u8; 32],
-    ) -> Result<Option<CreatorGeneration>, Error> {
-        let found: Option<i64> = self
-            .conn
-            .prepare_cached(
-                "SELECT MAX(generation) FROM registrations WHERE creator = ?1 AND proof_hash = ?2",
-            )?
-            .query_row(params![creator.as_str(), proof_hash.as_slice()], |row| {
-                row.get(0)
-            })?;
-        Ok(found.map(generation))
+    ) -> Result<BTreeSet<CreatorGeneration>, Error> {
+        let mut line = self.conn.prepare_cached(
+            "SELECT generation FROM registrations WHERE creator = ?1 AND proof_hash = ?2",
+        )?;
+        let of = params![creator.as_str(), proof_hash.as_slice()];
+        let found = line.query_map(of, |row| row.get(0))?;
+        found.map(|row| Ok(generation(row?))).collect()
+    }
+
+    /// Forget every proof a creator was ever given: whoever shows one from
+    /// now on is refused, and can only start anew. For an owner who thinks
+    /// that one was stolen. Its blocks, runs and counter stay.
+    ///
+    /// # Errors
+    ///
+    /// [`Error`]; every proof still counts.
+    pub fn cancel_proofs(&mut self, creator: &CreatorName) -> Result<(), Error> {
+        let (_, tx) = self.begin()?;
+        tx.execute(
+            "DELETE FROM registrations WHERE creator = ?1",
+            [creator.as_str()],
+        )?;
+        tx.commit()?;
+        // What is gone must not be read from the write-ahead file either.
+        self.fold_soon();
+        Ok(())
     }
 
     /// What is known about a creator, if anything of it was ever here.
@@ -117,6 +129,40 @@ impl Store {
     pub fn creator(&self, name: &CreatorName) -> Result<Option<Creator>, Error> {
         known_in(&self.conn, &self.shape, name.as_str())
     }
+}
+
+/// Lines nothing depends on whose newest proof is kept all the same, for each
+/// creator. One that never shows its proof starts a line every time, and
+/// would fill the store.
+pub const IDLE_LINES: usize = 1000;
+
+/// The registrations nobody needs any more once another is made.
+fn outlived(
+    db: &Db<'_>,
+    registration: &Registration<'_>,
+) -> Result<Vec<(CreatorGeneration, Vec<u8>)>, Error> {
+    let mut all = db.tx.prepare_cached(
+        "SELECT generation, proof_hash FROM registrations WHERE creator = ?1
+         ORDER BY generation DESC",
+    )?;
+    let rows = all.query_map([registration.creator.as_str()], |row| {
+        Ok((generation(row.get(0)?), row.get(1)?))
+    })?;
+    let mut lines = BTreeSet::from([registration.proof_hash.to_vec()]);
+    let mut idle = 0;
+    let mut gone = Vec::new();
+    for row in rows {
+        let (generation, line): (CreatorGeneration, Vec<u8>) = row?;
+        let is_newest = lines.insert(line.clone());
+        if registration.held.contains(&generation) {
+            continue;
+        }
+        idle += usize::from(is_newest);
+        if !is_newest || idle > IDLE_LINES {
+            gone.push((generation, line));
+        }
+    }
+    Ok(gone)
 }
 
 /// The name in `meta` of a generation no creator is given that one or a lower

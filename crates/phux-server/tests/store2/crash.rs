@@ -266,7 +266,7 @@ fn killed_at_any_write_of_a_registration() {
             "told before it was kept, at {limit}"
         );
         assert_eq!(
-            store.proven(&name, &[1; 32]).unwrap().is_some(),
+            !store.line(&name, &[1; 32]).unwrap().is_empty(),
             known.is_some()
         );
         let next = store

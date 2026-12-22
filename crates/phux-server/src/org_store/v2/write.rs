@@ -30,6 +30,11 @@ pub struct Beside {
     pub options: BTreeMap<BlockKey, Opaque>,
     /// What each block saved, for [`Delta::PutSaved`].
     pub saved: BTreeMap<BlockKey, Opaque>,
+    /// Blocks this request makes private
+    /// ([`phux_core::block::Withdrawn::NotShared`]), and the name each had.
+    /// The deltas take the name out of every record, and this out of what was
+    /// set aside.
+    pub forget: BTreeMap<BlockKey, Option<String>>,
 }
 
 /// The bytes of one block, once they are the ones its request named.

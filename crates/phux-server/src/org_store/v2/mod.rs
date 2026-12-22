@@ -57,7 +57,7 @@ use phux_work::snapshot::{SnapshotError, snapshot, snapshot_dir};
 use rusqlite::types::Value;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
-pub use creators::{Creator, Registration};
+pub use creators::{Creator, IDLE_LINES, Registration};
 pub use error::Error;
 pub use mend::SetAside;
 pub use read::Claimed;
@@ -260,10 +260,16 @@ impl Store {
         if let Some(receipt) = &transition.receipt {
             receipts += db.put_receipt(receipt)?;
         }
+        for (block, name) in &beside.forget {
+            read::forget(&db, *block, name.as_deref())?;
+        }
         db.put_meta("journal_seq", &journal_seq.to_be_bytes())?;
         let receipts = db.prune(receipts)?;
         tx.commit()?;
         self.receipts = receipts;
+        if !beside.forget.is_empty() {
+            self.fold_soon();
+        }
         self.fold_if_large();
         Ok(())
     }
@@ -356,6 +362,10 @@ impl Store {
     /// Copy the store into a new, checked, private file under `backups/`
     /// beside it, and return its path. Safe while the store is in use. The
     /// copy holds whatever the store holds, secrets included.
+    ///
+    /// Nothing is ever taken out of a copy. The name of a conversation that
+    /// is no longer shared goes from the store, and stays in every copy made
+    /// before: whoever wants it gone deletes those from `backups/`.
     ///
     /// # Errors
     ///
