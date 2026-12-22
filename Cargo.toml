@@ -140,7 +140,9 @@ serde = { version = "1", features = ["derive"] }
 # Upgrade snapshots can exceed serde's default depth; see state/upgrade_blob.rs.
 # float_roundtrip: a stored fraction this build does not know must come back
 # exactly (crates/phux-core/src/block/open.rs).
-serde_json = { version = "1", features = ["float_roundtrip", "unbounded_depth"] }
+# preserve_order: agent-client-protocol turns it on in every build with `phux`,
+# so every crate builds and tests with the key order that ships.
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "unbounded_depth"] }
 # SIMD search skips plain-text runs in the PTY output hot path.
 memchr = "2"
 toml = "1"
