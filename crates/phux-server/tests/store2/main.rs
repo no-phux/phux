@@ -9,15 +9,20 @@
     reason = "integration tests"
 )]
 
+mod attacks;
 mod cost;
 mod crash;
 mod creators;
 mod damage;
+mod fuzz;
 // The host that core's own tests hold to its rules.
 #[path = "../../../phux-core/tests/block/ops/host.rs"]
 #[allow(dead_code, reason = "core's tests use the rest")]
 mod host;
 mod kept;
+mod kills;
+mod lost;
+mod newer;
 mod refusals;
 mod server;
 mod support;

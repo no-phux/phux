@@ -10,6 +10,7 @@ use rusqlite::config::DbConfig;
 use rusqlite::{Connection, OpenFlags};
 
 use super::error::Error;
+use super::log::beside;
 
 /// What this build writes. Additions an older 2.x build may ignore raise only
 /// this.
@@ -30,18 +31,20 @@ const APPLICATION: i32 = i32::from_be_bytes(*b"phx2");
 const USER_VERSION: i32 = 2;
 
 pub(super) const TABLES: &str = r"
-CREATE TABLE meta (k TEXT PRIMARY KEY, v BLOB NOT NULL);
+CREATE TABLE meta (k TEXT PRIMARY KEY, v BLOB NOT NULL, sum BLOB NOT NULL);
 CREATE TABLE sessions (
     key BLOB PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
     revision INTEGER NOT NULL,
-    record TEXT NOT NULL
+    record TEXT NOT NULL,
+    sum BLOB NOT NULL
 );
 CREATE TABLE tabs (
     key BLOB PRIMARY KEY,
     session BLOB NOT NULL,
     revision INTEGER NOT NULL,
-    record TEXT NOT NULL
+    record TEXT NOT NULL,
+    sum BLOB NOT NULL
 );
 CREATE TABLE blocks (
     key BLOB PRIMARY KEY,
@@ -51,73 +54,95 @@ CREATE TABLE blocks (
     flavor TEXT NOT NULL,
     run_state TEXT,
     revision INTEGER NOT NULL,
-    record TEXT NOT NULL
+    record TEXT NOT NULL,
+    sum BLOB NOT NULL
 );
 CREATE TABLE payloads (
     block BLOB PRIMARY KEY,
     options_format TEXT NOT NULL,
     options BLOB NOT NULL,
     saved_format TEXT,
-    saved BLOB
+    saved BLOB,
+    sum BLOB NOT NULL
 );
 CREATE TABLE runs (
     block BLOB NOT NULL,
     run INTEGER NOT NULL,
+    at INTEGER NOT NULL,
     record TEXT NOT NULL,
+    sum BLOB NOT NULL,
     PRIMARY KEY (block, run)
 );
+CREATE INDEX runs_at ON runs(at);
 CREATE TABLE closes (
     close BLOB PRIMARY KEY,
     asked INTEGER NOT NULL,
     until INTEGER NOT NULL,
-    record TEXT NOT NULL
+    record TEXT NOT NULL,
+    sum BLOB NOT NULL
 );
 CREATE TABLE owed (
     host BLOB NOT NULL,
     block BLOB NOT NULL,
     record TEXT NOT NULL,
+    sum BLOB NOT NULL,
     PRIMARY KEY (host, block)
 );
 CREATE TABLE stops (
     block BLOB NOT NULL,
     run INTEGER NOT NULL,
     record TEXT NOT NULL,
+    sum BLOB NOT NULL,
     PRIMARY KEY (block, run)
 );
-CREATE TABLE hosts (key BLOB PRIMARY KEY, label TEXT NOT NULL, record TEXT NOT NULL);
+CREATE TABLE hosts (key BLOB PRIMARY KEY, label TEXT NOT NULL, record TEXT NOT NULL, sum BLOB NOT NULL);
 CREATE TABLE externals (
     creator TEXT NOT NULL,
     external TEXT NOT NULL,
     block BLOB NOT NULL,
     closed INTEGER,
     record TEXT NOT NULL,
+    sum BLOB NOT NULL,
     PRIMARY KEY (creator, external)
 );
-CREATE TABLE callers (token_hash BLOB PRIMARY KEY, block BLOB NOT NULL, record TEXT NOT NULL);
+CREATE TABLE callers (token_hash BLOB PRIMARY KEY, block BLOB NOT NULL, record TEXT NOT NULL, sum BLOB NOT NULL);
 CREATE TABLE creators (
     name TEXT PRIMARY KEY,
     generation INTEGER NOT NULL,
     seen_at INTEGER NOT NULL,
-    declaration TEXT
+    declaration TEXT,
+    sum BLOB NOT NULL
 );
 CREATE TABLE registrations (
     creator TEXT NOT NULL,
     generation INTEGER NOT NULL,
     proof_hash BLOB NOT NULL,
+    sum BLOB NOT NULL,
     PRIMARY KEY (creator, generation)
 );
-CREATE TABLE receipts (operation BLOB PRIMARY KEY, at INTEGER NOT NULL, receipt TEXT NOT NULL);
+CREATE TABLE receipts (
+    operation BLOB PRIMARY KEY,
+    at INTEGER NOT NULL,
+    receipt TEXT NOT NULL,
+    sum BLOB NOT NULL
+);
 CREATE INDEX receipts_at ON receipts(at);
-CREATE TABLE tombstones (key BLOB PRIMARY KEY, removed_at INTEGER NOT NULL);
+CREATE TABLE tombstones (key BLOB PRIMARY KEY, removed_at INTEGER NOT NULL, sum BLOB NOT NULL);
 CREATE INDEX tombstones_removed_at ON tombstones(removed_at);
 CREATE TABLE quarantine (
+    id INTEGER PRIMARY KEY,
     source TEXT NOT NULL,
-    key BLOB,
     at INTEGER NOT NULL,
     reason TEXT NOT NULL,
-    record TEXT NOT NULL
+    record NOT NULL,
+    columns TEXT NOT NULL,
+    seen INTEGER,
+    sum BLOB NOT NULL
 );
 ";
+
+/// How long a write waits for a reader from outside.
+pub(super) const BUSY: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// What is at a path, told from its first bytes. SQLite never opens a file
 /// that is not ours: that alone can change one.
@@ -145,11 +170,14 @@ pub(super) fn find(path: &Path) -> Result<Found, Error> {
     Ok(if ours { Found::Ours } else { Found::Other })
 }
 
-/// The 1.x store this one would stand beside.
+/// The 1.x store this one would stand beside. One that can't be looked at
+/// is there.
 pub(super) fn old_store_beside(path: &Path) -> Option<PathBuf> {
     let name = path.file_name()?.to_str()?;
     let old = path.with_file_name(name.strip_suffix("v2.sqlite3")?.to_owned() + "v1.sqlite3");
-    old.exists().then_some(old)
+    let looked = old.symlink_metadata();
+    let gone = looked.is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
+    (!gone).then_some(old)
 }
 
 /// Refuse where this store may never be, before anything is written there.
@@ -161,6 +189,14 @@ pub(super) fn check_place(path: &Path) -> Result<(), Error> {
         .is_some_and(|name| name.ends_with("v1.sqlite3"));
     if old {
         return Err(Error::NotOurs(path.to_path_buf()));
+    }
+    // A link can lead anywhere, also to a file that is yet to be made, and
+    // gives one store two locks.
+    for end in ["", "-wal", "-shm", "-journal", ".lock"] {
+        let file = beside(path, end);
+        if file.is_symlink() {
+            return Err(Error::Link(file));
+        }
     }
     Ok(())
 }
@@ -174,15 +210,13 @@ pub(super) struct Lock {
 impl Lock {
     pub(super) fn take(path: &Path) -> Result<Self, Error> {
         use rustix::fs::{FlockOperation, flock};
-        let mut lock = path.as_os_str().to_owned();
-        lock.push(".lock");
         let file = OpenOptions::new()
             .read(true)
             .write(true)
             .create(true)
             .truncate(false)
             .mode(0o600)
-            .open(lock)?;
+            .open(beside(path, ".lock"))?;
         match flock(&file, FlockOperation::NonBlockingLockExclusive) {
             Ok(()) => Ok(Self { _file: file }),
             Err(rustix::io::Errno::WOULDBLOCK) => Err(Error::InUse(path.to_path_buf())),
@@ -235,6 +269,11 @@ fn flags() -> OpenFlags {
 
 fn configure(conn: &Connection) -> Result<(), Error> {
     conn.pragma_update(None, "synchronous", "FULL")?;
-    conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    // When the write-ahead file is folded in, the store waits for the drive
+    // itself: what is folded in is written nowhere else.
+    conn.pragma_update(None, "checkpoint_fullfsync", true)?;
+    // The store does that itself (`Store::fold`).
+    conn.pragma_update(None, "wal_autocheckpoint", 0)?;
+    conn.busy_timeout(BUSY)?;
     Ok(())
 }

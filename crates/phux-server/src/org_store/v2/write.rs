@@ -5,15 +5,22 @@ use std::collections::BTreeMap;
 use phux_core::Stamp;
 use phux_core::block::{
     Alias, BlockKey, Delta, Kept, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, Opaque, Payload, Receipt,
-    Run, write_row,
+    Run, Session, Tab, write_row,
 };
+use rusqlite::Transaction;
 use rusqlite::types::Value;
-use rusqlite::{OptionalExtension as _, Transaction, params, params_from_iter};
 use sha2::{Digest as _, Sha256};
 
 use super::error::Error;
-use super::rows::{self, block_key, close_key, owed_key, run_key, session_key, tab_key, whole};
+use super::rows::{
+    self, Row as _, block_key, close_key, integer, owed_key, run_key, session_key, tab_key,
+    text_value,
+};
+use super::table::{self, Raw, Shape};
 use crate::org_store::{RECEIPT_CAP, RECEIPT_HORIZON_MS, TOMBSTONE_HORIZON_MS};
+
+/// How long a run that is over and no longer on its block is kept.
+const PAST_RUN_HORIZON_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 
 /// The creators' bytes that travel beside a request. The transition names
 /// them only by digest.
@@ -45,223 +52,283 @@ fn named<'a>(
     Ok(given)
 }
 
-pub(super) fn exec(
-    tx: &Transaction<'_>,
-    sql: &str,
-    params: impl rusqlite::Params,
-) -> Result<usize, Error> {
-    Ok(tx.prepare_cached(sql)?.execute(params)?)
+/// One transaction, and what every write in it needs.
+#[derive(Clone, Copy)]
+pub(super) struct Db<'a> {
+    pub(super) tx: &'a Transaction<'a>,
+    pub(super) shape: &'a Shape,
+    pub(super) now: Stamp,
 }
 
-pub(super) fn put_meta(tx: &Transaction<'_>, key: &str, value: &[u8]) -> Result<(), Error> {
-    exec(
-        tx,
-        "INSERT INTO meta (k, v) VALUES (?1, ?2) ON CONFLICT(k) DO UPDATE SET v = excluded.v",
-        params![key, value],
-    )?;
-    Ok(())
-}
-
-pub(super) fn put_next_alias(tx: &Transaction<'_>, next: Alias) -> Result<(), Error> {
-    put_meta(tx, "next_alias", &next.0.to_be_bytes())
-}
-
-/// Remember that a creator exists, without saying it ever registered.
-pub(super) fn see_creator(tx: &Transaction<'_>, name: &str, now: Stamp) -> Result<(), Error> {
-    exec(
-        tx,
-        "INSERT INTO creators (name, generation, seen_at) VALUES (?1, 0, ?2)
-         ON CONFLICT(name) DO NOTHING",
-        params![name, whole(now.as_millis())],
-    )?;
-    Ok(())
-}
-
-fn put_options(tx: &Transaction<'_>, block: BlockKey, options: &Opaque) -> Result<(), Error> {
-    exec(
-        tx,
-        "INSERT INTO payloads (block, options_format, options) VALUES (?1, ?2, ?3)
-         ON CONFLICT(block) DO UPDATE SET options_format = excluded.options_format,
-             options = excluded.options",
-        params![
-            block.as_bytes().as_slice(),
-            &*options.format,
-            &options.bytes[..]
-        ],
-    )?;
-    Ok(())
-}
-
-/// A block shown from an old layout has no options, so saving for one makes
-/// its row with empty ones.
-fn put_saved(tx: &Transaction<'_>, block: BlockKey, saved: &Opaque) -> Result<(), Error> {
-    exec(
-        tx,
-        "INSERT INTO payloads (block, options_format, options, saved_format, saved)
-         VALUES (?1, '', x'', ?2, ?3)
-         ON CONFLICT(block) DO UPDATE SET saved_format = excluded.saved_format,
-             saved = excluded.saved",
-        params![
-            block.as_bytes().as_slice(),
-            &*saved.format,
-            &saved.bytes[..]
-        ],
-    )?;
-    Ok(())
-}
-
-pub(super) fn put_payload(
-    tx: &Transaction<'_>,
-    block: BlockKey,
-    payload: &Payload,
-) -> Result<(), Error> {
-    put_options(tx, block, &payload.options)?;
-    if let Some(saved) = &payload.saved {
-        put_saved(tx, block, saved)?;
+impl Db<'_> {
+    pub(super) fn put_meta(&self, key: &str, value: &[u8]) -> Result<(), Error> {
+        let values = vec![text_value(key), Value::Blob(value.to_vec())];
+        self.shape.put(self.tx, table::META, values)
     }
-    Ok(())
-}
 
-fn put_run(tx: &Transaction<'_>, block: BlockKey, run: &Kept<Run>) -> Result<(), Error> {
-    let [block, number] = run_key(block, run.id);
-    let record = Value::Text(write_row(run)?);
-    exec(
-        tx,
-        "INSERT INTO runs (block, run, record) VALUES (?, ?, ?)
-         ON CONFLICT(block, run) DO UPDATE SET record = excluded.record",
-        params_from_iter([block, number, record]),
-    )?;
-    Ok(())
-}
-
-/// The block's row, its bytes and its past runs. The tombstone says the key
-/// was used.
-fn drop_block(tx: &Transaction<'_>, block: BlockKey, now: Stamp) -> Result<(), Error> {
-    let key = block.as_bytes().as_slice();
-    exec(tx, "DELETE FROM blocks WHERE key = ?1", [key])?;
-    exec(tx, "DELETE FROM payloads WHERE block = ?1", [key])?;
-    exec(tx, "DELETE FROM runs WHERE block = ?1", [key])?;
-    exec(
-        tx,
-        "INSERT INTO tombstones (key, removed_at) VALUES (?1, ?2)
-         ON CONFLICT(key) DO UPDATE SET removed_at = excluded.removed_at",
-        params![key, whole(now.as_millis())],
-    )?;
-    Ok(())
-}
-
-/// Write one receipt; how many rows that added.
-pub(super) fn put_receipt(tx: &Transaction<'_>, receipt: &Receipt) -> Result<u64, Error> {
-    let operation = receipt.operation.as_bytes().as_slice();
-    let had = tx
-        .prepare_cached("SELECT 1 FROM receipts WHERE operation = ?1")?
-        .query_row([operation], |_| Ok(()))
-        .optional()?
-        .is_some();
-    exec(
-        tx,
-        "INSERT INTO receipts (operation, at, receipt) VALUES (?1, ?2, ?3)
-         ON CONFLICT(operation) DO UPDATE SET at = excluded.at, receipt = excluded.receipt",
-        params![
-            operation,
-            whole(receipt.at.as_millis()),
-            write_row(receipt)?
-        ],
-    )?;
-    Ok(u64::from(!had))
-}
-
-/// Carry out one write; how many receipts it added.
-pub(super) fn apply(
-    tx: &Transaction<'_>,
-    delta: &Delta,
-    beside: &Beside,
-    now: Stamp,
-) -> Result<u64, Error> {
-    match delta {
-        Delta::PutSession(row) => rows::put(tx, &**row)?,
-        Delta::DropSession(key) => {
-            rows::drop::<phux_core::block::Session>(tx, &session_key(*key))?;
-        }
-        Delta::PutTab(row) => rows::put(tx, &**row)?,
-        Delta::DropTab(key) => rows::drop::<phux_core::block::Tab>(tx, &tab_key(*key))?,
-        Delta::PutBlock(row) => {
-            rows::put(tx, &**row)?;
-            see_creator(tx, row.made_by.creator.as_str(), now)?;
-        }
-        Delta::PutOptions(block, digest) => {
-            let limit = ("options", MAX_OPTIONS_BYTES);
-            put_options(tx, *block, named(&beside.options, *block, digest, limit)?)?;
-        }
-        Delta::PutSaved(block, digest) => {
-            let limit = ("saved state", MAX_SAVED_BYTES);
-            put_saved(tx, *block, named(&beside.saved, *block, digest, limit)?)?;
-        }
-        Delta::DropSaved(block) => {
-            exec(
-                tx,
-                "UPDATE payloads SET saved_format = NULL, saved = NULL WHERE block = ?",
-                params_from_iter(block_key(*block)),
-            )?;
-        }
-        Delta::DropBlock(key) => drop_block(tx, *key, now)?,
-        Delta::DropTombstone(key) => {
-            exec(
-                tx,
-                "DELETE FROM tombstones WHERE key = ?",
-                params_from_iter(block_key(*key)),
-            )?;
-        }
-        Delta::PutClose(row) => rows::put(tx, &**row)?,
-        Delta::DropClose(key) => {
-            rows::drop::<phux_core::block::PendingClose>(tx, &close_key(*key))?;
-        }
-        Delta::PutOwed(row) => rows::put(tx, &**row)?,
-        Delta::DropOwed(host, block) => {
-            rows::drop::<phux_core::block::Owed>(tx, &owed_key(*host, *block))?;
-        }
-        Delta::PutStop(row) => rows::put(tx, &**row)?,
-        Delta::DropStop(block, run) => {
-            rows::drop::<phux_core::block::PendingStop>(tx, &run_key(*block, *run))?;
-        }
-        Delta::PutReceipt(receipt) => return put_receipt(tx, receipt),
-        Delta::PutExternal(row) => rows::put(tx, &**row)?,
-        Delta::PastRun(block, run) => put_run(tx, *block, run)?,
-        Delta::NextAlias(next) => put_next_alias(tx, *next)?,
+    pub(super) fn put_next_alias(&self, next: Alias) -> Result<(), Error> {
+        self.put_meta("next_alias", &next.0.to_be_bytes())
     }
-    Ok(0)
-}
 
-/// Drop receipts past their time, then the oldest beyond the most kept, and
-/// tombstones past theirs. Each walks only the rows it drops. How many
-/// receipts are left of `receipts`.
-pub(super) fn prune(tx: &Transaction<'_>, now: Stamp, receipts: u64) -> Result<u64, Error> {
-    let old = |horizon: u64| whole(now.as_millis().saturating_sub(horizon));
-    let count = |rows: usize| u64::try_from(rows).unwrap_or(u64::MAX);
-    let expired = exec(
-        tx,
-        "DELETE FROM receipts WHERE at < ?1",
-        [old(RECEIPT_HORIZON_MS)],
-    )?;
-    let mut left = receipts.saturating_sub(count(expired));
-    let over = left.saturating_sub(count(RECEIPT_CAP));
-    if over > 0 {
-        let dropped = exec(
-            tx,
-            // The bound on `at` keeps this on the index: only the oldest and
-            // their ties are sorted.
-            "DELETE FROM receipts WHERE operation IN (
-                 SELECT operation FROM receipts
-                 WHERE at <= (SELECT at FROM receipts ORDER BY at LIMIT 1 OFFSET ?1 - 1)
-                 ORDER BY at, operation LIMIT ?1)",
-            [whole(over)],
+    pub(super) fn put<T: rows::Row>(&self, row: &T) -> Result<(), Error> {
+        rows::put(self.tx, self.shape, row)
+    }
+
+    /// Remember that a creator exists, without saying it ever registered.
+    pub(super) fn see_creator(&self, name: &str) -> Result<(), Error> {
+        if table::has(self.tx, table::CREATORS, &[text_value(name)])? {
+            return Ok(());
+        }
+        self.put_creator(name, 0, self.now, Value::Null)
+    }
+
+    pub(super) fn put_creator(
+        &self,
+        name: &str,
+        generation: u64,
+        seen: Stamp,
+        declaration: Value,
+    ) -> Result<(), Error> {
+        let values = vec![
+            text_value(name),
+            integer(generation),
+            integer(seen.as_millis()),
+            declaration,
+        ];
+        self.shape.put(self.tx, table::CREATORS, values)
+    }
+
+    pub(super) fn put_payload(&self, block: BlockKey, payload: &Payload) -> Result<(), Error> {
+        let [key] = block_key(block);
+        let saved = payload.saved.as_ref();
+        let values = vec![
+            key,
+            text_value(&payload.options.format),
+            Value::Blob(payload.options.bytes.to_vec()),
+            saved.map_or(Value::Null, |saved| text_value(&saved.format)),
+            saved.map_or(Value::Null, |saved| Value::Blob(saved.bytes.to_vec())),
+        ];
+        self.shape.put(self.tx, table::PAYLOADS, values)
+    }
+
+    /// Change one half of a block's bytes. A block shown from an old layout
+    /// has no options, so saving for one makes its row with empty ones.
+    fn edit_payload(&self, block: BlockKey, edit: impl FnOnce(&mut Payload)) -> Result<(), Error> {
+        let empty = || Payload {
+            options: Opaque {
+                format: "".into(),
+                bytes: bytes::Bytes::new(),
+            },
+            saved: None,
+        };
+        let mut payload = payload(self.tx, self.shape, block)?.unwrap_or_else(empty);
+        edit(&mut payload);
+        self.put_payload(block, &payload)
+    }
+
+    fn put_run(&self, block: BlockKey, run: &Kept<Run>) -> Result<(), Error> {
+        let [block, number] = run_key(block, run.id);
+        let at = integer(self.now.as_millis());
+        let values = vec![block, number, at, Value::Text(write_row(run)?)];
+        self.shape.put(self.tx, table::RUNS, values)
+    }
+
+    /// The block's row, its bytes and its past runs. The tombstone says the
+    /// key was used.
+    fn drop_block(&self, block: BlockKey) -> Result<(), Error> {
+        let [key] = block_key(block);
+        table::drop(self.tx, table::BLOCKS, std::slice::from_ref(&key))?;
+        table::drop(self.tx, table::PAYLOADS, std::slice::from_ref(&key))?;
+        let mut runs = self
+            .tx
+            .prepare_cached("DELETE FROM runs WHERE block = ?1")?;
+        runs.execute([&key])?;
+        let values = vec![key, integer(self.now.as_millis())];
+        self.shape.put(self.tx, table::TOMBSTONES, values)
+    }
+
+    /// Write one receipt; how many rows that added.
+    pub(super) fn put_receipt(&self, receipt: &Receipt) -> Result<u64, Error> {
+        let [key] = close_key(receipt.operation);
+        let had = table::has(self.tx, table::RECEIPTS, std::slice::from_ref(&key))?;
+        let text = Value::Text(write_row(receipt)?);
+        let values = vec![key, integer(receipt.at.as_millis()), text];
+        self.shape.put(self.tx, table::RECEIPTS, values)?;
+        Ok(u64::from(!had))
+    }
+
+    /// Keep a request's id used without an answer, unless it has one. No
+    /// receipt reads as `null`.
+    pub(super) fn claim(&self, operation: phux_core::OperationId, at: Stamp) -> Result<(), Error> {
+        let [key] = close_key(operation);
+        if table::has(self.tx, table::RECEIPTS, std::slice::from_ref(&key))? {
+            return Ok(());
+        }
+        let values = vec![key, integer(at.as_millis()), text_value("null")];
+        self.shape.put(self.tx, table::RECEIPTS, values)
+    }
+
+    /// Carry out one write; how many receipts it added.
+    pub(super) fn apply(&self, delta: &Delta, beside: &Beside) -> Result<u64, Error> {
+        let tx = self.tx;
+        match delta {
+            Delta::PutSession(row) => self.put(&**row)?,
+            Delta::DropSession(key) => table::drop(tx, Session::DEF, &session_key(*key))?,
+            Delta::PutTab(row) => self.put(&**row)?,
+            Delta::DropTab(key) => table::drop(tx, Tab::DEF, &tab_key(*key))?,
+            Delta::PutBlock(row) => {
+                self.put(&**row)?;
+                self.see_creator(row.made_by.creator.as_str())?;
+            }
+            Delta::PutOptions(block, digest) => {
+                let limit = ("options", MAX_OPTIONS_BYTES);
+                let options = named(&beside.options, *block, digest, limit)?;
+                self.edit_payload(*block, |payload| payload.options = options.clone())?;
+            }
+            Delta::PutSaved(block, digest) => {
+                let limit = ("saved state", MAX_SAVED_BYTES);
+                let saved = named(&beside.saved, *block, digest, limit)?;
+                self.edit_payload(*block, |payload| payload.saved = Some(saved.clone()))?;
+            }
+            Delta::DropSaved(block) => {
+                if table::has(tx, table::PAYLOADS, &block_key(*block))? {
+                    self.edit_payload(*block, |payload| payload.saved = None)?;
+                }
+            }
+            Delta::DropBlock(key) => self.drop_block(*key)?,
+            Delta::DropTombstone(key) => table::drop(tx, table::TOMBSTONES, &block_key(*key))?,
+            Delta::PutClose(row) => self.put(&**row)?,
+            Delta::DropClose(key) => table::drop(tx, table::CLOSES, &close_key(*key))?,
+            Delta::PutOwed(row) => self.put(&**row)?,
+            Delta::DropOwed(host, block) => {
+                table::drop(tx, table::OWED, &owed_key(*host, *block))?;
+            }
+            Delta::PutStop(row) => self.put(&**row)?,
+            Delta::DropStop(block, run) => table::drop(tx, table::STOPS, &run_key(*block, *run))?,
+            Delta::PutReceipt(receipt) => return self.put_receipt(receipt),
+            Delta::PutExternal(row) => self.put(&**row)?,
+            Delta::PastRun(block, run) => self.put_run(*block, run)?,
+            Delta::NextAlias(next) => self.put_next_alias(*next)?,
+        }
+        Ok(0)
+    }
+
+    /// Drop receipts past their time, then the oldest beyond the most kept,
+    /// and past runs and tombstones past theirs. Each walks only the rows it drops. How
+    /// many receipts are left of `receipts`.
+    pub(super) fn prune(&self, receipts: u64) -> Result<u64, Error> {
+        let now = self.now.as_millis();
+        let old = |horizon: u64| rows::whole(now.saturating_sub(horizon));
+        let count = |rows: usize| u64::try_from(rows).unwrap_or(u64::MAX);
+        let delete = |sql, with: i64| -> Result<usize, Error> {
+            Ok(self.tx.prepare_cached(sql)?.execute([with])?)
+        };
+        let expired = delete(
+            "DELETE FROM receipts WHERE at < ?1",
+            old(RECEIPT_HORIZON_MS),
         )?;
-        left = left.saturating_sub(count(dropped));
+        let mut left = receipts.saturating_sub(count(expired));
+        let over = left.saturating_sub(count(RECEIPT_CAP));
+        if over > 0 {
+            let dropped = delete(
+                // The bound on `at` keeps this on the index: only the oldest
+                // and their ties are sorted.
+                "DELETE FROM receipts WHERE operation IN (
+                     SELECT operation FROM receipts
+                     WHERE at <= (SELECT at FROM receipts ORDER BY at LIMIT 1 OFFSET ?1 - 1)
+                     ORDER BY at, operation LIMIT ?1)",
+                rows::whole(over),
+            )?;
+            left = left.saturating_sub(count(dropped));
+        }
+        // A block that ended leaves its last run behind, and only this ever
+        // removes that.
+        delete("DELETE FROM runs WHERE at < ?1", old(PAST_RUN_HORIZON_MS))?;
+        delete(
+            "DELETE FROM tombstones WHERE removed_at < ?1",
+            old(TOMBSTONE_HORIZON_MS),
+        )?;
+        Ok(left)
     }
-    exec(
-        tx,
-        "DELETE FROM tombstones WHERE removed_at < ?1",
-        [old(TOMBSTONE_HORIZON_MS)],
-    )?;
-    Ok(left)
+
+    /// Keep something as it was found, and why it is not where it was.
+    pub(super) fn shelve(
+        &self,
+        source: &str,
+        record: Value,
+        columns: String,
+        reason: &str,
+    ) -> Result<(), Error> {
+        let record = match record {
+            Value::Null => text_value(""),
+            record => record,
+        };
+        let values = vec![
+            Value::Integer(self.last_shelved()? + 1),
+            text_value(source),
+            integer(self.now.as_millis()),
+            text_value(reason),
+            record,
+            Value::Text(columns),
+            Value::Null,
+        ];
+        self.shape.put(self.tx, table::QUARANTINE, values)
+    }
+
+    pub(super) fn last_shelved(&self) -> Result<i64, Error> {
+        let sql = "SELECT COALESCE(MAX(id), 0) FROM quarantine";
+        Ok(self.tx.query_row(sql, [], |row| row.get(0))?)
+    }
+
+    pub(super) fn shelve_raw(&self, raw: &Raw<'_>, reason: &str) -> Result<(), Error> {
+        let text = raw.def.columns.last().copied();
+        let text = text.filter(|name| matches!(*name, "record" | "receipt"));
+        let record = text.map_or(Value::Null, |name| raw.get(name).clone());
+        let rest = raw.cells.iter().filter(|(name, _)| Some(*name) != text);
+        let columns: serde_json::Map<_, _> = rest
+            .map(|(name, value)| ((*name).to_owned(), shown(value)))
+            .collect();
+        let columns = serde_json::Value::Object(columns).to_string();
+        self.shelve(raw.def.name, record, columns, reason)
+    }
+}
+
+/// Bytes as hex.
+fn shown(value: &Value) -> serde_json::Value {
+    match value {
+        Value::Null => serde_json::Value::Null,
+        Value::Integer(number) => (*number).into(),
+        Value::Real(number) => (*number).into(),
+        Value::Text(text) => text.clone().into(),
+        Value::Blob(bytes) => serde_json::json!({ "hex": hex::encode(bytes) }),
+    }
+}
+
+/// What a block's creator stored for it, once its checksum vouches for it: a
+/// damaged command must never run.
+pub(super) fn payload(
+    conn: &rusqlite::Connection,
+    shape: &Shape,
+    block: BlockKey,
+) -> Result<Option<Payload>, Error> {
+    let Some(raw) = shape.one(conn, table::PAYLOADS, &block_key(block))? else {
+        return Ok(None);
+    };
+    let opaque = |format: &str, bytes: &str| match (raw.get(format), raw.get(bytes)) {
+        (Value::Text(format), Value::Blob(bytes)) => Some(Opaque {
+            format: format.as_str().into(),
+            bytes: bytes.clone().into(),
+        }),
+        _ => None,
+    };
+    let options = opaque("options_format", "options").filter(|_| raw.is_whole());
+    let options = options.ok_or_else(|| {
+        Error::damaged(format!(
+            "the options of block {block} are not what was stored"
+        ))
+    })?;
+    Ok(Some(Payload {
+        options,
+        saved: opaque("saved_format", "saved"),
+    }))
 }
