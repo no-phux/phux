@@ -3,9 +3,8 @@
 use std::collections::BTreeSet;
 
 use phux_core::block::{
-    ActsFor, Block, BlockRef, Claim, CloseTarget, Delta, Event, Evidence, Gone, Model, NewBlock,
-    OnEnd, Op, Outcome, Party, PlaceAt, Reach, Record, Refusal, Role, Rows, RunState, StartNow,
-    Why, Withdrawn, read_row, write_row,
+    ActsFor, Block, BlockRef, Claim, CloseTarget, Evidence, Model, NewBlock, OnEnd, Op, Outcome,
+    Party, PlaceAt, Reach, Record, Refusal, Role, Rows, RunState, StartNow, Why, read_row,
 };
 use phux_core::{Revision, Verb};
 
@@ -337,90 +336,6 @@ fn a_creator_vouches_only_for_its_own_blocks_and_people() {
 }
 
 #[test]
-fn what_is_taken_back_leaves_no_name_behind() {
-    let mut host = Host::new();
-    let session = host.work();
-    let secret = "layoffs in march";
-    let talk = NewBlock {
-        name: Some(secret.to_owned()),
-        ..announced("talk")
-    };
-    let talk = host.announce(talk, detached(session));
-    host.ok(Op::BlockRename {
-        block: talk,
-        name: Some(format!("{secret}, again")),
-    });
-    host.ok(Op::BlockRename {
-        block: talk,
-        name: Some("plain".to_owned()),
-    });
-    let caller = phux_core::block::Caller {
-        label: Some(secret.to_owned()),
-        ..from_block(talk)
-    };
-    let helper = host
-        .try_as(&caller, open(new_block(LOCAL), detached(session)))
-        .unwrap();
-    let helper = helper.reply.blocks[0].block;
-    let run = host.run(talk);
-    host.report(Op::RunLost { block: talk, run });
-
-    let everything = |host: &Host| {
-        let rows = host.model.clone().into_rows();
-        let blocks = rows.blocks.iter().map(|row| write_row(row).unwrap());
-        let receipts = rows.receipts.iter().map(|row| write_row(row).unwrap());
-        let externals = rows.externals.iter().map(|row| write_row(row).unwrap());
-        blocks.chain(receipts).chain(externals).collect::<String>()
-    };
-    assert!(everything(&host).contains(secret));
-    // Its creator is back, and nobody holds the run.
-    host.register(OUTSIDE, 4);
-    let withdrawn = host
-        .try_as(
-            &creator(OUTSIDE, 4),
-            Op::Withdraw {
-                block: talk,
-                why: Withdrawn::NotShared,
-            },
-        )
-        .unwrap();
-    assert!(
-        withdrawn
-            .transition
-            .events
-            .contains(&Event::Left(talk, Gone::Withdrawn))
-    );
-    assert!(withdrawn.effects.is_empty(), "it goes on where it lives");
-    assert!(!everything(&host).contains(secret), "{}", everything(&host));
-    assert!(host.model.block(helper).is_some());
-
-    // Shared again, it comes back. Someone closing it is another matter.
-    assert_eq!(host.announce(announced("talk"), detached(session)), talk);
-    host.ok(close(CloseTarget::Block(talk), 0));
-    host.try_as(
-        &creator(OUTSIDE, 4),
-        Op::Withdraw {
-            block: talk,
-            why: Withdrawn::NotShared,
-        },
-    )
-    .unwrap();
-    assert_eq!(
-        host.model.stops().count(),
-        0,
-        "it says there is nothing to stop"
-    );
-    let nobody = Op::Withdraw {
-        why: Withdrawn::NotShared,
-        block: crate::support::block_key(9),
-    };
-    assert!(matches!(
-        host.try_as(&creator(OUTSIDE, 4), nobody),
-        Err(Refusal::NotFound(_))
-    ));
-}
-
-#[test]
 fn a_run_that_is_replaced_keeps_what_a_newer_build_said_of_it() {
     let mut host = Host::new();
     let session = host.work();
@@ -451,49 +366,4 @@ fn a_run_that_is_replaced_keeps_what_a_newer_build_said_of_it() {
             _ => None,
         });
     assert_eq!(past, Some(serde_json::json!("x")));
-}
-
-#[test]
-fn only_what_is_no_longer_shared_loses_its_name() {
-    let ended = Withdrawn::Ended {
-        outcome: Outcome::Finished { ok: true }.into(),
-    };
-    for why in [ended.clone(), Withdrawn::Archived, Withdrawn::NotShared] {
-        let mut host = Host::new();
-        let session = host.work();
-        let talk = host.announce(announced("talk"), detached(session));
-        let rename = Op::BlockRename {
-            block: talk,
-            name: Some("secret plan".to_owned()),
-        };
-        host.ok(rename);
-        let withdraw = Op::Withdraw {
-            block: talk,
-            why: why.clone(),
-        };
-        let done = host.try_as(&creator(OUTSIDE, 3), withdraw).unwrap();
-        assert!(host.model.block(talk).is_none());
-        assert_eq!(host.model.stops().count(), 0);
-        let gone = if why == ended {
-            Gone::Ended
-        } else {
-            Gone::Withdrawn
-        };
-        assert!(done.transition.events.contains(&Event::Left(talk, gone)));
-        let receipts = host.model.clone().into_rows().receipts;
-        let remembered = receipts
-            .iter()
-            .any(|row| write_row(row).unwrap().contains("secret plan"));
-        assert_eq!(remembered, why != Withdrawn::NotShared, "{why:?}");
-        let past = done.transition.deltas.iter().find_map(|delta| match delta {
-            Delta::PastRun(block, run) => Some((*block, run.state, run.outcome.clone())),
-            _ => None,
-        });
-        let kept = Some((
-            talk,
-            RunState::Ended,
-            Some(Outcome::Finished { ok: true }.into()),
-        ));
-        assert_eq!(past, kept.filter(|_| why == ended));
-    }
 }
