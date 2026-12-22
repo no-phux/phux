@@ -38,3 +38,32 @@ fn a_session_with_no_recorded_checkout_is_only_a_namesake() {
     let namesake = binding.namesake.map(made_in);
     assert_eq!(namesake.as_deref(), Some("recorded no checkout"));
 }
+
+/// One recorded elsewhere may still be this worktree's only when that place is
+/// gone and it was a checkout of the same repository.
+#[test]
+fn a_namesake_may_be_from_here_only_if_nothing_shows_otherwise() -> Result<(), String> {
+    let dir = tempfile::tempdir().map_err(|err| err.to_string())?;
+    let git = dir.path().join(".git");
+    std::fs::create_dir(&git).map_err(|err| err.to_string())?;
+    let config = "[remote \"origin\"]\nurl = git@github.com:team/work.git\n";
+    std::fs::write(git.join("config"), config).map_err(|err| err.to_string())?;
+    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").map_err(|err| err.to_string())?;
+    let ours = "github.com/team/work";
+    let here = |attrs: &[(&str, &str)]| may_be_from(&session(1, "example", attrs), dir.path());
+    assert!(here(&[]), "it does not say");
+    assert!(here(&[(attr::CHECKOUT, "/gone"), (attr::ID, ours)]));
+    assert!(
+        !here(&[(attr::CHECKOUT, "/"), (attr::ID, ours)]),
+        "that one exists"
+    );
+    assert!(!here(&[
+        (attr::CHECKOUT, "/gone"),
+        (attr::ID, "github.com/team/other")
+    ]));
+    assert!(
+        !here(&[(attr::CHECKOUT, "/gone")]),
+        "of no known repository"
+    );
+    Ok(())
+}

@@ -256,13 +256,14 @@ pub(crate) enum WorktreeAction {
     /// The session is killed before git runs, because a shell sitting in
     /// the directory holds it open. A session of the same name made elsewhere
     /// is left running. Refuses the worktree you are standing in, and one
-    /// with several sessions.
+    /// with several sessions. Without `--force`, also refuses to end a session
+    /// that has another name, or to leave one that may be the worktree's own.
     #[usage(alias = "rm")]
     Remove {
         /// Worktree path, branch, or derived session name.
         target: String,
 
-        /// Pass --force to git, removing a worktree with local changes.
+        /// Remove it despite local changes, or an unexpected session.
         #[usage(long)]
         force: bool,
 

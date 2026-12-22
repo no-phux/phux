@@ -121,20 +121,62 @@ fn worktree_commands_leave_another_repositorys_session_alone() {
 
     let removed = worktree(&server, &["remove", &tree_a, "--repo", &repo_a, "--json"]).json();
     assert_eq!(removed["killed_session"], false, "{removed}");
+    assert_eq!(removed["left_running"], serde_json::json!(["example"]));
     assert!(!Path::new(&tree_a).exists());
     assert_eq!(session_names(&server), ["example"], "b's session runs on");
 
     let removed = worktree(&server, &["remove", &tree_b, "--repo", &repo_b, "--json"]).json();
     assert_eq!(removed["killed_session"], true, "{removed}");
+    assert_eq!(removed["left_running"], serde_json::json!([]));
     assert!(session_names(&server).is_empty());
 }
 
-/// A worktree's session is found by its checkout whatever it is called, so
-/// removing the worktree never leaves a shell in a deleted directory. With
-/// two of them it is not clear what to end, so nothing is.
+/// A same-named session that cannot be shown to be another's stops the
+/// removal: its shell may well sit in this folder. `--force` removes the
+/// folder, leaves the session and says so.
 #[test]
 #[ignore = "spawns a real phux server; run via `just e2e`."]
-fn removing_a_worktree_ends_its_session_under_any_name() {
+fn a_session_that_may_be_the_worktrees_stops_its_removal() {
+    let server = common::ServerGuard::start("wtmaybe");
+    let dir = tempfile::tempdir().unwrap();
+    for moved in [true, false] {
+        let (repo, tree) = repo_with_worktree(dir.path(), if moved { "a" } else { "b" });
+        let mut at = tree.clone();
+        if moved {
+            assert!(worktree(&server, &["open", &tree, "--repo", &repo]).success());
+            at = tree.replace("/a/example", "/a/sub/example");
+            std::fs::create_dir(dir.path().join("a/sub")).unwrap();
+            let mut git = std::process::Command::new("git");
+            git.current_dir(&repo)
+                .args(["worktree", "move", &tree, &at]);
+            assert!(git.status().unwrap().success());
+            let again = worktree(&server, &["open", &at, "--repo", &repo]);
+            assert!(again.success(), "{again:?}");
+        } else {
+            let elsewhere = dir.path().to_str().unwrap();
+            server.success(&["new", "--json", "-s", "example", "--cwd", elsewhere]);
+        }
+        let remove = ["remove", &at, "--repo", &repo, "--json"];
+        let refused = worktree(&server, &remove);
+        assert_eq!(refused.code, 1, "{refused:?}");
+        assert!(refused.stderr.contains("example"), "{refused:?}");
+        assert!(Path::new(&at).exists());
+
+        let removed = worktree(&server, &[&remove[..], &["--force"]].concat()).json();
+        assert_eq!(removed["killed_session"], false, "{removed}");
+        assert_eq!(removed["left_running"], serde_json::json!(["example"]));
+        assert_eq!(session_names(&server), ["example"]);
+        server.success(&["kill", "--yes", "example"]);
+    }
+}
+
+/// A worktree's session is found by its checkout whatever it is called. One
+/// with another name may be there for more than the worktree, so ending it
+/// takes `--force`. With two of them it is not clear what to end, so nothing
+/// is.
+#[test]
+#[ignore = "spawns a real phux server; run via `just e2e`."]
+fn removing_a_worktree_asks_before_ending_a_session_with_another_name() {
     let server = common::ServerGuard::start("wtother");
     let dir = tempfile::tempdir().unwrap();
     let (repo, tree) = repo_with_worktree(dir.path(), "a");
@@ -152,7 +194,11 @@ fn removing_a_worktree_ends_its_session_under_any_name() {
     assert_eq!(session_names(&server), ["other", "second"]);
 
     server.success(&["kill", "--yes", "second"]);
-    let removed = worktree(&server, &remove).json();
+    let refused = worktree(&server, &remove);
+    assert_eq!(refused.code, 1, "{refused:?}");
+    assert!(refused.stderr.contains("other"), "{refused:?}");
+    assert_eq!(session_names(&server), ["other"]);
+    let removed = worktree(&server, &[&remove[..], &["--force"]].concat()).json();
     assert_eq!(removed["killed_session"], true, "{removed}");
     assert_eq!(removed["session"], "other", "{removed}");
     assert!(session_names(&server).is_empty());

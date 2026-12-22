@@ -158,9 +158,9 @@ and grant results out of logs.
 | `project init`, `project trust`, `project untrust` | Command report. |
 | `project list`, `project status` | `projects[]` (`name`, `path`, `root`, `recipe`, `session`, `open`). Status: `path`, `recipe`, `present`, `explicit`, `trusted`, `sha256` (null if absent). |
 | `project open` | `project`, `path`, `session`, `created`, `terminal_id`. |
-| `project inspect` | `repo` (`path`, `head`, `branch`, `detached`); `worktrees[]` rows add `current`. |
-| `worktree list`, `worktree new`, `worktree open`, `worktree remove` | `path`, `session`, nullable `branch`. `worktrees[]` adds `detached`, `current`, nullable `head`, `bound` (null offline). New/open add numeric `terminal_id`; remove adds `killed_session`, `removed: true`. |
-| `git status`, `git branches`, `git diff`, `git log`, `git show`, `git pr` | `terminal_id` and `answer`. See [Git results](./mcp-tools.md#git-results) for every `kind` and nested field. A `refused` answer goes to stdout with exit 1. |
+| `project inspect` | `repo` (`path`, `head`, `branch`, `detached`); `worktrees[]` add `current`. |
+| `worktree list`, `worktree new`, `worktree open`, `worktree remove` | `path`, `session`, nullable `branch`. `worktrees[]` adds `detached`, `current`, nullable `head`, `bound` (null offline). New/open add `terminal_id`; remove adds `killed_session`, `left_running[]`, `removed: true`. |
+| `git status`, `git branches`, `git diff`, `git log`, `git show`, `git pr` | `terminal_id` and `answer`. See [Git results](./mcp-tools.md#git-results) for every `kind` and field. A `refused` answer goes to stdout (exit 1). |
 
 ## Recordings and setup
 

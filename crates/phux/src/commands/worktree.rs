@@ -136,12 +136,14 @@ fn binding_json(
 }
 
 /// The `worktree remove --json` document. `killed_session` tells a teardown
-/// script whether there was an agent to reap.
+/// script whether there was an agent to reap, `left_running` which session of
+/// the worktree's name it did not touch.
 fn removal_json(
     branch: Option<&str>,
     path: &Path,
     session: &str,
     killed_session: bool,
+    left_running: Option<&str>,
 ) -> serde_json::Value {
     serde_json::json!({
         "schema_version": 1,
@@ -149,6 +151,7 @@ fn removal_json(
         "path": path,
         "session": session,
         "killed_session": killed_session,
+        "left_running": Vec::from_iter(left_running),
         "removed": true,
     })
 }
@@ -254,12 +257,12 @@ fn run_remove(
         return report(json, &refusal);
     }
 
-    let ended = match end_bound_session(&entry.path, socket, json) {
+    let ended = match end_bound_session(&entry.path, socket, force, json) {
         Ok(ended) => ended,
         Err(refusal) => return report(json, &refusal),
     };
-    let killed_session = ended.is_some();
-    let name = ended.unwrap_or_else(|| session_name_for(&entry.path));
+    let killed_session = ended.session.is_some();
+    let name = (ended.session).unwrap_or_else(|| session_name_for(&entry.path));
 
     let path_str = entry.path.to_string_lossy().into_owned();
     let mut args: Vec<&str> = vec!["worktree", "remove"];
@@ -276,6 +279,7 @@ fn run_remove(
                     &entry.path,
                     &name,
                     killed_session,
+                    ended.left_running.as_deref(),
                 ));
             }
             outln!("removed worktree {}", entry.path.display());
