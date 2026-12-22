@@ -33,8 +33,11 @@ fn render_full(payload: &Value) -> Option<Value> {
 #[test]
 fn grok_hook_labels_the_entry_even_when_the_payload_names_claude() {
     let raw = br#"{"hook_event_name":"UserPromptSubmit","prompt":"hello","provider":"claude"}"#;
-    let data = render(raw, 1_700, false, Some("grok"), no_transcript).expect("an entry");
-    assert_eq!(data["provider"], "grok");
+    let data = render(raw, 1_700, false, Some("grok"), no_transcript);
+    assert_eq!(
+        data.map(|data| data["provider"].clone()),
+        Some(json!("grok"))
+    );
 }
 
 #[test]
