@@ -102,7 +102,10 @@ impl SessionView {
             }
             Change::Left(left) => {
                 before.push(Was::Left(self.left.clone()));
-                self.left.push(*left);
+                match self.left.iter_mut().find(|old| old.is_same(&left)) {
+                    Some(old) => *old = *left,
+                    None => self.left.push(*left),
+                }
                 let extra = self.left.len().saturating_sub(MOST_LEFT);
                 self.left.drain(..extra);
                 true

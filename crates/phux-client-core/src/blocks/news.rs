@@ -157,7 +157,7 @@ impl Notes {
             }
         }
         for left in view.left() {
-            let new = !before.left.contains(left);
+            let new = !before.left.iter().any(|old| old.is_same(left));
             let old = before.blocks.get(&left.block).copied().flatten();
             if new && is_news(left, old) {
                 self.note(News::Gone(Box::new(left.clone())), known);

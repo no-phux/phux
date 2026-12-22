@@ -134,6 +134,13 @@ pub struct Left {
     pub why: Open<LeftWhy>,
 }
 
+impl Left {
+    /// Whether `other` is about the same block leaving the same time.
+    pub(super) fn is_same(&self, other: &Self) -> bool {
+        (self.block, self.at) == (other.block, other.at)
+    }
+}
+
 /// Why a block left a session.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -149,8 +156,8 @@ pub enum LeftWhy {
     Withdrawn,
     /// It is in another session now.
     Moved {
-        /// That one.
-        to: SessionKey,
+        /// That one. Absent when this client can't see it.
+        to: Option<SessionKey>,
     },
     /// It was only shown here and goes on where it lives.
     Unshown,
@@ -238,7 +245,8 @@ pub enum Change {
     /// A block is gone, or went to another session.
     BlockGone(BlockKey),
     /// Why one is gone. Beside [`Self::BlockGone`], unless it only is no
-    /// longer shown to this client.
+    /// longer shown to this client. Said again, it takes the place of what was
+    /// said before: a creator may take back a name later.
     Left(Box<Left>),
     /// Something is closing and can still be undone.
     Closing(Box<PendingClose>),

@@ -1,21 +1,19 @@
 //! What a person should hear about, once each.
 
 use phux_client_core::blocks::{
-    At, Change, Heard, LeftWhy, MOST_LEFT, Mirror, News, Port as _, Request, SessionView, Step,
-    Told, Unseen,
+    Change, Heard, Mirror, News, Port as _, Request, SessionView, Told, Unseen,
 };
 use phux_core::Stamp;
 use phux_core::block::{
-    BlockKey, CloseTarget, CreatorGeneration, NewBlock, Op, Open, Outcome, RunId, RunState, Side,
+    BlockKey, CloseTarget, CreatorGeneration, NewBlock, Op, Outcome, RunId, RunState, Side,
 };
 use proptest::prelude::*;
-use serde_json::json;
 
 use crate::cards::{ask, says};
 use crate::host::{Client, Host, SHELL, agent, at, new_block, new_tab, nowhere};
 use crate::random::{deeds, small_host};
 
-fn news(client: &mut Client, told: &mut Told) -> Vec<News> {
+pub fn news(client: &mut Client, told: &mut Told) -> Vec<News> {
     client.mirror.news(told)
 }
 
@@ -27,7 +25,7 @@ fn asked(block: BlockKey, id: &str) -> News {
     }
 }
 
-fn ends(host: &mut Host, block: BlockKey, code: i32) {
+pub fn ends(host: &mut Host, block: BlockKey, code: i32) {
     let run = host.model.block(block).unwrap().run.as_ref().unwrap().id;
     let outcome = Outcome::Exited { code };
     assert!(host.report(Op::RunEnded {
@@ -200,62 +198,6 @@ fn what_someone_stopped_did_not_fail() {
     assert_eq!(news(&mut client, &mut told), []);
 }
 
-fn gone(news: &[News]) -> Vec<(BlockKey, Open<LeftWhy>)> {
-    let gone = news.iter().map(|news| match news {
-        News::Gone(left) => (left.block, left.why.clone()),
-        other => panic!("{other:?}"),
-    });
-    gone.collect()
-}
-
-#[test]
-fn a_block_that_is_gone_is_news_only_when_nobody_asked() {
-    for gap in [false, true] {
-        let (mut host, session, left) = Host::with_shell();
-        let mut open = |id: &str| host.open_block(agent(id), nowhere(session));
-        let [died, done, busy, back] = ["died", "done", "busy", "back"].map(&mut open);
-        let closed = host.open(SHELL, at(left, Side::Right));
-        let moved = host.open(SHELL, at(left, Side::Right));
-        let exited = host.open(SHELL, at(left, Side::Right));
-        let crashed = host.open(SHELL, at(left, Side::Right));
-        host.now(busy, |live| live.status = Some(says("halfway")));
-        let elsewhere = host.session("elsewhere");
-        let (mut client, mut told) = (Client::new(&host, session), Told::new());
-        ends(&mut host, died, 1);
-        ends(&mut host, done, 0);
-        ends(&mut host, busy, 0);
-        let why = phux_core::block::Withdrawn::NotShared;
-        assert!(host.report(Op::Withdraw { block: back, why }));
-        host.does(Request::close(CloseTarget::Block(closed), 0));
-        host.does(Request::place(moved, new_tab(elsewhere)));
-        ends(&mut host, exited, 0);
-        ends(&mut host, crashed, 139);
-        if gap {
-            let _ = client.mirror.missed();
-            client.read(&host);
-        } else {
-            client.listen(&host);
-        }
-        let ended = |code| {
-            Open::Known(LeftWhy::Ended {
-                outcome: Outcome::Exited { code }.into(),
-            })
-        };
-        let expected = [
-            (died, ended(1)),
-            (busy, ended(0)),
-            (back, LeftWhy::Withdrawn.into()),
-            (crashed, ended(139)),
-        ];
-        assert_eq!(gone(&news(&mut client, &mut told)), expected, "gap: {gap}");
-        assert_eq!(client.view().left().len(), 8);
-        // Reading again brings nothing new.
-        let _ = client.mirror.missed();
-        client.read(&host);
-        assert_eq!(news(&mut client, &mut told), []);
-    }
-}
-
 #[test]
 fn a_close_that_was_given_up_is_news() {
     let (mut host, session, shell) = Host::with_shell();
@@ -292,26 +234,6 @@ fn a_close_that_was_given_up_is_news() {
     assert!(host.report(Op::CloseExpired { close }));
     client.listen(&host);
     assert_eq!(news(&mut client, &mut told), []);
-}
-
-#[test]
-fn a_reason_of_a_newer_server_is_told() {
-    let (host, session, shell) = Host::with_shell();
-    let mut read = host.read(session).unwrap();
-    let mut mirror = Mirror::new();
-    let _ = mirror.read(read.clone());
-    let made_by = read.blocks[0].block.made_by.known.clone();
-    let mut left = |why: serde_json::Value| {
-        let text = json!({"block": shell, "name": null, "made_by": made_by,
-            "converses": false, "at": 5, "why": why});
-        read.left = vec![serde_json::from_value(text).unwrap()];
-        let _ = mirror.missed();
-        assert_eq!(mirror.read(read.clone()), Heard::Changed);
-        mirror.news(&mut Told::new()).len()
-    };
-    assert_eq!(left(json!("evaporated")), 1);
-    assert_eq!(left(json!("replaced")), 0);
-    assert_eq!(left(json!({"moved": {"to": session}})), 0);
 }
 
 /// Each change brings only what is new in it, and a read what is new since
@@ -388,49 +310,6 @@ fn a_change_told_in_steps_is_compared_with_what_was_before_all_of_it() {
     update.changes.push(Change::Block(Box::new(named)));
     assert_eq!(client.mirror.update(update), Heard::Changed);
     assert_eq!(news(&mut client, &mut Told::new()).len(), 1);
-}
-
-#[test]
-fn a_block_someone_stopped_is_gone_without_news() {
-    let (mut host, session, _) = Host::with_shell();
-    let helper = host.open_block(new_block(crate::host::OUTSIDE), nowhere(session));
-    let run = RunId(1);
-    assert!(host.report(Op::RunStarted {
-        block: helper,
-        run,
-        generation: CreatorGeneration(3),
-        proc: None,
-    }));
-    let mut client = Client::new(&host, session);
-    host.does(Request::stop(helper, run, false));
-    ends(&mut host, helper, 130);
-    client.listen(&host);
-    assert!(client.view().block(helper).is_none());
-    assert_eq!(news(&mut client, &mut Told::new()), []);
-}
-
-#[test]
-fn only_the_last_blocks_that_left_are_kept() {
-    let (mut host, session, _) = Host::with_shell();
-    let mut client = Client::new(&host, session);
-    for _ in 0..40 {
-        let block = host.open(SHELL, nowhere(session));
-        host.does(Request::close(CloseTarget::Block(block), 0));
-    }
-    client.listen(&host);
-    assert_eq!(client.view().left().len(), MOST_LEFT);
-    assert_eq!(
-        *client.view(),
-        SessionView::new(host.read(session).unwrap())
-    );
-    // And a change that is refused puts them back.
-    let before = client.view().clone();
-    let mut view = before.clone();
-    let mut last = host.sent[&session].last().unwrap().clone();
-    last.at = At::View(before.view() + 1);
-    last.changes.push(Change::Unknown);
-    assert_eq!(view.apply(last), Step::ReadAgain);
-    assert_eq!(view, before);
 }
 
 proptest! {

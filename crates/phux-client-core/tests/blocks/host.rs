@@ -336,7 +336,7 @@ impl Host {
             Some(Gone::Unshown) => LeftWhy::Unshown,
             Some(Gone::Replaced) => LeftWhy::Replaced,
             None => LeftWhy::Moved {
-                to: self.model.block(was.key).unwrap().session,
+                to: Some(self.model.block(was.key).unwrap().session),
             },
         };
         Left {
