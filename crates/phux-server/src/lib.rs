@@ -24,6 +24,8 @@ pub mod hooks;
 pub mod hub;
 pub mod id_bridge;
 pub mod keep_awake;
+#[cfg(test)]
+mod legacy1; // nothing in the running server calls it yet
 pub mod org_scale;
 pub mod org_store;
 pub mod org_wire;
