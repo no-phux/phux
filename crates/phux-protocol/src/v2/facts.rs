@@ -29,6 +29,10 @@ pub struct Facts {
     pub ends_with: EndsWith,
     /// Whether a running one stops an idle server from exiting.
     pub holds_server: bool,
+    /// Whether it can be told things and can ask, as an agent can. This is
+    /// what a list of agents goes by. Absent from an older build, and false.
+    #[serde(default)]
+    pub converses: bool,
 }
 
 impl Facts {
@@ -42,6 +46,7 @@ impl Facts {
         controllable: false,
         ends_with: EndsWith::Itself,
         holds_server: false,
+        converses: false,
     };
 }
 

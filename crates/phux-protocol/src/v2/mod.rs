@@ -103,7 +103,9 @@ pub use open::{Extra, Kept, Open};
 pub use party::{
     ActsFor, Attribution, Claim, Evidence, OutsideKind, Party, PrincipalId, Reach, Role,
 };
-pub use record::{Block, Chosen, Detached, Home, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, OnEnd, Why};
+pub use record::{
+    Block, Chosen, Detached, Home, MAX_BOUND_DEPTH, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, OnEnd, Why,
+};
 pub use request::{NewBlock, NewStack, NewTab, Op, PlaceAt, StartNow};
 pub use run::{CloseTarget, Outcome, Owed, PendingClose, PendingStop, ProcIdentity, Run, RunState};
 pub use server::{DeliveryKind, EndWhy, Failure, ToClient};

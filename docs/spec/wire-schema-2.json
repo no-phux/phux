@@ -6616,6 +6616,11 @@
           "description": "Whether there is anything to type into, so an input lease makes\nsense.",
           "type": "boolean"
         },
+        "converses": {
+          "default": false,
+          "description": "Whether it can be told things and can ask, as an agent can. This is\nwhat a list of agents goes by. Absent from an older build, and false.",
+          "type": "boolean"
+        },
         "ends_with": {
           "$ref": "#/$defs/EndsWith",
           "description": "What a missing creator or a server restart means for a running one."

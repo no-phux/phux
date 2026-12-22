@@ -85,10 +85,11 @@ fn core_understands_everything_the_wire_can_say() {
 
 /// Requests a peer has no way to send. `RUN_*` reports have messages of
 /// their own.
-const NOT_ON_THE_WIRE: [&str; 10] = [
+const NOT_ON_THE_WIRE: [&str; 11] = [
     "close_expired",
     "owed_settled",
     "set_facts",
+    "start_again",
     "run_started",
     "run_resumed",
     "run_ended",
@@ -395,9 +396,13 @@ fn both_take_the_same_names_and_numbers() {
         }
     }
     assert_eq!(core::MAX_LAYOUT_DEPTH, wire::MAX_LAYOUT_DEPTH);
+    assert_eq!(core::MAX_BOUND_DEPTH, wire::MAX_BOUND_DEPTH);
     assert_eq!(core::MAX_OPTIONS_BYTES, wire::MAX_OPTIONS_BYTES);
     assert_eq!(core::MAX_SAVED_BYTES, wire::MAX_SAVED_BYTES);
     assert_eq!(core::MAX_ROW_NESTING, wire::MAX_NESTING);
+    let old = json!({"placeable": true, "needs_binding": false, "can_be_bound_to": false,
+        "can_run_again": false, "controllable": false, "ends_with": "server", "holds_server": false});
+    alike::<core::Facts, wire::Facts>(&old);
     assert_eq!(json!(core::Facts::UNSEEN), json!(wire::Facts::UNSEEN));
     assert_ne!(FAR, HOST);
     assert_eq!(session(1).to_string(), block(1).to_string());

@@ -12,6 +12,10 @@ use super::open::{Extra, Kept, Open};
 use super::party::{ActsFor, Attribution, Reach};
 use super::run::Run;
 
+/// Most blocks from one to the last it is bound to in the end, both counted.
+/// A server refuses a longer chain.
+pub const MAX_BOUND_DEPTH: usize = 64;
+
 /// Most bytes of options a block may be made with.
 pub const MAX_OPTIONS_BYTES: usize = 256 * 1024;
 

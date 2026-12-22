@@ -41,7 +41,7 @@ pub(super) fn facts(ends_with: &str) -> Value {
     json!({
         "placeable": true, "needs_binding": false, "can_be_bound_to": true,
         "can_run_again": true, "controllable": true, "ends_with": ends_with,
-        "holds_server": false,
+        "holds_server": false, "converses": true,
     })
 }
 
