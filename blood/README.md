@@ -26,10 +26,46 @@ it in production. A bug there costs trust, and users would notice no gain.
 **Not worth moving:** `tools/` (TypeScript), the plugins, and most of the CLI.
 Nothing there is slow or fragile in a way Blood fixes.
 
-**Do not ship any of it yet.** Blood is ten days old in public, promises no
-compatibility before 1.0, and says its ownership checker "still accepts some
-unsafe programs". Start #1 now as a second engine that runs beside libghostty
-and is compared, never as the only one.
+**Status: 1 and 2 are being built on the `BLOOD` branch.** See
+[The engine](#the-engine). The rest of this document is the evaluation as it was
+measured on 2026-12-22, before that work began.
+
+## The engine
+
+[`ghostty/`](./ghostty) implements libghostty-vt's own C interface on Blood's
+`vt` package. phux links it by pointing `GHOSTTY_DIR` at it, so no phux code
+changes, and phux's own tests decide when it is done. The browser client uses
+the same source, built as one wasm module.
+
+- `stubs.blood` is generated and lists the calls not written yet. Each answers
+  "unsupported".
+- `known-failures.txt` lists the phux tests that still fail on this engine. CI
+  fails on a new failure, and also on a listed test that now passes.
+- Snapshots use libghostty's wire format, so old and new builds of phux can
+  attach to each other.
+- Blood passes C structs by pointer on every processor, and holds pointers in 64
+  bits even in wasm. `byvalue.*` and `word.*` are the per-processor corrections.
+
+```sh
+export BLOOD="$(bun tools/main.ts install-blood ~/blood-toolchains)/blood"
+export GHOSTTY_INCLUDE=/path/to/ghostty/include    # the revision phux pins
+
+(cd blood/ghostty && "$BLOOD" pkg fetch)
+sh blood/ghostty/build.sh static /tmp/engine
+GHOSTTY_DIR=/tmp/engine sh blood/ghostty/suites.sh /tmp/suites
+
+# Random input on two engines, every cell compared. Both are shared libraries.
+python3 blood/ghostty/diff.py OURS.dylib LIBGHOSTTY.dylib 3000
+```
+
+`.config/blood-toolchain.json` pins one Blood commit for the compiler and the
+engine. `bun tools/main.ts roll-blood` moves it to the newest commit whose CI
+passed; then run `blood pkg lock` in `blood/ghostty`. The `blood` workflow also
+tests that newest commit and moves the pin when phux's tests pass on it.
+
+Known differences from libghostty that remain: protected cells are not kept,
+selective erase acts as a plain erase, Tab clears a pending wrap, and the blank
+cell left when a wide character wraps has no style.
 
 ## What was built and measured
 
@@ -70,7 +106,9 @@ A Blood module with the calls a browser client needs is 1,045 KB (364 KB
 gzipped). phux's `ghostty-vt.wasm` is 1,429 KB (434 KB). The call lists are close
 but not identical.
 
-### Where the engines disagree
+### Where the engines disagreed
+
+The engine above corrects 1, 3 and 4.
 
 1. Explicit `0` counts (`CSI 0 S`, `CSI 0 M` and similar): Blood acts as if it
    were 1, libghostty as 0. Most ordinary-output differences are this. Which one
