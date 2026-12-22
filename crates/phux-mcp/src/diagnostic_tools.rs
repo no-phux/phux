@@ -264,6 +264,7 @@ esac
             machine_policy: None,
             hub: Some(false),
             unit_hub: None,
+            pane_problem: None,
             remote_listeners: &[],
             logs: StatusLogs {
                 server: "/state/server.log".to_owned(),

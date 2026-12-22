@@ -62,7 +62,6 @@ pub use coord::{
     MAX_WAIT_MS, Mail, MailAckDocument, MailAckRequest, MailReadDocument, MailReadRequest,
     MailSendDocument, MailSendRequest, ReadMail, ReleaseClaim, ReleaseMail, RenewClaim, SendMail,
     Sent, SettleMail, TakeClaim, WaitMail, WorkStoreScope, caller_address, claim_path, federation,
-    pane_address,
 };
 pub use error::Error;
 pub use id::{Alias, ObjectiveState, OpaqueId, OperationId, RunState, SignalKind};

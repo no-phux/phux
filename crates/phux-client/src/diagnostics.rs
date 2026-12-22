@@ -65,6 +65,10 @@ pub struct RunningStatus<'a> {
     pub hub: Option<bool>,
     /// Whether this socket's service unit starts its server with `--hub`.
     pub unit_hub: Option<bool>,
+    /// Why the pane this process's environment names is not where it runs.
+    /// Absent when it is, and outside every pane.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pane_problem: Option<String>,
     /// The server's remote listeners and relay tunnels.
     #[schemars(schema_with = "objects")]
     pub remote_listeners: &'a [RemoteListenerSlot],

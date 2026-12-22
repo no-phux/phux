@@ -183,8 +183,17 @@ stream_state() {{
   esac
 }}
 
+# Whether this runs in the pane its environment names. A process detached
+# from its pane keeps the variable; phux tells.
+in_pane() {{
+  [ -n "${{PHUX_TERMINAL_ID:-}}" ] || return 1
+  case $("$phux" status --json 2>/dev/null) in
+    *'"pane_problem": "'* | *'"pane_problem":"'*) return 1 ;;
+  esac
+}}
+
 set_state() {{
-  [ -n "${{PHUX_TERMINAL_ID:-}}" ] || return 0
+  in_pane || return 0
   target="@$PHUX_TERMINAL_ID"
   # Identity is written once, at start.
   case "$1" in

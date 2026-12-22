@@ -236,8 +236,8 @@ phux claim list
 ```
 
 An address is a pane (`@749`), a labelled pane (`pi@749`), or a plain name.
-You speak as `--as`, else `$PHUX_AGENT_ADDRESS`, else your pane, else
-`$USER`.
+You speak as `--as`, else `$PHUX_AGENT_ADDRESS`, else
+[your pane](./concepts.md#which-pane-is-yours), else `$USER`.
 
 `send` accepts up to 32 recipients. A thread name is 1–64 bytes of ASCII
 letters, digits, `.`, `_` or `-`. A message must contain non-whitespace text,

@@ -9,6 +9,12 @@
 
 pub(crate) mod reserved;
 
+use std::sync::{Mutex, PoisonError};
+
+use phux_client::own_pane::{OwnPane, Unconfirmed};
+
+use crate::commands::json_err::{Refusal, codes};
+
 /// One documented environment variable: its name and its meaning, pre-broken
 /// into help-width lines the way `exit_codes::ExitCodeSpec` carries its own.
 pub(crate) struct EnvVarSpec {
@@ -23,18 +29,84 @@ pub(crate) struct EnvVarSpec {
 /// id, written as bare digits (`5`) so shell hooks can prefix `@` themselves.
 pub(crate) const TERMINAL_ID_ENV: &str = phux_client::spawn::TERMINAL_ID_ENV;
 
-/// The pane this process runs in, from [`TERMINAL_ID_ENV`]; `None` outside a
-/// pane. Reads both the canonical `5` and the `@5` spelling older guardians
-/// wrote, and never the reserved id 0.
-pub(crate) fn own_terminal_id() -> Option<u32> {
-    phux_client::spawn::own_terminal_id()
+/// The pane of the server at `socket` this process runs in
+/// ([`phux_client::own_pane`]), asked once per process: a verb may need it
+/// twice, and a poll every tick.
+pub(crate) fn own_pane_on(socket: &std::path::Path) -> OwnPane {
+    static ASKED: Mutex<Vec<(std::path::PathBuf, OwnPane)>> = Mutex::new(Vec::new());
+    let mut asked = ASKED.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, own)) = asked.iter().find(|(at, _)| at == socket) {
+        return own.clone();
+    }
+    let own = phux_client::own_pane::resolve(socket);
+    asked.push((socket.to_owned(), own.clone()));
+    own
 }
 
-/// [`own_terminal_id`], when that pane is on the server at `socket`: a pane
-/// id means nothing on another server, so one that `PHUX_SOCKET` says this
-/// process does not run on is `None`.
+/// The pane a verb that names none acts on ([`OwnPane::target`]). Says so
+/// on stderr, once, when the environment names a pane this process is not
+/// confirmed to run in.
 pub(crate) fn own_terminal_id_on(socket: &std::path::Path) -> Option<u32> {
-    phux_client::spawn::own_terminal_id_on(socket)
+    let own = own_pane_on(socket);
+    let target = own.target();
+    if let (None, Some(why)) = (target, own.unconfirmed()) {
+        warn_once(format_args!(
+            "{why}; acting as if outside a pane. Name the pane to use it anyway"
+        ));
+    }
+    target
+}
+
+/// The target of a verb given none ([`OwnPane::target`]), or `None` outside
+/// every pane.
+///
+/// # Errors
+///
+/// The refusal when the environment names a pane this process is not
+/// confirmed to run in. The focused pane would be a guess: an agent that
+/// left its pane means some other one.
+pub(crate) fn default_target_on(socket: &std::path::Path) -> Result<Option<u32>, Refusal> {
+    let own = own_pane_on(socket);
+    match (own.target(), own.unconfirmed()) {
+        (None, Some(why)) => Err(Refusal::new(
+            codes::USAGE_ERROR,
+            why.to_string(),
+            "name the pane, such as `@$PHUX_TERMINAL_ID` or an id from `phux ls`",
+            crate::exit_codes::EXIT_USAGE,
+        )),
+        (target, _) => Ok(target),
+    }
+}
+
+/// [`own_terminal_id_on`] the server this process's environment selects.
+pub(crate) fn own_terminal_id() -> Option<u32> {
+    own_terminal_id_on(&phux_config::socket::default_socket_path())
+}
+
+/// Who this process speaks as in mail, claims and decisions
+/// ([`phux_work::caller_address`]). Says so on stderr, once, when that is
+/// not the pane the environment names.
+pub(crate) fn caller_address(explicit: Option<&str>) -> String {
+    let (address, unconfirmed) = caller(explicit);
+    if let Some(why) = unconfirmed {
+        warn_once(format_args!(
+            "{why}; speaking as {address}. Pass --as or set {} to say who you are",
+            phux_work::ADDRESS_ENV
+        ));
+    }
+    address
+}
+
+/// [`caller_address`], handing back the pane it could not speak as.
+pub(crate) fn caller(explicit: Option<&str>) -> (String, Option<Unconfirmed>) {
+    phux_client::own_pane::caller(explicit, || {
+        own_pane_on(&phux_config::socket::default_socket_path())
+    })
+}
+
+fn warn_once(args: std::fmt::Arguments<'_>) {
+    static WARNED: std::sync::Once = std::sync::Once::new();
+    WARNED.call_once(|| warn!("{args}"));
 }
 
 /// The server-exchange deadline when [`TIMEOUT_ENV`] is unset.

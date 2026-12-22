@@ -124,6 +124,35 @@ or use an explicit pane id.
   session or pane. `phux relaunch` or `phux restore` starts a new run in the
   same pane: same key, new process.
 
+## Which pane is yours
+
+A command run in a pane acts for that pane: mail and claims are signed with
+it, and `phux notify`, `phux resource show` or a spawn use it by default.
+`PHUX_TERMINAL_ID` only says which pane that is meant to be. Everything the
+pane starts inherits it, including a service that later leaves the pane, so
+phux checks: the pane's own process must be an ancestor of the command, or
+lead its session. `phux whoami` shows the result.
+
+| Where the command runs | Its pane |
+| --- | --- |
+| The pane's shell, an agent there, its tools, hooks and MCP servers | confirmed |
+| A background job (`&`, `nohup`), even once its parent exits | confirmed while the pane's first process runs |
+| `setsid` or `sudo` with its parent still running | confirmed |
+| tmux, while a tmux client in the pane shows it | confirmed |
+| A daemon (its own session, parent gone), another multiplexer, a container | not confirmed |
+
+When the pane is not confirmed, phux says why and does not use it. Mail and
+claims are signed `$USER`, no mail is delivered to the agent, and a command
+that needs a target asks for one. To speak as a pane or a name anyway, pass
+`--as` or set `PHUX_AGENT_ADDRESS`; to act on a pane, name it (`@7`). In a
+[hook](./hooks.md), the variable is the pane the event is about: commands
+act on it by default, but do not speak as it.
+
+This catches mistakes, not misuse: any program running as you can name any
+pane. It also cannot tell apart programs in one pane. A service that runs many
+agents and is still a child of the pane speaks as that pane for all of them;
+give each its own `PHUX_AGENT_ADDRESS`.
+
 ## What survives what
 
 | Event | Programs | Sessions, tabs, panes | Scrollback |

@@ -41,6 +41,7 @@ fn fabricated() -> StatusReport {
         policy: None,
         hub: None,
         unit_hub: None,
+        pane_problem: None,
     }
 }
 

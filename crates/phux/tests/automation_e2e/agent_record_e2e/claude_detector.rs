@@ -2,8 +2,8 @@
 /// from the foreground process name) that paints the permission-dialog shape
 /// Claude Code actually draws (`phux-agent-rules` fixture
 /// `claude/blocked_permission.txt`: transcript above a rule, the dialog stem and
-/// numbered options below) and then holds.
-fn write_fake_claude(dir: &std::path::Path) -> PathBuf {
+/// numbered options below) and then runs the hooks `pane` is asked to.
+fn write_fake_claude(dir: &std::path::Path, pane: &common::InPane) -> PathBuf {
     let path = dir.join("claude");
     let script = concat!(
         "#!/bin/sh\n",
@@ -24,32 +24,20 @@ fn write_fake_claude(dir: &std::path::Path) -> PathBuf {
         "echo '   3. No'\n",
         "echo ''\n",
         "echo ' Esc to cancel'\n",
-        "sleep 120\n",
     );
-    crate::common::write_executable(&path, script);
+    crate::common::write_executable(&path, format!("{script}{}\n", pane.source()));
     path
 }
 
 /// Run the installed wrapper's hook entry point (`<shim> --phux-hook
-/// <event>`) with a pane's environment. `PHUX_AGENT_PHUX_BIN` is unset: the
-/// wrapper must reach the binary baked in at install.
-fn run_hook(shim: &std::path::Path, event: &str, terminal_id: u32, socket: &std::path::Path) {
-    let out = common::phux_cmd(shim)
-        .args(["--phux-hook", event])
-        .env("PHUX_TERMINAL_ID", terminal_id.to_string())
-        .env("PHUX_SOCKET", socket)
-        .stdin(Stdio::null())
-        .output()
-        .unwrap_or_else(|err| panic!("run the installed shim's {event} hook: {err}"));
+/// <event>`) in the pane. `PHUX_AGENT_PHUX_BIN` is unset: the wrapper must
+/// reach the binary baked in at install.
+fn run_hook(pane: &common::InPane, shim: &std::path::Path, event: &str) {
+    let out = pane.run(&format!("'{}' --phux-hook {event} </dev/null", shim.display()));
     // The wrapper swallows `phux` failures on purpose — a broken control
     // plane must never break the user's Claude — so a zero exit proves only
     // that the hook path ran. What it actually did is read off the record.
-    assert!(
-        out.status.success(),
-        "the {event} hook exited {:?}; stderr={}",
-        out.status.code(),
-        String::from_utf8_lossy(&out.stderr)
-    );
+    assert_eq!(out.status, 0, "the {event} hook: {out:?}");
 }
 
 #[test]
@@ -58,7 +46,8 @@ fn the_generated_claude_shim_leaves_the_detector_armed_on_a_live_pane() {
     let home = tempfile::tempdir().expect("create temp HOME");
     let bin = home.path().join("bin");
     std::fs::create_dir_all(&bin).expect("create bin dir");
-    let fake_claude = write_fake_claude(&bin);
+    let pane = common::InPane::new();
+    let fake_claude = write_fake_claude(&bin, &pane);
     let data = home.path().join("data");
 
     // Install through the real verb, so what runs below is the shipped
@@ -91,7 +80,7 @@ fn the_generated_claude_shim_leaves_the_detector_armed_on_a_live_pane() {
     let target = format!("@{terminal_id}");
 
     // --- 1. SessionStart: identity only, and the detector fills state in ---
-    run_hook(&shim, "start", terminal_id, &server.socket);
+    run_hook(&pane, &shim, "start");
     let json = server.await_agent_state(&target, "blocked", DETECT_DEADLINE);
     let agent = &json["agents"][0];
     assert_eq!(
@@ -109,7 +98,7 @@ fn the_generated_claude_shim_leaves_the_detector_armed_on_a_live_pane() {
 
     // --- 2. The per-hook `blocked` write must not clobber the derived state -
     for _ in 0..3 {
-        run_hook(&shim, "blocked", terminal_id, &server.socket);
+        run_hook(&pane, &shim, "blocked");
     }
     let observed = server.states_over(&target, HOLD_WINDOW);
     assert_eq!(observed, vec!["blocked".to_owned()]);

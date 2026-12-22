@@ -184,24 +184,20 @@ pub const ADDRESS_ENV: &str = "PHUX_AGENT_ADDRESS";
 
 /// Who this process speaks as.
 ///
-/// `explicit`, else `$PHUX_AGENT_ADDRESS`, else its pane (`@N` from
-/// `$PHUX_TERMINAL_ID`), else `$USER`, else `cli`. The one identity rule
-/// every surface uses; the store validates the result.
+/// `explicit`, else `$PHUX_AGENT_ADDRESS`, else its pane (`@N`), else
+/// `$USER`, else `cli`. The one identity rule every surface uses; the store
+/// validates the result. `own_pane` is the pane this process is confirmed to
+/// run in, not the one `$PHUX_TERMINAL_ID` names: a detached process keeps
+/// that variable. It runs only when nothing before it decides.
 #[must_use]
-pub fn caller_address(explicit: Option<&str>) -> String {
+pub fn caller_address(explicit: Option<&str>, own_pane: impl FnOnce() -> Option<u32>) -> String {
     let env = |name| std::env::var(name).ok().filter(|value| !value.is_empty());
     explicit
         .map(str::to_owned)
         .or_else(|| env(ADDRESS_ENV))
-        .or_else(|| env("PHUX_TERMINAL_ID").map(|id| pane_address(&id)))
+        .or_else(|| own_pane().map(|id| format!("@{id}")))
         .or_else(|| env("USER").filter(|user| user.len() <= MAX_ADDRESS_BYTES))
         .unwrap_or_else(|| "cli".to_owned())
-}
-
-/// The address of a pane from its `PHUX_TERMINAL_ID`, `749` or `@749`.
-#[must_use]
-pub fn pane_address(terminal_id: &str) -> String {
-    format!("@{}", terminal_id.strip_prefix('@').unwrap_or(terminal_id))
 }
 
 /// `path`, which must be absolute, with `.` and `..` resolved lexically and
@@ -297,10 +293,11 @@ mod tests {
     }
 
     #[test]
-    fn a_pane_address_comes_from_its_terminal_id() {
-        assert_eq!(pane_address("749"), "@749");
-        assert_eq!(pane_address("@749"), "@749");
-        assert_eq!(caller_address(Some("pi@749")), "pi@749");
+    fn a_caller_is_what_it_says_else_its_pane_which_is_looked_up_only_then() {
+        let unasked = || panic!("an explicit address settles it");
+        assert_eq!(caller_address(Some("pi@749"), unasked), "pi@749");
+        assert_eq!(caller_address(None, || Some(749)), "@749");
+        assert_ne!(caller_address(None, || None), "@749");
     }
 
     #[test]

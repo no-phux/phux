@@ -6,8 +6,8 @@
 //! `mail wait` or `mail hook-context` and puts it in the agent's
 //! conversation through the harness's own API ([`delivery`]).
 //!
-//! Who you are: `--as`, else `$PHUX_AGENT_ADDRESS`, else this pane (`@N`
-//! from `$PHUX_TERMINAL_ID`), else `$USER`. Mail alone defaults to the
+//! Who you are: `--as`, else `$PHUX_AGENT_ADDRESS`, else the pane this
+//! process is confirmed to run in, else `$USER`. Mail alone defaults to the
 //! validated `$PHUX_CHAT_RECORD` inbox before the generic process identity.
 //!
 //! On a host joined to a hub with `phux host join`, both use the hub's store
@@ -222,9 +222,9 @@ pub(crate) struct AsOpt {
     me: Option<String>,
 }
 
-/// Who this process speaks as ([`phux_work::caller_address`]).
+/// Who this process speaks as.
 fn whoami(me: &AsOpt) -> String {
-    phux_work::caller_address(me.me.as_deref())
+    crate::environment::caller_address(me.me.as_deref())
 }
 
 pub(crate) fn mail(args: crate::commands::MailArgs) -> ExitCode {
@@ -298,9 +298,12 @@ fn mail_address(action: &MailAction) -> Result<String, ExitCode> {
     };
     // Validate even with --as: a broken explicit record must not fall back.
     let chat = mail_conversation(json)?;
-    Ok(phux_work::caller_address(me.me.as_deref().or_else(|| {
-        chat.as_ref().map(|chat| chat.local_address.as_str())
-    })))
+    let explicit = me
+        .me
+        .as_deref()
+        .or_else(|| chat.as_ref().map(|chat| chat.local_address.as_str()));
+    delivery::refuse_without_inbox(action, explicit, json)?;
+    Ok(crate::environment::caller_address(explicit))
 }
 
 pub(crate) fn claim(args: crate::commands::ClaimArgs) -> ExitCode {

@@ -29,7 +29,7 @@ fn command(root: &Path, pane: &str) -> Command {
         .env("XDG_CONFIG_HOME", root.join("config"))
         .env("XDG_RUNTIME_DIR", root.join("run"))
         .env("PHUX_PROFILE", "lease-test")
-        .env("PHUX_TERMINAL_ID", pane)
+        .env("PHUX_AGENT_ADDRESS", pane)
         .env("USER", "same-user");
     cmd
 }
@@ -272,7 +272,7 @@ fn actual_cli_keeps_native_identity_and_fences_the_whole_lease() {
     assert_eq!(other["claim"]["outcome"], "conflict");
     assert_eq!(cli.json("@749", &take, 1)["claim"]["outcome"], "conflict");
     let renewed = cli.json(
-        "749",
+        "@749",
         &["claim", "renew", &receipt, "--ttl", "1200", "--json"],
         0,
     );
@@ -309,7 +309,7 @@ fn actual_cli_keeps_native_identity_and_fences_the_whole_lease() {
 }
 
 #[test]
-fn unsafe_release_forms_and_malformed_native_context_fail_closed() {
+fn unsafe_release_forms_and_malformed_native_context_take_nothing() {
     let cli = CliStore::new();
     let first = cli.json("@749", &["claim", "take", "/workspace/a", "--json"], 0);
     for args in [
@@ -319,14 +319,17 @@ fn unsafe_release_forms_and_malformed_native_context_fail_closed() {
     ] {
         assert!(!cli.run("@749", &args).status.success(), "{args:?}");
     }
-    assert!(
-        !cli.run(
-            "not-a-pane",
-            &["claim", "take", "/workspace/elsewhere", "--json"]
-        )
-        .status
-        .success()
-    );
+    // A pane id that is none names no holder: the claim is the person's.
+    let mut malformed = command(cli.root.path(), "");
+    malformed.env("PHUX_TERMINAL_ID", "not-a-pane").args([
+        "claim",
+        "take",
+        "/workspace/a",
+        "--json",
+    ]);
+    let refused = json_document(&malformed.output().unwrap(), 1);
+    assert_eq!(refused["holder"], "same-user", "{refused}");
+    assert_eq!(refused["claim"]["outcome"], "conflict");
     assert_eq!(
         cli.json("@749", &["claim", "list", "--json"], 0)["claims"],
         first["claim"]["claims"]

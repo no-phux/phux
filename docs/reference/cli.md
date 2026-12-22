@@ -4913,7 +4913,7 @@ a hub, in the hub's. An agent is addressed by its pane (`@749`, `pi@749`,
 `hub/@749`); anything outside a pane uses a name. `send` stores mail. Without an
 inbox integration, the recipient must read it explicitly. Reply in the same
 thread to confirm receipt. You speak as `--as`, else `$PHUX_AGENT_ADDRESS`, else
-your pane, else `$USER`.
+the pane you run in (`phux whoami` shows it), else `$USER`.
 
 Exit status: 0 success; 1 the message is unknown or the store failed; 2 the
 command line was refused.

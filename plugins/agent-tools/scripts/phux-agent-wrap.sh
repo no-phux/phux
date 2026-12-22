@@ -89,11 +89,15 @@ if [ -z "$agent_name" ]; then
 fi
 
 if [ -z "$agent_target" ] && [ -n "${PHUX_TERMINAL_ID:-}" ]; then
-  agent_target="@${PHUX_TERMINAL_ID}"
+  # A process detached from its pane keeps the variable; phux tells.
+  case $("$phux_bin" status --json 2>/dev/null) in
+    *'"pane_problem": "'* | *'"pane_problem":"'*) ;;
+    *) agent_target="@${PHUX_TERMINAL_ID}" ;;
+  esac
 fi
 
 if [ -z "$agent_target" ]; then
-  printf '%s: no pane target (set AGENT_WRAP_TARGET/--target, or run where PHUX_TERMINAL_ID is set); launching %s without a phux.agent record\n' \
+  printf '%s: no pane target (set AGENT_WRAP_TARGET/--target, or run in a phux pane); launching %s without a phux.agent record\n' \
     "$0" "$agent_name" >&2
 fi
 

@@ -25,11 +25,15 @@ const REPLY_DEADLINE: Duration = Duration::from_secs(CLIPBOARD_SECS + 10);
 
 pub(crate) fn run(args: &ClipboardArgs, socket: Option<PathBuf>) -> ExitCode {
     ctx::run_local(socket, false, |ctx| {
-        let pane = crate::environment::own_terminal_id_on(ctx.socket()).ok_or_else(|| {
+        let own = crate::environment::own_pane_on(ctx.socket());
+        let pane = own.target().ok_or_else(|| {
             let remedy = "run it in a pane of the server it talks to";
             Refusal::new(
                 codes::USAGE_ERROR,
-                "not running in a phux pane",
+                own.unconfirmed().map_or_else(
+                    || "not running in a phux pane".to_owned(),
+                    ToString::to_string,
+                ),
                 remedy,
                 EXIT_USAGE,
             )

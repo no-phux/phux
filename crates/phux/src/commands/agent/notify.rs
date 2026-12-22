@@ -47,8 +47,13 @@ pub(crate) fn run_notify(
         return usage_error(json, "the note needs a title");
     }
     // Inside a pane the note is about that pane.
-    let own = crate::environment::own_terminal_id().map(|id| format!("@{id}"));
-    let target = pane.map(str::to_owned).or(own);
+    let at = socket
+        .clone()
+        .unwrap_or_else(phux_config::socket::default_socket_path);
+    let target = match crate::commands::resource::target_or_own(pane.map(str::to_owned), &at) {
+        Ok(target) => target,
+        Err(refusal) => return refusal.emit(json),
+    };
     with_target_pane(
         target.as_deref(),
         socket,

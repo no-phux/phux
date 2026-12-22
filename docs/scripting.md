@@ -228,7 +228,7 @@ phux ls --json --process | jq -r '.resources[] | select(.process.foreground) | "
 ### Child panes
 
 A pane spawned from inside another is its child: `phux spawn` and MCP
-`phux_spawn` record `$PHUX_TERMINAL_ID` as its `parent`; `--parent @N` names
+`phux_spawn` record the pane they [run in](./concepts.md#which-pane-is-yours) as its `parent`; `--parent @N` names
 another and `--parent none` none. A named-session spawn records a parent only
 with `--parent`. `phux ls --json` lists the `parent`, and the desktop sidebar
 folds children under it. The parent is `phux.parent/v1` pane metadata;

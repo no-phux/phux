@@ -25,6 +25,7 @@ mod examples_e2e;
 mod kind_dispatch_e2e;
 mod ls_process_e2e;
 mod mcp;
+mod own_pane_e2e;
 mod pane_link_e2e;
 mod plugin_agent_bench_e2e;
 mod resource_e2e;

@@ -1,7 +1,9 @@
 use super::*;
 
 fn parse(name: &str, args: &Value) -> Result<Operation, ToolError> {
-    Operation::parse(name, args)
+    Operation::parse(name, args, &mut |explicit| {
+        explicit.unwrap_or("nobody").to_owned()
+    })
 }
 
 #[test]

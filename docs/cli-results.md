@@ -15,13 +15,13 @@ claims, chat, missions, shares, configuration, plugins and Lua are in
 
 ## Sessions, panes and input
 
-These `--json` results include `schema_version: 1`. A nonzero exit can
-still return a receipt on stdout.
+These `--json` results include `schema_version: 1`. A failure can
+still print a receipt.
 
 | Command | Fields |
 | --- | --- |
 | `server --ensure` | `running: true`, `socket`, `cli_version`, `server_log`, `disposition` (`reused`, `joined`, `supervised_started`, `daemon_started`) |
-| `status` | `running: true`, `pid`, `socket`, `since_unix_secs`, `protocol` and `client_protocol` (`major`, `minor`, `patch`), `server_version`, `client_version`, `features`, `clients`, `sessions[]` (`name`, `windows`, `attached_clients`), `satellite_terminals`, `unreachable`, `keep_awake`, `machine_policy`, `hub`, `unit_hub`, `remote_listeners`, `logs` (`server`, `client_dir`). No server: `running: false`, `socket`, `error` (`code`, `message`), `remedy` on stdout, exit 1. |
+| `status` | `running: true`, `pid`, `socket`, `since_unix_secs`, `protocol` and `client_protocol` (`major`, `minor`, `patch`), `server_version`, `client_version`, `features`, `clients`, `sessions[]` (`name`, `windows`, `attached_clients`), `satellite_terminals`, `unreachable`, `keep_awake`, `machine_policy`, `hub`, `unit_hub`, `remote_listeners`, `logs` (`server`, `client_dir`), `pane_problem`. No server: `running: false`, `socket`, `error` (`code`, `message`), `remedy` on stdout, exit 1. |
 | `new` | `session`, `terminal_id`. With `--empty`, `terminal_id` is null and `empty` and `keep_empty` are true. |
 | `spawn` | `terminal_id`, `satellite` (null locally), `replayed`. A fresh app launch adds `documents[]` (`id`, `kind`, `parent`, `name`, `producer`, `control`). |
 | `launch --list` | `integrations[]` (`integration`, `plugin`, `display_name`, `kind`, `agent_kind`, `native`, `native_available`, `native_detail`) |
@@ -75,7 +75,7 @@ The receipt's `execution_ref` identifies one attempt by `authority`,
 `observation` describe `activation`, `instance`, `state`, `outcome`,
 `diagnostic` and `persistence_pending`.
 
-For `terminal run`, check `status` before interpreting the exit code:
+For `terminal run`, read `status` before the exit code:
 
 | `status` | Exit |
 | --- | --- |
@@ -138,7 +138,7 @@ and grant results out of logs.
 | `api list` | `source`, `authority`, `instance`, `authorization`, `operations[]`, `error_outcomes`, `execution_contracts`, `events`. Connection failure exits 1 (`error.code: "transport"` under `--json`). |
 | `snapshot` | Pane v3: `pane`, `cols`, `rows`, `cursor`, `lines`, `scrollback`; optional `title`, `cells`, `soft_wrap`, `truncated`, `truncated_reason`, `rendered`, `rendered_error`. Rendered view v1: `cols`, `rows`, `cursor`, dense `cells[]`. See [snapshot JSON](./scripting.md#snapshot-json) for resource variants. |
 | `watch` | One [watch event](./resource-kinds.md#watch-events) per line. Optional final stderr resume record: `cursor`, `cursor_void`. |
-| `whoami` | Raw server record: `principal`, `credential_id`, `auth_route`, `peer_uid`, `serving_user`, `host`, `server_version`, `ssh_client`. |
+| `whoami` | Server record: `principal`, `credential_id`, `auth_route`, `peer_uid`, `serving_user`, `host`, `server_version`, `ssh_client`. Local: `pane`, `pane_problem`. |
 | `cp` | `src`, `dst_host`, `dst_path`, `bytes`, `sha256`. |
 | `notify`, `notify-mode`, `seen` | Respectively `terminal` and `note`; `terminals` and `mode`; `terminals`. |
 | `open-url`, `pane link`, `reopen` | Respectively `url`, `opened`; `id`, `link`; `terminal_id` (string). |
@@ -146,7 +146,7 @@ and grant results out of logs.
 | `insert-pane`, `swap-pane` | `operation`, `session_id`. Insert adds `target_terminal_id`, `new_terminal_id`, `direction`, `ratio`. Swap adds `first_terminal_id`, `second_terminal_id`. |
 | `slot add`, `slot out`, `slot next`, `slot prev` | `operation`, `session_id`, `terminal_id`. Add includes `slot_terminal_id`. Out includes `direction`, `ratio`. |
 | `mv` | Pane placement: `operation`, `session_id`, `source_terminal_id`, `target_terminal_id`, `direction`, `ratio`; cross-session adds `source_session_id`, `cross_session`. Session destination uses the organization receipt below. |
-| `rm`, `lock`, `unlock`, `project link`, `project unlink`, `relaunch` | Organization commit: `verb`, `target`, `key`, `revision`, `terminal_id`. Link and unlink add `session` and nullable `project`. Raw relaunch may instead report `verb`, `operation`, `admission`, `execution`. |
+| `rm`, `lock`, `unlock`, `project link`, `project unlink`, `relaunch` | Commit: `verb`, `target`, `key`, `revision`, `terminal_id`. Link and unlink add `session` and nullable `project`. Raw relaunch may instead report `verb`, `operation`, `admission`, `execution`. |
 | `restore` | `restored[]`. Dry run (`dry_run: true`): `key`, `action`. Applied: `key`, `result`, plus `terminal_id` on relaunch or `code`, `message`, `review` on refusal. |
 | [`archive import`](./compatibility.md#session-archive-json) | `--plan --json` wraps lines. Otherwise, with or without `--json`: v2 `restored[]`, `skipped_existing[]`, optional `warnings[]` (`session`, `message`), `failed[]` (`name`, `reason`, exit 1). |
 | `organize` | `judge`, `judge_error`, `dry_run`, `panes_considered`, `plan`, `applied`, `failures`, `skipped`. Undo: `undone`, `failures`, `skipped`. |

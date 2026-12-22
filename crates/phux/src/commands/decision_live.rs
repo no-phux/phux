@@ -133,6 +133,11 @@ fn take_rule(params: &mut Value) -> Result<Option<String>, String> {
         .transpose()
 }
 
+/// Who a decision call acts as.
+fn actor() -> String {
+    crate::environment::caller_address(None)
+}
+
 pub(super) fn call(
     socket: Option<&Path>,
     client: &phux_work::Client,
@@ -140,7 +145,7 @@ pub(super) fn call(
     params: Value,
 ) -> Result<Value, String> {
     if client.is_remote() {
-        return client.decision(method, params).map_err(message);
+        return client.decision(&actor(), method, params).map_err(message);
     }
     let live = params["id"]
         .as_str()
@@ -151,7 +156,7 @@ pub(super) fn call(
         "decision.get" | "decision.act" if live => super::build_cli_runtime()
             .map_err(message)?
             .block_on(dispatch(&path, method, params)),
-        _ => client.decision(method, params).map_err(message),
+        _ => client.decision(&actor(), method, params).map_err(message),
     }
 }
 
@@ -170,7 +175,7 @@ fn list(path: &Path, client: &phux_work::Client, mut params: Value) -> Result<Va
     let rule = take_rule(&mut params);
     let continuation = take_continuation(&mut params);
     let mut document = client
-        .decision("decision.list", params.clone())
+        .decision(&actor(), "decision.list", params.clone())
         .map_err(message)?;
     let mut items: Vec<Decision> =
         serde_json::from_value(document["items"].take()).map_err(message)?;
