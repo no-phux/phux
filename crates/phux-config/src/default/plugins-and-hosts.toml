@@ -60,8 +60,8 @@
 # Built-in plugins ship inside phux: no download, loaded from the copy phux
 # keeps under its data directory (~/.local/share/phux). Each one is on or
 # off by its short name, and `phux plugin enable|disable NAME` writes the
-# same key. A name phux does not ship is a `phux config check` error and is
-# ignored at load. A built-in whose plugin a `[[plugins]]` entry already
+# same key. `phux config check` warns about a name phux does not ship,
+# which is ignored at load. A built-in whose plugin a `[[plugins]]` entry already
 # lists is not loaded twice; that entry wins.
 [builtin-plugins]
 agent-stats = false
