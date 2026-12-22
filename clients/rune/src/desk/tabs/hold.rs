@@ -70,8 +70,24 @@ impl Desk {
         (local && self.undo_grace().is_some()).then(|| self.undo_close_secs())
     }
 
+    /// The session the panes `ids` are in, whichever is on screen.
+    fn session_of_closing(&self, ids: &[ResourceId]) -> Option<SessionKey> {
+        let topology = self.connection.topology.as_ref()?;
+        let pane = ids.iter().find_map(|id| topology.pane(id))?;
+        topology.session(pane.session_id)?.key
+    }
+
+    /// Whether closing `ids` leaves the session `key` no pane, counting out
+    /// those already closing. One in no tab, or stacked behind another, is
+    /// still there.
+    fn empties(&self, key: SessionKey, ids: &[ResourceId]) -> bool {
+        let panes = self.session_panes(key);
+        !panes.is_empty()
+            && (panes.iter()).all(|pane| ids.contains(pane) || self.recently_closed(pane))
+    }
+
     /// Hold each of `closes` (a tab's terminals, or panes of one) on the
-    /// server, each reopened on its own. Closing every tab closes the
+    /// server, each reopened on its own. Closing its every pane closes the
     /// session instead unless empty sessions are kept. False, with nothing
     /// sent, when the server can't hold them.
     pub(in crate::desk) fn hold_closes(&mut self, closes: &[Vec<ResourceId>]) -> bool {
@@ -79,20 +95,20 @@ impl Desk {
         let Some(client) = self.connection.client.clone() else {
             return false;
         };
-        let Some((base, doc)) = self.arrangement(&client).filter(|_| !ids.is_empty()) else {
+        let Some((session, doc)) = (self.session_of_closing(&ids))
+            .or_else(|| self.selected_key())
+            .filter(|_| !ids.is_empty())
+            .and_then(|key| {
+                let held = client.organization().arrangement_document(&key)?;
+                Some((key, held.2))
+            })
+        else {
             return false;
         };
-        let session = base.session;
         let tabs: Vec<_> = (closes.iter())
             .map(|ids| self.whole_tab_index(&doc, ids).is_some())
             .collect();
-        // A tab already held may still be in the layout until the server's
-        // edit arrives.
-        let open = (0..doc.groups.len())
-            .filter(|at| doc.panes_in(*at).iter().any(|id| !self.recently_closed(id)))
-            .count();
-        let every_tab = tabs.iter().filter(|tab| **tab).count() >= open;
-        if every_tab && !self.keeps_empty_sessions() {
+        if !self.keeps_empty_sessions() && self.empties(session, &ids) {
             return self.hold_session(session) || self.end_session_now(&client, session);
         }
         let Some(grace) = self
