@@ -17,6 +17,15 @@ import { git } from "../lib/git.ts";
 import { ROOT } from "../lib/repo.ts";
 
 const BLOB = "crates/phux-server/src/upgrade/blob.rs";
+// The rest of the stored shapes: a field may move between these files.
+const STORED = [
+  BLOB,
+  "crates/phux-server/src/upgrade/blob/native.rs",
+  "crates/phux-server/src/upgrade/blob/v1.rs",
+  "crates/phux-server/src/org_store/v1/launch.rs",
+  "crates/phux-server/src/org_store/v1/receipts.rs",
+  "crates/phux-server/src/org_store/v1/records.rs",
+];
 const FIELD = /^\s*(?:pub(?:\([a-z]+\))?\s+)?([a-z_][a-z0-9_]*):\s.*,\s*$/;
 
 function mergeBase(base: string, cwd: string): string {
@@ -51,26 +60,30 @@ function frozenFailures(base: string, cwd: string): string[] {
   return [...edited, ...droppedFields(from, cwd)];
 }
 
-// Field names are the format, so a sweeping rename that reaches the blob types
-// breaks a live upgrade. Golden tests catch it after a full build; this catches
-// it from the diff. A field may leave blob.rs only if its old name still appears
-// there, normally as `#[serde(rename = "old")]` or `alias`. Removing a persisted
-// field outright needs the same acknowledgement, or a blob version bump.
+// Field names are the format, so a sweeping rename that reaches the stored types
+// breaks a live upgrade or an organization store. Golden tests catch it after a
+// full build; this catches it from the diff. A field may leave its file only if
+// some stored type still has its old name, normally because the field moved
+// between STORED files, or as `#[serde(rename = "old")]` or `alias`. Removing a
+// persisted field outright needs the same acknowledgement.
 function droppedFields(from: string, cwd: string): string[] {
-  const path = join(cwd, BLOB);
-  const blob = existsSync(path) ? readFileSync(path, "utf8") : "";
-  const removed = git(["diff", "-U0", from, "--", BLOB], cwd)
-    .split("\n")
-    .filter((line) => /^-[^-]/.test(line));
-  return removed.flatMap((line) => {
-    const name = FIELD.exec(line.slice(1))?.[1];
-    if (name === undefined) return [];
-    const kept = new RegExp(`^\\s*(pub(\\([a-z]+\\))?\\s+)?${name}:|"${name}"`, "m").test(blob);
-    return kept
-      ? []
-      : [
-          `${BLOB}: persisted field ${name} left the blob; keep the old name with #[serde(rename = "${name}")] so a blob from a running server still reads`,
-        ];
+  const stored = STORED.map((path) => join(cwd, path))
+    .map((path) => (existsSync(path) ? readFileSync(path, "utf8") : ""))
+    .join("\n");
+  return STORED.flatMap((path) => {
+    const removed = git(["diff", "-U0", from, "--", path], cwd)
+      .split("\n")
+      .filter((line) => /^-[^-]/.test(line));
+    return removed.flatMap((line) => {
+      const name = FIELD.exec(line.slice(1))?.[1];
+      if (name === undefined) return [];
+      const kept = new RegExp(`^\\s*(pub(\\([a-z]+\\))?\\s+)?${name}:|"${name}"`, "m").test(stored);
+      return kept
+        ? []
+        : [
+            `${path}: persisted field ${name} left the stored types; keep the old name with #[serde(rename = "${name}")] so a file or blob a released server wrote still reads`,
+          ];
+    });
   });
 }
 
@@ -119,7 +132,7 @@ test("an edited fixture or a bare persisted-field rename is refused", () => {
     );
     commit("rename");
     expect(frozenFailures("main", root)).toEqual([
-      `${BLOB}: persisted field terminal_id left the blob; keep the old name with #[serde(rename = "terminal_id")] so a blob from a running server still reads`,
+      `${BLOB}: persisted field terminal_id left the stored types; keep the old name with #[serde(rename = "terminal_id")] so a file or blob a released server wrote still reads`,
     ]);
 
     blob(
@@ -133,6 +146,23 @@ test("an edited fixture or a bare persisted-field rename is refused", () => {
     );
     commit("reorder");
     expect(frozenFailures("main", root)).toEqual([]);
+
+    // A stored row is held to the same rule, and a field may move to another file.
+    const records = "crates/phux-server/src/org_store/v1/records.rs";
+    write(records, "pub(crate) struct Row {\n    pub(crate) grid_rows: u16,\n}\n");
+    write(
+      BLOB,
+      '    #[serde(rename = "terminal_id")]\n    pub pane_id: u64,\n    title: String,\n',
+    );
+    commit("move");
+    expect(frozenFailures("main", root)).toEqual([]);
+    git(["checkout", "--quiet", "-B", "main"], root);
+    git(["checkout", "--quiet", "-b", "rows"], root);
+    write(records, "pub(crate) struct Row {\n    pub(crate) rows: u16,\n}\n");
+    commit("rename-row");
+    expect(frozenFailures("main", root).map((failure) => failure.split(";")[0])).toEqual([
+      `${records}: persisted field grid_rows left the stored types`,
+    ]);
 
     expect(() => frozenFailures("no-such-ref", root)).toThrow("no merge base with no-such-ref");
   } finally {
