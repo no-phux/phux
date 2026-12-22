@@ -72,10 +72,9 @@ export function violations({ full, mcp, protocol, server, terminalApi, config }:
     terminalApi,
     config,
   })) {
-    expect.that(
-      !graph.has("phux-server-testkit"),
-      `${name}: production graph reaches dev-only phux-server-testkit`,
-    );
+    for (const kit of ["phux-creator-kit", "phux-server-testkit"]) {
+      expect.that(!graph.has(kit), `${name}: production graph reaches dev-only ${kit}`);
+    }
   }
   for (const [name, graph] of Object.entries({ full, mcp })) {
     expect.that(!graph.has("ratatui-crossterm"), `${name}: unused terminal backend`);

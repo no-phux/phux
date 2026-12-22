@@ -13,7 +13,7 @@ layers, with higher crates allowed as dev dependencies for integration tests.
 | Layer | Crates |
 | --- | --- |
 | Model and wire | `phux-core`, `phux-protocol` |
-| Shared libraries | `phux-agent-rules`, `phux-agent-session`, `phux-beneath`, `phux-config`, `phux-config-core`, `phux-coordinator`, `phux-crash`, `phux-design`, `phux-dial`, `phux-frozen`, `phux-git`, `phux-perf`, `phux-plugin`, `phux-record`, `phux-resource`, `phux-terminal-api`, `phux-usage`, `phux-vt`, `phux-wire-fixtures`, `phux-work` |
+| Shared libraries | `phux-agent-rules`, `phux-agent-session`, `phux-beneath`, `phux-config`, `phux-config-core`, `phux-coordinator`, `phux-crash`, `phux-creator-kit`, `phux-design`, `phux-dial`, `phux-frozen`, `phux-git`, `phux-perf`, `phux-plugin`, `phux-record`, `phux-resource`, `phux-terminal-api`, `phux-usage`, `phux-vt`, `phux-wire-fixtures`, `phux-work` |
 | Runtimes | `phux-client`, `phux-client-core`, `phux-client-runtime`, `phux-server`, `phux-server-testkit`, `phux-terminal` |
 | Adapters | `phux-agent-host`, `phux-client-ffi`, `phux-lua`, `phux-mcp`, `phux-producer`, `phux-tui` |
 | Composition | `phux` |
@@ -37,7 +37,8 @@ layers, with higher crates allowed as dev dependencies for integration tests.
 - `phux-agent-rules` defines detection manifests; `phux-usage` collects plan
   usage; `phux-perf` records timing; `phux-crash` restores the terminal on
   fatal signals; `phux-frozen` and `phux-wire-fixtures` supply test data;
-  `phux-server-testkit` is runtime test scaffolding.
+  `phux-creator-kit` checks any creator against the contract in
+  `phux-resource`; `phux-server-testkit` is runtime test scaffolding.
 
 The desktop/mobile app in `clients/rune` (code name Rune), the browser client
 in `clients/phux-web`, and the Neovim companion in `plugins/nvim` have their

@@ -33,6 +33,8 @@ const DOC_INPUTS: Record<string, Surface[]> = {
   "docs/scripting.md": ["phux"],
   // client_contract.rs checks this page's JSON examples.
   "docs/building.md": ["phux"],
+  // phux-creator-kit plays its conversation.
+  "docs/creators.md": ["phux"],
   "CHANGELOG.md": [],
 };
 
