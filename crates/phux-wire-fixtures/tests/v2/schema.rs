@@ -1,0 +1,346 @@
+//! `docs/spec/wire-schema-2.json` is what the code declares, and every
+//! message and field really behaves as it says.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::path::PathBuf;
+
+use phux_protocol::ids::StreamId;
+use phux_protocol::v2::creator::{
+    Announce, Announced, Claim, CutWhy, Failure, InputVerdict, Standing, StartSummary, Withdrawn,
+};
+use phux_protocol::v2::{
+    Act, Applied, Ask, Attribution, ByteSpec, CreatorList, DataAt, Declaration, DeliveryKind,
+    EndWhy, Event, FlavorList, Hold, HostView, Matches, MessageSpec, Op, Outcome, ProcIdentity,
+    Record, Refusal, Reply, SessionView, Status, Subscription, TYPES, Target, Tell, TellResult,
+    Verdict,
+};
+use phux_protocol::wire::frame::FrameKind;
+use phux_wire_fixtures::v2::messages;
+use schemars::SchemaGenerator;
+use serde_json::{Map, Value, json};
+
+use crate::support::{SETS, build, fields};
+
+const BYTES: [ByteSpec; 8] = [
+    Act::SPEC,
+    Hold::SPEC,
+    Verdict::SPEC,
+    DeliveryKind::SPEC,
+    EndWhy::SPEC,
+    Failure::SPEC,
+    InputVerdict::SPEC,
+    CutWhy::SPEC,
+];
+
+fn add<T: Record>(all: &mut SchemaGenerator) {
+    let schema = all.subschema_for::<T>();
+    assert_eq!(schema.as_value()["$ref"], format!("#/$defs/{}", T::NAME));
+}
+
+/// Every record's JSON Schema, those only found inside others included.
+pub fn records() -> Map<String, Value> {
+    let mut all = SchemaGenerator::default();
+    macro_rules! add {
+        ($($record:ty),* $(,)?) => {$( add::<$record>(&mut all); )*};
+    }
+    add!(
+        Op,
+        Subscription,
+        DataAt,
+        Target,
+        Attribution,
+        Declaration,
+        ProcIdentity,
+        Outcome,
+        Status,
+        Ask,
+        Tell,
+        TellResult,
+        Refusal,
+        Applied,
+        HostView,
+        SessionView,
+        Matches,
+        FlavorList,
+        CreatorList,
+        Event,
+        Claim,
+        Announce,
+        Announced,
+        Withdrawn,
+        Standing,
+        StartSummary,
+    );
+    all.subschema_for::<Reply>();
+    all.take_definitions(true)
+}
+
+fn message(from: &str, spec: &MessageSpec) -> Value {
+    let fields = spec.fields.iter().map(|field| {
+        json!({
+            "id": field.id, "name": field.name, "type": field.ty, "required": field.required,
+            "doc": field.doc.trim(),
+        })
+    });
+    let mut row = json!({
+        "name": spec.name, "type_byte": format!("{:#04x}", spec.byte), "from": from,
+        "doc": spec.doc.trim(), "fields": fields.collect::<Vec<_>>(),
+    });
+    if !spec.answer.is_empty() {
+        row["answer"] = json!(spec.answer);
+    }
+    row
+}
+
+fn schema() -> Value {
+    let mut all: Vec<_> = SETS
+        .iter()
+        .flat_map(|(from, specs)| {
+            specs
+                .iter()
+                .map(move |spec| (spec.byte, message(from, spec)))
+        })
+        .collect();
+    all.sort_by_key(|(byte, _)| *byte);
+    let choices = BYTES.iter().map(|spec| {
+        let choices = spec
+            .choices
+            .iter()
+            .map(|(name, byte, doc)| json!({ "name": name, "byte": byte, "doc": doc.trim() }));
+        (spec.name.to_owned(), json!(choices.collect::<Vec<_>>()))
+    });
+    json!({
+        "description": [
+            "Protocol 2.0, unfinished: no released phux speaks it. docs/spec/wire-schema.json is the protocol in use.",
+            "Generated from crates/phux-protocol/src/v2 by `PHUX_UPDATE_WIRE_SCHEMA=1 cargo test -p phux-wire-fixtures --features line2 --test v2 schema`. A test fails when the two differ.",
+            "A frame is `length: u32 || type byte || fields`. A field is `id: varint || 4 || length: varint || value`, in any order. A field a reader does not know is skipped. All numbers are big-endian.",
+            "`types` says how each value is written, `choices` lists the one-byte ones, and `records` holds the JSON Schema of the rest. A record keeps fields and choices its reader does not know; a request (Op, Subscription, DataAt, Target) that holds one is refused, unless it is in a part that is stored as it is: a split, or whom a block acts for.",
+            "The first five fields of HELLO, all of PING, PONG, DETACH and DETACHED, and the first three of ERROR are what 1.x sends."
+        ],
+        "version": "2.0.0",
+        "types": TYPES.iter().map(|(name, doc)| ((*name).to_owned(), json!(doc))).collect::<Map<_, _>>(),
+        "choices": choices.collect::<Map<_, _>>(),
+        "messages": all.into_iter().map(|(_, row)| row).collect::<Vec<_>>(),
+        "records": records(),
+    })
+}
+
+/// Compare `text` with a file, or write it when asked to.
+fn matches_file(path: &str, text: &str) {
+    let root = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
+    let path = root.join(path);
+    if std::env::var_os("PHUX_UPDATE_WIRE_SCHEMA").is_some() {
+        std::fs::write(&path, text).unwrap();
+    }
+    let committed = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        committed == text,
+        "{} is out of date; run this test with PHUX_UPDATE_WIRE_SCHEMA=1",
+        path.display()
+    );
+}
+
+#[test]
+fn the_committed_schema_is_what_the_code_declares() {
+    let text = serde_json::to_string_pretty(&schema()).unwrap() + "\n";
+    matches_file("../../docs/spec/wire-schema-2.json", &text);
+}
+
+/// The exact bytes of every message with every field set.
+#[test]
+fn every_message_keeps_its_exact_bytes() {
+    let mut text = String::new();
+    for sample in messages() {
+        let _ = writeln!(text, "{}", sample.name());
+        for (id, value) in fields(&sample.frame()) {
+            let shown = match std::str::from_utf8(&value) {
+                Ok(json) if json.starts_with(['{', '"']) => json.to_owned(),
+                _ => value.iter().fold(String::new(), |mut hex, byte| {
+                    let _ = write!(hex, "{byte:02x}");
+                    hex
+                }),
+            };
+            let _ = writeln!(text, "  {id} {shown}");
+        }
+    }
+    matches_file("tests/v2/frames.txt", &text);
+}
+
+#[test]
+fn every_message_and_field_is_in_the_schema() {
+    let records = records();
+    let mut sampled = BTreeMap::new();
+    for sample in messages() {
+        let frame = sample.frame();
+        assert_eq!(sample.read_like(&frame), sample);
+        let ids: Vec<_> = fields(&frame).iter().map(|(id, _)| *id).collect();
+        assert!(sampled.insert(frame[4], ids).is_none(), "{}", sample.name());
+    }
+    for (_, specs) in SETS {
+        for spec in specs {
+            let ids = sampled.remove(&spec.byte);
+            let ids = ids.unwrap_or_else(|| panic!("{} has no sample", spec.name));
+            let declared: Vec<_> = spec.fields.iter().map(|field| field.id).collect();
+            assert_eq!(ids, declared, "{}", spec.name);
+            assert!(!spec.doc.trim().is_empty(), "{}", spec.name);
+            for field in spec.fields {
+                let known = TYPES.iter().any(|(name, _)| *name == field.ty)
+                    || BYTES.iter().any(|spec| spec.name == field.ty)
+                    || records.contains_key(field.ty);
+                assert!(known, "{}.{}: {}", spec.name, field.name, field.ty);
+                assert!(!field.doc.trim().is_empty(), "{}.{}", spec.name, field.name);
+            }
+        }
+    }
+    assert!(sampled.is_empty(), "{sampled:?}");
+}
+
+/// Leave out each field in turn: only a required one is missed.
+#[test]
+fn a_message_without_a_required_field_is_refused() {
+    for sample in messages() {
+        let whole = sample.frame();
+        let specs = SETS.iter().flat_map(|(_, specs)| specs.iter());
+        let spec = specs.clone().find(|spec| spec.byte == whole[4]).unwrap();
+        for field in spec.fields {
+            let mut rest = fields(&whole);
+            rest.retain(|(id, _)| *id != field.id);
+            let frame = build(whole[4], &rest);
+            let refused = std::panic::catch_unwind(|| sample.read_like(&frame)).is_err();
+            assert_eq!(refused, field.required, "{}.{}", spec.name, field.name);
+        }
+    }
+}
+
+/// The greeting is all 2.0 shares with 1.x. A byte 1.x has given a meaning
+/// can't get another one, now or while both are worked on.
+#[test]
+fn no_message_takes_a_byte_that_1x_uses() {
+    const SHARED: [&str; 7] = [
+        "HELLO", "HELLO_OK", "PING", "PONG", "DETACH", "DETACHED", "ERROR",
+    ];
+    let mut bytes = BTreeSet::new();
+    for (from, specs) in SETS {
+        for spec in specs {
+            assert!(bytes.insert(spec.byte), "{} is used twice", spec.byte);
+            assert_eq!(
+                spec.byte >= 0x80,
+                from.starts_with("server"),
+                "{}",
+                spec.name
+            );
+            let empty = [0, 0, 0, 1, spec.byte];
+            let old = FrameKind::decode(&empty);
+            let free = matches!(
+                old,
+                Err(phux_protocol::wire::DecodeError::UnknownFrameKind { .. })
+            );
+            assert_eq!(!free, SHARED.contains(&spec.name), "{}: {old:?}", spec.name);
+        }
+    }
+    // Retired by 1.x, and never to be used again.
+    for retired in [0x15, 0x40, 0x91] {
+        assert!(!bytes.contains(&retired));
+    }
+}
+
+/// A hub routes by these ids without knowing the message.
+#[test]
+fn the_shared_field_ids_mean_one_thing() {
+    let shared = [(1, "request_id"), (2, "stream"), (3, "caller")];
+    let creators = [(4, "generation"), (5, "block"), (6, "run")];
+    for (from, specs) in SETS {
+        for spec in specs.iter().filter(|spec| !is_greeting(spec.name)) {
+            let mut ids = BTreeSet::new();
+            for field in spec.fields {
+                assert!(
+                    ids.insert(field.id),
+                    "{}.{} is used twice",
+                    spec.name,
+                    field.id
+                );
+                let creator = from.contains("creator");
+                if spec.name == "ERROR" && field.id > 1 {
+                    continue;
+                }
+                for (id, name) in shared.iter().chain(creators.iter().filter(|_| creator)) {
+                    let same = (field.id == *id) == (field.name == *name);
+                    assert!(same, "{}.{} is {}", spec.name, field.name, field.id);
+                }
+            }
+        }
+    }
+    let stream = StreamId::new(3).unwrap();
+    assert_eq!(stream.get(), 3);
+}
+
+/// `ERROR` names its request like any other answer.
+fn is_greeting(name: &str) -> bool {
+    ["HELLO", "HELLO_OK", "PING", "PONG", "DETACH", "DETACHED"].contains(&name)
+}
+
+#[test]
+fn every_request_names_its_answer() {
+    let named = |name: &str| {
+        SETS.iter()
+            .flat_map(|(_, s)| s.iter())
+            .any(|s| s.name == name)
+    };
+    for (_, specs) in SETS {
+        for spec in specs.iter().filter(|spec| !spec.answer.is_empty()) {
+            assert!(named(spec.answer), "{} => {}", spec.name, spec.answer);
+        }
+        for spec in specs.iter().filter(|spec| spec.answer.is_empty()) {
+            let waits = spec.byte < 0x80 && spec.fields.iter().any(|f| f.name == "caller");
+            assert!(!waits, "{} is a request without an answer", spec.name);
+        }
+    }
+}
+
+/// Typing, output, sizes and everything else sent per key or per chunk.
+#[test]
+fn nothing_sent_per_key_or_per_chunk_holds_json() {
+    const OFTEN: [&str; 12] = [
+        "INPUT",
+        "RESIZE",
+        "VIEW_UP",
+        "OUTPUT",
+        "CUT_CHUNK",
+        "SNAPSHOT",
+        "VIEW_DOWN",
+        "BLOCK_INPUT",
+        "BLOCK_RESIZE",
+        "BLOCK_OUTPUT",
+        "BLOCK_SNAPSHOT",
+        "CREDIT",
+    ];
+    let records = records();
+    let specs = SETS.iter().flat_map(|(_, specs)| specs.iter());
+    let often: Vec<_> = specs.filter(|spec| OFTEN.contains(&spec.name)).collect();
+    assert_eq!(often.len(), OFTEN.len());
+    for spec in often {
+        for field in spec.fields {
+            assert!(
+                !records.contains_key(field.ty),
+                "{}.{}",
+                spec.name,
+                field.name
+            );
+        }
+    }
+    // A log's records may name a person, which nothing that streams does.
+    for name in ["LOG_RECORD", "BLOCK_LOG"] {
+        let mut specs = SETS.iter().flat_map(|(_, specs)| specs.iter());
+        let spec = specs.find(|spec| spec.name == name).unwrap();
+        let json: Vec<_> = spec
+            .fields
+            .iter()
+            .filter(|f| records.contains_key(f.ty))
+            .collect();
+        assert!(
+            matches!(json[..], [by] if by.name == "by" && !by.required),
+            "{name}"
+        );
+    }
+}

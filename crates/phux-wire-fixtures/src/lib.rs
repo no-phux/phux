@@ -15,6 +15,9 @@
     reason = "test fixtures: a malformed fixture is a test bug and should fail loudly"
 )]
 
+#[cfg(feature = "line2")]
+pub mod v2;
+
 use bytes::{Bytes, BytesMut};
 use phux_protocol::PROTOCOL_VERSION;
 use phux_protocol::caps::{

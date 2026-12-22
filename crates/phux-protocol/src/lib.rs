@@ -14,6 +14,8 @@
 //! - libghostty glue (render pool, SGR and Kitty replay, conversions to
 //!   libghostty's input atoms) lives in the workspace's `phux-vt` crate, so
 //!   this crate never links a VT engine.
+//! - `line2` adds the unfinished protocol 2.0 in `v2`. It changes nothing
+//!   about the 1.x wire.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -44,6 +46,8 @@ pub mod scope;
 pub mod share;
 pub mod snapshot_framing;
 pub mod text;
+#[cfg(feature = "line2")]
+pub mod v2;
 
 pub use caps::{
     ACKNOWLEDGED_INPUT, BootstrapCapabilities, BootstrapCodec, BootstrapLimits, BootstrapProfile,

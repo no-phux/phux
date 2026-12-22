@@ -1,0 +1,191 @@
+//! What changed, and what to listen to.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use super::ask::Ask;
+use super::keys::{BlockKey, BlockRef, HostKey, OperationId, SessionKey, TabKey};
+use super::names::AskId;
+use super::open::{Extra, Kept, Open};
+use super::party::Attribution;
+use super::record::Block;
+use super::run::{Owed, PendingClose};
+use super::session::{Session, Tab};
+use super::status::{InputLease, SizeOwner, Status};
+use super::view::{ClientLine, CreatorLine, Down, HostLine};
+
+/// The body of an `EVENT`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Event {
+    /// What changed. One this build does not know still raises the numbers
+    /// the message carries, so reading again is always right.
+    pub change: Open<Change>,
+    /// Fields this build does not know.
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// One change. A row is given whole, as it now is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Change {
+    /// Events were dropped. Read again.
+    Missed,
+    /// A session was made or changed.
+    Session(Box<Session>),
+    /// A session is gone.
+    SessionGone,
+    /// A tab was made or changed.
+    Tab(Box<Tab>),
+    /// A tab is gone.
+    TabGone {
+        /// The tab.
+        tab: TabKey,
+    },
+    /// A block was made or changed, or came into the session.
+    Block(Box<Block>),
+    /// A block left the session, or is gone.
+    BlockGone {
+        /// The block.
+        block: BlockKey,
+    },
+    /// Something is closing and can still be undone.
+    Closing(Box<PendingClose>),
+    /// A close landed or was undone.
+    ClosingOver {
+        /// The close.
+        close: OperationId,
+        /// Whether it was undone.
+        undone: bool,
+    },
+    /// Another host must still be told of a close.
+    Owed(Owed),
+    /// It has been.
+    OwedSettled {
+        /// The host.
+        host: HostKey,
+        /// The block closed there.
+        block: BlockKey,
+    },
+    /// What a block says about itself changed.
+    Status {
+        /// The block.
+        block: BlockKey,
+        /// Its status now.
+        status: Kept<Status>,
+    },
+    /// A block asks something, or changed a question.
+    Ask {
+        /// The block.
+        block: BlockKey,
+        /// The question.
+        ask: Box<Ask>,
+    },
+    /// A question no longer waits.
+    AskOver {
+        /// The block.
+        block: BlockKey,
+        /// The question.
+        ask: AskId,
+    },
+    /// Who sizes a block changed, or its size did.
+    Size {
+        /// The block.
+        block: BlockKey,
+        /// Who does now.
+        size: Kept<SizeOwner>,
+    },
+    /// Who may type into a block changed.
+    Lease {
+        /// The block.
+        block: BlockKey,
+        /// Who alone may. Absent: anyone allowed to.
+        lease: Option<Kept<InputLease>>,
+    },
+    /// A block went down or came back.
+    Down {
+        /// The block.
+        block: BlockKey,
+        /// Why it can't be used. Absent: it can.
+        down: Option<Kept<Down>>,
+    },
+    /// A creator reported something of its own. The message carries the
+    /// body beside this.
+    Custom {
+        /// The block.
+        block: BlockKey,
+        /// The event's declared name.
+        name: String,
+    },
+    /// A linked host changed.
+    Host(Kept<HostLine>),
+    /// A host is no longer linked.
+    HostGone {
+        /// The host.
+        host: HostKey,
+    },
+    /// A client connected, or shows something else.
+    Client(Kept<ClientLine>),
+    /// A client left.
+    ClientGone {
+        /// Its number.
+        client: u32,
+    },
+    /// A creator registered, went down or came back.
+    Creator(Box<Kept<CreatorLine>>),
+    /// Someone asks this client to show a block.
+    Show {
+        /// The block.
+        block: BlockRef,
+        /// Who asks.
+        by: Kept<Attribution>,
+    },
+    /// A value kept for a plugin changed.
+    Data {
+        /// What it belongs to.
+        at: DataAt,
+        /// Its key.
+        key: String,
+        /// Its revision, or absent when it was removed.
+        revision: Option<u64>,
+    },
+}
+
+/// Everything a connection wants to hear of. It replaces what it asked for
+/// before.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Subscription {
+    /// The host's own lists: sessions, hosts, clients and creators.
+    pub host: bool,
+    /// Every session on this host, those made later included.
+    pub every_session: bool,
+    /// These sessions.
+    pub sessions: Vec<SessionOn>,
+    /// These blocks, wherever they are.
+    pub blocks: Vec<BlockRef>,
+}
+
+/// A session from anywhere.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SessionOn {
+    /// The host it is on.
+    pub host: HostKey,
+    /// The session.
+    pub session: SessionKey,
+}
+
+/// What a plugin's value belongs to. It goes when that does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DataAt {
+    /// The host.
+    Host,
+    /// A session.
+    Session(SessionKey),
+    /// A tab.
+    Tab(TabKey),
+    /// A block.
+    Block(BlockKey),
+}

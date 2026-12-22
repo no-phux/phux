@@ -1,0 +1,214 @@
+//! What reads return and events say.
+
+use serde_json::{Value, json};
+
+use super::blocks::{
+    OPERATION, SERVER, a_session, a_tab, blocks, closes, facts, made_by, owed, owner,
+};
+use super::creator::declaration;
+use super::{FAR, HOST, block, here, session, tab};
+
+pub(super) fn status(activity: &str) -> Value {
+    json!({
+        "title": "t", "activity": activity, "directory": "/work",
+        "progress": {"done": 1, "total": 2}, "note": "n",
+    })
+}
+
+pub(super) const ACTIVITIES: [&str; 5] = ["unknown", "idle", "working", "needs_you", "done"];
+
+fn size(unit: &str) -> Value {
+    json!({"width": 80, "height": 24, "unit": unit, "cell": [8, 16]})
+}
+
+fn client(id: u32) -> Value {
+    json!({"id": id, "name": "tui"})
+}
+
+fn size_owner(unit: &str) -> Value {
+    json!({"size": size(unit), "owner": client(1), "pinned": true, "waiting": [client(2)]})
+}
+
+fn lease() -> Value {
+    json!({"holder": client(1), "by": owner(), "until": 9})
+}
+
+fn down(why: &str) -> Value {
+    json!({"why": why, "note": "open the app", "again": 9})
+}
+
+const DOWN: [&str; 4] = [
+    "not_installed",
+    "creator_away",
+    "overloaded",
+    "host_unreachable",
+];
+
+fn ask(form: &Value, answer_by: &str) -> Value {
+    json!({
+        "id": "q1", "revision": 2, "title": "Deploy?", "body": "To production", "form": form,
+        "open_in": "https://acme.example/q1", "answerable": true, "answer_by": answer_by,
+        "until": 9, "exact": true,
+    })
+}
+
+pub(super) fn asks() -> Vec<Value> {
+    let option = json!({"id": "a", "label": "A", "note": "n"});
+    let items = json!([{"id": "a", "title": "A", "form": "confirm"}]);
+    vec![
+        ask(&json!("confirm"), "person"),
+        ask(
+            &json!({"choice": {"options": [option], "many": true, "custom": true}}),
+            "anyone",
+        ),
+        ask(&json!({"text": {"multiline": true}}), "person"),
+        ask(&json!({"several": {"items": items}}), "person"),
+        ask(&json!({"fields": {"schema": "{}"}}), "person"),
+    ]
+}
+
+fn block_views() -> Vec<Value> {
+    let units = ["none", "cells", "pixels"];
+    let view = |(n, row): (usize, Value)| {
+        json!({
+            "block": row, "down": down(DOWN[n % 4]), "status": status(ACTIVITIES[n % 5]),
+            "size": size_owner(units[n % 3]), "lease": lease(), "asks": asks(),
+        })
+    };
+    blocks().into_iter().enumerate().map(view).collect()
+}
+
+fn session_view() -> Value {
+    json!({
+        "host": HOST, "server": SERVER, "view": 40, "live": 9, "session": a_session(),
+        "tabs": [a_tab()], "blocks": block_views(), "closes": closes(), "owed": [owed()],
+    })
+}
+
+fn host_line(link: &str) -> Value {
+    json!({"host": FAR, "name": "studio", "link": link, "note": "n"})
+}
+
+fn client_line() -> Value {
+    json!({
+        "client": client(1), "platform": "macos", "session": session(1), "tab": tab(1),
+        "block": here(1), "zoomed": true,
+    })
+}
+
+fn creator_line() -> Value {
+    json!({
+        "name": "acme.board", "declared": declaration(), "down": down("creator_away"),
+        "blocks": 2,
+    })
+}
+
+fn changes() -> Vec<Value> {
+    let key = block(1);
+    vec![
+        json!("missed"),
+        json!({"session": a_session()}),
+        json!("session_gone"),
+        json!({"tab": a_tab()}),
+        json!({"tab_gone": {"tab": tab(1)}}),
+        json!({"block": blocks()[0]}),
+        json!({"block_gone": {"block": key}}),
+        json!({"closing": closes()[0]}),
+        json!({"closing_over": {"close": OPERATION, "undone": true}}),
+        json!({"owed": owed()}),
+        json!({"owed_settled": {"host": FAR, "block": key}}),
+        json!({"status": {"block": key, "status": status("idle")}}),
+        json!({"ask": {"block": key, "ask": asks()[0]}}),
+        json!({"ask_over": {"block": key, "ask": "q1"}}),
+        json!({"size": {"block": key, "size": size_owner("cells")}}),
+        json!({"lease": {"block": key, "lease": lease()}}),
+        json!({"down": {"block": key, "down": down("overloaded")}}),
+        json!({"custom": {"block": key, "name": "wiped"}}),
+        json!({"host": host_line("up")}),
+        json!({"host_gone": {"host": FAR}}),
+        json!({"client": client_line()}),
+        json!({"client_gone": {"client": 1}}),
+        json!({"creator": creator_line()}),
+        json!({"show": {"block": here(1), "by": owner()}}),
+        json!({"data": {"at": "host", "key": "k", "revision": 3}}),
+    ]
+}
+
+pub(super) fn records() -> Vec<(&'static str, Vec<Value>)> {
+    let links = ["up", "unreachable", "needs_update", "different_host"];
+    let line = json!({
+        "host": HOST, "session": a_session(), "blocks": 4, "needs_you": 1,
+    });
+    let found = json!({
+        "block": here(1), "alias": 7, "name": "tests", "session": session(1),
+        "made_by": made_by(),
+    });
+    let flavor = json!({
+        "made_by": made_by(), "other_names": ["big"], "title": "Wide", "facts": facts("itself"),
+        "default": true,
+    });
+    vec![
+        (
+            "HostView",
+            vec![json!({
+                "host": HOST, "server": SERVER, "name": "studio", "intake": session(9), "live": 3,
+                "sessions": [line], "hosts": links.map(host_line), "clients": [client_line()],
+            })],
+        ),
+        ("SessionView", vec![session_view()]),
+        ("Matches", vec![json!({"blocks": [found]})]),
+        ("FlavorList", vec![json!({"flavors": [flavor]})]),
+        ("CreatorList", vec![json!({"creators": [creator_line()]})]),
+        (
+            "Applied",
+            vec![json!({
+                "operation": OPERATION, "again": true,
+                "blocks": [{"block": here(1), "alias": 7, "run": 1}], "tabs": [tab(1)],
+                "session": session(1), "views": [{"session": session(1), "view": 41}],
+                "undo_until": 9,
+            })],
+        ),
+        (
+            "Refusal",
+            vec![json!({
+                "reason": "tab_locked", "why": ["n"], "blocks": [here(1)], "tabs": [tab(1)],
+                "held_by": client(1), "again_in_ms": 500,
+            })],
+        ),
+        (
+            "Event",
+            changes()
+                .into_iter()
+                .map(|change| json!({"change": change}))
+                .collect(),
+        ),
+        ("Status", ACTIVITIES.map(status).to_vec()),
+        ("Ask", asks()),
+        (
+            "Reply",
+            vec![
+                json!({"confirm": true}),
+                json!({"choice": {"chosen": ["a"], "custom": "c"}}),
+                json!({"text": "yes"}),
+                json!({"several": {"a": {"confirm": false}}}),
+                json!({"fields": {"port": 80}}),
+            ],
+        ),
+        (
+            "Tell",
+            ["queue", "steer", "refuse"]
+                .map(|when| json!({"text": "run the tests", "when_busy": when}))
+                .to_vec(),
+        ),
+        (
+            "TellResult",
+            vec![
+                json!("accepted"),
+                json!("queued"),
+                json!("typed"),
+                json!({"refused": {"why": "busy"}}),
+                json!("unknown"),
+            ],
+        ),
+    ]
+}

@@ -1,0 +1,342 @@
+//! What the server sends any client.
+
+use super::ask::Verdict;
+use super::event::Event;
+use super::keys::{BlockRef, HostKey, InstanceId, RunId, SessionKey, Stamp};
+use super::message::messages;
+use super::party::Attribution;
+use super::status::Size;
+use super::value::{CallerToken, Data, Opaque, Text, open_byte};
+use super::view::{Applied, CreatorList, FlavorList, HostView, Matches, Refusal, SessionView};
+use crate::caps::CompressionSet;
+use crate::ids::StreamId;
+use crate::wire::frame::ErrorCode;
+
+messages! {
+    /// A message from the server to a client.
+    pub enum ToClient {
+        /// The greeting's answer.
+        HelloOk = 0x80 "HELLO_OK" {
+            /// Protocol major version. Same place as in 1.x.
+            major: u16 = 1,
+            /// Protocol minor version.
+            minor: u16 = 2,
+            /// Protocol patch version.
+            patch: u16 = 3,
+            /// This server process.
+            server: InstanceId = 5,
+            /// Most bytes in one `CUT_CHUNK`.
+            max_chunk_bytes: u32 = 7,
+            /// The compression in use, as a set of one. Absent: none.
+            compression: Option<CompressionSet> = 9,
+            /// Names this connection's typing, for `HELLO.typed_resume`.
+            typed_stream: Option<[u8; 16]> = 10,
+            /// How many typed `INPUT`s the resumed connection delivered.
+            /// Absent: not known, and nothing may be typed again.
+            typed_resumed: Option<u64> = 11,
+            /// This host.
+            host: HostKey = 12,
+            /// This client's number.
+            client: u32 = 13,
+            /// Who the server knows the caller to be. Absent: nobody it can
+            /// confirm.
+            you: Option<Box<Attribution>> = 14,
+            /// Names of optional things that are on.
+            features: Option<Vec<String>> = 15,
+            /// The server program's version, to show.
+            program: String = 16,
+        }
+        /// Answers `PING`. Same bytes as 1.x.
+        Pong = 0xFF "PONG" {
+            /// What the `PING` said.
+            nonce: u64 = 1,
+        }
+        /// A request, or without one the connection, failed. Fields 1 to 3
+        /// keep their 1.x bytes forever.
+        Failed = 0xC1 "ERROR" {
+            /// The request.
+            request_id: Option<u32> = 1,
+            /// What kind of failure.
+            code: ErrorCode = 2,
+            /// What to tell a person.
+            message: String = 3,
+            /// What to tell a program.
+            refusal: Option<Box<Refusal>> = 4,
+        }
+        /// The server ends the connection. Same bytes as 1.x.
+        Detached = 0x82 "DETACHED" {
+            /// Why (`DetachReason`). One not known is no reason.
+            reason: Option<u8> = 1,
+            /// More about it.
+            message: Option<String> = 2,
+        }
+
+        /// It was done, and there is nothing else to say.
+        Done = 0xD5 "DONE" {
+            /// The request.
+            request_id: u32 = 1,
+        }
+        /// What a change did.
+        AppliedOk = 0xD6 "APPLIED" {
+            /// The request.
+            request_id: u32 = 1,
+            /// What it did.
+            applied: Box<Applied> = 4,
+        }
+        /// The host.
+        HostViewed = 0xD7 "HOST_VIEW" {
+            /// The request.
+            request_id: u32 = 1,
+            /// The host.
+            view: Box<HostView> = 4,
+        }
+        /// A session.
+        SessionViewed = 0xD8 "SESSION_VIEW" {
+            /// The request.
+            request_id: u32 = 1,
+            /// The session, or a part of it.
+            view: Box<SessionView> = 4,
+            /// Whether another part follows.
+            more: Option<bool> = 5,
+        }
+        /// What some words mean.
+        Resolved = 0xD9 "RESOLVED" {
+            /// The request.
+            request_id: u32 = 1,
+            /// Every block they could mean.
+            matches: Box<Matches> = 4,
+        }
+        /// What a flavor name means.
+        Flavors = 0xDA "FLAVORS" {
+            /// The request.
+            request_id: u32 = 1,
+            /// Every match.
+            matches: Box<FlavorList> = 4,
+            /// The options of each, in the same order.
+            options: Vec<Opaque> = 5,
+        }
+        /// What can make blocks.
+        Creators = 0xDB "CREATORS" {
+            /// The request.
+            request_id: u32 = 1,
+            /// They.
+            list: Box<CreatorList> = 4,
+        }
+        /// Something changed. A gap in `view` or `live` means one was
+        /// missed: read again.
+        EventSent = 0xDC "EVENT" {
+            /// The host it happened on.
+            host: HostKey = 4,
+            /// The session it is about. Absent: the host's own lists.
+            session: Option<SessionKey> = 5,
+            /// The session's `view` after a stored change.
+            view: Option<u64> = 6,
+            /// The session's or host's `live` after any other change.
+            live: Option<u64> = 7,
+            /// What changed.
+            event: Box<Event> = 8,
+            /// What a creator says about its own event.
+            body: Option<Opaque> = 9,
+        }
+
+        /// A view is open. Everything about it carries its stream number.
+        ViewOpened = 0xDD "VIEW_OPENED" {
+            /// The request.
+            request_id: u32 = 1,
+            /// Its number, never used again on this connection.
+            stream: StreamId = 2,
+            /// How the output comes.
+            delivery: DeliveryKind = 4,
+            /// The format it comes in.
+            format: String = 5,
+            /// The run that is shown.
+            run: RunId = 6,
+            /// The formats `INPUT` may be in, by position. Empty: it can't
+            /// be typed into from here.
+            input: Vec<String> = 7,
+        }
+        /// A starting picture begins. What was shown before stays until it
+        /// is complete.
+        CutBegin = 0xDE "CUT_BEGIN" {
+            /// The view.
+            stream: StreamId = 2,
+            /// Its number, rising within the view.
+            cut: u32 = 4,
+            /// The output it includes: `OUTPUT` goes on after this.
+            after: u64 = 5,
+            /// The size it is for.
+            size: Option<Size> = 6,
+        }
+        /// Part of a starting picture.
+        CutChunk = 0xDF "CUT_CHUNK" {
+            /// The view.
+            stream: StreamId = 2,
+            /// The picture.
+            cut: u32 = 4,
+            /// Which part, from 0 with none missing.
+            index: u32 = 5,
+            /// The bytes.
+            bytes: Data = 6,
+        }
+        /// A starting picture is complete. Show it.
+        CutReady = 0xE0 "CUT_READY" {
+            /// The view.
+            stream: StreamId = 2,
+            /// The picture.
+            cut: u32 = 4,
+        }
+        /// Output of a stream.
+        Output = 0xE1 "OUTPUT" {
+            /// The view.
+            stream: StreamId = 2,
+            /// The picture it goes on from. Any other is out of date.
+            cut: u32 = 4,
+            /// Its number, one more than the last.
+            seq: u64 = 5,
+            /// The bytes.
+            bytes: Data = 6,
+        }
+        /// One record of a log.
+        LogRecord = 0xE2 "LOG_RECORD" {
+            /// The view.
+            stream: StreamId = 2,
+            /// The run it belongs to. A new run counts from 1 again.
+            run: RunId = 4,
+            /// Its number.
+            seq: u64 = 5,
+            /// When.
+            at: Stamp = 6,
+            /// What kind of record, in the creator's words.
+            kind: Text = 7,
+            /// Whether the creator kept something back.
+            withheld: Option<bool> = 8,
+            /// The creator's own number for it.
+            source_seq: Option<u64> = 9,
+            /// Who wrote it, when that is not the block itself. Never set on
+            /// what an agent streams.
+            by: Option<Box<Attribution>> = 10,
+            /// The record.
+            body: Data = 11,
+        }
+        /// Records of a log that are no longer held.
+        LogGap = 0xE3 "LOG_GAP" {
+            /// The view.
+            stream: StreamId = 2,
+            /// The run they belong to.
+            run: RunId = 4,
+            /// The first one missing.
+            from: u64 = 5,
+            /// The last one missing.
+            to: u64 = 6,
+        }
+        /// The newest value of a snapshot. Those between may be skipped.
+        Snapshot = 0xE4 "SNAPSHOT" {
+            /// The view.
+            stream: StreamId = 2,
+            /// Its number, rising within the run.
+            version: u64 = 4,
+            /// How large it is.
+            size: Option<Size> = 5,
+            /// The value.
+            body: Data = 6,
+        }
+        /// Bytes from whoever serves the view, in the terms of its format.
+        ViewDown = 0xE5 "VIEW_DOWN" {
+            /// The view.
+            stream: StreamId = 2,
+            /// The bytes.
+            bytes: Data = 4,
+        }
+        /// A view is over. Its number is never used again.
+        ViewEnd = 0xE6 "VIEW_END" {
+            /// The view.
+            stream: StreamId = 2,
+            /// Why.
+            why: EndWhy = 4,
+            /// The last output sent.
+            last: Option<u64> = 5,
+            /// More about it.
+            message: Option<String> = 6,
+        }
+
+        /// What a method returned.
+        BlockResult = 0xE7 "BLOCK_RESULT" {
+            /// The request.
+            request_id: u32 = 1,
+            /// The result.
+            result: Opaque = 4,
+        }
+        /// What became of an answer.
+        Answered = 0xE8 "ANSWERED" {
+            /// The request.
+            request_id: u32 = 1,
+            /// What.
+            verdict: Verdict = 4,
+            /// Why, when it was refused.
+            why: Option<String> = 5,
+        }
+        /// A caller is attached.
+        CallerAttached = 0xE9 "CALLER_ATTACHED" {
+            /// The request.
+            request_id: u32 = 1,
+            /// Its number on this connection.
+            caller: u32 = 3,
+            /// Who it is.
+            you: Box<Attribution> = 4,
+        }
+        /// An agent has a block and an identity.
+        AgentRegistered = 0xEA "AGENT_REGISTERED" {
+            /// The request.
+            request_id: u32 = 1,
+            /// Its number on this connection, to which it is now attached.
+            caller: u32 = 3,
+            /// Its block.
+            block: BlockRef = 4,
+            /// Its secret. The server keeps only a hash.
+            token: CallerToken = 5,
+        }
+        /// One value kept for a plugin.
+        DataValue = 0xEB "DATA" {
+            /// The request.
+            request_id: u32 = 1,
+            /// Its key. Absent: there is none.
+            key: Option<String> = 4,
+            /// The value.
+            value: Option<Data> = 5,
+            /// Its revision.
+            revision: Option<u64> = 6,
+            /// Whether another follows.
+            more: Option<bool> = 7,
+        }
+    }
+}
+
+open_byte! {
+    /// How a view's output comes.
+    pub enum DeliveryKind {
+        /// A starting picture, then every byte.
+        Stream = 1,
+        /// Numbered records.
+        Log = 2,
+        /// Only the newest value.
+        Snapshot = 3,
+    }
+}
+
+open_byte! {
+    /// Why a view is over.
+    pub enum EndWhy {
+        /// The client closed it.
+        Asked = 1,
+        /// The block's run ended.
+        RunEnded = 2,
+        /// The block is gone.
+        BlockGone = 3,
+        /// Its creator went down.
+        CreatorAway = 4,
+        /// The host it is on can't be reached.
+        HostUnreachable = 5,
+        /// The client may no longer watch it.
+        NotAllowed = 6,
+    }
+}

@@ -1,0 +1,387 @@
+//! What a creator and the server say to each other.
+
+use phux_protocol::v2::creator::{
+    AnnounceBlock, Announcement, AnswerGiven, AnswerTaken, Asked, BlockInput, BlockResize,
+    ClosedHere, Credit, Cut, CutWhy, Ended, Failure, InputTaken, InputVerdict, ListDone, LogOutput,
+    Lost, MethodCall, MethodRead, MethodResult, NotKnown, NotTaken, Ready, Rebind, Register,
+    Reported, RequestFailed, Review, Reviewed, RunResumed, Save, Saved, SnapshotOutput, Start,
+    StartFailed, Started, StatusChanged, Stop, StreamOutput, Unasked, View, Withdraw,
+};
+use phux_protocol::v2::{
+    Act, BlockKey, CreatorGeneration, FromCreator, RunId, Stamp, ToCreator, Verdict, Written,
+};
+use serde_json::{Value, json};
+
+use super::blocks::{OPERATION, SERVER, facts, outcomes};
+use super::client::{SIZE, data, opaque};
+use super::live::{ACTIVITIES, status};
+use super::{HOST, block, here, read, sample};
+
+const GENERATION: CreatorGeneration = CreatorGeneration(4);
+const BLOCK: BlockKey = block(1);
+const RUN: RunId = RunId(2);
+
+/// A creator that uses everything a declaration can say.
+pub(super) fn declaration() -> Value {
+    let verbs = [
+        "inventory",
+        "observe",
+        "create",
+        "bind",
+        "input",
+        "signal",
+        "organize",
+        "terminate",
+    ];
+    let need = |class| json!({"verbs": verbs, "class": class});
+    let output = |name, delivery, class| json!({"name": name, "delivery": delivery, "formats": ["acme.a/1"], "watch": need(class)});
+    let flavor = |unit| {
+        json!({
+            "name": "wide", "other_names": ["big"], "title": "Wide", "opens": false,
+            "options_schema": "{}", "options_format": "acme.x/1",
+            "outputs": [
+                output("screen", "stream", "page"),
+                output("events", "log", "window"),
+                output("tree", "snapshot", "display"),
+            ],
+            "input": ["acme.stroke/1"], "size": unit, "facts": facts("creator"),
+        })
+    };
+    let method = |on, effect, repeat| {
+        json!({
+            "name": "wipe", "on": on, "effect": effect, "need": need("page"), "drives": true,
+            "args_schema": "{}", "result_schema": "{}", "repeat": repeat, "timeout_ms": 5000,
+        })
+    };
+    json!({
+        "name": "acme.board", "version": "1.2.0", "contract": 1, "requires": ["later"],
+        "takes_flavors": true,
+        "flavors": [flavor("none"), flavor("cells"), flavor("pixels")],
+        "methods": [
+            method("block", "read", "safe"),
+            method("block", "write", "once"),
+            method("creator", "dangerous", "once"),
+        ],
+        "events": [{"name": "wiped", "need": need("page"), "schema": "{}"}],
+    })
+}
+
+fn claim() -> Value {
+    json!({
+        "party": {"outside": {"creator": "acme.board", "id": "u-1", "kind": "person"}},
+        "label": "Anna",
+    })
+}
+
+fn announce(n: usize) -> Value {
+    let roles = [json!("unknown"), json!({"one": claim()}), json!("shared")];
+    json!({
+        "external": "x", "flavor": "wide", "name": "n", "session": "work", "bound_to": BLOCK,
+        "runs_in": here(1), "started_by": claim(), "acts_for": roles[n],
+        "reach": (["owner_only", "granted"][n % 2]), "status": status(ACTIVITIES[n]),
+        "again": claim(),
+    })
+}
+
+pub(super) fn records() -> Vec<(&'static str, Vec<Value>)> {
+    let block = here(1);
+    let states = ["starting", "running", "stopping", "ended", "failed", "lost"];
+    let runs = states.map(|state| {
+        json!({"block": block, "run": 2, "flavor": "wide", "external": "x", "state": state})
+    });
+    let mut withdrawn = vec![json!("archived"), json!("not_shared")];
+    let ended = |outcome| json!({"ended": {"outcome": outcome}});
+    withdrawn.extend(outcomes().into_iter().map(ended));
+    vec![
+        ("Declaration", vec![declaration()]),
+        ("Claim", vec![claim()]),
+        ("Announce", (0..3).map(announce).collect()),
+        (
+            "Announced",
+            vec![
+                json!({"new": {"block": block, "run": 1}}),
+                json!({"known": {"block": block, "run": 2}}),
+                json!({"closed_here": {"block": block, "closed": 9}}),
+                json!({"held_elsewhere": {"block": block, "generation": 3}}),
+            ],
+        ),
+        ("Withdrawn", withdrawn),
+        (
+            "Standing",
+            vec![json!({
+                "host": HOST, "server": SERVER, "runs": runs,
+                "limits": {"record": 1, "snapshot": 2, "output": 3},
+            })],
+        ),
+        (
+            "StartSummary",
+            vec![json!({"argv": ["cat"], "directory": "/work", "env_names": ["PATH"]})],
+        ),
+    ]
+}
+
+pub(super) fn from() -> Vec<FromCreator> {
+    let mut all = about_runs();
+    all.extend(outputs());
+    all.extend(answers());
+    all
+}
+
+/// A message about [`RUN`] of [`BLOCK`], with these other fields.
+macro_rules! about {
+    ($message:ident { $($field:ident: $value:expr),* $(,)? }) => {
+        $message {
+            generation: GENERATION,
+            block: BLOCK,
+            run: RUN,
+            $($field: $value,)*
+        }
+        .into()
+    };
+}
+
+fn about_runs() -> Vec<FromCreator> {
+    let declaration = Written::new(&read(declaration()));
+    vec![
+        Register {
+            request_id: 1,
+            last: Some(CreatorGeneration(3)),
+            declaration: declaration.unwrap_or_else(|fault| panic!("{fault}")),
+        }
+        .into(),
+        about!(RunResumed {
+            proc: Some(sample("ProcIdentity", 0)),
+        }),
+        ListDone {
+            generation: GENERATION,
+        }
+        .into(),
+        about!(Started {
+            proc: Some(sample("ProcIdentity", 0)),
+        }),
+        about!(StartFailed {
+            stage: "open".to_owned(),
+            errno: Some(-2),
+            message: "no such file".to_owned(),
+        }),
+        AnnounceBlock {
+            request_id: 2,
+            generation: GENERATION,
+            what: sample("Announce", 1),
+        }
+        .into(),
+        about!(Withdraw {
+            why: sample("Withdrawn", 2),
+        }),
+        about!(Rebind {
+            bound_to: Some(block(2)),
+            runs_in: Some(here(2)),
+        }),
+        about!(StatusChanged {
+            status: sample("Status", 3),
+        }),
+        about!(Reported {
+            name: "wiped".to_owned(),
+            body: Some(opaque()),
+        }),
+        about!(Asked {
+            ask: sample("Ask", 1),
+        }),
+        about!(Unasked {
+            ask: read("q1".into()),
+        }),
+        about!(Ended {
+            outcome: sample("Outcome", 0),
+        }),
+        about!(Lost {}),
+    ]
+}
+
+fn outputs() -> Vec<FromCreator> {
+    vec![
+        Cut {
+            request_id: Some(7),
+            generation: GENERATION,
+            block: BLOCK,
+            run: RUN,
+            output: "screen".into(),
+            format: "acme.a/1".into(),
+            after: 30,
+            size: Some(SIZE),
+            why: Some(CutWhy::Resized),
+            bytes: data(),
+            more: Some(true),
+        }
+        .into(),
+        about!(StreamOutput {
+            output: "screen".into(),
+            seq: 31,
+            bytes: data(),
+        }),
+        about!(LogOutput {
+            output: "events".into(),
+            source_seq: Some(4),
+            at: Some(Stamp(9)),
+            kind: "said".into(),
+            withheld: Some(true),
+            by: Some(sample("Claim", 0)),
+            body: data(),
+        }),
+        about!(SnapshotOutput {
+            output: "tree".into(),
+            format: "acme.a/1".into(),
+            size: Some(SIZE),
+            body: data(),
+        }),
+    ]
+}
+
+fn answers() -> Vec<FromCreator> {
+    vec![
+        about!(InputTaken {
+            operation: OPERATION,
+            verdict: InputVerdict::Refused,
+            why: Some("read only".to_owned()),
+        }),
+        about!(AnswerTaken {
+            ask: read("q1".into()),
+            operation: OPERATION,
+            verdict: Verdict::Refused,
+            why: Some("not now".to_owned()),
+        }),
+        MethodResult {
+            request_id: 5,
+            generation: GENERATION,
+            result: opaque(),
+        }
+        .into(),
+        RequestFailed {
+            request_id: 5,
+            generation: GENERATION,
+            failure: Failure::Unknown,
+            why: "it went away".to_owned(),
+        }
+        .into(),
+        NotKnown {
+            request_id: Some(5),
+            what: "BLOCK_SING".to_owned(),
+        }
+        .into(),
+        Saved {
+            request_id: 8,
+            generation: GENERATION,
+            state: Some(opaque()),
+        }
+        .into(),
+        Reviewed {
+            request_id: 9,
+            generation: GENERATION,
+            options: opaque(),
+            summary: sample("StartSummary", 0),
+            needs_owner: true,
+        }
+        .into(),
+    ]
+}
+
+pub(super) fn to() -> Vec<ToCreator> {
+    let mut all = told();
+    all.extend(asked());
+    all
+}
+
+fn told() -> Vec<ToCreator> {
+    vec![
+        Ready {
+            request_id: 1,
+            generation: GENERATION,
+            standing: sample("Standing", 0),
+        }
+        .into(),
+        Announcement {
+            request_id: 2,
+            generation: GENERATION,
+            answer: sample("Announced", 2),
+        }
+        .into(),
+        about!(BlockInput {
+            act: Act::Typed,
+            format: "acme.stroke/1".into(),
+            bytes: data(),
+            operation: Some(OPERATION),
+            quiet_ms: Some(1000),
+        }),
+        about!(BlockResize { size: SIZE }),
+        Credit {
+            generation: GENERATION,
+            bytes: 65536,
+        }
+        .into(),
+        about!(Stop {
+            within_ms: Some(5000),
+        }),
+        about!(ClosedHere {}),
+        NotTaken {
+            what: "BLOCK_STATUS".to_owned(),
+            why: "an old run".to_owned(),
+        }
+        .into(),
+    ]
+}
+
+fn asked() -> Vec<ToCreator> {
+    vec![
+        about!(Start {
+            flavor: read("wide".into()),
+            options: opaque(),
+            saved: Some(opaque()),
+            size: Some(SIZE),
+            directory: Some("/work".to_owned()),
+            colors: Some(opaque()),
+        }),
+        MethodRead {
+            request_id: 5,
+            generation: GENERATION,
+            block: Some(BLOCK),
+            run: Some(RUN),
+            method: "log.before".to_owned(),
+            args: opaque(),
+            by: sample("Attribution", 0),
+            within_ms: Some(5000),
+        }
+        .into(),
+        MethodCall {
+            request_id: 6,
+            generation: GENERATION,
+            block: Some(BLOCK),
+            run: Some(RUN),
+            method: "wipe".to_owned(),
+            args: opaque(),
+            by: sample("Attribution", 0),
+            within_ms: Some(5000),
+            operation: OPERATION,
+        }
+        .into(),
+        about!(View {
+            request_id: 7,
+            output: "screen".to_owned(),
+            formats: vec!["acme.a/1".to_owned()],
+            size: Some(SIZE),
+        }),
+        about!(AnswerGiven {
+            ask: read("q1".into()),
+            revision: 2,
+            operation: OPERATION,
+            by: sample("Attribution", 0),
+            reply: sample("Reply", 0),
+        }),
+        about!(Save { request_id: 8 }),
+        Review {
+            request_id: 9,
+            generation: GENERATION,
+            flavor: read("wide".into()),
+            options: opaque(),
+        }
+        .into(),
+    ]
+}
