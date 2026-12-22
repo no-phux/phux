@@ -11,7 +11,7 @@
 
 use std::io::Write as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use phux_core::{Op, Org, Stamp, Transition};
 
@@ -42,11 +42,16 @@ const SAY_EVERY: u64 = 1000;
 /// Whether the `block-model` lab is on.
 static LAB: AtomicBool = AtomicBool::new(false);
 
+/// How often it was turned on. A model that ended before the last time is
+/// started again, whatever happened in between.
+static TURNED_ON: AtomicU64 = AtomicU64::new(0);
+
 /// Apply the person's choice, at a start and at each config reload. The model
 /// is read, or dropped, at the next change.
 pub fn configure_block_model(config: &phux_config::Config) {
     let on = config.labs.enabled(phux_config::labs::BLOCK_MODEL);
     if LAB.swap(on, Ordering::Relaxed) != on {
+        TURNED_ON.fetch_add(u64::from(on), Ordering::Relaxed);
         tracing::info!(on, "block model lab changed");
     }
 }
@@ -60,10 +65,18 @@ pub(super) fn follows() -> bool {
 pub(super) enum Beside {
     /// Nobody asked for it, or there are too many records to compare.
     Off,
-    /// It is followed, and has been for this many changes.
-    On(Box<Kept>, u64),
-    /// It is not to be trusted, until the next start.
-    Ended,
+    /// It is followed.
+    On(Box<Following>),
+    /// It is not to be trusted, until the next start or until it is turned on
+    /// more often than this.
+    Ended(u64),
+}
+
+/// A model that is followed, and how that went since it was started.
+pub(super) struct Following {
+    kept: Kept,
+    changes: u64,
+    differed: u64,
 }
 
 impl std::fmt::Debug for Beside {
@@ -71,12 +84,16 @@ impl std::fmt::Debug for Beside {
         f.write_str(match self {
             Self::Off => "Off",
             Self::On(..) => "On",
-            Self::Ended => "Ended",
+            Self::Ended(_) => "Ended",
         })
     }
 }
 
 impl Beside {
+    fn ended() -> Self {
+        Self::Ended(TURNED_ON.load(Ordering::Relaxed))
+    }
+
     /// Read the records just installed as a model, if changes are followed.
     pub(super) fn start(org: &Org) -> Self {
         let resources = org.resources().count();
@@ -85,16 +102,20 @@ impl Beside {
         }
         let Ok(kept) = catch_unwind(AssertUnwindSafe(|| Kept::start(org))) else {
             differs("reading the stored records failed");
-            return Self::Ended;
+            return Self::ended();
         };
         if let Err(lost) = kept.model() {
             differs(&format!("the stored records make no model: {lost}"));
-            return Self::Ended;
+            return Self::ended();
         }
         if !cfg!(debug_assertions) {
             tracing::info!(target: TARGET, resources, "the block model follows 1.x");
         }
-        Self::On(Box::new(kept), 0)
+        Self::On(Box::new(Following {
+            kept,
+            changes: 0,
+            differed: 0,
+        }))
     }
 }
 
@@ -107,14 +128,14 @@ impl SessionTable {
             return;
         }
         let org = self.registry.org();
-        let (kept, changes) = match &mut self.blocks {
-            Beside::On(kept, changes) => (kept, changes),
+        let following = match &mut self.blocks {
+            Beside::On(following) => following,
+            Beside::Ended(turned_on) if *turned_on == TURNED_ON.load(Ordering::Relaxed) => return,
             // It was turned on since. These records have this change.
-            Beside::Off => {
+            Beside::Off | Beside::Ended(_) => {
                 self.blocks = Beside::start(org);
                 return;
             }
-            Beside::Ended => return,
         };
         let Some(op) = op else {
             return;
@@ -130,12 +151,15 @@ impl SessionTable {
         } else {
             Compare::Touched
         };
-        let followed = catch_unwind(AssertUnwindSafe(|| kept.follow(&step, compare)));
+        let followed = catch_unwind(AssertUnwindSafe(|| following.kept.follow(&step, compare)));
         let (what, goes_on) = match followed {
             Ok(Followed::InStep | Followed::OutOfStep) => {
-                *changes += 1;
+                following.changes += 1;
+                let Following {
+                    changes, differed, ..
+                } = **following;
                 if !cfg!(debug_assertions) && changes.is_multiple_of(SAY_EVERY) {
-                    tracing::info!(target: TARGET, changes, "the block model is in step");
+                    tracing::info!(target: TARGET, changes, differed, "the block model is in step");
                 }
                 return;
             }
@@ -147,10 +171,13 @@ impl SessionTable {
                 false,
             ),
         };
-        if !goes_on {
-            self.blocks = Beside::Ended;
+        following.differed += 1;
+        if goes_on {
+            differs(&format!("{what}; it was read again"));
+        } else {
+            self.blocks = Beside::ended();
+            differs(&format!("{what}; it is no longer followed"));
         }
-        differs(&what);
     }
 }
 
@@ -168,5 +195,50 @@ fn differs(what: &str) {
         let _ = file.and_then(|mut file| file.write_all(line.as_bytes()));
         let _ = std::io::stderr().write_all(line.as_bytes());
         std::process::abort();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use phux_core::{Actor, Attrs, Op, SessionLifetime};
+
+    use super::{Beside, configure_block_model};
+    use crate::state::ServerState;
+
+    fn lab(on: bool) {
+        let mut config = phux_config::Config::default();
+        let id = phux_config::labs::BLOCK_MODEL.to_owned();
+        config.labs.flags.insert(id, on);
+        configure_block_model(&config);
+    }
+
+    /// Change something, and say how the model is then.
+    fn change(state: &mut ServerState, name: &str) -> Result<String, String> {
+        let op = Op::SessionCreate {
+            name: name.to_owned(),
+            lifetime: SessionLifetime::Persistent,
+            attrs: Attrs::default(),
+            resource: None,
+        };
+        let made = state.commit(op, &Actor::owner());
+        made.map_err(|refused| refused.to_string())?;
+        Ok(format!("{:?}", state.sessions.blocks))
+    }
+
+    #[test]
+    fn off_and_on_brings_an_ended_model_back_however_quiet_it_was() -> Result<(), String> {
+        let mut state = ServerState::new();
+        lab(true);
+        state.sessions.blocks = Beside::ended();
+        assert_eq!(change(&mut state, "one")?, "Ended");
+        // Said again, it was on all along.
+        lab(true);
+        assert_eq!(change(&mut state, "two")?, "Ended");
+        lab(false);
+        lab(true);
+        assert_eq!(change(&mut state, "three")?, "On");
+        assert_eq!(change(&mut state, "four")?, "On");
+        lab(false);
+        Ok(())
     }
 }
