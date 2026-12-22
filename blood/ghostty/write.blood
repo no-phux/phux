@@ -25,6 +25,8 @@ priv enum Step {
     /// Synchronized output started or stopped.
     Hold(bool),
     Reset,
+    /// Bytes for the engine in place of the sequence.
+    Instead(std.bytes.Bytes),
     /// `CSI 0 SP q`: back to the host's cursor.
     DefaultCursor,
     /// `OSC 7501 ; ?`, which asks for program status support; the bytes end the answer.
@@ -78,6 +80,12 @@ priv fn advance(mut term: Term, data: [u8], from: u64) -> (u64, Step) {
         let (step, swallow) = classify(mut term, data, esc, end)
         if !(step is .Plain) || swallow {
             feed(mut term, data[from..if swallow { esc } else { end }])
+            if step is .Instead(bytes) {
+                let margins = term.vt.modes.left_right_margin
+                term.vt.modes.left_right_margin = false
+                feed(mut term, bytes.view_of())
+                term.vt.modes.left_right_margin = margins
+            }
             if step is .Reset { after_reset(mut term) }
             if step is .Osc { from: body, to } { note_command(mut term, data[body..to]) }
             if step is .DefaultCursor { apply_default_cursor(mut term) }
@@ -85,13 +93,15 @@ priv fn advance(mut term: Term, data: [u8], from: u64) -> (u64, Step) {
         }
         at = end
     }
-    feed(mut term, data[from..at])
+    let whole = at - if at == n && !term.vt.modes.grapheme_cluster { open_flag(data[from..at]) } else { 0 }
+    feed(mut term, data[from..whole])
+    if whole < at { hold(mut term, data[whole..at]) }
     (at, .Plain)
 }
 
 priv fn feed(mut term: Term, data: [u8]) {
     if data.len() == 0 { return }
-    term.vt.feed(data)
+    if term.vt.modes.grapheme_cluster { term.vt.feed(data) } else { feed_flags(mut term.vt, data) }
     settle_scroll(mut term.vt.primary)
     settle_scroll(mut term.vt.alt)
     if term.vt.is_alt_screen() { term.alt_used = true }
@@ -237,6 +247,8 @@ priv fn classify_csi(mut term: Term, body: [u8]) -> (Step, bool) {
         } else if is_text(params, " ") || is_text(params, "0 ") { (.DefaultCursor, false) } else { (.Plain, false) },
         'n' => if is_text(params, "?996") { (.Scheme, true) } else { (.Plain, false) },
         's' => { note_shift_capture(mut term, params); (.Plain, false) },
+        'J' | 'K' => classify_erase(term, params, final_b),
+        'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | '`' | 'd' | 'I' | 'Z' | 'S' | 'T' | 'L' | 'M' | 'P' | '@' | 'X' | 'a' | 'e' | 'b' => (.Plain, ignores_count(params, final_b)),
         'h' => note_modes(mut term, params, true),
         'l' => note_modes(mut term, params, false),
         _ => (.Plain, false),
@@ -253,6 +265,36 @@ priv fn number(b: [u8]) -> Option<u64> {
         v = v * 10 + (c - '0').to_u64()
     }
     .Some(v)
+}
+
+/// libghostty takes at most one count, and for these finals an explicit zero means none at all.
+priv fn ignores_count(params: [u8], final_b: u8) -> bool {
+    let count: u64 = 0
+    let value: u64 = 0
+    let open = false
+    for b in params {
+        if b == ';' || b == ':' { count += 1; open = false; continue }
+        if b < '0' || b > '9' { return false }
+        if count == 0 { value = std.num.min(value * 10 + (b - '0').to_u64(), 65535) }
+        open = true
+    }
+    if open { count += 1 }
+    if count > 1 { return true }
+    count == 1 && value == 0 && (final_b == 'S' || final_b == 'T' || final_b == 'a' || final_b == 'e' || final_b == 'I' || final_b == 'Z' || final_b == 'L' || final_b == 'M')
+}
+
+/// Erasing. The selective form is the plain one, because no cell is ever protected, and side
+/// margins do not limit either.
+priv fn classify_erase(term: Term, params: [u8], final_b: u8) -> (Step, bool) {
+    let selective = params.len() > 0 && params[0] == '?'
+    let kind = params[if selective { 1 } else { 0 }..params.len()]
+    if kind.len() > 0 && final_b == 'K' && (number(kind) ?? 0) > 2 { return (.Plain, true) }
+    if !selective && !term.vt.modes.left_right_margin { return (.Plain, false) }
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(std.bytes.of_str("\x1b["))
+    out.push_bytes(kind)
+    out.push_byte(final_b)
+    (.Instead(move out), true)
 }
 
 priv fn classify_window(params: [u8]) -> (Step, bool) {
@@ -319,7 +361,7 @@ pub fn notify(t: Any, option: u64) needs { std.Unsafe, Call } {
 
 priv fn perform(t: Any, data: [u8], move step: Step) needs { std.Unsafe, Heap, Call } {
     match move step {
-        .Plain | .DefaultCursor => {},
+        .Plain | .DefaultCursor | .Instead(_) => {},
         .StatusQuery(end) => if hook(t, OPT_PROGRAM_STATUS) != 0 {
             reply(t, std.bytes.of_str("\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth${end}"))
         },
