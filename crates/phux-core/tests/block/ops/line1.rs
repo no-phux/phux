@@ -254,3 +254,20 @@ fn an_old_layout_may_bring_and_drop_remote_entries() {
     host.ok(none);
     assert_eq!(host.model.blocks().count(), 1);
 }
+
+#[test]
+fn an_old_client_may_lock_a_tab_whose_last_block_is_stopping() {
+    let mut host = Host::new();
+    let session = host.work();
+    let a = host.block(new_tab(session));
+    let (tab, run) = (host.tab(a), host.run(a));
+    host.ok(Op::StopRun {
+        block: a,
+        run,
+        force: false,
+    });
+    let lock = Op::TabLock { tab, locked: true };
+    assert_eq!(host.refused(lock.clone()), Refusal::NothingToLock(tab));
+    host.line1 = true;
+    host.ok(lock);
+}
