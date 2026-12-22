@@ -9,10 +9,9 @@ use phux_client_runtime::Client;
 use phux_client_runtime::control::SpawnRequest;
 use phux_protocol::ids::{OperationId, ResourceId, Revision, SatelliteHost, SessionKey};
 
-use phux_design::tokens::SPACE;
-
 use super::{Desk, NoticeKind, Placement};
-use crate::ui::PAD;
+
+mod size;
 
 /// A terminal waiting for one session's arrangement, never whichever session
 /// happens to be selected when its replica or retry becomes ready.
@@ -52,6 +51,12 @@ impl Desk {
             || self.connection.split_write.is_some()
             || self.connection.divider.ahead()
             || self.connection.reorder.ahead()
+    }
+
+    /// Whether `pane` has yet to be written into the layout.
+    pub(super) fn awaits_placement(&self, pane: &ResourceId) -> bool {
+        let writing = self.connection.split_write.as_ref().map(|w| &w.item);
+        (self.connection.unplaced_splits.iter().chain(writing)).any(|item| item.terminal == *pane)
     }
 
     /// Split the focused pane: spawn a terminal beside it, placed when the
@@ -127,43 +132,6 @@ impl Desk {
         self.connection
             .pending_splits
             .insert(request, (session, Some((target, dir))));
-    }
-
-    /// The cells the new half of `target` will get once split along `dir`,
-    /// so its program starts at that size rather than the server's default
-    /// and then redraws for a resize, as the terminal UI's splits do. `None`
-    /// while zoomed: the zoomed pane's area isn't the one it splits.
-    fn split_spawn_size(&self, target: &ResourceId, dir: SplitDir) -> Option<(u16, u16)> {
-        if self.tab_zoomed(target) {
-            return None;
-        }
-        let [w, h] = self.connection.areas.get(target).copied()?;
-        let half = |grid: f32| (grid + 2.0 * PAD - SPACE.card_gap) / 2.0 - 2.0 * PAD;
-        let area = match dir {
-            SplitDir::Horizontal => [half(w), h],
-            SplitDir::Vertical => [w, half(h)],
-        };
-        self.spawn_size(area)
-    }
-
-    /// A tab's terminal fills the terminal area inside its card's padding:
-    /// the split tree's, or the one pane's grid when there is no split.
-    pub(super) fn tab_spawn_size(&self) -> Option<(u16, u16)> {
-        let area = match &self.connection.layout {
-            Some(LayoutNode::Split { .. }) => self
-                .split_area()
-                .map(|[w, h]| [w - 2.0 * PAD, h - 2.0 * PAD]),
-            _ => self
-                .connection
-                .shown
-                .as_ref()
-                .and_then(|s| self.connection.areas.get(&s.resource).copied()),
-        }?;
-        self.spawn_size(area)
-    }
-
-    fn spawn_size(&self, area: [f32; 2]) -> Option<(u16, u16)> {
-        (area[0] >= 1.0 && area[1] >= 1.0).then(|| self.metrics().fit(area))
     }
 
     /// Keep the destination captured when the spawn or move was requested.
