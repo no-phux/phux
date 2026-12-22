@@ -227,15 +227,23 @@ fn dispatch(tx: &mut Tx<'_>, op: &Op, fresh: &mut dyn FreshKeys) -> Result<Out, 
             from_expected,
             to,
             to_expected,
-        } => resource_move(tx, *resource, (*from, *from_expected), (*to, *to_expected)),
+        } => resource_move(
+            tx,
+            fresh,
+            *resource,
+            (*from, *from_expected),
+            (*to, *to_expected),
+        ),
         Op::ResourceMoveMany {
             resources,
             sources,
             to,
             to_expected,
-        } => resource_move_many(tx, resources, sources, *to, *to_expected),
+        } => resource_move_many(tx, fresh, resources, sources, *to, *to_expected),
         Op::InboxResolve { session, expected } => intake_resolve(tx, *session, *expected),
-        Op::OrganizationUndo { original, expected } => organization_undo(tx, *original, expected),
+        Op::OrganizationUndo { original, expected } => {
+            organization_undo(tx, fresh, *original, expected)
+        }
         Op::ResourceRename { resource, name } => resource_rename(tx, *resource, name.as_deref()),
         Op::ResourceTerminate {
             resource,

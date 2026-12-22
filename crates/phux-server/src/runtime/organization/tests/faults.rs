@@ -2,8 +2,8 @@
 //!
 //! A test here states the right behavior and is marked `#[should_panic]`, so
 //! it passes while the fault exists and fails the moment it is fixed. Then
-//! delete the attribute, and take its fault out of [`super::model`]'s `KNOWN`
-//! so the random run starts enforcing it.
+//! delete the attribute, and take its fault out of `known` in
+//! `model/random.rs`, so the random run starts enforcing it.
 
 use phux_core::{Org, ResourceKey};
 

@@ -12,7 +12,7 @@ use proptest::prelude::*;
 
 use crate::known_faults::KNOWN;
 use crate::layout_steps::{LayoutStep, layout_step};
-use crate::oracle::faults;
+use crate::oracle::{faults, undo_brings_back};
 use crate::support::{Harness, job, shell};
 
 #[derive(Debug, Clone)]
@@ -454,7 +454,11 @@ impl World {
             return;
         }
         let mut broken = faults(&before, self.h.reg.org(), &(&cmd.op).into());
-        broken.retain(|fault| !KNOWN.contains(fault));
+        let mut known = KNOWN.to_vec();
+        if let Op::OrganizationUndo { original, .. } = &cmd.op {
+            known.extend(undo_brings_back(&before, original));
+        }
+        broken.retain(|fault| !known.contains(fault));
         assert!(broken.is_empty(), "{broken:?} after {:?}", cmd.op);
         if !cmd.op.is_report() {
             self.history.push(cmd);
