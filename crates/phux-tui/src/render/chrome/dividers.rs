@@ -58,10 +58,9 @@ pub(crate) struct PaneLabel<'a> {
     /// Transient origin of the latest input (`input_activity`), drawn as
     /// `[name]` and dimmed once the fade has started.
     pub(crate) origin: Option<OriginBadge<'a>>,
-    /// Rows between the viewport's bottom and the live tail while the user
-    /// has scrolled into history; `None` at the tail. Drawn as `↑ N` at the
-    /// right end of the rule.
-    pub(crate) scrolled_back: Option<u64>,
+    /// Inset at the right end of the rule: how a retained pane's process
+    /// ended (`exited 3 · 4.2 s`), else `↑ N` while it is scrolled back.
+    pub(crate) corner: Option<String>,
     /// The retained pane's exit status, once it exited: nonzero
     /// wears the failed mark, zero the ended (or done) one.
     pub(crate) exit: Option<i32>,
@@ -344,7 +343,7 @@ fn draw_one_title(
     let host = label.host.map(str::trim).filter(|host| !host.is_empty());
     let tab = label.slot_tab.map(|(at, of)| format!("{at}/{of}"));
     let mut origin = label.origin.filter(|origin| !origin.text.trim().is_empty());
-    let scroll = draw_scroll_mark(cells, rect, y, label.scrolled_back, theme, focused);
+    let scroll = draw_corner(cells, rect, y, label.corner.as_deref(), theme, focused);
     if text.is_empty() && host.is_none() && origin.is_none() && tab.is_none() {
         return;
     }
@@ -421,21 +420,20 @@ fn draw_one_title(
     }
 }
 
-/// Inset ` ↑ N ` at the rule's right end when the pane is scrolled back,
-/// returning the cells taken off the title's budget (or 0).
-fn draw_scroll_mark(
+/// Inset ` <mark> ` at the rule's right end, returning the cells taken off
+/// the title's budget (or 0).
+fn draw_corner(
     cells: &mut ChromeCells,
     rect: Rect,
     y: u16,
-    rows: Option<u64>,
+    mark: Option<&str>,
     theme: &Theme,
     focused: bool,
 ) -> usize {
-    let Some(rows) = rows.filter(|&rows| rows > 0) else {
+    let Some(mark) = mark.filter(|mark| !mark.is_empty()) else {
         return 0;
     };
-    let mark = format!("↑ {rows}");
-    let width = text_columns(&mark) + 2;
+    let width = text_columns(mark) + 2;
     // The mark, its two pads, and a rule cell on each side.
     if usize::from(rect.w) < width + 2 {
         return 0;
@@ -454,7 +452,7 @@ fn draw_scroll_mark(
         })
         .add_modifier(Modifier::BOLD);
     let x = put_measured(cells, x, y, " ", pad);
-    let x = put_measured(cells, x, y, &mark, style);
+    let x = put_clipped(cells, x, y, mark, width - 2, style);
     put_measured(cells, x, y, " ", pad);
     width + 1
 }

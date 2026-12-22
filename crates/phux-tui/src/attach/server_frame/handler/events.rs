@@ -255,6 +255,7 @@ fn fold_terminal_control<W: crate::attach::RenderSink>(
             status: exit_status,
             signal: None,
         });
+        slot.ran = slot.started.map(|started| started.elapsed());
     }
     let announce =
         holder_changed && !initial_state && ctx.focused_resource.as_ref() == Some(terminal);

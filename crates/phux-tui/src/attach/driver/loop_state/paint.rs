@@ -378,7 +378,7 @@ impl super::SessionLoop {
             .focused_resource
             .as_ref()
             .and_then(|fid| self.mirror.panes.get(fid))
-            .and_then(|slot| slot.renderer.last_cursor());
+            .and_then(crate::attach::pane_state::PaneSlot::cursor);
         let fallback_origin = Some(self.bar_fallback_origin(sidebar));
         let mut chrome = ChromeCtx::new(
             &mut self.settings,

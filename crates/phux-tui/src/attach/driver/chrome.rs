@@ -31,8 +31,8 @@ fn supervisory_badge(
     let slot = panes.get(id)?;
     // A retained pane's process is gone; how it ended is the whole
     // story, and no lease or brake applies to it any more.
-    if let Some(mark) = slot.exited {
-        return Some(format!("[ {} ]", mark.label()));
+    if let Some(line) = slot.exit_line() {
+        return Some(format!("[ {line} ]"));
     }
     // A down satellite is the whole story until it returns.
     if slot.satellite_down {

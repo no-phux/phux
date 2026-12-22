@@ -79,10 +79,13 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         }
         // A retained pane's process exited; there is nothing to
         // type into, and the server would refuse it anyway. A held popup
-        // failure closes on any key.
+        // failure closes on any key; Return alone closes a pane.
         if crate::attach::pane_state::pane_exited(self.panes, &pane) {
             if matches!(ev, InputEvent::Key(_)) && self.dismiss_floating().await? {
                 return Ok(true);
+            }
+            if is_bare_return(&ev) {
+                return self.close_exited(&pane).await;
             }
             tracing::debug!(terminal = ?pane, "dropping input: the pane's process exited");
             return Ok(false);
@@ -192,4 +195,12 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
                 )));
         }
     }
+}
+
+/// Return pressed with no modifier held.
+fn is_bare_return(ev: &InputEvent) -> bool {
+    use phux_protocol::input::key::{KeyAction, PhysicalKey};
+    matches!(ev, InputEvent::Key(key) if key.action == KeyAction::Press
+        && key.key == PhysicalKey::Enter
+        && key.mods.is_empty())
 }

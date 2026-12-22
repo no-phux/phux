@@ -143,7 +143,7 @@ pub(super) fn paint_focused_pane<W: Write>(
         mirror,
         force_full,
     );
-    slot.renderer.last_cursor()
+    slot.cursor()
 }
 
 /// The single end-of-frame cursor authority: the only place that
@@ -489,7 +489,7 @@ fn paint_chrome_in_place_into<W: Write>(
     // rect origin, hidden, exactly as every other paint tail does.
     let restore = focused_resource
         .and_then(|fid| panes.get(fid))
-        .and_then(|slot| slot.renderer.last_cursor());
+        .and_then(PaneSlot::cursor);
     let floating = focused_resource
         .and_then(|fid| panes.get(fid))
         .is_some_and(|slot| slot.floating.is_some());

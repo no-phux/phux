@@ -272,3 +272,24 @@ fn a_slot_tab_shows_its_place_ahead_of_the_title() {
     assert!(tab < s.find("editor").expect("the title"), "{s:?}");
     assert!(!render_label(&layout, content, Some(label("editor"))).contains("2/3"));
 }
+
+/// A pane's corner mark (an exited pane's line) closes its rule, after its
+/// title.
+#[test]
+fn the_corner_mark_closes_the_rule() -> Result<(), String> {
+    let content = railed(80, 24);
+    let layout = split_layout(content);
+    let s = render_label(
+        &layout,
+        content,
+        Some(PaneLabel {
+            corner: Some("exited 3 · 4.2 s".to_owned()),
+            ..label("build")
+        }),
+    );
+    let corner = s
+        .find("exited 3 · 4.2 s")
+        .ok_or_else(|| format!("no corner: {s:?}"))?;
+    assert!(s.find("build").is_some_and(|title| title < corner), "{s:?}");
+    Ok(())
+}

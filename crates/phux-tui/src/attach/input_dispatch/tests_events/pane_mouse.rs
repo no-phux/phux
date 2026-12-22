@@ -33,38 +33,53 @@ fn over_pane_2(action: MouseAction, button: MouseButton) -> InputEvent {
 
 const TRACKING: &[u8] = b"\x1b[?1049h\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h";
 
-/// A pane retained after its process exited takes no input; its
-/// live neighbour still does.
+/// A pane retained after its process exited takes no input, and Return
+/// alone closes it; its live neighbour still takes both.
 #[tokio::test]
-async fn input_to_a_retained_pane_is_dropped_by_the_dispatcher() {
-    for (exited, events, forwarded) in [
-        (
-            tid(1),
-            vec![
-                press(PhysicalKey::A, Some("a")),
-                press(PhysicalKey::Enter, None),
-            ],
-            false,
-        ),
-        (tid(2), vec![press(PhysicalKey::A, Some("a"))], true),
-    ] {
+async fn input_to_a_retained_pane_is_dropped_and_return_closes_it() -> Result<(), String> {
+    for (exited, typed, closed) in [(tid(1), 0, vec![tid(1)]), (tid(2), 2, vec![])] {
         let mut env = two_pane_env(&[(tid(1), b"final screen"), (tid(2), b"")], (8, 16));
-        env.panes.get_mut(&exited).expect("slot").exited =
+        env.panes.get_mut(&exited).ok_or("slot")?.exited =
             Some(super::super::pane_state::ExitMark {
                 status: Some(0),
                 signal: None,
             });
-        let sent = env.dispatch(events).await;
-        if forwarded {
-            assert!(
-                matches!(sent.frames.as_slice(), [FrameKind::InputKey { terminal_id, .. }] if *terminal_id == tid(1)),
-                "{:?}",
-                sent.frames
-            );
-        } else {
-            assert!(sent.frames.is_empty(), "{:?}", sent.frames);
-        }
+        let sent = env
+            .dispatch(vec![
+                press(PhysicalKey::A, Some("a")),
+                press(PhysicalKey::Enter, None),
+            ])
+            .await;
+        let keys = (sent.frames.iter())
+            .filter(|frame| matches!(frame, FrameKind::InputKey { terminal_id, .. } if *terminal_id == tid(1)))
+            .count();
+        assert_eq!((keys, kills(&sent.frames)), (typed, closed), "{:?}", sent.frames);
     }
+    Ok(())
+}
+
+/// A click on an exited pane closes it; a drag across it still selects.
+#[tokio::test]
+async fn a_click_closes_an_exited_pane_and_a_drag_selects() -> Result<(), String> {
+    let mut env = two_pane_env(&[(tid(1), b""), (tid(2), b"final screen")], (1, 1));
+    env.panes.get_mut(&tid(2)).ok_or("slot")?.exited = Some(super::super::pane_state::ExitMark {
+        status: Some(3),
+        signal: None,
+    });
+    let drag = env
+        .dispatch(vec![
+            over_pane_2(MouseAction::Press, MouseButton::Left),
+            mouse(MouseAction::Motion, MouseButton::Left, 75.0, 5.0),
+            mouse(MouseAction::Release, MouseButton::Left, 75.0, 5.0),
+        ])
+        .await;
+    assert!(kills(&drag.frames).is_empty(), "{:?}", drag.frames);
+    let at = |action| mouse(action, MouseButton::Left, 72.0, 9.0);
+    let click = env
+        .dispatch(vec![at(MouseAction::Press), at(MouseAction::Release)])
+        .await;
+    assert_eq!(kills(&click.frames), vec![tid(2)], "{:?}", click.frames);
+    Ok(())
 }
 
 /// A second press during a divider drag is consumed (no focus move, no
