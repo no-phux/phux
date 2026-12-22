@@ -83,8 +83,10 @@ session (or `--session NAME`). It never creates a session on its own.
   card in the notification stack.
 - **Notification stack.** Toasts, the focused pane's question and an
   available update stack in one corner of the panes — bottom right by default,
-  chosen in Settings → Appearance → **Notifications** — as the same card, each
-  making room for the next. The toasts sit nearest the edge, then the
+  chosen in Settings → Appearance → **Notifications** — each making room
+  for the next. Desktop toasts are a compact single line; click one for
+  full details and actions. Routine desktop closes stay quiet; Undo Close
+  remains in the menu and on ⇧⌘T. Toasts sit nearest the edge, then the
   question, then the update. On a phone the stack hangs from the top of the
   terminal: front notice, then question.
 - **Notifications.** When something needs you while you are elsewhere, the

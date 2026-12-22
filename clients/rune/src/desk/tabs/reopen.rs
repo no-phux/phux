@@ -13,7 +13,6 @@ use phux_protocol::ids::{ResourceId, SessionKey};
 use rune::Tx;
 
 use crate::desk::{Desk, NoticeKind};
-use crate::keys::Shortcut;
 
 /// How long a closed tab's terminals wait to be reopened, in seconds: as
 /// long as the toast that offers it back ([`NoticeKind::Tip`]) stays.
@@ -263,23 +262,23 @@ impl Desk {
         true
     }
 
-    /// Say what closed and offer it back for as long as it can come back
-    /// (the newest close's time limit), its button that close's
-    /// Cmd+Shift+T. A phone has no Cmd+Shift+T: there the undo is a pill.
-    pub(super) fn offer_undo(&mut self, text: &str) {
+    /// On a phone, offer a touch Undo until the newest close expires.
+    /// Desktop closes stay silent; the menu and Cmd+Shift+T reopen them.
+    pub(super) fn offer_undo(&mut self, _text: &str) {
+        // Desktop closes are quiet. Undo remains in the menu, palette and
+        // keyboard; a phone still needs its touch-only Undo affordance.
+        if self.phone.is_none() {
+            return;
+        }
         self.retract_reopen();
         let newest = self.connection.tabs.closed.last();
         let secs = newest.map_or(GRACE, |c| c.until - self.clock);
-        if self.phone.is_some() {
-            let said = match newest.map(|c| c.kind) {
-                Some(Kind::Pane) => PANE_CLOSED,
-                Some(Kind::Session) => SESSION_CLOSED,
-                _ => TAB_CLOSED,
-            };
-            return self.offer_for(secs, said, UNDO, Self::reopen_closed_tab, None);
-        }
-        let chord = Some(Shortcut::ReopenClosedTab);
-        self.offer_for(secs, text, UNDO, Self::reopen_closed_tab, chord);
+        let said = match newest.map(|c| c.kind) {
+            Some(Kind::Pane) => PANE_CLOSED,
+            Some(Kind::Session) => SESSION_CLOSED,
+            _ => TAB_CLOSED,
+        };
+        self.offer_for(secs, said, UNDO, Self::reopen_closed_tab, None);
     }
 
     /// Take the reopen toast down: nothing is left to reopen, or the tab
