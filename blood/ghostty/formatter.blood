@@ -159,7 +159,11 @@ priv const WRITE_CHUNK: u64 = 4096
 pub fn formatter_format(formatter: Any, call: Any, user: Any) -> i32 needs { std.Unsafe, Call } {
     if call.is_null() { return INVALID }
     let .Some(bytes) = output_of(formatter) else { return INVALID }
-    let data = bytes.view_of()
+    write_all(call, user, bytes.view_of())
+}
+
+/// Hands `data` to the host's writer piece by piece.
+pub fn write_all(call: Any, user: Any, data: [u8]) -> i32 needs { std.Unsafe, Call } {
     let at: u64 = 0
     while at < data.len() {
         let end = std.num.min(at + WRITE_CHUNK, data.len())

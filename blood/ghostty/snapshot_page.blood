@@ -1,0 +1,356 @@
+/// Rows of a snapshot: reading a PAGE record, and placing its rows in Blood's pages.
+namespace gvt
+
+/// A codepoint that is not a scalar value reads as this one.
+priv const REPLACEMENT: u64 = 0xFFFD
+
+/// The most codepoints a cluster may carry after its first.
+priv const MAX_EXTRA: u64 = 64
+
+/// One PAGE record. Cells are still wire words, at most `cols` to a row, with ids into the tables.
+pub struct WirePage {
+    pub cols: u64,
+    pub rows: u64,
+    styles: Vec<Option<vt.Style>>,
+    links: Vec<Option<vt.Hyperlink>>,
+    flags: Vec<u8>,
+    words: Vec<u64>,
+    clusters: Vec<WireCluster>,
+}
+
+priv struct WireCluster { cell: u64, points: Vec<u32> }
+
+/// Far above any page either engine sends, which hold tens of thousands of cells.
+priv const MAX_WIRE_CELLS: u64 = 4_194_304
+
+pub fn read_page(mut r: SnapIn) -> WirePage fails { SnapError } {
+    let (cols, rows) = (r.r16()?.to_u64(), r.r16()?.to_u64())
+    if cols == 0 || rows == 0 { fail SnapError.Corrupt }
+    let (styles, links) = (r.r16()?.to_u64(), r.r16()?.to_u64())
+    // The capacities libghostty would reserve.
+    let _ = r.skip(12)?
+    let p = WirePage { cols, rows, styles: [], links: [], flags: [], words: [], clusters: [] }
+    for _ in 0..styles {
+        let id = r.r16()?.to_u64()
+        let style = read_style(mut r)?
+        file_under(mut p.styles, id, .Some(style))
+    }
+    for _ in 0..links {
+        let id = r.r16()?.to_u64()
+        let link = read_link(mut r)?
+        file_under(mut p.links, id, move link)
+    }
+    // Every row takes at least three bytes, so the rows a record claims are bounded by its length.
+    if rows * 3 > r.left() { fail SnapError.Corrupt }
+    // Nothing in the record bounds its width, so a small one could otherwise claim gigabytes.
+    if rows * cols > MAX_WIRE_CELLS { fail SnapError.Corrupt }
+    p.words = Vec.filled<u64>(rows * cols, 0)
+    for y in 0..rows { read_wire_row(mut r, mut p, y)? }
+    read_clusters(mut r, mut p)?
+    r.done()?
+    p
+}
+
+/// Tables are sparse, and the first entry with an id is the one that counts.
+priv fn file_under<T>(mut table: Vec<Option<T>>, id: u64, move value: Option<T>) {
+    if id == 0 { return }
+    while table.len() <= id { table.push(.None) }
+    if table[id] is .None { table[id] = move value }
+}
+
+/// A style with a value this format does not have reads as the default.
+pub fn read_style(mut r: SnapIn) -> vt.Style fails { SnapError } {
+    let colors: Vec<Option<vt.PackedColor>> = []
+    for _ in 0..3 { colors.push(wire_color(r.r32()?)) }
+    let flags = r.r16()?
+    let reserved = r.r16()?
+    let kind = (flags >> 8) & 7
+    let .Some(fg) = colors[0] else { return vt.Style.default() }
+    let .Some(bg) = colors[1] else { return vt.Style.default() }
+    let .Some(underline_color) = colors[2] else { return vt.Style.default() }
+    if kind > 5 || (flags >> 11) != 0 || reserved != 0 { return vt.Style.default() }
+    let attrs: u16 = 0
+    let bits: [u16; 8] = [
+        vt.ATTR_BOLD, vt.ATTR_ITALIC, vt.ATTR_DIM, vt.ATTR_BLINK, vt.ATTR_REVERSE, vt.ATTR_HIDDEN, vt.ATTR_STRIKE,
+        vt.ATTR_OVERLINE,
+    ]
+    for i in 0..8 { if ((flags >> i.to_u16()) & 1) != 0 { attrs |= bits[i] } }
+    vt.Style { fg, bg, underline_color, attrs, underline: vt.Underline.from_sgr(kind.to_u64()) }
+}
+
+priv fn wire_color(v: u32) -> Option<vt.PackedColor> {
+    let (a, b, c) = (((v >> 8) & 0xFF).to_u8(), ((v >> 16) & 0xFF).to_u8(), (v >> 24).to_u8())
+    match v & 0xFF {
+        // Bytes a color does not use have to be zero.
+        0 => if (v >> 8) == 0 { .Some(vt.PackedColor.default()) } else { .None },
+        1 => if b == 0 && c == 0 { .Some(vt.PackedColor.indexed(a)) } else { .None },
+        2 => .Some(vt.PackedColor.rgb(a, b, c)),
+        _ => .None,
+    }
+}
+
+/// A link of a page or the pen. One without an address, or with an empty explicit id, is no link.
+pub fn read_link(mut r: SnapIn) -> Option<vt.Hyperlink> fails { SnapError } {
+    let kind = r.r8()?
+    let id = match kind {
+        1 => { let _ = r.r32()?; "" },
+        2 => r.text()?,
+        _ => fail SnapError.Corrupt,
+    }
+    let uri = r.text()?
+    if uri.len() == 0 || (kind == 2 && id.len() == 0) { return .None }
+    .Some(vt.Hyperlink { id, uri })
+}
+
+priv fn read_wire_row(mut r: SnapIn, mut p: WirePage, y: u64) fails { SnapError } {
+    let flags = r.r8()?
+    let count = r.r16()?.to_u64()
+    if count > p.cols { fail SnapError.Corrupt }
+    p.flags.push(flags)
+    let bytes: u64 = 1 << ((flags >> 4) & 3).to_u64()
+    let at = r.skip(count * bytes)?
+    let b = r.b.view_of()
+    let base = y * p.cols
+    for x in 0..count {
+        let i = at + x * bytes
+        let w = b[i].to_u64()
+        for k in 1..bytes { w |= b[i + k].to_u64() << (k * 8) }
+        p.words[base + x] = if bytes < 4 { w << WIRE_CONTENT_SHIFT } else { w }
+    }
+}
+
+priv fn read_clusters(mut r: SnapIn, mut p: WirePage) fails { SnapError } {
+    for _ in 0..r.r32()? {
+        let (row, col) = (r.r16()?.to_u64(), r.r16()?.to_u64())
+        let count = r.r16()?.to_u64()
+        let points: Vec<u32> = []
+        for i in 0..count {
+            let v = r.r32()?
+            if i < MAX_EXTRA { points.push(if is_scalar(v.to_u64()) { v } else { 0xFFFD }) }
+        }
+        if row >= p.rows || col >= p.cols || count == 0 { fail SnapError.Corrupt }
+        p.clusters.push(WireCluster { cell: row * p.cols + col, points: move points })
+    }
+}
+
+priv fn is_scalar(v: u64) -> bool { v <= 0x10FFFF && (v < 0xD800 || v > 0xDFFF) }
+
+/// Whether row `y` carries on into the next one.
+pub fn WirePage.wraps(p: WirePage, y: u64) -> bool { (p.flags[y] & 1) != 0 }
+
+/// Whether a prompt starts on row `y`.
+pub fn WirePage.starts_prompt(p: WirePage, y: u64) -> bool { ((p.flags[y] >> 2) & 3) == 1 }
+
+// ---- Into Blood ----
+
+/// Copies rows of one wire page into Blood's pages, remembering how ids translate for the page
+/// written last.
+pub struct RowWriter { page: Option<u32>, styles: Vec<Option<u16>>, links: Vec<u16>, clusters: u64 }
+
+/// `from` is the first row to be written; rows may go up or down from there.
+pub fn RowWriter.new() -> RowWriter { RowWriter { page: .None, styles: [], links: [], clusters: 0 } }
+
+/// Writes row `y` of `p` over row `at` of the page `pid`, whose cells start at `off`.
+pub fn RowWriter.put(mut w: RowWriter, p: WirePage, y: u64, mut list: vt.PageList, pid: u32, at: u64, off: u64, id: u64) {
+    if w.page != .Some(pid) {
+        w.page = .Some(pid)
+        w.styles = Vec.filled<Option<u16>>(p.styles.len(), .None)
+        w.links = Vec.filled<u16>(p.links.len(), 0)
+    }
+    let cols = list.cols
+    let page = std.mem.replace(mut list.pages[pid.to_u64()], vt.Page.empty())
+    if page.links.has_bindings { page.links.unbind_range(off.to_u32(), (off + cols).to_u32()) }
+    let flags: u16 = if p.wraps(y) { vt.ROW_WRAP } else { 0 }
+    let used: u64 = 0
+    let base = y * p.cols
+    for x in 0..cols {
+        let word: u64 = if x < p.cols { p.words[base + x] } else { 0 }
+        if word == 0 { std.buf.set<u64>(mut page.cells, off + x, 0); continue }
+        let (raw, more) = w.cell(p, base, x, std.num.min(cols, p.cols), mut page, off)
+        std.buf.set<u64>(mut page.cells, off + x, raw)
+        flags |= more
+        if raw != 0 { used = x + 1 }
+    }
+    std.buf.set<vt.RowMeta>(mut page.meta, at, vt.RowMeta { id, gen: 1, flags, used_cols: used.to_u16() })
+    list.pages[pid.to_u64()] = move page
+}
+
+/// Cell `x` of the row starting at `base`, as Blood writes it, and what it adds to the row's flags.
+priv fn RowWriter.cell(mut w: RowWriter, p: WirePage, base: u64, x: u64, cols: u64, mut page: vt.Page, off: u64) -> (u64, u16) {
+    let word = p.words[base + x]
+    let flags: u16 = 0
+    let kind = word & WIRE_KIND_MASK
+    let content = (word >> WIRE_CONTENT_SHIFT) & 0xFF_FFFF
+    let raw = wire_semantic(((word >> WIRE_SEMANTIC_SHIFT) & 3)) << vt.CELL_SEMANTIC_SHIFT
+    if (word & WIRE_PROTECTED) != 0 { raw |= vt.CELL_PROTECTED_BIT }
+    let width = (word >> WIRE_WIDTH_SHIFT) & 3
+    if width != 0 && w.width_holds(p, base, x, cols, width) {
+        raw |= width << vt.CELL_WIDTH_SHIFT
+        flags |= vt.ROW_HAS_WIDE
+    }
+    if kind == 2 { raw |= (vt.TAG_BG_PALETTE << vt.CELL_TAG_SHIFT) | (content & 0xFF); flags |= vt.ROW_STYLED }
+    if kind == 3 { raw |= (vt.TAG_BG_RGB << vt.CELL_TAG_SHIFT) | swap_ends(content); flags |= vt.ROW_STYLED }
+    if kind <= 1 {
+        let point = content & 0x1F_FFFF
+        if !is_scalar(content) { point = REPLACEMENT }
+        let cluster: Option<u32> = if kind == 1 && point != 0 { w.cluster(p, base + x, point, mut page) } else { .None }
+        if cluster is .Some(index) {
+            raw |= (vt.TAG_GRAPHEME << vt.CELL_TAG_SHIFT) | index.to_u64()
+            flags |= vt.ROW_HAS_GRAPHEME
+        } else { raw |= point }
+        let style = w.style(p, (word >> WIRE_STYLE_SHIFT) & 0xFFFF, mut page)
+        if style != 0 { raw |= style << vt.CELL_STYLE_SHIFT; flags |= vt.ROW_STYLED }
+    }
+    if (word & WIRE_LINKED) != 0 && w.link(p, word >> WIRE_LINK_SHIFT, mut page, (off + x).to_u32()) {
+        raw |= vt.CELL_HYPERLINK_BIT
+        flags |= vt.ROW_HAS_HYPERLINK
+    }
+    (raw, flags)
+}
+
+priv fn RowWriter.width_holds(w: RowWriter, p: WirePage, base: u64, x: u64, cols: u64, width: u64) -> bool {
+    fits_width(p.words, base, x, cols, width, if p.wraps(base / p.cols) { 1 } else { 0 })
+}
+
+/// Clusters are listed in the order of their cells, so the search starts where the last one ended.
+priv fn RowWriter.cluster(mut w: RowWriter, p: WirePage, cell: u64, first: u64, mut page: vt.Page) -> Option<u32> {
+    let n = p.clusters.len()
+    if n == 0 { return .None }
+    let i = if w.clusters < n { w.clusters } else { 0 }
+    for _ in 0..n {
+        if p.clusters[i].cell == cell {
+            w.clusters = i + 1
+            let points: Vec<u32> = [first.to_u32()]
+            for v in p.clusters[i].points { points.push(v) }
+            return page.graphemes.push_slice(points)
+        }
+        i = if i + 1 == n { 0 } else { i + 1 }
+    }
+    .None
+}
+
+priv fn RowWriter.style(mut w: RowWriter, p: WirePage, id: u64, mut page: vt.Page) -> u64 {
+    if id == 0 || id >= p.styles.len() { return 0 }
+    if w.styles[id] is .Some(known) { return known.to_u64() }
+    let own: u16 = if p.styles[id] is .Some(s) { page.styles.try_intern(s) ?? 0 } else { 0 }
+    w.styles[id] = .Some(own)
+    own.to_u64()
+}
+
+priv fn RowWriter.link(mut w: RowWriter, p: WirePage, id: u64, mut page: vt.Page, cell: u32) -> bool {
+    if id == 0 || id >= p.links.len() { return false }
+    if w.links[id] != 0 { page.links.bind(cell, w.links[id]); return page.links.get_id_for_cell(cell) == w.links[id] }
+    let .Some(link) = p.links[id] else { return false }
+    let own = page.links.intern_and_bind(cell, link.id, link.uri)
+    w.links[id] = own ?? 0
+    own is .Some(_)
+}
+
+/// Marks for the prompts that start on these rows, the first of which is row `first`.
+pub fn mark_prompts(mut marks: vt.PromptMarks, s: vt.Screen, p: WirePage, from: u64, first: u64) {
+    for y in from..p.rows {
+        if !p.starts_prompt(y) { continue }
+        let row = first + y - from
+        marks.record(vt.PromptMark { row_id: s.row_meta(row).row_id(), abs_row: row, col: 0, phase: .Prompt })
+    }
+}
+
+/// Fills the last rows of a fresh screen with `pages`, oldest first. The rows above the visible
+/// ones become its history as far as its limits allow.
+pub fn fill_screen(mut s: vt.Screen, pages: Vec<WirePage>) {
+    let total: u64 = 0
+    for p in pages { total += p.rows }
+    let lost: u64 = 0
+    if s.has_scrollback { for _ in s.rows..total { lost += s.pages.append_blank_row(0) } } else { lost = total - s.rows }
+    if s.has_scrollback { s.evicted_rows += lost }
+    let at: u64 = 0
+    let marks = vt.PromptMarks.new()
+    for p in pages {
+        let w = RowWriter.new()
+        let skip = std.num.min(p.rows, lost - std.num.min(at, lost))
+        for y in skip..p.rows {
+            let row = at + y - lost
+            let loc = s.pages.locate(row)
+            w.put(p, y, mut s.pages, loc.page_id, loc.row_in_page.to_u64(), loc.cell_off, s.row_meta(row).id)
+        }
+        if skip < p.rows { mark_prompts(mut marks, s, p, skip, at + skip - lost) }
+        at += p.rows
+    }
+    s.marks = move marks
+    s.invalidate_row_cache()
+}
+
+/// Adds the rows of `p` above the oldest row, newest first, until the screen's limits are reached.
+/// Returns how many it added. `lowest_id` is below every row id in use.
+pub fn prepend_page(mut s: vt.Screen, p: WirePage, mut lowest_id: u64) -> u64 {
+    let w = RowWriter.new()
+    let added: u64 = 0
+    while added < p.rows && make_room(mut s.pages) {
+        let y = p.rows - 1 - added
+        let pid = s.pages.ring[s.pages.ring_head & s.pages.ring_mask]
+        let at = s.pages.head_skip - 1
+        let slot = s.pages.pages[pid.to_u64()].row_slot(at)
+        lowest_id -= s.pages.row_id_stride
+        w.put(p, y, mut s.pages, pid, at, slot * s.pages.cols, lowest_id)
+        s.pages.head_skip = at
+        s.pages.pages[pid.to_u64()].start_row = at
+        s.pages.total_rows += 1
+        added += 1
+    }
+    if added == 0 { return 0 }
+    s.evicted_rows -= added
+    s.invalidate_row_cache()
+    shift_rows(mut s, p, added)
+    added
+}
+
+/// Makes sure there is a free row in front of the oldest one, or reports that the limits forbid it.
+priv fn make_room(mut list: vt.PageList) -> bool {
+    if list.max_total_rows != 0 && list.total_rows >= list.max_total_rows { return false }
+    if list.head_skip > 0 {
+        let pid = list.ring[list.ring_head & list.ring_mask].to_u64()
+        if list.pages[pid].is_cold() { list.materialize_page(pid) }
+        return true
+    }
+    if list.ring_count >= list.max_pages { return false }
+    let pid: u32 = if list.free.len() > 0 {
+        let last = list.free.len() - 1
+        let id = list.free[last]
+        list.free.truncate(last)
+        list.pages[id.to_u64()] = vt.Page.new(list.rows_cap)
+        id
+    } else {
+        list.pages.push(vt.Page.new(list.rows_cap))
+        (list.pages.len() - 1).to_u32()
+    }
+    let i = pid.to_u64()
+    list.pages[i].row_count = list.rows_cap
+    list.pages[i].start_row = list.rows_cap
+    // A page only knows its rows may hold text after a permutation; this one is about to be filled
+    // from the end, so it goes through one.
+    list.pages[i].ensure_row_slots(list.rows_cap)
+    list.pages[i].normalize_slots(list.cols)
+    list.ring_head = (list.ring_head + list.ring_mask) & list.ring_mask
+    list.ring_count += 1
+    list.ring[list.ring_head] = pid
+    list.head_skip = list.rows_cap
+    true
+}
+
+/// Moves what counts rows from the oldest one down by `added`, and marks the new rows' prompts.
+priv fn shift_rows(mut s: vt.Screen, p: WirePage, added: u64) {
+    if s.selection is .Some(sel) {
+        s.selection = .Some(vt.Selection {
+            anchor: vt.AbsPoint.new(sel.anchor.abs_row + added, sel.anchor.col),
+            focus: vt.AbsPoint.new(sel.focus.abs_row + added, sel.focus.col),
+            kind: sel.kind,
+        })
+    }
+    let marks = vt.PromptMarks.new()
+    let old = std.mem.replace(mut s.marks, vt.PromptMarks.new())
+    if old.len() < vt.MAX_PROMPT_MARKS { mark_prompts(mut marks, s, p, p.rows - added, 0) }
+    for i in 0..old.len() {
+        if old.get(i) is .Some(m) { marks.record(vt.PromptMark { abs_row: m.abs_row + added, ..m }) }
+    }
+    s.marks = move marks
+}

@@ -1,0 +1,485 @@
+/// Writing a terminal as a `GHOSTSNP` snapshot: the terminal's settings, each screen with its
+/// visible rows, the open escape sequence, then history from the newest page to the oldest.
+namespace gvt
+
+/// Cell fields of the wire format.
+pub const WIRE_KIND_MASK: u64 = 3
+pub const WIRE_CONTENT_SHIFT: u64 = 2
+pub const WIRE_STYLE_SHIFT: u64 = 26
+pub const WIRE_WIDTH_SHIFT: u64 = 42
+pub const WIRE_PROTECTED: u64 = 1 << 44
+pub const WIRE_LINKED: u64 = 1 << 45
+pub const WIRE_SEMANTIC_SHIFT: u64 = 46
+pub const WIRE_LINK_SHIFT: u64 = 48
+
+/// Mode words in the order of the format's mode bits.
+pub fn wire_modes() -> Vec<u16> {
+    [
+        0x8002, 0x8004, 0x800C, 0x8014, 1, 3, 4, 5, 6, 7, 8, 9, 12, 25, 40, 45, 47, 66, 67, 69, 1000, 1002, 1003, 1004,
+        1005, 1006, 1007, 1015, 1016, 1035, 1036, 1039, 1045, 1047, 1048, 1049, 2004, 2026, 2027, 2031, 2033, 2048,
+        5522, 9001,
+    ]
+}
+
+/// Modes that are on in a new libghostty terminal.
+priv fn is_on_at_first(word: u16) -> bool {
+    match word { 0x800C | 7 | 25 | 1007 | 1035 | 1036 => true, _ => false }
+}
+
+/// Everything `term` holds, or `None` while it is inside a sequence it cannot describe.
+pub fn encode_snapshot(mut term: Term) -> Option<std.bytes.Bytes> {
+    let open = continuation(term)
+    if !at_ground(term) && (term.continuation_max == 0 || open.len() > term.continuation_max || open.len() == 0) { return .None }
+    let cold = term.vt.primary.pages.cold_count
+    if cold > 0 { term.vt.primary.pages.materialize_all() }
+    let out = SnapOut.new()
+    let both = has_alternate(term)
+    put_terminal(mut out, term, both)
+    let screens: u64 = if both { 2 } else { 1 }
+    for i in 0..screens {
+        put_screen(mut out, term, i == 1)
+        put_images(mut out, term, i == 1)
+    }
+    out.begin(REC_CONTINUATION)
+    out.b.push_bytes(open.view_of()[last_escape(open.view_of())..open.len()])
+    out.end()
+    out.begin(REC_READY)
+    out.end()
+    let sent: Vec<u64> = []
+    put_visible_pixels(mut out, term, term.vt.is_alt_screen(), mut sent)
+    for i in 0..screens { put_history(mut out, term, i == 1, mut sent) }
+    put_other_pixels(mut out, term, both, mut sent)
+    out.begin(REC_FINISH)
+    out.end()
+    if cold > 0 { let _ = term.vt.primary.compress_cold_scrollback(cold) }
+    .Some(std.mem.take(mut out.b))
+}
+
+/// An escape that has just ended a string is all that is left open.
+priv fn last_escape(b: [u8]) -> u64 {
+    let at = b.len()
+    while at > 0 { at -= 1; if b[at] == 0x1Bu8 { return at } }
+    0
+}
+
+/// The alternate screen is described once a program has drawn on it.
+pub fn has_alternate(term: Term) -> bool {
+    if term.alt_used { return true }
+    let t = term.vt
+    if t.is_alt_screen() { return true }
+    for row in 0..t.alt.pages.total_rows { if t.alt.row_meta(row).used_cols > 0 { return true } }
+    t.alt.cursor.row > 0 || t.alt.cursor.col > 0 || (t.alt.saved is .Some(_))
+}
+
+// ---- Terminal ----
+
+priv fn put_terminal(mut o: SnapOut, term: Term, both: bool) {
+    let s = active_screen(term.vt)
+    o.begin(REC_TERMINAL)
+    o.b.push_u16_le(s.cols.to_u16())
+    o.b.push_u16_le(s.rows.to_u16())
+    o.b.push_u32_le(s.cols.to_u32() * term.cell_w)
+    o.b.push_u32_le(s.rows.to_u32() * term.cell_h)
+    for edge in [s.scroll_top, s.scroll_bottom, s.scroll_left, s.scroll_right] { o.b.push_u16_le(edge.to_u16()) }
+    o.b.push_byte(0)
+    o.b.push_u16_le(if term.vt.is_alt_screen() { 1 } else { 0 })
+    o.b.push_u16_le(if both { 2 } else { 1 })
+    o.b.push_u32_le(if s.last_cp == 0 { 0xFFFF_FFFF } else { s.last_cp })
+    // The cursor is not marked as following the default.
+    o.b.push_byte(0)
+    o.b.push_byte(cursor_style(term.default_shape).to_u8())
+    o.b.push_byte(if term.default_blink { 2 } else { 0 })
+    o.b.push_byte(0)
+    put_bool(mut o.b, term.vt.modes.modify_other_keys is .All)
+    o.b.push_byte(match term.vt.modes.mouse_tracking { .None => 0, .X10 => 1, .Normal => 2, .Button => 3, .Any => 4 })
+    o.b.push_byte(match term.vt.modes.mouse_encoding { .X10 => 0, .Utf8 => 1, .Sgr => 2, .Urxvt => 3, .SgrPixel => 4 })
+    o.b.push_byte(if term.shift_capture is .Some(on) { if on { 2 } else { 1 } } else { 0 })
+    o.b.push_byte(term.mouse_shape.to_u32().to_u8())
+    o.b.push_byte(0)
+    put_wire_modes(mut o.b, term)
+    put_dynamic(mut o.b, term.bg, term.vt.palette.bg_override)
+    put_dynamic(mut o.b, term.fg, term.vt.palette.fg_override)
+    put_dynamic(mut o.b, term.cursor, term.vt.palette.cursor_override)
+    o.b.push_u64_le(term.max_bytes)
+    o.b.push_u64_le(term.max_lines)
+    for i in 0..(s.cols + 7) / 8 {
+        let stops: u8 = 0
+        for bit in 0..8 { if i * 8 + bit < s.cols && s.has_tab(i * 8 + bit) { stops |= (1 << bit).to_u8() } }
+        o.b.push_byte(stops)
+    }
+    put_wire_palette(mut o.b, term)
+    o.b.push_u32_le(term.pwd.len().to_u32())
+    o.b.push_bytes(term.pwd.view_of())
+    put_wire_text(mut o.b, term.vt.sink.title_str)
+    o.end()
+}
+
+/// Current, saved and default modes.
+priv fn put_wire_modes(mut b: std.bytes.Bytes, term: Term) {
+    let now: u64 = 0
+    let first: u64 = 0
+    let bit: u64 = 1
+    for word in wire_modes() {
+        if get_mode(term, word) ?? false { now |= bit }
+        let on = is_on_at_first(word)
+        for d in term.default_modes { if d.mode == word { on = d.value } }
+        if on { first |= bit }
+        bit = bit << 1
+    }
+    b.push_u64_le(now)
+    b.push_u64_le(0)
+    b.push_u64_le(first)
+}
+
+priv fn put_rgb(mut b: std.bytes.Bytes, c: CRgb) { b.push_byte(c.r); b.push_byte(c.g); b.push_byte(c.b) }
+
+priv fn put_dynamic(mut b: std.bytes.Bytes, standard: Option<CRgb>, change: Option<vt.Rgb>) {
+    let zero = CRgb { r: 0, g: 0, b: 0 }
+    put_bool(mut b, standard is .Some(_))
+    put_rgb(mut b, standard ?? zero)
+    put_bool(mut b, change is .Some(_))
+    put_rgb(mut b, if change is .Some(c) { from_rgb(c) } else { zero })
+}
+
+priv fn put_wire_palette(mut b: std.bytes.Bytes, term: Term) {
+    for c in term.palette { put_rgb(mut b, c) }
+    let changes: Vec<Option<vt.Rgb>> = term.vt.palette.overrides.clone()
+    while changes.len() < 256 { changes.push(.None) }
+    for i in 0..32 {
+        let mask: u8 = 0
+        for bit in 0..8 { if changes[i * 8 + bit] is .Some(_) { mask |= (1 << bit).to_u8() } }
+        b.push_byte(mask)
+    }
+    for c in changes { if c is .Some(v) { put_rgb(mut b, from_rgb(v)) } }
+}
+
+// ---- Screens ----
+
+priv fn put_screen(mut o: SnapOut, term: Term, alternate: bool) {
+    let s = screen_of(term.vt, alternate)
+    let history = s.scrollback_len()
+    let total = s.pages.total_rows
+    let chunks = page_chunks(s, first_with_ready(s), total)
+    let prompts = prompt_rows(s)
+    o.begin(REC_SCREEN)
+    o.b.push_u16_le(if alternate { 1 } else { 0 })
+    o.b.push_u16_le(chunks.len().to_u16())
+    o.b.push_u64_le(history)
+    put_wire_cursor(mut o.b, term, s)
+    o.end()
+    for (first, count) in chunks { put_page(mut o, s, first, count, prompts) }
+}
+
+priv fn put_wire_cursor(mut b: std.bytes.Bytes, term: Term, s: vt.Screen) {
+    b.push_u16_le(s.cursor.col.to_u16())
+    b.push_u16_le(s.cursor.row.to_u16())
+    b.push_byte(cursor_style(s.cursor.shape).to_u8())
+    b.push_byte((if s.cursor.pending_wrap { 1 } else { 0 }) | (wire_semantic(vt.SemanticKind.to_bits(s.semantic)).to_u8() << 2))
+    put_style(mut b, s.style)
+    b.push_u32_le(0)
+    b.push_u16_le(charset_word(s.g0, s.g1, s.active_charset))
+    b.push_byte(0)
+    put_kitty_keyboard(mut b, s.kitty)
+    b.push_byte(0)
+    b.push_byte(0)
+    put_bool(mut b, s.saved is .Some(_))
+    if s.saved is .Some(c) {
+        b.push_u16_le(c.col.to_u16())
+        b.push_u16_le(c.row.to_u16())
+        put_style(mut b, c.style)
+        b.push_byte((if c.pending_wrap { 2 } else { 0 }) | (if c.origin { 4 } else { 0 }))
+        b.push_u16_le(charset_word(c.g0, c.g1, c.active_charset))
+    }
+    if s.active_link is .Some(link) { put_link(mut b, link.id, link.uri) } else { b.push_byte(0) }
+}
+
+/// Four sets of two bits, then the left, right and single-shift selections.
+priv fn charset_word(g0: vt.Charset, g1: vt.Charset, left: vt.CharsetSlot) -> u16 {
+    let word: u16 = 2 << 10
+    if g0 is .DecSpecial { word |= 3 }
+    if g1 is .DecSpecial { word |= 3 << 2 }
+    if left is .G1 { word |= 1 << 8 }
+    word
+}
+
+/// libghostty keeps a ring of eight whose entry zero is the state before any push.
+priv fn put_kitty_keyboard(mut b: std.bytes.Bytes, stack: vt.KittyStack) {
+    let rest = stack
+    let newest_first: Vec<u8> = []
+    for _ in 0..8 {
+        let before = rest
+        rest.pop(1)
+        if before == rest { break }
+        newest_first.push(before.current().bits())
+    }
+    let depth = newest_first.len()
+    let blank: u64 = if depth < 8 { 1 } else { 0 }
+    b.push_byte((depth + blank - 1).to_u8())
+    for i in 0..8 { b.push_byte(if i >= blank && i < depth + blank { newest_first[depth + blank - 1 - i] } else { 0 }) }
+}
+
+/// Output, input and prompt are 0, 1 and 2 on the wire; Blood counts none, prompt, input, output.
+priv fn wire_semantic(bits: u64) -> u64 { match bits { 1 => 2, 2 => 1, _ => 0 } }
+
+pub fn put_style(mut b: std.bytes.Bytes, s: vt.Style) {
+    for c in [s.fg.to_color(), s.bg.to_color(), s.underline_color.to_color()] {
+        match c {
+            .Default => b.push_u32_le(0),
+            .Indexed(i) => b.push_u32_le(1 | (i.to_u32() << 8)),
+            .Rgb { r, g, b: blue } => b.push_u32_le(2 | (r.to_u32() << 8) | (g.to_u32() << 16) | (blue.to_u32() << 24)),
+        }
+    }
+    b.push_u16_le(c_style(s).flags)
+    b.push_u16_le(0)
+}
+
+/// A link without an id is told apart by its address, which keeps its runs together.
+priv fn put_link(mut b: std.bytes.Bytes, id: str, uri: str) {
+    if uri.len() == 0 { b.push_byte(0); return }
+    if id.len() == 0 {
+        b.push_byte(1)
+        b.push_u32_le(link_number(uri))
+    } else {
+        b.push_byte(2)
+        put_wire_text(mut b, id)
+    }
+    put_wire_text(mut b, uri)
+}
+
+@overflow(wrap)
+priv fn link_number(uri: str) -> u32 {
+    let h: u32 = 0x811C_9DC5
+    for i in 0..uri.len() { h = (h ^ uri.byte(i).to_u32()) * 0x0100_0193 }
+    h
+}
+
+// ---- Pages ----
+
+/// Runs of rows that share one of Blood's pages, as a first row and a count.
+priv fn page_chunks(s: vt.Screen, from: u64, to: u64) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let cap = s.pages.rows_cap
+    let row = from
+    while row < to {
+        let next = std.num.min(to, row + cap - (s.pages.head_skip + row) % cap)
+        // libghostty's own pages hold about this many cells; smaller ones also load smoothly.
+        next = std.num.min(next, row + std.num.max(1, PAGE_CELLS_SENT / s.cols))
+        out.push((row, next - row))
+        row = next
+    }
+    out
+}
+
+priv const PAGE_CELLS_SENT: u64 = 32_768
+
+/// The first row that comes with READY. Like libghostty's, it is the start of the page the first
+/// visible row is on, so a short history is there at once.
+pub fn first_with_ready(s: vt.Screen) -> u64 {
+    let history = s.scrollback_len()
+    history - std.num.min(history, (s.pages.head_skip + history) % s.pages.rows_cap)
+}
+
+/// 1 for each row a prompt starts on.
+priv fn prompt_rows(s: vt.Screen) -> Vec<bool> {
+    let out: Vec<bool> = Vec.filled<bool>(s.pages.total_rows, false)
+    for i in 0..s.marks.len() {
+        if s.marks.get(i) is .Some(m) { if (m.phase is .Prompt) && m.abs_row < out.len() { out[m.abs_row] = true } }
+    }
+    out
+}
+
+/// A cluster's codepoints after its first, and where it is.
+priv struct Cluster { row: u16, col: u16, index: u32 }
+
+/// Rows of one Blood page turned into wire words, and what those words refer to.
+priv struct Sheet {
+    words: Vec<u64>,
+    clusters: Vec<Cluster>,
+    styles: Vec<bool>,
+    links: Vec<bool>,
+    linked: u64,
+}
+
+priv fn put_page(mut o: SnapOut, s: vt.Screen, first: u64, count: u64, prompts: Vec<bool>) {
+    let page = s.pages.pages[s.pages.locate(first).page_id.to_u64()]
+    let sheet = Sheet {
+        words: Vec.with_capacity<u64>(count * s.cols),
+        clusters: [],
+        styles: Vec.filled<bool>(page.styles.entries.len(), false),
+        links: Vec.filled<bool>(page.links.links.len(), false),
+        linked: 0,
+    }
+    for r in 0..count { read_row(mut sheet, page, s, s.pages.locate(first + r).cell_off, r) }
+    o.begin(REC_PAGE)
+    o.b.push_u16_le(s.cols.to_u16())
+    o.b.push_u16_le(count.to_u16())
+    put_tables(mut o.b, sheet, page)
+    for r in 0..count {
+        let flags: u64 = 0
+        if s.row_meta(first + r).is_wrapped() { flags |= 1 }
+        if first + r > 0 && s.row_meta(first + r - 1).is_wrapped() { flags |= 2 }
+        let leading = (sheet.words[r * s.cols] >> WIRE_SEMANTIC_SHIFT) & 3
+        if prompts[first + r] || leading == 2 { flags |= 1 << 2 }
+        put_row(mut o.b, mut sheet.words, r * s.cols, s.cols, flags)
+    }
+    put_clusters(mut o.b, sheet, page)
+    o.end()
+}
+
+priv fn read_row(mut sheet: Sheet, page: vt.Page, s: vt.Screen, off: u64, r: u64) {
+    let linked = page.links.has_bindings
+    let c: u64 = 0
+    while c < s.cols {
+        let raw = std.buf.get<u64>(page.cells, off + c)
+        if raw == 0 { sheet.words.push(0); c += 1; continue }
+        let word = plain_word(raw)
+        let tag = (raw >> vt.CELL_TAG_SHIFT) & vt.CELL_TAG_MASK
+        if tag == vt.TAG_GRAPHEME {
+            let index = (raw & vt.CELL_SCALAR_MASK).to_u32()
+            let points = page.graphemes.get(index)
+            if points.len() > 0 { word |= points[0].to_u64() << WIRE_CONTENT_SHIFT }
+            if points.len() > 1 {
+                word |= 1
+                sheet.clusters.push(Cluster { row: r.to_u16(), col: c.to_u16(), index })
+            }
+        }
+        let style = (raw >> vt.CELL_STYLE_SHIFT) & vt.CELL_STYLE_MASK
+        if tag <= vt.TAG_GRAPHEME && style != 0 && style < sheet.styles.len() {
+            sheet.styles[style] = true
+            word |= style << WIRE_STYLE_SHIFT
+        }
+        if linked && (raw & vt.CELL_HYPERLINK_BIT) != 0 {
+            let id = page.links.get_id_for_cell((off + c).to_u32()).to_u64()
+            if id != 0 && id < sheet.links.len() && page.links.links[id].uri.len() > 0 {
+                sheet.links[id] = true
+                sheet.linked += 1
+                word |= WIRE_LINKED | (id << WIRE_LINK_SHIFT)
+            }
+        }
+        sheet.words.push(word)
+        c += 1
+    }
+}
+
+/// The parts of a cell that mean the same everywhere: its content, width and marks.
+priv fn plain_word(raw: u64) -> u64 {
+    let word = ((raw >> vt.CELL_WIDTH_SHIFT) & vt.CELL_WIDTH_MASK) << WIRE_WIDTH_SHIFT
+    if (raw & vt.CELL_PROTECTED_BIT) != 0 { word |= WIRE_PROTECTED }
+    word |= wire_semantic((raw >> vt.CELL_SEMANTIC_SHIFT) & vt.CELL_SEMANTIC_MASK) << WIRE_SEMANTIC_SHIFT
+    match (raw >> vt.CELL_TAG_SHIFT) & vt.CELL_TAG_MASK {
+        0 => word | ((raw & vt.CELL_SCALAR_MASK) << WIRE_CONTENT_SHIFT),
+        1 => word,
+        2 => word | 2 | ((raw & 0xFF) << WIRE_CONTENT_SHIFT),
+        _ => word | 3 | (swap_ends(raw & 0xFF_FFFF) << WIRE_CONTENT_SHIFT),
+    }
+}
+
+/// Exchanges red and blue.
+pub fn swap_ends(rgb: u64) -> u64 { (rgb >> 16) | (rgb & 0xFF00) | ((rgb & 0xFF) << 16) }
+
+/// The capacities a reader reserves, then the styles and links the rows use.
+priv fn put_tables(mut b: std.bytes.Bytes, sheet: Sheet, page: vt.Page) {
+    let (styles, links) = (count_true(sheet.styles), count_true(sheet.links))
+    let points: u64 = 0
+    for c in sheet.clusters { points += (page.graphemes.get(c.index).len() + 3) / 4 }
+    let text: u64 = 0
+    for i in 0..sheet.links.len() {
+        if sheet.links[i] { text += page.links.links[i].uri.len() + page.links.links[i].id.len() + 64 }
+    }
+    b.push_u16_le(styles.to_u16())
+    b.push_u16_le(links.to_u16())
+    // libghostty fills its tables to four fifths, so each is asked for with room to spare.
+    b.push_u16_le(std.num.min<u64>(65_535, std.num.max<u64>(16, (styles + 1) * 2)).to_u16())
+    let items = std.num.max((links + 1) * 2, sheet.linked / 8 + 2)
+    b.push_u16_le(if links == 0 { 0 } else { std.num.min<u64>(65_535, items * LINK_ITEM_BYTES).to_u16() })
+    b.push_u32_le((points * 16 * 2).to_u32())
+    b.push_u32_le((text * 2).to_u32())
+    for i in 0..sheet.styles.len() {
+        if sheet.styles[i] { b.push_u16_le(i.to_u16()); put_style(mut b, page.styles.get(i.to_u16())) }
+    }
+    for i in 0..sheet.links.len() {
+        if sheet.links[i] { b.push_u16_le(i.to_u16()); put_link(mut b, page.links.links[i].id, page.links.links[i].uri) }
+    }
+}
+
+/// At least the size of one entry in libghostty's link table.
+priv const LINK_ITEM_BYTES: u64 = 48
+
+priv fn count_true(v: Vec<bool>) -> u64 { let n: u64 = 0; for x in v { if x { n += 1 } }; n }
+
+/// One row: its flags, its length without trailing blanks, then its cells in the fewest bytes.
+priv fn put_row(mut b: std.bytes.Bytes, mut words: Vec<u64>, at: u64, cols: u64, flags: u64) {
+    let any: u64 = 0
+    let used: u64 = 0
+    for c in 0..cols {
+        let w = words[at + c]
+        let width = (w >> WIRE_WIDTH_SHIFT) & 3
+        if width != 0 && !fits_width(words, at, c, cols, width, flags) {
+            w = w & ~(3 << WIRE_WIDTH_SHIFT)
+            words[at + c] = w
+        }
+        any |= w
+        if w != 0 { used = c + 1 }
+    }
+    let size_log2 = narrowest(any)
+    b.push_byte((flags | (size_log2 << 4)).to_u8())
+    b.push_u16_le(used.to_u16())
+    for c in 0..used {
+        let w = words[at + c]
+        match size_log2 {
+            0 => b.push_byte((w >> WIRE_CONTENT_SHIFT).to_u8()),
+            1 => b.push_u16_le((w >> WIRE_CONTENT_SHIFT).to_u16()),
+            2 => b.push_u32_le(w.to_u32()),
+            _ => b.push_u64_le(w),
+        }
+    }
+}
+
+/// Whether a wide cell has its other half, and a spacer its reason to be there.
+priv fn fits_width(words: Vec<u64>, at: u64, c: u64, cols: u64, width: u64, flags: u64) -> bool {
+    match width {
+        1 => c + 1 < cols && ((words[at + c + 1] >> WIRE_WIDTH_SHIFT) & 3) == 2,
+        2 => c > 0 && ((words[at + c - 1] >> WIRE_WIDTH_SHIFT) & 3) == 1,
+        _ => c + 1 == cols && (flags & 1) != 0,
+    }
+}
+
+/// The base-two logarithm of the bytes a cell needs, given every bit any cell in its row has set.
+priv fn narrowest(any: u64) -> u64 {
+    if (any & ~(0xFF << WIRE_CONTENT_SHIFT)) == 0 { return 0 }
+    if (any & ~(0xFFFF << WIRE_CONTENT_SHIFT)) == 0 { return 1 }
+    if any <= 0xFFFF_FFFF { 2 } else { 3 }
+}
+
+priv fn put_clusters(mut b: std.bytes.Bytes, sheet: Sheet, page: vt.Page) {
+    b.push_u32_le(sheet.clusters.len().to_u32())
+    for c in sheet.clusters {
+        let points = page.graphemes.get(c.index)
+        b.push_u16_le(c.row)
+        b.push_u16_le(c.col)
+        b.push_u16_le((points.len() - 1).to_u16())
+        for i in 1..points.len() { b.push_u32_le(points[i]) }
+    }
+}
+
+// ---- History ----
+
+/// Every declared screen has a history, even an empty one. The newest page comes first.
+priv fn put_history(mut o: SnapOut, term: Term, alternate: bool, mut sent: Vec<u64>) {
+    let s = screen_of(term.vt, alternate)
+    let chunks = page_chunks(s, 0, first_with_ready(s))
+    o.begin(REC_HISTORY)
+    o.b.push_u16_le(if alternate { 1 } else { 0 })
+    o.b.push_u32_le(chunks.len().to_u32())
+    o.end()
+    if chunks.len() == 0 { return }
+    let prompts = prompt_rows(s)
+    let i = chunks.len()
+    while i > 0 {
+        i -= 1
+        let (first, count) = chunks[i]
+        put_page(mut o, s, first, count, prompts)
+        put_page_placements(mut o, term, alternate, first, count)
+        put_page_pixels(mut o, term, alternate, first, count, mut sent)
+    }
+}

@@ -34,10 +34,21 @@ pub fn raw_cell(s: vt.Screen, row: u64, col: u64) -> vt.Cell {
     vt.Cell.from_raw(std.buf.get<u64>(s.pages.pages[loc.page_id.to_u64()].cells, loc.cell_off + col))
 }
 
+/// Whether the row below starts with the wide character that did not fit on `row`. Its style is
+/// the one libghostty gives the blank left at the end of `row`, which Blood leaves without.
+priv fn wide_below(s: vt.Screen, row: u64) -> bool {
+    row + 1 < s.pages.total_rows && raw_cell(s, row + 1, 0).width_bits() == vt.WIDE_PRIMARY
+}
+
 pub fn cell_info(s: vt.Screen, row: u64, col: u64) -> CellInfo {
     let loc = s.pages.locate(row)
     let page = s.pages.pages[loc.page_id.to_u64()]
     let c = vt.Cell.from_raw(std.buf.get<u64>(page.cells, loc.cell_off + col))
+    if c.width_bits() == vt.WIDE_HEAD && c.style_id() == 0 && wide_below(s, row) {
+        let own = cell_info(s, row + 1, 0)
+        let word = (vt.Cell.from_raw(own.raw).style_id().to_u64()) << vt.CELL_STYLE_SHIFT
+        return CellInfo { raw: c.raw() | word, style: own.style, extra: [] }
+    }
     let style = if c.style_id() == 0 { vt.Style.default() } else { page.styles.get(c.style_id()) }
     if c.tag_bits() != vt.TAG_GRAPHEME { return CellInfo { raw: c.raw(), style, extra: [] } }
     let points = page.graphemes.get(c.grapheme_index())
@@ -73,6 +84,7 @@ pub fn row_word(s: vt.Screen, row: u64) -> u64 {
     if row > 0 && s.row_meta(row - 1).is_wrapped() { word |= ROW_WRAP_CONTINUATION }
     if (meta.flags & vt.ROW_HAS_GRAPHEME) != 0 { word |= ROW_GRAPHEME }
     if (meta.flags & vt.ROW_STYLED) != 0 { word |= ROW_STYLED }
+    if meta.is_wrapped() && vt.Cell.from_raw(cell_info(s, row, s.cols - 1).raw).style_id() != 0 { word |= ROW_STYLED }
     if (meta.flags & vt.ROW_HAS_HYPERLINK) != 0 { word |= ROW_HYPERLINK }
     if (word & ROW_GRAPHEME) != 0 && has_placeholder(s, row) { word |= ROW_PLACEHOLDER }
     word | (row_prompt(s, row).to_u64() << ROW_PROMPT_SHIFT)

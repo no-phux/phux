@@ -75,40 +75,12 @@ pub fn ghostty_sgr_unknown_full(a0: Any, a1: Any) -> std.ffi.CSize { size(0) }
 pub fn ghostty_sgr_unknown_partial(a0: Any, a1: Any) -> std.ffi.CSize { size(0) }
 @export("ghostty_sized_init")
 pub fn ghostty_sized_init(a0: Any, a1: std.ffi.CSize) {}
-@export("ghostty_snapshot_decoder_decode")
-pub fn ghostty_snapshot_decoder_decode(a0: Any, a1: Any) -> i32 { UNSUPPORTED }
-@export("ghostty_snapshot_decoder_free")
-pub fn ghostty_snapshot_decoder_free(a0: Any) {}
-@export("ghostty_snapshot_decoder_get")
-pub fn ghostty_snapshot_decoder_get(a0: Any, a1: i32, a2: Any) -> i32 { UNSUPPORTED }
-@export("ghostty_snapshot_decoder_get_multi")
-pub fn ghostty_snapshot_decoder_get_multi(a0: Any, a1: std.ffi.CSize, a2: Any, a3: Any, a4: Any) -> i32 { UNSUPPORTED }
-@export("ghostty_snapshot_decoder_new")
-pub fn ghostty_snapshot_decoder_new(a0: Any, a1: Any, a2: CReader) -> i32 { UNSUPPORTED }
-@export("ghostty_snapshot_decoder_new_buf")
-pub fn ghostty_snapshot_decoder_new_buf(a0: Any, a1: Any, a2: Any, a3: std.ffi.CSize) -> i32 { UNSUPPORTED }
-@export("ghostty_snapshot_decoder_next")
-pub fn ghostty_snapshot_decoder_next(a0: Any) -> i32 { UNSUPPORTED }
-@export("ghostty_snapshot_decoder_ready")
-pub fn ghostty_snapshot_decoder_ready(a0: Any, a1: Any) -> i32 { UNSUPPORTED }
-@export("ghostty_snapshot_decoder_set")
-pub fn ghostty_snapshot_decoder_set(a0: Any, a1: i32, a2: Any) -> i32 { UNSUPPORTED }
-@export("ghostty_snapshot_encode")
-pub fn ghostty_snapshot_encode(a0: Any, a1: CReader) -> i32 { UNSUPPORTED }
-@export("ghostty_snapshot_encode_alloc")
-pub fn ghostty_snapshot_encode_alloc(a0: Any, a1: Any, a2: Any, a3: Any) -> i32 { UNSUPPORTED }
-@export("ghostty_snapshot_encode_buf")
-pub fn ghostty_snapshot_encode_buf(a0: Any, a1: Any, a2: std.ffi.CSize, a3: Any) -> i32 { UNSUPPORTED }
 @export("ghostty_sys_log_stderr")
 pub fn ghostty_sys_log_stderr(a0: Any, a1: i32, a2: Any, a3: std.ffi.CSize, a4: Any, a5: std.ffi.CSize) {}
 @export("ghostty_terminal_compress")
 pub fn ghostty_terminal_compress(a0: Any, a1: i32, a2: Any) -> i32 { UNSUPPORTED }
 @export("ghostty_terminal_compression_activity")
 pub fn ghostty_terminal_compression_activity(a0: Any, a1: Any) -> i32 { UNSUPPORTED }
-@export("ghostty_terminal_continuation_buf")
-pub fn ghostty_terminal_continuation_buf(a0: Any, a1: Any, a2: std.ffi.CSize, a3: Any) -> i32 { UNSUPPORTED }
-@export("ghostty_terminal_continuation_write")
-pub fn ghostty_terminal_continuation_write(a0: Any, a1: CReader) -> i32 { UNSUPPORTED }
 @export("ghostty_terminal_get_multi")
 pub fn ghostty_terminal_get_multi(a0: Any, a1: std.ffi.CSize, a2: Any, a3: Any, a4: Any) -> i32 { UNSUPPORTED }
 @export("ghostty_terminal_paste")

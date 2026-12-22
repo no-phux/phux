@@ -28,6 +28,18 @@ pub struct CWriter { pub call: Any, pub user: Any }
 pub fn c_formatter_format(formatter: Any, writer: CWriter) -> i32 {
     provide { std.Unsafe } { provide { Call } { formatter_format(formatter, writer.call, writer.user) } }
 }
+@export("ghostty_snapshot_encode")
+pub fn c_snapshot_encode(t: Any, writer: CWriter) -> i32 {
+    provide { std.Unsafe } { provide { Call } { snapshot_encode(t, writer.call, writer.user) } }
+}
+@export("ghostty_snapshot_decoder_new")
+pub fn c_snapshot_decoder_new(allocator: Any, out: Any, reader: CReader) -> i32 {
+    provide { std.Unsafe } { provide { Heap, Call } { snapshot_decoder_new(allocator, out, reader.call, reader.user) } }
+}
+@export("ghostty_terminal_continuation_write")
+pub fn c_terminal_continuation_write(t: Any, writer: CWriter) -> i32 {
+    provide { std.Unsafe } { provide { Call } { terminal_continuation_write(t, writer.call, writer.user) } }
+}
 @export("ghostty_key_event_set_utf8")
 pub fn c_key_event_set_utf8(event: Any, text: CStrView) -> i32 {
     provide { std.Unsafe } { key_event_set_utf8(event, text) }

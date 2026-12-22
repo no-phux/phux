@@ -64,6 +64,9 @@ priv fn image_info(term: Term, image: vt.KittyImage) -> ImageInfo needs { std.Un
     let shown = image.current_frame.to_u64()
     let framed = shown >= 2 && shown - 2 < image.frames.len()
     let (format, data, len) = if framed { pixels_of(image.frames[shown - 2].data) } else { pixels_of(image.root) }
+    // A restored image without its pixels has a size but no data.
+    let own = if framed { image.frames[shown - 2].data_gen } else { image.root_gen }
+    if is_awaited(term, term.images_alternate, own) { data = null() }
     ImageInfo {
         id: image.id, number: image.number, width: image.width, height: image.height, format, reserved: 0,
         generation: image_generation(term, image), data, len,

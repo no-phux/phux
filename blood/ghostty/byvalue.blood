@@ -29,6 +29,18 @@ pub fn c_terminal_scroll_viewport(t: Any, how: CScroll) -> i32 {
 pub fn c_formatter_format(formatter: Any, call: Any, user: Any) -> i32 {
     provide { std.Unsafe } { provide { Call } { formatter_format(formatter, call, user) } }
 }
+@export("ghostty_snapshot_encode")
+pub fn c_snapshot_encode(t: Any, call: Any, user: Any) -> i32 {
+    provide { std.Unsafe } { provide { Call } { snapshot_encode(t, call, user) } }
+}
+@export("ghostty_snapshot_decoder_new")
+pub fn c_snapshot_decoder_new(allocator: Any, out: Any, call: Any, user: Any) -> i32 {
+    provide { std.Unsafe } { provide { Heap, Call } { snapshot_decoder_new(allocator, out, call, user) } }
+}
+@export("ghostty_terminal_continuation_write")
+pub fn c_terminal_continuation_write(t: Any, call: Any, user: Any) -> i32 {
+    provide { std.Unsafe } { provide { Call } { terminal_continuation_write(t, call, user) } }
+}
 @export("ghostty_key_event_set_utf8")
 pub fn c_key_event_set_utf8(event: Any, ptr: Any, len: std.ffi.CSize) -> i32 {
     provide { std.Unsafe } { key_event_set_utf8(event, CStrView { ptr, len: word(len.to_u64()) }) }

@@ -139,6 +139,7 @@ priv fn catch_up(mut term: Term, data: [u8]) {
     follow_screen(mut term)
     if term.vt.is_alt_screen() { term.alt_used = true }
     if term.continuation_max > 0 { track_tail(mut term, data) }
+    note_loading(mut term, data)
 }
 
 /// Blood may leave a scroll for later; every reader here wants it done.
@@ -160,21 +161,6 @@ pub fn continuation(term: Term) -> std.bytes.Bytes {
     out.push_bytes(term.tail.view_of())
     out.push_bytes(term.held.view_of())
     out
-}
-
-@export("ghostty_terminal_continuation_alloc")
-pub fn terminal_continuation_alloc(t: Any, allocator: Any, out_ptr: Any, out_len: Any) -> i32 {
-    provide { std.Unsafe } { provide { Heap, Call } {
-        if out_ptr.is_null() || out_len.is_null() { return INVALID }
-        let _ = store<Any>(out_ptr, null())
-        let _ = store<Word>(out_len, word(0))
-        let .Some(term) = take(t) else { return INVALID }
-        let (bytes, max) = (continuation(term), term.continuation_max)
-        give(t, move term)
-        if max == 0 || bytes.len() > max { return INVALID }
-        if bytes.len() == 0 { return OK }
-        alloc_copy(allocator, out_ptr, out_len, bytes.view_of())
-    } }
 }
 
 /// Whether Blood stands between sequences.
@@ -280,7 +266,10 @@ priv fn classify_csi(mut term: Term, body: [u8]) -> (Step, bool) {
         } else if is_text(params, " ") || is_text(params, "0 ") { (.DefaultCursor, false) } else { (.Plain, false) },
         'n' => if is_text(params, "?996") { (.Scheme, true) } else { (.Plain, false) },
         's' => { note_shift_capture(mut term, params); (.Plain, false) },
-        'J' | 'K' => classify_erase(term, params, final_b),
+        'J' | 'K' => {
+            if final_b == 'J' && is_text(params, "3") { term.history_clears += 1 }
+            classify_erase(term, params, final_b)
+        },
         'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | '`' | 'd' | 'I' | 'Z' | 'S' | 'T' | 'L' | 'M' | 'P' | '@' | 'X' | 'a' | 'e' | 'b' => (.Plain, ignores_count(params, final_b)),
         'h' => note_modes(mut term, params, true),
         'l' => note_modes(mut term, params, false),

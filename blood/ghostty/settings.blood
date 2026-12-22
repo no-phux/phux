@@ -232,6 +232,11 @@ pub fn apply_scrollback(mut term: Term) {
     if term.max_lines != UNLIMITED {
         bytes = if lines == 0 { 0 } else { std.num.min(bytes, vt.default_scrollback_bytes(rows, cols, lines)) }
     }
+    // Like libghostty, any limit but zero leaves room for a few pages.
+    if bytes > 0 {
+        let rows_cap = vt.PAGE_CELLS / cols
+        bytes = std.num.max(bytes, ((rows + rows_cap - 1) / rows_cap + 2) * vt.PAGE_CELL_BYTES)
+    }
     if bytes != term.vt.primary.max_bytes && is_unused(term.vt) {
         term.vt.primary = vt.Screen.new(rows, cols, bytes, bytes > 0, 1)
     }

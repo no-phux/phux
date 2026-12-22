@@ -81,6 +81,12 @@ pub struct Term {
     /// The hidden screen's images, and whether the engine holds those of the alternate screen.
     pub other_images: vt.KittyGraphicsStore,
     pub images_alternate: bool,
+    /// How often history was cleared, so a snapshot knows not to add older rows any more.
+    pub history_clears: u64,
+    /// The image each screen is receiving in chunks, the primary screen's first.
+    pub loading: Vec<Loading>,
+    /// Restored images whose pixels are still to come.
+    pub awaited: Vec<Awaited>,
 }
 
 pub fn take(t: Any) -> Option<Term> needs { std.Unsafe } {
@@ -208,6 +214,9 @@ pub fn new_term(cols: u64, rows: u64) -> Term {
         before: Mark { row: 0, col: 0, history: 0 },
         other_images: vt.KittyGraphicsStore.new(),
         images_alternate: false,
+        history_clears: 0,
+        loading: [Loading.new(), Loading.new()],
+        awaited: [],
     }
     limit_images(mut term, DEFAULT_KITTY_LIMIT)
     install_palette(mut term, move palette)
@@ -254,14 +263,14 @@ pub fn terminal_new(allocator: Any, out: Any, cols: u16, rows: u16) -> i32 {
 }
 
 @export("ghostty_terminal_free")
-pub fn terminal_free(t: Any) {
-    provide { std.Unsafe } { provide { Heap } {
-        if t.is_null() { return }
-        if take(t) is .Some(term) { abandon(term); free_image_handles(mut term); give(t, move term) }
-        let _ = std.hot.try_box_drop<Term>(load<u64>(t))
-        for slot in 0..2 { c_release(load<Any>(t.at(AT_STRINGS + slot * 16))) }
-        c_release(t)
-    } }
+pub fn terminal_free(t: Any) { provide { std.Unsafe } { provide { Heap } { free_terminal(t) } } }
+
+pub fn free_terminal(t: Any) needs { std.Unsafe, Heap } {
+    if t.is_null() { return }
+    if take(t) is .Some(term) { abandon(term); free_image_handles(mut term); give(t, move term) }
+    let _ = std.hot.try_box_drop<Term>(load<u64>(t))
+    for slot in 0..2 { c_release(load<Any>(t.at(AT_STRINGS + slot * 16))) }
+    c_release(t)
 }
 
 @export("ghostty_terminal_vt_write")
@@ -312,6 +321,7 @@ pub fn terminal_reset(t: Any) {
 
 /// What a reset clears that Blood does not know about.
 pub fn after_reset(mut term: Term) {
+    term.history_clears += 1
     lose_tracked(mut term)
     term.held.clear()
     term.tail.clear()
