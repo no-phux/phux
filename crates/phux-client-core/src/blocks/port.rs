@@ -1,0 +1,161 @@
+//! Between a protocol and the rest of this module.
+
+use phux_core::block::{Block, BlockKey, HostKey, PendingClose, Session, Tab, TabKey};
+use phux_core::{InstanceId, OperationId};
+use thiserror::Error;
+
+use super::live::{Ask, Down, InputLease, Live, SizeOwner, Status};
+use super::request::Request;
+
+/// What a client asks of whatever connects it to a server.
+///
+/// One type per protocol. Its other half turns what the server sends into
+/// [`Read`]s and [`Update`]s for a [`super::Mirror`].
+pub trait Port {
+    /// Why a request could not be sent.
+    type Error;
+
+    /// Which of the rules that changed with 2.0 this server keeps. Client
+    /// code asks this and never for a version.
+    fn rules(&self) -> Rules;
+
+    /// Send one request. What it did arrives as an [`Update`].
+    ///
+    /// Sending it again with the same `operation` does nothing twice.
+    ///
+    /// # Errors
+    ///
+    /// When it could not be sent. Then nothing happened.
+    fn send(&mut self, operation: OperationId, request: &Request) -> Result<(), Self::Error>;
+}
+
+/// Rules that depend on the server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rules {
+    /// Moving a divider moves it for everyone. Otherwise a client keeps its
+    /// own ([`super::Own::set_divider`]) and sends nothing.
+    pub shared_dividers: bool,
+    /// One client at a time sizes a block. Otherwise the last to resize does.
+    pub one_size_owner: bool,
+}
+
+/// A whole session, as one read returned it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Read {
+    /// The host it is on.
+    pub host: HostKey,
+    /// That host's server process.
+    pub server: InstanceId,
+    /// How many stored changes it includes.
+    pub view: u64,
+    /// How many other changes it includes, counted by that server process.
+    pub live: u64,
+    /// The session.
+    pub session: Session,
+    /// Its tabs.
+    pub tabs: Vec<Tab>,
+    /// Its blocks.
+    pub blocks: Vec<BlockRead>,
+    /// Closes that can still be undone.
+    pub closes: Vec<PendingClose>,
+}
+
+/// One block of a [`Read`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlockRead {
+    /// What is stored.
+    pub block: Block,
+    /// What is true now.
+    pub live: Live,
+}
+
+/// Two parts of a read that are not of the same one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("a part of another read")]
+pub struct Torn;
+
+impl Read {
+    /// Add the next part of a read that came in several.
+    ///
+    /// # Errors
+    ///
+    /// [`Torn`] when `part` is of another moment, process or session.
+    pub fn join(&mut self, part: Self) -> Result<(), Torn> {
+        let moment = |read: &Self| {
+            let session = read.session.key;
+            (read.host, read.server, read.view, read.live, session)
+        };
+        if moment(self) != moment(&part) {
+            return Err(Torn);
+        }
+        self.tabs.extend(part.tabs);
+        self.blocks.extend(part.blocks);
+        self.closes.extend(part.closes);
+        Ok(())
+    }
+}
+
+/// Everything that changed at once.
+///
+/// One committed request may move a block from one tab to another, which
+/// changes two tabs and the block. An adapter hands on all of it together:
+/// in between, the block is in no tab or in two.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Update {
+    /// The server process that sent it.
+    pub server: InstanceId,
+    /// Where it comes in the order of changes.
+    pub at: At,
+    /// What changed, in any order. Empty when it was nothing this module
+    /// keeps.
+    pub changes: Vec<Change>,
+}
+
+/// The number an [`Update`] raises. Each rises by one, and a gap means that
+/// one was missed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum At {
+    /// [`Read::view`], for what is stored.
+    View(u64),
+    /// [`Read::live`], for everything else.
+    Live(u64),
+}
+
+/// One thing that changed. A record is given whole, as it now is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Change {
+    /// The session itself, the order of its tabs included.
+    Session(Box<Session>),
+    /// The session is gone.
+    SessionGone,
+    /// A tab was made or changed.
+    Tab(Box<Tab>),
+    /// A tab is gone, or went to another session.
+    TabGone(TabKey),
+    /// A block was made or changed, or came into the session.
+    ///
+    /// One that came in has a default [`Live`] until the updates after this
+    /// one say more.
+    Block(Box<Block>),
+    /// A block is gone, or went to another session.
+    BlockGone(BlockKey),
+    /// Something is closing and can still be undone.
+    Closing(Box<PendingClose>),
+    /// A close landed or was undone.
+    ClosingOver(OperationId),
+    /// What a block says about itself.
+    Status(BlockKey, Option<Status>),
+    /// A block asks something, or changed a question.
+    Ask(BlockKey, Box<Ask>),
+    /// A question no longer waits.
+    AskOver(BlockKey, String),
+    /// Who sizes a block, or its size.
+    Size(BlockKey, Option<SizeOwner>),
+    /// Who alone may type into a block.
+    Lease(BlockKey, Option<InputLease>),
+    /// A block went down or came back.
+    Down(BlockKey, Option<Down>),
+    /// A change this build does not know. Only a new read can tell what it
+    /// did.
+    Unknown,
+}
