@@ -3945,6 +3945,7 @@ dependencies = [
 name = "phux-frozen"
 version = "0.187.0"
 dependencies = [
+ "rusqlite",
  "serde",
  "serde_json",
  "toml",
