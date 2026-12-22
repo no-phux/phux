@@ -156,6 +156,36 @@ fn what_all_its_blocks_save_has_a_limit() {
     });
 }
 
+/// An author plans with the number in the guide, and with what it says about
+/// using an id again.
+#[test]
+fn the_guide_is_right_about_ids() {
+    let root = std::env::var_os("CARGO_MANIFEST_DIR").unwrap();
+    let page = std::path::Path::new(&root).join("../../docs/creators.md");
+    let page = std::fs::read_to_string(page).unwrap();
+    assert_eq!(MAX_IDS, 16_384);
+    assert!(page.contains("**16,384**"));
+    run(async {
+        let server = Server::with_ids("evil.app", MAX_IDS - 1);
+        let mut puppet = Puppet::new(&server, "evil.app").await;
+        let ended = json!({"outcome": {"exited": {"code": 0}}});
+        let mut last = Value::Null;
+        for _ in 0..3 {
+            let at = puppet.announce("worker-3", &json!({})).await;
+            assert_ne!(at["run"], last["run"]);
+            assert!(last.is_null() || at["block"] == last["block"]);
+            puppet.about(&at, "block_ended", &ended).await;
+            last = at;
+        }
+        let refused = puppet.announced("another", &json!({})).await;
+        let why = refused["failed"]["why"].as_str().unwrap();
+        assert!(
+            why.starts_with("it has used 16384 ids of its own;"),
+            "{why}"
+        );
+    });
+}
+
 /// Every id leaves a record for good, or something a person closed could come
 /// back under it.
 #[test]
