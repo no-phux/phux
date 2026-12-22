@@ -44,7 +44,7 @@ pub(super) const KINDS: [ResourceKind; 6] = [
 ];
 
 /// The whole model the 1.x records describe.
-pub(super) fn take(org: &Org) -> Rows {
+pub(crate) fn take(org: &Org) -> Rows {
     let read = Reader { org };
     let mut rows = Rows {
         host: org.authority().id,
@@ -173,7 +173,7 @@ impl Reader<'_> {
 /// The key of a tab. Always worked out from both ids, because 1.x lets the
 /// groups of two sessions share one and the model never does. So it depends on
 /// nothing else, and is the same after every start.
-pub(super) fn tab_key(session: SessionKey, group: [u8; 16]) -> TabKey {
+pub(crate) fn tab_key(session: SessionKey, group: [u8; 16]) -> TabKey {
     TabKey::from_bytes(derived("tab", &[session.as_bytes(), &group]))
 }
 
@@ -195,7 +195,7 @@ pub(super) fn derived(what: &str, from: &[&[u8]]) -> [u8; 16] {
     std::array::from_fn(|at| digest[at])
 }
 
-pub(super) const fn block_key(key: ResourceKey) -> BlockKey {
+pub(crate) const fn block_key(key: ResourceKey) -> BlockKey {
     BlockKey::from_bytes(*key.as_bytes())
 }
 

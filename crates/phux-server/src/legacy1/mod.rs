@@ -27,7 +27,9 @@ use phux_core::block::{self, Broken, Model, Record};
 use phux_core::{Delta, Op, Org, Stamp, Transition};
 
 pub(crate) use describe::word;
-use take::{block_key, take};
+#[cfg(feature = "line2")]
+pub(crate) use take::tab_key;
+pub(crate) use take::{block_key, take};
 
 /// How often one kind of request may differ before the model is given up.
 /// Reading again would only hide that it always does.
