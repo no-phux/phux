@@ -5,7 +5,7 @@
 //! differently shaped `--json` documents, so these stay here.
 
 use phux_client::agent::document::objects;
-use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -108,20 +108,6 @@ pub(crate) struct WatchRequest {
     pub socket: Option<String>,
 }
 
-/// `phux_wait`: how the poll ended.
-#[derive(Debug, Serialize, JsonSchema)]
-pub(crate) struct WaitDocument {
-    /// `met` or `timed_out`.
-    #[schemars(schema_with = "wait_outcome")]
-    pub outcome: &'static str,
-    /// How many screen reads it took.
-    pub polls: u32,
-}
-
-fn wait_outcome(_: &mut SchemaGenerator) -> Schema {
-    json_schema!({ "type": "string", "enum": ["met", "timed_out"] })
-}
-
 /// `phux_watch`: a bounded batch of watch items, in push order.
 #[derive(Debug, Serialize, JsonSchema)]
 pub(crate) struct WatchDocument {
@@ -162,10 +148,12 @@ mod tests {
             untrusted: false
         });
         validate_output("phux_paste", &result_document(pasted));
-        let waited = json!(WaitDocument {
-            outcome: "timed_out",
-            polls: 3
-        });
+        let waited = phux_client::wait::WaitResult {
+            outcome: phux_client::wait::WaitOutcome::TimedOut,
+            screen: phux_client::snapshot::ScreenState::default(),
+            polls: 3,
+        };
+        let waited = json!(phux_client::wait::WaitDocument::from(&waited));
         validate_output("phux_wait", &result_document(waited));
         let event = json!({ "event": "bell", "terminal": "@7" });
         let watched = json!(WatchDocument {

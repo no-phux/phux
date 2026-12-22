@@ -23,7 +23,7 @@ use phux_client::selector::{self, Selector};
 use phux_client::send_keys::{PastedDocument, QuietSend, SendFailure, SentDocument};
 use phux_client::snapshot::{PROJECTED_DOCUMENT_MAX_BYTES, ScreenState};
 use phux_client::state::{self, StateView};
-use phux_client::wait::{Condition, DEFAULT_IDLE_DWELL, DEFAULT_POLL_INTERVAL, WaitOutcome};
+use phux_client::wait::{Condition, DEFAULT_IDLE_DWELL, DEFAULT_POLL_INTERVAL};
 use phux_client::watch::WatchItem;
 use phux_protocol::ids::ResourceId;
 use phux_protocol::input::paste::PasteTrust;

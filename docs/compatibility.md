@@ -158,7 +158,7 @@ Successful [foreground calls](./agents.md#mcp) return one object. V is
 | `phux_ls` | 4 | `hosts`, `hosts_complete`, `resources`, `sessions`, `terminals`, `unreachable` |
 | `phux_snapshot` | 3 | Numeric `pane`, `cols`, `rows`, `cursor`, `lines`, `scrollback`, `cells?`, `rendered?`, `rendered_error?`, `soft_wrap?`, `title?`, `truncated?`, `truncated_reason?` |
 | `phux_watch` | 3 | `events[]` in push order, `count` |
-| `phux_wait` | — | `outcome` (`met`/`timed_out`), `polls` |
+| `phux_wait` | 3 | `outcome` (`met`/`timed_out`), `polls`, and the last screen's `phux_snapshot` fields |
 | `phux_send_keys`, `phux_paste` | 1 | `sent`, `pane`, `terminal_id`, `terminal_ids`, `events`, `resource_id?`; paste adds `untrusted` |
 | `phux_upload` | 1 | `receipt` |
 | `phux_run` | 1 | `command`, `duration_ms`, `exit_code`, `output`, `truncated` |

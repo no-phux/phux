@@ -209,7 +209,8 @@ async fn probe_output_marks(
 fn report_result(result: &phux_client::wait::WaitResult, missed: &str, json: bool) -> ExitCode {
     use phux_client::wait::WaitOutcome;
 
-    if json && let Ok(s) = serde_json::to_string_pretty(&result.screen) {
+    let document = phux_client::wait::WaitDocument::from(result);
+    if json && let Ok(s) = serde_json::to_string_pretty(&document) {
         outln!("{s}");
     }
     match result.outcome {

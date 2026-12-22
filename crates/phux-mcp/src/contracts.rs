@@ -201,7 +201,10 @@ fn core_schemas(schemas: &mut Map<String, Value>, resource_id: &Value) {
         ("phux_snapshot", typed::<snapshot::ScreenState>()),
         ("phux_upload", typed::<upload::UploadDocument<'static>>()),
         ("phux_run", typed::<run::RunDocument<'static>>()),
-        ("phux_wait", typed::<core::WaitDocument>()),
+        (
+            "phux_wait",
+            typed::<phux_client::wait::WaitDocument<'static>>(),
+        ),
         (
             "phux_kill",
             typed::<phux_client::kill::KillDocument<'static, bool>>(),
