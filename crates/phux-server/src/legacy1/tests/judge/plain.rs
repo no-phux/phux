@@ -151,8 +151,7 @@ pub(super) enum Place {
 pub(super) struct Run {
     pub(super) number: u64,
     pub(super) state: State,
-    /// How it ended: more than one when the documents allow several.
-    pub(super) ended: Vec<Ending>,
+    pub(super) ended: Option<Ending>,
     /// When it ended, in milliseconds.
     pub(super) at: Option<u64>,
     /// Process id, group, start and boot.

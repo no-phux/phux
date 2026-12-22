@@ -220,11 +220,7 @@ fn pane(was: &Pane, is: &Pane, out: &mut Report) {
 fn run(was: &Run, is: &Run, out: &mut Report) {
     out.unless(was.number == is.number, Kind::RunNumber);
     out.unless(was.state == is.state, Kind::RunState);
-    let ended = is
-        .ended
-        .first()
-        .map_or(was.ended.is_empty(), |ending| was.ended.contains(ending));
-    out.unless(ended, Kind::RunOutcome);
+    out.unless(was.ended == is.ended, Kind::RunOutcome);
     out.unless(was.at.is_some() == is.at.is_some(), Kind::RunEndTime);
     out.unless(was.process == is.process, Kind::RunProcess);
 }

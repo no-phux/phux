@@ -183,7 +183,7 @@ fn run(row: &phux_core::block::Run) -> Run {
             RunState::Ended => State::Ended,
             RunState::Failed => State::NeverStarted,
         },
-        ended: ended.into_iter().collect(),
+        ended,
         at: row.ended.map(phux_core::Stamp::as_millis),
         process,
     }
