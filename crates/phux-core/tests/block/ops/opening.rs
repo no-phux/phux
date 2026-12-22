@@ -1,17 +1,15 @@
 //! Opening blocks, alone and by the tab.
 
 use phux_core::block::{
-    ActsFor, Axis, BlockRef, CloseTarget, Evidence, Home, LayoutNode, NewBlock, NewTab, Op, Party,
-    PlaceAt, Record, Refusal, Share, Side,
+    ActsFor, Axis, BlockRef, Claim, CloseTarget, Evidence, Home, LayoutNode, NewBlock, NewTab, Op,
+    Party, PlaceAt, Record, Refusal, Role, Share, Side,
 };
 use phux_core::{Attrs, SessionLifetime, Verb};
 
 use super::host::{
     Host, LOCAL, beside, close, detached, from_block, new_block, new_tab, open, owner, stack_of,
 };
-use crate::support::{
-    FAR, HOST, INTAKE, block_key, block_mut, leaf, load, party, row, rows, tab_key,
-};
+use crate::support::{FAR, HOST, INTAKE, block_key, block_mut, leaf, load, row, rows, tab_key};
 
 #[test]
 fn a_tab_opens_whole_or_not_at_all() {
@@ -123,9 +121,9 @@ fn a_block_records_who_opened_it_and_for_whom() {
 
     // It may name itself or what it started, and nobody else. What is
     // stored is what phux knows, not what was claimed.
-    let claim = |who: Party| {
-        let who = party(who, Evidence::Relayed { by: FAR });
-        let acts_for = Some(ActsFor::One(who.into()));
+    let claim = |party: Party| {
+        let label = Some("someone else".to_owned());
+        let acts_for = Some(Role::One(Claim { party, label }));
         open(
             NewBlock {
                 acts_for,
@@ -180,6 +178,7 @@ fn opening_needs_permission_where_it_opens() {
     let refused = |on| Refusal::Unauthorized {
         verb: Verb::Create,
         on,
+        bound_to: None,
     };
     assert_eq!(
         host.refused(open(new_block(LOCAL), new_tab(session))),

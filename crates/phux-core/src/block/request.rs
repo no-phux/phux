@@ -5,9 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use super::facts::Facts;
 use super::ids::{BlockRef, HostKey};
-use super::layout::{LayoutNode, Share, Side};
+use super::layout::{LayoutNode, Share, Side, Stack};
 use super::names::{ExternalId, FlavorRef};
-use super::party::{ActsFor, Attribution, Reach};
+use super::party::{Attribution, Reach, Role};
 use super::record::{OnEnd, Why};
 use super::run::{CloseTarget, Outcome};
 use crate::activation::{ProcIdentity, SessionLifetime};
@@ -90,11 +90,12 @@ pub struct NewBlock {
     /// The block it can be seen running in.
     pub runs_in: Option<BlockRef>,
     /// Whose work it does. Absent: whoever the caller acts for, else the
-    /// caller.
-    pub acts_for: Option<ActsFor>,
+    /// caller, or unknown where that would have the block work for itself.
+    pub acts_for: Option<Role>,
     /// Who may see that it exists.
     pub reach: Reach,
-    /// The creator's own id for it.
+    /// The creator's own id for it. A creator's announcement needs one: it is
+    /// what makes announcing the same thing twice harmless.
     pub external: Option<ExternalId>,
     /// Only show it here; nothing is started ([`super::Block::borrowed`]).
     /// Needs a key and another host.
@@ -157,6 +158,17 @@ pub struct NewStack {
     pub front: u16,
 }
 
+/// A tab in a whole layout ([`Op::SessionArrange`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArrangedTab {
+    /// Its key, chosen by the client that made it.
+    pub key: TabKey,
+    /// Its name.
+    pub name: Option<String>,
+    /// Its blocks, all of this session.
+    pub layout: LayoutNode<Stack>,
+}
+
 /// One request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -210,6 +222,20 @@ pub enum Op {
         session: SessionKey,
         /// The revision the caller saw.
         expected: Revision,
+    },
+    /// Replace every tab of a session. Only for a client older than 2.0
+    /// ([`super::Given::line1`]), which sends no smaller request and chooses
+    /// the tab keys itself.
+    ///
+    /// A block left out stays in the session, in no tab. A tab that keeps its
+    /// key keeps its lock, and one left out must not be locked.
+    SessionArrange {
+        /// The session.
+        session: SessionKey,
+        /// Its tabs in order, with their revisions, as the caller saw them.
+        seen: Vec<(TabKey, Revision)>,
+        /// Its new tabs, in order.
+        tabs: Vec<ArrangedTab>,
     },
     /// Open several blocks and their layout, all or nothing.
     TabOpen {
@@ -307,13 +333,13 @@ pub enum Op {
         reach: Reach,
     },
     /// Change whose work a block does. Only from the creator that announced
-    /// it, which may move its own block between [`ActsFor::One`] and
-    /// [`ActsFor::Shared`].
+    /// it, which may move its own block between [`Role::One`] and
+    /// [`Role::Shared`].
     SetActsFor {
         /// The block.
         block: BlockKey,
         /// Whose work it does now.
-        acts_for: ActsFor,
+        acts_for: Role,
     },
     /// Tie a block to others anew, as when a conversation resumes in another
     /// terminal. Both links are replaced; one left out is removed. Only from
@@ -338,7 +364,8 @@ pub enum Op {
         undo_for_ms: u32,
         /// Refuse unless nothing is running in it.
         only_if_empty: bool,
-        /// Stop what does not stop when asked.
+        /// Kill at once when it lands, instead of asking first and killing
+        /// after a grace period.
         force: bool,
     },
     /// Undo a close that has not landed.
@@ -358,6 +385,9 @@ pub enum Op {
         host: HostKey,
         /// The block closed there.
         block: BlockKey,
+        /// The close it confirmed ([`super::Owed::close`]). An answer to an
+        /// earlier one settles nothing.
+        close: OperationId,
     },
     /// Replace what a block's creator declared, after it was installed or
     /// updated. Only from the server.
@@ -377,7 +407,8 @@ pub enum Op {
         block: BlockKey,
         /// The run.
         run: RunId,
-        /// Stop it even if it does not stop when asked.
+        /// Kill it at once, instead of asking first and killing after a grace
+        /// period.
         force: bool,
     },
     /// Start a block again.
@@ -399,7 +430,8 @@ pub enum Op {
     /// A run started. Only from the server or the owning creator.
     ///
     /// The creator may also start the next run by itself, on a block that was
-    /// kept after the last one ended.
+    /// kept after the last one ended. Sent again for a run that is going, it
+    /// may add the process.
     RunStarted {
         /// The block.
         block: BlockKey,
@@ -410,8 +442,9 @@ pub enum Op {
         /// Its process, when there is one.
         proc: Option<ProcIdentity>,
     },
-    /// A creator that registered again still has a run: one that was
-    /// running, stopping or lost. A stopping one is still stopping. Only from
+    /// A creator that registered again still has a run, whatever phux last
+    /// heard of it. A stopping one is still stopping, and one whose block is
+    /// gone is told again to stop. Only from
     /// the server or the owning creator.
     RunResumed {
         /// The block.
@@ -424,7 +457,8 @@ pub enum Op {
         proc: Option<ProcIdentity>,
     },
     /// A run ended, or never started ([`Outcome::ends_in`] says which). Only
-    /// from the server or the owning creator.
+    /// from the server or the owning creator. For a run whose block is gone
+    /// this settles its [`super::PendingStop`].
     RunEnded {
         /// The block.
         block: BlockKey,
@@ -439,5 +473,27 @@ pub enum Op {
         block: BlockKey,
         /// The run.
         run: RunId,
+    },
+    /// What a run needs to go on another time. The bytes go beside the
+    /// request to the store. Only from the server or the owning creator.
+    ///
+    /// They are dropped in the commit that says a process exited: whoever
+    /// ended it was done with it. After a signal or an end nobody saw they
+    /// stay, to recover from.
+    RunSaved {
+        /// The block.
+        block: BlockKey,
+        /// The run.
+        run: RunId,
+        /// SHA-256 of the bytes; absent when there is nothing any more.
+        digest: Option<[u8; 32]>,
+    },
+    /// A creator takes back what it announced: archived, or no longer shared.
+    /// The block goes, running or not, and is not marked as closed, so it may
+    /// come back. Its name goes from every receipt too. Only from the server
+    /// or the owning creator, also for a block that is already gone.
+    Withdraw {
+        /// The block.
+        block: BlockKey,
     },
 }

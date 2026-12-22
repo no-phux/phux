@@ -218,3 +218,168 @@ fn only_organizing_can_be_undone() {
         assert_eq!(host.refused(Op::Undo { original }), Refusal::NothingToUndo);
     }
 }
+
+#[test]
+fn undo_is_not_stopped_by_what_it_does_not_touch() {
+    let mut host = Host::new();
+    let session = host.work();
+    let first = host.block(new_tab(session));
+    let a = host.block(new_tab(session));
+    let last = host.block(new_tab(session));
+    let (tab, tab_first, tab_last) = (host.tab(a), host.tab(first), host.tab(last));
+    // The tab a was alone in goes. Someone opens one, another closes one.
+    let moved = send(
+        &mut host,
+        Op::Place {
+            block: a,
+            at: beside(last, Side::Left),
+        },
+    );
+    let new = host.block(PlaceAt::NewTab {
+        session,
+        index: Some(1),
+        name: None,
+    });
+    host.ok(close(CloseTarget::Block(first), 0));
+    let redo = send(&mut host, Op::Undo { original: moved });
+    assert_eq!(host.tab(a), tab);
+    let order = &host.model.session(session).unwrap().tabs;
+    assert_eq!(
+        *order,
+        [host.tab(new), tab, tab_last],
+        "back beside its neighbors"
+    );
+    assert!(!order.contains(&tab_first));
+    host.ok(Op::Undo { original: redo });
+
+    // A name comes back after a divider moved.
+    let tab = host.tab(last);
+    let named = send(
+        &mut host,
+        Op::TabRename {
+            tab,
+            name: Some("x".to_owned()),
+        },
+    );
+    host.ok(Op::SetDivider {
+        between: (a, last),
+        share: Share::new(10).unwrap(),
+    });
+    host.ok(Op::Undo { original: named });
+    assert_eq!(host.model.tab(tab).unwrap().name, None);
+
+    // But not where the order itself was changed.
+    let x = send(
+        &mut host,
+        Op::TabMove {
+            tab,
+            to: session,
+            index: 0,
+        },
+    );
+    host.ok(Op::TabMove {
+        tab,
+        to: session,
+        index: 9,
+    });
+    let changed = Refusal::ChangedSince(Record::Session(session));
+    assert_eq!(host.refused(Op::Undo { original: x }), changed);
+}
+
+#[test]
+fn undo_puts_no_block_into_a_closing_or_missing_session() {
+    let mut host = Host::new();
+    let session = host.work();
+    let other = host.session("other", SessionLifetime::Persistent, Vec::new());
+    let a = host.block(detached(session));
+    let original = send(
+        &mut host,
+        Op::Place {
+            block: a,
+            at: detached(other),
+        },
+    );
+    host.forbidden = vec![(phux_core::Verb::Organize, Record::Session(session))];
+    assert!(matches!(
+        host.refused(Op::Undo { original }),
+        Refusal::Unauthorized { .. }
+    ));
+    host.forbidden.clear();
+    let pending = send(&mut host, close(CloseTarget::Session(session), 5000));
+    assert_eq!(
+        host.refused(Op::Undo { original }),
+        Refusal::Closing(pending)
+    );
+    host.expire(pending);
+    let gone = Refusal::ChangedSince(Record::Session(session));
+    assert_eq!(host.refused(Op::Undo { original }), gone);
+}
+
+#[test]
+fn an_undo_that_no_longer_fits_says_what_changed() {
+    let mut host = Host::new();
+    let session = host.work();
+    let other = host.session("other", SessionLifetime::Persistent, Vec::new());
+    // Something was bound to it where it is now.
+    let a = host.block(new_tab(session));
+    let original = send(
+        &mut host,
+        Op::Place {
+            block: a,
+            at: new_tab(other),
+        },
+    );
+    let child = NewBlock {
+        bound_to: Some(a),
+        ..new_block(LOCAL)
+    };
+    let child = host.open(child, detached(other));
+    let refused = host.refused(Op::Undo { original });
+    assert_eq!(refused, Refusal::ChangedSince(Record::Block(child)));
+    // Its creator says there is nothing to show any more.
+    let b = host.block(new_tab(session));
+    let original = send(
+        &mut host,
+        Op::Place {
+            block: b,
+            at: detached(session),
+        },
+    );
+    let facts = phux_core::block::Facts {
+        placeable: false,
+        ..crate::support::FACTS
+    };
+    host.report(Op::SetFacts { block: b, facts });
+    let refused = host.refused(Op::Undo { original });
+    assert_eq!(refused, Refusal::ChangedSince(Record::Block(b)));
+    // What it was drawn in is gone.
+    let c = host.block(new_tab(session));
+    let shown = PlaceAt::Detached {
+        session,
+        why: Why::ShownWith { block: c },
+    };
+    let d = host.block(shown);
+    let original = send(
+        &mut host,
+        Op::Place {
+            block: d,
+            at: detached(session),
+        },
+    );
+    host.ok(close(CloseTarget::Block(c), 0));
+    let refused = host.refused(Op::Undo { original });
+    assert_eq!(refused, Refusal::ChangedSince(Record::Block(d)));
+    // Someone else has the name.
+    let original = send(
+        &mut host,
+        Op::SessionRename {
+            session,
+            name: "x".to_owned(),
+        },
+    );
+    host.session("work", SessionLifetime::Persistent, Vec::new());
+    assert!(matches!(
+        host.refused(Op::Undo { original }),
+        Refusal::NameTaken(_)
+    ));
+}

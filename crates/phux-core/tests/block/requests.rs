@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use phux_core::block::{
-    Block, LayoutNode, NewBlock, NewStack, NewTab, OnEnd, Op, PlaceAt, Reach, StartNow,
+    Block, LayoutNode, NewBlock, NewStack, NewTab, OnEnd, Op, PlaceAt, Reach, Role, StartNow,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -52,7 +52,7 @@ pub const fn tab_of(layout: LayoutNode<NewStack>) -> Op {
 fn new_block_json() -> Value {
     json!({
         "key": block_key(7),
-        "made_by": {"creator": "acme.board", "flavor": "wide", "from": "acme"},
+        "made_by": {"creator": "acme.board", "flavor": "wide", "from": "acme", "base": "plain"},
         "name": "notes",
         "options_digest": vec![7; 32],
         "on_end": "remove",
@@ -143,6 +143,9 @@ fn every_request_is_written_as_its_name_and_fields() {
         json!({"block_rename": {"block": block, "name": "a"}}),
         json!({"set_reach": {"block": block, "reach": "granted"}}),
         json!({"set_acts_for": {"block": block, "acts_for": "unknown"}}),
+        json!({"set_acts_for": {"block": block, "acts_for": {"one": {
+            "party": {"principal": "owner"}, "label": "Anna",
+        }}}}),
         json!({"rebind": {
             "block": block, "bound_to": null, "runs_in": {"host": HOST, "block": block_key(2)},
         }}),
@@ -151,7 +154,7 @@ fn every_request_is_written_as_its_name_and_fields() {
         }}),
         json!({"undo_close": {"close": null}}),
         json!({"close_expired": {"close": session_key(5)}}),
-        json!({"owed_settled": {"host": FAR, "block": block}}),
+        json!({"owed_settled": {"host": FAR, "block": block, "close": session_key(5)}}),
         json!({"set_facts": {"block": block, "facts": {
             "placeable": true, "needs_binding": false, "can_be_bound_to": false,
             "can_run_again": false, "controllable": true, "ends_with": "creator",
@@ -164,19 +167,31 @@ fn every_request_is_written_as_its_name_and_fields() {
         json!({"run_resumed": {"block": block, "run": 1, "generation": 3, "proc": null}}),
         json!({"run_ended": {"block": block, "run": 1, "outcome": {"exited": {"code": 0}}}}),
         json!({"run_lost": {"block": block, "run": 1}}),
+        json!({"run_saved": {"block": block, "run": 1, "digest": digest}}),
+        json!({"withdraw": {"block": block}}),
+        json!({"session_arrange": {
+            "session": session, "seen": [[tab, 3]],
+            "tabs": [{"key": tab, "name": null, "layout": {"leaf": {
+                "blocks": [block], "front": 0,
+            }}}],
+        }}),
     ]);
 }
 
 #[test]
 fn a_request_cannot_say_what_only_the_server_knows() {
     let plain = serde_json::to_value(new_block()).unwrap();
-    for field in ["facts", "started_by"] {
+    for field in ["facts", "started_by", "chosen"] {
         assert_eq!(plain.get(field), None);
         let mut claimed = plain.clone();
         claimed[field] = json!({"placeable": false});
         let read: NewBlock = serde_json::from_value(claimed).unwrap();
         assert_eq!(read, new_block(), "{field} has no effect");
     }
+    let proof = json!({"one": {"party": "unknown", "label": null, "evidence": "issued"}});
+    let role: Role = serde_json::from_value(proof).unwrap();
+    let plain = json!({"one": {"party": "unknown", "label": null}});
+    assert_eq!(serde_json::to_value(role).unwrap(), plain);
 }
 
 #[test]

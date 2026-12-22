@@ -86,7 +86,8 @@ fn a_close_is_all_or_nothing() {
                 refused,
                 Refusal::Unauthorized {
                     verb: Verb::Terminate,
-                    on
+                    on,
+                    bound_to: Some(b)
                 }
             );
         }
@@ -406,7 +407,9 @@ fn a_borrowed_block_is_only_taken_off_screen() {
         landed.effects,
         [Effect::Tell {
             host: FAR,
-            block: mine
+            block: mine,
+            close: pending,
+            force: false,
         }]
     );
     assert!(
@@ -437,6 +440,7 @@ fn a_borrowed_block_is_only_taken_off_screen() {
     let settled = Op::OwedSettled {
         host: FAR,
         block: mine,
+        close: pending,
     };
     assert_eq!(host.refused(settled.clone()), Refusal::NotTheOwner);
     host.report(settled);
@@ -567,19 +571,17 @@ fn closing_where_it_ran_does_not_stop_it_resuming_elsewhere() {
     };
     assert_eq!(host.announce(bound, detached(session)), talk);
     assert_eq!(host.run(talk), last_run.next());
-    // The old life's end does not reach the new one.
+    // The old life's end settles its own stop and does not reach the new one.
     let late = Op::RunEnded {
         block: talk,
         run: last_run,
         outcome: Outcome::Finished { ok: true },
     };
+    host.try_as(&creator(OUTSIDE, 3), late.clone()).unwrap();
+    assert_eq!(host.run(talk), last_run.next());
+    let current = Some(last_run.next());
     let refused = host.try_as(&creator(OUTSIDE, 3), late).unwrap_err();
-    assert_eq!(
-        refused,
-        Refusal::Stale {
-            current: Some(last_run.next())
-        }
-    );
+    assert_eq!(refused, Refusal::Stale { current });
 }
 
 #[test]

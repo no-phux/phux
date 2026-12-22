@@ -76,10 +76,7 @@ fn a_retry_gets_the_first_answer_whatever_changed_since() {
     };
     assert!(host.send(&owner(), &retry).is_err());
     host.facts.placeable = true;
-    host.creators.insert(
-        LOCAL.parse().unwrap(),
-        phux_core::block::CreatorGeneration(9),
-    );
+    host.register(LOCAL, 9);
     assert!(!host.send(&owner(), &retry).unwrap().replayed);
 }
 
@@ -104,6 +101,12 @@ fn receipts_are_forgotten_oldest_first() {
     assert!(host.model.receipt(ids[4]).is_some());
     let rows: Rows = host.model.clone().into_rows();
     assert_eq!(rows.receipts.len(), 1);
+    // Old ones count towards the ones to drop.
+    let mut host = Host::new();
+    for n in 0..5 {
+        host.session(&format!("s{n}"), SessionLifetime::Persistent, Vec::new());
+    }
+    assert_eq!(host.model.prune_receipts(Stamp(host.now - 2), 3).len(), 2);
 }
 
 #[test]

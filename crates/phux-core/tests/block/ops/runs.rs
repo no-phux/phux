@@ -38,8 +38,7 @@ fn a_standalone_agent_is_not_lost_after_a_restart() {
     assert_eq!(state(&host, agent), RunState::Running);
 
     // Its creator comes back under a new registration and takes the run.
-    host.creators
-        .insert(OUTSIDE.parse().unwrap(), CreatorGeneration(4));
+    host.register(OUTSIDE, 4);
     let resumed = |generation| Op::RunResumed {
         block: agent,
         run,
@@ -298,7 +297,7 @@ fn announcing_again_updates_only_what_the_creator_may() {
     let before = host.model.block(talk).unwrap().clone();
     let renamed = NewBlock {
         name: Some("release".to_owned()),
-        acts_for: Some(phux_core::block::ActsFor::Shared),
+        acts_for: Some(phux_core::block::Role::Shared),
         ..announced("talk")
     };
     assert_eq!(host.announce(renamed, detached(INTAKE)), talk);
@@ -372,7 +371,10 @@ fn a_conversation_moves_to_the_block_it_resumed_in() {
     let back = host.block(new_tab(session));
     assert_eq!(
         host.try_as(&outside, rebind(back)).unwrap_err(),
-        Refusal::Bound(talk)
+        Refusal::Bound {
+            block: talk,
+            to: back
+        }
     );
     let near = host.block(new_tab(elsewhere));
     host.try_as(&outside, rebind(near)).unwrap();

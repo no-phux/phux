@@ -5,7 +5,7 @@ use super::work::Work;
 use crate::actor::Verb;
 use crate::block::layout::LayoutNode;
 use crate::block::model::shown_with;
-use crate::block::record::{Detached, Home};
+use crate::block::record::{Detached, Home, Why};
 use crate::block::request::PlaceAt;
 use crate::block::rule::Record;
 use crate::block::run::CloseTarget;
@@ -131,7 +131,14 @@ impl Work<'_> {
         if let Some(tab) = self.model.tab_of(old).map(|tab| tab.key) {
             self.tab_mut(tab)?.layout.replace(old, key)?;
         } else {
-            let detached = self.block(old)?.detached.clone();
+            let old = self.block(old)?;
+            // It can't be drawn in itself.
+            let detached = if shown_with(old) == Some(key) {
+                let (why, since) = (Why::NotPlaced.into(), self.now);
+                Some(Detached { why, since }.into())
+            } else {
+                old.detached.clone()
+            };
             self.block_mut(key)?.detached = detached;
         }
         self.drop_block(old, Gone::Replaced)
@@ -184,15 +191,21 @@ impl Work<'_> {
                     continue;
                 }
                 if other.detached.is_none() {
-                    return Err(Refusal::Bound(other.key));
+                    return Err(Refusal::Bound {
+                        block: other.key,
+                        to: key,
+                    });
                 }
                 all.push(other.key);
             }
         }
         for key in &all {
             let parent = self.block(*key)?.bound_to;
-            if parent.is_some_and(|parent| !all.contains(&parent)) {
-                return Err(Refusal::Bound(*key));
+            if let Some(parent) = parent.filter(|parent| !all.contains(parent)) {
+                return Err(Refusal::Bound {
+                    block: *key,
+                    to: parent,
+                });
             }
         }
         Ok(all)
