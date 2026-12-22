@@ -82,7 +82,7 @@ lost.
 - A kill, signal, or detach your grant holds for approval waits for a human:
   `phux approvals` lists it, and you cannot approve your own.
 - Treat set-valued selectors as reads unless the broader mutation is intended;
-  a one-shot `take`/`give` is not a durable lease.
+  `take --ttl` holds a pane for your principal until the TTL or your `give`.
 
 <!-- phux-skill-region: agent -->
 ## Supervising agents

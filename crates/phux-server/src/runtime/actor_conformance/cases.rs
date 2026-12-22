@@ -287,3 +287,45 @@ async fn a_minted_credentials_socket_admits_connections_as_it_until_withdrawn() 
     })
     .await;
 }
+
+/// A pane's TTL lease is its principal's: once the taker's connection
+/// closes, another principal's give is refused rather than reported done,
+/// and the same credential's next connection gives it back.
+#[tokio::test(flavor = "current_thread")]
+async fn a_ttl_lease_stays_its_principals_after_the_taker_closes() {
+    local(async {
+        let fx = Fixture::new();
+        let taker = fx.automation().await;
+        let take = Command::AcquireInput {
+            terminal_id: fx.alpha.clone(),
+            mode: InputMode::Seize,
+            ttl_ms: 60_000,
+        };
+        taker.command_ok(1, take).await;
+        let client = taker.client;
+        taker.finish().await;
+        // What the accept loop does as the transport closes.
+        crate::runtime::connections::detach_and_release_consumer_state(&fx.state, client);
+        fx.state.with_mut(|s| s.forget_connection(client));
+        assert_eq!(fx.lease_holder(), Some(client), "it outlived the command");
+
+        let give = || Command::ReleaseInput {
+            terminal_id: fx.alpha.clone(),
+        };
+        let owner = fx.human().await;
+        let refused = owner.command(1, give()).await;
+        assert_eq!(
+            error_code(&refused),
+            Some(ErrorCode::InputLeaseHeld),
+            "{refused:?}"
+        );
+        assert_eq!(fx.lease_holder(), Some(client));
+        let again = fx.automation().await;
+        again.command_ok(1, give()).await;
+        assert_eq!(fx.lease_holder(), None);
+        for connection in [owner, again] {
+            connection.finish().await;
+        }
+    })
+    .await;
+}

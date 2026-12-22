@@ -79,8 +79,9 @@ impl LeaseOutcome {
 /// lease (`phux take`): preempts any current holder.
 ///
 /// `ttl_ms` is ADR-0033's lease TTL — `0` means "held until released or the
-/// connection drops"; any other value also arms the server-side expiry
-/// timer (`phux take --ttl SECS`).
+/// connection drops"; any other value arms the server-side expiry timer and,
+/// with `features_ext2.PRINCIPAL_LEASE`, makes the lease the caller's
+/// principal's, outliving this connection (`phux take --ttl SECS`).
 #[must_use]
 pub const fn take_command(terminal_id: ResourceId, ttl_ms: u32) -> Command {
     Command::AcquireInput {
@@ -91,7 +92,8 @@ pub const fn take_command(terminal_id: ResourceId, ttl_ms: u32) -> Command {
 }
 
 /// The `RELEASE_INPUT` command that returns `terminal_id` to open input
-/// (`phux give`): idempotent.
+/// (`phux give`): idempotent on an open pane, refused while someone else
+/// holds it.
 #[must_use]
 pub const fn give_command(terminal_id: ResourceId) -> Command {
     Command::ReleaseInput { terminal_id }

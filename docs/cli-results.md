@@ -30,7 +30,7 @@ print a receipt.
 | `run` | `command`, `exit_code`, `output`, `duration_ms`, `truncated`. Output combines both streams; truncation means the start marker fell outside the capture. A completed command returns its code (255 outside 0–255). A phux timeout exits 125 with `timed_out` on stderr. Check `error.recovery.next_action` before retrying. |
 | `send-keys`, `paste` | `sent: true`, `pane` and `terminal_id` (first), `terminal_ids[]`, `events` per pane; paste adds `untrusted`. Satellite IDs are null. With `--when-quiet`, `server_too_old` exits 2 and `timed_out` exits 124. Earlier tagged panes may already have the input; reconcile before retrying. |
 | `resize` | `terminal_id` (null for a satellite), `requested` and `applied` (each `cols`, `rows`), `held`. A size mismatch prints `held: false` and exits 1. |
-| `take`, `give` | `terminal_id` (null for a satellite), `held`, `ttl_secs` (null on release or without a positive TTL) |
+| `take`, `give` | `terminal_id` (null for a satellite), `held`, `ttl_secs` (null on release) |
 | `signal` | `target`, `signal`, `delivered` and `signaled` (both true) |
 | `kill` | `target`, `killed` (nullable count), `members?`, `accepted: true`, `end_observed: false`. Acceptance does not prove exit. |
 | `rename` | `session` (new name), `renamed_from`, `renamed` (`from`, `to`) |
