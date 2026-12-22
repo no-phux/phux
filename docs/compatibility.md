@@ -148,6 +148,10 @@ shape with `PHUX_BLESS_FROZEN=<format>` and give every new field a value by
 hand; the check fails if a released fixture loses a value, the newest differs
 from this build, or a field is left empty.
 
+The organization store and the upgrade blob are written from their own types
+(`org_store/v1/` and `upgrade/blob/v1.rs` in `phux-server`), so other crates may
+rename theirs. A sweeping rename must leave those files alone.
+
 ## MCP pane results
 
 Successful [foreground calls](./agents.md#mcp) return one object. V is
