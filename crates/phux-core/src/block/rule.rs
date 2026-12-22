@@ -46,6 +46,9 @@ pub enum Record {
         /// The block.
         block: BlockKey,
     },
+    /// The first answer to a request.
+    #[error("receipt {0}")]
+    Receipt(OperationId),
     /// A creator's own id.
     #[error("{creator} id {id}")]
     External {

@@ -13,6 +13,7 @@ mod edits;
 mod geometry;
 mod model;
 mod names;
+mod ops;
 mod records;
 mod requests;
 mod rules;

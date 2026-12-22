@@ -28,6 +28,12 @@
 //! its minimum reader.
 //!
 //! Rows are written and read by [`write_row`] and [`read_row`].
+//!
+//! # Changing it
+//!
+//! [`apply`] turns one [`Command`] into everything it changes, or a
+//! [`Refusal`] and nothing. The server commits [`Applied::transition`] to its
+//! store, mirrors it with [`Model::commit`], then runs the effects.
 
 mod check;
 mod facts;
@@ -37,6 +43,7 @@ mod layout;
 mod model;
 mod names;
 mod open;
+mod ops;
 mod party;
 mod record;
 mod request;
@@ -55,6 +62,10 @@ pub use layout::{
 pub use model::{External, Model, NoPosition, Rows};
 pub use names::{CreatorName, ExternalId, FlavorName, FlavorRef, NameError, PluginId};
 pub use open::{Extra, Kept, Opaque, Open};
+pub use ops::{
+    Applied, Caller, Closing, Command, Delta, Effect, Event, Fate, Given, Gone, Opened, Receipt,
+    Refusal, Registered, Reply, Transition, Undo, apply,
+};
 pub use party::{ActsFor, Attribution, Evidence, OutsideKind, Party, Reach};
 pub use record::{
     Block, Detached, Home, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, OnEnd, Payload, Place, Why,

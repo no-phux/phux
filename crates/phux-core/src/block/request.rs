@@ -51,9 +51,10 @@ pub enum PlaceAt {
         /// The new divider, as in [`Self::Beside`].
         share: Option<Share>,
     },
-    /// In the exact spot of a block that could not be matched
-    /// ([`super::Home::Unmatched`]), whose record goes. Refused for any other
-    /// block: nothing else gives up its spot to a new one.
+    /// Exactly where a block that could not be matched is
+    /// ([`super::Home::Unmatched`]), whose record goes: the same spot, or the
+    /// same reason for having none. Refused for any other block: nothing else
+    /// gives up its place to a new one.
     InsteadOf {
         /// That block.
         block: BlockKey,
@@ -246,7 +247,13 @@ pub enum Op {
         /// Where in its order.
         index: u16,
     },
-    /// Make a block.
+    /// Make a block, or find the one its creator's own id already names here.
+    ///
+    /// Announcing one that is here ([`StartNow::AlreadyRunning`]) updates its
+    /// name, whom it acts for, its reach and its run, and never its place.
+    /// One that left may come back under the same key. If a person closed it,
+    /// an announcement is refused and any other request to open it brings it
+    /// back.
     Open {
         /// The block.
         block: Box<NewBlock>,
@@ -255,7 +262,11 @@ pub enum Op {
         /// The host it runs on; this one if left out.
         on: Option<HostKey>,
     },
-    /// Put a block somewhere else.
+    /// Put a block somewhere else. If it is closing, that close is undone.
+    ///
+    /// To another session it takes what is bound to it and what is drawn in
+    /// its spot. Refused, naming the block, when that would part it from one
+    /// with a spot of its own, or from the block it is bound to.
     Place {
         /// The block.
         block: BlockKey,
@@ -305,7 +316,12 @@ pub enum Op {
         acts_for: ActsFor,
     },
     /// Tie a block to others anew, as when a conversation resumes in another
-    /// terminal. Both links are replaced; one left out is removed.
+    /// terminal. Both links are replaced; one left out is removed. Only from
+    /// the server or the owning creator.
+    ///
+    /// It takes its new parent's session, with what is bound to it, and is
+    /// refused if it would have to leave a tab for that. Shown with a block it
+    /// was tied to, it is shown with the new one instead.
     Rebind {
         /// The block.
         block: BlockKey,
@@ -345,6 +361,10 @@ pub enum Op {
     },
     /// Replace what a block's creator declared, after it was installed or
     /// updated. Only from the server.
+    ///
+    /// Refused when they contradict how the block is now: in a tab but not
+    /// placeable, bound to by others but taking none, or unbound but needing
+    /// to be. The old facts then stand until it fits.
     SetFacts {
         /// The block.
         block: BlockKey,
@@ -369,12 +389,17 @@ pub enum Op {
         /// SHA-256 of new options; absent keeps the stored ones.
         options_digest: Option<[u8; 32]>,
     },
-    /// Undo an earlier request.
+    /// Undo an earlier request that only organized things, exactly: a tab
+    /// comes back as it was. Refused once anything it touched has changed.
+    /// Undoing the undo does it again.
     Undo {
         /// That request.
         original: OperationId,
     },
     /// A run started. Only from the server or the owning creator.
+    ///
+    /// The creator may also start the next run by itself, on a block that was
+    /// kept after the last one ended.
     RunStarted {
         /// The block.
         block: BlockKey,
@@ -386,7 +411,8 @@ pub enum Op {
         proc: Option<ProcIdentity>,
     },
     /// A creator that registered again still has a run: one that was
-    /// running, stopping or lost. Only from the server or the owning creator.
+    /// running, stopping or lost. A stopping one is still stopping. Only from
+    /// the server or the owning creator.
     RunResumed {
         /// The block.
         block: BlockKey,
