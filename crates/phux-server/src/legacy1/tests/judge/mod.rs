@@ -17,6 +17,8 @@ mod cases;
 mod compare;
 mod damage;
 mod histories;
+mod limits;
+mod memory;
 mod new;
 mod old;
 mod plain;
@@ -78,6 +80,12 @@ pub(super) enum Kind {
     GuessedHome,
     /// A close, a stop or a debt is waiting, which 1.x never stores.
     Waiting,
+    /// A record names a pane or a session that 1.x removed.
+    NamesGone,
+    /// The model kept an answer of its own: 1.x answers retries.
+    OwnAnswer,
+    /// What 1.x answered is not in the model.
+    AnswerMissing,
 }
 
 /// How often each kind of difference was found.
