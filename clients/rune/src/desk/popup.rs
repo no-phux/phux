@@ -47,6 +47,12 @@ impl Popup {
         self.request
     }
 
+    /// The session its command runs in.
+    #[cfg(test)]
+    pub(super) const fn session(&self) -> Option<u32> {
+        self.session
+    }
+
     /// The command line of the box on screen.
     pub fn command(&self) -> Option<&str> {
         self.command.as_deref()
@@ -193,11 +199,7 @@ impl Desk {
         };
         self.connection.popup.command = Some(line.to_owned());
         self.connection.popup.cwd = self.focused_cwd();
-        self.connection.popup.session = self
-            .connection
-            .client
-            .as_ref()
-            .and_then(|c| c.selected_session());
+        self.connection.popup.session = self.displayed_session();
         self.connection.popup.server = self.connection.view_server.clone();
         self.connection.popup.origin_epoch = self.connection.view_epoch;
         self.connection.popup.origin = self.connection.callback_fence();

@@ -278,7 +278,11 @@ fn capture_target(
     focus: Option<&ResourceId>,
     group: Option<[u8; 16]>,
 ) -> ActionTarget {
-    capture_target_in_session(control, focus, group, control.selected_session())
+    // The pane's own session: the selected one is ahead of it during a switch.
+    let session = (focus.zip(control.topology()))
+        .and_then(|(focus, topology)| super::view_intent::resource_session(topology, focus))
+        .or_else(|| control.selected_session());
+    capture_target_in_session(control, focus, group, session)
 }
 
 fn capture_target_in_session(

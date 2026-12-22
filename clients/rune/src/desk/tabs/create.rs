@@ -20,6 +20,9 @@ impl Desk {
         if self.connection.shown.is_none() {
             return self.new_terminal_running(cwd, command);
         }
+        if self.between_sessions() {
+            return;
+        }
         let Some(request) = self.spawn_request(
             &client,
             SpawnRequest {

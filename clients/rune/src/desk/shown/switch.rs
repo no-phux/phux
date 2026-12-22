@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use phux_protocol::ids::ResourceId;
 
-use super::super::Desk;
+use super::super::{Desk, NoticeKind};
 use crate::keys::Typed;
 
 /// The most typed input a pending switch holds; past it a key is refused
@@ -86,6 +86,20 @@ impl Desk {
     pub(crate) fn switching_session(&self) -> bool {
         self.pending()
             .is_some_and(|(session, _)| Some(session) != self.displayed_session())
+    }
+
+    /// [`Self::switching_session`], saying so: the connection selects the
+    /// session being switched to already, so what opens now would be made in
+    /// that one and written into the layout of the one on screen.
+    pub(in crate::desk) fn between_sessions(&mut self) -> bool {
+        let between = self.switching_session();
+        if between {
+            self.say(
+                NoticeKind::Info,
+                "Still opening the other session. Try again once it shows.",
+            );
+        }
+        between
     }
 
     /// What the sidebar selects: the pane being switched to, else the one
