@@ -25,6 +25,8 @@ use phux_core::{
 
 mod sqlite;
 pub(crate) mod v1;
+#[cfg(feature = "line2")]
+pub mod v2;
 pub use sqlite::{SCHEMA_VERSION, SqliteOrgStore};
 
 /// Receipts older than this are pruned.
