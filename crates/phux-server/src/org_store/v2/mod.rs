@@ -28,8 +28,13 @@
 //! Otherwise it is set aside as it was ([`SetAside`]), the least that is safe
 //! takes its place, and [`Opened::unseen`] says so on every start until the
 //! person has seen it. When not even that can be done the file is refused
-//! unchanged ([`Error::Damaged`]). It is never called missing or unfinished
-//! while any part of it may hold a record.
+//! unchanged ([`Error::Damaged`]), and [`Store::restore`] puts a backup in its
+//! place. It is never called missing or unfinished while any part of it may
+//! hold a record.
+//!
+//! One loss can't be found: a write-ahead file cut short in the middle looks
+//! just as a crash leaves it, so the commits in the part that is gone are
+//! missing without a word.
 
 mod creators;
 mod error;
@@ -37,6 +42,7 @@ mod log;
 mod mend;
 mod open;
 mod read;
+mod restore;
 mod rows;
 mod schema;
 mod table;
@@ -211,6 +217,17 @@ impl Store {
     ///
     /// [`Error`]; nothing was written, and memory must not change either.
     pub fn commit(
+        &mut self,
+        transition: &Transition,
+        beside: &Beside,
+        journal_seq: u64,
+        now: Stamp,
+    ) -> Result<(), Error> {
+        self.write(transition, beside, journal_seq, now)
+            .map_err(|error| error.at(&self.path))
+    }
+
+    fn write(
         &mut self,
         transition: &Transition,
         beside: &Beside,

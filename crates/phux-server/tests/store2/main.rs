@@ -24,5 +24,6 @@ mod kills;
 mod lost;
 mod newer;
 mod refusals;
+mod restore;
 mod server;
 mod support;

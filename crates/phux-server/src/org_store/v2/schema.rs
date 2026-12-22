@@ -7,7 +7,7 @@ use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
 use rusqlite::config::DbConfig;
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, ErrorCode, OpenFlags};
 
 use super::error::Error;
 use super::log::beside;
@@ -254,6 +254,21 @@ pub(super) fn connect(path: &Path) -> Result<Connection, Error> {
     keep_as_it_is(&conn, true)?;
     configure(&conn)?;
     Ok(conn)
+}
+
+/// Write ahead from now on. A backup is one plain file, so a restored store
+/// starts without: there, one reader from outside stops every commit. A
+/// reader that is there already puts this off until the next start. Whether
+/// this turned it on.
+pub(super) fn write_ahead(conn: &Connection) -> Result<bool, Error> {
+    let mode = |sql| conn.query_row(sql, [], |row| row.get::<_, String>(0));
+    if mode("PRAGMA journal_mode")? == "wal" {
+        return Ok(false);
+    }
+    match mode("PRAGMA journal_mode = WAL") {
+        Err(error) if error.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) => Ok(false),
+        turned => Ok(turned? == "wal"),
+    }
 }
 
 /// Whether closing leaves the write-ahead file alone, as a refusal must.

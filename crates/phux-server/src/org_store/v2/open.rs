@@ -166,19 +166,20 @@ impl Store {
         let data_version = data_version(&conn)?;
 
         let tx = begin(&mut conn, data_version, path)?;
-        let index = read::check_pages(&tx)?;
         let db = Db {
             tx: &tx,
             shape: &shape,
             now,
         };
         let before = db.last_shelved()?;
-        if let Some(why) = index {
+        if let Some(why) = read::check_pages(&db)? {
             let why = format!("an index was damaged, and is built anew: {why}");
             db.shelve("index", Value::Null, "{}".to_owned(), &why)?;
         }
         let meta = Meta::read(&tx, &shape)?;
-        let lost = log == Log::Damaged || (log == Log::Gone && meta.get(LOG) == Some(LOG_FOLLOWS));
+        // A log that says nothing of itself was never there, or is empty.
+        let holds = matches!(log, Log::Whole { commits: true });
+        let lost = log == Log::Damaged || (!holds && meta.get(LOG) == Some(LOG_FOLLOWS));
         if lost {
             shelve_log(&db, path, log)?;
         }
@@ -203,6 +204,15 @@ impl Store {
         tx.commit()?;
         schema::keep_as_it_is(&conn, false)?;
         traces.keep();
+        if schema::write_ahead(&conn)? {
+            // Turning it on looks like somebody else's commit, and would hide
+            // a real one. So all of it is read again.
+            drop(conn);
+            drop(lock);
+            let again = Self::read(path, now)?;
+            let mended = mended || again.mended;
+            return Ok(Opened { mended, ..again });
+        }
         let mut store = Self {
             conn,
             path: path.to_path_buf(),
@@ -273,7 +283,14 @@ const LOST_ALIASES: u32 = 1000;
 /// Keep a write-ahead file that SQLite will not read to its end, before it
 /// is written over.
 fn shelve_log(db: &Db<'_>, path: &Path, log: Log) -> Result<(), Error> {
-    let why = "the write-ahead file was lost or damaged; what was done last may be missing";
+    let why = match log {
+        // Emptied, or a crash came between folding it in and saying so: the
+        // two look the same.
+        Log::Whole { .. } => {
+            "the write-ahead file is empty and should not be; what was done last may be missing"
+        }
+        _ => "the write-ahead file was lost or damaged; what was done last may be missing",
+    };
     let kept = if log == Log::Damaged {
         let from = log::beside(path, "-wal");
         let to = log::beside(path, &format!("-wal.damaged-{}", db.now.as_millis()));
