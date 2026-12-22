@@ -41,10 +41,8 @@ async fn answered(size: usize) -> BTreeSet<u64> {
                 "jsonrpc": "2.0", "id": id, "method": "tools/call",
                 "params": { "name": "echo", "arguments": { "text": text, "turns": id % 7 } },
             });
-            input
-                .write_all(format!("{call}\n").as_bytes())
-                .await
-                .unwrap();
+            let wrote = input.write_all(format!("{call}\n").as_bytes()).await;
+            assert!(wrote.is_ok(), "call {id} could not be written: {wrote:?}");
         }
         // Stdin stays open: its end would abort the calls still running.
         input
@@ -54,8 +52,13 @@ async fn answered(size: usize) -> BTreeSet<u64> {
         let mut replies = BufReader::new(output).lines();
         let all = async {
             while got.len() < CALLS {
-                let line = replies.next_line().await.unwrap().expect("still serving");
-                let reply: Value = serde_json::from_str(&line).expect("a whole reply");
+                let Ok(Some(line)) = replies.next_line().await else {
+                    panic!("the server stopped serving");
+                };
+                let reply: Value = match serde_json::from_str(&line) {
+                    Ok(reply) => reply,
+                    Err(err) => panic!("a reply was not whole: {err}"),
+                };
                 let Some(id) = reply["id"].as_u64() else {
                     continue;
                 };
