@@ -42,19 +42,22 @@ enum Follow {
 }
 
 impl Desk {
-    /// Ask the window to show `name`, bound to the exact client, server
+    /// Ask the window to show the session with `id`, or named `name`, bound to the exact client, server
     /// incarnation and live session asked of. Nothing is mutated unless the
     /// live connection is the one the listed topology was observed on.
-    pub(super) fn begin_show(&mut self, name: &str) -> Result<Ran, String> {
-        let session = self
-            .connection
-            .topology
-            .as_ref()
-            .and_then(|topology| topology.session_named(name))
-            .cloned();
-        let Some(session) = session else {
-            return Err(format!("No session is named {name}."));
+    pub(super) fn begin_show(&mut self, name: &str, id: Option<&str>) -> Result<Ran, String> {
+        let topology = self.connection.topology.as_ref();
+        let session = topology.and_then(|topology| match id {
+            Some(id) => topology.session(id.parse().ok()?),
+            None => topology.session_named(name),
+        });
+        let Some(session) = session.cloned() else {
+            return Err(match id {
+                Some(_) => format!("Session {name} is no longer open."),
+                None => format!("No session is named {name}."),
+            });
         };
+        let name = session.name.as_str();
         let Some((epoch, server_id)) = self.qualified_view_identity() else {
             return Err(format!("phux couldn't show session {name}."));
         };

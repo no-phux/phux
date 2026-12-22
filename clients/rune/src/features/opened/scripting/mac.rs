@@ -55,10 +55,10 @@ fn new_session(command: &AnyObject) -> Result<Request, String> {
     reason = "every command reads through the same `Read`"
 )]
 fn show(command: &AnyObject) -> Result<Request, String> {
-    let session = direct_object(command).and_then(|object| objects::session_name(&object));
-    Ok(Request::Show {
-        session: words(session.or_else(|| direct_text(command))),
-    })
+    let session = direct_object(command).and_then(|object| objects::show_object(&object));
+    Ok(session.unwrap_or_else(|| Request::Show {
+        session: words(direct_text(command)),
+    }))
 }
 
 /// `perform`, with an action or its name or title.
