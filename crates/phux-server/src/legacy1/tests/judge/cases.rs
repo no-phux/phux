@@ -279,3 +279,29 @@ fn each_wrong_thing_is_named_for_what_it_is() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// A job in front of a stack is never drawn. The next one in the strip comes
+/// to the front, or the last if it was the last itself.
+#[test]
+fn when_the_front_is_not_drawn_the_next_one_is() -> Result<(), String> {
+    let sample = sample()?;
+    for (strip, front) in [([1, 7, 3], 1), ([7, 1, 3], 0), ([1, 3, 7], 2)] {
+        let mut layouts: Vec<_> = sample.arrangements().cloned().collect();
+        let mut groups = layouts.iter_mut().flat_map(|layout| &mut layout.groups);
+        groups.next().ok_or("no tab")?.tree = slot(&strip, front)?;
+        let authority = sample.authority();
+        let org = Org::restore(
+            *authority,
+            sample.instance(),
+            sample.sessions().cloned(),
+            sample.resources().cloned(),
+            layouts,
+            [],
+        );
+        let org = org.map_err(|why| why.to_string())?;
+        let kept = Kept::start(&org);
+        let model = kept.model().map_err(|lost| format!("{lost:?}"))?;
+        assert_eq!(judge(&org, model).to_string(), "no difference", "{strip:?}");
+    }
+    Ok(())
+}

@@ -11,6 +11,7 @@ use phux_core::{
     Resource, ResourceKind, SessionLifetime, SplitDir,
 };
 
+use super::limits;
 use super::plain::{
     Area, Ending, Facts, Key, Pane, Place, Program, Run, Server, Session, Shown, State, Tab, What,
 };
@@ -317,6 +318,8 @@ fn goes_round(org: &Org, row: &Resource) -> bool {
 /// The rare things `org` holds, so that a run can tell it met each of them.
 pub(super) fn rarities(org: &Org) -> Vec<&'static str> {
     let server = describe(org);
+    let tabs = server.sessions.values().flat_map(|row| &row.tabs);
+    let deepest = tabs.map(|tab| limits::levels(&tab.area)).max().unwrap_or(0);
     let children = org.resources().filter(|row| is_child_kind(row.kind));
     let children: Vec<_> = children.map(|row| (row, parent_of(org, row))).collect();
     let layouts = org.arrangements().flat_map(|layout| &layout.groups);
@@ -376,6 +379,11 @@ pub(super) fn rarities(org: &Org) -> Vec<&'static str> {
             "parents that go round",
             org.resources().any(|row| goes_round(org, row)),
         ),
+        ("a tab as deep as may be", deepest == limits::DEEPEST),
+        ("a tab written too deep, that fits", {
+            let taken = |row| limits::is_taken(row);
+            deepest <= limits::DEEPEST && !org.arrangements().all(taken)
+        }),
         (
             "a session name too long",
             org.sessions().any(|row| row.name.len() > LONGEST),

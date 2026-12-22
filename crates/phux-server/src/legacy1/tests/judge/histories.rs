@@ -5,15 +5,16 @@ use std::collections::BTreeMap;
 
 use phux_core::block::Model;
 use phux_core::{
-    Actor, AuthorityId, Command, FreshKeys, InstanceId, Op, OperationId, Org, SequentialKeys,
-    SessionKey, Stamp, apply,
+    Actor, AuthorityId, Command, Delta, FreshKeys, InstanceId, Op, OperationId, Org, Reply,
+    SequentialKeys, SessionKey, Stamp, apply,
 };
 
 use super::super::super::{Compare, Followed, Kept, Lost, Off, Step};
 use super::super::world::{Dice, World};
 use super::compare::{Keys, compare};
 use super::damage::damage;
-use super::{Kind, Report, new, old};
+use super::memory::{self, Gone};
+use super::{Kind, Report, limits, new, old};
 
 /// One thing that happened. What a request makes depends on nothing but the
 /// request, so a history still means the same with some left out.
@@ -21,6 +22,8 @@ use super::{Kind, Report, new, old};
 enum Event {
     Asked(Box<Command>, u64),
     Spoiled(u64),
+    /// The server is another one, and has only what is stored.
+    Restarted,
 }
 
 /// The first thing that was wrong, and where.
@@ -82,11 +85,21 @@ fn model(kept: &Kept) -> Result<&Model, Fault> {
     kept.model().map_err(|lost| Fault::NoModel(why_not(lost)))
 }
 
+const ONE_TOO_DEEP: &str = "a tab is too deep, and there is a model";
+
+/// Whether a tab, as a person sees it, has more levels than a model may hold.
+fn is_too_deep(org: &Org) -> bool {
+    let old = old::describe(org);
+    let mut tabs = old.sessions.values().flat_map(|row| &row.tabs);
+    tabs.any(|tab| limits::levels(&tab.area) > limits::DEEPEST)
+}
+
 struct Play {
     org: Org,
     /// As a release keeps it: it compares only what a request touched.
     kept: Kept,
     keys: Keys,
+    gone: Gone,
     /// How often a request was carried out, by name.
     done: BTreeMap<String, usize>,
 }
@@ -111,6 +124,7 @@ impl Play {
             org,
             kept,
             keys: Keys::default(),
+            gone: Gone::default(),
             done: BTreeMap::new(),
         })
     }
@@ -119,6 +133,10 @@ impl Play {
         let changed = match event {
             Event::Asked(command, now) => self.ask(command, *now)?,
             Event::Spoiled(seed) => self.spoil(*seed)?,
+            Event::Restarted => {
+                self.kept = read(&self.org).map_err(Fault::NoModel)?;
+                true
+            }
         };
         if changed { self.check() } else { Ok(()) }
     }
@@ -148,6 +166,15 @@ impl Play {
         let Ok(applied) = apply(&self.org, command, &actor, Stamp(now), &mut fresh) else {
             return Ok(false);
         };
+        // The server's own check, before anything is stored.
+        let refused = applied.transition.deltas.iter().any(
+            |delta| matches!(delta, Delta::PutArrangement(layout) if !limits::is_taken(layout)),
+        );
+        if refused {
+            *self.done.entry("a layout refused".to_owned()).or_default() += 1;
+            return Ok(false);
+        }
+        let before = self.org.clone();
         self.org.commit(&applied.transition);
         let step = Step {
             op: &command.op,
@@ -155,7 +182,20 @@ impl Play {
             org: &self.org,
             now: Stamp(now),
         };
-        match self.kept.follow(&step, Compare::Touched) {
+        let followed = self.kept.follow(&step, Compare::Touched);
+        if is_too_deep(&self.org) {
+            // A pane that came back to a tab no one could cut so deep today.
+            // There is no model of that, and it must say so.
+            if self.kept.model().is_ok() {
+                return Err(Fault::NoModel(ONE_TOO_DEEP.to_owned()));
+            }
+            *self.done.entry("no model".to_owned()).or_default() += 1;
+            self.kept = read(&before).map_err(Fault::NoModel)?;
+            self.org = before;
+            return Ok(false);
+        }
+        self.gone.note(&applied.transition);
+        match followed {
             // Only a damaged record has a run zero, and what follows it.
             Followed::InStep | Followed::ReadAgain(Off::NoRequest) => {}
             Followed::ReadAgain(off) | Followed::GaveUp(off) => {
@@ -168,7 +208,43 @@ impl Play {
             Followed::OutOfStep => return Err(Fault::NotFollowed("no model")),
         }
         *self.done.entry(word(&command.op)).or_default() += 1;
+        if !memory::is_there(&applied.reply, &self.org, self.model()?) {
+            let mut report = Report::default();
+            report.add(Kind::AnswerMissing);
+            return Err(Fault::Followed(report));
+        }
+        self.ask_again(command, now, &applied.reply)?;
         Ok(true)
+    }
+
+    /// The same request once more, as after a lost answer: 1.x says what it
+    /// said, and nothing changes in the model either.
+    fn ask_again(&mut self, command: &Command, now: u64, first: &Reply) -> Result<(), Fault> {
+        if self.org.receipt(&command.operation).is_none() {
+            return Ok(());
+        }
+        let mut fresh = SequentialKeys::new(*b"onceagai");
+        let now = Stamp(now + 1);
+        let again = apply(&self.org, command, &Actor::owner(), now, &mut fresh);
+        let same = again.is_ok_and(|again| {
+            let was = self.model().cloned();
+            let step = Step {
+                op: &command.op,
+                transition: &again.transition,
+                org: &self.org,
+                now,
+            };
+            let followed = self.kept.follow(&step, Compare::Touched);
+            again.replayed
+                && again.reply == *first
+                && matches!(followed, Followed::InStep)
+                && was == self.model().cloned()
+        });
+        if !same {
+            return Err(Fault::NotFollowed("a request sent again did something"));
+        }
+        *self.done.entry("sent again".to_owned()).or_default() += 1;
+        Ok(())
     }
 
     /// A server that starts on spoiled records reads them all.
@@ -176,8 +252,20 @@ impl Play {
         let Some(org) = damage(&self.org, seed) else {
             return Ok(false);
         };
+        // A tab deeper than a model may have leaves none, and only that does.
+        let too_deep = is_too_deep(&org);
+        let kept = match read(&org) {
+            Err(rules) if too_deep && rules == "TooDeep" => {
+                *self.done.entry("no model".to_owned()).or_default() += 1;
+                return Ok(false);
+            }
+            Ok(_) if too_deep => {
+                return Err(Fault::NoModel(ONE_TOO_DEEP.to_owned()));
+            }
+            kept => kept.map_err(Fault::NoModel)?,
+        };
         self.org = org;
-        self.kept = read(&self.org).map_err(Fault::NoModel)?;
+        self.kept = kept;
         self.keys = Keys::default();
         *self.done.entry("spoiled".to_owned()).or_default() += 1;
         Ok(true)
@@ -194,6 +282,7 @@ impl Play {
         let old = old::describe(&self.org);
         let (mut report, keys) = compare(&old, &new::describe(self.model()?));
         report.moved(&self.keys, &keys);
+        self.gone.check(self.model()?, &mut report);
         if !report.is_empty() {
             return Err(Fault::Followed(report));
         }
@@ -258,7 +347,13 @@ fn history(
         let undo = events.last().and_then(|last| play.undo_of(last));
         if odd && at % 15 == 14 {
             events.push(Event::Spoiled(seed.wrapping_mul(97) + at));
-        } else if let Some(op) = undo.or_else(|| world.op()) {
+        } else if at % 17 == 16 {
+            events.push(Event::Restarted);
+        } else if let Some(op) = undo.or_else(|| {
+            let near = || limits::edit(&play.org, seed.wrapping_mul(89) + at);
+            let near = (at % 3 == 0).then(near).flatten();
+            near.or_else(|| world.op())
+        }) {
             world.now += 1;
             let operation = OperationId::from_bytes(world.keys.fresh());
             let command = Box::new(Command { operation, op });
@@ -319,7 +414,12 @@ fn shrink(fault: &Fault, mut events: Vec<Event>) -> Result<(Fault, Vec<Event>), 
 
 /// Requests that must each have been judged often, damage, and what is rare
 /// in the records.
-const REACHED: [&str; 36] = [
+const REACHED: [&str; 41] = [
+    "a tab as deep as may be",
+    "a tab written too deep, that fits",
+    "a layout refused",
+    "no model",
+    "sent again",
     "parents that go round",
     "a session name too long",
     "a session name that can't be shown",
