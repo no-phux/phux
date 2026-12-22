@@ -111,6 +111,9 @@ impl Desk {
         let Some(client) = self.connection.client.clone() else {
             return;
         };
+        if self.between_sessions() {
+            return;
+        }
         let session = self.placement_session(&client);
         if host.is_some() && session.is_none() {
             self.say(NoticeKind::Error, "Open a workspace on the hub first.");

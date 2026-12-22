@@ -1,6 +1,7 @@
 //! Where a new pane goes: into a tab of the session it was asked for in, and
 //! nowhere while the window is between two sessions.
 
+use phux_client_core::layout::SplitDir;
 use phux_protocol::caps::{ServerCapabilities, ServerFeatureExt, ServerFeatureExtSet};
 use phux_protocol::ids::{ResourceId, SessionKey};
 use phux_protocol::wire::frame::{Command, CreatePlacement, FrameKind};
@@ -61,4 +62,37 @@ fn a_new_terminal_in_a_session_gets_a_tab_there() {
     let key = key_of(&replica.client, 1);
     desk.new_terminal();
     assert_eq!(created(&replica.client), [(key, true)]);
+}
+
+/// Session 2 was picked and its picture has not landed: session 1 is still
+/// on screen.
+fn between_sessions() -> (Replica, Desk) {
+    let replica = Replica::home_only(80, 24, 2, 2);
+    let mut desk = window(&replica);
+    desk.show(&id(2), "s2");
+    assert_eq!(replica.client.selected_session(), Some(2));
+    assert_eq!(desk.displayed_session(), Some(1));
+    outbound(&replica.client);
+    (replica, desk)
+}
+
+/// A split or tab asked for then would be made in one session and written
+/// into the other's layout, which refuses it.
+#[test]
+fn nothing_opens_between_two_sessions() {
+    let (replica, mut desk) = between_sessions();
+    desk.split(SplitDir::Horizontal);
+    assert_eq!(created(&replica.client), []);
+    desk.new_tab();
+    assert_eq!(created(&replica.client), []);
+    assert!(desk.connection.pending_splits.is_empty());
+    assert!(crate::test_support::notice(&desk).contains("Still opening"));
+}
+
+/// A popup runs where the pane it opens over is.
+#[test]
+fn a_popup_belongs_to_the_session_on_screen() {
+    let (_replica, mut desk) = between_sessions();
+    desk.open_popup("top");
+    assert_eq!(desk.connection.popup.session(), Some(1));
 }
