@@ -46,6 +46,7 @@ test.each<[string[], Surface[]]>([
   [["docs/releasing.md"], []],
   [["README.md"], ["phux"]],
   [["docs/spec/wire-schema.json"], ["phux"]],
+  [["docs/spec/wire-schema-2.json"], ["phux"]],
   [["docs/spec/config.schema.json"], ["phux"]],
   [["docs/getting-started.md"], ["rune"]],
   [["docs/reference/app-keys.md"], ["phux", "rune"]],
