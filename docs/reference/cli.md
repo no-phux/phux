@@ -9058,11 +9058,8 @@ Flags:
       --retain [DURATION]        Keep the pane inspectable after its process
                                  exits, for this long (a bare number is seconds;
                                  bare `--retain`: the server's default), through
-                                 `phux resource show` and `wait`. A placed pane
-                                 (`--target`, `--session`) takes no DURATION: it
-                                 keeps its exit as a record (`phux resource show
-                                 ^KEY`); `defaults.retain-on-exit` keeps its
-                                 screen.
+                                 `phux resource show` and `wait`. Placed: no
+                                 DURATION; it keeps only its exit record.
       --idempotency-key <HEX32>  Make the spawn safe to retry: a repeat with the
                                  same key (32 hex digits) and the same request
                                  answers the first pane instead of spawning
