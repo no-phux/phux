@@ -1,0 +1,14 @@
+/// `gvt`: libghostty-vt's C interface, implemented by Blood's own terminal engine.
+///
+/// phux reaches its engine only through this interface, so linking this archive in place of
+/// libghostty replaces the engine without changing phux. `stubs.blood` is generated and lists what
+/// is still missing; each stub answers with libghostty's own "unsupported" result.
+Package {
+    name: "gvt"
+    version: "0.1.0"
+    deps: [
+        Dep { name: "vt", source: .Blood, caps: [.Env] }
+        Dep { name: "ui.tokens", source: .Blood }
+    ]
+    ffi: Ffi { symbols: ["ghostty_*", "malloc", "free", "@indirect"] }
+}

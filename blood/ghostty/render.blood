@@ -1,0 +1,484 @@
+/// Render state: a copy of the viewport in C memory, refreshed row by row.
+///
+/// Walking it costs no trip through the handle table, because a frame reads every cell. A row is
+/// copied again only when its identity, its generation or its selection changed.
+namespace gvt
+
+@repr(C) @derive(Copy)
+priv struct Frame {
+    cols: u64,
+    rows: u64,
+    dirty: i32,
+    alternate: bool,
+    reverse: bool,
+    visible: bool,
+    blinking: bool,
+    wide_tail: bool,
+    has_cursor_color: bool,
+    in_view: bool,
+    style: i32,
+    cursor_x: u16,
+    cursor_y: u16,
+    background: CRgb,
+    foreground: CRgb,
+    cursor: CRgb,
+    top_id: u64,
+    /// `rows` records, `cols * rows` cell words, styles, and trailing codepoints.
+    lines: Any,
+    cells: Any,
+    styles: Any,
+    extras: Any,
+    palette: Any,
+    above: u16,
+    below: u16,
+}
+
+@repr(C) @derive(Copy)
+priv struct Line { word: u64, id: u64, gen: u32, dirty: bool, from: i32, to: i32 }
+
+/// Codepoints after the first of one cell, owned by the frame. Null for nearly every cell.
+@repr(C) @derive(Copy)
+priv struct Extra { points: Any, len: u64 }
+
+@repr(C) @derive(Copy)
+priv struct RowWalk { frame: Any, y: i64 }
+
+@repr(C) @derive(Copy)
+priv struct CellWalk { frame: Any, y: u64, x: i64, cols: u64 }
+
+priv const LINE_BYTES: u64 = 40
+priv const EXTRA_BYTES: u64 = 16
+priv const STYLE_BYTES: u64 = 16
+
+priv fn new_record<T: std.Copy>(out: Any, move value: T) -> i32 needs { std.Unsafe, Heap } {
+    let p = Heap.malloc(size(std.mem.size_of<T>()))
+    if p.is_null() { let _ = store<Any>(out, null()); return OUT_OF_MEMORY }
+    let _ = store<T>(p, move value)
+    store<Any>(out, p)
+}
+
+@export("ghostty_render_state_new")
+pub fn render_state_new(allocator: Any, out: Any) -> i32 {
+    provide { std.Unsafe } { provide { Heap } {
+        let palette = Heap.malloc(size(768))
+        let colors = default_palette()
+        for i in 0..256 { let _ = store<CRgb>(palette.at(i * 3), colors[i]) }
+        let black = CRgb { r: 0, g: 0, b: 0 }
+        new_record<Frame>(out, Frame {
+            cols: 0, rows: 0, dirty: 0, alternate: false, reverse: false, visible: true, blinking: false,
+            wide_tail: false, has_cursor_color: false, in_view: false, style: 1, cursor_x: 0, cursor_y: 0,
+            background: black, foreground: CRgb { r: 255, g: 255, b: 255 }, cursor: black, top_id: 0,
+            lines: null(), cells: null(), styles: null(), extras: null(), palette, above: 0, below: 0,
+        })
+    } }
+}
+
+priv fn free_extras(f: Frame, y: u64) needs { std.Unsafe, Heap } {
+    for x in 0..f.cols {
+        let at = f.extras.at((y * f.cols + x) * EXTRA_BYTES)
+        let e = load<Extra>(at)
+        if !e.points.is_null() { Heap.free(e.points); let _ = store<Extra>(at, Extra { points: null(), len: 0 }) }
+    }
+}
+
+priv fn free_grid(f: Frame) needs { std.Unsafe, Heap } {
+    for y in 0..f.rows { free_extras(f, y) }
+    Heap.free(f.lines)
+    Heap.free(f.cells)
+    Heap.free(f.styles)
+    Heap.free(f.extras)
+}
+
+@export("ghostty_render_state_free")
+pub fn render_state_free(state: Any) {
+    provide { std.Unsafe } { provide { Heap } {
+        if state.is_null() { return }
+        let f = load<Frame>(state)
+        free_grid(f)
+        Heap.free(f.palette)
+        Heap.free(state)
+    } }
+}
+
+priv fn zeroed(bytes: u64) -> Any needs { std.Unsafe, Heap } {
+    let p = Heap.malloc(size(bytes))
+    for i in 0..bytes / 8 { let _ = store<u64>(p.at(i * 8), 0) }
+    p
+}
+
+@export("ghostty_render_state_update")
+pub fn render_state_update(state: Any, t: Any) -> i32 {
+    provide { std.Unsafe } { provide { Heap } {
+        if state.is_null() { return INVALID }
+        let .Some(term) = take(t) else { return INVALID }
+        defer { give(t, move term) }
+        let f = load<Frame>(state)
+        update_frame(mut f, term)
+        store<Frame>(state, f)
+    } }
+}
+
+priv fn update_frame(mut f: Frame, term: Term) needs { std.Unsafe, Heap } {
+    let s = active_screen(term.vt)
+    let redraw = resize_frame(mut f, s.cols, s.rows)
+    let top = s.viewport_abs_row(0)
+    let top_id = s.row_meta(top).id
+    redraw = redraw || f.top_id != top_id || f.alternate != term.vt.is_alt_screen()
+    f.top_id = top_id
+    f.alternate = term.vt.is_alt_screen()
+    redraw = update_colors(mut f, term) || redraw
+    update_cursor(mut f, term, s, top)
+    let any = false
+    for y in 0..f.rows { any = update_line(f, term, s, y, top + y, redraw) || any }
+    if redraw { f.dirty = 2 } else if any && f.dirty == 0 { f.dirty = 1 }
+}
+
+priv fn resize_frame(mut f: Frame, cols: u64, rows: u64) -> bool needs { std.Unsafe, Heap } {
+    if f.cols == cols && f.rows == rows { return false }
+    free_grid(f)
+    f.cols = cols
+    f.rows = rows
+    f.lines = zeroed(rows * LINE_BYTES)
+    f.cells = zeroed(cols * rows * 8)
+    f.styles = zeroed(cols * rows * STYLE_BYTES)
+    f.extras = zeroed(cols * rows * EXTRA_BYTES)
+    true
+}
+
+priv fn update_colors(mut f: Frame, term: Term) -> bool needs { std.Unsafe } {
+    let changed = f.reverse != term.vt.modes.reverse_video
+    f.reverse = term.vt.modes.reverse_video
+    if effective_bg(term) is .Some(bg) { if effective_fg(term) is .Some(fg) {
+        let (back, fore) = if f.reverse { (fg, bg) } else { (bg, fg) }
+        changed = changed || back != f.background || fore != f.foreground
+        f.background = back
+        f.foreground = fore
+    } }
+    let cursor = effective_cursor(term)
+    f.has_cursor_color = cursor is .Some(_)
+    if cursor is .Some(c) { f.cursor = c }
+    for i in 0..256 {
+        let c = palette_entry(term, i)
+        if load<CRgb>(f.palette.at(i * 3)) != c { changed = true; let _ = store<CRgb>(f.palette.at(i * 3), c) }
+    }
+    changed
+}
+
+priv fn update_cursor(mut f: Frame, term: Term, s: vt.Screen, top: u64) {
+    f.style = cursor_style(s.cursor.shape)
+    f.visible = term.vt.modes.cursor_visible
+    f.blinking = term.vt.modes.cursor_blink
+    let row = s.live_abs_row(s.cursor.row)
+    f.in_view = row >= top && row < top + s.rows
+    if !f.in_view { return }
+    f.cursor_x = s.cursor.col.to_u16()
+    f.cursor_y = (row - top).to_u16()
+    f.wide_tail = s.cursor.col > 0 && raw_cell(s, row, s.cursor.col - 1).width_bits() == vt.WIDE_PRIMARY
+}
+
+/// Copies row `row` to line `y` if it changed, and says whether it did.
+priv fn update_line(f: Frame, term: Term, s: vt.Screen, y: u64, row: u64, redraw: bool) -> bool needs { std.Unsafe, Heap } {
+    let at = f.lines.at(y * LINE_BYTES)
+    let old = load<Line>(at)
+    let meta = s.row_meta(row)
+    let (from, to) = selected_columns(s, row)
+    let same_text = !redraw && old.id == meta.id && old.gen == meta.gen
+    if same_text && old.from == from && old.to == to { return false }
+    if same_text {
+        let _ = store<Line>(at, Line { from, to, dirty: true, ..old })
+        return true
+    }
+    free_extras(f, y)
+    for x in 0..f.cols { copy_cell(f, s, y, row, x) }
+    let _ = store<Line>(at, Line { word: row_word(s, row), id: meta.id, gen: meta.gen, dirty: true, from, to })
+    true
+}
+
+priv fn copy_cell(f: Frame, s: vt.Screen, y: u64, row: u64, x: u64) needs { std.Unsafe, Heap } {
+    let info = cell_info(s, row, x)
+    let i = y * f.cols + x
+    let _ = store<u64>(f.cells.at(i * 8), info.raw)
+    let _ = store<CStyle>(f.styles.at(i * STYLE_BYTES), c_style(info.style))
+    if info.extra.len() == 0 { return }
+    let points = Heap.malloc(size(info.extra.len() * 4))
+    for k in 0..info.extra.len() { let _ = store<u32>(points.at(k * 4), info.extra[k]) }
+    let _ = store<Extra>(f.extras.at(i * EXTRA_BYTES), Extra { points, len: info.extra.len() })
+}
+
+@repr(C) @derive(Copy)
+priv struct CCursor {
+    size: std.ffi.CSize, in_view: bool, x: u16, y: u16, wide_tail: bool,
+    visible: bool, blinking: bool, password: bool, style: i32,
+}
+
+@export("ghostty_render_state_get")
+pub fn render_state_get(state: Any, data: i32, out: Any) -> i32 {
+    provide { std.Unsafe } {
+        if state.is_null() || out.is_null() { return INVALID }
+        let f = load<Frame>(state)
+        match data {
+            1 => store<u16>(out, f.cols.to_u16()),
+            2 => store<u16>(out, f.rows.to_u16()),
+            3 => store<i32>(out, f.dirty),
+            4 => {
+                let walk = load<Any>(out)
+                if walk.is_null() { return INVALID }
+                store<RowWalk>(walk, RowWalk { frame: state, y: -1 })
+            },
+            5 => store<CRgb>(out, f.background),
+            6 => store<CRgb>(out, f.foreground),
+            7 => if f.has_cursor_color { store<CRgb>(out, f.cursor) } else { INVALID },
+            8 => store<bool>(out, f.has_cursor_color),
+            9 => { for i in 0..768 { let _ = store<u8>(out.at(i), load<u8>(f.palette.at(i))) }; OK },
+            10 => store<i32>(out, f.style),
+            11 => store<bool>(out, f.visible),
+            12 => store<bool>(out, f.blinking),
+            13 => store<bool>(out, false),
+            14 => store<bool>(out, f.in_view),
+            15 => if f.in_view { store<u16>(out, f.cursor_x) } else { INVALID },
+            16 => if f.in_view { store<u16>(out, f.cursor_y) } else { INVALID },
+            17 => if f.in_view { store<bool>(out, f.wide_tail) } else { INVALID },
+            18 => {
+                let given = load<std.ffi.CSize>(out)
+                if given.to_u64() < std.mem.size_of<CCursor>() { return INVALID }
+                store<CCursor>(out, CCursor {
+                    size: given, in_view: f.in_view, x: if f.in_view { f.cursor_x } else { 0 },
+                    y: if f.in_view { f.cursor_y } else { 0 }, wide_tail: f.in_view && f.wide_tail,
+                    visible: f.visible, blinking: f.blinking, password: false, style: f.style,
+                })
+            },
+            19 => frame_colors(f, out),
+            20 => store<u32>(out, 0),
+            21 => { let _ = store<u16>(out, f.above); store<u16>(out.at(2), f.below) },
+            22 => image_iterator_reset(state, out),
+            23 => store<u64>(out, 0),
+            _ => INVALID,
+        }
+    }
+}
+
+/// `GhosttyRenderStateColors`: a size, three colours, a flag and the palette, all packed bytes.
+priv fn frame_colors(f: Frame, out: Any) -> i32 needs { std.Unsafe } {
+    let at = std.mem.size_of<std.ffi.CSize>()
+    if load<std.ffi.CSize>(out).to_u64() < at + 10 + 768 { return INVALID }
+    let _ = store<CRgb>(out.at(at), f.background)
+    let _ = store<CRgb>(out.at(at + 3), f.foreground)
+    let _ = store<CRgb>(out.at(at + 6), f.cursor)
+    let _ = store<bool>(out.at(at + 9), f.has_cursor_color)
+    for i in 0..768 { let _ = store<u8>(out.at(at + 10 + i), load<u8>(f.palette.at(i))) }
+    OK
+}
+
+@export("ghostty_render_state_set")
+pub fn render_state_set(state: Any, option: i32, value: Any) -> i32 {
+    provide { std.Unsafe } {
+        if state.is_null() || value.is_null() { return INVALID }
+        let f = load<Frame>(state)
+        match option {
+            1 => { f.dirty = load<i32>(value) },
+            2 => { f.above = load<u16>(value); f.below = load<u16>(value.at(2)) },
+            _ => return INVALID,
+        }
+        store<Frame>(state, f)
+    }
+}
+
+@export("ghostty_render_state_clean")
+pub fn render_state_clean(state: Any) -> i32 {
+    provide { std.Unsafe } {
+        if state.is_null() { return INVALID }
+        let f = load<Frame>(state)
+        for y in 0..f.rows {
+            let at = f.lines.at(y * LINE_BYTES)
+            let _ = store<Line>(at, Line { dirty: false, ..load<Line>(at) })
+        }
+        f.dirty = 0
+        store<Frame>(state, f)
+    }
+}
+
+@export("ghostty_render_state_row_iterator_new")
+pub fn row_iterator_new(allocator: Any, out: Any) -> i32 {
+    provide { std.Unsafe } { provide { Heap } { new_record<RowWalk>(out, RowWalk { frame: null(), y: -1 }) } }
+}
+
+@export("ghostty_render_state_row_iterator_free")
+pub fn row_iterator_free(walk: Any) { provide { std.Unsafe } { provide { Heap } { Heap.free(walk) } } }
+
+priv fn step_row(walk: Any) -> Option<Line> needs { std.Unsafe } {
+    if walk.is_null() { return .None }
+    let w = load<RowWalk>(walk)
+    if w.frame.is_null() { return .None }
+    let f = load<Frame>(w.frame)
+    if (w.y + 1).to_u64() >= f.rows { return .None }
+    let _ = store<RowWalk>(walk, RowWalk { y: w.y + 1, ..w })
+    .Some(load<Line>(f.lines.at((w.y + 1).to_u64() * LINE_BYTES)))
+}
+
+@export("ghostty_render_state_row_iterator_next")
+pub fn row_iterator_next(walk: Any) -> bool { provide { std.Unsafe } { step_row(walk) is .Some(_) } }
+
+@export("ghostty_render_state_row_iterator_next_dirty")
+pub fn row_iterator_next_dirty(walk: Any, out_y: Any) -> bool {
+    provide { std.Unsafe } {
+        loop {
+            let .Some(line) = step_row(walk) else { return false }
+            if line.dirty { break }
+        }
+        if !out_y.is_null() { let _ = store<u16>(out_y, load<RowWalk>(walk).y.to_u16()) }
+        true
+    }
+}
+
+@repr(C) @derive(Copy)
+priv struct CRowSelection { size: std.ffi.CSize, from: u16, to: u16 }
+
+@export("ghostty_render_state_row_get")
+pub fn render_state_row_get(walk: Any, data: i32, out: Any) -> i32 {
+    provide { std.Unsafe } {
+        if walk.is_null() || out.is_null() { return INVALID }
+        let w = load<RowWalk>(walk)
+        if w.frame.is_null() || w.y < 0 { return INVALID }
+        let f = load<Frame>(w.frame)
+        let y = w.y.to_u64()
+        let line = load<Line>(f.lines.at(y * LINE_BYTES))
+        match data {
+            1 => store<bool>(out, line.dirty),
+            2 => store<u64>(out, line.word | (if line.dirty { ROW_DIRTY } else { 0 })),
+            3 => {
+                let cells = load<Any>(out)
+                if cells.is_null() { return INVALID }
+                store<CellWalk>(cells, CellWalk { frame: w.frame, y, x: -1, cols: f.cols })
+            },
+            4 => {
+                let given = load<std.ffi.CSize>(out)
+                if given.to_u64() < std.mem.size_of<CRowSelection>() { return INVALID }
+                if line.from < 0 { return NO_VALUE }
+                store<CRowSelection>(out, CRowSelection { size: given, from: line.from.to_u16(), to: line.to.to_u16() })
+            },
+            5 => store<CStrView>(out, CStrView {
+                ptr: std.ffi.Ptr.from_raw<u8>(f.cells.at(y * f.cols * 8).raw()), len: size(f.cols),
+            }),
+            6 => store<i32>(out, w.y.to_i32()),
+            7 => { let _ = store<u64>(out, line.id); store<u64>(out.at(8), if f.alternate { 1 } else { 0 }) },
+            _ => INVALID,
+        }
+    }
+}
+
+@export("ghostty_render_state_row_set")
+pub fn render_state_row_set(walk: Any, option: i32, value: Any) -> i32 {
+    provide { std.Unsafe } {
+        if walk.is_null() || value.is_null() || option != 1 { return INVALID }
+        let w = load<RowWalk>(walk)
+        if w.frame.is_null() || w.y < 0 { return INVALID }
+        let at = load<Frame>(w.frame).lines.at(w.y.to_u64() * LINE_BYTES)
+        store<Line>(at, Line { dirty: load<bool>(value), ..load<Line>(at) })
+    }
+}
+
+@export("ghostty_render_state_row_cells_new")
+pub fn row_cells_new(allocator: Any, out: Any) -> i32 {
+    provide { std.Unsafe } { provide { Heap } { new_record<CellWalk>(out, CellWalk { frame: null(), y: 0, x: -1, cols: 0 }) } }
+}
+
+@export("ghostty_render_state_row_cells_free")
+pub fn row_cells_free(cells: Any) { provide { std.Unsafe } { provide { Heap } { Heap.free(cells) } } }
+
+@export("ghostty_render_state_row_cells_next")
+pub fn row_cells_next(cells: Any) -> bool {
+    provide { std.Unsafe } {
+        if cells.is_null() { return false }
+        let w = load<CellWalk>(cells)
+        if (w.x + 1).to_u64() >= w.cols { return false }
+        let _ = store<CellWalk>(cells, CellWalk { x: w.x + 1, ..w })
+        true
+    }
+}
+
+priv fn resolve(f: Frame, c: CColor) -> Option<CRgb> needs { std.Unsafe } {
+    match c.tag {
+        1 => .Some(load<CRgb>(f.palette.at(c.r.to_u64() * 3))),
+        2 => .Some(CRgb { r: c.r, g: c.g, b: c.b }),
+        _ => .None,
+    }
+}
+
+priv fn background_of(f: Frame, raw: u64, style: CStyle) -> Option<CRgb> needs { std.Unsafe } {
+    match vt.Cell.from_raw(raw).content() {
+        .BgPalette(i) => .Some(load<CRgb>(f.palette.at(i.to_u64() * 3))),
+        .BgRgb { r, g, b } => .Some(CRgb { r, g, b }),
+        _ => resolve(f, style.bg),
+    }
+}
+
+@export("ghostty_render_state_row_cells_get")
+pub fn row_cells_get(cells: Any, data: i32, out: Any) -> i32 {
+    provide { std.Unsafe } {
+        if cells.is_null() || out.is_null() { return INVALID }
+        let w = load<CellWalk>(cells)
+        if w.frame.is_null() || w.x < 0 { return INVALID }
+        let f = load<Frame>(w.frame)
+        let i = w.y * f.cols + w.x.to_u64()
+        let raw = load<u64>(f.cells.at(i * 8))
+        match data {
+            1 => store<u64>(out, raw),
+            2 => store<CStyle>(out, load<CStyle>(f.styles.at(i * STYLE_BYTES))),
+            3 => store<u32>(out, if has_text(raw) { 1 + load<Extra>(f.extras.at(i * EXTRA_BYTES)).len.to_u32() } else { 0 }),
+            4 => {
+                if !has_text(raw) { return OK }
+                let _ = store<u32>(out, (raw & vt.CELL_SCALAR_MASK).to_u32())
+                let e = load<Extra>(f.extras.at(i * EXTRA_BYTES))
+                for k in 0..e.len { let _ = store<u32>(out.at(4 + k * 4), load<u32>(e.points.at(k * 4))) }
+                OK
+            },
+            5 => if background_of(f, raw, load<CStyle>(f.styles.at(i * STYLE_BYTES))) is .Some(c) { store<CRgb>(out, c) } else { INVALID },
+            6 => if resolve(f, load<CStyle>(f.styles.at(i * STYLE_BYTES)).fg) is .Some(c) { store<CRgb>(out, c) } else { INVALID },
+            7 => {
+                let line = load<Line>(f.lines.at(w.y * LINE_BYTES))
+                store<bool>(out, line.from >= 0 && w.x >= line.from.to_i64() && w.x <= line.to.to_i64())
+            },
+            8 => store<bool>(out, vt.Cell.from_raw(raw).style_id() != 0),
+            9 => cell_utf8(raw, load<Extra>(f.extras.at(i * EXTRA_BYTES)), out),
+            _ => INVALID,
+        }
+    }
+}
+
+@repr(C) @derive(Copy)
+priv struct CBuffer { ptr: Any, cap: std.ffi.CSize, len: std.ffi.CSize }
+
+priv fn cell_utf8(raw: u64, e: Extra, out: Any) -> i32 needs { std.Unsafe } {
+    let b = load<CBuffer>(out)
+    let text = std.bytes.Bytes.new()
+    if has_text(raw) {
+        let _ = text.push_scalar((raw & vt.CELL_SCALAR_MASK).to_u32())
+        for k in 0..e.len { let _ = text.push_scalar(load<u32>(e.points.at(k * 4))) }
+    }
+    let _ = store<CBuffer>(out, CBuffer { len: size(text.len()), ..b })
+    if text.len() == 0 { return OK }
+    if b.ptr.is_null() || b.cap.to_u64() < text.len() { return OUT_OF_SPACE }
+    copy_out(b.ptr, text.view_of())
+    OK
+}
+
+/// Image placements reach the render state in `images.blood`; until then the walk is empty.
+priv fn image_iterator_reset(state: Any, out: Any) -> i32 needs { std.Unsafe } {
+    let walk = load<Any>(out)
+    if walk.is_null() { return INVALID }
+    store<RowWalk>(walk, RowWalk { frame: state, y: -1 })
+}
+
+@export("ghostty_render_state_image_iterator_new")
+pub fn image_iterator_new(allocator: Any, out: Any) -> i32 {
+    provide { std.Unsafe } { provide { Heap } { new_record<RowWalk>(out, RowWalk { frame: null(), y: -1 }) } }
+}
+
+@export("ghostty_render_state_image_iterator_free")
+pub fn image_iterator_free(walk: Any) { provide { std.Unsafe } { provide { Heap } { Heap.free(walk) } } }
+
+@export("ghostty_render_state_image_iterator_next")
+pub fn image_iterator_next(walk: Any) -> bool { false }
+
+@export("ghostty_render_state_image_get")
+pub fn image_get(walk: Any, data: i32, out: Any) -> i32 { INVALID }
