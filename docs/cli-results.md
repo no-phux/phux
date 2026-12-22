@@ -31,9 +31,9 @@ still return a receipt on stdout.
 | `send-keys`, `paste` | `sent: true`, `terminal_id` (first), `terminal_ids[]`, `events` per pane. Satellite IDs are null. With `--when-quiet`, `server_too_old` exits 2 and `timed_out` exits 124. Earlier panes in a tag can already have received input; reconcile unknown delivery before retrying. |
 | `resize` | `terminal_id` (null for a satellite), `requested` and `applied` (each `cols`, `rows`), `held`. A size mismatch prints the receipt with `held: false` and exits 1. |
 | `take`, `give` | `terminal_id` (null for a satellite), `held`, `ttl_secs` (null on release or without a positive TTL) |
-| `signal` | `target`, `signal`, `delivered: true` |
-| `kill` | `target`, `killed` (nullable), `accepted: true`, `end_observed: false`. Acceptance alone cannot establish process exit. |
-| `rename` | `session` (new name), `renamed_from` |
+| `signal` | `target`, `signal`, `delivered` and `signaled` (both true) |
+| `kill` | `target`, `killed` (nullable), `accepted: true`, `end_observed: false`. Acceptance does not prove exit. |
+| `rename` | `session` (new name), `renamed_from`, `renamed` (`from`, `to`) |
 | `detach` | `session`, `detached` (count) |
 | `ask` | `event: "asked"`, `terminal`, `id`, `question`, `suggestions[]`, nullable `elapsed_seconds`, `surface?`. [Limits](./building.md#read-and-answer-asks). |
 | `approvals`; `approve`, `deny` | [Records](./agents.md#approval-records) and decisions. |
@@ -120,7 +120,7 @@ fields. These modes change what to expect:
 Both styles carry booleans `bold`, `faint`, `italic`, `underline`, `blink`,
 `inverse`, `invisible`, `strikethrough`, `overline`. Each of `fg` and `bg`
 has `kind`: `default`, `palette` with `index`, or `rgb` with `r`, `g`, `b`.
-All color components and indices range from 0 to 255.
+Components and indices are 0–255.
 
 For HTML or VT, read `rendered`; `lines` and `scrollback` are empty.
 A reply missing `rendered` exits 2 (`format_unsupported`). `--since-agent`
@@ -134,7 +134,7 @@ and grant results out of logs.
 
 | Command | Fields |
 | --- | --- |
-| `share`, `workload` | Parent option inherited by the selected subcommand. Both parents require a subcommand. |
+| `share`, `workload` | Parent options for the chosen subcommand, which is required. |
 | `api list` | `source`, `authority`, `instance`, `authorization`, `operations[]`, `error_outcomes`, `execution_contracts`, `events`. Connection failure exits 1: text on stderr, or `error.code: "transport"` JSON under `--json`. |
 | `snapshot` | Pane v3: `pane`, `cols`, `rows`, `cursor`, `lines`, `scrollback`; optional `title`, `cells`, `soft_wrap`, `truncated`, `truncated_reason`, `rendered`, `rendered_error`. Rendered view v1: `cols`, `rows`, `cursor`, dense `cells[]`. See [snapshot JSON](./scripting.md#snapshot-json) for resource variants. |
 | `watch` | One [watch event](./resource-kinds.md#watch-events) per line. Optional final stderr resume record: `cursor`, `cursor_void`. |
@@ -142,7 +142,7 @@ and grant results out of logs.
 | `cp` | `src`, `dst_host`, `dst_path`, `bytes`, `sha256`. |
 | `notify`, `notify-mode`, `seen` | Respectively `terminal` and `note`; `terminals` and `mode`; `terminals`. |
 | `open-url`, `pane link`, `reopen` | Respectively `url`, `opened`; `id`, `link`; `terminal_id` (string). |
-| `tag add`, `tag rm`, `tag ls` | `terminals[]` (`terminal`, `tags`). |
+| `tag add`, `tag rm`, `tag ls` | `action`, `terminals[]` (`terminal`, `tags`). |
 | `insert-pane`, `swap-pane` | `operation`, `session_id`. Insert adds `target_terminal_id`, `new_terminal_id`, `direction`, `ratio`. Swap adds `first_terminal_id`, `second_terminal_id`. |
 | `slot add`, `slot out`, `slot next`, `slot prev` | `operation`, `session_id`, `terminal_id`. Add includes `slot_terminal_id`. Out includes `direction`, `ratio`. |
 | `mv` | Pane placement: `operation`, `session_id`, `source_terminal_id`, `target_terminal_id`, `direction`, `ratio`; cross-session adds `source_session_id`, `cross_session`. Session destination uses the organization receipt below. |

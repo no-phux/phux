@@ -4,15 +4,13 @@
 
 use std::path::Path;
 
-use phux_client::agent::document::V1;
 use phux_client::attach::connection::Connection;
 use phux_client::layout::SplitDir;
-use phux_client::selector::format_terminal_id;
 use phux_client::spatial::{Direction, SpatialError, SpatialOp};
 use phux_client::spawn::{PlacedSpawn, PlacedSpawnError};
 use phux_protocol::ids::{GroupId, IdempotencyKey, ResourceId, SatelliteHost};
 use phux_protocol::wire::frame::{FrameKind, SpawnError, SpawnResource, SpawnResult};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use phux_client::pane_requests::{
     InsertPaneRequest, MovePaneRequest, RenameRequest, SpawnRequest, SwapPaneRequest, TagAction,
@@ -25,7 +23,6 @@ use crate::tools::{
     transport_error, warn_partial_view,
 };
 
-pub(crate) mod document;
 mod signal;
 pub(crate) use signal::signal;
 
@@ -260,19 +257,7 @@ pub(crate) async fn tag(args: &Value) -> Result<Value, ToolError> {
         Err(phux_client::tags::TagError::Attach(err)) => return Err(err.into()),
     };
     crate::tools::warn_partial_view("tag", outcome.view.notices());
-    let terminals = outcome
-        .rows
-        .iter()
-        .map(|(id, tags)| document::TagRow {
-            terminal: format_terminal_id(id),
-            tags: tags.clone(),
-        })
-        .collect();
-    Ok(json!(document::TagDocument {
-        schema_version: V1,
-        action,
-        terminals,
-    }))
+    Ok(phux_client::tags::tag_document(action, &outcome.rows))
 }
 
 // -----------------------------------------------------------------------------
@@ -295,13 +280,7 @@ pub(crate) async fn rename(args: &Value) -> Result<Value, ToolError> {
     match renamed {
         Ok(()) => {
             conn.shutdown().await;
-            Ok(json!(document::RenameDocument {
-                schema_version: V1,
-                renamed: document::Renamed {
-                    from: session,
-                    to: new_name,
-                },
-            }))
+            Ok(phux_client::session::rename_document(&session, &new_name))
         }
         Err(phux_client::session::RenameError::Attach(err)) => {
             drop(conn);
@@ -386,6 +365,7 @@ pub(crate) async fn spatial(args: &Value, edit: Spatial) -> Result<Value, ToolEr
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn spawn_split_names_the_divider() {
