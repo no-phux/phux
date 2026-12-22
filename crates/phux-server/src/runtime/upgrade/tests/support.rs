@@ -140,6 +140,10 @@ pub(super) fn unexecutable_plan(
         _blob_file: blob_file,
         _listener_fd: dup_listener(listener.as_raw_fd()).unwrap(),
         _delegated_listeners: Vec::new(),
+        carried: Carried {
+            panes: Vec::new(),
+            sessions: Vec::new(),
+        },
         cuts: vec![AgentSessionUpgrade::holding(seal)],
     };
     (plan, listener, original)

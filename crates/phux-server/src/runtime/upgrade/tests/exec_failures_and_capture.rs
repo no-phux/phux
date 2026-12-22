@@ -25,6 +25,32 @@ async fn actual_exec_failure_resumes_the_next_append_without_a_barrier() {
     .await;
 }
 
+/// A pane or session the blob names went after the blob was written. The
+/// resumed image could not start, so the exec is called off.
+#[tokio::test(flavor = "current_thread")]
+async fn exec_is_called_off_when_a_carried_record_is_gone() {
+    crate::runtime::test_support::local(async {
+        let state = SharedState::new();
+        let _ = state.with_mut(old_image_with_agent_sessions);
+        let (blob, seal) = capture_blob(&state).await;
+        let (mut plan, _listener, _) = unexecutable_plan(seal);
+        plan.carried = Carried::of(&blob);
+        assert_eq!(plan.carried.panes.len(), blob.panes.len());
+        assert!(plan.carried.require(&state).is_ok());
+        for pane in &blob.panes {
+            let wire = phux_protocol::ids::ResourceId::local(pane.wire_id);
+            state.with_mut(|s| {
+                if let Some(core) = s.idspace.resource_from_wire(&wire) {
+                    let _ = s.reap_resource(core);
+                }
+            });
+        }
+        let error = plan.exec(&state).await.to_string();
+        assert!(error.contains("retry the upgrade"), "{error}");
+    })
+    .await;
+}
+
 /// Wire ids are interned lazily, so a session or pane no client has read yet
 /// has none. The upgrade must still carry it: dropping it loses the PTY.
 #[tokio::test(flavor = "current_thread")]

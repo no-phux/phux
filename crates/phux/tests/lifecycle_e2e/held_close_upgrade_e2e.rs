@@ -28,6 +28,26 @@ fn a_closed_pane_ends_with_its_grace_across_an_upgrade() {
     );
 }
 
+/// A close whose grace runs out while the new binary is being checked removes
+/// a pane the handoff already names. The upgrade is called off with every
+/// other pane still running, and a retry goes through.
+#[test]
+#[ignore = "spawns a real phux server + performs a real in-place re-exec; run via `just e2e`."]
+fn a_close_that_runs_out_during_an_upgrade_stops_no_server() {
+    let server = start();
+    let kept = server.spawn_pane(std::path::Path::new("/bin/cat"));
+    let closed = server.spawn_pane(std::path::Path::new("/bin/cat"));
+    hold(&server, closed, Duration::from_millis(200));
+    let (code, _, stderr) = server.run(&["upgrade"]);
+    assert!(
+        code == 0 || stderr.contains("retry the upgrade"),
+        "{code} {stderr}"
+    );
+    server.upgrade();
+    assert!(runs(&server, kept), "the other panes survive");
+    assert!(!runs(&server, closed), "the closed one is gone");
+}
+
 fn start() -> ServerGuard {
     ServerGuard::builder("heldupg")
         .seed_command("exec sleep 600")
