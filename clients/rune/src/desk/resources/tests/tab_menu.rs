@@ -298,3 +298,50 @@ fn the_pane_menu_greys_out_what_has_nothing_to_act_on() {
     }
     assert!(offered(&rt, command_title(Shortcut::CloseTerminal)));
 }
+
+/// Terminals 1 and 2 in a tab each; 3 is in none and on screen, as after an
+/// older app opened it, or a script did.
+fn a_pane_in_no_tab() -> (Arc<Client>, Runtime<Desk>) {
+    let mut arrangement = doc(LayoutNode::Leaf(id(1)));
+    arrangement.add_group("two".to_owned(), id(2));
+    arrangement.active = 0;
+    let (client, mut rt) = fixture(&records(), &arrangement);
+    rt.update(|d, _| {
+        d.settings.confirm_close = true;
+        d.show(&id(3), "work");
+    });
+    step(&mut rt);
+    assert_eq!(focus(&rt), Some(id(3)));
+    let _ = outbound(&client);
+    (client, rt)
+}
+
+/// No tab is the active one, so Close Tab means the pane on screen, never
+/// the first tab.
+#[test]
+fn close_tab_never_closes_a_tab_the_pane_on_screen_is_not_in() {
+    let (_client, mut rt) = a_pane_in_no_tab();
+    assert!(rt.state.connection.tabs.list.iter().all(|tab| !tab.active));
+    rt.update(|d, tx| d.shortcut(crate::keys::Shortcut::CloseTab, tx));
+    assert_eq!(rt.state.pending, Some(Pending::Close(id(3))));
+}
+
+/// "Other", "to the right" and the tab to rename or lock have no tab to
+/// start from; stepping starts at an end.
+#[test]
+fn tab_commands_do_not_start_from_a_tab_the_pane_is_not_in() {
+    use crate::keys::Shortcut;
+    let (client, mut rt) = a_pane_in_no_tab();
+    rt.update(|d, _| {
+        d.close_other_tabs(None);
+        d.close_tabs_to_right(None);
+        d.rename_active_tab();
+        d.toggle_tab_lock();
+    });
+    assert_eq!(rt.state.pending, None);
+    assert_eq!(rt.state.connection.tabs.renaming, None);
+    assert!(outbound(&client).is_empty());
+    rt.update(|d, tx| d.shortcut(Shortcut::NextTab, tx));
+    step(&mut rt);
+    assert_eq!(focus(&rt), Some(id(1)));
+}

@@ -151,9 +151,12 @@ pub(super) fn list(doc: &ArrangementDoc, listed: &[ResourceId]) -> Vec<Tab> {
 impl Desk {
     pub(super) fn sync_tabs(&mut self, client: &Client, listed: &[ResourceId]) {
         let shown = self.has_tab_strip();
+        let active = self.connection.tabs.list.iter().find(|tab| tab.active);
+        let before = active.map(|tab| tab.id);
         self.connection.tabs.list = self
             .arrangement(client)
             .map_or_else(Vec::new, |(_, doc)| list(&doc, listed));
+        self.mark_active_tab(before);
         let connection = &mut self.connection;
         (connection.reorder).hold_tab_order(&mut connection.tabs.list);
         self.note_tab_strip(shown);
@@ -164,6 +167,22 @@ impl Desk {
             (self.connection.tabs.list.iter().find(|t| t.active), shown)
         {
             self.connection.tabs.focus.insert(tab.id, shown);
+        }
+    }
+
+    /// No tab is active while the pane on screen is in none: a command on "the
+    /// tab" must not take the first one for it. A new pane whose layout write
+    /// is on its way keeps the tab it came from marked, `before`.
+    fn mark_active_tab(&mut self, before: Option<[u8; 16]>) {
+        let Some(shown) = self.shown_layout_owner() else {
+            return;
+        };
+        if self.connection.tabs.list.iter().any(|tab| tab.holds(shown)) {
+            return;
+        }
+        let active = before.filter(|_| self.awaits_placement(shown));
+        for tab in &mut self.connection.tabs.list {
+            tab.active = Some(tab.id) == active;
         }
     }
 
