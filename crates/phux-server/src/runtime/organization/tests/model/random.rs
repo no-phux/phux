@@ -1,18 +1,32 @@
-//! Random steps through [`Model`], every one judged. [`KNOWN`] lists the
-//! faults the run steps over; each is reproduced by name in
-//! [`faults`](super::super::faults) or in core's `known_faults.rs`.
+//! Random steps through [`Model`], every one judged. [`known`] lists the
+//! faults the run steps over, by the step that causes each. Every one is
+//! reproduced by name in [`faults`](super::super::faults) or in core's
+//! `known_faults.rs`.
 
 use proptest::prelude::*;
 
 use super::*;
 
-/// What the random run tolerates.
-const KNOWN: &[Fault] = &[
-    Fault::ChildMovedAlone,
-    Fault::RemotePaneEndedWithSession,
-    Fault::PersistentSessionEnded,
-    Fault::PlacedTwice,
-];
+/// The known faults `step` can cause. Any other step that breaks the same
+/// rule fails the run.
+fn known(model: &Model, step: &Step) -> Vec<Fault> {
+    match step {
+        Step::Move { .. } => vec![Fault::ChildMovedAlone],
+        Step::Undo { n } => pick(&model.moves, *n).map_or_default(|undo| {
+            let original = ow::core_operation(&undo);
+            oracle::undo_brings_back(&model.org(), &original)
+        }),
+        // `KILL_RESOURCES` deletes a session it empties, remote tabs and all.
+        // A session close that runs out ends its panes the same way, whatever
+        // session they have moved to since.
+        Step::Kill { tab: false, .. } | Step::Expire => vec![
+            Fault::PersistentSessionEnded,
+            Fault::RemotePaneEndedWithSession,
+        ],
+        Step::Reopen { .. } => vec![Fault::PlacedTwice],
+        _ => Vec::new(),
+    }
+}
 
 #[derive(Debug, Clone)]
 enum Step {
@@ -249,8 +263,9 @@ proptest! {
             tokio::time::pause();
             let mut model = Model::new();
             for step in &steps {
+                let known = known(&model, step);
                 let mut broken = model.judge(step).await;
-                broken.retain(|fault| !KNOWN.contains(fault));
+                broken.retain(|fault| !known.contains(fault));
                 assert!(broken.is_empty(), "{broken:?} after {step:?}");
             }
         });

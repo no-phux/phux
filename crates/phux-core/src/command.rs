@@ -196,7 +196,8 @@ pub enum Op {
         placement: Option<CreatePlacement>,
     },
     /// Move one resource between sessions, with everything bound to it
-    /// there. Membership only.
+    /// there. Membership only for the named one: the caller places it, and
+    /// whatever came along with a place gets a tab of its own.
     ResourceMove {
         /// The resource.
         resource: ResourceKey,

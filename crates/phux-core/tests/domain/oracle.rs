@@ -10,8 +10,8 @@
 //! are held to one statement of the rules.
 
 use phux_core::{
-    ArrangementOwner, EntryRef, EntryTarget, ExecState, ExitPolicy, Group, Op, Org, ResourceKey,
-    Session, SessionKey, SessionLifetime,
+    ArrangementOwner, EntryRef, EntryTarget, ExecState, ExitPolicy, Group, InverseEdit, Op,
+    OperationId, Org, ResourceKey, Session, SessionKey, SessionLifetime,
 };
 
 /// A rule a committed step broke.
@@ -108,6 +108,35 @@ pub(crate) fn faults(before: &Org, after: &Org, intent: &Intent) -> Vec<Fault> {
         {
             faults.push(Fault::UnnamedTabChanged);
         }
+    }
+    faults
+}
+
+/// The faults that undoing `original` brings back because they were there
+/// before it: a child apart from its parent, a pane placed twice.
+pub(crate) fn undo_brings_back(org: &Org, original: &OperationId) -> Vec<Fault> {
+    let undo = org.receipt(original).and_then(|r| r.undo.as_ref());
+    let inverse = undo.map_or(&[][..], |undo| &undo.inverse);
+    let home = |key: &ResourceKey| {
+        let back = inverse.iter().find_map(|edit| match edit {
+            InverseEdit::Membership { resource, to } if resource == key => Some(*to),
+            _ => None,
+        });
+        back.or_else(|| org.resource(key).map(|r| r.session))
+    };
+    let parts = org.resources().any(|child| {
+        let parent = child.provenance.parent;
+        parent.is_some_and(|parent| home(&parent) != home(&child.key))
+    });
+    let doubled = inverse
+        .iter()
+        .any(|edit| matches!(edit, InverseEdit::Arrangement { groups, .. } if repeats(groups) > 0));
+    let mut faults = Vec::new();
+    if parts {
+        faults.extend([Fault::ChildMovedAlone, Fault::ChildLeftBehind]);
+    }
+    if doubled {
+        faults.push(Fault::PlacedTwice);
     }
     faults
 }
