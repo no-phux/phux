@@ -183,8 +183,8 @@ fn rows(world: &mut World) -> Vec<Row> {
                 terminal: t.clone(),
                 owner_terminal: world.beta.clone(),
             },
-            &[&[&s("bind", &ta), &s("bind", &tb)]],
-            &[&[&s("bind", &ta)], &[&s("bind", &tb)]],
+            &[&[&s("organize", &ga), &s("organize", &gb)]],
+            &[&[&s("organize", &ga)], &[&s("organize", &gb)]],
         ),
         on_terminal(
             FrameKind::SubscribeEvents {

@@ -291,7 +291,6 @@ pub(super) fn needs_for(
         Subject::EveryNamedTerminal => Some(every_named(s, verbs, request)),
         Subject::SessionsOfNamedTerminals => Some(sessions_of_named(s, verbs, request)),
         Subject::AttachedTerminals => Some(attached_terminals(s, client, verbs)),
-        Subject::MovedAndOwnerTerminals => moved_and_owner(s, verbs, request),
         Subject::ResolvedGroup | Subject::SelectedLocalGroup | Subject::NamedSession => {
             resolved_group(s, request).map(one)
         }
@@ -346,7 +345,6 @@ const fn subject_kind(subject: Subject) -> &'static str {
         Subject::NamedTerminal
         | Subject::EveryNamedTerminal
         | Subject::AttachedTerminals
-        | Subject::MovedAndOwnerTerminals
         | Subject::ParentOfNamed
         | Subject::ParentOfNamedAndGlobal
         | Subject::KeyedResource => "terminal",

@@ -330,7 +330,8 @@ fn dangerous_methods_are_exactly_the_adr_0128_list() {
 /// R07: the v2 verbs gate only the organization commands and the
 /// delegation commands that came with them, plus a `HOLD_CLOSE` that ends a
 /// session, which is a `SESSION_KILL` after a wait, and the keep-empty write
-/// that lets one end. Every other legacy command
+/// that lets one end, and `MOVE_RESOURCE`, which does what `RESOURCE_MOVE`
+/// does. Every other legacy command
 /// and frame keeps exactly the verbs it needed before, so no stored grant
 /// loses an operation, and every organization method is gated on
 /// `features_ext.ORGANIZATION`.
@@ -376,8 +377,8 @@ fn only_organization_commands_need_the_v2_verbs() {
     }
     for (frame, rule) in frame_samples() {
         let needs_v2 = rule.verb_set().bits() & v2.bits() != 0;
-        let ends_session = rule.case == F_KEEP_EMPTY_CLEAR.case;
-        assert_eq!(needs_v2, ends_session, "{frame:?}");
+        let organizes = [F_KEEP_EMPTY_CLEAR.case, F_MOVE_RESOURCE.case];
+        assert_eq!(needs_v2, organizes.contains(&rule.case), "{frame:?}");
     }
 }
 

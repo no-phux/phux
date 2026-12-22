@@ -157,6 +157,21 @@ fn sessions_of_named(s: &ServerState, verbs: Verbs, request: Request<'_>) -> Vec
         .collect()
 }
 
+/// `MOVE_RESOURCE`: the moved Terminal, its session, and the destination
+/// owner's, as `RESOURCE_MOVE` needs. A Terminal in no local session needs a
+/// grant on the host, which then hears why the move failed.
+fn moved_terminal(s: &ServerState, verbs: Verbs, frame: &FrameKind) -> Option<Vec<Need>> {
+    let FrameKind::MoveResource { terminal, owner_terminal, .. } = frame else {
+        return None;
+    };
+    let session = |wire| {
+        let group = TerminalPoint::of(s, wire).local_group();
+        group.map_or(Point::LocalHost, Point::Group)
+    };
+    let points = [terminal_subject(s, terminal), session(terminal), session(owner_terminal)];
+    Some(points.map(|point| Need::new(verbs, point)).into())
+}
+
 /// `APPEND_RESOURCE_OUTPUT` is admitted through the parent only; a
 /// parentless local resource is its own subject; a satellite child fails
 /// closed.
