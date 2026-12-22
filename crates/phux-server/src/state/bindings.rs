@@ -48,15 +48,16 @@ impl ClosePlan {
 }
 
 impl ServerState {
-    /// `parent`'s descendants, breadth-first.
+    /// `parent`'s descendants, breadth-first, and never `parent` itself.
     #[must_use]
     pub(crate) fn resource_descendants(&self, parent: ResourceId) -> Vec<ResourceId> {
         let mut descendants = self.sessions.registry.children(parent);
+        descendants.retain(|child| *child != parent);
         let mut index = 0;
         while index < descendants.len() {
             let current = descendants[index];
             for child in self.sessions.registry.children(current) {
-                if !descendants.contains(&child) {
+                if child != parent && !descendants.contains(&child) {
                     descendants.push(child);
                 }
             }
@@ -337,6 +338,20 @@ mod tests {
             state.resource_descendants(grandparent),
             vec![child, grandchild]
         );
+    }
+
+    /// Whatever parents a handle ends up with, no close goes round.
+    #[test]
+    fn two_that_name_each_other_are_each_the_others_only_descendant() -> Result<(), &'static str> {
+        let mut state = ServerState::new();
+        let (terminal, child, grandchild) = three_level_tree(&mut state);
+        let row = state.registry_mut().resource_mut(child);
+        row.ok_or("the child is live")?.parent = Some(grandchild);
+        assert_eq!(state.resource_descendants(child), [grandchild]);
+        assert_eq!(state.resource_descendants(grandchild), [child]);
+        assert_eq!(state.resource_descendants(terminal), []);
+        assert_eq!(state.close_resources(&[child], CloseReason::Killed), 2);
+        Ok(())
     }
 
     #[test]

@@ -16,6 +16,7 @@ mod known_faults;
 mod layout;
 mod layout_steps;
 mod oracle;
+mod parent_walks;
 mod parents;
 mod registry;
 mod support;
