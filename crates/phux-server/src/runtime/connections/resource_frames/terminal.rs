@@ -4,10 +4,11 @@ use phux_protocol::ids::ResourceId as WireResourceId;
 use phux_protocol::wire::frame::{ErrorCode, FrameKind};
 
 use super::ResourceFrame;
+use super::attached_input_resource;
 use crate::runtime::apps::terminal::history::{HistoryPageRequest, serve_history_request};
 use crate::runtime::apps::terminal::input_lane::{InputLaneHandle, InputStalled, RoutedInput};
 use crate::runtime::commands::terminal::{
-    handle_frame_ack, handle_terminal_input, handle_terminal_resize, on_attached_input,
+    handle_frame_ack, handle_terminal_input, handle_terminal_resize, note_attached_input,
 };
 use crate::runtime::connections::dispatch::{ConnectionEnding, FrameFlow, direction_invalid};
 use crate::state::{ClientId, Line, SharedState};
@@ -108,7 +109,8 @@ pub(super) async fn serve_frame(ctx: ResourceFrame<'_>, frame: FrameKind) -> Fra
     FrameFlow::Continue(())
 }
 
-/// Route one structured input event. Lane-bound input first takes a
+/// Route one structured input event. A legacy printable key is written at
+/// once when nothing is ahead of it. Lane-bound input first takes a
 /// pane input credit (ADR-0144), and while the pane is saturated this
 /// connection reads no further frame: the event waits rather than being
 /// dropped, and the transport pushes back on the sender. A pane that
@@ -119,19 +121,39 @@ async fn route_input(
     terminal_id: WireResourceId,
     input: TerminalInput,
 ) -> FrameFlow {
-    let parts = ctx
+    phux_perf::echo_hop::record("server_recv");
+    let mut parts = ctx
         .lane
         .filter(|_| terminal_id.is_local())
         .map(crate::runtime::apps::ConnectionLane::parts);
-    let lane = parts.as_ref().map(|(lane, _)| *lane);
-    let credit = match parts {
-        Some((_, credits)) => {
+    if parts.is_some() && ctx.token.is_cancelled() {
+        return FrameFlow::Break(ConnectionEnding::Cancelled);
+    }
+    let key = matches!(input, TerminalInput::Key(_)) && phux_perf::echo_hop::fast_path_enabled();
+    // This needs no credit. Input that holds one is on its way to the PTY,
+    // and the inline path refuses while any is; input that waits for one
+    // stops this connection's reading, so nothing here can pass it.
+    let pool = if key {
+        match try_inline_key(ctx.state, ctx.client_id, &terminal_id, &input) {
+            Inline::Consumed => {
+                if let Some((_, credits)) = &mut parts {
+                    credits.drained(&terminal_id);
+                }
+                return FrameFlow::Continue(());
+            }
+            Inline::Queue(pool) => pool,
+        }
+    } else {
+        None
+    };
+    let (lane, credit) = match parts {
+        Some((lane, credits)) => {
             let acquired = tokio::select! {
                 biased;
                 () = ctx.token.cancelled() => {
                     return FrameFlow::Break(ConnectionEnding::Cancelled);
                 }
-                acquired = credits.acquire(ctx.state, &terminal_id) => acquired,
+                acquired = credits.acquire_from(pool, ctx.state, &terminal_id) => acquired,
             };
             let Ok(credit) = acquired else {
                 crate::runtime::send_error(
@@ -142,58 +164,60 @@ async fn route_input(
                 .await;
                 return FrameFlow::Continue(());
             };
-            credit
+            (Some(lane), credit)
         }
-        None => None,
+        None => (None, None),
     };
     // The host accounted for view activity before delivery admission. Do not
     // count accepted input a second time after waiting for its lane credit.
-    route_client_input(ctx.state, lane, ctx.client_id, terminal_id, input, credit).await;
+    queue_input(ctx.state, lane, ctx.client_id, terminal_id, input, credit).await;
     FrameFlow::Continue(())
 }
 
-/// Note that `client_id` is typing, then write a legacy printable key on the
-/// receive task when the PTY writer is idle. `true` means the event was
-/// consumed (written or refused).
-///
-/// Both under one lock, and the note first, so a quiet-gated `APPLY_INPUT`
-/// admitted after this key is refused rather than written ahead of it.
-fn note_and_try_inline(
+/// What became of a key offered to the inline write.
+enum Inline {
+    /// Written, or refused for good.
+    Consumed,
+    /// It must queue, spending a credit of this pool if the pane was found.
+    Queue(Option<phux_terminal_api::actor::InputCreditPool>),
+}
+
+/// Write one legacy printable key on the receive task when the PTY writer
+/// is idle. Authority, the write and the notes of it share one lock. A key
+/// that must queue leaves no note: it may yet be refused for want of room.
+fn try_inline_key(
     state: &SharedState,
     client_id: ClientId,
     terminal_id: &WireResourceId,
     input: &TerminalInput,
-) -> bool {
-    let line = typed_line(input);
-    let inline = matches!(input, TerminalInput::Key(_)) && phux_perf::echo_hop::fast_path_enabled();
-    if line.is_none() && !inline {
-        return false;
-    }
-    let result = state.with_mut(|s| {
-        if let Some(line) = line {
-            s.note_typing(terminal_id, client_id, line);
+) -> Inline {
+    use phux_terminal_api::actor::TerminalResource as _;
+    use phux_terminal_api::input::DirectWrite;
+    state.with_mut(|s| {
+        let Some((pane, resource)) = attached_input_resource(s, client_id, terminal_id) else {
+            return Inline::Queue(None);
+        };
+        let Ok(handle) = resource.terminal() else {
+            return Inline::Queue(None);
+        };
+        match handle.ordered_input.try_inline(input) {
+            DirectWrite::Wrote | DirectWrite::Handled => {
+                if let Some(line) = typed_line(input) {
+                    s.note_typing(terminal_id, client_id, line);
+                }
+                note_attached_input(s, client_id, terminal_id, pane, "INPUT_KEY");
+                Inline::Consumed
+            }
+            DirectWrite::Busy => Inline::Queue(Some(handle.ordered_input.credits())),
         }
-        if !inline {
-            return None;
-        }
-        on_attached_input(s, client_id, terminal_id, "INPUT_KEY", |_, handle| {
-            handle.ordered_input.try_inline(input)
-        })
-    });
-    matches!(
-        result,
-        Some(
-            phux_terminal_api::input::DirectWrite::Wrote
-                | phux_terminal_api::input::DirectWrite::Handled
-        )
-    )
+    })
 }
 
-/// Route one decoded `INPUT_*` event: a local pane id goes to the input lane
+/// Queue one decoded `INPUT_*` event: a local pane id goes to the input lane
 /// (ADR-0044) when there is one, spending `credit` (ADR-0144); satellite ids
 /// and the no-lane path use the inline [`handle_terminal_input`] with the
 /// same gates.
-async fn route_client_input(
+async fn queue_input(
     state: &SharedState,
     input_lane: Option<&InputLaneHandle>,
     client_id: ClientId,
@@ -201,10 +225,6 @@ async fn route_client_input(
     input: TerminalInput,
     credit: Option<phux_terminal_api::actor::InputCredit>,
 ) {
-    phux_perf::echo_hop::record("server_recv");
-    if note_and_try_inline(state, client_id, &terminal_id, &input) {
-        return;
-    }
     let frame_label = match &input {
         TerminalInput::Key(_) => "INPUT_KEY",
         TerminalInput::Mouse(_) => "INPUT_MOUSE",
@@ -212,23 +232,29 @@ async fn route_client_input(
         TerminalInput::Paste(_) => "INPUT_PASTE",
         TerminalInput::ClipboardReply { .. } => "CLIPBOARD_REPLY",
     };
-    if let Some(lane) = input_lane
-        && terminal_id.is_local()
-    {
+    let lane = input_lane.filter(|_| terminal_id.is_local());
+    let ahead = state.with_mut(|s| {
+        // Before delivery, so a quiet-gated `APPLY_INPUT` admitted after this
+        // key is refused rather than written ahead of it.
+        if let Some(line) = typed_line(&input) {
+            s.note_typing(&terminal_id, client_id, line);
+        }
         // Arm before the send. `pending` is still zero while this key sits
         // in the lane thread; the next printable would otherwise write the
         // PTY ahead of it. `ROUTE_INPUT` and `APPLY_INPUT` arm in the lane
         // admission, so every source for the pane shares this count.
-        let ahead = crate::runtime::apps::terminal::input_lane::arm_pane_lane(state, &terminal_id);
-        lane.route(
-            RoutedInput::attached(client_id, terminal_id, input, frame_label)
-                .with_credit(credit)
-                .with_lane_ahead(ahead),
-        )
-        .await;
+        lane.and_then(|_| crate::runtime::apps::terminal::input_lane::arm_lane(s, &terminal_id))
+    });
+    let Some(lane) = lane else {
+        handle_terminal_input(state, client_id, &terminal_id, input, frame_label);
         return;
-    }
-    handle_terminal_input(state, client_id, &terminal_id, input, frame_label);
+    };
+    lane.route(
+        RoutedInput::attached(client_id, terminal_id, input, frame_label)
+            .with_credit(credit)
+            .with_lane_ahead(ahead),
+    )
+    .await;
 }
 
 /// What `input` does to the pane's input line, or `None` when it is not

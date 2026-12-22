@@ -37,7 +37,7 @@ use self::encode::{
     LaneEncoderSet, encode_input, encoder_for, handoff_encoded, prune_closed_encoders,
 };
 pub(crate) use self::handle::InputLaneHandle;
-pub(crate) use self::handle::arm_pane_lane;
+pub(crate) use self::handle::arm_lane;
 pub(crate) use self::host::ConnectionLane;
 #[cfg(any(test, feature = "testing"))]
 pub(crate) use self::lane::StagedLane;
