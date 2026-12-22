@@ -72,3 +72,6 @@ pub use store::{
     AddObjective, Applied, DB_FILE, EditObjective, ListFilter, Objective, RaiseSignal,
     RevisionEdit, Signal, StateEdit, Store, store_path,
 };
+
+#[cfg(test)]
+mod frozen_store_tests;
