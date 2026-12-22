@@ -69,6 +69,10 @@ pane after installing.
 | fx | the built-in `fx acp` profile ([ACP sessions](./acp.md)), or register [MCP](#mcp) |
 | Anything else | [MCP](#mcp), or [report state yourself](#agents-without-an-integration) |
 
+Grok also loads Claude Code plugins but runs only one plugin named `phux`,
+preferring its own. If you use both agents, install both plugins: with the
+Claude Code plugin alone, a Grok pane reports as Claude.
+
 The optional [OpenCode Rune fleet panel](../integrations/opencode-rune/README.md)
 shows the fleet, questions, held actions and sessions in that app. From a
 phux checkout, `sh integrations/opencode-rune/scripts/install.sh` installs
