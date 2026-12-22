@@ -8,14 +8,15 @@ use phux_core::{
     ArrangementOwner, Delta, InstanceId, Org, ResourceKey, Revision, SessionKey, Stamp,
 };
 
-use super::Step;
+use super::describe::fields;
 use super::given::{GENERATION, unknown};
 use super::take::{Reader, block_key, take};
+use super::{Differs, Step};
 
 /// The records `step` changed that are not the same in `model`, which was
 /// `before`. What is bound to a block that changed is looked at too: 1.x says
 /// nothing about it.
-pub(super) fn touched(before: &Model, model: &Model, step: &Step<'_>) -> Vec<Record> {
+pub(super) fn touched(before: &Model, model: &Model, step: &Step<'_>) -> Vec<Differs> {
     let read = Reader { org: step.org };
     let mut differs = Vec::new();
     for delta in &step.transition.deltas {
@@ -40,34 +41,30 @@ pub(super) fn touched(before: &Model, model: &Model, step: &Step<'_>) -> Vec<Rec
         match delta {
             Delta::PutSession(old) => differs.extend(session(model, read, old.key)),
             Delta::DeleteSession(key) => {
-                let gone = model.session(*key).is_none();
-                differs.extend((!gone).then_some(Record::Session(*key)));
-            }
-            Delta::PutResource(old) => differs.extend(block(model, read, old.key)),
-            Delta::RemoveResource(key) => {
-                let gone = model.block(block_key(*key)).is_none();
-                differs.extend((!gone).then_some(Record::Block(block_key(*key))));
+                let is = model.session(*key).cloned();
+                differs.extend(unlike(Record::Session(*key), is.as_ref(), None));
             }
             Delta::PutArrangement(old) => {
                 if let ArrangementOwner::Session(session) = old.owner {
                     differs.extend(tabs(model, read, session));
                 }
             }
-            // Its session goes with it.
-            Delta::DeleteArrangement(_) => {}
+            // Blocks are compared above, with what is bound to them, and a
+            // layout goes with its session.
+            Delta::PutResource(_) | Delta::RemoveResource(_) | Delta::DeleteArrangement(_) => {}
         }
     }
     differs
 }
 
-fn session(model: &Model, read: Reader<'_>, key: SessionKey) -> Option<Record> {
+fn session(model: &Model, read: Reader<'_>, key: SessionKey) -> Option<Differs> {
     let is = model.session(key).cloned().map(session_said);
     // Its order is compared with its tabs, when they changed.
-    let same = is == read.session(key, &[]).map(session_said);
-    (!same).then_some(Record::Session(key))
+    let old = read.session(key, &[]).map(session_said);
+    unlike(Record::Session(key), is.as_ref(), old.as_ref())
 }
 
-fn block(model: &Model, read: Reader<'_>, key: ResourceKey) -> Option<Record> {
+fn block(model: &Model, read: Reader<'_>, key: ResourceKey) -> Option<Differs> {
     let is = model.block(block_key(key)).cloned();
     let old = read.org.resource(&key).map(|old| read.block(old));
     // A block has a place exactly when a tab has it, and tabs are compared.
@@ -77,34 +74,36 @@ fn block(model: &Model, read: Reader<'_>, key: ResourceKey) -> Option<Record> {
             ..block
         })
     };
-    (said(is) != said(old)).then_some(Record::Block(block_key(key)))
+    unlike(
+        Record::Block(block_key(key)),
+        said(is).as_ref(),
+        said(old).as_ref(),
+    )
 }
 
-fn tabs(model: &Model, read: Reader<'_>, session: SessionKey) -> Vec<Record> {
+fn tabs(model: &Model, read: Reader<'_>, session: SessionKey) -> Vec<Differs> {
     let layout = read.layout(session);
     let order: Vec<_> = layout.tabs.iter().map(|tab| tab.key).collect();
     let is = model.session(session);
     let mut differs = Vec::new();
-    if is.map_or(&[][..], |is| &is.tabs) != order {
-        differs.push(Record::Session(session));
-    }
+    let is = is.map_or_default(|is| is.tabs.clone());
+    differs.extend(unlike(Record::Session(session), Some(&is), Some(&order)));
     for tab in layout.tabs {
         let key = tab.key;
-        if model.tab(key).cloned().map(tab_said) != Some(tab_said(tab)) {
-            differs.push(Record::Tab(key));
-        }
+        let is = model.tab(key).cloned().map(tab_said);
+        differs.extend(unlike(Record::Tab(key), is.as_ref(), Some(&tab_said(tab))));
     }
     for entry in &layout.remote {
         let is = model.block(entry.0.key).cloned();
-        if is.map(block_said) != Some(block_said(entry.block(session))) {
-            differs.push(Record::Block(entry.0.key));
-        }
+        let old = block_said(entry.block(session));
+        let record = Record::Block(entry.0.key);
+        differs.extend(unlike(record, is.map(block_said).as_ref(), Some(&old)));
     }
     differs
 }
 
 /// Every record that is not the same in `model`.
-pub(super) fn all(model: &Model, org: &Org) -> Vec<Record> {
+pub(super) fn all(model: &Model, org: &Org) -> Vec<Differs> {
     let want = take(org);
     let is = model.clone().into_rows();
     let mut differs = Vec::new();
@@ -118,23 +117,48 @@ pub(super) fn all(model: &Model, org: &Org) -> Vec<Record> {
     let blocks = |rows: Vec<Block>| -> BTreeMap<BlockKey, _> {
         rows.into_iter().map(|b| (b.key, block_said(b))).collect()
     };
-    let (a, b) = (sessions(is.sessions), sessions(want.sessions));
-    differs.extend(unlike(&a, &b).map(Record::Session));
-    differs.extend(unlike(&tabs(is.tabs), &tabs(want.tabs)).map(Record::Tab));
-    differs.extend(unlike(&blocks(is.blocks), &blocks(want.blocks)).map(Record::Block));
+    differs.extend(unlikes(
+        &sessions(is.sessions),
+        &sessions(want.sessions),
+        Record::Session,
+    ));
+    differs.extend(unlikes(&tabs(is.tabs), &tabs(want.tabs), Record::Tab));
+    differs.extend(unlikes(
+        &blocks(is.blocks),
+        &blocks(want.blocks),
+        Record::Block,
+    ));
     let left = is.closes.len() + is.owed.len() + is.stops.len() + is.externals.len();
     let other = left > 0 || is.intake != want.intake || is.host != want.host;
-    differs.extend(other.then_some(Record::Host));
+    let host = Differs {
+        record: Record::Host,
+        fields: Vec::new(),
+    };
+    differs.extend(other.then_some(host));
     differs
 }
 
-fn unlike<K: Ord + Copy, V: PartialEq>(
-    a: &BTreeMap<K, V>,
-    b: &BTreeMap<K, V>,
-) -> impl Iterator<Item = K> {
-    let keys: BTreeSet<_> = a.keys().chain(b.keys()).copied().collect();
-    let unlike = keys.into_iter().filter(|key| a.get(key) != b.get(key));
-    unlike.collect::<Vec<_>>().into_iter()
+fn unlike<T: PartialEq + serde::Serialize>(
+    record: Record,
+    model: Option<&T>,
+    old: Option<&T>,
+) -> Option<Differs> {
+    (model != old).then(|| Differs {
+        record,
+        fields: fields(model, old),
+    })
+}
+
+fn unlikes<K: Ord + Copy, T: PartialEq + serde::Serialize>(
+    model: &BTreeMap<K, T>,
+    old: &BTreeMap<K, T>,
+    record: impl Fn(K) -> Record,
+) -> Vec<Differs> {
+    let keys: BTreeSet<_> = model.keys().chain(old.keys()).copied().collect();
+    let differs = keys
+        .into_iter()
+        .map(|key| unlike(record(key), model.get(&key), old.get(&key)));
+    differs.flatten().collect()
 }
 
 // What each record says without what only one side knows. Everything not

@@ -27,6 +27,12 @@ impl ServerState {
         &mut self.sessions.registry
     }
 
+    /// Change records without a request, as only a test does.
+    #[cfg(test)]
+    pub(crate) fn rewrite_records(&mut self, transition: &phux_core::Transition) {
+        self.sessions.rewrite(transition);
+    }
+
     /// Mark `session` as touched by attach/input/focus activity.
     pub fn touch_session(&mut self, session: SessionId) {
         self.sessions.touch(session);
