@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
 use phux_core::block::{
-    ActsFor, Alias, Axis, Block, BlockKey, Caller, CloseTarget, Command, CreatorGeneration,
+    ActsFor, Alias, Axis, Block, BlockKey, Caller, Chosen, CloseTarget, Command, CreatorGeneration,
     CreatorName, Detached, EndsWith, Extra, Facts, Filled, FlavorRef, Given, Home, HostKey,
     LayoutNode, Model, NewBlock, OnEnd, Op, PlaceAt, Reach, Run, RunId, RunState, Session, Share,
     Side, StartNow, Tab, TabKey, Why, apply,
@@ -60,6 +60,7 @@ fn made_by() -> FlavorRef {
         creator: "acme.local".parse().unwrap(),
         flavor: "plain".parse().unwrap(),
         from: None,
+        base: None,
     }
 }
 
@@ -93,6 +94,7 @@ fn block(n: usize, session: SessionKey, host: Option<BlockKey>) -> Block {
         runs_in: None,
         started_by: Caller::server().attribution().into(),
         acts_for: ActsFor::Unknown.into(),
+        chosen: Chosen::default().into(),
         reach: Reach::Granted,
         created: Stamp(1),
         on_end: OnEnd::Remove,
@@ -152,7 +154,7 @@ fn host_of(blocks: usize) -> Model {
 
 struct Host {
     model: Model,
-    creators: BTreeMap<CreatorName, CreatorGeneration>,
+    creators: BTreeMap<CreatorName, BTreeSet<CreatorGeneration>>,
     keys: SequentialKeys,
     operations: usize,
 }
@@ -173,6 +175,7 @@ impl Host {
             server: SERVER,
             creators: &self.creators,
             filled: &filled[..new],
+            line1: false,
             may: &|_, _| true,
         };
         let now = Stamp(1000 + self.operations as u64);
@@ -290,7 +293,7 @@ fn main() {
         for blocks in sizes {
             let mut host = Host {
                 model: host_of(blocks),
-                creators: [(made_by().creator, CreatorGeneration::FIRST)].into(),
+                creators: [(made_by().creator, [CreatorGeneration::FIRST].into())].into(),
                 keys: SequentialKeys::new(*b"blockkey"),
                 operations: 0,
             };

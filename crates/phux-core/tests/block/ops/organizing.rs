@@ -113,6 +113,26 @@ fn a_block_moves_between_sessions_in_one_commit() {
         .iter()
         .filter(|e| matches!(e, Event::Moved(_)));
     assert_eq!(moves.count(), 3);
+}
+
+#[test]
+fn a_bound_pair_is_never_split_between_sessions() {
+    let mut host = Host::new();
+    let session = host.work();
+    let other = host.session("other", SessionLifetime::Persistent, Vec::new());
+    let target = host.block(new_tab(other));
+    let a = host.block(beside(target, Side::Left));
+    let bound = NewBlock {
+        bound_to: Some(a),
+        ..new_block(LOCAL)
+    };
+    let bound = host.open(bound, detached(other));
+    let why = Why::ShownWith { block: a };
+    let drawn = PlaceAt::Detached {
+        session: other,
+        why,
+    };
+    let drawn = host.open(new_block(LOCAL), drawn);
 
     // A bound block with a spot of its own is not left behind.
     host.ok(Op::Place {
@@ -123,12 +143,24 @@ fn a_block_moves_between_sessions_in_one_commit() {
         block: a,
         at: new_tab(session),
     };
-    assert_eq!(host.refused(back), Refusal::Bound(bound));
+    assert_eq!(
+        host.refused(back),
+        Refusal::Bound {
+            block: bound,
+            to: a
+        }
+    );
     let alone = Op::Place {
         block: bound,
         at: new_tab(session),
     };
-    assert_eq!(host.refused(alone), Refusal::Bound(bound));
+    assert_eq!(
+        host.refused(alone),
+        Refusal::Bound {
+            block: bound,
+            to: a
+        }
+    );
     // The tab takes both, and the detached one follows.
     let tab = host.tab(a);
     host.ok(Op::TabMove {
@@ -149,7 +181,13 @@ fn a_block_moves_between_sessions_in_one_commit() {
         to: other,
         index: 0,
     };
-    assert_eq!(host.refused(split), Refusal::Bound(bound));
+    assert_eq!(
+        host.refused(split),
+        Refusal::Bound {
+            block: bound,
+            to: a
+        }
+    );
     host.ok(Op::Place {
         block: bound,
         at: detached(session),
@@ -280,7 +318,8 @@ fn a_move_needs_permission_for_everything_it_takes() {
             refused,
             Refusal::Unauthorized {
                 verb: Verb::Organize,
-                on
+                on,
+                bound_to: None
             }
         );
     }
@@ -374,8 +413,21 @@ fn an_edit_whose_row_could_not_be_read_again_is_refused() {
         tab: tab_key(2),
         name: Some("still editable".to_owned()),
     };
-    // Its receipt has no room for the tab as it was.
     let original = host.ok(rename).operation;
+    host.ok(Op::Undo { original });
+}
+
+#[test]
+fn a_change_whose_undo_has_no_room_is_made_without_one() {
+    let nested = (0..248).fold(serde_json::json!(1), |inner, _| serde_json::json!([inner]));
+    let mut host = newer(|all| {
+        let mut layout = serde_json::to_value(&all.tabs[0].layout).unwrap();
+        layout["split"]["second"]["leaf"]["later"] = nested;
+        all.tabs[0].layout = serde_json::from_value(layout).unwrap();
+    });
+    let share = Share::new(10).unwrap();
+    let between = (block_key(1), block_key(2));
+    let original = host.ok(Op::SetDivider { between, share }).operation;
     assert_eq!(host.refused(Op::Undo { original }), Refusal::NothingToUndo);
 }
 

@@ -9,7 +9,7 @@
 //! out by comparing the copy with the original, so no request can forget to
 //! say.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -19,22 +19,25 @@ use super::names::CreatorName;
 use super::open::Open;
 use super::party::{ActsFor, Attribution, Evidence, Party};
 use super::record::{Block, Home};
-use super::request::{Filled, NewTab, Op};
+use super::request::{Filled, NewBlock, NewTab, Op, StartNow};
 use super::rule::Record;
 use crate::activation::Stamp;
 use crate::actor::{Actor, PrincipalId, Verb};
 use crate::keys::{CreatorGeneration, FreshKeys, InstanceId, OperationId};
 
 mod answer;
+mod arrange;
 mod blocks;
 mod close;
 mod commit;
 mod events;
+mod forget;
 mod open;
 mod place;
 mod restart;
 mod runs;
 mod sessions;
+mod stops;
 mod tabs;
 mod undo;
 mod work;
@@ -142,15 +145,26 @@ impl Caller {
 pub struct Given<'a> {
     /// This server process. It goes on every run started or resumed.
     pub server: InstanceId,
-    /// Every creator registered now. One that is missing can start nothing.
-    pub creators: &'a BTreeMap<CreatorName, CreatorGeneration>,
+    /// Every registration that is live now, by creator: one creator may have
+    /// several, each with its own runs. A creator that is missing can start
+    /// nothing, and one that is not among them may say nothing. What phux
+    /// starts goes to the newest.
+    pub creators: &'a BTreeMap<CreatorName, BTreeSet<CreatorGeneration>>,
     /// One for each new block in the request, in the order it lists them.
     pub filled: &'a [Filled],
     /// Whether the caller's grant allows a verb on a record. Asked about
     /// every record a request names or takes with it, before anything is
-    /// final. [`Verb::Create`] is asked of the session, or of the host for a
-    /// new session. Not asked for reports.
+    /// final.
+    ///
+    /// [`Verb::Create`] is asked of the session a block opens in and of the
+    /// other host it runs on, of the host for a new session, and of the block
+    /// for running it again. [`Verb::Observe`] is asked of a creator's id that
+    /// already names a block. Reports about runs are not asked about.
     pub may: &'a dyn Fn(Verb, &Record) -> bool,
+    /// The caller speaks 1.x, through the server's adapter. It may send
+    /// [`Op::SessionArrange`], use names 2.0 keeps for itself, and hear the
+    /// first answer to another principal's request, all as in 1.x.
+    pub line1: bool,
 }
 
 impl std::fmt::Debug for Given<'_> {
@@ -159,11 +173,17 @@ impl std::fmt::Debug for Given<'_> {
             .field("server", &self.server)
             .field("creators", &self.creators)
             .field("filled", &self.filled)
+            .field("line1", &self.line1)
             .finish_non_exhaustive()
     }
 }
 
 /// Carry out one request against `model`, which is not changed.
+///
+/// The caller first refuses ids it keeps as used but has no receipt for, such
+/// as one it could not read or one from 1.x. A report has no id worth
+/// keeping: the server hands each to this once, in the order its creator sent
+/// it, and never again.
 ///
 /// On success the caller commits [`Applied::transition`] durably, mirrors it
 /// with [`Model::commit`], then runs the effects. A request already answered
@@ -180,8 +200,14 @@ pub fn apply(
     now: Stamp,
     fresh: &mut dyn FreshKeys,
 ) -> Result<Applied, Refusal> {
+    if let Some(registered) = &caller.creator {
+        let live = given.creators.get(&registered.name);
+        if !live.is_some_and(|live| live.contains(&registered.generation)) {
+            return Err(Refusal::NotTheOwner);
+        }
+    }
     if let Some(receipt) = model.receipt(command.operation) {
-        return replay(receipt, command, caller);
+        return replay(receipt, command, given, caller);
     }
     if given.filled.len() != new_blocks(&command.op) {
         return Err(Refusal::Invalid("the server described another request"));
@@ -194,10 +220,17 @@ pub fn apply(
     work.finish(&command.op)
 }
 
-fn replay(receipt: &Receipt, command: &Command, caller: &Caller) -> Result<Applied, Refusal> {
+fn replay(
+    receipt: &Receipt,
+    command: &Command,
+    given: &Given<'_>,
+    caller: &Caller,
+) -> Result<Applied, Refusal> {
+    // 1.x answers anyone, except for a session that was only looked up.
+    let anyone = given.line1 && !matches!(command.op, Op::SessionEnsure { .. });
     let same_caller = receipt.actor.principal == caller.actor.principal
         && receipt.actor.on_behalf_of == caller.actor.on_behalf_of;
-    if receipt.op != command.op || !same_caller {
+    if receipt.op != command.op || !(same_caller || anyone) {
         return Err(Refusal::Reused);
     }
     Ok(Applied {
@@ -233,14 +266,27 @@ const fn only_from_server(op: &Op) -> bool {
 }
 
 /// Whether a request reports what happened instead of asking for something.
-/// A report has no receipt: one sent twice is refused as stale.
-const fn is_report(op: &Op) -> bool {
-    only_from_server(op)
-        || matches!(
-            op,
-            Op::RunStarted { .. }
-                | Op::RunResumed { .. }
-                | Op::RunEnded { .. }
-                | Op::RunLost { .. }
-        )
+/// A report has no receipt.
+fn is_report(op: &Op) -> bool {
+    let announces = matches!(op, Op::Open { block, .. } if announces(block));
+    announces || only_from_server(op) || is_run_report(op)
+}
+
+/// Whether opening this only says that it exists. Its creator's id for it
+/// makes it safe to say again, and saying it again must do its work again: the
+/// creator may have registered anew in between.
+fn announces(new: &NewBlock) -> bool {
+    new.start == StartNow::AlreadyRunning && new.external.is_some()
+}
+
+const fn is_run_report(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::RunStarted { .. }
+            | Op::RunResumed { .. }
+            | Op::RunEnded { .. }
+            | Op::RunLost { .. }
+            | Op::RunSaved { .. }
+            | Op::Withdraw { .. }
+    )
 }

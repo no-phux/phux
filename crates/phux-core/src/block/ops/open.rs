@@ -3,18 +3,28 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use super::answer::{Effect, Opened, Refusal};
+use super::answer::{Delta, Effect, Opened, Refusal};
 use super::work::Work;
 use crate::actor::Verb;
 use crate::block::ids::{Alias, HostKey};
 use crate::block::model::External;
+use crate::block::names::CreatorName;
 use crate::block::open::{Extra, Open};
-use crate::block::party::{ActsFor, Attribution, Evidence, Party};
-use crate::block::record::{Block, Home};
+use crate::block::party::{ActsFor, Attribution, Claim, Evidence, Party, Role};
+use crate::block::record::{Block, Chosen, Home};
 use crate::block::request::{Filled, NewBlock, PlaceAt, StartNow};
 use crate::block::rule::Record;
 use crate::block::run::{CloseTarget, Run, RunState};
 use crate::keys::{BlockKey, CreatorGeneration, Revision, RunId, SessionKey};
+
+/// The key a new block gets, and where its last life left off.
+struct Identity {
+    key: BlockKey,
+    last_run: Option<RunId>,
+    revision: Revision,
+    /// It may have been here before.
+    back: bool,
+}
 
 impl Work<'_> {
     /// Open a block. One its creator's id already names here is answered
@@ -30,6 +40,9 @@ impl Work<'_> {
         }
         let (session, _) = self.target(at)?;
         self.may(Verb::Create, Record::Session(session))?;
+        if let Some(host) = on {
+            self.may(Verb::Create, Record::OtherHost(host))?;
+        }
         let key = self.make_block(new, session, on)?;
         self.put(key, at)?;
         self.reply.made = true;
@@ -47,18 +60,33 @@ impl Work<'_> {
     /// back. From anyone else it changes nothing.
     fn open_again(&mut self, new: &NewBlock, key: BlockKey) -> Result<(), Refusal> {
         let alias = self.block(key)?.alias;
+        if new.key.is_some_and(|chosen| chosen != key) {
+            return Err(Refusal::IdTaken(key));
+        }
         self.reply.blocks.push(Opened { block: key, alias });
         if new.start != StartNow::AlreadyRunning {
+            let creator = new.made_by.creator.clone();
+            if let Some(id) = new.external.clone() {
+                self.may(Verb::Observe, Record::External { creator, id })?;
+            }
             // It would be gone before the caller could use it.
             return self.not_closing(CloseTarget::Block(key));
         }
         self.speaks_for(self.block(key)?)?;
-        let acts_for = self.acts_for(new)?;
-        let generation = self.generation(new)?;
-        let block = self.block_mut(key)?;
-        block.name.clone_from(&new.name);
-        block.acts_for = acts_for;
-        block.reach = new.reach;
+        let generation = self.generation(&new.made_by.creator)?;
+        // A row this build does not understand keeps everything but its run,
+        // which is a fact.
+        if self.understood(&Record::Block(key)).is_ok() {
+            let acts_for = self.acts_for(new, key, None)?;
+            let block = self.block_mut(key)?;
+            if !block.chosen.name {
+                block.name.clone_from(&new.name);
+            }
+            if !block.chosen.reach {
+                block.reach = new.reach;
+            }
+            block.acts_for = acts_for;
+        }
         self.take_back(key, generation)
     }
 
@@ -73,17 +101,25 @@ impl Work<'_> {
         let missing = Refusal::Invalid("the server described another request");
         let filled = self.filled.next().ok_or(missing)?;
         self.check_new(new, on)?;
-        let (key, last_run) = self.key_for(new, on)?;
+        let Identity {
+            key,
+            last_run,
+            revision,
+            back,
+        } = self.key_for(new, on)?;
         if let Some(parent) = new.bound_to {
+            self.may(Verb::Organize, Record::Block(parent))?;
             self.not_closing(CloseTarget::Block(parent))?;
         }
         let run = self.first_run(new, on, last_run)?;
         let alias = self.model.next_alias;
         let next = alias.0.checked_add(1).map(Alias);
         self.model.next_alias = next.ok_or(Refusal::Invalid("this host is out of numbers"))?;
-        let block = self.record_of(new, filled, key, session)?;
+        let block = self.record_of(new, filled, key, session);
         let block = Block {
             alias,
+            revision,
+            acts_for: self.acts_for(new, key, on)?,
             home: on.map_or(Home::Here, Home::On),
             run: run.map(Into::into),
             ..block
@@ -97,6 +133,10 @@ impl Work<'_> {
                 generation: run.generation,
             });
         }
+        if back {
+            self.beside.push(Delta::DropTombstone(key));
+        }
+        self.beside.push(Delta::PutOptions(key, new.options_digest));
         self.model.blocks.insert(key, Arc::new(block));
         self.reply.blocks.push(Opened { block: key, alias });
         Ok(key)
@@ -108,8 +148,8 @@ impl Work<'_> {
         filled: &Filled,
         key: BlockKey,
         session: SessionKey,
-    ) -> Result<Block, Refusal> {
-        Ok(Block {
+    ) -> Block {
+        Block {
             key,
             alias: self.model.next_alias,
             session,
@@ -122,7 +162,8 @@ impl Work<'_> {
             bound_to: new.bound_to,
             runs_in: new.runs_in,
             started_by: filled.started_by.clone().into(),
-            acts_for: self.acts_for(new)?,
+            chosen: chosen(new).into(),
+            acts_for: ActsFor::Unknown.into(),
             reach: new.reach,
             created: self.now,
             on_end: new.on_end,
@@ -131,7 +172,7 @@ impl Work<'_> {
             needs: BTreeSet::new(),
             revision: Revision::FIRST,
             extra: Extra::new(),
-        })
+        }
     }
 
     fn check_new(&self, new: &NewBlock, on: Option<HostKey>) -> Result<(), Refusal> {
@@ -152,6 +193,11 @@ impl Work<'_> {
         if announces && !owner {
             return Err(Refusal::NotTheOwner);
         }
+        if announces && new.external.is_none() && !self.caller.is_server() {
+            return Err(Refusal::Invalid(
+                "an announcement needs its creator's own id",
+            ));
+        }
         Ok(())
     }
 
@@ -160,16 +206,12 @@ impl Work<'_> {
         self.caller.is_server() || creator.is_some_and(|c| c.name == new.made_by.creator)
     }
 
-    /// The key a new block gets, and the last run that key had.
+    /// The key a new block gets, and where its last life left off.
     ///
     /// An id its creator used before means the same key again. If someone
     /// closed that block, its creator's word that it exists does not reopen
     /// it; anyone asking to open it does.
-    fn key_for(
-        &mut self,
-        new: &NewBlock,
-        on: Option<HostKey>,
-    ) -> Result<(BlockKey, Option<RunId>), Refusal> {
+    fn key_for(&mut self, new: &NewBlock, on: Option<HostKey>) -> Result<Identity, Refusal> {
         let id = new.external.clone().filter(|_| on.is_none());
         let known = id
             .as_ref()
@@ -177,7 +219,7 @@ impl Work<'_> {
         let known = known.cloned();
         let key = match (new.key, &known) {
             (Some(key), Some(known)) if key != known.block => {
-                return Err(Refusal::AlreadyHere(known.block));
+                return Err(Refusal::IdTaken(known.block));
             }
             (Some(key), _) => key,
             (None, Some(known)) => known.block,
@@ -193,7 +235,10 @@ impl Work<'_> {
         if let Some(at) = closed.filter(|_| new.start == StartNow::AlreadyRunning) {
             return Err(Refusal::ClosedHere { block: key, at });
         }
-        let last_run = known.as_ref().and_then(|known| known.last_run);
+        let gone = known.as_ref();
+        let last_run = gone.and_then(|known| known.last_run);
+        let last_revision = gone.and_then(|known| known.last_revision);
+        let back = new.key.is_some() || gone.is_some();
         if let Some(id) = id {
             let creator = new.made_by.creator.clone();
             let name = (creator.clone(), id.clone());
@@ -204,6 +249,7 @@ impl Work<'_> {
                     block: key,
                     closed: None,
                     last_run: None,
+                    last_revision: None,
                     extra: Extra::new(),
                 },
                 |known| External {
@@ -213,7 +259,13 @@ impl Work<'_> {
             );
             self.model.externals.insert(name, Arc::new(external));
         }
-        Ok((key, last_run))
+        Ok(Identity {
+            key,
+            // A run that was never confirmed over still has its number.
+            last_run: last_run.max(self.last_stop(key)),
+            revision: last_revision.map_or(Revision::FIRST, Revision::next),
+            back,
+        })
     }
 
     /// The run a new block starts with, if it starts.
@@ -233,65 +285,124 @@ impl Work<'_> {
         let generation = if on.is_some() {
             CreatorGeneration::ZERO
         } else {
-            self.generation(new)?
+            self.generation(&new.made_by.creator)?
         };
         let id = last_run.map_or(RunId::FIRST, RunId::next);
         Ok(Some(self.new_run(id, generation, state)))
     }
 
-    fn generation(&self, new: &NewBlock) -> Result<CreatorGeneration, Refusal> {
-        let creator = &new.made_by.creator;
-        let generation = self.given.creators.get(creator).copied();
-        generation.ok_or_else(|| Refusal::CreatorAway(creator.clone()))
+    /// The registration a run is given to: the one that is calling, if it is
+    /// the creator's own, else its newest.
+    pub(super) fn generation(&self, creator: &CreatorName) -> Result<CreatorGeneration, Refusal> {
+        let caller = self.caller.creator.as_ref();
+        if let Some(caller) = caller.filter(|caller| caller.name == *creator) {
+            return Ok(caller.generation);
+        }
+        let live = self.given.creators.get(creator);
+        let newest = live.and_then(|live| live.last().copied());
+        newest.ok_or_else(|| Refusal::CreatorAway(creator.clone()))
     }
 
     /// Whose work a new block does. A caller may name itself, whoever it
     /// acts for, or a block it started; what is stored is what phux knows of
     /// that party, not what the caller wrote. A creator speaks for its own
-    /// blocks.
-    pub(super) fn acts_for(&self, new: &NewBlock) -> Result<Open<ActsFor>, Refusal> {
+    /// blocks on this host.
+    fn acts_for(
+        &self,
+        new: &NewBlock,
+        key: BlockKey,
+        on: Option<HostKey>,
+    ) -> Result<Open<ActsFor>, Refusal> {
         let own = self.caller.attribution();
         let behind = self.caller.acts_for(&self.model);
-        let creator = self.is_creator_of(new);
-        let who = match &new.acts_for {
-            None => behind.unwrap_or(own),
-            Some(ActsFor::Unknown) => return Ok(ActsFor::Unknown.into()),
-            Some(ActsFor::Shared) if creator => return Ok(ActsFor::Shared.into()),
-            Some(ActsFor::Shared) => {
+        let Some(role) = &new.acts_for else {
+            let mut known = behind.into_iter().chain([own]);
+            let fits = known.find(|who| !self.leads_to(who, key));
+            let role = fits.map_or(ActsFor::Unknown, |who| ActsFor::One(who.into()));
+            return Ok(role.into());
+        };
+        if on.is_none() && self.is_creator_of(new) {
+            return Ok(vouched(role, &new.made_by.creator)?.into());
+        }
+        let claim = match role {
+            Role::Unknown => return Ok(ActsFor::Unknown.into()),
+            Role::Shared => {
                 return Err(Refusal::Invalid("only a creator says a block is shared"));
             }
-            Some(ActsFor::One(who)) if self.caller.is_server() => who.known.clone(),
-            Some(ActsFor::One(who)) if creator => self.vouched(who),
-            Some(ActsFor::One(who)) if who.party == own.party => own,
-            Some(ActsFor::One(who)) => behind
-                .filter(|behind| behind.party == who.party)
-                .or_else(|| self.started_by(&own, who))
-                .ok_or(Refusal::Invalid("the caller does not act for that party"))?,
+            Role::One(claim) => claim,
         };
+        let who = [Some(own.clone()), behind].into_iter().flatten();
+        let mut who = who.filter(|who| who.party.known() == Some(&claim.party));
+        let who = who.next().or_else(|| self.started_by(&own, claim));
+        let who = who.ok_or(Refusal::Invalid("the caller does not act for that party"))?;
         Ok(ActsFor::One(who.into()).into())
     }
 
-    /// `who` as its creator says, marked as only that.
-    pub(super) fn vouched(&self, who: &Attribution) -> Attribution {
-        let by = self.caller.creator.as_ref().map(|by| by.name.clone());
-        let evidence = by.map_or(Evidence::Unconfirmed, |by| Evidence::Vouched { by });
-        Attribution {
-            party: who.party.clone(),
-            evidence: evidence.into(),
-            label: who.label.clone(),
+    /// Whether work done for `who` would come back round to `key`.
+    fn leads_to(&self, who: &Attribution, key: BlockKey) -> bool {
+        let Open::Known(Party::Block(block)) = &who.party else {
+            return false;
+        };
+        if block.block == key {
+            return true;
         }
+        let first = self.model.local(*block);
+        first.is_some_and(|first| {
+            let mut chain = self.model.chain(first, |b| self.model.acts_for_block(b));
+            // The block itself is gone or not made yet, so the walk can only
+            // name it.
+            chain.any(|b| match &b.acts_for {
+                Open::Known(ActsFor::One(who)) => {
+                    matches!(&who.party, Open::Known(Party::Block(b)) if b.block == key)
+                }
+                _ => false,
+            })
+        })
     }
 
     /// The block `who` names, if the caller started it.
-    fn started_by(&self, caller: &Attribution, who: &Attribution) -> Option<Attribution> {
-        let Some(Party::Block(block)) = who.party.known() else {
+    fn started_by(&self, caller: &Attribution, who: &Claim) -> Option<Attribution> {
+        let Party::Block(block) = &who.party else {
             return None;
         };
         let block = self.model.block(self.model.local(*block)?)?;
         (block.started_by.party == caller.party).then(|| Attribution {
-            party: who.party.clone(),
+            party: who.party.clone().into(),
             evidence: Evidence::Issued.into(),
             label: block.name.clone(),
         })
     }
+}
+
+/// Who opens a block decides its name, if it gives one, and who may see
+/// it. Its creator, announcing it, only suggests both.
+const fn chosen(new: &NewBlock) -> Chosen {
+    let decided = !matches!(new.start, StartNow::AlreadyRunning);
+    Chosen {
+        name: decided && new.name.is_some(),
+        reach: decided,
+    }
+}
+
+/// `role` as `creator` says it, marked as only that.
+pub(super) fn vouched(role: &Role, creator: &CreatorName) -> Result<ActsFor, Refusal> {
+    let claim = match role {
+        Role::Unknown => return Ok(ActsFor::Unknown),
+        Role::Shared => return Ok(ActsFor::Shared),
+        Role::One(claim) => claim,
+    };
+    let elsewhere =
+        matches!(&claim.party, Party::Outside { creator: other, .. } if other != creator);
+    if elsewhere {
+        return Err(Refusal::Invalid("a creator names only people of its own"));
+    }
+    let evidence = Evidence::Vouched {
+        by: creator.clone(),
+    };
+    let who = Attribution {
+        party: claim.party.clone().into(),
+        evidence: evidence.into(),
+        label: claim.label.clone(),
+    };
+    Ok(ActsFor::One(who.into()))
 }

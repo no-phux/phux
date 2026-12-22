@@ -14,7 +14,7 @@ use super::open::{Extra, Open};
 use super::ops::Receipt;
 use super::record::{Block, Home, Place, Why};
 use super::rule::{Broken, Record, Rule};
-use super::run::{CloseTarget, Owed, PendingClose};
+use super::run::{CloseTarget, Owed, PendingClose, PendingStop};
 use super::session::{Session, Tab};
 use crate::activation::{SessionLifetime, Stamp};
 use crate::keys::{BlockKey, OperationId, Revision, RunId, SessionKey, TabKey};
@@ -39,6 +39,8 @@ pub struct Rows {
     pub closes: Vec<PendingClose>,
     /// Closes other hosts have not confirmed.
     pub owed: Vec<Owed>,
+    /// Runs that must end and whose block is gone.
+    pub stops: Vec<PendingStop>,
     /// Every creator's own id ever used here, those of closed blocks
     /// included.
     pub externals: Vec<External>,
@@ -65,6 +67,10 @@ pub struct External {
     /// number never means two runs.
     #[serde(default)]
     pub last_run: Option<RunId>,
+    /// The revision that block had when it went. The one that comes back goes
+    /// on from it, so an old expected revision never fits by accident.
+    #[serde(default)]
+    pub last_revision: Option<Revision>,
     /// Fields this build does not know.
     #[serde(flatten)]
     pub extra: Extra,
@@ -98,6 +104,7 @@ pub struct Model {
     pub(super) blocks: BTreeMap<BlockKey, Arc<Block>>,
     pub(super) closes: BTreeMap<OperationId, Arc<PendingClose>>,
     pub(super) owed: BTreeMap<(HostKey, BlockKey), Arc<Owed>>,
+    pub(super) stops: BTreeMap<(BlockKey, RunId), Arc<PendingStop>>,
     pub(super) externals: BTreeMap<(CreatorName, ExternalId), Arc<External>>,
     /// First answers, by the request that got them.
     pub(super) receipts: BTreeMap<OperationId, Arc<Receipt>>,
@@ -129,6 +136,7 @@ impl Model {
             blocks: BTreeMap::new(),
             closes: BTreeMap::new(),
             owed: BTreeMap::new(),
+            stops: BTreeMap::new(),
             externals: BTreeMap::new(),
             receipts: BTreeMap::new(),
         }
@@ -155,6 +163,11 @@ impl Model {
                 rows.owed,
                 |o| (o.host, o.block),
                 |(host, block)| Record::Owed { host, block },
+            ),
+            stops: twice.index(
+                rows.stops,
+                |s| (s.block, s.run.id),
+                |(block, run)| Record::Stop { block, run },
             ),
             externals: twice.index(
                 rows.externals,
@@ -184,6 +197,7 @@ impl Model {
             blocks: plain(self.blocks),
             closes: plain(self.closes),
             owed: plain(self.owed),
+            stops: plain(self.stops),
             externals: plain(self.externals),
             receipts: plain(self.receipts),
         }
@@ -251,7 +265,15 @@ impl Model {
         self.closes.values().map(Arc::as_ref)
     }
 
-    /// Every close another host has not confirmed.
+    /// Every run that must end and whose block is gone. The server delivers
+    /// each again when it starts and when the creator registers
+    /// ([`PendingStop::effect`]), until the end is reported.
+    pub fn stops(&self) -> impl Iterator<Item = &PendingStop> {
+        self.stops.values().map(Arc::as_ref)
+    }
+
+    /// Every close another host has not confirmed. They belong to the host,
+    /// not to a session: the block is no longer in one.
     pub fn owed(&self) -> impl Iterator<Item = &Owed> {
         self.owed.values().map(Arc::as_ref)
     }
@@ -273,15 +295,12 @@ impl Model {
     /// `keep_at_most`. Returns the requests forgotten: a retry of one is a
     /// new request from then on.
     pub fn prune_receipts(&mut self, before: Stamp, keep_at_most: usize) -> Vec<OperationId> {
-        let mut by_age: Vec<_> = self
-            .receipts
-            .values()
-            .map(|r| (r.at, r.operation))
-            .collect();
+        let receipts = self.receipts.values();
+        let mut by_age: Vec<_> = receipts.map(|r| (r.at, r.operation)).collect();
         by_age.sort_unstable();
+        let old = by_age.partition_point(|(at, _)| *at < before);
         let over = by_age.len().saturating_sub(keep_at_most);
-        let mut at = 0..;
-        by_age.retain(|(stamp, _)| *stamp < before || at.next().is_some_and(|at: usize| at < over));
+        by_age.truncate(old.max(over));
         for (_, operation) in &by_age {
             self.receipts.remove(operation);
         }

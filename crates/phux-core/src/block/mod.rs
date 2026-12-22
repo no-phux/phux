@@ -66,14 +66,14 @@ pub use ops::{
     Applied, Caller, Closing, Command, Delta, Effect, Event, Fate, Given, Gone, Opened, Receipt,
     Refusal, Registered, Reply, Transition, Undo, apply,
 };
-pub use party::{ActsFor, Attribution, Evidence, OutsideKind, Party, Reach};
+pub use party::{ActsFor, Attribution, Claim, Evidence, OutsideKind, Party, Reach, Role};
 pub use record::{
-    Block, Detached, Home, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, OnEnd, Payload, Place, Why,
+    Block, Chosen, Detached, Home, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, OnEnd, Payload, Place, Why,
     unknown_needs,
 };
-pub use request::{Filled, NewBlock, NewStack, NewTab, Op, PlaceAt, StartNow};
+pub use request::{ArrangedTab, Filled, NewBlock, NewStack, NewTab, Op, PlaceAt, StartNow};
 pub use rule::{Broken, Record, Rule};
-pub use run::{CloseTarget, Outcome, Owed, PendingClose, Run, RunState};
+pub use run::{CloseTarget, Outcome, Owed, PendingClose, PendingStop, Run, RunState};
 pub use session::{Session, Tab};
 pub use stored::{MAX_ROW_NESTING, read_row, write_row};
 

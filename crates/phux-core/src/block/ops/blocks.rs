@@ -1,10 +1,12 @@
 //! Requests that change what a block says about itself.
 
 use super::answer::Refusal;
+use super::open::vouched;
 use super::work::Work;
+use crate::actor::Verb;
 use crate::block::ids::BlockRef;
 use crate::block::model::shown_with;
-use crate::block::party::ActsFor;
+use crate::block::party::Role;
 use crate::block::record::{Block, Detached, Why};
 use crate::block::request::Op;
 use crate::block::rule::Record;
@@ -16,12 +18,25 @@ impl Work<'_> {
         match op {
             Op::BlockRename { block, name } => {
                 self.may_edit(Record::Block(*block))?;
-                self.block_mut(*block)?.name.clone_from(name);
+                let creator = self.caller.made(self.block(*block)?);
+                let block = self.block_mut(*block)?;
+                // What someone decided is not its creator's to change.
+                if creator && block.chosen.name {
+                    return Ok(());
+                }
+                block.name.clone_from(name);
+                block.chosen.name = !creator;
                 Ok(())
             }
             Op::SetReach { block, reach } => {
                 self.may_edit(Record::Block(*block))?;
-                self.block_mut(*block)?.reach = *reach;
+                let creator = self.caller.made(self.block(*block)?);
+                let block = self.block_mut(*block)?;
+                if creator && block.chosen.reach {
+                    return Ok(());
+                }
+                block.reach = *reach;
+                block.chosen.reach = !creator;
                 Ok(())
             }
             Op::SetActsFor { block, acts_for } => self.set_acts_for(*block, acts_for),
@@ -50,7 +65,7 @@ impl Work<'_> {
         Err(Refusal::NotTheOwner)
     }
 
-    fn set_acts_for(&mut self, key: BlockKey, acts_for: &ActsFor) -> Result<(), Refusal> {
+    fn set_acts_for(&mut self, key: BlockKey, acts_for: &Role) -> Result<(), Refusal> {
         let block = self.block(key)?;
         self.speaks_for(block)?;
         self.understood(&Record::Block(key))?;
@@ -59,10 +74,7 @@ impl Work<'_> {
                 "only an announced block changes whom it acts for",
             ));
         }
-        let acts_for = match acts_for {
-            ActsFor::One(who) if !self.caller.is_server() => ActsFor::One(self.vouched(who).into()),
-            other => other.clone(),
-        };
+        let acts_for = vouched(acts_for, &block.made_by.creator)?;
         self.block_mut(key)?.acts_for = acts_for.into();
         Ok(())
     }
@@ -81,24 +93,32 @@ impl Work<'_> {
         self.speaks_for(&block)?;
         self.understood(&Record::Block(key))?;
         self.block_mut(key)?.bound_to = None;
+        let mut session = block.session;
         if let Some(parent) = bound_to {
+            self.may(Verb::Organize, Record::Block(parent))?;
             self.not_closing(CloseTarget::Block(parent))?;
-            let session = self.block(parent)?.session;
+            session = self.block(parent)?.session;
             if session != block.session {
+                self.may(Verb::Organize, Record::Session(session))?;
                 self.not_closing(CloseTarget::Session(session))?;
                 if block.detached.is_none() {
-                    return Err(Refusal::Bound(key));
+                    return Err(Refusal::Bound {
+                        block: key,
+                        to: parent,
+                    });
                 }
-                for follower in self.followers(&[key], false)? {
-                    self.block_mut(follower)?.session = session;
-                }
+                let moving = self.followers(&[key], false)?;
+                self.go_to(session, &moving)?;
             }
         }
         let was_in = [
             block.bound_to,
             block.runs_in.and_then(|r| self.model.local(r)),
         ];
-        let is_in = runs_in.and_then(|r| self.model.local(r)).or(bound_to);
+        // It can be drawn only in a block of its own session.
+        let near = |key: &BlockKey| self.model.block(*key).is_some_and(|b| b.session == session);
+        let runs_in_here = runs_in.and_then(|r| self.model.local(r)).filter(near);
+        let is_in = runs_in_here.or(bound_to);
         let follows = shown_with(&block).is_some_and(|host| was_in.contains(&Some(host)));
         let since = self.now;
         let block = self.block_mut(key)?;

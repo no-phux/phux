@@ -1,9 +1,11 @@
 //! Starting, stopping, and what creators report about their runs.
 
-use super::answer::{Effect, Gone, Refusal};
+use super::answer::{Delta, Effect, Gone, Refusal};
+use super::close::may_be_running;
 use super::work::Work;
 use crate::activation::ProcIdentity;
 use crate::actor::Verb;
+use crate::block::names::CreatorName;
 use crate::block::record::{Block, Home, OnEnd};
 use crate::block::request::Op;
 use crate::block::rule::Record;
@@ -15,8 +17,14 @@ impl Work<'_> {
         match op {
             Op::StopRun { block, run, force } => self.stop_run(*block, *run, *force),
             Op::RunAgain {
-                block, expected, ..
-            } => self.run_again(*block, *expected),
+                block,
+                expected,
+                options_digest,
+            } => {
+                let options = options_digest.map(|digest| Delta::PutOptions(*block, digest));
+                self.beside.extend(options);
+                self.run_again(*block, *expected)
+            }
             Op::RunStarted {
                 block,
                 run,
@@ -35,10 +43,20 @@ impl Work<'_> {
                 outcome,
             } => self.run_ended(*block, *run, outcome),
             Op::RunLost { block, run } => {
+                if self.stop_reported(*block, *run, true)? {
+                    return Ok(());
+                }
                 self.reports_on(*block, *run)?;
                 self.run_mut(*block)?.state = RunState::Lost;
                 Ok(())
             }
+            Op::RunSaved { block, run, digest } => {
+                self.reports_on(*block, *run)?;
+                let saved = digest.map(|digest| Delta::PutSaved(*block, digest));
+                self.beside.push(saved.unwrap_or(Delta::DropSaved(*block)));
+                Ok(())
+            }
+            Op::Withdraw { block } => self.withdraw(*block),
             _ => Ok(()),
         }
     }
@@ -70,7 +88,7 @@ impl Work<'_> {
     /// Put a new run on a block and keep the one it replaces.
     fn begin(&mut self, key: BlockKey, run: Run) -> Result<(), Refusal> {
         let old = self.block_mut(key)?.run.replace(run.into());
-        self.past.extend(old.map(|old| (key, old.known)));
+        self.past.extend(old.map(|old| (key, old)));
         Ok(())
     }
 
@@ -81,21 +99,8 @@ impl Work<'_> {
         let external = external.and_then(|id| self.model.external(&block.made_by.creator, id));
         let gone = external.and_then(|external| external.last_run);
         let last = block.run.as_ref().map(|run| run.id).max(gone);
+        let last = last.max(self.last_stop(block.key));
         last.map_or(RunId::FIRST, RunId::next)
-    }
-
-    /// The effect that stops a block's run, if it may be running.
-    pub(super) fn stop(&self, block: &Block, force: bool) -> Option<Effect> {
-        let run = block.run.as_ref()?;
-        let reachable = !matches!(block.home, Home::Unmatched { .. });
-        (reachable && run.state.may_be_running()).then(|| Effect::Stop {
-            block: self.reference(block),
-            creator: block.made_by.creator.clone(),
-            run: run.id,
-            generation: run.generation,
-            proc: run.proc.as_ref().map(|proc| proc.known),
-            force,
-        })
     }
 
     fn stop_run(&mut self, key: BlockKey, run: RunId, force: bool) -> Result<(), Refusal> {
@@ -128,6 +133,9 @@ impl Work<'_> {
             let current = block.revision;
             return Err(Refusal::Conflict { current });
         }
+        if block.run.is_none() && may_be_running(block) {
+            return Err(Refusal::Uncertain(key));
+        }
         match block.run.as_ref().map(|run| run.state) {
             Some(RunState::Lost) => return Err(Refusal::Uncertain(key)),
             Some(state) if state.may_be_running() => return Err(Refusal::StillRunning(key)),
@@ -137,11 +145,7 @@ impl Work<'_> {
         }
         self.not_closing(CloseTarget::Block(key))?;
         let generation = match block.home {
-            Home::Here => {
-                let creator = &block.made_by.creator;
-                let generation = self.given.creators.get(creator).copied();
-                generation.ok_or_else(|| Refusal::CreatorAway(creator.clone()))?
-            }
+            Home::Here => self.generation(&block.made_by.creator)?,
             Home::On(_) => CreatorGeneration::ZERO,
             Home::Unmatched { .. } => {
                 return Err(Refusal::Invalid("its host is not known"));
@@ -200,38 +204,56 @@ impl Work<'_> {
         generation: CreatorGeneration,
         proc: Option<ProcIdentity>,
     ) -> Result<(), Refusal> {
+        if self.stop_again(key, id, generation, proc)? {
+            return Ok(());
+        }
         let block = self.block(key)?;
         self.holds(block, generation)?;
         let run = block.run.as_deref();
         let current = run.map(|run| run.id);
-        let asked = run.is_some_and(|run| {
-            run.id == id && matches!(run.state, RunState::Starting | RunState::Stopping)
-        });
-        if !asked {
-            let over = run.is_none_or(|run| !run.state.may_be_running());
-            // Another host numbers its own runs, and may be further on.
-            let next = match block.home {
-                Home::Here => self.caller.made(block) && id == self.next_run(block),
-                _ => current.is_none_or(|current| id > current),
-            };
-            if !over || !next {
-                return Err(Refusal::Stale { current });
+        let not_it = Refusal::Stale { current };
+        let state = run.filter(|run| run.id == id).map(|run| run.state);
+        match state {
+            Some(RunState::Starting) => {}
+            // Said again, or said after it was asked to stop. It may add the
+            // process, and nothing it said before is taken back.
+            Some(RunState::Running | RunState::Stopping) => {
+                if run.is_some_and(|run| run.generation != generation) {
+                    return Err(not_it);
+                }
             }
-            self.begin(key, self.new_run(id, generation, RunState::Starting))?;
+            _ => {
+                let over = run.is_none_or(|run| !run.state.may_be_running());
+                // Another host numbers its own runs, and may be further on
+                // than the one this host asked it for.
+                let (next, over) = match block.home {
+                    Home::Here => (self.caller.made(block) && id == self.next_run(block), over),
+                    _ => (
+                        current.is_none_or(|current| id > current),
+                        over || run.is_some_and(|run| run.state == RunState::Starting),
+                    ),
+                };
+                if !over || !next {
+                    return Err(not_it);
+                }
+                self.begin(key, self.new_run(id, generation, RunState::Starting))?;
+            }
         }
+        let server = self.given.server;
         let run = self.run_mut(key)?;
         if run.state == RunState::Starting {
             run.state = RunState::Running;
         }
         run.generation = generation;
-        if let Some(proc) = proc {
-            run.proc = Some(proc.into());
+        run.server = server;
+        if run.proc.is_none() {
+            run.proc = proc.map(Into::into);
         }
         Ok(())
     }
 
-    /// A creator that came back still has a run. One that was asked to stop
-    /// is still stopping.
+    /// A creator that came back still has a run, whatever phux last heard of
+    /// it. One that was asked to stop is still stopping.
     fn run_resumed(
         &mut self,
         key: BlockKey,
@@ -239,11 +261,11 @@ impl Work<'_> {
         generation: CreatorGeneration,
         proc: Option<ProcIdentity>,
     ) -> Result<(), Refusal> {
-        self.holds(self.block(key)?, generation)?;
-        let state = self.current(key, id)?.state;
-        if state == RunState::Starting {
-            return Err(Refusal::Stale { current: Some(id) });
+        if self.stop_again(key, id, generation, proc)? {
+            return Ok(());
         }
+        self.holds(self.block(key)?, generation)?;
+        self.current(key, id)?;
         self.take_back(key, generation)?;
         if let Some(proc) = proc {
             self.run_mut(key)?.proc = Some(proc.into());
@@ -281,6 +303,9 @@ impl Work<'_> {
     /// A run ended. Its block goes too unless it is kept, or how it ended is
     /// worth reading: it never started, or nobody saw.
     fn run_ended(&mut self, key: BlockKey, id: RunId, outcome: &Outcome) -> Result<(), Refusal> {
+        if self.stop_reported(key, id, false)? {
+            return Ok(());
+        }
         self.reports_on(key, id)?;
         let now = self.now;
         let run = self.run_mut(key)?;
@@ -289,13 +314,65 @@ impl Work<'_> {
         run.outcome = Some(outcome.clone().into());
         let seen = !matches!(outcome, Outcome::NotStarted { .. } | Outcome::Unobserved);
         if !seen || self.block(key)?.on_end == OnEnd::Keep {
+            // It exited, so whoever ran it was done. A signal, or an end
+            // nobody saw, is something to recover from.
+            let done = matches!(outcome, Outcome::Exited { .. });
+            self.beside.extend(done.then_some(Delta::DropSaved(key)));
             return Ok(());
         }
-        for key in self.model.with_bound(key) {
-            let block = self.block(key)?;
-            self.effects.extend(self.stop(block, false));
-            self.drop_block(key, Gone::Ended)?;
+        self.drop_with_bound(key, Gone::Ended)
+    }
+
+    /// Remove a block that is over, and end what is bound to it.
+    fn drop_with_bound(&mut self, key: BlockKey, why: Gone) -> Result<(), Refusal> {
+        for bound in self.model.with_bound(key) {
+            if bound == key {
+                self.drop_block(key, why)?;
+                continue;
+            }
+            let block = self.block(bound)?.clone();
+            self.stop_for_good(&block, block.bound_to, false, self.operation);
+            self.drop_block(bound, Gone::Ended)?;
         }
+        Ok(())
+    }
+
+    /// A creator takes its block back. It says the thing is archived or
+    /// private now, not that it ended, so nothing is stopped but what is
+    /// bound to it.
+    fn withdraw(&mut self, key: BlockKey) -> Result<(), Refusal> {
+        let name = self.caller.creator.as_ref().map(|creator| &creator.name);
+        let theirs = |creator: &CreatorName| self.caller.is_server() || Some(creator) == name;
+        if let Some(block) = self.model.block(key) {
+            self.speaks_for(block)?;
+            // Another registration that is still there may hold it.
+            let other = block.run.as_ref().filter(|run| {
+                let caller = self.caller.creator.as_ref();
+                let live = self.given.creators.get(&block.made_by.creator);
+                run.state.may_be_running()
+                    && run.state != RunState::Lost
+                    && caller.is_some_and(|caller| caller.generation != run.generation)
+                    && live.is_some_and(|live| live.contains(&run.generation))
+            });
+            if other.is_some() {
+                return Err(Refusal::NotTheOwner);
+            }
+        } else {
+            let mut known = self.model.externals.values();
+            if !known.any(|known| known.block == key && theirs(&known.creator)) {
+                return Err(Refusal::NotFound(Record::Block(key)));
+            }
+        }
+        let stops = self.model.stops.values();
+        let stops = stops.filter(|stop| stop.block == key && theirs(&stop.creator));
+        let stops: Vec<_> = stops.map(|stop| (key, stop.run.id)).collect();
+        for stop in stops {
+            self.model.stops.remove(&stop);
+        }
+        if self.model.block(key).is_some() {
+            self.drop_with_bound(key, Gone::Withdrawn)?;
+        }
+        self.forget_name(key);
         Ok(())
     }
 }

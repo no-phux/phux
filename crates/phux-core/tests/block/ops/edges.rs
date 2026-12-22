@@ -1,9 +1,8 @@
 //! Cases where two rules meet.
 
 use phux_core::block::{
-    ActsFor, Applied, BlockRef, CloseTarget, Command, CreatorGeneration, Delta, Event, Filled,
-    Given, Home, Model, NewBlock, Op, Outcome, PlaceAt, Reach, Refusal, Rule, Side, StartNow, Why,
-    apply,
+    Applied, BlockRef, CloseTarget, Command, CreatorGeneration, Delta, Event, Filled, Given, Home,
+    Model, NewBlock, Op, Outcome, PlaceAt, Reach, Refusal, Role, Rule, Side, StartNow, Why, apply,
 };
 use phux_core::{SequentialKeys, SessionLifetime, Stamp};
 
@@ -195,7 +194,7 @@ fn only_an_announced_block_changes_whom_it_acts_for() {
     let talk = host.announce(announced("talk"), detached(session));
     let shared = |block| Op::SetActsFor {
         block,
-        acts_for: ActsFor::Shared,
+        acts_for: Role::Shared,
     };
     let refused = host.try_as(&creator(LOCAL, 3), shared(plain)).unwrap_err();
     assert!(matches!(refused, Refusal::Invalid(_)));
@@ -279,7 +278,7 @@ fn undo_puts_nothing_into_a_closing_session() {
 #[test]
 fn the_server_must_describe_every_new_block() {
     let model = Model::new(HOST, INTAKE, Stamp(1));
-    let creators = [(LOCAL.parse().unwrap(), CreatorGeneration(1))].into();
+    let creators = [(LOCAL.parse().unwrap(), [CreatorGeneration(1)].into())].into();
     let filled = Filled {
         facts: FACTS,
         started_by: owner().attribution(),
@@ -292,6 +291,7 @@ fn the_server_must_describe_every_new_block() {
             server: SERVER,
             creators: &creators,
             filled,
+            line1: false,
             may: &|_, _| true,
         };
         let mut keys = SequentialKeys::new(*b"blockkey");
@@ -303,4 +303,73 @@ fn the_server_must_describe_every_new_block() {
         run(&[filled.clone(), filled]),
         Err(Refusal::Invalid(_))
     ));
+}
+
+#[test]
+fn a_tab_with_nothing_staying_is_not_locked() {
+    let mut host = Host::new();
+    let session = host.work();
+    let a = host.block(new_tab(session));
+    let tab = host.tab(a);
+    let lock = |locked| Op::TabLock { tab, locked };
+    host.ok(lock(true));
+    let unlocked = host.ok(lock(false)).operation;
+    host.ok(close(CloseTarget::Block(a), 5000));
+    assert_eq!(host.refused(lock(true)), Refusal::NothingToLock(tab));
+    let undo = Op::Undo { original: unlocked };
+    assert_eq!(host.refused(undo), Refusal::NothingToLock(tab));
+}
+
+#[test]
+fn a_placeholder_shown_with_what_replaces_it_leaves_it_unplaced() {
+    let mut rows = rows(vec![leaf(1)], &[2]);
+    let old = block_mut(&mut rows, 2);
+    old.home = Home::Unmatched {
+        host_name: "far".to_owned(),
+        old_id: 7,
+    };
+    let why = Why::ShownWith {
+        block: block_key(1),
+    };
+    old.detached = Some(crate::support::detached(why).into());
+    let mut host = Host::new();
+    host.model = load(rows);
+    let at = PlaceAt::InsteadOf {
+        block: block_key(2),
+    };
+    host.ok(Op::Place {
+        block: block_key(1),
+        at,
+    });
+    let block = host.model.block(block_key(1)).unwrap();
+    assert_eq!(block.detached.as_ref().unwrap().why, Why::NotPlaced.into());
+}
+
+#[test]
+fn a_refusal_says_what_a_person_can_do() {
+    let mut host = Host::new();
+    let session = host.work();
+    let a = host.block(new_tab(session));
+    let child = NewBlock {
+        bound_to: Some(a),
+        ..new_block(LOCAL)
+    };
+    let child = host.open(child, detached(session));
+    let on = phux_core::block::Record::Block(child);
+    host.forbidden = vec![(phux_core::Verb::Terminate, on.clone())];
+    let refused = host.refused(close(CloseTarget::Block(a), 0));
+    let verb = phux_core::Verb::Terminate;
+    assert_eq!(
+        refused,
+        Refusal::Unauthorized {
+            verb,
+            on,
+            bound_to: Some(a)
+        }
+    );
+    let expected =
+        format!("not allowed to end block {child}, which is bound to block {a} and goes with it");
+    assert_eq!(refused.to_string(), expected);
+    let lost = Refusal::Uncertain(a).to_string();
+    assert!(lost.contains("close it"), "{lost}");
 }

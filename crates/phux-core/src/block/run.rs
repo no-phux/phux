@@ -2,7 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::facts::EndsWith;
 use super::ids::HostKey;
+use super::names::CreatorName;
 use super::open::{Extra, Kept, Open};
 use super::party::Attribution;
 use crate::activation::{ProcIdentity, Stamp};
@@ -140,7 +142,9 @@ pub struct PendingClose {
     pub asked: Stamp,
     /// When it lands.
     pub until: Stamp,
-    /// Stop what does not stop when asked, once it lands.
+    /// Kill what it closes at once when it lands. Without this it is asked to
+    /// stop first and killed after the server's grace period. Either way it
+    /// ends: nothing goes on unseen.
     pub force: bool,
     /// Fields this build does not know.
     #[serde(flatten)]
@@ -158,6 +162,40 @@ pub struct Owed {
     pub close: OperationId,
     /// Since when.
     pub since: Stamp,
+    /// Kill it at once, without asking it to stop first.
+    #[serde(default)]
+    pub force: bool,
+    /// Fields this build does not know.
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// A run on this host that must end and whose block is already gone.
+///
+/// What [`Owed`] is for another host. It is kept until its creator or the server
+/// says the run is over, so that a crash can't leave a program running that
+/// nothing remembers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingStop {
+    /// The block it ran.
+    pub block: BlockKey,
+    /// Who runs it.
+    pub creator: CreatorName,
+    /// The run as it was when its block went, process and registration
+    /// included.
+    pub run: Kept<Run>,
+    /// What a restart of the server means for it.
+    pub ends_with: EndsWith,
+    /// The block it was bound to, if that is why it had to go.
+    #[serde(default)]
+    pub bound_to: Option<BlockKey>,
+    /// The request that ended its block.
+    pub close: OperationId,
+    /// Since when.
+    pub since: Stamp,
+    /// Kill it at once, without asking it to stop first.
+    #[serde(default)]
+    pub force: bool,
     /// Fields this build does not know.
     #[serde(flatten)]
     pub extra: Extra,
