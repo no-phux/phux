@@ -37,6 +37,9 @@
 //! | A choice the rules depend on, such as [`Home`] or [`RunState`] | Refused, wherever it is |
 //! | A record over its limit, in a sound frame | Only that message is refused or skipped |
 //!
+//! What people type to name a block is read by [`words`], for every client
+//! and for the server.
+//!
 //! How it grows, and what a server must do that no shape can show, is in
 //! [`rules`].
 //!
@@ -68,6 +71,7 @@ mod session;
 mod status;
 mod value;
 mod view;
+pub mod words;
 
 pub use ask::{
     AnswerBy, Ask, AskForm, AskItem, AskOption, NotAWebLink, Reply, TELL, TOLD, Tell, TellResult,
