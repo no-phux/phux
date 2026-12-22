@@ -8,9 +8,10 @@
 //! Framing is [`crate::wire::framing`], as in 1.x. A server takes the first
 //! frame to [`offered_version`] before anything else and turns another major
 //! version away with [`refuse_version`]. After that it reads each frame with
-//! [`ToServer::decode`]; a client uses [`FromServer::decode`]. A message that
-//! [`Fault::is_unknown`] is answered `UNSUPPORTED`, and the connection goes
-//! on.
+//! [`ToServer::decode`]; a client uses [`FromServer::decode`]. What can't be
+//! read says itself whether the connection goes on
+//! ([`Unreadable::ends_connection`]) and what to answer
+//! ([`Unreadable::answer`]).
 //!
 //! # How things are written
 //!
@@ -34,18 +35,10 @@
 //! | A field or choice in any other record | Kept and written back ([`Extra`], [`Kept`], [`Open`]) |
 //! | A field or choice in a request | Refused, because doing half of what was asked is worse. The exception is what goes into a row as it is ([`Split`], [`ActsFor::One`]), which the row then keeps |
 //! | A choice the rules depend on, such as [`Home`] or [`RunState`] | Refused, wherever it is |
+//! | A record over its limit, in a sound frame | Only that message is refused or skipped |
 //!
-//! # Adding to it later
-//!
-//! An older server skips a field it does not know. So a new field that
-//! *narrows* a request ("only if", "no more than") is sent only to a server
-//! whose `HELLO_OK.features` names it, or the older server does the wider
-//! thing. A new kind of answer that can come in parts has `more` from the
-//! start, because an older client would take the first part for the whole.
-//!
-//! A new kind of change goes only to a client whose `HELLO.features` names
-//! it. The others get [`Change::Other`] with the same number, so that no
-//! phone reads a whole session again for something it can't show.
+//! How it grows, and what a server must do that no shape can show, is in
+//! [`rules`].
 //!
 //! `docs/spec/wire-schema-2.json` lists every message, field and record. It
 //! is generated from the declarations here.
@@ -68,6 +61,7 @@ mod party;
 mod record;
 pub mod relay;
 mod request;
+pub mod rules;
 mod run;
 pub mod server;
 mod session;
@@ -110,7 +104,10 @@ pub use request::{NewBlock, NewStack, NewTab, Op, PlaceAt, StartNow};
 pub use run::{CloseTarget, Outcome, Owed, PendingClose, PendingStop, ProcIdentity, Run, RunState};
 pub use server::{DeliveryKind, EndWhy, Failure, ToClient};
 pub use session::{Attrs, Repository, Session, SessionLifetime, Tab};
-pub use status::{Activity, ClientRef, InputLease, Progress, Size, SizeOwner, SizeUnit, Status};
+pub use status::{
+    Activity, ClientRef, InputLease, Progress, Size, SizeOwner, SizeUnit, Status, Unseen,
+    UnseenWhat,
+};
 pub use value::{
     ByteSpec, Data, MAX_FORMAT_BYTES, MAX_LIST, Opaque, Private, Secret, TYPES, Text, TypedToken,
     Written,
@@ -129,9 +126,13 @@ use creator::{
     Announce, Announced, Contributed, GoneWhy, RunAnswer, Standing, StartSummary, Withdrawn,
 };
 
-// The limits are what the largest honest one needs, with room to spare. What
-// a server sends in parts is limited to a part, and one part holds at least
-// the largest single thing in it.
+// The limits are what the largest honest one needs. A test holds the two
+// largest to it: a block is never split between parts of a `SessionView`, and
+// a run's open questions may have 1 MiB together (`phux_resource::creator`);
+// a `Standing` is never split at all, and lists up to 4,096 runs.
+//
+// A limit can grow later, because a record over it costs one message and not
+// the connection. See `rules`.
 json::records! {
     request Op 256;
     request Subscription 256;
@@ -153,13 +154,13 @@ json::records! {
     row Contributed 4;
     row StartSummary 256;
     row Declaration 1024;
-    row Standing 2048;
+    row Standing 4096;
     row Tell 512;
     row TellResult 16;
     row Applied 1024;
     row Event 1024;
     row HostView 1024;
-    row SessionView 1024;
+    row SessionView 3072;
     row Matches 1024;
     row FlavorList 1024;
     row CreatorList 2048;
@@ -248,6 +249,7 @@ fn unpacked(frame: &Bytes) -> Result<Bytes, Unreadable> {
     }
     inflate(frame, body).map_err(|fault| Unreadable {
         request_id: None,
+        byte: None,
         fault,
     })
 }
@@ -255,6 +257,7 @@ fn unpacked(frame: &Bytes) -> Result<Bytes, Unreadable> {
 fn whole(frame: &Bytes) -> Result<(u8, &[u8]), Unreadable> {
     message::open(frame).map_err(|fault| Unreadable {
         request_id: None,
+        byte: None,
         fault,
     })
 }

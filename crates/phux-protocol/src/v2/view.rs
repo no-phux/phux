@@ -52,7 +52,8 @@ pub struct SessionLine {
     pub host: HostKey,
     /// The session.
     pub session: Session,
-    /// How many blocks it has.
+    /// How many blocks it has. This and the counts below are of those this
+    /// client can see.
     pub blocks: u32,
     /// How many of them wait for a person.
     pub needs_you: u32,
@@ -145,12 +146,14 @@ pub const MAX_LEFT: usize = 32;
 
 /// A block that left a session, and why. A client that was away finds out
 /// from it what it missed.
+///
+/// A viewer gets only those it could see when they left.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Left {
     /// The block.
     pub block: BlockKey,
-    /// The name it had. Absent also when its creator no longer shares it:
-    /// nothing may tell what that was called.
+    /// The name it had. Absent also when its creator no longer shares it,
+    /// said before or after it left: nothing may tell what that was called.
     pub name: Option<String>,
     /// The creator and preset that made it.
     pub made_by: Kept<FlavorRef>,
@@ -177,8 +180,8 @@ pub enum LeftWhy {
     Withdrawn,
     /// It is in another session now.
     Moved {
-        /// That session.
-        to: SessionKey,
+        /// That session. Absent when this viewer can't see it.
+        to: Option<SessionKey>,
     },
     /// It is no longer shown here, and goes on where it runs.
     Unshown,

@@ -19,7 +19,9 @@ pub const TELL: &str = "phux.tell/1";
 /// The format of its result, a [`TellResult`] as JSON.
 pub const TOLD: &str = "phux.told/1";
 
-/// An open question. It belongs to the block's creator; phux shows it,
+/// An open question. A run's open ones may have 1 MiB together.
+///
+/// It belongs to the block's creator; phux shows it,
 /// checks who answers and carries one answer back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Ask {

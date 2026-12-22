@@ -1,11 +1,15 @@
 //! Bytes that are wrong, and bytes that are only new.
 
+use std::collections::BTreeSet;
+
 use bytes::{Bytes, BytesMut};
 use phux_protocol::v2::client::Apply;
+use phux_protocol::v2::server::NotKnown;
 use phux_protocol::v2::{
-    Act, Data, Fault, FromServer, MAX_LAYOUT_DEPTH, MAX_NESTING, Opaque, SessionView, ToServer,
-    compress,
+    Act, Data, Failure, Fault, FromServer, MAX_LAYOUT_DEPTH, MAX_NESTING, Opaque, SessionView,
+    ToClient, ToServer, compress,
 };
+use phux_protocol::wire::frame::ErrorCode;
 use phux_wire_fixtures::v2::{Sample, messages, record, sample};
 use serde_json::{Value, json};
 
@@ -227,6 +231,87 @@ fn with_field(name: &str, id: u32, value: &str) -> (Sample, Bytes) {
     all.iter_mut().find(|(field, _)| *field == id).unwrap().1 = value.as_bytes().to_vec();
     let frame = build(message.spec().byte, &all);
     (message, frame)
+}
+
+/// What the largest honest thing of each kind takes. If one did not fit, the
+/// session could not be read by anyone, or the creator could not register.
+#[test]
+fn the_largest_honest_records_fit() {
+    // A run's open questions may have 1 MiB together.
+    let mut view = record("SessionView").swap_remove(0);
+    let mut ask = record("Ask").swap_remove(0);
+    ask["body"] = json!("x".repeat(63 * 1024));
+    view["blocks"][0]["asks"] = json!(vec![ask; 16]);
+    let read = FromServer::decode(&view_frame(&view.to_string()));
+    assert!(read.is_ok(), "{:?}", read.err());
+    // 4,096 runs, every name as long as names get.
+    let mut standing = record("Standing").swap_remove(0);
+    let mut run = standing["runs"][0].clone();
+    run["external"] = json!("\u{e9}".repeat(128));
+    run["flavor"] = json!("f".repeat(64));
+    run["contributed"] = json!({"flavor": "f".repeat(64), "from": "p".repeat(120)});
+    standing["runs"] = json!(vec![run; 4096]);
+    let (message, frame) = with_field("CREATOR_READY", 7, &standing.to_string());
+    let read = message.try_read_like(&frame);
+    assert!(read.is_ok(), "{:?}", read.err());
+}
+
+/// A record over its limit in a sound frame costs one message. If it ended
+/// the connection, no limit could ever grow: every older peer would drop
+/// the connection, come back and drop it again.
+#[test]
+fn a_record_over_its_limit_never_ends_the_connection() {
+    let mut seen = BTreeSet::new();
+    for message in messages() {
+        let whole = fields(&message.frame());
+        for (at, (id, _)) in whole.iter().enumerate() {
+            let field = message.spec().fields.iter().find(|field| field.id == *id);
+            let ty = field.unwrap().ty;
+            let limit = crate::schema::limit_of(ty);
+            if limit == 0 || !seen.insert(ty) {
+                continue;
+            }
+            let mut all = whole.clone();
+            all[at].1 = vec![b' '; limit + 1];
+            let frame = build(message.spec().byte, &all);
+            let error = message.try_read_like(&frame).unwrap_err();
+            assert_eq!(error.fault, Fault::Long(ty));
+            assert!(!error.ends_connection(), "{ty}");
+            let asked = whole.iter().find(|(id, _)| *id == 1);
+            let request = asked.map(|(_, id)| u32::from_be_bytes(id[..].try_into().unwrap()));
+            assert_eq!(error.request_id, request, "{}", message.name());
+            let answer = error.answer();
+            assert_eq!(answer.is_some(), request.is_some(), "{ty}");
+            if let Some(ToClient::Failed(failed)) = answer {
+                assert_eq!(failed.request_id, request);
+                assert_eq!(failed.outcome, Some(Failure::Refused));
+            }
+        }
+    }
+    assert!(seen.len() > 20, "{seen:?}");
+}
+
+/// What to do about each kind of fault is said in one place.
+#[test]
+fn only_damage_ends_the_connection() {
+    let unknown = ToServer::decode(&build(0x7C, &[(9, vec![1])])).unwrap_err();
+    assert!(!unknown.ends_connection());
+    let not_known = NotKnown { byte: 0x7C };
+    assert_eq!(unknown.answer(), Some(ToClient::NotKnown(not_known)));
+    let asked = ToServer::decode(&build(0x7C, &[(1, vec![0, 0, 0, 9])])).unwrap_err();
+    let Some(ToClient::Failed(failed)) = asked.answer() else {
+        panic!("{:?}", asked.answer())
+    };
+    assert_eq!(
+        (failed.request_id, failed.code),
+        (Some(9), ErrorCode::Unsupported)
+    );
+    let short = Bytes::from_static(&[0, 0, 0, 4, 0x61, 2, 4, 8]);
+    for broken in [short, build(0x61, &[(2, vec![1])]), build(0x61, &[])] {
+        let error = ToServer::decode(&broken).unwrap_err();
+        assert!(error.ends_connection(), "{error}");
+        assert_eq!(error.answer(), None);
+    }
 }
 
 /// An error goes into logs, and back to whoever sent the message.

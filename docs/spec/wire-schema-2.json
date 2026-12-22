@@ -2598,7 +2598,7 @@
           "type": "u32"
         },
         {
-          "doc": "What, and how far.",
+          "doc": "What, and how far. A time later than the server's own counts as now, or the block would never be unseen again.",
           "id": 4,
           "name": "looked",
           "required": true,
@@ -2872,7 +2872,7 @@
         },
         {
           "doc": "What proves the caller on a socket others use too.",
-          "id": 15,
+          "id": 16,
           "name": "token",
           "required": false,
           "type": "secret"
@@ -4552,8 +4552,8 @@
     "Refusal": 65536,
     "Reply": 65536,
     "RunAnswer": 65536,
-    "SessionView": 1048576,
-    "Standing": 2097152,
+    "SessionView": 3145728,
+    "Standing": 4194304,
     "StartSummary": 262144,
     "Status": 16384,
     "Subscription": 262144,
@@ -4933,7 +4933,7 @@
     },
     "Ask": {
       "additionalProperties": true,
-      "description": "An open question. It belongs to the block's creator; phux shows it,\nchecks who answers and carries one answer back.",
+      "description": "An open question. A run's open ones may have 1 MiB together.\n\nIt belongs to the block's creator; phux shows it,\nchecks who answers and carries one answer back.",
       "properties": {
         "answer_by": {
           "anyOf": [
@@ -5687,7 +5687,7 @@
                       "type": "null"
                     }
                   ],
-                  "description": "What to add to [`super::SessionView::left`], before the oldest\nover its limit goes. Absent: only this client no longer sees it."
+                  "description": "What to add to [`super::SessionView::left`], before the oldest\nover its limit goes. Absent: only this client no longer sees it.\n\nOne with the same block and the same `at` as an entry there takes\nits place instead. The server sends that when the creator says\n\"not shared\" afterwards, and the name must go."
                 }
               },
               "required": [
@@ -7487,7 +7487,7 @@
       ]
     },
     "Left": {
-      "description": "A block that left a session, and why. A client that was away finds out\nfrom it what it missed.",
+      "description": "A block that left a session, and why. A client that was away finds out\nfrom it what it missed.\n\nA viewer gets only those it could see when they left.",
       "properties": {
         "at": {
           "$ref": "#/$defs/Stamp",
@@ -7506,7 +7506,7 @@
           "description": "The creator and preset that made it."
         },
         "name": {
-          "description": "The name it had. Absent also when its creator no longer shares it:\nnothing may tell what that was called.",
+          "description": "The name it had. Absent also when its creator no longer shares it,\nsaid before or after it left: nothing may tell what that was called.",
           "type": [
             "string",
             "null"
@@ -7578,13 +7578,17 @@
             "moved": {
               "properties": {
                 "to": {
-                  "$ref": "#/$defs/SessionKey",
-                  "description": "That session."
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/SessionKey"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "That session. Absent when this viewer can't see it."
                 }
               },
-              "required": [
-                "to"
-              ],
               "type": "object"
             }
           },
@@ -10073,7 +10077,7 @@
       "description": "One session in a list.",
       "properties": {
         "blocks": {
-          "description": "How many blocks it has.",
+          "description": "How many blocks it has. This and the counts below are of those this\nclient can see.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -10760,7 +10764,7 @@
       ]
     },
     "Unseen": {
-      "description": "What happened in a block since a person last looked at it.\n\nEach person has their own, the same on all of their devices. Clients of\nagents and scripts have none, and never clear one.",
+      "description": "What happened in a block since a person last looked at it.\n\nEach person has their own, the same on all of their devices: whatever is\nenrolled as a person's device belongs to the owner, as the owner's local\nclients do. Clients of agents and scripts have none, and never clear one.",
       "properties": {
         "since": {
           "$ref": "#/$defs/Stamp",

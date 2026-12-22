@@ -65,7 +65,7 @@ messages! {
             /// program and into nothing else.
             socket: Option<Data> = 14,
             /// What proves the caller on a socket others use too.
-            token: Option<Secret> = 15,
+            token: Option<Secret> = 16,
         }
         /// What an announcement came to.
         Announcement = 0xB6 "BLOCK_ANNOUNCED" {

@@ -321,6 +321,27 @@ fn a_message_goes_on_only_with_the_numbers_it_has() {
     }
 }
 
+/// Only what a client says about who speaks and who asked is a hub's to
+/// remove. A server's own field of the same number goes on.
+#[test]
+fn a_hub_takes_nothing_off_what_a_server_sent() {
+    for message in messages() {
+        let mut all = fields(&message.frame());
+        all.retain(|(id, _)| ![3, 15].contains(id));
+        for id in [3, 14, 15, 16, 90] {
+            if !all.iter().any(|(old, _)| *old == id) {
+                all.push((id, vec![0, 0, 0, 7]));
+            }
+        }
+        let Ok(passing) = Passing::from_server(&build(message.frame()[4], &all)) else {
+            continue;
+        };
+        let mut out = BytesMut::new();
+        passing.pass(passing.numbers(), None, &mut out).unwrap();
+        assert_eq!(fields(&out), all, "{}", message.name());
+    }
+}
+
 /// Greetings and identities are about one connection.
 #[test]
 fn what_is_about_a_connection_stays_there() {

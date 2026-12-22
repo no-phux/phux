@@ -173,7 +173,7 @@ fn no_message_from_a_server_takes_too_much_memory() {
         }
         for (used, size, what) in worst(message, |limit| limit * 9 / 10) {
             assert!(
-                used < 160 * MIB,
+                used < 128 * size + MIB,
                 "{what}: {used} bytes for a frame of {size}"
             );
         }

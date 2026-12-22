@@ -162,12 +162,13 @@ impl<'de, T: DeserializeOwned + Serialize> Deserialize<'de> for Kept<T> {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let value = Value::deserialize(d)?;
         let known = T::deserialize(&value).map_err(D::Error::custom)?;
-        let mut whole = serde_json::to_value(&known).map_err(D::Error::custom)?;
-        let extra = leftover(&value, &whole);
-        merge(&mut whole, &extra);
-        if loses(&value, &whole) {
+        let written = serde_json::to_value(&known).map_err(D::Error::custom)?;
+        if can_not_keep(&value, &written) {
             return Err(D::Error::custom("holds a field that cannot be kept"));
         }
+        // By value: what a peer sent may be large, and this is the only copy
+        // the record needs.
+        let extra = leftover(value, &written);
         Ok(Self { known, extra })
     }
 }
@@ -187,21 +188,30 @@ impl<T: JsonSchema> JsonSchema for Kept<T> {
 }
 
 /// The members of `value` that `known` has no place for, at their depth.
-fn leftover(value: &Value, known: &Value) -> Extra {
+fn leftover(value: Value, known: &Value) -> Extra {
     let (Value::Object(value), Value::Object(known)) = (value, known) else {
         return Extra::new();
     };
-    let rest = |name: &String, member: &Value| {
-        let Some(known) = known.get(name) else {
-            return Some(member.clone());
+    let rest = |(name, member): (String, Value)| {
+        let Some(known) = known.get(&name) else {
+            return Some((name, member));
         };
         let rest = leftover(member, known);
-        (!rest.is_empty()).then(|| rest.into_iter().collect())
+        (!rest.is_empty()).then(|| (name, rest.into_iter().collect()))
     };
-    value
-        .iter()
-        .filter_map(|(name, member)| Some((name.clone(), rest(name, member)?)))
-        .collect()
+    value.into_iter().filter_map(rest).collect()
+}
+
+/// Whether `value` holds something `known` has no place for where
+/// [`leftover`] can't put it: inside a list.
+fn can_not_keep(value: &Value, known: &Value) -> bool {
+    let (Value::Object(value), Value::Object(known)) = (value, known) else {
+        return loses(value, known);
+    };
+    value.iter().any(|(name, member)| {
+        let known = known.get(name);
+        known.is_some_and(|known| can_not_keep(member, known))
+    })
 }
 
 /// Add `extra` to `value`. What is already there wins.

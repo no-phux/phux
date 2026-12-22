@@ -9,7 +9,7 @@
 //! | 1 | The request this asks or answers (`u32`) |
 //! | 2 | The view's stream number (`u64`) |
 //! | 3 | Which attached caller speaks (`u32`) |
-//! | 15 | From a client: who asked another host for it (`Attribution`) |
+//! | 15 | Who asked another host for it (`Attribution`). Only what a client sends has it; from anyone else it stays unused |
 //!
 //! `HELLO`, `HELLO_OK`, `PING`, `PONG`, `DETACH` and `DETACHED` keep their
 //! 1.x ids instead, and so do fields 2 and 3 of `ERROR`.
@@ -174,6 +174,7 @@ pub(super) fn unreadable(byte: u8, body: &[u8], fault: Fault) -> Unreadable {
     if is_greeting(byte) {
         return Unreadable {
             request_id: None,
+            byte: Some(byte),
             fault,
         };
     }
@@ -185,7 +186,11 @@ pub(super) fn unreadable(byte: u8, body: &[u8], fault: Fault) -> Unreadable {
             break;
         }
     }
-    Unreadable { request_id, fault }
+    Unreadable {
+        request_id,
+        byte: Some(byte),
+        fault,
+    }
 }
 
 /// Declare a set of messages that travel one way.

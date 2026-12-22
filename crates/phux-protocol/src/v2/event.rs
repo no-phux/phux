@@ -66,6 +66,10 @@ pub enum Change {
         block: BlockKey,
         /// What to add to [`super::SessionView::left`], before the oldest
         /// over its limit goes. Absent: only this client no longer sees it.
+        ///
+        /// One with the same block and the same `at` as an entry there takes
+        /// its place instead. The server sends that when the creator says
+        /// "not shared" afterwards, and the name must go.
         left: Option<Box<Kept<Left>>>,
     },
     /// Something is closing and can still be undone.

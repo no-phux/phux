@@ -123,8 +123,13 @@ fn check(message: &Sample, frame: &Bytes) -> bool {
         let there = pass(&out.freeze()).expect("the next host can read it");
         assert_eq!(there.numbers(), to);
     }
-    let Ok(read) = message.try_read_like(frame) else {
-        return false;
+    let read = match message.try_read_like(frame) {
+        Ok(read) => read,
+        Err(error) => {
+            // There is an answer only where there is a connection to give it.
+            assert!(!error.ends_connection() || error.answer().is_none());
+            return false;
+        }
     };
     assert_eq!(read.read_like(&read.frame()), read);
     true

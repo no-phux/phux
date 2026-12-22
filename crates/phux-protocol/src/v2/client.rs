@@ -307,7 +307,8 @@ messages! {
             request_id: u32 = 1,
             /// Which attached caller asks.
             caller: Option<u32> = 3,
-            /// What, and how far.
+            /// What, and how far. A time later than the server's own counts as
+            /// now, or the block would never be unseen again.
             looked: Box<Looked> = 4,
             /// Who asked another host for it.
             asked_by: Option<Box<Kept<Attribution>>> = 15,

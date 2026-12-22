@@ -2,6 +2,9 @@
 
 use thiserror::Error;
 
+use super::server::{Failed, Failure, NotKnown, ToClient};
+use crate::wire::frame::ErrorCode;
+
 /// Why something could not be read or written.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum Fault {
@@ -38,12 +41,21 @@ pub enum Fault {
 }
 
 impl Fault {
-    /// Whether a newer peer could have meant it. The receiver then answers
-    /// `UNSUPPORTED` and keeps the connection. Anything else is damage, and
-    /// the connection ends.
+    /// Whether a newer peer could have meant it.
     #[must_use]
     pub const fn is_unknown(&self) -> bool {
         matches!(self, Self::Unknown { .. })
+    }
+
+    /// Whether the connection can't go on after it.
+    ///
+    /// What is new, and what is only over a limit, costs the one message it
+    /// is in: the frame around it was sound, so the next one is too. That is
+    /// what lets a later build know more and send more. Anything else is
+    /// damage.
+    #[must_use]
+    pub const fn ends_connection(&self) -> bool {
+        !matches!(self, Self::Unknown { .. } | Self::Long(_))
     }
 
     pub(super) fn damaged(what: &'static str, why: impl Into<String>) -> Self {
@@ -81,6 +93,45 @@ pub struct Unreadable {
     /// The request it carried, read even when the message itself is unknown,
     /// so whoever waits for an answer gets one.
     pub request_id: Option<u32>,
+    /// Its type byte, when that much could be read.
+    pub byte: Option<u8>,
     /// What was wrong.
     pub fault: Fault,
+}
+
+impl Unreadable {
+    /// [`Fault::ends_connection`].
+    #[must_use]
+    pub const fn ends_connection(&self) -> bool {
+        self.fault.ends_connection()
+    }
+
+    /// What a server says about it when the connection goes on. `None` when
+    /// it does not, and when nobody waits for an answer: a message over a
+    /// limit that was no request is only skipped, and written to the log.
+    ///
+    /// A client that skips one it got treats it as [`super::Change::Missed`].
+    #[must_use]
+    pub fn answer(&self) -> Option<ToClient> {
+        if self.ends_connection() {
+            return None;
+        }
+        let Some(request_id) = self.request_id else {
+            let byte = self.byte.filter(|_| self.fault.is_unknown())?;
+            return Some(NotKnown { byte }.into());
+        };
+        let code = match self.fault {
+            Fault::Long(_) => ErrorCode::InvalidCommand,
+            _ => ErrorCode::Unsupported,
+        };
+        let failed = Failed {
+            request_id: Some(request_id),
+            code,
+            message: self.fault.to_string(),
+            refusal: None,
+            outcome: Some(Failure::Refused),
+            operation: None,
+        };
+        Some(failed.into())
+    }
 }

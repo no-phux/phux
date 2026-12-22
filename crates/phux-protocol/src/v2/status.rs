@@ -48,8 +48,9 @@ pub enum Activity {
 
 /// What happened in a block since a person last looked at it.
 ///
-/// Each person has their own, the same on all of their devices. Clients of
-/// agents and scripts have none, and never clear one.
+/// Each person has their own, the same on all of their devices: whatever is
+/// enrolled as a person's device belongs to the owner, as the owner's local
+/// clients do. Clients of agents and scripts have none, and never clear one.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct Unseen {
     /// The strongest thing that happened.

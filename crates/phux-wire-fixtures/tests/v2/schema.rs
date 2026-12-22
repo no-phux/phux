@@ -304,8 +304,12 @@ fn no_message_takes_a_byte_that_1x_uses() {
 /// A hub routes by these ids without knowing the message.
 #[test]
 fn the_shared_field_ids_mean_one_thing() {
-    let shared = [(1, "request_id"), (2, "stream"), (3, "caller")];
-    let clients = [(15, "asked_by")];
+    let shared = [
+        (1, "request_id"),
+        (2, "stream"),
+        (3, "caller"),
+        (15, "asked_by"),
+    ];
     let creators = [(4, "generation"), (5, "block"), (6, "run")];
     for (from, specs) in SETS {
         for spec in specs.iter().filter(|spec| !is_greeting(spec.name)) {
@@ -322,7 +326,6 @@ fn the_shared_field_ids_mean_one_thing() {
                     continue;
                 }
                 let own = creators.iter().filter(|_| creator);
-                let own = own.chain(clients.iter().filter(|_| from == "client"));
                 for (id, name) in shared.iter().chain(own) {
                     let same = (field.id == *id) == (field.name == *name);
                     assert!(same, "{}.{} is {}", spec.name, field.name, field.id);

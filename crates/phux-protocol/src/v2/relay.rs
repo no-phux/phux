@@ -41,6 +41,9 @@ pub struct Passing {
     caller: Option<u32>,
     /// `ERROR` keeps its 1.x fields, so only its request number is shared.
     is_error: bool,
+    /// Whether a client sent it. Only then is who speaks and who asked a
+    /// hub's to remove.
+    is_asked: bool,
 }
 
 impl Passing {
@@ -53,7 +56,7 @@ impl Passing {
     /// or it is about the client's own connection.
     pub fn from_client(frame: &Bytes) -> Result<Self, Unreadable> {
         match ToServer::decode(frame)? {
-            ToServer::Client(message) => Self::new(frame.clone(), message.spec().name),
+            ToServer::Client(message) => Self::new(frame.clone(), message.spec().name, true),
             ToServer::Creator(message) => Err(stays(message.spec().name)),
         }
     }
@@ -67,12 +70,12 @@ impl Passing {
     pub fn from_server(frame: &Bytes) -> Result<Self, Unreadable> {
         let frame = unpacked(frame)?;
         match FromServer::decode(&frame)? {
-            FromServer::Client(message) => Self::new(frame, message.spec().name),
+            FromServer::Client(message) => Self::new(frame, message.spec().name, false),
             FromServer::Creator(message) => Err(stays(message.spec().name)),
         }
     }
 
-    fn new(frame: Bytes, name: &'static str) -> Result<Self, Unreadable> {
+    fn new(frame: Bytes, name: &'static str, is_asked: bool) -> Result<Self, Unreadable> {
         /// What gives a connection an identity is only for that connection.
         const CALLERS: [&str; 5] = [
             "CALLER_ATTACH",
@@ -91,6 +94,7 @@ impl Passing {
             numbers: Numbers::default(),
             caller: None,
             is_error: name == "ERROR",
+            is_asked,
         };
         passing.read_numbers().map_err(unread)?;
         Ok(passing)
@@ -132,8 +136,8 @@ impl Passing {
 
     /// Append it to `out` with the numbers it has on the next connection.
     ///
-    /// Who speaks is taken off, and so is whatever it said about who asked:
-    /// only a hub may say that. `asked_by` is what this one says, and goes
+    /// From what a client sent, who speaks is taken off, and so is whatever it
+    /// said about who asked: only a hub may say that. `asked_by` is what this one says, and goes
     /// with every request to another host. Allocates nothing without it.
     ///
     /// # Errors
@@ -177,7 +181,7 @@ impl Passing {
                     ) if !self.is_error => {
                         Encoder::new(out).write_field(FIELD_STREAM, &id.get().to_be_bytes());
                     }
-                    (FIELD_CALLER | FIELD_ASKED_BY, _) if !self.is_error => {}
+                    (FIELD_CALLER | FIELD_ASKED_BY, _) if self.is_asked => {}
                     _ => out.extend_from_slice(&body[whole]),
                 }
             }
@@ -215,6 +219,7 @@ fn stream(value: &[u8]) -> Result<StreamId, Fault> {
 const fn unread(fault: Fault) -> Unreadable {
     Unreadable {
         request_id: None,
+        byte: None,
         fault,
     }
 }

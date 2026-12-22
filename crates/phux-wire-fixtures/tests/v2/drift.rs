@@ -407,3 +407,26 @@ fn both_take_the_same_names_and_numbers() {
     assert_ne!(FAR, HOST);
     assert_eq!(session(1).to_string(), block(1).to_string());
 }
+
+/// A list of plain values inside a kept one, which no record has today.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct Listed {
+    items: Vec<Item>,
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct Item {
+    a: u8,
+}
+
+/// A field can be kept beside another, but not beside one of a list. Both
+/// refuse that instead of dropping it.
+#[test]
+fn both_refuse_what_they_can_not_keep() {
+    let refused = |value: &Value| {
+        alike::<core::Kept<Listed>, wire::Kept<Listed>>(value);
+        serde_json::from_value::<wire::Kept<Listed>>(value.clone()).is_err()
+    };
+    assert!(!refused(&json!({"items": [{"a": 1}], "later": [1]})));
+    assert!(refused(&json!({"items": [{"a": 1, "later": 1}]})));
+}
