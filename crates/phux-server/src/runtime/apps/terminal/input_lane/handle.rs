@@ -29,19 +29,25 @@ pub(crate) struct InputLaneHandle {
 /// Count one pane key that is about to enter the lane, whatever admitted
 /// it (`INPUT_*`, `ROUTE_INPUT`, or `APPLY_INPUT`). `None` when the fast
 /// path is off or this id has no inline writer: nothing can jump the queue.
-pub(crate) fn arm_pane_lane(
+fn arm_pane_lane(
     state: &SharedState,
+    terminal_id: &phux_protocol::ids::ResourceId,
+) -> Option<LaneAhead> {
+    state.with(|server| arm_lane(server, terminal_id))
+}
+
+/// [`arm_pane_lane`] for a caller already holding the lock.
+pub(crate) fn arm_lane(
+    server: &crate::ServerState,
     terminal_id: &phux_protocol::ids::ResourceId,
 ) -> Option<LaneAhead> {
     if !phux_perf::echo_hop::fast_path_enabled() {
         return None;
     }
-    state.with(|server| {
-        let crate::state::Resolved::Local(local) = server.resolve_resource(terminal_id) else {
-            return None;
-        };
-        local.handle.terminal().ok()?.ordered_input.arm_lane()
-    })
+    let crate::state::Resolved::Local(local) = server.resolve_resource(terminal_id) else {
+        return None;
+    };
+    local.handle.terminal().ok()?.ordered_input.arm_lane()
 }
 
 impl InputLaneHandle {
