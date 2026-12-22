@@ -1,10 +1,7 @@
 //! What any client sends.
 
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-
 use super::ask::Reply;
-use super::event::{DataAt, Subscription};
+use super::event::{DataAt, Looked, Subscription};
 use super::keys::{BlockKey, BlockRef, HostKey, LogId, OperationId, RunId, SessionKey, TabKey};
 use super::message::messages;
 use super::names::{AskId, CreatorName, ExternalId};
@@ -12,9 +9,13 @@ use super::open::{Kept, Open};
 use super::party::Attribution;
 use super::request::Op;
 use super::status::Size;
-use super::value::{Data, Opaque, Private, Secret, TypedToken, open_byte};
+use super::value::{Data, Opaque, Private, Secret, TypedToken};
 use crate::caps::CompressionSet;
 use crate::ids::StreamId;
+
+mod choices;
+
+pub use choices::{Act, Hold, Target};
 
 messages! {
     /// A message from a client to the server.
@@ -293,6 +294,23 @@ messages! {
             block: Option<BlockKey> = 6,
             /// Whether that block fills the screen.
             zoomed: Option<bool> = 7,
+            /// Every block drawn on the screen now. What is unseen in them
+            /// is seen, and stays so while they are here. Empty when nothing
+            /// is: the screen is off, or shows something else. Absent, it is
+            /// not known, and counts as nothing.
+            visible: Option<Vec<BlockKey>> = 8,
+        }
+        /// Says what a person has looked at elsewhere, such as in a
+        /// notification.
+        Seen = 0x71 "SEEN" => "DONE" {
+            /// Echoed in the answer.
+            request_id: u32 = 1,
+            /// Which attached caller asks.
+            caller: Option<u32> = 3,
+            /// What, and how far.
+            looked: Box<Looked> = 4,
+            /// Who asked another host for it.
+            asked_by: Option<Box<Kept<Attribution>>> = 15,
         }
         /// Asks a client to show a block.
         Show = 0x68 "SHOW" => "DONE" {
@@ -441,62 +459,4 @@ messages! {
             asked_by: Option<Box<Kept<Attribution>>> = 15,
         }
     }
-}
-
-open_byte! {
-    /// What kind of input it is. The server needs this to resume typing after
-    /// a dropped link, to know that someone types, and to pick who sizes the
-    /// block. It never reads the input itself.
-    pub enum Act {
-        /// Keys.
-        Typed = 1,
-        /// A paste.
-        Pasted = 2,
-        /// A mouse or a finger.
-        Pointer = 3,
-        /// The keyboard came or went.
-        Focus = 4,
-        /// A program, not a person at this client.
-        Program = 5,
-    }
-}
-
-impl Act {
-    /// Whether it counts as typing: for resuming after a dropped link, for
-    /// knowing that someone types, and for who sizes the block.
-    ///
-    /// One this build does not know does. Otherwise a client could hide
-    /// typing behind a word of its own, and what it typed would be lost or
-    /// typed twice after a dropped link.
-    #[must_use]
-    pub const fn is_typing(self) -> bool {
-        matches!(self, Self::Typed | Self::Pasted | Self::Other(_))
-    }
-}
-
-open_byte! {
-    /// What to do about owning a size or a lease.
-    pub enum Hold {
-        /// Take it.
-        Take = 1,
-        /// Give it up.
-        Release = 2,
-        /// Take it, and keep it when someone types elsewhere.
-        Pin = 3,
-        /// Keep it only until someone types elsewhere.
-        Unpin = 4,
-    }
-}
-
-/// What a method is asked of.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Target {
-    /// The server itself: host work such as files, forwards, approvals and
-    /// upgrades.
-    Host,
-    /// A block.
-    Block(BlockRef),
-    /// A creator.
-    Creator(CreatorName),
 }

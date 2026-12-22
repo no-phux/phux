@@ -35,12 +35,10 @@ pub struct Declaration {
     /// What it can make.
     #[serde(default)]
     pub flavors: Vec<Kept<Flavor>>,
-    /// What can be asked of it.
+    /// What can be asked of the creator itself. What can be asked of a block
+    /// is on its flavor.
     #[serde(default)]
     pub methods: Vec<Kept<MethodSpec>>,
-    /// What it reports.
-    #[serde(default)]
-    pub events: Vec<Kept<EventSpec>>,
     /// Fields this build does not know.
     #[serde(flatten)]
     pub extra: Extra,
@@ -74,6 +72,13 @@ pub struct Flavor {
     /// Input formats it takes. Empty: it can't be typed into.
     #[serde(default)]
     pub input: Vec<String>,
+    /// What can be asked of a block of this flavor. The same name may need
+    /// more on another flavor.
+    #[serde(default)]
+    pub methods: Vec<Kept<MethodSpec>>,
+    /// What a block of this flavor reports.
+    #[serde(default)]
+    pub events: Vec<Kept<EventSpec>>,
     /// What its size counts.
     #[serde(default)]
     pub size: Open<SizeUnit>,
@@ -168,8 +173,6 @@ pub enum ControlClass {
 pub struct MethodSpec {
     /// Its name.
     pub name: String,
-    /// What it is a method of.
-    pub on: Open<MethodTarget>,
     /// What it does. Left out, or not known to this build, it is
     /// [`Effect::Dangerous`].
     #[serde(default)]
@@ -189,16 +192,6 @@ pub struct MethodSpec {
     pub repeat: Open<Repeat>,
     /// How long it may take.
     pub timeout_ms: u32,
-}
-
-/// What a method belongs to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum MethodTarget {
-    /// A block.
-    Block,
-    /// The creator itself.
-    Creator,
 }
 
 /// What a method does.

@@ -45,6 +45,7 @@ pub const TYPES: &[(&str, &str)] = &[
     ("u64", "8 bytes"),
     ("stream", "8 bytes, never zero"),
     ("key", "16 bytes"),
+    ("keys", "16 bytes for each entry"),
     ("secret", "32 bytes"),
     ("block", "32 bytes: the host's key, then the block's key"),
     ("text", "UTF-8, with no length of its own"),
@@ -448,6 +449,19 @@ impl Value for Opaque {
     }
 }
 
+/// Boxed where most messages have none, so that they stay small.
+impl Value for Box<Opaque> {
+    const TYPE: &'static str = Opaque::TYPE;
+
+    fn put(&self, id: u32, out: &mut BytesMut) -> Result<(), Fault> {
+        (**self).put(id, out)
+    }
+
+    fn take(span: Span<'_>) -> Result<Self, Fault> {
+        Opaque::take(span).map(Self::new)
+    }
+}
+
 fn write_short(bytes: &[u8], name: &'static str, out: &mut BytesMut) -> Result<(), Fault> {
     let length = u16::try_from(bytes.len()).map_err(|_| Fault::Long(name))?;
     out.extend_from_slice(&length.to_be_bytes());
@@ -480,6 +494,22 @@ const fn check_count<T>(list: &[T], name: &'static str) -> Result<(), Fault> {
         return Err(Fault::Long(name));
     }
     Ok(())
+}
+
+/// Blocks, one key after another.
+impl Value for Vec<BlockKey> {
+    const TYPE: &'static str = "keys";
+
+    fn put(&self, id: u32, out: &mut BytesMut) -> Result<(), Fault> {
+        check_count(self, "a list")?;
+        let bytes: Vec<u8> = self.iter().flat_map(|key| *key.as_bytes()).collect();
+        field(id, &bytes, out);
+        Ok(())
+    }
+
+    fn take(span: Span<'_>) -> Result<Self, Fault> {
+        entries(span, |span| span.cut_exact().map(BlockKey::from_bytes))
+    }
 }
 
 /// Short names: formats, features.

@@ -46,6 +46,31 @@ pub enum Activity {
     Done,
 }
 
+/// What happened in a block since a person last looked at it.
+///
+/// Each person has their own, the same on all of their devices. Clients of
+/// agents and scripts have none, and never clear one.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct Unseen {
+    /// The strongest thing that happened.
+    pub what: Open<UnseenWhat>,
+    /// When that happened last.
+    pub since: Stamp,
+}
+
+/// What a person has not seen yet, weakest first. A weaker one never takes
+/// the place of a stronger one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UnseenWhat {
+    /// It put something out.
+    Output,
+    /// It asked for attention.
+    Bell,
+    /// It finished what it was asked.
+    Finished,
+}
+
 /// How far along something is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct Progress {

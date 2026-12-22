@@ -3,14 +3,31 @@
 //! It is a client like any other, on the same connection, that also sends
 //! [`FromCreator`] and gets [`ToCreator`]. Three more field ids mean one
 //! thing in all of them: 4 is the creator's generation, 5 the block and 6
-//! its run. The server refuses a generation that is not the newest, a block
-//! the creator does not own and an output or method it did not declare.
+//! its run.
+//!
+//! The server refuses a generation that is not the newest, a block the
+//! creator does not own and an output or method it did not declare. An answer
+//! counts only from the connection its request was sent on. `BLOCK_STARTED`,
+//! `BLOCK_FAILED` and `ANSWER_TAKEN` count only from the registration that
+//! holds the run.
+//!
+//! # Credit
+//!
+//! Every message after `CREATOR_REGISTER` costs its whole frame, the length
+//! in front included, before any compression. An answer costs too. So the
+//! server gives credit back once it has taken a message in, and never waits
+//! for someone to read what it said. The credit a creator starts with is
+//! never less than its longest message, which could not be sent otherwise.
+//! One that spends more than it has gets an `ERROR` with the reason `credit`,
+//! and the connection ends; its runs stay, as after any other cut.
+
+use std::collections::BTreeMap;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::keys::{BlockKey, BlockRef, CreatorGeneration, HostKey, InstanceId, RunId, Stamp};
-use super::names::{ExternalId, FlavorName};
+use super::names::{ExternalId, FlavorName, PluginId};
 use super::open::{Extra, Kept, Open};
 use super::party::{Party, Reach};
 use super::run::{Outcome, RunState};
@@ -80,7 +97,8 @@ pub struct Announce {
     pub flavor: FlavorName,
     /// Its name.
     pub name: Option<String>,
-    /// The name of the session to put it in. Absent: the host's intake.
+    /// The name of the session to put it in. Absent: the host's intake. Only
+    /// the first announcement decides, as with [`Self::started_by`].
     pub session: Option<String>,
     /// The block it lives and dies with.
     pub bound_to: Option<BlockKey>,
@@ -140,6 +158,9 @@ pub enum Announced {
         block: BlockRef,
         /// Its run.
         run: RunId,
+        /// What the server still has of its logs ([`RunAnswer::Kept`]).
+        #[serde(default)]
+        logs: BTreeMap<String, u64>,
     },
     /// Someone closed it here, and it stays closed.
     ClosedHere {
@@ -172,6 +193,53 @@ pub enum Withdrawn {
     NotShared,
 }
 
+/// What became of a run a creator wants to take back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RunAnswer {
+    /// This registration owns it now.
+    Kept {
+        /// For each log, the highest `source_seq` the server has. What comes
+        /// after it is all that needs sending. A log that is not here has
+        /// nothing.
+        #[serde(default)]
+        logs: BTreeMap<String, u64>,
+    },
+    /// Its block is gone, and `BLOCK_CLOSED` says how the run ends.
+    ClosedHere,
+    /// Another live registration owns it. If that one goes away, this one is
+    /// told.
+    HeldElsewhere {
+        /// That registration.
+        generation: CreatorGeneration,
+    },
+    /// It ended, by what the server knows, or the block has another run.
+    /// Whatever is left of it ends now.
+    Over,
+}
+
+/// Why a block that still has a run is gone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GoneWhy {
+    /// Someone closed it, or what it was in.
+    Closed,
+    /// It lived and died with another block.
+    With {
+        /// That block.
+        block: BlockKey,
+    },
+}
+
+/// A plugin's preset that stands on one of the creator's own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Contributed {
+    /// The name the plugin added.
+    pub flavor: FlavorName,
+    /// The plugin.
+    pub from: PluginId,
+}
+
 /// Where a creator stands: what it may send, and what the server has on
 /// record for it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -182,22 +250,30 @@ pub struct Standing {
     pub server: InstanceId,
     /// What it may send.
     pub limits: Kept<Limits>,
-    /// Every run of its that has not ended.
+    /// Every run it may take back: those of all the registrations it goes on
+    /// from, or for one that goes on from none, those nobody holds.
     pub runs: Vec<Kept<OnRecord>>,
     /// Fields this build does not know.
     #[serde(flatten)]
     pub extra: Extra,
 }
 
-/// How much a creator may send.
+/// How much a creator may send. More of one of these at once is not taken,
+/// and more than [`Self::credit`] ends the connection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Limits {
     /// Bytes in one log record.
     pub record: u64,
     /// Bytes in one snapshot.
     pub snapshot: u64,
-    /// Bytes of output before it must wait for `CREDIT`.
-    pub output: u64,
+    /// Bytes in the body of one event.
+    pub event: u64,
+    /// Questions one run may have open.
+    pub asks: u64,
+    /// Blocks it may have.
+    pub blocks: u64,
+    /// Bytes before it must wait for `CREDIT`.
+    pub credit: u64,
 }
 
 /// One run a creator is on record for.
@@ -207,8 +283,10 @@ pub struct OnRecord {
     pub block: BlockRef,
     /// Its run.
     pub run: RunId,
-    /// Its preset.
+    /// Its preset: one the creator declares, or did when the run began.
     pub flavor: FlavorName,
+    /// The plugin's preset it was asked for by.
+    pub contributed: Option<Kept<Contributed>>,
     /// The creator's own id for it, if it was announced.
     pub external: Option<ExternalId>,
     /// What the server last knew.

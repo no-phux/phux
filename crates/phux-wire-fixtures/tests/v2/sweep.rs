@@ -53,7 +53,7 @@ const KEPT_IN_REQUESTS: [&str; 3] = ["OutsideKind", "PrincipalId", "Split_NewSta
 
 #[test]
 fn nothing_a_later_build_adds_is_lost_in_silence() {
-    let requests = ["Op", "Subscription", "DataAt", "Target"];
+    let requests = ["Op", "Subscription", "DataAt", "Target", "Looked"];
     let (mut kept, mut refused) = ([0, 0], BTreeSet::new());
     let mut held = BTreeSet::new();
     for message in messages() {
@@ -99,6 +99,7 @@ fn every_other_sample_keeps_what_a_later_build_adds() {
         "Subscription",
         "DataAt",
         "Target",
+        "Looked",
         "Tell",
         "TellResult",
     ];

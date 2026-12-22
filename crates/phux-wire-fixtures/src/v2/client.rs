@@ -6,8 +6,8 @@ use phux_protocol::ids::StreamId;
 use phux_protocol::v2::client::{
     AgentRegister, Apply, AskAnswer, BlockCall, BlockRead, CallerAttach, CallerDetach,
     CreatorsRead, DataRead, DataWrite, Detach, FlavorsRead, HostRead, Input, LeaseClaim, Ping,
-    ReceiptRead, Resize, Resolve, SendInput, SessionRead, Show, Showing, SizeClaim, Subscribe,
-    ViewClose, ViewOpen, ViewUp,
+    ReceiptRead, Resize, Resolve, Seen, SendInput, SessionRead, Show, Showing, SizeClaim,
+    Subscribe, ViewClose, ViewOpen, ViewUp,
 };
 use phux_protocol::v2::{
     Act, Attribution, Data, FromClient, Hello, Hold, Kept, LogId, Opaque, Open, RunId, Secret,
@@ -199,6 +199,14 @@ fn views() -> Vec<FromClient> {
             tab: Some(tab(1)),
             block: Some(block(1)),
             zoomed: Some(true),
+            visible: Some(vec![block(1), block(2)]),
+        }
+        .into(),
+        Seen {
+            request_id: 22,
+            caller: Some(2),
+            looked: sample("Looked", 0),
+            asked_by: Some(asked_by().into()),
         }
         .into(),
         Show {

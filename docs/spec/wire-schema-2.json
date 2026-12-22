@@ -191,7 +191,7 @@
     "Protocol 2.0, unfinished: no released phux speaks it. docs/spec/wire-schema.json is the protocol in use.",
     "Generated from crates/phux-protocol/src/v2 by `PHUX_UPDATE_WIRE_SCHEMA=1 cargo test -p phux-wire-fixtures --features line2 --test v2 schema`. A test fails when the two differ.",
     "A frame is `length: u32 || type byte || fields`. A field is `id: varint || 4 || length: varint || value`, in any order. A field a reader does not know is skipped. All numbers are big-endian.",
-    "`types` says how each value is written, `choices` lists the one-byte ones, and `records` holds the JSON Schema of the rest. A record keeps fields and choices its reader does not know; a request (Op, Subscription, DataAt, Target) that holds one is refused, unless it is in a part that is stored as it is: a split, or whom a block acts for. `record_limits` is the most bytes each may have as text.",
+    "`types` says how each value is written, `choices` lists the one-byte ones, and `records` holds the JSON Schema of the rest. A record keeps fields and choices its reader does not know; a request (Op, Subscription, DataAt, Target, Looked) that holds one is refused, unless it is in a part that is stored as it is: a split, or whom a block acts for. `record_limits` is the most bytes each may have as text.",
     "The first five fields of HELLO, all of PING, PONG, DETACH and DETACHED, and the first three of ERROR are what 1.x sends."
   ],
   "messages": [
@@ -750,8 +750,37 @@
       "type_byte": "0x3d"
     },
     {
+      "doc": "It takes back whatever its own id names, without holding the run: that went while the connection was down. Said before `LIST_DONE`.",
+      "fields": [
+        {
+          "doc": "The creator's generation.",
+          "id": 4,
+          "name": "generation",
+          "required": true,
+          "type": "u64"
+        },
+        {
+          "doc": "Its own id for it.",
+          "id": 7,
+          "name": "external",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "doc": "Why.",
+          "id": 8,
+          "name": "why",
+          "required": true,
+          "type": "Withdrawn"
+        }
+      ],
+      "from": "creator",
+      "name": "BLOCK_WITHDRAW_EXTERNAL",
+      "type_byte": "0x3e"
+    },
+    {
       "answer": "CREATOR_READY",
-      "doc": "Says what it can make. It takes over from its earlier registration.",
+      "doc": "Says what it can make. A creator's first message. A refusal is an `ERROR` whose reason is `declaration` (it must be changed), `name` (it is not who this connection was made for), `proof` (nothing it had is on record: end what is left, and register without one) or another word.",
       "fields": [
         {
           "doc": "Echoed in the answer.",
@@ -768,11 +797,11 @@
           "type": "Declaration"
         },
         {
-          "doc": "The generation it had before, if it is coming back.",
+          "doc": "The proof an earlier registration of its own was given. It then goes on from that one: it takes over at once, also from a connection the server still believes in, and is offered every run of all the registrations before it. Without one it starts anew beside whoever is there.",
           "id": 8,
-          "name": "last",
+          "name": "proof",
           "required": false,
-          "type": "u64"
+          "type": "secret"
         }
       ],
       "from": "creator",
@@ -780,7 +809,8 @@
       "type_byte": "0x42"
     },
     {
-      "doc": "It still has a run, which moves to its new generation. It may say so again for a run it already took back, to add the process. A `BLOCK_LOST` after it means that it could not take it back after all.",
+      "answer": "RUN_ANSWERED",
+      "doc": "It still has a run. The run moves to its new generation if the answer says so. It may say this again for a run it already took back, to add the process. A `BLOCK_LOST` after it means that it could not take it back after all. For a run it knows is over it says this too, and then the end again: the server may have stopped before it wrote that down.",
       "fields": [
         {
           "doc": "The creator's generation.",
@@ -816,7 +846,7 @@
       "type_byte": "0x43"
     },
     {
-      "doc": "It has named everything it still has. A run it left out is lost.",
+      "doc": "It has named everything it still has. A run of its own line that it left out is lost. One it was only offered, because nobody holds it, stays as it was.",
       "fields": [
         {
           "doc": "The creator's generation.",
@@ -1228,7 +1258,7 @@
           "type": "text"
         },
         {
-          "doc": "The creator's own number for it. One the server has already is ignored.",
+          "doc": "The creator's own number for it, one more than the last within the run. One the server has already is ignored, and one that is skipped is shown as a gap.",
           "id": 8,
           "name": "source_seq",
           "required": false,
@@ -2070,6 +2100,13 @@
           "name": "zoomed",
           "required": false,
           "type": "flag"
+        },
+        {
+          "doc": "Every block drawn on the screen now. What is unseen in them is seen, and stays so while they are here. Empty when nothing is: the screen is off, or shows something else. Absent, it is not known, and counts as nothing.",
+          "id": 8,
+          "name": "visible",
+          "required": false,
+          "type": "keys"
         }
       ],
       "from": "client",
@@ -2543,6 +2580,43 @@
       "type_byte": "0x70"
     },
     {
+      "answer": "DONE",
+      "doc": "Says what a person has looked at elsewhere, such as in a notification.",
+      "fields": [
+        {
+          "doc": "Echoed in the answer.",
+          "id": 1,
+          "name": "request_id",
+          "required": true,
+          "type": "u32"
+        },
+        {
+          "doc": "Which attached caller asks.",
+          "id": 3,
+          "name": "caller",
+          "required": false,
+          "type": "u32"
+        },
+        {
+          "doc": "What, and how far.",
+          "id": 4,
+          "name": "looked",
+          "required": true,
+          "type": "Looked"
+        },
+        {
+          "doc": "Who asked another host for it.",
+          "id": 15,
+          "name": "asked_by",
+          "required": false,
+          "type": "Attribution"
+        }
+      ],
+      "from": "client",
+      "name": "SEEN",
+      "type_byte": "0x71"
+    },
+    {
       "answer": "PONG",
       "doc": "Asks for a `PONG`. Allowed before `HELLO`. Same bytes as 1.x.",
       "fields": [
@@ -2702,6 +2776,13 @@
           "name": "standing",
           "required": true,
           "type": "Standing"
+        },
+        {
+          "doc": "What its successor says to be recognized. The same for every registration that goes on from the first, so losing this message loses nothing.",
+          "id": 8,
+          "name": "proof",
+          "required": true,
+          "type": "secret"
         }
       ],
       "from": "server, to a creator",
@@ -2709,7 +2790,8 @@
       "type_byte": "0xb4"
     },
     {
-      "doc": "Start a block. Its place is already committed. The same block and run again is the same request.",
+      "answer": "BLOCK_STARTED",
+      "doc": "Start a block. Its place is already committed. The same block and run again is the same request: the first one may never have arrived. So a creator notes both before it starts anything, and never starts the same two twice. Said again by a server that restarted, it has no size, directory or colors, which are not stored, and another way in, which replaces the first.",
       "fields": [
         {
           "doc": "The creator's generation.",
@@ -2733,7 +2815,7 @@
           "type": "u64"
         },
         {
-          "doc": "The preset.",
+          "doc": "The preset: always one the creator declared.",
           "id": 7,
           "name": "flavor",
           "required": true,
@@ -2773,6 +2855,27 @@
           "name": "colors",
           "required": false,
           "type": "opaque"
+        },
+        {
+          "doc": "The plugin's preset it was asked for by, when that stands on `flavor`. To show; `flavor` and `options` say everything.",
+          "id": 13,
+          "name": "contributed",
+          "required": false,
+          "type": "Contributed"
+        },
+        {
+          "doc": "The path of a socket made for this run: its own way into phux. Whoever comes in by it is this block. It goes to the one program and into nothing else.",
+          "id": 14,
+          "name": "socket",
+          "required": false,
+          "type": "data"
+        },
+        {
+          "doc": "What proves the caller on a socket others use too.",
+          "id": 15,
+          "name": "token",
+          "required": false,
+          "type": "secret"
         }
       ],
       "from": "server, to a creator",
@@ -3114,7 +3217,7 @@
           "type": "u64"
         },
         {
-          "doc": "How many more bytes of output, all of its blocks together.",
+          "doc": "How many more bytes ([`super::Limits::credit`]).",
           "id": 7,
           "name": "bytes",
           "required": true,
@@ -3229,7 +3332,7 @@
     },
     {
       "answer": "BLOCK_ENDED",
-      "doc": "Stop a run.",
+      "doc": "Stop a run. Also sent when the server stops for good; one that only makes way for another says nothing, and the connection drops.",
       "fields": [
         {
           "doc": "The creator's generation.",
@@ -3352,7 +3455,8 @@
       "type_byte": "0xc3"
     },
     {
-      "doc": "Someone closed an announced block here. Nothing more about it is taken. It need not end.",
+      "answer": "BLOCK_ENDED",
+      "doc": "The block is gone, and its run is not over. The answer is `BLOCK_ENDED`; for something the creator announced and lets go on, `BLOCK_WITHDRAW`; for a run it knows nothing of, `BLOCK_LOST`. The server says it again after every registration until one of them comes.",
       "fields": [
         {
           "doc": "The creator's generation.",
@@ -3374,6 +3478,20 @@
           "name": "run",
           "required": true,
           "type": "u64"
+        },
+        {
+          "doc": "Why it is gone.",
+          "id": 7,
+          "name": "why",
+          "required": true,
+          "type": "GoneWhy"
+        },
+        {
+          "doc": "Ask the run to end first, and wait this long. Absent: end it now.",
+          "id": 8,
+          "name": "within_ms",
+          "required": false,
+          "type": "u32"
         }
       ],
       "from": "server, to a creator",
@@ -3383,6 +3501,27 @@
     {
       "doc": "Something it said was not taken: it named an old run, an output it did not declare, or a block that is not its own.",
       "fields": [
+        {
+          "doc": "The request it answered.",
+          "id": 1,
+          "name": "request_id",
+          "required": false,
+          "type": "u32"
+        },
+        {
+          "doc": "The block it named.",
+          "id": 5,
+          "name": "block",
+          "required": false,
+          "type": "key"
+        },
+        {
+          "doc": "The run it named.",
+          "id": 6,
+          "name": "run",
+          "required": false,
+          "type": "u64"
+        },
         {
           "doc": "The message's name.",
           "id": 7,
@@ -3396,11 +3535,97 @@
           "name": "why",
           "required": true,
           "type": "text"
+        },
+        {
+          "doc": "The creator's own id it named.",
+          "id": 9,
+          "name": "external",
+          "required": false,
+          "type": "text"
         }
       ],
       "from": "server, to a creator",
       "name": "REFUSED",
       "type_byte": "0xc5"
+    },
+    {
+      "doc": "Its own successor registered, and the connection ends. Whoever reads this must let go of its runs: the successor has them.",
+      "fields": [],
+      "from": "server, to a creator",
+      "name": "CREATOR_REPLACED",
+      "type_byte": "0xc6"
+    },
+    {
+      "doc": "What became of a `RUN_RESUMED`. Every one gets this.",
+      "fields": [
+        {
+          "doc": "The creator's generation.",
+          "id": 4,
+          "name": "generation",
+          "required": true,
+          "type": "u64"
+        },
+        {
+          "doc": "The block.",
+          "id": 5,
+          "name": "block",
+          "required": true,
+          "type": "key"
+        },
+        {
+          "doc": "Its run.",
+          "id": 6,
+          "name": "run",
+          "required": true,
+          "type": "u64"
+        },
+        {
+          "doc": "What.",
+          "id": 7,
+          "name": "answer",
+          "required": true,
+          "type": "RunAnswer"
+        }
+      ],
+      "from": "server, to a creator",
+      "name": "RUN_ANSWERED",
+      "type_byte": "0xc7"
+    },
+    {
+      "doc": "Whoever held a run that this creator was refused is gone. It may resume or announce it again.",
+      "fields": [
+        {
+          "doc": "The creator's generation.",
+          "id": 4,
+          "name": "generation",
+          "required": true,
+          "type": "u64"
+        },
+        {
+          "doc": "The block.",
+          "id": 5,
+          "name": "block",
+          "required": true,
+          "type": "key"
+        },
+        {
+          "doc": "Its run.",
+          "id": 6,
+          "name": "run",
+          "required": true,
+          "type": "u64"
+        },
+        {
+          "doc": "The creator's own id for it, if it was announced.",
+          "id": 7,
+          "name": "external",
+          "required": false,
+          "type": "text"
+        }
+      ],
+      "from": "server, to a creator",
+      "name": "BLOCK_RELEASED",
+      "type_byte": "0xc8"
     },
     {
       "doc": "It was done, and there is nothing else to say.",
@@ -4306,23 +4531,27 @@
   ],
   "record_limits": {
     "Announce": 65536,
-    "Announced": 16384,
+    "Announced": 65536,
     "Applied": 1048576,
     "Ask": 65536,
     "Attribution": 16384,
+    "Contributed": 4096,
     "CreatorClaim": 16384,
     "CreatorList": 2097152,
     "DataAt": 4096,
     "Declaration": 1048576,
     "Event": 1048576,
     "FlavorList": 1048576,
+    "GoneWhy": 4096,
     "HostView": 1048576,
+    "Looked": 262144,
     "Matches": 1048576,
     "Op": 262144,
     "Outcome": 16384,
     "ProcIdentity": 4096,
     "Refusal": 65536,
     "Reply": 65536,
+    "RunAnswer": 65536,
     "SessionView": 1048576,
     "Standing": 2097152,
     "StartSummary": 262144,
@@ -4464,7 +4693,7 @@
           "description": "The block it can be seen running in."
         },
         "session": {
-          "description": "The name of the session to put it in. Absent: the host's intake.",
+          "description": "The name of the session to put it in. Absent: the host's intake. Only\nthe first announcement decides, as with [`Self::started_by`].",
           "type": [
             "string",
             "null"
@@ -4538,6 +4767,16 @@
                 "block": {
                   "$ref": "#/$defs/BlockRef",
                   "description": "The block."
+                },
+                "logs": {
+                  "additionalProperties": {
+                    "format": "uint64",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "default": {},
+                  "description": "What the server still has of its logs ([`RunAnswer::Kept`]).",
+                  "type": "object"
                 },
                 "run": {
                   "$ref": "#/$defs/RunId",
@@ -5262,6 +5501,17 @@
           ],
           "description": "Why it can't be used now, if it can't."
         },
+        "finished": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Stamp"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When it last finished what it was asked, whether or not anyone was\nlooking. Only the server sees every step, so only it can say. What a\ncreator says first after a server restart is not a finish."
+        },
         "lease": {
           "anyOf": [
             {
@@ -5294,6 +5544,17 @@
             }
           ],
           "description": "What its creator last said about it."
+        },
+        "unseen": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Unseen"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the person at this client has not seen yet. Absent: nothing."
         }
       },
       "required": [
@@ -5416,6 +5677,17 @@
                 "block": {
                   "$ref": "#/$defs/BlockKey",
                   "description": "The block."
+                },
+                "left": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Left"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "What to add to [`super::SessionView::left`], before the oldest\nover its limit goes. Absent: only this client no longer sees it."
                 }
               },
               "required": [
@@ -5632,6 +5904,66 @@
           },
           "required": [
             "ask_over"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "What the person at this client has not seen in a block changed. It\ngoes to that person's clients, and [`Self::Other`] with the same\nnumber to everyone else's.",
+          "properties": {
+            "unseen": {
+              "properties": {
+                "block": {
+                  "$ref": "#/$defs/BlockKey",
+                  "description": "The block."
+                },
+                "unseen": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Unseen"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "What it is now. Absent: nothing."
+                }
+              },
+              "required": [
+                "block"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "unseen"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A block finished what it was asked.",
+          "properties": {
+            "finished": {
+              "properties": {
+                "at": {
+                  "$ref": "#/$defs/Stamp",
+                  "description": "When."
+                },
+                "block": {
+                  "$ref": "#/$defs/BlockKey",
+                  "description": "The block."
+                }
+              },
+              "required": [
+                "block",
+                "at"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "finished"
           ],
           "type": "object"
         },
@@ -6084,6 +6416,24 @@
       ],
       "type": "object"
     },
+    "Contributed": {
+      "description": "A plugin's preset that stands on one of the creator's own.",
+      "properties": {
+        "flavor": {
+          "$ref": "#/$defs/FlavorName",
+          "description": "The name the plugin added."
+        },
+        "from": {
+          "$ref": "#/$defs/PluginId",
+          "description": "The plugin."
+        }
+      },
+      "required": [
+        "flavor",
+        "from"
+      ],
+      "type": "object"
+    },
     "ControlClass": {
       "description": "What input to a block reaches.",
       "oneOf": [
@@ -6286,14 +6636,6 @@
           "minimum": 0,
           "type": "integer"
         },
-        "events": {
-          "default": [],
-          "description": "What it reports.",
-          "items": {
-            "$ref": "#/$defs/EventSpec"
-          },
-          "type": "array"
-        },
         "flavors": {
           "default": [],
           "description": "What it can make.",
@@ -6304,7 +6646,7 @@
         },
         "methods": {
           "default": [],
-          "description": "What can be asked of it.",
+          "description": "What can be asked of the creator itself. What can be asked of a block\nis on its flavor.",
           "items": {
             "$ref": "#/$defs/MethodSpec"
           },
@@ -6652,6 +6994,14 @@
     "Flavor": {
       "description": "One thing a creator can make.",
       "properties": {
+        "events": {
+          "default": [],
+          "description": "What a block of this flavor reports.",
+          "items": {
+            "$ref": "#/$defs/EventSpec"
+          },
+          "type": "array"
+        },
         "facts": {
           "$ref": "#/$defs/Facts",
           "description": "What phux must know about its blocks."
@@ -6661,6 +7011,14 @@
           "description": "Input formats it takes. Empty: it can't be typed into.",
           "items": {
             "type": "string"
+          },
+          "type": "array"
+        },
+        "methods": {
+          "default": [],
+          "description": "What can be asked of a block of this flavor. The same name may need\nmore on another flavor.",
+          "items": {
+            "$ref": "#/$defs/MethodSpec"
           },
           "type": "array"
         },
@@ -6830,6 +7188,38 @@
         "flavor"
       ],
       "type": "object"
+    },
+    "GoneWhy": {
+      "description": "Why a block that still has a run is gone.",
+      "oneOf": [
+        {
+          "const": "closed",
+          "description": "Someone closed it, or what it was in.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "It lived and died with another block.",
+          "properties": {
+            "with": {
+              "properties": {
+                "block": {
+                  "$ref": "#/$defs/BlockKey",
+                  "description": "That block."
+                }
+              },
+              "required": [
+                "block"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "with"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "Home": {
       "description": "Where a block runs.",
@@ -7096,11 +7486,148 @@
         }
       ]
     },
-    "Limits": {
-      "description": "How much a creator may send.",
+    "Left": {
+      "description": "A block that left a session, and why. A client that was away finds out\nfrom it what it missed.",
       "properties": {
-        "output": {
-          "description": "Bytes of output before it must wait for `CREDIT`.",
+        "at": {
+          "$ref": "#/$defs/Stamp",
+          "description": "When it left."
+        },
+        "block": {
+          "$ref": "#/$defs/BlockKey",
+          "description": "The block."
+        },
+        "converses": {
+          "description": "Whether it could be told things ([`Facts::converses`]).",
+          "type": "boolean"
+        },
+        "made_by": {
+          "$ref": "#/$defs/FlavorRef",
+          "description": "The creator and preset that made it."
+        },
+        "name": {
+          "description": "The name it had. Absent also when its creator no longer shares it:\nnothing may tell what that was called.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "why": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LeftWhy"
+            }
+          ],
+          "description": "Why.",
+          "x-open": true
+        }
+      },
+      "required": [
+        "block",
+        "made_by",
+        "converses",
+        "at",
+        "why"
+      ],
+      "type": "object"
+    },
+    "LeftWhy": {
+      "description": "Why a block left a session.",
+      "oneOf": [
+        {
+          "const": "closed",
+          "description": "Someone closed it, or what held it.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Its run ended, and it was not to be kept.",
+          "properties": {
+            "ended": {
+              "properties": {
+                "outcome": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Outcome"
+                    }
+                  ],
+                  "description": "How.",
+                  "x-open": true
+                }
+              },
+              "required": [
+                "outcome"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ended"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "withdrawn",
+          "description": "Its creator took it back.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "It is in another session now.",
+          "properties": {
+            "moved": {
+              "properties": {
+                "to": {
+                  "$ref": "#/$defs/SessionKey",
+                  "description": "That session."
+                }
+              },
+              "required": [
+                "to"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "moved"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "unshown",
+          "description": "It is no longer shown here, and goes on where it runs.",
+          "type": "string"
+        },
+        {
+          "const": "replaced",
+          "description": "Another block took its spot.",
+          "type": "string"
+        }
+      ]
+    },
+    "Limits": {
+      "description": "How much a creator may send. More of one of these at once is not taken,\nand more than [`Self::credit`] ends the connection.",
+      "properties": {
+        "asks": {
+          "description": "Questions one run may have open.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "blocks": {
+          "description": "Blocks it may have.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "credit": {
+          "description": "Bytes before it must wait for `CREDIT`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "event": {
+          "description": "Bytes in the body of one event.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -7121,7 +7648,10 @@
       "required": [
         "record",
         "snapshot",
-        "output"
+        "event",
+        "asks",
+        "blocks",
+        "credit"
       ],
       "type": "object"
     },
@@ -7149,6 +7679,42 @@
           "type": "string"
         }
       ]
+    },
+    "Looked": {
+      "additionalProperties": false,
+      "description": "What a person has looked at, elsewhere than on a screen that shows it.",
+      "properties": {
+        "blocks": {
+          "description": "Each block, and how far.",
+          "items": {
+            "$ref": "#/$defs/LookedAt"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "blocks"
+      ],
+      "type": "object"
+    },
+    "LookedAt": {
+      "additionalProperties": false,
+      "description": "How far a person has seen one block.",
+      "properties": {
+        "block": {
+          "$ref": "#/$defs/BlockRef",
+          "description": "The block."
+        },
+        "up_to": {
+          "$ref": "#/$defs/Stamp",
+          "description": "The `since` of what they saw. Anything later stays unseen."
+        }
+      },
+      "required": [
+        "block",
+        "up_to"
+      ],
+      "type": "object"
     },
     "Made": {
       "description": "One block a request made.",
@@ -7264,15 +7830,6 @@
           "$ref": "#/$defs/Need",
           "description": "What a caller needs."
         },
-        "on": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/MethodTarget"
-            }
-          ],
-          "description": "What it is a method of.",
-          "x-open": true
-        },
         "repeat": {
           "anyOf": [
             {
@@ -7299,26 +7856,10 @@
       },
       "required": [
         "name",
-        "on",
         "need",
         "timeout_ms"
       ],
       "type": "object"
-    },
-    "MethodTarget": {
-      "description": "What a method belongs to.",
-      "oneOf": [
-        {
-          "const": "block",
-          "description": "A block.",
-          "type": "string"
-        },
-        {
-          "const": "creator",
-          "description": "The creator itself.",
-          "type": "string"
-        }
-      ]
     },
     "Need": {
       "description": "The permission a caller needs. Configuration may raise it, never lower\nit.",
@@ -7536,6 +8077,17 @@
           "$ref": "#/$defs/BlockRef",
           "description": "The block."
         },
+        "contributed": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Contributed"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The plugin's preset it was asked for by."
+        },
         "external": {
           "anyOf": [
             {
@@ -7549,7 +8101,7 @@
         },
         "flavor": {
           "$ref": "#/$defs/FlavorName",
-          "description": "Its preset."
+          "description": "Its preset: one the creator declares, or did when the run began."
         },
         "run": {
           "$ref": "#/$defs/RunId",
@@ -9326,6 +9878,68 @@
       ],
       "type": "object"
     },
+    "RunAnswer": {
+      "description": "What became of a run a creator wants to take back.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "This registration owns it now.",
+          "properties": {
+            "kept": {
+              "properties": {
+                "logs": {
+                  "additionalProperties": {
+                    "format": "uint64",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "default": {},
+                  "description": "For each log, the highest `source_seq` the server has. What comes\nafter it is all that needs sending. A log that is not here has\nnothing.",
+                  "type": "object"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "kept"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "closed_here",
+          "description": "Its block is gone, and `BLOCK_CLOSED` says how the run ends.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Another live registration owns it. If that one goes away, this one is\ntold.",
+          "properties": {
+            "held_elsewhere": {
+              "properties": {
+                "generation": {
+                  "$ref": "#/$defs/CreatorGeneration",
+                  "description": "That registration."
+                }
+              },
+              "required": [
+                "generation"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "held_elsewhere"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "over",
+          "description": "It ended, by what the server knows, or the block has another run.\nWhatever is left of it ends now.",
+          "type": "string"
+        }
+      ]
+    },
     "RunId": {
       "description": "One run of a block, numbered from 1 per block.",
       "format": "uint64",
@@ -9477,6 +10091,13 @@
         "session": {
           "$ref": "#/$defs/Session",
           "description": "The session."
+        },
+        "unseen": {
+          "default": 0,
+          "description": "How many finished or asked for attention without the person at this\nclient having looked. Plain output does not count.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [
@@ -9527,6 +10148,14 @@
         "host": {
           "$ref": "#/$defs/HostKey",
           "description": "The host it is on."
+        },
+        "left": {
+          "default": [],
+          "description": "The last [`MAX_LEFT`] blocks that left it, the oldest first. Not\nstored: another server process starts with none.",
+          "items": {
+            "$ref": "#/$defs/Left"
+          },
+          "type": "array"
         },
         "live": {
           "description": "Rises with every change to the rest of it.",
@@ -9814,7 +10443,7 @@
           "description": "What it may send."
         },
         "runs": {
-          "description": "Every run of its that has not ended.",
+          "description": "Every run it may take back: those of all the registrations it goes on\nfrom, or for one that goes on from none, those nobody holds.",
           "items": {
             "$ref": "#/$defs/OnRecord"
           },
@@ -10130,6 +10759,49 @@
         }
       ]
     },
+    "Unseen": {
+      "description": "What happened in a block since a person last looked at it.\n\nEach person has their own, the same on all of their devices. Clients of\nagents and scripts have none, and never clear one.",
+      "properties": {
+        "since": {
+          "$ref": "#/$defs/Stamp",
+          "description": "When that happened last."
+        },
+        "what": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UnseenWhat"
+            }
+          ],
+          "description": "The strongest thing that happened.",
+          "x-open": true
+        }
+      },
+      "required": [
+        "what",
+        "since"
+      ],
+      "type": "object"
+    },
+    "UnseenWhat": {
+      "description": "What a person has not seen yet, weakest first. A weaker one never takes\nthe place of a stronger one.",
+      "oneOf": [
+        {
+          "const": "output",
+          "description": "It put something out.",
+          "type": "string"
+        },
+        {
+          "const": "bell",
+          "description": "It asked for attention.",
+          "type": "string"
+        },
+        {
+          "const": "finished",
+          "description": "It finished what it was asked.",
+          "type": "string"
+        }
+      ]
+    },
     "Verb": {
       "description": "One permission.",
       "oneOf": [
@@ -10357,6 +11029,7 @@
     "flag": "1 byte: 0 or 1",
     "i32": "4 bytes, two's complement",
     "key": "16 bytes",
+    "keys": "16 bytes for each entry",
     "list": "for each entry: u16 length, then UTF-8",
     "opaque": "u16 length and UTF-8 format name, then the creator's bytes",
     "opaques": "for each entry: u32 length, then an `opaque` of that length",

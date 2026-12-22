@@ -85,8 +85,9 @@ key16! {
     OperationId;
     /// One server process.
     InstanceId;
-    /// One log as it is held: numbered records with nothing lost before the
-    /// first. A block whose log was lost has another one afterwards.
+    /// One log as it is held: the server process that began it. One that took
+    /// it over in an upgrade keeps the id. A block whose log was lost has
+    /// another one afterwards.
     LogId;
 }
 

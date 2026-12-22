@@ -7,14 +7,14 @@ use super::ask::Ask;
 use super::declaration::Declaration;
 use super::facts::Facts;
 use super::keys::{
-    Alias, BlockRef, HostKey, InstanceId, OperationId, RunId, SessionKey, Stamp, TabKey,
+    Alias, BlockKey, BlockRef, HostKey, InstanceId, OperationId, RunId, SessionKey, Stamp, TabKey,
 };
 use super::names::{CreatorName, FlavorName, FlavorRef};
 use super::open::{Extra, Kept, Open};
 use super::record::Block;
-use super::run::{Owed, PendingClose, PendingStop};
+use super::run::{Outcome, Owed, PendingClose, PendingStop};
 use super::session::{Session, Tab};
-use super::status::{ClientRef, InputLease, SizeOwner, Status};
+use super::status::{ClientRef, InputLease, SizeOwner, Status, Unseen};
 
 /// A host: its sessions, the hosts it is linked to, who is connected and
 /// what has yet to end.
@@ -56,6 +56,10 @@ pub struct SessionLine {
     pub blocks: u32,
     /// How many of them wait for a person.
     pub needs_you: u32,
+    /// How many finished or asked for attention without the person at this
+    /// client having looked. Plain output does not count.
+    #[serde(default)]
+    pub unseen: u32,
 }
 
 /// One linked host.
@@ -127,9 +131,59 @@ pub struct SessionView {
     pub blocks: Vec<BlockView>,
     /// Closes that can still be undone.
     pub closes: Vec<PendingClose>,
+    /// The last [`MAX_LEFT`] blocks that left it, the oldest first. Not
+    /// stored: another server process starts with none.
+    #[serde(default)]
+    pub left: Vec<Kept<Left>>,
     /// Fields this build does not know.
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+/// Most entries in [`SessionView::left`].
+pub const MAX_LEFT: usize = 32;
+
+/// A block that left a session, and why. A client that was away finds out
+/// from it what it missed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Left {
+    /// The block.
+    pub block: BlockKey,
+    /// The name it had. Absent also when its creator no longer shares it:
+    /// nothing may tell what that was called.
+    pub name: Option<String>,
+    /// The creator and preset that made it.
+    pub made_by: Kept<FlavorRef>,
+    /// Whether it could be told things ([`Facts::converses`]).
+    pub converses: bool,
+    /// When it left.
+    pub at: Stamp,
+    /// Why.
+    pub why: Open<LeftWhy>,
+}
+
+/// Why a block left a session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LeftWhy {
+    /// Someone closed it, or what held it.
+    Closed,
+    /// Its run ended, and it was not to be kept.
+    Ended {
+        /// How.
+        outcome: Open<Outcome>,
+    },
+    /// Its creator took it back.
+    Withdrawn,
+    /// It is in another session now.
+    Moved {
+        /// That session.
+        to: SessionKey,
+    },
+    /// It is no longer shown here, and goes on where it runs.
+    Unshown,
+    /// Another block took its spot.
+    Replaced,
 }
 
 /// One block: what is stored, and what is true now.
@@ -147,6 +201,12 @@ pub struct BlockView {
     pub lease: Option<Kept<InputLease>>,
     /// Its open questions.
     pub asks: Vec<Ask>,
+    /// What the person at this client has not seen yet. Absent: nothing.
+    pub unseen: Option<Kept<Unseen>>,
+    /// When it last finished what it was asked, whether or not anyone was
+    /// looking. Only the server sees every step, so only it can say. What a
+    /// creator says first after a server restart is not a finish.
+    pub finished: Option<Stamp>,
     /// Fields this build does not know.
     #[serde(flatten)]
     pub extra: Extra,

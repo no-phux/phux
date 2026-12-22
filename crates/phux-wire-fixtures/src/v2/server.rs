@@ -51,7 +51,7 @@ fn answers() -> Vec<ToClient> {
             operation: Some(OPERATION),
         }
         .into(),
-        NotKnown { byte: 0x71 }.into(),
+        NotKnown { byte: 0x7C }.into(),
         Detached {
             reason: Some(1),
             message: Some("bye".to_owned()),
@@ -103,7 +103,7 @@ fn answers() -> Vec<ToClient> {
             session: Some(session(1)),
             view: Some(41),
             live: Some(10),
-            event: sample("Event", 22),
+            event: sample("Event", 24),
             body: Some(opaque()),
             more: Some(true),
             operation: Some(OPERATION),

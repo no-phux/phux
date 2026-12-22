@@ -4,15 +4,15 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::ask::Ask;
-use super::keys::{BlockKey, BlockRef, HostKey, OperationId, RunId, SessionKey, TabKey};
+use super::keys::{BlockKey, BlockRef, HostKey, OperationId, RunId, SessionKey, Stamp, TabKey};
 use super::names::AskId;
 use super::open::{Extra, Kept, Open};
 use super::party::Attribution;
 use super::record::Block;
 use super::run::{Owed, PendingClose, PendingStop};
 use super::session::{Session, Tab};
-use super::status::{InputLease, SizeOwner, Status};
-use super::view::{ClientLine, CreatorLine, Down, HostLine, SessionLine};
+use super::status::{InputLease, SizeOwner, Status, Unseen};
+use super::view::{ClientLine, CreatorLine, Down, HostLine, Left, SessionLine};
 
 /// The body of an `EVENT`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -64,6 +64,9 @@ pub enum Change {
     BlockGone {
         /// The block.
         block: BlockKey,
+        /// What to add to [`super::SessionView::left`], before the oldest
+        /// over its limit goes. Absent: only this client no longer sees it.
+        left: Option<Box<Kept<Left>>>,
     },
     /// Something is closing and can still be undone.
     Closing(Box<PendingClose>),
@@ -114,6 +117,22 @@ pub enum Change {
         block: BlockKey,
         /// The question.
         ask: AskId,
+    },
+    /// What the person at this client has not seen in a block changed. It
+    /// goes to that person's clients, and [`Self::Other`] with the same
+    /// number to everyone else's.
+    Unseen {
+        /// The block.
+        block: BlockKey,
+        /// What it is now. Absent: nothing.
+        unseen: Option<Kept<Unseen>>,
+    },
+    /// A block finished what it was asked.
+    Finished {
+        /// The block.
+        block: BlockKey,
+        /// When.
+        at: Stamp,
     },
     /// Who sizes a block changed, or its size did.
     Size {
@@ -176,6 +195,24 @@ pub enum Change {
         /// Its revision, or absent when it was removed.
         revision: Option<u64>,
     },
+}
+
+/// What a person has looked at, elsewhere than on a screen that shows it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Looked {
+    /// Each block, and how far.
+    pub blocks: Vec<LookedAt>,
+}
+
+/// How far a person has seen one block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LookedAt {
+    /// The block.
+    pub block: BlockRef,
+    /// The `since` of what they saw. Anything later stays unseen.
+    pub up_to: Stamp,
 }
 
 /// Everything a connection wants to hear of. It replaces what it asked for

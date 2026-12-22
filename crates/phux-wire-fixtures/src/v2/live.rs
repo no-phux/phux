@@ -3,7 +3,8 @@
 use serde_json::{Value, json};
 
 use super::blocks::{
-    OPERATION, SERVER, a_session, a_tab, blocks, closes, facts, made_by, owed, owner, stop,
+    OPERATION, SERVER, a_session, a_tab, blocks, closes, facts, made_by, outcomes, owed, owner,
+    stop,
 };
 use super::creator::declaration;
 use super::{FAR, HOST, block, here, session, tab};
@@ -67,12 +68,38 @@ pub(super) fn asks() -> Vec<Value> {
     ]
 }
 
+const UNSEEN: [&str; 3] = ["output", "bell", "finished"];
+
+fn unseen(what: &str) -> Value {
+    json!({"what": what, "since": 8})
+}
+
+fn left() -> Vec<Value> {
+    let mut why = vec![
+        json!("closed"),
+        json!("withdrawn"),
+        json!({"moved": {"to": session(2)}}),
+        json!("unshown"),
+        json!("replaced"),
+    ];
+    let ended = |outcome| json!({"ended": {"outcome": outcome}});
+    why.extend(outcomes().into_iter().map(ended));
+    let left = |why| {
+        json!({
+            "block": block(5), "name": "tests", "made_by": made_by(), "converses": true, "at": 8,
+            "why": why,
+        })
+    };
+    why.into_iter().map(left).collect()
+}
+
 fn block_views() -> Vec<Value> {
     let units = ["none", "cells", "pixels"];
     let view = |(n, row): (usize, Value)| {
         json!({
             "block": row, "down": down(DOWN[n % 4]), "status": status(ACTIVITIES[n % 5]),
             "size": size_owner(units[n % 3]), "lease": lease(), "asks": asks(),
+            "unseen": unseen(UNSEEN[n % 3]), "finished": 8,
         })
     };
     blocks().into_iter().enumerate().map(view).collect()
@@ -82,6 +109,7 @@ fn session_view() -> Value {
     json!({
         "host": HOST, "server": SERVER, "view": 40, "live": 9, "session": a_session(),
         "tabs": [a_tab()], "blocks": block_views(), "closes": closes(),
+        "left": left(),
     })
 }
 
@@ -104,7 +132,7 @@ fn creator_line() -> Value {
 }
 
 fn session_line() -> Value {
-    json!({"host": HOST, "session": a_session(), "blocks": 4, "needs_you": 1})
+    json!({"host": HOST, "session": a_session(), "blocks": 4, "needs_you": 1, "unseen": 2})
 }
 
 fn changes() -> Vec<Value> {
@@ -119,7 +147,9 @@ fn changes() -> Vec<Value> {
         json!({"tab": a_tab()}),
         json!({"tab_gone": {"tab": tab(1)}}),
         json!({"block": blocks()[0]}),
-        json!({"block_gone": {"block": key}}),
+        json!({"block_gone": {"block": key, "left": left()[0]}}),
+        json!({"unseen": {"block": key, "unseen": unseen("finished")}}),
+        json!({"finished": {"block": key, "at": 8}}),
         json!({"closing": closes()[0]}),
         json!({"closing_over": {"close": OPERATION, "undone": true}}),
         json!({"owed": owed()}),
@@ -162,6 +192,10 @@ pub(super) fn records() -> Vec<(&'static str, Vec<Value>)> {
             })],
         ),
         ("SessionView", vec![session_view()]),
+        (
+            "Looked",
+            vec![json!({"blocks": [{"block": here(1), "up_to": 8}]})],
+        ),
         ("Matches", vec![json!({"blocks": [found]})]),
         ("FlavorList", vec![json!({"flavors": [flavor]})]),
         ("CreatorList", vec![json!({"creators": [creator_line()]})]),

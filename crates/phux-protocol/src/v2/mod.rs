@@ -82,10 +82,10 @@ pub use ask::{
 pub use client::{Act, FromClient, Hello, Hold, Target};
 pub use creator::{FromCreator, ToCreator};
 pub use declaration::{
-    CONTRACT, ControlClass, Declaration, Delivery, Effect, EventSpec, Flavor, MethodSpec,
-    MethodTarget, Need, OutputSpec, Repeat, Verb,
+    CONTRACT, ControlClass, Declaration, Delivery, Effect, EventSpec, Flavor, MethodSpec, Need,
+    OutputSpec, Repeat, Verb,
 };
-pub use event::{Change, DataAt, Event, SessionOn, Subscription};
+pub use event::{Change, DataAt, Event, Looked, LookedAt, SessionOn, Subscription};
 pub use facts::{EndsWith, Facts};
 pub use fault::{Fault, Unreadable};
 pub use greeting::{LEGACY_CAPS, VERSION, offered_version, refuse_version};
@@ -117,15 +117,17 @@ pub use value::{
 };
 pub use view::{
     Applied, BlockView, ClientLine, Closing, CreatorLine, CreatorList, Down, DownWhy, FlavorLine,
-    FlavorList, HostLine, HostView, Link, Made, Match, Matches, Refusal, SessionLine, SessionView,
-    ViewAt,
+    FlavorList, HostLine, HostView, Left, LeftWhy, Link, MAX_LEFT, Made, Match, Matches, Refusal,
+    SessionLine, SessionView, ViewAt,
 };
 
 use bytes::{Bytes, BytesMut};
 
 use crate::wire::compress;
 use crate::wire::frame::{MAX_FRAME_LEN, TYPE_FRAME_COMPRESSED};
-use creator::{Announce, Announced, Standing, StartSummary, Withdrawn};
+use creator::{
+    Announce, Announced, Contributed, GoneWhy, RunAnswer, Standing, StartSummary, Withdrawn,
+};
 
 // The limits are what the largest honest one needs, with room to spare. What
 // a server sends in parts is limited to a part, and one part holds at least
@@ -133,6 +135,7 @@ use creator::{Announce, Announced, Standing, StartSummary, Withdrawn};
 json::records! {
     request Op 256;
     request Subscription 256;
+    request Looked 256;
     request DataAt 4;
     request Target 4;
     row Attribution 16;
@@ -143,8 +146,11 @@ json::records! {
     row Reply 64;
     row Refusal 64;
     row Announce 64;
-    row Announced 16;
+    row Announced 64;
     row Withdrawn 16;
+    row RunAnswer 64;
+    row GoneWhy 4;
+    row Contributed 4;
     row StartSummary 256;
     row Declaration 1024;
     row Standing 2048;

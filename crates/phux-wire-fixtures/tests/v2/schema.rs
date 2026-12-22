@@ -8,11 +8,12 @@ use std::sync::OnceLock;
 
 use phux_protocol::ids::StreamId;
 use phux_protocol::v2::creator::{
-    Announce, Announced, Claim, CutWhy, InputVerdict, Standing, StartSummary, Withdrawn,
+    Announce, Announced, Claim, Contributed, CutWhy, GoneWhy, InputVerdict, RunAnswer, Standing,
+    StartSummary, Withdrawn,
 };
 use phux_protocol::v2::{
     Act, Applied, Ask, Attribution, ByteSpec, CreatorList, DataAt, Declaration, DeliveryKind,
-    EndWhy, Event, Failure, FlavorList, Hold, HostView, Matches, MessageSpec, Op, Outcome,
+    EndWhy, Event, Failure, FlavorList, Hold, HostView, Looked, Matches, MessageSpec, Op, Outcome,
     ProcIdentity, Record, Refusal, Reply, SessionView, Status, Subscription, TYPES, Target, Tell,
     TellResult, Verdict,
 };
@@ -38,6 +39,9 @@ const BYTES: [ByteSpec; 8] = [
 macro_rules! each_record {
     ($with:ident) => {
         $with!(
+            Contributed,
+            GoneWhy,
+            RunAnswer,
             Op,
             Subscription,
             DataAt,
@@ -54,6 +58,7 @@ macro_rules! each_record {
             Applied,
             HostView,
             SessionView,
+            Looked,
             Matches,
             FlavorList,
             CreatorList,
@@ -151,7 +156,7 @@ fn schema() -> Value {
             "Protocol 2.0, unfinished: no released phux speaks it. docs/spec/wire-schema.json is the protocol in use.",
             "Generated from crates/phux-protocol/src/v2 by `PHUX_UPDATE_WIRE_SCHEMA=1 cargo test -p phux-wire-fixtures --features line2 --test v2 schema`. A test fails when the two differ.",
             "A frame is `length: u32 || type byte || fields`. A field is `id: varint || 4 || length: varint || value`, in any order. A field a reader does not know is skipped. All numbers are big-endian.",
-            "`types` says how each value is written, `choices` lists the one-byte ones, and `records` holds the JSON Schema of the rest. A record keeps fields and choices its reader does not know; a request (Op, Subscription, DataAt, Target) that holds one is refused, unless it is in a part that is stored as it is: a split, or whom a block acts for. `record_limits` is the most bytes each may have as text.",
+            "`types` says how each value is written, `choices` lists the one-byte ones, and `records` holds the JSON Schema of the rest. A record keeps fields and choices its reader does not know; a request (Op, Subscription, DataAt, Target, Looked) that holds one is refused, unless it is in a part that is stored as it is: a split, or whom a block acts for. `record_limits` is the most bytes each may have as text.",
             "The first five fields of HELLO, all of PING, PONG, DETACH and DETACHED, and the first three of ERROR are what 1.x sends."
         ],
         "version": "2.0.0",

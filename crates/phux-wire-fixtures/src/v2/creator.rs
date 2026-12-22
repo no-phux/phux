@@ -4,12 +4,13 @@ use phux_protocol::v2::creator::{
     AnnounceBlock, Announcement, AnswerGiven, AnswerTaken, Asked, BlockInput, BlockResize,
     ClosedHere, Credit, Cut, CutWhy, Ended, InputTaken, InputVerdict, Keep, ListDone, LogOutput,
     Lost, MethodCall, MethodRead, MethodResult, NotKnown, NotTaken, Ready, Rebind, Register,
-    Reported, RequestFailed, Review, Reviewed, RunResumed, Save, Saved, SnapshotOutput, Start,
-    StartFailed, Started, StatusChanged, Stop, StreamOutput, Unasked, View, Withdraw,
+    Released, Replaced, Reported, RequestFailed, Review, Reviewed, RunAnswered, RunResumed, Save,
+    Saved, SnapshotOutput, Start, StartFailed, Started, StatusChanged, Stop, StreamOutput, Unasked,
+    View, Withdraw, WithdrawExternal,
 };
 use phux_protocol::v2::{
-    Act, BlockKey, CreatorGeneration, Failure, FromCreator, RunId, Stamp, ToCreator, Verdict,
-    Written,
+    Act, BlockKey, CreatorGeneration, Failure, FromCreator, RunId, Secret, Stamp, ToCreator,
+    Verdict, Written,
 };
 use serde_json::{Value, json};
 
@@ -36,6 +37,12 @@ pub(super) fn declaration() -> Value {
     ];
     let need = |class| json!({"verbs": verbs, "class": class});
     let output = |name, delivery, class| json!({"name": name, "delivery": delivery, "formats": ["acme.a/1"], "watch": need(class)});
+    let method = |effect, repeat| {
+        json!({
+            "name": "wipe", "effect": effect, "need": need("page"), "drives": true,
+            "args_schema": "{}", "result_schema": "{}", "repeat": repeat, "timeout_ms": 5000,
+        })
+    };
     let flavor = |unit| {
         json!({
             "name": "wide", "other_names": ["big"], "title": "Wide", "opens": false, "open_need": need("page"),
@@ -45,26 +52,21 @@ pub(super) fn declaration() -> Value {
                 output("events", "log", "window"),
                 output("tree", "snapshot", "display"),
             ],
+            "methods": [method("read", "safe"), method("write", "once"), method("dangerous", "once")],
+            "events": [{"name": "wiped", "need": need("page"), "schema": "{}"}],
             "input": ["acme.stroke/1"], "size": unit, "facts": facts("creator"),
-        })
-    };
-    let method = |on, effect, repeat| {
-        json!({
-            "name": "wipe", "on": on, "effect": effect, "need": need("page"), "drives": true,
-            "args_schema": "{}", "result_schema": "{}", "repeat": repeat, "timeout_ms": 5000,
         })
     };
     json!({
         "name": "acme.board", "version": "1.2.0", "contract": 1, "requires": ["later"],
         "takes_flavors": true,
         "flavors": [flavor("none"), flavor("cells"), flavor("pixels")],
-        "methods": [
-            method("block", "read", "safe"),
-            method("block", "write", "once"),
-            method("creator", "dangerous", "once"),
-        ],
-        "events": [{"name": "wiped", "need": need("page"), "schema": "{}"}],
+        "methods": [method("read", "safe")],
     })
+}
+
+fn contributed() -> Value {
+    json!({"flavor": "poster", "from": "acme.extras"})
 }
 
 fn claim() -> Value {
@@ -88,7 +90,10 @@ pub(super) fn records() -> Vec<(&'static str, Vec<Value>)> {
     let block = here(1);
     let states = ["starting", "running", "stopping", "ended", "failed", "lost"];
     let runs = states.map(|state| {
-        json!({"block": block, "run": 2, "flavor": "wide", "external": "x", "state": state})
+        json!({
+            "block": block, "run": 2, "flavor": "wide", "contributed": contributed(),
+            "external": "x", "state": state,
+        })
     });
     let mut withdrawn = vec![json!("archived"), json!("not_shared")];
     let ended = |outcome| json!({"ended": {"outcome": outcome}});
@@ -101,17 +106,33 @@ pub(super) fn records() -> Vec<(&'static str, Vec<Value>)> {
             "Announced",
             vec![
                 json!({"new": {"block": block, "run": 1}}),
-                json!({"known": {"block": block, "run": 2}}),
+                json!({"known": {"block": block, "run": 2, "logs": {"events": 4}}}),
                 json!({"closed_here": {"block": block, "closed": 9}}),
                 json!({"held_elsewhere": {"block": block, "generation": 3}}),
             ],
         ),
         ("Withdrawn", withdrawn),
+        ("Contributed", vec![contributed()]),
+        (
+            "GoneWhy",
+            vec![json!("closed"), json!({"with": {"block": BLOCK}})],
+        ),
+        (
+            "RunAnswer",
+            vec![
+                json!({"kept": {"logs": {"events": 4}}}),
+                json!("closed_here"),
+                json!({"held_elsewhere": {"generation": 3}}),
+                json!("over"),
+            ],
+        ),
         (
             "Standing",
             vec![json!({
                 "host": HOST, "server": SERVER, "runs": runs,
-                "limits": {"record": 1, "snapshot": 2, "output": 3},
+                "limits": {
+                    "record": 1, "snapshot": 2, "event": 3, "asks": 4, "blocks": 5, "credit": 6,
+                },
             })],
         ),
         (
@@ -146,8 +167,8 @@ fn about_runs() -> Vec<FromCreator> {
     vec![
         Register {
             request_id: 1,
-            last: Some(CreatorGeneration(3)),
             declaration: declaration.unwrap_or_else(|fault| panic!("{fault}")),
+            proof: Some(Secret([9; 32])),
         }
         .into(),
         about!(RunResumed {
@@ -174,6 +195,12 @@ fn about_runs() -> Vec<FromCreator> {
         about!(Withdraw {
             why: sample("Withdrawn", 2),
         }),
+        WithdrawExternal {
+            generation: GENERATION,
+            external: read("x".into()),
+            why: sample("Withdrawn", 1),
+        }
+        .into(),
         about!(Rebind {
             bound_to: Some(block(2)),
             runs_in: Some(here(2)),
@@ -298,8 +325,16 @@ fn told() -> Vec<ToCreator> {
             request_id: 1,
             generation: GENERATION,
             standing: sample("Standing", 0),
+            proof: Secret([9; 32]),
         }
         .into(),
+        Replaced {}.into(),
+        about!(RunAnswered {
+            answer: sample("RunAnswer", 0),
+        }),
+        about!(Released {
+            external: Some(read("x".into())),
+        }),
         Announcement {
             request_id: 2,
             generation: GENERATION,
@@ -322,10 +357,17 @@ fn told() -> Vec<ToCreator> {
         about!(Stop {
             within_ms: Some(5000),
         }),
-        about!(ClosedHere {}),
+        about!(ClosedHere {
+            why: sample("GoneWhy", 1),
+            within_ms: Some(5000),
+        }),
         NotTaken {
+            request_id: Some(4),
+            block: Some(BLOCK),
+            run: Some(RUN),
             what: "BLOCK_STATUS".to_owned(),
             why: "an old run".to_owned(),
+            external: Some(read("x".into())),
         }
         .into(),
     ]
@@ -336,10 +378,13 @@ fn asked() -> Vec<ToCreator> {
         about!(Start {
             flavor: read("wide".into()),
             options: opaque(),
-            saved: Some(opaque()),
+            saved: Some(opaque().into()),
             size: Some(SIZE),
             directory: Some("/work".to_owned()),
-            colors: Some(opaque()),
+            colors: Some(opaque().into()),
+            contributed: Some(sample("Contributed", 0)),
+            socket: Some(data()),
+            token: Some(Secret([9; 32])),
         }),
         MethodRead {
             request_id: 5,

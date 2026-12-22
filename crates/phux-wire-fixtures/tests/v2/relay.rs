@@ -273,7 +273,7 @@ fn a_bad_message_stops_at_the_hub() {
         assert!(Passing::from_client(&frame).is_err(), "{fields:?}");
     }
     // One this build does not know may hold a name only a hub may write.
-    let unknown = build(0x71, &[(1, vec![0, 0, 0, 1]), (15, b"{}".to_vec())]);
+    let unknown = build(0x7C, &[(1, vec![0, 0, 0, 1]), (15, b"{}".to_vec())]);
     let error = Passing::from_client(&unknown).unwrap_err();
     assert!(error.fault.is_unknown());
     assert_eq!(error.request_id, Some(1));
