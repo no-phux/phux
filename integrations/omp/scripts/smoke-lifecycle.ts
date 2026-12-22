@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { paneStandIn } from "./pane-stand-in.js";
 
-// Explicit scratch binary only. No PATH lookup, installation or production server.
 if (process.argv[2] !== "--isolated") {
   const binary = process.argv[2];
   assert.ok(binary?.startsWith("/"), "usage: bun scripts/smoke-lifecycle.ts /absolute/path/to/scratch/phux");
@@ -21,7 +21,7 @@ if (process.argv[2] !== "--isolated") {
         XDG_CONFIG_HOME: join(root, "config"), XDG_DATA_HOME: join(root, "data"),
         XDG_CACHE_HOME: join(root, "cache"), XDG_STATE_HOME: join(root, "state"), XDG_RUNTIME_DIR: join(root, "runtime"),
         PI_CODING_AGENT_DIR: join(root, "agent"), PHUX_SOCKET: join(root, "server.sock"),
-        PHUX_BIN: binary, NO_COLOR: "1", PHUX_WS_ADDR: "127.0.0.1:0", PHUX_QUIC_ADDR: "127.0.0.1:0",
+        PHUX_BIN: await paneStandIn(root, binary), NO_COLOR: "1", PHUX_WS_ADDR: "127.0.0.1:0", PHUX_QUIC_ADDR: "127.0.0.1:0",
       }, stdout: "inherit", stderr: "inherit",
     });
     assert.equal(await child.exited, 0);

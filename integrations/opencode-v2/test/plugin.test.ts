@@ -5,6 +5,9 @@ import type { Info, ToolContext } from "@opencode/plugin/promise/tool";
 import plugin from "../src/index.js";
 import { PhuxCli } from "../../runtime/src/adapter.js";
 
+// The pane check asks this phux: none answers, so the pane named here stands.
+process.env.PHUX_BIN = "/missing/phux";
+
 const savedParent = process.env.PHUX_TERMINAL_ID;
 const savedTarget = process.env.PHUX_TARGET;
 afterEach(() => {
