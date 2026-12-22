@@ -522,3 +522,53 @@ fn membership_events_update_live_pane_ownership_without_another_state_snapshot()
     assert_eq!(plane.topology().unwrap().panes[0].session_id, 1);
     assert_eq!(plane.topology().unwrap().panes[0].session_name, "source");
 }
+
+/// A swarm starting fast enough to drop events while one session is being
+/// re-read: the gap asks for everything, and everything is what is read next.
+#[test]
+fn a_gap_during_one_sessions_read_still_ends_in_a_full_read() {
+    let mut plane = seeded();
+    event(
+        &mut plane,
+        Some(6),
+        AgentEvent::ResourceCreated {
+            resource: rkey(2),
+            session: skey(1),
+            kind: phux_protocol::ids::ResourceKind::Terminal,
+        },
+    );
+    let one = commands(&mut plane)
+        .into_iter()
+        .find_map(|(id, command)| match command {
+            Command::GetOrganization {
+                filter: OrgFilter::Session(_),
+                ..
+            } => Some(id),
+            _ => None,
+        })
+        .expect("the session is read again");
+    event(
+        &mut plane,
+        None,
+        AgentEvent::JournalGap {
+            first_missing: 7,
+            last_missing: 39,
+        },
+    );
+    answer(&mut plane, one, page_value(page(6)));
+    let all = commands(&mut plane)
+        .into_iter()
+        .find_map(|(id, command)| match command {
+            Command::GetOrganization {
+                filter: OrgFilter::All,
+                ..
+            } => Some(id),
+            _ => None,
+        })
+        .expect("everything is read again");
+    answer(&mut plane, all, page_value(page(40)));
+    assert_eq!(plane.organization().state(), ReplicaState::Live);
+    event(&mut plane, Some(41), renamed("still listening"));
+    let name = plane.organization().session(&skey(1)).map(|s| &*s.name);
+    assert_eq!(name, Some("still listening"));
+}
