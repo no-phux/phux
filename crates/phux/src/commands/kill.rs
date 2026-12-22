@@ -42,7 +42,7 @@ pub(crate) fn run_request(
         )
         .emit(json);
     };
-    run_kill_reporting(&target, key, json, server, |action| {
+    run_kill(&target, key, json, server, |action| {
         confirm::confirmed_for(json, yes, action)
     })
 }
@@ -144,17 +144,8 @@ const SHUTDOWN_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10
 /// `KILL_RESOURCES { ids }`. Other targets send one `KILL_RESOURCE` per
 /// Terminal. Exit 0 success, 1 miss / no server, 2 refusal, 3 an
 /// untrustworthy miss on a partial fleet (see [`partial`]).
+/// Reports on `--json`'s channels under `json`.
 pub(crate) fn run_kill(
-    target: &str,
-    key: Option<IdempotencyKey>,
-    server: ServerSpec,
-    confirm: impl FnOnce(&str) -> Result<(), ExitCode>,
-) -> ExitCode {
-    run_kill_reporting(target, key, false, server, confirm)
-}
-
-/// [`run_kill`] reporting on `--json`'s channels under `json`.
-pub(crate) fn run_kill_reporting(
     target: &str,
     key: Option<IdempotencyKey>,
     json: bool,

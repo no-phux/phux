@@ -10270,8 +10270,8 @@ Global flags:
 ```text
 Manage git worktrees and their bound sessions
 
-Each worktree binds to one session whose name is derived from the worktree's
-directory basename; phux stores no worktree state.
+A worktree's session is the one made in its directory, whatever it is called
+now. A new one is named after the directory; phux stores no worktree state.
 
 Usage: phux worktree <SUBCOMMAND>
 
@@ -10360,7 +10360,8 @@ Global flags:
 Open the session bound to an existing worktree, creating it if absent
 
 Idempotent: an already-live session is reported and left alone, so scripts and
-keybindings can call this without checking first.
+keybindings can call this without checking first. Refuses when a session made in
+another directory has the worktree's name.
 
 Usage: phux worktree open [FLAGS] <TARGET>
 
@@ -10385,7 +10386,8 @@ Global flags:
 Remove a worktree, killing the session bound to it first
 
 The session is killed before git runs, because a shell sitting in the directory
-holds it open. Refuses the worktree you are standing in.
+holds it open. A session of the same name made elsewhere is left running.
+Refuses the worktree you are standing in, and one with several sessions.
 
 Usage: phux worktree remove [FLAGS] <TARGET>
 
