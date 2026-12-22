@@ -1,6 +1,7 @@
 //! What several tests here need.
 
 use std::future::Future;
+use std::time::Duration;
 
 use phux_core::block::{BlockKey, CreatorName, RunId};
 use phux_creator_kit::{Connected, Form, Host, Link, StandInSubject, Subject, link, stand_in};
@@ -11,6 +12,11 @@ pub(crate) fn acme() -> CreatorName {
     stand_in::NAME.parse().unwrap()
 }
 
+/// Longest a test may wait. In paused time it is over the moment nothing
+/// else can happen, so a test that waits for a message that never comes
+/// fails at once.
+pub(crate) const LONGEST: Duration = Duration::from_secs(120);
+
 /// Run `test` where tasks may stay on their thread, in paused time.
 pub(crate) fn run(test: impl Future<Output = ()>) {
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -18,7 +24,10 @@ pub(crate) fn run(test: impl Future<Output = ()>) {
         .start_paused(true)
         .build()
         .unwrap();
-    tokio::task::LocalSet::new().block_on(&runtime, test);
+    let waited = tokio::task::LocalSet::new().block_on(&runtime, async {
+        tokio::time::timeout(LONGEST, test).await
+    });
+    waited.expect("it waits for something that never comes");
 }
 
 /// A host with the stand-in on it, its list done.

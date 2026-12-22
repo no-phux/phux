@@ -7,6 +7,7 @@
 
 mod announce;
 mod ask;
+mod core;
 mod live;
 mod records;
 mod register;
@@ -23,13 +24,15 @@ use phux_core::block::{
 };
 use phux_core::{OperationId, ProcIdentity};
 use phux_resource::creator::{
-    Contribution, Declaration, FromCreator, Limits, MAX_BLOCKS, MAX_EVENT_BYTES, MAX_LINE_BYTES,
-    MAX_OPEN_ASKS, MAX_RECORD_BYTES, MAX_SNAPSHOT_BYTES, Refused, RunAt, Secret, Start, ToCreator,
+    Access, Contribution, Declaration, FromCreator, Limits, MAX_BLOCKS, MAX_EVENT_BYTES,
+    MAX_LINE_BYTES, MAX_OPEN_ASKS, MAX_RECORD_BYTES, MAX_SNAPSHOT_BYTES, Refused, RunAt, Secret,
+    Start, ToCreator,
 };
 use tokio::sync::{Notify, mpsc, oneshot};
 
+use crate::core::Restart;
 use crate::link::Link;
-pub use ask::{Use, owner};
+pub use ask::owner;
 use live::Live;
 use records::Records;
 pub use records::Stored;
@@ -52,8 +55,6 @@ struct Conn {
     generation: Option<CreatorGeneration>,
     /// The registrations it follows from ([`Lineage`]).
     line: Option<usize>,
-    /// Whether it proved that, rather than starting anew.
-    proven: bool,
     /// Blocks it was refused because another registration held them.
     waiting_for: BTreeSet<BlockKey>,
     /// Runs it was told about when it registered.
@@ -87,13 +88,10 @@ struct State {
     /// Which connection was told of each stop that is still owed. The stops
     /// themselves are stored.
     told: BTreeMap<(BlockKey, RunId), u32>,
-    settled: Vec<(BlockKey, String)>,
     /// Processes this host has seen itself.
     seen: Vec<ProcIdentity>,
     /// What plugins added to creators.
     contributions: Vec<(CreatorName, Contribution)>,
-    /// What the next start runs into.
-    start_trouble: Option<StartTrouble>,
     /// What each run was started with.
     starts: BTreeMap<(BlockKey, RunId), Start>,
     /// What each block last asked to be kept.
@@ -102,23 +100,9 @@ struct State {
     ended: BTreeMap<(BlockKey, RunId), Outcome>,
     /// Runs closed here whose creator may not have heard yet.
     closed: BTreeSet<(BlockKey, RunId)>,
-    /// Things said about them since.
-    late: usize,
     faults: Vec<String>,
     notes: Vec<String>,
-    /// Types of messages creators said they don't know.
-    unknown: Vec<String>,
-    gives_credit: bool,
     window: u64,
-}
-
-/// Where the connection breaks around a start.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StartTrouble {
-    /// Before the creator hears of it.
-    Undelivered,
-    /// After, but nothing it says from then on arrives.
-    Unanswered,
 }
 
 struct Inner {
@@ -136,15 +120,6 @@ impl std::fmt::Debug for Host {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Host").finish_non_exhaustive()
     }
-}
-
-/// What a new server process finds when it starts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Restart {
-    /// It took over from the old one: outputs were handed over.
-    Upgrade,
-    /// It has only what was stored.
-    Cold,
 }
 
 /// A connection the test may cut.
@@ -174,23 +149,26 @@ impl Host {
                 lines: Vec::new(),
                 lines_of: BTreeMap::new(),
                 told: BTreeMap::new(),
-                settled: Vec::new(),
                 seen: Vec::new(),
                 contributions: Vec::new(),
-                start_trouble: None,
                 starts: BTreeMap::new(),
                 kept: BTreeMap::new(),
                 ended: BTreeMap::new(),
                 closed: BTreeSet::new(),
-                late: 0,
                 faults: Vec::new(),
                 notes: Vec::new(),
-                unknown: Vec::new(),
-                gives_credit: true,
                 window: CREDIT,
             }),
             changed: Notify::new(),
         }))
+    }
+
+    /// A new host that gives creators this much credit.
+    #[must_use]
+    pub fn with_credit(window: u64) -> Self {
+        let host = Self::new();
+        host.with(|state| state.window = window);
+        host
     }
 
     fn with<R>(&self, f: impl FnOnce(&mut State) -> R) -> R {
@@ -206,23 +184,16 @@ impl Host {
     /// Connect a creator installed under `name`, a program of its own.
     #[must_use]
     pub fn connect(&self, name: &CreatorName, link: Link) -> Connected {
-        self.connect_as(name, link, false, usize::MAX)
+        self.connect_as(name, link, false)
     }
 
     /// Connect a creator that is linked into this host.
     #[must_use]
     pub fn connect_linked(&self, name: &CreatorName, link: Link) -> Connected {
-        self.connect_as(name, link, true, usize::MAX)
+        self.connect_as(name, link, true)
     }
 
-    /// Connect a program whose connection breaks right after this host has
-    /// taken `lines` lines from it.
-    #[must_use]
-    pub fn connect_until(&self, name: &CreatorName, link: Link, lines: usize) -> Connected {
-        self.connect_as(name, link, false, lines)
-    }
-
-    fn connect_as(&self, name: &CreatorName, link: Link, linked: bool, lines: usize) -> Connected {
+    fn connect_as(&self, name: &CreatorName, link: Link, linked: bool) -> Connected {
         let Link { send, mut recv } = link;
         let id = self.with(|state| {
             let id = state.fresh_id();
@@ -233,7 +204,6 @@ impl Host {
                 declaration: None,
                 generation: None,
                 line: None,
-                proven: false,
                 waiting_for: BTreeSet::new(),
                 expected: Vec::new(),
                 listed: false,
@@ -245,8 +215,7 @@ impl Host {
         });
         let host = self.clone();
         let reader = tokio::task::spawn_local(async move {
-            for _ in 0..lines {
-                let Some(line) = recv.recv().await else { break };
+            while let Some(line) = recv.recv().await {
                 host.with(|state| state.hear(id, &line));
             }
             host.with(|state| state.gone(id));
@@ -265,11 +234,6 @@ impl Host {
         declaration.base_of(&added)?;
         self.with(|state| state.contributions.push((creator.clone(), added)));
         Ok(())
-    }
-
-    /// Break the connection around the next start.
-    pub fn trouble_next_start(&self, how: StartTrouble) {
-        self.with(|state| state.start_trouble = Some(how));
     }
 
     /// Whether whoever is on this connection has given its whole list.
@@ -351,36 +315,6 @@ impl Host {
     pub async fn settle(&self) {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-
-    /// Give creators that connect from now on this much credit, and stop
-    /// giving it back once they have listed what they have.
-    pub fn hold_credit(&self, window: u64) {
-        self.with(|state| {
-            state.gives_credit = false;
-            state.window = window;
-        });
-    }
-
-    /// Go on giving credit back, starting with what was held.
-    pub fn give_credit(&self) {
-        self.with(|state| {
-            state.gives_credit = true;
-            let ids: Vec<_> = state.conns.keys().copied().collect();
-            for id in ids {
-                state.give_back(id, 0);
-            }
-        });
-    }
-
-    /// Send a line as it is, such as one from a newer host.
-    pub fn send_raw(&self, creator: &CreatorName, line: String) {
-        self.with(|state| {
-            let conn = state.registered(creator);
-            if conn.is_none_or(|conn| conn.send.try_send(line).is_err()) {
-                state.faults.push(format!("{creator} is not reading"));
-            }
-        });
-    }
 }
 
 impl State {
@@ -421,12 +355,6 @@ impl State {
         let Some(conn) = self.conns.get(&id) else {
             return;
         };
-        if matches!(message, ToCreator::BlockStart { .. })
-            && self.start_trouble == Some(StartTrouble::Undelivered)
-        {
-            self.start_trouble = None;
-            return self.gone(id);
-        }
         let sent = message.to_line().map(|line| conn.send.try_send(line));
         match sent {
             Ok(Ok(())) => {}
@@ -442,16 +370,22 @@ impl State {
     /// Give back what was taken in, once it is worth a message.
     fn give_back(&mut self, id: u32, bytes: u64) {
         let worth = self.window / 4;
-        let gives = self.gives_credit;
         let Some(conn) = self.conns.get_mut(&id) else {
             return;
         };
         conn.owed += bytes;
-        let gives = gives || !conn.listed;
-        if gives && conn.owed > 0 && (conn.owed >= worth || conn.credit < worth) {
+        if conn.owed > 0 && (conn.owed >= worth || conn.credit < worth) {
             let bytes = std::mem::take(&mut conn.owed);
             conn.credit += bytes;
             self.say(id, &ToCreator::Credit { bytes });
+        }
+    }
+
+    /// A run's own way in, for one try at starting it.
+    fn access_for(&mut self, block: BlockKey) -> Access {
+        Access {
+            socket: format!("/run/phux/{block}.sock").into(),
+            token: Some(self.secret()),
         }
     }
 

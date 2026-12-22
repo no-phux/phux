@@ -6,12 +6,13 @@ use phux_core::block::{BlockKey, RunId, RunState};
 use serde_json::json;
 
 use super::bench::{Bench, Checked, ensure, need, worked};
-use crate::host::{Host, Restart};
+use super::rig::Rig;
+use crate::core::{Core, Restart};
 use crate::subject::{Form, Subject};
 
 /// Every running block of the creator, and its run.
-fn runs(host: &Host, bench: &Bench<impl Subject>) -> BTreeMap<BlockKey, RunId> {
-    let blocks = host.blocks_of(&bench.name);
+fn runs<C: Core>(host: &Rig<C>) -> BTreeMap<BlockKey, RunId> {
+    let blocks = host.blocks();
     let runs = blocks.iter().filter_map(|block| {
         let run = block.run.as_ref()?;
         (run.state == RunState::Running).then_some((block.key, run.id))
@@ -20,38 +21,37 @@ fn runs(host: &Host, bench: &Bench<impl Subject>) -> BTreeMap<BlockKey, RunId> {
 }
 
 /// It disappears without a word, twice: once alone, and once with the server.
-pub(super) async fn comes_back_to_the_same_blocks<S: Subject>(bench: &mut Bench<S>) -> Checked {
+pub(super) async fn comes_back_to_the_same_blocks<S: Subject, C: Core>(
+    bench: &Bench<S, C>,
+) -> Checked {
     need(
         bench.samples.comes_back.then_some(()),
         "it holds nothing once cut off",
     )?;
     let (block, _) = bench.block().await?;
-    worked(bench.host.place(block))?;
-    let place = bench.host.model().place(block);
-    let before = runs(&bench.host, bench);
+    worked(bench.host.core.place(block))?;
+    let place = bench.host.core.model().place(block);
+    let before = runs(&bench.host);
     for restart in [false, true] {
-        let generation = bench.host.generation(&bench.name);
+        let generation = bench.host.tap.generation();
         bench.subject.hand_over().await;
         bench.cut();
         bench.host.settle().await;
         if restart {
-            worked(bench.host.restart(Restart::Upgrade, |_| ()))?;
+            worked(bench.host.core.restart(Restart::Upgrade).await)?;
         }
-        ensure(!bench.host.is_up(&bench.name), "it never went away")?;
-        ensure(
-            runs(&bench.host, bench) == before,
-            "going away changed its blocks",
-        )?;
+        ensure(!bench.host.is_up(), "it never went away")?;
+        ensure(runs(&bench.host) == before, "going away changed its blocks")?;
         bench.connect().await?;
         ensure(
-            runs(&bench.host, bench) == before,
+            runs(&bench.host) == before,
             "it came back to other blocks, or not to all of them",
         )?;
         ensure(
-            bench.host.model().place(block) == place,
+            bench.host.core.model().place(block) == place,
             "coming back moved a block",
         )?;
-        let now = bench.host.generation(&bench.name);
+        let now = bench.host.tap.generation();
         ensure(now > generation, "it came back under its old registration")?;
         let held = bench.host.run(block).map(|run| run.generation);
         ensure(held == now, "it did not take its run back")?;
@@ -61,8 +61,8 @@ pub(super) async fn comes_back_to_the_same_blocks<S: Subject>(bench: &mut Bench<
 }
 
 /// A record whose arrival was in doubt is sent again under its own number.
-pub(super) async fn repeats_no_record_after_it_comes_back<S: Subject>(
-    bench: &mut Bench<S>,
+pub(super) async fn repeats_no_record_after_it_comes_back<S: Subject, C: Core>(
+    bench: &Bench<S, C>,
 ) -> Checked {
     need(
         bench.samples.comes_back.then_some(()),
@@ -73,32 +73,34 @@ pub(super) async fn repeats_no_record_after_it_comes_back<S: Subject>(
     let (block, _) = bench.block().await?;
     worked(bench.call(block, &sample, None).await)?;
     bench.host.settle().await;
-    let before = bench.host.log(block, log.as_str());
+    let before = bench.host.log(block, &log);
     ensure(!before.is_empty(), "the call left no record")?;
     bench.subject.hand_over().await;
     bench.cut();
     bench.connect().await?;
     bench.host.settle().await;
     ensure(
-        bench.host.log(block, log.as_str()) == before,
+        bench.host.log(block, &log) == before,
         "coming back changed what was already said",
     )?;
     worked(bench.call(block, &sample, None).await)?;
-    let more = |host: &Host| (host.log(block, log.as_str()).len() > before.len()).then_some(());
+    let more = |host: &Rig<C>| (host.log(block, &log).len() > before.len()).then_some(());
     bench.host.until("it went on where it was", more).await?;
     Ok(())
 }
 
 /// Closing something here is a person's word, and reconnecting is not.
-pub(super) async fn leaves_alone_what_was_closed_here<S: Subject>(bench: &mut Bench<S>) -> Checked {
+pub(super) async fn leaves_alone_what_was_closed_here<S: Subject, C: Core>(
+    bench: &Bench<S, C>,
+) -> Checked {
     need(
         bench.samples.announces.then_some(()),
         "it announces nothing",
     )?;
     let (block, _) = bench.block().await?;
-    worked(bench.host.close(block))?;
+    worked(bench.host.core.close(block))?;
     bench.host.settle().await;
-    let late = bench.host.late();
+    let late = bench.host.tap.late();
     for back in [false, true] {
         if back {
             bench.subject.hand_over().await;
@@ -108,7 +110,7 @@ pub(super) async fn leaves_alone_what_was_closed_here<S: Subject>(bench: &mut Be
         bench.subject.stir();
         bench.host.settle().await;
         ensure(
-            bench.host.late() == late,
+            bench.host.tap.late() == late,
             "it went on about a block that was closed here",
         )?;
         ensure(
@@ -120,12 +122,15 @@ pub(super) async fn leaves_alone_what_was_closed_here<S: Subject>(bench: &mut Be
 }
 
 /// The first message or field a newer host adds must not end the connection.
-pub(super) async fn goes_on_beside_a_newer_host<S: Subject>(bench: &mut Bench<S>) -> Checked {
+pub(super) async fn goes_on_beside_a_newer_host<S: Subject, C: Core>(
+    bench: &Bench<S, C>,
+) -> Checked {
     let (block, _) = bench.block().await?;
     let sing = json!({"type": "block_sing", "block": block, "song": 3, "request": 90_000});
-    bench.host.send_raw(&bench.name, sing.to_string());
-    let said = |host: &Host| {
-        host.unknown()
+    bench.host.tap.say(&sing);
+    let said = |host: &Rig<C>| {
+        host.tap
+            .unknown()
             .contains(&"block_sing".to_owned())
             .then_some(())
     };
@@ -134,12 +139,9 @@ pub(super) async fn goes_on_beside_a_newer_host<S: Subject>(bench: &mut Bench<S>
         .until("it said it does not know a message", said)
         .await?;
     let credit = json!({"type": "credit", "bytes": 1, "currency": "phuxes"});
-    bench.host.send_raw(&bench.name, credit.to_string());
+    bench.host.tap.say(&credit);
     bench.host.settle().await;
-    ensure(
-        bench.host.is_up(&bench.name),
-        "a field it does not know ended it",
-    )?;
+    ensure(bench.host.is_up(), "a field it does not know ended it")?;
     let state = bench.host.run(block).map(|run| run.state);
     ensure(
         state == Some(RunState::Running),
@@ -149,24 +151,24 @@ pub(super) async fn goes_on_beside_a_newer_host<S: Subject>(bench: &mut Bench<S>
 
 /// Core has not noticed that the old connection is dead, and may not for
 /// minutes. The creator is back all the same.
-pub(super) async fn takes_over_from_itself<S: Subject>(bench: &mut Bench<S>) -> Checked {
+pub(super) async fn takes_over_from_itself<S: Subject, C: Core>(bench: &Bench<S, C>) -> Checked {
     let outside = bench.subject.form() == Form::Outside;
     need(
         (outside && bench.samples.comes_back).then_some(()),
         "it never registers twice at once",
     )?;
     let (block, _) = bench.block().await?;
-    let before = runs(&bench.host, bench);
-    let old = bench.leave_open();
+    let before = runs(&bench.host);
+    let old = bench.host.connection();
     bench.connect().await?;
     ensure(
-        old.is_none_or(|old| !bench.host.is_connected(&old)),
+        old.is_none_or(|old| !bench.host.core.is_connected(old)),
         "the old connection is still believed",
     )?;
-    ensure(runs(&bench.host, bench) == before, "it lost something")?;
+    ensure(runs(&bench.host) == before, "it lost something")?;
     let held = bench.host.run(block).map(|run| run.generation);
     ensure(
-        held == bench.host.generation(&bench.name),
+        held == bench.host.tap.generation(),
         "it did not get its run back",
     )?;
     ensure(bench.host.orphans().is_empty(), "nobody holds a run")
@@ -174,8 +176,8 @@ pub(super) async fn takes_over_from_itself<S: Subject>(bench: &mut Bench<S>) -> 
 
 /// A connection can break after any message. However often it does, every
 /// run is held or known to be lost in the end, and none is two.
-pub(super) async fn returns_from_a_cut_after_any_message<S: Subject>(
-    bench: &mut Bench<S>,
+pub(super) async fn returns_from_a_cut_after_any_message<S: Subject, C: Core>(
+    bench: &Bench<S, C>,
 ) -> Checked {
     let outside = bench.subject.form() == Form::Outside;
     need(
@@ -184,18 +186,18 @@ pub(super) async fn returns_from_a_cut_after_any_message<S: Subject>(
     )?;
     bench.block().await?;
     bench.host.settle().await;
-    let before = runs(&bench.host, bench);
+    let before = runs(&bench.host);
     bench.cut();
     for lines in 1..=12 {
         bench.connect_until(lines).await;
         ensure(
-            runs(&bench.host, bench).len() <= before.len(),
+            runs(&bench.host).len() <= before.len(),
             format!("a cut after {lines} lines made another block"),
         )?;
     }
     bench.connect().await?;
     ensure(
-        runs(&bench.host, bench) == before,
+        runs(&bench.host) == before,
         "it did not get back everything it had",
     )?;
     ensure(bench.host.orphans().is_empty(), "nobody holds a run")
@@ -203,8 +205,8 @@ pub(super) async fn returns_from_a_cut_after_any_message<S: Subject>(
 
 /// It stops being shared while nobody is connected. Leaving it out of the
 /// list would keep its name in phux.
-pub(super) async fn leaves_no_name_when_it_goes_private<S: Subject>(
-    bench: &mut Bench<S>,
+pub(super) async fn leaves_no_name_when_it_goes_private<S: Subject, C: Core>(
+    bench: &Bench<S, C>,
 ) -> Checked {
     need(
         bench.samples.announces.then_some(()),
@@ -222,16 +224,16 @@ pub(super) async fn leaves_no_name_when_it_goes_private<S: Subject>(
             bench.connect().await?;
         }
         bench.host.settle().await;
-        let model = bench.host.model();
+        let model = bench.host.core.model();
         let row = model.external(&bench.name, &id);
         ensure(
             row.is_none_or(|row| model.block(row.block).is_none()),
             format!("{id} is still shown"),
         )?;
-        let stored = worked(bench.host.stored())?;
-        let live = bench.host.fingerprint(&bench.name);
+        let stored = bench.host.core.written();
+        let live = bench.host.fingerprint();
         ensure(
-            !format!("{stored:?} {live}").contains(&name),
+            !format!("{stored} {live}").contains(&name),
             format!("{name:?} is still written down"),
         )?;
     }

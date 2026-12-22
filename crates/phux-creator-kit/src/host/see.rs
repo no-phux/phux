@@ -24,18 +24,6 @@ impl Host {
         self.see(|state| state.notes.clone())
     }
 
-    /// Messages creators said they do not know.
-    #[must_use]
-    pub fn unknown(&self) -> Vec<String> {
-        self.see(|state| state.unknown.clone())
-    }
-
-    /// How often something was said about a run that was closed here.
-    #[must_use]
-    pub fn late(&self) -> usize {
-        self.see(|state| state.late)
-    }
-
     /// What a creator declared, once it is registered.
     #[must_use]
     pub fn declaration(&self, creator: &CreatorName) -> Option<Declaration> {
@@ -173,22 +161,6 @@ impl Host {
         })
     }
 
-    /// Everything this host knows of a creator's blocks that a read may not
-    /// change, in a form that only compares.
-    #[must_use]
-    pub fn fingerprint(&self, creator: &CreatorName) -> String {
-        self.see(|state| {
-            let blocks = state.records.model().blocks();
-            let ours = blocks.filter(|block| block.made_by.creator == *creator);
-            let all = ours.map(|block| {
-                let live = state.live.get(&block.key);
-                let kept = state.kept.get(&block.key);
-                format!("{block:?} {live:?} {kept:?}\n")
-            });
-            all.collect()
-        })
-    }
-
     /// Runs whose block is gone and whose creator has not said what became
     /// of them.
     #[must_use]
@@ -197,12 +169,6 @@ impl Host {
             let stops = state.records.model().stops();
             stops.map(|stop| (stop.block, stop.run.id)).collect()
         })
-    }
-
-    /// Stops that were answered, and with which message.
-    #[must_use]
-    pub fn settled(&self) -> Vec<(BlockKey, String)> {
-        self.see(|state| state.settled.clone())
     }
 
     /// Runs that look alive and that no live registration holds. There are

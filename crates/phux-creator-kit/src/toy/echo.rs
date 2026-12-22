@@ -169,6 +169,7 @@ impl Creator for Echo {
                     controllable: true,
                     ends_with: EndsWith::Server,
                     holds_server: true,
+                    converses: false,
                 },
             }],
             methods: Vec::new(),

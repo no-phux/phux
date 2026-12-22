@@ -13,7 +13,7 @@ use phux_creator_kit::{
 };
 use phux_resource::creator::{AnswerVerdict, CallFailed, Reply, TELL};
 
-use super::support::{acme, block, listed, said};
+use super::support::{LONGEST, acme, block, listed, said};
 
 /// Where the stand-in was built, as `cargo test` or nextest says at run time.
 fn program() -> std::ffi::OsString {
@@ -128,7 +128,7 @@ fn real_programs_pass_the_same_checks() {
         Killed::new("campfire", &StandInSubject::default())
     });
     assert_eq!(verdict.failures(), Vec::<String>::new(), "{verdict}");
-    assert_eq!(verdict.skipped().len(), 11, "{verdict}");
+    assert_eq!(verdict.skipped().len(), 12, "{verdict}");
     let verdict = check(Clock::Real, || {
         Killed::new("timer", &TimerSubject::default())
     });
@@ -144,7 +144,7 @@ fn a_killed_program_comes_back_to_its_blocks_and_repeats_nothing() {
         .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let state = dir.path().join("campfire.json");
-    tokio::task::LocalSet::new().block_on(&runtime, async {
+    let test = async {
         let host = Host::new();
         let (program, end) = Program::start("campfire", &state);
         let _first = host.connect(&acme(), end);
@@ -202,5 +202,9 @@ fn a_killed_program_comes_back_to_its_blocks_and_repeats_nothing() {
         let answer = host.reply_to(&ask, reply, owner());
         assert_eq!(host.answer(plan, answer).await, AnswerVerdict::Taken);
         assert_eq!(host.faults(), Vec::<String>::new());
+    };
+    let waited = tokio::task::LocalSet::new().block_on(&runtime, async {
+        tokio::time::timeout(LONGEST, test).await
     });
+    waited.expect("it waits for something that never comes");
 }

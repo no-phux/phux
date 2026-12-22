@@ -12,10 +12,14 @@ mod asking;
 mod bench;
 mod life;
 mod returning;
+mod rig;
 mod using;
 
 use std::fmt;
+use std::time::Duration;
 
+use crate::core::Core;
+use crate::host::Host;
 use crate::subject::Subject;
 use bench::{Bench, Checked};
 
@@ -82,13 +86,25 @@ pub enum Clock {
     Real,
 }
 
-/// Run every check, each against a new creator from `make`.
+/// Run every check on the kit's own host, each against a new creator from
+/// `make`.
 #[must_use]
 pub fn check<S: Subject>(clock: Clock, make: impl Fn() -> S) -> Verdict {
+    check_on(clock, Host::new, make)
+}
+
+/// Run every check, each on a new core and against a new creator. It is how
+/// a real server shows that it keeps its side.
+#[must_use]
+pub fn check_on<S: Subject, C: Core>(
+    clock: Clock,
+    core: impl Fn() -> C,
+    make: impl Fn() -> S,
+) -> Verdict {
     let mut found = Vec::new();
     macro_rules! checks {
         ($($group:ident::$name:ident),* $(,)?) => {
-            $(found.push((stringify!($name), one(clock, &make, async |bench: &mut Bench<S>| {
+            $(found.push((stringify!($name), one(clock, &core, &make, async |bench: &Bench<S, C>| {
                 $group::$name(bench).await
             })));)*
         };
@@ -102,6 +118,7 @@ pub fn check<S: Subject>(clock: Clock, make: impl Fn() -> S) -> Verdict {
         life::stops_when_asked_and_ends_once,
         life::stops_at_once_when_told_to,
         life::saves_what_a_later_run_can_start_from,
+        life::says_again_how_a_run_ended,
         life::heeds_only_its_own_registration_and_run,
         life::answers_for_what_was_closed_while_it_was_away,
         using::answers_every_read_and_changes_nothing,
@@ -127,12 +144,16 @@ pub fn check<S: Subject>(clock: Clock, make: impl Fn() -> S) -> Verdict {
     Verdict(found)
 }
 
+/// No check may hang, whatever a creator or a core does.
+const LONGEST: Duration = Duration::from_secs(60);
+
 /// Run one check on its own runtime. Whatever the creator said that it may
 /// not say fails it, whatever else it found.
-fn one<S: Subject>(
+fn one<S: Subject, C: Core>(
     clock: Clock,
+    core: &impl Fn() -> C,
     make: &impl Fn() -> S,
-    check: impl AsyncFnOnce(&mut Bench<S>) -> Checked,
+    check: impl AsyncFnOnce(&Bench<S, C>) -> Checked,
 ) -> Found {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -144,10 +165,14 @@ fn one<S: Subject>(
     };
     let local = tokio::task::LocalSet::new();
     runtime.block_on(local.run_until(async {
-        let mut bench = Bench::new(make());
-        let result = check(&mut bench).await;
+        let bench = Bench::new(core(), make());
+        let checked = tokio::time::timeout(LONGEST, check(&bench)).await;
+        let result = checked.unwrap_or_else(|_| {
+            let why = format!("the check itself took over {} s", LONGEST.as_secs());
+            Err(Stopped::Failed(why))
+        });
         bench.host.settle().await;
-        let faults = bench.host.faults();
+        let faults = bench.host.tap.faults();
         match result {
             Err(Stopped::Failed(why)) if faults.is_empty() => Found::Failed(why),
             Err(Stopped::Failed(why)) => {

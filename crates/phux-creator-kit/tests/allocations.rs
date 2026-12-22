@@ -57,7 +57,7 @@ impl<'a> KeyRef<'a> {
         (pressed && !self.composing && self.mods == 0 && ordinary).then_some(text)
     }
 
-    fn line(&self) -> TypedLine {
+    const fn line(&self) -> TypedLine {
         if self.key == PhysicalKey::Enter as u32 {
             TypedLine::Closes
         } else {

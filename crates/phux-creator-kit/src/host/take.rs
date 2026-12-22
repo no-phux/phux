@@ -1,13 +1,25 @@
 //! What a creator says, checked before it is believed.
 
-use phux_core::block::{MAX_SAVED_BYTES, Opaque, Open, Outcome, RunState};
+use phux_core::ProcIdentity;
+use phux_core::block::{
+    CreatorGeneration, ExternalId, MAX_SAVED_BYTES, Opaque, Open, Outcome, RunState, Withdrawn,
+};
 use phux_resource::creator::{
-    AnswerVerdict, Answered, FromCreator, Item, LineError, MAX_EVENT_BYTES, Refused, Report, RunAt,
-    ToCore, ToCreator, Withdrawn,
+    AnswerVerdict, FromCreator, LineError, MAX_EVENT_BYTES, Refused, RefusedCode, Report, RunAt,
+    ToCore, ToCreator,
 };
 
 use super::records::base_of;
-use super::{StartTrouble, State, Wait, is_open};
+use super::{State, Wait, is_open};
+
+/// Everything a message named, to say which one was not taken.
+#[derive(Default)]
+struct About {
+    what: &'static str,
+    at: Option<RunAt>,
+    external: Option<ExternalId>,
+    request: Option<u32>,
+}
 
 impl State {
     /// Take one line from connection `id`.
@@ -15,25 +27,12 @@ impl State {
         if !self.conns.contains_key(&id) {
             return;
         }
-        if self.is_deaf(id) {
-            self.start_trouble = None;
-            return self.gone(id);
-        }
         let cost = line.len() as u64;
         if self.is_registered(id) && !self.pay(id, cost) {
             return;
         }
         self.read(id, line);
         self.give_back(id, cost);
-    }
-
-    /// Whether the connection broke after a start, so that nothing arrives.
-    fn is_deaf(&self, id: u32) -> bool {
-        self.start_trouble == Some(StartTrouble::Unanswered)
-            && self
-                .waits
-                .iter()
-                .any(|(wait, (conn, _))| matches!(wait, Wait::Start(..)) && *conn == id)
     }
 
     /// Every message costs its whole length. One that is not paid for is not
@@ -45,7 +44,7 @@ impl State {
         };
         let Some(left) = conn.credit.checked_sub(cost) else {
             let why = format!("sent {cost} bytes with {} of credit", conn.credit);
-            self.refuse(id, vec![why]);
+            self.refuse(id, RefusedCode::Credit, vec![why]);
             return false;
         };
         conn.credit = left;
@@ -60,24 +59,40 @@ impl State {
                 return self.say(id, &ToCreator::Unsupported { what });
             }
             Err(error) => {
-                self.faults.push(format!("a line: {error}"));
-                return;
+                return self.turn_down(id, About::default(), format!("a line: {error}"));
             }
         };
         self.notes.extend(read.ignored);
-        if self.gives_access_away(line, &read.message) {
-            self.faults.push("it gave away a run's access".to_owned());
+        if let ToCore::Said(FromCreator::CreatorRegister { declaration, proof }) = read.message {
+            return self.register(id, &declaration, proof.as_ref());
         }
-        match read.message {
-            ToCore::Said(FromCreator::CreatorRegister { declaration, proof }) => {
-                self.register(id, &declaration, proof.as_ref());
-            }
-            message if self.is_registered(id) => match message {
-                ToCore::Said(said) => self.said(id, said),
-                ToCore::Reported(reported) => self.reported(id, reported.at, reported.report),
-            },
-            _ => self.faults.push("spoke before it registered".to_owned()),
+        if !self.is_registered(id) {
+            let why = "spoke before it registered".to_owned();
+            return self.turn_down(id, About::default(), why);
         }
+        let about = about(&read.message);
+        let taken = match read.message {
+            ToCore::Said(said) => self.said(id, said),
+            ToCore::Reported(reported) => self.reported(id, reported.at, reported.report),
+        };
+        match taken {
+            Err(refused) if refused.why != CLOSED => self.turn_down(id, about, refused.why),
+            _ => {}
+        }
+    }
+
+    /// Refuse what a creator said, in a way it can act on.
+    fn turn_down(&mut self, id: u32, about: About, why: String) {
+        self.faults.push(format!("{}: {why}", about.what));
+        let refused = ToCreator::Refused {
+            what: about.what.to_owned(),
+            why,
+            block: about.at.map(|at| at.block),
+            run: about.at.map(|at| at.run),
+            external: about.external,
+            request: about.request,
+        };
+        self.say(id, &refused);
     }
 
     fn is_registered(&self, id: u32) -> bool {
@@ -85,108 +100,69 @@ impl State {
         conn.is_some_and(|conn| conn.generation.is_some())
     }
 
-    /// Whether anything a creator says holds what a run was given to come in
-    /// by. It belongs in that run's program and nowhere else.
-    fn gives_access_away(&self, line: &str, message: &ToCore) -> bool {
-        let bodies: [Option<&[u8]>; 2] = match message {
-            ToCore::Said(FromCreator::BlockSaved {
-                answer: Answered::Ok(Some(saved)),
-                ..
-            }) => [Some(&saved.0.bytes), None],
-            ToCore::Said(FromCreator::BlockResult {
-                answer: Answered::Ok(result),
-                ..
-            }) => [Some(&result.0.bytes), None],
-            ToCore::Reported(reported) => match &reported.report {
-                Report::BlockKeep { saved } => [Some(&saved.bytes), None],
-                Report::BlockOutput { item, .. } => [Some(body_of(item)), None],
-                _ => [None, None],
-            },
-            ToCore::Said(_) => [None, None],
-        };
-        let mut texts = bodies.into_iter().flatten().chain([line.as_bytes()]);
-        texts.any(|text| {
-            let given = self
-                .starts
-                .values()
-                .filter_map(|start| start.access.as_ref());
-            let mut secrets = given.flat_map(|access| {
-                let token = access.token.as_ref();
-                let token = token.and_then(|token| serde_json::to_string(token).ok());
-                let token = token.map(|token| token.trim_matches('"').to_owned());
-                [access.socket.to_str().map(str::to_owned), token]
-            });
-            secrets.any(|secret| secret.is_some_and(|secret| holds(text, secret.as_bytes())))
-        })
-    }
-
-    fn said(&mut self, id: u32, said: FromCreator) {
+    fn said(&mut self, id: u32, said: FromCreator) -> Result<(), Refused> {
         match said {
-            FromCreator::CreatorRegister { .. } => {}
-            FromCreator::RunResumed { at, proc } => self.resume(id, at, proc),
-            FromCreator::ListDone { generation } => self.list_done(id, generation),
+            FromCreator::CreatorRegister { .. } => Ok(()),
+            FromCreator::RunResumed { at, proc } => {
+                self.is_current(id, at.generation)?;
+                self.resume(id, at, proc)
+            }
+            FromCreator::ListDone { generation } => {
+                self.is_current(id, generation)?;
+                self.list_done(id, generation);
+                Ok(())
+            }
             FromCreator::BlockAnnounce {
                 generation,
                 announce,
             } => {
-                if self.is_current(id, generation, "an announcement") {
-                    self.announce(id, *announce);
-                }
+                self.is_current(id, generation)?;
+                self.announce(id, *announce);
+                Ok(())
             }
             FromCreator::BlockWithdrawExternal {
                 generation,
                 external,
                 why,
             } => {
-                if self.is_current(id, generation, "a withdrawal") {
-                    self.withdraw_external(id, &external, &why);
-                }
+                self.is_current(id, generation)?;
+                self.withdraw_external(id, &external, &why)
             }
             FromCreator::BlockStarted { at, proc } => self.started(id, at, proc),
             FromCreator::BlockFailed { at, failed } => {
-                let starting = self.records.run(at.block).map(|run| run.state);
-                let ours = self.about(id, at, "block_failed");
-                if !self.check(ours) {
-                    return;
+                self.about(id, at)?;
+                let run = self.records.run(at.block).map(|run| run.state);
+                if run != Some(RunState::Starting) {
+                    return Err(Refused::new("it had started"));
                 }
-                if starting != Some(RunState::Starting) {
-                    self.faults
-                        .push("failed to start what had started".to_owned());
-                    return;
-                }
-                let ended = self.finish(at, failed.outcome().into());
-                self.check(ended);
-                let start = Wait::Start(at.block, at.run);
-                self.answered(id, start, FromCreator::BlockFailed { at, failed });
+                self.finish(at, failed.outcome().into())?;
+                let wait = Wait::Start(at.block, at.run);
+                self.answered(id, wait, FromCreator::BlockFailed { at, failed })
             }
             FromCreator::BlockWithdraw { at, why } => {
-                if self.settle_stop(id, at, "block_withdraw") {
-                    return;
-                }
-                let ours = self.about(id, at, "block_withdraw");
-                if self.check(ours) {
+                if !self.settle_stop(id, at) {
+                    self.about(id, at)?;
                     self.withdraw(at.block, &why);
                 }
+                Ok(())
             }
             FromCreator::BlockRebind {
                 at,
                 bound_to,
                 runs_in,
             } => {
-                let bound = self.about(id, at, "block_rebind").and_then(|()| {
-                    self.records.change(at.block, |block| {
-                        block.bound_to = bound_to;
-                        block.runs_in = runs_in;
-                    })
-                });
-                self.check(bound);
+                self.about(id, at)?;
+                self.records.change(at.block, |block| {
+                    block.bound_to = bound_to;
+                    block.runs_in = runs_in;
+                })
             }
-            FromCreator::Unsupported { what, request } => {
-                self.unknown.push(what);
+            FromCreator::Unsupported { request, .. } => {
                 let wait = request.map(Wait::Request);
                 if let Some(wait) = wait.filter(|wait| self.asked_of(id, *wait)) {
                     self.waits.remove(&wait);
                 }
+                Ok(())
             }
             FromCreator::AnswerTaken {
                 at,
@@ -194,58 +170,49 @@ impl State {
                 operation,
                 ref verdict,
             } => {
-                let ours = self.about(id, at, "answer_taken");
-                if !self.check(ours) || !self.asked_of(id, Wait::Answer(operation)) {
-                    self.faults
-                        .push("judged an answer it was not sent".to_owned());
-                    return;
+                self.about(id, at)?;
+                let wait = Wait::Answer(operation);
+                if !self.asked_of(id, wait) {
+                    return Err(Refused::new("it was not sent that answer"));
                 }
                 if *verdict == AnswerVerdict::Taken
                     && let Some(live) = self.live.get_mut(&at.block)
                 {
                     live.settle(ask);
                 }
-                self.answered(id, Wait::Answer(operation), said);
+                self.answered(id, wait, said)
             }
             FromCreator::StartReview { request, .. }
             | FromCreator::BlockResult { request, .. }
             | FromCreator::BlockCut { request, .. }
             | FromCreator::BlockSaved { request, .. } => {
-                self.answered(id, Wait::Request(request), said);
+                self.answered(id, Wait::Request(request), said)
             }
         }
     }
 
     /// Said again for a run it already holds, it changes nothing but the
     /// process: the first one may not have arrived.
-    fn started(&mut self, id: u32, at: RunAt, proc: Option<phux_core::ProcIdentity>) {
-        let started = self.about(id, at, "block_started").and_then(|()| {
-            let state = self.records.run(at.block).map(|run| run.state);
-            if state == Some(RunState::Starting) {
-                self.take_back(at.block, at.generation)?;
-            }
-            self.set_proc(id, at, proc)
-        });
-        if !self.check(started) {
-            return;
+    fn started(&mut self, id: u32, at: RunAt, proc: Option<ProcIdentity>) -> Result<(), Refused> {
+        self.about(id, at)?;
+        let state = self.records.run(at.block).map(|run| run.state);
+        if state == Some(RunState::Starting) {
+            self.take_back(at.block, at.generation)?;
         }
-        let start = Wait::Start(at.block, at.run);
-        if self.asked_of(id, start) {
-            self.answered(id, start, FromCreator::BlockStarted { at, proc });
+        self.set_proc(id, at, proc)?;
+        let wait = Wait::Start(at.block, at.run);
+        if self.asked_of(id, wait) {
+            self.answered(id, wait, FromCreator::BlockStarted { at, proc })?;
         }
+        Ok(())
     }
 
-    fn is_current(
-        &mut self,
-        id: u32,
-        generation: phux_core::block::CreatorGeneration,
-        what: &str,
-    ) -> bool {
+    fn is_current(&self, id: u32, generation: CreatorGeneration) -> Result<(), Refused> {
         let current = self.conns.get(&id).and_then(|conn| conn.generation);
-        if current != Some(generation) {
-            self.faults.push(format!("{what} from an old registration"));
+        if current == Some(generation) {
+            return Ok(());
         }
-        current == Some(generation)
+        Err(Refused::new(format!("names registration {generation}")))
     }
 
     /// Whether `wait` was asked of this connection. A number is easy to
@@ -254,76 +221,46 @@ impl State {
         self.waits.get(&wait).is_some_and(|(conn, _)| *conn == id)
     }
 
-    fn answered(&mut self, id: u32, wait: Wait, said: FromCreator) {
+    fn answered(&mut self, id: u32, wait: Wait, said: FromCreator) -> Result<(), Refused> {
         if !self.asked_of(id, wait) {
-            self.faults
-                .push(format!("answered {wait:?}, which it was not asked"));
-            return;
+            return Err(Refused::new(format!("it was not asked {wait:?}")));
         }
         if let Some((_, waiting)) = self.waits.remove(&wait) {
             // Whoever asked may have given up.
             drop(waiting.send(said));
         }
-    }
-
-    /// Record a refusal as a fault, and say whether there was none.
-    fn check(&mut self, result: Result<(), Refused>) -> bool {
-        if let Err(refused) = result {
-            if refused.why != CLOSED {
-                self.faults.push(refused.why);
-            }
-            return false;
-        }
-        true
+        Ok(())
     }
 
     /// Whether connection `id` may speak about `at` now.
-    fn about(&mut self, id: u32, at: RunAt, what: &str) -> Result<(), Refused> {
+    fn about(&self, id: u32, at: RunAt) -> Result<(), Refused> {
         if self.closed.contains(&(at.block, at.run)) {
-            self.late += 1;
             return Err(Refused::new(CLOSED));
         }
         if let Some(outcome) = self.ended.get(&(at.block, at.run)) {
-            let why = format!("said {what} after the end ({outcome:?})");
-            return Err(Refused::new(why));
+            return Err(Refused::new(format!("it had ended ({outcome:?})")));
         }
-        let ours = self.check_generation(id, at);
-        ours.map_err(|refused| Refused::new(format!("{what} {refused}")))?;
+        self.check_generation(id, at)?;
         let run = self.records.run(at.block);
         let current = run.is_some_and(|run| {
             (run.id, run.generation) == (at.run, at.generation) && is_open(run.state)
         });
         if !current {
-            let why = format!("said {what} about a run it does not hold");
-            self.say(
-                id,
-                &ToCreator::Refused {
-                    what: what.to_owned(),
-                    why: why.clone(),
-                },
-            );
-            return Err(Refused::new(why));
+            return Err(Refused::new("it does not hold that run"));
         }
         Ok(())
     }
 
-    fn reported(&mut self, id: u32, at: RunAt, report: Report) {
-        let what = name(&report);
+    fn reported(&mut self, id: u32, at: RunAt, report: Report) -> Result<(), Refused> {
         let ends = matches!(report, Report::BlockEnded { .. } | Report::BlockLost);
-        if ends && self.settle_stop(id, at, what) {
+        if ends && self.settle_stop(id, at) {
             if let Report::BlockEnded { outcome } = report {
                 self.ended.insert((at.block, at.run), known(outcome));
             }
-            return;
+            return Ok(());
         }
-        let ours = self.about(id, at, what);
-        if !self.check(ours) {
-            return;
-        }
-        let result = self.believe(id, at, report);
-        if let Err(why) = result {
-            self.faults.push(format!("{what}: {why}"));
-        }
+        self.about(id, at)?;
+        self.believe(id, at, report).map_err(Refused::new)
     }
 
     fn believe(&mut self, id: u32, at: RunAt, report: Report) -> Result<(), String> {
@@ -364,7 +301,12 @@ impl State {
                 }
                 live.events.push((name, body.bytes.len()));
             }
-            Report::BlockAsk(ask) => live.ask(*ask)?,
+            Report::BlockAsk(ask) => {
+                if !flavor.facts.converses {
+                    return Err("its flavor does not say that it converses".to_owned());
+                }
+                live.ask(*ask)?;
+            }
             Report::BlockUnask { ask } => live.settle(&ask),
             Report::InputTaken { operation, verdict } => {
                 if live.inputs.insert(operation, verdict).is_some() {
@@ -401,21 +343,64 @@ pub(super) fn known(outcome: Open<Outcome>) -> Outcome {
     }
 }
 
-fn body_of(item: &Item) -> &[u8] {
-    match item {
-        Item::Chunk { body, .. } => body,
-        Item::Cut { cut, .. } => &cut.body,
-        Item::Record(record) => &record.body,
-        Item::Snapshot(value) => &value.body,
+/// Said of a run whose block is gone. What crossed that on its way is
+/// dropped, and is nobody's fault.
+const CLOSED: &str = "its block is gone";
+
+fn about(message: &ToCore) -> About {
+    let said = match message {
+        ToCore::Reported(reported) => {
+            return About {
+                what: name(&reported.report),
+                at: Some(reported.at),
+                ..About::default()
+            };
+        }
+        ToCore::Said(said) => said,
+    };
+    let run = |what, at: &RunAt| About {
+        what,
+        at: Some(*at),
+        ..About::default()
+    };
+    let request = |what, request: &u32| About {
+        what,
+        request: Some(*request),
+        ..About::default()
+    };
+    let external = |what, external: &ExternalId| About {
+        what,
+        external: Some(external.clone()),
+        ..About::default()
+    };
+    match said {
+        FromCreator::CreatorRegister { .. } => About::default(),
+        FromCreator::ListDone { .. } => About {
+            what: "list_done",
+            ..About::default()
+        },
+        FromCreator::Unsupported { .. } => About {
+            what: "unsupported",
+            ..About::default()
+        },
+        FromCreator::RunResumed { at, .. } => run("run_resumed", at),
+        FromCreator::BlockStarted { at, .. } => run("block_started", at),
+        FromCreator::BlockFailed { at, .. } => run("block_failed", at),
+        FromCreator::BlockWithdraw { at, .. } => run("block_withdraw", at),
+        FromCreator::BlockRebind { at, .. } => run("block_rebind", at),
+        FromCreator::AnswerTaken { at, .. } => run("answer_taken", at),
+        FromCreator::BlockAnnounce { announce, .. } => {
+            external("block_announce", &announce.external)
+        }
+        FromCreator::BlockWithdrawExternal { external: id, .. } => {
+            external("block_withdraw_external", id)
+        }
+        FromCreator::StartReview { request: n, .. } => request("start_review", n),
+        FromCreator::BlockResult { request: n, .. } => request("block_result", n),
+        FromCreator::BlockCut { request: n, .. } => request("block_cut", n),
+        FromCreator::BlockSaved { request: n, .. } => request("block_saved", n),
     }
 }
-
-fn holds(text: &[u8], secret: &[u8]) -> bool {
-    text.windows(secret.len()).any(|window| window == secret)
-}
-
-/// Said when a run was closed here and its creator may not know yet.
-const CLOSED: &str = "closed here";
 
 const fn name(report: &Report) -> &'static str {
     match report {

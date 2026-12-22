@@ -192,18 +192,6 @@ fn every_wrong_word_is_caught() {
             },
         ),
         (
-            "numbers what it repeats anew",
-            "repeats_no_record_after_it_comes_back",
-            |line, _| {
-                when(line, "block_output", |line| {
-                    let generation = line["generation"].as_u64().unwrap();
-                    if let Some(seq) = line["item"]["record"]["source_seq"].as_u64() {
-                        line["item"]["record"]["source_seq"] = json!(generation * 1000 + seq);
-                    }
-                })
-            },
-        ),
-        (
             "speaks under its old registration",
             "comes_back_to_the_same_blocks",
             |line, _| when(line, "block_output", |line| line["generation"] = json!(1)),
@@ -461,7 +449,7 @@ fn every_fault_in_coming_back_is_caught() {
         "lets go of a job it was asked to run",
         |line, _| {
             when(line, "block_ended", |line| {
-                line["type"] = json!("block_lost")
+                line["type"] = json!("block_lost");
             })
         },
         same,
@@ -493,6 +481,38 @@ fn every_fault_in_coming_back_is_caught() {
             } else {
                 same(line)
             }
+        },
+        same,
+    );
+    // It says everything again, whatever core has, and as if it were new.
+    caught(
+        StandInSubject::default,
+        "repeats_no_record_after_it_comes_back",
+        "numbers what it repeats anew",
+        |line, _| {
+            when(line, "block_output", |line| {
+                let generation = line["generation"].as_u64().unwrap();
+                let seq = &mut line["item"]["record"]["source_seq"];
+                if let Some(old) = seq.as_u64() {
+                    *seq = json!((generation - 1) * 4 + old);
+                }
+            })
+        },
+        |line| {
+            when(line, "block_announced", |line| {
+                if line["answer"]["ok"]["known"].is_object() {
+                    line["answer"]["ok"]["known"]["logs"] = json!({});
+                }
+            })
+        },
+    );
+    caught(
+        TimerSubject::default,
+        "says_again_how_a_run_ended",
+        "believes that whatever it said arrived",
+        |line, _| {
+            let again = is(&line, "block_ended") && line["generation"].as_u64() > Some(1);
+            if again { vec![] } else { vec![line] }
         },
         same,
     );

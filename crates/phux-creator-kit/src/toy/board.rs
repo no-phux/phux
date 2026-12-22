@@ -136,6 +136,7 @@ impl Creator for Board {
                 size: SizeUnit::Pixels,
                 facts: Facts {
                     controllable: true,
+                    converses: true,
                     ends_with: EndsWith::Itself,
                     ..Facts::UNSEEN
                 },

@@ -6,26 +6,16 @@ use phux_core::block::{
 };
 use phux_core::{OperationId, PrincipalId};
 use phux_resource::creator::{
-    Access, Answer, AnswerBy, AnswerVerdict, Asked, Call, CallFailed, Contributed, Cut, Effect,
+    Answer, AnswerBy, AnswerVerdict, Asked, Call, CallFailed, Contributed, Cut, Effect,
     FromCreator, Input, InputVerdict, OpenView, Refused, Reply, Review, RunAt, Size, Start,
-    StartFailed, StartHints, Stop, Tag, ToCreator, ViewFailed,
+    StartFailed, StartHints, Stop, ToCreator, ViewFailed,
 };
 use tokio::sync::oneshot;
 
 use super::live::is_a_person;
 use super::records::{NewRow, base_of};
 use super::{Host, PATIENCE, State, Wait};
-
-/// One method to use, before core fills in the rest.
-#[derive(Debug, Clone)]
-pub struct Use {
-    /// The method.
-    pub method: Tag,
-    /// Its arguments.
-    pub args: Opaque,
-    /// Who asks.
-    pub from: Attribution,
-}
+use crate::core::Use;
 
 /// The owner of this host, as core knows them.
 #[must_use]
@@ -105,17 +95,6 @@ impl Host {
         Ok((start.block.block, start.run))
     }
 
-    /// Ask again for a run that was already started.
-    ///
-    /// # Errors
-    ///
-    /// Why it did not start, or that this host never started it.
-    pub async fn start_again(&self, block: BlockKey, run: RunId) -> Result<(), StartFailed> {
-        let start = self.see(|state| state.starts.get(&(block, run)).cloned());
-        let start = start.ok_or_else(|| not_started("refused", "never started".to_owned()))?;
-        self.start(&start).await
-    }
-
     async fn start(&self, start: &Start) -> Result<(), StartFailed> {
         let owner = self.owner_of(start.block.block);
         let (id, at) = owner.ok_or_else(|| not_started("away", "no creator".to_owned()))?;
@@ -181,63 +160,6 @@ impl Host {
         let of = self.owner_of(block);
         let of = of.map(|(id, at)| (id, Some(at)));
         self.use_method(of, used, Some(operation)).await
-    }
-
-    /// Call a method the creator never declared, as a host with a fault
-    /// would.
-    ///
-    /// # Errors
-    ///
-    /// Why there is no result.
-    pub async fn call_undeclared(&self, block: BlockKey, used: Use) -> Result<Opaque, CallFailed> {
-        self.call_as(block, used, |at| at).await
-    }
-
-    /// Call a method of a run that is over by now, as a call that was
-    /// overtaken on its way.
-    ///
-    /// # Errors
-    ///
-    /// Why there is no result.
-    pub async fn call_overtaken(&self, block: BlockKey, used: Use) -> Result<Opaque, CallFailed> {
-        let old = |mut at: RunAt| {
-            at.run.0 += 1000;
-            at
-        };
-        self.call_as(block, used, old).await
-    }
-
-    async fn call_as(
-        &self,
-        block: BlockKey,
-        used: Use,
-        of: impl FnOnce(RunAt) -> RunAt,
-    ) -> Result<Opaque, CallFailed> {
-        let (id, at) = self.owner_of(block).ok_or_else(|| CallFailed::Unknown {
-            why: "its creator is away".to_owned(),
-        })?;
-        let at = of(at);
-        let request = self.request();
-        let message = ToCreator::BlockCall(Asked {
-            request,
-            of: Some(at),
-            call: Call {
-                method: used.method,
-                args: used.args,
-                from: used.from,
-                operation: Some(self.operation()),
-                within_ms: 1000,
-            },
-        });
-        match self
-            .ask_creator(Some(id), Wait::Request(request), message)
-            .await
-        {
-            Ok(FromCreator::BlockResult { answer, .. }) => Result::from(answer).map(|text| text.0),
-            _ => Err(CallFailed::Unknown {
-                why: "the creator never answered".to_owned(),
-            }),
-        }
     }
 
     /// Use a method of a creator itself: a read unless `operation` names a
@@ -456,21 +378,6 @@ impl Host {
         })
     }
 
-    /// Say something about a run as an old registration's, and about an old
-    /// run as this registration's: commands that were overtaken on their way.
-    pub fn tell_overtaken(&self, block: BlockKey, message: impl Fn(RunAt) -> ToCreator) {
-        self.with(|state| {
-            if let Some((id, at)) = state.owner(block) {
-                let mut registration = at;
-                registration.generation.0 += 1000;
-                let mut run = at;
-                run.run.0 += 1000;
-                state.say(id, &message(registration));
-                state.say(id, &message(run));
-            }
-        });
-    }
-
     /// Give a block a tab of its own, the way a person does.
     ///
     /// # Errors
@@ -555,7 +462,7 @@ impl State {
             bound_to: None,
             runs_in: None,
             started_by: owner(),
-            acts_for: ActsFor::One(owner().into()),
+            acts_for: ActsFor::One(Box::new(owner().into())),
             reach: Reach::Granted,
             external: None,
             generation,
@@ -570,10 +477,7 @@ impl State {
             saved,
             size: None,
             hints: StartHints::default(),
-            access: Some(Access {
-                socket: format!("/run/phux/{block}.sock").into(),
-                token: Some(self.secret()),
-            }),
+            access: Some(self.access_for(block)),
         };
         self.starts.insert((block, run), start.clone());
         Ok(start)

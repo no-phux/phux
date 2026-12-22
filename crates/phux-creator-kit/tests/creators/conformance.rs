@@ -17,6 +17,7 @@ fn creator_conformance() {
         EchoSubject::default,
         &[
             "starts_once_across_a_cut",
+            "says_again_how_a_run_ended",
             "loses_no_record",
             "does_a_repeated_call_once",
             "refuses_a_stranger_core_let_through",
@@ -35,6 +36,7 @@ fn creator_conformance() {
         BoardSubject::default,
         &[
             "starts_once_across_a_cut",
+            "says_again_how_a_run_ended",
             "refuses_a_stranger_core_let_through",
             "believes_no_name_without_evidence",
             "takes_input_in_order",
@@ -55,6 +57,7 @@ fn creator_conformance() {
             "stops_when_asked_and_ends_once",
             "stops_at_once_when_told_to",
             "saves_what_a_later_run_can_start_from",
+            "says_again_how_a_run_ended",
             "takes_input_in_order",
             "takes_a_size_and_goes_on",
             "serves_a_picture_of_its_stream",

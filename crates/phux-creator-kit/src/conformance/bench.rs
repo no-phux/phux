@@ -1,74 +1,62 @@
-//! What every check needs: a host, the creator on it, and one block.
+//! What every check needs: a core, the creator on it, and one block.
 
 use phux_core::OperationId;
 use phux_core::block::{BlockKey, CreatorName, Opaque, RunId, RunState};
-use phux_resource::creator::CallFailed;
+use phux_resource::creator::{CallFailed, Stop};
 
 use super::Stopped;
-use crate::host::{Connected, Host, Use, owner};
-use crate::subject::{Form, MethodSample, Opens, Samples, Subject};
+use super::rig::Rig;
+use crate::core::{Core, Use};
+use crate::host::owner;
+use crate::subject::{MethodSample, Opens, Samples, Subject};
+use crate::tap::Trouble;
 
 /// What a check says.
 pub(super) type Checked = Result<(), Stopped>;
 
-pub(super) struct Bench<S> {
-    pub(super) host: Host,
+pub(super) struct Bench<S, C> {
+    pub(super) host: Rig<C>,
     pub(super) subject: S,
     pub(super) name: CreatorName,
     pub(super) samples: Samples,
-    connected: Option<Connected>,
 }
 
-impl<S: Subject> Bench<S> {
-    pub(super) fn new(subject: S) -> Self {
+impl<S: Subject, C: Core> Bench<S, C> {
+    pub(super) fn new(core: C, subject: S) -> Self {
         Self {
-            host: Host::new(),
+            host: Rig::new(core, subject.creator()),
             name: subject.creator(),
             samples: subject.samples(),
             subject,
-            connected: None,
         }
     }
 
     /// Connect the creator and wait until its list is done.
-    pub(super) async fn connect(&mut self) -> Checked {
-        let link = self.subject.connect();
-        let connected = match self.subject.form() {
-            Form::Linked => self.host.connect_linked(&self.name, link),
-            Form::Outside => self.host.connect(&self.name, link),
-        };
-        let listed = |host: &Host| host.has_listed(&connected).then_some(());
+    pub(super) async fn connect(&self) -> Checked {
+        self.host.connect(&self.subject);
+        let listed = |host: &Rig<C>| host.tap.listed().then_some(());
         self.host
             .until("the creator listed what it has", listed)
             .await?;
-        self.connected = Some(connected);
+        self.host.settle().await;
         Ok(())
     }
 
-    /// Connect a program that disappears once `lines` of its lines arrived.
-    pub(super) async fn connect_until(&mut self, lines: usize) {
-        let link = self.subject.connect();
-        let connected = self.host.connect_until(&self.name, link, lines);
+    /// Connect a creator that disappears once `lines` of its lines arrived.
+    pub(super) async fn connect_until(&self, lines: usize) {
+        self.host.tap.trouble(Trouble::After(lines));
+        self.host.connect(&self.subject);
         self.host.settle().await;
-        self.connected = Some(connected);
         self.cut();
     }
 
     /// Cut the connection without a word.
-    pub(super) fn cut(&mut self) {
-        if let Some(connected) = self.connected.take() {
-            self.host.cut(&connected);
-        }
-    }
-
-    /// Forget the connection without cutting it, as when the other end is
-    /// dead and nobody noticed.
-    pub(super) const fn leave_open(&mut self) -> Option<Connected> {
-        self.connected.take()
+    pub(super) fn cut(&self) {
+        self.host.cut();
     }
 
     /// Connect, and get one running block.
-    pub(super) async fn block(&mut self) -> Result<(BlockKey, RunId), Stopped> {
+    pub(super) async fn block(&self) -> Result<(BlockKey, RunId), Stopped> {
         self.connect().await?;
         self.a_block().await
     }
@@ -76,10 +64,12 @@ impl<S: Subject> Bench<S> {
     /// One running block of a creator that is connected.
     pub(super) async fn a_block(&self) -> Result<(BlockKey, RunId), Stopped> {
         if let Some(Opens { flavor, good, .. }) = &self.samples.opens {
-            let opened = self.host.open(&self.name, flavor, good.clone(), None).await;
-            return opened.map_err(|failed| Stopped::Failed(failed.to_string()));
+            let opened = self.host.core.open(&self.name, flavor, good.clone(), None);
+            return opened
+                .await
+                .map_err(|failed| Stopped::Failed(failed.to_string()));
         }
-        let blocks = self.host.blocks_of(&self.name);
+        let blocks = self.host.blocks();
         let first = blocks.iter().find_map(|block| {
             let run = block.run.as_ref()?;
             (run.state == RunState::Running).then_some((block.key, run.id))
@@ -91,9 +81,10 @@ impl<S: Subject> Bench<S> {
         need(self.samples.opens.clone(), "it opens nothing")
     }
 
-    /// Wait for a run's end.
-    pub(super) async fn end(&self, block: BlockKey, run: RunId) -> Checked {
-        let ended = |host: &Host| host.ended(block, run);
+    /// End a run now, and wait for its end.
+    pub(super) async fn end(&self, block: BlockKey, run: RunId, how: Stop) -> Checked {
+        self.host.core.stop(block, how);
+        let ended = |host: &Rig<C>| host.core.ended(block, run);
         self.host.until("the run ended", ended).await?;
         Ok(())
     }
@@ -106,7 +97,11 @@ impl<S: Subject> Bench<S> {
         operation: Option<OperationId>,
     ) -> Result<Opaque, CallFailed> {
         let operation = operation.unwrap_or_else(|| self.host.operation());
-        self.host.call(block, used(sample), operation).await
+        let asked = self
+            .host
+            .core
+            .ask(&self.name, Some(block), used(sample), Some(operation));
+        asked.await
     }
 }
 

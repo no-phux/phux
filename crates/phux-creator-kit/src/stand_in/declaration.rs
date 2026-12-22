@@ -47,6 +47,7 @@ pub(super) fn declaration() -> Value {
                 "controllable": false,
                 "ends_with": "itself",
                 "holds_server": false,
+                "converses": true,
             },
             // Something this phux has never heard of.
             "mood": "warm",

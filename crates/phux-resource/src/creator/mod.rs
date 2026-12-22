@@ -26,7 +26,54 @@
 //! - Only declared outputs, events and methods, in their declared delivery.
 //! - Input is never waited for, and never leads back into core.
 //!
-//! `phux-creator-kit` checks these against any creator. Nothing uses the
+//! # What a server must keep
+//!
+//! None of these can be checked in a creator, so they are the server's:
+//!
+//! 1. **No run is orphaned.** A successor that gives the proof is offered
+//!    every run of all the registrations it follows from, however many of
+//!    them took nothing back. It takes over at once from a connection the
+//!    server still believes in, which gets `creator_replaced`. What that one
+//!    said before is taken first.
+//! 2. **No proof is guessed or lost.** A proof is random, and only its hash is
+//!    stored. The newest of every line is kept for good, and all of them while
+//!    a run or a stop depends on one. An unknown one is refused with
+//!    [`RefusedCode::Proof`].
+//! 3. **Every resume is answered**, and every announcement. Whoever was told
+//!    that another holds a run is told when that one is gone.
+//! 4. **No run goes on without a block.** When a block leaves with a run that
+//!    is not over, bound ones included, its creator gets `block_closed`. The
+//!    stop is stored and said again after each registration until it is
+//!    answered.
+//! 5. **`list_done` loses only runs of the caller's own line.** One that is
+//!    still starting is asked for again instead, unless the server runs it
+//!    itself. If `list_done` never comes, runs stay as they are.
+//! 6. **An answer counts only from the connection that was asked**, and what
+//!    is said about a run only from the registration that holds it. Both are
+//!    checked before anything changes: request numbers are easy to guess.
+//! 7. **Nothing is dropped in silence.** What is not taken gets `refused`, with
+//!    what it named; the connection stays. The one exception is what crossed a
+//!    `block_closed` on its way.
+//! 8. **Everything sent is paid for and bounded** ([`Limits`]). Credit is given
+//!    back once a message is taken in and stored, never when someone read it.
+//!    A message that is not paid for ends the connection unread. A linked
+//!    creator has no credit; one that fills its queue is marked down.
+//! 9. **A creator's word is only that.** Whom it names is recorded as
+//!    vouched, and never as evidence of a person. A process a program of its
+//!    own names is not used before the server has seen it itself.
+//! 10. **What is no longer shared leaves no name**, in answers kept for
+//!     retries either. It can be withdrawn by the creator's own id, in any
+//!     state, also when it was away.
+//! 11. **A run's [`Access`] is its own.** It is made new for each try at
+//!     starting, never stored with options, and never printed.
+//! 12. **A name or a reach a person chose stays** when a creator announces the
+//!     same thing again. So do facts that no longer fit how a block is, until
+//!     they do.
+//!
+//! `phux-creator-kit` holds its own host to these in `tests/creators/`, and
+//! runs its checks against any core that implements its `Core` trait.
+//!
+//! `phux-creator-kit` checks the rest against any creator. Nothing uses the
 //! contract yet: it stands beside [`crate::ResourceHandle`] until each kind
 //! moves over.
 

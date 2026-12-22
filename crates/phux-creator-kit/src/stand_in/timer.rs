@@ -34,7 +34,8 @@ struct Job {
     laps: Vec<String>,
     /// The laps that were asked for by name, and what each got.
     done: Value,
-    over: bool,
+    /// How it ended, once it has.
+    ended: Value,
 }
 
 impl Timer {
@@ -54,7 +55,7 @@ impl Timer {
             label: job["label"].as_str().unwrap_or_default().to_owned(),
             laps: laps(job),
             done: job["done"].clone(),
-            over: job["over"] == true,
+            ended: job["ended"].clone(),
         });
         let began = json["began"].as_u64().unwrap_or_default();
         Self {
@@ -74,7 +75,7 @@ impl Timer {
             .map(|job| {
                 json!({
                     "block": job.block, "run": job.run, "label": job.label,
-                    "laps": job.laps, "done": job.done, "over": job.over,
+                    "laps": job.laps, "done": job.done, "ended": job.ended,
                 })
             })
             .collect();
@@ -90,7 +91,7 @@ impl Timer {
     /// How many of them still run.
     #[must_use]
     pub fn running(&self) -> usize {
-        self.jobs.iter().filter(|job| !job.over).count()
+        self.jobs.iter().filter(|job| job.runs()).count()
     }
 
     /// A new connection to phux.
@@ -105,7 +106,7 @@ impl Timer {
     /// Every job finishes a lap by itself.
     pub fn stir(&mut self) -> Vec<String> {
         for n in 0..self.jobs.len() {
-            if !self.jobs[n].over {
+            if self.jobs[n].runs() {
                 self.lap(n, "by itself");
             }
         }
@@ -126,7 +127,7 @@ impl Timer {
             "run_answered" => return self.resumed(message),
             "credit" => return self.mouth.fill(&message["bytes"]),
             "block_released" => {
-                let job = self.jobs.iter().find(|job| job.is(message) && !job.over);
+                let job = self.jobs.iter().find(|job| job.is(message) && job.runs());
                 let Some(job) = job else { return };
                 about(&self.at(job), "run_resumed", json!({}))
             }
@@ -145,7 +146,7 @@ impl Timer {
                 };
                 match self.job(message) {
                     Some(n) => {
-                        self.jobs[n].over = true;
+                        self.jobs[n].ended = outcome.clone();
                         about(message, "block_ended", json!({"outcome": outcome}))
                     }
                     None if message["type"] == "block_closed" => {
@@ -198,14 +199,25 @@ impl Timer {
     }
 
     /// Ask for every job it still has, whether or not phux offers it: one
-    /// that was closed meanwhile must hear so.
+    /// that was closed meanwhile must hear so. One that phux offers and that
+    /// is over ended without phux knowing, so it is said again.
     fn ready(&mut self, ready: &Value) {
         self.proof = ready["proof"].clone();
         self.generation = ready["generation"].clone();
         self.mouth.fill(&ready["limits"]["credit"]);
-        for job in self.jobs.iter().filter(|job| !job.over) {
+        for job in self.jobs.iter().filter(|job| job.runs()) {
             self.mouth
                 .say(&about(&self.at(job), "run_resumed", json!({})));
+        }
+        for run in ready["runs"].as_array().into_iter().flatten() {
+            let at = json!({"block": run["block"]["block"], "run": run["run"]});
+            let mut jobs = self.jobs.iter();
+            if let Some(job) = jobs.find(|job| job.is(&at) && !job.runs()) {
+                let at = self.at(job);
+                let outcome = json!({"outcome": job.ended});
+                self.mouth.say(&about(&at, "run_resumed", json!({})));
+                self.mouth.say(&about(&at, "block_ended", outcome));
+            }
         }
         self.mouth
             .say(&json!({"type": "list_done", "generation": self.generation}));
@@ -218,7 +230,7 @@ impl Timer {
             let has = kept["logs"]["log"].as_u64().unwrap_or_default();
             self.show_from(n, usize::try_from(has).unwrap_or_default());
         } else if message["answer"] == "over" {
-            self.jobs[n].over = true;
+            self.jobs[n].ended = json!("unobserved");
         }
     }
 
@@ -230,7 +242,7 @@ impl Timer {
             label: String::new(),
             laps: Vec::new(),
             done: json!({}),
-            over: false,
+            ended: Value::Null,
         };
         let at = json!({
             "block": job.block, "run": job.run, "generation": message["generation"],
@@ -299,12 +311,16 @@ impl Timer {
     /// The running job a message is about, if it is for this registration.
     fn job(&self, at: &Value) -> Option<usize> {
         let mut jobs = self.jobs.iter();
-        let job = jobs.position(|job| job.is(at) && !job.over);
+        let job = jobs.position(|job| job.is(at) && job.runs());
         job.filter(|_| at["generation"] == self.generation)
     }
 }
 
 impl Job {
+    fn runs(&self) -> bool {
+        self.ended.is_null()
+    }
+
     fn is(&self, at: &Value) -> bool {
         self.block == at["block"] && self.run == at["run"]
     }
@@ -345,6 +361,7 @@ fn declaration() -> Value {
                 "controllable": false,
                 "ends_with": "itself",
                 "holds_server": false,
+                "converses": false,
             },
         }],
         "methods": [read("running")],

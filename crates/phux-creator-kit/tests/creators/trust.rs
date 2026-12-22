@@ -1,132 +1,16 @@
 //! What core must hold to whatever a creator does. A creator can't be asked
 //! about these, so they are held to the host, and to whoever replaces it.
 
-use phux_core::ProcIdentity;
-use phux_core::block::{BlockKey, Opaque, RunState};
+use phux_core::block::RunState;
 use phux_creator_kit::stand_in::{StandIn, Timer};
 use phux_creator_kit::{
-    EchoSubject, Host, Link, PATIENCE, StandInSubject, Subject, TimerSubject, Use, link, owner,
-    tell,
+    EchoSubject, Host, StandInSubject, Subject, Tap, TimerSubject, Trouble, Use, link, owner, tell,
 };
-use phux_resource::creator::{CallFailed, Contribution, Reply, StartFailed, TELL};
-use serde_json::{Value, json};
+use phux_resource::creator::{CallFailed, Reply, TELL};
+use serde_json::json;
 
+use super::puppet::{Puppet, declaration, key, none};
 use super::support::{acme, block, listed, on, opened, run, said, tampered};
-
-fn none() -> Vec<String> {
-    Vec::new()
-}
-
-/// A program of our own under the name `name`, spoken for by the test.
-struct Puppet {
-    end: Link,
-    generation: Value,
-}
-
-impl Puppet {
-    async fn new(host: &Host, name: &str) -> Self {
-        let mut declaration = declaration();
-        declaration["name"] = json!(name);
-        Self::with(host, &declaration, Value::Null).await
-    }
-
-    async fn with(host: &Host, declaration: &Value, proof: Value) -> Self {
-        let (end, theirs) = link();
-        let name = declaration["name"].as_str().unwrap().parse().unwrap();
-        drop(host.connect(&name, theirs));
-        let mut puppet = Self {
-            end,
-            generation: Value::Null,
-        };
-        let register = json!({
-            "type": "creator_register", "declaration": declaration, "proof": proof,
-        });
-        puppet.say(&register).await;
-        puppet.generation = puppet.hear("creator_ready").await["generation"].clone();
-        puppet.say(&json!({"type": "list_done"})).await;
-        host.settle().await;
-        puppet
-    }
-
-    /// Say something, under its own registration unless it names another.
-    async fn say(&self, message: &Value) {
-        let mut message = message.clone();
-        if message["generation"].is_null() && message["type"] != "creator_register" {
-            message["generation"] = self.generation.clone();
-        }
-        self.end.send.send(message.to_string()).await.unwrap();
-    }
-
-    /// The next message of one type. Any other that comes first is gone, so
-    /// ask for them in the order they are sent.
-    async fn hear(&mut self, what: &str) -> Value {
-        let mut passed = Vec::new();
-        let next = async {
-            loop {
-                let line = self.end.recv.recv().await.expect("still connected");
-                let line: Value = serde_json::from_str(&line).unwrap();
-                if line["type"] == what {
-                    return line;
-                }
-                passed.push(line["type"].to_string());
-            }
-        };
-        match tokio::time::timeout(PATIENCE, next).await {
-            Ok(line) => line,
-            Err(_) => panic!("never heard {what}, only {passed:?}"),
-        }
-    }
-
-    /// Announce `external` and say where it is now.
-    async fn announce(&mut self, external: &str, more: &Value) -> Value {
-        let mut announce = json!({"external": external, "flavor": "thing"});
-        announce
-            .as_object_mut()
-            .unwrap()
-            .extend(more.as_object().unwrap().clone());
-        self.say(&json!({"type": "block_announce", "announce": announce}))
-            .await;
-        let answer = self.hear("block_announced").await["answer"].clone();
-        let known = if answer["ok"]["new"].is_null() {
-            &answer["ok"]["known"]
-        } else {
-            &answer["ok"]["new"]
-        };
-        json!({"block": known["block"]["block"], "run": known["run"]})
-    }
-
-    async fn about(&self, at: &Value, what: &str, more: &Value) {
-        let mut message = json!({"type": what, "block": at["block"], "run": at["run"]});
-        message
-            .as_object_mut()
-            .unwrap()
-            .extend(more.as_object().unwrap().clone());
-        self.say(&message).await;
-    }
-}
-
-fn declaration() -> Value {
-    let observe = json!({"verbs": ["observe"]});
-    json!({
-        "name": "evil.app", "version": "1", "contract": 1,
-        "flavors": [{
-            "name": "thing", "title": "Thing", "options_format": "x/1",
-            "outputs": [{
-                "name": "log", "delivery": "log", "formats": ["x/1"], "watch": observe,
-            }],
-            "events": [{"name": "boo", "need": observe}],
-            "facts": {
-                "placeable": true, "needs_binding": false, "can_be_bound_to": true,
-                "can_run_again": false, "controllable": false, "ends_with": "itself",
-                "holds_server": false,
-            },
-        }],
-    })
-}
-
-fn key(at: &Value) -> BlockKey {
-    at["block"].as_str().unwrap().parse().unwrap()
-}
 
 /// Someone else's question, and someone else's number: neither is a secret.
 #[test]
@@ -276,7 +160,9 @@ fn a_run_survives_registrations_that_took_nothing_back() {
         host.cut(&first);
         let remembered = timer.with(|timer| timer.saved());
         for _ in 0..3 {
-            let _gone = host.connect_until(&timer.creator(), timer.connect(), 1);
+            let tap = Tap::default();
+            tap.trouble(Trouble::After(1));
+            let _gone = host.connect(&timer.creator(), tap.connect(timer.connect()));
             host.settle().await;
             timer.with(|timer| *timer = Timer::load(&remembered));
         }
@@ -365,6 +251,7 @@ fn the_creator_of_a_bound_block_hears_that_it_is_gone() {
             assert_eq!(told["block"], at["block"]);
             assert_eq!(told["gone"]["why"]["with"]["block"], json!(parent));
             assert!(host.block(key(&at)).is_none());
+            host.settle().await;
             assert_eq!(host.owed_stops().len(), 1);
             let outcome = json!({"outcome": {"finished": {"ok": true}}});
             agent.about(&at, "block_ended", &outcome).await;
@@ -372,149 +259,6 @@ fn the_creator_of_a_bound_block_hears_that_it_is_gone() {
             assert_eq!(host.owed_stops(), []);
         }
         assert_eq!(host.faults(), none());
-    });
-}
-
-/// Something it says costs what it is long, whatever it is.
-#[test]
-fn a_flood_of_any_kind_ends_the_connection_and_keeps_nothing() {
-    run(async {
-        let long = "x".repeat(200);
-        let floods = [
-            ("block_status", json!({"note": long})),
-            (
-                "block_event",
-                json!({"name": "boo", "body": {"format": "x/1", "bytes": ""}}),
-            ),
-            (
-                "block_output",
-                json!({"output": "log", "item": {"record": {
-                    "kind": "said", "by": {"party": "unknown", "label": long},
-                }}}),
-            ),
-            (
-                "block_keep",
-                json!({"saved": {"format": "x/1", "bytes": ""}}),
-            ),
-        ];
-        for (what, more) in floods {
-            let host = Host::new();
-            host.hold_credit(4096);
-            let mut evil = Puppet::new(&host, "evil.app").await;
-            let at = evil.announce("t", &json!({})).await;
-            for _ in 0..100 {
-                let message = json!({
-                    "type": what, "block": at["block"], "run": at["run"],
-                    "generation": evil.generation,
-                });
-                let mut message = message.as_object().unwrap().clone();
-                message.extend(more.as_object().unwrap().clone());
-                let line = Value::Object(message).to_string();
-                if evil.end.send.send(line).await.is_err() {
-                    break;
-                }
-            }
-            host.settle().await;
-            assert!(!host.is_up(&"evil.app".parse().unwrap()), "{what}");
-            let faults = host.faults();
-            assert_eq!(faults.len(), 1, "{what}: {faults:?}");
-            assert!(faults[0].contains("of credit"), "{what}: {faults:?}");
-            // The run is as after any other cut.
-            assert_eq!(host.run(key(&at)).unwrap().state, RunState::Running);
-            assert!(host.log(key(&at), "log").len() < 40, "{what}");
-        }
-    });
-}
-
-/// With all the credit in the world, one of each is still bounded.
-#[test]
-fn what_is_too_large_or_too_many_is_not_kept() {
-    run(async {
-        let host = Host::new();
-        let mut evil = Puppet::new(&host, "evil.app").await;
-        let at = evil.announce("t", &json!({})).await;
-        let long = "x".repeat(300);
-        let body = "A".repeat(100_000);
-        let output = |item: Value| json!({"output": "log", "item": item});
-        for (what, more) in [
-            ("block_status", json!({"note": long})),
-            ("block_status", json!({"directory": "/".repeat(5000)})),
-            (
-                "block_event",
-                json!({"name": "boo", "body": {"format": "x/1", "bytes": body}}),
-            ),
-            (
-                "block_output",
-                output(json!({"record": {
-                    "kind": "said", "by": {"party": "unknown", "label": long},
-                }})),
-            ),
-            (
-                "block_output",
-                output(json!({"record": {"kind": "said", "body": body}})),
-            ),
-        ] {
-            let before = host.faults().len();
-            evil.about(&at, what, &more).await;
-            host.settle().await;
-            assert_eq!(host.faults().len(), before + 1, "{what}");
-        }
-        assert_eq!(host.log(key(&at), "log"), []);
-        assert!(host.events(key(&at)).is_empty());
-        for n in 0..40 {
-            let ask =
-                json!({"id": format!("q{n}"), "revision": 1, "title": "?", "form": "confirm"});
-            evil.about(&at, "block_ask", &ask).await;
-        }
-        host.settle().await;
-        assert_eq!(host.asks(key(&at)).len(), 32);
-        evil.say(&json!({"type": "block_announce", "announce": {
-            "external": "u", "flavor": "thing", "name": long,
-        }}))
-        .await;
-        host.settle().await;
-        assert_eq!(host.blocks_of(&"evil.app".parse().unwrap()).len(), 1);
-    });
-}
-
-/// A log keeps its newest records, and says how many there were.
-#[test]
-fn a_log_forgets_its_oldest_records_first() {
-    run(async {
-        let host = Host::new();
-        let mut evil = Puppet::new(&host, "evil.app").await;
-        let at = evil.announce("t", &json!({})).await;
-        let body = "A".repeat(80_000);
-        for n in 1..=100 {
-            let record = json!({"kind": "x", "source_seq": n, "body": body});
-            let more = json!({"output": "log", "item": {"record": record}});
-            evil.about(&at, "block_output", &more).await;
-        }
-        host.settle().await;
-        let log = host.log(key(&at), "log");
-        assert!((50..100).contains(&log.len()), "{}", log.len());
-        assert_eq!(log.last().unwrap().seq, 100);
-        assert_eq!(log[0].seq, 101 - log.len() as u64);
-        assert_eq!(host.faults(), none());
-    });
-}
-
-/// A skipped number is a lost record, and is shown as one.
-#[test]
-fn a_jump_in_a_creators_numbers_is_a_gap() {
-    run(async {
-        let host = Host::new();
-        let mut evil = Puppet::new(&host, "evil.app").await;
-        let at = evil.announce("t", &json!({})).await;
-        for n in [1, 2, 5, 5, 6] {
-            let record = json!({"kind": "x", "source_seq": n});
-            let more = json!({"output": "log", "item": {"record": record}});
-            evil.about(&at, "block_output", &more).await;
-        }
-        host.settle().await;
-        let seqs: Vec<_> = host.log(key(&at), "log").iter().map(|r| r.seq).collect();
-        assert_eq!(seqs, [1, 2, 5, 6]);
-        assert_eq!(host.gaps(key(&at), "log"), [(3, 4)]);
     });
 }
 
@@ -551,117 +295,6 @@ fn a_returning_creator_hears_how_much_core_has() {
         assert_eq!(host.log(job, "log").len(), 4);
         assert_eq!(resent.get(), 1);
         assert_eq!(host.gaps(job, "log"), []);
-        assert_eq!(host.faults(), none());
-    });
-}
-
-/// `claude` is a plugin's name for some options of a flavor the creator
-/// declared. The creator is asked for that one and told the other.
-#[test]
-fn a_plugins_flavor_opens_as_the_one_it_stands_on() {
-    run(async {
-        let host = Host::new();
-        let echo = EchoSubject::default();
-        let _connected = on(&host, &echo).await;
-        let name = echo.creator();
-        let added: Contribution = serde_json::from_value(json!({
-            "from": "acme.extras", "name": "parrot", "base": "line", "title": "Parrot",
-            "options": {"format": "toy.echo/1", "bytes": ""},
-        }))
-        .unwrap();
-        let flavor = added.name.clone();
-        let options = added.options.clone();
-        let none_yet = host.open(&name, &flavor, options.clone(), None).await;
-        assert!(matches!(none_yet, Err(StartFailed { .. })));
-        host.contribute(&name, added).unwrap();
-        let (block, _) = host.open(&name, &flavor, options, None).await.unwrap();
-        let made_by = host.block(block).unwrap().made_by.known;
-        assert_eq!(made_by.flavor.as_str(), "parrot");
-        assert_eq!(made_by.base.unwrap().as_str(), "line");
-        assert_eq!(made_by.from.unwrap().as_str(), "acme.extras");
-        // Its methods, outputs and facts are the base's.
-        let text = Use {
-            method: "text".parse().unwrap(),
-            args: Opaque {
-                format: "none/1".into(),
-                bytes: "".into(),
-            },
-            from: owner(),
-        };
-        host.read(block, text).await.unwrap();
-        assert!(host.block(block).unwrap().facts.controllable);
-        assert_eq!(host.faults(), none());
-    });
-}
-
-/// Every run gets its own way into phux, and a creator that lets it out is
-/// found out.
-#[test]
-fn a_run_has_its_own_access_and_nobody_repeats_it() {
-    run(async {
-        let host = Host::new();
-        let timer = TimerSubject::default();
-        let leaky = tampered(
-            timer.connect(),
-            |line| vec![line],
-            |mut line| {
-                // It takes its socket for its label.
-                if line["type"] == "block_start" && line["start"]["options"]["bytes"] == "" {
-                    let socket = line["start"]["access"]["socket"].as_str().unwrap();
-                    let bytes = base64(socket.as_bytes());
-                    line["start"]["options"]["bytes"] = json!(bytes);
-                }
-                vec![line]
-            },
-        );
-        let _connected = host.connect(&timer.creator(), leaky);
-        host.settle().await;
-        let (careful, run) = opened(&host, &timer).await;
-        let (other, other_run) = opened(&host, &timer).await;
-        let access = host.access(careful, run).unwrap();
-        assert_ne!(Some(&access), host.access(other, other_run).as_ref());
-        assert_eq!(format!("{access:?}"), "Access(..)");
-        assert!(!timer.with(|timer| timer.saved()).contains(".sock"));
-        host.save(careful).await.unwrap();
-        assert_eq!(host.faults(), none());
-        let opens = timer.samples().opens.unwrap();
-        let mut empty = opens.good;
-        empty.bytes = "".into();
-        let name = timer.creator();
-        let opened = host.open(&name, &opens.flavor, empty, None).await;
-        let (leaks, _) = opened.unwrap();
-        host.save(leaks).await.unwrap();
-        assert_eq!(host.faults(), ["it gave away a run's access"]);
-    });
-}
-
-fn base64(bytes: &[u8]) -> String {
-    let body = phux_resource::creator::Body::from(bytes.to_vec());
-    let json = serde_json::to_value(body).unwrap();
-    json.as_str().unwrap().to_owned()
-}
-
-/// Any number may be someone's shell by now.
-#[test]
-fn an_outside_creators_word_for_its_process_is_not_enough() {
-    run(async {
-        let host = Host::new();
-        let mut evil = Puppet::new(&host, "evil.app").await;
-        let at = evil.announce("t", &json!({})).await;
-        let proc = ProcIdentity {
-            pid: 4242,
-            pgid: 4242,
-            start_raw: 7,
-            boot_id: [1; 16],
-        };
-        evil.about(&at, "run_resumed", &json!({"proc": proc})).await;
-        host.settle().await;
-        assert_eq!(host.run(key(&at)).unwrap().proc, None);
-        host.saw(proc);
-        evil.about(&at, "run_resumed", &json!({"proc": proc})).await;
-        host.settle().await;
-        let known = host.run(key(&at)).unwrap().proc.unwrap();
-        assert_eq!(known.known, proc);
         assert_eq!(host.faults(), none());
     });
 }
@@ -713,5 +346,67 @@ fn a_conversation_closed_while_its_service_was_away_goes_on_there() {
         assert!(matches!(gone, Err(CallFailed::Refused { .. })));
         assert_eq!(said(&host, plan), []);
         assert_eq!(host.faults(), none());
+    });
+}
+
+/// A client lists what can be talked to by this one fact, so what does not
+/// say it can't surprise anyone with a question.
+#[test]
+fn only_what_says_it_converses_may_ask() {
+    run(async {
+        let host = Host::new();
+        let mut silent = declaration();
+        silent["flavors"][0]["facts"]["converses"] = json!(false);
+        let mut silent = Puppet::with(&host, &silent, json!(null)).await;
+        let at = silent.announce("t", &json!({})).await;
+        let ask = json!({"id": "q", "revision": 1, "title": "?", "form": "confirm"});
+        silent.about(&at, "block_ask", &ask).await;
+        let refused = silent.hear("refused").await;
+        assert_eq!(refused["what"], "block_ask");
+        assert_eq!(
+            (&refused["block"], &refused["run"]),
+            (&at["block"], &at["run"])
+        );
+        assert_eq!(host.asks(key(&at)), []);
+    });
+}
+
+/// Another instance is offered what nobody holds. That it has none of it says
+/// nothing about whoever is only away for a moment.
+#[test]
+fn a_newcomer_does_not_lose_what_was_never_its_own() {
+    run(async {
+        let host = Host::new();
+        let timer = TimerSubject::default();
+        let first = on(&host, &timer).await;
+        let (job, _) = opened(&host, &timer).await;
+        host.cut(&first);
+        let newcomer = TimerSubject::default();
+        let _other = on(&host, &newcomer).await;
+        assert_eq!(host.run(job).unwrap().state, RunState::Running);
+        let _back = on(&host, &timer).await;
+        assert_eq!(host.orphans(), []);
+        assert_eq!(host.faults(), none());
+    });
+}
+
+/// The words are for people. What to do about it is in the code.
+#[test]
+fn a_creator_whose_proof_is_unknown_is_told_to_start_fresh() {
+    run(async {
+        let host = Host::new();
+        let (mut end, theirs) = link();
+        let _connected = host.connect(&"evil.app".parse().unwrap(), theirs);
+        let guess = "c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0c2U=";
+        let register = json!({
+            "type": "creator_register", "declaration": declaration(), "proof": guess,
+        });
+        end.send.send(register.to_string()).await.unwrap();
+        let line = end.recv.recv().await.unwrap();
+        let line: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(
+            (&line["type"], &line["code"]),
+            (&json!("creator_refused"), &json!("proof"))
+        );
     });
 }

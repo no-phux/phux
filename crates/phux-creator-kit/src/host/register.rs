@@ -1,9 +1,10 @@
 //! Registering, and taking runs back.
 
 use phux_core::ProcIdentity;
-use phux_core::block::{CreatorGeneration, CreatorName, Home, RunId, RunState};
+use phux_core::block::{CreatorGeneration, CreatorName, EndsWith, Home, RunId, RunState};
 use phux_resource::creator::{
-    Declaration, OnRecord, Ready, Refused, RunAnswer, RunAt, Secret, ToCreator,
+    Declaration, OnRecord, Ready, Refused, RefusedCode, RunAnswer, RunAt, Secret, Start,
+    StartHints, ToCreator,
 };
 use serde_json::Value;
 
@@ -31,15 +32,16 @@ impl State {
             Ok(read) if read.declaration.name == name => read,
             Ok(read) => {
                 let why = format!("installed as {name}, not {}", read.declaration.name);
-                return self.refuse(id, vec![why]);
+                return self.refuse(id, RefusedCode::Name, vec![why]);
             }
             Err(faults) => {
                 let why = faults.iter().map(ToString::to_string).collect();
-                return self.refuse(id, why);
+                return self.refuse(id, RefusedCode::Declaration, why);
             }
         };
         let Ok(line) = self.line_of(&name, proof) else {
-            return self.refuse(id, vec!["that proof was never given to it".to_owned()]);
+            let why = "that proof was never given to it".to_owned();
+            return self.refuse(id, RefusedCode::Proof, vec![why]);
         };
         self.notes
             .extend(read.notes.iter().map(ToString::to_string));
@@ -49,7 +51,13 @@ impl State {
         let generation = *generation;
         self.lines_of.insert((name.clone(), generation), line);
         let runs = self.on_record(&name, proof.map(|_| line));
-        let expected = runs.iter().map(|run| (run.block.block, run.run)).collect();
+        // Only a run of its own line is its to lose. The others it was merely
+        // offered: whoever has one may be back in a moment.
+        let expected = if proof.is_some() {
+            runs.iter().map(|run| (run.block.block, run.run)).collect()
+        } else {
+            Vec::new()
+        };
         let proof_given = self.lines[line].proof.clone();
         let ready = Ready {
             generation,
@@ -63,7 +71,6 @@ impl State {
             conn.declaration = Some(read.declaration);
             conn.generation = Some(generation);
             conn.line = Some(line);
-            conn.proven = proof.is_some();
             conn.expected = expected;
         }
         self.refresh_facts(&name);
@@ -71,9 +78,9 @@ impl State {
         self.deliver_stops(id);
     }
 
-    pub(super) fn refuse(&mut self, id: u32, why: Vec<String>) {
+    pub(super) fn refuse(&mut self, id: u32, code: RefusedCode, why: Vec<String>) {
         self.faults.push(format!("refused: {}", why.join("; ")));
-        self.say(id, &ToCreator::CreatorRefused { why });
+        self.say(id, &ToCreator::CreatorRefused { code, why });
         self.gone(id);
     }
 
@@ -159,22 +166,17 @@ impl State {
 
     /// Whatever it comes to, the creator is told: one that heard nothing
     /// would go on with something nobody can see.
-    pub(super) fn resume(&mut self, id: u32, at: RunAt, proc: Option<ProcIdentity>) {
-        let current = self.conns.get(&id).and_then(|conn| conn.generation);
-        if current != Some(at.generation) {
-            self.faults
-                .push(format!("resumed under registration {}", at.generation));
-            return;
-        }
-        let answer = match self.resumed(id, at, proc) {
-            Ok(answer) => answer,
-            Err(refused) => {
-                self.faults.push(format!("resuming a run: {refused}"));
-                RunAnswer::Over
-            }
-        };
+    pub(super) fn resume(
+        &mut self,
+        id: u32,
+        at: RunAt,
+        proc: Option<ProcIdentity>,
+    ) -> Result<(), Refused> {
+        let resumed = self.resumed(id, at, proc);
+        let answer = resumed.clone().unwrap_or(RunAnswer::Over);
         self.say(id, &ToCreator::RunAnswered { at, answer });
         self.deliver_stops(id);
+        resumed.map(|_| ())
     }
 
     fn resumed(
@@ -267,21 +269,14 @@ impl State {
         Ok(())
     }
 
-    /// Runs the creator was told about and did not take back are lost: they
-    /// did not succeed, and they did not fail. One that was only starting may
-    /// never have been asked for, so a proven successor is asked again. One
-    /// that starts anew may have lost its notes, and could start it twice.
+    /// Runs of its own line that it did not take back are lost: they did not
+    /// succeed, and they did not fail. One that was only starting may never
+    /// have been asked for, so it is asked for again.
     pub(super) fn list_done(&mut self, id: u32, generation: CreatorGeneration) {
         let Some(conn) = self.conns.get_mut(&id) else {
             return;
         };
-        if conn.generation != Some(generation) {
-            self.faults
-                .push("a list from an old registration".to_owned());
-            return;
-        }
         conn.listed = true;
-        let proven = conn.proven;
         for (key, run) in std::mem::take(&mut conn.expected) {
             let now = self.records.run(key);
             let left = now
@@ -290,7 +285,10 @@ impl State {
             let Some(state) = left.filter(|_| self.owner(key).is_none()) else {
                 continue;
             };
-            if state == RunState::Starting && proven {
+            let block = self.records.model().block(key);
+            let ends_with = block.map(|block| block.facts.ends_with);
+            // What the server runs itself keeps no notes of what it started.
+            if state == RunState::Starting && ends_with != Some(EndsWith::Server) {
                 self.start_over(id, key, run, generation);
                 continue;
             }
@@ -316,7 +314,14 @@ impl State {
         if let Err(refused) = owned {
             self.faults.push(format!("starting again: {refused}"));
         }
-        let start = Box::new(start);
+        // Neither is stored, and the way in was for the first try.
+        let start = Box::new(Start {
+            size: None,
+            hints: StartHints::default(),
+            access: Some(self.access_for(key)),
+            ..start
+        });
+        self.starts.insert((key, run), (*start).clone());
         self.say(id, &ToCreator::BlockStart { generation, start });
     }
 }

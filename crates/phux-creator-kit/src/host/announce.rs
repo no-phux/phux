@@ -212,20 +212,21 @@ impl State {
 
     /// By the creator's own id, whoever held it last and whatever became of
     /// it: what turned private while phux was away leaves no name behind.
-    pub(super) fn withdraw_external(&mut self, id: u32, external: &ExternalId, why: &Withdrawn) {
+    pub(super) fn withdraw_external(
+        &mut self,
+        id: u32,
+        external: &ExternalId,
+        why: &Withdrawn,
+    ) -> Result<(), Refused> {
         let Some(name) = self.conns.get(&id).map(|conn| conn.name.clone()) else {
-            return;
+            return Ok(());
         };
         let row = self.records.model().external(&name, external);
         let Some(block) = row.map(|row| row.block) else {
-            return;
+            return Ok(());
         };
         if self.owner(block).is_some_and(|(owner, _)| owner != id) {
-            let refused = ToCreator::Refused {
-                what: "block_withdraw_external".to_owned(),
-                why: "another registration holds it".to_owned(),
-            };
-            return self.say(id, &refused);
+            return Err(Refused::new("another registration holds it"));
         }
         let stops = self.records.model().stops();
         let owed: Vec<_> = stops
@@ -238,6 +239,7 @@ impl State {
         if self.records.model().block(block).is_some() {
             self.withdraw(block, why);
         }
+        Ok(())
     }
 
     /// Take a block out, with everything bound to it. Every run among them
@@ -295,17 +297,15 @@ impl State {
         else {
             return;
         };
-        let live = |line: usize| self.conns.values().any(|conn| conn.line == Some(line));
+        let is_up = |line: usize| self.conns.values().any(|conn| conn.line == Some(line));
         let mut due = Vec::new();
         for stop in self.records.model().stops() {
             let of = self.lines_of.get(&(name.clone(), stop.run.generation));
-            let theirs = of == Some(&line) || of.is_none_or(|of| !live(*of));
+            let theirs = of == Some(&line) || of.is_none_or(|of| !is_up(*of));
             let told = self.told.contains_key(&(stop.block, stop.run.id));
             if stop.creator == name && !told && theirs {
-                let why = match stop.bound_to {
-                    Some(block) => GoneWhy::With { block },
-                    None => GoneWhy::Closed,
-                };
+                let bound = stop.bound_to;
+                let why = bound.map_or(GoneWhy::Closed, |block| GoneWhy::With { block });
                 let how = if stop.force {
                     Stop::Now
                 } else {
@@ -326,13 +326,12 @@ impl State {
     }
 
     /// The creator said what became of a run whose block is gone.
-    pub(super) fn settle_stop(&mut self, id: u32, at: RunAt, what: &str) -> bool {
+    pub(super) fn settle_stop(&mut self, id: u32, at: RunAt) -> bool {
         let key = (at.block, at.run);
         let theirs = self.told.get(&key) == Some(&id);
         if theirs {
             self.told.remove(&key);
             self.records.drop_stop(at.block, at.run);
-            self.settled.push((at.block, what.to_owned()));
         }
         theirs
     }
@@ -342,6 +341,6 @@ fn acts_for(role: Role, name: &CreatorName) -> Result<ActsFor, Refused> {
     Ok(match role {
         Role::Unknown => ActsFor::Unknown,
         Role::Shared => ActsFor::Shared,
-        Role::One(claim) => ActsFor::One(vouched(claim, name)?.into()),
+        Role::One(claim) => ActsFor::One(Box::new(vouched(claim, name)?.into())),
     })
 }
