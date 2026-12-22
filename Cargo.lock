@@ -4308,7 +4308,11 @@ name = "phux-wire-fixtures"
 version = "0.187.0"
 dependencies = [
  "bytes",
+ "phux-core",
  "phux-protocol",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

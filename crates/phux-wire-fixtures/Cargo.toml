@@ -14,6 +14,22 @@ workspace = true
 
 # Pure Rust and wasm-safe: phux-web takes it as a path dev-dependency, so
 # nothing here may pull tokio or a native build.
+[features]
+# Protocol 2 samples (`v2`). Off by default, as in `phux-protocol`.
+line2 = ["phux-protocol/line2", "dep:serde", "dep:serde_json"]
+
+[[test]]
+name = "v2"
+path = "tests/v2/main.rs"
+required-features = ["line2"]
+
 [dependencies]
 phux-protocol.workspace = true
 bytes.workspace = true
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+
+# The two models that must stay the same shape, side by side.
+[dev-dependencies]
+phux-core.workspace = true
+schemars = "1.2.3"

@@ -45,7 +45,7 @@ fn write_endpoint(endpoint: SocketAddr, enc: &mut Encoder<'_>) {
 
 /// Read a HELLO field-9 value; an unreadable one is ignored (`None`), never a
 /// reason to refuse the HELLO.
-pub(in crate::wire) fn decode_ssh_origin(value: &[u8]) -> Option<SshOrigin> {
+pub(crate) fn decode_ssh_origin(value: &[u8]) -> Option<SshOrigin> {
     let mut dec = Decoder::new(value);
     let client = read_endpoint(&mut dec)?;
     let server = match dec.read_u8().ok()? {
