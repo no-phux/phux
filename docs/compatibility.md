@@ -292,6 +292,10 @@ known ancestor gives `update_available: false` on check and
 `version` (the version serving after it). Either is null when the server did
 not answer `whoami` in time.
 
+An upgrade keeps each pane's tags, links and notes. 0.187.0 and older never
+handed them over, so the upgrade away from one of those loses them, once: set
+them again afterwards.
+
 ## Session archive JSON
 
 `phux archive export` writes `schema_version: 3` to stdout or atomically
