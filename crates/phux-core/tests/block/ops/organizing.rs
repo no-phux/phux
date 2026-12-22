@@ -1,0 +1,408 @@
+//! Sessions, tabs and places.
+
+use phux_core::block::{
+    CloseTarget, Event, LayoutNode, Model, NewBlock, NewTab, Op, Place, PlaceAt, Reach, Record,
+    Refusal, Rule, Share, Side, Why,
+};
+use phux_core::{Attrs, SessionLifetime, Verb};
+
+use super::host::{Host, LOCAL, beside, close, detached, new_block, new_tab, open, stack_of};
+use crate::support::{INTAKE, block_key, block_mut, leaf, row, rows, tab_key};
+
+#[test]
+fn concurrent_edits_to_two_tabs_both_apply() {
+    let mut host = Host::new();
+    let session = host.work();
+    let a = host.block(new_tab(session));
+    let b = host.block(beside(a, Side::Right));
+    let c = host.block(new_tab(session));
+    let d = host.block(beside(c, Side::Below));
+    let (one, two) = (host.tab(a), host.tab(c));
+    let seen = host.model.session(session).unwrap().clone();
+    // Both clients decided on the same view. Neither names a revision.
+    let share = Share::new(3000).unwrap();
+    host.ok(Op::SetDivider {
+        between: (a, b),
+        share,
+    });
+    let first = host.model.tab(one).unwrap().clone();
+    host.ok(Op::Swap { a: c, b: d });
+    assert_eq!(
+        *host.model.tab(one).unwrap(),
+        first,
+        "the other tab is untouched"
+    );
+    assert!(host.model.tab(two).unwrap().blocks().eq([d, c]));
+    let now = host.model.session(session).unwrap();
+    assert_eq!(
+        now.revision, seen.revision,
+        "a tab edit is not a session edit"
+    );
+    assert_eq!(now.view, seen.view + 2);
+}
+
+#[test]
+fn a_request_that_changes_nothing_writes_nothing() {
+    let mut host = Host::new();
+    let session = host.work();
+    let a = host.block(new_tab(session));
+    let tab = host.tab(a);
+    for op in [
+        Op::TabRename { tab, name: None },
+        Op::SetFront { block: a },
+        Op::Swap { a, b: a },
+        Op::Place {
+            block: a,
+            at: PlaceAt::Edge {
+                tab,
+                side: Side::Left,
+                share: None,
+            },
+        },
+        Op::SessionRename {
+            session,
+            name: "work".to_owned(),
+        },
+    ] {
+        let before = host.model.clone().into_rows();
+        let applied = host.ok(op);
+        assert!(
+            applied.transition.deltas.is_empty(),
+            "{:?}",
+            applied.transition
+        );
+        assert!(applied.transition.events.is_empty());
+        let after = host.model.clone().into_rows();
+        assert_eq!(
+            (after.sessions, after.tabs, after.blocks),
+            (before.sessions, before.tabs, before.blocks)
+        );
+    }
+}
+
+#[test]
+fn a_block_moves_between_sessions_in_one_commit() {
+    let mut host = Host::new();
+    let session = host.work();
+    let other = host.session("other", SessionLifetime::Persistent, Vec::new());
+    let a = host.block(new_tab(session));
+    let target = host.block(new_tab(other));
+    let bound = NewBlock {
+        bound_to: Some(a),
+        ..new_block(LOCAL)
+    };
+    let bound = host.open(bound, detached(session));
+    let drawn = PlaceAt::Detached {
+        session,
+        why: Why::ShownWith { block: a },
+    };
+    let drawn = host.open(new_block(LOCAL), drawn);
+    let source = host.tab(a);
+    let applied = host.ok(Op::Place {
+        block: a,
+        at: beside(target, Side::Left),
+    });
+    assert_eq!(host.tab(a), host.tab(target));
+    assert!(host.model.tab(source).is_none());
+    for key in [a, bound, drawn] {
+        assert_eq!(host.model.block(key).unwrap().session, other);
+    }
+    let moves = applied
+        .transition
+        .events
+        .iter()
+        .filter(|e| matches!(e, Event::Moved(_)));
+    assert_eq!(moves.count(), 3);
+
+    // A bound block with a spot of its own is not left behind.
+    host.ok(Op::Place {
+        block: bound,
+        at: beside(a, Side::Below),
+    });
+    let back = Op::Place {
+        block: a,
+        at: new_tab(session),
+    };
+    assert_eq!(host.refused(back), Refusal::Bound(bound));
+    let alone = Op::Place {
+        block: bound,
+        at: new_tab(session),
+    };
+    assert_eq!(host.refused(alone), Refusal::Bound(bound));
+    // The tab takes both, and the detached one follows.
+    let tab = host.tab(a);
+    host.ok(Op::TabMove {
+        tab,
+        to: session,
+        index: 0,
+    });
+    for key in [a, bound, drawn, target] {
+        assert_eq!(host.model.block(key).unwrap().session, session);
+    }
+    // Not when the other half is in a different tab.
+    host.ok(Op::Place {
+        block: bound,
+        at: new_tab(session),
+    });
+    let split = Op::TabMove {
+        tab,
+        to: other,
+        index: 0,
+    };
+    assert_eq!(host.refused(split), Refusal::Bound(bound));
+    host.ok(Op::Place {
+        block: bound,
+        at: detached(session),
+    });
+    host.ok(Op::Place {
+        block: a,
+        at: detached(session),
+    });
+    host.ok(Op::Place {
+        block: bound,
+        at: new_tab(session),
+    });
+    let of_child = host.tab(bound);
+    host.ok(Op::TabMove {
+        tab: of_child,
+        to: other,
+        index: 9,
+    });
+    assert_eq!(
+        host.model.block(a).unwrap().session,
+        other,
+        "a detached parent follows too"
+    );
+}
+
+#[test]
+fn an_ephemeral_session_ends_when_its_last_block_leaves() {
+    let mut host = Host::new();
+    let session = host.work();
+    let tabs = vec![NewTab {
+        name: None,
+        locked: false,
+        layout: stack_of(vec![new_block(LOCAL)], 0),
+    }];
+    let short = host.session("short", SessionLifetime::Ephemeral, tabs);
+    let block = host.model.blocks_of(short).next().unwrap().key;
+    host.ok(Op::Place {
+        block,
+        at: new_tab(session),
+    });
+    assert!(host.model.session(short).is_none());
+    let empty = Op::SessionCreate {
+        name: "empty".to_owned(),
+        lifetime: SessionLifetime::Ephemeral,
+        attrs: Attrs::default(),
+        tabs: Vec::new(),
+    };
+    assert!(matches!(host.refused(empty), Refusal::Breaks(b) if b.rule == Rule::EphemeralEmpty));
+}
+
+#[test]
+fn names_and_places_are_checked_before_anything_changes() {
+    let mut host = Host::new();
+    let session = host.work();
+    let a = host.block(new_tab(session));
+    let loose = host.block(detached(session));
+    let named = |name: &str| Op::SessionRename {
+        session,
+        name: name.to_owned(),
+    };
+    assert_eq!(host.refused(named("intake")), Refusal::NameTaken(INTAKE));
+    assert_eq!(
+        host.refused(named("right")),
+        Refusal::NameReserved("right".to_owned())
+    );
+    assert!(matches!(host.refused(named(" ")), Refusal::Breaks(_)));
+    let at = beside(loose, Side::Left);
+    assert_eq!(
+        host.refused(Op::Place { block: a, at }),
+        Refusal::NoPlace(loose)
+    );
+    let at = beside(a, Side::Left);
+    assert!(matches!(
+        host.refused(Op::Place { block: a, at }),
+        Refusal::Invalid(_)
+    ));
+    assert_eq!(
+        host.refused(Op::Swap { a, b: loose }),
+        Refusal::NoPlace(loose)
+    );
+    let shown = PlaceAt::Detached {
+        session,
+        why: Why::ShownWith { block: loose },
+    };
+    let at = shown;
+    assert!(
+        matches!(host.refused(Op::Place { block: loose, at }), Refusal::Breaks(b) if matches!(b.rule, Rule::ShownNowhere(_)))
+    );
+    let gone = Op::SetFront {
+        block: block_key(9),
+    };
+    assert_eq!(
+        host.refused(gone),
+        Refusal::NotFound(Record::Block(block_key(9)))
+    );
+    let ephemeral = SessionLifetime::Ephemeral;
+    assert_eq!(
+        host.refused(Op::SessionSetLifetime {
+            session: INTAKE,
+            lifetime: ephemeral
+        }),
+        Refusal::Intake
+    );
+}
+
+#[test]
+fn a_move_needs_permission_for_everything_it_takes() {
+    let mut host = Host::new();
+    let session = host.work();
+    let other = host.session("other", SessionLifetime::Persistent, Vec::new());
+    let a = host.block(new_tab(session));
+    let bound = NewBlock {
+        bound_to: Some(a),
+        ..new_block(LOCAL)
+    };
+    let bound = host.open(bound, detached(session));
+    for on in [
+        Record::Block(bound),
+        Record::Session(other),
+        Record::Tab(host.tab(a)),
+    ] {
+        host.forbidden = vec![(Verb::Organize, on.clone())];
+        let refused = host.refused(Op::Place {
+            block: a,
+            at: new_tab(other),
+        });
+        assert_eq!(
+            refused,
+            Refusal::Unauthorized {
+                verb: Verb::Organize,
+                on
+            }
+        );
+    }
+}
+
+/// A model where one record needs something this build lacks.
+fn newer(change: impl FnOnce(&mut phux_core::block::Rows)) -> Host {
+    let mut all = rows(vec![row(5000, leaf(1), leaf(2)), leaf(3)], &[4]);
+    all.sessions[1].needs.clear();
+    change(&mut all);
+    let mut host = Host::new();
+    host.model = Model::load(all).unwrap();
+    host
+}
+
+#[test]
+fn a_record_from_a_newer_build_is_closed_but_not_changed() {
+    let needs = || std::collections::BTreeSet::from(["later".to_owned()]);
+    let one = block_key(1);
+    let mut host = newer(|all| {
+        block_mut(all, 1).needs = needs();
+        all.tabs[1].needs = needs();
+        block_mut(all, 4).needs = needs();
+        block_mut(all, 4).detached = Some(
+            crate::support::detached(Why::ShownWith {
+                block: block_key(2),
+            })
+            .into(),
+        );
+    });
+    for op in [
+        Op::BlockRename {
+            block: one,
+            name: None,
+        },
+        Op::SetReach {
+            block: one,
+            reach: Reach::OwnerOnly,
+        },
+        Op::Place {
+            block: one,
+            at: detached(crate::support::session_key(1)),
+        },
+        Op::TabRename {
+            tab: tab_key(2),
+            name: None,
+        },
+        Op::Place {
+            block: block_key(2),
+            at: beside(block_key(3), Side::Left),
+        },
+        open(new_block(LOCAL), beside(block_key(3), Side::Left)),
+    ] {
+        assert!(matches!(host.refused(op), Refusal::TooNew { .. }));
+    }
+    // What another block forces on it still happens.
+    host.ok(close(CloseTarget::Block(block_key(2)), 0));
+    let place = host.model.place(block_key(4)).unwrap();
+    assert!(matches!(place, Place::Detached(d) if d.why == Why::NotPlaced.into()));
+    host.ok(close(CloseTarget::Block(one), 0));
+    host.ok(close(CloseTarget::Tab(tab_key(2)), 0));
+}
+
+#[test]
+fn an_edit_whose_row_could_not_be_read_again_is_refused() {
+    let nested = (0..252).fold(serde_json::json!(1), |inner, _| serde_json::json!([inner]));
+    let mut host = newer(|all| {
+        let LayoutNode::Leaf(_) = &all.tabs[1].layout else {
+            panic!()
+        };
+        let mut leaf = serde_json::to_value(&all.tabs[1].layout).unwrap();
+        leaf["leaf"]["later"] = nested;
+        all.tabs[1].layout = serde_json::from_value(leaf).unwrap();
+    });
+    // The stack holds an unknown field nested almost to the limit. Every
+    // divider above it pushes that field two levels down.
+    let before = host.model.clone();
+    let edge = PlaceAt::Edge {
+        tab: tab_key(2),
+        side: Side::Left,
+        share: None,
+    };
+    let refused = host.refused(open(new_block(LOCAL), edge));
+    let record = Record::Tab(tab_key(2));
+    assert!(
+        matches!(&refused, Refusal::Unwritable { record: r, .. } if *r == record),
+        "{refused}"
+    );
+    assert_eq!(host.model, before);
+    let rename = Op::TabRename {
+        tab: tab_key(2),
+        name: Some("still editable".to_owned()),
+    };
+    // Its receipt has no room for the tab as it was.
+    let original = host.ok(rename).operation;
+    assert_eq!(host.refused(Op::Undo { original }), Refusal::NothingToUndo);
+}
+
+#[test]
+fn a_tab_goes_where_it_is_told() {
+    let mut host = Host::new();
+    let session = host.work();
+    let tabs = [0, 1, 2].map(|_| {
+        let block = host.block(new_tab(session));
+        host.tab(block)
+    });
+    let [a, b, c] = tabs;
+    for (tab, index, order) in [(a, 1, [b, a, c]), (c, 0, [c, b, a]), (c, 99, [b, a, c])] {
+        host.ok(Op::TabMove {
+            tab,
+            to: session,
+            index,
+        });
+        assert_eq!(host.model.session(session).unwrap().tabs, order);
+    }
+    let first = PlaceAt::NewTab {
+        session,
+        index: Some(0),
+        name: Some("first".to_owned()),
+    };
+    let opened = host.ok(open(new_block(LOCAL), first));
+    let tab = opened.reply.tabs[0];
+    assert_eq!(host.model.session(session).unwrap().tabs[0], tab);
+    assert_eq!(host.model.tab(tab).unwrap().name.as_deref(), Some("first"));
+}

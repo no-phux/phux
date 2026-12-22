@@ -1,0 +1,223 @@
+//! Closing: planned whole, undoable for a while, then landed whole.
+
+use std::sync::Arc;
+
+use super::answer::{Closing, Effect, Gone, Refusal};
+use super::work::Work;
+use crate::activation::Stamp;
+use crate::actor::Verb;
+use crate::block::open::Extra;
+use crate::block::record::{Block, Home};
+use crate::block::request::Op;
+use crate::block::rule::Record;
+use crate::block::run::{CloseTarget, Owed, PendingClose};
+use crate::keys::{BlockKey, OperationId};
+
+impl Work<'_> {
+    pub(super) fn close_op(&mut self, op: &Op) -> Result<(), Refusal> {
+        match op {
+            Op::Close {
+                target,
+                undo_for_ms,
+                only_if_empty,
+                force,
+            } => self.close(*target, *undo_for_ms, *only_if_empty, *force),
+            Op::UndoClose { close } => self.undo_close(*close),
+            Op::CloseExpired { close } => {
+                let missing = Refusal::NotFound(Record::Close(*close));
+                let close = self.model.closes.remove(close).ok_or(missing)?;
+                if self.now < close.until {
+                    return Err(Refusal::TooEarly(close.until));
+                }
+                self.landed.push(close.close);
+                self.land(close.target, close.force)
+            }
+            Op::OwedSettled { host, block } => {
+                let (host, block) = (*host, *block);
+                let missing = Refusal::NotFound(Record::Owed { host, block });
+                let settled = self.model.owed.remove(&(host, block));
+                settled.map(drop).ok_or(missing)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn close(
+        &mut self,
+        target: CloseTarget,
+        undo_for_ms: u32,
+        only_if_empty: bool,
+        force: bool,
+    ) -> Result<(), Refusal> {
+        let blocks = self.closed_by(target)?;
+        self.may_close(target, &blocks)?;
+        if only_if_empty {
+            let mut ending = blocks.iter().filter_map(|key| self.model.block(*key));
+            let running = ending.find(|block| !only_unshown(block, target) && is_live(block));
+            if let Some(block) = running {
+                return Err(Refusal::StillRunning(block.key));
+            }
+        }
+        if undo_for_ms == 0 {
+            self.landed.push(self.operation);
+            return self.land(target, force);
+        }
+        let same = self.model.closes.values_mut();
+        if let Some(same) = same.into_iter().find(|close| close.target == target) {
+            // Closing already. Asking again does not make it take longer to
+            // undo; asking harder counts.
+            if force && !same.force {
+                Arc::make_mut(same).force = true;
+            }
+            self.reply.closing = Some(closing(same));
+            return Ok(());
+        }
+        let close = PendingClose {
+            close: self.operation,
+            by: self.caller.attribution().into(),
+            target,
+            asked: self.now,
+            until: Stamp(self.now.0.saturating_add(u64::from(undo_for_ms))),
+            force,
+            extra: Extra::new(),
+        };
+        self.reply.closing = Some(closing(&close));
+        self.model.closes.insert(close.close, Arc::new(close));
+        Ok(())
+    }
+
+    /// Every block a close takes with it: what it names, what is in what it
+    /// names, and what is bound to any of those. Never what one of them
+    /// started.
+    fn closed_by(&self, target: CloseTarget) -> Result<Vec<BlockKey>, Refusal> {
+        let named: Vec<_> = match target {
+            CloseTarget::Block(key) => vec![self.block(key)?.key],
+            CloseTarget::Tab(key) => self.tab(key)?.blocks().collect(),
+            CloseTarget::Session(key) if key == self.model.intake => {
+                return Err(Refusal::Intake);
+            }
+            CloseTarget::Session(key) => {
+                self.session(key)?;
+                self.model.blocks_of(key).map(|block| block.key).collect()
+            }
+        };
+        let mut all = Vec::new();
+        for key in named {
+            for key in self.model.with_bound(key) {
+                if !all.contains(&key) {
+                    all.push(key);
+                }
+            }
+        }
+        Ok(all)
+    }
+
+    /// Refuse unless the caller may end all of it.
+    fn may_close(&self, target: CloseTarget, blocks: &[BlockKey]) -> Result<(), Refusal> {
+        match target {
+            CloseTarget::Block(_) => {}
+            CloseTarget::Tab(key) => self.may(Verb::Terminate, Record::Tab(key))?,
+            CloseTarget::Session(key) => self.may(Verb::Terminate, Record::Session(key))?,
+        }
+        for key in blocks {
+            let verb = if only_unshown(self.block(*key)?, target) {
+                Verb::Organize
+            } else {
+                Verb::Terminate
+            };
+            self.may(verb, Record::Block(*key))?;
+        }
+        Ok(())
+    }
+
+    /// Take away everything `target` covers now.
+    ///
+    /// Nothing can have joined it since it was asked: that is refused while
+    /// a close is pending.
+    fn land(&mut self, target: CloseTarget, force: bool) -> Result<(), Refusal> {
+        let closes: Vec<_> = self.model.closes.values().map(Arc::clone).collect();
+        for close in closes.iter().filter(|close| close.target == target) {
+            self.model.closes.remove(&close.close);
+            self.landed.push(close.close);
+        }
+        for key in self.closed_by(target)? {
+            let block = self.block(key)?.clone();
+            if only_unshown(&block, target) {
+                self.drop_block(key, Gone::Unshown)?;
+                continue;
+            }
+            self.end(&block, force);
+            // What is only bound to something closed may come back: closing
+            // one place it ran must not stop it resuming in another.
+            let named = target == CloseTarget::Block(key) || block.bound_to.is_none();
+            let now = self.now;
+            if let Some(external) = self.external_mut(&block).filter(|_| named) {
+                external.closed = Some(now);
+            }
+            self.drop_block(key, Gone::Closed)?;
+        }
+        if let CloseTarget::Session(key) = target {
+            self.model.sessions.remove(&key);
+        }
+        Ok(())
+    }
+
+    /// Have a block's run ended: here by its creator, elsewhere by its host,
+    /// which is owed the close until it says it heard.
+    fn end(&mut self, block: &Block, force: bool) {
+        let Home::On(host) = block.home else {
+            self.effects.extend(self.stop(block, force));
+            return;
+        };
+        let owed = Owed {
+            host,
+            block: block.key,
+            close: self.operation,
+            since: self.now,
+            extra: Extra::new(),
+        };
+        self.model.owed.insert((host, block.key), Arc::new(owed));
+        let block = block.key;
+        self.effects.push(Effect::Tell { host, block });
+    }
+
+    /// Undo a close: the named one, or the newest the caller may undo.
+    fn undo_close(&mut self, close: Option<OperationId>) -> Result<(), Refusal> {
+        let close = if let Some(close) = close {
+            let missing = Refusal::NotFound(Record::Close(close));
+            let close = self.model.closes.get(&close).ok_or(missing)?;
+            self.may_close(close.target, &self.closed_by(close.target)?)?;
+            close.close
+        } else {
+            let theirs = |close: &&PendingClose| {
+                let blocks = self.closed_by(close.target);
+                blocks.is_ok_and(|blocks| self.may_close(close.target, &blocks).is_ok())
+            };
+            let newest = self.model.closes().filter(theirs);
+            let newest = newest.max_by_key(|close| (close.asked, close.close));
+            newest.ok_or(Refusal::NothingToUndo)?.close
+        };
+        self.model.closes.remove(&close);
+        Ok(())
+    }
+}
+
+/// Whether a close of `target` only takes `block` off this host's screens:
+/// it lives on another host, was not opened from here, and is not itself what
+/// the caller named.
+fn only_unshown(block: &Block, target: CloseTarget) -> bool {
+    let elsewhere = block.borrowed || matches!(block.home, Home::Unmatched { .. });
+    elsewhere && target != CloseTarget::Block(block.key)
+}
+
+fn is_live(block: &Block) -> bool {
+    let run = block.run.as_ref();
+    run.is_some_and(|run| run.state.may_be_running())
+}
+
+const fn closing(close: &PendingClose) -> Closing {
+    Closing {
+        close: close.close,
+        until: close.until,
+    }
+}

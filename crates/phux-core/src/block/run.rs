@@ -64,6 +64,14 @@ pub enum RunState {
     Lost,
 }
 
+impl RunState {
+    /// Whether it may still be running, seen or not.
+    #[must_use]
+    pub const fn may_be_running(self) -> bool {
+        !matches!(self, Self::Ended | Self::Failed)
+    }
+}
+
 /// How a run ended.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

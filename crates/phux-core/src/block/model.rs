@@ -1,6 +1,7 @@
 //! [`Model`]: one host's records, and where each block is.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -10,12 +11,13 @@ use super::layout::{LayoutNode, Side, Stack};
 use super::names::{CreatorName, ExternalId};
 use super::neighbors;
 use super::open::{Extra, Open};
+use super::ops::Receipt;
 use super::record::{Block, Home, Place, Why};
 use super::rule::{Broken, Record, Rule};
 use super::run::{CloseTarget, Owed, PendingClose};
 use super::session::{Session, Tab};
 use crate::activation::{SessionLifetime, Stamp};
-use crate::keys::{BlockKey, OperationId, Revision, SessionKey, TabKey};
+use crate::keys::{BlockKey, OperationId, Revision, RunId, SessionKey, TabKey};
 use crate::session::Attrs;
 
 /// Everything stored about one host's blocks, in no particular order.
@@ -40,6 +42,8 @@ pub struct Rows {
     /// Every creator's own id ever used here, those of closed blocks
     /// included.
     pub externals: Vec<External>,
+    /// First answers to requests, for retries and undo.
+    pub receipts: Vec<Receipt>,
 }
 
 /// The block a creator's own id names, forever. It outlives the block, so
@@ -56,6 +60,11 @@ pub struct External {
     /// for it back. Absent when it is gone for any other reason: it ended or
     /// was withdrawn, and may be announced again.
     pub closed: Option<Stamp>,
+    /// The last run of a block with this id that is gone. The block that
+    /// comes back has the same key, so its runs count on from here: a run
+    /// number never means two runs.
+    #[serde(default)]
+    pub last_run: Option<RunId>,
     /// Fields this build does not know.
     #[serde(flatten)]
     pub extra: Extra,
@@ -84,12 +93,14 @@ pub struct Model {
     pub(super) host: HostKey,
     pub(super) intake: SessionKey,
     pub(super) next_alias: Alias,
-    pub(super) sessions: BTreeMap<SessionKey, Session>,
-    pub(super) tabs: BTreeMap<TabKey, Tab>,
-    pub(super) blocks: BTreeMap<BlockKey, Block>,
-    pub(super) closes: BTreeMap<OperationId, PendingClose>,
-    pub(super) owed: BTreeMap<(HostKey, BlockKey), Owed>,
-    pub(super) externals: BTreeMap<(CreatorName, ExternalId), External>,
+    pub(super) sessions: BTreeMap<SessionKey, Arc<Session>>,
+    pub(super) tabs: BTreeMap<TabKey, Arc<Tab>>,
+    pub(super) blocks: BTreeMap<BlockKey, Arc<Block>>,
+    pub(super) closes: BTreeMap<OperationId, Arc<PendingClose>>,
+    pub(super) owed: BTreeMap<(HostKey, BlockKey), Arc<Owed>>,
+    pub(super) externals: BTreeMap<(CreatorName, ExternalId), Arc<External>>,
+    /// First answers, by the request that got them.
+    pub(super) receipts: BTreeMap<OperationId, Arc<Receipt>>,
 }
 
 impl Model {
@@ -113,12 +124,13 @@ impl Model {
             host,
             intake,
             next_alias: Alias(1),
-            sessions: BTreeMap::from([(intake, session)]),
+            sessions: BTreeMap::from([(intake, Arc::new(session))]),
             tabs: BTreeMap::new(),
             blocks: BTreeMap::new(),
             closes: BTreeMap::new(),
             owed: BTreeMap::new(),
             externals: BTreeMap::new(),
+            receipts: BTreeMap::new(),
         }
     }
 
@@ -149,6 +161,7 @@ impl Model {
                 |e| (e.creator.clone(), e.id.clone()),
                 |(creator, id)| Record::External { creator, id },
             ),
+            receipts: twice.index(rows.receipts, |r| r.operation, Record::Receipt),
         };
         let mut broken = twice.broken;
         broken.extend(model.check());
@@ -166,12 +179,13 @@ impl Model {
             host: self.host,
             intake: self.intake,
             next_alias: self.next_alias,
-            sessions: self.sessions.into_values().collect(),
-            tabs: self.tabs.into_values().collect(),
-            blocks: self.blocks.into_values().collect(),
-            closes: self.closes.into_values().collect(),
-            owed: self.owed.into_values().collect(),
-            externals: self.externals.into_values().collect(),
+            sessions: plain(self.sessions),
+            tabs: plain(self.tabs),
+            blocks: plain(self.blocks),
+            closes: plain(self.closes),
+            owed: plain(self.owed),
+            externals: plain(self.externals),
+            receipts: plain(self.receipts),
         }
     }
 
@@ -197,34 +211,34 @@ impl Model {
     /// One session.
     #[must_use]
     pub fn session(&self, key: SessionKey) -> Option<&Session> {
-        self.sessions.get(&key)
+        self.sessions.get(&key).map(Arc::as_ref)
     }
 
     /// Every session, by key.
     pub fn sessions(&self) -> impl Iterator<Item = &Session> {
-        self.sessions.values()
+        self.sessions.values().map(Arc::as_ref)
     }
 
     /// One tab.
     #[must_use]
     pub fn tab(&self, key: TabKey) -> Option<&Tab> {
-        self.tabs.get(&key)
+        self.tabs.get(&key).map(Arc::as_ref)
     }
 
     /// Every tab, by key. A session's own order is [`Session::tabs`].
     pub fn tabs(&self) -> impl Iterator<Item = &Tab> {
-        self.tabs.values()
+        self.tabs.values().map(Arc::as_ref)
     }
 
     /// One block.
     #[must_use]
     pub fn block(&self, key: BlockKey) -> Option<&Block> {
-        self.blocks.get(&key)
+        self.blocks.get(&key).map(Arc::as_ref)
     }
 
     /// Every block, by key.
     pub fn blocks(&self) -> impl Iterator<Item = &Block> {
-        self.blocks.values()
+        self.blocks.values().map(Arc::as_ref)
     }
 
     /// Every block of a session, in a tab or not.
@@ -234,18 +248,44 @@ impl Model {
 
     /// Every close that can still be undone.
     pub fn closes(&self) -> impl Iterator<Item = &PendingClose> {
-        self.closes.values()
+        self.closes.values().map(Arc::as_ref)
     }
 
     /// Every close another host has not confirmed.
     pub fn owed(&self) -> impl Iterator<Item = &Owed> {
-        self.owed.values()
+        self.owed.values().map(Arc::as_ref)
     }
 
     /// What a creator's own id names, if it was ever used here.
     #[must_use]
     pub fn external(&self, creator: &CreatorName, id: &ExternalId) -> Option<&External> {
-        self.externals.get(&(creator.clone(), id.clone()))
+        let name = (creator.clone(), id.clone());
+        self.externals.get(&name).map(Arc::as_ref)
+    }
+
+    /// The first answer to a request, while it is kept.
+    #[must_use]
+    pub fn receipt(&self, operation: OperationId) -> Option<&Receipt> {
+        self.receipts.get(&operation).map(Arc::as_ref)
+    }
+
+    /// Forget receipts older than `before`, then the oldest beyond
+    /// `keep_at_most`. Returns the requests forgotten: a retry of one is a
+    /// new request from then on.
+    pub fn prune_receipts(&mut self, before: Stamp, keep_at_most: usize) -> Vec<OperationId> {
+        let mut by_age: Vec<_> = self
+            .receipts
+            .values()
+            .map(|r| (r.at, r.operation))
+            .collect();
+        by_age.sort_unstable();
+        let over = by_age.len().saturating_sub(keep_at_most);
+        let mut at = 0..;
+        by_age.retain(|(stamp, _)| *stamp < before || at.next().is_some_and(|at: usize| at < over));
+        for (_, operation) in &by_age {
+            self.receipts.remove(operation);
+        }
+        by_age.into_iter().map(|(_, operation)| operation).collect()
     }
 
     /// The tab that holds a block, in front of its stack or not.
@@ -291,7 +331,7 @@ impl Model {
     }
 
     /// Whether closing `target` closes `key`.
-    fn covers(&self, target: CloseTarget, key: BlockKey) -> bool {
+    pub(super) fn covers(&self, target: CloseTarget, key: BlockKey) -> bool {
         self.chain(key, |block| block.bound_to)
             .any(|block| match target {
                 CloseTarget::Block(target) => block.key == target,
@@ -384,6 +424,10 @@ pub(super) fn shown_with(block: &Block) -> Option<BlockKey> {
     }
 }
 
+fn plain<K, V: Clone>(index: BTreeMap<K, Arc<V>>) -> Vec<V> {
+    index.into_values().map(Arc::unwrap_or_clone).collect()
+}
+
 /// Rows indexed by key, and those that share one.
 #[derive(Default)]
 struct Twice {
@@ -396,11 +440,11 @@ impl Twice {
         rows: Vec<V>,
         key: impl Fn(&V) -> K,
         record: impl Fn(K) -> Record,
-    ) -> BTreeMap<K, V> {
+    ) -> BTreeMap<K, Arc<V>> {
         let mut index = BTreeMap::new();
         for row in rows {
             let key = key(&row);
-            if index.insert(key.clone(), row).is_some() {
+            if index.insert(key.clone(), Arc::new(row)).is_some() {
                 self.broken.push(Broken {
                     record: record(key),
                     rule: Rule::StoredTwice,
