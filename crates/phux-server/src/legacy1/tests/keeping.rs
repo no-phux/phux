@@ -33,7 +33,7 @@ impl Server {
     }
 
     /// 1.x carries out `op`.
-    fn commit(&mut self, op: Op) -> Result<Applied, String> {
+    pub(super) fn commit(&mut self, op: Op) -> Result<Applied, String> {
         let command = Command {
             operation: OperationId::from_bytes(self.keys.fresh()),
             op,

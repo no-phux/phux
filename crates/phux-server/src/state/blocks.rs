@@ -84,7 +84,10 @@ fn differs(what: &str) {
     if let Some(file) = std::env::var_os(FAIL) {
         // Not a panic: a task would swallow it, and the test would only hang.
         let line = format!("the block model differs from 1.x: {what}\n");
-        let file = std::fs::File::options().create(true).append(true).open(file);
+        let file = std::fs::File::options()
+            .create(true)
+            .append(true)
+            .open(file);
         let _ = file.and_then(|mut file| file.write_all(line.as_bytes()));
         let _ = std::io::stderr().write_all(line.as_bytes());
         std::process::abort();
