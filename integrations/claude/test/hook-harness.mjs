@@ -60,7 +60,7 @@ export async function driven(env, runs, hookScript = script, outputs = []) {
       try {
         output = execFileSync("sh", [hookScript, action], {
           cwd: root,
-          env: { ...process.env, PHUX_AGENT_PHUX_BIN: fake, PHUX_TERMINAL_ID: "42", PHUX_TEST_LOG: log, ...env, ...extra },
+          env: { ...process.env, TMPDIR: temp, PHUX_AGENT_PHUX_BIN: fake, PHUX_TERMINAL_ID: "42", PHUX_TEST_LOG: log, ...env, ...extra },
           encoding: "utf8",
           stdio: [input.fd, "pipe", "pipe"],
         });
