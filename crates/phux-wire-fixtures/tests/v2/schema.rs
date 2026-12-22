@@ -163,6 +163,20 @@ fn schema() -> Value {
     })
 }
 
+/// `value` with every object's members in order of their names. Another crate
+/// in the same build can make `serde_json` keep them as they came.
+fn sorted(value: Value) -> Value {
+    match value {
+        Value::Object(members) => {
+            let all: BTreeMap<_, _> = members.into_iter().collect();
+            let all = all.into_iter().map(|(name, value)| (name, sorted(value)));
+            Value::Object(all.collect())
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(sorted).collect()),
+        other => other,
+    }
+}
+
 /// Compare `text` with a file, or write it when asked to.
 fn matches_file(path: &str, text: &str) {
     let root = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
@@ -180,7 +194,7 @@ fn matches_file(path: &str, text: &str) {
 
 #[test]
 fn the_committed_schema_is_what_the_code_declares() {
-    let text = serde_json::to_string_pretty(&schema()).unwrap() + "\n";
+    let text = serde_json::to_string_pretty(&sorted(schema())).unwrap() + "\n";
     matches_file("../../docs/spec/wire-schema-2.json", &text);
 }
 
