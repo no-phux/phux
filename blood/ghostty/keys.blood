@@ -59,7 +59,7 @@ priv struct Typed { bytes: std.bytes.Bytes, scalars: Vec<u32> }
 
 priv fn typed(ev: CKeyEvent) -> Typed needs { std.Unsafe } {
     let bytes = std.bytes.Bytes.new()
-    for i in 0..ev.text.len.to_u64() { bytes.push_byte(ev.text.ptr.read_at(i)) }
+    for i in 0..ev.text.len.to_u64() { bytes.push_byte(ev.text.ptr.ptr().read_at(i)) }
     let scalars: Vec<u32> = scalars_of(bytes.view_of())
     Typed { bytes: move bytes, scalars: move scalars }
 }

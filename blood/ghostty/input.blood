@@ -12,7 +12,7 @@ pub fn handle_new<T: std.Copy>(allocator: Any, out: Any, move value: T) -> i32 n
     let len = head + std.mem.size_of<T>()
     let block = c_alloc(allocator, len)
     if block.is_null() { return OUT_OF_MEMORY }
-    let none = CAllocator { ctx: null(), vtable: std.ffi.Ptr.null<CAllocatorVtable>() }
+    let none = CAllocator { ctx: null(), vtable: null() }
     let owner = if allocator.is_null() { none } else { load<CAllocator>(allocator) }
     let _ = store<Owner>(block, Owner { allocator: owner, len, reserved: 0 })
     let _ = store<T>(block.at(head), move value)
@@ -21,7 +21,7 @@ pub fn handle_new<T: std.Copy>(allocator: Any, out: Any, move value: T) -> i32 n
 
 pub fn handle_free(handle: Any) needs { std.Unsafe, Heap, Call } {
     if handle.is_null() { return }
-    let block = Any { p: std.ffi.MutPtr.from_raw<u8>(handle.raw() - std.mem.size_of<Owner>()) }
+    let block = address(handle.raw() - std.mem.size_of<Owner>())
     let owner = load<Owner>(block)
     c_free(if owner.allocator.vtable.is_null() { null() } else { block }, block, owner.len)
 }
@@ -44,7 +44,7 @@ priv fn blank_key() -> CKeyEvent needs { std.Unsafe } {
 }
 
 /// An empty string that is still a valid pointer, as libghostty's own are.
-pub fn no_text() -> CStrView needs { std.Unsafe } { CStrView { ptr: std.ffi.Ptr.from_raw<u8>(1), len: size(0) } }
+pub fn no_text() -> CStrView needs { std.Unsafe } { CStrView { ptr: address(1), len: word(0) } }
 
 /// The event behind a handle, or a blank one for NULL.
 priv fn key_at(event: Any) -> CKeyEvent needs { std.Unsafe } {
@@ -360,7 +360,7 @@ pub fn paste_encode(data: Any, len: std.ffi.CSize, bracketed: bool, buf: Any, ca
         let out = std.bytes.Bytes.new()
         if bracketed { out.push_str("\x1b[200~") }
         for i in 0..len.to_u64() {
-            let b = data.p.read_at(i)
+            let b = data.ptr().read_at(i)
             out.push_byte(if is_unsafe_byte(b) { ' ' } else if b == '\n' && !bracketed { '\r' } else { b })
         }
         if bracketed { out.push_str(PASTE_END) }
@@ -374,7 +374,7 @@ pub fn paste_is_safe(data: Any, len: std.ffi.CSize) -> bool {
         let end = std.bytes.of_str(PASTE_END)
         let matched: u64 = 0
         for i in 0..len.to_u64() {
-            let b = data.p.read_at(i)
+            let b = data.ptr().read_at(i)
             if b == '\n' || b == '\r' { return false }
             matched = if b == end[matched] { matched + 1 } else if b == end[0] { 1 } else { 0 }
             if matched == end.len() { return false }

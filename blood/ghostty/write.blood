@@ -109,7 +109,7 @@ pub fn terminal_continuation_alloc(t: Any, allocator: Any, out_ptr: Any, out_len
     provide { std.Unsafe } { provide { Heap, Call } {
         if out_ptr.is_null() || out_len.is_null() { return INVALID }
         let _ = store<Any>(out_ptr, null())
-        let _ = store<std.ffi.CSize>(out_len, size(0))
+        let _ = store<Word>(out_len, word(0))
         let .Some(term) = take(t) else { return INVALID }
         let (bytes, max) = (continuation(term), term.continuation_max)
         give(t, move term)
@@ -322,8 +322,8 @@ pub struct CSizeReport { pub rows: u16, pub cols: u16, pub cell_w: u32, pub cell
 priv fn report_size(t: Any, kind: u64) needs { std.Unsafe, Heap, Call } {
     let fp = hook(t, OPT_SIZE)
     if fp == 0 { return }
-    let out = Heap.malloc(size(16))
-    defer Heap.free(out)
+    let out = c_malloc(16)
+    defer c_release(out)
     let _ = store<CSizeReport>(out, CSizeReport { rows: 0, cols: 0, cell_w: 0, cell_h: 0 })
     if !Call.fill(fp, t, user(t), out) { return }
     let s = load<CSizeReport>(out)
@@ -342,8 +342,8 @@ priv fn report_title(t: Any) needs { std.Unsafe, Call } {
 priv fn report_scheme(t: Any) needs { std.Unsafe, Heap, Call } {
     let fp = hook(t, OPT_COLOR_SCHEME)
     if fp == 0 { return }
-    let out = Heap.malloc(size(4))
-    defer Heap.free(out)
+    let out = c_malloc(4)
+    defer c_release(out)
     let _ = store<i32>(out, 0)
     if !Call.fill(fp, t, user(t), out) { return }
     reply(t, std.bytes.of_str(if load<i32>(out) == 1 { "\x1b[?997;1n" } else { "\x1b[?997;2n" }))

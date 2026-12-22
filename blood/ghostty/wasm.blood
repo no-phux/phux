@@ -1,0 +1,39 @@
+/// Memory helpers for hosts that call the engine as a WebAssembly module and cannot take the
+/// address of their own variables.
+namespace gvt
+
+@export("ghostty_wasm_alloc")
+pub fn wasm_alloc(len: std.ffi.CSize) -> Any {
+    provide { std.Unsafe } { provide { Heap } { if len.to_u64() == 0 { null() } else { c_malloc(len.to_u64()) } } }
+}
+
+@export("ghostty_wasm_free")
+pub fn wasm_free(p: Any, len: std.ffi.CSize) {
+    provide { std.Unsafe } { provide { Heap } { if !p.is_null() { c_release(p) } } }
+}
+
+/// A slot for one handle, empty until a constructor fills it.
+@export("ghostty_wasm_alloc_opaque")
+pub fn wasm_alloc_opaque() -> Any {
+    provide { std.Unsafe } { provide { Heap } {
+        let slot = c_malloc(std.mem.size_of<Any>())
+        if !slot.is_null() { let _ = store<Any>(slot, null()) }
+        slot
+    } }
+}
+
+@export("ghostty_wasm_free_opaque")
+pub fn wasm_free_opaque(slot: Any) {
+    provide { std.Unsafe } { provide { Heap } { if !slot.is_null() { c_release(slot) } } }
+}
+
+/// The handle in `slot`, which is left empty for the next constructor.
+@export("ghostty_wasm_take_opaque")
+pub fn wasm_take_opaque(slot: Any) -> Any {
+    provide { std.Unsafe } {
+        if slot.is_null() { return null() }
+        let handle = load<Any>(slot)
+        let _ = store<Any>(slot, null())
+        handle
+    }
+}

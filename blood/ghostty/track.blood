@@ -111,7 +111,7 @@ pub fn terminal_grid_ref_track(t: Any, point: CPoint, out: Any) -> i32 {
         defer { give(t, move term) }
         let .Some(row) = row_of_point(term.vt, point.tag, point.y) else { return INVALID }
         if point.x.to_u64() >= term.vt.cols() { return INVALID }
-        let handle = Heap.malloc(size(std.mem.size_of<CTracked>()))
+        let handle = c_malloc(std.mem.size_of<CTracked>())
         if handle.is_null() { return OUT_OF_MEMORY }
         let _ = store<CTracked>(handle, CTracked { block: t, reserved: 0 })
         track(mut term, handle.raw(), row, point.x)
@@ -128,14 +128,14 @@ pub fn tracked_grid_ref_free(ref: Any) {
             term.tracked.retain { e => e.handle != ref.raw() }
             give(block, move term)
         }
-        Heap.free(ref)
+        c_release(ref)
     } }
 }
 
 /// Detaches every reference from a terminal that is about to go away.
 pub fn abandon(term: Term) needs { std.Unsafe } {
     for t in term.tracked {
-        let _ = store<CTracked>(Any { p: std.ffi.MutPtr.from_raw<u8>(t.handle) }, CTracked { block: null(), reserved: 0 })
+        let _ = store<CTracked>(address(t.handle), CTracked { block: null(), reserved: 0 })
     }
 }
 

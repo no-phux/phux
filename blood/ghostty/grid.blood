@@ -155,7 +155,7 @@ pub fn cell_get_multi(raw: u64, count: std.ffi.CSize, keys: Any, values: Any, wr
             result = if out.is_null() { INVALID } else { cell_data(raw, load<i32>(keys.at(done * 4)), out) }
             if result == OK { done += 1 }
         }
-        if !written.is_null() { let _ = store<std.ffi.CSize>(written, size(done)) }
+        if !written.is_null() { let _ = store<Word>(written, word(done)) }
         result
     }
 }
@@ -210,9 +210,9 @@ pub fn grid_ref_style(r: Any, out: Any) -> i32 {
 pub fn grid_ref_graphemes(r: Any, buf: Any, cap: std.ffi.CSize, written: Any) -> i32 {
     provide { std.Unsafe } { at_ref(r) { s, row, col => {
         let info = cell_info(s, row, col)
-        if !has_text(info.raw) { return store<std.ffi.CSize>(written, size(0)) }
+        if !has_text(info.raw) { return store<Word>(written, word(0)) }
         let n = info.extra.len() + 1
-        let _ = store<std.ffi.CSize>(written, size(n))
+        let _ = store<Word>(written, word(n))
         if buf.is_null() || cap.to_u64() < n { return OUT_OF_SPACE }
         let _ = store<u32>(buf, (info.raw & vt.CELL_SCALAR_MASK).to_u32())
         for i in 1..n { let _ = store<u32>(buf.at(i * 4), info.extra[i - 1]) }
@@ -226,7 +226,7 @@ pub fn grid_ref_hyperlink_uri(r: Any, buf: Any, cap: std.ffi.CSize, written: Any
         let loc = s.pages.locate(row)
         let page = s.pages.pages[loc.page_id.to_u64()]
         let link: Option<vt.Hyperlink> = if raw_cell(s, row, col).has_hyperlink() { page.links.get_for_cell((loc.cell_off + col).to_u32()) } else { .None }
-        let .Some(l) = link else { return store<std.ffi.CSize>(written, size(0)) }
+        let .Some(l) = link else { return store<Word>(written, word(0)) }
         fill_buffer(buf, cap, written, std.bytes.of_str(l.uri).view_of())
     } } }
 }

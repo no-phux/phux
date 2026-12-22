@@ -16,7 +16,7 @@ priv struct CClipboardContent { mime: CStrView, data: CStrView }
 priv struct CClipboardWrite {
     location: i32,
     contents: Any,
-    contents_len: std.ffi.CSize,
+    contents_len: Word,
     name: CStrView,
     granted: bool,
     can_remember: bool,
@@ -28,19 +28,19 @@ priv struct CClipboardWrite {
 priv struct Lent { blocks: Vec<u64> }
 
 priv fn lend(mut l: Lent, bytes: [u8]) -> CStrView needs { std.Unsafe, Heap } {
-    let p = Heap.malloc(size(bytes.len() + 1))
+    let p = c_malloc(bytes.len() + 1)
     copy_out(p, bytes)
     l.blocks.push(p.raw())
-    CStrView { ptr: std.ffi.Ptr.from_raw<u8>(p.raw()), len: size(bytes.len()) }
+    CStrView { ptr: p, len: word(bytes.len()) }
 }
 
 /// Calls `option`'s callback with a record of type `T`, then frees everything lent for it.
 priv fn call_with<T: std.Copy>(t: Any, option: u64, move l: Lent, move value: T) needs { std.Unsafe, Heap, Call } {
-    let out = Heap.malloc(size(std.mem.size_of<T>()))
+    let out = c_malloc(std.mem.size_of<T>())
     let _ = store<T>(out, move value)
     Call.record(hook(t, option), t, user(t), out)
-    Heap.free(out)
-    for b in l.blocks { Heap.free(Any { p: std.ffi.MutPtr.from_raw<u8>(b) }) }
+    c_release(out)
+    for b in l.blocks { c_release(address(b)) }
 }
 
 /// Splits `NNN;rest` into the command number and the rest.
@@ -220,14 +220,14 @@ priv fn offer_clipboard(t: Any, location: i32, encoded: [u8]) needs { std.Unsafe
     let decoded = try { std.enc.base64_decode_vec(encoded, .Standard)? } catch { std.Malformed { .. } => return }
     let l = Lent { blocks: [] }
     let content = CClipboardContent { mime: lend(mut l, std.bytes.of_str("text/plain")), data: lend(mut l, decoded.view_of()) }
-    let contents = Heap.malloc(size(std.mem.size_of<CClipboardContent>()))
+    let contents = c_malloc(std.mem.size_of<CClipboardContent>())
     let _ = store<CClipboardContent>(contents, content)
     l.blocks.push(contents.raw())
     let name = lend(mut l, [])
     call_with<CClipboardWrite>(t, OPT_CLIPBOARD_WRITE, move l, CClipboardWrite {
         location,
         contents,
-        contents_len: size(1),
+        contents_len: word(1),
         name,
         granted: false,
         can_remember: false,

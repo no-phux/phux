@@ -229,13 +229,3 @@ pub fn ghostty_terminal_vt_write_until(a0: Any, a1: Any, a2: std.ffi.CSize, a3: 
 pub fn ghostty_type_json() -> Any { null() }
 @export("ghostty_version")
 pub fn ghostty_version() -> Any { null() }
-@export("ghostty_wasm_alloc")
-pub fn ghostty_wasm_alloc(a0: std.ffi.CSize) -> Any { null() }
-@export("ghostty_wasm_alloc_opaque")
-pub fn ghostty_wasm_alloc_opaque() -> Any { null() }
-@export("ghostty_wasm_free")
-pub fn ghostty_wasm_free(a0: Any, a1: std.ffi.CSize) {}
-@export("ghostty_wasm_free_opaque")
-pub fn ghostty_wasm_free_opaque(a0: Any) {}
-@export("ghostty_wasm_take_opaque")
-pub fn ghostty_wasm_take_opaque(a0: Any) -> Any { null() }

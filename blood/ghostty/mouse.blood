@@ -65,9 +65,9 @@ pub fn mouse_encoder_reset(encoder: Any) -> i32 {
 }
 
 /// Bytes ahead of the grid in `GhosttyMouseEncoderSize`.
-priv fn grid_at(value: Any) -> Any needs { std.Unsafe } { value.at(std.mem.size_of<std.ffi.CSize>()) }
+priv fn grid_at(value: Any) -> Any needs { std.Unsafe } { value.at(std.mem.size_of<Word>()) }
 priv fn grid_fits(value: Any) -> bool needs { std.Unsafe } {
-    load<std.ffi.CSize>(value).to_u64() >= std.mem.size_of<std.ffi.CSize>() + std.mem.size_of<CMouseGrid>()
+    load<Word>(value).to_u64() >= std.mem.size_of<Word>() + std.mem.size_of<CMouseGrid>()
 }
 
 @export("ghostty_mouse_encoder_set")

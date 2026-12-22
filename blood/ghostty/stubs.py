@@ -40,7 +40,7 @@ def main() -> None:
         args = ", ".join(f"a{i}: {blood_type(t.rstrip(','))}" for i, (_, t) in enumerate(params))
         ret = blood_type(m[2]) if m[2] else ""
         body = {"": "", "i32": "UNSUPPORTED", "bool": "false", "Any": "null()", "std.ffi.CSize": "size(0)",
-                "CPosition": "CPosition { x: 0.0, y: 0.0 }", "CStrView": "CStrView { ptr: std.ffi.Ptr.null<u8>(), len: size(0) }"}.get(ret, "0")
+                "CPosition": "CPosition { x: 0.0, y: 0.0 }", "CStrView": "CStrView { ptr: null(), len: word(0) }"}.get(ret, "0")
         out += [f'@export("{name}")', f"pub fn {name}({args}){' -> ' + ret if ret else ''} {{ {body} }}".replace("{  }", "{}")]
     (here / "stubs.blood").write_text("\n".join(out) + "\n")
     print(sum(l.startswith("@export") for l in out), "stubs")

@@ -160,9 +160,9 @@ pub fn default_boundary() -> Vec<u32> {
 }
 
 @repr(C) @derive(Copy)
-priv struct CWordOptions { size: std.ffi.CSize, at: CGridRef, points: Any, len: std.ffi.CSize }
+priv struct CWordOptions { size: Word, at: CGridRef, points: Any, len: Word }
 @repr(C) @derive(Copy)
-priv struct CLineOptions { size: std.ffi.CSize, at: CGridRef, points: Any, len: std.ffi.CSize, semantic: bool }
+priv struct CLineOptions { size: Word, at: CGridRef, points: Any, len: Word, semantic: bool }
 
 /// Answers a selection query about the cell `r` names.
 priv fn select_at(t: Any, r: CGridRef, out: Any, f: (vt.Screen, vt.AbsPoint) -> Option<(vt.AbsPoint, vt.AbsPoint)>) -> i32 needs { std.Unsafe } {
@@ -180,7 +180,7 @@ pub fn terminal_select_word(t: Any, options: Any, out: Any) -> i32 {
     provide { std.Unsafe } {
         if options.is_null() || out.is_null() { return INVALID }
         let o = load<CWordOptions>(options)
-        let boundary = code_list(o.points, o.len, default_boundary().view_of())
+        let boundary = code_list(o.points, size(o.len.to_u64()), default_boundary().view_of())
         select_at(t, o.at, out) { s, p => select_word(s, p, boundary) }
     }
 }
@@ -190,7 +190,7 @@ pub fn terminal_select_line(t: Any, options: Any, out: Any) -> i32 {
     provide { std.Unsafe } {
         if options.is_null() || out.is_null() { return INVALID }
         let o = load<CLineOptions>(options)
-        let blanks = code_list(o.points, o.len, [0, 0x20, 0x09])
+        let blanks = code_list(o.points, size(o.len.to_u64()), [0, 0x20, 0x09])
         select_at(t, o.at, out) { s, p => select_line(s, p, blanks, o.semantic) }
     }
 }

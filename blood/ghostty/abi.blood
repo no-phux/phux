@@ -12,18 +12,15 @@ pub const LIMIT_EXCEEDED: i32 = -6
 pub const REJECTED: i32 = -7
 pub const UNSUPPORTED: i32 = -8
 
-/// `void *` and `const void *`.
-@repr(transparent) @derive(Copy)
-pub struct Any { pub p: std.ffi.MutPtr<u8> }
-pub fn Any.raw(a: Any) -> u64 { a.p.raw() }
-pub fn Any.is_null(a: Any) -> bool { a.p.is_null() }
-pub fn Any.at(a: Any, n: u64) -> Any needs { std.Unsafe } { Any { p: a.p.byte_add(n) } }
-pub fn null() -> Any { Any { p: std.ffi.MutPtr.null<u8>() } }
-
+/// Declared with Blood's own pointers: on wasm32 it narrows these two only when they are.
 extern service Heap {
-    fn malloc(n: std.ffi.CSize) -> Any = "malloc";
-    fn free(p: Any) = "free";
+    fn malloc(n: std.ffi.CSize) -> Option<std.ffi.MutPtr<u8>> = "malloc";
+    fn free(p: std.ffi.MutPtr<u8>) = "free";
 }
+pub fn c_malloc(n: u64) -> Any needs { std.Unsafe, Heap } {
+    if Heap.malloc(size(n)) is .Some(p) { address(p.raw()) } else { null() }
+}
+pub fn c_release(p: Any) needs { std.Unsafe, Heap } { if !p.is_null() { Heap.free(p.ptr()) } }
 
 /// Function pointers phux hands over. `fp` is the address; the rest is the C signature.
 extern service Call {
@@ -39,7 +36,7 @@ extern service Call {
 }
 
 @repr(C) @derive(Copy)
-pub struct CStrView { pub ptr: std.ffi.Ptr<u8>, pub len: std.ffi.CSize }
+pub struct CStrView { pub ptr: Any, pub len: Word }
 
 @repr(C) @derive(Copy, Eq)
 pub struct CRgb { pub r: u8, pub g: u8, pub b: u8 }
@@ -64,7 +61,7 @@ pub struct CPoint { pub tag: i32, pub pad0: i32, pub x: u16, pub y: u32, pub pad
 
 /// `GhosttyTerminalScrollViewport`: a tag, then a 16-byte union of signed distances.
 @repr(C) @derive(Copy)
-pub struct CScroll { pub tag: i32, pub pad0: i32, pub value: i64, pub pad1: u64 }
+pub struct CScroll { pub tag: i32, pub pad0: i32, pub value: Word, pub pad1: u64 }
 
 @repr(C) @derive(Copy)
 pub struct CScrollbar { pub total: u64, pub offset: u64, pub len: u64 }
@@ -76,7 +73,7 @@ pub struct CModeConfig { pub mode: u16, pub value: bool }
 pub struct CSelection { pub start: CGridRef, pub end: CGridRef, pub rectangle: bool }
 
 @repr(C) @derive(Copy)
-pub struct CAllocator { pub ctx: Any, pub vtable: std.ffi.Ptr<CAllocatorVtable> }
+pub struct CAllocator { pub ctx: Any, pub vtable: Any }
 
 @repr(C) @derive(Copy)
 pub struct CAllocatorVtable { pub alloc: Any, pub resize: Any, pub remap: Any, pub free: Any }
@@ -92,18 +89,18 @@ pub fn store<T: std.Copy>(p: Any, move v: T) -> i32 needs { std.Unsafe } {
 
 pub fn string_view(p: CStrView) -> str needs { std.Unsafe } {
     let b = std.bytes.Bytes.new()
-    for i in 0..p.len.to_u64() { b.push_byte(p.ptr.read_at(i)) }
+    for i in 0..p.len.to_u64() { b.push_byte(p.ptr.ptr().read_at(i)) }
     std.text.from_utf8_lossy(b)
 }
 
 /// Copies `src` to C memory at `at`.
 pub fn copy_out(at: Any, src: [u8]) needs { std.Unsafe } {
-    for i in 0..src.len() { at.p.write_at(i, src[i]) }
+    for i in 0..src.len() { at.ptr().write_at(i, src[i]) }
 }
 
 /// The caller's buffer protocol: writes the length always, the bytes only when they fit.
 pub fn fill_buffer(buf: Any, cap: std.ffi.CSize, written: Any, src: [u8]) -> i32 needs { std.Unsafe } {
-    if !written.is_null() { let _ = store<std.ffi.CSize>(written, size(src.len())) }
+    if !written.is_null() { let _ = store<Word>(written, word(src.len())) }
     if src.len() == 0 { return OK }
     if buf.is_null() || cap.to_u64() < src.len() { return OUT_OF_SPACE }
     copy_out(buf, src)
@@ -112,16 +109,16 @@ pub fn fill_buffer(buf: Any, cap: std.ffi.CSize, written: Any, src: [u8]) -> i32
 
 /// Memory from the caller's allocator, or the C heap when it passed none.
 pub fn c_alloc(allocator: Any, len: u64) -> Any needs { std.Unsafe, Heap, Call } {
-    if allocator.is_null() { return Heap.malloc(size(std.num.max(len, 1))) }
+    if allocator.is_null() { return c_malloc(std.num.max(len, 1)) }
     let a = load<CAllocator>(allocator)
-    Call.alloc(a.vtable.read().alloc.raw(), a.ctx, size(len), 0, size(0))
+    Call.alloc(load<CAllocatorVtable>(a.vtable).alloc.raw(), a.ctx, size(len), 0, size(0))
 }
 
 pub fn c_free(allocator: Any, memory: Any, len: u64) needs { std.Unsafe, Heap, Call } {
     if memory.is_null() { return }
-    if allocator.is_null() { Heap.free(memory); return }
+    if allocator.is_null() { c_release(memory); return }
     let a = load<CAllocator>(allocator)
-    Call.release(a.vtable.read().free.raw(), a.ctx, memory, size(len), 0, size(0))
+    Call.release(load<CAllocatorVtable>(a.vtable).free.raw(), a.ctx, memory, size(len), 0, size(0))
 }
 
 /// A copy of `src` in caller-owned memory, reported through `out_ptr` and `out_len`.
@@ -130,7 +127,7 @@ pub fn alloc_copy(allocator: Any, out_ptr: Any, out_len: Any, src: [u8]) -> i32 
     if p.is_null() { return OUT_OF_MEMORY }
     copy_out(p, src)
     let _ = store<Any>(out_ptr, p)
-    store<std.ffi.CSize>(out_len, size(src.len()))
+    store<Word>(out_len, word(src.len()))
 }
 
 @export("ghostty_alloc")

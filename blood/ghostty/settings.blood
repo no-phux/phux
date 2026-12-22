@@ -165,14 +165,14 @@ priv fn set_option(mut term: Term, option: i32, value: Any) -> i32 needs { std.U
         23 => { term.vt.primary.cursor.shape = cursor_shape(optional<i32>(value) ?? 1) },
         24 => { term.vt.modes.cursor_blink = optional<bool>(value) ?? false },
         28 => {
-            term.max_bytes = optional<std.ffi.CSize>(value).map { move n => n.to_u64() } ?? UNLIMITED
+            term.max_bytes = optional<Word>(value).map { move n => n.to_u64() } ?? UNLIMITED
             apply_scrollback(mut term)
         },
         29 => {
-            term.max_lines = optional<std.ffi.CSize>(value).map { move n => n.to_u64() } ?? UNLIMITED
+            term.max_lines = optional<Word>(value).map { move n => n.to_u64() } ?? UNLIMITED
             apply_scrollback(mut term)
         },
-        32 => { term.continuation_max = optional<std.ffi.CSize>(value).map { move n => n.to_u64() } ?? 0 },
+        32 => { term.continuation_max = optional<Word>(value).map { move n => n.to_u64() } ?? 0 },
         33 => { term.title_report = optional<bool>(value) ?? false },
         34 => {
             let .Some(m) = optional<CModeConfig>(value) else { return INVALID }
@@ -190,7 +190,7 @@ priv fn set_option(mut term: Term, option: i32, value: Any) -> i32 needs { std.U
 }
 
 priv fn append_view(mut out: std.bytes.Bytes, s: CStrView) needs { std.Unsafe } {
-    for i in 0..s.len.to_u64() { out.push_byte(s.ptr.read_at(i)) }
+    for i in 0..s.len.to_u64() { out.push_byte(s.ptr.ptr().read_at(i)) }
 }
 
 priv fn optional_text(value: Any) -> str needs { std.Unsafe } {
@@ -243,7 +243,7 @@ priv fn is_unused(t: vt.Terminal) -> bool {
 priv fn keep_text(t: Any, slot: u64, bytes: [u8], out: Any) -> i32 needs { std.Unsafe, Heap } {
     let p = keep_bytes(t, slot, bytes)
     if p.is_null() { return OUT_OF_MEMORY }
-    store<CStrView>(out, CStrView { ptr: std.ffi.Ptr.from_raw<u8>(p.raw()), len: size(bytes.len()) })
+    store<CStrView>(out, CStrView { ptr: p, len: word(bytes.len()) })
 }
 
 @export("ghostty_terminal_get")
@@ -261,7 +261,7 @@ priv fn store_color(out: Any, c: Option<CRgb>) -> i32 needs { std.Unsafe } {
 }
 
 priv fn store_limit(out: Any, limit: u64) -> i32 needs { std.Unsafe } {
-    if limit == UNLIMITED { NO_VALUE } else { store<std.ffi.CSize>(out, size(limit)) }
+    if limit == UNLIMITED { NO_VALUE } else { store<Word>(out, word(limit)) }
 }
 
 priv fn get_data(t: Any, term: Term, data: i32, out: Any) -> i32 needs { std.Unsafe, Heap } {
@@ -280,8 +280,8 @@ priv fn get_data(t: Any, term: Term, data: i32, out: Any) -> i32 needs { std.Uns
         11 => store<bool>(out, !(term.vt.modes.mouse_tracking is .None)),
         12 => keep_text(t, 0, std.bytes.of_str(term.vt.title()), out),
         13 => keep_text(t, 1, std.bytes.of_str(term.vt.cwd()), out),
-        14 => store<std.ffi.CSize>(out, size(term.vt.total_rows())),
-        15 => store<std.ffi.CSize>(out, size(term.vt.scrollback_len())),
+        14 => store<Word>(out, word(term.vt.total_rows())),
+        15 => store<Word>(out, word(term.vt.scrollback_len())),
         16 => store<u32>(out, term.vt.cols().to_u32() * term.cell_w),
         17 => store<u32>(out, term.vt.rows().to_u32() * term.cell_h),
         18 => store_color(out, effective_fg(term)),
@@ -303,7 +303,7 @@ priv fn get_data(t: Any, term: Term, data: i32, out: Any) -> i32 needs { std.Uns
         33 => store<bool>(out, false),
         34 => store_limit(out, term.max_bytes),
         35 => store_limit(out, term.max_lines),
-        36 => store<std.ffi.CSize>(out, size(term.continuation_max)),
+        36 => store<Word>(out, word(term.continuation_max)),
         37 => {
             let m = load<CModeConfig>(out)
             let .Some(on) = get_mode(term, m.mode) else { return INVALID }
@@ -311,7 +311,7 @@ priv fn get_data(t: Any, term: Term, data: i32, out: Any) -> i32 needs { std.Uns
         },
         38 => store<bool>(out, at_ground(term)),
         39 => store<bool>(out, at_prompt(term.vt)),
-        40 => store<std.ffi.CSize>(out, size(MAX_CLIPBOARD)),
+        40 => store<Word>(out, word(MAX_CLIPBOARD)),
         41 => store<i32>(out, 8),
         42 => memory_usage(term.vt, out),
         43 => if term.shift_capture is .Some(on) { store<bool>(out, on) } else { NO_VALUE },
@@ -334,7 +334,7 @@ priv fn at_prompt(t: vt.Terminal) -> bool {
 
 /// `GhosttyTerminalMemoryUsage`: a size, a flag, then six counters for each screen.
 priv fn memory_usage(t: vt.Terminal, out: Any) -> i32 needs { std.Unsafe } {
-    if load<std.ffi.CSize>(out).to_u64() < 112 { return INVALID }
+    if load<Word>(out).to_u64() < 112 { return INVALID }
     let _ = store<bool>(out.at(8), true)
     let stats = t.scrollback_stats()
     let counters: [u64; 12] = [

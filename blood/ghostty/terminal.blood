@@ -177,8 +177,8 @@ priv const DEFAULT_KITTY_LIMIT: u64 = 10_000_000
 /// Copies `bytes` into the control block's string `slot`, freeing what it held.
 pub fn keep_bytes(t: Any, slot: u64, bytes: [u8]) -> Any needs { std.Unsafe, Heap } {
     let at = t.at(AT_STRINGS + slot * 16)
-    Heap.free(load<Any>(at))
-    let p = Heap.malloc(size(bytes.len() + 1))
+    c_release(load<Any>(at))
+    let p = c_malloc(bytes.len() + 1)
     let _ = store<Any>(at, p)
     if !p.is_null() { copy_out(p, bytes) }
     p
@@ -188,7 +188,7 @@ pub fn keep_bytes(t: Any, slot: u64, bytes: [u8]) -> Any needs { std.Unsafe, Hea
 pub fn publish(move term: Term) -> Any needs { std.Unsafe, Heap } {
     match std.hot.try_box_new_shared<Term>(move term) {
         .Ok(handle) => {
-            let block = Heap.malloc(size(BLOCK_BYTES))
+            let block = c_malloc(BLOCK_BYTES)
             if block.is_null() { let _ = std.hot.try_box_drop<Term>(handle); return null() }
             init_block(block, handle)
             block
@@ -214,8 +214,8 @@ pub fn terminal_free(t: Any) {
         if t.is_null() { return }
         if take(t) is .Some(term) { abandon(term); give(t, move term) }
         let _ = std.hot.try_box_drop<Term>(load<u64>(t))
-        for slot in 0..2 { Heap.free(load<Any>(t.at(AT_STRINGS + slot * 16))) }
-        Heap.free(t)
+        for slot in 0..2 { c_release(load<Any>(t.at(AT_STRINGS + slot * 16))) }
+        c_release(t)
     } }
 }
 
@@ -280,9 +280,9 @@ pub fn terminal_scroll_viewport(t: Any, how: CScroll) -> i32 {
             0 => term.vt.scroll(.Top),
             1 => term.vt.scroll(.Bottom),
             // libghostty counts down as positive; Blood counts into history as positive.
-            2 => term.vt.scroll(.Delta(0 - how.value)),
+            2 => term.vt.scroll(.Delta(0 - how.value.to_i64())),
             3 => scroll_to_row(mut term.vt, how.value.to_u64(), history),
-            4 => scroll_to_prompt(mut term.vt, how.value, history),
+            4 => scroll_to_prompt(mut term.vt, how.value.to_i64(), history),
             _ => return INVALID,
         }
         OK
