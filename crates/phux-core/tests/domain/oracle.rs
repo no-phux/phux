@@ -11,7 +11,7 @@
 
 use phux_core::{
     ArrangementOwner, EntryRef, EntryTarget, ExecState, ExitPolicy, Group, InverseEdit, Op,
-    OperationId, Org, ResourceKey, Session, SessionKey, SessionLifetime,
+    OperationId, Org, Resource, ResourceKey, ResourceKind, Session, SessionKey, SessionLifetime,
 };
 
 /// A rule a committed step broke.
@@ -125,7 +125,7 @@ pub(crate) fn undo_brings_back(org: &Org, original: &OperationId) -> Vec<Fault> 
         back.or_else(|| org.resource(key).map(|r| r.session))
     };
     let parts = org.resources().any(|child| {
-        let parent = child.provenance.parent;
+        let parent = terminal_of(org, child).map(|parent| parent.key);
         parent.is_some_and(|parent| home(&parent) != home(&child.key))
     });
     let doubled = inverse
@@ -143,7 +143,7 @@ pub(crate) fn undo_brings_back(org: &Org, original: &OperationId) -> Vec<Fault> 
 
 fn children(before: &Org, after: &Org, faults: &mut Vec<Fault>) {
     for child in before.resources() {
-        let Some(parent) = child.provenance.parent.and_then(|p| before.resource(&p)) else {
+        let Some(parent) = terminal_of(before, child) else {
             continue;
         };
         let (Some(child_now), Some(parent_now)) =
@@ -224,10 +224,16 @@ fn leaving(org: &Org, key: ResourceKey) -> bool {
         return false;
     };
     (stopping(&key) && record.on_exit == ExitPolicy::Remove)
-        || record
-            .provenance
-            .parent
-            .is_some_and(|parent| stopping(&parent) || leaving(org, parent))
+        || terminal_of(org, record).is_some_and(|parent| stopping(&parent.key))
+}
+
+/// The terminal a child goes with. A terminal goes with none, though its
+/// record may say where it was opened from; a job never has one.
+pub(crate) fn terminal_of<'a>(org: &'a Org, child: &Resource) -> Option<&'a Resource> {
+    let alone = [ResourceKind::Terminal, ResourceKind::Process];
+    let named = child.provenance.parent?;
+    let parent = org.resource(&named)?;
+    (!alone.contains(&child.kind) && parent.kind == ResourceKind::Terminal).then_some(parent)
 }
 
 pub(crate) fn groups<'a>(org: &'a Org, session: Option<&Session>) -> &'a [Group] {

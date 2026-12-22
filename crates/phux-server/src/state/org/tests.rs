@@ -342,3 +342,48 @@ fn ensure_storage_refusal_publishes_neither_resolution_nor_creation_receipt() {
         assert_eq!(replay.applied.reply, committed.applied.reply);
     }
 }
+
+/// Two agents a damaged store has name each other as parent. Each waits for
+/// what is bound to it to go first, and neither is bound to the other.
+#[test]
+fn two_records_that_name_each_other_can_both_be_retired() -> Result<(), String> {
+    let mut state = ServerState::new();
+    let (_, terminal) = state.seed_session("work");
+    let agent = |state: &mut ServerState| -> Result<ResourceKey, String> {
+        let launch = LaunchSpec::Agent(phux_core::resource::AgentLaunch {
+            provider: "claude".to_owned(),
+            native_id: None,
+        });
+        let id = state
+            .create_child(terminal, NewResource::child(launch, None), &Actor::owner())
+            .map_err(|refusal| refusal.to_string())?;
+        let record = state.registry().record(id);
+        Ok(record.ok_or("an agent has a record")?.key)
+    };
+    let pair = [agent(&mut state)?, agent(&mut state)?];
+    let org = state.org();
+    let mut resources: Vec<_> = org.resources().cloned().collect();
+    for row in &mut resources {
+        if let Some(at) = pair.iter().position(|key| *key == row.key) {
+            row.provenance.parent = Some(pair[1 - at]);
+        }
+    }
+    let org = phux_core::Org::restore(
+        *org.authority(),
+        org.instance(),
+        org.sessions().cloned(),
+        resources,
+        org.arrangements().cloned(),
+        [],
+    );
+    let org = org.map_err(|broken| format!("1.x opens this store: {broken}"))?;
+    state.sessions.registry = phux_core::Registry::new(org);
+    for key in pair {
+        let id = state.registry().resource_id(&key).ok_or("it is live")?;
+        assert_eq!(state.registry().children(id), []);
+        state.retire_record(id, ExitOutcome::exited(0));
+        assert!(state.org().resource(&key).is_none(), "it waits for nothing");
+    }
+    assert!(!state.has_pending_activation_reports());
+    Ok(())
+}

@@ -78,15 +78,13 @@ pub(super) fn resource_terminate(
 
 /// `resource` and everything bound to it, which closes with it.
 fn lineage(org: &crate::org::Org, resource: ResourceKey) -> Vec<ResourceKey> {
-    let mut all = vec![resource];
-    let mut next = 0;
-    while let Some(&parent) = all.get(next) {
-        let bound = |r: &&Resource| r.provenance.parent == Some(parent) && !all.contains(&r.key);
-        let children: Vec<_> = org.resources().filter(bound).map(|r| r.key).collect();
-        all.extend(children);
-        next += 1;
-    }
-    all
+    let bound = org
+        .resources()
+        .filter(|r| org.bound_to(r) == Some(resource));
+    // Nothing is bound to what is bound itself ([`crate::Org::bound_to`]).
+    std::iter::once(resource)
+        .chain(bound.map(|r| r.key))
+        .collect()
 }
 
 /// Refuse while `resource`'s activation is current or lost.

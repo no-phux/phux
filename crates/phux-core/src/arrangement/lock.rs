@@ -59,11 +59,10 @@ fn leaving(org: &Org, key: ResourceKey) -> bool {
     let Some(record) = org.resource(&key) else {
         return false;
     };
-    (stopping(org, key) && record.on_exit == ExitPolicy::Remove)
-        || record
-            .provenance
-            .parent
-            .is_some_and(|parent| stopping(org, parent) || leaving(org, parent))
+    let ends = stopping(org, key) && record.on_exit == ExitPolicy::Remove;
+    ends || org
+        .bound_to(record)
+        .is_some_and(|parent| stopping(org, parent))
 }
 
 fn stopping(org: &Org, key: ResourceKey) -> bool {

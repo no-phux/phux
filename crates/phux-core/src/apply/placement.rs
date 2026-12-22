@@ -183,7 +183,7 @@ fn with_bound(tx: &Tx<'_>, moves: &[(ResourceKey, SessionKey)]) -> Vec<Moving> {
         .filter_map(|session| tx.session(*session))
         .flat_map(|session| &session.members)
     {
-        if let Some(parent) = tx.resource(*member).and_then(|r| r.provenance.parent) {
+        if let Some(parent) = tx.resource(*member).and_then(|r| tx.org.bound_to(r)) {
             bound.entry(parent).or_default().push(*member);
         }
     }
@@ -239,7 +239,7 @@ fn move_with_undo(
     let mut shown: BTreeMap<(SessionKey, ResourceKey), Vec<ResourceKey>> = BTreeMap::new();
     for Moving { resource, to, with } in moves {
         let record = tx.resource(resource).ok_or(Refusal::NotFound)?;
-        let (from, parent) = (record.session, record.provenance.parent);
+        let (from, parent) = (record.session, tx.org.bound_to(record));
         if from == to {
             continue;
         }
@@ -307,7 +307,7 @@ fn require_beside_parent(tx: &Tx<'_>, resource: ResourceKey) -> Result<(), Refus
     let record = tx.resource(resource).ok_or(Refusal::Conflict {
         current: Revision::ZERO,
     })?;
-    let parent = record.provenance.parent.and_then(|p| tx.resource(p));
+    let parent = tx.org.bound_to(record).and_then(|p| tx.resource(p));
     if parent.is_some_and(|parent| parent.session == record.session) {
         return Ok(());
     }

@@ -12,7 +12,7 @@ use proptest::prelude::*;
 
 use crate::known_faults::KNOWN;
 use crate::layout_steps::{LayoutStep, layout_step};
-use crate::oracle::{faults, undo_brings_back};
+use crate::oracle::{faults, terminal_of, undo_brings_back};
 use crate::support::{Harness, job, shell};
 
 #[derive(Debug, Clone)]
@@ -514,7 +514,8 @@ fn check_handles(h: &Harness) -> Result<(), TestCaseError> {
         prop_assert_eq!(h.reg.session_of(id), h.reg.session_id(&r.session));
         let desc = h.reg.resource(id).unwrap();
         prop_assert_eq!(desc.kind, r.kind);
-        let parent = r.provenance.parent.and_then(|p| h.reg.resource_id(&p));
+        let parent = terminal_of(h.reg.org(), r);
+        let parent = parent.and_then(|p| h.reg.resource_id(&p.key));
         prop_assert_eq!(desc.parent, parent);
     }
     Ok(())
