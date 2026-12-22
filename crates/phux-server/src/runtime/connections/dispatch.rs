@@ -62,6 +62,9 @@ where
     let mut lane = input_lane.as_ref().map(InputLane::connect);
     let mut used_attach_ids = HashSet::new();
     let typed = super::typed::TypedStream::default();
+    // One gate for the server's life, so the connection keeps it rather than
+    // look it up under the state lock for every frame.
+    let upgrade_gate = state.with(|server| server.upgrade_gate().clone());
     // Written once by HELLO; a duplicate HELLO is fatal.
     let mut negotiated: Option<NegotiatedConnection> = None;
     // QUIC multi-stream only, taken once HELLO negotiates it.
@@ -123,6 +126,7 @@ where
             held_commands: &mut held_commands,
             forwards: &forwards,
             typed: &typed,
+            upgrade_gate: &upgrade_gate,
         };
         if let FrameFlow::Break(ending) = dispatch.admit_and_dispatch(&mut reader, &framed).await {
             break 'conn ending;
@@ -250,6 +254,8 @@ pub(in crate::runtime) struct FrameDispatch<'a> {
     pub(super) forwards: &'a crate::runtime::forward::Forwards,
     /// This connection's typed-input count, issued a token by `HELLO`.
     pub(super) typed: &'a super::typed::TypedStream,
+    /// Holds frames while an upgrade carries the state across.
+    pub(super) upgrade_gate: &'a crate::runtime::upgrade::gate::Gate,
 }
 
 pub(crate) type FrameFlow = std::ops::ControlFlow<ConnectionEnding>;
@@ -263,11 +269,10 @@ impl FrameDispatch<'_> {
         let origin = reader.frame_origin();
         // Answered now, a request would be lost with this image if an
         // upgrade is about to replace it.
-        let gate = self.state.with(|s| s.upgrade_gate().clone());
         tokio::select! {
             biased;
             () = self.token.cancelled() => return FrameFlow::Continue(()),
-            () = gate.passed() => {}
+            () = self.upgrade_gate.passed() => {}
         }
         // Count before admission, as the client did when sending. Hold the
         // guard through dispatch so a resume's count is final.
