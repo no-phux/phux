@@ -20,8 +20,7 @@ fn refused(said: &str) -> WordsError {
 
 /// One place as each kind of client says it.
 struct Sentence {
-    typed: Vec<(PlaceWord, Option<&'static str>)>,
-    typed_of: Option<&'static str>,
+    typed: &'static str,
     tool: serde_json::Value,
     means: Place,
     answer: &'static str,
@@ -29,67 +28,61 @@ struct Sentence {
 
 #[test]
 fn every_sentence_means_the_same_everywhere() {
-    let side = PlaceWord::Side;
     let sentences = [
         // phux open claude --right
         Sentence {
-            typed: vec![(side(Side::Right), None)],
-            typed_of: None,
+            typed: "--right",
             tool: json!({"right_of": "self"}),
             means: Place::Beside(Side::Right, Target::Asker.into()),
             answer: "right of self",
         },
         // phux open shell --below right
         Sentence {
-            typed: vec![(side(Side::Below), Some("right"))],
-            typed_of: None,
+            typed: "--below right",
             tool: json!({"below": "right"}),
             means: Place::Beside(Side::Below, Target::Beside(Side::Right).into()),
             answer: "below right",
         },
         // phux open shell --left --of @7
         Sentence {
-            typed: vec![(side(Side::Left), None)],
-            typed_of: Some("@7"),
+            typed: "--left --of @7",
             tool: json!({"left_of": "@7"}),
             means: Place::Beside(Side::Left, target("@7").into()),
             answer: "left of @7",
         },
         // phux open shell --above right --of %tests
         Sentence {
-            typed: vec![(side(Side::Above), Some("right"))],
-            typed_of: Some("%tests"),
+            typed: "--above right --of %tests",
             tool: json!({"above": "right", "of": "%tests"}),
             means: Place::Beside(Side::Above, phrase("right", Some("%tests"))),
             answer: "above right of %tests",
         },
         Sentence {
-            typed: vec![(PlaceWord::Stack, Some("studio/^3fga2c"))],
-            typed_of: None,
+            typed: "--stack studio/^3fga2c",
             tool: json!({"stack_with": "studio/^3fga2c"}),
             means: Place::Stack(target("studio/^3fga2c").into()),
             answer: "in a stack with studio/^3fga2c",
         },
         Sentence {
-            typed: vec![(PlaceWord::Tab, None)],
-            typed_of: None,
+            typed: "--tab",
             tool: json!({"new_tab": true}),
             means: Place::NewTab,
             answer: "in a new tab",
         },
         Sentence {
-            typed: vec![(PlaceWord::Detached, None)],
-            typed_of: None,
+            typed: "--detached",
             tool: json!({"detached": true}),
             means: Place::Detached,
             answer: "in no tab",
         },
     ];
     for sentence in sentences {
-        let typed = Place::read(sentence.typed, sentence.typed_of).unwrap();
-        let tool: PlaceArgs = serde_json::from_value(sentence.tool).unwrap();
-        assert_eq!(typed.as_ref(), Some(&sentence.means));
-        assert_eq!(tool.read().unwrap(), typed);
+        let args = sentence.typed.split(' ');
+        let (typed, rest) = Place::take(args).unwrap();
+        assert_eq!((typed.as_ref(), rest), (Some(&sentence.means), vec![]));
+        let mut tool = sentence.tool.as_object().unwrap().clone();
+        assert_eq!(PlaceArgs::take(&mut tool).unwrap(), typed);
+        assert!(tool.is_empty());
         assert_eq!(sentence.means.to_string(), sentence.answer);
         // And the server reads what a client says about the block.
         if let Some(near) = sentence.means.near() {
@@ -97,7 +90,7 @@ fn every_sentence_means_the_same_everywhere() {
         }
     }
     assert_eq!(Place::read([], None), Ok(None));
-    assert_eq!(PlaceArgs::default().read(), Ok(None));
+    assert_eq!(PlaceArgs::take(&mut serde_json::Map::new()), Ok(None));
 }
 
 /// A phrase as `RESOLVE` carries its words, read at the other end.
@@ -148,7 +141,6 @@ fn every_form_is_read_and_written_the_same() {
         "work:v1.2",
         "work:a:b",
         "my work",
-        "Right",
         "parent",
     ];
     for form in forms {
@@ -160,7 +152,7 @@ fn every_form_is_read_and_written_the_same() {
     for word in WORDS {
         assert!(!matches!(target(word), Target::Named(_)), "{word}");
     }
-    for name in ["Right", "up", "parent", "feature/left"] {
+    for name in ["up", "parent", "feature/left", "right-hand", "self test"] {
         assert!(matches!(target(name), Target::Named(_)), "{name}");
     }
     // A mark after a slash means another host, whatever that is called.
@@ -243,9 +235,165 @@ fn a_place_is_said_once_and_near_one_block() {
         read(&[(Stack, None)], Some("#build")).reason(),
         "not_one_block"
     );
-    // A tool that says something else as well is told, not half obeyed.
-    let more = json!({"right_of": "self", "ratio": 0.5});
-    assert!(serde_json::from_value::<PlaceArgs>(more).is_err());
+    // Where a side starts is one block too.
+    assert_eq!(
+        read(&[(right, Some("left"))], Some("#build")).reason(),
+        "not_one_block"
+    );
+    assert_eq!(
+        read(&[(right, Some("left"))], Some("a:b")).reason(),
+        "not_one_block"
+    );
+}
+
+#[test]
+fn a_name_after_a_side_is_the_thing_to_open() {
+    let take = |typed: &'static str| {
+        let (place, rest) = Place::take(typed.split(' ')).unwrap();
+        (place.unwrap().to_string(), rest)
+    };
+    assert_eq!(
+        take("--right claude"),
+        ("right of self".to_owned(), vec!["claude"])
+    );
+    assert_eq!(
+        take("claude --right"),
+        ("right of self".to_owned(), vec!["claude"])
+    );
+    let (place, rest) = take("--right shell htop");
+    assert_eq!((&*place, rest), ("right of self", vec!["shell", "htop"]));
+    for (typed, place) in [
+        ("--below right shell", "below right"),
+        ("--right self shell", "right of self"),
+        ("--left @7 shell", "left of @7"),
+        (
+            "--stack studio/%tests shell",
+            "in a stack with studio/%tests",
+        ),
+        ("shell --right --of @7", "right of @7"),
+        // Said outright, a name is a block.
+        ("--right=work shell", "right of work"),
+        ("--right-of work shell", "right of work"),
+        ("--of work --right shell", "right of work"),
+    ] {
+        assert_eq!(take(typed), (place.to_owned(), vec!["shell"]), "{typed}");
+    }
+    // What is to be run is nobody's place, and other arguments stay.
+    let (place, rest) = take("--name x --right shell -- ls --left --of");
+    assert_eq!(place, "right of self");
+    assert_eq!(rest.join(" "), "--name x shell -- ls --left --of");
+    let refused = |typed: &'static str| Place::take(typed.split(' ')).unwrap_err();
+    assert_eq!(refused("shell --of"), WordsError::NoBlock("--of"));
+    assert_eq!(
+        refused("--right --of @7 --of @9").to_string(),
+        "say once where to start, not both `@7` and `@9`"
+    );
+    // Another argument is never a block, unless it is said outright.
+    assert_eq!(
+        refused("--right-of --name x"),
+        WordsError::NoBlock("--right-of")
+    );
+    assert_eq!(refused("--of --right").reason(), "invalid_place");
+    assert_eq!(take("--right-of=--x shell").0, "right of --x");
+    assert_eq!(refused("--right --left shell").reason(), "invalid_place");
+    assert_eq!(refused("--tab=work shell").reason(), "invalid_place");
+    assert_eq!(refused("--right @x shell").reason(), "invalid_target");
+}
+
+#[test]
+fn a_misspelled_place_is_refused_and_never_no_place() {
+    let take = |args: serde_json::Value| {
+        let mut args = args.as_object().unwrap().clone();
+        let place = PlaceArgs::take(&mut args);
+        (place, args)
+    };
+    for (said, write) in [
+        ("right", "right_of"),
+        ("rightOf", ""),
+        ("right-of", "right_of"),
+        ("Right_Of", "right_of"),
+        ("above_of", "above"),
+        ("stack", "stack_with"),
+        ("newtab", ""),
+        ("tab", "new_tab"),
+    ] {
+        let (place, left) = take(json!({"flavor": "claude", said: "self"}));
+        if write.is_empty() {
+            // Nothing this knows, so it is left, and the tool refuses it.
+            assert_eq!((place, left.contains_key(said)), (Ok(None), true), "{said}");
+        } else {
+            let refused = WordsError::Argument(said.to_owned(), write);
+            assert_eq!(place, Err(refused), "{said}");
+        }
+    }
+    // The tool's own arguments are what is left.
+    let (place, left) = take(json!({"flavor": "claude", "right_of": "self", "of": null}));
+    assert_eq!(place.unwrap().unwrap().to_string(), "right of self");
+    assert_eq!(serde_json::Value::Object(left), json!({"flavor": "claude"}));
+    let kind = |args| take(args).0.unwrap_err().to_string();
+    assert_eq!(
+        kind(json!({"right_of": 7})),
+        "`right_of` takes text that names a block"
+    );
+    assert_eq!(
+        kind(json!({"new_tab": "yes"})),
+        "`new_tab` takes true or false"
+    );
+    assert_eq!(take(json!({"new_tab": false})).0, Ok(None));
+    let schema = serde_json::to_value(schemars::schema_for!(PlaceArgs)).unwrap();
+    assert_eq!(schema["additionalProperties"], json!(false));
+}
+
+#[test]
+fn what_is_nearly_a_word_is_not_taken_for_a_name() {
+    for (said, write) in [("Right", "right"), ("right ", "right"), (" SELF", "self")] {
+        let refused = refused(said);
+        assert_eq!(refused, WordsError::Nearly(said.to_owned(), write));
+        assert!(refused.to_string().contains(&format!("written `{write}`")));
+    }
+    // What phux itself answers with.
+    for said in [
+        "right of self",
+        "left of @7",
+        "above self",
+        "below right of %tests",
+    ] {
+        assert!(matches!(refused(said), WordsError::Answer(_)), "{said}");
+    }
+    let hint = |said: &str| target(said).hint();
+    assert!(hint("parent").unwrap().contains("`starter`"));
+    assert!(hint(&"a2".repeat(13)).unwrap().contains("`^`"));
+    assert_eq!(hint(&"a1".repeat(13)), None);
+    assert!(hint("work:logs.0").unwrap().contains("not counted"));
+    for said in ["work", "work:logs", "work:v1.x", "work:logs.", "@7"] {
+        assert_eq!(hint(said), None, "{said}");
+    }
+}
+
+#[test]
+fn a_refusal_is_short_and_can_be_printed() {
+    let long = "x".repeat(5_000_000);
+    let bad = [
+        format!("@{long}"),
+        format!("^{long}\u{1b}[2J"),
+        format!("%{long}"),
+        format!("a/#{long}\u{7}"),
+        "@\u{1b}[2J".to_owned(),
+        "^\u{1b}]0;x\u{7}".to_owned(),
+        "a\u{1b}/#b".to_owned(),
+        format!("work:{}", "1".repeat(5_000_000)),
+        format!("right of self\n{long}"),
+    ];
+    let place = |given: &str| {
+        let said = [(PlaceWord::Tab, Some(given))];
+        Place::read(said, None).unwrap_err()
+    };
+    let refused = bad.iter().map(|said| said.parse::<Target>().unwrap_err());
+    for refused in refused.chain(bad.iter().map(|said| place(said))) {
+        let text = refused.to_string();
+        assert!(text.len() < 400, "{} bytes", text.len());
+        assert!(!text.contains(char::is_control), "{text:?}");
+    }
 }
 
 #[test]
