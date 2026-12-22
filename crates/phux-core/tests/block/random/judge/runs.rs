@@ -26,6 +26,7 @@ pub fn check(case: &Case<'_>, out: &mut Faults) {
         | Op::RunSaved { block, .. }
         | Op::StopRun { block, .. }
         | Op::StartAgain { block, .. }
+        | Op::HandOver { block, .. }
         | Op::RunAgain { block, .. } => *block,
         _ => return,
     };
@@ -37,6 +38,7 @@ pub fn check(case: &Case<'_>, out: &mut Faults) {
         case.op,
         Op::RunStarted { run, .. }
             | Op::RunResumed { run, .. }
+            | Op::HandOver { run, .. }
             | Op::RunEnded { run, .. }
             | Op::RunLost { run, .. } if case.before.stops.contains_key(&(key, *run))
     ) {
@@ -98,6 +100,19 @@ fn said(case: &Case<'_>, was: Option<&Kept<Run>>, is: &Kept<Run>) -> bool {
             } => same.is_some_and(|was| {
                 (is.id, is.generation, is.state) == (*run, *generation, stops(was.state))
                     && is.server == case.server
+            }),
+            // The same run in the same state, with someone newer who is here.
+            Op::HandOver {
+                run, generation, ..
+            } => same.is_some_and(|was| {
+                let maker = case.op_block().map(|block| &block.made_by.creator);
+                let live = maker.and_then(|maker| case.creators.get(maker));
+                was.state != RunState::Starting
+                    && was.generation < *generation
+                    && live.is_some_and(|live| live.contains(generation))
+                    && (is.id, is.generation, is.state) == (*run, *generation, was.state)
+                    && is.server == case.server
+                    && is.proc == was.proc
             }),
             // The same run, asked of someone newer who is here.
             Op::StartAgain {

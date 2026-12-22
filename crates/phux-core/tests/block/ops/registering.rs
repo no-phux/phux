@@ -391,3 +391,78 @@ fn a_start_nobody_confirmed_is_asked_of_the_next_registration() {
     let stale = Refusal::Stale { current: Some(run) };
     assert_eq!(host.try_as(&server, again(5)).unwrap_err(), stale);
 }
+
+#[test]
+fn a_proven_registration_takes_its_run_from_an_outsider() {
+    let mut host = Host::new();
+    let session = host.work();
+    // 3 announced it and went away, 4 took it, and 5 proves that it is 3's.
+    let talk = host.announce(announced("talk"), detached(session));
+    let run = host.run(talk);
+    host.register(OUTSIDE, 4);
+    let resumed = |n| Op::RunResumed {
+        block: talk,
+        run,
+        generation: generation(n),
+        proc: None,
+    };
+    host.try_as(&creator(OUTSIDE, 4), resumed(4)).unwrap();
+    let both = [generation(4), generation(5)].into();
+    host.creators.insert(OUTSIDE.parse().unwrap(), both);
+    let held = |n| Refusal::HeldElsewhere {
+        block: talk,
+        generation: generation(n),
+    };
+    let five = creator(OUTSIDE, 5);
+    assert_eq!(host.try_as(&five, resumed(5)).unwrap_err(), held(4));
+
+    let hand = |n| Op::HandOver {
+        block: talk,
+        run,
+        generation: generation(n),
+    };
+    let server = Caller::server();
+    for caller in [five.clone(), creator(OUTSIDE, 4), super::host::owner()] {
+        let refused = host.try_as(&caller, hand(5)).unwrap_err();
+        assert_eq!(refused, Refusal::NotTheOwner, "only the server knows");
+    }
+    let away = Refusal::CreatorAway(OUTSIDE.parse().unwrap());
+    assert_eq!(host.try_as(&server, hand(6)).unwrap_err(), away);
+    assert_eq!(
+        host.try_as(&server, hand(4)).unwrap_err(),
+        Refusal::NotTheOwner
+    );
+    let done = host.report(hand(5));
+    assert!(done.effects.is_empty());
+    host.try_as(&five, resumed(5)).unwrap();
+    let four = creator(OUTSIDE, 4);
+    assert_eq!(host.try_as(&four, resumed(4)).unwrap_err(), held(5));
+
+    // The same for what must stop and has no block any more.
+    host.ok(close(CloseTarget::Block(talk), 0));
+    let both = [generation(5), generation(6)].into();
+    host.creators.insert(OUTSIDE.parse().unwrap(), both);
+    let told = host.report(hand(6));
+    assert!(matches!(
+        &told.effects[..],
+        [Effect::Stop { generation: to, .. }] if *to == generation(6)
+    ));
+    let ended = Op::RunEnded {
+        block: talk,
+        run,
+        outcome: Outcome::Finished { ok: true },
+    };
+    host.try_as(&creator(OUTSIDE, 6), ended).unwrap();
+    assert_eq!(host.model.stops().count(), 0);
+
+    let asked = host.open(new_block(LOCAL), new_tab(session));
+    let live = host.creators.get_mut(&LOCAL.parse().unwrap()).unwrap();
+    live.insert(generation(4));
+    let starting = Op::HandOver {
+        block: asked,
+        run: host.run(asked),
+        generation: generation(4),
+    };
+    let refused = host.try_as(&server, starting).unwrap_err();
+    assert!(matches!(refused, Refusal::Invalid(_)));
+}

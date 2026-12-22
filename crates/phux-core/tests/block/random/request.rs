@@ -3,8 +3,8 @@
 use phux_core::block::{
     Attribution, Block, BlockKey, BlockRef, Caller, Claim, CloseTarget, CreatorGeneration,
     CreatorName, EndsWith, Evidence, Facts, Filled, FlavorRef, HostKey, LayoutNode, NewBlock,
-    NewStack, NewTab, OnEnd, OutsideKind, Party, PlaceAt, Reach, Record, Registered, Role, Share,
-    StartNow, Why,
+    NewStack, NewTab, OnEnd, OutsideKind, Party, PlaceAt, Reach, Record, Registered, Role,
+    RunState, Share, StartNow, Why,
 };
 use phux_core::{Actor, PrincipalId, SessionKey, Verb};
 
@@ -187,15 +187,20 @@ impl Machine {
     }
 
     /// The block a creator speaks about. Seldom anything but one that is
-    /// starting is worth asking for again.
+    /// starting is worth asking for again, or one that is going worth proving.
     pub fn to_ask_for(&self, pick: Pick, word: Word) -> Option<BlockKey> {
-        let starts = |row: &&phux_core::block::Block| {
-            let run = row.run.as_ref();
-            run.is_some_and(|run| run.state == phux_core::block::RunState::Starting)
+        let fits = |row: &&phux_core::block::Block| {
+            let state = row.run.as_ref().map(|run| run.state);
+            let starting = state == Some(RunState::Starting);
+            match word {
+                Word::Again => starting,
+                Word::Proved => !starting && state.is_some_and(RunState::may_be_running),
+                _ => true,
+            }
         };
-        let starting: Vec<_> = self.model.blocks().filter(starts).map(|b| b.key).collect();
-        if matches!(word, Word::Again) && !starting.is_empty() {
-            return pick.of(&starting, &[]);
+        let fit: Vec<_> = self.model.blocks().filter(fits).map(|b| b.key).collect();
+        if matches!(word, Word::Again | Word::Proved) && !fit.is_empty() {
+            return pick.of(&fit, &[]);
         }
         self.a_block(pick)
     }
