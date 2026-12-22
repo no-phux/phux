@@ -213,7 +213,7 @@ async fn ending_a_held_session_spares_the_one_a_pane_moved_to() {
             assert_eq!(s.move_resource_to(moves, other, &owner), Ok(()));
             (held.ok().flatten().unwrap_or_default(), ended, other)
         });
-        expire(&state, seq, &tokio_util::sync::CancellationToken::new());
+        assert!(expire(&state, seq, &tokio_util::sync::CancellationToken::new()).is_ok());
         state.with(|s| {
             assert!(s.registry().session(ended).is_none(), "the held one ends");
             assert!(s.registry().session(other).is_some(), "the other stays");

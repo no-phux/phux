@@ -219,3 +219,28 @@ fn undoing_a_session_close_leaves_an_earlier_pane_close_as_it_was() {
         assert_eq!(outcome, Ok(()));
     }
 }
+
+/// A store that refuses the write when the wait ends delays the close; it
+/// does not drop it. Undo still works until then.
+#[test]
+fn a_held_session_ends_once_its_store_takes_the_write() {
+    for undone in [false, true] {
+        let outcome = with_model(async |model| {
+            let store = crate::org_store::MemOrgStore::default();
+            let fail = store.fail_commits();
+            model.state.with_mut(|s| s.set_org_store(Box::new(store)));
+            model.hold(&model.members("one"), true);
+            fail.store(true, std::sync::atomic::Ordering::Relaxed);
+            model.expire().await;
+            assert!(model.session("one").is_some(), "the store refused");
+            fail.store(false, std::sync::atomic::Ordering::Relaxed);
+            if undone {
+                assert!(matches!(model.reopen(None), CommandResult::OkWith(_)));
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            assert_eq!(model.session("one").is_some(), undone);
+            Some(())
+        });
+        assert_eq!(outcome, Ok(()));
+    }
+}

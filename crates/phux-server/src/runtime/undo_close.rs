@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use phux_core::arrangement::{Arrangement, EntryRef, Group, LayoutNode, SplitDir};
 use phux_core::ids::ResourceId;
-use phux_core::{ArrangementOwner, Op, Resource, ResourceKey, ResourceKind, SessionKey};
+use phux_core::{ArrangementOwner, Op, Refusal, Resource, ResourceKey, ResourceKind, SessionKey};
 use phux_protocol::ids::ResourceId as WireResourceId;
 use phux_protocol::wire::frame::{CloseReason, CommandResult, CommandValue, ErrorCode};
 use tokio_util::sync::CancellationToken;
@@ -27,8 +27,11 @@ use crate::state::{ClientId, CloseAttribution, ServerState, SharedState};
 /// The longest grace a client may ask for.
 pub(crate) const MAX_GRACE: Duration = Duration::from_secs(600);
 
+/// How long a close the store refused waits before it is tried again.
+const RETRY: Duration = Duration::from_secs(5);
+
 /// One close waiting out its grace.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct HeldClose {
     seq: u64,
     keys: Vec<ResourceKey>,
@@ -108,7 +111,9 @@ pub(crate) fn handle_hold(
     let (state, root_token) = (state.clone(), root_token.clone());
     tokio::task::spawn_local(async move {
         tokio::time::sleep(grace).await;
-        expire(&state, seq, &root_token);
+        while expire(&state, seq, &root_token).is_err() {
+            tokio::time::sleep(RETRY).await;
+        }
     });
     CommandResult::Ok
 }
@@ -121,29 +126,45 @@ pub(crate) fn handle_reopen(state: &SharedState, ids: &[WireResourceId]) -> Comm
     }
 }
 
+/// The store refused the write a close needs; it still waits, and can still be
+/// undone.
+#[derive(Debug)]
+struct StoreRefused;
+
 /// Close a held close whose grace ran out, unless it was reopened.
-fn expire(state: &SharedState, seq: u64, root_token: &CancellationToken) {
+fn expire(
+    state: &SharedState,
+    seq: u64,
+    root_token: &CancellationToken,
+) -> Result<(), StoreRefused> {
     let Some((held, whole)) = state.with_mut(|s| {
         settle(s);
-        let closes = &mut s.held_closes_mut().closes;
-        let at = closes.iter().position(|c| c.seq == seq)?;
-        let held = closes.remove(at);
+        let held = s.held_closes_mut().closes.iter().find(|c| c.seq == seq)?;
+        let held = held.clone();
         let whole = held.end_session && nothing_joined(s, &held);
         Some((held, whole))
     }) else {
-        return;
+        return Ok(());
     };
     let Closer { client, actor } = &held.by;
     let ended = if whole {
-        end_held_session(state, held.session, *client, actor, root_token)
-            .map_err(|refusal| refusal.to_string())
+        end_held_session(state, held.session, *client, actor, root_token).map_err(|refusal| {
+            let retry = matches!(refusal, Refusal::StoreFailure { .. });
+            (refusal.to_string(), retry)
+        })
     } else {
-        close_panes(state, &held)
+        close_panes(state, &held).map_err(|reason| (reason, false))
     };
-    if let Err(reason) = ended {
+    if let Err((reason, true)) = &ended {
+        warn!(%reason, "a closed session could not be ended yet; trying again");
+        return Err(StoreRefused);
+    }
+    state.with_mut(|s| s.held_closes_mut().closes.retain(|c| c.seq != seq));
+    if let Err((reason, _)) = ended {
         // The caller was told `OK` long ago: this is all that says it.
         warn!(%reason, end_session = held.end_session, "a close was refused when its undo time ran out");
     }
+    Ok(())
 }
 
 /// Whether ending `held`'s session ends no running terminal its close did not
