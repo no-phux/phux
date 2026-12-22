@@ -57,14 +57,6 @@ impl Level {
         t.roles.text.dim
     }
 
-    /// What its fold shows and hides.
-    const fn holds(self) -> &'static str {
-        match self {
-            Self::Host | Self::Project => "sessions",
-            Self::Group | Self::Session => "rows",
-        }
-    }
-
     /// The heading's line, keyed `key`: its height, its room above and
     /// its insets, a hover group for its revealed parts.
     pub(crate) fn shell(self, key: impl rune::IntoMemoKey, t: &Tokens) -> El {
@@ -90,6 +82,7 @@ impl Level {
         text(words.into())
             .font(self.font(t))
             .color(self.ink(t).paint())
+            .group_color(t.roles.text.text.paint())
             .truncate()
             .grow(1.0)
     }
@@ -104,9 +97,21 @@ impl Level {
 
     /// What the fold's press does, for its tooltip.
     pub(super) fn fold_help(self, folded: bool) -> String {
-        let verb = if folded { "Show" } else { "Hide" };
-        format!("{verb} {}", self.holds())
+        let verb = if folded { "Expand" } else { "Collapse" };
+        let kind = match self {
+            Self::Host => "host",
+            Self::Project => "project",
+            Self::Group => "group",
+            Self::Session => "session",
+        };
+        format!("{verb} {kind}")
     }
+}
+
+/// The name's leading padding fills the seam beside the disclosure. The
+/// pointer can travel between them without crossing an inactive strip.
+pub(super) fn session_shell(key: String, t: &Tokens) -> El {
+    t.kit.interactive(Level::Session.shell(key, t).gap(0.0))
 }
 
 /// A folded session's attention cue: the needs-you shape and count when
