@@ -66,6 +66,24 @@ impl ControlPlane {
         self.submit_spawn_with_replay(request, true)
     }
 
+    /// [`Self::submit_spawn`] for a terminal that gets a tab of its own in its
+    /// session, made with it. A server that cannot place one starts it in no
+    /// tab, as `submit_spawn` does.
+    pub fn submit_tab_spawn(&mut self, request: SpawnRequest) -> WorkflowSubmission {
+        let session = request.session_id.or(self.selected_session);
+        let Some(session) = session.filter(|session| self.placing_key(*session).is_some()) else {
+            return self.submit_spawn(request);
+        };
+        let request_id = self.next_request_id();
+        match self.create_in_session(request_id, session, request) {
+            Ok(operation) => WorkflowSubmission::Journaled {
+                request_id: Some(request_id),
+                operation,
+            },
+            Err(reason) => WorkflowSubmission::NotQueued { reason },
+        }
+    }
+
     /// Submit once-only setup without allowing ambiguous reconnect replay.
     pub fn submit_spawn_once(&mut self, request: SpawnRequest) -> WorkflowSubmission {
         self.submit_spawn_with_replay(request, false)
@@ -320,21 +338,12 @@ impl ControlPlane {
         session: u32,
         request: SpawnRequest,
     ) -> Result<phux_protocol::ids::OperationId, String> {
-        let placed = self
-            .server
-            .as_ref()
-            .is_some_and(|server| server.has_ext(ServerFeatureExt::CreatePlacement));
-        if !placed || !self.organization_supported() || !self.organization.is_live() {
-            return Err(NO_SESSION_HOST.into());
-        }
-        let Some(key) = self
-            .organization
-            .session_by_live(SessionId::new(session))
-            .map(|record| record.key)
-        else {
+        let Some(key) = self.placing_key(session) else {
             return Err(NO_SESSION_HOST.into());
         };
-        let mut launch = LaunchSpec::new(request.command.unwrap_or_default()).with_cwd(request.cwd);
+        let mut launch = LaunchSpec::new(request.command.unwrap_or_default())
+            .with_cwd(request.cwd)
+            .with_size(request.initial_size);
         launch.env = request.env.unwrap_or_default();
         let command = Command::ResourceCreate {
             operation: mint_operation(),
@@ -352,6 +361,19 @@ impl ControlPlane {
         self.org.spawns.push((operation, request_id));
         self.flush_org_journal();
         Ok(operation)
+    }
+
+    /// `session`'s key, when the server can make a terminal in it with a tab.
+    fn placing_key(&self, session: u32) -> Option<phux_protocol::ids::SessionKey> {
+        let server = self.server.as_ref()?;
+        if !server.has_ext(ServerFeatureExt::CreatePlacement)
+            || !self.organization_supported()
+            || !self.organization.is_live()
+        {
+            return None;
+        }
+        let record = (self.organization).session_by_live(SessionId::new(session))?;
+        Some(record.key)
     }
 
     /// Settle a [`Self::create_in_session`] spawn as
