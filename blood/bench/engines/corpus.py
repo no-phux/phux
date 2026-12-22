@@ -15,7 +15,7 @@ open('corpus/sgr','wb').write(fill(lambda i:(''.join(f'\x1b[{R.choice([1,3,4,7,2
 M=(1<<64)-1
 def line(i):
     s=0x70687578736c6f67^(i*0x9e3779b97f4a7c15&M); s^=s<<13&M; s^=s>>7; s^=s<<17&M
-    return f"{i:05} λ={s:016x} 東京 e\u0301cole 🦀 مرحبا\r\n".encode()
+    return f"{i:05} λ={s:016x} 東京 e\u0301cole \U0001f980 مرحبا\r\n".encode()
 open('corpus/unicode','wb').write(fill(line))
 def tui(i):
     o='\x1b[?2026h'
@@ -30,7 +30,7 @@ def tok(r,wild):
     n=lambda hi:r.choice(['',str(r.randrange(hi)),str(r.randrange(hi))])
     k=r.randrange(24 if wild else 17)
     if k<4: return r.choice(W)+' '
-    if k==4: return r.choice(['東京','🦀','é','e\u0301','👨‍👩‍👧','ﬁ','한국','Ω','🇺🇸','❤️'])
+    if k==4: return r.choice(['東京','\U0001f980','é','e\u0301','\U0001f468‍\U0001f469‍\U0001f467','ﬁ','한국','Ω','\U0001f1fa\U0001f1f8','\u2764\ufe0f'])
     if k==5: return r.choice(['\r\n','\n','\r','\b','\t'])
     if k==6: return f'\x1b[{n(26)};{n(82)}H'
     if k==7: return f'\x1b[{n(6)}{r.choice("ABCDEFG")}'
@@ -57,7 +57,7 @@ for name,wild,count in(('core',0,3000),('wild',1,3000)):
             b=('\x1b[?2027h'+''.join(tok(r,wild) for _ in range(r.randrange(5,90)))).encode()
             f.write(struct.pack('<I',len(b))+b)
 # reflow: shell-like history for scrollback and resize, in both grapheme modes
-r=random.Random(11);W2="the quick brown fox src/main.rs error warning 0x1f ok build https://example.com/a/very/long/path/that/keeps/going 你好 世界 e\u0301 👩‍👻 日本語テキスト -- {}".split()
+r=random.Random(11);W2="the quick brown fox src/main.rs error warning 0x1f ok build https://example.com/a/very/long/path/that/keeps/going 你好 世界 e\u0301 \U0001f469‍\U0001f47b 日本語テキスト -- {}".split()
 cases=[]
 for _ in range(1000):
     t=''
