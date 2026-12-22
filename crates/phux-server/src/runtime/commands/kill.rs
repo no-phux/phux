@@ -137,16 +137,14 @@ pub(crate) fn handle_close_tab_resources(
 
 /// The local close of a whole session's panes that also deletes the session
 /// they empty, a persistent one included: a `HOLD_CLOSE` with `end_session`,
-/// admitted on `TERMINATE` for the session. `held` is the session a finished
-/// grace was for, the only one it may delete; `None` ends at once every
-/// session `ids` empties, as admission checked each.
+/// admitted on `TERMINATE` for each session, and no grace. One with a grace
+/// ends by `SESSION_KILL` (`undo_close.rs`).
 pub(crate) fn kill_session_panes(
     state: &SharedState,
     ids: &[phux_protocol::ids::ResourceId],
-    held: Option<phux_core::SessionKey>,
 ) -> CommandResult {
     let attribution = crate::state::CloseAttribution::default();
-    match kill_local_batch(state, ids, attribution, Batch::EndSession(held)) {
+    match kill_local_batch(state, ids, attribution, Batch::EndSession) {
         Ok(_) => CommandResult::Ok,
         Err(refused) => refused,
     }
@@ -190,8 +188,8 @@ struct LocalKillResults {
 enum Batch {
     Kill,
     CloseTab,
-    /// Also delete the sessions the batch empties, or only the one given.
-    EndSession(Option<phux_core::SessionKey>),
+    /// Also delete the sessions the batch empties.
+    EndSession,
 }
 
 impl Batch {
@@ -199,7 +197,7 @@ impl Batch {
         match self {
             Self::Kill => "KILL_RESOURCES",
             Self::CloseTab => "CLOSE_TAB_RESOURCES",
-            Self::EndSession(_) => "HOLD_CLOSE",
+            Self::EndSession => "HOLD_CLOSE",
         }
     }
 
@@ -209,14 +207,10 @@ impl Batch {
         s: &crate::state::ServerState,
         targets: &[phux_core::ids::ResourceId],
     ) -> Vec<phux_core::ids::SessionId> {
-        let Self::EndSession(held) = self else {
-            return Vec::new();
-        };
-        let mut covered = s.sessions_covered_by(targets);
-        if held.is_some() {
-            covered.retain(|id| s.registry().session_key(*id) == held);
+        match self {
+            Self::EndSession => s.sessions_covered_by(targets),
+            Self::Kill | Self::CloseTab => Vec::new(),
         }
-        covered
     }
 }
 

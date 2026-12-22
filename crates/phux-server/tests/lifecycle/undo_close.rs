@@ -5,11 +5,16 @@
 use std::time::Duration;
 
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{Command, CommandResult, CommandValue};
+use phux_protocol::wire::frame::{
+    AgentEvent, Command, CommandResult, CommandValue, ResourceLifecycle, SpawnResource,
+};
 use phux_protocol::wire::info::SessionSnapshot;
-use phux_server_testkit::command;
+use phux_server_testkit::{Spawn, command};
 
-use crate::common::{Server, create_seeded, state, wait_for_state};
+use crate::common::{
+    Seen, Server, create_seeded, find, next_event, session, sh, spawned, state, subscribe,
+    wait_for_state,
+};
 
 fn lists(snapshot: &SessionSnapshot, pane: &ResourceId) -> bool {
     snapshot.resources.iter().any(|r| &r.id == pane)
@@ -75,26 +80,78 @@ fn a_held_pane_is_freed_when_its_grace_ends() {
     });
 }
 
+fn close_session(pane: &ResourceId, grace_ms: u32) -> Command {
+    Command::HoldClose {
+        ids: vec![pane.clone()],
+        grace_ms,
+        end_session: true,
+    }
+}
+
+/// A finished pane kept for its result is not in what a client lists, so the
+/// close doesn't name it. The session ends all the same, by the connection
+/// that closed it, which has gone.
 #[test]
 fn a_held_session_is_deleted_when_its_grace_ends() {
     phux_server_testkit::run_local(async {
         let server = Server::pty(Some("anchor"));
         let mut conn = server.connect().await;
+        let mut events = server.connect().await;
+        subscribe(&mut events, 1, None, Some(u64::MAX)).await;
         let pane = create_seeded(&mut conn, 1, "work", true).await;
-
-        let close = Command::HoldClose {
-            ids: vec![pane.clone()],
-            grace_ms: 200,
-            end_session: true,
+        let finished = Spawn {
+            owner_terminal: Some(pane.clone()),
+            resource: Some(Box::new(
+                SpawnResource::default().with_retain_secs(Some(600)),
+            )),
+            ..sh("exit 3")
         };
-        assert!(matches!(
-            command(&mut conn, 2, close).await,
-            CommandResult::Ok
-        ));
-        wait_for_state(&mut conn, 10, "the held session to go", |s| {
-            crate::common::session(s, "work").is_none()
+        let finished = spawned(&mut conn, 2, finished).await;
+        wait_for_state(&mut conn, 10, "it to exit", |s| {
+            find(s, &finished).is_some_and(|r| matches!(r.lifecycle, ResourceLifecycle::Exited))
         })
         .await;
+
+        let mut desk = server.connect().await;
+        let held = command(&mut desk, 3, close_session(&pane, 200)).await;
+        assert!(matches!(held, CommandResult::Ok), "{held:?}");
+        drop(desk);
+        let closed = next_event(&mut events, |e: &Seen| {
+            e.terminal.as_ref() == Some(&pane)
+                && matches!(e.event, AgentEvent::ResourceClosed { .. })
+        })
+        .await;
+        assert!(closed.stamp.is_some_and(|stamp| stamp.actor.is_some()));
+        wait_for_state(&mut conn, 100, "the held session to go", |s| {
+            session(s, "work").is_none()
+        })
+        .await;
+        drop((conn, events));
+        server.stop().await;
+    });
+}
+
+/// A pane someone opened during the wait is not what was closed: it runs on
+/// in its session, and only the closed ones end.
+#[test]
+fn a_pane_opened_during_the_wait_outlives_a_held_session() {
+    phux_server_testkit::run_local(async {
+        let server = Server::pty(Some("anchor"));
+        let mut conn = server.connect().await;
+        let pane = create_seeded(&mut conn, 1, "work", true).await;
+        let held = command(&mut conn, 2, close_session(&pane, 700)).await;
+        assert!(matches!(held, CommandResult::Ok), "{held:?}");
+        let opened = Spawn {
+            owner_terminal: Some(pane.clone()),
+            ..sh("read _")
+        };
+        let opened = spawned(&mut conn, 3, opened).await;
+        let after = wait_for_state(&mut conn, 10, "the held pane to close", |s| {
+            !lists(s, &pane)
+        })
+        .await;
+        assert!(lists(&after, &opened), "the new pane runs on");
+        assert!(session(&after, "work").is_some(), "in its session");
         drop(conn);
         server.stop().await;
     });

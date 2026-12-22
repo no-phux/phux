@@ -172,7 +172,9 @@ impl Model {
                 crate::runtime::commands::kill::handle_close_tab_resources(&self.state, &ids);
             }
             Step::Hold { rs, end } => {
+                // One never started has no wire id to name it by.
                 intent.hides = self.picked(rs);
+                intent.hides.retain(|r| self.wire(*r).is_some());
                 self.hold(&intent.hides, *end);
                 if *end {
                     let session = |r| self.org().resource(r).map(|r| r.session);
@@ -185,6 +187,8 @@ impl Model {
             }
             Step::Expire => {
                 intent.ends = std::mem::take(&mut self.closing);
+                // As for a `SessionKill` below.
+                intent.empties_locks = !intent.ends.is_empty();
                 self.expire().await;
             }
             Step::SessionKill { s } => {
