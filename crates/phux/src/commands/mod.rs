@@ -153,6 +153,8 @@ pub(crate) mod terminal;
 pub(crate) mod terminfo;
 pub(crate) mod theme;
 pub(crate) mod toml_registry;
+#[cfg(feature = "decision-inbox")]
+mod triage;
 pub(crate) mod update;
 pub(crate) mod upgrade;
 pub(crate) mod upload;

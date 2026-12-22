@@ -10,6 +10,9 @@ pub(super) use super::decision_live::call;
 
 /// Review and answer durable decisions
 ///
+/// With no arguments, open keyboard triage. Tab switches views; j/k move;
+/// Enter opens a decision, Space steers, p visits its live pane, q quits.
+///
 /// Use list, get, put, act or events with a JSON object. A write uses
 /// `expected_revision`; act also requires a stable `request_id`. Watch emits
 /// decision.changed notifications. rpc accepts one JSON-RPC 2.0 call per line.
@@ -38,6 +41,9 @@ pub(crate) fn run(args: &Args, socket: Option<&Path>) -> ExitCode {
         Ok(client) => client,
         Err(exit) => return exit,
     };
+    if args.method.is_none() && !json {
+        return super::triage::run(socket, client);
+    }
     let call = |method: &str, params| call(socket, &client, method, params);
     let method = args.method.as_deref().unwrap_or("list");
     match execute(method, args.params.as_deref(), json, &call) {

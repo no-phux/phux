@@ -14,6 +14,20 @@ mod questions;
 #[cfg(test)]
 mod tests;
 
+/// Revalidate on the actual viewer connection: a replacement daemon may
+/// reuse a pane number between a list read and the native attach.
+pub(super) async fn verify_drill(
+    conn: &mut phux_client::attach::connection::Connection,
+    selected: &Decision,
+) -> Result<(), String> {
+    let mut rows = Vec::new();
+    questions::collect(conn, &mut rows).await?;
+    if !rows.iter().any(|live| &live.item == selected) {
+        return Err("Decision changed; review before opening".into());
+    }
+    Ok(())
+}
+
 struct Live {
     item: Decision,
     route: Route,

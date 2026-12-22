@@ -4257,6 +4257,7 @@ dependencies = [
  "phux-server-testkit",
  "phux-vt",
  "phux-wire-fixtures",
+ "phux-work",
  "proptest",
  "ratatui",
  "ratcn",

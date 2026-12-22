@@ -12,9 +12,10 @@ use ratatui::layout::Rect;
 use ratatui::style::Color;
 
 use crate::render::{ChromeBreakpoints, Theme};
+pub(crate) use emit::emit_buffer;
+use emit::emit_buffer_clipped;
 #[cfg(test)]
 use emit::emit_row_span;
-use emit::{emit_buffer, emit_buffer_clipped};
 
 mod command;
 pub(crate) mod confirm;

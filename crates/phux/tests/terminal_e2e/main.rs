@@ -21,6 +21,8 @@ mod ask_e2e;
 mod attach_roles_e2e;
 mod clipboard_e2e;
 mod cursor_color_e2e;
+#[cfg(feature = "decision-inbox")]
+mod decision;
 mod fleet_sidebar_e2e;
 mod ghostty_theme_e2e;
 mod native_e2e;
