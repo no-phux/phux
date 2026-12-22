@@ -1533,7 +1533,7 @@ mod tests {
             secret_file: Some(Path::new("/tmp/pair-secret")),
             surface: super::SecretSurface::QrAndFile,
             hide_bearer: true,
-            confirm: false,
+            after: super::card::AfterMint::Exit,
         };
         let body = super::card::secret_file_body(&secret);
         assert!(body.contains(&format!("token={token}")));

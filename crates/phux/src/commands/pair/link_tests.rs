@@ -69,7 +69,7 @@ fn the_expiry_line_states_a_single_use_deadline_plainly() {
         secret_file: None,
         surface: super::SecretSurface::Text,
         hide_bearer: false,
-        confirm: false,
+        after: super::card::AfterMint::Exit,
     };
     let line = super::card::expiry_text(&secret);
     assert!(
