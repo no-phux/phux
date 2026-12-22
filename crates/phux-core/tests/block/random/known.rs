@@ -326,3 +326,22 @@ fn an_old_layout_does_not_undo_what_its_client_did_not_see() {
     ];
     holds(history, (2, 1));
 }
+
+/// The request that opened a helper said whom it works for, by name.
+#[test]
+fn a_block_not_shared_any_more_is_named_in_no_answer() {
+    let helper = New {
+        acts: Acts::For(FIRST),
+        ..NEW
+    };
+    let by_lead = Step {
+        who: Who::Block(FIRST),
+        ..on(0, open(helper, At::NewTab(None, None)))
+    };
+    let history = [
+        on(0, open(NEW, At::NewTab(None, None))),
+        by_lead,
+        on(0, Act::Withdraw(FIRST, 3, Voice::Creator)),
+    ];
+    holds_on(&history, (3, 0));
+}
