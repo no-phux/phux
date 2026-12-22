@@ -7,7 +7,7 @@ use phux_server::org_store::v2::{Beside, Error, READS, Seed, Store};
 
 use crate::host::Host;
 use crate::server::{Server, busy};
-use crate::support::{crashed, files, raw};
+use crate::support::{crashed, files, raw, reseal};
 
 fn seed() -> Seed {
     Seed::new(Host::new().model.into_rows())
@@ -30,6 +30,7 @@ fn a_file_for_newer_readers_is_refused_unchanged() {
         [(READS + 1).to_be_bytes().as_slice()],
     )
     .unwrap();
+    reseal(&db, "meta");
     drop(db);
     let held = |dir| {
         let mut held = files(dir);
@@ -58,12 +59,14 @@ fn a_newer_format_that_old_readers_may_read_is_not_refused() {
     let server = Server::new();
     let path = server.path();
     let (_dir, _, now) = server.stop();
-    raw(&path)
-        .execute(
-            "UPDATE meta SET v = ?1 WHERE k = 'format'",
-            [99_u32.to_be_bytes().as_slice()],
-        )
-        .unwrap();
+    let db = raw(&path);
+    db.execute(
+        "UPDATE meta SET v = ?1 WHERE k = 'format'",
+        [99_u32.to_be_bytes().as_slice()],
+    )
+    .unwrap();
+    reseal(&db, "meta");
+    drop(db);
     drop(Store::open(&path, now).unwrap());
     let format: Vec<u8> = raw(&path)
         .query_row("SELECT v FROM meta WHERE k = 'format'", [], |row| {
@@ -161,9 +164,14 @@ fn a_foreign_write_ends_this_servers_writes() {
         session,
         name: "nothing changed, so this is fine".to_owned(),
     });
-    raw(&server.path())
-        .execute("INSERT INTO meta (k, v) VALUES ('foreign', x'00')", [])
-        .unwrap();
+    let db = raw(&server.path());
+    db.execute(
+        "INSERT INTO meta (k, v, sum) VALUES ('foreign', x'00', x'')",
+        [],
+    )
+    .unwrap();
+    reseal(&db, "meta");
+    drop(db);
     let rename = server.host.ok(Op::SessionRename {
         session,
         name: "lost".to_owned(),
@@ -171,7 +179,7 @@ fn a_foreign_write_ends_this_servers_writes() {
     let now = server.now();
     let refused = server
         .store
-        .commit(&rename.transition, &Beside::default(), 9, now);
+        .commit(&rename.transition, &Beside::default(), 3, now);
     assert!(matches!(refused, Err(Error::StaleWriter(_))), "{refused:?}");
     let kept = server.after_crash();
     assert_eq!(kept.journal_seq, 2);

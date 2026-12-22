@@ -2,11 +2,11 @@
 
 use std::collections::BTreeSet;
 
-use phux_core::block::{CreatorGeneration, CreatorName};
+use phux_core::block::{CloseTarget, CreatorGeneration, CreatorName, Delta};
 use phux_core::{SessionLifetime, Stamp};
 use phux_server::org_store::v2::{Registration, Store};
 
-use crate::host::{LOCAL, new_tab, open};
+use crate::host::{LOCAL, close, new_tab, open};
 use crate::server::{Server, busy, plain};
 use crate::support::raw;
 
@@ -73,8 +73,10 @@ fn a_lost_counter_goes_past_every_generation_still_named() {
     let mut opened = Store::open(&path, now).unwrap();
     assert!(opened.mended);
     let name: CreatorName = LOCAL.parse().unwrap();
-    // The busy host's runs are of generation 3.
-    assert_eq!(register(&mut opened.store, &name, 1, &[]), 4);
+    // The busy host's runs are of generation 3, and later ones may have been
+    // given out.
+    let next = register(&mut opened.store, &name, 1, &[]);
+    assert!(next > 1_000_000, "{next}");
 }
 
 #[test]
@@ -94,4 +96,25 @@ fn a_creator_is_known_by_its_first_block() {
         CreatorGeneration(0),
         "it never registered"
     );
+}
+
+#[test]
+fn a_lost_counter_goes_past_the_runs_of_blocks_that_are_gone() {
+    let mut server = Server::new();
+    server.check = false;
+    let name: CreatorName = LOCAL.parse().unwrap();
+    let work = server.session("work", SessionLifetime::Persistent);
+    let block = server.block(plain(), new_tab(work));
+    let mut run = server.host.model.block(block).unwrap().run.clone().unwrap();
+    run.generation = CreatorGeneration(1 << 40);
+    let mut closed = server.host.ok(close(CloseTarget::Block(block), 0));
+    closed.transition.deltas.push(Delta::PastRun(block, run));
+    server.commit(&closed.transition);
+    let path = server.path();
+    let (_dir, _, now) = server.stop();
+    raw(&path)
+        .execute("UPDATE creators SET seen_at = 0", [])
+        .unwrap();
+    let mut opened = Store::open(&path, now).unwrap();
+    assert!(register(&mut opened.store, &name, 1, &[]) > 1 << 40);
 }

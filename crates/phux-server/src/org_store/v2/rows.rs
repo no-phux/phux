@@ -8,17 +8,18 @@ use phux_core::block::{
     Run, RunId, RunState, Session, Tab, read_row, write_row,
 };
 use phux_core::{Attrs, InstanceId, OperationId, Revision, SessionKey, SessionLifetime, Stamp};
+use rusqlite::Transaction;
 use rusqlite::types::Value;
-use rusqlite::{Transaction, params_from_iter};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sha2::{Digest as _, Sha256};
 
 use super::error::Error;
+use super::table::{self, Cells, Def, Raw, Shape};
 
 /// Added to a counter that was lost, so what is counted next can't repeat a
 /// number someone may still hold.
-const PAST_ANY: u64 = 1 << 32;
+pub(super) const PAST_ANY: u64 = 1 << 32;
 
 pub(super) fn whole(value: u64) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
@@ -26,6 +27,14 @@ pub(super) fn whole(value: u64) -> i64 {
 
 pub(super) fn stamp(value: i64) -> Stamp {
     Stamp(u64::try_from(value).unwrap_or(0))
+}
+
+pub(super) fn integer(value: u64) -> Value {
+    Value::Integer(whole(value))
+}
+
+pub(super) fn text_value(text: &str) -> Value {
+    Value::Text(text.to_owned())
 }
 
 fn blob(bytes: &[u8; 16]) -> Value {
@@ -39,33 +48,28 @@ pub(super) fn key16(value: Option<&Value>) -> Option<[u8; 16]> {
     }
 }
 
-fn text(value: Option<&Value>) -> Option<&str> {
+pub(super) fn text(value: Option<&Value>) -> Option<&str> {
     match value {
         Some(Value::Text(text)) => Some(text),
         _ => None,
     }
 }
 
-const fn number(value: Option<&Value>) -> Option<i64> {
+pub(super) const fn number(value: Option<&Value>) -> Option<i64> {
     match value {
         Some(Value::Integer(number)) => Some(*number),
         _ => None,
     }
 }
 
-/// A record kept as text beside a few columns.
-///
-/// The columns repeat what the text says. A row whose two halves disagree was
-/// not written by any build, so it is damage, as text that does not parse is.
+/// A record kept as text beside a few columns, which repeat what the text
+/// says.
 pub(super) trait Row: Serialize + DeserializeOwned + Clone + PartialEq {
-    const TABLE: &'static str;
-    /// Every column but `record`, the `KEYS` that name the row first.
-    const COLUMNS: &'static [&'static str];
-    const KEYS: usize;
+    const DEF: &'static Def;
 
     fn name(&self) -> Record;
 
-    /// What goes in [`Self::COLUMNS`].
+    /// What goes in every column but the last, which is the text.
     fn columns(&self) -> Vec<Value>;
 
     /// The most that can be told from the columns alone. `None` when that is
@@ -73,54 +77,56 @@ pub(super) trait Row: Serialize + DeserializeOwned + Clone + PartialEq {
     fn stand_in(columns: &[Value], now: Stamp) -> Option<Self>;
 }
 
-/// Read one row's text, and hold it to its columns.
-pub(super) fn read<T: Row>(
-    record: &rusqlite::types::ValueRef<'_>,
-    columns: &[Value],
-) -> Result<T, String> {
-    let text = record.as_str().map_err(|error| error.to_string())?;
-    let row: T = read_row(text).map_err(|error| error.to_string())?;
-    let said = row.columns();
-    let differs = said.iter().zip(columns).position(|(a, b)| a != b);
-    if let Some(column) = differs.and_then(|at| T::COLUMNS.get(at)) {
-        return Err(format!("its {column} column says something else"));
-    }
-    Ok(row)
+/// What a stored row turned out to be.
+pub(super) enum Judged<'s, T> {
+    Whole(T),
+    /// It was damaged, and these columns are what it was, beyond doubt.
+    Mended(T, Cells<'s>, String),
+    Damaged(String),
 }
 
-/// Write one row, in place of any with its key. A column this build does not
-/// know keeps what it holds.
-pub(super) fn put<T: Row>(tx: &Transaction<'_>, row: &T) -> Result<(), Error> {
-    let (keys, rest) = T::COLUMNS.split_at(T::KEYS);
-    let set: Vec<_> = rest.iter().chain(&["record"]).collect();
-    let set: Vec<_> = set.iter().map(|c| format!("{c} = excluded.{c}")).collect();
-    let holes = "?, ".repeat(T::COLUMNS.len());
-    let sql = format!(
-        "INSERT INTO {} ({}, record) VALUES ({holes}?)
-         ON CONFLICT({}) DO UPDATE SET {}",
-        T::TABLE,
-        T::COLUMNS.join(", "),
-        keys.join(", "),
-        set.join(", "),
-    );
+/// Read one row. Its text is believed only when the checksum vouches for it.
+pub(super) fn judge<'s, T: Row>(raw: &Raw<'s>) -> Judged<'s, T> {
+    let text = raw
+        .cells
+        .iter()
+        .find(|(name, _)| Some(name) == T::DEF.columns.last());
+    let read = match text {
+        Some((_, Value::Text(text))) => read_row::<T>(text).map_err(|error| error.to_string()),
+        _ => Err("it has no text".to_owned()),
+    };
+    let row = match read {
+        Ok(row) => row,
+        Err(why) => return Judged::Damaged(why),
+    };
+    let says = row.columns();
+    let differs = says
+        .iter()
+        .zip(raw.beside_text())
+        .position(|(a, b)| *a != b);
+    let column = differs.and_then(|at| T::DEF.columns.get(at));
+    match (raw.is_whole(), column) {
+        (true, None) => Judged::Whole(row),
+        (true, Some(column)) => Judged::Damaged(format!("its {column} column says something else")),
+        (false, column) => {
+            let cells = raw.with(says);
+            if !raw.was(&cells) {
+                return Judged::Damaged("it does not match its checksum".to_owned());
+            }
+            let what = column.map_or_else(
+                || "its checksum was damaged".to_owned(),
+                |column| format!("its {column} column was damaged"),
+            );
+            Judged::Mended(row, cells, format!("{what}, and is put right"))
+        }
+    }
+}
+
+/// Write one row, in place of any with its key.
+pub(super) fn put<T: Row>(tx: &Transaction<'_>, shape: &Shape, row: &T) -> Result<(), Error> {
     let mut values = row.columns();
     values.push(Value::Text(write_row(row)?));
-    tx.prepare_cached(&sql)?.execute(params_from_iter(values))?;
-    Ok(())
-}
-
-/// Remove the row that `keys` name.
-pub(super) fn drop<T: Row>(tx: &Transaction<'_>, keys: &[Value]) -> Result<(), Error> {
-    let sql = format!("DELETE FROM {} WHERE {}", T::TABLE, named::<T>());
-    tx.prepare_cached(&sql)?.execute(params_from_iter(keys))?;
-    Ok(())
-}
-
-/// The condition that picks a row by its keys.
-pub(super) fn named<T: Row>() -> String {
-    let keys = T::COLUMNS.iter().take(T::KEYS);
-    let all: Vec<_> = keys.map(|key| format!("{key} = ?")).collect();
-    all.join(" AND ")
+    shape.put(tx, T::DEF, values)
 }
 
 pub(super) fn session_key(key: SessionKey) -> [Value; 1] {
@@ -159,9 +165,7 @@ const fn state(state: RunState) -> &'static str {
 }
 
 impl Row for Session {
-    const TABLE: &'static str = "sessions";
-    const COLUMNS: &'static [&'static str] = &["key", "name", "revision"];
-    const KEYS: usize = 1;
+    const DEF: &'static Def = table::SESSIONS;
 
     fn name(&self) -> Record {
         Record::Session(self.key)
@@ -204,9 +208,7 @@ pub(super) fn plain_session(key: SessionKey, now: Stamp) -> Session {
 }
 
 impl Row for Tab {
-    const TABLE: &'static str = "tabs";
-    const COLUMNS: &'static [&'static str] = &["key", "session", "revision"];
-    const KEYS: usize = 1;
+    const DEF: &'static Def = table::TABS;
 
     fn name(&self) -> Record {
         Record::Tab(self.key)
@@ -228,17 +230,7 @@ impl Row for Tab {
 }
 
 impl Row for Block {
-    const TABLE: &'static str = "blocks";
-    const COLUMNS: &'static [&'static str] = &[
-        "key",
-        "alias",
-        "session",
-        "creator",
-        "flavor",
-        "run_state",
-        "revision",
-    ];
-    const KEYS: usize = 1;
+    const DEF: &'static Def = table::BLOCKS;
 
     fn name(&self) -> Record {
         Record::Block(self.key)
@@ -314,9 +306,7 @@ const fn lost_run(now: Stamp) -> Run {
 }
 
 impl Row for PendingClose {
-    const TABLE: &'static str = "closes";
-    const COLUMNS: &'static [&'static str] = &["close", "asked", "until"];
-    const KEYS: usize = 1;
+    const DEF: &'static Def = table::CLOSES;
 
     fn name(&self) -> Record {
         Record::Close(self.close)
@@ -338,9 +328,7 @@ impl Row for PendingClose {
 }
 
 impl Row for Owed {
-    const TABLE: &'static str = "owed";
-    const COLUMNS: &'static [&'static str] = &["host", "block"];
-    const KEYS: usize = 2;
+    const DEF: &'static Def = table::OWED;
 
     fn name(&self) -> Record {
         Record::Owed {
@@ -376,9 +364,7 @@ impl Row for Owed {
 }
 
 impl Row for PendingStop {
-    const TABLE: &'static str = "stops";
-    const COLUMNS: &'static [&'static str] = &["block", "run"];
-    const KEYS: usize = 2;
+    const DEF: &'static Def = table::STOPS;
 
     fn name(&self) -> Record {
         Record::Stop {
@@ -398,9 +384,7 @@ impl Row for PendingStop {
 }
 
 impl Row for External {
-    const TABLE: &'static str = "externals";
-    const COLUMNS: &'static [&'static str] = &["creator", "external", "block", "closed"];
-    const KEYS: usize = 2;
+    const DEF: &'static Def = table::EXTERNALS;
 
     fn name(&self) -> Record {
         Record::External {

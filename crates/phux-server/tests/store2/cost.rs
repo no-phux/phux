@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::time::Instant;
 
-use phux_core::block::{BlockKey, Op, Side, TabKey};
+use phux_core::block::{Axis, BlockKey, LayoutNode, Op, PlaceAt, Share, Side, Stack, TabKey};
 use phux_core::{SessionKey, SessionLifetime};
 
 use crate::host::{Host, beside, new_block, new_tab, open};
@@ -145,4 +145,94 @@ fn a_commit_at_5_000_blocks_writes_what_it_does_at_50() {
         );
         assert!(large.0 < 40, "{what}: {} pages", large.0);
     }
+}
+
+/// One tab of `blocks` blocks side by side, or in stacks when that is deeper
+/// than a tab may be.
+fn one_tab_of(blocks: usize) -> (Host, BlockKey) {
+    let mut host = Host::new();
+    let work = host.session("s", SessionLifetime::Persistent, Vec::new());
+    let first = host.block(new_tab(work));
+    let mut rows = host.model.clone().into_rows();
+    let pattern = rows.blocks[0].clone();
+    let mut leaves = Vec::new();
+    let mut keys = vec![first];
+    for n in 1..u32::try_from(blocks).unwrap() {
+        let mut block = pattern.clone();
+        let mut key = [0x77; 16];
+        let mixed = u64::from(n).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        key[..8].copy_from_slice(&mixed.to_be_bytes());
+        block.key = BlockKey::from_bytes(key);
+        block.alias.0 += 1_000 + n;
+        keys.push(block.key);
+        rows.blocks.push(block);
+    }
+    for stack in keys.chunks(blocks.div_ceil(100)) {
+        let stack = Stack::new(stack.to_vec(), 0).unwrap();
+        leaves.push(LayoutNode::Leaf(stack));
+    }
+    while leaves.len() > 1 {
+        let mut pairs = leaves.into_iter();
+        let mut wider = Vec::new();
+        while let Some(left) = pairs.next() {
+            wider.push(match pairs.next() {
+                Some(right) => LayoutNode::split(Axis::Row, Share::HALF, left, right),
+                None => left,
+            });
+        }
+        leaves = wider;
+    }
+    rows.next_alias.0 += 100_000;
+    rows.tabs[0].layout = leaves.pop().unwrap();
+    host.model = phux_core::block::Model::load(rows).unwrap();
+    (host, first)
+}
+
+/// A tab is one row with its whole layout, written again by whatever changes
+/// it.
+#[test]
+fn a_tab_of_100_blocks_costs_little_more_than_a_small_one() {
+    let mut pages = Vec::new();
+    for blocks in [5, 100, 5_000] {
+        let (host, block) = one_tab_of(blocks);
+        let mut server = Server::on(host);
+        server.check = false;
+        let sql = "SELECT LENGTH(record) FROM tabs";
+        let bytes: i64 = crate::support::raw(&server.path())
+            .query_row(sql, [], |row| row.get(0))
+            .unwrap();
+        let (mut most, mut least) = (0, u128::MAX);
+        for _ in 0..15 {
+            let at = PlaceAt::Stack { with: block };
+            let applied = server.host.ok(open(plain(), at));
+            let before = frames(&server.path());
+            let start = Instant::now();
+            server.commit(&applied.transition);
+            least = least.min(start.elapsed().as_micros());
+            most = most.max(written(&before, &frames(&server.path())));
+        }
+        println!("open in a tab of {blocks}: {bytes} bytes, {most} pages, {least} us");
+        pages.push(most);
+    }
+    assert!(pages[1] <= pages[0] + 6, "{pages:?}");
+}
+
+/// Everything is read and checked when a server starts.
+#[test]
+fn how_long_5_000_blocks_take_to_open() {
+    let (host, _) = host_of(5_000);
+    let model = host.model.clone();
+    let server = Server::on(host);
+    let path = server.path();
+    let (_dir, _, now) = server.stop();
+    let mut least = u128::MAX;
+    for _ in 0..5 {
+        let start = Instant::now();
+        let opened = phux_server::org_store::v2::Store::open(&path, now).unwrap();
+        least = least.min(start.elapsed().as_millis());
+        assert_eq!(opened.model, model);
+    }
+    let size = std::fs::metadata(&path).unwrap().len();
+    println!("opening 5,000 blocks, {size} bytes: {least} ms");
+    assert!(least < 5_000, "{least} ms");
 }

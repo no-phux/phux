@@ -4,12 +4,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use phux_core::Stamp;
 use phux_core::block::{CreatorGeneration, CreatorName, Home, Model};
-use rusqlite::{OptionalExtension as _, Transaction, params};
+use rusqlite::types::Value;
+use rusqlite::{Connection, params};
 
 use super::Store;
 use super::error::Error;
-use super::rows::{stamp, whole};
-use super::write::exec;
+use super::mend::{Aside, Then};
+use super::rows::{PAST_ANY, integer, number, stamp, text, text_value};
+use super::table::{self, Shape};
+use super::write::Db;
 
 /// A creator's registration, as it asks for one.
 #[derive(Debug, Clone, Copy)]
@@ -55,38 +58,33 @@ impl Store {
         now: Stamp,
     ) -> Result<CreatorGeneration, Error> {
         let name = registration.creator.as_str();
-        let tx = self.begin()?;
-        let next: i64 = tx
-            .prepare_cached(
-                "INSERT INTO creators (name, generation, seen_at, declaration)
-                 VALUES (?1, 1, ?2, ?3)
-                 ON CONFLICT(name) DO UPDATE SET generation = generation + 1,
-                     seen_at = excluded.seen_at, declaration = excluded.declaration
-                 RETURNING generation",
-            )?
-            .query_row(
-                params![name, whole(now.as_millis()), registration.declaration],
-                |row| row.get(0),
-            )?;
-        let known: Vec<i64> = tx
+        let (shape, tx) = self.begin()?;
+        let db = Db {
+            tx: &tx,
+            shape,
+            now,
+        };
+        let known = known(&db, name)?.map_or(0, |creator| creator.generation.get());
+        let next = known.max(floor(&db)?) + 1;
+        let declaration = text_value(registration.declaration);
+        db.put_creator(name, next, now, declaration)?;
+        let earlier: Vec<i64> = tx
             .prepare_cached("SELECT generation FROM registrations WHERE creator = ?1")?
             .query_map([name], |row| row.get(0))?
             .collect::<Result<_, _>>()?;
         let held = |known: &i64| registration.held.contains(&generation(*known));
-        for gone in known.iter().filter(|known| !held(known)) {
-            exec(
-                &tx,
-                "DELETE FROM registrations WHERE creator = ?1 AND generation = ?2",
-                params![name, gone],
-            )?;
+        for gone in earlier.iter().filter(|known| !held(known)) {
+            let keys = [text_value(name), Value::Integer(*gone)];
+            table::drop(&tx, table::REGISTRATIONS, &keys)?;
         }
-        exec(
-            &tx,
-            "INSERT INTO registrations (creator, generation, proof_hash) VALUES (?1, ?2, ?3)",
-            params![name, next, registration.proof_hash.as_slice()],
-        )?;
+        let values = vec![
+            text_value(name),
+            integer(next),
+            Value::Blob(registration.proof_hash.to_vec()),
+        ];
+        shape.put(&tx, table::REGISTRATIONS, values)?;
         tx.commit()?;
-        Ok(generation(next))
+        Ok(CreatorGeneration(next))
     }
 
     /// The generation whose proof hashes to this, so that a creator that
@@ -117,50 +115,149 @@ impl Store {
     ///
     /// [`Error`] when the store can't be read.
     pub fn creator(&self, name: &CreatorName) -> Result<Option<Creator>, Error> {
-        let found = self
-            .conn
-            .prepare_cached(
-                "SELECT generation, seen_at, declaration FROM creators WHERE name = ?1",
-            )?
-            .query_row([name.as_str()], |row| {
-                Ok(Creator {
-                    generation: generation(row.get(0)?),
-                    seen_at: stamp(row.get(1)?),
-                    declaration: row.get(2)?,
-                })
-            })
-            .optional()?;
-        Ok(found)
+        known_in(&self.conn, &self.shape, name.as_str())
     }
 }
 
-/// Raise every creator's generation to the highest its runs name. Only a
-/// damaged file has one lower, and giving that number out again would let two
-/// registrations claim one run. Returns whether any was.
-pub(super) fn raise(tx: &Transaction<'_>, model: &Model, now: Stamp) -> Result<bool, Error> {
-    let blocks = model.blocks().filter(|block| block.home == Home::Here);
-    let blocks = blocks.filter_map(|block| {
-        let run = block.run.as_ref()?;
-        Some((block.made_by.creator.as_str(), run.generation))
+/// The name in `meta` of a generation no creator is given that one or a lower
+/// one of any more. There is one only after registrations were lost, whose
+/// creators nobody here may have heard of.
+const FLOOR: &str = "generation_floor";
+
+fn floor(db: &Db<'_>) -> Result<u64, Error> {
+    let raw = db.shape.one(db.tx, table::META, &[text_value(FLOOR)])?;
+    let floor = raw.and_then(|raw| match raw.get("v") {
+        Value::Blob(bytes) => bytes.as_slice().try_into().ok(),
+        _ => None,
     });
-    let stops = model
-        .stops()
-        .map(|stop| (stop.creator.as_str(), stop.run.generation));
-    let mut highest = BTreeMap::new();
-    for (name, generation) in blocks.chain(stops) {
-        let most = highest.entry(name).or_insert(generation);
+    Ok(floor.map_or(0, u64::from_be_bytes))
+}
+
+fn known(db: &Db<'_>, name: &str) -> Result<Option<Creator>, Error> {
+    known_in(db.tx, db.shape, name)
+}
+
+fn known_in(conn: &Connection, shape: &Shape, name: &str) -> Result<Option<Creator>, Error> {
+    let raw = shape.one(conn, table::CREATORS, &[text_value(name)])?;
+    Ok(raw.map(|raw| Creator {
+        generation: generation(number(Some(raw.get("generation"))).unwrap_or_default()),
+        seen_at: stamp(number(Some(raw.get("seen_at"))).unwrap_or_default()),
+        declaration: text(Some(raw.get("declaration"))).map(str::to_owned),
+    }))
+}
+
+/// A counter for every creator a new store names, at what it is named with.
+pub(super) fn first(db: &Db<'_>, model: &Model) -> Result<(), Error> {
+    for (name, generation) in highest(db, model)? {
+        db.put_creator(&name, generation, db.now, Value::Null)?;
+    }
+    Ok(())
+}
+
+/// What a start found out about creators before their damaged rows went.
+#[derive(Debug, Default)]
+pub(super) struct Doubts {
+    /// Creators whose counter or a registration of whose was damaged.
+    pub(super) creators: BTreeSet<String>,
+    /// Whether commits are missing, which may have been registrations.
+    pub(super) all: bool,
+}
+
+impl Doubts {
+    pub(super) fn note(&mut self, aside: &Aside<'_>) {
+        for (raw, _, then) in &aside.found {
+            let name = match raw.def.name {
+                "creators" => raw.get("name"),
+                "registrations" => raw.get("creator"),
+                _ => continue,
+            };
+            match (name, then) {
+                (_, Then::Write(_)) => {}
+                (Value::Text(name), _) => drop(self.creators.insert(name.clone())),
+                // It may have been anyone's.
+                _ => self.all = true,
+            }
+        }
+    }
+}
+
+/// See to it that no generation is given out twice.
+///
+/// A counter that can't be trusted goes far past every generation that is
+/// still named anywhere: how many were given out since is not known.
+pub(super) fn raise(db: &Db<'_>, model: &Model, mut doubts: Doubts) -> Result<(), Error> {
+    let highest = highest(db, model)?;
+    for name in highest.keys() {
+        if known(db, name)?.is_none() {
+            doubts.creators.insert(name.clone());
+        }
+    }
+    if doubts.all {
+        let sql = "SELECT COALESCE(MAX(generation), 0) FROM creators";
+        let most: i64 = db.tx.query_row(sql, [], |row| row.get(0))?;
+        let most = generation(most).get().max(floor(db)?);
+        let most = highest.values().copied().fold(most, u64::max);
+        db.put_meta(FLOOR, &(most + PAST_ANY).to_be_bytes())?;
+    }
+    let names: BTreeSet<_> = highest.keys().chain(&doubts.creators).cloned().collect();
+    for name in names {
+        let is_doubted = doubts.creators.contains(&name);
+        let creator = known(db, &name)?;
+        let has = creator
+            .as_ref()
+            .map_or(0, |creator| creator.generation.get());
+        let most = highest.get(&name).copied().unwrap_or(0);
+        let next = if is_doubted {
+            has.max(most).max(past_runs(db, &name)?) + PAST_ANY
+        } else {
+            has.max(most)
+        };
+        if next == has {
+            continue;
+        }
+        let why = format!("the generation of {name} was lost, and goes on after {next}");
+        db.shelve("creators", Value::Null, "{}".to_owned(), &why)?;
+        let seen = creator.as_ref().map_or(db.now, |creator| creator.seen_at);
+        let declared = creator.and_then(|creator| creator.declaration);
+        db.put_creator(&name, next, seen, declared.map_or(Value::Null, Value::Text))?;
+    }
+    Ok(())
+}
+
+/// The highest generation each creator is named with by a block, a stop or a
+/// registration.
+fn highest(db: &Db<'_>, model: &Model) -> Result<BTreeMap<String, u64>, Error> {
+    let mut highest: BTreeMap<String, u64> = BTreeMap::new();
+    let mut name = |name: &str, generation: u64| {
+        let most = highest.entry(name.to_owned()).or_default();
         *most = generation.max(*most);
+    };
+    for block in model.blocks() {
+        let run = block.run.as_ref().filter(|_| block.home == Home::Here);
+        let generation = run.map_or(0, |run| run.generation.get());
+        name(block.made_by.creator.as_str(), generation);
     }
-    let mut raised = false;
-    for (name, generation) in highest {
-        let changed = exec(
-            tx,
-            "INSERT INTO creators (name, generation, seen_at) VALUES (?1, ?2, ?3)
-             ON CONFLICT(name) DO UPDATE SET generation = excluded.generation
-                 WHERE generation < excluded.generation",
-            params![name, whole(generation.get()), whole(now.as_millis())],
-        )?;
-        raised |= changed > 0;
+    for stop in model.stops() {
+        name(stop.creator.as_str(), stop.run.generation.get());
     }
-    Ok(raised)
+    let sql = "SELECT creator, MAX(generation) FROM registrations GROUP BY creator";
+    let mut registered = db.tx.prepare(sql)?;
+    let mut rows = registered.query([])?;
+    while let Some(row) = rows.next()? {
+        name(&row.get::<_, String>(0)?, generation(row.get(1)?).get());
+    }
+    Ok(highest)
+}
+
+/// The highest generation in the earlier runs of a creator's blocks, and of
+/// blocks that are gone: nobody knows whose those were.
+fn past_runs(db: &Db<'_>, name: &str) -> Result<u64, Error> {
+    let most: Option<i64> = db.tx.query_row(
+        "SELECT MAX(json_extract(runs.record, '$.generation'))
+         FROM runs LEFT JOIN blocks ON blocks.key = runs.block
+         WHERE blocks.creator = ?1 OR blocks.key IS NULL",
+        [name],
+        |row| row.get(0),
+    )?;
+    Ok(generation(most.unwrap_or(0)).get())
 }

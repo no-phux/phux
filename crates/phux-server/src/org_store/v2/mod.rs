@@ -19,25 +19,37 @@
 //! Rows go through [`phux_core::block::write_row`] and
 //! [`phux_core::block::read_row`], which keep every field and choice they do
 //! not know. Options and saved state are byte columns nobody here reads.
-//! Columns a newer build added keep their values. A row that can't be read is
-//! moved to `quarantine` as it was ([`SetAside`]).
+//! Columns a newer build added keep their values.
+//!
+//! # Damage
+//!
+//! Opening checks every page, every row's checksum and the write-ahead file.
+//! What the damaged thing was is put right only when that is certain.
+//! Otherwise it is set aside as it was ([`SetAside`]), the least that is safe
+//! takes its place, and [`Opened::unseen`] says so on every start until the
+//! person has seen it. When not even that can be done the file is refused
+//! unchanged ([`Error::Damaged`]). It is never called missing or unfinished
+//! while any part of it may hold a record.
 
 mod creators;
 mod error;
+mod log;
 mod mend;
+mod open;
 mod read;
 mod rows;
 mod schema;
+mod table;
 mod write;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use bytes::Bytes;
 use phux_core::Stamp;
-use phux_core::block::{BlockKey, Kept, Model, Opaque, Payload, Rows, Run, Transition, read_row};
+use phux_core::block::{BlockKey, Kept, Model, Payload, Rows, Run, Transition, read_row};
 use phux_work::snapshot::{SnapshotError, snapshot, snapshot_dir};
-use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehavior};
+use rusqlite::types::Value;
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 pub use creators::{Creator, Registration};
 pub use error::Error;
@@ -46,7 +58,9 @@ pub use read::Claimed;
 pub use schema::{FORMAT, MIN_READER, READS};
 pub use write::Beside;
 
-use schema::{Found, Lock};
+use schema::Lock;
+use table::Shape;
+use write::Db;
 
 /// How long a receipt is kept. Memory must forget what the store forgets:
 /// [`Model::prune_receipts`] with this and [`RECEIPT_CAP`].
@@ -64,6 +78,9 @@ pub struct Store {
     /// Rows in `receipts`, so that keeping to the most allowed is not a scan
     /// on every commit.
     receipts: u64,
+    shape: Shape,
+    /// Size of the write-ahead file at which it is folded into the store.
+    fold_at: u64,
     /// SQLite changes this only for commits through another connection. Never
     /// refreshed: such a commit makes this server's memory old.
     data_version: i64,
@@ -79,9 +96,14 @@ pub struct Opened {
     /// Requests whose ids are used and whose answers are lost. The server
     /// refuses them itself: core can't.
     pub claimed: Vec<Claimed>,
-    /// Whether rows had to be set aside or repaired. [`Store::set_aside`]
-    /// lists them; tell the person.
+    /// Whether this start had to put anything right.
     pub mended: bool,
+    /// Everything set aside that nobody has been told of, from this start and
+    /// earlier ones. Tell the person, offer [`Self::backups`], and then say
+    /// so ([`Store::seen`]).
+    pub unseen: Vec<SetAside>,
+    /// Copies of the store from before, the newest first.
+    pub backups: Vec<PathBuf>,
     /// The journal position of the last commit.
     pub journal_seq: u64,
 }
@@ -97,7 +119,8 @@ pub struct Seed {
     pub claimed: Vec<Claimed>,
     /// The journal position to go on from.
     pub journal_seq: u64,
-    /// Where converted records came from, for a person to read.
+    /// Where converted records came from, for a person to read. Without it, no
+    /// store is made beside a 1.x one: that would hide everything in it.
     pub migrated_from: Option<String>,
 }
 
@@ -133,6 +156,21 @@ fn data_version(conn: &Connection) -> Result<i64, Error> {
     Ok(conn.pragma_query_value(None, "data_version", |row| row.get(0))?)
 }
 
+/// Copies of the store at `path`, the newest first ([`Store::snapshot`]).
+#[must_use]
+pub fn backups(path: &Path) -> Vec<PathBuf> {
+    let entries = std::fs::read_dir(snapshot_dir(path)).into_iter().flatten();
+    let mut found: Vec<_> = entries
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            let is_copy = entry.path().extension()? == "sqlite3";
+            is_copy.then_some((entry.metadata().ok()?.modified().ok()?, entry.path()))
+        })
+        .collect();
+    found.sort();
+    found.into_iter().rev().map(|(_, path)| path).collect()
+}
+
 impl Store {
     /// Make the store at `path` and put everything in `seed` into it, all in
     /// one commit. What it refuses to hold again, it refuses here.
@@ -142,35 +180,9 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// [`Error`]; there is no store at `path`, or the one that was.
+    /// [`Error`]; what was at `path` is still there.
     pub fn create(path: &Path, seed: &Seed, now: Stamp) -> Result<Self, Error> {
-        schema::check_place(path)?;
-        let found = schema::find(path)?;
-        if found == Found::Other {
-            return Err(Error::NotOurs(path.to_path_buf()));
-        }
-        let model = Model::load(seed.rows.clone()).map_err(|broken| {
-            let all: Vec<_> = broken.iter().map(ToString::to_string).collect();
-            Error::Damaged(all.join("; "))
-        })?;
-        let lock = Lock::take(path)?;
-        // Look before writing: a store that is there stays as it is.
-        if found == Found::Ours && read::is_finished(&schema::connect(path)?)? {
-            return Err(Error::Exists(path.to_path_buf()));
-        }
-        let mut conn = schema::make(path)?;
-        let data_version = data_version(&conn)?;
-        let tx = begin(&mut conn, data_version, path)?;
-        let receipts = fill(&tx, seed, now)?;
-        creators::raise(&tx, &model, now)?;
-        tx.commit()?;
-        Ok(Self {
-            conn,
-            path: path.to_path_buf(),
-            _lock: lock,
-            receipts,
-            data_version,
-        })
+        Self::make(path, seed, now).map_err(|error| error.at(path))
     }
 
     /// Open the store at `path` and read it. Rows that can't be used are set
@@ -179,56 +191,21 @@ impl Store {
     /// # Errors
     ///
     /// [`Error`]. [`Error::Missing`] and [`Error::Unfinished`] are the only
-    /// ones after which [`Self::create`] is right.
+    /// ones after which [`Self::create`] is right. Nothing was changed.
     pub fn open(path: &Path, now: Stamp) -> Result<Opened, Error> {
-        schema::check_place(path)?;
-        match schema::find(path)? {
-            Found::Ours => {}
-            Found::Other => return Err(Error::NotOurs(path.to_path_buf())),
-            Found::Nothing => {
-                let old = schema::old_store_beside(path);
-                return Err(old.map_or_else(|| Error::Missing(path.to_path_buf()), Error::OnlyOld));
-            }
-        }
-        let lock = Lock::take(path)?;
-        let mut conn = schema::connect(path)?;
-        if !read::is_finished(&conn)? {
-            return Err(Error::Unfinished(path.to_path_buf()));
-        }
-        read::check_reader(&conn)?;
-        schema::keep_as_it_is(&conn, false)?;
-        let data_version = data_version(&conn)?;
-
-        let tx = begin(&mut conn, data_version, path)?;
-        let mut aside = mend::Aside::default();
-        let (rows, claimed) = read::everything(&tx, now, &mut aside)?;
-        let (model, mut mended) = mend::load(&tx, rows, aside, now)?;
-        mended |= creators::raise(&tx, &model, now)?;
-        let journal_seq = u64::from_be_bytes(read::fixed(&tx, "journal_seq")?);
-        let receipts = count(&tx, "receipts")?;
-        // Nothing written means nothing to sync.
-        tx.commit()?;
-        let store = Self {
-            conn,
-            path: path.to_path_buf(),
-            _lock: lock,
-            receipts,
-            data_version,
-        };
-        Ok(Opened {
-            store,
-            model,
-            claimed,
-            mended,
-            journal_seq,
-        })
+        Self::read(path, now).map_err(|error| error.at(path))
     }
 
-    fn begin(&mut self) -> Result<Transaction<'_>, Error> {
-        begin(&mut self.conn, self.data_version, &self.path)
+    fn begin(&mut self) -> Result<(&Shape, Transaction<'_>), Error> {
+        let tx = begin(&mut self.conn, self.data_version, &self.path)?;
+        Ok((&self.shape, tx))
     }
 
     /// Write everything one request changed. It is on disk when this returns.
+    ///
+    /// `journal_seq` is this commit's number: one more than the last. A
+    /// caller that lost a commit on the way is stopped here, before the store
+    /// and its memory part.
     ///
     /// # Errors
     ///
@@ -241,17 +218,35 @@ impl Store {
         now: Stamp,
     ) -> Result<(), Error> {
         let mut receipts = self.receipts;
-        let tx = self.begin()?;
+        let (shape, tx) = self.begin()?;
+        let db = Db {
+            tx: &tx,
+            shape,
+            now,
+        };
+        let last = shape.one(&tx, table::META, &[rows::text_value("journal_seq")])?;
+        let last = last.and_then(|raw| match raw.get("v") {
+            Value::Blob(bytes) => bytes.as_slice().try_into().ok().map(u64::from_be_bytes),
+            _ => None,
+        });
+        let last = last.ok_or_else(|| Error::damaged("its journal_seq is missing".to_owned()))?;
+        if journal_seq != last + 1 {
+            return Err(Error::OutOfOrder {
+                needs: last + 1,
+                given: journal_seq,
+            });
+        }
         for delta in &transition.deltas {
-            receipts += write::apply(&tx, delta, beside, now)?;
+            receipts += db.apply(delta, beside)?;
         }
         if let Some(receipt) = &transition.receipt {
-            receipts += write::put_receipt(&tx, receipt)?;
+            receipts += db.put_receipt(receipt)?;
         }
-        write::put_meta(&tx, "journal_seq", &journal_seq.to_be_bytes())?;
-        let receipts = write::prune(&tx, now, receipts)?;
+        db.put_meta("journal_seq", &journal_seq.to_be_bytes())?;
+        let receipts = db.prune(receipts)?;
         tx.commit()?;
         self.receipts = receipts;
+        self.fold_if_large();
         Ok(())
     }
 
@@ -259,29 +254,12 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// [`Error`] when the store can't be read.
+    /// [`Error`] when it can't be read, or is not what was stored.
     pub fn payload(&self, block: BlockKey) -> Result<Option<Payload>, Error> {
-        let opaque = |format: String, bytes: Vec<u8>| Opaque {
-            format: format.into(),
-            bytes: Bytes::from(bytes),
-        };
-        let found = self
-            .conn
-            .prepare_cached(
-                "SELECT options_format, options, saved_format, saved FROM payloads WHERE block = ?1",
-            )?
-            .query_row([block.as_bytes().as_slice()], |row| {
-                let saved: (Option<String>, Option<Vec<u8>>) = (row.get(2)?, row.get(3)?);
-                Ok(Payload {
-                    options: opaque(row.get(0)?, row.get(1)?),
-                    saved: saved.0.zip(saved.1).map(|(format, bytes)| opaque(format, bytes)),
-                })
-            })
-            .optional()?;
-        Ok(found)
+        write::payload(&self.conn, &self.shape, block)
     }
 
-    /// A block's earlier runs, first to last. The one it has now is in its
+    /// A block's earlier runs of the last 30 days, first to last. The one it has now is in its
     /// record. A run that can't be read is left out and stays stored.
     ///
     /// # Errors
@@ -317,13 +295,44 @@ impl Store {
         Ok(gone)
     }
 
-    /// Every row ever set aside, oldest first. Nothing deletes one.
+    /// Everything ever set aside, oldest first. Nothing deletes any of it.
     ///
     /// # Errors
     ///
     /// [`Error`] when the store can't be read.
     pub fn set_aside(&self) -> Result<Vec<SetAside>, Error> {
-        read::quarantine(&self.conn)
+        read::quarantine(&self.conn, &self.shape, false)
+    }
+
+    /// The person was told of everything set aside up to the one numbered
+    /// `last`, so later starts do not say it again.
+    ///
+    /// # Errors
+    ///
+    /// [`Error`]; it will be said again.
+    pub fn seen(&mut self, last: i64, now: Stamp) -> Result<(), Error> {
+        let (shape, tx) = self.begin()?;
+        let mut told = Vec::new();
+        shape.each(&tx, table::QUARANTINE, |raw| {
+            if raw.rowid <= last && *raw.get("seen") == Value::Null {
+                told.push(raw);
+            }
+            Ok(())
+        })?;
+        for raw in told {
+            // A copy that was itself damaged keeps the checksum that says so.
+            if raw.is_whole() {
+                let mut cells = raw.cells.clone();
+                cells.retain(|(name, _)| *name != "seen");
+                cells.push(("seen", rows::integer(now.as_millis())));
+                table::rewrite(&tx, &raw, cells)?;
+            } else {
+                let sql = "UPDATE quarantine SET seen = ?1 WHERE id = ?2";
+                tx.execute(sql, [rows::whole(now.as_millis()), raw.rowid])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Copy the store into a new, checked, private file under `backups/`
@@ -349,52 +358,4 @@ fn count(conn: &Connection, table: &str) -> Result<u64, Error> {
         row.get(0)
     })?;
     Ok(u64::try_from(rows).unwrap_or(0))
-}
-
-/// The tables and everything in `seed`. Returns how many receipts.
-fn fill(tx: &Transaction<'_>, seed: &Seed, now: Stamp) -> Result<u64, Error> {
-    let rows = &seed.rows;
-    tx.execute_batch(schema::TABLES)?;
-    write::put_meta(tx, "format", &FORMAT.to_be_bytes())?;
-    write::put_meta(tx, "min_reader", &MIN_READER.to_be_bytes())?;
-    write::put_meta(tx, "host", rows.host.as_bytes())?;
-    write::put_meta(tx, "intake", rows.intake.as_bytes())?;
-    write::put_meta(tx, "journal_seq", &seed.journal_seq.to_be_bytes())?;
-    write::put_next_alias(tx, rows.next_alias)?;
-    if let Some(from) = &seed.migrated_from {
-        write::put_meta(tx, "migrated_from", from.as_bytes())?;
-    }
-    rows.sessions
-        .iter()
-        .try_for_each(|row| rows::put(tx, row))?;
-    rows.tabs.iter().try_for_each(|row| rows::put(tx, row))?;
-    for block in &rows.blocks {
-        rows::put(tx, block)?;
-        write::see_creator(tx, block.made_by.creator.as_str(), now)?;
-    }
-    rows.closes.iter().try_for_each(|row| rows::put(tx, row))?;
-    rows.owed.iter().try_for_each(|row| rows::put(tx, row))?;
-    rows.stops.iter().try_for_each(|row| rows::put(tx, row))?;
-    rows.externals
-        .iter()
-        .try_for_each(|row| rows::put(tx, row))?;
-    for (block, payload) in &seed.payloads {
-        write::put_payload(tx, *block, payload)?;
-    }
-    for receipt in &rows.receipts {
-        write::put_receipt(tx, receipt)?;
-    }
-    for claimed in &seed.claimed {
-        // No receipt reads as `null`, so the id stays used and unanswered.
-        write::exec(
-            tx,
-            "INSERT INTO receipts (operation, at, receipt) VALUES (?1, ?2, 'null')
-             ON CONFLICT(operation) DO NOTHING",
-            rusqlite::params![
-                claimed.operation.as_bytes().as_slice(),
-                rows::whole(claimed.at.as_millis())
-            ],
-        )?;
-    }
-    count(tx, "receipts")
 }
