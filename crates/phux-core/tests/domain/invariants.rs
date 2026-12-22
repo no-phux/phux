@@ -1,6 +1,7 @@
 //! Random command sequences: every organization invariant holds after every
 //! step, every refusal leaves state unchanged (both checked by the
-//! harness), and registry handles track the records exactly.
+//! harness), registry handles track the records exactly, and no step loses
+//! a pane or a lock it did not name ([`crate::oracle`]).
 
 use phux_core::{
     ActivationId, Actor, ArrangementOwner, Attrs, Command, EntryRef, ExecState, ExitOutcome, Group,
@@ -9,10 +10,14 @@ use phux_core::{
 };
 use proptest::prelude::*;
 
+use crate::known_faults::KNOWN;
+use crate::layout_steps::{LayoutStep, layout_step};
+use crate::oracle::faults;
 use crate::support::{Harness, job, shell};
 
 #[derive(Debug, Clone)]
 enum Step {
+    Layout(LayoutStep),
     CreateSession {
         ephemeral: bool,
         name: u8,
@@ -82,6 +87,13 @@ enum Step {
 }
 
 fn step() -> impl Strategy<Value = Step> {
+    prop_oneof![
+        6 => layout_step().prop_map(Step::Layout),
+        18 => plain_step(),
+    ]
+}
+
+fn plain_step() -> impl Strategy<Value = Step> {
     let i = any::<usize>;
     prop_oneof![
         (any::<bool>(), 0..6_u8)
@@ -115,22 +127,22 @@ fn step() -> impl Strategy<Value = Step> {
     ]
 }
 
-fn pick<T: Copy>(items: &[T], i: usize) -> Option<T> {
+pub fn pick<T: Copy>(items: &[T], i: usize) -> Option<T> {
     (!items.is_empty()).then(|| items[i % items.len()])
 }
 
-struct World {
-    h: Harness,
+pub struct World {
+    pub h: Harness,
     history: Vec<Command>,
     entries: u8,
 }
 
 impl World {
-    fn sessions(&self) -> Vec<SessionKey> {
+    pub fn sessions(&self) -> Vec<SessionKey> {
         self.h.reg.org().sessions().map(|s| s.key).collect()
     }
 
-    fn resources(&self) -> Vec<ResourceKey> {
+    pub fn resources(&self) -> Vec<ResourceKey> {
         self.h.reg.org().resources().map(|r| r.key).collect()
     }
 
@@ -142,11 +154,17 @@ impl World {
         self.h.resource(r).revision
     }
 
-    fn activation(&self, r: ResourceKey) -> ActivationId {
+    pub fn activation(&self, r: ResourceKey) -> ActivationId {
         self.h
             .resource(r)
             .activation
             .map_or(ActivationId::FIRST, |a| a.id)
+    }
+
+    /// A new entry id, unique for the first 255.
+    pub const fn entry_id(&mut self) -> [u8; 16] {
+        self.entries = self.entries.wrapping_add(1);
+        [self.entries; 16]
     }
 
     #[expect(
@@ -160,6 +178,7 @@ impl World {
         let owner = Actor::owner();
         let system = Actor::system();
         let op = match step {
+            Step::Layout(step) => (owner, self.layout_op(step)?),
             Step::CreateSession { ephemeral, name } => (
                 owner,
                 Op::SessionCreate {
@@ -427,10 +446,43 @@ impl World {
         let Some((actor, op)) = self.op_for(step) else {
             return;
         };
+        self.retire_children(&op);
         let operation = self.h.next_op();
         let cmd = Command { operation, op };
-        if self.h.run_cmd(&actor, &cmd).is_ok() && !cmd.op.is_report() {
+        let before = self.h.reg.org().clone();
+        if self.h.run_cmd(&actor, &cmd).is_err() {
+            return;
+        }
+        let mut broken = faults(&before, self.h.reg.org(), &(&cmd.op).into());
+        broken.retain(|fault| !KNOWN.contains(fault));
+        assert!(broken.is_empty(), "{broken:?} after {:?}", cmd.op);
+        if !cmd.op.is_report() {
             self.history.push(cmd);
+        }
+    }
+
+    /// A resource that is about to end takes its bound children first, as
+    /// the server's reap does (`ServerState::reap_resource`).
+    fn retire_children(&mut self, op: &Op) {
+        let (Op::ActivationEnded { resource, .. } | Op::ResourceRemove { resource }) = op else {
+            return;
+        };
+        let bound: Vec<_> = self
+            .resources()
+            .into_iter()
+            .filter(|r| self.h.resource(*r).provenance.parent == Some(*resource))
+            .collect();
+        for child in bound {
+            let ended = Op::ActivationEnded {
+                resource: child,
+                activation: self.activation(child),
+                diagnostic: None,
+                state: ExecState::Completed,
+                outcome: Outcome::Exit(ExitOutcome::UNKNOWN),
+            };
+            if self.h.report(ended).is_err() {
+                let _ = self.h.report(Op::ResourceRemove { resource: child });
+            }
         }
     }
 }
@@ -465,7 +517,7 @@ fn check_handles(h: &Harness) -> Result<(), TestCaseError> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(256))]
+    #![proptest_config(ProptestConfig::with_cases(1024))]
 
     #[test]
     fn invariants_hold_after_every_step(steps in proptest::collection::vec(step(), 0..80)) {
