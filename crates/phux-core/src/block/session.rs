@@ -71,7 +71,7 @@ pub struct Tab {
 }
 
 impl Tab {
-    /// Every block here, in reading order, the hidden ones of each stack
+    /// Every block here, first sides first, the hidden ones of each stack
     /// included.
     pub fn blocks(&self) -> impl Iterator<Item = BlockKey> {
         self.layout.blocks()
