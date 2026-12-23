@@ -1,0 +1,197 @@
+/// The frames an attached client sends beyond the handshake. The server turns keys, mouse and paste
+/// into the bytes a pane's modes ask for, so none of that happens here.
+namespace bphux
+
+pub const DETACH: u8 = 3
+pub const INPUT_PASTE: u8 = 17
+pub const INPUT_MOUSE: u8 = 18
+pub const INPUT_FOCUS: u8 = 20
+pub const VIEWPORT_RESIZE: u8 = 32
+pub const RESIZE_TERMINAL: u8 = 35
+pub const COMMAND: u8 = 49
+pub const SUBSCRIBE_EVENTS: u8 = 65
+pub const PONG: u8 = 255
+pub const PING: u8 = 127
+
+pub const DO_KILL: u8 = 3
+pub const DO_SIGNAL: u8 = 17
+pub const DO_CLOSE_TAB: u8 = 29
+pub const DO_GET_ORGANIZATION: u8 = 30
+pub const DO_SESSION_CREATE: u8 = 31
+pub const DO_SESSION_RENAME: u8 = 32
+pub const DO_RESOURCE_CREATE: u8 = 35
+pub const DO_RESOURCE_RENAME: u8 = 38
+pub const DO_ARRANGEMENT_GET: u8 = 45
+pub const DO_ARRANGEMENT_REPLACE: u8 = 46
+pub const DO_SESSION_KILL: u8 = 55
+pub const DO_ARRANGEMENT_LOCK: u8 = 77
+
+/// The pixels the server gives a cell when no client says otherwise.
+priv const CELL_W: f64 = 8.0
+priv const CELL_H: f64 = 16.0
+
+/// Which session to attach to.
+pub enum Target {
+    /// The one used last.
+    Last,
+    Name { name: str },
+    Id { id: u32 },
+    /// Named, and created when there is none.
+    Create { name: str },
+}
+
+pub fn put_pane(mut out: std.bytes.Bytes, p: bphux.state.PaneId) {
+    if p.host.is_empty() { out.push_byte(0) } else {
+        out.push_byte(1)
+        put_text(mut out, p.host)
+    }
+    out.push_u32_be(p.id)
+}
+
+pub fn pane_bytes(p: bphux.state.PaneId) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    put_pane(mut b, p)
+    b
+}
+
+pub fn attach_to(mut out: std.bytes.Bytes, target: Target, cols: u16, rows: u16, attach_id: u32) {
+    let t = std.bytes.Bytes.new()
+    match target {
+        .Last => t.push_byte(0),
+        .Name { name } => { t.push_byte(1); put_text(mut t, name) },
+        .Id { id } => { t.push_byte(2); t.push_u32_be(id) },
+        .Create { name } => {
+            t.push_byte(3)
+            put_text(mut t, name)
+            // No command, no directory.
+            t.push_bytes([0, 0])
+        },
+    }
+    let body = std.bytes.Bytes.new()
+    put_field(mut body, 1, t)
+    put_field(mut body, 2, viewport(cols, rows))
+    put_field(mut body, 3, [1])
+    put_field(mut body, 4, be(10000, 4))
+    put_field(mut body, 5, be(attach_id.to_u64(), 4))
+    put_frame(mut out, ATTACH, body)
+}
+
+/// A size in cells, with no pixel width or height.
+fn viewport(cols: u16, rows: u16) -> std.bytes.Bytes {
+    let v = std.bytes.Bytes.new()
+    v.push_u16_be(cols)
+    v.push_u16_be(rows)
+    v.push_bytes([0, 0])
+    v
+}
+
+pub fn detach(mut out: std.bytes.Bytes) { put_frame(mut out, DETACH, b"") }
+
+pub fn resize_window(mut out: std.bytes.Bytes, cols: u16, rows: u16) {
+    let body = std.bytes.Bytes.new()
+    put_field(mut body, 1, viewport(cols, rows))
+    put_frame(mut out, VIEWPORT_RESIZE, body)
+}
+
+pub fn resize_pane(mut out: std.bytes.Bytes, p: bphux.state.PaneId, cols: u16, rows: u16) {
+    let body = std.bytes.Bytes.new()
+    put_field(mut body, 1, pane_bytes(p))
+    put_field(mut body, 2, be(cols.to_u64(), 2))
+    put_field(mut body, 3, be(rows.to_u64(), 2))
+    put_frame(mut out, RESIZE_TERMINAL, body)
+}
+
+pub fn send_key(mut out: std.bytes.Bytes, p: bphux.state.PaneId, k: bphux.state.Key) {
+    let ev = std.bytes.Bytes.new()
+    ev.push_u32_be(match k.press { .Release => 0u32, .Down => 1u32, .Repeat => 2u32 })
+    ev.push_u32_be(k.code)
+    ev.push_u16_be(k.mods)
+    ev.push_u16_be(k.consumed)
+    ev.push_byte(0)
+    if k.text.is_empty() { ev.push_byte(0) } else {
+        ev.push_byte(1)
+        put_text(mut ev, k.text)
+    }
+    match k.unshifted {
+        .None => ev.push_byte(0),
+        .Some(c) => { ev.push_byte(1); ev.push_u32_be(c) },
+    }
+    to_pane(mut out, INPUT_KEY, p, ev)
+}
+
+pub fn send_paste(mut out: std.bytes.Bytes, p: bphux.state.PaneId, text: [u8]) {
+    let ev = std.bytes.Bytes.new()
+    ev.push_byte(0)
+    ev.push_u32_be(text.len().to_u32())
+    ev.push_bytes(text)
+    to_pane(mut out, INPUT_PASTE, p, ev)
+}
+
+/// The middle of the cell, in the server's pixels.
+pub fn send_mouse(mut out: std.bytes.Bytes, p: bphux.state.PaneId, m: bphux.state.Mouse) {
+    let x = (m.col.to_f64() + 0.5) * CELL_W
+    let y = (m.row.to_f64() + 0.5) * CELL_H
+    mouse_at(mut out, p, m, x, y)
+}
+
+fn mouse_at(mut out: std.bytes.Bytes, p: bphux.state.PaneId, m: bphux.state.Mouse, x: f64, y: f64) {
+    let ev = std.bytes.Bytes.new()
+    ev.push_u32_be(match m.kind { .Down => 0u32, .Up => 1u32, .Move => 2u32 })
+    ev.push_u32_be(m.button)
+    ev.push_u16_be(m.mods)
+    ev.push_u64_be(x.to_bits())
+    ev.push_u64_be(y.to_bits())
+    to_pane(mut out, INPUT_MOUSE, p, ev)
+}
+
+pub fn send_focus(mut out: std.bytes.Bytes, p: bphux.state.PaneId, gained: bool) {
+    to_pane(mut out, INPUT_FOCUS, p, if gained { b"\x00" } else { b"\x01" })
+}
+
+fn to_pane(mut out: std.bytes.Bytes, kind: u8, p: bphux.state.PaneId, event: [u8]) {
+    let body = std.bytes.Bytes.new()
+    put_field(mut body, 1, pane_bytes(p))
+    put_field(mut body, 2, event)
+    put_frame(mut out, kind, body)
+}
+
+/// Asks for every pane's and session's events.
+pub fn subscribe(mut out: std.bytes.Bytes) { put_frame(mut out, SUBSCRIBE_EVENTS, b"") }
+
+pub fn pong(mut out: std.bytes.Bytes, nonce: u64) {
+    let body = std.bytes.Bytes.new()
+    put_field(mut body, 1, be(nonce, 8))
+    put_frame(mut out, PONG, body)
+}
+
+fn command(mut out: std.bytes.Bytes, request: u32, what: [u8]) {
+    let body = std.bytes.Bytes.new()
+    put_field(mut body, 1, be(request.to_u64(), 4))
+    put_field(mut body, 2, what)
+    put_frame(mut out, COMMAND, body)
+}
+
+pub fn kill_pane(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId) {
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_KILL)
+    put_pane(mut c, p)
+    c.push_byte(0)
+    command(mut out, request, c)
+}
+
+pub fn close_tab(mut out: std.bytes.Bytes, request: u32, panes: [bphux.state.PaneId]) {
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_CLOSE_TAB)
+    c.push_u16_be(panes.len().to_u16())
+    for p in panes { put_pane(mut c, p) }
+    command(mut out, request, c)
+}
+
+pub fn signal_pane(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId, s: bphux.state.Signal) {
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_SIGNAL)
+    put_pane(mut c, p)
+    c.push_byte(match s { .Interrupt => 0, .Freeze => 1, .Resume => 2, .Terminate => 3, .Kill => 4 })
+    c.push_byte(0)
+    command(mut out, request, c)
+}
