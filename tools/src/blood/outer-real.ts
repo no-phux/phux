@@ -4,7 +4,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync } from
 import { join } from "node:path";
 import { capture } from "../lib/process.ts";
 import { Server } from "./live.ts";
-import { CASES, RUST, type Hand } from "./outer-cases.ts";
+import { CASES, KEYPAD, RUST, type Hand } from "./outer-cases.ts";
 import { LOUD } from "./outer-exits.ts";
 import { ALT, CTRL, SHIFT, SUPER, type Key } from "./outer-terminal.ts";
 import { clientCommand, comes, read, recorder, settled, shown } from "./outer.ts";
@@ -238,8 +238,8 @@ export async function realCheck(
   let wrong = 0;
   for (const [terminal, real] of Object.entries(REAL)) {
     if (only.length > 0 && !only.includes(terminal)) continue;
-    for (const [caseName, the] of Object.entries(CASES)) {
-      if (!PARTS.some((part) => part.test(caseName))) continue;
+    const picked = Object.entries(CASES).filter(([key]) => PARTS.some((part) => part.test(key)));
+    for (const [caseName, the] of [["keypad and shift-space", KEYPAD] as const, ...picked]) {
       const server = new Server(clients.rust);
       try {
         await server.start();

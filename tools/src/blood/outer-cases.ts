@@ -71,6 +71,7 @@ export const RUST: readonly (readonly [string, string])[] = [
   ["alt-shift O, P and X", "each waits for the rest of a sequence and takes the next keys with it"],
   ["alt with another layout", "the key is lost"],
   ["old mouse · mouse · wheel on the other screen", "no key arrives after a drag"],
+  ["keypad and shift-space", "a key that a terminal names without its text types nothing"],
 ];
 
 const REPORTS: Record<string, string> = {
@@ -180,3 +181,13 @@ function all(): Record<string, Case> {
 }
 
 export const CASES = all();
+
+/** Keys that only a real terminal can be asked for: each names them in its own way. */
+export const KEYPAD: Case = {
+  run: async (hand) =>
+    hand.keys(
+      { key: "space", mods: SHIFT },
+      ...Array.from("0123456789", (digit) => ({ key: `KP_${digit}` })),
+      ...["KP_Add", "KP_Subtract", "KP_Multiply", "KP_Divide", "KP_Enter"].map((key) => ({ key })),
+    ),
+};
