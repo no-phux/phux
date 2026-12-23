@@ -49,12 +49,11 @@ Rust in a module of its own.
   bits even in wasm. `byvalue.*` and `word.*` are the per-processor corrections.
 
 ```sh
-export BLOOD="$(bun tools/main.ts install-blood ~/blood-toolchains)/blood"
-export GHOSTTY_INCLUDE="$(sh blood/ghostty/headers.sh /tmp/libghostty)"
+just blood just build          # any build or test command, on this engine
+just blood just test
 
-(cd blood/ghostty && "$BLOOD" pkg fetch)
-sh blood/ghostty/build.sh static /tmp/engine
-GHOSTTY_DIR=/tmp/engine sh blood/ghostty/suites.sh /tmp/suites
+# The engine alone; the second argument is a Blood target, such as ios-arm64.
+export GHOSTTY_DIR="$(bun tools/main.ts blood-engine ~/blood-toolchains)"
 
 # Random input on two engines, every cell compared. Both are shared libraries.
 python3 blood/ghostty/diff.py OURS.dylib LIBGHOSTTY.dylib 3000

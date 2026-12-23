@@ -50,3 +50,17 @@ toolchain-check:
 toolchain:
     @rustc --version
     @cargo --version
+
+
+# Run COMMAND on phux's Blood terminal engine instead of libghostty:
+# `just blood just build`, `just blood cargo run -p phux`. The first run builds
+# the pinned Blood compiler, which takes minutes and needs clang.
+[group('setup')]
+[doc('Run a build or test command on the Blood terminal engine.')]
+blood +COMMAND:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # On its own line, so that a failed build stops here and never means libghostty.
+    GHOSTTY_DIR="$(bun tools/main.ts blood-engine "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood")"
+    export GHOSTTY_DIR
+    {{COMMAND}}

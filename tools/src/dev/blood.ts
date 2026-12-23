@@ -18,8 +18,9 @@ import { output, sh } from "./shell.ts";
 
 const REPO = "anomalyco/blood";
 const PIN = ".config/blood-toolchain.json";
+const ENGINE = "blood/ghostty";
 /** Takes Blood's terminal engine from the same commit as the compiler. */
-const PACKAGE = "blood/ghostty/package.blood";
+const PACKAGE = `${ENGINE}/package.blood`;
 const HOSTS: Record<string, string> = {
   "Darwin/arm64": "macos-arm64",
   "Linux/x86_64": "linux-x86_64",
@@ -99,23 +100,23 @@ function bootstrapCompiler(pin: BloodPin, stage: string): string {
   mkdirSync(directory);
   step(["tar", "-xzf", join(stage, archive)], directory);
   const found = [...new Bun.Glob("**/blood").scanSync({ cwd: directory, onlyFiles: true })];
-  const compiler = found.toSorted((left, right) => left.length - right.length)[0];
-  if (compiler === undefined) throw new Failure(`${archive} holds no blood executable`);
-  return join(directory, compiler);
+  const binary = found.toSorted((left, right) => left.length - right.length)[0];
+  if (binary === undefined) throw new Failure(`${archive} holds no blood executable`);
+  return join(directory, binary);
 }
 
-/**
- * Build the pinned commit under DIRECTORY and print ONLY the directory that holds `blood`.
- * The directory is named by commit, so an existing one is reused as it is.
- */
-export function installBlood(directory: string, pin = readBloodPin()): number {
+/** Build the pinned commit under DIRECTORY and print ONLY the directory that holds `blood`. */
+export function installBlood(directory: string): number {
+  console.log(compiler(directory));
+  return 0;
+}
+
+/** The directory is named by commit, so an existing one is reused as it is. */
+function compiler(directory: string, pin = readBloodPin()): string {
   mkdirSync(directory, { recursive: true });
   const base = resolve(directory);
   const dest = join(base, `blood-${pin.commit.slice(0, 10)}`);
-  if (existsSync(join(dest, "blood"))) {
-    console.log(dest);
-    return 0;
-  }
+  if (existsSync(join(dest, "blood"))) return dest;
   const stage = mkdtempSync(join(base, ".blood-build."));
   try {
     status("info", `building Blood ${pin.commit.slice(0, 10)} with ${pin.bootstrap.version}`);
@@ -148,8 +149,54 @@ export function installBlood(directory: string, pin = readBloodPin()): number {
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
+  return dest;
+}
+
+/** Names an engine by everything it is built from: the engine's files, the pin and the target. */
+export function engineName(root: string, target: string | undefined): string {
+  const hash = new Bun.CryptoHasher("sha256").update(readFileSync(join(root, PIN)));
+  const files = [...new Bun.Glob("*").scanSync({ cwd: join(root, ENGINE), onlyFiles: true })];
+  for (const file of files.toSorted()) {
+    hash.update(`\0${file}\0`).update(readFileSync(join(root, ENGINE, file)));
+  }
+  return `engine-${target ?? "host"}-${hash.digest("hex").slice(0, 16)}`;
+}
+
+/**
+ * Build the engine and, when needed, its compiler under DIRECTORY; prints ONLY the prefix that
+ * GHOSTTY_DIR takes. TARGET is one of Blood's, such as ios-arm64. An engine whose sources have
+ * not changed is reused.
+ */
+export function bloodEngine(directory: string, target: string | undefined, root = ROOT): number {
+  const base = resolve(directory);
+  const blood = join(compiler(base), "blood");
+  const dest = join(base, engineName(root, target));
+  if (!existsSync(join(dest, "lib/libghostty-vt.a"))) {
+    const stage = mkdtempSync(join(base, ".engine-build."));
+    try {
+      status("info", `building phux's engine for ${target ?? "this host"}`);
+      const source = join(root, ENGINE);
+      const env = { BLOOD: blood, ...oldestMacos(target), ...jobs() };
+      step([blood, "pkg", "fetch"], source, env);
+      const headers = output(["sh", join(source, "headers.sh"), join(stage, "headers")]);
+      if (headers === "") throw new Failure("could not fetch libghostty's headers");
+      const options = target === undefined ? [] : ["--target", target];
+      step(["sh", "build.sh", "static", join(stage, "engine"), ...options], source, {
+        ...env,
+        GHOSTTY_INCLUDE: headers,
+      });
+      renameSync(join(stage, "engine"), dest);
+    } finally {
+      rmSync(stage, { recursive: true, force: true });
+    }
+  }
   console.log(dest);
   return 0;
+}
+
+/** The oldest macOS phux supports. Apple's linker would read it as the platform of an iOS build. */
+function oldestMacos(target: string | undefined): Record<string, string> {
+  return target?.startsWith("ios") === true ? {} : { MACOSX_DEPLOYMENT_TARGET: "11.0" };
 }
 
 function jobs(): Record<string, string> {

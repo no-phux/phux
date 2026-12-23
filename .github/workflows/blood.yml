@@ -89,7 +89,8 @@ jobs:
           # Clang 18 cannot read the IR of a wasm build.
           sudo apt-get install -y --no-install-recommends clang-20 lld-20
           echo "BLOOD_CC=clang-20" >> "$GITHUB_ENV"
-          echo "BLOOD=$(bun tools/main.ts install-blood ~/blood-toolchains)/blood" >> "$GITHUB_ENV"
+          blood=$(bun tools/main.ts install-blood ~/blood-toolchains)
+          echo "BLOOD=$blood/blood" >> "$GITHUB_ENV"
           tar -cf "$RUNNER_TEMP/toolchain.tar" -C ~/blood-toolchains .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.toolchain.outputs.reused != 'true'
@@ -99,15 +100,16 @@ jobs:
           retention-days: 30
           overwrite: true
       # The engine's sources come from the compiler's commit, so a new commit needs a new lock.
-      - name: Fetch the engine's packages
+      - name: Lock the engine's packages
+        if: matrix.toolchain == 'tip'
         working-directory: blood/ghostty
         run: |
-          "$BLOOD" pkg ${{ matrix.toolchain == 'tip' && 'lock' || 'fetch' }}
+          "$BLOOD" pkg lock
       - name: Build the engine
+        # A failure inside `echo` would be lost, and the tests would then run on libghostty.
         run: |
-          GHOSTTY_INCLUDE=$(sh blood/ghostty/headers.sh "$RUNNER_TEMP/libghostty")
-          export GHOSTTY_INCLUDE
-          sh blood/ghostty/build.sh static "$RUNNER_TEMP/engine"
+          engine=$(bun tools/main.ts blood-engine ~/blood-toolchains)
+          echo "GHOSTTY_DIR=$engine" >> "$GITHUB_ENV"
       - uses: ./.github/actions/setup-rust-lane
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
@@ -122,7 +124,6 @@ jobs:
       - name: phux's tests
         env:
           NEXTEST_PROFILE: ci
-          GHOSTTY_DIR: ${{ runner.temp }}/engine
         run: nix develop -c sh blood/ghostty/suites.sh "$RUNNER_TEMP/suites" phux
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.toolchain == 'tip'

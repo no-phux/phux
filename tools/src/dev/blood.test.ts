@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT } from "../lib/repo.ts";
-import { newestGreen, parseBloodPin, readBloodPin } from "./blood.ts";
+import { engineName, newestGreen, parseBloodPin, readBloodPin } from "./blood.ts";
 
 const COMMIT = "a".repeat(40);
 const pin = (over: object = {}): string =>
@@ -39,4 +39,11 @@ test("the engine and its lock come from the compiler's commit", () => {
     const text = readFileSync(join(ROOT, "blood/ghostty", file), "utf8");
     expect(new Set(text.match(/\b[0-9a-f]{40}\b/g))).toEqual(new Set([commit]));
   }
+});
+
+test("an engine's name changes with its target and nothing else in the same tree", () => {
+  const host = engineName(ROOT, undefined);
+  expect(host).toMatch(/^engine-host-[0-9a-f]{16}$/);
+  expect(engineName(ROOT, undefined)).toBe(host);
+  expect(engineName(ROOT, "ios-arm64")).toBe(host.replace("host", "ios-arm64"));
 });

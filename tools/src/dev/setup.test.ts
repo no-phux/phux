@@ -34,7 +34,6 @@ const BINDGEN =
   /^wasm-bindgen = "=([^"]*)"/m.exec(
     readFileSync(join(ROOT, "clients/phux-web/Cargo.toml"), "utf8"),
   )?.[1] ?? "";
-const BASH = Bun.which("bash") ?? "/bin/bash";
 
 let scratch = "";
 let repo = "";
