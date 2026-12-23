@@ -18,6 +18,8 @@ enum Why {
     Gone,
     /// Which machine the server is on.
     Machine,
+    /// The label stored for one session.
+    ProjectTag,
     /// Only a refusal matters; `what` begins the sentence that reports it.
     Plain { what: str },
     /// What a pane asked before this client came.
@@ -75,6 +77,8 @@ pub struct Core {
     me: u64 = 0,
     pub redraw: bool = false,
     pub reload: bool = false,
+    /// `client.collapsed` changed, for the event loop to save.
+    pub folded: bool = false,
     /// Actions of plugins to run, for the event loop to take.
     pub running: Vec<PluginRun> = [],
     /// Where this machine keeps phux's state.
@@ -94,6 +98,10 @@ pub struct Core {
     peers: Vec<Peer> = [],
     /// The durable key of each session, by its live number.
     keys: Vec<(u32, Vec<u8>)> = [],
+    /// What each session's record says of it, by its live number, and the one stored label.
+    origins: Vec<(u32, Vec<(str, str)>)> = [],
+    tag_of: str = "",
+    tag: str = "",
     /// Finished agents the person saw before this attach: `seen_here` of the one before.
     pub visited: Vec<PaneId> = [],
     edits: Vec<Edit> = [],
@@ -127,6 +135,7 @@ const NOTICE_NS: u64 = 4000000000
 /// A pane that printed this recently is left alone.
 const PACK_NS: u64 = 1000000000
 const RELOAD_KEY: str = "phux.config.reload/v1"
+const PROJECT_KEY: str = "phux.session.project/v1"
 const AGENT_KEY: str = "phux.agent/v1"
 const OCCUPANT_KEY: str = "phux.pane-occupant/v1"
 

@@ -34,6 +34,7 @@ pub struct SessionRecord {
     /// It ends with its last program.
     pub ephemeral: bool = false,
     pub layout: Vec<u8> = [],
+    pub attrs: Vec<(str, str)> = [],
 }
 
 /// A terminal or other resource. `instance` and `activation` name one run of its program.

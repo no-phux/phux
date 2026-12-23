@@ -118,6 +118,7 @@ pub struct SessionRow {
     /// Its agents that wait for the person, and those that finished unseen, while it is another session.
     pub blocked: u64 = 0,
     pub finished: u64 = 0,
+    pub project: Option<Project> = .None,
 }
 
 /// A plugin's part of the sidebar: panes, each as its own text. At most `rows` are shown.
@@ -257,6 +258,8 @@ pub struct Client {
     pub pending: str = "",
     pub sidebar: bool = false,
     pub agents_shown: AgentScope = .All,
+    /// Keys of the projects whose group is folded in the sidebar, sorted.
+    pub collapsed: Vec<str> = [],
     pub sync_panes: bool = false,
     /// The terminal window has the focus.
     pub focused: bool = true,
@@ -389,6 +392,8 @@ pub enum Action {
     SetPending { keys: str },
     ToggleSidebar,
     ShowAgents { scope: AgentScope },
+    /// Folds the group of the project with this key, or unfolds it.
+    FoldProject { key: str },
     ReloadConfig,
     /// A config action that is `Input`'s own, with its arguments as `mouse=toggle`. `Input` does it.
     Bound { name: str, args: str },

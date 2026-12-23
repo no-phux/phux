@@ -123,6 +123,24 @@ fn put_entry(mut b: std.bytes.Bytes, e: bphux.state.DocEntry) {
     }
 }
 
+/// The names and values in a record. One that cannot be read is left out.
+fn read_attrs(b: [u8]) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let at: u64 = 0
+    while next_field(b, mut at) is .Some(f) {
+        if f.id != 7 { continue }
+        let v = b[f.from..f.to]
+        if (try read_pair(v)) is .Ok(pair) { out.push(pair) }
+    }
+    out
+}
+
+fn read_pair(b: [u8]) -> (str, str) fails { std.Malformed } {
+    let at: u64 = 0
+    let name = read_text(b, mut at)?
+    (name, read_text(b, mut at)?)
+}
+
 pub fn read_page(b: [u8]) -> bphux.state.Page {
     let out = bphux.state.Page {}
     let at: u64 = 0
@@ -135,6 +153,7 @@ pub fn read_page(b: [u8]) -> bphux.state.Page {
                 live: if field(v, 27) is .Some(_) { .Some(uint(v, 27).to_u32()) } else { .None },
                 ephemeral: uint(v, 6) == 1,
                 layout: key_of(field(v, 18) ?? b""),
+                attrs: read_attrs(v),
             })
         } else if f.id == 4 {
             out.members.push(bphux.state.Member {

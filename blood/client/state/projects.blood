@@ -1,0 +1,140 @@
+/// Which project each session belongs to, and the sessions of each together. The rules are those of
+/// crates/phux-client-runtime/src/project_groups.rs: a link someone set outranks the repository the
+/// session was made in, and a stored label counts only where there is neither.
+namespace bphux.state
+
+/// A session's project. `key` is equal in every session of it.
+@derive(Eq, Show)
+pub struct Project {
+    pub key: str,
+    pub name: str,
+    /// The machine whose files said so; empty when nobody knows.
+    pub host: str = "",
+    /// Its directory is a linked worktree, not the first checkout.
+    pub linked: bool = false,
+}
+
+/// Sessions in the order to list them, as indices into `Client.sessions`. A project of one session
+/// is no group.
+@derive(Eq, Show)
+pub enum Block {
+    Single { index: u64 },
+    /// Each with whether it stands under the checkout before it.
+    Group { key: str, name: str, members: Vec<(u64, bool)> },
+}
+
+/// What a session record says of where it was made, and the label stored for it.
+struct Origin { id: str = "", name: str = "", host: str = "", linked: bool = false, link: str = "", label: str = "" }
+
+fn origin_of(attrs: [(str, str)], label: str) -> Origin {
+    let o = Origin { label: if label.trim().is_empty() { "" } else { label.clone() } }
+    let named = false
+    let placed = false
+    for a in attrs {
+        let (key, value) = a
+        if key == "project.id" { o.id = value.clone() }
+        else if key == "project.name" { o.name = value.clone(); named = true }
+        else if key == "project.checkout" { placed = true }
+        else if key == "project.host" { o.host = value.clone() }
+        else if key == "project.linked_worktree" { o.linked = value == "true" }
+        else if key == "project.link" { o.link = if value.trim().is_empty() { "" } else { value.clone() } }
+    }
+    if !named || !placed { o.id = "" }
+    o
+}
+
+fn Origin.keeps(o: Origin) -> bool { !o.id.is_empty() && (o.link.is_empty() || o.link == o.name) }
+
+fn projects(all: [Origin]) -> Vec<Option<Project>> {
+    let out: Vec<Option<Project>> = []
+    for o in all {
+        let words = if o.link.is_empty() { o.label.clone() } else { o.link.clone() }
+        if !o.keeps() && words.is_empty() { out.push(.None); continue }
+        let key = if o.keeps() { o.id.clone() } else { "label:${words}" }
+        if !o.keeps() && !o.link.is_empty() {
+            if all.find_index({ x => x.keeps() && x.name == o.link }) is .Some(i) { key = all[i].id.clone() }
+        }
+        // What the files say counts only in their own project's group.
+        out.push(.Some(if key == o.id { Project { key, name: o.name.clone(), host: o.host.clone(), linked: o.linked } } else { Project { key, name: words } }))
+    }
+    out
+}
+
+/// Groups first, then the sessions in none, each in the order of `rows`.
+pub fn blocks(rows: [SessionRow]) -> Vec<Block> {
+    let groups: Vec<Block> = []
+    let singles: Vec<Block> = []
+    let done: Vec<str> = []
+    for i in 0..rows.len() {
+        let .Some(p) = rows[i].project else { singles.push(.Single { index: i }); continue }
+        if done.any({ k => k == p.key }) { continue }
+        let mine: Vec<u64> = []
+        for j in i..rows.len() { if rows[j].project is .Some(q) { if q.key == p.key { mine.push(j) } } }
+        if mine.len() < 2 { singles.push(.Single { index: i }); continue }
+        done.push(p.key.clone())
+        groups.push(group(rows, p.key, mine))
+    }
+    groups.append_move(move singles)
+    groups
+}
+
+fn at_row(rows: [SessionRow], i: u64) -> Project { rows[i].project.clone() ?? Project { key: "", name: "" } }
+
+/// Every first checkout, each with the worktrees on its machine under it, then the other worktrees.
+fn group(rows: [SessionRow], key: str, mine: [u64]) -> Block {
+    let members: Vec<(u64, bool)> = []
+    let name = at_row(rows, mine[0]).name
+    let named = false
+    for i in mine {
+        let first = at_row(rows, i)
+        if first.linked { continue }
+        if !named { name = first.name.clone(); named = true }
+        members.push((i, false))
+        for j in mine {
+            let p = at_row(rows, j)
+            if p.linked && p.host == first.host && !members.any({ m => m.0 == j }) { members.push((j, true)) }
+        }
+    }
+    for j in mine { if !members.any({ m => m.0 == j }) { members.push((j, true)) } }
+    .Group { key: key.clone(), name, members }
+}
+
+/// Folds a project's group in the sidebar, or unfolds it.
+fn Core.fold_project(mut c: Core, key: str) {
+    let had = c.client.collapsed.len()
+    c.client.collapsed.retain { k => k != key }
+    if c.client.collapsed.len() == had {
+        let at = c.client.collapsed.find_index({ k => k > key }) ?? had
+        c.client.collapsed.insert(at, key.clone()) ?? {}
+    }
+    c.folded = true
+}
+
+/// Says anew which project every session is in.
+fn Core.place_projects(mut c: Core) {
+    let all: Vec<Origin> = []
+    for s in c.client.sessions {
+        let label = if s.name == c.tag_of { c.tag.clone() } else { "" }
+        let none: Vec<(str, str)> = []
+        let attrs = if c.origins.find_index({ o => o.0 == s.id }) is .Some(i) { c.origins[i].1.clone() } else { none }
+        all.push(origin_of(attrs, label))
+    }
+    let found = projects(all)
+    for i in 0..found.len() {
+        if c.client.sessions[i].id == c.client.session.id { c.client.session.project = found[i].clone() }
+        c.client.sessions[i].project = found[i].clone()
+    }
+}
+
+/// The stored label: a session's name, a zero byte, and what it is filed under.
+fn Core.project_tag(mut c: Core, value: [u8]) {
+    c.tag_of = ""
+    c.tag = ""
+    if value.find_index({ b => b == 0 }) is .Some(i) {
+        if i > 0 && i + 1 < value.len() {
+            c.tag_of = std.text.from_utf8_lossy(value[0..i])
+            c.tag = std.text.from_utf8_lossy(value[i + 1..value.len()])
+        }
+    }
+    c.place_projects()
+}
