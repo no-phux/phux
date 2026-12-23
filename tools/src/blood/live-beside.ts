@@ -55,16 +55,20 @@ export async function besideCheck(
   const desk = new Server(phux);
   const server = new Server(phux);
   const text = (): string => desk.screen(DESK).lines.join("\n");
-  const keys = (...sent: string[]): void => void desk.run("send-keys", DESK, ...sent);
+  const keys = (...sent: string[]): void =>
+    void desk.run("send-keys", DESK, ...sent);
   const step = async (what: string, ready: () => boolean): Promise<void> => {
     try {
       await until(what, ready);
     } catch (error) {
-      throw new Failure(`${error instanceof Error ? error.message : String(error)}\n${text()}`);
+      throw new Failure(
+        `${error instanceof Error ? error.message : String(error)}\n${text()}`,
+      );
     }
     say(`ok  ${what}`);
   };
-  const says = (id: string, line: string): boolean => server.screen(id).lines.includes(line);
+  const says = (id: string, line: string): boolean =>
+    server.screen(id).lines.includes(line);
   const home = join(desk.env["XDG_CONFIG_HOME"] ?? "", "phux");
   const places = join(server.dir, "places");
   const repo = join(places, "repo");
@@ -75,7 +79,14 @@ export async function besideCheck(
     mkdirSync(join(places, "deeper"), { recursive: true });
     writeFileSync(join(places, "deeper/it is a needle.txt"), "");
     const git = (...args: string[]): string =>
-      capture(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args]);
+      capture([
+        "git",
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.invalid",
+        ...args,
+      ]);
     git("init", "-q", repo);
     git("-C", repo, "commit", "-q", "--allow-empty", "-m", "first");
     await desk.start();
@@ -91,32 +102,49 @@ export async function besideCheck(
     keys("Enter");
     const work = server.panes(WORK)[0] ?? "none";
 
-    await step("the bar shows what a command prints", () => text().includes("bar42"));
-    await step("a plugin's section is in the sidebar", () => /Live Panes[^]*at 0/i.test(text()));
+    await step("the bar shows what a command prints", () =>
+      text().includes("bar42"),
+    );
+    await step("a plugin's section is in the sidebar", () =>
+      /Live Panes[^]*at 0/i.test(text()),
+    );
     keys("C-a", "Y");
     const note = join(home, "plugin/note.json");
     await step("a plugin's key runs its action", () => existsSync(note));
-    await step("which is told where", () => readFileSync(note, "utf8").includes('"tui_key"'));
+    await step("which is told where", () =>
+      readFileSync(note, "utf8").includes('"tui_key"'),
+    );
     keys("C-a", "Space");
     keys("break some");
-    await step("the palette has the other one", () => text().includes("Live Beside: Break"));
+    await step("the palette has the other one", () =>
+      text().includes("Live Beside: Break"),
+    );
     keys("Enter");
     await step("a failure says why", () => text().includes("nobody knows why"));
     // It reads a file and dials no server, so phux refuses a socket here.
     // A development build of phux has its own profile, which `phux attach` would pass on.
     const logged = (...args: string[]): string =>
-      capture([phux, "plugin", "log", ...args], { env: { ...desk.env, PHUX_PROFILE: "default" } });
+      capture([phux, "plugin", "log", ...args], {
+        env: { ...desk.env, PHUX_PROFILE: "default" },
+      });
     await step("`phux plugin log` has both runs", () => {
       const log = logged();
-      return log.includes("live.beside/note") && log.includes("nobody knows why");
+      return (
+        log.includes("live.beside/note") && log.includes("nobody knows why")
+      );
     });
     await step("and tells the failed one apart", () => {
       const log = logged("--failed");
-      return !log.includes("live.beside/note") && /live\.beside\/break.*exit 4/.test(log);
+      return (
+        !log.includes("live.beside/note") &&
+        /live\.beside\/break.*exit 4/.test(log)
+      );
     });
     keys("Enter");
     keys("C-a", "O");
-    await step("a plugin's pane opens over the rest", () => text().includes("board33"));
+    await step("a plugin's pane opens over the rest", () =>
+      text().includes("board33"),
+    );
     keys("Enter");
     await step("and goes with its program", () => !text().includes("board33"));
 
@@ -132,14 +160,18 @@ export async function besideCheck(
     await step("until a key", () => !text().includes("failing"));
 
     server.run("send-keys", "other", "echo unseen news", "Enter");
-    await until("the news", () => says(server.panes("other")[0] ?? "none", "unseen news"));
+    await until("the news", () =>
+      says(server.panes("other")[0] ?? "none", "unseen news"),
+    );
     await Bun.sleep(500);
     // The other shells have printed a prompt nobody saw, so it can take more than one.
     for (let tries = 0; tries < 3 && !text().includes("unseen news"); tries++) {
       keys("C-a", "U");
       await Bun.sleep(700);
     }
-    await step("unseen output is gone to in another session", () => text().includes("unseen news"));
+    await step("unseen output is gone to in another session", () =>
+      text().includes("unseen news"),
+    );
     keys("C-a", "s");
     keys(WORK);
     keys("Enter");
@@ -149,11 +181,14 @@ export async function besideCheck(
     await until(
       "the directory",
       () =>
-        server.screen(work).lines[0] === "$ ".trimEnd() || server.screen(work).lines[0] === "$ ",
+        server.screen(work).lines[0] === "$ ".trimEnd() ||
+        server.screen(work).lines[0] === "$ ",
     );
     await Bun.sleep(500);
     keys("C-a", "F");
-    await step("the server's paths are listed", () => text().includes("insert this directory"));
+    await step("the server's paths are listed", () =>
+      text().includes("insert this directory"),
+    );
     keys("needle");
     await step("and searched", () => text().includes("it is a needle.txt"));
     keys("Enter");
@@ -162,10 +197,14 @@ export async function besideCheck(
     );
     keys("C-u");
     keys("C-a", "G");
-    await step("folders are listed", () => text().includes("Open a new tab here"));
+    await step("folders are listed", () =>
+      text().includes("Open a new tab here"),
+    );
     keys("deeper");
     keys("Enter");
-    await step("one is gone into", () => /places\/deeper .*select/.test(text()));
+    await step("one is gone into", () =>
+      /places\/deeper .*select/.test(text()),
+    );
     keys("Enter");
     await step("and a tab opened there", () => server.panes(WORK).length === 2);
     keys("pwd", "Enter");
@@ -184,18 +223,26 @@ export async function besideCheck(
     keys("Enter");
     await step(
       "phux makes the worktree and its session is gone to",
-      () => server.run("ls").includes("repo-side") && /sh · repo-side/.test(text()),
+      () =>
+        server.run("ls").includes("repo-side") && /sh · repo-side/.test(text()),
     );
     keys("C-a", "Space");
     keys("lock view size");
     keys("Enter");
-    await step("the view's size is locked", () => text().includes("view size locked"));
+    await step("the view's size is locked", () =>
+      text().includes("view size locked"),
+    );
 
     writeFileSync(join(home, "config.toml"), config("new"));
     server.run("config", "reload");
-    await step("a reload asked of the server reaches the client", () => text().includes("new42"));
+    await step("a reload asked of the server reaches the client", () =>
+      text().includes("new42"),
+    );
     // The list of plugins takes its own time, and the palette keeps the rows it opened with.
-    writeFileSync(join(home, "config.toml"), config("bare").replace(/\[\[plugins\]\][^]*/, ""));
+    writeFileSync(
+      join(home, "config.toml"),
+      config("bare").replace(/\[\[plugins\]\][^]*/, ""),
+    );
     server.run("config", "reload");
     await step(
       "one without the plugin takes it away",
