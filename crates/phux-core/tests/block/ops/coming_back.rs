@@ -30,7 +30,8 @@ fn archive(host: &mut Host, block: BlockKey) {
 /// Everything that may be forgotten is.
 fn much_later(host: &mut Host) {
     host.now += 2 * FORGET_IDS_AFTER_MS;
-    host.model.prune_receipts(phux_core::Stamp(host.now), 0);
+    host.model
+        .prune_receipts(phux_core::Stamp(host.now), 0, phux_core::Stamp(0));
     host.report(Op::ForgetIds { at_most: 9 });
 }
 

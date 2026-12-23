@@ -74,7 +74,11 @@ impl World {
             self.now += FORGET_IDS_AFTER_MS - almost;
             if later.wait != Wait::Answers {
                 let machine = &mut self.machines[at];
-                for operation in machine.model.prune_receipts(phux_core::Stamp(self.now), 0) {
+                for operation in
+                    machine
+                        .model
+                        .prune_receipts(phux_core::Stamp(self.now), 0, phux_core::Stamp(0))
+                {
                     machine.store.forget(operation);
                 }
             }

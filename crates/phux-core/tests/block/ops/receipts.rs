@@ -80,6 +80,9 @@ fn a_retry_gets_the_first_answer_whatever_changed_since() {
     assert!(!host.send(&owner(), &retry).unwrap().replayed);
 }
 
+/// As if none were young.
+const LATE: Stamp = Stamp(u64::MAX);
+
 #[test]
 fn receipts_are_forgotten_oldest_first() {
     let mut host = Host::new();
@@ -96,8 +99,8 @@ fn receipts_are_forgotten_oldest_first() {
         made.push((operation, Stamp(host.now)));
     }
     let ids: Vec<_> = made.iter().map(|(id, _)| *id).collect();
-    assert_eq!(host.model.prune_receipts(made[2].1, 10), ids[..2]);
-    assert_eq!(host.model.prune_receipts(Stamp(0), 1), ids[2..4]);
+    assert_eq!(host.model.prune_receipts(made[2].1, 10, LATE), ids[..2]);
+    assert_eq!(host.model.prune_receipts(Stamp(0), 1, LATE), ids[2..4]);
     assert!(host.model.receipt(ids[4]).is_some());
     let rows: Rows = host.model.clone().into_rows();
     assert_eq!(rows.receipts.len(), 1);
@@ -106,7 +109,34 @@ fn receipts_are_forgotten_oldest_first() {
     for n in 0..5 {
         host.session(&format!("s{n}"), SessionLifetime::Persistent, Vec::new());
     }
-    assert_eq!(host.model.prune_receipts(Stamp(host.now - 2), 3).len(), 2);
+    assert_eq!(
+        host.model
+            .prune_receipts(Stamp(host.now - 2), 3, LATE)
+            .len(),
+        2
+    );
+}
+
+/// However many there are: whoever sent one may still send it again.
+#[test]
+fn a_young_receipt_is_never_dropped_for_the_number() {
+    let mut host = Host::new();
+    let mut at = Vec::new();
+    for n in 0..5 {
+        host.session(&format!("s{n}"), SessionLifetime::Persistent, Vec::new());
+        at.push(Stamp(host.now));
+    }
+    let ages = |host: &Host| {
+        let rows: Rows = host.model.clone().into_rows();
+        let mut ages: Vec<_> = rows.receipts.iter().map(|receipt| receipt.at).collect();
+        ages.sort();
+        ages
+    };
+    assert_eq!(host.model.prune_receipts(Stamp(0), 1, at[2]).len(), 2);
+    assert_eq!(ages(&host), at[2..]);
+    // One past its time goes anyway.
+    assert_eq!(host.model.prune_receipts(at[3], 9, at[0]).len(), 1);
+    assert_eq!(ages(&host), at[3..]);
 }
 
 #[test]
