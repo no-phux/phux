@@ -1,5 +1,5 @@
 // Folders, paths, other sessions, the size lock and what the client runs phux for.
-import { answered, focused, ready, type Probe } from "./probe.ts";
+import { answered, cleanEnd, focused, reaches, ready, type Probe } from "./probe.ts";
 import { expect, until, type Client } from "./rig.ts";
 
 const F1 = "\x1bOP";
@@ -64,6 +64,38 @@ export const PLACES: Record<string, Probe> = {
       await c.sees("ready");
     },
   },
+  "delete-an-empty-session": {
+    covers: ["action:delete-empty-session"],
+    async run(c) {
+      await c.server.run("new", "--json", "--empty", "-s", "void");
+      await ready(c);
+      await answered(c, async () => c.leader("s"));
+      c.type("void\t");
+      await c.sees("Delete empty session");
+      c.type("delete\r");
+      await c.sees("Delete empty session?");
+      await answered(c, () => c.type("n"));
+      await c.loses("Delete empty session?");
+      await sessions(c, "void", true);
+      // The Rust client goes back to the list.
+      if ((await c.screen()).includes("Esc close")) c.type("\x1b");
+      await c.loses("Esc close");
+      await answered(c, async () => c.leader("s"));
+      c.type("void\t");
+      await c.sees("Delete empty session");
+      c.type("delete\r");
+      await c.sees("Delete empty session?");
+      c.type("y");
+      await sessions(c, "void", false);
+      // One that holds something is told so, and stays.
+      await answered(c, async () => c.leader("s"));
+      c.type("work\t");
+      await c.sees("Delete empty session");
+      c.type("delete\r");
+      await c.sees("still holds 1 tab");
+      await sessions(c, "work", true);
+    },
+  },
   "lock-the-size": {
     covers: ["action:lock-size", "action:unlock-size"],
     config: '[keybindings.global]\n"F1" = "lock-size"\n"F2" = "unlock-size"',
@@ -103,6 +135,55 @@ export const PLACES: Record<string, Probe> = {
       await c.loses("ready");
       c.line("git branch --show-current");
       await c.sees("feat");
+    },
+  },
+  "move-a-stray-pane": {
+    covers: ["action:organize", "action:organize-undo"],
+    config: '[keybindings.global]\n"F1" = "organize"\n"F2" = "organize-undo"',
+    seed: "for d in alpha beta; do mkdir $d; git -C $d init -q; done; echo ready; exec sh",
+    async run(c) {
+      await ready(c);
+      const home = c.server.env["HOME"] ?? "";
+      for (const name of ["alpha", "beta"]) {
+        await c.server.run("new", "--json", "-s", name, "-c", `${home}/${name}`);
+      }
+      const stray = await c.server.run("spawn", "--session", "beta", "-c", `${home}/alpha`);
+      const isIn = async (session: string): Promise<void> => {
+        await until(
+          async () => (await c.server.panes(session)).includes(stray.trim()),
+          `${stray.trim()} to be in ${session}`,
+          { show: c.screen },
+        );
+      };
+      await isIn("beta");
+      c.type(F1);
+      await isIn("alpha");
+      await c.sees("alpha");
+      c.type(aside);
+      c.type(F2);
+      await isIn("beta");
+    },
+  },
+  "restore-ended-panes": {
+    covers: ["action:restore-sessions"],
+    config: '[keybindings.global]\n"F1" = "restore-sessions"',
+    async run(c) {
+      const pane = await ready(c);
+      // A client leaves when its server is told to stop.
+      await c.server.restart();
+      await cleanEnd(c);
+      const running = async (): Promise<boolean> =>
+        /work\s+1 running/.test(await c.server.run("ls"));
+      expect(!(await running()), "the shell to have ended with its server");
+      const back = await c.another();
+      await answered(back, () => back.type(F1));
+      // The pane of the session every server starts with is the other one.
+      await back.sees("relaunched 2 panes");
+      expect(await running(), "the shell to run again");
+      // The Rust client that asked keeps an empty session on the screen; one that comes later does not.
+      const later = await back.another();
+      await later.sees("$");
+      await reaches(later, "after", pane, "the same pane to take keys");
     },
   },
   "organize-panes": {
