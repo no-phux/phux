@@ -1,0 +1,148 @@
+/// Where a read may end, what is kept that phux's own decoder drops, and random bytes.
+namespace bphux.input
+
+fn feed_split(bytes: [u8], cut: u64) -> str {
+    let d = Decoder.new()
+    let out: Vec<Event> = []
+    d.feed(bytes[0..cut], mut out)
+    d.feed(bytes[cut..], mut out)
+    d.flush(mut out)
+    show_events(out)
+}
+
+/// The text that typing alone would leave: what plain keys carry, in order.
+fn typed_text(bytes: [u8]) -> str {
+    let d = Decoder.new()
+    let out: Vec<Event> = []
+    d.feed(bytes, mut out)
+    d.flush(mut out)
+    let text = ""
+    for e in out { if e is .Key { key } && key.mods & (CTRL | ALT) == 0 { text.push(key.text) } }
+    text
+}
+
+test "a read may end inside any golden sequence" {
+    for line in DECODE_GOLDEN.lines() {
+        if line.is_empty() { continue }
+        let bytes = unhex(line[0..line.find(" ")?])
+        let whole = read_all(bytes)
+        for cut in 0..=bytes.len() { std.test.assert_eq(line, feed_split(bytes, cut), whole) }
+    }
+}
+
+test "an answer from the terminal is not typed" {
+    let d = Decoder.new()
+    let out: Vec<Event> = []
+    d.feed(b"a\x1b]52;c;aGk", mut out)
+    d.feed(b"=\x1b\\\x1b]10;rgb:ffff/8080/0000\x07\x1b]11;#102030\x1b\\\x1b[?997;1nb", mut out)
+    assert out.len() == 6
+    assert out[1] is .Clipboard { base64 } && base64.view_of() == b"aGk="
+    assert out[2] is .HostColor { background, value } && !background && value.view_of() == b"rgb:ffff/8080/0000"
+    assert out[3] is .HostColor { background: b2, value: v2 } && b2 && v2.view_of() == b"#102030"
+    assert out[4] is .SchemeChanged
+    assert show_events(out) == "k20,0,0,61,97 k21,0,0,62,98"
+}
+
+test "silence settles a lone Escape and an Alt chord that looks like a sequence" {
+    let d = Decoder.new()
+    let out: Vec<Event> = []
+    assert !d.waiting()
+    d.feed(b"\x1b", mut out)
+    assert d.waiting() && out.is_empty()
+    d.flush(mut out)
+    assert !d.waiting() && show_events(out) == "k120,0,0,,-"
+    // phux's own decoder waits for ever here, and then eats the next key.
+    for c in b"[O]P_" {
+        out.clear()
+        d.feed([27, c], mut out)
+        assert d.waiting()
+        d.flush(mut out)
+        assert out.len() == 1 && out[0] is .Key { key } && key.mods & ALT != 0
+    }
+    // Once more of a sequence has come, silence means a slow line.
+    out.clear()
+    d.feed(b"\x1b[1;", mut out)
+    assert !d.waiting()
+    d.flush(mut out)
+    d.feed(b"5A", mut out)
+    assert show_events(out) == "k78,2,0,,-"
+}
+
+test "what breaks a sequence off is kept" {
+    // phux's own decoder loses the second key, or types the rest of its sequence, in all of these.
+    std.test.assert_eq("csi", read_all(b"\x1b[1\x1b[A"), "k78,0,0,,-")
+    std.test.assert_eq("return", read_all(b"\x1b[1;\r"), "k58,0,0,,-")
+    std.test.assert_eq("letter", read_all("\x1b[1é"), "k0,0,0,c3a9,233")
+    std.test.assert_eq("ss3", read_all(b"\x1bOx"), "k34,5,1,4f,111 k43,0,0,78,120")
+    std.test.assert_eq("string", read_all(b"\x1b]0;t\x1b[A"), "k78,0,0,,-")
+    std.test.assert_eq("alt", read_all("\x1bé"), "k120,0,0,,- k0,0,0,c3a9,233")
+    std.test.assert_eq("paste", read_all(b"\x1b[200~a\x1b\x1b[201~b"), "p611b k21,0,0,62,98")
+}
+
+test "a paste may be large and arrive in pieces" {
+    let d = Decoder.new()
+    let out: Vec<Event> = []
+    d.feed(b"\x1b[200~", mut out)
+    for _ in 0..5000 { d.feed(b"0123456789", mut out) }
+    assert out.is_empty() && !d.waiting()
+    d.feed(b"\x1b[201~", mut out)
+    assert out.len() == 1 && out[0] is .Paste { data } && data.len() == 50000
+}
+
+/// Bytes that are mostly the ones sequences are made of.
+fn noise(mut t: std.Tape, max: u64) -> Vec<u8> {
+    let likely = b"\x1b\x1b\x1b[[]OPM<;:~u0123459A\x07\\\r a\xc3\xa9\xf0?"
+    let out: Vec<u8> = []
+    for _ in 0..t.pick(max) + 1 {
+        out.push(if t.pick(10) == 0 { t.pick(256).to_u8() } else { likely[t.pick(likely.len())] })
+    }
+    out
+}
+
+test "any bytes with any split give the same events" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    for _ in 0..2000 {
+        let bytes = noise(mut t, 40)
+        let whole = read_all(bytes)
+        std.test.assert_eq("split", feed_split(bytes, t.pick(bytes.len() + 1)), whole)
+        let d = Decoder.new()
+        let out: Vec<Event> = []
+        for b in bytes { d.feed([b], mut out) }
+        d.flush(mut out)
+        std.test.assert_eq("one by one", show_events(out), whole)
+    }
+}
+
+test "text typed after any noise arrives whole" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    for _ in 0..2000 {
+        let d = Decoder.new()
+        let out: Vec<Event> = []
+        d.feed(noise(mut t, 40), mut out)
+        // Ends whatever was open: a mouse report's raw bytes, a paste, then a string.
+        d.feed(b"\x07\x07\x07\x1b[201~\x07", mut out)
+        d.flush(mut out)
+        out.clear()
+        d.feed("ordinary été 日本 😀", mut out)
+        let text = ""
+        for e in out { if e is .Key { key } { text.push(key.text) } }
+        std.test.assert_eq("text", text, "ordinary été 日本 😀")
+    }
+}
+
+test "text between whole sequences is never lost" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    let words: [str; 6] = ["a", "Z ~", "é", "日本", "😀", "[1;5A"]
+    let between: [str; 8] = ["\x1b[A", "\x1b[<0;5;3M", "\x1b[200~pasted\x1b[201~", "\x1b[I", "\x1bOP", "\x1b]0;t\x07", "\x1b[99~", "\x1b[13;2u"]
+    for _ in 0..2000 {
+        let sent = ""
+        let want = ""
+        for _ in 0..t.pick(12) + 1 {
+            let w = words[t.pick(words.len())]
+            sent.push(w)
+            want.push(w)
+            sent.push(between[t.pick(between.len())])
+        }
+        std.test.assert_eq("text", typed_text(sent), want)
+    }
+}

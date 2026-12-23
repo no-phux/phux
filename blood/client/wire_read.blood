@@ -1,0 +1,78 @@
+/// Reading the values inside a frame's fields: fixed-width integers, length-prefixed text and
+/// records. Each call moves `at` past what it read and fails when the bytes run out.
+namespace bphux
+
+pub fn read_uint(b: [u8], mut at: u64, width: u64) -> u64 fails { std.Malformed } {
+    if width > b.len() - std.num.min(at, b.len()) { fail std.Malformed { at } }
+    let n: u64 = 0
+    for i in at..at + width { n = (n << 8) | b[i].to_u64() }
+    at += width
+    n
+}
+
+/// The next `n` bytes.
+pub fn read_raw(b: [u8], mut at: u64, n: u64) -> [u8] from { b } fails { std.Malformed } {
+    if n > b.len() - std.num.min(at, b.len()) { fail std.Malformed { at } }
+    let from = at
+    at += n
+    b[from..from + n]
+}
+
+/// A `u32` length, then that many bytes: how strings, byte strings and records travel. A record may
+/// be longer than this client knows; the rest is skipped.
+pub fn read_block(b: [u8], mut at: u64) -> [u8] from { b } fails { std.Malformed } {
+    let n = read_uint(b, mut at, 4)?
+    read_raw(b, mut at, n)?
+}
+
+pub fn read_text(b: [u8], mut at: u64) -> str fails { std.Malformed } {
+    std.text.from_utf8_lossy(read_block(b, mut at)?)
+}
+
+/// Whether an optional value follows.
+pub fn read_some(b: [u8], mut at: u64) -> bool fails { std.Malformed } { read_uint(b, mut at, 1)? != 0 }
+
+/// Empty when the value is absent.
+pub fn read_opt_text(b: [u8], mut at: u64) -> str fails { std.Malformed } {
+    if read_some(b, mut at)? { read_text(b, mut at)? } else { "" }
+}
+
+pub fn read_opt_i32(b: [u8], mut at: u64) -> Option<i64> fails { std.Malformed } {
+    if !read_some(b, mut at)? { return .None }
+    .Some(signed32(read_uint(b, mut at, 4)?))
+}
+
+pub fn signed32(n: u64) -> i64 { if n >= 2147483648 { n.to_i64() - 4294967296 } else { n.to_i64() } }
+
+pub fn read_pane(b: [u8], mut at: u64) -> bphux.state.PaneId fails { std.Malformed } {
+    let tag = read_uint(b, mut at, 1)?
+    if tag > 1 { fail std.Malformed { at } }
+    let host = if tag == 1 { read_text(b, mut at)? } else { "" }
+    bphux.state.PaneId { host, id: read_uint(b, mut at, 4)?.to_u32() }
+}
+
+/// The pane a frame's field `id` names.
+pub fn pane_field(body: [u8], id: u64) -> Option<bphux.state.PaneId> {
+    let v = field(body, id)?
+    let at: u64 = 0
+    match (try read_pane(v, mut at)) {
+        .Ok(p) => .Some(p),
+        .Err(_) => .None,
+    }
+}
+
+/// One tagged field of a body and where the next one starts. `.None` at the end or at bytes that are
+/// no field.
+pub struct Field { pub id: u64, pub from: u64, pub to: u64 }
+
+pub fn next_field(body: [u8], mut at: u64) -> Option<Field> {
+    if at >= body.len() { return .None }
+    let id = varint_at(body, mut at)?
+    if at >= body.len() || body[at] != 4 { return .None }
+    at += 1
+    let len = varint_at(body, mut at)?
+    if len > body.len() - at { return .None }
+    let from = at
+    at += len
+    .Some(Field { id, from, to: at })
+}

@@ -1,0 +1,22 @@
+/// The person's terminal: raw while the client runs, and put back on every way out.
+namespace bphux.net
+
+/// Alternate screen, bracketed paste, focus reports, mouse, and no cursor until one is drawn.
+const ENTER: str = "\x1b[?1049h\x1b[?2004h\x1b[?1004h\x1b[?1002h\x1b[?1006h\x1b[?25l\x1b[2J"
+const LEAVE: str = "\x1b[?2026l\x1b[?1006l\x1b[?1002l\x1b[?1004l\x1b[?2004l\x1b[0m\x1b[?25h\x1b[?1049l"
+
+pub struct Terminal { mode: std.sys.TtyMode }
+
+/// Registers the way back first, so a trap or a signal in between leaves a usable terminal.
+pub fn Terminal.enter(input: std.os.Fd, output: std.os.Fd) -> Terminal needs { std.os.Libc, std.os.ExitCleanup, std.sys.Tty } fails { std.sys.IoError, std.os.Errno } {
+    let _ = std.os.ExitCleanup.register(output.borrow().raw_fd(), std.bytes.of_str(LEAVE), input.borrow().raw_fd(), 0)?
+    let mode = std.sys.Tty.raw_mode(input)?
+    std.os.write_all(output, std.bytes.of_str(ENTER))?
+    Terminal { mode }
+}
+
+pub fn Terminal.leave(t: Terminal, input: std.os.Fd, output: std.os.Fd) needs { std.os.Libc, std.os.ExitCleanup, std.sys.Tty } {
+    let _ = std.os.ExitCleanup.clear()
+    std.os.write_all(output, std.bytes.of_str(LEAVE)) ?? {}
+    std.sys.Tty.restore(input, t.mode) ?? {}
+}
