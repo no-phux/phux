@@ -1,0 +1,63 @@
+/// Questions that programs ask, answered from the keyboard.
+namespace bphux.input
+
+fn Rig.asks(mut r: Rig, n: u64, text: str, move answers: Vec<str>) {
+    r.core.client.panes[n - 1].ask = .Some(bphux.state.Question { id: "q${n}", text: text.clone(), answers })
+}
+
+/// The first answer given, `-` for a question put away.
+fn Rig.answered(r: Rig) -> str {
+    for a in r.did { if a is .Answer { pane, id, text } { return "${pane_label(pane)} ${id} ${text ?? "-"}" } }
+    ""
+}
+
+/// The open menu's title and rows.
+fn Rig.menu(r: Rig) -> str {
+    let out = ""
+    if r.core.client.overlay is .Some(o) { if o is .Menu { title, rows, .. } {
+        out.push("${title}:")
+        for row in rows { out.push(" ${row.label},") }
+    } }
+    out
+}
+
+test "prefix q goes to the pane that asks and a key answers it" {
+    let r = Rig.new("")
+    r.asks(3, "Deploy?", ["yes", "no"])
+    r.send("\x01q")
+    assert r.core.client.focus() == .Some(pid(3))
+    std.test.assert_eq("menu ${r.menu()}", r.menu(), "Deploy?: yes, no, Dismiss the question,")
+    r.send("\x1b[B\r")
+    std.test.assert_eq("answer ${r.answered()}", r.answered(), "@3 q3 no")
+}
+
+test "the questions come in tab order and round again" {
+    let r = Rig.new("")
+    r.asks(1, "one", [])
+    r.asks(3, "three", [])
+    r.send("\x01q")
+    std.test.assert_eq("first ${r.menu()}", r.menu(), "three: Dismiss the question,")
+    r.send("\x1b")
+    r.wait(20)
+    r.send("\x01q")
+    std.test.assert_eq("round ${r.menu()}", r.menu(), "one: Dismiss the question,")
+    assert r.core.client.focus() == .Some(pid(1))
+    r.send("\r")
+    std.test.assert_eq("put away ${r.answered()}", r.answered(), "@1 q1 -")
+}
+
+test "with nothing asked it says so" {
+    let r = Rig.new("")
+    r.send("\x01q")
+    assert r.core.client.overlay is .None
+    std.test.assert_eq("said ${r.said()}", r.said(), "no pane is waiting for an answer")
+}
+
+test "answer-ask answers only the question it names" {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = { action = \"answer-ask\", id = \"q1\", text = \"yes\" }\n\"F2\" = { action = \"answer-ask\", id = \"old\", text = \"yes\" }\n")
+    r.asks(1, "Go?", ["yes"])
+    r.send(F2)
+    std.test.assert_eq("old", r.answered(), "")
+    r.send(F1)
+    std.test.assert_eq("answer ${r.answered()}", r.answered(), "@1 q1 yes")
+}
