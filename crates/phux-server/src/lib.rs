@@ -21,6 +21,8 @@ pub mod daemon;
 pub mod delegation;
 #[cfg(feature = "line2")]
 pub mod edge2;
+#[cfg(feature = "line2")]
+pub mod server2;
 #[cfg(test)]
 mod test_support;
 pub use phux_terminal_api::launch::LaunchCommand;

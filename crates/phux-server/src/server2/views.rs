@@ -1,0 +1,292 @@
+//! Open views, and what is put out in them.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::ops::Bound;
+use std::time::Duration;
+
+use bytes::Bytes;
+use phux_core::block::{BlockKey, RunId};
+use phux_protocol::ids::StreamId;
+use phux_protocol::v2 as wire;
+use phux_protocol::v2::server::{CutBegin, CutChunk, CutReady, EndWhy, Output, ViewEnd};
+use phux_resource::creator::{Body, Cut, Item, OpenView, RunAt, Tag, ViewFailed};
+
+use super::client::BEHIND_BYTES;
+use super::host::Server;
+use super::same;
+use super::sizes::ViewId;
+
+/// How long a creator gets to draw a picture.
+const DRAWS_WITHIN: Duration = Duration::from_secs(10);
+
+/// Every open view.
+#[derive(Debug, Default)]
+pub(super) struct Views {
+    pub(super) all: BTreeMap<ViewId, View>,
+    /// Counts what was asked for, so that a late picture is known as one.
+    asked: u64,
+}
+
+/// One client watching one output of one run.
+#[derive(Debug)]
+pub(super) struct View {
+    pub(super) block: BlockKey,
+    pub(super) run: RunId,
+    pub(super) output: Tag,
+    pub(super) format: Tag,
+    /// What may be sent into it, by position. Empty: it only looks.
+    pub(super) input: Vec<Tag>,
+    /// How many pictures it had.
+    pub(super) cuts: u32,
+    pub(super) state: State,
+    /// It is over once it has its picture.
+    pub(super) ending: Option<EndWhy>,
+}
+
+/// How far a view is.
+#[derive(Debug)]
+pub(super) enum State {
+    /// It waits for a picture, and keeps what comes after it.
+    Waits(Held),
+    /// It has everything up to this chunk.
+    Follows(u64),
+    /// Its client reads too slowly. It gets a picture when it caught up.
+    Behind,
+}
+
+/// What came while a view waited.
+#[derive(Debug, Default)]
+pub(super) struct Held {
+    asked: u64,
+    chunks: VecDeque<(u64, Body)>,
+    bytes: usize,
+    /// The newest chunk that was not kept. A picture without it won't do.
+    lost: u64,
+}
+
+impl Held {
+    fn keep(&mut self, seq: u64, body: Body) {
+        self.bytes += body.len();
+        self.chunks.push_back((seq, body));
+        if self.bytes > BEHIND_BYTES {
+            self.lost = seq;
+            self.chunks.clear();
+            self.bytes = 0;
+        }
+    }
+}
+
+const fn of(client: u32) -> (Bound<ViewId>, Bound<ViewId>) {
+    let Some(first) = StreamId::new(1) else {
+        return (Bound::Unbounded, Bound::Unbounded);
+    };
+    let end = match client.checked_add(1) {
+        Some(next) => Bound::Excluded((next, first)),
+        None => Bound::Unbounded,
+    };
+    (Bound::Included((client, first)), end)
+}
+
+impl Views {
+    pub(super) fn of_client(&self, client: u32) -> Vec<ViewId> {
+        self.all.range(of(client)).map(|(id, _)| *id).collect()
+    }
+
+    fn of_block(&self, block: BlockKey, run: Option<RunId>) -> Vec<ViewId> {
+        let all = self.all.iter();
+        let own =
+            all.filter(|(_, view)| view.block == block && run.is_none_or(|run| run == view.run));
+        own.map(|(id, _)| *id).collect()
+    }
+}
+
+impl Server {
+    /// Something came out of a run, for everyone who watches it.
+    pub(super) fn put_out(&mut self, at: RunAt, output: &Tag, item: Item) {
+        for id in self.views.of_block(at.block, Some(at.run)) {
+            if self
+                .views
+                .all
+                .get(&id)
+                .is_none_or(|view| view.output != *output)
+            {
+                continue;
+            }
+            match &item {
+                Item::Chunk { seq, body } => self.chunk(id, *seq, body),
+                Item::Cut { cut, .. } => self.cut(id, cut),
+                Item::Record(_) | Item::Snapshot(_) => {}
+            }
+        }
+    }
+
+    fn chunk(&mut self, id: ViewId, seq: u64, body: &Body) {
+        let (Some(view), Some(client)) = (self.views.all.get_mut(&id), self.clients.get(&id.0))
+        else {
+            return;
+        };
+        match &mut view.state {
+            State::Behind => {}
+            State::Waits(held) => held.keep(seq, body.clone()),
+            State::Follows(last) if seq <= *last => {}
+            State::Follows(_) if client.out.waits() > BEHIND_BYTES => view.state = State::Behind,
+            State::Follows(last) if seq == *last + 1 && body.len() <= client.chunk => {
+                *last = seq;
+                client.out.say(Output {
+                    stream: id.1,
+                    cut: view.cuts,
+                    seq,
+                    bytes: wire::Data(Bytes::clone(body)),
+                });
+            }
+            // A gap, or more in one piece than the client takes.
+            State::Follows(_) => self.draw(id),
+        }
+    }
+
+    /// Start a view over from a picture.
+    fn cut(&mut self, id: ViewId, cut: &Cut) {
+        let (Some(view), Some(client)) = (self.views.all.get_mut(&id), self.clients.get(&id.0))
+        else {
+            return;
+        };
+        if cut.format != view.format {
+            return self.draw(id);
+        }
+        if matches!(view.state, State::Behind) || client.out.waits() > BEHIND_BYTES {
+            view.state = State::Behind;
+            return;
+        }
+        let chunks = match &mut view.state {
+            State::Waits(held) if held.lost > cut.after => return self.draw(id),
+            State::Waits(held) => std::mem::take(&mut held.chunks),
+            State::Follows(_) | State::Behind => VecDeque::new(),
+        };
+        view.cuts += 1;
+        view.state = State::Follows(cut.after);
+        let (stream, number) = (id.1, view.cuts);
+        client.out.say(CutBegin {
+            stream,
+            cut: number,
+            after: cut.after,
+            size: cut.size.map(same::size),
+            format: view.format.as_str().into(),
+        });
+        let body = Bytes::clone(&cut.body);
+        for (index, from) in (0..body.len()).step_by(client.chunk).enumerate() {
+            let to = body.len().min(from + client.chunk);
+            client.out.say(CutChunk {
+                stream,
+                cut: number,
+                index: u32::try_from(index).unwrap_or(u32::MAX),
+                bytes: wire::Data(body.slice(from..to)),
+            });
+        }
+        client.out.say(CutReady {
+            stream,
+            cut: number,
+        });
+        for (seq, body) in chunks {
+            self.chunk(id, seq, &body);
+        }
+        self.end_if_done(id);
+    }
+
+    /// Ask for a picture for a view, which waits for it.
+    pub(super) fn draw(&mut self, id: ViewId) {
+        let Some(view) = self.views.all.get_mut(&id) else {
+            return;
+        };
+        self.views.asked += 1;
+        let asked = self.views.asked;
+        let held = Held {
+            asked,
+            ..Held::default()
+        };
+        view.state = State::Waits(held);
+        let open = OpenView {
+            output: view.output.clone(),
+            formats: vec![view.format.clone()],
+            size: None,
+        };
+        let (Ok(waiting), Some(host)) = (self.registry.view(view.block, open), self.host()) else {
+            return self.end_view(id, EndWhy::CreatorAway, None);
+        };
+        tokio::task::spawn_local(async move {
+            let drawn = tokio::time::timeout(DRAWS_WITHIN, waiting).await;
+            let drawn = drawn.ok().and_then(Result::ok);
+            host.with(|server, _| server.drawn(id, asked, drawn));
+        });
+    }
+
+    fn drawn(&mut self, id: ViewId, asked: u64, drawn: Option<Result<Cut, ViewFailed>>) {
+        let view = self.views.all.get(&id);
+        let waits = view
+            .is_some_and(|view| matches!(&view.state, State::Waits(held) if held.asked == asked));
+        if !waits {
+            // Everyone got a picture meanwhile.
+            return;
+        }
+        match drawn {
+            Some(Ok(cut)) => self.cut(id, &cut),
+            Some(Err(why)) => {
+                let over = view.and_then(|view| view.ending);
+                let why_over = over.unwrap_or(EndWhy::CreatorAway);
+                self.end_view(id, why_over, Some(why.to_string()));
+            }
+            None => self.end_view(id, EndWhy::CreatorAway, Some("it was not drawn".into())),
+        }
+    }
+
+    /// A client has read what waited, so its views can go on.
+    pub(super) fn caught_up(&mut self, client: u32) {
+        for id in self.views.of_client(client) {
+            let view = self.views.all.get(&id);
+            if view.is_some_and(|view| matches!(view.state, State::Behind)) {
+                self.draw(id);
+            }
+        }
+    }
+
+    /// The runs these views show are over. One that still waits for its last
+    /// picture gets it first.
+    pub(super) fn end_views(&mut self, block: BlockKey, run: Option<RunId>, why: EndWhy) {
+        for id in self.views.of_block(block, run) {
+            let Some(view) = self.views.all.get_mut(&id) else {
+                continue;
+            };
+            view.ending = Some(why);
+            if why == EndWhy::RunEnded {
+                self.end_if_done(id);
+            } else {
+                self.end_view(id, why, None);
+            }
+        }
+    }
+
+    fn end_if_done(&mut self, id: ViewId) {
+        let view = self.views.all.get(&id);
+        let done = view.filter(|view| matches!(view.state, State::Follows(_)));
+        if let Some(why) = done.and_then(|view| view.ending) {
+            self.end_view(id, why, None);
+        }
+    }
+
+    pub(super) fn end_view(&mut self, id: ViewId, why: EndWhy, message: Option<String>) {
+        let Some(view) = self.views.all.remove(&id) else {
+            return;
+        };
+        if let Some(client) = self.clients.get(&id.0) {
+            client.out.say(ViewEnd {
+                stream: id.1,
+                why,
+                last: match view.state {
+                    State::Follows(last) => Some(last),
+                    State::Waits(_) | State::Behind => None,
+                },
+                message,
+            });
+        }
+        self.unsized_by(view.block, id);
+    }
+}
