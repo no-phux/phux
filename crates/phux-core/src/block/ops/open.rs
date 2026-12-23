@@ -120,7 +120,11 @@ impl Work<'_> {
         let block = Block {
             reach: match reach {
                 // What the request asks for only counts if it is a choice.
-                Some(before) if new.reach != Reach::OwnerOnly => before,
+                Some(before)
+                    if new.reach != Reach::OwnerOnly || new.start == StartNow::AlreadyRunning =>
+                {
+                    before
+                }
                 _ => new.reach,
             },
             chosen: chosen.into(),
@@ -276,12 +280,14 @@ impl Work<'_> {
                     left: None,
                     unshared: false,
                     reach: None,
+                    given: new.key.is_some(),
                     extra: Extra::new(),
                 },
                 |known| External {
                     closed: None,
                     left: None,
                     unshared: false,
+                    given: known.given || new.key.is_some(),
                     ..known
                 },
             );

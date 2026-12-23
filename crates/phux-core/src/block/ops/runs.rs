@@ -58,7 +58,8 @@ impl Work<'_> {
                     return Ok(());
                 }
                 self.reports_on(*block, *run)?;
-                self.edit_run(*block, |run| run.state = RunState::Lost)
+                self.edit_run(*block, |run| run.state = RunState::Lost)?;
+                self.stop_what_was_found(*block)
             }
             Op::RunSaved { block, run, digest } => {
                 self.reports_on(*block, *run)?;

@@ -10,12 +10,14 @@ use super::work::Work;
 use crate::block::index::mentioned;
 use crate::block::model::{External, FORGET_IDS_AFTER_MS};
 use crate::block::open::{Kept, Open};
-use crate::block::party::{ActsFor, Attribution, Party, Role};
+use crate::block::party::{ActsFor, Attribution, Party, Reach, Role};
 use crate::block::request::{NewBlock, NewTab, Op};
 use crate::keys::BlockKey;
 
 impl Work<'_> {
     /// Forget ids whose block left long ago and that nothing can ask about.
+    /// One that says what must not happen is kept: opened again unasked, shown
+    /// to more people, or started twice as the same run.
     pub(super) fn forget_ids(&mut self, at_most: u32) {
         let long_ago = self.now.as_millis().checked_sub(FORGET_IDS_AFTER_MS);
         let forgettable = |id: &External| {
@@ -25,6 +27,8 @@ impl Work<'_> {
             let block = id.block;
             left && id.closed.is_none()
                 && !id.unshared
+                && !id.given
+                && id.reach != Some(Reach::OwnerOnly)
                 && self.model.block(block).is_none()
                 && self.model.stops_of(block).next().is_none()
                 && self.model.receipts_naming(block).next().is_none()

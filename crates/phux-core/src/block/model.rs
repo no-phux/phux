@@ -88,6 +88,9 @@ pub struct External {
     /// and opening it again must not let its creator show it to more.
     #[serde(default)]
     pub reach: Option<Reach>,
+    /// Another host chose its block's key and may ask for that key again.
+    #[serde(default)]
+    pub given: bool,
     /// Fields this build does not know.
     #[serde(flatten)]
     pub extra: Extra,

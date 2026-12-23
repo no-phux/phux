@@ -3,10 +3,11 @@
 use super::answer::{Effect, Refusal};
 use super::work::Work;
 use crate::activation::ProcIdentity;
+use crate::block::facts::EndsWith;
 use crate::block::ids::{BlockRef, HostKey};
 use crate::block::open::Extra;
 use crate::block::record::{Block, Home};
-use crate::block::run::{PendingStop, RunState};
+use crate::block::run::{PendingStop, Run, RunState};
 use crate::keys::{BlockKey, CreatorGeneration, OperationId, RunId};
 
 impl PendingStop {
@@ -52,6 +53,18 @@ impl Work<'_> {
         if run.is_some_and(|run| run.state == RunState::Stopping) {
             let force = run.is_some_and(|run| run.killed_at_once());
             self.effects.extend(self.stop(block, force));
+        }
+        Ok(())
+    }
+
+    /// A server found a program of the one before it that was to be stopped.
+    /// Nobody resumes what the server itself runs, so it is asked now.
+    pub(super) fn stop_what_was_found(&mut self, key: BlockKey) -> Result<(), Refusal> {
+        let block = self.block(key)?;
+        let found = |run: &Run| run.proc.is_some() && run.stop.is_some();
+        let run = block.run.as_ref().filter(|run| found(run));
+        if let Some(run) = run.filter(|_| block.facts.ends_with == EndsWith::Server) {
+            self.effects.extend(self.stop(block, run.killed_at_once()));
         }
         Ok(())
     }
@@ -103,6 +116,9 @@ impl Work<'_> {
         };
         if let Some(claimed) = generation {
             self.not_held(key, &stop.creator, &stop.run, claimed)?;
+            if claimed < stop.run.generation {
+                return Err(Refusal::NotTheOwner);
+            }
         }
         if self.caller.is_server() {
             return Ok(Some(stop));

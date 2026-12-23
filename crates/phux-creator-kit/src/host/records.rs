@@ -187,6 +187,7 @@ impl Records {
             ended: None,
             outcome: None,
             proc: None,
+            stop: None,
         };
         let block = Block {
             key,
@@ -245,6 +246,10 @@ impl Records {
                     closed: None,
                     last_run: None,
                     last_revision: None,
+                    left: None,
+                    unshared: false,
+                    given: false,
+                    reach: None,
                     extra: Extra::new(),
                 });
             }

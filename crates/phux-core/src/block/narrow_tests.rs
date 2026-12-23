@@ -78,6 +78,7 @@ fn claim(id: u8, of: u8) -> Option<External> {
         last_revision: None,
         left: None,
         unshared: false,
+        given: false,
         reach: None,
         extra: Extra::new(),
     })
