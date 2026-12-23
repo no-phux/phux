@@ -15,7 +15,7 @@ async function pick(c: Client, text: string): Promise<void> {
 
 /** The base64 a copy of `text` puts in an OSC 52, without its padding. */
 const copied = (text: string): string =>
-  `]52;c;${Buffer.from(text).toString("base64").replace(/=+$/, "")}`;
+  `\x1b]52;c;${Buffer.from(text).toString("base64").replace(/=+$/, "")}`;
 
 const key = (chord: string, action: string): string => `"${chord}" = ${action}\n`;
 
@@ -222,7 +222,7 @@ export const WEEKLY: Record<string, Probe> = {
         c.type(each);
         await Bun.sleep(100);
       }
-      await until(() => c.wrote().includes("]52;c;"), "a copy", { show: c.screen });
+      await until(() => c.wrote().includes("\x1b]52;c;"), "a copy", { show: c.screen });
       c.type("jjj");
       await Bun.sleep(300);
       expect(!(await c.server.text(pane)).includes("jjj"), "copy mode to keep the keys");
