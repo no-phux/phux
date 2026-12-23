@@ -90,7 +90,7 @@ use rest::Rest;
 use terminal::Terminals;
 
 pub use place::SOCKET;
-pub use terminal::{COMMAND, CREATOR, OPTIONS, SCREEN, SHELL, TYPED, VT};
+pub use terminal::{COMMAND, CREATOR, EVENT, OPTIONS, SCREEN, SHELL, TYPED, VT};
 
 /// What a 2.0 server is started with.
 #[derive(Debug)]

@@ -2,13 +2,13 @@
 
 use std::collections::BTreeSet;
 
-use phux_core::block::{BlockKey, Command, Op};
+use phux_core::block::{Block, BlockKey, Command, Op};
 use phux_core::{FreshKeys as _, OperationId, SessionKey, Stamp};
 use phux_protocol::ids::StreamId;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{
-    Apply as ApplyAsked, FromClient, HostRead, Input, Resize, SessionRead, Showing, Subscribe,
-    ViewOpen,
+    Apply as ApplyAsked, FromClient, HostRead, Input, Resize, SessionRead, Showing, SizeClaim,
+    Subscribe, ViewOpen,
 };
 use phux_protocol::v2::server::{
     AppliedOk, DeliveryKind, Done, EndWhy, Failure, HostViewed, Pong, SessionViewed, ViewOpened,
@@ -18,6 +18,7 @@ use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::creator;
 use phux_resource::creator::{Delivery, InputVerdict, Tag};
 
+use super::client::Client;
 use super::host::{Server, owner};
 use super::same;
 use super::sizes::ViewId;
@@ -81,6 +82,7 @@ impl Server {
                 self.showing(client, showing);
                 Ok(())
             }
+            FromClient::SizeClaim(ask) => self.size_claim(client, &ask),
             FromClient::Seen(ask) => {
                 if let Some(one) = self.clients.get(&client) {
                     let news = self.live.seen(&self.known, &one.viewer(), &ask.looked, now);
@@ -215,18 +217,34 @@ impl Server {
         Ok(())
     }
 
+    /// The block a client named, if there is one it may know of.
+    fn seen_block(&self, client: &Client, asked: wire::BlockRef) -> Result<&Block, No> {
+        let key = BlockKey::from_bytes(*asked.block.as_bytes());
+        let block = self.known.block(key).filter(|_| self.is_here(asked.host));
+        let block = block.filter(|block| client.viewer().sees_row(block));
+        block.ok_or_else(|| not_found("that block"))
+    }
+
+    fn size_claim(&mut self, client: u32, ask: &SizeClaim) -> Answer {
+        let Some(one) = self.clients.get(&client) else {
+            return Ok(());
+        };
+        let block = self.seen_block(one, ask.block)?.key;
+        if !self.claimed(block, client, ask.claim) {
+            let why = "this client does not show that block at a size of its own";
+            return Err(No::new(ErrorCode::InvalidCommand, "not_shown", why));
+        }
+        self.done(client, ask.request_id);
+        Ok(())
+    }
+
     fn view_open(&mut self, client: u32, ask: &ViewOpen) -> Answer {
         let missing = || not_found("that block");
         let Some(one) = self.clients.get(&client) else {
             return Ok(());
         };
-        let key = BlockKey::from_bytes(*ask.block.block.as_bytes());
-        let block = self
-            .known
-            .block(key)
-            .filter(|_| self.is_here(ask.block.host));
-        let block = block.filter(|block| one.viewer().sees_row(block));
-        let block = block.ok_or_else(missing)?;
+        let block = self.seen_block(one, ask.block)?;
+        let key = block.key;
         let run = block.run.as_ref().map(|run| (run.id, run.state));
         let away = || {
             No::new(

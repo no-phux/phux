@@ -10,6 +10,7 @@
 )]
 
 mod client;
+mod input;
 mod life;
 mod place;
 mod server;

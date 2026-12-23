@@ -6,12 +6,13 @@
 //!
 //! Its one output, [`SCREEN`], is what the program wrote, as it wrote it. A
 //! picture is the bytes that draw the screen and the history above it. Its
-//! input, [`TYPED`], is bytes for the program. Keys and pointers as events,
-//! which the engine would encode for the program's own modes, are not here
-//! yet.
+//! input is bytes for the program ([`TYPED`]), or keys, pastes and the pointer
+//! as events ([`EVENT`]), which the engine encodes for the modes the program
+//! is in. Both go in as they came, one after the other.
 
 mod run;
 mod start;
+mod typing;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -27,21 +28,7 @@ use phux_terminal_api::TerminalEngineFactory;
 
 use run::Run;
 
-/// Its name. A converted 1.x terminal has it too.
-pub const CREATOR: &str = "phux.terminal";
-/// The flavor that starts the person's shell.
-pub const SHELL: &str = "shell";
-/// The flavor that starts one command.
-pub const COMMAND: &str = "command";
-/// How its options are written: a 1.x launch as JSON, as conversion writes
-/// them. No bytes at all is the shell, where the server runs.
-pub const OPTIONS: &str = "v1.launch/1";
-/// Its output.
-pub const SCREEN: &str = "screen";
-/// What the output is written in: what a terminal reads.
-pub const VT: &str = "terminal.vt/1";
-/// What it takes: bytes for the program, as a terminal would send them.
-pub const TYPED: &str = "terminal.bytes/1";
+pub use phux_protocol::v2::terminal::{COMMAND, CREATOR, EVENT, OPTIONS, SCREEN, SHELL, TYPED, VT};
 
 /// See the [module](self).
 #[derive(Debug)]
@@ -116,7 +103,7 @@ impl Terminals {
                 formats: vec![named(VT)],
                 watch: Need::of(&[Verb::Observe]),
             }],
-            input: vec![named(TYPED)],
+            input: vec![named(TYPED), named(EVENT)],
             methods: Vec::new(),
             events: Vec::new(),
             size: SizeUnit::Cells,

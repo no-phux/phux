@@ -14,10 +14,12 @@ use phux_client_core::blocks::{
 use phux_core::block::{BlockKey, HostKey};
 use phux_core::{OperationId, SessionKey};
 use phux_protocol::ids::StreamId;
+use phux_protocol::input::InputEvent;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::client::FromClient;
 use phux_protocol::v2::server::{EndWhy, ToClient};
+use phux_protocol::v2::terminal::{act_of, event_bytes};
 use phux_protocol::wire::framing::split_frame;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -364,15 +366,48 @@ impl Client {
     }
 
     pub fn type_in(&mut self, stream: StreamId, text: &str) {
+        let bytes = Bytes::copy_from_slice(text.as_bytes());
+        self.put_in(stream, wire::Act::Typed, 0, bytes);
+    }
+
+    /// A key, a paste or the pointer, for the terminal to write as its
+    /// program wants it.
+    pub fn event_in(&mut self, stream: StreamId, event: &InputEvent) {
+        self.put_in(stream, act_of(event), 1, event_bytes(event));
+    }
+
+    fn put_in(&mut self, stream: StreamId, act: wire::Act, format: u16, bytes: Bytes) {
         self.typed += 1;
         let input = ask::Input {
             stream,
             seq: self.typed,
-            act: wire::Act::Typed,
-            format: 0,
-            bytes: wire::Data(Bytes::copy_from_slice(text.as_bytes())),
+            act,
+            format,
+            bytes: wire::Data(bytes),
         };
         self.send(input);
+    }
+
+    /// Say what it wants with a block's size.
+    pub fn claim(
+        &mut self,
+        block: BlockKey,
+        claim: ask::Hold,
+    ) -> Result<ToClient, wire::server::Failed> {
+        let block = wire::BlockRef {
+            host: same(&self.host),
+            block: same(&block),
+        };
+        self.ask(|request_id| {
+            let claim = ask::SizeClaim {
+                request_id,
+                caller: None,
+                block,
+                claim,
+                asked_by: None,
+            };
+            claim.into()
+        })
     }
 
     pub fn resize(&mut self, stream: StreamId, width: u32, height: u32) {
