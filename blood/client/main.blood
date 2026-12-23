@@ -48,10 +48,34 @@ fn visit(path: str, session: str, text: str, cols: u16, rows: u16, quiet_ms: u64
     r
 }
 
+/// `bphux attach SOCKET [--name NAME | --id N]`: the terminal client. Without a session it takes the
+/// one used last. What it cannot do yet is refused before the terminal is touched.
+fn attach_command(a: [str]) -> u8 needs { bphux.net.Io } {
+    let target = Target.Last
+    let i: u64 = 2
+    while i < a.len() {
+        if a[i] == "--name" && i + 1 < a.len() { target = .Name { name: a[i + 1].clone() } }
+        else if a[i] == "--id" && i + 1 < a.len() {
+            let id = std.num.parse_u64(a[i + 1]) ?? { return refuse("--id takes a number") }
+            if id > 4294967295 { return refuse("--id takes a session's number") }
+            target = .Id { id: id.to_u32() }
+        } else { return refuse("${a[i]} is not supported") }
+        i += 2
+    }
+    if a.len() < 2 { return refuse("usage: bphux attach SOCKET [--name NAME | --id N]") }
+    bphux.net.attach(a[1], target)
+}
+
+fn refuse(why: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("bphux: ${why}")
+    2
+}
+
 /// `bphux SOCKET SESSION [COLSxROWS] [QUIET_MS] [TEXT]`
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, std.os.ExitCleanup } {
         let a = std.os.args()
+        if a.len() > 0 && a[0] == "attach" { return attach_command(a) }
         if a.len() < 2 {
             std.sys.Stdio.eprintln("usage: bphux SOCKET SESSION [COLSxROWS] [QUIET_MS] [TEXT]")
             return 2

@@ -43,7 +43,10 @@ pub fn Core.act(mut c: Core, a: Action) {
             let op = c.operation(n)
             bphux.kill_session(mut c.out, n, op, c.session)
         },
-        .Detach => bphux.detach(mut c.out),
+        .Detach => {
+            // With no server to answer, leaving is up to this client.
+            if c.client.connection is .Attached { bphux.detach(mut c.out) } else { c.client.connection = .Ended { why: "" } }
+        },
         .Split { .. } | .ClosePane { .. } | .FocusDirection { .. } | .FocusPane { .. } | .NextPane | .PreviousPane | .LastPane
         | .ResizePane { .. } | .SetRatio { .. } | .ToggleZoom | .NextSplitTab | .PreviousSplitTab | .RenamePane { .. } => c.act_on_pane(a),
         .NewTab | .CloseTab { .. } | .SelectTab { .. } | .NextTab | .PreviousTab | .LastTab | .MoveTab { .. } | .RenameTab { .. }
