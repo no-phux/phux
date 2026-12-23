@@ -184,7 +184,7 @@ test "a plugin's question takes the line as it is typed, and nothing too" {
 }
 
 test "a key whose bytes come apart is one key for as long as the terminal needs" {
-    for (link, answer, gap, whole) in [(false, "", 9u64, true), (false, "", 10, false), (true, "", 49, true), (true, "", 50, false), (false, "\x1b[?5u", 5000, true)] {
+    for (link, answer, gap, whole) in [(false, "", 9u64, true), (false, "", 10, false), (true, "", 49, true), (true, "", 50, false), (false, "\x1b[?5u", 99, true), (true, "\x1b[?5u", 99, true), (false, "\x1b[?5u", 100, false)] {
         let r = Rig.new("")
         r.input.over_link(link)
         r.send("${answer}\x1b")

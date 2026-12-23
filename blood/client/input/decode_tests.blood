@@ -158,10 +158,74 @@ test "the answer about the cursor's shape is heard, and no other of its kind" {
     }
 }
 
+test "an old release is of the button that was pressed" {
+    for (bytes, want) in [
+        ("\x1b[M !!\x1b[M#!!", "1 1"), ("\x1b[M\"!!\x1b[M`!!\x1b[M#!!", "2 4 2"), ("\x1b[32;1;1M\x1b[64;2;1M\x1b[35;2;1M", "1 1 1"),
+        // Let go outside the window: motion without a button says so.
+        ("\x1b[M !!\x1b[MC!!\x1b[M#!!", "1 0 0"), ("\x1b[M#!!", "0"), ("\x1b[<0;1;1M\x1b[<0;1;1m\x1b[M#!!", "1 1 0"),
+    ] {
+        let d = Decoder.new()
+        let out: Vec<Event> = []
+        d.feed(std.bytes.of_str(bytes), mut out)
+        let got = ""
+        for e in out { if e is .Mouse { mouse } { got.push("${if got.is_empty() { "" } else { " " }}${mouse.button}") } }
+        std.test.assert_eq("${got} is not ${want}", got, want)
+    }
+}
+
+test "a key close behind an Alt chord that could open a string is typed" {
+    for opener in b"OPX]^_" {
+        let d = Decoder.new()
+        let out: Vec<Event> = []
+        d.feed([27, opener, ','], mut out)
+        std.test.assert_eq("events", out.len(), 2)
+        assert out[0] is .Key { key } && key.mods & ALT != 0
+        assert out[1] is .Key { key } && key.text == ","
+        assert d.wait() is .None
+    }
+    // A digit is taken for an answer, unless a pause came first.
+    let d = Decoder.new()
+    let out: Vec<Event> = []
+    d.feed(b"\x1bP1", mut out)
+    assert out.is_empty() && d.wait() is .None
+    d.feed(b"\x1b\\1", mut out)
+    std.test.assert_eq("after it", out.len(), 1)
+    d.feed(b"\x1bP", mut out)
+    d.flush(mut out)
+    d.feed(b"1", mut out)
+    std.test.assert_eq("after a pause", out.len(), 3)
+}
+
+test "the answers of a terminal type nothing" {
+    for body in ["P1$$r0m", "P0$$r", "P1+r544e=787465726d", "P0+r", "P1$$u1;1;1;@;@;@;0;2;@;BB%5%5", "P2$$u9/17/25", "P1$$s0", "P0!u%5", "P1!~0000",
+        "P>|foot(1.29)", "P!|00000000", "P@kitty-cmd{}", "P$$r0m", "P+r", "P", "]4;1;rgb:cccc/0000/0000", "]12;rgb:ffff/ffff/ffff", "]21;foreground=rgb:ff/ff/ff",
+        "]99;i=1:p=?;a=report", "]1337;ReportCellSize=17.0;8.0", "]5522;type=read:status=OK", "]LIcon", "]lwindow title", "_Gi=1;OK", "_25a1;s;fmt=glyf"] {
+        for end in ["\x07", "\x1b\\"] {
+            let d = Decoder.new()
+            let out: Vec<Event> = []
+            d.feed(std.bytes.of_str("\x1b${body}${end}"), mut out)
+            std.test.assert_eq(body, out.len(), 0)
+            assert d.wait() is .None
+        }
+    }
+}
+
+test "a plain Escape is one after a pause, also in a terminal that has another for its key" {
+    let d = Decoder.new()
+    let out: Vec<Event> = []
+    d.feed(b"\x1b[?5u\x1b", mut out)
+    assert out.is_empty() && d.wait() == .Some(RARELY_NS)
+    d.flush(mut out)
+    d.feed(b"j", mut out)
+    std.test.assert_eq("events", out.len(), 2)
+    assert out[0] is .Key { key } && key.code == K_ESCAPE && key.mods == 0
+    assert out[1] is .Key { key } && key.text == "j" && key.mods == 0
+}
+
 test "how long an Escape waits depends on the terminal and the way to it" {
     for link in [false, true] {
         let escape: u64 = if link { 50000000 } else { 10000000 }
-        for (answer, first, opener) in [("", escape, 100000000u64), ("\x1b[?0u", escape, 100000000), ("\x1b[?4u", escape, 100000000), ("\x1b[?5u", 0, 0)] {
+        for (answer, first, opener) in [("", escape, 100000000u64), ("\x1b[?0u", escape, 100000000), ("\x1b[?4u", escape, 100000000), ("\x1b[?5u", 100000000, 100000000)] {
             for next in b"[OPX" {
                 let d = Decoder.new()
                 d.link = link
