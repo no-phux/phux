@@ -23,6 +23,13 @@ pub fn Screen.new(config: str, outer: Outer) -> Screen {
 /// Takes a changed config file, or a terminal that has said more about its colors.
 pub fn Screen.restyle(mut s: Screen, config: str, outer: Outer) { s.look = Look.read(config, outer) }
 
+/// `new` and `restyle` for a config that extends others: their texts, oldest first.
+pub fn Screen.layered(layers: Vec<str>, outer: Outer) -> Screen {
+    Screen { look: Look.layered(layers, outer), shown: Frame.new(0, 0), next: Frame.new(0, 0) }
+}
+
+pub fn Screen.restyle_layers(mut s: Screen, layers: Vec<str>, outer: Outer) { s.look = Look.layered(layers, outer) }
+
 /// Forgets what the terminal shows, so that the next draw clears it and draws everything.
 pub fn Screen.reset(mut s: Screen) { s.fresh = true }
 
