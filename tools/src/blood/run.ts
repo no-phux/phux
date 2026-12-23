@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Failure } from "../lib/command.ts";
 import type { Probe } from "./probe.ts";
+import { APPROVALS } from "./probes-approvals.ts";
 import { CONFIG } from "./probes-config.ts";
 import { FORK } from "./probes-fork.ts";
 import { GO } from "./probes-go.ts";
@@ -25,6 +26,7 @@ export const PROBES: Record<string, Probe> = {
   ...MANAGE,
   ...PLACES,
   ...FORK,
+  ...APPROVALS,
   ...NOTICES,
   ...MORE,
   ...CONFIG,
