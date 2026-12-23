@@ -118,8 +118,12 @@ impl Shell {
 /// Run one job: enroll with a fresh device key and save, or retry a save.
 fn run(job: Job, store: &Store, current: &AtomicU64) -> Done {
     let (generation, outcome) = match job {
-        Job::Enroll { generation, invite } => {
-            let outcome = match enroll(&invite.configuration, &invite.ticket) {
+        Job::Enroll {
+            generation,
+            invite,
+            key,
+        } => {
+            let outcome = match enroll(&invite.configuration, &invite.ticket, key) {
                 Err(error) => Outcome::Failed(error),
                 // A pairing cancelled while it enrolled saves nothing.
                 Ok(_) if current.load(Ordering::SeqCst) != generation => Outcome::Dropped,
@@ -150,9 +154,13 @@ fn save(store: &Store, issued: Arc<Issued>, name: &str) -> Outcome {
         .map_or_else(|_| Outcome::Unsaved(issued), Outcome::Saved)
 }
 
-/// Enroll this phone with `ticket` under a fresh device key. Blocks on the
+/// Enroll this phone's fresh device `key` with `ticket`. Blocks on the
 /// network. The error never carries the ticket or the token.
-fn enroll(configuration: &serde_json::Value, ticket: &str) -> Result<Arc<Issued>, String> {
+fn enroll(
+    configuration: &serde_json::Value,
+    ticket: &str,
+    key: Arc<super::identity::DeviceKey>,
+) -> Result<Arc<Issued>, String> {
     let token = configuration["token"]
         .as_str()
         .unwrap_or_default()
@@ -161,7 +169,6 @@ fn enroll(configuration: &serde_json::Value, ticket: &str) -> Result<Arc<Issued>
     let parsed: Configuration =
         serde_json::from_value(configuration.clone()).map_err(|_| "Invalid pairing.".to_owned())?;
     let target = parsed.enrollment_target().map_err(hide)?;
-    let key = Arc::new(super::identity::DeviceKey::generate()?);
     let signer: Arc<dyn DeviceSigner> = key.clone();
     let enrolled = mobile::enroll_target_blocking(&target, ticket, signer).map_err(hide)?;
     Ok(Arc::new(Issued {

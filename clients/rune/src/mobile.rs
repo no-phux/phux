@@ -15,7 +15,9 @@ pub use crate::desk::Desk as State;
 pub use crate::desk::native_input::{Action, Bridge as Input, Operation};
 pub use crate::desk::phone::navigation::native::{menu_dismiss, menu_pick};
 pub use phux_client_runtime::TlsClientIdentity;
-pub use phux_client_runtime::enroll::{DeviceSigner, enroll_target_blocking, held_identity};
+pub use phux_client_runtime::enroll::{
+    DeviceSigner, enroll_target_blocking, held_identity, pairing_code,
+};
 pub use rune;
 
 /// Who draws the phone's floating controls and menus and answers its

@@ -99,7 +99,7 @@ final class QualificationProbe {
         }
         guard let pairingLink else { throw NativeFailure.message("Missing qualification pairing link.") }
         let endpoint = connectionEndpoint, session = session
-        let flow = PairingFlow(enroll: { invite in
+        let flow = PairingFlow(enroll: { invite, _ in
             var issued = try await NativeIdentity.enroll(configuration: invite.configuration, ticket: invite.ticket)
             if let endpoint { issued["endpoint"] = endpoint }
             issued["session"] = session
