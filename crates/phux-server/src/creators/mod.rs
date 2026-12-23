@@ -45,6 +45,7 @@ mod ask;
 mod commit;
 mod conn;
 mod live;
+mod log;
 mod pace;
 mod port;
 mod register;
@@ -52,6 +53,7 @@ mod registry;
 mod request;
 mod runs;
 mod said;
+mod snapshot;
 mod take;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -68,11 +70,13 @@ use phux_resource::creator::{
 pub use ask::Method;
 pub use conn::{BAD_LINES, Line, Outgoing, QUEUED_BYTES, QUEUED_MESSAGES};
 pub use live::{MAX_IDS, MAX_SAVED_TOTAL, SETTLED_ASKS};
+pub use log::{Added, LogKept, LogRead, Logs, LogsKept, MAX_BLOCK_LOG_BYTES, RunKept, RunsDropped};
 pub use pace::{BURST, WRITES_PER_SECOND};
 pub use port::Linked;
 pub use registry::{ConnId, Failed, Registry};
 pub use request::{Asked, May};
 pub use said::{STREAM_BYTES, STREAM_CHUNKS, Said};
+pub use snapshot::{Seen, Snapshot};
 
 /// SHA-256 of a creator's proof. Registrations that share one follow from one
 /// another: they are one line.
