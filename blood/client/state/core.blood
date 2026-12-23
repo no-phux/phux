@@ -10,8 +10,8 @@ enum Why {
     Replace { edits: u64, doc: Doc },
     /// A new terminal, to be focused.
     Create,
-    /// An agent's record on this pane.
-    Agent { pane: PaneId },
+    /// A pane's metadata under `key`.
+    Record { pane: PaneId, key: str },
     /// Only a refusal matters; `what` begins the sentence that reports it.
     Plain { what: str },
 }
@@ -58,6 +58,7 @@ pub struct Core {
 
 const NOTICE_NS: u64 = 4000000000
 const AGENT_KEY: str = "phux.agent/v1"
+const OCCUPANT_KEY: str = "phux.pane-occupant/v1"
 
 /// `seed` is 12 random bytes.
 pub fn Core.new(cols: u64, rows: u64, move seed: Vec<u8>) -> Core {
@@ -110,12 +111,15 @@ fn Core.adopt(mut c: Core, id: PaneId) {
     c.client.panes.push(Pane { id: id.clone(), replica: bphux.Replica.new(80, 24) })
     let n = c.ask(.Plain { what: "Could not show a pane" })
     bphux.attach_pane(mut c.out, n, id)
-    c.follow_agent(id)
+    c.follow(id)
 }
 
-fn Core.follow_agent(mut c: Core, id: PaneId) {
-    let n = c.ask(.Agent { pane: id.clone() })
-    bphux.follow(mut c.out, n, id, AGENT_KEY)
+/// Asks who is in a pane, now and whenever it changes.
+fn Core.follow(mut c: Core, id: PaneId) {
+    for key in [AGENT_KEY, OCCUPANT_KEY] {
+        let n = c.ask(.Record { pane: id.clone(), key: key.clone() })
+        bphux.follow(mut c.out, n, id, key)
+    }
 }
 
 /// Lays the tabs out again from the server's layout and the edits still waiting.
