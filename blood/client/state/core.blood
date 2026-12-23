@@ -29,6 +29,11 @@ enum Why {
     /// The panes a search will read, and then one of them.
     FindPanes { run: u64 },
     FindText { run: u64 },
+    /// What the linked machines run.
+    Machines,
+    /// A shell on a linked machine, and then a pane that is to go into the layout.
+    Spawn { host: str, berth: Berth },
+    Open { pane: PaneId, berth: Berth },
 }
 
 /// One run of phux without a terminal: `RunPhux`.
@@ -61,6 +66,7 @@ pub struct Core {
     early: Vec<(PaneId, Option<i64>)> = [],
     /// When the panes of machines that are away are next asked for.
     ask_far_ns: u64 = 0,
+    ask_machines_ns: u64 = 0,
     looking: Option<Looking> = .None,
     /// A folder that was asked for, for the event loop to take.
     pub listed: Option<Folder> = .None,
@@ -150,6 +156,8 @@ const RELOAD_KEY: str = "phux.config.reload/v1"
 const PROJECT_KEY: str = "phux.session.project/v1"
 const AGENT_KEY: str = "phux.agent/v1"
 const OCCUPANT_KEY: str = "phux.pane-occupant/v1"
+/// That a program of a linked machine asks something. What it asks stays there.
+const ASKED_KEY: str = "phux.agent.asked/v1"
 
 /// `seed` is 12 random bytes.
 pub fn Core.new(cols: u64, rows: u64, move seed: Vec<u8>) -> Core {
@@ -216,7 +224,8 @@ fn Core.follow(mut c: Core, id: PaneId) {
         // A note is news only as it comes, so an old one is not read.
         bphux.watch(mut c.out, id, NOTE_KEY)
     }
-    for key in [AGENT_KEY, OCCUPANT_KEY] {
+    // Nothing else is passed on from a linked machine.
+    for key in [AGENT_KEY, if id.host.is_empty() { OCCUPANT_KEY } else { ASKED_KEY }] {
         let n = c.ask(.Record { pane: id.clone(), key: key.clone() })
         bphux.follow(mut c.out, n, id, key)
     }
@@ -239,6 +248,7 @@ fn Core.place(mut c: Core) {
     c.client.last_tab = std.num.min(c.client.last_tab, last)
     let kept = ids.clone()
     if c.client.popup is .Some(p) { kept.push(p.pane.clone()) }
+    for w in c.waiting { if w.why is .Open { pane, .. } { kept.push(pane.clone()) } }
     c.client.panes.retain { p => kept.contains(p.id) }
     c.sized.retain { s => kept.contains(s.pane) }
     for id in ids { if c.pane_at(id) is .None { c.adopt(id) } }
@@ -337,6 +347,7 @@ pub fn Core.settle(mut c: Core) {
     c.settle_link()
     c.settle_looking()
     c.settle_far()
+    c.settle_machines()
     c.pack_history()
     c.fit_popup()
     c.settle_talk()

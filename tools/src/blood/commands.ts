@@ -6,6 +6,7 @@ import { echoCheck, overLimits, summary } from "./echo.ts";
 import { liveCheck } from "./live.ts";
 import { pointerCheck } from "./live-pointer.ts";
 import { besideCheck } from "./live-beside.ts";
+import { linkedCheck } from "./live-linked.ts";
 import { talkCheck } from "./live-talk.ts";
 import { outerCheck } from "./outer.ts";
 import { exitCheck } from "./outer-exits.ts";
@@ -19,7 +20,7 @@ export const commands: Record<string, Command> = {
     async run(args) {
       const [client, phux, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      for (const check of [besideCheck, talkCheck, pointerCheck, liveCheck]) {
+      for (const check of [besideCheck, talkCheck, linkedCheck, pointerCheck, liveCheck]) {
         await check(required(client, "CLIENT"), required(phux, "PHUX"), (line) => {
           console.log(line);
         });
