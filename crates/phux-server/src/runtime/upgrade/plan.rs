@@ -81,6 +81,8 @@ pub(in crate::runtime) struct UpgradePlan {
 /// open temp file, and the descriptors it names.
 pub(super) struct Staged {
     pub(super) blob: StateBlob,
+    /// Whether the file, unlike `blob`, has a waiting close in it.
+    closes: bool,
     pub(super) fd_flags: FdFlagsGuard,
     pub(super) file: std::fs::File,
     /// Each carried delegated socket's duplicated listener (ADR-0163 §5).
@@ -102,9 +104,11 @@ impl Staged {
         let mut file = tempfile::tempfile()?;
         file.write_all(&carried.to_bytes()?)?;
         file.seek(SeekFrom::Start(0))?;
+        let closes = !carried.held_closes.is_empty();
         let fd_flags = clear_inherited_cloexec(file.as_raw_fd(), listener_fd, &carried, cuts)?;
         Ok(Self {
             blob,
+            closes,
             fd_flags,
             file,
             _delegated_listeners: delegated_listeners,
@@ -178,7 +182,8 @@ impl UpgradePlan {
         command.exec()
     }
 
-    /// Stage the handoff again when anything it carries changed since.
+    /// Stage the handoff again when anything it carries changed since. A close
+    /// always did: it has less time left, or is undone, which no record shows.
     pub(super) fn restage(&mut self, state: &SharedState) -> Result<(), UpgradeError> {
         let blob = reassemble_current_tree(
             state,
@@ -187,7 +192,8 @@ impl UpgradePlan {
             &self.staged.blob,
             &self.cuts,
         )?;
-        if blob != self.staged.blob {
+        let closes = !state.with(crate::runtime::undo_close::carry).is_empty();
+        if blob != self.staged.blob || self.staged.closes || closes {
             self.staged.fd_flags.restore();
             self.staged = Staged::write(state, self.listener_fd, blob, &self.cuts)?;
         }
