@@ -150,7 +150,8 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
             ui.drawn_ns = now
             ui.look.paint(output, mut core)?
         }
-        if server is .Some(fd) { if core.out.len() > 0 { std.os.write_all(fd, core.out)? } }
+        // A server on its way out may take no more and still have said why: the read below tells.
+        if server is .Some(fd) { if core.out.len() > 0 { std.os.write_all(fd, core.out) ?? {} } }
         core.out.clear()
         if core.client.connection is .Ended { why } { return .Over { why: why.clone() } }
         if core.go.clone() is .Some(to) { return .Go { target: to } }
