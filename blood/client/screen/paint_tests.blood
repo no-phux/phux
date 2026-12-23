@@ -33,7 +33,7 @@ fn styled(attrs: u16, fg: u8) -> vt.Style {
 }
 
 fn scribble(mut f: Frame, mut t: std.Tape) {
-    let words = ["ab", "日本", "x", "e\u{301}y", "     ", "✅", "longer text here", " ", "👩‍💻!"]
+    let words = ["ab", "日本", "x", "e\u{301}y", "     ", "\u{2705}", "longer text here", " ", "\u{1f469}\u{200d}\u{1f4bb}!"]
     for _ in 0..t.pick(8) {
         let style = match t.pick(5) {
             0 => vt.Style.default(),
@@ -93,6 +93,6 @@ test "clipped text is exact and safe" {
         ("cafe\u{301}/src", 8, "cafe\u{301}/src"), ("run\u{202e}gpj.exe", 40, "rungpj.exe"),
         ("x\u{200f}y", 40, "xy"), ("a\x1b[31mb", 40, "a[31mb"),
     ]
-    assert width("👩‍💻!") == 3 && width("👍🏽") == 2 && clip("👩‍💻 dev", 4) == "👩‍💻 …"
+    assert width("\u{1f469}\u{200d}\u{1f4bb}!") == 3 && width("\u{1f44d}\u{1f3fd}") == 2 && clip("\u{1f469}\u{200d}\u{1f4bb} dev", 4) == "\u{1f469}\u{200d}\u{1f4bb} …"
     for c in cases { assert clip(c.0, c.1) == c.2 }
 }

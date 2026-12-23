@@ -10,7 +10,7 @@
     reason = "AttachError carries an io::Error which is naturally large; the variants are mutually exclusive and we never carry the result in a hot loop."
 )]
 
-mod chrome;
+pub(in crate::attach) mod chrome;
 mod config_ui;
 mod entry;
 mod headless;

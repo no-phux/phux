@@ -108,11 +108,12 @@ fn on_ring(r: bphux.state.Rect, x: u64, y: u64) -> bool {
 const FLAT: u32 = 0x2500
 const TEE_DOWN: u32 = 0x252C
 
-fn draw_frame(mut f: Frame, t: Theme, tiling: Tiling, a: Areas, focus: bphux.state.PaneId) {
+fn draw_frame(mut f: Frame, t: Theme, tiling: Tiling, a: Areas, focus: bphux.state.PaneId, lost: bool) {
     let seen: u64 = 0
     for tile in tiling.tiles { if tile.rect.w > 0 && tile.rect.h > 0 { seen += 1 } }
-    // A pane on its own has nothing to be told apart from, so its frame stays quiet.
-    let ring: Option<bphux.state.Rect> = if seen < 2 { .None } else { tiling.rect_of(focus) }
+    // A pane on its own has nothing to be told apart from, and one out of reach is not in use, so
+    // the frame stays quiet.
+    let ring: Option<bphux.state.Rect> = if seen < 2 || lost { .None } else { tiling.rect_of(focus) }
     for r in tiling.rules { f.put(r.x, r.y, r.glyph, rule_style(t, ring, r.x, r.y)) }
     let .Some(y) = a.rail else { return }
     for x in a.content.x..a.content.x + a.content.w { f.put(x, y, FLAT, rule_style(t, ring, x, y)) }
@@ -136,6 +137,7 @@ fn draw_title(mut f: Frame, t: Theme, p: bphux.state.Pane, slot: (u64, u64), r: 
     let y = r.y - 1
     let pad = t.over(t.fg(if focused { DIVIDER_FOCUS } else { DIVIDER }))
     let ink = if focused { PANE_TITLE_FOCUS } else { PANE_TITLE }
+    let host_ink = CHORD
 
     // The right end: how the program ended, or how far the view is scrolled back.
     let corner = if p.ended is .Some(e) { ended_text(e) } else if p.scroll > 0 { "↑ ${p.scroll}" } else { "" }
@@ -152,7 +154,10 @@ fn draw_title(mut f: Frame, t: Theme, p: bphux.state.Pane, slot: (u64, u64), r: 
     let name = pane_name(p)
     let place = if slot.1 > 1 { "${slot.0}/${slot.1}" } else { "" }
     let host: view str = p.id.host
-    if name.is_empty() && place.is_empty() && host.is_empty() && !sync { return }
+    // Who typed here just now, or that keys typed here go to the tab's other panes too.
+    let typist = p.typed_by.trim()
+    let mark = if !typist.is_empty() { "[${typist}]" } else if sync { "[sync]" } else { "" }
+    if name.is_empty() && place.is_empty() && host.is_empty() && mark.is_empty() { return }
     let room = r.w - TITLE_CHROME
     room -= std.num.min(room, taken)
     let state = pane_state(p)
@@ -161,10 +166,15 @@ fn draw_title(mut f: Frame, t: Theme, p: bphux.state.Pane, slot: (u64, u64), r: 
     if !host.is_empty() { fixed += width(host) + 1 }
     if room <= fixed { return }
     room -= fixed
-    // Keys typed here go to the tab's other panes too.
-    let mark = "[sync]"
-    let shared = sync && room > width(mark) + 1
-    if shared { room -= width(mark) + 1 }
+    if !mark.is_empty() {
+        if room > width(mark) + 1 { room -= width(mark) + 1 } else { mark = "" }
+    }
+    if p.down {
+        // Nothing here answers, so nothing here is lit.
+        pad = t.over(t.fg(DIVIDER))
+        ink = DIVIDER
+        host_ink = DIVIDER
+    }
 
     let end = r.x + r.w
     let x = f.write(r.x + 1, y, end, " ", pad)
@@ -177,11 +187,11 @@ fn draw_title(mut f: Frame, t: Theme, p: bphux.state.Pane, slot: (u64, u64), r: 
         x = f.write(x, y, end, " ", pad)
     }
     if !host.is_empty() {
-        x = f.write(x, y, end, host, t.over(t.fg(CHORD)))
+        x = f.write(x, y, end, host, t.over(t.fg(host_ink)))
         x = f.write(x, y, end, " ", pad)
     }
-    if shared {
-        x = f.write(x, y, end, mark, t.over(t.bold(CHORD)))
+    if !mark.is_empty() {
+        x = f.write(x, y, end, mark, t.over(if p.typed_faded && !typist.is_empty() { t.fg(DIM) } else { t.bold(CHORD) }))
         x = f.write(x, y, end, " ", pad)
     }
     if !name.is_empty() {
@@ -209,7 +219,8 @@ fn slot_place(tab: bphux.state.Tab, id: bphux.state.PaneId) -> (u64, u64) {
 /// Draws the active tab. The cursor is left where the focused pane has it.
 fn draw_tab(mut f: Frame, t: Theme, c: bphux.state.Client, tiling: Tiling, a: Areas, dim: bool) {
     let .Some(tab) = c.tab() else { return }
-    draw_frame(mut f, t, tiling, a, tab.focus)
+    let lost = if c.pane(tab.focus) is .Some(p) { p.down } else { false }
+    draw_frame(mut f, t, tiling, a, tab.focus, lost)
     for tile in tiling.tiles {
         let r = tile.rect
         if r.w == 0 || r.h == 0 { continue }

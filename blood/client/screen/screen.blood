@@ -108,13 +108,13 @@ fn bar_of(look: Look, c: bphux.state.Client, local_secs: i64) -> Bar {
 }
 
 /// The chips over the bar's right end, right to left, and the columns the widgets are left with.
-struct Chips { key: str = "", ended: str = "", waiting: str = "", widgets: u64, notices: u64 }
+struct Chips { key: str = "", standing: str = "", waiting: str = "", widgets: u64, notices: u64 }
 
 fn chips_of(look: Look, c: bphux.state.Client, w: u64) -> Chips {
     let k = Chips { widgets: w, notices: w }
     if !c.pending.is_empty() { k.key = " ${c.pending} " } else if !c.mode.is_empty() { k.key = " ${c.mode} " }
     if c.focus() is .Some(id) {
-        if c.pane(id) is .Some(p) { if p.ended is .Some(e) { k.ended = "[ ${ended_text(e)} ]" } }
+        if c.pane(id) is .Some(p) { k.standing = standing(p) }
     }
     let n: u64 = 0
     for p in c.panes { if pane_state(p) == .Some(.NeedsYou) { n += 1 } }
@@ -125,7 +125,7 @@ fn chips_of(look: Look, c: bphux.state.Client, w: u64) -> Chips {
         if w > reserve { k.notices = w - reserve }
     }
     let badges: u64 = 0
-    if !k.ended.is_empty() { badges += width(k.ended) + 1 }
+    if !k.standing.is_empty() { badges += width(k.standing) + 1 }
     if !k.waiting.is_empty() { badges += width(k.waiting) + 1 }
     reserve = std.num.max(reserve, badges)
     if c.notices.len() > 0 {
@@ -153,9 +153,9 @@ fn draw_bar(mut f: Frame, look: Look, c: bphux.state.Client, r: bphux.state.Rect
     for part in compose_bar(bar_of(look, c, local_secs), look, k.widgets) {
         let _ = write_pieces(mut f, r.x + part.0, r.y, r.x + k.widgets, part.1, bed)
     }
-    let at = put_chip(mut f, r, end, k.ended, t, ACCENT)
-    if !k.ended.is_empty() && !k.waiting.is_empty() && at > r.x { f.put(at - 1, r.y, ' ', bed) }
-    let _ = put_chip(mut f, r, if k.ended.is_empty() { end } else { at - std.num.min(at - r.x, 1) }, k.waiting, t, ATTENTION)
+    let at = put_chip(mut f, r, end, k.standing, t, ACCENT)
+    if !k.standing.is_empty() && !k.waiting.is_empty() && at > r.x { f.put(at - 1, r.y, ' ', bed) }
+    let _ = put_chip(mut f, r, if k.standing.is_empty() { end } else { at - std.num.min(at - r.x, 1) }, k.waiting, t, ATTENTION)
     if c.notices.len() > 0 {
         let n: view bphux.state.Notice = c.notices[c.notices.len() - 1]
         let text = notice_text(n)

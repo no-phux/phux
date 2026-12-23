@@ -13,7 +13,7 @@ right = [
 """
 
 const LEFT_OUTPUT: str = "$ ls\r\n\x1b[1;34msrc\x1b[0m  \x1b[4mREADME\x1b[0m  \x1b[48;2;40;40;90mtall\x1b[0m\r\n$ "
-const RIGHT_OUTPUT: str = "\x1b[31mred\x1b[0m \x1b[7mflip\x1b[0m 日本\r\ne\u{301} 🦀!\r\n\x1b[2mfaint\x1b[0m> "
+const RIGHT_OUTPUT: str = "\x1b[31mred\x1b[0m \x1b[7mflip\x1b[0m 日本\r\ne\u{301} \u{1f980}!\r\n\x1b[2mfaint\x1b[0m> "
 const WIDE_OUTPUT: str = "\x1b[44m012345678901234567890123456日本"
 
 fn color_text(c: vt.PackedColor) -> str {
@@ -78,7 +78,18 @@ fn differences(name: str, ours: Vec<str>, theirs: Vec<str>) -> str {
 struct Scene { cols: u64 = 80, rows: u64 = 12, strip: u64 = 0, depth: Depth = .True, third: bool = false, exited: bool = false, pending: bool = false, notice: str = "", mirrored: bool = false, light: bool = false, over: Over = .Nothing }
 
 @derive(Copy, Eq)
-enum Over { Nothing, Copy, Numbers, Alarm }
+enum Over { Nothing, Copy, Numbers, Alarm, Held, Down }
+
+/// Puts a pane of the first tab on a machine called `edge`.
+fn move_to_edge(mut c: bphux.state.Client, at: u64) {
+    let id = bphux.state.PaneId { host: "edge", id: at.to_u32() + 1 }
+    c.panes[at].id = id.clone()
+    let leaf = bphux.state.Node.Leaf { slot: bphux.state.Slot { entries: [bphux.state.Entry { entry: [], pane: id.clone() }] } }
+    if c.tabs[0].root is .Split { dir, ratio, first, second } {
+        c.tabs[0].root = if at == 0 { .Split { dir, ratio, first: leaf, second: second.clone() } } else { .Split { dir, ratio, first: first.clone(), second: leaf } }
+    }
+    if at == 1 { c.tabs[0].focus = id }
+}
 
 fn staged(s: Scene) -> Vec<str> {
     let config = "${GOLDEN_CONFIG}\n[sidebar]\nrail = ${s.strip == 3}\n"
@@ -110,13 +121,27 @@ fn staged(s: Scene) -> Vec<str> {
     c.panes.push(pane_with(5, 80, 24, ""))
     c.panes[c.panes.len() - 1].agent = "claude"
     c.panes[c.panes.len() - 1].agent_state = "working"
-    if s.exited { c.panes[1].ended = .Some(bphux.state.Ended { status: .Some(3) }) }
+    if s.exited { c.panes[1].ended = .Some(bphux.state.Ended { status: .Some(3), ran_ms: .Some(4240) }) }
     if s.pending { c.pending = "C-a" }
     if !s.notice.is_empty() { c.notices.push(bphux.state.Notice { level: .Info, text: s.notice.clone(), until_ns: 0 }) }
     match s.over {
         .Nothing => {},
         .Copy => { c.copy = .Some(bphux.state.Copy { pane: c.panes[1].id.clone(), cursor: bphux.state.Pos { row: 0, col: 4 }, anchor: .Some(bphux.state.Pos { row: 0, col: 1 }) }) },
         .Numbers => { c.overlay = .Some(.PaneNumbers) },
+        .Held => {
+            // The pane on another machine keeps its number, so only the title shows the difference.
+            c.panes[1].frozen = true
+            c.panes[1].holder = .Some(false)
+            c.panes[1].history_lost = true
+            c.panes[1].typed_by = "claude"
+            c.panes[2].typed_by = "bob"
+            c.panes[2].typed_faded = true
+            move_to_edge(mut c, 0)
+        },
+        .Down => {
+            move_to_edge(mut c, 1)
+            c.panes[1].down = true
+        },
         .Alarm => { c.connection = .Lost { why: "closed", tries: 2 } },
     }
     lines_of(screen.frame(c, NOON))
@@ -141,6 +166,8 @@ test "a light theme, the mirrored layout and copy mode match the Rust client's" 
     bad.push(differences("copying", staged(Scene { cols: 100, rows: 8, over: .Copy }), golden_copying()))
     bad.push(differences("numbers", staged(Scene { cols: 60, rows: 9, third: true, over: .Numbers }), golden_numbers()))
     bad.push(differences("alarm", staged(Scene { cols: 60, rows: 6, over: .Alarm }), golden_alarm()))
+    bad.push(differences("held", staged(Scene { cols: 110, rows: 9, third: true, over: .Held }), golden_held()))
+    bad.push(differences("down", staged(Scene { rows: 6, over: .Down }), golden_down()))
     provide { std.os.Libc } { let _: Option<()> = try std.os.eprint(bad) }
     assert bad == ""
 }
