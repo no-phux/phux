@@ -20,7 +20,9 @@ fn Look.open(layers: Vec<str>, theme: Option<bphux.screen.Palette>) -> Look need
     let locale = std.sys.Env.var_non_empty("LC_ALL") ?? std.sys.Env.var_non_empty("LC_CTYPE") ?? var("LANG")
     let outer = bphux.screen.Outer.from_env(var("NO_COLOR"), var("TERM"), var("COLORTERM"), locale, var("COLORFGBG"))
     outer.theme = theme
-    Look { screen: bphux.screen.Screen.layered(layers, outer), outer, config: layers.clone(), title: config_word(layers, "chrome", "title") ?? TITLE }
+    let screen = bphux.screen.Screen.layered(layers, outer)
+    screen.shapes = false
+    Look { screen, outer, config: layers.clone(), title: config_word(layers, "chrome", "title") ?? TITLE }
 }
 
 fn Look.reload(mut l: Look, layers: Vec<str>, theme: Option<bphux.screen.Palette>) {
