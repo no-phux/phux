@@ -132,8 +132,10 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
             }
         }
         let sidebar = core.client.sidebar
+        let agents_shown = core.client.agents_shown
         core = fresh(core.client.cols, core.client.rows)
         core.client.sidebar = sidebar
+        core.client.agents_shown = agents_shown
         core.role = role
         ui.settle(mut core)
         ui.since_ns = core.now_ns
