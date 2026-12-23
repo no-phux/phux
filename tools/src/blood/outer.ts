@@ -3,7 +3,7 @@
 import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Server } from "./live.ts";
-import { CASES, RUST, type Case, type Hand } from "./outer-cases.ts";
+import { CASES, type Case, type Hand } from "./outer-cases.ts";
 import { Outer, type Key, type Kind } from "./outer-terminal.ts";
 
 export interface Way {
@@ -195,9 +195,7 @@ export async function outerCheck(
           given("rust", clients.rust, server, `r${n}`, way, the),
           given("blood", clients.blood, server, `b${n}`, way, the),
         ]);
-        const wrong = RUST.find(([part]) => what.includes(part))?.[1];
         if (rust === blood) say(`same    ${what}  ${rust.slice(0, 300)}`);
-        else if (wrong !== undefined) say(`better  ${what}: in Rust ${wrong}\n  blood ${blood}`);
         else {
           differ += 1;
           say(`differs ${what}\n  rust  ${rust}\n  blood ${blood}`);

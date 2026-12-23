@@ -312,7 +312,10 @@ fn push_cursor(mut out: std.bytes.Bytes, cursor: Option<Cursor>) {
         return
     }
     go(mut out, c.x, c.y)
-    out.push_str("\x1b[")
-    out.push_u64(c.code.to_u64())
-    out.push_str(" q\x1b[?25h")
+    if c.code != 0 {
+        out.push_str("\x1b[")
+        out.push_u64(c.code.to_u64())
+        out.push_str(" q")
+    }
+    out.push_str("\x1b[?25h")
 }
