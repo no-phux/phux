@@ -181,7 +181,10 @@ export function bloodEngine(directory: string, target: string | undefined, root 
       const headers = output(["sh", join(source, "headers.sh"), join(stage, "headers")]);
       if (headers === "") throw new Failure("could not fetch libghostty's headers");
       const options = target === undefined ? [] : ["--target", target];
-      step(["sh", "build.sh", "static", join(stage, "engine"), ...options], source, {
+      // Apple's linker would read it as the platform of an iOS build.
+      const clean = isIos(target) ? ["-u", "MACOSX_DEPLOYMENT_TARGET"] : [];
+      const build = ["sh", "build.sh", "static", join(stage, "engine"), ...options];
+      step(["env", ...clean, ...build], source, {
         ...env,
         GHOSTTY_INCLUDE: headers,
       });
@@ -194,9 +197,13 @@ export function bloodEngine(directory: string, target: string | undefined, root 
   return 0;
 }
 
-/** The oldest macOS phux supports. Apple's linker would read it as the platform of an iOS build. */
+/** The oldest macOS phux supports. */
 function oldestMacos(target: string | undefined): Record<string, string> {
-  return target?.startsWith("ios") === true ? {} : { MACOSX_DEPLOYMENT_TARGET: "11.0" };
+  return isIos(target) ? {} : { MACOSX_DEPLOYMENT_TARGET: "11.0" };
+}
+
+function isIos(target: string | undefined): boolean {
+  return target?.startsWith("ios") === true;
 }
 
 function jobs(): Record<string, string> {

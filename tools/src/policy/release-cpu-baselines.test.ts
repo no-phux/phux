@@ -10,12 +10,12 @@ const REQUIRED: Record<string, string[]> = {
     'bash packaging/build-release-binaries.sh "${{ matrix.target }}"',
   ],
   // The mobile xcframework: an explicit Rust floor per Apple target, the
-  // engine on baseline, and no inherited RUSTFLAGS reaching a slice.
+  // Blood engine for each, and no inherited RUSTFLAGS reaching a slice.
   "packaging/build-mobile-ffi-xcframework.sh": [
     "target-cpu=apple-a7",
     "target-cpu=apple-a12",
     "target-cpu=apple-m1",
-    "LIBGHOSTTY_VT_SYS_CPU=baseline",
+    'use_engine "$target"',
     "unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS CARGO_BUILD_RUSTFLAGS",
   ],
   ".github/workflows/ffi-xcframework.yml": [

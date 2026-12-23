@@ -88,9 +88,7 @@ unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS CARGO_BUILD_RUSTFLAGS
 export CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS="-C target-cpu=apple-a7"
 export CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUSTFLAGS="-C target-cpu=apple-a12"
 export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS="-C target-cpu=apple-m1"
-export LIBGHOSTTY_VT_SYS_CPU=baseline
 
-command -v zig >/dev/null || die "zig is required"
 command -v rustup >/dev/null || die "rustup is required"
 command -v xcodebuild >/dev/null || die "full Xcode is required"
 command -v jq >/dev/null || die "jq is required"
@@ -99,6 +97,18 @@ command -v bun >/dev/null || die "bun is required"
 TARGET_DIR="$(cargo_target_dir)"
 
 slice_archive() { printf '%s/%s/%s/%s\n' "$TARGET_DIR" "$1" "$PROFILE" "$LIB"; }
+
+# Point the Rust bindings at phux's Blood engine (blood/README.md) for one target. Blood emits each
+# target's baseline, so the engine needs no CPU floor of its own.
+use_engine() {
+    local blood=()
+    case "$1" in
+    "$DEVICE_TARGET") blood=(ios-arm64) ;;
+    "$SIM_TARGET") blood=(ios-sim-arm64) ;;
+    esac
+    GHOSTTY_DIR="$(bun tools/main.ts blood-engine "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" ${blood[@]+"${blood[@]}"})"
+    export GHOSTTY_DIR
+}
 slice_dylib() { printf '%s/%s/%s/libphux_client_ffi.dylib\n' "$TARGET_DIR" "$1" "$PROFILE"; }
 
 step "ensuring Apple Rust targets"
@@ -108,6 +118,7 @@ step "building $CRATE ($PROFILE, $FEATURES, no default features)"
 for target in "${TARGETS[@]}"; do
     phux_info "target: $target"
     rm -f "$(slice_archive "$target")"
+    use_engine "$target"
     cargo build --locked --profile "$PROFILE" --target "$target" \
         -p "$CRATE" --no-default-features --features "$FEATURES"
     [[ -s "$(slice_archive "$target")" ]] || die "missing archive for $target"
@@ -116,6 +127,7 @@ done
 step "generating matching Swift bindings"
 rm -rf "$GENERATED"
 mkdir -p "$GENERATED"
+use_engine "$MAC_TARGET"
 cargo run --locked --profile "$PROFILE" -p "$CRATE" --no-default-features --features "$FEATURES" \
     --bin uniffi-bindgen -- generate --library "$(slice_dylib "$MAC_TARGET")" \
     --language swift --out-dir "$GENERATED"
@@ -157,7 +169,7 @@ write_design_exports
 
 step "writing provenance"
 phux_rev="$(git rev-parse HEAD)"
-engine_rev="$(sed -nE 's/^libghostty-vt[[:space:]]*=.*rev = "([0-9a-f]+)".*/\1/p' Cargo.toml)"
+engine_rev="$(jq -r .commit .config/blood-toolchain.json)"
 dirty=false
 [[ -z "$(git status --porcelain --untracked-files=no)" ]] || dirty=true
 {
@@ -169,7 +181,7 @@ dirty=false
     echo "profile=$PROFILE"
     echo "mode=$MODE"
     echo "rustc=$(rustc --version)"
-    echo "zig=$(zig version)"
+    echo "engine=$(basename "$GHOSTTY_DIR")"
     echo "generated_sha256=$(shasum -a 256 "$GENERATED/PhuxFFI.swift" | awk '{print $1}')"
     for target in "${TARGETS[@]}"; do
         case "$target" in

@@ -41,6 +41,10 @@ Rust in a module of its own.
 
 - `stubs.blood` is generated and lists the calls not written yet. Each answers
   "unsupported".
+- The command line ships on it: `packaging/build-release-binaries.sh` links it for
+  every release. So does the app library, in
+  `packaging/build-mobile-ffi-xcframework.sh`. The Nix package, Android and the
+  Rune app still link libghostty.
 - phux's whole test pool passes on this engine. CI runs it on arm64 and x86_64,
   and any failure stops the build.
 - Snapshots use libghostty's wire format, so old and new builds of phux can
