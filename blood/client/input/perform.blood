@@ -40,7 +40,12 @@ fn pane_label(p: bphux.state.PaneId) -> str { if p.host.is_empty() { "@${p.id.to
 fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap, last: Option<str>, a: Named) -> Option<bphux.state.Action> {
     match a.name {
         "split-pane" => {
-            if a.args.any({ e => e.key == "host" || e.key == "resource" }) { return .Some(unsupported("split-pane with a host or a pane to open")) }
+            if a.str_arg("resource") is .Some(text) {
+                let .Some(there) = pane_named(text) else { return .Some(.Say { text: "\"${text}\" is not a pane; nothing changed" }) }
+                // One already here is gone to, as in the Rust client.
+                return .Some(if shows(c, there) { .FocusPane { pane: there } } else { unsupported("split-pane with a pane that is not in this session's tabs") })
+            }
+            if a.args.any({ e => e.key == "host" }) { return .Some(unsupported("split-pane with a host")) }
             match a.str_arg("direction") {
                 // `vertical` is the divider, as in tmux's split-window -h.
                 .Some("vertical") => .Some(.Split { dir: .Horizontal }),
@@ -185,7 +190,7 @@ fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
         "session-picker" => .Some(session_menu(c)),
         "switch-session" => {
             let name = a.str_arg("name") ?? { return .Some(unsupported("switch-session without a name")) }
-            if a.args.any({ e => e.key != "name" }) { return .Some(unsupported("switch-session with a host, tab or pane")) }
+            if a.args.any({ e => e.key == "host" }) { return .Some(unsupported("switch-session with a host")) }
             .Some(.SwitchSession { name })
         },
         "last-session" => if last is .Some(name) { .Some(.SwitchSession { name: name.clone() }) } else { .None },

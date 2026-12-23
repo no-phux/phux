@@ -1,5 +1,5 @@
 // Folders, paths, other sessions, the size lock and what the client runs phux for.
-import { answered, cleanEnd, focused, reaches, ready, type Probe } from "./probe.ts";
+import { answered, cleanEnd, focused, reaches, ready, secondTab, type Probe } from "./probe.ts";
 import { expect, until, type Client } from "./rig.ts";
 
 const F1 = "\x1bOP";
@@ -12,6 +12,15 @@ const aside = "q\x7f";
 async function leaveList(c: Client): Promise<void> {
   if ((await c.screen()).includes("╭ Sessions")) await answered(c, () => c.type("\x1b"));
   await c.loses("╭ Sessions");
+}
+
+/** Presses the right button on the first cell of `text`. */
+async function rightClick(c: Client, text: string): Promise<void> {
+  const lines = await c.lines();
+  const row = lines.findIndex((line) => line.includes(text));
+  expect(row !== -1, `${text} on the screen:\n${lines.join("\n")}`);
+  const at = `${lines[row]!.indexOf(text) + 2};${row + 1}`;
+  await answered(c, () => c.type(`\x1b[<2;${at}M\x1b[<2;${at}m`));
 }
 
 async function sessions(c: Client, name: string, there: boolean): Promise<void> {
@@ -99,6 +108,38 @@ export const PLACES: Record<string, Probe> = {
       c.type("delete\r");
       await c.sees("still holds 1 tab");
       await sessions(c, "work", true);
+    },
+  },
+  "go-to-a-place-in-a-session": {
+    covers: ["action:switch-session"],
+    config:
+      '[keybindings.global]\n"F1" = { action = "switch-session", name = "far", tab = 1, pane = 1 }\n"F2" = { action = "switch-session", name = "work" }',
+    async run(c) {
+      await c.server.create("far");
+      const second = (await c.server.run("spawn", "--session", "far")).trim();
+      const beside = await c.server.run("spawn", "--target", second, "--split", "right");
+      await ready(c);
+      c.type(F1);
+      c.session = "far";
+      await c.loses("ready");
+      await reaches(c, "arrived", beside.trim(), "the second pane of the second tab");
+      c.type(F2);
+      await c.sees("ready");
+    },
+  },
+  "right-click-a-tab": {
+    covers: ["input:mouse", "action:rename-tab"],
+    async run(c) {
+      await ready(c);
+      await secondTab(c);
+      await rightClick(c, " 0 sh");
+      await c.sees("Move right", "Kill…");
+      // It went to the tab first.
+      await c.sees("ready");
+      await rightClick(c, "Agents");
+      await c.loses("Move right");
+      await rightClick(c, "Agents");
+      await c.sees("Kill session…", "Detach");
     },
   },
   "lock-the-size": {
