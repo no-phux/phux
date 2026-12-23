@@ -35,23 +35,38 @@ fn session_along(c: bphux.state.Client, ahead: bool) -> Option<str> {
 
 fn pane_label(p: bphux.state.PaneId) -> str { if p.host.is_empty() { "@${p.id.to_u64()}" } else { "${p.host}/@${p.id.to_u64()}" } }
 
+/// A session of a linked machine is not attached to: its active pane is opened in a tab here.
+fn far_session(c: bphux.state.Client, host: str, name: str) -> bphux.state.Action {
+    for m in c.machines {
+        if m.host != host || m.away { continue }
+        for s in m.sessions { if s.name == name { if s.pane is .Some(pane) { return .OpenPane { pane: pane.clone(), dir: .None, name: "${host}/${name}" } } } }
+    }
+    .Say { text: "no session ${quoted(name)} answers on ${quoted(host)}" }
+}
+
 /// What a bound action does, on pane `focus` where it is about one. `.None` when it has nothing to act on, such as a kill with no pane.
 /// Modes and copy mode are `Input`'s to start. `last` is the session used before this one.
 fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap, last: Option<str>, a: Named) -> Option<bphux.state.Action> {
     match a.name {
         "split-pane" => {
+            // `vertical` is the divider, as in tmux's split-window -h.
+            let dir: bphux.state.SplitDir = match a.str_arg("direction") {
+                .Some("vertical") => .Horizontal,
+                .Some("horizontal") => .Vertical,
+                _ => return .Some(unsupported("split-pane without a direction")),
+            }
             if a.str_arg("resource") is .Some(text) {
                 let .Some(there) = pane_named(text) else { return .Some(.Say { text: "\"${text}\" is not a pane; nothing changed" }) }
-                // One already here is gone to, as in the Rust client.
-                return .Some(if shows(c, there) { .FocusPane { pane: there } } else { unsupported("split-pane with a pane that is not in this session's tabs") })
+                return .Some(.OpenPane { pane: there, dir: .Some(dir), name: "" })
             }
-            if a.args.any({ e => e.key == "host" }) { return .Some(unsupported("split-pane with a host")) }
-            match a.str_arg("direction") {
-                // `vertical` is the divider, as in tmux's split-window -h.
-                .Some("vertical") => .Some(.Split { dir: .Horizontal }),
-                .Some("horizontal") => .Some(.Split { dir: .Vertical }),
-                _ => .Some(unsupported("split-pane without a direction")),
-            }
+            let host = a.str_arg("host") ?? ""
+            let cwd = a.str_arg("cwd") ?? ""
+            if host.is_empty() && cwd.is_empty() { return .Some(.Split { dir }) }
+            // What is not named is the focused pane's.
+            let .Some(id) = focus else { return .None }
+            if host.is_empty() { host = id.host.clone() }
+            if cwd.is_empty() { if c.pane(id) is .Some(p) { cwd = p.cwd.clone() } }
+            .Some(.SplitOn { dir, host, cwd })
         },
         "kill-pane" => {
             let .Some(p) = focus else { return .None }
@@ -189,7 +204,7 @@ fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
         "session-picker" => .Some(session_menu(c)),
         "switch-session" => {
             let name = a.str_arg("name") ?? { return .Some(unsupported("switch-session without a name")) }
-            if a.args.any({ e => e.key == "host" }) { return .Some(unsupported("switch-session with a host")) }
+            if a.str_arg("host") is .Some(host) { return .Some(far_session(c, host, name)) }
             .Some(.SwitchSession { name })
         },
         "last-session" => if last is .Some(name) { .Some(.SwitchSession { name: name.clone() }) } else { .None },

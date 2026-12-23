@@ -7,7 +7,7 @@ use phux_protocol::wire::frame::{
 };
 
 use super::closed::session_deleted;
-use super::spawned::{close_floating, hold_failed_floating};
+use super::spawned::end_floating;
 use super::{FrameCtx, FrameOutcome, KernelRoute, input_authority_notice};
 use crate::render::chrome::status_bar::Notice;
 
@@ -240,6 +240,10 @@ fn fold_terminal_control<W: crate::attach::RenderSink>(
 ) -> FrameOutcome {
     let Some(slot) = ctx.panes.get_mut(terminal) else {
         // Can precede the first snapshot; the next event re-states the lease.
+        // An exit has no next event, so an overlay's is kept for its reply.
+        if matches!(lifecycle, ResourceLifecycle::Exited) && !ctx.pending_floating.is_empty() {
+            ctx.early_exits.insert(terminal.clone(), exit_status);
+        }
         return FrameOutcome::default();
     };
     let initial_state = !slot.control_seen;
@@ -254,13 +258,7 @@ fn fold_terminal_control<W: crate::attach::RenderSink>(
             status: exit_status,
             signal: None,
         };
-        if let Some(outcome) = hold_failed_floating(ctx, terminal, mark) {
-            return outcome;
-        }
-        ctx.expected_closes.insert(terminal.clone());
-        let mut outcome = close_floating(ctx, terminal).unwrap_or_default();
-        outcome.kill_orphans.push(terminal.clone());
-        return outcome;
+        return end_floating(ctx, terminal, mark);
     }
     // The first `Exited` carries the status.
     if matches!(lifecycle, ResourceLifecycle::Exited) && slot.exited.is_none() {

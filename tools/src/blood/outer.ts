@@ -111,6 +111,9 @@ function handOf(outer: Outer, way: Way): Hand {
   };
 }
 
+/** How long an Escape was alone at the most, for each client and session that got single bytes. */
+const waits = new Map<string, number>();
+
 /** What the pane got of `the`, and how it stood afterwards. */
 async function given(
   name: string,
@@ -138,7 +141,9 @@ async function given(
     await outer.send("s");
     if (!(await comes(() => read(file).length > 0))) return "took no keys";
     const from = await settled(file);
+    outer.alone = 0;
     await the.run(handOf(outer, way));
+    if (way.pieces?.[0] === 1) waits.set(`${name} ${session}`, outer.alone);
     const before = await settled(file, way.kind.delay);
     await outer.send("e");
     const ended = await comes(() => read(file).length > before, 6000);
@@ -197,6 +202,9 @@ export async function outerCheck(
           differ += 1;
           say(`differs ${what}\n  rust  ${rust}\n  blood ${blood}`);
         }
+        const alone = [`rust r${n}`, `blood b${n}`].map((k) => waits.get(k)?.toFixed(0));
+        if (alone[0] !== undefined)
+          say(`alone   ${what}: rust ${alone[0]} ms, blood ${alone[1]} ms`);
       }
     } finally {
       await server.close();

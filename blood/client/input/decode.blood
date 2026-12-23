@@ -1,7 +1,7 @@
 /// Terminal input, byte by byte, to events. A read may end anywhere: the rest of a sequence is waited
 /// for. A key typed after a sequence that broke off is kept, never eaten with it.
 ///
-/// One Escape is a key and also the start of every sequence. After a short silence (`waiting`) the
+/// One Escape is a key and also the start of every sequence. After a short silence (`wait`) the
 /// caller says so with `flush`.
 namespace bphux.input
 
@@ -10,6 +10,15 @@ priv const CSI_MAX: u64 = 256
 
 /// The base64 of the largest clipboard phux carries, one MiB, and the few bytes before it.
 priv const STRING_MAX: u64 = 1398120
+
+/// More than the answer about any one setting takes.
+priv const SETTING_MAX: u64 = 32
+
+/// A terminal here writes a sequence at once, and each Escape is late by this much.
+const HERE_NS: u64 = 10000000
+/// A link can deliver a sequence in two parts. Neovim waits as long.
+const LINK_NS: u64 = 50000000
+const OPENER_NS: u64 = 100000000
 
 @derive(Copy, Eq)
 priv enum At {
@@ -20,7 +29,8 @@ priv enum At {
     /// Inside a control string that `opener` started, such as `]` for OSC.
     Text { opener: u8 },
     TextEscape { opener: u8 },
-    Utf8 { left: u8 },
+    /// A character outside ASCII, typed with `mods` held.
+    Utf8 { left: u8, mods: u16 },
     Paste,
     PasteEscape,
     PasteCsi,
@@ -33,6 +43,11 @@ pub struct Decoder {
     /// The sequence so far.
     priv held: std.bytes.Bytes,
     priv pasted: std.bytes.Bytes,
+    /// The terminal said that an Escape and an Alt chord have sequences of their own, so the byte
+    /// always begins one.
+    priv named: bool = false,
+    /// The terminal is at the other end of a link.
+    pub link: bool = false,
 }
 
 pub fn Decoder.new() -> Decoder {
@@ -51,8 +66,13 @@ priv fn Decoder.alone(d: Decoder) -> Option<u8> {
     }
 }
 
-/// Whether silence would settle what the last bytes were.
-pub fn Decoder.waiting(d: Decoder) -> bool { d.alone() is .Some(_) }
+/// How long nothing must follow the last bytes before they were a key, or `.None` when no silence
+/// settles what they were. Only an Alt chord waits as long as `OPENER_NS`.
+pub fn Decoder.wait(d: Decoder) -> Option<u64> {
+    if d.named { return .None }
+    let opener = d.alone()?
+    .Some(if opener != 0 { OPENER_NS } else if d.link { LINK_NS } else { HERE_NS })
+}
 
 /// Nothing followed: Escape was the Escape key, and `ESC [` was Alt+[.
 pub fn Decoder.flush(mut d: Decoder, mut out: Vec<Event>) {
@@ -83,6 +103,7 @@ priv fn Decoder.byte(mut d: Decoder, b: u8, mut out: Vec<Event>) {
             if b == 7 { d.end_text(opener, mut out) }
             else if b == 27 { d.at = .TextEscape { opener } }
             else if opener == ']' && d.held.len() < STRING_MAX { d.held.push_byte(b) }
+            else if opener == 'P' && d.held.len() < SETTING_MAX { d.held.push_byte(b) }
             // Only the first byte of the others matters: it says a string really began.
             else if d.held.is_empty() { d.held.push_byte(b) }
         },
@@ -93,7 +114,7 @@ priv fn Decoder.byte(mut d: Decoder, b: u8, mut out: Vec<Event>) {
                 d.byte(b, mut out)
             }
         },
-        .Utf8 { left } => d.utf8(b, left, mut out),
+        .Utf8 { left, mods } => d.utf8(b, left, mods, mut out),
         .Paste => { if b == 27 { d.at = .PasteEscape } else { d.pasted.push_byte(b) } },
         .PasteEscape => {
             if b == '[' {
@@ -128,13 +149,15 @@ priv fn Decoder.ground(mut d: Decoder, b: u8, mut out: Vec<Event>) {
         d.at = .Escape
     } else if typed_key(b) is .Some(key) {
         out.push(.Key { key: move key })
-    } else {
-        // Anything else that is not the first byte of a character is noise.
-        let left: u8 = if b >= 194 && b <= 223 { 1 } else if b >= 224 && b <= 239 { 2 } else if b >= 240 && b <= 244 { 3 } else { return }
-        d.held.clear()
-        d.held.push_byte(b)
-        d.at = .Utf8 { left }
-    }
+    } else { d.lead(b, 0) }
+}
+
+/// The first byte of a character. Anything else outside ASCII is noise.
+priv fn Decoder.lead(mut d: Decoder, b: u8, mods: u16) {
+    let left: u8 = if b >= 194 && b <= 223 { 1 } else if b >= 224 && b <= 239 { 2 } else if b >= 240 && b <= 244 { 3 } else { return }
+    d.held.clear()
+    d.held.push_byte(b)
+    d.at = .Utf8 { left, mods }
 }
 
 priv fn Decoder.escape(mut d: Decoder, b: u8, mut out: Vec<Event>) {
@@ -151,11 +174,7 @@ priv fn Decoder.escape(mut d: Decoder, b: u8, mut out: Vec<Event>) {
         27 => out.push(.Key { key: named(K_ESCAPE, 0) }),
         _ => {
             d.at = .Ground
-            if b < 128 { push_alt(b, mut out) } else {
-                // Alt with a letter outside ASCII: a program reads Escape and then the letter.
-                out.push(.Key { key: named(K_ESCAPE, 0) })
-                d.byte(b, mut out)
-            }
+            if b < 128 { push_alt(b, mut out) } else { d.lead(b, ALT) }
         },
     }
 }
@@ -177,12 +196,15 @@ priv fn Decoder.csi(mut d: Decoder, b: u8, mut out: Vec<Event>) {
         d.at = .Paste
     } else if b == 'M' && d.held.is_empty() {
         d.at = .OldMouse
+    } else if b == 'u' && d.held.view_of().starts_with(b"?") {
+        // `?5u`: these kitty flags are in force. The lowest is the one for Escape.
+        d.named = d.held.view_of()[d.held.len() - 1] & 1 == 1
     } else {
         read_csi(d.held, b, mut out)
     }
 }
 
-priv fn Decoder.utf8(mut d: Decoder, b: u8, left: u8, mut out: Vec<Event>) {
+priv fn Decoder.utf8(mut d: Decoder, b: u8, left: u8, mods: u16, mut out: Vec<Event>) {
     if b & 192 != 128 {
         d.at = .Ground
         d.byte(b, mut out)
@@ -190,13 +212,13 @@ priv fn Decoder.utf8(mut d: Decoder, b: u8, left: u8, mut out: Vec<Event>) {
     }
     d.held.push_byte(b)
     if left > 1 {
-        d.at = .Utf8 { left: left - 1 }
+        d.at = .Utf8 { left: left - 1, mods }
         return
     }
     d.at = .Ground
     if (try d.held.to_str()) is .Ok(text) {
         let c = std.text.decode_char(text, 0).c
-        out.push(.Key { key: bphux.state.Key { text: move text, unshifted: .Some(c) } })
+        out.push(.Key { key: bphux.state.Key { mods, text: move text, unshifted: .Some(c) } })
     }
 }
 
@@ -220,6 +242,12 @@ priv fn Decoder.paste_csi(mut d: Decoder, b: u8, mut out: Vec<Event>) {
 /// The end of a control string. Only answers to what a client asks mean anything.
 priv fn Decoder.end_text(mut d: Decoder, opener: u8, mut out: Vec<Event>) {
     d.at = .Ground
+    if opener == 'P' {
+        // `1$r2 q`: the cursor has shape 2.
+        let s = d.held.view_of()
+        if s.len() == 6 && s.starts_with(b"1$r") && s.ends_with(b" q") && s[3] >= '0' && s[3] <= '6' { out.push(.CursorShape { code: s[3] - '0' }) }
+        return
+    }
     if opener != ']' || d.held.len() >= STRING_MAX { return }
     let s = d.held.view_of()
     if s.starts_with(b"52;") {

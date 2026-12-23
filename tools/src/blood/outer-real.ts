@@ -10,19 +10,33 @@ import { ALT, CTRL, SHIFT, SUPER, type Key } from "./outer-terminal.ts";
 import { clientCommand, comes, read, recorder, settled, shown } from "./outer.ts";
 
 interface Real {
-  readonly x11?: boolean;
+  /** The class of its window, when it runs on X. */
+  readonly x11?: string;
   readonly start: readonly string[];
 }
 
+const KITTY = ["kitty", "--config=NONE", "-o", "clear_all_shortcuts=yes"];
+/** Ctrl+Shift+Space would start a mode of its own that takes every key after it. */
+const ALACRITTY = [
+  "alacritty",
+  "-o",
+  'keyboard.bindings=[{key="Space",mods="Control|Shift",action="ReceiveChar"}]',
+  "-e",
+];
+
 const REAL: Record<string, Real> = {
   foot: { start: ["foot", "--config=/dev/null"] },
-  kitty: { start: ["kitty", "--config=NONE", "-o", "clear_all_shortcuts=yes"] },
-  alacritty: { start: ["alacritty", "-e"] },
-  xterm: { x11: true, start: ["xterm", "-geometry", "100x30+0+0", "-e"] },
+  kitty: { start: KITTY },
+  alacritty: { start: ALACRITTY },
+  xterm: { x11: "xterm", start: ["xterm", "-geometry", "100x30+0+0", "-e"] },
+  // The Wayland display has no mouse.
+  "kitty on X": { x11: "kitty", start: KITTY },
+  "alacritty on X": { x11: "Alacritty", start: ALACRITTY },
 };
 
 /** Of all cases, one of each sort: a real terminal takes seconds for each. */
 const PARTS = [
+  /^keypad/,
   /^(alt letters|ctrl letters|function keys|arrows|named keys).*(old keyboard|kitty 31)$/,
   /^alt-shift letters · old keyboard$/,
   /^ctrl-alt letters · kitty 5$/,
@@ -54,22 +68,22 @@ const modsOf = (k: Key): string[] =>
   MODS.filter(([bit]) => ((k.mods ?? 0) & bit) !== 0).map(([, text]) => text);
 
 class Desk {
-  constructor(readonly x11: boolean) {}
+  constructor(readonly x11?: string) {}
 
   run(...command: string[]): string {
-    const script = process.env[this.x11 ? "OUTER_X11" : "OUTER_WAYLAND"];
+    const script = process.env[this.x11 === undefined ? "OUTER_WAYLAND" : "OUTER_X11"];
     if (script === undefined) throw new Error("OUTER_WAYLAND or OUTER_X11 is not set");
     return capture(["zsh", script, ...command], { timeoutMs: 20_000 });
   }
 
   spawn(command: readonly string[], log: string): Bun.Subprocess {
-    const script = process.env[this.x11 ? "OUTER_X11" : "OUTER_WAYLAND"] ?? "";
+    const script = process.env[this.x11 === undefined ? "OUTER_WAYLAND" : "OUTER_X11"] ?? "";
     const out = Bun.file(log);
     return Bun.spawn(["zsh", script, ...command], { stdio: ["ignore", out, out] });
   }
 
   type(keys: readonly Key[], pause: number): void {
-    if (this.x11) {
+    if (this.x11 !== undefined) {
       const chords = keys.map((k) => [...modsOf(k), name(k)].join("+"));
       this.run("xdotool", "key", "--clearmodifiers", "--delay", String(pause), ...chords);
       return;
@@ -86,13 +100,18 @@ class Desk {
   }
 
   title(): string {
-    if (this.x11) return this.run("xdotool", "getwindowfocus", "getwindowname").trim();
+    if (this.x11 !== undefined)
+      return this.run("xdotool", "getwindowfocus", "getwindowname").trim();
     const found = [...this.run("swaymsg", "-t", "get_tree").matchAll(/"name": "([^"]*)"/g)];
     return found.at(-1)?.[1] ?? "";
   }
 
   hand(cols: number, rows: number): Hand {
-    const [width, height] = this.x11 ? [6 * cols, 13 * rows] : [1280, 800];
+    const size =
+      this.x11 === undefined
+        ? undefined
+        : /Geometry: (\d+)x(\d+)/.exec(this.run("xdotool", "getwindowfocus", "getwindowgeometry"));
+    const [width, height] = [Number(size?.[1] ?? 1280), Number(size?.[2] ?? 800)];
     const at = (x: number, y: number): [string, string] => [
       String(Math.floor(((x + 0.5) * width) / cols)),
       String(Math.floor(((y + 0.5) * height) / rows)),
@@ -106,7 +125,7 @@ class Desk {
       burst: async (...keys) => this.type(keys, 0),
       mouse: async (what, x, y) => {
         const button = String(buttons[what]);
-        if (this.x11) {
+        if (this.x11 !== undefined) {
           this.run("xdotool", "mousemove", ...at(x, y));
           if (what === "press") this.run("xdotool", "mousedown", button);
           else if (what === "release") this.run("xdotool", "mouseup", button);
@@ -122,17 +141,17 @@ class Desk {
         await Bun.sleep(40);
       },
       resize: async (wide, high) => {
-        const size = [String(wide * 7), String(high * 15)] as const;
-        if (this.x11) this.run("xdotool", "getwindowfocus", "windowsize", ...size);
-        else this.run("swaymsg", `floating enable, resize set ${size[0]} px ${size[1]} px`);
+        const next = [String(wide * 7), String(high * 15)] as const;
+        if (this.x11 !== undefined) this.run("xdotool", "getwindowfocus", "windowsize", ...next);
+        else this.run("swaymsg", `floating enable, resize set ${next[0]} px ${next[1]} px`);
         await Bun.sleep(120);
       },
       focus: async (on) => {
-        if (!this.x11) this.run("swaymsg", "workspace", on ? "1" : "2");
+        if (this.x11 === undefined) this.run("swaymsg", "workspace", on ? "1" : "2");
         await Bun.sleep(120);
       },
       paste: async (text) => {
-        if (this.x11) return;
+        if (this.x11 !== undefined) return;
         this.run("wl-copy", text);
         await Bun.sleep(100);
         this.type([{ key: "v", mods: CTRL | SHIFT }], 0);
@@ -182,7 +201,7 @@ async function stay(
   const file = join(folder, "got");
   closeSync(openSync(file, "w"));
   server.run("new", "--json", "-s", session, "--", ...recorder(file, setup));
-  const desk = new Desk(real.x11 === true);
+  const desk = new Desk(real.x11);
   const inside = [process.execPath, join(import.meta.dir, "outer-inside.ts"), folder];
   const wrapped = Object.entries(server.env)
     .filter(([key]) => /^(HOME|XDG_|PS1)/.test(key))
@@ -193,7 +212,7 @@ async function stay(
     if (!(await comes(() => existsSync(join(folder, "pid")))))
       return { got: "no terminal", traces: "" };
     // There is no window manager on it to give a window the keys.
-    if (desk.x11) desk.run("xdotool", "search", "--class", "xterm", "windowfocus");
+    if (real.x11 !== undefined) desk.run("xdotool", "search", "--class", real.x11, "windowfocus");
     const titled = desk.title();
     await Bun.sleep(900);
     desk.type([{ key: "Enter" }], 0);
@@ -238,8 +257,11 @@ export async function realCheck(
   let wrong = 0;
   for (const [terminal, real] of Object.entries(REAL)) {
     if (only.length > 0 && !only.includes(terminal)) continue;
-    const picked = Object.entries(CASES).filter(([key]) => PARTS.some((part) => part.test(key)));
-    for (const [caseName, the] of [["keypad and shift-space", KEYPAD] as const, ...picked]) {
+    const mouseOnly = terminal.endsWith("on X");
+    const picked = Object.entries({ "keypad and shift-space": KEYPAD, ...CASES }).filter(
+      ([key]) => PARTS.some((part) => part.test(key)) && (!mouseOnly || key.startsWith("mouse")),
+    );
+    for (const [caseName, the] of picked) {
       const server = new Server(clients.rust);
       try {
         await server.start();
@@ -264,7 +286,7 @@ export async function realCheck(
         await server.close();
       }
     }
-    for (const [leaveName, leave] of Object.entries(LEAVES)) {
+    for (const [leaveName, leave] of mouseOnly ? [] : Object.entries(LEAVES)) {
       for (const client of Object.entries(clients)) {
         const server = new Server(clients.rust);
         try {

@@ -41,6 +41,8 @@ linear struct Ui {
     settings: Settings,
     notifier: Notifier = Notifier.new(0),
     told: u64 = 0,
+    /// This attach is for replays only, and the person has not been told why.
+    tell_plain: bool = false,
 }
 
 /// A new config waits for the plugins it turns on, so that nothing is seen with half of it.
@@ -62,6 +64,8 @@ fn Ui.open() -> Ui needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let ui = Ui { layers: layers.clone(), input: bphux.input.Input.layered(layers), look: Look.open(layers, theme), state: state_dir(), jobs: Jobs.new(), settings: read_settings(layers) }
     problems.append_move(std.mem.take(mut ui.input.problems))
     ui.input.problems = move problems
+    // Under tmux these can be from an older login, which costs an Escape a little time or nothing.
+    ui.input.over_link(std.sys.Env.var_non_empty("SSH_CONNECTION") is .Some(_) || std.sys.Env.var_non_empty("SSH_TTY") is .Some(_))
     ui.look.keys(ui.input)
     ui.new_commands()
     ui.folded = read_folded(ui.state)
@@ -142,12 +146,16 @@ fn scrolled(c: bphux.state.Client) -> bool {
     if c.pane(id) is .Some(p) { p.scroll != 0 } else { false }
 }
 
+const PLAIN: str = "this server's panes are in a form this client cannot read; colors programs set may differ"
+
 /// Carries out what was typed, one thing at a time: each is read against what the one before did.
 /// Keys typed ahead of a session that is still coming stay queued for it, and so do those typed
 /// ahead of the plugins, which may be about them.
 fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } fails { std.os.Errno } {
     let now = core.now_ns
     if core.placed && ui.moment != .None { greet(mut ui.moment, ui.state, ui, mut core); ui.dirty = true }
+    // After the welcome, since the bar shows the newest only.
+    if core.placed && ui.tell_plain { ui.tell_plain = false; core.say(.Warning, PLAIN); ui.dirty = true }
     if ui.input.wake() is .Some(at) {
         if now >= at { for a in ui.input.tick(core.client, now) { core.act(a); ui.dirty = true } }
     }
@@ -186,6 +194,7 @@ fn Ui.read(mut ui: Ui, bytes: [u8], mut core: bphux.state.Core) {
             ui.look.color(background, rgb_of(value))
             core.host_colors(ui.look.colors())
         }
+        if e is .CursorShape { code } { ui.asked.shape = code }
         if e is .SchemeChanged { core.tty.push_str(ASK_COLORS); ui.asked.ask(core.now_ns); ui.dirty = true }
     }
 }

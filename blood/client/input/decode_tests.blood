@@ -46,23 +46,23 @@ test "an answer from the terminal is not typed" {
 test "silence settles a lone Escape and an Alt chord that looks like a sequence" {
     let d = Decoder.new()
     let out: Vec<Event> = []
-    assert !d.waiting()
+    assert d.wait() is .None
     d.feed(b"\x1b", mut out)
-    assert d.waiting() && out.is_empty()
+    assert d.wait() is .Some(_) && out.is_empty()
     d.flush(mut out)
-    assert !d.waiting() && show_events(out) == "k120,0,0,,-"
+    assert d.wait() is .None && show_events(out) == "k120,0,0,,-"
     // phux's own decoder waits for ever here, and then eats the next key.
     for c in b"[O]P_" {
         out.clear()
         d.feed([27, c], mut out)
-        assert d.waiting()
+        assert d.wait() is .Some(_)
         d.flush(mut out)
         assert out.len() == 1 && out[0] is .Key { key } && key.mods & ALT != 0
     }
     // Once more of a sequence has come, silence means a slow line.
     out.clear()
     d.feed(b"\x1b[1;", mut out)
-    assert !d.waiting()
+    assert d.wait() is .None
     d.flush(mut out)
     d.feed(b"5A", mut out)
     assert show_events(out) == "k78,2,0,,-"
@@ -75,7 +75,7 @@ test "what breaks a sequence off is kept" {
     std.test.assert_eq("letter", read_all("\x1b[1é"), "k0,0,0,c3a9,233")
     std.test.assert_eq("ss3", read_all(b"\x1bOx"), "k34,5,1,4f,111 k43,0,0,78,120")
     std.test.assert_eq("string", read_all(b"\x1b]0;t\x1b[A"), "k78,0,0,,-")
-    std.test.assert_eq("alt", read_all("\x1bé"), "k120,0,0,,- k0,0,0,c3a9,233")
+    std.test.assert_eq("alt", read_all("\x1bé"), "k0,4,0,c3a9,233")
     std.test.assert_eq("paste", read_all(b"\x1b[200~a\x1b\x1b[201~b"), "p611b k21,0,0,62,98")
 }
 
@@ -84,7 +84,7 @@ test "a paste may be large and arrive in pieces" {
     let out: Vec<Event> = []
     d.feed(b"\x1b[200~", mut out)
     for _ in 0..5000 { d.feed(b"0123456789", mut out) }
-    assert out.is_empty() && !d.waiting()
+    assert out.is_empty() && d.wait() is .None
     d.feed(b"\x1b[201~", mut out)
     assert out.len() == 1 && out[0] is .Paste { data } && data.len() == 50000
 }
@@ -144,5 +144,35 @@ test "text between whole sequences is never lost" (seed: u64) {
             sent.push(between[t.pick(between.len())])
         }
         std.test.assert_eq("text", typed_text(sent), want)
+    }
+}
+
+test "the answer about the cursor's shape is heard, and no other of its kind" {
+    for (bytes, codes) in [("\x1bP1$$r2 q\x1b\\", "2"), ("\x1bP1$$r0 q\x1b\\", "0"), ("\x1bP0$$r\x1b\\", ""), ("\x1bP1$$r0m\x1b\\", ""), ("\x1bP1$$r9 q\x1b\\", ""), ("\x1bP>|foot(1.29)\x1b\\", "")] {
+        let d = Decoder.new()
+        let out: Vec<Event> = []
+        d.feed(std.bytes.of_str(bytes), mut out)
+        let got = ""
+        for e in out { got.push(if e is .CursorShape { code } { "${code}" } else { "other" }) }
+        std.test.assert_eq(bytes[2..], got, codes)
+    }
+}
+
+test "how long an Escape waits depends on the terminal and the way to it" {
+    for link in [false, true] {
+        let escape: u64 = if link { 50000000 } else { 10000000 }
+        for (answer, first, opener) in [("", escape, 100000000u64), ("\x1b[?0u", escape, 100000000), ("\x1b[?4u", escape, 100000000), ("\x1b[?5u", 0, 0)] {
+            for next in b"[OPX" {
+                let d = Decoder.new()
+                d.link = link
+                let out: Vec<Event> = []
+                d.feed(std.bytes.of_str(answer), mut out)
+                assert out.is_empty()
+                d.feed(b"\x1b", mut out)
+                std.test.assert_eq("escape ${answer}", d.wait() ?? 0, first)
+                d.feed([next], mut out)
+                std.test.assert_eq("opener ${answer}", d.wait() ?? 0, opener)
+            }
+        }
     }
 }

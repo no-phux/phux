@@ -88,6 +88,8 @@ pub enum Event {
     Clipboard { base64: Vec<u8> },
     /// The answer to an OSC 10 or 11 query, such as `rgb:ffff/8080/0000`.
     HostColor { background: bool, value: Vec<u8> },
+    /// The answer to what shape the cursor has, as DECSCUSR numbers it.
+    CursorShape { code: u8 },
     /// The terminal changed between light and dark.
     SchemeChanged,
 }

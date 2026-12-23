@@ -50,6 +50,10 @@ pub(in crate::attach) struct SessionMirror {
     /// Floating plugin overlay spawns awaiting their reply, by
     /// request id, with the box title.
     pub(in crate::attach) pending_floating: HashMap<u32, String>,
+    /// Exit statuses of terminals this client had no slot for while an
+    /// overlay's reply was out: a command that ends at once exits before the
+    /// reply that names its terminal.
+    pub(in crate::attach) early_exits: HashMap<ResourceId, Option<i32>>,
     /// Closes this client requested; their pane-exit notice is suppressed.
     pub(in crate::attach) expected_closes: HashSet<ResourceId>,
     /// `request_id` -> Terminal for commands whose `TERMINAL_NOT_FOUND` is the
@@ -135,6 +139,7 @@ impl SessionMirror {
             pending_splits: HashMap::new(),
             pending_windows: HashMap::new(),
             pending_floating: HashMap::new(),
+            early_exits: HashMap::new(),
             expected_closes: HashSet::new(),
             pending_resource_ops: HashMap::new(),
             agent_meta: AgentMetaIndex::default(),

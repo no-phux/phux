@@ -33,7 +33,7 @@ fn pane_named(text: str) -> Option<bphux.state.PaneId> {
 fn find_jump(c: bphux.state.Client, a: Named) -> bphux.state.Action {
     let pane = pane_named(a.str_arg("resource") ?? "") ?? { return unsupported("find-jump without a pane") }
     let text = a.str_arg("text") ?? { return unsupported("find-jump without a text") }
-    if !shows(c, pane) && !pane.host.is_empty() { return unsupported("find-jump to another machine") }
+
     let nth = std.num.max(a.int_arg("nth") ?? 0, 0).to_u64()
     .FindJump { pane, session: a.str_arg("session") ?? "", text, nth }
 }

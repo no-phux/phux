@@ -17,10 +17,19 @@ test "a pane that cannot be read makes the client attach once more, for replays"
     let sent = begun(c, [1, 5])
     assert takes(mut c, bphux.BOOTSTRAP_BEGIN, sent) && takes(mut c, bphux.BOOTSTRAP_READY, sent)
     assert c.plain && c.go is .Some(.Id { id }) && id == 3 && !(c.client.connection is .Ended { .. })
-    // Again, although nothing but replays was asked for: that is the end, not another round.
+    // Again, although nothing but replays was asked for: the pane is lost, and there is no other round.
     c.go = .None
     assert takes(mut c, bphux.BOOTSTRAP_BEGIN, sent) && takes(mut c, bphux.BOOTSTRAP_READY, sent)
-    assert c.go is .None && c.client.connection is .Ended { .. }
+    assert c.go is .None && c.client.connection is .Attached && last(c) == "pane @1 came in a form this client cannot read"
+}
+
+test "one unreadable pane of a linked machine leaves the attach alone" {
+    let c = a_core()
+    c.client.panes.push(Pane { id: PaneId { host: "edge", id: 5 }, replica: bphux.Replica.new(24, 5) })
+    let i = c.client.panes.len() - 1
+    c.client.panes[i].replica.unreadable = true
+    c.restored(i)
+    assert !c.plain && c.go is .None && last(c).starts_with("pane edge/@5 came")
 }
 
 test "the server's state is offered unless replays are wanted" {
