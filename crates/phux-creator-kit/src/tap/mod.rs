@@ -5,6 +5,7 @@
 //! credit is held back, and commands arrive that were overtaken on their way.
 //! So none of it is asked of the core.
 
+mod fence;
 mod watch;
 
 use std::cell::RefCell;
@@ -18,6 +19,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::core::Use;
 use crate::link::{Link, link};
+use fence::Fences;
 use watch::Watched;
 
 /// Requests the tap makes itself start here, far from any core's.
@@ -63,6 +65,11 @@ struct Tapped {
     starts: BTreeMap<(BlockKey, RunId), Value>,
     answers: BTreeMap<String, oneshot::Sender<Value>>,
     next: u32,
+    /// Who said what on every connection, credit and fences left out.
+    said: Vec<String>,
+    fences: Fences,
+    /// The newest connection carries nothing any more.
+    is_over: bool,
     to_creator: Option<mpsc::Sender<String>>,
 }
 
@@ -76,52 +83,63 @@ impl Tap {
             tapped.connection += 1;
             tapped.now = Watched::default();
             tapped.owed = 0;
+            tapped.fences = Fences::default();
+            tapped.is_over = false;
             tapped.to_creator = Some(creator.send.clone());
         }
         let connection = self.0.borrow().connection;
+        let tap = self.clone();
+        // One task, so that a break is a break both ways.
+        tokio::task::spawn_local(async move {
+            tap.carry(connection, ours, creator).await;
+            let mut tapped = tap.0.borrow_mut();
+            if tapped.connection == connection {
+                tapped.is_over = true;
+            }
+        });
+        theirs
+    }
+
+    /// Carry lines both ways until the connection is over.
+    async fn carry(&self, connection: u64, core: Link, creator: Link) {
         let Link {
             send: to_core,
             recv: mut from_core,
-        } = ours;
+        } = core;
         let Link {
             send: to_creator,
             recv: mut from_creator,
         } = creator;
-        let tap = self.clone();
-        // One task, so that a break is a break both ways.
-        tokio::task::spawn_local(async move {
-            loop {
-                let (line, core_said, to) = tokio::select! {
-                    biased;
-                    line = from_creator.recv() => (line, false, &to_core),
-                    line = from_core.recv() => (line, true, &to_creator),
-                };
-                let Some(line) = line else { return };
-                // What is left on an older connection is still carried, and
-                // says nothing about this one.
-                if tap.0.borrow().connection != connection {
+        loop {
+            let (line, core_said, to) = tokio::select! {
+                biased;
+                line = from_creator.recv() => (line, false, &to_core),
+                line = from_core.recv() => (line, true, &to_creator),
+            };
+            let Some(line) = line else { return };
+            // What is left on an older connection is still carried, and says
+            // nothing about this one.
+            if self.0.borrow().connection != connection {
+                if to.send(line).await.is_err() {
+                    return;
+                }
+                continue;
+            }
+            let passed = self.0.borrow_mut().pass(line, core_said);
+            match passed {
+                Passed::On(line) => {
                     if to.send(line).await.is_err() {
                         return;
                     }
-                    continue;
                 }
-                let passed = tap.0.borrow_mut().pass(line, core_said);
-                match passed {
-                    Passed::On(line) => {
-                        if to.send(line).await.is_err() {
-                            return;
-                        }
-                    }
-                    Passed::Kept => {}
-                    Passed::Broken => return,
-                }
-                if tap.0.borrow_mut().breaks_after(core_said) {
-                    return;
-                }
-                tap.give_back(&to_creator);
+                Passed::Kept => {}
+                Passed::Broken => return,
             }
-        });
-        theirs
+            if self.0.borrow_mut().breaks_after(core_said) {
+                return;
+            }
+            self.give_back(&to_creator);
+        }
     }
 
     /// Break the line at the next chance.
@@ -180,6 +198,14 @@ impl Tap {
     #[must_use]
     pub fn late(&self) -> usize {
         self.0.borrow().late
+    }
+
+    /// How many messages went through, and which since `from` of them did.
+    #[must_use]
+    pub fn said(&self, from: usize) -> (usize, String) {
+        let said = &self.0.borrow().said;
+        let since = said.get(from..).unwrap_or_default();
+        (said.len(), since.join(", "))
     }
 
     /// Runs whose block is gone that it answered for, and with what.

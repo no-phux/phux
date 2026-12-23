@@ -18,6 +18,7 @@ mod planted;
 mod process;
 mod puppet;
 mod returning;
+mod slow;
 mod starting;
 mod support;
 mod trust;
