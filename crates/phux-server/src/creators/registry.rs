@@ -14,6 +14,8 @@ use super::ask::Waits;
 use super::conn::Credit;
 use super::live::Live;
 use super::pace::Pace;
+use super::port::Linked;
+use super::said::Said;
 use super::sending::Unsent;
 use super::{Around, Homes, Keep, News, Opening, Peer, ProofHash};
 
@@ -61,6 +63,8 @@ pub(super) struct Conn {
     /// Lines that were no message.
     pub(super) bad_lines: u32,
     pub(super) pace: Pace,
+    /// What it says, when it is built into the server.
+    pub(super) said: Option<Said>,
     /// What piled up for it and is not sent yet.
     pub(super) unsent: Unsent,
 }
@@ -231,6 +235,16 @@ impl<K: Keep, A: Around> Registry<K, A> {
         self.add(name, peer, None)
     }
 
+    /// Take a creator that is built into the server ([`Linked::new`]). Call
+    /// [`Self::listen`] each time [`Said::more`] says so.
+    pub fn connect_built_in(&mut self, name: &CreatorName, linked: Linked, said: Said) -> ConnId {
+        let id = self.connect_linked(name, Box::new(linked));
+        if let Some(conn) = self.conns.get_mut(&id) {
+            conn.said = Some(said);
+        }
+        id
+    }
+
     fn add(&mut self, name: &CreatorName, peer: Box<dyn Peer>, credit: Option<Credit>) -> ConnId {
         let id = ConnId(self.next);
         self.next += 1;
@@ -242,6 +256,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             inbox: VecDeque::new(),
             bad_lines: 0,
             pace: Pace::default(),
+            said: None,
             unsent: Unsent::default(),
         };
         self.conns.insert(id, conn);
