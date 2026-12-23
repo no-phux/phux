@@ -5,7 +5,6 @@
 
 use std::ffi::OsString;
 use std::fs::OpenOptions;
-use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -20,7 +19,7 @@ use crate::store::{
     AddObjective, Applied, EditObjective, ListFilter, Objective, RaiseSignal, RevisionEdit, Signal,
     StateEdit,
 };
-use crate::wire::{BUILD, Envelope, Fault, MAX_LINE, Request, Response};
+use crate::wire::{BUILD, Envelope, Fault, Request, Response};
 
 // Each call names the only reply it accepts, even when variants share a payload type.
 macro_rules! reply {
@@ -33,8 +32,10 @@ macro_rules! reply {
 }
 
 mod coord;
+mod exchange;
+use exchange::{Failed, classify_reply, exchange, prompt};
 mod lifeline;
-use lifeline::{Patience, await_reply};
+use lifeline::Patience;
 
 #[cfg(feature = "decision-inbox")]
 impl Client {
@@ -447,42 +448,6 @@ impl SocketFile {
     }
 }
 
-/// Why an exchange gave no reply.
-#[derive(Debug)]
-enum Failed {
-    /// The keeper closed the connection without one. It may have carried the
-    /// request out, unless it is known to have stopped reading.
-    Unanswered(Error),
-    /// The keeper is this other build. It did nothing and is leaving.
-    Stale(String),
-    Other(Error),
-}
-
-impl From<Error> for Failed {
-    fn from(error: Error) -> Self {
-        Self::Other(error)
-    }
-}
-
-impl From<Failed> for Error {
-    fn from(failed: Failed) -> Self {
-        match failed {
-            Failed::Unanswered(error) | Failed::Other(error) => error,
-            Failed::Stale(keeper) => Self::OtherBuild { keeper },
-        }
-    }
-}
-
-/// [`Failed::Stale`] is an explicit incompatibility acknowledgement, never a
-/// missing reply.
-fn classify_reply(response: Response) -> Result<Response, Failed> {
-    match response {
-        Response::Fault(Fault::Stale { keeper }) => Err(Failed::Stale(keeper)),
-        Response::Fault(fault) => Err(Failed::Other(fault.into())),
-        response => Ok(response),
-    }
-}
-
 /// A transport condition only; the store lock still decides writer ownership.
 fn socket_unavailable(err: &std::io::Error) -> bool {
     matches!(
@@ -498,58 +463,6 @@ fn encode_request(request: Request) -> Result<String, Error> {
     })?;
     line.push('\n');
     Ok(line)
-}
-
-/// The patience of an ordinary call: a reply within [`REPLY_TIMEOUT`].
-const fn prompt() -> Patience<'static> {
-    Patience {
-        reply: REPLY_TIMEOUT,
-        lifeline: None,
-    }
-}
-
-fn exchange(stream: &UnixStream, line: &str, patience: Patience<'_>) -> Result<Response, Failed> {
-    let broken = |err: std::io::Error| {
-        let closed = matches!(
-            err.kind(),
-            std::io::ErrorKind::ConnectionReset
-                | std::io::ErrorKind::BrokenPipe
-                | std::io::ErrorKind::NotConnected
-        );
-        let error = Error::Keeper(format!("exchange failed: {err}"));
-        if closed {
-            Failed::Unanswered(error)
-        } else {
-            Failed::Other(error)
-        }
-    };
-    // macOS refuses a timeout once the keeper has closed its end. Nothing blocks
-    // then either.
-    let or_closed = |set: std::io::Result<()>| match set {
-        Err(err) if err.raw_os_error() == Some(rustix::io::Errno::INVAL.raw_os_error()) => Ok(()),
-        set => set,
-    };
-    or_closed(stream.set_read_timeout(Some(patience.reply))).map_err(broken)?;
-    or_closed(stream.set_write_timeout(Some(REPLY_TIMEOUT))).map_err(broken)?;
-    let mut writer = stream;
-    // A leaving keeper may have answered before this was sent, and closed.
-    let unsent = match writer.write_all(line.as_bytes()).map_err(broken) {
-        Err(Failed::Unanswered(error)) => Some(error),
-        sent => sent.map(|()| None)?,
-    };
-    await_reply(stream, patience)?;
-    let mut reply = String::new();
-    let read = BufReader::new(stream.take(MAX_LINE)).read_line(&mut reply);
-    if let Some(error) = unsent.filter(|_| reply.is_empty()) {
-        return Err(Failed::Unanswered(error));
-    }
-    read.map_err(broken)?;
-    if reply.is_empty() {
-        let error = Error::Keeper("keeper closed the connection".to_owned());
-        return Err(Failed::Unanswered(error));
-    }
-    serde_json::from_str(&reply)
-        .map_err(|err| Error::Keeper(format!("unreadable reply: {err}")).into())
 }
 
 fn unexpected(response: &Response) -> Error {

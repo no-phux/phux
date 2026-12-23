@@ -1,6 +1,7 @@
 //! Upgrade handling against legacy keepers.
 
 use super::*;
+use std::io::{BufRead as _, BufReader, Write as _};
 
 #[test]
 fn a_versioned_error_never_triggers_a_probe() {
