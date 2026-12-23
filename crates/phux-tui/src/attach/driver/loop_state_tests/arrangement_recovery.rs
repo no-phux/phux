@@ -180,7 +180,8 @@ async fn an_empty_arrangement_keeps_the_bootstrap_pane_unarranged() {
 /// once that pane runs, as after `phux restore`: no arrangement changes then,
 /// and only a read has the new handle. Another session's pane asks nothing.
 #[tokio::test(flavor = "current_thread")]
-async fn an_ended_pane_that_runs_again_owes_an_arrangement_read() {
+async fn an_ended_pane_that_runs_again_owes_an_arrangement_read()
+-> Result<(), Box<dyn std::error::Error>> {
     use phux_client::testkit::{OrgFixture, ScriptSpec, serve_one};
     use phux_protocol::ids::{ActivationId, ResourceKey};
     use phux_protocol::wire::frame::{
@@ -202,19 +203,19 @@ async fn an_ended_pane_that_runs_again_owes_an_arrangement_read() {
             }],
         },
     );
-    let session_id = org.live_session(&session).unwrap();
-    let dir = tempfile::tempdir().unwrap();
+    let session_id = org.live_session(&session).ok_or("no session")?;
+    let dir = tempfile::tempdir()?;
     let (socket, _org_server) = serve_one(dir.path(), ScriptSpec::new().organization(org));
 
     let (mut state, mut client, _server, mut out) =
         bootstrapped_loop_with(ServerFeatureSet::new()).await;
     state.set_control_dial(crate::attach::Dial::uds(&socket));
     state.peers.focused_session = Some(session_id);
-    state.subscribe_bootstrap(&mut client, true).await.unwrap();
+    state.subscribe_bootstrap(&mut client, true).await?;
     settle_read(&mut state, &mut client, &mut out).await;
     assert!(!state.arrangement_unloaded(), "the first read worked");
 
-    let elsewhere = ResourceKey::new([9; 16]).unwrap();
+    let elsewhere = ResourceKey::new([9; 16]).ok_or("zero key")?;
     for (resource, exec, owed) in [
         (elsewhere, ExecState::Running, false),
         (ended, ExecState::Starting, false),
@@ -238,8 +239,8 @@ async fn an_ended_pane_that_runs_again_owes_an_arrangement_read() {
                 true,
                 &mut RepaintAccumulator::default(),
             )
-            .await
-            .unwrap();
+            .await?;
         assert_eq!(state.arrangement_read_owed, owed, "{resource} {exec:?}");
     }
+    Ok(())
 }
