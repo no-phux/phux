@@ -33,8 +33,10 @@ fn detach_reason(reason: u64) -> str {
     "detached: ${why}"
 }
 
-/// The server's own word that this attach is over, which is not a failure.
+/// The server's own word that this attach is over, which is not a failure. What came first stands: a
+/// program that ends its session is reported, then the end of the attach.
 fn Core.finish(mut c: Core, move why: str) {
+    if c.client.connection is .Ended { .. } { return }
     c.clean = true
     c.client.connection = .Ended { why }
 }

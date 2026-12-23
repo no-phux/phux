@@ -64,5 +64,8 @@ test "a session's last program is named although its pane left the layout first"
     bphux.put_field(mut body, 1, bphux.pane_bytes(at(1)))
     bphux.put_field(mut body, 2, b"\x00\x00\x00\x03")
     assert (try c.apply(bphux.RESOURCE_CLOSED, body)) is .Ok(_)
+    let over = std.bytes.Bytes.new()
+    bphux.put_field(mut over, 1, b"\x02")
+    assert (try c.apply(bphux.DETACHED, over)) is .Ok(_)
     assert c.client.connection == .Ended { why: "session ended: the last pane exited 3" }
 }
