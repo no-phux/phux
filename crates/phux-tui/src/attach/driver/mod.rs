@@ -10,6 +10,8 @@
     reason = "AttachError carries an io::Error which is naturally large; the variants are mutually exclusive and we never carry the result in a hot loop."
 )]
 
+#[cfg(feature = "line2")]
+pub mod blocks;
 mod chrome;
 mod config_ui;
 mod entry;

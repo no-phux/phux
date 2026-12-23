@@ -94,6 +94,29 @@ impl Scene {
         self.state.broadcast_layout().await;
     }
 
+    /// The size the server has for each of `panes`, in their order.
+    async fn server_sizes(
+        &self,
+        panes: &[(ResourceId, (u16, u16))],
+    ) -> Result<Vec<(ResourceId, (u16, u16))>, Box<dyn std::error::Error>> {
+        let mut control = Connection::connect(&self.socket).await?;
+        let scope = phux_protocol::wire::frame::StateScope::Server;
+        let (result, _) = control
+            .request(4100, Command::GetState { scope })
+            .await?
+            .into_parts();
+        let CommandResult::OkWith(phux_protocol::wire::frame::CommandValue::State(snapshot)) =
+            result
+        else {
+            return Err(format!("GET_STATE returned {result:?}").into());
+        };
+        let sizes = panes.iter().filter_map(|(pane, _)| {
+            let found = snapshot.resources.iter().find(|found| &found.id == pane)?;
+            Some((pane.clone(), (found.cols, found.rows)))
+        });
+        Ok(sizes.collect())
+    }
+
     async fn until(&mut self, ready: impl Fn(&SessionLoop) -> bool) {
         drive(&mut self.state, &mut self.client, &mut self.out, ready).await;
     }
@@ -397,6 +420,63 @@ fn closing_a_tab_closes_stacked_panes() {
         assert!(!live(&scene.a) && !live(&scene.b), "still running");
         assert!(live(&scene.extra), "another pane was closed");
         assert!(inventory.session_named("portable").is_some());
+        Ok(())
+    });
+}
+
+/// The panes of the tab on screen, each with the size it is drawn at.
+fn drawn(state: &SessionLoop) -> Vec<(ResourceId, (u16, u16))> {
+    let rects = state.view_key(state.sidebar()).rects;
+    let mut sizes: Vec<_> = rects
+        .into_iter()
+        .map(|(pane, rect)| (pane, (rect.w, rect.h)))
+        .collect();
+    sizes.sort_by_key(|(pane, _)| pane.local_id());
+    sizes
+}
+
+/// Moving a pane of a later tab beside one of an earlier tab also switches to
+/// that tab. A plain switch resizes nothing, but this one split a pane in two
+/// and gave the rest of the other tab more room: every program must learn the
+/// size it is drawn at.
+#[test]
+fn a_pane_moved_into_an_earlier_tab_resizes_its_neighbours() {
+    on_a_server("move-back.sock", async |scene| {
+        let (last, beside) = (scene.b.clone(), scene.extra.clone());
+        scene
+            .peer_edit(|doc| {
+                doc.remove_pane(&last);
+                doc.add_group("second".to_owned(), last.clone());
+                split_beside(doc, &last, &beside);
+            })
+            .await?;
+        scene.settle().await;
+        scene.state.mirror.workspace.active = 1;
+        scene.state.mirror.focused_resource = Some(scene.b.clone());
+        palette_find(
+            &mut scene.state,
+            &mut scene.client,
+            &mut scene.out,
+            "movepane",
+        )
+        .await;
+        key(&mut scene.state, &mut scene.client, &mut scene.out, "Enter").await;
+        assert_eq!(scene.state.mirror.workspace.active, 0);
+        let mut want = drawn(&scene.state);
+        assert_eq!(want.len(), 2, "both panes share the tab: {want:?}");
+        scene.state.mirror.workspace.active = 1;
+        want.extend(drawn(&scene.state));
+        assert_eq!(want.len(), 3, "one pane is left behind: {want:?}");
+
+        let mut told = Vec::new();
+        for _ in 0..200 {
+            told = scene.server_sizes(&want).await?;
+            if told == want {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(told, want, "the server's sizes, and the drawn ones");
         Ok(())
     });
 }

@@ -19,14 +19,33 @@ path = "src/main.rs"
 # Integration tests still build it and receive `CARGO_BIN_EXE_phux`.
 test = false
 
+[[bin]]
+# The unfinished 2.0 server (`phux_server::server2`). No release builds it.
+name = "phux2-server"
+path = "src/bin/phux2-server.rs"
+required-features = ["line2"]
+test = false
+
+# A 2.0 session in this terminal, just as unfinished.
+[[bin]]
+name = "phux2-attach"
+path = "src/bin/phux2-attach.rs"
+required-features = ["line2"]
+test = false
+
+[[test]]
+name = "server2"
+path = "tests/server2/main.rs"
+required-features = ["line2"]
+
 [features]
 # Lets `PHUX_BLOOD_TUI` name the Blood terminal client to attach with. No
 # release turns it on.
 blood-tui = []
 decision-inbox = ["phux-work/decision-inbox", "phux-lua/decision-inbox", "phux-tui/decision-inbox"]
-
-# The unfinished 2.0: `phux preview-upgrade`. No release turns it on yet.
-line2 = ["phux-server/line2"]
+# The unfinished 2.0: `phux preview-upgrade`, `phux2-server` and
+# `phux2-attach`. No release turns it on yet.
+line2 = ["phux-server/line2", "phux-protocol/line2", "phux-client/line2", "phux-tui/line2"]
 
 [dependencies]
 # Offline fleet attestations use dedicated keys, never terminal credentials.

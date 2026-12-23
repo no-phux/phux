@@ -194,6 +194,11 @@ impl super::SessionLoop {
             self.focus_pending_resource(&id);
             return;
         }
+        // Indices count the session's own windows, which the first layout read
+        // names. Until then this shows the one-pane fallback of `ATTACHED`.
+        if !self.layout_read_complete {
+            return;
+        }
         let Some(idx) = self.pick.window.take() else {
             return;
         };

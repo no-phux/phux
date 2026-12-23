@@ -88,7 +88,7 @@ use lease_table::LeaseTable;
 use lifecycle_state::Lifecycle;
 pub(crate) use metadata::{KeepEmptyOutcome, ServerInterceptedKey};
 pub use metadata::{MetadataSetOutcome, MetadataStore, RenameOutcome};
-#[cfg(test)]
+#[cfg(any(test, feature = "line2"))]
 pub(crate) use org::OsKeys;
 pub(crate) use org::ensure_arrangements;
 pub use org::{ActivationToken, OrgCommit, Reconciled, TerminalTarget, fresh_org, now_stamp};

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use phux_core::block::{BlockKey, CreatorName, Op, RunId, RunState};
+use phux_core::block::{BlockKey, CreatorName, OnEnd, Op, RunId, RunState};
 use phux_creator_kit::toy::{Board, Echo};
 use phux_creator_kit::{Core, Restart, Use, owner};
 use phux_resource::creator::{
@@ -299,5 +299,43 @@ fn what_needs_no_storing_goes_on_while_the_store_fails() {
         let verdict = Core::input(&server, goes_on, text("y")).await;
         assert_eq!(verdict, Some(InputVerdict::Taken));
         drop(linked);
+    });
+}
+
+/// An ended run stays reachable, for its last picture, as long as its block.
+#[test]
+fn an_ended_run_is_let_go_with_its_block() {
+    run(async {
+        let server = Server::new();
+        let echo = Arc::new(Echo::default());
+        let name: CreatorName = echo.declare().name;
+        let linked = hold(&server, echo, BTreeMap::new());
+        settle().await;
+        let options = Echo::options("hi ");
+        let mut new = new_block(&name, &Echo::flavor(), &options);
+        new.on_end = OnEnd::Keep;
+        let op = Op::Open {
+            block: Box::new(new),
+            at: nowhere(),
+            on: None,
+        };
+        let opened = server.ask_with(op, vec![options], None).unwrap();
+        let block = opened.reply.blocks[0].block;
+        settle().await;
+        Core::stop(&server, block, Stop::Now);
+        settle().await;
+        let state = |server: &Server| {
+            let model = Core::model(server);
+            model
+                .block(block)
+                .map(|block| block.run.clone().unwrap().state)
+        };
+        assert_eq!(state(&server), Some(RunState::Ended));
+        let held = || format!("{linked:?}").contains(&block.to_string());
+        assert!(held());
+        Core::close(&server, block).unwrap();
+        settle().await;
+        assert_eq!(state(&server), None);
+        assert!(!held());
     });
 }

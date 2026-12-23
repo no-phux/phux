@@ -30,6 +30,7 @@ pub(super) struct CtxFixture {
     pub(super) next_request_id: u32,
     /// A layout edit asked the driver to write the arrangement record.
     pub(super) arrangement_write_owed: bool,
+    pub(super) sizing_owed: Vec<[u8; 16]>,
     pub(super) slot_tabs: bool,
     pub(super) pending_splits: HashMap<u32, PendingSplit>,
     pub(super) pending_windows: HashMap<u32, PendingWindow>,
@@ -111,6 +112,7 @@ impl Default for CtxFixture {
             cell_px: (1, 1),
             next_request_id: 1,
             arrangement_write_owed: false,
+            sizing_owed: Vec::new(),
             slot_tabs: false,
             pending_splits: HashMap::new(),
             pending_windows: HashMap::new(),
@@ -190,6 +192,7 @@ impl CtxFixture {
             unloaded_arrangement_read: self.unloaded_arrangement_read.as_mut(),
             deferred_arrangement_edits: Some(&mut self.deferred_arrangement_edits),
             arrangement_write_owed: &mut self.arrangement_write_owed,
+            sizing_owed: &mut self.sizing_owed,
             viewport: self.viewport,
             cell_px: self.cell_px,
             next_request_id: &mut self.next_request_id,
