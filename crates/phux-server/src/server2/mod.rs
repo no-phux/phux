@@ -131,7 +131,7 @@ const LAST_WORDS: Duration = Duration::from_millis(1_500);
 ///
 /// # Errors
 ///
-/// [`Error`].
+/// [`enum@Error`].
 pub async fn serve(config: Config) -> Result<(), Error> {
     let path = place::prepare(&config.dir)?;
     let now = now_stamp();
@@ -197,7 +197,7 @@ fn open(path: &std::path::Path, now: Stamp) -> Result<v2::Opened, v2::Error> {
 ///
 /// # Errors
 ///
-/// [`Error`].
+/// [`enum@Error`].
 pub fn run(
     dir: PathBuf,
     name: String,
