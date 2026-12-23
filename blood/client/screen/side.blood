@@ -24,8 +24,6 @@ enum SideRow {
     NewTab,
 }
 
-struct Agent { pane: bphux.state.PaneId, tab: str, name: str, state: State, unseen: Option<bphux.state.UnseenMark> = .None }
-
 struct SideData {
     /// Those the filter lets through.
     agents: Vec<Agent>,
@@ -46,24 +44,7 @@ struct SideData {
 
 fn side_data(c: bphux.state.Client) -> SideData {
     let d = SideData { agents: [], scope: c.agents_shown, tabs: tab_infos(c), active_tab: c.active, sessions: [], current: 0 }
-    for i in 0..c.tabs.len() {
-        for s in c.tabs[i].root.slots() {
-            for e in s.entries {
-                let .Some(p) = c.pane(e.pane) else { continue }
-                // A script that asks waits for a person too, and is listed by what runs there.
-                let asks = p.ask is .Some(_)
-                if p.agent.is_empty() && !asks { continue }
-                let state: State = if asks && p.ended is .None { .NeedsYou } else { pane_state(p) ?? .Unknown }
-                let name = if p.agent.is_empty() { work_name(p, "") } else { p.agent.clone() }
-                d.any = true
-                if state == .NeedsYou { d.waiting += 1 }
-                if state == .Done { d.done += 1 }
-                if c.agents_shown == .NeedsYou && state != .NeedsYou && state != .Done { continue }
-                let place = whereabouts(c.tabs[i], p, c.home)
-                d.agents.push(Agent { pane: p.id.clone(), tab: if place.is_empty() { "${i}" } else { place }, name, state, unseen: unseen_of(c, p) })
-            }
-        }
-    }
+    d.gather(c)
     for s in c.sessions {
         if s.id == c.session.id && s.name == c.session.name { d.current = d.sessions.len() }
         d.sessions.push(s.clone())
@@ -314,21 +295,6 @@ fn light_row(mut f: Frame, look: Look, r: bphux.state.Rect, row: u64) {
         let at = (r.y + row) * f.cols + x
         f.cells[at].style.attrs = f.cells[at].style.attrs | vt.ATTR_REVERSE
     }
-}
-
-fn draw_agent(mut f: Frame, t: Theme, a: Agent, x: u64, y: u64, w: u64, under: vt.Style) {
-    let mark = unseen_piece(t, a.unseen, .Some(a.state))
-    let room = w - std.num.min(w, if mark is .Some(_) { 4 } else { 2 })
-    let name_w = width(a.name) + 1
-    let budget = std.num.max(room - std.num.min(room, name_w), room / 2)
-    let place = clip(a.tab, budget)
-    let rest = room - std.num.min(room, width(place) + 1)
-    let left: Vec<Piece> = [inked("${t.mark(a.state)} ", t.state_style(a.state)), inked(place, t.fg(TEXT))]
-    if mark is .Some(m) { left.push(inked(" ${m.text}", m.style)) }
-    let right: Vec<Piece> = []
-    let name = clip(a.name, rest)
-    if !name.is_empty() { right.push(inked(name, t.fg(DIM))) }
-    write_justified(mut f, x, y, w, left, right, under)
 }
 
 /// The mark and color of a session's dot. It lights only for what needs the person.

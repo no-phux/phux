@@ -159,12 +159,19 @@ pub fn pane_state(p: bphux.state.Pane) -> Option<State> {
         return .Some(if !agent { .Ended } else if p.seen { .Idle } else { .Done })
     }
     if !agent { return .None }
-    if p.agent_state == "blocked" { return .Some(.NeedsYou) }
-    if p.agent_state == "working" { return .Some(.Working) }
-    // Read already, a finished one is as quiet as an idle one.
-    if p.agent_state == "done" { return .Some(if p.seen { .Idle } else { .Done }) }
-    if p.agent_state == "idle" { return .Some(.Idle) }
-    .Some(.Unknown)
+    .Some(agent_state(p.agent_state, p.seen))
+}
+
+/// The place on the ladder of an agent that says it is `word`.
+fn agent_state(word: str, seen: bool) -> State {
+    match word {
+        "blocked" => .NeedsYou,
+        "working" => .Working,
+        // Read already, a finished one is as quiet as an idle one.
+        "done" => if seen { .Idle } else { .Done },
+        "idle" => .Idle,
+        _ => .Unknown,
+    }
 }
 
 /// The mark in a pane's own title: how it ended, else its question. What its agent is doing is for

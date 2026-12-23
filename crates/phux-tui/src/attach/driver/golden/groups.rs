@@ -1,5 +1,5 @@
 //! The sidebar's sessions by project: one open, one folded, and the rest under
-//! the server's name.
+//! the server's name. The agents of other sessions stand under this one's.
 
 use super::*;
 use crate::render::chrome::sidebar::RosterGroup;
@@ -20,6 +20,30 @@ pub(super) fn scenes() -> Vec<Scene> {
             ..groups
         },
         groups,
+    ]
+}
+
+/// The agents `sidebar_zones::needs_you_queue` adds to this session's own two.
+pub(super) fn agents() -> Vec<AgentEntry> {
+    let far = |session: &str, host: Option<&str>, entry| AgentEntry {
+        session: Some(session.to_owned()),
+        host: host.map(str::to_owned),
+        ..entry
+    };
+    let read = AgentEntry {
+        seen: true,
+        ..agent(0, "scout", AgentMetaState::Done)
+    };
+    let asks = AgentEntry {
+        attention: true,
+        ..agent(0, "which one?", AgentMetaState::Working)
+    };
+    vec![
+        agent(0, "codex", AgentMetaState::Blocked),
+        agent(1, "claude", AgentMetaState::Working),
+        far("home", None, read),
+        far("site-b", Some("edge"), asks),
+        far("notes", None, agent(0, "druid", AgentMetaState::Done)),
     ]
 }
 

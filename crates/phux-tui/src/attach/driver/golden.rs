@@ -381,6 +381,7 @@ fn painters(scene: &Scene, theme: &Theme) -> Outcome<(StatusBarPainter, SidebarP
         badges::peers(&mut strip);
     } else if scene.over == Over::Groups {
         groups::roster(&mut strip);
+        strip.set_agents(groups::agents());
     }
     Ok((bar, strip))
 }

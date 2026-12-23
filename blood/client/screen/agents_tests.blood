@@ -1,0 +1,24 @@
+namespace bphux.screen
+
+fn listed(scope: bphux.state.AgentScope) -> str {
+    let c = bphux.state.Client.new(80, 24)
+    c.session = bphux.state.SessionRow { id: 2, name: "here" }
+    c.sessions = [bphux.state.SessionRow { id: 1, name: "before" }, c.session.clone(), bphux.state.SessionRow { id: 3, name: "after" }]
+    let p = pane_with(1, 40, 10, "")
+    p.agent = "own"
+    p.agent_state = "working"
+    c.panes.push(p)
+    c.tabs = [tab_of("edit", leaf_of(1), 1)]
+    c.far_agents = [far_agent(1, "before", "", "early", "blocked"), far_agent(3, "after", "", "late", "done")]
+    c.agents_shown = scope
+    let said: Vec<str> = []
+    let d = side_data(c)
+    for a in d.agents { said.push("${a.name}:${a.session}") }
+    "${std.text.join(said, " ")} ${d.waiting}"
+}
+
+test "agents of other sessions stand where their session does, and count for theirs" {
+    assert listed(.All) == "early:before own: late:after 0"
+    assert listed(.Session) == "own: 0"
+    assert listed(.NeedsYou) == "early:before 0"
+}
