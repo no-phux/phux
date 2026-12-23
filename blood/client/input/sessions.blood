@@ -57,6 +57,15 @@ fn session_actions_of(c: bphux.state.Client, name: str) -> bphux.state.Action {
 
 fn restore_sessions() -> bphux.state.Action { .RunPhux { args: ["restore"], starting: "", failed: "", then: .SayLast } }
 
+/// The conversation of the pane's agent, copied into a new pane. phux knows whether it can be.
+fn fork_agent(focus: Option<bphux.state.PaneId>, tab: bool) -> bphux.state.Action {
+    let .Some(p) = focus else { return .Say { text: "no pane is focused" } }
+    if !p.host.is_empty() { return .Say { text: "this pane is on another machine; run `phux agent fork` there" } }
+    let args: Vec<str> = ["agent", "fork", "@${p.id}"]
+    if tab { args.push("--tab") }
+    .RunPhux { args, starting: "", failed: "", then: .SayAfter { before: "forked @${p.id} into " } }
+}
+
 fn organize(c: bphux.state.Client, name: str) -> bphux.state.Action {
     let args: Vec<str> = match name {
         "organize-undo" => ["organize", "--undo"],

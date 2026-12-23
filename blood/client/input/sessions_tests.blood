@@ -159,3 +159,18 @@ test "split-pane with a pane that is on screen goes to it" {
     }
     std.test.assert_eq("${bad}", bad.len(), 0)
 }
+
+test "fork-agent is phux's to do, on this machine" {
+    let bad: Vec<str> = []
+    for t in [
+        ("", "", "phux agent|fork|@1; ; ; Then.SayAfter { before: forked @1 into  }"),
+        (", place = \"tab\"", "", "phux agent|fork|@1|--tab; ; ; Then.SayAfter { before: forked @1 into  }"),
+        ("", "box", "says: this pane is on another machine; run `phux agent fork` there"),
+    ] {
+        let r = Rig.new("[keybindings.global]\n\"F1\" = { action = \"fork-agent\"${t.0} }")
+        r.core.client.tabs[0].focus.host = t.1.clone()
+        r.send("\x1bOP")
+        if r.outcome() != t.2 { bad.push("${t.0} ${t.1}: ${r.outcome()}") }
+    }
+    std.test.assert_eq("${bad}", bad.len(), 0)
+}

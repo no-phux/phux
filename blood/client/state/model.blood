@@ -221,9 +221,10 @@ pub struct PathsFound {
 @derive(Copy, Eq, Show)
 pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession, FindInPanes, NewWorktree, Popup }
 
-/// What becomes of what phux printed: a card of it all, or the session its JSON names is gone to.
-@derive(Copy, Eq, Show)
-pub enum Then { SayLast, ShowAll, GoToSession }
+/// What becomes of what phux printed: its last line is said, alone or after `before`, or a card of it
+/// all, or the session its JSON names is gone to.
+@derive(Eq, Show)
+pub enum Then { SayLast, SayAfter { before: str }, ShowAll, GoToSession }
 
 /// Which agents the sidebar lists.
 @derive(Copy, Eq, Show)
