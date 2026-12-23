@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
 import { compare } from "./compare.ts";
 import { liveCheck } from "./live.ts";
+import { pointerCheck } from "./live-pointer.ts";
 import { PROBES, runProbes } from "./run.ts";
 
 export const commands: Record<string, Command> = {
@@ -13,9 +14,11 @@ export const commands: Record<string, Command> = {
     async run(args) {
       const [client, phux, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      await liveCheck(required(client, "CLIENT"), required(phux, "PHUX"), (line) => {
-        console.log(line);
-      });
+      for (const check of [pointerCheck, liveCheck]) {
+        await check(required(client, "CLIENT"), required(phux, "PHUX"), (line) => {
+          console.log(line);
+        });
+      }
       return 0;
     },
   },
