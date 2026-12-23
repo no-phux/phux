@@ -228,12 +228,18 @@ rows! {
 }
 
 impl Model {
-    /// Write what a creator's own id names. It is never taken out: the id
-    /// means that block for good.
+    /// Write what a creator's own id names.
     pub(super) fn put_external(&mut self, row: &Arc<External>) {
         let key = (row.creator.clone(), row.id.clone());
         let old = self.externals.insert(key, Arc::clone(row));
         self.index.external(old.as_deref(), Some(row));
+    }
+
+    /// Forget an id. Its key is never given out again, but nothing knows any
+    /// more what it was.
+    pub(super) fn drop_external(&mut self, key: &(CreatorName, ExternalId)) {
+        let old = self.externals.remove(key);
+        self.index.external(old.as_deref(), None);
     }
 }
 

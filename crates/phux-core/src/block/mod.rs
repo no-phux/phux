@@ -62,7 +62,7 @@ pub use layout::{
     Axis, LayoutError, LayoutNode, MAX_LAYOUT_DEPTH, Share, ShareError, Side, Split, Stack,
     StackError,
 };
-pub use model::{External, Model, NoPosition, Rows};
+pub use model::{External, FORGET_IDS_AFTER_MS, Model, NoPosition, Rows};
 pub use names::{CreatorName, ExternalId, FlavorName, FlavorRef, NameError, PluginId};
 pub use open::{Extra, Kept, Opaque, Open};
 pub use ops::{
@@ -78,7 +78,7 @@ pub use request::{
     ArrangedTab, Filled, NewBlock, NewStack, NewTab, Op, PlaceAt, RemoteEntry, StartNow, Withdrawn,
 };
 pub use rule::{Broken, Record, Rule};
-pub use run::{CloseTarget, Outcome, Owed, PendingClose, PendingStop, Run, RunState};
+pub use run::{CloseTarget, Outcome, Owed, PendingClose, PendingStop, Run, RunState, StopBy};
 pub use session::{Session, Tab};
 pub use stored::{MAX_ROW_NESTING, read_row, write_row};
 

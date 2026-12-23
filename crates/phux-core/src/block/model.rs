@@ -14,6 +14,7 @@ use super::names::{CreatorName, ExternalId};
 use super::neighbors;
 use super::open::{Extra, Open};
 use super::ops::Receipt;
+use super::party::Reach;
 use super::record::{Block, Home, Place, Why};
 use super::rule::{Broken, Record, Rule};
 use super::run::{Owed, PendingClose, PendingStop};
@@ -50,7 +51,10 @@ pub struct Rows {
     pub receipts: Vec<Receipt>,
 }
 
-/// The block a creator's own id names, forever. It outlives the block, so
+/// How long after its block left a creator's id may be forgotten: 90 days.
+pub const FORGET_IDS_AFTER_MS: u64 = 90 * 24 * 60 * 60 * 1000;
+
+/// The block a creator's own id names. It outlives the block, so
 /// announcing the same thing again always means the same key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct External {
@@ -73,6 +77,17 @@ pub struct External {
     /// on from it, so an old expected revision never fits by accident.
     #[serde(default)]
     pub last_revision: Option<Revision>,
+    /// When its block left. Absent while it is here, and in older rows.
+    #[serde(default)]
+    pub left: Option<Stamp>,
+    /// Its creator took it back as no longer shared. It must go on meaning the
+    /// same thing: forgotten, it would look like something new.
+    #[serde(default)]
+    pub unshared: bool,
+    /// The reach a person chose for it, which outlives the block: closing it
+    /// and opening it again must not let its creator show it to more.
+    #[serde(default)]
+    pub reach: Option<Reach>,
     /// Fields this build does not know.
     #[serde(flatten)]
     pub extra: Extra,

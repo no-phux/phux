@@ -271,19 +271,22 @@ impl Work<'_> {
                 }
             }
         }
-        for (_, is) in changes(&touched.externals, &before.externals, &after.externals) {
-            if let Some(row) = is {
-                let record = Record::External {
-                    creator: row.creator.clone(),
-                    id: row.id.clone(),
-                };
-                writable(&record, &**row)?;
-                puts.push(Delta::PutExternal(Arc::clone(row)));
+        for (was, is) in changes(&touched.externals, &before.externals, &after.externals) {
+            match (was, is) {
+                (_, Some(row)) => {
+                    let (creator, id) = (row.creator.clone(), row.id.clone());
+                    writable(&Record::External { creator, id }, &**row)?;
+                    puts.push(Delta::PutExternal(Arc::clone(row)));
+                }
+                (was, None) => drops.extend(was.map(|row| {
+                    let (creator, id) = (row.creator.clone(), row.id.clone());
+                    Delta::DropExternal(creator, id)
+                })),
             }
         }
         puts.extend(self.beside.iter().cloned());
         let past = self.past.iter().cloned();
-        puts.extend(past.map(|(block, run)| Delta::PastRun(block, run)));
+        puts.extend(past.map(|(block, run)| Delta::PastRun(block, Arc::new(run))));
         if before.next_alias != after.next_alias {
             puts.push(Delta::NextAlias(after.next_alias));
         }
@@ -442,6 +445,9 @@ impl Model {
             }
             Delta::PutExternal(row) => {
                 self.put_external(row);
+            }
+            Delta::DropExternal(creator, id) => {
+                self.drop_external(&(creator.clone(), id.clone()));
             }
             Delta::PutStop(row) => {
                 self.put_stop(Arc::clone(row));

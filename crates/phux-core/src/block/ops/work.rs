@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use super::answer::{Delta, Effect, Refusal, Reply};
+use super::answer::{Delta, Effect, Event, Refusal, Reply};
 use super::rows::{Left, Touched};
 use super::{Caller, Command, Given};
 use crate::activation::Stamp;
@@ -40,6 +40,8 @@ pub(super) struct Work<'a> {
     pub(super) gone: Left,
     /// Every row written or removed.
     pub(super) touched: Touched,
+    /// Runs that ended and whose block is gone.
+    pub(super) ended: Vec<Event>,
     /// Runs another run replaced.
     pub(super) past: Vec<(BlockKey, Kept<Run>)>,
     /// Writes to what a store keeps beside a block.
@@ -70,6 +72,7 @@ impl<'a> Work<'a> {
             reply: Reply::default(),
             gone: Left::new(),
             touched: Touched::default(),
+            ended: Vec::new(),
             past: Vec::new(),
             beside: Vec::new(),
             landed: Vec::new(),
@@ -108,6 +111,7 @@ impl<'a> Work<'a> {
             | Op::RunAgain { .. }
             | Op::StartAgain { .. }
             | Op::HandOver { .. }
+            | Op::ForgetIds { .. }
             | Op::RunStarted { .. }
             | Op::RunResumed { .. }
             | Op::RunEnded { .. }

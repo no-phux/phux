@@ -169,6 +169,7 @@ impl World {
         judge::accepted(&case, &mut self.faults);
         judge::heirs::check(&case, &machine.model, &model, &mut self.faults);
         judge::history::receipts(&case, &machine.model, &model, &mut self.faults);
+        judge::ids::forgotten(&case, &machine.model, &mut self.faults);
         judge::history::remember(machine, &before, &after, &mut self.faults);
         let machine = &mut self.machines[at];
         machine.model = model;
@@ -208,6 +209,9 @@ impl World {
             if entry && was.is_none() {
                 happened.push("an old entry came in");
             }
+        }
+        if after.externals.len() < before.externals.len() {
+            happened.push("an id was forgotten");
         }
         for what in happened {
             self.count.entry(what.to_owned()).or_default().0 += 1;

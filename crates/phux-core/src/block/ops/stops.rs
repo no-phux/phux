@@ -44,6 +44,18 @@ impl Work<'_> {
         })
     }
 
+    /// Whoever has a run now is asked to stop it, if someone wanted that: the
+    /// one before may never have heard.
+    pub(super) fn ask_again_to_stop(&mut self, key: BlockKey) -> Result<(), Refusal> {
+        let block = self.block(key)?;
+        let run = block.run.as_ref();
+        if run.is_some_and(|run| run.state == RunState::Stopping) {
+            let force = run.is_some_and(|run| run.killed_at_once());
+            self.effects.extend(self.stop(block, force));
+        }
+        Ok(())
+    }
+
     /// Stop the run of a block of this host whose record is about to go, and
     /// keep that as owed until someone says it ended: after a crash nothing
     /// else would know there is a program to look for.
@@ -57,6 +69,7 @@ impl Work<'_> {
         let Some(run) = block.run.clone().filter(|run| run.state.may_be_running()) else {
             return;
         };
+        let force = force || run.killed_at_once();
         let stop = PendingStop {
             block: block.key,
             creator: block.made_by.creator.clone(),
