@@ -148,7 +148,7 @@ fn every_other_row_comes_back_whole() {
     returns::<External>(&json!({
         "creator": "pi.roam", "id": "s-1", "block": block_key(1), "closed": 4,
         "last_run": 7, "last_revision": 4,
-            "left": 5, "unshared": true, "reach": "owner_only", "later": 1,
+            "left": 5, "unshared": true, "reach": "owner_only", "given": true, "later": 1,
     }));
     let old = json!({"creator": "pi.roam", "id": "s-1", "block": block_key(1), "closed": null});
     let old: External = serde_json::from_value(old).unwrap();

@@ -2,6 +2,7 @@
 
 mod announcing;
 mod closing;
+mod coming_back;
 mod edges;
 mod forgetting;
 mod host;

@@ -38,6 +38,7 @@ fn external(block: u8) -> External {
         last_revision: None,
         left: None,
         unshared: false,
+        given: false,
         reach: None,
         extra: Extra::new(),
     }
