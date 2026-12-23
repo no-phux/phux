@@ -1,0 +1,119 @@
+/// The framing of libghostty's `GHOSTSNP` version 1 snapshots: a ten-byte envelope, then records,
+/// each a tag, a length, a CRC-32C and a payload. All integers are little-endian.
+///
+/// The format is libghostty's (`src/terminal/snapshot/snapshot.ksy`), so either engine can read
+/// what the other wrote.
+namespace bphux.snap
+
+pub const REC_TERMINAL: u16 = 1
+pub const REC_SCREEN: u16 = 2
+pub const REC_PAGE: u16 = 3
+pub const REC_HISTORY: u16 = 4
+pub const REC_READY: u16 = 5
+pub const REC_FINISH: u16 = 6
+pub const REC_CONTINUATION: u16 = 7
+pub const REC_IMAGES: u16 = 8
+pub const REC_PIXELS: u16 = 9
+pub const REC_PLACEMENTS: u16 = 10
+
+priv const ENVELOPE: str = "GHOSTSNP\x01\x00"
+
+/// The bytes are not a valid snapshot, or they end early.
+@derive(Copy, Eq, Show)
+pub enum SnapError { Corrupt }
+
+/// A record's payload, and how far it has been read.
+pub struct SnapIn { pub b: std.bytes.Bytes, pub at: u64 }
+
+pub fn SnapIn.left(r: SnapIn) -> u64 { r.b.len() - r.at }
+
+/// Claims the next `n` bytes and returns where they start.
+pub fn SnapIn.skip(mut r: SnapIn, n: u64) -> u64 fails { SnapError } {
+    if n > r.b.len() - r.at { fail SnapError.Corrupt }
+    let at = r.at
+    r.at = at + n
+    at
+}
+
+pub fn SnapIn.r8(mut r: SnapIn) -> u8 fails { SnapError } {
+    let at = r.skip(1)?
+    r.b.view_of()[at]
+}
+pub fn SnapIn.r16(mut r: SnapIn) -> u16 fails { SnapError } { r.word(2)?.to_u16() }
+pub fn SnapIn.r32(mut r: SnapIn) -> u32 fails { SnapError } { r.word(4)?.to_u32() }
+pub fn SnapIn.r64(mut r: SnapIn) -> u64 fails { SnapError } { r.word(8)? }
+
+/// The little-endian integer in the next `n` bytes, at most eight.
+pub fn SnapIn.word(mut r: SnapIn, n: u64) -> u64 fails { SnapError } {
+    let at = r.skip(n)?
+    let b = r.b.view_of()
+    let v: u64 = 0
+    for i in 0..n { v |= b[at + i].to_u64() << (i * 8) }
+    v
+}
+
+pub fn SnapIn.text(mut r: SnapIn) -> str fails { SnapError } {
+    let len = r.r32()?.to_u64()
+    let at = r.skip(len)?
+    std.text.from_utf8_lossy(r.b.view_of()[at..at + len])
+}
+
+/// A known record must be exactly as long as its contents.
+pub fn SnapIn.done(r: SnapIn) fails { SnapError } { if r.at != r.b.len() { fail SnapError.Corrupt } }
+
+/// The bytes of a snapshot, and how many have been read.
+pub struct SnapSource { pub b: [u8], pub offset: u64 }
+
+/// Appends exactly `n` bytes to `out`.
+priv fn pull(mut s: SnapSource, mut out: std.bytes.Bytes, n: u64) fails { SnapError } {
+    if n > s.b.len() - s.offset { fail SnapError.Corrupt }
+    out.push_bytes(s.b[s.offset..s.offset + n])
+    s.offset += n
+}
+
+pub fn read_envelope(mut s: SnapSource) fails { SnapError } {
+    let b = std.bytes.Bytes.new()
+    pull(mut s, mut b, 10)?
+    if !std.bytes.eq(b.view_of(), std.bytes.of_str(ENVELOPE)) { fail SnapError.Corrupt }
+}
+
+/// A record's header: what follows it, and the checksum it must have.
+pub struct SnapHead { pub tag: u16, pub len: u64, expected: u32, running: u32 }
+
+/// The header of the next record this reader knows. Others are checked and passed over, which is
+/// how the format grows.
+pub fn next_head(mut s: SnapSource) -> SnapHead fails { SnapError } {
+    loop {
+        let r = SnapIn { b: std.bytes.Bytes.new(), at: 0 }
+        pull(mut s, mut r.b, 10)?
+        let running = std.hash.crc32c(r.b.view_of()[0..6])
+        let head = SnapHead { tag: r.r16()?, len: r.r32()?.to_u64(), expected: r.r32()?, running }
+        if head.tag >= REC_TERMINAL && head.tag <= REC_PLACEMENTS { return head }
+        let _ = read_body(mut s, head)?
+    }
+}
+
+/// The payload `head` announced, once its checksum is right.
+pub fn read_body(mut s: SnapSource, head: SnapHead) -> SnapIn fails { SnapError } {
+    let body = std.bytes.Bytes.new()
+    pull(mut s, mut body, head.len)?
+    if std.hash.crc32c_from(head.running, body.view_of()) != head.expected { fail SnapError.Corrupt }
+    SnapIn { b: move body, at: 0 }
+}
+
+/// The payload of the next record, which has to be a `tag`.
+pub fn expect_record(mut s: SnapSource, tag: u16) -> SnapIn fails { SnapError } {
+    let head = next_head(mut s)?
+    if head.tag != tag { fail SnapError.Corrupt }
+    read_body(mut s, head)?
+}
+
+/// Cell fields of the wire format.
+pub const WIRE_KIND_MASK: u64 = 3
+pub const WIRE_CONTENT_SHIFT: u64 = 2
+pub const WIRE_STYLE_SHIFT: u64 = 26
+pub const WIRE_WIDTH_SHIFT: u64 = 42
+pub const WIRE_PROTECTED: u64 = 1 << 44
+pub const WIRE_LINKED: u64 = 1 << 45
+pub const WIRE_SEMANTIC_SHIFT: u64 = 46
+pub const WIRE_LINK_SHIFT: u64 = 48

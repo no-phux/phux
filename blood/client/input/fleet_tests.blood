@@ -1,0 +1,34 @@
+namespace bphux.input
+
+fn fleet_rig() -> Rig {
+    let r = Rig.new("")
+    r.core.client.panes[0].agent = "wizard"
+    r.core.client.panes[0].agent_state = "working"
+    r.core.client.panes[0].cwd = "/src/castle"
+    r.core.client.panes[2].agent = "bard"
+    r.core.client.panes[2].urgent = true
+    r.core.client.sessions.push(bphux.state.SessionRow { id: 3, name: "three", tabs: 1 })
+    r.core.client.far_agents.push(bphux.state.FarAgent { pane: pid(20), session: "two", session_id: 2, name: "druid", state: "blocked" })
+    r
+}
+
+test "agent-fleet lists this session's panes, then the others' agents" {
+    let r = fleet_rig()
+    r.send("\x01A")
+    std.test.assert_eq(r.menu(), r.menu(), "Agents: ◔ 0.0 wizard, · 0.1 no agent, ● 1.0 bard, ● druid · two, Switch to three,")
+    let .Some(.Menu { rows, chosen, .. }) = r.core.client.overlay else { assert false; return }
+    std.test.assert_eq("detail", rows[0].detail, "working · castle")
+    // The one that waits is under the cursor, so Enter alone goes there.
+    assert chosen == 2
+    r.send("\r")
+    assert r.core.client.focus() == .Some(pid(3))
+}
+
+test "typing finds an agent of another session, and Enter goes to it" {
+    let r = fleet_rig()
+    r.send("\x01Adruid\r")
+    assert r.did.any({ a => if a is .SwitchSession { name } { name == "two" } else { false } }) && r.input.trip is .Some(_)
+    let r = fleet_rig()
+    r.send("\x01Athree\r")
+    assert r.did.any({ a => if a is .SwitchSession { name } { name == "three" } else { false } }) && r.input.trip is .None
+}

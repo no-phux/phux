@@ -70,17 +70,46 @@ test "only a agrees, and only once, and to what was read" {
     assert r.core.client.overlay is .None && r.core.errands.is_empty()
 }
 
-test "a credential request can be denied here and not approved" {
+test "a credential request is approved only by a, on the sheet that says what it gives away" {
     let r = Rig.new("")
     r.core.act(.Show { overlay: approvals_shown(listed(), .Some("bb")) })
     let .Some(.Sheet { lines, keys, foot, .. }) = r.core.client.overlay else { assert false; return }
-    assert lines[0].contains("`phux approve bb`") && !foot.contains("approve") && keys.len() == 1
+    assert lines[0].starts_with("a: approve once") && foot.contains("a approve") && keys.len() == 2
     let all = std.text.join(lines, "\n")
-    for part in ["  'op://vault/item/field'", "  'Run tests'", "Bound provider: client 2"] { std.test.assert_eq("${part} in ${all}", all.contains(part), true) }
-    r.send("a")
-    assert r.core.errands.is_empty() && r.core.client.overlay is .Some(.Sheet { .. })
+    for part in ["  'op://vault/item/field'", "  'Run tests'", "Bound provider: client 2", "Approving lets this requester receive these credential values once."] { std.test.assert_eq("${part} in ${all}", all.contains(part), true) }
+    for keys in ["\r", "y", " ", "A", "\x01"] {
+        r.send(keys)
+        assert r.core.releasing is .None && r.core.errands.is_empty() && r.core.client.overlay is .Some(.Sheet { .. })
+    }
     r.send("d")
     std.test.assert_eq("denies", r.errands(), "deny --json bb")
+    assert r.core.releasing is .None
+    r.core.act(.Show { overlay: approvals_shown(listed(), .Some("bb")) })
+    r.send("a")
+    // Never through phux, which refuses to approve one for a program.
+    assert r.core.releasing == .Some("bb") && r.core.errands.is_empty() && r.core.client.overlay is .Some(.Wait { .. })
+}
+
+test "a credential request that does not say all it asks for cannot be approved" {
+    let bare = "{\"id\":\"bb\",\"requester\":{\"client\":3},\"method\":\"CREDENTIAL_REQUEST\",\"subjects\":[]}"
+    let odd = [bare, SECRET.replace("op://vault/item/field", "op://vault/item/$$FIELD"), SECRET.replace("op://vault/item/field", "op://vault/field"), SECRET.replace("Run tests", ""), SECRET.replace("Run tests", "a\\u001b[2J"), SECRET.replace("desktop", "my desktop"), SECRET.replace("[\"op://vault/item/field\"]", "[]")]
+    for record in odd {
+        let r = Rig.new("")
+        r.core.act(.Show { overlay: approvals_shown("{\"approvals\":[${record}]}", .Some("bb")) })
+        r.send("a")
+        std.test.assert_eq("nothing for ${record}", r.core.releasing is .None && r.core.errands.is_empty() && !may_release(record, "bb"), true)
+        let .Some(.Sheet { lines, .. }) = r.core.client.overlay else { assert false; return }
+        assert lines[0].starts_with("Approval disabled")
+    }
+    assert may_release(SECRET, "bb") && !may_release(SECRET, "aa") && !may_release(PLAIN, "aa") && !may_release("${SECRET},${SECRET}", "bb") && !may_release("${SECRET},${PLAIN}", "bb") && !may_release("${PLAIN},${SECRET}", "bb") && !may_release("", "bb")
+}
+
+test "no key in a config approves a credential" {
+    for name in ["approval-decide", "approval-review", "release-credential"] {
+        let r = Rig.new("[keybindings.global]\n\"F1\" = { action = \"${name}\", id = \"bb\", decision = \"approve\" }\n")
+        r.send("\x1bOP")
+        assert r.core.releasing is .None && r.core.errands.is_empty()
+    }
 }
 
 test "what a requester says cannot steer the terminal" {

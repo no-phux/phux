@@ -66,8 +66,7 @@ pub(super) fn copy(
         .render_at_full(walk, &mut bytes, (rect.x, rect.y), (rect.w, rect.h))?;
     paint_copy_mode_status(&mut bytes, SELECTED, None, content, size, theme)?;
     let shown = replay(&bytes, size)?;
-    // The bytes carry a palette colour as the RGB it stands for, so only the
-    // attribute copy mode adds is taken.
+    // Only the attribute copy mode adds.
     for y in rect.y..rect.y + rect.h {
         for x in rect.x..rect.x + rect.w {
             if let (Some(to), Some(cell)) = (frame.cell_mut(y, x), shown.cell(y, x)) {
@@ -121,8 +120,16 @@ pub(super) fn popup(
     let title = format!("make test · {} · any key", mark.label());
     let mut bytes = Vec::new();
     crate::attach::floating::paint_floating_frame(&mut bytes, place, &title, theme)?;
-    crate::attach::render::write_cup(&mut bytes, place.inner.y, place.inner.x)?;
-    bytes.extend(b"\x1b[31mmake\x1b[0m: *** [all] Error 2");
+    let id = ResourceId::local(99);
+    let printed: &[u8] = b"\x1b[31mmake\x1b[0m: *** [all] Error 2";
+    let inner = place.inner;
+    let (kernel, _, mut panes) = published_test_state(&[(&id, inner.w, inner.h, printed)]);
+    let walk = published_replica(&kernel, &id).ok_or("no replica")?;
+    panes
+        .get_mut(&id)
+        .ok_or("no slot")?
+        .renderer
+        .render_at_full(walk, &mut bytes, (inner.x, inner.y), (inner.w, inner.h))?;
     let shown = replay(&bytes, (frame.cols, frame.rows))?;
     take(frame, &shown, place.outer);
     frame.cursor = None;

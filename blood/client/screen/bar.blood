@@ -13,10 +13,16 @@ pub enum Hit {
     Divider { path: Vec<bool>, upright: bool, area: bphux.state.Rect },
     Tab { index: u64 },
     Session { name: str },
+    /// The heading of a project's sessions.
+    Project { key: str },
+    /// An agent of another session.
+    Far { session: str, pane: bphux.state.PaneId },
     /// An action by its config name, such as `new-tab`.
     Button { action: str },
     /// Which agents the sidebar lists.
     Scope { scope: bphux.state.AgentScope },
+    /// The machine whose agents it is to list next, named as `ShowAgentsOn` has it.
+    Machine { host: str },
     /// A menu's row, counted as `chosen` is.
     Row { index: u64 },
     /// A question's button.

@@ -3,17 +3,16 @@ namespace bphux.screen
 
 pub const WELCOME: str = "Your session is live"
 
-fn draw_card(mut f: Frame, look: Look, area: bphux.state.Rect, title: str, lines: Vec<str>) {
+fn draw_card(mut f: Frame, look: Look, area: bphux.state.Rect, title: str, lines: Vec<str>, foot: str) {
     let r = centered_panel(area, look, 5, 32, 6)
     let room = r.w - std.num.min(r.w, 4)
     let body: Vec<str> = []
     for line in lines {
-        // Its leading spaces are its indent.
         if width(line) <= room { body.push(line.clone()) } else { for part in wrapped(line, room) { body.push(part.clone()) } }
     }
     r.h = std.num.min(body.len() + 2, r.h)
     r.y = area.y + (area.h - r.h) / 2
-    draw_box(mut f, look.theme, r, title, "", "")
+    draw_box(mut f, look.theme, r, title, "", foot)
     for i in 0..body.len() {
         if i + 2 < r.h && r.w > 4 { let _ = f.write(r.x + 2, r.y + 1 + i, r.x + r.w - 2, body[i], sheet(look.theme, TEXT)) }
     }

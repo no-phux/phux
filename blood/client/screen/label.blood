@@ -31,13 +31,14 @@ fn numbered(name: str) -> bool {
 }
 
 /// A tab's name. One named by a number only has its place in the strip, so it takes its focused
-/// pane's name.
+/// pane's name, or else its place counted from 1, as when nothing is known of a linked machine's pane.
 pub fn tab_name(c: bphux.state.Client, t: bphux.state.Tab) -> str {
     if !numbered(t.name) { return t.name.clone() }
-    let .Some(p) = c.pane(t.focus) else { return t.name.clone() }
+    let place = if !t.name.is_empty() { t.name.clone() } else { match c.tabs.find_index({ x => x.id == t.id }) { .Some(i) => "${i + 1}", .None => "" } }
+    let .Some(p) = c.pane(t.focus) else { return place }
     if p.title.trim().is_empty() && !p.agent.is_empty() { return p.agent.clone() }
     let name = pane_name(p)
-    if name.is_empty() { t.name.clone() } else { name }
+    if name.is_empty() { place } else { name }
 }
 
 /// The task in a terminal title, or "" when it names none: a shell's prompt, a path, `user@host:`,
@@ -159,12 +160,19 @@ pub fn pane_state(p: bphux.state.Pane) -> Option<State> {
         return .Some(if !agent { .Ended } else if p.seen { .Idle } else { .Done })
     }
     if !agent { return .None }
-    if p.agent_state == "blocked" { return .Some(.NeedsYou) }
-    if p.agent_state == "working" { return .Some(.Working) }
-    // Read already, a finished one is as quiet as an idle one.
-    if p.agent_state == "done" { return .Some(if p.seen { .Idle } else { .Done }) }
-    if p.agent_state == "idle" { return .Some(.Idle) }
-    .Some(.Unknown)
+    .Some(agent_state(p.agent_state, p.seen))
+}
+
+/// The place on the ladder of an agent that says it is `word`.
+fn agent_state(word: str, seen: bool) -> State {
+    match word {
+        "blocked" => .NeedsYou,
+        "working" => .Working,
+        // Read already, a finished one is as quiet as an idle one.
+        "done" => if seen { .Idle } else { .Done },
+        "idle" => .Idle,
+        _ => .Unknown,
+    }
 }
 
 /// The mark in a pane's own title: how it ended, else its question. What its agent is doing is for

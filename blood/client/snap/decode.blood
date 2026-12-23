@@ -1,0 +1,162 @@
+/// A terminal from the server's own state: libghostty's `GHOSTSNP` snapshot. Everything up to READY
+/// makes a terminal that can be shown and written to; older rows follow a page at a time.
+///
+/// The bytes may come from another machine. A record is read only when its checksum is right, no
+/// length is believed before the bytes are there, and the size has to be the one announced. A
+/// failure leaves nothing half done: the caller still has the terminal it had.
+namespace bphux.snap
+
+/// Restored screens start at high row numbers, so history can still be put in front of them.
+priv const FIRST_ROW: u64 = 0x100_0000_0000
+priv const FIRST_ROW_ID: u64 = 0x200_0000_0000
+
+/// A snapshot has the visible rows and a page or so above them. More than this is not one.
+priv const MOST_ROWS: u64 = 65_536
+
+/// A terminal to show, and what is needed to put older rows in front of it.
+pub struct Restored { pub term: vt.Terminal, pub past: Past }
+
+/// Where the history of a restored terminal goes on, and whether it still fits there.
+@derive(Copy)
+pub struct Past { oldest: u64, lowest_id: u64, cols: u64, cleared: bool = false, escape: u8 = 0 }
+
+priv struct Declared { cols: u64, rows: u64, active: u64, screens: u64, last_cp: u32 }
+
+/// Settings that belong to a screen in Blood and to the terminal in the format.
+priv struct Shared { top: u64, bottom: u64, left: u64, right: u64, tabs: Vec<u64> }
+
+/// Reads `bytes`, everything the server sent up to READY, into `term`: a blank terminal of the
+/// announced size, with the history the caller allows.
+pub fn decode(bytes: [u8], move term: vt.Terminal) -> Restored fails { SnapError } {
+    let src = SnapSource { b: bytes, offset: 0 }
+    read_envelope(mut src)?
+    let r = expect_record(mut src, REC_TERMINAL)?
+    let (d, shared) = read_terminal(mut r, mut term)?
+    let seen: Vec<bool> = [false, false]
+    let head = next_head(mut src)?
+    for _ in 0..d.screens {
+        if head.tag != REC_SCREEN { fail SnapError.Corrupt }
+        let r = read_body(mut src, head)?
+        let key = r.r16()?.to_u64()
+        if key > 1 || seen[key] { fail SnapError.Corrupt }
+        seen[key] = true
+        let s = if key == 1 { vt.Screen.new(d.rows, d.cols, 0, false, FIRST_ROW_ID) } else {
+            vt.Screen.new(d.rows, d.cols, term.primary.max_bytes, term.primary.has_scrollback, FIRST_ROW_ID + 1)
+        }
+        if key == 0 { s.evicted_rows = FIRST_ROW }
+        let pages = read_screen(mut r, mut s, d, shared)?
+        read_rows(mut src, mut s, pages)?
+        if key == 1 { term.alt = move s } else { term.primary = move s }
+        head = next_head(mut src)?
+        // No client of phux draws images yet.
+        if head.tag == REC_IMAGES { let _ = read_body(mut src, head)?; head = next_head(mut src)? }
+    }
+    if !seen[0] || !seen[d.active] { fail SnapError.Corrupt }
+    if d.active == 1 { term.modes.screen = .Alternate; term.alt.last_cp = d.last_cp } else { term.primary.last_cp = d.last_cp }
+    if head.tag != REC_CONTINUATION { fail SnapError.Corrupt }
+    let open = read_body(mut src, head)?
+    if !is_unfinished(open.b.view_of()) { fail SnapError.Corrupt }
+    expect_record(mut src, REC_READY)?.done()?
+    settle_cursor(term.modes, mut term.primary)
+    settle_cursor(term.modes, mut term.alt)
+    let past = Past { oldest: term.primary.evicted_rows, lowest_id: FIRST_ROW_ID + 1, cols: d.cols }
+    term.feed(open.b)
+    Restored { term: move term, past }
+}
+
+/// Puts the rows of a history page in front of the oldest ones and returns how many. None once
+/// something has cleared, cut or wrapped the rows they belong to: older ones do not fit either.
+pub fn Past.add(mut p: Past, mut term: vt.Terminal, bytes: [u8]) -> u64 fails { SnapError } {
+    let src = SnapSource { b: bytes, offset: 0 }
+    let rows: u64 = 0
+    let alternate = false
+    while src.offset < bytes.len() {
+        let head = next_head(mut src)?
+        let body = read_body(mut src, head)?
+        if head.tag == REC_HISTORY { alternate = body.r16()? != 0 }
+        if head.tag != REC_PAGE || alternate { continue }
+        let page = page_of(mut body, p.cols)?
+        if !p.fits(term) { return rows }
+        let added = prepend_page(mut term.primary, page, mut p.lowest_id)
+        p.oldest = term.primary.evicted_rows
+        rows += added
+        // The terminal keeps no more than this.
+        if added < page.rows { p.cleared = true }
+    }
+    rows
+}
+
+/// Whether older rows still belong in front of those `term` has.
+pub fn Past.fits(p: Past, term: vt.Terminal) -> bool {
+    let s = term.primary
+    !p.cleared && s.has_scrollback && s.cols == p.cols && s.evicted_rows == p.oldest
+}
+
+/// Watches the program's output for what clears history, `CSI 3 J` and `ESC c`: a terminal without
+/// history yet does not show that it was cleared.
+pub fn Past.hear(mut p: Past, output: [u8]) {
+    let want = b"\x1b[3J"
+    for b in output {
+        if p.escape == 1 && b == 'c' { p.cleared = true }
+        if b == want[p.escape.to_u64()] { p.escape += 1 } else { p.escape = if b == 27 { 1 } else { 0 } }
+        if p.escape == 4 { p.cleared = true; p.escape = 0 }
+    }
+}
+
+// ---- Rows ----
+
+/// A page as wide as the terminal. The width is checked first: it decides what a page takes.
+priv fn page_of(mut body: SnapIn, cols: u64) -> WirePage fails { SnapError } {
+    let b = body.b.view_of()
+    if b.len() < 2 || std.bytes.load_u16_le(b, 0).to_u64() != cols { fail SnapError.Corrupt }
+    read_page(mut body)?
+}
+
+/// Reads `count` PAGE records into a fresh screen, oldest first, one at a time. The rows above the
+/// visible ones become its history as far as its limits allow.
+priv fn read_rows(mut src: SnapSource, mut s: vt.Screen, count: u64) fails { SnapError } {
+    let bodies: Vec<SnapIn> = []
+    let total: u64 = 0
+    for _ in 0..count {
+        let body = expect_record(mut src, REC_PAGE)?
+        if body.b.len() < 4 { fail SnapError.Corrupt }
+        let rows = std.bytes.load_u16_le(body.b.view_of(), 2).to_u64()
+        // A row takes three bytes at least, so none is made before its bytes are here.
+        if rows * 3 > body.b.len() { fail SnapError.Corrupt }
+        total += rows
+        bodies.push(move body)
+    }
+    if total < s.rows || total > MOST_ROWS { fail SnapError.Corrupt }
+    let lost: u64 = 0
+    if s.has_scrollback { for _ in s.rows..total { lost += s.pages.append_blank_row(0) }; s.evicted_rows += lost } else { lost = total - s.rows }
+    let at: u64 = 0
+    let marks = vt.PromptMarks.new()
+    for body in move bodies {
+        let p = page_of(mut body, s.cols)?
+        let w = RowWriter.new()
+        let skip = std.num.min(p.rows, lost - std.num.min(at, lost))
+        for y in skip..p.rows {
+            let row = at + y - lost
+            let loc = s.pages.locate(row)
+            w.put(p, y, mut s.pages, loc.page_id, loc.row_in_page.to_u64(), loc.cell_off, s.row_meta(row).id)
+        }
+        if skip < p.rows { mark_prompts(mut marks, s, p, skip, at + skip - lost) }
+        at += p.rows
+    }
+    s.marks = move marks
+    s.invalidate_row_cache()
+}
+
+/// Whether a wide cell has its other half, and a spacer its reason to be there.
+priv fn fits_width(words: Vec<u64>, at: u64, c: u64, cols: u64, width: u64, flags: u64) -> bool {
+    match width {
+        1 => c + 1 < cols && ((words[at + c + 1] >> WIRE_WIDTH_SHIFT) & 3) == 2,
+        2 => c > 0 && ((words[at + c - 1] >> WIRE_WIDTH_SHIFT) & 3) == 1,
+        _ => c + 1 == cols && (flags & 1) != 0,
+    }
+}
+
+/// Output, input and prompt are 0, 1 and 2 on the wire; Blood counts none, prompt, input, output.
+priv fn wire_semantic(bits: u64) -> u64 { match bits { 1 => 2, 2 => 1, _ => 0 } }
+
+pub fn swap_ends(rgb: u64) -> u64 { (rgb >> 16) | (rgb & 0xFF00) | ((rgb & 0xFF) << 16) }

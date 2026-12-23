@@ -9,6 +9,8 @@ import { PROBES, runProbes, type Results } from "./run.ts";
 import { readSuites, runSuites } from "./suites.ts";
 
 const RECORD = "blood/parity/results.json";
+/** The same with a phux whose server runs on the Blood engine. */
+const RECORD_ENGINE = "blood/parity/results-blood-engine.json";
 const PAGE = "blood/parity/README.md";
 
 /** Whether each probe and each end-to-end test passed. */
@@ -25,6 +27,15 @@ export function parseRecorded(text: string): Recorded {
   return { probes: booleans(document["probes"]), suites: booleans(document["suites"]) };
 }
 
+export function readRecorded(engine: boolean): Recorded {
+  const path = repoPath(engine ? RECORD_ENGINE : RECORD);
+  if (!existsSync(path)) return { probes: {}, suites: {} };
+  return parseRecorded(readFileSync(path, "utf8"));
+}
+
+const counted = (of: Readonly<Record<string, boolean>>): string =>
+  `${Object.values(of).filter(Boolean).length} of ${Object.keys(of).length}`;
+
 /** What passed before and does not now, then what passes now and did not. */
 export function changes(before: Recorded, now: Recorded): { lost: string[]; gained: string[] } {
   const lost: string[] = [];
@@ -39,7 +50,7 @@ export function changes(before: Recorded, now: Recorded): { lost: string[]; gain
   return { lost, gained };
 }
 
-export function page(recorded: Recorded): string {
+export function page(recorded: Recorded, engine: Recorded): string {
   const { judges, notApplicable } = readSuites();
   const results: Results = {};
   for (const [name, passed] of Object.entries(recorded.probes)) results[name] = passed ? null : "";
@@ -66,6 +77,9 @@ ${probes.filter(Boolean).length} of ${probes.length} probes pass; the Rust UI pa
 [\`items.toml\`](./items.toml) ranks everything the Rust UI does. An item works when every
 probe for it passes, and counts as missing while it has none.
 
+Those are with libghostty in the server. With [the Blood engine](../ghostty) there,
+${counted(engine.probes)} probes and ${counted(engine.suites)} of the tests below pass.
+
 ${report(checkedItems(PROBES), PROBES, results)}
 
 ## phux's own end-to-end tests
@@ -88,15 +102,16 @@ export interface Comparison {
   readonly jobs: number;
   readonly suites: boolean;
   readonly record: boolean;
+  /** `phux` was built with the Blood engine, which has a record of its own. */
+  readonly engine: boolean;
 }
 
 export async function compare(options: Comparison): Promise<number> {
   const { phux, blood, jobs } = options;
   const names = Object.keys(PROBES);
   checkedItems(PROBES);
-  const before = existsSync(repoPath(RECORD))
-    ? parseRecorded(readFileSync(repoPath(RECORD), "utf8"))
-    : { probes: {}, suites: {} };
+  const record = options.engine ? RECORD_ENGINE : RECORD;
+  const before = readRecorded(options.engine);
 
   console.log("The Rust UI, which must pass every probe:");
   const control = await runProbes({ phux, blood: undefined }, names, jobs);
@@ -120,16 +135,14 @@ export async function compare(options: Comparison): Promise<number> {
 
   const now = { probes, suites };
   const { lost, gained } = changes(before, now);
-  const count = (of: Readonly<Record<string, boolean>>): string =>
-    `${Object.values(of).filter(Boolean).length} of ${Object.keys(of).length}`;
-  console.log(`\nBlood client: ${count(probes)} probes, ${count(suites)} end-to-end tests`);
+  console.log(`\nBlood client: ${counted(probes)} probes, ${counted(suites)} end-to-end tests`);
   if (gained.length > 0) console.log(`newly passing: ${gained.join(", ")}`);
   if (options.record) {
-    writeFileSync(repoPath(RECORD), `${JSON.stringify(now, null, 2)}\n`);
-    writeFileSync(repoPath(PAGE), page(now));
-    console.log(`wrote ${RECORD} and ${PAGE}`);
+    writeFileSync(repoPath(record), `${JSON.stringify(now, null, 2)}\n`);
+    writeFileSync(repoPath(PAGE), page(readRecorded(false), readRecorded(true)));
+    console.log(`wrote ${record} and ${PAGE}`);
     return 0;
   }
   if (lost.length === 0) return 0;
-  throw new Failure(`these passed when ${RECORD} was recorded: ${lost.join(", ")}`);
+  throw new Failure(`these passed when ${record} was recorded: ${lost.join(", ")}`);
 }

@@ -16,6 +16,8 @@ enum Why {
     Popup { title: str, hold: bool },
     /// Nothing is said however it ends.
     Gone,
+    /// Something a plugin's action asked for.
+    Talk,
     /// Which machine the server is on.
     Machine,
     /// The label stored for one session.
@@ -27,6 +29,11 @@ enum Why {
     /// The panes a search will read, and then one of them.
     FindPanes { run: u64 },
     FindText { run: u64 },
+    /// What the linked machines run.
+    Machines,
+    /// A shell on a linked machine, and then a pane that is to go into the layout.
+    Spawn { host: str, berth: Berth },
+    Open { pane: PaneId, berth: Berth },
 }
 
 /// One run of phux without a terminal: `RunPhux`.
@@ -59,14 +66,18 @@ pub struct Core {
     early: Vec<(PaneId, Option<i64>)> = [],
     /// When the panes of machines that are away are next asked for.
     ask_far_ns: u64 = 0,
+    ask_machines_ns: u64 = 0,
     looking: Option<Looking> = .None,
     /// A folder that was asked for, for the event loop to take.
     pub listed: Option<Folder> = .None,
     can: bphux.ServerCan,
+    colors: Vec<u8> = [],
     /// This view keeps its pane sizes, whoever else attaches.
     pub locked: bool = false,
     /// What phux itself is to be run for, for the event loop to take.
     pub errands: Vec<Errand> = [],
+    /// The credential request to approve over a connection of its own.
+    pub releasing: Option<str> = .None,
     /// How this client attaches: `bphux.VIEWER`, `bphux.TAKE` or 0.
     pub role: u8 = 0,
     finding: Option<Finding> = .None,
@@ -79,8 +90,16 @@ pub struct Core {
     pub reload: bool = false,
     /// `client.collapsed` changed, for the event loop to save.
     pub folded: bool = false,
+    /// The same for `client.agents_shown` and `client.agents_on`.
+    pub filtered: bool = false,
+    /// The server said something that can show, for the event loop to draw.
+    pub touched: bool = false,
+    /// Ask the server only for replays: it sent a state this client could not read.
+    pub plain: bool = false,
     /// Actions of plugins to run, for the event loop to take.
     pub running: Vec<PluginRun> = [],
+    pub talking: Talking = Talking {},
+    talks: u64 = 0,
     /// Where this machine keeps phux's state.
     pub state_dir: str = "",
     /// The cells panes share, for keys that move a divider. The event loop keeps it current.
@@ -91,6 +110,8 @@ pub struct Core {
     revision: u64 = 0,
     layout: Vec<u8> = [],
     session: Vec<u8> = [],
+    /// Who keeps the server's records.
+    authority: Vec<u8> = [],
     ephemeral: bool = false,
     members: Vec<Member> = [],
     /// Memory was freed and not yet given back.
@@ -142,6 +163,8 @@ const RELOAD_KEY: str = "phux.config.reload/v1"
 const PROJECT_KEY: str = "phux.session.project/v1"
 const AGENT_KEY: str = "phux.agent/v1"
 const OCCUPANT_KEY: str = "phux.pane-occupant/v1"
+/// That a program of a linked machine asks something. What it asks stays there.
+const ASKED_KEY: str = "phux.agent.asked/v1"
 
 /// `seed` is 12 random bytes.
 pub fn Core.new(cols: u64, rows: u64, move seed: Vec<u8>) -> Core {
@@ -156,6 +179,15 @@ pub fn Core.new(cols: u64, rows: u64, move seed: Vec<u8>) -> Core {
         seed,
     }
 }
+
+/// Takes the colours of the terminal this is in, empty while they are unknown.
+pub fn Core.host_colors(mut c: Core, colors: Vec<u8>) {
+    if colors == c.colors { return }
+    c.colors = colors.clone()
+    c.tell_colors()
+}
+
+fn Core.tell_colors(mut c: Core) { if c.can.colors && !c.colors.is_empty() { bphux.viewport_colors(mut c.out, c.colors) } }
 
 fn Core.ask(mut c: Core, move why: Why) -> u32 {
     c.request += 1
@@ -208,7 +240,8 @@ fn Core.follow(mut c: Core, id: PaneId) {
         // A note is news only as it comes, so an old one is not read.
         bphux.watch(mut c.out, id, NOTE_KEY)
     }
-    for key in [AGENT_KEY, OCCUPANT_KEY] {
+    // Nothing else is passed on from a linked machine.
+    for key in [AGENT_KEY, if id.host.is_empty() { OCCUPANT_KEY } else { ASKED_KEY }] {
         let n = c.ask(.Record { pane: id.clone(), key: key.clone() })
         bphux.follow(mut c.out, n, id, key)
     }
@@ -231,6 +264,7 @@ fn Core.place(mut c: Core) {
     c.client.last_tab = std.num.min(c.client.last_tab, last)
     let kept = ids.clone()
     if c.client.popup is .Some(p) { kept.push(p.pane.clone()) }
+    for w in c.waiting { if w.why is .Open { pane, .. } { kept.push(pane.clone()) } }
     c.client.panes.retain { p => kept.contains(p.id) }
     c.sized.retain { s => kept.contains(s.pane) }
     for id in ids { if c.pane_at(id) is .None { c.adopt(id) } }
@@ -329,8 +363,11 @@ pub fn Core.settle(mut c: Core) {
     c.settle_link()
     c.settle_looking()
     c.settle_far()
+    c.settle_machines()
+    c.settle_history()
     c.pack_history()
     c.fit_popup()
+    c.settle_talk()
     c.report_in_view()
     let focus: Option<PaneId> = if c.client.focused { match c.client.focus() { .Some(p) => .Some(p.to_owned()), .None => .None } } else { .None }
     if focus is .Some(p) { if c.pane_at(p) is .Some(i) { c.client.panes[i].seen = true } }
@@ -376,6 +413,7 @@ pub fn Core.wake(c: Core) -> Option<u64> {
     if c.looking is .Some(l) { at = .Some(std.num.min(at ?? l.until_ns, l.until_ns)) }
     if c.client.overlay is .Some(.Link { link }) { at = .Some(std.num.min(at ?? link.until_ns, link.until_ns)) }
     for p in c.client.panes {
+        if p.replica.older is .Some(o) { if !o.asked { at = .Some(std.num.min(at ?? o.due_ns, o.due_ns)) } }
         if p.typed_by.is_empty() { continue }
         let next = p.typed_ns + (if p.typed_faded { TYPED_NS } else { TYPED_NS / 2 })
         at = .Some(std.num.min(at ?? next, next))

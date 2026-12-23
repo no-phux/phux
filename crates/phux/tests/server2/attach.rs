@@ -227,6 +227,10 @@ fn it_draws_every_pane_and_types_into_one() {
     desk.types(b"\x01\x1b[D");
     desk.runs_left("clear; echo $((2+2))back", "4back");
     client.done(&Request::kill(phux_core::block::CloseTarget::Block(block)));
+    // Someone else closed it, so its shell has its room once this shows it.
+    desk.until("one pane", |screen| {
+        screen.iter().all(|line| !line.contains('│'))
+    });
     desk.runs("clear; stty size", "24 80");
     desk.detaches();
 }

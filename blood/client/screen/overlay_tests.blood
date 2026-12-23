@@ -62,6 +62,11 @@ test "overlays match the Rust client's" {
     bad.push(differences("long paths", covered(listing(40, 30), 60, 16), golden_paths_long()))
     bad.push(differences("wait", covered(.Wait { text: "Listing /srv/app…" }, 80, 12), golden_listing()))
     bad.push(differences("rename empty", covered(.Prompt { ask: .RenameTab, text: "", cursor: 0, note: "Enter a name." }, 80, 12), golden_rename_empty()))
+    let said: Vec<str> = ["The plugin's action ended with exit code 2, and said this about it before it went:", "", "  an indented line that is itself too long for the box it stands in, by a few words", "/a/path/without/any/spaces/that/is/longer/than/the/whole/box/is/wide/and/goes/on", "short"]
+    let toast = bphux.state.Overlay.Toast { title: "Plugin action failed", lines: said.clone() }
+    bad.push(differences("toast", covered(toast, 80, 24), golden_toast()))
+    bad.push(differences("toast cut", covered(toast, 60, 9), golden_toast_cut()))
+    bad.push(differences("toast short", covered(.Toast { title: "Plugin action failed", lines: said[0..1].to_vec() }, 30, 8), golden_toast_short()))
     let o = menu_of(6, "")
     if o is .Menu { title, filter, chosen, rows, .. } { o = .Menu { title: title.clone(), filter: filter.clone(), chosen, rows: rows.clone(), foot: "/srv/a/long/way/down/to/the/folder" } }
     bad.push(differences("folder", covered(o, 70, 20), golden_folder()))
@@ -70,7 +75,7 @@ test "overlays match the Rust client's" {
     card.clear(70, 16)
     let keys = Screen.new("", Outer {})
     keys.keys = key_rows()
-    draw_card(mut card, Look.read("", Outer {}), bphux.state.Rect { x: 0, y: 0, w: 70, h: 16 }, WELCOME, keys.welcome(true))
+    draw_card(mut card, Look.read("", Outer {}), bphux.state.Rect { x: 0, y: 0, w: 70, h: 16 }, WELCOME, keys.welcome(true), "")
     bad.push(differences("card", lines_of(card), golden_card()))
     provide { std.os.Libc } { let _: Option<()> = try std.os.eprint(bad) }
     assert bad == ""
@@ -89,6 +94,7 @@ test "a field keeps its cursor in view" {
 test "text wraps at spaces, and a long word anywhere" {
     assert wrapped("one two three", 7) == ["one two", "three"]
     assert wrapped("abcdef gh", 4) == ["abcd", "ef", "gh"]
+    assert wrapped("  one two", 5) == ["  one", "two"] && wrapped("  ", 5) == [""]
     assert wrapped("a\n\nb", 9) == ["a", "", "b"]
 }
 

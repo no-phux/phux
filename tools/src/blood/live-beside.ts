@@ -18,6 +18,8 @@ right = [{ kind = "exec", command = "echo ${bar}$((40+2))" }]
 "E" = { action = "popup", command = "echo failing; exit 7" }
 "U" = "next-unseen"
 "O" = { action = "plugin-pane", plugin = "live.beside", pane = "board" }
+"I" = { action = "plugin-pane", plugin = "live.beside", pane = "side" }
+"V" = { action = "plugin-pane", plugin = "live.beside", pane = "wide" }
 [[plugins]]
 manifest = "plugin/phux-plugin.toml"
 `;
@@ -40,6 +42,20 @@ id = "board"
 title = "Live Board"
 placement = "overlay"
 command = ["sh", "-c", "echo board$((30+3)); read x"]
+[[panes]]
+id = "side"
+title = "Live Side"
+placement = "split"
+command = ["sh", "-c", "echo side$PHUX_PLUGIN_PANE_ID$((30+4)); read x"]
+[[panes]]
+id = "wide"
+title = "Live Wide"
+placement = "zoomed"
+command = ["sh", "-c", "echo wide$((30+5)); read x"]
+[[widgets]]
+id = "badge"
+kind = "exec"
+command = ["sh", "-c", "echo badge$((50+1))"]
 [[sidebar]]
 id = "panes"
 title = "Live Panes"
@@ -92,6 +108,7 @@ export async function besideCheck(
     const work = server.panes(WORK)[0] ?? "none";
 
     await step("the bar shows what a command prints", () => text().includes("bar42"));
+    await step("and a plugin's beside it", () => text().includes("badge51"));
     await step("a plugin's section is in the sidebar", () => /Live Panes[^]*at 0/i.test(text()));
     keys("C-a", "Y");
     const note = join(home, "plugin/note.json");
@@ -102,9 +119,9 @@ export async function besideCheck(
     await step("the palette has the other one", () => text().includes("Live Beside: Break"));
     keys("Enter");
     await step("a failure says why", () => text().includes("nobody knows why"));
-    // It reads a file and dials no server, so phux refuses a socket here.
+    // A development build of phux has its own profile, which `phux attach` would pass on.
     const logged = (...args: string[]): string =>
-      capture([desk.phux, "plugin", "log", ...args], { env: desk.env });
+      capture([phux, "plugin", "log", ...args], { env: { ...desk.env, PHUX_PROFILE: "default" } });
     await step("`phux plugin log` has both runs", () => {
       const log = logged();
       return log.includes("live.beside/note") && log.includes("nobody knows why");
@@ -118,6 +135,15 @@ export async function besideCheck(
     await step("a plugin's pane opens over the rest", () => text().includes("board33"));
     keys("Enter");
     await step("and goes with its program", () => !text().includes("board33"));
+    for (const [key, id, shown] of [
+      ["I", "side", "sideside34"],
+      ["V", "wide", "wide35"],
+    ] as const) {
+      keys("C-a", key);
+      await step(`one opens in the layout: ${id}`, () => text().includes(shown));
+      keys("Enter");
+      await step("and leaves it", () => server.panes(WORK).length === 1 && !text().includes(shown));
+    }
 
     keys("C-a", "P");
     await step("a popup runs its command", () => text().includes("popped"));

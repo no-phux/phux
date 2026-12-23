@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { repoPath } from "../lib/repo.ts";
-import { changes, page, parseRecorded } from "./compare.ts";
+import { changes, page, readRecorded } from "./compare.ts";
 
 test("only what passed before can be lost", () => {
   const before = { probes: { a: true, b: false }, suites: { s: true } };
@@ -10,6 +10,6 @@ test("only what passed before can be lost", () => {
 });
 
 test("the page is the one the recorded results give", () => {
-  const recorded = parseRecorded(readFileSync(repoPath("blood/parity/results.json"), "utf8"));
-  expect(readFileSync(repoPath("blood/parity/README.md"), "utf8")).toBe(page(recorded));
+  const recorded = page(readRecorded(false), readRecorded(true));
+  expect(readFileSync(repoPath("blood/parity/README.md"), "utf8")).toBe(recorded);
 });

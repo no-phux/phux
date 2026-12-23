@@ -1,5 +1,11 @@
 namespace bphux.state
 
+test "a pane of a session gets its variables from env" {
+    let l = by_env(bphux.Launch { argv: ["board", "-x"], cwd: "/p", env: [("PHUX_PLUGIN_ID", "a b")] })
+    assert l.argv == ["/usr/bin/env", "PHUX_PLUGIN_ID=a b", "board", "-x"] && l.env.is_empty() && l.cwd == "/p"
+    assert by_env(bphux.Launch { argv: ["board"] }).argv == ["board"]
+}
+
 const LIST: str = "{\"schema_version\":1,\"plugins\":[{\"id\":\"e2e.surfaces\",\"name\":\"E2E\",\"enabled\":true,\"catalog_status\":\"ready\",\"plugin_root\":\"/p\",\"platforms\":null,\"actions\":[{\"id\":\"capture\",\"title\":\"Context Evidence\",\"platforms\":null,\"command\":[\"sh\",\"-c\",\"true\"],\"keys\":\"Y\",\"protocol\":\"legacy\"},{\"id\":\"win\",\"title\":\"No\",\"platforms\":[\"windows\"],\"command\":[\"x\"],\"keys\":null,\"protocol\":\"legacy\"},{\"id\":\"live\",\"title\":\"Live\",\"command\":[\"x\"],\"protocol\":\"stdio-v1\"}],\"panes\":[{\"id\":\"stay\",\"title\":\"Stay Board\",\"placement\":\"overlay\",\"command\":[\"sh\"]},{\"id\":\"side\",\"title\":\"Side\",\"placement\":\"tab\",\"command\":[\"top\"]}],\"sidebar\":[{\"title\":\"Panes\",\"format\":\"{index}:{window}\",\"rows\":2}]},{\"id\":\"off\",\"enabled\":false,\"catalog_status\":\"ready\"},{\"id\":\"bad\",\"enabled\":true,\"catalog_status\":\"invalid\"}]}"
 
 fn plugged() -> Core {
@@ -28,7 +34,7 @@ test "an action goes to the event loop with what it is about" {
     assert word(v, "source") == "tui_palette" && word(t, "session_name") == "a \"b\"" && word(t, "resource_handle") == "@1" && word(t, "route") == "local"
     c.act(.RunPlugin { plugin: "e2e.surfaces", action: "live", from: .Key })
     c.act(.RunPlugin { plugin: "gone", action: "x", from: .Key })
-    assert c.running.len() == 1 && c.client.notices.len() == 2
+    assert c.running.len() == 2 && c.running[0].talk is .None && c.running[1].talk == .Some(1) && c.client.notices.len() == 1
 }
 
 test "a plugin's overlay goes however its program ends" {
@@ -66,4 +72,16 @@ test "somebody's config reload is heard" {
     let ok: Option<bool> = try { c.metadata_changed(gone)?; !c.reload }
     let yes: Option<bool> = try { c.metadata_changed(body)?; c.reload }
     assert ok == .Some(true) && yes == .Some(true)
+}
+
+test "what a plugin puts on the bar is config of its own" {
+    let list = "{\"plugins\":[{\"id\":\"a\",\"enabled\":true,\"catalog_status\":\"ready\",\"widgets\":[{\"id\":\"n\",\"slot\":\"right\",\"kind\":\"exec\",\"opts\":{\"command\":[\"sh\",\"-c\",\"echo \\\"$$x\\\"\"],\"interval\":\"30s\",\"style\":{\"bold\":true,\"fg\":null}}},{\"id\":\"m\",\"slot\":\"left\",\"kind\":\"spacer\",\"opts\":{}}]}]}"
+    let all = read_plugins(std.bytes.of_str(list)) ?? []
+    let text = bar_config(all)
+    let v = toml.parse(text) ?? { assert false; return }
+    let status = v.get_table("status") ?? { assert false; return }
+    let right = status.get_array("right-append") ?? []
+    assert right.len() == 1 && right[0].get_str("interval") == .Some("30s") && (right[0].get_array("command") ?? []).len() == 3
+    assert right[0].get_table("style") is .Some(s) && s.get_bool("bold") == .Some(true)
+    assert (status.get_array("left-append") ?? []).len() == 1 && bar_config([]).is_empty()
 }

@@ -1,5 +1,16 @@
 namespace bphux.state
 
+test "an event nobody follows draws nothing" {
+    let c = a_core()
+    for (tag, draws) in [(0x06u8, false), (0x07u8, false), (0x02u8, true)] {
+        let body = std.bytes.Bytes.new()
+        bphux.put_field(mut body, 1, bphux.pane_bytes(at(1)))
+        bphux.put_field(mut body, 2, [tag, 0, 0, 0, 4, 0, 0, 0, 0])
+        c.touched = false
+        assert takes(mut c, bphux.EVENT, body) && c.touched == draws
+    }
+}
+
 fn found(chunks: [str]) -> Vec<str> {
     let s = CopyScan {}
     let out: Vec<str> = []

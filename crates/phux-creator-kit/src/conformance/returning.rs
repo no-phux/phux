@@ -78,7 +78,6 @@ pub(super) async fn repeats_no_record_after_it_comes_back<S: Subject, C: Core>(
     bench.subject.hand_over().await;
     bench.cut();
     bench.connect().await?;
-    bench.host.settle().await;
     ensure(
         bench.host.log(block, &log) == before,
         "coming back changed what was already said",
@@ -99,8 +98,7 @@ pub(super) async fn leaves_alone_what_was_closed_here<S: Subject, C: Core>(
     )?;
     let (block, _) = bench.block().await?;
     worked(bench.host.core.close(block))?;
-    bench.host.settle().await;
-    let late = bench.host.tap.late();
+    bench.host.settled(block).await?;
     for back in [false, true] {
         if back {
             bench.subject.hand_over().await;
@@ -110,7 +108,7 @@ pub(super) async fn leaves_alone_what_was_closed_here<S: Subject, C: Core>(
         bench.subject.stir();
         bench.host.settle().await;
         ensure(
-            bench.host.tap.late() == late,
+            bench.host.tap.late() == 0,
             "it went on about a block that was closed here",
         )?;
         ensure(
@@ -185,7 +183,6 @@ pub(super) async fn returns_from_a_cut_after_any_message<S: Subject, C: Core>(
         "it is never cut between two messages",
     )?;
     bench.block().await?;
-    bench.host.settle().await;
     let before = runs(&bench.host);
     bench.cut();
     for lines in 1..=12 {
@@ -257,10 +254,12 @@ pub(super) async fn stays_away_once_it_was_replaced<S: Subject, C: Core>(
     bench.host.settle().await;
     let faults = bench.host.tap.faults();
     bench.host.cut();
-    bench.host.settle().await;
     ensure(faults.is_empty(), "being replaced confused it")?;
+    // A program may take a while to end.
+    let away = |_: &Rig<C>| (bench.subject.redials() != Some(true)).then_some(());
+    let stays = bench.host.until("it stays away", away).await;
     ensure(
-        bench.subject.redials() != Some(true),
+        stays.is_ok(),
         "it would connect again and throw its successor out",
     )
 }

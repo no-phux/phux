@@ -1,6 +1,7 @@
 /// What the config file says about the look: `[theme]`, `[status]`, `[sidebar]` and `[chrome]`,
 /// with the shipped values for whatever it leaves out. Checking the file is `phux config check`'s
-/// work; here a value that makes no sense is passed over and the default stands.
+/// work; here a value that makes no sense is passed over and the default stands, except in the bar's
+/// widgets (`widgets.blood`).
 namespace bphux.screen
 
 /// One thing the bar can show.
@@ -46,6 +47,8 @@ pub struct Look {
     pub dim_unfocused: bool = false,
     pub prefix: str = "C-a",
     pub commands: Vec<Command> = [],
+    /// What is wrong with the bar's widgets, to show in its place; empty when nothing is.
+    pub problem: str = "",
 }
 
 /// The shipped bar, from `crates/phux-config/src/default/status-and-chrome.toml`.
@@ -139,6 +142,7 @@ pub fn Look.layered(layers: Vec<str>, outer: Outer) -> Look {
         prefix: keys.get_str("prefix") ?? "C-a",
         theme,
         commands,
+        problem: bar_problem(status),
     }
 }
 

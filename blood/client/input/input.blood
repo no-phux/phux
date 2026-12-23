@@ -7,7 +7,6 @@
 /// left it.
 namespace bphux.input
 
-const ESCAPE_NS: u64 = 10000000
 
 pub struct Input {
     /// What of the config is not in use, in words for the person.
@@ -61,16 +60,16 @@ pub fn Input.reload(mut i: Input, layers: [str]) {
     i.sent = new.sent
 }
 
-/// What turns on the reports this reads, once and again after `reload`: whole pastes, focus, kitty
-/// keys and, unless the config leaves the mouse to the terminal, the mouse. For the alternate screen only: kitty keeps its
+/// What turns on the reports this reads, once and again after `reload`: whole pastes, focus, a
+/// change between light and dark, kitty keys and, unless the config leaves the mouse to the terminal, the mouse. For the alternate screen only: kitty keeps its
 /// keyboard state per screen.
 pub fn Input.modes_on(i: Input) -> str {
     let mouse = if i.map.mouse { codes(.Presses) } else { "" }
-    "\x1b[>5u\x1b[?2004h\x1b[?1004h${mouse}"
+    "\x1b[>5u\x1b[?2004h\x1b[?1004h\x1b[?2031h${mouse}"
 }
 
 /// Undoes `modes_on`, whatever it turned on.
-pub fn modes_off() -> str { "${MOUSE_OFF}\x1b[?1004l\x1b[?2004l\x1b[<u" }
+pub fn modes_off() -> str { "${MOUSE_OFF}\x1b[?2031l\x1b[?1004l\x1b[?2004l\x1b[<u" }
 
 pub fn Input.feed(mut i: Input, bytes: [u8], now_ns: u64) {
     if i.done == i.queue.len() {
@@ -78,8 +77,11 @@ pub fn Input.feed(mut i: Input, bytes: [u8], now_ns: u64) {
         i.done = 0
     }
     i.decoder.feed(bytes, mut i.queue)
-    i.escape_at = if i.decoder.waiting() { .Some(now_ns + ESCAPE_NS) } else { .None }
+    i.escape_at = if i.decoder.wait() is .Some(ns) { .Some(now_ns + ns) } else { .None }
 }
+
+/// Whether what is typed comes over a link, which can hold back the rest of a sequence.
+pub fn Input.over_link(mut i: Input, link: bool) { i.decoder.link = link }
 
 /// The actions of the next thing typed, or `.None` when all of it is handled. Call it after `tick`
 /// too.
@@ -99,7 +101,7 @@ pub fn Input.next(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, n
     i.done += 1
     i.observe(c, now_ns)
     match e {
-        .Key { key } => i.key(c, s, key, now_ns),
+        .Key { key } => i.key(c, s, with_text(key), now_ns),
         .Mouse { mouse } => i.mouse(c, s, mouse, now_ns),
         .Paste { data } => i.paste(c, data),
         .Focus { gained } => {
@@ -220,6 +222,11 @@ fn Input.run(mut i: Input, c: bphux.state.Client, on: Option<bphux.state.PaneId>
         "navigate-forward" => i.navigate(c, false),
         // Nothing asks here, so to the first pane that waits in another session.
         "next-attention" if c.waiting.len() > 0 && question_menu(c, on) is .None => i.travel(c, c.waiting[0].0, c.waiting[0].1, "", 0),
+        "next-attention" => {
+            let next = question_menu(c, on) ?? .Say { text: "no pane is waiting for an answer" }
+            if next is .FocusPane { .. } { i.save_origin(c) }
+            i.start(c, move next)
+        },
         "next-unseen" => i.next_unseen(c),
         "set-pane" => i.set_pane(on, a),
         "switch-session" if farther => i.switch_to(c, a),
@@ -240,6 +247,7 @@ fn Input.start(mut i: Input, c: bphux.state.Client, move a: bphux.state.Action) 
     if a is .ListFolder { path, .. } { i.show(.Wait { text: "Listing ${if path.is_empty() { "~" } else { shown(path) }}…" }) }
     // What is typed before the answer comes is not for the pane.
     if a is .RunPhux { then, .. } { if then is .Approvals | .Review { .. } | .Decided { .. } { i.show(.Wait { text: "Asking the server…" }) } }
+    if a is .ReleaseCredential { .. } { i.show(.Wait { text: "Approving…" }) }
     if a is .FindPaths { root, query, host } {
         if focus_of(c) is .Some(id) { i.show(.Paths { pane: id, root: root.clone(), query: query.clone(), cursor: query.len(), chosen: 0, found: .None }) }
     }

@@ -36,7 +36,7 @@ impl ResyncDebounce {
     }
 
     /// Whether a resync is owed.
-    pub(super) const fn is_owed(&self) -> bool {
+    pub(in crate::actor) const fn is_owed(&self) -> bool {
         self.owed.is_some()
     }
 

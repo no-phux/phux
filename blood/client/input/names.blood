@@ -59,7 +59,7 @@ fn suggest_action(name: str) -> Option<str> {
 }
 
 /// The closest of `among` within two edits, the earlier one on a tie.
-fn did_you_mean(name: str, among: Vec<str>) -> Option<str> {
+pub fn did_you_mean(name: str, among: Vec<str>) -> Option<str> {
     let best: Option<str> = .None
     let least: u64 = 3
     for c in among {

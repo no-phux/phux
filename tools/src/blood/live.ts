@@ -44,8 +44,8 @@ export class Server {
     writeFileSync(join(this.dir, "CONFIG/phux/config.toml"), '[defaults]\nshell = "/bin/sh"\n');
   }
 
-  async start(): Promise<void> {
-    this.#process = Bun.spawn([this.phux, "--socket", this.socket, "server"], {
+  async start(...more: string[]): Promise<void> {
+    this.#process = Bun.spawn([this.phux, "--socket", this.socket, "server", ...more], {
       env: this.env,
       stdio: ["ignore", "ignore", "ignore"],
     });
@@ -335,7 +335,7 @@ export async function liveCheck(
     start();
     await step("attached to end by signal", () => shows(pane(0)) && text().includes("+ session"));
     process.kill(Number(readFileSync(pidFile, "utf8")), "SIGTERM");
-    await step("SIGTERM gives the terminal back", () => left(0));
+    await step("SIGTERM gives the terminal back", () => left(143));
 
     start();
     await step("attached a third time", () => shows(pane(0)) && text().includes("+ session"));

@@ -1,0 +1,76 @@
+/// The order of the sidebar's sessions: those of one project together under its name, and the rest
+/// after them under the server's. The rules are `group_roster`'s in
+/// `crates/phux-tui/src/attach/sidebar_zones.rs`.
+namespace bphux.screen
+
+/// A line over the sessions that follow it.
+@derive(Eq, Show)
+enum Heading {
+    Project { key: str, name: str, folded: bool, waiting: u64, hidden: u64 },
+    /// The sessions in no project, which are the server's own.
+    Here { name: str },
+}
+
+/// How a session stands in the list.
+@derive(Copy, Eq, Show)
+enum Stand { Alone, Member, Under }
+
+/// A session to list, as an index into `Client.sessions`, and the heading right above it.
+struct Seat { index: u64, stand: Stand = .Alone, heading: Option<Heading> = .None }
+
+/// A folded project keeps its first session, the current one and those that wait for the person.
+fn seats(rows: [bphux.state.SessionRow], current: u64, folded: [str], here: str) -> Vec<Seat> {
+    let out: Vec<Seat> = []
+    let headings: u64 = 0
+    let named = false
+    for b in bphux.state.blocks(rows) {
+        match b {
+            .Group { key, name, members } => {
+                let shut = folded.any({ k => k == key })
+                let waiting: u64 = 0
+                for m in members { waiting += rows[m.0].blocked }
+                let at = out.len()
+                for i in 0..members.len() {
+                    let m = members[i]
+                    if shut && i > 0 && m.0 != current && rows[m.0].blocked == 0 { continue }
+                    out.push(Seat { index: m.0, stand: if m.1 { .Under } else { .Member } })
+                }
+                let hidden = members.len() - (out.len() - at)
+                out[at].heading = .Some(.Project { key: key.clone(), name: name.clone(), folded: shut, waiting, hidden })
+                headings += 1
+            },
+            .Single { index } => {
+                let seat = Seat { index }
+                if !named { seat.heading = .Some(.Here { name: if here.is_empty() { "this server" } else { here.clone() } }); headings += 1 }
+                named = true
+                out.push(move seat)
+            },
+        }
+    }
+    // One heading over everything says nothing.
+    if headings < 2 { for i in 0..out.len() { out[i].heading = .None } }
+    out
+}
+
+fn stand_text(s: Stand) -> str { match s { .Alone => "", .Member => " ", .Under => " └" } }
+
+fn draw_heading(mut f: Frame, t: Theme, h: Heading, x: u64, y: u64, w: u64, under: vt.Style) {
+    match h {
+        .Here { name } => {
+            let label = clip(name, w - std.num.min(w, 5))
+            write_justified(mut f, x, y, w, [inked(label, t.bold(CHORD))], [inked("here", t.fg(DIM))], under)
+        },
+        .Project { name, folded, waiting, hidden, .. } => {
+            let right: Vec<Piece> = []
+            if waiting > 0 { right.push(inked("${t.mark(.NeedsYou)}${waiting}", t.fg(AGENT_BLOCKED))) }
+            if folded && hidden > 0 {
+                if waiting > 0 { right.push(Piece { text: " " }) }
+                right.push(inked("+${hidden}", t.fg(DIM)))
+            }
+            let taken = strip_width_of(right)
+            if taken > 0 { taken += 1 }
+            let room = std.num.max(w - std.num.min(w, 2 + taken), w / 2)
+            write_justified(mut f, x, y, w, [inked(if folded { "▸ " } else { "▾ " }, t.fg(DIM)), inked(clip(name, room), t.bold(CHORD))], right, under)
+        },
+    }
+}

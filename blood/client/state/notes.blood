@@ -11,14 +11,17 @@ const MOST_NOTE: u64 = 4096
 pub struct PaneNote { pub pane: PaneId, pub title: str, pub body: str = "" }
 
 /// `text` on one line, without control characters and without those that reorder what follows.
-pub fn one_line(text: str) -> str {
+pub fn one_line(text: str) -> str { harmless_line(text).trim().clone() }
+
+/// The same with the blanks around it.
+fn harmless_line(text: str) -> str {
     let out = ""
     for ch in text.chars() {
         if ch < 32 || (ch >= 127 && ch < 160) { std.text.push_scalar(mut out, 32); continue }
         if ch == 0x061C || ch == 0x200E || ch == 0x200F || (ch >= 0x2028 && ch <= 0x202E) || (ch >= 0x2066 && ch <= 0x2069) { continue }
         std.text.push_scalar(mut out, ch)
     }
-    out.trim().clone()
+    out
 }
 
 /// How a pane is called in a command: `@7`, or `edge/@7` on another machine.
@@ -34,8 +37,15 @@ fn Core.noted(mut c: Core, id: PaneId, json: [u8]) {
     let level = word(v, "level")
     let loud = level == "warn" || level == "error"
     let from = selector(id)
-    let text = if body.is_empty() { "${title} · from ${from}" } else { "${title} · ${body} · from ${from}" }
-    c.say(if loud { .Warning } else { .Info }, text)
+    // A box, unless the person is in the middle of something.
+    if c.client.overlay is .None && c.client.copy is .None && c.client.popup is .None {
+        let lines: Vec<str> = if body.is_empty() { [] } else { [body.clone()] }
+        lines.push("from ${from}")
+        c.client.overlay = .Some(.Toast { title: title.clone(), lines })
+    } else {
+        let text = if body.is_empty() { "${title} · from ${from}" } else { "${title} · ${body} · from ${from}" }
+        c.say(if loud { .Warning } else { .Info }, text)
+    }
     if loud || yes(v, "notify") { c.notes.push(PaneNote { pane: id.clone(), title: "${from}: ${title}", body }) }
 }
 

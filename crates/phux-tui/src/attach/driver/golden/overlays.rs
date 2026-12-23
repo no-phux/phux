@@ -139,6 +139,30 @@ pub(super) fn places() -> Outcome<Frames> {
     ])
 }
 
+/// Boxes that any key closes, as wide as their text and cut by the window.
+pub(super) fn toasts() -> Frames {
+    let theme = Theme::default();
+    let said = [
+        "The plugin's action ended with exit code 2, and said this about it before it went:",
+        "",
+        "  an indented line that is itself too long for the box it stands in, by a few words",
+        "/a/path/without/any/spaces/that/is/longer/than/the/whole/box/is/wide/and/goes/on",
+        "short",
+    ];
+    let toast = |lines: usize| {
+        let lines = said[..lines]
+            .iter()
+            .map(|line| (*line).to_owned())
+            .collect();
+        ToastOverlay::new("Plugin action failed", lines, &theme)
+    };
+    vec![
+        ("toast", drawn(&toast(5), 80, 24)),
+        ("toast_cut", drawn(&toast(5), 60, 9)),
+        ("toast_short", drawn(&toast(1), 30, 8)),
+    ]
+}
+
 /// A listing of `count` paths, every third a directory, with the highlight
 /// `down` rows from the first.
 fn paths(count: usize, down: usize, size: (u16, u16), theme: &Theme) -> Outcome<Vec<String>> {

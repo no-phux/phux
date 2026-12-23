@@ -336,7 +336,7 @@ impl TerminalActor {
     }
 
     /// Apply one resize request and arm the resync it earns.
-    fn service_resize_request(
+    pub(super) fn service_resize_request(
         &mut self,
         req: ResizeRequest,
         resync: &mut ResyncDebounce,
@@ -499,7 +499,9 @@ impl TerminalActor {
         let reflowed = if req.resync_only {
             false
         } else {
-            self.handle_resize(req.cols, req.rows, req.cell_px)
+            let reflowed = self.handle_resize(req.cols, req.rows, req.cell_px);
+            self.resize_rx.applied();
+            reflowed
         };
         let tombstoned = std::mem::take(&mut self.publication.reflow_tombstoned);
         if !req.resync_clients {

@@ -17,6 +17,8 @@ pub(super) struct Watched {
     pub(super) listed: bool,
     lines: usize,
     credit: u64,
+    /// What fences cost, to give back at once whatever else is held.
+    fences: u64,
     /// Runs whose block is gone, as the creator was told.
     closed: BTreeSet<(BlockKey, RunId)>,
 }
@@ -37,6 +39,15 @@ impl Tapped {
             return Passed::On(line);
         };
         let what = message["type"].as_str().unwrap_or_default().to_owned();
+        if what == "unsupported"
+            && let Some(passed) = self.fenced(&message, core_said, &line)
+        {
+            return passed;
+        }
+        if what != "credit" {
+            let who = if core_said { "core" } else { "the creator" };
+            self.said.push(format!("{who} said {what}"));
+        }
         if core_said {
             return self.core_said(&mut message, &what, line);
         }
@@ -63,6 +74,11 @@ impl Tapped {
     /// Bytes to give back now.
     pub(super) fn credit_due(&mut self) -> Option<u64> {
         let window = self.window?;
+        let fences = std::mem::take(&mut self.now.fences);
+        if fences > 0 {
+            self.now.credit += fences;
+            return Some(fences);
+        }
         let held = self.holds && self.now.listed;
         let worth = self.owed > 0 && (self.owed >= window / 4 || self.now.credit < window / 4);
         if held || !worth {
@@ -130,12 +146,13 @@ impl Tapped {
             self.faults.push("it gave away a run's access".to_owned());
         }
         let run = run_of(message);
-        let closed = run.filter(|run| self.now.closed.contains(run));
-        if let Some(run) = closed {
+        if let Some(run) = run {
             if SETTLES.contains(&what) {
-                self.now.closed.remove(&run);
-                self.settled.push((run.0, what.to_owned()));
-            } else if what != "run_resumed" {
+                if self.now.closed.remove(&run) {
+                    self.over.insert(run);
+                    self.settled.push((run.0, what.to_owned()));
+                }
+            } else if what != "run_resumed" && self.over.contains(&run) {
                 self.late += 1;
             }
         }
@@ -168,6 +185,14 @@ impl Tapped {
             return Passed::Kept;
         }
         Passed::On(line)
+    }
+
+    /// A fence is the tap's own, and no part of what is held back.
+    pub(super) fn spend_on_fence(&mut self, line: &str) {
+        let owed = self.owed;
+        self.spend(line);
+        self.now.fences += self.owed - owed;
+        self.owed = owed;
     }
 
     fn spend(&mut self, line: &str) {

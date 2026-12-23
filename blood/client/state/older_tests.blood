@@ -1,0 +1,54 @@
+namespace bphux.state
+
+fn begun(c: Core, codec: Vec<u8>) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    bphux.put_field(mut b, 1, bphux.pane_bytes(at(1)))
+    bphux.put_field(mut b, 2, bphux.be(c.request.to_u64(), 8))
+    bphux.put_field(mut b, 3, bphux.be(1, 8))
+    bphux.put_field(mut b, 4, codec)
+    bphux.put_field(mut b, 5, bphux.be(24, 2))
+    bphux.put_field(mut b, 6, bphux.be(5, 2))
+    b
+}
+
+test "a pane that cannot be read makes the client attach once more, for replays" {
+    let c = a_core()
+    c.client.session.id = 3
+    let sent = begun(c, [1, 5])
+    assert takes(mut c, bphux.BOOTSTRAP_BEGIN, sent) && takes(mut c, bphux.BOOTSTRAP_READY, sent)
+    assert c.plain && c.go is .Some(.Id { id }) && id == 3 && !(c.client.connection is .Ended { .. })
+    // Again, although nothing but replays was asked for: the pane is lost, and there is no other round.
+    c.go = .None
+    assert takes(mut c, bphux.BOOTSTRAP_BEGIN, sent) && takes(mut c, bphux.BOOTSTRAP_READY, sent)
+    assert c.go is .None && c.client.connection is .Attached && last(c) == "pane @1 came in a form this client cannot read"
+}
+
+test "one unreadable pane of a linked machine leaves the attach alone" {
+    let c = a_core()
+    c.client.panes.push(Pane { id: PaneId { host: "edge", id: 5 }, replica: bphux.Replica.new(24, 5) })
+    let i = c.client.panes.len() - 1
+    c.client.panes[i].replica.unreadable = true
+    c.restored(i)
+    assert !c.plain && c.go is .None && last(c).starts_with("pane edge/@5 came")
+}
+
+test "the server's state is offered unless replays are wanted" {
+    for native in [true, false] {
+        let out = std.bytes.Bytes.new()
+        bphux.hello(mut out, "x", false, native)
+        let caps = bphux.field(out.view_of()[5..], 5) ?? b""
+        assert caps[7] == (if native { 10u8 } else { 2 }) && bphux.uint(out.view_of()[5..], 2) == 1
+    }
+}
+
+test "copy mode keeps its line as older ones come, and at the oldest it goes to them" {
+    let c = a_core()
+    c.client.panes.push(Pane { id: at(1), replica: bphux.Replica.new(24, 5) })
+    let i = c.pane_at(at(1)) ?? { assert false; return }
+    for (row, marked, after) in [(4u64, false, 14u64), (0, true, 10), (0, false, 0)] {
+        c.client.copy = .Some(Copy { pane: at(1), cursor: Pos { row, col: 2 }, anchor: if marked { .Some(Pos { row: 1, col: 0 }) } else { .None } })
+        c.moved_down(i, 10)
+        let k = c.client.copy.clone() ?? { assert false; return }
+        assert k.cursor == Pos { row: after, col: 2 } && (k.anchor == .Some(Pos { row: 11, col: 0 })) == marked
+    }
+}

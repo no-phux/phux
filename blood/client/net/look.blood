@@ -43,6 +43,12 @@ fn Look.color(mut l: Look, background: bool, c: Option<bphux.screen.Rgb>) {
     l.screen.restyle_layers(l.config, l.outer)
 }
 
+/// The terminal's foreground and background, three bytes each, once it has told both.
+fn Look.colors(l: Look) -> Vec<u8> {
+    let (.Some(f), .Some(b)) = (l.outer.foreground, l.outer.background) else { return [] }
+    [f.r, f.g, f.b, b.r, b.g, b.b]
+}
+
 /// `[sidebar] enabled`, on unless a file turns it off. The newest file that says wins.
 fn Look.sidebar(l: Look) -> bool {
     let on = true
