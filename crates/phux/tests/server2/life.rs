@@ -146,7 +146,12 @@ fn a_terminal_from_hello_to_after_a_restart() {
     client.until("two tabs", |client| tabs(client).0 != tabs(client).1);
     let view = client.open_view(two, Some((80, 24)));
     client.type_in(view, "moo\n");
-    client.shows(view, "moo\r\nmoo");
+    // What was typed and what cat says. Either may come in a picture, which
+    // has no line ends.
+    client.until("moo twice", |client| {
+        let shown = &client.views[&view].bytes;
+        shown.windows(3).filter(|part| part == b"moo").count() == 2
+    });
     client.done(&Request::close(CloseTarget::Block(two), 0));
     client.until("one is left", |client| {
         client.mirror.view().unwrap().block(two).is_none() && client.views[&view].end.is_some()
