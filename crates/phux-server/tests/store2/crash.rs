@@ -16,7 +16,7 @@ use phux_core::Stamp;
 use phux_core::block::{CreatorName, Model, Op, Transition};
 use phux_server::org_store::v2::{Error, Registration, Seed, Store};
 
-use rustix::process::{Resource, Rlimit, Signal, setrlimit};
+use rustix::process::{Resource, Rlimit, Signal, getrlimit, setrlimit};
 
 use crate::host::stack_of;
 use crate::server::{Server, beside_of, busy, busy_and, plain};
@@ -144,14 +144,16 @@ fn run(what: &str, path: &Path, limit: u64) -> (bool, bool) {
     (signal.is_some(), done)
 }
 
-/// The first write past `limit` ends this process, and leaves no core.
+/// The first write past `limit` ends this process, and leaves no core. Whoever
+/// runs the tests may have set a lower limit already, which nobody may raise.
 fn stop_at(limit: u64) {
     let to = |bytes| Rlimit {
         current: Some(bytes),
         maximum: Some(bytes),
     };
+    let most = getrlimit(Resource::Fsize).maximum.unwrap_or(u64::MAX);
     setrlimit(Resource::Core, to(0)).unwrap();
-    setrlimit(Resource::Fsize, to(limit)).unwrap();
+    setrlimit(Resource::Fsize, to(limit.min(most))).unwrap();
 }
 
 /// Where to stop within each page that goes into the write-ahead file: in its
