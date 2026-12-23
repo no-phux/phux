@@ -11,8 +11,10 @@ use phux_client_core::motion::{
 };
 
 use super::{CopyModeOverlay, PinnedAnchor};
+#[cfg(feature = "line2")]
+use crate::render::overlay::OverlayState;
 use crate::render::overlay::{
-    CopyRequest, OverlayCommand, OverlayState, ScreenSelectionPoint, SelectionGrab, SelectionMode,
+    CopyRequest, OverlayCommand, ScreenSelectionPoint, SelectionGrab, SelectionMode,
 };
 
 /// A scroll far enough to reach either end of any scrollback.
@@ -104,6 +106,7 @@ impl CopyModeOverlay {
 
     /// The pane was drawn anew: what was on one row is `by` rows further, or
     /// with `None` nowhere that can be told, and nothing stays selected.
+    #[cfg(feature = "line2")]
     fn rows_moved(&mut self, by: Option<i64>) {
         let Some(by) = by else {
             self.screen_top = None;
@@ -321,6 +324,7 @@ impl CopyModeOverlay {
     }
 }
 
+#[cfg(feature = "line2")]
 impl OverlayState {
     /// Tell copy mode that its pane was drawn anew, with every row `by`
     /// further than before, or with `None` in another shape.
