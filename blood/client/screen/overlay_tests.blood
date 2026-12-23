@@ -113,3 +113,13 @@ test "a click finds a menu's rows and a question's buttons" {
     c.overlay = .Some(.PaneNumbers)
     assert s.hit(c, 5, 5) is .Pane { .. }
 }
+
+test "the welcome card names the keys that are bound" {
+    let s = Screen.new("", Outer {})
+    s.keys = key_rows()
+    assert s.welcome(true) == [
+        "This session stays alive when you leave.", "", "  C-a d      leave", "  C-a :      commands", "", "  ● needs you  ◔ working",
+    ]
+    s.keys = []
+    assert s.welcome(false)[2] == "  Detach action leave" && s.welcome(false)[5] == "  Toggle sidebar agents"
+}
