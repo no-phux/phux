@@ -114,6 +114,10 @@ impl Work<'_> {
                     closed: None,
                     last_run: None,
                     last_revision: None,
+                    left: None,
+                    unshared: false,
+                    reach: None,
+                    given: false,
                     extra: Extra::new(),
                 };
                 self.rows.externals.push(external);
