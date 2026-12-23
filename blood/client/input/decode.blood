@@ -18,7 +18,7 @@ priv const SETTING_MAX: u64 = 32
 const HERE_NS: u64 = 10000000
 /// A link can deliver a sequence in two parts. Neovim waits as long.
 const LINK_NS: u64 = 50000000
-const OPENER_NS: u64 = 100000000
+const RARELY_NS: u64 = 100000000
 
 @derive(Copy, Eq)
 priv enum At {
@@ -44,7 +44,7 @@ pub struct Decoder {
     priv held: std.bytes.Bytes,
     priv pasted: std.bytes.Bytes,
     /// The terminal said that an Escape and an Alt chord have sequences of their own, so the byte
-    /// always begins one.
+    /// of a key always begins one.
     priv named: bool = false,
     /// The mouse button that is down, 0 for none.
     priv button: u32 = 0,
@@ -69,11 +69,11 @@ priv fn Decoder.alone(d: Decoder) -> Option<u8> {
 }
 
 /// How long nothing must follow the last bytes before they were a key, or `.None` when no silence
-/// settles what they were. Only an Alt chord waits as long as `OPENER_NS`.
+/// settles what they were. No key of the terminal's own waits as long as `RARELY_NS`, only an Alt
+/// chord, and the plain Escape that a script or a key map sends to a terminal with Escapes of its own.
 pub fn Decoder.wait(d: Decoder) -> Option<u64> {
-    if d.named { return .None }
     let opener = d.alone()?
-    .Some(if opener != 0 { OPENER_NS } else if d.link { LINK_NS } else { HERE_NS })
+    .Some(if opener != 0 || d.named { RARELY_NS } else if d.link { LINK_NS } else { HERE_NS })
 }
 
 /// Nothing followed: Escape was the Escape key, and `ESC [` was Alt+[.
@@ -126,7 +126,7 @@ priv fn Decoder.byte(mut d: Decoder, b: u8, mut out: Vec<Event>) {
             }
         },
         .Text { opener } => {
-            if d.held.is_empty() && !d.named && !begins_answer(opener, b) {
+            if d.held.is_empty() && !begins_answer(opener, b) {
                 // An Alt chord, and the next key close behind it.
                 d.at = .Ground
                 push_alt(opener, mut out)

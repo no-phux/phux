@@ -210,10 +210,22 @@ test "the answers of a terminal type nothing" {
     }
 }
 
+test "a plain Escape is one after a pause, also in a terminal that has another for its key" {
+    let d = Decoder.new()
+    let out: Vec<Event> = []
+    d.feed(b"\x1b[?5u\x1b", mut out)
+    assert out.is_empty() && d.wait() == .Some(RARELY_NS)
+    d.flush(mut out)
+    d.feed(b"j", mut out)
+    std.test.assert_eq("events", out.len(), 2)
+    assert out[0] is .Key { key } && key.code == K_ESCAPE && key.mods == 0
+    assert out[1] is .Key { key } && key.text == "j" && key.mods == 0
+}
+
 test "how long an Escape waits depends on the terminal and the way to it" {
     for link in [false, true] {
         let escape: u64 = if link { 50000000 } else { 10000000 }
-        for (answer, first, opener) in [("", escape, 100000000u64), ("\x1b[?0u", escape, 100000000), ("\x1b[?4u", escape, 100000000), ("\x1b[?5u", 0, 0)] {
+        for (answer, first, opener) in [("", escape, 100000000u64), ("\x1b[?0u", escape, 100000000), ("\x1b[?4u", escape, 100000000), ("\x1b[?5u", 100000000, 100000000)] {
             for next in b"[OPX" {
                 let d = Decoder.new()
                 d.link = link
