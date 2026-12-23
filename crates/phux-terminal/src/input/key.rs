@@ -241,12 +241,13 @@ mod tests {
     /// Alt on the wire is Meta on every host, macOS included: ESC b is
     /// readline's backward-word (Rune's Option+Left).
     #[test]
-    fn alt_letter_is_esc_prefixed() {
-        let terminal = GhosttyTerminal::new(80, 24).expect("terminal");
+    fn alt_letter_is_esc_prefixed() -> Result<(), Error> {
+        let terminal = GhosttyTerminal::new(80, 24)?;
         let mut event = plain(KeyAction::Press, Some("b"), ModSet::ALT);
         event.key = PhysicalKey::B;
-        let mut enc = PerTerminalKeyEncoder::new().expect("encoder");
-        assert_eq!(enc.encode(&event, &terminal).expect("encode"), b"\x1bb");
+        let mut enc = PerTerminalKeyEncoder::new()?;
+        assert_eq!(enc.encode(&event, &terminal)?, b"\x1bb");
+        Ok(())
     }
 
     #[test]
