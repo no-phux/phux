@@ -61,7 +61,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Display;
 
 use phux_core::block::{
-    BlockKey, CreatorGeneration, CreatorName, Effect, Opaque, Outcome, Payload, RunId, Transition,
+    BlockKey, CreatorGeneration, CreatorName, Effect, Opaque, Payload, RunId, Transition,
 };
 use phux_core::{ProcIdentity, Stamp};
 use phux_resource::creator::{
@@ -223,23 +223,15 @@ pub trait Around {
 /// What the rest of the server learns.
 #[derive(Debug, Clone)]
 pub enum News {
-    /// Records changed: for the journal and everyone who watches.
+    /// Records changed: for the journal and everyone who watches. How a run
+    /// ended is in its [`RunChanged`](phux_core::block::Event::RunChanged),
+    /// also when its block went with it.
     Committed(Box<Transition>),
     /// A block is no longer shared, and its name must be found nowhere: clear
     /// everything only the server keeps about it, which is its outputs, its
     /// logs and what the journal says of it, and tell every client and hub to
     /// clear theirs.
     Forget(BlockKey),
-    /// A run ended, and how. Core drops the row of most blocks with their
-    /// run, so nothing in the records says it afterwards.
-    Ended {
-        /// The block.
-        block: BlockKey,
-        /// The run.
-        run: RunId,
-        /// How it ended.
-        outcome: Outcome,
-    },
     /// Something for another host, or a process no creator holds.
     Effect(Effect),
     /// What a block is doing or asking has changed.
