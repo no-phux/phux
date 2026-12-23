@@ -16,7 +16,6 @@ use std::io::{self, IsTerminal as _, Write as _};
 use std::path::Path;
 use std::time::Duration;
 
-use phux_client::attach::input::StdinParser;
 use phux_client::blocks::{Link, LinkError};
 use phux_client_core::blocks::{Area, Measure, OpenTab, Opening, Own, Request, Tiles};
 use phux_core::block::{BlockKey, FlavorRef, Opaque, RunState};
@@ -40,8 +39,7 @@ use crate::attach::tty_input::TtyInput;
 
 /// The least time between two frames.
 const FRAME: Duration = Duration::from_millis(8);
-/// How long an ESC may be the start of something longer.
-const ESCAPE: Duration = Duration::from_millis(30);
+
 /// How long the server has to say goodbye.
 const GOODBYE: Duration = Duration::from_secs(1);
 
@@ -177,9 +175,9 @@ impl Face {
         install_panic_hook_once();
         let raw = RawModeGuard::install_with_stdout(&mut io::stdout(), true)?;
         let mut input = TtyInput::open();
-        let mut parser = StdinParser::new();
+        let mut parser = super::keyboard::parser();
         let mut typed = [0; 8192];
-        let mut escape = Instant::now();
+        let mut escape: Option<Instant> = None;
         let left = loop {
             if !self.settle().await? {
                 break Left::Empty;
@@ -191,8 +189,8 @@ impl Face {
                     0 => Next::Told,
                     n => Next::Typed(n),
                 },
-                () = tokio::time::sleep_until(escape), if parser.esc_pending() => Next::Escape,
-                () = tokio::time::sleep_until(due.unwrap_or(escape)), if due.is_some() => Next::Draw,
+                () = tokio::time::sleep_until(escape.unwrap_or_else(Instant::now)), if escape.is_some() => Next::Escape,
+                () = tokio::time::sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => Next::Draw,
                 _ = winch.recv() => Next::Resized,
                 _ = hup.recv() => Next::Told,
                 _ = term.recv() => Next::Told,
@@ -208,10 +206,14 @@ impl Face {
                     if self.measure()? && !self.settle().await? {
                         break Left::Empty;
                     }
-                    escape = Instant::now() + ESCAPE;
-                    parser.feed(&typed[..n])
+                    let events = parser.feed(&typed[..n]);
+                    escape = parser.flush_after().map(|wait| Instant::now() + wait);
+                    events
                 }
-                Next::Escape => parser.flush(),
+                Next::Escape => {
+                    escape = None;
+                    parser.flush()
+                }
                 Next::Resized => {
                     self.measure()?;
                     continue;

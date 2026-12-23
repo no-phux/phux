@@ -12,10 +12,7 @@ use crate::{
 };
 use phux_client::attach::{AttachError, input::StdinParser};
 use ratatui::layout::Rect;
-use std::{
-    io::{self, IsTerminal, Write},
-    time::Duration,
-};
+use std::io::{self, IsTerminal, Write};
 use tokio::signal::unix::{Signal, SignalKind, signal};
 
 /// A single raw-mode lifetime. Drop before lending the tty to native attach.
@@ -58,7 +55,7 @@ impl Window {
             suspend: signal(SignalKind::from_raw(rustix::process::Signal::TSTP.as_raw()))?,
             _guard: RawModeGuard::install_with_stdout(&mut io::stdout(), false)?,
             input: TtyInput::open(),
-            parser: StdinParser::new(),
+            parser: crate::attach::driver::keyboard::parser(),
             previous: Vec::new(),
         })
     }
@@ -73,13 +70,14 @@ impl Window {
             let view = current_viewport()?;
             let area = Rect::new(0, 0, view.cols, view.rows);
             self.draw(inbox, area)?;
+            let wait = self.parser.flush_after();
             let events = tokio::select! {
                 n = self.input.read(&mut bytes) => {
                     let n = n?;
                     if n == 0 { return Ok(Intent::Quit) }
                     self.parser.feed(&bytes[..n])
                 }
-                () = tokio::time::sleep(Duration::from_millis(30)), if self.parser.esc_pending() => self.parser.flush(),
+                () = tokio::time::sleep(wait.unwrap_or_default()), if wait.is_some() => self.parser.flush(),
                 _ = self.resize.recv() => { self.previous.clear(); continue },
                 _ = self.term.recv() => return Ok(Intent::Quit),
                 _ = self.hup.recv() => return Ok(Intent::Quit),

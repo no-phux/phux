@@ -28,6 +28,8 @@ impl super::super::SessionLoop {
         }
         let mut events = std::mem::take(&mut self.input_events);
         self.parser.feed_into(&self.stdin_buf[..n], &mut events);
+        // What is pending now came with this read, and waits its own time.
+        self.esc_deadline = None;
         self.send_clipboard_reply(conn).await?;
         self.refresh_default_colors(conn, out, sidebar).await?;
         let step = self.dispatch_batch(conn, out, sidebar, events).await?;

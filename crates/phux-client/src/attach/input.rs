@@ -14,7 +14,7 @@
 //! for [`StdinParser::take_default_colors`].
 //!
 //! A bare ESC is ambiguous with the start of a sequence, so the parser stays
-//! timer-free: the driver arms an idle timer while [`StdinParser::esc_pending`]
+//! timer-free: the driver arms an idle timer for [`StdinParser::flush_after`]
 //! and calls [`StdinParser::flush`] when it fires. Partial sequences resume
 //! across [`StdinParser::feed`] calls.
 
@@ -23,14 +23,17 @@ use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
 use phux_protocol::input::paste::{PasteEvent, PasteTrust};
 
 mod csi;
+mod held;
 mod key;
 mod osc52;
 mod osc_color;
+mod silence;
 
 pub use osc_color::note_osc_color;
 
 use self::csi::{dispatch_csi, dispatch_legacy_mouse};
-use self::key::{c0_or_ascii_to_key, utf8_continuation_count};
+use self::key::{alt_key, c0_or_ascii_to_key, utf8_continuation_count};
+use self::silence::begins_answer;
 pub use key::make_named_key;
 
 /// Internal parser state machine.
@@ -44,11 +47,13 @@ enum State {
     Csi,
     /// Inside `ESC O`; the next byte is the final.
     Ss3,
-    /// Inside DCS/OSC/SOS/PM/APC, absorbed until BEL or ST (`ESC \`); `esc`
-    /// is set after the ESC of a possible ST.
+    /// Saw `ESC` and the `opener` of a DCS/OSC/SOS/PM/APC, and nothing after it.
+    StringStart { opener: u8 },
+    /// Inside such a string, absorbed until BEL or ST (`ESC \`); `esc` is set
+    /// after the ESC of a possible ST.
     StringTerm { esc: bool },
     /// In a UTF-8 sequence with `expected` continuation bytes still to come.
-    Utf8 { expected: u8 },
+    Utf8 { expected: u8, mods: ModSet },
     /// Inside a bracketed-paste payload.
     Paste,
     /// Inside a paste payload, just saw ESC (maybe the close marker).
@@ -73,6 +78,8 @@ pub struct StdinParser {
     osc52: osc52::Osc52Capture,
     /// OSC 10/11 answers and DEC 2031 scheme reports.
     colors: osc_color::ColorCapture,
+    held: held::HeldButton,
+    silence: silence::Silence,
 }
 
 impl Default for StdinParser {
@@ -91,34 +98,23 @@ impl StdinParser {
             paste_buf: Vec::new(),
             osc52: osc52::Osc52Capture::new(),
             colors: osc_color::ColorCapture::new(),
+            held: held::HeldButton::new(),
+            silence: silence::Silence::new(),
         }
     }
 
-    /// Whether a [`flush`](Self::flush) would emit, i.e. a lone ESC is waiting
-    /// to be disambiguated. Other partial sequences never flush, so arming the
-    /// idle timer for them would only wake the loop for nothing.
+    /// The same, for a terminal at the other end of a link when `link` is set.
     #[must_use]
-    pub const fn esc_pending(&self) -> bool {
-        matches!(self.state, State::Escape)
+    pub const fn over_link(mut self, link: bool) -> Self {
+        self.silence.set_link(link);
+        self
     }
 
-    /// Emit a pending lone ESC as the Escape key once stdin has gone idle.
-    /// Every other in-progress sequence is kept for the next read.
-    pub fn flush(&mut self) -> Vec<InputEvent> {
-        let mut out = Vec::new();
-        self.flush_into(&mut out);
-        out
-    }
-
-    /// [`flush`](Self::flush), appending into a caller-owned buffer.
-    pub fn flush_into(&mut self, out: &mut Vec<InputEvent>) {
-        if matches!(self.state, State::Escape) {
-            self.state = State::Ground;
-            out.push(InputEvent::Key(make_named_key(
-                PhysicalKey::Escape,
-                ModSet::empty(),
-            )));
-        }
+    /// The same, for a client that pushed kitty flags and asked with `CSI ? u`.
+    #[must_use]
+    pub const fn asked_kitty(mut self) -> Self {
+        self.silence.set_asked();
+        self
     }
 
     /// The base64 payload of the last OSC 52 clipboard answer the host
@@ -162,8 +158,21 @@ impl StdinParser {
             State::Escape => self.feed_escape(b, out),
             State::Csi => self.feed_csi(b, out),
             State::Ss3 => self.feed_ss3(b, out),
+            State::StringStart { opener } => {
+                if !begins_answer(opener, b) {
+                    // An Alt chord, and the next key close behind it.
+                    self.state = State::Ground;
+                    out.extend(alt_key(opener).map(InputEvent::Key));
+                    self.feed_byte(b, out);
+                    return;
+                }
+                self.osc52.begin(opener == b']');
+                self.colors.begin(opener == b']');
+                self.state = State::StringTerm { esc: false };
+                self.feed_string_term(b, false);
+            }
             State::StringTerm { esc } => self.feed_string_term(b, esc),
-            State::Utf8 { expected } => self.feed_utf8(b, expected, out),
+            State::Utf8 { expected, mods } => self.feed_utf8(b, expected, mods, out),
             State::Paste => self.feed_paste(b),
             State::PasteEscape => self.feed_paste_escape(b),
             State::PasteCsi => self.feed_paste_csi(b, out),
@@ -180,15 +189,19 @@ impl StdinParser {
             out.push(InputEvent::Key(ev));
             return;
         }
-        // UTF-8 multibyte lead?
-        if let Some(more) = utf8_continuation_count(b) {
-            self.buf.clear();
-            self.buf.push(b);
-            self.state = State::Utf8 { expected: more };
+        self.start_utf8(b, ModSet::empty());
+    }
+
+    /// Begin the character that the byte `b` leads, typed with `mods` held.
+    fn start_utf8(&mut self, b: u8, mods: ModSet) {
+        let Some(expected) = utf8_continuation_count(b) else {
+            // A stray continuation byte, 0x80..=0xBF without a lead. Drop.
+            tracing::trace!(byte = b, "dropping stray byte in ground state");
             return;
-        }
-        // Stray continuation byte or 0x80..=0xBF without a lead. Drop.
-        tracing::trace!(byte = b, "dropping stray byte in ground state");
+        };
+        self.buf.clear();
+        self.buf.push(b);
+        self.state = State::Utf8 { expected, mods };
     }
 
     fn feed_escape(&mut self, b: u8, out: &mut Vec<InputEvent>) {
@@ -202,9 +215,7 @@ impl StdinParser {
             }
             // DCS / OSC / SOS / PM / APC — absorb until ST or BEL.
             b'P' | b']' | b'X' | b'^' | b'_' => {
-                self.osc52.begin(b == b']');
-                self.colors.begin(b == b']');
-                self.state = State::StringTerm { esc: false };
+                self.state = State::StringStart { opener: b };
             }
             0x1B => {
                 // ESC ESC — treat the first ESC as a complete Escape key
@@ -215,21 +226,13 @@ impl StdinParser {
                 )));
                 // self.state stays Escape.
             }
-            // ESC + printable ASCII / ESC + C0 → Alt-chord. Build the
-            // base event for `b` and OR in ALT.
+            // Any other character after ESC is an Alt chord.
             _ => {
                 self.state = State::Ground;
-                if let Some(mut ev) = c0_or_ascii_to_key(b) {
-                    ev.mods |= ModSet::ALT;
-                    // Alt-letter does not produce text on most platforms —
-                    // strip the text payload so the server's encoder
-                    // builds the bytes from key+mods.
-                    if ev.mods.contains(ModSet::CTRL) || !ev.mods.contains(ModSet::SHIFT) {
-                        ev.text = None;
-                    }
+                if let Some(ev) = alt_key(b) {
                     out.push(InputEvent::Key(ev));
                 } else {
-                    tracing::trace!(byte = b, "dropping ESC + unrecognised byte");
+                    self.start_utf8(b, ModSet::ALT);
                 }
             }
         }
@@ -267,12 +270,17 @@ impl StdinParser {
                 self.state = State::X10Mouse { bytes_seen: 0 };
                 return;
             }
+            if final_byte == b'u' && self.silence.hear(&params) {
+                return;
+            }
             // DEC 2031: `CSI ? 997 ; 1|2 n`, the host's scheme changed.
             if final_byte == b'n' && params.starts_with(b"?997;") {
                 self.colors.note_scheme_change();
                 return;
             }
+            let first = out.len();
             dispatch_csi(&params, final_byte, out);
+            self.held.name_release(&mut out[first..]);
             return;
         }
         // Unexpected byte inside a CSI — abort cleanly. xterm-vt100 behavior
@@ -295,8 +303,10 @@ impl StdinParser {
             b'Q' => PhysicalKey::F2,
             b'R' => PhysicalKey::F3,
             b'S' => PhysicalKey::F4,
+            // No sequence after all: Alt+Shift+O, and a key of its own.
             _ => {
-                tracing::trace!(byte = b, "unknown SS3 final byte");
+                out.extend(alt_key(b'O').map(InputEvent::Key));
+                self.feed_byte(b, out);
                 return;
             }
         };
@@ -318,7 +328,7 @@ impl StdinParser {
         }
     }
 
-    fn feed_utf8(&mut self, b: u8, expected: u8, out: &mut Vec<InputEvent>) {
+    fn feed_utf8(&mut self, b: u8, expected: u8, mods: ModSet, out: &mut Vec<InputEvent>) {
         if (b & 0xC0) != 0x80 {
             // Not a valid continuation byte. Drop accumulated bytes and
             // reinterpret `b` from the ground state — that's the
@@ -338,7 +348,7 @@ impl StdinParser {
                 out.push(InputEvent::Key(KeyEvent {
                     action: KeyAction::Press,
                     key: PhysicalKey::Unidentified,
-                    mods: ModSet::empty(),
+                    mods,
                     consumed_mods: ModSet::empty(),
                     composing: false,
                     text: Some(s.to_owned()),
@@ -352,6 +362,7 @@ impl StdinParser {
         } else {
             self.state = State::Utf8 {
                 expected: remaining,
+                mods,
             };
         }
     }
@@ -454,7 +465,9 @@ impl StdinParser {
         self.buf.clear();
         self.state = State::Ground;
         // X10 offsets all three values by 32; urxvt-1015 only the button.
+        let first = out.len();
         dispatch_legacy_mouse(cb, cx.saturating_sub(0x20), cy.saturating_sub(0x20), out);
+        self.held.name_release(&mut out[first..]);
     }
 }
 
