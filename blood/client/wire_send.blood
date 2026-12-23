@@ -277,6 +277,14 @@ pub fn follow(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId, key
     put_frame(mut out, GET_METADATA, get)
 }
 
+/// Hears of each change of the server's own metadata under `key`.
+pub fn watch_global(mut out: std.bytes.Bytes, key: str) {
+    let watch = std.bytes.Bytes.new()
+    put_field(mut watch, 1, [2])
+    put_field(mut watch, 2, std.bytes.of_str(key))
+    put_frame(mut out, SUBSCRIBE_METADATA, watch)
+}
+
 /// Metadata of the server itself, answered under `request`.
 pub fn get_global(mut out: std.bytes.Bytes, request: u32, key: str) {
     let get = std.bytes.Bytes.new()

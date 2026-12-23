@@ -45,14 +45,15 @@ pub fn attach(path: str, move target: bphux.Target, role: u8) -> u8 needs { Io }
 }
 
 fn on_terminal(mut clean: bool, input: std.os.Fd, output: std.os.Fd, path: str, move target: bphux.Target, role: u8) -> str needs { Io } fails { std.sys.IoError, std.os.Errno } {
-    let ui = Ui.open()
-    ui.moment = moment(ui.state)
     // Asked before the terminal changes, so a missing server is said on an untouched one.
     let first = dial(path)
     let .Ok(server) = move first else { return "no phux server at ${path}" }
     let size = std.sys.Tty.winsize(output) ?? { std.os.close_quiet(move server); return "standard output is not a terminal" }
     let signals = std.sys.Signals.open([.Term, .Hup, .Int]) ?? { std.os.close_quiet(move server); return "signals cannot be watched" }
+    let ui = Ui.open()
+    ui.moment = moment(ui.state)
     let t = Terminal.enter(input, output, ui.input.modes_on()) ?? {
+        ui.close()
         std.os.close_quiet(move server)
         std.sys.Signals.close(move signals) ?? {}
         return "the terminal cannot be used"
@@ -62,11 +63,14 @@ fn on_terminal(mut clean: bool, input: std.os.Fd, output: std.os.Fd, path: str, 
     core.role = role
     ui.settle(mut core)
     ui.since_ns = core.now_ns
+    ui.ask_plugins(core.now_ns)
     ui.report(mut core)
     let why = sessions(move server, input, output, signals, path, move target, mut core, mut ui)
     clean = core.clean
+    let state = ui.state.clone()
+    ui.close()
     if clean && why.is_empty() && !core.client.session.name.is_empty() {
-        left(ui.state)
+        left(state)
         let name = core.client.session.name.clone()
         why = "detached from ${name}, still running; come back with `phux attach ${name}`"
     }
@@ -160,6 +164,7 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
     let ready: Vec<std.sys.PollEvent> = []
     loop {
         ui.handle(output, mut core)?
+        ui.tend(mut core)
         // Send and draw what the last round came to.
         core.settle()
         if std.mem.take(mut core.opening) is .Some(o) { core.answer_link(o.pane, o.id, open_link(o.url)) }
@@ -168,6 +173,7 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
         if ui.dirty && now >= ui.drawn_ns + FRAME_NS {
             ui.dirty = false
             ui.drawn_ns = now
+            if !core.client.plugins.is_empty() { let names: Vec<str> = []; for t in core.client.tabs { names.push(bphux.screen.tab_name(core.client, t)) }; core.lay_sections(names) }
             ui.look.paint(output, mut core)?
         }
         // A server on its way out may take no more and still have said why: the read below tells.
@@ -181,6 +187,7 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
         if ui.dirty { wait = std.num.min(wait, ui.drawn_ns + FRAME_NS) }
         if ui.input.wake() is .Some(t) { wait = std.num.min(wait, t) }
         if core.wake() is .Some(t) { wait = std.num.min(wait, t) }
+        if ui.tend_at(now) is .Some(t) { wait = std.num.min(wait, t) }
         if until is .Some(t) { wait = std.num.min(wait, t) }
         let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(if wait > now { wait - now } else { 0 }))?
         core.now_ns = std.sys.Clock.now()

@@ -1,0 +1,103 @@
+/// The programs that run beside the loop, and what becomes of what they print.
+namespace bphux.net
+
+const PLUGIN_LIST: u64 = 1
+/// The bar's commands count from here, and plugins' actions from there.
+const COMMANDS: u64 = 1000
+const ACTIONS: u64 = 1000000
+
+const LIST_NS: u64 = 10000000000
+/// As long as the Rust client lets one take.
+const ACTION_NS: u64 = 30000000000
+const MOST_LINE: u64 = 4096
+const MOST_CARD: u64 = 12
+
+/// Every variable of this client's that an action sees.
+const PASSED: [str; 9] = ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "PHUX_BIN"]
+
+/// Asks the phux that started this client which plugins are on. One run by hand has none.
+fn Ui.ask_plugins(mut ui: Ui, now_ns: u64) needs { std.sys.Env, std.sys.Process } {
+    ui.jobs.stop(PLUGIN_LIST)
+    let phux = var("PHUX_BIN")
+    if phux.is_empty() { return }
+    let _ = ui.jobs.start(Task { tag: PLUGIN_LIST, argv: [phux, "plugin", "list", "--json"], limit_ns: LIST_NS }, now_ns)
+}
+
+/// Starts the bar's commands over, after the config was read.
+fn Ui.new_commands(mut ui: Ui) needs { std.sys.Process } {
+    for i in 0..ui.commands.len() { ui.jobs.stop(COMMANDS + i) }
+    ui.commands = ui.look.screen.commands()
+    ui.outputs.clear()
+    ui.due.clear()
+    for _ in ui.commands { ui.outputs.push(""); ui.due.push(0) }
+}
+
+/// Starts what is due and takes in what has ended.
+fn Ui.tend(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let now = core.now_ns
+    for i in 0..ui.commands.len() {
+        if now < ui.due[i] || ui.jobs.busy(COMMANDS + i) { continue }
+        ui.due[i] = now + ui.commands[i].every_ns
+        let _ = ui.jobs.start(Task { tag: COMMANDS + i, argv: ui.commands[i].argv.clone(), limit_ns: ui.commands[i].limit_ns, most: MOST_LINE }, now)
+    }
+    for r in std.mem.take(mut core.running) { ui.run_action(r, mut core) }
+    for d in ui.jobs.look(now) {
+        ui.dirty = true
+        if d.tag == PLUGIN_LIST {
+            let .Some(all) = bphux.state.read_plugins(std.bytes.of_str(d.out)) else { core.say(.Warning, "the plugins could not be listed"); continue }
+            ui.plugins = move all
+            core.client.plugins = ui.plugins.clone()
+        } else if d.tag >= ACTIONS { ui.action_done(d, mut core) }
+        else if !d.late {
+            ui.outputs[d.tag - COMMANDS] = d.out.split("\n")[0].clone()
+            core.client.outputs = ui.outputs.clone()
+        }
+    }
+}
+
+/// When a job or a command is next to be looked after.
+fn Ui.tend_at(ui: Ui, now_ns: u64) -> Option<u64> {
+    let at = ui.jobs.wake(now_ns)
+    for i in 0..ui.due.len() { if !ui.jobs.busy(COMMANDS + i) { at = .Some(std.num.min(at ?? ui.due[i], ui.due[i])) } }
+    at
+}
+
+/// Runs an action as `crates/phux-plugin/src/action_process.rs` does: in the plugin's directory, with
+/// few variables and no server to reach by accident.
+fn Ui.run_action(mut ui: Ui, r: bphux.state.PluginRun, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let state = bphux.state.plugin_state(core.state_dir, r.plugin)
+    make_dirs(state)
+    let vars: Vec<(str, str)> = []
+    for name in PASSED { if std.sys.Env.var(name) is .Some(v) { vars.push((name.clone(), v)) } }
+    for v in [("PHUX_SOCKET", "/dev/null/phux-action.sock"), ("PHUX_PLUGIN_ID", r.plugin.clone()), ("PHUX_PLUGIN_ACTION_ID", r.action.clone()), ("PHUX_PLUGIN_ROOT", r.root.clone()),
+        ("PHUX_PLUGIN_STATE", state), ("PHUX_ACTION_CONTEXT", r.context.clone())] { vars.push(v.clone()) }
+    let env: Option<std.sys.EnvMap> = try { .Some(std.sys.EnvMap.from(vars)?) } catch { std.Malformed { .. } => .None }
+    let argv = r.command.clone()
+    if argv.len() > 0 && argv[0].contains("/") && !argv[0].starts_with("/") { argv[0] = "${r.root}/${argv[0]}" }
+    ui.actions += 1
+    let tag = ACTIONS + ui.actions
+    // Without the short list it would see this client's own variables.
+    let started = env is .Some(_) && argv.len() > 0 && ui.jobs.start(Task { tag, argv, cwd: r.root.clone(), env, limit_ns: ACTION_NS, errors: true }, core.now_ns)
+    if !started { action_failed(r.plugin, r.action, "it could not be started", "", mut core); return }
+    ui.acting.push((tag, r.plugin.clone(), r.action.clone()))
+}
+
+/// Says nothing of one that went well.
+fn Ui.action_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) {
+    let .Some(i) = ui.acting.find_index({ a => a.0 == d.tag }) else { return }
+    let a = ui.acting.remove(i) ?? { return }
+    if d.status == .Some(0) { return }
+    let how = if d.late { "timed out after ${ACTION_NS / 1000000000}s (process killed)" } else if d.status is .Some(n) { "exit code ${n}" } else { "killed by signal" }
+    action_failed(a.1, a.2, how, d.out, mut core)
+}
+
+/// The end of what it printed says most often why.
+fn action_failed(plugin: str, action: str, how: str, said: str, mut core: bphux.state.Core) {
+    if core.client.overlay is .Some(_) { core.say(.Failure, "${plugin} ${action}: ${how}"); return }
+    let lines: Vec<str> = ["${plugin} ${action}", how.clone()]
+    let text = said.trim().split("\n")
+    let room = MOST_CARD - 2
+    let from = if text.len() > room { text.len() - room } else { 0 }
+    for i in from..text.len() { if !text[i].is_empty() { lines.push(text[i].clone()) } }
+    core.act(.Show { overlay: .Card { title: "Plugin action failed", lines } })
+}
