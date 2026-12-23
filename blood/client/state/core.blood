@@ -64,6 +64,11 @@ pub struct Core {
     session: Vec<u8> = [],
     ephemeral: bool = false,
     members: Vec<Member> = [],
+    peers: Vec<Peer> = [],
+    /// The durable key of each session, by its live number.
+    keys: Vec<(u32, Vec<u8>)> = [],
+    /// Finished agents the person saw before this attach: `seen_here` of the one before.
+    pub visited: Vec<PaneId> = [],
     edits: Vec<Edit> = [],
     /// The pages read so far.
     page: Page,
