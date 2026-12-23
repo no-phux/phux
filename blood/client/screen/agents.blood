@@ -69,7 +69,7 @@ fn SideData.gather_own(mut d: SideData, c: bphux.state.Client) {
                 if state == .NeedsYou { d.waiting += 1 }
                 if state == .Done { d.done += 1 }
                 let place = whereabouts(c.tabs[i], p, c.home)
-                d.list(Agent { pane: p.id.clone(), place: if place.is_empty() { "${i}" } else { place }, name, state, unseen: unseen_of(c, p) }, true)
+                d.list(Agent { pane: p.id.clone(), place: if place.is_empty() { "${i + 1}" } else { place }, name, state, unseen: unseen_of(c, p) }, true)
             }
         }
     }
