@@ -2,6 +2,7 @@
 namespace bphux.net
 
 const PLUGIN_LIST: u64 = 1
+const NOTIFIER: u64 = 2
 /// The bar's commands count from here, and plugins' actions from there.
 const COMMANDS: u64 = 1000
 const ACTIONS: u64 = 1000000
@@ -47,6 +48,7 @@ fn Ui.tend(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.
     for r in std.mem.take(mut core.running) { ui.run_action(r, mut core) }
     for e in std.mem.take(mut core.errands) { ui.run_errand(e, mut core) }
     for d in ui.jobs.look(now) {
+        if d.tag == NOTIFIER { continue }
         ui.dirty = true
         if d.tag == PLUGIN_LIST {
             ui.renew = if ui.renew is .Asked { .Due } else { .No }
