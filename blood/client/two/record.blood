@@ -1,0 +1,238 @@
+/// What a 2.0 server says of a session. A word this client does not know, such as a new state of a
+/// block, is kept as it came; a field that it has no use for is left out.
+namespace bphux.two
+
+/// Blocks that share one spot, in strip order, never none.
+@derive(Eq, Show)
+pub struct Stack { pub blocks: Vec<Key>, pub front: u64 = 0 }
+
+/// How a tab is divided. `share` is what the first side has of 10000.
+@derive(Eq, Show)
+pub enum Layout {
+    Leaf { stack: Stack },
+    Split { dir: bphux.state.SplitDir, share: u64, first: Layout, second: Layout },
+}
+
+pub const WHOLE: u64 = 10000
+
+@derive(Eq, Show)
+pub struct Session { pub key: Key, pub name: str, pub tabs: Vec<Key> = [], pub directory: str = "", pub revision: u64 = 0 }
+
+/// `name` is empty when nobody gave one.
+@derive(Eq, Show)
+pub struct Tab { pub key: Key, pub session: Key, pub name: str = "", pub locked: bool = false, pub layout: Layout, pub revision: u64 = 0 }
+
+/// Where a block runs.
+@derive(Eq, Show)
+pub enum Home { Here, On { host: Key }, Unmatched }
+
+/// Why a block is in no tab.
+@derive(Eq, Show)
+pub enum Why { Popup { client: u64 }, ShownWith { block: Key }, Other { word: str } }
+
+@derive(Eq, Show)
+pub struct Run {
+    pub id: u64,
+    /// `starting`, `running`, `stopping`, `ended`, `failed` or `lost`.
+    pub state: str,
+    /// What it exited with, or the signal that ended it.
+    pub code: Option<i64> = .None,
+    pub signal: Option<i64> = .None,
+}
+
+@derive(Eq, Show)
+pub struct Block {
+    pub key: Key,
+    /// Its short number on this server.
+    pub alias: u64 = 0,
+    pub session: Key,
+    pub home: Home = .Here,
+    /// Another host's, only shown here.
+    pub borrowed: bool = false,
+    pub creator: str = "",
+    pub flavor: str = "",
+    /// Empty when nobody gave one.
+    pub name: str = "",
+    pub detached: Option<Why> = .None,
+    pub bound_to: Option<Key> = .None,
+    /// The host and block it runs in.
+    pub runs_in: Option<(Key, Key)> = .None,
+    pub can_run_again: bool = false,
+    pub run: Option<Run> = .None,
+    pub revision: u64 = 0,
+}
+
+/// What a block says it does. Empty texts are absent.
+@derive(Eq, Show)
+pub struct Status { pub title: str = "", pub activity: str = "unknown", pub directory: str = "", pub note: str = "" }
+
+@derive(Eq, Show)
+pub struct Down { pub why: str, pub note: str = "" }
+
+/// Who sizes a block, by the number of the client, and how large it is.
+@derive(Eq, Show)
+pub struct Sized { pub cols: u64, pub rows: u64, pub unit: str, pub owner: Option<u64> = .None, pub pinned: bool = false }
+
+@derive(Eq, Show)
+pub struct Ask { pub id: str, pub title: str = "", pub body: str = "" }
+
+/// What is true of a block now and stored nowhere. The default is a new block's.
+@derive(Eq, Show)
+pub struct Live {
+    pub down: Option<Down> = .None,
+    pub status: Option<Status> = .None,
+    pub size: Option<Sized> = .None,
+    /// The client that alone may type into it, and its name.
+    pub lease: Option<(u64, str)> = .None,
+    pub asks: Vec<Ask> = [],
+    /// The strongest thing that happened in it unseen, and when.
+    pub unseen: Option<(str, u64)> = .None,
+    pub finished: Option<u64> = .None,
+}
+
+@derive(Eq, Show)
+pub struct Row { pub block: Block, pub live: Live = Live {} }
+
+@derive(Copy, Eq, Show)
+pub enum Target { Block { key: Key }, Tab { key: Key }, Session { key: Key } }
+
+/// A close that can still be undone.
+@derive(Copy, Eq, Show)
+pub struct Close { pub key: Key, pub target: Target, pub until: u64 = 0 }
+
+/// A block that is no longer in the session.
+@derive(Eq, Show)
+pub struct Left { pub block: Key, pub name: str = "", pub at: u64 = 0, pub why: str = "" }
+
+/// One whole read of a session.
+pub struct Read {
+    pub host: Key,
+    /// The server process: `live` counts from its start.
+    pub server: Key,
+    pub view: u64 = 0,
+    pub live: u64 = 0,
+    pub session: Session,
+    pub tabs: Vec<Tab> = [],
+    pub blocks: Vec<Row> = [],
+    pub closes: Vec<Close> = [],
+    pub left: Vec<Left> = [],
+}
+
+/// Which of a session's two counts a change raises: that of what is stored, or of all else.
+@derive(Copy, Eq, Show)
+pub enum At { View { n: u64 }, Live { n: u64 } }
+
+pub enum Change {
+    Session { session: Session },
+    SessionGone,
+    Tab { tab: Tab },
+    TabGone { tab: Key },
+    Block { block: Block },
+    BlockGone { block: Key },
+    Left { left: Left },
+    Closing { close: Close },
+    ClosingOver { close: Key },
+    Status { block: Key, status: Option<Status> },
+    Ask { block: Key, ask: Ask },
+    AskOver { block: Key, ask: str },
+    Unseen { block: Key, unseen: Option<(str, u64)> },
+    Finished { block: Key, at: u64 },
+    Size { block: Key, size: Option<Sized> },
+    Lease { block: Key, lease: Option<(u64, str)> },
+    Down { block: Key, down: Option<Down> },
+    /// Only reading again helps.
+    Unknown,
+}
+
+/// Everything that one commit changed.
+pub struct Update { pub server: Key, pub at: At, pub changes: Vec<Change> }
+
+pub fn Stack.holds(s: Stack, block: Key) -> bool { s.blocks.contains(block) }
+
+/// The block shown in it where nobody chose another.
+pub fn Stack.first(s: Stack) -> Key { s.blocks[s.front] }
+
+/// Every spot, the first side of each split before the second.
+pub fn Layout.stacks(l: Layout) -> Vec<view Stack> {
+    let out: Vec<view Stack> = []
+    let todo: Vec<view Layout> = [l]
+    while (try todo.pop()) is .Ok(at) {
+        match at {
+            .Leaf { stack } => { let s: view Stack = stack; out.push(s) },
+            .Split { first, second, .. } => {
+                let b: view Layout = second
+                let a: view Layout = first
+                todo.push(b)
+                todo.push(a)
+            },
+        }
+    }
+    out
+}
+
+/// Every block, those behind another included.
+pub fn Layout.blocks(l: Layout) -> Vec<Key> {
+    let out: Vec<Key> = []
+    for s in l.stacks() { for b in s.blocks { out.push(b) } }
+    out
+}
+
+pub fn Layout.stack_of(l: Layout, block: Key) -> Option<view Stack> {
+    let all = l.stacks()
+    for i in 0..all.len() { if all[i].holds(block) { return .Some(all[i]) } }
+    .None
+}
+
+pub fn Layout.holds(l: Layout, block: Key) -> bool { l.stack_of(block) is .Some(_) }
+
+/// The layout with the spots of `gone` closed up, `.None` when nothing is left.
+pub fn Layout.without(l: Layout, gone: Vec<Key>) -> Option<Layout> {
+    match l {
+        .Leaf { stack } => {
+            let front: u64 = 0
+            let blocks: Vec<Key> = []
+            for i in 0..stack.blocks.len() {
+                if gone.contains(stack.blocks[i]) { continue }
+                if i < stack.front { front += 1 }
+                blocks.push(stack.blocks[i])
+            }
+            if blocks.is_empty() { return .None }
+            let last = blocks.len() - 1
+            .Some(.Leaf { stack: Stack { blocks, front: std.num.min(front, last) } })
+        },
+        .Split { dir, share, first, second } => {
+            let a = first.without(gone)
+            let b = second.without(gone)
+            match move a {
+                .None => b,
+                .Some(x) => match move b {
+                    .None => .Some(x),
+                    .Some(y) => .Some(.Split { dir, share, first: x, second: y }),
+                },
+            }
+        },
+    }
+}
+
+/// Moves the one divider between two blocks. Nothing happens when there is none.
+pub fn Layout.set_divider(mut l: Layout, a: Key, b: Key, to: u64) {
+    if !l.holds(a) || !l.holds(b) { return }
+    let old = std.mem.replace(mut l, .Leaf { stack: Stack { blocks: [a] } })
+    l = divided(move old, a, b, to)
+}
+
+fn divided(move l: Layout, a: Key, b: Key, to: u64) -> Layout {
+    match move l {
+        .Leaf { stack } => .Leaf { stack },
+        .Split { dir, share, first, second } => {
+            let in_first = (first.holds(a), first.holds(b))
+            if in_first.0 && in_first.1 {
+                let x = divided(move first, a, b, to)
+                .Split { dir, share, first: x, second }
+            } else if !in_first.0 && !in_first.1 {
+                let y = divided(move second, a, b, to)
+                .Split { dir, share, first, second: y }
+            } else { .Split { dir, share: to, first, second } }
+        },
+    }
+}

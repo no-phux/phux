@@ -1,0 +1,246 @@
+/// The JSON of 2.0's records. What is missing or of another shape than this client knows fails, and
+/// the caller reads the session again or gives up; fields and words it does not know do not.
+namespace bphux.two
+
+fn key_of(c: std.json.Cursor, name: str) -> Key fails { std.json.Bad, std.Malformed } { Key.parse(c.field(name)?.as_str()?)? }
+
+fn opt_key(c: std.json.Cursor, name: str) -> Option<Key> fails { std.json.Bad, std.Malformed } {
+    let .Some(text) = c.opt_str(name)? else { return .None }
+    .Some(Key.parse(text)?)
+}
+
+/// Another record inside this one, unless it is absent or null.
+fn inside(c: std.json.Cursor, name: str) -> Option<std.json.Cursor> fails { std.json.Bad } {
+    let .Some(x) = c.get_field(name)? else { return .None }
+    if x.kind()? is .Null { .None } else { .Some(x) }
+}
+
+/// The word of a choice, which is either that alone or an object with the word as its only field.
+fn word_of(c: std.json.Cursor) -> str fails { std.json.Bad } {
+    if c.kind()? is .Str { return c.as_str()? }
+    let at = c
+    let .Some(f) = at.next_field()? else { return "" }
+    f.key_str()?
+}
+
+/// What a choice carries, nothing for a word alone.
+fn carried(c: std.json.Cursor, word: str) -> Option<std.json.Cursor> fails { std.json.Bad } {
+    if c.kind()? is .Str { .None } else { c.get_field(word)? }
+}
+
+fn keys(c: std.json.Cursor, name: str) -> Vec<Key> fails { std.json.Bad, std.Malformed } {
+    let out: Vec<Key> = []
+    let list = c.field(name)?
+    while list.next_elem()? is .Some(x) { out.push(Key.parse(x.as_str()?)?) }
+    out
+}
+
+/// The deepest layout phux keeps is 64 levels.
+const DEEPEST: u64 = 64
+
+fn read_layout(c: std.json.Cursor, deep: u64) -> Layout fails { std.json.Bad, std.Malformed } {
+    if deep > DEEPEST { fail std.Malformed { at: deep } }
+    let word = word_of(c)?
+    let .Some(x) = carried(c, word)? else { fail std.Malformed { at: deep } }
+    if word == "leaf" {
+        let stack = Stack { blocks: keys(x, "blocks")?, front: x.field("front")?.as_u64()? }
+        if stack.front >= stack.blocks.len() { fail std.Malformed { at: deep } }
+        return .Leaf { stack }
+    }
+    if word != "split" { fail std.Malformed { at: deep } }
+    let axis = x.field("axis")?.as_str()?
+    if axis != "row" && axis != "column" { fail std.Malformed { at: deep } }
+    let share = x.field("share")?.as_u64()?
+    if share == 0 || share >= WHOLE { fail std.Malformed { at: deep } }
+    let first = read_layout(x.field("first")?, deep + 1)?
+    let second = read_layout(x.field("second")?, deep + 1)?
+    .Split { dir: if axis == "row" { .Horizontal } else { .Vertical }, share, first, second }
+}
+
+fn read_session(c: std.json.Cursor) -> Session fails { std.json.Bad, std.Malformed } {
+    let directory = if inside(c, "attrs")? is .Some(a) { a.str_or("directory", "")? } else { "" }
+    Session { key: key_of(c, "key")?, name: c.field("name")?.as_str()?, tabs: keys(c, "tabs")?, directory, revision: c.u64_or("revision", 0)? }
+}
+
+fn read_tab(c: std.json.Cursor) -> Tab fails { std.json.Bad, std.Malformed } {
+    Tab {
+        key: key_of(c, "key")?,
+        session: key_of(c, "session")?,
+        name: c.opt_str("name")? ?? "",
+        locked: c.bool_or("locked", false)?,
+        layout: read_layout(c.field("layout")?, 1)?,
+        revision: c.u64_or("revision", 0)?,
+    }
+}
+
+fn read_home(c: std.json.Cursor) -> Home fails { std.json.Bad, std.Malformed } {
+    let word = word_of(c)?
+    if word == "here" { return .Here }
+    if word == "on" { if carried(c, word)? is .Some(x) { return .On { host: Key.parse(x.as_str()?)? } } }
+    .Unmatched
+}
+
+fn read_why(c: std.json.Cursor) -> Why fails { std.json.Bad, std.Malformed } {
+    let word = word_of(c)?
+    let .Some(x) = carried(c, word)? else { return .Other { word: word } }
+    if word == "shown_with" { return .ShownWith { block: key_of(x, "block")? } }
+    if word == "popup" {
+        // A client that this one cannot be.
+        let n = std.num.parse_u64(x.field("client")?.as_str()?) ?? { return .Other { word: "popup" } }
+        return .Popup { client: n }
+    }
+    .Other { word: word }
+}
+
+fn read_run(c: std.json.Cursor) -> Run fails { std.json.Bad } {
+    let run = Run { id: c.field("id")?.as_u64()?, state: c.field("state")?.as_str()? }
+    let .Some(o) = inside(c, "outcome")? else { return run }
+    let word = word_of(o)?
+    if carried(o, word)? is .Some(x) {
+        if word == "exited" { run.code = x.opt_i64("code")? }
+        if word == "signaled" { run.signal = x.opt_i64("signal")? }
+    }
+    run
+}
+
+fn read_block(c: std.json.Cursor) -> Block fails { std.json.Bad, std.Malformed } {
+    let b = Block { key: key_of(c, "key")?, session: key_of(c, "session")?, alias: c.field("alias")?.as_u64()? }
+    b.home = read_home(c.field("home")?)?
+    b.borrowed = c.bool_or("borrowed", false)?
+    let by = c.field("made_by")?
+    b.creator = by.field("creator")?.as_str()?
+    b.flavor = by.field("flavor")?.as_str()?
+    b.name = c.opt_str("name")? ?? ""
+    if inside(c, "detached")? is .Some(d) { b.detached = .Some(read_why(d.field("why")?)?) }
+    b.bound_to = opt_key(c, "bound_to")?
+    if inside(c, "runs_in")? is .Some(r) { b.runs_in = .Some((key_of(r, "host")?, key_of(r, "block")?)) }
+    b.can_run_again = c.field("facts")?.bool_or("can_run_again", false)?
+    if inside(c, "run")? is .Some(r) { b.run = .Some(read_run(r)?) }
+    b.revision = c.u64_or("revision", 0)?
+    b
+}
+
+fn read_status(c: std.json.Cursor) -> Status fails { std.json.Bad } {
+    Status {
+        title: c.opt_str("title")? ?? "",
+        activity: c.opt_str("activity")? ?? "unknown",
+        directory: c.opt_str("directory")? ?? "",
+        note: c.opt_str("note")? ?? "",
+    }
+}
+
+fn read_down(c: std.json.Cursor) -> Down fails { std.json.Bad } {
+    Down { why: word_of(c.field("why")?)?, note: c.opt_str("note")? ?? "" }
+}
+
+fn read_sized(c: std.json.Cursor) -> Sized fails { std.json.Bad } {
+    let size = c.field("size")?
+    let owner: Option<u64> = if inside(c, "owner")? is .Some(o) { .Some(o.field("id")?.as_u64()?) } else { .None }
+    Sized { cols: size.field("width")?.as_u64()?, rows: size.field("height")?.as_u64()?, unit: size.field("unit")?.as_str()?, owner, pinned: c.bool_or("pinned", false)? }
+}
+
+fn read_lease(c: std.json.Cursor) -> (u64, str) fails { std.json.Bad } {
+    let who = c.field("holder")?
+    (who.field("id")?.as_u64()?, who.field("name")?.as_str()?)
+}
+
+fn read_unseen(c: std.json.Cursor) -> (str, u64) fails { std.json.Bad } {
+    (word_of(c.field("what")?)?, c.field("since")?.as_u64()?)
+}
+
+fn read_ask(c: std.json.Cursor) -> Ask fails { std.json.Bad } {
+    Ask { id: c.field("id")?.as_str()?, title: c.opt_str("title")? ?? "", body: c.opt_str("body")? ?? "" }
+}
+
+fn read_close(c: std.json.Cursor) -> Close fails { std.json.Bad, std.Malformed } {
+    let on = c.field("target")?
+    let word = word_of(on)?
+    let .Some(x) = carried(on, word)? else { fail std.Malformed { at: 0 } }
+    let key = Key.parse(x.as_str()?)?
+    let target = if word == "block" { Target.Block { key } } else if word == "tab" { Target.Tab { key } } else if word == "session" { Target.Session { key } } else { fail std.Malformed { at: 0 } }
+    Close { key: key_of(c, "close")?, target, until: c.u64_or("until", 0)? }
+}
+
+fn read_left(c: std.json.Cursor) -> Left fails { std.json.Bad, std.Malformed } {
+    Left { block: key_of(c, "block")?, name: c.opt_str("name")? ?? "", at: c.u64_or("at", 0)?, why: word_of(c.field("why")?)? }
+}
+
+fn read_row(c: std.json.Cursor) -> Row fails { std.json.Bad, std.Malformed } {
+    let row = Row { block: read_block(c.field("block")?)? }
+    if inside(c, "down")? is .Some(x) { row.live.down = .Some(read_down(x)?) }
+    if inside(c, "status")? is .Some(x) { row.live.status = .Some(read_status(x)?) }
+    if inside(c, "size")? is .Some(x) { row.live.size = .Some(read_sized(x)?) }
+    if inside(c, "lease")? is .Some(x) { row.live.lease = .Some(read_lease(x)?) }
+    if inside(c, "unseen")? is .Some(x) { row.live.unseen = .Some(read_unseen(x)?) }
+    row.live.finished = c.opt_u64("finished")?
+    if inside(c, "asks")? is .Some(all) { let list = all; while list.next_elem()? is .Some(x) { row.live.asks.push(read_ask(x)?) } }
+    row
+}
+
+/// A session, or a part of one, as SESSION_VIEW has it.
+pub fn read_view(json: [u8]) -> Read fails { std.json.Bad, std.Malformed } {
+    let c = std.json.Cursor.new(json)
+    let r = Read { host: key_of(c, "host")?, server: key_of(c, "server")?, view: c.field("view")?.as_u64()?, live: c.field("live")?.as_u64()?, session: read_session(c.field("session")?)? }
+    let tabs = c.field("tabs")?
+    while tabs.next_elem()? is .Some(x) { r.tabs.push(read_tab(x)?) }
+    let blocks = c.field("blocks")?
+    while blocks.next_elem()? is .Some(x) { r.blocks.push(read_row(x)?) }
+    let closes = c.field("closes")?
+    while closes.next_elem()? is .Some(x) { r.closes.push(read_close(x)?) }
+    if inside(c, "left")? is .Some(all) { let list = all; while list.next_elem()? is .Some(x) { r.left.push(read_left(x)?) } }
+    r
+}
+
+/// Puts another part of the same read to this one. False when it is of another moment.
+pub fn Read.join(mut r: Read, move part: Read) -> bool {
+    if r.host != part.host || r.server != part.server || r.view != part.view || r.live != part.live || r.session.key != part.session.key { return false }
+    r.tabs.append_cloned(part.tabs)
+    r.blocks.append_cloned(part.blocks)
+    r.closes.append_cloned(part.closes)
+    true
+}
+
+/// What one EVENT says, as changes of a session. Nothing when it is about something else, and
+/// `Unknown` when it is one that this client cannot read.
+pub fn read_event(json: [u8]) -> Vec<Change> {
+    try { changes_in(json)? } catch { _ => [Change.Unknown] }
+}
+
+/// What the server also tells of: its own lists, and what only an owner's tools show.
+fn elsewhere(word: str) -> bool {
+    let all = ["other", "line", "line_gone", "owed", "owed_settled", "ending", "ending_over", "custom", "host", "host_gone", "client", "client_gone", "creator", "show", "data", ""]
+    all.any({ w => w == word })
+}
+
+fn changes_in(json: [u8]) -> Vec<Change> fails { std.json.Bad, std.Malformed } {
+    let c = std.json.Cursor.new(json).field("change")?
+    let word = word_of(c)?
+    if word == "session_gone" { return [.SessionGone] }
+    let .Some(x) = carried(c, word)? else { return if word == "other" { [] } else { [.Unknown] } }
+    if word == "session" { return [.Session { session: read_session(x)? }] }
+    if word == "tab" { return [.Tab { tab: read_tab(x)? }] }
+    if word == "tab_gone" { return [.TabGone { tab: key_of(x, "tab")? }] }
+    if word == "block" { return [.Block { block: read_block(x)? }] }
+    if word == "closing" { return [.Closing { close: read_close(x)? }] }
+    if word == "closing_over" { return [.ClosingOver { close: key_of(x, "close")? }] }
+    if elsewhere(word) { return [] }
+    of_block(word, x)?
+}
+
+fn of_block(word: str, x: std.json.Cursor) -> Vec<Change> fails { std.json.Bad, std.Malformed } {
+    let block = opt_key(x, "block")? ?? { return [.Unknown] }
+    if word == "block_gone" {
+        let out: Vec<Change> = [.BlockGone { block }]
+        if inside(x, "left")? is .Some(l) { out.push(.Left { left: read_left(l)? }) }
+        return out
+    }
+    if word == "status" { return [.Status { block, status: .Some(read_status(x.field("status")?)?) }] }
+    if word == "ask" { return [.Ask { block, ask: read_ask(x.field("ask")?)? }] }
+    if word == "ask_over" { return [.AskOver { block, ask: x.field("ask")?.as_str()? }] }
+    if word == "finished" { return [.Finished { block, at: x.field("at")?.as_u64()? }] }
+    if word == "size" { return [.Size { block, size: .Some(read_sized(x.field("size")?)?) }] }
+    if word == "unseen" { return [.Unseen { block, unseen: if inside(x, "unseen")? is .Some(u) { .Some(read_unseen(u)?) } else { .None } }] }
+    if word == "lease" { return [.Lease { block, lease: if inside(x, "lease")? is .Some(l) { .Some(read_lease(l)?) } else { .None } }] }
+    if word == "down" { return [.Down { block, down: if inside(x, "down")? is .Some(d) { .Some(read_down(d)?) } else { .None } }] }
+    [.Unknown]
+}

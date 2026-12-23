@@ -1,0 +1,65 @@
+/// Protocol 2.0: the records of its server, its frames, and what this client keeps for itself. Pure:
+/// bytes in, bytes out. The Rust code this follows is `phux-protocol/src/v2` and
+/// `phux-client-core/src/blocks`.
+namespace bphux.two
+
+/// 16 random bytes that name a host, session, tab, block or operation for good.
+@derive(Copy, Eq, Ord, Show)
+pub struct Key { pub hi: u64 = 0, pub lo: u64 = 0 }
+
+/// A key as 2.0's JSON has it: 26 letters.
+const KEY_TEXT: u64 = 26
+const LETTERS: [u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567"
+
+pub fn Key.of(b: [u8]) -> Key fails { std.Malformed } {
+    if b.len() != 16 { fail std.Malformed { at: 0 } }
+    let at: u64 = 0
+    Key { hi: bphux.read_uint(b, mut at, 8)?, lo: bphux.read_uint(b, mut at, 8)? }
+}
+
+pub fn Key.put(k: Key, mut out: std.bytes.Bytes) {
+    out.push_u64_be(k.hi)
+    out.push_u64_be(k.lo)
+}
+
+pub fn Key.bytes(k: Key) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    k.put(mut b)
+    b
+}
+
+pub fn Key.is_zero(k: Key) -> bool { k.hi == 0 && k.lo == 0 }
+
+pub fn Key.text(k: Key) -> str {
+    let out = ""
+    let held: u64 = 0
+    let bits: u64 = 0
+    let b = k.bytes()
+    for x in b.view_of() {
+        held = ((held << 8) | x.to_u64()) & 0xFFFF
+        bits += 8
+        while bits >= 5 {
+            bits -= 5
+            std.text.push_scalar(mut out, LETTERS[(held >> bits) & 31].to_u32())
+        }
+    }
+    std.text.push_scalar(mut out, LETTERS[(held << (5 - bits)) & 31].to_u32())
+    out
+}
+
+pub fn Key.parse(text: str) -> Key fails { std.Malformed } {
+    if text.len() != KEY_TEXT { fail std.Malformed { at: 0 } }
+    let out = std.bytes.Bytes.new()
+    let held: u64 = 0
+    let bits: u64 = 0
+    for i in 0..KEY_TEXT {
+        let c = text.byte(i)
+        let value = if c >= 'a' && c <= 'z' { c - 'a' } else if c >= '2' && c <= '7' { c - '2' + 26 } else { fail std.Malformed { at: i } }
+        held = ((held << 5) | value.to_u64()) & 0xFFFF
+        bits += 5
+        if bits >= 8 { bits -= 8; out.push_byte(((held >> bits) & 255).to_u8()) }
+    }
+    // The last letter has two bits to spare, which a writer leaves empty.
+    if held & 3 != 0 { fail std.Malformed { at: KEY_TEXT - 1 } }
+    Key.of(out)?
+}
