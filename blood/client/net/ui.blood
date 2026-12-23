@@ -59,6 +59,7 @@ fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { 
     let layers = config_layers(mut problems)
     let theme = theme_of(layers, mut problems)
     ui.input.reload(layers)
+    ui.input.plugin_keys(ui.plugins)
     problems.append_move(std.mem.take(mut ui.input.problems))
     ui.input.problems = move problems
     ui.look.reload(layers, theme)

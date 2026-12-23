@@ -51,6 +51,8 @@ fn Ui.tend(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.
             let .Some(all) = bphux.state.read_plugins(std.bytes.of_str(d.out)) else { core.say(.Warning, "the plugins could not be listed"); continue }
             ui.plugins = move all
             core.client.plugins = ui.plugins.clone()
+            ui.input.plugin_keys(ui.plugins)
+            ui.look.keys(ui.input)
         } else if d.tag >= ERRANDS { ui.errand_done(d, mut core) }
         else if d.tag >= ACTIONS { ui.action_done(d, mut core) }
         else if !d.late {
