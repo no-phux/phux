@@ -9,7 +9,7 @@
 
 use phux_client::layout_ops::{LayoutOps, LayoutOpsError, ReadArrangement};
 use phux_protocol::ResourceId;
-use phux_protocol::ids::SessionId;
+use phux_protocol::ids::{ResourceKey, SessionId};
 use phux_protocol::wire::frame::{
     ArrangementGroup, ArrangementOwner, ArrangementValue, EntryTarget, ResourceRecord,
 };
@@ -236,6 +236,17 @@ impl ArrangementLink {
         self.action_placement
             .as_ref()
             .filter(|placement| placement.server.as_deref() == Some(server))
+    }
+
+    /// Whether `resource` is a member that had no live handle at the last
+    /// read, so the document that read gave leaves it out.
+    pub(in crate::attach) fn lacks_live(&self, resource: &ResourceKey) -> bool {
+        self.action_placement.as_ref().is_some_and(|placement| {
+            placement
+                .members
+                .iter()
+                .any(|member| member.key == *resource && member.live.is_none())
+        })
     }
 
     /// Read the session's arrangement in handle space; `Ok(None)` when the

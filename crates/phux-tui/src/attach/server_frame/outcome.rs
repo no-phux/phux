@@ -103,6 +103,9 @@ pub(in crate::attach) struct FrameOutcome {
     /// The attached session's arrangement record changed on the server:
     /// read it again (`ORGANIZATION` servers only).
     pub(in crate::attach) arrangement_changed: bool,
+    /// A resource's process started. One the arrangement places but could
+    /// not show, because it had ended, can be shown now.
+    pub(in crate::attach) resource_started: Option<phux_protocol::ids::ResourceKey>,
     /// Another session's arrangement record changed on the server: read it
     /// again for the peer caches (`ORGANIZATION` servers only).
     pub(in crate::attach) peer_arrangement_changed: Option<SessionKey>,

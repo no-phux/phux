@@ -2,7 +2,9 @@
 
 use phux_protocol::ResourceKind;
 use phux_protocol::ids::{ClientId, ResourceId};
-use phux_protocol::wire::frame::{AgentEvent, ArrangementOwner, FrameKind, ResourceLifecycle};
+use phux_protocol::wire::frame::{
+    AgentEvent, ArrangementOwner, ExecState, FrameKind, ResourceLifecycle,
+};
 
 use super::closed::session_deleted;
 use super::spawned::{close_floating, hold_failed_floating};
@@ -160,6 +162,17 @@ fn fold_org_event<W: crate::attach::RenderSink>(
         AgentEvent::ResourceRenamed { .. } => {
             return FrameOutcome {
                 arrangement_changed: true,
+                ..FrameOutcome::default()
+            };
+        }
+        // A relaunch changes no arrangement: the record already names the pane.
+        AgentEvent::ActivationChanged {
+            resource,
+            state: ExecState::Running,
+            ..
+        } => {
+            return FrameOutcome {
+                resource_started: Some(*resource),
                 ..FrameOutcome::default()
             };
         }
