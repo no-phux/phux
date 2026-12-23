@@ -254,7 +254,7 @@ fn side_hit(look: Look, d: SideData, r: bphux.state.Rect, col: u64, row: u64) ->
         .Agents | .MoreAgents => .Button { action: "agent-fleet" },
         .Sessions | .MoreSessions => .Button { action: "session-picker" },
         .Agent { index } => .Pane { pane: d.agents[index].pane.clone(), col: 0, row: 0 },
-        .Session { index } => .Session { name: d.sessions[index].clone() },
+        .Session { index } => .Session { name: d.sessions[index].name.clone() },
         .TabRow { index } => .Tab { index },
         .NewTab => .Button { action: "new-tab" },
         .Filter => {
@@ -266,6 +266,7 @@ fn side_hit(look: Look, d: SideData, r: bphux.state.Rect, col: u64, row: u64) ->
             }
             .Nothing
         },
-        .NoAgents | .Blank => .Nothing,
+        .Entry { section, index } => .Pane { pane: d.sections[section].entries[index].pane.clone(), col: 0, row: 0 },
+        .NoAgents | .Section { .. } | .NoEntries | .MoreEntries { .. } | .Blank => .Nothing,
     }
 }

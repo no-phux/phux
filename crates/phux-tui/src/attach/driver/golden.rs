@@ -8,16 +8,22 @@ use std::time::UNIX_EPOCH;
 use phux_client::agent_meta::AgentMetaState;
 use phux_config::parse_with_defaults;
 
-use super::*;
+use phux_core::screen::{CellColor, RenderedFrame};
+use phux_protocol::ids::ResourceId;
+use ratatui::buffer::Buffer;
+
+use crate::attach::chrome_ctx::ChromeCtx;
 use crate::attach::paint::{SidebarEdge, SidebarReservation};
-use crate::attach::pane_state::{ExitMark, published_test_state};
-use crate::layout::{LayoutNode, SplitDir};
+use crate::attach::pane_state::{ExitMark, PaneSlot, published_test_state};
+use crate::attach::rendered::{compose_full_frame_cells, overlay_buffer};
+use crate::layout::{LayoutNode, LayoutState, SplitDir};
 use crate::render::Theme;
+use crate::render::chrome::dividers::compose_buffer as compose_divider_buffer;
 use crate::render::chrome::sidebar::{AgentEntry, SessionRosterEntry, SidebarPainter};
-use crate::render::chrome::status_bar::Notice;
 use crate::render::chrome::status_bar::widgets::{
     CellStyle as WidgetStyle, WindowBadge, WindowInfo,
 };
+use crate::render::chrome::status_bar::{Notice, StatusBarPainter};
 use crate::render::theme::{Depth, Outer};
 use crate::test_util::window;
 
@@ -25,12 +31,14 @@ mod badges;
 mod marks;
 mod overlays;
 
+type Outcome<T> = Result<T, Box<dyn std::error::Error>>;
+/// Each frame's name and lines.
+type Frames = Vec<(&'static str, Vec<String>)>;
+
 /// Where the Blood client keeps its copy.
-fn dir() -> std::path::PathBuf {
-    std::path::PathBuf::from(
-        std::env::var_os("CARGO_MANIFEST_DIR").expect("the test runner sets CARGO_MANIFEST_DIR"),
-    )
-    .join("../../blood/client/screen")
+fn dir() -> Outcome<std::path::PathBuf> {
+    let root = std::env::var_os("CARGO_MANIFEST_DIR").ok_or("no CARGO_MANIFEST_DIR")?;
+    Ok(std::path::Path::new(&root).join("../../blood/client/screen"))
 }
 
 /// The shipped bar, with fixed words where the clock stands.
@@ -51,6 +59,19 @@ const RIGHT: &[u8] =
 /// A colour that runs on past the pane's edge, with a wide character across it.
 const WIDE: &[u8] = "\x1b[44m012345678901234567890123456\u{65e5}\u{672c}".as_bytes();
 
+const THEME: &str = r##"background = "#0b0e14"
+foreground = "#c9d1d9"
+color0 = "#1b1f27"
+red = "#ff6b6b"
+color2 = "#7ee787"
+yellow = "#f2cc60"
+blue = "#5e9cff"
+purple = "#d2a8ff"
+cyan = "#56d4dd"
+color8 = "#6e7681"
+selection_background = "#264f78"
+"##;
+
 struct Scene {
     name: &'static str,
     size: (u16, u16),
@@ -70,6 +91,8 @@ enum Ground {
     Dark,
     /// On a light background.
     Light,
+    /// Under the theme file [`THEME`].
+    Themed,
     /// The sidebar on the right and the bar at the bottom.
     Mirrored,
 }
@@ -81,6 +104,8 @@ enum Over {
     Numbers,
     /// Held by another client, stopped, and typed into by others.
     Held,
+    /// Agents in the other session, and what plugins add to the sidebar.
+    Peers,
     /// The machine of the focused pane does not answer.
     Down,
     /// The whole bar as an alarm. The words are the Blood client's: this
@@ -153,12 +178,23 @@ fn more_scenes() -> Vec<Scene> {
             ..PLAIN
         },
         Scene {
+            name: "themed",
+            ground: Ground::Themed,
+            strip: 20,
+            ..PLAIN
+        },
+        Scene {
             name: "mirrored",
             ground: Ground::Mirrored,
             strip: 20,
             third: true,
             ..PLAIN
         },
+    ]
+}
+
+fn marked_scenes() -> Vec<Scene> {
+    vec![
         Scene {
             name: "copying",
             over: Over::Copy,
@@ -183,6 +219,13 @@ fn more_scenes() -> Vec<Scene> {
             over: Over::Held,
             third: true,
             size: (110, 9),
+            ..PLAIN
+        },
+        Scene {
+            name: "peers",
+            over: Over::Peers,
+            strip: 20,
+            size: (80, 24),
             ..PLAIN
         },
         Scene {
@@ -245,13 +288,13 @@ fn badge(theme: &Theme) -> WindowBadge {
 }
 
 /// The bar and the sidebar, told what the driver would tell them.
-fn painters(scene: &Scene, theme: &Theme) -> (StatusBarPainter, SidebarPainter) {
+fn painters(scene: &Scene, theme: &Theme) -> Outcome<(StatusBarPainter, SidebarPainter)> {
     let text = if scene.ground == Ground::Mirrored {
         CONFIG.replace("[status]", "[status]\nposition = \"bottom\"")
     } else {
         CONFIG.to_owned()
     };
-    let config = parse_with_defaults(&text, std::path::Path::new("golden.toml")).expect("config");
+    let config = parse_with_defaults(&text, std::path::Path::new("golden.toml"))?;
     let windows = vec![
         WindowInfo {
             exited: scene.exited.then(|| "3".to_owned()),
@@ -266,9 +309,7 @@ fn painters(scene: &Scene, theme: &Theme) -> (StatusBarPainter, SidebarPainter) 
     let mut bar = if scene.over == Over::Alarm {
         StatusBarPainter::error_line("lost the server: closed · trying again (2)")
     } else {
-        crate::settings::compose_status_bar(&config, &[])
-            .expect("bar")
-            .expect("a bar")
+        crate::settings::compose_status_bar(&config, &[])?.ok_or("no bar")?
     };
     bar.set_theme(theme);
     bar.set_windows(windows.clone());
@@ -289,16 +330,23 @@ fn painters(scene: &Scene, theme: &Theme) -> (StatusBarPainter, SidebarPainter) 
                 name: name.to_owned(),
                 active,
                 selectable: true,
-                blocked: usize::from(active),
+                blocked: match (scene.over, active) {
+                    (Over::Peers, false) => 2,
+                    _ => usize::from(active),
+                },
+                done_unvisited: usize::from(scene.over == Over::Peers && !active),
                 ..SessionRosterEntry::default()
             })
             .to_vec(),
     );
-    (bar, strip)
+    if scene.over == Over::Peers {
+        badges::peers(&mut strip);
+    }
+    Ok((bar, strip))
 }
 
-fn frame(scene: &Scene) -> RenderedFrame {
-    let theme = Theme::house(&Outer {
+fn theme(scene: &Scene) -> Outcome<Theme> {
+    let outer = Outer {
         depth: scene.depth,
         background: (scene.ground == Ground::Light).then(|| {
             phux_design::Roles::house(phux_design::Mode::Light)
@@ -307,7 +355,20 @@ fn frame(scene: &Scene) -> RenderedFrame {
                 .rgb()
         }),
         ..Outer::default()
-    });
+    };
+    if scene.ground == Ground::Themed {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("colors.toml");
+        std::fs::write(&file, THEME)?;
+        let colors = phux_config::theme::load_file(&file)?;
+        Ok(Theme::from_colors_in(&colors, &outer))
+    } else {
+        Ok(Theme::house(&outer))
+    }
+}
+
+fn frame(scene: &Scene) -> Outcome<RenderedFrame> {
+    let theme = theme(scene)?;
     let layout = LayoutState {
         tree: Some(tree(scene.third, scene.over)),
         focus: Some(badges::id(2, scene.over)),
@@ -325,8 +386,8 @@ fn frame(scene: &Scene) -> RenderedFrame {
     } else {
         crate::render::chrome::status_bar::Position::Top
     };
-    let content = super::super::paint::content_rect(scene.size, Some(position), sidebar);
-    let rects = super::super::multi_pane::compute_layout_in(&layout, content, scene.size).rects;
+    let content = crate::attach::paint::content_rect(scene.size, Some(position), sidebar);
+    let rects = crate::attach::multi_pane::compute_layout_in(&layout, content, scene.size).rects;
     let ids: Vec<_> = (1..=if scene.third { 3 } else { 2 })
         .map(|n| badges::id(n, scene.over))
         .collect();
@@ -336,22 +397,23 @@ fn frame(scene: &Scene) -> RenderedFrame {
         .map(|(id, bytes)| (id, rects[id].w, rects[id].h, bytes))
         .collect();
     let (kernel, _, mut panes) = published_test_state(&entries);
-    panes.get_mut(&ids[0]).expect("pane").foreground = Some("zsh".to_owned());
-    panes.get_mut(&ids[1]).expect("pane").foreground = Some("nvim".to_owned());
+    panes.get_mut(&ids[0]).ok_or("no pane")?.foreground = Some("zsh".to_owned());
+    panes.get_mut(&ids[1]).ok_or("no pane")?.foreground = Some("nvim".to_owned());
     for slot in panes.values_mut() {
         slot.cwd = Some("/srv/app".to_owned());
     }
     if scene.exited {
-        panes.get_mut(&ids[1]).expect("pane").exited = Some(ExitMark {
+        panes.get_mut(&ids[1]).ok_or("no pane")?.exited = Some(ExitMark {
             status: Some(3),
             signal: None,
         });
-        panes.get_mut(&ids[1]).expect("pane").ran = Some(std::time::Duration::from_millis(4_240));
+        panes.get_mut(&ids[1]).ok_or("no pane")?.ran =
+            Some(std::time::Duration::from_millis(4_240));
     }
 
-    let (mut bar, mut strip) = painters(scene, &theme);
+    let (mut bar, mut strip) = painters(scene, &theme)?;
     if scene.over != Over::Alarm {
-        badges::dress(scene.over, &mut panes, &mut bar);
+        badges::dress(scene.over, &mut panes, &mut bar)?;
     }
     let chrome = ChromeCtx {
         sidebar,
@@ -370,11 +432,11 @@ fn frame(scene: &Scene) -> RenderedFrame {
     );
     // A snapshot leaves out two things the screen has: the ground under the
     // blanks around a title, and that an ended pane shows no cursor.
-    let multi = super::super::multi_pane::compute_layout_in(&layout, content, scene.size);
-    let rail = super::super::paint::content_layout(scene.size, Some(position), sidebar).rail;
+    let multi = crate::attach::multi_pane::compute_layout_in(&layout, content, scene.size);
+    let rail = crate::attach::paint::content_layout(scene.size, Some(position), sidebar).rail;
     let lines =
         compose_divider_buffer(&multi, content, rail, layout.focus.as_ref(), &theme, |id| {
-            super::super::pane_state::pane_label(&kernel, &panes, id)
+            crate::attach::pane_state::pane_label(&kernel, &panes, id)
         });
     overlay_buffer(&mut frame, &lines, (0, 0), false);
     if scene.exited {
@@ -382,17 +444,17 @@ fn frame(scene: &Scene) -> RenderedFrame {
     }
     match scene.over {
         Over::Copy => {
-            let slot = panes.get_mut(&ids[1]).expect("pane");
+            let slot = panes.get_mut(&ids[1]).ok_or("no pane")?;
             let place = (&ids[1], multi.rects[&ids[1]], content);
-            marks::copy(&mut frame, &kernel, slot, place, &theme);
+            marks::copy(&mut frame, &kernel, slot, place, &theme)?;
         }
         Over::Numbers => {
             let rects: Vec<_> = ids.iter().map(|id| multi.rects[id]).collect();
-            marks::numbers(&mut frame, &rects, &theme);
+            marks::numbers(&mut frame, &rects, &theme)?;
         }
-        Over::Nothing | Over::Alarm | Over::Held | Over::Down => {}
+        Over::Nothing | Over::Alarm | Over::Held | Over::Down | Over::Peers => {}
     }
-    frame
+    Ok(frame)
 }
 
 fn color(c: CellColor) -> String {
@@ -434,7 +496,9 @@ fn lines(frame: &RenderedFrame) -> Vec<String> {
     for y in 0..frame.rows {
         let (mut text, mut styles, mut last) = (String::new(), String::new(), String::new());
         for x in 0..frame.cols {
-            let cell = frame.cell(y, x).expect("cell");
+            let Some(cell) = frame.cell(y, x) else {
+                continue;
+            };
             text.push_str(&cell.grapheme);
             let now = style(cell);
             if cell.grapheme.is_empty() || now == last {
@@ -450,9 +514,9 @@ fn lines(frame: &RenderedFrame) -> Vec<String> {
 }
 
 /// A Blood source file with one function for each frame.
-fn source(frames: Vec<(&'static str, Vec<String>)>) -> String {
+fn source(frames: Frames) -> String {
     let mut out = String::from(
-        "/// Frames as the Rust client draws them, written by its test `attach::rendered::golden`\n\
+        "/// Frames as the Rust client draws them, written by its test `attach::driver::golden`\n\
          /// (`BLOOD_GOLDEN=write`). Do not edit.\n\
          namespace bphux.screen\n",
     );
@@ -478,28 +542,30 @@ fn source(frames: Vec<(&'static str, Vec<String>)>) -> String {
 }
 
 #[test]
-fn the_blood_client_is_given_these_frames() {
-    let drawn = |scenes: Vec<Scene>| {
+fn the_blood_client_is_given_these_frames() -> Outcome<()> {
+    let drawn = |scenes: Vec<Scene>| -> Outcome<Frames> {
         scenes
             .iter()
-            .map(|s| (s.name, lines(&frame(s))))
-            .collect::<Vec<_>>()
+            .map(|s| Ok((s.name, lines(&frame(s)?))))
+            .collect()
     };
     for (file, now) in [
-        ("golden_data_tests.blood", source(drawn(scenes()))),
-        ("golden_more_tests.blood", source(drawn(more_scenes()))),
-        ("golden_keys_tests.blood", source(overlays::keys())),
-        ("golden_boxes_tests.blood", source(overlays::boxes())),
+        ("golden_data_tests.blood", source(drawn(scenes())?)),
+        ("golden_more_tests.blood", source(drawn(more_scenes())?)),
+        ("golden_marks_tests.blood", source(drawn(marked_scenes())?)),
+        ("golden_keys_tests.blood", source(overlays::keys()?)),
+        ("golden_boxes_tests.blood", source(overlays::boxes()?)),
     ] {
-        let path = dir().join(file);
+        let path = dir()?.join(file);
         if std::env::var_os("BLOOD_GOLDEN").is_some_and(|v| v == "write") {
-            std::fs::write(&path, &now).expect("write the golden frames");
+            std::fs::write(&path, &now)?;
         }
-        let held = std::fs::read_to_string(&path).expect("read the golden frames");
+        let held = std::fs::read_to_string(&path)?;
         assert!(
             held == now,
             "this client draws other frames than {file} holds. If that is meant, run the test \
              with BLOOD_GOLDEN=write, then `blood test screen/` in blood/client."
         );
     }
+    Ok(())
 }

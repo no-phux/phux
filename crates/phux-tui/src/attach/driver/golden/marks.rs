@@ -18,16 +18,15 @@ const SELECTED: SelectionRect = SelectionRect {
 };
 
 /// `bytes` as a terminal of `size` shows them.
-fn replay(bytes: &[u8], size: (u16, u16)) -> RenderedFrame {
+fn replay(bytes: &[u8], size: (u16, u16)) -> Outcome<RenderedFrame> {
     let id = ResourceId::local(99);
     let (kernel, _, mut panes) = published_test_state(&[(&id, size.0, size.1, bytes)]);
     let mut out = RenderedFrame::blank(size.0, size.1);
-    let walk = published_replica(&kernel, &id).expect("replica");
-    let slot = panes.get_mut(&id).expect("slot");
+    let walk = published_replica(&kernel, &id).ok_or("no replica")?;
+    let slot = panes.get_mut(&id).ok_or("no slot")?;
     slot.renderer
-        .render_at_cells(walk, &mut out, (0, 0), size)
-        .expect("cells");
-    out
+        .render_at_cells(walk, &mut out, (0, 0), size)?;
+    Ok(out)
 }
 
 /// Moves `rect` over. A wide character the rect cuts in half goes, as on a
@@ -55,19 +54,18 @@ pub(super) fn copy(
     slot: &mut PaneSlot,
     (id, rect, content): (&ResourceId, crate::layout::Rect, crate::layout::Rect),
     theme: &Theme,
-) {
+) -> Outcome<()> {
     let size = (frame.cols, frame.rows);
     let mut bytes = Vec::new();
     slot.renderer.set_copy_marks(CopyMarks {
         selection: Some(SELECTED),
         ..CopyMarks::default()
     });
-    let walk = published_replica(kernel, id).expect("replica");
+    let walk = published_replica(kernel, id).ok_or("no replica")?;
     slot.renderer
-        .render_at_full(walk, &mut bytes, (rect.x, rect.y), (rect.w, rect.h))
-        .expect("render");
-    paint_copy_mode_status(&mut bytes, SELECTED, None, content, size, theme).expect("status");
-    let shown = replay(&bytes, size);
+        .render_at_full(walk, &mut bytes, (rect.x, rect.y), (rect.w, rect.h))?;
+    paint_copy_mode_status(&mut bytes, SELECTED, None, content, size, theme)?;
+    let shown = replay(&bytes, size)?;
     // The bytes carry a palette colour as the RGB it stands for, so only the
     // attribute copy mode adds is taken.
     for y in rect.y..rect.y + rect.h {
@@ -84,13 +82,18 @@ pub(super) fn copy(
     };
     take(frame, &shown, row);
     frame.cursor = None;
+    Ok(())
 }
 
-pub(super) fn numbers(frame: &mut RenderedFrame, rects: &[crate::layout::Rect], theme: &Theme) {
+pub(super) fn numbers(
+    frame: &mut RenderedFrame,
+    rects: &[crate::layout::Rect],
+    theme: &Theme,
+) -> Outcome<()> {
     let mut bytes = Vec::new();
     let spots = (1..).zip(rects).map(|(n, r)| (n, *r, n == 2));
-    paint_numbers(&mut bytes, spots, theme).expect("numbers");
-    let shown = replay(&bytes, (frame.cols, frame.rows));
+    paint_numbers(&mut bytes, spots, theme)?;
+    let shown = replay(&bytes, (frame.cols, frame.rows))?;
     for r in rects {
         let (w, h) = if r.w >= 5 && r.h >= 3 { (5, 3) } else { (1, 1) };
         let spot = crate::layout::Rect {
@@ -101,4 +104,5 @@ pub(super) fn numbers(frame: &mut RenderedFrame, rects: &[crate::layout::Rect], 
         };
         take(frame, &shown, spot);
     }
+    Ok(())
 }

@@ -78,12 +78,7 @@ fn Input.mouse(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, m: b
         .Divider { path, upright, area } => {
             if m.kind is .Down && m.button == B_LEFT { i.drag = .Divider { path: path.clone(), upright, area } }
         },
-        .Tab { index } => { if m.kind is .Down && m.button == B_LEFT { i.out.push(.SelectTab { index }) } },
-        .Session { name } => { if m.kind is .Down && m.button == B_LEFT { i.out.push(.SwitchSession { name: name.clone() }) } },
-        .Button { action } => { if m.kind is .Down && m.button == B_LEFT { i.run(c, focus_of(c), Named.bare(canonical_action(action))) } },
-        // Only an overlay has these.
-        .Scope { .. } => {},
-        .Row { .. } | .Answer { .. } | .Overlay | .Nothing => {},
+        _ => { if m.kind is .Down && m.button == B_LEFT { i.choose(c, hit) } },
     }
 }
 
