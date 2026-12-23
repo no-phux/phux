@@ -53,8 +53,8 @@ Rust in a module of its own.
   | Nix package on an Intel Mac | libghostty | `nix/package.nix` |
   | Android app and app library | libghostty | `cargo xtask android build`, `packaging/build-mobile-ffi-android.sh` |
 
-  The macOS and iOS app builds and the Nix package on x86-64 and macOS have not
-  run yet; `rune-macos.yml` and `nix-package.yml` are what would prove them.
+  Not run yet: the macOS and iOS app builds (`rune-macos.yml`), and the whole Nix
+  package (`nix-package.yml`), of which only the arm64 Linux engine was built.
 - Android stays because Blood makes no static library for it
   (`--staticlib is supported for arm64 Apple and Linux ELF targets only`), does not
   know x86_64 Android at all, and needs API 28 where phux supports 24. An Intel
