@@ -95,6 +95,8 @@ pub struct Pane {
     pub holder: Option<bool> = .None,
     /// The machine it is on does not answer.
     pub down: bool = false,
+    /// Why its program does not run, written under what it showed last. Empty while it runs.
+    pub stopped: str = "",
     /// Lines above what is here cannot be had.
     pub history_lost: bool = false,
     /// Another client that typed into it just now.

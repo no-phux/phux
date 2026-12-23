@@ -92,10 +92,11 @@ fn read_why(c: std.json.Cursor) -> Why fails { std.json.Bad, std.Malformed } {
     .Other { word: word }
 }
 
-fn read_run(c: std.json.Cursor) -> Run fails { std.json.Bad } {
-    let run = Run { id: c.field("id")?.as_u64()?, state: c.field("state")?.as_str()? }
+fn read_run(c: std.json.Cursor) -> Run fails { std.json.Bad, std.Malformed } {
+    let run = Run { id: c.field("id")?.as_u64()?, state: c.field("state")?.as_str()?, server: opt_key(c, "server")? ?? Key {} }
     let .Some(o) = inside(c, "outcome")? else { return run }
     let word = word_of(o)?
+    run.how = word.clone()
     if carried(o, word)? is .Some(x) {
         if word == "exited" { run.code = x.opt_i64("code")? }
         if word == "signaled" { run.signal = x.opt_i64("signal")? }

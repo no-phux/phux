@@ -10,3 +10,10 @@ test "an event has the bytes 2.0 promises" {
     assert Typed.Paste { text: [104, 105], trusted: true }.bytes() == b"\x03\x00\x00\x00\x00\x02hi"
     assert Typed.Focus { gained: true }.bytes() == b"\x02\x00"
 }
+
+test "a note goes under what a terminal shows, word by word" {
+    let r = Replica.new(12, 4)
+    r.screen.feed(b"one\r\ntwo\r\nthree")
+    r.add_note("it ended a while ago")
+    assert r.text() == "two\nthree\nit ended a\nwhile ago\n"
+}

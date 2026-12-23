@@ -38,6 +38,10 @@ pub struct Run {
     /// What it exited with, or the signal that ended it.
     pub code: Option<i64> = .None,
     pub signal: Option<i64> = .None,
+    /// The word for how it ended, such as `exited` or `unobserved`.
+    pub how: str = "",
+    /// The server process it ran under.
+    pub server: Key = Key {},
 }
 
 @derive(Eq, Show)

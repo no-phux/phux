@@ -36,8 +36,33 @@ pub fn Replica.view_frame(mut r: Replica, kind: u8, body: [u8]) -> bool {
 /// Shows a line of text and nothing else, such as why there is no terminal.
 pub fn Replica.note(mut r: Replica, text: str) {
     let next = blank(r.screen.rows(), r.screen.cols())
-    next.feed(std.bytes.of_str(text))
+    next.feed(std.bytes.of_str(in_rows(text, r.screen.cols())))
     r.screen = move next
     r.gen = Generation { stream: 0, bootstrap: 1 }
     r.phase = .Live
+}
+
+/// Writes some words under everything on the screen, which moves up for them.
+pub fn Replica.add_note(mut r: Replica, text: str) {
+    // Out of any region a program left, and to the last row, or a new one when that is taken.
+    let taken = !r.screen.row_text(r.screen.rows() - 1).trim().is_empty()
+    r.screen.feed(b"\x1b[r\x1b[999;1H\x1b[0;7m")
+    if taken { r.screen.feed(b"\r\n") }
+    r.screen.feed(std.bytes.of_str(in_rows(text, r.screen.cols())))
+    r.screen.feed(b"\x1b[0m\x1b[?25l")
+    r.drop_replies()
+}
+
+/// `text` with a line break where the next word would not fit.
+fn in_rows(text: str, cols: u64) -> str {
+    let out = ""
+    let at: u64 = 0
+    for word in text.split(" ") {
+        let n = std.text.str_width(word)
+        if at > 0 && at + 1 + n > cols { out.push("\r\n"); at = 0 }
+        if at > 0 { out.push(" "); at += 1 }
+        out.push(word)
+        at += n
+    }
+    out
 }

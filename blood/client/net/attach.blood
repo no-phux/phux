@@ -127,6 +127,8 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
         let at_once = core.placed
         if core.placed { tries = 0; refused = 0 }
         let two = std.mem.take(mut core.two)
+        // What they showed last stays until there is something newer.
+        let kept: Vec<bphux.state.Pane> = []
         match move next {
             .Over { why } => { core.two = move two; return why },
             .Go { target: to } => {
@@ -175,6 +177,7 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
         let seen = core.seen_here()
         let plain = core.plain
         let marks = std.mem.take(mut core.marks)
+        if two is .Some(_) { kept = std.mem.take(mut core.client.panes) }
         core = fresh(core.client.cols, core.client.rows)
         core.client.sidebar = sidebar
         core.role = role
@@ -184,7 +187,7 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
         core.visited = move seen
         core.marks = move marks
         match move two {
-            .Some(l) => { let next = move l; next.renew(); core.meet(move next) },
+            .Some(l) => { let next = move l; next.renew(); core.meet(move next); core.client.panes = move kept },
             .None => {},
         }
         ui.settle(mut core)

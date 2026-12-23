@@ -17,11 +17,7 @@ export interface Two {
   readonly rust: string;
 }
 
-export async function twoCheck(
-  two: Two,
-  phux: string,
-  say: (line: string) => void,
-): Promise<void> {
+export async function twoCheck(two: Two, phux: string, say: (line: string) => void): Promise<void> {
   // Each client runs in a pane of this 1.x server, which says what is on its screen.
   const desk = new Server(phux);
   const dir = mkdtempSync(join(tmpdir(), "bphux2-"));
@@ -133,11 +129,18 @@ export async function twoCheck(
       "and is attached to again when it returns",
       () => !text().includes("trying again") && text().includes("+ session") && divided(),
     );
+    await step("its programs ended with it, and it says so", () => text().includes("Press Enter"));
+    await step("what they showed last is still there", () => text().includes("left"));
+    keys("Enter");
+    await step("Enter starts one again", () =>
+      half(0)
+        .concat(right())
+        .some((line) => line.trim() === "$"),
+    );
     keys("echo ba''ck", "Enter");
     await step("typing works again", () => /back/.test(text()));
     process.kill(Number(readFileSync(pidFile, "utf8")), "SIGTERM");
     await step("SIGTERM gives the terminal back", () => left(143));
-
   } finally {
     await stop("SIGTERM");
     await desk.close();

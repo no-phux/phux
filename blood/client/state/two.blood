@@ -61,7 +61,11 @@ fn Core.picture(mut c: Core, block: bphux.two.Key, kind: u8, body: [u8]) {
         c.two = .Some(move l)
         return
     }
-    if kind == bphux.two.CUT_READY { c.client.panes[i].scroll = 0; c.loose = true }
+    if kind == bphux.two.CUT_READY {
+        c.client.panes[i].scroll = 0
+        c.loose = true
+        if !c.client.panes[i].stopped.is_empty() { let text = c.client.panes[i].stopped.clone(); c.client.panes[i].replica.add_note(text) }
+    }
     if kind == bphux.two.OUTPUT {
         let id = c.client.panes[i].id.clone()
         for text in c.client.panes[i].scan.feed(bphux.field(body, 6) ?? b"") { c.program_copy(id, text) }
@@ -71,6 +75,8 @@ fn Core.picture(mut c: Core, block: bphux.two.Key, kind: u8, body: [u8]) {
 /// What a block showed last stays. One that never showed anything says why.
 fn Core.view_over(mut c: Core, block: bphux.two.Key, why: str) {
     let .Some(i) = c.pane_of(block) else { return }
+    // What stands there says it already.
+    if !c.client.panes[i].stopped.is_empty() { return }
     if c.client.panes[i].replica.drawable() { c.say(.Warning, "${c.client.panes[i].title}: ${why}") } else { c.client.panes[i].replica.note(why) }
 }
 
@@ -169,7 +175,29 @@ fn Core.show_panes(mut c: Core, v: bphux.two.View) {
         c.client.panes[i].cwd = if r.live.status is .Some(s) { s.directory.clone() } else { "" }
         c.client.panes[i].holder = if r.live.lease is .Some(h) { .Some(c.is_us(h.0)) } else { .None }
         c.client.panes[i].down = r.live.down is .Some(_)
+        c.note_stop(i, match move v.stopped(k) { .Some(s) => s.text.clone(), .None => "" })
     }
+}
+
+/// Says under what a program showed last that it no longer runs, and what Enter does.
+fn Core.note_stop(mut c: Core, i: u64, text: str) {
+    if c.client.panes[i].stopped == text { return }
+    c.client.panes[i].stopped = text.clone()
+    if text.is_empty() { return }
+    if c.client.panes[i].replica.drawable() { c.client.panes[i].replica.add_note(text) } else { c.client.panes[i].replica.note(text) }
+}
+
+/// Enter on a pane whose program does not run. False when it runs.
+fn Core.enter_two(mut c: Core, id: PaneId) -> bool {
+    let .Some(i) = c.pane_at(id) else { return false }
+    if c.client.panes[i].stopped.is_empty() { return false }
+    let .Some(k) = c.block_of(id) else { return false }
+    let .Some(l) = std.mem.take(mut c.two) else { return false }
+    let what: Option<bphux.two.Request> = .None
+    if l.mirror.view is .Some(v) { if v.stopped(k) is .Some(s) { what = s.then.clone() } }
+    if what is .Some(r) { let _ = l.ask(mut c.out, c.seed, r) }
+    c.two = .Some(move l)
+    true
 }
 
 fn Core.is_us(c: Core, client: u64) -> bool { if c.two is .Some(l) { l.own.us == .Some(client) } else { client == c.me } }
@@ -232,7 +260,8 @@ fn Core.act_two(mut c: Core, a: Action) -> bool {
     match a {
         .SendKey { key } => {
             if !(key.press is .Release) { c.scroll_to(.Bottom) }
-            for p in c.typed_into() { c.put_two(p, .Key { key: key.clone() }) }
+            let enter = key.code == bphux.KEY_ENTER && key.mods == 0 && key.press is .Down
+            for p in c.typed_into() { if !(enter && c.enter_two(p)) { c.put_two(p, .Key { key: key.clone() }) } }
         },
         .Paste { text } => { for p in c.typed_into() { c.put_two(p, .Paste { text: text.clone(), trusted: true }) } },
         .PasteTo { pane, text } => c.put_two(pane, .Paste { text: std.bytes.of_str(text), trusted: false }),

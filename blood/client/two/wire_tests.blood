@@ -193,7 +193,7 @@ test "a session is read as the server has it" {
         assert b.alias == 7 && b.home is .Here && b.borrowed && b.creator == "acme.board" && b.flavor == "wide" && b.name == "tests"
         assert b.can_run_again && b.revision == 12 && b.bound_to is .Some(_) && b.runs_in is .Some(_)
         assert b.detached == .Some(Why.Other { word: "not_placed" })
-        assert b.run == .Some(Run { id: 2, state: "starting", code: .Some(1) })
+        assert b.run is .Some(run) && run.id == 2 && run.state == "starting" && run.code == .Some(1) && run.how == "exited" && run.server == r.server
         let l: view Live = r.blocks[0].live
         assert l.down == .Some(Down { why: "not_installed", note: "open the app" })
         assert l.status == .Some(Status { title: "t", activity: "unknown", directory: "/work", note: "n" })
