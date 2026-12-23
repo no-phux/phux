@@ -71,6 +71,7 @@ fn Input.mouse(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, m: b
         } else if !wheel { i.overlay_press(c, o, s.hit(c, m.col, m.row), m.button) }
         return
     }
+    if c.popup is .Some(p) { i.drag = .None; i.over_popup(c, p.pane, bphux.state.popup_box(s.area(c)), m); return }
     if !(i.drag is .None) { i.dragged(c, s, m); return }
     let hit = s.hit(c, m.col, m.row)
     match hit {
@@ -81,6 +82,21 @@ fn Input.mouse(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, m: b
         .Session { name } if m.kind is .Down && m.button == B_RIGHT => i.out.push(session_actions_of(c, name)),
         _ => { if m.kind is .Down && m.button == B_LEFT { i.choose(c, hit) } },
     }
+}
+
+/// The box over the panes has the mouse: its program inside the border, and a press outside closes it.
+fn Input.over_popup(mut i: Input, c: bphux.state.Client, pane: bphux.state.PaneId, box: (bphux.state.Rect, bphux.state.Rect), m: bphux.state.Mouse) {
+    let wheel = m.button == B_WHEEL_UP || m.button == B_WHEEL_DOWN
+    if !bphux.screen.holds(box.1, m.col, m.row) {
+        if m.kind is .Down && !wheel && !bphux.screen.holds(box.0, m.col, m.row) { i.out.push(.ClosePopup) }
+        return
+    }
+    let .Some(p) = c.pane(pane) else { return }
+    let at = bphux.state.Mouse { col: m.col - box.1.x, row: m.row - box.1.y, ..m }
+    if wheel { if m.kind is .Down { i.wheel(c, p, at) }; return }
+    if !wants_mouse(p) { return }
+    if m.kind is .Move && m.button == B_NONE && p.replica.screen.modes().mouse_tracking != .Any { return }
+    i.out.push(.SendMouse { pane: pane.clone(), mouse: at })
 }
 
 /// `m` is in the pane's own cells.

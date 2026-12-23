@@ -104,6 +104,12 @@ fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
         "signal-terminal" => if signal_of(a) is .Some(signal) { .Some(.Signal { signal }) } else { .Some(unsupported("signal-terminal without a signal")) },
         "copy-pane-id" => if focus is .Some(p) { .Some(.CopyText { text: pane_label(p) }) } else { .None },
         "copy-pane-link" => if focus is .Some(p) { .Some(.CopyText { text: "phux://pane/${pane_label(p)}" }) } else { .None },
+        "popup" => {
+            if a.args.any({ e => e.key == "host" }) { return .Some(unsupported("popup on another machine")) }
+            let command = a.str_arg("command") ?? ""
+            if command.trim().is_empty() { return .Some(prompt(.Popup, "")) }
+            .Some(.Popup { command, cwd: a.str_arg("cwd") ?? "" })
+        },
         "url-picker" => .Some(link_menu(c, focus)),
         "find-in-panes" => .Some(if a.str_arg("text") is .Some(text) { .Find { text } } else { prompt(.FindInPanes, "") }),
         "find-jump" => .Some(find_jump(c, a)),

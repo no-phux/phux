@@ -21,8 +21,10 @@ fn codes(want: Reports) -> str {
 fn Input.reports(i: Input, c: bphux.state.Client, s: bphux.screen.Screen) -> Reports {
     if !i.map.mouse { return .None }
     if focus_of(c) is .Some(id) { if i.quiet.contains(id) { return .None } }
-    for t in s.placed(c) {
-        let .Some(p) = c.pane(t.pane) else { continue }
+    let seen = [t.pane.clone() for t in s.placed(c)]
+    if c.popup is .Some(b) { seen.push(b.pane.clone()) }
+    for id in seen {
+        let .Some(p) = c.pane(id) else { continue }
         if !i.quiet.contains(p.id) && wants_mouse(p) && p.replica.screen.modes().mouse_tracking == .Any { return .Motion }
     }
     .Presses
