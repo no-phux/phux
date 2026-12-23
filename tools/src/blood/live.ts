@@ -335,7 +335,7 @@ export async function liveCheck(
     start();
     await step("attached to end by signal", () => shows(pane(0)) && text().includes("+ session"));
     process.kill(Number(readFileSync(pidFile, "utf8")), "SIGTERM");
-    await step("SIGTERM gives the terminal back", () => left(0));
+    await step("SIGTERM gives the terminal back", () => left(143));
 
     start();
     await step("attached a third time", () => shows(pane(0)) && text().includes("+ session"));

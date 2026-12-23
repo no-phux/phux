@@ -4,7 +4,7 @@ namespace bphux.state
 
 /// A session of a linked machine. `pane` is the one that has the focus there.
 @derive(Eq, Show)
-pub struct FarSession { pub name: str, pub tabs: u64 = 0, pub panes: u64 = 0, pub clients: u64 = 0, pub pane: Option<PaneId> = .None }
+pub struct FarSession { pub name: str, pub tabs: u64 = 0, pub panes: u64 = 0, pub clients: u64 = 0, pub pane: Option<PaneId> = .None, pub members: Vec<PaneId> = [] }
 
 /// `away`: it does not answer, and what it runs is not known.
 @derive(Eq, Show)

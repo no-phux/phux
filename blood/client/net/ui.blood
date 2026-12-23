@@ -36,6 +36,7 @@ linear struct Ui {
     renew: Renew = .No,
     /// The project groups folded in the sidebar.
     folded: Vec<str> = [],
+    filter: AgentFilter = AgentFilter {},
     /// `[notifications]`, what is known of the panes it is about, and how many were told.
     settings: Settings,
     notifier: Notifier = Notifier.new(0),
@@ -64,6 +65,7 @@ fn Ui.open() -> Ui needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     ui.look.keys(ui.input)
     ui.new_commands()
     ui.folded = read_folded(ui.state)
+    ui.filter = read_filter(ui.state)
     ui
 }
 
@@ -119,6 +121,8 @@ fn Ui.settle(ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env } {
     core.client.plugins = ui.plugins.clone()
     core.client.outputs = ui.outputs.clone()
     core.client.collapsed = ui.folded.clone()
+    core.client.agents_shown = ui.filter.scope
+    core.client.agents_on = ui.filter.on.clone()
     core.state_dir = ui.state.clone()
     core.copies = may(config_word(ui.look.config, "defaults", "clipboard-write") ?? "allow")
     core.reads = may(config_word(ui.look.config, "defaults", "clipboard-read") ?? "deny")
@@ -162,6 +166,7 @@ fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sy
         if core.reload { break }
     }
     if std.mem.take(mut core.folded) { ui.folded = core.client.collapsed.clone(); write_folded(ui.state, ui.folded) }
+    if std.mem.take(mut core.filtered) { ui.filter = AgentFilter { scope: core.client.agents_shown, on: core.client.agents_on.clone() }; write_filter(ui.state, ui.filter) }
 }
 
 /// Reads the config again when it was asked to and the plugins are known.

@@ -12,6 +12,8 @@ pub struct Peer {
     /// What it asked the person, or empty.
     pub question: str = "",
     pub seen: bool = false,
+    /// It asks something on a linked machine, which does not say what.
+    asks_there: bool = false,
 }
 
 /// Follows the panes of other sessions that are new since the last look, and forgets those gone.
@@ -24,12 +26,19 @@ fn Core.watch_peers(mut c: Core) {
         if c.peers.find_index({ p => p.pane == id }) is .Some(i) { peers.push(Peer { session: m.session.clone(), ..c.peers[i].clone() }) }
         else { peers.push(Peer { pane: id, session: m.session.clone() }) }
     }
+    for m in c.client.machines { for s in m.sessions { for id in s.members {
+        if c.pane_at(id) is .Some(_) { continue }
+        if c.peers.find_index({ p => p.pane == id }) is .Some(i) { peers.push(c.peers[i].clone()) } else { peers.push(Peer { pane: id.clone(), session: [] }) }
+    } } }
     let new: Vec<PaneId> = []
     for p in peers { if c.peers.find_index({ q => q.pane == p.pane }) is .None { new.push(p.pane.clone()) } }
     c.peers = move peers
     for id in new {
         let n = c.ask(.Record { pane: id.clone(), key: AGENT_KEY.clone() })
         bphux.follow(mut c.out, n, id, AGENT_KEY)
+        if id.host.is_empty() { continue }
+        let asked = c.ask(.Record { pane: id.clone(), key: ASKED_KEY.clone() })
+        bphux.follow(mut c.out, asked, id, ASKED_KEY)
     }
     c.count_peers()
     c.watch_unseen()
@@ -61,7 +70,7 @@ fn Core.count_peers(mut c: Core) {
         let id = c.client.sessions[i].id
         for p in c.peers {
             if !c.keys.any({ k => k.0 == id && k.1 == p.session }) { continue }
-            let asks = p.urgent || !p.question.is_empty()
+            let asks = p.urgent || p.asks_there || !p.question.is_empty()
             if p.name.is_empty() && !asks { continue }
             if asks || p.state == "blocked" {
                 c.client.sessions[i].blocked += 1
@@ -75,6 +84,11 @@ fn Core.count_peers(mut c: Core) {
             })
         }
     }
+    // What is no session here has the number 0.
+    for m in c.client.machines { for s in m.sessions { for p in c.peers {
+        if p.name.is_empty() || !s.members.contains(p.pane) { continue }
+        c.client.far_agents.push(FarAgent { pane: p.pane.clone(), session: s.name.clone(), session_id: 0, name: p.name.clone(), state: p.state.clone(), asks: p.urgent || p.asks_there, seen: p.seen })
+    } } }
 }
 
 /// The finished agents the person has seen here, for the client that attaches next.

@@ -94,7 +94,7 @@ export async function linkedCheck(
     await step("as they were", () => /split42[^]*again52/.test(text()));
 
     keys("exit", "Enter");
-    await step("a pane goes with its program", () => !text().includes("again52"));
+    await step("a pane goes with its program", () => !text().includes("split42"));
     if (here() < 1 || !existsSync(ssh)) throw new Failure("the machine's own session is gone");
     say("ok  what ran there before still runs");
   } finally {

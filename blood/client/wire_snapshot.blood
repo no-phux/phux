@@ -80,7 +80,11 @@ fn read_machine(r: [u8]) -> bphux.state.Machine fails { std.Malformed } {
         let tabs = read_uint(s, mut at, 2)?
         let panes = read_uint(s, mut at, 2)?
         let clients = read_uint(s, mut at, 2)?
-        m.sessions.push(bphux.state.FarSession { name, tabs, panes, clients, pane: if read_some(s, mut at)? { .Some(read_pane(s, mut at)?) } else { .None } })
+        let pane: Option<bphux.state.PaneId> = if read_some(s, mut at)? { .Some(read_pane(s, mut at)?) } else { .None }
+        let members: Vec<bphux.state.PaneId> = []
+        // Older hubs do not say.
+        if at < s.len() { for _ in 0..read_uint(s, mut at, 4)? { members.push(read_pane(s, mut at)?) } }
+        m.sessions.push(bphux.state.FarSession { name, tabs, panes, clients, pane, members })
     }
     m
 }

@@ -31,7 +31,8 @@ pub fn Core.act(mut c: Core, a: Action) {
         .SetMode { name } => { c.client.mode = name.clone() },
         .SetPending { keys } => { c.client.pending = keys.clone() },
         .ToggleSidebar => { c.client.sidebar = !c.client.sidebar },
-        .ShowAgents { scope } => { c.client.agents_shown = scope },
+        .ShowAgents { scope } => { c.client.agents_shown = scope; c.filtered = true },
+        .ShowAgentsOn { host } => { c.client.agents_on = if host == "all" { "" } else { host.clone() }; c.filtered = true },
         .FoldProject { key } => c.fold_project(key),
         .ToggleSync => {
             c.client.sync_panes = !c.client.sync_panes
