@@ -6,10 +6,16 @@ import { Server } from "./live.ts";
 import { Outer, type Kind } from "./outer-terminal.ts";
 import { clientCommand, comes, inTmux, read, recorder } from "./outer.ts";
 
-const GAPS = [0, 5, 8, 12, 15, 30, 60, 150, 600];
+const GAPS = [0, 5, 8, 12, 15, 30, 45, 60, 90, 120, 150, 600];
 const TIMES = 20;
 const OLD: Kind = { kitty: false, sgr: true, delay: 0 };
 const KITTY: Kind = { kitty: true, sgr: true, delay: 0 };
+/** The same environment with a login over ssh in it, or with none. */
+function reached(env: Record<string, string>, ssh: boolean): Record<string, string> {
+  const { SSH_CONNECTION: _, SSH_TTY: __, ...rest } = env;
+  return ssh ? { ...rest, SSH_CONNECTION: "192.0.2.1 50000 192.0.2.2 22" } : rest;
+}
+
 /** The pane asks for the kitty keyboard, where an Escape and an arrow cannot be taken for another. */
 const NAMED = String.raw`\033[>1u`;
 
@@ -66,6 +72,18 @@ async function recorded(
     async (gap) => {
       const from = read(file).length;
       const real = await apart(outer, "\x1b", "[A", gap);
+      await comes(() => read(file).length >= from + 3, 2000);
+      await Bun.sleep(60);
+      return { whole: read(file).subarray(from).toString("latin1") === arrow, real };
+    },
+    say,
+    TIMES,
+  );
+  await gaps(
+    `${name}, after "ESC ["`,
+    async (gap) => {
+      const from = read(file).length;
+      const real = await apart(outer, "\x1b[", "A", gap);
       await comes(() => read(file).length >= from + 3, 2000);
       await Bun.sleep(60);
       return { whole: read(file).subarray(from).toString("latin1") === arrow, real };
@@ -183,16 +201,19 @@ export async function escapeGaps(
   try {
     await server.start();
     for (const [name, path] of Object.entries(clients)) {
-      for (const [terminal, kind] of [
-        ["an old terminal", OLD],
-        ["a kitty terminal", KITTY],
+      for (const [terminal, kind, ssh] of [
+        ["an old terminal", OLD, false],
+        ["an old terminal over ssh", OLD, true],
+        ["a kitty terminal", KITTY, false],
+        ["a kitty terminal over ssh", KITTY, true],
       ] as const) {
         const what = `${name} in ${terminal}`;
         if (!wanted(what)) continue;
         n += 1;
         const file = join(server.dir, `${n}.got`);
         server.run("new", "--json", "-s", `e${n}`, "--", ...recorder(file, NAMED));
-        const outer = new Outer(clientCommand(name, path, server, `e${n}`), server.env, kind);
+        const command = clientCommand(name, path, server, `e${n}`);
+        const outer = new Outer(command, reached(server.env, ssh), kind);
         try {
           await recorded(what, outer, file, say);
         } finally {
@@ -200,13 +221,13 @@ export async function escapeGaps(
           server.run("kill", "--yes", `e${n}`);
         }
       }
-      const what = `nvim in ${name} in an old terminal`;
+      const what = `nvim in ${name} in an old terminal over ssh`;
       if (!wanted(what)) continue;
       server.run("new", "--json", "-s", `v${name}`, "--", "nvim", "--clean", "-n");
       await editor(
         what,
         clientCommand(name, path, server, `v${name}`),
-        server.env,
+        reached(server.env, true),
         server.dir,
         say,
       );
