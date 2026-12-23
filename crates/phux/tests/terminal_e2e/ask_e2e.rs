@@ -69,8 +69,15 @@ fn a_question_asked_while_detached_is_shown_after_attach() -> Result<(), Box<dyn
     }
     let mut client = common::PtyAttach::start(&server.socket, &[], (120, 40), &[]);
     client.await_painted(&["+ session"], DEADLINE);
-    client.send(b"\x01q");
-    client.await_painted(&["Dismiss the question"], DEADLINE);
+    // The question is read after the first paint, and nothing on the screen says
+    // it has come: until then the key finds none. Press again only when no list
+    // opened, for an open one takes the keys as its filter.
+    let list = "Dismiss the question";
+    let opened = common::eventually(DEADLINE, || {
+        client.send(b"\x01q");
+        common::eventually(Duration::from_secs(3), || client.painted().contains(list))
+    });
+    assert!(opened, "no question opened: {}", client.painted());
     let painted = client.painted();
     for text in ["Deploy the branch to staging?", "Yes", "No"] {
         assert!(painted.contains(text), "{text} not shown: {painted}");
