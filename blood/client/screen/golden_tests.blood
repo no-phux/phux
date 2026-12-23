@@ -102,7 +102,7 @@ fn differences(name: str, ours: Vec<str>, theirs: Vec<str>) -> str {
 struct Scene { cols: u64 = 80, rows: u64 = 12, strip: u64 = 0, depth: Depth = .True, third: bool = false, exited: bool = false, pending: bool = false, notice: str = "", mirrored: bool = false, light: bool = false, themed: bool = false, over: Over = .Nothing }
 
 @derive(Copy, Eq)
-enum Over { Nothing, Copy, Numbers, Alarm, Held, Down, Peers, Groups, Feeds, Popup }
+enum Over { Nothing, Copy, Numbers, Alarm, Held, Down, Peers, Groups, Colors, Feeds, Popup }
 
 /// Puts a pane of the first tab on a machine called `edge`.
 fn move_to_edge(mut c: bphux.state.Client, at: u64) {
@@ -118,6 +118,13 @@ fn move_to_edge(mut c: bphux.state.Client, at: u64) {
 fn in_project(id: u32, name: str, project: str, linked: bool) -> bphux.state.SessionRow {
     bphux.state.SessionRow { id, name: name.clone(), project: .Some(bphux.state.Project { key: project.clone(), name: project.clone(), linked }) }
 }
+
+/// Every color a program can ask for, as `golden/colors.rs` has it.
+const COLOR_OUTPUTS: [str; 3] = [
+    "\x1b[30ma\x1b[31mb\x1b[32mc\x1b[33md\x1b[34me\x1b[35mf\x1b[36mg\x1b[37mh\x1b[90mi\x1b[91mj\x1b[92mk\x1b[93ml\x1b[94mm\x1b[95mn\x1b[96mo\x1b[97mp\x1b[0m\r\n\x1b[1;30ma\x1b[31mb\x1b[32mc\x1b[33md\x1b[34me\x1b[35mf\x1b[36mg\x1b[37mh\x1b[90mi\x1b[97mp\x1b[0m\r\n\x1b[40ma\x1b[41mb\x1b[42mc\x1b[43md\x1b[44me\x1b[45mf\x1b[46mg\x1b[47mh\x1b[100mi\x1b[101mj\x1b[107mp\x1b[0m\r\n\x1b[38;5;1ma\x1b[38;5;16mb\x1b[38;5;21mc\x1b[38;5;67md\x1b[38;5;208me\x1b[38;5;231mf\x1b[38;5;232mg\x1b[38;5;255mh\x1b[48;5;130mi\x1b[0m\r\n\x1b[4;58;5;1mline\x1b[0m \x1b[7;31mflip\x1b[0m \x1b[7;38;5;30;42mboth\x1b[0m",
+    "\x1b]4;1;#102030;208;#405060\x07\x1b]4;2;#ffffff\x07\x1b]104;2\x07\x1b]10;#aabbcc\x07\x1b]11;#223344\x07plain \x1b[31mone \x1b[32mtwo \x1b[38;5;208mfar \x1b[41mbed\x1b[0m\r\n\x1b[41m\x1b[K",
+    "\x1b]4;1;#102030;208;#405060\x07\x1b]104\x07\x1b[31mone \x1b[38;5;208mfar",
+]
 
 fn far_agent(session: u32, of: str, host: str, name: str, state: str) -> bphux.state.FarAgent {
     bphux.state.FarAgent { pane: bphux.state.PaneId { host: host.clone(), id: 40 + session }, session: of.clone(), session_id: session, name: name.clone(), state: state.clone(), asks: state == "asks", seen: true }
@@ -142,7 +149,7 @@ fn staged(s: Scene) -> Vec<str> {
         tab_of("edit", .Split { dir: .Horizontal, ratio: 0.5, first: leaf_of(1), second: right }, 2),
         tab_of("logs", .Split { dir: .Horizontal, ratio: 0.5, first: leaf_of(4), second: leaf_of(5) }, 4),
     ]
-    let outputs = [LEFT_OUTPUT, RIGHT_OUTPUT, WIDE_OUTPUT]
+    let outputs = if s.over == .Colors { COLOR_OUTPUTS } else { [LEFT_OUTPUT, RIGHT_OUTPUT, WIDE_OUTPUT] }
     for p in screen.placed(c) {
         let n = c.panes.len()
         c.panes.push(pane_with(n.to_u32() + 1, p.rect.w, p.rect.h, outputs[n]))
@@ -160,7 +167,7 @@ fn staged(s: Scene) -> Vec<str> {
     if s.pending { c.pending = "C-a" }
     if !s.notice.is_empty() { c.notices.push(bphux.state.Notice { level: .Info, text: s.notice.clone(), until_ns: 0 }) }
     match s.over {
-        .Nothing => {},
+        .Nothing | .Colors => {},
         .Copy => { c.copy = .Some(bphux.state.Copy { pane: c.panes[1].id.clone(), cursor: bphux.state.Pos { row: 0, col: 4 }, anchor: .Some(bphux.state.Pos { row: 0, col: 1 }) }) },
         .Numbers => { c.overlay = .Some(.PaneNumbers) },
         .Feeds => {
@@ -195,7 +202,7 @@ fn staged(s: Scene) -> Vec<str> {
                 in_project(1, "work", "phux", false), bphux.state.SessionRow { id: 2, name: "home" },
                 bphux.state.SessionRow { finished: 1, ..in_project(3, "a feature with a long name", "phux", true) },
                 in_project(4, "site", "a site with a long name", false), in_project(5, "site-a", "a site with a long name", true),
-                bphux.state.SessionRow { blocked: 2, ..in_project(6, "site-b", "a site with a long name", true) }, bphux.state.SessionRow { id: 7, name: "notes" },
+                bphux.state.SessionRow { blocked: 2, ..in_project(6, "site-b", "a site with a long name", true) }, bphux.state.SessionRow { id: 7, name: "notes", finished: 1 },
             ]
             c.collapsed = ["a site with a long name"]
             c.far_agents = [
@@ -246,6 +253,8 @@ test "a light theme, the mirrored layout and copy mode match the Rust client's" 
     bad.push(differences("peers", staged(Scene { rows: 24, strip: 20, over: .Peers }), golden_peers()))
     bad.push(differences("groups", staged(Scene { rows: 26, strip: 20, over: .Groups }), golden_groups()))
     bad.push(differences("groups cut", staged(Scene { rows: 15, strip: 20, over: .Groups }), golden_groups_cut()))
+    bad.push(differences("colors", staged(Scene { third: true, over: .Colors }), golden_colors()))
+    bad.push(differences("colors 16", staged(Scene { depth: .Named16, third: true, over: .Colors }), golden_colors_16()))
     bad.push(differences("feeds", staged(Scene { cols: 110, rows: 6, over: .Feeds }), golden_feeds()))
     bad.push(differences("popup", staged(Scene { rows: 16, over: .Popup }), golden_popup()))
     bad.push(differences("down", staged(Scene { rows: 6, over: .Down }), golden_down()))

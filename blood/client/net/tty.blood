@@ -5,12 +5,13 @@ namespace bphux.net
 const ASK_COLORS: str = "\x1b]10;?\x07\x1b]11;?\x07"
 const ANSWERS: u64 = 2
 
-/// Alternate screen, no cursor until one is drawn, and the window title put by.
-const ENTER: str = "\x1b[22;2t\x1b[?1049h\x1b[?25l\x1b[2J${ASK_COLORS}"
+/// Alternate screen, no cursor until one is drawn, the window title put by, and word when the
+/// terminal turns light or dark.
+const ENTER: str = "\x1b[22;2t\x1b[?1049h\x1b[?25l\x1b[2J\x1b[?2031h${ASK_COLORS}"
 
 /// Undoes `ENTER`, whatever reports are on, and the colour and shape a program gave the cursor. The
 /// reports go first: some belong to the alternate screen.
-fn leaving() -> str { "\x1b[?2026l${bphux.input.modes_off()}\x1b]112\x07\x1b[0 q\x1b[0m\x1b[?25h\x1b[?1049l\x1b[23;2t" }
+fn leaving() -> str { "\x1b[?2026l${bphux.input.modes_off()}\x1b[?2031l\x1b]112\x07\x1b[0 q\x1b[0m\x1b[?25h\x1b[?1049l\x1b[23;2t" }
 
 pub struct Terminal { mode: std.sys.TtyMode }
 
