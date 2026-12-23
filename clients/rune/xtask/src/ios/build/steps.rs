@@ -187,6 +187,7 @@ impl<'a, H: Host> Build<'a, H> {
         let env = &self.env;
         let command = engine::command(Some(target), &|name| env.get(name).map(Into::into))?;
         let prefix = engine::prefix(&self.run("engine", 2400, command, true)?)?;
+        engine::check(&prefix)?;
         self.env.insert(engine::PREFIX.into(), prefix);
         Ok(())
     }
@@ -222,7 +223,6 @@ impl<'a, H: Host> Build<'a, H> {
         if !produced.is_file() {
             bail!("cargo did not produce {}", produced.display());
         }
-        engine::check(&produced)?;
         let library = self.out.join("cargo").join(triple).join(profile);
         fs::create_dir_all(&library)?;
         let library = library.join("libphux_rune_ios.a");

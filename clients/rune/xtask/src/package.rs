@@ -326,6 +326,7 @@ pub(crate) fn main(args: &[String]) -> Result<u8> {
         _ => None,
     };
     let engine = crate::engine::host(&mut System, &|name| std::env::var_os(name))?;
+    crate::engine::check(&engine)?;
     let mut build = artifact::command(&manifest).env(crate::engine::PREFIX, engine);
     if !features.is_empty() {
         build
@@ -336,7 +337,6 @@ pub(crate) fn main(args: &[String]) -> Result<u8> {
         cargo_link(&mut build, actions);
     }
     let binary = artifact::build(build)?;
-    crate::engine::check(&binary)?;
     let build = Build {
         version,
         out,

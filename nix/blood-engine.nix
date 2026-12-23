@@ -42,13 +42,12 @@ let
       cp -R "$(dirname "$(find . -type f -name blood | head -n 1)")"/. "$out/"
     '';
   };
-  # Blood calls `clang`, which on a Mac is already the one in stdenv.
+  clang = if stdenv.hostPlatform.isDarwin then stdenv.cc else llvmPackages_20.clang;
   common = {
     version = builtins.substring 0 10 pin.commit;
-    nativeBuildInputs = lib.optionals stdenv.hostPlatform.isLinux [
-      llvmPackages_20.clang
-      llvmPackages_20.lld
-    ];
+    nativeBuildInputs = lib.optional stdenv.hostPlatform.isLinux llvmPackages_20.lld;
+    # Left to look, Blood takes a clang without Nix's wrapper, which finds no libc.
+    BLOOD_CC = "${clang}/bin/clang";
     dontConfigure = true;
     dontInstall = true;
     dontFixup = true;

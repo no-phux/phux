@@ -64,16 +64,18 @@ pub(crate) fn host(runner: &mut impl Runner, var: Var<'_>) -> Result<String> {
     prefix(&runner.must(&build)?.stdout)
 }
 
-/// Fail unless `binary`, a program or an archive, holds the Blood engine: a
-/// `GHOSTTY_DIR` may name another.
-pub(crate) fn check(binary: &Path) -> Result<()> {
-    let bytes = std::fs::read(binary).with_context(|| binary.display().to_string())?;
+/// Fail unless the archive under `prefix` is the Blood engine: `GHOSTTY_DIR`
+/// may name another. The archive is asked, not the app, because a release
+/// link drops what the app never calls.
+pub(crate) fn check(prefix: &str) -> Result<()> {
+    let archive = Path::new(prefix).join("lib/libghostty-vt.a");
+    let bytes = std::fs::read(&archive).with_context(|| archive.display().to_string())?;
     let found = bytes
         .iter()
         .enumerate()
         .any(|(at, byte)| *byte == MARK[0] && bytes[at..].starts_with(MARK));
     if !found {
-        bail!("{} does not hold phux's Blood engine", binary.display());
+        bail!("{} is not phux's Blood engine", archive.display());
     }
     Ok(())
 }
@@ -134,14 +136,16 @@ mod tests {
     }
 
     #[test]
-    fn a_binary_without_the_engine_is_refused() {
+    fn another_engine_is_refused() {
         let dir = tempfile::tempdir().unwrap();
-        let binary = dir.path().join("phux-rune");
-        std::fs::write(&binary, "bb blood failure at: %s").unwrap();
-        check(&binary).unwrap();
-        std::fs::write(&binary, "blood failure").unwrap();
-        assert!(check(&binary).is_err());
-        assert!(check(&dir.path().join("absent")).is_err());
+        let prefix = dir.path().display().to_string();
+        assert!(check(&prefix).is_err());
+        let archive = dir.path().join("lib/libghostty-vt.a");
+        std::fs::create_dir(dir.path().join("lib")).unwrap();
+        std::fs::write(&archive, "bb blood failure at: %s").unwrap();
+        check(&prefix).unwrap();
+        std::fs::write(&archive, "ghostty blood failure").unwrap();
+        assert!(check(&prefix).is_err());
     }
 
     #[test]
