@@ -46,6 +46,8 @@ pub struct Decoder {
     /// The terminal said that an Escape and an Alt chord have sequences of their own, so the byte
     /// always begins one.
     priv named: bool = false,
+    /// The mouse button that is down, 0 for none.
+    priv button: u32 = 0,
     /// The terminal is at the other end of a link.
     pub link: bool = false,
 }
@@ -81,6 +83,30 @@ pub fn Decoder.flush(mut d: Decoder, mut out: Vec<Event>) {
     if b == 0 { out.push(.Key { key: named(K_ESCAPE, 0) }) } else { push_alt(b, mut out) }
 }
 
+/// Whether `b` can come first in a string that a terminal sends after `opener`, or ends an empty
+/// one. What is missing here is typed into the pane, so it has every answer known, also to what
+/// only a program in a pane asks:
+///
+/// - `ESC P`: a number for settings (`1$r`), termcap (`1+r`), cursor and tabs (`1$u`), state
+///   (`1$s`), character set (`0!u`) and checksum (`1!~`), `$` and `+` where a terminal leaves the
+///   number out; `>|` name and version, `!|` unit id, `@kitty-cmd` kitty's remote control.
+/// - `ESC ]`: a number for colours, clipboard and notifications; `L` and `l` for the titles.
+/// - `ESC _`: `G` kitty graphics, `25a1` glyphs.
+/// - `ESC X` and `ESC ^`: no terminal sends them.
+///
+/// The client itself asks for OSC 10 and 11 and for the cursor's shape (`1$r`), and passes on a
+/// pane's OSC 52. A digit right after Alt+Shift+P is taken for an answer: that loses the keys up
+/// to the next Escape, where the other mistake would type an answer into a shell.
+fn begins_answer(opener: u8, b: u8) -> bool {
+    let digit = b >= '0' && b <= '9'
+    b == 7 || b == 27 || match opener {
+        'P' => digit || b == '>' || b == '!' || b == '@' || b == '$' || b == '+',
+        ']' => digit || b == 'L' || b == 'l',
+        '_' => digit || b == 'G',
+        _ => false,
+    }
+}
+
 pub fn Decoder.feed(mut d: Decoder, bytes: [u8], mut out: Vec<Event>) {
     for b in bytes { d.byte(b, mut out) }
 }
@@ -100,7 +126,12 @@ priv fn Decoder.byte(mut d: Decoder, b: u8, mut out: Vec<Event>) {
             }
         },
         .Text { opener } => {
-            if b == 7 { d.end_text(opener, mut out) }
+            if d.held.is_empty() && !d.named && !begins_answer(opener, b) {
+                // An Alt chord, and the next key close behind it.
+                d.at = .Ground
+                push_alt(opener, mut out)
+                d.byte(b, mut out)
+            } else if b == 7 { d.end_text(opener, mut out) }
             else if b == 27 { d.at = .TextEscape { opener } }
             else if opener == ']' && d.held.len() < STRING_MAX { d.held.push_byte(b) }
             else if opener == 'P' && d.held.len() < SETTING_MAX { d.held.push_byte(b) }
@@ -137,7 +168,9 @@ priv fn Decoder.byte(mut d: Decoder, b: u8, mut out: Vec<Event>) {
             let col = d.held.view_of()[1].to_u32()
             let row = d.held.view_of()[2].to_u32()
             d.at = .Ground
+            let first = out.len()
             read_old_mouse(button, less(col, 32), less(row, 32), mut out)
+            d.name_release(first, mut out)
         },
     }
 }
@@ -200,7 +233,27 @@ priv fn Decoder.csi(mut d: Decoder, b: u8, mut out: Vec<Event>) {
         // `?5u`: these kitty flags are in force. The lowest is the one for Escape.
         d.named = d.held.view_of()[d.held.len() - 1] & 1 == 1
     } else {
+        let first = out.len()
         read_csi(d.held, b, mut out)
+        d.name_release(first, mut out)
+    }
+}
+
+/// Gives a release the button that was pressed. The old reports leave it out, and a program that is
+/// not told keeps dragging.
+priv fn Decoder.name_release(mut d: Decoder, first: u64, mut out: Vec<Event>) {
+    for i in first..out.len() {
+        let .Mouse { mouse } = out[i] else { continue }
+        if mouse.kind is .Down {
+            if mouse.button != B_NONE && mouse.button < 4 { d.button = mouse.button }
+        } else if mouse.kind is .Up || mouse.button == B_NONE {
+            if mouse.kind is .Up && mouse.button == B_NONE {
+                let named = mouse
+                named.button = d.button
+                out[i] = .Mouse { mouse: named }
+            }
+            d.button = B_NONE
+        }
     }
 }
 
