@@ -208,6 +208,8 @@ pub(super) struct SessionLoop {
     bootstrap_outbound: Option<bool>,
     /// Request-id allocator for L3 GET correlation.
     next_request_id: u32,
+    /// Exits an inventory reported and no event did, to fold after it.
+    missed_exits: Vec<FrameKind>,
     /// Kills in flight for spawned satellite panes whose attach was refused.
     orphan_kills: super::orphans::OrphanKills,
     /// Whether the server advertised `FORWARD_AGENT`.
