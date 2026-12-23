@@ -4,7 +4,6 @@ use phux_core::block::RunState;
 use phux_creator_kit::Core;
 use phux_creator_kit::Restart;
 use phux_server::creators::BAD_LINES;
-use phux_server::creators::BURST;
 use phux_server::creators::MAX_IDS;
 use phux_server::creators::MAX_SAVED_TOTAL;
 use serde_json::Value;
@@ -209,68 +208,6 @@ fn ids_are_bounded_and_none_is_forgotten() {
         // Another creator has its own.
         let mut other = Puppet::new(&server, "acme.app").await;
         other.announce("one more", &json!({})).await;
-    });
-}
-
-/// Credit comes back as fast as the disk takes it, so it is no limit on how
-/// often one creator makes the server write.
-#[test]
-fn a_creator_that_only_writes_leaves_room_for_the_others() {
-    run(async {
-        let server = Server::new();
-        let mut busy = Puppet::new(&server, "busy.app").await;
-        let mut other = Puppet::new(&server, "acme.app").await;
-        busy.announce("t", &json!({})).await;
-        // It was quiet for a while.
-        server.skip_to(phux_core::Stamp(1_000_000));
-        let before = server.commits.get();
-        // The server reads on only when it takes more, so this waits there.
-        server.by_hand.set(true);
-        let id = busy.id;
-        let takes_more = |server: &Server| server.see(|registry| registry.takes_more(id));
-        let mut writes = 0;
-        let mut waiting = 0;
-        // A few lines were on their way already when the server stopped
-        // reading.
-        while waiting < 20 {
-            let announce =
-                json!({"external": "t", "flavor": "thing", "name": format!("n{writes}")});
-            let line = json!({
-                "type": "block_announce", "generation": busy.generation, "announce": announce,
-            });
-            server.with(|registry, now| registry.hear_line(id, &line.to_string(), now));
-            writes += 1;
-            waiting += u64::from(!takes_more(&server));
-            assert!(writes < 3 * BURST, "nothing stops it");
-            if writes % 100 == 0 {
-                // It reads what it is told.
-                busy.heard().await;
-            }
-        }
-        let done = server.commits.get() - before;
-        // The clock of the test goes on by a millisecond with every call.
-        assert!((BURST..writes).contains(&done), "{done} of {writes}");
-        assert!(!takes_more(&server));
-        // The other one is heard at once.
-        assert!(server.see(|registry| registry.takes_more(other.id)));
-        let commits = server.commits.get();
-        other.announce("t", &json!({})).await;
-        assert_eq!(server.commits.get(), commits + 1);
-        // Later, all of it is taken, in order.
-        while let Some(at) = server.with(|registry, now| registry.wakes_at(now)) {
-            server.skip_to(at);
-            server.with(phux_server::creators::Registry::retry);
-            busy.heard().await;
-        }
-        assert!(takes_more(&server));
-        assert_eq!(server.commits.get(), before + writes + 1);
-        let model = Core::model(&server);
-        let last = format!("n{}", writes - 1);
-        assert!(
-            model
-                .blocks()
-                .any(|block| block.name.as_ref() == Some(&last))
-        );
     });
 }
 

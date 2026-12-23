@@ -24,7 +24,8 @@
 //! # How often one may write
 //!
 //! Credit bounds how much a creator says, and is given back as fast as it is
-//! stored. So each connection also has a pace ([`WRITES_PER_SECOND`]). What
+//! stored. So each creator also has a pace ([`WRITES_PER_SECOND`]), for all
+//! its connections together. What
 //! goes over it waits in the queue like what could not be stored, and
 //! [`Registry::wakes_at`] says when to go on. The server reads nothing more
 //! from a connection while [`Registry::takes_more`] says no.
