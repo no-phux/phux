@@ -56,7 +56,7 @@ export const CONFIG: Record<string, Probe> = {
   },
   "bar-at-the-bottom": {
     covers: ["config:[status]", "config:status.position"],
-    config: '[status]\nposition = "bottom"\n[sidebar]\nenabled = false\n',
+    config: '[status]\nposition = "bottom"\n[sidebar]\nenabled = false\nrail = false\n',
     async run(c) {
       await ready(c);
       const lines = await c.lines();
@@ -65,8 +65,8 @@ export const CONFIG: Record<string, Probe> = {
     },
   },
   "sidebar-off": {
-    covers: ["config:[sidebar]", "config:sidebar.enabled"],
-    config: "[sidebar]\nenabled = false\n",
+    covers: ["config:[sidebar]", "config:sidebar.enabled", "config:sidebar.rail"],
+    config: "[sidebar]\nenabled = false\nrail = false\n",
     async run(c) {
       await width(c, await ready(c), (cols) => cols >= 98, "the pane to have the whole width");
     },

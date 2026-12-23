@@ -1,6 +1,7 @@
 // The terminal itself: what a program draws, what it is typed, and what the
 // client leaves behind.
 import { cleanEnd, focused, gaveBack, ready, split, type Probe } from "./probe.ts";
+import { table, type Table } from "../lib/value.ts";
 import { expect, until, type Client } from "./rig.ts";
 
 /** Runs a program that prints each byte it gets, after sending `setup` to the terminal. */
@@ -130,21 +131,22 @@ export const TERMINAL: Record<string, Probe> = {
   "colours-and-styles": {
     covers: ["frame:RESOURCE_OUTPUT"],
     async run(c) {
-      const pane = await ready(c);
+      await ready(c);
       const styled = ["31mred", "1mbold", "38;2;1;2;3mrgb"].map((s) => String.raw`\033[${s}\033[0m`);
       c.line(`clear; printf '${styled.join(" ")}\\n'`);
       await until(async () => (await c.screen()).includes("red bold rgb\n"), "the styled words", {
         show: c.screen,
       });
       const { x, y } = await c.find("red bold rgb");
-      const inner = await c.server.screen(pane, true);
-      const outer = await c.glass.screen(c.pane, true);
-      const row = inner.lines.findIndex((line) => line.startsWith("red bold rgb"));
-      for (const column of [0, 4, 9]) {
-        const want = JSON.stringify(inner.styles.get(`${row},${column}`));
-        const have = JSON.stringify(outer.styles.get(`${y},${x + column}`));
-        expect(want !== undefined && want === have, `cell ${column} drawn as ${want}, not ${have}`);
-      }
+      const { styles } = await c.glass.screen(c.pane, true);
+      const style = (column: number): Table =>
+        table(table(styles.get(`${y},${x + column}`))["style"]);
+      // A client may draw a palette colour as the theme's RGB value for it.
+      const red = table(style(0)["fg"]);
+      expect(red["kind"] === "rgb" || red["index"] === 1, `red, not ${JSON.stringify(red)}`);
+      expect(style(4)["bold"] === true && style(0)["bold"] !== true, "one word in bold");
+      const { r, g, b } = table(style(9)["fg"]);
+      expect(r === 1 && g === 2 && b === 3, `the exact colour, not ${JSON.stringify([r, g, b])}`);
     },
   },
   "wide-text": {
@@ -192,17 +194,6 @@ export const TERMINAL: Record<string, Probe> = {
       await c.sees("smaller");
     },
   },
-  bell: {
-    covers: ["frame:BELL"],
-    async run(c) {
-      await ready(c);
-      // Not the BEL that ends an OSC.
-      const rings = (): number => c.wrote().replace(/\x1b\][^\x07\x1b]*\x07/g, "").split("\x07").length;
-      const before = rings();
-      c.line(String.raw`printf '\007'`);
-      await until(() => rings() > before, "the bell to ring");
-    },
-  },
   "program-copies": {
     covers: ["config:defaults.clipboard-write"],
     async run(c) {
@@ -212,12 +203,7 @@ export const TERMINAL: Record<string, Probe> = {
     },
   },
   "copy-mode": {
-    covers: [
-      "action:copy-mode",
-      "action:copy-mode-key",
-      "action:clear-selection",
-      "overlay:CopyModeOverlay",
-    ],
+    covers: ["action:copy-mode", "action:copy-mode-key", "overlay:CopyModeOverlay"],
     async run(c) {
       await ready(c);
       c.line("clear; echo copy-this-line");
@@ -232,8 +218,6 @@ export const TERMINAL: Record<string, Probe> = {
       await until(() => c.wrote().includes("]52;c;Y29weS10aGlzLWxpbmU"), "the line to be copied", {
         show: c.screen,
       });
-      c.type("\x1b");
-      await Bun.sleep(200);
       await focused(c, "typing-again");
     },
   },

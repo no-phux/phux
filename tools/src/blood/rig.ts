@@ -247,10 +247,10 @@ export class Client {
     return (await this.glass.screen(this.pane)).lines;
   }
 
-  /** Where `text` starts on the screen, counted in characters. */
+  /** Where `text` last starts on the screen, counted in characters. */
   async find(text: string): Promise<{ x: number; y: number }> {
     const lines = await this.lines();
-    const y = lines.findIndex((line) => line.includes(text));
+    const y = lines.findLastIndex((line) => line.includes(text));
     if (y < 0) throw new Missed(`expected ${text} on the screen:\n${lines.join("\n")}`);
     return { x: (lines[y] ?? "").indexOf(text), y };
   }

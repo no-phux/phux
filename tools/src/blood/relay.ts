@@ -40,7 +40,10 @@ const typed = openSync(`${folder}/in`, files.O_RDWR);
 createReadStream("", { fd: typed }).on("data", (data) => {
   terminal.write(typeof data === "string" ? data : new Uint8Array(data));
 });
-stdout.on("resize", () => terminal.resize(stdout.columns, stdout.rows));
+process.on("SIGWINCH", () => {
+  const [cols, rows] = stdout.getWindowSize();
+  terminal.resize(cols, rows);
+});
 
 await child.exited;
 // What it wrote last may still be on its way here.
