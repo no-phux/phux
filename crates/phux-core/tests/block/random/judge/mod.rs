@@ -19,6 +19,7 @@ pub mod heirs;
 mod held;
 pub mod history;
 pub mod ids;
+pub mod memory;
 mod places;
 mod refusals;
 mod runs;

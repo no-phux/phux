@@ -97,6 +97,7 @@ impl World {
             | Act::Newer(..)
             | Act::Import(..)
             | Act::Heir(_)
+            | Act::Later(_)
             | Act::Mail(_) => return self.upheaval(at, &step.act),
             act => machine.organizing(act).or_else(|| machine.ending(act))?,
         };

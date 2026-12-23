@@ -4,6 +4,7 @@
 use phux_core::block::Side;
 
 use super::heirs::Heir;
+use super::later::{Later, Wait};
 use super::play::play;
 use super::step::PLAIN as NEW;
 use super::step::{
@@ -378,7 +379,7 @@ fn a_proven_registration_gets_a_run_with_all_that_is_open_about_it() {
         ..plain
     };
     holds(after(vec![Act::Heir(taken_back)]), (3, 1));
-    let closed = close(Target::Block(FIRST), 0);
+    let closed = close(Target::Block(FIRST), 1);
     holds(after(vec![closed, Act::Heir(taken_back)]), (4, 1));
     let restarted = Heir {
         restarted: true,
@@ -388,4 +389,130 @@ fn a_proven_registration_gets_a_run_with_all_that_is_open_about_it() {
     let history: Vec<_> = history.into_iter().map(|act| on(0, act)).collect();
     let world = play(&history, true);
     assert!(world.faults.is_empty(), "{:#?}", world.faults);
+}
+
+/// Play one that takes back an announced block after 90 days or at once.
+fn later(chosen: Option<bool>, wait: Wait, again: Result<(), bool>) {
+    let mail = New {
+        start: Start::Already,
+        id: Some(0),
+        ..NEW
+    };
+    let block = FIRST;
+    let history = [
+        on(0, open(mail, At::NewTab(None, None))),
+        on(
+            0,
+            Act::Later(Later {
+                block,
+                chosen,
+                wait,
+                again,
+            }),
+        ),
+    ];
+    let world = play(&history, true);
+    assert!(world.faults.is_empty(), "{:#?}", world.faults);
+    assert_eq!(world.count["Withdraw"], (1, 0));
+    assert_eq!(world.count["Open"], (2, 0));
+}
+
+/// Its creator can't show to all what a person kept to themselves, however
+/// long ago, nor hide what they shared.
+#[test]
+fn what_a_person_lets_see_something_outlives_it() {
+    for wait in [Wait::No, Wait::Long(99)] {
+        for announced in [false, true] {
+            later(Some(true), wait, Err(announced));
+            later(Some(false), wait, Err(announced));
+            later(None, wait, Err(announced));
+        }
+    }
+}
+
+/// Another host sends what it asked for months ago once more. The run it
+/// starts must not be taken for the first one.
+#[test]
+fn an_old_request_from_another_host_does_not_begin_a_run_again() {
+    let talk = New { id: Some(1), ..NEW };
+    let there = Act::Open(talk, At::NewTab(None, None), On::There(1), Voice::Server);
+    let again = Later {
+        block: FIRST,
+        chosen: None,
+        wait: Wait::Long(99),
+        again: Ok(()),
+    };
+    let history = [
+        on(0, there),
+        on(0, Act::Mail(FIRST)),
+        on(2, Act::Later(again)),
+    ];
+    let world = play(&history, true);
+    assert!(world.faults.is_empty(), "{:#?}", world.faults);
+    assert_eq!(world.count["Open"], (3, 0));
+}
+
+/// The server was asked to stop a program of its own and went before it was
+/// done. The next one finds the program still there.
+#[test]
+fn a_new_server_stops_what_the_last_one_was_asked_to() {
+    let heir = Heir {
+        run: FIRST,
+        stopped: true,
+        restarted: true,
+        gone: false,
+        wrong: None,
+        says: Ok(Word::Saved(false)),
+    };
+    // Every other report has a process.
+    for before in 0..2 {
+        let mut history = vec![on(0, open(NEW, At::NewTab(None, None)))];
+        history.extend((0..before).map(|_| on(0, session(1))));
+        let started = Act::Report(FIRST, Word::Started, Which::Current, Voice::Creator);
+        history.extend([on(0, started), on(0, Act::Heir(heir))]);
+        let world = play(&history, true);
+        assert!(world.faults.is_empty(), "{:#?}", world.faults);
+        assert_eq!(world.count["StopRun"], (1, 0));
+    }
+}
+
+/// Its block is gone and it must still stop. Someone lost it and says so with
+/// a number nobody has: the stop stays with who had it.
+#[test]
+fn a_pending_stop_does_not_go_to_a_registration_of_long_ago() {
+    let history = vec![
+        open(NEW, At::NewTab(None, None)),
+        close(Target::Block(FIRST), 1),
+        Act::CreatorGone(0, false),
+        Act::Report(GONE, Word::Resumed, Which::Current, Voice::Server),
+        Act::Report(GONE, Word::Started, Which::Current, Voice::Server),
+    ];
+    holds(history, (2, 2));
+}
+
+/// Lost after someone wanted it stopped, a run that is back still stops.
+#[test]
+fn a_run_that_was_lost_and_is_back_stops_after_all() {
+    let kept = |word| Act::Report(FIRST, word, Which::Current, Voice::Creator);
+    let heir = Heir {
+        run: FIRST,
+        stopped: true,
+        restarted: true,
+        gone: false,
+        wrong: None,
+        says: Ok(Word::Saved(false)),
+    };
+    let history = [
+        // So that the next report names a process, and it may be there still.
+        session(1),
+        open(NEW, At::NewTab(None, None)),
+        kept(Word::Started),
+        Act::Heir(heir),
+        kept(Word::Lost),
+        kept(Word::Resumed),
+    ];
+    let history = history.map(|act| on(0, act));
+    let world = play(&history, true);
+    assert!(world.faults.is_empty(), "{:#?}", world.faults);
+    assert_eq!(world.count["RunResumed"], (1, 0));
 }
