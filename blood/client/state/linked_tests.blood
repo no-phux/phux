@@ -96,3 +96,11 @@ test "agents of linked machines are followed and listed after those here" {
     c.watch_peers()
     assert c.client.far_agents.is_empty()
 }
+
+test "a pane on a linked machine is not kept after its program, and a popup's is" {
+    for (host, kept) in [("edge", false), ("", true)] {
+        let out = std.bytes.Bytes.new()
+        bphux.spawn_on(mut out, 7, bphux.Launch {}, 80, 24, host)
+        assert (bphux.field(out.view_of()[5..], 16) is .Some(_)) == kept
+    }
+}
