@@ -137,7 +137,10 @@ impl NativeTerminalManager {
                 max_bytes: bounds.max_total_bytes,
                 max_record_bytes: bounds.max_record_bytes,
                 max_records: bounds.max_records,
-                max_rows: bounds.max_rows,
+                // A record of a very narrow terminal can hold more rows than a
+                // history page may. Its history then ends there; the screen,
+                // and with it the attach, does not depend on that.
+                max_rows: usize::MAX,
             },
         ) {
             Ok(snapshot) => snapshot,

@@ -342,3 +342,26 @@ fn repeated_kitty_image_redraws_stay_within_negotiated_history_page_limit() -> a
     }
     Ok(())
 }
+
+/// The narrower the terminal, the more rows the engine keeps in one record.
+#[test]
+fn a_record_with_too_many_rows_for_a_page_does_not_refuse_the_capture() {
+    let mut terminal = GhosttyTerminal::new(10, 4).unwrap();
+    terminal
+        .set_continuation_max_bytes(CONTINUATION_LIMIT)
+        .unwrap();
+    let mut manager = NativeTerminalManager::new(terminal, 2).unwrap();
+    for row in 0..12_000 {
+        manager.vt_write(format!("{row}\r\n").as_bytes());
+    }
+    let (cursor, max_bytes, max_rows) =
+        install_leased_generation(&mut manager, BootstrapLimits::default());
+    let refused = drain_generation(&manager, &cursor, 0, max_bytes, max_rows).unwrap_err();
+    assert!(
+        matches!(
+            refused,
+            NativeStateError::OutOfSpace { required_rows, .. } if required_rows > max_rows as usize
+        ),
+        "{refused:?}"
+    );
+}
