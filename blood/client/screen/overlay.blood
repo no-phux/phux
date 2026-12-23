@@ -2,7 +2,7 @@
 /// `crates/phux-tui/src/render/overlay`'s; boxes stand in the middle of the panes' own area.
 namespace bphux.screen
 
-fn draw_overlay(mut f: Frame, look: Look, keys: Vec<KeyRow>, c: bphux.state.Client, tiling: Tiling, area: bphux.state.Rect, o: bphux.state.Overlay) {
+fn draw_overlay(mut f: Frame, look: Look, keys: Vec<KeyRow>, c: bphux.state.Client, tiling: Tiling, area: bphux.state.Rect, least: u64, o: bphux.state.Overlay) {
     // A box covers the cursor's pane, and its own text shows where typing goes.
     if !(o is .PaneNumbers) { f.cursor = .None }
     match o {
@@ -16,7 +16,7 @@ fn draw_overlay(mut f: Frame, look: Look, keys: Vec<KeyRow>, c: bphux.state.Clie
         .PaneNumbers => draw_numbers(mut f, look.theme, c, tiling),
         .SidebarCursor { .. } => {},
         .Wait { text } => draw_wait(mut f, look, area, text),
-        .Paths { root, query, cursor, chosen, found, .. } => draw_paths(mut f, look, area, c.home, root, query, cursor, chosen, found),
+        .Paths { root, query, cursor, chosen, found, .. } => draw_paths(mut f, look, area, least, c.home, root, query, cursor, chosen, found),
     }
 }
 
@@ -52,7 +52,7 @@ fn draw_help(mut f: Frame, look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect
 }
 
 /// What is at a cell while `o` covers the panes. `.Nothing` is outside its box.
-fn overlay_hit(look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect, o: bphux.state.Overlay, col: u64, row: u64) -> Hit {
+fn overlay_hit(look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect, least: u64, o: bphux.state.Overlay, col: u64, row: u64) -> Hit {
     match o {
         .Menu { filter, chosen, rows, .. } => {
             let r = list_panel(area, look, rows.len(), 4)
@@ -75,7 +75,7 @@ fn overlay_hit(look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect, o: bphux.s
         .Help { .. } => if holds(help_box(look, keys, area), col, row) { .Overlay } else { .Nothing },
         .WhichKey | .PaneNumbers | .SidebarCursor { .. } | .Card { .. } => .Nothing,
         .Wait { text } => if holds(wait_box(look, area, text), col, row) { .Overlay } else { .Nothing },
-        .Paths { query, chosen, found, .. } => paths_hit(paths_box(look, area, query, chosen, found), col, row),
+        .Paths { query, chosen, found, .. } => paths_hit(paths_box(look, area, least, query, chosen, found), col, row),
     }
 }
 
