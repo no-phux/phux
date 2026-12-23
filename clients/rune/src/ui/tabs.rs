@@ -313,6 +313,12 @@ fn tab(
         .and_then(|item| item.loudest(&desk.activities));
     let activity = loud.map(|m| face(m, t));
     let mark = loud.unwrap_or(Mark::None);
+    // Output nobody has seen and no louder mark: a quiet dot, as a
+    // browser marks a background tab that changed.
+    let unread = !tab.active
+        && loud.is_none()
+        && (item.as_ref())
+            .is_some_and(|item| (item.members().iter()).any(|m| desk.activities.unseen(&m.id)));
     let label = navigation_label(desk, tab, all);
     let name = tab_name(&label, tab.active, t).grow(1.0).min_w(0.0);
     let capacity = FIT.capacity(desk.connection.tabs.room);
@@ -347,7 +353,7 @@ fn tab(
         .max_w(width)
         .role("tab")
         .label(loud.map_or_else(
-            || label.clone(),
+            || if unread { format!("{label}, new output") } else { label.clone() },
             |m| super::state_marks::spoken(&label, m, t),
         ))
         .focusable(true)
@@ -369,13 +375,20 @@ fn tab(
                 .a11y_hidden()
         })
     };
-    let face = base.children(lead).child(name).children(trailing(
-        &desk.features.keys,
-        index,
-        tab,
-        width,
-        t,
-    ));
+    let size = super::state_marks::dot_size(t);
+    let dot = unread.then(|| {
+        (rune::el()
+            .key("tab-unread")
+            .size(size, size)
+            .radius(size / 2.0))
+        .fill(t.roles.text.dim.paint())
+        .a11y_hidden()
+    });
+    let face = base
+        .children(lead)
+        .child(name)
+        .children(dot)
+        .children(trailing(&desk.features.keys, index, tab, width, t));
     // The tab's identity: keyed by its id, so closing or moving another
     // slides it to its new place rather than relabelling it in its old
     // one, and it grows in and shrinks out of the strip. The selection
