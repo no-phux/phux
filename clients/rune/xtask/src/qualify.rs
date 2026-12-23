@@ -431,6 +431,8 @@ impl Run<'_> {
         let floor = (floor_key, floor.as_str());
         self.portable(&binary, floor)?;
         Self::notices(&notices)?;
+        let text = notices.join("THIRD-PARTY-NOTICES.txt");
+        crate::engine::noticed(&mut crate::process::System, &text, &binary)?;
         self.viewer(&binary, floor)?;
         self.version(&binary)?;
         let socket = self.s("s");

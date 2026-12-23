@@ -80,6 +80,17 @@ pub(crate) fn check(prefix: &str) -> Result<()> {
     Ok(())
 }
 
+/// Fail if `binary` has the engine and `notices` lacks Blood's notice.
+pub(crate) fn noticed(runner: &mut impl Runner, notices: &Path, binary: &Path) -> Result<()> {
+    let script = crate::paths::repo().join("packaging/check-engine-notice.sh");
+    let paths = [&script, notices, binary].map(|path| path.display().to_string());
+    let argv: Vec<&str> = std::iter::once("bash")
+        .chain(paths.iter().map(String::as_str))
+        .collect();
+    runner.must(&Cmd::new(&argv).check())?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -146,6 +157,19 @@ mod tests {
         check(&prefix).unwrap();
         std::fs::write(&archive, "ghostty blood failure").unwrap();
         assert!(check(&prefix).is_err());
+    }
+
+    #[test]
+    fn an_app_with_the_engine_needs_its_notice() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, bare) = (dir.path().join("app"), dir.path().join("bare"));
+        std::fs::write(&app, b"\0write.blood:91\0").unwrap();
+        std::fs::write(&bare, "crates only\n").unwrap();
+        let repository = crate::paths::repo().join("THIRD-PARTY-NOTICES.md");
+        let mut system = crate::process::System;
+        noticed(&mut system, &repository, &app).unwrap();
+        assert!(noticed(&mut system, &bare, &app).is_err());
+        noticed(&mut system, &bare, &bare).unwrap();
     }
 
     #[test]

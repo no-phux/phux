@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { canonicalLicenses, type Crate, electedLicense, renderNotices } from "./third-party.ts";
-import { identityNotices, runeNoticeReader } from "./notice-texts.ts";
+import { engineNotice, identityNotices, runeNoticeReader } from "./notice-texts.ts";
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -119,4 +119,16 @@ test("missing or empty identity license fails without canonical fallback", () =>
   expect(() => identityNotices(path)).toThrow();
   writeFileSync(path, " \n");
   expect(() => identityNotices(path)).toThrow("Identity asset LICENSE is empty");
+});
+
+test("the engine's notice is the repository's Blood section, and only that", () => {
+  const notice = engineNotice();
+  expect(notice).toStartWith("\n## Blood (MIT)\n");
+  expect(notice).toContain("Copyright (c) 2026 Anomaly");
+  expect(notice).toContain("UNICODE LICENSE V3");
+  expect(notice).not.toContain("## libghostty-vt");
+  const { root } = fixture();
+  const path = join(root, "THIRD-PARTY-NOTICES.md");
+  writeFileSync(path, "# Third-party notices\n\n---\n");
+  expect(() => engineNotice(path)).toThrow("no Blood notice");
 });

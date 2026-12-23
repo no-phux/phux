@@ -100,6 +100,27 @@ if bash "$ROOT/packaging/pack-release.sh" \
 fi
 grep -Fq 'missing release doc' "$TMP/missing.err"
 
+# A binary that has the Blood engine ships its notice, or is not packed.
+ENGINE="$TMP/engine"
+mkdir -p "$ENGINE/bins" "$ENGINE/docs"
+printf 'ok\0write.blood:91\0' > "$ENGINE/bins/phux"
+printf 'ok\n' > "$ENGINE/bins/phux-mcp"
+chmod 755 "$ENGINE/bins/phux" "$ENGINE/bins/phux-mcp"
+bash "$ROOT/packaging/pack-release.sh" \
+  --id "$VERSION" --target "$TARGET" --bin-dir "$ENGINE/bins" --out-dir "$ENGINE/out"
+tar -xOzf "$ENGINE/out/${STAGE}.tar.gz" "$STAGE/THIRD-PARTY-NOTICES.md" |
+  grep -Fqx 'Copyright (c) 2026 Anomaly'
+cp "$ROOT/README.md" "$ROOT/LICENSE" "$ROOT/NOTICE" "$ENGINE/docs/"
+sed '/^## Blood (MIT)$/,/^---$/d' "$ROOT/THIRD-PARTY-NOTICES.md" > "$ENGINE/docs/THIRD-PARTY-NOTICES.md"
+if bash "$ROOT/packaging/pack-release.sh" \
+  --id "$VERSION" --target "$TARGET" --bin-dir "$ENGINE/bins" --out-dir "$ENGINE/refused" \
+  --docs-dir "$ENGINE/docs" 2>"$TMP/engine.err"; then
+  echo "packer shipped the Blood engine without its notice" >&2
+  exit 1
+fi
+grep -Fq 'has no Blood notice' "$TMP/engine.err"
+[[ ! -e "$ENGINE/refused/${STAGE}.tar.gz" ]]
+
 # Historical dual-license tarball (<=v0.35.0) must still install.
 OLD="$TMP/old"
 mkdir -p "$OLD/$STAGE"

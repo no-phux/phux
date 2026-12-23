@@ -14,6 +14,7 @@
 #   Generated/            matching UniFFI Swift source
 #   design/               generated design tokens and resources, manifest.json
 #   provenance            source/toolchain/digest facts for atomic consumers
+#   LICENSE, NOTICE, THIRD-PARTY-NOTICES.md
 #
 # Usage: packaging/build-mobile-ffi-xcframework.sh [--full|--dev]
 #          [--profile ffi-release|ffi-dev] [--out DIR] [--skip-smoke]
@@ -168,6 +169,10 @@ for target in "${TARGETS[@]}"; do
 done
 
 write_design_exports
+
+step "adding the licences"
+cp LICENSE NOTICE THIRD-PARTY-NOTICES.md "$OUT/"
+bash packaging/check-engine-notice.sh "$OUT/THIRD-PARTY-NOTICES.md" "$OUT"/PhuxFFI.xcframework/*/"$LIB"
 
 step "writing provenance"
 phux_rev="$(git rev-parse HEAD)"
