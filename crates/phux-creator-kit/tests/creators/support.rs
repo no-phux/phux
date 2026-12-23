@@ -77,6 +77,22 @@ pub(crate) fn tampered(
     theirs
 }
 
+/// `link`, with every line from the creator taking so long to arrive.
+pub(crate) fn slow(link_: Link, each: Duration) -> Link {
+    let (ours, theirs) = link();
+    let Link { send, mut recv } = link_;
+    pump(ours.recv, send, |line| vec![line]);
+    tokio::task::spawn_local(async move {
+        while let Some(line) = recv.recv().await {
+            tokio::time::sleep(each).await;
+            if ours.send.send(line).await.is_err() {
+                return;
+            }
+        }
+    });
+    theirs
+}
+
 fn pump(
     mut from: mpsc::Receiver<String>,
     to: mpsc::Sender<String>,

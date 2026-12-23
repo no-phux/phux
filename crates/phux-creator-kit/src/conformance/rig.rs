@@ -77,6 +77,18 @@ impl<C: Core> Rig<C> {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 
+    /// Wait until the creator said what became of a run whose block was
+    /// closed, and how it said so. Whatever it says after that it says
+    /// knowing of the close.
+    pub(super) async fn settled(&self, block: BlockKey) -> Result<String, String> {
+        let settled = |host: &Self| {
+            let settled = host.tap.settled().into_iter();
+            settled.rev().find(|(settled, _)| *settled == block)
+        };
+        let what = "it said what became of the run";
+        self.until(what, settled).await.map(|(_, how)| how)
+    }
+
     /// A new name for one request.
     pub(super) fn operation(&self) -> OperationId {
         let n = self.next.replace(self.next.get() + 1);

@@ -155,24 +155,15 @@ pub(super) async fn answers_for_what_was_closed_while_it_was_away<S: Subject, C:
         "the host forgot what it closed",
     )?;
     bench.connect().await?;
-    let settled = |host: &Rig<C>| {
-        let settled = host.tap.settled().into_iter();
-        settled.rev().find(|(settled, _)| *settled == block)
-    };
-    let (_, how) = bench
-        .host
-        .until("it said what became of the run", settled)
-        .await?;
+    let how = bench.host.settled(block).await?;
     let ends = bench.samples.opens.is_none() || how == "block_ended";
     ensure(
         ends,
         format!("it was asked to run this, and only said {how}"),
     )?;
-    bench.host.settle().await;
-    let late = bench.host.tap.late();
     bench.subject.stir();
     bench.host.settle().await;
-    ensure(late == bench.host.tap.late(), "it went on about it")
+    ensure(bench.host.tap.late() == 0, "it went on about it")
 }
 
 pub(super) async fn says_why_it_can_not_start<S: Subject, C: Core>(bench: &Bench<S, C>) -> Checked {

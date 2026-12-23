@@ -130,12 +130,13 @@ impl Tapped {
             self.faults.push("it gave away a run's access".to_owned());
         }
         let run = run_of(message);
-        let closed = run.filter(|run| self.now.closed.contains(run));
-        if let Some(run) = closed {
+        if let Some(run) = run {
             if SETTLES.contains(&what) {
-                self.now.closed.remove(&run);
-                self.settled.push((run.0, what.to_owned()));
-            } else if what != "run_resumed" {
+                if self.now.closed.remove(&run) {
+                    self.over.insert(run);
+                    self.settled.push((run.0, what.to_owned()));
+                }
+            } else if what != "run_resumed" && self.over.contains(&run) {
                 self.late += 1;
             }
         }

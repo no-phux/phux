@@ -8,7 +8,7 @@
 mod watch;
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use phux_core::block::{BlockKey, CreatorGeneration, RunId};
@@ -56,6 +56,8 @@ struct Tapped {
     faults: Vec<String>,
     unknown: Vec<String>,
     late: usize,
+    /// Runs whose block is gone, once the creator said what became of them.
+    over: BTreeSet<(BlockKey, RunId)>,
     settled: Vec<(BlockKey, String)>,
     /// The last start of each run, to repeat.
     starts: BTreeMap<(BlockKey, RunId), Value>,
@@ -172,7 +174,9 @@ impl Tap {
         self.0.borrow().unknown.clone()
     }
 
-    /// How often it said something about a run whose block is gone.
+    /// How often it went on about a run whose block is gone after it had said
+    /// what became of it. What it said before that may have been on its way
+    /// when the block was closed.
     #[must_use]
     pub fn late(&self) -> usize {
         self.0.borrow().late

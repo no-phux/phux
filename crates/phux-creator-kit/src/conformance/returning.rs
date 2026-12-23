@@ -99,8 +99,7 @@ pub(super) async fn leaves_alone_what_was_closed_here<S: Subject, C: Core>(
     )?;
     let (block, _) = bench.block().await?;
     worked(bench.host.core.close(block))?;
-    bench.host.settle().await;
-    let late = bench.host.tap.late();
+    bench.host.settled(block).await?;
     for back in [false, true] {
         if back {
             bench.subject.hand_over().await;
@@ -110,7 +109,7 @@ pub(super) async fn leaves_alone_what_was_closed_here<S: Subject, C: Core>(
         bench.subject.stir();
         bench.host.settle().await;
         ensure(
-            bench.host.tap.late() == late,
+            bench.host.tap.late() == 0,
             "it went on about a block that was closed here",
         )?;
         ensure(

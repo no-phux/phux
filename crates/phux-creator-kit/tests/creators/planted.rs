@@ -1,6 +1,8 @@
 //! Creators with one fault each. A check that would pass them proves
 //! nothing, so each has to be caught by the check that is there for it.
 
+use std::time::Duration;
+
 use phux_core::block::{CreatorName, ExternalId};
 use phux_creator_kit::conformance::{Clock, check};
 use phux_creator_kit::{
@@ -9,7 +11,7 @@ use phux_creator_kit::{
 use phux_resource::creator::Local;
 use serde_json::{Value, json};
 
-use super::support::tampered;
+use super::support::{slow, tampered};
 
 /// Changes one message a creator says. The number counts them, from 0, per
 /// connection.
@@ -19,6 +21,8 @@ pub(crate) type ToCreator = fn(Value) -> Vec<Value>;
 
 struct Faulty<S> {
     inner: S,
+    /// How long each line it says is on its way.
+    slow: Duration,
     to_core: ToCore,
     to_creator: ToCreator,
 }
@@ -36,7 +40,7 @@ impl<S: Subject> Subject for Faulty<S> {
         let mut n = 0;
         let to_core = self.to_core;
         tampered(
-            self.inner.connect(),
+            slow(self.inner.connect(), self.slow),
             move |line| {
                 n += 1;
                 to_core(line, n - 1)
@@ -100,6 +104,7 @@ pub(crate) fn caught<S: Subject>(
 ) {
     let verdict = check(Clock::Paused, || Faulty {
         inner: make(),
+        slow: Duration::ZERO,
         to_core,
         to_creator,
     });
@@ -252,6 +257,20 @@ fn every_wrong_word_is_caught() {
     }
 }
 
+/// What it said before it heard of a close is no fault, however long that is
+/// on its way: longer here than the checks wait for anything.
+#[test]
+fn a_slow_creator_does_not_go_on_about_what_was_closed() {
+    let verdict = check(Clock::Paused, || Faulty {
+        inner: StandInSubject::default(),
+        slow: Duration::from_millis(60),
+        to_core: |line, _| same(line),
+        to_creator: same,
+    });
+    let by = "leaves_alone_what_was_closed_here";
+    assert!(!verdict.failed(by), "{verdict}");
+}
+
 /// Faults that are a message it did not heed.
 #[test]
 fn a_creator_that_does_not_listen_is_caught() {
@@ -261,6 +280,21 @@ fn a_creator_that_does_not_listen_is_caught() {
         "goes on about what was closed",
         |line, _| same(line),
         |line| drop_all(line, "block_closed"),
+    );
+    caught(
+        StandInSubject::default,
+        "leaves_alone_what_was_closed_here",
+        "goes on after it said that it would not",
+        |line, _| {
+            let mut more = line.clone();
+            more["type"] = json!("block_status");
+            more["activity"] = json!("idle");
+            let closed = is(&line, "block_withdraw");
+            std::iter::once(line)
+                .chain(closed.then_some(more))
+                .collect()
+        },
+        same,
     );
     caught(
         StandInSubject::default,

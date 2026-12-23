@@ -1,7 +1,7 @@
 //! What a creator gets back, from whom, and what it may leave unsaid.
 
 use phux_core::block::{ActsFor, Reach, RunState};
-use phux_creator_kit::{Host, StandInSubject, Subject, TimerSubject, owner};
+use phux_creator_kit::{Host, StandInSubject, Subject, Tap, TimerSubject, link, owner};
 use phux_resource::creator::{Activity, AnswerVerdict, Reply, StartFailed};
 use serde_json::json;
 
@@ -32,6 +32,36 @@ fn a_successor_is_offered_the_runs_of_its_whole_line() {
             first.hear("creator_replaced").await["type"],
             "creator_replaced"
         );
+    });
+}
+
+/// What a creator said before it heard of a close arrives after it, however
+/// long that takes. Only what follows its answer is said against better
+/// knowledge.
+#[test]
+fn what_was_on_its_way_at_a_close_is_not_late() {
+    run(async {
+        let (tap, (ours, theirs)) = (Tap::default(), link());
+        let mut core = tap.connect(theirs);
+        let mut creator = ours;
+        let say = |what: &str| {
+            let block = "mnzgkylun5zhgaaaaaaaaaaaay";
+            json!({"type": what, "block": block, "run": 1, "generation": 1}).to_string()
+        };
+        core.send.send(say("block_closed")).await.unwrap();
+        creator.recv.recv().await.unwrap();
+        for (what, late) in [
+            ("block_output", 0),
+            ("block_withdraw", 0),
+            ("block_output", 1),
+            ("block_withdraw", 1),
+            ("block_status", 2),
+        ] {
+            creator.send.send(say(what)).await.unwrap();
+            core.recv.recv().await.unwrap();
+            assert_eq!(tap.late(), late, "{what}");
+        }
+        assert_eq!(tap.settled().len(), 1);
     });
 }
 
