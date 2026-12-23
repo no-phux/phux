@@ -1,0 +1,100 @@
+/// A plain drawing and a few keys, in place of `screen` and `input` until those join.
+namespace bphux.net
+
+/// Every pane's text without colours, and a line of tab names at the bottom.
+pub fn plain_draw(c: bphux.state.Client, spots: [bphux.state.Spot], mut out: std.bytes.Bytes) {
+    out.push_str("\x1b[?2026h\x1b[?25l\x1b[H\x1b[2J")
+    for s in spots {
+        let .Some(p) = c.pane(s.pane) else { continue }
+        if s.rect.x > 0 {
+            for y in 0..s.rect.h { out.push_str("\x1b[${s.rect.y + y + 1};${s.rect.x}H\u{2502}") }
+        }
+        if s.rect.y > 0 {
+            out.push_str("\x1b[${s.rect.y};${s.rect.x + 1}H")
+            for _ in 0..s.rect.w { out.push_str("\u{2500}") }
+        }
+        if !p.replica.drawable() { continue }
+        for y in 0..std.num.min(s.rect.h, p.replica.screen.rows()) {
+            out.push_str("\x1b[${s.rect.y + y + 1};${s.rect.x + 1}H")
+            out.push_str(p.replica.screen.row_text(y))
+        }
+    }
+    out.push_str("\x1b[${c.rows};1H\x1b[7m[${c.session.name}]")
+    for i in 0..c.tabs.len() { out.push_str(" ${i + 1}:${c.tabs[i].name}${if i == c.active { "*" } else { "" }}") }
+    for n in c.notices { out.push_str("  ${n.text}") }
+    if c.connection is .Lost { why, .. } { out.push_str("  ${why}; trying again") }
+    out.push_str("\x1b[0m")
+    if c.focus() is .Some(f) {
+        for s in spots {
+            if s.pane != f { continue }
+            if c.pane(f) is .Some(p) {
+                let at = p.replica.screen.cursor()
+                if at.visible && p.scroll == 0 { out.push_str("\x1b[${s.rect.y + at.row + 1};${s.rect.x + at.col + 1}H\x1b[?25h") }
+            }
+        }
+    }
+    out.push_str("\x1b[?2026l")
+}
+
+pub struct Keys { decoder: bphux.input.Decoder, prefix: bool = false }
+
+pub fn Keys.new() -> Keys { Keys { decoder: bphux.input.Decoder.new() } }
+
+/// `bytes` is empty when nothing came for a while, which settles a lone Escape.
+pub fn Keys.feed(mut k: Keys, c: bphux.state.Client, bytes: [u8]) -> Vec<bphux.state.Action> {
+    let events: Vec<bphux.input.Event> = []
+    if bytes.len() == 0 { k.decoder.flush(mut events) } else { k.decoder.feed(bytes, mut events) }
+    let out: Vec<bphux.state.Action> = []
+    for e in events {
+        match e {
+            .Key { key } => {
+                if k.prefix {
+                    k.prefix = false
+                    if chord(key, c) is .Some(a) { out.push(a) }
+                } else if key.mods == 2 && key.code == bphux.input.K_A { k.prefix = true } else { out.push(.SendKey { key: key.clone() }) }
+            },
+            .Paste { data } => out.push(.Paste { text: data.clone() }),
+            .Focus { gained } => out.push(.WindowFocus { focused: gained }),
+            _ => {},
+        }
+    }
+    out
+}
+
+fn chord(k: bphux.state.Key, c: bphux.state.Client) -> Option<bphux.state.Action> {
+    let t = k.text
+    if t == "|" { return .Some(.Split { dir: .Horizontal }) }
+    if t == "-" { return .Some(.Split { dir: .Vertical }) }
+    if t == "x" { if c.focus() is .Some(p) { return .Some(.ClosePane { pane: p.to_owned() }) } }
+    if t == "X" { return .Some(.CloseTab { index: c.active }) }
+    if t == "c" { return .Some(.NewTab) }
+    if t == "n" { return .Some(.NextTab) }
+    if t == "p" { return .Some(.PreviousTab) }
+    if t == "o" { return .Some(.NextPane) }
+    if t == ";" { return .Some(.LastPane) }
+    if t == "z" { return .Some(.ToggleZoom) }
+    if t == "d" { return .Some(.Detach) }
+    if t == "<" { return .Some(.MoveTab { to: 0 }) }
+    if t == "," { return .Some(.RenameTab { name: "renamed" }) }
+    if t == "[" { return .Some(.ScrollToTop) }
+    let ways: [bphux.state.Direction; 4] = [.Left, .Down, .Up, .Right]
+    for i in 0..4u64 {
+        if t == "hjkl"[i..i + 1] { return .Some(.FocusDirection { to: ways[i] }) }
+        if t == "HJKL"[i..i + 1] { return .Some(.ResizePane { to: ways[i], cells: 5 }) }
+    }
+    let n = std.num.parse_u64(t) ?? 0
+    if n > 0 { return .Some(.SelectTab { index: n - 1 }) }
+    .None
+}
+
+/// A lone Escape is held back.
+pub fn Keys.waiting(k: Keys) -> bool { k.decoder.waiting() }
+
+pub fn plain_area(c: bphux.state.Client) -> bphux.state.Rect { bphux.state.Rect { w: c.cols, h: c.rows - 1 } }
+
+/// Where the shown panes go.
+pub fn plain_spots(c: bphux.state.Client) -> Vec<bphux.state.Spot> {
+    let .Some(t) = c.tab() else { return [] }
+    if t.zoomed { return [bphux.state.Spot { pane: t.focus.clone(), rect: plain_area(c) }] }
+    bphux.state.lay(t.root, plain_area(c))
+}

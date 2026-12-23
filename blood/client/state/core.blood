@@ -50,6 +50,8 @@ pub struct Core {
     again: bool = false,
     want: Option<PaneId> = .None,
     sized: Vec<Sized> = [],
+    /// The layout has been read once, so there is something to show.
+    pub placed: bool = false,
     /// The pane told it has the focus.
     told: Option<PaneId> = .None,
 }
@@ -118,6 +120,7 @@ fn Core.follow_agent(mut c: Core, id: PaneId) {
 
 /// Lays the tabs out again from the server's layout and the edits still waiting.
 fn Core.place(mut c: Core) {
+    c.placed = true
     let doc = c.doc.clone()
     for e in c.edits { doc.edit(e) }
     let was: Vec<u8> = match c.client.tab() { .Some(t) => t.id.clone(), .None => [] }
