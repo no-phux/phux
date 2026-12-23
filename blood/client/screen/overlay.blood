@@ -15,6 +15,10 @@ fn draw_overlay(mut f: Frame, look: Look, keys: Vec<KeyRow>, c: bphux.state.Clie
     }
 }
 
+fn help_box(look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect) -> bphux.state.Rect {
+    list_panel(area, look, keys.len() + bunches(keys).len(), 2)
+}
+
 /// Every key, one to a line. The Rust client lists them in its palette.
 fn draw_help(mut f: Frame, look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect, scroll: u64) {
     let t = look.theme
@@ -26,7 +30,7 @@ fn draw_help(mut f: Frame, look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect
         lines.push((i, false))
         key_w = std.num.max(key_w, width(keys[i].keys))
     }
-    let r = list_panel(area, look, lines.len(), 2)
+    let r = help_box(look, keys, area)
     let high = r.h - std.num.min(r.h, 2)
     let from = std.num.min(scroll, lines.len() - std.num.min(lines.len(), high))
     draw_box(mut f, t, r, "Keys · ${look.prefix}", "", "↑↓ scroll · Esc")
@@ -40,6 +44,31 @@ fn draw_help(mut f: Frame, look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect
         let _ = f.write(r.x + 4 + key_w, y, end, k.label, sheet(t, TEXT))
     }
     draw_scrollbar(mut f, t, r.x + r.w - 1, r.y + 1, high, lines.len(), from)
+}
+
+/// What is at a cell while `o` covers the panes. `.Nothing` is outside its box.
+fn overlay_hit(look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect, o: bphux.state.Overlay, col: u64, row: u64) -> Hit {
+    match o {
+        .Menu { filter, chosen, rows, .. } => {
+            let r = list_panel(area, look, rows.len(), 4)
+            if !holds(r, col, row) { return .Nothing }
+            let found = bphux.input.matching(rows, filter).len()
+            let high = r.h - std.num.min(r.h, 4)
+            if col == r.x || col + 1 == r.x + r.w || row < r.y + 3 || row - r.y - 3 >= high { return .Overlay }
+            let i = scrolled(0, std.num.min(chosen, found - std.num.min(found, 1)), found, high) + row - r.y - 3
+            if i < found { .Row { index: i } } else { .Overlay }
+        },
+        .Prompt { ask, .. } => {
+            let yes = wording(ask).1
+            button_hit(prompt_box(look, area, yes), "Cancel", yes, col, row)
+        },
+        .Confirm { text, yes } => {
+            let words = confirm_words(yes)
+            button_hit(confirm_box(look, area, text, words.2, words.1), words.2, words.1, col, row)
+        },
+        .Help { .. } => if holds(help_box(look, keys, area), col, row) { .Overlay } else { .Nothing },
+        .WhichKey | .PaneNumbers => .Nothing,
+    }
 }
 
 fn draw_menu(mut f: Frame, look: Look, area: bphux.state.Rect, title: str, filter: str, chosen: u64, rows: Vec<bphux.state.Choice>) {

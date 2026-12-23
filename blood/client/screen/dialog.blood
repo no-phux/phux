@@ -63,27 +63,42 @@ fn draw_field(mut f: Frame, t: Theme, x: u64, y: u64, end: u64, text: str, curso
     if next < text.len() { let _ = f.write(to, y, end, text[next..], plain) }
 }
 
-fn draw_button(mut f: Frame, x: u64, y: u64, w: u64, label: str, s: vt.Style) {
-    f.fill(bphux.state.Rect { x, y, w, h: 1 }, s)
-    let text = clip(label, w)
-    let _ = f.write(x + (w - width(text)) / 2, y, x + w, text, s)
+fn draw_button(mut f: Frame, r: bphux.state.Rect, label: str, s: vt.Style) {
+    f.fill(r, s)
+    let text = clip(label, r.w)
+    let _ = f.write(r.x + (r.w - width(text)) / 2, r.y, r.x + r.w, text, s)
 }
 
 fn is_stacked(w: u64, no: str, yes: str) -> bool { width(no) + width(yes) + 10 > w - std.num.min(w, 4) }
 
 /// `no`, then `yes`, at the box's lower right, or one over the other in a narrow box.
 fn draw_buttons(mut f: Frame, r: bphux.state.Rect, no: str, plain: vt.Style, yes: str, loud: vt.Style) {
-    if r.w < 5 || r.h < 5 { return }
-    let end = r.x + r.w - 2
+    let .Some(at) = buttons(r, no, yes) else { return }
+    draw_button(mut f, at.0, no, plain)
+    draw_button(mut f, at.1, yes, loud)
+}
+
+fn buttons(r: bphux.state.Rect, no: str, yes: str) -> Option<(bphux.state.Rect, bphux.state.Rect)> {
+    if r.w < 5 || r.h < 5 { return .None }
     let y = r.y + r.h - 3
     if is_stacked(r.w, no, yes) {
-        draw_button(mut f, r.x + 2, y - 1, r.w - 4, no, plain)
-        draw_button(mut f, r.x + 2, y, r.w - 4, yes, loud)
-        return
+        let low = bphux.state.Rect { x: r.x + 2, y, w: r.w - 4, h: 1 }
+        return .Some((bphux.state.Rect { y: y - 1, ..low }, low))
     }
     let w = width(yes) + 4
-    draw_button(mut f, end - w, y, w, yes, loud)
-    draw_button(mut f, end - w - 6 - width(no), y, width(no) + 4, no, plain)
+    let x = r.x + r.w - 2 - w
+    let before = width(no) + 4
+    .Some((bphux.state.Rect { x: x - 2 - before, y, w: before, h: 1 }, bphux.state.Rect { x, y, w, h: 1 }))
+}
+
+/// What a click in the box `r` presses.
+fn button_hit(r: bphux.state.Rect, no: str, yes: str, col: u64, row: u64) -> Hit {
+    if !holds(r, col, row) { return .Nothing }
+    if buttons(r, no, yes) is .Some(at) {
+        if holds(at.0, col, row) { return .Answer { yes: false } }
+        if holds(at.1, col, row) { return .Answer { yes: true } }
+    }
+    .Overlay
 }
 
 /// The title, the button that agrees, and what an empty field says.
@@ -96,11 +111,15 @@ fn wording(ask: bphux.state.Ask) -> (str, str, str) {
     }
 }
 
+fn prompt_box(look: Look, area: bphux.state.Rect, yes: str) -> bphux.state.Rect {
+    let w = centered_panel(area, look, 5, 40, 0).w
+    centered(area, 0, w, 8 + (if is_stacked(w, "Cancel", yes) { 1 } else { 0 }))
+}
+
 fn draw_prompt(mut f: Frame, look: Look, area: bphux.state.Rect, ask: bphux.state.Ask, text: str, cursor: u64) {
     let t = look.theme
     let words = wording(ask)
-    let w = centered_panel(area, look, 5, 40, 0).w
-    let r = centered(area, 0, w, 8 + (if is_stacked(w, "Cancel", words.1) { 1 } else { 0 }))
+    let r = prompt_box(look, area, words.1)
     draw_dialog(mut f, t, r, words.0)
     if r.w < 5 || r.h < 4 { return }
     let on = vt.Style { fg: t.slots[SURFACE], bg: t.slots[TEXT], ..vt.Style.default() }
@@ -109,9 +128,9 @@ fn draw_prompt(mut f: Frame, look: Look, area: bphux.state.Rect, ask: bphux.stat
     draw_buttons(mut f, r, "Cancel", sheet(t, DIM), words.1, t.selected(t.fg(SELECTION_FG)))
 }
 
-fn draw_confirm(mut f: Frame, look: Look, area: bphux.state.Rect, text: str, yes: bphux.state.Action) {
-    let t = look.theme
-    let words = match yes {
+/// The title, the button that agrees, and the one that does not.
+fn confirm_words(yes: bphux.state.Action) -> (str, str, str) {
+    match yes {
         .ClosePane { .. } => ("Kill pane", "Kill pane", "Cancel"),
         .CloseTab { .. } => ("Kill tab", "Kill tab", "Cancel"),
         .KillSession => ("Kill session", "Kill session", "Cancel"),
@@ -119,10 +138,20 @@ fn draw_confirm(mut f: Frame, look: Look, area: bphux.state.Rect, text: str, yes
         .CopyText { .. } => ("Clipboard?", "Allow", "Deny"),
         _ => ("Confirm", "OK", "Cancel"),
     }
-    let ends = yes is .ClosePane { .. } || yes is .CloseTab { .. } || yes is .KillSession
+}
+
+fn confirm_box(look: Look, area: bphux.state.Rect, text: str, no: str, yes: str) -> bphux.state.Rect {
     let w = centered_panel(area, look, 5, 40, 0).w
-    let lines = wrapped(text, w - std.num.min(w, 4))
-    let r = centered(area, 0, w, lines.len() + 6 + (if is_stacked(w, words.2, words.1) { 1 } else { 0 }))
+    let lines = wrapped(text, w - std.num.min(w, 4)).len()
+    centered(area, 0, w, lines + 6 + (if is_stacked(w, no, yes) { 1 } else { 0 }))
+}
+
+fn draw_confirm(mut f: Frame, look: Look, area: bphux.state.Rect, text: str, yes: bphux.state.Action) {
+    let t = look.theme
+    let words = confirm_words(yes)
+    let ends = yes is .ClosePane { .. } || yes is .CloseTab { .. } || yes is .KillSession
+    let r = confirm_box(look, area, text, words.2, words.1)
+    let lines = wrapped(text, r.w - std.num.min(r.w, 4))
     draw_dialog(mut f, t, r, words.0)
     for i in 0..lines.len() {
         if r.w >= 5 && i + 5 < r.h { let _ = f.write(r.x + 2, r.y + 2 + i, r.x + r.w - 2, lines[i], sheet(t, DIM)) }
