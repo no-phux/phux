@@ -48,11 +48,12 @@ fn visit(path: str, session: str, text: str, cols: u16, rows: u16, quiet_ms: u64
     r
 }
 
-/// `bphux attach SOCKET [--name NAME | --id N] [--viewer | --take]`: the terminal client. Without a session it takes the
-/// one used last. What it cannot do yet is refused before the terminal is touched.
+/// `bphux attach SOCKET [--name NAME | --id N] [--viewer | --take] [--lock-size]`: the
+/// terminal client. Without a session it takes the one used last. What it cannot do yet is refused before the terminal is touched.
 fn attach_command(a: [str]) -> u8 needs { bphux.net.Io } {
     let target = Target.Last
     let role: u8 = 0
+    let locked = false
     let i: u64 = 2
     while i < a.len() {
         if a[i] == "--viewer" || a[i] == "--take" {
@@ -61,6 +62,7 @@ fn attach_command(a: [str]) -> u8 needs { bphux.net.Io } {
             i += 1
             continue
         }
+        if a[i] == "--lock-size" { locked = true; i += 1; continue }
         if a[i] == "--name" && i + 1 < a.len() { target = .Name { name: a[i + 1].clone() } }
         else if a[i] == "--id" && i + 1 < a.len() {
             let id = std.num.parse_u64(a[i + 1]) ?? { return refuse("--id takes a number") }
@@ -69,8 +71,8 @@ fn attach_command(a: [str]) -> u8 needs { bphux.net.Io } {
         } else { return refuse("${a[i]} is not supported") }
         i += 2
     }
-    if a.len() < 2 { return refuse("usage: bphux attach SOCKET [--name NAME | --id N] [--viewer | --take]") }
-    bphux.net.attach(a[1], target, role)
+    if a.len() < 2 { return refuse("usage: bphux attach SOCKET [--name NAME | --id N] [--viewer | --take] [--lock-size]") }
+    bphux.net.attach(a[1], target, role, locked)
 }
 
 fn refuse(why: str) -> u8 needs { std.sys.Stdio } {

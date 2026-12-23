@@ -5,9 +5,12 @@ const PLUGIN_LIST: u64 = 1
 /// The bar's commands count from here, and plugins' actions from there.
 const COMMANDS: u64 = 1000
 const ACTIONS: u64 = 1000000
+const ERRANDS: u64 = 1000000000
 
 const LIST_NS: u64 = 10000000000
 /// As long as the Rust client lets one take.
+/// Tidying up every session can take a model's time to think.
+const ERRAND_NS: u64 = 300000000000
 const ACTION_NS: u64 = 30000000000
 const MOST_LINE: u64 = 4096
 const MOST_CARD: u64 = 12
@@ -41,13 +44,15 @@ fn Ui.tend(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.
         let _ = ui.jobs.start(Task { tag: COMMANDS + i, argv: ui.commands[i].argv.clone(), limit_ns: ui.commands[i].limit_ns, most: MOST_LINE }, now)
     }
     for r in std.mem.take(mut core.running) { ui.run_action(r, mut core) }
+    for e in std.mem.take(mut core.errands) { ui.run_errand(e, mut core) }
     for d in ui.jobs.look(now) {
         ui.dirty = true
         if d.tag == PLUGIN_LIST {
             let .Some(all) = bphux.state.read_plugins(std.bytes.of_str(d.out)) else { core.say(.Warning, "the plugins could not be listed"); continue }
             ui.plugins = move all
             core.client.plugins = ui.plugins.clone()
-        } else if d.tag >= ACTIONS { ui.action_done(d, mut core) }
+        } else if d.tag >= ERRANDS { ui.errand_done(d, mut core) }
+        else if d.tag >= ACTIONS { ui.action_done(d, mut core) }
         else if !d.late {
             ui.outputs[d.tag - COMMANDS] = d.out.split("\n")[0].clone()
             core.client.outputs = ui.outputs.clone()
@@ -100,4 +105,56 @@ fn action_failed(plugin: str, action: str, how: str, said: str, mut core: bphux.
     let from = if text.len() > room { text.len() - room } else { 0 }
     for i in from..text.len() { if !text[i].is_empty() { lines.push(text[i].clone()) } }
     core.act(.Show { overlay: .Card { title: "Plugin action failed", lines } })
+}
+
+/// Runs phux against this server for the person, who goes on typing meanwhile.
+fn Ui.run_errand(mut ui: Ui, e: bphux.state.Errand, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Process } {
+    let argv: Vec<str> = [if var("PHUX_BIN").is_empty() { "phux" } else { var("PHUX_BIN") }, "--socket", ui.path.clone()]
+    for a in e.args { argv.push(a.clone()) }
+    ui.actions += 1
+    let tag = ERRANDS + ui.actions
+    // Its JSON is all that is wanted when it goes to a session, and has the reason when it fails.
+    if ui.jobs.start(Task { tag, argv, limit_ns: ERRAND_NS, errors: !(e.then is .GoToSession) }, core.now_ns) { ui.out.push((tag, e.clone())) }
+    else { core.say(.Failure, reason(e.failed, "phux could not be started")) }
+}
+
+fn reason(failed: str, why: str) -> str { if failed.is_empty() { why.clone() } else { "${failed}: ${why}" } }
+
+fn Ui.errand_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) {
+    let .Some(i) = ui.out.find_index({ e => e.0 == d.tag }) else { return }
+    let e = (ui.out.remove(i) ?? { return }).1.clone()
+    let lines: Vec<str> = []
+    for l in d.out.split("\n") { if !l.trim().is_empty() { lines.push(l.clone()) } }
+    let last = if lines.is_empty() { "" } else { lines[lines.len() - 1].clone() }
+    if d.status != .Some(0) {
+        let why = if d.late { "it took too long" } else if e.then is .GoToSession { json_words(d.out, "error", "message") } else { first_error(lines) }
+        core.say(.Failure, reason(e.failed, if why.is_empty() { "phux failed" } else { why }))
+        return
+    }
+    match e.then {
+        .SayLast => { if !last.is_empty() { core.say(.Info, last) } },
+        .GoToSession => {
+            let name = json_words(d.out, "session", "")
+            if name.is_empty() { core.say(.Failure, reason(e.failed, "phux named no session")) } else { core.act(.SwitchSession { name }) }
+        },
+        .ShowAll => {
+            if core.client.overlay is .Some(_) { if !last.is_empty() { core.say(.Info, last) } }
+            else { core.act(.Show { overlay: .Card { title: "phux", lines } }) }
+        },
+    }
+}
+
+/// `phux: error: WHY` among what it printed, else the last of it.
+fn first_error(lines: [str]) -> str {
+    for l in lines { if l.starts_with("phux: error: ") { return l[13..l.len()].clone() } }
+    if lines.len() == 0 { "" } else { lines[lines.len() - 1].clone() }
+}
+
+/// The text under `key` of the object in `json`, or under `then` of the object there.
+fn json_words(json: str, key: str, then: str) -> str {
+    let v = std.json.decode<std.json.Value>(json) ?? { return "" }
+    let .Some(x) = v.get_view(key) else { return "" }
+    if then.is_empty() { return x.as_str() ?? "" }
+    let .Some(y) = x.get_view(then) else { return "" }
+    y.as_str() ?? ""
 }
