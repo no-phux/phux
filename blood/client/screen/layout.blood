@@ -1,0 +1,216 @@
+/// Where every pane and every rule between panes goes. The arithmetic is the Rust client's
+/// (`phux-client-core/src/multi_pane/rasterize.rs`), cell for cell: two clients on one session
+/// must agree on each pane's size, because the size is sent to the program in it.
+namespace bphux.screen
+
+@derive(Copy, Eq, Show)
+pub struct Rect {
+    pub x: u64 = 0,
+    pub y: u64 = 0,
+    pub w: u64 = 0,
+    pub h: u64 = 0,
+}
+
+pub fn Rect.is_empty(r: Rect) -> bool { r.w == 0 || r.h == 0 }
+
+pub fn Rect.holds(r: Rect, x: u64, y: u64) -> bool {
+    x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h
+}
+
+/// A pane and the cells it is drawn into. A pane squeezed out of view keeps an empty rectangle.
+@derive(Copy, Eq, Show)
+pub struct Tile {
+    pub pane: u64,
+    pub rect: Rect,
+}
+
+/// One cell of the lines between panes.
+@derive(Copy, Eq, Show)
+pub struct Rule {
+    pub x: u64,
+    pub y: u64,
+    pub glyph: u32,
+}
+
+/// The line that divides one split, for dragging it. `path` walks from the root to the split,
+/// true for each step into the second child. `upright` is a vertical line at column `cross`
+/// from row `from` to `to`, both included; otherwise it is a horizontal one at row `cross`.
+pub struct Grab {
+    pub path: Vec<bool>,
+    pub upright: bool,
+    pub cross: u64,
+    pub from: u64,
+    pub to: u64,
+}
+
+pub fn Grab.holds(g: Grab, x: u64, y: u64) -> bool {
+    let along = if g.upright { y } else { x }
+    let across = if g.upright { x } else { y }
+    across == g.cross && along >= g.from && along <= g.to
+}
+
+/// `tiles` and `rules` together cover the content rectangle exactly, with no overlap.
+pub struct Tiling {
+    pub tiles: Vec<Tile>,
+    pub rules: Vec<Rule>,
+    pub grabs: Vec<Grab>,
+}
+
+pub fn Tiling.new() -> Tiling { Tiling { tiles: [], rules: [], grabs: [] } }
+
+pub fn Tiling.rect_of(t: Tiling, pane: u64) -> Option<Rect> {
+    for tile in t.tiles {
+        if tile.pane == pane { return .Some(tile.rect) }
+    }
+    .None
+}
+
+/// The pane drawn at a cell.
+pub fn Tiling.pane_at(t: Tiling, x: u64, y: u64) -> Option<u64> {
+    for tile in t.tiles {
+        if tile.rect.holds(x, y) { return .Some(tile.pane) }
+    }
+    .None
+}
+
+/// Whether some pane is under the smallest size a program is ever given. Then the window is too
+/// small for its layout, the sizes are leftovers, and none may be sent.
+pub fn Tiling.too_small(t: Tiling) -> bool {
+    for tile in t.tiles {
+        if tile.rect.w < MIN_COLS || tile.rect.h < MIN_ROWS { return true }
+    }
+    false
+}
+
+pub const MIN_COLS: u64 = 2
+pub const MIN_ROWS: u64 = 1
+
+/// `total * ratio`, rounded half up as Rust's `f32::round` does it for the values that occur here.
+fn share(total: u64, ratio: f32) -> u64 {
+    let raw = total.to_f32() * ratio
+    if !(raw > 0.0) { return 0 }
+    if raw >= total.to_f32() { return total }
+    let whole = raw.to_u64()
+    if raw - whole.to_f32() >= 0.5 { whole + 1 } else { whole }
+}
+
+@derive(Copy)
+struct Size { cols: u64, rows: u64 }
+
+/// The smallest size that gives every pane under `node` its minimum.
+fn least(node: Node) -> Size {
+    match node {
+        .Leaf(_) => Size { cols: MIN_COLS, rows: MIN_ROWS },
+        .Split { upright, first, second, .. } => {
+            let a = least(first)
+            let b = least(second)
+            if upright {
+                Size { cols: a.cols + b.cols + 1, rows: std.num.max(a.rows, b.rows) }
+            } else {
+                Size { cols: std.num.max(a.cols, b.cols), rows: a.rows + b.rows + 1 }
+            }
+        },
+    }
+}
+
+/// The first side's share of `room`, held so both sides keep their minimum while they can.
+fn cut(room: u64, ratio: f32, first: u64, second: u64) -> u64 {
+    let low = share(room, ratio)
+    if room < first + second { return low }
+    std.num.clamp(low, first, room - second)
+}
+
+fn walk(node: Node, area: Rect, mut path: Vec<bool>, mut out: Tiling) {
+    match node {
+        .Leaf(pane) => { out.tiles.push(Tile { pane, rect: area }) },
+        .Split { upright, ratio, first, second } => {
+            let a = least(first)
+            let b = least(second)
+            let length = if upright { area.w } else { area.h }
+            let breadth = if upright { area.h } else { area.w }
+            let start = if upright { area.x } else { area.y }
+            // A split of nothing has no line, and both sides stay empty.
+            let line: u64 = if length > 0 { 1 } else { 0 }
+            let room = length - line
+            let low = if upright { cut(room, ratio, a.cols, b.cols) } else { cut(room, ratio, a.rows, b.rows) }
+            if line == 1 && breadth > 0 {
+                let from = if upright { area.y } else { area.x }
+                out.grabs.push(Grab { path: path.clone(), upright, cross: start + low, from, to: from + breadth - 1 })
+            }
+            path.push(false)
+            walk(first, if upright { Rect { w: low, ..area } } else { Rect { h: low, ..area } }, mut path, mut out)
+            path.truncate(path.len() - 1)
+            path.push(true)
+            let next = start + low + line
+            walk(second, if upright {
+                Rect { x: next, w: room - low, ..area }
+            } else {
+                Rect { y: next, h: room - low, ..area }
+            }, mut path, mut out)
+            path.truncate(path.len() - 1)
+        },
+    }
+}
+
+/// Lays `root` out in `content`, a part of a `cols` by `rows` window.
+pub fn tile(root: Node, content: Rect, cols: u64, rows: u64) -> Tiling {
+    let out = Tiling.new()
+    if content.is_empty() { return out }
+    let path: Vec<bool> = []
+    walk(root, content, mut path, mut out)
+    draw_rules(mut out, cols, rows)
+    out
+}
+
+const NORTH: u8 = 1
+const EAST: u8 = 2
+const SOUTH: u8 = 4
+const WEST: u8 = 8
+const LINE: u8 = 16
+
+/// The line for each set of edges. Light lines only: junctions of mixed weight are missing or
+/// misdrawn in most terminal fonts.
+const JUNCTIONS: [u32; 16] = [
+    0x20, // none
+    0x2502, 0x2500, 0x2514, // │ ─ └
+    0x2502, 0x2502, 0x250C, 0x251C, // │ │ ┌ ├
+    0x2500, 0x2518, 0x2500, 0x2534, // ─ ┘ ─ ┴
+    0x2510, 0x2524, 0x252C, 0x253C, // ┐ ┤ ┬ ┼
+]
+
+fn draw_rules(mut t: Tiling, cols: u64, rows: u64) {
+    if t.grabs.is_empty() { return }
+    let grid = Vec.filled<u8>(cols * rows, 0)
+    for g in t.grabs {
+        let across = if g.upright { cols } else { rows }
+        let along = if g.upright { rows } else { cols }
+        if g.cross >= across { continue }
+        for i in g.from..=std.num.min(g.to, along - 1) {
+            let at = if g.upright { i * cols + g.cross } else { g.cross * cols + i }
+            let back = if g.upright { NORTH } else { WEST }
+            let ahead = if g.upright { SOUTH } else { EAST }
+            grid[at] |= LINE
+            if i > g.from { grid[at] |= back }
+            if i < g.to { grid[at] |= ahead }
+        }
+    }
+    for y in 0..rows {
+        for x in 0..cols {
+            let at = y * cols + x
+            let edges = grid[at]
+            if edges == 0 { continue }
+            // A line that ends against another joins it.
+            if y > 0 && grid[at - cols] != 0 { edges |= NORTH }
+            if x + 1 < cols && grid[at + 1] != 0 { edges |= EAST }
+            if y + 1 < rows && grid[at + cols] != 0 { edges |= SOUTH }
+            if x > 0 && grid[at - 1] != 0 { edges |= WEST }
+            t.rules.push(Rule { x, y, glyph: JUNCTIONS[(edges & 15).to_u64()] })
+        }
+    }
+}
+
+/// Stand-in for the model's tree until `state/model.blood` lands.
+pub enum Node {
+    Leaf(u64),
+    Split { upright: bool, ratio: f32, first: Node, second: Node },
+}
