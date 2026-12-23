@@ -91,7 +91,10 @@ engine. `bun tools/main.ts roll-blood` moves it to the newest commit whose CI
 passed; then run `blood pkg lock` in `blood/ghostty` and `blood pkg update` in
 `blood/client`. The `blood` workflow also tests that newest commit. When phux's
 tests and the terminal client's pass on it, the workflow moves the pin and both
-locks and commits the browser module it built, so none is updated by hand.
+locks and commits the browser module it built, so none is updated by hand. The
+client takes its packages from the release the compiler calls itself. While
+Blood has not published that release, `roll-blood` and the workflow leave the
+pin where it is.
 
 Known differences from libghostty that remain: protected cells are not kept,
 selective erase acts as a plain erase, Tab clears a pending wrap, and the blank
