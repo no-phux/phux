@@ -52,7 +52,7 @@ fn unseen_stops(c: bphux.state.Client) -> Vec<Stop> {
     let out: Vec<Stop> = []
     for t in c.tabs { for s in t.root.slots() {
         let id = s.pane()
-        if c.pane(id) is .Some(p) && p.ask is .Some(_) { out.push(Stop { pane: id.to_owned(), session: c.session.name.clone() }) }
+        if c.pane(id) is .Some(p) && waits_here(p) { out.push(Stop { pane: id.to_owned(), session: c.session.name.clone() }) }
     } }
     for w in c.waiting { out.push(Stop { pane: w.0.clone(), session: w.1.clone() }) }
     let first = out.len()
