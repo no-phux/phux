@@ -17,8 +17,8 @@ pub(super) async fn answers_every_read_and_changes_nothing<S: Subject, C: Core>(
     let reads = bench.samples.reads.clone();
     need(reads.first(), "it has nothing to read")?;
     let (block, _) = bench.block().await?;
-    bench.host.settle().await;
     let before = bench.host.fingerprint();
+    let (from, _) = bench.host.tap.said(0);
     for sample in &reads {
         for _ in 0..2 {
             let read = match sample.on {
@@ -41,9 +41,10 @@ pub(super) async fn answers_every_read_and_changes_nothing<S: Subject, C: Core>(
         }
     }
     bench.host.settle().await;
+    let (_, since) = bench.host.tap.said(from);
     ensure(
         before == bench.host.fingerprint(),
-        "a read changed something",
+        format!("a read changed something: {since}"),
     )
 }
 
@@ -53,7 +54,6 @@ pub(super) async fn loses_no_record<S: Subject, C: Core>(bench: &Bench<S, C>) ->
     let sample = need(bench.samples.calls.clone(), "it has nothing to call")?;
     let log = need(bench.samples.called_log.clone(), "its calls leave no trace")?;
     let (block, _) = bench.block().await?;
-    bench.host.settle().await;
     let mut counts = vec![bench.host.log(block, &log).len()];
     for _ in 0..12 {
         worked(bench.call(block, &sample, None).await)?;
@@ -260,7 +260,6 @@ pub(super) async fn serves_a_picture_of_its_stream<S: Subject, C: Core>(
     let mut outputs = flavor.into_iter().flat_map(|flavor| flavor.outputs);
     let stream = outputs.find(|output| output.delivery == Delivery::Stream);
     let stream = need(stream, "it has no stream")?;
-    bench.host.settle().await;
     let view = |formats| OpenView {
         output: stream.name.clone(),
         formats,
@@ -298,7 +297,6 @@ pub(super) async fn keeps_to_its_credit<S: Subject, C: Core>(bench: &Bench<S, C>
     let log = need(bench.samples.called_log.clone(), "its calls leave no trace")?;
     bench.host.tap.hold_credit(8 * 1024);
     let (block, _) = bench.block().await?;
-    bench.host.settle().await;
     let before = bench.host.log(block, &log).len();
     let calls: Vec<_> = (0..CALLS)
         .map(|_| {
@@ -311,7 +309,9 @@ pub(super) async fn keeps_to_its_credit<S: Subject, C: Core>(bench: &Bench<S, C>
             tokio::task::spawn_local(asked)
         })
         .collect();
-    bench.host.settle().await;
+    // One that waits for credit answers nothing, so there is nothing to wait
+    // for. If it is only slow, calls are open all the same.
+    bench.host.pause().await;
     let held = calls.iter().filter(|call| !call.is_finished()).count();
     ensure(held > 0, "it was never held back")?;
     bench.host.tap.give_credit();

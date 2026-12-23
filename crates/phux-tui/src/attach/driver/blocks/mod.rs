@@ -203,14 +203,17 @@ impl Face {
                     continue;
                 }
                 Next::Typed(n) => {
+                    // The terminal had its new size before these keys. The
+                    // signal that says so may come after them.
+                    if self.measure()? && !self.settle().await? {
+                        break Left::Empty;
+                    }
                     escape = Instant::now() + ESCAPE;
                     parser.feed(&typed[..n])
                 }
                 Next::Escape => parser.flush(),
                 Next::Resized => {
-                    self.viewport = current_viewport()?;
-                    self.whole = true;
-                    self.redraw();
+                    self.measure()?;
                     continue;
                 }
                 Next::Draw => {
@@ -226,6 +229,17 @@ impl Face {
         self.leave().await;
         drop(raw);
         Ok(left)
+    }
+
+    /// Take the size of the person's terminal. Whether it is another now.
+    fn measure(&mut self) -> Result<bool, AttachError> {
+        let had = std::mem::replace(&mut self.viewport, current_viewport()?);
+        let is_new = self.viewport != had;
+        if is_new {
+            self.whole = true;
+            self.redraw();
+        }
+        Ok(is_new)
     }
 
     /// Say goodbye. The session goes on whether or not the server hears it.
@@ -368,7 +382,11 @@ impl Face {
                     return Ok(());
                 };
                 pane.opened(&answer);
-                for event in std::mem::take(&mut pane.waiting) {
+                let waiting = std::mem::take(&mut pane.waiting);
+                // The size may have changed since it was asked for, and
+                // what waits was typed after that.
+                self.settle().await?;
+                for event in waiting {
                     self.put(block, event).await?;
                 }
             }

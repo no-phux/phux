@@ -83,7 +83,7 @@ impl TerminalActor {
 
                 // Encoded input from the input lane: highest priority.
                 Some(request) = self.process.encoded_input_rx.recv() =>
-                    self.service_encoded_input_batch(request),
+                    self.service_encoded_input_batch(request, &mut state.resync, resync_deadline.as_mut()),
 
                 // Inline input (ROUTE_INPUT and attached input events), encoded here.
                 // Before PTY output so keystrokes are not starved; batch
