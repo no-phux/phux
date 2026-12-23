@@ -31,6 +31,7 @@ pub fn fixture_input_port(
             encoded,
             credits: actor::InputCreditPool::default(),
             snapshot,
+            sizes: actor::SizeWaits::default(),
             fast: None,
         }),
         publisher,

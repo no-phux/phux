@@ -313,6 +313,7 @@ impl TerminalActor {
                     encoded: encoded_input_tx,
                     credits: super::InputCreditPool::default(),
                     snapshot: input_snapshot_rx,
+                    sizes: resize_tx.waits(),
                     fast: fast_pty.as_ref().map(std::sync::Arc::downgrade),
                 },
             ),

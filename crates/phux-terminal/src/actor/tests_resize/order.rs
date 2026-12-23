@@ -4,7 +4,9 @@
 use super::*;
 use crate::actor::INPUT_CREDITS;
 use crate::actor::run_loop::ResyncDebounce;
+use crate::actor::typing_fixture::letter;
 use phux_terminal_api::actor::Turn;
+use phux_terminal_api::input::DirectWrite;
 
 type Failed = Box<dyn std::error::Error>;
 
@@ -40,6 +42,12 @@ impl Waiting {
         let request = actor.process.encoded_input_rx.try_recv()?;
         actor.service_encoded_input_batch(request, &mut resync, deadline.as_mut());
         Ok(resync.is_owed())
+    }
+
+    /// Offer a plain letter the way that goes past the actor.
+    fn types_direct(&self) -> Result<DirectWrite, Failed> {
+        let input = &self.bundle.handle.terminal()?.ordered_input;
+        Ok(input.try_inline(&TerminalInput::Key(letter())))
     }
 
     fn size(&self) -> (u16, u16) {
@@ -87,6 +95,45 @@ async fn keys_that_came_first_see_the_old_size() -> Result<(), Failed> {
         Ok(())
     })
     .await
+}
+
+/// A plain letter is written where it was read, without the actor. That way
+/// is closed until the program has the size, and open again after it.
+#[tokio::test(flavor = "current_thread")]
+async fn a_direct_key_does_not_pass_a_size() -> Result<(), Failed> {
+    on_local!(async {
+        let mut actor = Waiting::new()?;
+        assert_eq!(actor.types_direct()?, DirectWrite::Wrote);
+        resize(&actor.bundle.handle, grid_resize(100, 40)).await;
+        assert_eq!(actor.types_direct()?, DirectWrite::Busy);
+        // Taken is not applied, and another may come while it is.
+        let size = actor.bundle.actor.resize_rx.try_recv()?;
+        assert_eq!(actor.types_direct()?, DirectWrite::Busy);
+        resize(&actor.bundle.handle, grid_resize(120, 40)).await;
+        drop(actor.bundle.actor.apply_resize_request(size));
+        assert_eq!(actor.size(), (100, 40));
+        assert_eq!(actor.types_direct()?, DirectWrite::Busy);
+        // The key goes to the actor instead, which knows the order.
+        actor.types()?;
+        assert!(actor.wakes()?);
+        assert_eq!(actor.size(), (120, 40));
+        until_direct(&actor).await?;
+        actor.stops().await;
+        Ok(())
+    })
+    .await
+}
+
+/// Wait until the writer is done with what was queued.
+async fn until_direct(actor: &Waiting) -> Result<(), Failed> {
+    let deadline = tokio::time::Instant::now() + ACTOR_EXIT_DEADLINE;
+    while actor.types_direct()? != DirectWrite::Wrote {
+        if tokio::time::Instant::now() > deadline {
+            return Err("the direct way stays closed".into());
+        }
+        tokio::time::sleep(DRAIN_POLL_TICK).await;
+    }
+    Ok(())
 }
 
 /// Someone drags the edge of a window. All that waits is the newest size, so
