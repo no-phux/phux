@@ -21,6 +21,9 @@ pub const DO_GET_STATE: u8 = 5
 pub const DO_GET_SCREEN: u8 = 7
 pub const DO_SIGNAL: u8 = 17
 pub const DO_ASK: u8 = 18
+pub const DO_NATIVE_AGENT: u8 = 56
+pub const DO_CLIPBOARD_REFUSE: u8 = 93
+pub const CLIPBOARD_REPLY: u8 = 24
 pub const DO_CLOSE_TAB: u8 = 29
 pub const DO_GET_ORGANIZATION: u8 = 30
 pub const DO_SESSION_CREATE: u8 = 31
@@ -252,5 +255,33 @@ pub fn get_screen(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId,
     c.push_u32_be(history)
     // Neither cells nor a rendering.
     c.push_bytes([0, 0])
+    command(mut out, request, c)
+}
+
+/// Asks what a pane asks now, which may be older than this attach. The answer is JSON.
+pub fn get_question(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId) {
+    if !p.host.is_empty() { return }
+    let json = "{\"type\":\"current_questions\",\"target\":{\"type\":\"handle\",\"resource\":{\"Local\":{\"id\":${p.id}}}}}"
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_NATIVE_AGENT)
+    put_text(mut c, json)
+    command(mut out, request, c)
+}
+
+/// The person's clipboard, for the pane that asked to read it.
+pub fn send_clipboard(mut out: std.bytes.Bytes, p: bphux.state.PaneId, text: str) {
+    let body = std.bytes.Bytes.new()
+    put_field(mut body, 1, pane_bytes(p))
+    put_field(mut body, 2, b"c")
+    put_field(mut body, 3, std.bytes.of_str(text))
+    put_frame(mut out, CLIPBOARD_REPLY, body)
+}
+
+/// `why`: 0 for no answer from the terminal, 1 for a config that says no, 2 for a person who did.
+pub fn refuse_clipboard(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId, why: u8) {
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_CLIPBOARD_REFUSE)
+    put_pane(mut c, p)
+    c.push_byte(why)
     command(mut out, request, c)
 }

@@ -48,9 +48,11 @@ fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { 
 
 /// What the config says of the client itself, for each new `core`.
 fn Ui.settle(ui: Ui, mut core: bphux.state.Core) {
-    let word = config_word(ui.look.config, "defaults", "clipboard-write") ?? "allow"
-    core.copies = if word == "ask" { .Ask } else if word == "deny" { .Deny } else { .Allow }
+    core.copies = may(config_word(ui.look.config, "defaults", "clipboard-write") ?? "allow")
+    core.reads = may(config_word(ui.look.config, "defaults", "clipboard-read") ?? "deny")
 }
+
+fn may(word: str) -> bphux.state.Copies { if word == "ask" { .Ask } else if word == "allow" { .Allow } else { .Deny } }
 
 /// Says what of the config is not in use, once.
 fn Ui.report(mut ui: Ui, mut core: bphux.state.Core) {
@@ -81,10 +83,11 @@ fn Ui.handle(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { 
     }
 }
 
-/// Reads typed bytes, and the terminal's answers about its colours from among them.
-fn Ui.read(mut ui: Ui, bytes: [u8], now: u64) {
-    ui.input.feed(bytes, now)
+/// Reads typed bytes, and the terminal's answers about its colours and clipboard from among them.
+fn Ui.read(mut ui: Ui, bytes: [u8], mut core: bphux.state.Core) {
+    ui.input.feed(bytes, core.now_ns)
     for e in ui.input.queue {
+        if e is .Clipboard { base64 } { core.clipboard(base64) }
         if e is .HostColor { background, value } { ui.look.color(background, rgb_of(value)) }
     }
 }
