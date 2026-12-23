@@ -34,6 +34,8 @@ right = [
   { kind = "exec", command = ["raw"], interval = "2m", parse-ansi = false },
 """
 
+const POPUP_OUTPUT: str = "\x1b[31mmake\x1b[0m: *** [all] Error 2"
+
 const LEFT_OUTPUT: str = "$ ls\r\n\x1b[1;34msrc\x1b[0m  \x1b[4mREADME\x1b[0m  \x1b[48;2;40;40;90mtall\x1b[0m\r\n$ "
 const RIGHT_OUTPUT: str = "\x1b[31mred\x1b[0m \x1b[7mflip\x1b[0m 日本\r\ne\u{301} \u{1f980}!\r\n\x1b[2mfaint\x1b[0m> "
 const WIDE_OUTPUT: str = "\x1b[44m012345678901234567890123456日本"
@@ -100,7 +102,7 @@ fn differences(name: str, ours: Vec<str>, theirs: Vec<str>) -> str {
 struct Scene { cols: u64 = 80, rows: u64 = 12, strip: u64 = 0, depth: Depth = .True, third: bool = false, exited: bool = false, pending: bool = false, notice: str = "", mirrored: bool = false, light: bool = false, themed: bool = false, over: Over = .Nothing }
 
 @derive(Copy, Eq)
-enum Over { Nothing, Copy, Numbers, Alarm, Held, Down, Peers, Feeds }
+enum Over { Nothing, Copy, Numbers, Alarm, Held, Down, Peers, Feeds, Popup }
 
 /// Puts a pane of the first tab on a machine called `edge`.
 fn move_to_edge(mut c: bphux.state.Client, at: u64) {
@@ -156,6 +158,13 @@ fn staged(s: Scene) -> Vec<str> {
         .Feeds => {
             c.panes[1].last_exit = .Some(-1)
             c.outputs = ["\x1b[1;32mok\x1b[0m plain \x1b]0;evil\x07\x1b[2Jx\x1b[38;5;208;48;2;10;20;30mfar\x07\nsecond line", " \x1b[31mred\x1b(B 日本 "]
+        },
+        .Popup => {
+            c.popup = .Some(bphux.state.Popup { pane: bphux.state.PaneId.local(9), title: "make test" })
+            let inner = bphux.state.popup_box(screen.area(c)).1
+            let p = pane_with(9, inner.w, inner.h, POPUP_OUTPUT)
+            p.ended = .Some(bphux.state.Ended { status: .Some(2) })
+            c.panes.push(p)
         },
         .Peers => {
             c.tabs[0].branch = "main"
@@ -215,6 +224,7 @@ test "a light theme, the mirrored layout and copy mode match the Rust client's" 
     bad.push(differences("held", staged(Scene { cols: 110, rows: 9, third: true, over: .Held }), golden_held()))
     bad.push(differences("peers", staged(Scene { rows: 24, strip: 20, over: .Peers }), golden_peers()))
     bad.push(differences("feeds", staged(Scene { cols: 110, rows: 6, over: .Feeds }), golden_feeds()))
+    bad.push(differences("popup", staged(Scene { rows: 16, over: .Popup }), golden_popup()))
     bad.push(differences("down", staged(Scene { rows: 6, over: .Down }), golden_down()))
     provide { std.os.Libc } { let _: Option<()> = try std.os.eprint(bad) }
     assert bad == ""
