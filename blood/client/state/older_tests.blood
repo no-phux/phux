@@ -31,3 +31,15 @@ test "the server's state is offered unless replays are wanted" {
         assert caps[7] == (if native { 10u8 } else { 2 }) && bphux.uint(out.view_of()[5..], 2) == 1
     }
 }
+
+test "copy mode keeps its line as older ones come, and at the oldest it goes to them" {
+    let c = a_core()
+    c.client.panes.push(Pane { id: at(1), replica: bphux.Replica.new(24, 5) })
+    let i = c.pane_at(at(1)) ?? { assert false; return }
+    for (row, marked, after) in [(4u64, false, 14u64), (0, true, 10), (0, false, 0)] {
+        c.client.copy = .Some(Copy { pane: at(1), cursor: Pos { row, col: 2 }, anchor: if marked { .Some(Pos { row: 1, col: 0 }) } else { .None } })
+        c.moved_down(i, 10)
+        let k = c.client.copy.clone() ?? { assert false; return }
+        assert k.cursor == Pos { row: after, col: 2 } && (k.anchor == .Some(Pos { row: 11, col: 0 })) == marked
+    }
+}
