@@ -108,8 +108,8 @@ printf 'ok\n' > "$ENGINE/bins/phux-mcp"
 chmod 755 "$ENGINE/bins/phux" "$ENGINE/bins/phux-mcp"
 bash "$ROOT/packaging/pack-release.sh" \
   --id "$VERSION" --target "$TARGET" --bin-dir "$ENGINE/bins" --out-dir "$ENGINE/out"
-tar -xOzf "$ENGINE/out/${STAGE}.tar.gz" "$STAGE/THIRD-PARTY-NOTICES.md" |
-  grep -Fqx 'Copyright (c) 2026 Anomaly'
+tar -xOzf "$ENGINE/out/${STAGE}.tar.gz" "$STAGE/THIRD-PARTY-NOTICES.md" > "$TMP/packed-notices"
+grep -Fqx 'Copyright (c) 2026 Anomaly' "$TMP/packed-notices"
 cp "$ROOT/README.md" "$ROOT/LICENSE" "$ROOT/NOTICE" "$ENGINE/docs/"
 sed '/^## Blood (MIT)$/,/^---$/d' "$ROOT/THIRD-PARTY-NOTICES.md" > "$ENGINE/docs/THIRD-PARTY-NOTICES.md"
 if bash "$ROOT/packaging/pack-release.sh" \
