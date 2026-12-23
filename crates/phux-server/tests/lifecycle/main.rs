@@ -34,4 +34,5 @@ mod server_lifecycle;
 mod since_agent;
 mod spawn_size;
 mod spawn_terminal;
+mod terminal_size;
 mod undo_close;
