@@ -55,7 +55,7 @@ pub fn folder(f: bphux.state.Folder) -> bphux.state.Action {
         }
     }
     let on = if f.host.is_empty() { "" } else { " on ${f.host}" }
-    menu("New tab in folder${on} · ${shown(f.path)}", move rows, start)
+    .Show { overlay: .Menu { title: "New tab in folder${on}", filter: "", chosen: start, rows, foot: shown(f.path) } }
 }
 
 /// Where `a` is about: its own `key`, else the directory the pane is in when it is on that machine.

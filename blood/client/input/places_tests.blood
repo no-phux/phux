@@ -49,7 +49,7 @@ test "a folder's list offers the tab, the way up and what is in it" {
     let r = Rig.at_home(PLACES)
     r.send(F1)
     std.test.assert_eq(r.asked(), r.asked(), "list /src on ")
-    assert r.core.client.overlay is .Some(.Wait { .. })
+    assert r.core.client.overlay is .Some(.Wait { text }) && text == "Listing /src…"
     r.send("x")
     assert r.core.client.overlay is .Some(.Wait { .. }) && r.typed() == ""
     r.core.act(folder(bphux.state.Folder { path: "/src", parent: .Some("/"), entries: [(".git", false), ("api", false), ("web", true)], cut: true }))

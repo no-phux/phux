@@ -231,7 +231,7 @@ fn Input.start(mut i: Input, c: bphux.state.Client, move a: bphux.state.Action) 
         i.copy_keys.searched_back = copy.search_back
     }
     if a is .Bound { name, args } { i.run(c, focus_of(c), bound_as(name, args)); return }
-    if a is .ListFolder { .. } { i.show(.Wait { text: "Listing …" }) }
+    if a is .ListFolder { path, .. } { i.show(.Wait { text: "Listing ${if path.is_empty() { "~" } else { shown(path) }}…" }) }
     if a is .FindPaths { root, query, host } {
         if focus_of(c) is .Some(id) { i.show(.Paths { pane: id, root: root.clone(), query: query.clone(), cursor: query.len(), chosen: 0, found: .None }) }
     }
