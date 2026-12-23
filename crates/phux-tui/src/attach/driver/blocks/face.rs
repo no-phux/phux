@@ -167,6 +167,9 @@ impl Face {
                 Next::Back(back) => self.back(back).await,
                 Next::Resized => {
                     self.measure()?;
+                    // At the same size too: that is how people and
+                    // multiplexers have a garbled screen drawn again.
+                    self.redraw_all();
                     self.settled().await
                 }
                 Next::Typed(n) => {

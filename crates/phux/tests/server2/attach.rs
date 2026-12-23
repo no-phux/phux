@@ -88,6 +88,24 @@ impl Desk {
     }
 }
 
+/// The signal of a new size is how people have a garbled screen drawn again,
+/// so it draws all of it though the size is the same.
+#[test]
+fn it_draws_everything_again_at_the_same_size() {
+    let server = Server::new();
+    with_sh(&server);
+    let mut desk = Desk::new(&server, "work");
+    desk.runs("clear; echo $((40+2))", "42");
+    desk.garble();
+    desk.shows("garbled");
+    desk.signals_its_size();
+    desk.until("all of it again", |screen| {
+        let has = |text: &str| screen.iter().any(|line| line.contains(text));
+        has("42") && !has("garbled")
+    });
+    desk.detaches();
+}
+
 /// A program that reads nothing gets only so much kept for it, and whoever
 /// types is told.
 #[test]
