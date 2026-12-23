@@ -3,7 +3,8 @@
 //! `SPAWN_RESOURCE` reply.
 
 pub(in crate::attach) mod approvals;
-mod args;
+pub(in crate::attach) mod args;
+pub(in crate::attach) mod chords;
 mod chrome_drag;
 mod ctx;
 mod deferred;

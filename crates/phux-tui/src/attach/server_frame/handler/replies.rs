@@ -1,7 +1,7 @@
 //! `ERROR` and `COMMAND_RESULT` replies: satellites, adoption, and stray panes.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
 use phux_client::conditional_kill::BoundResource;
 use phux_protocol::ids::ResourceId;
@@ -432,7 +432,7 @@ pub(super) fn open_window(
         workspace,
         name,
         pane.clone(),
-        NEW_TAB_AFTER_CURRENT.load(Ordering::Relaxed),
+        super::new_tab_after_current(),
     );
     if let std::collections::hash_map::Entry::Vacant(slot) = panes.entry(pane) {
         slot.insert(PaneSlot::new()?);

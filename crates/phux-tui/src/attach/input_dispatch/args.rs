@@ -76,7 +76,9 @@ pub(super) fn focus_terminal(workspace: &mut ArrangementDoc, window: usize, targ
 
 /// Pull a `Direction` out of a [`phux_config::keybind::ResolvedAction`]'s `direction = "..."`
 /// arg.
-pub(super) fn direction_arg(resolved: &phux_config::keybind::ResolvedAction) -> Option<Direction> {
+pub(in crate::attach) fn direction_arg(
+    resolved: &phux_config::keybind::ResolvedAction,
+) -> Option<Direction> {
     let s = resolved.args.get("direction")?.as_str()?;
     match s {
         "up" => Some(Direction::Up),
@@ -99,7 +101,9 @@ pub(super) fn amount_arg(resolved: &phux_config::keybind::ResolvedAction) -> Opt
 
 /// Pull a window index out of a [`phux_config::keybind::ResolvedAction`]'s `index = N` arg.
 /// Negative or non-integer values yield `None` (the caller bells).
-pub(super) fn index_arg(resolved: &phux_config::keybind::ResolvedAction) -> Option<usize> {
+pub(in crate::attach) fn index_arg(
+    resolved: &phux_config::keybind::ResolvedAction,
+) -> Option<usize> {
     usize_arg(resolved, "index")
 }
 
@@ -175,7 +179,7 @@ pub(super) fn switch_host_action(
 /// Pull an arbitrary string arg out of a
 /// [`phux_config::keybind::ResolvedAction`] (phux-r82.5: `plugin` /
 /// `action` on `plugin-action`).
-pub(super) fn str_arg(
+pub(in crate::attach) fn str_arg(
     resolved: &phux_config::keybind::ResolvedAction,
     key: &str,
 ) -> Option<String> {
@@ -214,7 +218,9 @@ pub(super) fn mouse_arg(resolved: &phux_config::keybind::ResolvedAction) -> Opti
 /// The `split-pane` `direction` arg. It names the DIVIDER (tmux wording):
 /// `vertical` means side-by-side panes, which is `SplitDir::Horizontal`;
 /// `horizontal` means stacked, `SplitDir::Vertical`.
-pub(super) fn split_dir_arg(resolved: &phux_config::keybind::ResolvedAction) -> Option<SplitDir> {
+pub(in crate::attach) fn split_dir_arg(
+    resolved: &phux_config::keybind::ResolvedAction,
+) -> Option<SplitDir> {
     let s = resolved.args.get("direction")?.as_str()?;
     match s {
         "horizontal" => Some(SplitDir::Vertical),

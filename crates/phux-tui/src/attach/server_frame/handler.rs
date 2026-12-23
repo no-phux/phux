@@ -44,6 +44,11 @@ pub(in crate::attach) use replies::pane_is_referenced;
 pub(in crate::attach) fn set_new_tab_after_current(on: bool) {
     replies::NEW_TAB_AFTER_CURRENT.store(on, std::sync::atomic::Ordering::Relaxed);
 }
+
+/// Whether a new tab goes right after the one in view.
+pub(in crate::attach) fn new_tab_after_current() -> bool {
+    replies::NEW_TAB_AFTER_CURRENT.load(std::sync::atomic::Ordering::Relaxed)
+}
 use replies::{command_result_outcome, error_frame_outcome};
 use spawned::handle_terminal_spawned;
 pub(in crate::attach) use windows::adopt_layout;
