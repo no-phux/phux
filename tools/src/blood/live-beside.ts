@@ -18,6 +18,8 @@ right = [{ kind = "exec", command = "echo ${bar}$((40+2))" }]
 "E" = { action = "popup", command = "echo failing; exit 7" }
 "U" = "next-unseen"
 "O" = { action = "plugin-pane", plugin = "live.beside", pane = "board" }
+"I" = { action = "plugin-pane", plugin = "live.beside", pane = "side" }
+"V" = { action = "plugin-pane", plugin = "live.beside", pane = "wide" }
 [[plugins]]
 manifest = "plugin/phux-plugin.toml"
 `;
@@ -40,6 +42,16 @@ id = "board"
 title = "Live Board"
 placement = "overlay"
 command = ["sh", "-c", "echo board$((30+3)); read x"]
+[[panes]]
+id = "side"
+title = "Live Side"
+placement = "split"
+command = ["sh", "-c", "echo side$PHUX_PLUGIN_PANE_ID$((30+4)); read x"]
+[[panes]]
+id = "wide"
+title = "Live Wide"
+placement = "zoomed"
+command = ["sh", "-c", "echo wide$((30+5)); read x"]
 [[widgets]]
 id = "badge"
 kind = "exec"
@@ -123,6 +135,15 @@ export async function besideCheck(
     await step("a plugin's pane opens over the rest", () => text().includes("board33"));
     keys("Enter");
     await step("and goes with its program", () => !text().includes("board33"));
+    for (const [key, id, shown] of [
+      ["I", "side", "sideside34"],
+      ["V", "wide", "wide35"],
+    ] as const) {
+      keys("C-a", key);
+      await step(`one opens in the layout: ${id}`, () => text().includes(shown));
+      keys("Enter");
+      await step("and leaves it", () => server.panes(WORK).length === 1 && !text().includes(shown));
+    }
 
     keys("C-a", "P");
     await step("a popup runs its command", () => text().includes("popped"));

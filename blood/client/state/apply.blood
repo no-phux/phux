@@ -73,7 +73,11 @@ fn Core.pane_frame(mut c: Core, i: u64, kind: u8, body: [u8]) {
     if kind == bphux.RESOURCE_CLOSED {
         let ran: Option<u64> = match c.client.panes[i].started_ns { .Some(at) => .Some((c.now_ns - std.num.min(at, c.now_ns)) / 1000000), .None => .None }
         c.client.panes[i].ended = .Some(Ended { status: small(body, 2), signal: small(body, 4), ran_ms: ran })
-        if !c.last_closed(body) { c.refresh() }
+        if c.last_closed(body) { return }
+        // This server's layout loses its own panes by itself, and keeps those of other machines.
+        let id = c.client.panes[i].id.clone()
+        if !id.host.is_empty() { if c.entry_of(id) is .Some(entry) { c.edit(.Hide { entry }); return } }
+        c.refresh()
         return
     }
     if kind == bphux.BOOTSTRAP_BEGIN { c.client.panes[i].down = false }
@@ -241,6 +245,7 @@ fn Core.record(mut c: Core, id: PaneId, key: str, json: [u8]) {
     let v = std.json.decode_bytes<std.json.Value>(json) ?? std.json.Value.Null
     let .Some(i) = c.pane_at(id) else {
         if key == AGENT_KEY { c.peer_record(id, v) }
+        if key == ASKED_KEY { if c.peers.find_index({ p => p.pane == id }) is .Some(k) { c.peers[k].asks_there = json == b"1"; c.count_peers() } }
         return
     }
     if key == ASKED_KEY { c.client.panes[i].asks_there = json == b"1"; c.client.panes[i].urgent = c.client.panes[i].high || c.client.panes[i].asks_there; return }
@@ -291,7 +296,7 @@ fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
         return
     }
     if w.why is .Machines {
-        if kind == 2 { c.client.machines = bphux.read_snapshot(r[at..r.len()])?.machines.clone() }
+        if kind == 2 { c.client.machines = bphux.read_snapshot(r[at..r.len()])?.machines.clone(); c.watch_peers() }
         return
     }
     if w.why is .Asked { pane } {
