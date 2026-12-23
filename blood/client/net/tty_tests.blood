@@ -1,11 +1,11 @@
 namespace bphux.net
 
 test "leaving turns off all that entering turned on, and gives the cursor its own look back" {
-    let out = leaving()
+    let out = leaving(4)
     for mode in bphux.input.Input.new("").modes_on().split("\x1b[?") {
         if mode.ends_with("h") { assert out.contains("\x1b[?${mode[0..mode.len() - 1]}l") }
     }
-    for back in ["\x1b[<u", "\x1b]112\x07", "\x1b[0 q", "\x1b[?25h", "\x1b[?1049l", "\x1b[23;2t"] { assert out.contains(back) }
+    for back in ["\x1b[<u", "\x1b]112\x07", "\x1b[4 q", "\x1b[?25h", "\x1b[?1049l", "\x1b[23;2t"] { assert out.contains(back) }
 }
 
 test "two answers are owed for a question about colours, and for a second at most" {

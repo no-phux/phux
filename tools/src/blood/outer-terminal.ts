@@ -113,7 +113,8 @@ export class Outer {
   title = "before";
   readonly titles: string[] = [];
   cursorColour = "";
-  cursorShape = "0";
+  /** One that knows the kitty protocol also says what shape its cursor has. */
+  cursorShape: string;
   written = "";
   readonly #child: Bun.Subprocess;
   #rest = "";
@@ -126,6 +127,7 @@ export class Outer {
     cols = 100,
     rows = 30,
   ) {
+    this.cursorShape = kind.kitty ? "4" : "0";
     this.#child = Bun.spawn(command, {
       env: { ...env, TERM: "xterm-256color", COLORTERM: "truecolor" },
       terminal: {
@@ -200,7 +202,9 @@ export class Outer {
     if (this.title !== "before") out.push(`the title is ${this.title}`);
     if (this.titles.length > 0) out.push("a title is still put by");
     if (this.cursorColour !== "") out.push(`the cursor is ${this.cursorColour}`);
-    if (!["", "0"].includes(this.cursorShape)) out.push(`the cursor has shape ${this.cursorShape}`);
+    if (this.cursorShape !== (this.kind.kitty ? "4" : "0")) {
+      out.push(`the cursor has shape ${this.cursorShape}`);
+    }
     return out;
   }
 
@@ -211,12 +215,15 @@ export class Outer {
   #read(text: string): void {
     const all = this.#rest + text;
     // oxlint-disable-next-line no-control-regex -- it is control sequences that are read
-    const sequence = /\x1b(?:\[([<-?]?)([\d:;]*)([ -/]*)([@-~])|\]([^\x07\x1b]*)(?:\x07|\x1b\\))/g;
+    const sequence =
+      /\x1b(?:\[([<-?]?)([\d:;]*)([ -/]*)([@-~])|\]([^\x07\x1b]*)(?:\x07|\x1b\\)|P([^\x1b]*)\x1b\\)/g;
     let end = 0;
     for (const found of all.matchAll(sequence)) {
       end = found.index + found[0].length;
-      const [, mark = "", numbers = "", between = "", last = "", osc] = found;
-      if (osc === undefined) this.#control(mark, numbers, between, last);
+      const [, mark = "", numbers = "", between = "", last = "", osc, dcs] = found;
+      if (dcs !== undefined) {
+        if (dcs === "$q q" && this.kind.kitty) this.#answer(`\x1bP1$r${this.cursorShape} q\x1b\\`);
+      } else if (osc === undefined) this.#control(mark, numbers, between, last);
       else this.#command(osc);
     }
     const open = all.lastIndexOf("\x1b");

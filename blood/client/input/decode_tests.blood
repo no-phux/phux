@@ -146,3 +146,14 @@ test "text between whole sequences is never lost" (seed: u64) {
         std.test.assert_eq("text", typed_text(sent), want)
     }
 }
+
+test "the answer about the cursor's shape is heard, and no other of its kind" {
+    for (bytes, codes) in [("\x1bP1$$r2 q\x1b\\", "2"), ("\x1bP1$$r0 q\x1b\\", "0"), ("\x1bP0$$r\x1b\\", ""), ("\x1bP1$$r0m\x1b\\", ""), ("\x1bP1$$r9 q\x1b\\", ""), ("\x1bP>|foot(1.29)\x1b\\", "")] {
+        let d = Decoder.new()
+        let out: Vec<Event> = []
+        d.feed(std.bytes.of_str(bytes), mut out)
+        let got = ""
+        for e in out { got.push(if e is .CursorShape { code } { "${code}" } else { "other" }) }
+        std.test.assert_eq(bytes[2..], got, codes)
+    }
+}

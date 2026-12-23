@@ -11,6 +11,9 @@ priv const CSI_MAX: u64 = 256
 /// The base64 of the largest clipboard phux carries, one MiB, and the few bytes before it.
 priv const STRING_MAX: u64 = 1398120
 
+/// More than the answer about any one setting takes.
+priv const SETTING_MAX: u64 = 32
+
 @derive(Copy, Eq)
 priv enum At {
     Ground,
@@ -83,6 +86,7 @@ priv fn Decoder.byte(mut d: Decoder, b: u8, mut out: Vec<Event>) {
             if b == 7 { d.end_text(opener, mut out) }
             else if b == 27 { d.at = .TextEscape { opener } }
             else if opener == ']' && d.held.len() < STRING_MAX { d.held.push_byte(b) }
+            else if opener == 'P' && d.held.len() < SETTING_MAX { d.held.push_byte(b) }
             // Only the first byte of the others matters: it says a string really began.
             else if d.held.is_empty() { d.held.push_byte(b) }
         },
@@ -220,6 +224,12 @@ priv fn Decoder.paste_csi(mut d: Decoder, b: u8, mut out: Vec<Event>) {
 /// The end of a control string. Only answers to what a client asks mean anything.
 priv fn Decoder.end_text(mut d: Decoder, opener: u8, mut out: Vec<Event>) {
     d.at = .Ground
+    if opener == 'P' {
+        // `1$r2 q`: the cursor has shape 2.
+        let s = d.held.view_of()
+        if s.len() == 6 && s.starts_with(b"1$r") && s.ends_with(b" q") && s[3] >= '0' && s[3] <= '6' { out.push(.CursorShape { code: s[3] - '0' }) }
+        return
+    }
     if opener != ']' || d.held.len() >= STRING_MAX { return }
     let s = d.held.view_of()
     if s.starts_with(b"52;") {
