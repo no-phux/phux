@@ -3,6 +3,7 @@
 use super::keys::Keys;
 use crate::attach::server_frame::new_tab_after_current;
 use crate::render::Theme;
+use crate::render::chrome::status_bar::StatusBarPainter;
 use crate::settings::{TuiSettings, config_error_line};
 
 /// What an attach follows of the config. It is read once.
@@ -12,6 +13,8 @@ pub(super) struct Person {
     pub(super) pointer: bool,
     /// Whether a new tab goes right after the one on screen.
     pub(super) tab_goes_next: bool,
+    /// The bar, unless there is to be none.
+    pub(super) bar: Option<StatusBarPainter>,
     /// The colours of what the client itself draws.
     pub(super) theme: Theme,
     /// Why the config is not followed, if it isn't.
@@ -22,12 +25,20 @@ impl Person {
     /// Read it as 1.x does. With one that can't be read the defaults hold.
     pub(super) fn read() -> Self {
         let settings = TuiSettings::load_tolerant();
+        // The bar says so itself, if it can.
+        let told = settings
+            .status_bar
+            .as_ref()
+            .is_some_and(StatusBarPainter::is_error_line);
+        let trouble = settings.health.rejected.as_ref().filter(|_| !told);
+        let trouble = trouble.map(config_error_line);
         Self {
             keys: Keys::new(settings.resolver, &settings.keybindings),
             pointer: settings.mouse_capture,
             tab_goes_next: new_tab_after_current(),
             theme: settings.theme,
-            trouble: settings.health.rejected.as_ref().map(config_error_line),
+            bar: settings.status_bar,
+            trouble,
         }
     }
 }

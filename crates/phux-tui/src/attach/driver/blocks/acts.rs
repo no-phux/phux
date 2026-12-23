@@ -64,6 +64,8 @@ pub(super) enum To {
     Tab(isize),
     /// The tab in this place, from 0.
     TabAt(usize),
+    /// The same, or the one before when it is on screen already.
+    TabOrBack(usize),
     /// The tab that was looked at before.
     LastTab,
     /// The block on that side.
@@ -106,7 +108,15 @@ fn known(action: &ResolvedAction) -> Option<Does> {
         "next-tab" => Does::Look(To::Tab(1)),
         "previous-tab" => Does::Look(To::Tab(-1)),
         "last-tab" => Does::Look(To::LastTab),
-        "select-tab" => Does::Look(To::TabAt(index_arg(action)?)),
+        "select-tab" => {
+            let at = index_arg(action)?;
+            let toggles = action.args.get("toggle").and_then(toml::Value::as_bool);
+            Does::Look(if toggles == Some(true) {
+                To::TabOrBack(at)
+            } else {
+                To::TabAt(at)
+            })
+        }
         "focus-direction" => Does::Look(To::Side(side(direction_arg(action)?))),
         "resize-pane" => {
             let (side, by) = (side(direction_arg(action)?), amount_arg(action)?);
