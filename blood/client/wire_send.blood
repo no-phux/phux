@@ -7,6 +7,7 @@ pub const INPUT_PASTE: u8 = 17
 pub const INPUT_MOUSE: u8 = 18
 pub const INPUT_FOCUS: u8 = 20
 pub const RESIZE_TERMINAL: u8 = 35
+pub const VIEWPORT_COLORS: u8 = 0x2B
 pub const COMMAND: u8 = 49
 pub const SPAWN_RESOURCE: u8 = 34
 pub const SUBSCRIBE_EVENTS: u8 = 65
@@ -102,6 +103,14 @@ pub fn attach_to(mut out: std.bytes.Bytes, target: Target, attach_id: u32, role:
     put_field(mut body, 5, be(attach_id.to_u64(), 4))
     if role != 0 { put_field(mut body, 6, [role]) }
     put_frame(mut out, ATTACH, body)
+}
+
+/// Tells the server the colours of the terminal this is in: foreground, then background, three bytes
+/// each. Programs in its panes that ask for the terminal's colours are told these.
+pub fn viewport_colors(mut out: std.bytes.Bytes, colors: [u8]) {
+    let body = std.bytes.Bytes.new()
+    put_field(mut body, 1, colors)
+    put_frame(mut out, VIEWPORT_COLORS, body)
 }
 
 pub fn detach(mut out: std.bytes.Bytes) { put_frame(mut out, DETACH, b"") }

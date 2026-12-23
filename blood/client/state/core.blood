@@ -71,6 +71,7 @@ pub struct Core {
     /// A folder that was asked for, for the event loop to take.
     pub listed: Option<Folder> = .None,
     can: bphux.ServerCan,
+    colors: Vec<u8> = [],
     /// This view keeps its pane sizes, whoever else attaches.
     pub locked: bool = false,
     /// What phux itself is to be run for, for the event loop to take.
@@ -174,6 +175,15 @@ pub fn Core.new(cols: u64, rows: u64, move seed: Vec<u8>) -> Core {
         seed,
     }
 }
+
+/// Takes the colours of the terminal this is in, empty while they are unknown.
+pub fn Core.host_colors(mut c: Core, colors: Vec<u8>) {
+    if colors == c.colors { return }
+    c.colors = colors.clone()
+    c.tell_colors()
+}
+
+fn Core.tell_colors(mut c: Core) { if c.can.colors && !c.colors.is_empty() { bphux.viewport_colors(mut c.out, c.colors) } }
 
 fn Core.ask(mut c: Core, move why: Why) -> u32 {
     c.request += 1

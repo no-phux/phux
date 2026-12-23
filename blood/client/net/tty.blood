@@ -1,12 +1,16 @@
 /// The person's terminal: raw while the client runs, and put back on every way out.
 namespace bphux.net
 
-/// Alternate screen, no cursor until one is drawn, the window title put by,
-/// and a question about the terminal's own colours.
-const ENTER: str = "\x1b[22;2t\x1b[?1049h\x1b[?25l\x1b[2J\x1b]10;?\x07\x1b]11;?\x07"
+/// A question about the terminal's own colours, and how many answers it gets.
+const ASK_COLORS: str = "\x1b]10;?\x07\x1b]11;?\x07"
+const ANSWERS: u64 = 2
 
-/// Undoes `ENTER` and whatever reports are on. Those go first: some belong to the alternate screen.
-fn leaving() -> str { "\x1b[?2026l${bphux.input.modes_off()}\x1b]112\x07\x1b[0m\x1b[?25h\x1b[?1049l\x1b[23;2t" }
+/// Alternate screen, no cursor until one is drawn, and the window title put by.
+const ENTER: str = "\x1b[22;2t\x1b[?1049h\x1b[?25l\x1b[2J${ASK_COLORS}"
+
+/// Undoes `ENTER`, whatever reports are on, and the colour and shape a program gave the cursor. The
+/// reports go first: some belong to the alternate screen.
+fn leaving() -> str { "\x1b[?2026l${bphux.input.modes_off()}\x1b]112\x07\x1b[0 q\x1b[0m\x1b[?25h\x1b[?1049l\x1b[23;2t" }
 
 pub struct Terminal { mode: std.sys.TtyMode }
 
@@ -19,8 +23,46 @@ pub fn Terminal.enter(input: std.os.Fd, output: std.os.Fd, modes: str) -> Termin
     Terminal { mode }
 }
 
-pub fn Terminal.leave(t: Terminal, input: std.os.Fd, output: std.os.Fd) needs { std.os.Libc, std.os.ExitCleanup, std.sys.Tty } {
-    let _ = std.os.ExitCleanup.clear()
+/// Waits a moment for the answers that `asked` is still owed: a shell would take them as typed.
+pub fn Terminal.leave(t: Terminal, input: std.os.Fd, output: std.os.Fd, mut asked: Asked) needs { std.os.Libc, std.os.ExitCleanup, std.sys.Tty, std.sys.Poll, std.sys.Clock } {
     std.os.write_all(output, std.bytes.of_str(leaving())) ?? {}
+    asked.hear_out(input) ?? {}
+    let _ = std.os.ExitCleanup.clear()
     std.sys.Tty.restore(input, t.mode) ?? {}
+}
+
+/// Longer than a slow link takes both ways. A terminal that never answers is not waited for after.
+const ANSWER_NS: u64 = 1000000000
+
+/// The answers about colours that the terminal still owes.
+@derive(Copy)
+pub struct Asked { owed: u64 = 0, until_ns: u64 = 0 }
+
+pub fn Asked.ask(mut a: Asked, now: u64) {
+    a.owed = ANSWERS
+    a.until_ns = now + ANSWER_NS
+}
+
+pub fn Asked.answered(mut a: Asked) { if a.owed > 0 { a.owed -= 1 } }
+
+fn Asked.hear_out(mut a: Asked, input: std.os.Fd) needs { std.os.Libc, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, std.os.Errno } {
+    if a.owed == 0 { return }
+    let poll = std.sys.Poll.open()?
+    defer std.sys.Poll.close(mut poll) ?? {}
+    std.sys.Poll.register_fd(mut poll, input.borrow(), std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable))?
+    let ready: Vec<std.sys.PollEvent> = []
+    let typed = std.bytes.Bytes.new()
+    let decoder = bphux.input.Decoder.new()
+    let heard: Vec<bphux.input.Event> = []
+    while a.owed > 0 {
+        let now = std.sys.Clock.now()
+        if now >= a.until_ns { return }
+        let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(a.until_ns - now))?
+        if ready.is_empty() { continue }
+        typed.clear()
+        if typed.read_from_fd_upto(input, 4096)? == 0 { return }
+        decoder.feed(typed, mut heard)
+        for e in heard { if e is .HostColor { .. } { a.answered() } }
+        heard.clear()
+    }
 }

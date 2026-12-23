@@ -6,6 +6,7 @@ pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
     if kind == bphux.ATTACHED { c.attached(body)? }
     else if kind == bphux.HELLO_OK {
         c.can = bphux.server_can(body)
+        c.tell_colors()
         // It would take a viewer for someone who may type.
         if c.role != 0 && !bphux.has_roles(body) { c.client.connection = .Ended { why: "this server is too old for --viewer and --take; attach without them, or upgrade the server" } }
     }
