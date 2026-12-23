@@ -18,18 +18,23 @@ pub fn Core.act(mut c: Core, a: Action) {
             c.tty.push_str("\x07")
         },
         .Show { overlay } => { c.client.overlay = .Some(overlay.clone()) },
-        .Dismiss => { c.client.overlay = .None },
+        .Dismiss => { c.client.overlay = .None; c.declined() },
         .SetCopy { copy } => { c.client.copy = .Some(copy.clone()) },
         .LeaveCopy => { c.client.copy = .None; c.scroll_to(.Bottom) },
         .SetMode { name } => { c.client.mode = name.clone() },
         .SetPending { keys } => { c.client.pending = keys.clone() },
         .ToggleSidebar => { c.client.sidebar = !c.client.sidebar },
-        .ToggleSync => { c.client.sync_panes = !c.client.sync_panes },
+        .ToggleSync => {
+            c.client.sync_panes = !c.client.sync_panes
+            c.say(.Info, if c.client.sync_panes { "typing now goes to every pane in this tab; run sync-panes again to stop" } else { "typing goes to the focused pane only" })
+        },
         .ReloadConfig => { c.reload = true },
         .Redraw => { c.redraw = true },
         .Find { text } => c.find(text),
         .FindJump { .. } => {},
         .Say { text } => c.say(.Info, text),
+        .ShowHidden => c.show_hidden(),
+        .ReadClipboard { pane } => c.read_clipboard(pane),
         .Answer { pane, id, text } => c.answer_question(pane, id, text),
         .Unsupported { name } => c.say(.Warning, "${name} is not in this client yet"),
         .Scroll { pane, rows } => { if c.pane_at(pane) is .Some(i) { c.scroll_pane(i, .Delta(rows)) } },
@@ -52,7 +57,7 @@ pub fn Core.act(mut c: Core, a: Action) {
             if c.client.connection is .Attached { bphux.detach(mut c.out) } else { c.finish("") }
         },
         .Split { .. } | .ClosePane { .. } | .FocusDirection { .. } | .FocusPane { .. } | .NextPane | .PreviousPane | .LastPane
-        | .ResizePane { .. } | .SetRatio { .. } | .ToggleZoom | .NextSplitTab | .PreviousSplitTab | .RenamePane { .. } | .MovePane { .. } => c.act_on_pane(a),
+        | .ResizePane { .. } | .SetRatio { .. } | .ToggleZoom | .NextSplitTab | .PreviousSplitTab | .RenamePane { .. } | .MovePane { .. } | .HidePane { .. } => c.act_on_pane(a),
         .NewTab | .CloseTab { .. } | .SelectTab { .. } | .NextTab | .PreviousTab | .LastTab | .MoveTab { .. } | .RenameTab { .. }
         | .LockTab { .. } => c.act_on_tab(a),
     }
@@ -139,6 +144,7 @@ fn Core.act_on_pane(mut c: Core, a: Action) {
             let .Some(m) = divider(c.client.tabs[i].root, path, ratio) else { return }
             c.edit(.Ratio { a: m.a, b: m.b, ratio: m.ratio.to_f32() })
         },
+        .HidePane { pane } => { if c.entry_of(pane) is .Some(entry) { c.edit(.Hide { entry }) } },
         .MovePane { pane, beside } => {
             let .Some(entry) = c.entry_of(pane) else { return }
             let .Some(to) = c.entry_of(beside) else { return }
@@ -247,4 +253,26 @@ fn Core.act_on_tab(mut c: Core, a: Action) {
         },
         _ => {},
     }
+}
+
+fn Core.show_hidden(mut c: Core) {
+    let tabs: Vec<NewTab> = []
+    let first: Option<PaneId> = .None
+    for i in 0..c.members.len() {
+        if c.members[i].kind != 0 || c.members[i].session != c.session { continue }
+        let id = if c.members[i].live is .Some(p) { p.clone() } else { continue }
+        if c.entry_of(id) is .Some(_) { continue }
+        if first is .None { first = .Some(id) }
+        let key = c.members[i].key.clone()
+        tabs.push(NewTab { tab: c.fresh_id(), entry: c.fresh_id(), key })
+    }
+    if tabs.is_empty() { c.say(.Info, "no hidden panes"); return }
+    c.want = move first
+    c.edit(.Show { tabs })
+}
+
+/// Sixteen bytes nothing else has.
+fn Core.fresh_id(mut c: Core) -> Vec<u8> {
+    c.request += 1
+    c.operation(c.request)
 }

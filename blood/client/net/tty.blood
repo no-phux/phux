@@ -6,7 +6,7 @@ namespace bphux.net
 const ENTER: str = "\x1b[22;2t\x1b[?1049h\x1b[?25l\x1b[2J\x1b]10;?\x07\x1b]11;?\x07"
 
 /// Undoes `ENTER` and whatever reports are on. Those go first: some belong to the alternate screen.
-fn leaving() -> str { "\x1b[?2026l${bphux.input.modes_off()}\x1b[0m\x1b[?25h\x1b[?1049l\x1b[23;2t" }
+fn leaving() -> str { "\x1b[?2026l${bphux.input.modes_off()}\x1b]112\x07\x1b[0m\x1b[?25h\x1b[?1049l\x1b[23;2t" }
 
 pub struct Terminal { mode: std.sys.TtyMode }
 

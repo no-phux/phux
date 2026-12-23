@@ -9,7 +9,12 @@ pub enum Edit {
     Rename { tab: Vec<u8>, name: str },
     /// `entry` leaves its place and shares the one of `beside`, on its right.
     Beside { entry: Vec<u8>, beside: Vec<u8> },
+    Hide { entry: Vec<u8> },
+    /// New tabs at the end, one for each entry; `tab` and `entry` are new ids.
+    Show { tabs: Vec<NewTab> },
 }
+
+pub struct NewTab { pub tab: Vec<u8>, pub entry: Vec<u8>, pub key: Vec<u8> }
 
 fn DocSlot.has(s: DocSlot, entry: [u8]) -> bool { s.entries.any { e => e.entry == entry } }
 
@@ -51,6 +56,19 @@ pub fn Doc.edit(mut d: Doc, e: Edit) {
             if d.groups.find_index({ g => g.id == tab }) is .Some(from) {
                 let g = d.groups.remove(from) ?? { return }
                 d.groups.insert(std.num.min(to, d.groups.len()), move g) ?? {}
+            }
+        },
+        .Hide { entry } => {
+            let groups = std.mem.take(mut d.groups)
+            for g in move groups {
+                let DocGroup { id, name, root, locked } = move g
+                if without(move root, entry) is .Some(rest) { d.groups.push(DocGroup { id, name, root: rest.clone(), locked }) }
+            }
+        },
+        .Show { tabs } => {
+            for t in tabs {
+                let slot = DocSlot { entries: [DocEntry { entry: t.entry.clone(), key: t.key.clone() }] }
+                d.groups.push(DocGroup { id: t.tab.clone(), root: .Leaf { slot } })
             }
         },
         .Beside { entry, beside } => {

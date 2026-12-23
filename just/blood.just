@@ -37,6 +37,6 @@ blood-tui-check *ARGS: blood-tui-build && (worktree-verify "blood-tui-check")
     #!/usr/bin/env bash
     set -euo pipefail
     # Builds target/debug/phux with the tests, so that they share one build.
-    cargo nextest run --locked -p phux --features phux/blood-tui --test terminal_e2e \
-      --test automation_e2e --test lifecycle_e2e --no-run
+    cargo nextest run --locked -p phux -p phux-mcp --features phux/blood-tui \
+      --test terminal_e2e --test automation_e2e --test lifecycle_e2e --test discovery --no-run
     bun tools/main.ts blood-tui-compare --phux target/debug/phux --blood target/blood/bphux "$@"

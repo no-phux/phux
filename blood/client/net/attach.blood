@@ -181,7 +181,7 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
                 typed.clear()
                 // End of input: the terminal is gone.
                 if typed.read_from_fd_upto(input, 4096)? == 0 { return .Over { why: "the terminal went away" } }
-                ui.read(typed, core.now_ns)
+                ui.read(typed, mut core)
             } else if e.token.raw == T_SIGNAL {
                 if std.sys.Signals.try_recv(signals)? is .Some(_) { return .Over { why: "" } }
             } else if server is .Some(fd) {

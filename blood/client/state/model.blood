@@ -256,6 +256,10 @@ pub enum Action {
     RenamePane { name: str },
     /// Puts `pane` to the right of `beside`, in whatever tab that is.
     MovePane { pane: PaneId, beside: PaneId },
+    /// Takes a pane out of the layout. Its program goes on.
+    HidePane { pane: PaneId },
+    /// Gives every pane of the session that no tab holds a tab of its own.
+    ShowHidden,
     /// Rows; negative scrolls towards the live screen.
     Scroll { pane: PaneId, rows: i64 },
     ScrollToTop,
@@ -292,6 +296,8 @@ pub enum Action {
     ToggleSidebar,
     ReloadConfig,
     Redraw,
+    /// Lets `pane` read the clipboard, once.
+    ReadClipboard { pane: PaneId },
     /// Types an answer to the question `id`, or with none only puts it away.
     Answer { pane: PaneId, id: str, text: Option<str> },
     /// Looks for `text` in every pane of every session.

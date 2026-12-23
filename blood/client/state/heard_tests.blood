@@ -69,3 +69,42 @@ test "a session's last program is named although its pane left the layout first"
     assert (try c.apply(bphux.DETACHED, over)) is .Ok(_)
     assert c.client.connection == .Ended { why: "session ended: the last pane exited 3" }
 }
+
+test "a program reads the clipboard only when it may, and always gets an answer" {
+    let c = a_core()
+    let used = c.client.focus() ?? { assert false; return }
+    let here = used.to_owned()
+    c.settle()
+    c.out.clear()
+    c.wants_clipboard(here)
+    assert c.out.len() > 0 && c.reading is .None && c.tty.len() == 0
+    c.reads = .Ask
+    c.wants_clipboard(here)
+    assert c.client.overlay is .Some(.Confirm { yes: .ReadClipboard { .. }, .. })
+    c.out.clear()
+    c.act(.Dismiss)
+    c.settle()
+    assert c.reading is .None && c.out.len() > 0
+    c.reads = .Allow
+    c.wants_clipboard(here)
+    assert c.tty.view_of() == b"\x1b]52;c;?\x1b\\"
+    c.out.clear()
+    c.clipboard(b"aGk=")
+    let want = std.bytes.Bytes.new()
+    bphux.send_clipboard(mut want, here, "hi")
+    assert c.out.view_of() == want.view_of() && c.reading is .None
+    // A terminal that never answers.
+    c.wants_clipboard(here)
+    c.now_ns += READING_NS
+    c.out.clear()
+    c.settle()
+    assert c.reading is .None && c.out.len() > 0
+}
+
+test "a question older than the attach is known" {
+    let c = a_core()
+    c.asked_before(at(2), "{\"questions\":[{\"type\":\"provider\"},{\"type\":\"pty_evidence\",\"id\":\"q\",\"question\":\"Paint it?\",\"suggestions\":[\"yes\",\"no\"]}]}")
+    let i = c.pane_at(at(2)) ?? { assert false; return }
+    let q = c.client.panes[i].ask.clone() ?? { assert false; return }
+    assert q.id == "q" && q.text == "Paint it?" && q.answers == ["yes", "no"]
+}
