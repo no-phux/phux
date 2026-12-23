@@ -5,7 +5,6 @@ async fn resize_pane_resizes_the_panes_whose_tiles_moved() {
     use crate::layout::{Group, LayoutNode, LayoutState, SplitDir, split_at};
     let (mut state, mut client, mut server, mut out) =
         bootstrapped_loop_with(ServerFeatureSet::new()).await;
-    use_shipped_settings(&mut state);
     let (left, right) = (ResourceId::local(1), ResourceId::local(2));
     let tree = split_at(
         &LayoutNode::Leaf(left.clone()),

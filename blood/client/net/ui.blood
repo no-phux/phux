@@ -4,18 +4,41 @@ namespace bphux.net
 /// Keys typed before the session is on screen wait this long for it.
 const PATIENCE_NS: u64 = 2000000000
 
-struct Ui {
+linear struct Ui {
     input: bphux.input.Input,
     look: Look,
     /// When this connection began.
     since_ns: u64 = 0,
-    drawn_ns: u64 = 0,
+    pace: bphux.screen.Pace = bphux.screen.Pace.new(),
     dirty: bool = true,
     known: Vec<Known> = [],
     /// Where first steps are recorded, and what is still to be said about them.
     state: str,
     moment: Moment = .None,
+    jobs: Jobs,
+    plugins: Vec<bphux.state.Plugin> = [],
+    /// The bar's commands, their last lines and when each is next run.
+    commands: Vec<bphux.screen.Command> = [],
+    outputs: Vec<str> = [],
+    due: Vec<u64> = [],
+    /// Where the server is, and what phux is being run for.
+    path: str = "",
+    out: Vec<(u64, bphux.state.Errand)> = [],
+    /// The plugins' actions still running, and how many there have been.
+    acting: Vec<(u64, bphux.state.PluginRun)> = [],
+    actions: u64 = 0,
+    renew: Renew = .No,
+    /// The project groups folded in the sidebar.
+    folded: Vec<str> = [],
+    /// `[notifications]`, what is known of the panes it is about, and how many were told.
+    settings: Settings,
+    notifier: Notifier = Notifier.new(0),
+    told: u64 = 0,
 }
+
+/// A new config waits for the plugins it turns on, so that nothing is seen with half of it.
+/// `First`: they are not known at all yet. `since_ns` is when the wait for them began.
+enum Renew { No, First, Asked, Due }
 
 /// The config at `$XDG_CONFIG_HOME/phux/config.toml` and the files it extends, oldest first.
 fn config_layers(mut problems: Vec<str>) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
@@ -24,23 +47,45 @@ fn config_layers(mut problems: Vec<str>) -> Vec<str> needs { std.sys.Env, std.sy
     bphux.input.read_layers("${dir}/phux/config.toml", mut problems)
 }
 
-fn Ui.open() -> Ui needs { std.sys.Env, std.sys.Fs } {
+fn Ui.open() -> Ui needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let problems: Vec<str> = []
     let layers = config_layers(mut problems)
-    let ui = Ui { input: bphux.input.Input.layered(layers), look: Look.open(layers), state: state_dir() }
+    let none: Vec<bphux.state.Plugin> = []
+    let theme = theme_of(layers, none, var("PHUX_BIN").is_empty(), mut problems)
+    let ui = Ui { input: bphux.input.Input.layered(layers), look: Look.open(layers, theme), state: state_dir(), jobs: Jobs.new(), settings: read_settings(layers) }
     problems.append_move(std.mem.take(mut ui.input.problems))
     ui.input.problems = move problems
     ui.look.keys(ui.input)
+    ui.new_commands()
+    ui.folded = read_folded(ui.state)
     ui
 }
 
-fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { std.os.Errno } {
+/// Looks for the theme again, now that the plugins are known.
+fn Ui.retheme(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs } {
+    let problems: Vec<str> = []
+    let theme = theme_of(ui.look.config, ui.plugins, true, mut problems)
+    for p in problems { core.say(.Warning, p) }
+    if theme != ui.look.outer.theme { let layers = ui.look.config.clone(); ui.look.reload(layers, theme) }
+}
+
+/// Ends what still runs.
+fn Ui.close(move ui: Ui) needs { std.sys.Process } {
+    let Ui { jobs, .. } = move ui
+    jobs.close()
+}
+
+fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } fails { std.os.Errno } {
     let problems: Vec<str> = []
     let layers = config_layers(mut problems)
+    let theme = theme_of(layers, ui.plugins, true, mut problems)
     ui.input.reload(layers)
+    ui.input.plugin_keys(ui.plugins)
     problems.append_move(std.mem.take(mut ui.input.problems))
     ui.input.problems = move problems
-    ui.look.reload(layers)
+    ui.look.reload(layers, theme)
+    ui.settings = read_settings(layers)
+    ui.new_commands()
     ui.settle(mut core)
     ui.look.keys(ui.input)
     // The mouse may have been turned on or off.
@@ -50,7 +95,12 @@ fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { 
 }
 
 /// What the config says of the client itself, for each new `core`.
-fn Ui.settle(ui: Ui, mut core: bphux.state.Core) {
+fn Ui.settle(ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env } {
+    core.client.home = var("HOME")
+    core.client.plugins = ui.plugins.clone()
+    core.client.outputs = ui.outputs.clone()
+    core.client.collapsed = ui.folded.clone()
+    core.state_dir = ui.state.clone()
     core.copies = may(config_word(ui.look.config, "defaults", "clipboard-write") ?? "allow")
     core.reads = may(config_word(ui.look.config, "defaults", "clipboard-read") ?? "deny")
 }
@@ -63,9 +113,16 @@ fn Ui.report(mut ui: Ui, mut core: bphux.state.Core) {
     ui.input.problems.clear()
 }
 
+/// Whether the pane that has the keyboard shows its history.
+fn scrolled(c: bphux.state.Client) -> bool {
+    let .Some(id) = c.focus() else { return false }
+    if c.pane(id) is .Some(p) { p.scroll != 0 } else { false }
+}
+
 /// Carries out what was typed, one thing at a time: each is read against what the one before did.
-/// Keys typed ahead of a session that is still coming stay queued for it.
-fn Ui.handle(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { std.os.Errno } {
+/// Keys typed ahead of a session that is still coming stay queued for it, and so do those typed
+/// ahead of the plugins, which may be about them.
+fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } fails { std.os.Errno } {
     let now = core.now_ns
     if core.placed && ui.moment != .None { greet(mut ui.moment, ui.state, ui, mut core); ui.dirty = true }
     if ui.input.wake() is .Some(at) {
@@ -76,15 +133,22 @@ fn Ui.handle(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { 
         if core.client.overlay is .None { core.act(bphux.input.found(f.text, f.panes)) }
         ui.dirty = true
     }
-    while (core.placed || now > ui.since_ns + PATIENCE_NS) && core.go is .None && !(core.client.connection is .Ended { .. }) {
+    if std.mem.take(mut core.listed) is .Some(f) { core.act(bphux.input.folder(f, core.client.home)); ui.dirty = true }
+    while ((core.placed && ui.renew is .No) || now > ui.since_ns + PATIENCE_NS) && core.go is .None && !(core.client.connection is .Ended { .. }) {
         let .Some(acts) = ui.input.next(core.client, ui.look.screen, now) else { break }
+        // The answer to a key is drawn when it comes. A pane that was scrolled back moves now.
+        let changes = acts.any({ a => !(a is .SendKey { .. } | .SendMouse { .. } | .Paste { .. }) }) || scrolled(core.client)
         for a in acts { core.act(a) }
-        ui.dirty = true
-        if core.reload {
-            core.reload = false
-            ui.reload(output, mut core)?
-        }
+        if changes { ui.dirty = true; ui.pace.changed() }
+        if core.reload { break }
     }
+    if std.mem.take(mut core.folded) { ui.folded = core.client.collapsed.clone(); write_folded(ui.state, ui.folded) }
+}
+
+/// Reads the config again when it was asked to and the plugins are known.
+fn Ui.take_config(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } fails { std.os.Errno } {
+    if std.mem.take(mut core.reload) { ui.since_ns = core.now_ns; ui.renew = if ui.ask_plugins(core.now_ns) { .Asked } else { .Due } }
+    if ui.renew is .Due { ui.renew = .No; ui.reload(output, mut core)?; ui.dirty = true }
 }
 
 /// Reads typed bytes, and the terminal's answers about its colours and clipboard from among them.

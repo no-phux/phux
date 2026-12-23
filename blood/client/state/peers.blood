@@ -2,7 +2,17 @@
 /// finished unseen.
 namespace bphux.state
 
-pub struct Peer { pub pane: PaneId, pub session: Vec<u8>, pub state: str = "", pub seen: bool = false }
+pub struct Peer {
+    pub pane: PaneId,
+    pub session: Vec<u8>,
+    pub name: str = "",
+    pub state: str = "",
+    /// Its record asks for attention, whatever its state.
+    pub urgent: bool = false,
+    /// What it asked the person, or empty.
+    pub question: str = "",
+    pub seen: bool = false,
+}
 
 /// Follows the panes of other sessions that are new since the last look, and forgets those gone.
 fn Core.watch_peers(mut c: Core) {
@@ -22,26 +32,48 @@ fn Core.watch_peers(mut c: Core) {
         bphux.follow(mut c.out, n, id, AGENT_KEY)
     }
     c.count_peers()
+    c.watch_unseen()
 }
 
 /// A peer's agent changed. Seeing it once does until it changes again.
-fn Core.peer_state(mut c: Core, id: PaneId, move state: str) {
+fn Core.peer_record(mut c: Core, id: PaneId, v: std.json.Value) {
     let .Some(i) = c.peers.find_index({ p => p.pane == id }) else { return }
-    if c.peers[i].state == state { return }
-    c.peers[i].seen = c.peers[i].state.is_empty() && state == "done" && c.visited.contains(id)
+    let state = word(v, "state")
+    if c.peers[i].state != state { c.peers[i].seen = c.peers[i].state.is_empty() && state == "done" && c.visited.contains(id) }
     c.peers[i].state = move state
+    c.peers[i].name = one_line(word(v, "name"))
+    c.peers[i].urgent = word(v, "attention") == "high"
+    c.count_peers()
+}
+
+/// A program in another session asks the person something, or no longer does.
+fn Core.peer_asked(mut c: Core, id: PaneId, question: str) {
+    let .Some(i) = c.peers.find_index({ p => p.pane == id }) else { return }
+    c.peers[i].question = one_line(question)
     c.count_peers()
 }
 
 fn Core.count_peers(mut c: Core) {
     for i in 0..c.client.sessions.len() { c.client.sessions[i].blocked = 0; c.client.sessions[i].finished = 0 }
     c.client.waiting.clear()
-    for p in c.peers {
-        let .Some(i) = c.client.sessions.find_index({ s => c.keys.any { k => k.0 == s.id && k.1 == p.session } }) else { continue }
-        if p.state == "blocked" {
-            c.client.sessions[i].blocked += 1
-            c.client.waiting.push((p.pane.clone(), c.client.sessions[i].name.clone()))
-        } else if p.state == "done" && !p.seen { c.client.sessions[i].finished += 1 }
+    c.client.far_agents.clear()
+    for i in 0..c.client.sessions.len() {
+        let id = c.client.sessions[i].id
+        for p in c.peers {
+            if !c.keys.any({ k => k.0 == id && k.1 == p.session }) { continue }
+            let asks = p.urgent || !p.question.is_empty()
+            if p.name.is_empty() && !asks { continue }
+            if asks || p.state == "blocked" {
+                c.client.sessions[i].blocked += 1
+                c.client.waiting.push((p.pane.clone(), c.client.sessions[i].name.clone()))
+            } else if p.state == "done" && !p.seen { c.client.sessions[i].finished += 1 }
+            // One that is no agent is listed by what it asks.
+            let name = if p.name.is_empty() { p.question.clone() } else { p.name.clone() }
+            c.client.far_agents.push(FarAgent {
+                pane: p.pane.clone(), session: c.client.sessions[i].name.clone(), session_id: id,
+                name: if name.is_empty() { "unnamed agent" } else { name }, state: p.state.clone(), asks, seen: p.seen,
+            })
+        }
     }
 }
 

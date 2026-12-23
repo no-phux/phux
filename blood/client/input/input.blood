@@ -28,8 +28,14 @@ pub struct Input {
     click: Click = Click {},
     visits: Visits = Visits {},
     trip: Option<Trip> = .None,
+    pick: Option<Pick> = .None,
     origin: Option<Place> = .None,
     landed: Option<Landed> = .None,
+    /// Panes that take no mouse, and what the terminal was last told to report.
+    quiet: Vec<bphux.state.PaneId> = [],
+    sent: Reports = .None,
+    /// An action that waits for the popup to be gone, so that it is about the pane beneath.
+    after: Option<Named> = .None,
     now_ns: u64 = 0,
 }
 
@@ -42,7 +48,8 @@ pub fn Input.layered(layers: [str]) -> Input {
     let problems = std.mem.take(mut map.problems)
     let remaps = read_copy_keys(map.copy_rows, mut problems)
     let stay = map.copy_stay
-    Input { problems, map, copy_keys: CopyKeys { remaps, stay }, decoder: Decoder.new() }
+    let sent: Reports = if map.mouse { .Presses } else { .None }
+    Input { problems, map, copy_keys: CopyKeys { remaps, stay }, decoder: Decoder.new(), sent }
 }
 
 /// The same person with a config read again: new keys, while what was typed and visited is kept.
@@ -51,18 +58,19 @@ pub fn Input.reload(mut i: Input, layers: [str]) {
     i.problems = std.mem.take(mut new.problems)
     i.copy_keys = std.mem.replace(mut new.copy_keys, CopyKeys {})
     i.map = std.mem.replace(mut new.map, Keymap.read([]))
+    i.sent = new.sent
 }
 
-/// What turns on the reports this reads: whole pastes, focus, kitty keys and, unless the config
-/// leaves the mouse to the terminal, the mouse. For the alternate screen only: kitty keeps its
+/// What turns on the reports this reads, once and again after `reload`: whole pastes, focus, kitty
+/// keys and, unless the config leaves the mouse to the terminal, the mouse. For the alternate screen only: kitty keeps its
 /// keyboard state per screen.
 pub fn Input.modes_on(i: Input) -> str {
-    let mouse = if i.map.mouse { "\x1b[?1002h\x1b[?1006h" } else { "" }
+    let mouse = if i.map.mouse { codes(.Presses) } else { "" }
     "\x1b[>5u\x1b[?2004h\x1b[?1004h${mouse}"
 }
 
 /// Undoes `modes_on`, whatever it turned on.
-pub fn modes_off() -> str { "\x1b[?1006l\x1b[?1002l\x1b[?1004l\x1b[?2004l\x1b[<u" }
+pub fn modes_off() -> str { "${MOUSE_OFF}\x1b[?1004l\x1b[?2004l\x1b[<u" }
 
 pub fn Input.feed(mut i: Input, bytes: [u8], now_ns: u64) {
     if i.done == i.queue.len() {
@@ -80,6 +88,12 @@ pub fn Input.next(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, n
         i.keep_cursor(c, s)
         if i.out.len() > 0 { return .Some(std.mem.take(mut i.out)) }
     }
+    if std.mem.take(mut i.after) is .Some(a) {
+        i.run(c, focus_of(c), a)
+        return .Some(i.done_with(c))
+    }
+    i.settle_reports(c, s)
+    if i.out.len() > 0 { return .Some(std.mem.take(mut i.out)) }
     if i.done >= i.queue.len() { return .None }
     let e = std.mem.replace(mut i.queue[i.done], Event.SchemeChanged)
     i.done += 1
@@ -94,17 +108,23 @@ pub fn Input.next(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, n
         },
         _ => {},
     }
+    .Some(i.done_with(c))
+}
+
+/// What one thing typed came to, with the key mode and the keys so far as they are now.
+fn Input.done_with(mut i: Input, c: bphux.state.Client) -> Vec<bphux.state.Action> {
     if i.map.mode != c.mode { i.out.push(.SetMode { name: i.map.mode.clone() }) }
     let pending = i.map.pending()
     if pending != c.pending { i.out.push(.SetPending { keys: pending }) }
-    .Some(std.mem.take(mut i.out))
+    std.mem.take(mut i.out)
 }
 
 /// When `tick` next has something to do.
 pub fn Input.wake(i: Input) -> Option<u64> {
     let look: Option<u64> = if i.trip is .Some(t) { .Some(t.look_ns) } else { .None }
     let first: Option<u64> = .None
-    for at in [i.escape_at, i.which_at, look] {
+    let land: Option<u64> = if i.pick is .Some(p) { .Some(p.look_ns) } else { .None }
+    for at in [i.escape_at, i.which_at, look, land] {
         if at is .Some(a) { first = .Some(if first is .Some(b) { std.num.min(a, b) } else { a }) }
     }
     first
@@ -126,6 +146,7 @@ pub fn Input.tick(mut i: Input, c: bphux.state.Client, now_ns: u64) -> Vec<bphux
     }
     i.now_ns = now_ns
     if i.trip is .Some(t) { if now_ns >= t.look_ns { i.arrive(c) } }
+    if i.pick is .Some(p) { if now_ns >= p.look_ns { i.land(c) } }
     std.mem.take(mut i.out)
 }
 
@@ -142,6 +163,7 @@ fn Input.key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, k: bph
     }
     if c.overlay is .Some(o) {
         if o is .SidebarCursor { row } { i.sidebar_key(c, s, row, k); return }
+        if o is .Sheet { .. } { i.sheet_key(c, s, o, k); return }
         if !(o is .WhichKey || o is .Card { .. }) { i.overlay_key(c, o, k); return }
         i.out.push(.Dismiss)
         if o is .WhichKey && k.code == K_ESCAPE && k.mods == 0 { i.map.reset(); return }
@@ -161,6 +183,7 @@ fn Input.key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, k: bph
     let .Some(id) = c.focus() else { return }
     let ended = if c.pane(id) is .Some(p) { p.ended is .Some(_) } else { false }
     if ended {
+        if c.popup is .Some(_) { i.out.push(.ClosePopup); return }
         if k.code == K_ENTER && k.mods == 0 { i.out.push(.ClosePane { pane: id.to_owned() }) }
         return
     }
@@ -170,8 +193,23 @@ fn Input.key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, k: bph
 
 fn focus_of(c: bphux.state.Client) -> Option<bphux.state.PaneId> { if c.focus() is .Some(p) { .Some(p.to_owned()) } else { .None } }
 
+/// The focused pane of the tab in view, whatever stands over it.
+fn tab_focus(c: bphux.state.Client) -> Option<bphux.state.PaneId> { if c.tab() is .Some(t) { .Some(t.focus.clone()) } else { .None } }
+
 /// Runs a bound action. The key modes, copy mode and where the client has been are this side's own.
 fn Input.run(mut i: Input, c: bphux.state.Client, on: Option<bphux.state.PaneId>, a: Named) {
+    // Every action closes the popup first but a plugin's and those that only look something up, and
+    // for kill-pane that is all of it.
+    if c.popup is .Some(_) && !(a.name == "copy-text" || a.name == "answer-pick" || a.name == "plugin-action") {
+        if a.name == "command-palette" {
+            if perform(c, tab_focus(c), i.map, i.last_session(c), a) is .Some(act) { i.start(c, act) }
+            return
+        }
+        i.out.push(.ClosePopup)
+        if a.name != "kill-pane" { i.after = .Some(a.clone()) }
+        return
+    }
+    let farther = a.args.len() > 1 && a.str_arg("name") is .Some(_) && !a.args.any({ e => e.key == "host" })
     match a.name {
         "enter-mode" => {
             let name = a.str_arg("name") ?? ""
@@ -182,6 +220,9 @@ fn Input.run(mut i: Input, c: bphux.state.Client, on: Option<bphux.state.PaneId>
         "navigate-forward" => i.navigate(c, false),
         // Nothing asks here, so to the first pane that waits in another session.
         "next-attention" if c.waiting.len() > 0 && question_menu(c, on) is .None => i.travel(c, c.waiting[0].0, c.waiting[0].1, "", 0),
+        "next-unseen" => i.next_unseen(c),
+        "set-pane" => i.set_pane(on, a),
+        "switch-session" if farther => i.switch_to(c, a),
         "return-from-attention" => i.return_from_attention(c),
         "copy-mode" => { if copy_start(c, on) is .Some(act) { i.start(c, act) } },
         _ => { if perform(c, on, i.map, i.last_session(c), a) is .Some(act) { i.start(c, act) } },
@@ -194,6 +235,13 @@ fn Input.start(mut i: Input, c: bphux.state.Client, move a: bphux.state.Action) 
         i.copy_keys.object = .None
         i.copy_keys.searched = copy.search.clone()
         i.copy_keys.searched_back = copy.search_back
+    }
+    if a is .Bound { name, args } { i.run(c, focus_of(c), bound_as(name, args)); return }
+    if a is .ListFolder { path, .. } { i.show(.Wait { text: "Listing ${if path.is_empty() { "~" } else { shown(path) }}…" }) }
+    // What is typed before the answer comes is not for the pane.
+    if a is .RunPhux { then, .. } { if then is .Approvals | .Review { .. } | .Decided { .. } { i.show(.Wait { text: "Asking the server…" }) } }
+    if a is .FindPaths { root, query, host } {
+        if focus_of(c) is .Some(id) { i.show(.Paths { pane: id, root: root.clone(), query: query.clone(), cursor: query.len(), chosen: 0, found: .None }) }
     }
     if a is .FindJump { pane, session, text, nth } { i.travel(c, pane, session, text, nth); return }
     // A question is read beside the pane that asks it.

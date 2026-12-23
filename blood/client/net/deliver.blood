@@ -1,0 +1,108 @@
+/// How the person is told: an escape sequence their terminal makes a notification of, its bell, or
+/// the desktop's own notifier. Names and notes come from programs, so `harmless` is what keeps them
+/// from ending the sequence they are in.
+namespace bphux.net
+
+@derive(Copy, Eq, Show)
+enum Mode { Terminal, System, Bell, Off }
+
+/// The number of the OSC a terminal understands.
+@derive(Copy, Eq, Show)
+enum Dialect { Osc9, Osc777, Osc99 }
+
+/// `[notifications]`. Without a `dialect` the terminal's name decides.
+@derive(Copy, Eq, Show)
+struct Settings { mode: Mode = .Terminal, dialect: Option<Dialect> = .None, waits: bool = true, done: bool = true, quiet_in_view: bool = true, sound: bool = false }
+
+/// The terminal this client runs in.
+struct Outer { dialect: Dialect = .Osc9, tmux: bool = false, mac: bool = false }
+
+enum Delivery { Bytes { text: str }, Run { argv: Vec<str> } }
+
+const MOST_WORDS: u64 = 160
+
+/// The newest file that says a thing wins, and a word that means nothing is passed over.
+fn read_settings(layers: [str]) -> Settings {
+    let s = Settings {}
+    for text in layers {
+        let v = toml.parse(text) ?? { continue }
+        let .Some(t) = v.get_table("notifications") else { continue }
+        if t.get_str("mode") is .Some(w) { if w == "terminal" { s.mode = .Terminal } else if w == "system" { s.mode = .System } else if w == "bell" { s.mode = .Bell } else if w == "off" { s.mode = .Off } }
+        if t.get_str("terminal-protocol") is .Some(w) { if w == "auto" { s.dialect = .None } else if w == "osc9" { s.dialect = .Some(.Osc9) } else if w == "osc777" { s.dialect = .Some(.Osc777) } else if w == "osc99" { s.dialect = .Some(.Osc99) } }
+        s.waits = t.get_bool("blocked") ?? s.waits
+        s.done = t.get_bool("done") ?? s.done
+        s.quiet_in_view = t.get_bool("suppress-focused") ?? s.quiet_in_view
+        s.sound = t.get_bool("sound") ?? s.sound
+    }
+    s
+}
+
+fn outer_of(term: str, program: str, kitty: str, tmux: str) -> Outer {
+    let p = std.text.lower(program)
+    let d: Dialect = if !kitty.is_empty() || term == "xterm-kitty" { .Osc99 }
+        else if p == "ghostty" || p == "wezterm" || term == "xterm-ghostty" || term.starts_with("foot") { .Osc777 }
+        else { .Osc9 }
+    Outer { dialect: d, tmux: !tmux.is_empty(), mac: std.os.macos() }
+}
+
+/// Text that can neither leave an OSC string nor be read as an option.
+fn harmless(text: str) -> str {
+    let out = ""
+    let all = bphux.state.one_line(text)
+    let count: u64 = 0
+    for _ in all.chars() { count += 1 }
+    let n: u64 = 0
+    for ch in all.chars() {
+        n += 1
+        if n == MOST_WORDS && count > MOST_WORDS { std.text.push_scalar(mut out, 0x2026); break }
+        std.text.push_scalar(mut out, if ch == ';' { 44 } else { ch })
+    }
+    while out.starts_with("-") || out.starts_with(" ") { out = out[1..out.len()].clone() }
+    out
+}
+
+fn base64(text: str) -> str { std.enc.base64_str(std.bytes.of_str(text), .Standard) }
+
+fn plan(a: Alert, s: Settings, o: Outer, seq: u64) -> Option<Delivery> {
+    let title = harmless(a.title)
+    let body = harmless(a.body)
+    if s.mode == .Off { return .None }
+    if s.mode == .Bell { return .Some(.Bytes { text: "\x07" }) }
+    if s.mode == .System { return .Some(.Run { argv: notifier(title, body, s.sound, o.mac) }) }
+    let text = match s.dialect ?? o.dialect {
+        .Osc9 => {
+            let said = if body.is_empty() { title } else { "${title}: ${body}" }
+            // `9;4;` is a progress bar and other numbers are more commands.
+            let digit = said.len() > 0 && said.byte(0) >= '0' && said.byte(0) <= '9'
+            "\x1b]9;${if digit { "phux: " } else { "" }}${said}\x1b\\"
+        },
+        .Osc777 => "\x1b]777;notify;${title};${body}\x1b\\",
+        .Osc99 => "\x1b]99;i=phux${seq}:d=0:p=title:e=1;${base64(title)}\x1b\\\x1b]99;i=phux${seq}:d=1:p=body:e=1;${base64(body)}\x1b\\",
+    }
+    if o.tmux { text = "\x1bPtmux;${text.replace("\x1b", "\x1b\x1b")}\x1b\\" }
+    .Some(.Bytes { text: if s.sound { "${text}\x07" } else { text } })
+}
+
+/// macOS takes the text as arguments of a fixed script, so that none of it is read as one.
+fn notifier(title: str, body: str, sound: bool, mac: bool) -> Vec<str> {
+    if mac {
+        let show = "display notification (item 2 of argv) with title (item 1 of argv)"
+        if sound { show = "${show} sound name \"Glass\"" }
+        return ["osascript", "-e", "on run argv", "-e", show, "-e", "end run", title.clone(), body.clone()]
+    }
+    let argv: Vec<str> = ["notify-send", "--app-name=phux"]
+    if sound { argv.push("--hint=string:sound-name:message-new-instant") }
+    for w in ["--", title.clone(), body.clone()] { argv.push(w.clone()) }
+    argv
+}
+
+/// A desktop without a notifier is not worth a word.
+fn Ui.deliver(mut ui: Ui, a: Alert, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Process } {
+    ui.told += 1
+    let o = outer_of(var("TERM"), var("TERM_PROGRAM"), var("KITTY_WINDOW_ID"), var("TMUX"))
+    match plan(a, ui.settings, o, ui.told) {
+        .Some(.Bytes { text }) => { core.tty.push_str(text); ui.dirty = true },
+        .Some(.Run { argv }) => { let _ = ui.jobs.start(Task { tag: NOTIFIER, argv: argv.clone(), limit_ns: LIST_NS }, core.now_ns) },
+        .None => {},
+    }
+}

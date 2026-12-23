@@ -4,9 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Failure } from "../lib/command.ts";
 import type { Probe } from "./probe.ts";
+import { APPROVALS } from "./probes-approvals.ts";
 import { CONFIG } from "./probes-config.ts";
+import { FORK } from "./probes-fork.ts";
 import { GO } from "./probes-go.ts";
+import { MANAGE } from "./probes-manage.ts";
+import { MORE } from "./probes-more.ts";
+import { NOTICES } from "./probes-notices.ts";
 import { PANES } from "./probes-panes.ts";
+import { PLACES } from "./probes-places.ts";
 import { SIDE } from "./probes-side.ts";
 import { TERMINAL } from "./probes-terminal.ts";
 import { WEEKLY } from "./probes-weekly.ts";
@@ -17,6 +23,12 @@ export const PROBES: Record<string, Probe> = {
   ...PANES,
   ...GO,
   ...SIDE,
+  ...MANAGE,
+  ...PLACES,
+  ...FORK,
+  ...APPROVALS,
+  ...NOTICES,
+  ...MORE,
   ...CONFIG,
   ...WEEKLY,
 };

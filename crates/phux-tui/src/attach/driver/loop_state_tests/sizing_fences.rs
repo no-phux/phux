@@ -79,7 +79,7 @@ async fn a_resize_before_the_first_read_sends_no_size() -> Result<(), AttachErro
     )));
 
     // Before the first burst: the subscriptions are not even open.
-    state.on_resize(&mut client, &mut out, None).await?;
+    state.on_resize(&mut client, &mut out).await?;
     state
         .emit_reflow_resizes(&mut client, &HashMap::new(), None)
         .await?;
@@ -88,7 +88,7 @@ async fn a_resize_before_the_first_read_sends_no_size() -> Result<(), AttachErro
     // The read is owed and has not settled.
     state.emit_deferred_bootstrap_outbound(&mut client).await?;
     state.peer_reader = None;
-    state.on_resize(&mut client, &mut out, None).await?;
+    state.on_resize(&mut client, &mut out).await?;
     state
         .emit_reflow_resizes(&mut client, &HashMap::new(), None)
         .await?;
@@ -239,7 +239,6 @@ async fn input_after_a_viewport_too_small_sizes_every_pane_once_it_fits() -> Res
 {
     let (mut state, mut client, mut server, mut out, _) =
         attach_awaiting_arrangement(attached_with_two_panes()).await?;
-    use_shipped_settings(&mut state);
     settle_layout(&mut state, &mut client, &mut out, Some(side_by_side())).await;
     drop(frames_sent(&mut client, &mut server).await);
     // Zoom and back: the layout is reported changed, and ends as it began.

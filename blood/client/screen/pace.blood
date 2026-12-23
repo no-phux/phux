@@ -1,0 +1,68 @@
+/// When the next frame may be drawn. Output is drawn at most once in `GAP_NS`, and at once after a
+/// lull. What a key changes on the screen, and what the pane it went to first says in answer, never waits.
+namespace bphux.screen
+
+/// One frame at 60 Hz.
+const GAP_NS: u64 = 16000000
+/// The gap while an answer goes on, so that a flood in the pane typed into is not drawn piece by piece.
+const ANSWER_GAP_NS: u64 = 4000000
+/// Output this soon after a key is the answer to it, however fast the link.
+const LEAST_GRACE_NS: u64 = 20000000
+const MOST_GRACE_NS: u64 = 250000000
+/// An answer later than this is a slow command and says nothing about the link.
+const MOST_TRIP_NS: u64 = 500000000
+
+@derive(Copy)
+pub struct Pace {
+    priv drawn_ns: u64 = 0,
+    /// The end of the gap after the last frame.
+    priv next_ns: u64 = 0,
+    /// The next frame is for the person at the keyboard.
+    priv hurry: bool = false,
+    /// The last key, until it is too old to be answered.
+    priv typed_ns: Option<u64> = .None,
+    /// That key's answer has been timed.
+    priv timed: bool = false,
+    /// How long an answer takes, smoothed.
+    priv trip_ns: u64 = 0,
+}
+
+pub fn Pace.new() -> Pace { Pace {} }
+
+/// Something was typed. That alone changes nothing on the screen.
+pub fn Pace.typed(mut p: Pace, now: u64) {
+    p.typed_ns = .Some(now)
+    p.timed = false
+}
+
+/// What was typed changed the screen here, with no answer to wait for.
+pub fn Pace.changed(mut p: Pace) { p.hurry = true }
+
+/// The pane that has the keyboard put something out.
+pub fn Pace.answered(mut p: Pace, now: u64) {
+    let .Some(at) = p.typed_ns else { return }
+    let took = now - std.num.min(at, now)
+    // Timed even when it comes too late to hurry: that is how the grace grows on a slow link.
+    if !p.timed && took <= MOST_TRIP_NS {
+        p.trip_ns = if took > p.trip_ns { took } else { (p.trip_ns * 7 + took) / 8 }
+    }
+    let first = !p.timed
+    p.timed = true
+    if took >= std.num.clamp(p.trip_ns * 2, LEAST_GRACE_NS, MOST_GRACE_NS) {
+        p.typed_ns = .None
+    } else if first {
+        p.hurry = true
+    } else {
+        p.next_ns = std.num.min(p.next_ns, p.drawn_ns + ANSWER_GAP_NS)
+    }
+}
+
+/// When a frame that is owed may be drawn; 0 is now.
+pub fn Pace.at(p: Pace) -> u64 { if p.hurry { 0 } else { p.next_ns } }
+
+/// A frame was drawn.
+pub fn Pace.drew(mut p: Pace, now: u64) {
+    p.drawn_ns = now
+    p.next_ns = now + GAP_NS
+    p.hurry = false
+}

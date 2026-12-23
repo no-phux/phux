@@ -1,0 +1,46 @@
+/// What programs post for the person with `phux notify` or OSC 9, and which panes are kept quiet.
+/// Any local program can write these, so their size is bounded and nothing in them reaches the
+/// terminal as more than text.
+namespace bphux.state
+
+const NOTE_KEY: str = "phux.note/v1"
+const NOTIFY_KEY: str = "phux.notify/v1"
+const MOST_NOTE: u64 = 4096
+
+/// A note that is also for whoever does not see its pane.
+pub struct PaneNote { pub pane: PaneId, pub title: str, pub body: str = "" }
+
+/// `text` on one line, without control characters and without those that reorder what follows.
+pub fn one_line(text: str) -> str {
+    let out = ""
+    for ch in text.chars() {
+        if ch < 32 || (ch >= 127 && ch < 160) { std.text.push_scalar(mut out, 32); continue }
+        if ch == 0x061C || ch == 0x200E || ch == 0x200F || (ch >= 0x2028 && ch <= 0x202E) || (ch >= 0x2066 && ch <= 0x2069) { continue }
+        std.text.push_scalar(mut out, ch)
+    }
+    out.trim().clone()
+}
+
+/// How a pane is called in a command: `@7`, or `edge/@7` on another machine.
+fn selector(id: PaneId) -> str { if id.host.is_empty() { "@${id.id}" } else { "${one_line(id.host)}/@${id.id}" } }
+
+/// Shows a note, unless its pane is kept quiet.
+fn Core.noted(mut c: Core, id: PaneId, json: [u8]) {
+    if json.len() == 0 || json.len() > MOST_NOTE || c.muted.contains(id) { return }
+    let v = std.json.decode_bytes<std.json.Value>(json) ?? { return }
+    let title = one_line(word(v, "title"))
+    if title.is_empty() { return }
+    let body = one_line(word(v, "body"))
+    let level = word(v, "level")
+    let loud = level == "warn" || level == "error"
+    let from = selector(id)
+    let text = if body.is_empty() { "${title} · from ${from}" } else { "${title} · ${body} · from ${from}" }
+    c.say(if loud { .Warning } else { .Info }, text)
+    if loud || yes(v, "notify") { c.notes.push(PaneNote { pane: id.clone(), title: "${from}: ${title}", body }) }
+}
+
+/// A pane's own setting; one that is no word phux knows is as none.
+fn Core.set_quiet(mut c: Core, id: PaneId, mode: [u8]) {
+    c.muted.retain { p => p != id }
+    if mode == b"off" || mode == b"unread-only" { c.muted.push(id.clone()) }
+}

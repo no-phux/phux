@@ -8,10 +8,18 @@ enum Why {
     Layout,
     /// The first `edits` waiting edits, which made `doc`.
     Replace { edits: u64, doc: Doc },
-    /// A new terminal, to be focused.
-    Create,
+    /// A new terminal, to be focused: in a tab of that name, or alone in its tab.
+    Create { name: str, zoom: bool },
     /// A pane's metadata under `key`.
     Record { pane: PaneId, key: str },
+    /// A command to run in a box.
+    Popup { title: str, hold: bool },
+    /// Nothing is said however it ends.
+    Gone,
+    /// Which machine the server is on.
+    Machine,
+    /// The label stored for one session.
+    ProjectTag,
     /// Only a refusal matters; `what` begins the sentence that reports it.
     Plain { what: str },
     /// What a pane asked before this client came.
@@ -20,6 +28,9 @@ enum Why {
     FindPanes { run: u64 },
     FindText { run: u64 },
 }
+
+/// One run of phux without a terminal: `RunPhux`.
+pub struct Errand { pub args: Vec<str>, pub failed: str, pub then: Then }
 
 struct Waiting { request: u32, why: Why }
 
@@ -44,6 +55,18 @@ pub struct Core {
     link: Option<(PaneId, u64)> = .None,
     link_no_ns: Option<u64> = .None,
     pub opening: Option<Opening> = .None,
+    /// Terminals that ended while a box waited to hear which one is its own.
+    early: Vec<(PaneId, Option<i64>)> = [],
+    /// When the panes of machines that are away are next asked for.
+    ask_far_ns: u64 = 0,
+    looking: Option<Looking> = .None,
+    /// A folder that was asked for, for the event loop to take.
+    pub listed: Option<Folder> = .None,
+    can: bphux.ServerCan,
+    /// This view keeps its pane sizes, whoever else attaches.
+    pub locked: bool = false,
+    /// What phux itself is to be run for, for the event loop to take.
+    pub errands: Vec<Errand> = [],
     /// How this client attaches: `bphux.VIEWER`, `bphux.TAKE` or 0.
     pub role: u8 = 0,
     finding: Option<Finding> = .None,
@@ -54,6 +77,12 @@ pub struct Core {
     me: u64 = 0,
     pub redraw: bool = false,
     pub reload: bool = false,
+    /// `client.collapsed` changed, for the event loop to save.
+    pub folded: bool = false,
+    /// Actions of plugins to run, for the event loop to take.
+    pub running: Vec<PluginRun> = [],
+    /// Where this machine keeps phux's state.
+    pub state_dir: str = "",
     /// The cells panes share, for keys that move a divider. The event loop keeps it current.
     pub area: Rect,
     pub now_ns: u64 = 0,
@@ -69,6 +98,10 @@ pub struct Core {
     peers: Vec<Peer> = [],
     /// The durable key of each session, by its live number.
     keys: Vec<(u32, Vec<u8>)> = [],
+    /// What each session's record says of it, by its live number, and the one stored label.
+    origins: Vec<(u32, Vec<(str, str)>)> = [],
+    tag_of: str = "",
+    tag: str = "",
     /// Finished agents the person saw before this attach: `seen_here` of the one before.
     pub visited: Vec<PaneId> = [],
     edits: Vec<Edit> = [],
@@ -81,9 +114,21 @@ pub struct Core {
     /// Something changed while the layout was being read.
     again: bool = false,
     want: Option<PaneId> = .None,
+    /// What to do with that one once it is there: name its tab, zoom it.
+    dress: Option<(str, bool)> = .None,
     sized: Vec<Sized> = [],
     /// The layout has been read once, so there is something to show.
     pub placed: bool = false,
+    /// The unseen marks as the server has them, and the panes whose marks are followed.
+    pub marks: Vec<Mark> = [],
+    marked: Vec<PaneId> = [],
+    /// Panes whose notes and agents are not announced.
+    pub muted: Vec<PaneId> = [],
+    /// Notes that are for the person wherever they look, for the event loop to take.
+    pub notes: Vec<PaneNote> = [],
+    in_view: Vec<PaneId> = [],
+    /// What the server calls its machine; empty until it says.
+    machine: str = "",
     /// The pane told it has the focus.
     told: Option<PaneId> = .None,
 }
@@ -93,6 +138,8 @@ const TYPED_NS: u64 = 1600000000
 const NOTICE_NS: u64 = 4000000000
 /// A pane that printed this recently is left alone.
 const PACK_NS: u64 = 1000000000
+const RELOAD_KEY: str = "phux.config.reload/v1"
+const PROJECT_KEY: str = "phux.session.project/v1"
 const AGENT_KEY: str = "phux.agent/v1"
 const OCCUPANT_KEY: str = "phux.pane-occupant/v1"
 
@@ -105,6 +152,7 @@ pub fn Core.new(cols: u64, rows: u64, move seed: Vec<u8>) -> Core {
         area: Rect { w: cols, h: rows },
         doc: Doc {},
         page: Page {},
+        can: bphux.ServerCan {},
         seed,
     }
 }
@@ -123,6 +171,8 @@ fn Core.operation(c: Core, n: u32) -> Vec<u8> {
 }
 
 pub fn Core.say(mut c: Core, level: Level, text: str) {
+    // The same again keeps the one there is.
+    if c.client.notices.find_index({ n => n.level == level && n.text == text }) is .Some(i) { let _ = c.client.notices.remove(i) ?? { return } }
     c.client.notices.push(Notice { level, text: text.clone(), until_ns: c.now_ns + NOTICE_NS })
 }
 
@@ -155,6 +205,8 @@ fn Core.follow(mut c: Core, id: PaneId) {
     if id.host.is_empty() {
         let q = c.ask(.Asked { pane: id.clone() })
         bphux.get_question(mut c.out, q, id)
+        // A note is news only as it comes, so an old one is not read.
+        bphux.watch(mut c.out, id, NOTE_KEY)
     }
     for key in [AGENT_KEY, OCCUPANT_KEY] {
         let n = c.ask(.Record { pane: id.clone(), key: key.clone() })
@@ -177,8 +229,10 @@ fn Core.place(mut c: Core) {
     let last = std.num.max(c.client.tabs.len(), 1) - 1
     c.client.active = keep ?? std.num.min(c.client.active, last)
     c.client.last_tab = std.num.min(c.client.last_tab, last)
-    c.client.panes.retain { p => ids.contains(p.id) }
-    c.sized.retain { s => ids.contains(s.pane) }
+    let kept = ids.clone()
+    if c.client.popup is .Some(p) { kept.push(p.pane.clone()) }
+    c.client.panes.retain { p => kept.contains(p.id) }
+    c.sized.retain { s => kept.contains(s.pane) }
     for id in ids { if c.pane_at(id) is .None { c.adopt(id) } }
     for i in 0..c.client.panes.len() {
         for m in c.members {
@@ -191,8 +245,15 @@ fn Core.place(mut c: Core) {
         }
     }
     let want = c.want.clone()
-    if want is .Some(id) { if c.focus_pane(id) { c.want = .None } }
+    if want is .Some(id) { if c.focus_pane(id) { c.want = .None; c.dress_tab() } }
     if first { c.client.last_tab = c.client.active }
+    c.watch_unseen()
+}
+
+fn Core.dress_tab(mut c: Core) {
+    let .Some(d) = std.mem.take(mut c.dress) else { return }
+    if d.1 { c.client.tabs[c.client.active].zoomed = true }
+    if !d.0.is_empty() { let tab = c.client.tabs[c.client.active].id.clone(); c.edit(.Rename { tab, name: d.0.clone() }) }
 }
 
 /// Focuses a pane wherever it is. False when no tab has it.
@@ -251,7 +312,6 @@ pub fn Core.resize_window(mut c: Core, cols: u64, rows: u64) {
     if c.client.cols == cols && c.client.rows == rows { return }
     c.client.cols = cols
     c.client.rows = rows
-    if c.client.connection is .Attached { bphux.resize_window(mut c.out, cols.to_u16(), rows.to_u16()) }
 }
 
 /// After any change: tells programs which of them has the focus, writes waiting layout edits and
@@ -267,7 +327,11 @@ pub fn Core.settle(mut c: Core) {
     if !(c.client.connection is .Attached) { return }
     c.settle_reading()
     c.settle_link()
+    c.settle_looking()
+    c.settle_far()
     c.pack_history()
+    c.fit_popup()
+    c.report_in_view()
     let focus: Option<PaneId> = if c.client.focused { match c.client.focus() { .Some(p) => .Some(p.to_owned()), .None => .None } } else { .None }
     if focus is .Some(p) { if c.pane_at(p) is .Some(i) { c.client.panes[i].seen = true } }
     if focus != c.told {
@@ -309,6 +373,7 @@ pub fn Core.wake(c: Core) -> Option<u64> {
     let at: Option<u64> = .None
     for n in c.client.notices { at = .Some(std.num.min(at ?? n.until_ns, n.until_ns)) }
     if c.reading is .Some(r) { if r.asked { at = .Some(std.num.min(at ?? (r.since_ns + READING_NS), r.since_ns + READING_NS)) } }
+    if c.looking is .Some(l) { at = .Some(std.num.min(at ?? l.until_ns, l.until_ns)) }
     if c.client.overlay is .Some(.Link { link }) { at = .Some(std.num.min(at ?? link.until_ns, link.until_ns)) }
     for p in c.client.panes {
         if p.typed_by.is_empty() { continue }

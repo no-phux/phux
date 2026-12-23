@@ -133,7 +133,7 @@ pub fn select_line(s: vt.Screen, p: vt.AbsPoint, blanks: Option<Vec<u32>>, by_se
     let from = vt.AbsPoint.new(top, 0)
     let to = vt.AbsPoint.new(bottom, s.cols - 1)
     if by_semantic {
-        let kind = semantic_of(raw_cell(s, p.abs_row, p.col).raw())
+        let kind = semantic_at(s, p.abs_row, p.col)
         from = semantic_edge(s, p, from, false, kind)
         to = semantic_edge(s, p, to, true, kind)
     }
@@ -147,7 +147,7 @@ priv fn semantic_edge(s: vt.Screen, p: vt.AbsPoint, limit: vt.AbsPoint, forward:
     let at = p
     while at != limit {
         let .Some(next) = step(s, at, forward) else { return at }
-        if semantic_of(raw_cell(s, next.abs_row, next.col).raw()) != kind { return at }
+        if semantic_at(s, next.abs_row, next.col) != kind { return at }
         at = next
     }
     at
@@ -168,7 +168,7 @@ priv fn prompts_around(s: vt.Screen, row: u64) -> (Option<u64>, Option<u64>) {
 
 /// The output of the command around `p`: from its first text to the last before the next prompt.
 pub fn select_output(s: vt.Screen, p: vt.AbsPoint) -> Option<(vt.AbsPoint, vt.AbsPoint)> {
-    if semantic_of(raw_cell(s, p.abs_row, p.col).raw()) != 0 { return .None }
+    if semantic_at(s, p.abs_row, p.col) != 0 { return .None }
     let (above, below) = prompts_around(s, p.abs_row)
     if below is .Some(row) { if row == 0 { return .None } }
     let end = if below is .Some(row) { vt.AbsPoint.new(row - 1, s.cols - 1) } else { last_cell(s) }
@@ -186,7 +186,7 @@ priv fn output_after(s: vt.Screen, prompt: vt.AbsPoint, end: vt.AbsPoint) -> Opt
     let at = prompt
     loop {
         let raw = raw_cell(s, at.abs_row, at.col).raw()
-        let output = semantic_of(raw) == 0
+        let output = semantic_at(s, at.abs_row, at.col) == 0
         if !output && !(from is .None) { break }
         if output && codepoint_of(s, at.abs_row, at.col) != 0 {
             if from is .None { from = .Some(at) }

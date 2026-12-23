@@ -1,0 +1,176 @@
+/// Sessions managed from elsewhere, and what phux is run for: what is asked first, and what is refused.
+namespace bphux.input
+
+/// A client in session `one` with a tab, beside `two` with two tabs, `empty` with none.
+fn house(config: str) -> Rig {
+    let r = Rig.new(config)
+    r.core.client.sessions[1].tabs = 2
+    r.core.client.sessions.push(bphux.state.SessionRow { id: 3, name: "empty" })
+    r.core.client.panes[0].cwd = "/src/my repo"
+    r
+}
+
+/// What is up or was said, and what was done to a session or through phux.
+fn Rig.outcome(r: Rig) -> str {
+    for a in r.did {
+        match a {
+            .KillSession => return "kills this one",
+            .KillSessionId { id } => return "kills ${id}",
+            .DeleteSession { id } => return "deletes ${id}",
+            .SwitchSession { name } => return "goes to ${name}",
+            .LockSize { locked } => return "lock ${locked}",
+            .RunPhux { args, starting, failed, then } => return "phux ${std.text.join(args, "|")}; ${starting}; ${failed}; ${then}",
+            _ => {},
+        }
+    }
+    match r.core.client.overlay {
+        .Some(.Confirm { text, .. }) => "asks: ${text}",
+        .Some(.Menu { title, .. }) => "menu: ${title}",
+        .Some(.Prompt { ask, .. }) => "prompt: ${ask}",
+        .Some(_) => "something else",
+        .None => "says: ${r.said()}",
+    }
+}
+
+test "managing a session asks first and never hits another" {
+    let cases = [
+        ("\"kill-session\"", "", "asks: Kill session one and every program in it?"),
+        ("\"kill-session\"", "y", "kills this one"),
+        ("\"kill-session\"", "\r", "says: "),
+        ("{ action = \"kill-session\", id = 2, name = \"old name\" }", "", "asks: Kill session two and every program in it?"),
+        ("{ action = \"kill-session\", id = 2, name = \"old name\" }", "y", "kills 2"),
+        ("{ action = \"kill-session\", name = \"two\" }", "y", "kills 2"),
+        ("{ action = \"kill-session\", id = 9, name = \"two\" }", "", "says: that session no longer exists; nothing changed"),
+        ("{ action = \"kill-session\", id = \"two\" }", "", "says: that is not a session's id; nothing changed"),
+        ("{ action = \"kill-session\", name = \"two\", host = \"box\" }", "", "says: manage this session by attaching to its host first; nothing was sent"),
+        ("{ action = \"delete-empty-session\", name = \"empty\" }", "", "asks: Delete empty session \"empty\". Nothing is ended."),
+        ("{ action = \"delete-empty-session\", name = \"empty\" }", "\r", "says: "),
+        ("{ action = \"delete-empty-session\", name = \"empty\" }", "y", "deletes 3"),
+        ("{ action = \"delete-empty-session\", name = \"two\" }", "", "says: session \"two\" still holds 2 tabs; deleting never ends work, kill-session does"),
+        ("\"delete-empty-session\"", "", "says: session \"one\" still holds 2 tabs; deleting never ends work, kill-session does"),
+        ("\"session-actions\"", "", "says: session-actions without a name is not in this client yet"),
+        ("{ action = \"session-actions\", name = \"two\" }", "", "menu: Session \"two\""),
+        ("{ action = \"session-actions\", name = \"two\" }", "\r", "goes to two"),
+        ("{ action = \"session-actions\", name = \"two\", id = 2 }", "\x1b[B\r", "asks: Kill session two and every program in it?"),
+        ("{ action = \"session-actions\", name = \"empty\", id = 3 }", "\x1b[B\x1b[B\r", "asks: Delete empty session \"empty\". Nothing is ended."),
+        ("\"lock-size\"", "", "lock true"),
+        ("\"unlock-size\"", "", "lock false"),
+        ("\"restore-sessions\"", "", "phux restore; ; ; Then.SayLast"),
+        ("\"organize\"", "", "phux organize; Organizing… the result will appear here.; Organize failed; Then.ShowAll"),
+        ("\"organize-session\"", "", "phux organize|--|one; Organizing… the result will appear here.; Organize failed; Then.ShowAll"),
+        ("\"organize-undo\"", "", "phux organize|--undo; Undoing the last organize run…; Organize failed; Then.ShowAll"),
+        ("\"new-worktree\"", "", "prompt: Ask.NewWorktree"),
+        ("\"new-worktree\"", "\r", "prompt: Ask.NewWorktree"),
+        ("\"new-worktree\"", "fix/a\r", "phux worktree|new|--repo|/src/my repo|--json|--|fix/a; ; could not create worktree fix/a; Then.GoToSession"),
+        ("{ action = \"new-worktree\", branch = \"b\" }", "", "phux worktree|new|--repo|/src/my repo|--json|--|b; ; could not create worktree b; Then.GoToSession"),
+    ]
+    let bad: Vec<str> = []
+    for (action, then, want) in cases {
+        let r = house("[keybindings.global]\n\"F1\" = ${action}")
+        r.send(F1)
+        if !then.is_empty() { r.send(then) }
+        let got = r.outcome()
+        if got != want { bad.push("${action} ${then.len()}: ${got}") }
+    }
+    std.test.assert_eq(std.text.join(bad, "\n"), bad.len(), 0)
+}
+
+test "a worktree needs a directory on this machine" {
+    let r = house("[keybindings.global]\n\"F1\" = { action = \"new-worktree\", branch = \"b\" }")
+    r.core.client.panes[0].cwd = ""
+    r.send(F1)
+    std.test.assert_eq(r.outcome(), r.outcome(), "says: could not create worktree b: the focused pane reports no directory")
+}
+
+test "Tab in the session list manages the row it is on" {
+    let r = house("")
+    r.send("\x01s")
+    assert r.outcome() == "menu: Go to session"
+    r.send("\x1b[B\t")
+    std.test.assert_eq(r.outcome(), r.outcome(), "menu: Session \"two\"")
+    // Nowhere else, and it types nothing into the filter.
+    r.send("\x1b")
+    r.wait(100)
+    r.send("\x01w\t")
+    assert r.core.client.overlay is .Some(.Menu { title, filter, .. }) && title == "Go to tab" && filter == ""
+}
+
+test "the right button on a session in the sidebar manages it" {
+    let r = Rig.wide("")
+    r.core.client.sidebar = true
+    let found = false
+    for y in 0..r.core.client.rows {
+        if r.screen.hit(r.core.client, 3, y) is .Session { name } && name == "two" {
+            found = true
+            r.press(2, 3, y)
+            break
+        }
+    }
+    assert found
+    std.test.assert_eq(r.outcome(), r.outcome(), "menu: Session \"two\"")
+}
+
+test "switch-session goes on to the tab and the pane it names" {
+    let r = house("[keybindings.global]\n\"F1\" = { action = \"switch-session\", name = \"other\", tab = 1, pane = 1 }")
+    r.core.client.sessions[1].name = "other"
+    r.send("\x1bOP")
+    std.test.assert_eq(r.outcome(), r.outcome(), "goes to other")
+    // Nothing more until that session is there.
+    r.wait(100)
+    std.test.assert_eq("on the way", r.did.len(), 0)
+    r.core.client.session = r.core.client.sessions[1].clone()
+    let there = Rig.tabs()
+    r.core.client.tabs = [there.core.client.tabs[0].clone(), bphux.state.Tab { id: [9], root: .Split { dir: .Horizontal, ratio: 0.5, first: leaf(2), second: leaf(3) }, focus: pid(2) }]
+    r.core.client.active = 0
+    r.wait(100)
+    std.test.assert_eq("tab", r.core.client.active, 1)
+    assert r.core.client.focus() == .Some(pid(3))
+}
+
+test "switch-session names what is not there" {
+    let bad: Vec<str> = []
+    for t in [
+        ("name = \"other\", id = 77", "says: that session no longer exists; nothing changed"),
+        ("name = \"other\", id = 2", "goes to other"),
+        ("name = \"other\", resource = \"x\"", "says: \"x\" is not a pane; nothing changed"),
+        ("name = \"other\", resource = \"@40\"", "goes to other"),
+        ("name = \"work\", window = 9", "says: session \"work\" has no tab 9"),
+        ("name = \"other\", host = \"box\"", "says: switch-session with a host is not in this client yet"),
+    ] {
+        let r = house("[keybindings.global]\n\"F1\" = { action = \"switch-session\", ${t.0} }")
+        r.core.client.sessions[1].name = "other"
+        r.core.client.session.name = "work"
+        r.send("\x1bOP")
+        if r.outcome() != t.1 { bad.push("${t.0}: ${r.outcome()}") }
+    }
+    std.test.assert_eq("${bad}", bad.len(), 0)
+}
+
+test "split-pane with a pane that is on screen goes to it" {
+    let bad: Vec<str> = []
+    for t in [
+        ("resource = \"@3\"", "3"), ("resource = \"@40\"", "split-pane with a pane that is not in this session's tabs is not in this client yet"),
+        ("resource = \"3\"", "\"3\" is not a pane; nothing changed"), ("host = \"box\"", "split-pane with a host is not in this client yet"),
+    ] {
+        let r = Rig.new("[keybindings.global]\n\"F1\" = { action = \"split-pane\", direction = \"vertical\", ${t.0} }")
+        r.send("\x1bOP")
+        let got = if r.did.any({ a => a is .Split { .. } }) { "split" } else if r.core.client.focus() == .Some(pid(3)) { "3" } else { r.said() }
+        if got != t.1 { bad.push("${t.0}: ${got}") }
+    }
+    std.test.assert_eq("${bad}", bad.len(), 0)
+}
+
+test "fork-agent is phux's to do, on this machine" {
+    let bad: Vec<str> = []
+    for t in [
+        ("", "", "phux agent|fork|@1; ; ; Then.SayAfter { before: forked @1 into  }"),
+        (", place = \"tab\"", "", "phux agent|fork|@1|--tab; ; ; Then.SayAfter { before: forked @1 into  }"),
+        ("", "box", "says: this pane is on another machine; run `phux agent fork` there"),
+    ] {
+        let r = Rig.new("[keybindings.global]\n\"F1\" = { action = \"fork-agent\"${t.0} }")
+        r.core.client.tabs[0].focus.host = t.1.clone()
+        r.send("\x1bOP")
+        if r.outcome() != t.2 { bad.push("${t.0} ${t.1}: ${r.outcome()}") }
+    }
+    std.test.assert_eq("${bad}", bad.len(), 0)
+}

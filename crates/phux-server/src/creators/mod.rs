@@ -36,8 +36,8 @@
 //! ([`Registry::connect`]). This module believes that name. Checking it is
 //! the work of the server's credentials, before it calls here.
 //!
-//! Nothing uses this yet: it is compiled only for tests and with the `line2`
-//! feature.
+//! Only the unfinished 2.0 server uses this (`server2`): it is compiled only
+//! for tests and with the `line2` feature.
 //!
 //! [`Model`]: phux_core::block::Model
 
@@ -46,6 +46,8 @@ mod ask;
 mod behind;
 mod commit;
 mod conn;
+#[cfg(feature = "line2")]
+mod edge;
 mod live;
 mod log;
 mod pace;
@@ -63,15 +65,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Display;
 
 use phux_core::block::{
-    BlockKey, CreatorGeneration, CreatorName, Effect, Opaque, Payload, RunId, Transition,
+    BlockKey, CreatorGeneration, CreatorName, Effect, Op, Opaque, Payload, RunId, Transition,
 };
-use phux_core::{ProcIdentity, Stamp};
+use phux_core::{OperationId, ProcIdentity, Stamp};
 use phux_resource::creator::{
     Access, Flavor, Item, Refused, RunAt, Size, StartHints, Tag, ToCreator,
 };
 
 pub use ask::Method;
 pub use conn::{BAD_LINES, Line, Outgoing, QUEUED_BYTES, QUEUED_MESSAGES};
+#[cfg(feature = "line2")]
+pub use edge::Apply;
 pub use live::{MAX_IDS, MAX_SAVED_TOTAL, SETTLED_ASKS};
 pub use log::{Added, LogKept, LogRead, Logs, LogsKept, MAX_BLOCK_LOG_BYTES, RunKept, RunsDropped};
 pub use pace::{BURST, WRITES_PER_SECOND};
@@ -224,13 +228,30 @@ pub trait Around {
     fn news(&mut self, news: News);
 }
 
+/// One commit, with what the rest of the server needs to tell of it.
+#[derive(Debug, Clone)]
+pub struct Committed {
+    /// What was asked. Of several reports in one commit it is the first, and
+    /// those only ever lose a run, start it again or correct its facts. It can
+    /// hold a name that is taken back later: whoever keeps it lets go of it at
+    /// [`News::Forget`].
+    pub op: Op,
+    /// The name a client gave it. Absent for what a creator or the server
+    /// says.
+    pub operation: Option<OperationId>,
+    /// What was written.
+    pub transition: Transition,
+    /// When.
+    pub at: Stamp,
+}
+
 /// What the rest of the server learns.
 #[derive(Debug, Clone)]
 pub enum News {
     /// Records changed: for the journal and everyone who watches. How a run
     /// ended is in its [`RunChanged`](phux_core::block::Event::RunChanged),
     /// also when its block went with it.
-    Committed(Box<Transition>),
+    Committed(Box<Committed>),
     /// A block is no longer shared, and its name must be found nowhere: clear
     /// everything only the server keeps about it, which is its outputs, its
     /// logs and what the journal says of it, and tell every client and hub to
@@ -270,6 +291,10 @@ pub trait Peer: std::fmt::Debug {
     /// [`NotReading`] when it is gone or its queue is full. It is then given
     /// up.
     fn say(&self, message: ToCreator) -> Result<(), NotReading>;
+
+    /// A block is gone, and no run of it is left to end. A creator built into
+    /// the server lets go of what it kept of it; any other keeps nothing here.
+    fn let_go(&self, _: BlockKey) {}
 
     /// How many more messages it takes of what can wait, such as everything
     /// that piled up while it was away. Room is left for what can't.

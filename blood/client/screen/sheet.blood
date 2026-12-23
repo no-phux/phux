@@ -1,0 +1,44 @@
+/// A box with something to read in full: it scrolls, and cuts no line short.
+namespace bphux.screen
+
+fn sheet_box(area: bphux.state.Rect, look: Look) -> bphux.state.Rect { centered_panel(area, look, 9, 40, 16) }
+
+/// `line` in parts of at most `w` cells, blanks and all.
+fn broken(line: str, w: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let now = ""
+    for c in line.chars() {
+        let one = std.text.from_scalar(c)
+        if !now.is_empty() && width("${now}${one}") > std.num.max(w, 1) { out.push(std.mem.take(mut now)) }
+        now.push(one)
+    }
+    out.push(move now)
+    out
+}
+
+fn sheet_rows(r: bphux.state.Rect, lines: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in lines { out.append_move(broken(l, r.w - std.num.min(r.w, 4))) }
+    out
+}
+
+fn draw_sheet(mut f: Frame, look: Look, area: bphux.state.Rect, title: str, lines: Vec<str>, scroll: u64, foot: str) {
+    let r = sheet_box(area, look)
+    let rows = sheet_rows(r, lines)
+    let high = r.h - std.num.min(r.h, 2)
+    let from = std.num.min(scroll, rows.len() - std.num.min(rows.len(), high))
+    draw_box(mut f, look.theme, r, title, "${from + 1}/${rows.len()}", foot)
+    if r.w < 5 { return }
+    for i in 0..std.num.min(high, rows.len() - from) {
+        let _ = f.write(r.x + 2, r.y + 1 + i, r.x + r.w - 2, rows[from + i], sheet(look.theme, TEXT))
+    }
+    draw_scrollbar(mut f, look.theme, r.x + r.w - 1, r.y + 1, high, rows.len(), from)
+}
+
+/// How many rows of a sheet are seen at once, and how far down it can be scrolled.
+pub fn Screen.sheet_reach(s: Screen, c: bphux.state.Client, lines: Vec<str>) -> (u64, u64) {
+    let r = sheet_box(s.areas(c).content, s.look)
+    let high = r.h - std.num.min(r.h, 2)
+    let rows = sheet_rows(r, lines).len()
+    (high, rows - std.num.min(rows, high))
+}

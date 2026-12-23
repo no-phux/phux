@@ -26,10 +26,22 @@ fn answered(mut c: Core) -> Option<bool> {
     .None
 }
 
+test "the question names the machine as the server does" {
+    for (json, want) in [("{\"schema_version\":1,\"host\":\"mac.local\"}", "mac"), ("{\"schema_version\":1,\"host\":\"10.0.0.7\"}", "10.0.0.7"),
+        ("{\"schema_version\":1,\"host\":\"fd00::1\"}", "fd00::1"), ("{\"schema_version\":2,\"host\":\"mac\"}", ""), ("", "")] {
+        std.test.assert_eq(json, machine_name(std.bytes.of_str(json)), want)
+    }
+    let c = a_core()
+    c.machine = "mac"
+    c.client.session.name = "work"
+    c.asks_link(PaneId { host: "mini", id: 2 }, 7, "https://id.example/a")
+    assert c.client.overlay is .Some(.Link { link }) && link.who == "pane mini/2 in work on mac asks to open this link here:"
+}
+
 test "typing ahead opens nothing, and a yes after a quiet second opens the link" {
     let c = a_core()
     asked_link(mut c)
-    assert c.client.overlay is .Some(.Link { link }) && link.host == "id.example" && link.who.contains("@1")
+    assert c.client.overlay is .Some(.Link { link }) && link.host == "id.example" && link.who == "pane 1 in  on this server asks to open this link here:"
     c.act(.LinkOpen)
     c.now_ns += 900000000
     c.act(.LinkTouch)

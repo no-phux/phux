@@ -304,6 +304,11 @@ async fn apply_pane_move(
             true
         }
         Ok(outcome) => {
+            for window in rearranged(ctx.workspace, &outcome.destination_workspace) {
+                if !ctx.sizing_owed.contains(&window) {
+                    ctx.sizing_owed.push(window);
+                }
+            }
             *ctx.workspace = outcome.destination_workspace;
             ctx.geometry.reconcile(ctx.workspace);
             super::DragGrab::retire_divider(ctx.drag);
@@ -323,6 +328,18 @@ async fn apply_pane_move(
             false
         }
     }
+}
+
+/// The windows of `after` whose panes stand otherwise than in `before`.
+fn rearranged(before: &ArrangementDoc, after: &ArrangementDoc) -> Vec<[u8; 16]> {
+    let tree = |window: &[u8; 16]| {
+        let found = before.groups.iter().find(|group| &group.id == window);
+        found.and_then(|group| group.state.tree.as_ref())
+    };
+    (after.groups.iter())
+        .filter(|group| group.state.tree.as_ref() != tree(&group.id))
+        .map(|group| group.id)
+        .collect()
 }
 
 fn pane_coordinates(workspace: &ArrangementDoc, target: &ResourceId) -> Option<(usize, usize)> {

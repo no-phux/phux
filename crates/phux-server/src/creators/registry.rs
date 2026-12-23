@@ -7,7 +7,7 @@ use phux_core::block::{
     Block, BlockKey, BlockRef, Caller, CreatorGeneration, CreatorName, Effect, ExternalId, Model,
     Refusal, RunId, RunState,
 };
-use phux_core::{Actor, FreshKeys, InstanceId};
+use phux_core::{Actor, FreshKeys, InstanceId, Stamp};
 use phux_resource::creator::{Declaration, Refused, RunAt, Stop, ToCore, ToCreator};
 
 use super::ask::Waits;
@@ -208,6 +208,12 @@ impl<K: Keep, A: Around> Registry<K, A> {
         &self.model
     }
 
+    /// Forget old answers, as the store does when it opens
+    /// ([`Model::prune_receipts`]). Call it now and then.
+    pub fn prune_receipts(&mut self, before: Stamp, keep_at_most: usize, young: Stamp) {
+        self.model.prune_receipts(before, keep_at_most, young);
+    }
+
     /// Where it stores things.
     pub const fn keep_mut(&mut self) -> &mut K {
         &mut self.keep
@@ -287,10 +293,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
 
     /// The newest registration of a creator that starts things.
     pub(super) fn newest(&self, creator: &CreatorName) -> Option<(ConnId, &Registration)> {
-        let conns = self.conns.iter().filter(|(_, conn)| conn.name == *creator);
-        let up = conns.filter_map(|(id, conn)| Some((*id, conn.registered.as_ref()?)));
-        up.filter(|(_, at)| at.listed)
-            .max_by_key(|(_, at)| at.generation)
+        newest_of(&self.conns, creator)
     }
 
     /// The live connection that holds a block's run, and how it names it.
@@ -375,6 +378,17 @@ impl<K: Keep, A: Around> Registry<K, A> {
         let mut stops = self.model.stops();
         stops.any(|stop| (stop.block, stop.run.id) == (block, run))
     }
+}
+
+/// [`Registry::newest`], for who can't lend the whole registry.
+pub(super) fn newest_of<'a>(
+    conns: &'a BTreeMap<ConnId, Conn>,
+    creator: &CreatorName,
+) -> Option<(ConnId, &'a Registration)> {
+    let conns = conns.iter().filter(|(_, conn)| conn.name == *creator);
+    let up = conns.filter_map(|(id, conn)| Some((*id, conn.registered.as_ref()?)));
+    up.filter(|(_, at)| at.listed)
+        .max_by_key(|(_, at)| at.generation)
 }
 
 pub(super) fn store(error: &impl fmt::Display) -> Failed {

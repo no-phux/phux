@@ -73,6 +73,8 @@ pub struct Pane {
     /// An agent in this pane, such as `claude`, and its state (`working`, `blocked`, `idle`, `done`).
     pub agent: str = "",
     pub agent_state: str = "",
+    /// Its agent wants attention, whatever its state.
+    pub urgent: bool = false,
     /// The terminal itself. Draw `replica.screen` when `replica.drawable()`.
     pub replica: bphux.Replica,
     /// Rows scrolled back from the live screen.
@@ -118,6 +120,7 @@ pub struct SessionRow {
     /// Its agents that wait for the person, and those that finished unseen, while it is another session.
     pub blocked: u64 = 0,
     pub finished: u64 = 0,
+    pub project: Option<Project> = .None,
 }
 
 /// A plugin's part of the sidebar: panes, each as its own text. At most `rows` are shown.
@@ -174,8 +177,11 @@ pub enum Overlay {
     WhichKey,
     Help { scroll: u64 },
     /// A fuzzy list: palette, tab picker, session picker. `chosen` counts the rows that match.
-    Menu { title: str, filter: str, chosen: u64, rows: Vec<Choice> },
-    Prompt { ask: Ask, text: str, cursor: u64 },
+    /// `foot` stands in the frame in place of the count of rows.
+    Menu { title: str, filter: str, chosen: u64, rows: Vec<Choice>, foot: str = "" },
+    /// `selected`: the text it opened with is as yet untouched, and typing replaces it. `note` is why
+    /// Enter did nothing.
+    Prompt { ask: Ask, text: str, cursor: u64, selected: bool = false, note: str = "" },
     /// Runs `yes` when confirmed.
     Confirm { text: str, yes: Action },
     /// Numbers on every pane; a digit focuses one.
@@ -184,13 +190,48 @@ pub enum Overlay {
     SidebarCursor { row: u64 },
     /// Something to read once. Any key closes it and still does what it does.
     Card { title: str, lines: Vec<str> },
+    /// Something to read in full, `scroll` rows down, with keys of its own that close it and do
+    /// something. `foot` names them.
+    Sheet { title: str, lines: Vec<str>, scroll: u64, keys: Vec<(u32, Action)>, foot: str },
     /// A pane wants a link opened here.
     Link { link: LinkAsk },
+    /// Something was asked of the server and its answer takes this one's place. Escape gives up.
+    Wait { text: str },
+    /// Paths on `pane`'s machine, to type one into it: those of the directory `root`, or found under
+    /// it with a `query`. `found` is what `bphux.input.path_rows` makes rows of, and `chosen` counts them.
+    Paths { pane: PaneId, root: str, query: str, cursor: u64, chosen: u64, found: Option<PathsFound> },
+}
+
+/// Directories as the server listed them, each with whether it is a link. `cut` when there are more.
+pub struct Folder {
+    pub path: str,
+    pub parent: Option<str> = .None,
+    pub entries: Vec<(str, bool)> = [],
+    pub cut: bool = false,
+    pub host: str = "",
+    /// Why there is no listing: 0 not found, 1 not permitted, 2 not a directory, and its words.
+    pub refused: Option<(u8, str)> = .None,
+}
+
+/// The answer to one `FindPaths`. A row's kind is 0 for a file, 1 a directory, 2 a link; `status` 0
+/// complete, 1 while the machine still indexes, else cut off. `refused` is empty or says why not.
+pub struct PathsFound {
+    pub root: str,
+    pub parent: Option<str> = .None,
+    pub rows: Vec<(str, u8)> = [],
+    pub status: u8 = 0,
+    pub refused: str = "",
 }
 
 /// What a typed line is for.
 @derive(Copy, Eq, Show)
-pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession, FindInPanes }
+pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession, FindInPanes, NewWorktree, Popup }
+
+/// What becomes of what phux printed: its last line is said, alone or after `before`, or a card of it
+/// all, or the session its JSON names is gone to. The last three are about approvals: their list is
+/// shown, or one of them in full, or what came of deciding one.
+@derive(Eq, Show)
+pub enum Then { SayLast, SayAfter { before: str }, ShowAll, GoToSession, Approvals, Review { id: str }, Decided { id: str, approve: bool } }
 
 /// Which agents the sidebar lists.
 @derive(Copy, Eq, Show)
@@ -203,6 +244,9 @@ pub enum UnseenMark { Output, Bell, Finished }
 /// A pane, of any session, that nobody has looked at since something happened in it. `since_ns` is
 /// when this client first heard so; a stronger mark keeps it.
 pub struct Unseen { pub pane: PaneId, pub session: str, pub mark: UnseenMark, pub since_ns: u64 }
+
+/// An agent of another session, or a pane there that asks for the person. In the order of `sessions`.
+pub struct FarAgent { pub pane: PaneId, pub session: str, pub session_id: u32, pub name: str, pub state: str, pub asks: bool = false, pub seen: bool = false }
 
 pub struct Client {
     pub connection: Connection = .Connecting,
@@ -223,16 +267,25 @@ pub struct Client {
     pub pending: str = "",
     pub sidebar: bool = false,
     pub agents_shown: AgentScope = .All,
+    /// Keys of the projects whose group is folded in the sidebar, sorted.
+    pub collapsed: Vec<str> = [],
     pub sync_panes: bool = false,
     /// The terminal window has the focus.
     pub focused: bool = true,
     pub notices: Vec<Notice> = [],
     pub unseen: Vec<Unseen> = [],
+    /// The plugins that are on, in the config's order.
+    pub plugins: Vec<Plugin> = [],
     pub sections: Vec<SideSection> = [],
     /// What each of the bar's commands last printed, in the order the bar names them.
     pub outputs: Vec<str> = [],
+    /// The box over the panes. Its terminal is in `panes`, and has the focus.
+    pub popup: Option<Popup> = .None,
+    /// The person's home directory.
+    pub home: str = "",
     /// Panes of other sessions whose agent waits for the person, and their session.
     pub waiting: Vec<(PaneId, str)> = [],
+    pub far_agents: Vec<FarAgent> = [],
 }
 
 @derive(Copy, Eq, Show)
@@ -302,8 +355,17 @@ pub enum Action {
     TakeInput,
     GiveInput,
 
+    /// Runs a shell command in a box over the panes, in `cwd` or where the focused pane is.
+    Popup { command: str, cwd: str },
+    ClosePopup,
+    /// By the ids in `Client.plugins`.
+    RunPlugin { plugin: str, action: str, from: PluginFrom },
+    OpenPluginPane { plugin: str, pane: str },
+
     // Tabs. `index` counts from 0.
     NewTab,
+    /// In that directory, on that satellite or, with none, the server's machine.
+    NewTabIn { cwd: str, host: str },
     CloseTab { index: u64 },
     SelectTab { index: u64 },
     NextTab,
@@ -318,6 +380,15 @@ pub enum Action {
     NewSession { name: str },
     RenameSession { name: str },
     KillSession,
+    /// The same for the session with this live id, whatever it is called by now.
+    KillSessionId { id: u32 },
+    /// Takes away a session that holds nothing. The server refuses any other.
+    DeleteSession { id: u32 },
+    /// Keeps this view's pane sizes, whoever else attaches. It lasts as long as the process.
+    LockSize { locked: bool },
+    /// Runs phux itself against this server, without a terminal. `starting` is said at once, and
+    /// `failed` goes before the reason when it fails; either may be empty.
+    RunPhux { args: Vec<str>, starting: str, failed: str, then: Then },
     Detach,
 
     // This client's own view. `input` works out the next overlay or copy state and hands it over.
@@ -331,12 +402,24 @@ pub enum Action {
     SetPending { keys: str },
     ToggleSidebar,
     ShowAgents { scope: AgentScope },
+    /// Folds the group of the project with this key, or unfolds it.
+    FoldProject { key: str },
     ReloadConfig,
+    /// A config action that is `Input`'s own, with its arguments as `mouse=toggle`. `Input` does it.
+    Bound { name: str, args: str },
+    /// Codes for the person's own terminal, such as which mouse reports it sends.
+    TellTerminal { codes: str },
     Redraw,
     /// Lets `pane` read the clipboard, once.
     ReadClipboard { pane: PaneId },
     /// Types an answer to the question `id`, or with none only puts it away.
     Answer { pane: PaneId, id: str, text: Option<str> },
+    /// Asks what directories are in `path`, empty for home, while `Wait` is up.
+    ListFolder { path: str, host: str },
+    /// Asks for what is in `root`, or for `query` anywhere under it, while `Paths` is up.
+    FindPaths { root: str, query: str, host: str },
+    /// Pastes into `pane` alone, whatever else is typed into together with it.
+    PasteTo { pane: PaneId, text: str },
     /// Looks for `text` in every pane of every session.
     Find { text: str },
     /// Goes to the match `nth` from the newest in a pane that may be in another session. `Input` does it.
@@ -390,7 +473,9 @@ pub fn Client.pane(c: Client, id: PaneId) -> Option<view Pane> {
 
 pub fn Client.tab(c: Client) -> Option<view Tab> { c.tabs.get_view(c.active) }
 
+/// Where the keyboard goes: the box over the panes, else the tab's focused pane.
 pub fn Client.focus(c: Client) -> Option<view PaneId> {
+    if c.popup is .Some(p) { return .Some(p.pane) }
     let .Some(t) = c.tabs.get_view(c.active) else { return .None }
     .Some(t.focus)
 }

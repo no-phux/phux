@@ -1,0 +1,90 @@
+namespace bphux.input
+
+fn wishes(rows: [(str, str)]) -> Vec<Wish> { [Wish { plugin: "tools", action: r.0.clone(), keys: r.1.clone() } for r in rows] }
+
+/// The plugin action that the prefix and then `keys` run, `-` for none.
+fn plugin_run(mut k: Keymap, keys: str) -> str {
+    let out = "-"
+    try {
+        for c in parse_chords("C-a ${keys}")? {
+            out = match k.press(c) { .Run { act } => act.str_arg("id") ?? "-", _ => "-" }
+        }
+    } catch { BadBinding { .. } => { return "bad" } }
+    k.reset()
+    out
+}
+
+test "a plugin gets the keys nobody has, and the config wins" {
+    let k = Keymap.read(["[keybindings.prefix-table]\n\"y\" = \"detach\"\n\"d\" = \"none\"\n\"m a\" = \"detach\"\n"])
+    k.bind_plugins(wishes([("free", "Y"), ("taken", "y"), ("unbound", "d"), ("under", "m"), ("beside", "m b"), ("bad", "Hyper-?-?"), ("late", "Y"), ("spelled", "S-y")]))
+    let got: Vec<str> = []
+    for keys in ["Y", "y", "d", "m a", "m b"] { got.push("${keys} ${plugin_run(mut k, keys)}") }
+    let all = std.text.join(got, ", ")
+    std.test.assert_eq(all, all, "Y free, y -, d -, m a -, m b beside")
+    // A list that changed replaces what the last one bound.
+    k.bind_plugins(wishes([("second", "Y")]))
+    assert plugin_run(mut k, "Y") == "second" && plugin_run(mut k, "m b") == "-"
+    k.bind_plugins([])
+    assert plugin_run(mut k, "Y") == "-"
+    assert Keymap.read([]).unbound.is_empty()
+}
+
+test "a plugin's key is listed after the prefix" {
+    let k = Keymap.read([])
+    k.bind_plugins(wishes([("summarize", "Y")]))
+    assert k.keys_for("plugin-action", "id=summarize plugin=tools") == "C-a Y"
+    assert k.hints().any({ h => h.keys == "Y" && h.label.contains("summarize") })
+}
+
+fn tools() -> bphux.state.Plugin {
+    bphux.state.Plugin {
+        id: "tools", name: "Tools", root: "/p",
+        actions: [bphux.state.PluginAction { id: "sum", title: "Summarize", keys: "Y" }, bphux.state.PluginAction { id: "low", title: "Lower" }],
+        panes: [bphux.state.PluginPane { id: "board", title: "Board", place: .Overlay, command: ["sh"] }],
+    }
+}
+
+/// What was asked of a plugin, after `close` when the popup went first.
+fn Rig.plugged(r: Rig) -> str {
+    let out: Vec<str> = []
+    for a in r.did {
+        match a {
+            .ClosePopup => out.push("close"),
+            .RunPlugin { plugin, action, from } => out.push("run ${plugin} ${action} ${from}"),
+            .OpenPluginPane { plugin, pane } => out.push("open ${plugin} ${pane}"),
+            .Unsupported { name } => out.push("no ${name}"),
+            _ => {},
+        }
+    }
+    std.text.join(out, "; ")
+}
+
+test "a plugin's actions and panes run from its keys, the config and the palette, over a popup too" {
+    let keys = "[keybindings.global]\n\"F1\" = { action = \"plugin-action\", plugin = \"tools\", id = \"low\" }\n\"F2\" = { action = \"plugin-pane\", plugin = \"tools\", pane = \"board\" }\n\"F3\" = { action = \"plugin-action\", id = \"x\" }\n"
+    let bad: Vec<str> = []
+    for over in [false, true] {
+        for (typed, want, closes) in [
+            ("\x01Y", "run tools sum PluginFrom.Key", false), (F1, "run tools low PluginFrom.Key", false), (F2, "open tools board", true),
+            (F3, "no plugin-action without a plugin", false), ("\x01:plugin summ\r", "run tools sum PluginFrom.Palette", false), ("\x01:plugin board\r", "open tools board", true),
+        ] {
+            let r = Rig.new(keys)
+            if over { r.core.client.popup = .Some(bphux.state.Popup { pane: pid(3), title: "x" }) }
+            r.core.client.plugins = [tools()]
+            r.input.plugin_keys(r.core.client.plugins)
+            r.send(typed)
+            let whole = if over && closes { "close; ${want}" } else { want }
+            if r.plugged() != whole { bad.push("${typed.len()} ${over}: ${r.plugged()}") }
+        }
+    }
+    std.test.assert_eq(std.text.join(bad, " | "), bad.len(), 0)
+}
+
+test "the palette ends with the plugins, their keys beside them" {
+    let r = Rig.new("")
+    r.core.client.plugins = [tools()]
+    r.input.plugin_keys(r.core.client.plugins)
+    r.send("\x01:")
+    let menu = r.menu()
+    std.test.assert_eq(menu, menu.ends_with(" plugin: Tools: Summarize, plugin: Tools: Lower, plugin pane: Tools: Board,"), true)
+    assert r.core.client.overlay is .Some(.Menu { rows, .. }) && rows[rows.len() - 3].detail == "C-a Y"
+}

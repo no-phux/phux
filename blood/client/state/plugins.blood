@@ -1,0 +1,206 @@
+/// What the config's plugins add to the client: actions in the palette and on keys, programs to open
+/// and parts of the sidebar. `phux plugin list --json` reads the manifests, so their rules are in one
+/// place. Counterpart of `crates/phux-tui/src/attach/plugin_*.rs`.
+namespace bphux.state
+
+@derive(Copy, Eq, Show)
+pub enum PluginPlace { Split, Tab, Zoomed, Overlay }
+
+pub struct PluginAction {
+    pub id: str,
+    pub title: str,
+    /// Keys after the prefix, as the config writes them; empty for none.
+    pub keys: str = "",
+    pub command: Vec<str> = [],
+    /// It talks to the client while it runs, which this one cannot do.
+    pub talks: bool = false,
+}
+
+pub struct PluginPane { pub id: str, pub title: str, pub place: PluginPlace, pub command: Vec<str> }
+
+/// `format` has `{window}`, `{title}` and the like, each a fact of one pane.
+pub struct PluginSection { pub title: str, pub format: str, pub rows: u64 }
+
+/// One that is enabled and good on this machine.
+pub struct Plugin {
+    pub id: str,
+    pub name: str,
+    /// Its directory, where all it has is run.
+    pub root: str,
+    pub actions: Vec<PluginAction> = [],
+    pub panes: Vec<PluginPane> = [],
+    pub sections: Vec<PluginSection> = [],
+    /// Themes by name, each with its directory.
+    pub themes: Vec<(str, str)> = [],
+}
+
+/// Where a plugin's action was chosen.
+@derive(Copy, Eq, Show)
+pub enum PluginFrom { Key, Palette }
+
+/// An action of a plugin for the event loop to run.
+pub struct PluginRun { pub plugin: str, pub action: str, pub command: Vec<str>, pub root: str, pub context: str }
+
+/// The most sections the sidebar takes.
+const MOST_SECTIONS: u64 = 4
+const MOST_ROW_CHARS: u64 = 256
+
+/// Reads what `phux plugin list --json` printed. `.None` when it is not that.
+pub fn read_plugins(json: [u8]) -> Option<Vec<Plugin>> {
+    let v = std.json.decode_bytes<std.json.Value>(json) ?? { return .None }
+    let all = v.get_view("plugins") ?? { return .None }
+    let out: Vec<Plugin> = []
+    let n: u64 = 0
+    while all.at_view(n) is .Some(p) {
+        n += 1
+        if !yes(p, "enabled") || word(p, "catalog_status") != "ready" || !runs_here(p) { continue }
+        let q = Plugin { id: word(p, "id"), name: word(p, "name"), root: word(p, "plugin_root") }
+        if p.get_view("actions") is .Some(list) {
+            let k: u64 = 0
+            while list.at_view(k) is .Some(a) {
+                k += 1
+                if !runs_here(a) { continue }
+                q.actions.push(PluginAction { id: word(a, "id"), title: word(a, "title"), keys: word(a, "keys"), command: words(a, "command"), talks: word(a, "protocol") != "legacy" })
+            }
+        }
+        if p.get_view("panes") is .Some(list) {
+            let k: u64 = 0
+            while list.at_view(k) is .Some(a) {
+                k += 1
+                let command = words(a, "command")
+                if command.is_empty() || !runs_here(a) { continue }
+                let place: PluginPlace = match word(a, "placement") { "tab" => .Tab, "zoomed" => .Zoomed, "overlay" => .Overlay, _ => .Split }
+                q.panes.push(PluginPane { id: word(a, "id"), title: word(a, "title"), place, command })
+            }
+        }
+        if p.get_view("sidebar") is .Some(list) {
+            let k: u64 = 0
+            while list.at_view(k) is .Some(a) {
+                k += 1
+                let rows: i64 = match a.get_view("rows") { .Some(r) => r.as_i64() ?? 0, .None => 0 }
+                q.sections.push(PluginSection { title: word(a, "title"), format: word(a, "format"), rows: std.num.max(rows, 0).to_u64() })
+            }
+        }
+        if p.get_view("themes") is .Some(list) {
+            let k: u64 = 0
+            while list.at_view(k) is .Some(a) { k += 1; q.themes.push((word(a, "name"), word(a, "path"))) }
+        }
+        out.push(q)
+    }
+    .Some(out)
+}
+
+/// A manifest or a part of it that names platforms is for those alone.
+fn runs_here(v: std.json.Value) -> bool {
+    let all = words(v, "platforms")
+    all.is_empty() || all.contains(if std.os.macos() { "macos" } else { "linux" })
+}
+
+fn words(v: std.json.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let list = v.get_view(key) ?? { return out }
+    let k: u64 = 0
+    while list.at_view(k) is .Some(x) { k += 1; if x.as_str() is .Some(s) { out.push(s) } }
+    out
+}
+
+/// A row of a section: `format` with each `{token}` as `facts` has it. `.None` when one is missing or
+/// blank. Programs write titles, so control characters go and the row has an end.
+fn section_row(format: str, facts: [(str, str)]) -> Option<str> {
+    let full = ""
+    let rest = format.clone()
+    loop {
+        let open = rest.find("{") ?? { break }
+        let shut = rest.find("}") ?? { break }
+        if shut < open { break }
+        let name = rest[open + 1..shut].clone()
+        let value = ""
+        for f in facts { if f.0 == name { value = f.1.trim().clone() } }
+        if value.is_empty() { return .None }
+        full = "${full}${rest[0..open]}${value}"
+        rest = rest[shut + 1..rest.len()].clone()
+    }
+    full = "${full}${rest}"
+    let out = ""
+    let n: u64 = 0
+    for ch in full.trim().chars() {
+        if ch < 32 || (ch >= 127 && ch < 160) { continue }
+        if n == MOST_ROW_CHARS { break }
+        std.text.push_scalar(mut out, ch)
+        n += 1
+    }
+    if out.is_empty() { .None } else { .Some(out) }
+}
+
+/// The sections as the panes are now. `names` are the tabs' labels.
+pub fn Core.lay_sections(mut c: Core, names: [str]) {
+    c.client.sections.clear()
+    for p in c.client.plugins { for s in p.sections {
+        if c.client.sections.len() == MOST_SECTIONS { return }
+        let out = SideSection { title: s.title.clone(), rows: s.rows }
+        for i in 0..c.client.tabs.len() { for slot in c.client.tabs[i].root.slots() {
+            let .Some(k) = c.pane_at(slot.pane()) else { continue }
+            let pane = c.client.panes[k]
+            let exit = if pane.last_exit is .Some(n) { "${n}" } else { "" }
+            let facts = [("index", "${i}"), ("window", names[i].clone()), ("title", pane.program_title.clone()), ("cwd", short_home(pane.cwd, c.client.home)),
+                ("exit", exit), ("agent", pane.agent.clone()), ("state", pane.agent_state.clone())]
+            if section_row(s.format, facts) is .Some(text) { out.entries.push(SideEntry { text, pane: pane.id.clone() }) }
+        } }
+        c.client.sections.push(out)
+    } }
+}
+
+fn short_home(path: str, home: str) -> str {
+    if home.is_empty() || !path.starts_with(home) { return path.clone() }
+    if path.len() == home.len() { "~" } else if path.byte(home.len()) == '/' { "~${path[home.len()..path.len()]}" } else { path.clone() }
+}
+
+fn Core.plugin(c: Core, id: str) -> Option<view Plugin> {
+    for i in 0..c.client.plugins.len() { if c.client.plugins[i].id == id { return .Some(c.client.plugins[i]) } }
+    .None
+}
+
+/// Hands an action to the event loop, with what it is about: the facts of `ActionContext` in
+/// `crates/phux-plugin/src/action_context.rs`.
+fn Core.run_plugin(mut c: Core, plugin: str, action: str, from: PluginFrom) {
+    let .Some(p) = c.plugin(plugin) else { c.say(.Warning, "no plugin ${plugin} is enabled"); return }
+    let .Some(i) = p.actions.find_index({ a => a.id == action }) else { c.say(.Warning, "${plugin} has no action ${action}"); return }
+    if p.actions[i].talks { c.say(.Warning, "${p.actions[i].title} needs a client it can talk to, which this one is not yet"); return }
+    let focus = if c.focused() is .Some(id) { ",\"resource_handle\":${std.json.encode(pane_name_of(id))}${if id.host.is_empty() { "" } else { ",\"satellite\":${std.json.encode(id.host)}" }}" } else { "" }
+    let host = if c.machine.is_empty() { "" } else { "\"host\":${std.json.encode(c.machine)}," }
+    let target = "{${host}\"route\":\"local\",\"transport\":\"uds\",\"session_handle\":${c.client.session.id},\"session_name\":${std.json.encode(c.client.session.name)}${focus}}"
+    let source = match from { .Key => "tui_key", .Palette => "tui_palette" }
+    let context = "{\"schema_version\":1,\"source\":\"${source}\",\"client\":${c.me},\"observed\":true,\"executor\":\"invoking_machine\",\"target\":${target},\"input\":null}"
+    c.running.push(PluginRun { plugin: plugin.clone(), action: action.clone(), command: p.actions[i].command.clone(), root: p.root.clone(), context })
+}
+
+fn pane_name_of(id: PaneId) -> str { if id.host.is_empty() { "@${id.id}" } else { "${id.host}/@${id.id}" } }
+
+/// Opens one of a plugin's own programs, in the plugin's directory.
+fn Core.open_plugin_pane(mut c: Core, plugin: str, pane: str) {
+    let .Some(p) = c.plugin(plugin) else { c.say(.Warning, "no plugin ${plugin} is enabled"); return }
+    let .Some(i) = p.panes.find_index({ x => x.id == pane }) else { c.say(.Warning, "${plugin} has no pane ${pane}"); return }
+    let title = p.panes[i].title.clone()
+    let place = p.panes[i].place
+    let launch = bphux.Launch {
+        argv: p.panes[i].command.clone(),
+        cwd: p.root.clone(),
+        env: [("PHUX_PLUGIN_STATE", plugin_state(c.state_dir, plugin)), ("PHUX_PLUGIN_ID", plugin.clone()), ("PHUX_PLUGIN_PANE_ID", pane.clone()), ("PHUX_PLUGIN_ROOT", p.root.clone())],
+    }
+    match place {
+        .Overlay => c.open_box(launch, title, false),
+        .Tab => c.create(launch, c.area.w, c.area.h, .Tab, title, false),
+        .Split | .Zoomed => { if c.focused() is .Some(id) { c.split(id, .Horizontal, launch, place is .Zoomed) } },
+    }
+}
+
+/// Where a plugin keeps what it wants to find again. Its id in hexadecimal is a name anywhere.
+pub fn plugin_state(dir: str, id: str) -> str {
+    let hex = ""
+    for i in 0..id.len() {
+        let b = id.byte(i).to_u64()
+        std.text.push_scalar(mut hex, std.enc.hex_digit_lower(b / 16).to_u32())
+        std.text.push_scalar(mut hex, std.enc.hex_digit_lower(b % 16).to_u32())
+    }
+    "${dir}/plugin-state/id-${hex}"
+}

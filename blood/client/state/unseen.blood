@@ -1,0 +1,69 @@
+/// The server's unseen marks: what happened in a pane since anybody last looked, here or on another
+/// client. This client says which panes it shows, and that takes their marks.
+namespace bphux.state
+
+const UNSEEN_KEY: str = "phux.unseen/v1"
+const IN_VIEW_KEY: str = "phux.in-view/v1"
+
+pub struct Mark { pub pane: PaneId, pub mark: UnseenMark, pub since_ns: u64 }
+
+/// Follows the marks of this server's panes that are new, in any session, and forgets those gone.
+/// The panes of another machine are marked by its own server.
+fn Core.watch_unseen(mut c: Core) {
+    let live: Vec<PaneId> = []
+    for p in c.client.panes { if p.id.host.is_empty() { live.push(p.id.clone()) } }
+    for p in c.peers { if p.pane.host.is_empty() { live.push(p.pane.clone()) } }
+    c.marked.retain { p => live.contains(p) }
+    c.muted.retain { p => live.contains(p) }
+    // A mark carried over from the session before is kept until the members are known.
+    if !c.members.is_empty() { c.marks.retain { m => live.contains(m.pane) } }
+    for id in live {
+        if c.marked.contains(id) { continue }
+        let n = c.ask(.Record { pane: id.clone(), key: UNSEEN_KEY.clone() })
+        bphux.follow(mut c.out, n, id, UNSEEN_KEY)
+        let q = c.ask(.Record { pane: id.clone(), key: NOTIFY_KEY.clone() })
+        bphux.follow(mut c.out, q, id, NOTIFY_KEY)
+        c.marked.push(id.clone())
+    }
+    c.list_unseen()
+}
+
+/// Takes a pane's mark as the server has it; anything that is no mark means someone looked.
+fn Core.set_mark(mut c: Core, id: PaneId, word: [u8]) {
+    let mark: Option<UnseenMark> = if word == b"output" { .Some(.Output) } else if word == b"bell" { .Some(.Bell) }
+        else if word == b"finished" { .Some(.Finished) } else { .None }
+    let at = c.marks.find_index { m => m.pane == id }
+    match mark {
+        .Some(m) => { if at is .Some(i) { c.marks[i].mark = m } else { c.marks.push(Mark { pane: id.clone(), mark: m, since_ns: c.now_ns }) } },
+        .None => { if at is .Some(_) { c.marks.retain { m => m.pane != id } } },
+    }
+    c.list_unseen()
+}
+
+fn Core.list_unseen(mut c: Core) {
+    let out: Vec<Unseen> = []
+    for m in c.marks {
+        let session = if c.pane_at(m.pane) is .Some(_) { c.client.session.name.clone() } else {
+            let .Some(p) = c.peers.find_index({ p => p.pane == m.pane }) else { continue }
+            let .Some(s) = c.client.sessions.find_index({ s => c.keys.any { k => k.0 == s.id && k.1 == c.peers[p].session } }) else { continue }
+            c.client.sessions[s].name.clone()
+        }
+        out.push(Unseen { pane: m.pane.clone(), session, mark: m.mark, since_ns: m.since_ns })
+    }
+    c.client.unseen = move out
+}
+
+/// Reports the panes that came on screen or left it since the last report. Nothing is on screen while
+/// the window does not have the focus. The server forgets the reports when this client goes.
+fn Core.report_in_view(mut c: Core) {
+    let shown: Vec<PaneId> = []
+    if c.client.focused { if c.client.tab() is .Some(t) {
+        if t.zoomed { shown.push(t.focus.clone()) } else { for s in t.root.slots() { shown.push(s.pane().to_owned()) } }
+    } }
+    if c.client.focused { if c.client.popup is .Some(p) { shown.push(p.pane.clone()) } }
+    shown.retain { p => p.host.is_empty() && c.pane_at(p) is .Some(_) }
+    if shown == c.in_view { return }
+    for p in shown { if !c.in_view.contains(p) { bphux.set_metadata(mut c.out, .Some(p.clone()), IN_VIEW_KEY, b"true") } }
+    for p in c.in_view { if !shown.contains(p) && c.pane_at(p) is .Some(_) { bphux.set_metadata(mut c.out, .Some(p.clone()), IN_VIEW_KEY, b"false") } }
+    c.in_view = move shown
+}

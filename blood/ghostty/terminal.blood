@@ -69,6 +69,8 @@ pub struct Term {
     pub default_blink: bool,
     /// Whether a program has ever used the alternate screen.
     pub alt_used: bool,
+    /// Which part of its prompt the shell draws again after a resize, a `REDRAW_` value.
+    pub prompt_redraw: u8,
     pub tracked: Vec<Tracked>,
     /// C records handed out as image handles, and the animations being timed.
     pub image_handles: Vec<ImageHandle>,
@@ -231,6 +233,7 @@ pub fn new_term(cols: u64, rows: u64) -> Term {
         default_shape: .Block,
         default_blink: false,
         alt_used: false,
+        prompt_redraw: REDRAW_NONE,
         tracked: [],
         image_handles: [],
         shown: [],
@@ -317,7 +320,7 @@ pub fn terminal_resize(t: Any, cols: u16, rows: u16, cell_w: u32, cell_h: u32) -
             .Some(vt.PixelSize.new(cols.to_u32() * cell_w, rows.to_u32() * cell_h))
         }
         gather_placements(mut term)
-        resize_tracked(mut term, grid, pixels)
+        resize_prompt(mut term, grid, pixels)
         part_placements(mut term)
         let held = term.vt.modes.sync_output
         term.vt.modes.sync_output = false
@@ -357,6 +360,7 @@ pub fn after_reset(mut term: Term) {
     follow_screen(mut term)
     term.pwd.clear()
     term.mouse_shape = SHAPE_TEXT
+    term.prompt_redraw = REDRAW_NONE
     apply_defaults(mut term)
     apply_default_cursor(mut term)
 }

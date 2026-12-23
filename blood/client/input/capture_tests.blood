@@ -1,0 +1,65 @@
+/// Which mouse reports the terminal is asked for, and `set-pane`.
+namespace bphux.input
+
+const QUIET: str = "[keybindings.global]\n\"F1\" = { action = \"set-pane\", mouse = \"toggle\" }\n\"F2\" = { action = \"set-pane\", mouse = false }\n\"F3\" = \"set-pane\"\n"
+
+/// What the terminal was told since the last key.
+fn Rig.told(r: Rig) -> str {
+    let out = ""
+    for a in r.did { if a is .TellTerminal { codes } { out.push(codes.replace("\x1b[?", " ")) } }
+    out
+}
+
+test "movement is reported only while a program in view asks for it" {
+    let r = Rig.new("")
+    r.send("a")
+    assert r.told() == ""
+    r.print(2, "\x1b[?1003h\x1b[?1006h")
+    r.send("a")
+    std.test.assert_eq(r.told(), r.told(), " 1002h 1006h 1003h")
+    r.send("a")
+    assert r.told() == ""
+    // In another tab it is out of sight.
+    r.core.act(.SelectTab { index: 1 })
+    r.send("a")
+    std.test.assert_eq(r.told(), r.told(), " 1003l 1002h 1006h")
+    // A config that leaves the mouse to the terminal is kept to.
+    let off = Rig.new("[defaults]\nmouse = false")
+    off.print(1, "\x1b[?1003h\x1b[?1006h")
+    off.send("a")
+    assert off.told() == ""
+}
+
+test "set-pane leaves the mouse to the terminal while its pane has the focus" {
+    let r = Rig.new(QUIET)
+    r.print(1, "\x1b[?1002h\x1b[?1006h")
+    r.send(F1)
+    std.test.assert_eq(r.told(), r.told(), " 1003l 1002l 1006l")
+    r.core.act(.FocusPane { pane: pid(2) })
+    r.send("a")
+    std.test.assert_eq(r.told(), r.told(), " 1003l 1002h 1006h")
+    // A press only gives it the focus, and the wheel does nothing.
+    let at = r.at(1)
+    r.press(64, at.x + 1, at.y + 1)
+    assert r.did.is_empty()
+    r.press(0, at.x + 1, at.y + 1)
+    assert r.core.client.focus() == .Some(pid(1)) && r.mice().is_empty()
+    r.send(F1)
+    std.test.assert_eq(r.told(), r.told(), " 1003l 1002h 1006h")
+    r.send(F2)
+    r.send(F2)
+    r.send(F1)
+    std.test.assert_eq(r.told(), r.told(), " 1003l 1002h 1006h")
+    r.send(F3)
+    std.test.assert_eq(r.said(), r.said(), "set-pane without mouse = on, off or toggle is not in this client yet")
+}
+
+test "the palette offers what only Input does, and nothing that is still to come" {
+    let r = Rig.new("")
+    r.send("\x01:")
+    let menu = r.menu()
+    for want in ["Restore sessions", "Toggle mouse capture", "Navigate back", "Back where you were", "Fork agent", "Approvals"] { std.test.assert_eq("${want} in ${menu}", menu.contains(want), true) }
+    for not in ["Settings", "Insert selected path"] { std.test.assert_eq("${not} in ${menu}", menu.contains(not), false) }
+    r.send("toggle mouse\r")
+    std.test.assert_eq(r.told(), r.told(), " 1003l 1002l 1006l")
+}

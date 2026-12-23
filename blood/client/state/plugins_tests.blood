@@ -1,0 +1,69 @@
+namespace bphux.state
+
+const LIST: str = "{\"schema_version\":1,\"plugins\":[{\"id\":\"e2e.surfaces\",\"name\":\"E2E\",\"enabled\":true,\"catalog_status\":\"ready\",\"plugin_root\":\"/p\",\"platforms\":null,\"actions\":[{\"id\":\"capture\",\"title\":\"Context Evidence\",\"platforms\":null,\"command\":[\"sh\",\"-c\",\"true\"],\"keys\":\"Y\",\"protocol\":\"legacy\"},{\"id\":\"win\",\"title\":\"No\",\"platforms\":[\"windows\"],\"command\":[\"x\"],\"keys\":null,\"protocol\":\"legacy\"},{\"id\":\"live\",\"title\":\"Live\",\"command\":[\"x\"],\"protocol\":\"stdio-v1\"}],\"panes\":[{\"id\":\"stay\",\"title\":\"Stay Board\",\"placement\":\"overlay\",\"command\":[\"sh\"]},{\"id\":\"side\",\"title\":\"Side\",\"placement\":\"tab\",\"command\":[\"top\"]}],\"sidebar\":[{\"title\":\"Panes\",\"format\":\"{index}:{window}\",\"rows\":2}]},{\"id\":\"off\",\"enabled\":false,\"catalog_status\":\"ready\"},{\"id\":\"bad\",\"enabled\":true,\"catalog_status\":\"invalid\"}]}"
+
+fn plugged() -> Core {
+    let c = a_core()
+    c.client.plugins = read_plugins(std.bytes.of_str(LIST)) ?? []
+    c.state_dir = "/s"
+    c
+}
+
+test "only what is on and runs here is read" {
+    let c = plugged()
+    assert c.client.plugins.len() == 1
+    let p = c.client.plugins[0]
+    assert p.id == "e2e.surfaces" && p.root == "/p" && p.actions.len() == 2 && p.panes.len() == 2
+    assert p.actions[0].keys == "Y" && !p.actions[0].talks && p.actions[1].talks && p.panes[0].place == .Overlay
+    assert read_plugins(b"phux: error") is .None && read_plugins(b"{}") is .None
+}
+
+test "an action goes to the event loop with what it is about" {
+    let c = plugged()
+    c.client.session.name = "a \"b\""
+    c.act(.RunPlugin { plugin: "e2e.surfaces", action: "capture", from: .Palette })
+    assert c.running.len() == 1 && c.running[0].root == "/p" && c.running[0].command.len() == 3
+    let v = std.json.decode<std.json.Value>(c.running[0].context) ?? { assert false; return }
+    let t = v.get_view("target") ?? { assert false; return }
+    assert word(v, "source") == "tui_palette" && word(t, "session_name") == "a \"b\"" && word(t, "resource_handle") == "@1" && word(t, "route") == "local"
+    c.act(.RunPlugin { plugin: "e2e.surfaces", action: "live", from: .Key })
+    c.act(.RunPlugin { plugin: "gone", action: "x", from: .Key })
+    assert c.running.len() == 1 && c.client.notices.len() == 2
+}
+
+test "a plugin's overlay goes however its program ends" {
+    let c = plugged()
+    c.act(.OpenPluginPane { plugin: "e2e.surfaces", pane: "stay" })
+    let r = std.bytes.Bytes.new()
+    r.push_byte(0)
+    r.push_bytes(bphux.pane_bytes(at(9)))
+    answer_spawn(mut c, r)
+    assert c.client.popup is .Some { value } && value.title == "Stay Board"
+    c.popup_ended(.Some(3), .None)
+    assert c.client.popup is .None
+}
+
+test "a section has a row for each pane that has all of its facts" {
+    let c = plugged()
+    c.lay_sections(["one", "two"])
+    assert c.client.sections.len() == 1 && c.client.sections[0].rows == 2
+    let got: Vec<str> = []
+    for e in c.client.sections[0].entries { got.push(e.text.clone()) }
+    assert got == ["0:one", "0:one", "0:one", "1:two"]
+    assert section_row("{a} in {b}", [("a", "x"), ("b", " ")]) is .None
+    assert section_row("{a}\x1b!", [("a", " x\x07y ")]) == .Some("xy!")
+    assert short_home("/home/me/x", "/home/me") == "~/x" && short_home("/home/men", "/home/me") == "/home/men"
+    assert plugin_state("/s", "a.B") == "/s/plugin-state/id-612e42"
+}
+
+test "somebody's config reload is heard" {
+    let c = a_core()
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 1, [2])
+    bphux.put_field(mut body, 2, b"phux.config.reload/v1")
+    let gone = body.clone()
+    bphux.put_field(mut body, 3, b"1")
+    let ok: Option<bool> = try { c.metadata_changed(gone)?; !c.reload }
+    let yes: Option<bool> = try { c.metadata_changed(body)?; c.reload }
+    assert ok == .Some(true) && yes == .Some(true)
+}

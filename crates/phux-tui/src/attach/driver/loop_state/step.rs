@@ -277,7 +277,7 @@ impl super::SessionLoop {
             }
 
             // SIGWINCH.
-            _ = self.sigwinch.recv() => self.on_sigwinch(conn, out, sidebar).await,
+            _ = self.sigwinch.recv() => self.on_sigwinch(conn, out).await,
 
             // Check the kernel's deadlines; ask which grey satellite panes can
             // be reattached.
@@ -350,9 +350,8 @@ impl super::SessionLoop {
         &mut self,
         conn: &mut Connection,
         out: &mut W,
-        sidebar: Option<SidebarReservation>,
     ) -> Result<Step, AttachError> {
-        self.on_resize(conn, out, sidebar).await?;
+        self.on_resize(conn, out).await?;
         Ok(Step::Continue)
     }
 

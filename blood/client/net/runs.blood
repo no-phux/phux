@@ -1,0 +1,81 @@
+/// What plugins' actions came to, one JSON line each in `plugin-runs.jsonl`, where `phux plugin log`
+/// reads it. The shape and the limits are those of `crates/phux-plugin/src/run_log.rs`.
+namespace bphux.net
+
+/// The end of what an action printed is kept.
+const MOST_KEPT: u64 = 4096
+/// A larger file is cut to the newest lines.
+const LARGE_LOG: u64 = 1048576
+const MOST_RUNS: u64 = 100
+
+struct Run {
+    plugin: str,
+    action: str,
+    command: Vec<str> = [],
+    /// It ran to its end, or was stopped for taking too long. Neither when it never ran or printed too much.
+    ended: bool = false,
+    late: bool = false,
+    status: Option<i64> = .None,
+    ran_ns: u64 = 0,
+    out: str = "",
+    err: str = "",
+    /// Why there is nothing it printed.
+    error: str = "",
+    note: str = "",
+}
+
+/// The last `most` bytes of `text`, from a whole character on, and how much is missing before them.
+fn tail(text: str, most: u64) -> str {
+    if text.len() <= most { return text.clone() }
+    let from = text.len() - most
+    while from < text.len() && text.byte(from) >= 0x80 && text.byte(from) < 0xC0 { from += 1 }
+    "[... ${from} bytes truncated]\n${text[from..text.len()]}"
+}
+
+fn run_line(r: Run, at_ms: i64) -> str {
+    let words: Vec<str> = []
+    for w in r.command { words.push(std.json.encode(w)) }
+    let outcome = if r.late { "\"timed_out\"" } else if r.ended { "\"completed\"" } else { "null" }
+    let code = if r.status is .Some(n) { "${n}" } else { "null" }
+    let error = if r.error.is_empty() { "null" } else { std.json.encode(r.error) }
+    let note = if r.note.is_empty() { "" } else { ",\"note\":${std.json.encode(r.note)}" }
+    "{\"at_unix_ms\":${at_ms},\"kind\":\"action\",\"plugin_id\":${std.json.encode(r.plugin)},\"name\":${std.json.encode(r.action)},\"command\":[${std.text.join(words, ",")}],\"outcome\":${outcome},\"exit_code\":${code},\"duration_ms\":${r.ran_ns / 1000000},\"stdout\":${std.json.encode(tail(r.out, MOST_KEPT))},\"stderr\":${std.json.encode(tail(r.err, MOST_KEPT))},\"error\":${error}${note}}\n"
+}
+
+/// Adds the run to the log. A run is no worse for a log that cannot be written, or that another
+/// phux holds for longer than the person should wait.
+fn log_run(dir: str, r: Run) needs { std.sys.Fs, std.sys.Clock } {
+    make_dirs(dir)
+    let path = "${dir}/plugin-runs.jsonl"
+    let line = std.bytes.of_str(run_line(r, std.sys.Clock.wall().ns / 1000000))
+    for _ in 0..5 {
+        let done = try { std.sys.Fs.with_lock(path, .ExclusiveNonBlocking, || -> bool { add_line(path, line) })? } catch { _ => false }
+        if done { return }
+        std.sys.Clock.sleep(std.time.nanos(4000000))
+    }
+}
+
+fn add_line(path: str, line: [u8]) -> bool needs { std.sys.Fs } {
+    try {
+        let fd = std.sys.Fs.open(path, .Append)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, line)?
+        let size = std.sys.Fs.stat_fd(fd)?.len
+        if size > LARGE_LOG { cut_log(path, size)? }
+        true
+    } catch { _ => false }
+}
+
+/// Written in place: the lock is on this very file.
+fn cut_log(path: str, size: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all = std.sys.Fs.read_regular_bounded(path, size)?
+    let from = all.len()
+    let lines: u64 = 0
+    while from > 0 {
+        if all.view_of()[from - 1] == '\n' { if lines == MOST_RUNS { break }; lines += 1 }
+        from -= 1
+    }
+    let fd = std.sys.Fs.open(path, .Truncate)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, all.view_of()[from..all.len()])?
+}

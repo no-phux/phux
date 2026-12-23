@@ -9,23 +9,31 @@ fn program(p: bphux.state.Pane) -> str { if p.foreground.is_empty() { p.agent.cl
 
 pub fn pane_name(p: bphux.state.Pane) -> str {
     let name = p.title.trim()
-    if !name.is_empty() { return name }
+    if name.is_empty() { work_name(p, p.cwd) } else { name }
+}
+
+/// What the pane is doing: its program's own words, else what runs, in `cwd` when that is worth saying.
+fn work_name(p: bphux.state.Pane, cwd: str) -> str {
     let title = p.program_title.trim()
     let runs = program(p).trim()
-    let task = task_of(title, runs, p.cwd)
+    let task = task_of(title, runs, cwd)
     if !task.is_empty() { return task }
-    let at = if p.cwd.trim().is_empty() { "" } else { folder(p.cwd.trim()) }
+    let at = if cwd.trim().is_empty() { "" } else { folder(cwd.trim()) }
     if !runs.is_empty() { return if at.is_empty() { runs } else { "${runs} · ${at}" } }
     if !title.is_empty() && !title.starts_with("phux-ask") { return title }
     at
 }
 
+/// Whether nobody named the tab: its name is a number, or empty until the server gives it one.
+fn numbered(name: str) -> bool {
+    for c in name.chars() { if c < '0' || c > '9' { return false } }
+    true
+}
+
 /// A tab's name. One named by a number only has its place in the strip, so it takes its focused
 /// pane's name.
 pub fn tab_name(c: bphux.state.Client, t: bphux.state.Tab) -> str {
-    let numbered = true
-    for c in t.name.chars() { if c < '0' || c > '9' { numbered = false } }
-    if !numbered { return t.name.clone() }
+    if !numbered(t.name) { return t.name.clone() }
     let .Some(p) = c.pane(t.focus) else { return t.name.clone() }
     if p.title.trim().is_empty() && !p.agent.is_empty() { return p.agent.clone() }
     let name = pane_name(p)
@@ -106,6 +114,42 @@ pub fn folder(cwd: str) -> str {
     parts[parts.len() - 1].clone()
 }
 
+/// Where an agent is: the name a person gave its tab, else its pane's folder.
+pub fn whereabouts(t: bphux.state.Tab, p: bphux.state.Pane, home: str) -> str {
+    if !numbered(t.name) || p.cwd.trim().is_empty() { return t.name.clone() }
+    let last = ""
+    for part in p.cwd.split("/") { if !part.is_empty() { last = part.clone() } }
+    // `~` is this person's home alone, unlike in a tab's name.
+    if last.is_empty() { t.name.clone() } else if trim_slash(p.cwd) == trim_slash(home) { "~" } else { last }
+}
+
+fn trim_slash(path: str) -> str {
+    let n = path.len()
+    while n > 0 && path.byte(n - 1) == '/' { n -= 1 }
+    path[..n].clone()
+}
+
+/// What happened in `p` since a person last looked.
+fn unseen_of(c: bphux.state.Client, p: bphux.state.Pane) -> Option<bphux.state.UnseenMark> {
+    let mark: Option<bphux.state.UnseenMark> = .None
+    for u in c.unseen { if u.pane == p.id && weight(.Some(u.mark)) > weight(mark) { mark = .Some(u.mark) } }
+    mark
+}
+
+fn weight(m: Option<bphux.state.UnseenMark>) -> u64 {
+    match m { .None => 0, .Some(.Output) => 1, .Some(.Bell) => 2, .Some(.Finished) => 3 }
+}
+
+/// The mark beside a name whose own glyph shows `state`, which may say it already.
+fn unseen_piece(t: Theme, m: Option<bphux.state.UnseenMark>, state: Option<State>) -> Option<Piece> {
+    match m {
+        .None => .None,
+        .Some(.Output) => .Some(inked(t.mark(.Unknown), t.fg(DIM))),
+        .Some(.Bell) => .Some(inked(t.mark(.Bell), t.fg(ATTENTION))),
+        .Some(.Finished) => if state == .Some(.Done) { .None } else { .Some(inked(t.mark(.Done), t.state_style(.Done))) },
+    }
+}
+
 /// The pane's place on the status ladder, or `.None` for a plain living shell.
 pub fn pane_state(p: bphux.state.Pane) -> Option<State> {
     let agent = !p.agent.is_empty()
@@ -121,6 +165,13 @@ pub fn pane_state(p: bphux.state.Pane) -> Option<State> {
     if p.agent_state == "done" { return .Some(if p.seen { .Idle } else { .Done }) }
     if p.agent_state == "idle" { return .Some(.Idle) }
     .Some(.Unknown)
+}
+
+/// The mark in a pane's own title: how it ended, else its question. What its agent is doing is for
+/// the tab and the sidebar to say.
+fn title_state(p: bphux.state.Pane) -> Option<State> {
+    if p.ended is .Some(e) { return .Some(if e.signal is .Some(_) || (e.status ?? 0) != 0 { .Failed } else { .Ended }) }
+    if p.ask is .Some(_) { .Some(.NeedsYou) } else { .None }
 }
 
 pub fn Theme.state_slot(t: Theme, s: State) -> u64 {
