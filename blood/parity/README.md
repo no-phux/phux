@@ -10,19 +10,18 @@ just blood-tui attach          # try it: any `phux` arguments work
 
 ## What it does
 
-108 of 120 probes pass; the Rust UI passes all of them.
+120 of 120 probes pass; the Rust UI passes all of them.
 [`items.toml`](./items.toml) ranks everything the Rust UI does. An item works when every
 probe for it passes, and counts as missing while it has none.
 
+Those are with libghostty in the server. With [the Blood engine](../ghostty) there,
+120 of 120 probes and 21 of 21 of the tests below pass.
+
 | Needed | Works | Missing | Of those, unprobed |
 |---|---|---|---|
-| daily | 49 | 1 | 0 |
-| weekly | 65 | 12 | 3 |
+| daily | 50 | 0 | 0 |
+| weekly | 74 | 3 | 3 |
 | seldom | 26 | 44 | 44 |
-
-**daily, failing a probe:** `frame:ERROR` (input-refused).
-
-**weekly, failing a probe:** `action:agent-fleet` (list-agents), `overlay:ToastOverlay` (program-notifies), `config:[notifications]` (agent-needs-you, agent-is-done), `config:notifications.blocked` (agent-needs-you, blocked-turned-off), `config:notifications.done` (agent-is-done, done-turned-off), `config:notifications.mode` (notify-with-a-bell), `config:notifications.from-programs` (program-notifies), `config:notifications.suppress-focused` (quiet-in-view, loud-in-view), `config:notifications.terminal-protocol` (notify-osc-777, notify-osc-99).
 
 **weekly, no probe yet:** `frame:HISTORY_REJECTED`, `frame:HISTORY_TOMBSTONE`, `frame:RESOURCE_MOVED`.
 

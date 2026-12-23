@@ -25,7 +25,8 @@ function definitions(folder: string): Map<string, string> {
   const dir = join(root, folder);
   const found = new Map<string, string>();
   for (const name of readdirSync(dir)) {
-    if (!name.endsWith(".blood") || name.endsWith("_tests.blood")) continue;
+    // The compiler keeps a folder called `.blood`.
+    if (!name.endsWith(".blood") || name === ".blood" || name.endsWith("_tests.blood")) continue;
     const text = readFileSync(join(dir, name), "utf8").replaceAll(/ needs \{[^}]*\}/g, "");
     for (const m of text.matchAll(/^(?:pub |priv )?((?:fn|struct|enum|const) [\w.]+)/gm)) {
       const rest = text.slice(m.index);

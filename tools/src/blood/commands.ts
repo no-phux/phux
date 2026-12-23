@@ -144,10 +144,11 @@ export const commands: Record<string, Command> = {
   },
   "blood-tui-compare": {
     summary: "Measure the Blood client against the Rust terminal UI; fails on a regression.",
-    usage: "--phux PATH --blood PATH [--jobs N] [--no-suites] [--record]",
+    usage: "--phux PATH --blood PATH [--jobs N] [--no-suites] [--engine] [--record]",
     help:
       "Runs the probes on both, then phux's end-to-end suites with the Blood client.\n" +
-      "--record writes the results to blood/parity instead of comparing with them.",
+      "--record writes the results to blood/parity instead of comparing with them. --engine keeps\n" +
+      "those of a phux built with the Blood engine, whose end-to-end tests need the same GHOSTTY_DIR.",
     run(args) {
       const { values } = parseArgs({
         args,
@@ -158,6 +159,7 @@ export const commands: Record<string, Command> = {
           jobs: { type: "string", default: "4" },
           suites: { type: "boolean", default: true },
           record: { type: "boolean", default: false },
+          engine: { type: "boolean", default: false },
         },
       });
       return compare({
@@ -166,6 +168,7 @@ export const commands: Record<string, Command> = {
         jobs: Number(values.jobs),
         suites: values.suites,
         record: values.record,
+        engine: values.engine,
       });
     },
   },

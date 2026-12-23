@@ -113,15 +113,18 @@ pub(super) async fn heeds_only_its_own_registration_and_run<S: Subject, C: Core>
         let input = Overtaken::Input(plain(sample.format, old));
         bench.host.tap.say_overtaken(at, &input);
     }
+    // Both were only just said, so nothing came of them yet.
     let before = bench.host.fingerprint();
+    let (from, _) = bench.host.tap.said(0);
     bench.host.settle().await;
     ensure(
         bench.host.core.ended(block, run).is_none(),
         "it stopped a run nobody asked it to stop",
     )?;
+    let (_, since) = bench.host.tap.said(from);
     ensure(
         before == bench.host.fingerprint(),
-        "it did something it was told for another run",
+        format!("it did something it was told for another run: {since}"),
     )?;
     let samples = bench.samples.reads.iter().chain(&bench.samples.calls);
     let sample = samples.filter(|sample| sample.on == On::Block).last();
@@ -155,24 +158,15 @@ pub(super) async fn answers_for_what_was_closed_while_it_was_away<S: Subject, C:
         "the host forgot what it closed",
     )?;
     bench.connect().await?;
-    let settled = |host: &Rig<C>| {
-        let settled = host.tap.settled().into_iter();
-        settled.rev().find(|(settled, _)| *settled == block)
-    };
-    let (_, how) = bench
-        .host
-        .until("it said what became of the run", settled)
-        .await?;
+    let how = bench.host.settled(block).await?;
     let ends = bench.samples.opens.is_none() || how == "block_ended";
     ensure(
         ends,
         format!("it was asked to run this, and only said {how}"),
     )?;
-    bench.host.settle().await;
-    let late = bench.host.tap.late();
     bench.subject.stir();
     bench.host.settle().await;
-    ensure(late == bench.host.tap.late(), "it went on about it")
+    ensure(bench.host.tap.late() == 0, "it went on about it")
 }
 
 pub(super) async fn says_why_it_can_not_start<S: Subject, C: Core>(bench: &Bench<S, C>) -> Checked {
@@ -298,10 +292,14 @@ pub(super) async fn says_again_how_a_run_ended<S: Subject, C: Core>(
     let (block, run) = bench.block().await?;
     bench.host.tap.trouble(Trouble::EndUnheard);
     bench.host.core.stop(block, Stop::Now);
-    bench.host.settle().await;
+    let broken = |host: &Rig<C>| (!host.is_up()).then_some(());
+    bench
+        .host
+        .until("it said that the run ended", broken)
+        .await?;
     ensure(
-        bench.host.core.ended(block, run).is_none() && !bench.host.is_up(),
-        "it did not say that the run ended",
+        bench.host.core.ended(block, run).is_none(),
+        "the end was heard after all",
     )?;
     bench.cut();
     bench.connect().await?;
