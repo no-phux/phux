@@ -4,7 +4,7 @@ Lock {
       name: "ui.tokens"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
-      commit: "758ef65d073e448284e0d261fdd1e7cc0fb7cee7"
+      commit: "a48ddc8d8ea1261191dc5437dfe8134911e2117c"
       hash: "blake3:04d401fd24117d32fd4fdc60c6bc04cc2caee4d5f4699c1d10ae50c550636571"
       path: "pkg/ui/tokens"
     }
@@ -12,8 +12,8 @@ Lock {
       name: "vt"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
-      commit: "758ef65d073e448284e0d261fdd1e7cc0fb7cee7"
-      hash: "blake3:6c8932d51fcca498f39efea9bccb54351b47c7d091dbaf53c7beb866fa5b110a"
+      commit: "a48ddc8d8ea1261191dc5437dfe8134911e2117c"
+      hash: "blake3:092181ed7a896103a8807153b6bf4ea9736486fccc79e2e8ae07954547a0b549"
       path: "pkg/vt"
       deps: ["ui.tokens"]
       caps: [.Env]
