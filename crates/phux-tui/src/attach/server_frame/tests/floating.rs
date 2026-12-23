@@ -43,3 +43,25 @@ fn a_failed_floating_overlay_holds_its_screen() {
     );
     assert!(slot.exited.is_some());
 }
+
+/// A command that ends at once exits before the reply that names its
+/// terminal: the overlay still holds a failure, and closes on success.
+#[test]
+fn an_exit_that_outruns_the_spawn_reply_still_ends_the_overlay() {
+    let mut h = floating_parked();
+    h.send(exited(7));
+    let outcome = h.send(spawned(tid(2)));
+    assert!(outcome.kill_orphans.is_empty() && outcome.layout_replaced);
+    let slot = &h.mirror.panes[&tid(2)];
+    assert_eq!(
+        slot.floating.as_deref(),
+        Some("Agent Board · exited 7 · any key")
+    );
+    assert!(slot.exited.is_some(), "a key dismisses it");
+
+    let mut h = floating_parked();
+    h.send(exited(0));
+    let outcome = h.send(spawned(tid(2)));
+    assert_eq!(outcome.kill_orphans, vec![tid(2)]);
+    assert!(!h.mirror.panes.contains_key(&tid(2)));
+}

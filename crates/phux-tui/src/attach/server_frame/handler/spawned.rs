@@ -12,7 +12,7 @@ use crate::attach::actions::{
 };
 use crate::attach::outcome::AttachError;
 use crate::attach::paint::content_rect;
-use crate::attach::pane_state::PaneSlot;
+use crate::attach::pane_state::{ExitMark, PaneSlot};
 use crate::render::chrome::status_bar::Notice;
 
 /// Split-pane reply: apply the parked split on Ok, bell on Err.
@@ -25,7 +25,11 @@ pub(super) fn handle_terminal_spawned<W: crate::attach::RenderSink>(
         return Ok(uncertain_spawn(ctx, request_id));
     }
     if let Some(title) = ctx.pending_floating.remove(&request_id) {
-        return handle_floating_spawned(ctx, title, result);
+        let outcome = handle_floating_spawned(ctx, title, result);
+        if ctx.pending_floating.is_empty() {
+            ctx.early_exits.clear();
+        }
+        return outcome;
     }
     // A local split or window spawns into the attached session.
     if (ctx.pending_windows.contains_key(&request_id)
@@ -151,13 +155,24 @@ fn handle_floating_spawned<W: crate::attach::RenderSink>(
         crate::attach::floating::floating_box(content_rect(ctx.viewport_dims, bar, ctx.sidebar))
             .inner;
     // Output may have raced the reply and seeded a plain slot already.
-    let slot = match ctx.panes.entry(new_id) {
+    let slot = match ctx.panes.entry(new_id.clone()) {
         std::collections::hash_map::Entry::Occupied(slot) => slot.into_mut(),
         std::collections::hash_map::Entry::Vacant(slot) => {
             slot.insert(PaneSlot::new_with_size(inner.w.max(1), inner.h.max(1))?)
         }
     };
     slot.floating = Some(title);
+    // So may the exit of a command that ends at once.
+    let ended = slot.exited.take().or_else(|| {
+        let status = ctx.early_exits.remove(&new_id)?;
+        Some(ExitMark {
+            status,
+            signal: None,
+        })
+    });
+    if let Some(mark) = ended {
+        return Ok(end_floating(ctx, &new_id, mark));
+    }
     Ok(FrameOutcome {
         layout_replaced: true,
         size_floating: true,
@@ -182,12 +197,28 @@ pub(super) fn close_floating<W: crate::attach::RenderSink>(
     })
 }
 
-/// The retained floating overlay's process failed: keep its last screen up,
-/// titled with the exit (tmux `-EE`), until any key dismisses it.
-pub(super) fn hold_failed_floating<W: crate::attach::RenderSink>(
+/// The retained floating overlay's process exited: hold a failure on screen,
+/// else close the box and kill its Terminal.
+pub(super) fn end_floating<W: crate::attach::RenderSink>(
     ctx: &mut FrameCtx<'_, W>,
     terminal_id: &ResourceId,
-    mark: crate::attach::pane_state::ExitMark,
+    mark: ExitMark,
+) -> FrameOutcome {
+    if let Some(outcome) = hold_failed_floating(ctx, terminal_id, mark) {
+        return outcome;
+    }
+    ctx.expected_closes.insert(terminal_id.clone());
+    let mut outcome = close_floating(ctx, terminal_id).unwrap_or_default();
+    outcome.kill_orphans.push(terminal_id.clone());
+    outcome
+}
+
+/// The retained floating overlay's process failed: keep its last screen up,
+/// titled with the exit (tmux `-EE`), until any key dismisses it.
+fn hold_failed_floating<W: crate::attach::RenderSink>(
+    ctx: &mut FrameCtx<'_, W>,
+    terminal_id: &ResourceId,
+    mark: ExitMark,
 ) -> Option<FrameOutcome> {
     let slot = ctx.panes.get_mut(terminal_id)?;
     let title = slot.floating.as_mut()?;

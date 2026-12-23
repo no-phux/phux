@@ -106,6 +106,8 @@ struct FrameCtx<'a, W: crate::attach::RenderSink> {
     pending_windows: &'a mut HashMap<u32, PendingWindow>,
     // Floating overlay spawns awaiting their reply, with titles.
     pending_floating: &'a mut HashMap<u32, String>,
+    // Exits seen before the overlay reply that names their terminal.
+    early_exits: &'a mut HashMap<ResourceId, Option<i32>>,
     // Closes this client requested; their pane-exit notice is suppressed.
     expected_closes: &'a mut HashSet<ResourceId>,
     // `request_id` -> Terminal for commands whose `TERMINAL_NOT_FOUND` is the
@@ -187,6 +189,7 @@ pub(in crate::attach) fn handle_server_frame<W: crate::attach::RenderSink>(
         pending_splits,
         pending_windows,
         pending_floating,
+        early_exits,
         expected_closes,
         pending_resource_ops,
         agent_meta,
@@ -240,6 +243,7 @@ pub(in crate::attach) fn handle_server_frame<W: crate::attach::RenderSink>(
         pending_splits,
         pending_windows,
         pending_floating,
+        early_exits,
         expected_closes,
         pending_resource_ops,
         agent_meta,
