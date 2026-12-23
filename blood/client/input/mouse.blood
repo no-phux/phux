@@ -78,6 +78,7 @@ fn Input.mouse(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, m: b
         .Divider { path, upright, area } => {
             if m.kind is .Down && m.button == B_LEFT { i.drag = .Divider { path: path.clone(), upright, area } }
         },
+        .Session { name } if m.kind is .Down && m.button == B_RIGHT => i.out.push(session_actions_of(c, name)),
         _ => { if m.kind is .Down && m.button == B_LEFT { i.choose(c, hit) } },
     }
 }
@@ -85,6 +86,10 @@ fn Input.mouse(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, m: b
 /// `m` is in the pane's own cells.
 fn Input.on_pane(mut i: Input, c: bphux.state.Client, pane: bphux.state.PaneId, m: bphux.state.Mouse, now_ns: u64) {
     let .Some(p) = c.pane(pane) else { return }
+    if i.quiet.contains(pane) {
+        if m.kind is .Down && m.button != B_WHEEL_UP && m.button != B_WHEEL_DOWN && focus_of(c) != .Some(pane.clone()) { i.out.push(.FocusPane { pane: pane.clone() }) }
+        return
+    }
     if m.button == B_WHEEL_UP || m.button == B_WHEEL_DOWN {
         if m.kind is .Down { i.wheel(c, p, m) }
         return

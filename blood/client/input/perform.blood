@@ -18,7 +18,7 @@ fn signal_of(a: Named) -> Option<bphux.state.Signal> {
 fn unsupported(name: str) -> bphux.state.Action { .Unsupported { name: name.clone() } }
 
 fn prompt(ask: bphux.state.Ask, text: str) -> bphux.state.Action {
-    .Show { overlay: .Prompt { ask, text: text.clone(), cursor: text.len() } }
+    .Show { overlay: .Prompt { ask, text: text.clone(), cursor: text.len(), selected: !text.is_empty() } }
 }
 
 fn confirm(text: str, yes: bphux.state.Action) -> bphux.state.Action {
@@ -157,7 +157,14 @@ fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
         "previous-session" => if session_along(c, false) is .Some(name) { .Some(.SwitchSession { name }) } else { .None },
         "new-session" => if a.str_arg("name") is .Some(name) { .Some(.NewSession { name }) } else { .Some(prompt(.NewSession, "")) },
         "rename-session" => if a.str_arg("name") is .Some(name) { .Some(.RenameSession { name }) } else { .Some(prompt(.RenameSession, c.session.name)) },
-        "kill-session" => .Some(confirm("Kill session ${c.session.name} and every program in it?", .KillSession)),
+        "kill-session" => .Some(kill_session(c, a)),
+        "delete-empty-session" => .Some(delete_session(c, a)),
+        "session-actions" => .Some(session_actions(c, a)),
+        "restore-sessions" => .Some(restore_sessions()),
+        "organize" | "organize-session" | "organize-undo" => .Some(organize(c, a.name)),
+        "new-worktree" => .Some(if a.str_arg("branch") is .Some(branch) { new_worktree(c, focus, branch) } else { prompt(.NewWorktree, "") }),
+        "lock-size" => .Some(.LockSize { locked: true }),
+        "unlock-size" => .Some(.LockSize { locked: false }),
         "detach" => .Some(.Detach),
         "toggle-sidebar" => .Some(.ToggleSidebar),
         "focus-sidebar" => .Some(in_sidebar(FIRST_ROW)),

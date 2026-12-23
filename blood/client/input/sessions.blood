@@ -1,0 +1,92 @@
+/// Managing sessions other than by going to them, and what phux itself is run for.
+namespace bphux.input
+
+fn quoted(name: str) -> str { "\"${name}\"" }
+
+/// The session an action is about: its `id`, else its `name`, else this one. An id nobody has any
+/// more is not looked for by name, which another session may have taken.
+fn session_meant(c: bphux.state.Client, a: Named) -> Result<bphux.state.SessionRow, str> {
+    if a.args.any({ e => e.key == "host" }) { return .Err("manage this session by attaching to its host first; nothing was sent") }
+    let id = a.int_arg("id")
+    if id is .None && a.args.any({ e => e.key == "id" }) { return .Err("that is not a session's id; nothing changed") }
+    let name = a.str_arg("name")
+    for s in c.sessions {
+        let same = if id is .Some(n) { s.id.to_i64() == n } else if name is .Some(it) { s.name == it } else { s.id == c.session.id }
+        if same { return .Ok(s.clone()) }
+    }
+    if id is .None && name is .None { .Ok(c.session.clone()) } else { .Err("that session no longer exists; nothing changed") }
+}
+
+fn kill_session(c: bphux.state.Client, a: Named) -> bphux.state.Action {
+    match session_meant(c, a) {
+        .Err(why) => .Say { text: why },
+        .Ok(s) => confirm("Kill session ${s.name} and every program in it?", if s.id == c.session.id { .KillSession } else { .KillSessionId { id: s.id } }),
+    }
+}
+
+/// Asks first. What was added since is the server's to see: it deletes only what is empty.
+fn delete_session(c: bphux.state.Client, a: Named) -> bphux.state.Action {
+    match session_meant(c, a) {
+        .Err(why) => .Say { text: why },
+        .Ok(s) => {
+            let tabs = if s.id == c.session.id { c.tabs.len() } else { s.tabs }
+            if tabs > 0 { return .Say { text: "session ${quoted(s.name)} still holds ${tabs} ${if tabs == 1 { "tab" } else { "tabs" }}; deleting never ends work, kill-session does" } }
+            confirm("Delete empty session ${quoted(s.name)}. Nothing is ended.", .DeleteSession { id: s.id })
+        },
+    }
+}
+
+/// What can be done with a session without going to it first.
+fn session_actions(c: bphux.state.Client, a: Named) -> bphux.state.Action {
+    let name = a.str_arg("name") ?? return unsupported("session-actions without a name")
+    let switch: bphux.state.Action = if a.args.any({ e => e.key == "host" }) { unsupported("switch-session with a host, tab or pane") } else { .SwitchSession { name: name.clone() } }
+    menu("Session ${quoted(name)}", [
+        bphux.state.Choice { label: "Switch to session", action: switch },
+        bphux.state.Choice { label: "Kill session…", action: kill_session(c, a) },
+        bphux.state.Choice { label: "Delete empty session…", action: delete_session(c, a) },
+    ], 0)
+}
+
+/// The same for a row of the session list or the sidebar.
+fn session_actions_of(c: bphux.state.Client, name: str) -> bphux.state.Action {
+    let a = Named.bare("session-actions")
+    a.args.push(toml.Entry { key: "name", value: toml.Value.Str(name.clone()) })
+    if c.sessions.find_index({ s => s.name == name }) is .Some(i) { a.args.push(toml.Entry { key: "id", value: toml.Value.Int(c.sessions[i].id.to_i64()) }) }
+    session_actions(c, a)
+}
+
+fn restore_sessions() -> bphux.state.Action { .RunPhux { args: ["restore"], starting: "", failed: "", then: .SayLast } }
+
+fn organize(c: bphux.state.Client, name: str) -> bphux.state.Action {
+    let args: Vec<str> = match name {
+        "organize-undo" => ["organize", "--undo"],
+        "organize-session" => ["organize", "--", c.session.name.clone()],
+        _ => ["organize"],
+    }
+    let starting = if name == "organize-undo" { "Undoing the last organize run…" } else { "Organizing… the result will appear here." }
+    .RunPhux { args, starting, failed: "Organize failed", then: .ShowAll }
+}
+
+/// A worktree beside the repository the pane is in, and the session bound to it.
+fn new_worktree(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, branch: str) -> bphux.state.Action {
+    let failed = "could not create worktree ${branch}"
+    let host = if focus is .Some(id) { id.host.clone() } else { "" }
+    if !host.is_empty() { return .Say { text: "${failed}: ${host} is another machine; run it there" } }
+    let dir = ""
+    if focus is .Some(id) { if c.pane(id) is .Some(p) { dir = p.cwd.clone() } }
+    if dir.is_empty() { return .Say { text: "${failed}: the focused pane reports no directory" } }
+    .RunPhux { args: ["worktree", "new", "--repo", dir, "--json", "--", branch.clone()], starting: "", failed, then: .GoToSession }
+}
+
+/// False for what core does not carry out yet, so that the palette does not offer it.
+fn carried_out(a: bphux.state.Action) -> bool {
+    match a {
+        .Unsupported { .. } | .LockSize { .. } | .RunPhux { .. } => false,
+        .Show { overlay } => match overlay {
+            .Confirm { yes, .. } => !(yes is .DeleteSession { .. }),
+            .Prompt { ask, .. } => ask != .NewWorktree,
+            _ => true,
+        },
+        _ => true,
+    }
+}
