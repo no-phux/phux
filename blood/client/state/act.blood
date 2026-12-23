@@ -121,7 +121,12 @@ fn Core.act_on_pane(mut c: Core, a: Action) {
             let before = c.edits.clone()
             c.edit(.Ratio { a: m.a, b: m.b, ratio: m.ratio.to_f32() })
             // A pane keeps two cells each way.
-            if lay(c.client.tabs[i].root, c.area).any({ s => s.rect.w < 2 || s.rect.h < 2 }) {
+            // Laying out again can take the tab away, when its programs ended meanwhile.
+            let crushed = match c.client.tab() {
+                .Some(t) => lay(t.root, c.area).any({ s => s.rect.w < 2 || s.rect.h < 2 }),
+                .None => false,
+            }
+            if crushed {
                 c.edits = before
                 c.place()
             }

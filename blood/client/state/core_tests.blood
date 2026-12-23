@@ -1,0 +1,29 @@
+namespace bphux.state
+
+/// A client showing the two tabs of `doc()`, as after an attach.
+fn a_core() -> Core {
+    let c = Core.new(80, 24, id16(7))
+    c.client.connection = .Attached
+    c.doc = doc()
+    c.members = [member(1), member(2), member(3), member(4)]
+    c.place()
+    c
+}
+
+test "moving a divider as its tab goes away does nothing" {
+    let c = a_core()
+    assert c.client.tabs.len() == 2
+    // The members were read again and every program has ended; the layout has not been read yet.
+    c.members.clear()
+    c.act(.ResizePane { to: .Right, cells: 5 })
+    assert c.client.tabs.is_empty()
+}
+
+test "a divider that would leave a pane one row stays put" {
+    let c = a_core()
+    let _ = c.focus_pane(at(2))
+    c.act(.ResizePane { to: .Up, cells: 11 })
+    assert c.edits.is_empty()
+    c.act(.ResizePane { to: .Left, cells: 8 })
+    assert c.edits.len() == 1 && c.client.tabs[0].root is .Split { ratio, .. } && ratio < 0.41 && ratio > 0.39
+}
