@@ -23,6 +23,7 @@ use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
 use phux_protocol::input::paste::{PasteEvent, PasteTrust};
 
 mod csi;
+mod held;
 mod key;
 mod osc52;
 mod osc_color;
@@ -73,6 +74,7 @@ pub struct StdinParser {
     osc52: osc52::Osc52Capture,
     /// OSC 10/11 answers and DEC 2031 scheme reports.
     colors: osc_color::ColorCapture,
+    held: held::HeldButton,
 }
 
 impl Default for StdinParser {
@@ -91,6 +93,7 @@ impl StdinParser {
             paste_buf: Vec::new(),
             osc52: osc52::Osc52Capture::new(),
             colors: osc_color::ColorCapture::new(),
+            held: held::HeldButton::new(),
         }
     }
 
@@ -272,7 +275,9 @@ impl StdinParser {
                 self.colors.note_scheme_change();
                 return;
             }
+            let first = out.len();
             dispatch_csi(&params, final_byte, out);
+            self.held.name_release(&mut out[first..]);
             return;
         }
         // Unexpected byte inside a CSI — abort cleanly. xterm-vt100 behavior
@@ -454,7 +459,9 @@ impl StdinParser {
         self.buf.clear();
         self.state = State::Ground;
         // X10 offsets all three values by 32; urxvt-1015 only the button.
+        let first = out.len();
         dispatch_legacy_mouse(cb, cx.saturating_sub(0x20), cy.saturating_sub(0x20), out);
+        self.held.name_release(&mut out[first..]);
     }
 }
 

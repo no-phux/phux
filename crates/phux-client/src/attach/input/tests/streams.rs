@@ -61,6 +61,34 @@ fn mouse_reports_decode() {
     }
 }
 
+/// A drag ends with the release of the button that began it, and X10 and
+/// urxvt reports do not say which that is. Copy mode kept the keyboard after
+/// such a drag.
+#[test]
+fn an_old_release_names_the_button_that_was_held() {
+    let releases = |reports: &[u8]| -> Vec<MouseButton> {
+        StdinParser::new()
+            .feed(reports)
+            .iter()
+            .filter_map(|event| match event {
+                InputEvent::Mouse(m) if m.action == MouseAction::Release => Some(m.button),
+                _ => None,
+            })
+            .collect()
+    };
+    let (left, right) = (MouseButton::Left, MouseButton::Right);
+    // Press, drag, release; and a second release, of nothing.
+    let x10 = b"\x1b[M\x20\x21\x21\x1b[M\x40\x22\x21\x1b[M\x23\x22\x21\x1b[M\x23\x22\x21";
+    assert_eq!(releases(x10), [left, MouseButton::Unknown]);
+    assert_eq!(releases(b"\x1b[34;5;3M\x1b[35;5;3M"), [right]);
+    // A wheel turn while the button is down holds nothing of its own.
+    let wheel = b"\x1b[M\x20\x21\x21\x1b[M\x60\x21\x21\x1b[M\x23\x22\x21";
+    assert_eq!(releases(wheel), [left]);
+    // Motion with no button held means that a release was missed.
+    let missed = b"\x1b[M\x20\x21\x21\x1b[M\x43\x21\x21\x1b[M\x23\x22\x21";
+    assert_eq!(releases(missed), [MouseButton::Unknown]);
+}
+
 #[test]
 fn focus_reports_decode() {
     for (input, expected) in [
