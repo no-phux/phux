@@ -16,7 +16,7 @@ export async function olderCheck(
 ): Promise<void> {
   const desk = new Server(phux);
   const work = new Server(phux);
-  const lines = (): string[] => desk.screen(DESK).lines;
+  const lines = (): readonly string[] => desk.screen(DESK).lines;
   const keys = (...sent: string[]): void => void desk.run("send-keys", DESK, ...sent);
   const step = async (what: string, ready: () => boolean): Promise<void> => {
     try {
