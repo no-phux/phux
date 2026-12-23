@@ -30,6 +30,9 @@ pub struct ResizeRequest {
     pub resync_for: Option<ResyncTarget>,
 }
 
+/// The newest size, and when the first one not applied yet was asked for.
+type Asked = Option<(Turn, ResizeRequest)>;
+
 /// Latest geometry plus a bounded, lossless-under-backpressure recovery queue.
 ///
 /// Geometry is state, not a work item: replacing it must never lose the final
@@ -37,7 +40,7 @@ pub struct ResizeRequest {
 /// ordered and bounded independently, including its target generation.
 #[derive(Debug, Clone)]
 pub struct ResizeSender {
-    geometry: std::sync::Arc<std::sync::Mutex<Option<ResizeRequest>>>,
+    geometry: std::sync::Arc<std::sync::Mutex<Asked>>,
     wake: mpsc::Sender<()>,
     recovery: mpsc::Sender<ResizeRequest>,
 }
@@ -45,7 +48,7 @@ pub struct ResizeSender {
 /// Actor-side receiver for [`ResizeSender`].
 #[derive(Debug)]
 pub struct ResizeReceiver {
-    geometry: std::sync::Arc<std::sync::Mutex<Option<ResizeRequest>>>,
+    geometry: std::sync::Arc<std::sync::Mutex<Asked>>,
     wake: mpsc::Receiver<()>,
     recovery: mpsc::Receiver<ResizeRequest>,
 }
@@ -87,11 +90,14 @@ impl ResizeSender {
         if self.wake.try_send(()) == Err(mpsc::error::TrySendError::Closed(())) {
             return Err(mpsc::error::TrySendError::Closed(request));
         }
-        if let Some(previous) = pending.as_ref() {
+        let mut turn = Turn::now();
+        if let Some((first, previous)) = pending.as_ref() {
+            // Input that came between the two must not see an older size.
+            turn = *first;
             request.cell_px = request.cell_px.or(previous.cell_px);
             request.resync_clients |= previous.resync_clients;
         }
-        *pending = Some(request);
+        *pending = Some((turn, request));
         drop(pending);
         Ok(())
     }
@@ -121,6 +127,18 @@ impl ResizeReceiver {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take()
+            .map(|(_, request)| request)
+    }
+
+    /// The size to apply before input that came in at `turn`, if one that
+    /// was asked for earlier still waits.
+    #[must_use]
+    pub fn take_geometry_before(&self, turn: Turn) -> Option<ResizeRequest> {
+        self.geometry
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take_if(|(first, _)| *first < turn)
+            .map(|(_, request)| request)
     }
 
     /// Geometry precedes recovery so the replacement cut has the latest size.

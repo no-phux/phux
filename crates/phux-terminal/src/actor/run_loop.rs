@@ -336,7 +336,7 @@ impl TerminalActor {
     }
 
     /// Apply one resize request and arm the resync it earns.
-    fn service_resize_request(
+    pub(super) fn service_resize_request(
         &mut self,
         req: ResizeRequest,
         resync: &mut ResyncDebounce,
