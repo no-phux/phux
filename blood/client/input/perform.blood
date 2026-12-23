@@ -103,6 +103,7 @@ fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
         "copy-pane-link" => if focus is .Some(p) { .Some(.CopyText { text: "phux://pane/${pane_label(p)}" }) } else { .None },
         "url-picker" => .Some(link_menu(c, focus)),
         "find-in-panes" => .Some(if a.str_arg("text") is .Some(text) { .Find { text } } else { prompt(.FindInPanes, "") }),
+        "find-jump" => .Some(find_jump(c, a)),
         "copy-text" => if a.str_arg("text") is .Some(text) { .Some(.CopyText { text }) } else { .None },
         "scroll-page-up" | "scroll-page-down" | "scroll-half-page-up" | "scroll-half-page-down" => {
             let .Some(id) = focus else { return .None }
