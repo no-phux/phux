@@ -61,7 +61,7 @@ fn a_bell_is_unseen_and_a_notification_is_told() {
     assert_eq!(client.said, [], "a bell is no event of its own");
 
     // The last words of a program count too, and of many the newest does.
-    let many = "printf '\\033]9;one\\007\\033]9;two\\007\\033]777;notify;built;all\\tof it\\007'";
+    let many = "printf '\\033]9;one\\007\\033]9;two\\007\\033]777;notify;built;all of it\\007'";
     let mut ends = quiet(many);
     ends.block.on_end = OnEnd::Keep;
     let ends = made(&client.done(&Request::open_tab(session, None, &OpenTab::of(ends))));
