@@ -1,10 +1,9 @@
 //! One loop iteration: settle the view, then park on the wake-up sources.
 
 use super::{
-    AtomicBool, AttachError, Connection, ESC_FLUSH_IDLE, Ordering, RepaintLevel,
-    SYNC_OUTPUT_WATCHDOG, SidebarReservation, Signal, StatusBarPainter, Step,
-    desired_mouse_capture, mark_focused_seen, peer_gone, sync_hover_tracking, sync_mouse_capture,
-    update_which_key_deadline,
+    AtomicBool, AttachError, Connection, Ordering, RepaintLevel, SYNC_OUTPUT_WATCHDOG,
+    SidebarReservation, Signal, StatusBarPainter, Step, desired_mouse_capture, mark_focused_seen,
+    peer_gone, sync_hover_tracking, sync_mouse_capture, update_which_key_deadline,
 };
 use crate::attach::driver::terminal::{
     outer_title, program_cursor_color, sync_outer_cursor_color, sync_outer_title,
@@ -434,12 +433,12 @@ impl super::SessionLoop {
             .min()
     }
 
-    /// Arm the bare-ESC timer only while a lone ESC is pending, anchored to
-    /// the first iteration that saw it.
-    fn arm_esc_flush(&mut self) {
-        if self.parser.esc_pending() {
+    /// Arm the bare-ESC timer only while silence would settle what was typed,
+    /// anchored to the first iteration that saw it.
+    pub(super) fn arm_esc_flush(&mut self) {
+        if let Some(wait) = self.parser.flush_after() {
             self.esc_deadline
-                .get_or_insert_with(|| tokio::time::Instant::now() + ESC_FLUSH_IDLE);
+                .get_or_insert_with(|| tokio::time::Instant::now() + wait);
         } else {
             self.esc_deadline = None;
         }

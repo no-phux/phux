@@ -61,11 +61,16 @@ impl Wait {
     }
 }
 
+/// So many may wait before it is worth looking for those nobody waits for.
+const FEW: usize = 64;
+
 /// Everyone who waits, by the connection that was asked. A number is easy to
 /// guess, so an answer from any other counts for nothing.
 #[derive(Debug, Default)]
 pub(super) struct Waits {
     all: BTreeMap<(ConnId, To), Wait>,
+    /// How many were left when those nobody waits for were last dropped.
+    swept: usize,
     last: u32,
 }
 
@@ -76,7 +81,11 @@ impl Waits {
     }
 
     pub(super) fn add(&mut self, id: ConnId, wait: Wait) {
-        self.all.retain(|_, wait| !wait.is_given_up());
+        // Not each time: thousands of keys may wait for a program.
+        if self.all.len() >= FEW.max(2 * self.swept) {
+            self.all.retain(|_, wait| !wait.is_given_up());
+            self.swept = self.all.len();
+        }
         self.all.insert((id, wait.to()), wait);
     }
 

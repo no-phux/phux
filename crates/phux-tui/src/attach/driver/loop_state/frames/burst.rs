@@ -114,7 +114,7 @@ impl super::super::SessionLoop {
             return Ok(None);
         }
         let Some(frame) = self.intercept_peer_reply(conn, frame, repaint).await? else {
-            return Ok(None);
+            return self.settle_missed_exits(conn, out, sidebar, repaint).await;
         };
         let defer_paint = !paint.now || frame_defers_paint(paint.coalesced, &frame);
         if !paint.now
@@ -133,7 +133,9 @@ impl super::super::SessionLoop {
     }
 
     /// Apply one frame and surface an exit, if this frame ended the attach.
-    async fn apply_frame_step<W: crate::attach::RenderSink>(
+    pub(in crate::attach::driver::loop_state) async fn apply_frame_step<
+        W: crate::attach::RenderSink,
+    >(
         &mut self,
         conn: &mut Connection,
         out: &mut W,

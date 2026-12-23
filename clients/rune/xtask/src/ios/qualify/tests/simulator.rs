@@ -406,8 +406,7 @@ fn a_dead_server_fails_liveness_and_stops_cleanly() {
 #[test]
 fn server_pid_receipt_failure_still_stops_owned_server() {
     let mut fixture = Fixture::new(|_| |_: &[String]| ok());
-    fs::write(&fixture.lane.phux, "#!/bin/sh\nexec /bin/sleep 30\n").unwrap();
-    fs::set_permissions(&fixture.lane.phux, fs::Permissions::from_mode(0o700)).unwrap();
+    crate::script::script(&fixture.lane.phux, "#!/bin/sh\nexec /bin/sleep 30\n");
     // Pre-creating a directory makes writing server-pid.txt fail deterministically.
     fs::create_dir(fixture.out("server-pid.txt")).unwrap();
     let result = supervise(&mut fixture.lane, |lane| lane.start_server().map(|_| ()));

@@ -447,18 +447,15 @@ fn the_copied_mark_ends_on_its_own() {
 
 #[test]
 fn a_too_old_server_upgrades_in_place_or_installs_what_is_due() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let phux = dir.path().join("phux");
     // No installed CLI or server: the stand-in records argv and answers the
     // updater contract.
-    std::fs::write(
+    crate::test_support::script(
         &phux,
         "#!/bin/sh\nprintf '%s ' \"$@\" > \"$0.args\"\n\
          echo '{\"schema_version\":2,\"server_handoff\":{\"result\":\"upgrading\"}}'\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&phux, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let run = |manage_phux: bool, cli: Option<Cli>| {
         let mut updater = updater();
         updater.manage_phux = manage_phux;

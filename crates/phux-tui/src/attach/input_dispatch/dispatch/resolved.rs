@@ -212,7 +212,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         let InputEvent::Key(key_event) = ev else {
             return Ok(StageOutcome::PASS);
         };
-        let Some(outcome) = consume_chord(self.ctx, key_event) else {
+        let Some(outcome) = consume_chord(self.ctx.resolver, key_event) else {
             return Ok(StageOutcome::PASS);
         };
         match outcome {

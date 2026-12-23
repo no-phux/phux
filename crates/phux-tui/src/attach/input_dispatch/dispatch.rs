@@ -31,10 +31,11 @@ use crate::render::overlay::{
 };
 
 use super::args::switch_session_args;
+use super::chords::{ChordOutcome, consume_chord};
 use super::chrome_drag;
 use super::ctx::{DispatchCtx, DividerGrab, DragGrab, WindowStrip};
 use super::deferred::DeferredArrangementEdit;
-use super::effects::{ChordOutcome, apply_action_effects, consume_chord};
+use super::effects::apply_action_effects;
 use super::run_action::run_action;
 
 mod mouse;

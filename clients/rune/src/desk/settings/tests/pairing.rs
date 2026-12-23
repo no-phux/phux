@@ -1,7 +1,6 @@
 //! Pairing a phone without a tailnet, against a stub `phux` that records
 //! what it was asked.
 
-use std::os::unix::fs::PermissionsExt as _;
 use std::time::{Duration, Instant};
 
 use super::runtime;
@@ -18,15 +17,13 @@ fn pairing_without_a_tailnet_mints_an_iroh_code() {
         r#"{{"connect_link":"https://phux.sh/connect?iroh=iroh://{}&ca=x#token=t","credential_id":"c1"}}"#,
         "ab".repeat(32)
     );
-    std::fs::write(
+    crate::test_support::script(
         &stub,
-        format!(
+        &format!(
             "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\nprintf '%s' '{doc}'\n",
             args.display()
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
 
     let mut desk = crate::test_support::window();
     desk.settings_open = true;

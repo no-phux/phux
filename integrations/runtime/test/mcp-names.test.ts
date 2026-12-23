@@ -9,7 +9,6 @@ import { createPhuxTools, DEPRECATED_ARGUMENTS, DEPRECATED_TOOLS } from "../src/
 const CONTEXT = { sessionID: "test", messageID: "message", id: "call", agent: "test" };
 /** Arguments MCP's twin does not have, by tool; every tool also takes local_timeout_ms. */
 const TS_ONLY: Readonly<Record<string, readonly string[]>> = {
-  phux_wait: ["regex", "tail", "output_only"],
   phux_agent_prompt: ["wait"],
 };
 

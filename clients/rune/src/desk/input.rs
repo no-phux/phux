@@ -77,7 +77,7 @@ impl Desk {
         if self.pane_number_key(event) {
             return true;
         }
-        let chord = keys::event_chord(&event.key, event.mods, tx.physical_key());
+        let chord = keys::event_chord(&event.key, event.mods, tx.key_base(), tx.physical_key());
         let action = chord.and_then(|chord| self.features.keys.action(chord));
         if let Some(modal) = self.modal() {
             self.features.typing.cancel();

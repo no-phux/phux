@@ -311,6 +311,7 @@ impl Inner {
             output: output.clone(),
             formats: specs.flat_map(|spec| spec.formats.clone()).collect(),
             size: None,
+            up: None,
         };
         Some((self.io(at)?, view))
     }

@@ -235,12 +235,16 @@ impl Owner {
         scroll: Scroll,
     ) -> Result<EngineOutcome, EngineError> {
         let active = self.kernel.published_engine_mut(id).is_some();
+        let before = self.viewport_offset(id)?;
         if active {
             self.scroll_active(id, scroll)?;
         } else {
             self.scroll_replica(id, scroll)?;
             self.remember_closed_scroll(id)?;
         }
+        let moved = self.viewport_offset(id)?.wrapping_sub(before).cast_signed();
+        let scrolled = &mut self.presentation_mut(id)?.scrolled;
+        *scrolled = scrolled.wrapping_add(moved);
         self.render_and_publish(id)?;
         Ok(EngineOutcome {
             effects: self.effects.take(),
@@ -248,12 +252,15 @@ impl Owner {
         })
     }
 
-    fn scroll_active(&mut self, id: &ResourceId, scroll: Scroll) -> Result<(), EngineError> {
-        let previous = self
-            .terminal(id)?
+    fn viewport_offset(&self, id: &ResourceId) -> Result<u64, EngineError> {
+        self.terminal(id)?
             .scrollbar()
-            .map_err(|error| engine_error(error.to_string()))?
-            .offset;
+            .map(|bar| bar.offset)
+            .map_err(|error| engine_error(error.to_string()))
+    }
+
+    fn scroll_active(&mut self, id: &ResourceId, scroll: Scroll) -> Result<(), EngineError> {
+        let previous = self.viewport_offset(id)?;
         self.scroll_replica(id, scroll)?;
         if let Err(error) = self.update_history_viewport(id) {
             // Explicit anchors or newly created views may have consumed the

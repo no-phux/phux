@@ -67,6 +67,7 @@ fn a_linked_creator_starts_is_typed_into_and_ends() {
             output: tag("screen"),
             formats: echo.declare().flavors[0].outputs[0].formats.clone(),
             size: None,
+            up: None,
         };
         let cut = Core::view(&server, block, view).await.unwrap();
         assert_eq!(cut.after, seq);
@@ -217,6 +218,7 @@ fn a_noisy_stream_costs_nobody_else_anything() {
                 output: screen.clone(),
                 formats: vec![tag("text/plain")],
                 size: None,
+                up: None,
             };
             let cut = Core::view(&server, blocks[0], view).await.unwrap();
             assert_eq!((seq, bytes.as_slice()), (cut.after, &cut.body[..]));

@@ -4,7 +4,7 @@
 use phux_protocol::ResourceId;
 
 use crate::attach::actions;
-use crate::attach::input_dispatch::args::{index_arg, kill_resource_frame, name_arg};
+use crate::attach::input_dispatch::args::{index_arg, kill_resource_frame, name_arg, offset_index};
 use crate::attach::input_dispatch::ctx::DispatchCtx;
 use crate::attach::input_dispatch::effects::ActionEffects;
 use crate::attach::input_dispatch::pickers::switch_window;
@@ -329,17 +329,6 @@ pub(in crate::attach) fn move_window(
     }
     effects.layout_mutated = true;
     effects.set_metadata = true;
-}
-
-/// `from` moved `delta` slots, clamped to `0..len`.
-fn offset_index(from: usize, delta: i64, len: usize) -> usize {
-    let last = len.saturating_sub(1);
-    let magnitude = usize::try_from(delta.unsigned_abs()).unwrap_or(usize::MAX);
-    if delta < 0 {
-        from.saturating_sub(magnitude)
-    } else {
-        from.saturating_add(magnitude).min(last)
-    }
 }
 
 /// Rename the active window, directly or through the interactive prompt.

@@ -7,6 +7,7 @@ use super::spawned::close_floating;
 use super::{FrameCtx, FrameOutcome, pane_label};
 use crate::attach::actions::fold_out;
 use crate::attach::outcome::{AttachEnd, describe_exit};
+use crate::attach::pane_state::{EarlyExit, ExitMark};
 use crate::attach::session_mirror::unarranged_members;
 use crate::render::chrome::status_bar::Notice;
 
@@ -35,6 +36,7 @@ pub(super) fn handle_terminal_closed<W: crate::attach::RenderSink>(
     // Drain the expectation unconditionally, so a later spontaneous death of a
     // reused id still notifies.
     let expected = ctx.expected_closes.remove(terminal_id);
+    note_early_close(ctx, terminal_id, exit_status, signal);
     if let Some(outcome) = close_floating(ctx, terminal_id) {
         ctx.members.remove(terminal_id);
         return outcome;
@@ -56,6 +58,25 @@ pub(super) fn handle_terminal_closed<W: crate::attach::RenderSink>(
         exit_status,
         pane_exit_notices(terminal_id, exit_status, expected),
     )
+}
+
+/// A terminal in no window closed while an overlay's spawn reply is out: it may
+/// be that overlay's, and the reply must not open a box nothing will end.
+/// An exit already seen says more than the close.
+fn note_early_close<W: crate::attach::RenderSink>(
+    ctx: &mut FrameCtx<'_, W>,
+    terminal_id: &ResourceId,
+    status: Option<i32>,
+    signal: Option<i32>,
+) {
+    if ctx.pending_floating.is_empty() || ctx.workspace.group_of(terminal_id).is_some() {
+        return;
+    }
+    let seen = ctx.panes.get(terminal_id).and_then(|slot| slot.exited);
+    let seen = seen.or_else(|| ctx.early_exits.get(terminal_id).map(|end| end.mark));
+    let mark = seen.unwrap_or(ExitMark { status, signal });
+    ctx.early_exits
+        .insert(terminal_id.clone(), EarlyExit { mark, closed: true });
 }
 
 /// Fold a Terminal that no longer exists out of this client's projection
