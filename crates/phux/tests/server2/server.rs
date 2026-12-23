@@ -81,7 +81,11 @@ pub struct Server {
 
 impl Server {
     pub fn new() -> Self {
-        let home = tempfile::tempdir().unwrap();
+        Self::at(tempfile::tempdir().unwrap())
+    }
+
+    /// One for the person whose home this is.
+    pub fn at(home: TempDir) -> Self {
         let child = Self::start(home.path());
         Self { home, child }
     }

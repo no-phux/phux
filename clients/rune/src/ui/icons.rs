@@ -28,6 +28,11 @@ icon!(
     "M10.5 3l2.5 2.5-7 7H3.5V10zM9 4.5l2.5 2.5"
 );
 icon!(PLUS, "phux-plus", "M8 4v8M4 8h8");
+icon!(
+    CHAT,
+    "phux-chat",
+    "M3.5 3h9A1.5 1.5 0 0 1 14 4.5v5a1.5 1.5 0 0 1-1.5 1.5H7l-3 2.5V11h-.5A1.5 1.5 0 0 1 2 9.5v-5A1.5 1.5 0 0 1 3.5 3z"
+);
 icon!(PIN, "phux-pin", "M5 2h6l-1 5 2.5 2v1h-9V9L6 7zM8 10v4");
 icon!(
     LOCK,

@@ -162,6 +162,7 @@ fn update_joins() -> Recording {
             |d| {
                 d.updater.install = Ok("/not-an-installed-app".into());
                 d.updater.staged = Some("999.0.0".into());
+                d.updater.reopen();
             },
             1.0,
         );

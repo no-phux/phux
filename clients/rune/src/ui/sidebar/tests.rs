@@ -164,6 +164,7 @@ fn twins_with_an_agent_still_name_their_pane() {
                 glyph: None,
             },
             mark: crate::activity::Mark::Done,
+            unread: false,
             panes: 1,
             split: None,
             tab: None,
@@ -506,6 +507,7 @@ fn long_split_captions_leave_room_to_hit_a_short_neighbour() {
 }
 
 mod actions;
+mod unread;
 
 /// Whether `node`'s accessibility `field` (`states`, `actions`) lists `word`.
 fn lists(node: &rune::rune_json::Value, field: &str, word: &str) -> bool {

@@ -1,7 +1,8 @@
 use super::*;
 
-/// A storm of live resizes coalesces into one resync.
-#[tokio::test]
+/// A storm of live resizes coalesces into one resync. The clock is paused: a
+/// busy machine would let this look before the actor's own timer was served.
+#[tokio::test(start_paused = true)]
 async fn rapid_resizes_coalesce_into_one_resync_snapshot() {
     on_local!(async {
         let bundle = TerminalActor::new_with_seed(80, 24, b"drag-marker").expect("seed");

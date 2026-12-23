@@ -99,7 +99,8 @@ impl Desk {
     /// The presence when it may have moved since the host last took it.
     /// `None` while not attached: a dropped link says nothing about agents.
     pub fn take_presence(&mut self) -> Option<Presence> {
-        if self.connection.status != Status::Attached {
+        // The demo's agents are not on any computer to show while closed.
+        if self.connection.status != Status::Attached || self.demo() {
             return None;
         }
         self.write_live();

@@ -47,6 +47,12 @@ pub fn disarm_interrupt_leave() {
     handler::disarm_interrupt_leave();
 }
 
+/// Say that the client handles SIGINT, SIGTERM and SIGHUP from now on. Until
+/// then [`enable_terminal_escape_restore`] has them restore the terminal.
+pub fn ending_signals_are_handled() {
+    handler::ending_signals_are_handled();
+}
+
 /// Downgrade the SIGSEGV/SIGBUS/SIGABRT handlers to termios-only restoration.
 /// Call when TUI modes are disabled.
 pub fn disable_terminal_escape_restore() {

@@ -121,11 +121,14 @@ fn screen(shell: &Shell, t: &Tokens) -> Vec<El> {
             primary("handset-confirm", "Pair & Connect", t).on_press(Desk::handset_confirm),
             quiet("handset-cancel", "Cancel", t).on_press(Desk::handset_cancel),
         ],
-        Stage::Enrolling(invite) => vec![
+        Stage::Enrolling(invite, code) => vec![
             hero(
                 "handset-enrolling",
                 &format!("Pairing with {}\u{2026}", invite.name),
-                "Giving this phone its own key. This takes a few seconds.",
+                &code.as_ref().map_or_else(
+                    || "Giving this phone its own key. This takes a few seconds.".to_owned(),
+                    |code| format!("Confirm this code on your computer: {code}"),
+                ),
                 t,
             )
             .role("status"),
@@ -188,6 +191,8 @@ fn welcome(shell: &Shell, t: &Tokens) -> Vec<El> {
             quiet("handset-back", "Back to your computers", t)
                 .on_press(|d: &mut Desk, _: &mut Tx| d.handset_add(false)),
         );
+    } else if shell.current.is_none() && shell.computers.is_empty() {
+        parts.push(quiet("handset-demo", "Look around first", t).on_press(Desk::handset_demo));
     }
     parts
 }
