@@ -158,6 +158,7 @@ impl TerminalActor {
                     NativeCursorKey::new(req.owner, req.stream_id),
                     id,
                     req.limits,
+                    req.max_rows,
                     required_bytes,
                     required_rows,
                 )
@@ -251,9 +252,15 @@ impl TerminalActor {
         key: NativeCursorKey,
         id: HistoryFrameId,
         limits: phux_protocol::caps::BootstrapLimits,
+        asked_rows: u32,
         required_bytes: usize,
         required_rows: usize,
     ) -> (FrameKind, bool) {
+        let most_rows = if asked_rows > phux_protocol::FORMER_MAX_HISTORY_PAGE_ROWS {
+            phux_protocol::MAX_HISTORY_PAGE_ROWS
+        } else {
+            phux_protocol::FORMER_MAX_HISTORY_PAGE_ROWS
+        };
         let frame = match (
             u32::try_from(required_bytes),
             u32::try_from(required_rows.max(1)),
@@ -261,7 +268,7 @@ impl TerminalActor {
             (Ok(required_bytes), Ok(required_rows))
                 if required_bytes != 0
                     && required_bytes <= limits.max_history_page_bytes()
-                    && required_rows <= phux_protocol::MAX_HISTORY_PAGE_ROWS =>
+                    && required_rows <= most_rows =>
             {
                 id.rejected(
                     phux_protocol::wire::frame::HistoryRejectionReason::TooSmall,

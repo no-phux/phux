@@ -1,4 +1,5 @@
 //! A pane whose history cannot be sent costs that history, never the attach.
+//! One whose pieces are only long is sent whole to a client that takes them.
 
 use std::time::Duration;
 
@@ -9,6 +10,7 @@ use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{
     AttachTarget, FrameKind, HistoryTombstoneReason, SpawnResult, ViewportInfo,
 };
+use phux_protocol::{FORMER_MAX_HISTORY_PAGE_ROWS, MAX_HISTORY_PAGE_ROWS};
 use phux_server::LaunchCommand;
 use phux_server_testkit::{
     Spawn, SpawnedServer, attach_focused, command, connect_as, get_state, recv_typed, run_local,
@@ -42,19 +44,21 @@ async fn spawn(owner: &mut UnixStream, cols: u16, lines: &str) -> ResourceId {
     pane
 }
 
-/// Attaches with native snapshots, a page of history holding `page` bytes. Every
-/// pane in `panes` must come, the first one `cols` wide. Returned is how its history ends.
+/// Attaches with native snapshots, asking for at most `page` bytes and rows of
+/// history at a time. Every pane in `panes` must come, the first one `cols`
+/// wide. Returned is how many rows of its history came, or why it ended early.
 async fn attach(
     server: &SpawnedServer,
-    page: u32,
+    page: (u32, u32),
     cols: u16,
     panes: &[&ResourceId],
-) -> HistoryTombstoneReason {
+) -> Result<u32, HistoryTombstoneReason> {
+    let (max_bytes, max_rows) = page;
     let mut probe = server.connect().await;
     wait_for_server_screen_text(&mut probe, panes[0], "printed", Duration::from_secs(20)).await;
     let caps = ClientCapabilities::new().with_bootstrap(
         BootstrapCapabilities::new()
-            .with_limits(BootstrapLimits::new(64 * 1024, page).unwrap())
+            .with_limits(BootstrapLimits::new(64 * 1024, max_bytes).unwrap())
             .with_native(
                 EngineCodec::LibghosttySnapshotV1,
                 EngineFeatureSet::required_native(),
@@ -103,22 +107,29 @@ async fn attach(
         assert!(came.contains(pane), "{pane:?} did not come: {came:?}");
     }
     let (stream_id, bootstrap_id, mut cursor) = history.unwrap();
+    let mut came = 0;
     loop {
         let more = FrameKind::HistoryRequest {
             terminal_id: panes[0].clone(),
             stream_id,
             bootstrap_id,
             cursor,
-            max_bytes: page,
-            max_rows: phux_protocol::MAX_HISTORY_PAGE_ROWS,
+            max_bytes,
+            max_rows,
         };
         send_frame(&mut stream, &more).await;
         cursor = loop {
             match recv_typed(&mut stream).await.1 {
-                FrameKind::HistoryPage { next_cursor, .. } => {
-                    break next_cursor.expect("the history must not end as if it were whole");
+                FrameKind::HistoryPage {
+                    next_cursor, rows, ..
+                } => {
+                    came += rows;
+                    match next_cursor {
+                        Some(next) => break next,
+                        None => return Ok(came),
+                    }
                 }
-                FrameKind::HistoryTombstone { reason, .. } => return reason,
+                FrameKind::HistoryTombstone { reason, .. } => return Err(reason),
                 _ => {}
             }
         };
@@ -132,16 +143,21 @@ fn a_thin_pane_with_a_long_history_attaches_alone_and_beside_another() {
         let mut first = server.connect().await;
         let wide = attach_focused(&mut first, SESSION).await;
         let thin = spawn(&mut first, 10, "seq 1 20000").await;
-        let reason = attach(&server, 1024 * 1024, 10, &[&thin, &wide]).await;
-        assert_eq!(reason, HistoryTombstoneReason::Limit);
+        let former = (1024 * 1024, FORMER_MAX_HISTORY_PAGE_ROWS);
+        let history = attach(&server, former, 10, &[&thin, &wide]).await;
+        assert_eq!(history, Err(HistoryTombstoneReason::Limit));
+        let whole = (1024 * 1024, MAX_HISTORY_PAGE_ROWS);
+        let history = attach(&server, whole, 10, &[&thin, &wide]).await;
+        // The last 20 lines are the screen, with "printed" and the cursor.
+        assert_eq!(history, Ok(20_000 + 2 - 20));
 
         let kill = phux_protocol::wire::frame::Command::KillResource {
             terminal_id: wide,
             operation_id: None,
         };
         command(&mut first, 7, kill).await;
-        let reason = attach(&server, 1024 * 1024, 10, &[&thin]).await;
-        assert_eq!(reason, HistoryTombstoneReason::Limit);
+        let history = attach(&server, former, 10, &[&thin]).await;
+        assert_eq!(history, Err(HistoryTombstoneReason::Limit));
         drop(first);
         server.stop().await;
     });
@@ -155,8 +171,9 @@ fn a_pane_that_cannot_be_encoded_comes_with_its_screen_only() {
         let other = attach_focused(&mut first, SESSION).await;
         // One piece of this history is larger than any page the client takes.
         let full = spawn(&mut first, 80, "seq -w -s ' ' 1 60000").await;
-        let reason = attach(&server, 32 * 1024, 80, &[&full, &other]).await;
-        assert_eq!(reason, HistoryTombstoneReason::Limit);
+        let page = (32 * 1024, MAX_HISTORY_PAGE_ROWS);
+        let history = attach(&server, page, 80, &[&full, &other]).await;
+        assert_eq!(history, Err(HistoryTombstoneReason::Limit));
         drop(first);
         server.stop().await;
     });

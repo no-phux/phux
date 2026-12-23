@@ -379,7 +379,6 @@ impl EngineConfig {
         self.history.unwrap_or_else(|| HistoryCacheConfig {
             max_materialized_rows: self.scrollback_lines as usize,
             request_max_bytes: self.limits.max_history_page_bytes(),
-            request_max_rows: self.scrollback_lines,
             ..HistoryCacheConfig::default()
         })
     }

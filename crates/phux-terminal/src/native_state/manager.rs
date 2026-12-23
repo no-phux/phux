@@ -135,9 +135,9 @@ impl NativeTerminalManager {
             max_bytes: bounds.max_total_bytes,
             max_record_bytes: bounds.max_record_bytes,
             max_records: bounds.max_records,
-            // A record of a very narrow terminal can hold more rows than a
-            // history page may. Its history then ends there; the screen,
-            // and with it the attach, does not depend on that.
+            // A record of a very narrow terminal can hold more rows than an
+            // older client takes in a page. For that one its history ends
+            // there; the screen, and with it the attach, does not depend on it.
             max_rows: usize::MAX,
         };
         let captured = EncodedSnapshot::capture(&mut terminal, limits).or_else(|error| {

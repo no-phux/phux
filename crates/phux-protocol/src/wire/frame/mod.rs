@@ -29,8 +29,12 @@ pub const MAX_FRAME_LEN: u32 = 16 * 1024 * 1024;
 pub const MAX_PRE_HELLO_FRAME_LEN: u32 = 16 * 1024;
 /// Maximum bytes in one opaque engine-owned history cursor.
 pub const MAX_HISTORY_CURSOR_BYTES: usize = 4 * 1024;
-/// Hard upper bound for rows requested or reported in one native history page.
-pub const MAX_HISTORY_PAGE_ROWS: u32 = 4 * 1024;
+/// Hard upper bound for rows requested or reported in one native history page:
+/// what the engine itself counts them with.
+pub const MAX_HISTORY_PAGE_ROWS: u32 = u16::MAX as u32;
+/// The bound before that. A client that asks for no more than this may refuse
+/// a page, or a hint, with more.
+pub const FORMER_MAX_HISTORY_PAGE_ROWS: u32 = 4 * 1024;
 /// Maximum bytes in one opaque client terminal-emulator PTY reply; matches
 /// the 64 KiB input-command bound.
 pub const MAX_INPUT_TERMINAL_REPLY_BYTES: usize = 64 * 1024;

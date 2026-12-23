@@ -7,8 +7,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-/// Hard client-side row cap for one progressive history response.
-pub const MAX_HISTORY_PAGE_ROWS: u32 = 4096;
+pub use phux_protocol::MAX_HISTORY_PAGE_ROWS;
 /// Maximum consecutive transient rejections before one cursor is retired.
 const MAX_HISTORY_BUSY_RETRIES: u8 = 64;
 
@@ -34,7 +33,8 @@ impl Default for HistoryCacheConfig {
             max_materialized_rows: 16_384,
             prefetch_rows: 128,
             request_max_bytes: 1024 * 1024,
-            request_max_rows: 1024,
+            // Pages come in the engine's own pieces however much is asked for.
+            request_max_rows: MAX_HISTORY_PAGE_ROWS,
         }
     }
 }
