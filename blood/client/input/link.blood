@@ -1,0 +1,24 @@
+/// Keys and clicks on "Open a link?". They only say what was pressed: whether it counts is decided
+/// in state.
+namespace bphux.input
+
+fn link_key(k: bphux.state.Key) -> bphux.state.Action {
+    let bare = k.mods & (SHIFT | CTRL | ALT | SUPER) == 0 && k.press is .Down
+    match k.code {
+        K_ESCAPE if bare => .LinkDecline,
+        K_ENTER if bare => .LinkNo,
+        K_UP => .LinkScroll { rows: -1 },
+        K_DOWN => .LinkScroll { rows: 1 },
+        K_PAGE_UP => .LinkScroll { rows: -10 },
+        K_PAGE_DOWN => .LinkScroll { rows: 10 },
+        _ => if bare && k.text == "o" { .LinkOpen } else if bare && k.text == "n" { .LinkNo } else { .LinkTouch },
+    }
+}
+
+fn link_press(hit: bphux.screen.Hit, button: u32) -> bphux.state.Action {
+    match hit {
+        .Answer { yes } if button == B_LEFT => if yes { .LinkOpen } else { .LinkNo },
+        .Overlay | .Answer { .. } => .LinkTouch,
+        _ => .LinkDecline,
+    }
+}
