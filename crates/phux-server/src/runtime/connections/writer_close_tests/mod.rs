@@ -125,6 +125,15 @@ fn writer<W: FrameWriter>(
     rx: mpsc::Receiver<Outbound>,
     close: tokio::sync::watch::Receiver<bool>,
 ) -> impl std::future::Future<Output = ()> {
+    corked_writer(transport, rx, close, None)
+}
+
+fn corked_writer<W: FrameWriter>(
+    transport: W,
+    rx: mpsc::Receiver<Outbound>,
+    close: tokio::sync::watch::Receiver<bool>,
+    cork: Option<tokio::sync::watch::Receiver<bool>>,
+) -> impl std::future::Future<Output = ()> {
     writer_task(
         transport,
         rx,
@@ -134,6 +143,7 @@ fn writer<W: FrameWriter>(
         )),
         ClientId(1),
         RevocationWatch::default(),
+        cork,
     )
 }
 
@@ -296,6 +306,58 @@ async fn a_lone_frame_is_written_without_waiting_for_company() {
             }
             tokio::task::yield_now().await;
         }
+        assert_eq!(recorder.batches(), [1]);
+        drop(tx);
+        task.await.expect("writer task");
+    })
+    .await;
+}
+
+/// Three replies queued one at a time, with the scheduler turns a reader
+/// takes between buffered frames, and the cork released after the last.
+async fn burst_batches(corked: bool) -> Vec<usize> {
+    crate::runtime::test_support::local(async move {
+        let recorder = Recorder::default();
+        let (tx, rx) = mpsc::channel(8);
+        let (_close_tx, close_rx) = tokio::sync::watch::channel(false);
+        let (cork, cork_rx) = tokio::sync::watch::channel(corked);
+        let task =
+            tokio::task::spawn_local(corked_writer(recorder.clone(), rx, close_rx, Some(cork_rx)));
+        for nonce in 0..3 {
+            tx.send(pong(nonce)).await.expect("queue frame");
+            for _ in 0..4 {
+                tokio::task::yield_now().await;
+            }
+        }
+        cork.send_replace(false);
+        drop(tx);
+        task.await.expect("writer task");
+        recorder.batches()
+    })
+    .await
+}
+
+/// Replies to a pipelined burst wait while the reader still holds requests,
+/// then leave in one write; uncorked, each goes out on its own (one QUIC
+/// packet each on a phone's resume).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn replies_to_a_buffered_burst_share_one_write() {
+    assert_eq!(burst_batches(false).await, [1, 1, 1]);
+    assert_eq!(burst_batches(true).await, [3]);
+}
+
+/// A cork whose reader blocks mid-burst holds a reply only briefly.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_stuck_cork_delays_a_reply_only_briefly() {
+    crate::runtime::test_support::local(async {
+        let recorder = Recorder::default();
+        let (tx, rx) = mpsc::channel(8);
+        let (_close_tx, close_rx) = tokio::sync::watch::channel(false);
+        let (_cork, cork_rx) = tokio::sync::watch::channel(true);
+        let task =
+            tokio::task::spawn_local(corked_writer(recorder.clone(), rx, close_rx, Some(cork_rx)));
+        tx.send(pong(1)).await.expect("queue frame");
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         assert_eq!(recorder.batches(), [1]);
         drop(tx);
         task.await.expect("writer task");

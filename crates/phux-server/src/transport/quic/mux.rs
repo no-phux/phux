@@ -221,6 +221,13 @@ impl FrameReader for QuicMuxReader {
         self.last_origin
     }
 
+    fn frame_waiting(&self) -> bool {
+        self.frames_rx.as_ref().map_or_else(
+            || self.control.as_ref().is_some_and(FrameReader::frame_waiting),
+            |rx| !rx.is_empty(),
+        )
+    }
+
     fn take_stream_events(&mut self) -> Option<tokio::sync::mpsc::Receiver<QuicStreamEvent>> {
         if self.frames_rx.is_some() {
             return None;
