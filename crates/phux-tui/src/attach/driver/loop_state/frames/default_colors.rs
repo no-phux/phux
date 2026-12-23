@@ -16,6 +16,7 @@ impl super::super::SessionLoop {
     ) -> Result<(), AttachError> {
         out.write_all(DEFAULT_COLORS_QUERY)?;
         out.flush()?;
+        crate::attach::terminal_probe::note_asked();
         Ok(())
     }
 
