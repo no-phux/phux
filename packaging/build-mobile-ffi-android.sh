@@ -15,6 +15,9 @@
 # the producing crate's name, because UniFFI names them after the crate and
 # nothing here renames them back.
 #
+# This still links libghostty, on purpose: Blood builds no static library for
+# Android, and nothing for x86_64 Android (blood/README.md).
+#
 # Usage: packaging/build-mobile-ffi-android.sh [--out DIR]
 set -euo pipefail
 # shellcheck source=dev/lib/output.sh
@@ -56,6 +59,9 @@ command -v cargo-ndk >/dev/null || die "cargo-ndk is required"
 command -v jq >/dev/null || die "jq is required"
 command -v bun >/dev/null || die "bun is required"
 : "${ANDROID_NDK_HOME:?ANDROID_NDK_HOME is required}"
+
+# An engine named for this host would be linked into the phone's library.
+unset GHOSTTY_DIR GHOSTTY_LIB_DIR GHOSTTY_INCLUDE_DIR
 
 TARGET_DIR="$(cargo_target_dir)"
 
@@ -111,6 +117,7 @@ ndk_ver="$(basename "$ANDROID_NDK_HOME")"
     echo "phux_tree=$(git rev-parse 'HEAD^{tree}')"
     echo "phux_dirty=$dirty"
     echo "engine_rev=$engine_rev"
+    echo "engine=libghostty"
     echo "profile=ffi-release"
     echo "rustc=$(rustc --version)"
     echo "zig=$(zig version)"

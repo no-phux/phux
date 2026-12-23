@@ -159,7 +159,7 @@ impl Desk {
 }
 
 /// A week of work: an editor, a test run, two agents, an app on screen.
-fn desk() -> Checked<Old> {
+pub(super) fn desk() -> Checked<Old> {
     let shown = EntryTarget::Member;
     let mut desk = Desk {
         sessions: Vec::new(),

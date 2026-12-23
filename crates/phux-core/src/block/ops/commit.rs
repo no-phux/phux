@@ -64,6 +64,7 @@ impl Work<'_> {
             operation: self.operation,
             actor: self.caller.actor.clone(),
             block: self.caller.block,
+            via: self.caller.via(),
             op: op.clone(),
             at: self.now,
             reply: self.reply.clone(),

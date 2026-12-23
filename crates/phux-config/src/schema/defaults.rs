@@ -14,8 +14,9 @@ use serde::{Deserialize, Serialize};
     reason = "independent config switches, one key each"
 )]
 pub struct DefaultsCfg {
-    /// Shell for new panes. `None` resolves `$SHELL`, then `/bin/sh`, once at
-    /// server start; a wire `command` always wins.
+    /// Shell for new panes. `None` resolves the passwd login shell, then
+    /// `$SHELL`, then `/bin/sh`, once at server start; a wire `command`
+    /// always wins.
     pub shell: Option<String>,
 
     /// `TERM` for server-spawned panes when the spawn's own env has none.

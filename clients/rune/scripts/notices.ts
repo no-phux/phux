@@ -13,7 +13,7 @@ import {
   renderNotices,
   shippedCrates,
 } from "./third-party.ts";
-import { identityNotices, runeNoticeReader } from "./notice-texts.ts";
+import { engineNotice, identityNotices, runeNoticeReader } from "./notice-texts.ts";
 
 const [target, features = ""] = process.argv.slice(2);
 if (target === undefined) throw new Error("usage: notices.ts TARGET [FEATURES]");
@@ -37,4 +37,6 @@ if (!metadata.success) throw new Error("cargo metadata failed");
 const canonical = canonicalLicenses();
 const crates = shippedCrates(metadata.stdout.toString());
 const read = runeNoticeReader(crates, canonical);
-process.stdout.write(renderNotices(crates, read, "Phux") + identityNotices());
+process.stdout.write(
+  renderNotices(crates, read, "Phux") + identityNotices() + engineNotice(),
+);

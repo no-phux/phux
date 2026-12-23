@@ -6,16 +6,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use phux_core::block::{
-    Block, BlockKey, BlockRef, Claim, CloseTarget, NewBlock, OnEnd, Op, Outcome, Party, PlaceAt,
-    Reach, Role, Side, TabKey, Why, Withdrawn,
+    Block, BlockKey, BlockRef, Claim, CloseTarget, HostKey, NewBlock, OnEnd, Op, Outcome, Party,
+    PlaceAt, Reach, Role, Side, TabKey, Why, Withdrawn,
 };
-use phux_core::{Attrs, SessionKey, SessionLifetime};
+use phux_core::{Attrs, SessionKey, SessionLifetime, Stamp};
 use phux_protocol::v2::server::EventSent;
-use phux_protocol::v2::{Change, Open, SessionView};
-use phux_server::edge2::Viewer;
+use phux_protocol::v2::{Change, HostView, Open, SessionView, UnseenWhat};
+use phux_server::edge2::{News, Viewer};
 
-use crate::follow;
 use crate::host::{Done, Host, is_shared, new_block, new_tab};
+use crate::{facts, follow};
 
 /// xorshift64*: tiny and reproducible.
 pub struct Rng(pub u64);
@@ -130,9 +130,12 @@ pub fn any_op(rng: &mut Rng, host: &Host) -> Option<Op> {
             _ => Op::Open {
                 block: Box::new(one(rng)),
                 at: place(rng, session, &tabs, &blocks)?,
-                on: None,
+                on: rng.one_in(5).then(|| HostKey::from_bytes([3; 16])),
             },
         });
+    }
+    if rng.one_in(8) {
+        return settled(host);
     }
     let block = rng.pick(&blocks)?;
     Some(match rng.below(23) {
@@ -194,6 +197,23 @@ pub fn any_op(rng: &mut Rng, host: &Host) -> Option<Op> {
     })
 }
 
+/// What had yet to end does, here or on another host.
+fn settled(host: &Host) -> Option<Op> {
+    if let Some(owed) = host.model.owed().next() {
+        return Some(Op::OwedSettled {
+            host: owed.host,
+            block: owed.block,
+            close: owed.close,
+        });
+    }
+    let stop = host.model.stops().next()?;
+    Some(Op::RunEnded {
+        block: stop.block,
+        run: stop.run.id,
+        outcome: Outcome::Exited { code: 0 },
+    })
+}
+
 fn over(rng: &mut Rng, host: &Host, block: BlockKey) -> Option<Op> {
     let run = host.model.block(block)?.run.as_ref()?.id;
     Some(match rng.below(4) {
@@ -245,6 +265,63 @@ fn place(
     })
 }
 
+/// Someone reports something that is not stored.
+fn any_news(rng: &mut Rng, host: &mut Host) -> Option<News> {
+    let blocks: Vec<BlockKey> = host.model.blocks().map(|block| block.key).collect();
+    let block = rng.pick(&blocks)?;
+    let other = rng.pick(&blocks)?;
+    let at = Stamp(host.now);
+    let (model, live) = (&host.model, &mut host.live);
+    let looker = [Viewer::owner(), Viewer::program()][usize::from(rng.one_in(3))];
+    let id = ["a", "b"][rng.below(2)];
+    let client = [1, 2, 3][rng.below(3)];
+    Some(match rng.below(14) {
+        0..=3 => {
+            let activity = ["idle", "working", "needs_you", "done"][rng.below(4)];
+            live.status(model, block, facts::status(activity, id), at)
+        }
+        4 => {
+            let what = [UnseenWhat::Output, UnseenWhat::Bell][rng.below(2)];
+            live.happened(model, block, what, at)
+        }
+        5 => live.ask(model, block, facts::ask(id, at.0)),
+        6 => live.ask_over(model, block, &facts::ask(id, 1).id),
+        7 => live.size(model, block, facts::size(client, 80)),
+        8 => {
+            let by = (!rng.one_in(3)).then_some(other);
+            live.lease(model, block, by.map(|by| facts::lease(model, by)))
+        }
+        9 => {
+            let down = facts::down();
+            live.down(model, [block, other], rng.one_in(2).then_some(&down))
+        }
+        10 => live.showing(model, client, &looker, [block, other].into()),
+        11 => {
+            let up_to = host.now - 20 + 10 * u64::try_from(rng.below(4)).unwrap();
+            live.seen(model, &looker, &facts::looked(model, block, up_to), at)
+        }
+        12 if rng.one_in(3) => live.client_gone(client),
+        12 => live.client(facts::client_line(client, rng.one_in(2))),
+        _ if rng.one_in(3) => live.link_gone(HostKey::from_bytes([3; 16])),
+        _ => live.link(facts::host_line(3, ["up", "unreachable"][rng.below(2)])),
+    })
+}
+
+/// One thing that happened, stored or not.
+enum Happened {
+    Stored(Box<Done>),
+    Said(News),
+}
+
+impl Happened {
+    fn told(&self, host: &Host, viewer: &Viewer<'_>) -> Vec<EventSent> {
+        match self {
+            Self::Stored(done) => done.told_all(host, viewer),
+            Self::Said(news) => news.events(&host.model, &host.live, viewer, None).unwrap(),
+        }
+    }
+}
+
 type Views = BTreeMap<SessionKey, SessionView>;
 
 fn read(host: &Host, viewer: &Viewer<'_>) -> Views {
@@ -257,10 +334,18 @@ fn read(host: &Host, viewer: &Viewer<'_>) -> Views {
 
 /// Apply what a viewer is told about one commit. Gives the sessions it must
 /// read again.
-fn tell(views: &mut Views, sent: &[EventSent], empty: &SessionView) -> Vec<SessionKey> {
+fn tell(
+    views: &mut Views,
+    lists: &mut HostView,
+    sent: &[EventSent],
+    empty: &SessionView,
+) -> Vec<SessionKey> {
     let mut missed = Vec::new();
     for group in sent.chunk_by(|a, _| a.more == Some(true)) {
-        let key = group[0].session.unwrap();
+        let Some(key) = group[0].session else {
+            follow::apply_host(lists, group);
+            continue;
+        };
         let key = SessionKey::from_bytes(*key.as_bytes());
         if group[0].event.change == Open::Known(Change::Missed) {
             missed.push(key);
@@ -337,50 +422,70 @@ type Grant<'a> = (&'a dyn Fn(SessionKey) -> bool, &'a dyn Fn(&Block) -> bool);
 /// shared blocks, and for someone who sees nothing.
 #[test]
 fn view_plus_events_equals_a_fresh_view() {
-    let histories = env("PHUX_TEST_EDGE2_HISTORIES", 12);
+    let histories = env("PHUX_TEST_EDGE2_HISTORIES", 6);
     let seed = env("PHUX_TEST_EDGE2_SEED", 1);
     let all = |_: SessionKey| true;
     let odd = |key: SessionKey| !key.as_bytes()[15].is_multiple_of(3);
     let nothing = |_: SessionKey| false;
     let any = |_: &Block| true;
     let few = |block: &Block| is_shared(block) && block.key.as_bytes()[15].is_multiple_of(16);
-    let grants: [Grant<'_>; 4] = [
+    let grants: [Grant<'_>; 5] = [
         (&all, &any),
         (&odd, &is_shared),
         (&all, &few),
         (&nothing, &is_shared),
+        (&all, &any),
     ];
-    let [_, half, some, none] = grants.map(|(session, block)| Viewer::only(session, block));
-    let viewers = [Viewer::owner(), half, some, none];
+    let [_, half, some, none, _] = grants.map(|(session, block)| Viewer::only(session, block));
+    let viewers = [Viewer::owner(), half, some, none, Viewer::program()];
     let mut carried_out = BTreeMap::new();
+    let mut told_of = BTreeMap::new();
     let (mut missed, mut left) = (0, 0);
     for history in 0..histories {
         let mut rng = Rng((seed << 20) + history + 1);
         let mut host = Host::new();
         let empty = empty(&host);
         let mut views = viewers.map(|viewer| read(&host, &viewer));
-        let mut secrets = [(); 4].map(|()| Secrets::default());
+        let mut lists = viewers.map(|viewer| host.moment().host("studio", &viewer).unwrap());
+        let mut secrets = [(); 5].map(|()| Secrets::default());
         let crowded = history % 5 == 0;
-        for step in 0..60 {
+        for step in 0..120 {
             host.now += 10;
             let blocks: Vec<_> = host.model.blocks().map(|block| block.key).collect();
             host.asks = rng.pick(&blocks).filter(|_| rng.one_in(2));
-            let op = if crowded && rng.one_in(2) {
-                Some(a_crowd(&mut rng, &host))
+            let (said, happened) = if rng.one_in(2) {
+                let Some(news) = any_news(&mut rng, &mut host) else {
+                    continue;
+                };
+                (format!("{news:?}"), Happened::Said(news))
             } else {
-                any_op(&mut rng, &host)
+                let op = if crowded && rng.one_in(2) {
+                    Some(a_crowd(&mut rng, &host))
+                } else {
+                    any_op(&mut rng, &host)
+                };
+                let Some(op) = op else { continue };
+                let said = format!("{op:?}");
+                let Ok(done) = host.ask(op) else { continue };
+                *carried_out.entry(word(&done)).or_insert(0) += 1;
+                (said, Happened::Stored(Box::new(done)))
             };
-            let Some(op) = op else { continue };
-            let said = format!("history {history}, step {step}: {op:?}");
-            let Ok(done) = host.ask(op) else { continue };
-            *carried_out.entry(word(&done)).or_insert(0) += 1;
-            for (n, (viewer, views)) in viewers.iter().zip(&mut views).enumerate() {
+            let said = format!("history {history}, step {step}: {said}");
+            for (n, viewer) in viewers.iter().enumerate() {
+                let (views, lists) = (&mut views[n], &mut lists[n]);
                 let may = |block: &Block| (grants[n].0)(block.session) && (grants[n].1)(block);
-                let sent = done.told(&host, viewer);
+                let sent = happened.told(&host, viewer);
                 left += sent.iter().filter(|sent| is_gone(sent)).count();
-                let again = tell(views, &sent, &empty);
+                let again = tell(views, lists, &sent, &empty);
                 let fresh = read(&host, viewer);
-                assert!(n > 1 || again.is_empty(), "{said}");
+                assert!(n == 2 || again.is_empty(), "viewer {n}, {said}");
+                for sent in &sent {
+                    if let Open::Known(change) = &sent.event.change {
+                        *told_of.entry(first_word(change)).or_insert(0) += 1;
+                    }
+                }
+                let fresh_lists = host.moment().host("studio", viewer).unwrap();
+                assert_eq!(*lists, fresh_lists, "viewer {n}, {said}");
                 missed += again.len();
                 for key in again {
                     views.insert(key, fresh[&key].clone());
@@ -390,7 +495,11 @@ fn view_plus_events_equals_a_fresh_view() {
                 }
                 secrets[n].learn(&host, may);
                 let events: Vec<_> = sent.iter().map(|sent| &sent.event).collect();
-                let text = serde_json::to_string(&(&events, fresh.values().collect::<Vec<_>>()));
+                let text = serde_json::to_string(&(
+                    &events,
+                    fresh.values().collect::<Vec<_>>(),
+                    &fresh_lists,
+                ));
                 let told = secrets[n].told(&text.unwrap());
                 assert_eq!(told, None, "viewer {n}, {said}\n{events:#?}");
                 assert_eq!(told_now(&host, &fresh, may), None, "viewer {n}, {said}");
@@ -404,7 +513,10 @@ fn view_plus_events_equals_a_fresh_view() {
     }
     // A history that is always refused would prove nothing.
     assert!(carried_out.len() > 16, "{carried_out:?}");
-    assert!(missed > 0 && left > 1000, "{missed} missed, {left} left");
+    // Every kind of change but those about creators, plugins and `SHOW`, and
+    // perhaps the rarest one.
+    assert!(told_of.len() >= 27, "{} {told_of:?}", told_of.len());
+    assert!(missed > 0 && left > 500, "{missed} missed, {left} left");
 }
 
 fn is_gone(sent: &EventSent) -> bool {
@@ -427,6 +539,10 @@ fn apart(told: &Views, fresh: &Views) -> Option<String> {
 }
 
 fn word(done: &Done) -> String {
-    let shown = format!("{:?}", done.op);
+    first_word(&done.op)
+}
+
+fn first_word(shown: &impl std::fmt::Debug) -> String {
+    let shown = format!("{shown:?}");
     shown.split([' ', '(']).next().unwrap().to_owned()
 }

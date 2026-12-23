@@ -27,6 +27,8 @@ case "$target" in
 esac
 
 export RUSTFLAGS="$rustflags"
+# The Rust bindings read these before GHOSTTY_DIR, and would build libghostty.
+unset GHOSTTY_SOURCE_DIR GHOSTTY_LIB_DIR GHOSTTY_INCLUDE_DIR
 if [[ -z ${GHOSTTY_DIR:-} ]]; then
   tools="$(dirname "${BASH_SOURCE[0]}")/../tools/main.ts"
   GHOSTTY_DIR="$(bun "$tools" blood-engine "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood")"

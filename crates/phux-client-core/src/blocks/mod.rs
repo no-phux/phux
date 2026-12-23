@@ -36,10 +36,12 @@
 //! Only stored records and the types in this module appear here, never a
 //! wire message. What turns a protocol's messages into [`Read`] and
 //! [`Update`], and a [`Request`] into one of its messages, is that protocol's
-//! adapter, and nothing else has to change when the protocol does.
+//! adapter, and nothing else has to change when the protocol does. The one for
+//! today's 1.x servers is [`compat1`].
 
 mod ask;
 mod card;
+pub mod compat1;
 mod host;
 mod list;
 mod live;

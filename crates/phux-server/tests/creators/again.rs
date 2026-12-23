@@ -6,7 +6,7 @@ use phux_resource::creator::{OpaqueText, Stop};
 use serde_json::{Value, json};
 
 use crate::core::{Server, new_block, nowhere, run};
-use crate::puppet::{Puppet, generation, key, settle, state, types};
+use crate::puppet::{Puppet, declaration, generation, key, settle, state, types};
 
 const NAME: &str = "evil.app";
 
@@ -18,51 +18,82 @@ async fn leave(puppet: Puppet) -> Value {
     proof
 }
 
+/// Take a run back, by its own id or by phux's, and say how it is asked to
+/// stop. It hears that the run is its own first.
+async fn take_back(puppet: &mut Puppet, at: &Value, by_id: bool) -> Value {
+    if by_id {
+        let announce = json!({"external": "t", "flavor": "thing"});
+        let message = json!({
+            "type": "block_announce", "generation": puppet.generation, "announce": announce,
+        });
+        puppet.say(&message).await;
+    } else {
+        puppet.about(at, "run_resumed", &json!({})).await;
+    }
+    let told = puppet.heard().await;
+    let answer = if by_id {
+        "block_announced"
+    } else {
+        "run_answered"
+    };
+    let types = types(&told);
+    let types = types.into_iter().filter(|what| *what != "credit");
+    let types: Vec<_> = types.collect();
+    assert_eq!(types, [answer, "block_stop"], "{told:?}");
+    let stop = told.iter().find(|told| told["type"] == "block_stop");
+    let stop = stop.unwrap();
+    assert_eq!(stop["run"], at["run"]);
+    assert_eq!(stop["generation"], puppet.generation);
+    stop["how"].clone()
+}
+
 /// A creator asks for the same run each time it comes back, and hears each
-/// time that it has to stop, until it says that it ended.
+/// time that it has to stop, and how, until it says that it ended.
 #[test]
 fn a_stop_is_said_again_until_the_run_is_over() {
     run(async {
-        for by_id in [true, false] {
-            for server_dies in [true, false] {
+        for (n, how) in [Stop::Ask { within_ms: 1 }, Stop::Now]
+            .into_iter()
+            .enumerate()
+        {
+            for case in 0..8 {
+                let [by_id, server_dies, in_time] = [1, 2, 4].map(|bit| case & bit != 0);
                 let server = Server::new();
                 let mut puppet = Puppet::new(&server, NAME).await;
                 let at = puppet.announce("t", &json!({})).await;
                 let mut proof = if server_dies {
                     // Stored, and nobody hears it.
                     let proof = puppet.ready["proof"].clone();
-                    Core::stop(&server, key(&at), Stop::Ask { within_ms: 1 });
+                    Core::stop(&server, key(&at), how);
                     Core::restart(&server, Restart::Cold).await.unwrap();
                     proof
                 } else {
                     let proof = leave(puppet).await;
-                    Core::stop(&server, key(&at), Stop::Ask { within_ms: 1 });
+                    Core::stop(&server, key(&at), how);
                     proof
-                };
-                let take_back = async |puppet: &mut Puppet| {
-                    if by_id {
-                        puppet.announce("t", &json!({})).await;
-                    } else {
-                        puppet.about(&at, "run_resumed", &json!({})).await;
-                        puppet.hear("run_answered").await;
-                    }
-                    puppet.hear("block_stop").await
                 };
                 for _ in 0..2 {
                     let mut back = Puppet::silent(&server, NAME);
                     back.register(NAME, proof).await;
                     back.ready().await;
+                    if !in_time {
+                        // Lost meanwhile, and still to be stopped.
+                        back.list_done().await;
+                        assert_eq!(state(&server, key(&at)), Some(RunState::Lost));
+                    }
+                    let told = take_back(&mut back, &at, by_id).await;
+                    assert_eq!(told == json!("now"), n == 1, "{told}");
                     assert_eq!(state(&server, key(&at)), Some(RunState::Stopping));
-                    let told = take_back(&mut back).await;
                     back.list_done().await;
-                    assert_eq!(told["run"], at["run"]);
-                    assert_eq!(told["generation"], back.generation);
+                    // It has it, and knows. Nobody says it twice.
+                    let heard = back.heard().await;
+                    assert!(!types(&heard).contains(&"block_stop"), "{heard:?}");
                     proof = leave(back).await;
                 }
                 let mut last = Puppet::silent(&server, NAME);
                 last.register(NAME, proof).await;
                 last.ready().await;
-                take_back(&mut last).await;
+                take_back(&mut last, &at, by_id).await;
                 last.list_done().await;
                 let ended = json!({"outcome": {"exited": {"code": 0}}});
                 last.about(&at, "block_ended", &ended).await;
@@ -71,6 +102,28 @@ fn a_stop_is_said_again_until_the_run_is_over() {
                 assert_eq!(after.heard().await, Vec::<Value>::new());
             }
         }
+    });
+}
+
+/// The one it is given back to hears it too, and the one that had it does
+/// not.
+#[test]
+fn a_run_given_back_while_it_stops_is_stopped_by_its_owner() {
+    run(async {
+        let server = Server::new();
+        let mut puppet = Puppet::new(&server, NAME).await;
+        let at = puppet.announce("t", &json!({})).await;
+        let proof = leave(puppet).await;
+        let mut stranger = Puppet::new(&server, NAME).await;
+        stranger.announce("t", &json!({})).await;
+        Core::stop(&server, key(&at), Stop::Now);
+        assert_eq!(stranger.hear("block_stop").await["how"], "now");
+        let mut back = Puppet::with(&server, NAME, proof).await;
+        stranger.heard().await;
+        assert_eq!(take_back(&mut back, &at, false).await, "now");
+        assert_eq!(generation(&server, key(&at)), back.generation);
+        let told = stranger.heard().await;
+        assert!(!types(&told).contains(&"block_stop"), "{told:?}");
     });
 }
 
@@ -240,5 +293,51 @@ fn a_stop_goes_to_whoever_holds_the_run_and_to_nobody_else() {
         back.about(&at, "block_ended", &ended).await;
         settle().await;
         assert_eq!(Core::model(&server).stops().count(), 0);
+    });
+}
+
+/// A start that still waits is of a run that is over, and the block has a new
+/// one. That is asked for once.
+#[test]
+fn a_start_of_an_earlier_run_is_not_sent() {
+    run(async {
+        let server = Server::new();
+        server.reads_on.set(false);
+        let mut declared = declaration(NAME);
+        for flavor in declared["flavors"].as_array_mut().unwrap() {
+            flavor["facts"]["can_run_again"] = json!(true);
+        }
+        let mut puppet = Puppet::silent(&server, NAME);
+        puppet.register_as(&declared, Value::Null).await;
+        puppet.ready().await;
+        puppet.list_done().await;
+        for _ in 0..phux_server::creators::QUEUED_MESSAGES {
+            open_job(&server);
+        }
+        let block = open_job(&server);
+        // It says so of a run it was not asked for yet.
+        let at = json!({"block": block, "run": 1});
+        let failed = json!({"failed": {"stage": "exec", "errno": null, "why": "no"}});
+        puppet.about(&at, "block_failed", &failed).await;
+        settle().await;
+        let model = Core::model(&server);
+        let expected = model.block(block).unwrap().revision;
+        assert_eq!(state(&server, block), Some(RunState::Failed));
+        let again = Op::RunAgain {
+            block,
+            expected,
+            options_digest: None,
+        };
+        server.ask(again).unwrap();
+        let mut starts = Vec::new();
+        for _ in 0..5 {
+            for told in puppet.heard().await {
+                if told["start"]["block"]["block"] == json!(block) {
+                    starts.push(told["start"]["run"].clone());
+                }
+            }
+            server.with(phux_server::creators::Registry::retry);
+        }
+        assert_eq!(starts, [json!(2)]);
     });
 }

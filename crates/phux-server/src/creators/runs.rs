@@ -79,16 +79,13 @@ impl<K: Keep, A: Around> Registry<K, A> {
         proc: Option<ProcIdentity>,
         now: Stamp,
     ) -> Result<(), Failed> {
-        let resumed = self.resumed(id, at, proc, now);
+        let resumed = self.answering(Some(at.block), |this| this.resumed(id, at, proc, now));
         if let Err(Failed::Store(_)) = &resumed {
             return resumed.map(|_| ());
         }
         let answer = resumed.as_ref().map_or(RunAnswer::Over, Clone::clone);
-        let is_kept = matches!(answer, RunAnswer::Kept { .. });
         self.say(id, ToCreator::RunAnswered { at, answer });
-        if is_kept {
-            self.repeat_stop(id, at.block);
-        }
+        self.answered(at.block);
         self.deliver_stops(id);
         resumed.map(|_| ())
     }
@@ -130,20 +127,6 @@ impl<K: Keep, A: Around> Registry<K, A> {
         Ok(RunAnswer::Kept {
             logs: self.around.logs(at.block, at.run),
         })
-    }
-
-    /// Ask again for a stop that is on record. The one who was asked may have
-    /// been away, and the server may have died before it could ask: a run that
-    /// was only taken back would go on, and be shown as stopping forever.
-    pub(super) fn repeat_stop(&mut self, id: ConnId, key: BlockKey) {
-        let Some((_, at)) = self.owner(key).filter(|(holder, _)| *holder == id) else {
-            return;
-        };
-        let run = self.model.block(key).and_then(|block| block.run.as_ref());
-        if run.is_some_and(|run| run.state == RunState::Stopping) {
-            let how = how(false);
-            self.say(id, ToCreator::BlockStop { at, how });
-        }
     }
 
     /// Apply what a creator says as its own registration.

@@ -58,7 +58,7 @@ impl Moment<'_> {
             session: same(&*session)?,
             tabs: tabs.map(|tab| same(&*tab)).collect::<Result<_, _>>()?,
             blocks: blocks
-                .map(|block| block_view(&block))
+                .map(|block| self.block(&block, &seen))
                 .collect::<Result<_, _>>()?,
             closes: seen
                 .closes(key)
@@ -68,6 +68,23 @@ impl Moment<'_> {
             left: self.left(key, viewer)?,
             extra: wire::Extra::new(),
         }))
+    }
+
+    /// A block's row as the viewer sees it, with what is true of it now.
+    fn block(&self, row: &Block, seen: &Seen<'_>) -> Result<wire::BlockView, Mismatch> {
+        let now = self.live.blocks.get(&row.key).cloned().unwrap_or_default();
+        let lease = now.lease.map(|lease| seen.lease(&lease)).transpose()?;
+        Ok(wire::BlockView {
+            block: same(row)?,
+            down: now.down,
+            status: now.status,
+            size: now.size,
+            lease,
+            asks: now.asks,
+            unseen: now.unseen.filter(|_| seen.viewer.is_person()),
+            finished: now.finished.map(convert::stamp),
+            extra: wire::Extra::new(),
+        })
     }
 
     /// The last blocks that left, of those the viewer could see then.
@@ -90,20 +107,6 @@ impl Live {
         shown.reverse();
         shown
     }
-}
-
-fn block_view(block: &Block) -> Result<wire::BlockView, Mismatch> {
-    Ok(wire::BlockView {
-        block: same(block)?,
-        down: None,
-        status: None,
-        size: None,
-        lease: None,
-        asks: Vec::new(),
-        unseen: None,
-        finished: None,
-        extra: wire::Extra::new(),
-    })
 }
 
 pub(super) fn left(
