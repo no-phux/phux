@@ -1,11 +1,12 @@
 /// The person's terminal: raw while the client runs, and put back on every way out.
 namespace bphux.net
 
-/// Alternate screen, no cursor until one is drawn, and a question about the terminal's own colours.
-const ENTER: str = "\x1b[?1049h\x1b[?25l\x1b[2J\x1b]10;?\x07\x1b]11;?\x07"
+/// Alternate screen, no cursor until one is drawn, the window title put by,
+/// and a question about the terminal's own colours.
+const ENTER: str = "\x1b[22;2t\x1b[?1049h\x1b[?25l\x1b[2J\x1b]10;?\x07\x1b]11;?\x07"
 
 /// Undoes `ENTER` and whatever reports are on. Those go first: some belong to the alternate screen.
-fn leaving() -> str { "\x1b[?2026l${bphux.input.modes_off()}\x1b[0m\x1b[?25h\x1b[?1049l" }
+fn leaving() -> str { "\x1b[?2026l${bphux.input.modes_off()}\x1b[0m\x1b[?25h\x1b[?1049l\x1b[23;2t" }
 
 pub struct Terminal { mode: std.sys.TtyMode }
 

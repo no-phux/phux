@@ -4,7 +4,7 @@ namespace bphux.state
 pub fn Core.act(mut c: Core, a: Action) {
     match a {
         .SendKey { key } => c.send_key(key),
-        .Paste { text } => { for p in c.typed_into() { bphux.send_paste(mut c.out, p, text) } },
+        .Paste { text } => { for p in c.typed_into() { bphux.send_paste(mut c.out, p, text, false) } },
         .SendMouse { pane, mouse } => bphux.send_mouse(mut c.out, pane, mouse),
         .WindowFocus { focused } => { c.client.focused = focused },
         .Signal { signal } => {
@@ -28,6 +28,7 @@ pub fn Core.act(mut c: Core, a: Action) {
         .ReloadConfig => { c.reload = true },
         .Redraw => { c.redraw = true },
         .Say { text } => c.say(.Info, text),
+        .Answer { pane, id, text } => c.answer_question(pane, id, text),
         .Unsupported { name } => c.say(.Warning, "${name} is not in this client yet"),
         .Scroll { pane, rows } => { if c.pane_at(pane) is .Some(i) { c.scroll_pane(i, .Delta(rows)) } },
         .ScrollToTop => c.scroll_to(.Top),
