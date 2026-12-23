@@ -195,8 +195,15 @@ impl Host {
 }
 
 impl Done {
-    /// What a viewer is told of it.
+    /// What a viewer is told of it in the sessions it watches.
     pub fn told(&self, host: &Host, viewer: &Viewer<'_>) -> Sent {
+        let mut sent = self.told_all(host, viewer);
+        sent.retain(|sent| sent.session.is_some());
+        sent
+    }
+
+    /// That, and what it is told of the host's own lists.
+    pub fn told_all(&self, host: &Host, viewer: &Viewer<'_>) -> Sent {
         let commit = self.commit(&host.model);
         commit.events(&host.live, &self.followed, viewer).unwrap()
     }

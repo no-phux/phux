@@ -1,7 +1,7 @@
 //! A client that only applies what it is told.
 
 use phux_protocol::v2::server::EventSent;
-use phux_protocol::v2::{BlockView, Change, Kept, Left, Open, SessionView};
+use phux_protocol::v2::{BlockView, Change, HostView, Kept, Left, Open, SessionView};
 
 /// Apply every event of one group to `view`. The first group about a session
 /// nobody read starts from `empty`.
@@ -90,7 +90,99 @@ fn change_one(view: &mut SessionView, change: &Change) {
             view.closes.retain(|row| row.close != *close);
             assert!(view.closes.len() < before, "it was never told of {close}");
         }
-        other => panic!("not from a commit: {other:?}"),
+        other => now(view, other),
+    }
+}
+
+/// What is true of a block and not stored.
+fn now(view: &mut SessionView, change: &Change) {
+    let block = match change {
+        Change::Status { block, .. }
+        | Change::Size { block, .. }
+        | Change::Lease { block, .. }
+        | Change::Down { block, .. }
+        | Change::Ask { block, .. }
+        | Change::AskOver { block, .. }
+        | Change::Unseen { block, .. }
+        | Change::Finished { block, .. } => *block,
+        other => panic!("not about a session: {other:?}"),
+    };
+    let row = view.blocks.iter_mut().find(|row| row.block.key == block);
+    let row = row.expect("it was told of the block first");
+    match change {
+        Change::Status { status, .. } => row.status = Some(status.clone()),
+        Change::Size { size, .. } => row.size = Some(size.clone()),
+        Change::Lease { lease, .. } => row.lease.clone_from(lease),
+        Change::Down { down, .. } => row.down.clone_from(down),
+        Change::Unseen { unseen, .. } => row.unseen.clone_from(unseen),
+        Change::Finished { at, .. } => row.finished = Some(*at),
+        Change::AskOver { ask, .. } => row.asks.retain(|had| had.id != *ask),
+        Change::Ask { ask, .. } => match row.asks.iter_mut().find(|had| had.id == ask.id) {
+            Some(had) => *had = (**ask).clone(),
+            None => row.asks.push((**ask).clone()),
+        },
+        _ => unreachable!(),
+    }
+}
+
+/// Apply one group about the host's own lists.
+pub fn apply_host(view: &mut HostView, group: &[EventSent]) {
+    let live = group[0].live.expect("the lists have only this number");
+    assert!(live > view.live, "{live} after {}", view.live);
+    view.live = live;
+    for (n, sent) in group.iter().enumerate() {
+        assert_eq!((sent.view, sent.live), (None, Some(live)));
+        assert_eq!(sent.more, (n + 1 < group.len()).then_some(true));
+        let Open::Known(change) = &sent.event.change else {
+            panic!("an unknown change")
+        };
+        host_one(view, change);
+    }
+    view.sessions.sort_by_key(|line| line.session.key);
+    view.hosts.sort_by_key(|line| line.host);
+    view.clients.sort_by_key(|line| line.client.id);
+    view.owed.sort_by_key(|owed| (owed.host, owed.block));
+    view.stops.sort_by_key(|stop| (stop.block, stop.run.id));
+}
+
+fn host_one(view: &mut HostView, change: &Change) {
+    match change {
+        Change::Other => {}
+        Change::Line(line) => {
+            view.sessions
+                .retain(|had| had.session.key != line.session.key);
+            view.sessions.push((**line).clone());
+        }
+        Change::LineGone(on) => view.sessions.retain(|had| had.session.key != on.session),
+        Change::Host(line) => {
+            view.hosts.retain(|had| had.host != line.host);
+            view.hosts.push(line.clone());
+        }
+        Change::HostGone { host } => view.hosts.retain(|had| had.host != *host),
+        Change::Client(line) => {
+            view.clients.retain(|had| had.client.id != line.client.id);
+            view.clients.push(line.clone());
+        }
+        Change::ClientGone { client } => view.clients.retain(|had| had.client.id != *client),
+        Change::Owed(owed) => {
+            view.owed
+                .retain(|had| (had.host, had.block) != (owed.host, owed.block));
+            view.owed.push(owed.clone());
+        }
+        Change::OwedSettled { host, block, .. } => {
+            view.owed
+                .retain(|had| (had.host, had.block) != (*host, *block));
+        }
+        Change::Ending(stop) => {
+            view.stops
+                .retain(|had| (had.block, had.run.id) != (stop.block, stop.run.id));
+            view.stops.push((**stop).clone());
+        }
+        Change::EndingOver { block, run } => {
+            view.stops
+                .retain(|had| (had.block, had.run.id) != (*block, *run));
+        }
+        other => panic!("not about the host's lists: {other:?}"),
     }
 }
 
