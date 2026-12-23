@@ -136,6 +136,7 @@
     "terminal_e2e::ghostty_theme_e2e::an_installed_ghostty_theme_paints_the_chrome": true,
     "terminal_e2e::notice_expiry_e2e::a_notice_expires_while_a_pane_keeps_printing": true,
     "terminal_e2e::open_url_e2e::a_panes_browser_asks_the_attached_client_and_falls_back_when_declined": true,
+    "terminal_e2e::popup_e2e::a_popup_that_ends_at_once_shows_its_failure_and_lets_go_of_the_keys": true,
     "terminal_e2e::plugin_surfaces_e2e::palette_and_key_capture_the_same_invoking_selection": true,
     "terminal_e2e::plugin_surfaces_e2e::plugin_overlay_and_sidebar_section_drive_a_real_tui": true,
     "terminal_e2e::resize_e2e::attach_sizes_the_pane_to_the_viewport_minus_the_status_bar": true,
