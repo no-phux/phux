@@ -16,7 +16,7 @@ impl Desk {
         {
             return None;
         }
-        let step = event_step(event, tx.physical_key())?;
+        let step = event_step(event, tx.key_base(), tx.physical_key())?;
         if !self.features.typing.typed.is_empty() {
             return self.follow_sequence(step, event, tx);
         }
