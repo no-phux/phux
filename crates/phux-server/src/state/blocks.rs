@@ -119,6 +119,14 @@ impl Beside {
     }
 }
 
+#[cfg(test)]
+impl super::ServerState {
+    /// Whether nothing has differed so far.
+    pub(crate) const fn block_model_is_followed(&self) -> bool {
+        !matches!(self.sessions.blocks, Beside::Ended(_))
+    }
+}
+
 impl SessionTable {
     /// Repeat in the model what was just stored and mirrored. `op` is there
     /// when changes were followed as it was prepared.
