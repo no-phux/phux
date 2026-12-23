@@ -221,7 +221,7 @@ pub fn Core.effect(mut c: Core, e: Effect) {
 }
 
 fn Core.may_ask(mut c: Core) -> bool {
-    let free = match c.client.overlay { .None | .Some(.Card { .. }) | .Some(.WhichKey) => true, _ => false }
+    let free = match c.client.overlay { .None | .Some(.Card { .. }) | .Some(.Toast { .. }) | .Some(.WhichKey) => true, _ => false }
     if !free { c.no(.Refused, "another question is already open") }
     free
 }

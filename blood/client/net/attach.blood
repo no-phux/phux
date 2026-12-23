@@ -104,8 +104,9 @@ fn fresh(cols: u64, rows: u64) -> bphux.state.Core needs { std.sys.Random, std.s
 /// Runs one connection after another until the client is done.
 fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals: std.sys.SignalWatcher, path: str, move target: bphux.Target, mut core: bphux.state.Core, mut ui: Ui) -> str needs { Io } {
     let tries: u64 = 0
+    let told_plain = false
     loop {
-        bphux.hello(mut core.out, "bphux/0.1.0", opens_here())
+        bphux.hello(mut core.out, "bphux/0.1.0", opens_here(), !core.plain)
         bphux.attach_to(mut core.out, target, 1, core.role)
         // Taking the wheel is one deliberate act: a later attach does not seize it again.
         let role = if core.role == bphux.TAKE { 0 } else { core.role }
@@ -151,11 +152,14 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
         let sidebar = core.client.sidebar
         let locked = core.locked
         let seen = core.seen_here()
+        let plain = core.plain
         let marks = std.mem.take(mut core.marks)
         core = fresh(core.client.cols, core.client.rows)
         core.client.sidebar = sidebar
         core.role = role
         core.locked = locked
+        if plain && !told_plain { told_plain = true; ui.tell_plain = true }
+        core.plain = plain
         core.visited = move seen
         core.marks = move marks
         ui.settle(mut core)

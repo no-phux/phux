@@ -125,18 +125,16 @@ fn action_failed(plugin: str, action: str, how: str, said: str, mut core: bphux.
     let room = MOST_CARD - 2
     let from = if text.len() > room { text.len() - room } else { 0 }
     for i in from..text.len() { if !text[i].is_empty() { lines.push(text[i].clone()) } }
-    core.act(.Show { overlay: .Card { title: "Plugin action failed", lines } })
+    core.act(.Show { overlay: .Toast { title: "Plugin action failed", lines } })
 }
 
 /// Runs phux against this server for the person, who goes on typing meanwhile.
 fn Ui.run_errand(mut ui: Ui, e: bphux.state.Errand, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Process } {
-    let argv: Vec<str> = [if var("PHUX_BIN").is_empty() { "phux" } else { var("PHUX_BIN") }]
-    // What only reads and writes the config file refuses to be told of a server.
-    if !settles(e.then) { argv.push("--socket"); argv.push(ui.path.clone()) }
+    let argv: Vec<str> = [if var("PHUX_BIN").is_empty() { "phux" } else { var("PHUX_BIN") }, "--socket", ui.path.clone()]
     for a in e.args { argv.push(a.clone()) }
     ui.actions += 1
     let tag = ERRANDS + ui.actions
-    let limit_ns = if approves(e.then) || settles(e.then) { LIST_NS } else { ERRAND_NS }
+    let limit_ns = if approves(e.then) { LIST_NS } else { ERRAND_NS }
     if ui.jobs.start(Task { tag, argv, limit_ns, errors: true }, core.now_ns) { ui.out.push((tag, e.clone())) }
     else {
         if approves(e.then) && core.client.overlay is .Some(.Wait { .. }) { core.act(.Dismiss) }
@@ -145,32 +143,7 @@ fn Ui.run_errand(mut ui: Ui, e: bphux.state.Errand, mut core: bphux.state.Core) 
 }
 
 fn approves(t: bphux.state.Then) -> bool { t is .Approvals | .Review { .. } | .Decided { .. } }
-fn settles(t: bphux.state.Then) -> bool { t is .Settings | .SettingSaved { .. } }
-fn reads_json(t: bphux.state.Then) -> bool { t is .GoToSession || approves(t) || settles(t) }
-
-/// While the config file is read or written, what is typed waits: it is meant for what comes of that.
-fn Ui.settling(ui: Ui, core: bphux.state.Core) -> bool { core.errands.any({ e => settles(e.then) }) || ui.out.any({ o => settles(o.1.then) }) }
-
-const TOO_OLD: str = "this phux is too old for the settings page; update phux"
-
-/// Shows the settings, or what became of the one that was written. Someone who has something else in
-/// front of them since is told only of a failure.
-fn settings_done(e: bphux.state.Errand, d: Done, mut core: bphux.state.Core) {
-    let ok = d.status == .Some(0)
-    let why = if d.late { "phux took too long" } else { failure(d, true) }
-    match e.then {
-        // A phux from before these commands calls them a wrong use of `phux config`.
-        .Settings if !ok && json_words(d.err, "error", "code") == "usage_error" => core.say(.Failure, TOO_OLD),
-        .Settings => { if core.client.overlay is .None { core.act(.Show { overlay: if ok { bphux.input.settings_shown(d.out) } else { bphux.input.settings_broken(why) } }) } },
-        .SettingSaved { key, back } => {
-            if core.client.overlay is .Some(.Settings { page }) {
-                core.act(.Show { overlay: if ok { bphux.input.setting_saved(page, d.out, key, back) } else { bphux.input.setting_refused(page, key, why) } })
-            } else if !ok { core.say(.Failure, why) }
-            if ok { core.act(.ReloadConfig) }
-        },
-        _ => {},
-    }
-}
+fn reads_json(t: bphux.state.Then) -> bool { t is .GoToSession || approves(t) }
 
 /// Shows what came of an approval's list or decision in the place of the wait for it, or says it to
 /// someone who has gone on to something else.
@@ -197,7 +170,6 @@ fn Ui.errand_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) {
     let .Some(i) = ui.out.find_index({ e => e.0 == d.tag }) else { return }
     let e = (ui.out.remove(i) ?? { return }).1.clone()
     if approves(e.then) { approval_done(e, d, mut core); return }
-    if settles(e.then) { settings_done(e, d, mut core); return }
     let lines = said_lines(if d.out.trim().is_empty() { d.err } else { d.out })
     let last = if lines.is_empty() { "" } else { lines[lines.len() - 1].clone() }
     if d.status != .Some(0) {
@@ -207,7 +179,7 @@ fn Ui.errand_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) {
     match e.then {
         .SayLast => { if !last.is_empty() { core.say(.Info, last) } },
         .SayAfter { before } => core.say(.Info, "${before}${last}"),
-        .Approvals | .Review { .. } | .Decided { .. } | .Settings | .SettingSaved { .. } => {},
+        .Approvals | .Review { .. } | .Decided { .. } => {},
         .GoToSession => {
             let name = json_words(d.out, "session", "")
             if name.is_empty() { core.say(.Failure, reason(e.failed, "phux named no session")) } else { core.act(.SwitchSession { name }) }

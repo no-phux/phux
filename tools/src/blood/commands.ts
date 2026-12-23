@@ -7,6 +7,7 @@ import { liveCheck } from "./live.ts";
 import { pointerCheck } from "./live-pointer.ts";
 import { besideCheck } from "./live-beside.ts";
 import { linkedCheck } from "./live-linked.ts";
+import { olderCheck } from "./live-older.ts";
 import { talkCheck } from "./live-talk.ts";
 import { escapeGaps } from "./outer-escape.ts";
 import { outerCheck } from "./outer.ts";
@@ -22,7 +23,14 @@ export const commands: Record<string, Command> = {
     async run(args) {
       const [client, phux, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      for (const check of [besideCheck, talkCheck, linkedCheck, pointerCheck, liveCheck]) {
+      for (const check of [
+        besideCheck,
+        talkCheck,
+        linkedCheck,
+        olderCheck,
+        pointerCheck,
+        liveCheck,
+      ]) {
         await check(required(client, "CLIENT"), required(phux, "PHUX"), (line) => {
           console.log(line);
         });
@@ -36,7 +44,7 @@ export const commands: Record<string, Command> = {
     usage: "CLIENT PHUX [ROUNDS]",
     help:
       "Both binaries must be release builds. It fails when a letter takes more than 1.5 times as\n" +
-      "long as in the Rust client, or a flood is drawn more than 1.25 times as often.",
+      "long as in the Rust client and over 1 ms more, or a flood is drawn more than 1.25 times as often.",
     async run(args) {
       const [client, phux, rounds = "8"] = args;
       const rust = required(phux, "PHUX");

@@ -1,0 +1,88 @@
+/// A pane that is sent as the server's own state, from the first frame to the last page.
+namespace bphux.snap
+
+const THE_PANE: [u8; 5] = [0, 0, 0, 0, 1]
+
+fn frame(fields: Vec<(u64, Vec<u8>)>) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    bphux.put_field(mut b, 1, THE_PANE)
+    bphux.put_field(mut b, 2, bphux.be(7, 8))
+    bphux.put_field(mut b, 3, bphux.be(1, 8))
+    for f in fields { bphux.put_field(mut b, f.0, f.1) }
+    b
+}
+
+fn num(value: u64, width: u64) -> Vec<u8> { bphux.be(value, width).view_of().to_vec() }
+
+/// `snapshot`, whose history goes on at the cursor `c1`.
+fn sent_native(mut r: bphux.Replica, codec: Vec<u8>, snapshot: Vec<u8>) {
+    r.apply(bphux.BOOTSTRAP_BEGIN, frame([(4, codec.clone()), (5, num(24, 2)), (6, num(5, 2)), (8, num(40, 8))]))
+    let half = snapshot.len() / 2
+    r.apply(bphux.BOOTSTRAP_CHUNK, frame([(5, snapshot[0..half].to_vec())]))
+    r.apply(bphux.BOOTSTRAP_CHUNK, frame([(5, snapshot[half..].to_vec())]))
+    r.apply(bphux.BOOTSTRAP_READY, frame([(4, b"c1".to_vec())]))
+}
+
+fn ask_now(mut r: bphux.Replica) {
+    if std.mem.take(mut r.older) is .Some(o) { o.asked = true; r.older = .Some(move o) }
+}
+
+fn scrolled_bytes() -> Vec<u8> {
+    for m in made_by_libghostty() { if m.name.ends_with("scrolled") { return m.snapshot.clone() } }
+    []
+}
+
+test "a pane sent as state shows, goes on, and gets its older rows" {
+    let r = bphux.Replica.new(80, 24)
+    sent_native(mut r, [1, 5], scrolled_bytes())
+    assert r.phase is .Live && !r.unreadable && r.screen.rows() == 5 && r.screen.cols() == 24
+    let had = r.screen.scrollback_len()
+    // A page nobody asked for is not taken.
+    let first = frame([(4, b"c1".to_vec()), (5, b"c2".to_vec()), (6, page(24, 30, 10)), (7, num(0, 8)), (8, num(10, 4))])
+    assert r.page(bphux.HISTORY_PAGE, first, 0) == 0
+    ask_now(mut r)
+    assert r.page(bphux.HISTORY_PAGE, first, 0) == 10 && r.screen.scrollback_len() == had + 10
+    // It comes once: the cursor has moved on.
+    ask_now(mut r)
+    assert r.page(bphux.HISTORY_PAGE, first, 0) == 0
+    assert r.page(bphux.HISTORY_PAGE, frame([(4, b"c2".to_vec()), (6, page(24, 20, 10))]), 0) == 10
+    assert r.older is .None && r.screen.scrollback_len() == had + 20 && older(r.screen).starts_with("20\n")
+    // A damaged page is told apart from the end of the history.
+    let q = bphux.Replica.new(80, 24)
+    sent_native(mut q, [1, 5], scrolled_bytes())
+    ask_now(mut q)
+    let bad = page(24, 30, 10)
+    bad[bad.len() / 2] ^= 1
+    assert !q.unreadable && q.page(bphux.HISTORY_PAGE, frame([(4, b"c1".to_vec()), (6, bad)]), 0) == 0
+    assert q.unreadable && q.older is .None && q.screen.scrollback_len() == had
+}
+
+fn no(reason: u64, bytes: u64, rows: u64) -> std.bytes.Bytes {
+    frame([(4, b"c1".to_vec()), (5, [reason.to_u8()]), (6, num(bytes, 4)), (7, num(rows, 4))])
+}
+
+test "a page refused is asked for again, larger or later, and not for ever" {
+    let r = bphux.Replica.new(80, 24)
+    sent_native(mut r, [1, 5], scrolled_bytes())
+    ask_now(mut r)
+    assert r.page(bphux.HISTORY_REJECTED, no(1, 2_000_000, 10), 5) == 0
+    let o = r.older.clone() ?? { assert false; return }
+    assert o.bytes == 2_000_000 && o.rows == 1024 && !o.asked && o.due_ns == 0
+    ask_now(mut r)
+    assert r.page(bphux.HISTORY_REJECTED, no(2, 1, 1), 5) == 0 && r.older is .Some(o) && o.due_ns > 5
+    ask_now(mut r)
+    // The same size again would be refused again.
+    assert r.page(bphux.HISTORY_REJECTED, no(1, 2_000_000, 10), 5) == 0 && r.older is .None
+}
+
+test "a state that cannot be read leaves the old screen, and a replay still works" {
+    let r = bphux.Replica.new(24, 5)
+    r.screen.feed_str("before")
+    let bad = scrolled_bytes()
+    bad[bad.len() / 2] ^= 1
+    sent_native(mut r, [1, 5], bad)
+    assert r.unreadable && r.screen.row_text(0).trim() == "before" && r.older is .None
+    let q = bphux.Replica.new(24, 5)
+    sent_native(mut q, [0], b"hello".to_vec())
+    assert !q.unreadable && q.phase is .Live && q.screen.row_text(0).trim() == "hello" && q.older is .None
+}

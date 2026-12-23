@@ -100,8 +100,6 @@ These reports use `schema_version: 1` except `config agents`, which uses 2.
 | `config plugins` | `plugins[]` with `id`, `name`, `version`, `min_phux_version`, `description`, `manifest_path`, `plugin_root`, `enabled`, `platforms`, `build`, `agents`, `actions`, `events`, `panes`, `links`, `profiles`. |
 | `config distro list` | `distros[]`, `search_dirs[]`. |
 | `config distro current`, `config distro use`, `config distro off` | `config`, `distro`, `reload_required`, `message`. |
-| `config settings` | `config`, `settings[]`: `key`, `section`, `title`, `kind` (`bool`, `integer`, `text`, `choice`, `command`, `chord` or `color`), `optional`, nullable `choices[]`, `min`, `max`, `summary`, `detail`, `applies` (`reload`, `next-attach` or `next-start`), nullable `value`, `default`, `origin` (`user`, `extends` or `default`), nullable `layer`. Values are text that `config set` accepts. |
-| `config set`, `config unset` | `config`, `setting` (its row after the edit), nullable `previous` (your file's value before), nullable `line`, `message`. |
 | `config labs list` | `config`, `developer_mode`, `labs[]` (`id`, `title`, `detail`, `scope`, `value`, `default`, `state`), `unknown`. |
 | `config labs developer`, `config labs set` | `key`, `value`, `message`. |
 | `config import-tmux` | `toml`, `entries`, `notes`, `saved`, `applied`. |

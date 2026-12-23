@@ -11,8 +11,14 @@ const FLOOD = "while :; do seq 100000 199999; done";
 const FRAME = "\x1b[?2026h";
 /** The pane that is typed into floods, and no other. */
 const OWN = -1;
-/** A letter may take this many times what it takes in the Rust client, and a flood this many times its frames. */
+/** A letter is too slow only when it takes both this many times what it takes in the Rust client and this
+ * many milliseconds more. Either alone fails on a busy machine: of 360 letters each, taken in turns in
+ * one idle pane, the p50 was 0.65 ms in Rust and 0.83 in Blood, but the p50 of a round of 40 went from
+ * 0.42 to 0.84 and from 0.71 to 0.95, and those of three rounds of `blood-echo` from 0.62 to 0.65 and
+ * from 0.65 to 1.54. */
 const SLOWER = 1.5;
+const LATER_MS = 1;
+/** A flood may take this many times the frames it takes in the Rust client. */
 const OFTENER = 1.25;
 /** Clock ticks a second, as `/proc/PID/stat` counts processor time. */
 const TICKS = 100;
@@ -211,13 +217,15 @@ export function overLimits(all: Record<string, Record<string, Measure[]>>): stri
       limit: number,
       least: number,
     ): void => {
-      if (ours > Math.max(theirs * limit, least))
+      if (ours > theirs * limit && ours > least)
         out.push(`${scene}: ${what} ${ours.toFixed(2)}, Rust ${theirs.toFixed(2)}`);
     };
     const letters = (of: Measure[]): number[] => of.flatMap((m) => m.echo);
     const each = (of: Measure[], what: (m: Measure) => number): number => median(of.map(what));
-    if (letters(rust).length > 0)
-      compare("echo p50 ms", median(letters(rust)), median(letters(blood)), SLOWER, 0);
+    if (letters(rust).length > 0) {
+      const theirs = median(letters(rust));
+      compare("echo p50 ms", theirs, median(letters(blood)), SLOWER, theirs + LATER_MS);
+    }
     // A clock tick or a notice is no flood.
     compare(
       "frames/s unattended",

@@ -13,6 +13,10 @@ test "a note is shown with its pane, and the loud ones go on to the person" {
     let c = note_core()
     c.notes.clear()
     c.record(at(1), NOTE_KEY, b"{\"title\":\"build\",\"body\":\"90%\",\"level\":\"info\"}")
+    let .Some(.Toast { title, lines }) = c.client.overlay.clone() else { assert false; return }
+    assert title == "build" && lines == ["90%", "from @1"] && c.client.notices.is_empty()
+    // The next ones do not take its place, nor that of anything the person has open.
+    c.record(at(1), NOTE_KEY, b"{\"title\":\"build\",\"body\":\"90%\",\"level\":\"info\"}")
     std.test.assert_eq("shown", last(c), "build · 90% · from @1")
     assert c.notes.is_empty()
     c.record(at(1), NOTE_KEY, b"{\"title\":\"a\\u001b[2Jb\\u202e\",\"notify\":true}")
@@ -29,10 +33,10 @@ test "a quiet pane shows no note until it is loud again" {
     let c = note_core()
     c.record(at(1), NOTIFY_KEY, b"unread-only")
     c.record(at(1), NOTE_KEY, b"{\"title\":\"build\"}")
-    assert c.muted == [at(1)] && c.client.notices.is_empty()
+    assert c.muted == [at(1)] && c.client.notices.is_empty() && c.client.overlay is .None
     c.record(at(1), NOTIFY_KEY, b"")
     c.record(at(1), NOTE_KEY, b"{\"title\":\"build\"}")
-    assert c.muted.is_empty() && c.client.notices.len() == 1
+    assert c.muted.is_empty() && c.client.overlay is .Some(.Toast { title, .. }) && title == "build"
 }
 
 test "an error that answers nothing is said once, however often it comes" {
