@@ -5,36 +5,28 @@ use phux_config::KeybindingsCfg;
 use phux_config::keybind::{ResolvedAction, Resolver};
 use phux_core::block::BlockKey;
 use phux_protocol::input::InputEvent;
-use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
+use phux_protocol::input::key::KeyEvent;
 use phux_protocol::input::mouse::{MouseAction, MouseButton, MouseEvent};
 
-use super::acts::{By, Does, does};
+use super::acts::{Does, does};
 use super::draw::place;
 use crate::attach::action_registry::bound_chord_for;
 use crate::attach::input_dispatch::chords::{ChordOutcome, consume_chord, enters_mode};
 use crate::attach::render::TerminalRenderer;
 
 /// The person's own keymap, and how far they are in it.
-///
-/// `copy-mode` starts reading back. Every key that is not bound is the
-/// client's then, until `q`, escape or enter.
 #[derive(Debug)]
 pub(super) struct Keys {
     resolver: Resolver,
-    /// The person reads back.
-    pub(super) reads: bool,
     /// The keys that detach, if any do.
     pub(super) leave: Option<String>,
 }
-
-const LOCKS: ModSet = ModSet::CAPS_LOCK.union(ModSet::NUM_LOCK);
 
 impl Keys {
     pub(super) fn new(resolver: Resolver, bound: &KeybindingsCfg) -> Self {
         let detach = crate::attach::resolved("detach", std::collections::BTreeMap::new());
         Self {
             resolver,
-            reads: false,
             leave: bound_chord_for(Some(bound), &detach),
         }
     }
@@ -53,9 +45,7 @@ impl Keys {
         match consume_chord(&mut self.resolver, event) {
             Some(ChordOutcome::Resolved(action)) => self.act(&action),
             Some(ChordOutcome::Partial | ChordOutcome::Swallowed) => Does::Nothing,
-            None if !self.reads => Does::Type,
-            None if event.action == KeyAction::Release => Does::Nothing,
-            None => self.read(event),
+            None => Does::Type,
         }
     }
 
@@ -66,47 +56,8 @@ impl Keys {
                 self.resolver.exit_mode();
                 Does::Nothing
             }
-            "copy-mode" => {
-                self.reads = true;
-                Does::Nothing
-            }
-            _ => {
-                let does = does(action);
-                // What is typed next is for the new one.
-                self.reads &= !matches!(does, Does::Split(_) | Does::NewTab);
-                does
-            }
+            _ => does(action),
         }
-    }
-
-    /// A key while the person reads back.
-    fn read(&mut self, event: &KeyEvent) -> Does {
-        let mods = event.mods.difference(LOCKS);
-        let (ctrl, shift) = (mods == ModSet::CTRL, mods.contains(ModSet::SHIFT));
-        let by = match event.key {
-            PhysicalKey::C if ctrl => return self.stop(),
-            PhysicalKey::B if ctrl => By::Halves(-2),
-            PhysicalKey::F if ctrl => By::Halves(2),
-            PhysicalKey::U if ctrl => By::Halves(-1),
-            PhysicalKey::D if ctrl => By::Halves(1),
-            _ if ctrl => return Does::Nothing,
-            PhysicalKey::Q | PhysicalKey::Escape | PhysicalKey::Enter | PhysicalKey::End => {
-                return self.stop();
-            }
-            PhysicalKey::G if shift || event.text.as_deref() == Some("G") => return self.stop(),
-            PhysicalKey::ArrowUp | PhysicalKey::K => By::Lines(-1),
-            PhysicalKey::ArrowDown | PhysicalKey::J => By::Lines(1),
-            PhysicalKey::PageUp => By::Halves(-2),
-            PhysicalKey::PageDown | PhysicalKey::Space => By::Halves(2),
-            PhysicalKey::Home | PhysicalKey::G => By::Top,
-            _ => return Does::Nothing,
-        };
-        Does::Scroll(by)
-    }
-
-    const fn stop(&mut self) -> Does {
-        self.reads = false;
-        Does::Return
     }
 }
 
@@ -194,7 +145,7 @@ mod tests {
     use phux_protocol::input::InputEvent;
 
     use super::Keys;
-    use crate::attach::driver::blocks::acts::{By, Called, Does, Place, To, What};
+    use crate::attach::driver::blocks::acts::{Called, Does, Place, To, What};
 
     type Failed = Box<dyn std::error::Error>;
 
@@ -239,6 +190,7 @@ mod tests {
         assert_eq!(does(b"\x01$")?[1], Does::Rename(Called::Session, None));
         // As in 1.x, one that is not bound is typed.
         assert_eq!(does(b"\x01\x01d")?, [Does::Nothing, Does::Type, Does::Type]);
+        assert_eq!(does(b"\x01[")?[1], Does::Copy);
         assert_eq!(does(b"\x01S")?[1], Does::NotYet("settings".to_owned()));
         Ok(())
     }
@@ -265,34 +217,6 @@ mod tests {
         press(&mut keys, b"\r");
         assert_eq!(keys.mode(), None);
         assert_eq!(press(&mut keys, b"q"), [Does::Type]);
-        Ok(())
-    }
-
-    #[test]
-    fn a_person_who_reads_back_types_nothing() -> Result<(), Failed> {
-        let up = Does::Scroll(By::Lines(-1));
-        let page = Does::Scroll(By::Halves(-2));
-        let read = [
-            Does::Nothing,
-            Does::Nothing,
-            up,
-            Does::Nothing,
-            Does::Return,
-            Does::Type,
-        ];
-        assert_eq!(does(b"\x01[kxqk")?, read);
-        assert_eq!(does(b"\x01[\x1b[5~")?[2], page);
-        let ends = [
-            Does::Nothing,
-            Does::Nothing,
-            Does::Scroll(By::Top),
-            Does::Return,
-        ];
-        assert_eq!(does(b"\x01[gG")?, ends);
-        // The client's other keys still are, and a new block is typed into.
-        assert_eq!(does(b"\x01[\x01d")?[3], Does::Detach);
-        let split = does(b"\x01[\x01%k")?;
-        assert_eq!(split[3..], [Does::Split(Side::Right), Does::Type]);
         Ok(())
     }
 }

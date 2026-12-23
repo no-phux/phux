@@ -7,13 +7,14 @@ use std::io::{self, Write};
 use phux_client_core::blocks::{Area, Tiles};
 use phux_core::block::{Axis, BlockKey};
 use ratatui::layout::Rect;
-use ratatui::style::Color;
 
 use super::bar::Bar;
 use super::pane::Pane;
+use crate::attach::driver::overlay_paint::paint_copy_mode_status;
 use crate::attach::paint::end_of_frame_cursor;
 use crate::attach::render::{ReplicaWalk, SyncOutput, write_cup};
-use crate::render::overlay::OverlayState;
+use crate::render::Theme;
+use crate::render::overlay::{CopyMarks, OverlayState};
 
 /// Most lines a note takes.
 const NOTE_LINES: usize = 3;
@@ -44,8 +45,9 @@ pub(super) struct Frame<'a> {
     pub(super) news: Option<&'a str>,
     /// What the person is asked, over everything.
     pub(super) dialog: &'a OverlayState,
-    /// The colour of a dialog's shadow.
-    pub(super) shadow: Color,
+    /// The pane that is copied from. What is asked is its selection then.
+    pub(super) copies: Option<BlockKey>,
+    pub(super) theme: &'a Theme,
 }
 
 impl Frame<'_> {
@@ -59,17 +61,30 @@ impl Frame<'_> {
         }
         let mut cursor = None;
         let mut origin = None;
+        let selection = self.copies.and_then(|_| self.dialog.copy_selection());
         for tile in &self.tiles.spots {
             let (at, size) = place(tile.area);
             let block = tile.spot.drawn;
             let Some(pane) = self.panes.get_mut(&block) else {
                 continue;
             };
+            let is_copied = self.copies == Some(block);
+            let marks = CopyMarks::selection(selection.filter(|_| is_copied));
+            pane.renderer.set_copy_marks(marks);
             let shown = pane_in(out, pane, at, size, self.whole)?;
             if block == self.focus {
                 origin = Some(at);
                 cursor = shown;
             }
+        }
+        if let Some(selection) = selection {
+            let ((x, y), (w, h)) = place(self.host);
+            let content = crate::layout::Rect { x, y, w, h };
+            let dims = (x.saturating_add(w), y.saturating_add(h));
+            let search = self.dialog.copy_search_status();
+            let search = search.as_deref();
+            paint_copy_mode_status(out, selection, search, content, dims, self.theme)?;
+            cursor = None;
         }
         if let Some(news) = self.news {
             let (at, size) = place(self.host);
@@ -79,13 +94,13 @@ impl Frame<'_> {
         if let Some((bar, size, session)) = self.bar {
             bar.write(out, size, session, self.whole)?;
         }
-        if self.dialog.is_active() {
+        if self.copies.is_none() && self.dialog.is_active() {
             let ((x, y), (width, height)) = place(self.host);
             let content = Rect::new(x, y, width, height);
             let clip = self.dialog.active_bounds(content).unwrap_or(content);
             let dims = (x.saturating_add(width), y.saturating_add(height));
             self.dialog
-                .paint_clipped(out, dims, content, clip, self.shadow)?;
+                .paint_clipped(out, dims, content, clip, self.theme.shadow)?;
             cursor = None;
         }
         end_of_frame_cursor(out, cursor, origin)?;

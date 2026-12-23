@@ -187,7 +187,7 @@ impl OverlayState {
     /// single click, 2 for a double, 3 for a triple.
     pub(crate) fn count_click(
         &mut self,
-        pane: &phux_protocol::ResourceId,
+        pane: &impl std::hash::Hash,
         col: u16,
         row: u16,
         now: std::time::Instant,

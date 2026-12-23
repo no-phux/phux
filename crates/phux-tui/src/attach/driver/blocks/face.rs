@@ -21,6 +21,7 @@ use super::acts::{Called, Does};
 use super::away::{Back, rejoin};
 use super::bar::Bar;
 use super::change::Dialog;
+use super::copy::Copying;
 use super::draw::Frame;
 use super::keys::{Keys, Pointer};
 use super::open::Opens;
@@ -31,6 +32,7 @@ use super::{Left, Place, broken};
 use crate::attach::driver::keyboard;
 use crate::attach::driver::terminal::{RawModeGuard, install_panic_hook_once};
 use crate::attach::driver::viewport::current_viewport;
+use crate::attach::input_dispatch::args::scroll_lines;
 use crate::attach::outcome::AttachError;
 use crate::attach::terminal_probe::note_asked;
 use crate::attach::tty_input::TtyInput;
@@ -98,6 +100,8 @@ pub(super) struct Face {
     pub(super) drag: Option<Drag>,
     /// What the person is asked.
     pub(super) dialog: Dialog,
+    /// The pane they copy from. The dialog is its selection then.
+    pub(super) copying: Option<Copying>,
     /// What the person changed and is not answered yet.
     pub(super) asked: Vec<u32>,
     /// What was asked for and is not here yet.
@@ -134,6 +138,7 @@ impl Face {
             pointer: Pointer::default(),
             drag: None,
             dialog: Dialog::default(),
+            copying: None,
             asked: Vec::new(),
             opens: None,
             pictures: 0,
@@ -386,6 +391,7 @@ impl Face {
         let Some(focus) = self.focus else {
             return Ok(());
         };
+        self.follow_copy();
         self.feed_bar();
         let news = self.news();
         let host = self.host();
@@ -407,7 +413,8 @@ impl Face {
             whole: self.whole,
             news: news.as_deref(),
             dialog: &self.dialog.overlays,
-            shadow: self.person.theme.shadow,
+            copies: self.copying.map(|copying| copying.block),
+            theme: &self.person.theme,
         };
         frame.write(&mut out)?;
         self.whole = false;
@@ -421,6 +428,11 @@ impl Face {
         for event in events {
             if let Some(opens) = &mut self.opens {
                 opens.hold(event);
+                continue;
+            }
+            if self.copying.is_some() {
+                self.heed(&event);
+                self.copies(event).await?;
                 continue;
             }
             if self.dialog.is_open() {
@@ -441,8 +453,12 @@ impl Face {
                 (Does::Detach, _) if self.away.is_some() => return Ok(Some(Left::Away)),
                 (Does::Detach, _) => return Ok(Some(Left::Detached)),
                 (Does::Type, Some(focus)) => self.type_in(focus, event).await?,
-                (Does::Scroll(by), Some(focus)) => self.scroll(focus, by).await?,
-                (Does::Return, Some(focus)) => self.come_back(focus),
+                (Does::Scroll(how), Some(focus)) => {
+                    let seen = self.panes.get(&focus).and_then(Pane::seen);
+                    let rows = seen.map_or(1, |seen| seen.extent().1);
+                    self.scroll(focus, scroll_lines(&how, rows)).await?;
+                }
+                (Does::Copy, Some(focus)) => self.copy_with_keys(focus),
                 (Does::Split(side), Some(_)) => self.split(side).await?,
                 (Does::NewTab, Some(_)) => self.new_tab().await?,
                 (Does::Resize(side, cells), Some(_)) => {
@@ -465,6 +481,14 @@ impl Face {
             }
         }
         self.settled().await
+    }
+
+    /// A key ends what the person was told.
+    fn heed(&mut self, event: &InputEvent) {
+        let presses = matches!(event, InputEvent::Key(key) if key.action == KeyAction::Press);
+        if presses && self.said.take().is_some() {
+            self.redraw_all();
+        }
     }
 
     /// What a key does. It also ends what the person was told.
