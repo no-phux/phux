@@ -13,6 +13,7 @@ import { talkCheck } from "./live-talk.ts";
 import { escapeGaps } from "./outer-escape.ts";
 import { outerCheck } from "./outer.ts";
 import { exitCheck } from "./outer-exits.ts";
+import { report, soak } from "./soak.ts";
 import { realCheck } from "./outer-real.ts";
 import { PROBES, runProbes } from "./run.ts";
 
@@ -99,6 +100,26 @@ export const commands: Record<string, Command> = {
         console.log(line);
       });
       return wrong === 0 ? 0 : 1;
+    },
+  },
+  "blood-soak": {
+    summary: "Keep both clients attached for hours and write down what they hold and cost",
+    usage: "CLIENT PHUX FILE [MINUTES] [RESTART]",
+    help: "FILE gets a line of JSON for each client every minute. The server is killed every RESTART minutes.",
+    async run(args) {
+      const [client, phux, file, minutes = "150", restart = "20"] = args;
+      const rust = required(phux, "PHUX");
+      const clients = { rust, blood: required(client, "CLIENT") };
+      const plan = {
+        file: required(file, "FILE"),
+        minutes: Number(minutes),
+        restart: Number(restart),
+      };
+      const rows = await soak(clients, rust, plan, (line) => {
+        console.log(line);
+      });
+      for (const line of report(rows)) console.log(line);
+      return 0;
     },
   },
   "blood-exits": {
