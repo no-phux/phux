@@ -1,7 +1,7 @@
 // The part of the live check about linked machines: a hub and a satellite, both throwaway servers on
 // this computer, joined by a script that stands in for ssh.
 import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { Server, until } from "./live.ts";
 
@@ -76,8 +76,9 @@ export async function linkedCheck(
       return;
     }
     await Bun.sleep(700);
-    keys("clear; echo home=$HOME", "Enter");
-    await step("and typing reaches it there", () => text().includes(`home=${edge.env["HOME"]}`));
+    // Only the last part of its folder, since a long path would wrap.
+    keys("clear; echo home=$(basename ${HOME%/home})", "Enter");
+    await step("and typing reaches it there", () => text().includes(`home=${basename(edge.dir)}`));
     const second = all();
     keys("F7");
     await step("a split of its pane is there too", () => all() > second);
