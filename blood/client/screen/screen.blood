@@ -276,7 +276,7 @@ fn side_hit(look: Look, d: SideData, r: bphux.state.Rect, col: u64, row: u64) ->
         .NewTab => .Button { action: "new-tab" },
         .Filter => {
             let x = r.x + GUTTER + (if look.side == .Left { 0 } else { 1 })
-            for p in filter_pieces(look.theme, d.scope, r.w - 1 - GUTTER * 2) {
+            for p in filter_pieces(look.theme, d, r.w - 1 - GUTTER * 2) {
                 let w = width(p.text)
                 if col >= x && col < x + w { return p.hit.clone() }
                 x += w

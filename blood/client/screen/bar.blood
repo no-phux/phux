@@ -21,6 +21,8 @@ pub enum Hit {
     Button { action: str },
     /// Which agents the sidebar lists.
     Scope { scope: bphux.state.AgentScope },
+    /// The machine whose agents it is to list next, named as `ShowAgentsOn` has it.
+    Machine { host: str },
     /// A menu's row, counted as `chosen` is.
     Row { index: u64 },
     /// A question's button.
