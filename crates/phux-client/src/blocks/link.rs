@@ -47,7 +47,7 @@ impl From<FramingError> for LinkError {
     }
 }
 
-/// See the [module](self).
+/// One connection to a 2.0 server on this machine, and the session it watches.
 ///
 /// It keeps the session's records current by itself: it reads them again
 /// when something was missed, and never hands on an update twice.

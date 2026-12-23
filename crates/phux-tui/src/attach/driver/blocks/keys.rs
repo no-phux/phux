@@ -7,7 +7,7 @@ use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
 use phux_protocol::input::mouse::{MouseAction, MouseButton, MouseEvent};
 
 use super::draw::place;
-use crate::attach::render::letterbox_rect;
+use crate::attach::render::TerminalRenderer;
 
 /// What to do with a key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,13 +97,13 @@ impl Pointer {
         let tile = tile?;
         let block = tile.spot.drawn;
         let (at, size) = place(tile.area);
-        let inner = letterbox_rect(at, size, extent(block)?);
+        let (origin, clip) = TerminalRenderer::inner(at, size, extent(block)?);
         let within = |n: f64, from: u16, room: u16, cell: u16| {
             let last = f64::from(room.saturating_sub(1));
             (n - f64::from(from)).clamp(0.0, last) * f64::from(cell)
         };
-        event.x = within(event.x, inner.inner_origin.0, inner.inner_clip.0, cell.0);
-        event.y = within(event.y, inner.inner_origin.1, inner.inner_clip.1, cell.1);
+        event.x = within(event.x, origin.0, clip.0, cell.0);
+        event.y = within(event.y, origin.1, clip.1, cell.1);
         Some((block, InputEvent::Mouse(event)))
     }
 }
