@@ -93,13 +93,14 @@ tests that newest commit. When phux's tests pass on it, the workflow moves the
 pin and commits the browser module it built, so neither is updated by hand.
 
 Known differences from libghostty that remain: protected cells are not kept,
-selective erase acts as a plain erase, Tab clears a pending wrap, and the blank before a wrapped wide character loses
-its colours when that character is erased, overwritten or scrolled away. Images
-do not move with a partial scroll region. Reading one cell through the C interface
-takes about 20 ns where libghostty takes about 5. Text whose background changes
-on every few characters, in red or green alone, is about six times slower,
-because Blood's style hash barely uses the background; pictures drawn with
-coloured blocks are not affected and are faster.
+selective erase acts as a plain erase, Tab clears a pending wrap, and the blank
+before a wrapped wide character loses its colours when that character is erased,
+overwritten or scrolled away. Images do not move with a partial scroll region.
+Reading one cell through the C interface takes about 20 ns where libghostty
+takes about 5. Text whose background changes on every few characters, in red or
+green alone, is about six times slower, because Blood's style hash barely uses
+the background; pictures drawn with coloured blocks are not affected and are
+faster.
 
 Four differences are libghostty's faults, and stay. A line that scrolled out of a
 scroll region leaves its wrap behind, and so does an erased row, so a resize joins
