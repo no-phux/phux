@@ -1,0 +1,52 @@
+/// A pane from the server's own state of it: its older rows, which come after it can be used, and what
+/// to do when the state cannot be read.
+namespace bphux.state
+
+/// A pane that is sent again is usually being resized, and will be sent again soon.
+const SETTLED_NS: u64 = 250_000_000
+
+/// The pane `i` was just sent whole.
+fn Core.restored(mut c: Core, i: u64) {
+    if c.client.panes[i].replica.unreadable { c.go_plain(); return }
+    let again = c.client.panes[i].replica.again
+    if !again { return }
+    if std.mem.take(mut c.client.panes[i].replica.older) is .Some(o) {
+        o.due_ns = c.now_ns + SETTLED_NS
+        c.client.panes[i].replica.older = .Some(move o)
+    }
+}
+
+/// Attaches again and asks for replays, which every server can send. Only once: without the offer, the
+/// server has no other state to send.
+fn Core.go_plain(mut c: Core) {
+    if c.plain { c.client.connection = .Ended { why: "the server sent a pane this client cannot read" }; return }
+    c.plain = true
+    if c.go is .None { c.go = .Some(.Id { id: c.client.session.id }) }
+}
+
+/// Asks for the next page of every pane that has one, one at a time.
+fn Core.settle_history(mut c: Core) {
+    for i in 0..c.client.panes.len() {
+        let .Some(o) = std.mem.take(mut c.client.panes[i].replica.older) else { continue }
+        if !o.asked && c.now_ns >= o.due_ns {
+            o.asked = true
+            bphux.ask_history(mut c.out, c.client.panes[i].id, c.client.panes[i].replica.gen, o.cursor, o.bytes, o.rows)
+        }
+        c.client.panes[i].replica.older = .Some(move o)
+    }
+}
+
+/// Older rows came. What counts rows from the oldest one moves with them.
+fn Core.older_rows(mut c: Core, i: u64, kind: u8, body: [u8]) {
+    let added = c.client.panes[i].replica.page(kind, body, c.now_ns)
+    if added == 0 { return }
+    c.loose = true
+    let id = c.client.panes[i].id.clone()
+    if std.mem.take(mut c.client.copy) is .Some(k) {
+        if k.pane == id {
+            k.cursor.row += added
+            if k.anchor is .Some(a) { k.anchor = .Some(Pos { row: a.row + added, col: a.col }) }
+        }
+        c.client.copy = .Some(move k)
+    }
+}

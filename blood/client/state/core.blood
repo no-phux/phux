@@ -94,6 +94,8 @@ pub struct Core {
     pub filtered: bool = false,
     /// The server said something that can show, for the event loop to draw.
     pub touched: bool = false,
+    /// Ask the server only for replays: it sent a state this client could not read.
+    pub plain: bool = false,
     /// Actions of plugins to run, for the event loop to take.
     pub running: Vec<PluginRun> = [],
     pub talking: Talking = Talking {},
@@ -362,6 +364,7 @@ pub fn Core.settle(mut c: Core) {
     c.settle_looking()
     c.settle_far()
     c.settle_machines()
+    c.settle_history()
     c.pack_history()
     c.fit_popup()
     c.settle_talk()
@@ -410,6 +413,7 @@ pub fn Core.wake(c: Core) -> Option<u64> {
     if c.looking is .Some(l) { at = .Some(std.num.min(at ?? l.until_ns, l.until_ns)) }
     if c.client.overlay is .Some(.Link { link }) { at = .Some(std.num.min(at ?? link.until_ns, link.until_ns)) }
     for p in c.client.panes {
+        if p.replica.older is .Some(o) { if !o.asked { at = .Some(std.num.min(at ?? o.due_ns, o.due_ns)) } }
         if p.typed_by.is_empty() { continue }
         let next = p.typed_ns + (if p.typed_faded { TYPED_NS } else { TYPED_NS / 2 })
         at = .Some(std.num.min(at ?? next, next))

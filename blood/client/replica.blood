@@ -16,6 +16,22 @@ pub struct Generation {
     pub bootstrap: u64 = 0,
 }
 
+/// The history that a native bootstrap leaves for later, fetched a page at a time.
+pub struct Older {
+    priv past: bphux.snap.Past,
+    pub cursor: Vec<u8>,
+    /// A page was asked for and has not come.
+    pub asked: bool = false,
+    /// Not to be asked for before this.
+    pub due_ns: u64 = 0,
+    pub bytes: u64 = 1_048_576,
+    pub rows: u64 = 1024,
+}
+
+/// The largest page worth asking for.
+const MOST_PAGE_BYTES: u64 = 16 * 1024 * 1024
+const MOST_PAGE_ROWS: u64 = 4096
+
 pub struct Replica {
     pub screen: vt.Terminal,
     /// The screen being staged: its bytes, rows and columns.
@@ -23,11 +39,18 @@ pub struct Replica {
     priv size: (u64, u64),
     /// A screen has been published before.
     priv shown: bool = false,
+    /// This one replaced another.
+    pub again: bool = false,
     pub phase: Phase,
     pub id: Vec<u8>,
     pub gen: Generation,
     pub seq: u64,
     pub failure: str,
+    /// The bytes sent are the server's own state and not a replay.
+    priv native: bool = false,
+    /// The server's state could not be read. The screen is the one from before.
+    pub unreadable: bool = false,
+    pub older: Option<Older> = .None,
     pub closed: bool,
     pub stale_frames: u64,
 }
@@ -65,6 +88,9 @@ pub fn Replica.apply(mut r: Replica, kind: u8, body: [u8]) {
         r.seq = uint(body, 8)
         r.size = (uint(body, 6), uint(body, 5))
         r.sent.clear()
+        r.older = .None
+        let codec = field(body, 4) ?? b""
+        r.native = codec.len() > 0 && codec[0] != 0
         r.phase = .Staging
         return
     }
@@ -75,18 +101,12 @@ pub fn Replica.apply(mut r: Replica, kind: u8, body: [u8]) {
     } else if kind == BOOTSTRAP_READY {
         if generation(body, 2, 3) != r.gen { r.stale_frames += 1; return }
         // Publish only a complete screen.
-        let sent = unpadded(r.sent, r.size.1)
-        let next = blank(r.size.0, r.size.1)
-        next.feed(sent)
-        if next.modes.screen is .Primary {
-            let whole = keep_history(mut r.screen, next, sent)
-            r.screen = if move whole is .Some(t) { move t } else { move next }
-        } else {
-            cover(mut r.screen, next.rows(), next.cols(), sent)
-        }
-        r.sent = std.bytes.Bytes.new()
+        let sent = std.mem.take(mut r.sent)
+        if r.native { r.restore(sent, field(body, 4)) } else { r.replay(unpadded(sent, r.size.1)) }
+        if r.unreadable { r.phase = .Waiting; return }
         // Packed at once, so that the next pane to arrive can use the pages.
         if !r.shown { let _ = r.screen.compress_cold_scrollback(1000) }
+        r.again = r.shown
         r.shown = true
         let dropped: Vec<vt.Event> = []
         r.screen.drain_events(mut dropped)
@@ -101,15 +121,76 @@ pub fn Replica.apply(mut r: Replica, kind: u8, body: [u8]) {
         }
         r.seq = seq
         r.screen.feed(field(body, 3) ?? b"")
+        if std.mem.take(mut r.older) is .Some(o) {
+            o.past.hear(field(body, 3) ?? b"")
+            r.older = .Some(move o)
+        }
         // The server's terminal answers queries; a replica must drop its own replies.
         let dropped: Vec<vt.Event> = []
         r.screen.drain_events(mut dropped)
     } else if kind == BOOTSTRAP_TOMBSTONE {
-        if generation(body, 2, 3) == r.gen { r.phase = .Waiting }
+        if generation(body, 2, 3) == r.gen { r.phase = .Waiting; r.older = .None }
+    } else if kind == HISTORY_TOMBSTONE {
+        // Those rows are gone, or a resize is about to send everything again.
+        if generation(body, 2, 3) == r.gen { r.older = .None }
     } else if kind == RESOURCE_CLOSED {
         r.closed = true
     }
 }
+
+/// Shows the screen that `sent` draws.
+fn Replica.replay(mut r: Replica, sent: [u8]) {
+    let next = blank(r.size.0, r.size.1)
+    next.feed(sent)
+    if next.modes.screen is .Primary {
+        let whole = keep_history(mut r.screen, next, sent)
+        r.screen = if move whole is .Some(t) { move t } else { move next }
+    } else {
+        cover(mut r.screen, next.rows(), next.cols(), sent)
+    }
+}
+
+/// Shows the terminal whose state `sent` is, or marks it unreadable. `cursor` is where its older rows
+/// go on.
+fn Replica.restore(mut r: Replica, sent: [u8], cursor: Option<[u8]>) {
+    match move (try bphux.snap.decode(sent, blank(r.size.0, r.size.1))) {
+        .Ok(got) => {
+            r.screen = move got.term
+            if cursor is .Some(at) { r.older = .Some(Older { past: got.past, cursor: at.to_vec() }) }
+        },
+        .Err(_) => r.unreadable = true,
+    }
+}
+
+/// Puts a page of older rows, or the refusal of one, in its place. Returns how many rows came in front
+/// of those there were.
+pub fn Replica.page(mut r: Replica, kind: u8, body: [u8], now: u64) -> u64 {
+    if (field(body, 1) ?? b"") != r.id.view_of() || generation(body, 2, 3) != r.gen { r.stale_frames += 1; return 0 }
+    let .Some(o) = std.mem.take(mut r.older) else { return 0 }
+    if (field(body, 4) ?? b"") != o.cursor.view_of() || !o.asked { r.older = .Some(move o); return 0 }
+    o.asked = false
+    if kind == HISTORY_REJECTED {
+        let bytes = uint(body, 6)
+        let rows = uint(body, 7)
+        let reason = uint(body, 5)
+        // Too small for the next piece, or the server is busy with another client's.
+        if reason == 1 && (bytes > o.bytes || rows > o.rows) && bytes <= MOST_PAGE_BYTES && rows <= MOST_PAGE_ROWS {
+            o.bytes = std.num.max(bytes, o.bytes)
+            o.rows = std.num.max(rows, o.rows)
+        } else if reason == 2 { o.due_ns = now + BUSY_NS } else { return 0 }
+        r.older = .Some(move o)
+        return 0
+    }
+    // Rows that cannot be read end the history there. The screen itself is sound.
+    let added = o.past.add(mut r.screen, field(body, 6) ?? b"") ?? { return 0 }
+    let .Some(next) = field(body, 5) else { return added }
+    if !o.past.fits(r.screen) { return added }
+    o.cursor = next.to_vec()
+    r.older = .Some(move o)
+    added
+}
+
+const BUSY_NS: u64 = 100_000_000
 
 pub fn Replica.text(r: Replica) -> str {
     let out = ""
