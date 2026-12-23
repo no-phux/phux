@@ -54,6 +54,7 @@ pub fn Core.act(mut c: Core, a: Action) {
             if !starting.is_empty() { c.say(.Info, starting) }
             c.errands.push(Errand { args: args.clone(), failed: failed.clone(), then: then.clone() })
         },
+        .ReleaseCredential { id } => { c.releasing = .Some(id.clone()) },
         .Redraw => { c.redraw = true },
         .Find { text } => c.find(text),
         .Popup { command, cwd } => c.open_popup(command, cwd),

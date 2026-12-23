@@ -394,6 +394,8 @@ pub enum Action {
     /// Runs phux itself against this server, without a terminal. `starting` is said at once, and
     /// `failed` goes before the reason when it fails; either may be empty.
     RunPhux { args: Vec<str>, starting: str, failed: str, then: Then },
+    /// The person read the credential request `id` in full and approved it, once.
+    ReleaseCredential { id: str },
     Detach,
 
     // This client's own view. `input` works out the next overlay or copy state and hands it over.

@@ -192,6 +192,7 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
         ui.announce(mut core)
         if std.mem.take(mut core.opening) is .Some(o) { core.answer_link(o.pane, o.id, open_link(o.url)) }
         if name_branches(mut ui.known, mut core.client, core.now_ns) { ui.dirty = true }
+        if std.mem.take(mut core.releasing) is .Some(id) { core.act(.Show { overlay: release(ui.path, id) }); ui.dirty = true }
         // Keys leave before anything is drawn, so that their answer is not held up by it.
         send(server, mut core)
         let now = std.sys.Clock.now()

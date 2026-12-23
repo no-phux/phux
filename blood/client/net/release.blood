@@ -1,0 +1,79 @@
+/// Approving a credential request, over a connection that is there for that alone, as
+/// crates/phux-client/src/approvals.rs does. The request is read again first, and the approval is
+/// sent once: when its answer is lost, the person looks again.
+namespace bphux.net
+
+const READ_ASK: u32 = 1
+const DECIDE_ASK: u32 = 2
+const CONFIRM_ASK: u32 = 3
+/// As long as the Rust client gives the whole exchange.
+const RELEASE_NS: u64 = 10000000000
+
+struct Release { id: str, sent: bool = false, refusal: Option<str> = .None }
+
+fn Release.begin(id: str, mut out: std.bytes.Bytes) -> Release {
+    bphux.hello_reviewer(mut out)
+    bphux.get_global(mut out, READ_ASK, "${bphux.APPROVAL_KEY}${id}")
+    Release { id: id.clone() }
+}
+
+fn Release.failed(r: Release, why: str) -> bphux.state.Overlay { bphux.input.approval_failed(why, false, r.sent) }
+
+/// Takes in one frame. Answers what to show once it is over.
+fn Release.hear(mut r: Release, kind: u8, body: [u8], mut out: std.bytes.Bytes) -> Option<bphux.state.Overlay> {
+    let request = bphux.uint(body, 1).to_u32()
+    if kind == bphux.ERROR {
+        let why = std.text.from_utf8_lossy(bphux.field(body, 3) ?? b"")
+        if request == DECIDE_ASK && r.sent { r.refusal = .Some(why); return .None }
+        // Someone who may decide and not look is refused this read alone.
+        if request == CONFIRM_ASK && r.sent { return .Some(if r.refusal is .Some(no) { r.failed(no) } else { bphux.input.decision_shown(r.id, true) }) }
+        return .Some(r.failed(why))
+    }
+    if kind != bphux.METADATA_VALUE { return .None }
+    let record = bphux.field(body, 2)
+    if request == READ_ASK && !r.sent {
+        let .Some(json) = record else { return .Some(r.failed("Stale approval: already decided, expired, or withdrawn. Nothing sent.")) }
+        if !bphux.input.may_release(std.text.from_utf8_lossy(json), r.id) { return .Some(r.failed("Credential details are missing or invalid; approval was not sent. Deny or refresh the request.")) }
+        r.sent = true
+        bphux.approve_once(mut out, DECIDE_ASK, r.id)
+        bphux.get_global(mut out, CONFIRM_ASK, "${bphux.APPROVAL_KEY}${r.id}")
+        return .None
+    }
+    if request != CONFIRM_ASK || !r.sent { return .None }
+    if r.refusal is .Some(no) { return .Some(r.failed(no)) }
+    .Some(if record is .Some(_) { r.failed("the approval is still pending after the decision") } else { bphux.input.decision_shown(r.id, true) })
+}
+
+/// Approves `id` at the server at `path`. The person waits for it, at most `RELEASE_NS`.
+fn release(path: str, id: str) -> bphux.state.Overlay needs { std.os.Libc, std.sys.Poll, std.sys.Clock } {
+    let out = std.bytes.Bytes.new()
+    let r = Release.begin(id, mut out)
+    let first = dial(path)
+    let .Ok(server) = move first else { return r.failed("no phux server at ${path}") }
+    let shown = try { exchange(server, mut r, mut out)? } catch { _ => r.failed("the connection failed") }
+    std.os.close_quiet(move server)
+    shown
+}
+
+fn exchange(server: std.os.Fd, mut r: Release, mut out: std.bytes.Bytes) -> bphux.state.Overlay needs { std.os.Libc, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, std.os.Errno, std.Malformed } {
+    let poll = std.sys.Poll.open()?
+    defer std.sys.Poll.close(mut poll) ?? {}
+    std.sys.Poll.register_fd(mut poll, server.borrow(), std.sys.Token { raw: T_SERVER }, std.sys.Interest.of(.Readable))?
+    let rx = std.bytes.Bytes.with_capacity(READ)
+    let ready: Vec<std.sys.PollEvent> = []
+    let until = std.sys.Clock.now() + RELEASE_NS
+    loop {
+        if out.len() > 0 { std.os.write_all(server, out)?; out.clear() }
+        let now = std.sys.Clock.now()
+        if now >= until { return bphux.input.approval_failed("", true, r.sent) }
+        let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(until - now))?
+        if ready.is_empty() { continue }
+        if rx.read_from_fd(server, READ)? == 0 { return r.failed("the server went away") }
+        let at: u64 = 0
+        while bphux.frame_len(rx, at)? is .Some(n) {
+            if r.hear(rx.view_of()[at + 4], rx.view_of()[at + 5..at + 4 + n], mut out) is .Some(shown) { return shown }
+            at += 4 + n
+        }
+        rx.consume(at)
+    }
+}
