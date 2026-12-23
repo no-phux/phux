@@ -18,8 +18,8 @@ use super::{Reader, block_key, derived, flavor_of, name, tab_key};
 pub(in crate::legacy1) struct Layout {
     pub(in crate::legacy1) tabs: Vec<Tab>,
     pub(in crate::legacy1) remote: Vec<Remote>,
-    /// Whether something in the 1.x layout has no place in these tabs.
-    pub(in crate::legacy1) left_out: bool,
+    /// The 1.x entries that have no place in these tabs.
+    pub(in crate::legacy1) left_out: Vec<[u8; 16]>,
 }
 
 /// What a 1.x layout shows from another host.
@@ -68,6 +68,21 @@ impl Remote {
     }
 }
 
+/// The block a 1.x entry of a session stands for.
+#[cfg(test)]
+pub(in crate::legacy1) fn entry_key(session: SessionKey, entry: &EntryRef) -> BlockKey {
+    match &entry.target {
+        EntryTarget::Member(key) => block_key(*key),
+        EntryTarget::Satellite { host, id } => Remote::new(session, entry.entry, host, *id).0.key,
+    }
+}
+
+/// The name a tab made of a group has.
+#[cfg(test)]
+pub(in crate::legacy1) fn group_name(group: &Group) -> Option<String> {
+    group.name.as_deref().and_then(name)
+}
+
 impl Reader<'_> {
     fn groups(&self, session: &Session) -> &[Group] {
         let layout = session
@@ -85,12 +100,17 @@ impl Reader<'_> {
 
     /// The tabs of a session.
     pub(in crate::legacy1) fn layout(self, session: SessionKey) -> Layout {
+        let old = self.org.session(&session);
+        old.map_or_else(Layout::default, |old| {
+            self.layout_of(session, self.groups(old))
+        })
+    }
+
+    /// The tabs `groups` would be in a session.
+    pub(in crate::legacy1) fn layout_of(self, session: SessionKey, groups: &[Group]) -> Layout {
         let mut out = Layout::default();
-        let Some(old) = self.org.session(&session) else {
-            return out;
-        };
         let mut seen = BTreeSet::new();
-        for group in self.groups(old) {
+        for group in groups {
             let layout = self.node(session, &group.tree, &mut seen, &mut out);
             let Some(layout) = layout else {
                 continue;
@@ -168,7 +188,7 @@ impl Reader<'_> {
             };
             match block.filter(|block| seen.insert(*block)) {
                 Some(block) => blocks.push(block),
-                None => out.left_out = true,
+                None => out.left_out.push(entry.entry),
             }
         }
         let front = front.min(blocks.len().saturating_sub(1));

@@ -69,7 +69,7 @@ impl Work<'_> {
     fn loosen(&mut self, session: SessionKey) -> Result<bool, Off> {
         let tabs = self.tabs(session).into_iter().filter(|tab| tab.locked);
         let locked: Vec<_> = tabs.map(|tab| tab.key).collect();
-        if locked.is_empty() || !self.layout(session).left_out {
+        if locked.is_empty() || self.layout(session).left_out.is_empty() {
             return Ok(false);
         }
         for tab in locked {

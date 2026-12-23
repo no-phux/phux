@@ -12,7 +12,7 @@ use super::world::{Dice, World};
 
 /// What a run of histories saw, to know that it saw enough.
 #[derive(Default)]
-struct Seen {
+pub(super) struct Seen {
     in_step: std::collections::BTreeMap<String, usize>,
     odd: usize,
     no_request: usize,
@@ -33,7 +33,7 @@ fn word(op: &Op) -> String {
 }
 
 impl World {
-    fn new(seed: u64) -> Self {
+    pub(super) fn new(seed: u64) -> Self {
         let org = Org::new(
             AuthorityId::from_bytes([9; 16]),
             SessionKey::from_bytes([8; 16]),
@@ -203,7 +203,7 @@ fn history(seed: u64, saw: &mut Seen) -> Result<(), String> {
 }
 
 impl World {
-    fn go(&mut self, steps: usize, saw: &mut Seen) -> Result<(), String> {
+    pub(super) fn go(&mut self, steps: usize, saw: &mut Seen) -> Result<(), String> {
         for _ in 0..steps {
             self.step(saw).map_err(|why| {
                 let from = self.tale.len().saturating_sub(12);

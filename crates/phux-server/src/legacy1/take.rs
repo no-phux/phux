@@ -31,6 +31,8 @@ mod layout;
 mod run;
 
 pub(super) use layout::{Layout, share};
+#[cfg(test)]
+pub(super) use layout::{entry_key, group_name};
 pub(super) use run::outcome;
 
 /// Every 1.x kind.

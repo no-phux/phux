@@ -14,6 +14,8 @@
 
 mod agree;
 mod describe;
+#[cfg(test)]
+mod give;
 mod given;
 mod take;
 #[cfg(test)]

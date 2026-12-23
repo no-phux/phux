@@ -326,7 +326,7 @@ impl<'a> Work<'a> {
         };
         // With something left out, what 1.x put it beside may not be where
         // the model has it.
-        if layout.left_out {
+        if !layout.left_out.is_empty() {
             self.open(new, None)?;
             return self.arrange(session);
         }
