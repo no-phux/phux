@@ -5,29 +5,35 @@ namespace bphux.net
 const ASK_COLORS: str = "\x1b]10;?\x07\x1b]11;?\x07"
 const ANSWERS: u64 = 2
 
-/// Alternate screen, no cursor until one is drawn, the window title put by, and word when the
-/// terminal turns light or dark.
-const ENTER: str = "\x1b[22;2t\x1b[?1049h\x1b[?25l\x1b[2J\x1b[?2031h${ASK_COLORS}"
+/// Alternate screen, no cursor until one is drawn, and the window title put by.
+const ENTER: str = "\x1b[22;2t\x1b[?1049h\x1b[?25l\x1b[2J"
+
+/// What shape the cursor has, which kitty flags took, and the colours. Answers come in order, so
+/// the others are known once the colours are.
+const ASK: str = "\x1bP$$q q\x1b\\\x1b[?u${ASK_COLORS}"
 
 /// Undoes `ENTER`, whatever reports are on, and the colour and shape a program gave the cursor. The
-/// reports go first: some belong to the alternate screen.
-fn leaving() -> str { "\x1b[?2026l${bphux.input.modes_off()}\x1b[?2031l\x1b]112\x07\x1b[0 q\x1b[0m\x1b[?25h\x1b[?1049l\x1b[23;2t" }
+/// reports go first: some belong to the alternate screen. `shape` is the one before, or 0 for the
+/// terminal's own.
+fn leaving(shape: u8) -> str { "\x1b[?2026l${bphux.input.modes_off()}\x1b]112\x07\x1b[${shape} q\x1b[0m\x1b[?25h\x1b[?1049l\x1b[23;2t" }
 
 pub struct Terminal { mode: std.sys.TtyMode }
 
 /// `modes` turns on the reports the input reads. The way back is registered first, so a trap or a
 /// signal in between leaves a usable terminal.
 pub fn Terminal.enter(input: std.os.Fd, output: std.os.Fd, modes: str) -> Terminal needs { std.os.Libc, std.os.ExitCleanup, std.sys.Tty } fails { std.sys.IoError, std.os.Errno } {
-    let _ = std.os.ExitCleanup.register(output.borrow().raw_fd(), std.bytes.of_str(leaving()), input.borrow().raw_fd(), 0)?
+    let _ = std.os.ExitCleanup.register(output.borrow().raw_fd(), std.bytes.of_str(leaving(0)), input.borrow().raw_fd(), 0)?
     let mode = std.sys.Tty.raw_mode(input)?
-    std.os.write_all(output, std.bytes.of_str("${ENTER}${modes}"))?
+    std.os.write_all(output, std.bytes.of_str("${ENTER}${modes}${ASK}"))?
     Terminal { mode }
 }
 
 /// Waits a moment for the answers that `asked` is still owed: a shell would take them as typed.
 pub fn Terminal.leave(t: Terminal, input: std.os.Fd, output: std.os.Fd, mut asked: Asked) needs { std.os.Libc, std.os.ExitCleanup, std.sys.Tty, std.sys.Poll, std.sys.Clock } {
-    std.os.write_all(output, std.bytes.of_str(leaving())) ?? {}
+    let shape = asked.shape
+    std.os.write_all(output, std.bytes.of_str(leaving(shape))) ?? {}
     asked.hear_out(input) ?? {}
+    if asked.shape != shape { std.os.write_all(output, std.bytes.of_str("\x1b[${asked.shape} q")) ?? {} }
     let _ = std.os.ExitCleanup.clear()
     std.sys.Tty.restore(input, t.mode) ?? {}
 }
@@ -35,9 +41,9 @@ pub fn Terminal.leave(t: Terminal, input: std.os.Fd, output: std.os.Fd, mut aske
 /// Longer than a slow link takes both ways. A terminal that never answers is not waited for after.
 const ANSWER_NS: u64 = 1000000000
 
-/// The answers about colours that the terminal still owes.
+/// The answers about colours that the terminal still owes, and the cursor's shape before this came.
 @derive(Copy)
-pub struct Asked { owed: u64 = 0, until_ns: u64 = 0 }
+pub struct Asked { owed: u64 = 0, until_ns: u64 = 0, shape: u8 = 0 }
 
 pub fn Asked.ask(mut a: Asked, now: u64) {
     a.owed = ANSWERS
@@ -63,7 +69,10 @@ fn Asked.hear_out(mut a: Asked, input: std.os.Fd) needs { std.os.Libc, std.sys.P
         typed.clear()
         if typed.read_from_fd_upto(input, 4096)? == 0 { return }
         decoder.feed(typed, mut heard)
-        for e in heard { if e is .HostColor { .. } { a.answered() } }
+        for e in heard {
+            if e is .HostColor { .. } { a.answered() }
+            if e is .CursorShape { code } { a.shape = code }
+        }
         heard.clear()
     }
 }

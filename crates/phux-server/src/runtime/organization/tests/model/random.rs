@@ -114,6 +114,12 @@ fn step() -> impl Strategy<Value = Step> {
 }
 
 impl Model {
+    /// Whether the 2.0 block model did all that was done here.
+    fn is_followed(&self) -> bool {
+        self.state
+            .with(crate::state::ServerState::block_model_is_followed)
+    }
+
     /// Send what `step` says, and say what it asked for. `None` when it named
     /// nothing that exists.
     async fn send_step(&mut self, step: &Step) -> Option<Intent> {
@@ -247,6 +253,31 @@ impl Model {
     }
 }
 
+/// Whether the model still follows once a pane that is stopping, and is in a
+/// locked tab, has the conversation bound to it moved to another tab.
+fn a_child_leaves(model: &mut Model) -> Option<bool> {
+    let s = model.session("one")?;
+    let pane = *model.members("one").first()?;
+    model.child(pane)?;
+    let child = model.members("one").into_iter().find(|r| *r != pane)?;
+    committed(model.show(s, &[vec![vec![pane], vec![child]]], false)?);
+    model.terminate(pane)?;
+    model.lock(s, [1; 16], true)?;
+    let apart = [vec![vec![pane]], vec![vec![child]]];
+    committed(model.show(s, &apart, false)?);
+    Some(model.is_followed())
+}
+
+/// A conversation closes with the pane it is bound to, so once that is
+/// stopping it no longer keeps a locked tab, and may be taken out of it.
+#[test]
+fn a_child_of_a_stopping_pane_may_leave_a_locked_tab() {
+    run(async {
+        tokio::time::pause();
+        assert_eq!(a_child_leaves(&mut Model::new()), Some(true));
+    });
+}
+
 proptest! {
     #![proptest_config(ProptestConfig {
         failure_persistence: None,
@@ -263,6 +294,7 @@ proptest! {
                 let mut broken = model.judge(step).await;
                 broken.retain(|fault| !known.contains(fault));
                 assert!(broken.is_empty(), "{broken:?} after {step:?}");
+                assert!(model.is_followed(), "the block model differs after {step:?}");
             }
         });
     }

@@ -7,7 +7,6 @@
 /// left it.
 namespace bphux.input
 
-const ESCAPE_NS: u64 = 10000000
 
 pub struct Input {
     /// What of the config is not in use, in words for the person.
@@ -78,8 +77,11 @@ pub fn Input.feed(mut i: Input, bytes: [u8], now_ns: u64) {
         i.done = 0
     }
     i.decoder.feed(bytes, mut i.queue)
-    i.escape_at = if i.decoder.waiting() { .Some(now_ns + ESCAPE_NS) } else { .None }
+    i.escape_at = if i.decoder.wait() is .Some(ns) { .Some(now_ns + ns) } else { .None }
 }
+
+/// Whether what is typed comes over a link, which can hold back the rest of a sequence.
+pub fn Input.over_link(mut i: Input, link: bool) { i.decoder.link = link }
 
 /// The actions of the next thing typed, or `.None` when all of it is handled. Call it after `tick`
 /// too.

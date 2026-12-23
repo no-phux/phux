@@ -62,7 +62,10 @@ const LOOK_NS: u64 = 50000000
 
 /// Goes to `pane`, by way of its session when that is another one. `text` is what to find there.
 fn Input.travel(mut i: Input, c: bphux.state.Client, pane: bphux.state.PaneId, session: str, text: str, nth: u64) {
-    if !shows(c, pane) {
+    if !shows(c, pane) && !pane.host.is_empty() {
+        // Its session's name could be that of one here, so it is opened and not switched to.
+        i.out.push(.OpenPane { pane: pane.clone(), dir: .None, name: if session.is_empty() { pane_label(pane) } else { "${pane.host}/${session}" } })
+    } else if !shows(c, pane) {
         if session.is_empty() || session == c.session.name {
             i.out.push(.Say { text: "${pane_label(pane)} is not on screen in any session" })
             return

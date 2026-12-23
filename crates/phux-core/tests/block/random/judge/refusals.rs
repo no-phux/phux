@@ -279,7 +279,8 @@ fn would_empty(case: &Case<'_>, tab: phux_core::block::TabKey) -> bool {
             block,
             at: PlaceAt::InsteadOf { block: old },
         } => [*block, *old].into(),
-        Op::Place { block, .. } | Op::StopRun { block, .. } => [*block].into(),
+        Op::Place { block, .. } => [*block].into(),
+        Op::StopRun { block, .. } => case.before.taken_by(CloseTarget::Block(*block)),
         _ => return true,
     };
     staying.is_subset(&leaves)
