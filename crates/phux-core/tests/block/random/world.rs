@@ -169,7 +169,11 @@ impl World {
         judge::accepted(&case, &mut self.faults);
         judge::heirs::check(&case, &machine.model, &model, &mut self.faults);
         judge::history::receipts(&case, &machine.model, &model, &mut self.faults);
-        judge::ids::forgotten(&case, &machine.model, &mut self.faults);
+        let given = |key| machine.memory.borrow().was_given(key);
+        judge::ids::forgotten(&case, &machine.model, given, &mut self.faults);
+        let mut memory = machine.memory.borrow_mut();
+        memory.check(&case, &mut self.faults);
+        drop(memory);
         judge::history::remember(machine, &before, &after, &mut self.faults);
         let machine = &mut self.machines[at];
         machine.model = model;

@@ -5,6 +5,7 @@ use phux_core::block::Side;
 use proptest::prelude::*;
 
 use super::heirs::{Heir, Wrong};
+use super::later::{Later, Wait};
 
 /// Which of several. Past [`GHOSTS`] it is one that is gone.
 #[derive(Debug, Clone, Copy)]
@@ -245,6 +246,7 @@ pub enum Act {
     /// A host link carries one message.
     Mail(Pick),
     Heir(Heir),
+    Later(Later),
 }
 
 /// One thing that happens on one host.
@@ -403,6 +405,22 @@ fn word() -> impl Strategy<Value = Word> {
     ]
 }
 
+fn later() -> impl Strategy<Value = Later> {
+    let again = prop_oneof![1 => Just(Ok(())), 2 => any::<bool>().prop_map(Err)];
+    let wait = prop_oneof![
+        2 => Just(Wait::No),
+        3 => prop_oneof![Just(1), Just(99)].prop_map(Wait::Long),
+        1 => Just(Wait::Almost),
+        1 => Just(Wait::Answers),
+    ];
+    (pick(), sometimes(any::<bool>()), wait, again).prop_map(|(block, chosen, wait, again)| Later {
+        block,
+        chosen,
+        wait,
+        again,
+    })
+}
+
 fn heir() -> impl Strategy<Value = Heir> {
     let wrong = prop_oneof![Just(Wrong::Same), Just(Wrong::Away), Just(Wrong::Asks)];
     let says = prop_oneof![
@@ -537,6 +555,7 @@ fn links() -> impl Strategy<Value = Act> {
         2 => close,
         4 => pick().prop_map(Act::Mail),
         3 => heir().prop_map(Act::Heir),
+        3 => later().prop_map(Act::Later),
         1 => (pick(), Just(Again::Same)).prop_map(|(o, a)| Act::Retry(o, a)),
     ]
 }
