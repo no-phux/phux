@@ -1,0 +1,117 @@
+namespace bphux.input
+
+fn held(method: str, signal: str, subjects: Vec<str>) -> str {
+    held_words(Approval { id: "0", who: Who {}, method: method.clone(), signal: if signal.is_empty() { .None } else { .Some(signal.clone()) }, subjects: subjects.clone() })
+}
+
+// The cases of crates/phux-client-runtime/src/approvals/words.rs.
+test "a held action says what it does to what" {
+    let cases: Vec<(str, str, Vec<str>, str)> = [
+        ("KILL_RESOURCE", "", ["terminal:4"], "Close pane @4"),
+        ("SIGNAL_TERMINAL", "TERM", ["terminal:4"], "Send TERM to pane @4"),
+        ("SIGNAL_TERMINAL", "interrupt", ["terminal:mini/2"], "Interrupt pane mini/@2"),
+        ("SESSION_KILL", "", ["session:work"], "Close session 'work'"),
+        ("HOLD_CLOSE", "", ["session:work", "terminal:1"], "Close session 'work'"),
+        ("HOLD_CLOSE", "", ["terminal:1"], "Close pane @1"),
+        ("SHUTDOWN", "", ["global"], "Shut down the server"),
+        ("KILL_RESOURCES", "", ["terminal:1", "terminal:2", "terminal:3", "terminal:5"], "Close 4 panes"),
+        ("RENAME_SESSION", "", ["session:a\u{202e}b"], "Rename session 'a\\u{202e}b'"),
+        ("SIGNAL_TERMINAL", "HUP\n", ["terminal:4"], "Send HUP to pane @4"),
+        ("UPGRADE", "", [], "Upgrade"),
+        ("", "", ["odd"], " 'odd'"),
+        ("KILL_RESOURCE", "", ["terminal:a b/1"], "Close pane 'a b'/@1"),
+    ]
+    for c in cases { std.test.assert_eq("${c.0} ${held(c.0, c.1, c.2)}", held(c.0, c.1, c.2), c.3) }
+}
+
+const PLAIN: str = "{\"id\":\"aa\",\"requester\":{\"client\":3,\"credential_id\":\"sha256:x\",\"client_name\":\"a\\u001b[2J\"},\"method\":\"KILL_RESOURCE\",\"subjects\":[\"terminal:4\"],\"requested_at_ms\":1,\"expires_at_ms\":2}"
+const SECRET: str = "{\"id\":\"bb\",\"requester\":{\"client\":3},\"method\":\"CREDENTIAL_REQUEST\",\"credential\":{\"request\":{\"provider\":\"desktop\",\"references\":[\"op://vault/item/field\"],\"purpose\":\"Run tests\"},\"provider\":{\"client\":2}},\"requested_at_ms\":1,\"expires_at_ms\":2}"
+
+fn listed() -> str { "{\"schema_version\":1,\"approvals\":[${PLAIN},${SECRET}]}" }
+
+/// The errands an action asks for, one to a line.
+fn Rig.errands(mut r: Rig) -> str {
+    let out: Vec<str> = []
+    for e in r.core.errands { out.push(std.text.join(e.args, " ")) }
+    r.core.errands.clear()
+    std.text.join(out, "\n")
+}
+
+test "approvals lists what is held, and Enter reads the list again for one in full" {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = \"approvals\"\n")
+    r.send("\x1bOP")
+    std.test.assert_eq("asks", r.errands(), "approvals --json")
+    r.core.act(.Show { overlay: approvals_shown(listed(), .None) })
+    std.test.assert_eq(r.menu(), r.menu(), "Approvals · attached server (snapshot): Close pane @4 · requester 3 · 'aa', 1Password credential request · requester 3 · 'bb', Refresh pending approvals,")
+    r.send("\r")
+    assert r.core.errands[0].then == .Review { id: "aa" }
+    std.test.assert_eq("reads again", r.errands(), "approvals --json")
+}
+
+test "only a agrees, and only once, and to what was read" {
+    let r = Rig.new("")
+    for keys in ["\r", "y", " ", "A", "\x01"] {
+        r.core.act(.Show { overlay: approvals_shown(listed(), .Some("aa")) })
+        r.send(keys)
+        std.test.assert_eq("nothing on ${keys.len()}", r.errands(), "")
+        assert r.core.client.overlay is .Some(.Sheet { .. })
+    }
+    r.send("a")
+    std.test.assert_eq("approves", r.errands(), "approve --yes --json aa")
+    assert r.core.client.overlay is .None
+    r.core.act(.Show { overlay: approvals_shown(listed(), .Some("aa")) })
+    r.send("da")
+    std.test.assert_eq("denies", r.errands(), "deny --json aa")
+    r.core.act(.Show { overlay: approvals_shown(listed(), .Some("aa")) })
+    r.send("\x1b")
+    r.wait(1000)
+    assert r.core.client.overlay is .None && r.core.errands.is_empty()
+}
+
+test "a credential request can be denied here and not approved" {
+    let r = Rig.new("")
+    r.core.act(.Show { overlay: approvals_shown(listed(), .Some("bb")) })
+    let .Some(.Sheet { lines, keys, foot, .. }) = r.core.client.overlay else { assert false; return }
+    assert lines[0].contains("`phux approve bb`") && !foot.contains("approve") && keys.len() == 1
+    let all = std.text.join(lines, "\n")
+    for part in ["  'op://vault/item/field'", "  'Run tests'", "Bound provider: client 2"] { std.test.assert_eq("${part} in ${all}", all.contains(part), true) }
+    r.send("a")
+    assert r.core.errands.is_empty() && r.core.client.overlay is .Some(.Sheet { .. })
+    r.send("d")
+    std.test.assert_eq("denies", r.errands(), "deny --json bb")
+}
+
+test "what a requester says cannot steer the terminal" {
+    let .Sheet { lines, .. } = approvals_shown(listed(), .Some("aa")) else { assert false; return }
+    let all = std.text.join(lines, "\n")
+    assert !all.contains("\x1b") && all.contains("Announced name (untrusted): 'a\\u{1b}[2J'")
+}
+
+test "one that is gone, or a list that is none, approves nothing" {
+    for shown in [approvals_shown(listed(), .Some("cc")), approvals_shown("phux: no", .None), approvals_shown("{\"approvals\":[{}]}", .Some("aa"))] {
+        let .Card { title, .. } = shown else { assert false; return }
+        assert title == "Approval not confirmed"
+    }
+    let .Menu { rows, foot, .. } = approvals_shown("{\"approvals\":[]}", .None) else { assert false; return }
+    assert rows.len() == 1 && foot == "No pending approvals on the attached server"
+}
+
+test "a sheet scrolls to its last row and no further" {
+    let r = Rig.new("")
+    let lines: Vec<str> = []
+    for i in 0..60u64 { lines.push("line ${i}") }
+    r.core.act(.Show { overlay: .Sheet { title: "", lines, scroll: 0, keys: [], foot: "" } })
+    r.send("\x1b[F")
+    let end = r.sheet_at()
+    assert end > 30 && end < 60
+    r.send("\x1b[B")
+    assert r.sheet_at() == end
+    r.send("\x1b[A")
+    assert r.sheet_at() == end - 1
+    r.send("\x1b[H")
+    assert r.sheet_at() == 0
+    r.send(sgr(65, 40, 12, true))
+    assert r.sheet_at() == 1
+}
+
+fn Rig.sheet_at(r: Rig) -> u64 { if r.core.client.overlay is .Some(.Sheet { scroll, .. }) { scroll } else { 999 } }
