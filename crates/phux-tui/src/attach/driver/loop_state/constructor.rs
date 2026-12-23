@@ -127,7 +127,11 @@ impl SessionLoop {
             sigwinch: signal(SignalKind::window_change()).map_err(AttachError::Io)?,
             sigint: signal(SignalKind::interrupt()).map_err(AttachError::Io)?,
             sigterm: signal(SignalKind::terminate()).map_err(AttachError::Io)?,
-            sighup: signal(SignalKind::hangup()).map_err(AttachError::Io)?,
+            sighup: {
+                let hangup = signal(SignalKind::hangup()).map_err(AttachError::Io)?;
+                phux_crash::ending_signals_are_handled();
+                hangup
+            },
             detach_pending: false,
             esc_deadline: None,
             status_tick_at: None,
