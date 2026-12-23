@@ -27,7 +27,12 @@ linear struct Ui {
     /// The plugins' actions still running, and how many there have been.
     acting: Vec<(u64, str, str)> = [],
     actions: u64 = 0,
+    renew: Renew = .No,
 }
+
+/// A new config waits for the plugins it turns on, so that nothing is seen with half of it.
+/// `First`: they are not known at all yet. `since_ns` is when the wait for them began.
+enum Renew { No, First, Asked, Due }
 
 /// The config at `$XDG_CONFIG_HOME/phux/config.toml` and the files it extends, oldest first.
 fn config_layers(mut problems: Vec<str>) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
@@ -73,7 +78,6 @@ fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { 
     ui.input.problems = move problems
     ui.look.reload(layers, theme)
     ui.new_commands()
-    ui.ask_plugins(core.now_ns)
     ui.settle(mut core)
     ui.look.keys(ui.input)
     // The mouse may have been turned on or off.
@@ -101,8 +105,9 @@ fn Ui.report(mut ui: Ui, mut core: bphux.state.Core) {
 }
 
 /// Carries out what was typed, one thing at a time: each is read against what the one before did.
-/// Keys typed ahead of a session that is still coming stay queued for it.
-fn Ui.handle(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } fails { std.os.Errno } {
+/// Keys typed ahead of a session that is still coming stay queued for it, and so do those typed
+/// ahead of the plugins, which may be about them.
+fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } fails { std.os.Errno } {
     let now = core.now_ns
     if core.placed && ui.moment != .None { greet(mut ui.moment, ui.state, ui, mut core); ui.dirty = true }
     if ui.input.wake() is .Some(at) {
@@ -114,13 +119,18 @@ fn Ui.handle(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { 
         ui.dirty = true
     }
     if std.mem.take(mut core.listed) is .Some(f) { core.act(bphux.input.folder(f)); ui.dirty = true }
-    while (core.placed || now > ui.since_ns + PATIENCE_NS) && core.go is .None && !(core.client.connection is .Ended { .. }) {
+    while ((core.placed && ui.renew is .No) || now > ui.since_ns + PATIENCE_NS) && core.go is .None && !(core.client.connection is .Ended { .. }) {
         let .Some(acts) = ui.input.next(core.client, ui.look.screen, now) else { break }
         for a in acts { core.act(a) }
         ui.dirty = true
         if core.reload { break }
     }
-    if std.mem.take(mut core.reload) { ui.reload(output, mut core)? }
+}
+
+/// Reads the config again when it was asked to and the plugins are known.
+fn Ui.take_config(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } fails { std.os.Errno } {
+    if std.mem.take(mut core.reload) { ui.since_ns = core.now_ns; ui.renew = if ui.ask_plugins(core.now_ns) { .Asked } else { .Due } }
+    if ui.renew is .Due { ui.renew = .No; ui.reload(output, mut core)?; ui.dirty = true }
 }
 
 /// Reads typed bytes, and the terminal's answers about its colours and clipboard from among them.

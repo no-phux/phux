@@ -18,12 +18,13 @@ const MOST_CARD: u64 = 12
 /// Every variable of this client's that an action sees.
 const PASSED: [str; 9] = ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "PHUX_BIN"]
 
-/// Asks the phux that started this client which plugins are on. One run by hand has none.
-fn Ui.ask_plugins(mut ui: Ui, now_ns: u64) needs { std.sys.Env, std.sys.Process } {
+/// Asks the phux that started this client which plugins are on. False when none will say, as for a
+/// client run by hand.
+fn Ui.ask_plugins(mut ui: Ui, now_ns: u64) -> bool needs { std.sys.Env, std.sys.Process } {
     ui.jobs.stop(PLUGIN_LIST)
     let phux = var("PHUX_BIN")
-    if phux.is_empty() { return }
-    let _ = ui.jobs.start(Task { tag: PLUGIN_LIST, argv: [phux, "plugin", "list", "--json"], limit_ns: LIST_NS }, now_ns)
+    if phux.is_empty() { return false }
+    ui.jobs.start(Task { tag: PLUGIN_LIST, argv: [phux, "plugin", "list", "--json"], limit_ns: LIST_NS }, now_ns)
 }
 
 /// Starts the bar's commands over, after the config was read.
@@ -48,6 +49,7 @@ fn Ui.tend(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.
     for d in ui.jobs.look(now) {
         ui.dirty = true
         if d.tag == PLUGIN_LIST {
+            ui.renew = if ui.renew is .Asked { .Due } else { .No }
             let .Some(all) = bphux.state.read_plugins(std.bytes.of_str(d.out)) else { core.say(.Warning, "the plugins could not be listed"); continue }
             ui.plugins = move all
             core.client.plugins = ui.plugins.clone()
