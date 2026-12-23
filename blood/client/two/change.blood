@@ -1,0 +1,139 @@
+/// Changes of blocks and tabs that are there, and new blocks beside them.
+namespace bphux.two
+
+/// A side of a block, by its word.
+pub const RIGHT: str = "right"
+pub const BELOW: str = "below"
+
+fn begun(what: str) -> std.json.Writer {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.key(what)
+    w.begin_object()
+    w
+}
+
+fn done(move w: std.json.Writer) -> Request {
+    let all = move w
+    all.end_object()
+    all.end_object()
+    Request { op: all.finish() }
+}
+
+fn put_beside(mut w: std.json.Writer, block: Key, side: str) {
+    w.key("at")
+    w.begin_object()
+    w.key("beside")
+    w.begin_object()
+    w.field_str("block", block.text())
+    w.field_str("side", side)
+    w.end_object()
+    w.end_object()
+}
+
+/// A shell beside a block's whole spot, its stack included.
+pub fn open_beside(block: Key, side: str, shell: Shell) -> Request {
+    let options = shell.options()
+    let w = begun("open")
+    w.key("block")
+    put_new_block(mut w, options)
+    put_beside(mut w, block, side)
+    let r = done(move w)
+    r.options = [options]
+    r
+}
+
+/// Puts a block beside another one's whole spot.
+pub fn place_beside(block: Key, to: Key, side: str) -> Request {
+    let w = begun("place")
+    w.field_str("block", block.text())
+    put_beside(mut w, to, side)
+    done(move w)
+}
+
+/// Gives a block a tab of its own, last in the session.
+pub fn place_in_tab(block: Key, session: Key) -> Request {
+    let w = begun("place")
+    w.field_str("block", block.text())
+    w.key("at")
+    w.begin_object()
+    w.key("new_tab")
+    w.begin_object()
+    w.field_str("session", session.text())
+    w.end_object()
+    w.end_object()
+    done(move w)
+}
+
+/// Takes a block off every screen. It keeps running.
+pub fn hide(block: Key, session: Key) -> Request {
+    let w = begun("place")
+    w.field_str("block", block.text())
+    w.key("at")
+    w.begin_object()
+    w.key("detached")
+    w.begin_object()
+    w.field_str("session", session.text())
+    w.field_str("why", "hidden")
+    w.end_object()
+    w.end_object()
+    done(move w)
+}
+
+/// Moves the divider between two blocks, for everyone. `share` is the left or upper side's part.
+pub fn move_divider(a: Key, b: Key, share: u64) -> Request {
+    let w = begun("set_divider")
+    w.key("between")
+    w.begin_array()
+    w.str(a.text())
+    w.str(b.text())
+    w.end_array()
+    w.field_u64("share", share)
+    done(move w)
+}
+
+/// Closes a block, a tab with everything in it, or a session, at once.
+pub fn close(what: Target) -> Request {
+    let w = begun("close")
+    w.key("target")
+    w.begin_object()
+    match what {
+        .Block { key } => w.field_str("block", key.text()),
+        .Tab { key } => w.field_str("tab", key.text()),
+        .Session { key } => w.field_str("session", key.text()),
+    }
+    w.end_object()
+    w.field_u64("undo_for_ms", 0)
+    w.field_bool("only_if_empty", false)
+    w.field_bool("force", false)
+    done(move w)
+}
+
+/// Names a block, a tab or a session. An empty name takes a block's or a tab's away.
+pub fn rename(what: Target, name: str) -> Request {
+    let (op, of, key) = match what {
+        .Block { key } => ("block_rename", "block", key),
+        .Tab { key } => ("tab_rename", "tab", key),
+        .Session { key } => ("session_rename", "session", key),
+    }
+    let w = begun(op)
+    w.field_str(of, key.text())
+    if !name.is_empty() { w.field_str("name", name) }
+    done(move w)
+}
+
+pub fn lock_tab(tab: Key, locked: bool) -> Request {
+    let w = begun("tab_lock")
+    w.field_str("tab", tab.text())
+    w.field_bool("locked", locked)
+    done(move w)
+}
+
+/// Moves a tab to a place in its session's order.
+pub fn move_tab(tab: Key, session: Key, index: u64) -> Request {
+    let w = begun("tab_move")
+    w.field_str("tab", tab.text())
+    w.field_str("to", session.text())
+    w.field_u64("index", index)
+    done(move w)
+}

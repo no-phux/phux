@@ -1,0 +1,50 @@
+namespace bphux.state
+
+fn asked(mut c: Core) -> Vec<str> {
+    let out: Vec<str> = []
+    for f in gone_out(mut c) { if f.0 == bphux.two.APPLY { out.push(text_of(f.1, 5)) } }
+    out
+}
+
+fn typed_a() -> Action { .SendKey { key: Key { press: .Down, code: 20, mods: 0, text: "a" } } }
+
+test "what is typed for a pane that is refused goes to no other" {
+    let c = met()?
+    open_first(mut c)?
+    let _ = gone_out(mut c)
+    c.act(.Split { dir: .Horizontal })
+    c.act(typed_a())
+    let out = gone_out(mut c)
+    assert out.len() == 1 && out[0].0 == bphux.two.APPLY
+    c.apply(bphux.ERROR, frame([(1, (bphux.field(out[0].1, 1) ?? b"").to_vec()), (2, num(9, 2)), (3, std.bytes.of_str("no"))]))?
+    assert !gone_out(mut c).any({ f => f.0 == bphux.two.INPUT })
+    c.act(typed_a())
+    assert gone_out(mut c).any({ f => f.0 == bphux.two.INPUT })
+}
+
+test "one that takes too long is waited for no longer" {
+    let c = met()?
+    open_first(mut c)?
+    c.act(.NewTab)
+    c.act(typed_a())
+    let _ = gone_out(mut c)
+    c.now_ns += 6_000_000_000
+    c.act(typed_a())
+    assert gone_out(mut c).any({ f => f.0 == bphux.two.INPUT })
+}
+
+test "a divider that is dragged is asked for once at a time, the last place last" {
+    let c = met()?
+    let _ = gone_out(mut c)
+    for r in [0.4f64, 0.3, 0.25] { c.act(.SetRatio { path: [], ratio: r }) }
+    let out = gone_out(mut c)
+    assert out.len() == 1
+    assert c.client.tabs[0].root is .Split { ratio, .. } && ratio == 0.25
+    c.apply(bphux.two.APPLIED, frame([(1, (bphux.field(out[0].1, 1) ?? b"").to_vec()), (4, std.bytes.of_str("{\"tabs\":[],\"blocks\":[],\"views\":[]}"))]))?
+    let last = asked(mut c)
+    assert last.len() == 1 && last[0].contains("\"share\":2500")
+    assert c.client.tabs[0].root is .Split { ratio: still, .. } && still == 0.25
+    // One that would crush a pane is not made.
+    c.act(.SetRatio { path: [], ratio: 0.001 })
+    assert c.client.tabs[0].root is .Split { ratio: same, .. } && same == 0.25
+}

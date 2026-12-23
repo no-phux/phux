@@ -32,6 +32,8 @@ pub struct Link {
     told: Option<Showing> = .None,
     /// A tab was asked for because the session had none.
     filled: bool = false,
+    opening: Option<Opening> = .None,
+    dragged: Option<Dragged> = .None,
     /// The request that reads the session.
     reading: u32 = 0,
 }
@@ -63,6 +65,8 @@ pub fn Link.renew(mut l: Link) {
     l.looks.clear()
     l.typed = 0
     l.told = .None
+    l.opening = .None
+    l.dragged = .None
     let _ = l.mirror.missed()
 }
 
@@ -87,8 +91,8 @@ pub fn Link.ask(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], r: Request) -
 /// Applies one frame. `seed` is random and this process's own.
 pub fn Link.hear(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], kind: u8, body: [u8]) -> News fails { std.Malformed } {
     if kind == bphux.HELLO_OK { l.greeted(mut out, seed, body)?; return .Nothing }
-    if kind == bphux.ERROR { return l.refused(bphux.uint(body, 1).to_u32(), std.text.from_utf8_lossy(bphux.field(body, 3) ?? b"")) }
-    if kind == APPLIED { return l.done(mut out, body)? }
+    if kind == bphux.ERROR { return l.refused(mut out, seed, bphux.uint(body, 1).to_u32(), std.text.from_utf8_lossy(bphux.field(body, 3) ?? b"")) }
+    if kind == APPLIED { return l.done(mut out, seed, body)? }
     if kind == SESSION_VIEW { return l.read(mut out, seed, body)? }
     if kind == EVENT { return l.event(mut out, body) }
     if kind == VIEW_OPENED { l.opened(mut out, opened(body)?); return .Nothing }
@@ -137,7 +141,7 @@ fn Link.read_again(mut l: Link, mut out: std.bytes.Bytes) {
     if l.session is .Some(s) { l.reading = l.number(); ask_session(mut out, l.reading, s) }
 }
 
-fn Link.refused(mut l: Link, request: u32, why: str) -> News {
+fn Link.refused(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], request: u32, why: str) -> News {
     for i in 0..l.looks.len() {
         if l.looks[i].view == (Way.Asked { request }) {
             let block = l.looks[i].block
@@ -149,10 +153,11 @@ fn Link.refused(mut l: Link, request: u32, why: str) -> News {
     // It was there before this connection, and is not now.
     if request != 0 && request == l.reading { let _ = l.mirror.end(); return .Gone }
     if l.mirror.view is .Some(v) { l.own.answered(v, request, .None) }
+    l.went_on(mut out, seed, request, .None)
     .Say { text: "That did not work: ${why}" }
 }
 
-fn Link.done(mut l: Link, mut out: std.bytes.Bytes, body: [u8]) -> News fails { std.Malformed } {
+fn Link.done(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) -> News fails { std.Malformed } {
     let got = try { applied(body)? } catch { std.json.Bad => { fail std.Malformed { at: 0 } }, std.Malformed { at } => { fail std.Malformed { at } } }
     if l.stage == (Stage.Naming { request: got.request }) {
         let session = got.session ?? { return .Refused { why: "the server named no session" } }
@@ -160,7 +165,10 @@ fn Link.done(mut l: Link, mut out: std.bytes.Bytes, body: [u8]) -> News fails { 
         return .Nothing
     }
     let .Some(v) = l.mirror.view else { return .Nothing }
-    l.own.answered(v, got.request, .Some(got))
+    let request = got.request
+    let made = got.block
+    l.own.answered(v, request, .Some(got))
+    l.went_on(mut out, seed, request, made)
     .Changed
 }
 

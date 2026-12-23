@@ -60,6 +60,39 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     );
   const left = (status: number): boolean =>
     text().includes(`rc=${status}`) && !text().includes("+ session");
+  /** Panes and tabs that this client opens, sizes, names, moves and closes. */
+  const changes = async (): Promise<void> => {
+    // Typed at once, so it comes before the pane does.
+    keys("C-a", "-", "echo do''wn", "Enter");
+    await step("a split opens, and what was typed ahead is in it", () =>
+      right().some((line) => line.trim() === "down"),
+    );
+    await step("the Rust client has it too", () => text(RUST).includes("down"));
+    const rows = (): number => {
+      keys("clear; stty size", "Enter");
+      return Number(/^(\d+) \d+/m.exec(right().slice(12).join("\n"))?.[1] ?? 0);
+    };
+    let high = 0;
+    await step("it is half as high", () => (high = rows()) > 5 && high < 14);
+    keys("C-a", "K");
+    await step("its divider moves up", () => rows() === high + 5);
+    keys("C-a", "x");
+    await step("closing it asks first", () => /close|kill|end/i.test(text()));
+    keys("y");
+    await step("and then it is gone", () => !text(RUST).includes("down") && !text().includes("stty size"));
+    keys("C-a", "c", "echo ta''b", "Enter");
+    await step("a tab opens with the keyboard", () => /^.*│\s*tab\s*$/m.test(text()) && !divided());
+    keys("C-a", ",");
+    await step("a name is asked for", () => /rename/i.test(text()));
+    keys("C-u", "extra", "Enter");
+    await step("both clients show it", () => text().includes("1 extra") && text(RUST).includes("extra"));
+    keys("C-a", "<");
+    await step("it moves to the front", () => text().includes("0 extra"));
+    keys("C-a", "X");
+    await step("closing a tab asks too", () => /close|kill|end/i.test(text()));
+    keys("y");
+    await step("and leaves the other one", () => !text().includes("extra") && divided());
+  };
   try {
     // The server takes the shell from the account. Whichever it is asks nothing and says "$ ".
     for (const file of [".zshrc", ".bashrc"]) {
@@ -112,6 +145,7 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     await step("zoom fills the tab", () => !divided());
     keys("C-a", "z");
     await step("and gives it back", () => divided());
+    await changes();
     keys("C-a", "d");
     await step("detach gives the terminal back and exits 0", () => left(0));
     keys("stty -a", "Enter");

@@ -1,0 +1,21 @@
+namespace bphux.two
+
+/// What the server's own fixtures write for the same.
+test "changes are written as the server reads them" {
+    let a = Key { lo: 1 }
+    let b = Key { lo: 2 }
+    let x = a.text()
+    let y = b.text()
+    assert place_beside(a, b, RIGHT).op == "{\"place\":{\"block\":\"${x}\",\"at\":{\"beside\":{\"block\":\"${y}\",\"side\":\"right\"}}}}"
+    assert place_in_tab(a, b).op == "{\"place\":{\"block\":\"${x}\",\"at\":{\"new_tab\":{\"session\":\"${y}\"}}}}"
+    assert hide(a, b).op == "{\"place\":{\"block\":\"${x}\",\"at\":{\"detached\":{\"session\":\"${y}\",\"why\":\"hidden\"}}}}"
+    assert move_divider(a, b, 3333).op == "{\"set_divider\":{\"between\":[\"${x}\",\"${y}\"],\"share\":3333}}"
+    assert close(.Tab { key: a }).op == "{\"close\":{\"target\":{\"tab\":\"${x}\"},\"undo_for_ms\":0,\"only_if_empty\":false,\"force\":false}}"
+    assert rename(.Block { key: a }, "n").op == "{\"block_rename\":{\"block\":\"${x}\",\"name\":\"n\"}}"
+    assert rename(.Tab { key: a }, "").op == "{\"tab_rename\":{\"tab\":\"${x}\"}}"
+    assert lock_tab(a, true).op == "{\"tab_lock\":{\"tab\":\"${x}\",\"locked\":true}}"
+    assert move_tab(a, b, 2).op == "{\"tab_move\":{\"tab\":\"${x}\",\"to\":\"${y}\",\"index\":2}}"
+    let open = open_beside(a, BELOW, Shell { cwd: "/x" })
+    assert open.op.starts_with("{\"open\":{\"block\":{\"made_by\"") && open.op.ends_with(",\"at\":{\"beside\":{\"block\":\"${x}\",\"side\":\"below\"}}}}")
+    assert open.options.len() == 1
+}
