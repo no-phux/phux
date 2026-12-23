@@ -100,7 +100,8 @@ export function parseItems(text: string): Items {
   const ranked = new Map<string, Rank>();
   const unwanted = new Map<string, string>();
   const once = (item: string): void => {
-    if (ranked.has(item) || unwanted.has(item)) throw new Failure(`${LIST}: ${item} is there twice`);
+    if (ranked.has(item) || unwanted.has(item))
+      throw new Failure(`${LIST}: ${item} is there twice`);
   };
   for (const rank of RANKS) {
     for (const [kind, names] of Object.entries(table(document[rank]))) {

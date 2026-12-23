@@ -243,7 +243,7 @@ pub(crate) async fn attach_with_reconnect(
     #[cfg(feature = "blood-tui")]
     if let Some(client) = super::blood::requested() {
         drop(first);
-        return Ok(super::blood::attach(&client, dial, &target, rec.is_some()).await);
+        return super::blood::attach(&client, dial, &target, rec.is_some()).await;
     }
     // ADR-0140: a local-socket attach is this machine. A registered remote
     // recorded its name before dialing; an ad-hoc `--quic`/`--ws` dial

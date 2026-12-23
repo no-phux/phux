@@ -86,7 +86,16 @@ export const CONFIG: Record<string, Probe> = {
     covers: ["config:chrome.title"],
     async run(c) {
       await ready(c);
-      await until(() => /\x1b\][02];[^\x07\x1b]*work/.test(c.wrote()), "the session in the title");
+      // Between the OSC that sets a title and whatever ends it.
+      const named = (): boolean =>
+        ["\x1b]0;", "\x1b]2;"].some((osc) =>
+          c
+            .wrote()
+            .split(osc)
+            .slice(1)
+            .some((title) => title.slice(0, 60).includes("work")),
+        );
+      await until(named, "the session in the title");
     },
   },
   question: {

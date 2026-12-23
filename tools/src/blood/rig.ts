@@ -3,7 +3,7 @@
 // A client runs in a pane of a second server, the glass. That pane is its
 // terminal: phux's engine reads what the client draws, and `phux snapshot`
 // says what is on the screen.
-import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { list, str, strings, table, type Table } from "../lib/value.ts";
 
@@ -220,6 +220,9 @@ export class Client {
   /** Resizes the client's terminal. */
   async resize(cols: number, rows: number): Promise<void> {
     await this.glass.run("resize", this.pane, `${cols}x${rows}`);
+    const path = join(this.folder, "size");
+    writeFileSync(`${path}.new`, `${cols}x${rows}`);
+    renameSync(`${path}.new`, path);
   }
 
   /** Types raw bytes at the client, as its terminal would. */

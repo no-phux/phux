@@ -106,7 +106,7 @@ pub(crate) async fn run_attach_once(
 ) -> Result<AttachEnd, AttachError> {
     #[cfg(feature = "blood-tui")]
     if let Some(client) = blood::requested() {
-        return Ok(blood::attach(&client, dial, &target, false).await);
+        return blood::attach(&client, dial, &target, false).await;
     }
     attach::run_dial(dial, target, None, None, None).await
 }

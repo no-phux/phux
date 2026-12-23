@@ -49,7 +49,11 @@ export const PANES: Record<string, Probe> = {
     async run(c) {
       const [first, second] = await split(c, "%");
       let step = 0;
-      for (const [key, want] of [["o", first], [";", second], ["=", first]] as const) {
+      for (const [key, want] of [
+        ["o", first],
+        [";", second],
+        ["=", first],
+      ] as const) {
         await c.leader(key);
         expect((await focused(c, `at-${step++}`)) === want, `C-a ${key} to focus the other pane`);
       }
@@ -122,7 +126,13 @@ export const PANES: Record<string, Probe> = {
       const second = await secondTab(c);
       expect(second !== first, "the new tab to have a pane of its own");
       let step = 0;
-      const keys = [["n", first], ["p", second], ["t", first], ["1", second], ["0", first]] as const;
+      const keys = [
+        ["n", first],
+        ["p", second],
+        ["t", first],
+        ["1", second],
+        ["0", first],
+      ] as const;
       for (const [key, want] of keys) {
         await c.leader(key);
         await c.sees(want === first ? "ready" : "tab-two");

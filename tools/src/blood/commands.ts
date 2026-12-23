@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
+import { compare } from "./compare.ts";
 import { PROBES, runProbes } from "./run.ts";
 
 export const commands: Record<string, Command> = {
@@ -30,6 +31,33 @@ export const commands: Record<string, Command> = {
       for (const name of failed) console.log(`\n--- ${name}\n${results[name] ?? ""}`);
       console.log(`\n${names.length - failed.length} of ${names.length} probes passed`);
       return failed.length === 0 ? 0 : 1;
+    },
+  },
+  "blood-tui-compare": {
+    summary: "Measure the Blood client against the Rust terminal UI; fails on a regression.",
+    usage: "--phux PATH --blood PATH [--jobs N] [--no-suites] [--record]",
+    help:
+      "Runs the probes on both, then phux's end-to-end suites with the Blood client.\n" +
+      "--record writes the results to blood/parity instead of comparing with them.",
+    run(args) {
+      const { values } = parseArgs({
+        args,
+        allowNegative: true,
+        options: {
+          phux: { type: "string" },
+          blood: { type: "string" },
+          jobs: { type: "string", default: "4" },
+          suites: { type: "boolean", default: true },
+          record: { type: "boolean", default: false },
+        },
+      });
+      return compare({
+        phux: resolve(required(values.phux, "--phux")),
+        blood: resolve(required(values.blood, "--blood")),
+        jobs: Number(values.jobs),
+        suites: values.suites,
+        record: values.record,
+      });
     },
   },
 };

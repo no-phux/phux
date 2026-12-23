@@ -2,11 +2,12 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Failure } from "../lib/command.ts";
 import type { Probe } from "./probe.ts";
 import { CONFIG } from "./probes-config.ts";
 import { PANES } from "./probes-panes.ts";
 import { TERMINAL } from "./probes-terminal.ts";
-import { Client, Missed, Server } from "./rig.ts";
+import { Client, Missed, Server, until } from "./rig.ts";
 
 export const PROBES: Record<string, Probe> = { ...TERMINAL, ...PANES, ...CONFIG };
 
@@ -18,7 +19,12 @@ interface Subject {
   readonly blood: string | undefined;
 }
 
-async function drive(subject: Subject, glass: Server, folder: string, name: string): Promise<string | null> {
+async function drive(
+  subject: Subject,
+  glass: Server,
+  folder: string,
+  name: string,
+): Promise<string | null> {
   const probe = PROBES[name];
   if (probe === undefined) return "no such probe";
   let server: Server | undefined;
@@ -41,6 +47,34 @@ async function drive(subject: Subject, glass: Server, folder: string, name: stri
   }
 }
 
+/**
+ * A phux built without `blood-tui` ignores the client it is given and attaches
+ * with its own UI, which passes everything. A client that is not there tells
+ * the two apart, and must be refused without harm to the terminal.
+ */
+async function handsOver(phux: string, glass: Server, folder: string): Promise<void> {
+  const server = await Server.start(phux, join(folder, "hands-over"));
+  try {
+    await server.create("work");
+    const blood = join(folder, "no-such-client");
+    const client = await Client.attach(server, glass, "hands-over", "work", { blood });
+    const end = await until(
+      () => client.end() ?? (client.wrote().includes("\x1b[?1049h") || undefined),
+      "a refusal",
+    );
+    const screen = (await client.screen()).replaceAll("\n", "");
+    if (end === true || !screen.includes("no-such-client")) {
+      throw new Failure(
+        `${phux} does not attach with the Blood client; build it with --features blood-tui`,
+      );
+    }
+    if (end.status !== 1 || !end.cooked)
+      throw new Failure(`a missing client ended badly: ${screen}`);
+  } finally {
+    await server.stop();
+  }
+}
+
 export async function runProbes(
   subject: Subject,
   names: readonly string[],
@@ -60,6 +94,7 @@ export async function runProbes(
     }
   };
   try {
+    if (subject.blood !== undefined) await handsOver(subject.phux, glass, folder);
     await Promise.all(Array.from({ length: jobs }, worker));
   } finally {
     await glass.stop();

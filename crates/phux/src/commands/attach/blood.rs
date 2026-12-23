@@ -14,7 +14,7 @@ use std::os::unix::process::ExitStatusExt as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 
-use phux_client::attach::{AttachEnd, Dial};
+use phux_client::attach::{AttachEnd, AttachError, Dial};
 use phux_protocol::wire::frame::{AttachTarget, RolePolicy};
 use rustix::termios::{OptionalActions, tcgetattr, tcsetattr};
 use tokio::signal::unix::{SignalKind, signal};
@@ -37,20 +37,27 @@ pub(super) fn requested() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Run `client` until it ends. Returns only after a clean ending; anything
-/// else is reported on the restored terminal and exits the process.
+/// Run `client` until it ends. A named session the server does not hold is
+/// refused first, so the caller says so as it does for the built-in TUI. A
+/// client that fails is reported on the restored terminal and exits the process.
 pub(super) async fn attach(
     client: &Path,
     dial: &Dial,
     target: &AttachTarget,
     recording: bool,
-) -> AttachEnd {
+) -> Result<AttachEnd, AttachError> {
+    if let (Dial::Uds(socket), AttachTarget::ByName(name)) = (dial, target)
+        && let Ok(view) = phux_client::state::get_state(socket).await
+        && super::local::session_is_missing(view.snapshot(), name)
+    {
+        return Err(AttachError::Refused(format!("no session named {name}")));
+    }
     let args = match arguments(dial, target, recording) {
         Ok(args) => args,
         Err(reason) => fail(&reason),
     };
     match run(client, &args).await {
-        Ok(status) if status.success() => AttachEnd::Detached { reason: None },
+        Ok(status) if status.success() => Ok(AttachEnd::Detached { reason: None }),
         Ok(status) => fail(&format!("{} {}", client.display(), ending(status))),
         Err(err) => fail(&format!("could not run {}: {err}", client.display())),
     }
@@ -74,9 +81,8 @@ fn arguments(
         AttachTarget::Last => {}
         AttachTarget::ByName(name) => args.extend(["--name".into(), name.into()]),
         AttachTarget::ById(id) => args.extend(["--id".into(), id.get().to_string().into()]),
-        AttachTarget::CreateIfMissing { .. } => {
-            return Err("it does not create sessions".to_owned());
-        }
+        // CreateIfMissing, or a target newer than this client's arguments.
+        _ => return Err("it only attaches to a session that exists".to_owned()),
     }
     let role = phux_tui::attach::attach_role();
     if role == RolePolicy::VIEWER {

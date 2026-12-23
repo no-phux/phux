@@ -16,9 +16,13 @@ async function cat(c: Client, setup = ""): Promise<string> {
 }
 
 async function got(c: Client, pane: string, text: string): Promise<void> {
-  await until(async () => (await c.server.text(pane)).includes(text), `the program to get ${text}`, {
-    show: async () => c.server.text(pane),
-  });
+  await until(
+    async () => (await c.server.text(pane)).includes(text),
+    `the program to get ${text}`,
+    {
+      show: async () => c.server.text(pane),
+    },
+  );
 }
 
 function click(c: Client, { x, y }: { x: number; y: number }): void {
@@ -132,7 +136,9 @@ export const TERMINAL: Record<string, Probe> = {
     covers: ["frame:RESOURCE_OUTPUT"],
     async run(c) {
       await ready(c);
-      const styled = ["31mred", "1mbold", "38;2;1;2;3mrgb"].map((s) => String.raw`\033[${s}\033[0m`);
+      const styled = ["31mred", "1mbold", "38;2;1;2;3mrgb"].map(
+        (s) => String.raw`\033[${s}\033[0m`,
+      );
       c.line(`clear; printf '${styled.join(" ")}\\n'`);
       await until(async () => (await c.screen()).includes("red bold rgb\n"), "the styled words", {
         show: c.screen,
