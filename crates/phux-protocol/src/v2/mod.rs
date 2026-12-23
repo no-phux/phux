@@ -105,7 +105,9 @@ pub use record::{
     Block, Chosen, Detached, Home, MAX_BOUND_DEPTH, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, OnEnd, Why,
 };
 pub use request::{NewBlock, NewStack, NewTab, Op, PlaceAt, StartNow};
-pub use run::{CloseTarget, Outcome, Owed, PendingClose, PendingStop, ProcIdentity, Run, RunState};
+pub use run::{
+    CloseTarget, Outcome, Owed, PendingClose, PendingStop, ProcIdentity, Run, RunState, StopBy,
+};
 pub use server::{DeliveryKind, EndWhy, Failure, ToClient};
 pub use session::{Attrs, Repository, Session, SessionLifetime, Tab};
 pub use status::{

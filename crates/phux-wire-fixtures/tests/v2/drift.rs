@@ -145,6 +145,7 @@ fn the_wire_has_every_name_core_has() {
         RunState,
         Side,
         StartNow,
+        StopBy,
         Why,
     );
     assert_same::<phux_core::Attrs, wire::Attrs>("Attrs");
