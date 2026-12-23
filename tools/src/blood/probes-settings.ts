@@ -48,13 +48,13 @@ export const SETTINGS: Record<string, Probe> = {
       expect(configOf(c).includes("# mine"), "the person's own words to stay");
 
       // The client does at once what was written.
-      await answered(c, () => c.type("\x15sidebar.position"));
-      await answered(c, () => c.type("\x1b[C"));
-      await holds(c, 'position = "right"', "the side to be written");
+      await answered(c, () => c.type("\x15keybindings.prefix"));
+      await answered(c, () => c.type("\r\x15C-b\r"));
+      await holds(c, 'prefix = "C-b"', "the new prefix to be written");
       c.type("\x1b\x1b");
-      await c.loses("> sidebar.position");
-      const at = await c.find("Sessions");
-      expect(at.x > 50, `the sidebar on the right, not at ${String(at.x)}`);
+      await c.loses("> keybindings.prefix");
+      await answered(c, () => c.type("\x02A"));
+      await c.sees("Agents", "↑↓ move");
     },
   },
 };
