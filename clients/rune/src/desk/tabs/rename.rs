@@ -112,11 +112,11 @@ impl Desk {
                 if !name.is_empty() || !from.is_empty() {
                     self.name_lone_terminal(&client, id, &name);
                 }
-                if let Some((session, mut doc)) = self.arrangement(&client) {
+                if let Some((base, mut doc)) = self.arrangement(&client) {
                     if let Some(group) = doc.groups.iter_mut().find(|g| g.id == id) {
-                        group.name = name;
+                        group.rename(name);
                     }
-                    self.write_arrangement(&client, session, &doc, "Rename failed");
+                    self.write_arrangement(&client, base, &doc, "Rename failed");
                 }
             }
         }
@@ -133,9 +133,7 @@ impl Desk {
         let Some(tab) = self.connection.tabs.list.iter().find(|t| t.id == tab) else {
             return;
         };
-        let terminals: Vec<_> = (tab.resources.iter())
-            .filter(|id| !self.is_document(id))
-            .collect();
+        let terminals: Vec<_> = (tab.members()).filter(|id| !self.is_document(id)).collect();
         let [terminal] = terminals[..] else { return };
         let key = (self.connection.topology.as_ref())
             .and_then(|t| t.pane(terminal))

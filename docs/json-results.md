@@ -8,8 +8,9 @@ nav: JSON results
 
 Read JSON from agents, mail, shares, plugins, Lua, claims, chat and missions.
 
-For sessions, panes, durable terminals, diagnostics and hosts, see
-[CLI results](./cli-results.md).
+For sessions, panes and durable terminals, see [CLI results](./cli-results.md).
+For layout, projects, recordings and setup, see [Workspace results](./workspace-results.md).
+For diagnostics, services, hosts and access, see [Host results](./host-results.md).
 
 Keep stdout and stderr separate. Check the [error format](./scripting.md#json-output-and-errors)
 and these exceptions before decoding stdout:
@@ -21,7 +22,7 @@ and these exceptions before decoding stdout:
 - When some sessions fail, `phux archive import --json` still prints
   its summary on stdout and exits 1. `failed[]` names each session and
   its reason; stderr repeats them one per line. See
-  [CLI results](./cli-results.md).
+  [Workspace results](./workspace-results.md#resources-and-layout).
 - `phux share changes --json NAME` returns an unversioned object on
   stdout. For `op: "changes"`, pass `cursor` to `--after` even if
   `changes[]` is empty. For `op: "cursor_expired"` (exit 1), list the
@@ -55,7 +56,7 @@ A mutation failure may carry `error.recovery`:
   `scope.id` is unknown, not inferable.
 
 Do not parse identities out of messages. Mail has its own
-[recovery rules](./agents.md#mail-and-path-claims).
+[recovery rules](./agent-reference.md#mail-and-path-claims).
 
 ## Agent and mail results
 
@@ -165,7 +166,7 @@ manifest fields plus `manifest`, `manifest_path` and `enabled`.
 | Command with `--json` | Fields |
 | --- | --- |
 | `plugin list`, `plugin inspect` | `plugins[]`, `health`, `package_observer` (`available`, `source`, `reason`, `diagnostics`). |
-| `plugin validate` | Success: `valid: true`, `plugins[]`. Invalid explicit manifest: exit 1, `error.code: "registry"` on stderr. |
+| `plugin validate` | Success: `valid: true`, `plugins[]` (each with `skipped[]`, parts for a newer phux). Invalid explicit manifest: exit 1, `error.code: "registry"` on stderr. |
 | `plugin link`, `plugin unlink` | Registry entry under `plugin` for link or `removed` for unlink. |
 | `plugin enable`, `plugin disable` | `plugin` for a registry entry or `builtin` (`name`, `enabled`) for a built-in. |
 | `plugin new` | `created` (`id`, `name`, `version`, `min_phux_version`, `dir`). |

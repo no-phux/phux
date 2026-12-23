@@ -29,5 +29,5 @@ serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-phux-frozen.workspace = true
+phux-frozen = { workspace = true, features = ["sqlite"] }
 tempfile.workspace = true

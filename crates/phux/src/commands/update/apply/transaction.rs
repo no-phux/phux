@@ -11,6 +11,7 @@ use super::{
     publish_binaries, remove_dir, sync_file,
 };
 use super::{Channel, channel};
+use phux_client_runtime::release::{Build, is_lower_hex};
 
 /// Schema of the backup manifest this binary writes and the newest it reads.
 pub(super) const MANIFEST_SCHEMA: u64 = 1;
@@ -83,6 +84,7 @@ fn write_manifest(
         "version": previous_version,
         "channel": channel::read_file(bin_dir).unwrap_or_else(channel::of_build).as_str(),
         "sha": channel::build_sha(),
+        "built_for": channel::of_build().as_str(),
         "binaries": targets,
         "saved_at": jiff::Timestamp::now().to_string(),
     });
@@ -160,6 +162,18 @@ fn journal(directory: &Path) -> Result<(Vec<String>, Option<Channel>), UpdateErr
 
 fn saved_channel(manifest: &serde_json::Value) -> Option<Channel> {
     manifest["channel"].as_str().and_then(Channel::parse)
+}
+
+/// The commit build a manifest saved. Before `built_for`, only next had any.
+fn saved_commit(manifest: &serde_json::Value) -> Option<Build> {
+    let sha = manifest["sha"]
+        .as_str()
+        .filter(|sha| is_lower_hex(sha, 40))?;
+    let built_for = manifest["built_for"]
+        .as_str()
+        .map_or(Some(Channel::Next), Channel::parse)
+        .filter(|channel| channel.tracks_commits())?;
+    Some(Build::Commit(built_for, sha.to_owned()))
 }
 
 /// A manifest's `binaries` list, when it is non-empty and names only release
@@ -310,8 +324,10 @@ pub(crate) struct RolledBack {
     pub(crate) binaries: Vec<String>,
     /// The version they are.
     pub(crate) version: String,
+    /// The channel the install followed.
     pub(crate) channel: Option<Channel>,
-    pub(crate) sha: Option<String>,
+    /// The build they are, when a commit rather than `version` names it.
+    pub(crate) commit: Option<Build>,
 }
 
 /// Restore the binaries saved by the last successful update. Uses the same
@@ -349,14 +365,11 @@ fn read_backup_manifest(backup: &Path) -> Result<RolledBack, UpdateError> {
             manifest_path.display()
         ))
     })?;
-    let sha = manifest["sha"]
-        .as_str()
-        .filter(|sha| phux_client_runtime::release::is_lower_hex(sha, 40));
     Ok(RolledBack {
         binaries: names,
         version,
         channel: saved_channel(&manifest),
-        sha: sha.map(str::to_owned),
+        commit: saved_commit(&manifest),
     })
 }
 

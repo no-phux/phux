@@ -19,6 +19,11 @@ const PROFILE: &str = "mcp-coord-test";
 /// Run `calls` as `tools/call` requests in one adapter speaking as `@749`.
 /// Every successful result must match its tool's published output schema.
 fn calls(root: &std::path::Path, calls: &[(&str, Value)]) -> Vec<Value> {
+    calls_as(root, ("PHUX_AGENT_ADDRESS", "@749"), calls)
+}
+
+/// [`calls`] in an adapter whose environment carries `identity`.
+fn calls_as(root: &std::path::Path, identity: (&str, &str), calls: &[(&str, Value)]) -> Vec<Value> {
     let program = ["CARGO_BIN_EXE_phux-mcp", "NEXTEST_BIN_EXE_phux-mcp"]
         .into_iter()
         .find_map(std::env::var_os)
@@ -30,7 +35,8 @@ fn calls(root: &std::path::Path, calls: &[(&str, Value)]) -> Vec<Value> {
         .env("XDG_CONFIG_HOME", root.join("config"))
         .env("XDG_RUNTIME_DIR", root.join("run"))
         .env("PHUX_PROFILE", PROFILE)
-        .env("PHUX_TERMINAL_ID", "749")
+        .env("USER", "someone")
+        .env(identity.0, identity.1)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -211,7 +217,7 @@ fn mail_and_claims_reach_the_store_without_the_cli() {
     assert_eq!(sent["schema"], "phux.coord/v1");
     assert_eq!(
         sent["mail"]["from"], "@749",
-        "the adapter speaks as its pane"
+        "the adapter speaks as its address"
     );
     assert!(sent.get("bells").is_none());
     assert_eq!(read["reader"], "@730");
@@ -223,6 +229,36 @@ fn mail_and_claims_reach_the_store_without_the_cli() {
     assert_eq!(renewed["claims"][0]["fence"], 1);
     assert_eq!(listed["claims"][0]["holder"], "@749");
     assert_eq!(released["released"], 1);
+    assert!(sent.get("identity_note").is_none(), "{sent}");
+
+    // Told it is in a pane whose server is not there to ask: it may say
+    // something as the pane, with the doubt, and take or change nothing.
+    let to = json!({"to": ["@730"], "thread": "pr-1", "message": "who"});
+    let replies = calls_as(
+        root.path(),
+        ("PHUX_TERMINAL_ID", "749"),
+        &[
+            ("phux_mail_send", to),
+            ("phux_mail_read", json!({"all": true})),
+            ("phux_mail_ack", json!({"id": sent["mail"]["id"]})),
+            ("phux_claim_take", json!({"paths": ["/work/c"]})),
+            ("phux_claim_list", json!({})),
+        ],
+    );
+    let [sent, refused @ .., claims] = replies.as_slice() else {
+        panic!("five replies: {replies:?}");
+    };
+    assert_eq!(sent["mail"]["from"], "@749", "{sent}");
+    let note = sent["identity_note"].as_str().unwrap();
+    assert!(
+        note.contains("could not check") && note.contains("`as`"),
+        "{note}"
+    );
+    for refused in refused {
+        assert_eq!(refused["error"]["code"], "caller_unknown", "{refused}");
+        assert_eq!(refused["exit_code"], 4, "{refused}");
+    }
+    assert_eq!(claims["claims"], json!([]), "{claims}");
 
     keeper.join().unwrap().unwrap();
 }

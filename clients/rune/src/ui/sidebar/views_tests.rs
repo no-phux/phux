@@ -178,6 +178,7 @@ fn a_session_of_one_split_tab_keeps_its_header() {
             name: "1".to_owned(),
             resources: (1..=4).map(ResourceId::local).collect(),
             active: true,
+            stacked: Vec::new(),
             locked: false,
         };
         d.connection.tabs.by_session.insert(1, vec![tab]);
@@ -344,6 +345,7 @@ fn ergonomics_session_tools_are_visible_and_count_members_not_split_tabs() {
             name: "split".into(),
             resources: (1..=4).map(ResourceId::local).collect(),
             active: true,
+            stacked: Vec::new(),
             locked: false,
         };
         d.connection.tabs.by_session.insert(1, vec![tab]);

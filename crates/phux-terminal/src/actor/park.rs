@@ -51,6 +51,12 @@ enum ReaderInner {
 }
 
 impl PtyReader {
+    /// No reader: a fixture hands the actor its output.
+    #[cfg(any(test, feature = "test-support"))]
+    pub(super) const fn absent() -> Self {
+        Self { inner: None }
+    }
+
     /// Stop the reader. A parked fd is closed now. A hot thread is asked to
     /// exit; the returned handle is what [`join`](std::thread::JoinHandle::join)
     /// waits on.

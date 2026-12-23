@@ -1,11 +1,11 @@
 // The vocabulary gates over the pages a user reads first.
 //
-//   words   start, connect, customize and automate pages, and the Rune
+//   words   start, agents, everyday, connect, customize and automate pages, and the Rune
 //           README, say tab and pane: the retired names (window and group
 //           for a tab, member and a capitalised Terminal for a pane) come
 //           from the `retired` block of the design vocabulary, the list the
 //           CLI help, MCP tool text and action table are tested against
-//   jargon  start and connect pages explain instead of naming internals
+//   jargon  start, agents, everyday and connect pages explain instead of naming internals
 //           (courier, adapter, receipt, qualify, ADR numbers, ...)
 //
 // Both read prose only: fenced blocks and inline code spans are syntax. A
@@ -21,8 +21,8 @@ export const VOCABULARY = "crates/phux-design/tokens/src/vocabulary.json";
 export const WORD_PAGES = ["clients/rune/README.md"];
 
 /** Nav groups each gate reads. */
-export const WORD_GROUPS = ["start", "connect", "customize", "automate"];
-export const JARGON_GROUPS = ["start", "connect"];
+export const WORD_GROUPS = ["start", "agents", "everyday", "connect", "customize", "automate"];
+export const JARGON_GROUPS = ["start", "agents", "everyday", "connect"];
 
 /** The `retired` block of the vocabulary. */
 export interface Retired {

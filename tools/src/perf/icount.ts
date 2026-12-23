@@ -103,7 +103,7 @@ export function compare(
     ...Object.keys(measured)
       .sort()
       .filter((name) => !(name in scenarios))
-      .map((name) => `FAIL ${name}: not in the baseline`),
+      .map((name) => `FAIL ${name}: not in the baseline (measured ${measured[name]})`),
   ];
   const lines = want
     .filter((name) => name in measured)

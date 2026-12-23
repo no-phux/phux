@@ -146,6 +146,12 @@ With `ACKNOWLEDGED_INPUT`, one logical batch is one `APPLY_INPUT`.
   unsubmitted; otherwise `PRECONDITION_FAILED`, nothing written, same id may
   retry. Without the bit never send it: an older server ignores it and writes
   at once.
+- With `features_ext2.PRINCIPAL_LEASE`, a pane's `ACQUIRE_INPUT` with a
+  `ttl_ms` is held by the caller's principal: any of its connections may type
+  or `RELEASE_INPUT` it, and closing the taker's connection leaves it held.
+  Revoking the principal's credential releases it (`Released`, no actor).
+  `RELEASE_INPUT` answers `INPUT_LEASE_HELD` while someone else holds it. An
+  older server releases a lease when its connection closes.
 - Legacy `INPUT_*` and `ROUTE_INPUT` are ordered by connection backpressure
   with no per-frame receipts; never split one logical command into pastes. To
   confirm ordered input send a protocol `PING` after the frames; only a `PONG`
@@ -181,6 +187,11 @@ Everything else is a `COMMAND` answered by `COMMAND_RESULT` or a subscribed
   later field stays reachable). The server applies it as that client's
   `RESIZE_TERMINAL` before capturing the first screen, so one screen arrives
   already sized. Without the bit never send it: an older server skips it.
+- With `features_ext2.CREATE_RETAIN`, `RESOURCE_CREATE` may carry
+  `RETAIN_SECS` (`u32`; `0` asks for the server default, every value capped
+  as a spawn's `retain_secs` is): the Terminal stays `Exited`, with its last
+  screen and, when placed, its leaf, for that long after its process exits.
+  Without the bit, never send it: an older server skips it.
 - `AccessibilityTree` and `PixelSurface` are whole documents (≤4 MiB) replaced
   with `PUBLISH_RESOURCE_STATE`: bootstrap gives the newest at `0 x 0`, each
   later one is one `RESOURCE_OUTPUT`; a lapped viewer tombstones
@@ -229,4 +240,8 @@ and agent endpoints.
   just docs-gen
   ```
 
+- Protocol 2 is being built beside this one in `crates/phux-protocol/src/v2`,
+  behind the Cargo feature `line2`. No released phux speaks it. Its schema is
+  [`wire-schema-2.json`](./spec/wire-schema-2.json), written by
+  `PHUX_UPDATE_WIRE_SCHEMA=1 cargo test -p phux-wire-fixtures --features line2 --test v2 schema`.
 - Add roundtrip and snapshot tests in `crates/phux-protocol/tests/it/`.

@@ -158,6 +158,7 @@ fn state(rt: &mut Runtime<Desk>, state: &str) {
                         name: "Polish session navigation".to_owned(),
                         resources: [1, 2, 3].map(ResourceId::local).to_vec(),
                         active: true,
+                        stacked: Vec::new(),
                         locked: false,
                     }],
                 );

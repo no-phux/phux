@@ -54,18 +54,18 @@ while [ "$#" -gt 0 ]; do
 done
 
 if [ "$rune" -eq 1 ]; then
-  [ "$channel" != next ] && [ -z "$pin" ] \
-    || die "--channel next and pins do not combine with --app"
+  ! tracks_commits && [ -z "$pin" ] \
+    || die "--channel $channel and pins do not combine with --app"
 fi
 case "$channel" in
   latest) channel=stable ;;
-  stable | next | lts) ;;
-  *) die "--channel must be stable, latest, next, or lts" ;;
+  stable | next | blood | lts) ;;
+  *) die "--channel must be stable, latest, next, blood, or lts" ;;
 esac
 if [ -n "$pin" ]; then
-  if [ "$channel" = next ]; then
+  if tracks_commits; then
     [ "$pinned_flag" = --revision ] && matches "$pin" '[0-9a-f]{40}' \
-      || die "on the next channel, pin a build with --revision <40-character commit>"
+      || die "on the $channel channel, pin a build with --revision <40-character commit>"
   else
     [ "$pinned_flag" = --version ] && matches "$pin" "$SEMVER" \
       || die "on the $channel channel, pin a release with --version X.Y.Z"

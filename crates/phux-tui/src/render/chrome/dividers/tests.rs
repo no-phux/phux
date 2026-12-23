@@ -45,7 +45,7 @@ fn label(text: &'static str) -> PaneLabel<'static> {
         host: None,
         unreachable: false,
         origin: None,
-        scrolled_back: None,
+        corner: None,
         exit: None,
         slot_tab: None,
     }

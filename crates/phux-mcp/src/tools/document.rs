@@ -5,7 +5,7 @@
 //! differently shaped `--json` documents, so these stay here.
 
 use phux_client::agent::document::objects;
-use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -84,8 +84,19 @@ pub(crate) struct WaitRequest {
     pub target: Option<String>,
     /// Succeed once any visible line contains this substring.
     pub until: Option<String>,
-    /// Succeed once the screen holds still this long. Default when `until` is absent.
+    /// Succeed once any single line matches this Rust regular expression. Cannot be combined with
+    /// `until`; an invalid pattern is refused.
+    pub regex: Option<String>,
+    /// Succeed once the screen holds still this long. Default when neither `until` nor `regex` is
+    /// given.
     pub idle_ms: Option<u64>,
+    /// Match only within the last N lines with content, reading that much history. 0 = all
+    /// retained history, capped at 10000. Omit for the viewport only.
+    pub tail: Option<u32>,
+    /// Ignore lines the shell marked as typed input (OSC-133), so a command's own echo cannot
+    /// match. Without shell marks nothing is filtered. Default false.
+    #[serde(default)]
+    pub output_only: bool,
     /// Give up after this many seconds. Default: wait forever.
     pub timeout_secs: Option<u64>,
     /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
@@ -106,20 +117,6 @@ pub(crate) struct WatchRequest {
     pub timeout_secs: Option<u64>,
     /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
     pub socket: Option<String>,
-}
-
-/// `phux_wait`: how the poll ended.
-#[derive(Debug, Serialize, JsonSchema)]
-pub(crate) struct WaitDocument {
-    /// `met` or `timed_out`.
-    #[schemars(schema_with = "wait_outcome")]
-    pub outcome: &'static str,
-    /// How many screen reads it took.
-    pub polls: u32,
-}
-
-fn wait_outcome(_: &mut SchemaGenerator) -> Schema {
-    json_schema!({ "type": "string", "enum": ["met", "timed_out"] })
 }
 
 /// `phux_watch`: a bounded batch of watch items, in push order.
@@ -162,10 +159,12 @@ mod tests {
             untrusted: false
         });
         validate_output("phux_paste", &result_document(pasted));
-        let waited = json!(WaitDocument {
-            outcome: "timed_out",
-            polls: 3
-        });
+        let waited = phux_client::wait::WaitResult {
+            outcome: phux_client::wait::WaitOutcome::TimedOut,
+            screen: phux_client::snapshot::ScreenState::default(),
+            polls: 3,
+        };
+        let waited = json!(phux_client::wait::WaitDocument::from(&waited));
         validate_output("phux_wait", &result_document(waited));
         let event = json!({ "event": "bell", "terminal": "@7" });
         let watched = json!(WatchDocument {

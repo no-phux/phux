@@ -39,6 +39,7 @@ fn remounting_after_typing_reveals_a_distant_active_tab() {
             name: format!("Build {n}"),
             resources: vec![ResourceId::local(u32::from(n))],
             active: n == 12,
+            stacked: Vec::new(),
             locked: false,
         })
         .collect();

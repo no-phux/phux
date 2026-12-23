@@ -38,7 +38,7 @@ impl<'a> Item<'a> {
         tab: &'a Tab,
         all: &HashMap<&ResourceId, &'a Addressable>,
     ) -> Option<Self> {
-        let members = (tab.resources.iter())
+        let members = (tab.members())
             .filter_map(|id| all.get(id).copied())
             .collect();
         Self::tab(tab, members)

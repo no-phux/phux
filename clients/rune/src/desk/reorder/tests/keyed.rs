@@ -38,6 +38,7 @@ fn two_tabs(client: &Client, desk: &mut Desk) -> [[u8; 16]; 2] {
             name: "first".into(),
             resources: vec![live(7)],
             active: true,
+            stacked: Vec::new(),
             locked: false,
         },
         crate::desk::Tab {
@@ -45,6 +46,7 @@ fn two_tabs(client: &Client, desk: &mut Desk) -> [[u8; 16]; 2] {
             name: "second".into(),
             resources: vec![live(8)],
             active: false,
+            stacked: Vec::new(),
             locked: false,
         },
     ];
@@ -261,4 +263,53 @@ fn a_session_with_no_server_to_write_to_says_it_did_not_move() {
     );
     assert!(said.contains("Session not moved"), "{said}");
     assert!(!said.contains("Moved to position"), "{said}");
+}
+
+/// Moving a tab moves the panes stacked in it, and they arrive stacked.
+#[test]
+fn a_moved_tab_takes_its_stacked_panes() {
+    use phux_client_core::layout::Slot;
+    let (client, mut desk) = connected();
+    let mut doc = ArrangementDoc::single(live(7));
+    doc.slots.push(Slot {
+        strip: vec![live(7), live(8)],
+        default: 0,
+        shown: 0,
+    });
+    install_arrangement(&client, 1, &doc, 1);
+    desk.connection.tabs.list = crate::desk::tabs::list(&doc, &[live(7), live(8)]);
+    outbound(&client);
+    desk.move_sidebar_tab(doc.groups[0].id, key(2));
+    let moved: Vec<_> = (outbound(&client).into_iter())
+        .filter_map(|frame| match frame {
+            FrameKind::Command {
+                command: Command::ResourceMoveMany { items, .. },
+                ..
+            } => Some(items.iter().map(|item| item.resource).collect::<Vec<_>>()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(moved, [vec![resource_key(7), resource_key(8)]]);
+    let placed =
+        super::super::moves::tab_placement(&client.organization(), &desk.connection.tabs.list[0]);
+    assert_eq!(placed.slots, doc.slots);
+}
+
+/// A layout write can't lock a tab, so one that moved would arrive unlocked.
+/// It stays, whole or by its only pane, and says why.
+#[test]
+fn a_locked_tab_does_not_move_to_another_session() {
+    let (client, mut desk) = connected();
+    let mut doc = ArrangementDoc::single(live(7));
+    doc.groups[0].locked = true;
+    install_arrangement(&client, 1, &doc, 1);
+    desk.connection.tabs.list = crate::desk::tabs::list(&doc, &[live(7)]);
+    let tabs = desk.connection.tabs.list.clone();
+    desk.connection.tabs.by_session.insert(1, tabs);
+    outbound(&client);
+    desk.move_sidebar_tab(doc.groups[0].id, key(2));
+    desk.move_sidebar_resource(7, key(1), key(2));
+    let sent = outbound(&client);
+    assert!(sent.is_empty(), "{sent:?}");
+    assert!(crate::test_support::notice(&desk).contains("Unlock it to move it"));
 }

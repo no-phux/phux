@@ -49,6 +49,7 @@ pub mod mission;
 mod operation;
 mod schema;
 mod service;
+pub mod snapshot;
 mod start;
 mod store;
 mod wire;
@@ -61,7 +62,6 @@ pub use coord::{
     MAX_WAIT_MS, Mail, MailAckDocument, MailAckRequest, MailReadDocument, MailReadRequest,
     MailSendDocument, MailSendRequest, ReadMail, ReleaseClaim, ReleaseMail, RenewClaim, SendMail,
     Sent, SettleMail, TakeClaim, WaitMail, WorkStoreScope, caller_address, claim_path, federation,
-    pane_address,
 };
 pub use error::Error;
 pub use id::{Alias, ObjectiveState, OpaqueId, OperationId, RunState, SignalKind};
@@ -71,3 +71,6 @@ pub use store::{
     AddObjective, Applied, DB_FILE, EditObjective, ListFilter, Objective, RaiseSignal,
     RevisionEdit, Signal, StateEdit, Store, store_path,
 };
+
+#[cfg(test)]
+mod frozen_store_tests;

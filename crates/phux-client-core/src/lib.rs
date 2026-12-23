@@ -24,6 +24,8 @@
 //! - [`agent_record`] — the one `phux.agent/v1` record reader.
 //! - [`ask`] — the ADR-0035 ask-sentinel reader every answer path guards
 //!   with.
+//! - [`blocks`] — one session of the 2.0 block model, what this client alone
+//!   chose about it, and what both make a screen.
 //! - [`pane_label`] — what a list calls a pane, shared by every client.
 //! - [`sized_by`] — the one `phux.sized-by/v1` record reader.
 //! - [`document_view`] — what a document publication draws as, by its
@@ -43,6 +45,7 @@
 pub mod agent_record;
 pub mod approvals;
 pub mod ask;
+pub mod blocks;
 pub mod document_input;
 pub mod document_view;
 pub mod engine;
@@ -60,6 +63,7 @@ pub mod note;
 pub mod org_ops;
 pub mod organization;
 pub mod organize;
+pub mod other_major;
 pub mod pane_label;
 pub mod perf;
 pub mod predict;

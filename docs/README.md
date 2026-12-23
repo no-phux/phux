@@ -6,76 +6,146 @@ slug: docs
 
 # All docs
 
-These guides follow `main`. For your installed version, use `phux --help`.
+Everything we've written, on one page. If you're new, start at the top. If you're
+after one exact thing, search is quicker.
 
-[Install phux](./install.md) and [start a session](./getting-started.md).
-If something breaks, run `phux doctor` and check [troubleshooting](./troubleshooting.md).
+## Start here
 
-## Get started
+Read these in order and you know phux. It's one evening at most.
 
-| I want to… | Start here |
-| --- | --- |
-| Choose a setup | [Clients](./clients.md) · [Compare multiplexers](./compare.md) · [Performance](https://docs.phux.sh/performance) |
-| Understand what stays running | [Sessions, tabs and panes](./concepts.md) |
-| Organize a workspace | [Arrange panes](https://docs.phux.sh/arrange-panes) · [Project recipes](./projects.md) |
-| Work with someone else | [Conversations](./chat.md) · [Shared files](./share.md) |
+- [Install](./install.md): get phux on your computer
+- [Your first session](./getting-started.md): two minutes, start to finish
+- [How phux works](./concepts.md): five words that cover the rest
+- [Pick your agent](./agents.md): Claude Code, Codex, OpenCode, Pi, Oh My Pi, Grok
+- [Who's waiting for you](https://docs.phux.sh/agent-waiting): find the agent that's stuck
+- [Agents working together](./agent-quickstart.md): one agent hands work to another
+- [From another machine](./remote.md): reach your terminals from anywhere
+- [Desktop and phone](./clients.md): the apps
+- [When something breaks](./troubleshooting.md): what to check first
 
-## Customize
+## Good to know
 
-[Configuration](./config.md) · [Keys](./keys.md) · [Themes](./themes.md) ·
-[Status bar and sidebar](./status-bar.md) · [Hooks](./hooks.md) · [Distributions](./distros.md)
+Things you'll want once, and then be glad you found.
 
-<a id="automate"></a>
+- [Install options](./install-options.md): apt, Nix, Windows, channels, uninstall
+- [After a restart](./recovery.md): what comes back, and what doesn't
+- [Compare](./compare.md): coming from tmux, Zellij or Herdr
+- [Performance](https://docs.phux.sh/performance): what we measured, and how
 
-## Agents and automation
+## Make it yours
 
-- **Run agents:** [Set up an agent](./agents.md) · [Find one waiting for you](https://docs.phux.sh/agent-waiting) · [OpenCode](./opencode.md) · [ACP sessions](./acp.md)
-- **Give an agent a terminal:** [Agent quickstart](./agent-quickstart.md) · [Connect over MCP](https://docs.phux.sh/terminal-mcp)
-- **Write a script:** [Run a command in a pane](https://docs.phux.sh/pane-command) · [Scripting](./scripting.md) · [Examples](../examples/README.md)
+Change the keys, the colours and what happens when.
 
-<a id="machines-and-clients"></a>
+- [Settings file](./config.md): change one thing and reload
+- [Desktop app settings](./desktop-settings.md): fonts, alerts, sidebar views
+- [Keys](./keys.md): bind your own
+- [Themes](./themes.md): pick one or write one
+- [Status bar and sidebar](./status-bar.md): show what you care about
+- [Screens, colours and icons](./client-options.md): several screens, one session
+- [Projects](./projects.md): open a project with its layout
+- [Hooks](./hooks.md): run something when something happens
+- [Built-in plugins](./builtin-plugins.md): switch on what ships with phux
+- [Write a plugin](./plugins.md): add commands, panes and themes
+- [Plugin dialogue](./plugin-dialogue.md): plugins that ask questions
+- [Distributions](./distros.md): ready-made setups, Omarchy too
+- [Lua](./lua.md): for people with a Rex setup
 
-## Remote and mobile
+## Scripts and automation
 
-[Connect a machine](./remote.md) · [Pair a phone](./clients.md#phones) ·
-[SSH](./ssh.md) · [Tailscale](https://docs.phux.sh/tailscale) ·
-[Private displays](./private-displays.md) · [macOS VMs](./macos-leases.md)
+Drive terminals and agents from your own code.
 
-## Enterprise and security
+- [Agent commands and states](./agent-reference.md): prompts, mail, claims, approvals
+- [Run a command in a pane](https://docs.phux.sh/pane-command): get its output and exit code
+- [Arrange panes](https://docs.phux.sh/arrange-panes): split, move and swap from a script
+- [Scripting](./scripting.md): type, wait, read, watch
+- [Name a session or pane](./targets.md): `@7`, `api:0`, `%reviewer`
+- [Durable terminals](./durable-terminals.md): safe to retry from a program
+- [MCP for agents](https://docs.phux.sh/terminal-mcp): give any agent a terminal
+- [MCP tools](./mcp-tools.md): what each tool accepts
+- [ACP sessions](./acp.md): run an agent without its screen
+- [Pane and session results](./cli-results.md): JSON fields
+- [Workspace results](./workspace-results.md): JSON fields for layout, projects and setup
+- [Host results](./host-results.md): JSON fields for diagnostics, services and access
+- [Agent and share results](./json-results.md): JSON fields
+- [Settings results](./config-results.md): JSON fields and limits
 
-[Security](./security.md) · [Privacy](./privacy.md) · [Managed deployments](./enterprise-security.md) ·
-[Device policy](./machine-policy.md) · [Network plugins](./network-plugins.md) · [Signed assignments](./fleet-assignments.md)
+## Machines and access
+
+Connect computers, share things, and decide who gets in.
+
+- [Remote access in detail](./remote-reference.md): routes, relays, hubs, devices
+- [Tailscale](https://docs.phux.sh/tailscale): find and add your machines
+- [SSH](./ssh.md): port forwarding, keys, opening links
+- [Shared files](./share.md): a folder agents can both use
+- [Conversations](./chat.md): message someone without sharing a terminal
+- [Security](./security.md): keys, scopes and approvals
+- [Privacy](./privacy.md): every connection phux makes
+- [Managed devices](./enterprise-security.md): roll phux out at work
+- [Machine policy](./machine-policy.md): switch features off for everyone
+- [Network plugins](./network-plugins.md): go through your own proxy
+- [Signed work assignments](./fleet-assignments.md): start approved jobs elsewhere
 
 ## Reference
 
-| Look up | Reference |
-| --- | --- |
-| Commands | [CLI](./reference/cli.md) · [Exit codes](./reference/exit-codes.md) · [Errors](./scripting.md#json-output-and-errors) |
-| Settings | [Configuration](./reference/config.md) · [Environment](./reference/environment.md) · [Files](./reference/files.md) |
-| Shortcuts | [In a terminal](./reference/keys.md) · [Desktop app](./reference/app-keys.md) · [Actions](./reference/actions.md) |
-| Extensions | [Widgets](./reference/widgets.md) · [Hook events](./reference/hooks.md) · [Resource kinds](./reference/kinds.md) |
-| JSON results | [Sessions and panes](./cli-results.md) · [Agents and shares](./json-results.md) · [Configuration](./config-results.md) |
-| MCP | [Tool parameters](./mcp-tools.md) · [CLI equivalents](./reference/parity.md) |
+Every command, setting and key, generated from phux itself.
 
-## Plugins and Lua
+- [Commands](./reference/cli.md): every flag
+- [Settings](./reference/config.md): every default
+- [Keys in a terminal](./reference/keys.md): what's bound out of the box
+- [Keys in the desktop app](./reference/app-keys.md): the app's shortcuts
+- [Actions](./reference/actions.md): everything a key can do
+- [Status bar widgets](./reference/widgets.md): kinds and options
+- [Hook events](./reference/hooks.md): what you can react to
+- [Environment variables](./reference/environment.md): what phux reads
+- [Files](./reference/files.md): where phux keeps things
+- [Exit codes](./reference/exit-codes.md): for scripts
+- [Kinds and permissions](./reference/kinds.md): for client authors
+- [Commands and MCP tools](./reference/parity.md): which matches which
 
-[Built-in plugins](./builtin-plugins.md) · [Plugin packages](../plugins/README.md) ·
-[Write a plugin](./plugins.md) · [Interactive actions](./plugin-dialogue.md) · [Lua](./lua.md)
+## Build on phux
 
-<a id="build-on-phux"></a>
+Put phux inside something of your own.
 
-## Protocols and APIs
-
-- [Build on phux](./building.md) · [Embed a terminal](./embedding.md) · [Resource kinds](./resource-kinds.md)
-- [Report program status](./program-protocol.md) · [Escape sequences](./program-sequences.md)
-- [Server protocol](./protocol.md) · [Compatibility](./compatibility.md) · [File transfer](./protocol-files.md)
-
-## Help
-
-[Report a bug](./troubleshooting.md#reporting-a-bug) · [GitHub issues](https://github.com/no-phux/phux/issues) · [Discord](https://discord.gg/dUv5rzdHp)
+- [Build on phux](./building.md): choose your way in
+- [Report status](./program-protocol.md): one line from any program
+- [Escape sequences](./program-sequences.md): titles, questions, clipboard
+- [Server protocol](./protocol.md): how clients talk to phux
+- [Host operations](./protocol-files.md): files, Git and push
+- [Compatibility](./compatibility.md): old and new versions together
+- [Resource kinds](./resource-kinds.md): more than terminals
+- [Embed a terminal](./embedding.md): phux in your own app
+- [Private displays](./private-displays.md): graphical apps out of sight
+- [macOS leases](./macos-leases.md): a throwaway Mac to test on
 
 ## Work on phux
 
-- **Contribute:** [Development](./development.md) · [CI](./ci.md) · [Releasing](./releasing.md) · [Recover a desktop release](./runbooks/bad-rune-release.md)
-- **Server:** [Architecture](./architecture.md) · [Decisions](./decisions.md) · [Session organization](./organization.md) · [Storage](./organization-store.md) · [Access control](./authority.md)
-- **Interface:** [libghostty](./libghostty.md) · [Design](./design-language.md) · [CLI style](./cli-style.md)
+How phux is made, for people who want to help.
+
+- [Development](./development.md): build it and test it
+- [Architecture](./architecture.md): how the parts fit
+- [Decisions](./decisions.md): what we chose, and why
+- [Sessions and execution](./organization.md): what the server records
+- [Storage](./organization-store.md): how it's kept safe
+- [Pages, windows and displays](./authority.md): who may see and touch what
+- [libghostty](./libghostty.md): the terminal engine
+- [Design language](./design-language.md): colour, type and status
+- [CLI style](./cli-style.md): how phux talks
+- [CI](./ci.md): what runs on a change
+- [Releasing](./releasing.md): from main to a release
+- [Recover a desktop release](./runbooks/bad-rune-release.md): when one goes wrong
+- [Decision Inbox](./decision-inbox.md): an experiment, built from source
+
+<a id="get-started"></a>
+<a id="customize"></a>
+<a id="automate"></a>
+<a id="machines-and-clients"></a>
+<a id="help"></a>
+<a id="agents-and-automation"></a>
+<a id="remote-and-mobile"></a>
+<a id="enterprise-and-security"></a>
+<a id="plugins-and-lua"></a>
+<a id="protocols-and-apis"></a>
+
+These pages follow phux's main branch. For the version you have, `phux --help` is
+always right. Stuck? Ask on [Discord](https://discord.gg/dUv5rzdHp) or
+[open an issue](https://github.com/no-phux/phux/issues).

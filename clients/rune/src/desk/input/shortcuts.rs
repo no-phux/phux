@@ -166,18 +166,23 @@ impl Desk {
         self.connection.tabs.list.iter().position(|tab| tab.active)
     }
 
+    /// Close the tab on screen, or the pane when it is in none.
     fn close_active_tab(&mut self) {
-        if let Some(index) = self.active_tab() {
-            self.close_tab(index);
+        match self.active_tab() {
+            Some(index) => self.close_tab(index),
+            None => self.close_terminal(),
         }
     }
 
-    /// The tab `step` along from the active one, wrapping.
+    /// The tab `step` along from the active one, wrapping; from a pane in no
+    /// tab, the first or the last.
     fn step_tab(&mut self, step: isize) {
         let count = self.connection.tabs.list.len();
-        if let Some(index) = self.active_tab() {
-            let next = num::stepped(index, step, count);
-            self.select_tab(next);
-        }
+        let next = match self.active_tab() {
+            Some(index) => num::stepped(index, step, count),
+            None if step > 0 => 0,
+            None => count.saturating_sub(1),
+        };
+        self.select_tab(next);
     }
 }

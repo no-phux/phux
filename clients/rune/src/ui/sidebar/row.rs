@@ -145,7 +145,7 @@ impl<'a> Row<'a> {
             panes: item.members().len(),
             split: item
                 .as_tab()
-                .filter(|tab| tab.resources.len() > 1)
+                .filter(|tab| tab.members().count() > 1)
                 .map(|tab| tab.id),
             tab: item.as_tab().map(|tab| tab.id),
             selected,

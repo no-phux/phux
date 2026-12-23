@@ -125,10 +125,10 @@ const AGENT_FACING: &[&str] = &[
 
 /// Agent verbs indexed in the public guide, independent of the tool table.
 fn agent_facing_verbs(cli: &BTreeSet<String>) -> BTreeSet<String> {
-    let agents = repo_file("docs/agents.md");
+    let agents = repo_file("docs/agent-reference.md");
     let start = agents
         .find("\n## Commands agents use")
-        .expect("agents.md lists the commands agents use");
+        .expect("agent-reference.md lists the commands agents use");
     let end = agents[start + 1..]
         .find("\n## ")
         .map_or(agents.len(), |offset| start + 1 + offset);
@@ -159,7 +159,7 @@ fn tool_verbs() -> BTreeSet<&'static str> {
         .collect()
 }
 
-/// (a) Every agent-facing CLI verb in the agents.md command list has a tool, or an
+/// (a) Every agent-facing CLI verb in the agent-reference.md command list has a tool, or an
 /// explicit row saying why not.
 #[test]
 fn every_agent_facing_cli_verb_has_a_tool() {
@@ -169,14 +169,14 @@ fn every_agent_facing_cli_verb_has_a_tool() {
     for verb in AGENT_FACING {
         assert!(
             documented.contains(*verb),
-            "agents.md lost the command {verb}"
+            "agent-reference.md lost the command {verb}"
         );
     }
     assert!(documented.len() >= AGENT_FACING.len());
     for verb in &documented {
         assert!(
             cli.contains(verb),
-            "agents.md names `phux {verb}`, which is not in the CLI grammar"
+            "agent-reference.md names `phux {verb}`, which is not in the CLI grammar"
         );
         let exempt = CLI_ONLY.iter().any(|(name, _)| *name == verb);
         assert!(

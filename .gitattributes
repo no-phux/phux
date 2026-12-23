@@ -8,6 +8,8 @@ docs/reference/config.md linguist-generated=true
 docs/assets/*.cast linguist-generated=true
 crates/phux-record/assets/spleen-8x16.hex text eol=lf linguist-vendored=true
 docs/spec/wire-schema.json linguist-generated=true
+docs/spec/wire-schema-2.json linguist-generated=true
+crates/phux-wire-fixtures/tests/v2/frames.txt linguist-generated=true
 docs/spec/config.schema.json linguist-generated=true
 docs/spec/plugin.schema.json linguist-generated=true
 # Design-token exports written by `just design-gen`. JSON carries no

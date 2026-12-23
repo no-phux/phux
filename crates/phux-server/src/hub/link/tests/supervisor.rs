@@ -127,6 +127,79 @@ async fn refused_link_fails_relay_commands_fast() {
     .await;
 }
 
+/// A satellite of another protocol major is no network fault: no wait makes it
+/// answer. The hub says which side to update, leaves it alone, and looks again
+/// when someone asks for it, a minute or more after the last time.
+#[tokio::test(start_paused = true)]
+async fn a_satellite_of_another_major_needs_updating_and_is_not_redialed() {
+    use phux_protocol::wire::frame::{Command, CommandResult};
+
+    async fn asked(link: &Supervised) -> String {
+        let asking = link.relay.command(Command::Upgrade);
+        match tokio::time::timeout(Duration::from_secs(5), asking).await {
+            Ok(CommandResult::Error { message, .. }) => message,
+            other => format!("{other:?}"),
+        }
+    }
+
+    on_local(async {
+        for (requires, says) in [
+            ("2.x; update phux there", "this hub needs updating"),
+            ("0.9.x; update the phux server", "devbox needs updating"),
+        ] {
+            let refused = format!(
+                "satellite rejected HELLO: incompatible protocol: client offered 1.4.0, server \
+                 requires {requires}"
+            );
+            let transport =
+                ScriptTransport::new(vec![Err(refused), Ok(ScriptConn::open_forever())]);
+            let link = supervise(loopback_entry(), transport.clone());
+            link.wait(|s| matches!(s, LinkStatus::NeedsUpdating { .. }))
+                .await;
+            let message = asked(&link).await;
+            assert!(message.contains(says), "{message}");
+            assert!(message.contains("`phux update`"), "{message}");
+            assert!(message.contains("keeps running"), "{message}");
+
+            tokio::time::sleep(Duration::from_secs(50)).await;
+            assert!(asked(&link).await.contains(says));
+            tokio::time::sleep(Duration::from_secs(400)).await;
+            assert_eq!(transport.calls.get(), 1, "left alone while nobody asks");
+            assert!(
+                asked(&link).await.contains(says),
+                "still true as far as it knows"
+            );
+            link.reach(LinkStatus::Connected).await;
+            assert_eq!(transport.calls.get(), 2);
+            link.cancel.cancel();
+        }
+    })
+    .await;
+}
+
+/// Nobody may ask for that machine again. Once it is updated it comes back all
+/// the same, though the hub looks only every ten minutes.
+#[tokio::test(start_paused = true)]
+async fn an_updated_satellite_comes_back_though_nobody_asks() {
+    on_local(async {
+        let refused = || Err("server requires 0.9.x; update the phux server".to_owned());
+        let transport =
+            ScriptTransport::new(vec![refused(), refused(), Ok(ScriptConn::open_forever())]);
+        let link = supervise(loopback_entry(), transport.clone());
+        link.wait(|s| matches!(s, LinkStatus::NeedsUpdating { .. }))
+            .await;
+        for looks in 1..=2 {
+            tokio::time::sleep(Duration::from_secs(590)).await;
+            assert_eq!(transport.calls.get(), looks, "left alone for ten minutes");
+            tokio::time::sleep(Duration::from_secs(15)).await;
+            assert_eq!(transport.calls.get(), looks + 1);
+        }
+        link.reach(LinkStatus::Connected).await;
+        link.cancel.cancel();
+    })
+    .await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn supervisor_rereads_the_token_file_every_attempt() {
     on_local(async {

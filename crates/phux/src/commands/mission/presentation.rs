@@ -160,6 +160,11 @@ const fn classify(err: &phux_work::Error) -> (&'static str, u8, &'static str) {
             1,
             "wait for a running agent to finish",
         ),
+        phux_work::Error::OtherBuild { .. } => (
+            codes::MISSION_BUSY,
+            1,
+            "restart the programs that still run the older phux, then retry; repeating this is safe",
+        ),
         phux_work::Error::Keeper(_) => (
             codes::MISSION_STORE,
             1,
@@ -168,7 +173,8 @@ const fn classify(err: &phux_work::Error) -> (&'static str, u8, &'static str) {
         phux_work::Error::NoClaim { .. } => (
             codes::CLAIM_NOT_FOUND,
             1,
-            "inspect `phux claim list`; acquire anew rather than renewing an expired receipt",
+            "inspect `phux claim list`; acquire anew rather than renewing an expired receipt. \
+             If another address took it, such as the pane this agent has left, add `--as @N`",
         ),
         phux_work::Error::NoMail { .. } => (
             codes::MAIL_NOT_FOUND,

@@ -219,7 +219,8 @@ app's command table. The mouse adds:
 
 On Linux the same chords use Ctrl-Shift (split down is Ctrl-Shift-E, copy
 mode Ctrl-Shift-X, Ctrl-click opens links); plain Ctrl chords go to the shell.
-Ctrl and Alt chords follow the key's position, so Ctrl-C is ^C on any layout.
+Chords follow the letter on the key: Ctrl-C is the key that types c, on Dvorak and
+AZERTY too. On a layout without Latin letters they follow the key's position.
 
 In a text field, use the native editing keys: ⌘C/V/A on macOS, plain
 Ctrl+C/V/A on Linux, where Shift+Insert (Omarchy's Super+V) also pastes into

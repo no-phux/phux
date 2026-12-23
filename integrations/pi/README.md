@@ -45,8 +45,7 @@ require `confirm: true` and check every member of a group before destroying any.
 Nothing here emulates a verb the installed `phux` lacks; an old binary fails the
 call rather than approximating it.
 
-Input leases (`phux take`) are not exposed: a one-shot CLI call's lease ends
-when the call does, so there is no durable form a tool could offer.
+Input leases (`phux take`) are not exposed.
 
 ## Development
 

@@ -4,7 +4,7 @@
 use super::*;
 
 /// The front reopen toast: its id and words.
-fn reopen_toast(rt: &Runtime<Desk>) -> Option<(u64, String)> {
+pub(super) fn reopen_toast(rt: &Runtime<Desk>) -> Option<(u64, String)> {
     (rt.state.toasts().entries().iter())
         .find(|e| e.options.action.is_some_and(|(label, _)| label == "Undo"))
         .map(|e| (e.id, e.options.text.clone()))
@@ -74,6 +74,7 @@ fn live_notes_from_a_closed_tab_stay_quiet_but_open_tabs_still_report() {
             body: None,
             at: 1,
             notify: true,
+            id: None,
         };
         rt.update(|d, tx| {
             d.apply(
@@ -99,6 +100,7 @@ fn live_notes_from_a_closed_tab_stay_quiet_but_open_tabs_still_report() {
                     body: None,
                     at: 2,
                     notify: false,
+                    id: None,
                 }),
                 live: true,
             },
@@ -163,10 +165,25 @@ fn two_tabs_held() -> (Arc<Client>, Runtime<Desk>) {
 }
 
 /// [`two_tabs_held`] in the window, or on a `phone`.
-fn two_tabs_held_on(phone: bool) -> (Arc<Client>, Runtime<Desk>) {
+pub(super) fn two_tabs_held_on(phone: bool) -> (Arc<Client>, Runtime<Desk>) {
     let mut arrangement = doc(split(1, 2));
     arrangement.add_group("other".to_owned(), id(3));
     arrangement.active = 0;
+    let (client, mut rt) = held(&mirrors([ResourceKind::Terminal; 3]), &arrangement, phone);
+    rt.update(|d, _| {
+        d.settings.tab_bar = phux_config_core::rune::TabBar::Top;
+        d.focus_pane(&id(2));
+    });
+    step(&mut rt);
+    (client, rt)
+}
+
+/// `records` laid out as `arrangement` on a server that holds closes.
+fn held(
+    records: &[ResourceRecord],
+    arrangement: &ArrangementDoc,
+    phone: bool,
+) -> (Arc<Client>, Runtime<Desk>) {
     let hello = phux_wire_fixtures::HelloOk::new(
         vec![1; 16],
         phux_protocol::caps::ServerCapabilities::default(),
@@ -179,18 +196,11 @@ fn two_tabs_held_on(phone: bool) -> (Arc<Client>, Runtime<Desk>) {
         phux_protocol::caps::ServerFeatureExt2::UndoClose,
     ]))
     .build();
-    let records = mirrors([ResourceKind::Terminal; 3]);
-    let (client, mut rt) = super::super::fixture_from(&records, &arrangement, phone, hello);
-    rt.update(|d, _| {
-        d.settings.tab_bar = phux_config_core::rune::TabBar::Top;
-        d.focus_pane(&id(2));
-    });
-    step(&mut rt);
-    (client, rt)
+    super::super::fixture_from(records, arrangement, phone, hello)
 }
 
 /// The Undo Close commands the window sent, with their request ids.
-fn undo_commands(client: &Client) -> Vec<(u32, Command)> {
+pub(super) fn undo_commands(client: &Client) -> Vec<(u32, Command)> {
     outbound(client)
         .into_iter()
         .filter_map(|frame| match frame {
@@ -276,14 +286,15 @@ fn closing_the_last_tab_can_hold_the_session() {
     step(&mut rt);
     outbound(&client);
     rt.update(|d, tx| d.shortcut(crate::keys::Shortcut::CloseTab, tx));
-    let sent = sent_commands(&client);
-    let held = sent.iter().find_map(|c| match c {
+    let sent = undo_commands(&client);
+    let held = sent.iter().find_map(|(_, c)| match c {
         Command::HoldClose {
             ids, end_session, ..
         } => Some((ids.len(), *end_session)),
         _ => None,
     });
     assert_eq!(held, Some((3, true)), "{sent:?}");
+    super::ending::answer_end(&client, &mut rt, &sent, &CommandResult::Ok);
     let topology = rt.state.connection.topology.as_ref().unwrap();
     assert!(topology.sessions.is_empty(), "the held session is unlisted");
 }
@@ -394,7 +405,8 @@ fn close_session_confirmation_matches_undo_behavior() -> Result<(), String> {
         outbound(&client);
         rt.update(|d, _| d.confirm_pending());
         step(&mut rt);
-        let held = sent_commands(&client).iter().any(|c| {
+        let sent = undo_commands(&client);
+        let held = sent.iter().any(|(_, c)| {
             matches!(
                 c,
                 Command::HoldClose {
@@ -409,6 +421,7 @@ fn close_session_confirmation_matches_undo_behavior() -> Result<(), String> {
                 "phone {phone}: confirming did not hold the session"
             ));
         }
+        super::ending::answer_end(&client, &mut rt, &sent, &CommandResult::Ok);
         assert_eq!(
             reopen_toast(&rt).is_some(),
             phone,
@@ -458,3 +471,5 @@ fn cmd_w_on_a_sessions_only_pane_takes_it_off_screen() -> Result<(), String> {
     }
     Ok(())
 }
+
+mod last_tab;

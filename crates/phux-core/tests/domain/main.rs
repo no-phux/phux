@@ -12,7 +12,11 @@
 mod commands;
 mod create_placement;
 mod invariants;
+mod known_faults;
 mod layout;
+mod layout_steps;
+mod oracle;
+mod parent_walks;
 mod parents;
 mod registry;
 mod support;

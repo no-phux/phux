@@ -72,6 +72,15 @@ pub(in crate::attach) struct ExitMark {
     pub signal: Option<i32>,
 }
 
+/// A terminal that ended before the spawn reply that names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::attach) struct EarlyExit {
+    /// How its process ended.
+    pub mark: ExitMark,
+    /// Its terminal is closed too: there is no screen left to hold.
+    pub closed: bool,
+}
+
 impl ExitMark {
     /// The mark for the exit facet an `ATTACHED` snapshot carries.
     pub(in crate::attach) const fn from_facet(
@@ -83,11 +92,11 @@ impl ExitMark {
         }
     }
 
-    /// `exited 3`, `exited signal 9`, or `exited` when neither is known.
+    /// `exited 3`, `killed by signal 9`, or `exited` when neither is known.
     pub(in crate::attach) fn label(self) -> String {
         match (self.status, self.signal) {
             (Some(code), _) => format!("exited {code}"),
-            (None, Some(signal)) => format!("exited signal {signal}"),
+            (None, Some(signal)) => format!("killed by signal {signal}"),
             (None, None) => "exited".to_owned(),
         }
     }

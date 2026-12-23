@@ -524,7 +524,7 @@ impl OverlayState {
     clippy::cast_sign_loss,
     reason = "clamped to 0..=u16::MAX first"
 )]
-fn pointer_cell(p: f64) -> u16 {
+pub(crate) fn pointer_cell(p: f64) -> u16 {
     p.max(0.0).min(f64::from(u16::MAX)) as u16
 }
 

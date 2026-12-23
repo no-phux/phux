@@ -40,8 +40,8 @@ fn place_tabs<'a>(
         by_id.entry(&row.id).or_insert(Some(row));
     }
     for tab in tabs {
-        let mut members = Vec::with_capacity(tab.resources.len().min(rows.len()));
-        for id in &tab.resources {
+        let mut members = Vec::with_capacity(tab.members().count().min(rows.len()));
+        for id in tab.members() {
             if let Some(row) = by_id.get_mut(id).and_then(Option::take) {
                 members.push(row);
             }

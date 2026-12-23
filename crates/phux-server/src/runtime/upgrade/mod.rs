@@ -4,32 +4,35 @@
 //! [`prepare_upgrade`] is reversible; [`UpgradePlan::exec`] is not, and the
 //! caller acks the client between the two.
 
-use std::ffi::OsString;
-use std::io::{Seek, SeekFrom, Write};
 use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd, RawFd};
-use std::os::unix::process::CommandExt;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use futures_util::future::join_all;
 
 use super::RuntimeFlags;
+pub(crate) mod gate;
 pub(crate) mod kinds;
+mod plan;
 use crate::runtime::upgrade::kinds::UpgradeCut;
 use crate::state::SharedState;
 use crate::upgrade::blob::StateBlob;
+pub(in crate::runtime) use plan::UpgradePlan;
+use plan::{FdFlagsGuard, Staged};
 
 #[cfg(test)]
 mod tests;
 pub(super) mod validate;
 
 pub(super) use validate::{InheritedUpgradeEnv, cleanup_executable_snapshot};
-use validate::{
-    PinnedExecutable, clear_inherited_cloexec, pin_validated_executable, preflight_blob,
-};
+use validate::{PinnedExecutable, pin_validated_executable, preflight_blob};
 
 const PANE_HANDOFF_TIMEOUT: Duration = Duration::from_secs(2);
+/// How often to capture again when the tree moved during the capture.
+const CAPTURE_ATTEMPTS: u32 = 5;
+/// What a capture first leaves to exits, closes and clients that waited for
+/// this thread, growing with each attempt.
+const SETTLE: Duration = Duration::from_millis(20);
 const UPGRADE_SOURCE_EXE: &str = crate::upgrade::SOURCE_EXE_ENV;
 const UPGRADE_SNAPSHOT_DIR: &str = crate::upgrade::SNAPSHOT_DIR_ENV;
 
@@ -66,8 +69,8 @@ pub(crate) enum UpgradeError {
         /// What went wrong after the actor accepted the request.
         reason: &'static str,
     },
-    /// The live session tree changed while pane actors prepared their replies.
-    #[error("server state changed while collecting upgrade handoffs; retry the upgrade")]
+    /// The live session tree changed while the upgrade was being prepared.
+    #[error("server state changed while preparing the upgrade; retry the upgrade")]
     TreeChanged,
     /// A pane in the tree has an exited engine its exit watcher has not
     /// reaped yet. Same class as [`Self::TreeChanged`]: the reap is imminent.
@@ -97,62 +100,6 @@ pub(crate) enum UpgradeError {
     NativeAgentHandoff {
         agent: phux_protocol::ids::ResourceId,
     },
-}
-
-/// Restores the exact descriptor flags if preparation or `exec` returns.
-struct FdFlagsGuard {
-    originals: Vec<(RawFd, rustix::io::FdFlags)>,
-}
-
-impl FdFlagsGuard {
-    const fn new() -> Self {
-        Self {
-            originals: Vec::new(),
-        }
-    }
-
-    fn clear_cloexec(&mut self, fd: RawFd) -> std::io::Result<()> {
-        use rustix::io::{FdFlags, fcntl_getfd, fcntl_setfd};
-
-        // SAFETY: callers keep every descriptor open until this guard drops;
-        // borrowing it does not transfer ownership.
-        let borrowed = unsafe { BorrowedFd::borrow_raw(fd) };
-        let flags = fcntl_getfd(borrowed)?;
-        self.originals.push((fd, flags));
-        fcntl_setfd(borrowed, flags.difference(FdFlags::CLOEXEC))?;
-        Ok(())
-    }
-}
-
-impl Drop for FdFlagsGuard {
-    fn drop(&mut self) {
-        use rustix::io::fcntl_setfd;
-
-        for &(fd, flags) in self.originals.iter().rev() {
-            // SAFETY: `UpgradePlan` keeps its blob file open and the server
-            // retains ownership of listener/pane descriptors on failure.
-            let borrowed = unsafe { BorrowedFd::borrow_raw(fd) };
-            let _ = fcntl_setfd(borrowed, flags);
-        }
-    }
-}
-
-/// A validated, ready-to-`exec` upgrade. Holds the open blob temp file so its
-/// fd stays valid until the re-exec consumes it.
-pub(super) struct UpgradePlan {
-    executable: PinnedExecutable,
-    blob_fd: RawFd,
-    socket_path: PathBuf,
-    /// Re-emitted on the resume argv.
-    flags: RuntimeFlags,
-    fd_flags: FdFlagsGuard,
-    _blob_file: std::fs::File,
-    _listener_fd: OwnedFd,
-    /// Each carried delegated socket's duplicated listener (ADR-0163 §5).
-    _delegated_listeners: Vec<OwnedFd>,
-    /// Each kind's cut, holding what crosses until exec. Lifted only if
-    /// `exec` returns, so the old image keeps serving.
-    cuts: Vec<Box<dyn UpgradeCut>>,
 }
 
 /// Everything `prepare_upgrade` reads out of the live server under one lock,
@@ -186,13 +133,63 @@ pub(super) async fn prepare_upgrade(state: &SharedState) -> Result<UpgradePlan, 
 
 async fn prepare_upgrade_inner(state: &SharedState) -> Result<UpgradePlan, UpgradeError> {
     validate_upgrade_org(state)?;
+    let flags = upgrade_flags(state)?;
+    refuse_invalid_hub_registry(state, &flags)?;
+    // The slow checks of the new binary block this thread, so they come
+    // before anything is captured.
+    let executable = pin_validated_executable(flags.upgrade_source_exe.as_deref())?;
+    let mut attempt = 1;
+    loop {
+        tokio::time::sleep(SETTLE * attempt).await;
+        match capture(state, &executable).await {
+            // A pane exited or a request landed during the capture. That
+            // must not refuse a server whose panes come and go.
+            Err(UpgradeError::TreeChanged | UpgradeError::PaneExiting { .. })
+                if attempt < CAPTURE_ATTEMPTS =>
+            {
+                attempt += 1;
+            }
+            Err(error) => return Err(error),
+            Ok(captured) => return Ok(captured.into_plan(executable)),
+        }
+    }
+}
+
+/// A staged handoff the new binary has read and accepted.
+struct Captured {
+    context: UpgradeContext,
+    listener: OwnedFd,
+    staged: Staged,
+    cuts: Vec<Box<dyn UpgradeCut>>,
+    held: gate::Closed,
+}
+
+impl Captured {
+    fn into_plan(self, executable: PinnedExecutable) -> UpgradePlan {
+        UpgradePlan {
+            executable,
+            socket_path: self.context.socket_path,
+            flags: self.context.flags,
+            listener_fd: self.context.listener_fd,
+            listener: self.listener,
+            staged: self.staged,
+            cuts: self.cuts,
+            held: self.held,
+        }
+    }
+}
+
+/// Cut every kind from one tree, stage it, and have the candidate read it.
+/// Client frames are held from here on.
+async fn capture(
+    state: &SharedState,
+    executable: &PinnedExecutable,
+) -> Result<Captured, UpgradeError> {
+    let gate = state.with(|s| s.upgrade_gate().clone());
+    let held = gate.close().ok_or(UpgradeError::TreeChanged)?;
+    validate_upgrade_org(state)?;
     let mut cuts = crate::runtime::upgrade::kinds::begin(state).ok_or(UpgradeError::TreeChanged)?;
-    let UpgradeContext {
-        listener_fd,
-        socket_path,
-        flags,
-        tree_identity,
-    } = capture_upgrade_context(state)?;
+    let context = capture_upgrade_context(state)?;
     let staged: Result<_, UpgradeError> = async {
         // No await since the capture: each kind chooses what it carries
         // from the same tree.
@@ -200,62 +197,42 @@ async fn prepare_upgrade_inner(state: &SharedState) -> Result<UpgradePlan, Upgra
             .iter_mut()
             .map(|cut| cut.cut(state, PANE_HANDOFF_TIMEOUT))
             .collect();
-        refuse_invalid_hub_registry(state, &flags)?;
-        let listener = dup_listener(listener_fd)?;
+        let listener = dup_listener(context.listener_fd)?;
         join_all(cutting)
             .await
             .into_iter()
             .collect::<Result<(), _>>()?;
         let blob = reassemble_unchanged_tree(
             state,
-            listener_fd,
+            context.listener_fd,
             listener.as_raw_fd(),
-            &tree_identity,
+            &context.tree_identity,
             &cuts,
         )?;
-        let (blob, delegated_listeners) = super::delegation::carry_delegations(state, blob)?;
-
-        let mut blob_file = stage_blob_file(&blob)?;
-        let blob_fd = blob_file.as_raw_fd();
-        let executable = pin_validated_executable(flags.upgrade_source_exe.as_deref())?;
-        preflight_blob(&executable.path, &mut blob_file)?;
-        // Handoffs and candidate probes yield or run subprocesses. A different
-        // connection may have written since the initial validation.
+        let mut staged = Staged::write(state, context.listener_fd, blob, &cuts)?;
+        preflight_blob(&executable.path, &mut staged.file)?;
+        // Handoffs yield. A different connection may have written since the
+        // initial validation.
         validate_upgrade_org(state)?;
-        let fd_flags = clear_inherited_cloexec(blob_fd, listener_fd, &blob, &cuts)?;
-        Ok((
-            listener,
-            blob_file,
-            blob_fd,
-            executable,
-            fd_flags,
-            delegated_listeners,
-        ))
+        Ok((listener, staged))
     }
     .await;
-
-    let (listener, blob_file, blob_fd, executable, fd_flags, delegated_listeners) = match staged {
-        Ok(parts) => parts,
+    match staged {
+        Ok((listener, staged)) => Ok(Captured {
+            context,
+            listener,
+            staged,
+            cuts,
+            held,
+        }),
         Err(error) => {
             // Await responsive actors before reporting the failure (#1035).
             // Drop retains responsibility for actors that miss rollback's
             // deadline, including ones that never answered their initial cut.
             lift(&mut cuts).await;
-            return Err(error);
+            Err(error)
         }
-    };
-
-    Ok(UpgradePlan {
-        executable,
-        blob_fd,
-        socket_path,
-        flags,
-        fd_flags,
-        _blob_file: blob_file,
-        _listener_fd: listener,
-        _delegated_listeners: delegated_listeners,
-        cuts,
-    })
+    }
 }
 
 fn validate_upgrade_org(state: &SharedState) -> Result<(), UpgradeError> {
@@ -282,6 +259,16 @@ fn validate_upgrade_org(state: &SharedState) -> Result<(), UpgradeError> {
 /// Lift every kind's cut concurrently, each within its own bound.
 async fn lift(cuts: &mut [Box<dyn UpgradeCut>]) {
     join_all(cuts.iter_mut().map(|cut| cut.lift())).await;
+}
+
+/// The flags the resumed image must serve.
+fn upgrade_flags(state: &SharedState) -> Result<RuntimeFlags, UpgradeError> {
+    state
+        .with(|s| {
+            let (_, _, flags) = s.lifecycle().upgrade_context()?;
+            Some(served_flags(flags, s.federation().has_links()))
+        })
+        .ok_or(UpgradeError::NoContext)
 }
 
 /// Read the listener context and the tree identity out of the live server
@@ -368,94 +355,4 @@ fn reassemble_unchanged_tree(
         }
         Ok(blob)
     })
-}
-
-/// Stage the blob in an anonymous temp file (auto-removed on close), rewound
-/// so the resumed image reads from the start.
-fn stage_blob_file(blob: &StateBlob) -> Result<std::fs::File, UpgradeError> {
-    let mut blob_file = tempfile::tempfile()?;
-    blob_file.write_all(&blob.to_bytes()?)?;
-    blob_file.seek(SeekFrom::Start(0))?;
-    Ok(blob_file)
-}
-
-impl UpgradePlan {
-    /// Re-exec the new binary with [`resume_args`], replacing this process.
-    /// Returns only on failure, after restoring descriptor flags and awaiting
-    /// the same bounded stream rollback as a failed preparation.
-    pub(super) async fn exec(mut self, state: &SharedState) -> std::io::Error {
-        let error = self.try_exec(state);
-        drop(self.fd_flags);
-        lift(&mut self.cuts).await;
-        error
-    }
-
-    fn try_exec(&self, state: &SharedState) -> std::io::Error {
-        let exe = match self.executable.exec_path() {
-            Ok(path) => path.to_path_buf(),
-            Err(err) => return err,
-        };
-        // The caller awaited the acknowledgement after preparation. Recheck
-        // now too, before releasing anything or invoking the irreversible exec.
-        if let Err(error) = validate_upgrade_org(state) {
-            return std::io::Error::new(std::io::ErrorKind::InvalidData, error);
-        }
-        let mut command = Command::new(&exe);
-        if let Some(level) = self.flags.log_level {
-            command.env(phux_resource::handoff_env::LOG_LEVEL_ENV, level.to_string());
-        }
-        if let Some(statuses) = crate::runtime::privacy::at_start_env() {
-            command.env(phux_resource::handoff_env::PRIVACY_AT_START_ENV, statuses);
-        }
-        command
-            .env(UPGRADE_SOURCE_EXE, &self.executable.source_path)
-            .env(UPGRADE_SNAPSHOT_DIR, self.executable.dir.path())
-            .args(resume_args(
-                self.blob_fd,
-                &self.socket_path,
-                self.flags.clone(),
-            ));
-        // The inhibitor watches this pid, which `execve` keeps: it would
-        // outlive the image that could stop it.
-        crate::keep_awake::release();
-        command.exec()
-    }
-}
-
-/// The re-exec argv (after argv0): `server --resume <blob_fd> --socket
-/// <path>` plus one entry per applied runtime flag.
-fn resume_args(blob_fd: RawFd, socket_path: &Path, flags: RuntimeFlags) -> Vec<OsString> {
-    let mut args: Vec<OsString> = vec![
-        OsString::from("server"),
-        OsString::from("--resume"),
-        OsString::from(blob_fd.to_string()),
-        OsString::from("--socket"),
-        socket_path.into(),
-    ];
-    if let Some(addr) = flags.ws_addr {
-        args.push(OsString::from("--listen"));
-        args.push(OsString::from(addr.to_string()));
-    }
-    if let Some(addr) = flags.quic_addr {
-        args.push(OsString::from("--quic"));
-        args.push(OsString::from(addr.to_string()));
-    }
-    if let Some(relay) = flags.connect {
-        args.push(OsString::from("--connect"));
-        args.push(OsString::from(relay));
-    }
-    if flags.hub {
-        args.push(OsString::from("--hub"));
-    }
-    if let Some(path) = flags.autosave {
-        args.push(OsString::from("--autosave"));
-        args.push(path.into_os_string());
-    }
-    if let Some(idle) = flags.exit_after_idle {
-        // Whole seconds, rounded up: never `--exit-after-idle 0`.
-        let secs = idle.as_secs() + u64::from(idle.subsec_nanos() > 0);
-        args.push(OsString::from("--exit-after-idle"));
-        args.push(OsString::from(secs.to_string()));
-    }
-    args
 }

@@ -92,7 +92,9 @@ impl ServerState {
             let Some(record) = self.sessions.registry.session(sid).cloned() else {
                 continue;
             };
-            let members = self.legacy_panes_of(sid);
+            let mut members = self.legacy_panes_of(sid);
+            // Clients act on the first pane when none is current.
+            members.sort_by_key(|pane| self.is_closed_away(*pane));
             if self.hidden_intake(sid, focus_session, &members) {
                 continue;
             }

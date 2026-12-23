@@ -224,6 +224,7 @@ fn rapid_cycles_accumulate_before_the_next_grid_arrives() {
                 name: "terminal".into(),
                 resources: (1..=3).map(ResourceId::local).collect(),
                 active: true,
+                stacked: Vec::new(),
                 locked: false,
             }];
             for (step, target) in [(1, 2), (1, 3), (-1, 2), (-1, 1)] {

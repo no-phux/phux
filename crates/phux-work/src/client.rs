@@ -5,7 +5,6 @@
 
 use std::ffi::OsString;
 use std::fs::OpenOptions;
-use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -20,7 +19,7 @@ use crate::store::{
     AddObjective, Applied, EditObjective, ListFilter, Objective, RaiseSignal, RevisionEdit, Signal,
     StateEdit,
 };
-use crate::wire::{BUILD, Envelope, Fault, MAX_LINE, Request, Response};
+use crate::wire::{BUILD, Envelope, Fault, Request, Response};
 
 // Each call names the only reply it accepts, even when variants share a payload type.
 macro_rules! reply {
@@ -33,23 +32,26 @@ macro_rules! reply {
 }
 
 mod coord;
+mod exchange;
+use exchange::{Failed, classify_reply, exchange, prompt};
 mod lifeline;
-use lifeline::{Patience, await_reply};
+use lifeline::Patience;
 
 #[cfg(feature = "decision-inbox")]
 impl Client {
-    /// Invoke a local decision method with its v1 parameter object.
+    /// Invoke a local decision method with its v1 parameter object, as `actor`.
     ///
     /// # Errors
     /// Returns keeper, validation or revision errors without retrying effects.
     pub fn decision(
         &self,
+        actor: &str,
         method: &str,
         params: serde_json::Value,
     ) -> Result<serde_json::Value, Error> {
         reply!(
             self.call(Request::Decision {
-                actor: crate::caller_address(None),
+                actor: actor.to_owned(),
                 method: method.to_owned(),
                 params,
             })?,
@@ -60,10 +62,15 @@ impl Client {
 
 /// How long a call waits for a keeper to start answering.
 const CONNECT_BUDGET: Duration = Duration::from_secs(2);
+/// How long a call keeps asking while keepers of another build turn it away. A
+/// keeper that says so has done nothing, so asking again is always safe, and
+/// two phux versions in use at once take turns with the store.
+const OTHER_BUILD_BUDGET: Duration = Duration::from_secs(10);
 const PAUSE_START: Duration = Duration::from_millis(5);
 const PAUSE_CAP: Duration = Duration::from_millis(100);
-/// Keepers one call may start: the first, one more if that one lost a race
-/// with a keeper still releasing the store, and one to replace a stale build.
+/// Keepers one call may start: the first, and more if that one lost a race with
+/// a keeper still releasing the store. Counted anew after a keeper of another
+/// build, which takes this build's place.
 const MAX_SPAWNS: u32 = 3;
 /// How long a call waits for the keeper's reply once connected.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
@@ -289,8 +296,7 @@ impl Client {
                 let reply = remote.exchange(&line, patience.reply, patience.lifeline)?;
                 let response = serde_json::from_str(&reply)
                     .map_err(|err| Error::Keeper(format!("unreadable reply: {err}")))?;
-                classify_reply(response, false)?
-                    .ok_or_else(|| Error::Keeper("the far keeper is another build".to_owned()))
+                Ok(classify_reply(response)?)
             }
         }
     }
@@ -300,22 +306,21 @@ impl Local {
     /// A legacy parser can reject a new operation before checking compatibility.
     /// Probe it once with the stable, read-only v1 List shape. With a different
     /// compatibility stamp it retires before dispatching even that operation.
-    /// Only an explicit Stale response permits replacement; compatible parser
+    /// Only an explicit Stale response, [`Failed::Stale`], permits replacement; compatible parser
     /// errors are returned unchanged and never retried as mutations.
     fn compatible_exchange(
         &self,
         stream: &UnixStream,
         line: &str,
-        allow_upgrade: bool,
         patience: Patience<'_>,
-    ) -> Result<Option<Response>, Error> {
+    ) -> Result<Response, Failed> {
         let response = exchange(stream, line, patience)?;
         let legacy_rejection = matches!(
             &response,
             Response::Fault(Fault::BadRequest { keeper: None, .. })
         );
-        if !allow_upgrade || !legacy_rejection {
-            return classify_reply(response, allow_upgrade);
+        if !legacy_rejection {
+            return classify_reply(response);
         }
         let probe = encode_request(Request::List(ListFilter {
             repo: None,
@@ -324,9 +329,19 @@ impl Local {
         let probe_stream = UnixStream::connect(&self.endpoint.socket)
             .map_err(|err| Error::Keeper(format!("legacy compatibility probe: {err}")))?;
         match exchange(&probe_stream, &probe, prompt())? {
-            stale @ Response::Fault(Fault::Stale { .. }) => classify_reply(stale, allow_upgrade),
-            _ => classify_reply(response, allow_upgrade),
+            stale @ Response::Fault(Fault::Stale { .. }) => classify_reply(stale),
+            _ => classify_reply(response),
         }
+    }
+
+    /// Connect, and say which socket that was when it is certain.
+    fn connect(&self) -> std::io::Result<(UnixStream, Option<SocketFile>)> {
+        let path = &self.endpoint.socket;
+        let before = SocketFile::at(path);
+        let stream = UnixStream::connect(path)?;
+        #[cfg(test)]
+        compatibility_tests::connected(path);
+        Ok((stream, before.filter(|_| before == SocketFile::at(path))))
     }
 
     fn start_if_needed(&self, keeper: &mut Option<Child>, spawns: &mut u32) -> Result<(), Error> {
@@ -350,19 +365,37 @@ impl Local {
         let mut pause = PAUSE_START;
         let mut keeper: Option<Child> = None;
         let mut spawns = 0;
-        let mut replaced_stale = false;
+        // The build of the last keeper that turned this call away.
+        let mut other_build = None;
+        // The socket of the keeper that said it is leaving. Releases before
+        // this one answered with it still open, so the next connection can
+        // reach a keeper that will read nothing more.
+        let mut leaving = None;
         loop {
-            match UnixStream::connect(&self.endpoint.socket) {
-                Ok(stream) => {
-                    match self.compatible_exchange(&stream, line, !replaced_stale, patience)? {
+            match self.connect() {
+                // The keeper that is leaving, or the next one? Its silence would
+                // mean a different thing, so ask neither and connect again.
+                Ok((_, None)) if other_build.is_some() => {}
+                Ok((stream, socket)) => {
+                    match self.compatible_exchange(&stream, line, patience) {
+                        Ok(response) => return Ok(response),
                         // That keeper exits after saying so; start this build's.
-                        None => {
-                            replaced_stale = true;
+                        Err(Failed::Stale(build)) => {
+                            other_build = Some(build);
                             keeper = None;
+                            spawns = 0;
+                            leaving = socket;
                         }
-                        Some(response) => return Ok(response),
+                        Err(Failed::Unanswered(_)) if socket.is_some() && socket == leaving => {}
+                        Err(failed) => return Err(failed.into()),
                     }
                 }
+                // One keeper has just left. A caller that can start none waits for
+                // whoever does.
+                Err(err)
+                    if socket_unavailable(&err)
+                        && self.launcher.is_none()
+                        && other_build.is_some() => {}
                 Err(err) if socket_unavailable(&err) => {
                     self.start_if_needed(&mut keeper, &mut spawns)?;
                 }
@@ -374,22 +407,44 @@ impl Local {
                 }
             }
             let elapsed = started.elapsed();
-            if elapsed >= CONNECT_BUDGET {
-                return Err(Error::Busy);
+            let budget = other_build
+                .as_ref()
+                .map_or(CONNECT_BUDGET, |_| OTHER_BUILD_BUDGET);
+            if elapsed >= budget {
+                return Err(other_build.map_or(Error::Busy, |keeper| Error::OtherBuild { keeper }));
             }
-            std::thread::sleep(pause.min(CONNECT_BUDGET.saturating_sub(elapsed)));
+            std::thread::sleep(part_of(pause).min(budget.saturating_sub(elapsed)));
             pause = (pause * 2).min(PAUSE_CAP);
         }
     }
 }
 
-/// None is an explicit incompatibility acknowledgement, never a missing reply.
-/// Transport failures remain errors; no extra allocation or owner state is needed.
-fn classify_reply(response: Response, allow_upgrade: bool) -> Result<Option<Response>, Error> {
-    match response {
-        Response::Fault(Fault::Stale { .. }) if allow_upgrade => Ok(None),
-        Response::Fault(fault) => Err(fault.into()),
-        response => Ok(Some(response)),
+/// A random part of `pause`. Two callers of different builds that paused equally
+/// long would stay in step and send each other's keeper away until both gave up.
+fn part_of(pause: Duration) -> Duration {
+    let mut random = [0; 4];
+    match getrandom::fill(&mut random) {
+        Ok(()) => pause.mul_f64(f64::from(u32::from_ne_bytes(random)) / f64::from(u32::MAX)),
+        Err(_) => pause,
+    }
+}
+
+/// One keeper's socket. The next keeper binds a new file at the same path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SocketFile {
+    file: (u64, u64),
+    created: (i64, i64),
+}
+
+impl SocketFile {
+    fn at(path: &std::path::Path) -> Option<Self> {
+        use std::os::unix::fs::MetadataExt as _;
+        let meta = std::fs::symlink_metadata(path).ok()?;
+        Some(Self {
+            file: (meta.dev(), meta.ino()),
+            // A file number is used again once it is free.
+            created: (meta.ctime(), meta.ctime_nsec()),
+        })
     }
 }
 
@@ -408,35 +463,6 @@ fn encode_request(request: Request) -> Result<String, Error> {
     })?;
     line.push('\n');
     Ok(line)
-}
-
-/// The patience of an ordinary call: a reply within [`REPLY_TIMEOUT`].
-const fn prompt() -> Patience<'static> {
-    Patience {
-        reply: REPLY_TIMEOUT,
-        lifeline: None,
-    }
-}
-
-fn exchange(stream: &UnixStream, line: &str, patience: Patience<'_>) -> Result<Response, Error> {
-    let broken = |err: std::io::Error| Error::Keeper(format!("exchange failed: {err}"));
-    stream
-        .set_read_timeout(Some(patience.reply))
-        .map_err(broken)?;
-    stream
-        .set_write_timeout(Some(REPLY_TIMEOUT))
-        .map_err(broken)?;
-    let mut writer = stream;
-    writer.write_all(line.as_bytes()).map_err(broken)?;
-    await_reply(stream, patience)?;
-    let mut reply = String::new();
-    BufReader::new(stream.take(MAX_LINE))
-        .read_line(&mut reply)
-        .map_err(broken)?;
-    if reply.is_empty() {
-        return Err(Error::Keeper("keeper closed the connection".to_owned()));
-    }
-    serde_json::from_str(&reply).map_err(|err| Error::Keeper(format!("unreadable reply: {err}")))
 }
 
 fn unexpected(response: &Response) -> Error {

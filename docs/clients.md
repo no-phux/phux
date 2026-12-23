@@ -1,182 +1,80 @@
 ---
-group: connect
-order: 2
-nav: Desktop and mobile
+group: everyday
+order: 4
+nav: Desktop and phone
 ---
 
-# Clients
+# Desktop and phone
 
-Open the same session on your desktop and phone. Input from either can reach the running program.
+See every terminal and agent in one app at your desk, and answer the ones that
+need you from your phone. Both show the same sessions as the `phux` command.
 
-## Which client
-
-| To… | Use |
-| --- | --- |
-| Work in your usual terminal or over SSH | [Terminal UI](#terminal-ui) |
-| See notifications and answer questions in the Inbox | [Desktop app](#desktop) |
-| Check on agents away from your desk | [Phone](#phones) |
-| Let your window manager arrange panes | [Native terminal windows](#native-terminal-windows) |
-| Put a session in a web page | [Browser](#browser) |
-| Automate a pane | [MCP](./agents.md#mcp) or [scripts](./scripting.md) |
-
-[How clients share a server](./concepts.md#clients) · [Plugin support](./plugins.md#what-each-client-draws)
-
-## Terminal UI
-
-Run `phux` in your terminal to [start or resume a session](./getting-started.md).
-
-A document, mirrored window, accessibility tree, or agent pane another client
-placed in the arrangement ([resource kinds](./resource-kinds.md)) shows as a
-tile naming its kind and title. Typing there does nothing. Killing such a
-pane only closes the view; `reopen-views` shows a hidden document again.
-
-`phux rec` records a pane to a cast, GIF, or APNG; `phux play` plays one in a
-new pane.
-
-### terminal-browser
-
-[terminal-browser](https://terminal-browser.com/) runs Chromium inside a
-terminal pane. Install it separately, then run it from a new phux pane:
-
-```sh
-terminal-browser open localhost:3000
-terminal-browser open ./plan.html --split right --size 0.4
-terminal-browser ls
-terminal-browser action -- snapshot
-```
-
-The desktop app supports pixel-accurate clicks. In the terminal UI, use a
-terminal with Kitty graphics support. Clicks land on cells. If images fail,
-try `TERMINAL_BROWSER_FRAMES=inline`.
-
-Use a terminal-browser release with the terminal socket API.
-`TERMINAL_BROWSER_TERMINAL_SOCKET` is local to your user and stays off
-SSH. The browser can split panes in the current tab but can't move your
-focus. If a left or upward split fails after creating a pane, check the
-pane named in the error before retrying.
-
-## Native terminal windows
-
-`phux native create` shows one server-owned pane in a native terminal window
-of your emulator, with no sidebar, tabs, status bar, or layout; your
-window manager tiles them.
-
-```sh
-phux native create                      # a new terminal in session omarchy
-phux native create -s work -c ~/src -- bash
-phux ls omarchy
-phux native attach @3                   # reattach by exact address
-```
-
-Each `create` makes a distinct terminal. Ctrl-] detaches and the process
-keeps running; Ctrl-C and Ctrl-Z go to the program; close the terminal window
-and the shell keeps running. The app and the CLI see and manage the same
-terminals on the same server. Native clients never change layout or focus,
-and one PTY has one size, so the last resize wins.
-
-Limits: local sockets only; the emulator renders VT output (image and
-scrollback fidelity follow the compatibility emitter); there is no automatic
-reconnect, so reattach after a connection failure.
+![The phux desktop app. The sidebar lists sessions and marks the agent that needs you.](./assets/claude-code.webp)
+*The desktop app. The agent in web is waiting for an answer.*
 
 <a id="phux-rune"></a>
 
 ## Desktop
 
-[Install the desktop app](./install.md#desktop-app) on macOS or Linux.
-It starts or reuses your server. Quitting detaches. Use the sidebar to
-find sessions, agents, Git changes and [mirrored windows](./resource-kinds.md)
-across hosts.
+[Install the app](./install.md#desktop-app) on macOS or Linux and open it. Your
+sessions are already in the sidebar.
 
-**Inbox.** Press <kbd>⌘I</kbd> on macOS or <kbd>Ctrl+Shift+I</kbd> on Linux.
-Use **Clear** on one row or **Clear all** in the header. Clearing a question
-hides it without answering. **Clear all** skips pending approvals.
+Press <kbd>⌘I</kbd> on macOS or <kbd>Ctrl+Shift+I</kbd> on Linux to open the
+Inbox. Every agent that's waiting for you is there; pick one to go to it.
+**Clear** hides a question without answering it.
 
-**macOS permissions.** Choose **Manage Permissions** in the command palette.
-Select **Grant…** beside a permission and follow the prompts in System
-Settings. Save work in every pane before choosing
-[**Restart server to apply**](./install.md#macos-permissions).
-
-### Two hosts in one app window
-
-Open a workspace on a [hub](./remote.md#linking-machines), with a session
-already running on the other host. Right-click a terminal pane or open the
-command palette and choose **Split on Another Host…**. Choose your host's
-**Split Right** row for side-by-side panes or **Split Down** to stack them.
-Each pane shows its host, the new shell uses that host's working-directory
-defaults, and the split is saved in your workspace.
-
-## Browser
-
-[Try the browser demo](https://phux.sh) or [build the web client](../clients/phux-web/README.md).
-The server's WebSocket listener is off by default. A paired server requires
-an enrolled client certificate.
+Quit the app whenever you like. Your programs keep running.
 
 ## Phones
 
-1. Get [iPhone beta access](https://phux.sh/download/ios) or an Android
-   test build, then connect the phone to a network that can reach the host.
-2. In the desktop app, open the palette and choose **Pair a Phone**. If
-   prompted, review **Allow phones to connect** before enabling remote
-   access. On a host already configured for pairing, you can instead run
-   `phux pair --qr` in a private terminal.
-3. Scan the QR code on the phone. Treat it like a password; generate a fresh
-   one if it expires. If the server can't advertise a reachable address,
-   check [Tailscale](./remote.md#machines-on-your-tailnet) or set up a
-   [relay](./remote.md#relays).
-4. Open an existing session and check the host and pane before typing. In
-   [the mobile app](../clients/rune/MOBILE.md), swipe between splits. In the
-   iPhone composer, Return inserts a line break; tap the up arrow to send.
+The phone apps are in beta: [get the iPhone app](https://phux.sh/download/ios),
+or ask for an Android test build.
 
-On iPhone, scroll inside the card above the terminal to read the question.
-Tapping a permission option sends it immediately. For a form, fill in the
-fields and tap **Submit response**.
+1. In the desktop app, open the command palette and choose **Pair a Phone**. If
+   it asks to allow phones to connect, that's this computer opening up to your
+   own devices.
+2. Scan the code with the phone. Treat the code like a password.
+3. Open a session. Your agent is right where you left it.
 
-During reconnect, you may see the last screen. Wait for live output and check
-what arrived. If you see **Outcome unknown** or **The answer may not have
-landed**, read the pane instead of resending the answer.
-
-To retire a phone, find its ID with `phux pair ls` on the computer and run
-`phux pair revoke ID` to block new connections.
-
-## Host colours
-
-Every client derives a host's colour from its name. To override it,
-pick a [palette colour](./reference/cli.md#phux-host-color).
+No desktop app? Run this and scan what it prints:
 
 ```sh
-phux host color mini violet
-phux host color --local sky
-phux host color mini auto        # back to the hash
+phux pair --enable --qr
 ```
 
-## Host themes
+When an agent has a question, it shows above the terminal. Some agents give you
+answers to tap; a tap sends it right away. For the rest, type.
 
-Add `theme` to an existing `[[remote]]` entry. It applies when you attach to
-that host or focus its satellite pane. Choose a theme from `phux theme list`
-or the app's picker.
+**The phone can't connect?** It has to be able to reach your computer. The easy
+way is to have both on [Tailscale](https://docs.phux.sh/tailscale). Without it, run
+`phux pair --iroh` and scan that code; it finds its own way through. On iPhone,
+allow Local Network when it asks.
 
-```toml
-[[remote]]
-name = "prod"
-endpoint = "ssh://prod"
-theme = "red-alert"
+**It says "Outcome unknown" after you answered?** The connection dropped halfway.
+Read the terminal before you answer again.
 
-[host]
-theme = "nord"        # this machine's own panes
-```
+**Lost the phone?** Run `phux pair ls` to find it and `phux pair revoke` with its
+ID to shut it out.
 
-For missing themes, the app keeps your chosen theme. The terminal UI uses its
-default at startup and rejects the change on reload.
+<a id="terminal-ui"></a>
 
-## Pane icons
+## In a terminal
 
-`[[icons]]` puts an icon before a pane's name by foreground `process` or `cwd`
-glob, and `[[sessions]]` gives a session a palette colour
-([config reference](./reference/config.md)). An icon a program sets with
-[`OSC 1337 SetUserVar=phux_icon`](./program-sequences.md#pane-icon-osc-1337-setuservar)
-wins. Both live in your config, not on the server: `phux config reload`
-applies an edit to the terminal UI; the app reads them at start.
+That's plain `phux`, and it works over ssh as well.
+[Your first session](./getting-started.md) shows you round.
 
-## Your own
+## Next
 
-[Embed a terminal](./embedding.md) puts a phux terminal in your app.
+Something not working? [When something breaks](./troubleshooting.md).
+
+## Looking for something?
+
+- <a id="which-client"></a>[Several screens on one session](./client-options.md#several-screens-at-once)
+- <a id="native-terminal-windows"></a>[One pane per terminal window](./client-options.md#native-terminal-windows)
+- <a id="terminal-browser"></a>[A web browser in a pane](./client-options.md#terminal-browser)
+- <a id="two-hosts-in-one-app-window"></a>[Two machines side by side in the app](./client-options.md#two-hosts-in-one-app-window)
+- <a id="browser"></a>[phux in a web page](./client-options.md#browser)
+- <a id="host-colours"></a>[Colours for your machines](./client-options.md#host-colours)
+  <a id="host-themes"></a>
+- <a id="pane-icons"></a>[Icons for your panes](./client-options.md#pane-icons)
+- <a id="your-own"></a>[Put a terminal in your own app](./embedding.md)

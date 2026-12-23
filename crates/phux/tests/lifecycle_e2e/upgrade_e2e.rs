@@ -428,3 +428,19 @@ fn open_questions_survive_graceful_upgrade() {
         );
     }
 }
+
+/// A tag outlives `phux upgrade`, so a command that names it still finds its
+/// panes.
+#[test]
+#[ignore = "spawns a real phux server + performs a real in-place re-exec; run via `just e2e`."]
+fn a_tag_still_names_its_pane_after_an_upgrade() {
+    let server = ServerGuard::builder("tagupg")
+        .seed_command("exec sleep 600")
+        .start();
+    let pane = server.spawn_pane(std::path::Path::new("/bin/cat"));
+    let pane = format!("@{pane}");
+    server.success(&["tag", "add", &pane, "red"]);
+    server.upgrade();
+    assert!(server.success(&["tag", "ls", &pane]).contains("red"));
+    assert_eq!(server.run(&["snapshot", "#red"]).0, 0, "#red finds it");
+}

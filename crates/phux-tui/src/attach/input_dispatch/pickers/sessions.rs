@@ -11,7 +11,7 @@ use crate::layout::ArrangementDoc;
 use crate::render::overlay::SelectItem;
 
 use super::super::args::{switch_host_action, switch_session_args};
-use super::{new_session_item, window_holding};
+use super::new_session_item;
 
 /// Per-session facts a session picker row reads and sorts by.
 #[derive(Debug, Default)]
@@ -300,7 +300,7 @@ fn satellite_session_item(
     if session
         .active_resource
         .as_ref()
-        .is_some_and(|id| window_holding(workspace, id).is_some())
+        .is_some_and(|id| workspace.group_of(id).is_some())
     {
         details.push("open here".to_owned());
     }

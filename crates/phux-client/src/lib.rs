@@ -28,6 +28,8 @@ pub mod approvals;
 pub mod archive;
 pub mod ask;
 pub mod attach;
+#[cfg(feature = "line2")]
+pub mod blocks;
 pub mod checklist;
 pub mod checkout;
 pub mod conditional_kill;
@@ -51,6 +53,7 @@ pub mod native_agent;
 pub mod note;
 pub mod org;
 pub mod organize;
+pub mod own_pane;
 pub mod pane_move;
 pub mod pane_requests;
 pub mod perf;
@@ -95,4 +98,4 @@ pub mod whoami;
 pub mod workspace_place;
 
 pub use phux_client_core::session::agent_transcript;
-pub use phux_client_core::{layout, rename};
+pub use phux_client_core::{layout, other_major, rename};

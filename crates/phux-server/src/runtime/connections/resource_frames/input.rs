@@ -3,9 +3,8 @@
 
 use phux_protocol::wire::frame::{ErrorCode, FrameKind};
 
-use super::ResourceFrame;
-use crate::runtime::apps::FrameAdmission;
-use crate::state::{ClientId, Outbound, ServerState};
+use crate::runtime::apps::{FrameAdmission, app_for};
+use crate::state::{ClientId, Outbound, ResolvedOwned, ServerState};
 
 /// Resolve and recheck attached input while the caller holds the delivery
 /// lock. No app or engine is selected here.
@@ -23,26 +22,54 @@ pub(in crate::runtime) fn attached_input_resource(
     attached_input_allowed(s, client, local.id).then(|| (local.id, local.handle.clone()))
 }
 
+/// Count `frame` as use of the client's view, then whether it may go on to
+/// what it names. Policy has already authorized it.
 pub(super) fn admit(
-    ctx: &ResourceFrame<'_>,
-    admission: FrameAdmission,
-    resource: phux_core::ids::ResourceId,
+    s: &mut ServerState,
+    client: ClientId,
+    resolved: &ResolvedOwned,
+    frame: &FrameKind,
 ) -> bool {
-    if matches!(admission, FrameAdmission::Unrestricted) {
-        return true;
+    let local = match resolved {
+        ResolvedOwned::Local(local) => local,
+        ResolvedOwned::Remote(_) => return true,
+        ResolvedOwned::Unknown => {
+            note_activity(s, client, frame);
+            return true;
+        }
+    };
+    let admission = app_for(local.handle.kind).frame_admission(frame);
+    // Using a view changes its active-size vote even when a lease,
+    // retained exit, or guardian blocks delivery, so activity precedes
+    // these delivery checks.
+    if matches!(admission, FrameAdmission::AttachedInput) {
+        note_activity(s, client, frame);
     }
-    ctx.state.with(|s| {
-        if !input_connection_live(s, ctx.client_id) {
-            return false;
+    match admission {
+        FrameAdmission::Unrestricted => true,
+        FrameAdmission::Subscription => {
+            input_connection_live(s, client)
+                && s.resources().subscribers_for(local.id).contains(&client)
         }
-        if matches!(admission, FrameAdmission::Subscription) {
-            return s
-                .resources()
-                .subscribers_for(resource)
-                .contains(&ctx.client_id);
+        FrameAdmission::AttachedInput => {
+            input_connection_live(s, client) && attached_input_allowed(s, client, local.id)
         }
-        attached_input_allowed(s, ctx.client_id, resource)
-    })
+    }
+}
+
+/// Structured input changes the active view independently of delivery
+/// admission. Remote and unknown ids retain the same activity accounting.
+pub(super) fn note_activity(s: &mut ServerState, client: ClientId, frame: &FrameKind) {
+    use phux_protocol::input::{focus::FocusEvent, mouse::MouseAction};
+    let used = match frame {
+        FrameKind::InputKey { .. } | FrameKind::InputPaste { .. } => true,
+        FrameKind::InputFocus { event, .. } => matches!(event, FocusEvent::Gained),
+        FrameKind::InputMouse { event, .. } => matches!(event.action, MouseAction::Press),
+        _ => false,
+    };
+    if used {
+        crate::runtime::commands::terminal::note_client_activity(s, client);
+    }
 }
 
 /// Revocation precedes resource lookup and every other input check.
@@ -74,5 +101,5 @@ pub(in crate::runtime) fn attached_input_allowed(
     if !s.resources().subscribers_for(resource).contains(&client) {
         return false;
     }
-    !s.leases().blocked(resource, client)
+    !s.input_blocked(resource, client)
 }

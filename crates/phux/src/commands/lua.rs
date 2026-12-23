@@ -429,11 +429,7 @@ fn do_inner(work: Work, request: &DoRequest, socket: Option<PathBuf>) -> Result<
     scope.block_id = request
         .block
         .clone()
-        .or_else(|| {
-            std::env::var("PHUX_TERMINAL_ID")
-                .ok()
-                .filter(|s| !s.is_empty())
-        })
+        .or_else(|| crate::environment::own_terminal_id_on(&socket).map(|id| id.to_string()))
         .map(|b| rex_id("block", &b));
     scope.session_id = request
         .session

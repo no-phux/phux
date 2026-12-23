@@ -12,6 +12,9 @@ pub const SERVER_DISCONNECTED: &str = "server_disconnected";
 /// The server did not answer the handshake or a request within the
 /// `PHUX_TIMEOUT` deadline. Exit 4.
 pub const TIMEOUT: &str = "timeout";
+/// Which pane the caller runs in could not be checked, and what it asked for
+/// must not go to anybody else. Nothing was changed; retry. Exit 4.
+pub const CALLER_UNKNOWN: &str = "caller_unknown";
 /// Any other transport or protocol failure while talking to the server.
 pub const TRANSPORT: &str = "transport";
 /// The local coordinator did not become available inside the bounded
@@ -54,6 +57,9 @@ pub const SATELLITE_TARGET: &str = "satellite_target";
 pub const LAYOUT_REJECTED: &str = "layout_rejected";
 /// The server predates cross-session moves (no `MOVE_RESOURCE` support).
 pub const SERVER_TOO_OLD: &str = "server_too_old";
+/// The server was updated under a running MCP tool server, and the installed
+/// phux took over. Call the tool again.
+pub const UPDATED: &str = "phux_updated";
 /// A local config-registry operation failed: a `[[plugins]]` /
 /// `[[remote]]` / `[[satellites]]` entry could not be read, validated,
 /// or written (phux-i0e8.8.3).
@@ -294,29 +300,6 @@ pub const UNKNOWN_EVENT_NAME: &str = "unknown_event_name";
 /// The server closed a `phux watch` stream before any `--until` event
 /// arrived.
 pub const STREAM_ENDED: &str = "stream_ended";
-/// No task has the alias `phux mission` was given. Exit 1.
-pub const MISSION_NOT_FOUND: &str = "mission_not_found";
-/// A mission write named a revision the task no longer has. Exit 1.
-pub const MISSION_REVISION_CONFLICT: &str = "mission_revision_conflict";
-/// A mission operation id was already used for a different write. Exit 1.
-pub const MISSION_OPERATION_CONFLICT: &str = "mission_operation_conflict";
-/// The mission database `user_version` is newer than this binary reads.
-/// Exit 1.
-pub const MISSION_UNSUPPORTED_SCHEMA: &str = "mission_unsupported_schema";
-/// Another writer holds the mission store lock. Exit 1.
-pub const MISSION_BUSY: &str = "mission_busy";
-/// The mission database could not be read or written. Exit 1.
-pub const MISSION_STORE: &str = "mission_store";
-/// The task already has a live run. Exit 1.
-pub const MISSION_ALREADY_STARTED: &str = "mission_already_started";
-/// Another live task binds this worktree or branch. Exit 1.
-pub const MISSION_WORKTREE_BOUND: &str = "mission_worktree_bound";
-/// The task is archived, so it cannot be started. Exit 1.
-pub const MISSION_NOT_STARTABLE: &str = "mission_not_startable";
-/// A destructive cleanup had no terminal to ask. Exit 2. The worktree stays.
-pub const MISSION_CONFIRMATION_REQUIRED: &str = "mission_confirmation_required";
-/// Creating the worktree, session, or agent failed. Exit 1.
-pub const MISSION_START_FAILED: &str = "mission_start_failed";
 /// `phux mail ack` named a message not sent to the reader. Exit 1.
 pub const MAIL_NOT_FOUND: &str = "mail_not_found";
 /// Renewal named an expired, foreign or superseded lease. Exit 1.
@@ -330,3 +313,11 @@ pub const TIMED_OUT: &str = "timed_out";
 // re-exports them with the shared ones above.
 mod spatial;
 pub use spatial::*;
+
+// What `phux mission` refuses with.
+mod mission;
+pub use mission::*;
+
+// What `phux preview-upgrade` refuses with.
+mod preview;
+pub use preview::*;

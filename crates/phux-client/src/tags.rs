@@ -41,10 +41,15 @@ async fn prepare(
         _ => None,
     };
     let index = crate::state::fetch_tag_index(&mut conn, &snapshot).await;
-    let targets = named.map_or_else(
-        || selector::resolve_with_tags(selector, &snapshot, &index),
-        |terminal| vec![terminal],
-    );
+    let targets = match (named, selector) {
+        (Some(terminal), _) => vec![terminal],
+        // Without the layout a tab would mean its whole session.
+        (None, Selector::Group(..) | Selector::Pane(..) | Selector::Key(_)) => {
+            let tab = crate::state::tab_panes_on(&mut conn, selector, &snapshot).await?;
+            tab.panes
+        }
+        (None, _) => selector::resolve_with_tags(selector, &snapshot, &index),
+    };
     Ok(TagSession {
         conn,
         degradation,

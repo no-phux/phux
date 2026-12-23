@@ -28,7 +28,7 @@ phux server + CLI ── outbound listeners, relays, hubs, iroh, overlay
 
 By default the server listens only on the local socket. With
 `[policy] mode = "paired"`, which `phux host add` sets, the default profile
-can also [open private network listeners](./remote.md#who-can-connect) on
+can also [open private network listeners](./remote-reference.md#who-can-connect) on
 TCP 8787 and UDP 8788. Set `PHUX_NO_AUTO_LISTEN` in the server's environment
 to disable automatic binding. Other listeners, outbound relay tunnels, hub
 links and iroh discovery require configuration. Inventory

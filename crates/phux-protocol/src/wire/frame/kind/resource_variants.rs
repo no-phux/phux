@@ -194,7 +194,8 @@ macro_rules! resource_frames {
     /// The id and all process state are unchanged; layout stays client L3.
     /// Local-only: satellite ids are refused with
     /// [`MoveError::UnsupportedSatelliteRoute`](super::MoveError::UnsupportedSatelliteRoute).
-    /// Senders MUST first see the `MOVE_RESOURCE` feature bit.
+    /// Senders MUST first see the `MOVE_RESOURCE` feature bit. Needs `ORGANIZE`
+    /// on the Terminal and both sessions, as `RESOURCE_MOVE` does.
     MoveResource {
         /// Correlates this request with the eventual `ResourceMoved`.
         request_id: u32,

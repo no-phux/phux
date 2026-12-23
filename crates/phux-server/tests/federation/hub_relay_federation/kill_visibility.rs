@@ -5,6 +5,8 @@
 //! by the satellite's full pane-kill grace.
 
 use super::*;
+use phux_protocol::ids::IdempotencyKey;
+use phux_protocol::wire::frame::{SESSION_KEEP_EMPTY_KEY, encode_session_keep_empty};
 use phux_server_testkit::{command, hangup_proof_script};
 
 fn lists(snapshot: &SessionSnapshot, pane: &ResourceId) -> bool {
@@ -51,5 +53,49 @@ fn a_relayed_kill_reply_is_the_satellites_committed_teardown() {
         );
         drop(hub);
         fed.shutdown().await;
+    });
+}
+
+/// A `KILL_RESOURCES` through a hub that names every pane of a satellite's
+/// persistent session closes them there and leaves that session standing.
+#[test]
+fn a_relayed_batch_keeps_the_satellites_persistent_session() {
+    phux_server_testkit::run_local(async {
+        for key in [None, IdempotencyKey::new([7; 16])] {
+            let fed = Fed::boot().await;
+            let mut satellite = fed.satellite().await;
+            let (before, _) = state_via_hub(&mut satellite, 1).await;
+            let [only] = before.sessions.as_slice() else {
+                panic!("one satellite session, got {:?}", before.sessions);
+            };
+            let keep = phux_server_testkit::set_metadata(
+                2,
+                Scope::Global,
+                SESSION_KEEP_EMPTY_KEY,
+                encode_session_keep_empty(&only.name, true),
+            );
+            phux_server_testkit::send_frame(&mut satellite, &keep).await;
+            let (marked, _) = state_via_hub(&mut satellite, 3).await;
+            assert!(marked.sessions[0].keep_empty);
+
+            let mut hub = fed.linked_hub().await;
+            let every = before.resources.iter().map(|pane| {
+                let id = pane.id.local_id().expect("a satellite's own pane");
+                ResourceId::satellite("sat", id)
+            });
+            let kill = Command::KillResources {
+                ids: every.collect(),
+                operation_id: key,
+            };
+            let result = command(&mut hub, 8200, kill).await;
+            assert!(!matches!(result, CommandResult::Error { .. }), "{result:?}");
+
+            let (after, _) = state_via_hub(&mut satellite, 4).await;
+            assert!(after.resources.is_empty(), "{:?}", after.resources);
+            assert_eq!(after.sessions.len(), 1, "keyed: {}", key.is_some());
+            assert_eq!(after.sessions[0].name, only.name);
+            drop((satellite, hub));
+            fed.shutdown().await;
+        }
     });
 }

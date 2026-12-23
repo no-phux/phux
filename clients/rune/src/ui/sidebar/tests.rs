@@ -263,6 +263,7 @@ fn a_tab_is_one_row_however_many_panes_it_splits_into() {
         name: name.to_owned(),
         resources: ids.iter().copied().map(ResourceId::local).collect(),
         active: false,
+        stacked: Vec::new(),
         locked: false,
     };
     let tabs = vec![tab(1, "1", &[4, 1]), tab(2, "Deploy", &[2])];
@@ -402,6 +403,7 @@ fn a_split_count_cannot_be_truncated_by_long_resource_detail() {
                 name: "Build".to_owned(),
                 resources: [1, 4].map(ResourceId::local).to_vec(),
                 active: true,
+                stacked: Vec::new(),
                 locked: false,
             }],
         );
@@ -483,6 +485,7 @@ fn long_split_captions_leave_room_to_hit_a_short_neighbour() {
                 name: "Build".to_owned(),
                 resources,
                 active: true,
+                stacked: Vec::new(),
                 locked: false,
             }],
         );

@@ -69,6 +69,8 @@ interface Pins {
   msrv: string;
   zig: string;
   node: string;
+  /** What Nix names its package by. */
+  nodeMajor: string;
   bun: string;
   usage: string;
   mbx: string;
@@ -82,6 +84,7 @@ function pins(sources: Sources): Pins {
     msrv: rust.replace(/\.[^.]*$/, ""),
     zig: str(table(JSON.parse(sources.zig))["version"]) ?? "",
     node: miseTool(tools, "node") ?? "",
+    nodeMajor: (miseTool(tools, "node") ?? "").replace(/\..*$/, ""),
     bun: miseTool(tools, "bun") ?? "",
     usage: miseTool(tools, "usage") ?? "",
     mbx: miseTool(tools, "mr-boxington") ?? "",
@@ -97,7 +100,7 @@ function miseFailures(sources: Sources, pin: Pins): string[] {
   check(pin.zig !== "", ".config/zig-toolchain.json must name a version");
   check(miseTool(tools, "rust") === pin.rust, `mise Rust must be ${pin.rust}`);
   check(miseTool(tools, "zig") === pin.zig, `mise Zig must be ${pin.zig}`);
-  check(/^\d+$/.test(pin.node), "mise Node must use a major version");
+  check(exact.test(pin.node), "mise Node must use an exact release");
   check(exact.test(pin.bun), "mise Bun must use an exact release");
   check(exact.test(pin.usage), "mise usage must use an exact release");
   check(exact.test(pin.mbx), "mise mr-boxington must use an exact release");
@@ -124,8 +127,8 @@ function flakeFailures(sources: Sources, pin: Pins): string[] {
     "flake.nix must install Zig from .config/zig-toolchain.json",
   );
   check(
-    flake.includes(`pkgs.nodejs_${pin.node}`),
-    `flake.nix must use pkgs.nodejs_${pin.node} for Node ${pin.node}`,
+    flake.includes(`pkgs.nodejs_${pin.nodeMajor}`),
+    `flake.nix must use pkgs.nodejs_${pin.nodeMajor} for Node ${pin.node}`,
   );
   for (const [tool, attr, digests, version] of [
     ["Bun", "miseTools.bun", "bunDigests", pin.bun],
@@ -173,12 +176,13 @@ function cargoFailures(sources: Sources, pin: Pins): string[] {
 function workflowFailures(sources: Sources, pin: Pins): string[] {
   const failures: string[] = [];
   for (const [name, text] of Object.entries(sources.workflows)) {
-    for (const [, version] of text.matchAll(/node-version: (\d+)/g)) {
-      if (version !== pin.node) failures.push(`${name} Node version must be ${pin.node}`);
+    for (const [, version] of text.matchAll(/node-version: (\S+)/g)) {
+      if (version === pin.node || version === pin.nodeMajor) continue;
+      failures.push(`${name} Node version must be ${pin.nodeMajor} or ${pin.node}`);
     }
   }
-  if (!(sources.workflows["ci.yml"] ?? "").includes(`.#nodejs_${pin.node} `)) {
-    failures.push(`ci.yml guards must run .#nodejs_${pin.node}`);
+  if (!(sources.workflows["ci.yml"] ?? "").includes(`.#nodejs_${pin.nodeMajor} `)) {
+    failures.push(`ci.yml guards must run .#nodejs_${pin.nodeMajor}`);
   }
   return failures;
 }
@@ -246,9 +250,17 @@ test("each drift is named", () => {
     failures(
       edit("workflows", (record) => ({ ...record, "x.yml": "with:\n  node-version: 24\n" })),
     ),
-  ).toEqual(["x.yml Node version must be " + PIN.node]);
+  ).toEqual([`x.yml Node version must be ${PIN.nodeMajor} or ${PIN.node}`]);
+  expect(
+    failures(
+      edit("workflows", (record) => ({
+        ...record,
+        "x.yml": `with:\n  node-version: ${PIN.nodeMajor}.0.0\n`,
+      })),
+    ),
+  ).toEqual([`x.yml Node version must be ${PIN.nodeMajor} or ${PIN.node}`]);
   expect(failures(edit("workflows", (record) => ({ ...record, "ci.yml": "" })))).toEqual([
-    `ci.yml guards must run .#nodejs_${PIN.node}`,
+    `ci.yml guards must run .#nodejs_${PIN.nodeMajor}`,
   ]);
 });
 

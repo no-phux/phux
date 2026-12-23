@@ -26,6 +26,16 @@ pub enum Error {
     /// Another process holds the store lock and no keeper answered.
     #[error("another process holds the work store; try again")]
     Busy,
+    /// Keepers of another phux version answered every try. Each of them turned
+    /// the request away unread by the store.
+    #[error(
+        "another phux version keeps answering for the work store (build {keeper}); nothing was \
+         written"
+    )]
+    OtherBuild {
+        /// The other version's build.
+        keeper: String,
+    },
     /// The keeper could not be started or broke the request exchange.
     #[error("work keeper: {0}")]
     Keeper(String),
@@ -135,6 +145,7 @@ impl Error {
             self,
             Self::UnsupportedSchema { .. }
                 | Self::Busy
+                | Self::OtherBuild { .. }
                 | Self::NotFound { .. }
                 | Self::RevisionConflict { .. }
                 | Self::InvalidAlias(_)

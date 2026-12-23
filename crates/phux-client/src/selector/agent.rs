@@ -107,6 +107,14 @@ pub enum AgentResolveError {
         /// Every matching Terminal in snapshot order.
         candidates: Vec<ResourceId>,
     },
+    /// The session's layout could not be read, so which panes the tab holds
+    /// is unknown (exit 3). The target is never widened to the session.
+    LayoutUnread {
+        /// The tab selector.
+        name: String,
+        /// Why the read failed.
+        message: String,
+    },
 }
 
 impl AgentResolveError {
@@ -120,7 +128,7 @@ impl AgentResolveError {
             | Self::Withdrawn { .. }
             | Self::AmbiguousSession { .. }
             | Self::AmbiguousLabel { .. } => 2,
-            Self::PartialIndex { .. } => 3,
+            Self::PartialIndex { .. } | Self::LayoutUnread { .. } => 3,
         }
     }
 
@@ -133,7 +141,7 @@ impl AgentResolveError {
             Self::Ambiguous { .. } | Self::AmbiguousSession { .. } => codes::SELECTOR_NOT_SINGLE,
             Self::AmbiguousLabel { .. } => codes::AMBIGUOUS_TARGET,
             Self::Withdrawn { .. } => codes::AGENT_WITHDRAWN,
-            Self::PartialIndex { .. } => codes::PARTIAL_VIEW,
+            Self::PartialIndex { .. } | Self::LayoutUnread { .. } => codes::PARTIAL_VIEW,
         }
     }
 
@@ -152,6 +160,7 @@ impl AgentResolveError {
                 "inspect the pane with `phux agent explain`; address it by @N to write anyway"
             }
             Self::PartialIndex { .. } => "retry once the fleet is whole, or address the pane by @N",
+            Self::LayoutUnread { .. } => "retry, or address each pane by @N",
         }
     }
 
@@ -164,7 +173,8 @@ impl AgentResolveError {
             | Self::PartialIndex { name, .. }
             | Self::Withdrawn { name, .. }
             | Self::AmbiguousSession { name, .. }
-            | Self::AmbiguousLabel { name, .. } => name,
+            | Self::AmbiguousLabel { name, .. }
+            | Self::LayoutUnread { name, .. } => name,
         }
     }
 }
@@ -207,6 +217,10 @@ impl std::fmt::Display for AgentResolveError {
                 format_terminal_id(terminal),
                 candidates.len(),
                 render_candidates(candidates)
+            ),
+            Self::LayoutUnread { name, message } => write!(
+                f,
+                "could not read the layout that says which panes '{name}' is: {message}"
             ),
         }
     }

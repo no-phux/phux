@@ -10,7 +10,7 @@ use rusqlite::{OptionalExtension, TransactionBehavior, params};
 
 use crate::error::Error;
 use crate::id::{Alias, ObjectiveState, OpaqueId, OperationId, RunState};
-use crate::operation::{load_operation, replay};
+use crate::operation::{load_operation, replay, same_request};
 use crate::store::{
     Objective, Store, bump, digest, load_checked, project_state, timestamp, write_objective,
 };
@@ -19,6 +19,12 @@ mod binding;
 use binding::{StoredBinding, insert_binding, map_open_run, validate_binding_authority};
 
 mod receipt;
+/// The stored start types, for the frozen store's field check.
+#[cfg(test)]
+pub(crate) fn frozen_fields() -> [phux_frozen::Fields; 3] {
+    let [binding, execution] = binding::frozen_fields();
+    [receipt::frozen_fields(), binding, execution]
+}
 mod request;
 pub(crate) use request::token_ok;
 mod runs;
@@ -221,7 +227,7 @@ impl Store {
         match load_operation(&self.conn, &request.operation_id)? {
             None => Ok(None),
             Some((stored, result))
-                if stored == digest || legacy_start_matches(request, &stored)? =>
+                if same_request(&stored, &digest) || legacy_start_matches(request, &stored)? =>
             {
                 let snapshot: StartSnapshot = serde_json::from_str(&result)?;
                 Ok(Some(applied_from(snapshot, request.operation_id, true)))
@@ -252,7 +258,7 @@ impl Store {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         if let Some((stored, result)) = load_operation(&tx, &request.operation_id)? {
-            if stored != digest && !legacy_start_matches(&request, &stored)? {
+            if !same_request(&stored, &digest) && !legacy_start_matches(&request, &stored)? {
                 return Err(Error::OperationConflict {
                     operation_id: request.operation_id.to_hex(),
                 });

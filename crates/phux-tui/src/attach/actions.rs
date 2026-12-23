@@ -15,7 +15,7 @@ use crate::multi_pane::{pane_rects_proportional_in, split_content_span_at};
 
 mod closed;
 mod pending;
-pub(super) use closed::apply_terminal_closed;
+pub(super) use closed::fold_out;
 pub(super) use pending::{Adopt, ParkedAdopt, PendingSplit, PendingWindow, SpawnedPane, SplitHost};
 
 /// Errors from the pure action helpers; the driver logs and bells.

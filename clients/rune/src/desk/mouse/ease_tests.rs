@@ -168,3 +168,126 @@ fn history_s_top_stops_the_travel() {
     assert_eq!(position(&rt, &replica), 0.0);
     assert!(!rt.state.easing());
 }
+
+/// A terminal of numbered lines whose history is still on the server but
+/// for its newest page, at its live tail.
+fn paged() -> (Replica, Runtime<Desk>) {
+    let lines = (1..=3000).fold(String::new(), |mut lines, n| {
+        let _ = write!(lines, "line {n}\r\n");
+        lines
+    });
+    let replica = Replica::paged(80, 24, &lines);
+    assert!(replica.older(0) > Some(40), "a page of history");
+    let mut desk = crate::test_support::window();
+    replica.show(&mut desk);
+    let mut rt = crate::test_support::app(desk, (900.0, 600.0), 2.0);
+    settle(&mut rt);
+    rt.update(|d, _| d.set_clock(10.0));
+    (replica, rt)
+}
+
+/// The number of the line at the top of the view.
+fn top_line(replica: &Replica) -> u32 {
+    let frame = replica.client.acquire_view(replica.views[0]).expect("view");
+    let text = frame.row_text(0);
+    let number = text.trim().strip_prefix("line ").expect("a numbered line");
+    number.parse().expect("a number")
+}
+
+/// Poll until `done`, for ten seconds at most.
+fn poll(rt: &mut Runtime<Desk>, done: impl Fn(&Runtime<Desk>) -> bool) {
+    for _ in 0..1200 {
+        if done(rt) {
+            return;
+        }
+        tick(rt);
+    }
+    panic!("never came");
+}
+
+/// Ask for fifty rows more than are loaded, and travel to the oldest.
+fn wait_at_the_oldest(rt: &mut Runtime<Desk>, replica: &Replica) {
+    let loaded = position(rt, replica);
+    notch(rt, replica, loaded + 50.0);
+    poll(rt, |rt| position(rt, replica) == 0.0);
+    for _ in 0..60 {
+        tick(rt);
+    }
+    assert_eq!(position(rt, replica), 0.0);
+    assert!(rt.state.easing(), "the rest is still owed");
+}
+
+#[test]
+fn a_page_of_history_landing_mid_travel_loses_no_rows() {
+    let (replica, mut rt) = paged();
+    let start = top_line(&replica);
+    let far = position(&rt, &replica) - 10.0;
+    notch(&mut rt, &replica, far);
+    poll(&mut rt, |_| replica.wants_older());
+    poll(&mut rt, |rt| rt.state.glide(&replica.terminal) > 0.1);
+    let drawn = |rt: &Runtime<Desk>| {
+        f64::from(top_line(&replica)) + f64::from(rt.state.glide(&replica.terminal))
+    };
+    let mut last = drawn(&rt);
+    replica.older(1).expect("a second page");
+    for _ in 0..3 {
+        tick(&mut rt);
+        let now = drawn(&rt);
+        assert!((0.0..10.0).contains(&(last - now)), "{last} to {now}");
+        last = now;
+    }
+    assert!(rt.state.easing(), "still on its way");
+    poll(&mut rt, |rt| !rt.state.easing());
+    assert_eq!((start - top_line(&replica)) as f32, far);
+}
+
+#[test]
+fn a_travel_waits_at_the_oldest_row_for_more_history() {
+    let (replica, mut rt) = paged();
+    let start = top_line(&replica);
+    let far = position(&rt, &replica) + 50.0;
+    wait_at_the_oldest(&mut rt, &replica);
+    assert!(replica.wants_older());
+    replica.older(1).expect("a second page");
+    poll(&mut rt, |rt| !rt.state.easing());
+    assert_eq!((start - top_line(&replica)) as f32, far);
+}
+
+#[test]
+fn a_waiting_travel_turns_back_at_once() {
+    let (replica, mut rt) = paged();
+    wait_at_the_oldest(&mut rt, &replica);
+    notch(&mut rt, &replica, -3.0);
+    poll(&mut rt, |rt| !rt.state.easing());
+    assert_eq!(position(&rt, &replica), 3.0);
+}
+
+#[test]
+fn a_waiting_travel_gives_up_when_no_page_comes() {
+    let (replica, mut rt) = paged();
+    wait_at_the_oldest(&mut rt, &replica);
+    for _ in 0..240 {
+        tick(&mut rt);
+    }
+    assert!(!rt.state.easing());
+}
+
+#[test]
+fn a_late_frame_takes_no_more_rows_than_one_scroll_and_owes_the_rest() {
+    let (mut replica, mut rt) = scrolled(false);
+    let lines = (1..=400).fold(String::new(), |mut lines, n| {
+        let _ = write!(lines, "more {n}\r\n");
+        lines
+    });
+    replica.feed(&lines);
+    let tail = position(&rt, &replica);
+    notch(&mut rt, &replica, 350.0);
+    // Without a spring, all of it is due in the first frame.
+    rt.update(|d, _| d.ease_on(None));
+    rt.update(|d, tx| {
+        d.tick_wheel(tx);
+    });
+    assert!(rt.state.easing(), "the rest is still owed");
+    poll(&mut rt, |rt| !rt.state.easing());
+    assert!((position(&rt, &replica) - (tail - 350.0)).abs() < 1e-3);
+}

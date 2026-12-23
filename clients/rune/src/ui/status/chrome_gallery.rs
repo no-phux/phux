@@ -54,6 +54,7 @@ fn named(long: bool) -> (phux_client_runtime::control::Topology, Vec<Tab>) {
         name: t(name),
         resources: resources.iter().copied().map(ResourceId::local).collect(),
         active,
+        stacked: Vec::new(),
         locked,
     };
     let tabs = vec![

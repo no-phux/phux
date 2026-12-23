@@ -2,11 +2,14 @@
 
 use phux_protocol::ResourceKind;
 use phux_protocol::ids::{ClientId, ResourceId};
-use phux_protocol::wire::frame::{AgentEvent, ArrangementOwner, FrameKind, ResourceLifecycle};
+use phux_protocol::wire::frame::{
+    AgentEvent, ArrangementOwner, ExecState, FrameKind, ResourceLifecycle,
+};
 
 use super::closed::session_deleted;
-use super::spawned::{close_floating, hold_failed_floating, window_holding_pane};
+use super::spawned::end_floating;
 use super::{FrameCtx, FrameOutcome, KernelRoute, input_authority_notice};
+use crate::attach::pane_state::{EarlyExit, ExitMark};
 use crate::render::chrome::status_bar::Notice;
 
 /// Dispatch one agent event; most do not affect this client and must not
@@ -96,7 +99,7 @@ pub(super) fn handle_agent_event<W: crate::attach::RenderSink>(
         {
             let learned = ctx.leaves.note_spawned(&terminal, kind);
             FrameOutcome {
-                layout_replaced: learned && window_holding_pane(ctx.workspace, &terminal).is_some(),
+                layout_replaced: learned && ctx.workspace.group_of(&terminal).is_some(),
                 members_dirty: true,
                 foreign_pane_set_dirty: true,
                 ..FrameOutcome::default()
@@ -160,6 +163,17 @@ fn fold_org_event<W: crate::attach::RenderSink>(
         AgentEvent::ResourceRenamed { .. } => {
             return FrameOutcome {
                 arrangement_changed: true,
+                ..FrameOutcome::default()
+            };
+        }
+        // A relaunch changes no arrangement: the record already names the pane.
+        AgentEvent::ActivationChanged {
+            resource,
+            state: ExecState::Running,
+            ..
+        } => {
+            return FrameOutcome {
+                resource_started: Some(*resource),
                 ..FrameOutcome::default()
             };
         }
@@ -227,6 +241,19 @@ fn fold_terminal_control<W: crate::attach::RenderSink>(
 ) -> FrameOutcome {
     let Some(slot) = ctx.panes.get_mut(terminal) else {
         // Can precede the first snapshot; the next event re-states the lease.
+        // An exit has no next event, so an overlay's is kept for its reply.
+        if matches!(lifecycle, ResourceLifecycle::Exited) && !ctx.pending_floating.is_empty() {
+            let mark = ExitMark {
+                status: exit_status,
+                signal: None,
+            };
+            ctx.early_exits
+                .entry(terminal.clone())
+                .or_insert(EarlyExit {
+                    mark,
+                    closed: false,
+                });
+        }
         return FrameOutcome::default();
     };
     let initial_state = !slot.control_seen;
@@ -237,24 +264,19 @@ fn fold_terminal_control<W: crate::attach::RenderSink>(
     // A retained floating overlay closes with its process, or
     // holds a failure on screen until a key dismisses it.
     if matches!(lifecycle, ResourceLifecycle::Exited) && slot.floating.is_some() {
-        let mark = crate::attach::pane_state::ExitMark {
+        let mark = ExitMark {
             status: exit_status,
             signal: None,
         };
-        if let Some(outcome) = hold_failed_floating(ctx, terminal, mark) {
-            return outcome;
-        }
-        ctx.expected_closes.insert(terminal.clone());
-        let mut outcome = close_floating(ctx, terminal).unwrap_or_default();
-        outcome.kill_orphans.push(terminal.clone());
-        return outcome;
+        return end_floating(ctx, terminal, mark);
     }
     // The first `Exited` carries the status.
     if matches!(lifecycle, ResourceLifecycle::Exited) && slot.exited.is_none() {
-        slot.exited = Some(crate::attach::pane_state::ExitMark {
+        slot.exited = Some(ExitMark {
             status: exit_status,
             signal: None,
         });
+        slot.ran = slot.started.map(|started| started.elapsed());
     }
     let announce =
         holder_changed && !initial_state && ctx.focused_resource.as_ref() == Some(terminal);
@@ -277,7 +299,7 @@ fn fold_agent_ask<W: crate::attach::RenderSink>(
     terminal: ResourceId,
     event: AgentEvent,
 ) -> FrameOutcome {
-    let local = window_holding_pane(ctx.workspace, &terminal).is_some();
+    let local = ctx.workspace.group_of(&terminal).is_some();
     let question = match &event {
         AgentEvent::Asked { question, .. } if !question.trim().is_empty() => Some(question.clone()),
         _ => None,

@@ -60,6 +60,18 @@ define_server_feature_word! {
         /// replacement. A client MUST see the bit first: an older server
         /// skips the size and sends the screen at the old size.
         AttachSize = ATTACH_SIZE = 0x0000_1000,
+        /// `RESOURCE_CREATE` honors `retain_secs`: a Terminal created with
+        /// it stays, exited, with its last screen (and in its layout when
+        /// placed) for that long. A client MUST see the bit first: an older
+        /// server skips the field and keeps no screen.
+        CreateRetain = CREATE_RETAIN = 0x0000_2000,
+        /// A pane's `ACQUIRE_INPUT` with a `ttl_ms` belongs to the caller's
+        /// principal: it outlives the connection, every connection of that
+        /// principal may type, and it holds until it expires or one of them
+        /// releases it. `RELEASE_INPUT` refuses another holder's lease with
+        /// `INPUT_LEASE_HELD`. A client MUST see the bit first: an older
+        /// server releases the lease when the connection closes.
+        PrincipalLease = PRINCIPAL_LEASE = 0x0000_4000,
     }
 }
 

@@ -32,6 +32,15 @@ pub(super) struct InventoryRead {
     held: Vec<String>,
 }
 
+/// What follows the inventory read in flight once it settles.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum AfterInventory {
+    #[default]
+    Rest,
+    /// The read may predate what a journal gap lost.
+    ReadAgain,
+}
+
 #[allow(
     clippy::large_enum_variant,
     reason = "move the wire result to its immediate fold without a heap allocation"
@@ -100,6 +109,33 @@ impl PeerWatch {
             },
         )
         .await
+    }
+
+    /// Ask for an inventory taken after now: a read already in flight may have
+    /// been answered before what the caller missed, so another follows it.
+    pub(in crate::attach::driver) async fn request_inventory_after_gap(
+        &mut self,
+        conn: &mut Connection,
+        next_request_id: &mut u32,
+    ) -> Result<(), AttachError> {
+        if self.inventory.is_some() {
+            self.inventory_after = AfterInventory::ReadAgain;
+        }
+        self.request_inventory(conn, next_request_id).await
+    }
+
+    /// Send the read a gap owes, once the one it waited for has settled.
+    pub(in crate::attach::driver) async fn settle_owed_inventory(
+        &mut self,
+        conn: &mut Connection,
+        next_request_id: &mut u32,
+    ) -> Result<(), AttachError> {
+        if self.inventory.is_some()
+            || std::mem::take(&mut self.inventory_after) == AfterInventory::Rest
+        {
+            return Ok(());
+        }
+        self.request_inventory(conn, next_request_id).await
     }
 
     /// Consume only this inventory's reply/refusal. Uncorrelated unreachable

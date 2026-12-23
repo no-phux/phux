@@ -127,7 +127,8 @@ impl PendingWindow {
 /// named `name` on the spawned pane.
 #[derive(Debug, Clone)]
 pub(in crate::attach) struct PendingWindow {
-    /// Name for the window the spawned pane will seed.
+    /// Name for the window the spawned pane will seed; empty for a tab
+    /// nobody named.
     pub name: String,
     /// `Some` when the window waits on a satellite pane's `ATTACH_RESOURCE`
     /// reply instead of a spawn; it opens only if that attach succeeds.

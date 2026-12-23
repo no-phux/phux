@@ -93,7 +93,7 @@ frames, PNG or JPEG), and `Document` (one content type fixed at open,
 and reconnect, and is named for what it observes (`--app Safari`, `display`, a
 page title) or by `--name`. Clients draw by type: images as images, JSON
 pretty-printed, Markdown through the [Markdown
-viewer](./config.md#markdown-viewer), other text as source (HTML not
+viewer](./desktop-settings.md#markdown-viewer), other text as source (HTML not
 rendered). A client attaches only kinds its `HELLO` lists, so a document-only
 client needs no Terminal codec.
 
@@ -156,9 +156,15 @@ Linux only).
 
 Each `[[producers]]` in `config.toml` requires `name` and `command` (argv; a
 first word `phux` uses the server binary). `[[producers-append]]` takes
-`command`; `command-append` is invalid. Reserve `producer-<name>` sessions.
+`command`; `command-append` is invalid. Each runs in a session named
+`producer-<name>`. The server closes only the pane it started there. If you
+already have a session of that name it is left alone, and the producer waits
+until you rename it.
+
 Producers restart with backoff (1 s doubling to 60 s), survive `phux upgrade`,
-and follow `phux config reload`.
+and follow `phux config reload`, which names each one it could not start. An entry you changed also takes effect at the
+next restart or upgrade. Reload after removing one, before you upgrade: the new
+server looks only for the panes of entries it has.
 
 ```toml
 [[producers]]
@@ -203,9 +209,9 @@ class `window`, so `input@window` applies.
 ## Standing mirrors
 
 Each `[[mirrors]]` requires `target` for `phux agent surface mirror`:
-`display`, `display:OUTPUT`, `App`, or `App:title`. Reserve `mirror-*` sessions;
-names use lowercase ASCII letters/digits, collapse runs to `-`, drop trailing
-hyphens (`display:HDMI-A-1` → `mirror-display-hdmi-a-1`).
+`display`, `display:OUTPUT`, `App`, or `App:title`. Each runs in a `mirror-*`
+session, on the same terms as a [producer's](#standing-producers); names use
+lowercase ASCII letters/digits, collapse runs to `-`, drop trailing hyphens (`display:HDMI-A-1` → `mirror-display-hdmi-a-1`).
 
 `phux config reload` updates mirrors; exited mirrors restart with backoff. On
 macOS keep the desktop app open: it runs `phux agent surface standing` with
@@ -253,7 +259,7 @@ D-Bus; `phux agent surface mirror` captures with `grim` on wlroots (Hyprland,
 Sway; window targets need Hyprland), input via virtual-pointer/virtual-keyboard
 falling back to `wtype`/`wlrctl`/`ydotool`. On macOS window mirror needs Screen
 Recording and input Accessibility, held by the app that started it ([macOS
-permissions](./install.md#macos-permissions)). Input bursts notify who is in
+permissions](./install-options.md#macos-permissions)). Input bursts notify who is in
 control and log the sender credential, never the text.
 
 ## Supervision

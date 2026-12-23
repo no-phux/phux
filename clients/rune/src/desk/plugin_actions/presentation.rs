@@ -239,7 +239,7 @@ impl Desk {
         placement: PluginPanePlacement,
     ) -> Option<EffectResult> {
         let client = self.connection.client.clone()?;
-        let Some((session, mut doc)) = self.arrangement(&client) else {
+        let Some((base, mut doc)) = self.arrangement(&client) else {
             return Some(refused(
                 "Captured arrangement unavailable after spawn; execution may exist, do not retry blindly.",
             ));
@@ -283,7 +283,7 @@ impl Desk {
             view: None,
             zoomed: placement == PluginPanePlacement::Zoomed,
         });
-        match self.submit_plugin_arrangement(d, &client, session, &doc) {
+        match self.submit_plugin_arrangement(d, &client, base, &doc) {
             Ok(operation) => {
                 d.waiting = Some(Waiting::Layout {
                     request,
@@ -327,7 +327,7 @@ impl Desk {
         let Some(client) = self.connection.client.clone() else {
             return d.reply(request, refused("Disconnected."));
         };
-        let Some((session, mut doc)) = self.arrangement(&client) else {
+        let Some((base, mut doc)) = self.arrangement(&client) else {
             return d.reply(request, refused("Captured arrangement unavailable."));
         };
         if !super::retirement::remove_owned_placement(&mut doc, &d.owned[at]) {
@@ -336,7 +336,7 @@ impl Desk {
                 refused("Owned placement is not observed in the arrangement."),
             );
         }
-        match self.submit_plugin_arrangement(d, &client, session, &doc) {
+        match self.submit_plugin_arrangement(d, &client, base, &doc) {
             Ok(operation) => {
                 d.closing = Some(handle.to_owned());
                 d.waiting = Some(Waiting::Layout {
@@ -354,7 +354,7 @@ impl Desk {
         &mut self,
         d: &Dialogue,
         client: &Client,
-        session: phux_protocol::ids::SessionKey,
+        base: crate::desk::layout::Held,
         doc: &phux_client_core::layout::ArrangementDoc,
     ) -> Result<OperationId, String> {
         let operation = client.with_control(|control| {
@@ -362,7 +362,7 @@ impl Desk {
                 return Err("Captured layout scope changed.".to_owned());
             }
             control
-                .replace_arrangement(session, doc)
+                .replace_arrangement(base.session, base.revision, doc)
                 .map_err(|e| e.to_string())
         })?;
         self.connection.layout_ops.insert(operation);

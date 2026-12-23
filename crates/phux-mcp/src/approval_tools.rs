@@ -65,11 +65,7 @@ async fn approve(args: &Value) -> Result<Value, ToolError> {
         phux_client::approvals::decide(&mut conn, id, decision).await
     };
     decided.map_err(approval_error)?;
-    Ok(json!(ApprovalDecidedDocument {
-        schema_version: V1,
-        id: id.to_string(),
-        decision: decision.as_str(),
-    }))
+    Ok(json!(ApprovalDecidedDocument::new(id, decision)))
 }
 
 async fn connect(args: &Value) -> Result<Connection, ToolError> {

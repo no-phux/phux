@@ -172,13 +172,21 @@ fn ask_dot_is_the_callers_own_pane_and_gets_an_answerable_id()
     // Two panes: only one can be focused, so `.` as "focused" misses one.
     for n in 0..2 {
         let out = home.path().join(format!("answer{n}.txt"));
+        let ask = home.path().join(format!("ask{n}.json"));
         let script = home.path().join(format!("asker{n}"));
-        common::write_executable(&script, format!("#!/bin/sh\ncat > '{}'\n", out.display()));
-        let pane = server.spawn_pane(&script).to_string();
-        let target = format!("@{pane}");
+        let phux = crate::runner::phux_bin();
+        common::write_executable(
+            &script,
+            format!(
+                "#!/bin/sh\n'{phux}' ask --json --suggest Yes . 'Deploy?' >'{ask}.tmp'\n\
+                 mv '{ask}.tmp' '{ask}'\ncat > '{}'\n",
+                out.display(),
+                ask = ask.display(),
+            ),
+        );
+        let target = format!("@{}", server.spawn_pane(&script));
+        let asked: serde_json::Value = serde_json::from_str(&await_lines(&ask, 1))?;
         await_occupant(&server, &target);
-        let mut ask = server.cmd(&["ask", "--json", "--suggest", "Yes", ".", "Deploy?"]);
-        let asked = common::Out::of(ask.env("PHUX_TERMINAL_ID", &pane)).json();
         assert_eq!(asked["terminal"], target.as_str(), "{asked}");
         let id = asked["id"].as_str().ok_or("ask --json has no id")?;
         assert!(!id.is_empty(), "{asked}");

@@ -8,7 +8,7 @@ nav: Share files
 
 A share gives a folder a name that scripts and agents can use.
 
-To copy files now, use [upload or download](./remote.md#moving-files); the local store and [remote channel](#remote-access) differ.
+To copy files now, use [upload or download](./remote-reference.md#moving-files); the local store and [remote channel](#remote-access) differ.
 
 ```text
 share root ── live files
@@ -128,7 +128,19 @@ On the owner socket, `phux_share_changes` returns one page; each change has `pat
 
 `phux_share_grep` searches a regex `pattern` across the share or under `path`, returning each match's share-relative path, one-based line number, and text. Check `truncated` before treating results as complete.
 
-**`PHUX_SHARE_KEY` limits the tools an agent sees. It does not restrict which files the agent can access through those tools.** Requests use the owner's local socket without checking a share credential. The process rejects a caller-supplied `socket` and refuses empty, blank, or invalid UTF-8 values. See [hand off through a share](./agents.md#hand-off-through-a-share).
+**`PHUX_SHARE_KEY` limits the tools an agent sees. It does not restrict which files the agent can access through those tools.** Requests use the owner's local socket without checking a share credential. The process rejects a caller-supplied `socket` and refuses empty, blank, or invalid UTF-8 values. See [hand off through a share](./agent-reference.md#hand-off-through-a-share).
+
+## Errors
+
+**`stale_revision`.** The file changed since `base_rev`. Re-read, reconcile, and retry with the new revision.
+
+**`forbidden`.** The path is excluded (`.git`, `.env`, `node_modules`, `.venv`, `target`, configured `excludes`, including case-folded spellings), `--if-absent` hit an existing name, the file is a symlink, fifo, or has multiple names, or restore targets an existing path.
+
+**`cursor_expired`.** Your cursor fell outside the retained journal. List the share again, then [resume the change feed](#change-feed) with `--after` set to `oldest`.
+
+**`not_yet_available`.** Remote `pull` and `push` cannot transfer files yet; use [upload or download](./remote-reference.md#moving-files) given host access.
+
+**`too_large`.** A size or write rate exceeded its cap; the message names the limit. Raise the matching `[share]` key or write less. The file ceiling is fixed. Removing past the bulk-delete rail waits for `phux share confirm ID`.
 
 ## Older builds
 

@@ -37,11 +37,20 @@ pub static PTY_YIELD_WAIT: Histogram = Histogram::new();
 
 // --- echo: input in, output out, same pane --------------------------------
 
-/// Microseconds from input to the PTY writer until the pane's next output.
+/// Microseconds from a key queued to the PTY writer until the pane's next
+/// output.
+///
+/// Every key but plain text goes this way, and all of them in a program that
+/// turned on a newer keyboard protocol. [`ECHO_INLINE`] has the rest: the two
+/// paths are never averaged. Starts when the actor takes the key, after the
+/// input lane.
 ///
 /// Armed only after [`ECHO_QUIET_WINDOW`] of silence. Includes the child's
 /// reaction time; samples over [`ECHO_SAMPLE_CEILING`] are dropped.
 pub static ECHO_SERVER: Histogram = Histogram::new();
+/// Microseconds from a key the receive task wrote itself until the pane's
+/// next output; otherwise as [`ECHO_SERVER`].
+pub static ECHO_INLINE: Histogram = Histogram::new();
 
 // --- input ----------------------------------------------------------------
 
@@ -135,6 +144,7 @@ pub static TABLE: &[Metric] = &[
     Metric::histogram("pty.post_apply", Unit::Micros, &PTY_POST_APPLY),
     Metric::histogram("pty.yield_wait", Unit::Micros, &PTY_YIELD_WAIT),
     Metric::histogram("echo.server", Unit::Micros, &ECHO_SERVER),
+    Metric::histogram("echo.inline", Unit::Micros, &ECHO_INLINE),
     Metric::counter("input.events", Unit::Count, &INPUT_EVENTS),
     Metric::histogram("input.pty_write", Unit::Micros, &INPUT_PTY_WRITE),
     Metric::counter("input.credit_waits", Unit::Count, &INPUT_CREDIT_WAITS),
@@ -183,7 +193,7 @@ pub static TABLE: &[Metric] = &[
 /// echo, not a slow server, and are dropped rather than skewing the tail.
 pub const ECHO_SAMPLE_CEILING: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// Quiet time before input arms `echo.server`.
+/// Quiet time before input arms `echo.server` or `echo.inline`.
 pub const ECHO_QUIET_WINDOW: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// Rate limit shared by the degradation warnings this module owns.

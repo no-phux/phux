@@ -84,8 +84,9 @@ const SECTIONS: &[Section] = &[
         key: "builtin-plugins",
         header: "[builtin-plugins]",
         summary: "First-party plugins compiled into phux, on or off by \
-                  short name (`phux plugin enable NAME`); a name phux does \
-                  not ship is a `phux config check` error and loads nothing.",
+                  short name (`phux plugin enable NAME`); `phux config \
+                  check` warns about a name phux does not ship, which loads \
+                  nothing.",
     },
     Section {
         key: "satellites",
@@ -330,6 +331,11 @@ const TRISTATE_ROWS: &[(&str, &str)] = &[
         "labs.resync-logs",
         "unset — off. `true` logs routine terminal backpressure recovery after \
          `phux config reload`; failed recoveries still warn",
+    ),
+    (
+        "labs.block-model",
+        "unset — off. `true` repeats every change to sessions, tabs and panes in the form \
+         phux 2.0 will use and logs any difference, after `phux config reload`",
     ),
     (
         "policy.mode",

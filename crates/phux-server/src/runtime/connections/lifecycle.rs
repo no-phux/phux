@@ -1,4 +1,5 @@
 use super::dispatch::handle_client;
+use super::plumbing::ConnectionClose;
 use crate::hooks::HookEvent;
 use crate::runtime::ServerError;
 use crate::runtime::apps::InputLane;
@@ -6,6 +7,7 @@ use crate::state::{ClientId, Outbound, ServerState, SharedState};
 use crate::transport::{AcceptErrorDisposition, Incoming, WS_REJECTION_WARN_INTERVAL};
 use phux_protocol::PROTOCOL_VERSION;
 use phux_protocol::ids::ResourceId as WireResourceId;
+use phux_protocol::wire::frame::{DetachReason, ErrorCode};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
@@ -101,19 +103,28 @@ fn announce_lease_releases(
     actor: Option<phux_protocol::ids::ClientId>,
 ) {
     for pane in s.leases().held_by(client_id) {
-        let Some(lease) = s
-            .resources()
-            .handle(pane)
-            .and_then(|handle| handle.companion::<crate::resource::companions::Leasable>())
-        else {
-            continue;
-        };
-        lease.try_lease_changed(crate::resource::LeaseChange {
-            input_holder: None,
-            action: phux_protocol::wire::frame::ControlAction::Released,
-            actor,
-        });
+        announce_lease_release(s, pane, actor);
     }
+}
+
+/// Announce `pane`'s lease `Released` by `actor`, `None` for the server.
+pub(crate) fn announce_lease_release(
+    s: &ServerState,
+    pane: phux_core::ids::ResourceId,
+    actor: Option<phux_protocol::ids::ClientId>,
+) {
+    let Some(lease) = s
+        .resources()
+        .handle(pane)
+        .and_then(|handle| handle.companion::<crate::resource::companions::Leasable>())
+    else {
+        return;
+    };
+    lease.try_lease_changed(crate::resource::LeaseChange {
+        input_holder: None,
+        action: phux_protocol::wire::frame::ControlAction::Released,
+        actor,
+    });
 }
 
 /// Drop this client's federation relay state. Empty (no-op) on a non-hub
@@ -324,11 +335,31 @@ pub(crate) async fn accept_loop<L: Incoming>(
 /// server's major interoperates, whatever its minor and patch, because
 /// everything a minor adds is negotiated or ignorable. Only a major
 /// mismatch is refused.
-pub(super) const fn protocol_is_compatible(client_major: u16) -> bool {
+const fn protocol_is_compatible(client_major: u16) -> bool {
     client_major == PROTOCOL_VERSION.major
 }
 
-pub(super) fn incompatible_protocol_message(
+/// The refusal of a `HELLO` from another major, `None` for this one.
+pub(super) fn refuse_other_major(
+    client_id: ClientId,
+    major: u16,
+    minor: u16,
+    patch: u16,
+) -> Option<ConnectionClose> {
+    if protocol_is_compatible(major) {
+        return None;
+    }
+    let message = incompatible_protocol_message(major, minor, patch);
+    warn!(?client_id, %message, "HELLO protocol mismatch");
+    Some(ConnectionClose {
+        attached_reason: None,
+        detach_reason: DetachReason::ProtocolError,
+        code: ErrorCode::VersionIncompatible,
+        message,
+    })
+}
+
+fn incompatible_protocol_message(
     client_major: u16,
     client_minor: u16,
     client_patch: u16,

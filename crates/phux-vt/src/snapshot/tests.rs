@@ -134,9 +134,7 @@ fn an_oversized_image_is_left_out_and_the_rest_still_decodes()
     }
     assert!(rows > 0, "history survives");
     let mut restored = decoder.into_terminal();
-    let Some(graphics) = restored.kitty_graphics()? else {
-        panic!("graphics are enabled");
-    };
+    let graphics = restored.kitty_graphics()?;
     assert!(graphics.image(7).is_some(), "the small image survives");
     let Some(oversized) = graphics.image(42) else {
         panic!("its manifest entry remains");

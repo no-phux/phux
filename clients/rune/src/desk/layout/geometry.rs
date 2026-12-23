@@ -16,7 +16,7 @@ use phux_client_runtime::{
     control::{ControlPlane, Status},
     publication::Publication,
 };
-use phux_protocol::ids::{ArrangementKey, SessionKey};
+use phux_protocol::ids::{ArrangementKey, Revision, SessionKey};
 
 use crate::desk::Desk;
 
@@ -206,13 +206,13 @@ impl Desk {
         &self,
         client: &Client,
         session: SessionKey,
-    ) -> Option<(Option<Owner>, ArrangementDoc, TopologySnapshot)> {
+    ) -> Option<(Option<Owner>, Revision, ArrangementDoc, TopologySnapshot)> {
         client.with_control(|control| {
-            let (arrangement, _, doc, _, observation) = control
+            let (arrangement, revision, doc, _, observation) = control
                 .organization()
                 .arrangement_document_observed(&session)?;
             let owner = self.geometry_owner(client, control, session, arrangement);
-            Some((owner, doc, observation))
+            Some((owner, revision, doc, observation))
         })
     }
 
@@ -221,8 +221,8 @@ impl Desk {
         &mut self,
         client: &Client,
     ) -> Option<(SessionKey, ArrangementDoc)> {
-        let (session, doc) = self.arrangement(client)?;
-        Some((session, self.connection.divider.geometry.project(&doc)))
+        let (held, doc) = self.arrangement(client)?;
+        Some((held.session, self.connection.divider.geometry.project(&doc)))
     }
 
     /// Commit ratios to this window, not to an arrangement operation/receipt.
@@ -240,7 +240,7 @@ impl Desk {
             .ok_or_else(|| "The current arrangement is unavailable".to_owned())?;
         let (_, canonical) = self
             .arrangement(client)
-            .filter(|(key, _)| *key == session)
+            .filter(|(held, _)| held.session == session)
             .ok_or_else(|| "The geometry session changed".to_owned())?;
         if !self
             .connection

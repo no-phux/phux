@@ -1,0 +1,23 @@
+//! The 2.0 server from outside: the real process, its socket, and the
+//! records a 2.0 client keeps.
+
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    unreachable_pub,
+    reason = "integration tests"
+)]
+
+mod attach;
+mod away;
+mod change;
+mod client;
+mod desk;
+mod history;
+mod input;
+mod life;
+mod open;
+mod place;
+mod server;
+mod watch;

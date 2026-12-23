@@ -1,5 +1,5 @@
-//! Resolved-action side effects: `ActionEffects`, the chord consumer,
-//! the effect applier, and the `ReattachTarget` vocabulary.
+//! Resolved-action side effects: `ActionEffects`, the
+//! effect applier, and the `ReattachTarget` vocabulary.
 
 use std::collections::HashMap;
 
@@ -25,53 +25,6 @@ use send::{
 pub(in crate::attach) use types::PendingSessionRename;
 pub use types::ReattachTarget;
 pub(super) use types::{ActionEffects, AskReply, PaneMoveIntent};
-
-/// Result of feeding a key event through the resolver.
-pub(in crate::attach) enum ChordOutcome {
-    /// Chord extended a partial sequence; absorb and wait.
-    Partial,
-    /// Chord completed a binding; effects follow.
-    Resolved(phux_config::keybind::ResolvedAction),
-    /// An exclusive key mode ate a key it does not bind.
-    Swallowed,
-}
-
-/// Feed a key press to the resolver (releases and repeats are ignored, so
-/// held keys do not re-fire). `None` on no match.
-pub(in crate::attach) fn consume_chord(
-    ctx: &mut DispatchCtx<'_>,
-    key_event: &phux_protocol::input::key::KeyEvent,
-) -> Option<ChordOutcome> {
-    use phux_protocol::input::key::{KeyAction, ModSet};
-    let resolver = &mut *ctx.resolver;
-    if !matches!(key_event.action, KeyAction::Press) {
-        return None;
-    }
-    let chord = phux_config::keybind::KeyChord {
-        // A kitty-mode host reports Caps/Num Lock on `CSI u` keys (Ctrl+A is
-        // `CSI 97;69u` with Caps Lock on); bindings name held modifiers only.
-        modifiers: key_event.mods - (ModSet::CAPS_LOCK | ModSet::NUM_LOCK),
-        key: key_event.key,
-    };
-    match resolver.feed(chord) {
-        phux_config::keybind::Feed::NoMatch => None,
-        phux_config::keybind::Feed::Partial => {
-            // Mid-chord: the user is partway through a multi-chord binding.
-            // Debug (not info) — chord progress is finer-grained than the
-            // resolved-action lifecycle event in `run_action`.
-            tracing::debug!("chord: partial match, awaiting next chord");
-            Some(ChordOutcome::Partial)
-        }
-        phux_config::keybind::Feed::Resolved(r) => {
-            tracing::debug!(action = %r.action, "chord: resolved to action");
-            Some(ChordOutcome::Resolved(r))
-        }
-        phux_config::keybind::Feed::Swallowed => {
-            tracing::debug!("chord: swallowed by an exclusive key mode");
-            Some(ChordOutcome::Swallowed)
-        }
-    }
-}
 
 /// Apply a resolved action's side effects, shared by keybindings and overlay
 /// commits. The applier order is observable, and is the one thing this
@@ -304,6 +257,11 @@ async fn apply_pane_move(
             true
         }
         Ok(outcome) => {
+            for window in rearranged(ctx.workspace, &outcome.destination_workspace) {
+                if !ctx.sizing_owed.contains(&window) {
+                    ctx.sizing_owed.push(window);
+                }
+            }
             *ctx.workspace = outcome.destination_workspace;
             ctx.geometry.reconcile(ctx.workspace);
             super::DragGrab::retire_divider(ctx.drag);
@@ -323,6 +281,18 @@ async fn apply_pane_move(
             false
         }
     }
+}
+
+/// The windows of `after` whose panes stand otherwise than in `before`.
+fn rearranged(before: &ArrangementDoc, after: &ArrangementDoc) -> Vec<[u8; 16]> {
+    let tree = |window: &[u8; 16]| {
+        let found = before.groups.iter().find(|group| &group.id == window);
+        found.and_then(|group| group.state.tree.as_ref())
+    };
+    (after.groups.iter())
+        .filter(|group| group.state.tree.as_ref() != tree(&group.id))
+        .map(|group| group.id)
+        .collect()
 }
 
 fn pane_coordinates(workspace: &ArrangementDoc, target: &ResourceId) -> Option<(usize, usize)> {

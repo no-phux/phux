@@ -78,7 +78,14 @@ pub(super) async fn dispatch_local(
             ids,
             grace_ms,
             end_session,
-        } => crate::runtime::undo_close::handle_hold(state, &ids, grace_ms, end_session),
+        } => crate::runtime::undo_close::handle_hold(
+            state,
+            client_id,
+            &ids,
+            grace_ms,
+            end_session,
+            root_token,
+        ),
         Command::ReopenClosed { ids } => crate::runtime::undo_close::handle_reopen(state, &ids),
         Command::DetachClients { session } => handle_detach_clients(state, session.as_deref()),
         Command::KillResource {

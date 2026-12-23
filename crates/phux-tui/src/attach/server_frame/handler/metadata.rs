@@ -6,7 +6,6 @@ use phux_client::agent_meta::{
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{CONFIG_RELOAD_KEY, DetachReason, RESOURCE_SIZED_BY_KEY, Scope};
 
-use super::spawned::window_holding_pane;
 use super::{FrameCtx, FrameOutcome, note_agent_change};
 use crate::attach::outcome::AttachEnd;
 
@@ -211,7 +210,7 @@ fn apply_asked_flag<W: crate::attach::RenderSink>(
     value: Option<&[u8]>,
 ) -> FrameOutcome {
     let asked = value == Some(b"1");
-    let in_workspace = window_holding_pane(ctx.workspace, &terminal).is_some();
+    let in_workspace = ctx.workspace.group_of(&terminal).is_some();
     let chrome_dirty = in_workspace
         && ctx.panes.get_mut(&terminal).is_some_and(|slot| {
             if asked {
@@ -250,7 +249,7 @@ fn apply_agent_broadcast<W: crate::attach::RenderSink>(
     };
     // A mirror slot can come from the server-wide graph; only workspace
     // membership makes this agent local.
-    if window_holding_pane(ctx.workspace, terminal).is_none() {
+    if ctx.workspace.group_of(terminal).is_none() {
         return FrameOutcome {
             foreign_agent: Some((terminal.clone(), value)),
             ..FrameOutcome::default()

@@ -138,7 +138,6 @@ jobs:
     uses: ./.github/workflows/build-cli.yml
     with:
       ref: ${{ needs.plan.outputs.phux_tag }}
-      id: ${{ needs.plan.outputs.phux_tag }}
       channel: stable
     secrets:
       APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}

@@ -26,6 +26,9 @@ use waiters::Waiters;
 
 /// How long one connection may take to send its request or read its reply.
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
+/// The same for one a leaving keeper finds queued: a new keeper is waiting for
+/// the store.
+const QUEUED_TIMEOUT: Duration = Duration::from_millis(100);
 
 /// Where a host's store and its keeper's socket live.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,7 +96,7 @@ pub fn run_keeper_with(
         fs::create_dir_all(parent)?;
         lock::set_private_dir(parent)?;
     }
-    let _lock = match lock::acquire(&lock_path(&endpoint.store), false) {
+    let lock = match lock::acquire(&lock_path(&endpoint.store), false) {
         Ok(lock) => lock,
         Err(Error::Busy) => return Ok(KeeperExit::AlreadyRunning),
         Err(err) => return Err(err),
@@ -109,7 +112,7 @@ pub fn run_keeper_with(
         Err(err) => return Err(err.into()),
     }
     let listener = UnixListener::bind(&endpoint.socket)?;
-    let _socket = RemoveOnDrop(&endpoint.socket);
+    let socket = RemoveOnDrop(&endpoint.socket);
     {
         use std::os::unix::fs::PermissionsExt as _;
         fs::set_permissions(&endpoint.socket, fs::Permissions::from_mode(0o600))?;
@@ -125,14 +128,14 @@ pub fn run_keeper_with(
             return Ok(KeeperExit::StoreFailed);
         }
     };
-    let _pid = write_pid(endpoint);
+    let pid = write_pid(endpoint);
     on_serving();
     let mut waiters = Waiters::default();
-    loop {
+    let (exit, mut turned_away) = loop {
         match next_event(&listener, &waiters, idle_exit)? {
             Event::Connection(stream) => {
                 if serve(&stream, &mut store, &mut waiters) == Served::Stale {
-                    return Ok(KeeperExit::Stale);
+                    break (KeeperExit::Stale, vec![stream]);
                 }
             }
             Event::HungUp(gone) => waiters.forget(&gone),
@@ -141,15 +144,68 @@ pub fn run_keeper_with(
                 if store.has_open_work().unwrap_or(true) && server_alive() {
                     continue;
                 }
-                return Ok(KeeperExit::Idle);
+                break (KeeperExit::Idle, Vec::new());
             }
         }
+    };
+    // Whoever hears that this keeper is leaving comes straight back, and must
+    // not reach it again: the socket goes first, and the store is free before
+    // anyone is told. Of the requests already queued, this build's are carried
+    // out, or two versions in use at once would hardly get anything done. The
+    // others get the same answer, unread by the store, so asking again is safe.
+    drop(socket);
+    turned_away.extend(finish_queued(&listener, &mut store));
+    drop((listener, waiters, pid, store, lock));
+    for stream in &turned_away {
+        let _ = reply(stream, &stale());
     }
+    Ok(exit)
+}
+
+/// Carry out what this build has waiting to be accepted, and return the
+/// connections to turn away, each with its request read off: unread bytes would
+/// make closing it drop the answer too. One whose request is not there in time
+/// is turned away as well, for nothing was done for it.
+fn finish_queued(listener: &UnixListener, store: &mut Store) -> Vec<UnixStream> {
+    if listener.set_nonblocking(true).is_err() {
+        return Vec::new();
+    }
+    std::iter::from_fn(|| listener.accept().ok())
+        .map(|(stream, _)| stream)
+        .filter(|stream| stream.set_nonblocking(false).is_ok())
+        .filter(|stream| {
+            let read = read_within(stream, QUEUED_TIMEOUT);
+            let Some(line) = read.ok().filter(|line| line.ends_with('\n')) else {
+                return true;
+            };
+            match decode(&line) {
+                // A wait would have to be parked here.
+                Decoded::Stale
+                | Decoded::Request(Request::WaitMail(_) | Request::WaitLeasedMail { .. }) => true,
+                Decoded::Request(request) => {
+                    let _ = reply(stream, &handle(store, request));
+                    false
+                }
+                Decoded::Rejected(response) => {
+                    let _ = reply(stream, &response);
+                    false
+                }
+            }
+        })
+        .collect()
+}
+
+/// The answer of a keeper that carried out nothing and is leaving.
+fn stale() -> Response {
+    Response::Fault(Fault::Stale {
+        keeper: BUILD.to_owned(),
+    })
 }
 
 #[derive(Debug, PartialEq, Eq)]
 enum Served {
     Answered,
+    /// From another build: this keeper leaves, and answers as it does.
     Stale,
 }
 
@@ -161,9 +217,10 @@ fn serve(stream: &UnixStream, store: &mut Store, waiters: &mut Waiters) -> Serve
     };
     let request = match decode(&line) {
         Decoded::Request(request) => request,
-        Decoded::Rejected(response, served) => {
+        Decoded::Stale => return Served::Stale,
+        Decoded::Rejected(response) => {
             let _ = reply(stream, &response);
-            return served;
+            return Served::Answered;
         }
     };
     match request {
@@ -189,7 +246,11 @@ fn serve(stream: &UnixStream, store: &mut Store, waiters: &mut Waiters) -> Serve
 }
 
 fn read_request(stream: &UnixStream) -> io::Result<String> {
-    stream.set_read_timeout(Some(IO_TIMEOUT))?;
+    read_within(stream, IO_TIMEOUT)
+}
+
+fn read_within(stream: &UnixStream, timeout: Duration) -> io::Result<String> {
+    stream.set_read_timeout(Some(timeout))?;
     stream.set_write_timeout(Some(IO_TIMEOUT))?;
     let mut line = String::new();
     BufReader::new(stream.take(MAX_LINE)).read_line(&mut line)?;
@@ -214,8 +275,10 @@ struct CompatibilityHeader {
 /// A request line, read.
 enum Decoded {
     Request(Request),
-    /// The reply it gets instead, and whether the caller was from another build.
-    Rejected(Response, Served),
+    /// The reply it gets instead.
+    Rejected(Response),
+    /// The caller is another build.
+    Stale,
 }
 
 fn decode(line: &str) -> Decoded {
@@ -226,12 +289,7 @@ fn decode(line: &str) -> Decoded {
         Err(err) => return bad_request(&err),
     };
     if envelope.build != BUILD {
-        return Decoded::Rejected(
-            Response::Fault(Fault::Stale {
-                keeper: BUILD.to_owned(),
-            }),
-            Served::Stale,
-        );
+        return Decoded::Stale;
     }
     match serde_json::from_str::<Envelope>(line) {
         Ok(envelope) => Decoded::Request(envelope.request),
@@ -240,20 +298,18 @@ fn decode(line: &str) -> Decoded {
 }
 
 fn bad_request(err: &serde_json::Error) -> Decoded {
-    Decoded::Rejected(
-        Response::Fault(Fault::BadRequest {
-            message: format!("unreadable request: {err}"),
-            keeper: Some(BUILD.to_owned()),
-        }),
-        Served::Answered,
-    )
+    Decoded::Rejected(Response::Fault(Fault::BadRequest {
+        message: format!("unreadable request: {err}"),
+        keeper: Some(BUILD.to_owned()),
+    }))
 }
 
 /// Answer the first caller with the store's failure, or with the reason its
 /// request cannot be read.
 fn refuse(stream: &UnixStream, fault: Fault) {
     let response = match read_request(stream).map(|line| decode(&line)) {
-        Ok(Decoded::Rejected(response, _)) => response,
+        Ok(Decoded::Rejected(response)) => response,
+        Ok(Decoded::Stale) => stale(),
         Ok(Decoded::Request(_)) | Err(_) => Response::Fault(fault),
     };
     let _ = reply(stream, &response);
@@ -414,10 +470,9 @@ mod compatibility_tests {
         let line = format!(
             r#"{{"build":"{BUILD}","request":{{"op":"list","repo":null,"archived":false,"archived":true}}}}"#
         );
-        let Decoded::Rejected(response, served) = decode(&line) else {
+        let Decoded::Rejected(response) = decode(&line) else {
             panic!("duplicate fields reached dispatch");
         };
-        assert_eq!(served, Served::Answered);
         assert!(
             matches!(response, Response::Fault(Fault::BadRequest { keeper: Some(keeper), .. }) if keeper == BUILD)
         );

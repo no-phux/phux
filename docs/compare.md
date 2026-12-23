@@ -1,6 +1,6 @@
 ---
-group: start
-order: 4
+group: more
+order: 3
 nav: Compare tools
 ---
 
@@ -35,7 +35,7 @@ recreate one layout. Key migration does not transfer live processes.
 
 Detaching a phux client keeps programs running on the server. A reboot
 ends those processes. Before relying on automatic recovery, run
-`phux doctor --reboot` and review [what phux can restart](./concepts.md#before-a-reboot).
+`phux doctor --reboot` and review [what phux can restart](./recovery.md#before-a-reboot).
 
 ## Measurements
 

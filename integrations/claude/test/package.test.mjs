@@ -115,6 +115,18 @@ test("against a server without resource kinds the arms keep the identity, ask, a
   assert.deepEqual(silent, [""], "no pane, no calls");
 });
 
+test("a hook detached from its pane reports nothing about it", async () => {
+  const detached = {
+    FAKE_FEATURES: '["resource_kinds"]', FAKE_FIELDS: "sess-1 Stop - - 0 - -",
+    FAKE_STATUS: ', "pane_problem": "PHUX_TERMINAL_ID names pane @42, but it left"',
+  };
+  for (const provider of ["claude", "grok"]) {
+    const hookScript = fileURLToPath(new URL(`../../${provider}/scripts/phux-hook.sh`, import.meta.url));
+    const runs = await driven(detached, ["start", "blocked", "clear"].map((arm) => [arm, "{}"]), hookScript);
+    assert.deepEqual(runs, [["status --json"], ["status --json"], ["status --json"]]);
+  }
+});
+
 test("against a server with resource kinds the arms open, feed, and close the session stream", async () => {
   const streaming = { FAKE_FEATURES: '["report_agent_state","resource_kinds"]' };
   const f = (event, tool, kind, chars, reason, source) => ({

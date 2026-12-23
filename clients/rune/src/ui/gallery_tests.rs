@@ -136,6 +136,7 @@ fn phone_terminal_chrome_visual_review_frames() {
             d.phone.as_mut().expect("a phone").keyboard = typing;
             d.connection.tabs.list = (0..3u8)
                 .map(|i| crate::desk::Tab {
+                    stacked: Vec::new(),
                     locked: false,
                     id: [i; 16],
                     name: ["claude", "zsh", "tests"][usize::from(i)].to_owned(),

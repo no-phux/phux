@@ -113,7 +113,7 @@ emit_transcript() {{
   [ -n "$payload" ] || return 0
   [ -s "$payload" ] || return 0
   entry=$(mktemp 2>/dev/null) || return 0
-  if "$phux" agent hook-transcript < "$payload" > "$entry" 2>/dev/null && [ -s "$entry" ]; then
+  if PHUX_AGENT_KIND=claude "$phux" agent hook-transcript < "$payload" > "$entry" 2>/dev/null && [ -s "$entry" ]; then
     run_phux agent emit "$target" --type provider_raw --data - < "$entry"
   fi
   rm -f "$entry"
@@ -183,8 +183,31 @@ stream_state() {{
   esac
 }}
 
+# Whether this runs in the pane its environment names. A process detached
+# from its pane keeps the variable; phux tells.
+in_pane() {{
+  [ -n "${{PHUX_TERMINAL_ID:-}}" ] || return 1
+  # One short wait for a server that does not answer, not one per call.
+  status_json=$(PHUX_TIMEOUT="${{PHUX_TIMEOUT:-2}}" "$phux" status --json 2>/dev/null) || return 1
+  case $status_json in
+    *'"pane_problem": "'* | *'"pane_problem":"'*) return 1 ;;
+  esac
+  # Nothing is reported to a phux of another protocol major.
+  major=
+  case $status_json in
+    *'"client_protocol"'*'"major"'*)
+      major=${{status_json#*'"client_protocol"'}}
+      major=${{major#*'"major"'}}
+      major=${{major#*:}}
+      major=${{major# }}
+      major=${{major%%[!0-9]*}}
+      ;;
+  esac
+  [ "${{major:-{protocol}}}" = {protocol} ]
+}}
+
 set_state() {{
-  [ -n "${{PHUX_TERMINAL_ID:-}}" ] || return 0
+  in_pane || return 0
   target="@$PHUX_TERMINAL_ID"
   # Identity is written once, at start.
   case "$1" in
@@ -207,6 +230,8 @@ if [ "${{1:-}}" = "--phux-hook" ]; then
   trap 'exit 130' INT
   trap 'exit 143' TERM
   trap 'exit 129' HUP
+  # The hook has 5 s in all.
+  export PHUX_TIMEOUT="${{PHUX_TIMEOUT:-2}}"
   read_payload
   set_state "$2"
   exit 0
@@ -284,6 +309,7 @@ exec "$real" "$@"
 "#,
         marker = SCHEMA_MARKER,
         schema = SHIM_SCHEMA,
+        protocol = phux_protocol::PROTOCOL_VERSION.major,
         real = sh_quote(&real.to_string_lossy()),
         phux = sh_quote(&phux.to_string_lossy()),
         shim = sh_quote(&shim.to_string_lossy()),

@@ -120,6 +120,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
+name = "equivalent"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -135,6 +141,12 @@ dependencies = [
  "miniz_oxide",
  "zlib-rs",
 ]
+
+[[package]]
+name = "foldhash"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "futures-channel"
@@ -182,12 +194,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "hashbrown"
+version = "0.17.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
+
+[[package]]
 name = "hybrid-array"
 version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "27f864f10dfb56725ce5ce5472bc52252c8f93a4ab86327122cebf62c5f59a17"
 dependencies = [
  "typenum",
+]
+
+[[package]]
+name = "indexmap"
+version = "2.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78"
+dependencies = [
+ "equivalent",
+ "hashbrown",
 ]
 
 [[package]]
@@ -296,7 +324,7 @@ checksum = "d6790f58c7ff633d8771f42965289203411a5e5c68388703c06e14f24770b41e"
 
 [[package]]
 name = "phux-client-core"
-version = "0.187.0"
+version = "0.190.1"
 dependencies = [
  "phux-core",
  "phux-perf",
@@ -311,10 +339,12 @@ dependencies = [
 
 [[package]]
 name = "phux-core"
-version = "0.187.0"
+version = "0.190.1"
 dependencies = [
+ "bytes",
  "schemars",
  "serde",
+ "serde_json",
  "sha2",
  "slotmap",
  "thiserror",
@@ -322,11 +352,11 @@ dependencies = [
 
 [[package]]
 name = "phux-design"
-version = "0.187.0"
+version = "0.190.1"
 
 [[package]]
 name = "phux-perf"
-version = "0.187.0"
+version = "0.190.1"
 dependencies = [
  "libc",
  "nix",
@@ -337,7 +367,7 @@ dependencies = [
 
 [[package]]
 name = "phux-protocol"
-version = "0.187.0"
+version = "0.190.1"
 dependencies = [
  "bitflags",
  "bytes",
@@ -372,7 +402,7 @@ dependencies = [
 
 [[package]]
 name = "phux-wire-fixtures"
-version = "0.187.0"
+version = "0.190.1"
 dependencies = [
  "bytes",
  "phux-protocol",
@@ -520,6 +550,8 @@ version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
+ "foldhash",
+ "indexmap",
  "itoa",
  "memchr",
  "serde",

@@ -68,8 +68,9 @@ impl IsolatedServer {
                 .await
                 .expect("connect layout client");
             let session = common::session_id(&mut conn, SESSION).await;
-            LayoutOps::new(&mut conn, session, 1)
-                .write_and_confirm(&ArrangementDoc::single(pane.clone()))
+            let mut ops = LayoutOps::new(&mut conn, session, 1);
+            let read = ops.read().await.expect("read layout");
+            ops.save(&read, &ArrangementDoc::single(pane.clone()))
                 .await
                 .expect("seed layout");
         });
@@ -385,14 +386,10 @@ fn run_in_pane(server: &IsolatedServer, pane: &ResourceId, command: &str) -> ser
     ])
 }
 
-/// `layout` is one group showing only `pane`. The group's identity is
-/// minted by whoever created it, so it is taken from `layout` itself.
+/// `layout` is one unnamed group showing only `pane`.
 fn assert_single_pane_layout(layout: &ArrangementDoc, pane: &ResourceId) {
-    let mut expected = ArrangementDoc::single(pane.clone());
-    if let (Some(seeded), Some(group)) = (layout.groups.first(), expected.groups.first_mut()) {
-        group.id = seeded.id;
-    }
-    assert_eq!(layout, &expected);
+    assert_eq!(layout.panes(), std::slice::from_ref(pane));
+    assert_eq!(layout.groups[0].stored_name(), None);
 }
 
 #[test]

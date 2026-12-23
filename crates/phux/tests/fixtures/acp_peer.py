@@ -1,6 +1,7 @@
 """Deterministic ACP JSON-RPC peer; no model, terminal emulation or network."""
 import json
 import os
+import subprocess
 import sys
 
 log_path = sys.argv[1]
@@ -37,6 +38,10 @@ def finish(outcome):
 
 
 record({"started": os.getpid(), "private_binding": any(key.startswith("PHUX_NATIVE_") for key in os.environ)})
+# A worker's tools run in the pane of the guardian that hosts it.
+if "PHUX_BIN" in os.environ:
+    whoami = subprocess.run([os.environ["PHUX_BIN"], "whoami", "--json"], capture_output=True, text=True)
+    record({"whoami": whoami.stdout, "whoami_error": whoami.stderr})
 for line in sys.stdin:
     message = json.loads(line)
     record(message)

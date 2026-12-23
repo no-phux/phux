@@ -1,7 +1,7 @@
 use super::*;
 
 fn parse(name: &str, args: &Value) -> Result<Operation, ToolError> {
-    Operation::parse(name, args)
+    Operation::parse(name, args, &mut Who::new(|| OwnPane::None))
 }
 
 #[test]

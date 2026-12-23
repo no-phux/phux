@@ -14,6 +14,17 @@ test("unresolved runner expressions cannot silently drop Apple shards", () => {
   }
 });
 
+test("matrix values cannot hide dynamic runner labels from the Apple budget", () => {
+  const dynamic = "${{ inputs.platform }}";
+  const strategy = { matrix: { include: [{ os: dynamic, labels: ["self-hosted", dynamic] }] } };
+  const legs = (runner: string) => appleLegs("build", { "runs-on": runner, strategy });
+  for (const runner of ["${{ matrix.os }}", "${{ matrix.os }}-26", "${{ matrix.labels }}"]) {
+    expect(() => legs(runner)).toThrow("Review Apple budget for dynamic runner");
+  }
+  expect(legs("ubuntu-24.04")).toEqual([]);
+  expect(legs("macos-26")).toHaveLength(1);
+});
+
 test("spaces between matrix path tokens preserve Apple shards and quoted keys", () => {
   const target = [{ "build os": ["macos-26"] }, { "build os": ["ubuntu-24.04"] }];
   const strategy = { matrix: { target, shard: [1, 2] } };
@@ -57,6 +68,8 @@ test("indexed matrix labels count only the selected runner across shards", () =>
   const legs = (runner: string) =>
     appleLegs("test", { "runs-on": runner, strategy }).map((leg) => leg.runsOn);
   expect(legs("${{ matrix.target.runners[0] }}")).toEqual(["xcode-27", "xcode-27"]);
+  expect(legs("${{ matrix.target.runners['0'] }}")).toEqual(["xcode-27", "xcode-27"]);
+  expect(legs("${{ matrix.target.runners['missing'] }}")).toEqual([]);
   expect(legs("${{ matrix.target['runners'][ 1 ] }}")).toEqual(["macos-26", "macos-26"]);
   expect(legs("${{ matrix.target.runners[2] }}")).toEqual([]);
   expect(legs("${{ matrix.target.runners }}")).toEqual([
@@ -65,4 +78,10 @@ test("indexed matrix labels count only the selected runner across shards", () =>
     "xcode-27",
     "xcode-27",
   ]);
+});
+
+test("numeric indices look up string keys on matrix objects", () => {
+  const strategy = { matrix: { target: [{ "1": "macos-26" }, { "1": "ubuntu-24.04" }] } };
+  const legs = appleLegs("build", { "runs-on": "${{ matrix.target[1] }}", strategy });
+  expect(legs.map((leg) => leg.runsOn)).toEqual(["macos-26"]);
 });

@@ -13,6 +13,7 @@
 //! error-contract vocabulary. Failures after connect use the shared emitter.
 
 mod mode;
+mod time;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -30,6 +31,8 @@ use phux_protocol::PROTOCOL_VERSION;
 use phux_protocol::caps::{ServerFeature, ServerFeatureSet};
 use phux_protocol::wire::info::{SessionInfo, SessionSnapshot};
 use phux_protocol::wire::{RemoteListenerSlot, RemoteListenerTransport, RemoteListenersReport};
+pub(super) use time::format_utc;
+use time::{format_uptime, within_timeout};
 
 use phux_config::machine_policy::Feature;
 
@@ -95,6 +98,9 @@ pub(crate) struct StatusReport {
     /// Whether this socket's service unit starts its server with `--hub`;
     /// `None` when no unit supervises this socket.
     unit_hub: Option<bool>,
+    /// Why the pane the environment names is not this process's. The agent
+    /// hooks read it before they report for a pane.
+    pane_problem: Option<String>,
 }
 
 /// `phux status` — report the running server: pid, up-since, protocol,
@@ -105,8 +111,12 @@ pub(crate) fn run_status(json: bool, socket: Option<PathBuf>) -> ExitCode {
         Ok(rt) => rt,
         Err(code) => return code,
     };
-    match rt.block_on(collect(&socket_path)) {
-        Ok(report) => {
+    match rt.block_on(within_timeout(collect(&socket_path))) {
+        Ok(mut report) => {
+            report.pane_problem = crate::environment::own_pane_on(&socket_path)
+                .doubt()
+                .filter(|doubt| doubt.disproved())
+                .map(ToString::to_string);
             if json {
                 print_json(&report)
             } else {
@@ -210,6 +220,7 @@ fn build_report(
         policy: None,
         hub: None,
         unit_hub: None,
+        pane_problem: None,
     }
 }
 
@@ -360,6 +371,9 @@ fn fields(report: &StatusReport, now_unix_secs: i64) -> Vec<(&'static str, Strin
     for notice in &report.unreachable {
         fields.push(("Partial view", notice.clone()));
     }
+    if let Some(problem) = &report.pane_problem {
+        fields.push(("This process", problem.clone()));
+    }
     if let Some(mode) = mode_value(report.hub, report.unit_hub) {
         fields.push(("Mode", mode));
     }
@@ -404,29 +418,6 @@ fn protocol_value(server: (u16, u16, u16), client: (u16, u16, u16)) -> String {
     format!("{line} (this client: {major}.{minor}.{patch})")
 }
 
-/// `secs` since the epoch as a fixed-format UTC timestamp. UTC rather than
-/// local time so the render is deterministic (testable) and greppable across
-/// machines; the relative `up ...` beside it is what a human actually reads.
-pub(super) fn format_utc(secs: i64) -> String {
-    jiff::Timestamp::from_second(secs).ok().map_or_else(
-        || "unknown".to_owned(),
-        |dt| dt.strftime("%Y-%m-%d %H:%M:%S UTC").to_string(),
-    )
-}
-
-/// A duration in seconds as the two most significant units: `2d 3h`,
-/// `3h 24m`, `5m 12s`, `42s`. Negative (clock skew) clamps to `0s`.
-fn format_uptime(secs: i64) -> String {
-    let secs = u64::try_from(secs.max(0)).unwrap_or(0);
-    let (days, hours, minutes) = (secs / 86_400, (secs % 86_400) / 3_600, (secs % 3_600) / 60);
-    match (days, hours, minutes) {
-        (0, 0, 0) => format!("{secs}s"),
-        (0, 0, m) => format!("{m}m {}s", secs % 60),
-        (0, h, m) => format!("{h}h {m}m"),
-        (d, h, _) => format!("{d}d {h}h"),
-    }
-}
-
 /// The `--json` success document. `unreachable` is always present — empty
 /// when the fleet view is complete — so a consumer reads completeness
 /// positively, mirroring `phux ls --json`.
@@ -461,6 +452,7 @@ fn status_document(report: &StatusReport) -> serde_json::Value {
             .map(crate::commands::policy::document),
         hub: report.hub,
         unit_hub: report.unit_hub,
+        pane_problem: report.pane_problem.clone(),
         remote_listeners: report
             .remote
             .as_ref()

@@ -29,6 +29,7 @@ fn twin_split_members_are_numbered_not_ids() -> Result<(), String> {
                 name: "1".to_owned(),
                 resources,
                 active: true,
+                stacked: Vec::new(),
                 locked: false,
             }],
         );
@@ -44,4 +45,22 @@ fn twin_split_members_are_numbered_not_ids() -> Result<(), String> {
         .collect::<Result<_, _>>()?;
     assert_eq!(captions, ["zsh 1", "zsh 2"]);
     Ok(())
+}
+
+/// Panes stacked behind the one a tab shows are in its row, not beside it.
+#[test]
+fn stacked_panes_are_in_their_tabs_row() {
+    use phux_protocol::ids::ResourceId;
+    let rt = listed(true);
+    let resources = rt.state.addressable();
+    let rows: Vec<_> = resources.iter().collect();
+    let tabs = [crate::desk::Tab {
+        resources: vec![ResourceId::local(1)],
+        stacked: vec![ResourceId::local(2), ResourceId::local(3)],
+        ..crate::test_support::tab(1, true)
+    }];
+    let items = super::items::items(&tabs, &rows);
+    let held: Vec<_> = items.iter().map(|item| item.members().len()).collect();
+    assert_eq!(held.first(), Some(&3));
+    assert_eq!(held.iter().sum::<usize>(), rows.len());
 }

@@ -140,8 +140,9 @@ fn update_if_older(
         to: local.to_owned(),
     });
     let mut argv = vec![remote_phux, "update"];
-    if super::super::update::channel::of_build() == Channel::Next {
-        argv.extend(["--channel", "next"]);
+    let channel = super::super::update::channel::of_build();
+    if channel.tracks_commits() {
+        argv.extend(["--channel", channel.as_str()]);
     }
     let result = ssh_run(ssh_host, &argv).and_then(|out| {
         if out.status.success() {

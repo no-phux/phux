@@ -1,66 +1,88 @@
 ---
-group: automate
-order: 7
-nav: OpenCode
+group: agents
+order: 3
 ---
 
-# OpenCode terminal tabs
+# OpenCode
 
-Open a shell in an OpenCode Desktop tab, close the tab, then pick up the same
-shell in another terminal.
+Run OpenCode in phux and it keeps going when you close the terminal, tells you
+when it needs you, and picks up messages from your other agents by itself.
+
+![Two OpenCode sessions in the phux desktop app. The one in api is fixing tests. The sidebar marks the one in web as "needs you".](./assets/opencode.webp)
+*OpenCode works in api. The one in web has a question.*
 
 ## Install
 
-On the machine running OpenCode, [install phux](./install.md) and check
-that the CLI supports single-terminal clients:
-
-```sh
-phux native --help
-```
-
-For OpenCode 2.2 or later, install the package once:
+[Install phux](./install.md) first. Then add the plugin, once:
 
 ```sh
 opencode plugin add @phux/opencode
 ```
 
-The package includes agent tools and a terminal companion. Desktop tabs
-require a writable local session and the experimental GUI contract 1.20; use
-a current `@phux/opencode` release. The
-[Rune fleet panel](../integrations/opencode-rune/README.md) is a separate
-integration. OpenCode 1.x users can install the
-[server integration](../integrations/opencode-v2/README.md) with
-`opencode plugin @phux/opencode`.
+On OpenCode 1.x, leave out `add`.
 
-## Verify and reconnect
+Go to a project and start OpenCode in a phux session:
 
-1. Run `opencode plugin list` and look for `phux`. The background service can
-   take a few seconds to reload after adding or removing a plugin; check again
-   if the list is stale, and reopen Desktop if needed.
-2. In a local conversation, enter `/phux`. Expect a single shell prompt in the
-   project directory. Print its address:
+```sh
+phux new api -- opencode
+```
 
-   ```sh
-   echo "Phux @$PHUX_TERMINAL_ID"
-   ```
+## See that it worked
 
-3. Close the tab or press **Ctrl-]** to detach. From another terminal, run
-   `phux ls opencode` and find the same address in the running panes.
-4. If the address was `@7`, enter `/phux @7` in Desktop or run
-   `phux native attach @7` in another terminal, using the same server and
-   socket. The address grants no access by itself. Run `exit` in the shell to
-   end it.
+Send OpenCode a first message. Then press <kbd>Ctrl+A</kbd>, let go, and press
+<kbd>d</kbd>. OpenCode carries on without you. When it asks for permission,
+you'll see:
 
-If the tab stays hidden, check `/terminal` and `phux ls opencode` before
-creating another shell. If you see the whole multiplexer, detach from the old
-`phux attach` client and open a fresh tab. If Desktop cannot find the CLI,
-[configure the executable and socket](../integrations/opencode-v2/README.md).
+```text
+$ phux ls
+SESSION  STATUS
+api      needs you (1 agent waiting)
+```
+
+`phux attach api` takes you to the question.
+
+**Still says `1 running` while OpenCode is asking?** Run `opencode plugin list`
+and look for `phux`, then quit OpenCode and start it again.
+
+## What you get
+
+- **Mail that wakes it up.** Another agent can hand OpenCode a job while it sits
+  idle.
+- **Panes for OpenCode.** Try "Start the dev server in a phux pane and tell me
+  when it's ready." It keeps using its own shell for quick commands.
+- **A list of who's waiting.** <kbd>Ctrl+A</kbd> then <kbd>q</kbd> jumps to the
+  agent that needs you.
+
+<a id="verify-and-reconnect"></a>
+
+## In OpenCode Desktop
+
+The plugin also puts phux terminals inside OpenCode Desktop, as tabs you can
+close without ending what runs in them.
+
+In a local conversation, enter `/phux`. A tab opens with a shell in your project.
+Ask it for its address:
+
+```sh
+echo "@$PHUX_TERMINAL_ID"
+```
+
+Say it answers `@7`. Start something, close the tab, then enter `/phux @7`. It's
+still running. You can open the same shell from any other terminal too:
+
+```sh
+phux native attach @7
+```
+
+<kbd>Ctrl+]</kbd> steps out of it again, and `exit` ends it.
+
+**The tab stays hidden?** Look in `/terminal`, and find the shell with
+`phux ls opencode`, before you make another one.
 
 ## Optional: use phux for every new terminal
 
-`/terminal` toggles OpenCode's own terminal. To start new tabs in phux
-automatically on macOS with zsh, put this block before prompt setup in
-`~/.zshrc`, adjusting the executable path to `command -v phux`:
+On macOS with zsh, this makes every new OpenCode terminal a phux one. Put it in
+`~/.zshrc`, before your prompt setup:
 
 ```zsh
 # Begin phux for OpenCode
@@ -73,14 +95,12 @@ fi
 # End phux for OpenCode
 ```
 
-New interactive zsh shells started directly by `opencode-pty` print their phux
-address above the prompt, including tabs outside Desktop. Existing tabs and
-noninteractive commands keep their current behavior.
+Each new tab prints its phux address above the prompt. If `command -v phux`
+prints another path than `~/.local/bin/phux`, change it in both places.
 
 ## Update
 
 ```sh
-opencode plugin check
 opencode plugin update @phux/opencode
 ```
 
@@ -90,10 +110,12 @@ opencode plugin update @phux/opencode
 opencode plugin remove @phux/opencode
 ```
 
-The removal command matches the exact configured package; if you pinned a
-version, pass that full package name (for example
-`opencode plugin remove @phux/opencode@VERSION`). Remove the optional block
-from `~/.zshrc` separately if you added it. Reopen OpenCode and check
-`opencode plugin list`. If you installed from a local path, remove that path
-from the `plugins` list in your OpenCode configuration instead. Removing the
-plugin leaves the phux CLI and running shells in place.
+If you added the block to `~/.zshrc`, take that out too. Your running shells stay
+open. If you pinned a version, name it: `@phux/opencode@VERSION`.
+
+[More settings](../integrations/opencode-v2/README.md), such as another phux
+path or socket.
+
+## Next
+
+Give OpenCode a colleague: [agents working together](./agent-quickstart.md).

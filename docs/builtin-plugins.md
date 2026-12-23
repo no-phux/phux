@@ -22,4 +22,4 @@ Reopen the palette to see the new actions.
 
 Choose a [built-in plugin](../plugins/README.md) and check `phux plugin list`.
 Built-ins default to off. If a distro or `[[plugins]]` entry already supplies
-the same ID, phux uses that copy. `phux config check` flags unknown names.
+the same ID, phux uses that copy. `phux config check` warns about unknown names.

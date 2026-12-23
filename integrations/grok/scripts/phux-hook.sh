@@ -21,9 +21,33 @@ run_phux() {
 }
 
 # Does the server serve AgentSession resources? `phux status --json` lists
-# `resource_kinds` under `features` when it does. Probed once per hook.
+# `resource_kinds` under `features` when it does. Probed once per hook. The
+# same answer has a `pane_problem` when this process does not run in the pane
+# its environment names, as one that was detached from it does not: nothing
+# here is about that pane then. PHUX_TIMEOUT bounds that whole answer, so a
+# slow server costs one short wait here and not one per call: the hook has 5 s.
+export PHUX_TIMEOUT="${PHUX_TIMEOUT:-2}"
 streams=no
-case $("$phux" status --json 2>/dev/null) in
+status=$("$phux" status --json 2>/dev/null) || exit 0
+case $status in
+  *'"pane_problem": "'* | *'"pane_problem":"'*) exit 0 ;;
+esac
+# A phux of another protocol major gets no reports: a command could mean
+# something else there. One that does not name its protocol is not refused.
+major=
+case $status in
+  *'"client_protocol"'*'"major"'*)
+    major=${status#*'"client_protocol"'}
+    major=${major#*'"major"'}
+    major=${major#*:}
+    major=${major# }
+    major=${major%%[!0-9]*}
+    ;;
+esac
+if [ "${major:-1}" != 1 ]; then
+  exit 0
+fi
+case $status in
   *'"resource_kinds"'*) streams=yes ;;
 esac
 
@@ -115,7 +139,8 @@ emit_transcript() {
   [ -n "$payload" ] || return 0
   [ -s "$payload" ] || return 0
   entry=$(mktemp 2>/dev/null) || return 0
-  if "$phux" agent hook-transcript < "$payload" > "$entry" 2>/dev/null && [ -s "$entry" ]; then
+  # Older helpers ignore the hint and still emit the entry.
+  if PHUX_AGENT_KIND=grok "$phux" agent hook-transcript < "$payload" > "$entry" 2>/dev/null && [ -s "$entry" ]; then
     emit_once "$entry" --type provider_raw --data -
   fi
   rm -f "$entry"

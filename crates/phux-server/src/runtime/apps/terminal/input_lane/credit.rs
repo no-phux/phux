@@ -48,6 +48,14 @@ pub(crate) struct InputCredits {
 }
 
 impl InputCredits {
+    /// `terminal_id` took input without a credit: nothing is ahead of it, so
+    /// it has drained.
+    pub(crate) fn drained(&mut self, terminal_id: &WireResourceId) {
+        if !self.stalled.is_empty() {
+            self.stalled.remove(terminal_id);
+        }
+    }
+
     /// A credit for `terminal_id`, waiting up to [`INPUT_STALL_LIMIT`] for
     /// one. `Ok(None)` when the id names no local Terminal: the lane then
     /// applies its own not-found and authority handling.
@@ -61,7 +69,21 @@ impl InputCredits {
         state: &SharedState,
         terminal_id: &WireResourceId,
     ) -> Result<Option<InputCredit>, InputStalled> {
-        let Some(pool) = credit_pool(state, terminal_id) else {
+        self.acquire_from(None, state, terminal_id).await
+    }
+
+    /// [`Self::acquire`] from `pool` when the caller has already found it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::acquire`].
+    pub(crate) async fn acquire_from(
+        &mut self,
+        pool: Option<InputCreditPool>,
+        state: &SharedState,
+        terminal_id: &WireResourceId,
+    ) -> Result<Option<InputCredit>, InputStalled> {
+        let Some(pool) = pool.or_else(|| credit_pool(state, terminal_id)) else {
             self.stalled.remove(terminal_id);
             return Ok(None);
         };
@@ -185,6 +207,22 @@ mod tests {
         assert!(credit.is_some_and(|credit| credit.is_from(&pool)));
         drop(held);
         assert_eq!(pool.available(), INPUT_CREDITS);
+    }
+
+    /// Input written without a credit shows the pane drained, as taking one
+    /// does: the next stall gets its full wait again.
+    #[tokio::test(flavor = "current_thread", start_paused = true)]
+    async fn an_inline_write_ends_a_remembered_stall() {
+        let state = SharedState::new();
+        let (wire, pool) = terminal(&state);
+        let _held: Vec<_> = std::iter::from_fn(|| pool.try_take()).collect();
+        let mut credits = InputCredits::default();
+        assert!(credits.acquire(&state, &wire).await.is_err());
+
+        credits.drained(&wire);
+        let started = tokio::time::Instant::now();
+        assert!(credits.acquire(&state, &wire).await.is_err());
+        assert!(started.elapsed() >= INPUT_STALL_LIMIT, "it waited");
     }
 
     /// An id naming no local Terminal takes no credit; the lane refuses it.

@@ -273,6 +273,8 @@ fn installed_update_preferences_persist_and_protocol_warnings_survive_search() {
         size: 1,
         protocol: "999.0".into(),
     });
+    // Waiting is no failure. Going on past a server is what warns.
+    desk.updater.go_on_anyway();
     let mut runtime = runtime(desk);
     assert!(runtime.find("set-update-auto").is_some());
     assert!(runtime.find("set-update-phux").is_some());

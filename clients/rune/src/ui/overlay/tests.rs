@@ -18,6 +18,7 @@ mod help;
 mod motion;
 mod rail;
 mod stack;
+mod updates;
 use crate::test_support::GALLERY;
 
 const SCREEN: &str = "\x1b[2J\x1b[H\x1b[1;38;5;208m✻\x1b[0m Welcome to \x1b[1mClaude Code\x1b[0m\r\n\r\n\
@@ -463,6 +464,7 @@ fn a_menu_pick_runs_its_action_and_a_locked_tab_cannot_close() {
             name: "work".into(),
             resources: Vec::new(),
             active: true,
+            stacked: Vec::new(),
             locked: true,
         }];
         d.pointer.menu_for = crate::desk::MenuFor::Tab([7; 16]);

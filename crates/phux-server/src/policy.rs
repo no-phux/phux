@@ -78,6 +78,32 @@ pub(crate) fn held_terminals(
         .chain(document)
 }
 
+/// The sessions `command` ends through the panes it names, sorted: a
+/// `HOLD_CLOSE` with `end_session`. Which they are changes when a pane moves,
+/// so an approval keeps the ones it was opened for.
+pub(crate) fn sessions_ended_through_panes(
+    s: &crate::state::ServerState,
+    command: &phux_protocol::wire::frame::Command,
+) -> Vec<phux_core::SessionKey> {
+    use phux_protocol::wire::frame::Command;
+    let Command::HoldClose {
+        ids,
+        end_session: true,
+        ..
+    } = command
+    else {
+        return Vec::new();
+    };
+    let registry = s.registry();
+    let mut sessions: Vec<_> = (ids.iter())
+        .filter_map(|id| registry.session_of(s.idspace.resource_from_wire(id)?))
+        .filter_map(|session| registry.session_key(session))
+        .collect();
+    sessions.sort_unstable();
+    sessions.dedup();
+    sessions
+}
+
 /// The tracing target every authorization decision logs under.
 pub(crate) const POLICY_TARGET: &str = "phux_server::policy";
 

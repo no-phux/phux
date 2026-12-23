@@ -14,6 +14,16 @@ categories = ["command-line-interface", "network-programming", "encoding"]
 [lints]
 workspace = true
 
+[features]
+# Protocol 2, beside the 1.x wire. Off by default, and it only compiles the
+# `v2` module in: no 1.x code may look at it. Goes away when 2.0 replaces 1.x.
+line2 = []
+
+[[test]]
+name = "v2"
+path = "tests/v2/main.rs"
+required-features = ["line2"]
+
 [dependencies]
 thiserror.workspace = true
 bytes.workspace = true

@@ -111,7 +111,7 @@ Times are Unix seconds. `expires` must exceed `issued` by 1–86,400 seconds.
 underscores or hyphens. A `round` has 32 hex digits; an `operation` is a
 nonzero lowercase 32-hex string.
 
-For [signed reports](./remote.md#signed-fleet-reports), `counts` lists
+For [signed reports](./remote-reference.md#signed-fleet-reports), `counts` lists
 `working`, `blocked`, `idle`, `done` and `unknown`. A local report counts as
 one leaf. `missing` names absent children and `degraded` names children that
 reported partial coverage; both lists are sorted. No observations, a future

@@ -148,6 +148,10 @@ shape with `PHUX_BLESS_FROZEN=<format>` and give every new field a value by
 hand; the check fails if a released fixture loses a value, the newest differs
 from this build, or a field is left empty.
 
+The organization store and the upgrade blob are written from their own types
+(`org_store/v1/` and `upgrade/blob/v1.rs` in `phux-server`), so other crates may
+rename theirs. A sweeping rename must leave those files alone.
+
 ## MCP pane results
 
 Successful [foreground calls](./agents.md#mcp) return one object. V is
@@ -158,7 +162,7 @@ Successful [foreground calls](./agents.md#mcp) return one object. V is
 | `phux_ls` | 4 | `hosts`, `hosts_complete`, `resources`, `sessions`, `terminals`, `unreachable` |
 | `phux_snapshot` | 3 | Numeric `pane`, `cols`, `rows`, `cursor`, `lines`, `scrollback`, `cells?`, `rendered?`, `rendered_error?`, `soft_wrap?`, `title?`, `truncated?`, `truncated_reason?` |
 | `phux_watch` | 3 | `events[]` in push order, `count` |
-| `phux_wait` | — | `outcome` (`met`/`timed_out`), `polls` |
+| `phux_wait` | 3 | `outcome` (`met`/`timed_out`), `polls`, and the last screen's `phux_snapshot` fields |
 | `phux_send_keys`, `phux_paste` | 1 | `sent`, `pane`, `terminal_id`, `terminal_ids`, `events`, `resource_id?`; paste adds `untrusted` |
 | `phux_upload` | 1 | `receipt` |
 | `phux_run` | 1 | `command`, `duration_ms`, `exit_code`, `output`, `truncated` |
@@ -267,7 +271,7 @@ platforms reject `--open` with exit 2.
 
 Only `direct-release` is mutable. Other sources allow `--check` but refuse
 even `--dry-run` before fetching (exit 2): `nix` → `update_immutable_store`;
-`homebrew`/`cargo`/`pacman`/`apt`/`dnf` → `update_package_managed`; `unknown`
+`homebrew`/`cargo`/`mise`/`pacman`/`apt`/`dnf` → `update_package_managed`; `unknown`
 → `update_source_unsupported`. `native_command` is null for `direct-release`
 and `unknown`.
 
@@ -275,11 +279,11 @@ Other errors: exit 2 for `update_invalid_tag`/`update_unsupported_platform`;
 exit 1 for `update_fetch_failed`, `update_checksum_invalid`,
 `update_checksum_mismatch`, `update_signature_invalid`,
 `update_archive_rejected`, `update_install_failed`, `update_no_backup`,
-`internal_error`, `json_serialize`, or the downgrade refusal. For `next` to
-`next`, packaging embeds up to 512 ancestor SHAs via `PHUX_NEXT_ANCESTORS`; a
+`internal_error`, `json_serialize`, or the downgrade refusal. On `next`
+and `blood`, packaging embeds up to 512 ancestor SHAs via `PHUX_BUILD_ANCESTORS`; a
 known ancestor gives `update_available: false` on check and
 `update_downgrade_refused` (exit 1) on install; another SHA is an upgrade.
-`--version` pins stable tags and cannot combine with `--channel next`.
+`--version` pins stable tags and cannot combine with `--channel next` or `blood`.
 
 ## Upgrade result
 
@@ -287,6 +291,10 @@ known ancestor gives `update_available: false` on check and
 `socket`, `previous_version` (the server's version before the restart) and
 `version` (the version serving after it). Either is null when the server did
 not answer `whoami` in time.
+
+An upgrade keeps each pane's tags, links and notes. 0.188.0 and older never
+handed them over, so the upgrade away from one of those loses them, once: set
+them again afterwards.
 
 ## Session archive JSON
 

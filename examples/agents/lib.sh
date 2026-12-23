@@ -34,6 +34,9 @@ _phux_server_pid=""
 
 # Start the throwaway server and block until its socket is bound.
 phux_start_server() {
+    # Without this the pane runs your login shell, with the empty HOME above.
+    mkdir -p "$XDG_CONFIG_HOME/phux"
+    printf '[defaults]\nshell = "/bin/sh"\n' >"$XDG_CONFIG_HOME/phux/config.toml"
     local attempt
     "$PHUX" server --session "$PHUX_SESSION" --socket "$PHUX_SOCKET" --exit-after-idle 60 \
         >"$EXAMPLE_TMPDIR/server.log" 2>&1 &
@@ -69,20 +72,4 @@ phux() {
 
 section() {
     printf '\n=== %s ===\n' "$*"
-}
-
-# A deliberate miss must be timeout (124), never a missing server/target.
-phux_expect_timeout() {
-    local rc
-    if phux wait "$@"; then
-        echo "examples/agents: expected a wait timeout, got success" >&2
-        return 1
-    else
-        rc=$?
-    fi
-    if [[ "$rc" -ne 124 ]]; then
-        echo "examples/agents: wait failed unexpectedly (exit $rc)" >&2
-        return "$rc"
-    fi
-    echo "  timed out as expected (exit 124)"
 }

@@ -9,6 +9,8 @@ import {
 import { applyServerEvent, applyV1Event, deletedSessionId } from "./events.js";
 import { OpenCodeLifecycle } from "./lifecycle.js";
 import { createPhuxTools, type PhuxToolDefinition, type ToolContext, type ToolResult } from "../../runtime/src/tools.js";
+import { confirmOwnPane } from "../../runtime/src/own-pane.js";
+import { setIntegrationUpdate } from "../../runtime/src/version-gate.js";
 import { PARENT_PANE_RULE, parentPane } from "./parent.js";
 import { DEFAULT_MAX_TERMINALS, OwnedTerminals } from "./terminals.js";
 
@@ -25,6 +27,15 @@ export interface PhuxOpenCodeV2Options {
   readonly serverLifecycle?: boolean;
 }
 
+/** This process's environment, naming a pane only when it runs in it. */
+function ownEnvironment(options: PhuxOpenCodeV2Options): NodeJS.ProcessEnv {
+  setIntegrationUpdate("opencode plugin update @phux/opencode");
+  return confirmOwnPane(process.env, {
+    ...(options.executable === undefined ? {} : { executable: options.executable }),
+    onProblem: (problem) => console.error(`phux OpenCode: ${problem}`),
+  });
+}
+
 /**
  * OpenCode V2 server plugin.
  *
@@ -37,7 +48,7 @@ const plugin = Plugin.define({
   id: "phux",
   async setup(ctx) {
     const options = readOptions(ctx.options);
-    const environment = process.env;
+    const environment = ownEnvironment(options);
     const reportLifecycle = environment.PHUX_AGENT_REPORTING !== "0" && options.serverLifecycle === true;
     const environmentTarget = readEnvironmentTarget(environment.PHUX_TARGET);
     const parent = parentPane(environment.PHUX_TERMINAL_ID);
@@ -159,7 +170,7 @@ async function server(_input: unknown, value?: unknown): Promise<V1Hooks> {
     cfg.mcp ??= {};
     cfg.mcp.phux ??= { type: "local", command: [options.executable ?? "phux", "mcp"] };
   };
-  const parent = parentPane(process.env.PHUX_TERMINAL_ID);
+  const parent = parentPane(ownEnvironment(options).PHUX_TERMINAL_ID);
   // A shared `opencode serve` inherits whichever pane started it.
   if (process.env.PHUX_AGENT_REPORTING === "0" || parent === null || process.argv.includes("serve")) return { config };
   const lifecycle = new OpenCodeLifecycle({

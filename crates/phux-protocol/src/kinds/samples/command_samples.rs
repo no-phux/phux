@@ -139,6 +139,14 @@ fn org_command_samples() -> Vec<(Command, &'static Rule)> {
                 session: session_key(),
                 lifetime: SessionLifetime::Ephemeral,
             },
+            &C_SESSION_SET_EPHEMERAL,
+        ),
+        (
+            Command::SessionSetLifetime {
+                operation: operation(),
+                session: session_key(),
+                lifetime: SessionLifetime::Persistent,
+            },
             &C_SESSION_ORGANIZE,
         ),
         (
@@ -165,10 +173,11 @@ fn org_command_samples() -> Vec<(Command, &'static Rule)> {
                 name: None,
                 on_exit: ExitPolicy::Remove,
                 launch_mode: LaunchMode::Immediate,
+                retain_secs: None,
             },
             &C_RESOURCE_CREATE,
         ),
-        (Command::ResourceCreate { operation: operation(), session: session_key(), kind: ResourceKind::Terminal, launch: None, name: None, on_exit: ExitPolicy::Retain, launch_mode: LaunchMode::Immediate, placement: Some(Box::new(crate::wire::frame::CreatePlacement::NewGroup)) }, &C_RESOURCE_CREATE_PLACED),
+        (Command::ResourceCreate { operation: operation(), session: session_key(), kind: ResourceKind::Terminal, launch: None, name: None, on_exit: ExitPolicy::Retain, launch_mode: LaunchMode::Immediate, placement: Some(Box::new(CreatePlacement::NewGroup)), retain_secs: None }, &C_RESOURCE_CREATE_PLACED),
         (
             Command::ResourceMove {
                 operation: operation(),
@@ -595,6 +604,14 @@ pub(crate) fn command_samples() -> Vec<(Command, &'static Rule)> {
                 end_session: false,
             },
             &C_HOLD_CLOSE,
+        ),
+        (
+            Command::HoldClose {
+                ids: vec![terminal()],
+                grace_ms: 60_000,
+                end_session: true,
+            },
+            &C_HOLD_CLOSE_SESSION,
         ),
         (
             Command::ReopenClosed {

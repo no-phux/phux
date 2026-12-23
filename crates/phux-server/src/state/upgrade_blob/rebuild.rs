@@ -83,7 +83,7 @@ impl ServerState {
         if arranged_now {
             crate::state::org::ensure_arrangements(&mut org);
         }
-        self.sessions.registry = phux_core::Registry::new(org);
+        self.sessions.install(org);
         self.bind_session_wires(blob, &keyed)?;
         Ok((keyed, arranged_now))
     }
@@ -137,7 +137,7 @@ impl ServerState {
     pub(in crate::state) fn restore_upgrade_metadata(&mut self, blob: &StateBlob) {
         for entry in &blob.metadata {
             if let Some(pane) = entry.pane {
-                self.restore_unseen(blob, pane, &entry.value);
+                self.restore_pane_metadata(blob, pane, &entry.key, &entry.value);
                 continue;
             }
             let scope = entry

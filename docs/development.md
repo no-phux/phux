@@ -40,7 +40,7 @@ mise exec github:jdx/jdix@1.1.0 -- jdix x --no-build \
   .#actionlint .#shellcheck .#just .#nodejs_26 .#python3 .#jq .#minisign -- just guards
 ```
 
-For integrations, keep Node 26, npm and Bun on PATH and run:
+For integrations, keep Node 26.15.1 or newer, npm and Bun on PATH and run:
 
 ```sh
 mise exec github:jdx/jdix@1.1.0 -- jdix x --no-build .#just -- just agent-integrations-check
@@ -338,6 +338,21 @@ other platforms' counts are not comparable. To accept a new baseline, run
 `just perf-icount --update`, commit the file with the change that justifies
 it, and add a `Perf-Baseline: update` commit trailer or the `perf-baseline`
 PR label. CI reads the label from the event, so add it before `ci` runs.
+
+Typing is measured on two paths, never averaged: the server writes plain text
+to the pane where it reads it, and queues every other key through three
+threads (Enter, Ctrl keys, and all keys once a program turns on the Kitty
+keyboard protocol).
+
+| What | How |
+| --- | --- |
+| Instructions per key and per output chunk | `key_inline`, `key_queued` and `output_forward` in `just perf-icount` |
+| State locks, allocations and thread handoffs per key | `crates/phux-server/tests/key_path.rs`: exact, and changed only on purpose |
+| Time between hops of a real server | `python3 benchmarks/echo_hops.py gate BEFORE AFTER`, two release builds on a quiet machine |
+| A live server | `echo.inline` and `echo.server` in `phux perf` |
+
+`gate` runs `BEFORE` against itself to learn the noise first. Add
+`--slow-after` with the same build twice to see it fail.
 
 Build observability: `just timings -p phux` (one package's Cargo timeline;
 compare like with like), `just dep-stats` (the whole lock graph;

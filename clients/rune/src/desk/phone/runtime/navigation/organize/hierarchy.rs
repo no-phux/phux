@@ -39,6 +39,7 @@ fn crowded(size: (u32, u32)) -> (std::sync::Arc<Client>, Runtime<Desk>) {
                     name: format!("Release {id:02}"),
                     resources: [first, first + 1].map(ResourceId::local).to_vec(),
                     active: true,
+                    stacked: Vec::new(),
                     locked: false,
                 },
                 Tab {
@@ -46,6 +47,7 @@ fn crowded(size: (u32, u32)) -> (std::sync::Arc<Client>, Runtime<Desk>) {
                     name: "Operations".into(),
                     resources: vec![ResourceId::local(first + 2)],
                     active: false,
+                    stacked: Vec::new(),
                     locked: false,
                 },
             ];
@@ -149,6 +151,7 @@ fn crowded_sessions_open_on_a_pane_deep_in_the_current_session() {
                 name: format!("Build {n}"),
                 resources: vec![ResourceId::local(u32::from(n))],
                 active: n == 1,
+                stacked: Vec::new(),
                 locked: false,
             })
             .collect();

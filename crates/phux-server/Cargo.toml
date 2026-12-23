@@ -22,6 +22,9 @@ measure = []
 # `policy::testing::FnPolicy`, a scripted HELLO engine for other crates'
 # live-server tests. Never enabled by a runtime dependency.
 testing = []
+# Compiles the unfinished 2.0 code in beside 1.x. It changes nothing that runs,
+# and no release turns it on.
+line2 = ["phux-protocol/line2"]
 
 
 [dependencies]
@@ -121,7 +124,9 @@ rusqlite.workspace = true
 [dev-dependencies]
 # `socket`: a test sizes its flood from the consumer socket's send buffer.
 nix = { version = "0.31", default-features = false, features = ["socket"] }
-phux-frozen.workspace = true
+phux-frozen = { workspace = true, features = ["sqlite"] }
+# Random command sequences for the organization model.
+proptest.workspace = true
 # Terminal fixtures for the host's own tests.
 phux-terminal = { workspace = true, features = ["test-support"] }
 phux-terminal-api = { workspace = true, features = ["test-support"] }
@@ -136,6 +141,8 @@ phux-client-core = { workspace = true, features = ["native-engine"] }
 phux-vt = { workspace = true, features = ["kitty"] }
 # Shared integration-test scaffolding, built once as an rlib.
 phux-server-testkit.workspace = true
+# Checks that the creator registry keeps its side of the contract.
+phux-creator-kit = { path = "../phux-creator-kit" }
 # `testing` adds `DropProxy` for the send-window tests. `relay`: the relay
 # e2e test runs the production relay. Dev-only: the relay must never depend
 # on phux-server (ADR-0051).
@@ -145,6 +152,21 @@ phux-dial = { workspace = true, features = ["relay", "testing"] }
 name = "stress"
 path = "tests/stress/main.rs"
 required-features = ["stress"]
+
+[[test]]
+name = "creators"
+path = "tests/creators/main.rs"
+required-features = ["line2"]
+
+[[test]]
+name = "store2"
+path = "tests/store2/main.rs"
+required-features = ["line2"]
+
+[[test]]
+name = "edge2"
+path = "tests/edge2/main.rs"
+required-features = ["line2"]
 
 [[test]]
 name = "perf"

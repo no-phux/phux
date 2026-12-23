@@ -2,6 +2,7 @@
 //! over ssh, redeeming it, storing the pair, and retiring the old one.
 
 use phux_dial::TlsClientIdentity;
+use phux_dial::enroll::CONFIRM_WAIT;
 use phux_server::workload::{ClientRequest, IssuedIdentity};
 
 use super::events::{EnrollEvent, Retired};
@@ -212,6 +213,14 @@ pub(crate) fn enroll_with_ticket(
     let rt = crate::commands::build_cli_runtime()
         .map_err(|err| format!("could not build a runtime: {err}"))?;
     let enrollment = phux_protocol::enroll::Request { ticket, csr };
+    if let Some(code) =
+        phux_server::workload::tickets::pairing_code(&enrollment.ticket, &enrollment.csr)
+    {
+        info!(
+            "pairing code {}: if the server asks, check it shows the same",
+            crate::commands::pair::spaced_code(&code)
+        );
+    }
     let chain = if phux_dial::iroh::is_iroh(endpoint) {
         enroll_over_iroh(&rt, endpoint, pinned, &enrollment)?
     } else {
@@ -241,7 +250,9 @@ fn enroll_over_iroh(
     // Finding the server by key, punching through, or falling back to a
     // relay can take most of the iroh dial's own bound; the exchange then
     // gets the usual deadline. Timing out mid-exchange can spend the ticket.
-    let deadline = dial.timeout + probe_deadline();
+    // ponytail: the iroh exchange reports no phases, so the confirm hold is
+    // added up front; an unanswering endpoint fails that much later.
+    let deadline = dial.timeout + probe_deadline() + CONFIRM_WAIT;
     rt.block_on(async {
         tokio::time::timeout(deadline, phux_dial::iroh::enroll(&dial, enrollment)).await
     })
@@ -285,12 +296,22 @@ fn enroll_over_quic(
         trust: dial.trust,
         inner: dial.inner,
     };
+    // Once the request is out, the server may hold it for the person
+    // (`phux pair --confirm`): the reply then gets that long too.
+    let sent = std::sync::atomic::AtomicBool::new(false);
     rt.block_on(async {
-        tokio::time::timeout(
-            probe_deadline(),
-            phux_dial::enroll::enroll(&enroll_dial, enrollment),
-        )
-        .await
+        let exchanged = phux_dial::enroll::enroll_observed(&enroll_dial, enrollment, |phase| {
+            if phase == phux_dial::enroll::EnrollPhase::Read {
+                sent.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        });
+        let mut exchanged = std::pin::pin!(exchanged);
+        match tokio::time::timeout(probe_deadline(), &mut exchanged).await {
+            Err(_) if sent.load(std::sync::atomic::Ordering::Relaxed) => {
+                tokio::time::timeout(CONFIRM_WAIT + probe_deadline(), exchanged).await
+            }
+            answered => answered,
+        }
     })
     .map_err(|_| "the server did not answer the enrollment in time".to_owned())?
     .map_err(|err| err.to_string())

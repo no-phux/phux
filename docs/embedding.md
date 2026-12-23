@@ -20,6 +20,16 @@ ViewSource ─▶ create_view ─▶ view id ─▶ acquire_view ─▶ GridFram
 Event wake ─▶ drain/invalidate ─▶ acquire changed views/documents
 ```
 
+## The Swift and Kotlin library is ending
+
+phux 2.0 has no `PhuxMobileFFI.xcframework` and no Android archive. The last 1.x
+release is the last one with them, and they speak only the 1.x protocol, so an
+app built on them can't connect to a 2.0 server. This does not affect the phux
+phone apps, which don't use them.
+
+Before you move to 2.0, build your app on `phux-client-runtime` from Rust, as
+below, or [drive phux from a program](./building.md).
+
 ## Any Rust toolkit
 
 The `engine` feature is on by default. `options.control.attach` selects the

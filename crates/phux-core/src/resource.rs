@@ -314,7 +314,8 @@ pub struct Provenance {
     /// The operation that created it, so a late retry can be matched.
     pub operation: OperationId,
     /// The resource it is bound to or was opened from. May name a resource
-    /// that no longer exists.
+    /// that no longer exists. Which of the two it is, and whether it still
+    /// holds, only [`Org::bound_to`](crate::Org::bound_to) says.
     #[serde(default)]
     pub parent: Option<ResourceKey>,
 }
@@ -372,8 +373,8 @@ pub struct ResourceDescriptor {
     pub key: ResourceKey,
     /// Which facet this resource carries.
     pub kind: ResourceKind,
-    /// The live handle of the record's provenance parent, when that parent
-    /// exists.
+    /// The live handle of the resource it is bound to
+    /// ([`Org::bound_to`](crate::Org::bound_to)), when it is bound to one.
     pub parent: Option<ResourceId>,
     /// Terminal facet, present iff `kind == Terminal`.
     pub terminal: Option<TerminalFacet>,

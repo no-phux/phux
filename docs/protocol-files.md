@@ -161,7 +161,7 @@ port through a TCP forward (`LocalForwards::ensure` in `phux-client-runtime`).
 | `stale` | Registered process exited, or nothing accepts on the port. |
 | `not_loopback` | Registered URL is not plain HTTP on loopback. |
 
-Where to look comes from the provider's [agent manifest](./agents.md#agent-states)
+Where to look comes from the provider's [agent manifest](./agent-reference.md#agent-states)
 `[endpoint]` table. The server reads the session pane's foreground process
 group leader, or the first matching `binaries` process in that group (that is
 `opencode acp`); nothing outside the foreground group is read. It reads

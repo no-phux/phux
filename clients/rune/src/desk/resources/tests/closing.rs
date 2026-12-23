@@ -285,4 +285,5 @@ fn a_reopened_split_tab_opens_every_pane_after_they_restreamed() {
     assert_eq!(unopened(&rt, &client), [], "both panes come back");
 }
 
+mod ending;
 mod undo;

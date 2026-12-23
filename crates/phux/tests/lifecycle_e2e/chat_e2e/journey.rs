@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use phux_client::conversation::ConversationRoute;
 
-use super::{Peers, has_body, hermetic, invoke, read_chat, success, text};
+use super::{Peers, common, has_body, hermetic, invoke, read_chat, success, text};
 
 #[test]
 #[ignore = "isolated real paired QUIC hub; e2e lane"]
@@ -243,4 +243,22 @@ fn assert_no_terminal_access(record: &str) {
                 .await;
         assert!(matches!(reply, Ok(Err(_))));
     });
+}
+
+#[test]
+#[ignore = "isolated real paired QUIC hub; e2e lane"]
+fn no_keeper_outlives_the_two_sides() {
+    let peers = Peers::new();
+    peers.connect();
+    let keepers: Vec<u32> = [&peers.hub, &peers.peer]
+        .into_iter()
+        .filter_map(|side| common::keeper(&side.join("state/phux")))
+        .collect();
+    assert!(!keepers.is_empty(), "connecting starts a keeper");
+    drop(peers);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while keepers.iter().any(|pid| common::process_exists(*pid)) {
+        assert!(Instant::now() < deadline, "{keepers:?} are still there");
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }

@@ -7,8 +7,8 @@
     "format:check": "oxfmt --check .",
     "lint": "oxlint -c oxlint.config.ts --type-aware --deny-warnings --report-unused-disable-directives-severity error .",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "bun test",
-    "check": "bun run format:check && bun run typecheck && bun run lint && bun test"
+    "test": "bun test --parallel=4",
+    "check": "bun run format:check && bun run typecheck && bun run lint && bun run test"
   },
   "devDependencies": {
     "@types/bun": "1.4.4",

@@ -226,3 +226,35 @@ async fn resource_pick_focuses_inventory_pane_without_a_tui_layout() {
     assert_eq!(state.mirror.focused_resource.as_ref(), Some(&target));
     assert_eq!(state.mirror.workspace.groups.len(), 1);
 }
+
+/// A pick by tab and pane waits for the session's own layout: `ATTACHED`
+/// brings only a one-pane fallback, which has no second tab to select.
+#[tokio::test(flavor = "current_thread")]
+async fn a_tab_and_pane_pick_outlasts_the_attach_fallback() {
+    let mut rig = LoopRig::plain();
+    rig.state.pick.window = Some(1);
+    rig.state.pick.pane = Some(1);
+    let LoopRig {
+        mut state,
+        mut client,
+        server: _server,
+        mut out,
+    } = Box::pin(rig.bootstrapped(initial_attached())).await;
+
+    let (second, beside) = (ResourceId::local(2), ResourceId::local(3));
+    let mut stored = ArrangementDoc::single(ResourceId::local(1));
+    stored.add_unnamed_group(second.clone());
+    stored.groups[1].state.tree = crate::layout::split_at(
+            &crate::layout::LayoutNode::Leaf(second.clone()),
+            &second,
+            &beside,
+            crate::layout::SplitDir::Horizontal,
+            0.5,
+        )
+        .ok();
+    stored.select(0);
+    settle_layout(&mut state, &mut client, &mut out, Some(stored)).await;
+
+    assert_eq!(state.mirror.workspace.active, 1);
+    assert_eq!(state.mirror.focused_resource, Some(beside));
+}

@@ -12,6 +12,7 @@ fn phone_desk(tabs: u8) -> Desk {
     desk.phone.as_mut().expect("a phone").keyboard = false;
     desk.connection.tabs.list = (0..tabs)
         .map(|i| crate::desk::Tab {
+            stacked: Vec::new(),
             locked: false,
             id: [i; 16],
             name: format!("tab {i}"),
@@ -127,6 +128,7 @@ fn the_active_tab_is_brought_whole_into_the_strip() {
     desk.settings_open = false;
     desk.connection.tabs.list = (0..6u8)
         .map(|i| crate::desk::Tab {
+            stacked: Vec::new(),
             locked: false,
             id: [i; 16],
             name: format!("a tab with a long name {i}"),

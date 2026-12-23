@@ -1,4 +1,4 @@
-use phux_protocol::ids::SessionId;
+use phux_protocol::ids::{ResourceId, SessionId};
 use phux_protocol::wire::frame::{Command, OrgFilter, Refusal};
 use tracing::{debug, info};
 
@@ -9,7 +9,7 @@ use crate::org::{self, OrgError, OrgOutcome};
 
 use super::apply_mutation;
 use super::{LayoutMutation, LayoutOpsError, ReadArrangement};
-use crate::layout::adopt_unarranged_groups;
+use crate::layout::{adopt_unarranged_groups, rebase};
 
 /// Layout client over a dedicated [`Connection`], allocating request ids from
 /// `first_request_id`.
@@ -202,20 +202,45 @@ impl<'a> LayoutOps<'a> {
         .await
     }
 
-    /// Replace the arrangement with exactly `workspace`.
+    /// Save `edited`, a copy of the arrangement this client read as `base`
+    /// and then changed. The change is redone on a fresh read
+    /// ([`rebase`]), so what another client did since `base` stays; nothing
+    /// is sent when the server already holds the result. Returns the
+    /// arrangement as stored.
     ///
     /// # Errors
     ///
-    /// As [`Self::mutate`].
-    pub async fn write_and_confirm(
+    /// As [`Self::mutate`], and [`LayoutOpsError::Overlap`] when another
+    /// client changed the same tab: nothing was written.
+    pub async fn save(
         &mut self,
-        workspace: &ArrangementDoc,
+        base: &ArrangementDoc,
+        edited: &ArrangementDoc,
     ) -> Result<ArrangementDoc, LayoutOpsError> {
-        self.edit_arrangement(|document| {
-            document.clone_from(workspace);
-            Ok(())
-        })
-        .await
+        for _ in 0..org::MAX_CAS_ATTEMPTS {
+            let read = self.read_arrangement().await?;
+            let gone = |pane: &ResourceId| pane.is_local() && read.handles.key(pane).is_none();
+            let merged = rebase(base, edited, &read.document, gone).inspect_err(|conflict| {
+                info!(
+                    arrangement = %read.key,
+                    reason = %conflict,
+                    path = "arrangement",
+                    "arrangement save refused"
+                );
+            })?;
+            // Compared as each would be written: focus is no change.
+            let written = |document: &ArrangementDoc| {
+                crate::layout::wire::to_protocol(document, &read.handles, &read.binding)
+            };
+            if written(&merged)? == written(&read.document)? {
+                return Ok(merged);
+            }
+            if let Some(written) = self.replace(&read, &merged).await? {
+                return Ok(written);
+            }
+        }
+        log_conflict_exhausted();
+        Err(LayoutOpsError::Conflict)
     }
 
     const fn allocate_request_id(&mut self) -> u32 {

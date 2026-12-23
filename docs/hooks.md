@@ -53,7 +53,9 @@ scalars compared as strings. Omit `when` to match every firing. A string
 
 Context keys arrive as `PHUX_<KEY>` (`exit-code` is `PHUX_EXIT_CODE`), plus
 `PHUX_EVENT` and `PHUX_SOCKET`, so a plain `phux` in the hook talks to the
-firing server.
+firing server. `PHUX_TERMINAL_ID` is the pane the event is about: name it
+(`@$PHUX_TERMINAL_ID`) to act on it. A hook does not run in that pane, so its
+mail is not [signed as it](./agent-reference.md#which-pane-is-yours).
 
 At most 8 hooks run at once, each killed after 30 seconds; faster events are
 dropped. [Plugin](./plugins.md) event hooks all run; first-match-wins is for

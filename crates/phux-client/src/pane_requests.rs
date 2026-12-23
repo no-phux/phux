@@ -32,8 +32,8 @@ pub struct SpawnRequest {
     /// Command (and arguments) to run instead of the default shell.
     #[serde(default)]
     pub command: Vec<String>,
-    /// Unplaced spawn only. Keep the pane inspectable this many seconds after its process exits (0:
-    /// the server's default).
+    /// Keep the pane inspectable this many seconds after its process exits (0: the server's
+    /// default). A placed pane also stays in its layout, exited, with its last screen.
     #[schemars(range(min = 0, max = 86400))]
     pub retain_secs: Option<u32>,
     /// Deduplicate an identical spawn. For an unknown placed spawn result, read the receipt with

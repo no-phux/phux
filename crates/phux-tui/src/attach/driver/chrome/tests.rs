@@ -46,7 +46,7 @@ fn a_retained_pane_renders_its_last_grid_with_an_exit_mark_and_refuses_input() {
         status: None,
         signal: Some(9),
     };
-    assert_eq!(signalled.label(), "exited signal 9");
+    assert_eq!(signalled.label(), "killed by signal 9");
     assert_eq!(signalled.compact(), "sig9");
     let unknown = ExitMark {
         status: None,
@@ -307,4 +307,35 @@ fn unseen_marks_reach_the_tab_and_agent_rows_until_seen() {
     unseen.set(other, Some(b"seen"));
     mark_unseen(&mut windows, &mut agents, &workspace, &unseen);
     assert_eq!((windows[0].unseen, agents[0].unseen), (None, None));
+}
+
+/// An exited pane shows no cursor, and its line gives how long it ran when
+/// this client saw it start.
+#[test]
+fn an_exited_pane_hides_its_cursor_and_times_its_line() -> Result<(), String> {
+    let id = ResourceId::local(1);
+    let (kernel, _effects, mut panes) = published_test_state(&[(&id, 20, 4, b"$ ")]);
+    let rect = crate::layout::Rect {
+        x: 0,
+        y: 0,
+        w: 20,
+        h: 4,
+    };
+    let paint = |panes: &mut HashMap<_, _>| {
+        crate::attach::paint::paint_focused_pane(&mut Vec::new(), rect, panes, &kernel, &id, true)
+    };
+    assert!(paint(&mut panes).is_some(), "a live pane shows its cursor");
+    let slot = panes.get_mut(&id).ok_or("slot")?;
+    slot.exited = Some(ExitMark {
+        status: Some(3),
+        signal: None,
+    });
+    slot.ran = Some(std::time::Duration::from_millis(4_240));
+    assert_eq!(slot.exit_line().as_deref(), Some("exited 3 · 4.2 s"));
+    assert_eq!(paint(&mut panes), None, "nothing is left to type into");
+    assert_eq!(
+        supervisory_badge(&panes, Some(&id), None).as_deref(),
+        Some("[ exited 3 · 4.2 s ]")
+    );
+    Ok(())
 }

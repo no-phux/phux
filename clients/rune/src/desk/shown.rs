@@ -479,4 +479,7 @@ mod source_admission;
 mod session_context;
 
 #[cfg(test)]
+mod placing;
+
+#[cfg(test)]
 mod session_ended;

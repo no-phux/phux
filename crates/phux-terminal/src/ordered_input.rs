@@ -6,7 +6,7 @@ use phux_terminal_api::input::{
 use tokio::sync::mpsc;
 
 use crate::TerminalInput;
-use crate::actor::{EncodedInputRequest, InputCreditPool};
+use crate::actor::{EncodedInputRequest, InputCreditPool, SizeWaits};
 use crate::input::{
     InputEncoderSnapshot, PasteOutcome, PerTerminalFocusEncoder, PerTerminalKeyEncoder,
     PerTerminalMouseEncoder, PerTerminalPasteEncoder,
@@ -17,6 +17,7 @@ pub(crate) struct EngineInput {
     pub(crate) encoded: mpsc::Sender<EncodedInputRequest>,
     pub(crate) credits: InputCreditPool,
     pub(crate) snapshot: tokio::sync::watch::Receiver<InputEncoderSnapshot>,
+    pub(crate) sizes: SizeWaits,
     pub(crate) fast: Option<std::sync::Weak<crate::actor::fast_pty::PtyFastPath>>,
 }
 
@@ -45,6 +46,10 @@ impl OrderedInput for EngineInput {
         let TerminalInput::Key(event) = input else {
             return DirectWrite::Busy;
         };
+        // The actor gives the program that size first, and then the key.
+        if self.sizes.is_waiting() {
+            return DirectWrite::Busy;
+        }
         let options = self.snapshot.borrow().key;
         let Some(text) = crate::input::key::legacy_printable(event, options) else {
             return DirectWrite::Busy;

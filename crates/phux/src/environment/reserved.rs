@@ -44,7 +44,8 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
     EnvGroup {
         title: "Set in a pane",
         about: "The server sets these for the program a pane runs. `PHUX_TERMINAL_ID` \
-                is the pane's id as bare digits; `phux` verbs read it to mean \"this pane\".",
+                is the pane's id as bare digits; `phux` verbs read it to mean \"this pane\" \
+                in a process that still runs there.",
         names: &[
             "PHUX_FD_SHRINK_CWD",
             "PHUX_FD_SHRINK_STRICT_CWD",
@@ -130,6 +131,7 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
         names: &[
             "PHUX_ALT_SCREEN_HANDOFF",
             "PHUX_ASKPASS",
+            "PHUX_MCP_SUCCESSOR",
             "PHUX_MISSION_CHILD",
             "PHUX_MISSION_EXPECT_BUSY",
             "PHUX_MISSION_OP",
@@ -207,6 +209,7 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_BINARY",
             "PHUX_BLESS_FROZEN",
             "PHUX_BLESS_WEB_FIXTURE",
+            "PHUX_BUILD_ANCESTORS",
             "PHUX_BUILD_CHANNEL",
             "PHUX_BUILD_SHA",
             "PHUX_CI_MBX",
@@ -227,7 +230,6 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_MINISIGN_SECRET_KEY",
             "PHUX_NEXTEST_FILTERSET",
             "PHUX_NEXTEST_PARTITION",
-            "PHUX_NEXT_ANCESTORS",
             "PHUX_NO_FORGE",
             "PHUX_NO_MBX",
             "PHUX_NVIM_BIN",
@@ -261,6 +263,7 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_WORKTREE_LEASE_SECONDS",
             "PHUX_WORKTREE_OWNER",
             "PHUX_WORKTREE_TAKEOVER",
+            "PHUX_WORK_TEST_OWNED",
         ],
     },
 ];

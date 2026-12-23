@@ -1,3 +1,4 @@
+use phux_core::PrincipalId;
 use phux_core::ids::ResourceId;
 use phux_protocol::ids::LeaseEpoch;
 use phux_protocol::wire::frame::AgentEvent;
@@ -39,6 +40,81 @@ impl ServerState {
         released
     }
 
+    /// Hand `terminal`'s lease to the principal `client` acts as, so it
+    /// outlives `client`'s connection (a `phux take --ttl`): any connection
+    /// of that principal may type and give it back.
+    pub(crate) fn pin_input_lease(&mut self, terminal: ResourceId, client: ClientId) {
+        let taker = crate::policy::WatchedConnection {
+            client,
+            grant: self
+                .connection_grant(client)
+                .cloned()
+                .unwrap_or_else(crate::policy::ConnectionGrant::owner),
+            bearer: self.bearer_admission(client).cloned(),
+        };
+        self.leases.pin(terminal, taker);
+    }
+
+    /// Every lease that outlives its connection on a grant the revocation
+    /// watcher must re-judge (see [`Self::watched_connections`]), as its
+    /// taker.
+    #[must_use]
+    pub(crate) fn watched_leases(&self) -> Vec<crate::policy::WatchedConnection> {
+        self.leases
+            .pinned()
+            .filter(|(_, taker)| !taker.grant.is_owner() || taker.bearer.is_some())
+            .map(|(_, taker)| taker.clone())
+            .collect()
+    }
+
+    /// Release, as the server, every lease `principal` holds past its
+    /// connections: its credential was revoked. The panes released.
+    pub(crate) fn release_principal_leases(&mut self, principal: &PrincipalId) -> Vec<ResourceId> {
+        let panes: Vec<_> = self
+            .leases
+            .pinned()
+            .filter(|(_, taker)| taker.grant.principal() == principal)
+            .map(|(pane, _)| pane)
+            .collect();
+        for pane in &panes {
+            // The lease's TTL goes with it.
+            self.refresh_input_lease_expiry(*pane, false);
+            self.expire_input_lease(*pane);
+        }
+        panes
+    }
+
+    /// Whether someone else's lease on `terminal` keeps `client`'s input
+    /// out: another connection holds it, and it is not a lease of
+    /// `client`'s principal.
+    #[must_use]
+    pub(crate) fn input_blocked(&self, terminal: ResourceId, client: ClientId) -> bool {
+        self.leases.blocked(terminal, client)
+            && self
+                .leases
+                .principal(terminal)
+                .is_none_or(|taker| *taker.grant.principal() != self.actor_for(client).principal)
+    }
+
+    /// `client`'s `RELEASE_INPUT`: release `terminal`'s lease if it is
+    /// `client`'s own (see [`Self::input_blocked`]). `Ok(false)` when nobody
+    /// holds it; `Err` when someone else does, which `give` must not hide.
+    pub(crate) fn give_input_lease(
+        &mut self,
+        terminal: ResourceId,
+        client: ClientId,
+    ) -> Result<bool, ()> {
+        let Some(holder) = self.leases.holder(terminal) else {
+            return Ok(false);
+        };
+        if self.input_blocked(terminal, client) {
+            return Err(());
+        }
+        self.leases.release(terminal, holder);
+        self.journal_lease_changed(terminal, None, Some(client));
+        Ok(true)
+    }
+
     /// Release `terminal`'s lease whoever holds it, as the server (a TTL
     /// expiry); the holder it took the lease from, if any.
     pub(crate) fn expire_input_lease(&mut self, terminal: ResourceId) -> Option<ClientId> {
@@ -49,8 +125,9 @@ impl ServerState {
         Some(holder)
     }
 
-    /// Release every local lease `client` holds (its detach), each in a new
-    /// epoch with `LeaseChanged` journaled, and drop its satellite leases.
+    /// Release every local lease `client`'s connection holds (its detach;
+    /// a principal's lease stays), each in a new epoch with `LeaseChanged`
+    /// journaled, and drop its satellite leases.
     /// Both ledgers clear in this one call, or a pane is left that nobody
     /// can type into.
     pub(super) fn release_all_input_leases(&mut self, client: ClientId) {
@@ -75,9 +152,13 @@ impl ServerState {
     #[must_use]
     pub(crate) fn lease_protected_from(&self, terminal: ResourceId, client: ClientId) -> bool {
         self.leases.holder(terminal).is_some_and(|holder| {
-            holder != client
-                && self.principal_kind(holder).is_human()
-                && !self.principal_kind(client).is_human()
+            // A principal's lease outlives the connection whose grant said
+            // what kind it is.
+            let held_by = self
+                .leases
+                .principal(terminal)
+                .map_or_else(|| self.principal_kind(holder), |taker| taker.grant.kind());
+            holder != client && held_by.is_human() && !self.principal_kind(client).is_human()
         })
     }
 
@@ -93,7 +174,7 @@ impl ServerState {
             .map_or_default(|pane| self.registry().children(pane));
         std::iter::once(document)
             .chain(siblings)
-            .any(|id| self.leases.blocked(id, client))
+            .any(|id| self.input_blocked(id, client))
     }
 
     /// The kind of principal `client` acts as: its grant's, or a person for

@@ -255,20 +255,6 @@ pub(super) fn foreign_session_window_rows(
         .collect()
 }
 
-/// The first window holding `id` as a leaf, if any.
-pub(super) fn window_holding(
-    workspace: &ArrangementDoc,
-    id: &phux_protocol::ResourceId,
-) -> Option<usize> {
-    workspace.groups.iter().position(|window| {
-        window
-            .state
-            .tree
-            .as_ref()
-            .is_some_and(|tree| crate::layout::leaves(tree).contains(id))
-    })
-}
-
 /// The trailing "+ New session" row (opens the name prompt).
 pub(super) fn new_session_item() -> SelectItem {
     SelectItem::new(

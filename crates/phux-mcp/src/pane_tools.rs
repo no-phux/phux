@@ -137,11 +137,10 @@ pub(crate) async fn spawn(args: &Value) -> Result<Value, ToolError> {
     let socket = socket_arg(args)?;
     // A satellite's panes are not this server's, and a pane id from another
     // server's PHUX_SOCKET is meaningless here.
-    let own = request
-        .satellite
-        .is_none()
-        .then(|| phux_client::spawn::own_terminal_id_on(&socket))
-        .flatten();
+    let own = match request.satellite {
+        Some(_) => None,
+        None => phux_client::own_pane::resolve(&socket).target(),
+    };
     // An unplaced spawn joins the pane it was started from (when still live).
     let owner_terminal = match own {
         Some(parent) if request.target.is_none() => phux_client::spawn::owner_pane(&socket, parent)
@@ -482,13 +481,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn timed_retention_refuses_a_placed_spawn_before_connecting() {
+    async fn timed_retention_takes_a_placed_spawn_to_the_server() -> Result<(), serde_json::Error> {
         let args = json!({ "target": "@1", "retain_secs": 30, "socket": "/nonexistent/phux.sock" });
-        let error = spawn(&args).await.unwrap_err();
-        let document: Value = serde_json::from_str(&error.0).unwrap();
-        assert_eq!(document["error"]["code"], "usage_error");
-        let message = document["error"]["message"].as_str().unwrap();
-        assert!(message.contains("drop the duration"), "{message}");
+        let reply = match spawn(&args).await {
+            Ok(document) => document.to_string(),
+            Err(error) => error.0,
+        };
+        let document: Value = serde_json::from_str(&reply)?;
+        assert_ne!(document["error"]["code"], "usage_error", "{document}");
+        Ok(())
     }
 
     #[test]

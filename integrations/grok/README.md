@@ -6,9 +6,11 @@ lifecycle metadata for Grok Build sessions in phux panes. It requires `phux`
 server.
 
 ```sh
-grok plugin marketplace add no-phux/phux
-grok plugin install phux@phux --trust
+grok plugin install 'no-phux/phux#integrations/grok' --trust
 ```
+
+The marketplace route (`grok plugin marketplace add no-phux/phux`) can time out:
+Grok allows 15 seconds for the download.
 
 From a checkout:
 

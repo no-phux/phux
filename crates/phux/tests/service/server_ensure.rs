@@ -507,3 +507,4 @@ fn a_server_start_makes_the_state_dir_owner_only() {
 
 mod adoption;
 mod descriptors;
+mod other_major;

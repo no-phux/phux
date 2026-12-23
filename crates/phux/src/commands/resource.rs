@@ -21,6 +21,18 @@ use crate::commands::json_err::{self, CliError, codes};
 use crate::commands::{ResourceAction, block_on, parse_selector, resolve_target};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_PARTIAL_VIEW, EXIT_USAGE, EXIT_WAIT_TIMEOUT};
 
+/// `target`, else the pane this process runs in, else `None` (the focused
+/// pane).
+pub(crate) fn target_or_own(
+    target: Option<String>,
+    socket: &std::path::Path,
+) -> Result<Option<String>, super::json_err::Refusal> {
+    if target.is_some() {
+        return Ok(target);
+    }
+    crate::environment::default_target_on(socket).map(|own| own.map(|id| format!("@{id}")))
+}
+
 /// `phux resource <action>`.
 pub(crate) fn run(args: crate::commands::ResourceArgs, socket: Option<PathBuf>) -> ExitCode {
     let local_socket = || socket.clone().unwrap_or_else(default_socket_path);
@@ -39,9 +51,12 @@ pub(crate) fn run(args: crate::commands::ResourceArgs, socket: Option<PathBuf>) 
         ),
         ResourceAction::Show { json, target } => {
             // Inside a pane the pane itself is the default target.
-            let own = crate::environment::own_terminal_id().map(|id| format!("@{id}"));
-            let target = target.clone().or(own);
-            run_show(&local_socket(), target.as_deref(), json.json)
+            let socket = local_socket();
+            let target = match target_or_own(target.clone(), &socket) {
+                Ok(target) => target,
+                Err(refusal) => return refusal.emit(json.json),
+            };
+            run_show(&socket, target.as_deref(), json.json)
         }
         ResourceAction::Wait {
             timeout,
@@ -351,6 +366,7 @@ fn print_show(details: &ResourceDetails, json: bool) -> ExitCode {
         "program_status",
         "controller",
         "sized_by",
+        "notes",
         "agent_session",
     ] {
         if let Some(line) = human_field(&doc, key) {

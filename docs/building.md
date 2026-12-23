@@ -23,6 +23,8 @@ Drive a pane from code, show agent activity or report the status of your own pro
 - [Lua](./lua.md): Rex configuration, plugins, and scripts.
 - [Resource kinds](./resource-kinds.md): `phux agent doc serve` publishes a
   typed document over a pipe.
+- [Write a creator](./creators.md): show your own conversations and jobs as
+  blocks. For phux 2.0; not in a release yet.
 - [Agent integrations](./agents.md#agent-setup).
 - [Calling phux from a program](./agent-quickstart.md#call-phux-from-a-program)
   and [Embed phux](./embedding.md).
@@ -109,7 +111,7 @@ no Enter. Without bracketed paste, strip controls and replace line breaks.
 
 `phux` finds the server; `--socket` or `PHUX_SOCKET` picks another. With no
 server, commands exit 1 with `no_server`: tell the user to run `phux server`
-or `phux service install` rather than starting one. Joined [hub](./remote.md#linking-machines)
+or `phux service install` rather than starting one. Joined [hub](./remote-reference.md#linking-machines)
 machines appear as `mini/@7`. A phone speaks the [protocol](./protocol.md)
 over QUIC after `phux pair` and gets wire frames instead of this JSON.
 
@@ -152,7 +154,7 @@ phux agent list --json
 ```
 
 One row per pane (`agent.kind: "unknown"` if none). `terminal` is the address
-other commands take; `state` follows [agent states](./agents.md#agent-states);
+other commands take; `state` follows [agent states](./agent-reference.md#agent-states);
 `attention` sorts rows. Show `explanation` (also `phux agent explain`). `title`
 is the program title, else the pane's `phux rename` label. `address` is the
 `%name`, else `null` with `address_refusal` saying why. `phux agent show --json
@@ -305,7 +307,7 @@ and `PaneDescriptor::ports`).
 ## Host checklist
 
 `phux doctor --json` ends with `checklist`, which clients also get by asking
-the server ([What works here](./troubleshooting.md#what-works-here)):
+the server ([What works here](./troubleshooting.md)):
 
 ```json
 {"schema_version": 1, "items": [{"id": "notifications", "title": "Asks and notifications",

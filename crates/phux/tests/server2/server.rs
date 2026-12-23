@@ -1,0 +1,150 @@
+//! A server of a test's own.
+
+use std::io::Read as _;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::time::{Duration, Instant};
+
+use phux_server::server2::SOCKET;
+use tempfile::TempDir;
+
+/// Longer than anything here takes on a busy machine.
+pub const SOON: Duration = Duration::from_secs(30);
+
+/// Try until it gives something.
+pub fn until<T>(what: &str, mut look: impl FnMut() -> Option<T>) -> T {
+    let end = Instant::now() + SOON;
+    loop {
+        if let Some(found) = look() {
+            return found;
+        }
+        assert!(Instant::now() < end, "never: {what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// The program, with a home of its own and nothing of whoever runs the test.
+pub fn program(home: &Path, dir: &Path) -> Command {
+    let names = ["CARGO_BIN_EXE_phux2-server", "NEXTEST_BIN_EXE_phux2-server"];
+    let binary = names.iter().find_map(std::env::var_os);
+    let mut command = Command::new(binary.expect("cargo says where it built the server"));
+    command
+        .env_clear()
+        .env("HOME", home)
+        .env("PATH", "/usr/bin:/bin:/run/current-system/sw/bin")
+        .env("SHELL", "/bin/sh")
+        // A home inside the temporary directory is a sandbox, which the server
+        // does not guard. This one is to count as a real one.
+        .env("TMPDIR", home.join("tmp"))
+        // As if it were started in a pane of a 1.x phux.
+        .env("PHUX_SOCKET", "/nowhere/phux.sock")
+        .current_dir(home)
+        .arg("--dir")
+        .arg(dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    command
+}
+
+/// Its answer when it is not to start.
+pub fn refused(home: &Path, dir: &Path) -> String {
+    let mut child = program(home, dir).spawn().unwrap();
+    let end = Instant::now() + SOON;
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() >= end {
+            // Not to outlive the test.
+            child.kill().unwrap();
+            child.wait().unwrap();
+            panic!("it serves in {}", dir.display());
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let mut said = String::new();
+    child
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut said)
+        .unwrap();
+    assert!(!status.success(), "it started: {said}");
+    said
+}
+
+pub struct Server {
+    pub home: TempDir,
+    child: Child,
+}
+
+impl Server {
+    pub fn new() -> Self {
+        let home = tempfile::tempdir().unwrap();
+        let child = Self::start(home.path());
+        Self { home, child }
+    }
+
+    fn start(home: &Path) -> Child {
+        let dir = home.join("two");
+        drop(std::fs::remove_file(dir.join(SOCKET)));
+        let mut command = program(home, &dir);
+        let child = command.stderr(Stdio::inherit()).spawn().unwrap();
+        until("a socket", || dir.join(SOCKET).exists().then_some(()));
+        child
+    }
+
+    pub fn dir(&self) -> PathBuf {
+        self.home.path().join("two")
+    }
+
+    pub fn socket(&self) -> PathBuf {
+        self.dir().join(SOCKET)
+    }
+
+    /// End it as the system would.
+    pub fn end(&mut self) -> ExitStatus {
+        self.signal(libc::SIGTERM)
+    }
+
+    fn signal(&mut self, signal: i32) -> ExitStatus {
+        let pid = i32::try_from(self.child.id()).unwrap();
+        // SAFETY: a child of this process that nobody has waited for.
+        #[allow(unsafe_code, reason = "kill(2) on our own child")]
+        let sent = unsafe { libc::kill(pid, signal) };
+        assert_eq!(sent, 0);
+        until("it ends", || self.child.try_wait().unwrap())
+    }
+
+    pub fn restart(&mut self) {
+        assert!(self.end().success());
+        self.again();
+    }
+
+    /// Start it after its end.
+    pub fn again(&mut self) {
+        self.child = Self::start(self.home.path());
+    }
+
+    /// The same, but it has no time to say goodbye to anything.
+    pub fn crash(&mut self) {
+        self.signal(libc::SIGKILL);
+        self.child = Self::start(self.home.path());
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        if matches!(self.child.try_wait(), Ok(None)) {
+            // Programs in it are ended too, unlike by a SIGKILL.
+            self.end();
+        }
+    }
+}
+
+/// Whether a process is there and not only waited for.
+pub fn runs(pid: u32) -> bool {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"));
+    stat.is_ok_and(|stat| !stat.contains(") Z "))
+}

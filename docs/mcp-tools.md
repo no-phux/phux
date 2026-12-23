@@ -53,7 +53,15 @@ If the pane is an idle shell you control, you can run `phux_run` with:
 Check `isError` before reading `structuredContent`. For background calls,
 use a fresh nonzero 32-digit hex `idempotency_key` and check
 `phux_operation_status` in the same adapter process. A successful lookup
-can report a failed operation. See [delivery and recovery](./agents.md#mcp).
+can report a failed operation. See [delivery and recovery](./agent-reference.md#mcp).
+
+## After an update
+
+An agent keeps the tool server it started with. When the phux server moves to a
+new protocol major, the first call fails with `phux_updated` and the installed
+phux answers from then on: call again, and list the tools again, because they may
+differ. If the installed phux is still the old version, the error names it.
+Update it with `phux update`; leave the server running.
 
 ## Runtime limits
 
@@ -64,7 +72,7 @@ request can still fail if a pane closes or a question changes.
 | --- | --- |
 | `phux_agent_answer` | Use the current question ID and either `choice` or `text`. Set `allow_unlisted: true` only for text outside the offered choices. The CLI also limits answers to 4096 UTF-8 bytes. |
 | `phux_ask` | Omit empty suggestions. `elapsed_seconds` counts whole seconds already spent waiting. `surface` (`@N`) names a document the person opens to answer. |
-| `phux_wait` | `until` takes precedence over `idle_ms`. Set a deadline: `timeout_secs: 0` checks once, omission waits indefinitely. |
+| `phux_wait` | `until` or `regex` takes precedence over `idle_ms`; `tail` and `output_only` scope the match as `phux wait` does. Set a deadline: `timeout_secs: 0` checks once, omission waits indefinitely. |
 | `phux_watch` | Set `timeout_secs` even with `max_events`. A quiet feed may never reach the count. The count is checked after each event. |
 | `phux_snapshot` | Omit `scrollback` and `tail` for the viewport. `cells: true` excludes `unwrap: true` and `format`. |
 | `phux_send_keys`, `phux_paste` | `timeout` requires `when_quiet`. Send at least one key. |
@@ -85,7 +93,7 @@ phux mcp --schema | jq '.[] | select(.name == "phux_agent_wait") | .inputSchema.
 ```
 
 Use absolute paths for claims and mail conversation records. Keep the
-[mail operation ID](./agents.md#mail-and-path-claims) separate from the
+[mail operation ID](./agent-reference.md#mail-and-path-claims) separate from the
 adapter's idempotency key.
 
 ## Pane creation and execution inputs
@@ -138,7 +146,7 @@ See [document and page fields](./json-results.md#document-and-page-results).
 and defaults to `area: "unstaged"`. `log` accepts a path filter. `show`
 needs `sha` (4–64 hex digits).
 
-The [CLI result](./cli-results.md) and foreground tool result contain
+The [CLI result](./workspace-results.md#projects-and-repositories) and foreground tool result contain
 `schema_version: 1`, `terminal_id` (selector string) and `answer`.
 For `show`, read `commit`; for `pr`, read `pull_request`.
 

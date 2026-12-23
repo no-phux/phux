@@ -101,6 +101,15 @@ pub(super) struct HumanSecret<'a> {
     pub(super) secret_file: Option<&'a Path>,
     pub(super) surface: SecretSurface,
     pub(super) hide_bearer: bool,
+    pub(super) after: AfterMint,
+}
+
+/// What `phux pair` does once the mint is shown.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum AfterMint {
+    Exit,
+    /// `--confirm`: wait for the claim and ask.
+    AskToConfirm,
 }
 
 impl<'a> HumanSecret<'a> {
@@ -127,6 +136,11 @@ impl<'a> HumanSecret<'a> {
             secret_file: output.secret_file,
             surface: secret_surface(output),
             hide_bearer: hides_bearer(output.qr, output.secret_file.is_some(), output.json),
+            after: if output.confirm {
+                AfterMint::AskToConfirm
+            } else {
+                AfterMint::Exit
+            },
         }
     }
 }
@@ -143,7 +157,12 @@ pub(super) fn finish_human_mint(secret: &HumanSecret<'_>, tokens: &Path) -> Exit
         return ExitCode::FAILURE;
     }
     outln!("Token written to {}", tokens.display());
-    ExitCode::SUCCESS
+    secret
+        .ticket
+        .filter(|_| secret.after == AfterMint::AskToConfirm)
+        .map_or(ExitCode::SUCCESS, |ticket| {
+            super::confirm::wait_and_ask(tokens, ticket)
+        })
 }
 
 /// The terminal mint: the link card (or, with no link, the token), the

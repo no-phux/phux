@@ -1,5 +1,6 @@
 export type PhuxErrorCode =
   | "unavailable"
+  | "incompatible_version"
   | "command_failed"
   | "aborted"
   | "timeout"

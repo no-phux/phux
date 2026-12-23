@@ -7,10 +7,12 @@
 //! idempotency key is its operation id), and the `COMMITTED` or `REFUSED`
 //! reply is the outcome.
 
+mod checkout;
 mod create;
 mod empty;
 mod rename;
 
+pub use checkout::{DIRECTORY, recorded_checkout, same_place, sessions_at_checkout};
 pub use create::{
     CreateOutcome, CreateSessionError, CreateSessionRequest, create_session, launch_failure_reason,
 };

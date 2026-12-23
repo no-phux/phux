@@ -73,6 +73,12 @@ pub(crate) enum LinkStatus {
     Awaiting,
     /// The link is established and authenticated.
     Connected,
+    /// The satellite speaks another protocol major, so no retry can help.
+    /// Dialed again when someone asks for it, or after some minutes.
+    NeedsUpdating {
+        /// Which side is older, and how to update it.
+        reason: String,
+    },
     /// The last attempt failed or the link dropped; redial after `retry_in`.
     Backoff {
         /// 1-based number of the attempt that just failed.
@@ -91,6 +97,7 @@ impl core::fmt::Display for LinkStatus {
             Self::Connecting { attempt } => write!(f, "connecting (attempt {attempt})"),
             Self::Awaiting => f.write_str("awaiting the satellite's inbound connection"),
             Self::Connected => f.write_str("connected"),
+            Self::NeedsUpdating { reason } => f.write_str(reason),
             Self::Backoff {
                 attempt,
                 retry_in,

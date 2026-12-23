@@ -85,6 +85,9 @@ fn only_internal_commands_are_hidden_from_the_inventory() {
             "agent-stats-worker",
             "bootstrap",
             "gen-reference-docs",
+            // Until 2.0 is released.
+            #[cfg(feature = "line2")]
+            "preview-upgrade",
             "stdio-bridge",
         ],
         "a root command disappeared from the public inventory"

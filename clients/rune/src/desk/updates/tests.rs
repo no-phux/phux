@@ -1,5 +1,7 @@
 use super::*;
 
+mod crossing;
+
 fn updater() -> Updater {
     Updater {
         automatic: true,
@@ -16,6 +18,8 @@ fn updater() -> Updater {
         message: None,
         asked: false,
         dismissed: None,
+        others: BTreeSet::new(),
+        anyway: None,
         copied: false,
         done: crate::desk::worker::Replies::default(),
         waker: None,
@@ -103,6 +107,7 @@ fn channel_preferences_load_safely_and_preserve_the_installed_default() {
     assert_eq!(Updater::new(&prefs, &resolved).phux_channel, None);
     for (value, expected) in [
         ("next", Some(Channel::Next)),
+        ("blood", Some(Channel::Blood)),
         ("stable", Some(Channel::Stable)),
         ("installed", None),
         ("unknown", None),
@@ -118,7 +123,12 @@ fn selecting_a_channel_persists_without_installing_anything() {
     desk.updater = updater();
     // Disable network and subprocesses while exercising the public action.
     desk.updater.install = Err("test copy: no network");
-    for channel in [Some(Channel::Next), Some(Channel::Stable), None] {
+    for channel in [
+        Some(Channel::Next),
+        Some(Channel::Blood),
+        Some(Channel::Stable),
+        None,
+    ] {
         desk.set_phux_channel(channel);
         assert_eq!(
             Updater::new(&desk.prefs, &Resolved::offline("reload")).phux_channel,
@@ -332,6 +342,8 @@ fn busy_work_hides_the_button() {
 fn a_protocol_change_warns_unless_the_server_lands_on_it() {
     let mut updater = updater();
     updater.release = Some(release("2.0"));
+    // Someone goes on although the server stays: the warning is what is left.
+    updater.go_on_anyway();
     updater.cli = Some(cli("1.0"));
     assert!(updater.protocol_warning().is_some());
     updater.cli = Some(cli("2.0"));
@@ -435,18 +447,15 @@ fn the_copied_mark_ends_on_its_own() {
 
 #[test]
 fn a_too_old_server_upgrades_in_place_or_installs_what_is_due() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let phux = dir.path().join("phux");
     // No installed CLI or server: the stand-in records argv and answers the
     // updater contract.
-    std::fs::write(
+    crate::test_support::script(
         &phux,
         "#!/bin/sh\nprintf '%s ' \"$@\" > \"$0.args\"\n\
          echo '{\"schema_version\":2,\"server_handoff\":{\"result\":\"upgrading\"}}'\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&phux, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let run = |manage_phux: bool, cli: Option<Cli>| {
         let mut updater = updater();
         updater.manage_phux = manage_phux;

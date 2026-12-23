@@ -4,6 +4,9 @@
 
 use std::collections::HashSet;
 
+use phux_server_testkit::hosts::{Hosts, Link};
+
+use super::entries::{Servers, loopback};
 use super::*;
 use nix::sys::socket::{getsockopt, sockopt};
 use phux_protocol::ids::{BootstrapId, StreamId};
@@ -250,62 +253,20 @@ fn a_second_viewer_draws_and_the_link_survives() {
     });
 }
 
-/// A loopback TCP hop between hub and satellite that [`Self::cut`] severs;
-/// it carries the next connection at once, as a network that came back does.
-struct Hop {
-    port: u16,
-    /// The satellite's port; sending one severs what is connected.
-    target: tokio::sync::watch::Sender<u16>,
-}
-
-impl Hop {
-    async fn to(target: u16) -> Self {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let (sender, seen) = tokio::sync::watch::channel(target);
-        tokio::task::spawn_local(async move {
-            while let Ok((mut near, _)) = listener.accept().await {
-                let mut seen = seen.clone();
-                let target = *seen.borrow_and_update();
-                tokio::task::spawn_local(async move {
-                    let mut far = TcpStream::connect(("127.0.0.1", target)).await.unwrap();
-                    tokio::select! {
-                        _ = tokio::io::copy_bidirectional(&mut near, &mut far) => {}
-                        _ = seen.changed() => {}
-                    }
-                });
-            }
-        });
-        Self {
-            port,
-            target: sender,
-        }
-    }
-
-    fn cut(&self) {
-        let port = *self.target.borrow();
-        self.cut_over_to(port);
-    }
-
-    fn cut_over_to(&self, port: u16) {
-        self.target.send_replace(port);
-    }
-}
-
 /// A link that drops and redials draws every viewer again without any of them
 /// asking; one that left meanwhile stays gone, and typing still lands.
 #[test]
 fn a_redial_draws_every_viewer_again() {
     phux_server_testkit::run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let (sat_port, sat_shutdown, sat_task) =
-            spawn_satellite_runtime(tmp.path().join("sat.sock"), Some(echoing_seed())).await;
-        let seed = discover_satellite_pane(sat_port).await;
+        let servers = Servers {
+            seed: Some(echoing_seed()),
+            ..Servers::default()
+        };
+        let hosts = Hosts::start(servers, &[("sat", &[]), ("hub", &["sat"])]).await;
+        let link = hosts.link("hub", "sat");
+        let seed = discover_satellite_pane(link.addr().port()).await;
         let pane = ResourceId::satellite("sat", seed);
-        let hop = Hop::to(sat_port).await;
-        let hub_path = tmp.path().join("hub.sock");
-        let (hub_shutdown, hub_task) =
-            spawn_hub(hub_path.clone(), vec![satellite_entry("sat", hop.port)]);
+        let hub_path = hosts.home("hub").socket();
         let mut first = hub_client(&hub_path).await;
         get_screen_until_ok(&mut first, seed).await;
 
@@ -318,7 +279,7 @@ fn a_redial_draws_every_viewer_again() {
             viewer.attach().await;
             viewer.see_drawn().await;
         }
-        hop.cut();
+        link.flap();
         gone.read_until("the link loss", |viewer, _| viewer.unreachable > 0)
             .await;
         drop(gone);
@@ -340,8 +301,7 @@ fn a_redial_draws_every_viewer_again() {
         b.see_output("after-redial").await;
 
         drop(viewers);
-        stop(hub_shutdown, hub_task).await;
-        stop(sat_shutdown, sat_task).await;
+        hosts.shutdown().await;
     });
 }
 
@@ -409,10 +369,12 @@ fn a_restarted_satellite_gets_no_typing_meant_for_its_predecessor() {
         let (old_port, old_shutdown, old_task) =
             spawn_satellite_runtime(tmp.path().join("old.sock"), Some(echoing_seed())).await;
         let seed = discover_satellite_pane(old_port).await;
-        let hop = Hop::to(old_port).await;
+        let link = Link::to(loopback(old_port)).await;
         let hub_path = tmp.path().join("hub.sock");
-        let (hub_shutdown, hub_task) =
-            spawn_hub(hub_path.clone(), vec![satellite_entry("sat", hop.port)]);
+        let (hub_shutdown, hub_task) = spawn_hub(
+            hub_path.clone(),
+            vec![satellite_entry("sat", link.addr().port())],
+        );
         let mut viewer = Viewer::new(
             hub_client(&hub_path).await,
             &ResourceId::satellite("sat", seed),
@@ -425,7 +387,7 @@ fn a_restarted_satellite_gets_no_typing_meant_for_its_predecessor() {
         let (new_port, new_shutdown, new_task) =
             spawn_satellite_runtime(tmp.path().join("new.sock"), Some(echoing_seed())).await;
         assert_eq!(discover_satellite_pane(new_port).await, seed, "id reused");
-        hop.cut_over_to(new_port);
+        link.move_to(loopback(new_port));
         viewer
             .read_until("the link loss", |viewer, _| viewer.unreachable > 0)
             .await;

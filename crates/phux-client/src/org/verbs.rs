@@ -111,6 +111,7 @@ pub async fn create_resource(
                 ExitPolicy::Remove
             },
             launch_mode,
+            retain_secs: None,
         },
     )
     .await

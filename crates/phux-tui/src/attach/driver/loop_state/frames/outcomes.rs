@@ -185,6 +185,17 @@ impl super::super::SessionLoop {
         if outcome.arrangement_changed && self.arrangement.is_some() {
             self.arrangement_read_owed = true;
         }
+        // A pane that had ended when the record was read runs again, as after
+        // `phux restore`: only a new read has the handle to show it by.
+        if let Some(resource) = outcome.resource_started
+            && self
+                .arrangement
+                .as_ref()
+                .is_some_and(|link| link.lacks_live(&resource))
+        {
+            self.arrangement_read_owed = true;
+            outcome.members_dirty = true;
+        }
         // A peer's arrangement record changed: re-read it for the peer caches.
         if let Some(session) = outcome.peer_arrangement_changed.take()
             && self.peer_reader.is_some()
@@ -192,7 +203,8 @@ impl super::super::SessionLoop {
             self.peers.arrangement_reads_owed.add(session);
         }
         // Organization events were lost: re-read every arrangement and the
-        // session list (names, membership) rather than trust the caches.
+        // session list (names, membership), and with it how
+        // panes ended, rather than trust the caches.
         if outcome.organization_resync {
             if self.arrangement.is_some() {
                 self.arrangement_read_owed = true;
@@ -202,7 +214,9 @@ impl super::super::SessionLoop {
                     .arrangement_reads_owed
                     .merge(crate::attach::peer_arrangements::PeerReads::All);
             }
-            self.request_host_inventory(conn).await?;
+            self.peers
+                .request_inventory_after_gap(conn, &mut self.next_request_id)
+                .await?;
         }
         // The server moved a resource into or out of this session: a fresh
         // graph recomputes the members.

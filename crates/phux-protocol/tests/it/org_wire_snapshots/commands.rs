@@ -5,8 +5,8 @@ use super::{
 };
 use phux_protocol::ids::{IdempotencyKey, ResourceKind};
 use phux_protocol::wire::frame::{
-    Command, ExitPolicy, FrameKind, LaunchMode, MoveItem, OrgFilter, RecordRevision,
-    SessionLifetime, TerminateMode,
+    Command, CreatePlacement, ExitPolicy, FrameKind, LaunchMode, MoveItem, OrgFilter,
+    RecordRevision, SessionLifetime, TerminateMode,
 };
 
 #[allow(
@@ -101,6 +101,7 @@ pub(super) fn command_fixtures() -> Vec<(&'static str, FrameKind)> {
                 name: Some("build".to_owned()),
                 on_exit: ExitPolicy::Retain,
                 launch_mode: LaunchMode::Immediate,
+                retain_secs: None,
             }),
         ),
         (
@@ -114,6 +115,21 @@ pub(super) fn command_fixtures() -> Vec<(&'static str, FrameKind)> {
                 name: Some("build".to_owned()),
                 on_exit: ExitPolicy::Retain,
                 launch_mode: LaunchMode::Deferred,
+                retain_secs: None,
+            }),
+        ),
+        (
+            "snap_org_resource_create_retained",
+            command(Command::ResourceCreate {
+                placement: Some(Box::new(CreatePlacement::NewGroup)),
+                operation: op(),
+                session: session(),
+                kind: ResourceKind::Terminal,
+                launch: None,
+                name: None,
+                on_exit: ExitPolicy::Retain,
+                launch_mode: LaunchMode::Immediate,
+                retain_secs: Some(30),
             }),
         ),
         (

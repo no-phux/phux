@@ -134,3 +134,25 @@ fn every_library_error_lands_on_its_registered_code_and_exit() {
         ExitCode::from(1)
     );
 }
+
+/// For a session verb too, an unread layout is not "no such target".
+#[tokio::test]
+async fn an_unread_layout_is_not_a_missing_target() -> Result<(), Box<dyn std::error::Error>> {
+    use phux_client::testkit::{OrgFixture, ScriptSpec, serve_one};
+    use phux_protocol::wire::frame::{ArrangementDoc, Refusal as Refused, SessionLifetime};
+
+    let mut fixture = OrgFixture::new();
+    let work = fixture.session("work", SessionLifetime::Persistent);
+    fixture.shell(work);
+    fixture.arrangement(work, ArrangementDoc::default());
+    let fixture = fixture.refuse_next("arrangement_get", Refused::ExecutionUncertain);
+    let snapshot = fixture.snapshot();
+    let dir = tempfile::tempdir()?;
+    let spec = ScriptSpec::new().organization(fixture);
+    let (socket, _server) = serve_one(dir.path(), spec);
+    let selector = phux_client::selector::parse("work:0")?;
+    let picked = pick(&snapshot, &socket, &selector).await;
+    let refusal = picked.err().ok_or("resolved without a layout")?;
+    assert_eq!(refusal.err.code, phux_client::contract::codes::PARTIAL_VIEW);
+    Ok(())
+}

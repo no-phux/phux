@@ -11,14 +11,31 @@ use crate::contracts::tool_content;
 use crate::jsonrpc::{
     INTERNAL_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, PARSE_ERROR, REQUEST_CANCELLED, Request,
 };
+use crate::successor::Installed;
 use crate::tools;
+use relay::{Relay, Step};
 
 /// Drive the protocol with each tool call an abortable task. Only this loop
 /// writes, so output stays framed while replies complete out of order.
 pub(super) async fn serve_io<R, W>(
-    mut reader: R,
+    reader: R,
+    writer: W,
+    dispatcher: Dispatcher,
+) -> std::io::Result<()>
+where
+    R: AsyncBufRead + Unpin + Send,
+    W: AsyncWrite + Unpin + Send,
+{
+    serve_until_replaced(reader, writer, dispatcher, &Installed::here()).await
+}
+
+/// [`serve_io`], which `installed` takes over from once the phux server speaks
+/// a newer protocol major.
+pub(super) async fn serve_until_replaced<R, W>(
+    reader: R,
     mut writer: W,
     dispatcher: Dispatcher,
+    installed: &Installed,
 ) -> std::io::Result<()>
 where
     R: AsyncBufRead + Unpin + Send,
@@ -31,17 +48,21 @@ where
             phux_client::attach::connection::MCP_CLIENT_PRODUCT,
         ),
     ));
-    let mut line = String::new();
+    // `next_line` keeps a half-read message when a reply wins the race;
+    // `read_line` would drop it, and with it an agent's call.
+    let mut lines = reader.lines();
     let mut in_flight = InFlight {
         tasks: JoinSet::new(),
         pending: std::collections::HashMap::new(),
     };
+    let mut initialize = None;
+    let mut relay = Relay::default();
 
     loop {
         tokio::select! {
-            read = reader.read_line(&mut line) => {
-                match read {
-                    Ok(0) => {
+            read = lines.next_line() => {
+                let line = match read {
+                    Ok(None) => {
                         in_flight.abort_all().await;
                         return Ok(());
                     }
@@ -49,25 +70,49 @@ where
                         in_flight.abort_all().await;
                         return Err(err);
                     }
-                    Ok(_) => {}
+                    Ok(Some(line)) => line,
+                };
+                if !relay.pass_on(&line, &in_flight) {
+                    let params = handle_message(&line, &mut writer, &dispatcher, &mut in_flight).await?;
+                    initialize = params.or(initialize);
                 }
-                handle_message(&line, &mut writer, &dispatcher, &mut in_flight).await?;
-                line.clear();
             }
             joined = in_flight.tasks.join_next(), if !in_flight.tasks.is_empty() => {
-                if let Some(Ok((key, response))) = joined
-                    && in_flight.pending.remove(&key).is_some()
+                if let Some(Ok((key, response, failure))) = joined
+                    && in_flight.pending.contains_key(&key)
+                    && let Some(response) =
+                        relay.settle(&key, response, failure, installed, initialize.as_ref())
                 {
+                    in_flight.pending.remove(&key);
                     write_response(&mut writer, &response).await?;
                 }
             }
+            step = relay.next() => match step {
+                Step::Messages(messages) => {
+                    for message in messages {
+                        write_line(&mut writer, &message).await?;
+                    }
+                }
+                Step::Settled(answers, tools_changed) => {
+                    for (key, response) in answers {
+                        // A call cancelled while it waited has its answer.
+                        if in_flight.pending.remove(&key).is_some() {
+                            write_response(&mut writer, &response).await?;
+                        }
+                    }
+                    if let Some(notice) = tools_changed {
+                        write_response(&mut writer, &notice).await?;
+                    }
+                }
+            },
         }
     }
 }
 
 /// In-flight tool calls, keyed by the JSON-RPC request id each answers.
 struct InFlight {
-    tasks: JoinSet<(String, Value)>,
+    /// Each call's key, response, and failure text if it failed.
+    tasks: JoinSet<(String, Value, Option<String>)>,
     pending: std::collections::HashMap<String, (Value, AbortHandle)>,
 }
 
@@ -83,32 +128,36 @@ impl InFlight {
 }
 
 /// Parse one line and route it, writing whatever reply it owes. A blank
-/// line is not a message.
+/// line is not a message. Returns the parameters of an `initialize`.
 async fn handle_message(
     line: &str,
     writer: &mut (impl AsyncWrite + Unpin),
     dispatcher: &Dispatcher,
     in_flight: &mut InFlight,
-) -> std::io::Result<()> {
+) -> std::io::Result<Option<Value>> {
     let message = line.trim();
     if message.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
     let request = match parse_request(message) {
         Ok(request) => request,
-        Err(response) => return write_response(writer, &response).await,
+        Err(response) => return write_response(writer, &response).await.map(|()| None),
     };
 
     if request.method == "notifications/cancelled" {
-        return cancel_request(&request, writer, in_flight).await;
+        cancel_request(&request, writer, in_flight).await?;
+        return Ok(None);
     }
     if request.method == "tools/call" && !request.is_notification() {
-        return spawn_tools_call(request, writer, dispatcher, in_flight).await;
+        spawn_tools_call(request, writer, dispatcher, in_flight).await?;
+        return Ok(None);
     }
-    let Some(response) = handle_request(request).await else {
-        return Ok(());
-    };
-    write_response(writer, &response).await
+    let initialize = (request.method == "initialize")
+        .then(|| request.params.clone().unwrap_or_else(|| json!({})));
+    if let Some(response) = handle_request(request).await {
+        write_response(writer, &response).await?;
+    }
+    Ok(initialize)
 }
 
 /// Abort the cancelled request's task and answer it with a cancellation
@@ -152,8 +201,9 @@ async fn spawn_tools_call(
     let dispatcher = Arc::clone(dispatcher);
     let task_id = id.clone();
     let abort = in_flight.tasks.spawn(async move {
-        let response = handle_tools_call_with(task_id, params.as_ref(), dispatcher.as_ref()).await;
-        (key, response)
+        let (response, failure) =
+            handle_tools_call_with(task_id, params.as_ref(), dispatcher.as_ref()).await;
+        (key, response, failure)
     });
     entry.insert((id, abort));
     Ok(())
@@ -167,7 +217,10 @@ async fn write_response(
     writer: &mut (impl AsyncWrite + Unpin),
     response: &Value,
 ) -> std::io::Result<()> {
-    let line = response_line(response);
+    write_line(writer, &response_line(response)).await
+}
+
+async fn write_line(writer: &mut (impl AsyncWrite + Unpin), line: &str) -> std::io::Result<()> {
     writer.write_all(line.as_bytes()).await?;
     writer.write_all(b"\n").await?;
     writer.flush().await
@@ -233,7 +286,7 @@ pub(super) fn initialize_result(params: Option<&Value>) -> Value {
         .unwrap_or(MCP_PROTOCOL_VERSION);
     json!({
         "protocolVersion": version,
-        "capabilities": { "tools": {} },
+        "capabilities": { "tools": { "listChanged": true } },
         "serverInfo": {
             "name": "phux",
             "version": env!("CARGO_PKG_VERSION"),
@@ -242,22 +295,26 @@ pub(super) fn initialize_result(params: Option<&Value>) -> Value {
 }
 
 /// Handle `tools/call`: a tool failure is a successful JSON-RPC response
-/// carrying `isError: true`, never a JSON-RPC error or a crash.
+/// carrying `isError: true`, never a JSON-RPC error or a crash. Its text comes
+/// back too.
 async fn handle_tools_call(id: Value, params: Option<&Value>) -> Value {
     let dispatcher = default_dispatcher();
-    handle_tools_call_with(id, params, dispatcher.as_ref()).await
+    handle_tools_call_with(id, params, dispatcher.as_ref())
+        .await
+        .0
 }
 
 async fn handle_tools_call_with(
     id: Value,
     params: Option<&Value>,
     dispatcher: &(dyn Fn(String, Value) -> super::DispatchFuture + Send + Sync),
-) -> Value {
+) -> (Value, Option<String>) {
+    let invalid = |id, why| (crate::jsonrpc::error(id, INVALID_REQUEST, why), None);
     let Some(params) = params else {
-        return crate::jsonrpc::error(id, INVALID_REQUEST, "tools/call requires params");
+        return invalid(id, "tools/call requires params");
     };
     let Some(name) = params.get("name").and_then(Value::as_str) else {
-        return crate::jsonrpc::error(id, INVALID_REQUEST, "tools/call requires a string `name`");
+        return invalid(id, "tools/call requires a string `name`");
     };
     let args = params
         .get("arguments")
@@ -265,7 +322,17 @@ async fn handle_tools_call_with(
         .unwrap_or_else(|| json!({}));
 
     match dispatcher(name.to_owned(), args).await {
-        Ok(value) => crate::jsonrpc::success(id, tool_content(&value, false)),
-        Err(error) => crate::jsonrpc::success(id, tool_content(&error.document(), true)),
+        Ok(value) => (
+            crate::jsonrpc::success(id, tool_content(&value, false)),
+            None,
+        ),
+        Err(error) => (
+            crate::jsonrpc::success(id, tool_content(&error.document(), true)),
+            Some(error.to_string()),
+        ),
     }
 }
+
+mod relay;
+#[cfg(test)]
+mod tests;

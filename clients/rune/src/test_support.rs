@@ -18,11 +18,14 @@ pub(crate) mod drive;
 pub(crate) mod live;
 mod review;
 pub(crate) mod scene;
+mod script;
 pub(crate) mod server;
 pub(crate) mod snap;
 pub(crate) mod terminal;
 pub(crate) mod ui_cycle;
 pub(crate) mod visual;
+
+pub(crate) use script::script;
 
 thread_local! {
     pub(crate) static QUESTION_TIME: Cell<Option<Instant>> = const { Cell::new(None) };
@@ -178,6 +181,7 @@ pub(crate) fn settings_window() -> Desk {
 /// An empty, unlocked tab `i`, named after it.
 pub(crate) fn tab(i: u8, active: bool) -> crate::desk::Tab {
     crate::desk::Tab {
+        stacked: Vec::new(),
         locked: false,
         id: [i; 16],
         name: format!("tab {i}"),

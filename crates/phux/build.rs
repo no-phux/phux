@@ -1,9 +1,9 @@
-//! Forward the next-channel identity into the binary.
+//! Forward the next- or blood-channel identity into the binary.
 //!
 //! Stable builds leave `PHUX_VERSION_LABEL` equal to the crate version.
-//! The next workflow sets `PHUX_BUILD_CHANNEL=next` and
+//! The next workflow sets `PHUX_BUILD_CHANNEL` to `next` or `blood`, and
 //! `PHUX_BUILD_SHA` to the git SHA so `--version` and `phux update --check`
-//! can tell a next install from the last stable Cargo version.
+//! can tell such an install from the last stable Cargo version.
 //!
 //! It also generates the bundled distro and plugin file table
 //! (`commands/config/bundled.rs`) by walking those directories, so a new

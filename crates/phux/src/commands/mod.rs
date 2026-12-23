@@ -115,6 +115,8 @@ pub(crate) mod plan_usage;
 pub(crate) mod play;
 pub(crate) mod plugin;
 pub(crate) mod policy;
+#[cfg(feature = "line2")]
+pub(crate) mod preview_upgrade;
 pub(crate) mod process;
 pub(crate) mod program_resume;
 pub(crate) mod project;
@@ -194,6 +196,7 @@ pub(crate) fn unix_time_ms() -> i64 {
 /// a one-line teaching error.
 #[allow(
     clippy::match_same_arms,
+    clippy::too_many_lines,
     reason = "one arm per verb, grouped by namespace; merging arms across namespaces would hide which verbs are listed"
 )]
 pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
@@ -271,6 +274,8 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
             Some(PairAction::Prune { .. }) => Some("pair prune"),
             Some(PairAction::Rotate { .. }) => Some("pair rotate"),
             Some(PairAction::Revoke { .. }) => Some("pair revoke"),
+            Some(PairAction::Confirm { .. }) => Some("pair confirm"),
+            Some(PairAction::Reject { .. }) => Some("pair reject"),
         },
         Command::Project(ProjectArgs { action }) => match action {
             ProjectAction::Open { .. }
@@ -389,15 +394,6 @@ pub(crate) fn warn_interleaved_degradation(degradation: &phux_client::state::Deg
     for message in degradation.notices() {
         warn!("partial results — {message}");
     }
-}
-
-/// One-shot: open a fresh connection, send `command`, return its result.
-pub(crate) async fn request_command(
-    socket_path: &Path,
-    command: WireCommand,
-) -> Result<CommandResult, AttachError> {
-    let mut conn = Connection::connect(socket_path).await?;
-    command_on(&mut conn, 1, command).await
 }
 
 #[cfg(test)]

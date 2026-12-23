@@ -127,7 +127,7 @@ phux launch opencode --acp --session chief
 ```
 
 The chief is the ACP agent in the session named by `[rune] chief` (`chief` by
-default, `none` disables; [config](./config.md#rune)), and can reach only
+default, `none` disables; [config](./desktop-settings.md)), and can reach only
 agents in that session. A send shows **Queued** and clears the draft; a
 refusal or unknown outcome keeps the draft and says why, with no resend.
 

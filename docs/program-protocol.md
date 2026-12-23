@@ -18,9 +18,7 @@ printf '\033]7501;state=blocked:kind=permission:app=mytool:title=ZGVwbG95\033\\'
 name and `app` as its kind, so the pane above is `%deploy`, `blocked`, in the
 sidebar, agents view, and `phux agent list`. Without `title`, the name is the
 kind made unique (`%mytool`, `%mytool-2`). Every report replaces its record,
-so send the same keys each time. See
-[`report-status.sh`](../examples/agents/report-status.sh) and
-[`05-program-status.sh`](../examples/agents/05-program-status.sh); other
+so send the same keys each time. Other
 sequences and `phux agent` commands are in [Program
 sequences](./program-sequences.md).
 

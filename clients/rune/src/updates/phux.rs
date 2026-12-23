@@ -122,6 +122,18 @@ pub(crate) fn check(phux: &Path, channel: Option<Channel>) -> Result<Cli, String
     parse_check(&json(&output)?)
 }
 
+/// The protocol the server would speak once `phux` is handed it, after
+/// updating first when `install`. None when this phux doesn't say.
+pub(crate) fn leads_to(phux: &Path, install: bool, channel: Option<Channel>) -> Option<String> {
+    if install {
+        return check(phux, channel).ok()?.protocol_target;
+    }
+    let output = run_for(phux, &["runtime-info", "--json"], CHECK_TIMEOUT).ok()?;
+    let version = &json(&output).ok()?["protocol"];
+    let part = |key: &str| version[key].as_u64();
+    Some(format!("{}.{}", part("major")?, part("minor")?))
+}
+
 pub(crate) fn install(
     phux: &Path,
     socket: &Path,
@@ -192,18 +204,19 @@ mod tests {
     #[test]
     fn checks_and_installs_pass_the_same_channel_to_the_selected_cli() {
         use std::fs;
-        use std::os::unix::fs::PermissionsExt;
 
         let dir = std::env::temp_dir().join(format!("rune-phux-channels-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let binary = dir.join("phux");
         // No installed CLI, server, or network: the selected executable records
         // argv, then returns the public updater contract.
-        fs::write(&binary, r#"#!/bin/sh
+        crate::test_support::script(
+            &binary,
+            r#"#!/bin/sh
 printf '%s\n' "$@" > "$0.args"
 printf '%s\n' '{"schema_version":2,"current_version":"1.0.0","target_version":"2.0.0","update_available":true,"install":{"mutable":true},"server_handoff":{"result":"upgrading"}}'
-"#).unwrap();
-        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
+"#,
+        );
         let recorded = || fs::read_to_string(dir.join("phux.args")).unwrap();
         for channel in [None, Some(Channel::Stable), Some(Channel::Next)] {
             let suffix = channel.map_or(String::new(), |c| format!("--channel\n{}\n", c.as_str()));

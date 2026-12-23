@@ -167,6 +167,7 @@ fn focus_in_window(
     target: ResourceId,
 ) {
     switch_window(ctx, effects, |workspace| {
+        workspace.show_tab(&target);
         workspace.select(index);
     });
     if let Some(layout) = ctx.workspace.active_group_mut() {
@@ -219,14 +220,7 @@ pub(in crate::attach) fn enter_mode(
         ..
     }: ActionCall<'_, '_>,
 ) {
-    let once = resolved
-        .args
-        .get("once")
-        .and_then(toml::Value::as_bool)
-        .unwrap_or(false);
-    let entered =
-        str_arg(resolved, "name").is_some_and(|name| ctx.resolver.enter_mode(&name, once));
-    if entered {
+    if super::chords::enters_mode(ctx.resolver, resolved) {
         tracing::debug!(args = ?resolved.args, "key mode entered");
     } else {
         tracing::warn!(args = ?resolved.args, "enter-mode names no key mode");

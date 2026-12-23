@@ -1,10 +1,4 @@
-**Phux app 0.1.101**: 8 changes since 0.1.100.
+**Phux app 0.1.104**: 2 changes since 0.1.103.
 
-- Rebuild a stale release bump on any train run
-- Step split layout tests headlessly between painted frames
-- Bind OpenCode autocomplete to native input and qualify explicit question sends
-- Keep letters scattered inside words out of the results
-- Cut to the terminal UI behind a scripted scene, from the palette
-- Keep Terminal and OpenCode in the same top-right pane switch
-- Polish settings and sidebar and switch OpenCode per pane
-- Allow 8 MiB kitty pages on hubs and isolate refused panes
+- Offer the 2.0 check only on the way from 1.x to 2.0
+- Show how to try 2.0 on your sessions before moving

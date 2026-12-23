@@ -23,7 +23,7 @@ use phux_client::agent_session::{
 };
 use phux_client::attach::connection::Connection;
 use phux_client::resource;
-use phux_client::selector::Selector;
+use phux_client::selector::{AgentResolveError, Selector};
 use phux_client::state::Degradation;
 use phux_config::socket::default_socket_path;
 use phux_protocol::ids::ResourceId;
@@ -306,6 +306,32 @@ struct Scope {
     degradation: Degradation,
 }
 
+/// The resource a non-`%name` selector picks, of any kind, or the
+/// refusal for a `#tag` matching several. Callers branch `%name` first,
+/// since a session verb needs the resolved session too.
+async fn pick(
+    snapshot: &SessionSnapshot,
+    socket_path: &Path,
+    selector: &Selector,
+) -> Result<Option<ResourceId>, crate::commands::json_err::Refusal> {
+    let resolved = phux_client::state::resolve_targets(socket_path, selector, snapshot).await;
+    let candidates = match resolved {
+        Ok(candidates) => candidates,
+        // Nothing was looked up, so nothing is known to be missing.
+        Err(err @ AgentResolveError::LayoutUnread { .. }) => {
+            return Err(crate::commands::agent_refusal(&err, false));
+        }
+        Err(_) => return Ok(None),
+    };
+    if let Some(message) = phux_client::selector::ambiguous_tag(selector, &candidates, snapshot) {
+        return Err(crate::commands::ambiguous_target(message));
+    }
+    Ok(phux_client::selector::pick_target_pane(
+        &candidates,
+        &snapshot.focused_resource,
+    ))
+}
+
 impl Scope {
     /// Connect, then take the snapshot on the same connection.
     async fn connect(socket_path: &Path, verb: &str, json: bool) -> Result<Self, ExitCode> {
@@ -321,30 +347,6 @@ impl Scope {
             snapshot,
             degradation,
         })
-    }
-
-    /// The resource a non-`%name` selector picks, of any kind, or the
-    /// refusal for a `#tag` matching several. Callers branch `%name` first,
-    /// since a session verb needs the resolved session too.
-    async fn pick(
-        &self,
-        socket_path: &Path,
-        selector: &Selector,
-    ) -> Result<Option<ResourceId>, String> {
-        let Ok(candidates) =
-            phux_client::state::resolve_targets(socket_path, selector, &self.snapshot).await
-        else {
-            return Ok(None);
-        };
-        if let Some(message) =
-            phux_client::selector::ambiguous_tag(selector, &candidates, &self.snapshot)
-        {
-            return Err(message);
-        }
-        Ok(phux_client::selector::pick_target_pane(
-            &candidates,
-            &self.snapshot.focused_resource,
-        ))
     }
 
     async fn resolve(
@@ -369,10 +371,9 @@ impl Scope {
                 }),
             }
         } else {
-            let picked = self
-                .pick(socket_path, selector)
+            let picked = pick(&self.snapshot, socket_path, selector)
                 .await
-                .map_err(|message| crate::commands::ambiguous_target(message).emit(json))?;
+                .map_err(|refusal| refusal.emit(json))?;
             let picked = picked.ok_or_else(|| {
                 let degraded_status = if keep_status {
                     EXIT_FAILURE

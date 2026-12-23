@@ -23,7 +23,7 @@ export async function fakePhux(temp) {
   await writeFile(fake, `#!/bin/sh
 printf '%s\\n' "$*" >> "$PHUX_TEST_LOG"
 case "$1 \${2:-}" in
-  "status --json") printf '{"running":true,"features":%s}\\n' "\${FAKE_FEATURES:-[]}"; exit 0 ;;
+  "status --json") printf '{"running":true,"features":%s%s}\\n' "\${FAKE_FEATURES:-[]}" "\${FAKE_STATUS:-}"; exit 0 ;;
   "agent hook-payload") cat > /dev/null; [ -z "\${FAKE_FIELDS:-}" ] || printf '%s\\n' "$FAKE_FIELDS"; exit 0 ;;
   "agent hook-transcript") cat > /dev/null; [ -z "\${FAKE_TRANSCRIPT:-}" ] || printf '%s\\n' "$FAKE_TRANSCRIPT"; exit 0 ;;
   "mail hook-context") [ -z "\${FAKE_MAIL:-}" ] || printf '%s\\n' "$FAKE_MAIL"; exit 0 ;;
@@ -43,7 +43,7 @@ exit 0
   return fake;
 }
 
-export async function driven(env, runs, hookScript = script) {
+export async function driven(env, runs, hookScript = script, outputs = []) {
   const temp = await mkdtemp(join(tmpdir(), "phux-claude-hook-"));
   const log = join(temp, "argv.log");
   const fake = await fakePhux(temp);
@@ -60,14 +60,15 @@ export async function driven(env, runs, hookScript = script) {
       try {
         output = execFileSync("sh", [hookScript, action], {
           cwd: root,
-          env: { ...process.env, PHUX_AGENT_PHUX_BIN: fake, PHUX_TERMINAL_ID: "42", PHUX_TEST_LOG: log, ...env, ...extra },
+          env: { ...process.env, TMPDIR: temp, PHUX_AGENT_PHUX_BIN: fake, PHUX_TERMINAL_ID: "42", PHUX_TEST_LOG: log, ...env, ...extra },
           encoding: "utf8",
           stdio: [input.fd, "pipe", "pipe"],
         });
       } finally {
         await input.close();
       }
-      assert.equal(output, "", `${action} must print nothing back to Claude`);
+      if (outputs.length === 0) assert.equal(output, "", `${action} must print nothing back to Claude`);
+      else assert.match(output, outputs.shift());
       lines.push((await readFile(log, "utf8")).trim().split("\n"));
       await writeFile(log, "");
     }

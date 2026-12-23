@@ -56,7 +56,9 @@ async fn an_uncarried_native_agent_refuses_the_upgrade_and_unseals_the_streams()
             bind_ghost(s, pane_wire)
         });
 
-        let Err(UpgradeError::NativeAgentHandoff { agent }) = prepare_upgrade(&state).await else {
+        let Err(UpgradeError::NativeAgentHandoff { agent }) =
+            capture(&state, &unexecutable()).await
+        else {
             panic!("an open native binding without a cut must refuse the upgrade");
         };
         assert_eq!(agent, ghost);

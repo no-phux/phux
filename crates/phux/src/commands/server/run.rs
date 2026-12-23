@@ -129,6 +129,7 @@ fn prepare_process(
 fn load_config() -> Result<phux_config::Config, ExitCode> {
     crate::commands::config::bundled::with_builtins(load_config_once()?, load_config_once)
         .inspect(phux_server::telemetry::configure_resync_logs)
+        .inspect(phux_server::configure_block_model)
 }
 
 fn load_config_once() -> Result<phux_config::Config, ExitCode> {
@@ -401,6 +402,7 @@ fn with_config_reload(
         // without satellites. Reuse it; a failed read preserves the switch.
         config_loader::load()
             .inspect(phux_server::telemetry::configure_resync_logs)
+            .inspect(phux_server::configure_block_model)
             .map(|config| config.satellites)
             .map_err(|err| err.to_string())
     }));

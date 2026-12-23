@@ -7,7 +7,10 @@ use super::{
 };
 
 pub(super) mod answers;
+mod exits;
 mod graph;
+
+use exits::missed_exits;
 
 impl super::SessionLoop {
     /// Keep every live pane's `phux.agent/v1` watch in step with the
@@ -104,6 +107,7 @@ impl super::SessionLoop {
                 if sessions_changed || self.snapshot_graph_changed(snapshot) {
                     self.peers.sweep_pending = true;
                 }
+                self.missed_exits = missed_exits(&self.mirror, &snapshot.resources);
                 if self.adopt_snapshot_graph(snapshot) && !self.overlays.is_active() {
                     repaint.raise_full();
                 }
@@ -288,10 +292,12 @@ impl super::SessionLoop {
                 self.replay_returned_satellites(conn, &answers).await?;
                 self.retry_after_inventory(conn, &answers, Some(asked_at))
                     .await?;
+                self.settle_owed_inventory(conn).await?;
                 Ok(None)
             }
             Ok(InventoryReply::Refused(held)) => {
                 self.apply_notices(federation_notices(held), repaint);
+                self.settle_owed_inventory(conn).await?;
                 Ok(None)
             }
             Ok(InventoryReply::HeldUnreachable) => Ok(None),

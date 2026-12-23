@@ -18,6 +18,7 @@ import { registerPhuxLifecycle } from "./lifecycle.js";
 import { registerPhuxMail } from "./mail.js";
 import type { AgentPane } from "./schemas.js";
 import { registerPhuxTools } from "./tools.js";
+import { reportOnce } from "./version-gate.js";
 import {
   PhuxTargetStore,
   formatTargetStatus,
@@ -140,22 +141,17 @@ export function registerPhuxExtension(
   });
 
   if (environment.PHUX_AGENT_REPORTING !== "0") {
+    const warn = reportOnce((error) => console.warn(`[phux] ${error instanceof Error ? error.message : String(error)}`));
     registerPhuxLifecycle(pi, store, {
       cli,
       transcript: transcriptMode(environment.PHUX_AGENT_TRANSCRIPT) !== "off",
       transcriptToolOutput: transcriptMode(environment.PHUX_AGENT_TRANSCRIPT) === "full",
       ...(environment.PHUX_TERMINAL_ID === undefined ? {} : { hostTerminal: environment.PHUX_TERMINAL_ID }),
-      onError: (error) => {
-        const message = error instanceof Error ? error.message : String(error);
-        console.warn(`[phux] lifecycle: ${message}`);
-      },
+      onError: warn,
     });
     registerPhuxMail(pi, {
       env: environment,
-      onError: (error) => {
-        const message = error instanceof Error ? error.message : String(error);
-        console.warn(`[phux] mail: ${message}`);
-      },
+      onError: warn,
     });
   }
 

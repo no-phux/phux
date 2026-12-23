@@ -249,6 +249,7 @@ pub(crate) async fn handle_attach(
     }
     let Some(session) = resolve_attach_target(
         state,
+        client_id,
         target,
         pinned,
         out_tx,

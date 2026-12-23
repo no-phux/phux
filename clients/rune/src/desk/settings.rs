@@ -128,6 +128,8 @@ pub struct Settings {
     /// (`layout::sidebar_width`).
     pub sidebar_width: Option<f32>,
     pub notifications: bool,
+    /// Post alerts even when the pane is on screen in the focused window.
+    pub alert_focused: bool,
     /// Which Option keys send Meta instead of composing characters.
     pub option_as_meta: OptionAsMeta,
     pub copy_on_select: bool,
@@ -198,6 +200,7 @@ impl Settings {
             sidebar_width: prefs.get(sidebar_edge::PREF),
             mac: mac::MacSettings::load(prefs),
             notifications: prefs.get("notifications").unwrap_or(true),
+            alert_focused: prefs.get("alert_focused").unwrap_or(false),
             // A choice since it was a switch: a saved `true` is Both.
             option_as_meta: (prefs_value::get::<OptionAsMeta>(prefs, "option_as_meta"))
                 .or_else(|| prefs.get::<bool>("option_as_meta").map(OptionAsMeta::from))
@@ -240,6 +243,7 @@ impl Settings {
             font_family: file.font_family.clone().unwrap_or(self.font_family),
             sidebar_width: file.sidebar_width.or(self.sidebar_width),
             notifications: file.notifications.unwrap_or(self.notifications),
+            alert_focused: self.alert_focused,
             option_as_meta: file.option_as_meta.unwrap_or(self.option_as_meta),
             copy_on_select: file.copy_on_select.unwrap_or(self.copy_on_select),
             wheel_arrows: file.wheel_arrows.unwrap_or(self.wheel_arrows),
@@ -267,6 +271,17 @@ impl Settings {
                 .map_or(self.font_features, grid::font_features),
             terminal: self.terminal.over(file),
         }
+    }
+
+    /// Apply `[notifications]` keys that carry over from `config.toml`.
+    pub const fn over_notifications(
+        mut self,
+        notifications: phux_config_core::ClientNotifications,
+    ) -> Self {
+        if let Some(suppress) = notifications.suppress_focused {
+            self.alert_focused = !suppress;
+        }
+        self
     }
 }
 

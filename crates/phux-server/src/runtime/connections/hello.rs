@@ -1,5 +1,5 @@
 use super::commands::Undispatched;
-use super::lifecycle::{incompatible_protocol_message, protocol_is_compatible};
+use super::lifecycle::refuse_other_major;
 use super::plumbing::{ConnectionClose, framing_violation};
 use super::unsupported::undecodable;
 use crate::auth::Standing;
@@ -144,15 +144,10 @@ pub(super) async fn negotiate_hello(
         color_support = ?client_caps.color_support,
         "HELLO",
     );
-    if !protocol_is_compatible(protocol_major) {
-        let message = incompatible_protocol_message(protocol_major, protocol_minor, protocol_patch);
-        warn!(?client_id, %message, "HELLO protocol mismatch");
-        return Err(ConnectionClose {
-            attached_reason: None,
-            detach_reason: DetachReason::ProtocolError,
-            code: ErrorCode::VersionIncompatible,
-            message,
-        });
+    if let Some(close) =
+        refuse_other_major(client_id, protocol_major, protocol_minor, protocol_patch)
+    {
+        return Err(close);
     }
     authorize_hello(state, client_id).await?;
     // After authorization, so the announcement cannot influence it.

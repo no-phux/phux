@@ -52,6 +52,10 @@ pub(crate) fn ssh_exit(stderr: &str) -> u8 {
     }
 }
 
+/// `phux preview-upgrade` found something a person should look at. Its own
+/// code: 2 to 4 mean other things for every verb.
+pub(crate) const EXIT_LOOK: u8 = 10;
+
 /// `phux wait` gave up because `--timeout` expired (the conventional
 /// `timeout(1)` code).
 pub(crate) const EXIT_WAIT_TIMEOUT: u8 = 124;
@@ -100,6 +104,14 @@ pub(crate) const EXIT_CODES: &[ExitCodeSpec] = &[
             "Unreachable: the server did not answer within PHUX_TIMEOUT",
             "(default 10s), or a remote host never answered the dial.",
             "Unlike 1, this is no answer: retry once the server responds.",
+        ],
+    },
+    ExitCodeSpec {
+        code: EXIT_LOOK,
+        lines: &[
+            "Something to look at: the upgrade preview, which comes",
+            "with phux 2.0, found things you should look at after the",
+            "move. 0 is nothing to look at, 1 is that it couldn't tell.",
         ],
     },
     ExitCodeSpec {

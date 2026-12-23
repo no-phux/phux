@@ -298,3 +298,86 @@ fn the_pane_menu_greys_out_what_has_nothing_to_act_on() {
     }
     assert!(offered(&rt, command_title(Shortcut::CloseTerminal)));
 }
+
+/// Terminals 1 and 2 in a tab each; 3 is in none and on screen, as after an
+/// older app opened it, or a script did.
+fn a_pane_in_no_tab() -> (Arc<Client>, Runtime<Desk>) {
+    let mut arrangement = doc(LayoutNode::Leaf(id(1)));
+    arrangement.add_group("two".to_owned(), id(2));
+    arrangement.active = 0;
+    let (client, mut rt) = fixture(&records(), &arrangement);
+    rt.update(|d, _| {
+        d.settings.confirm_close = true;
+        d.show(&id(3), "work");
+    });
+    step(&mut rt);
+    assert_eq!(focus(&rt), Some(id(3)));
+    let _ = outbound(&client);
+    (client, rt)
+}
+
+/// No tab is the active one, so Close Tab means the pane on screen, never
+/// the first tab.
+#[test]
+fn close_tab_never_closes_a_tab_the_pane_on_screen_is_not_in() {
+    let (_client, mut rt) = a_pane_in_no_tab();
+    assert!(rt.state.connection.tabs.list.iter().all(|tab| !tab.active));
+    rt.update(|d, tx| d.shortcut(crate::keys::Shortcut::CloseTab, tx));
+    assert_eq!(rt.state.pending, Some(Pending::Close(id(3))));
+}
+
+/// "Other", "to the right" and the tab to rename or lock have no tab to
+/// start from; stepping starts at an end.
+#[test]
+fn tab_commands_do_not_start_from_a_tab_the_pane_is_not_in() {
+    use crate::keys::Shortcut;
+    let (client, mut rt) = a_pane_in_no_tab();
+    rt.update(|d, _| {
+        d.close_other_tabs(None);
+        d.close_tabs_to_right(None);
+        d.rename_active_tab();
+        d.toggle_tab_lock();
+    });
+    assert_eq!(rt.state.pending, None);
+    assert_eq!(rt.state.connection.tabs.renaming, None);
+    assert!(outbound(&client).is_empty());
+    rt.update(|d, tx| d.shortcut(Shortcut::NextTab, tx));
+    step(&mut rt);
+    assert_eq!(focus(&rt), Some(id(1)));
+}
+
+/// On the phone a conversation is what is on screen, not its terminal; it is
+/// still in that terminal's tab.
+#[test]
+fn a_conversation_on_the_phone_keeps_its_terminals_tab_active() {
+    use phux_client_runtime::control::{AgentSessionDescriptor, ResourceDescriptor};
+    let mut arrangement = doc(LayoutNode::Leaf(id(1)));
+    arrangement.add_group("two".to_owned(), id(2));
+    arrangement.active = 0;
+    let (client, mut rt) = fixture(&records(), &arrangement);
+    rt.update(|d, _| {
+        d.phone = Some(crate::desk::phone::Phone::default());
+        let topology = d.connection.topology.as_mut().unwrap();
+        let session_id = topology.pane(&id(2)).unwrap().session_id;
+        topology.agent_sessions.push(AgentSessionDescriptor {
+            id: id(42),
+            parent: Some(id(2)),
+            provider: Some("opencode".into()),
+            native_id: Some("ses_two".into()),
+            state: Some("working".into()),
+        });
+        topology.resources.push(ResourceDescriptor {
+            id: id(42),
+            kind: ResourceKind::AgentSession,
+            session_id,
+            parent: Some(id(2)),
+            title: None,
+            cells: None,
+        });
+        d.show(&id(42), "work");
+        assert_eq!(d.shown_resource(), Some(&id(42)));
+        d.sync_tabs(&client, &[id(1), id(2), id(3)]);
+        let active = d.connection.tabs.list.iter().map(|tab| tab.active);
+        assert_eq!(active.collect::<Vec<_>>(), [false, true]);
+    });
+}

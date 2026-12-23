@@ -110,13 +110,16 @@ fn the_remove_document_says_whether_a_session_was_killed() {
         Path::new("/src/phux-feat-auth"),
         "phux-feat-auth",
         true,
+        None,
     );
     assert_eq!(killed["schema_version"], serde_json::json!(1));
     assert_eq!(killed["killed_session"], serde_json::json!(true));
     assert_eq!(killed["removed"], serde_json::json!(true));
     assert_eq!(killed["session"], serde_json::json!("phux-feat-auth"));
 
-    let unbound = removal_json(None, Path::new("/src/x"), "x", false);
+    let unbound = removal_json(None, Path::new("/src/x"), "x", false, Some("x"));
+    assert_eq!(killed["left_running"], serde_json::json!([]));
+    assert_eq!(unbound["left_running"], serde_json::json!(["x"]));
     assert_eq!(unbound["killed_session"], serde_json::json!(false));
 }
 

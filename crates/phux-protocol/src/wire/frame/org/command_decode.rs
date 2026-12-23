@@ -110,6 +110,7 @@ pub(in crate::wire) fn decode_org_command(
             placement: f.placement,
             launch: f.launch,
             name: f.name,
+            retain_secs: f.retain_secs,
         },
         COMMAND_TAG_RESOURCE_MOVE => Command::ResourceMove {
             operation: f.operation()?,

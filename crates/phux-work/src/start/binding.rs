@@ -254,3 +254,30 @@ pub(super) fn validate_binding_authority(
         ))
     }
 }
+
+#[cfg(test)]
+pub(super) fn frozen_fields() -> [phux_frozen::Fields; 2] {
+    [
+        phux_frozen::fields!(
+            "operation.result_json.binding",
+            StoredBinding {
+                session_key,
+                session,
+                terminal_id,
+                execution,
+                worktree_path,
+                branch,
+                tab_title,
+            }
+        ),
+        phux_frozen::fields!(
+            "binding.execution",
+            StoredExecution {
+                authority,
+                resource,
+                activation,
+                instance,
+            }
+        ),
+    ]
+}

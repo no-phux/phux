@@ -158,10 +158,24 @@ fn cli_current_questions_and_exact_receipt_across_connections() {
     );
     let calls = std::fs::read_to_string(&ledger).unwrap();
     assert_eq!(count(&calls, "\"method\": \"session/prompt\""), 1);
+    assert_worker_is_in_pane(&calls, &guardian);
     await_value(
         || log(&server, agent),
         |log| log.to_string().contains("peer result: deny-once"),
     );
+}
+
+/// The worker's own `phux whoami`: its guardian's pane, over the delegated
+/// socket.
+fn assert_worker_is_in_pane(calls: &str, guardian: &str) {
+    let who = calls
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .find(|event| event["whoami"].is_string())
+        .unwrap();
+    let record: Value =
+        serde_json::from_str(who["whoami"].as_str().unwrap()).unwrap_or_else(|_| panic!("{who}"));
+    assert_eq!(record["pane"], guardian, "{who}");
 }
 
 fn assert_stale_question_refused(server: &common::ServerGuard, reference: &Value) {

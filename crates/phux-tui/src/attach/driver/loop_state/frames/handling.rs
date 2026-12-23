@@ -52,7 +52,6 @@ impl super::super::SessionLoop {
         }
         self.record_frame_damage(&outcome);
         self.retire_closed_terminal_input(retired_terminal, &mut outcome);
-        self.settle_layout_outcome(&mut outcome);
         Ok(outcome)
     }
 
@@ -103,6 +102,8 @@ impl super::super::SessionLoop {
 
     /// Adopt the initial read and replay held edits only onto a loaded layout.
     /// A successful retry must settle edits retained across an earlier failure.
+    /// Only a layout just read may take them: onto the one shown before it, a
+    /// new pane whose save was refused would look placed already.
     pub(in crate::attach::driver::loop_state) fn settle_layout_outcome(
         &mut self,
         outcome: &mut FrameOutcome,

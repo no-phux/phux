@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.16.3](https://github.com/no-phux/phux/compare/opencode-plugin-v0.16.2...opencode-plugin-v0.16.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **integrations:** stop at a phux of another protocol and say what to update ([6d168b9](https://github.com/no-phux/phux/commit/6d168b987ad5d40145a5dc85d5c6f71dac902e74))
+
+## [0.16.2](https://github.com/no-phux/phux/compare/opencode-plugin-v0.16.1...opencode-plugin-v0.16.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **integrations:** report for a pane only when phux confirms it ([c1ec0af](https://github.com/no-phux/phux/commit/c1ec0af82154435ea4704a8e4d6b8a183aad133c))
+
 ## [0.16.1](https://github.com/no-phux/phux/compare/opencode-plugin-v0.16.0...opencode-plugin-v0.16.1) (2026-12-21)
 
 

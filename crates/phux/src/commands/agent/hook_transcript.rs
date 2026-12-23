@@ -1,4 +1,4 @@
-//! `phux agent hook-transcript`: the Claude shim's transcript reader.
+//! `phux agent hook-transcript`: transcript reader for Claude-compatible hooks.
 //!
 //! Reads one Claude Code hook payload on stdin and prints at most one line:
 //! the `data` object of a `provider_raw` record in the `phux.transcript/v1`
@@ -20,9 +20,6 @@ use phux_client::agent_transcript::{
     ToolStatus, TranscriptEntry, TranscriptRole, TranscriptTool, one_line,
 };
 use serde_json::Value;
-
-/// The provider word every entry from this reader carries.
-const PROVIDER: &str = "claude";
 
 /// Largest payload read (a `PostToolUse` payload carries the whole
 /// `tool_response`); a larger one prints nothing.
@@ -78,7 +75,8 @@ pub(super) fn run() -> ExitCode {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_millis());
     let full = std::env::var("PHUX_AGENT_TRANSCRIPT").is_ok_and(|mode| mode == "full");
-    if let Some(data) = render(&raw, now_ms, full, read_last_assistant) {
+    let kind = std::env::var("PHUX_AGENT_KIND").ok();
+    if let Some(data) = render(&raw, now_ms, full, kind.as_deref(), read_last_assistant) {
         let mut out = std::io::stdout().lock();
         // A closed stdout (the wrapper gave up) is not this helper's problem.
         let _ = writeln!(out, "{data}");
@@ -94,6 +92,7 @@ fn render(
     raw: &[u8],
     now_ms: u128,
     full: bool,
+    kind: Option<&str>,
     transcript: impl Fn(&Path) -> Option<(String, String)>,
 ) -> Option<Value> {
     let payload: Value = serde_json::from_slice(raw).ok()?;
@@ -104,7 +103,11 @@ fn render(
         "Stop" => assistant_entry(&payload, now_ms, transcript)?,
         _ => return None,
     };
-    Some(entry.into_data(PROVIDER))
+    let provider = match kind {
+        Some("grok") => "grok",
+        _ => "claude",
+    };
+    Some(entry.into_data(provider))
 }
 
 fn text_entry(id: String, role: TranscriptRole, text: &str) -> TranscriptEntry {

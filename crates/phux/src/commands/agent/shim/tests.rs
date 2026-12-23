@@ -18,13 +18,15 @@ pub(super) fn rendered() -> String {
     .unwrap()
 }
 
-/// A fake `phux` that logs every argv line to `$FAKE_LOG`, stands in for
+/// A fake `phux` that answers the `status --json` probe with
+/// `$FAKE_STATUS`, logs every other argv line to `$FAKE_LOG`, stands in for
 /// `agent hook-payload` with the canned `$FAKE_FIELDS` line (the real
 /// helper is pinned by `hook_payload.rs`), and logs whatever an
 /// `emit --data -` fed it on stdin — so a test can see exactly which
 /// bytes of a hook payload ever reached a `phux` process.
 pub(super) const FAKE_PHUX: &str = concat!(
     "#!/bin/sh\n",
+    "[ \"$*\" != 'status --json' ] || { printf '%s\\n' \"${FAKE_STATUS:-{\\\"running\\\":true}}\"; exit 0; }\n",
     "printf '%s\\n' \"$*\" >> \"$FAKE_LOG\"\n",
     "case \"$1 ${2:-}\" in\n",
     "  \"agent hook-payload\") cat > /dev/null; printf '%s\\n' \"$FAKE_FIELDS\"; exit 0 ;;\n",

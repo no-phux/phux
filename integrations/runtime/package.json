@@ -33,6 +33,10 @@
       "types": "./dist/src/mail.d.ts",
       "import": "./dist/src/mail.js"
     },
+    "./own-pane": {
+      "types": "./dist/src/own-pane.d.ts",
+      "import": "./dist/src/own-pane.js"
+    },
     "./runner": {
       "types": "./dist/src/runner.d.ts",
       "import": "./dist/src/runner.js"
@@ -44,6 +48,10 @@
     "./message-transcript": {
       "types": "./dist/src/message-transcript.d.ts",
       "import": "./dist/src/message-transcript.js"
+    },
+    "./version-gate": {
+      "types": "./dist/src/version-gate.d.ts",
+      "import": "./dist/src/version-gate.js"
     },
     "./transcript": {
       "types": "./dist/src/transcript.d.ts",
