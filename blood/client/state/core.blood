@@ -53,6 +53,8 @@ pub struct Core {
     link: Option<(PaneId, u64)> = .None,
     link_no_ns: Option<u64> = .None,
     pub opening: Option<Opening> = .None,
+    /// When the panes of machines that are away are next asked for.
+    ask_far_ns: u64 = 0,
     looking: Option<Looking> = .None,
     /// A folder that was asked for, for the event loop to take.
     pub listed: Option<Folder> = .None,
@@ -308,6 +310,7 @@ pub fn Core.settle(mut c: Core) {
     c.settle_reading()
     c.settle_link()
     c.settle_looking()
+    c.settle_far()
     c.pack_history()
     c.fit_popup()
     c.report_in_view()
