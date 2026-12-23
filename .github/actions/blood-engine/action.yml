@@ -9,7 +9,7 @@ inputs:
     description: Reads this repository's artifacts, for a compiler an earlier run built.
     required: true
   lock:
-    description: Lock the engine's packages again, after moving the pin.
+    description: Lock the packages of the engine and the terminal client again, after moving the pin.
     required: false
     default: "false"
 
@@ -66,12 +66,14 @@ runs:
         path: ${{ runner.temp }}/toolchain.tar
         retention-days: 30
         overwrite: true
-    - name: Lock the engine's packages
+    # The client takes its packages from the release the compiler calls itself, so this fails while
+    # Blood has not published that one yet.
+    - name: Lock the packages
       if: inputs.lock == 'true'
       shell: bash
-      working-directory: blood/ghostty
       run: |
-        "$BLOOD" pkg lock
+        (cd blood/ghostty && "$BLOOD" pkg lock)
+        (cd blood/client && "$BLOOD" pkg update)
     - name: Build the engine
       shell: bash
       env:

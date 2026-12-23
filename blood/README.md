@@ -88,9 +88,10 @@ python3 blood/ghostty/diff.py OURS.dylib LIBGHOSTTY.dylib 3000
 
 `.config/blood-toolchain.json` pins one Blood commit for the compiler and the
 engine. `bun tools/main.ts roll-blood` moves it to the newest commit whose CI
-passed; then run `blood pkg lock` in `blood/ghostty`. The `blood` workflow also
-tests that newest commit. When phux's tests pass on it, the workflow moves the
-pin and commits the browser module it built, so neither is updated by hand.
+passed; then run `blood pkg lock` in `blood/ghostty` and `blood pkg update` in
+`blood/client`. The `blood` workflow also tests that newest commit. When phux's
+tests and the terminal client's pass on it, the workflow moves the pin and both
+locks and commits the browser module it built, so none is updated by hand.
 
 Known differences from libghostty that remain: protected cells are not kept,
 selective erase acts as a plain erase, Tab clears a pending wrap, and the blank
@@ -246,7 +247,7 @@ Compiler errors were good: each of my mistakes named the line and usually the fi
 ## Run it
 
 ```sh
-export BLOOD=/path/to/blood          # v0.0.19
+export BLOOD=/path/to/blood          # v0.0.20
 export GHOSTTY=/path/to/libghostty   # include/ and lib/, the build phux pins
 
 blood/bench/run.sh /tmp/blood-out                 # engine comparison, about 20 s

@@ -2,8 +2,9 @@
 #
 # `pinned` builds the engine with the commit in .config/blood-toolchain.json and runs phux's
 # whole test pool on it.
-# `tip` does the same with Blood's newest green commit. When every lane passes, that commit and
-# the browser module it built are committed to BLOOD.
+# `tip` does the same with Blood's newest green commit, and builds and tests the terminal client with
+# it. When every lane passes, that commit, the packages locked for it and the browser module it built
+# are committed to BLOOD.
 name: blood
 
 on:
@@ -71,6 +72,14 @@ jobs:
           name: engine-${{ matrix.cpu }}
           path: ${{ env.GHOSTTY_DIR }}
           if-no-files-found: error
+      # The job `terminal client` does this with the pinned compiler.
+      - name: Terminal client
+        if: matrix.toolchain == 'tip'
+        working-directory: blood/client
+        run: |
+          "$BLOOD" pkg fetch
+          "$BLOOD" build bphux.main --release -o "$RUNNER_TEMP/bphux"
+          "$BLOOD" test
       - uses: ./.github/actions/setup-rust-lane
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
@@ -93,6 +102,7 @@ jobs:
           include-hidden-files: true
           path: |
             .config/blood-toolchain.json
+            blood/client/package.lock
             blood/ghostty/package.blood
             blood/ghostty/package.lock
             clients/phux-web/vendor/ghostty-vt.wasm
@@ -242,7 +252,7 @@ jobs:
           TIP: ${{ needs.engine.outputs.tip }}
         run: |
           [[ "$TIP" =~ ^[0-9a-f]{40}$ ]]
-          tested=(.config/blood-toolchain.json blood/ghostty/package.blood blood/ghostty/package.lock clients/phux-web/vendor/ghostty-vt.wasm)
+          tested=(.config/blood-toolchain.json blood/client/package.lock blood/ghostty/package.blood blood/ghostty/package.lock clients/phux-web/vendor/ghostty-vt.wasm)
           git diff --quiet -- "${tested[@]}" && { echo "already at $TIP"; exit 0; }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
