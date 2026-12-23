@@ -10,7 +10,7 @@ fn sent(from: u64, to: u64, cols: u64) -> std.bytes.Bytes {
         b.push_str("\r\n")
     }
     b.push_str("\x1b[0m$ ")
-    without_padding(b)
+    unpadded(b, cols)
 }
 
 fn shown(b: [u8], rows: u64, cols: u64) -> vt.Terminal {
@@ -81,6 +81,18 @@ test "a pane keeps sixteen thousand rows, or sixteen megabytes of wide ones" {
 }
 
 test "only plain spaces at the end of a row are padding" {
-    assert without_padding(b"\x1b[0ma  b   \r\n\x1b[31mc\x1b[0m  \r\n   \r\n$ ") == b"\x1b[0ma  b\r\n\x1b[31mc\x1b[0m\r\n\r\n$ "
-    assert without_padding(b"\x1b[44m  \r\n\x1b[0m") == b"\x1b[44m  \r\n\x1b[0m"
+    assert unpadded(b"\x1b[0ma  b   \r\n\x1b[31mc\x1b[0m  \r\n   \r\n$ ", 80) == b"\x1b[0ma  b\r\n\x1b[31mc\x1b[0m\r\n\r\n$ "
+    assert unpadded(b"\x1b[44m  \r\n\x1b[0m", 80) == b"\x1b[44m  \r\n\x1b[0m"
+}
+
+test "a full row and the text after it are one line again" {
+    let b = unpadded(b"\x1b[0mabcdef\r\n\x1b[0mgh    \r\n\x1b[0mabcde \r\nx\r\n", 6)
+    assert b.view_of() == b"\x1b[0mabcdef\x1b[0mgh\r\n\x1b[0mabcde\r\nx\r\n"
+    let t = shown(b, 6, 6)
+    assert t.row_text(0) == "abcdef" && t.row_text(1).trim() == "gh" && t.row_text(2).trim() == "abcde"
+    t.resize(6, 10)
+    assert t.row_text(0).trim() == "abcdefgh" && t.row_text(1).trim() == "abcde"
+    // Wide characters fill two cells, and a blank row stays one.
+    assert unpadded(std.bytes.of_str("ab\u{4f60}\u{597d}\r\nc\r\n"), 6).view_of() == std.bytes.of_str("ab\u{4f60}\u{597d}c\r\n")
+    assert unpadded(b"abcdef\r\n      \r\n", 6).view_of() == b"abcdef\r\n\r\n"
 }
