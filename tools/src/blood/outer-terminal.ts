@@ -116,6 +116,9 @@ export class Outer {
   /** One that knows the kitty protocol also says what shape its cursor has. */
   cursorShape: string;
   written = "";
+  /** The longest, in ms, that an Escape sent by `raw` was alone before the byte after it. */
+  alone = 0;
+  #escaped = 0;
   readonly #child: Bun.Subprocess;
   #rest = "";
   readonly #reader = new TextDecoder("latin1");
@@ -165,8 +168,14 @@ export class Outer {
   /** Bytes in one write after the way there takes, without waiting for that. */
   raw(bytes: Uint8Array): void {
     const copy = new Uint8Array(bytes);
-    if (this.kind.delay === 0) this.#child.terminal?.write(copy);
-    else setTimeout(() => this.#child.terminal?.write(copy), this.kind.delay);
+    const write = (): void => {
+      this.#child.terminal?.write(copy);
+      const now = performance.now();
+      if (this.#escaped > 0) this.alone = Math.max(this.alone, now - this.#escaped);
+      this.#escaped = copy.at(-1) === 0x1b ? now : 0;
+    };
+    if (this.kind.delay === 0) write();
+    else setTimeout(write, this.kind.delay);
   }
 
   bytesOf(...keys: Key[]): string {

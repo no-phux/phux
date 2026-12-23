@@ -8,6 +8,7 @@ import { pointerCheck } from "./live-pointer.ts";
 import { besideCheck } from "./live-beside.ts";
 import { linkedCheck } from "./live-linked.ts";
 import { talkCheck } from "./live-talk.ts";
+import { escapeGaps } from "./outer-escape.ts";
 import { outerCheck } from "./outer.ts";
 import { exitCheck } from "./outer-exits.ts";
 import { realCheck } from "./outer-real.ts";
@@ -60,6 +61,19 @@ export const commands: Record<string, Command> = {
         console.log(line);
       });
       return differ === 0 ? 0 : 1;
+    },
+  },
+  "blood-escape": {
+    summary: "Measure how far apart an Escape and the rest of a key may arrive",
+    usage: "CLIENT PHUX [PART...]",
+    help: "PART picks the measurements whose name has it. tmux, nvim and bash are measured too.",
+    async run(args) {
+      const [client, phux, ...only] = args;
+      const clients = { rust: required(phux, "PHUX"), blood: required(client, "CLIENT") };
+      await escapeGaps(clients, only, (line) => {
+        console.log(line);
+      });
+      return 0;
     },
   },
   "blood-outer-real": {
