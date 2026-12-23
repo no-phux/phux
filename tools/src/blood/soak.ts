@@ -87,8 +87,8 @@ class Glass {
 
   /** The end of what it drew, without the control sequences. */
   words(): string {
-    // oxlint-disable-next-line no-control-regex -- it is control sequences that are left out
     const plain = this.#tail.replace(
+      // oxlint-disable-next-line no-control-regex -- it is control sequences that are left out
       /\x1b(?:\[[<-?]?[\d:;]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|.)/g,
       " ",
     );
