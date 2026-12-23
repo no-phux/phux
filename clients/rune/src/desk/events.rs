@@ -149,7 +149,8 @@ impl Desk {
         self.alert_focused_edge(&event, focused_before);
         let rang = self.ring_in_view(&event, &on_screen, tx);
         let inbox = self.inbox_event(client, &event);
-        marked | rang | inbox | self.apply_view(client, event, tx)
+        let features = crate::features::event(self, &event);
+        marked | rang | inbox | features | self.apply_view(client, event, tx)
     }
 
     /// A bell in a pane you can see lights its edge (`alerts::bell`) and

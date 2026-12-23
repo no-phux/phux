@@ -251,7 +251,7 @@ impl Connection {
         }
     }
 
-    pub(super) const fn namespace(&self) -> u64 {
+    pub(crate) const fn namespace(&self) -> u64 {
         self.serial
     }
 
