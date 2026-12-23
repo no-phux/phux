@@ -119,6 +119,7 @@ fn drain_resyncs(
 }
 
 mod geometry;
+mod order;
 mod pty_geometry;
 mod resync;
 mod storms;

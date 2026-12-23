@@ -1,23 +1,51 @@
 use super::{
     Bytes, EncodedInputRequest, MAX_INPUT_COALESCE, MAX_PTY_COALESCE, MAX_PTY_COALESCE_BYTES,
-    PtyBurst, PtyEvent, PtyTurn, ResourceOutput, TerminalActor, TerminalInput, debug, error,
-    join_pty_burst, mpsc,
+    PtyBurst, PtyEvent, PtyTurn, ResourceOutput, ResyncDebounce, TerminalActor, TerminalInput,
+    debug, error, join_pty_burst, mpsc,
 };
+use phux_terminal_api::actor::Turn;
 
 impl TerminalActor {
     /// Service one encoded-input wakeup plus up to [`MAX_INPUT_COALESCE`]
-    /// already-queued requests.
-    pub(super) fn service_encoded_input_batch(&mut self, request: EncodedInputRequest) {
+    /// already-queued requests. A size that was asked for before a request
+    /// came in goes first, so each waits for one reflow at most, however many
+    /// sizes were asked for, and input never holds up a size.
+    pub(in crate::actor) fn service_encoded_input_batch(
+        &mut self,
+        request: EncodedInputRequest,
+        resync: &mut ResyncDebounce,
+        mut deadline: std::pin::Pin<&mut tokio::time::Sleep>,
+    ) {
         phux_perf::echo_hop::record("actor");
+        self.service_size_before(request.turn(), resync, deadline.as_mut());
         self.service_encoded_input(request);
         for _ in 1..MAX_INPUT_COALESCE {
             match self.process.encoded_input_rx.try_recv() {
                 Ok(next) => {
                     phux_perf::echo_hop::record("actor");
+                    self.service_size_before(next.turn(), resync, deadline.as_mut());
                     self.service_encoded_input(next);
                 }
                 Err(_) => break,
             }
+        }
+    }
+
+    /// Whoever resizes and then types expects the program to have the size
+    /// when it reads the keys. Input does not wait for a native capture,
+    /// during which no size can be applied.
+    fn service_size_before(
+        &mut self,
+        turn: Option<Turn>,
+        resync: &mut ResyncDebounce,
+        deadline: std::pin::Pin<&mut tokio::time::Sleep>,
+    ) {
+        if self.native_bootstrap_pending() {
+            return;
+        }
+        let size = turn.and_then(|turn| self.resize_rx.take_geometry_before(turn));
+        if let Some(size) = size {
+            self.service_resize_request(size, resync, deadline);
         }
     }
 
