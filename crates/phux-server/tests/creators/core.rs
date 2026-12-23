@@ -75,6 +75,10 @@ impl Server {
                 closed: None,
                 last_run: None,
                 last_revision: None,
+                left: None,
+                unshared: false,
+                reach: None,
+                given: false,
                 extra: phux_core::block::Extra::new(),
             }
         }));
