@@ -168,3 +168,11 @@ test "a search that finds nothing says so" {
     copy.missed = true
     assert copy_text(copy) == " Copy mode · linear · 1 cell · /foo: no match "
 }
+
+test "panes that share their input say so" {
+    let s = Screen.new("[sidebar]\nrail = false", Outer {})
+    let c = two_panes(80, 12)
+    c.sync_panes = true
+    let f = s.frame(c, NOON)
+    assert f.row_text(1).contains("─ [sync] app ─")
+}
