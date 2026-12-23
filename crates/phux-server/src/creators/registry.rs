@@ -14,6 +14,7 @@ use super::ask::Waits;
 use super::conn::Credit;
 use super::live::Live;
 use super::pace::Pace;
+use super::sending::Unsent;
 use super::{Around, Homes, Keep, News, Opening, Peer, ProofHash};
 
 /// Names one connection.
@@ -60,6 +61,8 @@ pub(super) struct Conn {
     /// Lines that were no message.
     pub(super) bad_lines: u32,
     pub(super) pace: Pace,
+    /// What piled up for it and is not sent yet.
+    pub(super) unsent: Unsent,
 }
 
 /// A connection's registration.
@@ -239,6 +242,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             inbox: VecDeque::new(),
             bad_lines: 0,
             pace: Pace::default(),
+            unsent: Unsent::default(),
         };
         self.conns.insert(id, conn);
         id
@@ -308,7 +312,8 @@ impl<K: Keep, A: Around> Registry<K, A> {
 
     /// Say something to whoever holds a block's run. Whether anyone does.
     pub(super) fn tell(&mut self, key: BlockKey, message: impl FnOnce(RunAt) -> ToCreator) -> bool {
-        let Some((id, at)) = self.owner(key) else {
+        let owner = self.owner(key).filter(|_| !self.is_unasked(key));
+        let Some((id, at)) = owner else {
             return false;
         };
         self.say(id, message(at));
