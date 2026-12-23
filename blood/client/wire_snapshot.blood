@@ -1,6 +1,7 @@
 /// The session graph in `ATTACHED`: crates/phux-protocol/src/wire/info. Layouts are not in it.
 namespace bphux
 
+priv const EXT_PANE_STATE: u64 = 1
 priv const EXT_PANE_SESSION: u64 = 3
 priv const EXT_SESSION_STATE: u64 = 4
 priv const EXT_PROGRAM_TITLE: u64 = 5
@@ -20,6 +21,12 @@ pub struct SnapPane {
     pub agent: str = "",
     pub agent_state: str = "",
     pub session: Option<u32> = .None,
+    /// 1 while it is frozen, 2 once its program has ended: then how, if that is known.
+    pub life: u8 = 0,
+    pub status: Option<i64> = .None,
+    pub signal: Option<i64> = .None,
+    /// The client that alone may type.
+    pub holder: Option<u64> = .None,
 }
 
 pub struct Snapshot {
@@ -123,6 +130,17 @@ fn read_extension(b: [u8], mut out: Snapshot) fails { std.Malformed } {
                 if f.id == EXT_PANE_SESSION { out.panes[n].session = .Some(read_uint(v, mut i, 4)?.to_u32()) }
                 else { out.panes[n].program_title = read_text(v, mut i)? }
             }
+        } else if f.id == EXT_PANE_STATE {
+            let id = read_pane(v, mut i)?
+            let .Some(n) = out.panes.find_index({ p => p.id == id }) else { continue }
+            let rest = v[i..v.len()]
+            out.panes[n].life = uint(rest, 1).to_u8()
+            if field(rest, 2) is .Some(exit) {
+                let from: u64 = 0
+                out.panes[n].status = read_opt_i32(exit, mut from)?
+                out.panes[n].signal = read_opt_i32(exit, mut from)?
+            }
+            if field(rest, 3) is .Some(_) { out.panes[n].holder = .Some(uint(rest, 3)) }
         } else if f.id == EXT_SESSION_STATE {
             let id = read_uint(v, mut i, 4)?.to_u32()
             if out.sessions.find_index({ s => s.id == id }) is .Some(n) {

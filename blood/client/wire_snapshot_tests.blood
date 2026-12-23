@@ -15,3 +15,21 @@ test "a truncated snapshot is refused, never a trap" (seed: u64, mut t: std.Tape
     let cut = t.pick(b.len())
     let _ = (try read_snapshot(b.view_of()[0..cut])).is_ok()
 }
+
+test "a snapshot says which program ended, and how" {
+    let pane = pane_bytes(local(42))
+    let exit = std.bytes.Bytes.new()
+    exit.push_bytes([1, 0, 0, 0, 7, 0, 0])
+    exit.push_bytes(be(1, 8))
+    exit.push_bytes(be(2, 8))
+    let state = std.bytes.Bytes.new()
+    state.push_bytes(pane)
+    put_field(mut state, 1, [2])
+    put_field(mut state, 2, exit)
+    put_field(mut state, 3, be(5, 4))
+    let all = std.bytes.Bytes.new()
+    put_field(mut all, EXT_PANE_STATE, state)
+    let s = Snapshot { panes: [SnapPane { id: local(42) }] }
+    read_extension(all, mut s)?
+    assert s.panes[0].life == 2 && s.panes[0].status == .Some(7) && s.panes[0].signal is .None && s.panes[0].holder == .Some(5)
+}

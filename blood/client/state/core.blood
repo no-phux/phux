@@ -31,6 +31,8 @@ enum Why {
     FindText { run: u64 },
     /// What the linked machines run.
     Machines,
+    /// What events that were lost would have said.
+    Missed,
     /// A shell on a linked machine, and then a pane that is to go into the layout.
     Spawn { host: str, berth: Berth },
     Open { pane: PaneId, berth: Berth },
@@ -62,8 +64,10 @@ pub struct Core {
     link: Option<(PaneId, u64)> = .None,
     link_no_ns: Option<u64> = .None,
     pub opening: Option<Opening> = .None,
-    /// Terminals that ended while a box waited to hear which one is its own.
-    early: Vec<(PaneId, Option<i64>)> = [],
+    early: Vec<Early> = [],
+    /// Events were lost and not yet read back, which is not done before `missed_ns`.
+    missed: bool = false,
+    missed_ns: u64 = 0,
     /// When the panes of machines that are away are next asked for.
     ask_far_ns: u64 = 0,
     ask_machines_ns: u64 = 0,
@@ -364,6 +368,7 @@ pub fn Core.settle(mut c: Core) {
     c.settle_looking()
     c.settle_far()
     c.settle_machines()
+    c.settle_missed()
     c.settle_history()
     c.pack_history()
     c.fit_popup()
@@ -412,6 +417,8 @@ pub fn Core.wake(c: Core) -> Option<u64> {
     if c.reading is .Some(r) { if r.asked { at = .Some(std.num.min(at ?? (r.since_ns + READING_NS), r.since_ns + READING_NS)) } }
     if c.looking is .Some(l) { at = .Some(std.num.min(at ?? l.until_ns, l.until_ns)) }
     if c.client.overlay is .Some(.Link { link }) { at = .Some(std.num.min(at ?? link.until_ns, link.until_ns)) }
+    // One already asked for wakes this when it comes.
+    if c.missed && !c.waiting.any({ w => w.why is .Missed }) { at = .Some(std.num.min(at ?? c.missed_ns, c.missed_ns)) }
     for p in c.client.panes {
         if p.replica.older is .Some(o) { if !o.asked { at = .Some(std.num.min(at ?? o.due_ns, o.due_ns)) } }
         if p.typed_by.is_empty() { continue }

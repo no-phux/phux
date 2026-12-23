@@ -1,0 +1,129 @@
+namespace bphux.state
+
+const EVENT_GAP: [u8; 5] = [0x0b, 0, 0, 0, 0]
+
+fn an_event(mut c: Core, pane: Option<PaneId>, e: [u8]) {
+    let body = std.bytes.Bytes.new()
+    if pane is .Some(id) { bphux.put_field(mut body, 1, bphux.pane_bytes(id)) }
+    bphux.put_field(mut body, 2, e)
+    let ok: Option<bool> = try { c.event(body)?; true }
+    assert ok == .Some(true)
+}
+
+fn exits(mut c: Core, status: u8) { an_event(mut c, .Some(at(9)), [8, 0, 0, 0, 7, 2, 1, 0, 0, 0, status, 0]) }
+
+fn closes(mut c: Core, status: u8) {
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 1, bphux.pane_bytes(at(9)))
+    bphux.put_field(mut body, 2, [0, 0, 0, status])
+    let ok: Option<bool> = try { c.apply(bphux.RESOURCE_CLOSED, body)?; true }
+    assert ok == .Some(true)
+}
+
+/// The server names pane 9 as the box asked for with request `n`.
+fn names(mut c: Core, n: u32) {
+    let r = std.bytes.Bytes.new()
+    r.push_byte(0)
+    r.push_bytes(bphux.pane_bytes(at(9)))
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 1, bphux.be(n.to_u64(), 4))
+    bphux.put_field(mut body, 2, r)
+    let ok: Option<bool> = try { c.spawned(body)?; true }
+    assert ok == .Some(true)
+}
+
+/// A core that asked for a box, and the number of that request.
+fn asking() -> (Core, u32) {
+    let c = a_core()
+    c.act(.Popup { command: "make", cwd: "/tmp" })
+    let n = c.request
+    (c, n)
+}
+
+fn reads(c: Core) -> u64 { let n: u64 = 0; for w in c.waiting { if w.why is .Missed { n += 1 } }; n }
+
+/// Takes the read away and applies what it would have brought.
+fn read_back(mut c: Core, panes: Vec<bphux.SnapPane>) {
+    c.waiting.retain { w => !(w.why is .Missed) }
+    c.caught_up(bphux.Snapshot { panes: panes.clone() })
+    c.settle_missed()
+}
+
+fn over(status: i64) -> Vec<bphux.SnapPane> { [bphux.SnapPane { id: at(9), life: 2, status: .Some(status) }] }
+
+/// Up with a failure of 7, or gone with a success.
+fn settled(c: Core, status: i64) -> bool {
+    if status == 0 { return c.client.popup is .None && c.pane_at(at(9)) is .None }
+    let .Some(i) = c.pane_at(at(9)) else { return false }
+    c.client.popup is .Some(_) && c.client.panes[i].ended is .Some { value } && value.status == .Some(status)
+}
+
+test "an exit lost to a gap still ends the box" {
+    for gap_first in [true, false] { for status in [0i64, 7] {
+        let (c, n) = asking()
+        if gap_first { an_event(mut c, .None, EVENT_GAP); names(mut c, n) } else { names(mut c, n); an_event(mut c, .None, EVENT_GAP) }
+        assert c.client.popup is .Some(_) && reads(c) == 1
+        read_back(mut c, over(status))
+        assert settled(c, status) && reads(c) == 0
+    } }
+}
+
+test "the state can say how a box ended before the box has a name" {
+    let (c, n) = asking()
+    an_event(mut c, .None, EVENT_GAP)
+    read_back(mut c, over(7))
+    names(mut c, n)
+    assert settled(c, 7)
+}
+
+test "a gap during a read is followed by another, and not at once" {
+    let (c, n) = asking()
+    names(mut c, n)
+    an_event(mut c, .None, EVENT_GAP)
+    for _ in 0..5 { an_event(mut c, .None, EVENT_GAP) }
+    assert reads(c) == 1 && c.missed
+    read_back(mut c, [])
+    assert reads(c) == 0 && c.wake() == .Some(MISSED_NS) && settled(c, 0) == false
+    c.now_ns = MISSED_NS
+    c.settle_missed()
+    assert reads(c) == 1 && !c.missed
+    read_back(mut c, over(7))
+    assert settled(c, 7)
+    c.now_ns = MISSED_NS * 9
+    c.settle_missed()
+    assert reads(c) == 0
+}
+
+test "a gap reads the layout again" {
+    let c = a_core()
+    an_event(mut c, .None, EVENT_GAP)
+    assert c.waiting.any({ w => w.why is .Page })
+}
+
+test "what else a gap hid comes from the state" {
+    let c = a_core()
+    c.me = 5
+    read_back(mut c, [bphux.SnapPane { id: at(1), program_title: "vim", cwd: "/x", life: 1, holder: .Some(5) }])
+    let p = c.client.panes[c.pane_at(at(1)) ?? { assert false; return }]
+    assert p.program_title == "vim" && p.cwd == "/x" && p.frozen && p.holder == .Some(true)
+}
+
+test "a pane that is shown before its box has a name still ends it" {
+    let (c, n) = asking()
+    c.adopt(at(9))
+    exits(mut c, 7)
+    names(mut c, n)
+    assert settled(c, 7)
+}
+
+test "a terminal closed before it has a name opens no box" {
+    for seen in [true, false] { for status in [0u8, 7] {
+        let (c, n) = asking()
+        if seen { exits(mut c, status) }
+        closes(mut c, if seen { 1 } else { status })
+        names(mut c, n)
+        assert c.client.popup is .None && c.pane_at(at(9)) is .None && c.early.is_empty()
+        assert c.client.notices.len() == (if status == 0 { 0 } else { 1 })
+        if status == 7 { assert c.client.notices[0].text == "make: exited 7" }
+    } }
+}

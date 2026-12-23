@@ -29,6 +29,8 @@ fn Core.open_popup(mut c: Core, command: str, cwd: str) {
 
 fn Core.open_box(mut c: Core, what: bphux.Launch, title: str, hold: bool) {
     c.close_popup()
+    // What ended before this box was asked for is not its own.
+    if !c.waiting.any({ w => w.why is .Popup { .. } }) { c.early.clear() }
     let inner = popup_box(c.area).1
     let n = c.ask(.Popup { title: title.clone(), hold })
     bphux.spawn_command(mut c.out, n, what, inner.w.to_u16(), inner.h.to_u16())
@@ -63,11 +65,17 @@ fn Core.spawned(mut c: Core, body: [u8]) fails { std.Malformed } {
         bphux.kill_pane(mut c.out, k, id)
         return
     }
+    let early = c.take_early(id)
+    if early is .Some(e) { if e.gone {
+        // Nothing is left to show, and nothing would take the box away.
+        if hold && e.status != .Some(0) { c.say(.Warning, "${title}: ${how_it_ended(e)}") }
+        c.talk_opened(n, .Some(id.clone()), "")
+        return
+    } }
     if c.pane_at(id) is .None { c.adopt(id) }
     c.client.popup = .Some(Popup { pane: id.clone(), title: title.clone(), hold })
     c.talk_opened(n, .Some(id.clone()), "")
-    if c.early.find_index({ e => e.0 == id }) is .Some(k) { let status = c.early[k].1; let _ = c.early.remove(k) ?? { return }; c.popup_ended(status, .None) }
-    if !c.waiting.any({ w => w.why is .Popup { .. } }) { c.early.clear() }
+    if early is .Some(e) { c.popup_ended(e.status, e.signal) }
 }
 
 /// Takes the box away and ends what runs in it.
