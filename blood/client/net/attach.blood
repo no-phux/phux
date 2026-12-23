@@ -196,6 +196,7 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
     let typed = std.bytes.Bytes.with_capacity(4096)
     let ready: Vec<std.sys.PollEvent> = []
     loop {
+        ui.asked.keep(core.now_ns)
         let held = !(ui.renew is .No)
         ui.handle(mut core)?
         ui.tend(mut core)
