@@ -31,12 +31,14 @@ fn a_person_reads_back_and_returns() {
     desk.shows(" 3 lines down");
     desk.types(DOWN);
     desk.until("it is back", is_now);
-    desk.types(b"\x01[k");
-    desk.shows(" 1 lines down");
-    desk.types(b"g");
+    desk.types(b"\x01[g");
     desk.until("the first line", |screen| first(screen) == Some("1"));
-    // Nothing of that was typed.
+    // It stays there when copying is over, until something is typed.
     desk.types(b"q");
+    desk.until("no more copying", |screen| {
+        first(screen) == Some("1") && !screen.iter().any(|line| line.contains("Copy mode"))
+    });
+    desk.runs("echo $((30+3))", "33");
     desk.until("it is back", is_now);
     desk.types(UP);
     desk.shows(" 3 lines down");
@@ -111,7 +113,7 @@ fn output_does_not_move_what_is_read() {
     desk.shows(" 103 lines down");
     assert_eq!(first(&desk.screen()), first(&read));
     assert_eq!(desk.screen()[2..], read[2..]);
-    desk.types(b"\x01[q");
+    desk.types(b"\r");
     desk.shows("1100");
     desk.detaches();
 }

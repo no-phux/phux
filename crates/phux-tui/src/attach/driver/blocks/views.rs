@@ -9,7 +9,6 @@ use phux_protocol::v2::server::{EndWhy, Failed, ToClient, ViewOpened};
 use phux_protocol::v2::terminal::{act_of, event_bytes, older_bytes};
 use phux_protocol::v2::{Data, Size};
 
-use super::acts::By;
 use super::face::{Face, Fault};
 use super::pane::{Of, Pane, View};
 use super::{draw, note, pane};
@@ -221,11 +220,11 @@ impl Face {
 
     /// Move through what a block showed before, and ask for what is older
     /// than what is here.
-    pub(super) async fn scroll(&mut self, key: BlockKey, by: By) -> Result<(), Fault> {
+    pub(super) async fn scroll(&mut self, key: BlockKey, lines: isize) -> Result<(), Fault> {
         let Some(pane) = self.panes.get_mut(&key) else {
             return Ok(());
         };
-        let wants_older = pane.scroll(by);
+        let wants_older = pane.scroll(lines);
         let view = pane.view;
         self.redraw();
         if let (true, View::Open { stream, .. }) = (wants_older, view)
