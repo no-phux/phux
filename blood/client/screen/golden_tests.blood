@@ -120,7 +120,7 @@ fn in_project(id: u32, name: str, project: str, linked: bool) -> bphux.state.Ses
 }
 
 fn far_agent(session: u32, of: str, host: str, name: str, state: str) -> bphux.state.FarAgent {
-    bphux.state.FarAgent { pane: bphux.state.PaneId { host: host.clone(), id: 40 + session }, session: of.clone(), session_id: session, name: name.clone(), state: state.clone(), asks: !host.is_empty(), seen: true }
+    bphux.state.FarAgent { pane: bphux.state.PaneId { host: host.clone(), id: 40 + session }, session: of.clone(), session_id: session, name: name.clone(), state: state.clone(), asks: state == "asks", seen: true }
 }
 
 fn staged(s: Scene) -> Vec<str> {
@@ -199,7 +199,7 @@ fn staged(s: Scene) -> Vec<str> {
             ]
             c.collapsed = ["a site with a long name"]
             c.far_agents = [
-                far_agent(2, "home", "", "scout", "done"), far_agent(6, "site-b", "edge", "which one?", "working"),
+                far_agent(2, "home", "", "scout", "done"), far_agent(6, "site-b", "", "which one?", "asks"),
                 bphux.state.FarAgent { seen: false, ..far_agent(7, "notes", "", "druid", "done") },
             ]
         },

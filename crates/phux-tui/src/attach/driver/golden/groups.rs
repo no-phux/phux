@@ -25,9 +25,8 @@ pub(super) fn scenes() -> Vec<Scene> {
 
 /// The agents `sidebar_zones::needs_you_queue` adds to this session's own two.
 pub(super) fn agents() -> Vec<AgentEntry> {
-    let far = |session: &str, host: Option<&str>, entry| AgentEntry {
+    let far = |session: &str, entry| AgentEntry {
         session: Some(session.to_owned()),
-        host: host.map(str::to_owned),
         ..entry
     };
     let read = AgentEntry {
@@ -41,9 +40,9 @@ pub(super) fn agents() -> Vec<AgentEntry> {
     vec![
         agent(0, "codex", AgentMetaState::Blocked),
         agent(1, "claude", AgentMetaState::Working),
-        far("home", None, read),
-        far("site-b", Some("edge"), asks),
-        far("notes", None, agent(0, "druid", AgentMetaState::Done)),
+        far("home", read),
+        far("site-b", asks),
+        far("notes", agent(0, "druid", AgentMetaState::Done)),
     ]
 }
 
