@@ -73,6 +73,8 @@ pub struct Pane {
     /// An agent in this pane, such as `claude`, and its state (`working`, `blocked`, `idle`, `done`).
     pub agent: str = "",
     pub agent_state: str = "",
+    /// Its agent wants attention, whatever its state.
+    pub urgent: bool = false,
     /// The terminal itself. Draw `replica.screen` when `replica.drawable()`.
     pub replica: bphux.Replica,
     /// Rows scrolled back from the live screen.
@@ -188,6 +190,9 @@ pub enum Overlay {
     SidebarCursor { row: u64 },
     /// Something to read once. Any key closes it and still does what it does.
     Card { title: str, lines: Vec<str> },
+    /// Something to read in full, `scroll` rows down, with keys of its own that close it and do
+    /// something. `foot` names them.
+    Sheet { title: str, lines: Vec<str>, scroll: u64, keys: Vec<(u32, Action)>, foot: str },
     /// A pane wants a link opened here.
     Link { link: LinkAsk },
     /// Something was asked of the server and its answer takes this one's place. Escape gives up.
@@ -223,9 +228,10 @@ pub struct PathsFound {
 pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession, FindInPanes, NewWorktree, Popup }
 
 /// What becomes of what phux printed: its last line is said, alone or after `before`, or a card of it
-/// all, or the session its JSON names is gone to.
+/// all, or the session its JSON names is gone to. The last three are about approvals: their list is
+/// shown, or one of them in full, or what came of deciding one.
 @derive(Eq, Show)
-pub enum Then { SayLast, SayAfter { before: str }, ShowAll, GoToSession }
+pub enum Then { SayLast, SayAfter { before: str }, ShowAll, GoToSession, Approvals, Review { id: str }, Decided { id: str, approve: bool } }
 
 /// Which agents the sidebar lists.
 @derive(Copy, Eq, Show)
@@ -238,6 +244,9 @@ pub enum UnseenMark { Output, Bell, Finished }
 /// A pane, of any session, that nobody has looked at since something happened in it. `since_ns` is
 /// when this client first heard so; a stronger mark keeps it.
 pub struct Unseen { pub pane: PaneId, pub session: str, pub mark: UnseenMark, pub since_ns: u64 }
+
+/// An agent of another session, or a pane there that asks for the person. In the order of `sessions`.
+pub struct FarAgent { pub pane: PaneId, pub session: str, pub session_id: u32, pub name: str, pub state: str, pub asks: bool = false, pub seen: bool = false }
 
 pub struct Client {
     pub connection: Connection = .Connecting,
@@ -276,6 +285,7 @@ pub struct Client {
     pub home: str = "",
     /// Panes of other sessions whose agent waits for the person, and their session.
     pub waiting: Vec<(PaneId, str)> = [],
+    pub far_agents: Vec<FarAgent> = [],
 }
 
 @derive(Copy, Eq, Show)

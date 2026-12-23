@@ -20,7 +20,7 @@ test "jobs run side by side and say how they ended" {
         let now = std.sys.Clock.now()
         let first = j.start(task(1, "echo one; echo no >&2", 5000), now)
         assert first && j.busy(1) && j.wake(now) is .Some(_)
-        let all: Task = Task { tag: 2, argv: ["/bin/sh", "-c", "echo \"$$A$$HOME\"; echo err >&2; pwd; exit 3"], cwd: "/", env: try { .Some(std.sys.EnvMap.from([("A", "x")])?) } catch { _ => .None }, limit_ns: 5000000000, errors: true }
+        let all: Task = Task { tag: 2, argv: ["/bin/sh", "-c", "echo \"$$A$$HOME\"; echo err >&2; pwd; exit 3"], cwd: "/", env: .Some(["A=x"]), limit_ns: 5000000000, errors: true }
         assert j.start(all, now)
         assert j.start(task(3, "echo begun; exec sleep 30", 100), now)
         assert j.start(Task { tag: 4, argv: ["/bin/sh", "-c", "while :; do echo yyyyyyyy; done"], limit_ns: 5000000000, most: 4096 }, now)
@@ -30,7 +30,7 @@ test "jobs run side by side and say how they ended" {
         j.close()
         assert d.len() == 5
         assert d[0].out == "one\n" && d[0].status == .Some(0)
-        assert d[1].out == "x\nerr\n/\n" && d[1].status == .Some(3)
+        assert d[1].out == "x\n/\n" && d[1].err == "err\n" && d[1].status == .Some(3)
         assert d[2].late && d[2].out == "begun\n" && d[2].status is .None
         assert !d[3].late && d[3].status is .None && d[3].out.starts_with("yyyyyyyy\n")
         assert d[4].status is .None && !d[4].late
@@ -46,5 +46,28 @@ test "a stopped job is gone at once" {
         assert !j.busy(1) && j.busy(2)
         j.close()
         assert std.sys.Clock.now() < now + 5000000000
+    }
+}
+
+test "a job that listens is told, answers, and ends when its input does" {
+    provide { std.sys.Host } {
+        let j = Jobs.new()
+        let now = std.sys.Clock.now()
+        assert j.start(Task { listens: true, ..task(1, "while read x; do echo \"<$$x>\"; done; echo over", 8000) }, now)
+        // More than a pipe holds, which must not hold up whoever tells it.
+        let long = ""
+        for _ in 0..200000u64 { long.push("y") }
+        j.tell(1, "one\n", false)
+        j.tell(1, "${long}\n", true)
+        let heard = std.bytes.Bytes.new()
+        let done: Vec<Done> = []
+        while done.is_empty() && std.sys.Clock.now() < now + 9000000000 {
+            done.append_move(j.look(std.sys.Clock.now()))
+            heard.push_bytes(j.hear(1))
+            std.sys.Clock.sleep(std.time.nanos(1000000))
+        }
+        let all = "${std.text.from_utf8_lossy(heard)}${done[0].out}"
+        assert done[0].status == .Some(0) && all.starts_with("<one>\n<yyy") && all.ends_with("y>\nover\n") && all.len() == 200000 + 14
+        j.close()
     }
 }

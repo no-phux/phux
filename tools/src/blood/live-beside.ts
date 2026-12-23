@@ -102,6 +102,15 @@ export async function besideCheck(
     await step("the palette has the other one", () => text().includes("Live Beside: Break"));
     keys("Enter");
     await step("a failure says why", () => text().includes("nobody knows why"));
+    const logged = (...args: string[]): string => desk.run("plugin", "log", ...args);
+    await step("`phux plugin log` has both runs", () => {
+      const log = logged();
+      return log.includes("live.beside/note") && log.includes("nobody knows why");
+    });
+    await step("and tells the failed one apart", () => {
+      const log = logged("--failed");
+      return !log.includes("live.beside/note") && /live\.beside\/break.*exit 4/.test(log);
+    });
     keys("Enter");
     keys("C-a", "O");
     await step("a plugin's pane opens over the rest", () => text().includes("board33"));

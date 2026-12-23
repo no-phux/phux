@@ -2,6 +2,7 @@
 namespace bphux.net
 
 const PLUGIN_LIST: u64 = 1
+const NOTIFIER: u64 = 2
 /// The bar's commands count from here, and plugins' actions from there.
 const COMMANDS: u64 = 1000
 const ACTIONS: u64 = 1000000
@@ -37,7 +38,7 @@ fn Ui.new_commands(mut ui: Ui) needs { std.sys.Process } {
 }
 
 /// Starts what is due and takes in what has ended.
-fn Ui.tend(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+fn Ui.tend(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock } {
     let now = core.now_ns
     for i in 0..ui.commands.len() {
         if now < ui.due[i] || ui.jobs.busy(COMMANDS + i) { continue }
@@ -47,6 +48,7 @@ fn Ui.tend(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.
     for r in std.mem.take(mut core.running) { ui.run_action(r, mut core) }
     for e in std.mem.take(mut core.errands) { ui.run_errand(e, mut core) }
     for d in ui.jobs.look(now) {
+        if d.tag == NOTIFIER { continue }
         ui.dirty = true
         if d.tag == PLUGIN_LIST {
             ui.renew = if ui.renew is .Asked { .Due } else { .No }
@@ -74,31 +76,37 @@ fn Ui.tend_at(ui: Ui, now_ns: u64) -> Option<u64> {
 
 /// Runs an action as `crates/phux-plugin/src/action_process.rs` does: in the plugin's directory, with
 /// few variables and no server to reach by accident.
-fn Ui.run_action(mut ui: Ui, r: bphux.state.PluginRun, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+fn Ui.run_action(mut ui: Ui, r: bphux.state.PluginRun, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock } {
     let state = bphux.state.plugin_state(core.state_dir, r.plugin)
     make_dirs(state)
-    let vars: Vec<(str, str)> = []
-    for name in PASSED { if std.sys.Env.var(name) is .Some(v) { vars.push((name.clone(), v)) } }
+    let env: Vec<str> = []
+    for name in PASSED { if std.sys.Env.var(name) is .Some(v) { env.push("${name}=${v}") } }
     for v in [("PHUX_SOCKET", "/dev/null/phux-action.sock"), ("PHUX_PLUGIN_ID", r.plugin.clone()), ("PHUX_PLUGIN_ACTION_ID", r.action.clone()), ("PHUX_PLUGIN_ROOT", r.root.clone()),
-        ("PHUX_PLUGIN_STATE", state), ("PHUX_ACTION_CONTEXT", r.context.clone())] { vars.push(v.clone()) }
-    let env: Option<std.sys.EnvMap> = try { .Some(std.sys.EnvMap.from(vars)?) } catch { std.Malformed { .. } => .None }
+        ("PHUX_PLUGIN_STATE", state), ("PHUX_ACTION_CONTEXT", r.context.clone())] { env.push("${v.0}=${v.1}") }
     let argv = r.command.clone()
     if argv.len() > 0 && argv[0].contains("/") && !argv[0].starts_with("/") { argv[0] = "${r.root}/${argv[0]}" }
     ui.actions += 1
     let tag = ACTIONS + ui.actions
-    // Without the short list it would see this client's own variables.
-    let started = env is .Some(_) && argv.len() > 0 && ui.jobs.start(Task { tag, argv, cwd: r.root.clone(), env, limit_ns: ACTION_NS, errors: true }, core.now_ns)
-    if !started { action_failed(r.plugin, r.action, "it could not be started", "", mut core); return }
-    ui.acting.push((tag, r.plugin.clone(), r.action.clone()))
+    let started = ui.jobs.start(Task { tag, argv, cwd: r.root.clone(), env: .Some(env), limit_ns: ACTION_NS, errors: true }, core.now_ns)
+    if !started {
+        log_run(core.state_dir, Run { plugin: r.plugin.clone(), action: r.action.clone(), error: "it could not be started" })
+        action_failed(r.plugin, r.action, "it could not be started", "", mut core)
+        return
+    }
+    ui.acting.push((tag, r.clone()))
 }
 
 /// Says nothing of one that went well.
-fn Ui.action_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) {
+fn Ui.action_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) needs { std.sys.Fs, std.sys.Clock } {
     let .Some(i) = ui.acting.find_index({ a => a.0 == d.tag }) else { return }
-    let a = ui.acting.remove(i) ?? { return }
+    let a = (ui.acting.remove(i) ?? { return }).1
+    log_run(core.state_dir, Run {
+        plugin: a.plugin.clone(), action: a.action.clone(), command: a.command.clone(), ended: !d.late && !d.flooded, late: d.late, status: d.status,
+        ran_ns: d.ran_ns, out: d.out.clone(), err: d.err.clone(), error: if d.flooded { "it printed too much" } else { "" },
+    })
     if d.status == .Some(0) { return }
-    let how = if d.late { "timed out after ${ACTION_NS / 1000000000}s (process killed)" } else if d.status is .Some(n) { "exit code ${n}" } else { "killed by signal" }
-    action_failed(a.1, a.2, how, d.out, mut core)
+    let how = if d.late { "timed out after ${ACTION_NS / 1000000000}s (process killed)" } else if d.status is .Some(n) { "exit code ${n}" } else if d.flooded { "it printed too much" } else { "killed by signal" }
+    action_failed(a.plugin, a.action, how, if d.err.trim().is_empty() { d.out } else { d.err }, mut core)
 }
 
 /// The end of what it printed says most often why.
@@ -118,9 +126,36 @@ fn Ui.run_errand(mut ui: Ui, e: bphux.state.Errand, mut core: bphux.state.Core) 
     for a in e.args { argv.push(a.clone()) }
     ui.actions += 1
     let tag = ERRANDS + ui.actions
-    // Its JSON is all that is wanted when it goes to a session, and has the reason when it fails.
-    if ui.jobs.start(Task { tag, argv, limit_ns: ERRAND_NS, errors: !(e.then is .GoToSession) }, core.now_ns) { ui.out.push((tag, e.clone())) }
-    else { core.say(.Failure, reason(e.failed, "phux could not be started")) }
+    // Where its JSON is read, nothing else may stand in it. It has the reason when phux fails.
+    let limit_ns = if approves(e.then) { LIST_NS } else { ERRAND_NS }
+    if ui.jobs.start(Task { tag, argv, limit_ns, errors: !reads_json(e.then) }, core.now_ns) { ui.out.push((tag, e.clone())) }
+    else {
+        if approves(e.then) && core.client.overlay is .Some(.Wait { .. }) { core.act(.Dismiss) }
+        core.say(.Failure, reason(e.failed, "phux could not be started"))
+    }
+}
+
+fn approves(t: bphux.state.Then) -> bool { t is .Approvals | .Review { .. } | .Decided { .. } }
+fn reads_json(t: bphux.state.Then) -> bool { t is .GoToSession || approves(t) }
+
+/// Shows what came of an approval's list or decision in the place of the wait for it, or says it to
+/// someone who has gone on to something else.
+fn approval_done(e: bphux.state.Errand, d: Done, mut core: bphux.state.Core) {
+    let shown = if d.status != .Some(0) {
+        let why = json_words(d.out, "error", "message")
+        bphux.input.approval_failed(if why.is_empty() { "phux failed" } else { why }, d.late, e.then is .Decided { .. })
+    } else {
+        match e.then {
+            .Review { id } => bphux.input.approvals_shown(d.out, .Some(id.clone())),
+            .Decided { id, approve } => bphux.input.decision_shown(id, approve),
+            _ => bphux.input.approvals_shown(d.out, .None),
+        }
+    }
+    if core.client.overlay is .Some(.Wait { .. }) { core.act(.Show { overlay: shown }); return }
+    match shown {
+        .Card { title, lines } => core.say(if d.status == .Some(0) && e.then is .Decided { .. } { .Info } else { .Failure }, "${title}: ${lines[0]}"),
+        _ => {},
+    }
 }
 
 fn reason(failed: str, why: str) -> str { if failed.is_empty() { why.clone() } else { "${failed}: ${why}" } }
@@ -128,17 +163,19 @@ fn reason(failed: str, why: str) -> str { if failed.is_empty() { why.clone() } e
 fn Ui.errand_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) {
     let .Some(i) = ui.out.find_index({ e => e.0 == d.tag }) else { return }
     let e = (ui.out.remove(i) ?? { return }).1.clone()
+    if approves(e.then) { approval_done(e, d, mut core); return }
     let lines: Vec<str> = []
     for l in d.out.split("\n") { if !l.trim().is_empty() { lines.push(l.clone()) } }
     let last = if lines.is_empty() { "" } else { lines[lines.len() - 1].clone() }
     if d.status != .Some(0) {
-        let why = if d.late { "it took too long" } else if e.then is .GoToSession { json_words(d.out, "error", "message") } else { first_error(lines) }
+        let why = if d.late { "it took too long" } else if reads_json(e.then) { json_words(d.out, "error", "message") } else { first_error(lines) }
         core.say(.Failure, reason(e.failed, if why.is_empty() { "phux failed" } else { why }))
         return
     }
     match e.then {
         .SayLast => { if !last.is_empty() { core.say(.Info, last) } },
         .SayAfter { before } => core.say(.Info, "${before}${last}"),
+        .Approvals | .Review { .. } | .Decided { .. } => {},
         .GoToSession => {
             let name = json_words(d.out, "session", "")
             if name.is_empty() { core.say(.Failure, reason(e.failed, "phux named no session")) } else { core.act(.SwitchSession { name }) }

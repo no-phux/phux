@@ -105,12 +105,27 @@ test "every overlay fits any screen" (seed: u64) {
         .WhichKey, .Help { scroll: t.pick(80) }, menu_of(t.pick(40), if t.pick(2) == 0 { "an" } else { "" }),
         .Prompt { ask: .RenameTab, text: long.clone(), cursor: long.len() }, .Confirm { text: long.clone(), yes: .KillSession }, .PaneNumbers,
         listing(t.pick(30), t.pick(40)), .Wait { text: long.clone() },
+        .Sheet { title: long.clone(), lines: [long.clone(), "", long.clone()], scroll: t.pick(12), keys: [], foot: long.clone() },
     ]
     for o in all {
         c.overlay = .Some(o.clone())
         let _ = draw_to(mut s, mut term, c)
         assert_shows(term, s.shown)
     }
+}
+
+test "a sheet's lines are broken by cells and none is cut" {
+    std.test.assert_eq("plain", std.text.join(broken("  a bc", 3), "|"), "  a| bc")
+    std.test.assert_eq("wide", std.text.join(broken("日本x語", 3), "|"), "日|本x|語")
+    std.test.assert_eq("narrow", std.text.join(broken("日a", 1), "|"), "日|a")
+    std.test.assert_eq("joined", std.text.join(broken("e\u{301}e\u{301}", 1), "|"), "e\u{301}|e\u{301}")
+    assert broken("", 4) == [""]
+    let s = Screen.new("", Outer {})
+    let c = two_panes(80, 24)
+    let lines: Vec<str> = []
+    for i in 0..40u64 { lines.push("line ${i}") }
+    let reach = s.sheet_reach(c, lines)
+    assert reach.0 > 5 && reach.0 + reach.1 == 40
 }
 
 /// The cells of a screen that answer `want`, as `x y` of the first and how many there are.

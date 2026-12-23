@@ -264,6 +264,17 @@ pub fn follow(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId, key
     put_frame(mut out, GET_METADATA, get)
 }
 
+/// Says when a pane's metadata under `key` changes, and nothing of what it is now.
+pub fn watch(mut out: std.bytes.Bytes, p: bphux.state.PaneId, key: str) {
+    let scope = std.bytes.Bytes.new()
+    scope.push_byte(0)
+    put_pane(mut scope, p)
+    let watch = std.bytes.Bytes.new()
+    put_field(mut watch, 1, scope)
+    put_field(mut watch, 2, std.bytes.of_str(key))
+    put_frame(mut out, SUBSCRIBE_METADATA, watch)
+}
+
 /// Hears of each change of the server's own metadata under `key`.
 pub fn watch_global(mut out: std.bytes.Bytes, key: str) {
     let watch = std.bytes.Bytes.new()
