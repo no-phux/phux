@@ -159,8 +159,12 @@ fn Core.event(mut c: Core, body: [u8]) fails { std.Malformed } {
     if tag >= 0x10 && tag <= 0x1b && tag != 0x19 { c.refresh(); return }
     if tag == 0x01 || tag == 0x08 || tag == 0x0f {
         let .Some(id) = bphux.pane_field(body, 1) else { return }
-        let .Some(i) = c.pane_at(id) else { return }
         let from: u64 = 0
+        let .Some(i) = c.pane_at(id) else {
+            // A command can be over before the answer that says which terminal it has.
+            if tag == 0x08 && c.waiting.any({ w => w.why is .Popup { .. } }) && bphux.read_uint(v, mut from, 1)? == 2 { c.early.push((id, bphux.read_opt_i32(v, mut from)?)) }
+            return
+        }
         if tag == 0x01 { c.client.panes[i].last_exit = bphux.read_opt_i32(v, mut from)? }
         else if tag == 0x08 {
             let life = bphux.read_uint(v, mut from, 1)?

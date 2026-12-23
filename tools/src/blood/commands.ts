@@ -4,6 +4,7 @@ import { required, UsageError, type Command } from "../lib/command.ts";
 import { compare } from "./compare.ts";
 import { liveCheck } from "./live.ts";
 import { pointerCheck } from "./live-pointer.ts";
+import { besideCheck } from "./live-beside.ts";
 import { PROBES, runProbes } from "./run.ts";
 
 export const commands: Record<string, Command> = {
@@ -14,7 +15,7 @@ export const commands: Record<string, Command> = {
     async run(args) {
       const [client, phux, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      for (const check of [pointerCheck, liveCheck]) {
+      for (const check of [besideCheck, pointerCheck, liveCheck]) {
         await check(required(client, "CLIENT"), required(phux, "PHUX"), (line) => {
           console.log(line);
         });

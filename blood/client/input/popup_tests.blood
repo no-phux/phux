@@ -40,7 +40,7 @@ test "popup runs its command, or asks for one" {
     r.send(F2)
     std.test.assert_eq(r.deeds(), r.deeds(), "prompt")
     r.send("\r")
-    std.test.assert_eq(r.said(), r.said(), "Enter a command.")
+    assert r.core.client.overlay is .Some(.Prompt { note, .. }) && note == "Enter a command."
     r.send("ls\r")
     assert r.deeds().ends_with("popup ls in ")
     let far = Rig.new("[keybindings.global]\n\"F1\" = { action = \"popup\", command = \"ls\", host = \"box\" }")

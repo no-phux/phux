@@ -90,7 +90,9 @@ test "a prompt starts with the name and edits it" {
     // An empty name is asked for again, and Escape gives up.
     r.send("\x01,\x15\r")
     assert !r.did.any({ a => a is .RenameTab { .. } }) && r.core.client.overlay is .Some(.Prompt { .. })
-    assert r.said().contains("Enter a name.")
+    assert r.core.client.overlay is .Some(.Prompt { note, .. }) && note == "Enter a name."
+    r.send("x")
+    assert r.core.client.overlay is .Some(.Prompt { note, .. }) && note.is_empty()
     r.send("\x1b")
     r.wait(100)
     assert r.core.client.overlay is .None
