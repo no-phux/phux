@@ -16,6 +16,8 @@ pub struct Outer {
     pub background: Option<Rgb> = .None,
     /// `COLORFGBG` says the background is light. Used when OSC 11 was not answered.
     pub light: bool = false,
+    /// The theme `theme_choice` names, `.None` for the house look.
+    pub theme: Option<Palette> = .None,
 }
 
 /// Reads the terminal's kind from its environment; pass "" for a variable that is not set.
@@ -99,6 +101,13 @@ pub const PANE_TITLE_FOCUS: u64 = 22
 pub const TEXT: u64 = 23
 
 fn packed(c: Rgb) -> vt.PackedColor { vt.PackedColor.rgb(c.r, c.g, c.b) }
+
+/// The chosen theme for this terminal, or the house look.
+pub fn Theme.chosen(o: Outer) -> Theme {
+    let .Some(p) = o.theme else { return Theme.house(o) }
+    // Only the terminal can say that it shows the theme's own background.
+    Theme.of(solve(p), o, o.background == .Some(p.bg))
+}
 
 /// The house look for this terminal.
 pub fn Theme.house(o: Outer) -> Theme {

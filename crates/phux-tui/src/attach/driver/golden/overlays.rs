@@ -46,8 +46,8 @@ fn menu(rows: usize, filter: &str, theme: &Theme) -> SelectList {
 }
 
 /// The key list's rows as `group|keys|label`, then two frames of it.
-pub(super) fn keys() -> Vec<(&'static str, Vec<String>)> {
-    let config = parse_with_defaults("", std::path::Path::new("golden.toml")).expect("config");
+pub(super) fn keys() -> Outcome<Frames> {
+    let config = parse_with_defaults("", std::path::Path::new("golden.toml"))?;
     let theme = Theme::default();
     let keys = &config.keybindings;
     let rows = legend(keys)
@@ -55,14 +55,14 @@ pub(super) fn keys() -> Vec<(&'static str, Vec<String>)> {
         .map(|row| format!("{}|{}|{}", row.group, row.keys.join(" "), row.label))
         .collect();
     let which = WhichKeyOverlay::from_config(keys, &theme);
-    vec![
+    Ok(vec![
         ("keys", rows),
         ("which_key", drawn(&which, 130, 24)),
         ("which_key_small", drawn(&which, 80, 12)),
-    ]
+    ])
 }
 
-pub(super) fn boxes() -> Vec<(&'static str, Vec<String>)> {
+pub(super) fn boxes() -> Outcome<Frames> {
     let theme = Theme::default();
     let kill = ConfirmOverlay::destructive_action(
         "Kill pane",
@@ -74,18 +74,18 @@ pub(super) fn boxes() -> Vec<(&'static str, Vec<String>)> {
     let mut name = PromptOverlay::new_session(&theme);
     name.handle_paste("api");
     let empty = PromptOverlay::new_session(&theme);
-    let keys = parse_with_defaults("", std::path::Path::new("golden.toml")).expect("config");
+    let keys = parse_with_defaults("", std::path::Path::new("golden.toml"))?;
     let card = ToastOverlay::passthrough(
         crate::attach::onboarding::ONBOARDING_TITLE,
         crate::attach::onboarding::hint_lines(Some(&keys.keybindings), true),
         &theme,
     );
-    vec![
+    Ok(vec![
         ("menu_filtered", drawn(&menu(6, "pane", &theme), 70, 20)),
         ("menu_long", drawn(&menu(30, "", &theme), 60, 14)),
         ("prompt", drawn(&name, 80, 12)),
         ("prompt_empty", drawn(&empty, 80, 12)),
         ("card", drawn(&card, 70, 16)),
         ("confirm", drawn(&kill, 80, 12)),
-    ]
+    ])
 }

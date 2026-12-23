@@ -10,9 +10,11 @@
     reason = "AttachError carries an io::Error which is naturally large; the variants are mutually exclusive and we never carry the result in a hot loop."
 )]
 
-pub(in crate::attach) mod chrome;
+mod chrome;
 mod config_ui;
 mod entry;
+#[cfg(test)]
+mod golden;
 mod headless;
 #[cfg(feature = "decision-inbox")]
 pub mod inbox;
@@ -21,7 +23,7 @@ mod loop_state;
 mod main_loop;
 pub mod native;
 mod orphans;
-pub(in crate::attach) mod overlay_paint;
+mod overlay_paint;
 mod session_io;
 mod session_switch;
 mod subscriptions;
