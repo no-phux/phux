@@ -126,9 +126,36 @@ fn Ui.run_errand(mut ui: Ui, e: bphux.state.Errand, mut core: bphux.state.Core) 
     for a in e.args { argv.push(a.clone()) }
     ui.actions += 1
     let tag = ERRANDS + ui.actions
-    // Its JSON is all that is wanted when it goes to a session, and has the reason when it fails.
-    if ui.jobs.start(Task { tag, argv, limit_ns: ERRAND_NS, errors: !(e.then is .GoToSession) }, core.now_ns) { ui.out.push((tag, e.clone())) }
-    else { core.say(.Failure, reason(e.failed, "phux could not be started")) }
+    // Where its JSON is read, nothing else may stand in it. It has the reason when phux fails.
+    let limit_ns = if approves(e.then) { LIST_NS } else { ERRAND_NS }
+    if ui.jobs.start(Task { tag, argv, limit_ns, errors: !reads_json(e.then) }, core.now_ns) { ui.out.push((tag, e.clone())) }
+    else {
+        if approves(e.then) && core.client.overlay is .Some(.Wait { .. }) { core.act(.Dismiss) }
+        core.say(.Failure, reason(e.failed, "phux could not be started"))
+    }
+}
+
+fn approves(t: bphux.state.Then) -> bool { t is .Approvals | .Review { .. } | .Decided { .. } }
+fn reads_json(t: bphux.state.Then) -> bool { t is .GoToSession || approves(t) }
+
+/// Shows what came of an approval's list or decision in the place of the wait for it, or says it to
+/// someone who has gone on to something else.
+fn approval_done(e: bphux.state.Errand, d: Done, mut core: bphux.state.Core) {
+    let shown = if d.status != .Some(0) {
+        let why = json_words(d.out, "error", "message")
+        bphux.input.approval_failed(if why.is_empty() { "phux failed" } else { why }, d.late, e.then is .Decided { .. })
+    } else {
+        match e.then {
+            .Review { id } => bphux.input.approvals_shown(d.out, .Some(id.clone())),
+            .Decided { id, approve } => bphux.input.decision_shown(id, approve),
+            _ => bphux.input.approvals_shown(d.out, .None),
+        }
+    }
+    if core.client.overlay is .Some(.Wait { .. }) { core.act(.Show { overlay: shown }); return }
+    match shown {
+        .Card { title, lines } => core.say(if d.status == .Some(0) && e.then is .Decided { .. } { .Info } else { .Failure }, "${title}: ${lines[0]}"),
+        _ => {},
+    }
 }
 
 fn reason(failed: str, why: str) -> str { if failed.is_empty() { why.clone() } else { "${failed}: ${why}" } }
@@ -136,17 +163,19 @@ fn reason(failed: str, why: str) -> str { if failed.is_empty() { why.clone() } e
 fn Ui.errand_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) {
     let .Some(i) = ui.out.find_index({ e => e.0 == d.tag }) else { return }
     let e = (ui.out.remove(i) ?? { return }).1.clone()
+    if approves(e.then) { approval_done(e, d, mut core); return }
     let lines: Vec<str> = []
     for l in d.out.split("\n") { if !l.trim().is_empty() { lines.push(l.clone()) } }
     let last = if lines.is_empty() { "" } else { lines[lines.len() - 1].clone() }
     if d.status != .Some(0) {
-        let why = if d.late { "it took too long" } else if e.then is .GoToSession { json_words(d.out, "error", "message") } else { first_error(lines) }
+        let why = if d.late { "it took too long" } else if reads_json(e.then) { json_words(d.out, "error", "message") } else { first_error(lines) }
         core.say(.Failure, reason(e.failed, if why.is_empty() { "phux failed" } else { why }))
         return
     }
     match e.then {
         .SayLast => { if !last.is_empty() { core.say(.Info, last) } },
         .SayAfter { before } => core.say(.Info, "${before}${last}"),
+        .Approvals | .Review { .. } | .Decided { .. } => {},
         .GoToSession => {
             let name = json_words(d.out, "session", "")
             if name.is_empty() { core.say(.Failure, reason(e.failed, "phux named no session")) } else { core.act(.SwitchSession { name }) }

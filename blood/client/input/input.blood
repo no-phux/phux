@@ -163,6 +163,7 @@ fn Input.key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, k: bph
     }
     if c.overlay is .Some(o) {
         if o is .SidebarCursor { row } { i.sidebar_key(c, s, row, k); return }
+        if o is .Sheet { .. } { i.sheet_key(c, s, o, k); return }
         if !(o is .WhichKey || o is .Card { .. }) { i.overlay_key(c, o, k); return }
         i.out.push(.Dismiss)
         if o is .WhichKey && k.code == K_ESCAPE && k.mods == 0 { i.map.reset(); return }
@@ -237,6 +238,8 @@ fn Input.start(mut i: Input, c: bphux.state.Client, move a: bphux.state.Action) 
     }
     if a is .Bound { name, args } { i.run(c, focus_of(c), bound_as(name, args)); return }
     if a is .ListFolder { path, .. } { i.show(.Wait { text: "Listing ${if path.is_empty() { "~" } else { shown(path) }}…" }) }
+    // What is typed before the answer comes is not for the pane.
+    if a is .RunPhux { then, .. } { if then is .Approvals | .Review { .. } | .Decided { .. } { i.show(.Wait { text: "Asking the server…" }) } }
     if a is .FindPaths { root, query, host } {
         if focus_of(c) is .Some(id) { i.show(.Paths { pane: id, root: root.clone(), query: query.clone(), cursor: query.len(), chosen: 0, found: .None }) }
     }

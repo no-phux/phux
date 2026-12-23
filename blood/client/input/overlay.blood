@@ -7,7 +7,7 @@ fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay
     if o is .Link { .. } { i.out.push(link_key(k)); return }
     if k.code == K_ESCAPE { i.out.push(.Dismiss); return }
     match o {
-        .WhichKey | .Card { .. } | .Link { .. } | .SidebarCursor { .. } | .Wait { .. } => {},
+        .WhichKey | .Card { .. } | .Sheet { .. } | .Link { .. } | .SidebarCursor { .. } | .Wait { .. } => {},
         .Paths { .. } => i.paths_key(c, o, k),
         .Help { scroll } => match k.code {
             K_UP | K_K => i.show(.Help { scroll: scroll - std.num.min(scroll, 1) }),
@@ -93,6 +93,28 @@ fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay
             }
         },
     }
+}
+
+/// Enter is none of a sheet's keys, and a key held down is pressed once.
+fn Input.sheet_key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, o: bphux.state.Overlay, k: bphux.state.Key) {
+    let .Sheet { title, lines, scroll, keys, foot } = o else { return }
+    if k.mods != 0 { return }
+    if k.code == K_ESCAPE { i.out.push(.Dismiss); return }
+    if k.press is .Down {
+        for own in keys { if own.0 == k.code { i.out.push(.Dismiss); i.start(c, own.1.clone()); return } }
+    }
+    let (page, end) = s.sheet_reach(c, lines)
+    let at = std.num.min(scroll, end)
+    let to = match k.code {
+        K_UP => at - std.num.min(at, 1),
+        K_DOWN => at + 1,
+        K_PAGE_UP => at - std.num.min(at, page),
+        K_PAGE_DOWN => at + page,
+        K_HOME => 0,
+        K_END => end,
+        _ => return,
+    }
+    i.show(.Sheet { title: title.clone(), lines: lines.clone(), scroll: std.num.min(to, end), keys: keys.clone(), foot: foot.clone() })
 }
 
 /// A button pressed while `o` covers the panes. A press beside a box takes it away, as Escape does,
