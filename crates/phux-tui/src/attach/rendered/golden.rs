@@ -23,10 +23,7 @@ use crate::test_util::window;
 
 mod overlays;
 
-const DIR: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../blood/client/screen"
-);
+const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../blood/client/screen");
 
 /// The shipped bar, with fixed words where the clock stands.
 const CONFIG: &str = r#"
@@ -39,7 +36,8 @@ right = [
 ]
 "#;
 
-const LEFT: &[u8] = b"$ ls\r\n\x1b[1;34msrc\x1b[0m  \x1b[4mREADME\x1b[0m  \x1b[48;2;40;40;90mtall\x1b[0m\r\n$ ";
+const LEFT: &[u8] =
+    b"$ ls\r\n\x1b[1;34msrc\x1b[0m  \x1b[4mREADME\x1b[0m  \x1b[48;2;40;40;90mtall\x1b[0m\r\n$ ";
 const RIGHT: &[u8] =
     "\x1b[31mred\x1b[0m \x1b[7mflip\x1b[0m \u{65e5}\u{672c}\r\ne\u{301} \u{1f980}!\r\n\x1b[2mfaint\x1b[0m> ".as_bytes();
 /// A colour that runs on past the pane's edge, with a wide character across it.
@@ -70,12 +68,44 @@ const PLAIN: Scene = Scene {
 
 fn scenes() -> Vec<Scene> {
     vec![
-        Scene { name: "sidebar", strip: 20, ..PLAIN },
-        Scene { name: "rail", strip: 3, third: true, ..PLAIN },
-        Scene { name: "exited", exited: true, size: (100, 9), ..PLAIN },
-        Scene { name: "narrow", size: (44, 9), depth: Depth::Ansi256, ..PLAIN },
-        Scene { name: "mono", size: (70, 8), depth: Depth::Mono, notice: Some("copied"), ..PLAIN },
-        Scene { name: "pending", size: (70, 14), third: true, depth: Depth::Ansi16, pending: true, ..PLAIN },
+        Scene {
+            name: "sidebar",
+            strip: 20,
+            ..PLAIN
+        },
+        Scene {
+            name: "rail",
+            strip: 3,
+            third: true,
+            ..PLAIN
+        },
+        Scene {
+            name: "exited",
+            exited: true,
+            size: (100, 9),
+            ..PLAIN
+        },
+        Scene {
+            name: "narrow",
+            size: (44, 9),
+            depth: Depth::Ansi256,
+            ..PLAIN
+        },
+        Scene {
+            name: "mono",
+            size: (70, 8),
+            depth: Depth::Mono,
+            notice: Some("copied"),
+            ..PLAIN
+        },
+        Scene {
+            name: "pending",
+            size: (70, 14),
+            third: true,
+            depth: Depth::Ansi16,
+            pending: true,
+            ..PLAIN
+        },
     ]
 }
 
@@ -158,6 +188,8 @@ fn frame(scene: &Scene) -> RenderedFrame {
         .map(|(id, bytes)| (id, rects[id].w, rects[id].h, bytes))
         .collect();
     let (kernel, _, mut panes) = published_test_state(&entries);
+    panes.get_mut(&ids[0]).expect("pane").foreground = Some("zsh".to_owned());
+    panes.get_mut(&ids[1]).expect("pane").foreground = Some("nvim".to_owned());
     for slot in panes.values_mut() {
         slot.cwd = Some("/srv/app".to_owned());
     }
@@ -233,9 +265,10 @@ fn frame(scene: &Scene) -> RenderedFrame {
         sidebar,
     )
     .rail;
-    let lines = compose_divider_buffer(&multi, content, rail, layout.focus.as_ref(), &theme, |id| {
-        super::super::pane_state::pane_label(&kernel, &panes, id)
-    });
+    let lines =
+        compose_divider_buffer(&multi, content, rail, layout.focus.as_ref(), &theme, |id| {
+            super::super::pane_state::pane_label(&kernel, &panes, id)
+        });
     overlay_buffer(&mut frame, &lines, (0, 0), false);
     if scene.exited {
         frame.cursor = None;
@@ -317,7 +350,10 @@ fn source(frames: Vec<(&'static str, Vec<String>)>) -> String {
 
 #[test]
 fn the_blood_client_is_given_these_frames() {
-    let scenes = scenes().iter().map(|s| (s.name, lines(&frame(s)))).collect();
+    let scenes = scenes()
+        .iter()
+        .map(|s| (s.name, lines(&frame(s))))
+        .collect();
     for (file, now) in [
         ("golden_data_tests.blood", source(scenes)),
         ("golden_keys_tests.blood", source(overlays::keys())),

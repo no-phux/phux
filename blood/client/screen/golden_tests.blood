@@ -95,6 +95,8 @@ fn staged(s: Scene) -> Vec<str> {
         let n = c.panes.len()
         c.panes.push(pane_with(n.to_u32() + 1, p.rect.w, p.rect.h, outputs[n]))
     }
+    c.panes[0].foreground = "zsh"
+    c.panes[1].foreground = "nvim"
     c.panes.push(pane_with(4, 80, 24, ""))
     c.panes[c.panes.len() - 1].agent = "codex"
     c.panes[c.panes.len() - 1].agent_state = "blocked"
