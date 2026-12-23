@@ -58,3 +58,14 @@ test "this client's focus and zoom outlive a new layout" {
     let less = project(doc(), [member(1), member(2)], again)
     assert less[0].focus == at(1) && !less[0].zoomed
 }
+
+test "a paste is sent as trusted, for a server drops lines that are not" {
+    let c = talking()
+    c.out.clear()
+    c.act(.Paste { text: b"one\ntwo\n".to_vec() })
+    c.act(.PasteTo { pane: at(1), text: "'a file'" })
+    let want = std.bytes.Bytes.new()
+    bphux.send_paste(mut want, at(1), b"one\ntwo\n", true)
+    bphux.send_paste(mut want, at(1), b"'a file'", true)
+    assert c.out.view_of() == want.view_of()
+}

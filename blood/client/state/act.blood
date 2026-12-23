@@ -6,7 +6,9 @@ pub fn Core.act(mut c: Core, a: Action) {
     if a is .SwitchSession { .. } | .NewSession { .. } | .Detach { c.end_talk(); c.close_popup() }
     match a {
         .SendKey { key } => c.send_key(key),
-        .Paste { text } => { for p in c.typed_into() { bphux.send_paste(mut c.out, p, text, false) } },
+        // The person has seen to it that it is safe. A server drops what it is not told to trust as
+        // soon as there is a line break in it.
+        .Paste { text } => { for p in c.typed_into() { bphux.send_paste(mut c.out, p, text, true) } },
         .SendMouse { pane, mouse } => bphux.send_mouse(mut c.out, pane, mouse),
         .WindowFocus { focused } => { c.client.focused = focused },
         .Signal { signal } => {
@@ -40,7 +42,7 @@ pub fn Core.act(mut c: Core, a: Action) {
         .ListFolder { path, host } => c.list_folder(path, host),
         .FindPaths { root, query, host } => c.find_paths(root, query, host),
         // The name of a file is not the person's own words.
-        .PasteTo { pane, text } => bphux.send_paste(mut c.out, pane, std.bytes.of_str(text), false),
+        .PasteTo { pane, text } => bphux.send_paste(mut c.out, pane, std.bytes.of_str(text), true),
         .NewTabIn { cwd, host } => {
             if host.is_empty() { c.create(bphux.Launch { cwd: cwd.clone() }, c.area.w, c.area.h, .Tab, "", false) }
             else { c.say(.Warning, "new-tab on another machine is not in this client yet") }
