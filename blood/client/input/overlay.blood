@@ -33,11 +33,14 @@ fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay
                 i.start(c, yes.clone())
             } else if k.text == "n" || k.text == "N" || k.code == K_ENTER { i.out.push(.Dismiss) }
         },
-        .Prompt { ask, text, cursor } => {
+        .Prompt { ask, text, cursor, selected } => {
             if k.code == K_ENTER {
-                i.out.push(.Dismiss)
                 let name = text.trim()
-                if name.is_empty() { return }
+                if name.is_empty() {
+                    i.out.push(.Say { text: if ask == .FindInPanes { "Enter a value." } else { "Enter a name." } })
+                    return
+                }
+                i.out.push(.Dismiss)
                 // The blanks around a text to find are part of it.
                 if ask == .FindInPanes { i.out.push(.Find { text: text.clone() }); return }
                 i.out.push(match ask {
@@ -48,8 +51,10 @@ fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay
                 })
                 return
             }
-            let line = Line.of(text, cursor)
-            if line.key(k) { i.show(.Prompt { ask, text: line.text.clone(), cursor: line.at }) }
+            // Only typing replaces a name that is still selected. Any other key edits it as it stands.
+            let types = !k.text.is_empty() && k.mods & (CTRL | ALT | SUPER) == 0 && !(k.code == K_BACKSPACE || k.code == K_DELETE)
+            let line = if selected && types { Line {} } else { Line.of(text, cursor) }
+            if line.key(k) || selected { i.show(.Prompt { ask, text: line.text.clone(), cursor: line.at }) }
         },
         .Menu { title, filter, chosen, rows } => {
             let left = matching(rows, filter)
@@ -116,8 +121,8 @@ fn Input.overlay_press(mut i: Input, c: bphux.state.Client, o: bphux.state.Overl
 /// A paste is typed into what takes typing, and dropped by the rest.
 fn Input.overlay_paste(mut i: Input, o: bphux.state.Overlay, text: str) {
     match o {
-        .Prompt { ask, text: was, cursor } => {
-            let line = Line.of(was, cursor)
+        .Prompt { ask, text: was, cursor, selected } => {
+            let line = if selected { Line {} } else { Line.of(was, cursor) }
             line.insert(text)
             i.show(.Prompt { ask, text: line.text.clone(), cursor: line.at })
         },

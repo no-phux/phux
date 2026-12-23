@@ -18,7 +18,7 @@ fn signal_of(a: Named) -> Option<bphux.state.Signal> {
 fn unsupported(name: str) -> bphux.state.Action { .Unsupported { name: name.clone() } }
 
 fn prompt(ask: bphux.state.Ask, text: str) -> bphux.state.Action {
-    .Show { overlay: .Prompt { ask, text: text.clone(), cursor: text.len() } }
+    .Show { overlay: .Prompt { ask, text: text.clone(), cursor: text.len(), selected: !text.is_empty() } }
 }
 
 fn confirm(text: str, yes: bphux.state.Action) -> bphux.state.Action {

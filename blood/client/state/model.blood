@@ -175,7 +175,8 @@ pub enum Overlay {
     Help { scroll: u64 },
     /// A fuzzy list: palette, tab picker, session picker. `chosen` counts the rows that match.
     Menu { title: str, filter: str, chosen: u64, rows: Vec<Choice> },
-    Prompt { ask: Ask, text: str, cursor: u64 },
+    /// `selected`: the text it opened with is as yet untouched, and typing replaces it.
+    Prompt { ask: Ask, text: str, cursor: u64, selected: bool = false },
     /// Runs `yes` when confirmed.
     Confirm { text: str, yes: Action },
     /// Numbers on every pane; a digit focuses one.

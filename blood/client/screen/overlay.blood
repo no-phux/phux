@@ -11,7 +11,7 @@ fn draw_overlay(mut f: Frame, look: Look, keys: Vec<KeyRow>, c: bphux.state.Clie
         .Link { link } => draw_link(mut f, look, area, link),
         .Help { scroll } => draw_help(mut f, look, keys, area, scroll),
         .Menu { title, filter, chosen, rows } => draw_menu(mut f, look, area, title, filter, chosen, rows),
-        .Prompt { ask, text, cursor } => draw_prompt(mut f, look, area, ask, text, cursor),
+        .Prompt { ask, text, cursor, .. } => draw_prompt(mut f, look, area, ask, text, cursor),
         .Confirm { text, yes } => draw_confirm(mut f, look, area, text, yes),
         .PaneNumbers => draw_numbers(mut f, look.theme, c, tiling),
         .SidebarCursor { .. } => {},
