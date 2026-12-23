@@ -64,6 +64,7 @@ Drive terminals and agents from your own code.
 - [MCP tools](./mcp-tools.md): what each tool accepts
 - [ACP sessions](./acp.md): run an agent without its screen
 - [Pane and session results](./cli-results.md): JSON fields
+- [Host results](./host-results.md): JSON fields for diagnostics, services and access
 - [Agent and share results](./json-results.md): JSON fields
 - [Settings results](./config-results.md): JSON fields and limits
 
