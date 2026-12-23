@@ -21,6 +21,8 @@ pub struct Replica {
     /// The screen being staged: its bytes, rows and columns.
     priv sent: std.bytes.Bytes,
     priv size: (u64, u64),
+    /// A screen has been published before.
+    priv shown: bool = false,
     pub phase: Phase,
     pub id: Vec<u8>,
     pub gen: Generation,
@@ -83,6 +85,9 @@ pub fn Replica.apply(mut r: Replica, kind: u8, body: [u8]) {
             cover(mut r.screen, next.rows(), next.cols(), sent)
         }
         r.sent = std.bytes.Bytes.new()
+        // Packed at once, so that the next pane to arrive can use the pages.
+        if !r.shown { let _ = r.screen.compress_cold_scrollback(1000) }
+        r.shown = true
         let dropped: Vec<vt.Event> = []
         r.screen.drain_events(mut dropped)
         r.phase = .Live
