@@ -93,6 +93,9 @@ let
       ../packaging
       ../distros
       ../plugins
+      ../LICENSE
+      ../NOTICE
+      ../THIRD-PARTY-NOTICES.md
     ];
   };
   commonArgs = {
@@ -127,9 +130,15 @@ craneLib.buildPackage (
     # The suite needs PTYs, sockets and the test runner; CI runs it.
     doCheck = false;
 
+    postInstall = ''
+      install -Dm644 -t "$out/share/doc/phux" LICENSE NOTICE THIRD-PARTY-NOTICES.md
+    '';
+
     doInstallCheck = true;
     installCheckPhase = ''
       $out/bin/phux --version | grep -F "$version"
+      bash packaging/check-engine-notice.sh \
+        "$out/share/doc/phux/THIRD-PARTY-NOTICES.md" "$out/bin/phux" "$out/bin/phux-mcp"
     '';
 
     meta = {

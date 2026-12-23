@@ -256,6 +256,7 @@ jobs:
           [ -d "$app" ] || app="$RUNNER_TEMP/ios-simulator/Phux Rune.app"
           grep -Fq 'session-view' "$app/THIRD-PARTY-NOTICES.txt"
           grep -Fq 'opencode-kit' "$app/THIRD-PARTY-NOTICES.txt"
+          bash packaging/check-engine-notice.sh "$app/THIRD-PARTY-NOTICES.txt" "$app/PhuxRune"
       - name: Test native tailnet trust, SSH and cancellation
         run: |
           helper="$RUNNER_TEMP/ios-simulator/tailnet"
@@ -422,6 +423,7 @@ jobs:
           [ -d "$app" ] || app="$RUNNER_TEMP/ios-device/Phux Rune.app"
           grep -Fq 'session-view' "$app/THIRD-PARTY-NOTICES.txt"
           grep -Fq 'opencode-kit' "$app/THIRD-PARTY-NOTICES.txt"
+          bash packaging/check-engine-notice.sh "$app/THIRD-PARTY-NOTICES.txt" "$app/PhuxRune"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

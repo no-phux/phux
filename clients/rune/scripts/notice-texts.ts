@@ -20,6 +20,20 @@ export function identityNotices(
   return `\n@lobehub/icons — Claude, Codex and OpenCode identity marks\nhttps://github.com/lobehub/lobe-icons\n\n${license}\n`;
 }
 
+/**
+ * The notice for phux's Blood engine, from the repository's own. Only for a
+ * build that links it: Android and Windows link libghostty.
+ */
+export function engineNotice(
+  noticesPath = resolve(import.meta.dir, "../../../THIRD-PARTY-NOTICES.md"),
+): string {
+  const start = "\n## Blood (MIT)\n";
+  const [, after] = readFileSync(noticesPath, "utf8").split(start);
+  const section = after?.split("\n---\n")[0]?.trim();
+  if (!section) throw new Error(`${noticesPath} has no Blood notice`);
+  return `${start}\n${section}\n`;
+}
+
 /** The git workspaces whose crates carry no license of their own: each named by a crate in it. */
 const WORKSPACES: { crate: string; what: string; required: boolean }[] = [
   { crate: "rune", what: "Rune", required: true },

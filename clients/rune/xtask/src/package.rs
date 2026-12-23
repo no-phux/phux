@@ -71,6 +71,8 @@ fn path(p: &Path) -> String {
     p.display().to_string()
 }
 
+const BUNDLED: &str = "THIRD-PARTY-NOTICES.txt";
+
 /// The licenses and the third-party notice for `target`, into `dir`.
 fn notices(rune: &Path, repo: &Path, features: &str, target: &str, dir: &Path) -> Result<()> {
     copy(&repo.join("LICENSE"), dir)?;
@@ -98,7 +100,6 @@ fn notices(rune: &Path, repo: &Path, features: &str, target: &str, dir: &Path) -
 }
 
 fn write_notices(repo: &Path, dir: &Path, payload: &str) -> Result<()> {
-    const BUNDLED: &str = "THIRD-PARTY-NOTICES.txt";
     let notice = std::fs::read_to_string(repo.join("NOTICE"))?;
     std::fs::write(dir.join(BUNDLED), payload)?;
     std::fs::write(
@@ -173,6 +174,7 @@ impl Build {
             "aarch64-apple-darwin",
             &resources,
         )?;
+        crate::engine::noticed(&mut System, &resources.join(BUNDLED), &self.binary)?;
         bundle_tmd(&macos, &resources)?;
         sh(&[
             "codesign",
@@ -267,6 +269,7 @@ impl Build {
             &format!("{arch}-unknown-linux-gnu"),
             &dir,
         )?;
+        crate::engine::noticed(&mut System, &dir.join(BUNDLED), &self.binary)?;
         bundle_tmd(&dir, &dir)?;
         // Marks a packaged install: only those update themselves.
         std::fs::write(dir.join("phux-rune.release"), format!("{}\n", self.version))?;
