@@ -1,6 +1,6 @@
 //! What waits for the server: where the keyboard goes next, and dividers.
 
-use phux_core::block::{BlockKey, LayoutNode, Share, Stack};
+use phux_core::block::{BlockKey, LayoutNode, Share};
 
 use super::{OperationId, Outcome, Own, SessionView};
 
@@ -32,16 +32,21 @@ pub(super) enum Wish {
 }
 
 /// A divider that stands elsewhere than the layout says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Moved {
     pub(super) a: BlockKey,
     pub(super) b: BlockKey,
+    /// Everything on the side of each, to know it by when one leaves.
+    sides: Option<Sides>,
     pub(super) share: Share,
     /// The request that moves it for everyone.
     asked: Option<OperationId>,
     /// The session's view that has it moved.
     by: Option<u64>,
 }
+
+/// The blocks on the side of the first, and on that of the other.
+type Sides = (Vec<BlockKey>, Vec<BlockKey>);
 
 impl Own {
     /// A request was sent, and this is to follow when it was done. Nothing
@@ -105,12 +110,13 @@ impl Own {
     ///
     /// When a drag ends, send [`crate::blocks::Request::divider`] and call
     /// [`Self::asked`] with [`Then::Divider`]. It also ends when the layout
-    /// says the same or the two are no longer beside each other.
-    pub fn set_divider(&mut self, a: BlockKey, b: BlockKey, share: Share) {
+    /// says the same or nothing is left on one side of it.
+    pub fn set_divider(&mut self, view: &SessionView, a: BlockKey, b: BlockKey, share: Share) {
         self.forget_divider(a, b);
         self.dividers.push(Moved {
             a,
             b,
+            sides: found(view, a, b).map(|(_, sides)| sides),
             share,
             asked: None,
             by: None,
@@ -123,11 +129,10 @@ impl Own {
     }
 
     pub(super) fn settle_dividers(&mut self, view: &SessionView) {
-        self.dividers.retain(|moved| {
-            let tab = view.tab_of(moved.a).and_then(|tab| view.tab(tab));
-            let stands = tab.and_then(|tab| divider(&tab.layout, moved.a, moved.b));
+        self.dividers.retain_mut(|moved| {
             let over = moved.by.is_some_and(|by| view.view() >= by);
-            !over && stands.is_some_and(|stands| stands != moved.share)
+            let found = moved.find(view).filter(|_| !over);
+            found.is_some_and(|stands| stands != moved.share)
         });
     }
 
@@ -154,19 +159,47 @@ impl Own {
 }
 
 impl Moved {
+    /// Where the layout has it. When one of the two left, others of the same
+    /// sides stand for it from then on.
+    fn find(&mut self, view: &SessionView) -> Option<Share> {
+        let still = found(view, self.a, self.b).map(|found| (self.a, self.b, found));
+        let (a, b, (stands, sides)) = still.or_else(|| {
+            let (first, second) = self.sides.as_ref()?;
+            let mut pairs = first
+                .iter()
+                .flat_map(|a| second.iter().map(move |b| (*a, *b)));
+            pairs.find_map(|(a, b)| Some((a, b, found(view, a, b)?)))
+        })?;
+        (self.a, self.b, self.sides) = (a, b, Some(sides));
+        Some(stands)
+    }
+
     fn is_between(&self, a: BlockKey, b: BlockKey) -> bool {
         (self.a, self.b) == (a, b) || (self.a, self.b) == (b, a)
     }
 }
 
-/// Where the one divider between two blocks stands.
-fn divider(layout: &LayoutNode<Stack>, a: BlockKey, b: BlockKey) -> Option<Share> {
-    let LayoutNode::Split(split) = layout else {
-        return None;
-    };
-    match (split.first.holds(a), split.first.holds(b)) {
-        (true, true) => divider(&split.first, a, b),
-        (false, false) => divider(&split.second, a, b),
-        _ => (split.second.holds(a) || split.second.holds(b)).then_some(split.share),
+/// The one divider between two blocks: where it stands, and what is on the
+/// side of each.
+fn found(view: &SessionView, a: BlockKey, b: BlockKey) -> Option<(Share, Sides)> {
+    let mut node = &view.tab(view.tab_of(a)?)?.layout;
+    while let LayoutNode::Split(split) = node {
+        let on_first = |block| split.first.holds(block);
+        node = match (on_first(a), on_first(b)) {
+            (true, true) => &split.first,
+            (false, false) => &split.second,
+            (a_first, _) => {
+                let first: Vec<_> = split.first.blocks().collect();
+                let second: Vec<_> = split.second.blocks().collect();
+                let sides = if a_first {
+                    (first, second)
+                } else {
+                    (second, first)
+                };
+                let both = sides.0.contains(&a) && sides.1.contains(&b);
+                return both.then_some((split.share, sides));
+            }
+        };
     }
+    None
 }
