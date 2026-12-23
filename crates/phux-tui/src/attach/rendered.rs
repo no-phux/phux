@@ -100,7 +100,12 @@ pub(super) fn compose_full_frame_cells(
 /// Overlay a ratatui [`Buffer`] onto `frame` at `row_offset`. `Skip` cells
 /// are never written; `skip_blanks` also skips blank cells (dividers), off
 /// for the status bar's styled background.
-fn overlay_buffer(frame: &mut RenderedFrame, buf: &Buffer, origin: (u16, u16), skip_blanks: bool) {
+pub(super) fn overlay_buffer(
+    frame: &mut RenderedFrame,
+    buf: &Buffer,
+    origin: (u16, u16),
+    skip_blanks: bool,
+) {
     let (col_offset, row_offset) = origin;
     let area = buf.area;
     for y in area.y..area.y.saturating_add(area.height) {
@@ -174,9 +179,6 @@ const fn ratatui_color_to_cell(color: Color) -> CellColor {
         Color::White => CellColor::Palette { index: 15 },
     }
 }
-
-#[cfg(test)]
-mod golden;
 
 #[cfg(test)]
 mod tests {

@@ -1,4 +1,4 @@
-/// The same states as `crates/phux-tui/src/attach/rendered/golden.rs`, drawn here and compared cell
+/// The same states as `crates/phux-tui/src/attach/driver/golden.rs`, drawn here and compared cell
 /// for cell with what the Rust client drew.
 namespace bphux.screen
 
@@ -92,7 +92,7 @@ fn differences(name: str, ours: Vec<str>, theirs: Vec<str>) -> str {
 struct Scene { cols: u64 = 80, rows: u64 = 12, strip: u64 = 0, depth: Depth = .True, third: bool = false, exited: bool = false, pending: bool = false, notice: str = "", mirrored: bool = false, light: bool = false, themed: bool = false, over: Over = .Nothing }
 
 @derive(Copy, Eq)
-enum Over { Nothing, Copy, Numbers, Alarm, Held, Down }
+enum Over { Nothing, Copy, Numbers, Alarm, Held, Down, Peers }
 
 /// Puts a pane of the first tab on a machine called `edge`.
 fn move_to_edge(mut c: bphux.state.Client, at: u64) {
@@ -143,6 +143,18 @@ fn staged(s: Scene) -> Vec<str> {
         .Nothing => {},
         .Copy => { c.copy = .Some(bphux.state.Copy { pane: c.panes[1].id.clone(), cursor: bphux.state.Pos { row: 0, col: 4 }, anchor: .Some(bphux.state.Pos { row: 0, col: 1 }) }) },
         .Numbers => { c.overlay = .Some(.PaneNumbers) },
+        .Peers => {
+            c.sessions[1].blocked = 2
+            c.sessions[1].finished = 1
+            let here = c.panes[0].id.clone()
+            let rows: Vec<bphux.state.SideEntry> = []
+            for text in ["main", "a branch with a long name", "docs"] { rows.push(bphux.state.SideEntry { text: text.clone(), pane: here.clone() }) }
+            c.sections = [
+                bphux.state.SideSection { title: "Branches", rows: 2, entries: rows },
+                bphux.state.SideSection { title: "Checks", rows: 2 },
+                bphux.state.SideSection { title: "No room", rows: 9 },
+            ]
+        },
         .Held => {
             // The pane on another machine keeps its number, so only the title shows the difference.
             c.panes[1].frozen = true
@@ -183,6 +195,7 @@ test "a light theme, the mirrored layout and copy mode match the Rust client's" 
     bad.push(differences("numbers", staged(Scene { cols: 60, rows: 9, third: true, over: .Numbers }), golden_numbers()))
     bad.push(differences("alarm", staged(Scene { cols: 60, rows: 6, over: .Alarm }), golden_alarm()))
     bad.push(differences("held", staged(Scene { cols: 110, rows: 9, third: true, over: .Held }), golden_held()))
+    bad.push(differences("peers", staged(Scene { rows: 24, strip: 20, over: .Peers }), golden_peers()))
     bad.push(differences("down", staged(Scene { rows: 6, over: .Down }), golden_down()))
     provide { std.os.Libc } { let _: Option<()> = try std.os.eprint(bad) }
     assert bad == ""
