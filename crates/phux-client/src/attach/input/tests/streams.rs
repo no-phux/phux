@@ -302,13 +302,30 @@ fn the_wait_after_an_esc_depends_on_the_terminal() {
         assert_eq!(after(new().over_link(true), opener), Some(100));
         assert_eq!(
             after(new().asked_kitty(), &[b"\x1b[?5u", &opener[..]].concat()),
-            None
+            Some(100)
         );
     }
-    assert_eq!(after(new().asked_kitty(), b"\x1b[?5u\x1b"), None);
+    assert_eq!(after(new().asked_kitty(), b"\x1b[?5u\x1b"), Some(100));
     // Flags that leave Escape a bare ESC, and an answer to somebody else.
     assert_eq!(after(new().asked_kitty(), b"\x1b[?4u\x1b"), Some(10));
     assert_eq!(after(new(), b"\x1b[?5u\x1b"), Some(10));
+}
+
+/// A script and a key map type a plain Escape, whatever the terminal has.
+#[test]
+fn a_plain_escape_is_one_after_a_pause_in_a_kitty_terminal() {
+    let mut p = StdinParser::new().asked_kitty();
+    assert!(p.feed(b"\x1b[?5u\x1b").is_empty());
+    let mut events = p.flush();
+    events.extend(p.feed(b"j"));
+    let [InputEvent::Key(escape), InputEvent::Key(j)] = &events[..] else {
+        panic!("{events:?}");
+    };
+    assert_eq!(
+        (escape.key, escape.mods),
+        (PhysicalKey::Escape, ModSet::empty())
+    );
+    assert_eq!((j.text.as_deref(), j.mods), (Some("j"), ModSet::empty()));
 }
 
 /// The attach loop feeds one retained buffer: `feed_into` and `flush_into`

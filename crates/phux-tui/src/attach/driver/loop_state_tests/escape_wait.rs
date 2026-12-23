@@ -22,9 +22,10 @@ async fn an_escape_waits_by_the_terminal_and_the_way_to_it() {
         // The terminal has the protocol and phux's flags did not take.
         assert_eq!(wait_after(&mut rig.state, b"\x1b[?0u\x1b"), escape);
         rig.state.parser.flush();
-        // They did: an Escape key is `CSI 27 u`, so this ESC begins something.
-        assert_eq!(wait_after(&mut rig.state, b"\x1b[?5u\x1b"), None);
-        assert_eq!(wait_after(&mut rig.state, b"["), None);
+        // They did: an Escape key is `CSI 27 u`, so this ESC begins something
+        // or is a script's.
+        assert_eq!(wait_after(&mut rig.state, b"\x1b[?5u\x1b"), ms(100));
+        assert_eq!(wait_after(&mut rig.state, b"["), ms(100));
     }
 }
 

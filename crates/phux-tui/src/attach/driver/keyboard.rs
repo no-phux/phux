@@ -2,7 +2,7 @@
 use phux_client::attach::input::StdinParser;
 
 /// What kitty flags are in force. A terminal without them says nothing; one
-/// that took phux's never sends an ESC that is a key by itself.
+/// that took phux's sends no ESC that is a key by itself, unless told to.
 pub(super) const ASK_KITTY: &[u8] = b"\x1b[?u";
 
 /// A decoder that allows for the way from the outer terminal to here.

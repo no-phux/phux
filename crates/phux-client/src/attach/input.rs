@@ -137,7 +137,7 @@ impl StdinParser {
     /// would only wake the loop for nothing.
     #[must_use]
     pub fn flush_after(&self) -> Option<Duration> {
-        self.silence.after(self.opened_by()?)
+        Some(self.silence.after(self.opened_by()?))
     }
 
     /// Once stdin has gone idle, emit a pending lone ESC as the Escape key and
@@ -206,7 +206,7 @@ impl StdinParser {
             State::Csi => self.feed_csi(b, out),
             State::Ss3 => self.feed_ss3(b, out),
             State::StringStart { opener } => {
-                if self.silence.after(opener).is_some() && !begins_answer(opener, b) {
+                if !begins_answer(opener, b) {
                     // An Alt chord, and the next key close behind it.
                     self.state = State::Ground;
                     out.extend(alt_key(opener).map(InputEvent::Key));

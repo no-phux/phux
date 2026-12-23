@@ -6,8 +6,10 @@ use std::time::Duration;
 const HERE: Duration = Duration::from_millis(10);
 /// A link can deliver a sequence in two parts. Neovim waits as long.
 const OVER_A_LINK: Duration = Duration::from_millis(50);
-/// After `ESC O`, `ESC [` and the like. Only an Alt chord waits for it.
-const OPENER: Duration = Duration::from_millis(100);
+/// Where no key of the terminal's own waits for it: after `ESC O`, `ESC [` and
+/// the like, which only an Alt chord can be, and after any ESC of a terminal
+/// that disambiguates. A script or a key map may still send it a plain Escape.
+const RARELY: Duration = Duration::from_millis(100);
 
 /// What is known of the outer terminal that decides the wait.
 #[derive(Debug, Default)]
@@ -15,7 +17,7 @@ pub(super) struct Silence {
     link: bool,
     asked: bool,
     /// The terminal said that it disambiguates: an Escape and an Alt chord
-    /// have sequences of their own, so an ESC always begins one.
+    /// have sequences of their own, so the ESC of a key always begins one.
     named: bool,
 }
 
@@ -51,16 +53,14 @@ impl Silence {
         true
     }
 
-    /// The wait when `opener` came last, or `None` when no silence settles it.
-    pub(super) const fn after(&self, opener: u8) -> Option<Duration> {
-        if self.named {
-            return None;
-        }
-        Some(match opener {
+    /// The wait when `opener` came last.
+    pub(super) const fn after(&self, opener: u8) -> Duration {
+        match opener {
+            0x1B if self.named => RARELY,
             0x1B if self.link => OVER_A_LINK,
             0x1B => HERE,
-            _ => OPENER,
-        })
+            _ => RARELY,
+        }
     }
 }
 
