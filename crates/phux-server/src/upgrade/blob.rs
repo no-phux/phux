@@ -22,6 +22,8 @@ use crate::org_store::v1::as_row;
 
 mod native;
 pub(crate) use native::{NativeBinding, NativeOperation, NativePublication};
+mod server;
+pub use server::{DelegationBlob, HeldCloseBlob, MetadataBlob};
 mod v1;
 
 /// The blob shape version. Bump on any incompatible change; add new fields
@@ -92,6 +94,10 @@ pub struct StateBlob {
     /// Additive: an older blob carries none.
     #[serde(default)]
     pub documents: Vec<DocumentBlob>,
+    /// Every close waiting out its grace, oldest first. Additive: an older
+    /// reader leaves what they closed running and out of the layout.
+    #[serde(default)]
+    pub held_closes: Vec<HeldCloseBlob>,
 }
 
 /// A document resource in the blob; its kind and target are its record's
@@ -111,45 +117,6 @@ pub struct DocumentBlob {
     /// The newest document, base64, when one was published.
     #[serde(default)]
     pub document: Option<String>,
-}
-
-/// One carried delegated agent credential.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DelegationBlob {
-    /// The credential id, `delegated:` then 32 hex digits.
-    pub id: String,
-    /// Its session's wire id: the `group:` selector of its grant.
-    pub group: u32,
-    /// The delegated verbs, as grant bits.
-    pub verbs: u8,
-    /// The human whose grant it exercises.
-    #[serde(with = "as_row")]
-    pub on_behalf_of: phux_core::PrincipalId,
-    /// The principal that minted it.
-    #[serde(with = "as_row")]
-    pub delegator: phux_core::PrincipalId,
-    /// When it stops admitting anything, Unix milliseconds.
-    pub expires_at_ms: i64,
-    /// The inherited listening descriptor of its socket.
-    pub listener_fd: RawFd,
-    /// The `DELEGATE_AGENT` operations whose retries answer it.
-    #[serde(default)]
-    pub operations: Vec<[u8; 16]>,
-}
-
-/// One carried L3 metadata entry.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MetadataBlob {
-    /// The Group's wire id, or `None` for Global scope.
-    pub group: Option<u32>,
-    /// The pane's wire id, for pane metadata (an unseen mark, a tag). Additive: an
-    /// older reader stores it at Global scope, where nothing reads it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pane: Option<u32>,
-    /// The metadata key.
-    pub key: String,
-    /// The stored value.
-    pub value: Vec<u8>,
 }
 
 /// The organization records an upgrade carries, so a resume whose store

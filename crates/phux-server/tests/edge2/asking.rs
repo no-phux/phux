@@ -8,10 +8,10 @@ use phux_core::block::{
 use phux_core::{Attrs, SessionKey, SessionLifetime, Stamp, Verb};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::Failure;
-use phux_server::edge2::{Asked, Ground, No, Unfit, Viewer};
+use phux_server::edge2::{Asked, Ground, No, NotDone, Unfit, Viewer};
 use sha2::{Digest, Sha256};
 
-use crate::host::{FACTS, Host, SERVER, is_shared, new_block, new_tab, session};
+use crate::host::{FACTS, Host, Keys, SERVER, is_shared, new_block, new_tab, session};
 
 const OPERATION: wire::OperationId = wire::OperationId::from_bytes([7; 16]);
 
@@ -36,8 +36,9 @@ fn open(host: &Host, bytes: &[u8]) -> wire::Op {
     serde_json::from_value(serde_json::to_value(op).unwrap()).unwrap()
 }
 
-/// A request and what it meets, for someone from whom nothing is hidden.
-fn read(host: &Host, op: &wire::Op, options: Vec<wire::Opaque>) -> Result<Asked, Unfit> {
+/// Carry out a request with these options, for someone from whom nothing is
+/// hidden, and say why it was not fit.
+fn unfit(host: &Host, op: &wire::Op, options: Vec<wire::Opaque>) -> Unfit {
     let (creators, caller, viewer) = (BTreeMap::new(), Caller::server(), Viewer::owner());
     let ground = Ground {
         model: &host.model,
@@ -48,7 +49,11 @@ fn read(host: &Host, op: &wire::Op, options: Vec<wire::Opaque>) -> Result<Asked,
         viewer: &viewer,
         may: &|_, _| true,
     };
-    Asked::read(OPERATION, op, options, &ground)
+    let fresh = &mut Keys(900);
+    match Asked::carry_out(OPERATION, op, options, &ground, Stamp(5), fresh) {
+        Err(NotDone::Unfit(why)) => why,
+        other => panic!("{other:?}"),
+    }
 }
 
 fn as_wire(op: &Op) -> wire::Op {
@@ -160,18 +165,18 @@ fn a_hidden_session_is_not_found_by_its_name() {
 fn options_that_are_not_the_ones_named_are_refused() {
     let host = Host::new();
     let op = open(&host, b"one");
-    let unfit = |came| read(&host, &op, came).unwrap_err();
-    assert_eq!(unfit(vec![]), Unfit::Options { needs: 1, came: 0 });
+    let unfit_with = |came| unfit(&host, &op, came);
+    assert_eq!(unfit_with(vec![]), Unfit::Options { needs: 1, came: 0 });
     let two = vec![options(b"one"), options(b"one")];
-    assert_eq!(unfit(two), Unfit::Options { needs: 1, came: 2 });
-    let other = unfit(vec![options(b"two")]);
+    assert_eq!(unfit_with(two), Unfit::Options { needs: 1, came: 2 });
+    let other = unfit_with(vec![options(b"two")]);
     assert_eq!(other, Unfit::Digest(1));
     assert_eq!(No::from(&other).refusal.reason, "wrong_digest");
     let rename = wire::Op::TabRename {
         tab: wire::TabKey::from_bytes([1; 16]),
         name: None,
     };
-    let extra = read(&host, &rename, vec![options(b"one")]).unwrap_err();
+    let extra = unfit(&host, &rename, vec![options(b"one")]);
     assert_eq!(extra, Unfit::Options { needs: 0, came: 1 });
 }
 

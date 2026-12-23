@@ -45,8 +45,9 @@ pub struct ServerConfig {
     /// `TERM` baseline for every server-spawned pane (`defaults.term`); a
     /// per-spawn `env` entry overrides it.
     pub term: String,
-    /// Default shell for command-less spawns: `defaults.shell`, else
-    /// `$SHELL`, else `/bin/sh` ([`phux_config::shell::resolve_shell`]).
+    /// Default shell for command-less spawns: `defaults.shell`, else the
+    /// passwd login shell, else `$SHELL`, else `/bin/sh`
+    /// ([`phux_config::shell::resolve_shell`]).
     pub shell: String,
     /// Run [`Self::shell`] in login mode for command-less spawns. Set only
     /// when a service manager started the server, whose minimal environment

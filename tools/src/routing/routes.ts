@@ -64,8 +64,8 @@ const ROUTES: Record<string, Surface[]> = {
   // Issue forms are GitHub metadata, not a product input.
   ".github/ISSUE_TEMPLATE/**": [],
   ".github/workflows/ci.yml": [...SURFACES],
-  // Used by blood.yml, and by build-cli.yml, which no push runs.
-  ".github/actions/blood-engine/**": [],
+  // The Rune lane ships this engine. blood.yml and build-cli.yml use it too.
+  ".github/actions/blood-engine/**": ["rune"],
   ".github/actions/setup-rust-lane/**": ["phux"],
   ".github/actions/setup-web-cache/**": ["web"],
   ".github/actions/rune-host/**": ["rune"],
@@ -136,8 +136,10 @@ const ROUTES: Record<string, Surface[]> = {
   // How the native lane gets libghostty's Zig; the Nix lanes
   // use flake.nix's compiler.
   ".config/zig-toolchain.json": [...SHARED, "rune"],
-  // The Blood engine has its own workflow, blood.yml.
-  ".config/blood-toolchain.json": [],
+  // The desktop app links the Blood engine. blood.yml runs everything else on it.
+  ".config/blood-toolchain.json": ["rune"],
+  "blood/ghostty/**": ["rune"],
+  "tools/src/dev/blood.ts": ["rune"],
   "blood/**": [],
   // The lint lane runs build-features-check against the real graph.
   "just/{gates,test,build}.just": ["phux"],

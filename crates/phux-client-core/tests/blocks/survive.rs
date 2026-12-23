@@ -71,7 +71,9 @@ impl Press {
             }
             _ => {
                 let share = Share::new(1 + u16::try_from(self.a.index(9999)).unwrap()).unwrap();
-                client.own.set_divider(a, b, share);
+                client
+                    .own
+                    .set_divider(client.mirror.view().unwrap(), a, b, share);
             }
         }
     }

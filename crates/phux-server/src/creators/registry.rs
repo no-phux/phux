@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 
 use phux_core::block::{
-    Block, BlockKey, BlockRef, Caller, CreatorGeneration, CreatorName, ExternalId, Model, Refusal,
-    RunId, RunState,
+    Block, BlockKey, BlockRef, Caller, CreatorGeneration, CreatorName, Effect, ExternalId, Model,
+    Refusal, RunId, RunState,
 };
 use phux_core::{Actor, FreshKeys, InstanceId};
 use phux_resource::creator::{Declaration, Refused, RunAt, Stop, ToCore, ToCreator};
@@ -119,6 +119,10 @@ pub struct Registry<K, A> {
     pub(super) unfit: BTreeSet<BlockKey>,
     /// Bytes each block has saved.
     pub(super) saved: BTreeMap<BlockKey, u64>,
+    /// The block an answer is being made about.
+    pub(super) answering: Option<BlockKey>,
+    /// Stops that wait for that answer, or for the start before them.
+    pub(super) late_stops: BTreeMap<BlockKey, Effect>,
     /// How many ids of its own each creator has used.
     pub(super) ids: BTreeMap<CreatorName, usize>,
 }
@@ -192,6 +196,8 @@ impl<K: Keep, A: Around> Registry<K, A> {
             openings: BTreeMap::new(),
             unfit: BTreeSet::new(),
             saved,
+            answering: None,
+            late_stops: BTreeMap::new(),
             ids,
         })
     }

@@ -264,6 +264,9 @@ pub struct Receipt {
     pub actor: Actor,
     /// The block that made it, if one did.
     pub block: Option<BlockRef>,
+    /// The host that passed it on, if one did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<HostKey>,
     /// What it asked, compared on a retry.
     pub op: Op,
     /// When it was carried out.

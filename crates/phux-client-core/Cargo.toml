@@ -54,3 +54,7 @@ insta.workspace = true
 [[test]]
 name = "blocks"
 path = "tests/blocks/main.rs"
+
+[[test]]
+name = "compat1"
+path = "tests/compat1/main.rs"

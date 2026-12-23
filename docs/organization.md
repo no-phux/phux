@@ -111,8 +111,9 @@ A close waiting out its undo time is off for a pane placed in a tab again or
 moved to another session. A session whose wait ends stays if someone opened a
 terminal in it meanwhile; only what was closed ends. When the store refuses the
 write, the close is tried again for about three minutes, then given up: the
-session stays, and the clients in it get an uncorrelated `UNAVAILABLE` error. An
-upgrade forgets waiting closes: those panes run on in no tab.
+session stays, and the clients in it get an uncorrelated `UNAVAILABLE` error.
+Across an upgrade a close goes on with the time it has left, and can still be
+undone. An older phux forgets it: those panes run on in no tab.
 
 ## Commit before publication
 

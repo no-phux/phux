@@ -10,7 +10,13 @@ fn hold(
     ids: &[phux_protocol::ids::ResourceId],
     end_session: bool,
 ) -> Result<Option<u64>, phux_protocol::wire::frame::CommandResult> {
-    super::hold(s, ClientId(7), ids, end_session)
+    super::hold(
+        s,
+        ClientId(7),
+        ids,
+        end_session,
+        tokio::time::Instant::now(),
+    )
 }
 
 fn key(n: u8) -> ResourceKey {

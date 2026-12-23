@@ -169,7 +169,7 @@ The base layer embedded in the binary (the files under `crates/phux-config/src/d
 # Every setting is listed at https://docs.phux.sh/reference/config.
 
 [defaults]
-# shell: the program a new pane runs. Unset uses $SHELL, then /bin/sh.
+# shell: the program a new pane runs. Unset uses the login shell, then $SHELL, then /bin/sh.
 
 # TERM for programs in new panes. "auto" is xterm-phux, phux's own entry
 # (styled underlines, synchronized output, true colour), once `phux
