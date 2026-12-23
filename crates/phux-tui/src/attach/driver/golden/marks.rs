@@ -18,7 +18,7 @@ const SELECTED: SelectionRect = SelectionRect {
 };
 
 /// `bytes` as a terminal of `size` shows them.
-fn replay(bytes: &[u8], size: (u16, u16)) -> Outcome<RenderedFrame> {
+pub(super) fn replay(bytes: &[u8], size: (u16, u16)) -> Outcome<RenderedFrame> {
     let id = ResourceId::local(99);
     let (kernel, _, mut panes) = published_test_state(&[(&id, size.0, size.1, bytes)]);
     let mut out = RenderedFrame::blank(size.0, size.1);

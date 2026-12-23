@@ -4,17 +4,18 @@
 use std::collections::BTreeMap;
 
 use phux_protocol::input::key::PhysicalKey;
+use phux_protocol::wire::frame::{PathKind, PathResults, PathRow, PathStatus};
 use ratatui::layout::Rect;
 
 use super::*;
 use crate::attach::open_url::{OpenUrlOverlay, SharedOpenUrls};
 use crate::attach::resolved;
-use crate::render::overlay::RenderOverlay;
 use crate::render::overlay::confirm::ConfirmOverlay;
 use crate::render::overlay::prompt::PromptOverlay;
 use crate::render::overlay::select_list::{SelectItem, SelectList};
 use crate::render::overlay::toast::ToastOverlay;
 use crate::render::overlay::which_key::{WhichKeyOverlay, legend};
+use crate::render::overlay::{OverlayState, PathPicker, RenderOverlay};
 
 fn drawn(overlay: &dyn RenderOverlay, cols: u16, rows: u16) -> Vec<String> {
     let area = Rect::new(0, 0, cols, rows);
@@ -119,4 +120,53 @@ pub(super) fn asks() -> Outcome<Frames> {
         ("link_long", drawn(&long, 60, 10)),
         ("rename", drawn(&rename, 80, 12)),
     ])
+}
+
+/// What another machine's disk is asked for, and a name left empty.
+pub(super) fn places() -> Outcome<Frames> {
+    let theme = Theme::default();
+    let listing = ToastOverlay::listing("/srv/app", 1, &theme);
+    let folder =
+        menu(6, "", &theme).with_footer_status("/srv/a/long/way/down/to/the/folder".to_owned());
+    let mut empty = PromptOverlay::rename_window("", &theme);
+    empty.handle_key(&crate::test_util::press(PhysicalKey::Enter));
+    Ok(vec![
+        ("paths", paths(6, 0, (80, 18), &theme)?),
+        ("paths_long", paths(40, 30, (60, 16), &theme)?),
+        ("listing", drawn(&listing, 80, 12)),
+        ("folder", drawn(&folder, 70, 20)),
+        ("rename_empty", drawn(&empty, 80, 12)),
+    ])
+}
+
+/// A listing of `count` paths, every third a directory, with the highlight
+/// `down` rows from the first.
+fn paths(count: usize, down: usize, size: (u16, u16), theme: &Theme) -> Outcome<Vec<String>> {
+    let mut state = OverlayState::default();
+    state.push(Box::new(PathPicker::new("/srv/app".to_owned(), theme)));
+    // The list learns its height from a paint.
+    state.paint(&mut Vec::new(), size)?;
+    state.update_paths(&Ok(PathResults {
+        root: "/srv/app".to_owned(),
+        parent: Some("/srv".to_owned()),
+        rows: (0..count)
+            .map(|n| PathRow {
+                path: format!("/srv/app/entry-{n}"),
+                kind: if n % 3 == 0 {
+                    PathKind::Directory
+                } else {
+                    PathKind::File
+                },
+            })
+            .collect(),
+        status: PathStatus::Truncated,
+    }));
+    for _ in 0..down {
+        state.handle_key(&crate::test_util::press(PhysicalKey::ArrowDown));
+    }
+    let mut bytes = Vec::new();
+    state.paint(&mut bytes, size)?;
+    let mut frame = marks::replay(&bytes, size)?;
+    frame.cursor = None;
+    Ok(lines(&frame))
 }

@@ -49,7 +49,7 @@ fn side_data(c: bphux.state.Client) -> SideData {
                 // A script that asks waits for a person too, and is listed by what runs there.
                 let asks = p.ask is .Some(_)
                 if p.agent.is_empty() && !asks { continue }
-                let state: State = if asks { .NeedsYou } else { pane_state(p) ?? .Unknown }
+                let state: State = if asks && p.ended is .None { .NeedsYou } else { pane_state(p) ?? .Unknown }
                 let name = if p.agent.is_empty() { work_name(p, "") } else { p.agent.clone() }
                 d.any = true
                 if state == .NeedsYou { d.waiting += 1 }

@@ -10,13 +10,13 @@ fn draw_overlay(mut f: Frame, look: Look, keys: Vec<KeyRow>, c: bphux.state.Clie
         .Card { title, lines } => draw_card(mut f, look, area, title, lines),
         .Link { link } => draw_link(mut f, look, area, link),
         .Help { scroll } => draw_help(mut f, look, keys, area, scroll),
-        .Menu { title, filter, chosen, rows } => draw_menu(mut f, look, area, title, filter, chosen, rows),
-        .Prompt { ask, text, cursor, selected } => draw_prompt(mut f, look, area, ask, text, cursor, selected),
+        .Menu { title, filter, chosen, rows, foot } => draw_menu(mut f, look, area, title, filter, chosen, rows, foot),
+        .Prompt { ask, text, cursor, selected, note } => draw_prompt(mut f, look, area, ask, text, cursor, selected, note),
         .Confirm { text, yes } => draw_confirm(mut f, look, area, text, yes),
         .PaneNumbers => draw_numbers(mut f, look.theme, c, tiling),
         .SidebarCursor { .. } => {},
-        // Screen's to come.
-        .Wait { .. } | .Paths { .. } => {},
+        .Wait { text } => draw_wait(mut f, look, area, text),
+        .Paths { root, query, cursor, chosen, found, .. } => draw_paths(mut f, look, area, c.home, root, query, cursor, chosen, found),
     }
 }
 
@@ -73,18 +73,23 @@ fn overlay_hit(look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect, o: bphux.s
         },
         .Link { link } => if holds(link_box(area, look, link).0, col, row) { .Overlay } else { .Nothing },
         .Help { .. } => if holds(help_box(look, keys, area), col, row) { .Overlay } else { .Nothing },
-        .WhichKey | .PaneNumbers | .SidebarCursor { .. } | .Card { .. } | .Wait { .. } | .Paths { .. } => .Nothing,
+        .WhichKey | .PaneNumbers | .SidebarCursor { .. } | .Card { .. } => .Nothing,
+        .Wait { text } => if holds(wait_box(look, area, text), col, row) { .Overlay } else { .Nothing },
+        .Paths { query, chosen, found, .. } => paths_hit(paths_box(look, area, query, chosen, found), col, row),
     }
 }
 
-fn draw_menu(mut f: Frame, look: Look, area: bphux.state.Rect, title: str, filter: str, chosen: u64, rows: Vec<bphux.state.Choice>) {
+fn draw_menu(mut f: Frame, look: Look, area: bphux.state.Rect, title: str, filter: str, chosen: u64, rows: Vec<bphux.state.Choice>, foot: str) {
     let t = look.theme
     let r = list_panel(area, look, rows.len(), 4)
     if r.w < 4 || r.h < 3 { return }
     let found = bphux.input.matching(rows, filter)
     let at = std.num.min(chosen, found.len() - std.num.min(found.len(), 1))
     let keys = if found.is_empty() { "Esc close" } else { "↑↓ move · ⏎ select · Esc" }
-    draw_box(mut f, t, r, title, if found.is_empty() { "" } else { "${at + 1} of ${found.len()}" }, keys)
+    // A place to tell instead of the count keeps clear of the shortest hint and the corners.
+    let room = r.w - std.num.min(r.w, width("⏎ select · Esc") + 7)
+    let status = if !foot.is_empty() { clip_left(foot, room) } else if found.is_empty() { "" } else { "${at + 1} of ${found.len()}" }
+    draw_box(mut f, t, r, title, status, keys)
     let x = r.x + 2
     let end = r.x + r.w - 2
     let _ = f.write(x, r.y + 1, end, "›", sheet_bold(t, ACCENT))

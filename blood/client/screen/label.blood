@@ -167,6 +167,13 @@ pub fn pane_state(p: bphux.state.Pane) -> Option<State> {
     .Some(.Unknown)
 }
 
+/// The mark in a pane's own title: how it ended, else its question. What its agent is doing is for
+/// the tab and the sidebar to say.
+fn title_state(p: bphux.state.Pane) -> Option<State> {
+    if p.ended is .Some(e) { return .Some(if e.signal is .Some(_) || (e.status ?? 0) != 0 { .Failed } else { .Ended }) }
+    if p.ask is .Some(_) { .Some(.NeedsYou) } else { .None }
+}
+
 pub fn Theme.state_slot(t: Theme, s: State) -> u64 {
     match s {
         .NeedsYou => AGENT_BLOCKED,
