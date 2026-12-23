@@ -15,8 +15,8 @@ fn draw_overlay(mut f: Frame, look: Look, keys: Vec<KeyRow>, c: bphux.state.Clie
         .Confirm { text, yes } => draw_confirm(mut f, look, area, text, yes),
         .PaneNumbers => draw_numbers(mut f, look.theme, c, tiling),
         .SidebarCursor { .. } => {},
-        // Screen's to come.
-        .Wait { .. } | .Paths { .. } => {},
+        .Wait { text } => draw_wait(mut f, look, area, text),
+        .Paths { root, query, cursor, chosen, found, .. } => draw_paths(mut f, look, area, c.home, root, query, cursor, chosen, found),
     }
 }
 
@@ -73,7 +73,9 @@ fn overlay_hit(look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect, o: bphux.s
         },
         .Link { link } => if holds(link_box(area, look, link).0, col, row) { .Overlay } else { .Nothing },
         .Help { .. } => if holds(help_box(look, keys, area), col, row) { .Overlay } else { .Nothing },
-        .WhichKey | .PaneNumbers | .SidebarCursor { .. } | .Card { .. } | .Wait { .. } | .Paths { .. } => .Nothing,
+        .WhichKey | .PaneNumbers | .SidebarCursor { .. } | .Card { .. } => .Nothing,
+        .Wait { text } => if holds(wait_box(look, area, text), col, row) { .Overlay } else { .Nothing },
+        .Paths { query, chosen, found, .. } => paths_hit(paths_box(look, area, query, chosen, found), col, row),
     }
 }
 
