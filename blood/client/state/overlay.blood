@@ -28,8 +28,6 @@ pub enum Overlay {
     /// Something to read in full, `scroll` rows down, with keys of its own that close it and do
     /// something. `foot` names them.
     Sheet { title: str, lines: Vec<str>, scroll: u64, keys: Vec<(u32, Action)>, foot: str },
-    /// Every setting of the config file, to change one.
-    Settings { page: SettingsPage },
     /// A pane wants a link opened here.
     Link { link: LinkAsk },
     /// Something was asked of the server and its answer takes this one's place. Escape gives up.

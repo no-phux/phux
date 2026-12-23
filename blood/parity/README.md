@@ -38,7 +38,7 @@ probe for it passes, and counts as missing while it has none.
 
 ## phux's own end-to-end tests
 
-20 of 20 pass with the Blood client in the Rust UI's place, unchanged.
+21 of 21 pass with the Blood client in the Rust UI's place, unchanged.
 
 | Test | Result |
 |---|---|
@@ -56,6 +56,7 @@ probe for it passes, and counts as missing while it has none.
 | `ghostty_theme_e2e::an_installed_ghostty_theme_paints_the_chrome` | pass |
 | `notice_expiry_e2e::a_notice_expires_while_a_pane_keeps_printing` | pass |
 | `open_url_e2e::a_panes_browser_asks_the_attached_client_and_falls_back_when_declined` | pass |
+| `popup_e2e::a_popup_that_ends_at_once_shows_its_failure_and_lets_go_of_the_keys` | pass |
 | `plugin_surfaces_e2e::palette_and_key_capture_the_same_invoking_selection` | pass |
 | `plugin_surfaces_e2e::plugin_overlay_and_sidebar_section_drive_a_real_tui` | pass |
 | `resize_e2e::attach_sizes_the_pane_to_the_viewport_minus_the_status_bar` | pass |

@@ -8,12 +8,12 @@
 //! the value editor is open. A key set by an `extends` layer refuses a reset.
 
 use std::cell::Cell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use phux_config::LayerSource;
 use phux_config::settings::{
-    Applies, Edit, SettingKind, SettingSection, SettingSpec, SettingsSnapshot, parse_input,
+    Applies, CATALOG, Edit, SettingKind, SettingSection, SettingSpec, SettingsSnapshot,
     render_value,
 };
 use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
@@ -37,13 +37,16 @@ use super::widgets::{
 };
 use super::{OverlayCommand, RenderOverlay};
 use crate::render::kit::{self, Surface};
+use crate::render::theme::SLOT_SPECS;
 use crate::render::{ChromeBreakpoints, Theme, clip_left, clip_text, display_width, home_to_tilde};
 
 mod edit;
 mod keys;
+mod parse;
 mod render;
 mod surface;
 
+use parse::{display_path_for, parse_input};
 use surface::{Control, Layout, Model, Msg, RowDecl};
 
 /// Rows the detail panel takes on a roomy viewport (rule excluded): key
@@ -168,12 +171,13 @@ impl SettingsOverlay {
     /// file, so the page shows what is on disk.
     #[must_use]
     pub(crate) fn open(path: PathBuf, theme: &Theme) -> Self {
-        let specs = SettingSection::ALL
-            .iter()
-            .flat_map(|section| section.specs())
-            .collect();
+        let mut specs: Vec<&'static SettingSpec> = Vec::new();
+        for section in SettingSection::ALL {
+            specs.extend(CATALOG.iter().filter(|s| s.section == *section));
+            specs.extend(SLOT_SPECS.iter().filter(|s| s.section == *section));
+        }
         let home = std::env::var("HOME").ok();
-        let display_path = home_to_tilde(&path.display().to_string(), home.as_deref());
+        let display_path = display_path_for(&path, home.as_deref());
         let snapshot = load_snapshot(&path);
         let runtime = Ratcn::new().focus(|m: &Model| &m.focus, Msg::Focus);
         let mut page = Self {
@@ -324,7 +328,9 @@ impl SettingsOverlay {
     /// theme slot's from the default palette.
     fn default_at(&self, spec: &SettingSpec) -> Option<toml::Value> {
         if spec.section == SettingSection::Theme {
-            return crate::render::theme::slot_default(spec.leaf()).map(toml::Value::String);
+            return Theme::default()
+                .slot(spec.leaf())
+                .map(|color| toml::Value::String(crate::render::theme::color_to_string(color)));
         }
         self.snapshot.as_ref().ok()?.default_at(spec.key).cloned()
     }

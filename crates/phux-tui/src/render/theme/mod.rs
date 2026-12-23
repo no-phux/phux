@@ -14,7 +14,6 @@ use std::str::FromStr;
 
 use phux_config::plugin::PluginManifest;
 use phux_config::theme::{ThemeColors, ThemeError, ThemeMode};
-#[cfg(test)]
 pub(crate) use phux_config::theme_slots::SLOT_SPECS;
 use phux_design::{Mode, Rgb8, Rgba8, Roles};
 use ratatui::style::{Color, Modifier, Style};
@@ -410,13 +409,6 @@ impl Theme {
 /// can't interpret it (caller keeps the slot default).
 fn parse_color(spec: &str) -> Option<Color> {
     Color::from_str(spec).ok()
-}
-
-/// The shipped colour of the slot named `name`, as `[theme]` spells it;
-/// `None` for a name that is not a slot.
-#[must_use]
-pub fn slot_default(name: &str) -> Option<String> {
-    Theme::default().slot(name).map(color_to_string)
 }
 
 /// Render a [`Color`] the way `[theme]` accepts it back: `#rrggbb` for

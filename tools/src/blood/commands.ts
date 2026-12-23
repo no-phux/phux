@@ -44,7 +44,7 @@ export const commands: Record<string, Command> = {
     usage: "CLIENT PHUX [ROUNDS]",
     help:
       "Both binaries must be release builds. It fails when a letter takes more than 1.5 times as\n" +
-      "long as in the Rust client, or a flood is drawn more than 1.25 times as often.",
+      "long as in the Rust client and over 1 ms more, or a flood is drawn more than 1.25 times as often.",
     async run(args) {
       const [client, phux, rounds = "8"] = args;
       const rust = required(phux, "PHUX");
