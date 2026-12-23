@@ -9,6 +9,7 @@
     reason = "integration tests"
 )]
 
+mod attach;
 mod client;
 mod input;
 mod life;

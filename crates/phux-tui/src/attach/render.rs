@@ -190,7 +190,8 @@ pub(super) use sync_output::SyncOutput;
 pub(super) use sync_output::{SYNC_OUTPUT_BEGIN, SYNC_OUTPUT_END};
 mod letterbox;
 mod marks;
-use letterbox::{emit_letterbox_margins, emit_letterbox_note, letterbox_rect};
+pub(super) use letterbox::letterbox_rect;
+use letterbox::{emit_letterbox_margins, emit_letterbox_note};
 use marks::{apply_mark, cell_mark};
 
 /// One pane's published replica `Terminal` paired with its generation token.
