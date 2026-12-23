@@ -1,0 +1,65 @@
+/// The git branch a directory is on, read from `.git/HEAD` and never by running git.
+namespace bphux.net
+
+/// How long an answer is good for.
+const BRANCH_NS: u64 = 2000000000
+
+struct Known { cwd: str, branch: str, read_ns: u64 }
+
+/// Names the branch of each tab's focused pane. True when one changed.
+fn name_branches(mut known: Vec<Known>, mut c: bphux.state.Client, now: u64) -> bool needs { std.sys.Fs } {
+    let changed = false
+    for i in 0..c.tabs.len() {
+        let cwd = match c.pane(c.tabs[i].focus) { .Some(p) => if p.id.host.is_empty() { p.cwd.clone() } else { "" }, .None => "" }
+        let branch = if cwd.starts_with("/") { branch_of(mut known, cwd, now) } else { "" }
+        if branch != c.tabs[i].branch { c.tabs[i].branch = move branch; changed = true }
+    }
+    known.retain { k => now < k.read_ns + BRANCH_NS * 8 }
+    changed
+}
+
+fn branch_of(mut known: Vec<Known>, cwd: str, now: u64) -> str needs { std.sys.Fs } {
+    let i = known.find_index { k => k.cwd == cwd }
+    if i is .Some(n) { if now < known[n].read_ns + BRANCH_NS { return known[n].branch.clone() } }
+    let branch = head_name(head_text(cwd))
+    let k = Known { cwd: cwd.clone(), branch: branch.clone(), read_ns: now }
+    match i { .Some(n) => { known[n] = k }, .None => known.push(k) }
+    branch
+}
+
+/// The `HEAD` of the repository `cwd` is in, or empty.
+fn head_text(cwd: str) -> str needs { std.sys.Fs } {
+    let dir = cwd.clone()
+    loop {
+        if read_file("${dir}/.git/HEAD") is .Some(text) { return text.clone() }
+        // A worktree has a file there that says where its own is.
+        if read_file("${dir}/.git") is .Some(text) {
+            if !text.starts_with("gitdir:") { return "" }
+            let to = text[7..text.len()].trim().clone()
+            if to.is_empty() { return "" }
+            return std.sys.Fs.read_text(if to.starts_with("/") { "${to}/HEAD" } else { "${dir}/${to}/HEAD" }) ?? ""
+        }
+        let cut = dir.rfind("/") ?? { return "" }
+        if dir.len() <= 1 { return "" }
+        dir = dir[0..cut].clone()
+    }
+}
+
+/// `ref: refs/heads/NAME` is NAME, another ref its last part, and a bare commit its first eight digits.
+fn head_name(text: str) -> str {
+    let line = text.trim().clone()
+    if line.starts_with("ref:") {
+        let to = line[4..line.len()].trim().clone()
+        if to.starts_with("refs/heads/") { return to[11..to.len()].clone() }
+        let from = try { to.rfind("/")? + 1 } catch { std.NotFound { .. } => 0 }
+        return to[from..to.len()].clone()
+    }
+    if line.len() < 8 { return "" }
+    for b in std.bytes.of_str(line) { if !((b >= 48 && b <= 57) || (b >= 97 && b <= 102) || (b >= 65 && b <= 70)) { return "" } }
+    line[0..8].clone()
+}
+
+fn read_file(path: str) -> Option<str> needs { std.sys.Fs } {
+    let text: Option<str> = try std.sys.Fs.read_text(path)
+    text
+}

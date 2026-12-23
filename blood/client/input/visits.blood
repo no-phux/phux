@@ -26,7 +26,7 @@ fn Visits.visit(mut v: Visits, pane: bphux.state.PaneId, session: u32) {
     if v.at < v.places.len() && v.places[v.at].pane == pane { return }
     v.places.truncate(v.at + 1)
     v.places.push(Place { pane: pane.clone(), session })
-    if v.places.len() > MAX_PLACES { let _ = v.places.remove(0) }
+    if v.places.len() > MAX_PLACES { v.places = [Place { pane: p.pane.clone(), session: p.session } for p in v.places[1..]] }
     v.at = v.places.len() - 1
 }
 

@@ -146,6 +146,7 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
         ui.handle(output, mut core)?
         // Send and draw what the last round came to.
         core.settle()
+        if name_branches(mut ui.known, mut core.client, core.now_ns) { ui.dirty = true }
         let now = std.sys.Clock.now()
         if ui.dirty && now >= ui.drawn_ns + FRAME_NS {
             ui.dirty = false
