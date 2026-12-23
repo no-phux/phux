@@ -103,7 +103,7 @@ export async function besideCheck(
     keys("Enter");
     await step("a failure says why", () => text().includes("nobody knows why"));
     // A development build of phux has its own profile, which `phux attach` would pass on.
-    const logged = (...args: string[]): string => 
+    const logged = (...args: string[]): string =>
       capture([phux, "plugin", "log", ...args], { env: { ...desk.env, PHUX_PROFILE: "default" } });
     await step("`phux plugin log` has both runs", () => {
       const log = logged();
