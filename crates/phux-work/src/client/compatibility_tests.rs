@@ -31,6 +31,20 @@ fn versioned_errors_and_a_used_upgrade_budget_never_trigger_a_probe() {
     }
 }
 
+thread_local! {
+    /// The connection of this thread after which the socket goes, counted down.
+    static SOCKET_GOES_AFTER: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// A connection was made, and nothing is sent on it yet.
+pub(super) fn connected(socket: &std::path::Path) {
+    let left = SOCKET_GOES_AFTER.get();
+    SOCKET_GOES_AFTER.set(left.saturating_sub(1));
+    if left == 1 {
+        let _ = std::fs::remove_file(socket);
+    }
+}
+
 type Tested = Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
 /// A keeper from before the fix: it says it is stale, then its socket still
@@ -45,8 +59,15 @@ fn dying_keeper(endpoint: Endpoint) -> std::io::Result<std::thread::JoinHandle<T
         });
         let reply = serde_json::to_string(&stale)? + "\n";
         (&stream).write_all(reply.as_bytes())?;
-        drop(listener.accept()?);
-        std::fs::remove_file(&endpoint.socket)?;
+        let (last, _) = listener.accept()?;
+        if !endpoint.socket.exists() {
+            // The caller can't know whom it reached, so it asks for nothing.
+            let mut asked = String::new();
+            BufReader::new(&last).read_line(&mut asked)?;
+            assert_eq!(asked, "");
+        }
+        drop(last);
+        let _ = std::fs::remove_file(&endpoint.socket);
         drop(listener);
         crate::service::run_keeper(&endpoint, Duration::from_millis(300))?;
         Ok(())
@@ -57,6 +78,18 @@ fn dying_keeper(endpoint: Endpoint) -> std::io::Result<std::thread::JoinHandle<T
 /// hear it is leaving, once more as it goes. It is stored once, by the new one.
 #[test]
 fn a_stale_keepers_last_connection_costs_the_caller_nothing() -> Tested {
+    stored_once_by_the_new_keeper()
+}
+
+/// The same when the old keeper removes its socket just as the caller connects:
+/// the file can no longer say whether this is the old keeper or the new one.
+#[test]
+fn a_request_is_not_sent_to_a_keeper_whose_socket_just_went() -> Tested {
+    SOCKET_GOES_AFTER.set(2);
+    stored_once_by_the_new_keeper()
+}
+
+fn stored_once_by_the_new_keeper() -> Tested {
     let dir = tempfile::tempdir()?;
     let endpoint = Endpoint::new(dir.path(), dir.path());
     let keeper = dying_keeper(endpoint.clone())?;

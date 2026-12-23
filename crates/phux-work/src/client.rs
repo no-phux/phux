@@ -337,6 +337,8 @@ impl Local {
         let path = &self.endpoint.socket;
         let before = SocketFile::at(path);
         let stream = UnixStream::connect(path)?;
+        #[cfg(test)]
+        compatibility_tests::connected(path);
         Ok((stream, before.filter(|_| before == SocketFile::at(path))))
     }
 
@@ -368,6 +370,9 @@ impl Local {
         let mut leaving = None;
         loop {
             match self.connect() {
+                // The keeper that is leaving, or the next one? Its silence would
+                // mean a different thing, so ask neither and connect again.
+                Ok((_, None)) if leaving.is_some() => {}
                 Ok((stream, socket)) => {
                     match self.compatible_exchange(&stream, line, !replaced_stale, patience) {
                         // That keeper exits after saying so; start this build's.
@@ -482,7 +487,9 @@ fn exchange(stream: &UnixStream, line: &str, patience: Patience<'_>) -> Result<R
     let broken = |err: std::io::Error| {
         let closed = matches!(
             err.kind(),
-            std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::BrokenPipe
+            std::io::ErrorKind::ConnectionReset
+                | std::io::ErrorKind::BrokenPipe
+                | std::io::ErrorKind::NotConnected
         );
         let error = Error::Keeper(format!("exchange failed: {err}"));
         if closed {
@@ -491,12 +498,14 @@ fn exchange(stream: &UnixStream, line: &str, patience: Patience<'_>) -> Result<R
             Failed::Other(error)
         }
     };
-    stream
-        .set_read_timeout(Some(patience.reply))
-        .map_err(broken)?;
-    stream
-        .set_write_timeout(Some(REPLY_TIMEOUT))
-        .map_err(broken)?;
+    // macOS refuses a timeout once the keeper has closed its end. Nothing blocks
+    // then either.
+    let or_closed = |set: std::io::Result<()>| match set {
+        Err(err) if err.raw_os_error() == Some(rustix::io::Errno::INVAL.raw_os_error()) => Ok(()),
+        set => set,
+    };
+    or_closed(stream.set_read_timeout(Some(patience.reply))).map_err(broken)?;
+    or_closed(stream.set_write_timeout(Some(REPLY_TIMEOUT))).map_err(broken)?;
     let mut writer = stream;
     writer.write_all(line.as_bytes()).map_err(broken)?;
     await_reply(stream, patience)?;
