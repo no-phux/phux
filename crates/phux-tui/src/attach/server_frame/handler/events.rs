@@ -9,6 +9,7 @@ use phux_protocol::wire::frame::{
 use super::closed::session_deleted;
 use super::spawned::end_floating;
 use super::{FrameCtx, FrameOutcome, KernelRoute, input_authority_notice};
+use crate::attach::pane_state::{EarlyExit, ExitMark};
 use crate::render::chrome::status_bar::Notice;
 
 /// Dispatch one agent event; most do not affect this client and must not
@@ -242,7 +243,16 @@ fn fold_terminal_control<W: crate::attach::RenderSink>(
         // Can precede the first snapshot; the next event re-states the lease.
         // An exit has no next event, so an overlay's is kept for its reply.
         if matches!(lifecycle, ResourceLifecycle::Exited) && !ctx.pending_floating.is_empty() {
-            ctx.early_exits.insert(terminal.clone(), exit_status);
+            let mark = ExitMark {
+                status: exit_status,
+                signal: None,
+            };
+            ctx.early_exits
+                .entry(terminal.clone())
+                .or_insert(EarlyExit {
+                    mark,
+                    closed: false,
+                });
         }
         return FrameOutcome::default();
     };
@@ -254,7 +264,7 @@ fn fold_terminal_control<W: crate::attach::RenderSink>(
     // A retained floating overlay closes with its process, or
     // holds a failure on screen until a key dismisses it.
     if matches!(lifecycle, ResourceLifecycle::Exited) && slot.floating.is_some() {
-        let mark = crate::attach::pane_state::ExitMark {
+        let mark = ExitMark {
             status: exit_status,
             signal: None,
         };
@@ -262,7 +272,7 @@ fn fold_terminal_control<W: crate::attach::RenderSink>(
     }
     // The first `Exited` carries the status.
     if matches!(lifecycle, ResourceLifecycle::Exited) && slot.exited.is_none() {
-        slot.exited = Some(crate::attach::pane_state::ExitMark {
+        slot.exited = Some(ExitMark {
             status: exit_status,
             signal: None,
         });

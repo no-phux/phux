@@ -73,6 +73,7 @@ impl SessionLoop {
             deferred_arrangement_edits: Vec::new(),
             bootstrap_outbound: None,
             next_request_id: 1,
+            missed_exits: Vec::new(),
             orphan_kills: super::super::orphans::OrphanKills::default(),
             agent_supported: negotiated
                 .server_features_ext
