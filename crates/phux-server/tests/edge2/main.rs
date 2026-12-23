@@ -15,3 +15,4 @@ mod host;
 mod play;
 mod reading;
 mod resolving;
+mod strangers;

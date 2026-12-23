@@ -279,12 +279,16 @@ fn a_link_to_a_hidden_block_says_only_that_there_is_one() {
 
     let owner = read(&host, key, &Viewer::owner());
     let mut told = Some(read(&host, key, &guest()));
-    let secret = [hidden.to_string(), "secret-0".to_owned()];
+    let secret = [
+        hidden.to_string(),
+        "secret-0".to_owned(),
+        "acme.secret".to_owned(),
+    ];
     let names = |view: &SessionView| {
         let text = serde_json::to_string(view).unwrap();
         secret.iter().filter(|word| text.contains(*word)).count()
     };
-    assert_eq!(names(&owner), 2);
+    assert_eq!(names(&owner), 3);
     let view = told.clone().unwrap();
     assert_eq!(names(&view), 0);
     let row = view.blocks.iter().find(|row| row.block.runs_in.is_some());
@@ -313,6 +317,7 @@ fn a_link_to_a_hidden_block_says_only_that_there_is_one() {
     };
     let shown = follow(&host, &done);
     assert_eq!(shown, read(&host, key, &guest()));
+    // Still without the creator that vouched for it.
     assert_eq!((names(&shown), shown.view), (2, view.view));
     // For the owner nothing changed there, so it only counts.
     let owner = changes(&host, &done, &Viewer::owner());
@@ -401,5 +406,46 @@ fn what_names_a_block_is_told_again_when_that_is_shown() {
             links.matches(&hidden.to_string()).count()
         };
         assert!(names(&fresh) > names(&before));
+    }
+}
+
+/// How phux knows who someone is can name a creator or a host the viewer
+/// has never heard of. So can the party itself.
+#[test]
+fn no_creator_or_host_is_named_beside_what_a_guest_sees() {
+    use phux_core::block::{Attribution, Evidence, HostKey, OutsideKind, Party};
+    let other = "acme.secret";
+    let far = HostKey::from_bytes([0x77; 16]);
+    let vouched = |by: &str| Evidence::Vouched {
+        by: by.parse().unwrap(),
+    };
+    let outside = |by: &str| Party::Outside {
+        creator: by.parse().unwrap(),
+        id: "42".parse().unwrap(),
+        kind: OutsideKind::Person.into(),
+    };
+    let own = creator().to_string();
+    let relayed = Evidence::Relayed { by: far };
+    let cases = [
+        (vouched(other), outside(&own), other.to_owned(), false),
+        (relayed, outside(&own), far.to_string(), false),
+        (vouched(&own), outside(other), other.to_owned(), false),
+        (vouched(&own), outside(&own), own.clone(), true),
+    ];
+    for (evidence, party, secret, stays) in cases {
+        let mut host = Host::new();
+        host.opener = Some(Attribution {
+            party: party.into(),
+            evidence: evidence.into(),
+            label: None,
+        });
+        let (key, _) = session(&mut host, "one", &[Reach::Granted]);
+        let told = |viewer: &Viewer<'_>| {
+            let view = read(&host, key, viewer);
+            let block = &view.blocks[0].block;
+            serde_json::to_string(&block.started_by).unwrap()
+        };
+        assert!(told(&Viewer::owner()).contains(&secret));
+        assert_eq!(told(&guest()).contains(&secret), stays, "{secret}");
     }
 }

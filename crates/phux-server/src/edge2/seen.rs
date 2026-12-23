@@ -12,8 +12,8 @@ use std::borrow::Cow;
 
 use phux_core::SessionKey;
 use phux_core::block::{
-    ActsFor, Attribution, Block, BlockKey, BlockRef, CloseTarget, Evidence, Extra, Home, HostKey,
-    Kept, Model, Open, Party, PendingClose, Record, Session, Tab, TabKey, Why,
+    ActsFor, Attribution, Block, BlockKey, BlockRef, CloseTarget, CreatorName, Evidence, Extra,
+    Home, HostKey, Kept, Model, Open, Party, PendingClose, Record, Session, Tab, TabKey, Why,
 };
 
 /// Stands for any block the viewer can't see. No block has it.
@@ -70,6 +70,10 @@ impl<'a> Viewer<'a> {
             sees_block: block,
             everything: false,
         }
+    }
+
+    pub(super) const fn sees_all(&self) -> bool {
+        self.everything
     }
 
     pub(super) fn sees_session(&self, key: SessionKey) -> bool {
@@ -145,7 +149,7 @@ impl<'a> Seen<'a> {
                 return Cow::Borrowed(close);
             }
             Cow::Owned(PendingClose {
-                by: self.who(&close.by).into(),
+                by: self.who(&close.by, None).into(),
                 extra: Extra::new(),
                 ..close.clone()
             })
@@ -196,9 +200,12 @@ impl<'a> Seen<'a> {
         {
             *within = HIDDEN_REF;
         }
-        block.started_by = self.who(&block.started_by).into();
+        let own = &block.made_by.creator;
+        block.started_by = self.who(&block.started_by, Some(own)).into();
         block.acts_for = match &block.acts_for {
-            Open::Known(ActsFor::One(who)) => ActsFor::One(Box::new(self.who(who).into())),
+            Open::Known(ActsFor::One(who)) => {
+                ActsFor::One(Box::new(self.who(who, Some(own)).into()))
+            }
             Open::Known(other) => other.clone(),
             Open::Unknown(_) => ActsFor::Unknown,
         }
@@ -216,22 +223,34 @@ impl<'a> Seen<'a> {
         }
     }
 
-    fn who(&self, who: &Kept<Attribution>) -> Attribution {
-        let (party, label) = match &who.party {
+    /// Who someone is, as far as the viewer may know. A creator is named only
+    /// on its `own` blocks: a viewer that sees none of them need not know
+    /// that there is one. A linked host is never named.
+    fn who(&self, who: &Kept<Attribution>, own: Option<&CreatorName>) -> Attribution {
+        let nobody = |party: Party| Attribution {
+            party: party.into(),
+            evidence: Evidence::Unconfirmed.into(),
+            label: None,
+        };
+        let party = match &who.party {
             Open::Known(Party::Block(block)) if self.by_reference(*block).is_none() => {
-                (Party::Block(HIDDEN_REF), None)
+                return nobody(Party::Block(HIDDEN_REF));
             }
-            Open::Known(party) => (party.clone(), who.label.clone()),
-            Open::Unknown(_) => (Party::Unknown, None),
+            Open::Known(Party::Outside { creator, .. }) if own != Some(creator) => {
+                return nobody(Party::Unknown);
+            }
+            Open::Known(party) => party.clone(),
+            Open::Unknown(_) => return nobody(Party::Unknown),
         };
         let evidence = match &who.evidence {
+            Open::Known(Evidence::Vouched { by }) if own != Some(by) => Evidence::Unconfirmed,
+            Open::Known(Evidence::Relayed { .. }) | Open::Unknown(_) => Evidence::Unconfirmed,
             Open::Known(evidence) => evidence.clone(),
-            Open::Unknown(_) => Evidence::Unconfirmed,
         };
         Attribution {
             party: party.into(),
             evidence: evidence.into(),
-            label,
+            label: who.label.clone(),
         }
     }
 }

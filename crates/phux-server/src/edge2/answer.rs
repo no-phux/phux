@@ -7,31 +7,46 @@ use phux_protocol::v2::server::{Failed, Failure};
 use phux_protocol::wire::frame::ErrorCode;
 
 use super::convert;
-use super::given::Unfit;
+use super::given::{HIDDEN_IN_THE_WAY, Unfit};
 use super::seen::{Seen, Viewer};
 
 /// The answer to a request that was carried out, now or before.
 ///
 /// `after` is the model with it. A viewer hears of no session it can't see.
-/// For one answered again, `views` is empty and the runs are those of now:
-/// the first answer is kept without them.
-#[must_use]
-pub fn applied(done: &Applied, after: &Model, viewer: &Viewer<'_>) -> wire::Applied {
+/// For one answered again, `views` is empty, and `run` is left out: the
+/// first answer is kept without them, and the runs of now may be another's.
+///
+/// # Errors
+///
+/// [`No`] for one answered again when what it made is hidden from its sender
+/// now. It says that nobody can tell what became of it, and never that
+/// nothing happened: whoever believed that would ask for it once more.
+pub fn applied(done: &Applied, after: &Model, viewer: &Viewer<'_>) -> Result<wire::Applied, No> {
     let reply = &done.reply;
+    let seen = Seen {
+        model: after,
+        viewer,
+    };
+    let session = reply
+        .session
+        .filter(|key| !seen.hides(&Record::Session(*key)));
+    if done.replayed {
+        let blocks = reply.blocks.iter().map(|one| Record::Block(one.block));
+        let tabs = reply.tabs.iter().copied().map(Record::Tab);
+        if session != reply.session || blocks.chain(tabs).any(|made| seen.hides(&made)) {
+            return Err(No::unknown(
+                "result_hidden",
+                "what this request did can't be shown to you any more",
+            ));
+        }
+    }
     let made = reply.blocks.iter().map(|opened| {
-        let block = after.block(opened.block);
+        let block = after.block(opened.block).filter(|_| !done.replayed);
+        let run = block.and_then(|block| block.run.as_ref());
         wire::Made {
-            block: block.map_or_else(
-                || wire::BlockRef {
-                    host: convert::host(after.host()),
-                    block: convert::block(opened.block),
-                },
-                |block| reference(block, after),
-            ),
+            block: block_ref(opened.block, after),
             alias: wire::Alias(opened.alias.0),
-            run: block
-                .and_then(|block| block.run.as_ref())
-                .map(|run| wire::RunId(run.id.0)),
+            run: run.map(|run| wire::RunId(run.id.0)),
         }
     });
     let views = done
@@ -49,16 +64,16 @@ pub fn applied(done: &Applied, after: &Model, viewer: &Viewer<'_>) -> wire::Appl
         close: convert::operation(closing.close),
         until: convert::stamp(closing.until),
     });
-    wire::Applied {
+    Ok(wire::Applied {
         operation: convert::operation(done.operation),
         again: done.replayed,
         blocks: made.map(Into::into).collect(),
         tabs: reply.tabs.iter().copied().map(convert::tab).collect(),
-        session: reply.session.map(convert::session),
+        session: session.map(convert::session),
         views: views.map(Into::into).collect(),
         closing: closing.map(Into::into),
         extra: wire::Extra::new(),
-    }
+    })
 }
 
 /// A block, with the host it runs on.
@@ -73,8 +88,7 @@ pub(super) const fn reference(block: &Block, model: &Model) -> wire::BlockRef {
     }
 }
 
-/// Why something was not done, before it is put in an `ERROR`. Whatever it
-/// is about, nothing happened.
+/// Why something was not done, before it is put in an `ERROR`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct No {
     /// What kind of failure.
@@ -83,10 +97,13 @@ pub struct No {
     pub message: String,
     /// What to tell a program.
     pub refusal: Box<wire::Refusal>,
+    /// What that promises. Only [`Failure::Refused`] says that nothing
+    /// happened.
+    pub outcome: Failure,
 }
 
 impl No {
-    /// Say no for `reason`, a word a program can compare.
+    /// Say that nothing happened, for `reason`, a word a program can compare.
     #[must_use]
     pub fn new(code: ErrorCode, reason: &str, message: impl Into<String>) -> Self {
         Self {
@@ -101,7 +118,24 @@ impl No {
                 again_in_ms: None,
                 extra: wire::Extra::new(),
             }),
+            outcome: Failure::Refused,
         }
+    }
+
+    /// Say that nobody can tell whether it happened.
+    fn unknown(reason: &str, message: &str) -> Self {
+        Self {
+            outcome: Failure::Unknown,
+            ..Self::new(ErrorCode::PreconditionFailed, reason, message)
+        }
+    }
+
+    /// The server keeps this operation as used, and has no answer to it: it
+    /// could not read the one it had, or it was a request of 1.x.
+    #[must_use]
+    pub fn used() -> Self {
+        let message = "this was asked before, and what became of it is not known any more";
+        Self::unknown("answer_lost", message)
     }
 
     /// The `ERROR` for the request it answers.
@@ -112,28 +146,27 @@ impl No {
             code: self.code,
             message: self.message,
             refusal: Some(self.refusal),
-            outcome: Some(Failure::Refused),
+            outcome: Some(self.outcome),
             operation,
         }
     }
 
     /// Core refused a request. `model` is as it was, and `now` is when.
     ///
-    /// A record the viewer can't see is not named. When it asked for that
-    /// one itself, it hears what it would if there were none.
+    /// Everything the request named itself was found and is seen
+    /// ([`super::Asked::read`]). So whatever else is hidden, or gone, core
+    /// came upon on its own, and it is not named.
     #[must_use]
     pub fn refused(why: &Refusal, model: &Model, viewer: &Viewer<'_>, now: Stamp) -> Self {
+        // It was done, by this sender with other words, or by another.
+        if matches!(why, Refusal::Reused) {
+            return Self::unknown("operation_reused", &why.to_string());
+        }
         let seen = Seen { model, viewer };
         let named = named(why);
-        if named.iter().any(|record| seen.hides(record)) {
-            if let Refusal::Unauthorized {
-                on, bound_to: None, ..
-            } = why
-            {
-                return Self::refused(&Refusal::NotFound(on.clone()), model, &ALL, now);
-            }
+        if !viewer.sees_all() && !named.iter().all(|record| seen.has(record)) {
             let (code, reason) = word(why);
-            return Self::new(code, reason, "something you can't see is in the way");
+            return Self::new(code, reason, HIDDEN_IN_THE_WAY);
         }
         let (code, reason) = word(why);
         let mut no = Self::new(code, reason, why.to_string());
@@ -152,14 +185,13 @@ impl No {
     }
 }
 
-/// Hides nothing: for what was already decided to be said.
-const ALL: Viewer<'static> = Viewer::owner();
-
 impl From<&Unfit> for No {
     fn from(why: &Unfit) -> Self {
         let (code, reason) = match why {
             Unfit::Options { .. } => (ErrorCode::InvalidCommand, "wrong_options"),
             Unfit::Digest(_) => (ErrorCode::InvalidCommand, "wrong_digest"),
+            Unfit::Missing(_) => (ErrorCode::NotFound, "not_found"),
+            Unfit::NameTaken => (ErrorCode::PreconditionFailed, "name_taken"),
             Unfit::Mismatch(_) => (ErrorCode::InternalError, "internal"),
         };
         Self::new(code, reason, why.to_string())

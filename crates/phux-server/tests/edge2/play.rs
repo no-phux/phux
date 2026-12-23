@@ -18,7 +18,7 @@ use crate::follow;
 use crate::host::{Done, Host, is_shared, new_block, new_tab};
 
 /// xorshift64*: tiny and reproducible.
-struct Rng(u64);
+pub struct Rng(pub u64);
 
 impl Rng {
     const fn next(&mut self) -> u64 {
@@ -30,20 +30,20 @@ impl Rng {
         x.wrapping_mul(0x2545_F491_4F6C_DD1D)
     }
 
-    fn below(&mut self, n: usize) -> usize {
+    pub fn below(&mut self, n: usize) -> usize {
         usize::try_from(self.next() >> 33).unwrap() % n.max(1)
     }
 
-    fn pick<T: Copy>(&mut self, all: &[T]) -> Option<T> {
+    pub fn pick<T: Copy>(&mut self, all: &[T]) -> Option<T> {
         all.get(self.below(all.len())).copied()
     }
 
-    fn one_in(&mut self, n: usize) -> bool {
+    pub fn one_in(&mut self, n: usize) -> bool {
         self.below(n) == 0
     }
 }
 
-fn env(name: &str, default: u64) -> u64 {
+pub fn env(name: &str, default: u64) -> u64 {
     let set = std::env::var(name).ok();
     set.and_then(|text| text.parse().ok()).unwrap_or(default)
 }
@@ -106,7 +106,7 @@ fn a_crowd(rng: &mut Rng, host: &Host) -> Op {
 }
 
 /// A request that has a fair chance of being allowed.
-fn any_op(rng: &mut Rng, host: &Host) -> Option<Op> {
+pub fn any_op(rng: &mut Rng, host: &Host) -> Option<Op> {
     let sessions: Vec<SessionKey> = host.model.sessions().map(|s| s.key).collect();
     let tabs: Vec<TabKey> = host.model.tabs().map(|t| t.key).collect();
     let blocks: Vec<BlockKey> = host.model.blocks().map(|b| b.key).collect();
