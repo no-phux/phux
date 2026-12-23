@@ -19,6 +19,7 @@ export interface Hand {
 export interface Case {
   /** What the pane's program sends first, for `printf`. */
   readonly setup?: string;
+
   run(hand: Hand): Promise<void>;
 }
 
@@ -44,7 +45,11 @@ const KEYBOARDS: Record<string, string> = {
 
 const GROUPS: Record<string, readonly Key[]> = {
   "alt letters": with_([...LETTERS, ...DIGITS], ALT),
-  "alt-shift letters": with_(LETTERS, ALT | SHIFT),
+  "alt-shift letters": with_(
+    LETTERS.filter((c) => !"opx".includes(c)),
+    ALT | SHIFT,
+  ),
+  "alt-shift O, P and X": with_(["o", "p", "x"], ALT | SHIFT),
   "ctrl letters": with_(
     LETTERS.filter((c) => c !== "a"),
     CTRL,
@@ -57,13 +62,16 @@ const GROUPS: Record<string, readonly Key[]> = {
   "arrows and pages": [0, SHIFT, ALT, CTRL, CTRL | SHIFT].flatMap((mods) => with_(ARROWS, mods)),
   "named keys": [0, SHIFT, ALT, CTRL, CTRL | SHIFT].flatMap((mods) => with_(NAMED, mods)),
   "super letters": with_(["b", "g", "j"], SUPER),
-  "other layouts": [
-    { key: "с", base: "c", mods: CTRL },
-    { key: "я", base: "z", mods: ALT },
-    { key: "é" },
-    { key: "漢" },
-  ],
+  "other layouts": [{ key: "с", base: "c", mods: CTRL }, { key: "é" }, { key: "漢" }],
+  "alt with another layout": [{ key: "я", base: "z", mods: ALT }],
 };
+
+/** What the Rust client gets wrong, by a part of the name, so that a difference there is right. */
+export const RUST: readonly (readonly [string, string])[] = [
+  ["alt-shift O, P and X", "each waits for the rest of a sequence and takes the next keys with it"],
+  ["alt with another layout", "the key is lost"],
+  ["old mouse · mouse · wheel on the other screen", "no key arrives after a drag"],
+];
 
 const REPORTS: Record<string, string> = {
   "presses, old": String.raw`\033[?1000h`,
@@ -100,6 +108,14 @@ async function sweep(hand: Hand, x: number, y: number): Promise<void> {
   await hand.mouse("down", x + 2, y + 1);
 }
 
+/** Pastes, and says yes where that is asked first. */
+async function pasted(hand: Hand, text: string, asks: boolean): Promise<void> {
+  await hand.paste?.(text);
+  if (!asks) return;
+  await Bun.sleep(1500);
+  await hand.keys({ key: "y" });
+}
+
 function all(): Record<string, Case> {
   const out: Record<string, Case> = {};
   for (const [board, setup] of Object.entries(KEYBOARDS)) {
@@ -127,11 +143,11 @@ function all(): Record<string, Case> {
   ] as const) {
     out[`paste of 1 MiB · ${name}`] = {
       setup,
-      run: async (hand) => hand.paste?.(bigPaste()),
+      run: async (hand) => pasted(hand, bigPaste(), setup === ""),
     };
     out[`short paste · ${name}`] = {
       setup,
-      run: async (hand) => hand.paste?.("one\ttwo\rthree \x1b[31m é漢"),
+      run: async (hand) => pasted(hand, "one\ttwo\rthree \x1b[31m é漢", setup === ""),
     };
   }
   out["focus reports"] = {

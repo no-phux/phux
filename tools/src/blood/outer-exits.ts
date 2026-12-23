@@ -7,7 +7,7 @@ import { clientCommand, comes, shown, WAYS, type Way } from "./outer.ts";
 import { Outer } from "./outer-terminal.ts";
 
 /** Turns on in the pane whatever a client may hand on to the terminal it is in. */
-const LOUD = String.raw`\033]2;loud\007\033]12;#ff0000\007\033[3 q\033[?1003h\033[?1006h\033[?2004h\033[?1004h\033[>5u`;
+export const LOUD = String.raw`\033]2;loud\007\033]12;#ff0000\007\033[3 q\033[?1003h\033[?1006h\033[?2004h\033[?1004h\033[>5u`;
 
 /** Runs a client and then writes down how it left things, as the shell it returns to finds them. */
 const SHELL = `

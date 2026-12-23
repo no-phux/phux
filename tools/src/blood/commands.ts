@@ -10,6 +10,7 @@ import { linkedCheck } from "./live-linked.ts";
 import { talkCheck } from "./live-talk.ts";
 import { outerCheck } from "./outer.ts";
 import { exitCheck } from "./outer-exits.ts";
+import { realCheck } from "./outer-real.ts";
 import { PROBES, runProbes } from "./run.ts";
 
 export const commands: Record<string, Command> = {
@@ -59,6 +60,21 @@ export const commands: Record<string, Command> = {
         console.log(line);
       });
       return differ === 0 ? 0 : 1;
+    },
+  },
+  "blood-outer-real": {
+    summary: "The same in real terminals, on displays nobody looks at",
+    usage: "CLIENT PHUX [TERMINAL...]",
+    help:
+      "OUTER_WAYLAND and OUTER_X11 name scripts that run a command on a sway without a screen and\n" +
+      "on an Xvfb. TERMINAL is foot, kitty, alacritty or xterm.",
+    async run(args) {
+      const [client, phux, ...only] = args;
+      const clients = { rust: required(phux, "PHUX"), blood: required(client, "CLIENT") };
+      const wrong = await realCheck(clients, only, (line) => {
+        console.log(line);
+      });
+      return wrong === 0 ? 0 : 1;
     },
   },
   "blood-exits": {

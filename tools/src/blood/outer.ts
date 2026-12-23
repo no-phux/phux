@@ -1,29 +1,49 @@
 // The Blood client and the Rust one in the same outer terminal, given the same keys. What the
 // program in the pane got from each is compared, byte for byte.
-import { closeSync, existsSync, openSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Server } from "./live.ts";
-import { CASES, type Case, type Hand } from "./outer-cases.ts";
+import { CASES, RUST, type Case, type Hand } from "./outer-cases.ts";
 import { Outer, type Key, type Kind } from "./outer-terminal.ts";
 
 export interface Way {
   readonly kind: Kind;
   /** What is typed arrives in pieces of this many bytes, this many milliseconds apart. */
   readonly pieces?: readonly [number, number];
+  /** The client runs in tmux, and tmux in the terminal. */
+  readonly tmux?: boolean;
+}
+
+/** A tmux that takes nothing for itself and passes on all it can. */
+const TMUX = `set -g prefix None
+unbind -a -T root
+set -g status off
+set -g mouse on
+set -g focus-events on
+set -g escape-time 10
+set -g extended-keys on
+set -g set-clipboard on
+set -g default-terminal tmux-256color
+`;
+
+/** `command` as a tmux of its own runs it. */
+export function inTmux(command: string[], folder: string, name: string): string[] {
+  const file = join(folder, "tmux.conf");
+  writeFileSync(file, TMUX);
+  return ["tmux", "-S", join(folder, `${name}.tmux`), "-f", file, "new", ...command];
 }
 
 export const WAYS: Record<string, Way> = {
   kitty: { kind: { kitty: true, sgr: true, delay: 0 } },
   xterm: { kind: { kitty: false, sgr: true, delay: 0 } },
   "old mouse": { kind: { kitty: false, sgr: false, delay: 0 } },
+  tmux: { kind: { kitty: false, sgr: true, delay: 0 }, tmux: true },
   slow: { kind: { kitty: true, sgr: true, delay: 150 }, pieces: [3, 2] },
   "slow xterm": { kind: { kitty: false, sgr: true, delay: 150 }, pieces: [1, 1] },
   // Longer apart than an Escape waits for what follows it.
   "broken up": { kind: { kitty: false, sgr: true, delay: 0 }, pieces: [1, 25] },
 };
 
-const START = "<<<";
-const END = ">>>";
 const PATIENCE = 15_000;
 
 /** Waits for `ready`, and says whether it came. */
@@ -103,24 +123,28 @@ async function given(
   const file = join(server.dir, `${session}.got`);
   closeSync(openSync(file, "w"));
   server.run("new", "--json", "-s", session, "--", ...recorder(file, the.setup ?? ""));
-  const outer = new Outer(clientCommand(name, path, server, session), server.env, way.kind);
+  const command = clientCommand(name, path, server, session);
+  const outer = new Outer(
+    way.tmux === true ? inTmux(command, server.dir, session) : command,
+    server.env,
+    way.kind,
+  );
   try {
     if (!(await comes(() => outer.written.includes("ready")))) return "never drew the pane";
     await Bun.sleep(250 + 2 * way.kind.delay);
     // The card of a first attach goes with a key, which it may keep.
     await outer.send("\r");
     await Bun.sleep(150);
-    await outer.send(START);
-    if (!(await comes(() => read(file).includes(START)))) return "took no keys";
+    await outer.send("s");
+    if (!(await comes(() => read(file).length > 0))) return "took no keys";
+    const from = await settled(file);
     await the.run(handOf(outer, way));
-    await Bun.sleep(80 + 2 * way.kind.delay);
-    await outer.send(END);
-    const ended = await comes(() => read(file).includes(END), 6000);
-    // What is late would be missed otherwise.
-    await Bun.sleep(40);
-    const all = read(file);
+    const before = await settled(file, way.kind.delay);
+    await outer.send("e");
+    const ended = await comes(() => read(file).length > before, 6000);
+    await settled(file);
     const { cols, rows } = server.screen(session);
-    const got = all.subarray(all.indexOf(START) + START.length);
+    const got = read(file).subarray(from);
     return `${ended ? "" : "[the end did not come] "}${cols}x${rows} ${shown(got)}`;
   } finally {
     outer.close();
@@ -134,6 +158,16 @@ export function shown(bytes: Buffer): string {
     return `${bytes.length} bytes, ${new Bun.CryptoHasher("sha256").update(bytes).digest("hex").slice(0, 16)}`;
   }
   return JSON.stringify(bytes.toString("latin1")).replaceAll(String.raw`\u001b`, "^[");
+}
+
+/** How long `file` is once nothing more is written to it. */
+export async function settled(file: string, delay = 0): Promise<number> {
+  for (let size = -1; ;) {
+    const now = read(file).length;
+    if (now === size) return size;
+    size = now;
+    await Bun.sleep(250 + 2 * delay);
+  }
 }
 
 /** Every case in every way for both clients; answers the ones that differ. */
@@ -156,7 +190,9 @@ export async function outerCheck(
           given("rust", clients.rust, server, `r${n}`, way, the),
           given("blood", clients.blood, server, `b${n}`, way, the),
         ]);
+        const wrong = RUST.find(([part]) => what.includes(part))?.[1];
         if (rust === blood) say(`same    ${what}  ${rust.slice(0, 300)}`);
+        else if (wrong !== undefined) say(`better  ${what}: in Rust ${wrong}\n  blood ${blood}`);
         else {
           differ += 1;
           say(`differs ${what}\n  rust  ${rust}\n  blood ${blood}`);
