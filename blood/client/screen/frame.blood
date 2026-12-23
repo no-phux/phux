@@ -19,7 +19,8 @@ pub struct Cell {
     pub style: vt.Style = vt.Style.default(),
 }
 
-/// The person's own cursor, which the terminal draws. `code` is DECSCUSR's.
+/// The person's own cursor, which the terminal draws. `code` is DECSCUSR's, or 0 for the
+/// shape it has.
 @derive(Copy, Eq, Show)
 pub struct Cursor { pub x: u64, pub y: u64, pub code: u8 = 2 }
 

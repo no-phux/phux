@@ -67,6 +67,20 @@ test "two panes with a sidebar and the bar on top" {
     assert f.cursor == .Some(Cursor { x: 58, y: 2, code: 2 })
 }
 
+test "no cursor shape is drawn until it may be, and then the program's" {
+    let c = two_panes(80, 12)
+    let s = Screen.new("", Outer {})
+    s.shapes = false
+    let out = std.bytes.Bytes.new()
+    s.draw(c, NOON, mut out)
+    let first = out.to_str() ?? ""
+    assert first.contains("\x1b[?25h") && !first.contains(" q")
+    s.shapes = true
+    out.clear()
+    s.draw(c, NOON, mut out)
+    assert (out.to_str() ?? "").ends_with("\x1b[2 q\x1b[?25h")
+}
+
 test "drawing twice writes nothing, and typing one letter writes little" {
     let s = Screen.new("", Outer {})
     let term = vt.Terminal.new(12, 80)
