@@ -1,0 +1,341 @@
+//! One connection to a 2.0 server on this machine, and the session it
+//! watches.
+
+use std::io;
+use std::path::Path;
+
+use bytes::{Bytes, BytesMut};
+use phux_client_core::blocks::{At, Change, Heard, Mirror, Request, SessionView, Update};
+use phux_core::SessionKey;
+use phux_protocol::v2 as wire;
+use phux_protocol::v2::client as ask;
+use phux_protocol::v2::client::FromClient;
+use phux_protocol::v2::server::{EventSent, Failed, ToClient};
+use phux_protocol::wire::framing::{FramingError, split_frame};
+use thiserror::Error;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::UnixStream;
+
+use super::same::{NotTheSame, changes, read, same};
+
+/// Why a [`Link`] is over, or a request was not done.
+#[derive(Debug, Error)]
+pub enum LinkError {
+    /// The socket.
+    #[error("the connection to the server broke: {0}")]
+    Io(#[from] io::Error),
+    /// Bytes that are no protocol 2.
+    #[error("the server does not make sense: {0}")]
+    Nonsense(String),
+    /// The server hung up, and maybe said why.
+    #[error("the server ended the connection{}", .0.as_ref().map_or_default(|why| format!(": {why}")))]
+    Over(Option<String>),
+    /// It refused a request.
+    #[error("{0}")]
+    Refused(String),
+}
+
+impl From<NotTheSame> for LinkError {
+    fn from(why: NotTheSame) -> Self {
+        Self::Nonsense(why.to_string())
+    }
+}
+
+impl From<FramingError> for LinkError {
+    fn from(why: FramingError) -> Self {
+        Self::Nonsense(why.to_string())
+    }
+}
+
+/// See the [module](self).
+///
+/// It keeps the session's records current by itself: it reads them again
+/// when something was missed, and never hands on an update twice.
+#[derive(Debug)]
+pub struct Link {
+    stream: UnixStream,
+    bytes: BytesMut,
+    /// What is still to be sent. It outlives a call that was dropped.
+    out: BytesMut,
+    asked: u32,
+    typed: u64,
+    client: u32,
+    host: wire::HostKey,
+    session: Option<SessionKey>,
+    mirror: Mirror,
+    /// Changes of a commit that is not all here.
+    gathered: Vec<Change>,
+}
+
+impl Link {
+    /// Connect and say hello as `name`.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn connect(socket: &Path, name: &str) -> Result<Self, LinkError> {
+        let mut link = Self {
+            stream: UnixStream::connect(socket).await?,
+            bytes: BytesMut::new(),
+            out: BytesMut::new(),
+            asked: 0,
+            typed: 0,
+            client: 0,
+            host: wire::HostKey::from_bytes([0; 16]),
+            session: None,
+            mirror: Mirror::new(),
+            gathered: Vec::new(),
+        };
+        link.send(ask::Hello::new(name)).await?;
+        match link.next().await? {
+            ToClient::HelloOk(hello) => {
+                link.client = hello.client;
+                link.host = hello.host;
+                Ok(link)
+            }
+            ToClient::Failed(failed) => Err(LinkError::Refused(failed.message)),
+            _ => Err(LinkError::Nonsense("no welcome".to_owned())),
+        }
+    }
+
+    /// This client's number on the server.
+    #[must_use]
+    pub const fn client(&self) -> u32 {
+        self.client
+    }
+
+    /// The session's records, as far as they are here.
+    #[must_use]
+    pub const fn mirror(&self) -> &Mirror {
+        &self.mirror
+    }
+
+    /// A block of this server, as requests name it.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError::Nonsense`], which can't happen.
+    pub fn block(&self, block: phux_core::block::BlockKey) -> Result<wire::BlockRef, LinkError> {
+        Ok(wire::BlockRef {
+            host: self.host,
+            block: same(&block)?,
+        })
+    }
+
+    /// Send a message.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn send(&mut self, message: impl Into<FromClient>) -> Result<(), LinkError> {
+        self.queue(message)?;
+        self.flush().await
+    }
+
+    /// Put a message behind those that are still to be sent.
+    fn queue(&mut self, message: impl Into<FromClient>) -> Result<(), LinkError> {
+        let mut out = BytesMut::new();
+        let written = message.into().encode(&mut out);
+        written.map_err(|why| LinkError::Nonsense(why.to_string()))?;
+        self.out.extend_from_slice(&out);
+        Ok(())
+    }
+
+    async fn flush(&mut self) -> Result<(), LinkError> {
+        while !self.out.is_empty() {
+            // It takes from `out` only what was written.
+            if self.stream.write_buf(&mut self.out).await? == 0 {
+                return Err(LinkError::Over(None));
+            }
+        }
+        Ok(())
+    }
+
+    /// A number for the next request.
+    pub const fn number(&mut self) -> u32 {
+        self.asked += 1;
+        self.asked
+    }
+
+    /// Put input into a view. `format` is its place in what the view takes.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn input(
+        &mut self,
+        stream: phux_protocol::ids::StreamId,
+        act: ask::Act,
+        format: u16,
+        bytes: Bytes,
+    ) -> Result<(), LinkError> {
+        self.typed += 1;
+        let input = ask::Input {
+            stream,
+            seq: self.typed,
+            act,
+            format,
+            bytes: wire::Data(bytes),
+        };
+        self.send(input).await
+    }
+
+    /// The next message, after the records took what it says of them. A call
+    /// that is dropped loses nothing: the next one goes on from there.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`]. The link is over then.
+    pub async fn next(&mut self) -> Result<ToClient, LinkError> {
+        // From here to the end nothing waits once a message is taken.
+        self.flush().await?;
+        let frame = loop {
+            if let Some(frame) = split_frame(&mut self.bytes)? {
+                break frame.freeze();
+            }
+            if self.stream.read_buf(&mut self.bytes).await? == 0 {
+                return Err(LinkError::Over(None));
+            }
+        };
+        let message = wire::FromServer::decode(&frame);
+        let message = message.map_err(|why| LinkError::Nonsense(why.to_string()))?;
+        let wire::FromServer::Client(message) = message else {
+            return Err(LinkError::Nonsense("that is for creators".to_owned()));
+        };
+        match &message {
+            ToClient::Detached(bye) => return Err(LinkError::Over(bye.message.clone())),
+            ToClient::SessionViewed(viewed) => {
+                let heard = self.mirror.read(read(&viewed.view)?);
+                self.read_again_if(heard)?;
+            }
+            ToClient::EventSent(event) => self.event(event)?,
+            _ => {}
+        }
+        Ok(message)
+    }
+
+    fn event(&mut self, event: &EventSent) -> Result<(), LinkError> {
+        let on = event.session.as_ref().map(same::<SessionKey>).transpose()?;
+        if on.is_none() || on != self.session {
+            return Ok(());
+        }
+        let change = event.event.change.known();
+        let told = change.map_or_else(|| vec![Change::Unknown], changes);
+        self.gathered.extend(told);
+        if event.more == Some(true) {
+            return Ok(());
+        }
+        let changes = std::mem::take(&mut self.gathered);
+        // Before the first read there is nothing to change, and the read is
+        // of later than this.
+        let Some(server) = self.mirror.view().map(SessionView::server) else {
+            return Ok(());
+        };
+        let at = event
+            .view
+            .map(At::View)
+            .or_else(|| event.live.map(At::Live));
+        let heard = match at {
+            Some(at) => self.mirror.update(Update {
+                server,
+                at,
+                changes,
+            }),
+            None => self.mirror.missed(),
+        };
+        self.read_again_if(heard)
+    }
+
+    fn read_again_if(&mut self, heard: Heard) -> Result<(), LinkError> {
+        if heard == Heard::ReadAgain {
+            self.read_session()?;
+        }
+        Ok(())
+    }
+
+    fn read_session(&mut self) -> Result<(), LinkError> {
+        let Some(session) = self.session else {
+            return Ok(());
+        };
+        let read = ask::SessionRead {
+            request_id: self.number(),
+            caller: None,
+            session: same(&session)?,
+            host: None,
+            asked_by: None,
+        };
+        self.queue(read)
+    }
+
+    /// Watch a session from now on, and wait for its records.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn watch(&mut self, session: SessionKey) -> Result<(), LinkError> {
+        self.session = Some(session);
+        self.mirror = Mirror::new();
+        self.gathered.clear();
+        let on = wire::SessionOn {
+            host: self.host,
+            session: same(&session)?,
+        };
+        let request_id = self.number();
+        // First listen, then read: nothing falls in between.
+        let subscribe = ask::Subscribe {
+            request_id,
+            caller: None,
+            to: Box::new(wire::Subscription {
+                sessions: vec![on],
+                ..wire::Subscription::default()
+            }),
+            asked_by: None,
+        };
+        self.send(subscribe).await?;
+        self.read_session()?;
+        while self.mirror.view().is_none() {
+            if let ToClient::Failed(failed) = self.next().await? {
+                return Err(LinkError::Refused(failed.message));
+            }
+        }
+        Ok(())
+    }
+
+    /// Ask for a change and wait until it is done. What comes meanwhile is
+    /// only kept if it is about the session's records, so do it before views
+    /// are open.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn done(&mut self, request: &Request) -> Result<wire::Applied, LinkError> {
+        let options: Vec<_> = request
+            .options()
+            .iter()
+            .map(|options| wire::Opaque::new(&options.format, options.bytes.clone()))
+            .collect();
+        let request_id = self.number();
+        let apply = ask::Apply {
+            request_id,
+            caller: None,
+            operation: wire::OperationId::from_bytes(*uuid::Uuid::new_v4().as_bytes()),
+            op: Box::new(same(request.op())?),
+            options: (!options.is_empty()).then_some(options),
+            asked_by: None,
+        };
+        self.send(apply).await?;
+        loop {
+            match self.next().await? {
+                ToClient::AppliedOk(done) if done.request_id == request_id => {
+                    return Ok(*done.applied);
+                }
+                ToClient::Failed(Failed {
+                    request_id: Some(id),
+                    message,
+                    ..
+                }) if id == request_id => return Err(LinkError::Refused(message)),
+                _ => {}
+            }
+        }
+    }
+}
