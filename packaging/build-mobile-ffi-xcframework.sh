@@ -98,8 +98,8 @@ TARGET_DIR="$(cargo_target_dir)"
 
 slice_archive() { printf '%s/%s/%s/%s\n' "$TARGET_DIR" "$1" "$PROFILE" "$LIB"; }
 
-# Point the Rust bindings at phux's Blood engine (blood/README.md) for one target. Blood emits each
-# target's baseline, so the engine needs no CPU floor of its own.
+# Point the Rust bindings at phux's Blood engine (blood/README.md) for one target.
+# tools/src/dev/blood.ts sets its CPU floor.
 use_engine() {
     local blood=()
     case "$1" in

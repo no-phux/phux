@@ -45,5 +45,5 @@ test("an engine's name changes with its target and nothing else in the same tree
   const host = engineName(ROOT, undefined);
   expect(host).toMatch(/^engine-host-[0-9a-f]{16}$/);
   expect(engineName(ROOT, undefined)).toBe(host);
-  expect(engineName(ROOT, "ios-arm64")).toBe(host.replace("host", "ios-arm64"));
+  expect(engineName(ROOT, "ios-arm64")).toMatch(/^engine-ios-arm64-[0-9a-f]{16}$/);
 });

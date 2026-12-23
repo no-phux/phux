@@ -152,9 +152,13 @@ function compiler(directory: string, pin = readBloodPin()): string {
   return dest;
 }
 
-/** Names an engine by everything it is built from: the engine's files, the pin and the target. */
+/**
+ * Names an engine by everything it is built from: the engine's files, the pin, the target and the
+ * oldest systems it is for.
+ */
 export function engineName(root: string, target: string | undefined): string {
   const hash = new Bun.CryptoHasher("sha256").update(readFileSync(join(root, PIN)));
+  hash.update(JSON.stringify(oldest(target)));
   const files = [...new Bun.Glob("*").scanSync({ cwd: join(root, ENGINE), onlyFiles: true })];
   for (const file of files.toSorted()) {
     hash.update(`\0${file}\0`).update(readFileSync(join(root, ENGINE, file)));
@@ -176,7 +180,7 @@ export function bloodEngine(directory: string, target: string | undefined, root 
     try {
       status("info", `building phux's engine for ${target ?? "this host"}`);
       const source = join(root, ENGINE);
-      const env = { BLOOD: blood, ...oldestMacos(target), ...jobs() };
+      const env = { BLOOD: blood, ...oldest(target), ...jobs() };
       step([blood, "pkg", "fetch"], source, env);
       const headers = output(["sh", join(source, "headers.sh"), join(stage, "headers")]);
       if (headers === "") throw new Failure("could not fetch libghostty's headers");
@@ -197,9 +201,13 @@ export function bloodEngine(directory: string, target: string | undefined, root 
   return 0;
 }
 
-/** The oldest macOS phux supports. */
-function oldestMacos(target: string | undefined): Record<string, string> {
-  return isIos(target) ? {} : { MACOSX_DEPLOYMENT_TARGET: "11.0" };
+/**
+ * The oldest systems phux supports. Blood would ask for AVX2 on x86-64, and a program that uses it
+ * dies on a processor without it. On a Mac it asks for an M1, as phux does.
+ */
+function oldest(target: string | undefined, platform = process.platform): Record<string, string> {
+  const mac = target === undefined ? platform === "darwin" : target.startsWith("macos");
+  return mac ? { MACOSX_DEPLOYMENT_TARGET: "11.0" } : { BLOOD_CPU: "generic" };
 }
 
 function isIos(target: string | undefined): boolean {

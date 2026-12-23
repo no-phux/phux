@@ -67,4 +67,5 @@ runs:
       shell: bash
       run: |
         engine=$(bun tools/main.ts blood-engine ~/blood-toolchains)
+        sh blood/ghostty/baseline.sh "$engine"
         echo "GHOSTTY_DIR=$engine" >> "$GITHUB_ENV"

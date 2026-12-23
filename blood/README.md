@@ -47,6 +47,10 @@ Rust in a module of its own.
   Rune app still link libghostty.
 - phux's whole test pool passes on this engine. CI runs it on arm64 and x86_64,
   and any failure stops the build.
+- Left alone, Blood builds for AVX2 on x86-64 and ARMv8.2 on Linux arm64, and a
+  program built so dies on an older processor, such as a Raspberry Pi 4's.
+  `blood-engine` asks for the oldest ones instead, and `ghostty/baseline.sh`
+  looks for newer instructions in every engine CI builds.
 - Snapshots use libghostty's wire format, so old and new builds of phux can
   attach to each other.
 - Blood passes C structs by pointer on every processor, and holds pointers in 64
