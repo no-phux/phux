@@ -8,14 +8,14 @@ use phux_protocol::v2::server::{CutBegin, ViewOpened};
 use phux_protocol::v2::terminal::{EVENT, SCREEN, VT};
 use phux_protocol::v2::{BlockRef, Size, SizeUnit};
 
-use super::keys::By;
+use super::acts::By;
 use super::picture::Picture;
 use crate::attach::driver::viewport::HOST_CELL_PX_FALLBACK;
 use crate::attach::outcome::AttachError;
 use crate::attach::render::TerminalRenderer;
 
 /// Most input kept for a view that is not open yet.
-const MOST_WAITING: usize = 1024;
+pub(super) const MOST_WAITING: usize = 1024;
 
 /// How far a pane's view is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

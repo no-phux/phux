@@ -62,7 +62,7 @@ fn it_draws_every_pane_and_types_into_one() {
         screen.iter().any(|line| right_of(line).contains("there"))
     });
     // And the keys bring it back.
-    desk.types(b"\x01\x1b[D");
+    desk.types(b"\x01h");
     desk.runs_left("clear; echo $((2+2))back", "4back");
     client.done(&Request::kill(phux_core::block::CloseTarget::Block(block)));
     // Someone else closed it, so its shell has its room once this shows it.

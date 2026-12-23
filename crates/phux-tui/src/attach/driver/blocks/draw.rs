@@ -34,7 +34,7 @@ pub(super) struct Frame<'a> {
     pub(super) host: Area,
     /// Nothing on the host's screen is to be trusted.
     pub(super) whole: bool,
-    /// Something about all of it, on its last line.
+    /// Something about all of it, on its last lines.
     pub(super) news: Option<&'a str>,
 }
 

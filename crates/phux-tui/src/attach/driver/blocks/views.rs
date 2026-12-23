@@ -9,8 +9,8 @@ use phux_protocol::v2::server::{EndWhy, Failed, ToClient, ViewOpened};
 use phux_protocol::v2::terminal::{act_of, event_bytes, older_bytes};
 use phux_protocol::v2::{Data, Size};
 
+use super::acts::By;
 use super::face::{Face, Fault};
-use super::keys::By;
 use super::pane::{Of, Pane, View};
 use super::{draw, note, pane};
 use crate::attach::driver::viewport::resize_cell_px;
@@ -111,6 +111,7 @@ impl Face {
         match message {
             ToClient::ViewOpened(answer) => self.opened(&answer).await?,
             ToClient::Failed(failed) => self.failed(failed),
+            ToClient::AppliedOk(done) if self.made(&done) => {}
             ToClient::AppliedOk(done) => {
                 let mut panes = self.panes.values_mut();
                 let pane = panes.find(|pane| pane.doing == Some(done.request_id));
@@ -181,6 +182,9 @@ impl Face {
         let Some(id) = failed.request_id else {
             return;
         };
+        if self.not_made(id, &failed.message) {
+            return;
+        }
         for pane in self.panes.values_mut() {
             if pane.view == View::Asked(id) {
                 pane.over(failed.message);

@@ -3,6 +3,8 @@
 
 mod engine_route;
 mod handler;
+#[cfg(feature = "line2")]
+pub(in crate::attach) use handler::new_tab_after_current;
 pub(in crate::attach) use handler::set_new_tab_after_current;
 mod index;
 mod outcome;

@@ -4,18 +4,23 @@
 //! It attaches, draws the tab's blocks, types, resizes, reads back and
 //! detaches. The records are [`phux_client::blocks::Link`]'s, what is on
 //! screen is [`phux_client_core::blocks::Own`]'s, and every view is an
-//! ordinary terminal drawn by the 1.x renderer. There is no bar, no menu and
-//! no config yet, and popups are not drawn.
+//! ordinary terminal drawn by the 1.x renderer. The keys are those of the
+//! person's own config. There is no bar and no menu yet, and popups are not
+//! drawn.
 //!
 //! A server that goes away is waited for, with everything still on screen. A
 //! block that does not run says so, and enter starts it again.
 
+mod acts;
 mod away;
 mod draw;
 mod face;
 mod keys;
+mod look;
 mod note;
+mod open;
 mod pane;
+mod person;
 mod picture;
 mod views;
 
@@ -26,7 +31,7 @@ use std::time::Duration;
 use phux_client::blocks::{Link, LinkError};
 use phux_client_core::blocks::{OpenTab, Opening, Request};
 use phux_core::block::{FlavorRef, Opaque};
-use phux_core::{Attrs, SessionKey, SessionLifetime};
+use phux_core::{Attrs, LaunchSpec, SessionKey, SessionLifetime, TerminalLaunch};
 use phux_protocol::v2::terminal::{CREATOR, OPTIONS, SHELL};
 
 use crate::attach::outcome::AttachError;
@@ -63,8 +68,8 @@ fn broken(why: LinkError) -> AttachError {
     }
 }
 
-/// A tab with the person's shell.
-fn shell() -> Result<OpenTab, AttachError> {
+/// The person's shell, in this directory.
+fn shell(directory: Option<PathBuf>) -> Result<Opening, AttachError> {
     let name = |why| AttachError::Protocol(format!("{why}"));
     let flavor = FlavorRef {
         creator: CREATOR.parse().map_err(name)?,
@@ -72,11 +77,15 @@ fn shell() -> Result<OpenTab, AttachError> {
         from: None,
         base: None,
     };
+    let launch = LaunchSpec::Terminal(TerminalLaunch {
+        cwd: directory,
+        ..TerminalLaunch::default()
+    });
     let options = Opaque {
         format: OPTIONS.into(),
-        bytes: Vec::new().into(),
+        bytes: serde_json::to_vec(&launch).map_err(io::Error::from)?.into(),
     };
-    Ok(OpenTab::of(Opening::new(flavor, options)))
+    Ok(Opening::new(flavor, options))
 }
 
 /// Attach to the session with this name, and make it, with a shell, if there
@@ -90,12 +99,13 @@ pub async fn run(socket: &Path, session: &str, patience: Duration) -> Result<Lef
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err(AttachError::NotATty);
     }
+    let person = person::Person::read();
     let mut link = match Link::connect(socket, "phux").await {
         Ok(link) => link,
         Err(why) if why.is_lost() => return Ok(Left::NoServer),
         Err(why) => return Err(broken(why)),
     };
-    let tab = shell()?;
+    let tab = OpenTab::of(shell(std::env::current_dir().ok())?);
     let ensure = Request::ensure_session(
         session.to_owned(),
         SessionLifetime::Persistent,
@@ -124,5 +134,5 @@ pub async fn run(socket: &Path, session: &str, patience: Duration) -> Result<Lef
         session: key,
         patience,
     };
-    face::Face::new(link, place)?.attach().await
+    face::Face::new(link, place, person)?.attach().await
 }
