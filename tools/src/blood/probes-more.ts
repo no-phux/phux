@@ -121,7 +121,7 @@ export const MORE: Record<string, Probe> = {
       c.line("clear; echo first second");
       await until(async () => (await c.screen()).includes("first second\n"), "the line");
       await answered(c, async () => c.leader("["));
-      // The selection from "first" is dropped, and copy mode goes on to make another.
+      // The first selection is dropped, and copy mode goes on to make another.
       for (const key of ["k", "0", "v", "w", "\x07", "v", "$", "y"]) {
         c.type(key);
         await Bun.sleep(100);
