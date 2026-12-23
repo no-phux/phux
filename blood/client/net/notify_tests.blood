@@ -1,0 +1,130 @@
+/// Who is told of what, when, and in which bytes.
+namespace bphux.net
+
+const S: u64 = 1000000000
+
+fn p(n: u32) -> bphux.state.PaneId { bphux.state.PaneId.local(n) }
+fn w(n: u32, phase: Phase) -> Watched { Watched { pane: p(n), name: "wizard", phase, place: "api in dev" } }
+
+/// Past the time after an attach in which nothing is news, with pane 1 at work.
+fn at_work(s: Settings) -> Notifier {
+    let n = Notifier.new(0)
+    n.look([w(1, .Working)], true, [], s, S)
+    n
+}
+
+/// What is told of pane 1 once it is `phase` at 5 seconds.
+fn told(phase: Phase, s: Settings, viewed: bool, focused: bool) -> str {
+    let n = at_work(s)
+    n.look([Watched { viewed, ..w(1, phase) }], focused, [], s, 5 * S)
+    assert n.due(s, 5 * S + 1) is .None
+    match n.due(s, 6 * S) { .Some(a) => "${a.title}|${a.body}", .None => "" }
+}
+
+test "an agent that waits or is done is told a second later" {
+    let s = Settings {}
+    std.test.assert_eq("waits", told(.Waits, s, false, true), "wizard needs you|api in dev")
+    std.test.assert_eq("done", told(.Settled, s, false, true), "wizard done|api in dev")
+    assert told(.Unknown, s, false, true).is_empty()
+    assert told(.Waits, Settings { waits: false }, false, true).is_empty() && !told(.Settled, Settings { waits: false }, false, true).is_empty()
+    assert told(.Settled, Settings { done: false }, false, true).is_empty() && !told(.Waits, Settings { done: false }, false, true).is_empty()
+    assert told(.Waits, Settings { mode: .Off }, false, true).is_empty()
+}
+
+test "nothing is told of the pane in view while the window has the focus" {
+    let s = Settings {}
+    assert told(.Waits, s, true, true).is_empty()
+    assert !told(.Waits, s, true, false).is_empty()
+    assert !told(.Waits, Settings { quiet_in_view: false }, true, true).is_empty()
+}
+
+test "what was so at the attach is not news, and work that nobody saw is not done" {
+    let s = Settings {}
+    let n = Notifier.new(0)
+    n.look([w(1, .Waits), w(2, .Settled)], true, [], s, S)
+    assert n.due(s, 9 * S) is .None
+    // It still waits, and one that comes later and waits is news.
+    n.look([w(1, .Waits), w(2, .Settled), w(3, .Waits)], true, [], s, 9 * S)
+    assert n.due(s, 10 * S) == .Some(Alert { title: "wizard needs you", body: "api in dev" })
+}
+
+test "what passes within the second or is looked at meanwhile is not told" {
+    let s = Settings {}
+    let n = at_work(s)
+    n.look([w(1, .Waits)], true, [], s, 5 * S)
+    n.look([w(1, .Working)], true, [], s, 5 * S + 5)
+    assert n.wake() is .None
+    n.look([w(1, .Waits)], true, [], s, 5 * S + 6)
+    assert n.wake() == .Some(6 * S + 6)
+    n.look([Watched { viewed: true, ..w(1, .Waits) }], true, [], s, 5 * S + 7)
+    assert n.wake() is .None
+}
+
+test "several are told as one, and one pane at most every ten seconds" {
+    let s = Settings {}
+    let n = at_work(s)
+    n.look([w(1, .Waits), w(2, .Working)], true, [], s, 5 * S)
+    n.look([w(1, .Waits), Watched { name: "druid", ..w(2, .Settled) }], true, [], s, 5 * S)
+    assert n.due(s, 6 * S) == .Some(Alert { title: "2 need you", body: "wizard needs you, druid done" })
+    for k in 0..2u64 {
+        let at = (7 + k * 9) * S
+        n.look([w(1, .Working)], true, [], s, at)
+        n.look([w(1, .Waits)], true, [], s, at)
+        assert n.due(s, at + S) is .Some(_) == (k == 1)
+    }
+}
+
+test "a pane kept quiet is not told of, and its news is dropped" {
+    let s = Settings {}
+    let n = at_work(s)
+    n.look([w(1, .Waits)], true, [], s, 5 * S)
+    n.look([w(1, .Waits)], true, [p(1)], s, 5 * S)
+    assert n.wake() is .None
+    n.look([w(1, .Working)], true, [p(1)], s, 5 * S)
+    n.look([w(1, .Waits)], true, [p(1)], s, 5 * S)
+    assert n.wake() is .None
+}
+
+test "a note is told unless its pane is on screen, once in ten seconds" {
+    let s = Settings {}
+    let n = Notifier.new(0)
+    assert !n.takes_note(p(1), true, s, 0) && n.takes_note(p(1), false, s, 0) && !n.takes_note(p(1), false, s, 9 * S)
+    assert n.takes_note(p(1), false, s, 10 * S) && n.takes_note(p(2), true, Settings { quiet_in_view: false }, 0)
+    assert !n.takes_note(p(3), false, Settings { mode: .Off }, 0)
+}
+
+fn bytes(a: Alert, s: Settings, o: Outer) -> str { if plan(a, s, o, 7) is .Some(.Bytes { text }) { text.clone() } else { "" } }
+
+test "each terminal is told in its own words" {
+    let a = Alert { title: "t", body: "b" }
+    std.test.assert_eq("9", bytes(a, Settings {}, Outer {}), "\x1b]9;t: b\x1b\\")
+    std.test.assert_eq("a number", bytes(Alert { title: "4 done" }, Settings {}, Outer {}), "\x1b]9;phux: 4 done\x1b\\")
+    std.test.assert_eq("777", bytes(a, Settings {}, Outer { dialect: .Osc777 }), "\x1b]777;notify;t;b\x1b\\")
+    std.test.assert_eq("the config decides", bytes(a, Settings { dialect: .Some(.Osc9) }, Outer { dialect: .Osc777 }), "\x1b]9;t: b\x1b\\")
+    std.test.assert_eq("99", bytes(Alert { title: "hi", body: "yo" }, Settings { dialect: .Some(.Osc99) }, Outer {}), "\x1b]99;i=phux7:d=0:p=title:e=1;aGk=\x1b\\\x1b]99;i=phux7:d=1:p=body:e=1;eW8=\x1b\\")
+    std.test.assert_eq("tmux", bytes(a, Settings { sound: true }, Outer { tmux: true }), "\x1bPtmux;\x1b\x1b]9;t: b\x1b\x1b\\\x1b\\\x07")
+    std.test.assert_eq("bell", bytes(a, Settings { mode: .Bell }, Outer {}), "\x07")
+    assert outer_of("xterm-kitty", "", "", "").dialect == .Osc99 && outer_of("xterm", "WezTerm", "", "").dialect == .Osc777
+    assert outer_of("foot", "", "", "").dialect == .Osc777 && outer_of("xterm", "iTerm.app", "", "x").tmux && outer_of("xterm", "", "", "").dialect == .Osc9
+}
+
+test "a name cannot end the sequence it is in, nor pass for an option" {
+    std.test.assert_eq("escapes", harmless("evil\x1b]52;c;AAAA\x07\u{9c}\x1b\\\u{202e}name"), "evil ]52,c,AAAA   \\name")
+    std.test.assert_eq("options", harmless("--rm -rf"), "rm -rf")
+    let said = bytes(Alert { title: "a\x1b\\\x1b]0;x\x07", body: "b\x07" }, Settings {}, Outer {})
+    assert said.split("\x1b").len() == 3 && !said.contains("\x07")
+    let long = ""
+    for _ in 0..200u64 { long.push("é") }
+    let n: u64 = 0
+    for _ in harmless(long).chars() { n += 1 }
+    assert n == 160 && harmless(long).ends_with("…")
+    let run: Vec<str> = if plan(Alert { title: "-t", body: "$$(x)" }, Settings { mode: .System }, Outer {}, 1) is .Some(.Run { argv }) { argv.clone() } else { [] }
+    assert run == ["notify-send", "--app-name=phux", "--", "t", "$$(x)"]
+    let mac = notifier("t\"; x", "b", true, true)
+    assert mac[0] == "osascript" && mac[7] == "t\"; x" && mac[4].ends_with("sound name \"Glass\"")
+}
+
+test "the newest file decides, and what it leaves out or misspells stays" {
+    let s = read_settings(["[notifications]\nmode = \"bell\"\nblocked = false\nsound = true\n", "[notifications]\nmode = \"loud\"\nblocked = true\ndone = false\nterminal-protocol = \"osc99\"\n"])
+    assert s == Settings { mode: .Bell, dialect: .Some(.Osc99), done: false, sound: true }
+}

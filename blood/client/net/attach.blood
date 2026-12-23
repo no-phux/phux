@@ -63,6 +63,7 @@ fn on_terminal(mut clean: bool, input: std.os.Fd, output: std.os.Fd, path: str, 
     ui.path = path.clone()
     ui.settle(mut core)
     ui.since_ns = core.now_ns
+    ui.notifier = Notifier.new(core.now_ns)
     if ui.ask_plugins(core.now_ns) { ui.renew = .First }
     ui.report(mut core)
     let why = sessions(move server, input, output, signals, path, move target, mut core, mut ui)
@@ -149,6 +150,7 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
         core.marks = move marks
         ui.settle(mut core)
         ui.since_ns = core.now_ns
+        ui.notifier = Notifier.new(core.now_ns)
         ui.dirty = true
     }
 }
@@ -187,6 +189,7 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
         if held && ui.renew is .No { continue }
         // Send and draw what the last round came to.
         core.settle()
+        ui.announce(mut core)
         if std.mem.take(mut core.opening) is .Some(o) { core.answer_link(o.pane, o.id, open_link(o.url)) }
         if name_branches(mut ui.known, mut core.client, core.now_ns) { ui.dirty = true }
         // Keys leave before anything is drawn, so that their answer is not held up by it.
@@ -207,6 +210,7 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
         if ui.dirty { wait = std.num.min(wait, ui.pace.at()) }
         if ui.input.wake() is .Some(t) { wait = std.num.min(wait, t) }
         if core.wake() is .Some(t) { wait = std.num.min(wait, t) }
+        if ui.notifier.wake() is .Some(t) { wait = std.num.min(wait, t) }
         if ui.tend_at(now) is .Some(t) { wait = std.num.min(wait, t) }
         if until is .Some(t) { wait = std.num.min(wait, t) }
         let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(if wait > now { wait - now } else { 0 }))?

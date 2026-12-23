@@ -30,6 +30,10 @@ linear struct Ui {
     renew: Renew = .No,
     /// The project groups folded in the sidebar.
     folded: Vec<str> = [],
+    /// `[notifications]`, what is known of the panes it is about, and how many were told.
+    settings: Settings,
+    notifier: Notifier = Notifier.new(0),
+    told: u64 = 0,
 }
 
 /// A new config waits for the plugins it turns on, so that nothing is seen with half of it.
@@ -48,7 +52,7 @@ fn Ui.open() -> Ui needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let layers = config_layers(mut problems)
     let none: Vec<bphux.state.Plugin> = []
     let theme = theme_of(layers, none, var("PHUX_BIN").is_empty(), mut problems)
-    let ui = Ui { input: bphux.input.Input.layered(layers), look: Look.open(layers, theme), state: state_dir(), jobs: Jobs.new() }
+    let ui = Ui { input: bphux.input.Input.layered(layers), look: Look.open(layers, theme), state: state_dir(), jobs: Jobs.new(), settings: read_settings(layers) }
     problems.append_move(std.mem.take(mut ui.input.problems))
     ui.input.problems = move problems
     ui.look.keys(ui.input)
@@ -80,6 +84,7 @@ fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { 
     problems.append_move(std.mem.take(mut ui.input.problems))
     ui.input.problems = move problems
     ui.look.reload(layers, theme)
+    ui.settings = read_settings(layers)
     ui.new_commands()
     ui.settle(mut core)
     ui.look.keys(ui.input)
