@@ -18,14 +18,20 @@
 //! What a server must do that no message shape can show is in
 //! [`phux_protocol::v2::rules`], with the name of the test for each.
 
+mod answer;
 mod convert;
 mod events;
+mod given;
 mod live;
+mod resolve;
 mod seen;
 mod view;
 
+pub use answer::{No, applied};
 pub use convert::Mismatch;
 pub use events::{Commit, Sent};
+pub use given::{Asked, Unfit};
 pub use live::{Followed, Live, MAX_REMEMBERED};
+pub use resolve::{Asker, Meant, resolve};
 pub use seen::Viewer;
 pub use view::Moment;

@@ -30,6 +30,13 @@ test("only the 1.x adapter says a caller speaks 1.x", () => {
   expect(found, "`line1` may be set only in the adapter").toEqual([ADAPTER]);
 }, 60_000);
 
+test("the 2.0 edge says in one place that nobody there speaks 1.x", () => {
+  const paths = [...new Glob("crates/phux-server/src/edge2/**/*.rs").scanSync(ROOT)];
+  const code = paths.flatMap((path) => readFileSync(repoPath(path), "utf8").split("\n"));
+  const said = code.filter((line) => /\bline1\b/.test(line.replace(/\/\/.*$/, "")));
+  expect(said.map((line) => line.trim())).toEqual(["line1: false,"]);
+});
+
 test("the scan reads every way to set it", () => {
   expect(settings("line1: true,")).toHaveLength(1);
   expect(settings("given.line1 = old;")).toHaveLength(1);

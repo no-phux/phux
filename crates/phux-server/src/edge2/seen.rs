@@ -13,7 +13,7 @@ use std::borrow::Cow;
 use phux_core::SessionKey;
 use phux_core::block::{
     ActsFor, Attribution, Block, BlockKey, BlockRef, CloseTarget, Evidence, Extra, Home, HostKey,
-    Kept, Model, Open, Party, PendingClose, Session, Tab, TabKey, Why,
+    Kept, Model, Open, Party, PendingClose, Record, Session, Tab, TabKey, Why,
 };
 
 /// Stands for any block the viewer can't see. No block has it.
@@ -163,6 +163,22 @@ impl<'a> Seen<'a> {
     pub(super) fn by_reference(&self, wanted: BlockRef) -> Option<&'a Block> {
         let block = at(self.model, wanted)?;
         self.viewer.sees_row(block).then_some(block)
+    }
+
+    /// Whether the viewer may not know of a record. One that is not there is
+    /// no secret.
+    pub(super) fn hides(&self, record: &Record) -> bool {
+        let model = self.model;
+        match record {
+            Record::Session(key) => {
+                model.session(*key).is_some() && !self.viewer.sees_session(*key)
+            }
+            Record::Tab(key) => model.tab(*key).is_some_and(|tab| {
+                !self.viewer.sees_session(tab.session) || self.tab(*key, tab.session).is_none()
+            }),
+            Record::Block(key) => model.block(*key).is_some() && !self.knows(*key),
+            _ => false,
+        }
     }
 
     /// Every part of a block's row that can name another block. A new one in
