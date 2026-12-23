@@ -35,6 +35,7 @@ pub use osc_color::note_osc_color;
 
 use self::csi::{dispatch_csi, dispatch_legacy_mouse};
 use self::key::{alt_key, c0_or_ascii_to_key, utf8_continuation_count};
+use self::silence::begins_answer;
 pub use key::make_named_key;
 
 /// Internal parser state machine.
@@ -205,6 +206,13 @@ impl StdinParser {
             State::Csi => self.feed_csi(b, out),
             State::Ss3 => self.feed_ss3(b, out),
             State::StringStart { opener } => {
+                if self.silence.after(opener).is_some() && !begins_answer(opener, b) {
+                    // An Alt chord, and the next key close behind it.
+                    self.state = State::Ground;
+                    out.extend(alt_key(opener).map(InputEvent::Key));
+                    self.feed_byte(b, out);
+                    return;
+                }
                 self.osc52.begin(opener == b']');
                 self.colors.begin(opener == b']');
                 self.state = State::StringTerm { esc: false };

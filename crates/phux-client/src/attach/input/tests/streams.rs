@@ -156,7 +156,7 @@ fn malformed_or_unknown_sequences_drop_and_recover() {
         b"\x1b[99~",
         b"\x1b[1I",
         b"\x1b]0;title\x07",
-        b"\x1bPdata\x1b\\",
+        b"\x1bP1$rdata\x1b\\",
     ] {
         let mut p = StdinParser::new();
         assert!(p.feed(input).is_empty(), "input {input:?}");
@@ -208,12 +208,83 @@ fn an_alt_chord_that_could_open_a_sequence_is_a_key_after_a_pause() {
         assert_eq!((chord.key, chord.mods), (base.key, base.mods | ModSet::ALT));
         assert_eq!(comma.text.as_deref(), Some(","));
     }
-    // With no pause, a byte that ends no function key is a key of its own.
-    let events = StdinParser::new().feed(b"\x1bO,");
-    assert!(
-        matches!(&events[..], [InputEvent::Key(o), InputEvent::Key(comma)]
-        if o.mods == ModSet::ALT | ModSet::SHIFT && comma.text.as_deref() == Some(","))
-    );
+}
+
+/// Whoever types fast has the next key in before the pause.
+#[test]
+fn a_key_close_behind_an_alt_chord_that_could_open_a_string_is_typed() {
+    for opener in b"OPX]^_".iter().copied() {
+        let mut p = StdinParser::new();
+        let events = p.feed(&[0x1B, opener, b',']);
+        assert!(is_ground(&p), "ESC {:?}", char::from(opener));
+        let [InputEvent::Key(chord), InputEvent::Key(comma)] = &events[..] else {
+            panic!("ESC {:?}: {events:?}", char::from(opener));
+        };
+        assert!(chord.mods.contains(ModSet::ALT));
+        assert_eq!(comma.text.as_deref(), Some(","));
+    }
+}
+
+/// What a terminal answers is still no typing.
+#[test]
+fn the_answers_of_a_terminal_type_nothing() {
+    for answer in [
+        "P1$r2 q",
+        "P0$r",
+        "P1+r544e=787465726d",
+        "P0+r",
+        "P1$u1;1;1;@;@;@;0;2;@;BB%5%5",
+        "P2$u9/17/25",
+        "P1$s0",
+        "P0!u%5",
+        "P1!~0000",
+        "P>|foot(1.29)",
+        "P!|00000000",
+        "P@kitty-cmd{\"ok\": true}",
+        "P$r0m",
+        "P+r",
+        "P",
+        "]4;1;rgb:cccc/0000/0000",
+        "]10;rgb:ffff/ffff/ffff",
+        "]11;rgb:0000/0000/0000",
+        "]12;rgb:ffff/ffff/ffff",
+        "]21;foreground=rgb:ff/ff/ff",
+        "]52;c;aGk=",
+        "]99;i=1:p=?;a=report",
+        "]1337;ReportCellSize=17.0;8.0",
+        "]5522;type=read:status=OK",
+        "]LIcon",
+        "]lwindow title",
+        "_Gi=1;OK",
+        "_25a1;s;fmt=glyf",
+    ] {
+        for end in ["\x07", "\x1b\\"] {
+            let mut p = StdinParser::new();
+            assert!(
+                p.feed(format!("\x1b{answer}{end}").as_bytes()).is_empty(),
+                "{answer}"
+            );
+            assert!(is_ground(&p), "{answer}");
+        }
+    }
+}
+
+/// Alt+Shift+P and a digit close behind it look like an answer about a
+/// setting, and an answer must not be typed. A pause tells them apart, and
+/// the next Escape gives the keyboard back.
+#[test]
+fn a_digit_close_behind_an_alt_chord_is_taken_for_an_answer() {
+    let mut p = StdinParser::new();
+    assert!(p.feed(b"\x1bP1").is_empty());
+    assert_eq!(p.flush_after(), None);
+    p.feed(b"\x1b\\");
+    assert_eq!(p.feed(b"1").len(), 1);
+
+    let mut p = StdinParser::new();
+    p.feed(b"\x1bP");
+    let mut events = p.flush();
+    events.extend(p.feed(b"1"));
+    assert_eq!(events.len(), 2);
 }
 
 #[test]

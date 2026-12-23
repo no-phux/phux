@@ -63,3 +63,34 @@ impl Silence {
         })
     }
 }
+
+/// Whether `b` can come first in a string that a terminal sends after `opener`,
+/// or ends an empty one. What is missing here is typed into the pane, so it
+/// has every answer known, also to what only a program in a pane asks:
+///
+/// - `ESC P` (DCS): `0$r` `1$r` settings (DECRQSS), `0+r` `1+r` termcap
+///   (XTGETTCAP), `1$u` `2$u` cursor and tabs (DECRQPSR), `1$s` state
+///   (DECRQTSR), `0!u` `1!u` character set (DECRQUPSS), `n!~` checksum
+///   (DECRQCRA); `>|` name and version (XTVERSION); `!|` unit id (DA3);
+///   `@kitty-cmd` kitty's remote control. `$` and `+` are for a terminal that
+///   leaves the number out.
+/// - `ESC ]` (OSC): a number, as in 4, 10 to 19 and 21 colours, 52 and 5522
+///   clipboard, 99 notifications, 1337 iTerm2; `L` and `l` icon and window
+///   title (XTWINOPS 20 and 21).
+/// - `ESC _` (APC): `G` kitty graphics, `25a1` glyphs.
+/// - `ESC X` (SOS) and `ESC ^` (PM): no terminal sends them.
+///
+/// phux itself asks for OSC 10 and 11, and passes on a pane's OSC 52.
+///
+/// A digit right after Alt+Shift+P can be either. It is taken for an answer:
+/// that loses the keys up to the next Escape, where the other mistake would
+/// type a terminal's answer into a shell.
+pub(super) const fn begins_answer(opener: u8, b: u8) -> bool {
+    match (opener, b) {
+        (_, 0x07 | 0x1B) | (b'P' | b']' | b'_', b'0'..=b'9') => true,
+        (b'P', _) => matches!(b, b'>' | b'!' | b'@' | b'$' | b'+'),
+        (b']', _) => matches!(b, b'L' | b'l'),
+        (b'_', _) => b == b'G',
+        _ => false,
+    }
+}
