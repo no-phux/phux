@@ -11,6 +11,7 @@ struct Ui {
     since_ns: u64 = 0,
     drawn_ns: u64 = 0,
     dirty: bool = true,
+    known: Vec<Known> = [],
 }
 
 /// The config at `$XDG_CONFIG_HOME/phux/config.toml` and the files it extends, oldest first.
@@ -33,7 +34,7 @@ fn Ui.open() -> Ui needs { std.sys.Env, std.sys.Fs } {
 fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { std.os.Errno } {
     let problems: Vec<str> = []
     let layers = config_layers(mut problems)
-    ui.input = bphux.input.Input.layered(layers)
+    ui.input.reload(layers)
     problems.append_move(std.mem.take(mut ui.input.problems))
     ui.input.problems = move problems
     ui.look.reload(layers)
@@ -47,9 +48,11 @@ fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { 
 
 /// What the config says of the client itself, for each new `core`.
 fn Ui.settle(ui: Ui, mut core: bphux.state.Core) {
-    let word = config_word(ui.look.config, "defaults", "clipboard-write") ?? "allow"
-    core.copies = if word == "ask" { .Ask } else if word == "deny" { .Deny } else { .Allow }
+    core.copies = may(config_word(ui.look.config, "defaults", "clipboard-write") ?? "allow")
+    core.reads = may(config_word(ui.look.config, "defaults", "clipboard-read") ?? "deny")
 }
+
+fn may(word: str) -> bphux.state.Copies { if word == "ask" { .Ask } else if word == "allow" { .Allow } else { .Deny } }
 
 /// Says what of the config is not in use, once.
 fn Ui.report(mut ui: Ui, mut core: bphux.state.Core) {
@@ -64,6 +67,11 @@ fn Ui.handle(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { 
     if ui.input.wake() is .Some(at) {
         if now >= at { for a in ui.input.tick(core.client, now) { core.act(a); ui.dirty = true } }
     }
+    if std.mem.take(mut core.found) is .Some(f) {
+        // Someone who has opened something else since is not interrupted.
+        if core.client.overlay is .None { core.act(bphux.input.found(f.text, f.panes)) }
+        ui.dirty = true
+    }
     while (core.placed || now > ui.since_ns + PATIENCE_NS) && core.go is .None && !(core.client.connection is .Ended { .. }) {
         let .Some(acts) = ui.input.next(core.client, ui.look.screen, now) else { break }
         for a in acts { core.act(a) }
@@ -75,10 +83,11 @@ fn Ui.handle(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { 
     }
 }
 
-/// Reads typed bytes, and the terminal's answers about its colours from among them.
-fn Ui.read(mut ui: Ui, bytes: [u8], now: u64) {
-    ui.input.feed(bytes, now)
+/// Reads typed bytes, and the terminal's answers about its colours and clipboard from among them.
+fn Ui.read(mut ui: Ui, bytes: [u8], mut core: bphux.state.Core) {
+    ui.input.feed(bytes, core.now_ns)
     for e in ui.input.queue {
+        if e is .Clipboard { base64 } { core.clipboard(base64) }
         if e is .HostColor { background, value } { ui.look.color(background, rgb_of(value)) }
     }
 }

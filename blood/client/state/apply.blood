@@ -33,8 +33,10 @@ fn detach_reason(reason: u64) -> str {
     "detached: ${why}"
 }
 
-/// The server's own word that this attach is over, which is not a failure.
+/// The server's own word that this attach is over, which is not a failure. What came first stands: a
+/// program that ends its session is reported, then the end of the attach.
 fn Core.finish(mut c: Core, move why: str) {
+    if c.client.connection is .Ended { .. } { return }
     c.clean = true
     c.client.connection = .Ended { why }
 }
@@ -49,7 +51,8 @@ fn Core.pane_frame(mut c: Core, i: u64, kind: u8, body: [u8]) {
         return
     }
     if kind == bphux.RESOURCE_CLOSED {
-        c.client.panes[i].ended = .Some(Ended { status: small(body, 2), signal: small(body, 4) })
+        let ran: Option<u64> = match c.client.panes[i].started_ns { .Some(at) => .Some((c.now_ns - std.num.min(at, c.now_ns)) / 1000000), .None => .None }
+        c.client.panes[i].ended = .Some(Ended { status: small(body, 2), signal: small(body, 4), ran_ms: ran })
         if !c.last_closed(body) { c.refresh() }
         return
     }
@@ -91,6 +94,7 @@ fn Core.ring(mut c: Core, i: u64) {
 
 fn Core.attached(mut c: Core, body: [u8]) fails { std.Malformed } {
     let s = bphux.read_snapshot(bphux.field(body, 1) ?? b"")?
+    c.me = bphux.uint(body, 2)
     c.client.connection = .Attached
     for row in s.sessions {
         let r = SessionRow { id: row.id, name: row.name.clone(), tabs: row.tabs, clients: row.clients }
@@ -132,11 +136,27 @@ fn Core.event(mut c: Core, body: [u8]) fails { std.Malformed } {
     // Sessions, their members and layouts.
     if tag == 0x12 && !c.ephemeral && (bphux.field(v, 2) ?? b"") == c.session.view_of() { c.finish(detach_reason(2)); return }
     if tag >= 0x10 && tag <= 0x1b && tag != 0x19 { c.refresh(); return }
+    if tag == 0x01 || tag == 0x08 || tag == 0x0f {
+        let .Some(id) = bphux.pane_field(body, 1) else { return }
+        let .Some(i) = c.pane_at(id) else { return }
+        let from: u64 = 0
+        if tag == 0x01 { c.client.panes[i].last_exit = bphux.read_opt_i32(v, mut from)? }
+        else if tag == 0x08 {
+            c.client.panes[i].frozen = bphux.read_uint(v, mut from, 1)? == 1
+            let _ = bphux.read_opt_i32(v, mut from)?
+            c.client.panes[i].holder = if bphux.read_some(v, mut from)? { .Some(bphux.read_uint(v, mut from, 4)? == c.me) } else { .None }
+        } else {
+            c.client.panes[i].typed_by = bphux.read_text(v, mut from)?
+            c.client.panes[i].typed_faded = false
+            c.client.panes[i].typed_ns = c.now_ns
+        }
+        return
+    }
     if tag == 0x09 || tag == 0x25 {
         let .Some(id) = bphux.pane_field(body, 1) else { return }
         let .Some(i) = c.pane_at(id) else { return }
         let from: u64 = 0
-        if tag == 0x09 { c.asked(i, v) } else { c.program_copy(id, bphux.read_opt_text(v, mut from)?) }
+        if tag == 0x09 { c.asked(i, v) } else if v.len() > 0 && v[0] == 0 { c.wants_clipboard(id) } else { c.program_copy(id, bphux.read_opt_text(v, mut from)?) }
         return
     }
     if tag == 0x02 || tag == 0x0a {
@@ -173,7 +193,9 @@ fn Core.record(mut c: Core, id: PaneId, key: str, json: [u8]) {
         c.client.panes[i].asker_gone = yes(v, "is_pane_shell") && !yes(v, "line_mode")
     } else {
         c.client.panes[i].agent = word(v, "name")
-        c.client.panes[i].agent_state = word(v, "state")
+        let state = word(v, "state")
+        if state != c.client.panes[i].agent_state { c.client.panes[i].seen = false }
+        c.client.panes[i].agent_state = move state
     }
 }
 
@@ -199,6 +221,18 @@ fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
     if tag != 1 { return }
     let kind = bphux.read_uint(r, mut at, 1)?
     let v = if kind >= 6 && kind <= 8 { bphux.read_block(r, mut at)? } else { b"" }
+    if w.why is .FindPanes { run } {
+        if kind == 2 && run == c.finding_run { c.find_panes(bphux.read_snapshot(r[at..r.len()])?) }
+        return
+    }
+    if w.why is .Asked { pane } {
+        if kind == 3 { c.asked_before(pane, bphux.read_text(r, mut at)?) }
+        return
+    }
+    if w.why is .FindText { run } {
+        if run == c.finding_run { c.find_text(if kind == 3 { bphux.read_text(r, mut at)? } else { "" }) }
+        return
+    }
     match w.why {
         .Page => { if kind == 6 { c.paged(bphux.read_page(v)) } },
         .Layout => {
@@ -218,7 +252,7 @@ fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
             c.place()
         },
         .Create => { if kind == 8 { c.want = bphux.read_committed(v).pane }; c.refresh() },
-        .Record { .. } | .Plain { .. } => {},
+        .Record { .. } | .Plain { .. } | .FindPanes { .. } | .FindText { .. } | .Asked { .. } => {},
     }
 }
 
@@ -272,7 +306,13 @@ fn Core.refused(mut c: Core, move why: Why, stale: bool, text: str) {
             c.say(.Failure, "Could not change the layout: ${text}")
         },
         .Create => c.say(.Failure, "Could not open a pane: ${text}"),
-        .Record { .. } => {},
+        .Record { .. } | .Asked { .. } => {},
+        .FindPanes { run } => {
+            if run != c.finding_run { return }
+            c.finding = .None
+            c.say(.Failure, "Find in all panes failed: ${text}")
+        },
+        .FindText { run } => { if run == c.finding_run { c.find_text("") } },
         .Plain { what } => c.say(.Failure, "${what}: ${text}"),
     }
 }

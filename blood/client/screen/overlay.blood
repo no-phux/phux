@@ -7,6 +7,7 @@ fn draw_overlay(mut f: Frame, look: Look, keys: Vec<KeyRow>, c: bphux.state.Clie
     if !(o is .PaneNumbers) { f.cursor = .None }
     match o {
         .WhichKey => draw_legend(mut f, look, keys, area),
+        .Card { title, lines } => draw_card(mut f, look, area, title, lines),
         .Help { scroll } => draw_help(mut f, look, keys, area, scroll),
         .Menu { title, filter, chosen, rows } => draw_menu(mut f, look, area, title, filter, chosen, rows),
         .Prompt { ask, text, cursor } => draw_prompt(mut f, look, area, ask, text, cursor),
@@ -67,7 +68,7 @@ fn overlay_hit(look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect, o: bphux.s
             button_hit(confirm_box(look, area, text, words.2, words.1), words.2, words.1, col, row)
         },
         .Help { .. } => if holds(help_box(look, keys, area), col, row) { .Overlay } else { .Nothing },
-        .WhichKey | .PaneNumbers => .Nothing,
+        .WhichKey | .PaneNumbers | .Card { .. } => .Nothing,
     }
 }
 

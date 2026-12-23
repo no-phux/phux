@@ -51,11 +51,13 @@ pub struct Tab {
     pub last_focus: Option<PaneId> = .None,
     /// The focused pane fills the tab.
     pub zoomed: bool = false,
+    /// The git branch of the focused pane's directory.
+    pub branch: str = "",
 }
 
 /// How a pane's program ended.
 @derive(Copy, Eq, Show)
-pub struct Ended { pub status: Option<i64> = .None, pub signal: Option<i64> = .None }
+pub struct Ended { pub status: Option<i64> = .None, pub signal: Option<i64> = .None, pub ran_ms: Option<u64> = .None }
 
 pub struct Pane {
     pub id: PaneId,
@@ -82,6 +84,24 @@ pub struct Pane {
     pub asker_gone: bool = false,
     pub scan: CopyScan = CopyScan {},
     pub ended: Option<Ended> = .None,
+    /// Its programs are stopped.
+    pub frozen: bool = false,
+    /// Someone keeps its input to themselves: this client (true) or another.
+    pub holder: Option<bool> = .None,
+    /// The machine it is on does not answer.
+    pub down: bool = false,
+    /// Lines above what is here cannot be had.
+    pub history_lost: bool = false,
+    /// Another client that typed into it just now.
+    pub typed_by: str = "",
+    pub typed_faded: bool = false,
+    pub typed_ns: u64 = 0,
+    /// It had the focus since its agent last changed.
+    pub seen: bool = false,
+    /// What the last command in it exited with, when its shell says.
+    pub last_exit: Option<i64> = .None,
+    /// When it started, for one that did while this client watched.
+    pub started_ns: Option<u64> = .None,
 }
 
 /// A question and the answers it suggests, which may be none.
@@ -150,6 +170,8 @@ pub enum Overlay {
     Confirm { text: str, yes: Action },
     /// Numbers on every pane; a digit focuses one.
     PaneNumbers,
+    /// Something to read once. Any key closes it and still does what it does.
+    Card { title: str, lines: Vec<str> },
 }
 
 /// What a typed line is for.
@@ -234,6 +256,10 @@ pub enum Action {
     RenamePane { name: str },
     /// Puts `pane` to the right of `beside`, in whatever tab that is.
     MovePane { pane: PaneId, beside: PaneId },
+    /// Takes a pane out of the layout. Its program goes on.
+    HidePane { pane: PaneId },
+    /// Gives every pane of the session that no tab holds a tab of its own.
+    ShowHidden,
     /// Rows; negative scrolls towards the live screen.
     Scroll { pane: PaneId, rows: i64 },
     ScrollToTop,
@@ -270,8 +296,14 @@ pub enum Action {
     ToggleSidebar,
     ReloadConfig,
     Redraw,
+    /// Lets `pane` read the clipboard, once.
+    ReadClipboard { pane: PaneId },
     /// Types an answer to the question `id`, or with none only puts it away.
     Answer { pane: PaneId, id: str, text: Option<str> },
+    /// Looks for `text` in every pane of every session.
+    Find { text: str },
+    /// Goes to the match `nth` from the newest in a pane that may be in another session. `Input` does it.
+    FindJump { pane: PaneId, session: str, text: str, nth: u64 },
     /// A plain notice.
     Say { text: str },
     /// An action this client does not do yet, by its config name. It becomes a notice.

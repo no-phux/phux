@@ -26,9 +26,9 @@ pub struct Input {
     held: Vec<u32> = [],
     drag: Drag = .None,
     click: Click = Click {},
-    /// The sessions this was used in: the one now, and the one before it. 0 for none.
-    session: u32 = 0,
-    session_before: u32 = 0,
+    visits: Visits = Visits {},
+    trip: Option<Trip> = .None,
+    now_ns: u64 = 0,
 }
 
 /// `config` is the text of config.toml, empty when there is none.
@@ -41,6 +41,14 @@ pub fn Input.layered(layers: [str]) -> Input {
     let remaps = read_copy_keys(map.copy_rows, mut problems)
     let stay = map.copy_stay
     Input { problems, map, copy_keys: CopyKeys { remaps, stay }, decoder: Decoder.new() }
+}
+
+/// The same person with a config read again: new keys, while what was typed and visited is kept.
+pub fn Input.reload(mut i: Input, layers: [str]) {
+    let new = Input.layered(layers)
+    i.problems = std.mem.take(mut new.problems)
+    i.copy_keys = std.mem.replace(mut new.copy_keys, CopyKeys {})
+    i.map = std.mem.replace(mut new.map, Keymap.read([]))
 }
 
 /// What turns on the reports this reads: whole pastes, focus, kitty keys and, unless the config
@@ -69,10 +77,7 @@ pub fn Input.next(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, n
     if i.done >= i.queue.len() { return .None }
     let e = std.mem.replace(mut i.queue[i.done], Event.SchemeChanged)
     i.done += 1
-    if c.session.id != i.session && c.session.id != 0 {
-        i.session_before = i.session
-        i.session = c.session.id
-    }
+    i.observe(c, now_ns)
     match e {
         .Key { key } => i.key(c, key, now_ns),
         .Mouse { mouse } => i.mouse(c, s, mouse, now_ns),
@@ -91,9 +96,12 @@ pub fn Input.next(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, n
 
 /// When `tick` next has something to do.
 pub fn Input.wake(i: Input) -> Option<u64> {
-    let .Some(a) = i.escape_at else { return i.which_at }
-    let .Some(b) = i.which_at else { return i.escape_at }
-    .Some(std.num.min(a, b))
+    let look: Option<u64> = if i.trip is .Some(t) { .Some(t.look_ns) } else { .None }
+    let first: Option<u64> = .None
+    for at in [i.escape_at, i.which_at, look] {
+        if at is .Some(a) { first = .Some(if first is .Some(b) { std.num.min(a, b) } else { a }) }
+    }
+    first
 }
 
 /// Does what is due by now.
@@ -107,10 +115,12 @@ pub fn Input.tick(mut i: Input, c: bphux.state.Client, now_ns: u64) -> Vec<bphux
     if i.which_at is .Some(at) {
         if now_ns >= at {
             i.which_at = .None
-            if i.map.at_prefix() && c.overlay is .None { return [.Show { overlay: .WhichKey }] }
+            if i.map.at_prefix() && c.overlay is .None { i.out.push(.Show { overlay: .WhichKey }) }
         }
     }
-    []
+    i.now_ns = now_ns
+    if i.trip is .Some(t) { if now_ns >= t.look_ns { i.arrive(c) } }
+    std.mem.take(mut i.out)
 }
 
 /// The keys that can come next and what they do: for the which-key list and the help page.
@@ -125,9 +135,9 @@ fn Input.key(mut i: Input, c: bphux.state.Client, k: bphux.state.Key, now_ns: u6
         return
     }
     if c.overlay is .Some(o) {
-        if !(o is .WhichKey) { i.overlay_key(c, o, k); return }
+        if !(o is .WhichKey || o is .Card { .. }) { i.overlay_key(c, o, k); return }
         i.out.push(.Dismiss)
-        if k.code == K_ESCAPE && k.mods == 0 { i.map.reset(); return }
+        if o is .WhichKey && k.code == K_ESCAPE && k.mods == 0 { i.map.reset(); return }
     } else if c.copy is .Some(copy) { i.copy_key(c, copy, k); return }
     if k.press is .Down {
         i.which_at = .None
@@ -153,7 +163,7 @@ fn Input.key(mut i: Input, c: bphux.state.Client, k: bphux.state.Key, now_ns: u6
 
 fn focus_of(c: bphux.state.Client) -> Option<bphux.state.PaneId> { if c.focus() is .Some(p) { .Some(p.to_owned()) } else { .None } }
 
-/// Runs a bound action. The key modes and copy mode are this side's own.
+/// Runs a bound action. The key modes, copy mode and where the client has been are this side's own.
 fn Input.run(mut i: Input, c: bphux.state.Client, on: Option<bphux.state.PaneId>, a: Named) {
     match a.name {
         "enter-mode" => {
@@ -161,15 +171,11 @@ fn Input.run(mut i: Input, c: bphux.state.Client, on: Option<bphux.state.PaneId>
             let _ = i.map.enter_mode(name, a.bool_arg("once") ?? false)
         },
         "exit-mode" => { let _ = i.map.exit_mode() },
+        "navigate-back" => i.navigate(c, true),
+        "navigate-forward" => i.navigate(c, false),
         "copy-mode" => { if copy_start(c, on) is .Some(act) { i.start(c, act) } },
         _ => { if perform(c, on, i.map, i.last_session(c), a) is .Some(act) { i.start(c, act) } },
     }
-}
-
-/// The session used before this one, while there still is one.
-fn Input.last_session(i: Input, c: bphux.state.Client) -> Option<str> {
-    let n = c.sessions.find_index({ s => s.id == i.session_before && s.id != c.session.id }) ?? return .None
-    .Some(c.sessions[n].name.clone())
 }
 
 fn Input.start(mut i: Input, c: bphux.state.Client, move a: bphux.state.Action) {
@@ -178,16 +184,12 @@ fn Input.start(mut i: Input, c: bphux.state.Client, move a: bphux.state.Action) 
         i.copy_keys.object = .None
         i.copy_keys.searched = copy.search.clone()
         i.copy_keys.searched_back = copy.search_back
-        // Copy mode opening on a line that was found: go to its pane, and to the line.
-        if !copy.search.is_empty() {
-            if focus_of(c) != .Some(copy.pane.clone()) { i.out.push(.FocusPane { pane: copy.pane.clone() }) }
-            if c.pane(copy.pane) is .Some(p) {
-                let eye = Eye.of(p, p.scroll)
-                eye.show(copy.cursor.row)
-                i.scroll_to(p, eye)
-            }
-        }
     }
+    if a is .FindJump { pane, session, text, nth } { i.travel(c, pane, session, text, nth); return }
+    // A question is read beside the pane that asks it.
+    if a is .Show { overlay } { if overlay is .Menu { rows, .. } && rows.len() > 0 { if rows[0].action is .Answer { pane, .. } {
+        if focus_of(c) != .Some(pane.clone()) { i.out.push(.FocusPane { pane: pane.clone() }) }
+    } } }
     i.out.push(move a)
 }
 
@@ -221,7 +223,7 @@ fn takes_whole_pastes(c: bphux.state.Client, id: bphux.state.PaneId) -> bool {
 
 fn Input.paste(mut i: Input, c: bphux.state.Client, data: Vec<u8>) {
     if c.overlay is .Some(o) {
-        if !(o is .WhichKey) { i.overlay_paste(o, std.text.from_utf8_lossy(data)); return }
+        if !(o is .WhichKey || o is .Card { .. }) { i.overlay_paste(o, std.text.from_utf8_lossy(data)); return }
         i.out.push(.Dismiss)
         i.map.reset()
     } else if c.copy is .Some(was) {

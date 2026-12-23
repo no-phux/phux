@@ -1,0 +1,82 @@
+/// Keeps the history a pane had when the server sends it again. A resize makes it do so with only the
+/// newest thousand rows, although the attach brought up to ten thousand.
+namespace bphux
+
+/// Fewer rows of history than this are all the server has: it was not cut, or it was cleared.
+const CUT_ROWS: u64 = 900
+/// The text that has to match where the new copy begins.
+const MATCH: u64 = 400
+/// A shell may have redrawn a shorter prompt since.
+const SLACK: u64 = 200
+
+/// What terminal bytes print, without spaces, and where each line begins in it and in the bytes.
+struct Print { ink: Vec<u8> = [], lines: Vec<(u64, u64)> = [] }
+
+fn print_of(b: [u8]) -> Print {
+    let p = Print { lines: [(0, 0)] }
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        i += 1
+        if c == 27 { i = past_escape(b, i) }
+        else if c == 10 { p.lines.push((p.ink.len(), i)) }
+        else if c > 32 && c != 127 { p.ink.push(c) }
+    }
+    p
+}
+
+/// The first byte after the sequence whose `ESC` is before `from`.
+fn past_escape(b: [u8], from: u64) -> u64 {
+    if from >= b.len() { return from }
+    let i = from + 1
+    if b[from] == 91 {
+        while i < b.len() && (b[i] < 64 || b[i] > 126) { i += 1 }
+        return std.num.min(i + 1, b.len())
+    }
+    if b[from] == 93 || b[from] == 80 || b[from] == 95 {
+        while i < b.len() {
+            if b[i] == 7 { return i + 1 }
+            if b[i] == 27 { return std.num.min(i + 2, b.len()) }
+            i += 1
+        }
+        return i
+    }
+    // `ESC ( B` and its like have one byte more.
+    while i <= b.len() && b[i - 1] >= 32 && b[i - 1] < 48 { i += 1 }
+    std.num.min(i, b.len())
+}
+
+/// Where `new` begins in `old`, or `.None` when nothing says so.
+fn overlap(old: [u8], new: [u8]) -> Option<u64> {
+    if new.len() < MATCH || old.len() < MATCH { return .None }
+    let at = old.len() - std.num.min(old.len(), new.len() + SLACK)
+    let last = old.len() - MATCH
+    while at <= last {
+        let n: u64 = 0
+        while n < MATCH && old[at + n] == new[n] { n += 1 }
+        if n == MATCH { return .Some(at) }
+        at += 1
+    }
+    .None
+}
+
+/// `next`, which `sent` made, with the lines above it that only `old` still has.
+fn keep_history(old: vt.Terminal, next: vt.Terminal, sent: [u8]) -> Option<vt.Terminal> {
+    if !(old.modes.screen is .Primary) || !(next.modes.screen is .Primary) { return .None }
+    if next.scrollback_len() < CUT_ROWS || old.scrollback_len() <= next.scrollback_len() { return .None }
+    let text = vt.format_terminal_vt(old, old.scrollback_len())
+    let bytes = std.bytes.of_str(text)
+    let had = print_of(bytes)
+    let at = overlap(had.ink, print_of(sent).ink)?
+    let cut: u64 = 0
+    for l in had.lines { if l.0 <= at { cut = l.1 } }
+    if cut == 0 { return .None }
+    let t = vt.Terminal.new(next.rows(), next.cols())
+    t.feed(bytes[0..cut])
+    t.feed(b"\x1b[!p\x1b[0m")
+    // Move them all above the screen.
+    for _ in 1..next.rows() { t.feed(b"\n") }
+    t.feed(b"\x1b[H")
+    t.feed(sent)
+    .Some(t)
+}

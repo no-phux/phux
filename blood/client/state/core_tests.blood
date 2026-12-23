@@ -38,3 +38,14 @@ test "a pane moves to the right of another, and an emptied tab goes" {
     c.act(.MovePane { pane: at(4), beside: at(4) })
     assert c.client.tabs[0].root.slots().len() == 4
 }
+
+test "a hidden pane leaves the layout and comes back in a tab of its own" {
+    let c = a_core()
+    for i in 0..c.members.len() { c.members[i].session = c.session.clone() }
+    c.act(.HidePane { pane: at(4) })
+    assert c.client.tabs.len() == 1 && !c.client.tabs[0].root.holds(at(4))
+    c.act(.ShowHidden)
+    assert c.client.tabs.len() == 2 && c.client.active == 1 && c.client.tabs[1].focus == at(4)
+    c.act(.ShowHidden)
+    assert c.client.tabs.len() == 2 && c.client.notices.len() == 1
+}
