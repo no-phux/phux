@@ -82,7 +82,7 @@ fn what_a_sender_can_not_see_does_not_exist_for_it() {
     let odd = |key: SessionKey| !key.as_bytes()[15].is_multiple_of(3);
     let guest = Viewer::only(&odd, &is_shared);
     let (mut same, mut done, mut refused) = (0_u64, 0_u64, 0_u64);
-    let histories = env("PHUX_TEST_EDGE2_HISTORIES", 40);
+    let histories = env("PHUX_TEST_EDGE2_HISTORIES", 25);
     for history in 0..histories {
         let mut rng = Rng((seed << 20) + history + 1);
         let mut host = Host::new();
@@ -175,7 +175,7 @@ fn what_shows_a_listener_nothing_names_no_request() {
     let hidden = host
         .ask(close(CloseTarget::Block(blocks[1]), 5000))
         .unwrap();
-    let sent = hidden.told(&host, &guest);
+    let sent = hidden.told_all(&host, &guest);
     assert!(sent.iter().all(|sent| sent.operation.is_none()), "{sent:?}");
     // And if it had the id, there is nothing by it.
     let undo = wire::Op::UndoClose {

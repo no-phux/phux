@@ -7,9 +7,14 @@ use phux_core::block::{
     Block, BlockKey, CloseTarget, CreatorName, Gone, Model, Op, Open, Outcome, Withdrawn,
 };
 use phux_core::{SessionKey, Stamp};
+use phux_protocol::v2::Change;
 
+use super::convert;
 use super::events::Commit;
-use super::seen::{names, party};
+use super::host::HostLive;
+use super::news::{Gathered, News, of_commit};
+use super::now::{Now, Showing};
+use super::seen::{names, party, wire_party};
 
 /// Most departed blocks a session remembers of each reach.
 ///
@@ -23,6 +28,9 @@ pub const MAX_REMEMBERED: usize = 256;
 #[derive(Debug, Clone, Default)]
 pub struct Live {
     sessions: BTreeMap<SessionKey, SessionLive>,
+    pub(super) blocks: BTreeMap<BlockKey, Now>,
+    pub(super) showing: Showing,
+    pub(super) host: HostLive,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -77,7 +85,8 @@ impl Live {
             let oldest = live.remember(departed.clone());
             forgotten.extend(oldest.map(|oldest| (*session, oldest)));
         }
-        let relinked = self.relink(commit);
+        let shifted = shifted(commit);
+        let relinked = self.relink(commit, &shifted);
         let nameless = match commit.op {
             Op::Withdraw {
                 block,
@@ -86,28 +95,72 @@ impl Live {
             _ => Vec::new(),
         };
         let after = commit.after;
+        let mut gathered = self.follow_blocks(commit);
+        for (key, now) in &self.blocks {
+            // Who has the right to type may be a block that is hidden now.
+            let lease = now.lease.as_ref();
+            let by = lease.and_then(|lease| wire_party(&lease.by));
+            if let (Some(block), true) = (
+                after.block(*key),
+                by.is_some_and(|by| shifted.contains(&by)),
+            ) {
+                let change = Change::Lease {
+                    block: convert::block(*key),
+                    lease: lease.cloned(),
+                };
+                gathered.add(block.session, *key, vec![change], false);
+            }
+        }
+        let sessions = self.stir(gathered);
+        let mut entered: BTreeMap<SessionKey, Vec<BlockKey>> = BTreeMap::new();
+        for key in &shifted {
+            if let (Some(block), Some(_)) = (after.block(*key), self.blocks.get(key)) {
+                entered.entry(block.session).or_default().push(*key);
+            }
+        }
+        let entered = entered.into_iter().map(|(session, blocks)| Entered {
+            session,
+            blocks,
+            live: self.raise(session),
+        });
+        let entered = entered.collect();
+        let host = self.stir_host(of_commit(commit));
         self.sessions.retain(|key, _| after.session(*key).is_some());
         Followed {
             departed,
             forgotten,
             relinked,
             nameless,
+            news: News { sessions, host },
+            entered,
         }
+    }
+
+    /// Forget what was known of blocks that are gone, and of runs that are.
+    fn follow_blocks(&mut self, commit: &Commit<'_>) -> Gathered {
+        let mut gathered = Gathered::default();
+        for key in commit.blocks() {
+            let Some(block) = commit.after.block(key) else {
+                self.blocks.remove(&key);
+                for shown in self.showing.values_mut() {
+                    shown.remove(&key);
+                }
+                continue;
+            };
+            if let Some(now) = self.blocks.get_mut(&key) {
+                let run = block.run.as_ref().map(|run| (run.id, run.state));
+                // The session's line is told anyway: its row changed.
+                gathered.add(block.session, key, now.follow(key, run), false);
+            }
+        }
+        gathered
     }
 
     /// Find what names a block that some viewer may see now and could not
     /// before, or the other way round. What it is told of those rows then
     /// changes, though they did not.
-    fn relink(&mut self, commit: &Commit<'_>) -> Vec<Relinked> {
-        let [before, after] = [commit.before, commit.after];
-        let decides = |model: &Model, key| {
-            let block: Option<&Block> = model.block(key);
-            block.map(|block| (block.reach, block.session))
-        };
-        let changed = commit
-            .blocks()
-            .filter(|key| decides(before, *key) != decides(after, *key));
-        let changed: BTreeSet<_> = changed.collect();
+    fn relink(&mut self, commit: &Commit<'_>, changed: &BTreeSet<BlockKey>) -> Vec<Relinked> {
+        let after = commit.after;
         if changed.is_empty() {
             return Vec::new();
         }
@@ -141,7 +194,7 @@ impl Live {
         found.collect()
     }
 
-    fn raise(&mut self, session: SessionKey) -> u64 {
+    pub(super) fn raise(&mut self, session: SessionKey) -> u64 {
         let live = self.sessions.entry(session).or_default();
         live.count += 1;
         live.count
@@ -213,6 +266,18 @@ pub struct Followed {
     pub(super) relinked: Vec<Relinked>,
     /// What left before and lost its name now.
     pub(super) nameless: Vec<Nameless>,
+    /// What else changed because of it.
+    pub(super) news: News,
+    /// Blocks that some viewer may have now and did not before. It gets
+    /// their rows first, and then what is true of them.
+    pub(super) entered: Vec<Entered>,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct Entered {
+    pub(super) session: SessionKey,
+    pub(super) blocks: Vec<BlockKey>,
+    pub(super) live: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -229,6 +294,19 @@ pub(super) struct Nameless {
     /// The [`Departed::order`] of each.
     pub(super) lost: BTreeSet<u64>,
     pub(super) live: u64,
+}
+
+/// Every block that some viewer may see now and could not before, or the
+/// other way round.
+fn shifted(commit: &Commit<'_>) -> BTreeSet<BlockKey> {
+    let decides = |model: &Model, key| {
+        let block: Option<&Block> = model.block(key);
+        block.map(|block| (block.reach, block.session))
+    };
+    let [before, after] = [commit.before, commit.after];
+    let blocks = commit.blocks();
+    let shifted = blocks.filter(|key| decides(before, *key) != decides(after, *key));
+    shifted.collect()
 }
 
 fn departures(commit: &Commit<'_>) -> Vec<(SessionKey, Departed)> {
