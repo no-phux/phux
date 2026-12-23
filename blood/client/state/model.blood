@@ -228,8 +228,6 @@ pub struct Client {
     pub focused: bool = true,
     pub notices: Vec<Notice> = [],
     pub unseen: Vec<Unseen> = [],
-    /// Panes of other sessions that wait for a person, and their session.
-    pub waiting: Vec<(PaneId, str)> = [],
     pub sections: Vec<SideSection> = [],
 }
 

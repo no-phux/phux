@@ -109,3 +109,15 @@ test "next-unseen crosses to the session of a pane that waits there" {
     let _ = r.unseen()
     assert r.did.any({ a => if a is .SwitchSession { name } { name == "two" } else { false } })
 }
+
+test "next-attention goes to another session only when nothing asks in this one" {
+    let r = Rig.new("")
+    r.core.client.waiting.push((pid(20), "two"))
+    r.asks(3, "Go?", [])
+    r.send("\x01q")
+    assert r.core.client.focus() == .Some(pid(3)) && !r.did.any({ a => a is .SwitchSession { .. } })
+    r.send("\r")
+    r.core.client.panes[2].ask = .None
+    r.send("\x01q")
+    assert r.did.any({ a => if a is .SwitchSession { name } { name == "two" } else { false } })
+}
