@@ -8,8 +8,8 @@ nav: JSON results
 
 Read JSON from agents, mail, shares, plugins, Lua, claims, chat and missions.
 
-For sessions, panes, durable terminals, diagnostics and hosts, see
-[CLI results](./cli-results.md).
+For sessions, panes and durable terminals, see [CLI results](./cli-results.md).
+For diagnostics, services, hosts and access, see [Host results](./host-results.md).
 
 Keep stdout and stderr separate. Check the [error format](./scripting.md#json-output-and-errors)
 and these exceptions before decoding stdout:
