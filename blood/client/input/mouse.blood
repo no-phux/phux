@@ -82,6 +82,7 @@ fn Input.mouse(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, m: b
         .Session { name } => { if m.kind is .Down && m.button == B_LEFT { i.out.push(.SwitchSession { name: name.clone() }) } },
         .Button { action } => { if m.kind is .Down && m.button == B_LEFT { i.run(c, focus_of(c), Named.bare(canonical_action(action))) } },
         // Only an overlay has these.
+        .Scope { .. } => {},
         .Row { .. } | .Answer { .. } | .Overlay | .Nothing => {},
     }
 }

@@ -15,6 +15,8 @@ pub enum Hit {
     Session { name: str },
     /// An action by its config name, such as `new-tab`.
     Button { action: str },
+    /// Which agents the sidebar lists.
+    Scope { scope: bphux.state.AgentScope },
     /// A menu's row, counted as `chosen` is.
     Row { index: u64 },
     /// A question's button.
