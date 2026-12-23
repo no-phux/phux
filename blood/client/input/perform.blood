@@ -61,6 +61,9 @@ fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
             } }
             .Some(.Say { text: "no pane @${n} in this session" })
         },
+        // Its program keeps running, in no tab.
+        "close-view" => if focus is .Some(p) { .Some(.HidePane { pane: p.clone() }) } else { .None },
+        "reopen-views" => .Some(.ShowHidden),
         "focus-direction" => if direction_of(a) is .Some(to) { .Some(.FocusDirection { to }) } else { .Some(unsupported("focus-direction without a direction")) },
         "resize-pane" => {
             let .Some(to) = direction_of(a) else { return .Some(unsupported("resize-pane without a direction")) }
@@ -92,12 +95,15 @@ fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
         "previous-split-tab" => .Some(.PreviousSplitTab),
         "toggle-zoom" => .Some(.ToggleZoom),
         "sync-panes" => .Some(.ToggleSync),
+        "take-input" => .Some(.TakeInput),
+        "give-input" => .Some(.GiveInput),
         "display-panes" => .Some(.Show { overlay: .PaneNumbers }),
         "signal-terminal" => if signal_of(a) is .Some(signal) { .Some(.Signal { signal }) } else { .Some(unsupported("signal-terminal without a signal")) },
         "copy-pane-id" => if focus is .Some(p) { .Some(.CopyText { text: pane_label(p) }) } else { .None },
         "copy-pane-link" => if focus is .Some(p) { .Some(.CopyText { text: "phux://pane/${pane_label(p)}" }) } else { .None },
         "url-picker" => .Some(link_menu(c, focus)),
         "find-in-panes" => .Some(if a.str_arg("text") is .Some(text) { .Find { text } } else { prompt(.FindInPanes, "") }),
+        "find-jump" => .Some(find_jump(c, a)),
         "copy-text" => if a.str_arg("text") is .Some(text) { .Some(.CopyText { text }) } else { .None },
         "scroll-page-up" | "scroll-page-down" | "scroll-half-page-up" | "scroll-half-page-down" => {
             let .Some(id) = focus else { return .None }

@@ -30,24 +30,23 @@ probe for it passes, and counts as missing while it has none.
 
 ## phux's own end-to-end tests
 
-6 of 21 pass with the Blood client in the Rust UI's place, unchanged.
+11 of 20 pass with the Blood client in the Rust UI's place, unchanged.
 
 | Test | Result |
 |---|---|
-| `controller_client_e2e::watch_json_distinguishes_tui_cli_and_mcp` | **fail** |
 | `send_keys_e2e::send_submit_counts_events_before_a_tagged_pane_times_out` | pass |
 | `failure_ux_e2e::enabled_builtin_reaches_the_command_palette` | **fail** |
 | `failure_ux_e2e::enabling_builtin_reloads_the_attached_palette` | **fail** |
 | `failure_ux_e2e::malformed_chord_keeps_detach_alive` | **fail** |
-| `ask_e2e::a_question_asked_while_detached_is_shown_after_attach` | **fail** |
+| `ask_e2e::a_question_asked_while_detached_is_shown_after_attach` | pass |
 | `ask_e2e::c_a_q_shows_a_question_and_a_key_answers_it` | pass |
 | `attach_roles_e2e::attach_take_seizes_and_attach_viewer_cannot_type` | **fail** |
-| `clipboard_e2e::a_copy_reaches_the_attached_terminal_and_a_denied_paste_names_the_policy` | **fail** |
-| `clipboard_e2e::an_allowed_paste_prints_what_the_attached_terminal_answers` | **fail** |
-| `cursor_color_e2e::a_program_cursor_colour_reaches_the_host_and_detach_resets_it` | **fail** |
+| `clipboard_e2e::a_copy_reaches_the_attached_terminal_and_a_denied_paste_names_the_policy` | pass |
+| `clipboard_e2e::an_allowed_paste_prints_what_the_attached_terminal_answers` | pass |
+| `cursor_color_e2e::a_program_cursor_colour_reaches_the_host_and_detach_resets_it` | pass |
 | `fleet_sidebar_e2e::deferred_peer_sweep_still_describes_the_spaces_roster` | **fail** |
 | `ghostty_theme_e2e::an_installed_ghostty_theme_paints_the_chrome` | **fail** |
-| `notice_expiry_e2e::a_notice_expires_while_a_pane_keeps_printing` | **fail** |
+| `notice_expiry_e2e::a_notice_expires_while_a_pane_keeps_printing` | pass |
 | `open_url_e2e::a_panes_browser_asks_the_attached_client_and_falls_back_when_declined` | **fail** |
 | `plugin_surfaces_e2e::palette_and_key_capture_the_same_invoking_selection` | **fail** |
 | `plugin_surfaces_e2e::plugin_overlay_and_sidebar_section_drive_a_real_tui` | **fail** |
@@ -58,10 +57,11 @@ probe for it passes, and counts as missing while it has none.
 
 Not applicable:
 
+- `automation_e2e::controller_client_e2e::watch_json_distinguishes_tui_cli_and_mcp`: expects the Rust client's own name; this client says bphux.
 - `lifecycle_e2e::failure_ux_e2e::attaching_a_missing_session_names_phux_new`: `phux` refuses before it starts a client.
 - `terminal_e2e::quic_restore_e2e`: attaches over QUIC; the Blood client only speaks to a local socket.
 - `terminal_e2e::native_e2e`: `phux native`, a client of its own with no chrome.
-- `terminal_e2e::decision`: `phux decision`, not an attach.
+- `terminal_e2e::decision`: approval decisions, behind a feature of their own; not an attach.
 - `credentials_e2e`: `phux credentials`, not an attach.
 - `first_five_minutes_e2e`: tests an installed release, which has no Blood client.
 - `lifecycle_e2e::pair_enable_e2e`: `phux pair`, not an attach.

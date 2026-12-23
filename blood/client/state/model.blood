@@ -102,6 +102,8 @@ pub struct Pane {
     pub last_exit: Option<i64> = .None,
     /// When it started, for one that did while this client watched.
     pub started_ns: Option<u64> = .None,
+    /// When it last printed.
+    pub printed_ns: u64 = 0,
 }
 
 /// A question and the answers it suggests, which may be none.
@@ -113,7 +115,15 @@ pub struct SessionRow {
     pub name: str,
     pub tabs: u64 = 0,
     pub clients: u64 = 0,
+    /// Its agents that wait for the person, and those that finished unseen, while it is another session.
+    pub blocked: u64 = 0,
+    pub finished: u64 = 0,
 }
+
+/// A plugin's part of the sidebar: panes, each as its own text. At most `rows` are shown.
+pub struct SideSection { pub title: str, pub rows: u64, pub entries: Vec<SideEntry> = [] }
+
+pub struct SideEntry { pub text: str, pub pane: PaneId }
 
 @derive(Eq, Show)
 pub enum Connection {
@@ -170,13 +180,21 @@ pub enum Overlay {
     Confirm { text: str, yes: Action },
     /// Numbers on every pane; a digit focuses one.
     PaneNumbers,
+    /// The keyboard is in the sidebar, on this row of it.
+    SidebarCursor { row: u64 },
     /// Something to read once. Any key closes it and still does what it does.
     Card { title: str, lines: Vec<str> },
+    /// A pane wants a link opened here.
+    Link { link: LinkAsk },
 }
 
 /// What a typed line is for.
 @derive(Copy, Eq, Show)
 pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession, FindInPanes }
+
+/// Which agents the sidebar lists.
+@derive(Copy, Eq, Show)
+pub enum AgentScope { All, Session, NeedsYou }
 
 pub struct Client {
     pub connection: Connection = .Connecting,
@@ -196,10 +214,12 @@ pub struct Client {
     /// Keys pressed so far in an unfinished binding, as the config writes them.
     pub pending: str = "",
     pub sidebar: bool = false,
+    pub agents_shown: AgentScope = .All,
     pub sync_panes: bool = false,
     /// The terminal window has the focus.
     pub focused: bool = true,
     pub notices: Vec<Notice> = [],
+    pub sections: Vec<SideSection> = [],
 }
 
 @derive(Copy, Eq, Show)
@@ -265,6 +285,9 @@ pub enum Action {
     ScrollToTop,
     ScrollToBottom,
     ToggleSync,
+    /// Keeps every other client from typing into the focused pane, and lets them again.
+    TakeInput,
+    GiveInput,
 
     // Tabs. `index` counts from 0.
     NewTab,
@@ -294,6 +317,7 @@ pub enum Action {
     SetMode { name: str },
     SetPending { keys: str },
     ToggleSidebar,
+    ShowAgents { scope: AgentScope },
     ReloadConfig,
     Redraw,
     /// Lets `pane` read the clipboard, once.
@@ -304,6 +328,12 @@ pub enum Action {
     Find { text: str },
     /// Goes to the match `nth` from the newest in a pane that may be in another session. `Input` does it.
     FindJump { pane: PaneId, session: str, text: str, nth: u64 },
+    /// What was pressed on "Open a link?". `Core` decides whether it counts.
+    LinkOpen,
+    LinkNo,
+    LinkDecline,
+    LinkScroll { rows: i64 },
+    LinkTouch,
     /// A plain notice.
     Say { text: str },
     /// An action this client does not do yet, by its config name. It becomes a notice.

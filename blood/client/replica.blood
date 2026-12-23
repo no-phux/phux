@@ -73,7 +73,7 @@ pub fn Replica.apply(mut r: Replica, kind: u8, body: [u8]) {
     } else if kind == BOOTSTRAP_READY {
         if generation(body, 2, 3) != r.gen { r.stale_frames += 1; return }
         // Publish only a complete screen.
-        let sent = without_padding(r.sent)
+        let sent = unpadded(r.sent, r.size.1)
         let next = blank(r.size.0, r.size.1)
         next.feed(sent)
         if next.modes.screen is .Primary {
