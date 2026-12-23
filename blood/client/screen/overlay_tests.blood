@@ -38,6 +38,12 @@ test "overlays match the Rust client's" {
     bad.push(differences("empty prompt", covered(.Prompt { ask: .NewSession, text: "", cursor: 0 }, 80, 12), golden_prompt_empty()))
     let end = bphux.state.Action.ClosePane { pane: bphux.state.PaneId.local(1) }
     bad.push(differences("confirm", covered(.Confirm { text: "End claude and what runs in it.", yes: end }, 80, 12), golden_confirm()))
+    let card = Frame.new(70, 16)
+    card.clear(70, 16)
+    let keys = Screen.new("", Outer {})
+    keys.keys = key_rows()
+    draw_card(mut card, Look.read("", Outer {}), bphux.state.Rect { x: 0, y: 0, w: 70, h: 16 }, WELCOME, keys.welcome(true))
+    bad.push(differences("card", lines_of(card), golden_card()))
     provide { std.os.Libc } { let _: Option<()> = try std.os.eprint(bad) }
     assert bad == ""
 }
