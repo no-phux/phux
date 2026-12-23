@@ -1,0 +1,57 @@
+namespace bphux.screen
+
+const MS: u64 = 1000000
+
+test "output is drawn at once after a lull and then once in a gap" {
+    let p = Pace {}
+    assert p.at() <= 1000 * MS
+    p.drew(1000 * MS)
+    assert p.at() == 1016 * MS
+}
+
+test "a key and its answer do not wait, and output nobody asked for does" {
+    let p = Pace {}
+    p.answered(1000 * MS)
+    p.drew(1000 * MS)
+    assert p.at() == 1016 * MS
+    p.typed(1002 * MS)
+    assert p.at() == 0
+    p.drew(1002 * MS)
+    // Another pane's output says nothing to the pace.
+    assert p.at() == 1018 * MS
+    for ms in [1003u64, 1004, 1010] {
+        p.answered(ms * MS)
+        assert p.at() == 0
+        p.drew(ms * MS)
+    }
+}
+
+test "one key does not free a flood from waiting" {
+    let p = Pace {}
+    p.typed(1000 * MS)
+    p.drew(1000 * MS)
+    p.answered(1001 * MS)
+    p.drew(1001 * MS)
+    p.answered(1021 * MS)
+    assert p.at() == 1017 * MS
+    p.answered(1022 * MS)
+    assert p.at() == 1017 * MS
+}
+
+test "the grace grows to what the link takes" {
+    let p = Pace {}
+    p.typed(1000 * MS)
+    p.drew(1000 * MS)
+    p.answered(1060 * MS)
+    assert p.at() == 0
+    p.drew(1060 * MS)
+    p.typed(2000 * MS)
+    p.drew(2000 * MS)
+    // A slow command does not stretch it.
+    p.answered(2600 * MS)
+    assert p.at() == 2016 * MS
+    p.typed(3000 * MS)
+    p.drew(3000 * MS)
+    p.answered(3110 * MS)
+    assert p.at() == 0
+}
