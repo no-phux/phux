@@ -5,6 +5,7 @@ use phux_protocol::wire::frame::FrameKind;
 use phux_protocol::wire::info::SessionSnapshot;
 use phux_server::policy::PolicyEngine;
 use phux_server::{LaunchCommand, ServerConfig, ServerError, ServerRuntime};
+use std::io::Write as _;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -158,12 +159,9 @@ pub fn terminal_server(cfg: ServerConfig) -> ServerRuntime {
 }
 
 /// Most tests never read the server's result, and only see that no socket comes.
-#[allow(
-    clippy::print_stderr,
-    reason = "a failing test shows its stderr, and this says why it failed"
-)]
 fn print_end(error: &ServerError) {
-    eprintln!("the test server ended: {error}");
+    // A failing test shows its stderr. If this can't be written, nothing is lost.
+    let _ = writeln!(std::io::stderr(), "the test server ended: {error}");
 }
 
 /// Closes `dir` to other users if they may write to it, unless it is sticky.
