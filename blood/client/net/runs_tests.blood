@@ -1,0 +1,26 @@
+namespace bphux.net
+
+test "a run is written as phux writes one" {
+    let r = Run { plugin: "p.q", action: "go", command: ["sh", "-c", "a \"b\""], ended: true, status: .Some(3), ran_ns: 12999999, out: "out\n", err: "boom\n" }
+    assert run_line(r, 1700) == "{\"at_unix_ms\":1700,\"kind\":\"action\",\"plugin_id\":\"p.q\",\"name\":\"go\",\"command\":[\"sh\",\"-c\",\"a \\\"b\\\"\"],\"outcome\":\"completed\",\"exit_code\":3,\"duration_ms\":12,\"stdout\":\"out\\n\",\"stderr\":\"boom\\n\",\"error\":null}\n"
+    let gone = run_line(Run { plugin: "p", action: "a", error: "no", note: "n" }, 1)
+    assert gone.contains("\"outcome\":null,\"exit_code\":null") && gone.ends_with("\"error\":\"no\",\"note\":\"n\"}\n")
+    assert run_line(Run { plugin: "p", action: "a", late: true }, 1).contains("\"timed_out\"")
+}
+
+test "only the end of long output is kept, from a whole character" {
+    assert tail("abc", 3) == "abc" && tail("abcdef", 2) == "[... 4 bytes truncated]\nef"
+    assert tail("aéb", 2) == "[... 3 bytes truncated]\nb"
+}
+
+test "a large log is cut to its newest runs" {
+    provide { std.sys.Host } {
+        let dir = "/tmp/bphux-runs-${std.sys.Clock.now()}"
+        for i in 0..300 { log_run(dir, Run { plugin: "p", action: "a${i}", ended: true, status: .Some(0), out: "x".repeat(4000) }) }
+        let text = std.sys.Fs.read_text("${dir}/plugin-runs.jsonl")?
+        let lines = text.trim().split("\n")
+        std.sys.Fs.remove_tree(dir)?
+        assert text.len() <= LARGE_LOG && lines.len() >= MOST_RUNS && lines.len() < 300
+        assert lines[lines.len() - 1].contains("\"a299\"") && lines[0].starts_with("{\"at_unix_ms\"")
+    }
+}

@@ -25,7 +25,7 @@ linear struct Ui {
     path: str = "",
     out: Vec<(u64, bphux.state.Errand)> = [],
     /// The plugins' actions still running, and how many there have been.
-    acting: Vec<(u64, str, str)> = [],
+    acting: Vec<(u64, bphux.state.PluginRun)> = [],
     actions: u64 = 0,
     renew: Renew = .No,
 }
