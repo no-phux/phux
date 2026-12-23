@@ -133,6 +133,19 @@ impl Desk {
         self.master.resize(size).unwrap();
     }
 
+    /// Something else writes over the person's terminal.
+    pub fn garble(&self) {
+        let mut wrote = self.wrote.lock().unwrap();
+        wrote.extend_from_slice(b"\x1b[H\x1b[2Jgarbled");
+    }
+
+    /// The signal of a new size, though the size is what it was.
+    pub fn signals_its_size(&self) {
+        let pid = self.child.process_id().unwrap();
+        let pid = rustix::process::Pid::from_raw(pid.try_into().unwrap()).unwrap();
+        rustix::process::kill_process(pid, rustix::process::Signal::WINCH).unwrap();
+    }
+
     pub fn is_cooked(&self) -> bool {
         let raw = self.master.as_raw_fd().unwrap();
         // SAFETY: the master is ours and stays open for this borrow.
