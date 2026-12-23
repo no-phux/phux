@@ -1,0 +1,140 @@
+/// What is wrong with the bar's widgets in the config, in the words of
+/// `crates/phux-config/src/widget`. The first mistake takes the bar's place, so that a slip in the
+/// file does not just leave something out.
+namespace bphux.screen
+
+@derive(Copy, Eq)
+enum Takes { Text, Needed, Count, Style, Truth, Action, Argv, Often }
+
+/// The options of a kind, in the order they are read. An alias stands after its name. `.None` for a
+/// kind there is not.
+fn options_of(kind: str) -> Option<Vec<(str, Takes)>> {
+    let all: Vec<(str, Takes)> = match kind {
+        "windows" => [("active", .Style), ("inactive", .Style), ("index", .Style), ("separator", .Text), ("format", .Text)],
+        "session-name" => [("prefix", .Text), ("max-len", .Count), ("max_len", .Count), ("format", .Text)],
+        "time" => [("format", .Text)],
+        "button" => [("action", .Action), ("label", .Text)],
+        "switch" => [("label", .Text), ("chip", .Style)],
+        "help-hints" => [],
+        "text" => [("value", .Needed)],
+        "spacer" => [],
+        "exit" => [("format", .Text)],
+        "exec" => [("command", .Argv), ("interval", .Often), ("parse-ansi", .Truth), ("parse_ansi", .Truth)],
+        "cwd" => [("format", .Text), ("truncate", .Count)],
+        _ => return .None,
+    }
+    .Some(all)
+}
+
+/// The options every kind takes.
+const COMMON: [str; 3] = ["style", "min-cols", "max-cols"]
+
+/// Actions that need to be told what to act on, which a click cannot.
+const WITH_TARGET: [str; 12] = [
+    "select-tab", "focus-direction", "resize-pane", "focus-pane", "switch-session", "switch-host",
+    "toggle-project-group", "signal-terminal", "set-pane", "plugin-action", "plugin-pane", "move-tab",
+]
+
+/// The line for the first widget of `[status]` that is wrong; empty when none is.
+fn bar_problem(status: toml.Value) -> str {
+    for side in ["left", "center", "right"] {
+        for e in status.get_array(side) ?? [] {
+            let kind = e.get_str("kind") ?? bare(e)
+            let .Some(takes) = options_of(kind) else { return config_error("unknown widget kind: ${kind}") }
+            let why = option_problem(e, takes)
+            if !why.is_empty() { return config_error("invalid option for widget ${kind}: ${why}") }
+        }
+    }
+    ""
+}
+
+fn config_error(why: str) -> str { "config error: ${why} (run: phux config check)" }
+
+fn option_problem(e: toml.Value, takes: [(str, Takes)]) -> str {
+    let .Table { entries } = e else { return missing(takes) }
+    let ends: Vec<i64> = []
+    for key in COMMON {
+        let i = entries.find_index({ x => x.key == key }) ?? continue
+        if key == "style" {
+            if !(entries[i].value is .Table { .. }) { return "`style` must be a style table" }
+            continue
+        }
+        let .Int { v } = entries[i].value else { return "`${key}` must be an integer, got ${type_of(entries[i].value)}" }
+        if v < 0 || v > 65535 { return "`${key}` must be a column count in 0..=65535, got ${v}" }
+        ends.push(v)
+    }
+    if ends.len() == 2 && ends[0] > ends[1] {
+        return "`min-cols` (${ends[0]}) is above `max-cols` (${ends[1]}), so this widget could never render"
+    }
+    // Of several unknown ones the first in the alphabet, whatever their order in the file.
+    let odd: Option<str> = .None
+    for x in entries {
+        if x.key == "kind" || COMMON.any({ c => c == x.key }) || takes.any({ t => t.0 == x.key }) { continue }
+        if odd is .Some(o) { if o <= x.key { continue } }
+        odd = .Some(x.key.clone())
+    }
+    if odd is .Some(key) {
+        let names: Vec<str> = []
+        for t in takes { names.push(t.0.clone()) }
+        for c in COMMON { names.push(c.clone()) }
+        return if bphux.input.did_you_mean(key, names) is .Some(hit) { "unknown option `${key}` (did you mean `${hit}`?)" } else { "unknown option `${key}`" }
+    }
+    for t in takes {
+        let i = entries.find_index({ x => x.key == t.0 }) ?? { let why = missing([t.clone()]); if why.is_empty() { continue }; return why }
+        let why = value_problem(t.0, t.1, entries[i].value)
+        if !why.is_empty() { return why }
+    }
+    ""
+}
+
+/// What to say of the first option in `takes` that cannot be left out.
+fn missing(takes: [(str, Takes)]) -> str {
+    for t in takes {
+        if t.1 == .Needed { return "`${t.0}` is required — a `text` widget with nothing to render is always a mistake" }
+        if t.1 == .Action || t.1 == .Argv { return "`${t.0}` is required" }
+    }
+    ""
+}
+
+fn value_problem(key: str, takes: Takes, v: toml.Value) -> str {
+    match takes {
+        .Text | .Needed => if v is .Str { .. } { "" } else { "`${key}` must be a string, got ${type_of(v)}" },
+        .Style => if v is .Table { .. } { "" } else { "`${key}` must be a style table" },
+        .Truth => if v is .Bool { .. } { "" } else { "`parse-ansi` must be a boolean, got ${type_of(v)}" },
+        .Count => {
+            let .Int { v: n } = v else { return "`${key}` must be an integer, got ${type_of(v)}" }
+            if n > 0 { "" } else { "`${key}` must be > 0, got ${n}" }
+        },
+        .Action => {
+            let .Str { v: name } = v else { return "`${key}` must be a string, got ${type_of(v)}" }
+            let known = bphux.input.canonical_action(name)
+            if bphux.input.is_action(known) && !WITH_TARGET.any({ a => a == known }) { return "" }
+            "`action = \"${name}\"` is not an action a click can run (unknown, or it needs arguments)"
+        },
+        .Argv => match v {
+            .Str { v: line } => if line.trim().is_empty() { "`command` must not be empty" } else { "" },
+            .Array { items } => {
+                for x in items { if bare(x).is_empty() { return "`command` array entries must be non-empty strings, got ${type_of(x)}" } }
+                if items.is_empty() { "`command` must not be empty" } else { "" }
+            },
+            _ => "`command` must be a string or an array of strings, got ${type_of(v)}",
+        },
+        .Often => {
+            if v is .Int { v: n } { if n > 0 { return "" } }
+            let .Str { v: text } = v else { return "`interval` must be a duration string (e.g. \"30s\") or a positive integer second count, got ${type_of(v)}" }
+            if duration(text) is .Some(_) { "" } else { "invalid `interval` duration: \"${text}\"" }
+        },
+    }
+}
+
+fn type_of(v: toml.Value) -> str {
+    match v {
+        .Str { .. } => "string",
+        .Int { .. } => "integer",
+        .Float { .. } => "float",
+        .Bool { .. } => "boolean",
+        .DateTime { .. } => "datetime",
+        .Array { .. } => "array",
+        .Table { .. } => "table",
+    }
+}
