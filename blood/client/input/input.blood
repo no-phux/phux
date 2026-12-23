@@ -33,6 +33,8 @@ pub struct Input {
     /// Panes that take no mouse, and what the terminal was last told to report.
     quiet: Vec<bphux.state.PaneId> = [],
     sent: Reports = .None,
+    /// An action that waits for the popup to be gone, so that it is about the pane beneath.
+    after: Option<Named> = .None,
     now_ns: u64 = 0,
 }
 
@@ -85,6 +87,10 @@ pub fn Input.next(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, n
         i.keep_cursor(c, s)
         if i.out.len() > 0 { return .Some(std.mem.take(mut i.out)) }
     }
+    if std.mem.take(mut i.after) is .Some(a) {
+        i.run(c, focus_of(c), a)
+        return .Some(i.done_with(c))
+    }
     i.settle_reports(c, s)
     if i.out.len() > 0 { return .Some(std.mem.take(mut i.out)) }
     if i.done >= i.queue.len() { return .None }
@@ -101,10 +107,15 @@ pub fn Input.next(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, n
         },
         _ => {},
     }
+    .Some(i.done_with(c))
+}
+
+/// What one thing typed came to, with the key mode and the keys so far as they are now.
+fn Input.done_with(mut i: Input, c: bphux.state.Client) -> Vec<bphux.state.Action> {
     if i.map.mode != c.mode { i.out.push(.SetMode { name: i.map.mode.clone() }) }
     let pending = i.map.pending()
     if pending != c.pending { i.out.push(.SetPending { keys: pending }) }
-    .Some(std.mem.take(mut i.out))
+    std.mem.take(mut i.out)
 }
 
 /// When `tick` next has something to do.
@@ -168,6 +179,7 @@ fn Input.key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, k: bph
     let .Some(id) = c.focus() else { return }
     let ended = if c.pane(id) is .Some(p) { p.ended is .Some(_) } else { false }
     if ended {
+        if c.popup is .Some(_) { i.out.push(.ClosePopup); return }
         if k.code == K_ENTER && k.mods == 0 { i.out.push(.ClosePane { pane: id.to_owned() }) }
         return
     }
@@ -177,8 +189,22 @@ fn Input.key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, k: bph
 
 fn focus_of(c: bphux.state.Client) -> Option<bphux.state.PaneId> { if c.focus() is .Some(p) { .Some(p.to_owned()) } else { .None } }
 
+/// The focused pane of the tab in view, whatever stands over it.
+fn tab_focus(c: bphux.state.Client) -> Option<bphux.state.PaneId> { if c.tab() is .Some(t) { .Some(t.focus.clone()) } else { .None } }
+
 /// Runs a bound action. The key modes, copy mode and where the client has been are this side's own.
 fn Input.run(mut i: Input, c: bphux.state.Client, on: Option<bphux.state.PaneId>, a: Named) {
+    // Every action closes the popup first but those that only look something up, and for kill-pane
+    // that is all of it.
+    if c.popup is .Some(_) && !(a.name == "copy-text" || a.name == "answer-pick") {
+        if a.name == "command-palette" {
+            if perform(c, tab_focus(c), i.map, i.last_session(c), a) is .Some(act) { i.start(c, act) }
+            return
+        }
+        i.out.push(.ClosePopup)
+        if a.name != "kill-pane" { i.after = .Some(a.clone()) }
+        return
+    }
     match a.name {
         "enter-mode" => {
             let name = a.str_arg("name") ?? ""
@@ -189,6 +215,7 @@ fn Input.run(mut i: Input, c: bphux.state.Client, on: Option<bphux.state.PaneId>
         "navigate-forward" => i.navigate(c, false),
         // Nothing asks here, so to the first pane that waits in another session.
         "next-attention" if c.waiting.len() > 0 && question_menu(c, on) is .None => i.travel(c, c.waiting[0].0, c.waiting[0].1, "", 0),
+        "next-unseen" => i.next_unseen(c),
         "set-pane" => i.set_pane(on, a),
         "return-from-attention" => i.return_from_attention(c),
         "copy-mode" => { if copy_start(c, on) is .Some(act) { i.start(c, act) } },

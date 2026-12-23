@@ -5,6 +5,7 @@ const KEYS: str = "[keybindings.global]\n\"F1\" = { action = \"focus-pane\", tab
 const F1: str = "\x1bOP"
 const F2: str = "\x1bOQ"
 const F3: str = "\x1bOR"
+const F4: str = "\x1bOS"
 
 fn Rig.said(r: Rig) -> str {
     let n = r.core.client.notices.len()

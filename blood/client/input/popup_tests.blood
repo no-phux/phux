@@ -1,0 +1,94 @@
+/// The box over the panes: what closes it, what goes into it and what goes on beneath.
+namespace bphux.input
+
+const BOX: str = "[keybindings.global]\n\"F1\" = { action = \"popup\", command = \"htop -d 5\", cwd = \"/tmp\" }\n\"F2\" = \"popup\"\n\"F3\" = \"split-pane\"\n\"F4\" = \"kill-pane\"\n\"F6\" = { action = \"split-pane\", direction = \"vertical\" }\n\"F7\" = \"display-panes\"\n\"F8\" = \"copy-pane-id\"\n"
+
+/// With pane 9 in a box over the first tab.
+fn boxed() -> Rig {
+    let r = Rig.new(BOX)
+    let screen = bphux.Replica.new(40, 24)
+    screen.gen.bootstrap = 1
+    screen.phase = .Live
+    r.core.client.panes.push(bphux.state.Pane { id: pid(9), replica: screen })
+    r.core.client.popup = .Some(bphux.state.Popup { pane: pid(9), title: "htop" })
+    r
+}
+
+/// What was done, in short.
+fn Rig.deeds(r: Rig) -> str {
+    let out: Vec<str> = []
+    for a in r.did {
+        match a {
+            .Popup { command, cwd } => out.push("popup ${command} in ${cwd}"),
+            .ClosePopup => out.push("close"),
+            .Split { .. } => out.push("split"),
+            .ClosePane { pane } => out.push("end ${pane_label(pane)}"),
+            .Unsupported { name } => out.push("no ${name}"),
+            .Show { overlay } => out.push(match overlay { .PaneNumbers => "numbers", .Menu { title, .. } => title.clone(), .Prompt { .. } => "prompt", .Confirm { text, .. } => text.clone(), _ => "other" }),
+            .SendKey { key } => out.push("key ${key.text}"),
+            .SendMouse { pane, mouse } => out.push("mouse ${pane_label(pane)} ${mouse.col},${mouse.row}"),
+            _ => {},
+        }
+    }
+    std.text.join(out, "; ")
+}
+
+test "popup runs its command, or asks for one" {
+    let r = Rig.new(BOX)
+    r.send(F1)
+    std.test.assert_eq(r.deeds(), r.deeds(), "popup htop -d 5 in /tmp")
+    r.send(F2)
+    std.test.assert_eq(r.deeds(), r.deeds(), "prompt")
+    r.send("\r")
+    std.test.assert_eq(r.said(), r.said(), "Enter a command.")
+    r.send("ls\r")
+    assert r.deeds().ends_with("popup ls in ")
+    let far = Rig.new("[keybindings.global]\n\"F1\" = { action = \"popup\", command = \"ls\", host = \"box\" }")
+    far.send(F1)
+    std.test.assert_eq(far.deeds(), far.deeds(), "no popup on another machine")
+}
+
+test "an action closes the box first, and kill-pane does only that" {
+    let bad: Vec<str> = []
+    for (keys, want) in [
+        ("a", "key a"), ("\x1b[17~", "close; split"), (F4, "close"), (F1, "close; popup htop -d 5 in /tmp"),
+        ("\x1b[18~", "close; numbers"), ("\x01:", "Commands"),
+    ] {
+        let r = boxed()
+        r.send(keys)
+        if r.deeds() != want { bad.push("${keys.len()} ${want}: ${r.deeds()}") }
+    }
+    std.test.assert_eq("all", std.text.join(bad, " | "), "")
+    // Beneath it, the action is about the pane that was there all along.
+    let r = boxed()
+    r.send("\x1b[19~")
+    std.test.assert_eq(r.clip(), r.clip(), "@1")
+    let p = boxed()
+    p.send("\x01:")
+    p.send("kill pane\r")
+    assert p.deeds().contains("close") && !p.deeds().contains("Kill")
+}
+
+test "a box whose command failed goes at any key" {
+    let r = boxed()
+    r.core.client.panes[3].ended = .Some(bphux.state.Ended { status: .Some(2) })
+    r.send("q")
+    std.test.assert_eq(r.deeds(), r.deeds(), "close")
+    assert r.core.client.popup is .None
+}
+
+test "the box has the mouse, and a press outside closes it" {
+    let r = boxed()
+    let b = bphux.state.popup_box(r.screen.area(r.core.client))
+    r.press(0, b.1.x + 2, b.1.y + 1)
+    assert r.deeds() == ""
+    r.print(4, "\x1b[?1000h\x1b[?1006h")
+    r.press(0, b.1.x + 2, b.1.y + 1)
+    std.test.assert_eq(r.deeds(), r.deeds(), "mouse @9 2,1; mouse @9 2,1")
+    // The border and the wheel beside it do nothing.
+    r.press(0, b.0.x, b.0.y)
+    r.press(64, 0, 0)
+    assert r.deeds() == "" && r.core.client.popup is .Some(_)
+    r.press(0, 0, 0)
+    std.test.assert_eq(r.deeds(), r.deeds(), "close")
+}
