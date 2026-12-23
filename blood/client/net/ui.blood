@@ -11,6 +11,7 @@ struct Ui {
     since_ns: u64 = 0,
     drawn_ns: u64 = 0,
     dirty: bool = true,
+    known: Vec<Known> = [],
 }
 
 /// The config at `$XDG_CONFIG_HOME/phux/config.toml` and the files it extends, oldest first.
@@ -33,7 +34,7 @@ fn Ui.open() -> Ui needs { std.sys.Env, std.sys.Fs } {
 fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { std.os.Errno } {
     let problems: Vec<str> = []
     let layers = config_layers(mut problems)
-    ui.input = bphux.input.Input.layered(layers)
+    ui.input.reload(layers)
     problems.append_move(std.mem.take(mut ui.input.problems))
     ui.input.problems = move problems
     ui.look.reload(layers)
@@ -63,6 +64,11 @@ fn Ui.handle(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { 
     let now = core.now_ns
     if ui.input.wake() is .Some(at) {
         if now >= at { for a in ui.input.tick(core.client, now) { core.act(a); ui.dirty = true } }
+    }
+    if std.mem.take(mut core.found) is .Some(f) {
+        // Someone who has opened something else since is not interrupted.
+        if core.client.overlay is .None { core.act(bphux.input.found(f.text, f.panes)) }
+        ui.dirty = true
     }
     while (core.placed || now > ui.since_ns + PATIENCE_NS) && core.go is .None && !(core.client.connection is .Ended { .. }) {
         let .Some(acts) = ui.input.next(core.client, ui.look.screen, now) else { break }

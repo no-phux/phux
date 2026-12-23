@@ -1,0 +1,43 @@
+namespace bphux.state
+
+test "rows that wrapped are one line, also across the edge of the screen" {
+    let json = "{\"scrollback\":[\"one\",\"two \"],\"lines\":[\"three\",\"four\",\"\"],\"soft_wrap\":{\"scrollback\":[1],\"lines\":[2]}}"
+    assert screen_lines(json) == ["one", "two three", "four", ""]
+    assert screen_lines("{\"lines\":[\"a\",\"b\"]}") == ["a", "b"] && screen_lines("").is_empty()
+}
+
+test "a search reads each terminal once, skips a refused one, and a newer one drops it" {
+    let c = a_core()
+    c.act(.Find { text: "x" })
+    let s = bphux.Snapshot {}
+    s.sessions.push(bphux.SnapSession { id: 7, name: "work" })
+    s.panes.push(bphux.SnapPane { id: at(1), session: .Some(7) })
+    s.panes.push(bphux.SnapPane { id: at(9), kind: 1 })
+    s.panes.push(bphux.SnapPane { id: at(2) })
+    c.find_panes(s)
+    c.find_text("{\"lines\":[\"x y\"]}")
+    assert c.found is .None
+    c.find_text("")
+    let f = c.found.clone() ?? { assert false; return }
+    assert f.panes.len() == 2 && f.panes[0].session == "work" && f.panes[0].lines == ["x y"] && f.panes[1].lines.is_empty()
+    c.found = .None
+    c.act(.Find { text: "a" })
+    let old = c.finding_run
+    c.act(.Find { text: "b" })
+    c.refused(.FindPanes { run: old }, false, "late")
+    assert c.finding is .Some(_) && c.client.notices.is_empty()
+}
+
+test "who typed into a pane shows, fades and goes" {
+    let c = a_core()
+    c.now_ns = 1000
+    c.client.panes[0].typed_by = "phone"
+    c.client.panes[0].typed_ns = 1000
+    assert c.wake() == .Some(1000 + TYPED_NS / 2)
+    c.now_ns = 1000 + TYPED_NS / 2
+    c.settle()
+    assert c.client.panes[0].typed_faded && c.wake() == .Some(1000 + TYPED_NS)
+    c.now_ns = 1000 + TYPED_NS
+    c.settle()
+    assert c.client.panes[0].typed_by == "" && c.wake() == .None
+}

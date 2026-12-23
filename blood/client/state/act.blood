@@ -27,6 +27,8 @@ pub fn Core.act(mut c: Core, a: Action) {
         .ToggleSync => { c.client.sync_panes = !c.client.sync_panes },
         .ReloadConfig => { c.reload = true },
         .Redraw => { c.redraw = true },
+        .Find { text } => c.find(text),
+        .FindJump { .. } => {},
         .Say { text } => c.say(.Info, text),
         .Answer { pane, id, text } => c.answer_question(pane, id, text),
         .Unsupported { name } => c.say(.Warning, "${name} is not in this client yet"),
