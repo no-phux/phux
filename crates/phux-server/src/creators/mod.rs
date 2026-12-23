@@ -52,6 +52,7 @@ mod registry;
 mod request;
 mod runs;
 mod said;
+mod sending;
 mod take;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -271,6 +272,12 @@ pub trait Peer: std::fmt::Debug {
     /// [`NotReading`] when it is gone or its queue is full. It is then given
     /// up.
     fn say(&self, message: ToCreator) -> Result<(), NotReading>;
+
+    /// How many more messages it takes of what can wait, such as everything
+    /// that piled up while it was away. Room is left for what can't.
+    fn room(&self) -> usize {
+        usize::MAX
+    }
 }
 
 /// A creator does not take what it is sent.

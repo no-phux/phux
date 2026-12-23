@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use phux_core::Stamp;
+use phux_core::block::{MAX_OPTIONS_BYTES, MAX_SAVED_BYTES};
 use phux_resource::creator::{LineError, MAX_LINE_BYTES, RefusedCode, ToCore, ToCreator};
 use tokio::sync::mpsc;
 
@@ -16,6 +17,13 @@ pub const QUEUED_MESSAGES: usize = 256;
 /// Most bytes waiting for one creator to read. One message may be longer when
 /// nothing else waits.
 pub const QUEUED_BYTES: usize = 8 * 1024 * 1024;
+
+// A start still fits beside half of that: what it carries grows by a third as
+// text, and a little for the rest.
+const _: () = assert!(
+    (MAX_OPTIONS_BYTES + MAX_SAVED_BYTES) / 3 * 4 + 256 * 1024 <= QUEUED_BYTES / 2,
+    "a start must fit beside what waits"
+);
 
 /// Lines that are no message before the connection is cut. Each one before
 /// that is only refused.
@@ -113,6 +121,13 @@ impl Peer for Line {
         }
         self.waiting.fetch_sub(size, Ordering::Relaxed);
         Err(NotReading)
+    }
+
+    fn room(&self) -> usize {
+        if self.waiting.load(Ordering::Relaxed) > QUEUED_BYTES / 2 {
+            return 0;
+        }
+        self.send.capacity().saturating_sub(QUEUED_MESSAGES / 2)
     }
 }
 

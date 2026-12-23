@@ -236,13 +236,15 @@ impl<K: Keep, A: Around> Registry<K, A> {
         for effect in &applied.effects {
             match effect {
                 Effect::Start { block, run, .. } if block.host == self.model.host() => {
-                    self.send_start(block.block, *run, now);
+                    self.ask_to_start(block.block, *run, now);
                 }
                 // One whose block is gone is said below, and again after
                 // every registration.
                 Effect::Stop { block, run, .. } if self.is_pending(block.block, *run) => {
                     self.around.news(News::Effect(effect.clone()));
                 }
+                // It follows the start.
+                Effect::Stop { block, .. } if self.is_unasked(block.block) => {}
                 Effect::Stop { block, force, .. } if block.host == self.model.host() => {
                     let how = how(*force);
                     if !self.tell(block.block, |at| ToCreator::BlockStop { at, how }) {

@@ -74,7 +74,7 @@ fn a_stop_is_said_again_until_the_run_is_over() {
     });
 }
 
-fn open_job(server: &Server) -> BlockKey {
+pub fn open_job(server: &Server) -> BlockKey {
     let name: CreatorName = NAME.parse().unwrap();
     let options = json!({"format": "x/1", "bytes": ""});
     let options = serde_json::from_value::<OpaqueText>(options).unwrap().0;
