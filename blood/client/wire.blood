@@ -11,6 +11,7 @@ pub const DETACHED: u8 = 130
 pub const ATTACH_READY: u8 = 131
 pub const RESOURCE_OUTPUT: u8 = 144
 pub const RESOURCE_CLOSED: u8 = 161
+pub const RESOURCE_SPAWNED: u8 = 162
 pub const BOOTSTRAP_BEGIN: u8 = 147
 pub const BOOTSTRAP_CHUNK: u8 = 148
 pub const BOOTSTRAP_READY: u8 = 149

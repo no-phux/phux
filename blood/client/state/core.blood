@@ -12,6 +12,12 @@ enum Why {
     Create,
     /// A pane's metadata under `key`.
     Record { pane: PaneId, key: str },
+    /// A command to run in a box.
+    Popup { title: str },
+    /// Nothing is said however it ends.
+    Gone,
+    /// Which machine the server is on.
+    Machine,
     /// Only a refusal matters; `what` begins the sentence that reports it.
     Plain { what: str },
     /// What a pane asked before this client came.
@@ -84,6 +90,12 @@ pub struct Core {
     sized: Vec<Sized> = [],
     /// The layout has been read once, so there is something to show.
     pub placed: bool = false,
+    /// The unseen marks as the server has them, and the panes whose marks are followed.
+    pub marks: Vec<Mark> = [],
+    marked: Vec<PaneId> = [],
+    in_view: Vec<PaneId> = [],
+    /// What the server calls its machine; empty until it says.
+    machine: str = "",
     /// The pane told it has the focus.
     told: Option<PaneId> = .None,
 }
@@ -177,8 +189,10 @@ fn Core.place(mut c: Core) {
     let last = std.num.max(c.client.tabs.len(), 1) - 1
     c.client.active = keep ?? std.num.min(c.client.active, last)
     c.client.last_tab = std.num.min(c.client.last_tab, last)
-    c.client.panes.retain { p => ids.contains(p.id) }
-    c.sized.retain { s => ids.contains(s.pane) }
+    let kept = ids.clone()
+    if c.client.popup is .Some(p) { kept.push(p.pane.clone()) }
+    c.client.panes.retain { p => kept.contains(p.id) }
+    c.sized.retain { s => kept.contains(s.pane) }
     for id in ids { if c.pane_at(id) is .None { c.adopt(id) } }
     for i in 0..c.client.panes.len() {
         for m in c.members {
@@ -193,6 +207,7 @@ fn Core.place(mut c: Core) {
     let want = c.want.clone()
     if want is .Some(id) { if c.focus_pane(id) { c.want = .None } }
     if first { c.client.last_tab = c.client.active }
+    c.watch_unseen()
 }
 
 /// Focuses a pane wherever it is. False when no tab has it.
@@ -268,6 +283,8 @@ pub fn Core.settle(mut c: Core) {
     c.settle_reading()
     c.settle_link()
     c.pack_history()
+    c.fit_popup()
+    c.report_in_view()
     let focus: Option<PaneId> = if c.client.focused { match c.client.focus() { .Some(p) => .Some(p.to_owned()), .None => .None } } else { .None }
     if focus is .Some(p) { if c.pane_at(p) is .Some(i) { c.client.panes[i].seen = true } }
     if focus != c.told {

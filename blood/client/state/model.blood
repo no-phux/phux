@@ -262,6 +262,10 @@ pub struct Client {
     pub sections: Vec<SideSection> = [],
     /// What each of the bar's commands last printed, in the order the bar names them.
     pub outputs: Vec<str> = [],
+    /// The box over the panes. Its terminal is in `panes`, and has the focus.
+    pub popup: Option<Popup> = .None,
+    /// The person's home directory.
+    pub home: str = "",
     /// Panes of other sessions whose agent waits for the person, and their session.
     pub waiting: Vec<(PaneId, str)> = [],
 }
@@ -332,6 +336,10 @@ pub enum Action {
     /// Keeps every other client from typing into the focused pane, and lets them again.
     TakeInput,
     GiveInput,
+
+    /// Runs a shell command in a box over the panes, in `cwd` or where the focused pane is.
+    Popup { command: str, cwd: str },
+    ClosePopup,
 
     // Tabs. `index` counts from 0.
     NewTab,
@@ -442,7 +450,9 @@ pub fn Client.pane(c: Client, id: PaneId) -> Option<view Pane> {
 
 pub fn Client.tab(c: Client) -> Option<view Tab> { c.tabs.get_view(c.active) }
 
+/// Where the keyboard goes: the box over the panes, else the tab's focused pane.
 pub fn Client.focus(c: Client) -> Option<view PaneId> {
+    if c.popup is .Some(p) { return .Some(p.pane) }
     let .Some(t) = c.tabs.get_view(c.active) else { return .None }
     .Some(t.focus)
 }

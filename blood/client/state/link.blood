@@ -54,14 +54,33 @@ fn plain_name(text: str) -> str {
     out
 }
 
+const WHOAMI_KEY: str = "phux.whoami/v1"
+
+/// The machine in the server's word about itself, as the Rust client shortens it: the first label of
+/// a DNS name, and an address whole.
+fn machine_name(json: [u8]) -> str {
+    let v = std.json.decode_bytes<std.json.Value>(json) ?? { return "" }
+    let version = match v.get_view("schema_version") { .Some(n) => n.as_i64() ?? 0, .None => 0 }
+    if version != 1 { return "" }
+    let host = word(v, "host").trim().clone()
+    let address = host.contains(":")
+    if !address {
+        address = !host.is_empty()
+        for ch in host.chars() { if ch != '.' && (ch < '0' || ch > '9') { address = false } }
+    }
+    let end = if address { host.len() } else { host.find(".") ?? host.len() }
+    if end == 0 { host } else { host[..end].clone() }
+}
+
 fn Core.asks_link(mut c: Core, pane: PaneId, id: u64, raw: str) {
     let busy = match c.client.overlay { .None | .Some(.Card { .. }) | .Some(.WhichKey) => false, _ => true }
     let cooling = if c.link_no_ns is .Some(at) { c.now_ns < at + COOL_NS } else { false }
     let link = web_link(raw)
     let .Some(l) = link else { c.answer_link(pane, id, false); return }
     if busy || cooling { c.answer_link(pane, id, false); return }
-    let on = if pane.host.is_empty() { "" } else { " on ${plain_name(pane.host)}" }
-    let who = "Pane @${pane.id.to_u64()}${on} in ${plain_name(c.client.session.name)} asks to open this link here:"
+    let on = if c.machine.is_empty() { "this server" } else { plain_name(c.machine) }
+    let from = if pane.host.is_empty() { "${pane.id}" } else { "${plain_name(pane.host)}/${pane.id}" }
+    let who = "pane ${from} in ${plain_name(c.client.session.name)} on ${on} asks to open this link here:"
     c.link = .Some((pane.clone(), id))
     c.client.overlay = .Some(.Link { link: LinkAsk { pane: pane.clone(), id, url: l.0.clone(), host: l.1.clone(), who, quiet_ns: c.now_ns, until_ns: c.now_ns + LINK_NS } })
 }

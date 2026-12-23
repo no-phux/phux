@@ -396,11 +396,43 @@ impl ServerSpawn {
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         configure(&mut cmd);
+        choose_shell(&cmd);
         // After configure: `env_clear` on the builder or in the closure must
         // not reopen the release check for this process or a client it spawns.
         super::ambient::disable_update_check(&mut cmd);
         (cmd, xdg, self.home)
     }
+}
+
+/// Write the test's `$SHELL`, or `/bin/sh`, into the server's config unless
+/// that names a shell. The variable alone does not choose: without the setting
+/// a pane runs the login shell of whoever runs the test.
+fn choose_shell(server: &Command) {
+    let set = |name: &str| {
+        let (_, value) = server.get_envs().find(|(key, _)| *key == name)?;
+        value.map(PathBuf::from)
+    };
+    let Some(config) = set("XDG_CONFIG_HOME") else {
+        return;
+    };
+    let path = config.join("phux/config.toml");
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    if text
+        .lines()
+        .any(|line| line.trim_start().starts_with("shell"))
+    {
+        return;
+    }
+    let shell = set("SHELL").unwrap_or_else(|| PathBuf::from("/bin/sh"));
+    let setting = format!("[defaults]\nshell = {:?}\n", shell.display().to_string());
+    let text = if text.contains("[defaults]\n") {
+        text.replacen("[defaults]\n", &setting, 1)
+    } else {
+        format!("{text}\n{setting}")
+    };
+    std::fs::create_dir_all(config.join("phux"))
+        .and_then(|()| std::fs::write(&path, text))
+        .unwrap_or_else(|err| panic!("write {}: {err}", path.display()));
 }
 
 fn wait_for_socket(socket: &std::path::Path) {
