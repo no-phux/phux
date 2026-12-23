@@ -112,12 +112,13 @@ pub fn pane_state(p: bphux.state.Pane) -> Option<State> {
     if p.ended is .Some(e) {
         if e.signal is .Some(_) { return .Some(.Failed) }
         if (e.status ?? 0) != 0 { return .Some(.Failed) }
-        return .Some(if agent { .Done } else { .Ended })
+        return .Some(if !agent { .Ended } else if p.seen { .Idle } else { .Done })
     }
     if !agent { return .None }
     if p.agent_state == "blocked" { return .Some(.NeedsYou) }
     if p.agent_state == "working" { return .Some(.Working) }
-    if p.agent_state == "done" { return .Some(.Done) }
+    // Read already, a finished one is as quiet as an idle one.
+    if p.agent_state == "done" { return .Some(if p.seen { .Idle } else { .Done }) }
     if p.agent_state == "idle" { return .Some(.Idle) }
     .Some(.Unknown)
 }

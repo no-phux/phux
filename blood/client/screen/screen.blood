@@ -75,6 +75,10 @@ fn Screen.compose(mut s: Screen, c: bphux.state.Client, local_secs: i64) {
     if a.strip is .Some(r) { draw_side(mut s.next, t, s.look, side_data(c), r, tees(tiling, a, s.look.side)) }
     if a.bar is .Some(r) { draw_bar(mut s.next, s.look, c, r, local_secs) }
     if c.copy is .Some(copy) { draw_copy_row(mut s.next, t, copy, a.content) }
+    if c.overlay is .Some(.SidebarCursor { row }) {
+        // The narrow strip has no rows to stop on.
+        if a.strip is .Some(r) { if r.w > RAIL_WIDTH { light_row(mut s.next, s.look, r, row) } }
+    }
     if c.overlay is .Some(o) { draw_overlay(mut s.next, s.look, s.keys, c, tiling, a.content, o) }
 }
 
@@ -184,7 +188,7 @@ fn put_chip(mut f: Frame, r: bphux.state.Rect, end: u64, text: str, t: Theme, sl
 pub fn Screen.hit(s: Screen, c: bphux.state.Client, col: u64, row: u64) -> Hit {
     let a = s.areas(c)
     if c.overlay is .Some(o) {
-        if !(o is .PaneNumbers) { return overlay_hit(s.look, s.keys, a.content, o, col, row) }
+        if !(o is .PaneNumbers | .SidebarCursor { .. }) { return overlay_hit(s.look, s.keys, a.content, o, col, row) }
     }
     if a.strip is .Some(r) { if holds(r, col, row) { return side_hit(s.look, side_data(c), r, col, row) } }
     if a.bar is .Some(r) { if holds(r, col, row) { return bar_hit(s.look, c, r, col) } }
@@ -203,6 +207,25 @@ pub fn Screen.hit(s: Screen, c: bphux.state.Client, col: u64, row: u64) -> Hit {
         }
     }
     .Nothing
+}
+
+/// Every row of the full sidebar that does something, counted from its top, and what a press on its
+/// text does. Empty while the sidebar is hidden or only the narrow strip shows.
+pub fn Screen.side_stops(s: Screen, c: bphux.state.Client) -> Vec<(u64, Hit)> {
+    let out: Vec<(u64, Hit)> = []
+    let .Some(r) = s.areas(c).strip else { return out }
+    if r.w <= RAIL_WIDTH { return out }
+    let d = side_data(c)
+    for y in 0..r.h {
+        let hit = side_hit(s.look, d, r, r.x + GUTTER + 1, r.y + y)
+        if !(hit is .Nothing) { out.push((y, hit)) }
+    }
+    out
+}
+
+/// Whether the full sidebar has room, shown or not.
+pub fn Screen.side_fits(s: Screen, c: bphux.state.Client) -> bool {
+    strip_width(c.cols, s.look.width, s.look.min_pane_cols, true, s.look.rail) > RAIL_WIDTH
 }
 
 fn bar_hit(look: Look, c: bphux.state.Client, r: bphux.state.Rect, col: u64) -> Hit {
@@ -234,6 +257,15 @@ fn side_hit(look: Look, d: SideData, r: bphux.state.Rect, col: u64, row: u64) ->
         .Session { index } => .Session { name: d.sessions[index].clone() },
         .TabRow { index } => .Tab { index },
         .NewTab => .Button { action: "new-tab" },
-        .Filter | .NoAgents | .Blank => .Nothing,
+        .Filter => {
+            let x = r.x + GUTTER + (if look.side == .Left { 0 } else { 1 })
+            for p in filter_pieces(look.theme, d.scope, r.w - 1 - GUTTER * 2) {
+                let w = width(p.text)
+                if col >= x && col < x + w { return p.hit.clone() }
+                x += w
+            }
+            .Nothing
+        },
+        .NoAgents | .Blank => .Nothing,
     }
 }
