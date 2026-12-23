@@ -191,7 +191,11 @@ pub enum Overlay {
 
 /// What a typed line is for.
 @derive(Copy, Eq, Show)
-pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession, FindInPanes }
+pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession, FindInPanes, NewWorktree }
+
+/// What becomes of what phux printed: a card of it all, or the session its JSON names is gone to.
+@derive(Copy, Eq, Show)
+pub enum Then { SayLast, ShowAll, GoToSession }
 
 /// Which agents the sidebar lists.
 @derive(Copy, Eq, Show)
@@ -319,6 +323,15 @@ pub enum Action {
     NewSession { name: str },
     RenameSession { name: str },
     KillSession,
+    /// The same for the session with this live id, whatever it is called by now.
+    KillSessionId { id: u32 },
+    /// Takes away a session that holds nothing. The server refuses any other.
+    DeleteSession { id: u32 },
+    /// Keeps this view's pane sizes, whoever else attaches. It lasts as long as the process.
+    LockSize { locked: bool },
+    /// Runs phux itself against this server, without a terminal. `starting` is said at once, and
+    /// `failed` goes before the reason when it fails; either may be empty.
+    RunPhux { args: Vec<str>, starting: str, failed: str, then: Then },
     Detach,
 
     // This client's own view. `input` works out the next overlay or copy state and hands it over.
@@ -333,6 +346,10 @@ pub enum Action {
     ToggleSidebar,
     ShowAgents { scope: AgentScope },
     ReloadConfig,
+    /// A config action that is `Input`'s own, with its arguments as `mouse=toggle`. `Input` does it.
+    Bound { name: str, args: str },
+    /// Codes for the person's own terminal, such as which mouse reports it sends.
+    TellTerminal { codes: str },
     Redraw,
     /// Lets `pane` read the clipboard, once.
     ReadClipboard { pane: PaneId },

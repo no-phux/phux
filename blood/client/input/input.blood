@@ -30,6 +30,9 @@ pub struct Input {
     trip: Option<Trip> = .None,
     origin: Option<Place> = .None,
     landed: Option<Landed> = .None,
+    /// Panes that take no mouse, and what the terminal was last told to report.
+    quiet: Vec<bphux.state.PaneId> = [],
+    sent: Reports = .None,
     now_ns: u64 = 0,
 }
 
@@ -42,7 +45,8 @@ pub fn Input.layered(layers: [str]) -> Input {
     let problems = std.mem.take(mut map.problems)
     let remaps = read_copy_keys(map.copy_rows, mut problems)
     let stay = map.copy_stay
-    Input { problems, map, copy_keys: CopyKeys { remaps, stay }, decoder: Decoder.new() }
+    let sent: Reports = if map.mouse { .Presses } else { .None }
+    Input { problems, map, copy_keys: CopyKeys { remaps, stay }, decoder: Decoder.new(), sent }
 }
 
 /// The same person with a config read again: new keys, while what was typed and visited is kept.
@@ -51,18 +55,19 @@ pub fn Input.reload(mut i: Input, layers: [str]) {
     i.problems = std.mem.take(mut new.problems)
     i.copy_keys = std.mem.replace(mut new.copy_keys, CopyKeys {})
     i.map = std.mem.replace(mut new.map, Keymap.read([]))
+    i.sent = new.sent
 }
 
-/// What turns on the reports this reads: whole pastes, focus, kitty keys and, unless the config
-/// leaves the mouse to the terminal, the mouse. For the alternate screen only: kitty keeps its
+/// What turns on the reports this reads, once and again after `reload`: whole pastes, focus, kitty
+/// keys and, unless the config leaves the mouse to the terminal, the mouse. For the alternate screen only: kitty keeps its
 /// keyboard state per screen.
 pub fn Input.modes_on(i: Input) -> str {
-    let mouse = if i.map.mouse { "\x1b[?1002h\x1b[?1006h" } else { "" }
+    let mouse = if i.map.mouse { codes(.Presses) } else { "" }
     "\x1b[>5u\x1b[?2004h\x1b[?1004h${mouse}"
 }
 
 /// Undoes `modes_on`, whatever it turned on.
-pub fn modes_off() -> str { "\x1b[?1006l\x1b[?1002l\x1b[?1004l\x1b[?2004l\x1b[<u" }
+pub fn modes_off() -> str { "${MOUSE_OFF}\x1b[?1004l\x1b[?2004l\x1b[<u" }
 
 pub fn Input.feed(mut i: Input, bytes: [u8], now_ns: u64) {
     if i.done == i.queue.len() {
@@ -80,6 +85,8 @@ pub fn Input.next(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, n
         i.keep_cursor(c, s)
         if i.out.len() > 0 { return .Some(std.mem.take(mut i.out)) }
     }
+    i.settle_reports(c, s)
+    if i.out.len() > 0 { return .Some(std.mem.take(mut i.out)) }
     if i.done >= i.queue.len() { return .None }
     let e = std.mem.replace(mut i.queue[i.done], Event.SchemeChanged)
     i.done += 1
@@ -182,6 +189,7 @@ fn Input.run(mut i: Input, c: bphux.state.Client, on: Option<bphux.state.PaneId>
         "navigate-forward" => i.navigate(c, false),
         // Nothing asks here, so to the first pane that waits in another session.
         "next-attention" if c.waiting.len() > 0 && question_menu(c, on) is .None => i.travel(c, c.waiting[0].0, c.waiting[0].1, "", 0),
+        "set-pane" => i.set_pane(on, a),
         "return-from-attention" => i.return_from_attention(c),
         "copy-mode" => { if copy_start(c, on) is .Some(act) { i.start(c, act) } },
         _ => { if perform(c, on, i.map, i.last_session(c), a) is .Some(act) { i.start(c, act) } },
@@ -195,6 +203,7 @@ fn Input.start(mut i: Input, c: bphux.state.Client, move a: bphux.state.Action) 
         i.copy_keys.searched = copy.search.clone()
         i.copy_keys.searched_back = copy.search_back
     }
+    if a is .Bound { name, args } { i.run(c, focus_of(c), bound_as(name, args)); return }
     if a is .FindJump { pane, session, text, nth } { i.travel(c, pane, session, text, nth); return }
     // A question is read beside the pane that asks it.
     if a is .Show { overlay } { if overlay is .Menu { rows, .. } && rows.len() > 0 { if rows[0].action is .Answer { pane, .. } {

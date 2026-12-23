@@ -37,7 +37,7 @@ fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay
             if k.code == K_ENTER {
                 let name = text.trim()
                 if name.is_empty() {
-                    i.out.push(.Say { text: if ask == .FindInPanes { "Enter a value." } else { "Enter a name." } })
+                    i.out.push(.Say { text: match ask { .FindInPanes => "Enter a value.", .NewWorktree => "Enter a branch name.", _ => "Enter a name." } })
                     return
                 }
                 i.out.push(.Dismiss)
@@ -47,6 +47,7 @@ fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay
                     .RenameTab => .RenameTab { name },
                     .RenameSession => .RenameSession { name },
                     .RenamePane => .RenamePane { name },
+                    .NewWorktree => new_worktree(c, focus_of(c), name),
                     .NewSession | .FindInPanes => .NewSession { name },
                 })
                 return
@@ -64,6 +65,11 @@ fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay
                 if left.is_empty() { return }
                 i.out.push(.Dismiss)
                 i.start(c, rows[left[at]].action.clone())
+                return
+            }
+            // As in the Rust client's session list: more to do with a session than going to it.
+            if k.code == K_TAB && !left.is_empty() {
+                if rows[left[at]].action is .SwitchSession { name } { i.out.push(session_actions_of(c, name)) }
                 return
             }
             let to: Option<u64> = match k.code {
