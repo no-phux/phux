@@ -11,6 +11,8 @@ pub const WIRE_PROTECTED: u64 = 1 << 44
 pub const WIRE_LINKED: u64 = 1 << 45
 pub const WIRE_SEMANTIC_SHIFT: u64 = 46
 pub const WIRE_LINK_SHIFT: u64 = 48
+/// The style and link of a cell.
+const WIRE_LOOK: u64 = (0xFFFF << WIRE_STYLE_SHIFT) | WIRE_LINKED | (0xFFFF << WIRE_LINK_SHIFT)
 
 /// Mode words in the order of the format's mode bits.
 pub fn wire_modes() -> Vec<u16> {
@@ -300,6 +302,13 @@ priv fn put_page(mut o: SnapOut, s: vt.Screen, first: u64, count: u64) {
         linked: 0,
     }
     for r in 0..count { read_row(mut sheet, page, s, s.pages.locate(first + r).cell_off, r) }
+    // The blank a wide character left when it wrapped has that character's style and link.
+    for r in 1..count {
+        let (blank, wide) = (sheet.words[r * s.cols - 1], sheet.words[r * s.cols])
+        if ((blank >> WIRE_WIDTH_SHIFT) & 3) != vt.WIDE_HEAD || ((wide >> WIRE_WIDTH_SHIFT) & 3) != vt.WIDE_PRIMARY { continue }
+        sheet.words[r * s.cols - 1] = blank | (wide & WIRE_LOOK)
+        if (wide & WIRE_LINKED) != 0 { sheet.linked += 1 }
+    }
     o.begin(REC_PAGE)
     o.b.push_u16_le(s.cols.to_u16())
     o.b.push_u16_le(count.to_u16())

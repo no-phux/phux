@@ -34,8 +34,8 @@ pub fn raw_cell(s: vt.Screen, row: u64, col: u64) -> vt.Cell {
     vt.Cell.from_raw(std.buf.get<u64>(s.pages.pages[loc.page_id.to_u64()].cells, loc.cell_off + col))
 }
 
-/// Whether the row below starts with the wide character that did not fit on `row`. Its style is
-/// the one libghostty gives the blank left at the end of `row`, which Blood leaves without.
+/// Whether the row below starts with the wide character that did not fit on `row`. libghostty gives
+/// its style and link to the blank left at the end of `row`, which Blood leaves without.
 priv fn wide_below(s: vt.Screen, row: u64) -> bool {
     row + 1 < s.pages.total_rows && raw_cell(s, row + 1, 0).width_bits() == vt.WIDE_PRIMARY
 }
@@ -46,7 +46,7 @@ pub fn cell_info(s: vt.Screen, row: u64, col: u64) -> CellInfo {
     let c = vt.Cell.from_raw(std.buf.get<u64>(page.cells, loc.cell_off + col))
     if c.width_bits() == vt.WIDE_HEAD && c.style_id() == 0 && wide_below(s, row) {
         let own = cell_info(s, row + 1, 0)
-        let word = (vt.Cell.from_raw(own.raw).style_id().to_u64()) << vt.CELL_STYLE_SHIFT
+        let word = own.raw & ((vt.CELL_STYLE_MASK << vt.CELL_STYLE_SHIFT) | vt.CELL_HYPERLINK_BIT)
         return CellInfo { raw: c.raw() | word, style: own.style, extra: [] }
     }
     let style = if c.style_id() == 0 { vt.Style.default() } else { page.styles.get(c.style_id()) }
@@ -86,6 +86,7 @@ pub fn row_word(s: vt.Screen, row: u64) -> u64 {
     if (meta.flags & vt.ROW_STYLED) != 0 { word |= ROW_STYLED }
     if meta.is_wrapped() && vt.Cell.from_raw(cell_info(s, row, s.cols - 1).raw).style_id() != 0 { word |= ROW_STYLED }
     if (meta.flags & vt.ROW_HAS_HYPERLINK) != 0 { word |= ROW_HYPERLINK }
+    if meta.is_wrapped() && (cell_info(s, row, s.cols - 1).raw & vt.CELL_HYPERLINK_BIT) != 0 { word |= ROW_HYPERLINK }
     if (word & ROW_GRAPHEME) != 0 && has_placeholder(s, row) { word |= ROW_PLACEHOLDER }
     word | (row_prompt(s, row).to_u64() << ROW_PROMPT_SHIFT)
 }
@@ -257,7 +258,9 @@ pub fn grid_ref_graphemes(r: Any, buf: Any, cap: std.ffi.CSize, written: Any) ->
 
 @export("ghostty_grid_ref_hyperlink_uri")
 pub fn grid_ref_hyperlink_uri(r: Any, buf: Any, cap: std.ffi.CSize, written: Any) -> i32 {
-    provide { std.Unsafe } { at_ref(r) { s, row, col => {
+    provide { std.Unsafe } { at_ref(r) { s, given, at => {
+        let borrows = raw_cell(s, given, at).width_bits() == vt.WIDE_HEAD && wide_below(s, given)
+        let (row, col): (u64, u64) = if borrows { (given + 1, 0) } else { (given, at) }
         let loc = s.pages.locate(row)
         let page = s.pages.pages[loc.page_id.to_u64()]
         let link: Option<vt.Hyperlink> = if raw_cell(s, row, col).has_hyperlink() { page.links.get_for_cell((loc.cell_off + col).to_u32()) } else { .None }
