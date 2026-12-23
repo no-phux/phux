@@ -127,7 +127,7 @@ fn chips_of(look: Look, c: bphux.state.Client, w: u64) -> Chips {
         if c.pane(id) is .Some(p) { k.standing = standing(p) }
     }
     let n: u64 = 0
-    for p in c.panes { if pane_state(p) == .Some(.NeedsYou) { n += 1 } }
+    for p in c.panes { if p.ask is .Some(_) { n += 1 } }
     if n > 0 { k.waiting = " ${look.theme.mark(.NeedsYou)}${n} " }
     let reserve: u64 = 0
     if !k.key.is_empty() {

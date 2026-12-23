@@ -80,9 +80,10 @@ pub struct TabInfo {
     pub zoomed: bool = false,
     /// The focused pane's agent.
     pub state: Option<State> = .None,
-    /// Some pane in it waits for a person.
+    /// Some pane in it asks a person something.
     pub attention: bool = false,
-    pub bell: bool = false,
+    /// The strongest mark of its panes.
+    pub unseen: Option<bphux.state.UnseenMark> = .None,
     pub ended: Option<bphux.state.Ended> = .None,
     pub branch: str = "",
 }
@@ -94,8 +95,9 @@ pub fn tab_infos(c: bphux.state.Client) -> Vec<TabInfo> {
         for s in tab.root.slots() {
             let .Some(p) = c.pane(s.pane()) else { continue }
             let state = pane_state(p)
-            if state == .Some(.NeedsYou) { info.attention = true }
-            if p.bell { info.bell = true }
+            if p.ask is .Some(_) { info.attention = true }
+            let mark = unseen_of(c, p)
+            if weight(mark) > weight(info.unseen) { info.unseen = mark }
             if p.ended is .Some(e) { info.ended = .Some(e) }
             if p.id == tab.focus && !p.agent.is_empty() { info.state = state }
         }
@@ -132,7 +134,7 @@ fn tab_strip(b: Bar, i: u64, active: vt.Style, inactive: vt.Style, index: vt.Sty
     out
 }
 
-/// A tab's name with its marks: the agent's state before it; zoom, waiting, bell and exit after.
+/// A tab's name with its marks: the agent's state before it; zoom, waiting, unseen and exit after.
 fn push_name(mut out: Vec<Piece>, t: Theme, info: TabInfo, base: vt.Style, unseen: bool) {
     if info.state is .Some(s) {
         out.push(inked(t.mark(s), layered(base, t.state_style(s))))
@@ -142,9 +144,11 @@ fn push_name(mut out: Vec<Piece>, t: Theme, info: TabInfo, base: vt.Style, unsee
     if info.zoomed { text.push(" Z") }
     if info.attention && info.state != .Some(.NeedsYou) { text.push(" ${t.mark(.NeedsYou)}") }
     out.push(inked(move text, base))
-    if info.bell && unseen {
-        out.push(inked(" ", base))
-        out.push(inked(t.mark(.Bell), layered(base, t.fg(ATTENTION))))
+    if unseen {
+        if unseen_piece(t, info.unseen, info.state) is .Some(p) {
+            out.push(inked(" ", base))
+            out.push(inked(p.text.clone(), layered(base, p.style)))
+        }
     }
     if info.ended is .Some(e) { out.push(inked(ended_mark(t, e), base)) }
 }
