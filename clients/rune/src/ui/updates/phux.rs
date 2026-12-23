@@ -109,7 +109,7 @@ pub(super) fn settings(desk: &Desk, t: &Tokens) -> El {
                 .color(t.roles.text.text.paint()),
         )
         .child(channel_picker(desk, t))
-        .child(note("Stable: tested releases. Next: the newest version that passed its checks, often daily. Blood: the same, on the new Blood terminal engine. Follow installed keeps what the phux command line already uses. Changing this checks for updates; it doesn't install anything. This app has its own updates.".to_owned()));
+        .child(note("Stable: tested releases. Next: the newest version that passed its checks, often daily. Blood: the same, on the new Blood engine. Follow installed keeps what the phux command line already uses. Changing this checks for updates; it doesn't install anything. This app has its own updates.".to_owned()));
     if updater.staged.is_some() || updater.pending_handoff {
         body = body.child(note(
             "Finish the pending update or server handoff before changing channels.".to_owned(),
