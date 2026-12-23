@@ -21,6 +21,11 @@ pub(super) fn hash(proof: &Secret) -> ProofHash {
     Sha256::digest(proof.as_bytes()).into()
 }
 
+/// Whether everything it said was taken.
+fn is_heard(conn: &super::registry::Conn) -> bool {
+    conn.said.as_ref().is_none_or(super::Said::is_empty)
+}
+
 impl<K: Keep, A: Around> Registry<K, A> {
     /// The first message on a connection.
     ///
@@ -75,7 +80,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             if self
                 .conns
                 .get(&before)
-                .is_some_and(|conn| !conn.inbox.is_empty())
+                .is_some_and(|conn| !conn.inbox.is_empty() || !is_heard(conn))
             {
                 return Err(Failed::Store("what came before is not stored".to_owned()));
             }

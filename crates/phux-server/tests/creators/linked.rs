@@ -7,7 +7,7 @@ use phux_core::block::{BlockKey, CreatorName, Op, RunId, RunState};
 use phux_creator_kit::toy::{Board, Echo};
 use phux_creator_kit::{Core, Restart, Use, owner};
 use phux_resource::creator::{
-    Body, Creator, Input, InputAct, InputVerdict, Item, OpenView, Report, Resume, Stop, Tag, ToCore,
+    Body, Creator, Input, InputAct, InputVerdict, OpenView, Resume, Stop, Tag,
 };
 use phux_server::creators::{Linked, QUEUED_MESSAGES, STREAM_CHUNKS};
 
@@ -26,15 +26,12 @@ fn hold(
 ) -> Linked {
     let name = creator.declare().name;
     let (linked, said) = Linked::new(creator, carried, None);
-    let peer = Box::new(linked.clone());
-    let id = server.with(|registry, _| registry.connect_linked(&name, peer));
+    let id =
+        server.with(|registry, _| registry.connect_built_in(&name, linked.clone(), said.clone()));
     let server = server.clone();
     tokio::task::spawn_local(async move {
-        while let Some(message) = said.next().await {
-            server.with(|registry, now| registry.hear(id, message, 0, now));
-            if !server.goes_on(id).await {
-                return;
-            }
+        while said.more().await {
+            server.with(|registry, now| registry.listen(id, now));
         }
         server.with(|registry, _| registry.disconnected(id));
     });
@@ -142,16 +139,6 @@ fn a_carried_run_goes_on_in_the_next_server() {
     });
 }
 
-const fn is_stream(message: &ToCore) -> bool {
-    let ToCore::Reported(reported) = message else {
-        return false;
-    };
-    let Report::BlockOutput { item, .. } = &reported.report else {
-        return false;
-    };
-    matches!(item, Item::Chunk { .. } | Item::Cut { .. })
-}
-
 /// It has no credit, so its queue is what bounds it.
 #[test]
 fn a_linked_creator_that_floods_is_given_up() {
@@ -160,9 +147,9 @@ fn a_linked_creator_that_floods_is_given_up() {
         let echo = Arc::new(Echo::default());
         let name = echo.declare().name;
         let (linked, said) = Linked::new(echo, BTreeMap::new(), None);
-        let id = server.with(|registry, _| registry.connect_linked(&name, Box::new(linked)));
-        let register = said.next().await.unwrap();
-        server.with(|registry, now| registry.hear(id, register, 0, now));
+        let id = server.with(|registry, _| registry.connect_built_in(&name, linked, said.clone()));
+        assert!(said.more().await);
+        server.with(|registry, now| registry.listen(id, now));
         settle().await;
         let options = Echo::options("hi ");
         let op = Op::Open {
@@ -183,12 +170,9 @@ fn a_linked_creator_that_floods_is_given_up() {
             drop(server.ask_of(&name, block, used));
         }
         settle().await;
-        let mut taken = 0;
-        while let Some(message) = said.next().await {
-            // What it shows on its screen has a limit of its own.
-            taken += usize::from(!is_stream(&message));
-        }
-        assert_eq!(taken, QUEUED_MESSAGES);
+        // It said something, and then too much.
+        assert!(said.more().await);
+        assert!(!said.more().await);
         server.with(|registry, _| registry.disconnected(id));
         assert!(!server.see(|registry| registry.is_connected(id)));
         // Nobody knows whether what it was starting runs.
@@ -274,5 +258,46 @@ fn every_carried_run_comes_back_however_many_there_are() {
             run.state == RunState::Running && run.generation == newest
         });
         assert_eq!(back.count(), count);
+    });
+}
+
+/// A disk that fails for a moment stops what has to be stored and nothing
+/// else: every terminal is in one built-in creator.
+#[test]
+fn what_needs_no_storing_goes_on_while_the_store_fails() {
+    run(async {
+        let server = Server::new();
+        let echo = Arc::new(Echo::default());
+        let name: CreatorName = echo.declare().name;
+        let linked = hold(&server, echo, BTreeMap::new());
+        settle().await;
+        let mut blocks = Vec::new();
+        for _ in 0..2 {
+            let options = Echo::options("");
+            let opened = Core::open(&server, &name, &Echo::flavor(), options, None);
+            blocks.push(opened.await.unwrap());
+        }
+        let [(ends, run), (goes_on, _)] = [blocks[0], blocks[1]];
+        // It says that this one ended, and that can't be stored.
+        Core::stop(&server, ends, Stop::Now);
+        server.works.set(Some(0));
+        settle().await;
+        assert!(server.see(phux_server::creators::Registry::is_stalled));
+        let count = 2 * QUEUED_MESSAGES;
+        for _ in 0..count {
+            let verdict = Core::input(&server, goes_on, text("x")).await;
+            assert_eq!(verdict, Some(InputVerdict::Taken));
+        }
+        let (_, bytes) = Core::stream(&server, goes_on, &tag("screen"));
+        assert_eq!(bytes, vec![b'x'; count]);
+        assert!(Core::ended(&server, ends, run).is_none());
+        // Then it is stored, and nothing was lost.
+        server.works.set(None);
+        server.with(phux_server::creators::Registry::retry);
+        assert!(Core::ended(&server, ends, run).is_some());
+        assert!(!server.see(phux_server::creators::Registry::is_stalled));
+        let verdict = Core::input(&server, goes_on, text("y")).await;
+        assert_eq!(verdict, Some(InputVerdict::Taken));
+        drop(linked);
     });
 }
