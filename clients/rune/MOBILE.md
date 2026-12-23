@@ -2,6 +2,9 @@
 
 [Pair an iPhone](./ios/docs/connect.md) · [Set up Android](./android/README.md)
 
+No computer yet? Tap **Look around first** for a demo computer with sample
+agents. Nothing connects or is saved; **Exit demo** goes back to pairing.
+
 Open **Sessions** and tap a pane. Swipe between panes in a split, or choose
 one by name in **Pane actions**. Tap a session name to fold its tabs.
 

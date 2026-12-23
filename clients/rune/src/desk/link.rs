@@ -242,7 +242,10 @@ impl Desk {
         crate::features::listen(self, &waker);
         if self.native.is_some() {
             self.watch(waker);
-            self.dial();
+            // The demo's client is already attached, to nothing.
+            if !self.demo() {
+                self.dial();
+            }
             return;
         }
         if self.quick.is_none() {
