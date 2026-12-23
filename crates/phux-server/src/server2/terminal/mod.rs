@@ -80,8 +80,7 @@ impl Terminals {
         }
     }
 
-    #[allow(clippy::unused_self, reason = "it is this one's name")]
-    pub(super) fn name(&self) -> CreatorName {
+    pub(super) fn name() -> CreatorName {
         named(CREATOR)
     }
 
@@ -139,7 +138,7 @@ impl Terminals {
 impl Creator for Terminals {
     fn declare(&self) -> Declaration {
         Declaration {
-            name: self.name(),
+            name: Self::name(),
             version: env!("CARGO_PKG_VERSION").to_owned(),
             contract: CONTRACT,
             requires: BTreeSet::new(),

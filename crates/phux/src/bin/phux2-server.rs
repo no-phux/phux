@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 use std::ffi::OsString;
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -24,19 +25,20 @@ fn read(mut args: impl Iterator<Item = OsString>) -> Option<(PathBuf, String)> {
     Some((dir?, name.unwrap_or_else(|| "phux2".to_owned())))
 }
 
-#[allow(
-    clippy::print_stderr,
-    reason = "a program says on stderr why it did not start"
-)]
+/// Say on stderr why it did not start. Nobody may be there to read it.
+fn say(why: std::fmt::Arguments<'_>) {
+    drop(writeln!(std::io::stderr(), "{why}"));
+}
+
 fn main() -> ExitCode {
     let Some((dir, name)) = read(std::env::args_os().skip(1)) else {
-        eprintln!("{USAGE}");
+        say(format_args!("{USAGE}"));
         return ExitCode::from(2);
     };
     match phux_server::server2::run(dir, name, Arc::new(phux_terminal::TerminalEngine)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("phux2-server: {error}");
+            say(format_args!("phux2-server: {error}"));
             ExitCode::FAILURE
         }
     }

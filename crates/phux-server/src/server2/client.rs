@@ -24,6 +24,7 @@ pub(super) struct Client {
     pub(super) id: u32,
     pub(super) name: String,
     pub(super) platform: Option<String>,
+    pub(super) sees: Viewer<'static>,
     /// Most bytes in one piece of a picture.
     pub(super) chunk: usize,
     pub(super) wants: wire::Subscription,
@@ -107,13 +108,9 @@ impl Written {
 }
 
 impl Client {
-    /// What it can see. Everyone here is the owner, until there are others.
-    #[allow(
-        clippy::unused_self,
-        reason = "whoever adds another viewer finds the one place that decides"
-    )]
+    /// What it can see.
     pub(super) const fn viewer(&self) -> Viewer<'_> {
-        Viewer::owner()
+        self.sees
     }
 
     pub(super) fn reference(&self) -> wire::ClientRef {

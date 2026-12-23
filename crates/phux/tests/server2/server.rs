@@ -33,6 +33,9 @@ pub fn program(home: &Path, dir: &Path) -> Command {
         .env("HOME", home)
         .env("PATH", "/usr/bin:/bin:/run/current-system/sw/bin")
         .env("SHELL", "/bin/sh")
+        // A home inside the temporary directory is a sandbox, which the server
+        // does not guard. This one is to count as a real one.
+        .env("TMPDIR", home.join("tmp"))
         // As if it were started in a pane of a 1.x phux.
         .env("PHUX_SOCKET", "/nowhere/phux.sock")
         .current_dir(home)

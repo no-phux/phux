@@ -15,6 +15,7 @@ use tokio::net::{UnixListener, UnixStream};
 
 use super::client::{Client, Out, Written};
 use super::host::{Host, owner};
+use crate::edge2::Viewer;
 
 /// Most bytes of a picture in one message.
 const CHUNK_BYTES: u32 = 256 * 1024;
@@ -217,6 +218,8 @@ impl super::host::Server {
             id,
             name: hello.client_name.clone(),
             platform: hello.platform.clone(),
+            // Everyone here is the owner, until there are others.
+            sees: Viewer::owner(),
             chunk: usize::try_from(chunk).unwrap_or(usize::MAX),
             wants: wire::Subscription::default(),
             streams: 0,
