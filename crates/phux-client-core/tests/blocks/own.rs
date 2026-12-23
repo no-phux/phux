@@ -1,6 +1,6 @@
 //! What a client keeps for itself, one case at a time.
 
-use phux_client_core::blocks::Request;
+use phux_client_core::blocks::{Request, Then};
 use phux_core::block::{CloseTarget, LayoutNode, Share, Side};
 
 use crate::host::{Client, Host, SHELL, agent, at, new_tab, nowhere, with};
@@ -323,6 +323,50 @@ fn a_dragged_divider_moves_here_until_the_server_says_so() {
     client.listen(&host);
     assert_ne!(next, right);
     assert_eq!(drawn(&client), [5000]);
+}
+
+/// Keys move it one way and back before the server hears of the first. What
+/// the server did with the earlier ones is not drawn on the way, whether the
+/// answers come before the views that have them or after.
+#[test]
+fn a_divider_moved_again_stays_where_it_was_put_last() {
+    for answered_first in [true, false] {
+        let (mut host, session, left) = Host::with_shell();
+        let right = host.open(SHELL, at(left, Side::Right));
+        let mut client = Client::new(&host, session);
+        let drawn = |client: &Client| {
+            let mut out = Vec::new();
+            shares(&client.screen().layout, &mut out);
+            out
+        };
+        for part in [4900, 4800, 4900] {
+            let part = Share::new(part).unwrap();
+            let view = client.mirror.view().unwrap();
+            client.own.set_divider(view, left, right, part);
+            let operation = host.app_asks(&Request::divider(left, right, part));
+            client.own.asked(operation, Then::Divider(left, right));
+        }
+        let answer = |client: &mut Client| {
+            for outcome in &host.outcomes {
+                client.own.answered(client.mirror.view().unwrap(), outcome);
+            }
+        };
+        if answered_first {
+            answer(&mut client);
+        }
+        for update in host.sent[&session].clone().into_iter().skip(client.heard) {
+            client.heard += 1;
+            let _ = client.mirror.update(update);
+            client.settle();
+            assert_eq!(drawn(&client), [4900], "{answered_first}");
+        }
+        answer(&mut client);
+        assert_eq!(drawn(&client), [4900]);
+        // It is the layout's now, so another client may move it.
+        host.does(Request::divider(left, right, Share::HALF));
+        client.listen(&host);
+        assert_eq!(drawn(&client), [5000]);
+    }
 }
 
 #[test]
