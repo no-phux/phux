@@ -209,11 +209,7 @@ fn the_script_runs_the_named_cli_with_the_session() {
     let dir = std::env::temp_dir().join(format!("phux-bare-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let fake = dir.join("phux");
-    std::fs::write(&fake, "#!/bin/sh\necho \"$PHUX_ALLOW_NESTED $*\"\n").unwrap();
-    std::process::Command::new("chmod")
-        .args(["+x", fake.to_str().unwrap()])
-        .status()
-        .unwrap();
+    crate::test_support::script(&fake, "#!/bin/sh\necho \"$PHUX_ALLOW_NESTED $*\"\n");
     let argv = command(fake.to_str(), "my session");
     let out = std::process::Command::new(&argv[0])
         .args(&argv[1..])

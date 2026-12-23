@@ -100,16 +100,10 @@ fn ensure_passes_a_named_socket_to_every_call() {
     let dir = std::env::temp_dir().join(format!("phux-rune-ensure-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let phux = dir.join("phux");
-    std::fs::write(
+    crate::test_support::script(
         &phux,
         "#!/bin/sh\n[ \"$1\" = --socket ] || exit 9\nprintf '{\"socket\":\"%s\"}' \"$2\"\n",
-    )
-    .unwrap();
-    Command::new("/bin/chmod")
-        .arg("+x")
-        .arg(&phux)
-        .status()
-        .unwrap();
+    );
     let found = ensure_server(&phux, Some(Path::new("/tmp/named"))).expect("ensured");
     assert_eq!(found, PathBuf::from("/tmp/named"));
     assert!(ensure_server(&phux, None).is_err());
@@ -123,19 +117,13 @@ fn ensure_asks_for_no_seed_and_falls_back_on_an_older_cli() {
     let log = dir.join("calls");
     let phux = dir.join("phux");
     // An older CLI: `--no-seed` is an unknown argument; `status` answers.
-    std::fs::write(
+    crate::test_support::script(
         &phux,
-        format!(
+        &format!(
             "#!/bin/sh\necho \"$*\" >> {log}\ncase \"$*\" in\n*--no-seed*) echo \"error: unexpected argument '--no-seed' found\" >&2; exit 2;;\n*status*) printf '{{\"socket\":\"/tmp/s\"}}';;\nesac\n",
             log = log.display()
         ),
-    )
-    .unwrap();
-    Command::new("/bin/chmod")
-        .arg("+x")
-        .arg(&phux)
-        .status()
-        .unwrap();
+    );
     let found = ensure_server(&phux, Some(Path::new("/tmp/s"))).expect("ensured");
     assert_eq!(found, PathBuf::from("/tmp/s"));
     let calls = std::fs::read_to_string(&log).unwrap();
@@ -151,16 +139,10 @@ fn a_failed_ensure_keeps_aiming_at_the_named_socket() {
     let dir = std::env::temp_dir().join(format!("phux-rune-pinned-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let (phux, log) = (dir.join("phux"), dir.join("log"));
-    std::fs::write(
+    crate::test_support::script(
         &phux,
-        format!("#!/bin/sh\necho \"$1\" >> {}\nexit 1\n", log.display()),
-    )
-    .unwrap();
-    Command::new("/bin/chmod")
-        .arg("+x")
-        .arg(&phux)
-        .status()
-        .unwrap();
+        &format!("#!/bin/sh\necho \"$1\" >> {}\nexit 1\n", log.display()),
+    );
     let named = launch(Some("/tmp/named"), phux.to_str());
     let failed = named.ensured();
     assert!(failed.socket.is_err());
