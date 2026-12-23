@@ -1,0 +1,74 @@
+namespace bphux.state
+
+fn repo(id: str, name: str, linked: bool, host: str) -> Vec<(str, str)> {
+    [("project.id", id.clone()), ("project.name", name.clone()), ("project.checkout", "/w/${name}"), ("project.linked_worktree", "${linked}"), ("project.host", host.clone())]
+}
+
+fn also(attrs: [(str, str)], link: str) -> Vec<(str, str)> { let v = attrs.to_vec(); v.push(("project.link", link.clone())); v }
+
+/// The rows of those attributes and labels, as `0` for a single one and `key name: 4 (0)` for a
+/// group, with the linked worktrees in brackets.
+fn shown(all: [(Vec<(str, str)>, str)]) -> str {
+    let origins: Vec<Origin> = []
+    for a in all { origins.push(origin_of(a.0, a.1)) }
+    let rows: Vec<SessionRow> = []
+    for p in projects(origins) { rows.push(SessionRow { id: 0, name: "", project: p.clone() }) }
+    let out: Vec<str> = []
+    for b in blocks(rows) {
+        match b {
+            .Single { index } => out.push("${index}"),
+            .Group { key, name, members } => {
+                let line = "${key} ${name}:"
+                for m in members { line = if m.1 { "${line} (${m.0})" } else { "${line} ${m.0}" } }
+                out.push(line)
+            },
+        }
+    }
+    std.text.join(out, " | ")
+}
+
+// The cases of crates/phux-client-runtime/src/project_groups.rs, with groups before single rows as
+// the sidebar lists them.
+test "sessions of one project stand together" {
+    let main = repo("gh/a/phux", "phux", false, "mini")
+    let tree = repo("gh/a/phux", "phux", true, "mini")
+    let laptop = repo("gh/a/phux", "phux", false, "laptop")
+    let laptop_tree = repo("gh/a/phux", "phux", true, "laptop")
+    let dots = repo("gh/a/dotfiles", "dotfiles", false, "mini")
+    let dots_tree = repo("gh/a/dotfiles", "dotfiles", true, "mini")
+    let none: Vec<(str, str)> = []
+    let cases: Vec<(str, Vec<(Vec<(str, str)>, str)>, str)> = [
+        ("worktrees under the checkout on their machine", [(tree.clone(), ""), (dots.clone(), ""), (none.clone(), ""), (laptop_tree.clone(), ""), (main.clone(), ""), (laptop.clone(), "")], "gh/a/phux phux: 4 (0) 5 (3) | 1 | 2"),
+        ("one alone is no group", [(main.clone(), ""), (none.clone(), "")], "0 | 1"),
+        ("labels", [(none.clone(), "api"), (none.clone(), " "), (none.clone(), "api")], "label:api api: 0 2 | 1"),
+        ("only worktrees", [(tree.clone(), ""), (laptop_tree.clone(), "")], "gh/a/phux phux: (0) (1)"),
+        ("a link that names a repository", [(also(none, "phux"), ""), (main.clone(), ""), (none.clone(), ""), (laptop_tree.clone(), "")], "gh/a/phux phux: 0 1 (3) | 2"),
+        ("a link to its own repository", [(also(tree, "phux"), ""), (main.clone(), "")], "gh/a/phux phux: 1 (0)"),
+        ("a link elsewhere", [(also(dots_tree, "phux"), ""), (dots_tree.clone(), ""), (main.clone(), ""), (also(dots_tree, "infra"), ""), (also(none, "infra"), "")], "gh/a/phux phux: 0 2 | label:infra infra: 3 4 | 1"),
+        ("a label is no link", [(dots.clone(), "phux"), (main.clone(), "")], "0 | 1"),
+        ("a blank link", [(also(main, " "), ""), (main.clone(), "")], "gh/a/phux phux: 0 1"),
+        ("a record without its directory", [([("project.id", "x"), ("project.name", "x")], ""), ([("project.id", "x"), ("project.name", "x")], "")], "0 | 1"),
+    ]
+    for c in cases { std.test.assert_eq("${c.0}: ${shown(c.1)}", shown(c.1), c.2) }
+}
+
+test "folding a project keeps the keys sorted, and again unfolds it" {
+    let c = a_core()
+    for key in ["m", "z", "a", "q"] { c.act(.FoldProject { key: key.clone() }) }
+    assert c.folded && c.client.collapsed == ["a", "m", "q", "z"]
+    c.act(.FoldProject { key: "m" })
+    assert c.client.collapsed == ["a", "q", "z"]
+}
+
+test "a session has its project once the server lists it, and the stored label follows its name" {
+    let c = a_core()
+    c.client.session = SessionRow { id: 1, name: "here" }
+    let here = SessionRecord { key: id16(200), name: "here", live: .Some(1), attrs: repo("gh/x", "x", false, "h") }
+    c.paged(Page { sessions: [here, SessionRecord { key: id16(201), name: "there", live: .Some(2) }] })
+    assert c.client.session.project == .Some(Project { key: "gh/x", name: "x", host: "h" })
+    assert c.client.sessions[1].project is .None
+    c.project_tag(b"there\x00api")
+    assert c.client.sessions[1].project == .Some(Project { key: "label:api", name: "api" })
+    c.project_tag(b"there\x00")
+    assert c.client.sessions[1].project is .None
+}
