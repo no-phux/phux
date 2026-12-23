@@ -12,6 +12,8 @@ struct Look {
     /// `[chrome] title`, and the window title last sent.
     title: str = "",
     titled: str = "",
+    /// The cursor colour a program chose, as last passed on.
+    cursor: Option<vt.Rgb> = .None,
 }
 
 fn Look.open(layers: Vec<str>) -> Look needs { std.sys.Env } {
@@ -69,6 +71,25 @@ fn Look.name_window(mut l: Look, c: bphux.state.Client, mut out: std.bytes.Bytes
     l.titled = move name
 }
 
+/// Passes on the cursor colour the program in use chose, and gives the terminal its own back after.
+fn Look.colour_cursor(mut l: Look, c: bphux.state.Client, mut out: std.bytes.Bytes) {
+    let color: Option<vt.Rgb> = .None
+    if c.focus() is .Some(id) { if c.pane(id) is .Some(p) { color = p.replica.screen.palette.cursor_override } }
+    if color == l.cursor { return }
+    match color {
+        .Some(x) => out.push_str("\x1b]12;#${hex2(x.r)}${hex2(x.g)}${hex2(x.b)}\x07"),
+        .None => out.push_str("\x1b]112\x07"),
+    }
+    l.cursor = color
+}
+
+fn hex2(n: u8) -> str {
+    let digits = "0123456789abcdef"
+    let hi = (n >> 4).to_u64()
+    let lo = (n & 15).to_u64()
+    "${digits[hi..hi + 1]}${digits[lo..lo + 1]}"
+}
+
 /// Fills in `{session}` and `{window}` once: a name that has one in it stays as it is. Names come from
 /// programs, so nothing that could steer the terminal gets through.
 fn window_title(format: str, session: str, tab: str) -> str {
@@ -116,6 +137,7 @@ fn Look.paint(mut l: Look, output: std.os.Fd, mut core: bphux.state.Core) needs 
         l.screen.draw(core.client, l.second + zone, mut out)
     }
     l.name_window(core.client, mut out)
+    l.colour_cursor(core.client, mut out)
     if out.len() > 0 { std.os.write_all(output, out)? }
 }
 

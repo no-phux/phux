@@ -305,6 +305,20 @@ export async function liveCheck(
     await step("it asks first", () => text().includes("Cancel"));
     keys("y");
     await step("one pane again", () => count() === 1 && shows(pane(0)));
+    // The server sends a resized pane again with only its newest rows; the client has the rest.
+    keys("clear; seq 70001 73000", "Enter");
+    await step("many lines", () => says(pane(0), "73000") && shows(pane(0)));
+    size(70, 20);
+    await step("a smaller window", () => server.screen(pane(0)).rows < 20 && shows(pane(0)));
+    size(80, 24);
+    await step("the window as it was", () => server.screen(pane(0)).rows > 20 && shows(pane(0)));
+    keys("C-a", "[");
+    keys("g");
+    await step("copy mode still reaches lines from before the resize", () =>
+      /\b700\d\d\b/.test(text()),
+    );
+    keys("q");
+    await step("and the newest are back", () => shows(pane(0)));
     desk.run("paste", DESK, "echo pasted text");
     await step(
       "a paste reaches the program",
