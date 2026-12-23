@@ -6,7 +6,6 @@ pub const DETACH: u8 = 3
 pub const INPUT_PASTE: u8 = 17
 pub const INPUT_MOUSE: u8 = 18
 pub const INPUT_FOCUS: u8 = 20
-pub const VIEWPORT_RESIZE: u8 = 32
 pub const RESIZE_TERMINAL: u8 = 35
 pub const COMMAND: u8 = 49
 pub const SPAWN_RESOURCE: u8 = 34
@@ -79,7 +78,7 @@ pub fn has_roles(body: [u8]) -> bool {
     caps.len() >= 5 && caps[1] & 8 != 0
 }
 
-pub fn attach_to(mut out: std.bytes.Bytes, target: Target, cols: u16, rows: u16, attach_id: u32, role: u8) {
+pub fn attach_to(mut out: std.bytes.Bytes, target: Target, attach_id: u32, role: u8) {
     let t = std.bytes.Bytes.new()
     match target {
         .Last => t.push_byte(0),
@@ -94,7 +93,9 @@ pub fn attach_to(mut out: std.bytes.Bytes, target: Target, cols: u16, rows: u16,
     }
     let body = std.bytes.Bytes.new()
     put_field(mut body, 1, t)
-    put_field(mut body, 2, viewport(cols, rows))
+    // No size: this client sizes each pane itself, and a window's would become every pane's when
+    // the view is locked.
+    put_field(mut body, 2, [0, 0, 0, 0, 0, 0])
     put_field(mut body, 3, [1])
     put_field(mut body, 4, be(HISTORY_ROWS, 4))
     put_field(mut body, 5, be(attach_id.to_u64(), 4))
@@ -102,22 +103,7 @@ pub fn attach_to(mut out: std.bytes.Bytes, target: Target, cols: u16, rows: u16,
     put_frame(mut out, ATTACH, body)
 }
 
-/// A size in cells, with no pixel width or height.
-fn viewport(cols: u16, rows: u16) -> std.bytes.Bytes {
-    let v = std.bytes.Bytes.new()
-    v.push_u16_be(cols)
-    v.push_u16_be(rows)
-    v.push_bytes([0, 0])
-    v
-}
-
 pub fn detach(mut out: std.bytes.Bytes) { put_frame(mut out, DETACH, b"") }
-
-pub fn resize_window(mut out: std.bytes.Bytes, cols: u16, rows: u16) {
-    let body = std.bytes.Bytes.new()
-    put_field(mut body, 1, viewport(cols, rows))
-    put_frame(mut out, VIEWPORT_RESIZE, body)
-}
 
 pub fn resize_pane(mut out: std.bytes.Bytes, p: bphux.state.PaneId, cols: u16, rows: u16) {
     let body = std.bytes.Bytes.new()

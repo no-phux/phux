@@ -122,10 +122,16 @@ export async function besideCheck(
     server.run("send-keys", "other", "echo unseen news", "Enter");
     await until("the news", () => says(server.panes("other")[0] ?? "none", "unseen news"));
     await Bun.sleep(500);
-    keys("C-a", "U");
-    await step("the next unseen pane is in another session", () => text().includes("unseen news"));
-    keys("C-a", ")");
-    await step("and back", () => !text().includes("unseen news"));
+    // The other shells have printed a prompt nobody saw, so it can take more than one.
+    for (let tries = 0; tries < 3 && !text().includes("unseen news"); tries++) {
+      keys("C-a", "U");
+      await Bun.sleep(700);
+    }
+    await step("unseen output is gone to in another session", () => text().includes("unseen news"));
+    keys("C-a", "s");
+    keys(WORK);
+    keys("Enter");
+    await step("and back", () => /○ work[^]*›[^]*○ other/.test(text()));
 
     keys(`cd ${places}; clear`, "Enter");
     await until(
@@ -166,12 +172,10 @@ export async function besideCheck(
     keys("Enter");
     await step(
       "phux makes the worktree and its session is gone to",
-      () =>
-        server.run("ls").includes("side") &&
-        /repo-side|side/.test(desk.screen(DESK).lines[0] ?? ""),
+      () => server.run("ls").includes("repo-side") && /sh · repo-side/.test(text()),
     );
     keys("C-a", "Space");
-    keys("lock view");
+    keys("lock view size");
     keys("Enter");
     await step("the view's size is locked", () => text().includes("view size locked"));
 

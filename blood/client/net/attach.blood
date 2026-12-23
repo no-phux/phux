@@ -95,7 +95,7 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
     let tries: u64 = 0
     loop {
         bphux.hello(mut core.out, "bphux/0.1.0", opens_here())
-        bphux.attach_to(mut core.out, target, core.client.cols.to_u16(), core.client.rows.to_u16(), 1, core.role)
+        bphux.attach_to(mut core.out, target, 1, core.role)
         // Taking the wheel is one deliberate act: a later attach does not seize it again.
         let role = if core.role == bphux.TAKE { 0 } else { core.role }
         let next = try { run(.Some(server), input, output, signals, .None, mut core, mut ui)? } catch {
