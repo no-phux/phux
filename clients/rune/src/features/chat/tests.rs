@@ -159,6 +159,7 @@ fn phone(transcript: bool, asking: bool) -> (Runtime<Desk>, ResourceId) {
                     text: "Commit the fix?".into(),
                     suggestions: vec!["Commit".into(), "Not yet".into()],
                     waiting_seconds: None,
+                    resource: None,
                 },
                 &[],
             );
