@@ -138,8 +138,8 @@ priv fn is_scalar(v: u64) -> bool { v <= 0x10FFFF && (v < 0xD800 || v > 0xDFFF) 
 /// Whether row `y` carries on into the next one.
 pub fn WirePage.wraps(p: WirePage, y: u64) -> bool { (p.flags[y] & 1) != 0 }
 
-/// Whether a prompt starts on row `y`.
-pub fn WirePage.starts_prompt(p: WirePage, y: u64) -> bool { ((p.flags[y] >> 2) & 3) == 1 }
+/// What row `y` is to a prompt: 1 when one starts on it, 2 when it continues one, else 0.
+pub fn WirePage.prompt(p: WirePage, y: u64) -> u64 { ((p.flags[y] >> 2) & 3).to_u64() }
 
 // ---- Into Blood ----
 
@@ -246,12 +246,15 @@ priv fn RowWriter.link(mut w: RowWriter, p: WirePage, id: u64, mut page: vt.Page
     own is .Some(_)
 }
 
-/// Marks for the prompts that start on these rows, the first of which is row `first`.
+/// Marks for the prompts that start on these rows, the first of which is row `first`, and for the
+/// output below each. A page does not say what the row above it was, so output at its top counts.
 pub fn mark_prompts(mut marks: vt.PromptMarks, s: vt.Screen, p: WirePage, from: u64, first: u64) {
     for y in from..p.rows {
-        if !p.starts_prompt(y) { continue }
+        let kind = p.prompt(y)
+        if kind == 2 || (kind == 0 && y > from && p.prompt(y - 1) == 0) { continue }
         let row = first + y - from
-        marks.record(vt.PromptMark { row_id: s.row_meta(row).row_id(), abs_row: row, col: 0, phase: .Prompt })
+        let phase: vt.PromptPhase = if kind == 1 { .Prompt } else { .Output { exit_code: .None } }
+        marks.record(vt.PromptMark { row_id: s.row_meta(row).row_id(), abs_row: row, col: 0, phase })
     }
 }
 

@@ -89,7 +89,7 @@ priv fn put_terminal(mut o: SnapOut, term: Term, both: bool) {
     o.b.push_byte(0)
     o.b.push_byte(cursor_style(term.default_shape).to_u8())
     o.b.push_byte(if term.default_blink { 2 } else { 0 })
-    o.b.push_byte(0)
+    o.b.push_byte(term.prompt_redraw)
     put_bool(mut o.b, term.vt.modes.modify_other_keys is .All)
     o.b.push_byte(match term.vt.modes.mouse_tracking { .None => 0, .X10 => 1, .Normal => 2, .Button => 3, .Any => 4 })
     o.b.push_byte(match term.vt.modes.mouse_encoding { .X10 => 0, .Utf8 => 1, .Sgr => 2, .Urxvt => 3, .SgrPixel => 4 })
@@ -160,14 +160,13 @@ priv fn put_screen(mut o: SnapOut, term: Term, alternate: bool) {
     let history = s.scrollback_len()
     let total = s.pages.total_rows
     let chunks = page_chunks(s, first_with_ready(s), total)
-    let prompts = prompt_rows(s)
     o.begin(REC_SCREEN)
     o.b.push_u16_le(if alternate { 1 } else { 0 })
     o.b.push_u16_le(chunks.len().to_u16())
     o.b.push_u64_le(history)
     put_wire_cursor(mut o.b, term, s)
     o.end()
-    for (first, count) in chunks { put_page(mut o, s, first, count, prompts) }
+    for (first, count) in chunks { put_page(mut o, s, first, count) }
 }
 
 priv fn put_wire_cursor(mut b: std.bytes.Bytes, term: Term, s: vt.Screen) {
@@ -279,15 +278,6 @@ pub fn first_with_ready(s: vt.Screen) -> u64 {
     history - std.num.min(history, (s.pages.head_skip + history) % s.pages.rows_cap)
 }
 
-/// 1 for each row a prompt starts on.
-priv fn prompt_rows(s: vt.Screen) -> Vec<bool> {
-    let out: Vec<bool> = Vec.filled<bool>(s.pages.total_rows, false)
-    for i in 0..s.marks.len() {
-        if s.marks.get(i) is .Some(m) { if (m.phase is .Prompt) && m.abs_row < out.len() { out[m.abs_row] = true } }
-    }
-    out
-}
-
 /// A cluster's codepoints after its first, and where it is.
 priv struct Cluster { row: u16, col: u16, index: u32 }
 
@@ -300,7 +290,7 @@ priv struct Sheet {
     linked: u64,
 }
 
-priv fn put_page(mut o: SnapOut, s: vt.Screen, first: u64, count: u64, prompts: Vec<bool>) {
+priv fn put_page(mut o: SnapOut, s: vt.Screen, first: u64, count: u64) {
     let page = s.pages.pages[s.pages.locate(first).page_id.to_u64()]
     let sheet = Sheet {
         words: Vec.with_capacity<u64>(count * s.cols),
@@ -318,8 +308,7 @@ priv fn put_page(mut o: SnapOut, s: vt.Screen, first: u64, count: u64, prompts: 
         let flags: u64 = 0
         if s.row_meta(first + r).is_wrapped() { flags |= 1 }
         if first + r > 0 && s.row_meta(first + r - 1).is_wrapped() { flags |= 2 }
-        let leading = (sheet.words[r * s.cols] >> WIRE_SEMANTIC_SHIFT) & 3
-        if prompts[first + r] || leading == 2 { flags |= 1 << 2 }
+        flags |= row_prompt(s, first + r).to_u64() << 2
         put_row(mut o.b, mut sheet.words, r * s.cols, s.cols, flags)
     }
     put_clusters(mut o.b, sheet, page)
@@ -473,12 +462,11 @@ priv fn put_history(mut o: SnapOut, term: Term, alternate: bool, mut sent: Vec<u
     o.b.push_u32_le(chunks.len().to_u32())
     o.end()
     if chunks.len() == 0 { return }
-    let prompts = prompt_rows(s)
     let i = chunks.len()
     while i > 0 {
         i -= 1
         let (first, count) = chunks[i]
-        put_page(mut o, s, first, count, prompts)
+        put_page(mut o, s, first, count)
         put_page_placements(mut o, term, alternate, first, count)
         put_page_pixels(mut o, term, alternate, first, count, mut sent)
     }

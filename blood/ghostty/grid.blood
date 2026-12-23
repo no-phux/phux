@@ -96,7 +96,7 @@ priv fn has_placeholder(s: vt.Screen, row: u64) -> bool {
 }
 
 /// 1 when a prompt starts on the row, 2 when the row continues the prompt or input above it.
-priv fn row_prompt(s: vt.Screen, row: u64) -> u32 {
+pub fn row_prompt(s: vt.Screen, row: u64) -> u32 {
     let below = first_mark_from(s.marks, row)
     let i = below
     let (starts, is_output) = (false, false)
