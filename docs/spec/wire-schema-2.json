@@ -9921,6 +9921,23 @@
         "state": {
           "$ref": "#/$defs/RunState",
           "description": "Where it is in its life."
+        },
+        "stop": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/StopBy"
+                }
+              ],
+              "x-open": true
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How it was asked to stop, if it was. It stays once the run has ended.\nAbsent from older servers. A way this build does not know means\n[`StopBy::Asking`]."
         }
       },
       "required": [
@@ -10615,6 +10632,21 @@
         }
       },
       "type": "object"
+    },
+    "StopBy": {
+      "description": "How a run is asked to stop.",
+      "oneOf": [
+        {
+          "const": "asking",
+          "description": "Asked first, and killed after the server's grace period.",
+          "type": "string"
+        },
+        {
+          "const": "force",
+          "description": "Killed at once.",
+          "type": "string"
+        }
+      ]
     },
     "Subscription": {
       "additionalProperties": false,
