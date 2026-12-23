@@ -99,7 +99,7 @@ pub fn Input.next(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, n
     i.done += 1
     i.observe(c, now_ns)
     match e {
-        .Key { key } => i.key(c, s, key, now_ns),
+        .Key { key } => i.key(c, s, with_text(key), now_ns),
         .Mouse { mouse } => i.mouse(c, s, mouse, now_ns),
         .Paste { data } => i.paste(c, data),
         .Focus { gained } => {
