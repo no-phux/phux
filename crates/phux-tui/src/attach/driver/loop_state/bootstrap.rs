@@ -54,6 +54,7 @@ impl super::SessionLoop {
         }
         // Asked once for each session, since each has a decoder of its own.
         out.write_all(ASK_KITTY).map_err(AttachError::Io)?;
+        crate::attach::terminal_probe::note_asked();
         // Defer outbound writes to the recv-arm drain: a last-pane
         // RESOURCE_CLOSED may already be queued and must fold first.
         self.bootstrap_outbound = Some(outcome.subscribe_layout);

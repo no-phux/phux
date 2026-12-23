@@ -115,10 +115,10 @@ impl Drop for RawModeGuard {
         // the global snapshot so a later failed install cannot inherit it.
         let _ = take_termios_snapshot();
         let stdin = io::stdin();
-        crate::attach::terminal_probe::discard_pending(stdin.as_fd());
+        let mut out = io::stdout().lock();
+        crate::attach::terminal_probe::hear_out(stdin.as_fd(), &mut out);
         let _ =
             rustix::termios::tcsetattr(stdin.as_fd(), OptionalActions::Now, &self.original_termios);
-        let mut out = io::stdout().lock();
         let _ = write_terminal_reset(&mut out);
         ALT_SCREEN_ACTIVE.store(false, Ordering::SeqCst);
 
