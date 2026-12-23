@@ -22,6 +22,8 @@ const PIN = ".config/blood-toolchain.json";
 const ENGINE = "blood/ghostty";
 /** Takes Blood's terminal engine from the same commit as the compiler. */
 const PACKAGE = `${ENGINE}/package.blood`;
+/** In a built engine: it is all there when this is. */
+const ENGINE_LIBRARY = "lib/libghostty-vt.a";
 const HOSTS: Record<string, string> = {
   "Darwin/arm64": "macos-arm64",
   "Linux/x86_64": "linux-x86_64",
@@ -112,6 +114,18 @@ export function installBlood(directory: string): number {
   return 0;
 }
 
+/**
+ * Moves what was built to DEST in one step, so that nobody finds half of it. Another job may have built
+ * the same meanwhile; then that one, which holds PROOF, is as good and stays.
+ */
+export function place(built: string, dest: string, proof: string): void {
+  try {
+    renameSync(built, dest);
+  } catch (error) {
+    if (!existsSync(join(dest, proof))) throw error;
+  }
+}
+
 /** The directory is named by commit, so an existing one is reused as it is. */
 function compiler(directory: string, pin = readBloodPin()): string {
   mkdirSync(directory, { recursive: true });
@@ -147,7 +161,7 @@ function compiler(directory: string, pin = readBloodPin()): string {
       env,
     );
     step([join(built, "blood"), "build", "--std-store", join(built, "std-store")], workspace, env);
-    renameSync(built, dest);
+    place(built, dest, "blood");
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
@@ -177,7 +191,7 @@ export function bloodEngine(directory: string, target: string | undefined, root 
   const base = resolve(directory);
   const blood = join(compiler(base), "blood");
   const dest = join(base, engineName(root, target));
-  if (!existsSync(join(dest, "lib/libghostty-vt.a"))) {
+  if (!existsSync(join(dest, ENGINE_LIBRARY))) {
     const stage = mkdtempSync(join(base, ".engine-build."));
     try {
       status("info", `building phux's engine for ${target ?? "this host"}`);
@@ -194,7 +208,7 @@ export function bloodEngine(directory: string, target: string | undefined, root 
         ...env,
         GHOSTTY_INCLUDE: headers,
       });
-      renameSync(join(stage, "engine"), dest);
+      place(join(stage, "engine"), dest, ENGINE_LIBRARY);
     } finally {
       rmSync(stage, { recursive: true, force: true });
     }
