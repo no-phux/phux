@@ -1,0 +1,115 @@
+/// Overlays compared with the Rust client's, as `golden/overlays.rs` sets them up.
+namespace bphux.screen
+
+fn key_rows() -> Vec<KeyRow> {
+    let out: Vec<KeyRow> = []
+    for line in golden_keys() {
+        let parts: Vec<str> = [p.clone() for p in line.split("|")]
+        // A key can be `|` itself.
+        let n = parts.len()
+        out.push(KeyRow { group: parts[0].clone(), keys: std.text.join(parts[1..n - 1].to_vec(), "|"), label: parts[n - 1].clone() })
+    }
+    out
+}
+
+/// The overlay alone on an empty screen.
+fn covered(o: bphux.state.Overlay, cols: u64, rows: u64) -> Vec<str> {
+    let f = Frame.new(cols, rows)
+    f.clear(cols, rows)
+    let c = bphux.state.Client.new(cols, rows)
+    draw_overlay(mut f, Look.read("", Outer {}), key_rows(), c, Tiling.new(), bphux.state.Rect { x: 0, y: 0, w: cols, h: rows }, o)
+    lines_of(f)
+}
+
+fn menu_of(rows: u64, filter: str) -> bphux.state.Overlay {
+    let labels = [("Split right", "%"), ("Split down", "\""), ("New tab", "c"), ("Rename tab", ","), ("Kill pane", "x"), ("Zoom pane", "z")]
+    let out: Vec<bphux.state.Choice> = []
+    for i in 0..rows { out.push(bphux.state.Choice { label: labels[i % 6].0.clone(), detail: labels[i % 6].1.clone(), action: .NewTab }) }
+    .Menu { title: "Commands", filter: filter.clone(), chosen: 0, rows: out }
+}
+
+test "overlays match the Rust client's" {
+    let bad = ""
+    bad.push(differences("which-key", covered(.WhichKey, 130, 24), golden_which_key()))
+    bad.push(differences("which-key small", covered(.WhichKey, 80, 12), golden_which_key_small()))
+    bad.push(differences("menu", covered(menu_of(6, "pane"), 70, 20), golden_menu_filtered()))
+    bad.push(differences("long menu", covered(menu_of(30, ""), 60, 14), golden_menu_long()))
+    bad.push(differences("prompt", covered(.Prompt { ask: .NewSession, text: "api", cursor: 3 }, 80, 12), golden_prompt()))
+    bad.push(differences("empty prompt", covered(.Prompt { ask: .NewSession, text: "", cursor: 0 }, 80, 12), golden_prompt_empty()))
+    let end = bphux.state.Action.ClosePane { pane: bphux.state.PaneId.local(1) }
+    bad.push(differences("confirm", covered(.Confirm { text: "End claude and what runs in it.", yes: end }, 80, 12), golden_confirm()))
+    provide { std.os.Libc } { let _: Option<()> = try std.os.eprint(bad) }
+    assert bad == ""
+}
+
+test "a field keeps its cursor in view" {
+    let f = Frame.new(10, 1)
+    f.clear(10, 1)
+    let t = Theme.house(Outer {})
+    draw_field(mut f, t, 0, 0, 10, "0123456789日本", 16, "", t.fg(TEXT), t.chip(ACCENT))
+    assert f.row_text(0) == "56789日本 "
+    draw_field(mut f, t, 0, 0, 10, "0123456789日本", 2, "", t.fg(TEXT), t.chip(ACCENT))
+    assert f.row_text(0) == "0123456789" && f.at(2, 0).style == t.chip(ACCENT)
+}
+
+test "text wraps at spaces, and a long word anywhere" {
+    assert wrapped("one two three", 7) == ["one two", "three"]
+    assert wrapped("abcdef gh", 4) == ["abcd", "ef", "gh"]
+    assert wrapped("a\n\nb", 9) == ["a", "", "b"]
+}
+
+test "every overlay fits any screen" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    let cols = 1 + t.pick(100)
+    let rows = 1 + t.pick(30)
+    let s = Screen.new("", Outer { depth: [Depth.True, .Palette256, .Named16, .Mono][t.pick(4)] })
+    s.keys = key_rows()
+    let c = two_panes(cols, rows)
+    let term = vt.Terminal.new(rows, cols)
+    let long = "a long text with 日本語 in it that has to be wrapped or cut"
+    let all: Vec<bphux.state.Overlay> = [
+        .WhichKey, .Help { scroll: t.pick(80) }, menu_of(t.pick(40), if t.pick(2) == 0 { "an" } else { "" }),
+        .Prompt { ask: .RenameTab, text: long.clone(), cursor: long.len() }, .Confirm { text: long.clone(), yes: .KillSession }, .PaneNumbers,
+    ]
+    for o in all {
+        c.overlay = .Some(o.clone())
+        let _ = draw_to(mut s, mut term, c)
+        assert_shows(term, s.shown)
+    }
+}
+
+/// The cells of a screen that answer `want`, as `x y` of the first and how many there are.
+fn cells_for(s: Screen, c: bphux.state.Client, want: Hit) -> (u64, u64, u64) {
+    let out: (u64, u64, u64) = (0, 0, 0)
+    for y in 0..c.rows {
+        for x in 0..c.cols {
+            if s.hit(c, x, y) != want { continue }
+            if out.2 == 0 { out = (x, y, 0) }
+            out.2 += 1
+        }
+    }
+    out
+}
+
+test "a click finds a menu's rows and a question's buttons" {
+    let s = Screen.new("[sidebar]\nrail = false", Outer {})
+    let c = two_panes(80, 24)
+    c.overlay = .Some(menu_of(6, "pane"))
+    let first = cells_for(s, c, .Row { index: 0 })
+    let second = cells_for(s, c, .Row { index: 1 })
+    assert first.2 == 38 && second == (first.0, first.1 + 1, 38)
+    assert cells_for(s, c, .Row { index: 2 }).2 == 0
+    let f = s.frame(c, NOON)
+    assert f.row_text(first.1).contains("▌Kill pane") && f.row_text(second.1).contains(" Zoom pane")
+    assert s.hit(c, 0, 5) == .Nothing && s.hit(c, first.0 - 1, first.1) == .Overlay
+
+    c.overlay = .Some(.Confirm { text: "Sure?", yes: .KillSession })
+    let yes = cells_for(s, c, .Answer { yes: true })
+    let no = cells_for(s, c, .Answer { yes: false })
+    assert yes.2 == "Kill session".len() + 4 && no.2 == "Cancel".len() + 4 && yes.1 == no.1
+    let f = s.frame(c, NOON)
+    assert f.text_at(yes.0 + 2, yes.1) == "K" && f.text_at(no.0 + 2, no.1) == "C"
+
+    c.overlay = .Some(.PaneNumbers)
+    assert s.hit(c, 5, 5) is .Pane { .. }
+}

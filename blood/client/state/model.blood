@@ -123,6 +123,8 @@ pub struct Copy {
     /// Still typing `search`.
     pub typing: bool = false,
     pub search_back: bool = true,
+    /// The last search found nothing.
+    pub missed: bool = false,
 }
 
 /// One line of a menu, and what choosing it does.
@@ -144,7 +146,7 @@ pub enum Overlay {
 
 /// What a typed line is for.
 @derive(Copy, Eq, Show)
-pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession }
+pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession, FindInPanes }
 
 pub struct Client {
     pub connection: Connection = .Connecting,
@@ -222,6 +224,8 @@ pub enum Action {
     NextSplitTab,
     PreviousSplitTab,
     RenamePane { name: str },
+    /// Puts `pane` to the right of `beside`, in whatever tab that is.
+    MovePane { pane: PaneId, beside: PaneId },
     /// Rows; negative scrolls towards the live screen.
     Scroll { pane: PaneId, rows: i64 },
     ScrollToTop,
@@ -258,6 +262,8 @@ pub enum Action {
     ToggleSidebar,
     ReloadConfig,
     Redraw,
+    /// A plain notice.
+    Say { text: str },
     /// An action this client does not do yet, by its config name. It becomes a notice.
     Unsupported { name: str },
 }

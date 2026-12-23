@@ -1,0 +1,6 @@
+[keybindings]
+prefix = "C-s"
+
+[keybindings.prefix-table]
+"C-z" = "detach"
+m = "last-tab"

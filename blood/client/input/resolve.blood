@@ -22,6 +22,8 @@ pub struct Keymap {
     pub which_key_ms: u64 = 400,
     pub copy_stay: bool = false,
     pub mouse: bool = true,
+    /// The `copy-mode` table, which names copy mode's keys as well.
+    copy_rows: Vec<Row> = [],
     /// What of the config is not in use, for the person to read.
     pub problems: Vec<str> = [],
 }
@@ -88,6 +90,7 @@ pub fn Keymap.read(layers: [str]) -> Keymap {
         add_bindings(mut mode.bindings, m.rows, [], "mode:${m.name} ", names, mut problems)
         map.modes.push(move mode)
     }
+    for m in b.modes { if m.name == "copy-mode" { map.copy_rows = m.rows.clone() } }
     map.problems = move problems
     map
 }

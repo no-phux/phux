@@ -1,0 +1,66 @@
+/// The files a config is made of. `extends = ["work", "../shared.toml"]` puts other files under it
+/// (crates/phux-config-core/src/layer.rs).
+namespace bphux.input
+
+/// Files below the config itself may nest this deep.
+const MAX_DEPTH: u64 = 4
+
+/// The texts at and under `path`, the oldest first, for `Input.layered`. A missing config is an empty
+/// one. A layer that cannot be read is named in `problems` and left out.
+pub fn read_layers(path: str, mut problems: Vec<str>) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let seen: Vec<str> = []
+    let open: Vec<str> = []
+    let text = std.sys.Fs.read_text(path) ?? { return out }
+    add_file(path, move text, 0, mut open, mut seen, mut out, mut problems)
+    out
+}
+
+fn add_file(path: str, move text: str, depth: u64, mut open: Vec<str>, mut seen: Vec<str>, mut out: Vec<str>, mut problems: Vec<str>) needs { std.sys.Fs } {
+    open.push(path.clone())
+    for entry in extended(text, path, mut problems) {
+        let under = layer_path(entry, path)
+        if open.contains(under) { problems.push("config: ${under} extends itself through ${path}"); continue }
+        // Named twice, it keeps its first place.
+        if seen.contains(under) { continue }
+        seen.push(under.clone())
+        if depth >= MAX_DEPTH { problems.push("config: ${path}: `extends` goes deeper than ${MAX_DEPTH} files"); continue }
+        let more = std.sys.Fs.read_text(under) ?? { problems.push("config: ${under}, which ${path} extends, cannot be read"); continue }
+        add_file(under, move more, depth + 1, mut open, mut seen, mut out, mut problems)
+    }
+    open.truncate(open.len() - 1)
+    out.push(text)
+}
+
+fn extended(text: str, path: str, mut problems: Vec<str>) -> Vec<str> {
+    // A file that is not TOML is reported where its keys are read.
+    let doc = try { toml.parse(text)? } catch { toml.Error { .. } => { return [] } }
+    let .Some(v) = doc.get("extends") else { return [] }
+    let out: Vec<str> = []
+    if v is .Array(items) {
+        for item in items { if item is .Str(s) { out.push(s.clone()) } }
+        if out.len() == items.len() { return out }
+    }
+    problems.push("config: ${path}: `extends` must be an array of strings (layer paths or names)")
+    []
+}
+
+/// A path is relative to the file that names it, and a bare name `n` is `layers/n.toml` beside it.
+fn layer_path(entry: str, from: str) -> str {
+    let slash = from.len()
+    while slash > 0 && from.byte(slash - 1) != '/' { slash -= 1 }
+    let is_path = entry.contains("/") || std.text.ascii_lower_str(entry).ends_with(".toml")
+    tidy(if entry.starts_with("/") { entry.clone() } else if is_path { "${from[..slash]}${entry}" } else { "${from[..slash]}layers/${entry}.toml" })
+}
+
+/// Takes `.` and `..` out of a path.
+fn tidy(path: str) -> str {
+    let parts: Vec<str> = []
+    for p in path.split("/") {
+        if p.is_empty() || p == "." { continue }
+        if p == ".." && !parts.is_empty() && parts[parts.len() - 1] != ".." { parts.truncate(parts.len() - 1); continue }
+        if p == ".." && path.starts_with("/") { continue }
+        parts.push(p.clone())
+    }
+    "${if path.starts_with("/") { "/" } else { "" }}${std.text.join(parts, "/")}"
+}

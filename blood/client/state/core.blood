@@ -28,6 +28,8 @@ pub struct Core {
     pub tty: std.bytes.Bytes,
     /// Leave this session for another.
     pub go: Option<bphux.Target> = .None,
+    /// The connection ended as it should: whatever is said about it is not a failure.
+    pub clean: bool = false,
     pub redraw: bool = false,
     pub reload: bool = false,
     /// The cells panes share, for keys that move a divider. The event loop keeps it current.
@@ -38,6 +40,7 @@ pub struct Core {
     revision: u64 = 0,
     layout: Vec<u8> = [],
     session: Vec<u8> = [],
+    ephemeral: bool = false,
     members: Vec<Member> = [],
     edits: Vec<Edit> = [],
     /// The pages read so far.

@@ -15,6 +15,12 @@ pub enum Hit {
     Session { name: str },
     /// An action by its config name, such as `new-tab`.
     Button { action: str },
+    /// A menu's row, counted as `chosen` is.
+    Row { index: u64 },
+    /// A question's button.
+    Answer { yes: bool },
+    /// The rest of an overlay's box.
+    Overlay,
 }
 
 /// A run of text in one style. A plain one takes the widget's own style.

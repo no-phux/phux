@@ -93,5 +93,6 @@ test "clipped text is exact and safe" {
         ("cafe\u{301}/src", 8, "cafe\u{301}/src"), ("run\u{202e}gpj.exe", 40, "rungpj.exe"),
         ("x\u{200f}y", 40, "xy"), ("a\x1b[31mb", 40, "a[31mb"),
     ]
+    assert width("👩‍💻!") == 3 && width("👍🏽") == 2 && clip("👩‍💻 dev", 4) == "👩‍💻 …"
     for c in cases { assert clip(c.0, c.1) == c.2 }
 }

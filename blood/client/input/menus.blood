@@ -1,0 +1,106 @@
+/// The lists a person picks from, and which rows a filter leaves.
+namespace bphux.input
+
+fn menu(title: str, move rows: Vec<bphux.state.Choice>, chosen: u64) -> bphux.state.Action {
+    .Show { overlay: .Menu { title: title.clone(), filter: "", chosen, rows } }
+}
+
+/// The named action with its arguments, `amount=5 direction=left`.
+fn bound_as(name: str, args: str) -> Named {
+    let out = Named.bare(name)
+    for part in args.split_whitespace() {
+        let cut = part.find("=") ?? continue
+        let word = part[cut + 1..].clone()
+        let value = try { toml.Value.Int(std.num.parse_i64(word)?) } catch { std.Overflow { .. } => toml.Value.Str(word), std.Malformed { .. } => toml.Value.Str(word) }
+        out.args.push(toml.Entry { key: part[..cut].clone(), value })
+    }
+    out
+}
+
+/// Every action this client can do, with its keys. The palette offers nothing it cannot.
+fn palette(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap, last: Option<str>) -> bphux.state.Action {
+    let rows: Vec<bphux.state.Choice> = []
+    for t in TITLES {
+        if t.1 == "copy-mode" { rows.push(bphux.state.Choice { label: t.3.clone(), detail: map.keys_for(t.1, t.2), action: copy_start(c, focus) ?? continue }); continue }
+        let act = perform(c, focus, map, last, bound_as(t.1, t.2)) ?? continue
+        if act is .Unsupported { .. } { continue }
+        rows.push(bphux.state.Choice { label: t.3.clone(), detail: map.keys_for(t.1, t.2), action: move act })
+    }
+    menu("Commands", move rows, 0)
+}
+
+fn pane_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap) -> bphux.state.Action {
+    let zoomed = if c.tab() is .Some(t) { t.zoomed } else { false }
+    let rows: Vec<bphux.state.Choice> = []
+    for r in [("Split right", "split-pane", "direction=vertical"), ("Split below", "split-pane", "direction=horizontal"),
+        (if zoomed { "Unzoom" } else { "Zoom" }, "toggle-zoom", ""), ("Copy", "copy-mode", ""), ("Copy ID", "copy-pane-id", ""), ("Kill", "kill-pane", "")] {
+        let act = if r.1 == "copy-mode" { copy_start(c, focus) ?? continue } else { perform(c, focus, map, .None, bound_as(r.1, r.2)) ?? continue }
+        rows.push(bphux.state.Choice { label: r.0.clone(), detail: map.keys_for(r.1, r.2), action: move act })
+    }
+    menu("Pane", move rows, 0)
+}
+
+fn tab_menu(c: bphux.state.Client) -> bphux.state.Action {
+    let rows: Vec<bphux.state.Choice> = []
+    for i in 0..c.tabs.len() {
+        rows.push(bphux.state.Choice { label: "${i}: ${bphux.screen.tab_name(c, c.tabs[i])}", detail: if i == c.active { "here" } else { "" }, action: .SelectTab { index: i } })
+    }
+    menu("Go to tab", move rows, c.active)
+}
+
+fn session_menu(c: bphux.state.Client) -> bphux.state.Action {
+    let rows: Vec<bphux.state.Choice> = []
+    let here: u64 = 0
+    for i in 0..c.sessions.len() {
+        let s = c.sessions[i]
+        if s.id == c.session.id { here = i }
+        let tabs = if s.tabs == 1 { "1 tab" } else { "${s.tabs} tabs" }
+        rows.push(bphux.state.Choice { label: s.name.clone(), detail: if s.id == c.session.id { "here" } else { tabs }, action: .SwitchSession { name: s.name.clone() } })
+    }
+    menu("Go to session", move rows, here)
+}
+
+/// The rows a filter leaves, best first, as indexes into `rows`. Every word typed must be in the
+/// label: the start of a word is best, then anywhere, then its letters in order.
+pub fn matching(rows: Vec<bphux.state.Choice>, filter: str) -> Vec<u64> {
+    let words = std.text.ascii_lower_str(filter).split_whitespace()
+    let found: Vec<(u64, u64)> = []
+    for i in 0..rows.len() {
+        let label = std.text.ascii_lower_str(rows[i].label)
+        let cost: u64 = 0
+        let all = true
+        for w in words { if word_cost(label, w) is .Some(n) { cost += n } else { all = false } }
+        if all { found.push((cost, i)) }
+    }
+    found.sort_by { (a: (u64, u64), b: (u64, u64)) -> std.Ordering => if a.0 == b.0 { a.1.cmp(b.1) } else { a.0.cmp(b.0) } }
+    [f.1 for f in found]
+}
+
+fn word_cost(label: str, word: str) -> Option<u64> {
+    if label.starts_with(word) { return .Some(0) }
+    if label.contains(" ${word}") { return .Some(1) }
+    if label.contains(word) { return .Some(2) }
+    let rest: view str = label
+    for c in word.chars() {
+        let n: u32 = c
+        let one = std.text.from_scalar(n)
+        let at = rest.find(one) ?? return .None
+        rest = rest[at + one.len()..]
+    }
+    .Some(3)
+}
+
+/// The panes `source` can go beside. `.None` when it is the only one.
+fn move_menu(c: bphux.state.Client, source: bphux.state.PaneId) -> Option<bphux.state.Action> {
+    let rows: Vec<bphux.state.Choice> = []
+    for i in 0..c.tabs.len() {
+        let n: u64 = 0
+        for s in c.tabs[i].root.slots() {
+            n += 1
+            let beside = s.pane()
+            if beside == source || !beside.host.is_empty() { continue }
+            rows.push(bphux.state.Choice { label: "${bphux.screen.tab_name(c, c.tabs[i])} · pane ${n}", detail: pane_label(beside), action: .MovePane { pane: source.clone(), beside: beside.to_owned() } })
+        }
+    }
+    if rows.is_empty() { .None } else { .Some(menu("Move pane beside…", move rows, 0)) }
+}

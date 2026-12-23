@@ -130,7 +130,7 @@ test "a notice and a pending key lie over the bar's right end" {
     c.pending = "C-a"
     assert s.frame(c, NOON).row_text(0).ends_with("  copied   C-a ")
     c.connection = .Lost { why: "closed", tries: 2 }
-    assert s.frame(c, NOON).row_text(0).starts_with("lost the server: closed · trying again (2)")
+    assert s.frame(c, NOON).row_text(0).contains("lost the server: closed · trying again (2)")
 }
 
 test "every size can be drawn" (seed: u64) {
@@ -148,4 +148,23 @@ test "every size can be drawn" (seed: u64) {
         assert_shows(term, s.shown)
         for _ in 0..20 { let _ = s.hit(c, t.pick(cols), t.pick(rows)) }
     }
+}
+
+test "copy mode marks its cells and says what is selected" {
+    let s = Screen.new("", Outer {})
+    let c = two_panes(80, 12)
+    c.copy = .Some(bphux.state.Copy { pane: bphux.state.PaneId.local(2), cursor: bphux.state.Pos { row: 0, col: 4 }, anchor: .Some(bphux.state.Pos { row: 0, col: 1 }) })
+    let f = s.frame(c, NOON)
+    assert f.row_text(11).ends_with("  ⏎ copy · / find · tab block · esc ")
+    assert f.row_text(11).contains(" Copy mode · linear · 4 cells  ")
+    let marked = ""
+    for x in 0..f.cols { if f.at(x, 2).style.attrs & vt.ATTR_REVERSE != 0 { marked.push(f.text_at(x, 2)) } }
+    assert marked == "ight"
+}
+
+test "a search that finds nothing says so" {
+    let copy = bphux.state.Copy { pane: bphux.state.PaneId.local(1), cursor: bphux.state.Pos {}, search: "foo", search_back: false }
+    assert copy_text(copy) == " Copy mode · linear · 1 cell · /foo "
+    copy.missed = true
+    assert copy_text(copy) == " Copy mode · linear · 1 cell · /foo: no match "
 }

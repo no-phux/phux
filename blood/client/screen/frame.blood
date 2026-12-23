@@ -61,8 +61,26 @@ pub fn columns(c: u32) -> Option<u64> {
 /// The columns of a whole text.
 pub fn width(s: str) -> u64 {
     let n: u64 = 0
-    for c in s.chars() { n += columns(c) ?? 0 }
+    let run = Joining {}
+    for c in s.chars() { n += run.take(c) ?? 0 }
     n
+}
+
+/// Finds the characters that belong to the one before: a mark, a skin tone, and whatever follows a
+/// zero-width joiner. Terminals draw those as one.
+struct Joining { begun: bool = false, joined: bool = false }
+
+/// The columns `c` adds: 0 when it belongs to the character before, `.None` when it is not drawn.
+fn Joining.take(mut j: Joining, c: u32) -> Option<u64> {
+    let .Some(w) = columns(c) else { return .None }
+    if w > 0 && !(j.begun && (j.joined || (c >= 0x1F3FB && c <= 0x1F3FF))) {
+        j.begun = true
+        j.joined = false
+        return .Some(w)
+    }
+    if !j.begun { return .None }
+    j.joined = c == 0x200D
+    .Some(0)
 }
 
 /// `s` in at most `max` columns, with `…` in the last one when something was cut. Characters that
@@ -73,9 +91,9 @@ pub fn clip(s: str, max: u64) -> str {
     let fits = width(s) <= max
     let room = if fits { max } else { max - 1 }
     let used: u64 = 0
+    let run = Joining {}
     for c in s.chars() {
-        let .Some(w) = columns(c) else { continue }
-        if w == 0 && out.is_empty() { continue }
+        let .Some(w) = run.take(c) else { continue }
         if used + w > room { break }
         used += w
         std.text.push_scalar(mut out, c)
@@ -114,23 +132,14 @@ pub fn Frame.put(mut f: Frame, x: u64, y: u64, glyph: u32, style: vt.Style) {
 pub fn Frame.write(mut f: Frame, x: u64, y: u64, end: u64, text: str, style: vt.Style) -> u64 {
     let stop = std.num.min(end, f.cols)
     let next = x
-    let base: Option<u64> = .None
-    let joined = false
+    let base = x
+    let run = Joining {}
     for c in text.chars() {
-        let .Some(w) = columns(c) else { continue }
-        // A mark belongs to the character before it, and so do a skin tone and whatever follows a
-        // zero-width joiner: terminals draw those as one emoji.
-        if w == 0 || joined || (c >= 0x1F3FB && c <= 0x1F3FF) {
-            joined = c == 0x200D
-            if base is .Some(b) {
-                f.join(b, y, c)
-                continue
-            }
-            if w == 0 { continue }
-        }
+        let .Some(w) = run.take(c) else { continue }
+        if w == 0 { f.join(base, y, c); continue }
         if next + w > stop { break }
         f.put(next, y, c, style)
-        base = .Some(next)
+        base = next
         if w == 2 { f.put(next + 1, y, TAIL, style) }
         next += w
     }

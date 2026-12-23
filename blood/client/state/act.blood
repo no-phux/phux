@@ -27,6 +27,7 @@ pub fn Core.act(mut c: Core, a: Action) {
         .ToggleSync => { c.client.sync_panes = !c.client.sync_panes },
         .ReloadConfig => { c.reload = true },
         .Redraw => { c.redraw = true },
+        .Say { text } => c.say(.Info, text),
         .Unsupported { name } => c.say(.Warning, "${name} is not in this client yet"),
         .Scroll { pane, rows } => { if c.pane_at(pane) is .Some(i) { c.scroll_pane(i, .Delta(rows)) } },
         .ScrollToTop => c.scroll_to(.Top),
@@ -45,10 +46,10 @@ pub fn Core.act(mut c: Core, a: Action) {
         },
         .Detach => {
             // With no server to answer, leaving is up to this client.
-            if c.client.connection is .Attached { bphux.detach(mut c.out) } else { c.client.connection = .Ended { why: "" } }
+            if c.client.connection is .Attached { bphux.detach(mut c.out) } else { c.finish("") }
         },
         .Split { .. } | .ClosePane { .. } | .FocusDirection { .. } | .FocusPane { .. } | .NextPane | .PreviousPane | .LastPane
-        | .ResizePane { .. } | .SetRatio { .. } | .ToggleZoom | .NextSplitTab | .PreviousSplitTab | .RenamePane { .. } => c.act_on_pane(a),
+        | .ResizePane { .. } | .SetRatio { .. } | .ToggleZoom | .NextSplitTab | .PreviousSplitTab | .RenamePane { .. } | .MovePane { .. } => c.act_on_pane(a),
         .NewTab | .CloseTab { .. } | .SelectTab { .. } | .NextTab | .PreviousTab | .LastTab | .MoveTab { .. } | .RenameTab { .. }
         | .LockTab { .. } => c.act_on_tab(a),
     }
@@ -121,7 +122,12 @@ fn Core.act_on_pane(mut c: Core, a: Action) {
             let before = c.edits.clone()
             c.edit(.Ratio { a: m.a, b: m.b, ratio: m.ratio.to_f32() })
             // A pane keeps two cells each way.
-            if lay(c.client.tabs[i].root, c.area).any({ s => s.rect.w < 2 || s.rect.h < 2 }) {
+            // Laying out again can take the tab away, when its programs ended meanwhile.
+            let crushed = match c.client.tab() {
+                .Some(t) => lay(t.root, c.area).any({ s => s.rect.w < 2 || s.rect.h < 2 }),
+                .None => false,
+            }
+            if crushed {
                 c.edits = before
                 c.place()
             }
@@ -129,6 +135,12 @@ fn Core.act_on_pane(mut c: Core, a: Action) {
         .SetRatio { path, ratio } => {
             let .Some(m) = divider(c.client.tabs[i].root, path, ratio) else { return }
             c.edit(.Ratio { a: m.a, b: m.b, ratio: m.ratio.to_f32() })
+        },
+        .MovePane { pane, beside } => {
+            let .Some(entry) = c.entry_of(pane) else { return }
+            let .Some(to) = c.entry_of(beside) else { return }
+            c.want = .Some(pane.clone())
+            c.edit(.Beside { entry, beside: to })
         },
         .NextSplitTab => c.step_split_tab(focus, true),
         .PreviousSplitTab => c.step_split_tab(focus, false),
@@ -167,6 +179,12 @@ fn Core.step_split_tab(mut c: Core, focus: PaneId, on: bool) {
     if next is .Some(p) { let _ = c.focus_pane(p) }
 }
 
+/// The id a pane has in the layout.
+fn Core.entry_of(c: Core, pane: PaneId) -> Option<Vec<u8>> {
+    for t in c.client.tabs { for s in t.root.slots() { for e in s.entries { if e.pane == pane { return .Some(e.entry.clone()) } } } }
+    .None
+}
+
 fn Core.split(mut c: Core, from: PaneId, dir: SplitDir) {
     let .Some(i) = c.pane_at(from) else { return }
     let .Some(m) = c.member_of(from) else {
@@ -174,8 +192,7 @@ fn Core.split(mut c: Core, from: PaneId, dir: SplitDir) {
         return
     }
     let member = m.to_owned()
-    let entry: Vec<u8> = []
-    for t in c.client.tabs { for s in t.root.slots() { for e in s.entries { if e.pane == from { entry = e.entry.clone() } } } }
+    let entry = c.entry_of(from) ?? { return }
     let cols = c.client.panes[i].replica.screen.cols()
     let rows = c.client.panes[i].replica.screen.rows()
     if dir is .Horizontal { cols = std.num.max(cols / 2, 2) } else { rows = std.num.max(rows / 2, 2) }

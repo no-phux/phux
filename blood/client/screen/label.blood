@@ -5,7 +5,7 @@ namespace bphux.screen
 const SHELLS: [str; 9] = ["zsh", "bash", "fish", "sh", "dash", "ksh", "nu", "pwsh", "login"]
 
 /// The program that runs in the pane, as far as this client knows.
-fn program(p: bphux.state.Pane) -> str { p.agent.clone() }
+fn program(p: bphux.state.Pane) -> str { if p.foreground.is_empty() { p.agent.clone() } else { p.foreground.clone() } }
 
 pub fn pane_name(p: bphux.state.Pane) -> str {
     let name = p.title.trim()

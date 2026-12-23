@@ -45,6 +45,7 @@ pub struct Look {
 
 /// The shipped bar, from `crates/phux-config/src/default/status-and-chrome.toml`.
 const SHIPPED: str = """
+[status]
 left = [
   { kind = "windows", format = " {index} {name} ", separator = " ", active = { fg = "theme.accent", bg = "theme.selection_bg", bold = true }, inactive = { fg = "theme.dim" }, index = { fg = "theme.border" } },
   { kind = "button", label = "+", action = "new-tab", style = { fg = "theme.dim", bold = true } },
@@ -74,9 +75,38 @@ fn count_of(v: toml.Value, key: str, otherwise: u64) -> u64 {
     if n < 0 { otherwise } else { n.to_u64() }
 }
 
+/// `top` merged into `base`: tables by key, `x-append` onto the array `x`, anything else replaced.
+fn laid_over(base: toml.Value, top: toml.Value) -> toml.Value {
+    let .Table { entries: old } = base else { return top.clone() }
+    let .Table { entries: new } = top else { return top.clone() }
+    let out: Vec<toml.Entry> = old.clone()
+    for appends in [false, true] {
+        for e in new {
+            if e.key.ends_with("-append") != appends { continue }
+            let key = if appends { e.key[0..e.key.len() - "-append".len()].clone() } else { e.key.clone() }
+            let at = out.len()
+            for i in 0..out.len() { if out[i].key == key { at = i } }
+            if at == out.len() { out.push(toml.Entry { key, value: e.value.clone() }); continue }
+            if appends {
+                let items: Vec<toml.Value> = if out[at].value is .Array { items: had } { had.clone() } else { [] }
+                if e.value is .Array { items: more } { for v in more { items.push(v.clone()) } }
+                out[at].value = .Array { items }
+            } else {
+                out[at].value = laid_over(out[at].value, e.value)
+            }
+        }
+    }
+    .Table { entries: out }
+}
+
 /// The look for a config file's text and a terminal.
-pub fn Look.read(text: str, outer: Outer) -> Look {
-    let v = parsed(text) ?? empty_table()
+pub fn Look.read(text: str, outer: Outer) -> Look { Look.layered([text.clone()], outer) }
+
+/// The same for a config that extends others: their texts, oldest first. One that does not parse is
+/// left out.
+pub fn Look.layered(layers: Vec<str>, outer: Outer) -> Look {
+    let v = parsed(SHIPPED) ?? empty_table()
+    for text in layers { if parsed(text) is .Some(top) { v = laid_over(v, top) } }
     let theme = Theme.house(outer)
     let colors = table(v, "theme")
     for i in 0..24 {
@@ -84,18 +114,17 @@ pub fn Look.read(text: str, outer: Outer) -> Look {
         if parse_color(spec) is .Some(c) { theme.slots[i] = c }
     }
     let status = table(v, "status")
-    let shipped = parsed(SHIPPED) ?? empty_table()
     let sidebar = table(v, "sidebar")
     let chrome = table(v, "chrome")
     let keys = table(v, "keybindings")
     Look {
         edge: if (status.get_str("position") ?? "top") == "bottom" { .Bottom } else { .Top },
-        left: slot_of(status, shipped, "left", theme),
-        center: slot_of(status, shipped, "center", theme),
-        right: slot_of(status, shipped, "right", theme),
+        left: slot_of(status, "left", theme),
+        center: slot_of(status, "center", theme),
+        right: slot_of(status, "right", theme),
         width: count_of(sidebar, "width", 20),
         side: if (sidebar.get_str("position") ?? "left") == "right" { .Right } else { .Left },
-        rail: sidebar.get_bool("rail") ?? false,
+        rail: sidebar.get_bool("rail") ?? true,
         agents_share: std.num.min(count_of(sidebar, "agents-share", 50), 100),
         compact_cols: count_of(chrome, "compact-cols", 64),
         compact_rows: count_of(chrome, "compact-rows", 18),
@@ -106,8 +135,8 @@ pub fn Look.read(text: str, outer: Outer) -> Look {
     }
 }
 
-fn slot_of(status: toml.Value, shipped: toml.Value, key: str, t: Theme) -> Vec<Slotted> {
-    let entries = status.get_array(key) ?? shipped.get_array(key) ?? []
+fn slot_of(status: toml.Value, key: str, t: Theme) -> Vec<Slotted> {
+    let entries = status.get_array(key) ?? []
     let out: Vec<Slotted> = []
     for e in entries {
         // A bare string is a kind with no options.
@@ -143,7 +172,7 @@ fn widget_of(kind: str, e: toml.Value, t: Theme) -> Option<Widget> {
     if kind == "time" { return .Some(.Time { format: e.get_str("format") ?? "%H:%M" }) }
     if kind == "button" {
         let .Some(action) = e.get_str("action") else { return .None }
-        return .Some(.Button { label: e.get_str("label") ?? "+", action, style: style_of(e, "style", t) ?? bold })
+        return .Some(.Button { label: e.get_str("label") ?? "+", action, style: bold })
     }
     if kind == "switch" {
         return .Some(.Button {

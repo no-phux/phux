@@ -1,0 +1,102 @@
+/// Going somewhere by name: a pane, the session before, a line that was found, a link.
+namespace bphux.input
+
+const KEYS: str = "[keybindings.global]\n\"F1\" = { action = \"focus-pane\", tab = 1, pane = 0 }\n\"F2\" = { action = \"focus-pane\", window = 0, pane = 1 }\n\"F3\" = { action = \"focus-pane\", tab = 0, pane = 9 }\n"
+const F1: str = "\x1bOP"
+const F2: str = "\x1bOQ"
+const F3: str = "\x1bOR"
+
+fn Rig.said(r: Rig) -> str {
+    let n = r.core.client.notices.len()
+    if n == 0 { "" } else { r.core.client.notices[n - 1].text.clone() }
+}
+
+test "focus-pane counts tabs and panes from 0" {
+    let r = Rig.new(KEYS)
+    r.send(F1)
+    assert r.core.client.focus() == .Some(pid(3))
+    r.send(F2)
+    assert r.core.client.focus() == .Some(pid(2))
+    r.send(F3)
+    assert r.core.client.focus() == .Some(pid(2))
+}
+
+test "last-session goes back and forth, by the session's name now" {
+    let r = Rig.new("")
+    r.send("\x01)")
+    assert !r.did.any({ a => a is .SwitchSession { .. } })
+    r.core.client.session = bphux.state.SessionRow { id: 2, name: "two" }
+    r.core.client.sessions[0].name = "uno"
+    r.send("\x01)")
+    assert r.did.any({ a => if a is .SwitchSession { name } { name == "uno" } else { false } })
+    r.core.client.session = bphux.state.SessionRow { id: 1, name: "uno" }
+    r.send("\x01)")
+    assert r.did.any({ a => if a is .SwitchSession { name } { name == "two" } else { false } })
+    // A session that ended is not gone back to.
+    r.core.client.sessions.truncate(1)
+    r.send("\x01)")
+    assert !r.did.any({ a => a is .SwitchSession { .. } })
+}
+
+test "a found line opens copy mode there, and n goes on from it" {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = \"find-in-panes\"\n")
+    r.print(3, "boom one\r\nboom two\r\n")
+    for _ in 0..60u64 { r.print(3, "more\r\n") }
+    r.send("${F1}boom\r")
+    assert r.core.client.overlay is .Some(o) && o is .Menu { rows, .. } && rows.len() == 2 && rows[0].label == "boom two" && rows[0].detail == "@3 · 60 up"
+    r.send("\r")
+    assert r.core.client.focus() == .Some(pid(3))
+    let .Some(p) = r.core.client.pane(pid(3)) else { std.test.assert_eq("a pane", false, true); return }
+    assert r.core.client.copy is .Some(k) && k.cursor.row == 1 && selected_text(p.replica.screen, k) == "boom"
+    assert p.scroll > 0
+    r.send("N")
+    r.send("n")
+    r.send("n")
+    assert r.core.client.copy is .Some(k) && k.cursor.row < 2
+}
+
+test "looking for what no pane shows says so" {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = \"find-in-panes\"\n\"F2\" = \"url-picker\"\n")
+    r.send("${F1}boom\r")
+    assert r.core.client.overlay is .None
+    std.test.assert_eq("said ${r.said()}", r.said(), "No pane shows \"boom\".")
+    r.send(F2)
+    std.test.assert_eq("said ${r.said()}", r.said(), "no links in this pane")
+}
+
+test "url-picker copies the link chosen" {
+    let r = Rig.new("[keybindings.global]\n\"F2\" = \"url-picker\"\n")
+    r.print(1, "see https://a.example/one and https://b.example/two.")
+    r.send("${F2}\x1b[B\r")
+    std.test.assert_eq("clip ${r.clip()}", r.clip(), "https://a.example/one")
+}
+
+test "a search that finds nothing says so until the next key" {
+    let r = Rig.new("")
+    r.print(1, "words")
+    r.send("\x01[/nope\r")
+    assert r.core.client.copy is .Some(k) && k.missed
+    r.send("h")
+    assert r.core.client.copy is .Some(k) && !k.missed
+    r.send("/word\r")
+    assert r.core.client.copy is .Some(k) && !k.missed
+}
+
+test "move-pane lists every other pane and moves the focused one beside the one chosen" {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = \"move-pane\"\n\"F2\" = { action = \"move-pane\", target = 3 }\n\"F3\" = { action = \"move-pane\", target = 8 }\n")
+    r.send(F1)
+    assert r.core.client.overlay is .Some(o) && o is .Menu { rows, .. } && rows.len() == 2 && rows[0].detail == "@2" && rows[1].detail == "@3"
+    for keys in ["\x1b[B\r", F2] {
+        r.send(keys)
+        // Down, then Enter: the third pane.
+        assert r.did.any({ a => if a is .MovePane { pane, beside } { pane == pid(1) && beside == pid(3) } else { false } })
+    }
+    r.send(F3)
+    std.test.assert_eq("said ${r.said()}", r.said(), "no pane @8 in this session")
+}
+
+test "copy-pane-link is the pane's address" {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = \"copy-pane-link\"\n")
+    r.send(F1)
+    std.test.assert_eq("clip ${r.clip()}", r.clip(), "phux://pane/@1")
+}

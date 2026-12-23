@@ -1,0 +1,189 @@
+/// The mouse: focus, dividers, the wheel, copying by dragging, and what a program asked to see.
+namespace bphux.input
+
+/// What a held button is doing. It has the mouse until it comes up.
+enum Drag {
+    None,
+    /// `area` is the whole split.
+    Divider { path: Vec<bool>, upright: bool, area: bphux.state.Rect },
+    /// The program in this pane has it.
+    Program { pane: bphux.state.PaneId },
+    /// Selecting text. `moved` once it left the first cell.
+    Copy { pane: bphux.state.PaneId, moved: bool },
+}
+
+/// The last left press, to know a double click by.
+struct Click { pane: Option<bphux.state.PaneId> = .None, col: u64 = 0, row: u64 = 0, at_ns: u64 = 0, count: u64 = 0 }
+
+const REPEAT_NS: u64 = 500000000
+const WHEEL_ROWS: i64 = 3
+
+/// 1, 2 or 3 for the presses in quick succession on one cell. A fourth begins again.
+fn Click.press(mut k: Click, pane: bphux.state.PaneId, col: u64, row: u64, now_ns: u64) -> u64 {
+    let again = if k.pane is .Some(p) { p == pane && k.col == col && k.row == row && now_ns - std.num.min(k.at_ns, now_ns) <= REPEAT_NS } else { false }
+    k.count = if again { k.count % 3 + 1 } else { 1 }
+    k.pane = .Some(pane.clone())
+    k.col = col
+    k.row = row
+    k.at_ns = now_ns
+    k.count
+}
+
+/// The ratio that puts the divider under the pointer: the inverse of how a split shares its cells.
+fn ratio_at(area: bphux.state.Rect, upright: bool, col: u64, row: u64) -> f64 {
+    let from = if upright { area.x } else { area.y }
+    let len = if upright { area.w } else { area.h }
+    let at = if upright { col } else { row }
+    if len < 2 { return 0.5 }
+    let first = std.num.min(at - std.num.min(at, from), len - 1)
+    first.to_f64() / (len - 1).to_f64()
+}
+
+/// The pane's own cell nearest to a cell of the terminal.
+fn cell_in(c: bphux.state.Client, s: bphux.screen.Screen, pane: bphux.state.PaneId, col: u64, row: u64) -> Option<(u64, u64)> {
+    let .Some(p) = c.pane(pane) else { return .None }
+    for t in s.placed(c) {
+        if t.pane != pane { continue }
+        let r = bphux.screen.letterbox(t.rect, p.replica.screen.cols(), p.replica.screen.rows())
+        if r.w == 0 || r.h == 0 { return .None }
+        return .Some((std.num.min(col - std.num.min(col, r.x), r.w - 1), std.num.min(row - std.num.min(row, r.y), r.h - 1)))
+    }
+    .None
+}
+
+/// Ends copy mode where the person is reading. `LeaveCopy` alone goes back to the live screen.
+fn Input.leave_in_place(mut i: Input, p: bphux.state.Pane) {
+    i.out.push(.LeaveCopy)
+    if p.scroll > 0 { i.out.push(.Scroll { pane: p.id.clone(), rows: p.scroll.to_i64() }) }
+}
+
+fn wants_mouse(p: bphux.state.Pane) -> bool { p.ended is .None && !(p.replica.screen.modes().mouse_tracking is .None) }
+
+fn Input.mouse(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, m: bphux.state.Mouse, now_ns: u64) {
+    let wheel = m.button == B_WHEEL_UP || m.button == B_WHEEL_DOWN
+    if c.overlay is .Some(o) {
+        i.drag = .None
+        if !(m.kind is .Down) { return }
+        if o is .WhichKey { i.map.reset(); i.out.push(.Dismiss); return }
+        if wheel && (o is .Menu { .. } || o is .Help { .. }) {
+            let key = named(if m.button == B_WHEEL_UP { K_UP } else { K_DOWN }, 0)
+            i.overlay_key(c, o, key)
+        } else if !wheel { i.overlay_press(c, o, s.hit(c, m.col, m.row), m.button) }
+        return
+    }
+    if !(i.drag is .None) { i.dragged(c, s, m); return }
+    let hit = s.hit(c, m.col, m.row)
+    match hit {
+        .Pane { pane, col, row } => i.on_pane(c, pane, bphux.state.Mouse { col, row, ..m }, now_ns),
+        .Divider { path, upright, area } => {
+            if m.kind is .Down && m.button == B_LEFT { i.drag = .Divider { path: path.clone(), upright, area } }
+        },
+        .Tab { index } => { if m.kind is .Down && m.button == B_LEFT { i.out.push(.SelectTab { index }) } },
+        .Session { name } => { if m.kind is .Down && m.button == B_LEFT { i.out.push(.SwitchSession { name: name.clone() }) } },
+        .Button { action } => { if m.kind is .Down && m.button == B_LEFT { i.run(c, focus_of(c), Named.bare(canonical_action(action))) } },
+        // Only an overlay has these.
+        .Row { .. } | .Answer { .. } | .Overlay | .Nothing => {},
+    }
+}
+
+/// `m` is in the pane's own cells.
+fn Input.on_pane(mut i: Input, c: bphux.state.Client, pane: bphux.state.PaneId, m: bphux.state.Mouse, now_ns: u64) {
+    let .Some(p) = c.pane(pane) else { return }
+    if m.button == B_WHEEL_UP || m.button == B_WHEEL_DOWN {
+        if m.kind is .Down { i.wheel(c, p, m) }
+        return
+    }
+    let focused = focus_of(c) == .Some(pane.clone())
+    if !(m.kind is .Down) {
+        // Motion with nothing held: only a program that asked for all of it.
+        if m.kind is .Move && wants_mouse(p) && p.replica.screen.modes().mouse_tracking == .Any { i.out.push(.SendMouse { pane: pane.clone(), mouse: m }) }
+        return
+    }
+    if !focused { i.out.push(.FocusPane { pane: pane.clone() }) }
+    // Ctrl takes the text of a program that has the mouse.
+    let own = m.button == B_LEFT && m.mods & CTRL != 0
+    if wants_mouse(p) && !own {
+        if c.copy is .Some(_) { i.leave_in_place(p) }
+        i.drag = .Program { pane: pane.clone() }
+        i.out.push(.SendMouse { pane: pane.clone(), mouse: m })
+        return
+    }
+    if m.button == B_RIGHT {
+        if c.copy is .Some(_) { i.leave_in_place(p) }
+        i.out.push(pane_menu(c, .Some(pane.clone()), i.map))
+        return
+    }
+    if m.button != B_LEFT || !p.replica.drawable() { return }
+    let n = i.click.press(pane, m.col, m.row, now_ns)
+    let at = bphux.state.Pos { row: Eye.of(p, p.scroll).top() + m.row, col: m.col }
+    i.copy_keys.taking = n
+    i.drag = .Copy { pane: pane.clone(), moved: false }
+    i.start(c, .SetCopy { copy: bphux.state.Copy { pane: pane.clone(), cursor: at, anchor: .Some(at), shape: if m.mods & ALT != 0 { .Block } else { .Char } } })
+}
+
+fn Input.wheel(mut i: Input, c: bphux.state.Client, p: bphux.state.Pane, m: bphux.state.Mouse) {
+    let up = m.button == B_WHEEL_UP
+    let copying = if c.copy is .Some(k) { k.pane == p.id } else { false }
+    if !copying {
+        if wants_mouse(p) { i.out.push(.SendMouse { pane: p.id.clone(), mouse: m }); return }
+        // A pager reads the arrow keys. Keys go only to the focused pane.
+        if p.replica.screen.is_alt_screen() {
+            if p.replica.screen.modes().alt_scroll && focus_of(c) == .Some(p.id.clone()) && p.ended is .None {
+                for _ in 0..WHEEL_ROWS { i.out.push(.SendKey { key: named(if up { K_UP } else { K_DOWN }, 0) }) }
+            }
+            return
+        }
+    }
+    let eye = Eye.of(p, p.scroll)
+    let by = if up { WHEEL_ROWS } else { -WHEEL_ROWS }
+    if c.copy is .Some(was) && copying {
+        let copy = was.clone()
+        eye.move_by(mut copy, by, false)
+        i.out.push(.SetCopy { copy })
+    } else {
+        let scratch = bphux.state.Copy { pane: p.id.clone(), cursor: bphux.state.Pos {} }
+        eye.move_by(mut scratch, by, false)
+    }
+    i.scroll_to(p, eye)
+}
+
+/// The mouse while a button is held on something.
+fn Input.dragged(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, m: bphux.state.Mouse) {
+    let ends = m.kind is .Up
+    let wheel = m.button == B_WHEEL_UP || m.button == B_WHEEL_DOWN
+    // Another button's press while one is held means nothing.
+    if m.kind is .Down && !wheel { return }
+    match i.drag.clone() {
+        .None => {},
+        .Divider { path, upright, area } => {
+            if ends { i.drag = .None }
+            if !wheel { i.out.push(.SetRatio { path: path.clone(), ratio: ratio_at(area, upright, m.col, m.row) }) }
+        },
+        .Program { pane } => {
+            if ends { i.drag = .None }
+            if cell_in(c, s, pane, m.col, m.row) is .Some(at) { i.out.push(.SendMouse { pane: pane.clone(), mouse: bphux.state.Mouse { col: at.0, row: at.1, ..m } }) }
+        },
+        .Copy { pane, moved } => {
+            if ends { i.drag = .None }
+            let .Some(was) = c.copy else { i.drag = .None; return }
+            let .Some(p) = c.pane(pane) else { i.drag = .None; return }
+            if wheel { i.wheel(c, p, m); i.drag = .Copy { pane: pane.clone(), moved: true }; return }
+            let .Some(at) = cell_in(c, s, pane, m.col, m.row) else { return }
+            let copy = was.clone()
+            copy.cursor = bphux.state.Pos { row: Eye.of(p, p.scroll).top() + at.1, col: at.0 }
+            let left = moved || copy.anchor != .Some(copy.cursor)
+            if !ends {
+                i.drag = .Copy { pane: pane.clone(), moved: left }
+                i.out.push(.SetCopy { copy })
+                return
+            }
+            let t = p.replica.screen
+            let text = if copy.anchor != .Some(copy.cursor) { selected_text(t, copy) }
+                else { match i.copy_keys.taking { 2 => word_text(t, copy.cursor), 3 => line_text(t, copy.cursor, false), _ => "" } }
+            i.leave_in_place(p)
+            if !text.is_empty() { i.out.push(.CopyText { text }) }
+            // A click on a pane whose program is gone closes it.
+            else if !left && p.ended is .Some(_) { i.out.push(.ClosePane { pane: pane.clone() }) }
+        },
+    }
+}
