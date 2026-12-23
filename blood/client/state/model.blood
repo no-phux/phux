@@ -172,10 +172,11 @@ pub struct Copy {
 }
 
 /// What becomes of what phux printed: its last line is said, alone or after `before`, or a card of it
-/// all, or the session its JSON names is gone to. The last three are about approvals: their list is
-/// shown, or one of them in full, or what came of deciding one.
+/// all, or the session its JSON names is gone to. Three are about approvals: their list is shown, or
+/// one of them in full, or what came of deciding one. The last two are about settings: all of them
+/// are shown, or `key` was written, `back` to what it was.
 @derive(Eq, Show)
-pub enum Then { SayLast, SayAfter { before: str }, ShowAll, GoToSession, Approvals, Review { id: str }, Decided { id: str, approve: bool } }
+pub enum Then { SayLast, SayAfter { before: str }, ShowAll, GoToSession, Approvals, Review { id: str }, Decided { id: str, approve: bool }, Settings, SettingSaved { key: str, back: bool } }
 
 /// Which agents the sidebar lists.
 @derive(Copy, Eq, Show)

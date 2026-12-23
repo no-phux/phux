@@ -217,6 +217,7 @@ fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
         "session-actions" => .Some(session_actions(c, a)),
         "restore-sessions" => .Some(restore_sessions()),
         "approvals" => .Some(list_approvals()),
+        "settings" => .Some(open_settings()),
         "agent-fleet" => .Some(agent_fleet(c)),
         "fork-agent" => .Some(fork_agent(focus, a.str_arg("place") == .Some("tab"))),
         "organize" | "organize-session" | "organize-undo" => .Some(organize(c, a.name)),

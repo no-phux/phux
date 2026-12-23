@@ -5,10 +5,11 @@ fn Input.show(mut i: Input, move overlay: bphux.state.Overlay) { i.out.push(.Sho
 
 fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay, k: bphux.state.Key) {
     if o is .Link { .. } { i.out.push(link_key(k)); return }
+    if o is .Settings { page } { i.settings_key(c, page, k); return }
     if k.code == K_ESCAPE { i.out.push(.Dismiss); return }
     match o {
         .Toast { .. } => i.out.push(.Dismiss),
-        .WhichKey | .Card { .. } | .Sheet { .. } | .Link { .. } | .SidebarCursor { .. } | .Wait { .. } => {},
+        .WhichKey | .Card { .. } | .Sheet { .. } | .Settings { .. } | .Link { .. } | .SidebarCursor { .. } | .Wait { .. } => {},
         .Paths { .. } => i.paths_key(c, o, k),
         .Help { scroll } => match k.code {
             K_UP | K_K => i.show(.Help { scroll: scroll - std.num.min(scroll, 1) }),
@@ -134,6 +135,7 @@ fn Input.overlay_press(mut i: Input, c: bphux.state.Client, o: bphux.state.Overl
         return
     }
     if o is .Link { .. } { i.out.push(link_press(hit, button)); return }
+    if o is .Settings { page } && !(hit is .Nothing) { if button == B_LEFT { i.settings_press(c, page, hit) }; return }
     match hit {
         .Row { index } => {
             if button != B_LEFT { return }
@@ -174,6 +176,7 @@ fn Input.overlay_paste(mut i: Input, o: bphux.state.Overlay, text: str) {
             if line.text != query { i.search_paths(pane, root, line) }
         },
         .Link { .. } => i.out.push(.LinkTouch),
+        .Settings { page } => i.out.push(.Show { overlay: settings_paste(page, text) }),
         _ => {},
     }
 }

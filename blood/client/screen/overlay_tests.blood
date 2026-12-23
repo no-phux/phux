@@ -112,6 +112,7 @@ test "every overlay fits any screen" (seed: u64) {
         .Prompt { ask: .RenameTab, text: long.clone(), cursor: long.len() }, .Confirm { text: long.clone(), yes: .KillSession }, .PaneNumbers,
         listing(t.pick(30), t.pick(40)), .Wait { text: long.clone() },
         .Sheet { title: long.clone(), lines: [long.clone(), "", long.clone()], scroll: t.pick(12), keys: [], foot: long.clone() },
+        .Settings { page: settings_sample(t.pick(12), t.pick(5), long) }, .Settings { page: bphux.state.SettingsPage { broken: long.clone() } },
     ]
     for o in all {
         c.overlay = .Some(o.clone())
