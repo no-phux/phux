@@ -37,6 +37,8 @@ pub struct Viewer<'a> {
     sees_block: &'a dyn Fn(&Block) -> bool,
     /// Nothing is hidden, not even what this build can't read.
     everything: bool,
+    /// The block that reads or asks, which always knows of itself.
+    own: Option<BlockKey>,
 }
 
 impl std::fmt::Debug for Viewer<'_> {
@@ -55,6 +57,7 @@ impl<'a> Viewer<'a> {
             sees_session: &|_| true,
             sees_block: &|_| true,
             everything: true,
+            own: None,
         }
     }
 
@@ -69,6 +72,18 @@ impl<'a> Viewer<'a> {
             sees_session: session,
             sees_block: block,
             everything: false,
+            own: None,
+        }
+    }
+
+    /// The same, when it is this block that reads or asks and the server
+    /// confirmed it. Whatever may be hidden from it, it knows of itself.
+    #[must_use]
+    pub fn asking_as(self, block: Option<BlockRef>, model: &Model) -> Self {
+        let own = block.and_then(|block| at(model, block));
+        Self {
+            own: own.map(|block| block.key),
+            ..self
         }
     }
 
@@ -82,7 +97,9 @@ impl<'a> Viewer<'a> {
 
     /// Whether they may know of a block with this row.
     pub(super) fn sees_row(&self, block: &Block) -> bool {
-        self.everything || (self.sees_session(block.session) && (self.sees_block)(block))
+        self.everything
+            || self.own == Some(block.key)
+            || (self.sees_session(block.session) && (self.sees_block)(block))
     }
 }
 
