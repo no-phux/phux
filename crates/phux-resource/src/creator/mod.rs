@@ -49,8 +49,10 @@
 //! 4. **No run goes on without a block.** When a block leaves with a run that
 //!    is not over, bound ones included, its creator gets `block_closed`. The
 //!    stop is stored and said again after each registration until it is
-//!    answered.
-//! 5. **`list_done` loses only runs of the caller's own line.** One that is
+//!    answered. A stop of a run whose block stays is said again too, to
+//!    whoever takes the run back while it is stopping.
+//! 5. **`list_done` loses only runs of the caller's own line**, or of lines
+//!    whose proofs were cancelled: the next to register answers for those. One that is
 //!    still starting is asked for again instead, unless the server runs it
 //!    itself. If `list_done` never comes, runs stay as they are.
 //! 6. **An answer counts only from the connection that was asked**, and what
@@ -65,7 +67,9 @@
 //! 9. **Everything sent is paid for and bounded** ([`Limits`]). Credit is given
 //!    back once a message is taken in and stored, never when someone read it.
 //!    A message that is not paid for ends the connection unread. A linked
-//!    creator has no credit; one that fills its queue is marked down.
+//!    creator has no credit; one that fills its queue is marked down. A
+//!    stream of its that says too much is not that: it loses what waits, and
+//!    starts over from a picture the server asks for.
 //! 10. **A creator's word is only that.** Whom it names is recorded as
 //!     vouched, and never as evidence of a person. A process a program of
 //!     its own names is not used before the server has seen it itself.

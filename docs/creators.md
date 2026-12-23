@@ -663,7 +663,7 @@ export class Lines {
 | `block_view` | `block_cut` |
 | `block_answer` | `answer_taken` |
 | `block_save` | `block_saved` |
-| `block_stop` | `block_ended`, once it has |
+| `block_stop` | `block_ended`, once it has. It may come again after `run_answered` |
 | `block_closed` | One of [these](#someone-closes-it-in-phux) |
 | `block_resize`, `credit` | |
 | `refused` | Nothing. Log it: it says which of your messages was wrong, and why |
@@ -701,7 +701,7 @@ The exact JSON of each is in the
 
 ## Test yours
 
-`phux-creator-kit` runs 31 checks against any creator, also one that is a
+`phux-creator-kit` runs 32 checks against any creator, also one that is a
 program of its own. It cuts the connection after every message, repeats what
 phux may repeat and tries what strangers may try. See
 [its own stand-ins](../crates/phux-creator-kit/src/stand_in/) for two small

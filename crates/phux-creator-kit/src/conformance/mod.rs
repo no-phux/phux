@@ -121,6 +121,7 @@ pub fn check_on<S: Subject, C: Core>(
         life::says_again_how_a_run_ended,
         life::heeds_only_its_own_registration_and_run,
         life::answers_for_what_was_closed_while_it_was_away,
+        life::stops_what_was_stopped_while_it_was_away,
         using::answers_every_read_and_changes_nothing,
         using::loses_no_record,
         using::does_a_repeated_call_once,

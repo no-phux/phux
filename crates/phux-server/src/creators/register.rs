@@ -3,7 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use phux_core::Stamp;
-use phux_core::block::{BlockKey, Caller, CreatorGeneration, CreatorName, Facts, Home, Op, RunId};
+use phux_core::block::{
+    BlockKey, CreatorGeneration, CreatorName, Facts, Home, Op, RunId, RunState,
+};
 use phux_resource::creator::{
     Contributed, Declaration, Limits, MAX_BLOCKS, MAX_EVENT_BYTES, MAX_LINE_BYTES, MAX_OPEN_ASKS,
     MAX_RECORD_BYTES, MAX_SNAPSHOT_BYTES, OnRecord, Ready, RefusedCode, Secret, ToCreator,
@@ -13,7 +15,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::conn::CREDIT;
 use super::registry::{ConnId, Failed, Registration, Registry, base_of, is_open, store};
-use super::{Around, Beside, Keep, ProofHash};
+use super::{Around, Keep, ProofHash};
 
 pub(super) fn hash(proof: &Secret) -> ProofHash {
     Sha256::digest(proof.as_bytes()).into()
@@ -89,11 +91,13 @@ impl<K: Keep, A: Around> Registry<K, A> {
             self.say(before, ToCreator::CreatorReplaced);
             self.drop_conn(before, "its successor registered");
         }
-        let runs = self.on_record(&name, proof.map(|_| line));
-        // Only a run of its own line is its to lose. The others it was merely
-        // offered: whoever has one may be back in a moment.
-        let expected = runs.iter().filter(|_| proof.is_some());
-        let expected = expected.map(|run| (run.block.block, run.run)).collect();
+        let runs = self.on_record(&name, line, proof.is_some());
+        // Only what is of its own line is its to lose, or what nobody can
+        // prove is theirs. The rest it was merely offered: whoever has it may
+        // be back in a moment.
+        let expected = runs.iter().map(|run| (run.block.block, run.run));
+        let expected = expected.filter(|run| self.is_claimed_by(&name, *run, &line));
+        let expected = expected.collect();
         let registered = Registration {
             generation,
             declaration: read.declaration,
@@ -130,9 +134,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             .filter(|block| block.made_by.creator == name)
             .map(|block| block.key)
             .collect();
-        for block in ours {
-            self.refresh_facts(block, now);
-        }
+        self.refresh_facts(&ours, now);
         Ok(())
     }
 
@@ -160,17 +162,23 @@ impl<K: Keep, A: Around> Registry<K, A> {
         let stops = stops.map(|stop| (stop.block, stop.run.id));
         let homes = runs.chain(stops).filter_map(|run| self.homes.get(&run));
         let up = self.conns_of(name).map(|(_, at)| at.line);
-        homes.copied().chain(up).collect()
+        let homes = homes.flat_map(|lines| [lines.began, lines.last]);
+        homes.chain(up).collect()
     }
 
-    /// The line a run began in. One nobody noted belongs to none.
-    pub(super) fn home_of(&self, block: BlockKey, run: RunId) -> Option<ProofHash> {
-        self.homes.get(&(block, run)).copied()
+    /// Whether a line answers for a run: it had it, or nobody can prove any
+    /// more that it is theirs. After a cancelled proof, or for a run nobody
+    /// noted, that is the first one to register.
+    fn is_claimed_by(&self, name: &CreatorName, run: (BlockKey, RunId), line: &ProofHash) -> bool {
+        self.homes.get(&run).is_none_or(|lines| {
+            let is_lost = |line: &ProofHash| !self.is_provable(name, line);
+            lines.has(line) || (is_lost(&lines.began) && is_lost(&lines.last))
+        })
     }
 
-    /// The runs a creator may take back: those that began in its line,
-    /// whoever has them meanwhile, or without a proof every one nobody has.
-    fn on_record(&self, name: &CreatorName, line: Option<ProofHash>) -> Vec<OnRecord> {
+    /// The runs a creator may take back: those of its own line, also when
+    /// another has them meanwhile, and without a proof every one nobody has.
+    fn on_record(&self, name: &CreatorName, line: ProofHash, is_proven: bool) -> Vec<OnRecord> {
         let blocks = self.model.blocks();
         let ours = blocks.filter(|block| {
             let is_here = block.home == Home::Here;
@@ -178,11 +186,14 @@ impl<K: Keep, A: Around> Registry<K, A> {
         });
         let runs = ours.filter_map(|block| {
             let run = block.run.as_ref()?;
-            let home = self.home_of(block.key, run.id);
-            let is_own = line.is_some() && home == line;
+            let key = (block.key, run.id);
+            let is_own = self
+                .homes
+                .get(&key)
+                .is_some_and(|lines| lines.began == line);
             let is_free = self.owner(block.key).is_none();
-            let offered = is_own || (is_free && (line.is_none() || home.is_none()));
-            if !run.state.may_be_running() || !offered {
+            let is_theirs = !is_proven || self.is_claimed_by(name, key, &line);
+            if !run.state.may_be_running() || !(is_own || (is_free && is_theirs)) {
                 return None;
             }
             let made_by = &block.made_by;
@@ -204,34 +215,38 @@ impl<K: Keep, A: Around> Registry<K, A> {
     /// A creator that was updated may declare other facts. Those a block does
     /// not fit now are tried again when it changes, and so are those that
     /// could not be stored.
-    pub(super) fn refresh_facts(&mut self, key: BlockKey, now: Stamp) {
-        self.unfit.remove(&key);
-        let Some(block) = self.model.block(key).filter(|b| b.home == Home::Here) else {
-            return;
-        };
+    pub(super) fn refresh_facts(&mut self, keys: &[BlockKey], now: Stamp) {
+        let mut stale = Vec::new();
+        for key in keys {
+            self.unfit.remove(key);
+            if let Some(facts) = self.new_facts(*key) {
+                let op = Op::SetFacts { block: *key, facts };
+                stale.push((*key, vec![op]));
+            }
+        }
+        let ops: Vec<_> = stale.iter().map(|(_, op)| op.clone()).collect();
+        let unfit = self.change_all(&ops, now);
+        let unfit = unfit.unwrap_or_else(|_| (0..stale.len()).collect());
+        self.unfit.extend(unfit.into_iter().map(|n| stale[n].0));
+    }
+
+    /// The facts its creator declares for a block now, if they are new.
+    fn new_facts(&self, key: BlockKey) -> Option<Facts> {
+        let block = self.model.block(key).filter(|b| b.home == Home::Here)?;
         let newest = self.conns_of(&block.made_by.creator);
-        let newest = newest.max_by_key(|(_, at)| at.generation);
-        let declared = newest.and_then(|(_, at)| at.declaration.flavor(base_of(block)));
-        let Some(facts) = declared.map(|flavor| Facts {
+        let (_, newest) = newest.max_by_key(|(_, at)| at.generation)?;
+        let flavor = newest.declaration.flavor(base_of(block))?;
+        let facts = Facts {
             can_run_again: flavor.facts.can_run_again && block.external.is_none(),
             ..flavor.facts
-        }) else {
-            return;
         };
-        if block.facts.known == facts {
-            return;
-        }
-        let op = Op::SetFacts { block: key, facts };
-        let changed = self.change(&Caller::server(), op, &[], Beside::default(), now);
-        if changed.is_err() {
-            self.unfit.insert(key);
-        }
+        (block.facts.known != facts).then_some(facts)
     }
 
     /// Everything it has was said. Runs of its own line that it did not take
     /// back are lost: they did not succeed, and they did not fail. One that
     /// was only starting may never have been asked for, so it is asked for
-    /// again.
+    /// again. All of that is one commit: a creator can have thousands.
     pub(super) fn list_done(&mut self, id: ConnId, now: Stamp) -> Result<(), Failed> {
         let Some(conn) = self.conns.get_mut(&id) else {
             return Ok(());
@@ -242,53 +257,44 @@ impl<K: Keep, A: Around> Registry<K, A> {
         };
         at.listed = true;
         let generation = at.generation;
-        let expected: Vec<_> = at.expected.iter().copied().collect();
+        let expected = at.expected.clone();
         self.ready.entry(name).or_default().insert(generation);
-        for (block, run) in expected {
-            self.not_taken_back(generation, block, run, now)?;
-            // Only now, so that a store that fails goes on where it stopped.
-            if let Some(at) = self.registration_mut(id) {
-                at.expected.remove(&(block, run));
-            }
+        let left = expected
+            .into_iter()
+            .filter_map(|(block, run)| self.not_taken_back(generation, block, run));
+        self.change_all(&left.collect::<Vec<_>>(), now)?;
+        // Only now, so that it is done again when it could not be stored.
+        if let Some(at) = self.registration_mut(id) {
+            at.expected.clear();
         }
         self.tell_released();
         Ok(())
     }
 
+    /// What to do about a run nobody took back, the best first.
     fn not_taken_back(
-        &mut self,
+        &self,
         generation: CreatorGeneration,
-        key: BlockKey,
+        block: BlockKey,
         run: RunId,
-        now: Stamp,
-    ) -> Result<(), Failed> {
-        let left = self.model.block(key).and_then(|block| {
-            let now = block.run.as_ref()?;
-            let left = now.id == run && now.generation != generation && is_open(now.state);
-            left.then_some(now.state)
-        });
-        let Some(state) = left.filter(|_| self.owner(key).is_none()) else {
-            return Ok(());
+    ) -> Option<Vec<Op>> {
+        let now = self.model.block(block)?.run.as_ref()?;
+        let is_left = now.id == run && now.generation != generation && is_open(now.state);
+        if !is_left || self.owner(block).is_some() {
+            return None;
+        }
+        let lost = Op::RunLost { block, run };
+        if now.state != RunState::Starting {
+            return Some(vec![lost]);
+        }
+        // What the server runs itself keeps no notes of what it started, so
+        // nobody can say whether it did, and core refuses to ask again.
+        let again = Op::StartAgain {
+            block,
+            run,
+            generation,
         };
-        let server = Caller::server();
-        if state == phux_core::block::RunState::Starting {
-            let op = Op::StartAgain {
-                block: key,
-                run,
-                generation,
-            };
-            match self.change(&server, op, &[], Beside::default(), now) {
-                // What the server runs itself keeps no notes of what it
-                // started, so nobody can say whether it did.
-                Err(Failed::Refused(_)) => {}
-                other => return other.map(|_| ()),
-            }
-        }
-        let op = Op::RunLost { block: key, run };
-        match self.change(&server, op, &[], Beside::default(), now) {
-            Err(Failed::Store(why)) => Err(Failed::Store(why)),
-            _ => Ok(()),
-        }
+        Some(vec![again, lost])
     }
 
     /// The owner thinks that someone else has a creator's proof. Every proof

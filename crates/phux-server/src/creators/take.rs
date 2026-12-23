@@ -21,6 +21,9 @@ struct About {
     request: Option<u32>,
 }
 
+/// How long to wait before a store that failed is tried again.
+const STORE_AGAIN_MS: u64 = 1_000;
+
 /// Said of a run whose block is gone. What crossed that on its way is
 /// dropped, and is nobody's fault.
 const CROSSED: &str = "its block is gone";
@@ -34,16 +37,34 @@ impl<K: Keep, A: Around> Registry<K, A> {
         }
     }
 
-    /// Try again to store what could not be stored. Call it a while after a
-    /// message was left waiting ([`Self::is_stalled`]).
+    /// Go on with what waits. Call it when [`Self::wakes_at`] says so.
     pub fn retry(&mut self, now: Stamp) {
         let ids: Vec<_> = self.conns.keys().copied().collect();
         for id in ids {
             self.pump(id, now);
         }
-        for block in std::mem::take(&mut self.unfit) {
-            self.refresh_facts(block, now);
+        let unfit: Vec<_> = std::mem::take(&mut self.unfit).into_iter().collect();
+        if !unfit.is_empty() {
+            self.refresh_facts(&unfit, now);
         }
+    }
+
+    /// When to call [`Self::retry`], if anything a creator said waits.
+    #[must_use]
+    pub fn wakes_at(&self, now: Stamp) -> Option<Stamp> {
+        let waiting = self.conns.values().filter(|conn| !conn.inbox.is_empty());
+        let store_again = Stamp(now.as_millis() + STORE_AGAIN_MS);
+        let wakes = waiting.map(|conn| conn.pace.rests_until(now).unwrap_or(store_again));
+        wakes.min_by_key(|at| at.as_millis())
+    }
+
+    /// Whether to read on from a connection. While what it said waits, more
+    /// would only pile up.
+    #[must_use]
+    pub fn takes_more(&self, id: ConnId) -> bool {
+        self.conns
+            .get(&id)
+            .is_some_and(|conn| conn.inbox.is_empty())
     }
 
     /// Whether anything a creator said waits to be stored.
@@ -52,15 +73,22 @@ impl<K: Keep, A: Around> Registry<K, A> {
         self.conns.values().any(|conn| !conn.inbox.is_empty())
     }
 
-    /// Take what a creator said, in order, until the store fails. The message
-    /// it failed on stays the first.
+    /// Take what a creator said, in order, until the store fails or it has
+    /// written as often as it may. The message the store failed on stays the
+    /// first.
     pub(super) fn pump(&mut self, id: ConnId, now: Stamp) {
         loop {
             let conn = self.conns.get_mut(&id);
+            let conn = conn.filter(|conn| conn.pace.rests_until(now).is_none());
             let Some((message, cost)) = conn.and_then(|conn| conn.inbox.pop_front()) else {
                 return;
             };
-            match self.take(id, &message, now) {
+            let before = self.writes;
+            let taken = self.take(id, &message, now);
+            if let Some(conn) = self.conns.get_mut(&id) {
+                conn.pace.wrote(self.writes - before, now);
+            }
+            match taken {
                 Err(Failed::Store(_)) => {
                     if let Some(conn) = self.conns.get_mut(&id) {
                         conn.inbox.push_front((message, cost));

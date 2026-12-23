@@ -25,8 +25,12 @@ impl State {
             self.faults
                 .push(format!("announcing {external}: {refused}"));
         }
+        let block = answer.as_ref().ok().and_then(Announced::owned);
         let answer = Answered::from(answer);
         self.say(id, &ToCreator::BlockAnnounced { external, answer });
+        if let Some((block, _)) = block {
+            self.stop_again(block);
+        }
     }
 
     fn announced(&mut self, id: u32, announce: Announce) -> Result<Announced, Refused> {

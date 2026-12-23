@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use phux_core::Stamp;
 use phux_core::block::{BlockKey, CreatorGeneration, CreatorName, Payload, Transition};
-use phux_server::creators::{Beside, Homes, Keep, ProofHash};
+use phux_server::creators::{Beside, Homes, Keep, Lines, ProofHash};
 use phux_server::org_store::v2::{self, Registration, Store};
 
 pub struct Stored {
@@ -63,7 +63,11 @@ impl Keep for Stored {
     }
 
     fn homes(&self) -> Result<Homes, String> {
-        self.store.homes().map_err(|e| e.to_string())
+        let homes = self.store.homes().map_err(|e| e.to_string())?;
+        let homes = homes.into_iter();
+        Ok(homes
+            .map(|(run, [began, last])| (run, Lines { began, last }))
+            .collect())
     }
 
     fn cancel_proofs(&mut self, creator: &CreatorName) -> Result<(), String> {
@@ -82,7 +86,11 @@ impl Keep for Stored {
             options: beside.options.clone(),
             saved: beside.saved.clone(),
             forget: beside.forget.clone(),
-            homes: beside.homes.clone(),
+            homes: beside
+                .homes
+                .iter()
+                .map(|(run, lines)| (*run, [lines.began, lines.last]))
+                .collect(),
         };
         let next = self.seq + 1;
         let kept = self.store.commit(transition, &beside, next, now);

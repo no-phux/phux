@@ -44,6 +44,9 @@ fn generation(value: i64) -> CreatorGeneration {
     CreatorGeneration(u64::try_from(value).unwrap_or(0))
 }
 
+/// The proof hashes of the lines a run began in and was last held by.
+pub type LineHashes = [[u8; 32]; 2];
+
 impl Store {
     /// Give a creator its next generation. It is on disk when this returns,
     /// so tell the creator only then: a crash can waste a number and never
@@ -101,19 +104,20 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// The line every run on record began in, by its proof's hash.
+    /// The lines of every run on record, each by its proof's hash: the one it
+    /// began in, and the one that had it last.
     ///
     /// # Errors
     ///
     /// [`Error`] when the store can't be read.
-    pub fn homes(&self) -> Result<BTreeMap<(BlockKey, RunId), [u8; 32]>, Error> {
-        let mut all = self
-            .conn
-            .prepare("SELECT block, run, proof_hash FROM homes")?;
+    pub fn homes(&self) -> Result<BTreeMap<(BlockKey, RunId), LineHashes>, Error> {
+        let sql = "SELECT block, run, began, last FROM homes";
+        let mut all = self.conn.prepare(sql)?;
         let rows = all.query_map([], |row| {
             let run: i64 = row.get(1)?;
             let run = RunId(u64::try_from(run).unwrap_or(0));
-            Ok(((BlockKey::from_bytes(row.get(0)?), run), row.get(2)?))
+            let lines = [row.get(2)?, row.get(3)?];
+            Ok(((BlockKey::from_bytes(row.get(0)?), run), lines))
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }

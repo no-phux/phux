@@ -7,9 +7,9 @@ use phux_core::block::{BlockKey, CreatorName, Op, RunId, RunState};
 use phux_creator_kit::toy::{Board, Echo};
 use phux_creator_kit::{Core, Restart, Use, owner};
 use phux_resource::creator::{
-    Body, Creator, Input, InputAct, InputVerdict, OpenView, Resume, Stop, Tag,
+    Body, Creator, Input, InputAct, InputVerdict, Item, OpenView, Report, Resume, Stop, Tag, ToCore,
 };
-use phux_server::creators::{Linked, QUEUED_MESSAGES};
+use phux_server::creators::{Linked, QUEUED_MESSAGES, STREAM_CHUNKS};
 
 use crate::core::{Server, new_block, nowhere, run};
 use crate::puppet::settle;
@@ -32,6 +32,9 @@ fn hold(
     tokio::task::spawn_local(async move {
         while let Some(message) = said.next().await {
             server.with(|registry, now| registry.hear(id, message, 0, now));
+            if !server.goes_on(id).await {
+                return;
+            }
         }
         server.with(|registry, _| registry.disconnected(id));
     });
@@ -139,6 +142,16 @@ fn a_carried_run_goes_on_in_the_next_server() {
     });
 }
 
+const fn is_stream(message: &ToCore) -> bool {
+    let ToCore::Reported(reported) = message else {
+        return false;
+    };
+    let Report::BlockOutput { item, .. } = &reported.report else {
+        return false;
+    };
+    matches!(item, Item::Chunk { .. } | Item::Cut { .. })
+}
+
 /// It has no credit, so its queue is what bounds it.
 #[test]
 fn a_linked_creator_that_floods_is_given_up() {
@@ -171,8 +184,9 @@ fn a_linked_creator_that_floods_is_given_up() {
         }
         settle().await;
         let mut taken = 0;
-        while said.next().await.is_some() {
-            taken += 1;
+        while let Some(message) = said.next().await {
+            // What it shows on its screen has a limit of its own.
+            taken += usize::from(!is_stream(&message));
         }
         assert_eq!(taken, QUEUED_MESSAGES);
         server.with(|registry, _| registry.disconnected(id));
@@ -181,5 +195,84 @@ fn a_linked_creator_that_floods_is_given_up() {
         let model = Core::model(&server);
         let run = model.block(block).unwrap().run.clone().unwrap();
         assert_eq!(run.state, RunState::Starting);
+    });
+}
+
+/// One noisy block starts over from a new picture. The others do not notice.
+#[test]
+fn a_noisy_stream_costs_nobody_else_anything() {
+    run(async {
+        let server = Server::new();
+        let echo = Arc::new(Echo::default());
+        let name: CreatorName = echo.declare().name;
+        let linked = hold(&server, echo, BTreeMap::new());
+        settle().await;
+        let mut blocks = Vec::new();
+        for _ in 0..2 {
+            let options = Echo::options("");
+            let opened = Core::open(&server, &name, &Echo::flavor(), options, None);
+            blocks.push(opened.await.unwrap().0);
+        }
+        let screen = tag("screen");
+        for burst in 0..3 {
+            // All of it before the server takes any: nothing here waits.
+            for _ in 0..3 * STREAM_CHUNKS {
+                let input = Input {
+                    operation: None,
+                    ..text("x")
+                };
+                let sent = server.with(|registry, _| registry.input(blocks[0], input));
+                assert!(sent.is_ok());
+            }
+            let quiet = Core::input(&server, blocks[1], text("y")).await;
+            assert_eq!(quiet, Some(InputVerdict::Taken), "burst {burst}");
+            settle().await;
+            // Whole again, and every later change still fits.
+            let (seq, bytes) = Core::stream(&server, blocks[0], &screen);
+            let view = OpenView {
+                output: screen.clone(),
+                formats: vec![tag("text/plain")],
+                size: None,
+            };
+            let cut = Core::view(&server, blocks[0], view).await.unwrap();
+            assert_eq!((seq, bytes.as_slice()), (cut.after, &cut.body[..]));
+            assert_eq!(bytes, vec![b'x'; (burst + 1) * 3 * STREAM_CHUNKS]);
+        }
+        let (_, bytes) = Core::stream(&server, blocks[1], &screen);
+        assert_eq!(bytes, b"yyy");
+        drop(linked);
+    });
+}
+
+/// An upgrade carries more runs than fit in the queue at once.
+#[test]
+fn every_carried_run_comes_back_however_many_there_are() {
+    run(async {
+        let server = Server::new();
+        let echo = Arc::new(Echo::default());
+        let name: CreatorName = echo.declare().name;
+        let linked = hold(&server, echo, BTreeMap::new());
+        settle().await;
+        let count = 2 * QUEUED_MESSAGES + 10;
+        for _ in 0..count {
+            let options = Echo::options("");
+            let opened = Core::open(&server, &name, &Echo::flavor(), options, None);
+            opened.await.unwrap();
+        }
+        let carried = linked.hand_over().await;
+        assert_eq!(carried.len(), count);
+        Core::restart(&server, Restart::Upgrade).await.unwrap();
+        drop(hold(&server, Arc::new(Echo::default()), carried));
+        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        let model = Core::model(&server);
+        let newest = model
+            .blocks()
+            .filter_map(|b| Some(b.run.as_ref()?.generation));
+        let newest = newest.max().unwrap();
+        let back = model.blocks().filter(|block| {
+            let run = block.run.as_ref().unwrap();
+            run.state == RunState::Running && run.generation == newest
+        });
+        assert_eq!(back.count(), count);
     });
 }
