@@ -144,8 +144,9 @@ fn move_menu(c: bphux.state.Client, source: bphux.state.PaneId) -> Option<bphux.
     if rows.is_empty() { .None } else { .Some(menu("Move pane beside…", move rows, 0)) }
 }
 
-/// The question of the next pane that asks one, in tab order and round again, as the answers it
+/// The question of the next pane that waits, in tab order and round again, as the answers it
 /// suggests. `Input.start` goes to that pane. A question without any is answered in the pane.
+/// A pane that waits and asks nothing is gone to.
 fn question_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>) -> Option<bphux.state.Action> {
     let first: Option<bphux.state.PaneId> = .None
     let next: Option<bphux.state.PaneId> = .None
@@ -153,7 +154,7 @@ fn question_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>) -> Op
     for t in c.tabs {
         for s in t.root.slots() {
             let id = s.pane()
-            if c.pane(id) is .Some(p) && p.ask is .Some(_) {
+            if c.pane(id) is .Some(p) && waits_here(p) {
                 if first is .None { first = .Some(id.to_owned()) }
                 if past && next is .None { next = .Some(id.to_owned()) }
             }
@@ -163,7 +164,7 @@ fn question_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>) -> Op
     if next is .None { next = first.clone() }
     let .Some(id) = next else { return .None }
     let .Some(p) = c.pane(id) else { return .None }
-    let .Some(q) = p.ask else { return .None }
+    let .Some(q) = p.ask else { return .Some(.FocusPane { pane: id.clone() }) }
     let rows: Vec<bphux.state.Choice> = []
     for text in q.answers { rows.push(bphux.state.Choice { label: text.clone(), action: .Answer { pane: id.clone(), id: q.id.clone(), text: .Some(text.clone()) } }) }
     rows.push(bphux.state.Choice { label: "Dismiss the question", action: .Answer { pane: id.clone(), id: q.id.clone(), text: .None } })

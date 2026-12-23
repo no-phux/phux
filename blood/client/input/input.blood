@@ -220,6 +220,11 @@ fn Input.run(mut i: Input, c: bphux.state.Client, on: Option<bphux.state.PaneId>
         "navigate-forward" => i.navigate(c, false),
         // Nothing asks here, so to the first pane that waits in another session.
         "next-attention" if c.waiting.len() > 0 && question_menu(c, on) is .None => i.travel(c, c.waiting[0].0, c.waiting[0].1, "", 0),
+        "next-attention" => {
+            let next = question_menu(c, on) ?? .Say { text: "no pane is waiting for an answer" }
+            if next is .FocusPane { .. } { i.save_origin(c) }
+            i.start(c, move next)
+        },
         "next-unseen" => i.next_unseen(c),
         "set-pane" => i.set_pane(on, a),
         "switch-session" if farther => i.switch_to(c, a),
