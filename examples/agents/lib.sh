@@ -34,6 +34,9 @@ _phux_server_pid=""
 
 # Start the throwaway server and block until its socket is bound.
 phux_start_server() {
+    # Without this the pane runs your login shell, with the empty HOME above.
+    mkdir -p "$XDG_CONFIG_HOME/phux"
+    printf '[defaults]\nshell = "/bin/sh"\n' >"$XDG_CONFIG_HOME/phux/config.toml"
     local attempt
     "$PHUX" server --session "$PHUX_SESSION" --socket "$PHUX_SOCKET" --exit-after-idle 60 \
         >"$EXAMPLE_TMPDIR/server.log" 2>&1 &
