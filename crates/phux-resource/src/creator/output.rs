@@ -199,6 +199,11 @@ pub struct OpenView {
     /// The viewer's size.
     #[serde(default)]
     pub size: Option<Size>,
+    /// What the viewer last sent up (`VIEW_UP`), in the terms of its format,
+    /// such as how much of what is older the picture is to have. It is good
+    /// for one picture, and a creator may leave it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub up: Option<Body>,
 }
 
 /// How one viewer of a stream is served.
