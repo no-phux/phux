@@ -8,6 +8,7 @@ fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay
     if o is .Settings { page } { i.settings_key(c, page, k); return }
     if k.code == K_ESCAPE { i.out.push(.Dismiss); return }
     match o {
+        .Toast { .. } => i.out.push(.Dismiss),
         .WhichKey | .Card { .. } | .Sheet { .. } | .Settings { .. } | .Link { .. } | .SidebarCursor { .. } | .Wait { .. } => {},
         .Paths { .. } => i.paths_key(c, o, k),
         .Help { scroll } => match k.code {

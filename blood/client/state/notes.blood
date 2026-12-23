@@ -37,8 +37,15 @@ fn Core.noted(mut c: Core, id: PaneId, json: [u8]) {
     let level = word(v, "level")
     let loud = level == "warn" || level == "error"
     let from = selector(id)
-    let text = if body.is_empty() { "${title} · from ${from}" } else { "${title} · ${body} · from ${from}" }
-    c.say(if loud { .Warning } else { .Info }, text)
+    // A box, unless the person is in the middle of something.
+    if c.client.overlay is .None && c.client.copy is .None && c.client.popup is .None {
+        let lines: Vec<str> = if body.is_empty() { [] } else { [body.clone()] }
+        lines.push("from ${from}")
+        c.client.overlay = .Some(.Toast { title: title.clone(), lines })
+    } else {
+        let text = if body.is_empty() { "${title} · from ${from}" } else { "${title} · ${body} · from ${from}" }
+        c.say(if loud { .Warning } else { .Info }, text)
+    }
     if loud || yes(v, "notify") { c.notes.push(PaneNote { pane: id.clone(), title: "${from}: ${title}", body }) }
 }
 

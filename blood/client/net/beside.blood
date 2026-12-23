@@ -125,7 +125,7 @@ fn action_failed(plugin: str, action: str, how: str, said: str, mut core: bphux.
     let room = MOST_CARD - 2
     let from = if text.len() > room { text.len() - room } else { 0 }
     for i in from..text.len() { if !text[i].is_empty() { lines.push(text[i].clone()) } }
-    core.act(.Show { overlay: .Card { title: "Plugin action failed", lines } })
+    core.act(.Show { overlay: .Toast { title: "Plugin action failed", lines } })
 }
 
 /// Runs phux against this server for the person, who goes on typing meanwhile.
