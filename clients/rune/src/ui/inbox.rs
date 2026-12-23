@@ -23,6 +23,7 @@ use crate::desk::{Desk, NoticeKind};
 use crate::inbox::{self, Item, Waiting};
 
 mod header;
+pub(crate) mod held;
 mod inline;
 mod phone;
 use header::title;
@@ -275,7 +276,16 @@ fn waiting_card(desk: &Desk, waiting: &Waiting, picked: bool, t: &Tokens) -> El 
     if picked && !phone {
         body = body.child(reply::reply(desk, t));
     }
-    body
+    body.children(held_reply(desk, &waiting.terminal, t))
+}
+
+/// The line of a reply to `terminal` that waits out its hold.
+fn held_reply(desk: &Desk, terminal: &ResourceId, t: &Tokens) -> Option<El> {
+    held::line(
+        desk,
+        |send| matches!(send, crate::desk::HeldSend::Reply { terminal: to, .. } if to == terminal),
+        t,
+    )
 }
 
 /// A desktop waiting row's clear: the item goes without a visit to its
@@ -303,7 +313,8 @@ fn approval_subject(subject: &str, phone: bool, t: &Tokens) -> El {
     }
 }
 
-fn approval_card(approval: &Approval, phone: bool, picked: bool, t: &Tokens) -> El {
+fn approval_card(desk: &Desk, approval: &Approval, picked: bool, t: &Tokens) -> El {
+    let phone = desk.phone.is_some();
     let r = &t.roles;
     let requester = format!("Asked by {}", inbox::approval_requester(approval));
     let by = text(requester.clone())
@@ -367,6 +378,11 @@ fn approval_card(approval: &Approval, phone: bool, picked: bool, t: &Tokens) -> 
             .on_press(move |d: &mut Desk| d.decide(&id, decision))
             .grow(1.0)
     };
+    let held = held::line(
+        desk,
+        |send| matches!(send, crate::desk::HeldSend::Decide { id, .. } if id == &approval.id),
+        t,
+    );
     body.child(
         row()
             .w_full()
@@ -379,6 +395,7 @@ fn approval_card(approval: &Approval, phone: bool, picked: bool, t: &Tokens) -> 
                 ButtonVariant::Submit,
             )),
     )
+    .children(held)
 }
 
 /// What a screen reader names an Inbox item: the agent or terminal and
@@ -406,7 +423,7 @@ pub(crate) fn item_key(item: &Item) -> String {
 
 fn item_row(desk: &Desk, item: &Item, index: usize, picked: bool, t: &Tokens) -> El {
     let body = match item {
-        Item::Approval(approval) => approval_card(approval, desk.phone.is_some(), picked, t),
+        Item::Approval(approval) => approval_card(desk, approval, picked, t),
         Item::Terminal(waiting) => waiting_card(desk, waiting, picked, t),
     };
     let row = el()

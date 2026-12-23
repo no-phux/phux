@@ -74,6 +74,10 @@ impl Desk {
             return false;
         }
         phux_perf::echo_hop::record("stdin");
+        // Esc takes back an answer still waiting out its hold, wherever it was given.
+        if event.key == rune::Key::Escape && self.undo_held_answer() {
+            return true;
+        }
         if self.pane_number_key(event) {
             return true;
         }

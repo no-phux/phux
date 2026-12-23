@@ -30,7 +30,7 @@ fn options(bytes: Vec<u8>) -> Opaque {
 }
 
 /// The person's shell.
-fn shell() -> Opening {
+pub fn shell() -> Opening {
     Opening::new(flavor(SHELL), options(Vec::new()))
 }
 
