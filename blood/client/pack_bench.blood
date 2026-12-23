@@ -1,0 +1,26 @@
+/// What packing a full history costs: 80 columns, all the rows a pane keeps.
+namespace bphux
+
+fn full_history() -> vt.Terminal {
+    let t = blank(30, 80)
+    for n in 0..17000u64 { t.feed_str("line ${n} and some more words to fill the pane with, see https\r\n") }
+    t
+}
+
+pub fn bench_fill(mut b: std.perf.Bencher) -> u64 {
+    let n: u64 = 0
+    while b.step() { n += full_history().rows() }
+    n
+}
+
+pub fn bench_pack(mut b: std.perf.Bencher) -> u64 {
+    let n: u64 = 0
+    while b.step() { let t = full_history(); n += t.compress_cold_scrollback(1000).pages_compressed }
+    n
+}
+
+pub fn bench_unpack(mut b: std.perf.Bencher) -> u64 {
+    let n: u64 = 0
+    while b.step() { let t = full_history(); let _ = t.compress_cold_scrollback(1000); t.decompress_all_scrollback(); n += t.rows() }
+    n
+}
