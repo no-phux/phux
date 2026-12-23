@@ -69,6 +69,8 @@ pub struct Core {
     pub locked: bool = false,
     /// What phux itself is to be run for, for the event loop to take.
     pub errands: Vec<Errand> = [],
+    /// The credential request to approve over a connection of its own.
+    pub releasing: Option<str> = .None,
     /// How this client attaches: `bphux.VIEWER`, `bphux.TAKE` or 0.
     pub role: u8 = 0,
     finding: Option<Finding> = .None,

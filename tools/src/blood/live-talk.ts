@@ -1,12 +1,6 @@
 // The part of the live check about an action that talks with the client while it runs: each thing
 // it may ask for, against the client in a pane. The other end is TALKER, run by this same bun.
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { capture } from "../lib/process.ts";
 import { Server, until } from "./live.ts";
@@ -106,14 +100,11 @@ export async function talkCheck(
   const desk = new Server(phux);
   const server = new Server(phux);
   const text = (): string => desk.screen(DESK).lines.join("\n");
-  const keys = (...sent: string[]): void =>
-    void desk.run("send-keys", DESK, ...sent);
+  const keys = (...sent: string[]): void => void desk.run("send-keys", DESK, ...sent);
   const plugin = join(desk.env["XDG_CONFIG_HOME"] ?? "", "phux/plugin");
   const heard = (kind: string): string[] => {
     const file = join(plugin, `${kind}.jsonl`);
-    return existsSync(file)
-      ? readFileSync(file, "utf8").split("\n").filter(Boolean)
-      : [];
+    return existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
   };
   const step = async (what: string, ready: () => boolean): Promise<void> => {
     try {
@@ -146,83 +137,47 @@ export async function talkCheck(
       `clear; PHUX_BIN=${phux} ${resolve(client)} attach ${server.socket} --name ${WORK}`,
       "Enter",
     );
-    await step("attached for a talk", () =>
-      text().includes("Your session is live"),
-    );
+    await step("attached for a talk", () => text().includes("Your session is live"));
     keys("Enter");
     const work = server.panes(WORK)[0] ?? "none";
     keys(`cd ${places}; clear; echo here$((6*7))`, "Enter");
-    await step("the pane is where the paths are", () =>
-      text().includes("here42"),
-    );
+    await step("the pane is where the paths are", () => text().includes("here42"));
     await Bun.sleep(1000);
 
     keys("C-a", "Y");
-    await step("an action asks for a line, with its own title", () =>
-      text().includes("Say what"),
-    );
-    await step("it was told what it may do", () =>
-      reply("tour", 0).includes('"client.pick"'),
-    );
-    await step("and the session's panes", () =>
-      reply("tour", 1).includes('"captured":{"pane":"@'),
-    );
+    await step("an action asks for a line, with its own title", () => text().includes("Say what"));
+    await step("it was told what it may do", () => reply("tour", 0).includes('"client.pick"'));
+    await step("and the session's panes", () => reply("tour", 1).includes('"captured":{"pane":"@'));
     await step("and the screen", () => reply("tour", 2).includes("here42"));
-    await step("and the paths on that machine", () =>
-      reply("tour", 3).includes("a needle.txt"),
-    );
+    await step("and the paths on that machine", () => reply("tour", 3).includes("a needle.txt"));
     keys("said$((40+4))", "Enter");
     await step("the line is its own", () =>
       reply("tour", 5).includes('"text":"echo said$((40+4))"'),
     );
-    await step(
-      "then for a choice",
-      () => text().includes("Quietly") && text().includes("Loudly"),
-    );
+    await step("then for a choice", () => text().includes("Quietly") && text().includes("Loudly"));
     keys("loud");
     keys("Enter");
-    await step("the choice is by its id", () =>
-      reply("tour", 6).includes('"id":"two"'),
-    );
-    await step("a paste with a line break is refused", () =>
-      reply("tour", 7).includes("refused"),
-    );
-    await step("one without is said to have arrived", () =>
-      reply("tour", 8).includes('"pasted"'),
-    );
+    await step("the choice is by its id", () => reply("tour", 6).includes('"id":"two"'));
+    await step("a paste with a line break is refused", () => reply("tour", 7).includes("refused"));
+    await step("one without is said to have arrived", () => reply("tour", 8).includes('"pasted"'));
     await step("it is in the pane", () =>
-      server
-        .screen(work)
-        .lines.some((line) => line.includes("echo said$((40+4))")),
+      server.screen(work).lines.some((line) => line.includes("echo said$((40+4))")),
     );
-    await step("its pane opens over the rest", () =>
-      reply("tour", 9).includes('"pane-1"'),
-    );
+    await step("its pane opens over the rest", () => reply("tour", 9).includes('"pane-1"'));
     await step("a question is asked over it", () => text().includes("Seen it"));
     keys("Escape");
-    await step("a question put away is no answer", () =>
-      reply("tour", 10).includes("cancelled"),
-    );
-    await step("it closes its pane", () =>
-      reply("tour", 11).includes('"closed"'),
-    );
+    await step("a question put away is no answer", () => reply("tour", 10).includes("cancelled"));
+    await step("it closes its pane", () => reply("tour", 11).includes('"closed"'));
     await step("and says so", () => text().includes("the tour is over"));
     await step("nothing of it is left", () => server.panes(WORK).length === 1);
-    await step("the log has the whole of it", () =>
-      /live\.talk\/tour.*Completed/.test(logged()),
-    );
+    await step("the log has the whole of it", () => /live\.talk\/tour.*Completed/.test(logged()));
 
     keys("C-u");
     keys("C-a", "W");
-    await step("another waits, with a tab of its own", () =>
-      text().includes("view55"),
-    );
+    await step("another waits, with a tab of its own", () => text().includes("view55"));
     await step("and its question over it", () => text().includes("A word"));
     keys("Escape");
-    await step(
-      "an action's tab goes with it",
-      () => server.panes(WORK).length === 1,
-    );
+    await step("an action's tab goes with it", () => server.panes(WORK).length === 1);
 
     keys("C-a", "B");
     await step("one that says nonsense is stopped, and that is said", () =>
@@ -230,9 +185,7 @@ export async function talkCheck(
     );
     await step(
       "no directory is left behind",
-      () =>
-        readdirSync(join(desk.env["XDG_STATE_HOME"] ?? "", "phux/plugin-talks"))
-          .length === 0,
+      () => readdirSync(join(desk.env["XDG_STATE_HOME"] ?? "", "phux/plugin-talks")).length === 0,
     );
     keys("C-a", "d");
     await step("detached after the talk", () => !text().includes("+ new tab"));
