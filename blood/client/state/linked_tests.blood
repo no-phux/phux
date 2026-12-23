@@ -41,6 +41,9 @@ test "a pane of a linked machine opens in a tab once it answers" {
     c.act(.SelectTab { index: 0 })
     c.act(.OpenPane { pane: FAR, dir: .None, name: "" })
     assert c.focused() == .Some(FAR) && tabs_with(c, FAR) == 1 && opening_now(c) == 0
+    let i = c.pane_at(FAR) ?? { assert false; return }
+    c.pane_frame(i, bphux.RESOURCE_CLOSED, b"")
+    assert tabs_with(c, FAR) == 0 && c.client.tabs.len() == before
 }
 
 test "one that cannot be reached opens marked, and one refused does not open" {
@@ -73,4 +76,23 @@ test "a shell started on another machine goes beside the pane it was asked from"
     assert c.waiting.len() == asked + 1 && c.waiting[asked].why is .Spawn { host, .. } && host == "edge"
     answer_spawn(mut c, [1, 1, 0, 0, 0, 2, 110, 111])
     assert last(c) == "could not open a pane on edge: no"
+}
+
+test "agents of linked machines are followed and listed after those here" {
+    let c = a_core()
+    let s = FarSession { name: "far", members: [FAR, PaneId { host: "edge", id: 6 }] }
+    c.client.machines = [Machine { host: "edge", sessions: [s] }]
+    c.watch_peers()
+    assert c.client.far_agents.is_empty()
+    c.record(FAR, AGENT_KEY, b"{\"name\":\"claude\",\"state\":\"working\"}")
+    c.record(FAR, ASKED_KEY, b"1")
+    assert c.client.far_agents.len() == 1
+    let a = c.client.far_agents[0].clone()
+    assert a.pane == FAR && a.session == "far" && a.session_id == 0 && a.name == "claude" && a.asks
+    c.record(FAR, ASKED_KEY, b"")
+    assert !c.client.far_agents[0].asks
+    // One opened here is one of the panes here.
+    c.act(.OpenPane { pane: FAR, dir: .None, name: "" })
+    c.watch_peers()
+    assert c.client.far_agents.is_empty()
 }

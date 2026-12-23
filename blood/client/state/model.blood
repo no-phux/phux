@@ -251,7 +251,8 @@ pub enum UnseenMark { Output, Bell, Finished }
 /// when this client first heard so; a stronger mark keeps it.
 pub struct Unseen { pub pane: PaneId, pub session: str, pub mark: UnseenMark, pub since_ns: u64 }
 
-/// An agent of another session, or a pane there that asks for the person. In the order of `sessions`.
+/// An agent of another session, or a pane there that asks for the person. In the order of `sessions`,
+/// and then those of linked machines, whose `session_id` is 0.
 pub struct FarAgent { pub pane: PaneId, pub session: str, pub session_id: u32, pub name: str, pub state: str, pub asks: bool = false, pub seen: bool = false }
 
 pub struct Client {
@@ -273,6 +274,8 @@ pub struct Client {
     pub pending: str = "",
     pub sidebar: bool = false,
     pub agents_shown: AgentScope = .All,
+    /// The machine whose agents are listed: empty for all, `here`, or a linked one's name.
+    pub agents_on: str = "",
     /// The server's own machine as it names itself, without its domain. Empty until it has said so.
     pub here: str = "",
     /// Keys of the projects whose group is folded in the sidebar, sorted.
@@ -421,6 +424,7 @@ pub enum Action {
     SetPending { keys: str },
     ToggleSidebar,
     ShowAgents { scope: AgentScope },
+    ShowAgentsOn { host: str },
     /// Folds the group of the project with this key, or unfolds it.
     FoldProject { key: str },
     ReloadConfig,
