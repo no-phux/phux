@@ -109,7 +109,7 @@ pub(crate) const EXIT_CODES: &[ExitCodeSpec] = &[
     ExitCodeSpec {
         code: EXIT_LOOK,
         lines: &[
-            "Something to look at: `phux preview-upgrade`, which comes",
+            "Something to look at: the upgrade preview, which comes",
             "with phux 2.0, found things you should look at after the",
             "move. 0 is nothing to look at, 1 is that it couldn't tell.",
         ],

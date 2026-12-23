@@ -263,6 +263,7 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_WORKTREE_LEASE_SECONDS",
             "PHUX_WORKTREE_OWNER",
             "PHUX_WORKTREE_TAKEOVER",
+            "PHUX_WORK_TEST_OWNED",
         ],
     },
 ];
