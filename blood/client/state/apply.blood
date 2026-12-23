@@ -211,7 +211,7 @@ fn Core.metadata_value(mut c: Core, body: [u8]) {
     let w = c.waiting.remove(at) ?? { return }
     if w.why is .Record { pane, key } { c.record(pane, key, bphux.field(body, 2) ?? b"") }
     if w.why is .ProjectTag { c.project_tag(bphux.field(body, 2) ?? b"") }
-    if w.why is .Machine { c.machine = machine_name(bphux.field(body, 2) ?? b"") }
+    if w.why is .Machine { c.machine = machine_name(bphux.field(body, 2) ?? b""); c.client.here = c.machine.clone() }
 }
 
 fn Core.metadata_changed(mut c: Core, body: [u8]) fails { std.Malformed } {

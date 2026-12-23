@@ -1,0 +1,34 @@
+namespace bphux.screen
+
+fn settings_sample(chosen: u64, section: u64, long: str) -> bphux.state.SettingsPage {
+    let rows: Vec<bphux.state.Setting> = []
+    for i in 0..5u64 {
+        let table = "part${i}"
+        for j in 0..6u64 {
+            let kind = ["bool", "integer", "text", "choice", "color", "bool"][j].clone()
+            let value: Option<str> = if j == 5 { .None } else { .Some(["true", "12", long.clone(), "left", "#112233"][j].clone()) }
+            rows.push(bphux.state.Setting { key: "${table}.${kind}-${j}", section: table.clone(), title: "Part ${i}", kind, optional: j == 5, choices: ["left", "right"], summary: long.clone(), detail: "${long} ${long}", value, origin: ["default", "user", "extends"][(i + j) % 3].clone(), layer: "/etc/a-very-long-layer.toml" })
+        }
+    }
+    let typing: Option<(str, u64)> = if chosen % 2 == 0 { .None } else { .Some((long.clone(), long.len())) }
+    bphux.state.SettingsPage { path: "/home/me/.config/phux/config.toml", rows, section, chosen, typing, query: if chosen % 3 == 0 { "part" } else { "" }, outcome: if chosen % 4 == 0 { .Some((.Refused, long.clone())) } else { .None } }
+}
+
+fn page_lines(move p: bphux.state.SettingsPage, cols: u64, rows: u64) -> Vec<str> { covered(.Settings { page: p }, cols, rows) }
+
+test "the settings page shows a setting's value, who set it and what it is" {
+    let p = settings_sample(1, 1, "words")
+    p.typing = .None
+    let all = std.text.join(page_lines(p.clone(), 100, 30), "\n")
+    for part in ["Settings", "> ", "/home/me/.config/phux/config.toml", " Part 1•", "• bool-0", "■ true", "a-very-…", "integer-1", "12", "you", "██ #112233", "unset",
+        "part1.integer-1  integer 0..0", "default unset", "2 of 6", "⏎ edit"] { std.test.assert_eq("${part} in\n${all}", all.contains(part), true) }
+}
+
+test "the open section is among the tabs, however narrow" {
+    let p = settings_sample(1, 4, "words")
+    for w in [12u64, 20, 30, 80] {
+        let tabs = section_tabs(p, 0, w)
+        assert tabs.any({ t => t.0 == 4 })
+        for t in tabs { assert t.1 + t.2 <= w }
+    }
+}
