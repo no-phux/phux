@@ -149,6 +149,7 @@ With `ACKNOWLEDGED_INPUT`, one logical batch is one `APPLY_INPUT`.
 - With `features_ext2.PRINCIPAL_LEASE`, a pane's `ACQUIRE_INPUT` with a
   `ttl_ms` is held by the caller's principal: any of its connections may type
   or `RELEASE_INPUT` it, and closing the taker's connection leaves it held.
+  Revoking the principal's credential releases it (`Released`, no actor).
   `RELEASE_INPUT` answers `INPUT_LEASE_HELD` while someone else holds it. An
   older server releases a lease when its connection closes.
 - Legacy `INPUT_*` and `ROUTE_INPUT` are ordered by connection backpressure

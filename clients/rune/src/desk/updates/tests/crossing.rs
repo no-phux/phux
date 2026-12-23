@@ -69,19 +69,16 @@ fn a_server_only_update_across_a_major_is_held_until_the_app_can_follow() {
 /// server, and it is handed nothing when this app could not follow.
 #[test]
 fn a_server_is_never_handed_to_a_phux_this_app_cannot_follow() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let phux = dir.path().join("phux");
     let ran = dir.path().join("phux.ran");
-    std::fs::write(
+    crate::test_support::script(
         &phux,
         "#!/bin/sh\ncase \"$*\" in\n\
          runtime-info*) echo '{\"protocol\":{\"major\":99,\"minor\":0,\"patch\":0}}' ;;\n\
          *--check*) echo '{\"schema_version\":2,\"current_version\":\"1.0.0\",\"target_version\":\"99.0.0\",\"update_available\":true,\"install\":{\"mutable\":true},\"protocol\":{\"current\":\"1.0\",\"target\":\"99.0\"}}' ;;\n\
          *) echo \"$*\" >> \"$0.ran\"; echo '{\"schema_version\":2,\"server_handoff\":{\"result\":\"upgrading\"}}' ;;\nesac\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&phux, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let own = updates::own_protocol();
     // Never checked; nothing due; package managed; due, by a check from before
     // the release that crosses; begun and refused earlier.

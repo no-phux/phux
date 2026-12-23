@@ -196,8 +196,7 @@ fn run_dependency_step(
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let fake = |name: &str, body: &str| {
-        std::fs::write(root.join(name), format!("#!/bin/bash\n{body}")).unwrap();
-        std::fs::set_permissions(root.join(name), std::fs::Permissions::from_mode(0o700)).unwrap();
+        crate::script::script(&root.join(name), &format!("#!/bin/bash\n{body}"));
     };
     fake(
         "sudo",

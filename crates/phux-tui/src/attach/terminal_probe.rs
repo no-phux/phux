@@ -9,6 +9,7 @@ use std::os::unix::ffi::OsStringExt as _;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use phux_client::attach::input::StdinParser;
 use phux_protocol::caps::{TerminalColor, TerminalDefaultColors};
 use rustix::event::{PollFd, PollFlags, Timespec};
 use rustix::io::Errno;
@@ -212,7 +213,9 @@ pub(super) fn hear_out(tty: impl AsFd, out: &mut impl Write) {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .take();
-    hear_out_since(asked, &tty, out);
+    if let Some(mut heard) = hear_out_since(asked, &tty, out) {
+        super::cursor_shape::hear_cursor_shape(&mut heard);
+    }
     discard_pending(tty);
 }
 
@@ -221,18 +224,23 @@ pub(super) fn hear_out(tty: impl AsFd, out: &mut impl Write) {
 const ASK_STATUS: &[u8] = b"\x1b[5n";
 const STATUS_OK: &[u8] = b"\x1b[0n";
 
-fn hear_out_since(asked: Option<Instant>, tty: &impl AsFd, out: &mut impl Write) {
-    let Some(deadline) = asked
+/// Answers with a parser that has read what came.
+fn hear_out_since(
+    asked: Option<Instant>,
+    tty: &impl AsFd,
+    out: &mut impl Write,
+) -> Option<StdinParser> {
+    let deadline = asked
         .map(|at| at + SETTLE_BUDGET)
-        .filter(|deadline| *deadline > Instant::now())
-    else {
-        return;
-    };
-    if out.write_all(ASK_STATUS).and_then(|()| out.flush()).is_ok() {
-        drain_until(tty, &mut Vec::new(), deadline, |bytes| {
-            bytes.windows(STATUS_OK.len()).any(|part| part == STATUS_OK)
-        });
-    }
+        .filter(|deadline| *deadline > Instant::now())?;
+    out.write_all(ASK_STATUS).and_then(|()| out.flush()).ok()?;
+    let mut heard = Vec::new();
+    drain_until(tty, &mut heard, deadline, |bytes| {
+        bytes.windows(STATUS_OK.len()).any(|part| part == STATUS_OK)
+    });
+    let mut parser = StdinParser::new();
+    parser.feed(&heard);
+    Some(parser)
 }
 
 fn drain_until(

@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use tempfile::TempDir;
 
+use crate::common;
 use crate::hermetic::{self, Server, text};
 use crate::listeners;
 
@@ -94,6 +95,17 @@ impl Peers {
         );
         assert_eq!(bound.to_string(), self.endpoint);
         self.server = Some(server);
+    }
+}
+
+/// A side's verbs may start a keeper for its own store.
+impl Drop for Peers {
+    fn drop(&mut self) {
+        // The server first, or it could start another keeper.
+        self.server = None;
+        for side in [&self.hub, &self.peer] {
+            common::stop_keeper(&side.join("state/phux"));
+        }
     }
 }
 

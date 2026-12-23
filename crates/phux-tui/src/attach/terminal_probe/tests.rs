@@ -253,11 +253,13 @@ fn leaving_soon_after_a_question_hears_the_terminal_out() -> std::io::Result<()>
     let mut late = writer.try_clone()?;
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(50));
-        late.write_all(b"\x1b]10;rgb:eded/eded/eded\x1b\\\x1b[?5u\x1b[0n")
+        late.write_all(b"\x1bP1$r4 q\x1b\\\x1b]10;rgb:eded/eded/eded\x1b\\\x1b[?5u\x1b[0n")
     });
     let started = Instant::now();
     let mut out = Vec::new();
-    hear_out_since(Some(started), &reader, &mut out);
+    let heard = hear_out_since(Some(started), &reader, &mut out);
+    let shape = heard.and_then(|mut parser| parser.take_cursor_shape());
+    assert_eq!(shape, Some(4), "the answer counts though it came last");
     assert_eq!(out, ASK_STATUS);
     let took = started.elapsed();
     assert!(took >= Duration::from_millis(50) && took < SETTLE_BUDGET);
