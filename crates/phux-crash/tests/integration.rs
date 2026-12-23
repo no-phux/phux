@@ -3,7 +3,7 @@
 //! These tests verify that installing the handler does not interfere with
 //! tokio's own signal handling, that a
 //! fatal signal still kills the process with that signal after the handler
-//! runs, and that the terminal restore bytes reach stderr only while armed.
+//! runs, and that the terminal gets the restore bytes, only while armed.
 //!
 //! Tests that send fatal signals use subprocess isolation: the test process
 //! re-executes itself with an env var that selects the crash scenario, so
@@ -13,16 +13,21 @@
 
 use std::process::Command;
 
-/// Re-invoke the current test binary as a subprocess with the given scenario.
-/// Returns (exit status, stdout, stderr).
+/// The current test binary as a subprocess with the given scenario.
+fn scenario_command(scenario: &str) -> Command {
+    let mut command = Command::new(std::env::current_exe().expect("current_exe"));
+    command.env("CRASH_TEST_SCENARIO", scenario).args([
+        "--ignored",
+        "--exact",
+        "--nocapture",
+        "subprocess_entry",
+    ]);
+    command
+}
+
+/// Run the given scenario. Returns (exit status, stdout, stderr).
 fn run_scenario(scenario: &str) -> (std::process::ExitStatus, String, String) {
-    let exe = std::env::current_exe().expect("current_exe");
-    let output = Command::new(exe)
-        .env("CRASH_TEST_SCENARIO", scenario)
-        .arg("--ignored")
-        .arg("--exact")
-        .arg("--nocapture")
-        .arg("subprocess_entry")
+    let output = scenario_command(scenario)
         .output()
         .expect("failed to spawn subprocess");
     (
@@ -158,6 +163,45 @@ fn fatal_signal_writes_restore_sequence_to_stderr() {
         "a fatal signal with escape restore armed must emit the full restore \
          sequence to stderr; got {stderr:?}"
     );
+}
+
+/// ADDED FOR PHUX. With `2>log` the terminal is still the one to restore.
+#[test]
+fn a_crash_restores_the_terminal_when_stderr_is_elsewhere() {
+    use std::io::Read;
+    use std::os::fd::{FromRawFd, OwnedFd};
+
+    let (mut master, mut slave) = (-1, -1);
+    // SAFETY: the two out-pointers are valid, and the rest may be null.
+    let opened = unsafe {
+        libc::openpty(
+            &mut master,
+            &mut slave,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    assert_eq!(opened, 0, "{}", std::io::Error::last_os_error());
+    // SAFETY: `openpty` just made both, and nothing else owns them.
+    let (mut master, slave) = unsafe {
+        (
+            std::fs::File::from_raw_fd(master),
+            OwnedFd::from_raw_fd(slave),
+        )
+    };
+
+    let mut child = scenario_command("sigsegv_tui");
+    child.stdout(slave);
+    let output = child.output().expect("failed to spawn subprocess");
+    drop(child);
+    let mut painted = Vec::new();
+    // Linux ends a terminal that nobody holds with an error.
+    let _ = master.read_to_end(&mut painted);
+    let restore = phux_crash::terminal::RESTORE_SEQ;
+    let holds = |bytes: &[u8]| bytes.windows(restore.len()).any(|part| part == restore);
+    assert!(holds(&painted), "{:?}", String::from_utf8_lossy(&painted));
+    assert!(!holds(&output.stderr));
 }
 
 /// ADDED FOR PHUX. The mirror of the above: after `RawModeGuard::drop` has
