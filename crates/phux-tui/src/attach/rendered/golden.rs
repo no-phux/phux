@@ -61,10 +61,17 @@ struct Scene {
     exited: bool,
     pending: bool,
     notice: Option<&'static str>,
-    /// The sidebar on the right and the bar at the bottom.
-    mirrored: bool,
-    light: bool,
+    ground: Ground,
     over: Over,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ground {
+    Dark,
+    /// On a light background.
+    Light,
+    /// The sidebar on the right and the bar at the bottom.
+    Mirrored,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -90,8 +97,7 @@ const PLAIN: Scene = Scene {
     exited: false,
     pending: false,
     notice: None,
-    mirrored: false,
-    light: false,
+    ground: Ground::Dark,
     over: Over::Nothing,
 };
 
@@ -142,13 +148,13 @@ fn more_scenes() -> Vec<Scene> {
     vec![
         Scene {
             name: "light",
-            light: true,
+            ground: Ground::Light,
             strip: 20,
             ..PLAIN
         },
         Scene {
             name: "mirrored",
-            mirrored: true,
+            ground: Ground::Mirrored,
             strip: 20,
             third: true,
             ..PLAIN
@@ -240,7 +246,7 @@ fn badge(theme: &Theme) -> WindowBadge {
 
 /// The bar and the sidebar, told what the driver would tell them.
 fn painters(scene: &Scene, theme: &Theme) -> (StatusBarPainter, SidebarPainter) {
-    let text = if scene.mirrored {
+    let text = if scene.ground == Ground::Mirrored {
         CONFIG.replace("[status]", "[status]\nposition = \"bottom\"")
     } else {
         CONFIG.to_owned()
@@ -257,12 +263,13 @@ fn painters(scene: &Scene, theme: &Theme) -> (StatusBarPainter, SidebarPainter) 
             ..window("logs", false)
         },
     ];
-    let mut bar = crate::settings::compose_status_bar(&config, &[])
-        .expect("bar")
-        .expect("a bar");
-    if scene.over == Over::Alarm {
-        bar = StatusBarPainter::error_line("lost the server: closed · trying again (2)");
-    }
+    let mut bar = if scene.over == Over::Alarm {
+        StatusBarPainter::error_line("lost the server: closed · trying again (2)")
+    } else {
+        crate::settings::compose_status_bar(&config, &[])
+            .expect("bar")
+            .expect("a bar")
+    };
     bar.set_theme(theme);
     bar.set_windows(windows.clone());
     bar.set_needs_you(1);
@@ -293,7 +300,7 @@ fn painters(scene: &Scene, theme: &Theme) -> (StatusBarPainter, SidebarPainter) 
 fn frame(scene: &Scene) -> RenderedFrame {
     let theme = Theme::house(&Outer {
         depth: scene.depth,
-        background: scene.light.then(|| {
+        background: (scene.ground == Ground::Light).then(|| {
             phux_design::Roles::house(phux_design::Mode::Light)
                 .layer
                 .ground
@@ -306,14 +313,14 @@ fn frame(scene: &Scene) -> RenderedFrame {
         focus: Some(badges::id(2, scene.over)),
     };
     let sidebar = (scene.strip > 0).then_some(SidebarReservation {
-        edge: if scene.mirrored {
+        edge: if scene.ground == Ground::Mirrored {
             SidebarEdge::Right
         } else {
             SidebarEdge::Left
         },
         width: scene.strip,
     });
-    let position = if scene.mirrored {
+    let position = if scene.ground == Ground::Mirrored {
         crate::render::chrome::status_bar::Position::Bottom
     } else {
         crate::render::chrome::status_bar::Position::Top
