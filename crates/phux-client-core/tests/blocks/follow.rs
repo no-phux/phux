@@ -44,6 +44,34 @@ fn two_clients_edit_two_tabs_and_both_stay() {
     }
 }
 
+/// A tab that nobody looks at waits for an undo. Until then it has in front
+/// what everyone else has there, which can change.
+#[test]
+fn a_tab_whose_block_closes_out_of_sight_has_it_back_after_an_undo() {
+    let (mut host, session, chosen) = Host::with_shell();
+    let tab = host.tab(chosen);
+    let mate = host.open(SHELL, with(chosen));
+    let other = host.open(SHELL, new_tab(session));
+    let mut client = Client::new(&host, session);
+    let left = |client: &Client| {
+        let screen = client.own.screen_in(client.view(), tab).unwrap();
+        (screen.focus, screen.zoomed)
+    };
+    client.focus(chosen);
+    client.own.zoom(client.mirror.view().unwrap(), true);
+    client.focus(other);
+    host.does(Request::close(CloseTarget::Block(chosen), 5000));
+    client.listen(&host);
+    assert_eq!(left(&client), (mate, true));
+    let new = host.open(SHELL, with(chosen));
+    client.listen(&host);
+    assert_eq!(left(&client), (new, true));
+    assert_eq!(client.focused(), Some(other));
+    host.does(Request::undo_close(None));
+    client.listen(&host);
+    assert_eq!(left(&client), (chosen, true));
+}
+
 #[test]
 fn no_request_carries_a_layout_of_blocks_that_exist() {
     // Anything new in the constructors has to be added here.
