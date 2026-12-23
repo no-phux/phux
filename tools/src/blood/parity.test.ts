@@ -30,3 +30,13 @@ test("an item works only when every probe for it passed", () => {
   // A probe that never ran is not one that passed.
   expect(report(items, probes, {})).toContain("| daily | 0 | 3 | 1 |");
 });
+
+test("a reason for having no probe leaves the item missing", () => {
+  const items = parseItems('[daily]\naction = ["one"]\n[unprobed]\n"action:one" = "of a cause"\n');
+  const text = report(items, {}, {});
+  expect(text).toContain("| daily | 0 | 1 | 1 |");
+  expect(text).toContain("`action:one` has none because of a cause.");
+  expect(disagreements(items, new Set(["action:one"]), { a: probe("action:one") })).toEqual([
+    "action:one is unprobed, yet probe a covers it",
+  ]);
+});

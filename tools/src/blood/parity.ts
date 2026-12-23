@@ -93,6 +93,8 @@ export function sources(): Set<string> {
 export interface Items {
   readonly ranked: ReadonlyMap<string, Rank>;
   readonly unwanted: ReadonlyMap<string, string>;
+  /** Why a ranked item has no probe. It still counts as missing. */
+  readonly unprobed: ReadonlyMap<string, string>;
 }
 
 export function parseItems(text: string): Items {
@@ -115,7 +117,10 @@ export function parseItems(text: string): Items {
     once(item);
     unwanted.set(item, str(reason) ?? "");
   }
-  return { ranked, unwanted };
+  const unprobed = new Map(
+    Object.entries(table(document["unprobed"])).map(([item, reason]) => [item, str(reason) ?? ""]),
+  );
+  return { ranked, unwanted, unprobed };
 }
 
 /** What the list and the sources disagree about, and probes for items that do not exist. */
@@ -130,6 +135,14 @@ export function disagreements(
     ...[...listed].filter((item) => !found.has(item)).map((item) => `${item} is in no source`),
     ...Object.entries(probes).flatMap(([name, { covers }]) =>
       covers.filter((item) => !listed.has(item)).map((item) => `probe ${name} covers ${item}`),
+    ),
+    ...[...items.unprobed.keys()]
+      .filter((item) => !items.ranked.has(item))
+      .map((item) => `${item} is unprobed but not ranked`),
+    ...Object.entries(probes).flatMap(([name, { covers }]) =>
+      covers
+        .filter((item) => items.unprobed.has(item))
+        .map((item) => `${item} is unprobed, yet probe ${name} covers it`),
     ),
   ];
 }
@@ -167,6 +180,10 @@ export function report(
     if (unprobed.length > 0) {
       const names = unprobed.map((item) => `\`${item}\``).join(", ");
       missing.push(`**${rank}, no probe yet:** ${names}.`);
+      for (const item of unprobed) {
+        const reason = items.unprobed.get(item);
+        if (reason !== undefined) missing.push(`\`${item}\` has none because ${reason}.`);
+      }
     }
   }
   return [...lines, "", ...missing.flatMap((line) => [line, ""])].join("\n").trimEnd();
