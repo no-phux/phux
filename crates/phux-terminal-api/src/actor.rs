@@ -19,7 +19,7 @@ pub use phux_resource::{
 pub mod input;
 pub use crate::input::{DirectWrite, LaneAhead};
 pub use input::{
-    DEFAULT_INPUT_MAILBOX, INPUT_CREDITS, InputCredit, InputCreditPool, PTY_WRITER_QUEUE,
+    DEFAULT_INPUT_MAILBOX, INPUT_CREDITS, InputCredit, InputCreditPool, PTY_WRITER_QUEUE, Turn,
 };
 pub const DEFAULT_REPLAY_SCROLLBACK_LINES: u32 = 1_000;
 pub use input::{EncodedInputRequest, WriteCompletion, WriteCompletionSink, echo_probe_for};

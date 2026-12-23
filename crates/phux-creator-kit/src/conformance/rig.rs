@@ -72,9 +72,36 @@ impl<C: Core> Rig<C> {
         found.map_err(|_| format!("never happened: {what}"))
     }
 
-    /// Let everything already on its way arrive.
+    /// Wait until everything that was on its way arrived, with all that came
+    /// of it. What is seen after that is the state, however slow a creator or
+    /// the machine is.
+    ///
+    /// First some time passes, for what a creator does by itself or not in
+    /// the order it was asked. Nothing but time shows that, so a slow one may
+    /// do it unseen. It can not fail for being slow.
     pub(super) async fn settle(&self) {
+        self.pause().await;
+        if self.connection.get().is_some() {
+            self.tap.quiet().await;
+        }
+    }
+
+    /// Let some time pass. Good only for a check that passes when nothing
+    /// happened yet.
+    pub(super) async fn pause(&self) {
         tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    /// Wait until the creator said what became of a run whose block was
+    /// closed, and how it said so. Whatever it says after that it says
+    /// knowing of the close.
+    pub(super) async fn settled(&self, block: BlockKey) -> Result<String, String> {
+        let settled = |host: &Self| {
+            let settled = host.tap.settled().into_iter();
+            settled.rev().find(|(settled, _)| *settled == block)
+        };
+        let what = "it said what became of the run";
+        self.until(what, settled).await.map(|(_, how)| how)
     }
 
     /// A new name for one request.

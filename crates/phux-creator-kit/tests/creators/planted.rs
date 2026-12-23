@@ -38,8 +38,11 @@ impl<S: Subject> Subject for Faulty<S> {
         tampered(
             self.inner.connect(),
             move |line| {
-                n += 1;
-                to_core(line, n - 1)
+                // The checks ask what nobody knows whenever they wait.
+                let counts = !is(&line, "unsupported");
+                let at = n;
+                n += usize::from(counts);
+                to_core(line, at)
             },
             self.to_creator,
         )
@@ -261,6 +264,21 @@ fn a_creator_that_does_not_listen_is_caught() {
         "goes on about what was closed",
         |line, _| same(line),
         |line| drop_all(line, "block_closed"),
+    );
+    caught(
+        StandInSubject::default,
+        "leaves_alone_what_was_closed_here",
+        "goes on after it said that it would not",
+        |line, _| {
+            let mut more = line.clone();
+            more["type"] = json!("block_status");
+            more["activity"] = json!("idle");
+            let closed = is(&line, "block_withdraw");
+            std::iter::once(line)
+                .chain(closed.then_some(more))
+                .collect()
+        },
+        same,
     );
     caught(
         StandInSubject::default,
