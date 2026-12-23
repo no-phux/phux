@@ -10,8 +10,8 @@ use phux_protocol::v2::terminal::{HISTORY_STEP, USUAL_HISTORY, read_older};
 use phux_protocol::wire::frame::AgentEvent;
 use phux_resource::creator::{
     Answer, AnswerVerdict, BlockIo, BlockPort, Call, CallFailed, Cut, CutWhy, Gone, Input,
-    InputVerdict, Local, MAX_STATUS_TEXT_BYTES, OpenView, Refused, Size, SizeUnit, Started, Status,
-    Stop, StreamWriter, ViewFailed, ViewStart,
+    InputVerdict, Local, MAX_DIRECTORY_BYTES, MAX_STATUS_TEXT_BYTES, OpenView, Refused, Size,
+    SizeUnit, Started, Status, Stop, StreamWriter, ViewFailed, ViewStart,
 };
 use phux_resource::event_sink::EventSource;
 use phux_resource::{ResourceOutput, ResyncReason};
@@ -80,6 +80,7 @@ impl Run {
             output: engine.handle.output.subscribe(),
             exit: engine.exit_notify,
             events: engine.events,
+            status: Status::default(),
             screen: Some(screen),
             run: run.clone(),
             runs,
@@ -191,6 +192,8 @@ struct Follow {
     output: broadcast::Receiver<ResourceOutput>,
     exit: Option<oneshot::Receiver<ExitOutcome>>,
     events: EventSource,
+    /// What was last said of it.
+    status: Status,
     /// Always there, but while it is moved past a picture.
     screen: Option<StreamWriter>,
     run: Arc<Run>,
@@ -252,15 +255,20 @@ impl Follow {
         }
     }
 
-    fn event(&self, event: AgentEvent) {
-        if let AgentEvent::TitleChanged { title } = event {
-            let mut title: String = title.chars().filter(|c| !c.is_control()).collect();
-            title.truncate(title.floor_char_boundary(MAX_STATUS_TEXT_BYTES));
-            self.run.port.status(Status {
-                title: (!title.is_empty()).then_some(title),
-                ..Status::default()
-            });
+    fn event(&mut self, event: AgentEvent) {
+        match event {
+            AgentEvent::TitleChanged { title } => {
+                let mut title: String = title.chars().filter(|c| !c.is_control()).collect();
+                title.truncate(title.floor_char_boundary(MAX_STATUS_TEXT_BYTES));
+                self.status.title = (!title.is_empty()).then_some(title);
+            }
+            AgentEvent::CwdChanged { cwd } => {
+                let fits = cwd.len() <= MAX_DIRECTORY_BYTES;
+                self.status.directory = fits.then(|| cwd.into());
+            }
+            _ => return,
         }
+        self.run.port.status(self.status.clone());
     }
 
     /// The program is gone. Its last picture stays as long as its block does,
