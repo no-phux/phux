@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use phux_core::block::{
     Applied, Attribution, Block, BlockKey, Caller, Command, CreatorGeneration, CreatorName,
     EndsWith, Evidence, Facts, Filled, FlavorRef, Given, HostKey, Model, NewBlock, NewStack,
-    NewTab, OnEnd, Op, Reach, Record, Refusal, StartNow, apply,
+    NewTab, OnEnd, Op, Reach, Record, Refusal, Registered, StartNow, apply,
 };
 use phux_core::block::{BlockRef, LayoutNode};
 use phux_core::{
@@ -14,12 +14,13 @@ use phux_core::{
 };
 use phux_protocol::v2 as wire;
 use phux_server::edge2::{
-    Asked, Commit, Followed, Ground, Live, Moment, No, Sent, Unfit, Viewer, applied,
+    Asked, Commit, Followed, Ground, Live, Moment, No, NotDone, Sent, Unfit, Viewer, applied,
 };
 use sha2::{Digest, Sha256};
 
 pub const SERVER: InstanceId = InstanceId::from_bytes([9; 16]);
 
+#[derive(Clone)]
 pub struct Keys(pub u32);
 
 impl FreshKeys for Keys {
@@ -39,6 +40,7 @@ pub fn creator() -> CreatorName {
     "acme.board".parse().unwrap()
 }
 
+#[derive(Clone)]
 pub struct Host {
     pub model: Model,
     pub live: Live,
@@ -50,6 +52,10 @@ pub struct Host {
     pub asks: Option<BlockKey>,
     /// Who opens blocks, when that is someone else again.
     pub opener: Option<Attribution>,
+    /// How sure the server is of whoever sends.
+    pub sender: Evidence,
+    /// Whether that is the creator itself, on its own connection.
+    pub registered: bool,
 }
 
 /// What one request did, kept so that each viewer can be told.
@@ -75,6 +81,8 @@ impl Host {
             creators: [(creator(), [CreatorGeneration(1)].into())].into(),
             asks: None,
             opener: None,
+            sender: Evidence::Issued,
+            registered: false,
         }
     }
 
@@ -140,7 +148,13 @@ impl Host {
         viewer: &Viewer<'_>,
         may: &dyn Fn(Verb, &Record) -> bool,
     ) -> Result<wire::Applied, No> {
-        let caller = guest();
+        let mut caller = self.caller();
+        caller.actor.principal = PrincipalId::Credential("guest".to_owned());
+        caller.evidence = self.sender.clone();
+        caller.creator = self.registered.then(|| Registered {
+            name: creator(),
+            generation: CreatorGeneration(1),
+        });
         let ground = Ground {
             model: &self.model,
             server: SERVER,
@@ -151,20 +165,20 @@ impl Host {
             may,
         };
         let id = wire::OperationId::from_bytes(*operation.as_bytes());
+        let at = Stamp(self.now);
         // Every new block here is made with no bytes at all.
         let mut options = Vec::new();
         let asked = loop {
-            match Asked::read(id, op, options.clone(), &ground) {
-                Err(Unfit::Options { needs, .. }) => {
+            let given = options.clone();
+            match Asked::carry_out(id, op, given, &ground, at, &mut self.keys) {
+                Err(NotDone::Unfit(Unfit::Options { needs, .. })) => {
                     options = vec![wire::Opaque::new("acme.board/1", &b""[..]); needs];
                 }
-                Err(why) => return Err(No::from(&why)),
+                Err(why) => return Err(No::not_done(&why, &ground, at)),
                 Ok(asked) => break asked,
             }
         };
-        let at = Stamp(self.now);
-        let done = asked.carry_out(&ground, at, &mut self.keys);
-        let done = done.map_err(|why| No::refused(&why, &self.model, viewer, at))?;
+        let done = &asked.applied;
         let before = self.model.clone();
         self.model.commit(&done.transition);
         let commit = Commit {
@@ -176,15 +190,8 @@ impl Host {
             at,
         };
         let _ = self.live.follow(&commit);
-        applied(&done, &self.model, viewer)
+        applied(done, &self.model, viewer)
     }
-}
-
-/// Someone with a grant of its own.
-fn guest() -> Caller {
-    let mut caller = Caller::server();
-    caller.actor.principal = PrincipalId::Credential("guest".to_owned());
-    caller
 }
 
 impl Done {
