@@ -46,9 +46,6 @@ test "small client frames match the Rust codec" {
     out.clear()
     resize_pane(mut out, local(42), 80, 24)
     assert hex(out) == "0000001323010405000000002a02040200500304020018"
-    out.clear()
-    resize_window(mut out, 120, 40)
-    assert hex(out) == "0000000a20010406007800280000"
 }
 
 test "a mouse press matches the Rust codec" {
@@ -97,4 +94,11 @@ test "split tabs keep their order and default, wherever it sits" {
         let d = bphux.state.Doc { groups: [bphux.state.DocGroup { id: filled(9), root: .Leaf { slot } }] }
         assert read_doc(doc_bytes(d))? == d
     }
+}
+
+test "attaching gives the server no size to hold every pane to" {
+    let out = std.bytes.Bytes.new()
+    attach_to(mut out, .Last, 1, 0)
+    // Field 2, six bytes: columns, rows, no pixels.
+    assert hex(out).contains("020406000000000000")
 }
