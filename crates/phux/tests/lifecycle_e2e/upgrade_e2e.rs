@@ -101,11 +101,13 @@ fn child_and_scrollback_survive_graceful_upgrade() {
     );
 
     // Trigger the graceful upgrade. It downloads nothing, so it must not
-    // read as an update.
+    // read as an update, and the same binary is still the running version.
     let (code, _, stderr) = server.run(&["upgrade"]);
     assert_eq!(code, 0, "`phux upgrade` should ack: {stderr}");
+    let still = format!("still phux {}", env!("PHUX_VERSION_LABEL"));
     assert!(
-        stderr.contains("restarting on the binary installed on disk")
+        stderr.contains("restarted on the binary installed on disk")
+            && stderr.contains(&still)
             && stderr.contains("nothing was downloaded")
             && !stderr.contains("upgrading"),
         "{stderr}"
@@ -425,4 +427,20 @@ fn open_questions_survive_graceful_upgrade() {
             questions(pane)
         );
     }
+}
+
+/// A tag outlives `phux upgrade`, so a command that names it still finds its
+/// panes.
+#[test]
+#[ignore = "spawns a real phux server + performs a real in-place re-exec; run via `just e2e`."]
+fn a_tag_still_names_its_pane_after_an_upgrade() {
+    let server = ServerGuard::builder("tagupg")
+        .seed_command("exec sleep 600")
+        .start();
+    let pane = server.spawn_pane(std::path::Path::new("/bin/cat"));
+    let pane = format!("@{pane}");
+    server.success(&["tag", "add", &pane, "red"]);
+    server.upgrade();
+    assert!(server.success(&["tag", "ls", &pane]).contains("red"));
+    assert_eq!(server.run(&["snapshot", "#red"]).0, 0, "#red finds it");
 }

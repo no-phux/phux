@@ -286,6 +286,13 @@ fn writing_journey(tag: &str, size: (f32, f32), dark: bool) {
     let (writes, said) = plug(&mut rt);
     super::super::pickers::phone_catalog(&mut rt, &said);
     transcript(&mut rt, &said);
+    let status = crate::ui::element(&rt, "opencode-phone-status").rect;
+    let choices = crate::ui::element(&rt, "opencode-phone-choices").rect;
+    assert!(
+        status[2] > 0.0
+            && (status[0] + status[2] <= choices[0] || status[1] + status[3] <= choices[1]),
+        "status {status:?} overlaps pickers {choices:?}"
+    );
     let prompt = rt.find("prompt").expect("the connected composer");
     tap(&mut rt, prompt);
     rt.paste("Review the notes before the reconnect.\nKeep the session open.");
@@ -337,7 +344,7 @@ fn active_turn() {
         phone_window_full(endpoint_server(), true, false, &[], SMALL, true, None);
     assert!(open_from_sessions(&mut rt));
     let (writes, said) = plug(&mut rt);
-    let live = session_view::fixture::transcript(1_700_000_000_000, true);
+    let live = super::super::fixture::transcript(1_700_000_000_000, true);
     said.send(Incoming::Messages {
         session: NATIVE.to_owned(),
         messages: live.messages,

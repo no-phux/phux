@@ -229,6 +229,7 @@ mod imp {
     /// Upgrade SIGSEGV/SIGBUS/SIGABRT handlers to include terminal escape
     /// code restoration. Call when TUI modes are enabled.
     pub fn enable_terminal_escape_restore() {
+        terminal::find_terminal();
         // SAFETY: `terminal_restore_handler` has the SA_SIGINFO signature.
         unsafe { register_crash_signals(terminal_restore_handler) };
     }

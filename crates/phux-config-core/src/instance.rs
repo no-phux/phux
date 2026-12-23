@@ -283,6 +283,16 @@ pub fn state_dir() -> PathBuf {
     shared
 }
 
+/// [`state_dir`], for a caller that may write nothing at all: `state_dir`
+/// marks a directory without an owner as this machine's.
+#[must_use]
+pub fn state_dir_as_found() -> PathBuf {
+    #[cfg(unix)]
+    return machine::scope_as_found(shared_state_dir());
+    #[cfg(not(unix))]
+    state_dir()
+}
+
 /// Why this machine's state is not in the shared state directory, when it
 /// is not: the directory names another machine sharing this home.
 #[must_use]

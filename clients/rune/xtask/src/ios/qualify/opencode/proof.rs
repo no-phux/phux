@@ -316,8 +316,9 @@ impl Lane {
             "the service recorded {} replies for the one form",
             replied.len()
         );
+        let answer = json!({"q0": [QUESTION_OPTION]});
         ensure!(
-            replied[0]["data"]["answer"]["q0"].as_str() == Some(QUESTION_OPTION),
+            replied[0]["data"]["answer"] == answer,
             "the recorded reply is not Cedar"
         );
 
@@ -340,13 +341,13 @@ impl Lane {
             "the service does not report the form answered"
         );
         ensure!(
-            state["data"]["state"]["answer"]["q0"].as_str() == Some(QUESTION_OPTION),
+            state["data"]["state"]["answer"] == answer,
             "the service's answered form does not hold Cedar"
         );
 
         let persisted = self.wait_message_proof(&native)?;
         Ok(json!({
-            "form_id": id, "answer": {"q0": QUESTION_OPTION},
+            "form_id": id, "answer": answer,
             "state": "answered", "replied_events": 1,
             "tool_call_id": QUESTION_CALL, "final": QUESTION_REPLY,
             "session": native, "persisted": persisted,

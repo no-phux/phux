@@ -161,6 +161,11 @@ pub struct TerminalLaunch {
         deserialize_with = "program_resume_field"
     )]
     pub program_resume: Option<Box<ProgramResume>>,
+    /// The `(cols, rows)` the creator asked the Terminal to start at: a hint
+    /// for its first activation, used while no view of its session has a
+    /// size to give. A relaunch or a restore does not read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<(u16, u16)>,
 }
 
 impl TerminalLaunch {
@@ -309,7 +314,8 @@ pub struct Provenance {
     /// The operation that created it, so a late retry can be matched.
     pub operation: OperationId,
     /// The resource it is bound to or was opened from. May name a resource
-    /// that no longer exists.
+    /// that no longer exists. Which of the two it is, and whether it still
+    /// holds, only [`Org::bound_to`](crate::Org::bound_to) says.
     #[serde(default)]
     pub parent: Option<ResourceKey>,
 }
@@ -367,8 +373,8 @@ pub struct ResourceDescriptor {
     pub key: ResourceKey,
     /// Which facet this resource carries.
     pub kind: ResourceKind,
-    /// The live handle of the record's provenance parent, when that parent
-    /// exists.
+    /// The live handle of the resource it is bound to
+    /// ([`Org::bound_to`](crate::Org::bound_to)), when it is bound to one.
     pub parent: Option<ResourceId>,
     /// Terminal facet, present iff `kind == Terminal`.
     pub terminal: Option<TerminalFacet>,

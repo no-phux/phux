@@ -6,7 +6,6 @@ use phux_protocol::ids::{ClientId, ResourceId};
 use phux_protocol::wire::frame::SessionLifetime;
 
 use super::super::engine_route::{attach_agent_sessions, attach_participants};
-use super::spawned::window_holding_pane;
 use super::windows::focused_session_name;
 use super::{FrameCtx, FrameOutcome, KernelRoute, is_terminal};
 use crate::attach::outcome::AttachError;
@@ -57,6 +56,8 @@ pub(super) fn handle_attached<W: crate::attach::RenderSink>(
             // spawn cwd); `cwd_changed` events refine it live.
             slot.cwd.clone_from(&pane.cwd);
             slot.user_title.clone_from(&pane.title);
+            // Already running when this client looked: its exit is untimed.
+            slot.started = None;
             // A pane retained after its process exited arrives
             // read-only, with the exit the snapshot reports.
             slot.lifecycle = pane.lifecycle;
@@ -212,7 +213,7 @@ fn first_word_of_a_surface_leaf<W: crate::attach::RenderSink>(
     };
     let learned = ctx.leaves.note_spawned(terminal_id, kind);
     FrameOutcome {
-        layout_replaced: learned && window_holding_pane(ctx.workspace, terminal_id).is_some(),
+        layout_replaced: learned && ctx.workspace.group_of(terminal_id).is_some(),
         ..FrameOutcome::default()
     }
 }

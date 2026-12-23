@@ -28,30 +28,6 @@ pub(super) fn matches(words: &[String], fields: &[&str]) -> bool {
     words.iter().all(|word| haystack.contains(word))
 }
 
-pub(super) fn resource_matches(desk: &Desk, resource: &Addressable, words: &[String]) -> bool {
-    let kind = resource.work_kind();
-    matches(
-        words,
-        &[
-            &resource.session,
-            &resource.label,
-            if words.iter().any(|word| word == kind) {
-                kind
-            } else {
-                ""
-            },
-            if resource.agent.is_some() {
-                resource.mirror
-            } else {
-                ""
-            },
-            resource.cwd().unwrap_or_default(),
-            desk.activities.agent_name(&resource.id).unwrap_or_default(),
-            desk.machines.label(),
-        ],
-    )
-}
-
 pub(super) fn terms(query: &str) -> Vec<String> {
     query.split_whitespace().map(str::to_lowercase).collect()
 }
@@ -140,13 +116,21 @@ fn blocks(pieces: Vec<Piece>, p: &Look) -> Vec<El> {
 struct Activity {
     active: bool,
     working: usize,
+    tabs: usize,
+    first_tab: Option<usize>,
 }
 
 fn activity(desk: &Desk, model: &Model<'_>) -> Vec<Activity> {
     let mut sessions = vec![Activity::default(); model.sessions.len()];
-    for (leaf, unit) in model.leaves.iter().zip(&model.units) {
+    for (index, (leaf, unit)) in model.leaves.iter().zip(&model.units).enumerate() {
         let Unit::Local(item) = unit else { continue };
         let session = &mut sessions[leaf.session];
+        // Model keeps a session's tabs contiguous, in arrangement order,
+        // ahead of unplaced resources. Filtering never renumbers a tab.
+        if item.as_tab().is_some() {
+            session.first_tab.get_or_insert(index);
+            session.tabs += 1;
+        }
         // A conversation remains a destination between turns, even when its
         // parent terminal is idle. Don't count it as work in progress.
         session.active |= matches!(leaf.state, State::NeedsYou | State::Working)
@@ -371,6 +355,7 @@ impl<'a> Layout<'a, '_> {
             color: crate::session_color::of(&descriptor.name),
             linked: self.model.sessions[index].linked,
             panes,
+            tabs: self.activity[index].tabs,
             working: self.activity[index].working,
             waiting: self
                 .model
@@ -389,31 +374,44 @@ impl<'a> Layout<'a, '_> {
         Some(Piece::Block(section))
     }
 
-    /// Row `leaf`'s panes that the search keeps, each its own row: a
-    /// phone opens one pane at a time, so a split tab lists each.
+    /// Keep each tab together even when the search narrows it to one pane.
     fn rows(&mut self, leaf: usize, place: Place) -> Vec<El> {
         let (desk, p) = (self.desk, self.p);
-        let remote;
-        let panes = match &self.model.units[leaf] {
-            Unit::Local(item) => {
-                if let (Some(child), [terminal]) = (item.companion, item.members()) {
-                    let rows = resource::pair(desk, terminal, child, place, p, &self.query);
-                    self.listed |= !rows.is_empty();
-                    return rows;
-                }
-                item.members()
-            }
-            Unit::Satellite(satellite) => {
-                remote = self.all.iter().find(|r| &r.id == satellite.id);
-                remote.as_slice()
-            }
+        let rows = match &self.model.units[leaf] {
+            Unit::Local(item) => self.item_rows(leaf, item, place),
+            Unit::Satellite(satellite) => self
+                .all
+                .iter()
+                .find(|r| &r.id == satellite.id)
+                .filter(|r| resource::matches(desk, r, &self.query, ""))
+                .map(|r| resource_row(desk, r, place, p))
+                .into_iter()
+                .collect(),
         };
-        let rows: Vec<El> = (panes.iter())
-            .filter(|r| self.query.is_empty() || resource_matches(desk, r, &self.query))
-            .map(|r| resource_row(desk, r, place, p))
-            .collect();
         self.listed |= !rows.is_empty();
         rows
+    }
+
+    fn item_rows(&self, leaf: usize, item: &crate::ui::item::Item<'_>, place: Place) -> Vec<El> {
+        let rows = resource::item_rows(self.desk, item, place, &self.query, self.p);
+        let Some(tab) = item
+            .as_tab()
+            .filter(|_| place == Place::Session && !rows.is_empty())
+        else {
+            return rows;
+        };
+        let session = self.activity[self.model.leaves[leaf].session];
+        if session.tabs == 1 && tab.given_name().is_none() && item.members().len() == 1 {
+            return rows;
+        }
+        let index = leaf - session.first_tab.unwrap_or(leaf);
+        vec![section::tab_rows(
+            tab,
+            index,
+            item.members().len(),
+            rows,
+            self.p,
+        )]
     }
 
     /// Another machine's session, as its listing knows it: pressed, it

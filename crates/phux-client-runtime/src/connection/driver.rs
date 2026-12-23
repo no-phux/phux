@@ -16,6 +16,7 @@ use crate::reconnect::{earned_immediate, ladder_for};
 
 use crate::control::{ControlError, Status};
 
+mod duplex;
 pub(crate) mod frames;
 mod ping;
 mod silence;
@@ -103,7 +104,7 @@ pub async fn run_session(
             backoff = options.ladder.floor;
         }
         trace.record(end_phase(&tried.end));
-        let end = silence::explain(&target, tried.end).await;
+        let end = silence::explain(&target, tried.end, &mut signals.close).await;
         match finish_attempt(&shared, end, attempts, options.initial_attempts) {
             Decision::Stop => {
                 trace.record("session_ended");
@@ -391,9 +392,7 @@ impl<'a> Pump<'a> {
     }
 
     async fn open(&mut self) -> Result<(), ConnectionEnd> {
-        let opening = {
-            let mut control = lock(self.shared);
-            control.observe_time(std::time::Instant::now());
+        let opening = frames::with_input(self.shared, self.wake.as_ref(), |control| {
             control.connection_opened();
             *self
                 .signals
@@ -401,7 +400,7 @@ impl<'a> Pump<'a> {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = AttemptTrace::current();
             control.take_outbound()
-        };
+        });
         self.write_all(opening).await?;
         trace::phase("hello_sent");
         // Signals raised while opening are satisfied by this dial and the
@@ -465,8 +464,12 @@ impl<'a> Pump<'a> {
     }
 
     async fn flush_outbound(&mut self) -> Result<(), ConnectionEnd> {
-        let frames = lock(self.shared).take_outbound();
-        self.write_all(frames).await
+        let frames = frames::with_input(
+            self.shared,
+            self.wake.as_ref(),
+            crate::control::ControlPlane::take_outbound,
+        );
+        self.write_attached(frames).await
     }
 
     /// The path changed: migrate a QUIC connection onto a fresh socket,
@@ -491,11 +494,10 @@ impl<'a> Pump<'a> {
             let expired = control.expire_operations();
             (expired, control.take_outbound())
         };
-        self.write_all(frames).await?;
         if expired {
             (self.wake)();
         }
-        Ok(())
+        self.write_attached(frames).await
     }
 
     async fn accept_inbound(
@@ -517,11 +519,11 @@ impl<'a> Pump<'a> {
         // replays a snapshot per terminal, and holding it through that
         // apply stalled every reader, a consumer's UI thread included.
         let fed = frames::feed_shared_unlocked(self.shared, frames);
-        let outbound = lock(self.shared).take_outbound();
-        self.write_all(outbound).await?;
-        // Edge-triggered: a frame flood costs one callback, not one per
-        // frame, and the callback runs with no lock held.
+        let outbound = frames::with_plane(self.shared, crate::control::ControlPlane::take_outbound);
+        // Wake once per batch, unlocked, before a slow peer can stall
+        // the write and delay presentation of the frames already applied.
         (self.wake)();
+        self.write_attached(outbound).await?;
         // A retired or mismatched generation is visible to the
         // embedder as InvalidState; it must not tear the socket down.
         fed.or_else(|error| match error {

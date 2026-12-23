@@ -176,6 +176,8 @@ fn reload_with_a_broken_registry_keeps_the_running_links() {
             ConfigReloadOutcome {
                 nonce: "enroll-1".to_owned(),
                 refused: None,
+                changed: None,
+                not_applied: Vec::new(),
             }
         );
         assert!(matches!(

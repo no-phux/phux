@@ -12,9 +12,10 @@ use ratatui::layout::Rect;
 use ratatui::style::Color;
 
 use crate::render::{ChromeBreakpoints, Theme};
+pub(crate) use emit::emit_buffer;
+use emit::emit_buffer_clipped;
 #[cfg(test)]
 use emit::emit_row_span;
-use emit::{emit_buffer, emit_buffer_clipped};
 
 mod command;
 pub(crate) mod confirm;
@@ -523,7 +524,7 @@ impl OverlayState {
     clippy::cast_sign_loss,
     reason = "clamped to 0..=u16::MAX first"
 )]
-fn pointer_cell(p: f64) -> u16 {
+pub(crate) fn pointer_cell(p: f64) -> u16 {
     p.max(0.0).min(f64::from(u16::MAX)) as u16
 }
 

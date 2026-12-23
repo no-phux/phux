@@ -98,6 +98,26 @@ fn ensure_document(socket_path: &Path, disposition: EnsureDisposition) -> serde_
 }
 
 fn report_ensure_failure(json: bool, socket_path: &Path, err: &std::io::Error) -> ExitCode {
+    let other = err
+        .get_ref()
+        .and_then(|err| err.downcast_ref::<OtherMajor>());
+    if let Some(OtherMajor(message)) = other {
+        let pid = super::diagnostics::server_pid(socket_path);
+        let lines = phux_client::explain::other_version_lines(socket_path, message, pid);
+        if !json {
+            crate::output::error_block(lines.iter().map(String::as_str));
+            return ExitCode::FAILURE;
+        }
+        let (first, rest) = lines
+            .split_first()
+            .map_or((String::new(), &[][..]), |(a, b)| (a.clone(), b));
+        let error = super::json_err::CliError::new(
+            super::json_err::codes::TRANSPORT,
+            first,
+            rest.join("; "),
+        );
+        return super::json_err::emit(true, &error, 1);
+    }
     if !json {
         error!("server --ensure: {}: {err}", socket_path.display());
         return ExitCode::FAILURE;
@@ -156,10 +176,45 @@ fn ensure_accepting(socket_path: &Path, seed: bool) -> std::io::Result<EnsureDis
     };
     // The probe calls permission errors "Live" (to avoid unlinking another
     // user's socket); success here requires a real connect.
-    std::os::unix::net::UnixStream::connect(socket_path).map(|stream| {
-        drop(stream);
-        disposition
-    })
+    drop(std::os::unix::net::UnixStream::connect(socket_path)?);
+    if matches!(
+        disposition,
+        EnsureDisposition::Reused | EnsureDisposition::Joined
+    ) {
+        refuse_another_major(socket_path)?;
+    }
+    Ok(disposition)
+}
+
+/// How long a server that was already there may take to name its version. One
+/// that is busy is still there, so silence is no failure.
+const VERSION_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// A running server this phux can't speak to, in the server's words.
+#[derive(Debug)]
+struct OtherMajor(String);
+
+impl std::fmt::Display for OtherMajor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for OtherMajor {}
+
+/// Fail when the server that is there speaks another protocol major: every
+/// command after this one would be refused.
+fn refuse_another_major(socket_path: &Path) -> std::io::Result<()> {
+    let hello = async {
+        let connect = phux_client::attach::connection::Connection::connect(socket_path);
+        tokio::time::timeout(VERSION_WAIT, connect).await
+    };
+    match super::build_cli_runtime()?.block_on(hello) {
+        Ok(Err(phux_client::attach::AttachError::IncompatibleProtocol(message))) => {
+            Err(std::io::Error::other(OtherMajor(message)))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Run `phux server` as parsed. `--ensure` returned before tracing, in

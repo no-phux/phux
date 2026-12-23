@@ -106,7 +106,7 @@ impl Compose {
         }
         *self = Self {
             drafts,
-            next_form_generation: self.next_form_generation,
+            next_request_generation: self.next_request_generation,
             attached,
             unconfirmed,
             ..Self::default()
@@ -118,7 +118,7 @@ impl Compose {
     /// carry over by native session id.
     pub(in crate::features::opencode) fn forget_machine(&mut self) {
         *self = Self {
-            next_form_generation: self.next_form_generation,
+            next_request_generation: self.next_request_generation,
             ..Self::default()
         };
     }
@@ -162,11 +162,10 @@ impl Compose {
         if self.pending.iter().any(|q| q.id() == p.id()) {
             return false;
         }
-        if matches!(p, Pending::Form { .. }) {
-            self.next_form_generation += 1;
-            self.form_generations
-                .insert(p.id().to_owned(), self.next_form_generation);
-        }
+        self.next_request_generation += 1;
+        self.request_generations
+            .insert(p.id().to_owned(), self.next_request_generation);
+        self.dock_context = self.next_request_generation.to_string();
         self.pending.push(p);
         true
     }
@@ -175,7 +174,7 @@ impl Compose {
     fn settle(&mut self, id: &str) -> bool {
         let before = self.pending.len();
         self.pending.retain(|p| p.id() != id);
-        self.form_generations.remove(id);
+        self.request_generations.remove(id);
         self.replying.remove(id);
         self.dock.forget(id);
         before != self.pending.len()

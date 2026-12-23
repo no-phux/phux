@@ -64,7 +64,7 @@ pub struct RuneCfg {
     /// a path to a PNG, JPEG, WebP or GIF; `~/` is your home folder.
     pub ground_image: Option<String>,
     /// The corner of the panes where toasts, an agent's question and update
-    /// notices stack: `"bottom-left"` (the default), `"bottom-right"`,
+    /// notices stack: `"bottom-left"`, `"bottom-right"` (the default),
     /// `"top-left"` or `"top-right"`.
     pub notifications_corner: Option<NoticeCorner>,
     /// With the sidebar folded, a pointer resting on the window's left edge
@@ -73,6 +73,9 @@ pub struct RuneCfg {
     /// A pointer resting on a tab shows a card of what runs in it. On when
     /// unset.
     pub tab_previews: Option<bool>,
+    /// With the sidebar folded, the title bar stays shown with the tabs in
+    /// it, even with `title-bar = "hover"`. On when unset.
+    pub folded_tabs_shown: Option<bool>,
     /// Ask before closing a terminal or tab with something running.
     pub confirm_close: Option<bool>,
     /// Bold text in ANSI colours 0 to 7 draws in the bright variant, 8 to
@@ -322,9 +325,9 @@ pub enum GroundStyle {
 #[serde(rename_all = "kebab-case")]
 pub enum NoticeCorner {
     /// The foot of the panes, on the left.
-    #[default]
     BottomLeft,
     /// The foot of the panes, on the right.
+    #[default]
     BottomRight,
     /// The top of the panes, on the left.
     TopLeft,

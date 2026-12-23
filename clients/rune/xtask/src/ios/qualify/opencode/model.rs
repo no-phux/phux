@@ -174,6 +174,8 @@ fn question_call() -> Value {
             "arguments": json!({"questions": [{
                 "header": QUESTION_HEADER,
                 "question": QUESTION_TEXT,
+                // Single-choice forms submit on selection. Exercise explicit Send.
+                "multiple": true,
                 "options": [
                     {"label": QUESTION_OPTION, "description": "First token"},
                     {"label": "Spruce", "description": "Second token"},
@@ -445,6 +447,7 @@ mod tests {
             serde_json::from_str(call["function"]["arguments"].as_str().unwrap()).unwrap();
         assert_eq!(args["questions"][0]["header"], QUESTION_HEADER);
         assert_eq!(args["questions"][0]["question"], QUESTION_TEXT);
+        assert_eq!(args["questions"][0]["multiple"], true);
         assert_eq!(args["questions"][0]["options"][0]["label"], QUESTION_OPTION);
 
         let mut answered = asked;

@@ -8,10 +8,9 @@ wheel, a trackpad and the keyboard's paging keys.
 - **Trackpad.** Two fingers move the view point by point: a part of a row
   is drawn as such, and the view keeps a part of a row where the fingers
   leave it.
-- **Mouse wheel.** A notch moves three rows, eased over about a tenth of a
-  second instead of landing at once. Notches that arrive while one is still
-  under way add up, so a quick spin keeps going and stops where the wheel
-  does.
+- **Mouse wheel.** A notch moves three rows, eased over about 130 ms instead
+  of landing at once. Notches that arrive while one is still under way add up,
+  so a quick spin keeps going and stops where the wheel does.
 - **Page Up / Page Down.** The paging shortcuts (and their half-page forms)
   glide a page, a little short of a screenful so a row stays in view, the
   same way.
@@ -20,8 +19,9 @@ wheel, a trackpad and the keyboard's paging keys.
   them whole either way.
 - **Programs.** A program that reports the mouse gets the wheel itself, and
   a full-screen program gets arrow keys (Settings → **Scroll full-screen
-  programs with arrows**, `[rune] wheel-arrows`); neither is eased. Typing, which returns to the
-  live tail, or a trackpad's scroll ends a glide where it is.
+  programs with arrows**, `[rune] wheel-arrows`); neither is eased. Typing
+  (which returns to the live tail) or a trackpad's scroll ends a glide where
+  it is.
 
 ## The history rail
 

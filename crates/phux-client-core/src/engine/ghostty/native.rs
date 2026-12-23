@@ -54,7 +54,7 @@ pub(super) fn push_native(
 
 fn attach_native_callbacks(
     native: &NativeReplica,
-    terminal: &mut GhosttyTerminal<'static, 'static>,
+    terminal: &mut GhosttyTerminal<'static>,
 ) -> Result<(), GhosttyEngineError> {
     phux_vt::kitty_replay::configure_terminal_for_kitty_graphics(terminal)?;
     if terminal.width_px()? == 0 || terminal.height_px()? == 0 {
@@ -87,21 +87,23 @@ impl PendingEffects {
 }
 
 pub(super) fn install_effect_hooks(
-    terminal: &mut GhosttyTerminal<'static, 'static>,
+    terminal: &mut GhosttyTerminal<'static>,
     pending: &Rc<PendingEffects>,
 ) -> Result<(), GhosttyEngineError> {
-    terminal.on_bell({
-        let pending = Rc::clone(pending);
-        move |_terminal| pending.bell.set(true)
-    })?;
-    terminal.on_clipboard_write({
-        let pending = Rc::clone(pending);
-        move |_terminal, write| {
-            if let Some(text) = clipboard_text(&write) {
-                pending.clipboard.replace(Some(text));
+    phux_vt::effects::update(terminal, |h| {
+        h.bell = Some(Box::new({
+            let pending = Rc::clone(pending);
+            move || pending.bell.set(true)
+        }));
+        h.clipboard_write = Some(Box::new({
+            let pending = Rc::clone(pending);
+            move |write| {
+                if let Some(text) = clipboard_text(&write) {
+                    pending.clipboard.replace(Some(text));
+                }
+                write.reply(Ok(())).finish()
             }
-            write.reply(Ok(()), false);
-        }
+        }));
     })?;
     Ok(())
 }
@@ -238,7 +240,7 @@ const fn history_outcome(
 }
 
 fn decode_staged_history(
-    decoder: &mut FeedIncrementalDecoder<'static, 'static>,
+    decoder: &mut FeedIncrementalDecoder<'static>,
     input: &[u8],
     suffix: &[u8],
 ) -> Result<Option<FeedProgress>, GhosttyEngineError> {
@@ -255,7 +257,7 @@ fn decode_staged_history(
 }
 
 fn require_consumed_unit(
-    decoder: &FeedIncrementalDecoder<'_, '_>,
+    decoder: &FeedIncrementalDecoder<'_>,
     offered: usize,
     wire_bytes: usize,
 ) -> Result<(), GhosttyEngineError> {

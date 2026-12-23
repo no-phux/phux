@@ -96,7 +96,7 @@ fn empty_search_recovery_supports_keyboard_and_accessibility_without_creating_a_
             assert!(element(&rt, RECOVERY).focused);
             rt.key(crate::keys::plain(key));
         } else {
-            assert!(rt.accessibility_action(RECOVERY, rune::accesskit::Action::Click, None));
+            assert!(rt.accessibility_action(RECOVERY, rune::a11y::Action::Click, None));
         }
         settle_ticks(&mut rt);
         assert!(client.take_outbound().is_empty());
@@ -119,7 +119,7 @@ fn empty_search_recovery_cancellation_and_covering_modal_leave_the_filter_untouc
     );
     rt.update(|d, _| d.inbox.open = true);
     settle_ticks(&mut rt);
-    assert!(!rt.accessibility_action(RECOVERY, rune::accesskit::Action::Click, None));
+    assert!(!rt.accessibility_action(RECOVERY, rune::a11y::Action::Click, None));
     assert_eq!(
         rt.state.phone.as_ref().unwrap().query.text,
         "nothing matches"

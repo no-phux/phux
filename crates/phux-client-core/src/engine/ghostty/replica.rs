@@ -17,7 +17,7 @@ pub struct GhosttyReplica {
     pub(super) pending: Rc<PendingEffects>,
     pub(super) profile: BootstrapStreamProfile,
     pub(super) reported_title: Option<String>,
-    pub(super) anchors: HashMap<DocumentAnchorId, TrackedGridRef>,
+    pub(super) anchors: HashMap<DocumentAnchorId, TrackedGridRef<'static>>,
     pub(super) state: ReplicaState,
     pub(super) history_budget: Option<(usize, usize)>,
     pub(super) _not_send_or_sync: PhantomData<Rc<()>>,
@@ -54,14 +54,14 @@ impl GhosttyReplica {
     /// Native replicas intentionally return `None` until authenticated READY
     /// has transferred the terminal and replayed its parser continuation.
     #[must_use]
-    pub const fn terminal(&self) -> Option<&GhosttyTerminal<'static, 'static>> {
+    pub const fn terminal(&self) -> Option<&GhosttyTerminal<'static>> {
         match &self.state {
             ReplicaState::Synthesized { terminal, .. } => Some(terminal),
             ReplicaState::Native(native) => native.terminal(),
         }
     }
 
-    fn terminal_mut(&mut self) -> Option<&mut GhosttyTerminal<'static, 'static>> {
+    fn terminal_mut(&mut self) -> Option<&mut GhosttyTerminal<'static>> {
         match &mut self.state {
             ReplicaState::Synthesized { terminal, .. } => Some(terminal),
             ReplicaState::Native(native) => match &mut native.decoder {
@@ -74,7 +74,7 @@ impl GhosttyReplica {
 
     pub(super) fn require_terminal(
         &mut self,
-    ) -> Result<&mut GhosttyTerminal<'static, 'static>, GhosttyEngineError> {
+    ) -> Result<&mut GhosttyTerminal<'static>, GhosttyEngineError> {
         self.terminal_mut()
             .ok_or(GhosttyEngineError::LiveOutputBeforeReady)
     }
@@ -134,7 +134,7 @@ impl GhosttyReplica {
 
     /// Apply a client-local viewport scroll without exposing mutable terminal ownership.
     pub fn scroll_viewport(&mut self, scroll: ScrollViewport) -> Result<(), GhosttyEngineError> {
-        self.require_terminal()?.scroll_viewport(scroll);
+        self.require_terminal()?.scroll_viewport(scroll)?;
         Ok(())
     }
 
@@ -154,7 +154,7 @@ impl GhosttyReplica {
 }
 
 fn clear_terminal_presentation(
-    terminal: &mut GhosttyTerminal<'_, '_>,
+    terminal: &mut GhosttyTerminal<'_>,
 ) -> Result<(), GhosttyEngineError> {
     // Export before ANY mutation. If tracking overflowed, refusing this local
     // operation preserves both the last good display and the pending parser.
@@ -170,7 +170,7 @@ fn clear_terminal_presentation(
     // A cancelled DCS query may produce a failure reply internally: replicas
     // deliberately have no PTY writer, so it is dropped like every other query.
     terminal.vt_write(b"\x18\x1b[H\x1b[2J\x1b[3J");
-    terminal.scroll_viewport(ScrollViewport::Bottom);
+    terminal.scroll_viewport(ScrollViewport::Bottom)?;
     if let Some(bytes) = continuation {
         terminal.vt_write(&bytes);
     }
@@ -180,7 +180,7 @@ fn clear_terminal_presentation(
 #[derive(Debug)]
 pub(super) enum ReplicaState {
     Synthesized {
-        terminal: GhosttyTerminal<'static, 'static>,
+        terminal: GhosttyTerminal<'static>,
         protocol_finished: bool,
     },
     Native(NativeReplica),
@@ -196,7 +196,7 @@ pub(super) struct NativeReplica {
 }
 
 impl NativeReplica {
-    const fn terminal(&self) -> Option<&GhosttyTerminal<'static, 'static>> {
+    const fn terminal(&self) -> Option<&GhosttyTerminal<'static>> {
         match &self.decoder {
             NativeDecoderState::Ready(decoder) => Some(decoder.terminal()),
             NativeDecoderState::Finished(terminal) => Some(terminal),
@@ -208,8 +208,8 @@ impl NativeReplica {
 #[derive(Debug)]
 pub(super) enum NativeDecoderState {
     Collecting(FeedDecoder<'static>),
-    Ready(FeedIncrementalDecoder<'static, 'static>),
-    Finished(GhosttyTerminal<'static, 'static>),
+    Ready(FeedIncrementalDecoder<'static>),
+    Finished(GhosttyTerminal<'static>),
     Failed,
 }
 
@@ -231,7 +231,7 @@ mod clear_tests {
         let cell = terminal
             .grid_ref(Point::Active(Coordinate { x: 0, y: 0 }))
             .unwrap();
-        assert_eq!(cell.cell().unwrap().codepoint().unwrap(), u32::from(b'K'));
+        assert_eq!(cell.cell().unwrap().codepoint().unwrap(), 'K');
         // Completing the original pending OSC proves refusal did not inject CAN.
         terminal.vt_write(b"title\x07");
         assert_eq!(terminal.title().unwrap(), b"pending title");
@@ -239,17 +239,21 @@ mod clear_tests {
         let cell = terminal
             .grid_ref(Point::Active(Coordinate { x: 0, y: 0 }))
             .unwrap();
-        assert_eq!(cell.cell().unwrap().codepoint().unwrap(), 0);
+        assert_eq!(cell.cell().unwrap().codepoint().unwrap(), '\0');
     }
 
     #[test]
     fn clearing_replays_pending_dcs_query_with_original_rendition() {
-        let replies = RefCell::new(Vec::new());
+        let replies = std::rc::Rc::new(RefCell::new(Vec::new()));
         let mut terminal = GhosttyTerminal::new(20, 2).unwrap();
         terminal.set_continuation_max_bytes(4096).unwrap();
-        terminal
-            .on_pty_write(|_, bytes| replies.borrow_mut().extend_from_slice(bytes))
-            .unwrap();
+        phux_vt::effects::update(&mut terminal, |h| {
+            let replies = std::rc::Rc::clone(&replies);
+            h.pty_write = Some(Box::new(move |bytes| {
+                replies.borrow_mut().extend_from_slice(bytes);
+            }));
+        })
+        .unwrap();
         terminal.vt_write(b"old\r\nhistory\r\nvisible\x1b[1m\x1bP$q");
         clear_terminal_presentation(&mut terminal).unwrap();
         // CAN unhooks DECRQSS and can produce a failure response. Client
@@ -269,7 +273,7 @@ mod clear_tests {
         terminal.vt_write(b"visible\x1b_Ga=T,f=32,s=1,v=1,i=42,q=2;/wAA");
         clear_terminal_presentation(&mut terminal).unwrap();
         terminal.vt_write(b"/w==\x1b\\");
-        let graphics = terminal.kitty_graphics().unwrap().unwrap();
+        let graphics = terminal.kitty_graphics().unwrap();
         assert_eq!(
             graphics.image(42).unwrap().data().unwrap(),
             Some([255, 0, 0, 255].as_slice())

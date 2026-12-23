@@ -2,7 +2,8 @@
 //! CLI (`phux-server-<release>-<target>.tar.gz`) into the stable layout
 //! `phux_config::server_bundle` reads: `Versions/<release>/phux Server.app`
 //! plus `Versions/Current -> <release>`, keeping the previous release for
-//! rollback. `<release>` is the build's tag: `vX.Y.Z`, or `next.<sha>`.
+//! rollback. `<release>` is the build's tag: `vX.Y.Z`, `next.<sha>`
+//! or `blood.<sha>`.
 //! The same gate as the CLI applies: a release key signed the digest and
 //! the bytes match it.
 
@@ -30,14 +31,14 @@ pub(crate) fn asset_beside(cli: &Asset) -> Asset {
     }
 }
 
-/// The version directory of `build`: its tag. `None` for a next commit that
+/// The version directory of `build`: its tag. `None` for a commit that
 /// is not 40 lowercase hex digits, so a string read from a backup or a
 /// manifest is never a path component unchecked.
 pub(super) fn version_dir(build: &Build) -> Option<String> {
-    match build {
-        Build::Next(sha) if !shared::is_lower_hex(sha, 40) => None,
-        Build::Stable(_) | Build::Next(_) => Some(build.tag()),
-    }
+    build
+        .commit()
+        .is_none_or(|sha| shared::is_lower_hex(sha, 40))
+        .then(|| build.tag())
 }
 
 /// Download, verify and install the bundle for `build` under `root`.
@@ -212,7 +213,7 @@ mod tests {
     fn a_version_directory_is_the_build_tag_and_never_an_unchecked_sha() {
         let sha = "0123456789abcdef0123456789abcdef01234567";
         assert_eq!(
-            version_dir(&Build::Next(sha.to_owned())),
+            version_dir(&Build::Commit(shared::Channel::Next, sha.to_owned())),
             Some(format!("next.{sha}"))
         );
         assert_eq!(
@@ -220,11 +221,15 @@ mod tests {
             Some("v1.2.3".to_owned())
         );
         for bad in ["../../etc", "ABCDEF", ""] {
-            assert_eq!(version_dir(&Build::Next(bad.to_owned())), None, "{bad}");
+            assert_eq!(
+                version_dir(&Build::Commit(shared::Channel::Next, bad.to_owned())),
+                None,
+                "{bad}"
+            );
         }
         let next = shared::asset(
             shared::Product::Phux,
-            &Build::Next(sha.to_owned()),
+            &Build::Commit(shared::Channel::Next, sha.to_owned()),
             "aarch64-apple-darwin",
         );
         let server = asset_beside(&next);

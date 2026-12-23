@@ -123,6 +123,7 @@ pub fn command_rule(command: &Command) -> &'static Rule {
         Command::RouteInput { .. } | Command::ApplyInput { .. } => &C_INPUT,
         Command::KillResources { .. } => &C_KILL_RESOURCES,
         Command::CloseTabResources { .. } => &C_CLOSE_TAB_RESOURCES,
+        Command::HoldClose { end_session: true, .. } => &C_HOLD_CLOSE_SESSION,
         Command::HoldClose { .. } => &C_HOLD_CLOSE,
         Command::ReopenClosed { ids } if ids.is_empty() => &C_REOPEN_NEWEST,
         Command::ReopenClosed { .. } => &C_REOPEN_CLOSED,
@@ -166,6 +167,9 @@ pub fn command_rule(command: &Command) -> &'static Rule {
         Command::HostChecklist => &C_HOST_CHECKLIST,
         Command::GetCreation { .. } => &C_GET_CREATION,
         Command::SessionCreate { .. } | Command::SessionEnsure { .. } => &C_SESSION_CREATE,
+        Command::SessionSetLifetime { lifetime: SessionLifetime::Ephemeral, .. } => {
+            &C_SESSION_SET_EPHEMERAL
+        }
         Command::SessionRename { .. }
         | Command::SessionSetProject { .. }
         | Command::SessionSetLifetime { .. }
@@ -307,6 +311,7 @@ fn is_read_only_server_key(key: &str) -> bool {
         || key == crate::wire::frame::RESOURCE_CONTROLLER_KEY
         || key == crate::wire::frame::RESOURCE_SIZED_BY_KEY
         || key == crate::wire::frame::RESOURCE_PORTS_KEY
+        || key == crate::wire::frame::RESOURCE_NOTE_HISTORY_KEY
         || key == crate::wire::frame::RESOURCE_PROGRAM_STATUS_KEY
         || key.starts_with(crate::wire::frame::RESOURCE_PROGRAM_STATUS_RECORD_PREFIX)
         || key == WHOAMI_KEY

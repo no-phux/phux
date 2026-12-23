@@ -83,19 +83,19 @@ impl<'alloc> RenderPool<'alloc> {
     /// or `generation` (which changes exactly when the walked `Terminal` is
     /// replaced) changed. Drains the terminal's dirty bits into the pooled
     /// state; what happens to them next is the caller's policy.
-    pub fn begin<'s, 'cb>(
+    pub fn begin<'s>(
         &'s mut self,
-        terminal: &GhosttyTerminal<'alloc, 'cb>,
+        terminal: &GhosttyTerminal<'alloc>,
         generation: TerminalGeneration,
     ) -> Result<RenderWalk<'alloc, 's>, libghostty_vt::Error> {
-        self.begin_with_overscan(terminal, generation, Overscan::default())
+        self.begin_with_overscan(terminal, generation, Overscan { above: 0, below: 0 })
     }
 
     /// Start a walk including the requested rows outside the viewport.
     /// Apply the request after any rebuild so replacement never drops it.
-    pub fn begin_with_overscan<'s, 'cb>(
+    pub fn begin_with_overscan<'s>(
         &'s mut self,
-        terminal: &GhosttyTerminal<'alloc, 'cb>,
+        terminal: &GhosttyTerminal<'alloc>,
         generation: TerminalGeneration,
         overscan: Overscan,
     ) -> Result<RenderWalk<'alloc, 's>, libghostty_vt::Error> {
@@ -114,9 +114,9 @@ impl<'alloc> RenderPool<'alloc> {
     }
 
     /// Reallocate the trio when the geometry or generation changed.
-    fn rebuild_if_stale<'cb>(
+    fn rebuild_if_stale(
         &mut self,
-        terminal: &GhosttyTerminal<'alloc, 'cb>,
+        terminal: &GhosttyTerminal<'alloc>,
         generation: TerminalGeneration,
     ) -> Result<(), libghostty_vt::Error> {
         let live = (terminal.cols()?, terminal.rows()?);
@@ -137,7 +137,7 @@ mod tests {
 
     use super::*;
 
-    fn terminal(cols: u16, rows: u16) -> Terminal<'static, 'static> {
+    fn terminal(cols: u16, rows: u16) -> Terminal<'static> {
         {
             let mut terminal = Terminal::new(cols, rows).expect("Terminal::new");
             terminal
@@ -152,7 +152,7 @@ mod tests {
     /// way a renderer that painted every reported row would.
     fn walk_and_clear(
         pool: &mut RenderPool<'static>,
-        terminal: &Terminal<'static, 'static>,
+        terminal: &Terminal<'static>,
         generation: TerminalGeneration,
     ) -> Dirty {
         let RenderWalk { snapshot, rows, .. } = pool.begin(terminal, generation).expect("begin");

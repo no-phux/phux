@@ -27,6 +27,7 @@ const MACOS_BUDGET = [
   "ci.yml queue-apple → rune-build.yml ios-device on macos-26 | merge_group, pull_request",
   "ffi-xcframework.yml build on xcode-27 | workflow_dispatch",
   "install-smoke.yml install on macos-26 | pull_request, schedule 29 4 * * *, workflow_dispatch",
+  "nix-package.yml build on macos-26 | pull_request, push branches main, schedule 0 8 * * *, workflow_dispatch",
   "next.yml cli → build-cli.yml build aarch64-apple-darwin on xcode-27 | schedule 17 */4 * * *, workflow_dispatch",
   "release.yml cli-build → build-cli.yml build aarch64-apple-darwin on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci rune-macos",
   "rune-client.yml build → rune-build.yml macos (macos-arm64) on macos-26 | push tags rune-v*",
@@ -60,6 +61,14 @@ test("the budget counts each Apple matrix row regardless of how the runner is se
   expect(legs("${{ matrix.os }}").map((leg) => leg.leg)).toEqual(["first"]);
   expect(legs("${{ matrix['os'] }}").map((leg) => leg.leg)).toEqual(["first"]);
   expect(legs("ubuntu-24.04")).toEqual([]);
+});
+
+test("Apple runner labels match case-insensitively across shards", () => {
+  const strategy = { matrix: { runner: ["Xcode-27", "Ubuntu-24.04"], shard: [1, 2] } };
+  const legs = (label: string) =>
+    appleLegs("build", { "runs-on": ["self-hosted", label], strategy }).map((leg) => leg.runsOn);
+  expect(legs("macOS-26")).toEqual(["macOS-26", "macOS-26", "macOS-26", "macOS-26"]);
+  expect(legs("${{ matrix.runner }}")).toEqual(["Xcode-27", "Xcode-27"]);
 });
 
 test("grouped runners count matrix legs by label, ignoring the group name", () => {

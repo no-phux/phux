@@ -1,0 +1,39 @@
+
+  /p/tmp/grok-fixture                                                                        1.5k / 256k │ [Dashboard]
+
+     Hooks loaded with 1 error. See /hooks or grok inspect.
+
+
+     ❯ Use your shell tool to run: rm probe.txt  then reply with just the word ok.                           5:14 PM
+
+
+  ┃  ◆ Thinking…
+  ┃
+  ┃  Running rm probe.txt and replying with "ok".
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   ⠼ Thinking… 0.2s                                                                                 2.3s ⇣1.50k [stop]
+
+  ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ ❯                                                                                                                │
+  ╰──────────────────────────────────────────────────────────────────────────────────────────────── Grok 4.7 (high) ─╯
+
+  Shift+Tab:mode  │  Ctrl+c:cancel  │  Ctrl+x:shortcuts

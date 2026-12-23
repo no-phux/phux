@@ -84,6 +84,16 @@ impl ArrangementDoc {
         self.active = self.groups.len() - 1;
     }
 
+    /// [`Self::add_group`] for a tab nobody named: shown by the lowest unused
+    /// number, stored without a name.
+    pub fn add_unnamed_group(&mut self, seed: ResourceId) {
+        let id = super::identity::unused_id(&self.groups);
+        let name = self.default_group_name();
+        self.groups
+            .push(Group::unnamed(id, name, LayoutState::single(seed)));
+        self.active = self.groups.len() - 1;
+    }
+
     /// Drop groups whose tree became empty, keeping `active` on the same
     /// group or its successor. Returns `true` if anything was removed.
     pub fn prune_empty_groups(&mut self) -> bool {
@@ -193,7 +203,7 @@ impl ArrangementDoc {
     /// Rename the active group. No-op when the arrangement is empty.
     pub fn rename_active(&mut self, name: String) {
         if let Some(g) = self.groups.get_mut(self.active) {
-            g.name = name;
+            g.rename(name);
         }
     }
 

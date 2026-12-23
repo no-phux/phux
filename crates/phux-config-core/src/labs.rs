@@ -65,6 +65,9 @@ pub const PREDICTIVE_ECHO: &str = "predictive-echo";
 /// `[labs] opencode-timeline`: the app draws an `OpenCode` session's own timeline.
 pub const OPENCODE_TIMELINE: &str = "opencode-timeline";
 
+/// `[labs] opencode-auto-view`: a shown terminal opens its new `OpenCode` conversation in the native timeline.
+pub const OPENCODE_AUTO_VIEW: &str = "opencode-auto-view";
+
 /// `[labs] plugin-ui`: the desktop app runs plugins' `[ui]` scripts in the window.
 pub const PLUGIN_UI: &str = "plugin-ui";
 
@@ -76,6 +79,9 @@ pub const FLOOD_SCREENS: &str = "flood-screens";
 
 /// `[labs] resync-logs`: log routine terminal backpressure recovery.
 pub const RESYNC_LOGS: &str = "resync-logs";
+
+/// `[labs] block-model`: the server keeps the coming 2.0 model beside its records and compares them.
+pub const BLOCK_MODEL: &str = "block-model";
 
 /// Every lab, in display order.
 pub const LABS: &[Lab] = &[
@@ -96,6 +102,15 @@ pub const LABS: &[Lab] = &[
                  On by default in app builds with OpenCode support.",
         scope: LabScope::Client,
         default: Some(true),
+    },
+    Lab {
+        id: OPENCODE_AUTO_VIEW,
+        title: "OpenCode auto view",
+        detail: "When OpenCode starts in the terminal on screen, switch that pane to its OpenCode \
+                 timeline automatically. Switch back to Terminal whenever you like. Off by default, \
+                 and requires OpenCode timeline.",
+        scope: LabScope::Client,
+        default: Some(false),
     },
     Lab {
         id: PLUGIN_UI,
@@ -129,6 +144,15 @@ pub const LABS: &[Lab] = &[
         title: "Terminal resync logs",
         detail: "Log each full terminal output queue that triggers a resync. Off by default; \
                  failed recoveries still warn. Apply with phux config reload.",
+        scope: LabScope::Server,
+        default: Some(false),
+    },
+    Lab {
+        id: BLOCK_MODEL,
+        title: "2.0 model check",
+        detail: "The server repeats every change to sessions, tabs and panes in the form \
+                 phux 2.0 will use, and logs any difference. Nothing uses the result. Off by \
+                 default. Apply with phux config reload.",
         scope: LabScope::Server,
         default: Some(false),
     },

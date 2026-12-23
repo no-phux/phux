@@ -29,6 +29,9 @@ pub struct PaneOccupant {
     /// declared there instead. Never on the wire.
     #[serde(skip)]
     pub host: bool,
+    /// The foreground process group. Never on the wire.
+    #[serde(skip)]
+    pub group: i32,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentReport {

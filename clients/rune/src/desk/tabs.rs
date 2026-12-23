@@ -12,11 +12,13 @@ use phux_client_runtime::control::SpawnRequest;
 use phux_protocol::ids::{OperationId, ResourceId, SessionKey};
 use rune::TextEdit;
 
+use super::layout::Held;
 use super::{Desk, NoticeKind, Pending};
 use crate::palette::pane_label;
 
 mod bulk;
 mod close;
+mod create;
 mod hold;
 pub(crate) use hold::UNDO_CLOSE_SECS;
 mod rename;
@@ -33,13 +35,27 @@ mod zoom;
 pub struct Tab {
     pub id: [u8; 16],
     pub name: String,
+    /// The panes it shows, one per split position, in layout order.
     pub resources: Vec<ResourceId>,
+    /// The panes stacked behind those. They are the tab's too:
+    /// [`Self::members`] is what closing or moving it takes.
+    pub stacked: Vec<ResourceId>,
     pub active: bool,
     /// Locked against close (`ARRANGEMENT_LOCK`) until unlocked.
     pub locked: bool,
 }
 
 impl Tab {
+    /// Every pane in the tab, the shown ones first.
+    pub fn members(&self) -> impl Iterator<Item = &ResourceId> {
+        self.resources.iter().chain(&self.stacked)
+    }
+
+    /// Whether `id` is in the tab, shown or stacked.
+    pub fn holds(&self, id: &ResourceId) -> bool {
+        self.members().any(|held| held == id)
+    }
+
     /// The name a person gave the tab, trimmed; `None` for the server's
     /// default names, which are just numbers.
     pub fn given_name(&self) -> Option<&str> {
@@ -99,12 +115,7 @@ pub struct Tabs {
 /// The group holding `shown`, which the rest of the window treats as active.
 pub(super) fn focus_group(doc: &mut ArrangementDoc, shown: Option<&ResourceId>) {
     let Some(shown) = shown else { return };
-    let holds = |tree: &phux_client_core::layout::LayoutNode| leaves(tree).contains(shown);
-    if let Some(at) = doc
-        .groups
-        .iter()
-        .position(|g| g.state.tree.as_ref().is_some_and(holds))
-    {
+    if let Some(at) = doc.group_of(shown) {
         doc.active = at;
     }
 }
@@ -122,10 +133,14 @@ pub(super) fn list(doc: &ArrangementDoc, listed: &[ResourceId]) -> Vec<Tab> {
                 .flat_map(leaves)
                 .filter(|id| listed.contains(id))
                 .collect();
+            let stacked = (doc.panes_in(at).into_iter())
+                .filter(|id| listed.contains(id) && !resources.contains(id))
+                .collect();
             (!resources.is_empty()).then(|| Tab {
                 id: group.id,
                 name: group.name.clone(),
                 resources,
+                stacked,
                 active: at == doc.active,
                 locked: group.locked,
             })
@@ -136,9 +151,12 @@ pub(super) fn list(doc: &ArrangementDoc, listed: &[ResourceId]) -> Vec<Tab> {
 impl Desk {
     pub(super) fn sync_tabs(&mut self, client: &Client, listed: &[ResourceId]) {
         let shown = self.has_tab_strip();
+        let active = self.connection.tabs.list.iter().find(|tab| tab.active);
+        let before = active.map(|tab| tab.id);
         self.connection.tabs.list = self
             .arrangement(client)
             .map_or_else(Vec::new, |(_, doc)| list(&doc, listed));
+        self.mark_active_tab(before);
         let connection = &mut self.connection;
         (connection.reorder).hold_tab_order(&mut connection.tabs.list);
         self.note_tab_strip(shown);
@@ -149,6 +167,23 @@ impl Desk {
             (self.connection.tabs.list.iter().find(|t| t.active), shown)
         {
             self.connection.tabs.focus.insert(tab.id, shown);
+        }
+    }
+
+    /// No tab is active while the pane on screen is in none: a command on "the
+    /// tab" must not take the first one for it. A new pane whose layout write
+    /// is on its way keeps the tab it came from marked, `before`.
+    fn mark_active_tab(&mut self, before: Option<[u8; 16]>) {
+        let Some(shown) = self.shown_resource() else {
+            return;
+        };
+        // A conversation is in its terminal's tab, on the phone too.
+        let shown = self.companion(shown).map_or(shown, |(parent, _)| parent);
+        let mut tabs = self.connection.tabs.list.iter();
+        let active = tabs.find(|tab| tab.holds(shown)).map(|tab| tab.id);
+        let active = active.or_else(|| before.filter(|_| self.awaits_placement(shown)));
+        for tab in &mut self.connection.tabs.list {
+            tab.active = Some(tab.id) == active;
         }
     }
 
@@ -239,9 +274,7 @@ impl Desk {
     pub(crate) fn shown_tab(&self) -> Option<[u8; 16]> {
         let shown = self.shown_layout_owner()?;
         let list = &self.connection.tabs.list;
-        list.iter()
-            .find(|t| t.resources.contains(shown))
-            .map(|t| t.id)
+        list.iter().find(|t| t.holds(shown)).map(|t| t.id)
     }
 
     /// Land this poll's commit in its frame when the stage now draws
@@ -267,58 +300,10 @@ impl Desk {
         }
     }
 
-    /// A new terminal in a new tab of the selected session; with nothing on
-    /// screen to arrange beside, a plain terminal.
-    pub fn new_tab(&mut self) {
-        let cwd = self
-            .shown_resource()
-            .filter(|id| id.is_local())
-            .and_then(|_| self.focused_cwd());
-        self.new_tab_at(cwd, None);
-    }
-
-    /// A new tab in `cwd` running `command` (`None`: the shell), as
-    /// `new_tab`.
-    fn new_tab_at(&mut self, cwd: Option<String>, command: Option<Vec<String>>) {
-        let Some(client) = self.connection.client.clone() else {
-            return;
-        };
-        if self.connection.shown.is_none() {
-            return self.new_terminal_running(cwd, command);
-        }
-        let Some(request) = self.spawn_request(
-            &client,
-            SpawnRequest {
-                command,
-                cwd,
-                env: None,
-                session_id: client.selected_session(),
-                initial_size: self.tab_spawn_size(),
-            },
-        ) else {
-            return;
-        };
-        self.connection
-            .pending_splits
-            .insert(request, (self.placement_session(&client), None));
-    }
-
-    /// A tab in a local folder: Finder's service (`services.rs`), a folder
-    /// opened with the app, or a `phux://folder/` link (`reveal.rs`).
-    pub fn terminal_at_folder(&mut self, folder: &std::path::Path) {
-        if self.machines.current.is_some() {
-            return self.say(
-                NoticeKind::Error,
-                "That folder is on this Mac, and this window shows another host.",
-            );
-        }
-        self.new_tab_at(Some(folder.display().to_string()), None);
-    }
-
     pub(super) fn write_tab(&mut self, client: &Client, new: &ResourceId) -> Option<OperationId> {
-        self.arrangement(client).and_then(|(session, mut doc)| {
-            doc.add_group(doc.default_group_name(), new.clone());
-            self.submit_arrangement(client, session, &doc).ok()
+        self.arrangement(client).and_then(|(base, mut doc)| {
+            doc.add_unnamed_group(new.clone());
+            self.submit_arrangement(client, base, &doc).ok()
         })
     }
 
@@ -330,11 +315,11 @@ impl Desk {
     pub(super) fn write_arrangement(
         &mut self,
         client: &Client,
-        session: SessionKey,
+        base: Held,
         doc: &ArrangementDoc,
         failure: &str,
     ) -> bool {
-        let Err(error) = self.submit_arrangement(client, session, doc) else {
+        let Err(error) = self.submit_arrangement(client, base, doc) else {
             return true;
         };
         eprintln!("{failure}: {error}");
@@ -342,15 +327,16 @@ impl Desk {
         false
     }
 
-    /// Send `doc`, remembering the operation to hear how it went.
+    /// Send `doc`, made from what `base` names, remembering the operation to
+    /// hear how it went.
     pub(super) fn submit_arrangement(
         &mut self,
         client: &Client,
-        session: SessionKey,
+        base: Held,
         doc: &ArrangementDoc,
     ) -> Result<OperationId, String> {
         let operation = client
-            .with_control(|c| c.replace_arrangement(session, doc))
+            .with_control(|c| c.replace_arrangement(base.session, base.revision, doc))
             .map_err(|error| error.to_string())?;
         self.connection.layout_ops.insert(operation);
         Ok(operation)
@@ -365,9 +351,8 @@ impl Desk {
         if tab.locked {
             return self.say(NoticeKind::Info, LOCKED);
         }
-        let terminals = tab.resources.clone();
         let (documents, terminals): (Vec<_>, Vec<_>) =
-            terminals.into_iter().partition(|id| self.is_document(id));
+            (tab.members().cloned()).partition(|id| self.is_document(id));
         if !documents.is_empty() {
             self.hide_documents(&documents);
         }
@@ -441,10 +426,18 @@ impl Desk {
     /// a document hides, the last terminal of a locked tab stays, and a busy
     /// terminal asks first (`Pending::Close`).
     pub fn close_resource(&mut self, terminal: ResourceId) {
+        // A conversation projected into a terminal slot has no leaf of its
+        // own to remove. Restore that slot without closing its process.
+        if let Some((parent, _)) = self.companion(&terminal)
+            && self.tab_presentation(parent) == &terminal
+            && let Some(session) = self.session_of_terminal(parent)
+        {
+            return self.show(&parent.clone(), &session);
+        }
         if self.is_document(&terminal) {
             return self.hide_documents(&[terminal]);
         }
-        let last_of_locked = |tab: &Tab| tab.locked && tab.resources == [terminal.clone()];
+        let last_of_locked = |tab: &Tab| tab.locked && tab.members().eq([&terminal]);
         let tabs = &self.connection.tabs;
         if tabs
             .list

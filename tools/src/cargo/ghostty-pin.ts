@@ -1,12 +1,12 @@
 // Verify immutable engine source and report actual prebuilt coverage.
 //
 // libghostty-vt-sys links a SHA-256-verified archive of its Ghostty commit,
-// downloaded from the libghostty-rs release named in its download.rs, and
+// downloaded from the libghostty-rs release named in its prebuilt.rs, and
 // falls back to a Zig source build when its table has no entry for the target.
 // Source-only pins are supported: this gate must never require cutting a release
 // or accept old archive hashes as evidence for a new engine. Cargo.lock names
 // the immutable libghostty-rs rev; its build.rs pins the engine source and its
-// download.rs names any separately published archives.
+// prebuilt.rs names any separately published archives.
 //
 // FAILURE POLICY: malformed pins, missing engine source, or a listed archive the
 // release does not serve are hard failures. An unreachable service (offline,
@@ -101,8 +101,8 @@ export function zigCompatible(engine: string, pinned: string): boolean {
 }
 
 /** The PREBUILT_ARCHIVES table on one line; rustfmt may split an entry. */
-export function archiveTable(downloadRs: string): string {
-  const lines = downloadRs.split("\n");
+export function archiveTable(prebuiltRs: string): string {
+  const lines = prebuiltRs.split("\n");
   const start = lines.findIndex((line) => line.startsWith("const PREBUILT_ARCHIVES:"));
   if (start < 0) return "";
   const end = lines.findIndex((line, index) => index >= start && line.includes(";"));
@@ -187,7 +187,7 @@ async function verify(ctx: PinContext): Promise<void> {
 
   const raw = `https://raw.githubusercontent.com/${fork}/${forkRev}/crates/libghostty-vt-sys`;
   const buildRs = await fetchSource(ctx, `${raw}/build.rs`);
-  const downloadRs = await fetchSource(ctx, `${raw}/download.rs`);
+  const prebuiltRs = await fetchSource(ctx, `${raw}/prebuilt.rs`);
 
   const commit = rustConst(buildRs, "GHOSTTY_COMMIT");
   const engineRepo = rustConst(buildRs, "GHOSTTY_REPO");
@@ -226,9 +226,9 @@ async function verify(ctx: PinContext): Promise<void> {
   }
   ctx.log("ok", `${NAME}: immutable engine source ${engineFork}@${commit} verified`);
 
-  const base = rustConst(downloadRs, "PREBUILT_BASE_URL");
-  const optimize = rustConst(downloadRs, "PREBUILT_OPTIMIZE");
-  const cpu = rustConst(downloadRs, "PREBUILT_CPU");
+  const base = rustConst(prebuiltRs, "PREBUILT_BASE_URL");
+  const optimize = rustConst(prebuiltRs, "PREBUILT_OPTIMIZE");
+  const cpu = rustConst(prebuiltRs, "PREBUILT_CPU");
   if (base === "" || optimize === "" || cpu === "") {
     return fail(
       `could not read the Ghostty commit and prebuilt flavor from ${fork}@${forkRev.slice(0, 12)}`,
@@ -236,7 +236,7 @@ async function verify(ctx: PinContext): Promise<void> {
   }
   const tag = `ghostty-vt-${commit.slice(0, 12)}-${optimize.toLowerCase()}-${cpu}`;
 
-  const archives = archiveTable(downloadRs);
+  const archives = archiveTable(prebuiltRs);
   if (!archives.includes("const PREBUILT_ARCHIVES:")) {
     return fail("prebuilt coverage table is missing");
   }

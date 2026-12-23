@@ -73,19 +73,19 @@ export const PhuxAgentPromptParams = Type.Object({
   until: AGENT_UNTIL,
   expect_agent: Type.Optional(Type.String({ minLength: 1, maxLength: 255 })),
   expect_kind: Type.Optional(Type.String({ minLength: 1, maxLength: 255 })),
-  timeout_seconds: WAIT_TIMEOUT,
+  timeout_secs: WAIT_TIMEOUT,
   local_timeout_ms: LOCAL_TIMEOUT,
 }, STRICT);
 export const PhuxAgentWaitParams = Type.Object({
   target: TARGET,
   until: AGENT_UNTIL,
-  timeout_seconds: WAIT_TIMEOUT,
+  timeout_secs: WAIT_TIMEOUT,
   local_timeout_ms: LOCAL_TIMEOUT,
 }, STRICT);
 export const PhuxResourceWaitParams = Type.Object({
   target: Type.String({ minLength: 1, maxLength: 512, pattern: ".*\\S.*", description: "Explicit resource identity accepted by phux resource wait (not a pane alias)" }),
   after: Type.Optional(Type.String({ minLength: 1, maxLength: 512 })),
-  timeout_seconds: WAIT_TIMEOUT,
+  timeout_secs: WAIT_TIMEOUT,
   local_timeout_ms: LOCAL_TIMEOUT,
 }, STRICT);
 export const PhuxStatusParams = Type.Object({ local_timeout_ms: LOCAL_TIMEOUT }, STRICT);
@@ -93,7 +93,7 @@ export const PhuxRuntimeInfoParams = Type.Object({ local_timeout_ms: LOCAL_TIMEO
 export const PhuxRunParams = Type.Object({
   target: TARGET,
   command: Type.String({ minLength: 1, pattern: ".*\\S.*", description: "One shell command line, passed to phux as a single argument" }),
-  timeout_seconds: RUN_TIMEOUT,
+  timeout_secs: RUN_TIMEOUT,
   local_timeout_ms: LOCAL_TIMEOUT,
 }, STRICT);
 export const PhuxWaitParams = Type.Object({
@@ -103,7 +103,7 @@ export const PhuxWaitParams = Type.Object({
   output_only: Type.Optional(Type.Boolean()),
   tail: TAIL,
   idle_ms: Type.Optional(Type.Integer({ minimum: 0, maximum: 86_400_000 })),
-  timeout_seconds: WAIT_TIMEOUT,
+  timeout_secs: WAIT_TIMEOUT,
   local_timeout_ms: LOCAL_TIMEOUT,
 }, { ...STRICT, not: { anyOf: [
   { required: ["until", "idle_ms"] }, { required: ["until", "regex"] }, { required: ["regex", "idle_ms"] },
@@ -113,7 +113,7 @@ const SPAWN_COMMON = {
   cwd: Type.Optional(Type.String({ minLength: 1, pattern: ".*\\S.*" })),
   command: Type.Optional(NONEMPTY_ARGV),
   alias: Type.Optional(TARGET_NAME),
-  retain_seconds: Type.Optional(Type.Integer({ minimum: 1, maximum: 86_400, description: "Retain the exited pane for inspection for this many seconds" })),
+  retain_secs: Type.Optional(Type.Integer({ minimum: 1, maximum: 86_400, description: "Retain the exited pane for inspection for this many seconds" })),
   local_timeout_ms: LOCAL_TIMEOUT,
 };
 export const PhuxSpawnParams = Type.Union([
@@ -192,7 +192,7 @@ export const PhuxAskParams = Type.Object({
 }, STRICT);
 export const PhuxWatchParams = Type.Object({
   target: TARGET,
-  duration_ms: Type.Integer({ minimum: 50, maximum: 30_000, description: "Bounded event collection window" }),
+  timeout_secs: Type.Integer({ minimum: 1, maximum: 30, description: "Bounded event collection window in seconds" }),
   max_events: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
 }, STRICT);
 export const PhuxRenderedSnapshotParams = Type.Object({
@@ -239,12 +239,12 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
 
   registerPhuxTool(pi, {
     name: "phux_agent_prompt",
-    description: "Submit one single-line agent prompt with acknowledged delivery and optional identity checks. Waits by default for a post-delivery transition to idle, blocked, or done, bounded to 30s. wait:false only submits and forbids until/timeout_seconds. A timeout after acknowledgment was still delivered; on delivery_unknown DO NOT RESEND: inspect the pane.",
+    description: "Submit one single-line agent prompt with acknowledged delivery and optional identity checks. Waits by default for a post-delivery transition to idle, blocked, or done, bounded to 30s. wait:false only submits and forbids until/timeout_secs. A timeout after acknowledgment was still delivered; on delivery_unknown DO NOT RESEND: inspect the pane.",
     promptSnippet: "Send a prompt to a worker agent and observe its turn",
     parameters: PhuxAgentPromptParams,
     async execute(_id, params, signal) {
-      if (params.wait === false && (params.until !== undefined || params.timeout_seconds !== undefined)) {
-        throw new Error("until and timeout_seconds require waiting for the agent turn");
+      if (params.wait === false && (params.until !== undefined || params.timeout_secs !== undefined)) {
+        throw new Error("until and timeout_secs require waiting for the agent turn");
       }
       const options = params.wait === false ? execution(params, signal) : operationExecution(params, signal);
       const target = await resolveActionTarget(params.target, store, signal);
@@ -312,7 +312,7 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
   registerPhuxListTool(pi, cli);
 
   registerPhuxTool(pi, {
-    name: "phux_create",
+    name: "phux_new",
     description: "Create a named phux session without attaching, then select and persist its seed @id for subsequent tools.",
     promptSnippet: "Create and select a shared phux terminal session",
     parameters: PhuxCreateParams,
@@ -411,7 +411,7 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
   });
 
   registerPhuxTool(pi, {
-    name: "phux_panes",
+    name: "phux_agent_list",
     description: "Inventory every pane with canonical selector, ownership, agent state, attention, title, cwd, and evidence. Output is bounded.",
     promptSnippet: "Inventory shared terminal panes and attention state",
     parameters: PhuxPanesParams,
@@ -447,7 +447,7 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
         ...toolPlacementOptions(params, placementTarget, satellite),
         ...(params.cwd === undefined ? {} : { cwd: params.cwd }),
         ...(params.command === undefined ? {} : { command: params.command }),
-        ...(params.retain_seconds === undefined ? {} : { retainSeconds: params.retain_seconds }),
+        ...(params.retain_secs === undefined ? {} : { retainSeconds: params.retain_secs }),
         ...execution(params, signal),
       });
       const target = spawned.satellite === null ? `@${String(spawned.terminal_id)}` : `${spawned.satellite}/@${String(spawned.terminal_id)}`;
@@ -587,7 +587,7 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
 
   registerPhuxTool(pi, {
     name: "phux_ask",
-    description: "Report a bounded human-attention ask event for one pane through phux. Pane attention is visible in phux_panes and phux_watch_events.",
+    description: "Report a bounded human-attention ask event for one pane through phux. Pane attention is visible in phux_agent_list and phux_watch.",
     promptSnippet: "Report that an agent needs human attention",
     parameters: PhuxAskParams,
     async execute(_id, params, signal) {
@@ -607,13 +607,13 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
   });
 
   registerPhuxTool(pi, {
-    name: "phux_watch_events",
-    description: "Collect events for a required bounded duration, then terminate phux watch. Returns at most max_events and never leaves an indefinite subprocess.",
+    name: "phux_watch",
+    description: "Collect events for timeout_secs seconds (required, at most 30), then terminate phux watch. Returns at most max_events and never leaves an indefinite subprocess.",
     promptSnippet: "Wait briefly for bounded shared-terminal events",
     parameters: PhuxWatchParams,
     async execute(_id, params, signal) {
       const target = await resolveActionTarget(params.target, store, signal);
-      const collection = await cli.watch({ target, durationMs: params.duration_ms, maxEvents: params.max_events ?? 50, ...(signal === undefined ? {} : { signal }) });
+      const collection = await cli.watch({ target, durationMs: params.timeout_secs * 1000, maxEvents: params.max_events ?? 50, ...(signal === undefined ? {} : { signal }) });
       const output = boundedResult(
         `watch target=${target} events=${String(collection.events.length)} ended=${String(collection.ended)} collection_truncated=${String(collection.truncated)}`,
         collection.events.map((event) => JSON.stringify(event)).join("\n"),
@@ -623,7 +623,7 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
         count: collection.events.length, modelOutputTruncated: output.truncated || collection.truncated,
       });
     },
-    renderCall: (args, theme) => callText(theme, `watch ${args.target ?? "selected target"} for ${String(args.duration_ms)} ms`),
+    renderCall: (args, theme) => callText(theme, `watch ${args.target ?? "selected target"} for ${String(args.timeout_secs)} s`),
   });
 
   registerPhuxTool(pi, {

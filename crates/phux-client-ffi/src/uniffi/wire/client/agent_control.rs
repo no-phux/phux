@@ -10,12 +10,14 @@ pub(super) fn project_agent_control(event: Event, projected: &mut Vec<WireEvent>
             text,
             suggestions,
             waiting_seconds,
+            resource,
         } => WireEvent::AgentAsked {
             terminal_id: id::encode(&terminal_id),
             question_id,
             text,
             suggestions,
             waiting_seconds,
+            surface: resource.as_ref().map(id::encode),
         },
         Event::AgentAskedState { terminal_id, asked } => WireEvent::AgentAskedState {
             terminal_id: id::encode(&terminal_id),

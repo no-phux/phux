@@ -45,11 +45,10 @@ pub(super) fn workspace_schemas(schemas: &mut Map<String, Value>, resource_id: &
 }
 
 pub(super) fn pane_schemas(schemas: &mut Map<String, Value>, resource_id: &Value) {
-    use crate::pane_tools::document as pane;
-    use phux_client::spatial;
+    use phux_client::{session, signal, spatial, tags};
     for (name, schema) in [
-        ("phux_tag", typed::<pane::TagDocument>()),
-        ("phux_rename", typed::<pane::RenameDocument>()),
+        ("phux_tag", typed::<tags::TagDocument>()),
+        ("phux_rename", typed::<session::RenameDocument<'static>>()),
         ("phux_insert_pane", typed::<spatial::InsertPaneDocument>()),
         ("phux_move_pane", typed::<spatial::MovePaneDocument>()),
         ("phux_swap_pane", typed::<spatial::SwapPaneDocument>()),
@@ -62,7 +61,7 @@ pub(super) fn pane_schemas(schemas: &mut Map<String, Value>, resource_id: &Value
             "phux_spawn",
             typed::<phux_client::spawn::SpawnedDocument<'static>>(),
         ),
-        ("phux_signal", typed::<pane::SignalDocument>()),
+        ("phux_signal", typed::<signal::SignalDocument<'static>>()),
     ] {
         // `result_document` adds it: each names its pane.
         schema["properties"]["resource_id"] = resource_id.clone();

@@ -2,8 +2,8 @@
 //! text area whose caret follows the terminal cursor.
 
 use phux_protocol::wire::frame::FrameKind;
+use rune::rune_json::Value;
 use rune::{Key, Runtime};
-use serde_json::Value;
 
 use super::BUILT;
 use crate::desk::Desk;
@@ -82,7 +82,7 @@ fn card_name(rt: &Runtime<Desk>) -> Value {
 
 /// The vertical bounds of the text area's lines, in points.
 fn line_tops(rt: &Runtime<Desk>) -> Vec<f64> {
-    use rune::accesskit::Role;
+    use rune::a11y::Role;
     let tree = rt.accessibility_tree();
     let key = super::reader_key(rt.state.shown_resource().expect("shown"));
     let (_, field) = (tree.nodes.iter())
@@ -135,7 +135,7 @@ fn a_reader_arriving_builds_the_screen_once_with_its_caret_at_the_cursor() {
     assert_eq!(node["name"], card_name(&rt), "named by its pane");
     assert!(node["states"].to_string().contains("read-only"), "{node}");
     // `[line, char, line, char]`: collapsed on the second line after `$ `.
-    let selection = node["selection"].as_array().expect("a caret").clone();
+    let selection = node["selection"].as_array().expect("a caret");
     assert_eq!(selection[0], selection[2], "collapsed: {node}");
     assert_eq!(
         (&selection[1], &selection[3]),

@@ -42,6 +42,7 @@ fn scene(
             name: "terminal".into(),
             resources: vec![ResourceId::local(1)],
             active: true,
+            stacked: Vec::new(),
             locked: false,
         }];
         d.settings.theme = light.then(|| crate::theme::find("phux-light").unwrap());

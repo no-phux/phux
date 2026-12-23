@@ -251,7 +251,8 @@ impl Connection {
         let Some(terminal) = self.first_published_terminal() else {
             return (InputSubmission::NotQueued, None);
         };
-        if self.failed
+        if self.view_only
+            || self.failed
             || !self.kernel.as_ref().is_some_and(|kernel| {
                 matches!(
                     kernel.input_eligibility(&terminal),

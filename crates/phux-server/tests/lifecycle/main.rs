@@ -9,11 +9,13 @@
 
 mod agent_endpoint;
 mod agent_session;
+mod ask_surface;
 mod attach_roles;
 mod common;
 mod conditional_kill;
 mod crash_restart;
 mod document_input;
+mod document_lease;
 mod documents;
 mod fixed_cwd;
 mod idempotency;
@@ -27,6 +29,7 @@ mod plugin_startup;
 mod resource_frames;
 mod restore_launched;
 mod retain_on_exit;
+mod retain_placed;
 mod server_lifecycle;
 mod since_agent;
 mod spawn_size;

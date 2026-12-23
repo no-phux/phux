@@ -1,5 +1,5 @@
 use super::commands::Undispatched;
-use super::lifecycle::{incompatible_protocol_message, protocol_is_compatible};
+use super::lifecycle::refuse_other_major;
 use super::plumbing::{ConnectionClose, framing_violation};
 use super::unsupported::undecodable;
 use crate::auth::Standing;
@@ -144,15 +144,10 @@ pub(super) async fn negotiate_hello(
         color_support = ?client_caps.color_support,
         "HELLO",
     );
-    if !protocol_is_compatible(protocol_major) {
-        let message = incompatible_protocol_message(protocol_major, protocol_minor, protocol_patch);
-        warn!(?client_id, %message, "HELLO protocol mismatch");
-        return Err(ConnectionClose {
-            attached_reason: None,
-            detach_reason: DetachReason::ProtocolError,
-            code: ErrorCode::VersionIncompatible,
-            message,
-        });
+    if let Some(close) =
+        refuse_other_major(client_id, protocol_major, protocol_minor, protocol_patch)
+    {
+        return Err(close);
     }
     authorize_hello(state, client_id).await?;
     // After authorization, so the announcement cannot influence it.
@@ -160,7 +155,7 @@ pub(super) async fn negotiate_hello(
         crate::runtime::whoami::admit_ssh_origin(s, client_id, client_caps.ssh_origin);
     });
     let (selected_profile, bootstrap_limits) =
-        select_hello_profile(state, &client_caps, client_id, transport)?;
+        select_hello_profile(state, &client_caps, client_id)?;
 
     let mut effective_client_caps = client_caps;
     effective_client_caps.output_mode = if matches!(
@@ -400,17 +395,15 @@ fn select_hello_profile(
     state: &SharedState,
     client_caps: &ClientCapabilities,
     client_id: ClientId,
-    transport: TransportType,
 ) -> Result<(Option<BootstrapProfile>, BootstrapLimits), ConnectionClose> {
     let mut server_bootstrap = crate::runtime::apps::terminal::bootstrap_capabilities(state);
-    // Allow direct local clients to opt into larger native Kitty image
-    // records. A hub must keep the existing exact relay-link limit.
-    if transport == TransportType::UnixSocket && !state.with(|s| s.federation().is_hub()) {
-        server_bootstrap.limits = BootstrapLimits::clamped(
-            server_bootstrap.limits.max_chunk_bytes(),
-            phux_protocol::MAX_HISTORY_PAGE_BYTES,
-        );
-    }
+    // Allow clients to opt into larger native Kitty image records (up to
+    // MAX_HISTORY_PAGE_BYTES) on any transport and on hubs too. Clients that
+    // advertise the 1 MiB default still negotiate 1 MiB via intersection.
+    server_bootstrap.limits = BootstrapLimits::clamped(
+        server_bootstrap.limits.max_chunk_bytes(),
+        phux_protocol::MAX_HISTORY_PAGE_BYTES,
+    );
     if client_caps.bootstrap.profiles.as_wire() == 0 {
         debug!(
             ?client_id,

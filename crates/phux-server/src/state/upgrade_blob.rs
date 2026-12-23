@@ -86,7 +86,7 @@ impl ServerState {
                 pane: None,
                 value: value.to_vec(),
             })
-            .chain(self.unseen_blobs())
+            .chain(self.carried_pane_metadata())
             .collect();
         blob
     }
@@ -193,6 +193,7 @@ fn pane_blob(
         asked: None,
         key: None,
         program_resume_token: None,
+        agent_record: None,
     }
 }
 

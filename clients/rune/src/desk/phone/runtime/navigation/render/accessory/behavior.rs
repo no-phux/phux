@@ -109,6 +109,35 @@ fn session_and_action_lists_keep_their_key_bar_free_composition() {
 }
 
 #[test]
+fn pinned_tools_match_the_scrolling_key_faces() {
+    for light in [true, false] {
+        let (_, rt) = accessory_scene((393.0, 480.0), "UICTContentSizeCategoryL", light, "");
+        let elements = rt.elements();
+        let face = |key: &str| {
+            let parent = element(&rt, key);
+            let path = format!("{}/", parent.path);
+            elements
+                .iter()
+                .find(|e| e.path.starts_with(&path) && e.fill.a > 0.0)
+                .unwrap_or_else(|| panic!("missing face for {key}"))
+        };
+        let tab = face("phone-key-Tab");
+        for key in [
+            "phone-command",
+            "phone-compose",
+            "phone-pad",
+            "phone-keyboard-toggle",
+        ] {
+            whole_accessory(&rt, key);
+            let tool = face(key);
+            assert_eq!(tool.fill, tab.fill, "{key}");
+            assert_eq!(tool.rect[1], tab.rect[1], "{key}");
+            assert_eq!(tool.rect[3], tab.rect[3], "{key}");
+        }
+    }
+}
+
+#[test]
 fn native_accessory_targets_and_content_fit_at_all_supported_text_sizes() {
     for size in [(320.0, 340.0), (393.0, 480.0)] {
         for category in [

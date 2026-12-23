@@ -27,11 +27,16 @@ pub(crate) fn pane_chip(content: El, room: Room, edge: Option<Color>, t: &Tokens
         .py(y)
         .radius(t.radius.md)
         .fill(t.roles.layer.raised.paint());
-    match edge {
+    let chip = match edge {
         Some(edge) => chip.border(s.hairline, edge),
         None => chip,
-    }
-    .child(content)
+    };
+    let chip = if t.touch() {
+        chip.continuous_corners()
+    } else {
+        chip
+    };
+    chip.child(content)
 }
 
 /// A caption-sized chip: `words` in `ink`, after an optional symbol.
@@ -42,10 +47,16 @@ pub(crate) fn pane_tag(
     ink: Color,
     t: &Tokens,
 ) -> El {
-    let label = text(words.into()).font(font).color(ink).truncate();
+    let label = text(words.into())
+        .font(font)
+        .color(ink)
+        .truncate()
+        .min_w(0.0)
+        .shrink();
     let symbol = icon.map(|icon| rune::icon(icon, t.icon.size.xs).color(ink).a11y_hidden());
     let content = row()
         .gap(t.space.icon_gap)
+        .min_w(0.0)
         .items_center()
         .children(symbol)
         .child(label);

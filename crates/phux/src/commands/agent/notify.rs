@@ -8,7 +8,8 @@ use std::process::ExitCode;
 
 use phux_client_core::note::{MAX_NOTE_BYTES, Note, NoteLevel, parse_note};
 
-use phux_protocol::wire::frame::PaneNotify;
+use phux_protocol::ids::ResourceId;
+use phux_protocol::wire::frame::{PaneNotify, RESOURCE_NOTE_KEY, Scope};
 
 use super::record::{with_target_pane, with_targets};
 use crate::commands::json_err::{self, codes};
@@ -22,6 +23,7 @@ pub(crate) fn run_notify(
     body: Option<&str>,
     level: NoteLevelArg,
     pane: Option<&str>,
+    id: Option<&str>,
     json: bool,
     socket: Option<PathBuf>,
 ) -> ExitCode {
@@ -35,6 +37,7 @@ pub(crate) fn run_notify(
         body: body.map(str::to_owned),
         at: phux_resource::now_unix_ms(),
         notify: false,
+        id: id.map(str::to_owned),
     };
     let value = serde_json::to_vec(&note).unwrap_or_default();
     if value.len() > MAX_NOTE_BYTES {
@@ -44,8 +47,13 @@ pub(crate) fn run_notify(
         return usage_error(json, "the note needs a title");
     }
     // Inside a pane the note is about that pane.
-    let own = crate::environment::own_terminal_id().map(|id| format!("@{id}"));
-    let target = pane.map(str::to_owned).or(own);
+    let at = socket
+        .clone()
+        .unwrap_or_else(phux_config::socket::default_socket_path);
+    let target = match crate::commands::resource::target_or_own(pane.map(str::to_owned), &at) {
+        Ok(target) => target,
+        Err(refusal) => return refusal.emit(json),
+    };
     with_target_pane(
         target.as_deref(),
         socket,
@@ -57,7 +65,7 @@ pub(crate) fn run_notify(
                 let (held, degradation) = phux_client::note::post(conn, 100, &pane, value).await?;
                 warn_interleaved_degradation(&degradation);
                 let selector = phux_client::selector::format_terminal_id(&pane);
-                if !held {
+                if !held && !holds_a_note(conn, &pane).await? {
                     return Ok(json_err::Refusal::new(
                         codes::AGENT_RECORD_UNCONFIRMED,
                         format!("the note for {selector} could not be confirmed"),
@@ -77,6 +85,29 @@ pub(crate) fn run_notify(
             })
         },
     )
+}
+
+/// Whether `pane` holds some note. The server drops a note past its
+/// per-pane rate limit, and a newer note can replace ours before the read;
+/// neither is the caller's error.
+async fn holds_a_note(
+    conn: &mut phux_client::attach::connection::Connection,
+    pane: &ResourceId,
+) -> Result<bool, phux_client::attach::AttachError> {
+    let (answer, _) = conn
+        .request_metadata(
+            102,
+            Scope::Resource(pane.clone()),
+            RESOURCE_NOTE_KEY.to_owned(),
+        )
+        .await?
+        .into_parts();
+    Ok(answer
+        .ok()
+        .flatten()
+        .as_deref()
+        .and_then(parse_note)
+        .is_some())
 }
 
 /// Set the notify mode of every pane TARGET names (one pane, or each pane

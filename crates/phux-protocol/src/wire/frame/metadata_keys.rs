@@ -47,7 +47,8 @@ pub const SESSION_CREATE_RESULT_KEY_PREFIX: &str = "phux.session.created/v1/";
 /// Global key setting a session's keep-empty mark.
 ///
 /// Value `name\0true` or `name\0false`, applied and broadcast, not stored. Clearing
-/// the mark on a windowless session removes it. Gated on
+/// the mark on a windowless session removes it, and always needs `TERMINATE` on
+/// the session. Gated on
 /// [`ServerFeature::KeepEmptySessions`](crate::caps::ServerFeature::KeepEmptySessions).
 pub const SESSION_KEEP_EMPTY_KEY: &str = "phux.session.keep_empty/v1";
 
@@ -169,9 +170,9 @@ pub fn decode_pane_parent(value: &[u8]) -> Option<u32> {
 
 /// Terminal-scoped key holding the latest note posted with `phux notify`.
 ///
-/// UTF-8 JSON `{ "level", "title", "body"?, "at" }`, `level` one of `info`,
-/// `warn`, `error` (`docs/scripting.md#notes`). Each note replaces the last.
-/// Stored opaquely.
+/// UTF-8 JSON `{ "level", "title", "body"?, "at", "id"? }`, `level` one of
+/// `info`, `warn`, `error` (`docs/scripting.md#notes`). Each note replaces the
+/// last. The server rate-limits it per pane.
 pub const RESOURCE_NOTE_KEY: &str = "phux.note/v1";
 
 /// Terminal-scoped key holding the pane's notify mode ([`PaneNotify`]).
@@ -289,6 +290,10 @@ pub const RESOURCE_SIZED_BY_KEY: &str = "phux.sized-by/v1";
 /// must not set or delete it.
 pub const RESOURCE_PORTS_KEY: &str = "phux.ports/v1";
 
+/// Server-owned Terminal-scoped record of the pane's last five notes,
+/// oldest first, one per `id`: UTF-8 JSON `{ "notes": [...] }`.
+pub const RESOURCE_NOTE_HISTORY_KEY: &str = "phux.note-history/v1";
+
 /// Server-owned global index of OSC 7577 program-resume records.
 ///
 /// JSON object keyed by the resource key's text form. Each value is
@@ -388,6 +393,16 @@ pub struct ConfigReloadOutcome {
     /// re-read one. Attached clients judge their own config separately.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refused: Option<String>,
+    /// The top-level config sections that differ from the config the server
+    /// last applied, sorted; empty when none did. Absent when refused, and
+    /// from a server that cannot say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed: Option<Vec<String>>,
+    /// Each `[[mirrors]]` or `[[producers]]` entry that does not run as it
+    /// says after this reload: `SESSION: reason`. Absent when all do, and from
+    /// a server that does not check.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_applied: Vec<String>,
 }
 
 /// `Global`-scope key family of the server-owned approval records.

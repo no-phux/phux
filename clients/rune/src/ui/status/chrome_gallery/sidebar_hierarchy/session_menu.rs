@@ -118,6 +118,7 @@ fn context_menu_visual_review_frames() {
                         name: "1".into(),
                         resources: Vec::new(),
                         active: true,
+                        stacked: Vec::new(),
                         locked: false,
                     }];
                     d.pointer.menu_for = MenuFor::Tab([7; 16]);
@@ -195,6 +196,7 @@ fn a_sidebar_row_right_click_opens_its_tab_or_session_menu() -> Result<(), Strin
         name: "1".into(),
         resources: vec![ResourceId::local(1)],
         active: true,
+        stacked: Vec::new(),
         locked: false,
     };
     rt.update(|d, _| {

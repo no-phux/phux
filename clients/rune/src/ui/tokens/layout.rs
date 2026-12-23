@@ -15,6 +15,10 @@ pub(crate) const SIDEBAR_SET: (f32, f32) = (160.0, 480.0);
 /// own scroller keeps its strip.
 pub(crate) const SIDEBAR_EDGE: f32 = 6.0;
 
+/// Right margin needed for the sizing note and lock button, stacked or inline.
+pub(crate) const SIZING_NOTE_STACKED: f32 = 128.0;
+pub(crate) const SIZING_NOTE_INLINE: f32 = 256.0;
+
 /// The sidebar's width: `set` (`[rune] sidebar-width`) when there is one.
 /// Otherwise keep the rail compact in a narrow window and give readable
 /// names more room in a wide one, rounded to the four-point grid of its

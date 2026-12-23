@@ -313,6 +313,7 @@ impl TerminalActor {
                     encoded: encoded_input_tx,
                     credits: super::InputCreditPool::default(),
                     snapshot: input_snapshot_rx,
+                    sizes: resize_tx.waits(),
                     fast: fast_pty.as_ref().map(std::sync::Arc::downgrade),
                 },
             ),
@@ -344,7 +345,7 @@ impl TerminalActor {
     }
 
     pub(super) fn install_default_colors(
-        terminal: &mut GhosttyTerminal<'static, 'static>,
+        terminal: &mut GhosttyTerminal<'static>,
         colors: phux_protocol::caps::TerminalDefaultColors,
     ) -> Result<(), TerminalActorError> {
         use libghostty_vt::color::Rgb as RgbColor;
@@ -367,13 +368,13 @@ impl TerminalActor {
     /// `on_size` answers XTWINOPS size queries from the shared geometry; the
     /// shell-integration callbacks queue [`effects::Effect`]s on `pending`.
     pub(super) fn install_effects(
-        terminal: &mut GhosttyTerminal<'static, 'static>,
+        terminal: &mut GhosttyTerminal<'static>,
         size_report: &Rc<Cell<SizeReportSize>>,
         pending: &effects::PendingEffects,
     ) -> Result<(), TerminalActorError> {
-        terminal.on_size({
+        phux_vt::effects::update(terminal, |h| {
             let size_report = Rc::clone(size_report);
-            move |_term| Some(size_report.get())
+            h.size = Some(Box::new(move || Some(size_report.get())));
         })?;
         effects::install(terminal, pending)?;
         Ok(())
@@ -387,26 +388,28 @@ impl TerminalActor {
     /// clone would keep the writer channel open and deadlock `shutdown_pty`'s
     /// join.
     pub(super) fn install_pty_writer(
-        terminal: &mut GhosttyTerminal<'static, 'static>,
+        terminal: &mut GhosttyTerminal<'static>,
         tx: &mpsc::Sender<EncodedInputRequest>,
         fast: Option<std::sync::Weak<super::fast_pty::PtyFastPath>>,
     ) -> Result<(), TerminalActorError> {
-        if let Some(fast) = fast {
-            terminal.on_pty_write(move |_term, bytes| {
+        let writer: phux_vt::effects::PtyWriteFn = if let Some(fast) = fast {
+            Box::new(move |bytes| {
                 // Writer gone: nobody to reply to.
                 if let Some(fast) = fast.upgrade() {
                     let _ = fast.enqueue(EncodedInputRequest::legacy(bytes.to_vec()));
                 }
-            })?;
-            return Ok(());
-        }
-        let tx = tx.downgrade();
-        terminal.on_pty_write(move |_term, bytes| {
-            // Writer gone: nobody to reply to.
-            if let Some(tx) = tx.upgrade() {
-                let _ = super::try_send_to_writer(&tx, EncodedInputRequest::legacy(bytes.to_vec()));
-            }
-        })?;
+            })
+        } else {
+            let tx = tx.downgrade();
+            Box::new(move |bytes| {
+                // Writer gone: nobody to reply to.
+                if let Some(tx) = tx.upgrade() {
+                    let _ =
+                        super::try_send_to_writer(&tx, EncodedInputRequest::legacy(bytes.to_vec()));
+                }
+            })
+        };
+        phux_vt::effects::update(terminal, |h| h.pty_write = Some(writer))?;
         Ok(())
     }
 
@@ -450,6 +453,8 @@ fn initialize_pty(
             master_fd,
             child_pid,
         } => adopt_pty(master_fd, child_pid, drain_budget)?,
+        #[cfg(any(test, feature = "test-support"))]
+        PtySource::Stub(stub) => (stub.output, stub.input, stub.owned),
     };
     Ok((Some(opened.0), Some(opened.1), Some(opened.2)))
 }

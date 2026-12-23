@@ -208,7 +208,7 @@ fn finish_output_frame<W: crate::attach::RenderSink>(
     let focused_cursor = tail
         .focused_resource
         .and_then(|fid| tail.panes.get(fid))
-        .and_then(|slot| slot.renderer.last_cursor());
+        .and_then(PaneSlot::cursor);
     // With no cursor, park at the focused pane's origin, never the bar's tail.
     let fallback_origin = tail
         .focused_resource
@@ -240,7 +240,7 @@ fn paint_background_interior<W: crate::attach::RenderSink>(
     rect: Rect,
     panes: &mut HashMap<ResourceId, PaneSlot>,
     terminal_id: &ResourceId,
-    walk: ReplicaWalk<'_, 'static, 'static>,
+    walk: ReplicaWalk<'_, 'static>,
 ) {
     let Some(slot) = panes.get_mut(terminal_id) else {
         return;

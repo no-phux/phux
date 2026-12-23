@@ -1,0 +1,147 @@
+//! Requests that change what a block says about itself.
+
+use super::answer::Refusal;
+use super::open::vouched;
+use super::work::Work;
+use crate::actor::Verb;
+use crate::block::ids::BlockRef;
+use crate::block::model::shown_with;
+use crate::block::party::Role;
+use crate::block::record::{Block, Detached, Home, Why};
+use crate::block::request::Op;
+use crate::block::rule::Record;
+use crate::block::run::CloseTarget;
+use crate::keys::BlockKey;
+
+impl Work<'_> {
+    pub(super) fn block_op(&mut self, op: &Op) -> Result<(), Refusal> {
+        match op {
+            Op::BlockRename { block, name } => {
+                self.may_edit(Record::Block(*block))?;
+                let creator = self.caller.made(self.block(*block)?);
+                let mut block = self.block_mut(*block)?;
+                // What someone decided is not its creator's to change.
+                if creator && block.chosen.name {
+                    return Ok(());
+                }
+                block.name.clone_from(name);
+                block.chosen.name = !creator;
+                Ok(())
+            }
+            Op::SetReach { block, reach } => {
+                self.may_edit(Record::Block(*block))?;
+                let creator = self.caller.made(self.block(*block)?);
+                let mut block = self.block_mut(*block)?;
+                if creator && block.chosen.reach {
+                    return Ok(());
+                }
+                block.reach = *reach;
+                block.chosen.reach = !creator;
+                Ok(())
+            }
+            Op::SetActsFor { block, acts_for } => self.set_acts_for(*block, acts_for),
+            Op::Rebind {
+                block,
+                bound_to,
+                runs_in,
+            } => self.rebind(*block, *bound_to, *runs_in),
+            // What it says now may contradict how the block is: placed, but
+            // with nothing to show. The rules then refuse it and the old
+            // facts stand until the block fits the new ones.
+            Op::SetFacts { block, facts } => {
+                self.understood(&Record::Block(*block))?;
+                self.block_mut(*block)?.facts = (*facts).into();
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Refuse unless the caller is the server or the block's own creator.
+    pub(super) fn speaks_for(&self, block: &Block) -> Result<(), Refusal> {
+        if self.caller.is_server() || self.caller.made(block) {
+            return Ok(());
+        }
+        Err(Refusal::NotTheOwner)
+    }
+
+    fn set_acts_for(&mut self, key: BlockKey, acts_for: &Role) -> Result<(), Refusal> {
+        let block = self.block(key)?;
+        self.speaks_for(block)?;
+        self.understood(&Record::Block(key))?;
+        if block.external.is_none() {
+            return Err(Refusal::Invalid(
+                "only an announced block changes whom it acts for",
+            ));
+        }
+        let acts_for = vouched(acts_for, &block.made_by.creator)?;
+        self.block_mut(key)?.acts_for = acts_for.into();
+        Ok(())
+    }
+
+    /// Tie a block to others anew. It goes to its new parent's session, with
+    /// what is bound to it, and is shown with the new block if it was shown
+    /// with the old one. A block with a spot of its own keeps it, so it can't
+    /// change session.
+    fn rebind(
+        &mut self,
+        key: BlockKey,
+        bound_to: Option<BlockKey>,
+        runs_in: Option<BlockRef>,
+    ) -> Result<(), Refusal> {
+        let block = self.block(key)?.clone();
+        self.speaks_for(&block)?;
+        self.understood(&Record::Block(key))?;
+        self.block_mut(key)?.bound_to = None;
+        let mut session = block.session;
+        if let Some(parent) = bound_to {
+            self.may(Verb::Organize, Record::Block(parent))?;
+            self.not_closing(CloseTarget::Block(parent))?;
+            let to = self.block(parent)?;
+            if matches!(to.home, Home::Unmatched { .. }) {
+                return Err(Refusal::Invalid(
+                    "nothing can be bound to a block that waits to be matched",
+                ));
+            }
+            session = to.session;
+            if session != block.session {
+                self.may(Verb::Organize, Record::Session(session))?;
+                self.not_closing(CloseTarget::Session(session))?;
+                if block.detached.is_none() {
+                    return Err(Refusal::Bound {
+                        block: key,
+                        to: parent,
+                    });
+                }
+                let moving = self.followers(&[key], false)?;
+                self.go_to(session, &moving)?;
+            }
+        }
+        let was_in = [
+            block.bound_to,
+            block.runs_in.and_then(|r| self.model.local(r)),
+        ];
+        // It can be drawn only in a block of its own session, and not in one
+        // that is drawn in it.
+        let can_show = |host: &BlockKey| {
+            let near = self
+                .model
+                .block(*host)
+                .is_some_and(|b| b.session == session);
+            near && !self.model.chain(*host, shown_with).any(|b| b.key == key)
+        };
+        let runs_in_here = runs_in.and_then(|r| self.model.local(r)).filter(can_show);
+        let is_in = runs_in_here.or_else(|| bound_to.filter(can_show));
+        let follows = shown_with(&block).is_some_and(|host| was_in.contains(&Some(host)));
+        let since = self.now;
+        let mut block = self.block_mut(key)?;
+        block.bound_to = bound_to;
+        block.runs_in = runs_in;
+        if follows && shown_with(&block) != is_in {
+            let why = is_in.map_or(Why::NotPlaced, |block| Why::ShownWith { block });
+            let why = why.into();
+            block.detached = Some(Detached { why, since }.into());
+        }
+        Ok(())
+    }
+}

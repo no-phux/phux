@@ -36,6 +36,7 @@ pub(super) fn view(desk: &Desk, top: f32, p: &Look) -> El {
         "phone-switcher-list",
         "All sessions",
         &icons::SIDEBAR,
+        true,
         p,
     )
     .on_press(browse);

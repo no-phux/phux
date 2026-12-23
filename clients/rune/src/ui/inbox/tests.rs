@@ -16,7 +16,9 @@ use crate::test_support::{QUESTION_TIME, assert_no_typing};
 mod delivery;
 mod grid;
 mod layout;
+mod polish;
 mod scene;
+mod surface;
 mod unanswerable;
 
 use scene::Scene;
@@ -58,6 +60,7 @@ fn question(desk: &mut Desk, suggestions: &[&str]) {
             text: WORDS.into(),
             suggestions: suggestions.iter().map(|word| (*word).to_owned()).collect(),
             waiting_seconds: None,
+            resource: None,
         },
         &[],
     );
@@ -358,6 +361,7 @@ fn completed_phone_touches_use_the_existing_answer_and_decision_protocols() {
                 question: WORDS.into(),
                 suggestions: ANSWERS.iter().map(|word| (*word).to_owned()).collect(),
                 elapsed_seconds: None,
+                resource: None,
             },
             stamp: None,
         })
@@ -474,6 +478,7 @@ fn asked(rt: &mut Runtime<Desk>, suggestions: &[&str]) {
             text: "Continue?".into(),
             suggestions: suggestions.iter().map(|s| (*s).to_owned()).collect(),
             waiting_seconds: None,
+            resource: None,
         },
         &[],
     );

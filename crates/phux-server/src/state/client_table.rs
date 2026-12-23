@@ -76,13 +76,13 @@ pub(crate) struct ClientTable {
     /// `HELLO` platform per connection that reported one; a label like the name.
     pub(super) client_platforms: HashMap<ClientId, phux_protocol::caps::ClientPlatform>,
     /// The connection that last typed into each Terminal, as published
-    /// under `phux.controller/v1`. Cleared by `forget_connection`.
+    /// under `phux.controller/v1`. Cleared by `forget_connection` or reaping.
     pub(super) controllers: HashMap<WireResourceId, ClientId>,
     /// The view that last sized each Terminal, as published under
-    /// `phux.sized-by/v1`. Cleared by `forget_connection`.
+    /// `phux.sized-by/v1`. Cleared by `forget_connection` or reaping.
     pub(super) sized_by: HashMap<phux_core::ids::ResourceId, ClientId>,
     /// When an attached client last typed into each Terminal, for
-    /// `APPLY_INPUT.quiet_ms`. Cleared with [`Self::controllers`].
+    /// `APPLY_INPUT.quiet_ms`. Cleared with [`Self::controllers`] or reaping.
     pub(super) typing: HashMap<WireResourceId, super::controller::Typing>,
     /// Terminals each connection subscribed as `VIEWER` (ADR-0127), by wire
     /// id. Cleared by `forget_connection`, a `PRIMARY` attach, or reaping.
@@ -166,12 +166,29 @@ impl ClientTable {
         removed
     }
 
-    /// Drop every viewer mark on `terminal`, which is gone.
-    pub(super) fn forget_viewed_terminal(&mut self, terminal: &WireResourceId) {
-        self.viewers.retain(|_, terminals| {
-            terminals.remove(terminal);
-            !terminals.is_empty()
-        });
+    /// Drop every per-pane entry naming a removed resource (`pane` and its
+    /// retired `wire` id): sizing, typing/controller, explicit sizes, in-view
+    /// marks, and `VIEWER` marks (ADR-0127).
+    pub(super) fn forget_resource(
+        &mut self,
+        pane: phux_core::ids::ResourceId,
+        wire: Option<&WireResourceId>,
+    ) {
+        self.sized_by.remove(&pane);
+        for attached in self.attached.values_mut() {
+            attached.explicit_sizes.remove(&pane);
+            if let Some(wire) = wire {
+                attached.in_view.remove(wire);
+            }
+        }
+        if let Some(wire) = wire {
+            self.controllers.remove(wire);
+            self.typing.remove(wire);
+            self.viewers.retain(|_, terminals| {
+                terminals.remove(wire);
+                !terminals.is_empty()
+            });
+        }
     }
 
     /// Every connection that subscribed `terminal` as a `VIEWER`, ascending.

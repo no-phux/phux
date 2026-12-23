@@ -35,7 +35,7 @@ fn global_ime_and_return_retire_to_a_nonanswering_region_until_explicit_focus() 
             let (client, mut rt) = scene(inline);
             let old = owner(&rt.state).clone();
             let old_key = old.field_key("text");
-            assert!(rt.accessibility_action(&old_key, rune::accesskit::Action::Focus, None));
+            assert!(rt.accessibility_action(&old_key, rune::a11y::Action::Focus, None));
             settle_animations(&mut rt);
             let _ = client.take_outbound();
             rt.ime(rune::Ime::Commit("retired batch text".into()));
@@ -74,7 +74,7 @@ fn global_ime_and_return_retire_to_a_nonanswering_region_until_explicit_focus() 
             settle_animations(&mut rt);
             rt.update(|_, tx| assert_ne!(tx.focused(), Some(rest.as_str())));
             let current_key = current.field_key("text");
-            assert!(rt.accessibility_action(&current_key, rune::accesskit::Action::Focus, None));
+            assert!(rt.accessibility_action(&current_key, rune::a11y::Action::Focus, None));
             settle_animations(&mut rt);
             rt.ime(rune::Ime::Commit("fresh explicit input".into()));
             settle_animations(&mut rt);
@@ -104,7 +104,7 @@ fn closing_the_request_also_keeps_the_retirement_target_out_of_terminal_input() 
             rt.pointer_down(x, y);
             rt.pointer_up(x, y);
         } else {
-            assert!(rt.accessibility_action(&field, rune::accesskit::Action::Focus, None));
+            assert!(rt.accessibility_action(&field, rune::a11y::Action::Focus, None));
         }
         settle_animations(&mut rt);
         let _ = client.take_outbound();
@@ -144,7 +144,7 @@ fn assert_current_untouched(d: &Desk, current: &Owner) {
 /// Queue IME text and Return in the old question's field, then replace
 /// its owner: the queue retires with it. Returns the new owner.
 fn retire_queued_input(client: &Client, rt: &mut Runtime<Desk>, old: &Owner) -> Owner {
-    assert!(rt.accessibility_action(&old.field_key("text"), rune::accesskit::Action::Focus, None));
+    assert!(rt.accessibility_action(&old.field_key("text"), rune::a11y::Action::Focus, None));
     settle_animations(rt);
     let _ = client.take_outbound();
     rt.ime(rune::Ime::Commit("retired batch text".into()));
@@ -288,7 +288,7 @@ fn a_focused_answer_field_in_the_stack_takes_the_ime_from_its_pane()
     let card = crate::ui::element(&rt, &format!("ask-{terminal}"));
     assert!(card.path.starts_with(&region.path), "a member of the stack");
     let field = owner(&rt.state).field_key("text");
-    assert!(rt.accessibility_action(&field, rune::accesskit::Action::Focus, None));
+    assert!(rt.accessibility_action(&field, rune::a11y::Action::Focus, None));
     settle_animations(&mut rt);
     assert!(crate::ui::inbox::ask_editing(&rt.state, &terminal));
     assert!(rt.find("ime-caret").is_none(), "the pane yields its IME");

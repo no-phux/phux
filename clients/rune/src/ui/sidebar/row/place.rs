@@ -7,7 +7,7 @@ use rune::TextStyle;
 use crate::ui::tokens::layout::SIDEBAR_ROW;
 
 /// The fewest letters of a leaf worth showing behind an ellipsis.
-const LEAST: usize = 6;
+const LEAST: &str = "mmmmmm";
 
 #[expect(
     clippy::cast_precision_loss,
@@ -31,45 +31,34 @@ pub(super) fn name_width(words: &str, font: TextStyle) -> f32 {
 /// points of `font`; `None` when not even the leaf does, or when the leaf
 /// only repeats `session`, the name the row's session already shows.
 pub(super) fn fitted(place: &str, room: f32, font: TextStyle, session: &str) -> Option<String> {
-    let mut forms = forms(place);
-    let leaf = forms.last()?;
+    let trimmed = place.trim_end_matches('/');
+    let parts = trimmed.rsplit_once('/');
+    let (full, leaf) = parts.map_or((place, place), |(_, leaf)| (trimmed, leaf));
     if leaf == session {
         return None;
     }
-    // A leaf (or non-path detail) too long for its room still reads by its
-    // end, cut from its start; a room too small for a few letters shows none.
-    let least = width(&"m".repeat(LEAST), font);
-    let fits = forms.iter().position(|form| width(form, font) <= room);
-    match fits {
-        Some(at) => forms.into_iter().nth(at),
-        None if room >= least => forms.pop(),
-        None => None,
+    if width(full, font) <= room {
+        return Some(full.to_owned());
     }
+    if let Some((head, _)) = parts
+        && let Some(elided) = shortened(head, leaf, room, font)
+    {
+        return Some(elided);
+    }
+    // In a narrow row, "new backstage · backstage" adds no context.
+    if session.split_whitespace().next_back() == Some(leaf) {
+        return None;
+    }
+    (width(leaf, font).min(width(LEAST, font)) <= room).then(|| leaf.to_owned())
 }
 
-/// The path whole, then its root and leaf around an ellipsis, then the leaf
-/// alone. A one-component place (`zsh`, a host) is its only form.
-fn forms(place: &str) -> Vec<String> {
-    let trimmed = place.trim_end_matches('/');
-    let Some((head, leaf)) = trimmed.rsplit_once('/') else {
-        return vec![place.to_owned()];
-    };
-    if leaf.is_empty() {
-        return vec![place.to_owned()];
+fn shortened(head: &str, leaf: &str, room: f32, font: TextStyle) -> Option<String> {
+    let (prefix, middle) = head.split_once('/')?;
+    if middle.len() <= "…".len() {
+        return None;
     }
-    let mut forms = vec![trimmed.to_owned()];
-    let root = head.split('/').next().unwrap_or_default();
-    let elided = if root.is_empty() {
-        format!("/…/{leaf}")
-    } else {
-        format!("{root}/…/{leaf}")
-    };
-    // `~/phux` has nothing between its root and leaf to elide.
-    if head.contains('/') && elided.len() < trimmed.len() {
-        forms.push(elided);
-    }
-    forms.push(leaf.to_owned());
-    forms
+    let elided = format!("{prefix}/…/{leaf}");
+    (width(&elided, font) <= room).then_some(elided)
 }
 
 #[cfg(test)]
@@ -118,9 +107,22 @@ mod tests {
 
     #[test]
     fn short_and_rooted_paths_keep_their_shape() {
-        assert_eq!(forms("~/phux"), ["~/phux", "phux"]);
-        assert_eq!(forms("/usr/local/bin"), ["/usr/local/bin", "/…/bin", "bin"]);
-        assert_eq!(forms("zsh"), ["zsh"]);
+        let font = caption();
+        let at = |path, room: &str| fitted(path, width(room, font), font, "work");
+        assert_eq!(at("~/phux", "~/phux").as_deref(), Some("~/phux"));
+        assert_eq!(at("~/phux", "phux").as_deref(), Some("phux"));
+        assert_eq!(at("/usr/local/bin", "/…/bin").as_deref(), Some("/…/bin"));
+        assert_eq!(at("/usr/local/bin", "bin").as_deref(), Some("bin"));
+        assert_eq!(at("zsh", "zsh").as_deref(), Some("zsh"));
+        assert_eq!(
+            fitted(
+                "~/workspace/backstage",
+                width("backstage", font),
+                font,
+                "new backstage"
+            ),
+            None
+        );
     }
 
     #[test]

@@ -10,15 +10,21 @@
 //! [`StateBlob::version`] gates incompatible changes, additive fields use
 //! `#[serde(default)]`, unknown fields are ignored, and field names are the
 //! format (`golden_tests` pins the released shapes). A blob without
-//! [`StateBlob::org`] predates the records and is refused.
+//! [`StateBlob::org`] predates the records and is refused. A field of
+//! another crate's type is written as the format's own copy (`as_row`).
 
 use std::os::fd::RawFd;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::org_store::v1::as_row;
+
 mod native;
 pub(crate) use native::{NativeBinding, NativeOperation, NativePublication};
+mod server;
+pub use server::{DelegationBlob, HeldCloseBlob, MetadataBlob};
+mod v1;
 
 /// The blob shape version. Bump on any incompatible change; add new fields
 /// with `#[serde(default)]` instead when the change is additive.
@@ -88,6 +94,10 @@ pub struct StateBlob {
     /// Additive: an older blob carries none.
     #[serde(default)]
     pub documents: Vec<DocumentBlob>,
+    /// Every close waiting out its grace, oldest first. Additive: an older
+    /// reader leaves what they closed running and out of the layout.
+    #[serde(default)]
+    pub held_closes: Vec<HeldCloseBlob>,
 }
 
 /// A document resource in the blob; its kind and target are its record's
@@ -99,6 +109,7 @@ pub struct DocumentBlob {
     /// Wire id of the parent pane, which must be in [`StateBlob::panes`].
     pub parent_wire_id: u32,
     /// The resource record's key in [`StateBlob::org`].
+    #[serde(with = "as_row")]
     pub key: phux_core::ResourceKey,
     /// The control class its producer declared, as its wire byte.
     #[serde(default)]
@@ -108,54 +119,21 @@ pub struct DocumentBlob {
     pub document: Option<String>,
 }
 
-/// One carried delegated agent credential.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DelegationBlob {
-    /// The credential id, `delegated:` then 32 hex digits.
-    pub id: String,
-    /// Its session's wire id: the `group:` selector of its grant.
-    pub group: u32,
-    /// The delegated verbs, as grant bits.
-    pub verbs: u8,
-    /// The human whose grant it exercises.
-    pub on_behalf_of: phux_core::PrincipalId,
-    /// The principal that minted it.
-    pub delegator: phux_core::PrincipalId,
-    /// When it stops admitting anything, Unix milliseconds.
-    pub expires_at_ms: i64,
-    /// The inherited listening descriptor of its socket.
-    pub listener_fd: RawFd,
-    /// The `DELEGATE_AGENT` operations whose retries answer it.
-    #[serde(default)]
-    pub operations: Vec<[u8; 16]>,
-}
-
-/// One carried L3 metadata entry.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MetadataBlob {
-    /// The Group's wire id, or `None` for Global scope.
-    pub group: Option<u32>,
-    /// The pane's wire id, for pane metadata (an unseen mark). Additive: an
-    /// older reader stores it at Global scope, where nothing reads it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pane: Option<u32>,
-    /// The metadata key.
-    pub key: String,
-    /// The stored value.
-    pub value: Vec<u8>,
-}
-
 /// The organization records an upgrade carries, so a resume whose store
 /// does not have them (an in-memory store) still has every record.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OrgBlob {
     /// The authority and its designated Intake (legacy serialized field retained).
+    #[serde(with = "as_row")]
     pub authority: phux_core::Authority,
     /// Every session record.
+    #[serde(with = "as_row")]
     pub sessions: Vec<phux_core::Session>,
     /// Every resource record.
+    #[serde(with = "as_row")]
     pub resources: Vec<phux_core::Resource>,
     /// Every arrangement record.
+    #[serde(with = "as_row")]
     pub arrangements: Vec<phux_core::Arrangement>,
 }
 
@@ -251,7 +229,7 @@ pub struct SessionBlob {
     #[serde(default)]
     pub keep_empty: bool,
     /// The session record's key in [`StateBlob::org`]. Additive.
-    #[serde(default)]
+    #[serde(default, with = "as_row")]
     pub key: Option<phux_core::SessionKey>,
 }
 
@@ -325,14 +303,28 @@ pub struct PaneBlob {
     #[serde(default)]
     pub retain_secs: Option<u32>,
     /// The question a person has not answered yet, if any. Additive.
-    #[serde(default)]
+    #[serde(default, with = "as_row")]
     pub asked: Option<phux_agent_session::asked::AskedState>,
     /// The resource record's key in [`StateBlob::org`]. Additive.
-    #[serde(default)]
+    #[serde(default, with = "as_row")]
     pub key: Option<phux_core::ResourceKey>,
     /// The pane's OSC 7577 token. Debug output redacts it. Additive.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, with = "as_row", skip_serializing_if = "Option::is_none")]
     pub program_resume_token: Option<phux_terminal_api::handoff::RedactedToken>,
+    /// The pane's `phux.agent/v1` record and who owns it, so its agent keeps
+    /// its kind and name. Additive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_record: Option<AgentRecordBlob>,
+}
+
+/// A pane's carried `phux.agent/v1` value and its arbiter marks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentRecordBlob {
+    /// The stored record bytes.
+    pub value: Vec<u8>,
+    /// Who owns which of its fields.
+    #[serde(default, with = "as_row")]
+    pub marks: phux_agent_session::state::Marks,
 }
 
 /// An `AgentSession` in the blob (ADR-0103): its identity, derived state,
@@ -367,13 +359,13 @@ pub struct AgentSessionBlob {
     #[serde(default)]
     pub records: Vec<String>,
     /// Atomic native append receipts independent of record retention.
-    #[serde(default)]
+    #[serde(default, with = "as_row")]
     pub native_publications: Vec<phux_agent_session::session::NativeAppendAccepted>,
     /// Monotonic native publication cursor, including evicted receipts.
     #[serde(default)]
     pub native_publication_high_water: u64,
     /// The resource record's key in [`StateBlob::org`]. Additive.
-    #[serde(default)]
+    #[serde(default, with = "as_row")]
     pub key: Option<phux_core::ResourceKey>,
 }
 

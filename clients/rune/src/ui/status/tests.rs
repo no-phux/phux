@@ -82,7 +82,7 @@ fn startup_keeps_one_message_until_the_first_terminal_is_ready() {
 
 #[test]
 fn settings_open_from_the_titlebar_with_or_without_the_sidebar() {
-    use rune::accesskit::Action;
+    use rune::a11y::Action;
 
     for sidebar_open in [true, false] {
         let mut desk = crate::test_support::settings_window();
@@ -109,6 +109,7 @@ fn a_hover_toolbar_shows_at_the_top_edge_and_hides_off_it() {
     desk.settings_open = false;
     desk.sidebar_open = false;
     desk.settings.title_bar = phux_config_core::rune::TitleBar::Hover;
+    desk.settings.chrome.folded_tabs = false;
     let env = rune::Env::new(false, 1.0);
     let mut rt = crate::test_support::runtime(desk, crate::ui::view, (1100.0, 720.0), env);
     let at = |rt: &mut rune::Runtime<Desk>, y| {
@@ -128,9 +129,14 @@ fn a_hover_toolbar_shows_at_the_top_edge_and_hides_off_it() {
     assert!(!at(&mut rt, 400.0));
 }
 
+/// What a 2.0 server answers this app, word for word.
+const NEWER_SERVER: &str = "incompatible protocol: client offered 1.4.0, server requires 2.x; \
+                            update phux there; a program started before an update keeps the old \
+                            version until it is started again";
+
 #[test]
 fn a_remote_servers_update_happens_on_that_machine() {
-    let behind = Standing::Incompatible("server requires 12.x; update the phux server".to_owned());
+    let behind = Standing::Incompatible("server requires 0.9.x; update the phux server".to_owned());
     assert!(updates_can_fix(&behind, false));
     assert!(!updates_can_fix(&behind, true));
     assert!(
@@ -140,8 +146,13 @@ fn a_remote_servers_update_happens_on_that_machine() {
     );
     assert!(!words(&behind, "here", false).1.contains("`phux update`"));
     // The app is this computer's to update, wherever the server is.
-    let ahead = Standing::Incompatible("update the phux app/client".to_owned());
-    assert!(updates_can_fix(&ahead, true));
+    for newer in [NEWER_SERVER, "update the phux app/client"] {
+        let ahead = Standing::Incompatible(newer.to_owned());
+        assert!(updates_can_fix(&ahead, true));
+        let (title, detail) = words(&ahead, "mini", true);
+        assert_eq!(title, "Update Phux");
+        assert!(detail.contains("sessions are safe"), "{detail}");
+    }
 }
 
 /// A terminal named only by its address, as before a topology arrives.
@@ -304,7 +315,7 @@ fn the_phone_app_speaks_of_its_computer_and_of_no_command() {
                 ("Connecting to mini…".to_owned(), String::new())
             );
             let behind =
-                Standing::Incompatible("server requires 12.x; update the phux server".to_owned());
+                Standing::Incompatible("server requires 0.9.x; update the phux server".to_owned());
             let (title, detail) = said(&desk, &behind);
             assert_eq!(title, "Update phux on mini");
             assert!(!detail.contains('`'), "{detail}");
@@ -329,7 +340,7 @@ fn the_phone_app_speaks_of_its_computer_and_of_no_command() {
 #[test]
 fn a_narrow_window_folds_the_sidebar_and_the_toggle_peeks() {
     use phux_protocol::wire::frame::FrameKind;
-    use rune::accesskit::Action;
+    use rune::a11y::Action;
 
     let width = |rt: &rune::Runtime<Desk>| rt.presented("sidebar-host").expect("host").0[2];
     let (client, mut rt) = crate::test_support::input_fixture();
@@ -396,6 +407,7 @@ fn hidden_and_hover_chrome_keep_terminals_below_native_buttons() {
             rt.update(|d, _| {
                 d.sidebar_open = false;
                 d.settings.title_bar = mode;
+                d.settings.chrome.folded_tabs = false;
                 d.set_interface_size(Some(zoom));
             });
             crate::test_support::drive::settle(&mut rt);

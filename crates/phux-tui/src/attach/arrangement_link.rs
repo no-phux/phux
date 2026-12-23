@@ -9,13 +9,13 @@
 
 use phux_client::layout_ops::{LayoutOps, LayoutOpsError, ReadArrangement};
 use phux_protocol::ResourceId;
-use phux_protocol::ids::SessionId;
-use phux_protocol::wire::frame::{
-    ArrangementGroup, ArrangementOwner, ArrangementValue, EntryTarget, ResourceRecord,
-};
+use phux_protocol::ids::{ResourceKey, SessionId};
 
 use crate::attach::{Dial, connection::Connection};
 use crate::layout::ArrangementDoc;
+
+mod placement;
+pub(in crate::attach) use placement::ActionPlacement;
 
 /// Request ids one operation may use before the next starts: a read fetches
 /// every organization page and the arrangement.
@@ -30,6 +30,11 @@ pub(in crate::attach) struct ArrangementLink {
     /// Whether a read has succeeded: until one has, the client holds no
     /// copy of the stored arrangement to write over, so it must not write.
     loaded: bool,
+    /// The arrangement this client's copy last matched: what was read, or
+    /// what it saved since. A save sends the difference from it, so what
+    /// other clients did meanwhile stays. Until a read is adopted, the
+    /// stand-in shown instead, so what was opened over that is known.
+    base: ArrangementDoc,
     /// Last read's key-space data, from the same cut as the presented layout.
     action_placement: Option<ActionPlacement>,
     /// Last successful identity survives failed reads, without granting authority.
@@ -52,99 +57,6 @@ pub(in crate::attach) struct Memory {
     pub(in crate::attach) writes: usize,
 }
 
-/// Durable evidence from the last arrangement read.
-#[derive(Debug)]
-pub(in crate::attach) struct ActionPlacement {
-    server: Option<Vec<u8>>,
-    authority: phux_protocol::ids::AuthorityId,
-    stored: ArrangementValue,
-    members: Vec<ResourceRecord>,
-}
-
-impl ActionPlacement {
-    /// User titles for live members of the arrangement's session.
-    pub(in crate::attach) fn pane_titles(
-        &self,
-    ) -> impl Iterator<Item = (&phux_protocol::ResourceId, &Option<String>)> {
-        self.members
-            .iter()
-            .filter_map(|pane| Some((pane.live.as_ref()?, &pane.name)))
-    }
-
-    /// Cached presentation identity, never a grant of execution authority.
-    pub(in crate::attach) fn matches_arrangement(
-        &self,
-        target: &phux_plugin::ActionTarget,
-    ) -> bool {
-        target.authority.as_deref() == Some(self.authority.to_string().as_str())
-            && target.arrangement.as_deref() == Some(self.stored.key.to_string().as_str())
-    }
-
-    pub(in crate::attach) fn capture(
-        &self,
-        target: &mut phux_plugin::ActionTarget,
-        group: Option<[u8; 16]>,
-        focused: Option<&ResourceId>,
-    ) {
-        target.authority = Some(self.authority.to_string());
-        target.arrangement = Some(self.stored.key.to_string());
-        match self.stored.owner {
-            ArrangementOwner::Session(session) => target.session = Some(session.to_string()),
-            ArrangementOwner::Workspace(workspace) => {
-                target.workspace = Some(workspace.to_string());
-            }
-            _ => {}
-        }
-        let group = self
-            .stored
-            .document
-            .groups
-            .iter()
-            .find(|row| Some(row.id) == group);
-        target.group = group.map(|group| hex_id(&group.id));
-        let Some(focused) = focused else { return };
-        let record = self
-            .members
-            .iter()
-            .find(|member| member.live.as_ref() == Some(focused));
-        target.resource = record.map(|record| record.key.to_string());
-        let activation = record.and_then(|record| record.activation);
-        target.activation = activation.map(|activation| activation.id.get());
-        target.instance = activation.map(|activation| hex_id(activation.instance.as_bytes()));
-        target.entry = group.and_then(|group| exact_entry(group, record, focused));
-        if target.entry.is_none() {
-            // Floating or not-yet-placed focus has no observed entry in this
-            // group, even though the layout underneath has an active group.
-            target.group = None;
-        }
-    }
-}
-
-fn exact_entry(
-    group: &ArrangementGroup,
-    record: Option<&ResourceRecord>,
-    focused: &ResourceId,
-) -> Option<String> {
-    let target = match focused {
-        ResourceId::Local { .. } => EntryTarget::Member(record?.key),
-        ResourceId::Satellite { host, id } => EntryTarget::Satellite {
-            host: host.clone(),
-            id: *id,
-        },
-    };
-    phux_client_core::layout::wire::unique_entry_for_target(group, &target)
-        .map(|entry| hex_id(&entry))
-}
-
-fn hex_id(id: &[u8; 16]) -> String {
-    use std::fmt::Write as _;
-    let mut text = String::with_capacity(32);
-    for byte in id {
-        let _ = write!(text, "{byte:02x}");
-    }
-    text
-}
-
 impl std::fmt::Debug for ArrangementLink {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ArrangementLink")
@@ -165,6 +77,7 @@ impl ArrangementLink {
             conn: None,
             next_request_id: 1,
             loaded: false,
+            base: ArrangementDoc::from_groups(Vec::new()),
             action_placement: None,
             identity: None,
             geometry_reset_owed: false,
@@ -194,6 +107,22 @@ impl ArrangementLink {
         self.loaded
     }
 
+    /// This client shows `shown` in place of a layout it has not adopted.
+    /// That is no edit of the stored one, so nothing may be saved until a
+    /// read is adopted.
+    pub(in crate::attach) fn stand_in(&mut self, shown: &ArrangementDoc) {
+        self.loaded = false;
+        self.base = shown.clone();
+    }
+
+    /// The panes `document` places that the arrangement it was made from
+    /// did not have.
+    pub(in crate::attach) fn placed_since(&self, document: &ArrangementDoc) -> Vec<ResourceId> {
+        let mut placed = document.panes();
+        placed.retain(|pane| self.base.group_of(pane).is_none());
+        placed
+    }
+
     /// Consume a proven arrangement identity change, not an I/O failure.
     pub(in crate::attach) fn take_geometry_reset(&mut self) -> bool {
         std::mem::take(&mut self.geometry_reset_owed)
@@ -216,6 +145,12 @@ impl ArrangementLink {
             .filter(|placement| placement.server.as_deref() == Some(server))
     }
 
+    /// Whether the last read left `resource` out for want of a live handle.
+    pub(in crate::attach) fn lacks_live(&self, resource: &ResourceKey) -> bool {
+        let mut reads = self.action_placement.iter();
+        reads.any(|read| read.lacks_live(resource))
+    }
+
     /// Read the session's arrangement in handle space; `Ok(None)` when the
     /// server lists the session without one.
     ///
@@ -228,6 +163,7 @@ impl ArrangementLink {
         #[cfg(test)]
         if let Some(memory) = &self.memory {
             self.loaded = true;
+            self.base = memory.stored.clone().unwrap_or_default();
             return Ok(memory.stored.clone());
         }
         let session = self.session;
@@ -262,31 +198,54 @@ impl ArrangementLink {
             Err(err) => return Err(self.settle(err)),
         };
         self.loaded = true;
+        self.base = read.clone().unwrap_or_default();
         Ok(read)
     }
 
-    /// Replace the session's arrangement with `document` (compare-and-swap
-    /// retried on conflict).
+    /// Save what `document` changes against the last read or save, on top of
+    /// what other clients stored since.
     ///
     /// # Errors
     ///
-    /// Transport, refusal, or translation failures.
+    /// Transport, refusal, or translation failures, and
+    /// [`LayoutOpsError::Overlap`] when another client changed the same tab.
     pub(in crate::attach) async fn write(
         &mut self,
         document: &ArrangementDoc,
     ) -> Result<(), LayoutOpsError> {
         #[cfg(test)]
         if let Some(memory) = self.memory.as_mut() {
-            memory.stored = Some(document.clone());
+            let stored = memory.stored.take().unwrap_or_default();
+            let merged = crate::layout::rebase(&self.base, document, &stored, |_| false);
+            memory.stored = Some(merged.clone().unwrap_or(stored));
+            merged?;
             memory.writes += 1;
+            self.base = document.clone();
             return Ok(());
         }
         let session = self.session;
         let first = self.take_request_ids();
-        let result = LayoutOps::new(self.connection().await?, session, first)
-            .write_and_confirm(document)
-            .await;
-        result.map(|_| ()).map_err(|err| self.settle(err))
+        let base = std::mem::take(&mut self.base);
+        let result = match self.connection().await {
+            Ok(conn) => {
+                LayoutOps::new(conn, session, first)
+                    .save(&base, document)
+                    .await
+            }
+            Err(err) => Err(err),
+        };
+        match result {
+            // Not what was stored, which may hold another client's edits
+            // `document` lacks: those would look like removals next time.
+            Ok(_) => {
+                self.base = document.clone();
+                Ok(())
+            }
+            Err(err) => {
+                self.base = base;
+                Err(self.settle(err))
+            }
+        }
     }
 
     fn observe_identity(
@@ -351,23 +310,6 @@ mod tests {
 
     use super::*;
     use crate::layout::{SplitDir, leaves, split_at};
-
-    #[test]
-    fn entry_identity_is_missing_for_duplicate_presentations_in_one_group() {
-        let resource = ResourceId::satellite("worker", 7);
-        let target = EntryTarget::Satellite {
-            host: "worker".into(),
-            id: 7,
-        };
-        let mut entry = EntryRef::new([1; 16], target.clone());
-        let group = |entry| ArrangementGroup::new([3; 16], None, ArrangementNode::Leaf(entry));
-        assert_eq!(
-            exact_entry(&group(entry.clone()), None, &resource),
-            Some("01".repeat(16))
-        );
-        entry.tabs.push(EntryRef::new([2; 16], target));
-        assert_eq!(exact_entry(&group(entry), None, &resource), None);
-    }
 
     /// The link reads the record in handle space and writes an edit back
     /// whole; the read after the write sees it.

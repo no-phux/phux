@@ -396,7 +396,12 @@ pub(crate) fn run(args: crate::commands::SpawnArgs, socket: Option<PathBuf>) -> 
         json,
         command,
     } = args;
+    // A satellite runs its own phux, which every server puts on its panes'
+    // PATH; this binary's path means nothing there.
     let program = || {
+        if satellite.is_some() {
+            return "phux".to_owned();
+        }
         std::env::current_exe().map_or_else(|_| "phux".to_owned(), |exe| exe.display().to_string())
     };
     let command = if display {
@@ -409,7 +414,9 @@ pub(crate) fn run(args: crate::commands::SpawnArgs, socket: Option<PathBuf>) -> 
         browser: browser.as_deref(),
         headless,
     });
-    if let Some(refusal) = spec.as_ref().and_then(phux_client::app::pane_refusal) {
+    // Whether a pane can capture the app is the host's to say: only this one is known here.
+    let local = spec.as_ref().filter(|_| satellite.is_none());
+    if let Some(refusal) = local.and_then(phux_client::app::pane_refusal) {
         return json_err::Refusal::new(
             json_err::codes::USAGE_ERROR,
             refusal,
@@ -429,7 +436,7 @@ pub(crate) fn run(args: crate::commands::SpawnArgs, socket: Option<PathBuf>) -> 
         .emit(json.json);
     }
     // A satellite's panes are not this server's.
-    let own = if satellite.is_some() || session.is_some() {
+    let own = if parent.is_some() || satellite.is_some() || session.is_some() {
         None
     } else {
         let socket = socket.clone().unwrap_or_else(default_socket_path);

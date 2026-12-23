@@ -325,23 +325,26 @@ async fn each_waiter_opens_its_own_store() {
     let fix = Fix::new();
     let database = fix.state.join("share").join("notes.db");
     let cancel = CancellationToken::new();
-    let database_probe = database.clone();
-    let probe = tokio::spawn(async move {
+    // Sample for as long as the waits last, not a fixed second: a slow
+    // second open on a loaded runner can land after that. Two live stores
+    // end both waits early.
+    let probe = async {
         let mut peak = 0usize;
-        for _ in 0..40 {
+        for _ in 0..1200 {
             tokio::time::sleep(Duration::from_millis(25)).await;
-            peak = peak.max(store::live_for(&database_probe));
+            peak = peak.max(store::live_for(&database));
             if peak >= 2 {
                 break;
             }
         }
+        cancel.cancel();
         peak
-    });
+    };
     let one = watch(
         &fix.cfg,
         &fix.state,
         "notes",
-        changes(0, 2, 10),
+        changes(0, 30, 10),
         &cancel,
         journal::FeedLens::owner(),
     );
@@ -349,12 +352,11 @@ async fn each_waiter_opens_its_own_store() {
         &fix.cfg,
         &fix.state,
         "notes",
-        changes(0, 2, 10),
+        changes(0, 30, 10),
         &cancel,
         journal::FeedLens::owner(),
     );
-    let _ = tokio::join!(one, two);
-    let peak = probe.await.unwrap();
+    let (_, _, peak) = tokio::join!(one, two, probe);
     assert!(peak >= 2, "two waits held {peak} store; they shared one");
 }
 

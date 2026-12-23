@@ -172,13 +172,13 @@ struct Consumer {
 }
 
 struct Pair {
-    a: GhosttyTerminal<'static, 'static>,
-    b: GhosttyTerminal<'static, 'static>,
+    a: GhosttyTerminal<'static>,
+    b: GhosttyTerminal<'static>,
     synth_a: SnapshotSynthesizer<'static>,
     synth_b: SnapshotSynthesizer<'static>,
     consumers: Vec<Consumer>,
     /// A client replaying the first consumer's diffs from `b`, and its size.
-    mirror: GhosttyTerminal<'static, 'static>,
+    mirror: GhosttyTerminal<'static>,
     mirror_size: (u16, u16),
     /// Ticks on `a` that rendered some but not all rows.
     partial_ticks: usize,
@@ -297,7 +297,7 @@ impl Pair {
 }
 
 /// Viewport rows that soft-wrap onto the next viewport row.
-fn wraps(t: &GhosttyTerminal<'_, '_>) -> Result<Vec<u32>, SynthesisError> {
+fn wraps(t: &GhosttyTerminal<'_>) -> Result<Vec<u32>, SynthesisError> {
     let screen = SnapshotSynthesizer::new()?.screen_state(t, 0)?;
     let last = u32::from(screen.rows).saturating_sub(1);
     let mut lines = screen.soft_wrap.map_or_default(|wrap| wrap.lines);
@@ -327,8 +327,8 @@ fn run(seed: u64, (cols, rows): (u16, u16)) -> (usize, usize) {
                     ScrollViewport::Top,
                     ScrollViewport::Bottom,
                 ]);
-                pair.a.scroll_viewport(scroll);
-                pair.b.scroll_viewport(scroll);
+                assert!(pair.a.scroll_viewport(scroll).is_ok());
+                assert!(pair.b.scroll_viewport(scroll).is_ok());
             }
             5 => pair.join(rng.chance(50)),
             // The actor's other readers of `a`, between ticks: the

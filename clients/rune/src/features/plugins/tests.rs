@@ -264,6 +264,7 @@ pub(in crate::features::plugins) fn window(dark: bool, size: (f32, f32)) -> Runt
         name: name.to_owned(),
         resources: resources.iter().copied().map(ResourceId::local).collect(),
         active,
+        stacked: Vec::new(),
         locked: false,
     };
     desk.connection.topology = Some(topology);

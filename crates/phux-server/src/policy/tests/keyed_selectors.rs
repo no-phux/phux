@@ -177,6 +177,7 @@ fn session_key_ceiling_reaches_a_session_no_wire_id_names_yet() {
                 name: None,
                 on_exit: ExitPolicy::Remove,
                 launch_mode: LaunchMode::Immediate,
+                retain_secs: None,
             },
         )
     };

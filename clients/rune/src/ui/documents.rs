@@ -68,6 +68,7 @@ pub(super) fn view(desk: &Desk, id: &ResourceId, p: &Tokens) -> El {
             .color(ink.roles.text.dim.paint()),
         )
         .children(viewer_controls(desk, id, ink))
+        .children(handoff(desk, id, ink))
         .child(if interactive {
             takes_input(surface, id, area)
         } else {
@@ -123,6 +124,43 @@ fn viewer_controls(desk: &Desk, id: &ResourceId, ink: &Tokens) -> Option<El> {
                     .min_w(0.0),
             )
             .children(button),
+    )
+}
+
+/// While this window drives the surface (agents there wait), a line that
+/// says so and a Hand back button that releases it.
+fn handoff(desk: &Desk, id: &ResourceId, ink: &Tokens) -> Option<El> {
+    if !desk.document_driving(id) {
+        return None;
+    }
+    let target = id.clone();
+    let button = super::pressable(format!("document-hand-back-{id}"), ink)
+        .px(ink.space.s3)
+        .min_h(ink.space.row_h)
+        .radius(ink.radius.sm)
+        .border(ink.space.hairline, ink.roles.border.control.paint())
+        .center()
+        .label("Hand back to the agent")
+        .on_press(move |d: &mut Desk| d.hand_back_document(&target))
+        .child(
+            text("Hand back")
+                .font(ink.ty.caption)
+                .color(ink.roles.text.text.paint()),
+        );
+    Some(
+        row()
+            .w_full()
+            .min_h(ink.space.row_h)
+            .items_center()
+            .gap(ink.space.s2)
+            .child(
+                text("You're driving · agents wait")
+                    .font(ink.ty.caption)
+                    .color(ink.roles.text.dim.paint())
+                    .grow(1.0)
+                    .min_w(0.0),
+            )
+            .child(button),
     )
 }
 
@@ -268,7 +306,7 @@ mod tests {
                 let mut rows: Vec<_> = rt
                     .instances
                     .iter()
-                    .filter(|instance| instance.params[1] == rune::render::KIND_GLYPH)
+                    .filter(|instance| instance.kind() == Some(rune::render::Kind::Glyph))
                     .map(|instance| instance.rect[1] / scale)
                     .collect();
                 rows.sort_by(f32::total_cmp);

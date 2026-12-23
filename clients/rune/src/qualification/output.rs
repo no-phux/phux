@@ -103,13 +103,20 @@ impl Output {
             })
         });
         let raw = window.with_raw_handle(|h| format!("{:?}", h.as_raw()));
+        let accessibility =
+            match serde_json::from_str::<Value>(&rt.accessibility_json().to_string()) {
+                Ok(tree) => tree,
+                Err(error) => {
+                    return self.error(format!("{phase}: accessibility snapshot: {error}"));
+                }
+            };
         self.json(&format!("{phase}.json"), &json!({
             "phase": phase, "elapsed_ms": start.elapsed().as_millis(), "pid": std::process::id(),
             "window_key": window.key(), "window_number": window.window_number(),
             "ready": window.is_ready(), "native_handle": raw.ok(), "placement": placement,
             "native_focus": super::native::focus(window),
             "focus_key": rt.presented_focus_key(), "elements": elements,
-            "accessibility": rt.accessibility_json(), "client": rt.state.qualification_observation(),
+            "accessibility": accessibility, "client": rt.state.qualification_observation(),
             "scope": "native Rune window; in-process input; OS input/clipboard/AX transport untested",
         }));
     }

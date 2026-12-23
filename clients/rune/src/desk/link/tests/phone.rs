@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use phux_client_runtime::control::Status;
 use phux_protocol::ids::ResourceId;
-use rune::accesskit::Action;
+use rune::a11y::Action;
 
 use super::super::standing::{UNPAIRED, plainly_on_phone, quiet_title, reach_hint};
 use super::{Banner, Desk, QUIC_REFUSED, Standing, embedded, stale};
@@ -310,6 +310,51 @@ fn a_stopped_server_is_named_apart_from_an_unreachable_computer() {
 }
 
 #[test]
+fn a_stuck_phone_header_says_offline_not_reconnecting() {
+    crate::test_support::isolated_preferences(
+        "desk::link::tests::phone::a_stuck_phone_header_says_offline_not_reconnecting",
+        || {
+            let mut incompatible = failed("");
+            incompatible.connection.status = Status::Failed;
+            incompatible.failed_with("server error VersionIncompatible: server speaks 12");
+            let mut closed = failed("");
+            closed.connection.status = Status::Closed;
+            closed.link.ended = Some("replaced".to_owned());
+            let check = |desk: Desk, banner: &str| {
+                assert!(desk.offline() && !desk.reconnecting());
+                assert_eq!(desk.link_word(), "not connected");
+                let rt = drawn(desk, PHONE);
+                let tree = rt.accessibility_json().to_string();
+                assert!(tree.contains(banner), "{banner}: {tree}");
+                let header: Vec<_> = rt
+                    .elements()
+                    .into_iter()
+                    .filter(|e| {
+                        e.key
+                            .as_deref()
+                            .is_some_and(|key| key.starts_with("phone-place-"))
+                    })
+                    .filter_map(|e| e.text)
+                    .collect();
+                assert!(
+                    header.iter().any(|t| t.to_lowercase().contains("offline")),
+                    "{header:?}"
+                );
+                assert!(
+                    !header
+                        .iter()
+                        .any(|t| t.to_lowercase().contains("reconnecting")),
+                    "{header:?}"
+                );
+            };
+            check(failed(QUIC_REFUSED), "No longer paired");
+            check(incompatible, "Update this app");
+            check(closed, "Disconnected");
+        },
+    );
+}
+
+#[test]
 fn a_stopped_server_dims_the_terminal_and_says_so_over_it() {
     crate::test_support::isolated_preferences(
         "desk::link::tests::phone::a_stopped_server_dims_the_terminal_and_says_so_over_it",
@@ -332,6 +377,34 @@ fn a_stopped_server_dims_the_terminal_and_says_so_over_it() {
             unshown.connection.shown = None;
             let tree = drawn(unshown, PHONE).accessibility_json().to_string();
             assert!(tree.contains("phux on mini stopped"), "{tree}");
+        },
+    );
+}
+
+/// A phone that is behind its computer says to update itself, in the words a
+/// 2.0 server's refusal leads to.
+#[test]
+fn a_newer_server_tells_the_phone_which_side_to_update() {
+    crate::test_support::isolated_preferences(
+        "desk::link::tests::phone::a_newer_server_tells_the_phone_which_side_to_update",
+        || {
+            for (requires, title) in [
+                ("2.x; update phux there", "Everything on mini keeps running"),
+                ("0.9.x; update the phux server", "Update phux on"),
+            ] {
+                let mut desk = failed("");
+                desk.connection.status = Status::Failed;
+                desk.failed_with(&format!(
+                    "server error VersionIncompatible: incompatible protocol: client offered \
+                     1.4.0, server requires {requires}"
+                ));
+                let tree = drawn(desk, PHONE).accessibility_json().to_string();
+                assert!(tree.contains(title), "{title}: {tree}");
+                // The server's own sentence is for the server's side.
+                for word in ["kill", "stop the server", "update phux there", "`"] {
+                    assert!(!tree.contains(word), "{word}: {tree}");
+                }
+            }
         },
     );
 }

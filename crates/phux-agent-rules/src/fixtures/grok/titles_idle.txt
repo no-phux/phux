@@ -1,2 +1,3 @@
 grok
 Run sleep 15 then answer done - grok
+Delete probe.txt then reply ok - grok

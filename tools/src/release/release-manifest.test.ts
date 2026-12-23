@@ -8,6 +8,8 @@ import { table } from "../lib/value.ts";
 import {
   assetName,
   bridgeRecord,
+  COMMIT_CHANNELS,
+  isCommitChannel,
   CHANNELS,
   entry,
   fixture,
@@ -23,7 +25,7 @@ import {
   recordedDigest,
   releaseManifest,
   soakPassed,
-  staleNext,
+  staleAssets,
   verifiedAsset,
   verifiedDist,
 } from "./release-manifest.ts";
@@ -35,8 +37,7 @@ const digests = (hex: string): Record<string, string> =>
   Object.fromEntries(TARGETS.map((target) => [target, hex.repeat(64)]));
 
 describe("manifest", () => {
-  test("the CLI is the only product, and Windows is never a native CLI target", () => {
-    expect(releaseManifest.help).toEndWith("PRODUCT is one of: phux");
+  test("Windows is never a native CLI target", () => {
     expect(TARGETS).not.toContain("x86_64-pc-windows-msvc");
   });
   test("fixtures are current and line-parseable", () => {
@@ -45,7 +46,7 @@ describe("manifest", () => {
       for (const line of render(fixture(channel)).trimEnd().split("\n")) expect(line).toMatch(LINE);
     }
     expect(() => fixtures(true, mkdtempSync(join(tmpdir(), "manifest-")))).toThrow(
-      "stale: packaging/release-manifest/stable.json, packaging/release-manifest/next.json, packaging/release-manifest/lts.json; run bun tools/main.ts release-manifest fixtures",
+      "stale: packaging/release-manifest/stable.json, packaging/release-manifest/next.json, packaging/release-manifest/blood.json, packaging/release-manifest/lts.json; run bun tools/main.ts release-manifest fixtures",
     );
   });
 
@@ -54,7 +55,7 @@ describe("manifest", () => {
       const products = table(fixture(channel)["products"]);
       expect(Object.keys(products)).toEqual(["phux"]);
       const artifacts = table(table(products["phux"])["artifacts"]);
-      const identity = channel === "next" ? `next.${"a".repeat(40)}` : "v9.8.7";
+      const identity = isCommitChannel(channel) ? `${channel}.${"a".repeat(40)}` : "v9.8.7";
       expect(Object.keys(artifacts)).toEqual([...TARGETS]);
       for (const target of TARGETS) {
         const artifact = table(artifacts[target]);
@@ -146,32 +147,34 @@ describe("lts", () => {
   });
 });
 
-describe("next", () => {
+describe.each([...COMMIT_CHANNELS])("%s", (channel) => {
   test("built assets must be present, match their sidecars and be signed", () => {
     const sha = "c".repeat(40);
     const dist = mkdtempSync(join(tmpdir(), "release-manifest-dist-"));
     const digest = new Bun.CryptoHasher("sha256").update("app").digest("hex");
     for (const target of TARGETS) {
-      const name = assetName("next", sha, target);
+      const name = assetName(channel, sha, target);
       writeFileSync(join(dist, name), "app");
       writeFileSync(join(dist, `${name}.sha256`), `${digest}  ${name}\n`);
       writeFileSync(join(dist, `${name}.sha256.minisig`), "signature\n");
     }
-    expect(verifiedDist(sha, dist)).toEqual(Object.fromEntries(TARGETS.map((t) => [t, digest])));
-    const asset = join(dist, assetName("next", sha, "aarch64-unknown-linux-gnu"));
+    expect(verifiedDist(channel, sha, dist)).toEqual(
+      Object.fromEntries(TARGETS.map((t) => [t, digest])),
+    );
+    const asset = join(dist, assetName(channel, sha, "aarch64-unknown-linux-gnu"));
     unlinkSync(`${asset}.sha256.minisig`);
-    expect(() => verifiedDist(sha, dist)).toThrow("not signed");
+    expect(() => verifiedDist(channel, sha, dist)).toThrow("not signed");
     writeFileSync(`${asset}.sha256.minisig`, "signature\n");
     writeFileSync(`${asset}.sha256`, `${"0".repeat(64)}  ${asset}\n`);
-    expect(() => verifiedDist(sha, dist)).toThrow("does not match");
+    expect(() => verifiedDist(channel, sha, dist)).toThrow("does not match");
     unlinkSync(asset);
-    expect(() => verifiedDist(sha, dist)).toThrow();
+    expect(() => verifiedDist(channel, sha, dist)).toThrow();
   });
 
   test("phux Server.app is published beside the CLI, signed, and pruned with it", () => {
     const [sha, old, older] = ["c".repeat(40), "d".repeat(40), "e".repeat(40)];
-    const name = serverAssetName("next", sha);
-    expect(name).toBe(`phux-server-next.${sha}-aarch64-apple-darwin.tar.gz`);
+    const name = serverAssetName(channel, sha);
+    expect(name).toBe(`phux-server-${channel}.${sha}-aarch64-apple-darwin.tar.gz`);
     expect(serverAssetName("stable", "1.2.3")).toBe(
       "phux-server-v1.2.3-aarch64-apple-darwin.tar.gz",
     );
@@ -189,30 +192,30 @@ describe("next", () => {
     expect(recordedDigest(assets, name)).toBe(digest);
     expect(() => recordedDigest(assets, "other")).toThrow("other is not published");
 
-    const stale = [serverAssetName("next", older), `${serverAssetName("next", older)}.sha256`];
-    const kept = [name, serverAssetName("next", old), assetName("next", old, TARGETS[1])];
-    const cli = assetName("next", older, TARGETS[0]);
-    expect(staleNext([...kept, ...stale, cli, "channel.json"], [sha, old])).toEqual([
+    const stale = [serverAssetName(channel, older), `${serverAssetName(channel, older)}.sha256`];
+    const kept = [name, serverAssetName(channel, old), assetName(channel, old, TARGETS[1])];
+    const cli = assetName(channel, older, TARGETS[0]);
+    expect(staleAssets(channel, [...kept, ...stale, cli, "channel.json"], [sha, old])).toEqual([
       ...stale,
       cli,
     ]);
   });
+});
 
-  test("bridge records keep the pre-manifest shape", () => {
-    const sha = "c".repeat(40);
-    const [name, text] = bridgeRecord(sha, "1.2.3");
-    expect(name).toBe("channel.json");
-    expect(JSON.parse(text)).toMatchObject({ product: "phux", sha, version: "1.2.3" });
-  });
+test("bridge records keep the pre-manifest shape", () => {
+  const sha = "c".repeat(40);
+  const [name, text] = bridgeRecord(sha, "1.2.3");
+  expect(name).toBe("channel.json");
+  expect(JSON.parse(text)).toMatchObject({ product: "phux", sha, version: "1.2.3" });
 });
 
 test("bad arguments are usage errors before any I/O", () => {
   const cases = [
     [],
-    ["next-sha", "web"],
     ["stable"],
-    ["next", "--product", "phux"],
-    ["next", "--product", "rune", "--sha", "a".repeat(40), "--dist", "."],
+    ["next", "--dist", "."],
+    ["blood", "--sha", "a".repeat(40)],
+    ["next", "blood"],
     ["lts", "--out", "x"],
     ["lts", "--tag", "v1.2.3"],
     ["x"],

@@ -25,7 +25,7 @@ pub(super) fn flatten_viewport(
     rows: &mut RowIterator<'static>,
     cells: &mut CellIterator<'static>,
     snapshot: &Snapshot<'static, '_>,
-    context: &flatten::CellContext<'_, '_>,
+    context: &flatten::CellContext<'_>,
     buffer: &mut GridBuffer,
     scratch: &mut flatten::CellScratch,
 ) -> Result<(), GridError> {
@@ -49,7 +49,7 @@ fn prepare_buffer(buffer: &mut GridBuffer, cols: u16, rows: u16) -> Result<usize
 }
 
 pub(super) fn fill_fringe(
-    context: &flatten::CellContext<'_, '_>,
+    context: &flatten::CellContext<'_>,
     fringe: Option<u32>,
     cols: u16,
     scratch: &mut flatten::CellScratch,

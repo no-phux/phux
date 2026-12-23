@@ -8,6 +8,7 @@ use phux_client_runtime::control::{SessionDescriptor, Status, Topology};
 use phux_protocol::ids::{AuthorityId, ResourceId, ResourceKey, SessionKey};
 
 use super::{Desk, link};
+use crate::prefs_value;
 
 /// What the server offers to open.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,6 +125,12 @@ impl Desk {
         if self.quick.is_some() || self.bare.is_some() {
             return;
         }
+        // A terminal UI's session still on screen after its round trip (a
+        // lost connection ended it early) is no place to come back to.
+        let displayed = self.selected_entry(client).and_then(|entry| entry.key);
+        if self.is_bare_session(displayed) {
+            return;
+        }
         let Some(place) = self.displayed_place(client) else {
             return;
         };
@@ -141,8 +148,8 @@ impl Desk {
             return;
         }
         if let Some(mut store) = self.place_store(authority)
-            && store.get("place") != Some(place)
-            && store.set("place", &place).is_err()
+            && prefs_value::get::<Place>(&store, "place") != Some(place)
+            && prefs_value::set(&mut store, "place", &place).is_err()
         {
             self.link.place_retry_at =
                 Some(std::time::Instant::now() + std::time::Duration::from_secs(1));
@@ -178,7 +185,8 @@ impl Desk {
         {
             return Some(cached);
         }
-        Some((authority, self.place_store(authority)?.get("place")?))
+        let store = self.place_store(authority)?;
+        Some((authority, prefs_value::get::<Place>(&store, "place")?))
     }
 
     fn restore_place(&mut self, client: &Client, resuming: bool) -> bool {
@@ -204,13 +212,13 @@ impl Desk {
             .topology
             .as_ref()
             .and_then(|t| t.session_keyed(&place.session));
-        if listed.is_none() || !self.select_home_key(client, &place.session) {
+        let saved = (self.connection.wanted.is_none() && self.connection.shown.is_none())
+            .then(|| self.saved_resource(client, authority, place))
+            .flatten();
+        if listed.is_none() || !self.select_home_key(client, &place.session, saved.as_ref()) {
             return false;
         }
-        if self.connection.wanted.is_none()
-            && self.connection.shown.is_none()
-            && let Some(id) = self.saved_resource(client, authority, place)
-        {
+        if let Some(id) = saved {
             self.want_automatic(id);
         }
         true
@@ -232,13 +240,32 @@ impl Desk {
         self.lists_resource(&live).then_some(live)
     }
 
-    fn select_home_key(&self, client: &Client, key: &SessionKey) -> bool {
+    /// Select the session keyed `key`, opening `first` there (else what
+    /// [`Self::hint_session_pane`] picks).
+    fn select_home_key(
+        &self,
+        client: &Client,
+        key: &SessionKey,
+        first: Option<&ResourceId>,
+    ) -> bool {
+        let session = (self.connection.topology.as_ref())
+            .and_then(|topology| topology.session_keyed(key))
+            .map(|session| session.id);
+        self.hint_session_pane(session, first);
         super::view_intent::select_keyed_session(
             client,
             self.connection.view_server.as_deref(),
             self.connection.view_epoch,
             key,
         )
+    }
+
+    fn select_home_named(&self, client: &Client, name: &str) -> bool {
+        let session = (self.connection.topology.as_ref())
+            .and_then(|topology| topology.session_named(name))
+            .map(|session| session.id);
+        self.hint_session_pane(session, None);
+        self.connection.select_named_session(client, name)
     }
 
     /// Select a session when none is selected. True when that changed
@@ -275,17 +302,22 @@ impl Desk {
                 return false;
             };
             if client.selected_session() != Some(session.id) {
-                return self.select_home_key(client, &key);
+                return self.select_home_key(client, &key, None);
             }
         }
         let selected = client.selected_session();
         if let Some(session) = topology.sessions.iter().find(|s| Some(s.id) == selected) {
+            if self.is_bare_session(session.key) {
+                // Never where a reconnect returns: it ends with its window.
+                return false;
+            }
             self.link.home = Some((session.name.clone(), session.key));
             self.link.home_authority = self.place_authority(client);
             return false;
         }
         if self.connection.pending_session.is_some()
             || !link::seeded(client, self.link.org_unavailable)
+            || self.phone_awaits_stage(client)
         {
             return false;
         }
@@ -303,11 +335,18 @@ impl Desk {
         let Some(topology) = &self.connection.topology else {
             return false;
         };
+        if std::mem::take(&mut self.machines.makes_session) {
+            let asked = self.launch.session.take();
+            let free = asked.filter(|name| topology.session_named(name).is_none());
+            let name = free.unwrap_or_else(|| self.fresh_session_name(None));
+            self.create_session(name);
+            return true;
+        }
         if let Some(back) = self.returning_session(client, topology) {
-            return match back.key {
-                Some(key) => self.select_home_key(client, &key),
-                None => self.connection.select_named_session(client, &back.name),
-            };
+            return back.key.map_or_else(
+                || self.select_home_named(client, &back.name),
+                |key| self.select_home_key(client, &key, None),
+            );
         }
         // Asked for once: a killed session isn't made again. The quick
         // terminal's session is made again whenever it ends.
@@ -322,7 +361,7 @@ impl Desk {
         );
         match home {
             Home::Existing(name) => {
-                self.connection.select_named_session(client, &name);
+                self.select_home_named(client, &name);
             }
             Home::Missing(name) => self.ensure_session(name),
             Home::Nothing => return false,

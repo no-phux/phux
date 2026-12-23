@@ -39,21 +39,60 @@ impl Place {
     }
 }
 
-pub(super) fn pair(
-    desk: &Desk,
-    terminal: &Addressable,
-    child: &Addressable,
-    place: Place,
-    p: &Look,
-    query: &[String],
-) -> Vec<El> {
-    if !query.is_empty() {
-        return [terminal, child]
-            .into_iter()
-            .filter(|r| super::inventory::resource_matches(desk, r, query))
-            .map(|r| resource_row(desk, r, place, p))
-            .collect();
+pub(super) fn matches(desk: &Desk, resource: &Addressable, words: &[String], tab: &str) -> bool {
+    if words.is_empty() {
+        return true;
     }
+    let kind = resource.work_kind();
+    super::inventory::matches(
+        words,
+        &[
+            &resource.session,
+            tab,
+            &resource.label,
+            if words.iter().any(|word| word == kind) {
+                kind
+            } else {
+                ""
+            },
+            if resource.agent.is_some() {
+                resource.mirror
+            } else {
+                ""
+            },
+            resource.cwd().unwrap_or_default(),
+            desk.activities.agent_name(&resource.id).unwrap_or_default(),
+            desk.machines.label(),
+        ],
+    )
+}
+
+pub(super) fn item_rows(
+    desk: &Desk,
+    item: &crate::ui::item::Item<'_>,
+    place: Place,
+    query: &[String],
+    p: &Look,
+) -> Vec<El> {
+    if query.is_empty()
+        && let (Some(child), [terminal]) = (item.companion, item.members())
+    {
+        return vec![pair(desk, terminal, child, place, p)];
+    }
+    let tab = item
+        .as_tab()
+        .and_then(crate::desk::Tab::given_name)
+        .unwrap_or_default();
+    item.members()
+        .iter()
+        .copied()
+        .chain(item.companion)
+        .filter(|r| matches(desk, r, query, tab))
+        .map(|r| resource_row(desk, r, place, p))
+        .collect()
+}
+
+fn pair(desk: &Desk, terminal: &Addressable, child: &Addressable, place: Place, p: &Look) -> El {
     let current = desk.shown_resource() == Some(&terminal.id);
     let label = format!("Pane · {}", terminal.label);
     let button = target(terminal, place, &label, current, p).center().child(
@@ -66,7 +105,7 @@ pub(super) fn pair(
     } else {
         button
     };
-    vec![pane_row(desk, child, place, p, Some(button))]
+    pane_row(desk, child, place, p, Some(button))
 }
 
 fn target(resource: &Addressable, place: Place, label: &str, current: bool, p: &Look) -> El {

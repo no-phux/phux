@@ -49,24 +49,71 @@ pub(super) fn run_config_reload(socket: Option<PathBuf>, json: bool) -> ExitCode
     }
 }
 
-/// `applied` is `false` only for a server too old to say.
-fn print_reload_applied(applied: bool, json: bool) -> ExitCode {
-    let line = if applied {
-        "config OK; the server applied it and attached clients are reloading"
-    } else {
-        "config OK; reload signalled to the server and attached clients"
+fn print_reload_applied(reloaded: Reloaded, json: bool) -> ExitCode {
+    let (applied, changed, not_applied) = match reloaded {
+        Reloaded::Signalled => (None, None, Vec::new()),
+        Reloaded::Applied {
+            changed,
+            not_applied,
+        } => (Some(not_applied.is_empty()), changed, not_applied),
     };
+    let lines = reload_lines(applied, changed.as_deref(), &not_applied);
     if json {
         return crate::output::json(&serde_json::json!({
             "schema_version": 1,
             "command": "config reload",
             "ok": true,
-            "applied": applied.then_some(true),
-            "lines": [line],
+            "applied": applied,
+            "changed": changed,
+            "not_applied": not_applied,
+            "lines": lines,
         }));
     }
-    outln!("{line}");
+    for line in lines {
+        outln!("{line}");
+    }
     ExitCode::SUCCESS
+}
+
+/// What the server did with the config, never claiming more than it said.
+fn reload_lines(
+    applied: Option<bool>,
+    changed: Option<&[String]>,
+    not_applied: &[String],
+) -> Vec<String> {
+    if applied.is_none() {
+        return vec!["config OK; reload signalled to the server and attached clients".to_owned()];
+    }
+    let what = match changed {
+        Some([]) => " (no section changed)".to_owned(),
+        Some(changed) => format!(" (changed: {})", changed.join(", ")),
+        None => String::new(),
+    };
+    let except = if not_applied.is_empty() {
+        ""
+    } else {
+        ", except as listed below,"
+    };
+    let first = format!(
+        "config OK; the server applied it{what}{except} and attached clients are reloading"
+    );
+    let kept = not_applied.iter().map(|why| format!("not applied: {why}"));
+    std::iter::once(first).chain(kept).collect()
+}
+
+/// What a confirmed [`ring_config_reload`] learned.
+#[derive(Debug)]
+pub(crate) enum Reloaded {
+    /// The server is too old to say whether it applied its re-read.
+    Signalled,
+    /// The server applied its re-read. `changed` names the top-level
+    /// sections that differ from its last applied config, `None` from a
+    /// server too old to say. `not_applied` says which standing entries do
+    /// not run as configured.
+    Applied {
+        changed: Option<Vec<String>>,
+        not_applied: Vec<String>,
+    },
 }
 
 /// Why [`ring_config_reload`] did not confirm the doorbell.
@@ -83,9 +130,9 @@ pub(crate) enum ReloadRingError {
 /// Ring the `phux.config.reload/v1` doorbell on the server at `socket_path`
 /// with a fresh nonce and wait for the read-back. The server handles a
 /// connection's frames in order, so `Ok` also means a hub has already
-/// re-read its `[[satellites]]`: `Ok(true)` when the server reports it
-/// applied that re-read, `Ok(false)` when it predates the report.
-pub(crate) async fn ring_config_reload(socket_path: &Path) -> Result<bool, ReloadRingError> {
+/// re-read its `[[satellites]]`, and [`Reloaded`] says whether the server
+/// reported applying it.
+pub(crate) async fn ring_config_reload(socket_path: &Path) -> Result<Reloaded, ReloadRingError> {
     use phux_client::attach::connection::Connection;
     use phux_protocol::caps::ServerFeatureExt2;
     use phux_protocol::wire::frame::{CONFIG_RELOAD_KEY, FrameKind, Scope};
@@ -128,7 +175,7 @@ pub(crate) async fn ring_config_reload(socket_path: &Path) -> Result<bool, Reloa
         .into_result_ignoring_interleaved()
         .map_err(|refusal| ReloadRingError::Unconfirmed(refusal.to_string()))?;
     if !reports {
-        return Ok(false);
+        return Ok(Reloaded::Signalled);
     }
     reload_outcome(value.as_deref(), &nonce)
 }
@@ -136,13 +183,17 @@ pub(crate) async fn ring_config_reload(socket_path: &Path) -> Result<bool, Reloa
 /// Read a `CONFIG_RELOAD_OUTCOME` server's stored outcome. Another nonce
 /// means the write was not stored yet (held for approval, or a later ring
 /// won), so it says nothing about this one.
-fn reload_outcome(value: Option<&[u8]>, nonce: &str) -> Result<bool, ReloadRingError> {
+fn reload_outcome(value: Option<&[u8]>, nonce: &str) -> Result<Reloaded, ReloadRingError> {
     use phux_protocol::wire::frame::ConfigReloadOutcome;
     match value.and_then(|value| serde_json::from_slice::<ConfigReloadOutcome>(value).ok()) {
-        Some(outcome) if outcome.nonce == nonce => outcome
-            .refused
-            .map_or(Ok(true), |reason| Err(ReloadRingError::Refused(reason))),
-        _ => Ok(false),
+        Some(outcome) if outcome.nonce == nonce => match outcome.refused {
+            Some(reason) => Err(ReloadRingError::Refused(reason)),
+            None => Ok(Reloaded::Applied {
+                changed: outcome.changed,
+                not_applied: outcome.not_applied,
+            }),
+        },
+        _ => Ok(Reloaded::Signalled),
     }
 }
 
@@ -169,20 +220,58 @@ mod tests {
         assert_eq!(super::reload_refusal(&path), None);
     }
 
+    /// The lines claim what the server said it did, and no more.
+    #[test]
+    fn the_lines_name_what_was_not_applied() {
+        use super::reload_lines;
+        let changed = ["producers".to_owned()];
+        assert_eq!(
+            reload_lines(Some(false), Some(&changed), &["producer-a: no".to_owned()]),
+            [
+                "config OK; the server applied it (changed: producers), except as listed below, and attached clients are reloading",
+                "not applied: producer-a: no",
+            ]
+        );
+        assert_eq!(
+            reload_lines(Some(true), Some(&[]), &[]),
+            [
+                "config OK; the server applied it (no section changed) and attached clients are reloading"
+            ]
+        );
+        assert!(!reload_lines(None, None, &[]).concat().contains("applied"));
+    }
+
     /// The read-back of a server that reports its reload: applied, refused
     /// with the reason, or another ring's outcome (says nothing about ours).
     #[test]
     fn reload_outcome_reports_applied_or_refused_for_this_nonce() {
-        use super::{ReloadRingError, reload_outcome};
+        use super::{ReloadRingError, Reloaded, reload_outcome};
         let applied = br#"{"nonce":"n1"}"#;
+        let named = br#"{"nonce":"n1","changed":["theme"]}"#;
         let refused = br#"{"nonce":"n1","refused":"duplicate satellite `sat`"}"#;
-        assert!(matches!(reload_outcome(Some(applied), "n1"), Ok(true)));
+        assert!(matches!(
+            reload_outcome(Some(applied), "n1"),
+            Ok(Reloaded::Applied { changed: None, .. })
+        ));
+        assert!(matches!(
+            reload_outcome(Some(named), "n1"),
+            Ok(Reloaded::Applied { changed: Some(changed), .. }) if changed == ["theme"]
+        ));
         assert!(matches!(
             reload_outcome(Some(refused), "n1"),
             Err(ReloadRingError::Refused(reason)) if reason == "duplicate satellite `sat`"
         ));
-        assert!(matches!(reload_outcome(Some(refused), "n2"), Ok(false)));
-        assert!(matches!(reload_outcome(Some(b"n1"), "n1"), Ok(false)));
-        assert!(matches!(reload_outcome(None, "n1"), Ok(false)));
+        assert!(matches!(
+            reload_outcome(Some(refused), "n2"),
+            Ok(Reloaded::Signalled)
+        ));
+        assert!(matches!(
+            reload_outcome(Some(b"n1"), "n1"),
+            Ok(Reloaded::Signalled)
+        ));
+        assert!(matches!(
+            reload_outcome(None, "n1"),
+            Ok(Reloaded::Signalled)
+        ));
     }
 }

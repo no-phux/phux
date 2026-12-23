@@ -1,19 +1,72 @@
-//! The Claude Code `SessionStart` hook in `settings.json`: merged in by
-//! `setup`, reported by `status`, and taken out by `remove`.
+//! The Claude Code (`settings.json`) and Codex (`hooks.json`) `SessionStart`
+//! hooks: merged in by `setup`, reported by `status`, and taken out by
+//! `remove`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use super::{Ctx, Hook, Mode, State};
+use super::{Ctx, Hook, Mode, SkillAgent, State};
 use crate::commands::agent::shim::atomic_write;
 
 /// The hook command, and the substring that marks a hook as ours.
 const HOOK_MARK: &str = "phux skill session-start";
 pub(super) const HOOK_COMMAND: &str = "/bin/sh -c 'phux skill session-start 2>/dev/null || true'";
 const HOOK_TIMEOUT: u64 = 5;
+/// Label shown by Codex while running the hook and in `/hooks`.
+pub(super) const CODEX_STATUS_MESSAGE: &str = "Loading phux pane context";
 /// The first-party Claude Code plugin (`integrations/claude`).
 const CLAUDE_PLUGIN: &str = "phux@phux";
+
+#[derive(Clone, Copy)]
+enum HookTarget {
+    Claude,
+    Codex,
+}
+
+impl HookTarget {
+    const fn from_agent(agent: SkillAgent) -> Option<Self> {
+        match agent {
+            SkillAgent::Claude => Some(Self::Claude),
+            SkillAgent::Codex => Some(Self::Codex),
+            SkillAgent::Opencode | SkillAgent::Pi => None,
+        }
+    }
+
+    fn path(self, ctx: &Ctx) -> PathBuf {
+        match self {
+            Self::Claude => ctx.settings(),
+            Self::Codex => ctx.codex_hooks(),
+        }
+    }
+
+    fn entry(self) -> Value {
+        match self {
+            Self::Claude => json!({
+                "type": "command",
+                "command": HOOK_COMMAND,
+                "timeout": HOOK_TIMEOUT,
+            }),
+            Self::Codex => json!({
+                "type": "command",
+                "command": HOOK_COMMAND,
+                "timeout": HOOK_TIMEOUT,
+                "statusMessage": CODEX_STATUS_MESSAGE,
+            }),
+        }
+    }
+
+    fn owner(self, ctx: &Ctx) -> Option<String> {
+        match self {
+            Self::Claude => hook_owner(ctx),
+            Self::Codex => None,
+        }
+    }
+
+    const fn remove_when_empty(self) -> bool {
+        matches!(self, Self::Codex)
+    }
+}
 
 fn read_settings(path: &Path) -> Result<Option<Value>, String> {
     match std::fs::read(path) {
@@ -63,18 +116,28 @@ fn our_hooks(settings: &Value) -> Vec<(usize, usize)> {
     found
 }
 
-fn hook_entry() -> Value {
-    json!({ "type": "command", "command": HOOK_COMMAND, "timeout": HOOK_TIMEOUT })
-}
-
-pub(super) fn hook_step(ctx: &Ctx, mode: Mode, dry_run: bool) -> Result<Hook, String> {
-    let path = ctx.settings();
+pub(super) fn hook_step(
+    ctx: &Ctx,
+    agent: SkillAgent,
+    mode: Mode,
+    dry_run: bool,
+) -> Result<Hook, String> {
+    let Some(target) = HookTarget::from_agent(agent) else {
+        return Ok(Hook {
+            state: State::Skipped,
+            reason: Some(format!(
+                "phux installs no session hook for {}",
+                agent.name()
+            )),
+        });
+    };
+    let path = target.path(ctx);
     let hook = |state| Hook {
         state,
         reason: None,
     };
     if mode != Mode::Remove
-        && let Some(reason) = hook_owner(ctx)
+        && let Some(reason) = target.owner(ctx)
     {
         return Ok(Hook {
             state: State::Skipped,
@@ -83,7 +146,7 @@ pub(super) fn hook_step(ctx: &Ctx, mode: Mode, dry_run: bool) -> Result<Hook, St
     }
     let mut settings = match read_settings(&path) {
         Ok(value) => value.unwrap_or_else(|| json!({})),
-        // A settings file phux cannot read is never rewritten.
+        // A settings or hooks file phux cannot read is never rewritten.
         Err(reason) => {
             return Ok(Hook {
                 state: State::Conflict,
@@ -97,10 +160,11 @@ pub(super) fn hook_step(ctx: &Ctx, mode: Mode, dry_run: bool) -> Result<Hook, St
             reason: Some(format!("{} is not a JSON object", path.display())),
         });
     }
+    let entry = target.entry();
     let ours = our_hooks(&settings);
     let current = ours.len() == 1 && {
         let (g, h) = ours[0];
-        settings["hooks"]["SessionStart"][g]["hooks"][h] == hook_entry()
+        settings["hooks"]["SessionStart"][g]["hooks"][h] == entry
     };
     let state = match (mode, ours.is_empty(), current) {
         (Mode::Status | Mode::Remove, true, _) => State::Missing,
@@ -116,34 +180,51 @@ pub(super) fn hook_step(ctx: &Ctx, mode: Mode, dry_run: bool) -> Result<Hook, St
 
     remove_hooks(&mut settings, &ours);
     if state != State::Removed {
-        let root = settings
-            .as_object_mut()
-            .ok_or("settings is not an object")?;
-        let hooks = root.entry("hooks").or_insert_with(|| json!({}));
-        if !hooks.is_object() {
-            *hooks = json!({});
-        }
-        let groups = hooks
-            .as_object_mut()
-            .ok_or("hooks is not an object")?
-            .entry("SessionStart")
-            .or_insert_with(|| json!([]));
-        if !groups.is_array() {
-            *groups = json!([]);
-        }
-        if let Some(groups) = groups.as_array_mut() {
-            groups.push(json!({ "matcher": "", "hooks": [hook_entry()] }));
-        }
+        insert_hook(&mut settings, &entry)?;
     }
-    let mut bytes = serde_json::to_vec_pretty(&settings)
+    write_hook_file(
+        &path,
+        &settings,
+        state == State::Removed && target.remove_when_empty(),
+    )?;
+    Ok(hook(state))
+}
+
+fn insert_hook(settings: &mut Value, entry: &Value) -> Result<(), String> {
+    let root = settings
+        .as_object_mut()
+        .ok_or("settings is not an object")?;
+    let hooks = root.entry("hooks").or_insert_with(|| json!({}));
+    if !hooks.is_object() {
+        *hooks = json!({});
+    }
+    let groups = hooks
+        .as_object_mut()
+        .ok_or("hooks is not an object")?
+        .entry("SessionStart")
+        .or_insert_with(|| json!([]));
+    if !groups.is_array() {
+        *groups = json!([]);
+    }
+    if let Some(groups) = groups.as_array_mut() {
+        groups.push(json!({ "matcher": "", "hooks": [entry] }));
+    }
+    Ok(())
+}
+
+fn write_hook_file(path: &Path, settings: &Value, remove_if_empty: bool) -> Result<(), String> {
+    if remove_if_empty && settings.as_object().is_some_and(serde_json::Map::is_empty) {
+        return std::fs::remove_file(path)
+            .map_err(|err| format!("could not remove {}: {err}", path.display()));
+    }
+    let mut bytes = serde_json::to_vec_pretty(settings)
         .map_err(|err| format!("could not render {}: {err}", path.display()))?;
     bytes.push(b'\n');
     let mode_bits = {
         use std::os::unix::fs::PermissionsExt as _;
-        std::fs::metadata(&path).map_or(0o644, |meta| meta.permissions().mode() & 0o777)
+        std::fs::metadata(path).map_or(0o644, |meta| meta.permissions().mode() & 0o777)
     };
-    atomic_write(&path, &bytes, mode_bits)?;
-    Ok(hook(state))
+    atomic_write(path, &bytes, mode_bits)
 }
 
 /// Drop phux's hooks, then any group or key that only they filled.

@@ -169,9 +169,9 @@ rune-deny:
     cargo-deny --manifest-path clients/rune/Cargo.toml --config clients/rune/deny.toml --locked check
 
 # Builds, signs and publishes to the permanent page, then installs over the
-# phone's existing pairing (clients/rune/ios/DELIVERY.md). ARGS: --rev REV,
+# phone's existing pairing (clients/rune/ios/DELIVERY.md). ARGS: local, --rev REV,
 # watch, install-watch [MINUTES], uninstall-watch.
 [group('rune')]
-[doc('Put the newest green main (or --rev REV) on the registered iPhone')]
+[doc('Deliver to the registered iPhone; use "local" to qualify main on this Mac')]
 phone *ARGS:
     clients/rune/ios/phone.sh {{ARGS}}

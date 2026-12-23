@@ -115,7 +115,7 @@ fn dispatch_input_allowed(
     agent: &ResourceId,
     wire_command: &phux_protocol::wire::frame::Command,
 ) -> bool {
-    !s.leases().blocked(core_parent, requester)
+    !s.input_blocked(core_parent, requester)
         && !s.clients().is_viewer(requester, parent)
         && !s.clients().is_viewer(requester, agent)
         && matches!(

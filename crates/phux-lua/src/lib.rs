@@ -20,6 +20,8 @@
 
 mod api;
 pub mod args;
+#[cfg(feature = "decision-inbox")]
+pub mod attention;
 pub mod caps;
 pub mod client;
 mod exec;

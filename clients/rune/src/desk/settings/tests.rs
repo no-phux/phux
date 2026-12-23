@@ -1,7 +1,7 @@
 use rune::Runtime;
-use rune::accesskit::{Action, ActionData};
+use rune::a11y::{Action, ActionData};
 use rune::prefs::Prefs;
-use serde_json::{Value, json};
+use rune::rune_json::{Value, json};
 
 use crate::desk::SettingsCategory as Category;
 use crate::desk::{Desk, NoticeKind};
@@ -101,6 +101,10 @@ fn an_offer_is_a_button_that_runs_its_action() {
     let mut runtime = runtime(desk);
     let tree = runtime.accessibility_json();
     assert_eq!(find_by(&tree, "role", "status")["name"], "New here?");
+    assert!(runtime.find("toast-offer").is_none(), "click for actions");
+    assert!(runtime.accessibility_action("toast", Action::Click, None));
+    runtime.frame(1.0 / 60.0);
+    let tree = runtime.accessibility_json();
     assert_eq!(find(&tree, "toast-offer")["name"], "Show me");
     assert!(runtime.accessibility_action("toast-offer", Action::Click, None));
     runtime.frame(1.0 / 60.0);
@@ -156,6 +160,10 @@ fn the_animation_style_is_saved_copied_and_the_file_wins() {
     assert!(!desk.config_table().to_toml().contains("motion"));
     desk.set_motion(MotionStyle::Snappy);
     assert_eq!(desk.motion_label(), "Snappy");
+    assert_eq!(
+        desk.prefs.get::<String>("motion").as_deref(),
+        Some("snappy")
+    );
     assert_eq!(
         super::Settings::load(&desk.prefs).motion,
         MotionStyle::Snappy

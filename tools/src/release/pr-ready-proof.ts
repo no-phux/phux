@@ -35,11 +35,13 @@ export function readyBoundary(pr: Table, events: readonly unknown[]): number {
   let draft = false;
   for (const value of events) {
     const event = table(value);
-    if (!["ready_for_review", "converted_to_draft"].includes(str(event["event"]) ?? "")) continue;
+    // The REST timeline says convert_to_draft; the pull_request action uses converted_to_draft.
+    const kind = str(event["event"]) ?? "";
+    if (!["ready_for_review", "convert_to_draft", "converted_to_draft"].includes(kind)) continue;
     const time = timestamp(event["created_at"]);
     if (time < boundary) throw new Failure("PR timeline is not chronological");
     boundary = time;
-    draft = event["event"] === "converted_to_draft";
+    draft = kind !== "ready_for_review";
   }
   if (draft) throw new Failure("latest Ready transition is not yet visible in the PR timeline");
   return boundary;

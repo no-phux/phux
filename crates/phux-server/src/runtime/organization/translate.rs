@@ -114,6 +114,7 @@ pub(crate) fn translate(
             on_exit,
             launch_mode,
             placement,
+            retain_secs,
         } => {
             let first = s.org().receipt(&ow::core_operation(&operation)).is_none();
             let op = validate_create(
@@ -124,6 +125,15 @@ pub(crate) fn translate(
                 launch_mode,
                 first,
             )
+            .and_then(|created| match created {
+                (kind, _) if retain_secs.is_some() && kind != ResourceKind::Terminal => {
+                    Err(Refusal::InvalidArgument {
+                        field: "retain_secs",
+                        reason: "only a Terminal keeps its screen after exit".to_owned(),
+                    })
+                }
+                created => Ok(created),
+            })
             .map(|(kind, on_exit)| Op::ResourceCreate {
                 placement: placement.as_deref().map(core_placement),
                 session: Some(ow::core_session_key(&session)),
@@ -140,7 +150,16 @@ pub(crate) fn translate(
                                     )
                                 })
                         }),
-                    on_exit,
+                    // ADR-0124: a Terminal asked to be retained, or any under
+                    // `defaults.retain-on-exit`, is kept on exit as a spawned
+                    // one is, so it keeps its leaf.
+                    on_exit: if kind == ResourceKind::Terminal
+                        && (retain_secs.is_some() || s.config().retain.by_default)
+                    {
+                        phux_core::ExitPolicy::Retain
+                    } else {
+                        on_exit
+                    },
                     parent: None,
                     launch_mode: ow::core_launch_mode(launch_mode),
                 },

@@ -22,6 +22,9 @@ use tokio_util::sync::CancellationToken;
 use phux_terminal::{TerminalActor, TerminalActorBundle};
 
 use super::{KindResume, UpgradeCut};
+
+#[path = "terminal_agent_record.rs"]
+mod agent_record;
 use crate::resource::ResourceHandle;
 use crate::runtime::connections::pane_events::PaneEvents;
 use crate::runtime::upgrade::UpgradeError;
@@ -163,6 +166,7 @@ pub(crate) fn carry_handoffs(
             .idspace
             .resource_from_wire(&WireResourceId::local(pane.wire_id));
         pane.asked = core.and_then(|id| s.asked_observation(id)).cloned();
+        pane.agent_record = agent_record::carry(s, pane.wire_id);
         if let Some(handoff) = core.and_then(|id| handoffs.get(&id)) {
             apply_handoff(pane, handoff);
         }
@@ -290,12 +294,15 @@ where
     }
 
     /// Pane metadata does not cross an upgrade; the notify mode and parent
-    /// live on the record and the open question on the pane, so put them
-    /// back before any client attaches.
+    /// live on the record, and the open question and agent record on the
+    /// pane, so put them back before any client attaches.
     fn restore(&mut self, state: &mut ServerState, blob: &StateBlob) {
         for p in &blob.panes {
             let wire = WireResourceId::local(p.wire_id);
             crate::runtime::apps::terminal::resume::reinstall_launch_metadata(state, &wire);
+            if let Some(record) = &p.agent_record {
+                agent_record::restore(state, &wire, record);
+            }
             if let Some(held) = p.asked.as_ref().filter(|held| still_held(blob, p, held)) {
                 restore_ask(state, &wire, held);
             }

@@ -38,11 +38,7 @@ function mcpCatalogTools(): Set<string> {
 test("every MCP tool cited in using-phux-mcp/SKILL.md exists in the catalog golden", () => {
   const skill = readFileSync(repoPath(".agents/skills/using-phux-mcp/SKILL.md"), "utf8");
   const known = mcpCatalogTools();
-  // Explicit contrast warning against native integration's `phux_list`.
-  const contrastOnly = new Set(["phux_list"]);
-  const unknown = backtickedTools(skill).filter(
-    (name) => !known.has(name) && !contrastOnly.has(name),
-  );
+  const unknown = backtickedTools(skill).filter((name) => !known.has(name));
   expect(unknown).toEqual([]);
 });
 

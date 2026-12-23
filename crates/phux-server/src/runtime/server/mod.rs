@@ -47,6 +47,8 @@ pub struct ServerRuntime {
     uplink_source: Option<crate::uplink::UplinkSource>,
     /// Where the standing-mirror supervisor reads `[[mirrors]]`.
     mirror_source: Option<crate::runtime::standing::MirrorSource>,
+    /// The config a reload diffs against, to name the sections it changed.
+    config_sections: crate::runtime::ConfigSections,
     /// Overlay-address source for the auto-bound listener (ADR-0081). Never
     /// called on the startup path; see [`crate::runtime::listeners::serve_auto_overlay_listeners`].
     overlay_detect: fn() -> Vec<std::net::IpAddr>,
@@ -98,6 +100,7 @@ impl ServerRuntime {
             share_source: None,
             uplink_source: None,
             mirror_source: None,
+            config_sections: crate::runtime::ConfigSections::default(),
             overlay_detect: phux_config::overlay::detect,
             autosave: None,
             on_listening: ListeningHook(None),
@@ -271,6 +274,14 @@ impl ServerRuntime {
     #[must_use]
     pub fn standing_mirrors(mut self, source: crate::runtime::standing::MirrorSource) -> Self {
         self.mirror_source = Some(source);
+        self
+    }
+
+    /// Name the top-level config sections each config-reload doorbell
+    /// changed, against `sections`' boot config and then the last applied.
+    #[must_use]
+    pub fn config_sections(mut self, sections: crate::runtime::ConfigSections) -> Self {
+        self.config_sections = sections;
         self
     }
 

@@ -110,6 +110,156 @@ fn a_second_drop_keeps_the_retried_prefix_ahead_of_the_waiting_tail() -> Result<
 }
 
 #[test]
+fn new_keys_follow_the_waiting_tail_even_after_a_prefix_retries() -> Result<(), String> {
+    let mut plane = typing_plane()?;
+    assert!(plane.send_text(&terminal(), "a"));
+    assert!(plane.send_text(&ResourceId::local(8), "b"));
+    assert!(plane.send_text(&terminal(), "c"));
+    assert_eq!(typed(&outbound(&mut plane)), "abc");
+    assert_eq!(redial(&mut plane), Some([1; 16]));
+    plane
+        .feed(hello_ok_typed(SERVER, 2, Some(0)))
+        .map_err(|e| e.to_string())?;
+    let start = plane.observed_time();
+    finish_reconnected_attach(&mut plane);
+    assert_eq!(typed(&outbound(&mut plane)), "a");
+
+    plane.observe_time(start + std::time::Duration::from_secs(9));
+    assert_eq!(redial(&mut plane), Some([2; 16]));
+    plane
+        .feed(hello_ok_typed(SERVER, 3, Some(0)))
+        .map_err(|e| e.to_string())?;
+    // "a" has a fresh wait. "d" follows "c", which is still behind "b".
+    assert!(plane.send_text(&terminal(), "d"));
+    plane.observe_time(start + std::time::Duration::from_secs(10));
+    finish_reconnected_attach(&mut plane);
+    assert_eq!(typed(&outbound(&mut plane)), "a");
+    assert_eq!(lost(&mut plane), vec![3]);
+    assert!(typed(&outbound(&mut plane)).is_empty());
+    Ok(())
+}
+
+#[test]
+fn embedded_drain_expires_waiting_keys_and_wakes_the_listener() -> Result<(), String> {
+    check_late_drain(ExpiryTrigger::Drain)?;
+    check_late_drain(ExpiryTrigger::DrainWithSuffix)?;
+    check_late_drain(ExpiryTrigger::NewKey)
+}
+
+#[derive(Clone, Copy)]
+enum ExpiryTrigger {
+    Drain,
+    DrainWithSuffix,
+    NewKey,
+}
+
+fn ready_before_deadline() -> Result<ControlPlane, String> {
+    use std::time::{Duration, Instant};
+
+    // Ready at 9,999 ms, but the embedder drains after 10 s without
+    // another inbound frame to advance the control plane's clock.
+    let start = Instant::now()
+        .checked_sub(Duration::from_secs(11))
+        .ok_or("cannot backdate the fixture")?;
+    let options = ControlOptions {
+        attach: Some(AttachTarget::ByName("main".to_owned())),
+        viewport: (20, 4),
+        ..ControlOptions::default()
+    };
+    let mut plane = ControlPlane::new(start, options);
+    plane.connection_opened();
+    let _ = plane.take_outbound();
+    plane
+        .feed(hello_ok_typed(SERVER, 1, None))
+        .map_err(|error| error.to_string())?;
+    finish_reconnected_attach(&mut plane);
+    assert!(plane.send_text(&terminal(), "a"));
+    assert_eq!(typed(&outbound(&mut plane)), "a");
+    assert_eq!(redial(&mut plane), Some([1; 16]));
+    plane
+        .feed(hello_ok_typed(SERVER, 2, Some(0)))
+        .map_err(|error| error.to_string())?;
+    plane.observe_time(start + Duration::from_millis(9_999));
+    finish_reconnected_attach(&mut plane);
+    assert!(plane.input_ready(&terminal()));
+    Ok(plane)
+}
+
+fn check_late_drain(trigger: ExpiryTrigger) -> Result<(), String> {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use phux_client_runtime::runtime::{Listener, Runtime};
+
+    struct Wakes(AtomicUsize);
+    impl Listener for Wakes {
+        fn on_activity(&self) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    let mut plane = ready_before_deadline()?;
+    let with_suffix = matches!(trigger, ExpiryTrigger::DrainWithSuffix);
+    if with_suffix {
+        assert!(plane.send_text(&terminal(), "b"));
+    }
+
+    let client = Runtime::embedded(ControlOptions::default());
+    client.with_control(|control| *control = plane);
+    let wakes = Arc::new(Wakes(AtomicUsize::new(0)));
+    client.set_listener(wakes.clone());
+    let _ = client.take_events();
+    if with_suffix {
+        let _ = client.organization();
+        assert_eq!(wakes.0.load(Ordering::Relaxed), 1);
+        assert!(client.take_events().is_empty());
+    }
+    let expected_text = if matches!(trigger, ExpiryTrigger::NewKey) {
+        assert!(client.with_control(|plane| plane.send_text(&terminal(), "c")));
+        // No timer, inbound frame or outbound drain has run yet.
+        assert_eq!(wakes.0.load(Ordering::Relaxed), 2);
+        "c"
+    } else {
+        ""
+    };
+    let sent: Vec<_> = client
+        .take_outbound()
+        .iter()
+        .map(|frame| decode(frame))
+        .collect();
+    assert_eq!(typed(&sent), expected_text);
+    assert_eq!(wakes.0.load(Ordering::Relaxed), 2);
+    let expected = 1 + usize::from(with_suffix);
+    assert!(
+        matches!(client.take_events().as_slice(), [Event::TypedInputLost(loss)] if loss.frames == expected)
+    );
+    assert!(client.take_outbound().is_empty());
+    assert_eq!(wakes.0.load(Ordering::Relaxed), 2);
+    Ok(())
+}
+
+#[test]
+fn a_ready_pane_cannot_replay_expired_keys_before_the_timer_runs() -> Result<(), String> {
+    for (millis, expected, losses) in [(9_999, "ab", vec![]), (10_000, "", vec![2])] {
+        let mut plane = typing_plane()?;
+        assert!(plane.send_text(&terminal(), "ab"));
+        assert_eq!(typed(&outbound(&mut plane)), "ab");
+        assert_eq!(redial(&mut plane), Some([1; 16]));
+        plane
+            .feed(hello_ok_typed(SERVER, 2, Some(0)))
+            .map_err(|error| error.to_string())?;
+        let resumed = plane.observed_time();
+        finish_reconnected_attach(&mut plane);
+        plane.observe_time(resumed + std::time::Duration::from_millis(millis));
+        assert_eq!(typed(&outbound(&mut plane)), expected);
+        assert_eq!(lost(&mut plane), losses);
+        assert!(typed(&outbound(&mut plane)).is_empty());
+        assert!(lost(&mut plane).is_empty());
+    }
+    Ok(())
+}
+
+#[test]
 fn a_restarted_server_gets_none_of_them_and_the_user_is_told() -> Result<(), String> {
     let mut plane = typing_plane()?;
     assert!(plane.send_text(&terminal(), "ab"));

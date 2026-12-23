@@ -1,0 +1,39 @@
+[package]
+name = "phux-creator-kit"
+description = "Test support: a small host, two toy creators, a stand-in creator phux does not own, and the checks every creator must pass. Dev-only; never a runtime dependency."
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+# The stand-in as a program of its own, so a test can kill it.
+[[bin]]
+name = "phux-creator-stand-in"
+path = "src/bin/stand_in.rs"
+test = false
+doc = false
+
+[dependencies]
+phux-core.workspace = true
+phux-protocol.workspace = true
+phux-resource.workspace = true
+bytes.workspace = true
+# The stand-in writes its own messages.
+base64.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# `test-util`: a check on a creator that never answers waits in paused time.
+tokio = { workspace = true, features = ["test-util"] }
+
+[dev-dependencies]
+# Holds today's input port to the contract's.
+phux-terminal-api = { workspace = true, features = ["test-support"] }
+# Counts what a key allocates.
+phux-perf.workspace = true
+tempfile.workspace = true

@@ -91,8 +91,7 @@ pub struct Connection {
     pub keep_awake: Option<super::keep_awake::Awake>,
     /// Last exposed panes. Only local ones are reported (`phux.in-view/v1`).
     pub(super) in_view: HashSet<ResourceId>,
-    /// This window holds the view size lock; claimed again on each attach.
-    pub size_locked: bool,
+    pub(crate) view_size: super::size_lock::ViewSize,
     /// A screenshot being taken for a terminal on this client. Replacing the
     /// connection drops it, which cancels the picker and reaps its worker.
     pub(super) capture: Option<screenshot::Capture>,
@@ -110,7 +109,7 @@ pub struct Connection {
     /// The shown group's slot tabs, as this window shows them.
     pub slots: Vec<phux_client_core::layout::Slot>,
     /// The tab this window chose in each slot: which tab shows is its own.
-    pub(super) slot_choice: Vec<ResourceId>,
+    pub(super) slot_choice: super::layout::slots::SlotChoice,
     /// The last proposed cells and device-pixel cell size per terminal.
     pub(super) fitted: HashMap<ResourceId, Fitted>,
     /// The active session's split tree, or the focused pane alone.

@@ -122,6 +122,13 @@ fn lines(policy: &MachinePolicy) -> Vec<String> {
         Some(origins) if origins.is_empty() => "web pages      locked: none may connect".to_owned(),
         Some(origins) => format!("web pages      only {}", origins.join(", ")),
     });
+    if let Some(reads) = policy.audit_reads() {
+        let mode = match reads {
+            phux_config::AuditReads::Full => "full (required by machine policy)",
+            phux_config::AuditReads::Summary => "summary",
+        };
+        lines.push(format!("audit reads    {mode}"));
+    }
     lines
 }
 
@@ -199,6 +206,7 @@ pub(crate) fn document(policy: &MachinePolicy) -> Value {
         "managed_by": policy.managed_by(),
         "min_version": policy.min_version(),
         "websocket_origins": policy.websocket_origins(),
+        "audit_reads": policy.audit_reads(),
         "version": env!("CARGO_PKG_VERSION"),
         "features": features,
         "warnings": policy.warnings(),
@@ -372,6 +380,17 @@ mod tests {
             Some("web pages      only https://a.example")
         );
         assert!(document(&read("", 0o644))["websocket_origins"].is_null());
+    }
+
+    #[test]
+    fn required_audit_reads_shows_in_text_and_json() {
+        let full = read("audit-reads = \"full\"\n", 0o644);
+        assert_eq!(document(&full)["audit_reads"], "full");
+        assert_eq!(
+            lines(&full).last().map(String::as_str),
+            Some("audit reads    full (required by machine policy)")
+        );
+        assert!(document(&read("", 0o644))["audit_reads"].is_null());
     }
 
     #[test]

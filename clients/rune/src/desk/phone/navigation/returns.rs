@@ -30,11 +30,40 @@ pub struct Return {
     pane: Option<ResourceId>,
 }
 
+/// Actions that must not reach the server while offline. Renames are
+/// journaled and intentionally stay available offline.
+const fn offline_unsafe(action: Shortcut) -> bool {
+    matches!(
+        action,
+        Shortcut::NewTerminal
+            | Shortcut::NewSession
+            | Shortcut::SplitRight
+            | Shortcut::SplitDown
+            | Shortcut::CloseTerminal
+            | Shortcut::CloseTab
+            | Shortcut::CloseSession
+    )
+}
+
 impl Desk {
+    pub(crate) fn phone_mutations_paused(&self) -> bool {
+        self.offline() || !self.can_create()
+    }
+
+    pub(crate) fn phone_action_blocked(&self, action: Shortcut) -> bool {
+        (action == Shortcut::NewSession && self.session_creation_pending())
+            || (offline_unsafe(action) && self.phone_mutations_paused())
+    }
+
     /// A page's row runs `action`. A destination it opens in the page's
     /// place (Inbox, Settings, Machines) comes back to the page on closing;
     /// Connections on iOS comes up over the page instead.
     pub fn phone_action(&mut self, action: Shortcut, tx: &mut Tx) {
+        // A tap queued before the link dropped must not run a row that is
+        // now offline-disabled.
+        if self.phone_action_blocked(action) {
+            return;
+        }
         if action == Shortcut::Machines {
             return self.phone_connections(tx);
         }

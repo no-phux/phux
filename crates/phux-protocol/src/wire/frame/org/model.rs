@@ -76,6 +76,9 @@ pub struct LaunchSpec {
     /// Kind-specific restore record, e.g. the agent conversation a
     /// relaunched Terminal resumes.
     pub restore: Option<Vec<u8>>,
+    /// The `(cols, rows)` a Terminal starts at, so its program never draws
+    /// for the host's default grid first. `None` leaves it to the host.
+    pub size: Option<(u16, u16)>,
 }
 
 impl LaunchSpec {
@@ -88,6 +91,7 @@ impl LaunchSpec {
             env: Vec::new(),
             term: None,
             restore: None,
+            size: None,
         }
     }
 
@@ -105,6 +109,7 @@ impl LaunchSpec {
     builder_setters! {
         fn with_term(term: Option<String>) => term;
         fn with_restore(restore: Option<Vec<u8>>) => restore;
+        const fn with_size(size: Option<(u16, u16)>) => size;
     }
 
     /// Check a headless launch without consulting the host filesystem.
@@ -113,7 +118,7 @@ impl LaunchSpec {
     /// Requires explicit absolute paths and refuses terminal-only options.
     pub fn validate_process(&self) -> Result<(), String> {
         self.validate_command()?;
-        if self.term.is_some() || self.restore.is_some() {
+        if self.term.is_some() || self.restore.is_some() || self.size.is_some() {
             return Err("processes cannot use terminal settings or restore records".into());
         }
         if self.cwd.is_none()

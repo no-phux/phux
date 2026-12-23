@@ -33,6 +33,15 @@ impl<'a> Conversation<'a> {
         // the attention word ahead of the title, which can safely elide.
         let attention = (!merged).then(|| pane.attention(t)).flatten();
         let width = (f32::from(pane.room) / 2.0 - s.s6).max(s.pointer_min);
+        let mark = (!same_mark(&self.identity, &pane.identity)).then(|| {
+            tile::mark(
+                &self.identity,
+                Mark::None,
+                t.roles.layer.sidebar.paint(),
+                t.icon.size.sm,
+                t,
+            )
+        });
         let action = row()
             .key(element_keys::sidebar_row(&id))
             .min_w(s.pointer_min)
@@ -48,13 +57,7 @@ impl<'a> Conversation<'a> {
             .role("button")
             .focusable(true)
             .focus_selected(self.selected)
-            .child(tile::mark(
-                &self.identity,
-                Mark::None,
-                t.roles.layer.sidebar.paint(),
-                t.icon.size.sm,
-                t,
-            ))
+            .children(mark)
             .child(
                 text(self.title.to_owned())
                     .font(t.ty.caption.medium())
@@ -88,5 +91,65 @@ impl<'a> Conversation<'a> {
             .gap(s.s1)
             .children(attention)
             .child(action)
+    }
+}
+
+/// Whether two identities draw the same glyph, so a paired action beside
+/// a row does not repeat the icon its lead tile already shows.
+fn same_mark(a: &Identity, b: &Identity) -> bool {
+    if a.glyph.is_some() || b.glyph.is_some() {
+        return a.glyph == b.glyph;
+    }
+    match (&a.tool, &b.tool) {
+        (Some(a), Some(b)) => a == b,
+        (None, None) => a.kind == b.kind && a.agent == b.agent,
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use phux_protocol::ids::ResourceKind;
+
+    use super::*;
+
+    fn with_tool(kind: ResourceKind, tool: &str) -> Identity {
+        Identity {
+            kind,
+            tool: Some(tool.to_owned()),
+            agent: true,
+            glyph: None,
+        }
+    }
+
+    fn plain(kind: ResourceKind) -> Identity {
+        Identity {
+            kind,
+            tool: None,
+            agent: false,
+            glyph: None,
+        }
+    }
+
+    #[test]
+    fn paired_action_omits_only_a_duplicate_lead_mark() {
+        let led = with_tool(ResourceKind::Terminal, "opencode");
+        let paired = with_tool(ResourceKind::AgentSession, "opencode");
+        assert!(same_mark(&led, &paired));
+        assert!(!same_mark(
+            &with_tool(ResourceKind::Terminal, "claude"),
+            &paired
+        ));
+        let glyph = Identity {
+            kind: ResourceKind::Terminal,
+            tool: None,
+            agent: false,
+            glyph: Some(">_".to_owned()),
+        };
+        assert!(same_mark(&glyph, &glyph));
+        assert!(!same_mark(
+            &plain(ResourceKind::Terminal),
+            &plain(ResourceKind::AgentSession)
+        ));
     }
 }

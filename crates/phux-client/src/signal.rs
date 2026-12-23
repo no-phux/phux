@@ -79,8 +79,9 @@ impl LeaseOutcome {
 /// lease (`phux take`): preempts any current holder.
 ///
 /// `ttl_ms` is ADR-0033's lease TTL — `0` means "held until released or the
-/// connection drops"; any other value also arms the server-side expiry
-/// timer (`phux take --ttl SECS`).
+/// connection drops"; any other value arms the server-side expiry timer and,
+/// with `features_ext2.PRINCIPAL_LEASE`, makes the lease the caller's
+/// principal's, outliving this connection (`phux take --ttl SECS`).
 #[must_use]
 pub const fn take_command(terminal_id: ResourceId, ttl_ms: u32) -> Command {
     Command::AcquireInput {
@@ -91,7 +92,8 @@ pub const fn take_command(terminal_id: ResourceId, ttl_ms: u32) -> Command {
 }
 
 /// The `RELEASE_INPUT` command that returns `terminal_id` to open input
-/// (`phux give`): idempotent.
+/// (`phux give`): idempotent on an open pane, refused while someone else
+/// holds it.
 #[must_use]
 pub const fn give_command(terminal_id: ResourceId) -> Command {
     Command::ReleaseInput { terminal_id }
@@ -229,6 +231,35 @@ async fn resolve_one_for_input(
     })
 }
 
+/// The `phux signal --json` document, which MCP `phux_signal` also
+/// returns.
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+pub struct SignalDocument<'a> {
+    /// Document version.
+    pub schema_version: crate::agent::document::V1,
+    /// The target as given.
+    pub target: &'a str,
+    /// The signal's name.
+    pub signal: &'a str,
+    /// Always `true`: a refusal is an error.
+    pub delivered: bool,
+    /// Always `true`, like `delivered`.
+    pub signaled: bool,
+}
+
+/// The [`SignalDocument`] for a delivered `signal`. One builder for the CLI
+/// and the MCP `phux_signal` tool.
+#[must_use]
+pub fn signal_document(target: &str, signal: &str) -> serde_json::Value {
+    serde_json::json!(SignalDocument {
+        schema_version: crate::agent::document::V1,
+        target,
+        signal,
+        delivered: true,
+        signaled: true,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -348,6 +379,22 @@ mod tests {
                 }
             )),
             "nothing is signalled: {seen:?}"
+        );
+    }
+
+    /// `phux signal --json` and `phux_signal` print this one document: the
+    /// CLI's `delivered` and the tool's `signaled`, side by side.
+    #[test]
+    fn signal_document_carries_both_surfaces_fields() {
+        assert_eq!(
+            signal_document("@1", "freeze"),
+            serde_json::json!({
+                "schema_version": 1,
+                "target": "@1",
+                "signal": "freeze",
+                "delivered": true,
+                "signaled": true,
+            })
         );
     }
 }

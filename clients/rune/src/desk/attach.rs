@@ -71,6 +71,18 @@ impl Desk {
         });
     }
 
+    /// Rune reads the clipboard asynchronously. Never redirect its text
+    /// to whichever pane happens to be visible when the read completes.
+    pub(crate) fn paste_from_rune(&mut self, id: u64, text: &str) {
+        let Some(terminal) = self.current_paste_terminal(id) else {
+            return self.say(NoticeKind::Error, "Paste expired; nothing was pasted.");
+        };
+        if !self.pastes_allowed() {
+            return self.say(NoticeKind::Error, "Nothing was pasted.");
+        }
+        self.paste(&terminal, text);
+    }
+
     /// A native host's answer to `paste_requested`: its pasteboard's text,
     /// under the same confirmation as any other paste.
     pub fn paste_from_host(&mut self, text: &str) {

@@ -248,6 +248,44 @@ fn connections_names_the_destination_and_keeps_long_context_inside_its_button() 
 }
 
 #[test]
+fn a_slow_reconnect_is_named_reconnecting_on_connections_and_header() {
+    let (_, mut rt) = detailed();
+    rt.set_viewport((393.0, 568.0), 2.0);
+    rt.update(|d, _| {
+        d.machines.current = Some("mini".into());
+        d.connection.status = phux_client_runtime::control::Status::Connecting;
+        d.link.down_for(std::time::Duration::from_secs(2));
+    });
+    settle_ticks(&mut rt);
+    assert!(rt.state.reconnecting());
+    assert_eq!(rt.state.link_word(), "reconnecting");
+    let header: Vec<_> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| {
+            e.key
+                .as_deref()
+                .is_some_and(|k| k.starts_with("phone-place-"))
+        })
+        .filter_map(|e| e.text)
+        .collect();
+    assert!(
+        header.iter().any(|t| t.contains("reconnecting")),
+        "{header:?}"
+    );
+    rt.update(|d, _| d.open_phone_sessions());
+    settle_ticks(&mut rt);
+    assert_eq!(
+        element(&rt, "phone-connections-detail").text.as_deref(),
+        Some("mini · reconnecting")
+    );
+    assert_eq!(
+        element(&rt, "phone-session-connections").label.as_deref(),
+        Some("Connections · mini · reconnecting")
+    );
+}
+
+#[test]
 fn large_connections_and_search_scroll_without_covering_the_last_action() {
     for (width, height) in [(320.0, 478.0), (393.0, 759.0)] {
         let (_, mut rt) = detailed();

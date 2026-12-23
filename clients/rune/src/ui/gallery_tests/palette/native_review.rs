@@ -23,7 +23,7 @@ fn window(size: (f32, f32), dark: bool, large: bool, state: &str) -> Runtime<Des
         rt.update(|_, tx| tx.scroll_to_bottom("palette-scroll"));
     }
     if state == "focused" {
-        assert!(rt.accessibility_action("palette-row-1", rune::accesskit::Action::Focus, None));
+        assert!(rt.accessibility_action("palette-row-1", rune::a11y::Action::Focus, None));
     }
     settle(&mut rt);
     rt
@@ -94,8 +94,8 @@ fn palette_reveal_visual_review_frames() {
                         pick_second_by_keyboard(&mut rt);
                     } else {
                         for action in [
-                            rune::accesskit::Action::Focus,
-                            rune::accesskit::Action::ScrollIntoView,
+                            rune::a11y::Action::Focus,
+                            rune::a11y::Action::ScrollIntoView,
                         ] {
                             assert!(rt.accessibility_action("palette-row-1", action, None));
                         }

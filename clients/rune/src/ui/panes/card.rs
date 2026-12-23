@@ -20,7 +20,7 @@ pub(in crate::ui) enum Lit {
 
 impl Lit {
     pub(super) fn of(desk: &Desk, several: bool, focused: bool) -> Self {
-        if !several && (desk.flush() || desk.bare.is_some() || desk.quick.is_some()) {
+        if !several && (desk.flush() || desk.bare_chromeless() || desk.quick.is_some()) {
             Self::Flush
         } else if several && focused {
             Self::Focused

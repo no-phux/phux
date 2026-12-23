@@ -186,8 +186,9 @@ pub(crate) struct McpArgs {
             identity), `terminal` (screen and input mechanics), and `full` \
             (everything, the default).\n\n\
             `phux skill setup` installs a small `phux` skill in each installed \
-            agent's skill directory that points the agent here, plus a Claude \
-            Code session hook; `status` reports it and `remove` takes it out.",
+            agent's skill directory that points the agent here, plus Claude \
+            Code and Codex session hooks; `status` reports them and `remove` \
+            takes them out.",
     example = "phux skill",
     example = "phux skill agent",
     example = "phux skill quick | pbcopy",
@@ -211,14 +212,17 @@ pub(crate) enum SkillAction {
     /// skill directory (`~/.claude/skills`, and the shared
     /// `~/.agents/skills`) that tells the agent to run `phux skill`. For
     /// Claude Code it also merges one `SessionStart` hook into
-    /// `~/.claude/settings.json`. A `phux` skill phux did not install is
-    /// left alone and reported as a conflict.
+    /// `~/.claude/settings.json`, and for Codex into `~/.codex/hooks.json`
+    /// (or `$CODEX_HOME/hooks.json`; Codex asks for `/hooks` approval). A
+    /// `phux` skill phux did not install is left alone and reported as a
+    /// conflict.
     Setup {
         /// Only this agent (repeatable). Default: every detected agent.
         #[usage(long, value_enum, value_name = "AGENT")]
         agent: Vec<crate::skill::setup::SkillAgent>,
         /// Install into this repository (`.claude/skills`, `.agents/skills`,
-        /// `.claude/settings.json`) instead of the home directory.
+        /// `.claude/settings.json`, `.codex/hooks.json`) instead of the home
+        /// directory.
         #[usage(long)]
         project: bool,
         /// Report what would change and change nothing.
@@ -244,10 +248,10 @@ pub(crate) enum SkillAction {
         #[usage(long)]
         json: bool,
     },
-    /// Remove the skill stubs and hook `phux skill setup` installed
+    /// Remove the skill stubs and hooks `phux skill setup` installed
     ///
-    /// Only files carrying phux's stub marker and the hook phux added are
-    /// removed; any other skill is left alone.
+    /// Only files carrying phux's stub marker and the hooks phux added are
+    /// removed; any other skill or hook is left alone.
     Remove {
         /// Only this agent (repeatable). Default: all four.
         #[usage(long, value_enum, value_name = "AGENT")]
@@ -262,7 +266,7 @@ pub(crate) enum SkillAction {
         #[usage(long)]
         json: bool,
     },
-    // Hidden: the Claude Code `SessionStart` hook `setup` installs.
+    // Hidden: the Claude Code and Codex `SessionStart` hook `setup` installs.
     #[usage(name = "session-start", hide)]
     SessionStart {},
 }

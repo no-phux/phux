@@ -18,6 +18,7 @@ mod help;
 mod motion;
 mod rail;
 mod stack;
+mod updates;
 use crate::test_support::GALLERY;
 
 const SCREEN: &str = "\x1b[2J\x1b[H\x1b[1;38;5;208m✻\x1b[0m Welcome to \x1b[1mClaude Code\x1b[0m\r\n\r\n\
@@ -97,12 +98,16 @@ fn focused(rt: &Runtime<Desk>) -> Option<String> {
 }
 
 /// The node in an accessibility dump whose `field` is `want`.
-fn find_by<'a>(node: &'a serde_json::Value, field: &str, want: &str) -> &'a serde_json::Value {
+fn find_by<'a>(
+    node: &'a rune::rune_json::Value,
+    field: &str,
+    want: &str,
+) -> &'a rune::rune_json::Value {
     fn walk<'a>(
-        node: &'a serde_json::Value,
+        node: &'a rune::rune_json::Value,
         field: &str,
         want: &str,
-    ) -> Option<&'a serde_json::Value> {
+    ) -> Option<&'a rune::rune_json::Value> {
         if node[field] == want {
             return Some(node);
         }
@@ -114,7 +119,7 @@ fn find_by<'a>(node: &'a serde_json::Value, field: &str, want: &str) -> &'a serd
     walk(node, field, want).unwrap_or_else(|| panic!("no {field} {want} in the tree"))
 }
 
-fn has(node: &serde_json::Value, state: &str) -> bool {
+fn has(node: &rune::rune_json::Value, state: &str) -> bool {
     node["states"]
         .as_array()
         .is_some_and(|states| states.iter().any(|s| s == state))
@@ -231,7 +236,10 @@ fn ui_cycle_overlays() {
                 );
                 "find-bar"
             }
-            "toast" => "toast-offer",
+            "toast" => {
+                assert!(rt.find("toast-offer").is_none(), "click for actions");
+                "toast"
+            }
             "toast-error" => {
                 assert_eq!(rt.state.toasts().entries().len(), 1);
                 assert!(rt.find("toast-offer").is_none());
@@ -456,6 +464,7 @@ fn a_menu_pick_runs_its_action_and_a_locked_tab_cannot_close() {
             name: "work".into(),
             resources: Vec::new(),
             active: true,
+            stacked: Vec::new(),
             locked: true,
         }];
         d.pointer.menu_for = crate::desk::MenuFor::Tab([7; 16]);
@@ -481,6 +490,12 @@ fn assert_alert(rt: &Runtime<Desk>, text: &str) {
         .map(|e| e.text.expect("alert text"))
         .collect();
     assert_eq!(alerts, [text]);
+    // Check the exported native tree too: a parent button label containing
+    // the message can deduplicate away its live alert in Rune's a11y walk.
+    let tree = rt.accessibility_json();
+    let alert = find_by(&tree, "role", "alert");
+    assert_eq!(alert["name"], text);
+    assert!(has(alert, "live-assertive"), "errors announce immediately");
 }
 
 /// The toast is a notifications region with a named way to dismiss it,

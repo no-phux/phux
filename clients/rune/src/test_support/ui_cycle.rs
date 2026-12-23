@@ -69,7 +69,7 @@ pub(crate) fn creation_rows(frame: Vec<ElementInfo>, query: &str) {
 #[test]
 fn settings() {
     use super::drive::TICK;
-    use rune::accesskit::Action::Click;
+    use rune::a11y::Action::Click;
 
     // Keep both layout passes for scroll reveals, without rasterizing the settings pages.
     let settle = |rt: &mut Runtime<Desk>| {

@@ -6,11 +6,10 @@ title: Authority over pages, windows, and displays
 
 # Authority over pages, windows, and displays
 
-Who may watch or control a mirrored browser page, application window, or
-whole display. Watching a display shows every application on the machine
-and input to it controls the machine, so these grants are separate from
-terminal grants and from each other. Granting a device is in
-[Remote machines](./remote.md#who-can-do-what).
+Grant access to the smallest surface that covers the task: a page, an application window or a whole display.
+
+A display can expose every visible application. Input can control the machine.
+Grant [viewing and input separately](./remote-reference.md#who-can-do-what).
 
 ## Control classes
 
@@ -22,9 +21,9 @@ says so. `phux ls --json`, `phux resource show --json` and `phux_documents`
 report it as `control`.
 
 Only the owner socket opens a document that declares a class. A scoped
-grant opens a classless tree, surface or document beside a Terminal it may
-bind (`CREATE` on its Group, `BIND` on it), over the Unix socket or
-localhost only. A delegated agent holds no `CREATE`, so it opens none.
+grant opens a classless tree, surface or document beside a pane it may bind
+(`CREATE` on its Group, `BIND` on it), over the Unix socket or localhost
+only. A delegated agent holds no `CREATE`, so it opens none.
 
 ## Watching
 
@@ -41,9 +40,9 @@ the parent pane:
 | Any other grant, including one on the parent pane | No window or display |
 
 `observe@display` does not reach a window, nor `observe@window` a display.
-A `page` or a classless document is watched through its parent pane's
-grants. Inventory still lists a document the caller cannot watch. A refused
-attach names the missing grant and the owner's remedy (`phux workload grant
+A `page` or a classless document is watched through its parent pane's grants.
+Inventory still lists a document the caller cannot watch. A refused attach
+names the missing grant and the owner's remedy (`phux workload grant
 sha256:... observe@display`). A hub learns a satellite document's class from
 the satellite's inventory and refuses before the link carries anything.
 Removing a grant with `phux workload ungrant` ends live connections that
@@ -68,15 +67,40 @@ and the satellite refuses input outside them. A satellite older than
 control classes ignores the stamp, so there the hub's check is the only
 gate.
 
+## Handing off
+
+A person can take over an app from an agent, say to finish a sign-in from
+their phone. `ACQUIRE_INPUT` takes the input lease on an accessibility tree
+or pixel surface as it does on a pane. While someone holds it, every other
+connection's `SEND_DOCUMENT_INPUT` to that document, or to any other
+document of the same pane, is refused with `INPUT_LEASE_HELD`. An app's
+tree and surface drive the same app, so a held surface also pauses the
+agent's tree clicks. `RELEASE_INPUT`, a disconnect, or the lease's
+`ttl_ms` hands it back. Each change journals `lease_changed` and writes an
+`input.lease` audit record; a document has no `TERMINAL_CONTROL`.
+
+The desktop and phone apps take a surface's lease on the person's first
+input (60 s TTL, renewed as they keep going) and show **Hand back**.
+Human precedence applies as for panes: an agent cannot take a person's
+lease, though an agent on the owner socket counts as a person if it asks.
+Agents that only send input are paused either way. The lease is enforced
+on the server that owns the document; a hand-off through a hub is not yet
+seen by the satellite.
+
 ## Relayed identity
+
+```text
+sender → hub: checks sender grants, stamps allowed classes + sender id/name
+             → satellite: checks link credential, then class stamp + sender
+```
 
 A hub relaying input also names the sender: its credential id on the hub
 (`owner` for the hub's socket) and client name. The satellite uses it only
 for the control notice and its input log, and believes it only from its
 owner socket, a credential holding every verb on `global` (the ceiling
 `phux host add` pairs a hub with), or a person's device paired with the
-legacy six-verb ceiling. It never authorizes: the satellite checks
-the hub's link credential, and the hub checks the sender's grants.
+legacy six-verb ceiling. It never authorizes: the satellite checks the hub's
+link credential, and the hub checks the sender's grants.
 
 ## Paired devices
 
@@ -87,9 +111,9 @@ does.
 
 ## On the wire
 
-The class is `SPAWN_RESOURCE` field 18 and `RESOURCE_STATE` field 6
-(`page` 1, `window` 2, `display` 3; absent is none). The hub's stamp is one
-trailing byte on `SEND_DOCUMENT_INPUT`, after the `DocumentInput` record, bit
+The class is `SPAWN_RESOURCE` field 18 and `RESOURCE_STATE` field 6 (`page`
+1, `window` 2, `display` 3; absent is none). The hub's stamp is one trailing
+byte on `SEND_DOCUMENT_INPUT`, after the `DocumentInput` record, bit
 `1 << class` per allowed class (`0xff` for all), followed by the relayed
 credential and name, each at most 255 bytes. An older peer ignores them.
 

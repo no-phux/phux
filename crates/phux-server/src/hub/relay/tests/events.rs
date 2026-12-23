@@ -161,6 +161,27 @@ fn satellite_event_ids_are_retagged_or_vetted_before_hub_consumers_see_them() {
         "{got:?}"
     );
 
+    // An ask's screen is re-tagged too.
+    let got = relay(
+        5,
+        AgentEvent::Asked {
+            id: "q".to_owned(),
+            question: "Sign in?".to_owned(),
+            suggestions: Vec::new(),
+            elapsed_seconds: None,
+            resource: Some(ResourceId::local(11)),
+        },
+        None,
+    );
+    assert!(
+        matches!(
+            got.as_slice(),
+            [(AgentEvent::Asked { resource: Some(surface), .. }, _)]
+                if *surface == ResourceId::satellite(host(), 11)
+        ),
+        "{got:?}"
+    );
+
     // An approval event naming the hub's own pending approval is dropped.
     let held = Command::KillResource {
         terminal_id: ResourceId::satellite(host(), 9),

@@ -30,6 +30,20 @@ fn live_words(unread: u64) -> String {
     }
 }
 
+/// Whether `id`'s pane is scrolled back into history: its rail and way
+/// back to live show (or are fading out).
+pub(in crate::ui) fn in_history(desk: &Desk, id: &ResourceId) -> bool {
+    let Some(client) = desk.connection.client.as_ref() else {
+        return false;
+    };
+    let Some(view) = desk.view_of(id) else {
+        return false;
+    };
+    client
+        .acquire_view(view)
+        .is_some_and(|frame| !frame.scrollbar.at_tail() && frame.scrollbar.total > 0)
+}
+
 /// Where the viewport sits in history, and a pill back to the live tail,
 /// only while scrolled back. The pill is a button: the primary fill while
 /// lines wait, quiet otherwise.
@@ -84,7 +98,15 @@ fn rail(desk: &Desk, id: &ResourceId, area: [f32; 2], t: &Tokens) -> El {
     track
         .cursor(rune::Cursor::Default)
         .on_hover_change(move |d: &mut Desk, inside, _| d.hover_rail(&hovered, inside))
-        .on_drag(move |d: &mut Desk, drag, _| d.rail_drag(&dragged, drag, least))
+        .on_drag(move |d: &mut Desk, drag, tx| {
+            let history = in_history(d, &dragged);
+            d.rail_drag(&dragged, drag, least);
+            // A drag's moved point snaps layout commits by default; the
+            // rail and the way back to live still fade out at the tail.
+            if history != in_history(d, &dragged) {
+                tx.animated();
+            }
+        })
 }
 
 /// The way back to the live tail, counting what arrived meanwhile.

@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use phux_client_runtime::pairing::redact_uri;
 use phux_config::loader as config_loader;
 use phux_dial::TlsClientIdentity;
-use toml_edit::{Table, value};
+use toml_edit::{TableLike, value};
 
 use super::toml_registry;
 
@@ -422,7 +422,7 @@ pub(crate) fn remove_entry(entry: &RemoteEntry) -> Result<(), String> {
 
 /// Write every field, clearing omitted ones, so re-adding never leaves stale
 /// auth material pointing at a new endpoint.
-pub(crate) fn fill_table(table: &mut Table, new: &NewRemote) {
+pub(crate) fn fill_table(table: &mut dyn TableLike, new: &NewRemote) {
     let display = |path: &Option<PathBuf>| path.as_ref().map(|path| path.display().to_string());
     table.insert("name", value(&new.name));
     table.insert("endpoint", value(&new.endpoint));

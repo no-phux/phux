@@ -22,6 +22,10 @@ use subtle::ConstantTimeEq;
 use super::{WorkloadError, validate_scopes};
 use crate::secure_file::{self, FileRole};
 
+mod confirm;
+use confirm::await_approval;
+pub use confirm::{CONFIRM_WAIT, Claim, claims, decide_claim, pairing_code, require_confirmation};
+
 /// File name beside the workload registry.
 pub(crate) const TICKETS_FILE: &str = "enrollment-tickets";
 
@@ -75,6 +79,16 @@ struct TicketRecord {
     /// `credential_seconds` is not a sentinel.
     #[serde(default, skip_serializing_if = "is_false")]
     durable: bool,
+    /// `phux pair --confirm`: the bearer credential minted beside this
+    /// ticket, held unusable until the person approves the claim.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    confirm_bearer: Option<String>,
+    /// The code the claiming device's key gives ([`pairing_code`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    claim_code: Option<String>,
+    /// The person's answer to the claim: approved or rejected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    approved: Option<bool>,
 }
 
 #[allow(
@@ -120,6 +134,8 @@ pub struct Redeemed {
     pub share: Vec<String>,
     /// The enrolled credential does not expire.
     pub durable: bool,
+    /// Issue only once the person approves the claim.
+    pub confirm: bool,
 }
 
 /// The tickets store beside the registry at `registry`.
@@ -263,6 +279,9 @@ fn mint(
         satellite,
         share,
         durable,
+        confirm_bearer: None,
+        claim_code: None,
+        approved: None,
     };
     let minted = MintedTicket {
         id: record.id.clone(),
@@ -296,6 +315,11 @@ fn mint(
 /// [`WorkloadError::NotFound`] when no live ticket matches, or a store
 /// failure.
 pub fn redeem_ticket(path: &Path, secret: &[u8]) -> Result<Redeemed, WorkloadError> {
+    redeem(path, secret, None)
+}
+
+/// [`redeem_ticket`], recording `code` as the claim a confirm ticket waits on.
+fn redeem(path: &Path, secret: &[u8], code: Option<&str>) -> Result<Redeemed, WorkloadError> {
     let digest = hex::encode(Sha256::digest(secret));
     let now = Timestamp::now().as_second();
     secure_file::with_lock(path, |held| {
@@ -318,6 +342,7 @@ pub fn redeem_ticket(path: &Path, secret: &[u8]) -> Result<Redeemed, WorkloadErr
             return Err(refused());
         }
         ticket.used_at = Some(now);
+        ticket.claim_code = code.map(str::to_owned);
         let durable = ticket.durable;
         let redeemed = Redeemed {
             id: ticket.id.clone(),
@@ -330,6 +355,7 @@ pub fn redeem_ticket(path: &Path, secret: &[u8]) -> Result<Redeemed, WorkloadErr
             satellite: ticket.satellite.clone(),
             share: ticket.share.clone(),
             durable,
+            confirm: ticket.confirm_bearer.is_some(),
         };
         commit(path, &file, held)?;
         Ok(redeemed)
@@ -399,7 +425,12 @@ pub fn enroll_with_ticket(
     csr_der: &[u8],
 ) -> Result<TicketEnrollment, WorkloadError> {
     let material = super::ClientMaterial::from_request_der(csr_der)?;
-    let redeemed = redeem_ticket(&tickets_path(&paths.registry), secret)?;
+    let code = pairing_code(secret, csr_der);
+    let tickets = tickets_path(&paths.registry);
+    let redeemed = redeem(&tickets, secret, code.as_deref())?;
+    if redeemed.confirm {
+        await_approval(&tickets, &redeemed.id, CONFIRM_WAIT)?;
+    }
     super::ensure_ca(&paths.ca_cert, &paths.ca_key)?;
     // A named share-only machine has no registry expiry. The certificate
     // still needs a notAfter; the longest one this authority issues is the

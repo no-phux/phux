@@ -4,14 +4,18 @@ import { readdirSync, readFileSync } from "node:fs";
 
 import {
   parseAgentEmitResult,
+  parseAgentPromptResult,
+  parseAgentWaitResult,
   parseAgentStateList,
   parseAgentSessionOpenResult,
   parseInsertPaneResult,
   parseLaunchResult,
   parseMovePaneResult,
   parseRenderedFrame,
+  parseResourceWaitResult,
   parseScreenState,
   parseSessionList,
+  parseStatusResult,
   parseSwapPaneResult,
   parseWatchEvent,
   SchemaValidationError,
@@ -208,4 +212,17 @@ test("spatial parsers require canonical operations, fields, directions, and rati
     schema_version: 1, operation: "move-pane", session_id: 1,
     source_terminal_id: 4, target_terminal_id: 3, direction: "diagonal", ratio: 1,
   }), SchemaValidationError);
+});
+
+test("agent prompt, agent wait, resource wait and status refuse a version past 1", () => {
+  const documents = [
+    [parseAgentPromptResult, { terminal: "@7", delivery: "acked", operation_id: "op", transition_observed: false }],
+    [parseAgentWaitResult, { terminal: "@7", satisfied: true, state: "idle" }],
+    [parseResourceWaitResult, { resource: "@7", outcome: "gone", cursor: null, evidence_lost: false }],
+    [parseStatusResult, { running: false }],
+  ] as const;
+  for (const [parse, fields] of documents) {
+    assert.equal(parse({ schema_version: 1, ...fields }).schema_version, 1);
+    assert.throws(() => parse({ schema_version: 2, ...fields }), /\$\.schema_version/);
+  }
 });

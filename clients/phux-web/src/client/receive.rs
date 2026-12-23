@@ -173,6 +173,7 @@ fn apply_frame(app: &Rc<RefCell<App>>, frame: FrameKind) -> BatchEffects {
     }
     if outcome.panes {
         a.publish_panes();
+        super::app::show_view_only(&a.canvas, a.session.view_only());
     }
     if path_reply {
         path_picker::paint(&a);

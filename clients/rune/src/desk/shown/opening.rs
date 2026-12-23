@@ -154,20 +154,27 @@ impl Desk {
         changed
     }
 
-    fn view_refused(&self, pane: &ResourceId) -> bool {
+    pub(in crate::desk) fn view_refused(&self, pane: &ResourceId) -> bool {
         self.connection
             .view_intents
             .get(pane)
             .is_some_and(super::super::view_intent::ViewIntent::refused)
     }
 
+    pub(in crate::desk) fn current_view_refused(&self, pane: &ResourceId) -> bool {
+        let server = self.connection.view_server.as_deref();
+        self.connection
+            .view_intents
+            .get(pane)
+            .is_some_and(|intent| intent.of_server(server) && intent.refused())
+    }
+
     pub(crate) fn opening_stalled(&self, pane: Option<&ResourceId>) -> bool {
         match pane {
             Some(id) if self.view_refused(id) => true,
-            Some(id) => matches!(
-                self.connection.opening.panes.get(&Some(id.clone())),
-                Some(FirstFrame::Stalled)
-            ),
+            Some(id) => self.connection.opening.panes.iter().any(|(key, phase)| {
+                key.as_ref() == Some(id) && matches!(phase, FirstFrame::Stalled)
+            }),
             None => self
                 .connection
                 .opening
@@ -178,10 +185,9 @@ impl Desk {
     }
 
     pub(crate) fn opening_visible(&self, pane: &ResourceId) -> bool {
-        matches!(
-            self.connection.opening.panes.get(&Some(pane.clone())),
-            Some(FirstFrame::WaitingUntil(_))
-        )
+        self.connection.opening.panes.iter().any(|(key, phase)| {
+            key.as_ref() == Some(pane) && matches!(phase, FirstFrame::WaitingUntil(_))
+        })
     }
 
     pub(crate) fn choose_terminal(&mut self) {

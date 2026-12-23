@@ -72,15 +72,17 @@ pub(crate) struct LaunchArgs {
     pub(crate) extra: Vec<String>,
 }
 
-/// Take exclusive input control of a pane
+/// Take exclusive input control of a pane for a while
 ///
-/// While held, only this connection's input reaches the pane; every other
-/// client's keystrokes and `send-keys` are locked out. The lease ends when
-/// this command exits: to keep it, use `phux attach --take` or the
-/// `take-input` key.
+/// While held, only your input reaches the pane: every connection of the
+/// principal you act as (on the owner socket, every local client) may type,
+/// and everyone else's keystrokes and `send-keys` are locked out. The lease
+/// outlives this command and holds until `--ttl` passes or `phux give`. To
+/// hold it only while attached, use `phux attach --take` or the `take-input`
+/// key.
 #[derive(Debug, Args)]
 #[usage(
-    example = "phux take work:1.0",
+    example = "phux take --ttl 10m work:1.0",
     example = "phux take --ttl 300 @7",
     after_help = "See also: `phux give` hands control back, and `phux claim` reserves file paths rather than a pane."
 )]
@@ -89,11 +91,13 @@ pub(crate) struct TakeArgs {
     #[usage(complete = crate::commands::completers::targets)]
     pub(crate) target: String,
 
-    /// Have the server release the lease after this long, if this command
-    /// has not exited first. A bare number is seconds; at most 4294967s.
+    /// How long to hold the lease before the server releases it. A bare
+    /// number is seconds; 1s to 4294967s.
     #[usage(long, value_name = "DURATION")]
-    pub(crate) ttl: Option<
-        crate::commands::duration::DurationArg<crate::commands::duration::Secs, 0, 4_294_967_000>,
+    pub(crate) ttl: crate::commands::duration::DurationArg<
+        crate::commands::duration::Secs,
+        1000,
+        4_294_967_000,
     >,
 
     #[usage(flatten)]
@@ -102,10 +106,10 @@ pub(crate) struct TakeArgs {
 
 /// Give back input control taken with `take`
 ///
-/// Releases the input lease this command's connection holds. Another
-/// connection's lease (a `phux attach --take`) is left alone: release that
-/// with its `give-input` key or by detaching. A no-op if you do not hold
-/// the lease. TARGET is a selector.
+/// Releases a lease you took with `phux take`. Someone else's lease (another
+/// principal's, or a `phux attach --take`) is refused, not released: release
+/// that with its `give-input` key or by detaching. A no-op if nobody holds
+/// the pane. TARGET is a selector.
 #[derive(Debug, Args)]
 #[usage(
     example = "phux give work:1.0",
@@ -128,10 +132,13 @@ pub(crate) struct GiveArgs {
     long_about = "Post a note for a pane, shown as a toast\n\n\
             The desktop app and the TUI show the note as a toast; a `warn` or `error` note \
             for a pane out of sight also raises a system notification. Each \
-            note replaces the pane's last one. Inside a pane the note is about \
-            that pane; elsewhere, the focused pane.",
+            note replaces the pane's last one. The pane keeps its last five \
+            notes for `phux resource show`, where a note replaces the one with \
+            its `--id`. Inside a pane the note is about that pane; elsewhere, \
+            the focused pane.",
     example = "phux notify \"formatted 3 files\"",
-    example = "phux notify --level error \"build failed\" \"3 errors in src/lib.rs\""
+    example = "phux notify --level error \"build failed\" \"3 errors in src/lib.rs\"",
+    example = "phux notify --id deploy \"deploy 90%\""
 )]
 pub(crate) struct NotifyArgs {
     /// What the note says, on one line.
@@ -147,6 +154,11 @@ pub(crate) struct NotifyArgs {
     /// The pane the note is about (a selector). Default: this pane.
     #[usage(long, value_name = "TARGET", complete = crate::commands::completers::targets)]
     pub(crate) pane: Option<String>,
+
+    /// Name the note, so a later note with this id replaces it in the
+    /// pane's history.
+    #[usage(long, value_name = "ID")]
+    pub(crate) id: Option<String>,
 
     #[usage(flatten)]
     pub(crate) json: JsonOpt,
@@ -262,7 +274,8 @@ pub(crate) struct MissionArgs {
 /// (`@749`, `pi@749`, `hub/@749`); anything outside a pane uses a name.
 /// `send` stores mail. Without an inbox integration, the recipient must
 /// read it explicitly. Reply in the same thread to confirm receipt.
-/// You speak as `--as`, else `$PHUX_AGENT_ADDRESS`, else your pane, else `$USER`.
+/// You speak as `--as`, else `$PHUX_AGENT_ADDRESS`, else the pane you run
+/// in (`phux whoami` shows it), else `$USER`.
 ///
 /// Exit status: 0 success; 1 the message is unknown or the store failed;
 /// 2 the command line was refused.
@@ -355,7 +368,8 @@ pub(crate) struct DenyArgs {
             without writing escape sequences into the pane. The command \
             neither attaches nor resizes the pane.",
     example = "phux ask work:1.0 --id deploy --suggest Yes --suggest No \"Deploy?\"",
-    example = "phux ask @3 --json \"Need approval\""
+    example = "phux ask @3 --json \"Need approval\"",
+    example = "phux ask @3 --surface @7 --suggest Done \"Sign in to GitHub on this screen\""
 )]
 pub(crate) struct AskArgs {
     /// Target selector: session, session:tab, session:tab.pane,
@@ -377,6 +391,11 @@ pub(crate) struct AskArgs {
     /// seconds.
     #[usage(long, value_name = "DURATION")]
     pub(crate) elapsed_seconds: Option<crate::commands::duration::DurationArg>,
+
+    /// A screen the person opens to answer: a document resource such as a
+    /// `pixel_surface`, by id (`@7`). Clients offer to open it.
+    #[usage(long, value_name = "ID")]
+    pub(crate) surface: Option<String>,
 
     #[usage(flatten)]
     pub(crate) json: JsonOpt,

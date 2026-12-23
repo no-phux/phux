@@ -43,7 +43,8 @@ function releaseListFailures(client: string, texts: readonly string[]): string[]
 // against the real home leaves PATH lines behind (phux-gh85y).
 function homeFailures(tests: Record<string, string>): string[] {
   return Object.entries(tests).flatMap(([path, text]) =>
-    /install(-desktop|-rune)?\.sh|install\/src\//.test(text) && !/^export HOME="\$TMP/m.test(text)
+    /(install(-desktop|-rune)?|preview-2)\.sh|install\/src\//.test(text) &&
+    !/^export HOME="\$TMP/m.test(text)
       ? [`${path} runs an installer; export HOME="$TMP/..." first`]
       : [],
   );
@@ -58,7 +59,7 @@ const CLIENTS = [
 ];
 
 test("served installers start with a POSIX shebang", () => {
-  const installers = ["scripts/install.sh", "scripts/install-desktop.sh"];
+  const installers = ["scripts/install.sh", "scripts/install-desktop.sh", "scripts/preview-2.sh"];
   expect(shebangFailures(Object.fromEntries(installers.map((path) => [path, read(path)])))).toEqual(
     [],
   );

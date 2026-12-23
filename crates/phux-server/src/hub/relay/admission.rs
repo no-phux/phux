@@ -336,7 +336,15 @@ impl RelaySession {
         }
         let profile_matches = !stream_needs_terminal_profile(subscription.resource_kind)
             || subscription.bootstrap_profile == Some(self.bootstrap_profile);
-        if profile_matches && subscription.bootstrap_limits == Some(self.bootstrap_limits) {
+        // Satellite frames stay within `self.bootstrap_limits`, and history
+        // requests are never relayed upstream, so any downstream connection
+        // whose negotiated limits are at least as large can decode them verbatim.
+        let limits_accept = subscription.bootstrap_limits.is_some_and(|downstream| {
+            downstream.max_chunk_bytes() >= self.bootstrap_limits.max_chunk_bytes()
+                && downstream.max_history_page_bytes()
+                    >= self.bootstrap_limits.max_history_page_bytes()
+        });
+        if profile_matches && limits_accept {
             return None;
         }
         Some((

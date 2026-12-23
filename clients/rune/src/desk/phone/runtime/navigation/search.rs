@@ -149,7 +149,7 @@ fn session_search_clear_returns_keyboard_and_accessibility_activation_to_the_edi
         } else {
             assert!(rt.accessibility_action(
                 "phone-session-clear",
-                rune::accesskit::Action::Click,
+                rune::a11y::Action::Click,
                 None
             ));
         }
@@ -255,7 +255,7 @@ fn session_search_clear_cancellation_and_covering_modal_preserve_the_filter() {
     );
     rt.update(|d, _| d.inbox.open = true);
     settle_ticks(&mut rt);
-    assert!(!rt.accessibility_action("phone-session-clear", rune::accesskit::Action::Click, None));
+    assert!(!rt.accessibility_action("phone-session-clear", rune::a11y::Action::Click, None));
     assert_eq!(
         rt.state.phone.as_ref().unwrap().query.text,
         "nothing matches"

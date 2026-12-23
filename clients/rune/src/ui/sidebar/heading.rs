@@ -17,7 +17,7 @@ pub(crate) enum Level {
     /// Another machine: a section of its own, not a row of the session
     /// above it.
     Host,
-    /// A project: the loudest heading, above the sessions it holds.
+    /// A project: a quiet heading above the sessions it holds.
     Project,
     /// A state or kind: a quiet caption over its rows.
     Group,
@@ -50,21 +50,11 @@ impl Level {
         }
     }
 
-    /// The title's ink: a machine and a project name what they hold; a
-    /// group and a session step back so their rows lead.
+    /// The title's ink: every heading steps back in the secondary ink so
+    /// its rows lead, while the weight and size keep the levels distinct.
     pub(super) const fn ink(self, t: &Tokens) -> phux_design::Rgba8 {
-        match self {
-            Self::Host | Self::Project => t.roles.text.text,
-            Self::Group | Self::Session => t.roles.text.dim,
-        }
-    }
-
-    /// What its fold shows and hides.
-    const fn holds(self) -> &'static str {
-        match self {
-            Self::Host | Self::Project => "sessions",
-            Self::Group | Self::Session => "rows",
-        }
+        let _ = self;
+        t.roles.text.dim
     }
 
     /// The heading's line, keyed `key`: its height, its room above and
@@ -92,6 +82,7 @@ impl Level {
         text(words.into())
             .font(self.font(t))
             .color(self.ink(t).paint())
+            .group_color(t.roles.text.text.paint())
             .truncate()
             .grow(1.0)
     }
@@ -106,9 +97,21 @@ impl Level {
 
     /// What the fold's press does, for its tooltip.
     pub(super) fn fold_help(self, folded: bool) -> String {
-        let verb = if folded { "Show" } else { "Hide" };
-        format!("{verb} {}", self.holds())
+        let verb = if folded { "Expand" } else { "Collapse" };
+        let kind = match self {
+            Self::Host => "host",
+            Self::Project => "project",
+            Self::Group => "group",
+            Self::Session => "session",
+        };
+        format!("{verb} {kind}")
     }
+}
+
+/// The name's leading padding fills the seam beside the disclosure. The
+/// pointer can travel between them without crossing an inactive strip.
+pub(super) fn session_shell(key: String, t: &Tokens) -> El {
+    t.kit.interactive(Level::Session.shell(key, t).gap(0.0))
 }
 
 /// A folded session's attention cue: the needs-you shape and count when

@@ -80,15 +80,17 @@ pub(super) fn arb_agent_event() -> impl Strategy<Value = AgentEvent> {
             ".{0,256}",
             proptest::collection::vec(".{0,64}", 0..4),
             proptest::option::of(any::<u64>()),
+            proptest::option::of(any::<u32>()),
         )
-            .prop_map(
-                |(id, question, suggestions, elapsed_seconds)| AgentEvent::Asked {
+            .prop_map(|(id, question, suggestions, elapsed_seconds, resource)| {
+                AgentEvent::Asked {
                     id,
                     question,
                     suggestions,
                     elapsed_seconds,
+                    resource: resource.map(ResourceId::local),
                 }
-            ),
+            }),
     ]
 }
 

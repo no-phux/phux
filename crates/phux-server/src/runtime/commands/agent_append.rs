@@ -282,6 +282,7 @@ fn publish_stream_ask(
                     question: ask.question,
                     suggestions: ask.suggestions,
                     elapsed_seconds: None,
+                    resource: None,
                 },
             )
             .emit_payload()

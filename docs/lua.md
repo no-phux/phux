@@ -3,13 +3,12 @@ group: customize
 order: 8
 ---
 
-# Lua: run Rex configuration, plugins, and scripts on phux
+# Lua
 
-phux runs the Lua that Rex runs: an `init.lua` that binds keys and defines
-actions, the plugins it loads, and scripts. The same `rex` table is there,
-with the same phase rules, ids, and errors, backed by phux sessions, panes,
-and tabs. Lua 5.1 runs it, as in Rex, with `io.popen` and `os.execute`
-turned off; `rex.exec` runs commands.
+Use Rex Lua scripts to bind keys, define actions and work with phux sessions.
+
+phux runs Lua 5.1. Use `rex.exec` for commands; `io.popen` and `os.execute`
+are disabled.
 
 ## Point phux at the file
 
@@ -19,8 +18,8 @@ turned off; `rex.exec` runs commands.
 init = "~/.config/rex/init.lua"
 ```
 
-Without `init`, phux loads `init.lua` beside `config.toml` when there is one.
-A relative path is taken from the folder `config.toml` is in.
+Without `init`, phux loads `init.lua` beside `config.toml` when one exists; a
+relative path resolves from the folder containing `config.toml`.
 
 ```sh
 phux lua check            # load it; list problems with the line that caused each
@@ -30,12 +29,11 @@ phux lua keymap           # its keys, and each in phux's key syntax
 
 Every flag is in the [CLI reference](./reference/cli.md#phux-lua).
 `check`, `actions` and `keymap` exit nonzero on configuration errors.
-`check` counts actions, bindings, default key removals, modes and settings.
-If loading stops, the counts cover only what ran. `check --json` includes
-diagnostics and the settings themselves. `actions` and `keymap` never print
-partial lists.
-With `--json`, Lua `print`, `io.write` and `io.stdout:write` are discarded
-so you can pipe the result to a JSON reader. This includes `lua do`.
+`check` counts actions, bindings, default key removals, modes and settings; if
+loading stops, counts cover only what ran. `check --json` includes diagnostics
+and the settings themselves. `actions` and `keymap` never print partial lists.
+With `--json`, Lua `print`, `io.write` and `io.stdout:write` are discarded so
+the result can be piped to a JSON reader; this includes `lua do`.
 
 ## Try the examples
 
@@ -49,13 +47,15 @@ so you can pipe the result to a JSON reader. This includes `lua do`.
   local pane in an `agent-*` session raises a native `phux notify` warning.
   Its `exec` grant allows **any** `phux` command. Read the script first.
 
-From a checkout, try either manifest with `phux` on `PATH`:
+From a checkout, try an example manifest with `phux` on `PATH`:
 
 ```sh
 phux plugin validate examples/plugins/lua-sessions
 phux plugin link examples/plugins/lua-sessions
 phux config reload
 ```
+
+Use the same commands for `examples/plugins/lua-agent-bell`.
 
 See [managing plugins](./plugins.md#managing-plugins) for startup scripts,
 versioned installs and removal.
@@ -93,11 +93,11 @@ it with `target/debug/phux lua types > crates/phux/lua/rex.d.lua`.
 `phux attach` loads the file. Its actions are in the command palette, and its
 keys work as keys bound in `config.toml` do:
 
-- A key without a mode goes in `[keybindings.global]`, so it works without
-  the prefix. `mode/key` goes in that key mode.
-- Rex's `cmd` is phux's `D-` (Super): `alt+cmd+f` is `M-D-f`. A terminal
-  sends `D-` keys only when it speaks the kitty keyboard protocol and does
-  not keep the key for itself.
+- A key without a mode goes in `[keybindings.global]`, so it works without the
+  prefix; `mode/key` goes in that key mode.
+- Rex's `cmd` is phux's `D-` (Super): `alt+cmd+f` is `M-D-f`. A terminal sends
+  `D-` keys only when it speaks the kitty keyboard protocol and does not keep
+  the key for itself.
 - A key may name one of Rex's own actions, such as
   `rex.bind("cmd+d", "pane.split", { direction = "down" })`.
 - `rex.mode` declares a phux key mode. Use lowercase ASCII letters, digits,
@@ -136,17 +136,17 @@ phux keeps focus, zoom, and floating panes in each client:
 | `client.url.open` | the system's opener |
 | `rex.ui.pick`, `rex.ui.input` | a list, or a one-line prompt |
 
-Pass up to 2,000 items with distinct IDs, numbered from 1 without gaps.
-Type to filter, or set `value` to start with a filter. `placeholder` hints
-at what to type when the field is empty. `confirm` labels the submit action.
-With `multiple = true`, Tab toggles a
-check and Enter returns checked IDs in list order, including hidden rows.
-If nothing is checked, Enter returns the highlighted ID in a list. For a
-single choice, `allow_other = true` accepts unmatched text as `{ text = ... }`.
+Pass up to 2,000 items with distinct IDs, numbered from 1 without gaps. Type
+to filter, or set `value` to start with a filter; `placeholder` hints at what
+to type when the field is empty, and `confirm` labels the submit action. With
+`multiple = true`, Tab toggles a check and Enter returns checked IDs in list
+order, including hidden rows; if nothing is checked, Enter returns the
+highlighted ID. For a single choice, `allow_other = true` accepts unmatched
+text as `{ text = ... }`.
 
 A question waits until no other question is on screen. Dismissal returns
-`cancelled`. The timeout includes time in the queue and defaults to 300
-seconds (maximum 3,600). Errors from an action show on the status bar.
+`cancelled`. The timeout includes time in the queue and defaults to 300 seconds
+(maximum 3,600). Errors from an action show on the status bar.
 
 Lua reaches the server over the socket the client attached through. Attached
 over SSH or QUIC, Lua runs without a server: its server calls fail.
@@ -157,20 +157,19 @@ The desktop app on macOS and Linux loads the same file when it opens, on
 a Lua thread of its own:
 
 - Its actions are rows in the command palette, each showing its key.
-- A key without a mode and with one chord binds in the app. It takes
-  the chord from the app's own command, as a `[rune.keys]` line does, and a
-  `[rune.keys]` line for that chord wins. Mode keys and sequences such as
-  `ctrl+b>c` stay with the terminal client.
+- A key without a mode and with one chord binds in the app, as a `[rune.keys]`
+  line does; a `[rune.keys]` line for that chord wins. Mode keys and sequences
+  such as `ctrl+b>c` stay with the terminal client.
 - `rex.unbind` frees the app's own chord.
-- `rex.ui.pick` and `rex.ui.input` open the app's picker sheet. Typing
-  filters a pick; with `multiple`, Tab ticks an item.
-- Splits, focus, resizing, zoom, tabs, sessions, and the palette run the
-  app's own commands. `pane.send_key`, floating panes, and focusing a pane
-  or tab by id are not available.
-- An error from an action, and a `warn` or `error` log line, shows as a
-  notice. Other log lines go to the app's event log.
-- Server calls fail with `unsupported` for now: Lua in the app has no
-  server connection yet.
+- `rex.ui.pick` and `rex.ui.input` open the app's picker sheet. Typing filters
+  a pick; with `multiple`, Tab ticks an item.
+- Splits, focus, resizing, zoom, tabs, sessions and the palette run the app's
+  own commands. `pane.send_key`, floating panes, and focusing a pane or tab by
+  id are not available.
+- An error from an action, and a `warn` or `error` log line, shows as a notice.
+  Other log lines go to the app's event log.
+- Server calls fail with `unsupported` for now: Lua in the app has no server
+  connection yet.
 
 ## From a shell
 
@@ -181,33 +180,33 @@ phux lua do -e 'return assert(rex.call("session.list"))'
 phux lua do -e 'return rex.args.id' --args '{"id":3}' id=7  # prints 7 offline
 ```
 
-`KEY=VALUE` pairs override the JSON object in `--args`. The last pair wins.
-The script sees `id=7` as a number in `rex.args`. With `--action`, the
-action reads the same input using its declared types. For example,
-`args = { id = "string", count = "number?" }` makes `id` required,
-passes `"7"` to the action, and lets you omit `count`.
-Use `--args -` to read JSON from stdin. If the script comes from stdin
-(`phux lua do -`), pass JSON inline or use `--args @FILE`.
+`KEY=VALUE` pairs override the JSON object in `--args`; the last pair wins.
+The script sees `id=7` as a number in `rex.args`. With `--action`, the action
+reads the same input using its declared types. For example,
+`args = { id = "string", count = "number?" }` makes `id` required, passes `"7"`
+to the action, and lets you omit `count`. Use `--args -` to read JSON from
+stdin; if the script comes from stdin (`phux lua do -`), pass JSON inline or
+use `--args @FILE`.
 
-Server calls and event subscriptions need a running server. `rex.call`
-returns `nil, error` on failure; `assert` makes the CLI report it and exit 1.
-`phux lua do` supports `rex.on`, `rex.wait`,
-timers, and events. `terminal.process_changed` follows server updates to
-the pane's foreground process. A script run inside a pane starts in that
-pane's session. A script has no client, so client actions fail with `no_client`.
+Server calls and event subscriptions need a running server. `rex.call` returns
+`nil, error` on failure; `assert` makes the CLI report it and exit 1. `phux lua
+do` supports `rex.on`, `rex.wait`, timers and events. `terminal.process_changed`
+follows server updates to the pane's foreground process. A script run inside a
+pane starts in that pane's session. A script has no client, so client actions
+fail with `no_client`.
 
 ## Lua API signatures
 
-Use `phux lua types` for the type definitions, including callback
-arguments and request and response records. In the signatures below,
-`?` marks an optional argument or a nullable result. Call functions with
-a dot. For methods whose first argument is `self`, use a colon, for
-example `timer:cancel()`. `Rex.Args` is a string-keyed table.
+Use `phux lua types` for the type definitions, including callback arguments
+and request and response records. Below, `?` marks an optional argument or a
+nullable result. Call functions with a dot; methods whose first argument is
+`self` take a colon, such as `timer:cancel()`. `Rex.Args` is a string-keyed
+table.
 
-`rex.match.uuid`, `rex.match.id`, `rex.match.name` and `rex.match.any`
-are callable matchers that accept a table with an optional `prefix`.
-Scripts also expose `rex.args`, optional `rex.session_id` and `rex.block_id`,
-and the five functions from `rex.wait` through `rex.every` below.
+`rex.match.uuid`, `rex.match.id`, `rex.match.name` and `rex.match.any` are
+callable matchers that accept a table with an optional `prefix`. Scripts also
+expose `rex.args`, optional `rex.session_id` and `rex.block_id`, and the five
+functions from `rex.wait` through `rex.every` below.
 
 | Function | Lua type |
 | --- | --- |
@@ -252,17 +251,17 @@ and the five functions from `rex.wait` through `rex.every` below.
 
 ### Prompt records
 
-`input` and `pick` require `title`. Optional strings: `placeholder`,
-`value`, `confirm`. `timeout` is seconds in (0, 3600], default 300.
-No answer returns `nil, reason` and optional detail.
+`input` and `pick` require `title`. Optional strings: `placeholder`, `value`,
+`confirm`. `timeout` is seconds in (0, 3600], default 300. No answer returns
+`nil, reason` and optional detail.
 
-`pick` requires `items`: up to 2000 unique IDs indexed from 1 without
-gaps. Supply strings or tables with `id`, optional `title` (defaults
-to ID), `subtitle`, `detail`, `selected` (false) and `icon`. Known icons:
-`document`, `folder`, `branch`, `terminal`, `code`, `server`, `database`,
-`package`, `globe`, `link`, `person`, `tag`, `clock`, `star`, `gear`, `plus`.
-By default `pick` returns one ID. Set `multiple` for an ID list or
-`allow_other` for unmatched `{text = ...}`. Both default off and conflict.
+`pick` requires `items`: up to 2000 unique IDs indexed from 1 without gaps.
+Supply strings or tables with `id`, optional `title` (defaults to ID),
+`subtitle`, `detail`, `selected` (false) and `icon`. Known icons: `document`,
+`folder`, `branch`, `terminal`, `code`, `server`, `database`, `package`,
+`globe`, `link`, `person`, `tag`, `clock`, `star`, `gear`, `plus`. By default
+`pick` returns one ID. Set `multiple` for an ID list or `allow_other` for
+unmatched `{text = ...}`; both default off and conflict.
 
 ### Server and client methods
 
@@ -327,10 +326,10 @@ return ctx.block_id
 
 ### Script timers
 
-`rex.after` schedules one callback; `rex.every` repeats it. Use
-nonnegative seconds. A repeating interval must stay positive after
-rounding to the clock duration. A script may have 1024 timers at
-once. Scheduling a 1025th stops the script with code 1.
+`rex.after` schedules one callback; `rex.every` repeats it. Use nonnegative
+seconds; a repeating interval must stay positive after rounding to the clock
+duration. A script may have 1024 timers at once; scheduling a 1025th stops the
+script with code 1.
 
 ```lua
 local timer = rex.after(5, function(ctx) rex.stop(1) end)
@@ -339,13 +338,13 @@ if timer:active() then timer:cancel() end
 
 ## What differs from Rex
 
-- Ids are phux's: `session:<key>`, `window:<session>/<tab>`, `block:<N>`
+- Ids are phux's: `session:<key>`, `window:<session>/<group-hex>` and `block:<N>`
   (the pane's `PHUX_TERMINAL_ID`).
 - `session.new_split` places a block only beside another block, not beside a
   split.
-- The client runs the file's top level twice on each load: once to read
-  its keys, once on the Lua thread that runs its actions. Server calls fail
-  on the first run.
+- The client runs the file's top level twice on each load: once on its own
+  thread to read keys, once on the Lua thread that runs actions. Server calls
+  fail on the first run.
 
 ## Which Lua a plugin needs
 
@@ -357,19 +356,19 @@ for, as Rex's `rex-plugin.toml` does:
 rex_api = 1
 ```
 
-phux runs revision 1. `phux plugin install`, `update`, and `validate`
-refuse a plugin that needs a newer revision, and say to upgrade phux; an
-update that would need one keeps the installed copy. The revision changes
-only when Lua written for the new API would misbehave on an older phux.
-`phux lua check --json` prints it as `rex_api`.
+phux runs revision 1. `phux plugin install`, `update` and `validate` refuse a
+plugin that needs a newer revision and say to upgrade phux; an update that
+would need one keeps the installed copy. The revision changes only when Lua
+written for the new API would misbehave on an older phux. `phux lua check
+--json` prints it as `rex_api`.
 
 ## Plugins that run `rex`
 
-Some plugins run the Rex command-line tool from their helper scripts, such
-as a file picker that types its choice with `rex send`. phux writes its own
-`rex` to `rex-bin/` in its state folder (`~/.local/state/phux`). It names
-that folder in `REX_BIN_DIR` for Lua, for the commands Lua starts, and for
-the panes Lua floats. That `rex` runs these on phux:
+Some plugins run the Rex command-line tool from helper scripts, such as a file
+picker that types its choice with `rex send`. phux writes its own `rex` to
+`rex-bin/` in its state folder (`~/.local/state/phux`) and names that folder in
+`REX_BIN_DIR` for Lua, the commands Lua starts, and the panes Lua floats. That
+`rex` runs these on phux:
 
 | Command | On phux |
 | --- | --- |
@@ -382,24 +381,24 @@ Other commands exit 2. `-S` is ignored: it runs on the server Lua uses.
 
 ## Plugin event scripts
 
-A plugin's `[[lua.scripts]]` entry in `phux-plugin.toml` is a Lua event script, as a Rex
-`rex-plugin.toml` declares one for rexd: `rex.on` handlers the server keeps
-running.
+A plugin's `[[lua.scripts]]` entry in `phux-plugin.toml` is a Lua event script,
+as a Rex `rex-plugin.toml` declares one for rexd: `rex.on` handlers the server
+keeps running. Start with the
+[journal manifest](../examples/plugins/lua-journal/phux-plugin.toml) and
+[handlers](../examples/plugins/lua-journal/lua/journal.lua); they need no
+grants.
 
-Start with the [journal manifest](../examples/plugins/lua-journal/phux-plugin.toml)
-and [handlers](../examples/plugins/lua-journal/lua/journal.lua). They need no grants.
-
-- Each script is a [startup sidecar](./plugins.md#startup-sidecars) named by `name`:
-  the same limits, environment, log, restarts, and `phux plugin inspect`
+- Each script is a [startup sidecar](./plugins.md#startup-sidecars) named by
+  `name`: the same limits, environment, log, restarts and `phux plugin inspect`
   row. `phux plugin log --startup journal` prints its log.
-- The server runs it with its own `phux`, as `phux lua do SCRIPT --all`
-  would: it hears every session, including later ones, from the plugin's
-  folder. `print` lines are stamped with the time and written at once.
-- A handler error is logged and the script keeps going. So is a handler
-  that runs past 50 million Lua instructions; the script's Lua may hold at
-  most 64 MiB. An error at the top
-  of the file, or the process dying, is a failure and restarts it. A script
-  with no handlers, or one that calls `rex.stop(0)`, stops.
+- The server runs it with its own `phux`, as `phux lua do SCRIPT --all` would:
+  it hears every session, including later ones, from the plugin's folder.
+  `print` lines are stamped with the time and written at once.
+- A handler error is logged and the script keeps going, as is a handler that
+  runs past 50 million Lua instructions; the script's Lua has a 64 MiB budget.
+  An error at the top of the file, or the process dying, is a failure and
+  restarts it. A script with no handlers, or one that calls `rex.stop(0)`,
+  stops.
 - See [script grants](./plugins.md#lua-script-grants) and
   [process options](./plugins.md#lua-process-options). A refused operation
   reports `capability denied: ...`.

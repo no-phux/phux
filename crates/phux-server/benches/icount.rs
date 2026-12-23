@@ -12,6 +12,12 @@
 //! - Organization commit: one `ResourceMove` through `ServerState` into a
 //!   SQLite store holding 5,000 resources in 200 sessions and a receipt
 //!   window at its cap.
+//! - One key, from its frame to the PTY write: `key_inline` for plain text,
+//!   which the read loop writes itself, and `key_queued` for the rest, which
+//!   goes through the input lane, the pane's actor and its writer. Never
+//!   averaged. The stages run in turn on one thread over a PTY that swallows
+//!   bytes, so waking threads and `write(2)` are not in the count.
+//! - One chunk of output, from the actor to the bytes for the socket.
 //!
 //! The engine's own scenarios are `phux-terminal`'s `terminal_icount` bench;
 //! both report to `benchmarks/icount-baseline.json`.
@@ -36,10 +42,13 @@ use phux_client_core::session::{EffectBuffer, KernelInput, SessionKernel};
 use phux_protocol::caps::{
     BootstrapProfile, BootstrapStreamProfile, EngineCodec, EngineFeatureSet,
 };
+use phux_protocol::input::key::KeyEvent;
 use phux_protocol::wire::frame::FrameKind;
 use phux_protocol::wire::framing;
 use phux_protocol::{BootstrapId, ResourceId, StreamId};
 use phux_server::org_scale::{ScaleOrg, ScaleSpec};
+use phux_server::runtime::connections::key_path::KeyPath;
+use phux_terminal::actor::typing_fixture::{self as typing, TypingPane};
 
 const VT_COLS: u16 = 80;
 const VT_ROWS: u16 = 24;
@@ -427,9 +436,72 @@ fn org_commit(mut ready: OrgReady) -> OrgReady {
     ready
 }
 
+struct KeyReady {
+    pane: TypingPane,
+    server: KeyPath,
+    framed: BytesMut,
+}
+
+impl KeyReady {
+    /// Send the key all the way to the PTY.
+    fn press(&mut self) {
+        self.server.receive(black_box(&self.framed));
+        self.server.run_lane();
+        self.pane.run_actor();
+        self.pane.run_writer();
+    }
+
+    fn echo(&mut self) -> usize {
+        self.pane.output(black_box(Bytes::from_static(b"a")));
+        self.server.forward_output()
+    }
+}
+
+/// A pane that has been typed into, whose program printed `program` first.
+fn setup_key(program: &'static [u8], event: fn() -> KeyEvent) -> KeyReady {
+    let pane = TypingPane::new().expect("pane");
+    let server = KeyPath::new(pane.handle(), pane.token()).expect("server");
+    let framed = server.frame(event());
+    let mut ready = KeyReady {
+        pane,
+        server,
+        framed,
+    };
+    ready.pane.output(Bytes::from_static(program));
+    for _ in 0..4 {
+        ready.press();
+        ready.echo();
+    }
+    ready
+}
+
+#[library_benchmark]
+#[bench::letter(args = (b"$ ", typing::letter), setup = setup_key)]
+fn key_inline(mut ready: KeyReady) -> KeyReady {
+    ready.press();
+    ready
+}
+
+#[library_benchmark]
+#[bench::enter(args = (b"$ ", typing::enter), setup = setup_key)]
+#[bench::ctrl(args = (b"$ ", typing::ctrl_w), setup = setup_key)]
+#[bench::kitty_letter(args = (typing::KITTY_KEYS_ON, typing::letter), setup = setup_key)]
+fn key_queued(mut ready: KeyReady) -> KeyReady {
+    ready.press();
+    ready
+}
+
+#[library_benchmark]
+#[bench::chunk(args = (b"$ ", typing::letter), setup = setup_key)]
+fn output_forward(mut ready: KeyReady) -> KeyReady {
+    black_box(ready.echo());
+    ready
+}
+
 library_benchmark_group!(
     name = hot_path;
-    benchmarks = frame_encode, frame_decode, agent_append_replay, history_slice, history_resync, org_commit
+    benchmarks = frame_encode, frame_decode, agent_append_replay, history_slice, history_resync,
+        org_commit, key_inline, key_queued, output_forward
 );
 
 main!(library_benchmark_groups = hot_path);

@@ -80,7 +80,7 @@ macro_rules! organization_commands {
         project: Option<String>,
     },
     /// Change a session's lifetime; `Ephemeral` on an empty session deletes
-    /// it.
+    /// it, and needs `TERMINATE` as well as `ORGANIZE`, empty or not.
     SessionSetLifetime {
         /// Caller-generated operation id.
         operation: OperationId,
@@ -141,6 +141,10 @@ macro_rules! organization_commands {
         /// Optional placement committed with membership and launch intent.
         /// Requires `features_ext.CREATE_PLACEMENT`; never silently downgrade.
         placement: Option<Box<super::CreatePlacement>>,
+        /// Seconds a Terminal stays, exited, with its last screen after its
+        /// process exits (ADR-0124); `0` asks for the server default. Requires
+        /// `features_ext2.CREATE_RETAIN`; an older server skips it.
+        retain_secs: Option<u32>,
     },
     /// Stop only the named Process activation. Owner only; requires `features_ext2.PROCESS`.
     ProcessStop {

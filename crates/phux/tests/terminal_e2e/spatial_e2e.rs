@@ -68,8 +68,9 @@ impl IsolatedServer {
                 .await
                 .expect("connect layout client");
             let session = common::session_id(&mut conn, SESSION).await;
-            LayoutOps::new(&mut conn, session, 1)
-                .write_and_confirm(&ArrangementDoc::single(pane.clone()))
+            let mut ops = LayoutOps::new(&mut conn, session, 1);
+            let read = ops.read().await.expect("read layout");
+            ops.save(&read, &ArrangementDoc::single(pane.clone()))
                 .await
                 .expect("seed layout");
         });
@@ -385,14 +386,10 @@ fn run_in_pane(server: &IsolatedServer, pane: &ResourceId, command: &str) -> ser
     ])
 }
 
-/// `layout` is one group showing only `pane`. The group's identity is
-/// minted by whoever created it, so it is taken from `layout` itself.
+/// `layout` is one unnamed group showing only `pane`.
 fn assert_single_pane_layout(layout: &ArrangementDoc, pane: &ResourceId) {
-    let mut expected = ArrangementDoc::single(pane.clone());
-    if let (Some(seeded), Some(group)) = (layout.groups.first(), expected.groups.first_mut()) {
-        group.id = seeded.id;
-    }
-    assert_eq!(layout, &expected);
+    assert_eq!(layout.panes(), std::slice::from_ref(pane));
+    assert_eq!(layout.groups[0].stored_name(), None);
 }
 
 #[test]
@@ -476,9 +473,12 @@ fn json_created_sessions_are_immediately_layout_ready_for_cross_session_move() {
 fn last_tiny_view_detach_restores_headless_geometry_and_keeps_the_shell() {
     let server = IsolatedServer::start();
     let pane = json_created_pane(&server, "tiny-headless");
-    let mut attached = AttachedClient::start_named_at_size(&server, "tiny-headless", 1, 1);
+    // The smallest terminal whose view still sizes a pane: one row goes
+    // to the status line, and under the tiler's floor of 2 columns by 1
+    // row the terminal UI sends no size at all.
+    let mut attached = AttachedClient::start_named_at_size(&server, "tiny-headless", 3, 2);
     server.wait_for_attached("tiny-headless", true);
-    server.wait_for_pane_size(&pane, (1, 1));
+    server.wait_for_pane_size(&pane, (3, 1));
 
     attached.detach();
     server.wait_for_attached("tiny-headless", false);

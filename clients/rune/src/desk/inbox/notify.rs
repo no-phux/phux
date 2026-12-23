@@ -1,9 +1,21 @@
 //! The inbox as system notifications: posted, taken back and counted as
 //! the list moves, and clicks on them followed.
 
+use phux_client_runtime::control::Event;
+use phux_protocol::ids::ResourceId;
+
+use crate::activity::Mark;
 use crate::alerts::{Picked, Target};
+use crate::inbox::{Item, Waiting};
+use crate::palette::pane_label;
 
 use super::super::Desk;
+
+pub(in crate::desk) enum FocusedBefore {
+    None,
+    AgentState(Option<&'static str>),
+    LongCommandFailed,
+}
 
 impl Desk {
     /// Post, take back, and count when what they read from moved; then
@@ -45,6 +57,82 @@ impl Desk {
         );
         self.inbox.synced = Some(inputs);
         relisted | self.follow_clicks()
+    }
+
+    pub(in crate::desk) fn focused_alert_before(
+        &self,
+        event: &Event,
+        on_screen: &[ResourceId],
+    ) -> FocusedBefore {
+        if !self.settings.alert_focused {
+            return FocusedBefore::None;
+        }
+        match event {
+            Event::AgentMetadata { terminal_id, .. } if on_screen.contains(terminal_id) => {
+                FocusedBefore::AgentState(self.activities.agent_state(terminal_id))
+            }
+            Event::CommandFinished {
+                terminal_id,
+                exit_code: Some(code),
+            } if *code != 0
+                && on_screen.contains(terminal_id)
+                && self.activities.long_command_running(terminal_id) =>
+            {
+                FocusedBefore::LongCommandFailed
+            }
+            _ => FocusedBefore::None,
+        }
+    }
+
+    pub(in crate::desk) fn alert_focused_edge(&mut self, event: &Event, before: FocusedBefore) {
+        match (event, before) {
+            (Event::AgentMetadata { terminal_id, .. }, FocusedBefore::AgentState(was))
+                if was.is_some_and(|state| state != "done")
+                    && self.activities.agent_state(terminal_id) == Some("done") =>
+            {
+                self.raise_focused_mark(terminal_id, Mark::Done);
+            }
+            (Event::CommandFinished { terminal_id, .. }, FocusedBefore::LongCommandFailed) => {
+                self.raise_focused_mark(terminal_id, Mark::Failed);
+            }
+            _ => {}
+        }
+    }
+
+    /// Alert once for a `Done` or `Failed` edge on a pane already in view when
+    /// `alert_focused` is enabled, without marking the pane unseen in the
+    /// sidebar or inbox.
+    fn raise_focused_mark(&mut self, terminal: &ResourceId, mark: Mark) {
+        if !self.settings.alert_focused
+            || !self.settings.notifications
+            || !self.posts_alerts()
+            || !self.pane_alerts(terminal)
+            || self.activities.mark(terminal) == mark
+        {
+            return;
+        }
+        let Some(pane) = self
+            .connection
+            .topology
+            .as_ref()
+            .and_then(|topology| topology.pane(terminal))
+        else {
+            return;
+        };
+        let item = Item::Terminal(Waiting {
+            terminal: pane.terminal_id.clone(),
+            session: pane.session_name.clone(),
+            label: pane_label(pane),
+            agent: self.activities.agent_name(terminal).map(str::to_owned),
+            kind: self.activities.agent_kind(terminal).map(str::to_owned),
+            mark,
+            ask: None,
+            host: None,
+            background: self.activities.background(terminal),
+        });
+        if let Some(alert) = crate::alerts::alert(&item) {
+            self.inbox.alerts.raise_edge(alert);
+        }
     }
 
     /// Act on the notifications clicked: open what one leads to, or answer

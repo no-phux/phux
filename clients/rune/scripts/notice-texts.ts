@@ -1,5 +1,5 @@
 /**
- * Rune's crates, and opencode-rune's in the shipping `opencode-view`
+ * Rune's crates, and OpenCode's in the shipping `opencode-view`
  * feature, inherit the license at the root of their pinned checkout.
  */
 import { resolve } from "node:path";
@@ -23,7 +23,7 @@ export function identityNotices(
 /** The git workspaces whose crates carry no license of their own: each named by a crate in it. */
 const WORKSPACES: { crate: string; what: string; required: boolean }[] = [
   { crate: "rune", what: "Rune", required: true },
-  { crate: "session-view", what: "opencode-rune", required: false },
+  { crate: "session-view", what: "opencode", required: false },
 ];
 
 export function runeNoticeReader(crates: Crate[], canonical: CanonicalLicenses) {
@@ -43,9 +43,18 @@ export function runeNoticeReader(crates: Crate[], canonical: CanonicalLicenses) 
     const workspace = roots.find(({ root }) => crate.dir === resolve(root, "crates", crate.name));
     if (workspace === undefined) return noticeTexts(crate, canonical);
     // Keep crate-local notices too; don't replace actual attribution with a canonical fallback.
-    return new Map([
+    const notices = new Map([
       ...[...workspace.texts].map(([name, body]): [string, string] => [`workspace/${name}`, body]),
       ...licenseTexts(crate.dir),
     ]);
+    if (crate.name === "rune-text-fonts") {
+      for (const font of ["Inter", "IBMPlexMono"]) {
+        const name = `assets/${font}-LICENSE.txt`;
+        const body = readFileSync(resolve(crate.dir, name), "utf8").trim();
+        if (!body) throw new Error(`Empty font license: ${name}`);
+        notices.set(name, body);
+      }
+    }
+    return notices;
   };
 }

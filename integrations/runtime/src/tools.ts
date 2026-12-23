@@ -191,7 +191,7 @@ export function createPhuxTools(runtime: PhuxToolRuntime): Record<string, PhuxTo
     },
     {
       name: "phux_resource_wait",
-      description: "Wait for process exit (default 30s). Returns exited, gone, or timed_out plus exit facts and resumable cursor. Use spawn retain_seconds to keep fast exits observable. gone/evidence_lost is not successful completion; pass after to resume observation, never re-run the process.",
+      description: "Wait for process exit (default 30s). Returns exited, gone, or timed_out plus exit facts and resumable cursor. Use spawn retain_secs to keep fast exits observable. gone/evidence_lost is not successful completion; pass after to resume observation, never re-run the process.",
       input: mcpSchema("phux_resource_wait", { target: TARGET, after: true, timeout_secs: TIMEOUT }),
       async execute(input: Input & { after?: string }, context) {
         const target = resolveTarget(input.target, runtime, context);

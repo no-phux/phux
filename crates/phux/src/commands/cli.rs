@@ -153,6 +153,10 @@ pub(crate) enum Command {
     #[usage(help_heading = "Agents", display_order = 64)]
     Mission(MissionArgs),
 
+    #[cfg(feature = "decision-inbox")]
+    #[usage(help_heading = "Agents", display_order = 64)]
+    Decision(super::decision::Args),
+
     #[usage(help_heading = "Agents", display_order = 65)]
     Mail(MailArgs),
 
@@ -393,6 +397,11 @@ pub(crate) enum Command {
     #[usage(alias = "bug")]
     #[usage(help_heading = "Maintain", display_order = 113)]
     Report(ReportArgs),
+
+    // Hidden, and only in 2.0: the last 1.x points people here.
+    #[cfg(feature = "line2")]
+    #[usage(name = "preview-upgrade", hide)]
+    PreviewUpgrade(PreviewUpgradeArgs),
 
     #[usage(name = "gen-reference-docs", hide)]
     GenReferenceDocs(GenReferenceDocsArgs),

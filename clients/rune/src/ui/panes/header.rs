@@ -17,6 +17,20 @@ use crate::desk::Desk;
 use crate::keys::Shortcut;
 use crate::ui::tokens::Voice;
 
+/// Without a header, float the switch outside the measured grid. The whole
+/// corner takes hits so hovering the selected half keeps the switch visible.
+pub(super) fn corner(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
+    let control = crate::features::pane_control(desk, id, t)?;
+    Some(
+        row()
+            .pin(None, Some(0.0), Some(0.0), None)
+            .padding(t.space.s2)
+            .hit()
+            .hover_group()
+            .child(under_pointer(control)),
+    )
+}
+
 /// Whether `desk` draws pane headers: on a desktop, over a split's panes
 /// and over a zoomed one, whose header is the way back to the split.
 pub(super) const fn shows(desk: &Desk, several: bool) -> bool {
@@ -35,7 +49,6 @@ pub(super) fn view(desk: &Desk, id: &ResourceId, focused: bool, t: &Tokens) -> E
     let s = &t.space;
     let presentation = desk.addressable_of(id).map(|a| a.presentation(desk));
     let known = presentation.is_some();
-    let name = (presentation.as_ref()).map_or_else(|| desk.unnamed_pane(id), |p| p.name.clone());
     let wash = if focused {
         t.roles.wash.current.paint()
     } else {
@@ -44,7 +57,7 @@ pub(super) fn view(desk: &Desk, id: &ResourceId, focused: bool, t: &Tokens) -> E
     let ground = t.roles.layer.ground.paint();
     // The glyph's place stands before its details arrive, so the name
     // beside it never shifts; the glyph fades in there with the name.
-    let glyph = presentation.map(|p| {
+    let glyph = presentation.as_ref().map(|p| {
         let mark = tile::mark(
             &p.identity,
             desk.activities.mark(id),
@@ -54,6 +67,7 @@ pub(super) fn view(desk: &Desk, id: &ResourceId, focused: bool, t: &Tokens) -> E
         );
         motion::turn(mark.key("pane-glyph"), t)
     });
+    let name = presentation.map_or_else(|| desk.unnamed_pane(id), |p| p.name);
     let glyph = el()
         .size(t.icon.size.sm, t.icon.size.sm)
         .a11y_hidden()
@@ -118,7 +132,8 @@ pub(super) fn view(desk: &Desk, id: &ResourceId, focused: bool, t: &Tokens) -> E
         .fill(wash)
         .child(glyph)
         .child(title(name, known, ink.paint(), t))
-        .child(actions);
+        .child(actions)
+        .children(crate::features::pane_control(desk, id, t));
     if floats(desk) {
         // Over the pane's first row, on the pane's own ground so the row's
         // text never shows through, and only while the pointer is on the

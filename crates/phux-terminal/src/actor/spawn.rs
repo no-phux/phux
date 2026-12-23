@@ -40,8 +40,8 @@ pub(super) const PTY_CHANNEL_DEPTH: usize = 128;
 
 /// PTY-side resources of a [`TerminalActor`](crate::actor::TerminalActor).
 ///
-/// Drop order is the reverse of declaration: writer thread (VEOF), reader
-/// dup, child, then the master. Dropping the reader hangs up a master the
+/// Drop order is the reverse of declaration: writer thread, reader dup,
+/// child, then the master. Dropping the reader hangs up a master the
 /// poller was still holding.
 pub(crate) struct PtyOwned {
     /// Master handle, kept for resize ioctls and the writer's termios checks.
@@ -235,10 +235,18 @@ pub(super) fn send_pty_chunk(
     }
 }
 
-/// Duplicate the master for the reader. `F_DUPFD_CLOEXEC` keeps the dup out of
-/// pane children. `O_NONBLOCK` is a status flag on the shared open file
-/// description, so [`super::park::set_nonblock`] applies to the writer too.
-fn dup_master_reader(master: &dyn MasterPty) -> Result<std::fs::File, TerminalActorError> {
+/// Duplicate the master, for the reader and for the writer. `F_DUPFD_CLOEXEC`
+/// keeps the dup out of pane children. `O_NONBLOCK` is a status flag on the
+/// shared open file description, so [`super::park::set_nonblock`] on the
+/// reader applies to the writer too.
+///
+/// The writer is this dup and not `MasterPty::take_writer`: that writer
+/// types a newline and the tty's `VEOF` into the pane when it is dropped,
+/// which happens while the pane's program is still running (the hangup
+/// comes after). A shell reads that as end of input, but a program that
+/// forwards its keys (a nested `phux attach`, `ssh`, another multiplexer)
+/// sends Enter and Ctrl-D on to whatever it is showing.
+fn dup_master(master: &dyn MasterPty) -> Result<std::fs::File, TerminalActorError> {
     use std::os::fd::{BorrowedFd, FromRawFd, OwnedFd};
     let raw = master
         .as_raw_fd()
@@ -260,14 +268,12 @@ fn start_pty_bridge(
     child: Box<dyn Child + Send + Sync>,
     drain_budget: std::time::Duration,
 ) -> Result<SpawnedPty, TerminalActorError> {
-    let reader = dup_master_reader(&*master)?;
+    let reader = dup_master(&*master)?;
     // One open file description backs the master, reader, and writer.
     // `O_NONBLOCK` is shared, so writes wait out `EAGAIN` instead of
     // treating it as fatal. Only the reader consumes output.
     super::park::set_nonblock(&reader).map_err(|err| TerminalActorError::PtyIo(err.to_string()))?;
-    let writer = master
-        .take_writer()
-        .map_err(|e| TerminalActorError::PtyIo(e.to_string()))?;
+    let writer: Box<dyn std::io::Write + Send> = Box::new(dup_master(&*master)?);
     let master = Arc::new(Mutex::new(master));
     // The writer inspects termios before writes; `PtyOwned::master` keeps the
     // other clone for resize ioctls.

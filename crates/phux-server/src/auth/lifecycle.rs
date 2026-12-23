@@ -322,6 +322,29 @@ fn record_credential_seen_unlocked(
     Ok(())
 }
 
+/// Hold credential `id` (`phux pair --confirm`) or release it. Admission
+/// takes nothing issued in the future, so a held credential is dated
+/// [`Timestamp::MAX`] and released by dating it now.
+pub fn hold_credential(path: &Path, id: &str, held_back: bool) -> Result<(), AuthError> {
+    with_lock(path, |held| {
+        let mut file = load_file_for_update(path)?;
+        let issued_at = if held_back {
+            Timestamp::MAX
+        } else {
+            Timestamp::now()
+        };
+        let mut found = false;
+        for record in file.credentials.iter_mut().filter(|record| record.id == id) {
+            record.issued_at = issued_at;
+            found = true;
+        }
+        if !found {
+            return Err(AuthError::CredentialNotFound(id.to_owned()));
+        }
+        commit(path, &file, held).map(|_| ())
+    })
+}
+
 /// Revoke every generation of a credential for future connection attempts.
 pub fn revoke_credential(path: &Path, id: &str) -> Result<CommitOutcome, AuthError> {
     with_lock(path, |held| {

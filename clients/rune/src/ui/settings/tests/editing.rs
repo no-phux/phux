@@ -1,6 +1,6 @@
 //! The app-owned editor survives Rune's range-based history and buffer reuse.
 use super::*;
-use rune::accesskit::{ActionData, Node, NodeId, Role, TextPosition, TextSelection, TreeUpdate};
+use rune::a11y::{ActionData, Node, NodeId, Role, TextPosition, TextSelection, TreeUpdate};
 
 fn node(tree: &TreeUpdate, id: NodeId) -> &Node {
     &tree
@@ -139,14 +139,14 @@ fn long_unicode_search_paste_replacement_undo_and_redo_keep_the_editor() {
         rt.frame(0.0);
         assert_eq!(rt.state.settings_ui.query.text, expected);
         shortcut(&mut rt, 'a', false);
-        rt.paste("clipboard");
+        rt.paste("closing");
         rt.frame(0.0);
-        assert_eq!(rt.state.settings_ui.query.text, "clipboard");
-        assert!(rt.find("set-copy-select").is_some());
+        assert_eq!(rt.state.settings_ui.query.text, "closing");
+        assert!(rt.find("set-confirm-close").is_some());
         shortcut(&mut rt, 'z', false);
         assert_eq!(rt.state.settings_ui.query.text, expected);
         shortcut(&mut rt, 'z', true);
-        assert_eq!(rt.state.settings_ui.query.text, "clipboard");
+        assert_eq!(rt.state.settings_ui.query.text, "closing");
         shortcut(&mut rt, 'z', false);
         shortcut(&mut rt, 'z', false);
         assert!(rt.state.settings_ui.query.text.is_empty());
@@ -172,7 +172,12 @@ fn query_field(tree: &TreeUpdate) -> (NodeId, &Node) {
 fn paste_long_search(rt: &mut Runtime<Desk>) -> (String, NodeId, NodeId) {
     assert!(rt.accessibility_action("settings-query", Action::Focus, None));
     rt.frame(0.0);
-    let pasted = "font 🦀 日本語 e\u{301} ".repeat(3072);
+    // Exercise the same long line and UTF-8 boundaries without forcing
+    // thousands of alternating font fallback runs on headless hosts.
+    let pasted = format!(
+        "font 🦀 日本語 e\u{301} {} 🦀 e\u{301}",
+        "日本語".repeat(8192)
+    );
     assert!(pasted.len() > 64 * 1024);
     rt.paste(&pasted);
     rt.frame(0.0);

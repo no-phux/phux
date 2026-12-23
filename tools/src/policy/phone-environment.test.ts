@@ -119,6 +119,110 @@ qualify_source
   expect(env["REFUSED"]).toContain("linked worktree");
 });
 
+test("the default delivery ignores inherited local qualification", () => {
+  const env = environment(
+    false,
+    `
+load_config() { :; }
+git() { return 0; }
+newest_green() { echo main; }
+deliver() { echo MODE=$local_mode; }
+local_mode=true main
+`,
+  );
+  expect(env["MODE"]).toBe("false");
+});
+
+test("an unreadable checkout cannot qualify", () => {
+  const env = environment(
+    true,
+    `
+die() { echo "REFUSED=$*"; exit 1; }
+require_clean "$HOME/missing" 2>/dev/null
+`,
+    1,
+  );
+  expect(env["REFUSED"]).toContain("cannot inspect");
+});
+
+test("local delivery tests the fetched main without consulting Actions", () => {
+  const env = environment(
+    true,
+    `
+git() { case "$1" in fetch) return 0 ;; rev-parse) echo latest ;; *) exit 2 ;; esac; }
+gh() { exit 3; }
+deliver() { echo "MODE=$local_mode"; echo "TARGET=$1"; }
+local_delivery
+`,
+  );
+  expect(env["MODE"]).toBe("true");
+  expect(env["TARGET"]).toBe("latest");
+});
+
+test("an unchanged main retries the signed build without requiring Actions", () => {
+  const env = environment(
+    true,
+    `
+mkdir -p "$home/out/previous"
+echo previous > "$home/built"
+echo previous > "$home/out/previous/rev"
+git() { case "$1" in fetch|merge-base|diff) return 0 ;; rev-parse) echo latest ;; *) exit 2 ;; esac; }
+gh() { exit 3; }
+deliver() { echo "TARGET=$1"; }
+local_delivery
+`,
+  );
+  expect(env["TARGET"]).toBe("previous");
+});
+
+test("a failed local qualification invalidates the previous receipt and stops delivery", () => {
+  const env = environment(
+    true,
+    `
+mkdir -p "$home/qualification"
+echo previous > "$home/qualification/passed"
+git() { return 0; }
+local_proof() { return 1; }
+rev=latest short=latest
+trap 'if [[ -e "$home/qualification/passed" ]]; then echo RECEIPT=yes; fi' EXIT
+qualify_local "$HOME"
+echo BUILT=yes
+`,
+    1,
+  );
+  expect(env["RECEIPT"]).toBeUndefined();
+  expect(env["BUILT"]).toBeUndefined();
+});
+
+for (const failure of ["none", "quic", "wss"]) {
+  test(`local proof requires both native transports (failure: ${failure})`, () => {
+    const env = environment(
+      true,
+      `
+home="$HOME" rev=latest short=latest
+mkdir "$HOME/clients" "$HOME/clients/rune" "$home/qualification"
+git() { return 0; }
+cargo() {
+    case "$1 $2" in
+        "build --locked") echo '{"reason":"compiler-artifact","target":{"name":"phux"},"executable":"/bin/bash"}' ;;
+        "test --locked") echo TEST >> "$HOME/steps" ;;
+        "xtask ios")
+            if [[ "$3" == build ]]; then echo SIM >> "$HOME/steps"; return; fi
+            [[ "$7" == "$home/qualification/phux" && -x "$7" ]] || exit 2
+            echo "$9" >> "$HOME/steps"
+            [[ "$9" != "${failure}" ]] ;;
+        *) return 1 ;;
+    esac
+}
+trap 'echo "STEPS=$(paste -sd, "$HOME/steps")"' EXIT
+local_proof "$HOME"
+`,
+      failure === "none" ? 0 : 1,
+    );
+    expect(env["STEPS"]).toBe(failure === "quic" ? "TEST,SIM,quic" : "TEST,SIM,quic,wss");
+  });
+}
+
 test("phone packaging stages deployment modes without changing the private profile", () => {
   const env = environment(
     false,
@@ -139,6 +243,7 @@ cargo() {
     done
     printf "MASK_%s=%s\\n" "$kind" "$(umask)"
     mkdir -p "$dest/site"
+    printf '{"revision":"main","target":"aarch64-apple-ios","profile":"release"}' >"$dest/build.json"
     printf fixture-ipa >"$dest/site/PhuxRune.ipa"
 }
 curl() { cat "$out/ota/site/PhuxRune.ipa"; }

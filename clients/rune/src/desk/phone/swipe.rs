@@ -276,6 +276,12 @@ impl Desk {
     /// lift goes (or whether it would) changed. Otherwise only live values
     /// moved.
     pub(super) fn page_move(&mut self, dx: f32, tx: &mut rune::Tx) -> bool {
+        // A stand-in on the stage owns the gesture until its switch settles:
+        // a drag that slipped in before the terminal went inert must not
+        // uncover the old page or drop the switch it is waiting on.
+        if self.switch_covers() {
+            return false;
+        }
         let w = self.stage_w();
         let next = self.page_target(dx);
         let shown = match &next {
@@ -293,6 +299,10 @@ impl Desk {
         let Some(phone) = self.phone.as_mut() else {
             return false;
         };
+        // A previous page's arrival ends with this drag: snapping to the
+        // new finger must not leave its arrival pending, or the next poll
+        // would pull the page home under the finger.
+        phone.follow.settle_page();
         let swipe = &mut phone.swipe;
         let parked = swipe.leaving.is_some() || swipe.arrival.is_some();
         let reshaped = !swipe.paging || parked || swipe.beside != next || swipe.lit != past;
@@ -302,7 +312,6 @@ impl Desk {
         swipe.lit = past;
         swipe.arrival = None;
         swipe.leaving = None;
-        swipe.switch.covered = None;
         phone.follow.page_at(shown, w, share);
         if let Some(touch) = phone.touch.as_mut()
             && tick(&mut touch.across.past, past)
@@ -336,6 +345,14 @@ impl Desk {
     /// was, either way at the finger's speed. A flick into another session
     /// must still have crossed a tab's worth.
     pub(super) fn page_release(&mut self, across: &Across, time: f64) {
+        // A drag that never paged (it arrived under a stand-in), or that
+        // finds a stand-in over the stage, leaves that switch untouched.
+        let paging =
+            self.phone.as_ref().is_some_and(|phone| phone.swipe.paging) && !self.switch_covers();
+        if !paging {
+            self.end_swipe();
+            return;
+        }
         let dx = across.dx;
         let w = self.stage_w();
         let next = self.page_target(dx).filter(|next| {
@@ -368,16 +385,15 @@ impl Desk {
         // waits, the page parked off the stage and where it goes in its place.
         let landed = self.page_key() != leaving && !self.switch_pending();
         let clock = self.clock;
-        let covered = (!landed).then(|| self.covering(clock));
+        let covered = if landed { None } else { self.covering(clock) };
         let Some(phone) = self.phone.as_mut() else {
             return;
         };
         let way = dx.signum();
+        phone.follow.settle_page();
         phone.swipe.arrival = Some(way);
         phone.swipe.leaving = (!landed).then_some((leaving, clock));
-        if let Some(covered) = covered {
-            phone.swipe.switch.covered = covered;
-        }
+        phone.swipe.switch.covered = covered;
         let beside = landed.then_some(shown - way * w);
         phone.follow.page_away(way * w, speed, beside);
     }

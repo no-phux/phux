@@ -3,6 +3,7 @@
 
 use crate::ui::tokens::Voice;
 use crate::ui::tokens::layout::STATUS;
+use phux_client_core::other_major::{Older, older_side};
 use phux_protocol::ids::ResourceId;
 use rune::{El, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Progress};
@@ -39,7 +40,20 @@ fn touchable(button: El, t: &Tokens) -> El {
 
 /// The refusal says the server is the one behind.
 fn server_behind(words: &str) -> bool {
-    words.contains("update the phux server")
+    match older_side(words) {
+        Older::Server(_) => true,
+        Older::Client(_) => false,
+        Older::Unknown => words.contains("update the phux server"),
+    }
+}
+
+/// The server's sentence, where it says more than which side is behind.
+fn more(words: &str) -> String {
+    if older_side(words) == Older::Unknown {
+        format!(" {words}")
+    } else {
+        String::new()
+    }
 }
 
 /// Whether this computer's updates can fix `standing`. The app can always
@@ -83,18 +97,23 @@ fn words(standing: &Standing, machine: &str, remote: bool) -> (&'static str, Str
             "Update the phux server",
             format!(
                 "This app is newer than the server on {machine}, and updating it happens there: \
-                 run `phux update` on {machine}, then retry. {words}"
+                 run `phux update` on {machine}, then retry.{}",
+                more(words)
             ),
         ),
         Standing::Incompatible(words) if server_behind(words) => (
             "Update the phux server",
-            format!("This app is newer than the server on {machine}. {words}"),
+            format!(
+                "This app is newer than the server on {machine}.{}",
+                more(words)
+            ),
         ),
         Standing::Incompatible(words) => (
             "Update Phux",
             format!(
                 "The server on {machine} was upgraded past this app, so they can't talk. Your \
-                 sessions are safe. {words}"
+                 sessions are safe.{}",
+                more(words)
             ),
         ),
         Standing::Unreachable(why) => ("Can't reach phux", why.clone()),

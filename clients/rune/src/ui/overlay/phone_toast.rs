@@ -252,16 +252,19 @@ fn drawn_pill(entry: &ToastEntry<Notice>, undo: bool, t: &Tokens) -> El {
     toast_column(t).items_center().child(pill)
 }
 
-/// A short message centres beside Dismiss; a long one keeps Dismiss at
-/// the top of the scroller, within reach on the first screen.
-fn words(notice: &Notice, t: &Tokens) -> El {
+fn notice_font(t: &Tokens) -> rune::TextStyle {
     // At accessibility sizes the caption also scales. Its shorter lines
     // leave the offer in view beside the drawn keyboard on compact phones.
-    let font = if t.large_text() {
+    if t.large_text() {
         t.phone.caption
     } else {
         t.phone.label
-    };
+    }
+}
+
+/// A short message centres beside Dismiss; a long one keeps Dismiss at
+/// the top of the scroller, within reach on the first screen.
+fn words(notice: &Notice, t: &Tokens) -> El {
     col()
         .grow(1.0)
         .min_w(0.0)
@@ -269,7 +272,7 @@ fn words(notice: &Notice, t: &Tokens) -> El {
         .center()
         .child(
             notice_text(notice, t)
-                .font(font)
+                .font(notice_font(t))
                 .color(t.roles.text.text.paint())
                 .w_full()
                 .wrap_anywhere(),
@@ -347,7 +350,7 @@ fn card(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
                 .on_press(move |d: &mut Desk| d.take_offer_of(id))
                 .child(
                     text(label)
-                        .font(t.phone.label.semibold())
+                        .font(notice_font(t).semibold())
                         .color(t.roles.accent.accent_text.paint())
                         .align(rune::Align::Center)
                         .w_full()

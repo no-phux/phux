@@ -21,6 +21,7 @@ fn answering_a_question_chip_keeps_the_terminal_keyboard() {
             text: "Deploy to prod?".into(),
             suggestions: vec!["y".into(), "n".into()],
             waiting_seconds: None,
+            resource: None,
         },
         &[],
     );

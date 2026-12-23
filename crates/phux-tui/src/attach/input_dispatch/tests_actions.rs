@@ -216,7 +216,7 @@ fn new_window_parks_pending_and_emits_a_sized_unbound_spawn() {
     let mut workspace = ArrangementDoc::single(tid(1));
     let effects = run(&bare_action("new-tab"), &mut workspace);
     let (_, pending, frame) = effects.spawn_window.expect("new-tab parks a SPAWN");
-    assert_eq!(pending.name, "2", "the default name skips the in-use \"1\"");
+    assert_eq!(pending.name, "", "nobody named it");
     // One leaf fills the 80x23 content rect (row 0 is the rail).
     assert_eq!(spawn_initial_size_of(&frame), Some((80, 23)));
     assert!(

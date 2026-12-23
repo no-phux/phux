@@ -155,11 +155,11 @@ fn notification_corner_and_hover_switches_change_independently() {
     rt.update(|_, tx| tx.scroll_into_view("set-tab-previews"));
     settle_frames(&mut rt, 3, 1.0);
     let mut expected = rt.state.settings.chrome;
-    assert_eq!(expected.notice_corner, NoticeCorner::BottomLeft);
+    assert_eq!(expected.notice_corner, NoticeCorner::BottomRight);
     assert!(expected.hover_peek && expected.tab_previews);
     press(&mut rt, "settings-notice-corner");
     if rune::popup_menu_supported() {
-        assert_eq!(rt.popup_menu().unwrap().selected_id(), Some("bottom-left"));
+        assert_eq!(rt.popup_menu().unwrap().selected_id(), Some("bottom-right"));
         rt.resolve_popup(Some("top-right")).expect("corner menu");
         rt.frame(1.0);
     } else {

@@ -1,5 +1,7 @@
 //! Phone drafts belong to one server incarnation and one terminal. Enter
 //! edits the draft; only Send submits it, as one acknowledged paste + Enter.
+//! A Send during a redial, or behind an unresolved delivery, keeps the draft
+//! and its last settlement instead of inventing a new submission.
 use std::collections::HashMap;
 
 use phux_client_runtime::control::DeliveryOutcome;
@@ -9,6 +11,15 @@ use rune::{TextEdit, Tx};
 use super::super::{Desk, NoticeKind, Pending};
 
 pub(crate) const FIELD: &str = "phone-composer-field";
+
+enum SendAdmission {
+    Accepted {
+        delivery: u64,
+        ready_before_submit: bool,
+    },
+    ConnectionChanged,
+    CheckPane,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Owner {
@@ -188,35 +199,48 @@ impl Desk {
             return;
         }
         let text = draft.edit.text.clone();
-        let Some((id, ready_before_submit)) = self.enqueue_composer(owner, &text, confirmed) else {
-            self.say(
+        match self.enqueue_composer(owner, &text, confirmed) {
+            SendAdmission::Accepted {
+                delivery: id,
+                ready_before_submit,
+            } => {
+                if let Some(draft) = self
+                    .phone
+                    .as_mut()
+                    .and_then(|p| p.composer.draft_mut(owner))
+                {
+                    draft.sending = Some(Submission {
+                        id,
+                        text,
+                        ready_before_submit,
+                    });
+                    draft.delivery = None;
+                }
+            }
+            SendAdmission::ConnectionChanged => self.say(
                 NoticeKind::Error,
                 "Connection changed. Your draft was kept.",
-            );
-            return;
-        };
-        if let Some(draft) = self
-            .phone
-            .as_mut()
-            .and_then(|p| p.composer.draft_mut(owner))
-        {
-            draft.sending = Some(Submission {
-                id,
-                text,
-                ready_before_submit,
-            });
-            draft.delivery = None;
+            ),
+            SendAdmission::CheckPane => self.say(
+                NoticeKind::Error,
+                "Draft kept. Check the pane before sending again.",
+            ),
         }
     }
 
-    fn enqueue_composer(&self, owner: &Owner, text: &str, confirmed: bool) -> Option<(u64, bool)> {
-        let client = self.connection.client.as_ref()?;
-        let epoch = self.connection.view_epoch;
-        let delivery = client.with_control(|control| {
-            if control.connection_epoch() != epoch
+    fn enqueue_composer(&self, owner: &Owner, text: &str, confirmed: bool) -> SendAdmission {
+        let Some(client) = self.connection.client.as_ref() else {
+            return SendAdmission::ConnectionChanged;
+        };
+        let admission = client.with_control(|control| {
+            if control.connection_epoch() != self.connection.view_epoch
                 || control.server().map(|server| &server.id) != Some(&owner.server)
+                || crate::desk::input::redialing(control)
             {
-                return None;
+                return SendAdmission::ConnectionChanged;
+            }
+            if control.delivery_fenced(&owner.terminal) {
+                return SendAdmission::CheckPane;
             }
             let ready_before_submit = control.input_ready(&owner.terminal);
             let delivery = if confirmed && ready_before_submit {
@@ -224,11 +248,16 @@ impl Desk {
             } else {
                 control.apply_composed_line(&owner.terminal, text)
             };
-            Some((delivery, ready_before_submit))
-        })?;
-        client.wake();
-        client.nudge();
-        Some(delivery)
+            SendAdmission::Accepted {
+                delivery,
+                ready_before_submit,
+            }
+        });
+        if matches!(admission, SendAdmission::Accepted { .. }) {
+            client.wake();
+            client.nudge();
+        }
+        admission
     }
 
     pub(in crate::desk) fn composer_delivered(

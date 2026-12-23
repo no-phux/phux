@@ -7,7 +7,8 @@ use phux_protocol::ids::OperationId;
 pub(super) fn queue(r: &mut Retirement) -> Result<Option<OperationId>, String> {
     let client = r.scope.owner.clone();
     let organization = client.organization();
-    let Some((key, _, mut doc, _)) = organization.arrangement_document(&r.scope.session) else {
+    let Some((key, revision, mut doc, _)) = organization.arrangement_document(&r.scope.session)
+    else {
         request_arrangement(r, &client);
         return Ok(None);
     };
@@ -41,7 +42,7 @@ pub(super) fn queue(r: &mut Retirement) -> Result<Option<OperationId>, String> {
             return Err("Owned entry identity changed before cleanup; no mutation sent.".into());
         }
         control
-            .replace_arrangement(r.scope.session, &doc)
+            .replace_arrangement(r.scope.session, revision, &doc)
             .map(Some)
             .map_err(|why| format!("Owned cleanup was not queued: {why}"))
     })

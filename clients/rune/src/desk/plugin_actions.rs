@@ -41,6 +41,9 @@ mod session;
 mod shutdown;
 mod ui_scope;
 
+/// The wake that looks at plugin actions again.
+const ACTIONS_WAKE: rune::WakeKey = rune::WakeKey::new(0x706c_7567_6163_7473);
+
 impl Desk {
     pub(super) fn refresh_plugin_actions(&mut self) {
         if self.plugins.actions.loading.is_some() || self.native.is_some() {
@@ -116,7 +119,10 @@ impl Desk {
             self.refresh_plugin_actions();
         }
         if !cfg!(test) && native_desktop {
-            tx.wake_after(Duration::from_secs(1));
+            // Keyed: one deadline that each poll moves. A plain `wake_after`
+            // here left one deadline per poll, so every frame of an
+            // animation came back as a frame a second later, for ever.
+            tx.wake_after_key(ACTIONS_WAKE, Duration::from_secs(1));
         }
         let actions = self.pump_plugin_actions();
         let dialogue = self.pump_plugin_dialogue();
@@ -272,7 +278,11 @@ fn capture_target(
     focus: Option<&ResourceId>,
     group: Option<[u8; 16]>,
 ) -> ActionTarget {
-    capture_target_in_session(control, focus, group, control.selected_session())
+    // The pane's own session: the selected one is ahead of it during a switch.
+    let session = (focus.zip(control.topology()))
+        .and_then(|(focus, topology)| super::view_intent::resource_session(topology, focus))
+        .or_else(|| control.selected_session());
+    capture_target_in_session(control, focus, group, session)
 }
 
 fn capture_target_in_session(

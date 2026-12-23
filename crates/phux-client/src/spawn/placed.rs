@@ -35,6 +35,9 @@ pub struct PlacedSpawn {
 struct SpawnIntent {
     launch: LaunchSpec,
     operation: OperationId,
+    /// Seconds a retained spawn stays, exited, in its layout with its
+    /// screen (ADR-0124); `0` asks for the server default.
+    retain_secs: Option<u32>,
 }
 
 /// Why placed spawn could not return a live Terminal handle.
@@ -114,8 +117,8 @@ impl PlacedSpawn {
     /// Adapt the launch options shared with the original unplaced spawn.
     ///
     /// # Errors
-    /// Refuses timed retention rather than pretending that a durable exit
-    /// result implements it.
+    /// Refuses resource fields a placed create cannot carry and a ratio
+    /// outside (0, 1).
     pub fn from_spawn_frame(
         frame: FrameKind,
         dir: SplitDir,
@@ -230,11 +233,6 @@ impl SpawnIntent {
         else {
             return Err(PlacedSpawnError::Invalid("expected a Terminal spawn"));
         };
-        if resource.as_ref().is_some_and(|r| r.retain_secs.is_some()) {
-            return Err(PlacedSpawnError::Invalid(
-                "placed spawn does not support timed screen retention",
-            ));
-        }
         if resource.as_ref().is_some_and(|r| {
             r.kind != ResourceKind::Terminal || r.parent.is_some() || r.bind_instance
         }) {
@@ -244,6 +242,7 @@ impl SpawnIntent {
         }
         Ok(Self {
             launch: launch_spec(command, cwd, env, agent_session, provenance),
+            retain_secs: resource.as_ref().and_then(|r| r.retain_secs),
             operation: resource
                 .and_then(|r| r.idempotency_key)
                 .unwrap_or_else(org::mint_operation),
@@ -259,6 +258,7 @@ impl SpawnIntent {
         placement: CreatePlacement,
     ) -> Result<SpawnResult, PlacedSpawnError> {
         let operation = self.operation;
+        let retain_secs = self.retain_secs;
         let program = self
             .launch
             .command
@@ -270,9 +270,14 @@ impl SpawnIntent {
             kind: ResourceKind::Terminal,
             launch: Some(Box::new(self.launch)),
             name: None,
-            on_exit: ExitPolicy::Remove,
+            on_exit: if retain_secs.is_some() {
+                ExitPolicy::Retain
+            } else {
+                ExitPolicy::Remove
+            },
             launch_mode: LaunchMode::Immediate,
             placement: Some(Box::new(placement)),
+            retain_secs,
         };
         match org::commit(conn, request_id, command).await {
             Ok(receipt) if receipt.authority == Some(authority) => {
@@ -439,6 +444,33 @@ fn legacy_result(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_placed_spawn_carries_its_retention() {
+        let frame = |secs: Option<Option<u32>>| FrameKind::SpawnResource {
+            request_id: 1,
+            group: phux_protocol::ids::GroupId::new(1),
+            command: None,
+            cwd: None,
+            env: None,
+            term: None,
+            satellite: None,
+            owner_terminal: None,
+            agent_session: None,
+            initial_size: None,
+            resource: secs.map(|secs| {
+                Box::new(
+                    phux_protocol::wire::frame::SpawnResource::default().with_retain_secs(secs),
+                )
+            }),
+        };
+        let retain = |secs: Option<Option<u32>>| {
+            SpawnIntent::from_frame(frame(secs), None).map(|i| i.retain_secs)
+        };
+        assert!(matches!(retain(None), Ok(None)));
+        assert!(matches!(retain(Some(Some(0))), Ok(Some(0))));
+        assert!(matches!(retain(Some(Some(30))), Ok(Some(30))));
+    }
 
     #[test]
     fn a_pane_missing_from_the_layout_is_not_placed() {

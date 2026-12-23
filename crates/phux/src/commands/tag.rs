@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use phux_client::pane_requests::TagAction as Performed;
 use phux_client::selector;
 use phux_client::tags::TagError;
 use phux_protocol::ids::ResourceId;
@@ -24,10 +25,10 @@ pub(crate) fn run(args: crate::commands::TagArgs, socket: Option<PathBuf>) -> Ex
     };
     ctx::run_local(socket, json, |ctx| {
         let selector = crate::commands::targets::parse_target(Some(target))?;
-        let op = match &action {
-            TagAction::Ls { .. } => phux_client::tags::TagOp::List,
-            TagAction::Add { tags, .. } => phux_client::tags::TagOp::Add(tags),
-            TagAction::Rm { tags, .. } => phux_client::tags::TagOp::Remove(tags),
+        let (op, performed) = match &action {
+            TagAction::Ls { .. } => (phux_client::tags::TagOp::List, Performed::Ls),
+            TagAction::Add { tags, .. } => (phux_client::tags::TagOp::Add(tags), Performed::Add),
+            TagAction::Rm { tags, .. } => (phux_client::tags::TagOp::Remove(tags), Performed::Rm),
         };
         let outcome = ctx
             .rt
@@ -41,7 +42,7 @@ pub(crate) fn run(args: crate::commands::TagArgs, socket: Option<PathBuf>) -> Ex
         for message in outcome.interleaved {
             warn!("partial results — {message}");
         }
-        Ok(print_rows(json, &outcome.rows))
+        Ok(print_rows(json, performed, &outcome.rows))
     })
 }
 
@@ -67,33 +68,13 @@ fn tag_refusal(ctx: &Ctx<PathBuf>, target: &str, err: TagError) -> Refusal {
 }
 
 /// Print the per-pane tag rows: the human table (a pane's selector and its
-/// tags per row) or, under `--json`, the stable document [`tags_document`]
-/// pins.
-fn print_rows(json: bool, rows: &[(ResourceId, Vec<String>)]) -> ExitCode {
+/// tags per row) or, under `--json`, [`phux_client::tags::tag_document`].
+fn print_rows(json: bool, action: Performed, rows: &[(ResourceId, Vec<String>)]) -> ExitCode {
     if json {
-        return crate::output::json(&tags_document(rows));
+        return crate::output::json(&phux_client::tags::tag_document(action, rows));
     }
     tags_table(rows).print();
     ExitCode::SUCCESS
-}
-
-/// The `phux tag --json` document (`docs/agents.md`), shared by `ls` and the
-/// post-write state of `add` / `rm`: one row per Terminal with its canonical
-/// selector and its full tag list as read back from the server.
-fn tags_document(rows: &[(ResourceId, Vec<String>)]) -> serde_json::Value {
-    let terminals: Vec<_> = rows
-        .iter()
-        .map(|(id, tags)| {
-            serde_json::json!({
-                "terminal": selector::format_terminal_id(id),
-                "tags": tags,
-            })
-        })
-        .collect();
-    serde_json::json!({
-        "schema_version": 1,
-        "terminals": terminals,
-    })
 }
 
 /// The tag table: each pane's canonical, reusable selector and its tags.
@@ -138,20 +119,21 @@ mod tests {
             ),
             (ResourceId::satellite("edge", 3), Vec::new()),
         ];
-        let doc = tags_document(&rows);
+        let doc = phux_client::tags::tag_document(Performed::Add, &rows);
         assert_eq!(doc["schema_version"], 1);
-        let terminals = doc["terminals"].as_array().unwrap();
-        assert_eq!(terminals.len(), 2);
-        assert_eq!(terminals[0]["terminal"], "@7");
-        assert_eq!(terminals[0]["tags"][0], "build");
-        assert_eq!(terminals[0]["tags"][1], "ci");
-        assert_eq!(terminals[1]["terminal"], "edge/@3");
+        assert_eq!(doc["action"], "add");
+        assert_eq!(doc["terminals"].as_array().map(Vec::len), Some(2));
+        let (first, second) = (&doc["terminals"][0], &doc["terminals"][1]);
+        assert_eq!(first["terminal"], "@7");
+        assert_eq!(first["tags"][0], "build");
+        assert_eq!(first["tags"][1], "ci");
+        assert_eq!(second["terminal"], "edge/@3");
         assert_eq!(
-            terminals[1]["tags"].as_array().map(Vec::len),
+            second["tags"].as_array().map(Vec::len),
             Some(0),
             "an untagged Terminal is an empty list, never an absent key"
         );
-        // Exactly the two top-level keys, so additive growth is deliberate.
-        assert_eq!(doc.as_object().map(serde_json::Map::len), Some(2));
+        // Exactly these top-level keys, so additive growth is deliberate.
+        assert_eq!(doc.as_object().map(serde_json::Map::len), Some(3));
     }
 }

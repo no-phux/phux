@@ -232,11 +232,7 @@ fn retry_activations(remote: bool) {
                 rt.key(crate::keys::plain(rune::Key::Text(" ".into())));
             }
             "accessibility" => {
-                assert!(rt.accessibility_action(
-                    "machine-retry",
-                    rune::accesskit::Action::Click,
-                    None
-                ));
+                assert!(rt.accessibility_action("machine-retry", rune::a11y::Action::Click, None));
             }
             "cancel" => press_retry(&mut rt, rune::TouchPhase::Cancelled),
             _ => unreachable!(),

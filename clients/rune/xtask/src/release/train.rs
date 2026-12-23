@@ -8,9 +8,9 @@ use anyhow::{Context, Result, bail};
 use serde_json::Value;
 
 use super::{
-    BRANCH, LOCK, MANIFEST, NEWS, NOTES, PATHS, PRIOR_FAILURES, STUCK_SECONDS, Shell,
-    WORKFLOW_FILE, already_reported, bump, news, next_version, notes, shippable, stuck_exit,
-    stuck_line,
+    BRANCH, GREEN_SEARCH, LOCK, MANIFEST, NEWS, NOTES, PATHS, PRIOR_FAILURES, STALE_SECONDS,
+    STUCK_SECONDS, Shell, WORKFLOW_FILE, already_reported, bump, news, next_version, notes,
+    shippable, stale_line, stuck_exit, stuck_line,
 };
 use crate::feed::{TAG_PREFIX, cargo_version};
 
@@ -117,7 +117,7 @@ impl Train<'_> {
         Ok(Some(logs))
     }
 
-    fn tag_step(&mut self, version: &str) -> Result<u8> {
+    pub(crate) fn tag_step(&mut self, version: &str) -> Result<u8> {
         let tag = format!("{TAG_PREFIX}{version}");
         let sha = self.sh.out(&[
             "git",
@@ -129,16 +129,11 @@ impl Train<'_> {
             "--",
             MANIFEST,
         ])?;
-        if self
-            .sh
-            .run(&["bun", "tools/main.ts", "ci-green", &sha])?
-            .code
-            == 0
-        {
-            self.sh.out(&["git", "tag", &tag, &sha])?;
+        if let Some(green) = self.green_release_commit(&sha)? {
+            self.sh.out(&["git", "tag", &tag, &green])?;
             self.sh
                 .out(&["git", "push", "origin", &format!("refs/tags/{tag}")])?;
-            self.print(format!("tagged {tag} at {sha}"));
+            self.print(format!("tagged {tag} at {green}"));
             return Ok(0);
         }
         let committed: i64 = self
@@ -164,6 +159,24 @@ impl Train<'_> {
         }
         self.print(line);
         Ok(1)
+    }
+
+    /// The bump commit if it is green, else the oldest green commit after it
+    /// on main. Every later commit still carries the bump's version, and a
+    /// bump that merged red can never go green itself.
+    fn green_release_commit(&mut self, bump: &str) -> Result<Option<String>> {
+        let range = format!("{bump}..HEAD");
+        let later = self
+            .sh
+            .out(&["git", "rev-list", "--reverse", "--first-parent", &range])?;
+        let candidates = std::iter::once(bump).chain(later.split_whitespace());
+        for sha in candidates.take(GREEN_SEARCH) {
+            let green = self.sh.run(&["bun", "tools/main.ts", "ci-green", sha])?;
+            if green.code == 0 {
+                return Ok(Some(sha.to_owned()));
+            }
+        }
+        Ok(None)
     }
 
     /// Find the same-repository bump; never arm a fork's matching branch.
@@ -235,10 +248,7 @@ impl Train<'_> {
             .run(&["bun", "tools/main.ts", "pr-ready-ci", &number, &head])?;
         if gate.code != 0 {
             self.print(format!("{}{}", gate.stdout, gate.stderr).trim());
-            self.print(format!(
-                "the {BRANCH} PR: guard did not authorize auto-merge; inspect pending or failed checks"
-            ));
-            return Ok(0);
+            return self.refused(&number, &head);
         }
         let view = self.sh.out(&[
             "gh",
@@ -274,13 +284,40 @@ impl Train<'_> {
         Ok(0)
     }
 
-    pub(crate) fn bump_step(&mut self, version: &str) -> Result<u8> {
-        if let Some(pr) = self.open_bump_pr()? {
-            return self.reconcile_bump_pr(&pr);
-        }
-        if self.env("RUNE_RELEASE_TAG_ONLY").is_some() {
+    /// A bump the guard refused: wait while its head is young, else rebuild
+    /// it on main. A head that old has failed, cancelled or lost its ci, and
+    /// nothing else would ever move it.
+    fn refused(&mut self, number: &str, head: &str) -> Result<u8> {
+        let waiting = format!(
+            "the {BRANCH} PR: guard did not authorize auto-merge; inspect pending or failed checks"
+        );
+        self.sh.out(&["git", "fetch", "-q", "origin", BRANCH])?;
+        let committed: i64 = self
+            .sh
+            .out(&["git", "show", "-s", "--format=%ct", head])?
+            .parse()?;
+        let age = self.now - committed;
+        if age <= STALE_SECONDS {
+            self.print(waiting);
             return Ok(0);
         }
+        let version = cargo_version(&self.read(MANIFEST)?)
+            .context("Cargo.toml has no version")?
+            .to_owned();
+        let Some((title, body)) = self.push_bump(&version)? else {
+            self.print(stale_line(head, age));
+            return Ok(1);
+        };
+        self.sh.out(&[
+            "gh", "pr", "edit", number, "--title", &title, "--body", &body,
+        ])?;
+        self.print(format!("{}; rebuilt it on main", stale_line(head, age)));
+        Ok(1)
+    }
+
+    /// Commit the next bump on top of this checkout and force-push it to
+    /// the release branch; `None` when nothing shippable changed.
+    fn push_bump(&mut self, version: &str) -> Result<Option<(String, String)>> {
         let previous = format!("{TAG_PREFIX}{version}");
         let range = format!("{previous}..HEAD");
         let log = self
@@ -289,7 +326,7 @@ impl Train<'_> {
         let changes = shippable(&log.lines().collect::<Vec<_>>());
         if changes.is_empty() {
             self.print(format!("nothing to ship since {previous}"));
-            return Ok(0);
+            return Ok(None);
         }
         let new = next_version(version)?;
         let (manifest, lock) = bump(&self.read(MANIFEST)?, &self.read(LOCK)?, &new)?;
@@ -313,6 +350,19 @@ impl Train<'_> {
             "Cut by rune-auto-release.yml. Merging tags it once ci is green.\n\n{}",
             self.read(NOTES)?
         );
+        Ok(Some((title, body)))
+    }
+
+    pub(crate) fn bump_step(&mut self, version: &str) -> Result<u8> {
+        if let Some(pr) = self.open_bump_pr()? {
+            return self.reconcile_bump_pr(&pr);
+        }
+        if self.env("RUNE_RELEASE_TAG_ONLY").is_some() {
+            return Ok(0);
+        }
+        let Some((title, body)) = self.push_bump(version)? else {
+            return Ok(0);
+        };
         let create = [
             "gh", "pr", "create", "--draft", "--base", "main", "--head", BRANCH,
         ];

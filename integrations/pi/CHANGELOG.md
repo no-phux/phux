@@ -4,6 +4,13 @@
 
 ### Features
 
+- **Renamed tools and arguments.** Use the phux MCP server's names: `phux_ls`
+  (was `phux_list`), `phux_agent_list` (was `phux_panes`), `phux_new` (was
+  `phux_create`), `phux_watch` (was `phux_watch_events`), `timeout_secs` (was
+  `timeout_seconds`) and `retain_secs` (was `retain_seconds`); `phux_watch` takes
+  `timeout_secs` in place of `duration_ms`. Old argument names are still accepted,
+  but no longer advertised. Old tool names are gone: update any `--tools` list or
+  `defaultTools` setting that names them.
 - Add native paste, acknowledged agent prompt, agent/resource wait, server status,
   and runtime-info tools while preserving branch-local aliases and lifecycle metadata.
 - Expose snapshot tail/unwrap, wait regex/output-only/tail, and retained spawn output.
@@ -16,6 +23,33 @@
   resolution, and reject broad raw write selectors rather than falling back to focus.
 - Preserve command exits, wait timeouts, delivery receipts/uncertainty, and
   output-only diagnostics without retrying mutations.
+
+## [0.13.1](https://github.com/no-phux/phux/compare/pi-extension-v0.13.0...pi-extension-v0.13.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **integrations:** stop at a phux of another protocol and say what to update ([6d168b9](https://github.com/no-phux/phux/commit/6d168b987ad5d40145a5dc85d5c6f71dac902e74))
+
+## [0.13.0](https://github.com/no-phux/phux/compare/pi-extension-v0.12.2...pi-extension-v0.13.0) (2026-12-22)
+
+
+### Features
+
+* **pi:** use the MCP tool and argument names ([#3779](https://github.com/no-phux/phux/issues/3779)) ([0335e62](https://github.com/no-phux/phux/commit/0335e62a0d3f039ba106b07f3f0990f8eba491e3))
+
+
+### Bug Fixes
+
+* **integrations:** report for a pane only when phux confirms it ([c1ec0af](https://github.com/no-phux/phux/commit/c1ec0af82154435ea4704a8e4d6b8a183aad133c))
+* **lease:** a --ttl take outlives the command ([#3841](https://github.com/no-phux/phux/issues/3841)) ([2e37f35](https://github.com/no-phux/phux/commit/2e37f3571673505215e8dc9f5135c252e238928e))
+
+## [0.12.2](https://github.com/no-phux/phux/compare/pi-extension-v0.12.1...pi-extension-v0.12.2) (2026-12-21)
+
+
+### Documentation
+
+* shorten the README and replace stale inventories with live references ([726b85b](https://github.com/no-phux/phux/commit/726b85b9678b23f27a9061d42667f25986664308))
 
 ## [0.12.1](https://github.com/no-phux/phux/compare/pi-extension-v0.12.0...pi-extension-v0.12.1) (2026-12-19)
 

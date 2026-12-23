@@ -3,11 +3,12 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use phux_client_core::layout::{ArrangementDoc, adopt_unarranged_groups, leaves};
+use phux_client_core::layout::{ArrangementDoc, adopt_unarranged_groups};
 use phux_client_core::org_ops::OrgOutcome;
 use phux_client_runtime::{Client, control::Status};
 use phux_protocol::ids::{ArrangementKey, OperationId, ResourceId, Revision, SessionKey};
 
+use crate::desk::layout::Held;
 use crate::desk::{Desk, NoticeKind};
 
 #[derive(Debug)]
@@ -33,29 +34,35 @@ pub(super) struct Placing {
     since: Instant,
 }
 
+/// A move takes a tab out of its layout, which its lock refuses, and a layout
+/// write in the other session could not lock it again.
+const LOCKED: &str = "This tab is locked. Unlock it to move it to another session.";
+
 const PLACEMENT_WAIT: Duration = Duration::from_secs(3);
 
-fn tab_placement(
+pub(super) fn tab_placement(
     organization: &phux_client_runtime::control::OrganizationReplica,
     tab: &crate::desk::Tab,
 ) -> ArrangementDoc {
     let mut fallback = ArrangementDoc::default();
-    let source_group =
-        tab.resources
-            .first()
-            .and_then(|live| organization.resource_by_live(live))
-            .and_then(|record| organization.arrangement_document(&record.session))
-            .and_then(|(_, _, doc, _)| doc.groups.into_iter().find(|group| group.id == tab.id))
-            .filter(|group| {
-                group.state.tree.as_ref().is_some_and(|tree| {
-                    leaves(tree).iter().all(|live| tab.resources.contains(live))
-                })
-            });
-    if let Some(group) = source_group {
-        fallback.groups.push(group);
-    } else {
-        for live in &tab.resources {
-            fallback.add_group(fallback.default_group_name(), live.clone());
+    let source = (tab.resources.first())
+        .and_then(|live| organization.resource_by_live(live))
+        .and_then(|record| organization.arrangement_document(&record.session))
+        .map(|(_, _, doc, _)| doc);
+    let whole = source.and_then(|doc| {
+        let at = doc.groups.iter().position(|group| group.id == tab.id)?;
+        let panes = doc.panes_in(at);
+        panes.iter().all(|live| tab.holds(live)).then_some(())?;
+        fallback.groups.push(doc.groups[at].clone());
+        let stacks = doc.slots.into_iter();
+        fallback.slots = stacks
+            .filter(|slot| panes.contains(slot.showing()))
+            .collect();
+        Some(())
+    });
+    if whole.is_none() {
+        for live in tab.members() {
+            fallback.add_unnamed_group(live.clone());
         }
     }
     fallback
@@ -70,13 +77,19 @@ impl Desk {
             .filter(|client| client.status() == Status::Attached)
     }
 
-    /// Whether the keyboard still follows `live`: it is shown, and nothing
-    /// else has been asked for since. A move only carries the view along
-    /// when the person has not navigated away while it travelled.
+    /// Whether the keyboard still follows `live`: its layout terminal is
+    /// shown, and nothing else has been asked for since. A move only carries
+    /// the view along when the person has not navigated away while it
+    /// travelled.
     fn follows(&self, live: &ResourceId) -> bool {
-        let shown = self.connection.shown.as_ref();
-        shown.is_some_and(|s| s.resource == *live)
-            && (self.connection.wanted.as_ref()).is_none_or(|(wanted, _)| wanted == live)
+        let Some(shown) = self.connection.shown.as_ref() else {
+            return false;
+        };
+        let tracks = &shown.resource == live || self.layout_owner(&shown.resource) == live;
+        let owner = self.layout_owner(live);
+        tracks
+            && (self.connection.wanted.as_ref())
+                .is_none_or(|(wanted, _)| self.layout_owner(wanted) == owner)
     }
 
     pub(super) fn move_sidebar_resource(&mut self, id: u32, from: SessionKey, to: SessionKey) {
@@ -91,9 +104,17 @@ impl Desk {
         if resource.session != from || from == to {
             return;
         }
+        let tab = self.row_tab(super::Grab::Resource(id, from));
+        if tab.is_some_and(|tab| tab.locked && tab.members().eq([&live])) {
+            return self.say(NoticeKind::Info, LOCKED);
+        }
         match client.with_control(|control| control.move_resource(resource.key, to)) {
             Ok(operation) => {
-                let follow = self.follows(&live).then(|| (live.clone(), to));
+                let follow = self
+                    .shown_resource()
+                    .cloned()
+                    .filter(|_| self.follows(&live))
+                    .map(|shown| (shown, to));
                 let placement = Placement {
                     to,
                     fallback: Arc::new(ArrangementDoc::single(live.clone())),
@@ -132,6 +153,9 @@ impl Desk {
         source: Option<SessionKey>,
         to: SessionKey,
     ) {
+        if tab.locked {
+            return self.say(NoticeKind::Info, LOCKED);
+        }
         let Some(client) = self.attached_client().cloned() else {
             return;
         };
@@ -139,8 +163,7 @@ impl Desk {
         // No satellite, missing or already-moved member may silently turn a
         // whole-tab drop into a move of only part of that tab.
         let resources = tab
-            .resources
-            .iter()
+            .members()
             .map(|live| {
                 live.local_id()?;
                 let resource = organization.resource_by_live(live)?;
@@ -157,7 +180,7 @@ impl Desk {
             .connection
             .shown
             .as_ref()
-            .filter(|s| tab.resources.contains(&s.resource) && self.follows(&s.resource))
+            .filter(|s| tab.holds(self.layout_owner(&s.resource)) && self.follows(&s.resource))
             .map(|s| (s.resource.clone(), to));
         let fallback = Arc::new(tab_placement(&organization, tab));
         match client.with_control(|control| control.move_resources(&resources, to)) {
@@ -230,13 +253,7 @@ impl Desk {
         client.with_control(|control| {
             let _ = control.refresh_topology();
         });
-        let moved: Vec<_> = pending
-            .placement
-            .fallback
-            .groups
-            .iter()
-            .flat_map(|group| group.state.tree.iter().flat_map(leaves))
-            .collect();
+        let moved = pending.placement.fallback.panes();
         self.forget_zoom(&moved);
         let mut placement = pending.placement;
         placement.since = Instant::now();
@@ -252,7 +269,8 @@ impl Desk {
         {
             // Keep the selected moved resource visible, but do not steal focus
             // if the person navigated elsewhere while the receipt travelled.
-            self.forget_zoom(std::slice::from_ref(&live));
+            let owner = self.layout_owner(&live).clone();
+            self.forget_zoom(std::slice::from_ref(&owner));
             self.want_automatic(live);
         }
         true
@@ -315,13 +333,7 @@ impl Desk {
                     .resource_by_live(live)
                     .is_some_and(|record| record.session == pending.to)
             };
-            if !pending
-                .fallback
-                .groups
-                .iter()
-                .flat_map(|group| group.state.tree.iter().flat_map(leaves))
-                .any(|live| belongs(&live))
-            {
+            if !pending.fallback.panes().iter().any(belongs) {
                 return false;
             }
             let Some((arrangement, base, mut document, _)) =
@@ -341,7 +353,11 @@ impl Desk {
             if !changed {
                 continue;
             }
-            match self.submit_arrangement(client, pending.to, &document) {
+            let held = Held {
+                session: pending.to,
+                revision: base,
+            };
+            match self.submit_arrangement(client, held, &document) {
                 Ok(operation) => {
                     self.connection.reorder.placing = Some(Placing {
                         operation,
@@ -371,29 +387,12 @@ fn merge_placement(
 ) -> bool {
     let before = document.groups.len();
     let active = document.active;
-    if fallback
-        .groups
-        .iter()
-        .flat_map(|group| group.state.tree.iter().flat_map(leaves))
-        .all(|live| belongs(&live))
-    {
+    if fallback.panes().iter().all(&belongs) {
         adopt_unarranged_groups(document, fallback);
     }
-    for live in fallback
-        .groups
-        .iter()
-        .flat_map(|group| group.state.tree.iter().flat_map(leaves))
-    {
-        if belongs(&live)
-            && !document.groups.iter().any(|group| {
-                group
-                    .state
-                    .tree
-                    .as_ref()
-                    .is_some_and(|tree| leaves(tree).contains(&live))
-            })
-        {
-            document.add_group(document.default_group_name(), live);
+    for live in fallback.panes() {
+        if belongs(&live) && document.group_of(&live).is_none() {
+            document.add_unnamed_group(live);
         }
     }
     document.active = active.min(document.groups.len().saturating_sub(1));
@@ -403,6 +402,7 @@ fn merge_placement(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use phux_client_core::layout::leaves;
 
     #[test]
     fn placement_is_idempotent_and_preserves_the_destinations_active_group() {

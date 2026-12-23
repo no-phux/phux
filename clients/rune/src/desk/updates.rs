@@ -1,6 +1,7 @@
 //! The updater's state: one worker at a time, its results drained on Rune's
 //! poll. Downloading never restarts anything; that stays a separate click.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -66,6 +67,8 @@ enum Done {
     Staged(Result<Release, String>),
     /// The handoff, whether to restart after it, and whether it installed.
     Server(Result<Handoff, String>, bool, bool),
+    /// Not handed over: the protocol it leads to, and whether by installing.
+    Held(String, bool),
     CopiedShown,
 }
 
@@ -93,8 +96,14 @@ pub struct Updater {
     pub message: Option<String>,
     /// Someone asked: the card answers even when the answer is "up to date".
     asked: bool,
-    /// The version whose card was closed; a newer one reopens it.
+    /// The version whose card was closed; a newer one reopens it. Kept in
+    /// prefs, so a closed card stays closed across launches.
     dismissed: Option<String>,
+    /// Other machines whose servers this app has spoken to since it started
+    /// and that have not moved past it.
+    others: BTreeSet<String>,
+    /// The app version someone chose to take whatever it leaves behind.
+    anyway: Option<String>,
     /// Diagnostics just went to the clipboard; the button says so for a moment.
     pub copied: bool,
     done: super::worker::Replies<Done>,
@@ -134,7 +143,9 @@ impl Updater {
             pending_handoff: false,
             message: None,
             asked: false,
-            dismissed: None,
+            dismissed: prefs.get("update_dismissed"),
+            others: BTreeSet::new(),
+            anyway: None,
             copied: false,
             done: super::worker::Replies::default(),
             waker: None,
@@ -252,13 +263,29 @@ impl Updater {
                 .is_some_and(Release::newer_than_installed)
     }
 
+    /// The server has an update this app may start.
     pub fn phux_due(&self) -> bool {
+        self.phux_ready()
+            && (!self.locks_out(&self.next_app(), !self.pending_handoff)
+                || !self.goes_on()
+                    && !self.locks_out(&updates::own_protocol(), !self.pending_handoff))
+    }
+
+    fn phux_ready(&self) -> bool {
         self.managed().is_some()
             && (self.pending_handoff || self.cli.as_ref().is_some_and(|c| c.available && c.mutable))
     }
 
     pub fn action(&self) -> Option<Action> {
         if self.busy() {
+            return None;
+        }
+        if self.phux_goes_alone() {
+            return Some(Action::UpdateServer {
+                retry: self.pending_handoff,
+            });
+        }
+        if !self.left_behind().is_empty() {
             return None;
         }
         match (self.staged.is_some(), self.app_due(), self.phux_due()) {
@@ -272,23 +299,6 @@ impl Updater {
             }),
             (false, false, false) => None,
         }
-    }
-
-    /// `(the server now, incoming)` when the new app speaks another protocol
-    /// major and this update won't move the server there.
-    pub fn protocol_warning(&self) -> Option<(String, String)> {
-        let incoming = self.release.as_ref().filter(|_| self.app_due())?;
-        let cli = self.cli.as_ref();
-        let now = cli
-            .and_then(|cli| cli.protocol_current.clone())
-            .unwrap_or_else(updates::own_protocol);
-        if updates::same_protocol_line(&now, &incoming.protocol) {
-            return None;
-        }
-        let lands = cli
-            .and_then(|cli| cli.protocol_target.as_deref())
-            .is_some_and(|target| updates::same_protocol_line(target, &incoming.protocol));
-        (!(lands && self.phux_due())).then(|| (now, incoming.protocol.clone()))
     }
 
     fn download(&mut self) {
@@ -305,7 +315,13 @@ impl Updater {
     }
 
     fn update_server(&mut self, restart_after: bool) {
-        self.hand_off(self.managed(), !self.pending_handoff, restart_after);
+        // Without a restart the app that is running has to open what results.
+        let app = if restart_after {
+            self.next_app()
+        } else {
+            updates::own_protocol()
+        };
+        self.hand_off(self.managed(), !self.pending_handoff, restart_after, app);
     }
 
     /// The server is too old for a feature: install the newer release when
@@ -316,12 +332,27 @@ impl Updater {
         let due = self.cli.as_ref().is_some_and(|c| c.available && c.mutable);
         self.asked = true;
         self.dismissed = None;
-        self.hand_off(self.target.clone(), due && !self.pending_handoff, false);
+        // This happens now, so what counts is the app that is running.
+        let app = updates::own_protocol();
+        let install = due && !self.pending_handoff;
+        if self.locks_out(&app, install) {
+            self.message = Some(self.waits_text());
+            return;
+        }
+        self.hand_off(self.target.clone(), install, false, app);
     }
 
     /// Install and hand off (`phux update`), or only hand off to the binary
-    /// already installed (`phux upgrade`).
-    fn hand_off(&mut self, target: Option<(PathBuf, PathBuf)>, install: bool, restart: bool) {
+    /// already installed (`phux upgrade`). The phux is asked first where that
+    /// leads: the last check may be from before a release, or before a package
+    /// manager replaced it, and an app of protocol `app` must be able to follow.
+    fn hand_off(
+        &mut self,
+        target: Option<(PathBuf, PathBuf)>,
+        install: bool,
+        restart: bool,
+        app: String,
+    ) {
         let Some((phux, socket)) = target.filter(|_| !self.busy()) else {
             return;
         };
@@ -329,6 +360,11 @@ impl Updater {
         self.work = Work::Server;
         self.message = None;
         self.worker(move |send| {
+            let leads = phux::leads_to(&phux, install, channel);
+            if let Some(leads) = leads.filter(|leads| !updates::same_protocol_line(leads, &app)) {
+                send(Done::Held(leads, install));
+                return;
+            }
             let result = if install {
                 phux::install(&phux, &socket, channel)
             } else {
@@ -340,7 +376,9 @@ impl Updater {
 
     pub fn card_open(&self) -> bool {
         let closed = self.dismissed.is_some() && self.dismissed == self.card_version();
-        let live = self.action().is_some() || !matches!(self.work, Work::Idle | Work::Checking);
+        let live = self.action().is_some()
+            || !self.left_behind().is_empty()
+            || !matches!(self.work, Work::Idle | Work::Checking);
         (live || self.asked) && !closed
     }
 
@@ -361,7 +399,12 @@ impl Updater {
         self.dismissed = None;
     }
 
-    /// A staged app stays out while the server still needs moving, so a plain
+    /// The version whose card is closed, if any.
+    pub fn dismissed(&self) -> Option<&str> {
+        self.dismissed.as_deref()
+    }
+
+    /// A staged app stays out while a server still needs moving, so a plain
     /// quit can't land a new app on an old server.
     #[expect(
         clippy::print_stderr,
@@ -369,7 +412,8 @@ impl Updater {
     )]
     fn sync_hold(&self) {
         if let (Ok(path), Some(_)) = (&self.install, &self.staged)
-            && let Err(error) = install::hold(path, self.phux_due())
+            && let Err(error) =
+                install::hold(path, self.phux_due() || !self.left_behind().is_empty())
         {
             eprintln!("{error}");
         }
@@ -390,6 +434,21 @@ impl Updater {
         self.message = (!failures.is_empty()).then(|| failures.join("\n"));
         if let Some(message) = &self.message {
             diag::note(diag::EVENTS, &format!("update check failed: {message}"));
+        }
+        self.sync_hold();
+    }
+
+    /// The server stays: this app could not open what it would lead to.
+    fn held(&mut self, leads: String, install: bool) {
+        self.work = Work::Idle;
+        self.message = Some(self.waits_text());
+        if let Some(cli) = &mut self.cli {
+            let known = if install {
+                &mut cli.protocol_target
+            } else {
+                &mut cli.protocol_current
+            };
+            *known = Some(leads);
         }
         self.sync_hold();
     }
@@ -428,6 +487,8 @@ impl Updater {
     }
 }
 
+mod crossing;
+pub(crate) use crossing::PREVIEW_2;
 mod desk_actions;
 
 #[cfg(test)]

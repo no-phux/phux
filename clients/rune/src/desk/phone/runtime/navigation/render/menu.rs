@@ -36,7 +36,7 @@ fn phone_session_menu_visual_review_frames() {
                 show_quiet(d);
             });
             rt.update(|_, tx| tx.scroll_to_instant("phone-session-list", 0.0, 100_000.0));
-            renderer.snap(&mut rt, size, &format!("folded-{appearance}"));
+            renderer.snap(&mut rt, size, &format!("menu-folded-{appearance}"));
         }
     }
 }

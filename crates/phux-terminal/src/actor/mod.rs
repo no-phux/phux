@@ -43,6 +43,7 @@ mod ask_marker;
 mod canonical;
 mod construct;
 mod consumers;
+mod echo;
 mod effects;
 mod events;
 pub mod fast_pty;
@@ -76,6 +77,8 @@ mod tests_lifecycle;
 mod tests_resize;
 #[cfg(test)]
 mod tests_state_sync;
+#[cfg(any(test, feature = "test-support"))]
+pub mod typing_fixture;
 
 use ask_marker::*;
 use canonical::*;

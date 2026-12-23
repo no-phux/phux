@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cases=(
+    ui::settings::navigation_polish::search_lifts_its_glyph_and_keeps_content_gutters_in_both_forms
+    desk::layout::zoom_tests::native::each_split_switches_in_its_own_header_without_changing_its_neighbor
+    desk::layout::zoom_tests::native::closing_a_projected_view_restores_its_terminal_and_keeps_the_other_split
+    features::opencode::tests::on::writes::approval_chord_never_grants_persistent_access_on_the_focused_button
     test_support::ui_cycle::settings
     ui::settings::tests::choices::notification_corner_and_hover_switches_change_independently
     ui::settings::tests::choices::without_native_popups_the_kit_menu_picks
@@ -40,8 +44,10 @@ cases=(
     desk::resources::tests::closing::undo::undo_is_offered_for_the_whole_time_limit
     desk::phone::runtime::navigation::feedback::no_match_feedback_stays_concise_without_changing_the_search_or_terminal
     test_support::ui_cycle::native_menu
-    desk::phone::runtime::navigation::organize::native::native_menu_navigation_and_inactive_round_trips_revoke_the_old_answer
-    desk::phone::runtime::navigation::organize::native::native_menu_reconnect_and_replacement_revoke_the_old_answer
+    desk::phone::runtime::navigation::organize::native::native_menu_navigation_round_trip_revokes_the_old_answer
+    desk::phone::runtime::navigation::organize::native::native_menu_inactive_round_trip_revokes_the_old_answer
+    desk::phone::runtime::navigation::organize::native::native_menu_reconnect_revokes_the_old_answer
+    desk::phone::runtime::navigation::organize::native::native_menu_replacement_revokes_the_old_answer
     desk::phone::runtime::navigation::organize::native::native_menu_checks_live_transport_before_the_next_poll
     desk::phone::runtime::navigation::organize::native::native_menu_rejects_changed_client_epoch_server_and_target_identity
     desk::phone::runtime::navigation::organize::native::native_menu_rejects_unoffered_verbs_without_consuming_the_request
@@ -74,6 +80,12 @@ cases=(
     ui::overlay::tests::stack::a_phone_stands_its_notice_and_question_above_the_terminal
     ui::overlay::tests::stack::the_stack_keeps_to_the_corner_settings_names
     ui::overlay::tests::the_toast_is_a_region_and_an_error_carries_its_mark
+    ui::overlay::tests::stack::a_desktop_toast_is_one_compact_line_until_clicked
+    ui::overlay::tests::stack::desktop_toast_details_are_keyboard_reachable_and_actions_do_not_toggle_them
+    ui::overlay::tests::stack::hovering_multiple_toasts_keeps_them_compact_and_pointer_dismiss_is_isolated
+    desk::resources::tests::closing::undo::closing_a_tab_is_silent_and_reopen_still_works_until_grace_ends
+    desk::resources::tests::closing::undo::live_notes_from_a_closed_tab_stay_quiet_but_open_tabs_still_report
+    desk::resources::tests::closing::undo::a_disconnected_close_still_reports_failure_and_offers_retry
     ui::overlay::tests::phone_toast_actions_are_separate_full_touch_targets
     desk::phone::runtime::composer::toasts::phone_toast_dismiss_preserves_draft_and_advances_the_existing_queue
     desk::phone::runtime::composer::multiline_draft_requires_a_separate_confirmation_and_cancel_keeps_it
@@ -88,7 +100,7 @@ cases=(
     desk::input::runtime::a_cancelled_selection_drag_copies_nothing
     desk::input::runtime::a_paste_needs_the_epoch_of_the_displayed_pane
     desk::input::runtime::a_paste_refused_behind_an_unresolved_one_is_not_reported_sent
-    desk::phone::spatial::tests::touch::a_hold_on_a_url_copies_it_with_its_scheme
+    desk::phone::spatial::tests::touch::a_hold_on_a_url_selects_and_copies_it_with_its_scheme
     desk::phone::spatial::tests::touch::a_tap_brings_the_keyboard_back_or_clicks_a_tracking_program
     desk::phone::spatial::tests::touch::reconnect_releases_selection_and_program_holds_once_without_copying
     ui::questions::phone_tests::form::acp_form_fixture_choices_draft_and_final_controls_keep_ownership
@@ -110,14 +122,14 @@ cases=(
     features::opencode::native_fields::tests::navigation::read_only_front_falls_back_to_the_normal_none_navigation_path
     features::opencode::native_fields::tests::navigation::done_then_back_still_takes_the_existing_unblocked_path
 )
-expected=108
+expected=120
 if [[ $OSTYPE == darwin* || $OSTYPE == linux* ]]; then
     cases+=(
         features::plugins::tests::sections_and_widgets_draw_in_the_window
         features::plugins::ui::on::tests::prompt::the_prompt_lists_what_it_asks_for_and_denies_by_default
         features::lua::tests::a_lua_key_runs_its_action_and_the_pick_is_the_window_sheet
     )
-    expected=111
+    expected=123
 fi
 # One invocation. libtest accepts missing names and even zero matches.
 [[ ${#cases[@]} == "$expected" ]] || { echo "ui-test: expected $expected cases" >&2; exit 1; }

@@ -167,12 +167,20 @@ fn payload_json(event: &AgentEvent) -> Value {
             question,
             suggestions,
             elapsed_seconds,
-        } => json!({
-            "id": id,
-            "question": question,
-            "suggestions": suggestions,
-            "elapsed_seconds": elapsed_seconds,
-        }),
+            resource,
+        } => {
+            let mut payload = json!({
+                "id": id,
+                "question": question,
+                "suggestions": suggestions,
+                "elapsed_seconds": elapsed_seconds,
+            });
+            // Additive: the screen to open to answer, only when named.
+            if let (Some(surface), Some(obj)) = (resource, payload.as_object_mut()) {
+                obj.insert("surface".to_owned(), json!(format_terminal_id(surface)));
+            }
+            payload
+        }
         AgentEvent::TerminalControl { .. } => terminal_control_json(event),
         AgentEvent::CwdChanged { cwd } => json!({ "cwd": cwd }),
         AgentEvent::JournalGap {

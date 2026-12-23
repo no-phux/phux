@@ -2,8 +2,8 @@
 
 use super::{
     Asset, Build, Channel, DOCUMENT_SCHEMA_VERSION, Entry, Install, InstallSource, PathBuf, Plan,
-    ReleaseSource, UnknownReason, UpdateError, Version, VersionChange, channel, codes,
-    current_protocol, shared,
+    ReleaseSource, UnknownReason, UpdateError, Version, VersionChange, codes, current_protocol,
+    shared,
 };
 
 /// Why `phux update` will not perform an update itself.
@@ -11,7 +11,7 @@ use super::{
 pub(crate) enum Refusal {
     /// A Nix store path. Read-only by construction.
     ImmutableStore,
-    /// Homebrew, Cargo, pacman, apt or dnf owns these files.
+    /// Homebrew, Cargo, mise, pacman, apt or dnf owns these files.
     PackageManaged,
     /// No recognized layout. Refused rather than overwritten.
     UnknownSource,
@@ -25,6 +25,7 @@ impl Refusal {
             InstallSource::Nix => Some(Self::ImmutableStore),
             InstallSource::Homebrew
             | InstallSource::Cargo
+            | InstallSource::Mise
             | InstallSource::Pacman
             | InstallSource::Apt
             | InstallSource::Dnf => Some(Self::PackageManaged),
@@ -196,7 +197,7 @@ impl Outcome {
             "action": self.action.as_str(),
             "channel": self.plan.channel.as_str(),
             "current_version": self.plan.current.to_string(),
-            "current_sha": self.plan.current_sha,
+            "current_sha": self.plan.installed.commit(),
             "current_label": self.current_label(),
             "target_label": self.target_label(),
             "from": self.current_label(),
@@ -255,21 +256,14 @@ impl Outcome {
     }
 
     fn current_label(&self) -> String {
-        let version = self.plan.current.to_string();
-        match self.plan.current_sha.as_deref() {
-            Some(sha) => channel::display(&version, Channel::Next, Some(sha)),
-            None => version,
-        }
+        self.plan.installed.label(self.plan.current)
     }
 
     fn latest_label(&self) -> String {
-        match &self.plan.latest {
-            Some(entry) if self.plan.channel == Channel::Next => {
-                channel::display(&entry.version.to_string(), Channel::Next, Some(&entry.sha))
-            }
-            Some(entry) => entry.build.tag(),
-            None => "not checked".to_owned(),
-        }
+        self.plan.latest.as_ref().map_or_else(
+            || "not checked".to_owned(),
+            |entry| published_label(&entry.build, Some(entry.version)),
+        )
     }
 
     /// What is installed once this run is done: the target when binaries
@@ -282,13 +276,11 @@ impl Outcome {
     }
 
     fn target_label(&self) -> String {
-        if let (Some(version), Build::Next(sha)) = (self.plan.restored_version, &self.plan.target) {
-            channel::display(&version.to_string(), Channel::Next, Some(sha))
-        } else if self.plan.vouched().is_some() {
-            self.latest_label()
-        } else {
-            self.plan.target.tag()
-        }
+        let plan = &self.plan;
+        let version = plan
+            .restored_version
+            .or_else(|| plan.vouched().map(|entry| entry.version));
+        published_label(&plan.target, version)
     }
 
     pub(super) fn action_lines(&self) -> Vec<String> {
@@ -320,6 +312,14 @@ impl Outcome {
     }
 }
 
+/// A release by its tag; a commit with the version it is a build of, when
+/// that is known.
+fn published_label(build: &Build, version: Option<Version>) -> String {
+    version
+        .filter(|_| build.commit().is_some())
+        .map_or_else(|| build.tag(), |version| build.label(version))
+}
+
 fn check_summary(outcome: &Outcome) -> String {
     let plan = &outcome.plan;
     let current = outcome.current_label();
@@ -331,9 +331,7 @@ fn check_summary(outcome: &Outcome) -> String {
             format!("requested downgrade: {current} -> {target}")
         }
         VersionChange::Other => format!("{target} is older than {current}; not downgrading"),
-        VersionChange::Upgrade
-            if plan.current_sha.is_some() != matches!(plan.target, Build::Next(_)) =>
-        {
+        VersionChange::Upgrade if plan.installed.channel() != plan.target.channel() => {
             format!("channel switch: {current} -> {target}")
         }
         VersionChange::Upgrade => format!("an update is available: {current} -> {target}"),
@@ -435,9 +433,10 @@ pub(super) fn refuse_unpinned_downgrade(plan: &Plan) -> Result<(), UpdateError> 
     if plan.pinned || plan.update_available() {
         return Ok(());
     }
-    if let Build::Next(sha) = &plan.target {
+    if let Some(sha) = plan.target.commit() {
         return Err(UpdateError::Downgrade(format!(
-            "the next manifest names an older commit ({sha}); keeping the installed build"
+            "the {} manifest names an older commit ({sha}); keeping the installed build",
+            plan.channel.as_str()
         )));
     }
     Err(UpdateError::Downgrade(format!(
@@ -449,10 +448,11 @@ pub(super) fn refuse_unpinned_downgrade(plan: &Plan) -> Result<(), UpdateError> 
     )))
 }
 
-/// A different next SHA alone cannot tell us which commit came first.
+/// A different SHA on the same branch cannot tell us which commit came first.
 /// Keep accepting unfamiliar builds, but never promote a known ancestor.
 pub(super) fn classify_change(installed: &Build, target: &Build, ancestors: &str) -> VersionChange {
-    if let (Build::Next(_), Build::Next(sha)) = (installed, target)
+    if installed.channel() == target.channel()
+        && let Some(sha) = target.commit()
         && ancestors.lines().any(|ancestor| ancestor == sha)
     {
         return VersionChange::Other;
@@ -484,17 +484,14 @@ pub(super) fn plan(
         install,
         current,
         channel,
-        current_sha: match installed {
-            Build::Next(sha) => Some(sha.clone()),
-            Build::Stable(_) => None,
-        },
+        installed: installed.clone(),
         pinned: pin.is_some(),
         restored_version: None,
         latest,
         change: classify_change(
             installed,
             &target,
-            option_env!("PHUX_NEXT_ANCESTORS").unwrap_or_default(),
+            option_env!("PHUX_BUILD_ANCESTORS").unwrap_or_default(),
         ),
         target,
         host_target,

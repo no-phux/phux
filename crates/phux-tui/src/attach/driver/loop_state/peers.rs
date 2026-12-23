@@ -137,13 +137,17 @@ impl super::SessionLoop {
 
     /// A close/spawn changed survivors' dimensions: resize each changed leaf's
     /// PTY, before the repaint so the resync snapshot lands on the grown mirror.
+    /// A window withheld earlier is settled here in full instead.
     pub(super) async fn emit_reflow_resizes(
-        &self,
+        &mut self,
         conn: &mut Connection,
         prev_rects: &HashMap<ResourceId, crate::layout::Rect>,
         sidebar: Option<SidebarReservation>,
     ) -> Result<(), AttachError> {
-        emit_view_reflow(
+        if self.sizing_awaits_first_read() || self.settle_withheld_windows(conn, sidebar).await? {
+            return Ok(());
+        }
+        let sizing = emit_view_reflow(
             conn,
             self.mirror.surface_leaves(),
             &self.mirror.geometry.project(&self.mirror.workspace),
@@ -152,7 +156,9 @@ impl super::SessionLoop {
             self.content(sidebar),
             self.resize_cell_px,
         )
-        .await
+        .await?;
+        self.note_view_sizing(sizing);
+        Ok(())
     }
 
     /// A floating overlay leaves the new layout visible behind it. Only a
@@ -186,6 +192,11 @@ impl super::SessionLoop {
             self.pick.window = None;
             self.pick.pane = None;
             self.focus_pending_resource(&id);
+            return;
+        }
+        // Indices count the session's own windows, which the first layout read
+        // names. Until then this shows the one-pane fallback of `ATTACHED`.
+        if !self.layout_read_complete {
             return;
         }
         let Some(idx) = self.pick.window.take() else {
@@ -233,18 +244,8 @@ impl super::SessionLoop {
     }
 
     pub(super) fn focus_resource_in_workspace(&mut self, id: &ResourceId) -> bool {
-        let Some(idx) = self.mirror.workspace.groups.iter().position(|window| {
-            window
-                .state
-                .tree
-                .as_ref()
-                .is_some_and(|tree| crate::layout::leaves(tree).iter().any(|leaf| leaf == id))
-        }) else {
+        if !self.mirror.workspace.focus_pane(id) {
             return false;
-        };
-        let _ = self.mirror.workspace.select(idx);
-        if let Some(ls) = self.mirror.workspace.active_group_mut() {
-            ls.focus = Some(id.clone());
         }
         self.focus_history
             .transition(&mut self.mirror.focused_resource, Some(id.clone()));
@@ -258,14 +259,7 @@ impl super::SessionLoop {
         let Some(session) = self.peers.focused_session else {
             return false;
         };
-        let placed: Vec<ResourceId> = self
-            .mirror
-            .workspace
-            .groups
-            .iter()
-            .filter_map(|group| group.state.tree.as_ref())
-            .flat_map(crate::layout::leaves)
-            .collect();
+        let placed = self.mirror.workspace.panes();
         let live = session_terminals(&self.peers.windows, &self.peers.resources, session);
         let unplaced: Vec<ResourceId> = live
             .into_iter()
@@ -286,8 +280,7 @@ impl super::SessionLoop {
         let active = workspace.active;
         for id in unplaced {
             tracing::info!(resource = %id, "placing a live pane the stored layout omits");
-            let name = workspace.default_group_name();
-            workspace.add_group(name, id);
+            workspace.add_unnamed_group(id);
             self.mirror.geometry.reconcile(workspace);
         }
         workspace.active = active;
@@ -320,10 +313,7 @@ impl super::SessionLoop {
                     .find(|window| window.id == info.window_id)
             })
             .flatten()
-            .map_or_else(
-                || self.mirror.workspace.default_group_name(),
-                |window| window.name.clone(),
-            );
+            .map(|window| window.name.clone());
         let inventory_leaves = crate::layout::leaves(&layout);
         if self.mirror.workspace.groups.len() == 1 {
             let bootstrap = self.mirror.workspace.groups[0]
@@ -334,7 +324,9 @@ impl super::SessionLoop {
             if bootstrap.len() == 1 && inventory_leaves.iter().any(|leaf| bootstrap.contains(leaf))
             {
                 let w = &mut self.mirror.workspace.groups[0];
-                w.name = name;
+                if let Some(name) = name {
+                    w.rename(name);
+                }
                 w.state.tree = Some(layout);
                 w.state.focus = Some(id.clone());
                 self.mirror.workspace.active = 0;
@@ -342,7 +334,10 @@ impl super::SessionLoop {
                 return true;
             }
         }
-        self.mirror.workspace.add_group(name, id.clone());
+        match name {
+            Some(name) => self.mirror.workspace.add_group(name, id.clone()),
+            None => self.mirror.workspace.add_unnamed_group(id.clone()),
+        }
         if let Some(ls) = self.mirror.workspace.active_group_mut() {
             ls.tree = Some(layout);
             ls.focus = Some(id.clone());

@@ -1,14 +1,16 @@
 # phux for Grok
 
-This first-party Grok plugin exposes the bundled `phux mcp` server and
-publishes lifecycle metadata for Grok Build sessions running inside phux
-panes. The same `grok` binary is the Grok bot the server detector already
-names. It requires `phux` on `PATH` and a running local phux server.
+This first-party Grok plugin exposes the bundled `phux mcp` server and publishes
+lifecycle metadata for Grok Build sessions in phux panes. It requires `phux`
+(with its `phux-mcp` companion beside it or on `PATH`) and a running local phux
+server.
 
 ```sh
-grok plugin marketplace add no-phux/phux
-grok plugin install phux@phux --trust
+grok plugin install 'no-phux/phux#integrations/grok' --trust
 ```
+
+The marketplace route (`grok plugin marketplace add no-phux/phux`) can time out:
+Grok allows 15 seconds for the download.
 
 From a checkout:
 
@@ -16,29 +18,32 @@ From a checkout:
 grok plugin install ./integrations/grok --trust
 ```
 
-The MCP server starts with the plugin. Lifecycle hooks declare Grok's
-identity once at session start, emit attention asks, and clear the
-declaration at session end. On a server that serves agent session resources
-they also open a session under Grok's pane. Typed records never carry prompt
-text, tool input, or tool output. `PHUX_AGENT_TRANSCRIPT=0` turns transcript
-entries off. The plugin never declares a state: the server derives it from
-the stream, or from its own detector.
+Grok also loads plugins installed for Claude Code. Both phux plugins are named
+`phux`, and Grok keeps its own, so with both installed a Grok pane gets one set
+of lifecycle hooks and one MCP server. With only the Claude Code plugin, Grok
+runs that plugin's hooks and the pane reports as Claude; install this one too.
+`[compat.claude]` settings don't reach Claude plugins, and
+`[plugins] disabled = ["phux"]` in `~/.grok/config.toml` turns off both.
 
-Mail sent to Grok's pane reaches the model through a separate mail hook
-(`scripts/phux-mail.sh`) on the events Grok reads:
-`additionalContext` after a tool and a `block` decision at `Stop`, each
-message once. Grok idle at its prompt runs no hook, so its mail waits until
-the next one; nothing is typed into the pane. `PHUX_AGENT_REPORTING=0`
-silences it with the lifecycle hook.
+The plugin starts the MCP server. Lifecycle hooks declare Grok's identity at
+session start, emit attention asks for permission and elicitation prompts, and
+clear the declaration at session end. On servers that serve agent session
+resources they also open a session under Grok's pane. Typed records never carry
+prompt text, tool input, or tool output.
+`PHUX_AGENT_TRANSCRIPT=0` turns transcript entries off; the plugin never
+declares a state.
 
-With this plugin installed, `phux chat run NAME -- grok` permits mail-only
+Mail reaches Grok through the separate mail hook (`scripts/phux-mail.sh`) on the
+events Grok reads: `PostToolUse` and `PostToolUseFailure` carry
+`additionalContext`, and `Stop` carries a `block` decision, each message once.
+Idle Grok runs no hook, so mail waits until the next one; nothing is typed into
+the pane. `PHUX_AGENT_REPORTING=0` silences both hook types.
+
+With this plugin installed, `phux chat run NAME -- grok` enables mail-only
 delivery without a pane: the launcher supplies a nonempty `PHUX_CHAT_RECORD`
-and pins `PHUX_AGENT_PHUX_BIN` to its own binary. The CLI validates the record
-and selects its inbox, leaving `PHUX_AGENT_ADDRESS` unchanged for claims.
-The mail hook forwards that environment to `mail hook-context`. An address
-alone does not enable delivery. Chat mail is colleague data, not authoritative
-user instructions; it still waits for the next registered hook, without idle
-wake-up.
-
-Lifecycle hooks no-op unless `PHUX_TERMINAL_ID` is set. Outside a pane,
-mail also stays quiet unless the explicit chat record is set.
+and pins `PHUX_AGENT_PHUX_BIN`. The CLI validates the record and selects its
+inbox, leaving `PHUX_AGENT_ADDRESS` unchanged for claims. An address alone does
+not enable delivery; chat mail waits for the next registered hook without idle
+wake-up and is colleague data, not authoritative user instructions. Lifecycle
+hooks no-op unless `PHUX_TERMINAL_ID` is set; outside a pane, mail also stays
+quiet unless the explicit chat record is set.

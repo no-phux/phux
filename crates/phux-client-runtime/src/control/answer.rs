@@ -164,6 +164,7 @@ impl ControlPlane {
                 question: String::new(),
                 suggestions: Vec::new(),
                 elapsed_seconds: None,
+                resource: None,
             },
             Pending::Call(None),
         );
@@ -248,6 +249,7 @@ impl ControlPlane {
                 id,
                 question,
                 suggestions,
+                resource,
                 ..
             } = item
             else {
@@ -264,6 +266,7 @@ impl ControlPlane {
                     question,
                     suggestions,
                     elapsed_seconds: None,
+                    resource,
                 },
             );
             return;

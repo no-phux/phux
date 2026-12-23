@@ -11,12 +11,12 @@
 use std::collections::HashSet;
 
 use opencode_kit::model::FieldKind;
+use opencode_pickers::{Kind, PickerHost as _};
 use phux_protocol::ids::ResourceId;
 use rune::{Key, KeyEvent, TextEdit, Tx};
 use session_view::TimelineHost as _;
 use session_view::composer::ComposerHost as _;
 use session_view::dock::{self, DockHost as _};
-use session_view::pickers::{Kind, PickerHost as _};
 
 mod drafts;
 
@@ -33,8 +33,8 @@ pub(super) const PROMPT_KEY: &str = "prompt";
 const SEARCH_KEY: &str = "picker-search";
 /// `session_view::dock::question` custom-answer editor key.
 pub(super) const QUESTION_INPUT_KEY: &str = "q-input";
-/// Custom-answer entry controls that enable `q-input`'s `TextEdit` on press.
-const QUESTION_ENTRY_KEYS: [&str; 2] = ["q-custom", "q-custom-mark"];
+/// Pressable footer wrapping `q-input` in the composer-integrated question dock.
+const QUESTION_FOOTER_KEY: &str = "question-footer";
 
 /// Which `session-view` text control a native responder is bound to.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -203,14 +203,14 @@ fn source_front(desk: &Desk, connection: &str) -> Option<Front> {
 
 /// The active question dock's exact, unambiguous focused custom-answer slot,
 /// reusing upstream `dock::question::can_insert_text` while rejecting minimized
-/// Classic docks, preset-only questions, duplicate field keys, and multi-tab
-/// focus ambiguity.
+/// docks, preset-only questions, duplicate field keys, and multi-tab focus
+/// ambiguity.
 fn active_question_field(desk: &Desk) -> Option<Slot> {
     if !dock::question::can_insert_text(desk) {
         return None;
     }
     let form = dock::question::asking(desk)?;
-    if dock::question::classic(desk) && desk.dock().is_minimized(&form.id) {
+    if desk.dock().is_minimized(&form.id) {
         return None;
     }
     let tab = unique_focused_question_tab(desk, &form)?;
@@ -227,7 +227,7 @@ fn active_question_field(desk: &Desk) -> Option<Slot> {
     if duplicate_key {
         return None;
     }
-    let form_gen = desk.features.opencode.compose.form_generation(&form.id);
+    let form_gen = desk.features.opencode.compose.request_generation(&form.id);
     let form_hash = form_fingerprint(&form.id, &form.fields);
     Some(Slot::Question {
         form_id: form.id,
@@ -337,16 +337,17 @@ pub(super) fn cancel_prompt_composition(desk: &mut Desk) {
         .clear_draft_input(&session, false);
 }
 
-/// Whether `focused` is a custom-answer entry control (`q-custom` or
-/// `q-custom-mark`) whose tap enabled `q-input`, so Rune runtime focus should
-/// move onto `q-input`. Abstains when not custom, minimized, busy, or stale.
+/// In the composer-integrated question dock, pressing the footer wrapping
+/// `q-input` enables its `TextEdit`; if Rune runtime focus still rests on that
+/// footer, move it onto the mounted `q-input`. Abstains when not custom,
+/// minimized, busy, or stale.
 pub(super) fn focus_target(
     desk: &Desk,
     mounted: &HashSet<String>,
     focused: Option<&str>,
 ) -> Option<&'static str> {
     if !mounted.contains(QUESTION_INPUT_KEY)
-        || !focused.is_some_and(|key| QUESTION_ENTRY_KEYS.contains(&key))
+        || focused != Some(QUESTION_FOOTER_KEY)
         || !feature_input_allowed(desk)
     {
         return None;
@@ -358,13 +359,9 @@ pub(super) fn focus_target(
 }
 
 /// Poll-time companion to [`focus_target`] for desktop `--phone` and native
-/// polls when a custom-answer entry control enabled `q-input`.
+/// polls when the question footer enabled `q-input`.
 pub(super) fn sync_question_focus(desk: &Desk, tx: &mut Tx) {
-    if !tx
-        .focused()
-        .is_some_and(|key| QUESTION_ENTRY_KEYS.contains(&key))
-        || !feature_input_allowed(desk)
-    {
+    if tx.focused() != Some(QUESTION_FOOTER_KEY) || !feature_input_allowed(desk) {
         return;
     }
     let connection = connection_key(desk);
@@ -399,7 +396,7 @@ pub(super) fn edit<'a>(desk: &'a Desk, owner: &NativeField) -> Option<&'a TextEd
     }
     match &owner.slot {
         Slot::Prompt => Some(desk.composer_edit()),
-        Slot::ModelSearch(_) => Some(&desk.pickers().search),
+        Slot::ModelSearch(_) => Some(&*desk.pickers().search),
         Slot::Question {
             form_id, field_key, ..
         } => {
@@ -414,8 +411,10 @@ pub(super) fn edit_mut<'a>(desk: &'a mut Desk, owner: &NativeField) -> Option<&'
         return None;
     }
     match &owner.slot {
-        Slot::Prompt => Some(desk.composer_edit_mut()),
-        Slot::ModelSearch(_) => Some(&mut desk.pickers_mut().search),
+        Slot::Prompt => Some(session_view::composer::ComposerHost::composer_edit_mut(
+            desk,
+        )),
+        Slot::ModelSearch(_) => Some(&mut *desk.pickers_mut().search),
         Slot::Question {
             form_id, field_key, ..
         } => Some(desk.dock_mut().typed_mut(form_id, field_key)),
@@ -437,7 +436,6 @@ pub(super) fn changed(desk: &mut Desk, owner: &NativeField, tx: &mut Tx) {
             let saved = desk.dock().typed.get(&k).cloned();
             if saved.as_ref().is_some_and(|edit| !edit.text.is_empty())
                 && dock::question::active_input_mut(desk).is_some()
-                && !dock::question::classic(desk)
                 && let Some(saved) = saved
                 && let Some(edit) = desk.dock_mut().typed.get_mut(&k)
                 && edit.text.is_empty()
@@ -469,7 +467,7 @@ pub(super) fn key(desk: &mut Desk, owner: &NativeField, event: &KeyEvent, tx: &m
     match &owner.slot {
         Slot::ModelSearch(_) => return true,
         Slot::Prompt => {
-            let edit = desk.composer_edit_mut();
+            let edit = session_view::composer::ComposerHost::composer_edit_mut(desk);
             edit.cancel_composition();
             edit.focused = false;
             tx.blur();

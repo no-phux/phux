@@ -2,6 +2,9 @@ use super::*;
 
 mod axis;
 mod coast;
+mod converge;
+mod converge_layout;
+mod converge_use;
 mod divider;
 mod fixture;
 mod flick;

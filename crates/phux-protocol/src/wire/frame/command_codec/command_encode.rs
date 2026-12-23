@@ -262,10 +262,18 @@ pub(in crate::wire) fn encode_command(command: &Command, enc: &mut Encoder<'_>) 
             question,
             suggestions,
             elapsed_seconds,
+            resource,
         } => {
             enc.write_u8(COMMAND_TAG_REPORT_ASKED);
             encode_terminal_id(terminal_id, enc);
-            encode_asked_fields(id, question, suggestions, *elapsed_seconds, enc);
+            encode_asked_fields(
+                id,
+                question,
+                suggestions,
+                *elapsed_seconds,
+                resource.as_ref(),
+                enc,
+            );
         }
         Command::ReportAgentState { terminal_id, state } => {
             enc.write_u8(COMMAND_TAG_REPORT_AGENT_STATE);

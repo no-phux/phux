@@ -4,7 +4,7 @@
 use super::*;
 
 /// The front reopen toast: its id and words.
-fn reopen_toast(rt: &Runtime<Desk>) -> Option<(u64, String)> {
+pub(super) fn reopen_toast(rt: &Runtime<Desk>) -> Option<(u64, String)> {
     (rt.state.toasts().entries().iter())
         .find(|e| e.options.action.is_some_and(|(label, _)| label == "Undo"))
         .map(|e| (e.id, e.options.text.clone()))
@@ -17,21 +17,18 @@ fn tab_of(rt: &Runtime<Desk>, n: u32) -> Option<usize> {
 }
 
 #[test]
-fn closing_a_tab_offers_reopen_until_grace_ends() {
+fn closing_a_tab_is_silent_and_reopen_still_works_until_grace_ends() {
     let (client, mut rt) = two_tabs();
     close_second_tab(&client, &mut rt);
-    let (_, words) = reopen_toast(&rt).expect("the tab is offered back");
-    assert_eq!(words, "Closed 'other'");
-    assert_eq!(
-        rt.state.toasts().entries()[0].options.chord,
-        Some(crate::keys::Shortcut::ReopenClosedTab),
-        "its button shows the reopen chord"
+    assert!(
+        rt.state.toasts().is_empty(),
+        "closing is not a notification"
     );
     rt.update(|d, tx| {
         d.poll(29.0, tx);
     });
-    let (toast, _) = reopen_toast(&rt).expect("still offered within the grace");
-    rt.update(|d, _| d.take_offer_of(toast));
+    assert!(rt.state.toasts().is_empty(), "the grace stays silent");
+    rt.update(|d, _| d.reopen_closed_tab());
     step(&mut rt);
     assert!(!rt.state.recently_closed(&id(3)));
     assert_eq!(tab_of(&rt, 3), Some(1), "back where it stood");
@@ -39,8 +36,9 @@ fn closing_a_tab_offers_reopen_until_grace_ends() {
 }
 
 #[test]
-fn the_reopen_toast_goes_with_the_grace_even_held_open() {
+fn the_phone_reopen_toast_goes_with_the_grace_even_held_open() {
     let (client, mut rt) = two_tabs();
+    rt.update(|d, _| d.phone = Some(crate::desk::phone::Phone::default()));
     close_second_tab(&client, &mut rt);
     rt.update(|d, _| d.pin_toasts());
     assert!(reopen_toast(&rt).is_some());
@@ -59,6 +57,75 @@ fn the_reopen_chord_takes_the_toast_down_too() {
     rt.update(|d, tx| d.shortcut(crate::keys::Shortcut::ReopenClosedTab, tx));
     step(&mut rt);
     assert!(reopen_toast(&rt).is_none());
+}
+
+/// A hidden-but-running tab still reports; a tab the user closed does not
+/// interrupt them while its processes wait out Undo Close's grace.
+#[test]
+fn live_notes_from_a_closed_tab_stay_quiet_but_open_tabs_still_report() {
+    use phux_client_core::note::{Note, NoteLevel};
+    let (client, mut rt) = two_tabs();
+    close_second_tab(&client, &mut rt);
+    assert!(rt.state.toasts().is_empty());
+    for level in [NoteLevel::Info, NoteLevel::Error] {
+        let note = Note {
+            level,
+            title: "Finished".to_owned(),
+            body: None,
+            at: 1,
+            notify: true,
+            id: None,
+        };
+        rt.update(|d, tx| {
+            d.apply(
+                &client,
+                Event::Note {
+                    terminal_id: id(3),
+                    note: Some(note),
+                    live: true,
+                },
+                tx,
+            );
+        });
+        assert!(rt.state.toasts().is_empty(), "closed tabs do not toast");
+    }
+    rt.update(|d, tx| {
+        d.apply(
+            &client,
+            Event::Note {
+                terminal_id: id(1),
+                note: Some(Note {
+                    level: NoteLevel::Info,
+                    title: "Still running".to_owned(),
+                    body: None,
+                    at: 2,
+                    notify: false,
+                    id: None,
+                }),
+                live: true,
+            },
+            tx,
+        );
+    });
+    assert_eq!(
+        rt.state.toasts().entries().len(),
+        1,
+        "open tabs still report"
+    );
+}
+
+/// Quiet successful closes must not hide a failed close's recovery.
+#[test]
+fn a_disconnected_close_still_reports_failure_and_offers_retry() {
+    let (_, mut rt) = two_tabs();
+    rt.update(|d, _| {
+        d.connection.client = None;
+        assert!(!d.request_terminal_close(vec![id(3)]));
+    });
+    let notice = &rt.state.toasts().front().expect("close failure").options;
+    assert_eq!(notice.kind, crate::desk::NoticeKind::Error);
+    assert!(notice.text.starts_with("Couldn't close that pane"));
+    assert_eq!(notice.action.map(|(label, _)| label), Some("Retry"));
 }
 
 /// The arrangement the window sent last.
@@ -98,10 +165,25 @@ fn two_tabs_held() -> (Arc<Client>, Runtime<Desk>) {
 }
 
 /// [`two_tabs_held`] in the window, or on a `phone`.
-fn two_tabs_held_on(phone: bool) -> (Arc<Client>, Runtime<Desk>) {
+pub(super) fn two_tabs_held_on(phone: bool) -> (Arc<Client>, Runtime<Desk>) {
     let mut arrangement = doc(split(1, 2));
     arrangement.add_group("other".to_owned(), id(3));
     arrangement.active = 0;
+    let (client, mut rt) = held(&mirrors([ResourceKind::Terminal; 3]), &arrangement, phone);
+    rt.update(|d, _| {
+        d.settings.tab_bar = phux_config_core::rune::TabBar::Top;
+        d.focus_pane(&id(2));
+    });
+    step(&mut rt);
+    (client, rt)
+}
+
+/// `records` laid out as `arrangement` on a server that holds closes.
+fn held(
+    records: &[ResourceRecord],
+    arrangement: &ArrangementDoc,
+    phone: bool,
+) -> (Arc<Client>, Runtime<Desk>) {
     let hello = phux_wire_fixtures::HelloOk::new(
         vec![1; 16],
         phux_protocol::caps::ServerCapabilities::default(),
@@ -114,18 +196,11 @@ fn two_tabs_held_on(phone: bool) -> (Arc<Client>, Runtime<Desk>) {
         phux_protocol::caps::ServerFeatureExt2::UndoClose,
     ]))
     .build();
-    let records = mirrors([ResourceKind::Terminal; 3]);
-    let (client, mut rt) = super::super::fixture_from(&records, &arrangement, phone, hello);
-    rt.update(|d, _| {
-        d.settings.tab_bar = phux_config_core::rune::TabBar::Top;
-        d.focus_pane(&id(2));
-    });
-    step(&mut rt);
-    (client, rt)
+    super::super::fixture_from(records, arrangement, phone, hello)
 }
 
 /// The Undo Close commands the window sent, with their request ids.
-fn undo_commands(client: &Client) -> Vec<(u32, Command)> {
+pub(super) fn undo_commands(client: &Client) -> Vec<(u32, Command)> {
     outbound(client)
         .into_iter()
         .filter_map(|frame| match frame {
@@ -157,8 +232,7 @@ fn a_held_tab_comes_back_through_the_server() {
     assert_eq!(closes(&sent), 0, "nothing ends here");
     assert!(!arranged(&sent), "the server takes it out of the layout");
     assert!(rt.state.recently_closed(&id(3)));
-    let (_, words) = reopen_toast(&rt).expect("an Undo toast");
-    assert_eq!(words, "Closed 'other'");
+    assert!(rt.state.toasts().is_empty(), "held closes are silent too");
 
     rt.update(|d, tx| d.shortcut(crate::keys::Shortcut::ReopenClosedTab, tx));
     let [(request_id, reopen)] = undo_commands(&client).try_into().expect("one reopen");
@@ -212,14 +286,15 @@ fn closing_the_last_tab_can_hold_the_session() {
     step(&mut rt);
     outbound(&client);
     rt.update(|d, tx| d.shortcut(crate::keys::Shortcut::CloseTab, tx));
-    let sent = sent_commands(&client);
-    let held = sent.iter().find_map(|c| match c {
+    let sent = undo_commands(&client);
+    let held = sent.iter().find_map(|(_, c)| match c {
         Command::HoldClose {
             ids, end_session, ..
         } => Some((ids.len(), *end_session)),
         _ => None,
     });
     assert_eq!(held, Some((3, true)), "{sent:?}");
+    super::ending::answer_end(&client, &mut rt, &sent, &CommandResult::Ok);
     let topology = rt.state.connection.topology.as_ref().unwrap();
     assert!(topology.sessions.is_empty(), "the held session is unlisted");
 }
@@ -236,9 +311,13 @@ fn undo_is_offered_for_the_whole_time_limit() -> Result<(), String> {
         rt.update(|d, tx| {
             d.poll(1.0 + 110.0, tx);
         });
-        let (toast, _) =
-            reopen_toast(&rt).ok_or_else(|| format!("phone {phone}: Undo gone early"))?;
-        rt.update(|d, _| d.take_offer_of(toast));
+        if phone {
+            let (toast, _) = reopen_toast(&rt).ok_or("phone Undo gone early")?;
+            rt.update(|d, _| d.take_offer_of(toast));
+        } else {
+            assert!(rt.state.toasts().is_empty());
+            rt.update(|d, _| d.reopen_closed_tab());
+        }
         let reopened = undo_commands(&client).into_iter().map(|(_, c)| c);
         let want = Command::ReopenClosed { ids: vec![id(3)] };
         if !reopened.into_iter().any(|c| c == want) {
@@ -326,7 +405,8 @@ fn close_session_confirmation_matches_undo_behavior() -> Result<(), String> {
         outbound(&client);
         rt.update(|d, _| d.confirm_pending());
         step(&mut rt);
-        let held = sent_commands(&client).iter().any(|c| {
+        let sent = undo_commands(&client);
+        let held = sent.iter().any(|(_, c)| {
             matches!(
                 c,
                 Command::HoldClose {
@@ -341,7 +421,55 @@ fn close_session_confirmation_matches_undo_behavior() -> Result<(), String> {
                 "phone {phone}: confirming did not hold the session"
             ));
         }
-        reopen_toast(&rt).ok_or_else(|| format!("phone {phone}: missing Undo toast"))?;
+        super::ending::answer_end(&client, &mut rt, &sent, &CommandResult::Ok);
+        assert_eq!(
+            reopen_toast(&rt).is_some(),
+            phone,
+            "only phone closes toast"
+        );
     }
     Ok(())
 }
+
+/// Cmd+W on a session's only pane closes it (Keep session, the default):
+/// the server holds it for Undo, and the window says the session is empty,
+/// with New tab, rather than "Opening…" until the time limit ends.
+#[test]
+fn cmd_w_on_a_sessions_only_pane_takes_it_off_screen() -> Result<(), String> {
+    let hello = phux_wire_fixtures::HelloOk::new(
+        vec![1; 16],
+        phux_protocol::caps::ServerCapabilities::default(),
+    )
+    .features_ext(phux_protocol::caps::ServerFeatureExtSet::with(&[
+        phux_protocol::caps::ServerFeatureExt::Organization,
+    ]))
+    .features_ext2(phux_protocol::caps::ServerFeatureExt2Set::with(&[
+        phux_protocol::caps::ServerFeatureExt2::UndoClose,
+    ]))
+    .build();
+    let records = mirrors([ResourceKind::Terminal; 1]);
+    let one = doc(LayoutNode::Leaf(id(1)));
+    let (client, mut rt) = super::super::fixture_from(&records, &one, false, hello);
+    if focus(&rt) != Some(id(1)) {
+        return Err(format!("{:?} shown at the start", focus(&rt)));
+    }
+    outbound(&client);
+    rt.update(|d, tx| d.shortcut(crate::keys::Shortcut::CloseTerminal, tx));
+    for _ in 0..3 {
+        step(&mut rt);
+    }
+    let sent = sent_commands(&client);
+    if !rt.state.recently_closed(&id(1)) {
+        return Err(format!("the pane was not held: {sent:?}"));
+    }
+    if let Some(shown) = focus(&rt) {
+        return Err(format!("{shown} is still on screen"));
+    }
+    let standing = rt.state.standing();
+    if standing != crate::desk::link::Standing::NoTerminals {
+        return Err(format!("the empty session reads {standing:?}"));
+    }
+    Ok(())
+}
+
+mod last_tab;

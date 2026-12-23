@@ -41,6 +41,7 @@ fn ask(rt: &mut Runtime<Desk>, id: &str) {
             text: "Continue?".into(),
             suggestions: vec![],
             waiting_seconds: None,
+            resource: None,
         },
         &[],
     );

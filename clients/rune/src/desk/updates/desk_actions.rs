@@ -5,7 +5,7 @@ use super::*;
 impl Desk {
     /// Drain finished work. True when the window should repaint.
     pub(in crate::desk) fn pump_updates(&mut self, tx: &mut Tx) -> bool {
-        let mut changed = false;
+        let mut changed = self.note_other_servers();
         while let Ok(done) = self.updater.done.receiver.try_recv() {
             changed = true;
             let updater = &mut self.updater;
@@ -31,6 +31,7 @@ impl Desk {
                     }
                 }
                 Done::CopiedShown => updater.copied = false,
+                Done::Held(leads, install) => updater.held(leads, install),
                 Done::Server(result, restart_after, installed) => {
                     match (updater.server_done(result, installed), restart_after) {
                         (true, true) => self.restart(tx),
@@ -119,6 +120,25 @@ impl Desk {
         ];
         tx.copy(diag::report(&facts));
         self.updater.show_copied(COPIED_FOR);
+    }
+
+    /// Close the update card until a newer version, across launches.
+    pub fn dismiss_update(&mut self) {
+        self.updater.dismiss();
+        self.save_update_dismissal();
+    }
+
+    /// The status-line pill brings the card back.
+    pub fn reopen_update(&mut self) {
+        self.updater.reopen();
+        self.save_update_dismissal();
+    }
+
+    fn save_update_dismissal(&mut self) {
+        let _ = match self.updater.dismissed() {
+            Some(version) => self.prefs.set("update_dismissed", version),
+            None => self.prefs.remove("update_dismissed"),
+        };
     }
 
     pub fn toggle_update_automatic(&mut self) {

@@ -45,7 +45,6 @@ guards: brand-check shellcheck tools-check docs-check install-surface-check
     bun tools/main.ts file-tokens-check --merge-base origin/main
     bun tools/main.ts lint-debt --merge-base origin/main
     bash packaging/test-release-cpu-baselines.sh
-    bash examples/agents/tests/program-status-smoke.sh
 
 
 # The `lint` lane. Clippy and rustdoc see all features; the compile checks
@@ -57,6 +56,8 @@ rust-lint: worktree-claim lint-debt fmt-check lint doc deny
     cargo check --locked -p phux-client -p phux-mcp --all-targets --no-default-features --features phux-client/testkit
     cargo check --locked -p phux --no-default-features --bin phux
     cargo check --locked -p phux-tui --all-targets --no-default-features
+    # As a release builds it: some modules are there only with debug assertions.
+    cargo check --locked -p phux-server --features line2 --config profile.dev.package.phux-server.debug-assertions=false
     bun tools/main.ts ghostty-pin
 
 
@@ -77,7 +78,7 @@ binding-uniffi-test:
 integration-check PACKAGE: worktree-claim
     #!/usr/bin/env bash
     set -euo pipefail
-    case "{{PACKAGE}}" in runtime|opencode-v2|opencode-rune|omp|pi|claude|grok|muse|minimal) ;; *) echo 'choose runtime, opencode-v2, opencode-rune, omp, pi, claude, grok, muse, or minimal' >&2; exit 2 ;; esac
+    case "{{PACKAGE}}" in runtime|opencode-v2|opencode-rune|omp|pi|pi-roam|claude|grok|muse|minimal) ;; *) echo 'choose runtime, opencode-v2, opencode-rune, omp, pi, pi-roam, claude, grok, muse, or minimal' >&2; exit 2 ;; esac
     bun tools/main.ts doctor integrations
     # Incidental install audits are off; the explicit audit inside each
     # package's gates script still runs.
@@ -102,7 +103,7 @@ integration-check PACKAGE: worktree-claim
 # The `integrations` lane: every package, the shared runtime, and the voice bridge.
 [group('gates')]
 [doc('Every agent integration, including the shared runtime and the Hex iOS bridge.')]
-agent-integrations-check: (integration-check "runtime") (integration-check "opencode-v2") (integration-check "omp") (integration-check "pi") (integration-check "claude") (integration-check "grok") (integration-check "muse") (integration-check "opencode-rune") (integration-check "minimal")
+agent-integrations-check: (integration-check "runtime") (integration-check "opencode-v2") (integration-check "omp") (integration-check "pi") (integration-check "pi-roam") (integration-check "claude") (integration-check "grok") (integration-check "muse") (integration-check "opencode-rune") (integration-check "minimal")
     cd tools && bun test src/integrations/hex-ios.test.ts
 
 

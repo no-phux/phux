@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use iroh::endpoint::{Connection, ConnectionError, RecvStream, SendStream};
-pub use iroh::{EndpointId, SecretKey};
+pub use iroh::{EndpointId, RelayUrl, SecretKey};
 use phux_protocol::policy::{IROH_ALPN, QUIC_ALPN};
 use tokio::io::AsyncWriteExt as _;
 
@@ -127,8 +127,9 @@ pub fn is_iroh(endpoint: &str) -> bool {
 /// A bound iroh endpoint using phux's post-quantum crypto.
 ///
 /// `secret` fixes its id (a server's must stay stable; a client's may be
-/// fresh), `alpns` are what it accepts (none for a client), and `bind` pins
-/// its IPv4 socket (tests bind loopback).
+/// fresh), `alpns` are what it accepts (none for a client), `relays`
+/// replaces n0's public relays when not empty, and `bind` pins its IPv4
+/// socket (tests bind loopback).
 ///
 /// # Errors
 ///
@@ -137,6 +138,7 @@ pub async fn endpoint(
     discovery: Discovery,
     secret: Option<SecretKey>,
     alpns: Vec<Vec<u8>>,
+    relays: &[iroh::RelayUrl],
     bind: Option<SocketAddr>,
 ) -> Result<iroh::Endpoint, DialError> {
     let policy = crate::network::MachinePolicy::read();
@@ -152,6 +154,9 @@ pub async fn endpoint(
     .crypto_provider(Arc::new(crate::tls::provider()))
     .alpns(alpns)
     .transport_config(transport_config());
+    if discovery == Discovery::N0 && !relays.is_empty() {
+        builder = builder.relay_mode(iroh::RelayMode::custom(relays.iter().cloned()));
+    }
     if let Some(secret) = secret {
         builder = builder.secret_key(secret);
     }
@@ -244,7 +249,7 @@ async fn client_endpoint(discovery: Discovery) -> Result<iroh::Endpoint, DialErr
     if let Some(endpoint) = held {
         return Ok(endpoint);
     }
-    let fresh = endpoint(discovery, None, Vec::new(), None).await?;
+    let fresh = endpoint(discovery, None, Vec::new(), &[], None).await?;
     // A concurrent first dial may have bound one meanwhile; keep both.
     bound().push((runtime, discovery, fresh.clone()));
     Ok(fresh)

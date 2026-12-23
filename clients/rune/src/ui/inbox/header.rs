@@ -6,7 +6,52 @@ use rune::{El, row, text};
 use crate::desk::{Desk, NoticeKind};
 use crate::ui::phone::{navigation::page_header, sheet::below_grabber};
 use crate::ui::tokens::{Paint, Tokens};
-use crate::ui::{Level, heading};
+use crate::ui::{Level, Pressable, heading};
+
+/// Clear every list item the person can dismiss (all but held actions).
+/// On a phone it stays within the header's own touch row and capped bar
+/// type, so it neither grows the header nor takes the initial focus from
+/// the reply or question field that opened the sheet.
+fn clear_all_button(phone: bool, t: &Tokens) -> El {
+    const HELP: &str = "Clear every item but the held actions, which need a decision";
+    if !phone {
+        return crate::ui::Button::new(
+            "inbox-clear-all",
+            "Clear all",
+            rune_kit::ButtonVariant::Ghost,
+            crate::ui::Size::SMALL,
+        )
+        .build(t)
+        .help(HELP)
+        .on_press(|d: &mut Desk| {
+            d.dismiss_all();
+        });
+    }
+    let s = &t.space;
+    row()
+        .key("inbox-clear-all")
+        .role("button")
+        .label("Clear all")
+        .h(s.touch_min)
+        .min_w(s.touch_min)
+        .px(s.s2)
+        .gap(s.icon_gap)
+        .radius(t.radius.sm)
+        .center()
+        .child(
+            text("Clear all")
+                .font(t.bar.caption)
+                .color(t.roles.text.text.paint())
+                .a11y_hidden(),
+        )
+        .pressable(t)
+        .focusable(true)
+        .tab_index(-1)
+        .help(HELP)
+        .on_press(|d: &mut Desk| {
+            d.dismiss_all();
+        })
+}
 
 /// The drawer's title and count. A phone has no Escape key, so it also
 /// shows Close, a full touch target that dismisses as Escape does.
@@ -24,19 +69,27 @@ pub(super) fn title(desk: &Desk, count: usize, t: &Tokens) -> El {
             .color(r.text.dim.paint())
     });
     let phone = desk.phone.is_some();
-    let clear_all = (!phone && desk.can_dismiss_any()).then(|| {
-        crate::ui::Button::new(
-            "inbox-clear-all",
-            "Clear all",
-            rune_kit::ButtonVariant::Ghost,
-            crate::ui::Size::SMALL.touch(phone),
-        )
-        .build(t)
-        .help("Clear every item but the held actions, which need a decision")
-        .on_press(|d: &mut Desk| {
-            d.dismiss_all();
-        })
-    });
+    // Confirmations stay on the title's own line, so they never grow the
+    // header or displace the question above a keyboard; errors wrap in
+    // the footer.
+    let receipt = desk
+        .notice
+        .as_ref()
+        .filter(|notice| phone && notice.kind == NoticeKind::Info)
+        .map(|notice| {
+            text(notice.text.clone())
+                .key("inbox-receipt-status")
+                .role("status")
+                .font(t.ty.caption)
+                .color(r.text.dim.paint())
+                .grow(1.0)
+                .min_w(0.0)
+                .truncate()
+        });
+    let has_receipt = receipt.is_some();
+    // A phone's receipt takes the header line while it shows; Clear all
+    // returns once it is gone.
+    let clear_all = (desk.can_dismiss_any() && !has_receipt).then(|| clear_all_button(phone, t));
     if !phone {
         return row()
             .w_full()
@@ -56,23 +109,6 @@ pub(super) fn title(desk: &Desk, count: usize, t: &Tokens) -> El {
             d.close_inbox();
             tx.blur();
         });
-    // Confirmations stay on the title's own line, so they never grow the
-    // header or displace the question above a keyboard; errors wrap in
-    // the footer.
-    let receipt = desk
-        .notice
-        .as_ref()
-        .filter(|notice| notice.kind == NoticeKind::Info)
-        .map(|notice| {
-            text(notice.text.clone())
-                .key("inbox-receipt-status")
-                .role("status")
-                .font(t.ty.caption)
-                .color(r.text.dim.paint())
-                .grow(1.0)
-                .min_w(0.0)
-                .truncate()
-        });
     let leading = row()
         .w_full()
         .min_w(0.0)
@@ -80,8 +116,14 @@ pub(super) fn title(desk: &Desk, count: usize, t: &Tokens) -> El {
         .items_center()
         .child(heading)
         .children(count)
-        .children(receipt)
-        .children(clear_all);
+        .children(receipt);
+    // Without a receipt, a spacer keeps Clear all on the trailing edge.
+    let leading = if has_receipt {
+        leading
+    } else {
+        leading.child(rune::el().grow(1.0))
+    };
+    let leading = leading.children(clear_all);
     // Clear of the sheet's grabber even while a typed reply hides it, so
     // the title stays put as it comes and goes.
     page_header(None, below_grabber(leading, t), close, t).key("inbox-header")

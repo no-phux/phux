@@ -90,9 +90,11 @@ impl RelaySession {
                 id,
                 question,
                 suggestions,
+                resource,
                 ..
             } => id
                 .capacity()
+                .saturating_add(resource.as_ref().map_or(0, Self::resource_id_bytes))
                 .saturating_add(question.capacity())
                 .saturating_add(
                     suggestions

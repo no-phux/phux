@@ -84,8 +84,9 @@ const SECTIONS: &[Section] = &[
         key: "builtin-plugins",
         header: "[builtin-plugins]",
         summary: "First-party plugins compiled into phux, on or off by \
-                  short name (`phux plugin enable NAME`); a name phux does \
-                  not ship is a `phux config check` error and loads nothing.",
+                  short name (`phux plugin enable NAME`); `phux config \
+                  check` warns about a name phux does not ship, which loads \
+                  nothing.",
     },
     Section {
         key: "satellites",
@@ -198,6 +199,14 @@ const SECTIONS: &[Section] = &[
                   ceilings enforced at dispatch).",
     },
     Section {
+        key: "audit",
+        header: "[audit]",
+        summary: "How the server writes its signed audit log: `reads` is \
+                  `summary` (default, folds local owner reads into one \
+                  `command.summary` record per minute) or `full` (one record \
+                  per read).",
+    },
+    Section {
         key: "voice",
         header: "[voice]",
         summary: "The server-side transcriber behind `TRANSCRIBE`: an argv \
@@ -208,7 +217,7 @@ const SECTIONS: &[Section] = &[
         header: "[iroh]",
         summary: "Direct device-to-device connections: `enabled` lets paired \
                   devices dial this server by its iroh endpoint id \
-                  (`phux pair --iroh`).",
+                  (`phux pair --iroh`); `relays` names your own iroh relays in place of n0's.",
     },
     Section {
         key: "organize",
@@ -304,6 +313,11 @@ const TRISTATE_ROWS: &[(&str, &str)] = &[
         "unset — on. `false` hides OpenCode conversations in the app on desktop and phone",
     ),
     (
+        "labs.opencode-auto-view",
+        "unset — off. `true` switches a shown terminal to a new OpenCode conversation \
+         automatically and requires `labs.opencode-timeline`",
+    ),
+    (
         "labs.plugin-ui",
         "unset — off. `true` runs plugins' `[ui]` scripts in a desktop app \
          build with the `plugin-ui` feature",
@@ -322,6 +336,11 @@ const TRISTATE_ROWS: &[(&str, &str)] = &[
         "labs.resync-logs",
         "unset — off. `true` logs routine terminal backpressure recovery after \
          `phux config reload`; failed recoveries still warn",
+    ),
+    (
+        "labs.block-model",
+        "unset — off. `true` repeats every change to sessions, tabs and panes in the form \
+         phux 2.0 will use and logs any difference, after `phux config reload`",
     ),
     (
         "policy.mode",

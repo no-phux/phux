@@ -38,11 +38,12 @@ Installs phux and phux-mcp. With --app, installs Phux, the desktop
 app (Apple silicon macOS 14+, or x86_64 or arm64 GNU/Linux), and the CLI
 only when none is found.
 
-  --channel <stable|latest|next|lts>
+  --channel <stable|latest|next|blood|lts>
                                   Release channel (default: stable, or $PHUX_CHANNEL).
-                                  lts is the promoted long-term-support release.
+                                  lts is the promoted long-term-support release; blood is
+                                  next on the Blood terminal engine.
   --version <X.Y.Z>               Pin a stable release (vX.Y.Z also accepted).
-  --revision <sha>                Pin a next build by its 40-character commit.
+  --revision <sha>                Pin a next or blood build by its 40-character commit.
   --sha256 <hex>                  Expected digest of a pinned artifact, instead of its sidecar.
   --install-dir <dir>             Where phux, phux-mcp and the phux-rune launcher go
                                   (default: $PHUX_INSTALL_DIR, or ~/.local/bin).
@@ -243,8 +244,8 @@ load_manifest() {
 }
 
 # With minisign on PATH, CHANNEL's manifest RAW must carry a release-key
-# signature (channels/CHANNEL.json.minisig). lts refuses without one; stable
-# and next only warn, since their older manifests were published unsigned.
+# signature (channels/CHANNEL.json.minisig). lts refuses without one; the
+# others only warn, since older manifests were published unsigned.
 # Without minisign, verify_signature applies PHUX_REQUIRE_SIGNATURE later.
 verify_manifest_signature() {
   command -v minisign >/dev/null 2>&1 || return 0
@@ -256,7 +257,12 @@ verify_manifest_signature() {
   phux_message warn "the $1 release manifest is not signed by a phux release key; relying on the signed checksum"
 }
 
-# Set build_id (version on stable, commit on next) and build_sha256 for
+# Whether the channel publishes commits rather than numbered releases.
+tracks_commits() {
+  case "$channel" in next | blood) return 0 ;; *) return 1 ;; esac
+}
+
+# Set build_id (a commit when the channel tracks them, else the version) and build_sha256 for
 # PRODUCT on TARGET: from PIN and PIN_SHA256 when pinned, otherwise from the
 # manifest, whose digest is then the one expected.
 resolve() {
@@ -274,17 +280,18 @@ resolve() {
   matches "$sha_found" '[0-9a-f]{40}' || die "the manifest names an invalid $1 commit"
   build_sha256="$(manifest_value "${work}/manifest" "${key}.artifacts.$2.sha256")"
   matches "$build_sha256" '[0-9a-f]{64}' || die "the manifest publishes no $1 digest for $2"
-  if [ "$channel" = next ]; then build_id="$sha_found"; else build_id="$version_found"; fi
+  if tracks_commits; then build_id="$sha_found"; else build_id="$version_found"; fi
 }
 
 # The one naming rule (ADR-0176 decision 1). Sets asset_stem, asset_name,
 # asset_url and sidecar_url for PRODUCT's build_id on TARGET.
 name_asset() {
-  case "$1/$channel" in
-    phux/stable | phux/lts) release="v${build_id}" asset_stem="phux-v${build_id}-$2" ext=tar.gz ;;
-    phux/next) release=next asset_stem="phux-next.${build_id}-$2" ext=tar.gz ;;
-  esac
-  asset_name="${asset_stem}.${ext}"
+  if tracks_commits; then
+    release="$channel" asset_stem="$1-${channel}.${build_id}-$2"
+  else
+    release="v${build_id}" asset_stem="$1-v${build_id}-$2"
+  fi
+  asset_name="${asset_stem}.tar.gz"
   asset_url="${RELEASES}/${release}/${asset_name}"
   sidecar_url="${asset_url}.sha256"
 }
@@ -709,7 +716,7 @@ install_completions() {
   shell="${shell##*/}"
   case "$shell" in bash | zsh | fish) ;; *) return 0 ;; esac
   said="$("${install_dir}/phux" completion "$shell" --install 2>&1 >/dev/null)" || return 0
-  case "$said" in *"add this"*) phux_message info "for Tab completion, add this${said#*add this}" ;; esac
+  case "$said" in *"add this"*) phux_message info "for Tab completion, add this${said##*add this}" ;; esac
 }
 
 # PIN and PIN_SHA256 pin the CLI; empty follows the channel.
@@ -749,7 +756,7 @@ install_cli() {
 
 # Install the release's signed phux Server.app beside the CLI, into
 # ~/Library/Application Support/sh.phux/Server/Versions/<release>
-# (v<version>, or next.<commit> on next), point Versions/Current at it, and
+# (v<version>, or <channel>.<commit> on next and blood), point Versions/Current at it, and
 # keep only the release Current named before. The server starts through
 # Versions/Current so macOS privacy grants survive updates
 # (docs/install.md#macos-permissions); phux update does the same.
@@ -1147,18 +1154,18 @@ while [ "$#" -gt 0 ]; do
 done
 
 if [ "$rune" -eq 1 ]; then
-  [ "$channel" != next ] && [ -z "$pin" ] \
-    || die "--channel next and pins do not combine with --app"
+  ! tracks_commits && [ -z "$pin" ] \
+    || die "--channel $channel and pins do not combine with --app"
 fi
 case "$channel" in
   latest) channel=stable ;;
-  stable | next | lts) ;;
-  *) die "--channel must be stable, latest, next, or lts" ;;
+  stable | next | blood | lts) ;;
+  *) die "--channel must be stable, latest, next, blood, or lts" ;;
 esac
 if [ -n "$pin" ]; then
-  if [ "$channel" = next ]; then
+  if tracks_commits; then
     [ "$pinned_flag" = --revision ] && matches "$pin" '[0-9a-f]{40}' \
-      || die "on the next channel, pin a build with --revision <40-character commit>"
+      || die "on the $channel channel, pin a build with --revision <40-character commit>"
   else
     [ "$pinned_flag" = --version ] && matches "$pin" "$SEMVER" \
       || die "on the $channel channel, pin a release with --version X.Y.Z"

@@ -3,8 +3,8 @@
 
 use crate::num;
 use phux_client_runtime::control::{
-    ControlOptions, PredictionStyle, SessionDescriptor, SessionRecovery, SpawnRequest, Status,
-    Topology,
+    ControlOptions, ControlPlane, PredictionStyle, SessionDescriptor, SessionRecovery,
+    SpawnRequest, Status, Topology, WorkflowSubmission,
 };
 use phux_client_runtime::{Client, ClientOptions, Runtime, Target};
 use phux_protocol::ids::{ResourceId, SessionKey};
@@ -25,6 +25,7 @@ pub(crate) const CONNECTING: &str = "Connecting… Try again once the window is 
 
 impl Desk {
     pub(super) fn wait_for_session(&mut self, name: String) {
+        self.close_find();
         self.connection.view_choice += 1;
         self.connection.pending_session_origin = self.connection.callback_fence();
         self.connection.pending_session = Some(name);
@@ -104,7 +105,7 @@ impl Desk {
             .unwrap_or(selected)
     }
 
-    fn shown_session(&self) -> Option<u32> {
+    pub(super) fn shown_session(&self) -> Option<u32> {
         let shown = self.connection.shown.as_ref()?;
         super::view_intent::resource_session(self.connection.topology.as_ref()?, &shown.resource)
     }
@@ -179,7 +180,7 @@ impl Desk {
         cwd: Option<String>,
         command: Option<Vec<String>>,
     ) {
-        let Some(request) = self.spawn_request(
+        self.spawn_tab(
             client,
             SpawnRequest {
                 command,
@@ -188,10 +189,7 @@ impl Desk {
                 session_id,
                 initial_size: self.tab_spawn_size(),
             },
-        ) else {
-            return;
-        };
-        self.connection.pending_spawns.push(request);
+        );
     }
 
     /// Platform-local pending-selection projection of canonical acceptance.
@@ -205,14 +203,23 @@ impl Desk {
         request: SpawnRequest,
         host: Option<phux_protocol::ids::SatelliteHost>,
     ) -> Option<u32> {
+        self.submit_on(client, |control| match host {
+            Some(host) => control.submit_satellite_spawn(host, request),
+            None => control.submit_spawn(request),
+        })
+    }
+
+    /// `submit`, only to the server this window is showing.
+    pub(super) fn submit_on(
+        &mut self,
+        client: &Client,
+        submit: impl FnOnce(&mut ControlPlane) -> WorkflowSubmission,
+    ) -> Option<u32> {
         let server = self.connection.view_server.as_deref();
         let submission = client.with_control(|control| {
             (control.connection_epoch() == self.connection.view_epoch
                 && control.server().map(|info| info.id.as_slice()) == server)
-                .then(|| match host {
-                    Some(host) => control.submit_satellite_spawn(host, request),
-                    None => control.submit_spawn(request),
-                })
+                .then(|| submit(control))
         });
         let Some(submission) = submission else {
             self.connection.error =
@@ -316,11 +323,11 @@ impl Desk {
         if all.is_empty() {
             return;
         }
+        // Repeated shortcuts advance from the last choice even while the
+        // server is still sending the first grid.
         let current = self
-            .connection
-            .shown
-            .as_ref()
-            .and_then(|s| all.iter().position(|r| r.id == s.resource))
+            .selection_target()
+            .and_then(|target| all.iter().position(|r| &r.id == target))
             .unwrap_or(0);
         let next = num::stepped(current, step, all.len());
         let next = all[next].clone();
@@ -339,11 +346,12 @@ impl Desk {
         let Some(session) = self.selected_session_name().filter(|_| !all.is_empty()) else {
             return;
         };
+        let position = |owner: &ResourceId| all.iter().position(|id| id == owner);
         let current = self
-            .connection
-            .shown
-            .as_ref()
-            .and_then(|s| all.iter().position(|r| *r == s.resource))
+            .selection_target()
+            .and_then(|target| position(self.layout_owner(target)))
+            // A switch to another session is outside the shown tabs.
+            .or_else(|| self.shown_layout_owner().and_then(position))
             .unwrap_or(0);
         let next = all[num::stepped(current, step, all.len())].clone();
         self.show(&next, &session);

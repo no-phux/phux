@@ -24,7 +24,8 @@ pub static SUBSTRATE_METHODS: &[MethodSpec] = methods! {
     "KILL_RESOURCES" => Command(COMMAND_TAG_KILL_RESOURCES) [C_KILL_RESOURCES] dangerous;
     "CLOSE_TAB_RESOURCES" => Command(COMMAND_TAG_CLOSE_TAB_RESOURCES) [C_CLOSE_TAB_RESOURCES]
         feature(CloseTabResources) dangerous;
-    "HOLD_CLOSE" => Command(COMMAND_TAG_HOLD_CLOSE) [C_HOLD_CLOSE] ext2(UndoClose) dangerous;
+    "HOLD_CLOSE" => Command(COMMAND_TAG_HOLD_CLOSE) [C_HOLD_CLOSE, C_HOLD_CLOSE_SESSION]
+        ext2(UndoClose) dangerous;
     "REOPEN_CLOSED" => Command(COMMAND_TAG_REOPEN_CLOSED) [C_REOPEN_CLOSED, C_REOPEN_NEWEST]
         ext2(UndoClose);
     "SUBSCRIBE_RESOURCE_EVENTS" => Command(COMMAND_TAG_SUBSCRIBE_RESOURCE_EVENTS)
@@ -193,6 +194,7 @@ pub static KINDS: [KindSpec; 6] = [
             crate::wire::frame::RESOURCE_CONTROLLER_KEY,
             crate::wire::frame::RESOURCE_SIZED_BY_KEY,
             crate::wire::frame::RESOURCE_PORTS_KEY,
+            crate::wire::frame::RESOURCE_NOTE_HISTORY_KEY,
             RESOURCE_TAGS_KEY,
             RESOURCE_LINK_KEY,
             crate::wire::frame::RESOURCE_NOTE_KEY,

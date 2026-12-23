@@ -17,9 +17,9 @@ pub enum Reveal {
     /// Where it was left, this far down: a search keeps its place among
     /// its results. Read as it opens, before the list reports again.
     Kept(f32),
-    /// Around the pane on screen, once the list and that pane's row have
-    /// each reported where their first layout put them, in either order.
-    /// Both report in the layout that first shows the page; one that comes
+    /// Around the pane on screen, once the list, section and pane row have
+    /// each reported their first layout, in any order.
+    /// All report in the layout that first shows the page; one that comes
     /// later (a page reopened while it was still leaving, then scrolled)
     /// is past `until` and moves nothing.
     ///
@@ -29,6 +29,7 @@ pub enum Reveal {
     /// left alone.
     Current {
         list: Option<[f32; 4]>,
+        section_y: Option<f32>,
         row: Option<[f32; 4]>,
         until: f64,
         left: f32,
@@ -44,6 +45,7 @@ impl Reveal {
     pub const fn current(clock: f64, left: f32) -> Self {
         Self::Current {
             list: None,
+            section_y: None,
             row: None,
             until: clock + FIRST_LAYOUT,
             left,
@@ -105,7 +107,16 @@ impl Desk {
         self.reveal_current(tx);
     }
 
-    /// Both reported: open on the current session's card if its row is out
+    pub fn reveal_phone_section(&mut self, y: f32, tx: &mut Tx) {
+        let reveal = self.phone.as_mut().and_then(|p| p.reveal.as_mut());
+        let Some(Reveal::Current { section_y, .. }) = reveal else {
+            return tx.live_only();
+        };
+        *section_y = Some(y);
+        self.reveal_current(tx);
+    }
+
+    /// Open on the current session's card if its row is out
     /// of sight, else stay at the top, where Connections and Needs you lead.
     fn reveal_current(&mut self, tx: &mut Tx) {
         tx.live_only();
@@ -121,6 +132,7 @@ impl Desk {
         }
         let Some(Reveal::Current {
             list: Some(list),
+            section_y: Some(section_y),
             row: Some(row),
             left,
             ..
@@ -145,17 +157,11 @@ impl Desk {
             }
             return;
         }
-        if let Some(section) = self.current_section() {
-            // The list's own top inset, so the card sits as a first one does.
-            tx.scroll_key_to(section, SPACE.s2);
-        }
-    }
-
-    /// The current session's whole section, header and pane card.
-    fn current_section(&self) -> Option<String> {
-        let name = self.selected_session_name()?;
-        let session = self.connection.topology.as_ref()?.session_named(&name)?.id;
-        Some(element_keys::phone_session_section(session))
+        // Align the header at the top unless the selected pane would
+        // fall below the viewport. Issue just one scroll for this layout.
+        let header = section_y - SPACE.s2;
+        let pane = row[1] + row[3] + SPACE.s2 - list[3];
+        tx.scroll_to_instant(LIST, 0.0, scrolled + header.max(pane) - list[1]);
     }
 
     /// The row that says where you are: the current pane, or its session's

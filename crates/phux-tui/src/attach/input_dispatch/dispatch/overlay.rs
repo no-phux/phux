@@ -1,9 +1,9 @@
 //! Modal overlay capture, commits, and async picker queries.
 
 use super::{
-    AttachError, EventEnv, FrameKind, InputEvent, MouseEvent, OverlayOutcome, StageOutcome,
-    copy_search, focused_pane_rect, published_terminal, scroll_focused_pane_viewport,
-    snap_scrolled_viewport,
+    AttachError, EventEnv, FrameKind, InputEvent, MouseAction, MouseButton, MouseEvent,
+    OverlayOutcome, StageOutcome, copy_search, focused_pane_rect, published_terminal,
+    scroll_focused_pane_viewport, snap_scrolled_viewport,
 };
 
 impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
@@ -131,8 +131,20 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
             *mouse
         };
         let was_active = self.ctx.overlays.is_active();
+        let was_copy = self.ctx.overlays.copy_selection().is_some();
         let outcome = self.ctx.overlays.handle_mouse(&routed);
+        // A click that selected nothing leaves copy mode with no copy: on an
+        // exited pane, it closes the pane.
+        let clicked = was_copy
+            && matches!(outcome, OverlayOutcome::None)
+            && self.ctx.overlays.copy_selection().is_none()
+            && (mouse.action, mouse.button) == (MouseAction::Release, MouseButton::Left);
         let ran = self.apply_overlay_outcome(outcome).await?;
+        if let Some(pane) = self.focused_resource.clone().filter(|_| clicked)
+            && self.close_exited(&pane).await?
+        {
+            return Ok(true);
+        }
         // Clicking a menu away must repaint the cells it covered.
         let dismissed = was_active && !self.ctx.overlays.is_active();
         Ok(ran || dismissed)

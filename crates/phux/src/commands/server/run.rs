@@ -11,7 +11,9 @@ use crate::print_banner;
 
 mod config;
 pub(super) use config::build_server_config;
+mod listeners;
 mod machine_policy;
+use listeners::with_network_listeners;
 
 /// The fatal message for a config that exists but fails to load, shared by
 /// stderr and the server log.
@@ -127,6 +129,7 @@ fn prepare_process(
 fn load_config() -> Result<phux_config::Config, ExitCode> {
     crate::commands::config::bundled::with_builtins(load_config_once()?, load_config_once)
         .inspect(phux_server::telemetry::configure_resync_logs)
+        .inspect(phux_server::configure_block_model)
 }
 
 fn load_config_once() -> Result<phux_config::Config, ExitCode> {
@@ -185,26 +188,6 @@ fn listener_summary(
         let _ = write!(extra, " [exit-after-idle={secs}s]");
     }
     extra
-}
-
-/// Attach the optional network listeners the flags asked for, and the iroh
-/// endpoint when `[iroh] enabled`.
-fn with_network_listeners(
-    mut server: ServerRuntime,
-    listen: Option<std::net::SocketAddr>,
-    quic: Option<std::net::SocketAddr>,
-    iroh: bool,
-) -> ServerRuntime {
-    if iroh {
-        server = server.iroh(phux_server::transport::iroh::IrohListen::public());
-    }
-    if let Some(addr) = listen {
-        server = server.listen_ws(addr);
-    }
-    if let Some(addr) = quic {
-        server = server.listen_quic(addr);
-    }
-    server
 }
 
 /// Report how the runtime stopped and map it to the process exit code.
@@ -279,6 +262,10 @@ pub(crate) fn run_server(
         Ok(config) => config,
         Err(code) => return code,
     };
+    // Before the machine policy edits it, so a reload diffs like for like.
+    let sections = phux_server::runtime::ConfigSections::new(&config, || {
+        config_loader::load().map_err(|err| err.to_string())
+    });
     // The administrator's policy overrides the user's config and flags.
     let policy = phux_config::machine_policy::MachinePolicy::read();
     let ([listen, quic], connect) =
@@ -301,6 +288,13 @@ pub(crate) fn run_server(
         error!("server failed: connector: {err}");
         return ExitCode::FAILURE;
     }
+    let iroh = match phux_server::transport::iroh::relay_urls(&config.iroh.relays) {
+        Ok(relays) => config.iroh.enabled.then_some(relays),
+        Err(err) => {
+            error!("server failed: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
 
     super::startup::shell_integration(config.defaults.shell_integration);
     super::startup::browser_shim(
@@ -339,7 +333,8 @@ pub(crate) fn run_server(
     };
 
     log_startup(&socket_path);
-    let _audit = phux_server::audit::Recording::start();
+    let audit_reads = policy.effective_audit_reads(config.audit.reads);
+    let _audit = phux_server::audit::Recording::start_with_reads(audit_reads);
 
     // Printed once the sockets are bound, so a failed start never claims
     // to be listening.
@@ -353,7 +348,7 @@ pub(crate) fn run_server(
         ServerRuntime::new(cfg, std::sync::Arc::new(phux_terminal::TerminalEngine)),
         listen,
         quic,
-        config.iroh.enabled,
+        iroh,
     )
     .on_listening(move |listeners| {
         crate::terminal_browser::install(&socket_path);
@@ -372,7 +367,7 @@ pub(crate) fn run_server(
     if let Some(autosave) = autosave {
         server = server.autosave(autosave);
     }
-    server = with_config_reload(server, uplinks);
+    server = with_config_reload(server, uplinks).config_sections(sections);
     // Hub mode: the runtime validates the satellite registry
     // before it accepts clients.
     if hub {
@@ -383,8 +378,10 @@ pub(crate) fn run_server(
         Some(fd) => server.resume(fd),
         None => server.discard_inherited_upgrade(),
     };
-    // Live rotation of the server log for as long as this process runs.
+    // Live rotation of the server log and per-minute flush of folded audit
+    // read summaries for as long as this process runs.
     rt.spawn(phux_server::telemetry::run_log_rotation_task());
+    rt.spawn(phux_server::audit::run_summary_flush_task());
 
     // Marks the whole server's keystroke path interactive.
     phux_server::perf::mark_started();
@@ -405,6 +402,7 @@ fn with_config_reload(
         // without satellites. Reuse it; a failed read preserves the switch.
         config_loader::load()
             .inspect(phux_server::telemetry::configure_resync_logs)
+            .inspect(phux_server::configure_block_model)
             .map(|config| config.satellites)
             .map_err(|err| err.to_string())
     }));

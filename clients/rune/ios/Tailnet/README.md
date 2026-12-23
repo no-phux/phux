@@ -1,7 +1,7 @@
 # RuneTailnet
 
-Independent native tailnet directory and authenticated SSH pairing for the phux iOS app.
-The app imports `RuneTailnet`; no PhuxKit or SwiftUI dependency is included.
+Independent native tailnet directory and authenticated SSH pairing for the phux
+iOS app. The app imports `RuneTailnet`; no PhuxKit or SwiftUI dependency.
 
 ## App contract
 
@@ -18,48 +18,56 @@ let link = try await TailnetPairing.bootstrap(
 // Pass link directly to the shared Rust pairing parser. Never log it.
 ```
 
-`TailnetPeer`, `TailnetSnapshot`, their phases and `TailnetDirectory` follow
-the phux-mobile reference APIs, without its email-derived SSH username guess:
-a tailnet owner is not an operating-system account. Cancel the stream's consuming task to stop
-the directory node. State lives in Application Support, excluded from backup;
-the SDK disables log uploads before creating a node. Sign-out resets its
-authentication, closes it, then deletes its state and ends active streams.
-Start a new stream to resume discovery after signing out. No key export is exposed.
+`TailnetPeer`, `TailnetSnapshot`, their phases and `TailnetDirectory` follow the
+phux-mobile reference APIs without its email-derived SSH username guess, because a
+tailnet owner is not an operating-system account.
 
-`SSHFailure.authenticationFailed(passwordAccepted: true)` lets the app ask for
-the computer account password; `false` means the server wants a step this
-client can't answer (keyboard-interactive, such as a one-time code, or a
-second factor after the password). `.keyOnly` means the server listed
-`publickey` and no `password`: key sign-in, which the app doesn't do; the app
-points to `phux pair` instead of asking for a password. Authentication always
-tries `none` first.
-`onBanner` receives only a bounded `https://login.tailscale.com/a/...` check
-URL for netmap-pinned Tailscale SSH, never arbitrary SSH output. Other failures
-implement `LocalizedError` and contain no remote output or pairing secrets.
+### Directory lifecycle
 
-`through: TailnetJumpHost` reaches the computer through one jump host, as
-`ssh -J` does: the app signs in to the jump host, opens a direct-tcpip channel to
-the computer's netmap IP and runs the second SSH session over it. The jump
-host is a peer from the same netmap (`TailnetJumpHost.parse` takes
-`account@machine`), checked and host-key-pinned exactly as a chosen computer
-is, with its own `none`-then-password sign-in. Its failures are
-`TailnetPairingError.jumpHost` and `.unreachableThroughJumpHost`, which name it.
+- Cancel the stream's consuming task to stop the directory node.
+- State lives in Application Support, excluded from backup; the SDK disables log
+  uploads before creating a node.
+- Sign-out resets authentication, closes the node, deletes its state and ends
+  active streams; start a new stream to resume discovery.
+- No key export is exposed.
 
-The embedded node is a directory, not a system VPN. Pairing requires a system
-`utun` interface carrying `100.64.0.0/10` or `fd7a:115c:a1e0::/48`. Ordinary
-SSH additionally requires the selected MagicDNS name to resolve to the same
-netmap IPs; dual-stack answers are supported. Tailscale SSH pins its SSH host
-keys from the netmap. Both modes dial the checked IP, never a second DNS lookup.
+### SSH authentication and failures
 
-Pairing only locates existing `phux` and runs `pair --json --enroll --name`
-under `umask 077`. It never installs, upgrades, starts or adopts a server.
-Failures require the operator to configure an already-running paired server
-with reachable QUIC. Script output is bounded and only JSON after the last
-marker is consumed. Neither stdout nor stderr is shown to the user or logged.
-Returned destinations must match the selected peer's netmap IPs or exact
-MagicDNS name. Wildcard listeners are rewritten to the authenticated peer IP.
-The final link is canonical HTTPS at `phux.sh/connect`, QUIC-only. Rust still
-owns all token, certificate, CA and enrollment validation before persistence.
+- `none` is always tried first.
+- `SSHFailure.authenticationFailed(passwordAccepted: true)` lets the app ask for
+  the computer account password; `false` means the server wants a step this client
+  cannot answer, such as keyboard-interactive one-time codes or a second factor.
+  `.keyOnly` means the server offered `publickey` and no `password`, so the app
+  points at `phux pair` rather than asking for a password.
+- `onBanner` receives only a bounded `https://login.tailscale.com/a/...` check URL
+  for netmap-pinned Tailscale SSH, never arbitrary SSH output.
+- Other failures implement `LocalizedError` and carry no remote output or pairing
+  secrets.
+
+`through: TailnetJumpHost` reaches the computer through one jump host, as `ssh -J`
+does: it signs in, opens a direct-tcpip channel to the computer's netmap IP and runs
+the second session over it. The jump host is a peer from the same netmap
+(`TailnetJumpHost.parse` takes `account@machine`), host-key-pinned exactly like a
+chosen computer; its failures are `TailnetPairingError.jumpHost` and
+`.unreachableThroughJumpHost`.
+
+### Network and pairing rules
+
+- The embedded node is a directory, not a system VPN. Pairing requires a system
+  `utun` interface carrying `100.64.0.0/10` or `fd7a:115c:a1e0::/48`, and ordinary
+  SSH also needs the selected MagicDNS name to resolve to the same netmap IPs.
+  Tailscale SSH pins its host keys from the netmap, and both modes dial the checked
+  IP without a second lookup.
+- Pairing only locates an existing `phux` and runs `pair --json --enroll --name`
+  under `umask 077`. It never installs, upgrades, starts or adopts a server, so
+  failures need the operator to configure a running paired server with reachable
+  QUIC.
+- Script output is bounded and only the JSON after the last marker is consumed;
+  neither stdout nor stderr reaches the user or the log.
+- Returned destinations must match the selected peer's netmap IPs or exact
+  MagicDNS name, and wildcard listeners are rewritten to the authenticated peer IP.
+  The final link is canonical HTTPS at `phux.sh/connect`, QUIC-only, and Rust owns
+  all token, certificate, CA and enrollment validation before persistence.
 
 ## Direct build integration
 
@@ -69,52 +77,43 @@ owns all token, certificate, CA and enrollment validation before persistence.
 prepare(host: &mut impl Host, out: &Path, env: &Env, sim: bool, release: bool) -> Result<Payload>
 ```
 
-`sim` selects simulator vs device. Append its `swift_flags` directly to
-the app's `swiftc` command. It includes the static NIO/SSH dependency closure,
-Swift modules, C shim module maps, framework search path and app rpath.
-Copy its `frameworks` into the app's `Frameworks` directory and sign each
-framework before signing the app. Copy its `resources` to the app root,
-preserving bundle names. This includes static-package privacy bundles and
-the first-party privacy manifest. Append its `notices` to app notices.
+`sim` selects simulator or device. Its payload feeds the app build: append
+`swift_flags` to the `swiftc` command, copy `frameworks` into the app's `Frameworks`
+directory and sign each before the app, copy `resources` to the app root preserving
+bundle names, and append `notices` to app notices.
 
-All source mirrors, package caches, artifact files, module caches and build
-products are under `out/tailnet`. The helper never accesses signing keys or
-changes the system VPN. SwiftPM uses the checked-in exact dependency lock and
-cannot update it to a new version. The TailscaleKit archive's SHA-256 is checked
-before extraction, including when a cached archive is reused; SwiftPM then
-links that verified local binary rather than downloading another copy.
-`RUNE_TAILSCALE_ARCHIVE` optionally supplies an offline archive with the same
-mandatory checksum. No development checkout is used as a dependency.
+Source mirrors, caches, artifacts and build products live under `out/tailnet`, and
+the helper never touches signing keys or the system VPN. SwiftPM uses the
+checked-in exact dependency lock and cannot update it; the TailscaleKit archive's
+SHA-256 is verified before extraction, cached archives included, so SwiftPM links
+that verified local binary instead of downloading another copy.
+`RUNE_TAILSCALE_ARCHIVE` supplies an offline archive with the same mandatory
+checksum.
 
-The package is built by SwiftPM's `swiftbuild` engine with an explicit iOS SDK,
-`arm64-apple-ios26.0[-simulator]`, and warnings as errors for `RuneTailnet` and
-`RuneTailnetTests` in every configuration. The manifest scopes this policy to
-first-party targets; forwarding it globally conflicts with SwiftBuild's
-dependency warning suppression on Xcode 26. The direct UIKit compiler retains
-its own warnings-as-errors gate. Build commands and
-logs are retained under `out/tailnet`, plus `integration.json` with paths and
-notices. No worktree `.build` is created.
+The package builds with SwiftPM's `swiftbuild` engine, an explicit iOS SDK
+(`arm64-apple-ios26.0[-simulator]`) and warnings as errors for `RuneTailnet` and
+`RuneTailnetTests` in every configuration, scoped to first-party targets because
+forwarding that globally conflicts with SwiftBuild's warning suppression on Xcode
+26; the direct UIKit compiler keeps its own gate. Build commands, logs and
+`integration.json` are retained under `out/tailnet`, and no worktree `.build` is
+created.
 
 ## Tests and attribution
 
 `cargo test -p xtask ios::build` (in `clients/rune`) tests the helper without a
-network or Apple credentials. Swift package tests cover directory JSON,
-tunnel/netmap guards, bounded script parsing, safe POSIX quoting, destination
-binding, and real local SSH exchanges: `none`/password authentication, pins,
-exec input/output/status, refusal, output limits, deadlines and cancellation,
-and a session through a jump host.
-Run Swift tests using a source mirror and explicit scratch/cache paths just
-as the helper does; use a macOS SDK/triple for the host tests. No sign-in or
-production phux process is needed.
+network or Apple credentials. Swift package tests cover directory JSON, tunnel and
+netmap guards, bounded script parsing, safe POSIX quoting and destination binding,
+plus real local SSH exchanges: authentication, pins, exec input/output/status,
+refusal, output limits, deadlines, cancellation and a jump-host session. Run them
+with a source mirror and explicit scratch and cache paths as the helper does, with a
+macOS SDK and triple for host tests; no sign-in is needed.
 
-Directory, status, SSH and system-tunnel primitives are adapted with the
-owner's authorization from phux-mobile's PhuxTailnet and OpenCodeTailnet
-(Copyright 2026 Phil Hall). `license-sources.json` pins the 30 Go/Tailscale
-modules and SHA-256 values of the actual artifact's license texts. The helper
-fetches the exact public upstream license texts, verifies each hash, and caches
-them under `out/tailnet/licenses`; no private phux-mobile access is needed.
-`cargo xtask ios license-sources` reproduces this small metadata file from the pinned
-`scripts/licenses/tailscalekit.json` build inventory (its commit and file hash
-are recorded in `xtask/src/ios/build/license_sources.rs`). No full generated inventory is vendored or split.
-Other Swift package license texts are collected from the exact resolved
-dependency checkouts during the build.
+Directory, status, SSH and system-tunnel primitives are adapted with the owner's
+authorization from phux-mobile's PhuxTailnet and OpenCodeTailnet (Copyright 2026
+Phil Hall). `license-sources.json` pins the 30 Go/Tailscale modules and each
+artifact license text's SHA-256; the helper fetches the exact public upstream
+texts, verifies every hash and caches them under `out/tailnet/licenses`.
+`cargo xtask ios license-sources` regenerates that file from the pinned
+`scripts/licenses/tailscalekit.json` inventory, whose commit and hash are recorded
+in `xtask/src/ios/build/license_sources.rs`; other Swift package license texts come
+from the resolved dependency checkouts during the build.

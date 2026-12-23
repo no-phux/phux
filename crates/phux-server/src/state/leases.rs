@@ -39,6 +39,46 @@ impl ServerState {
         released
     }
 
+    /// Hand `terminal`'s lease to the principal `client` acts as, so it
+    /// outlives `client`'s connection (a `phux take --ttl`): any connection
+    /// of that principal may type and give it back.
+    pub(crate) fn pin_input_lease(&mut self, terminal: ResourceId, client: ClientId) {
+        let principal = self.actor_for(client).principal;
+        let kind = self.principal_kind(client);
+        self.leases.pin(terminal, principal, kind);
+    }
+
+    /// Whether someone else's lease on `terminal` keeps `client`'s input
+    /// out: another connection holds it, and it is not a lease of
+    /// `client`'s principal.
+    #[must_use]
+    pub(crate) fn input_blocked(&self, terminal: ResourceId, client: ClientId) -> bool {
+        self.leases.blocked(terminal, client)
+            && self
+                .leases
+                .principal(terminal)
+                .is_none_or(|(principal, _)| *principal != self.actor_for(client).principal)
+    }
+
+    /// `client`'s `RELEASE_INPUT`: release `terminal`'s lease if it is
+    /// `client`'s own (see [`Self::input_blocked`]). `Ok(false)` when nobody
+    /// holds it; `Err` when someone else does, which `give` must not hide.
+    pub(crate) fn give_input_lease(
+        &mut self,
+        terminal: ResourceId,
+        client: ClientId,
+    ) -> Result<bool, ()> {
+        let Some(holder) = self.leases.holder(terminal) else {
+            return Ok(false);
+        };
+        if self.input_blocked(terminal, client) {
+            return Err(());
+        }
+        self.leases.release(terminal, holder);
+        self.journal_lease_changed(terminal, None, Some(client));
+        Ok(true)
+    }
+
     /// Release `terminal`'s lease whoever holds it, as the server (a TTL
     /// expiry); the holder it took the lease from, if any.
     pub(crate) fn expire_input_lease(&mut self, terminal: ResourceId) -> Option<ClientId> {
@@ -49,8 +89,9 @@ impl ServerState {
         Some(holder)
     }
 
-    /// Release every local lease `client` holds (its detach), each in a new
-    /// epoch with `LeaseChanged` journaled, and drop its satellite leases.
+    /// Release every local lease `client`'s connection holds (its detach;
+    /// a principal's lease stays), each in a new epoch with `LeaseChanged`
+    /// journaled, and drop its satellite leases.
     /// Both ledgers clear in this one call, or a pane is left that nobody
     /// can type into.
     pub(super) fn release_all_input_leases(&mut self, client: ClientId) {
@@ -75,10 +116,29 @@ impl ServerState {
     #[must_use]
     pub(crate) fn lease_protected_from(&self, terminal: ResourceId, client: ClientId) -> bool {
         self.leases.holder(terminal).is_some_and(|holder| {
-            holder != client
-                && self.principal_kind(holder).is_human()
-                && !self.principal_kind(client).is_human()
+            // A principal's lease outlives the connection whose grant said
+            // what kind it is.
+            let held_by = self
+                .leases
+                .principal(terminal)
+                .map_or_else(|| self.principal_kind(holder), |(_, kind)| *kind);
+            holder != client && held_by.is_human() && !self.principal_kind(client).is_human()
         })
+    }
+
+    /// Whether someone else's lease pauses `client`'s input to `document`:
+    /// a lease on it or on any other child of its pane, since an app's tree
+    /// and surface drive the same app (`docs/authority.md#handing-off`).
+    #[must_use]
+    pub(crate) fn document_input_blocked(&self, document: ResourceId, client: ClientId) -> bool {
+        let siblings = self
+            .registry()
+            .resource(document)
+            .and_then(|record| record.parent)
+            .map_or_default(|pane| self.registry().children(pane));
+        std::iter::once(document)
+            .chain(siblings)
+            .any(|id| self.input_blocked(id, client))
     }
 
     /// The kind of principal `client` acts as: its grant's, or a person for

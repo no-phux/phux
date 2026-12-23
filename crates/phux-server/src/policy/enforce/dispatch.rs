@@ -109,10 +109,25 @@ fn refuse_viewer_input(
     let Some(terminal) = named_terminal(request) else {
         return Ok(());
     };
-    if is_input_request(request) && s.clients().is_viewer(client, terminal) {
+    if is_input_request(request)
+        && s.clients().is_viewer(client, terminal)
+        && !document_lease(s, request, terminal)
+    {
         return Err(Denial::VIEWER);
     }
     Ok(())
+}
+
+/// Taking an app's tree or surface from a person's screen: clients watch
+/// documents as a `VIEWER` so they size nothing, and a lease still needs
+/// `BIND`, so a view-only grant cannot take one.
+fn document_lease(s: &ServerState, request: Request<'_>, id: &WireResourceId) -> bool {
+    use phux_core::ResourceKind::{AccessibilityTree, PixelSurface};
+    matches!(request, Request::Command(Command::AcquireInput { .. }))
+        && s.idspace
+            .resource_from_wire(id)
+            .and_then(|core| s.resources().handle(core))
+            .is_some_and(|handle| matches!(handle.kind, AccessibilityTree | PixelSurface))
 }
 
 /// `ACQUIRE_INPUT`, or any row that needs `INPUT` on a named Terminal:
@@ -171,6 +186,7 @@ pub fn enforce(
             Ok(())
         }
         Classification::Allow { verbs, subject } => {
+            let verbs = view_only_verbs(grant, request, verbs);
             // One denial per row, whatever failed: an absent target and an
             // unauthorized one are refused identically.
             let refused = Denial {
@@ -184,6 +200,23 @@ pub fn enforce(
                 Err(watch_denial(effective, &needs).unwrap_or(refused))
             }
         }
+    }
+}
+
+/// A view-only grant (a share link) attaches to an existing session or
+/// Terminal with `OBSERVE` alone: the server makes that attach a `VIEWER`
+/// that sizes nothing. Every other row keeps its verbs, so the rest of
+/// `BIND` (resize, leases, metadata, agent reports) stays refused.
+const fn view_only_verbs(grant: &ConnectionGrant, request: Request<'_>, verbs: Verbs) -> Verbs {
+    let attach = matches!(
+        request,
+        Request::Frame(FrameKind::Attach { target, .. })
+            if !matches!(target, AttachTarget::CreateIfMissing { .. })
+    ) || matches!(request, Request::Command(Command::AttachResource { .. }));
+    if grant.is_view_only() && attach {
+        OBSERVE
+    } else {
+        verbs
     }
 }
 
@@ -271,8 +304,8 @@ pub(super) fn needs_for(
     match subject {
         Subject::NamedTerminal => named_terminal(request).map(|id| terminal_needs(s, verbs, id)),
         Subject::EveryNamedTerminal => Some(every_named(s, verbs, request)),
+        Subject::SessionsOfNamedTerminals => Some(sessions_of_named(s, verbs, request)),
         Subject::AttachedTerminals => Some(attached_terminals(s, client, verbs)),
-        Subject::MovedAndOwnerTerminals => moved_and_owner(s, verbs, request),
         Subject::ResolvedGroup | Subject::SelectedLocalGroup | Subject::NamedSession => {
             resolved_group(s, request).map(one)
         }
@@ -327,7 +360,6 @@ const fn subject_kind(subject: Subject) -> &'static str {
         Subject::NamedTerminal
         | Subject::EveryNamedTerminal
         | Subject::AttachedTerminals
-        | Subject::MovedAndOwnerTerminals
         | Subject::ParentOfNamed
         | Subject::ParentOfNamedAndGlobal
         | Subject::KeyedResource => "terminal",
@@ -336,6 +368,7 @@ const fn subject_kind(subject: Subject) -> &'static str {
         }
         Subject::KeyedSession
         | Subject::MoveSessions
+        | Subject::SessionsOfNamedTerminals
         | Subject::UndoneOperation
         | Subject::ArrangementOwner
         | Subject::ResolvedGroup

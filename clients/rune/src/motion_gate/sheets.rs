@@ -66,15 +66,6 @@ fn palette_rows() -> Vec<AllowRow> {
              (settings rows, found by the start of a word, change the count)",
         )
         .max(7),
-        AllowRow::new(
-            "excursion",
-            "palette-scrim/#1/palette",
-            "palette/query",
-            "the same retargeted ease: the palette is centred, so a height \
-             that turns back mid-close carries its centre a few points out \
-             and back with it",
-        )
-        .max(1),
     ]
 }
 

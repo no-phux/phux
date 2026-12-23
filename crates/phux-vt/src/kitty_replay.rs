@@ -34,9 +34,9 @@ pub enum KittyReplayError {
 /// The binding installs the process-global decoder through the engine's
 /// synchronized hook. Registration is safe alongside other terminal threads.
 pub fn configure_terminal_for_kitty_graphics(
-    terminal: &mut GhosttyTerminal<'_, '_>,
+    terminal: &mut GhosttyTerminal<'_>,
 ) -> Result<(), libghostty_vt::Error> {
-    graphics::install_rust_png_decoder()?;
+    libghostty_vt::sys::install_rust_png_decoder()?;
     terminal.set_kitty_image_storage_limit(KITTY_IMAGE_STORAGE_LIMIT_BYTES)?;
     Ok(())
 }
@@ -63,14 +63,14 @@ pub fn configure_terminal_for_kitty_graphics(
 /// may have lost or never received what was emitted (a screen clear, a
 /// dropped frame).
 pub fn emit_kitty_graphics_replay(
-    terminal: &GhosttyTerminal<'_, '_>,
+    terminal: &GhosttyTerminal<'_>,
     placement_iter: &mut PlacementIterator<'_>,
     residency: &mut KittyResidency,
     out: &mut impl Write,
     origin: (u16, u16),
     clip: (u16, u16),
 ) -> Result<bool, KittyReplayError> {
-    let Some(graphics) = terminal.kitty_graphics()? else {
+    let Some(graphics) = kitty_graphics(terminal)? else {
         return Ok(false);
     };
     let replay = sorted_placements(terminal, &graphics, placement_iter, Some(clip))?;
@@ -87,11 +87,11 @@ pub fn emit_kitty_graphics_replay(
 ///
 /// Returns `true` when bytes were written.
 pub fn emit_kitty_graphics_snapshot(
-    terminal: &GhosttyTerminal<'_, '_>,
+    terminal: &GhosttyTerminal<'_>,
     placement_iter: &mut PlacementIterator<'_>,
     out: &mut impl Write,
 ) -> Result<bool, KittyReplayError> {
-    let Some(graphics) = terminal.kitty_graphics()? else {
+    let Some(graphics) = kitty_graphics(terminal)? else {
         return Ok(false);
     };
     let mut image_ids = Vec::new();
@@ -105,9 +105,20 @@ pub fn emit_kitty_graphics_snapshot(
     Ok(!image_ids.is_empty())
 }
 
+/// The image storage, or `None` when this engine build has no Kitty graphics.
+fn kitty_graphics<'t>(
+    terminal: &'t GhosttyTerminal<'_>,
+) -> Result<Option<graphics::Graphics<'t>>, libghostty_vt::Error> {
+    match terminal.kitty_graphics() {
+        Ok(graphics) => Ok(Some(graphics)),
+        Err(libghostty_vt::Error::Unsupported) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 /// Collect `clip`ped placements, grouped by image in a stable order.
 fn sorted_placements(
-    terminal: &GhosttyTerminal<'_, '_>,
+    terminal: &GhosttyTerminal<'_>,
     graphics: &graphics::Graphics<'_>,
     placement_iter: &mut PlacementIterator<'_>,
     clip: Option<(u16, u16)>,
@@ -138,7 +149,7 @@ fn transmit_images(
     Ok(())
 }
 
-fn cell_pixels(terminal: &GhosttyTerminal<'_, '_>) -> Result<(u32, u32), libghostty_vt::Error> {
+fn cell_pixels(terminal: &GhosttyTerminal<'_>) -> Result<(u32, u32), libghostty_vt::Error> {
     Ok((
         terminal.width_px()? / u32::from(terminal.cols()?.max(1)),
         terminal.height_px()? / u32::from(terminal.rows()?.max(1)),
@@ -146,7 +157,7 @@ fn cell_pixels(terminal: &GhosttyTerminal<'_, '_>) -> Result<(u32, u32), libghos
 }
 
 fn collect_placements(
-    terminal: &GhosttyTerminal<'_, '_>,
+    terminal: &GhosttyTerminal<'_>,
     graphics: &graphics::Graphics<'_>,
     iter: &mut PlacementIterator<'_>,
     clip: Option<(u16, u16)>,
@@ -195,7 +206,7 @@ impl ReplayPlacement {
         image_id: u32,
         placement: &graphics::PlacementIteration<'_, '_>,
         image: &Image<'_>,
-        terminal: &GhosttyTerminal<'_, '_>,
+        terminal: &GhosttyTerminal<'_>,
         cell: (u32, u32),
         clip: Option<(u16, u16)>,
     ) -> Result<Option<Self>, libghostty_vt::Error> {
@@ -204,11 +215,9 @@ impl ReplayPlacement {
         let position = if virtual_placement {
             None
         } else {
-            let Some(position) = geometry.clip(
-                &placement.placement_render_info(image, terminal)?,
-                cell,
-                clip,
-            ) else {
+            let Some(position) =
+                geometry.clip(&placement.render_info(image, terminal)?, cell, clip)
+            else {
                 return Ok(None);
             };
             Some(position)
@@ -281,30 +290,28 @@ impl PlacementGeometry {
         cell: (u32, u32),
         clip: Option<(u16, u16)>,
     ) -> Option<(u16, u16)> {
-        if !info.viewport_visible {
-            return None;
-        }
+        let viewport = info.viewport?;
         let col = clip_axis(
-            info.viewport_col,
-            info.grid_cols,
-            info.pixel_width,
+            viewport.col,
+            info.grid_size.cols,
+            info.pixel_size.width,
             cell.0,
             clip.map(|clip| clip.0),
-            info.source_x,
-            info.source_width,
+            info.source_rect.x,
+            info.source_rect.width,
             &mut self.cols,
             &mut self.x,
             &mut self.width,
             &mut self.x_offset,
         )?;
         let row = clip_axis(
-            info.viewport_row,
-            info.grid_rows,
-            info.pixel_height,
+            viewport.row,
+            info.grid_size.rows,
+            info.pixel_size.height,
             cell.1,
             clip.map(|clip| clip.1),
-            info.source_y,
-            info.source_height,
+            info.source_rect.y,
+            info.source_rect.height,
             &mut self.rows,
             &mut self.y,
             &mut self.height,

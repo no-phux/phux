@@ -11,5 +11,9 @@ export default async function phuxExtension(pi: ExtensionAPI): Promise<void> {
   if (!shouldActivatePhuxPackage(packageRoot)) return;
   // An inactive source checkout need not have its runtime dependencies installed.
   const { registerPhuxExtension } = await import("../src/extension.js");
-  registerPhuxExtension(pi);
+  const { confirmOwnPane } = await import("../src/own-pane.js");
+  const { setIntegrationUpdate } = await import("../src/version-gate.js");
+  setIntegrationUpdate("pi update npm:@phux/pi");
+  const env = confirmOwnPane(process.env, { onProblem: (problem) => console.warn(`[phux] ${problem}`) });
+  registerPhuxExtension(pi, { env });
 }

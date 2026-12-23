@@ -56,6 +56,10 @@ pub struct AskedPayload {
     pub question: String,
     pub suggestions: Vec<String>,
     pub elapsed_seconds: Option<u64>,
+    /// A document resource to open to answer. Absent from blobs written
+    /// before it existed.
+    #[serde(default)]
+    pub resource: Option<phux_protocol::ids::ResourceId>,
 }
 
 impl AskedPayload {
@@ -66,6 +70,7 @@ impl AskedPayload {
             question: self.question,
             suggestions: self.suggestions,
             elapsed_seconds: self.elapsed_seconds,
+            resource: self.resource,
         }
     }
 }
@@ -198,6 +203,7 @@ mod tests {
             question: question.to_owned(),
             suggestions: vec!["yes".to_owned(), "no".to_owned()],
             elapsed_seconds: None,
+            resource: None,
         }
     }
 

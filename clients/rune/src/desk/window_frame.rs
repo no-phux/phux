@@ -90,7 +90,7 @@ pub(crate) fn placed(at: &WindowPlacement) {
 
 /// The frame the last close saved.
 pub(crate) fn saved() -> Option<Frame> {
-    Prefs::open(super::PREFS_ID).get(KEY)
+    crate::prefs_value::get::<Frame>(&Prefs::open(super::PREFS_ID), KEY)
 }
 
 impl super::Desk {

@@ -101,6 +101,10 @@ pub enum CurrentQuestion {
         question: String,
         /// Untrusted display suggestions, not provider option identities.
         suggestions: Vec<String>,
+        /// A document resource on this server to open to answer, when the
+        /// asker named one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resource: Option<ResourceId>,
     },
 }
 

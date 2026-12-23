@@ -314,3 +314,30 @@ fn non_latin_chords_act_on_the_base_layout_key() {
     // Without a base-layout key there is nothing to map to.
     assert_eq!(one_key(b"\x1b[1089;5u").key, PhysicalKey::Unidentified);
 }
+
+/// foot reports Shift+Space as `CSI 32;2u` with no text, and a pane without
+/// the kitty protocol got nothing for it.
+#[test]
+fn a_shift_space_that_a_host_only_names_types_a_space() {
+    use libghostty_vt::key::KittyKeyFlags;
+    let press = one_key(b"\x1b[32;2u");
+    assert_eq!(press.text.as_deref(), Some(" "));
+    assert_eq!(encode(&press, KittyKeyFlags::empty()), b" ");
+    assert_eq!(
+        one_key(b"\x1b[32;2:3u").text,
+        None,
+        "a release types nothing"
+    );
+    assert_eq!(one_key(b"\x1b[32;6u").text, None, "nor does a chord");
+}
+
+/// Alt with a letter beyond ASCII is ESC and the letter's UTF-8 in a plain
+/// terminal. The ESC and the first byte were dropped, and with them the letter.
+#[test]
+fn an_alt_chord_with_a_cyrillic_letter_reaches_the_pane() {
+    use libghostty_vt::key::KittyKeyFlags;
+    let press = one_key("\x1bя".as_bytes());
+    assert_eq!(press.mods, ModSet::ALT);
+    assert_eq!(encode(&press, KittyKeyFlags::empty()), "\x1bя".as_bytes());
+    assert_eq!(encode(&press, KittyKeyFlags::DISAMBIGUATE), b"\x1b[1103;3u");
+}

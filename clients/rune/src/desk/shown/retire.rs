@@ -48,12 +48,14 @@ impl Desk {
         if self.connection.status.is_terminal() || client.status().is_terminal() {
             return false;
         }
-        let live = client.server().map(|info| info.id);
-        match (live.as_deref(), self.connection.view_server.as_deref()) {
-            (Some(live), Some(qualified)) => live == qualified,
-            (None, None) => true,
-            _ => false,
-        }
+        let qualified = self.connection.view_server.as_deref();
+        client.with_control(|control| {
+            match (control.server().map(|info| info.id.as_slice()), qualified) {
+                (Some(live), Some(qualified)) => live == qualified,
+                (None, None) => true,
+                _ => false,
+            }
+        })
     }
 
     /// Monotonic counter incremented whenever this window leaves one machine

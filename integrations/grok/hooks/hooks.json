@@ -86,12 +86,23 @@
     ],
     "Notification": [
       {
-        "matcher": "permission_prompt|idle_prompt|elicitation_dialog",
+        "matcher": "permission_prompt|elicitation_dialog",
         "hooks": [
           {
             "type": "command",
             "command": "sh",
             "args": ["${GROK_PLUGIN_ROOT}/scripts/phux-hook.sh", "blocked"],
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "idle_prompt",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh",
+            "args": ["${GROK_PLUGIN_ROOT}/scripts/phux-hook.sh", "done"],
             "timeout": 5
           }
         ]

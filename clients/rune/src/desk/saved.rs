@@ -10,6 +10,8 @@ use std::ops::Deref;
 use rune::prefs::{Prefs, PrefsError};
 use serde::Serialize;
 
+use crate::prefs_value;
+
 pub(super) struct Saved(Prefs);
 
 impl Saved {
@@ -20,9 +22,9 @@ impl Saved {
         edit: impl FnOnce(&mut T),
     ) -> Result<T, PrefsError> {
         self.reread();
-        let mut value = self.0.get(key).unwrap_or_default();
+        let mut value = prefs_value::get(&self.0, key).unwrap_or_default();
         edit(&mut value);
-        self.0.set(key, &value)?;
+        prefs_value::set(&mut self.0, key, &value)?;
         Ok(value)
     }
 
@@ -33,7 +35,7 @@ impl Saved {
         value: &T,
     ) -> Result<(), PrefsError> {
         self.reread();
-        self.0.set(key, value)
+        prefs_value::set(&mut self.0, key, value)
     }
 
     /// Forget `key` over what the file holds now, and save.

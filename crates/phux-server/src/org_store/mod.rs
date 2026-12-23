@@ -10,7 +10,8 @@
 //! Writes are incremental: each [`phux_core::Delta`] upserts or deletes one row, so a
 //! membership move touches a few rows however many records exist. Records
 //! are stored as JSON beside the indexed columns queries need (session
-//! membership, execution state, intake).
+//! membership, execution state, intake), in the format's own types (`v1`):
+//! a change to `phux-core` never changes a stored byte.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -23,6 +24,11 @@ use phux_core::{
 };
 
 mod sqlite;
+pub(crate) mod v1;
+#[cfg(feature = "line2")]
+pub mod v2;
+#[cfg(feature = "line2")]
+pub(crate) use sqlite::decode_row;
 pub use sqlite::{SCHEMA_VERSION, SqliteOrgStore};
 
 /// Receipts older than this are pruned.
@@ -56,14 +62,7 @@ impl OrgStoreLocation {
     /// session name both used would make the next start refuse the store.
     #[must_use]
     pub fn for_socket(socket: &Path) -> Self {
-        let org = phux_config::instance::state_dir().join("org");
-        if socket == phux_config::instance::runtime_dir().join("phux.sock") {
-            return Self::Path(org.join("v1.sqlite3"));
-        }
-        Self::Path(
-            org.join("sockets")
-                .join(format!("{}.v1.sqlite3", escape_socket(socket))),
-        )
+        Self::Path(store_in(&phux_config::instance::state_dir(), socket))
     }
 
     /// Open the store this location names.
@@ -78,6 +77,16 @@ impl OrgStoreLocation {
             Self::Memory => Box::new(MemOrgStore::default()),
         })
     }
+}
+
+/// Where in the state directory `state` the server on `socket` keeps its store.
+pub(crate) fn store_in(state: &Path, socket: &Path) -> PathBuf {
+    let org = state.join("org");
+    if socket == phux_config::instance::runtime_dir().join("phux.sock") {
+        return org.join("v1.sqlite3");
+    }
+    org.join("sockets")
+        .join(format!("{}.v1.sqlite3", escape_socket(socket)))
 }
 
 /// A socket path as one file name: ASCII letters, digits, `-`, and `_`
@@ -107,9 +116,17 @@ pub enum StoreError {
     /// A record did not encode or decode.
     #[error("org store record codec: {0}")]
     Codec(#[from] serde_json::Error),
-    /// Creating the store directory or its backup failed.
+    /// Creating the store directory failed.
     #[error("org store io: {0}")]
     Io(#[from] std::io::Error),
+    /// The copy a migration needs first failed, so nothing was migrated.
+    #[error("org store {} not migrated: {source}", .path.display())]
+    Snapshot {
+        /// The store that was left as it was.
+        path: PathBuf,
+        /// Why it could not be copied.
+        source: phux_work::snapshot::SnapshotError,
+    },
     /// The file's schema is newer than this binary reads.
     #[error("org store schema version {found} is newer than this binary reads ({supported})")]
     UnsupportedVersion {
@@ -272,4 +289,4 @@ impl OrgStore for MemOrgStore {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -6,7 +6,7 @@ use libghostty_vt::render::{CellIterator, RenderState, RowIterator};
 
 /// A terminal's visible grid, one `String` per row, read with its own
 /// iterators so a renderer's dirty state is untouched.
-pub(super) fn term_grid(term: &GhosttyTerminal<'_, '_>) -> Vec<String> {
+pub(super) fn term_grid(term: &GhosttyTerminal<'_>) -> Vec<String> {
     let mut state = RenderState::new().expect("RenderState");
     let mut rows_it = RowIterator::new().expect("RowIterator");
     let mut cells_it = CellIterator::new().expect("CellIterator");

@@ -1,7 +1,7 @@
 //! Every step through the real window, and fixture renders of each.
 
 use crate::num;
-use rune::accesskit::Action;
+use rune::a11y::Action;
 use rune::{Env, Key, Runtime};
 
 use crate::test_support::drive::settle;

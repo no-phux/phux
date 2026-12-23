@@ -15,7 +15,6 @@ use phux_client::agent::document::{AgentSendKeysDocument, SentAgent, V1};
 use phux_client::agent_meta::AgentRecord;
 use phux_client::agent_prompt::{PromptOutcome, deliver_acknowledged, validate_batch};
 use phux_client::read::Verb;
-use phux_client::send_keys::KeySpecError;
 use phux_config::socket::default_socket_path;
 use phux_protocol::ids::InputOperationId;
 
@@ -23,21 +22,6 @@ use crate::commands::json_err::codes;
 use crate::commands::{json_err, parse_selector, resolve_target_for_input};
 
 use super::prompt::{FailureVerb, refusal_code, report_failure};
-
-/// Refuse an empty argument (it types nothing) and anything
-/// [`phux_client::send_keys::check_keys`] refuses: shapes that look like a
-/// named key but are not (`C-cc`) would otherwise be typed literally inside
-/// someone's turn.
-pub(super) fn validate_key_specs(keys: &[String]) -> Result<(), KeySpecError> {
-    if let Some(index) = keys.iter().position(String::is_empty) {
-        return Err(KeySpecError {
-            index,
-            spec: String::new(),
-            reason: "an empty argument types nothing".to_owned(),
-        });
-    }
-    phux_client::send_keys::check_keys(keys)
-}
 
 /// `phux agent send-keys TARGET KEYS... [--expect-agent NAME]
 /// [--expect-kind KIND] [--json]`.
@@ -58,7 +42,7 @@ pub(super) fn run_agent_send_keys(
         .emit(json);
     }
     // Contract 1: validate the whole batch before opening a connection.
-    if let Err(err) = validate_key_specs(keys) {
+    if let Err(err) = phux_client::send_keys::check_keys(keys) {
         return crate::commands::send_keys::key_spec_refusal(&err).emit(json);
     }
     let events = phux_client::send_keys::events_for(keys);

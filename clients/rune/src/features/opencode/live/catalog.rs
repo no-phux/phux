@@ -82,7 +82,7 @@ fn get_cancellable(
         if cancelled.load(Ordering::Relaxed) {
             return None;
         }
-        match server.get(path) {
+        match opencode_kit::async_task::block_on_fast(server.get(path)) {
             Ok(v) => return Some(v),
             Err(err) if matches!(err.status(), Some(401 | 403)) => {
                 auth_rejected.store(true, Ordering::Release);

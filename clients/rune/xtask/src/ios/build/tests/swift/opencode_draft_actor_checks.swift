@@ -46,7 +46,7 @@ func readingItem(key: String? = nil, role: String, label: String,
 
 @MainActor
 func showPrompt(_ stage: ActorStage, live: Bool = true) {
-    stage.surface.reader.elements = [actorElement("prompt", role: "text-input"),
+    stage.surface.reader.elements = [actorElement("prompt", role: "editable-combo-box"),
                                      actorElement("opencode-phone-send", role: "button")]
     stage.surface.reader.reading.items = live
         ? [readingItem(role: "label", label: "Live")] : []
@@ -142,13 +142,13 @@ reply.input.context = InputContext(token: 9, revision: 2, kind: "field",
                                    label: "OpenCode prompt", text: "", wanted: true)
 reply.surface.reader.elements = [actorElement("prompt", role: "text-input"),
                                  actorElement("q-opt-0", role: "button", label: "Cedar"),
-                                 actorElement("q-next", role: "button", label: "Submit")]
+                                 actorElement("q-next", role: "button", label: "Send")]
 try reply.journey.observe(surface: reply.surface, input: reply.input)
 precondition(reply.journey.stepForCheck == "questionPick")
 reply.surface.reader.elements = [actorElement("prompt", role: "text-input"),
                                  actorElement("q-opt-0", role: "button", label: "Cedar",
                                               states: ["selected"]),
-                                 actorElement("q-next", role: "button", label: "Submit")]
+                                 actorElement("q-next", role: "button", label: "Send")]
 try reply.journey.observe(surface: reply.surface, input: reply.input)
 precondition(reply.journey.stepForCheck == "questionSubmit")
 

@@ -15,7 +15,8 @@
 use std::fmt;
 
 use libghostty_vt::Terminal;
-use libghostty_vt::render::{Colors, CursorVisualStyle, Dirty, Overscan, Snapshot};
+use libghostty_vt::render::{Colors, Dirty, Overscan, Snapshot};
+use libghostty_vt::terminal::CursorStyle as CursorVisualStyle;
 use phux_vt::render_pool::{RenderPool, RenderWalk, TerminalGeneration};
 use thiserror::Error;
 
@@ -308,9 +309,6 @@ pub enum GridError {
     /// payload names both, as in `"render column exceeds u16"`.
     #[error("{0}")]
     Overflow(&'static str),
-    /// libghostty reported a codepoint that is not a Unicode scalar value.
-    #[error("invalid terminal codepoint {0:#x}")]
-    InvalidCodepoint(u32),
     /// The iterators did not yield exactly `cols * rows` cells; the layout
     /// promises a dense viewport, so a short grid is a defect, not data.
     #[error("render iterators produced {produced} cells for a {expected}-cell viewport")]
@@ -385,7 +383,7 @@ impl GridProjector {
     /// resize rebuilds it either way.
     pub fn project(
         &mut self,
-        terminal: &Terminal<'static, '_>,
+        terminal: &Terminal<'static>,
         generation: TerminalGeneration,
     ) -> Result<GridSnapshot<'_>, GridError> {
         self.project_with_fringe(terminal, generation, None)
@@ -397,7 +395,7 @@ impl GridProjector {
     /// fringe empty rather than failing the projection.
     pub(crate) fn project_with_fringe(
         &mut self,
-        terminal: &Terminal<'static, '_>,
+        terminal: &Terminal<'static>,
         generation: TerminalGeneration,
         fringe: Option<u32>,
     ) -> Result<GridSnapshot<'_>, GridError> {
@@ -410,7 +408,7 @@ impl GridProjector {
     /// state. A failed inspection publishes nothing and forces full retry damage.
     pub fn project_with_fringe_and_snapshot<R>(
         &mut self,
-        terminal: &Terminal<'static, '_>,
+        terminal: &Terminal<'static>,
         generation: TerminalGeneration,
         fringe: Option<u32>,
         inspect: impl FnOnce(&Snapshot<'static, '_>) -> Result<R, GridError>,
@@ -434,7 +432,7 @@ impl GridProjector {
     /// borrow of the render state ends before `project` lends the buffer.
     fn fill<R>(
         &mut self,
-        terminal: &Terminal<'static, '_>,
+        terminal: &Terminal<'static>,
         generation: TerminalGeneration,
         fringe: Option<u32>,
         inspect: impl FnOnce(&Snapshot<'static, '_>) -> Result<R, GridError>,

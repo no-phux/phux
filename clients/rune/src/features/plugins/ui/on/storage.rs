@@ -16,6 +16,8 @@ use rune::prefs::Prefs;
 use rune_psychoscript::{Data, HostCtx, Val};
 use serde_json::Value;
 
+use crate::prefs_value;
+
 /// The preferences file the stores live in, apart from the answers.
 pub(crate) const PREFS_ID: &str = "sh.phux.rune.plugin-ui.storage";
 /// Longest key, in bytes.
@@ -75,7 +77,7 @@ impl Store {
         let prefs = &self.prefs;
         self.plugins
             .entry(plugin.to_owned())
-            .or_insert_with(|| prefs.get(plugin).unwrap_or_default())
+            .or_insert_with(|| prefs_value::get::<Entries>(prefs, plugin).unwrap_or_default())
     }
 
     pub(crate) fn get(&mut self, plugin: &str, key: &str) -> Option<Value> {
@@ -146,7 +148,7 @@ impl Store {
             let _ = if entries.is_empty() {
                 self.prefs.remove(&plugin)
             } else {
-                self.prefs.set(&plugin, &entries)
+                prefs_value::set(&mut self.prefs, &plugin, &entries)
             };
         }
         self.since = None;

@@ -7,7 +7,7 @@
 //! and an observed external change. See [`crate::document`].
 use std::path::{Path, PathBuf};
 
-use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, Value};
+use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, TableLike, Value};
 
 pub use crate::document::ConfigDocument as RegistryEdit;
 use crate::document::{ConfigDocument, Guard, SymlinkPolicy};
@@ -23,8 +23,8 @@ impl ConfigDocument {
         if !matches!(role, "remote" | "satellites") {
             return Err("unknown machine registry role".to_owned());
         }
-        let tables = tables_mut(self, role)?;
-        let matches = machine_indices(tables, name, endpoint);
+        let mut tables = tables_mut(self, role)?;
+        let matches = machine_indices(&tables, name, endpoint);
         let [index] = matches.as_slice() else {
             return Err(
                 "machine is ambiguous or inherited; edit its source configuration".to_owned(),
@@ -56,7 +56,7 @@ pub fn upsert_machine(
     path: &Path,
     key: &str,
     existing: impl FnOnce() -> Result<Option<usize>, String>,
-    fill: impl FnOnce(&mut Table),
+    fill: impl FnOnce(&mut dyn TableLike),
 ) -> Result<(), String> {
     let mut doc = edit_document(path)?;
     if let Some(index) = existing()? {
@@ -87,7 +87,7 @@ pub fn remove_machine_entry(
 
 /// Indices of every entry whose `name` and `endpoint` both match exactly.
 #[must_use]
-pub fn machine_indices(tables: &ArrayOfTables, name: &str, endpoint: &str) -> Vec<usize> {
+pub fn machine_indices(tables: &TableArrayMut<'_>, name: &str, endpoint: &str) -> Vec<usize> {
     tables
         .iter()
         .enumerate()
@@ -101,7 +101,11 @@ pub fn machine_indices(tables: &ArrayOfTables, name: &str, endpoint: &str) -> Ve
 
 /// Write `key`, or remove it when `value` is `None`, so rewriting an entry
 /// never keeps a stale field the new entry omitted.
-pub fn set_or_remove<V: Into<Value>>(table: &mut Table, key: &str, value: Option<V>) {
+pub fn set_or_remove<V: Into<Value>>(
+    table: &mut (impl TableLike + ?Sized),
+    key: &str,
+    value: Option<V>,
+) {
     match value {
         Some(value) => {
             table.insert(key, toml_edit::value(value));
@@ -160,27 +164,174 @@ pub fn validate_token_file(path: &Path, role: &str) -> Result<PathBuf, String> {
     Ok(path.to_path_buf())
 }
 
-/// The array of tables under `key`, creating it when absent.
+/// Mutable view of a `[[key]]` array of tables or an inline `key = [{ ... }]`
+/// array of inline tables.
+#[derive(Debug)]
+pub enum TableArrayMut<'doc> {
+    /// Standard `[[key]]` array of tables.
+    Tables(&'doc mut ArrayOfTables),
+    /// Inline `key = [{ ... }]` array of inline tables.
+    Inline(&'doc mut Array),
+}
+
+impl<'doc> TableArrayMut<'doc> {
+    /// Number of table entries in the array.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        match self {
+            Self::Tables(tables) => tables.len(),
+            Self::Inline(array) => array.len(),
+        }
+    }
+
+    /// Whether the array holds no entries.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Borrow the entry at `index`.
+    #[must_use]
+    pub fn get(&self, index: usize) -> Option<&dyn TableLike> {
+        match self {
+            Self::Tables(tables) => tables.get(index).map(|table| table as &dyn TableLike),
+            Self::Inline(array) => array
+                .get(index)
+                .and_then(Value::as_inline_table)
+                .map(|table| table as &dyn TableLike),
+        }
+    }
+
+    /// Mutably borrow the entry at `index`.
+    pub fn get_mut(&mut self, index: usize) -> Option<&mut dyn TableLike> {
+        match self {
+            Self::Tables(tables) => tables
+                .get_mut(index)
+                .map(|table| table as &mut dyn TableLike),
+            Self::Inline(array) => array
+                .get_mut(index)
+                .and_then(Value::as_inline_table_mut)
+                .map(|table| table as &mut dyn TableLike),
+        }
+    }
+
+    /// Consume this view to mutably borrow the entry at `index` for `'doc`.
+    #[must_use]
+    pub fn into_entry_mut(self, index: usize) -> Option<&'doc mut dyn TableLike> {
+        match self {
+            Self::Tables(tables) => tables
+                .get_mut(index)
+                .map(|table| table as &mut dyn TableLike),
+            Self::Inline(array) => array
+                .get_mut(index)
+                .and_then(Value::as_inline_table_mut)
+                .map(|table| table as &mut dyn TableLike),
+        }
+    }
+
+    /// Iterate over every entry in order.
+    pub fn iter(&self) -> impl Iterator<Item = &dyn TableLike> {
+        (0..self.len()).filter_map(|index| self.get(index))
+    }
+
+    /// Append `table`, preserving the array's `[[key]]` or inline syntax.
+    pub fn push(&mut self, table: Table) {
+        match self {
+            Self::Tables(tables) => tables.push(table),
+            Self::Inline(array) => push_inline(array, table),
+        }
+    }
+
+    /// Remove the entry at `index`.
+    pub fn remove(&mut self, index: usize) {
+        match self {
+            Self::Tables(tables) => {
+                tables.remove(index);
+            }
+            Self::Inline(array) => {
+                array.remove(index);
+                if array.is_empty() {
+                    array.set_trailing_comma(false);
+                }
+            }
+        }
+    }
+}
+
+fn push_inline(array: &mut Array, table: Table) {
+    let mut inline = table.into_inline_table();
+    inline.fmt();
+    if let Some(prefix) = multiline_entry_prefix(array) {
+        inline.decor_mut().set_prefix(prefix);
+        inline.decor_mut().set_suffix("");
+        array.push_formatted(Value::InlineTable(inline));
+    } else {
+        array.push(Value::InlineTable(inline));
+    }
+}
+
+/// If `array` already puts entries on separate lines, reuse the last entry's
+/// newline and indentation without copying any preceding comment lines.
+fn multiline_entry_prefix(array: &Array) -> Option<String> {
+    let prefix = array.iter().last()?.decor().prefix()?.as_str()?;
+    let newline = prefix.rfind('\n')?;
+    Some(prefix[newline..].to_owned())
+}
+
+/// Read-only entries of `key` when spelled as `[[key]]` or as an inline array
+/// of inline tables (`key = [{ ... }]`). Returns `None` if absent or malformed.
+#[must_use]
+pub fn table_entries<'doc>(doc: &'doc DocumentMut, key: &str) -> Option<Vec<&'doc dyn TableLike>> {
+    match doc.get(key)? {
+        Item::ArrayOfTables(tables) => {
+            Some(tables.iter().map(|table| table as &dyn TableLike).collect())
+        }
+        Item::Value(Value::Array(array)) if array.iter().all(Value::is_inline_table) => Some(
+            array
+                .iter()
+                .filter_map(Value::as_inline_table)
+                .map(|table| table as &dyn TableLike)
+                .collect(),
+        ),
+        _ => None,
+    }
+}
+
+/// The array of tables under `key` (`[[key]]` or inline `key = [{ ... }]`),
+/// creating `[[key]]` when absent.
+///
+/// # Errors
+///
+/// Returns an error if `key` is present with a non-table-array value.
 pub fn tables_mut<'doc>(
     doc: &'doc mut DocumentMut,
     key: &str,
-) -> Result<&'doc mut ArrayOfTables, String> {
+) -> Result<TableArrayMut<'doc>, String> {
     let item = doc
         .as_table_mut()
         .entry(key)
         .or_insert_with(|| Item::ArrayOfTables(ArrayOfTables::new()));
-    item.as_array_of_tables_mut()
-        .ok_or_else(|| format!("`{key}` must be an array of tables"))
+    match item {
+        Item::ArrayOfTables(tables) => Ok(TableArrayMut::Tables(tables)),
+        Item::Value(Value::Array(array)) if array.iter().all(Value::is_inline_table) => {
+            Ok(TableArrayMut::Inline(array))
+        }
+        _ => Err(format!("`{key}` must be an array of tables")),
+    }
 }
 
 /// One entry of the array of tables under `key`.
+///
+/// # Errors
+///
+/// Returns an error if `key` is not an array of tables or `index` is missing.
 pub fn table_mut<'doc>(
     doc: &'doc mut DocumentMut,
     key: &str,
     index: usize,
-) -> Result<&'doc mut Table, String> {
+) -> Result<&'doc mut dyn TableLike, String> {
     tables_mut(doc, key)?
-        .get_mut(index)
+        .into_entry_mut(index)
         .ok_or_else(|| format!("`{key}` registry index {index} disappeared"))
 }
 

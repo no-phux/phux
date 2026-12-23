@@ -382,7 +382,7 @@ pub fn press(rt: &mut rune::Runtime<State>, key: &str) -> bool {
         .native
         .as_ref()
         .is_some_and(|native| native.controls.borrow().iter().any(|c| c.key == key));
-    known && rt.accessibility_action(key, rune::accesskit::Action::Click, None)
+    known && rt.accessibility_action(key, rune::a11y::Action::Click, None)
 }
 
 /// A linear colour as sRGB, for `UIKit`.

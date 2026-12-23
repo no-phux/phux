@@ -23,7 +23,8 @@ use rune::{El, Key, col, el, row, text};
 use super::element_keys;
 use super::state_marks::{Counts, dot_size};
 use super::tokens::Voice;
-use super::{Paint, Pressable, Tokens, under_pointer};
+use super::tokens::layout::SIDEBAR_SET;
+use super::{Paint, Tokens, under_pointer};
 use crate::desk::{Desk, Grab};
 use crate::host_color;
 
@@ -40,6 +41,7 @@ mod row;
 use row::Owner;
 pub(in crate::ui) use row::doing;
 mod chrome;
+pub(in crate::ui) use chrome::folded_head;
 use chrome::{awake_button, inbox_button, rule, search};
 mod drag;
 pub(super) mod edge;
@@ -120,7 +122,7 @@ impl<'a> Header<'a> {
             group: row::selection_group(desk),
             counts,
             count: group.map_or(0, |g| g.leaves.max(usize::from(g.merged.is_some()))),
-            actions: desk.settings.session_actions,
+            actions: desk.session_actions(),
             indicators: desk.settings.session_indicators,
             pane_count,
             host: None,
@@ -212,11 +214,7 @@ fn heading_content(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
         .key(session.heading_key())
         .min_w(0.0)
         .h(t.space.row_h)
-        .pl(if inline || session.fold.is_some() {
-            0.0
-        } else {
-            t.space.s1
-        })
+        .px(if inline { 0.0 } else { t.space.s1 })
         .gap(t.space.s1)
         .radius(t.radius.sm)
         .items_center();
@@ -227,6 +225,7 @@ fn heading_content(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
     let name_line = text(session.name.to_owned())
         .font(font)
         .color(ink.paint())
+        .group_color(t.roles.text.text.paint())
         .min_w(0.0)
         .shrink()
         .help_when_truncated(session.name.to_owned())
@@ -257,10 +256,9 @@ fn session_heading(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
     let hovered = name.clone();
     let heading = match key {
         Some(key) => {
-            heading
-                .pressable(t)
+            actions::header_target(heading, t)
                 .cursor(rune::Cursor::Grab)
-                .help("Open session · drag to reorder · double-click to rename")
+                .help("Double-click to rename · Drag to reorder")
                 .focusable(true)
                 .focus_selected(session.current)
                 .role("treeitem")
@@ -361,7 +359,7 @@ fn session_header(session: &Header<'_>, t: &Tokens) -> El {
     let key = session.key;
     // An open session’s rows show their own state; folded, keep the cue here.
     let folded = session.fold.as_ref().is_none_or(|(_, folded)| *folded);
-    let header = Heading::Session.shell(session.element_key(), t);
+    let header = heading::session_shell(session.element_key(), t);
     // Folded over what you are looking at, the session is where you are:
     // the sidebar's one selection slides here.
     let header = header
@@ -428,7 +426,15 @@ fn session_tools(session: &Header<'_>, t: &Tokens) -> El {
 /// Native controls keep their own band; the machine menu gets a readable row.
 /// Without native leading controls, the original single-row pitch is enough.
 fn header(desk: &Desk, t: &Tokens, inset: f32, leading: f32, waiting: usize, paired: bool) -> El {
+    let s = &t.space;
     let native = leading > 0.0;
+    // At the narrowest rail, tighten the gutter so the host switch keeps
+    // its name beside every utility.
+    let gap = if desk.sidebar_width() < SIDEBAR_SET.0 + s.s6 {
+        s.s0_5
+    } else {
+        s.s1
+    };
     col()
         .w_full()
         .children(native.then(|| {
@@ -441,14 +447,10 @@ fn header(desk: &Desk, t: &Tokens, inset: f32, leading: f32, waiting: usize, pai
             row()
                 .key("sidebar-titlebar")
                 .w_full()
-                .h(if native { t.space.s8 } else { inset })
-                .mb(if desk.sidebar_compact() {
-                    0.0
-                } else {
-                    t.space.s1
-                })
-                .px(t.space.s2)
-                .gap(t.space.s1)
+                .h(if native { s.s8 } else { inset })
+                .mb(if desk.sidebar_compact() { 0.0 } else { s.s1 })
+                .px(s.s2)
+                .gap(gap)
                 .items_center()
                 .window_drag()
                 .child(super::machines::switch(desk, t).grow(1.0))
@@ -479,6 +481,7 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
     let counts: &HashMap<u32, Counts> = &model.counts;
     let waiting = desk.inbox.approvals.len() + counts.values().map(|c| c.waiting()).sum::<usize>();
     let starter = crate::features::starter(desk);
+    let compact = desk.sidebar_compact();
     let rail = col().key("sidebar-body").w(desk.sidebar_width()).h_full();
     super::ground::sidebar(rail, desk, t)
         .child(header(desk, t, inset, leading, waiting, starter.is_some()))
@@ -488,7 +491,7 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .pb(if desk.sidebar_compact() { s.s1 } else { s.s2 })
+                .pb(if compact { s.s1 } else { s.s2 })
                 .scroll(rune::ScrollSpec {
                     stick_bottom: false,
                 })
@@ -505,12 +508,8 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
                 .key("sidebar-footer")
                 .w_full()
                 .px(s.s2)
-                .py(if desk.sidebar_compact() {
-                    s.icon_gap
-                } else {
-                    s.s2
-                })
-                .gap(s.s1)
+                .py(if compact { s.icon_gap } else { s.s2 })
+                .gap(if compact { s.s1 } else { s.s2 })
                 .child(rule(t))
                 .child(chrome::navigation(desk, t))
                 .child(chrome::creation(desk, t, starter)),

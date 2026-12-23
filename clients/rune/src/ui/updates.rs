@@ -13,10 +13,10 @@ use rune::{El, TextStyle, col, row, text};
 use rune_kit::{ButtonVariant, Progress};
 
 use super::settings::{Toggle, primary, secondary, toggle};
-use super::tokens::{Paint, Tokens};
+use super::tokens::{MONO, Paint, Tokens};
 use super::{Button, Level, Size, button, delay, heading};
 use crate::desk::Desk;
-use crate::desk::updates::{Action, Updater, Work};
+use crate::desk::updates::{Action, PREVIEW_2, Updater, Work};
 use crate::updates::VERSION;
 
 /// The update's one primary action, a kit `Submit` button in the Tab
@@ -24,6 +24,21 @@ use crate::updates::VERSION;
 fn act_button(action: Action, key: &'static str, size: Size, t: &Tokens) -> El {
     button(key, action.label(), ButtonVariant::Submit, size, t)
         .on_press(|d: &mut Desk, tx: &mut rune::Tx| d.update_act(tx))
+}
+
+/// The way past a server that will never be updated, while the app waits.
+fn anyway_button(updater: &Updater, key: &'static str, size: Size, t: &Tokens) -> Option<El> {
+    let waits = !updater.busy() && !updater.left_behind().is_empty();
+    waits.then(|| {
+        button(
+            key,
+            "Update the app anyway",
+            ButtonVariant::Outline,
+            size,
+            t,
+        )
+        .on_press(|d: &mut Desk, tx: &mut rune::Tx| d.update_app_anyway(tx))
+    })
 }
 
 /// Real transfer progress only; verifying has no percentage to show.
@@ -50,8 +65,16 @@ fn headline(updater: &Updater, in_place: bool) -> String {
         (Work::Server, ..) => "Updating phux and handing the server off…".to_owned(),
         (Work::Checking, ..) if !in_place => "Checking…".to_owned(),
         (_, Some(Action::UpdateServer { .. }), _) => "A phux update is ready".to_owned(),
+        (_, None, _) if updater.only_waits() => "A phux update waits for a newer app".to_owned(),
         // Never "up to date" over an error: the lines below say what failed.
         (_, None, _) if updater.message.is_some() => "Couldn't check for updates".to_owned(),
+        (_, None, Some(version)) if !updater.left_behind().is_empty() => {
+            let servers = match updater.left_behind().len() {
+                1 => "a server",
+                _ => "your servers",
+            };
+            format!("Phux app {version} waits for {servers}")
+        }
         (_, _, Some(version)) if updater.staged.is_some() => {
             format!("Phux app {version} installs on restart")
         }
@@ -86,7 +109,14 @@ fn detail(updater: &Updater, remote: Option<&str>) -> Vec<String> {
             "This changes the protocol from {now} to {incoming}; the server needs updating too."
         ));
     }
-    lines.extend(updater.message.clone());
+    let waits = updater.server_waits();
+    let said = updater
+        .message
+        .clone()
+        .filter(|said| Some(said) != waits.as_ref());
+    lines.extend(updater.app_waits());
+    lines.extend(waits);
+    lines.extend(said);
     lines
 }
 
@@ -102,6 +132,38 @@ fn lines(desk: &Desk, t: &Tokens, style: TextStyle) -> El {
         );
     }
     list
+}
+
+/// How to see beforehand what 2.0 would do with the sessions here, while the
+/// next step takes them there. A command, so in the mono face.
+fn preview(updater: &Updater, key: &'static str, style: TextStyle, t: &Tokens) -> Option<El> {
+    if !updater.moves_here_to_2() {
+        return None;
+    }
+    let line = text(PREVIEW_2)
+        .font(style.family(MONO))
+        .color(t.roles.text.text.paint())
+        .wrap()
+        .grow(1.0)
+        .min_w(0.0);
+    let copy = button(key, "Copy", ButtonVariant::Outline, Size::SMALL, t)
+        .on_press(|_: &mut Desk, tx: &mut rune::Tx| tx.copy(PREVIEW_2.to_owned()));
+    let why = "First see what 2.0 would do with your sessions. This installs nothing and changes \
+               nothing:";
+    Some(
+        col()
+            .w_full()
+            .gap(t.space.s0_5)
+            .child(text(why).font(style).color(t.roles.text.dim.paint()).wrap())
+            .child(
+                row()
+                    .w_full()
+                    .gap(t.space.s2)
+                    .items_center()
+                    .child(line)
+                    .child(copy),
+            ),
+    )
 }
 
 /// The update, while it is due: a member of the notification stack
@@ -122,7 +184,7 @@ pub(super) fn card(desk: &Desk, p: &Tokens) -> Option<El> {
         "Dismiss",
         super::CloseAt::Card,
         t,
-        |d: &mut Desk| d.updater.dismiss(),
+        Desk::dismiss_update,
     );
     let headline = notice_card::title(headline(updater, false), t).wrap();
     let mut card = notice_card::Card::new("update-card", headline, close);
@@ -131,7 +193,12 @@ pub(super) fn card(desk: &Desk, p: &Tokens) -> Option<El> {
         card.body.push(lines(desk, t, t.ty.caption));
     }
     card.body
+        .extend(preview(updater, "update-preview-copy", t.ty.caption, t));
+    card.body
         .extend(percent.map(|percent| progress(percent, t).key("update-card-progress")));
+    // The way around comes before the one primary action, at the corner.
+    card.actions
+        .extend(anyway_button(updater, "update-anyway", Size::SMALL, t));
     card.actions
         .extend((updater.action()).map(|action| act_button(action, "update-act", Size::SMALL, t)));
     Some(notice_card::card(card, false, false, t))
@@ -179,7 +246,7 @@ pub(super) fn pill(desk: &Desk, p: &Tokens) -> Option<El> {
             Size::SMALL,
             t,
         )
-        .on_press(|d: &mut Desk| d.updater.reopen())
+        .on_press(Desk::reopen_update)
         .radius(t.radius.full)
     })
 }
@@ -263,6 +330,8 @@ pub(super) fn settings(desk: &Desk, t: &Tokens) -> El {
         }
         buttons = buttons.child(act);
     }
+    let size = Size::LARGE.touch(true);
+    buttons = buttons.children(anyway_button(updater, "update-anyway-settings", size, t));
     buttons = buttons.children(check_button(desk, t));
     let installed = updater
         .cli
@@ -289,7 +358,13 @@ pub(super) fn settings(desk: &Desk, t: &Tokens) -> El {
                         .wrap(),
                 ),
         )
-        .child(lines(desk, t, secondary(t)));
+        .child(lines(desk, t, secondary(t)))
+        .children(preview(
+            updater,
+            "update-preview-copy-settings",
+            secondary(t),
+            t,
+        ));
     if let Work::Downloading(percent) = updater.work {
         section = section.child(progress(percent, t));
     }
@@ -368,6 +443,60 @@ mod tests {
             rune::prefs::Prefs::memory(),
         );
         assert!(detail(&desk.updater, Some("mini")).is_empty());
+    }
+
+    /// A held server update is no failed check, and not "up to date" either.
+    #[test]
+    fn a_held_server_update_has_its_own_heading() {
+        let mut desk = Desk::with_preferences(
+            &Resolved::offline("held update"),
+            None,
+            rune::prefs::Prefs::memory(),
+        );
+        desk.updater.hold_for_test("99.0");
+        let held = "A phux update waits for a newer app";
+        assert_eq!(headline(&desk.updater, false), held);
+        // Asked for by hand, the same words come back as the answer, once.
+        desk.updater.upgrade_server();
+        assert_eq!(headline(&desk.updater, false), held);
+        let said = detail(&desk.updater, None);
+        let waits = said.iter().filter(|line| line.contains("newer app"));
+        assert_eq!(waits.count(), 1, "{said:?}");
+        // A check that failed still says so.
+        desk.updater.message = Some("phux: offline".into());
+        assert_eq!(headline(&desk.updater, false), "Couldn't check for updates");
+    }
+
+    /// An app that would leave a server behind offers one thing: going on.
+    #[test]
+    fn a_waiting_app_names_the_server_and_can_be_taken_anyway() {
+        let mut desk = Desk::with_preferences(
+            &Resolved::offline("waiting app"),
+            None,
+            rune::prefs::Prefs::memory(),
+        );
+        desk.updater.install = Ok("/not-an-installed-app".into());
+        desk.updater.hold_for_test("1.0");
+        desk.updater.cli = None;
+        desk.updater.release = Some(crate::updates::Release {
+            version: "999.0.0".into(),
+            sha256: String::new(),
+            size: 1,
+            protocol: "999.0".into(),
+        });
+        let said = headline(&desk.updater, false);
+        assert_eq!(said, "Phux app 999.0.0 waits for a server");
+        let lines = detail(&desk.updater, None).join(" ");
+        assert!(lines.contains("this computer"), "{lines}");
+        let mut rt = crate::test_support::runtime(
+            desk,
+            crate::ui::view,
+            (1100.0, 720.0),
+            rune::Env::new(false, 1.0),
+        );
+        rt.frame(0.0);
+        assert!(rt.find("update-act").is_none());
+        assert!(crate::ui::element(&rt, "update-anyway").focusable);
     }
 
     /// Every pressable is focusable, the card's action included;

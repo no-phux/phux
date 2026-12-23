@@ -33,6 +33,7 @@ impl Desk {
             on_exit: ExitPolicy::Remove,
             launch_mode: LaunchMode::Immediate,
             placement: None,
+            retain_secs: None,
         };
         let request = client.with_control(|control| {
             super::session::matches_dialogue_control(d, control)

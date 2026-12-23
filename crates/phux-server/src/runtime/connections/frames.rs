@@ -93,7 +93,13 @@ impl FrameDispatch<'_> {
 
     /// ATTACH: vet the attach id, then attach under the negotiated
     /// bootstrap selection.
-    async fn attach(self, request: AttachFrame) -> FrameFlow {
+    async fn attach(self, mut request: AttachFrame) -> FrameFlow {
+        // A share link watches: a VIEWER whose viewport resizes nothing.
+        if self.state.with(|s| s.is_view_only(self.client_id)) {
+            request.role_policy = Some(phux_protocol::wire::frame::RolePolicy::VIEWER);
+            request.viewport.cols = 0;
+            request.viewport.rows = 0;
+        }
         let attach_id = request.attach_id;
         match classify_attach_id(attach_id, self.used_attach_ids, self.client_id) {
             AttachIdVerdict::Fresh => {}

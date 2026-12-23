@@ -1,13 +1,14 @@
 # Agent-state detection manifest for Grok Build TUI (ADR-0046).
 #
 # The rules below are verified against sanitized 120x40 `phux snapshot --json`
-# viewports captured from Grok 1.0.30. Fixtures retain the rendered viewport;
-# only machine-specific paths are replaced.
+# viewports captured from Grok 1.0.30 and 1.0.116 (the `v116_` fixtures and
+# `blocked_approval.txt`). Fixtures retain the rendered viewport; only
+# machine-specific paths are replaced.
 #
 # The governing doctrine (ADR-0046 §D): a MISSED signal is cheap, a FALSE
-# `blocked` is not. Tool approval was not observed under this installation's
-# effective mode, but the startup folder-trust chooser was captured and is a
-# stable blocking surface.
+# `blocked` is not. The startup folder-trust chooser and, from 1.0.116 in
+# its `ask` permission mode, the tool-approval dialog are stable blocking
+# surfaces.
 
 kind = "grok"
 name = "grok"
@@ -44,7 +45,7 @@ priority = 30
 # status verb: the verb set is already two members and is likely to grow,
 # while no idle title begins with a braille glyph and a dash. The bare
 # title is deliberately NOT given an `idle` rule: it means "not running a
-# turn", which would cover a permission dialog if one is ever captured.
+# turn", which would cover a permission dialog.
 
 [[rules]]
 id = "title-busy-spinner"
@@ -52,6 +53,21 @@ state = "working"
 priority = 100
 region = "title"
 match = { line-regex = "^[⠀-⣿] - " }
+
+# VERIFIED (1.0.116): while a tool-approval dialog waits, Grok prefixes the
+# spinning title with a warning sign, so the spinner rule above stops
+# matching:
+#
+#     '⚠ Action required - ⠴ - Remove probe.txt as requested… - Delete probe.txt then reply ok - grok'
+#
+# No other title begins with the sign and the phrase.
+
+[[rules]]
+id = "title-action-required"
+state = "blocked"
+priority = 110
+region = "title"
+match = { line-regex = "^⚠ Action required - " }
 
 # --- Screen rules ------------------------------------------------------------
 #
@@ -89,11 +105,24 @@ match = { all = [
   { not = { contains = "Shift+Tab:mode" } },
 ] }
 
+# VERIFIED (1.0.116): a tool call that needs approval replaces the composer
+# with a choice list whose footer hint names its options. Pair the approve and
+# reject choices with that hint and require the normal composer hint to be
+# absent, as the trust rule does, so a transcript quoting the list above the
+# composer cannot assert blocked.
+[[rules]]
+id = "tool-approval-dialog"
+state = "blocked"
+priority = 80
+region = "viewport"
+match = { all = [
+  { line-regex = '^\s*┃\s+\d+ \(.\) Yes, proceed\s*$' },
+  { line-regex = '^\s*┃\s+\d+ \(.\) No, reject' },
+  { contains = "Tab:next option" },
+  { not = { contains = "Shift+Tab:mode" } },
+] }
+
 # --- Rules deliberately NOT written ------------------------------------------
 #
-# No `idle` rule. The composer and the opt-in banner are painted identically
-# whether or not a turn is running. `idle` is the detector's fail-safe
-# default (ADR-0046 §D).
-#
-# No tool-permission rule. This installation ran tool calls without painting
-# one, so matching its embedded strings would still be an unverified guess.
+# No `idle` rule. The composer is painted identically whether or not a turn
+# is running. `idle` is the detector's fail-safe default (ADR-0046 §D).

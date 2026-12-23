@@ -1,4 +1,34 @@
+use libghostty_vt::{
+    fmt::{Format, Formatter},
+    snapshot::FeedDecoder,
+};
+
 use super::*;
+
+/// The first row a client shows once it has read `capture` up to READY.
+fn first_row(capture: &mut NativeManagedCapture) -> Result<String, Box<dyn std::error::Error>> {
+    let mut feed = FeedDecoder::new(MAX_NATIVE_PREFIX_BYTES)?;
+    feed.set_max_continuation_bytes(CONTINUATION_LIMIT)?;
+    let mut record = vec![0; capture.max_record_bytes()];
+    loop {
+        let chunk = capture.step(&mut record)?;
+        feed.feed(chunk.bytes)?;
+        if matches!(chunk.kind, NativeCheckpointChunkKind::Ready) {
+            break;
+        }
+    }
+    let mut ready = feed.ready()?;
+    let mut formatter = Formatter::new(ready.terminal_mut())?;
+    formatter.set_format(Format::Plain)?;
+    let text = formatter.format_alloc(None)?.to_vec();
+    let text = String::from_utf8(text)?;
+    Ok(text
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .trim_end()
+        .to_owned())
+}
 
 #[test]
 fn image_payload_is_a_zero_row_history_unit_not_finish() {
@@ -24,10 +54,10 @@ fn image_payload_is_a_zero_row_history_unit_not_finish() {
     assert_eq!(finish.rows, 0);
 }
 
-/// The full retained-storage cap is checked before READY, not after handing
-/// a client a history cursor which cannot finish. The source stays usable.
+/// A snapshot over the retained-storage cap cannot hand out a history cursor
+/// that finishes, so the pane comes with its screen. The source stays as it was.
 #[test]
-fn over_cap_image_snapshot_refuses_capture_without_poisoning_the_terminal() {
+fn over_cap_image_snapshot_is_captured_as_a_screen_without_harming_the_terminal() {
     let mut terminal = GhosttyTerminal::new(20, 4).unwrap();
     phux_vt::kitty_replay::configure_terminal_for_kitty_graphics(&mut terminal).unwrap();
     // Fill almost the entire 64 MiB image budget using 48 KiB records. Their
@@ -40,16 +70,20 @@ fn over_cap_image_snapshot_refuses_capture_without_poisoning_the_terminal() {
             .vt_write(format!("\x1b_Ga=T,f=24,s=128,v=128,i={id},q=2;{pixels}\x1b\\").as_bytes());
     }
     let mut manager = NativeTerminalManager::new(terminal, 1).unwrap();
-    assert_eq!(
-        manager.capture(BootstrapLimits::default()).unwrap_err(),
-        NativeStateError::LimitExceeded
-    );
+    manager.vt_write(b"\x1b[Hstill here");
+    let mut capture = manager
+        .capture(BootstrapLimits::default())
+        .expect("the screen alone fits");
+    assert!(matches!(
+        first_row(&mut capture).as_deref(),
+        Ok("still here")
+    ));
+    manager.abort_generation_capture(capture);
     assert!(
         manager
             .try_terminal()
             .unwrap()
             .kitty_graphics()
-            .unwrap()
             .unwrap()
             .image(u32::try_from(count).unwrap())
             .is_some()
@@ -61,8 +95,11 @@ fn over_cap_image_snapshot_refuses_capture_without_poisoning_the_terminal() {
     manager.abort_generation_capture(capture);
 }
 
+/// An image wider than the negotiated page is left out of the capture, so one
+/// picture cannot make its pane, and the session around it, unattachable. A
+/// viewer that negotiates wide enough pages still gets it.
 #[test]
-fn oversized_image_unit_is_refused_before_ready_without_losing_the_source() {
+fn oversized_image_unit_is_left_out_without_losing_the_source() {
     let mut terminal = GhosttyTerminal::new(20, 4).unwrap();
     phux_vt::kitty_replay::configure_terminal_for_kitty_graphics(&mut terminal).unwrap();
     let pixels = "A".repeat(4 * 1024 * 1024);
@@ -74,15 +111,17 @@ fn oversized_image_unit_is_refused_before_ready_without_losing_the_source() {
             .unwrap()
             .kitty_graphics()
             .unwrap()
-            .unwrap()
             .image(42)
             .is_some()
     );
-    assert_eq!(
-        manager.capture(BootstrapLimits::default()).unwrap_err(),
-        NativeStateError::LimitExceeded
+    let (cursor, max_bytes, max_rows) =
+        install_leased_generation(&mut manager, BootstrapLimits::default());
+    assert!(
+        matches!(history_at(&manager, &cursor, 0, max_bytes, max_rows), Ok(only) if only.finish),
+        "the image is the only history unit, and is absent"
     );
-    assert!(manager.try_terminal().is_some());
+    assert!(manager.release_generation(&cursor).is_ok());
+    // The source keeps its image: wider pages still deliver it.
     let limits = BootstrapLimits::clamped(
         phux_protocol::DEFAULT_BOOTSTRAP_CHUNK_BYTES,
         phux_protocol::MAX_HISTORY_PAGE_BYTES,
@@ -101,7 +140,7 @@ fn oversized_image_unit_is_refused_before_ready_without_losing_the_source() {
     );
     drop(image);
     manager.release_generation(&cursor).unwrap();
-    manager.vt_write(b"\x1b_Ga=d,d=A,q=2;\x1b\\live-after-refusal");
+    manager.vt_write(b"\x1b_Ga=d,d=A,q=2;\x1b\\live-after-capture");
     let capture = manager.capture(BootstrapLimits::default()).unwrap();
     manager.abort_generation_capture(capture);
 }
@@ -254,5 +293,110 @@ fn scroll_region_output_after_ready_is_reported_not_misread() {
         matches!(region, Ok(rows) if rows >= 1_500),
         "scroll-region output after READY must leave the cut deliverable, \
              not a different or truncated stream: {region:?}"
+    );
+}
+
+fn kitty_redraw_terminal() -> anyhow::Result<GhosttyTerminal<'static>> {
+    let mut terminal = GhosttyTerminal::new(80, 24)?;
+    terminal.set_continuation_max_bytes(CONTINUATION_LIMIT)?;
+    phux_vt::kitty_replay::configure_terminal_for_kitty_graphics(&mut terminal)?;
+    terminal.resize(80, 24, 8, 16)?;
+    Ok(terminal)
+}
+
+#[test]
+fn repeated_kitty_image_redraws_stay_within_negotiated_history_page_limit() -> anyhow::Result<()> {
+    use base64::Engine as _;
+
+    for (w, h, delete_seq, head_prefix) in [
+        (
+            1000_u32,
+            1000_u32,
+            "\x1b[2J\x1b[H\x1b_Ga=d,d=A\x1b\\",
+            "a=T,f=32,s=1000,v=1000,q=2,c=80",
+        ),
+        (
+            640_u32,
+            640_u32,
+            "\x1b_Ga=d,d=I,i=1\x1b\\",
+            "a=T,i=1,p=1,f=32,s=640,v=640,q=2,c=80",
+        ),
+    ] {
+        let mut terminal = kitty_redraw_terminal()?;
+        let rgba = vec![0x80_u8; (w * h * 4) as usize];
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&rgba);
+        for _ in 0..4 {
+            terminal.vt_write(delete_seq.as_bytes());
+            let bytes = b64.as_bytes();
+            let mut off = 0;
+            while off < bytes.len() {
+                let end = (off + 4096).min(bytes.len());
+                let more = u8::from(end < bytes.len());
+                let head = if off == 0 {
+                    format!("{head_prefix},m={more}")
+                } else {
+                    format!("m={more}")
+                };
+                let mut seq = Vec::with_capacity(head.len() + (end - off) + 6);
+                seq.extend_from_slice(b"\x1b_G");
+                seq.extend_from_slice(head.as_bytes());
+                seq.push(b';');
+                seq.extend_from_slice(&bytes[off..end]);
+                seq.extend_from_slice(b"\x1b\\");
+                terminal.vt_write(&seq);
+                off = end;
+            }
+        }
+
+        let mut ids = Vec::new();
+        terminal.kitty_graphics()?.image_ids_into(&mut ids)?;
+        assert_eq!(ids.len(), 1, "deleted redraws must not accumulate images");
+
+        let mut manager =
+            NativeTerminalManager::new(terminal, 1).map_err(|failure| failure.error)?;
+        let (cursor, max_bytes, max_rows) =
+            install_leased_generation(&mut manager, BootstrapLimits::default());
+        assert!(
+            matches!(history_at(&manager, &cursor, 0, max_bytes, max_rows), Ok(only) if only.finish),
+            "an image above the 1 MiB default is left out of default history pages"
+        );
+        assert!(manager.release_generation(&cursor).is_ok());
+        let opted_in = BootstrapLimits::clamped(
+            phux_protocol::DEFAULT_BOOTSTRAP_CHUNK_BYTES,
+            phux_protocol::MAX_HISTORY_PAGE_BYTES,
+        );
+        let (cursor, max_bytes, max_rows) = install_leased_generation(&mut manager, opted_in);
+        let image = history_at(&manager, &cursor, 0, max_bytes, max_rows)?;
+        assert_eq!(image.rows, 0);
+        assert!(!image.finish);
+        assert!(
+            image.bytes.len() >= (w * h * 4) as usize,
+            "history unit holds the current decoded image"
+        );
+        assert!(history_at(&manager, &cursor, 1, max_bytes, max_rows)?.finish);
+    }
+    Ok(())
+}
+
+/// The narrower the terminal, the more rows the engine keeps in one record.
+#[test]
+fn a_record_with_too_many_rows_for_a_page_does_not_refuse_the_capture() {
+    let mut thin = terminal(10, 4);
+    assert!(thin.set_scrollback_max_lines(Some(20_000)).is_ok());
+    let Ok(mut manager) = NativeTerminalManager::new(thin, 2) else {
+        panic!("a native manager");
+    };
+    for row in 0..12_000 {
+        manager.vt_write(format!("{row}\r\n").as_bytes());
+    }
+    let (cursor, max_bytes, max_rows) =
+        install_leased_generation(&mut manager, BootstrapLimits::default());
+    let refused = drain_generation(&manager, &cursor, 0, max_bytes, max_rows);
+    assert!(
+        matches!(
+            refused,
+            Err(NativeStateError::OutOfSpace { required_rows, .. }) if required_rows > max_rows as usize
+        ),
+        "{refused:?}"
     );
 }

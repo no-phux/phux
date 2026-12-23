@@ -21,7 +21,7 @@
   },
   "phux-client-core": {
     "allow": 28,
-    "unwrap": 385,
+    "unwrap": 380,
     "expect": 228
   },
   "phux-client-ffi": {
@@ -36,8 +36,8 @@
   },
   "phux-client": {
     "allow": 18,
-    "unwrap": 367,
-    "expect": 404
+    "unwrap": 365,
+    "expect": 401
   },
   "phux-config-core": {
     "allow": 3,
@@ -91,7 +91,7 @@
   },
   "phux-mcp": {
     "allow": 12,
-    "unwrap": 191,
+    "unwrap": 189,
     "expect": 69
   },
   "phux-perf": {
@@ -131,7 +131,7 @@
   },
   "phux-server": {
     "allow": 86,
-    "unwrap": 3037,
+    "unwrap": 3033,
     "expect": 1194
   },
   "phux-terminal-api": {
@@ -141,13 +141,13 @@
   },
   "phux-terminal": {
     "allow": 41,
-    "unwrap": 298,
-    "expect": 866
+    "unwrap": 292,
+    "expect": 867
   },
   "phux-tui": {
     "allow": 40,
-    "unwrap": 782,
-    "expect": 833
+    "unwrap": 778,
+    "expect": 832
   },
   "phux-usage": {
     "allow": 0,
@@ -157,7 +157,7 @@
   "phux-vt": {
     "allow": 2,
     "unwrap": 74,
-    "expect": 32
+    "expect": 31
   },
   "phux-wire-fixtures": {
     "allow": 1,
@@ -171,7 +171,7 @@
   },
   "phux": {
     "allow": 63,
-    "unwrap": 867,
-    "expect": 778
+    "unwrap": 866,
+    "expect": 776
   }
 }

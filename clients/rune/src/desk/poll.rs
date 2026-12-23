@@ -110,16 +110,17 @@ impl Desk {
         changed |= self.tick_open_url(tx);
         changed |= self.tick_galaxy(tx);
         self.expire_closed_tabs(tx);
+        changed |= self.tend_endings(tx);
         // After `open_wanted`, so a pane just shown is followed this poll.
         changed |= crate::features::poll(self, clock, tx);
         self.settle_pointer();
         changed |= self.autoscroll(tx) | self.tick_wheel(tx);
         changed |= self.phone_touch_tick(tx);
-        self.keep_find();
+        self.keep_find(tx);
         self.keep_copy_mode();
         changed |= self.fit_opened_pane(&client);
         // Also re-snaps cells after a display-scale change.
-        self.fit();
+        self.fit_polled();
         self.wake_fits(tx);
         changed | self.blink(&client, tx) | self.glance_size(&client, tx) | self.tend_link(tx)
     }

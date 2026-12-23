@@ -1,13 +1,13 @@
 //! The picked question's reply: its field, and on a phone the named
 //! Send beside it, pinned above the keyboard.
 
-use rune::{El, col, text_input};
+use rune::{El, col, el, text_input};
 
 use crate::desk::Desk;
 use crate::inbox::Item;
 use crate::ui::icons;
 use crate::ui::tokens::{Paint, Tokens};
-use crate::ui::{Field, pressable};
+use crate::ui::{Field, Pressable};
 
 /// The picked question's reply field.
 pub(super) fn reply(desk: &Desk, t: &Tokens) -> El {
@@ -37,11 +37,11 @@ pub(super) fn reply(desk: &Desk, t: &Tokens) -> El {
         return field;
     }
     // The filled Send is a whole touch target of its own: the frame keeps
-    // a step of room above and below it, rather than shrink it.
+    // a step of room around it, rather than shrink it.
     field
         .py(t.space.s1)
         .gap(t.space.s2)
-        .pr(0.0)
+        .pr(t.space.s1)
         .child(send_reply(desk, t))
 }
 
@@ -61,20 +61,22 @@ fn send_reply(desk: &Desk, t: &Tokens) -> El {
     } else {
         (r.accent.accent.paint(), r.accent.on_accent.paint())
     };
-    let mut send = pressable("inbox-send", t)
+    let base = el()
+        .key("inbox-send")
         .role("button")
         .label(if busy { "Sending answer" } else { "Send reply" })
         .size(s.touch_min, s.touch_min)
         .radius(s.touch_min / 2.0)
         .center()
-        .fill(fill)
-        .preserve_focus_on_press(true)
-        .on_press(|d: &mut Desk| d.send_picked_reply());
-    if off {
-        send = send
-            .disabled(true)
-            .border(s.hairline, r.border.muted.paint());
-    }
+        .fill(fill);
+    let send = if off {
+        base.disabled(true)
+            .border(s.hairline, r.border.muted.paint())
+    } else {
+        base.preserve_focus_on_press(true)
+            .pressable(t)
+            .on_press(|d: &mut Desk| d.send_picked_reply())
+    };
     let glyph = if busy {
         crate::ui::delay::indicator(t.icon.size.md, ink, t)
     } else {
@@ -99,5 +101,11 @@ pub(super) fn phone_reply(
         return None;
     }
     let s = &t.space;
-    Some(col().w_full().px(s.s3).py(s.s2).child(reply(desk, t)))
+    Some(
+        col()
+            .w_full()
+            .px(crate::ui::tokens::phone::page_margin())
+            .py(s.s2)
+            .child(reply(desk, t)),
+    )
 }

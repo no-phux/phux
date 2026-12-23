@@ -167,7 +167,7 @@ impl Client {
         if self.inner.lane != Lane::Embedded {
             return Vec::new();
         }
-        lock(&self.inner.control).take_outbound()
+        self.inner.with(ControlPlane::take_outbound)
     }
 
     fn notify_outbound(&self) {

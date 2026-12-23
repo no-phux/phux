@@ -15,6 +15,7 @@ use rune::Tx;
 
 use super::Desk;
 use crate::machines::LOCAL;
+use crate::prefs_value;
 
 /// The prefs key holding the picked view's name.
 const PICKED: &str = "sidebar_view";
@@ -59,7 +60,7 @@ impl Views {
             spec,
             peek: super::settings::HoverPeek::default(),
             folds: prefs.get(FOLDS).unwrap_or_default(),
-            pins: prefs.get(PINS).unwrap_or_default(),
+            pins: prefs_value::get::<Pins>(prefs, PINS).unwrap_or_default(),
             stamp: stamp(),
             checked: 0.0,
             moved: f64::NEG_INFINITY,
@@ -140,7 +141,7 @@ impl Desk {
     /// A different window may have edited this list while we were away.
     pub(super) fn refresh_pins(&mut self) {
         self.prefs.reread();
-        self.views.pins = self.prefs.get(PINS).unwrap_or_default();
+        self.views.pins = prefs_value::get::<Pins>(&self.prefs, PINS).unwrap_or_default();
     }
 
     pub(crate) fn pin_authority(&self) -> Option<AuthorityId> {

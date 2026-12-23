@@ -19,16 +19,22 @@ const ZIG: Surface[] = ["native", "web_engine"];
  * the root changelog. These leave the docs-only fast path.
  */
 const DOC_INPUTS: Record<string, Surface[]> = {
-  // README, the wire schema and the config and plugin schemas are Rust inputs.
+  // README, the wire schemas and the config and plugin schemas are Rust inputs.
   "README.md": ["phux"],
-  "docs/spec/wire-schema.json": ["phux"],
+  "docs/spec/wire-schema{,-2}.json": ["phux"],
   "docs/spec/{config,plugin}.schema.json": ["phux"],
   "docs/{reference,assets}/**": ["phux"],
-  "docs/agents.md": ["phux"],
+  // Rune's app-keys reference tests compare app-keys.md and check the
+  // desktop shortcuts taught in getting-started.md.
+  "docs/reference/app-keys.md": ["rune"],
+  "docs/getting-started.md": ["rune"],
+  "docs/agent-reference.md": ["phux"],
   // examples_e2e runs this page's automation example.
   "docs/scripting.md": ["phux"],
   // client_contract.rs checks this page's JSON examples.
   "docs/building.md": ["phux"],
+  // phux-creator-kit plays its conversation.
+  "docs/creators.md": ["phux"],
   "CHANGELOG.md": [],
 };
 
@@ -66,6 +72,7 @@ const ROUTES: Record<string, Surface[]> = {
   ".github/actions/rune-xtask/**": ["rune"],
   // Also used by release workflows outside the lane model.
   ".github/actions/setup-bun/**": [...SURFACES],
+  ".github/actions/setup-jdix/**": ["integrations"],
   "packaging/setup-linux-release-userspace.sh": [],
   // The separate Windows WSL workflow exercises PowerShell and real WSL;
   // these distribution scripts do not change the Unix Rust build.
@@ -121,7 +128,7 @@ const ROUTES: Record<string, Surface[]> = {
   "{Cargo.toml,rust-toolchain.toml}": [...SHARED, "rune"],
   ".cargo/**": [...SHARED, "rune"],
   "Cargo.lock": SHARED,
-  "flake.{nix,lock}": ["phux", "web"],
+  "flake.{nix,lock}": ["phux", "web", "integrations"],
   // The native lane; the Rune lane provisions with setup-rust and
   // install-zig too, and the web engine build installs Zig the same way.
   "just/setup.just": ["native"],

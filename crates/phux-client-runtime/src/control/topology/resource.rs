@@ -136,6 +136,7 @@ impl Topology {
             pane.unseen = old.and_then(|old| old.unseen);
             pane.password = old.is_some_and(|old| old.password);
             pane.ports = old.and_then(|old| old.ports.clone());
+            pane.sized_by = old.and_then(|old| old.sized_by.clone());
         }
     }
 }

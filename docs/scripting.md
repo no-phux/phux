@@ -5,9 +5,7 @@ order: 1
 
 # Shell scripting
 
-Every `phux` command except `phux` and `phux attach` runs without a UI, so a
-script can create panes, type into them, read their screens, and wait for
-output while a person watches, or nobody does.
+A script can create panes, send input, read screens and wait for output without attaching a client.
 
 [Using phux as an agent](./agent-quickstart.md) is the shortest install-and-drive
 path. Every flag is in the [CLI reference](./reference/cli.md).
@@ -15,7 +13,7 @@ path. Every flag is in the [CLI reference](./reference/cli.md).
 ## Targets
 
 A target names a session, tab, or pane: `work`, `work:1.0`, `@7`, `'#build'`
-([grammar](./concepts.md#targets), `phux help targets`). **Use `@N` in
+([all forms](./targets.md), `phux help targets`). **Use `@N` in
 scripts.** Names and tags can change under you, and `.` is whatever a person
 is looking at. Inside a pane, `$PHUX_TERMINAL_ID` is its number and
 `$PHUX_SOCKET` its server.
@@ -25,9 +23,9 @@ is looking at. Inside a pane, `$PHUX_TERMINAL_ID` is its number and
 `phux new --json -s NAME` creates a session without attaching. Use
 `phux spawn --session NAME` to add a tab to a specific existing session,
 including an empty one. Without a placement flag, spawn uses the parent
-pane's session when known, or the most recently active session. Both
-commands print the new pane's `terminal_id` with `--json`. This creates
-a shell pane and drives only it:
+pane's session when known, or the most recently active session. Both commands
+print the new pane's `terminal_id` with `--json`. This creates a shell pane
+and drives only it:
 
 ```sh
 (
@@ -56,7 +54,10 @@ phux spawn --retain=600 -- make test
   side; both need `--target`.
 - `--retain=DURATION` keeps an exited pane readable by `phux resource show` and
   `phux resource wait`. Write it with `=` so a following command is not read
-  as the number. It applies to unplaced spawns.
+  as the number. A placed spawn (`--target`, `--session`) also stays in its
+  layout, exited, with its last screen, until closed or the time passes, as
+  every placed pane does under `[defaults] retain-on-exit = true`. A server
+  too old to do this refuses the spawn with `unsupported_server`.
 - If a placed spawn's reply is lost, read its receipt with
   `phux terminal operation` using the session and key from the error, rather
   than spawning again.
@@ -68,8 +69,8 @@ phux spawn --retain=600 -- make test
 | `phux pick test deploy` | Writes the choice to stdout. Exit 1 on cancellation, 2 without a terminal. |
 | `phux upload --json @7 ./report.txt` | Transfers a local file to the pane's machine without pasting. Check the receipt even on nonzero exit; an unknown outcome needs reconciliation. |
 | `phux download edge:/srv/report.txt ./report.txt` | Copies from a linked machine. Verifies SHA-256 before moving the file into place. Refuses to overwrite by default. |
-| `phux take --ttl 30 @7` | Acquires exclusive input for this connection only. It ends when the command exits, even before the TTL. Use `phux attach --take` to keep control. |
-| `phux give @7` | Releases only this connection's lease. To release another attached client's lease, use that client's `give-input` key or detach it. |
+| `phux take --ttl 30 @7` | Holds exclusive input for your principal (on the owner socket, every local client) until the TTL or `give`. |
+| `phux give @7` | Releases your lease. Exits 2 while someone else holds it: use their `give-input` key or detach them. |
 | `phux detach work` | Detaches every client of `work`. Omitting the session targets **every attached client**. |
 | `phux reopen` | Restores the last close still eligible for Undo Close. Exits 1 when none remains. |
 
@@ -135,8 +136,8 @@ for exact bytes. `--json` reports the result by resource kind.
 A pane can also carry `title` and `soft_wrap` (row indices for `lines`
 and `scrollback`). Missing wrap information differs from empty lists.
 `truncated: true` with `truncated_reason: "row_window"` means the requested
-row range dropped earlier rows. It tells you nothing about history already
-evicted by the terminal.
+row range dropped earlier rows; it says nothing about history already evicted
+by the terminal.
 
 To find which pane printed something, `phux search TEXT` reads every pane
 you may observe, newest match first, and exits 1 when none has it. In the
@@ -166,9 +167,9 @@ resource instead. Terminal-only verbs refuse other resource kinds with
 
 `phux watch` streams a pane's events, one per line, or JSON lines with
 `--json`; `phux watch --all` streams every pane's and session's events at
-once. `--until EVENT` exits 0 at the first match; the event names are in
-the [CLI reference](./reference/cli.md#phux-watch). Server-wide events such
-as `session_created` never reach one pane's stream, so they need `--all`.
+once. `--until EVENT` exits 0 at the first match; event names are in the
+[CLI reference](./reference/cli.md#phux-watch). Server-wide events such as
+`session_created` never reach one pane's stream, so they need `--all`.
 
 ```sh
 phux watch --until command_finished --timeout 600 @7
@@ -181,8 +182,8 @@ A timeout exits 124. If the stream ends before the requested event, `watch`
 exits 1. Without `--until`, a pane closing normally exits 0. If stderr ends
 with a [resume cursor](./building.md#follow-events), pass it to `--after`.
 
-`resource wait` exits 0 when the process exits, 1 when the pane is gone,
-and 124 on timeout.
+`resource wait` exits 0 when the process exits, 1 when the pane is gone, and
+124 on timeout.
 
 ## Running a command when an event happens
 
@@ -197,8 +198,8 @@ No shell expansion. Handlers run one at a time, with only `PATH` inherited
 and a 30-second limit. It is a live subscription, not a queue: no history,
 no `--after`, no reconnect; a gap, disconnect, or handler failure exits
 nonzero. It follows one pane, so server-wide events such as
-`session_created` are refused (exit 2). Run only handlers you trust and treat event fields as data. For
-server-side rules, use [hooks](./hooks.md).
+`session_created` are refused (exit 2). Run only handlers you trust and
+treat event fields as data. For server-side rules, use [hooks](./hooks.md).
 
 ## Organizing panes
 
@@ -213,12 +214,12 @@ phux rm --yes @7         # forget a pane whose process ended
 includes its `panes` array. `phux ls -l --json` includes that array for
 every local session.
 
-`phux ls --json --process` adds each terminal's `process`, the object
-`phux resource show --json` reports: the foreground process group's
-`pgid`, `start_ms` and `name`, so one call matches every pane to the
-process table. An exited pane's `process` has `exit` set and a `null`
-`foreground`; `process: null` means the server could not read it. It reads
-each pane's state, so it costs one request per pane.
+`phux ls --json --process` adds each terminal's `process`, the same object
+`phux resource show --json` reports: `child`, `foreground` (the tty's
+process group `pgid`, leader `start_ms` and `name`), `cwd`, `prompt`, and
+`exit`. An exited pane has `exit` set and a `null` `foreground`;
+`process: null` means the server could not read it. It costs one request per
+pane.
 
 ```sh
 phux ls --json --process | jq -r '.resources[] | select(.process.foreground) | "\(.id) \(.process.foreground.pgid) \(.process.foreground.start_ms)"'
@@ -226,14 +227,12 @@ phux ls --json --process | jq -r '.resources[] | select(.process.foreground) | "
 
 ### Child panes
 
-A pane spawned from inside another pane is its child: `phux spawn` records
-the pane it runs in (`$PHUX_TERMINAL_ID`) as the new pane's parent, and so
-does the MCP `phux_spawn` tool. `--parent @N` names another, `--parent none`
-none. A named-session spawn only records a parent if you pass `--parent`.
-`phux ls --json` lists it as the terminal's `parent`, and the desktop app's
-sidebar folds children under their parent with a count. The parent is stored
-as `phux.parent/v1` pane metadata; closing the parent closes nothing, and
-its children keep naming it.
+A pane spawned from inside another is its child: `phux spawn` and MCP
+`phux_spawn` record the pane they [run in](./agent-reference.md#which-pane-is-yours) as its `parent`; `--parent @N` names
+another and `--parent none` none. A named-session spawn records a parent only
+with `--parent`. `phux ls --json` lists the `parent`, and the desktop sidebar
+folds children under it. The parent is `phux.parent/v1` pane metadata;
+closing it closes nothing, and children keep naming it.
 
 ### Unseen marks
 
@@ -244,17 +243,16 @@ terminal's `unseen`, and omits it once someone has looked:
 
 ```sh
 phux ls --json | jq -r '.resources[] | select(.unseen == "finished") | .id'
-phux seen @7             # or a session, group or #tag
+phux seen @7             # or a session, tab or #tag
 ```
 
-A look clears the mark on every client. The app and the terminal UI report the
-panes in front of you, and a pane in some client's view collects no mark.
-The terminal UI draws the mark on its sidebar's tab and agent rows, and
-<kbd>C-a</kbd> <kbd>v</kbd> (`next-unseen`) visits the panes waiting on you,
-then those that finished or rang, then those that printed, oldest first within
-each. Marks survive `phux upgrade`, not a server restart. They are the
-`phux.unseen/v1` pane metadata; a program that shows panes reports with
-`phux.in-view/v1` (`true` or `false`) after attaching.
+A look clears the mark on every client, and a pane shown by any client
+collects no mark. The terminal UI draws it on sidebar tab and agent rows;
+<kbd>C-a</kbd> <kbd>v</kbd> (`next-unseen`) visits waiting panes, then those
+that finished or rang, then those that printed, oldest first within each.
+Marks survive `phux upgrade`, not a server restart. They are `phux.unseen/v1`
+pane metadata; clients showing panes report `phux.in-view/v1` (`true` or
+`false`) after attaching.
 
 **Destructive verbs ask.** `kill`, `rm`, `detach`, `approve` and
 `signal interrupt|terminate|kill` ask on a terminal; without one they exit 2
@@ -272,10 +270,17 @@ phux notify --level warn "deploy 90%" "us-east still rolling"
 The app and the terminal UI show it as a toast; an out-of-sight `warn` or
 `error` also raises a notification, per `[notifications]` in
 [config](./reference/config.md). Each note replaces the pane's last one and
-is stored as `phux.note/v1` pane metadata. A pane's OSC 9 and 777 become
-its note too, marked `"notify": true` so it notifies out of sight like a
-`warn` note, unless `[notifications] from-programs = "off"`
+is stored as `phux.note/v1` pane metadata. `phux resource show --json` lists
+the pane's last five as `notes`, one per `--id`. A pane may post five notes
+at once, then one a second; the server silently drops the rest. A pane's
+OSC 9 and 777 become its note too, marked `"notify": true` so it notifies
+out of sight like a `warn` note, unless `[notifications] from-programs = "off"`
 ([program protocol](./program-protocol.md#relationship-to-other-sequences)).
+
+## Asking the person a question
+
+`phux pick api web` shows a list and prints the one they choose. Handle the case
+where they close it without choosing.
 
 ## The clipboard
 
@@ -313,7 +318,7 @@ stdout empty and writes one error object on stderr:
 {"error":{"code":"no_such_target","message":"no such target: @99"},"exit_code":1,"remedy":"run `phux ls` to see live sessions and panes","schema_version":1}
 ```
 
-Branch on `error.code` (see `error_codes` in `phux --capabilities --json`).
+Branch on `error.code` (see `error_codes` in `phux --capabilities --json`);
 `cli_error` is the fallback. `exit_code` is the process status. `error` may
 also contain `auto_start_error`, `cause_code` or `recovery`. Pending warnings
 appear in the top-level `warnings` string array. On success or once stdout
@@ -324,118 +329,54 @@ receipts and retry rules. Keep stdout and stderr separate.
 
 ## Exit codes
 
-`run` passes through child [exit codes](./reference/exit-codes.md).
-On 3, retry a partial lookup after reconnect. **Never resend an answer.**
-For `agent answer` (`answer_delivery_unknown`), read the pane. For structured questions,
-use `agent question-receipt` with the original reference and operation ID.
+`run` passes through child [exit codes](./reference/exit-codes.md), with
+`run` timeout as 125. Code 3 means a partial fleet lookup in most verbs; for
+`agent answer`, 3 is `answer_delivery_unknown`: read the pane and never resend.
+For structured questions, use `agent question-receipt` with the original
+reference and operation ID.
+
+## Call phux from a program
+
+`phux agent list --json` reads agent state. On success, read `agents` and
+`schema_version` from stdout. On failure, read the JSON object on stderr and
+branch on `error.code`
+([JSON output and errors](./scripting.md#json-output-and-errors)).
+`phux status --json`, `phux ls --all --json` and `phux doctor --json` print
+their document even when no server runs.
+
+Exit codes are in [the reference](./reference/exit-codes.md). One trap:
+`phux agent answer` exiting 3 (`answer_delivery_unknown`) means part of the
+answer may have arrived. Read the pane; never resend.
+
+Other ways in:
+
+- **MCP:** register `phux mcp` as a stdio server; `phux mcp --schema` lists
+  the tools ([MCP](./agents.md#mcp)).
+- **Durable creation:** `phux terminal create` and `phux api list` for
+  integrations that must survive lost replies
+  ([durable terminal creation](./scripting.md#durable-terminal-creation)).
+- **The socket:** framing and handshake in [protocol](./protocol.md), every
+  frame in [`wire-schema.json`](./spec/wire-schema.json); `phux runtime-info
+  --json` prints this binary's protocol and capabilities.
+- **Skills:** `phux skill setup` points each installed agent at `phux skill`
+  ([skill setup](./agent-reference.md#skill-setup)).
+
+## Run without a terminal
+
+`phux`, `phux attach`, and `phux new` without `--json` need a terminal on
+stdin and stdout; without one they exit 1. Scripts use `phux new --json`.
+`phux ls` and `phux spawn` never start a server; `phux server --ensure` and
+`phux new` do.
+
+Inside a pane, `PHUX_TERMINAL_ID` is your own pane and `PHUX_SOCKET` its
+server. Don't send keys to your own pane. Attaching back to the same server
+from inside it is refused (exit 2) unless `PHUX_ALLOW_NESTED` is set.
 
 ## Durable terminal creation
 
-For integrations that must survive lost replies and restarts, the server's
-public workflow creates, places and starts a terminal in one committed
-intention, addressed by durable keys instead of `@N`. Ask the connected
-server for its contracts:
+<a id="lost-replies-and-retry-scope"></a>
+<a id="headless-process-refusals"></a>
+<a id="exact-execution-results"></a>
 
-```sh
-phux api list
-phux api describe terminal.create
-```
-
-| Intention | CLI | MCP |
-| --- | --- | --- |
-| Create, place, start | `phux terminal create --request-json JSON` | `phux_terminal_create` |
-| Recover a receipt, no effects | `phux terminal operation` | `phux_terminal_operation` |
-| Reconcile a resource | `phux resource show --json ^RESOURCE_KEY` | `phux_resource_show` |
-| Read or wait for one execution | `phux resource execution --request-json JSON` | `phux_execution_result` |
-| Read current questions | `phux api call question.list` | `phux_agent_questions` |
-
-For the simple case, `phux terminal run` launches argv in a new terminal and
-waits for it:
-
-```sh
-phux terminal run --session work -- make test
-```
-
-It exits with the child's status (128 + signal if signaled), 125 when
-`--timeout` expires (the child keeps running), 126 on a confirmed launch
-failure, and 1 when the outcome is unknown. The JSON `status` tells these
-apart from a child exiting with the same number.
-
-A full request, from the session's durable key in `phux ls --json`:
-
-```sh
-session=$(phux ls --json | jq -r '.sessions[] | select(.name == "work") | .key')
-key=$(openssl rand -hex 16)
-jq -n --arg session "$session" --arg key "$key" \
-  '{session: $session, idempotency_key: $key, argv: ["/bin/sleep", "30"]}' |
-  phux api call terminal.create --request-json -
-```
-
-- Argv runs directly in a **new** process: never shell source, never typed
-  into an existing terminal. Empty argv starts the default shell.
-- An explicit `cwd` must be absolute and exist on the server; it never falls
-  back to another directory.
-- Membership, placement and launch intent commit together. A refusal starts
-  no process; a failed launch leaves a committed `failed` execution, with
-  nothing to roll back.
-- **Success means intent committed**, not that the process ran or the task
-  finished. Save `resource`, `execution_ref` and the key from the receipt;
-  `terminal_id` is a current handle only, never a durable address.
-- Pass requests on stdin (`-`) so argv and environment stay out of the
-  process list. Supported is not authorized: discovery needs global
-  `INVENTORY`, placed creation `CREATE` and `ORGANIZE` on the session, and
-  lookup `INVENTORY` there.
-
-### Lost replies and retry scope
-
-After a timeout or unreadable reply the outcome is unknown. Read the receipt
-before anything else; the lookup never launches or edits:
-
-```sh
-phux terminal operation --session "$session" --idempotency-key "$key"
-```
-
-Resending the identical request with the same key replays the original
-receipt without effects; the same key with another payload is refused.
-Receipts survive reconnects and restarts on the same authority for 24 hours
-or until 10,000 newer ones evict them. After that, lookup reports
-`receipt_not_retained` (outcome `unknown`), and reusing the key executes
-again. There is no exactly-once guarantee beyond retained receipts:
-reconcile with `phux resource show --json "^$resource"`, which works after
-exit, restart and receipt eviction, and follows the resource's latest
-activation.
-
-### Headless process refusals
-
-For [process commands](./resource-kinds.md#headless-processes), read
-`error.code` on stderr. These checks run before connecting:
-
-| Request | Exit | Code |
-| --- | --- | --- |
-| `create` with relative program or `--cwd` | 2 | `invalid_launch_argv` |
-| `stop` with invalid operation ID or execution reference | 2 | `cli_error` |
-| `stop` without confirmation (including piped stdin without `--yes`) | 2 | `confirmation_required` |
-
-`create` and `operation` validate session and operation IDs after connecting.
-An absent server can therefore return `no_server` (1) first. Client-side
-identity errors after connection return `cli_error` (1). A failed lookup
-leaves the launch outcome unknown.
-
-### Exact execution results
-
-```sh
-phux resource execution --request-json "$(jq -c '{execution: .execution_ref, timeout_secs: 30}' receipt.json)"
-```
-
-Without `timeout_secs` it reads once; with 1 to 3600 it waits while the
-execution is active. `observed` carries the state and outcome (exit, signal,
-failed launch, lost). `superseded` means a relaunch replaced it;
-`unavailable` means the evidence is gone. Neither means the process never
-ran. A timeout exits 124; a settled read exits 0, with the process status in
-`observation.outcome`.
-
-**After a restart, `failed` or `completed` with `unobserved` does not prove
-no process started.** The launch intent committed; durable evidence of the
-process did not. Reconcile external effects before retrying them. While
-`execution.persistence_pending` is set, the state shown is the last
-committed one, not proof the process is still running.
+If your program may crash or lose a reply halfway, create terminals so that you
+can ask later what happened: [durable terminal creation](./durable-terminals.md).

@@ -6,10 +6,10 @@ use std::io::{self, Write};
 
 use libghostty_vt::{
     Terminal as GhosttyTerminal,
-    fmt::{Format, Formatter},
+    fmt::Format,
     grid_ref::GridRef,
     point::{Coordinate as PointCoordinate, Point, Space as PointSpace},
-    selection::{SelectLineOptions, SelectWordOptions, Selection},
+    selection::Selection,
 };
 use phux_client_core::engine::DocumentSpace;
 use phux_protocol::ids::ResourceId;
@@ -24,12 +24,9 @@ const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012
 /// `Rect`, libghostty's `select_*` at the cursor otherwise (`Output` needs
 /// OSC-133 zones). `None` when nothing is selectable or a call fails.
 #[must_use]
-pub fn extract_selection_text(
-    terminal: &GhosttyTerminal<'_, '_>,
-    req: CopyRequest,
-) -> Option<String> {
+pub fn extract_selection_text(terminal: &GhosttyTerminal<'_>, req: CopyRequest) -> Option<String> {
     let selection = resolve_selection(terminal, req)?;
-    let mut formatter = Formatter::new_with_selection(terminal, &selection).ok()?;
+    let mut formatter = phux_vt::selection_formatter(terminal, selection).ok()?;
     formatter
         .set_format(Format::Plain)
         .ok()?
@@ -43,7 +40,7 @@ pub fn extract_selection_text(
 
 /// The one-shot [`Selection`] `req`'s grab names, or `None`.
 fn resolve_selection<'t>(
-    terminal: &'t GhosttyTerminal<'_, '_>,
+    terminal: &'t GhosttyTerminal<'_>,
     req: CopyRequest,
 ) -> Option<Selection<'t>> {
     match req.grab {
@@ -59,7 +56,7 @@ fn resolve_selection<'t>(
 /// [`Point::Viewport`] grid references and build the two-corner [`Selection`]
 /// (rectangular when `req.rectangle`).
 fn select_drag_rect<'t>(
-    terminal: &'t GhosttyTerminal<'_, '_>,
+    terminal: &'t GhosttyTerminal<'_>,
     req: CopyRequest,
 ) -> Option<Selection<'t>> {
     // Endpoints are inclusive (see `Selection::new`); the overlay's
@@ -68,19 +65,19 @@ fn select_drag_rect<'t>(
     let Some(anchor) = req.mouse_anchor_screen else {
         let start = viewport_grid_ref(terminal, req.start_col, req.start_row)?;
         let end = viewport_grid_ref(terminal, req.end_col, req.end_row)?;
-        return Some(Selection::new(start, end, req.rectangle));
+        return Some(Selection::new(terminal, start, end, req.rectangle));
     };
     // A pinned anchor may have scrolled out of the viewport, on either side
     // of the cursor: the two corners are the anchor's cell and the cursor.
     let anchor = screen_grid_ref(terminal, anchor)?;
     let cursor = viewport_cursor_ref(terminal, req)?;
-    Some(Selection::new(anchor, cursor, req.rectangle))
+    Some(Selection::new(terminal, anchor, cursor, req.rectangle))
 }
 
 /// Resolve a stored mouse press point against the full primary screen. This
 /// is valid for both scrollback and active rows, unlike `Point::History`.
 fn screen_grid_ref<'t>(
-    terminal: &'t GhosttyTerminal<'_, '_>,
+    terminal: &'t GhosttyTerminal<'_>,
     point: ScreenSelectionPoint,
 ) -> Option<GridRef<'t>> {
     terminal
@@ -93,33 +90,33 @@ fn screen_grid_ref<'t>(
 
 /// libghostty's own word selection at the overlay cursor.
 fn select_word_at_cursor<'t>(
-    terminal: &'t GhosttyTerminal<'_, '_>,
+    terminal: &'t GhosttyTerminal<'_>,
     req: CopyRequest,
 ) -> Option<Selection<'t>> {
     let cursor = viewport_cursor_ref(terminal, req)?;
-    terminal
-        .select_word(SelectWordOptions::new(cursor))
-        .ok()
-        .flatten()
+    terminal.select_word(cursor).finish().ok().flatten()
 }
 
 /// libghostty's own line selection at the overlay cursor, honoring the
 /// OSC-133 semantic-prompt boundary for [`SelectionGrab::LineSemantic`].
 fn select_line_at_cursor<'t>(
-    terminal: &'t GhosttyTerminal<'_, '_>,
+    terminal: &'t GhosttyTerminal<'_>,
     req: CopyRequest,
 ) -> Option<Selection<'t>> {
     let cursor = viewport_cursor_ref(terminal, req)?;
-    let opts = SelectLineOptions::new(cursor)
-        .with_semantic_prompt_boundary(req.grab == SelectionGrab::LineSemantic);
-    terminal.select_line(opts).ok().flatten()
+    terminal
+        .select_line(cursor)
+        .with_semantic_prompt_boundary(req.grab == SelectionGrab::LineSemantic)
+        .finish()
+        .ok()
+        .flatten()
 }
 
 /// libghostty's own command-output selection at the overlay cursor.
 ///
 /// Best-effort: no OSC-133 zones -> `None` -> silent no-op copy.
 fn select_output_at_cursor<'t>(
-    terminal: &'t GhosttyTerminal<'_, '_>,
+    terminal: &'t GhosttyTerminal<'_>,
     req: CopyRequest,
 ) -> Option<Selection<'t>> {
     let cursor = viewport_cursor_ref(terminal, req)?;
@@ -130,7 +127,7 @@ fn select_output_at_cursor<'t>(
 /// (`req.cursor_row`/`req.cursor_col`) — the anchor every engine-derived grab
 /// resolves from.
 fn viewport_cursor_ref<'t>(
-    terminal: &'t GhosttyTerminal<'_, '_>,
+    terminal: &'t GhosttyTerminal<'_>,
     req: CopyRequest,
 ) -> Option<GridRef<'t>> {
     viewport_grid_ref(terminal, req.cursor_col, req.cursor_row)
@@ -139,7 +136,7 @@ fn viewport_cursor_ref<'t>(
 /// An overlay `(col, row)` as a viewport grid reference (the coordinates
 /// index the visible viewport the user selected from).
 fn viewport_grid_ref<'t>(
-    terminal: &'t GhosttyTerminal<'_, '_>,
+    terminal: &'t GhosttyTerminal<'_>,
     col: u16,
     row: u16,
 ) -> Option<GridRef<'t>> {
@@ -154,10 +151,10 @@ fn viewport_grid_ref<'t>(
 /// The full-screen row shown on viewport row 0: what a copy-mode anchor is
 /// pinned against so it survives scrolling.
 #[must_use]
-pub fn viewport_screen_top(terminal: &GhosttyTerminal<'_, '_>) -> Option<u32> {
+pub fn viewport_screen_top(terminal: &GhosttyTerminal<'_>) -> Option<u32> {
     let cell = viewport_grid_ref(terminal, 0, 0)?;
     terminal
-        .point_from_grid_ref(&cell, PointSpace::Screen)
+        .point_from_grid_ref(cell, PointSpace::Screen)
         .ok()?
         .map(|point| point.y)
 }
@@ -165,13 +162,13 @@ pub fn viewport_screen_top(terminal: &GhosttyTerminal<'_, '_>) -> Option<u32> {
 /// The codepoint in each of viewport row `row`'s first `cols` cells (`0`
 /// for an empty or unreadable cell), for copy-mode's word motions.
 #[must_use]
-pub fn viewport_row_cells(terminal: &GhosttyTerminal<'_, '_>, row: u16, cols: u16) -> Vec<u32> {
+pub fn viewport_row_cells(terminal: &GhosttyTerminal<'_>, row: u16, cols: u16) -> Vec<u32> {
     (0..cols)
         .map(|col| {
             viewport_grid_ref(terminal, col, row)
                 .and_then(|cell| cell.cell().ok())
                 .and_then(|cell| cell.codepoint().ok())
-                .unwrap_or(0)
+                .map_or(0, u32::from)
         })
         .collect()
 }
@@ -183,10 +180,10 @@ const MAX_SEARCH_MATCHES: usize = 4096;
 /// The document (history-space) row shown on viewport row 0, the offset
 /// between a [`SearchMatch`] row and a pane-local one.
 #[must_use]
-pub fn viewport_top(terminal: &GhosttyTerminal<'_, '_>) -> Option<u32> {
+pub fn viewport_top(terminal: &GhosttyTerminal<'_>) -> Option<u32> {
     let cell = viewport_grid_ref(terminal, 0, 0)?;
     terminal
-        .point_from_grid_ref(&cell, PointSpace::History)
+        .point_from_grid_ref(cell, PointSpace::History)
         .ok()?
         .map(|point| point.y)
 }
@@ -262,7 +259,7 @@ pub fn osc52_set_clipboard(text: &str) -> Vec<u8> {
 /// Returns how many lines it copied (`0` when nothing was).
 pub fn copy_to_host_clipboard<W: Write>(
     out: &mut W,
-    terminal: &GhosttyTerminal<'_, '_>,
+    terminal: &GhosttyTerminal<'_>,
     req: CopyRequest,
 ) -> io::Result<usize> {
     let Some(text) = extract_selection_text(terminal, req) else {

@@ -386,3 +386,32 @@ fn unrelated_arrangement_edits_do_not_conflict_with_stable_entry_intent() {
     assert_eq!(groups.len(), 2);
     assert_eq!(groups[0].tree.leaves().len(), 2);
 }
+
+/// `@N` names any pane of a slot, and a slot splits as one unit, so a split
+/// beside a pane behind another splits the whole slot and hides nothing.
+#[test]
+fn a_split_beside_a_hidden_slot_tab_splits_its_slot() {
+    use crate::support::{local, tab, two_sessions};
+    let (mut h, work, _) = two_sessions();
+    let (front, behind) = (h.shell_in(work), h.shell_in(work));
+    let strip = vec![local(1, front), local(2, behind)];
+    let slot = phux_core::EntryRef::from_strip(strip, 0).unwrap();
+    h.show(work, vec![tab(1, vec![slot.clone()])]);
+    // The entry must still show what the caller saw, as for a plain leaf.
+    assert!(
+        h.create(Some(work), shell(), Some(beside(front, [2; 16])))
+            .is_err()
+    );
+    let applied = h
+        .create(Some(work), shell(), Some(beside(behind, [2; 16])))
+        .unwrap();
+    let created = created(&applied).1;
+    let key = h.session(work).arrangement.unwrap();
+    let leaves = h.reg.org().arrangement(&key).unwrap().groups[0]
+        .tree
+        .leaves();
+    let [first, second] = leaves[..] else {
+        panic!("one split, got {leaves:?}")
+    };
+    assert_eq!((first, second.resource()), (&slot, created));
+}

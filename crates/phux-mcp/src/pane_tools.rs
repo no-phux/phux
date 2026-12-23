@@ -4,15 +4,13 @@
 
 use std::path::Path;
 
-use phux_client::agent::document::V1;
 use phux_client::attach::connection::Connection;
 use phux_client::layout::SplitDir;
-use phux_client::selector::format_terminal_id;
 use phux_client::spatial::{Direction, SpatialError, SpatialOp};
 use phux_client::spawn::{PlacedSpawn, PlacedSpawnError};
 use phux_protocol::ids::{GroupId, IdempotencyKey, ResourceId, SatelliteHost};
 use phux_protocol::wire::frame::{FrameKind, SpawnError, SpawnResource, SpawnResult};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use phux_client::pane_requests::{
     InsertPaneRequest, MovePaneRequest, RenameRequest, SpawnRequest, SwapPaneRequest, TagAction,
@@ -25,7 +23,6 @@ use crate::tools::{
     transport_error, warn_partial_view,
 };
 
-pub(crate) mod document;
 mod signal;
 pub(crate) use signal::signal;
 
@@ -140,11 +137,10 @@ pub(crate) async fn spawn(args: &Value) -> Result<Value, ToolError> {
     let socket = socket_arg(args)?;
     // A satellite's panes are not this server's, and a pane id from another
     // server's PHUX_SOCKET is meaningless here.
-    let own = request
-        .satellite
-        .is_none()
-        .then(|| phux_client::spawn::own_terminal_id_on(&socket))
-        .flatten();
+    let own = match request.satellite {
+        Some(_) => None,
+        None => phux_client::own_pane::resolve(&socket).target(),
+    };
     // An unplaced spawn joins the pane it was started from (when still live).
     let owner_terminal = match own {
         Some(parent) if request.target.is_none() => phux_client::spawn::owner_pane(&socket, parent)
@@ -260,19 +256,7 @@ pub(crate) async fn tag(args: &Value) -> Result<Value, ToolError> {
         Err(phux_client::tags::TagError::Attach(err)) => return Err(err.into()),
     };
     crate::tools::warn_partial_view("tag", outcome.view.notices());
-    let terminals = outcome
-        .rows
-        .iter()
-        .map(|(id, tags)| document::TagRow {
-            terminal: format_terminal_id(id),
-            tags: tags.clone(),
-        })
-        .collect();
-    Ok(json!(document::TagDocument {
-        schema_version: V1,
-        action,
-        terminals,
-    }))
+    Ok(phux_client::tags::tag_document(action, &outcome.rows))
 }
 
 // -----------------------------------------------------------------------------
@@ -295,13 +279,7 @@ pub(crate) async fn rename(args: &Value) -> Result<Value, ToolError> {
     match renamed {
         Ok(()) => {
             conn.shutdown().await;
-            Ok(json!(document::RenameDocument {
-                schema_version: V1,
-                renamed: document::Renamed {
-                    from: session,
-                    to: new_name,
-                },
-            }))
+            Ok(phux_client::session::rename_document(&session, &new_name))
         }
         Err(phux_client::session::RenameError::Attach(err)) => {
             drop(conn);
@@ -386,6 +364,7 @@ pub(crate) async fn spatial(args: &Value, edit: Spatial) -> Result<Value, ToolEr
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn spawn_split_names_the_divider() {
@@ -502,13 +481,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn timed_retention_refuses_a_placed_spawn_before_connecting() {
-        let args = json!({ "target": "@1", "retain_secs": 0, "socket": "/nonexistent/phux.sock" });
-        let error = spawn(&args).await.unwrap_err();
-        let document: Value = serde_json::from_str(&error.0).unwrap();
-        assert_eq!(document["error"]["code"], "usage_error");
-        let message = document["error"]["message"].as_str().unwrap();
-        assert!(message.contains("timed screen retention"), "{message}");
+    async fn timed_retention_takes_a_placed_spawn_to_the_server() -> Result<(), serde_json::Error> {
+        let args = json!({ "target": "@1", "retain_secs": 30, "socket": "/nonexistent/phux.sock" });
+        let reply = match spawn(&args).await {
+            Ok(document) => document.to_string(),
+            Err(error) => error.0,
+        };
+        let document: Value = serde_json::from_str(&reply)?;
+        assert_ne!(document["error"]["code"], "usage_error", "{document}");
+        Ok(())
     }
 
     #[test]

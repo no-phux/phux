@@ -35,6 +35,12 @@ enum PairingContractTests {
         try require(unnamed.name == "computer.example" && unnamed.host == "computer.example",
                     "a link without a name is shown by its host, never by its endpoint")
         try require(invite.configuration["ticket"] == nil, "ticket is never a saved configuration field")
+        try require(RuneController.isPairingWebLink(URL(string: link)!), "a phux.sh/connect universal link pairs")
+        for other in ["http://phux.sh/connect?x=1", "https://phux.sh.evil.example/connect?x=1",
+                      "https://evil.example/connect?x=1", "https://phux.sh/connectx?x=1", "https://phux.sh/connect/x?x=1",
+                      "https://phux.sh/?x=1"] {
+            try require(!RuneController.isPairingWebLink(URL(string: other)!), "universal links open only phux.sh/connect: \(other)")
+        }
         for invalid in [link + "\0ignored", String(repeating: "x", count: 16_385), "https://elsewhere.invalid/SECRET-CREDENTIAL"] {
             do {
                 _ = try PairingInvite(link: invalid)

@@ -13,10 +13,7 @@ use crate::desk::phone::{Latch, Phone, Soft};
 use crate::keys::Shortcut;
 use crate::ui::tokens::Paint;
 
-/// A key on the accessory bar's strip, a full touch target. The strip
-/// scrolls instead of squeezing its keys; at this width the sixth peeks in
-/// to say so.
-fn chip(key: String, name: &'static str, label: &'static str, lit: bool, p: &Look) -> El {
+fn face(p: &Look, lit: bool) -> (El, rune::Color) {
     let (fill, ink) = if lit {
         (
             p.roles.accent.accent.paint(),
@@ -31,8 +28,12 @@ fn chip(key: String, name: &'static str, label: &'static str, lit: bool, p: &Loo
         .px(p.space.s2)
         .radius(p.radius.sm)
         .fill(fill)
-        .center()
-        .child(text(label).font(p.phone.label.medium()).color(ink));
+        .center();
+    (p.key_finish(face), ink)
+}
+
+/// Keep the compact face centered inside a full touch target, pinned or scrolling.
+fn accessory_key(key: String, name: &'static str, face: El, p: &Look) -> El {
     let chip = el()
         .key(key)
         .min_w(p.round())
@@ -43,8 +44,26 @@ fn chip(key: String, name: &'static str, label: &'static str, lit: bool, p: &Loo
         .center()
         .motion(p.motion.control.enter)
         .label(name)
-        .child(p.key_finish(face));
+        .child(face);
     p.key_travel(touchable(chip, p))
+}
+
+fn chip(key: String, name: &'static str, label: &'static str, lit: bool, p: &Look) -> El {
+    let (face, ink) = face(p, lit);
+    let label = text(label).font(p.phone.label.medium()).color(ink);
+    accessory_key(key, name, face.child(label), p)
+}
+
+pub(super) fn icon_key(
+    key: &'static str,
+    name: &'static str,
+    icon: &'static rune::Icon,
+    lit: bool,
+    p: &Look,
+) -> El {
+    let (face, ink) = face(p, lit);
+    let face = face.child(glyph(icon, p.icon.size.md, ink));
+    accessory_key(key.into(), name, face, p)
 }
 
 /// What a terminal needs that a phone keyboard buries or lacks, in the
@@ -223,22 +242,12 @@ pub(super) fn accessory(desk: &Desk, phone: &Phone, p: &Look) -> El {
     let s = &p.space;
     let native_field = desk.native.is_some() && crate::desk::native_input::editing(desk);
     let composing = desk.active_composer().is_some();
-    let ink = p.roles.text.text.paint();
-    let pad = touchable(
-        el().key("phone-pad")
-            .min_w(p.round())
-            .min_h(p.round())
-            .radius(p.radius.full)
-            .center(),
-        p,
-    )
-    .cursor(Cursor::Grab)
-    .label("Arrow keys: drag")
-    .touch_drags_at_once()
-    .on_drag(|d: &mut Desk, drag, tx| d.pad_drag(drag.phase, drag.dx, drag.dy, tx))
-    .child(glyph(&icons::PAD, p.icon.size.md, ink))
-    .children(phone.lessons.playing().then(|| pad_finger(phone, p)))
-    .children(phone.lessons.playing().then(|| pad_caption(phone, p)));
+    let pad = icon_key("phone-pad", "Arrow keys: drag", &icons::PAD, false, p)
+        .cursor(Cursor::Grab)
+        .touch_drags_at_once()
+        .on_drag(|d: &mut Desk, drag, tx| d.pad_drag(drag.phase, drag.dx, drag.dy, tx))
+        .children(phone.lessons.playing().then(|| pad_finger(phone, p)))
+        .children(phone.lessons.playing().then(|| pad_caption(phone, p)));
     // Reserve the complete Done label, not a 44-point fragment of it.
     // Moving the pad into the strip leaves enough room to reveal every
     // field key, even on a small phone at the largest text size. Its
@@ -343,40 +352,21 @@ fn pad_caption(phone: &Phone, p: &Look) -> El {
 }
 
 fn leading_tools(desk: &Desk, p: &Look) -> El {
-    let s = &p.space;
-    let ink = p.roles.text.text.paint();
-    let label = if desk.settings_open {
-        "Done editing Settings"
+    let (face, ink) = face(p, false);
+    let (label, face) = if desk.settings_open {
+        (
+            "Done editing Settings",
+            face.child(text("✓").font(p.phone.label.medium()).color(ink)),
+        )
     } else {
-        "Commands"
+        (
+            "Commands",
+            face.key("phone-command-face")
+                .child(glyph(&icons::COMMAND, p.icon.size.md, ink)),
+        )
     };
-    let command = touchable(
-        el().key("phone-command")
-            .min_w(p.round())
-            .min_h(p.round())
-            .px(s.s2)
-            .py(s.s1)
-            .radius(p.radius.full)
-            .center(),
-        p,
-    )
-    .label(label)
-    .child(if desk.settings_open {
-        text("✓").font(p.phone.label.medium()).color(ink)
-    } else {
-        // Inverted, a light disc with a dark mark: a menu, not one more key.
-        el().key("phone-command-face")
-            .size(s.s8, s.s8)
-            .radius(p.radius.full)
-            .fill(ink)
-            .center()
-            .child(glyph(
-                &icons::COMMAND,
-                p.icon.size.md,
-                p.roles.layer.ground.paint(),
-            ))
-    })
-    .on_press(Desk::phone_commands);
+    let command =
+        accessory_key("phone-command".into(), label, face, p).on_press(Desk::phone_commands);
     let command = if desk.settings_open {
         command
     } else {
@@ -397,18 +387,8 @@ fn leading_tools(desk: &Desk, p: &Look) -> El {
 /// so the one key a terminal reaches for most never scrolls away. A field
 /// the system keyboard edits has that keyboard's own return instead.
 fn return_key(p: &Look) -> El {
-    let ink = p.roles.text.text.paint();
-    touchable(
-        el().key("phone-key-Enter")
-            .min_w(p.round())
-            .min_h(p.round())
-            .radius(p.radius.full)
-            .center(),
-        p,
-    )
-    .label("Return")
-    .on_press(|d: &mut Desk, tx: &mut rune::Tx| d.soft(&Soft::Key(Key::Enter), tx))
-    .child(glyph(&icons::RETURN, p.icon.size.md, ink))
+    icon_key("phone-key-Enter", "Return", &icons::RETURN, false, p)
+        .on_press(|d: &mut Desk, tx: &mut rune::Tx| d.soft(&Soft::Key(Key::Enter), tx))
 }
 
 /// The paperclip: the phone's photos, camera and files, for the agent in
@@ -418,39 +398,23 @@ fn attachment(desk: &Desk, native_field: bool, p: &Look) -> Option<El> {
         return None;
     }
     Some(
-        touchable(
-            el().key("phone-attach")
-                .min_w(p.round())
-                .min_h(p.round())
-                .radius(p.radius.full)
-                .center(),
+        icon_key(
+            "phone-attach",
+            "Attach a photo or file",
+            &icons::PAPERCLIP,
+            false,
             p,
         )
-        .label("Attach a photo or file")
-        .on_press(|d: &mut Desk, tx: &mut rune::Tx| d.shortcut(Shortcut::Screenshot, tx))
-        .child(glyph(
-            &icons::PAPERCLIP,
-            p.icon.size.md,
-            p.roles.text.text.paint(),
-        )),
+        .on_press(|d: &mut Desk, tx: &mut rune::Tx| d.shortcut(Shortcut::Screenshot, tx)),
     )
 }
 
 fn keyboard_control(desk: &Desk, native_field: bool, p: &Look) -> El {
-    let ink = p.roles.text.text.paint();
     if desk.active_composer().is_some() {
         let key = "phone-native-done";
         let label = "Direct terminal keyboard";
-        let button = touchable(
-            el().key(key)
-                .size(p.round(), p.round())
-                .radius(p.radius.full)
-                .center()
-                .label(label)
-                .on_press(crate::desk::native_input::done)
-                .child(glyph(&icons::KEYBOARD, p.icon.size.md, ink)),
-            p,
-        );
+        let button = icon_key(key, label, &icons::KEYBOARD, false, p)
+            .on_press(crate::desk::native_input::done);
         return super::hosted(
             desk,
             button,
@@ -458,39 +422,17 @@ fn keyboard_control(desk: &Desk, native_field: bool, p: &Look) -> El {
         );
     }
     if native_field {
-        return touchable(
-            el().key("phone-native-done")
-                .focusable(true)
-                .min_w(p.round())
-                .min_h(p.round())
-                .px(p.space.s2)
-                .py(p.space.s1)
-                .radius(p.radius.full)
-                .center(),
-            p,
-        )
-        .label("Done editing")
-        .on_press(crate::desk::native_input::done)
-        .child(text("Done").font(p.phone.label.medium()).color(ink));
+        return chip("phone-native-done".into(), "Done editing", "Done", false, p)
+            .focusable(true)
+            .on_press(crate::desk::native_input::done);
     }
     keyboard_toggle(desk, p)
 }
 
 fn keyboard_toggle(desk: &Desk, p: &Look) -> El {
-    let ink = p.roles.text.text.paint();
     let key = "phone-keyboard-toggle";
     let label = "Hide keyboard";
-    let button = touchable(
-        el().key(key)
-            .min_w(p.round())
-            .min_h(p.round())
-            .radius(p.radius.full)
-            .center(),
-        p,
-    )
-    .label(label)
-    .on_press(Desk::toggle_keyboard)
-    .child(glyph(&icons::KEYBOARD, p.icon.size.md, ink));
+    let button = icon_key(key, label, &icons::KEYBOARD, false, p).on_press(Desk::toggle_keyboard);
     super::hosted(
         desk,
         button,

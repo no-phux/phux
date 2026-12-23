@@ -199,6 +199,7 @@ fn an_answer_only_types_into_the_question_it_names() -> Result<(), ControlError>
             question: "Deploy?".into(),
             suggestions: vec!["yes".into()],
             elapsed_seconds: None,
+            resource: None,
         },
     );
     control.take_events();
@@ -228,6 +229,7 @@ fn a_first_answer_can_start_an_inactive_journal() -> Result<(), ControlError> {
             question: "Deploy?".into(),
             suggestions: Vec::new(),
             elapsed_seconds: None,
+            resource: None,
         },
     );
     control.apply_answer(&pane, "q1", "yes");

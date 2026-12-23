@@ -120,6 +120,33 @@ fn one_machine_lists_its_sessions_as_labels_over_one_line_rows() {
 }
 
 #[test]
+fn work_sidebar_visual_review_frames() {
+    use phux_config_core::views::{Level, Order};
+    let gpu = crate::test_support::gpu();
+    let mut rt = owner_window(true, "normal");
+    rt.update(|d, _| {
+        d.views.spec.title = Some("Work".into());
+        d.views.spec.group = vec![Level::Project, Level::Session];
+        d.views.spec.order = Order::Attention;
+        d.views.spec.merge_single = true;
+        d.views.spec.detail = true;
+    });
+    let format = rune::render::OFFSCREEN_FORMAT.remove_srgb_suffix();
+    let mut renderer = rune::render::Renderer::new(&gpu.device, format);
+    renderer.set_srgb_blend(true);
+    let capture = |renderer: &mut rune::render::Renderer, rt: &mut Runtime<Desk>, name| {
+        super::super::sidebar_focus::capture(gpu, renderer, rt, (1100, 720), name);
+    };
+    capture(&mut renderer, &mut rt, "work-sidebar-rest");
+    let key = crate::ui::element_keys::sidebar_row(&ResourceId::local(3));
+    let before = crate::ui::element(&rt, &key).rect;
+    let (x, y) = rt.find(&key).unwrap();
+    rt.pointer_move(x, y);
+    capture(&mut renderer, &mut rt, "work-sidebar-hover");
+    assert_eq!(crate::ui::element(&rt, &key).rect, before);
+}
+
+#[test]
 fn sidebar_hierarchy_owner_setup_visual_review_frames() {
     let gpu = crate::test_support::gpu();
     for (dark, theme) in [(true, "dark"), (false, "light")] {

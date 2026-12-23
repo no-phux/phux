@@ -15,6 +15,12 @@ export function record(value: unknown, path: string): RecordValue {
   return value as RecordValue;
 }
 
+/** Documents that have only ever been version 1: a newer one is refused, not misread. */
+export function version1(root: RecordValue): 1 {
+  if (root.schema_version !== 1) throw new SchemaValidationError("$.schema_version", "the supported value 1");
+  return 1;
+}
+
 export function string(value: unknown, path: string): string {
   if (typeof value !== "string") throw new SchemaValidationError(path, "a string");
   return value;

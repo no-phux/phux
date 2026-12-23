@@ -5,7 +5,7 @@
 # tool input, or tool output. Conversation text reaches phux only on stdin:
 # the transcript entry `phux agent hook-transcript` prints (ADR-0156), and the
 # raw payload under `PHUX_AGENT_EMIT_RAW=1`. Best effort and silent: every phux call is
-# allowed to fail, and nothing is printed back to Claude. Mail has its own hook,
+# allowed to fail, and nothing is printed for the model. Mail has its own hook,
 # `phux-mail.sh`.
 set -u
 
@@ -21,9 +21,48 @@ run_phux() {
 }
 
 # Does the server serve AgentSession resources? `phux status --json` lists
-# `resource_kinds` under `features` when it does. Probed once per hook.
+# `resource_kinds` under `features` when it does. Probed once per hook. The
+# same answer has a `pane_problem` when this process does not run in the pane
+# its environment names, as one that was detached from it does not: nothing
+# here is about that pane then. PHUX_TIMEOUT bounds that whole answer, so a
+# slow server costs one short wait here and not one per call: the hook has 5 s.
+export PHUX_TIMEOUT="${PHUX_TIMEOUT:-2}"
 streams=no
-case $("$phux" status --json 2>/dev/null) in
+status=$("$phux" status --json 2>/dev/null) || exit 0
+case $status in
+  *'"pane_problem": "'* | *'"pane_problem":"'*) exit 0 ;;
+esac
+# A phux of another protocol major gets no reports: a command could mean
+# something else there. One that does not name its protocol is not refused.
+major=
+case $status in
+  *'"client_protocol"'*'"major"'*)
+    major=${status#*'"client_protocol"'}
+    major=${major#*'"major"'}
+    major=${major#*:}
+    major=${major# }
+    major=${major%%[!0-9]*}
+    ;;
+esac
+if [ "${major:-1}" != 1 ]; then
+  # Once per session in this pane, whichever hook finds out: phux may be
+  # updated under a running Claude. Only one hook gets to make the directory.
+  # Another server can have a pane of the same number.
+  server=$(printf %s "${PHUX_SOCKET:-}" | cksum) || server=
+  told="${TMPDIR:-/tmp}/phux-hook-told-$(id -u)-${server%% *}-$PHUX_TERMINAL_ID-$major"
+  if [ "$1" = clear ]; then
+    rmdir "$told" 2>/dev/null
+  elif mkdir "$told" 2>/dev/null || [ "$1" = start ]; then
+    # Claude shows a `systemMessage` to the person and not to the model.
+    if [ "$major" -gt 1 ]; then
+      printf '{"systemMessage":"The phux plugin needs updating: phux speaks protocol %s and this plugin speaks 1. Run `claude plugin update phux@phux`, then restart Claude."}\n' "$major"
+    else
+      printf '{"systemMessage":"phux needs updating: it speaks protocol %s and this plugin speaks 1. Run `phux update`."}\n' "$major"
+    fi
+  fi
+  exit 0
+fi
+case $status in
   *'"resource_kinds"'*) streams=yes ;;
 esac
 
@@ -115,7 +154,7 @@ emit_transcript() {
   [ -n "$payload" ] || return 0
   [ -s "$payload" ] || return 0
   entry=$(mktemp 2>/dev/null) || return 0
-  if "$phux" agent hook-transcript < "$payload" > "$entry" 2>/dev/null && [ -s "$entry" ]; then
+  if PHUX_AGENT_KIND=claude "$phux" agent hook-transcript < "$payload" > "$entry" 2>/dev/null && [ -s "$entry" ]; then
     emit_once "$entry" --type provider_raw --data -
   fi
   rm -f "$entry"

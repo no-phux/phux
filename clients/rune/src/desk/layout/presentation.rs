@@ -29,7 +29,7 @@ impl Desk {
         Some((parent, agent.native_id.as_deref()?))
     }
 
-    fn same_workspace(&self, parent: &ResourceId, child: &ResourceId) -> bool {
+    pub(crate) fn same_workspace(&self, parent: &ResourceId, child: &ResourceId) -> bool {
         let Some(topology) = self.connection.topology.as_ref() else {
             return false;
         };
@@ -103,7 +103,7 @@ impl Desk {
         }
     }
 
-    pub(super) fn retained_views(&self) -> Vec<ResourceId> {
+    pub(in crate::desk) fn retained_views(&self) -> Vec<ResourceId> {
         let mut wanted: Vec<ResourceId> = self.navigation_tree().map_or_default(leaves);
         for (parent, (view, _)) in &self.connection.tabs.presentations {
             if wanted.contains(view) {

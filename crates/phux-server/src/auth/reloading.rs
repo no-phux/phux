@@ -257,15 +257,37 @@ impl ReloadingTokenStore {
     }
 
     /// Authenticate and record `last_seen` (admission path);
-    /// [`Self::authenticate`] stays read-only.
+    /// [`Self::authenticate`] stays read-only. A share link is refused here:
+    /// only [`Self::authenticate_browser`] admits one.
     #[must_use]
     pub(crate) fn authenticate_and_touch(
         &self,
         presented: &[u8],
     ) -> Option<AuthenticatedCredential> {
-        let authenticated = self.authenticate(presented)?;
-        record_credential_seen(&self.path, &authenticated.id);
-        Some(authenticated)
+        self.touch(
+            self.authenticate(presented)
+                .filter(|credential| !super::is_share_link(credential)),
+        )
+    }
+
+    /// [`Self::authenticate`], also admitting a share link: the WebSocket
+    /// listener's path, where a browser holds no certificate. Nothing is
+    /// recorded until the whole upgrade is admitted ([`Self::record_seen`]),
+    /// so a bearer refused for want of a certificate leaves no `last_seen`.
+    #[must_use]
+    pub(crate) fn authenticate_browser(&self, presented: &[u8]) -> Option<AuthenticatedCredential> {
+        self.authenticate(presented)
+    }
+
+    /// Record `last_seen` for a credential the caller has admitted.
+    pub(crate) fn record_seen(&self, admitted: &AuthenticatedCredential) {
+        record_credential_seen(&self.path, &admitted.id);
+    }
+
+    fn touch(&self, admitted: Option<AuthenticatedCredential>) -> Option<AuthenticatedCredential> {
+        let admitted = admitted?;
+        record_credential_seen(&self.path, &admitted.id);
+        Some(admitted)
     }
 
     /// Whether a bearer secret authenticates against the current generation.

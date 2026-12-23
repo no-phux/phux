@@ -6,13 +6,14 @@
 
 use std::time::Duration;
 
-use phux_client_core::layout::{ArrangementDoc, Group, kill_pane, leaves};
+use phux_client_core::layout::{ArrangementDoc, Group, kill_pane};
+use phux_client_runtime::Client;
 use phux_client_runtime::control::Status;
 use phux_protocol::ids::{ResourceId, SessionKey};
 use rune::Tx;
 
+use crate::desk::layout::Held;
 use crate::desk::{Desk, NoticeKind};
-use crate::keys::Shortcut;
 
 /// How long a closed tab's terminals wait to be reopened, in seconds: as
 /// long as the toast that offers it back ([`NoticeKind::Tip`]) stays.
@@ -99,6 +100,69 @@ impl Desk {
         self.connection.tabs.closed.iter().any(|c| c.holds(id))
     }
 
+    /// Include companions even when only a pending switch references them.
+    /// A close can arrive after topology lost the parent; the remembered
+    /// projection still identifies its leaf unless the ID has been reused.
+    pub(in crate::desk) fn closing_slots(&self, ids: &[ResourceId]) -> Vec<ResourceId> {
+        let mut closed = ids.to_vec();
+        let topology = self.connection.topology.as_ref();
+        for agent in topology.into_iter().flat_map(|top| &top.agent_sessions) {
+            if agent.parent.as_ref().is_some_and(|p| ids.contains(p))
+                && self.companion(&agent.id).is_some()
+                && !closed.contains(&agent.id)
+            {
+                closed.push(agent.id.clone());
+            }
+        }
+        for parent in ids {
+            if let Some((view, native)) = self.connection.tabs.presentations.get(parent)
+                && !closed.contains(view)
+                && topology.is_none_or(|top| {
+                    top.agent_sessions
+                        .iter()
+                        .find(|a| &a.id == view)
+                        .is_none_or(|a| {
+                            a.parent.as_ref() == Some(parent)
+                                && a.native_id.as_ref() == Some(native)
+                        })
+                })
+            {
+                closed.push(view.clone());
+            }
+        }
+        closed
+    }
+
+    /// Take every closed slot's leaf out of the layout ahead of a refresh.
+    pub(in crate::desk) fn drop_closed_slots(&mut self, closed: &[ResourceId]) {
+        for id in closed {
+            self.drop_leaf(id);
+        }
+    }
+
+    /// Forget presentations and retained views of `closed` slots, releasing
+    /// their leases. False when no retained entry was removed.
+    pub(in crate::desk) fn retire_closed_views(
+        &mut self,
+        client: &Client,
+        closed: &[ResourceId],
+    ) -> bool {
+        self.connection
+            .tabs
+            .presentations
+            .retain(|parent, (view, _)| !closed.contains(parent) && !closed.contains(&*view));
+        let mut removed = false;
+        for id in closed {
+            if let Some(view) = self.connection.others.remove(id) {
+                if let Some(view) = view {
+                    let _ = client.destroy_view(view);
+                }
+                removed = true;
+            }
+        }
+        removed
+    }
+
     /// Where the group that holds exactly `ids` (documents aside) stands.
     pub(super) fn whole_tab_index(
         &self,
@@ -107,8 +171,8 @@ impl Desk {
     ) -> Option<usize> {
         let mut closing = ids.to_vec();
         closing.sort();
-        doc.groups.iter().position(|group: &Group| {
-            let mut held: Vec<_> = (group.state.tree.iter().flat_map(leaves))
+        (0..doc.groups.len()).position(|index| {
+            let mut held: Vec<_> = (doc.panes_in(index).into_iter())
                 .filter(|id| !self.is_document(id))
                 .collect();
             held.sort();
@@ -119,6 +183,10 @@ impl Desk {
     /// Hide whole tabs for their grace with one arrangement write. False,
     /// with nothing written, when any of them can't be hidden.
     fn hide_closed_tabs(&mut self, tabs: &[Vec<ResourceId>]) -> bool {
+        // With Undo off nothing brings the tab back, so it ends now.
+        if self.undo_close_secs() == 0 {
+            return false;
+        }
         let ids = tabs.concat();
         if tabs.iter().any(Vec::is_empty) || !ids.iter().all(ResourceId::is_local) {
             return false;
@@ -126,7 +194,7 @@ impl Desk {
         let Some(client) = self.connection.client.clone() else {
             return false;
         };
-        let Some((session, mut doc)) = self.arrangement(&client) else {
+        let Some((base, mut doc)) = self.arrangement(&client) else {
             return false;
         };
         let found: Option<Vec<_>> = (tabs.iter())
@@ -154,18 +222,21 @@ impl Desk {
                 doc.active = doc.active.saturating_sub(1);
             }
             closed.push(Closed {
-                session,
+                session: base.session,
                 group: Some((group, index)),
                 kind: Kind::Tab,
                 terminals,
                 until: self.clock + GRACE,
             });
         }
-        if self.submit_arrangement(&client, session, &doc).is_err() {
+        if self.submit_arrangement(&client, base, &doc).is_err() {
             return false;
         }
-        let shown = self.shown_resource().is_some_and(|s| ids.contains(s));
-        let next = shown.then(|| self.after_closing(&ids)).flatten();
+        let closed_slots = self.closing_slots(&ids);
+        let shown = self
+            .shown_resource()
+            .is_some_and(|id| closed_slots.contains(id));
+        let next = shown.then(|| self.after_closing(&closed_slots)).flatten();
         // The toast names the tab when it is the only one waiting.
         let name =
             closed
@@ -177,11 +248,12 @@ impl Desk {
                         .map_or_else(|| g.name.clone(), |tab| self.tab_label(tab))
                 });
         let tabs = &mut self.connection.tabs;
-        tabs.recent.retain(|id| !ids.contains(id));
+        tabs.recent.retain(|id| !closed_slots.contains(id));
         tabs.closed.extend(closed);
-        self.forget_zoom(&ids);
+        self.forget_zoom(&closed_slots);
+        self.retire_closed_views(&client, &closed_slots);
         if shown {
-            self.close_shown(&client, &ids);
+            self.close_shown(&client, &closed_slots);
             if let Some(next) = next {
                 self.want_automatic(next);
             }
@@ -195,23 +267,23 @@ impl Desk {
         true
     }
 
-    /// Say what closed and offer it back for as long as it can come back
-    /// (the newest close's time limit), its button that close's
-    /// Cmd+Shift+T. A phone has no Cmd+Shift+T: there the undo is a pill.
-    pub(super) fn offer_undo(&mut self, text: &str) {
+    /// On a phone, offer a touch Undo until the newest close expires.
+    /// Desktop closes stay silent; the menu and Cmd+Shift+T reopen them.
+    pub(super) fn offer_undo(&mut self, _text: &str) {
+        // Desktop closes are quiet. Undo remains in the menu, palette and
+        // keyboard; a phone still needs its touch-only Undo affordance.
+        if self.phone.is_none() {
+            return;
+        }
         self.retract_reopen();
         let newest = self.connection.tabs.closed.last();
         let secs = newest.map_or(GRACE, |c| c.until - self.clock);
-        if self.phone.is_some() {
-            let said = match newest.map(|c| c.kind) {
-                Some(Kind::Pane) => PANE_CLOSED,
-                Some(Kind::Session) => SESSION_CLOSED,
-                _ => TAB_CLOSED,
-            };
-            return self.offer_for(secs, said, UNDO, Self::reopen_closed_tab, None);
-        }
-        let chord = Some(Shortcut::ReopenClosedTab);
-        self.offer_for(secs, text, UNDO, Self::reopen_closed_tab, chord);
+        let said = match newest.map(|c| c.kind) {
+            Some(Kind::Pane) => PANE_CLOSED,
+            Some(Kind::Session) => SESSION_CLOSED,
+            _ => TAB_CLOSED,
+        };
+        self.offer_for(secs, said, UNDO, Self::reopen_closed_tab, None);
     }
 
     /// Take the reopen toast down: nothing is left to reopen, or the tab
@@ -239,8 +311,12 @@ impl Desk {
                 continue;
             };
             let org = client.organization();
-            let Some((_, _, mut doc, _)) = org.arrangement_document(&closed.session) else {
+            let Some((_, revision, mut doc, _)) = org.arrangement_document(&closed.session) else {
                 continue;
+            };
+            let base = Held {
+                session: closed.session,
+                revision,
             };
             let mut group = group;
             group.state.tree = (closed.terminals.iter())
@@ -255,7 +331,7 @@ impl Desk {
                 .unwrap_or(first);
             doc.groups.insert(at, group);
             doc.active = at;
-            if let Err(error) = self.submit_arrangement(&client, closed.session, &doc) {
+            if let Err(error) = self.submit_arrangement(&client, base, &doc) {
                 self.request_terminal_close(alive);
                 return self.say(NoticeKind::Error, format!("Tab not reopened: {error}"));
             }

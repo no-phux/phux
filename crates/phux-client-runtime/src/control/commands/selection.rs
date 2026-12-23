@@ -16,6 +16,7 @@ impl ControlPlane {
         let attach_id = self.next_request_id();
         self.active_attach_id = Some(attach_id);
         self.viewport.pending = false;
+        let ahead = self.size_ahead_of_session_attach();
         self.queue_frame(&FrameKind::Attach {
             attach_id,
             target,
@@ -24,6 +25,9 @@ impl ControlPlane {
             scrollback_limit_lines: self.options.scrollback_lines,
             role_policy: self.options.attach_role,
         });
+        if ahead {
+            self.attach_size_sent(attach_id);
+        }
     }
 
     /// A restarted peer may reuse numeric ids and names. Recover only the exact

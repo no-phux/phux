@@ -97,6 +97,8 @@ pub use mirror::{MirrorCall, MirrorError};
 pub use options::{ControlOptions, PredictionStyle, SessionRecovery};
 pub use org_plane::{ArrangementSubmitError, mint_operation};
 pub use organization::{IntakeView, OrganizationReplica, ReplicaAction, ReplicaState};
+/// A pane's sizing client (`phux.sized-by/v1`), kept on [`PaneDescriptor::sized_by`].
+pub use phux_client_core::sized_by::SizedBy;
 /// A pane's listening TCP sockets, as [`ControlPlane::listening_ports`] returns them.
 pub use phux_core::process::{ListeningPort, PortFamily};
 pub use private_upload::PrivateUploadDestination;

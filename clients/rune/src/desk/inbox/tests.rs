@@ -2,6 +2,8 @@ use super::*;
 
 mod delivery;
 mod dismiss;
+mod focused_alerts;
+mod handoff;
 
 #[test]
 fn a_decision_takes_the_platforms_exact_chord() {

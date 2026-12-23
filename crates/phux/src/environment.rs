@@ -7,7 +7,13 @@
 //! one variable, and a renderer that wants a different layout reads the
 //! rows rather than re-flowing a paragraph.
 
+mod identity;
 pub(crate) mod reserved;
+
+pub(crate) use identity::{
+    caller, caller_address, default_target_on, own_pane_on, own_terminal_id, own_terminal_id_on,
+    surely_own_pane_on,
+};
 
 /// One documented environment variable: its name and its meaning, pre-broken
 /// into help-width lines the way `exit_codes::ExitCodeSpec` carries its own.
@@ -22,20 +28,6 @@ pub(crate) struct EnvVarSpec {
 /// The variable the server injects into every pane: that pane's local wire
 /// id, written as bare digits (`5`) so shell hooks can prefix `@` themselves.
 pub(crate) const TERMINAL_ID_ENV: &str = phux_client::spawn::TERMINAL_ID_ENV;
-
-/// The pane this process runs in, from [`TERMINAL_ID_ENV`]; `None` outside a
-/// pane. Reads both the canonical `5` and the `@5` spelling older guardians
-/// wrote, and never the reserved id 0.
-pub(crate) fn own_terminal_id() -> Option<u32> {
-    phux_client::spawn::own_terminal_id()
-}
-
-/// [`own_terminal_id`], when that pane is on the server at `socket`: a pane
-/// id means nothing on another server, so one that `PHUX_SOCKET` says this
-/// process does not run on is `None`.
-pub(crate) fn own_terminal_id_on(socket: &std::path::Path) -> Option<u32> {
-    phux_client::spawn::own_terminal_id_on(socket)
-}
 
 /// The server-exchange deadline when [`TIMEOUT_ENV`] is unset.
 pub(crate) const DEFAULT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);

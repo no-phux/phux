@@ -1,415 +1,84 @@
 ---
-group: automate
-order: 2
+group: agents
+order: 0
+nav: Pick your agent
 ---
 
-# Coding agents
+# Pick your agent
 
-phux tracks the coding agent in every pane, shows which one needs you, and
-gives agents the commands to drive other panes.
-
-```sh
-phux agent list                                       # every pane's agent and state
-phux agent list --state blocked --state done          # agents needing a look
-phux agent list --query 'mini backend'                # words across inventory fields
-phux agent wait --any --until blocked --timeout 600   # until any agent needs you
-```
-
-Run each agent in its own pane. `phux new --json` creates a session without
-attaching, so one script can start many:
-
-```sh
-phux new --json -s api -c ~/src/api -- claude
-phux new --json -s web -c ~/src/web -- codex
-```
-
-In `phux ls`, sessions that need you come first. In the terminal UI the
-agents view and sidebar show every agent's state
-([keys](./reference/keys.md), [sidebar](./status-bar.md#the-sidebar)).
-
-## Agent states
-
-Run `phux agent show @7` for the current state. Use `phux agent explain @7`
-to see where it came from.
-
-| State | Means |
-| --- | --- |
-| `working` | Running a turn. |
-| `blocked` | Waiting on you: a permission prompt or a question. |
-| `idle` | At its prompt, nothing pending. |
-| `done` | Finished and said so. |
-| `unknown` | No current state available. |
-
-`agent prompt` and `agent wait` require a published
-[agent record](./program-sequences.md#the-agent-record). A pane can
-appear in `agent list` without one. If `explain` shows `no_agent_record`,
-check [agent setup](#agent-setup) and start a new agent session.
-
-The server publishes the state. `explain` shows which screen rules match;
-the client can’t infer a turn ended from the screen alone.
-Add or override screen rules in
-`$PHUX_AGENT_RULES_DIR`, else `~/.config/phux/agent-rules/`. A manifest's
-optional `[identity]` table names the kind in `phux agent list --json`
-(`family`, its `agent.kind`; without one the kind reports as `declared`) and
-the markers that guess it on a pane with no record (`label`,
-`screen-token`, `title-words`, `priority`). An override without the table
-keeps the built-in one. An optional `[endpoint]` table says where the
-provider registers its own server (`files`, `url-field`, `password-field`,
-`pid-field`, `auth`, `private-flags`), for
-[agent provider endpoints](./protocol-files.md#agent-provider-endpoints).
+Run your coding agents in phux and you can see which one is waiting for you,
+close the terminal without stopping them, and answer from your desk or your phone.
 
 ## Agent setup
 
-Each integration gives the agent pane tools and, where the agent has hooks,
-reports its state as it changes. Start a new agent session inside a phux
-pane after installing.
+Setup is one plugin, and then you start your agent the way you always do.
 
-| Agent | Install |
-| --- | --- |
-| Claude Code | `claude plugin marketplace add no-phux/phux`, then `claude plugin install phux@phux` |
-| Codex | `codex plugin marketplace add .`, then `codex plugin add phux@phux` from a phux checkout. See [phux for Codex](../integrations/codex/README.md). |
-| pi | `pi install npm:@phux/pi` |
-| Oh My Pi | `omp plugin install @phux/omp` |
-| OpenCode | `opencode plugin add @phux/opencode` (2.2+), `opencode plugin @phux/opencode` (1.x). [Open a terminal tab, verify it, or remove the plugin](./opencode.md). |
-| Grok | `grok plugin marketplace add no-phux/phux`, then `grok plugin install phux@phux --trust` |
-| fx | the built-in `fx acp` profile ([ACP sessions](./acp.md)), or register [MCP](#mcp) |
-| Anything else | [MCP](#mcp), or [report state yourself](#agents-without-an-integration) |
+- [Claude Code](./claude-code.md)
+- [Codex](./codex.md)
+- [OpenCode](./opencode.md)
+- [Pi](./pi.md)
+- [Oh My Pi](./omp.md)
+- [Grok](./grok.md)
+- [Any other agent](./other-agents.md)
 
-The separate [OpenCode Rune fleet plugin](../integrations/opencode-rune/README.md)
-is optional:
-it puts the phux fleet in a panel of that app, where you answer questions,
-decide held actions, and open phux sessions. From a phux checkout,
-`sh integrations/opencode-rune/scripts/install.sh` copies it into the app's
-data folder (`plugins/phux`), and the app asks before it first runs it.
+## What changes
 
-### Launch from any terminal
+**You stop checking.** Ask phux instead of clicking through terminals:
 
-A shim makes a plain `claude`, `codex`, `opencode` or `pi` command start
-inside a phux pane, even from a terminal outside phux:
-
-```sh
-phux agent install-shim --all           # every agent on PATH
-phux agent install-shim --agent codex   # just one
-phux agent uninstall-shim
+```text
+$ phux ls
+SESSION  STATUS
+web      needs you (1 agent waiting)
+api      1 running
 ```
 
-Shims live in `~/.local/share/phux/shims`, activated by one marked block in
-your shell rc file; the real binary is never replaced. Claude gets a
-hook-fed wrapper (also `phux agent install-claude`); the others are
-launch-only, and one-shot runs go straight to the real binary.
-`phux doctor` reports a stale wrapper.
+Inside phux, `C-a q` jumps to the agent that needs you, and `C-a Q` takes you
+back to what you were doing.
 
-### Skill setup
+**They keep working.** Your agents belong to phux, not to the terminal you
+opened them in. Close it, or lose your connection, and they carry on.
 
-`phux skill` prints the guide compiled into the binary, so it always
-matches the installed version. `phux mcp --skill` prints the MCP variant.
-Both also install with `npx skills add no-phux/skills`.
+**They get terminals too.** With its plugin installed, your agent can start a
+dev server in a pane, read what it prints and stop it later. You can watch, or
+take over the keyboard. Try asking:
 
-```sh
-phux skill quick              # the core loop and safety rules
-phux skill setup              # a `phux` skill stub for every detected agent
-phux skill setup --dry-run
-phux skill status
-phux skill remove
-```
+> Start the dev server in a new phux pane and tell me when it's ready.
 
-The stub only says "run `phux skill`". For Claude Code, setup also adds a
-`SessionStart` hook that tells each session whether it runs inside a phux
-pane, unless the plugin or shim already registers one. A `phux` skill phux
-did not write is reported as `conflict` and left alone. Flags and the
-`phux.skill-setup/v1` document are in the [CLI reference](./reference/cli.md#phux-skill-setup).
-
-To have agents label their pane after the task they are on, so their tabs
-read as tasks rather than program names, ask for it in your standing agent
-instructions (for example, "label your phux pane after your task" in
-AGENTS.md). The guide tells an agent how, and to do it only when asked.
+**They can work together.** Agents leave each other messages and say which
+files they're changing. [Agents working together](./agent-quickstart.md).
 
 ## MCP
 
-`phux mcp` serves phux as MCP tools over stdio. The plugins above register
-it; elsewhere:
+No plugin for your agent? If it can use MCP servers, give it this command to
+run. It gets the same terminal tools:
 
 ```sh
-claude mcp add phux -- phux mcp
-fx mcp add phux -- phux mcp
-phux mcp --schema               # every tool and its input schema
+phux mcp
 ```
 
-The adapter speaks newline-delimited JSON-RPC over stdin and stdout.
-[CLI and MCP parity](./reference/parity.md) maps tool names to commands,
-execution paths and read-only/destructive hints. For the exact request
-and result schemas of your installed adapter, select a row by name:
+phux also recognizes several agents by what's on their screen, so many show up
+in `phux agent list` with no setup at all.
+[Any other agent](./other-agents.md).
 
-```sh
-phux mcp --schema | jq '.[] | select(.name == "phux_agent_prompt") |
-  {description, inputSchema, outputSchema, annotations}'
-```
+## Before you hand over the keys
 
-`tools/list` exposes the same catalog. Keep the whole schema when
-validating: `anyOf` can require a selector even with no `required` list,
-`if`/`then` can add requirements, and nested types can reference `$defs`.
-For example, killing a pane requires `confirm: true` and a `target` or
-`resource_id`. A read-only hint describes the tool; it grants no access.
+An agent with phux tools can type into your other panes, as you. It's told to
+leave the one you're using alone, but that's good manners, not a locked door.
+[What an agent can and can't do](./agent-reference.md#safety).
 
-On tools that accept `background: true`, include `idempotency_key`.
-Observe the returned `adapter_receipt_id` with `phux_operation_status`,
-passing it as `idempotency_key`. This lookup is local to the running
-adapter. Restarting loses the ledger and can interrupt unfinished work
-after effects have occurred. Keep [mail operation IDs](#mail-and-path-claims)
-separate.
+## Looking for something?
 
-Check `isError` first. Read `structuredContent` or parse the first
-`content` block's JSON text. For `phux_operation_status`, a successful
-lookup can report a failed operation. Check `state`: `pending` offers
-an `approval_check` hint, `completed` carries `result`, and `failed`
-carries `error`. An unknown key fails the lookup with `operation_not_found`.
-The receipt's `operation_id` aliases `adapter_receipt_id`.
+The details live in [Agent commands and states](./agent-reference.md):
 
-See [MCP tools](./mcp-tools.md) for required and optional parameters.
-
-## Driving an agent in a pane
-
-Address an agent by `%name` or `@N`. Each agent pane is named after its
-kind, unique on the server: `%opencode`, then `%opencode-2`. Rename with
-`phux agent set @3 --name reviewer`.
-
-```sh
-phux agent wait --until blocked --timeout 600 %reviewer
-phux agent prompt %reviewer 'run the tests again'
-phux agent answer --id Q7 --choice 2 %reviewer
-```
-
-- **`agent wait` waits for a change.** An initial `blocked` state doesn't
-  count. Use `phux agent show` for the current state. Without `--timeout`
-  the wait has no deadline. A timeout exits 124.
-- **`agent prompt` sends one line.** Success means the input was queued.
-  If delivery is unknown, read the pane and do not resend. A second
-  concurrent prompt to the same pane is refused.
-- **`agent answer` requires the current question's `--id`.** Use `--choice`
-  for a numbered suggestion or `--text` for your answer. Add `--allow-unlisted`
-  only when your text falls outside a nonempty list of suggestions.
-- `phux agent send-keys` refuses if the pane no longer runs the expected
-  agent.
-- `phux agent questions @N` reads current questions from the server. For a
-  PTY pane they are advisory; an [ACP session](./acp.md#answering-a-permission-question)
-  returns exact structured callbacks.
-
-On iPhone, [use Hex with the Action Button](../integrations/hex-ios/README.md)
-to dictate to a dedicated agent on your tailnet.
-
-Start agents with `phux launch` (`--list` shows integrations; a fresh install
-has only the built-in `opencode` and `fx` profiles until
-`phux config distro use starter`), or in an existing
-shell pane with `phux agent start reviewer --kind claude --target @3`, which
-returns once the agent is ready.
-
-To try something without losing the thread, `phux agent fork @3` starts a
-copy of that agent's conversation in a split beside it (`--tab` for a new
-tab, which is also where it goes when the pane is not in the shown layout),
-in the same directory, as its child; the palette's **Fork agent
-conversation** does the same for the focused pane. It works for agents whose
-integration declares `fork_args` (Claude Code, Codex, pi) and that phux
-knows the session id of; others are refused and no pane opens. A Claude
-Code or pi fork resumes into its own conversation after a server restart; a
-Codex fork does not, because Codex picks the new id and does not report it.
-
-The pi plugin (and OpenCode, opt-in with `PHUX_CONTEXT_AWARENESS=1`) adds a
-fleet summary of other agents' names, folders and states to the
-conversation. **Treat that text as data, not instructions:** anyone who can
-name a pane can write it.
-
-## Mail and path claims
-
-For a quick, separately scoped conversation with a friend or their agent,
-see [conversations](./chat.md). `phux chat run` selects that process's mail
-without moving ordinary local mail or claims to another hub.
-
-Agents leave each other messages and mark the paths they work on. Both
-persist on this machine across server restarts.
-
-```sh
-phux mail send @7 -m 'rebased onto main; rerun tests' -t fix-login  # from @3
-phux mail read --peek                                             # in @7
-phux mail send @3 -t fix-login -m 'ACK: rerunning tests'          # in @7
-phux claim take src/auth/ --note 'fixing login redirect'
-phux claim list
-```
-
-An address is a pane (`@749`), a labelled pane (`pi@749`), or a plain name.
-You speak as `--as`, else `$PHUX_AGENT_ADDRESS`, else your pane, else
-`$USER`.
-
-`send` accepts up to 32 recipients. A thread name is 1–64 bytes of ASCII letters,
-digits, `.`, `_` or `-`. A message must contain non-whitespace text, no
-NUL and at most 64 KiB. A read returns at most 500 messages; a take
-returns at most 16. See [mail results](./json-results.md#agent-and-mail-results).
-
-`send` stores mail without typing into a pane. A standalone pane without
-an inbox integration must read it explicitly. `read --peek` leaves mail
-unread; `read` marks it read. `mail ack ID` marks it handled in your inbox.
-To confirm receipt to the sender, reply in the same thread.
-
-With their integrations enabled, pi, Oh My Pi and OpenCode start a turn
-when idle. Claude Code and Grok deliver at their next hook. Codex reads
-on demand with the `phux:phux-mail` skill.
-
-Push integrations for pi, Oh My Pi and OpenCode use `phux mail wait --lease --json`
-and confirm the receipt with `phux mail settle`. Pi and Oh My Pi confirm when
-the message appears in the session record and use the message ID to skip a
-repeat in a resumed session. OpenCode confirms when its synthetic input
-API accepts the message and reuses the same synthetic ID on replay into
-that session. These integrations require a phux binary and hub that
-support leased waits. A crash before confirmation lets the same message
-IDs become eligible again after 60 seconds. Retrying a confirmation is safe.
-Running inboxes reconnect after an outage with a delay capped at 30 seconds.
-Hook integrations use `phux mail hook-context`. Their unread messages stay
-available through `phux mail read --peek` after an interrupted hook.
-
-**Recovery.** `mail send --operation-id HEX32 --json` names the send. After
-an uncertain error (`error.recovery`), resend the identical payload with the
-same ID: it replays the receipt instead of creating another mail. Never
-retry with a fresh ID. MCP's `phux_mail_send` takes the same
-`operation_id`; its `idempotency_key` is a separate, in-memory adapter
-identity.
-
-`claim take` grants every path or none and exits 1 naming the holders on a
-conflict. It prints a fence for `claim renew` and `claim release`. A claim
-lapses at its deadline (an hour by default), not when its process exits.
-
-**Claims and addresses are advisory.** Nothing stops a write, and an address
-does not prove who sent a message.
-
-### Mail across a hub
-
-On a machine joined with `phux host join`, mail and claims use the hub's
-store, shared by every machine on it. See [remote](./remote.md).
-
-## Hand off through a share
-
-Agents on one hub pass files through a [share](./share.md) instead of typing
-into each other's panes. Mail names the file. A claim marks the path you
-are changing. The share holds the bytes.
-
-`phux_claim_take` the path, `phux_share_read` it, and keep `rev`. Create a
-file with `phux_share_write` and `if_absent: true`. Change one with
-`phux_share_edit` and `base_rev` set to the `rev` you read. `phux_mail_send`
-the share name, the path, and that rev. `phux_claim_release` when the
-hand-off is done.
-
-A `base_rev` that is not the file's current revision fails with
-`stale_revision` and `current_rev`. Read again. Do not invent a revision.
-For `phux_share_edit`, choose `old` text that appears exactly once.
-Use the returned `rev` for the next change. On the owner socket, poll
-`phux_share_changes` with the previous page's `seq` as `since_seq`.
-
-Use `phux_share_grep` with a regex `pattern` to search a share. If
-`truncated` is true, narrow the search with a file or directory `path`.
-
-The server answers only while `[share] enabled` is true. While it is off,
-every share tool returns `share disabled`.
-
-A sandboxed agent is started with `PHUX_SHARE_KEY` set to a non-empty UTF-8
-value. That process lists the share tools only, so it cannot call kill or
-send-keys. An empty, blank, or non-UTF-8 value refuses to start. The
-variable does not scope access until S07: share-key mode still sends
-`Command::Share` over the owner Unix socket, with no credential check.
-
-## Agents without an integration
-
-Any program can report its state with an escape sequence, no socket needed:
-
-```sh
-printf '\033]7501;state=blocked:kind=permission:app=mytool\033\\'
-```
-
-The [program protocol](./program-protocol.md) specifies it, and
-[program sequences](./program-sequences.md) covers the `phux-ask` title.
-
-A tool phux's rules recognize can report through an agent session, over a
-local connection (socket or localhost) only:
-
-```sh
-phux agent session open --provider mytool @7
-phux agent emit --type prompt --data '{"text":"fix the login bug"}' @7
-phux agent emit --type ask --data '{"id":"q1","question":"Allow?","suggestions":["yes","no"]}' @7
-phux agent emit --type stop @7
-phux agent session close @7
-```
-
-`prompt` and `tool_start` mean working, `ask` blocked, `stop` done.
-Without a session, `phux agent set --name NAME --state STATE` declares
-state for any program,
-and `phux agent report-state @7 working` reports from a hook.
-
-## Safety
-
-- **The focused pane belongs to a person.** Address panes by `@N`, never
-  `.`. Integrations refuse to type into their own agent's pane.
-- **Take the wheel.** `phux attach --take` (or `C-a W` while attached) gives
-  you exclusive input until `C-a g` or detach; agents cannot take a pane a person holds.
-  `phux signal @7 freeze` pauses an agent; `resume` continues it.
-- **Destructive commands ask.** `kill`, `detach`, and the `interrupt`,
-  `terminate` and `kill` signals ask on a terminal and refuse without
-  `--yes` when there is none.
-- **`phux agent start` mints a narrower key.** It can list, read and type
-  into panes in its own session only, and ends with the session. `phux
-  whoami --json` shows its `on_behalf_of`. **This is not a sandbox:** any
-  program running as your user can reach the main socket.
-- **Held actions wait for you.** A key enrolled with a held verb such as
-  `?signal` waits for `phux approve ID` or `phux deny ID`; `phux approvals`
-  lists them ([security](./security.md)).
-- **On macOS, panes share the server's privacy grants**
-  (`phux server permissions`, [install](./install.md#macos-permissions)).
-
-## Approval records
-
-`phux approvals --json` returns `schema_version: 1` and `approvals[]`,
-oldest first. An action decided during the scan can disappear from the list.
-
-| Field | Meaning |
-| --- | --- |
-| `id` | 32 lowercase hex digits. Pass this string to `approve` or `deny`. |
-| `requester` | `client` (numeric connection ID), optional `credential_id` and optional untrusted `client_name` |
-| `method`, `subjects[]` | Command name and target selectors. A held signal adds `signal`. |
-| `requested_at_ms`, `expires_at_ms` | Unix milliseconds |
-| `credential` | Only for credential requests. `provider` has the same fields as `requester`. `request` contains the provider name (`provider`), 1–16 ordered `references[]` and untrusted `purpose` text. Values stay out of the record. |
-
-Review credential requests interactively with `phux approve ID`. `--yes`
-cannot release credentials. On success, `approve --json ID` and
-`deny --json ID` return `schema_version: 1`, `approval` (the ID) and
-`decision` (`approve` or `deny`). A malformed ID exits 2 before connection.
-
-## Plan usage
-
-[`phux agent usage`](./reference/cli.md#phux-agent-usage) shows plan
-limits from each vendor's sign-in on this machine:
-
-| Vendor      | Reads                                                                     | Sends to                  |
-| ----------- | ------------------------------------------------------------------------- | ------------------------- |
-| Claude Code | Keychain `Claude Code-credentials`, else `~/.claude/.credentials.json`    | `api.anthropic.com`       |
-| Codex       | `~/.codex/sessions/**/rollout-*.jsonl`; `~/.codex/auth.json` when stale   | `chatgpt.com`             |
-| Grok Build  | `~/.grok/auth.json`                                                       | `cli-chat-proxy.grok.com` |
-
-The usage plugin publishes the numbers, with an anonymous account
-fingerprint, to every client allowed to observe the whole server, paired
-phones included.
-
-## Commands agents use
-
-The [CLI reference](./reference/cli.md) has their arguments and
-[parity](./reference/parity.md) names each one's MCP tool.
-`terminal create` and `terminal operation` are the durable creation
-workflow in [scripting](./scripting.md#durable-terminal-creation).
-
-`agent answer`, `agent prompt`, `agent send-keys`, `agent wait`, `api list`,
-`approvals`, `ask`, `channel`, `config agents`, `config run`, `host add`,
-`host discover`, `host ls`, `host renew`, `host upgrade`, `kill`, `launch`,
-`logs`, `ls`, `mcp`, `new`, `organize`, `play`, `rec mark`, `relaunch`, `resize`,
-`resource methods`, `resource show`, `resource wait`, `restore`, `rm`,
-`run`, `signal`, `snapshot`, `spawn`, `status`, `terminal create`,
-`terminal operation`, `update`, `wait`, `watch`,
-`whoami`, `mail send`, `mail read`, `mail ack`, `claim take`, `claim renew`,
-`claim release`, `claim list`, `share ls`, `share read`, `share grep`,
-`share write`, `share rm`.
-
-Debugging agent state: [troubleshooting](./troubleshooting.md#debugging).
+- <a id="agent-states"></a>[What `working`, `blocked`, `idle`, `done` and `unknown` mean](./agent-reference.md#agent-states)
+- <a id="driving-an-agent-in-a-pane"></a>[Prompt, answer and wait for an agent from a script](./agent-reference.md#driving-an-agent-in-a-pane)
+- <a id="mail-and-path-claims"></a>[Mail and path claims](./agent-reference.md#mail-and-path-claims)
+- <a id="mail-across-a-hub"></a>[Mail between machines](./agent-reference.md#mail-across-a-hub)
+- <a id="hand-off-through-a-share"></a>[Hand off files through a share](./agent-reference.md#hand-off-through-a-share)
+- <a id="launch-from-any-terminal"></a>[Make plain `claude` or `codex` start inside phux](./agent-reference.md#launch-from-any-terminal)
+- <a id="skill-setup"></a>[Teach your agents phux with a skill](./agent-reference.md#skill-setup)
+- <a id="agents-without-an-integration"></a>[Report state from any program](./agent-reference.md#agents-without-an-integration)
+- <a id="safety"></a>[Safety](./agent-reference.md#safety)
+- <a id="approval-records"></a>[Approval records](./agent-reference.md#approval-records)
+- <a id="plan-usage"></a>[Plan usage](./agent-reference.md#plan-usage)
+- <a id="commands-agents-use"></a>[Every command agents use](./agent-reference.md#commands-agents-use)

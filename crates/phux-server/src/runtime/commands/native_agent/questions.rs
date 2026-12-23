@@ -103,6 +103,7 @@ fn pty_questions(s: &ServerState, core: phux_core::ids::ResourceId) -> Vec<Curre
             id: held.payload.id.clone(),
             question: held.payload.question.clone(),
             suggestions: held.payload.suggestions.clone(),
+            resource: held.payload.resource.clone(),
         })
         .into_iter()
         .collect()

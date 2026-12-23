@@ -7,7 +7,7 @@ use std::sync::mpsc::{Receiver, Sender};
 
 use opencode_kit::client::{Incoming, Write};
 use opencode_kit::wire_error::{WireError, WireKind};
-use rune::accesskit::Action as Accessibility;
+use rune::a11y::Action as Accessibility;
 use serde_json::json;
 use session_view::composer::ComposerHost;
 
@@ -19,11 +19,11 @@ const INITIAL: &str = "investigate the launch back";
 const QUESTION: &str = " and what happens after the timeout?";
 
 fn timed_out() -> WireError {
-    WireError {
-        method: "POST",
-        path: format!("/api/session/{NATIVE}/prompt"),
-        kind: WireKind::TimedOut,
-    }
+    WireError::new(
+        "POST",
+        &format!("/api/session/{NATIVE}/prompt"),
+        WireKind::TimedOut,
+    )
 }
 
 fn take_send(writes: &Receiver<Write>) -> (String, String, String) {

@@ -70,8 +70,9 @@ fn initials_find_the_title_whose_words_they_start() {
     assert_eq!(lit("ns", "new session"), "New Session");
     assert_eq!(
         titles("ns", &["Rename session", "Next session", "New session"]),
-        ["New session", "Next session", "Rename session"],
-        "both start their words; the shorter wins the tie"
+        ["New session", "Next session"],
+        "both start their words; the shorter wins the tie, and the 'n' \
+         inside 'Rename' is no initial"
     );
 }
 
@@ -120,8 +121,8 @@ fn aliases_answer_without_lighting_the_title() {
             "quit",
             [row("Detach", &["quit"], None), row("Quiet mode", &[], None)]
         ),
-        [0, 1],
-        "a whole alias outranks a fragment ('quit' inside 'quiet')"
+        [0],
+        "a whole alias answers; 'quit' is only scattered through 'quiet'"
     );
 }
 
@@ -193,4 +194,28 @@ fn unicode_and_long_titles_do_not_panic() {
     assert!(matches("éé", &"é".repeat(400)));
     assert!(matches("日本", "日本語 tab"));
     assert!(score(&Query::parse("x"), &Fields::default()).is_none());
+}
+
+#[test]
+fn scattered_letters_only_answer_when_nothing_better_does() {
+    let rows = [
+        "Close Other Tabs",
+        "Select All",
+        "Settings",
+        "Copy Settings",
+    ];
+    assert_eq!(
+        titles("set", &rows),
+        ["Settings", "Copy Settings"],
+        "'set' starts a word in two titles; the rest only hold its letters"
+    );
+    assert_eq!(
+        titles("stngs", &rows),
+        ["Settings", "Copy Settings"],
+        "a squeezed spelling still finds what it can when nothing is tight"
+    );
+    assert!(matches("ct", "Close Other Tabs"), "initials are tight");
+    assert_eq!(lit("spr", "split right"), "SPlit Right");
+    let scattered = score(&Query::parse("set"), &titled("Close Other Tabs"));
+    assert!(scattered.is_some_and(|hit| hit.loose));
 }

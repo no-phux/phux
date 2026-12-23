@@ -17,7 +17,7 @@ fn a_live_empty_timeline_advertises_scroll_up_that_rune_refuses() {
     let key = timeline_scroll_key();
     let tree = rt.accessibility_json();
     let node = crate::ui::keyed(&tree, &key).expect("the timeline scroll region");
-    assert_eq!(node["role"].as_str(), Some("region"), "{node}");
+    assert_eq!(node["role"].as_str(), Some("scroll-view"), "{node}");
     let actions = node["actions"].as_array().expect("the advertised actions");
     assert!(
         actions.iter().any(|action| action == "scroll-up"),
@@ -45,7 +45,7 @@ fn an_overflowing_timeline_accepts_scroll_up() {
     let key = timeline_scroll_key();
     let tree = rt.accessibility_json();
     let node = crate::ui::keyed(&tree, &key).expect("the timeline scroll region");
-    assert_eq!(node["role"].as_str(), Some("region"), "{node}");
+    assert_eq!(node["role"].as_str(), Some("scroll-view"), "{node}");
     let actions = node["actions"].as_array().expect("the advertised actions");
     assert!(
         actions.iter().any(|action| action == "scroll-up"),

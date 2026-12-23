@@ -221,7 +221,7 @@ impl Owner {
 
 /// Where a guess anchors: the live cursor `(col, row)` and whether the
 /// alternate screen is up.
-fn guess_anchor(terminal: &libghostty_vt::Terminal<'_, '_>) -> ((u16, u16), bool) {
+fn guess_anchor(terminal: &libghostty_vt::Terminal<'_>) -> ((u16, u16), bool) {
     let cursor = (
         terminal.cursor_x().unwrap_or(0),
         terminal.cursor_y().unwrap_or(0),

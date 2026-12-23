@@ -18,7 +18,7 @@ use phux_client::agent_meta::{
 
 mod peer_reads;
 
-use peer_reads::InventoryRead;
+use peer_reads::{AfterInventory, InventoryRead};
 pub(super) use peer_reads::{InventoryReply, PeerRead, PeerReply, SidebarFact};
 
 /// Client presentation choices are not subscription lifetime or reply state.
@@ -73,6 +73,8 @@ pub(super) struct PeerWatch {
     pub(super) hosts: Vec<phux_protocol::wire::info::HostInventory>,
     /// The correlated inventory read and notices waiting for its explanation.
     inventory: Option<InventoryRead>,
+    /// The read in flight may predate what a journal gap lost: ask again after it.
+    inventory_after: AfterInventory,
     global_subscribed: bool,
     /// Peer panes whose agent asked for a human; a foreign pane has no
     /// `PaneSlot::attention` to carry the flag.

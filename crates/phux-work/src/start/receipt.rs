@@ -73,3 +73,21 @@ pub(super) fn applied_from(
         binding: snapshot.binding.map(StoredBinding::public),
     }
 }
+
+#[cfg(test)]
+pub(super) fn frozen_fields() -> phux_frozen::Fields {
+    phux_frozen::fields!(
+        "operation.result_json",
+        StartSnapshot {
+            objective,
+            agent_kind,
+            model,
+            run_id,
+            ordinal,
+            run_state,
+            disposition,
+            queue_position,
+            binding,
+        }
+    )
+}

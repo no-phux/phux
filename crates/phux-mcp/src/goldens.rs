@@ -215,6 +215,24 @@ const CASES: &[Case] = &[
         spec: spawn::placed_spec,
     },
     Case {
+        golden: "send_keys",
+        tool: "phux_send_keys",
+        args: || json!({ "target": "@1", "keys": ["ls", "Enter"] }),
+        spec: || ScriptSpec::new().state(state()),
+    },
+    Case {
+        golden: "paste",
+        tool: "phux_paste",
+        args: || json!({ "target": "@1", "text": "ship it", "untrusted": true }),
+        spec: || ScriptSpec::new().state(state()),
+    },
+    Case {
+        golden: "wait",
+        tool: "phux_wait",
+        args: || json!({ "target": "@1", "until": "brown", "timeout_secs": 5 }),
+        spec: || ScriptSpec::new().state(state()).screen(&screen()),
+    },
+    Case {
         golden: "signal",
         tool: "phux_signal",
         args: || json!({ "target": "@1", "signal": "freeze" }),

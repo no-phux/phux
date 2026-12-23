@@ -59,6 +59,9 @@ pub(in crate::attach) struct FrameOutcome {
     /// or `Detached` with the server's reason. `None` folds to a reason-less
     /// [`AttachEnd::Detached`].
     pub(in crate::attach) exit_reason: Option<AttachEnd>,
+    /// The layout just read was not adopted: this client still shows its own
+    /// stand-in, which is not an edit of what was read.
+    pub(in crate::attach) layout_discarded: bool,
     /// ATTACHED landed: read the session's arrangement record.
     pub(in crate::attach) subscribe_layout: bool,
     /// A `phux.agent/v1` push for a Terminal outside our pane set, kept out
@@ -100,6 +103,9 @@ pub(in crate::attach) struct FrameOutcome {
     /// The attached session's arrangement record changed on the server:
     /// read it again (`ORGANIZATION` servers only).
     pub(in crate::attach) arrangement_changed: bool,
+    /// A resource's process started. One the arrangement places but could
+    /// not show, because it had ended, can be shown now.
+    pub(in crate::attach) resource_started: Option<phux_protocol::ids::ResourceKey>,
     /// Another session's arrangement record changed on the server: read it
     /// again for the peer caches (`ORGANIZATION` servers only).
     pub(in crate::attach) peer_arrangement_changed: Option<SessionKey>,

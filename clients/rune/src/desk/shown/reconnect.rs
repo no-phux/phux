@@ -15,19 +15,20 @@ use crate::launch::Resolved;
 use crate::test_support::drive::poll_at;
 use crate::test_support::{assert_no_typing, sent_without_typing};
 
+mod first_size;
 mod motion;
 mod returning;
 mod shutdown;
 mod tab;
 mod typing;
 
-fn terminal() -> ResourceId {
+pub(super) fn terminal() -> ResourceId {
     ResourceId::local(1)
 }
 
 use crate::wire_fixture::{answer, attached, bootstrap, outbound as sent};
 
-fn snapshot() -> SessionSnapshot {
+pub(super) fn snapshot() -> SessionSnapshot {
     let (session, window) = (SessionId::new(1), WindowId::new(1));
     let shell = WindowInfo::new(window, session, "shell").with_active_resource(Some(terminal()));
     SessionSnapshot::new(session, window, terminal())
@@ -144,7 +145,7 @@ fn refreshing_an_unresponsive_stream_opens_the_replacement_without_another_choic
     rt.frame(0.02);
     assert!(rt.find("placeholder-refresh").is_some());
     // Embedded launch does not run the installed CLI or dial a real server.
-    assert!(rt.accessibility_action("placeholder-refresh", rune::accesskit::Action::Click, None));
+    assert!(rt.accessibility_action("placeholder-refresh", rune::a11y::Action::Click, None));
     rt.frame(0.02);
     assert!(rt.state.connection.client.is_none());
     assert!(rt.state.connection.view_intents.is_empty());

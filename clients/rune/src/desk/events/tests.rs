@@ -68,3 +68,64 @@ fn a_refused_replay_of_a_shown_pane_says_so() {
     );
     assert!(desk.connection.view_intents[&replica.terminal].refused());
 }
+
+#[test]
+fn a_refused_pane_names_itself_and_its_session_falls_back_to_another_pane() {
+    use phux_client_runtime::control::PaneDescriptor;
+    use phux_protocol::ids::ResourceId;
+
+    let replica = crate::test_support::terminal::Replica::new(80, 24, 1);
+    let client = Arc::clone(&replica.client);
+    let mut desk = replica.window();
+    let bad = ResourceId::local(10);
+    let healthy = ResourceId::local(11);
+    let panes = vec![
+        PaneDescriptor {
+            title: Some("chart".to_owned()),
+            ..crate::test_support::server::bare_pane(10, 2, "charts")
+        },
+        PaneDescriptor {
+            title: Some("shell".to_owned()),
+            ..crate::test_support::server::bare_pane(11, 2, "charts")
+        },
+    ];
+    let sessions = vec![crate::test_support::server::bare_session(2, "charts")];
+    desk.connection.topology = Some(crate::desk::topology(sessions, panes));
+    desk.connection.view_server = Some(vec![1; 16]);
+    desk.connection.view_epoch = 1;
+    desk.show(&bad, "charts");
+    desk.connection
+        .view_intents
+        .get_mut(&bad)
+        .expect("intent")
+        .set_subscribing(42);
+
+    assert!(desk.apply(
+        &client,
+        Event::TerminalAttached {
+            request_id: 42,
+            terminal_id: bad.clone(),
+            error: Some("native limit exceeded".to_owned()),
+        },
+        &mut Tx::default(),
+    ));
+    let notice = desk.notice.as_ref().map(|n| (n.kind, n.text.clone()));
+    assert_eq!(
+        notice,
+        Some((
+            NoticeKind::Error,
+            "Couldn't open chart: native limit exceeded".to_owned()
+        ))
+    );
+    assert!(desk.connection.view_intents[&bad].refused());
+    assert_eq!(
+        desk.connection.wanted.as_ref().map(|(id, _)| id),
+        Some(&healthy),
+        "refusing one pane falls back to another openable pane in the session"
+    );
+    assert_eq!(
+        desk.session_pane(2),
+        Some(healthy),
+        "re-selecting the session skips the refused pane"
+    );
+}

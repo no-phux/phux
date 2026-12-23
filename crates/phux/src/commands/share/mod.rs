@@ -15,6 +15,7 @@ use super::json_err::CliError;
 use super::workload::Report;
 
 mod grant;
+mod link;
 mod store;
 
 /// A share grant's lifetime: from 1 second through 12 hours.
@@ -272,6 +273,23 @@ pub(crate) enum ShareAction {
         #[usage(value_name = "CREDENTIAL_ID")]
         credential_id: String,
     },
+    /// Print a read-only browser link to one session
+    ///
+    /// Anyone with the link watches SESSION live in a browser and cannot
+    /// type, resize, or reach another session. It ends at `--ttl` or on
+    /// `phux pair revoke ID`; `phux pair ls` lists it. Needs a WebSocket
+    /// listener (`[policy] mode = "paired"`). The link is a secret.
+    Link {
+        /// Session name.
+        session: String,
+        /// Lifetime, at most 1d. A bare number is seconds.
+        #[usage(long, default = "1h", value_name = "DURATION")]
+        ttl: link::LinkTtl,
+        /// The `HOST:PORT` or `wss://` URL browsers dial, instead of the
+        /// listener's own address.
+        #[usage(long, value_name = "HOST:PORT")]
+        host: Option<crate::commands::pair::PairHost>,
+    },
 }
 
 fn publish(
@@ -395,6 +413,7 @@ fn change(action: ShareAction, socket: Option<PathBuf>, json: bool) -> ExitCode 
         | ShareAction::Push { .. }
         | ShareAction::Grant { .. }
         | ShareAction::Grants
+        | ShareAction::Link { .. }
         | ShareAction::Revoke { .. } => ExitCode::SUCCESS,
     }
 }
@@ -461,6 +480,9 @@ pub(crate) fn run(args: ShareArgs, socket: Option<PathBuf>) -> ExitCode {
                 limit,
             },
         ),
+        ShareAction::Link { session, ttl, host } => {
+            grant::finish(link::run(&session, ttl, host.as_ref(), socket), args.json)
+        }
         ShareAction::Grant { .. } | ShareAction::Grants | ShareAction::Revoke { .. } => {
             ExitCode::SUCCESS
         }

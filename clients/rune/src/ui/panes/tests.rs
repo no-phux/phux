@@ -3,6 +3,7 @@ use rune::Key;
 
 mod motion;
 mod names;
+mod sized_by;
 
 fn leaf(n: u32) -> LayoutNode {
     LayoutNode::Leaf(ResourceId::local(n))

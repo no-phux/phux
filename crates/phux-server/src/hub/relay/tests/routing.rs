@@ -75,6 +75,7 @@ fn route_to_satellite_covers_every_per_terminal_command() {
             question: "?".to_owned(),
             suggestions: vec![],
             elapsed_seconds: None,
+            resource: None,
         },
         Command::ReportAgentState {
             terminal_id: sat.clone(),
@@ -103,6 +104,28 @@ fn route_to_satellite_covers_every_per_terminal_command() {
             "rewritten command must be local: {rewritten:?}"
         );
     }
+}
+
+/// An ask's screen on the asking satellite crosses as that satellite's id;
+/// one elsewhere is not relayed, so the hub refuses the ask.
+#[test]
+fn route_to_satellite_retags_an_asks_screen_on_the_same_satellite() {
+    let ask = |surface: ResourceId| Command::ReportAsked {
+        terminal_id: ResourceId::satellite("devbox", 3),
+        id: "q".to_owned(),
+        question: "?".to_owned(),
+        suggestions: vec![],
+        elapsed_seconds: None,
+        resource: Some(surface),
+    };
+    let Some((_, Command::ReportAsked { resource, .. })) =
+        route_to_satellite(&ask(ResourceId::satellite("devbox", 7)))
+    else {
+        panic!("an ask routes to its satellite");
+    };
+    assert_eq!(resource, Some(ResourceId::local(7)));
+    assert!(route_to_satellite(&ask(ResourceId::satellite("other", 7))).is_none());
+    assert!(route_to_satellite(&ask(ResourceId::local(7))).is_none());
 }
 
 // --- session: command remap ------------------------------------------

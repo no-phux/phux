@@ -4,6 +4,7 @@
 # it in place over the phone's existing pairing. Bash 3.2: launchd runs it.
 #
 #   phone.sh                  newest main whose ci passed
+#   phone.sh local            test origin/main on this Mac, then deliver it
 #   phone.sh --rev REV        that qualified main revision (REV: main, a SHA)
 #   phone.sh watch            one watcher pass: the same, only when main moved
 #   phone.sh install-watch [MINUTES] | uninstall-watch
@@ -63,13 +64,15 @@ load_config() {
     base="$(field base_url)" || die "$config $need"
     keychain="$(field keychain || true)"
     port="$(jq -r '.port // 18464' "$config")"
+    local_watch="$(jq -r 'if has("local_qualification") then .local_qualification | select(type == "boolean") else false end' "$config")"
+    [[ -n "$local_watch" ]] || die "local_qualification must be boolean"
     [[ "$base" == https://*/scheduled/ ]] || die "base_url must be https and end in /scheduled/"
     [[ "$port" =~ ^[0-9]+$ ]] || die "port must be a number"
     [[ -f "$profile" ]] || die "profile is missing"
     mkdir -p "$site"
 }
 
-# Main push commits whose ci.yml AND rune-macos.yml both passed (newest first).
+# Successful main pushes, newest first.
 green_candidates() {
     local slug ci_json mac_json
     slug="$(git remote get-url origin | sed -E 's#^.*github\.com[:/]##; s#\.git$##')"
@@ -85,7 +88,6 @@ green_candidates() {
     '
 }
 
-# The newest main commit whose ci and rune-macos workflows both passed on push.
 newest_green() {
     green_candidates | head -n 1
 }
@@ -119,6 +121,48 @@ marketing() {
     echo "$v"
 }
 
+# Cargo may place binaries in a shared cache outside the checkout.
+binary() {
+    cargo build --locked -p "$1" --message-format=json-render-diagnostics |
+        jq -r --arg name "$1" 'select(.reason == "compiler-artifact" and .target.name == $name and .executable != null) | .executable'
+}
+
+local_proof() (
+    local evidence="$home/qualification" server transport
+    cd "$1" || exit 1
+    # The server, host tests and simulator share this Mac with release builds.
+    export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0
+    server="$(binary phux)" || exit 1
+    # The cache can evict the server while the simulator builds.
+    cp -f "$server" "$evidence/phux" || exit 1
+    cd clients/rune || exit 1
+    cargo test --locked --lib desk::phone:: || exit 1
+    cargo xtask ios build --target simulator --out "$evidence/simulator" || exit 1
+    for transport in quic wss; do
+        cargo xtask ios qualify --app "$evidence/simulator/Phux Rune.app" \
+            --phux "$evidence/phux" --transport "$transport" --out "$evidence/$transport" || exit 1
+    done
+)
+
+require_clean() {
+    local status
+    status="$(command git -C "$1" status --porcelain)" || die "cannot inspect phone checkout"
+    [[ -z "$status" ]] || die "phone source worktree is dirty"
+}
+
+qualify_local() {
+    git merge-base --is-ancestor "$rev" origin/main || die "local delivery requires a main commit"
+    [[ "$(cat "$home/qualification/passed" 2>/dev/null)" != "$rev" ]] || return 0
+    log "qualifying $short locally (phone tests, QUIC and WSS)"
+    command rm -rf "${home:?}/qualification"
+    mkdir "$home/qualification"
+    local_proof "$1" >"$home/qualification/run.log" 2>&1 ||
+        die "local qualification failed: $home/qualification/run.log"
+    [[ "$(command git -C "$1" rev-parse HEAD)" == "$rev" ]] || die "phone checkout changed during qualification"
+    require_clean "$1"
+    echo "$rev" >"$home/qualification/passed"
+}
+
 # A green CI aggregate alone is not native input/lifecycle qualification.
 qualify_source() {
     local src="${RUNE_PHONE_SRC:-$home/src}" slug
@@ -130,10 +174,14 @@ qualify_source() {
         [[ -f "$src/.git" && "$(command git -C "$src" rev-parse --path-format=absolute --git-common-dir)" == "$(git rev-parse --path-format=absolute --git-common-dir)" ]] ||
             die "phone source must be a linked worktree of the configured repository"
         command git -C "$src" symbolic-ref -q HEAD >/dev/null && die "phone source must be detached"
-        [[ -z "$(command git -C "$src" status --porcelain)" ]] || die "phone source worktree is dirty"
+        require_clean "$src"
         command git -C "$src" checkout -q --detach "$rev" || die "cannot check out phone source"
     else
         git worktree add -q --detach "$src" "$rev" || die "cannot create phone source worktree"
+    fi
+    if [[ "${local_mode:-}" == true ]]; then
+        qualify_local "$src"
+        return
     fi
     slug="$(git remote get-url origin | sed -E 's#^.*github\.com[:/]##; s#\.git$##')"
     (cd "$src" && GITHUB_REPOSITORY="$slug" bun tools/main.ts ci-green "$rev") ||
@@ -148,6 +196,8 @@ make_build() {
     (umask 022; cd "$src/clients/rune" && cargo xtask ios build --target device --release \
         --build-number "$build" --out "$out/build") >"$out/build.log" 2>&1 ||
         die "build failed: $out/build.log"
+    jq -e --arg rev "$rev" '.revision == $rev and .target == "aarch64-apple-ios" and .profile == "release"' \
+        "$out/build/build.json" >/dev/null || die "unexpected device build identity"
     plutil -insert PhuxRuneSourceRevision -string "$rev" "$out/build/Phux Rune.app/Info.plist"
     child="$short-$version-$build-$(date -u +%Y%m%dT%H%M%SZ)"
     # fs::copy preserves the profile's private mode; stage a public bundle
@@ -225,6 +275,21 @@ deliver() {
     echo "$rev" >"$home/delivered"
 }
 
+local_delivery() {
+    local local_mode=true tip built
+    git fetch -q origin main || die "cannot fetch main"
+    tip="$(git rev-parse --verify origin/main)"
+    built="$(cat "$home/built" 2>/dev/null || true)"
+    [[ -z "$built" ]] || git merge-base --is-ancestor "$built" "$tip" || die "refusing to go backwards"
+    if [[ -n "$built" && "$(cat "$home/out/${built:0:12}/rev" 2>/dev/null)" == "$built" ]] &&
+        git diff --quiet "$built" "$tip" -- "${sources[@]}"; then
+        # Reuse the signed build on unchanged ticks; retry a returning phone.
+        quiet=1 deliver "$built"
+        return
+    fi
+    deliver "$tip"
+}
+
 watch() {
     local candidates first last built sha
     last="$(cat "$home/delivered" 2>/dev/null || true)"
@@ -297,19 +362,17 @@ EOF
     launchctl bootstrap "gui/$(id -u)" "$plist"
 }
 
-# The page's server is the repository's serve-ota, built in the warm worktree.
 install_watch() {
     local minutes="${1:-2}" src="${RUNE_PHONE_SRC:-$home/src}"
-    local ota="$src/clients/rune/target/debug/xtask"
+    local ota
     [[ "$src" == /* ]] || die "RUNE_PHONE_SRC must be an absolute path"
     [[ "$minutes" =~ ^[0-9]+$ ]] || die "MINUTES must be a number"
     load_config
     mkdir -p "$home/bin"
-    if [[ ! -x "$ota" ]]; then
-        [[ -e "$src/.git" ]] || die "no warm worktree yet: run phone.sh once first"
-        (cd "$src/clients/rune" && cargo build --locked -q -p xtask) || die "cannot build xtask"
-    fi
-    cp "$ota" "$home/bin/xtask"
+    ota="$(cd "$(dirname "$0")/.." && binary xtask)" || die "cannot build xtask"
+    [[ -x "$ota" ]] || die "cannot locate xtask"
+    [[ ! -d "$home/lock" ]] || die "delivery in progress; leave the watcher running"
+    cp "$ota" "$home/bin/xtask.new" && mv -f "$home/bin/xtask.new" "$home/bin/xtask"
     cp "$apple_env" "$home/bin/apple-toolchain-env.sh"
     cp "$phone_versions" "$home/bin/phone-version.py"
     cp "$0" "$home/bin/phone.sh" && chmod 755 "$home/bin/phone.sh"
@@ -329,13 +392,14 @@ uninstall_watch() {
 }
 
 main() {
+    local local_mode=false
     # Signing inputs, app containers and logs stay outside the served site.
     umask 077
     mkdir -p "$home/out"
     case "${1:-}" in
         install-watch) install_watch "${2:-}"; return ;;
         uninstall-watch) uninstall_watch; return ;;
-        -h | --help) sed -n '2,13p' "$0"; return ;;
+        -h | --help) sed -n '2,14p' "$0"; return ;;
     esac
     load_config
     # One delivery at a time: a manual run and the watcher share the phone.
@@ -350,7 +414,9 @@ main() {
     echo $$ >"$lock/pid"
     trap 'command rm -rf "$home/lock"' EXIT
     case "${1:-}" in
-        watch) watch ;;
+        local) local_delivery ;;
+        watch)
+            if [[ "$local_watch" == true ]]; then local_delivery; else watch; fi ;;
         --rev)
             git fetch -q origin main
             local want="${2:?--rev needs a revision}"

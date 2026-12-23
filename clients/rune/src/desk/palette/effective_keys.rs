@@ -27,10 +27,9 @@ impl Desk {
     }
 
     pub(super) fn shortcut_catalog(&self) -> Vec<Item> {
-        // Bare remains the unlisted easter egg; rebinding never invents a row.
         let mut items: Vec<_> = crate::keys::COMMANDS
             .iter()
-            .filter(|c| c.action != Shortcut::Bare && self.offers_command(c.action))
+            .filter(|c| self.offers_command(c.action))
             .map(|c| crate::palette::action_item(c, self.features.keys.hints(c.action)))
             .collect();
         items.retain(|item| !item.detail.is_empty());

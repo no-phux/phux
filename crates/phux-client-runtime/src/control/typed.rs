@@ -38,8 +38,8 @@ pub(super) struct TypedInput {
     /// by the server, never kept here.
     early: u64,
     dropped: Option<(Stream, Instant)>,
-    /// Frames to send once their terminal takes input, in order.
-    resend: VecDeque<Typed>,
+    /// Send in wire order. A newer resume can prepend frames with a later deadline.
+    resend: VecDeque<(Instant, Typed)>,
     resend_server: Vec<u8>,
     resend_by: Option<Instant>,
 }
@@ -62,6 +62,12 @@ struct Stream {
 pub(super) struct Typed {
     terminal: ResourceId,
     bytes: Vec<u8>,
+}
+
+impl Typed {
+    pub(super) const fn bytes_len(&self) -> usize {
+        self.bytes.len()
+    }
 }
 
 impl Stream {
@@ -113,18 +119,22 @@ impl ControlPlane {
             self.outbound.push(OutboundFrame::Ordinary(bytes));
             return;
         };
-        self.flush_typed_resend();
+        // Only a transport drain can end a wait successfully. A new key
+        // must not move the waiting prefix into the undated outbound queue.
+        self.expire_typed();
         let typed = Typed {
             terminal: terminal.clone(),
             bytes,
         };
-        if self
+        // Follow the last waiting key. A retried prefix may have a later
+        // deadline, but a new suffix must not outlive the tail it follows.
+        if let Some(&(by, _)) = self
             .typed
             .resend
             .iter()
-            .any(|t| t.terminal == typed.terminal)
+            .rfind(|(_, t)| t.terminal == typed.terminal)
         {
-            self.typed.resend.push_back(typed);
+            self.typed.resend.push_back((by, typed));
         } else {
             self.outbound.push(OutboundFrame::Typed(typed));
         }
@@ -147,18 +157,26 @@ impl ControlPlane {
         }
     }
 
-    /// Send resent keys, in order, while the first one's terminal takes input.
-    pub(super) fn flush_typed_resend(&mut self) {
-        while self
-            .typed
+    /// A presentation can clear the head's fence without queuing a wire frame.
+    pub(super) fn typed_resend_ready(&self) -> bool {
+        self.typed
             .resend
             .front()
-            .is_some_and(|typed| self.input_ready(&typed.terminal))
-        {
-            let Some(typed) = self.typed.resend.pop_front() else {
+            .is_some_and(|(_, typed)| self.input_ready(&typed.terminal))
+    }
+
+    /// Send resent keys, in order, while the first one's terminal takes input.
+    pub(super) fn flush_typed_resend(&mut self) {
+        self.expire_typed();
+        let before = self.typed.resend.len();
+        while self.typed_resend_ready() {
+            let Some((_, typed)) = self.typed.resend.pop_front() else {
                 break;
             };
             self.outbound.push(OutboundFrame::Typed(typed));
+        }
+        if self.typed.resend.len() != before {
+            self.typed.refresh_deadline();
         }
     }
 
@@ -211,6 +229,7 @@ impl ControlPlane {
         let now = self.observed_time();
         if !self.typed.resend.is_empty() && self.typed.resend_server != server {
             let lost = std::mem::take(&mut self.typed.resend).len();
+            self.typed.resend_by = None;
             self.typed_lost(lost, MAY_NOT_HAVE_ARRIVED);
         }
         if let Some((mut old, dropped_at)) = self.typed.dropped.take() {
@@ -231,11 +250,12 @@ impl ControlPlane {
                 None if !old.kept.is_empty() => {
                     // A second drop can strand a prefix we already took
                     // off the queue. Restore it ahead of the waiting tail.
+                    let by = now + WAIT_FOR_TERMINAL;
                     for (_, typed) in old.kept.into_iter().rev() {
-                        self.typed.resend.push_front(typed);
+                        self.typed.resend.push_front((by, typed));
                     }
                     self.typed.resend_server = server.to_vec();
-                    self.typed.resend_by = Some(now + WAIT_FOR_TERMINAL);
+                    self.typed.refresh_deadline();
                 }
                 None => {}
             }
@@ -252,21 +272,20 @@ impl ControlPlane {
     }
 
     /// When resent keys stop waiting for their terminal.
-    pub(super) fn typed_deadline(&self) -> Option<Instant> {
-        self.typed
-            .resend_by
-            .filter(|_| !self.typed.resend.is_empty())
+    pub(crate) const fn typed_deadline(&self) -> Option<Instant> {
+        self.typed.resend_by
     }
 
     /// Report resent keys whose terminal never took input again.
     pub(super) fn expire_typed(&mut self) -> bool {
-        if self
-            .typed_deadline()
-            .is_none_or(|by| self.observed_time() < by)
-        {
+        let now = self.observed_time();
+        if self.typed_deadline().is_none_or(|by| now < by) {
             return false;
         }
-        let lost = std::mem::take(&mut self.typed.resend).len();
+        let before = self.typed.resend.len();
+        self.typed.resend.retain(|(by, _)| now < *by);
+        self.typed.refresh_deadline();
+        let lost = before - self.typed.resend.len();
         self.typed_lost(lost, DID_NOT_ARRIVE);
         true
     }
@@ -278,6 +297,12 @@ impl ControlPlane {
                 message: message.to_owned(),
             }));
         }
+    }
+}
+
+impl TypedInput {
+    fn refresh_deadline(&mut self) {
+        self.resend_by = self.resend.iter().map(|(by, _)| *by).min();
     }
 }
 
@@ -301,6 +326,59 @@ mod tests {
                 event,
             })
             .collect()
+    }
+
+    #[test]
+    fn resuming_another_terminal_does_not_extend_the_first_deadline()
+    -> Result<(), super::super::ControlError> {
+        let start = Instant::now();
+        let mut plane = ControlPlane::new(start, ControlOptions::default());
+        plane.connection_opened();
+        plane.feed(hello(1, None))?;
+        assert!(plane.send_text(&ResourceId::local(1), "a"));
+        let _ = plane.take_outbound();
+        plane.connection_lost(None);
+        plane.connection_opened();
+        plane.feed(hello(2, Some(0)))?;
+        let deadline = start + WAIT_FOR_TERMINAL;
+        assert_eq!(plane.typed_deadline(), Some(deadline));
+
+        let resumed = start + Duration::from_millis(9_999);
+        plane.observe_time(resumed);
+        assert!(plane.send_text(&ResourceId::local(1), "c"));
+        assert!(plane.send_text(&ResourceId::local(2), "b"));
+        let _ = plane.take_outbound();
+        plane.connection_lost(None);
+        plane.connection_opened();
+        plane.feed(hello(3, Some(0)))?;
+        assert_eq!(plane.typed_deadline(), Some(deadline));
+        assert!(!plane.expire_typed());
+        plane.observe_time(deadline);
+        assert!(plane.expire_typed());
+        let second = resumed + WAIT_FOR_TERMINAL;
+        assert_eq!(plane.typed_deadline(), Some(second));
+        assert_eq!(plane.typed.resend.len(), 1);
+        assert_eq!(plane.typed.resend[0].1.terminal, ResourceId::local(2));
+        assert!(!plane.expire_typed());
+        plane.observe_time(second);
+        assert!(plane.expire_typed());
+        assert_eq!(plane.typed_deadline(), None);
+        let losses: Vec<_> = plane
+            .take_events()
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::TypedInputLost(loss) => Some((loss.frames, loss.message)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            losses,
+            [
+                (2, DID_NOT_ARRIVE.to_owned()),
+                (1, DID_NOT_ARRIVE.to_owned())
+            ]
+        );
+        Ok(())
     }
 
     #[test]

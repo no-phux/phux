@@ -95,6 +95,14 @@ impl ServerState {
     // a viewport-free window size would need the view to report one.
     #[must_use]
     pub(crate) fn spawn_dims(&self, session: SessionId) -> (u16, u16) {
+        self.view_spawn_dims(session)
+            .unwrap_or(HEADLESS_TERMINAL_DIMS)
+    }
+
+    /// [`Self::spawn_dims`] before its headless fallback: `None` while no
+    /// view of `session` has a size, as for a session just being created.
+    #[must_use]
+    pub(crate) fn view_spawn_dims(&self, session: SessionId) -> Option<(u16, u16)> {
         let usable = |&(cols, rows): &(u16, u16)| cols > 0 && rows > 0;
         let area = |&(cols, rows): &(u16, u16)| u32::from(cols) * u32::from(rows);
         self.clients
@@ -116,7 +124,7 @@ impl ServerState {
                 Some((c.active_seq, window.or_else(largest_tile)?))
             })
             .max_by_key(|&(seq, _)| seq)
-            .map_or(HEADLESS_TERMINAL_DIMS, |(_, dims)| dims)
+            .map(|(_, dims)| dims)
     }
 
     /// Claim (`locked`) or release `client`'s size lock. A claim is stamped

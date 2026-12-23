@@ -3,7 +3,7 @@
 use phux_protocol::ResourceId;
 
 use super::ActionError;
-use crate::layout::{self, LayoutNode, LayoutState};
+use crate::layout::{self, ArrangementDoc, LayoutNode, LayoutState};
 
 /// Fold a closed Terminal out of `state`. Focus stays put unless `dying` held
 /// it; then it goes to the newest pane of `trail` (the panes visited, oldest
@@ -13,7 +13,7 @@ use crate::layout::{self, LayoutNode, LayoutState};
 /// # Errors
 /// [`ActionError::EmptyTree`] on an empty state; [`ActionError::Layout`] when
 /// `dying` is not a leaf (the caller drops the slot either way).
-pub(in crate::attach) fn apply_terminal_closed(
+fn apply_terminal_closed(
     state: &LayoutState,
     dying: &ResourceId,
     trail: &[ResourceId],
@@ -33,6 +33,27 @@ pub(in crate::attach) fn apply_terminal_closed(
         tree: Some(left),
         focus: Some(focus),
     })
+}
+
+/// Take `pane` out of `workspace`. In a stack the next pane takes its place;
+/// alone in its split position the position goes, with focus as
+/// [`apply_terminal_closed`] hands it on. An emptied tab is left for
+/// [`ArrangementDoc::prune_empty_groups`], so tab indexes stay put.
+///
+/// # Errors
+/// [`ActionError::Layout`] when `pane` is not arranged.
+pub(in crate::attach) fn fold_out(
+    workspace: &mut ArrangementDoc,
+    pane: &ResourceId,
+    trail: &[ResourceId],
+) -> Result<(), ActionError> {
+    let index = (workspace.group_of(pane))
+        .ok_or_else(|| layout::LayoutError::PaneNotInLayout(pane.clone()))?;
+    if workspace.drop_tab(pane).is_none() {
+        let state = &mut workspace.groups[index].state;
+        *state = apply_terminal_closed(state, pane, trail)?;
+    }
+    Ok(())
 }
 
 /// The leaf of `leaf`'s sibling subtree that touches it: the sibling's

@@ -9,6 +9,7 @@ use rune::prefs::Prefs;
 
 use super::Desk;
 use crate::grid;
+use crate::prefs_value;
 use crate::theme::{self, Theme};
 
 /// The interface sizes ⌘⌥+ and ⌘⌥− step through, in percent.
@@ -127,6 +128,8 @@ pub struct Settings {
     /// (`layout::sidebar_width`).
     pub sidebar_width: Option<f32>,
     pub notifications: bool,
+    /// Post alerts even when the pane is on screen in the focused window.
+    pub alert_focused: bool,
     /// Which Option keys send Meta instead of composing characters.
     pub option_as_meta: OptionAsMeta,
     pub copy_on_select: bool,
@@ -166,7 +169,10 @@ pub struct Settings {
     pub pin_arrows: bool,
     pub accessory_symbols: bool,
     pub accessory_navigation: bool,
-    pub session_actions: bool,
+    /// Whether session New pane and Close stay visible at rest (desktop
+    /// default off: revealed on hover; phones default on). An explicit saved
+    /// choice always wins; see `Desk::session_actions`.
+    pub session_actions: Option<bool>,
     pub session_indicators: bool,
     pub square_phone_corners: bool,
     /// The quick terminal's privacy and the menu bar icon.
@@ -187,15 +193,16 @@ impl Settings {
             pin_arrows: prefs.get("pin_arrows").unwrap_or(true),
             accessory_symbols: prefs.get("accessory_symbols").unwrap_or(true),
             accessory_navigation: prefs.get("accessory_navigation").unwrap_or(true),
-            session_actions: prefs.get("session_actions").unwrap_or(true),
+            session_actions: prefs.get("session_actions"),
             session_indicators: prefs.get("session_indicators").unwrap_or(true),
             square_phone_corners: prefs.get("square_phone_corners").unwrap_or(false),
             // The sidebar's dragged edge (`sidebar_edge`).
             sidebar_width: prefs.get(sidebar_edge::PREF),
             mac: mac::MacSettings::load(prefs),
             notifications: prefs.get("notifications").unwrap_or(true),
+            alert_focused: prefs.get("alert_focused").unwrap_or(false),
             // A choice since it was a switch: a saved `true` is Both.
-            option_as_meta: (prefs.get("option_as_meta"))
+            option_as_meta: (prefs_value::get::<OptionAsMeta>(prefs, "option_as_meta"))
                 .or_else(|| prefs.get::<bool>("option_as_meta").map(OptionAsMeta::from))
                 .unwrap_or_default(),
             copy_on_select: prefs.get("copy_on_select").unwrap_or(false),
@@ -211,8 +218,8 @@ impl Settings {
             title_bar: bars::saved(prefs),
             tab_bar: TabBar::Auto,
             system_accent: prefs.get("system_accent").unwrap_or(false),
-            density: prefs.get("density").unwrap_or_default(),
-            motion: prefs.get("motion").unwrap_or_default(),
+            density: prefs_value::get::<Density>(prefs, "density").unwrap_or_default(),
+            motion: prefs_value::get::<MotionStyle>(prefs, "motion").unwrap_or_default(),
             font_features: grid::font_features(
                 &prefs.get::<String>("font_features").unwrap_or_default(),
             ),
@@ -236,6 +243,7 @@ impl Settings {
             font_family: file.font_family.clone().unwrap_or(self.font_family),
             sidebar_width: file.sidebar_width.or(self.sidebar_width),
             notifications: file.notifications.unwrap_or(self.notifications),
+            alert_focused: self.alert_focused,
             option_as_meta: file.option_as_meta.unwrap_or(self.option_as_meta),
             copy_on_select: file.copy_on_select.unwrap_or(self.copy_on_select),
             wheel_arrows: file.wheel_arrows.unwrap_or(self.wheel_arrows),
@@ -263,6 +271,17 @@ impl Settings {
                 .map_or(self.font_features, grid::font_features),
             terminal: self.terminal.over(file),
         }
+    }
+
+    /// Apply `[notifications]` keys that carry over from `config.toml`.
+    pub const fn over_notifications(
+        mut self,
+        notifications: phux_config_core::ClientNotifications,
+    ) -> Self {
+        if let Some(suppress) = notifications.suppress_focused {
+            self.alert_focused = !suppress;
+        }
+        self
     }
 }
 

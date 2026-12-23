@@ -1,7 +1,7 @@
 //! The Developer and Labs rows that are not plain toggles.
 
 use phux_config_core::labs::{Lab, PLUGIN_UI, PREDICTIVE_ECHO};
-use rune::El;
+use rune::{El, LiveRegion};
 
 use super::super::super::{ListRow, Rhythm};
 use super::super::controls;
@@ -49,7 +49,9 @@ pub(super) fn diagnostics(spec: &Spec, desk: &Desk, t: &Tokens) -> El {
         .label("Copy diagnostics")
         .detail((spec.detail)(desk), t)
         .description((spec.detail)(desk))
-        .disclosure()
-        .on_press_tx(|d: &mut Desk, tx| d.copy_diagnostics(tx))
+        .on_press_tx(|d: &mut Desk, tx| {
+            d.copy_diagnostics(tx);
+            tx.announce("Copied diagnostics", LiveRegion::Polite);
+        })
         .build(t)
 }

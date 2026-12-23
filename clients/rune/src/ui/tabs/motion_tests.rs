@@ -298,7 +298,7 @@ fn keyboard_activation_stays_on_the_selected_tab_and_a_click_goes_back() {
     desk.connection.tabs.left_tab = Some([1; 16]);
     let mut rt = crate::test_support::app(desk, (900.0, 500.0), 1.0);
     run_frames(&mut rt, 4);
-    assert!(rt.accessibility_action("tab-0", rune::accesskit::Action::Focus, None));
+    assert!(rt.accessibility_action("tab-0", rune::a11y::Action::Focus, None));
     rt.key(keys::plain(rune::Key::Home));
     run_frames(&mut rt, 3);
     assert_eq!(rt.state.shown_resource(), Some(&replica.terminal));

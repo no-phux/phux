@@ -1,13 +1,13 @@
-//! Regression tests for review blockers 4-7: `q-custom` -> `q-input` runtime
-//! focus handoff and abstention, ambiguous multi-tab fail-closed behavior,
-//! same-URL `Conn` / reopened-form generations without credentials, and
-//! desktop `--phone` keyboard toggle blurring.
+//! Regression tests for review blockers 4-7: real native touch on the
+//! composer question field (`q-input`) focus handoff and abstention, ambiguous
+//! multi-tab fail-closed behavior, same-URL `Conn` / reopened-form generations
+//! without credentials, and desktop `--phone` keyboard toggle blurring.
 
 use std::collections::HashSet;
 
 use opencode_kit::client::Incoming;
 use rune::TextEdit;
-use rune::accesskit::Action as Accessibility;
+use rune::a11y::Action as Accessibility;
 use serde_json::json;
 
 use super::super::focus_target;
@@ -24,13 +24,21 @@ fn blocker4_real_native_phone_tap_on_q_custom_moves_focus_to_q_input_and_abstain
     rt.frame(0.05);
     crate::test_support::drive::settle_animations(&mut rt);
 
-    // Real native touch on `q-custom-mark` focuses `q-input` and binds Bridge.
-    tap_native(&mut rt, "q-custom-mark");
+    // The question rests on its options, not the custom answer field.
     let mut bridge = Bridge::default();
+    assert!(rt.find(QUESTION_INPUT_KEY).is_some());
+    assert_eq!(bridge.snapshot(&rt).kind, "none");
+    assert!(!feature_field_focused(&rt.state));
+
+    // Real native touch on `q-input` focuses it, syncs the dock's TextEdit
+    // focus, and binds Bridge without sending.
+    tap_native(&mut rt, QUESTION_INPUT_KEY);
     let _ = bridge.reconcile(&mut rt);
     rt.frame(0.05);
     let snap = bridge.snapshot(&rt);
     assert_eq!((snap.kind, snap.wanted), ("field", true));
+    assert!(rt.state.dock().typed["frm_tap/reason"].focused);
+    assert!(feature_field_focused(&rt.state));
     assert!(replace(&mut bridge, &mut rt, "typed on phone", 14, 14).unwrap());
     assert_eq!(
         rt.state.dock().typed["frm_tap/reason"].text,
@@ -38,32 +46,36 @@ fn blocker4_real_native_phone_tap_on_q_custom_moves_focus_to_q_input_and_abstain
     );
     assert!(writes.try_iter().next().is_none());
 
-    // A `q-custom` or `q-custom-mark` entry control with the dock's unique
-    // focused tab hands focus to the mounted `q-input`; other focus and
-    // ambiguous tabs abstain.
+    // Focus lingering on the pressable question footer (which enabled `q-input`)
+    // hands focus to the mounted textbox; other focus abstains.
     let mounted = HashSet::from([QUESTION_INPUT_KEY.to_owned()]);
     assert_eq!(
-        focus_target(&rt.state, &mounted, Some("q-custom")),
-        Some(QUESTION_INPUT_KEY)
-    );
-    assert_eq!(
-        focus_target(&rt.state, &mounted, Some("q-custom-mark")),
+        focus_target(&rt.state, &mounted, Some("question-footer")),
         Some(QUESTION_INPUT_KEY)
     );
     assert_eq!(focus_target(&rt.state, &mounted, Some("q-opt-0")), None);
+    assert_eq!(
+        focus_target(&rt.state, &mounted, Some(QUESTION_INPUT_KEY)),
+        None
+    );
 
-    // Minimized Classic question must abstain and never pull focus to q-input.
+    // Minimized question unmounts `q-input` and must abstain.
     rt.update(|d, _| {
         minimize(d, "frm_tap", true);
     });
     rt.frame(0.05);
-    assert_eq!(focus_target(&rt.state, &mounted, Some("q-custom")), None);
+    assert!(rt.find(QUESTION_INPUT_KEY).is_none());
+    assert!(resolve(&rt.state, QUESTION_INPUT_KEY, &connection_key(&rt.state)).is_none());
+    assert_eq!(
+        focus_target(&rt.state, &mounted, Some("question-footer")),
+        None
+    );
     let _ = bridge.reconcile(&mut rt);
     rt.frame(0.05);
     assert_eq!(bridge.snapshot(&rt).kind, "none");
     assert!(!feature_field_focused(&rt.state));
 
-    // Preset-only question (`custom: false`) must also abstain.
+    // Preset-only question (`custom: false`) has no `q-input` and must abstain.
     let preset_only = custom_question("frm_preset_only", vec![text_field("pick", false, &["A"])]);
     rt.update(|d, _| {
         minimize(d, "frm_tap", false);
@@ -71,7 +83,12 @@ fn blocker4_real_native_phone_tap_on_q_custom_moves_focus_to_q_input_and_abstain
         d.dock_mut().typed_mut("frm_preset_only", "pick").focused = true;
     });
     rt.frame(0.05);
-    assert_eq!(focus_target(&rt.state, &mounted, Some("q-custom")), None);
+    assert!(rt.find(QUESTION_INPUT_KEY).is_none());
+    assert!(resolve(&rt.state, QUESTION_INPUT_KEY, &connection_key(&rt.state)).is_none());
+    assert_eq!(
+        focus_target(&rt.state, &mounted, Some("question-footer")),
+        None
+    );
     let _ = bridge.reconcile(&mut rt);
     rt.frame(0.05);
     assert_eq!(bridge.snapshot(&rt).kind, "none");
@@ -312,7 +329,7 @@ fn blocker7_desktop_phone_toggle_keyboard_blurs_feature_field() {
     assert!(rt.state.phone_keyboard_visible());
 
     rt.update(|d, tx| {
-        d.composer_edit_mut()
+        session_view::composer::ComposerHost::composer_edit_mut(d)
             .replace_text("keep desktop phone draft");
         d.toggle_keyboard(tx);
     });

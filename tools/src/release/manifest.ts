@@ -8,8 +8,13 @@ import { isTable, type Table } from "../lib/value.ts";
 
 const DOWNLOAD = "https://github.com/no-phux/phux/releases/download";
 // `lts` names an explicitly promoted stable release (release-manifest lts).
-export const CHANNELS = ["stable", "next", "lts"] as const;
+export const CHANNELS = ["stable", "next", "blood", "lts"] as const;
 export type Channel = (typeof CHANNELS)[number];
+/** The channels that publish commits of a branch, each to a moving prerelease of its own name. */
+export const COMMIT_CHANNELS = ["next", "blood"] as const satisfies readonly Channel[];
+export type CommitChannel = (typeof COMMIT_CHANNELS)[number];
+export const isCommitChannel = (channel: string | undefined): channel is CommitChannel =>
+  COMMIT_CHANNELS.some((known) => known === channel);
 /** CLI releases remain Unix-only; Windows runs that CLI inside WSL. */
 export const TARGETS = [
   "aarch64-apple-darwin",
@@ -36,8 +41,7 @@ export function valid(pattern: RegExp, value: unknown, what: string): string {
 
 /** The naming rule every client derives on its own (ADR-0176 decision 1). */
 export function assetName(channel: Channel, id: string, target: string): string {
-  const identity = channel === "next" ? `next.${id}` : `v${id}`;
-  return `phux-${identity}-${target}.tar.gz`;
+  return `phux-${isCommitChannel(channel) ? `${channel}.` : "v"}${id}-${target}.tar.gz`;
 }
 
 /** The one target `phux Server.app` is built for. */
@@ -66,10 +70,10 @@ export function entry(
   if (given.length !== TARGETS.length || !TARGETS.every((target) => target in digests)) {
     throw new Failure(`phux needs digests for exactly ${TARGETS.join(", ")}`);
   }
-  const release = channel === "next" ? "next" : `v${version}`;
+  const [release, id] = isCommitChannel(channel) ? [channel, sha] : [`v${version}`, version];
   const artifacts: Table = {};
   for (const target of TARGETS) {
-    const name = assetName(channel, channel === "next" ? sha : version, target);
+    const name = assetName(channel, id, target);
     const sha256 = valid(DIGEST, digests[target], `${name} sha256`);
     artifacts[target] = { name, url: `${DOWNLOAD}/${release}/${name}`, sha256 };
   }

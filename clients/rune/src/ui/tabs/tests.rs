@@ -3,6 +3,7 @@ use super::*;
 fn named(count: u8, active: u8) -> Vec<Tab> {
     (0..count)
         .map(|i| Tab {
+            stacked: Vec::new(),
             locked: false,
             id: [i; 16],
             name: format!("a tab with a long name {i}"),
@@ -80,7 +81,7 @@ fn the_last_active_tab_is_revealed_and_the_first_is_still_reachable() {
     assert_eq!(rt.presented("tab-new").expect("the new-tab button").0, add);
 
     // The strip is still one keyboard group, including tabs outside the viewport.
-    assert!(rt.accessibility_action("tab-0", rune::accesskit::Action::Focus, None));
+    assert!(rt.accessibility_action("tab-0", rune::a11y::Action::Focus, None));
     rt.key(keys::plain(rune::Key::End));
     rt.frame(7.0);
     assert!(crate::ui::element(&rt, "tab-29").focused);
@@ -104,12 +105,70 @@ fn a_selection_from_outside_the_strip_reveals_the_new_active_tab() {
 }
 
 #[test]
+fn a_folded_sidebar_keeps_a_hover_toolbar_and_its_tabs_shown() {
+    use crate::test_support::tab;
+    let mut desk = crate::test_support::settings_window();
+    desk.settings_open = false;
+    desk.sidebar_open = false;
+    desk.settings.title_bar = phux_config_core::rune::TitleBar::Hover;
+    desk.connection.tabs.list = vec![tab(0, true), tab(1, false)];
+    let env = rune::Env::new(false, 1.0);
+    let mut rt = crate::test_support::runtime(desk, crate::ui::view, (1100.0, 720.0), env);
+    rt.pointer_move(600.0, 400.0);
+    rt.frame(0.0);
+    rt.frame(1.0);
+    assert!(
+        rt.find("tab-new").is_some(),
+        "tabs shown away from the edge"
+    );
+    rt.update(|d, _| d.toggle_folded_tabs());
+    rt.frame(2.0);
+    rt.frame(3.0);
+    assert!(
+        rt.find("tab-new").is_none(),
+        "the switch hands them back to hover"
+    );
+}
+
+#[test]
+fn a_folded_sidebar_lends_the_title_bar_its_host_palette_and_inbox() {
+    let mut desk = crate::test_support::settings_window();
+    desk.settings_open = false;
+    desk.sidebar_open = true;
+    let env = rune::Env::new(false, 1.0);
+    let mut rt = crate::test_support::runtime(desk, crate::ui::view, (1100.0, 720.0), env);
+    crate::test_support::drive::settle(&mut rt);
+    let head = [
+        "titlebar-machine-switch",
+        "titlebar-search",
+        "titlebar-inbox",
+    ];
+    for key in head {
+        assert!(
+            rt.find(key).is_none(),
+            "the docked sidebar has its own {key}"
+        );
+    }
+    rt.update(|d, _| d.set_sidebar_open(false));
+    crate::test_support::drive::settle(&mut rt);
+    assert!(!rt.state.sidebar_shown());
+    for key in head {
+        let at = rt.presented(key).map(|(rect, ..)| rect);
+        assert!(
+            at.is_some_and(|[x, y, ..]| x >= 0.0 && y < 60.0),
+            "{key} on screen in the folded title bar: {at:?}"
+        );
+    }
+}
+
+#[test]
 fn compact_hover_toolbar_keeps_both_rows_under_the_pointer() {
     use crate::test_support::{drive::run_frames, tab};
     let mut desk = crate::test_support::settings_window();
     desk.settings_open = false;
     desk.sidebar_open = false;
     desk.settings.title_bar = phux_config_core::rune::TitleBar::Hover;
+    desk.settings.chrome.folded_tabs = false;
     desk.connection.tabs.list = vec![tab(0, true), tab(1, false)];
     let mut rt = crate::test_support::app(desk, (380.0, 360.0), 1.0);
     rt.set_system_reduced_motion(true);
@@ -297,8 +356,8 @@ fn a_screen_reader_hears_each_tab_selected_with_its_close_and_rename() {
     assert!(rt.find("rename-field").is_none());
     assert!(rt.accessibility_action(
         &element_keys::tab(2),
-        rune::accesskit::Action::CustomAction,
-        Some(rune::accesskit::ActionData::CustomAction(rename)),
+        rune::a11y::Action::CustomAction,
+        Some(rune::a11y::ActionData::CustomAction(rename)),
     ));
     rt.frame(5.0);
     assert!(rt.find("rename-field").is_some());
@@ -320,8 +379,8 @@ fn a_tab_moved_by_a_reader_offline_says_it_did_not_move() {
     let id = i32::try_from(right["id"].as_i64().unwrap()).unwrap();
     assert!(rt.accessibility_action(
         &element_keys::tab(0),
-        rune::accesskit::Action::CustomAction,
-        Some(rune::accesskit::ActionData::CustomAction(id)),
+        rune::a11y::Action::CustomAction,
+        Some(rune::a11y::ActionData::CustomAction(id)),
     ));
     rt.frame(5.0);
     let said = rt.accessibility_json().to_string();

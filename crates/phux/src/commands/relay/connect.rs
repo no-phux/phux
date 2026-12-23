@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use phux_protocol::wire::RemoteListenerTransport;
-use toml_edit::{Item, value};
+use toml_edit::{Item, TableLike, value};
 
 use super::{Duration, Instant};
 use crate::commands::json_err::{self, CliError, codes};
@@ -158,7 +158,7 @@ fn upsert_connector(
 }
 
 /// Every field of `entry`, clearing omitted ones.
-fn fill(table: &mut toml_edit::Table, entry: &phux_config::ConnectorConfigEntry) {
+fn fill(table: &mut dyn TableLike, entry: &phux_config::ConnectorConfigEntry) {
     table.insert("relay", value(&entry.relay));
     let path = entry
         .token_file

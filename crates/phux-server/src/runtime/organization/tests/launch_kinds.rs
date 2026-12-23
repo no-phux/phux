@@ -151,7 +151,7 @@ fn failed_effect_settles_only_its_own_activation() {
             .unwrap()
         });
         let effect = commit.applied.effects.into_iter().next().unwrap();
-        super::super::effects::run_effect(&state, effect, &CancellationToken::new());
+        super::super::effects::run_effect(&state, effect, &CancellationToken::new(), None);
         let failed = state.with(|s| s.org().resource(&before.key).unwrap().clone());
         assert_eq!(
             failed.activation.as_ref().unwrap().state,
@@ -181,7 +181,7 @@ fn failed_effect_settles_only_its_own_activation() {
             activation: failed.activation.unwrap().id,
             spec: before.launch.unwrap(),
         };
-        super::super::effects::run_effect(&state, old, &CancellationToken::new());
+        super::super::effects::run_effect(&state, old, &CancellationToken::new(), None);
         assert_eq!(
             state.with(|s| s.org().resource(&before.key).unwrap().clone()),
             before_stale
@@ -215,6 +215,7 @@ fn existing_launch_receipt_replays_even_when_the_kind_no_longer_supports_launch(
             &state,
             commit.applied.effects.into_iter().next().unwrap(),
             &CancellationToken::new(),
+            None,
         );
         let after_failure = state.with(|s| s.org().resource(&before.key).unwrap().clone());
         let result = handle(
@@ -344,6 +345,7 @@ fn an_immediate_create_takes_the_size_of_the_view_in_use() {
             name: None,
             on_exit: phux_protocol::wire::frame::ExitPolicy::Remove,
             launch_mode: LaunchMode::Immediate,
+            retain_secs: None,
         };
         let resource = committed(handle(&state, CLIENT, create, &root)).resource;
         let dims = state.with(|s| {
@@ -351,5 +353,43 @@ fn an_immediate_create_takes_the_size_of_the_view_in_use() {
             Some(s.registry().terminal(s.registry().resource_id(&key)?)?.dims)
         });
         assert_eq!(dims, Some((180, 48)), "the desk was used last");
+    });
+}
+
+/// A session created with a start size seeds its Terminal at that grid, not
+/// 80x24: nobody views a session that does not exist yet, so the creator
+/// says how large its window is. A degenerate size is no size, and none is
+/// larger than a window's.
+#[test]
+fn a_created_session_starts_at_the_size_its_creator_gave() {
+    run(async {
+        let state = crate::runtime::apps::terminal::test_support::terminal_state();
+        let root = CancellationToken::new();
+        let seeded = |n: u8, name: &str, size: Option<(u16, u16)>| {
+            let create = Command::SessionCreate {
+                operation: op(n),
+                name: name.to_owned(),
+                lifetime: phux_protocol::wire::frame::SessionLifetime::Ephemeral,
+                attrs: Vec::new(),
+                launch: Some(Box::new(
+                    LaunchSpec::new(vec!["sh".to_owned()]).with_size(size),
+                )),
+            };
+            let resource = committed(handle(&state, CLIENT, create, &root)).resource;
+            state.with(|s| {
+                let key = phux_core::ResourceKey::from_bytes(*resource?.as_bytes());
+                Some(s.registry().terminal(s.registry().resource_id(&key)?)?.dims)
+            })
+        };
+        assert_eq!(seeded(1, "sized", Some((213, 57))), Some((213, 57)));
+        let headless = crate::state::HEADLESS_TERMINAL_DIMS;
+        assert_eq!(seeded(2, "plain", None), Some(headless));
+        assert_eq!(seeded(3, "flat", Some((0, 40))), Some(headless));
+        let most = crate::org_wire::START_SIZE_MAX;
+        assert_eq!(
+            seeded(4, "vast", Some((u16::MAX, 40))),
+            Some((most, 40)),
+            "a size no window has is bounded before it is stored"
+        );
     });
 }

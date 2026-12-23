@@ -17,6 +17,14 @@ async function launch(extra: NodeJS.ProcessEnv) {
     await writeFile(log, "");
     await writeFile(executable, `#!${process.execPath}
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+if (process.argv[2] === "status") {
+  console.log(process.env.TEST_STATUS ?? "{}");
+  process.exit();
+}
+if (process.argv[2] === "runtime-info") {
+  console.log(process.env.TEST_RUNTIME ?? "{}");
+  process.exit();
+}
 appendFileSync(process.env.TEST_LOG, JSON.stringify({
   args: process.argv.slice(2), record: process.env.PHUX_CHAT_RECORD,
   address: process.env.PHUX_AGENT_ADDRESS, binary: process.env.PHUX_BIN,
@@ -122,6 +130,29 @@ test("a service refusal releases chat mail through the same record and pinned bi
     record: "/private/chat record", address: "buddy", binary: result.executable,
   });
   expect(result.errors).toHaveLength(1);
+});
+
+test("a TUI detached from its pane reports for no pane and takes no pane's mail", async () => {
+  const result = await launch({ PHUX_TERMINAL_ID: "42", TEST_STATUS: JSON.stringify({ pane_problem: "it left @42" }) });
+  expect(result.slots).toEqual([]);
+  expect(result.lifecycle).toEqual([]);
+  expect(result.calls).toEqual([]);
+});
+
+test("a phux of another protocol major gets no reports and no mail wait, and the message once", async () => {
+  const newer = JSON.stringify({ protocol: { major: 2, minor: 0, patch: 0 } });
+  const pane = await launch({ PHUX_TERMINAL_ID: "42", TEST_RUNTIME: newer });
+  expect(pane.slots).toEqual([]);
+  expect(pane.lifecycle).toEqual([]);
+  expect(pane.calls).toEqual([]);
+  expect(pane.errors).toHaveLength(1);
+  expect(pane.errors[0].join(" ")).toContain("opencode plugin update @phux/opencode");
+
+  // Chat mail without a pane is stopped at its first command.
+  const chat = await launch({ PHUX_CHAT_RECORD: "/private/chat record", TEST_RUNTIME: newer, TEST_REFUSE: "1" });
+  expect(chat.calls).toEqual([]);
+  expect(chat.errors).toHaveLength(1);
+  expect(chat.errors[0].join(" ")).toContain("needs updating");
 });
 
 test("an ordinary pane retains visible-session lifecycle, permissions, and mail", async () => {

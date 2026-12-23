@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use phux_client::read::Verb;
-use phux_client::send_keys::{QuietSend, SendFailure};
+use phux_client::send_keys::{PastedDocument, QuietSend, SendFailure, SentDocument};
 use phux_protocol::input::paste::PasteTrust;
 
 use crate::commands::ctx;
@@ -91,7 +91,11 @@ pub(crate) fn run(args: crate::commands::PasteArgs, socket: Option<PathBuf>) -> 
                 };
                 delivered += events;
             }
-            Ok(report_receipt(json, &panes, events))
+            let receipt = PastedDocument {
+                sent: SentDocument::new(&panes, events),
+                untrusted: args.untrusted,
+            };
+            Ok(report_receipt(json, &receipt))
         })
     })
 }

@@ -128,19 +128,29 @@ fn a_native_tap_runs_the_controls_press_and_a_covering_page_hides_it() {
     // The page covers the top bar: its glass would float over the page.
     let now = ids(&rt);
     assert!(!now.iter().any(|id| TOP.contains(&id.as_str())), "{now:?}");
-    let dock = control(&rt, "phone-session-new");
+    let painted_dock = |rt: &Runtime<Desk>| {
+        crate::mobile::controls(rt)
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == "phone-session-new" && c["painted"] == true)
+            .expect("UIKit hosts the Rune-painted session action")
+            .clone()
+    };
+    let dock = painted_dock(&rt);
     assert_eq!(dock["title"], "New session");
     assert_eq!(dock["label"], "New session");
     assert_eq!(dock["symbol"], "plus");
     assert_eq!(dock["enabled"], true);
     assert_eq!(dock["square"], false);
+    assert!(element(&rt, "phone-session-dock").fill.a > 0.0);
     assert_eq!(element(&rt, "phone-session-new").fill.a, 0.0);
     rt.update(|d, tx| {
         d.toggle_square_phone_corners();
         tx.instant();
     });
     settle_ticks(&mut rt);
-    let square = control(&rt, "phone-session-new");
+    let square = painted_dock(&rt);
     assert_eq!(square["square"], true);
     assert_eq!(square["rect"], dock["rect"]);
     // Every page's glass ✕ closes it.

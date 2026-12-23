@@ -72,7 +72,7 @@ pub(super) fn on_textbox(rt: &Runtime<Desk>, x: f32, y: f32) -> bool {
     };
     rt.elements()
         .into_iter()
-        .filter(|e| e.role == "textbox")
+        .filter(crate::desk::native_input::editor_candidate)
         .any(|e| {
             let Some(rest) = picked.path().strip_prefix(&e.path) else {
                 return false;

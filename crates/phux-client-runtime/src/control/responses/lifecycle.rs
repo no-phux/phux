@@ -364,6 +364,18 @@ impl ControlPlane {
             self.warm_sessions.clear();
             self.subscriptions.clear(Origin::SessionAttach);
             self.subscriptions.clear(Origin::AttachResource);
+            // Event subscriptions end with the attach (`docs/protocol.md`),
+            // so with no events, sessions ending later would stay listed
+            // for good. Subscribe again from the last applied event, and
+            // reread the topology for whatever changed in between.
+            let after_seq = Some(self.organization.journal_seq())
+                .filter(|seq| *seq > 0)
+                .or(self.options.event_after_seq);
+            self.queue_frame(&FrameKind::SubscribeEvents {
+                terminal: None,
+                after_seq,
+            });
+            self.queue_refresh_topology();
         }
         self.push_event(Event::Detached {
             reason,

@@ -56,6 +56,11 @@ grok |  |  | grok/working.txt | working screen-status-elapsed-backstop
 grok | grok |  | grok/blocked_trust.txt | blocked folder-trust-dialog
 grok | grok |  | grok/idle_prompt.txt | nothing
 grok | grok |  | @grok-quoted-dialog | not-blocked
+grok |  |  | grok/v116_working.txt | working screen-status-elapsed-backstop
+grok | grok |  | grok/v116_idle_prompt.txt | nothing
+grok |  |  | grok/blocked_approval.txt | blocked tool-approval-dialog
+grok | Delete probe.txt then reply ok - grok |  | grok/blocked_approval.txt | blocked tool-approval-dialog
+grok | grok |  | @grok-quoted-approval | not-blocked
 amp | \u{280a} Terminal haiku - amp - /tmp/ws |  | @amp-idle | working title-busy-spinner
 amp |  |  | @amp-working | working prompt-box-activity-footer
 amp | Terminal haiku - amp - /tmp/ws |  | @amp-idle | nothing

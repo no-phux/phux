@@ -2,6 +2,7 @@ import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
 import { writeSection } from "./changelog-section.ts";
 import { main as dispatchIntegrations } from "./dispatch-integrations.ts";
+import { isCommitChannel } from "./manifest.ts";
 import { main as nextPlan } from "./next-plan.ts";
 import { ciGreen, main as publishPlan } from "./publish-plan.ts";
 import { releaseStatus } from "./status.ts";
@@ -30,12 +31,14 @@ export const commands: Record<string, Command> = {
   },
   "release-manifest": releaseManifest,
   "next-plan": {
-    summary: "Decide which products next.yml rebuilds for a green main SHA (outputs).",
-    usage: "SHA",
+    summary: "Decide whether next.yml rebuilds the CLI for a channel's green SHA (outputs).",
+    usage: "next|blood SHA",
     run(args) {
-      const [sha, ...extra] = parseArgs({ args, allowPositionals: true }).positionals;
-      if (sha === undefined || extra.length > 0) throw new UsageError("expected one SHA");
-      return nextPlan(sha);
+      const [channel, sha, ...extra] = parseArgs({ args, allowPositionals: true }).positionals;
+      if (!isCommitChannel(channel) || sha === undefined || extra.length > 0) {
+        throw new UsageError("expected next or blood, then one SHA");
+      }
+      return nextPlan(channel, sha);
     },
   },
   "dispatch-integration-publishes": {

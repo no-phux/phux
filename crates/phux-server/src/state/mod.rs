@@ -18,6 +18,8 @@ use phux_protocol::ids::GroupId;
 mod app_slots;
 mod approvals;
 mod bindings;
+mod blocks;
+pub use blocks::configure_block_model;
 mod client;
 mod client_table;
 mod conditional_kill;
@@ -38,6 +40,7 @@ mod legacy_snapshot;
 
 mod lifecycle_state;
 mod metadata;
+mod notes;
 mod org;
 mod plugin_startup;
 mod policy;
@@ -85,7 +88,7 @@ use lease_table::LeaseTable;
 use lifecycle_state::Lifecycle;
 pub(crate) use metadata::{KeepEmptyOutcome, ServerInterceptedKey};
 pub use metadata::{MetadataSetOutcome, MetadataStore, RenameOutcome};
-#[cfg(test)]
+#[cfg(any(test, feature = "line2"))]
 pub(crate) use org::OsKeys;
 pub(crate) use org::ensure_arrangements;
 pub use org::{ActivationToken, OrgCommit, Reconciled, TerminalTarget, fresh_org, now_stamp};
@@ -190,6 +193,8 @@ pub struct ServerState {
     clipboard_pastes: crate::runtime::clipboard::Pastes,
     /// Closes waiting out their Undo Close grace.
     held_closes: crate::runtime::undo_close::Held,
+    /// Holds client frames while an upgrade carries the state across.
+    upgrade_gate: crate::runtime::upgrade::gate::Gate,
     /// Event-hook dispatcher; `None` when no hooks are configured (firing
     /// is then a no-op).
     hook_dispatcher: Option<crate::hooks::HookDispatcher>,
@@ -198,7 +203,9 @@ pub struct ServerState {
     plugin_startup: Option<crate::plugin_startup::StartupHandle>,
     /// Rung on a config reload to re-read `[[mirrors]]`; `None` until the
     /// standing-mirror supervisor is installed.
-    standing_mirrors: Option<std::sync::Arc<tokio::sync::Notify>>,
+    standing: Option<crate::runtime::standing::StandingHandle>,
+    /// The config a reload diffs against, by top-level section.
+    config_sections: crate::runtime::ConfigSections,
     /// Who wrote each `phux.push/v1/<device>` grant, and what was last
     /// pushed to it (ADR-0155).
     push_grants: crate::push::PushGrants,
@@ -312,7 +319,22 @@ impl ServerState {
         &mut self.open_urls
     }
 
-    /// The pastes waiting on a client's answer.
+    /// What holds client frames while an upgrade carries the state across.
+    pub(crate) const fn upgrade_gate(&self) -> &crate::runtime::upgrade::gate::Gate {
+        &self.upgrade_gate
+    }
+
+    /// Whether `resource` was closed and only waits out its undo time.
+    pub(crate) fn is_closed_away(&self, resource: phux_core::ids::ResourceId) -> bool {
+        (self.registry().resource_key(resource)).is_some_and(|key| self.held_closes.is_away(&key))
+    }
+
+    /// The closes waiting out their undo time.
+    pub(crate) const fn held_closes(&self) -> &crate::runtime::undo_close::Held {
+        &self.held_closes
+    }
+
+    /// The same, to change.
     pub(crate) const fn held_closes_mut(&mut self) -> &mut crate::runtime::undo_close::Held {
         &mut self.held_closes
     }
@@ -356,6 +378,11 @@ thread_local! {
     };
 }
 
+#[cfg(any(test, feature = "testing"))]
+thread_local! {
+    static LOCKS: Cell<u64> = const { Cell::new(0) };
+}
+
 /// Restores the previous [`BORROWED_STATE`] cell, including on unwind.
 struct ClearBorrowed(BorrowedState);
 
@@ -388,6 +415,13 @@ impl SharedState {
         Self(state)
     }
 
+    /// Times this thread took a server's state lock.
+    #[cfg(any(test, feature = "testing"))]
+    #[must_use]
+    pub fn locks_taken() -> u64 {
+        LOCKS.with(Cell::get)
+    }
+
     /// Lock the state (prefer [`Self::with`] / `Self::with_mut`).
     ///
     /// # Panics
@@ -396,6 +430,8 @@ impl SharedState {
     /// possibly inconsistent state is worse.
     #[allow(clippy::expect_used, reason = "poison panic is the intended behavior")]
     pub fn lock(&self) -> MutexGuard<'_, ServerState> {
+        #[cfg(any(test, feature = "testing"))]
+        LOCKS.with(|locks| locks.set(locks.get() + 1));
         self.0.lock().expect("ServerState mutex poisoned")
     }
 

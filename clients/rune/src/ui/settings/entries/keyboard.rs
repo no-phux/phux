@@ -20,10 +20,7 @@ const ALIASES: &str = "keyboard shortcut shortcuts keybinding keybindings key bi
 
 /// The palette commands Keyboard lists.
 pub(super) fn commands() -> impl Iterator<Item = Shortcut> {
-    COMMANDS
-        .iter()
-        .filter(|c| c.listed && c.action != Shortcut::Bare)
-        .map(|c| c.action)
+    COMMANDS.iter().filter(|c| c.listed).map(|c| c.action)
 }
 
 /// What search reads in `action`'s row: its title, detail, shortcut and

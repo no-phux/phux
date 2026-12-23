@@ -229,7 +229,7 @@ fn terminal_only_verbs_refuse_every_document_kind() {
             &["paste", "--json", id, "hi"],
             &["resize", "--json", id, "80x24"],
             &["upload", "--json", id, file],
-            &["take", "--json", id],
+            &["take", "--json", "--ttl", "30", id],
             &["give", "--json", id],
             &["signal", "--json", id, "freeze"],
             &["ask", "--json", id, "ok?"],

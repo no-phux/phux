@@ -3,9 +3,11 @@ import { PhuxCli } from "../../runtime/src/adapter.js";
 import { registerOmpLifecycle } from "./lifecycle.js";
 import { registerOmpMail } from "./mail.js";
 import { normalizeTerminalIdentity } from "../../runtime/src/awareness.js";
+import { confirmOwnPane } from "../../runtime/src/own-pane.js";
 import { PhuxError } from "../../runtime/src/errors.js";
 import { boundedResult, createPhuxTools, type ToolContext } from "../../runtime/src/tools.js";
 import { transcriptMode } from "../../runtime/src/transcript.js";
+import { reportOnce, setIntegrationUpdate } from "../../runtime/src/version-gate.js";
 
 const SELECTION_ENTRY = "sh.phux.omp.selected-target";
 const DIRECT_TARGET = /^(?:[^\s/@]+\/)?@[0-9]+$/;
@@ -24,7 +26,10 @@ const CONTROL_GUIDANCE =
 
 /** Native OMP extension. All executable runtime code is bundled into dist/index.js. */
 export default function phuxExtension(pi: ExtensionAPI): void {
-  const environment = { ...process.env };
+  setIntegrationUpdate("omp plugin install @phux/omp");
+  const environment = confirmOwnPane({ ...process.env }, {
+    onProblem: (problem) => console.warn(`[phux] ${problem}`),
+  });
   const parentTarget = normalizeTerminalIdentity(environment.PHUX_TERMINAL_ID) ?? undefined;
   if (parentTarget !== undefined && !DIRECT_TARGET.test(parentTarget)) {
     throw new Error("Invalid PHUX_TERMINAL_ID; refusing to load phux without a reliable hosting-pane guard");
@@ -47,7 +52,7 @@ export default function phuxExtension(pi: ExtensionAPI): void {
     registerOmpMail(pi, {
       env: environment,
       executable: environment.PHUX_BIN || "phux",
-      onError: (error) => console.warn(`[phux] mail: ${error instanceof Error ? error.message : String(error)}`),
+      onError: reportOnce((error) => console.warn(`[phux] mail: ${error instanceof Error ? error.message : String(error)}`)),
     });
   }
 

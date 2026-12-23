@@ -80,10 +80,11 @@ pub(super) fn org_command() -> impl Strategy<Value = Command> {
             proptest::option::of(launch()),
             proptest::option::of(name()),
             any::<bool>(),
-            any::<bool>()
+            any::<bool>(),
+            proptest::option::of(any::<u32>())
         )
             .prop_map(
-                |(operation, session, kind, launch, name, retain, deferred)| {
+                |(operation, session, kind, launch, name, retain, deferred, retain_secs)| {
                     Command::ResourceCreate {
                         placement: None,
                         operation,
@@ -101,6 +102,7 @@ pub(super) fn org_command() -> impl Strategy<Value = Command> {
                         } else {
                             LaunchMode::Immediate
                         },
+                        retain_secs,
                     }
                 }
             ),

@@ -122,15 +122,38 @@ impl Desk {
         lifetime: SessionLifetime,
         cwd: Option<String>,
     ) {
-        let Some(client) = &self.connection.client else {
-            return;
-        };
         let launch =
             phux_protocol::wire::frame::LaunchSpec::new(command.unwrap_or_default()).with_cwd(cwd);
+        self.submit_session(name, lifetime, launch);
+    }
+
+    /// The bare window's session (`desk/bare.rs`): ephemeral, its one pane
+    /// running `command` and born at `size`, the grid the window will give
+    /// it, so its program never draws for the host's default grid first.
+    /// The create's operation, when it was submitted.
+    pub(in crate::desk) fn create_bare_session(
+        &mut self,
+        name: String,
+        command: Vec<String>,
+        size: Option<(u16, u16)>,
+    ) -> Option<phux_protocol::ids::OperationId> {
+        let launch = phux_protocol::wire::frame::LaunchSpec::new(command)
+            .with_cwd(self.focused_cwd())
+            .with_size(size);
+        self.submit_session(name, SessionLifetime::Ephemeral, launch)
+    }
+
+    fn submit_session(
+        &mut self,
+        name: String,
+        lifetime: SessionLifetime,
+        launch: phux_protocol::wire::frame::LaunchSpec,
+    ) -> Option<phux_protocol::ids::OperationId> {
+        let client = self.connection.client.as_ref()?;
         let submission = client.with_control(|control| {
             control.create_session(name.clone(), lifetime, Some(Box::new(launch)))
         });
-        self.select_submitted_session(name, submission);
+        self.select_submitted_session(name, submission)
     }
 
     /// The host resolves existence; the replica never decides whether to create.
@@ -150,30 +173,33 @@ impl Desk {
         self.select_submitted_session(name, submission);
     }
 
+    /// The operation the window now waits on, when the host took it.
     fn select_submitted_session(
         &mut self,
         name: String,
         submission: phux_client_runtime::control::WorkflowSubmission,
-    ) {
-        match submission {
+    ) -> Option<phux_protocol::ids::OperationId> {
+        let submitted = match submission {
             phux_client_runtime::control::WorkflowSubmission::Journaled { operation, .. } => {
                 self.link.creating = Some(operation);
                 self.link.created = None;
                 self.link.created_target = None;
                 self.link.uncertain_session = None;
+                operation
             }
             phux_client_runtime::control::WorkflowSubmission::NotQueued { reason } => {
                 let why = crate::desk::outcome::not_queued_words(&reason);
                 self.connection.error = Some(format!("Couldn't create session: {why}."));
-                return;
+                return None;
             }
             phux_client_runtime::control::WorkflowSubmission::Queued { .. } => {
                 unreachable!("session creates are journaled")
             }
-        }
+        };
         // Show its seed pane once the topology lists it as selected; the
         // current terminal stays until then.
         self.wait_for_session(name);
+        Some(submitted)
     }
 
     /// Forget a selection whose receipt or committed key belongs to a retired
@@ -197,18 +223,12 @@ impl Desk {
             .as_ref()
             .map(|_| SessionUncertainty::InterruptedQuick);
         self.drop_creation_selection();
+        self.bare_creation_dropped();
         self.say(NoticeKind::Error, "Session selection interrupted by a connection change. Check the server’s sessions before retrying.");
         true
     }
 
     fn drop_creation_selection(&mut self) {
-        if self
-            .bare
-            .as_ref()
-            .is_some_and(|bare| self.connection.pending_session.as_ref() == Some(&bare.session))
-        {
-            self.bare = None;
-        }
         self.connection.pending_session = None;
         self.connection.pending_session_origin = None;
     }
@@ -221,6 +241,9 @@ impl Desk {
         operation: phux_protocol::ids::OperationId,
         outcome: &phux_client_core::org_ops::OrgOutcome,
     ) -> bool {
+        if self.bare_left_create(operation, outcome) {
+            return true;
+        }
         if self.link.creating != Some(operation) {
             return false;
         }
@@ -230,11 +253,7 @@ impl Desk {
                 self.link.created = receipt.session;
                 self.link.created_target = None;
                 self.connection.pending_session_origin = self.connection.callback_fence();
-                if let Some(bare) = &mut self.bare
-                    && self.connection.pending_session.as_ref() == Some(&bare.session)
-                {
-                    bare.key = receipt.session;
-                }
+                self.bare_created(operation, receipt.session);
                 if self.link.created.is_none() {
                     self.link.uncertain_session = Some(SessionUncertainty::Operation(operation));
                     self.drop_creation_selection();
@@ -258,6 +277,9 @@ impl Desk {
                 self.link.created = None;
                 self.link.created_target = None;
                 self.drop_creation_selection();
+                let unknown =
+                    matches!(other, phux_client_core::org_ops::OrgOutcome::Unknown { .. });
+                self.bare_create_failed(operation, unknown);
                 self.connection.error = Some(format!(
                     "The new session didn't finish: {}.",
                     crate::desk::outcome::outcome_words(other)

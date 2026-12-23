@@ -141,7 +141,7 @@ test.each(["2026-11-23T00:30:00Z", READY])(
     const { data, client } = fixture();
     data[TIMELINE] = [
       { event: "ready_for_review", created_at: "2026-11-23T00:00:00Z" },
-      { event: "converted_to_draft", created_at: "2026-11-23T00:45:00Z" },
+      { event: "convert_to_draft", created_at: "2026-11-23T00:45:00Z" },
       { event: "ready_for_review", created_at: READY },
     ];
     data[query("ci.yml")] = {
@@ -230,7 +230,10 @@ test.each(["head", "base", "draft", "updated_at", "timeline", "ci-run", "lint-ru
         data[PULL] = { ...table(data[PULL]), ...table(changes[race]) };
       }
       if (race === "timeline" && path === TIMELINE && count === 2) {
-        data[TIMELINE] = [{ event: "converted_to_draft", created_at: LATER }];
+        data[TIMELINE] = [
+          { event: "ready_for_review", created_at: READY },
+          { event: "convert_to_draft", created_at: LATER },
+        ];
       }
       const workflow = race === "ci-run" ? "ci.yml" : "commitlint.yml";
       if (race.endsWith("-run") && path === query(workflow) && count === 2) {

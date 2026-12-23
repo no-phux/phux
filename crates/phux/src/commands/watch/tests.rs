@@ -76,6 +76,7 @@ fn watch_json_lines_carry_each_events_fields() {
                 question: "Deploy to prod?".to_owned(),
                 suggestions: vec!["Yes".to_owned(), "No".to_owned(), "Hold".to_owned()],
                 elapsed_seconds: None,
+                resource: None,
             },
             Some("@9"),
             json!({
@@ -176,6 +177,7 @@ fn every_event() -> Vec<AgentEvent> {
             question: "?".to_owned(),
             suggestions: Vec::new(),
             elapsed_seconds: None,
+            resource: None,
         },
         AgentEvent::CwdChanged {
             cwd: "/tmp".to_owned(),

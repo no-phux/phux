@@ -235,7 +235,7 @@ impl Live {
     /// pane parks warm for [`WARM_GRACE`], and a new one is asked for now.
     #[cfg(test)]
     pub(super) fn show(&mut self, shown: &[(ResourceId, String)], now: Instant) -> bool {
-        self.sync_shown(shown, None, now, true).0
+        self.sync_shown(shown, |_, _| true, now, true).0
     }
 
     /// Like [`Self::show`], returning any receipt-only messages and retiring
@@ -243,10 +243,10 @@ impl Live {
     pub(super) fn show_with_topology(
         &mut self,
         shown: &[(ResourceId, String)],
-        live_ids: Option<&HashSet<ResourceId>>,
+        listed: impl Fn(&ResourceId, &str) -> bool,
         now: Instant,
     ) -> (bool, Vec<Delivery>, HashSet<String>) {
-        self.sync_shown(shown, live_ids, now, true)
+        self.sync_shown(shown, listed, now, true)
     }
 
     /// Drop each connection no pane follows a session on.
@@ -255,15 +255,20 @@ impl Live {
         self.conns.retain(|url, conn| {
             let generation = conn.generation;
             let follows = |pane: &Pane| pane.reach.follows(url, generation);
-            let sessions = Arc::make_mut(&mut conn.sessions);
-            sessions.retain(|session| {
+            if !panes.values().any(follows) {
+                return false;
+            }
+            let session_followed = |session: &String| {
                 panes
                     .values()
-                    .filter(|pane| follows(pane))
-                    .any(|pane| &pane.native == session)
-            });
+                    .any(|pane| follows(pane) && &pane.native == session)
+            };
+            if !conn.sessions.iter().all(session_followed) {
+                Arc::make_mut(&mut conn.sessions).retain(session_followed);
+            }
+            // Lookups can retire independently of the followed sessions.
             conn.prune_session_state();
-            panes.values().any(follows)
+            true
         });
     }
 
@@ -272,26 +277,26 @@ impl Live {
     /// down a while asks again for each of its open panes. Warm-only
     /// connections do not consume rechecks while hidden.
     pub(super) fn due(&mut self, now: Instant) -> Vec<(ResourceId, u64)> {
-        let open_urls: HashSet<String> = self
-            .panes
-            .values()
-            .filter_map(|pane| match &pane.reach {
-                Reach::Open { url } => Some(url.clone()),
-                _ => None,
-            })
-            .collect();
-        let rechecked: HashMap<String, u64> = self
-            .conns
-            .iter_mut()
-            .filter(|(url, conn)| {
-                open_urls.contains(*url) && conn.recheck.is_some_and(|at| at <= now)
-            })
-            .map(|(url, conn)| {
-                conn.recheck = None;
-                conn.rechecks += 1;
-                (url.clone(), conn.generation)
-            })
-            .collect();
+        let rechecked: HashMap<String, u64> = {
+            let panes = &self.panes;
+            self.conns
+                .iter_mut()
+                .filter(|(url, conn)| {
+                    conn.recheck.is_some_and(|at| at <= now)
+                        && panes.values().any(|pane| {
+                            matches!(
+                                &pane.reach,
+                                Reach::Open { url: open } if open.as_str() == url.as_str()
+                            )
+                        })
+                })
+                .map(|(url, conn)| {
+                    conn.recheck = None;
+                    conn.rechecks += 1;
+                    (url.clone(), conn.generation)
+                })
+                .collect()
+        };
         let mut asks = Vec::new();
         for (id, pane) in &mut self.panes {
             pane.reach = match &mut pane.reach {
@@ -419,31 +424,23 @@ impl Live {
     /// window's next wake. Warm-only connections wake only for their expiry,
     /// never spinning on hidden stream rechecks or read retries.
     pub(super) fn next(&self, now: Instant) -> Option<Duration> {
-        let open_urls: HashSet<&str> = self
-            .panes
-            .values()
-            .filter_map(|pane| match &pane.reach {
-                Reach::Open { url } => Some(url.as_str()),
-                _ => None,
-            })
-            .collect();
         let panes = self.panes.values().filter_map(|pane| match &pane.reach {
             Reach::Due { at, .. } | Reach::Warm { until: at, .. } => Some(*at),
             _ => None,
         });
-        let conns = self
-            .conns
-            .iter()
-            .filter(|(url, _)| open_urls.contains(url.as_str()))
-            .filter_map(|(_, conn)| conn.recheck);
-        let reads = self
-            .conns
-            .iter()
-            .filter(|(url, _)| open_urls.contains(url.as_str()))
-            .filter_map(|(_, conn)| conn.next_read_retry());
+        let conns = self.conns.iter().filter_map(|(url, conn)| {
+            let at = conn
+                .recheck
+                .into_iter()
+                .chain(conn.next_read_retry())
+                .min()?;
+            self.panes
+                .values()
+                .any(|pane| matches!(&pane.reach, Reach::Open { url: open } if open == url))
+                .then_some(at)
+        });
         panes
             .chain(conns)
-            .chain(reads)
             .min()
             .map(|at| at.saturating_duration_since(now))
     }

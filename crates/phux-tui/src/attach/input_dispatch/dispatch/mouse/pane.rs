@@ -177,9 +177,11 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     /// a word, triple a line; Alt-drag selects a rectangle.
     fn begin_drag_to_copy(&mut self, routed: &MouseEvent, target: &ResourceId) -> bool {
         let force_copy = routed.mods.contains(ModSet::CTRL);
-        if !is_left_press(routed)
-            || (!force_copy && !pane_ignores_mouse(self.ctx.engine_kernel, target))
-        {
+        // An exited pane's mode is a leftover: no process reads the mouse.
+        let claimed = force_copy
+            || pane_ignores_mouse(self.ctx.engine_kernel, target)
+            || crate::attach::pane_state::pane_exited(self.panes, target);
+        if !is_left_press(routed) || !claimed {
             return false;
         }
         let rect = focused_pane_rect(self.ctx, self.focused_resource.as_ref());
@@ -194,7 +196,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
                     }))
                     .ok()?;
                 terminal
-                    .point_from_grid_ref(&cell, PointSpace::Screen)
+                    .point_from_grid_ref(cell, PointSpace::Screen)
                     .ok()?
             })
             .map(|point| ScreenSelectionPoint {

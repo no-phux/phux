@@ -17,6 +17,7 @@ fn ask(desk: &mut Desk, id: &str) {
             text: "Run checks?".into(),
             suggestions: vec![],
             waiting_seconds: None,
+            resource: None,
         },
         &[],
     );

@@ -27,13 +27,19 @@ impl ServerState {
         &mut self.sessions.registry
     }
 
+    /// Change records without a request, as only a test does.
+    #[cfg(test)]
+    pub(crate) fn rewrite_records(&mut self, transition: &phux_core::Transition) {
+        self.sessions.rewrite(transition);
+    }
+
     /// Mark `session` as touched by attach/input/focus activity.
     pub fn touch_session(&mut self, session: SessionId) {
         self.sessions.touch(session);
     }
 
     /// The session's default resource, regardless of kind: its recent member,
-    /// first arranged member, or oldest member. Terminal compatibility commands
+    /// first arranged member, or oldest member not already closed. Terminal compatibility commands
     /// deliberately keep using `SessionTable::default_pane_of`.
     #[must_use]
     pub(crate) fn active_resource_of_session(&self, session: SessionId) -> Option<ResourceId> {
@@ -48,7 +54,11 @@ impl ServerState {
                     .and_then(|arrangement| arrangement.resources().into_iter().next())
                     .and_then(|key| self.registry().resource_id(&key))
             })
-            .or_else(|| self.registry().members(session).into_iter().next())
+            .or_else(|| {
+                let members = self.registry().members(session);
+                let open = members.iter().find(|id| !self.is_closed_away(**id));
+                open.or_else(|| members.first()).copied()
+            })
     }
 
     /// Live or activating session members, in membership order, of every kind.
@@ -229,7 +239,7 @@ impl ServerState {
     }
 
     /// Sessions whose every Terminal member is in `targets` (and that have
-    /// one): what a legacy group kill deletes once it has emptied them.
+    /// one): what an explicit session end deletes once it has emptied them.
     #[must_use]
     pub(crate) fn sessions_covered_by(&self, targets: &[ResourceId]) -> Vec<SessionId> {
         self.sessions

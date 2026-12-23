@@ -110,7 +110,7 @@ fn frames(
                 } else {
                     "find-close"
                 },
-                rune::accesskit::Action::Focus,
+                rune::a11y::Action::Focus,
                 None,
             );
             settle_for_snapshot(&mut rt);
@@ -124,7 +124,7 @@ fn frames(
                 } else {
                     "find-close"
                 },
-                rune::accesskit::Action::Focus,
+                rune::a11y::Action::Focus,
                 None,
             );
             settle_for_snapshot(&mut rt);

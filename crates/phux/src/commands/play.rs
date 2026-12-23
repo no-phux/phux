@@ -298,7 +298,8 @@ fn run_writer(args: &Request<'_>) -> ExitCode {
         Ok(rt) => rt,
         Err(code) => return code,
     };
-    let pane = own_pane();
+    // Outside a pane: play the bytes, resize nothing.
+    let pane = crate::environment::own_terminal_id_on(&socket_path).map(ResourceId::local);
 
     // Best-effort: keep the line discipline from rewriting recorded bytes and
     // from echoing stray keystrokes into a frame.
@@ -406,12 +407,6 @@ fn fit(
         )
         .as_bytes(),
     );
-}
-
-/// The pane this process runs in, from the injected `PHUX_TERMINAL_ID`.
-/// `None` outside a pane degrades to "play the bytes, resize nothing".
-fn own_pane() -> Option<ResourceId> {
-    crate::environment::own_terminal_id().map(ResourceId::local)
 }
 
 /// Stop the tty's line discipline from editing the recording: clear `OPOST`

@@ -30,6 +30,81 @@ pub(super) struct ReconnectConfig {
     pub(super) cols: u16,
     pub(super) rows: u16,
     pub(super) input_delivery: Rc<RefCell<crate::session::input_delivery::InputDelivery>>,
+    pub(super) live: LiveClient,
+}
+
+/// The client currently serving a self-reconnecting connection, from
+/// [`Client::enable_auto_reconnect`]. Each redial swaps in a fresh client; a
+/// resize while the transport is down is kept for the next attach.
+#[derive(Clone, Default)]
+pub struct LiveClient(Rc<RefCell<LiveSlot>>);
+
+#[derive(Default)]
+struct LiveSlot {
+    app: std::rc::Weak<RefCell<App>>,
+    pending_size: Option<(u16, u16)>,
+}
+
+impl LiveClient {
+    /// Follow `app`, applying a resize that arrived while it was dialing.
+    pub(super) fn serve(&self, app: &Rc<RefCell<App>>) {
+        let pending = {
+            let mut slot = self.0.borrow_mut();
+            slot.app = Rc::downgrade(app);
+            slot.pending_size.take()
+        };
+        if let Some((cols, rows)) = pending {
+            self.resize(cols, rows);
+        }
+    }
+
+    /// Resize the attached terminal, or the next one a redial attaches.
+    pub fn resize(&self, cols: u16, rows: u16) {
+        let app = self.0.borrow().app.upgrade();
+        match app.filter(|app| !app.borrow().session.is_failed()) {
+            Some(app) => super::handle::resize_app(&app, cols, rows),
+            None => self.0.borrow_mut().pending_size = Some((cols, rows)),
+        }
+    }
+}
+
+/// Redial delay after `attempt` failures in a row: 0.5 s doubling to a 15 s
+/// cap, up to a quarter early by `jitter` (0..1) so pages don't redial in step.
+#[must_use]
+pub fn backoff_ms(attempt: u32, jitter: f64) -> u32 {
+    let base = 500u32.saturating_mul(1 << attempt.min(5)).min(15_000);
+    base - (f64::from(base / 4) * jitter.clamp(0.0, 1.0)) as u32
+}
+
+/// Wait `ms`, or less: the page coming back online or to a visible tab
+/// redials now.
+async fn redial_pause(ms: u32) {
+    let (tx, rx) = oneshot::channel::<()>();
+    let tx = RefCell::new(Some(tx));
+    let wake = Closure::<dyn FnMut()>::new(move || {
+        let visible = web_sys::window()
+            .and_then(|window| window.document())
+            .is_none_or(|document| !document.hidden());
+        if let Some(tx) = tx.borrow_mut().take_if(|_| visible) {
+            let _ = tx.send(());
+        }
+    });
+    let window = web_sys::window();
+    let targets = [
+        window
+            .clone()
+            .map(|window| (web_sys::EventTarget::from(window), "online")),
+        window
+            .and_then(|window| window.document())
+            .map(|document| (document.into(), "visibilitychange")),
+    ];
+    for (target, kind) in targets.iter().flatten() {
+        let _ = target.add_event_listener_with_callback(kind, wake.as_ref().unchecked_ref());
+    }
+    let _ = select(TimeoutFuture::new(ms), rx).await;
+    for (target, kind) in targets.iter().flatten() {
+        let _ = target.remove_event_listener_with_callback(kind, wake.as_ref().unchecked_ref());
+    }
 }
 
 impl<T> Attempt<T> {
@@ -246,10 +321,14 @@ async fn complete_establishment(
     Ok(establishment.complete())
 }
 
-pub(super) fn spawn_reconnect(config: ReconnectConfig) {
+pub(super) fn spawn_reconnect(mut config: ReconnectConfig) {
     wasm_bindgen_futures::spawn_local(async move {
         TimeoutFuture::new(250).await;
+        let mut failures = 0;
         loop {
+            if let Some((cols, rows)) = config.live.0.borrow_mut().pending_size.take() {
+                (config.cols, config.rows) = (cols.max(1), rows.max(1));
+            }
             for (delivery_id, report) in config.input_delivery.borrow_mut().expire_disconnected() {
                 super::app::publish_input_report(&config.canvas, delivery_id, &report);
             }
@@ -273,7 +352,7 @@ pub(super) fn spawn_reconnect(config: ReconnectConfig) {
                         }
                         app.request_paint();
                     }
-                    client.enable_auto_reconnect(&config.ws_url, config.token.as_deref());
+                    client.supervise(&config.ws_url, config.token.as_deref(), config.live);
                     return;
                 }
                 Err(error) => {
@@ -286,7 +365,8 @@ pub(super) fn spawn_reconnect(config: ReconnectConfig) {
                         mark_incompatible(&config.canvas, &message);
                         return;
                     }
-                    TimeoutFuture::new(1_000).await;
+                    redial_pause(backoff_ms(failures, js_sys::Math::random())).await;
+                    failures += 1;
                 }
             }
         }

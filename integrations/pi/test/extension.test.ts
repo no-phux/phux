@@ -142,10 +142,10 @@ test("selects and persists RPC targets through standard UI without invoking cust
   assert.deepEqual([...commands.keys()], ["phux", "phux-status", "phux-attach"]);
   assert.deepEqual(tools, [
     "phux_paste", "phux_agent_prompt", "phux_agent_wait", "phux_resource_wait", "phux_status", "phux_runtime_info",
-    "phux_list", "phux_create", "phux_snapshot", "phux_send_keys", "phux_run", "phux_wait",
-    "phux_panes", "phux_spawn", "phux_launch", "phux_insert_pane", "phux_move_pane", "phux_swap_pane",
+    "phux_ls", "phux_new", "phux_snapshot", "phux_send_keys", "phux_run", "phux_wait",
+    "phux_agent_list", "phux_spawn", "phux_launch", "phux_insert_pane", "phux_move_pane", "phux_swap_pane",
     "phux_kill", "phux_signal",
-    "phux_tag", "phux_ask", "phux_watch_events",
+    "phux_tag", "phux_ask", "phux_watch",
     "phux_rendered_snapshot", "phux_targets",
     "phux_documents", "phux_tree_snapshot", "phux_tree_wait", "phux_surface_snapshot",
   ]);

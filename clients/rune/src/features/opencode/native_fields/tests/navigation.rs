@@ -4,7 +4,7 @@
 //! owner, a dock or picker, and a stale source still refuse it.
 
 use phux_protocol::native_agent::{NativeCapabilities, NativeQuestion, NativeView};
-use rune::accesskit::Action as Accessibility;
+use rune::a11y::Action as Accessibility;
 
 use super::*;
 use crate::desk::native_input::{Bridge, feature_field_focused};
@@ -36,7 +36,7 @@ fn composing_prompt(rt: &mut Runtime<Desk>) -> Bridge {
 
 #[test]
 fn native_model_search_owns_only_this_drawer_visit() {
-    use session_view::pickers::PickerHost as _;
+    use opencode_pickers::PickerHost as _;
     let (_replica, mut rt, writes, _said) = fixture(true, true);
     let mut bridge = focus_prompt(&mut rt, "keep me");
     let prompt = bridge.snapshot(&rt);

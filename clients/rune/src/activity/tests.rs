@@ -20,6 +20,7 @@ fn a_question_is_kept_until_the_level_retracts_it() {
         text: "Ship it?".to_owned(),
         suggestions: vec!["yes".to_owned(), "no".to_owned()],
         waiting_seconds: Some(3),
+        resource: None,
     };
     a.apply(&asked, &[]);
     assert_eq!(a.ask(&id(1)).map(|ask| ask.id.as_str()), Some("q1"));
@@ -105,6 +106,7 @@ fn a_question_announced_again_keeps_its_wait() {
         text: "Ship it?".to_owned(),
         suggestions: Vec::new(),
         waiting_seconds: Some(seconds),
+        resource: None,
     };
     let mut a = Activities::default();
     assert!(a.apply(&asked(1), &[]));
@@ -173,6 +175,7 @@ fn only_acp_questions_refuse_typing() {
         text: String::new(),
         suggestions: Vec::new(),
         since: None,
+        surface: None,
     };
     assert!(ask("q1").typed());
     assert!(!ask("acp-question:1").typed());

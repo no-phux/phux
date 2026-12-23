@@ -166,6 +166,22 @@ fn wait_until_meets_the_marker_or_times_out() {
     };
     assert_eq!(wait("WAIT_MARKER_XYZ", "5"), 0);
     assert_eq!(wait("STRING_THAT_NEVER_APPEARS_QZX", "1"), 124);
+    // `--json` prints the screen with `phux_wait`'s `outcome` and `polls`.
+    for (marker, outcome, exit) in [
+        ("WAIT_MARKER_XYZ", "met", 0),
+        ("STRING_THAT_NEVER_APPEARS_QZX", "timed_out", 124),
+    ] {
+        let argv = ["wait", "@1", "--json", "--until", marker, "--timeout", "1"];
+        let (code, stdout, stderr) = server.run(&argv);
+        assert_eq!(code, exit, "{stderr}");
+        let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap_or_default();
+        assert_eq!(doc["outcome"], outcome, "{stdout}");
+        assert!(
+            doc["polls"].as_u64().is_some_and(|polls| polls > 0),
+            "{doc}"
+        );
+        assert!(doc["lines"].is_array(), "{doc}");
+    }
 }
 
 #[test]
@@ -256,6 +272,7 @@ fn tag_round_trips_and_drives_the_hash_selector() {
     let doc: serde_json::Value =
         serde_json::from_str(&json_listed).expect("`phux tag ls --json` should emit valid JSON");
     assert_eq!(doc["schema_version"], 1, "document: {doc}");
+    assert_eq!(doc["action"], "ls", "document: {doc}");
     let terminals = doc["terminals"]
         .as_array()
         .expect("`terminals` should be an array");
@@ -310,6 +327,13 @@ fn a_tag_on_two_panes_reaches_both_or_is_refused() {
         serde_json::json!(panes),
         "{receipt}"
     );
+    // The fields `phux_send_keys` returns too.
+    assert_eq!(receipt["pane"], ids[0], "{receipt}");
+    assert_eq!(receipt["events"], 2, "{receipt}");
+    let pasted = run_stdout(&server, &["paste", "--json", &ids[0], "x"]);
+    let pasted: serde_json::Value = serde_json::from_str(&pasted).expect("receipt");
+    assert_eq!(pasted["pane"], ids[0], "{pasted}");
+    assert_eq!(pasted["untrusted"], false, "{pasted}");
     for id in &ids {
         common::await_value(
             "the line in every tagged pane",

@@ -43,6 +43,9 @@ impl Desk {
         self.cancel_quick_move("the main window's connection was replaced");
         self.release_connection_views();
         self.retire_session_creation();
+        // While the old client can still be asked: the new one cannot end
+        // a session it has not heard of.
+        self.drop_bare();
         let next = self.connection.successor();
         let mut old = std::mem::replace(&mut self.connection, next);
         self.link.stage.held = held;

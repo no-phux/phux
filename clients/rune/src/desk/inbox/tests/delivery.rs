@@ -15,6 +15,7 @@ fn fixture() -> (std::sync::Arc<Client>, Runtime<Desk>) {
                 text: "Run checks?".into(),
                 suggestions: vec![],
                 waiting_seconds: None,
+                resource: None,
             },
             &[],
         );
@@ -82,6 +83,7 @@ fn revising_a_question_under_the_same_id_preserves_the_current_draft() {
                 text: "Run the newly added destructive checks?".into(),
                 suggestions: vec![],
                 waiting_seconds: None,
+                resource: None,
             },
             &[],
         );

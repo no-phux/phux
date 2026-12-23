@@ -39,8 +39,23 @@ export function execution(params: { readonly local_timeout_ms?: number }, signal
   return shortExecution(params, signal, defaultMs, "local_timeout_ms must be an integer from 1 through 86405000");
 }
 
-export function operationExecution(params: { readonly local_timeout_ms?: number; readonly timeout_seconds?: number }, signal: AbortSignal | undefined) {
-  return timedExecution(params, signal, execution, "timeout_seconds must be an integer from 1 through 86400; unbounded waits are not supported");
+export function operationExecution(params: { readonly local_timeout_ms?: number; readonly timeout_secs?: number }, signal: AbortSignal | undefined) {
+  return timedExecution(params, signal, execution, "timeout_secs must be an integer from 1 through 86400; unbounded waits are not supported");
+}
+
+/** Accept argument names from before Pi took the MCP server's, without advertising them. Passing both names is left for the schema to refuse. */
+export function renameOldArguments(tool: string, args: unknown): any {
+  if (typeof args !== "object" || args === null || Array.isArray(args)) return args;
+  const renamed: Record<string, unknown> = { ...args };
+  const rename = (old: string, current: string, convert = (value: unknown) => value): void => {
+    if (!(old in renamed) || current in renamed) return;
+    renamed[current] = convert(renamed[old]);
+    delete renamed[old];
+  };
+  rename("timeout_seconds", "timeout_secs");
+  rename("retain_seconds", "retain_secs");
+  if (tool === "phux_watch") rename("duration_ms", "timeout_secs", (ms) => typeof ms === "number" ? Math.max(1, Math.ceil(ms / 1000)) : ms);
+  return renamed;
 }
 
 /** Bound only terminal body text so the result header and truncation notices remain visible. */
@@ -98,7 +113,7 @@ export function renderSummary(
 
 /** Register a tool labelled by its spaced name whose result renders as its one-line summary. */
 export function registerPhuxTool<P extends TSchema>(pi: ExtensionAPI, tool: Omit<ToolDefinition<P, PhuxToolDetails>, "label" | "renderResult">): void {
-  pi.registerTool({ ...tool, label: tool.name.replaceAll("_", " "), renderResult: renderSummary });
+  pi.registerTool({ prepareArguments: (args) => renameOldArguments(tool.name, args), ...tool, label: tool.name.replaceAll("_", " "), renderResult: renderSummary });
 }
 
 /** Bound inventory rows from the start, so the header and the first rows survive a large fleet. */

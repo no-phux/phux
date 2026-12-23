@@ -164,6 +164,52 @@ fn submissions(client: &Client) -> Vec<u32> {
         .collect()
 }
 
+#[test]
+fn queued_send_during_redial_or_before_a_new_epoch_is_observed_keeps_the_draft() {
+    for redial in [true, false] {
+        let (client, mut rt) = phone((393.0, 480.0), false);
+        let (mut bridge, _) = pressed_send(&mut rt, &client);
+        if redial {
+            client.with_control(|control| control.connection_lost(None));
+        } else {
+            rt.state.connection.view_epoch = client.connection_epoch() - 1;
+        }
+        settle_ticks(&mut rt);
+        no_submission(&client);
+        assert_eq!(
+            observation(&rt),
+            json!({"pending_id":null,"last_result":null})
+        );
+        assert_eq!(bridge.snapshot(&rt).text, SECRET);
+    }
+}
+
+#[test]
+fn a_fenced_retry_preserves_the_unknown_receipt_and_draft() {
+    let (client, mut rt) = phone((393.0, 480.0), false);
+    let mut bridge = Bridge::default();
+    press_host_button(&mut rt, "phone-compose");
+    write(&mut bridge, &mut rt, SECRET);
+    let (id, request) = send(&client, &mut rt);
+    let code = ErrorCode::InputDeliveryUnknown;
+    receipt(
+        &client,
+        &mut rt,
+        request,
+        CommandResult::Error {
+            code,
+            message: "uncertain input".into(),
+        },
+    );
+    let settled = expected(id, "unknown", true, false, Some(code.as_wire()), true);
+    assert_eq!(observation(&rt), settled);
+    assert!(client.delivery_fenced(rt.state.active_composer().unwrap().terminal()));
+    press_host_button(&mut rt, "phone-compose-send");
+    no_submission(&client);
+    assert_eq!(observation(&rt), settled);
+    assert_eq!(bridge.snapshot(&rt).text, SECRET);
+}
+
 /// A resize (the keyboard rising) replaces the terminal's generation just
 /// as Send runs. The line waits out the swap on the live attach and goes
 /// exactly once; it is not refused as if the link were down.

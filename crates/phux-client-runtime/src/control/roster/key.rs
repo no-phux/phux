@@ -2,7 +2,8 @@
 
 use phux_protocol::wire::frame::{
     RESOURCE_AGENT_KEY, RESOURCE_ASKED_KEY, RESOURCE_NOTE_KEY, RESOURCE_NOTIFY_KEY,
-    RESOURCE_PANE_OCCUPANT_KEY, RESOURCE_PARENT_KEY, RESOURCE_PORTS_KEY, RESOURCE_UNSEEN_KEY,
+    RESOURCE_PANE_OCCUPANT_KEY, RESOURCE_PARENT_KEY, RESOURCE_PORTS_KEY, RESOURCE_SIZED_BY_KEY,
+    RESOURCE_UNSEEN_KEY,
 };
 
 /// The Terminal-scoped keys every inventoried terminal is subscribed to and
@@ -23,12 +24,14 @@ pub(super) enum RosterKey {
     Parent,
     /// `phux.unseen/v1`: what happened since anyone last looked.
     Unseen,
+    /// `phux.sized-by/v1`: which client's view last set the pane's grid size.
+    SizedBy,
     /// `phux.ports/v1`: the TCP ports its process tree listens on.
     Ports,
 }
 
 impl RosterKey {
-    pub(super) const ALL: [Self; 8] = [
+    pub(super) const ALL: [Self; 9] = [
         Self::Agent,
         Self::Asked,
         Self::Occupant,
@@ -36,6 +39,7 @@ impl RosterKey {
         Self::Notify,
         Self::Parent,
         Self::Unseen,
+        Self::SizedBy,
         Self::Ports,
     ];
 
@@ -48,6 +52,7 @@ impl RosterKey {
             Self::Notify => RESOURCE_NOTIFY_KEY,
             Self::Parent => RESOURCE_PARENT_KEY,
             Self::Unseen => RESOURCE_UNSEEN_KEY,
+            Self::SizedBy => RESOURCE_SIZED_BY_KEY,
             Self::Ports => RESOURCE_PORTS_KEY,
         }
     }
@@ -62,7 +67,13 @@ impl RosterKey {
         // when its own server is attached.
         !matches!(
             self,
-            Self::Occupant | Self::Note | Self::Notify | Self::Parent | Self::Unseen | Self::Ports
+            Self::Occupant
+                | Self::Note
+                | Self::Notify
+                | Self::Parent
+                | Self::Unseen
+                | Self::SizedBy
+                | Self::Ports
         )
     }
 

@@ -18,6 +18,20 @@ const TERMINAL_REPLY_HEADROOM: usize = 16;
 /// credited request forwarded by the actor always finds a slot.
 pub const PTY_WRITER_QUEUE: usize = INPUT_CREDITS + TERMINAL_REPLY_HEADROOM;
 
+/// A place in the order in which input and sizes were asked for. They reach a
+/// pane by different ways, and only this says which came first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Turn(u64);
+
+impl Turn {
+    /// The place of what is asked for now.
+    #[must_use]
+    pub fn now() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        Self(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+    }
+}
+
 /// One pane's input credits. Cloning shares the pool.
 #[derive(Debug, Clone)]
 pub struct InputCreditPool(std::sync::Arc<tokio::sync::Semaphore>);
@@ -35,7 +49,7 @@ impl InputCreditPool {
     #[must_use]
     pub fn try_take(&self) -> Option<InputCredit> {
         self.0.try_acquire().ok()?.forget();
-        Some(InputCredit { pool: self.clone() })
+        Some(self.credit())
     }
 
     /// A credit, waiting until one is returned.
@@ -44,7 +58,14 @@ impl InputCreditPool {
         if let Ok(permit) = self.0.acquire().await {
             permit.forget();
         }
-        InputCredit { pool: self.clone() }
+        self.credit()
+    }
+
+    fn credit(&self) -> InputCredit {
+        InputCredit {
+            pool: self.clone(),
+            turn: Turn::now(),
+        }
     }
 
     /// Credits free right now.
@@ -62,6 +83,8 @@ impl InputCreditPool {
 #[derive(Debug)]
 pub struct InputCredit {
     pool: InputCreditPool,
+    /// Input takes its credit as it comes in, and may be encoded much later.
+    turn: Turn,
 }
 
 impl InputCredit {
@@ -69,6 +92,13 @@ impl InputCredit {
     #[must_use]
     pub fn is_from(&self, pool: &InputCreditPool) -> bool {
         self.pool.is(pool)
+    }
+
+    /// For input that came in at `turn` and waited for this credit.
+    #[must_use]
+    pub const fn since(mut self, turn: Turn) -> Self {
+        self.turn = turn;
+        self
     }
 }
 
@@ -191,6 +221,13 @@ impl EncodedInputRequest {
             counts_pending: false,
             lane_ahead: None,
         }
+    }
+
+    /// When it came in, if a sender asked for it. A size that was asked for
+    /// earlier goes first.
+    #[must_use]
+    pub fn turn(&self) -> Option<Turn> {
+        Some(self.credit.as_ref()?.turn)
     }
 
     /// This request, holding `credit` until it is written or discarded.

@@ -161,7 +161,7 @@ pub(crate) struct ListRow {
     lines: Vec<El>,
     trailing: Vec<El>,
     indent: f32,
-    disclosure: bool,
+    disclosure: Option<fn(&Tokens) -> El>,
     flush: bool,
     wrapping: bool,
     selected: bool,
@@ -190,7 +190,7 @@ impl ListRow {
             lines: Vec::new(),
             trailing: Vec::new(),
             indent: 0.0,
-            disclosure: false,
+            disclosure: None,
             flush: false,
             wrapping: false,
             selected: false,
@@ -278,8 +278,12 @@ impl ListRow {
     }
 
     /// The row opens a page or a sheet: a chevron says so.
-    pub(crate) const fn disclosure(mut self) -> Self {
-        self.disclosure = true;
+    pub(crate) const fn disclosure(self) -> Self {
+        self.disclosure_mark(chevron)
+    }
+
+    pub(crate) const fn disclosure_mark(mut self, mark: fn(&Tokens) -> El) -> Self {
+        self.disclosure = Some(mark);
         self
     }
 
@@ -394,13 +398,13 @@ impl ListRow {
         // A phone's form keeps its chevron on the title's line, so its help
         // runs the row's whole width; elsewhere it closes the row.
         let (inline, last) = match (self.disclosure, self.rhythm) {
-            (false, _) => (None, None),
+            (None, _) => (None, None),
             // Centred on the title's first line.
-            (true, Rhythm::TouchForm) => {
+            (Some(mark), Rhythm::TouchForm) => {
                 let pt = (m.title.line_px() - t.icon.size.md).max(0.0) / 2.0;
-                (Some(el().pt(pt).child(chevron(t))), None)
+                (Some(el().pt(pt).child(mark(t))), None)
             }
-            (true, _) => (None, Some(chevron(t))),
+            (Some(mark), _) => (None, Some(mark(t))),
         };
         let body = self.body(inline, &m, t);
         let e = base
@@ -466,9 +470,9 @@ impl ListRow {
     }
 
     /// The row itself: its sizes, its corners and what it says.
-    fn shell(&self, m: &Metrics) -> El {
+    fn shell(&mut self, m: &Metrics) -> El {
         let e = row()
-            .key(self.key.clone())
+            .key(std::mem::take(&mut self.key))
             .w_full()
             .min_w(0.0)
             .min_h(m.min_h)
@@ -481,15 +485,15 @@ impl ListRow {
             .hover_group()
             .label(
                 self.label
-                    .clone()
+                    .take()
                     .unwrap_or_else(|| self.title.words.clone()),
             );
-        let e = match &self.description {
-            Some(words) => e.description(words.clone()),
+        let e = match self.description.take() {
+            Some(words) => e.description(words),
             None => e,
         };
-        let e = match &self.help {
-            Some(words) => e.help(words.clone()),
+        let e = match self.help.take() {
+            Some(words) => e.help(words),
             None => e,
         };
         let e = if self.wrapping { e.flex_wrap() } else { e };

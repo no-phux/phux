@@ -55,9 +55,47 @@ enum NativeControlsContractTests {
         try foreignViews(host, controls)
         try emptyAndDuplicateIDs(host, controls)
         try changedAppearance(host, controls)
+        try paintedTarget(host, controls)
         try queueResults()
         try closedByDyingHost()
         return ["native-control-stability", "native-control-teardown"]
+    }
+
+    private static func paintedTarget(_ host: CountingHost, _ controls: NativeControls) throws {
+        var values = specs(["a"])
+        values[0]["badge"] = [1.0, 0.0, 0.0]
+        controls.update(values)
+        values[0]["painted"] = true
+        controls.update(values)
+        guard let button = controls.buttons["a"] as? UIButton else {
+            throw Failure(description: "Missing painted target")
+        }
+        try requireStable(host, controls, values)
+        try require(host.hitTest(CGPoint(x: 70, y: 64), with: nil) === button,
+                    "Painted target lost UIKit hit testing")
+        try require(button.isAccessibilityElement && button.accessibilityLabel == "a" &&
+                    button.accessibilityTraits.contains(.button), "Painted target lost button semantics")
+        button.isHighlighted = true
+        button.layoutIfNeeded()
+        try require(button.buttonType == .custom && button.configuration == nil &&
+                    !button.isOpaque && button.backgroundColor == .clear &&
+                    button.currentImage == nil && button.currentTitle == nil,
+                    "UIKit painted over Rune's button")
+        button.isHighlighted = false
+        var pressed: [String] = []
+        controls.pressed = { pressed.append($0); return true }
+        button.sendActions(for: .primaryActionTriggered)
+        controls.pressed = nil
+        try require(pressed == ["a"], "Painted button did not dispatch exactly once")
+        values[0]["enabled"] = false
+        controls.update(values)
+        try require(!button.isEnabled && controls.availability("a") == .disabled,
+                    "Painted button ignored disabled state")
+        controls.update(specs(["a"]))
+        let restored = controls.buttons["a"] as? UIButton
+        try require(button.superview == nil && restored?.configuration?.image != nil &&
+                    host.subviews.filter { $0 is UIButton }.count == 1, "System symbol did not return cleanly")
+        controls.removeAll()
     }
 
     /// Dispatch once into a private non-key window. A missing/rejecting Rune
@@ -155,6 +193,22 @@ enum NativeControlsContractTests {
         try requireOrder(host, ["b", "a", "c"])
         try require(controls.evidence.count == 3, "Duplicate id created duplicate UIKit buttons")
         try requireStable(host, controls, duplicate)
+
+        var mixed = specs(["a", "b", "b", "a", "c", "b", "a"])
+        mixed[1]["painted"] = true
+        mixed[3]["painted"] = true
+        mixed[5]["rect"] = [0.0]
+        mixed[6].removeValue(forKey: "label")
+        controls.update(mixed)
+        let painted = controls.buttons["a"] as? UIButton
+        let system = controls.buttons["b"] as? UIButton
+        try require(painted?.buttonType == .custom && system?.configuration?.image != nil,
+                    "Mixed duplicates ignored the last valid button type")
+        try requireStable(host, controls, mixed)
+        try requireOrder(host, ["b", "a", "c"])
+        try require(controls.buttons["a"] === painted && controls.buttons["b"] === system &&
+                    host.subviews.filter { $0 is UIButton }.count == 3,
+                    "Mixed duplicates replaced or detached a live button")
     }
 
     private static func changedAppearance(_ host: CountingHost, _ controls: NativeControls) throws {

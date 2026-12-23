@@ -79,7 +79,7 @@ impl PerTerminalMouseEncoder {
     pub fn encode(
         &mut self,
         event: &MouseEvent,
-        terminal: &GhosttyTerminal<'_, '_>,
+        terminal: &GhosttyTerminal<'_>,
         cell_px: (u16, u16),
     ) -> Result<&[u8], Error> {
         let options = self.options_from_terminal(terminal)?;
@@ -88,7 +88,7 @@ impl PerTerminalMouseEncoder {
 
     pub(crate) fn options_from_terminal(
         &mut self,
-        terminal: &GhosttyTerminal<'_, '_>,
+        terminal: &GhosttyTerminal<'_>,
     ) -> Result<EncoderOptions, Error> {
         let probe = match &mut self.0.probe {
             Some(probe) => probe,
@@ -259,7 +259,7 @@ mod tests {
 
     fn motion_fixture(
         modes: &[u8],
-    ) -> Result<(GhosttyTerminal<'static, 'static>, PerTerminalMouseEncoder), Error> {
+    ) -> Result<(GhosttyTerminal<'static>, PerTerminalMouseEncoder), Error> {
         let mut terminal = GhosttyTerminal::new(80, 24)?;
         terminal.vt_write(modes);
         Ok((terminal, PerTerminalMouseEncoder::new()?))

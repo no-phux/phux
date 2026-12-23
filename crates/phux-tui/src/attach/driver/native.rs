@@ -1,7 +1,7 @@
 //! A single-terminal viewer rendered by the host emulator, with no TUI state.
 use super::terminal::{RawModeGuard, install_panic_hook_once};
 use crate::attach::tty_input::TtyInput;
-use phux_client::attach::{AttachError, connection::Connection, input::StdinParser};
+use phux_client::attach::{AttachError, connection::Connection};
 use phux_protocol::{
     caps::{
         BootstrapProfileKind, BootstrapProfileSet, BootstrapStreamProfile, ClientCapabilities,
@@ -59,7 +59,7 @@ pub async fn run(conn: &mut Connection, id: ResourceId) -> Result<(), AttachErro
     let _reset = NativeReset;
     out.write_all(b"\x1b[?25h")?;
     let mut input = TtyInput::open();
-    let mut parser = StdinParser::new();
+    let mut parser = super::keyboard::parser();
     let mut bytes = [0; 8192];
     let mut stream = Output::default();
     // Settle this exact PTY before taking the bootstrap cut. Re-read after
@@ -73,7 +73,7 @@ pub async fn run(conn: &mut Connection, id: ResourceId) -> Result<(), AttachErro
     let result = async {
         let mut attached = false;
         let mut closed = false;
-        let mut esc_deadline = tokio::time::Instant::now();
+        let mut esc_deadline = None;
         let attach_deadline = tokio::time::sleep(Duration::from_secs(15));
         tokio::pin!(attach_deadline);
         loop {
@@ -82,10 +82,14 @@ pub async fn run(conn: &mut Connection, id: ResourceId) -> Result<(), AttachErro
                 read = input.read(&mut bytes), if attached => {
                     let n = read?;
                     if n == 0 { break; }
-                    esc_deadline = tokio::time::Instant::now() + Duration::from_millis(30);
-                    parser.feed(&bytes[..n])
+                    let events = parser.feed(&bytes[..n]);
+                    esc_deadline = parser.flush_after().map(|wait| tokio::time::Instant::now() + wait);
+                    events
                 }
-                () = tokio::time::sleep_until(esc_deadline), if parser.esc_pending() && attached => parser.flush(),
+                () = tokio::time::sleep_until(esc_deadline.unwrap_or_else(tokio::time::Instant::now)), if esc_deadline.is_some() && attached => {
+                    esc_deadline = None;
+                    parser.flush()
+                }
                 _ = winch.recv() => { if attached { resize(conn, &id).await?; } continue; }
                 _ = hup.recv() => break,
                 _ = term.recv() => break,
@@ -296,6 +300,7 @@ impl Output {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use phux_client::attach::input::StdinParser;
     fn begin(id: &ResourceId) -> FrameKind {
         FrameKind::BootstrapBegin {
             terminal_id: id.clone(),

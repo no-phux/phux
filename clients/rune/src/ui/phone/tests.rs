@@ -12,6 +12,7 @@ fn phone_desk(tabs: u8) -> Desk {
     desk.phone.as_mut().expect("a phone").keyboard = false;
     desk.connection.tabs.list = (0..tabs)
         .map(|i| crate::desk::Tab {
+            stacked: Vec::new(),
             locked: false,
             id: [i; 16],
             name: format!("tab {i}"),
@@ -32,7 +33,7 @@ fn runtime(desk: Desk, size: (f32, f32)) -> rune::Runtime<Desk> {
 }
 
 /// Every node of the accessibility tree, flattened.
-fn nodes(tree: &serde_json::Value, out: &mut Vec<serde_json::Value>) {
+fn nodes(tree: &rune::rune_json::Value, out: &mut Vec<rune::rune_json::Value>) {
     out.push(tree.clone());
     for child in tree["children"].as_array().into_iter().flatten() {
         nodes(child, out);
@@ -127,11 +128,12 @@ fn the_active_tab_is_brought_whole_into_the_strip() {
     desk.settings_open = false;
     desk.connection.tabs.list = (0..6u8)
         .map(|i| crate::desk::Tab {
+            stacked: Vec::new(),
             locked: false,
             id: [i; 16],
             name: format!("a tab with a long name {i}"),
             resources: Vec::new(),
-            active: i == 5,
+            active: i == 0,
         })
         .collect();
     desk.phone.as_mut().expect("a phone").keyboard = false;
@@ -154,7 +156,11 @@ fn the_active_tab_is_brought_whole_into_the_strip() {
         before[0] + before[2] > strip[0] + strip[2],
         "six tabs overflow the strip"
     );
-    rt.update(crate::desk::Desk::reveal_active_tab);
+    rt.update(|desk, tx| {
+        desk.connection.tabs.list[0].active = false;
+        desk.connection.tabs.list[5].active = true;
+        desk.reveal_active_tab(tx);
+    });
     for frame in 1..120 {
         rt.frame(f64::from(frame) / 60.0);
     }
@@ -281,7 +287,7 @@ fn reduce_transparency_from_the_host_drops_the_dock_glass() {
     let blurs = |rt: &rune::Runtime<Desk>| {
         rt.instances
             .iter()
-            .filter(|i| i.params[1] == rune::render::KIND_BACKDROP_BLUR)
+            .filter(|i| i.kind() == Some(rune::render::Kind::BackdropBlur))
             .count()
     };
     assert_eq!(blurs(&rt), 0, "the terminal's chrome is opaque");

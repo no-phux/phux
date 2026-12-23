@@ -31,8 +31,10 @@ pub enum GeometryError {
 /// One client's private geometry; never serialize this or its projection.
 ///
 /// Call [`Self::reconcile`] after each shared topology fold/edit, not merely at
-/// the end of a batch. Clear on connection/server/route replacement, session
-/// switch, or arrangement identity replacement. Config/plugin reload alone
+/// the end of a batch. Clear on connection/server/route replacement or
+/// arrangement identity replacement. One value belongs to one arrangement: a
+/// client showing another session sets this aside and observes again
+/// ([`Self::reconcile_observed`]) on return. Config/plugin reload alone
 /// does not require clearing. The same PTY still has one size under the
 /// existing driving-client/size-lock policy.
 #[derive(Debug, Clone, Default)]
@@ -163,6 +165,13 @@ impl ClientGeometry {
             self.groups.insert(group, geometry);
         }
         Ok(changed)
+    }
+
+    /// Whether no split is held away from its shared ratio: nothing would be
+    /// lost by dropping this value.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.groups.is_empty()
     }
 
     /// Forget geometry before replacing its owning connection or arrangement.

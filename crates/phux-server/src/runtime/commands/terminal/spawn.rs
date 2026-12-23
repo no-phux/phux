@@ -385,6 +385,7 @@ pub(crate) fn launch_of(
         pane_id: None,
         parent: None,
         program_resume: None,
+        size: None,
     }
 }
 

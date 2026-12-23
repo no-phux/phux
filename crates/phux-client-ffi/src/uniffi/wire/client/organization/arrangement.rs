@@ -364,6 +364,7 @@ fn apply_edit(document: &mut ArrangementDoc, edit: &ArrangementEdit) -> Result<(
 fn submit_error(error: ArrangementSubmitError) -> WireError {
     match error {
         ArrangementSubmitError::NotHeld => reason("arrangement_not_held"),
+        ArrangementSubmitError::Stale => reason("stale_arrangement"),
         ArrangementSubmitError::Wire(_) => reason("unkeyed_pane"),
         ArrangementSubmitError::Submit(error) => journal_error(error),
     }
@@ -430,7 +431,7 @@ impl RemoteClient {
         }
         apply_edit(&mut document, &edit)?;
         client
-            .with_control(|control| control.replace_arrangement(key, &document))
+            .with_control(|control| control.replace_arrangement(key, revision, &document))
             .map(|operation| operation_text(&operation))
             .map_err(submit_error)
     }

@@ -102,8 +102,9 @@ pub(super) use bus::App;
 
 #[cfg(target_os = "linux")]
 mod bus {
+    use std::path::Path;
     use std::process::ExitCode;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use serde_json::Value;
     use zbus::wire::{DynamicDeserialize, DynamicType};
@@ -123,6 +124,9 @@ mod bus {
 
     /// How long one call may take; an application that hangs reads as gone.
     const CALL_TIMEOUT: Duration = Duration::from_secs(3);
+
+    /// How long a live `--pid` may take to register before it is refused.
+    const REGISTER_WAIT: Duration = Duration::from_secs(10);
 
     /// A running application, read over AT-SPI.
     pub(crate) struct App {
@@ -148,32 +152,42 @@ mod bus {
                 .emit(json)
             })?;
             let registry = ("org.a11y.atspi.Registry".to_owned(), path(ROOT));
-            let apps: Vec<Ref> = call(&conn, &registry, ACCESSIBLE, "GetChildren", &())
-                .await
-                .unwrap_or_default();
-            let mut names = Vec::new();
-            for root in apps {
-                let name = property(&conn, &root, "Name").await.unwrap_or_default();
-                let owner: Option<u32> = call(
-                    &conn,
-                    &(
-                        "org.freedesktop.DBus".to_owned(),
-                        path("/org/freedesktop/DBus"),
-                    ),
-                    "org.freedesktop.DBus",
-                    "GetConnectionUnixProcessID",
-                    &(root.0.as_str(),),
-                )
-                .await
-                .ok();
-                let wanted =
-                    pid.map_or_else(|| name.eq_ignore_ascii_case(app), |p| owner == Some(p));
-                if wanted {
-                    let pid = owner.unwrap_or_default();
-                    return Ok(Self { conn, root, pid });
+            // A just-launched app registers a moment after it starts: keep
+            // looking while its pid lives.
+            let deadline = Instant::now() + REGISTER_WAIT;
+            let names = loop {
+                let apps: Vec<Ref> = call(&conn, &registry, ACCESSIBLE, "GetChildren", &())
+                    .await
+                    .unwrap_or_default();
+                let mut names = Vec::new();
+                for root in apps {
+                    let name = property(&conn, &root, "Name").await.unwrap_or_default();
+                    let owner: Option<u32> = call(
+                        &conn,
+                        &(
+                            "org.freedesktop.DBus".to_owned(),
+                            path("/org/freedesktop/DBus"),
+                        ),
+                        "org.freedesktop.DBus",
+                        "GetConnectionUnixProcessID",
+                        &(root.0.as_str(),),
+                    )
+                    .await
+                    .ok();
+                    let wanted =
+                        pid.map_or_else(|| name.eq_ignore_ascii_case(app), |p| owner == Some(p));
+                    if wanted {
+                        let pid = owner.unwrap_or_default();
+                        return Ok(Self { conn, root, pid });
+                    }
+                    names.push(if name.is_empty() { root.0 } else { name });
                 }
-                names.push(if name.is_empty() { root.0 } else { name });
-            }
+                let alive = pid.is_some_and(|p| Path::new(&format!("/proc/{p}")).exists());
+                if !alive || Instant::now() >= deadline {
+                    break names;
+                }
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            };
             let wanted = pid.map_or_else(|| format!("named {app:?}"), |p| format!("with pid {p}"));
             Err(json_err::Refusal::new(
                 json_err::codes::NO_SUCH_TARGET,

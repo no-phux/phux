@@ -1,6 +1,7 @@
-//! Marks laid over a pane's card: its host in a mixed-host split, its
-//! number while `display-panes` shows them, `sync` while typing is shared,
-//! and a lock while secure keyboard entry guards a password prompt.
+//! Marks laid over a pane's card: its place among a split's tabs, its host
+//! in a mixed-host split, its number while `display-panes` shows them, how
+//! its program ended while its server keeps it, `sync` while typing is
+//! shared, and a lock while secure keyboard entry guards a password prompt.
 
 use phux_protocol::ids::ResourceId;
 use rune::{El, el, text};
@@ -58,10 +59,35 @@ pub(super) fn marks(desk: &Desk, id: &ResourceId, t: &Tokens) -> Vec<El> {
         .label("Secure keyboard entry: other apps can't read what you type")
         .inert()
     });
-    number
+    let exited = desk.exited(id).map(|exited| {
+        let line = exited.line();
+        pane_tag(None, &line, t.ty.caption, t.roles.text.text.paint(), t)
+            .key(format!("pane-exited-{id}"))
+            .pin(Some(t.space.s2), None, None, Some(t.space.s1))
+            .label(format!("{line}. Press Return or click to close."))
+            .inert()
+    });
+    tab_badge(desk, id, t)
         .into_iter()
+        .chain(number)
+        .chain(exited)
         .chain(sync)
         .chain(host)
         .chain(secured)
         .collect()
+}
+
+/// `2/3` in the corner of a pane among a split's tabs.
+fn tab_badge(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
+    let slot = (desk.connection.slots.iter()).find(|slot| slot.strip.contains(id))?;
+    let at = slot.strip.iter().position(|tab| tab == id)? + 1;
+    let label = format!("{at}/{}", slot.strip.len());
+    Some(
+        rune::text(label)
+            .key(format!("slot-tab-{id}"))
+            .font(t.ty.caption)
+            .color(t.roles.text.dim.paint())
+            .pin(None, Some(t.space.s1), Some(t.space.s2), None)
+            .inert(),
+    )
 }

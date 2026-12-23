@@ -21,6 +21,7 @@ pub(crate) mod clipboard;
 mod command_tasks;
 pub mod commands;
 pub(crate) mod committed_close;
+mod config_sections;
 pub mod connections;
 mod credentials;
 pub mod delegation;
@@ -34,6 +35,7 @@ pub(crate) mod open_url;
 pub mod operation_dedupe;
 pub(crate) mod organization;
 mod path_search;
+mod peer_pane;
 pub mod perf_control;
 /// Shared per-generation state both pane output pumps enforce.
 mod privacy;
@@ -66,6 +68,7 @@ mod test_support;
 mod workload_auth;
 
 pub(crate) use commands::*;
+pub use config_sections::ConfigSections;
 pub(crate) use connections::*;
 pub use process_env::ServerEnv;
 pub use standing::{MirrorSource, Slot as MirrorSlot, StandingEntries};
@@ -80,7 +83,7 @@ mod posture;
 mod server;
 mod services;
 pub(crate) mod spawn_reply;
-mod standing;
+pub(crate) mod standing;
 mod startup;
 
 pub use config::{

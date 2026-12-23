@@ -268,22 +268,24 @@ fn question(d: &mut Desk, soft: &Soft, tx: &mut Tx) -> bool {
 
 fn textboxes<'a>(elements: impl Iterator<Item = &'a ElementInfo>) -> HashSet<String> {
     elements
-        .filter(|e| e.role == "textbox" && !e.exiting)
+        .filter(|e| super::editor_candidate(e) && !e.exiting)
         .filter_map(|e| e.key.clone())
         .collect()
 }
 
 /// Held fields stay mounted for retirement but cannot receive focus.
-pub(super) fn reconcile_fields(rt: &mut Runtime<Desk>) -> bool {
-    let mut elements = rt.elements();
-    let retired = retire_unmounted(rt, &mut elements);
+pub(super) fn reconcile_fields(rt: &mut Runtime<Desk>, elements: &mut Vec<ElementInfo>) -> bool {
+    let retired = retire_unmounted(rt, elements);
     let active = elements.iter().filter(|e| !e.inert && !e.exiting);
-    let focused = active
+    let Some(focused) = active
         .clone()
         .find(|e| e.focused)
-        .and_then(|e| e.key.as_deref());
+        .and_then(|e| e.key.as_deref())
+    else {
+        return retired;
+    };
     let Some(target) =
-        crate::features::native_field_focus_target(&rt.state, &textboxes(active), focused)
+        crate::features::native_field_focus_target(&rt.state, &textboxes(active), Some(focused))
     else {
         return retired;
     };
@@ -291,6 +293,7 @@ pub(super) fn reconcile_fields(rt: &mut Runtime<Desk>) -> bool {
         tx.focus(target, false);
         tx.instant();
     });
+    *elements = rt.elements();
     true
 }
 

@@ -68,7 +68,7 @@ Agents:
   mail          Send, read, and acknowledge mail between agents
   claim         Claim paths so other agents leave them alone
   approvals     List actions held for approval
-  take          Take exclusive input control of a pane
+  take          Take exclusive input control of a pane for a while
   give          Give back input control taken with `take`
   pick          Offer a list in the attached client and print the choice
   chat          Talk with a friend or agent over native phux mail
@@ -2107,6 +2107,9 @@ Flags:
                                   order.
       --elapsed-seconds <DURATION>  How long the agent has already been waiting.
                                   A bare number is seconds.
+      --surface <ID>              A screen the person opens to answer: a
+                                  document resource such as a `pixel_surface`,
+                                  by id (`@7`). Clients offer to open it.
       --json                      Print JSON instead of text (`phux help json`).
   -h, --help                      Print help
 
@@ -2118,6 +2121,8 @@ Examples:
     $ phux ask work:1.0 --id deploy --suggest Yes --suggest No "Deploy?"
 
     $ phux ask @3 --json "Need approval"
+
+    $ phux ask @3 --surface @7 --suggest Done "Sign in to GitHub on this screen"
 ```
 
 ## `phux attach`
@@ -2301,16 +2306,17 @@ Global flags:
 Show or switch the release channel
 
 Bare `phux channel` reports the rail this install follows and what is published
-there. `phux channel next` follows green `main`; `phux channel latest` (also
-`stable`) the numbered releases. Switching persists the choice and updates as
-`phux update --channel` does.
+there. `phux channel next` follows green `main`; `phux channel blood` the same
+phux on the Blood terminal engine; `phux channel latest` (also `stable`) the
+numbered releases. Switching persists the choice and updates as `phux update
+--channel` does.
 
 Usage: phux channel [--json] [CHANNEL]
 
 Arguments:
   [CHANNEL]  Channel to follow. Omit to report the current rail without changing
              it.
-             [possible values: stable, next, lts]
+             [possible values: stable, next, blood, lts]
 
 Flags:
       --json           Print JSON instead of text (`phux help json`).
@@ -3990,9 +3996,10 @@ Global flags:
 ```text
 Give back input control taken with `take`
 
-Releases the input lease this command's connection holds. Another connection's
-lease (a `phux attach --take`) is left alone: release that with its `give-input`
-key or by detaching. A no-op if you do not hold the lease. TARGET is a selector.
+Releases a lease you took with `phux take`. Someone else's lease (another
+principal's, or a `phux attach --take`) is refused, not released: release that
+with its `give-input` key or by detaching. A no-op if nobody holds the pane.
+TARGET is a selector.
 
 Usage: phux give [--json] <TARGET>
 
@@ -4908,7 +4915,7 @@ a hub, in the hub's. An agent is addressed by its pane (`@749`, `pi@749`,
 `hub/@749`); anything outside a pane uses a name. `send` stores mail. Without an
 inbox integration, the recipient must read it explicitly. Reply in the same
 thread to confirm receipt. You speak as `--as`, else `$PHUX_AGENT_ADDRESS`, else
-your pane, else `$USER`.
+the pane you run in (`phux whoami` shows it), else `$USER`.
 
 Exit status: 0 success; 1 the message is unknown or the store failed; 2 the
 command line was refused.
@@ -5604,8 +5611,9 @@ Post a note for a pane, shown as a toast
 
 The desktop app and the TUI show the note as a toast; a `warn` or `error` note
 for a pane out of sight also raises a system notification. Each note replaces
-the pane's last one. Inside a pane the note is about that pane; elsewhere, the
-focused pane.
+the pane's last one. The pane keeps its last five notes for `phux resource
+show`, where a note replaces the one with its `--id`. Inside a pane the note is
+about that pane; elsewhere, the focused pane.
 
 Usage: phux notify [FLAGS] <TITLE> [BODY]
 
@@ -5619,6 +5627,8 @@ Flags:
                        (default: info)
       --pane <TARGET>  The pane the note is about (a selector). Default: this
                        pane.
+      --id <ID>        Name the note, so a later note with this id replaces it
+                       in the pane's history.
       --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 
@@ -5630,6 +5640,8 @@ Examples:
     $ phux notify "formatted 3 files"
 
     $ phux notify --level error "build failed" "3 errors in src/lib.rs"
+
+    $ phux notify --id deploy "deploy 90%"
 ```
 
 ## `phux notify-mode`
@@ -5891,11 +5903,13 @@ store directly, need no server, and take effect without a restart.
 Usage: phux pair [FLAGS] [SUBCOMMAND]
 
 Commands:
-  ls      List stored credentials: id, minted, last seen, status, and expiry
-  prune   Revoke credentials unused for at least DURATION
-  revoke  Revoke every generation of a credential for new connections
-  rotate  Replace a credential's bearer secret with a bounded overlap
-  help    Print this message or the help of the given subcommand(s)
+  confirm  Approve the `phux pair --confirm` claim whose device shows CODE
+  ls       List stored credentials: id, minted, last seen, status, and expiry
+  prune    Revoke credentials unused for at least DURATION
+  reject   Refuse the `phux pair --confirm` claim whose device shows CODE
+  revoke   Revoke every generation of a credential for new connections
+  rotate   Replace a credential's bearer secret with a bounded overlap
+  help     Print this message or the help of the given subcommand(s)
 
 Flags:
       --tokens <PATH>        Credential store (default: `$PHUX_WS_TOKENS`).
@@ -5949,6 +5963,12 @@ Flags:
                              terminal implies it; `--json` needs it spelled out.
       --no-enroll            Leave the enrollment ticket out of the link, for a
                              device that is already enrolled.
+      --confirm              Hold the device's claim until you approve it here:
+                             both screens show a six-digit code, and `phux pair`
+                             asks whether they match (or `phux pair confirm
+                             CODE` / `phux pair reject CODE` answers). The
+                             link's bearer works only once approved. Implies
+                             `--enroll`.
       --enable               When no remote listener is bound because `[policy]
                              mode` is unset, write `mode = "paired"` and restart
                              the server (panes kept) without asking. A mode that
@@ -5965,6 +5985,26 @@ Examples:
     $ phux pair --reusable --name studio
 
     $ phux pair ls
+```
+
+## `phux pair confirm`
+
+```text
+Approve the `phux pair --confirm` claim whose device shows CODE
+
+Usage: phux pair confirm <CODE>
+
+Arguments:
+  <CODE>  The six-digit code on the device's screen.
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+      --tokens <PATH>  Credential store (default: `$PHUX_WS_TOKENS`).
+      --json           Print JSON instead of text (`phux help json`).
 ```
 
 ## `phux pair ls`
@@ -6003,6 +6043,26 @@ Global flags:
       --color <WHEN>           Colour: auto (default), always, never
       --tokens <PATH>          Credential store (default: `$PHUX_WS_TOKENS`).
       --json                   Print JSON instead of text (`phux help json`).
+```
+
+## `phux pair reject`
+
+```text
+Refuse the `phux pair --confirm` claim whose device shows CODE
+
+Usage: phux pair reject <CODE>
+
+Arguments:
+  <CODE>  The six-digit code on the device's screen.
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+      --tokens <PATH>  Credential store (default: `$PHUX_WS_TOKENS`).
+      --json           Print JSON instead of text (`phux help json`).
 ```
 
 ## `phux pair revoke`
@@ -8220,6 +8280,7 @@ Commands:
   grant    Mint a folder-scoped share grant
   grants   List share grants
   grep     Search files in a share
+  link     Print a read-only browser link to one session
   ls       List one directory in a share
   mv       Move one file, replacing the destination only when `--to-rev` matches
   pull     Copy files from a share onto this machine
@@ -8419,6 +8480,34 @@ Global flags:
       --socket <PATH>             Server socket (default: `$PHUX_SOCKET`)
       --color <WHEN>              Colour: auto (default), always, never
       --json                      Print JSON instead of text (`phux help json`).
+```
+
+## `phux share link`
+
+```text
+Print a read-only browser link to one session
+
+Anyone with the link watches SESSION live in a browser and cannot type, resize,
+or reach another session. It ends at `--ttl` or on `phux pair revoke ID`; `phux
+pair ls` lists it. Needs a WebSocket listener (`[policy] mode = "paired"`). The
+link is a secret.
+
+Usage: phux share link [--ttl <DURATION>] [--host <HOST:PORT>] <SESSION>
+
+Arguments:
+  <SESSION>  Session name.
+
+Flags:
+      --ttl <DURATION>    Lifetime, at most 1d. A bare number is seconds.
+                          (default: 1h)
+      --host <HOST:PORT>  The `HOST:PORT` or `wss://` URL browsers dial, instead
+                          of the listener's own address.
+  -h, --help              Print help
+
+Global flags:
+      --socket <PATH>     Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>      Colour: auto (default), always, never
+      --json              Print JSON instead of text (`phux help json`).
 ```
 
 ## `phux share ls`
@@ -8678,13 +8767,13 @@ Scopes are `quick` (core loop and safety), `agent` (lifecycle and identity),
 `terminal` (screen and input mechanics), and `full` (everything, the default).
 
 `phux skill setup` installs a small `phux` skill in each installed agent's skill
-directory that points the agent here, plus a Claude Code session hook; `status`
-reports it and `remove` takes it out.
+directory that points the agent here, plus Claude Code and Codex session hooks;
+`status` reports them and `remove` takes them out.
 
 Usage: phux skill [SCOPE] [SUBCOMMAND]
 
 Commands:
-  remove  Remove the skill stubs and hook `phux skill setup` installed
+  remove  Remove the skill stubs and hooks `phux skill setup` installed
   setup   Teach every installed agent about phux
   status  Report each agent's skill stub and hook without changing anything
   help    Print this message or the help of the given subcommand(s)
@@ -8714,10 +8803,10 @@ Examples:
 ## `phux skill remove`
 
 ```text
-Remove the skill stubs and hook `phux skill setup` installed
+Remove the skill stubs and hooks `phux skill setup` installed
 
-Only files carrying phux's stub marker and the hook phux added are removed; any
-other skill is left alone.
+Only files carrying phux's stub marker and the hooks phux added are removed; any
+other skill or hook is left alone.
 
 Usage: phux skill remove [FLAGS]
 
@@ -8743,8 +8832,9 @@ Teach every installed agent about phux
 Writes a stub skill named `phux` into each detected agent's user skill directory
 (`~/.claude/skills`, and the shared `~/.agents/skills`) that tells the agent to
 run `phux skill`. For Claude Code it also merges one `SessionStart` hook into
-`~/.claude/settings.json`. A `phux` skill phux did not install is left alone and
-reported as a conflict.
+`~/.claude/settings.json`, and for Codex into `~/.codex/hooks.json` (or
+`$CODEX_HOME/hooks.json`; Codex asks for `/hooks` approval). A `phux` skill phux
+did not install is left alone and reported as a conflict.
 
 Usage: phux skill setup [FLAGS]
 
@@ -8753,8 +8843,8 @@ Flags:
                        agent.
                        [possible values: claude, codex, opencode, pi]
       --project        Install into this repository (`.claude/skills`,
-                       `.agents/skills`, `.claude/settings.json`) instead of the
-                       home directory.
+                       `.agents/skills`, `.claude/settings.json`,
+                       `.codex/hooks.json`) instead of the home directory.
       --dry-run        Report what would change and change nothing.
       --force          Write the stub over a `phux` skill phux did not install,
                        or beside a `using-phux` one.
@@ -9023,8 +9113,8 @@ Flags:
       --retain [DURATION]        Keep the pane inspectable after its process
                                  exits, for this long (a bare number is seconds;
                                  bare `--retain`: the server's default), through
-                                 `phux resource show` and `wait`. Unplaced spawn
-                                 only.
+                                 `phux resource show` and `wait`. Placed: also
+                                 in its layout.
       --idempotency-key <HEX32>  Make the spawn safe to retry: a repeat with the
                                  same key (32 hex digits) and the same request
                                  answers the first pane instead of spawning
@@ -9035,7 +9125,8 @@ Flags:
       --app <NAME>               Run an application in the new pane instead of a
                                  command, mirrored into documents under the pane
                                  and quit when the pane is killed (as `phux
-                                 agent app run NAME`).
+                                 agent app run NAME`). With `--satellite`, on
+                                 that machine.
       --browser [URL]            With `--app`, launch that browser on URL
                                  (default `about:blank`) with a fresh profile
                                  and mirror the page.
@@ -9215,21 +9306,22 @@ Global flags:
 ## `phux take`
 
 ```text
-Take exclusive input control of a pane
+Take exclusive input control of a pane for a while
 
-While held, only this connection's input reaches the pane; every other client's
-keystrokes and `send-keys` are locked out. The lease ends when this command
-exits: to keep it, use `phux attach --take` or the `take-input` key.
+While held, only your input reaches the pane: every connection of the principal
+you act as (on the owner socket, every local client) may type, and everyone
+else's keystrokes and `send-keys` are locked out. The lease outlives this
+command and holds until `--ttl` passes or `phux give`. To hold it only while
+attached, use `phux attach --take` or the `take-input` key.
 
-Usage: phux take [--ttl <DURATION>] [--json] <TARGET>
+Usage: phux take --ttl <DURATION> [--json] <TARGET>
 
 Arguments:
   <TARGET>  Target selector (resolves to one pane).
 
 Flags:
-      --ttl <DURATION>  Have the server release the lease after this long, if
-                        this command has not exited first. A bare number is
-                        seconds; at most 4294967s.
+      --ttl <DURATION>  How long to hold the lease before the server releases
+                        it. A bare number is seconds; 1s to 4294967s.
       --json            Print JSON instead of text (`phux help json`).
   -h, --help            Print help
 
@@ -9238,7 +9330,7 @@ Global flags:
       --color <WHEN>    Colour: auto (default), always, never
 
 Examples:
-    $ phux take work:1.0
+    $ phux take --ttl 10m work:1.0
 
     $ phux take --ttl 300 @7
 
@@ -9661,13 +9753,15 @@ Flags:
       --version <TAG>         Install this release tag instead of the latest
                               one. Accepts any tag from the releases page,
                               including an older one (a downgrade). Stable-only:
-                              omit this when following `--channel next`.
+                              omit this when following `--channel next` or
+                              `blood`.
       --channel <CHANNEL>     Follow the saved channel, or this build's channel
                               if none is saved. `stable` (also `latest`) selects
                               numbered releases (`vX.Y.Z`). `next` tracks green
-                              `main` via the moving prerelease. `lts` follows
-                              the promoted long-term-support release.
-                              [possible values: stable, next, lts]
+                              `main` via the moving prerelease, and `blood` the
+                              same for phux on the Blood terminal engine. `lts`
+                              follows the promoted long-term-support release.
+                              [possible values: stable, next, blood, lts]
       --rollback              Restore the binaries saved by the previous `phux
                               update`.
       --no-restart            Replace the binaries but do not ask a running
@@ -10234,8 +10328,8 @@ Global flags:
 ```text
 Manage git worktrees and their bound sessions
 
-Each worktree binds to one session whose name is derived from the worktree's
-directory basename; phux stores no worktree state.
+A worktree's session is the one made in its directory, whatever it is called
+now. A new one is named after the directory; phux stores no worktree state.
 
 Usage: phux worktree <SUBCOMMAND>
 
@@ -10324,7 +10418,8 @@ Global flags:
 Open the session bound to an existing worktree, creating it if absent
 
 Idempotent: an already-live session is reported and left alone, so scripts and
-keybindings can call this without checking first.
+keybindings can call this without checking first. Refuses when a session made in
+another directory has the worktree's name.
 
 Usage: phux worktree open [FLAGS] <TARGET>
 
@@ -10349,7 +10444,11 @@ Global flags:
 Remove a worktree, killing the session bound to it first
 
 The session is killed before git runs, because a shell sitting in the directory
-holds it open. Refuses the worktree you are standing in.
+holds it open. A session of the same name made elsewhere is left running.
+Refuses the worktree you are standing in, and one with several sessions. Also
+refuses to end a session that `phux worktree` did not make and that has another
+name (`--end-session`), to lose uncommitted work (`--discard-changes`), and to
+leave a session that may be the worktree's own.
 
 Usage: phux worktree remove [FLAGS] <TARGET>
 
@@ -10357,14 +10456,18 @@ Arguments:
   <TARGET>  Worktree path, branch, or derived session name.
 
 Flags:
-      --force          Pass --force to git, removing a worktree with local
-                       changes.
-      --repo <PATH>    Path inside the repository the worktree belongs to.
-                       (default: .)
-      --json           Print JSON instead of text (`phux help json`).
-  -h, --help           Print help
+      --end-session      End the session made there, whatever its name and
+                         whoever made it.
+      --discard-changes  Remove it although it has uncommitted or untracked
+                         files.
+      --force            Both of these, and leave a session that may be its own
+                         running.
+      --repo <PATH>      Path inside the repository the worktree belongs to.
+                         (default: .)
+      --json             Print JSON instead of text (`phux help json`).
+  -h, --help             Print help
 
 Global flags:
-      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>   Colour: auto (default), always, never
+      --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>     Colour: auto (default), always, never
 ```

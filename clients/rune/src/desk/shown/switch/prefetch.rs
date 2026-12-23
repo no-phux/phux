@@ -47,7 +47,16 @@ impl Desk {
         if over {
             // Coming on only starts the dwell: nothing drawn changes.
             tx.live_only();
-            ahead.hover = Some((name.to_owned(), self.clock));
+            let clock = self.clock;
+            match &mut ahead.hover {
+                Some((at, since)) if at == name => *since = clock,
+                Some((at, since)) => {
+                    at.clear();
+                    at.push_str(name);
+                    *since = clock;
+                }
+                None => ahead.hover = Some((name.to_owned(), clock)),
+            }
             tx.wake_after(Duration::from_secs_f64(DWELL));
             return;
         }
@@ -96,7 +105,7 @@ impl Desk {
     fn ahead_of(&self, name: &str) -> Option<ResourceId> {
         let topology = self.connection.topology.as_ref()?;
         let session = topology.session_named(name)?.id;
-        let pending = self.pending_switch().map(|(at, _)| at);
+        let pending = self.pending().map(|(at, _)| at);
         if Some(session) == self.displayed_session()
             || Some(session) == pending
             || !self.link_is_up()

@@ -289,12 +289,72 @@ fn draft_is_armed_once_without_guard_or_auto_merge() {
 fn pending_failed_or_unreadable_guard_never_enables_auto_merge() {
     let dir = tempfile::tempdir().unwrap();
     for code in [1, 2, 3] {
-        let mut sh = Fake::new(vec![Reply::Done(code, "pending or failed", "detail")]);
-        let mut t = train(&mut sh, dir.path(), "");
+        let mut sh = Fake::new(vec![
+            Reply::Done(code, "pending or failed", "detail"),
+            Reply::Out(""),
+            Reply::Text("1780000000".to_owned()),
+        ]);
+        let mut t = train(&mut sh, dir.path(), "1");
         assert_eq!(t.reconcile_bump_pr(&pr()).unwrap(), 0);
         assert!(t.printed.contains(&"pending or faileddetail".to_owned()));
-        assert_eq!(sh.calls, [(guard(), false)]);
+        assert_eq!(sh.calls[0], (guard(), false));
+        assert!(sh.argv()[1..].iter().all(|a| a[0] == "git"));
     }
+}
+
+fn refused_at(age: i64) -> Vec<Reply> {
+    vec![
+        Reply::Done(1, "ci.yml run is not completed successfully", ""),
+        Reply::Out(""),
+        Reply::Text((1_780_000_000 - age).to_string()),
+    ]
+}
+
+#[test]
+fn a_young_refused_head_waits_for_its_ci() {
+    let dir = checkout();
+    let mut sh = Fake::new(refused_at(STALE_SECONDS));
+    assert_eq!(
+        train(&mut sh, dir.path(), "")
+            .reconcile_bump_pr(&pr())
+            .unwrap(),
+        0
+    );
+    assert_eq!(sh.calls.len(), 3);
+}
+
+#[test]
+fn a_stale_refused_head_is_rebuilt_on_main_and_fails_the_run_once() {
+    let dir = checkout();
+    let mut sh = Fake::new(refused_at(STALE_SECONDS + 1));
+    sh.replies.push_back(Reply::Out("fix(rune): paint"));
+    let mut t = train(&mut sh, dir.path(), "");
+    assert_eq!(t.reconcile_bump_pr(&pr()).unwrap(), 1);
+    assert!(t.printed.last().unwrap().ends_with("rebuilt it on main"));
+    let commands = sh.argv();
+    assert!(commands.contains(&call(&["git", "push", "-f", "origin", BRANCH])));
+    let edit = commands.last().unwrap();
+    assert_eq!(edit[..4], ["gh", "pr", "edit", "42"]);
+    assert!(edit.contains(&"chore(rune): release 0.1.2".to_owned()));
+    assert!(!commands.iter().any(|a| a[..3] == ["gh", "pr", "merge"]));
+    assert!(!commands.iter().any(|a| a[..3] == ["gh", "pr", "create"]));
+}
+
+#[test]
+fn a_bump_that_merged_red_is_tagged_at_the_first_green_commit_after_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut sh = Fake::new(vec![
+        Reply::Out("aaa"),
+        Reply::Out("bbb\nccc"),
+        Reply::Done(1, "", "ci.yml is failure on main"),
+        Reply::Done(0, "", ""),
+    ]);
+    let mut t = train(&mut sh, dir.path(), "1");
+    assert_eq!(t.tag_step("0.1.2").ok(), Some(0));
+    assert_eq!(t.printed, ["tagged rune-v0.1.2 at bbb"]);
+    let commands = sh.argv();
+    assert!(commands.contains(&call(&["git", "tag", "rune-v0.1.2", "bbb"])));
+    assert!(!commands.contains(&call(&["bun", "tools/main.ts", "ci-green", "ccc"])));
 }
 
 #[test]
@@ -323,19 +383,23 @@ fn later_polls_gate_an_armed_pr_without_rearming_it() {
     let mut sh = Fake::new(vec![
         Reply::Out(""),
         Reply::Done(1, "pending", ""),
+        Reply::Out(""),
+        Reply::Text("1780000000".to_owned()),
         Reply::Done(0, "", ""),
         Reply::Text(current().to_string()),
         Reply::Out(""),
     ]);
-    let mut t = train(&mut sh, dir.path(), "");
+    let mut t = train(&mut sh, dir.path(), "1");
     assert_eq!(
         t.reconcile_bump_pr(&with(&pr(), "isDraft", true)).unwrap(),
         0
     );
     assert_eq!(t.reconcile_bump_pr(&pr()).unwrap(), 0);
     assert_eq!(t.reconcile_bump_pr(&pr()).unwrap(), 0);
+    let mut commands = sh.argv();
+    commands.retain(|a| a[0] != "git");
     assert_eq!(
-        sh.argv(),
+        commands,
         [
             call(&["gh", "pr", "ready", "42"]),
             guard(),

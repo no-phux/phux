@@ -3,10 +3,11 @@
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{DetachReason, ErrorCode, FrameKind, SessionLifetime};
 
-use super::spawned::{close_floating, window_holding_pane};
+use super::spawned::close_floating;
 use super::{FrameCtx, FrameOutcome, pane_label};
-use crate::attach::actions::apply_terminal_closed;
+use crate::attach::actions::fold_out;
 use crate::attach::outcome::{AttachEnd, describe_exit};
+use crate::attach::pane_state::{EarlyExit, ExitMark};
 use crate::attach::session_mirror::unarranged_members;
 use crate::render::chrome::status_bar::Notice;
 
@@ -35,6 +36,7 @@ pub(super) fn handle_terminal_closed<W: crate::attach::RenderSink>(
     // Drain the expectation unconditionally, so a later spontaneous death of a
     // reused id still notifies.
     let expected = ctx.expected_closes.remove(terminal_id);
+    note_early_close(ctx, terminal_id, exit_status, signal);
     if let Some(outcome) = close_floating(ctx, terminal_id) {
         ctx.members.remove(terminal_id);
         return outcome;
@@ -42,7 +44,7 @@ pub(super) fn handle_terminal_closed<W: crate::attach::RenderSink>(
     // A non-Terminal resource has no slot; only a placeholder leaf, if any,
     // folds out, with no pane-exit notice.
     if ctx.is_non_terminal(terminal_id) {
-        if window_holding_pane(ctx.workspace, terminal_id).is_some() {
+        if ctx.workspace.group_of(terminal_id).is_some() {
             return fold_dead_resource(ctx, terminal_id, None, Vec::new());
         }
         return FrameOutcome {
@@ -56,6 +58,25 @@ pub(super) fn handle_terminal_closed<W: crate::attach::RenderSink>(
         exit_status,
         pane_exit_notices(terminal_id, exit_status, expected),
     )
+}
+
+/// A terminal in no window closed while an overlay's spawn reply is out: it may
+/// be that overlay's, and the reply must not open a box nothing will end.
+/// An exit already seen says more than the close.
+fn note_early_close<W: crate::attach::RenderSink>(
+    ctx: &mut FrameCtx<'_, W>,
+    terminal_id: &ResourceId,
+    status: Option<i32>,
+    signal: Option<i32>,
+) {
+    if ctx.pending_floating.is_empty() || ctx.workspace.group_of(terminal_id).is_some() {
+        return;
+    }
+    let seen = ctx.panes.get(terminal_id).and_then(|slot| slot.exited);
+    let seen = seen.or_else(|| ctx.early_exits.get(terminal_id).map(|end| end.mark));
+    let mark = seen.unwrap_or(ExitMark { status, signal });
+    ctx.early_exits
+        .insert(terminal_id.clone(), EarlyExit { mark, closed: true });
 }
 
 /// Fold a Terminal that no longer exists out of this client's projection
@@ -72,28 +93,23 @@ fn fold_dead_resource<W: crate::attach::RenderSink>(
     let was_member = ctx.members.remove(terminal_id);
     // Find the window holding this leaf (panes can live in any
     // window, not just the active one) and fold it out there.
-    let Some(idx) = window_holding_pane(ctx.workspace, terminal_id) else {
+    if ctx.workspace.group_of(terminal_id).is_none() {
         // An unarranged member ended while nothing is arranged: the
         // "not arranged" count moved, and the session may have ended with it.
         if was_member && ctx.workspace.groups.is_empty() {
             return arrangement_empty(ctx, exit_status, notices, false);
         }
         return FrameOutcome::default();
-    };
-    let state = &ctx.workspace.groups[idx].state;
-    let new_state = match apply_terminal_closed(state, terminal_id, ctx.focus_trail) {
-        Ok(new_state) => new_state,
-        Err(err) => {
-            // Raced away between lookup and fold; the slot is gone already.
-            tracing::debug!(
-                error = %err,
-                terminal = ?terminal_id,
-                "apply_terminal_closed: layout fold failed",
-            );
-            return FrameOutcome::default();
-        }
-    };
-    ctx.workspace.groups[idx].state = new_state;
+    }
+    if let Err(err) = fold_out(ctx.workspace, terminal_id, ctx.focus_trail) {
+        // Raced away between lookup and fold; the slot is gone already.
+        tracing::debug!(
+            error = %err,
+            terminal = ?terminal_id,
+            "the layout could not fold the closed pane",
+        );
+        return FrameOutcome::default();
+    }
     // The fold may have emptied the window; drop any such
     // windows and keep `active` valid.
     ctx.workspace.prune_empty_groups();

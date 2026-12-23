@@ -5,11 +5,14 @@ export type AppleLeg = { job: string; leg?: string; name?: string; runsOn: strin
 export function appleLegs(jobId: string, lane: Table): AppleLeg[] {
   const labels = runnerLabels(lane["runs-on"]);
   const matrix = table(lane["strategy"])["matrix"];
-  const paths = runnerPaths(labels);
-  const fixed = labels.find(isAppleRunner);
-  if (fixed === undefined && paths.length === 0) return [];
+  if (!labels.some((label) => isAppleRunner(label) || label.includes("${{"))) return [];
   return budgetRows(matrix).flatMap((row) => {
-    const runner = fixed ?? matrixLabels(row, paths).find(isAppleRunner);
+    const resolved = labels.flatMap((label) => resolveLabel(label, row));
+    // A matrix value can itself supply an expression. Check after substitution.
+    const dynamic = resolved.find((label) => label.includes("${{"));
+    if (dynamic !== undefined)
+      throw new Error(`Review Apple budget for dynamic runner: ${dynamic}`);
+    const runner = resolved.find(isAppleRunner);
     if (runner === undefined) return [];
     const leg = str(row["name"]) ?? str(row["target"]) ?? str(row["lane"]);
     return [namedLeg(jobId, lane, runner, leg)];
@@ -27,7 +30,7 @@ function namedLeg(jobId: string, lane: Table, runsOn: string, leg?: string): App
 }
 
 function isAppleRunner(label: string): boolean {
-  return /^(?:macos|xcode)-/.test(label);
+  return /^(?:macos|xcode)-/i.test(label);
 }
 
 export function runnerLabels(value: unknown): string[] {
@@ -37,21 +40,37 @@ export function runnerLabels(value: unknown): string[] {
   return [];
 }
 
-// Actions allows both matrix.os and matrix['os'], including on object-valued axes.
-export function runnerPaths(labels: string[]): string[][] {
-  return labels.flatMap((label) => {
-    const path = /^\$\{\{\s*matrix(.+?)\s*\}\}$/.exec(label)?.[1];
-    if (!path) return [];
-    const parts = [...path.matchAll(/\.([\w-]+)|\[\s*'([^']+)'\s*\]/g)];
-    if (parts.map(([token]) => token).join("") !== path) return [];
-    return [parts.map((part) => part[1] ?? part[2] ?? "")];
-  });
+const matrixExpression = /\$\{\{\s*matrix\s*((?:\.|\[)[^}]+?)\s*\}\}/i;
+
+// Actions paths can mix property names and array indices, e.g. matrix.target.runners[0].
+function matrixValue(row: Table, path: string): unknown {
+  // Consume whitespace between tokens without changing quoted property names.
+  const parts = [...path.matchAll(/(?:\.\s*([\w-]+)|\[\s*(?:'([^']+)'|(\d+))\s*\])\s*/g)];
+  if (parts.map(([token]) => token).join("") !== path) {
+    throw new Error(`Review Apple budget for dynamic runner: matrix${path}`);
+  }
+  return parts.reduce<unknown>(
+    (value, part) => runnerProperty(value, part[1] ?? part[2] ?? Number(part[3])),
+    row,
+  );
 }
 
-export function matrixLabels(row: Table, paths: string[][]): string[] {
-  return paths.flatMap((path) =>
-    runnerLabels(path.reduce<unknown>((value, key) => table(value)[key], row)),
-  );
+function runnerProperty(value: unknown, key: string | number): unknown {
+  // Actions coerces the index according to the container, regardless of quoting.
+  if (Array.isArray(value)) return value[Math.floor(Number(key))];
+  // Actions context dictionaries ignore case; preserve the original runner label.
+  const wanted = String(key).toLowerCase();
+  return Object.entries(table(value)).find(([name]) => name.toLowerCase() === wanted)?.[1];
+}
+
+function resolveLabel(label: string, row: Table): string[] {
+  // A standalone expression can select a list of labels. Embedded values are text.
+  const parts = label.split(matrixExpression);
+  const [prefix, path, suffix] = parts;
+  if (parts.length === 3 && prefix === "" && path && suffix === "") {
+    return runnerLabels(matrixValue(row, path));
+  }
+  return [parts.map((part, i) => (i % 2 === 0 ? part : matrixValue(row, part))).join("")];
 }
 
 // Actions schedules the product of the axes, minus partial row exclusions.

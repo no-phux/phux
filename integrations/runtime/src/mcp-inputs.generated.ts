@@ -355,6 +355,7 @@ export const MCP_INPUTS = {
       "description": "Key specs: named keys (`Enter`, `C-c`, `M-x`, `Up`) or literal text. A literal run immediately before `Enter` is sent as one submission-safe paste.",
       "items": {
         "maxLength": 1048576,
+        "minLength": 1,
         "type": "string"
       },
       "maxItems": 4096,
@@ -486,7 +487,7 @@ export const MCP_INPUTS = {
       "type": "string"
     },
     "retain_secs": {
-      "description": "Unplaced spawn only. Keep the pane inspectable this many seconds after its process exits (0: the server's default).",
+      "description": "Keep the pane inspectable this many seconds after its process exits (0: the server's default). A placed pane also stays in its layout, exited, with its last screen.",
       "maximum": 86400,
       "minimum": 0,
       "type": "integer"

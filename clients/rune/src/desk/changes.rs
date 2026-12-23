@@ -13,7 +13,7 @@ pub(crate) const DIFF_PANE: &str = "changes-diff";
 
 impl Desk {
     pub(super) fn open_changes(&mut self) {
-        let shown = self.shown_resource().cloned();
+        let shown = self.shown_layout_owner().cloned();
         let Some(terminal) = shown.filter(|id| !self.is_document(id)) else {
             return self.say(NoticeKind::Error, "Focus a pane to see its changes.");
         };

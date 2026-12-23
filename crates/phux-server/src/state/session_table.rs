@@ -33,6 +33,9 @@ pub(crate) struct SessionTable {
     /// Sessions a commit deleted whose clients still await
     /// `DETACHED { SESSION_KILLED }`.
     killed_pending: Vec<SessionId>,
+    /// The same records as the 2.0 block model has them, only to compare. It is
+    /// here because it is replaced whenever the registry is.
+    pub(super) blocks: super::blocks::Beside,
 }
 
 impl SessionTable {
@@ -40,6 +43,7 @@ impl SessionTable {
     #[must_use]
     pub(super) fn new(registry: Registry) -> Self {
         Self {
+            blocks: super::blocks::Beside::start(registry.org()),
             registry,
             last_touched: HashMap::new(),
             next_touch_timestamp: 1,
@@ -47,6 +51,19 @@ impl SessionTable {
             last_cwd: HashMap::new(),
             killed_pending: Vec::new(),
         }
+    }
+
+    /// Replace every record. Each gets a fresh handle.
+    pub(super) fn install(&mut self, org: phux_core::Org) {
+        self.registry = Registry::new(org);
+        self.blocks = super::blocks::Beside::start(self.registry.org());
+    }
+
+    /// Change records without a request, as only a test does.
+    #[cfg(test)]
+    pub(crate) fn rewrite(&mut self, transition: &phux_core::Transition) {
+        let _ = self.registry.commit(transition);
+        self.blocks = super::blocks::Beside::start(self.registry.org());
     }
 
     // -- last-touch ordering -------------------------------------------

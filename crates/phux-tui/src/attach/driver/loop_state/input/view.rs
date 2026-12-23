@@ -107,16 +107,36 @@ impl super::super::SessionLoop {
             .collect()
     }
 
-    /// Resize PTYs whose tile changed because this batch moved the view.
+    /// Resize PTYs whose tile changed because this batch moved the view. A
+    /// window withheld earlier is settled here in full instead.
     pub(super) async fn reflow_after_input(
-        &self,
+        &mut self,
         conn: &mut Connection,
         sidebar: Option<SidebarReservation>,
         prior: &PriorView,
         layout_changed: bool,
     ) -> Result<(), AttachError> {
-        // Resize PTYs when client-local geometry (zoom, sidebar) changed.
-        if self.mirror.zoomed != prior.zoomed || sidebar != prior.sidebar {
+        // Client-local geometry (zoom, sidebar) changed.
+        let view_moved = self.mirror.zoomed != prior.zoomed || sidebar != prior.sidebar;
+        // This window's own layout moved (a window switch is not a resize),
+        // or windows were rearranged on the way to another one.
+        let same_window = self.mirror.workspace.active == prior.active_window;
+        let layout_moved = layout_changed
+            && (same_window || !self.sizing_withheld.is_empty())
+            && !self.detach_pending;
+        if !view_moved && !layout_moved {
+            return Ok(());
+        }
+        if self.sizing_awaits_first_read() {
+            return Ok(());
+        }
+        if !self.detach_pending && self.settle_withheld_windows(conn, sidebar).await? {
+            return Ok(());
+        }
+        if !view_moved && !same_window {
+            return Ok(());
+        }
+        let sizing = if view_moved {
             emit_view_reflow(
                 conn,
                 self.mirror.surface_leaves(),
@@ -126,13 +146,9 @@ impl super::super::SessionLoop {
                 self.content(sidebar),
                 self.resize_cell_px,
             )
-            .await?;
-        } else if layout_changed
-            && self.mirror.workspace.active == prior.active_window
-            && !self.detach_pending
-        {
-            // This window's own layout moved: resize exactly the panes whose
-            // tile changed (a window switch is not a resize).
+            .await?
+        } else {
+            // Resize exactly the panes whose tile changed.
             let rects = view_rects(
                 &self.mirror.geometry.project(&self.mirror.workspace),
                 self.mirror.zoomed.as_ref(),
@@ -148,8 +164,9 @@ impl super::super::SessionLoop {
                 &rects,
                 self.resize_cell_px,
             )
-            .await?;
-        }
+            .await?
+        };
+        self.note_view_sizing(sizing);
         Ok(())
     }
 
@@ -159,11 +176,13 @@ impl super::super::SessionLoop {
         &mut self,
         conn: &mut Connection,
         out: &mut W,
-        sidebar: Option<SidebarReservation>,
     ) -> Result<(), AttachError> {
         let previous_dims = self.viewport_dims;
         let viewport = current_viewport_or_default();
         self.viewport_dims = (viewport.cols.max(1), viewport.rows.max(1));
+        // The new width decides whether the strip still fits, so a reservation
+        // made for the old one would size the panes beside a strip that is gone.
+        let sidebar = self.sidebar();
         // Same cell grid: the server updates pixels without a resync, and the
         // mirror still matches the screen. Clearing here would leave it blank.
         let grid_unchanged = self.viewport_dims == previous_dims;

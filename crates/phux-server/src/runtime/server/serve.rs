@@ -133,6 +133,7 @@ impl ServerRuntime {
         let autosave = self.autosave;
         let on_listening = self.on_listening;
         state.with_mut(|s| {
+            *s.config_sections_mut() = self.config_sections;
             s.lifecycle_mut().set_upgrade_context(
                 listener.as_raw_fd(),
                 socket_path.clone(),
@@ -239,6 +240,7 @@ impl ServerRuntime {
                             Some(&input_lane_handle),
                             &root_token,
                         );
+                        crate::runtime::undo_close::resume(&state, &blob.held_closes, &root_token);
                     }
                     // ADR-0163 §5: a credential the previous process held and
                     // this one did not carry is revoked; drop its socket file.

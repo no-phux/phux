@@ -248,8 +248,10 @@ fn keyed_resource(s: &ServerState, request: Request<'_>) -> Option<Point> {
 /// Every source session a move takes from, each moved resource's current
 /// session, and the destination; one unresolvable key refuses the move.
 fn move_sessions(s: &ServerState, verbs: Verbs, request: Request<'_>) -> Option<Vec<Need>> {
-    let Request::Command(command) = request else {
-        return None;
+    let command = match request {
+        Request::Command(command) => command,
+        Request::Frame(frame) => return moved_terminal(s, verbs, frame),
+        Request::StreamBind(_) => return None,
     };
     let mut points = Vec::new();
     match command {
@@ -361,21 +363,6 @@ fn attached_terminals(s: &ServerState, client: ClientId, verbs: Verbs) -> Vec<Ne
         .into_iter()
         .map(|core| Need::new(verbs, Point::Terminal(local_point(s, core))))
         .collect()
-}
-
-fn moved_and_owner(s: &ServerState, verbs: Verbs, request: Request<'_>) -> Option<Vec<Need>> {
-    let Request::Frame(FrameKind::MoveResource {
-        terminal,
-        owner_terminal,
-        ..
-    }) = request
-    else {
-        return None;
-    };
-    Some(vec![
-        Need::new(verbs, terminal_subject(s, terminal)),
-        Need::new(verbs, terminal_subject(s, owner_terminal)),
-    ])
 }
 
 /// The Group an `ATTACH` resolves to, or a forced detach names. Absent, or

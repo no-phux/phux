@@ -154,7 +154,9 @@ fn a_lua_key_runs_its_action_and_the_pick_is_the_window_sheet() {
 
 fn edit(rt: &mut Runtime<Desk>, value: &str) {
     rt.update(|d, _| {
-        d.features.lua.asking.as_mut().expect("open sheet").edit = rune::TextEdit::new(value);
+        let edit = &mut d.features.lua.asking.as_mut().expect("open sheet").edit;
+        edit.clear();
+        edit.insert(value);
     });
 }
 
@@ -276,7 +278,7 @@ fn lua_keys_take_built_in_chords_but_not_rune_keys() {
     let keys = &rt.state.features.keys;
     let chord = |c| {
         let event = ctrl_alt(c);
-        crate::keys::event_chord(&event.key, event.mods, None).expect("a chord")
+        crate::keys::event_chord(&event.key, event.mods, None, None).expect("a chord")
     };
     assert_eq!(
         keys.plugin(chord('g')),

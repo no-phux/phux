@@ -5,10 +5,10 @@
 
 use opencode_kit::client::{Incoming, Write};
 use opencode_kit::model::{ModelRef, SessionInfo};
+use opencode_pickers::{Kind, PickerHost as _};
 use rune::{Key, Mods};
 use serde_json::json;
-use session_view::composer::ComposerHost as _;
-use session_view::pickers::{Kind, PickerHost as _};
+use session_view::composer::ComposerHost;
 
 use super::super::super::live::catalog::Catalog;
 use super::writes::{Lanes, key, press, type_text, writing};
@@ -246,7 +246,7 @@ fn a_pick_rides_on_the_next_prompt_and_goes_once_the_server_runs_it() {
 
     // With nothing picked, the next prompt switches nothing.
     rt.update(|d, tx| {
-        *d.composer_edit_mut() = rune::TextEdit::new("go on");
+        *ComposerHost::composer_edit_mut(d) = rune::TextEdit::new("go on");
         d.composer_send(tx);
     });
     let writes = lanes.taken();
@@ -263,7 +263,7 @@ fn a_refused_prompt_keeps_its_pick_and_escape_closes_a_picker() {
     press(&mut rt, "agent");
     press(&mut rt, "option-plan");
     rt.update(|d, tx| {
-        *d.composer_edit_mut() = rune::TextEdit::new("plan it");
+        *ComposerHost::composer_edit_mut(d) = rune::TextEdit::new("plan it");
         d.composer_send(tx);
     });
     let id = prompt_of(&lanes.taken()[0]).id.clone().expect("an id");

@@ -4,8 +4,8 @@
 use phux_protocol::ids::{AuthorityId, SessionKey};
 use rune::{El, col, icon, row};
 
-use super::{Desk, Heading, Paint, Pressable, Tokens, outline, return_from_sidebar};
-use crate::ui::icons;
+use super::{Desk, Heading, Paint, Tokens, outline, return_from_sidebar};
+use crate::ui::{Pressable, icons};
 
 const GROUP: &str = "sidebar-pinned-sessions";
 
@@ -22,6 +22,11 @@ pub(super) fn section(desk: &Desk, t: &Tokens) -> Option<El> {
         .focusable(true)
         .expanded(!folded)
         .label(format!("Pinned sessions, {}", pins.len()))
+        .help(if folded {
+            "Expand pinned sessions"
+        } else {
+            "Collapse pinned sessions"
+        })
         .on_press(move |d: &mut Desk| d.toggle_fold(GROUP, folded))
         .child(
             icon(&icons::PIN, t.icon.size.sm)

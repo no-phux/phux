@@ -144,59 +144,36 @@ fn hint_lines_in_a_message_move_to_the_remedy() {
     assert_eq!(plain.remedy, "x");
 }
 
-/// An old-protocol server stays on the existing `transport` code. The
-/// remedy is the stop-and-start recovery, with the pid when it is known.
+/// A server of another version stays on the existing `transport` code. The
+/// remedy names the side to update, never how to end the server.
 #[test]
-fn an_incompatible_server_keeps_transport_and_names_the_stop_recovery() {
-    const FORBIDDEN: [&str; 6] = [
-        "stale",
-        "phux upgrade",
-        "survive",
-        "remove",
-        "pkill",
-        "killall",
-    ];
-    let socket = Path::new("/tmp/old.sock");
-    let err = AttachError::IncompatibleProtocol(
-        "incompatible protocol: client offered 1.4.0, server requires 0.9.x; \
-         update the phux server so protocol major.minor match"
-            .to_owned(),
-    );
-    let with_pid = transport_refusal(&err, socket, "ls", Some(4242));
-    assert_eq!(with_pid.code, codes::TRANSPORT);
-    assert!(
-        with_pid.message.contains("server refused the request"),
-        "{}",
-        with_pid.message
-    );
-    let remedy = &with_pid.remedy;
-    assert!(remedy.contains("kill 4242"), "{remedy}");
-    assert!(
-        remedy.contains("`ps -p 4242 -o pid=,ppid=,user=,args=`"),
-        "{remedy}"
-    );
-    assert!(
-        remedy.contains("phux server --ensure --socket '/tmp/old.sock'`"),
-        "{remedy}"
-    );
-    for forbidden in FORBIDDEN {
-        assert!(!remedy.contains(forbidden), "{forbidden}: {remedy}");
-        assert!(
-            !with_pid.message.contains(forbidden),
-            "{forbidden}: {}",
-            with_pid.message
-        );
-    }
-    let line = serde_json::to_string(&error_document(&with_pid, 1)).unwrap_or_default();
-    assert!(!line.contains('\n'), "error line must be single-line");
-
-    let unknown = transport_refusal(&err, socket, "ls", None);
-    assert_eq!(unknown.code, codes::TRANSPORT);
-    let remedy = &unknown.remedy;
-    assert!(remedy.contains("`lsof -nP -- '/tmp/old.sock'`"), "{remedy}");
-    assert!(!remedy.contains("`kill "), "{remedy}");
-    for forbidden in FORBIDDEN {
-        assert!(!remedy.contains(forbidden), "{forbidden}: {remedy}");
+fn a_server_of_another_version_keeps_transport_and_names_the_side_to_update() {
+    let socket = Path::new("/tmp/other.sock");
+    for (requires, says) in [
+        (
+            "2.x; update phux there",
+            "this phux is older than the server",
+        ),
+        ("0.9.x; update the phux server", "is older than this phux"),
+    ] {
+        let message =
+            format!("incompatible protocol: client offered 1.4.0, server requires {requires}");
+        let err = AttachError::IncompatibleProtocol(message);
+        for pid in [Some(4242), None] {
+            let refusal = transport_refusal(&err, socket, "ls", pid);
+            assert_eq!(refusal.code, codes::TRANSPORT);
+            assert!(
+                refusal.message.contains("server refused the request"),
+                "{}",
+                refusal.message
+            );
+            assert!(refusal.remedy.contains(says), "{}", refusal.remedy);
+            let line = serde_json::to_string(&error_document(&refusal, 1)).unwrap_or_default();
+            assert!(!line.contains('\n'), "error line must be single-line");
+            for forbidden in ["kill", "stop", "stale", "remove"] {
+                assert!(!line.contains(forbidden), "{forbidden}: {line}");
+            }
+        }
     }
 }
 

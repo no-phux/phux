@@ -226,7 +226,7 @@ install_completions() {
   shell="${shell##*/}"
   case "$shell" in bash | zsh | fish) ;; *) return 0 ;; esac
   said="$("${install_dir}/phux" completion "$shell" --install 2>&1 >/dev/null)" || return 0
-  case "$said" in *"add this"*) phux_message info "for Tab completion, add this${said#*add this}" ;; esac
+  case "$said" in *"add this"*) phux_message info "for Tab completion, add this${said##*add this}" ;; esac
 }
 
 # PIN and PIN_SHA256 pin the CLI; empty follows the channel.
@@ -266,7 +266,7 @@ install_cli() {
 
 # Install the release's signed phux Server.app beside the CLI, into
 # ~/Library/Application Support/sh.phux/Server/Versions/<release>
-# (v<version>, or next.<commit> on next), point Versions/Current at it, and
+# (v<version>, or <channel>.<commit> on next and blood), point Versions/Current at it, and
 # keep only the release Current named before. The server starts through
 # Versions/Current so macOS privacy grants survive updates
 # (docs/install.md#macos-permissions); phux update does the same.

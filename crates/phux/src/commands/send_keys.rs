@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use phux_client::attach::AttachError;
 use phux_client::read::Verb;
 use phux_client::recovery::{EffectCertainty, NextAction, Recovery, ScopeKind};
-use phux_client::send_keys::QuietSend;
+use phux_client::send_keys::{QuietSend, SentDocument};
 use phux_protocol::ids::ResourceId;
 
 use crate::commands::ctx::{self, Ctx};
@@ -59,7 +59,7 @@ pub(crate) fn run(args: crate::commands::SendKeysArgs, socket: Option<PathBuf>) 
                 };
                 delivered += events;
             }
-            Ok(report_receipt(json, &panes, events))
+            Ok(report_receipt(json, &SentDocument::new(&panes, events)))
         })
     })
 }
@@ -114,21 +114,14 @@ pub(crate) fn key_spec_refusal(err: &phux_client::send_keys::KeySpecError) -> Re
     )
 }
 
-/// The receipt for input the server acknowledged: `{schema_version, sent,
-/// terminal_id, terminal_ids, events}` under `--json`, silence otherwise.
-/// `terminal_ids` lists every pane reached (several for a `#tag`),
-/// `terminal_id` the first, and `events` what each pane received.
-pub(crate) fn report_receipt(json: bool, panes: &[ResourceId], events: usize) -> ExitCode {
+/// The receipt for input the server acknowledged
+/// ([`phux_client::send_keys::SentDocument`]) under `--json`, silence
+/// otherwise.
+pub(crate) fn report_receipt(json: bool, receipt: &impl serde::Serialize) -> ExitCode {
     if !json {
         return ExitCode::SUCCESS;
     }
-    crate::output::json(&serde_json::json!({
-        "schema_version": RECEIPT_SCHEMA_VERSION,
-        "sent": true,
-        "terminal_id": panes.first().and_then(ResourceId::local_id),
-        "terminal_ids": panes.iter().map(ResourceId::local_id).collect::<Vec<_>>(),
-        "events": events,
-    }))
+    crate::output::json(receipt)
 }
 
 /// A failed `ROUTE_INPUT`, exit 1. Under `--json`, the error carries what

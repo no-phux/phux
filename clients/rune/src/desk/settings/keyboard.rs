@@ -59,6 +59,24 @@ const RESERVED: &[&str] = if cfg!(target_os = "macos") {
 /// the chord's line.
 type KeyEdit = (String, Option<String>);
 
+/// Whether a `[rune.keys]` chord line changes `action`: it names the action,
+/// or its chord is one of the action's built-in chords. `defaults` is built
+/// only when a line does not name the action.
+fn changes_action(
+    action: Shortcut,
+    id: &str,
+    defaults: &mut Option<Vec<String>>,
+    (chord, name): (&String, &String),
+) -> bool {
+    if name.as_str() == id {
+        return true;
+    }
+    let defaults = defaults
+        .get_or_insert_with(|| command(action).map_or_default(crate::keys::Command::defaults));
+    let chord = canonical(chord);
+    defaults.contains(&chord)
+}
+
 impl Desk {
     /// `action`'s recorder, made from its shortcut as it stands.
     pub(crate) fn shortcut_recorder(&mut self, action: Shortcut) -> &mut ShortcutRecorderState {
@@ -76,11 +94,21 @@ impl Desk {
     /// Whether `[rune.keys]` changes `action`: binds it, or takes one of its
     /// built-in chords away.
     pub(crate) fn customized(&self, action: Shortcut) -> bool {
-        !self.user_entries(action).is_empty()
+        let mut lines = self.chord_lines().peekable();
+        if lines.peek().is_none() {
+            return false;
+        }
+        let id = command_id(action);
+        let mut defaults = None;
+        lines.any(|line| changes_action(action, &id, &mut defaults, line))
     }
 
     /// How many commands `[rune.keys]` changes.
     pub(crate) fn customized_count(&self) -> usize {
+        let mut lines = self.chord_lines();
+        if lines.next().is_none() {
+            return 0;
+        }
         let listed = crate::keys::COMMANDS.iter().filter(|c| c.listed);
         listed.filter(|c| self.customized(c.action)).count()
     }
@@ -89,10 +117,14 @@ impl Desk {
     /// put one of its built-in chords to another use or none. Sequences
     /// are the file's own: no recorder writes or removes them.
     fn user_entries(&self, action: Shortcut) -> Vec<String> {
+        let mut lines = self.chord_lines().peekable();
+        if lines.peek().is_none() {
+            return Vec::new();
+        }
         let id = command_id(action);
-        let defaults = command(action).map_or_default(crate::keys::Command::defaults);
-        (self.chord_lines())
-            .filter(|(chord, name)| **name == id || defaults.contains(&canonical(chord)))
+        let mut defaults = None;
+        lines
+            .filter(|line| changes_action(action, &id, &mut defaults, *line))
             .map(|(chord, _)| chord.clone())
             .collect()
     }
@@ -120,11 +152,18 @@ impl Desk {
         if RESERVED.contains(&spelled.as_str()) {
             return Err(ShortcutError::Unsupported);
         }
-        if self.features.keys.owner_of(&spelled) == Some(action) {
+        let owner = self.features.keys.owner_of(&spelled);
+        if owner == Some(action) {
             return Ok(());
         }
-        let Some(owner) = self.holder(&spelled) else {
-            return self.rebind(action, &spelled);
+        // One owner lookup: a command, or a plugin action which keeps its
+        // chord even while its plugin is away.
+        let owner = match owner {
+            Some(owner) => command(owner).map_or_else(|| command_id(owner), |c| c.title.to_owned()),
+            None => match self.features.keys.plugin_owner(&spelled) {
+                Some((plugin, id)) => self.plugin_action_title(plugin, id),
+                None => return self.rebind(action, &spelled),
+            },
         };
         let chord = spelled;
         self.settings_ui.keyboard.conflict = Some(Conflict {
@@ -133,17 +172,6 @@ impl Desk {
             owner,
         });
         Err(ShortcutError::Conflict)
-    }
-
-    /// The title of what answers to `chord` here: a command, or a plugin
-    /// action, which keeps its chord even while its plugin is away.
-    fn holder(&self, chord: &str) -> Option<String> {
-        let keys = &self.features.keys;
-        if let Some(owner) = keys.owner_of(chord) {
-            return Some(command(owner).map_or_else(|| command_id(owner), |c| c.title.to_owned()));
-        }
-        let (plugin, action) = keys.plugin_owner(chord)?;
-        Some(self.plugin_action_title(plugin, action))
     }
 
     /// A plugin action's palette title, or its id and plugin while the
@@ -249,5 +277,90 @@ impl Desk {
         // the keys as they now stand.
         self.settings_ui.keyboard.recorders.clear();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::keys::{COMMANDS, Shortcut, canonical, command};
+
+    fn window() -> Desk {
+        crate::test_support::settings_window()
+    }
+
+    fn first_default(action: Shortcut) -> String {
+        let chord = command(action).expect("a command row").chords()[0];
+        canonical(&chord.accelerator())
+    }
+
+    #[test]
+    fn untouched_settings_have_no_customized_shortcuts() {
+        let desk = window();
+        for entry in COMMANDS.iter().filter(|c| c.listed) {
+            assert!(!desk.customized(entry.action), "{:?}", entry.action);
+        }
+        assert_eq!(desk.customized_count(), 0);
+    }
+
+    #[test]
+    fn customized_counts_bindings_defaults_and_ignores_sequences() {
+        let mut desk = window();
+        let sequence = "ctrl+b>v";
+        desk.file
+            .keys
+            .chords
+            .insert(sequence.into(), "split-right".into());
+        assert!(
+            !desk.customized(Shortcut::SplitRight),
+            "a sequence alone is not a changed shortcut"
+        );
+        assert_eq!(desk.customized_count(), 0);
+
+        desk.file
+            .keys
+            .chords
+            .insert("super+u".into(), "close-tab".into());
+        assert!(desk.customized(Shortcut::CloseTab));
+        assert_eq!(desk.customized_count(), 1);
+
+        let taken = first_default(Shortcut::SplitRight);
+        desk.file
+            .keys
+            .chords
+            .insert(taken.clone(), "close-tab".into());
+        assert!(
+            desk.customized(Shortcut::SplitRight),
+            "taking a built-in chord changes Split Right"
+        );
+        assert_eq!(desk.customized_count(), 2, "Close Tab and Split Right");
+
+        let alias = taken.to_uppercase();
+        desk.file.keys.chords.remove(&taken);
+        desk.file.keys.chords.insert(alias.clone(), "none".into());
+        assert!(
+            desk.customized(Shortcut::SplitRight),
+            "suppressing a default with another spelling is a change"
+        );
+        desk.restore_default_key(Shortcut::SplitRight);
+        assert!(!desk.customized(Shortcut::SplitRight));
+        assert_eq!(desk.file.keys.chords.get(&alias), None);
+        assert_eq!(desk.file.keys.chords.get(&taken), None);
+        assert_eq!(
+            desk.file.keys.chords.get(sequence).map(String::as_str),
+            Some("split-right"),
+            "restore keeps sequences"
+        );
+        assert!(desk.customized(Shortcut::CloseTab));
+        assert_eq!(desk.customized_count(), 1);
+
+        desk.restore_default_key(Shortcut::CloseTab);
+        assert!(!desk.customized(Shortcut::CloseTab));
+        assert_eq!(desk.customized_count(), 0);
+        assert_eq!(
+            desk.file.keys.chords.get(sequence).map(String::as_str),
+            Some("split-right"),
+            "restore keeps sequences"
+        );
     }
 }

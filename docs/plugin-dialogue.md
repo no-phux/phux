@@ -3,18 +3,14 @@ group: customize
 order: 5.5
 ---
 
-# Plugin action dialogue: stdio-v1 actions for phux plugins
+# Plugin action dialogue
 
-A [plugin](./plugins.md) action that sets `protocol = "stdio-v1"` talks to the
-client that ran it over JSON lines on its stdin and stdout.
+A `stdio-v1` action exchanges JSON lines with the invoking client over stdin and stdout.
 
-`stdio-v1` provides shared session/catalog interfaces and standalone examples.
-**Client availability is separate:** hello advertises actual adapter support.
-A valid manifest or install does not prove an effect works in every client; the
-legacy presentation table in [What each client draws](./plugins.md#what-each-client-draws)
-is not a stdio capability declaration.
+Declare the capabilities you need in the [manifest](./plugins.md#manifest-fields).
+Check the host's hello for the ones this client supports.
 
-An action opts in explicitly; omission keeps legacy captured stdout/stderr:
+Actions opt in explicitly; omission keeps legacy captured stdout/stderr:
 
 ```toml
 [[actions]]
@@ -27,26 +23,28 @@ capabilities = ["panes.read", "client.pick", "client.input", "panes.focus", "pan
 shortcut = "ctrl+alt+a"
 ```
 
-`shortcut` is a modifier chord, distinct from TUI prefix `keys`. Unknown protocol
-or capability names fail validation. User bindings take precedence. Explicit
-plugin-qualified bindings avoid ambiguous action names:
+`shortcut` is a portable modifier chord (`ctrl`, `alt`, `shift`, `super`),
+distinct from the TUI prefix `keys`. Unknown protocols or capability names
+fail validation. User bindings win over plugin defaults; qualify a binding
+when action names may collide:
 
 ```toml
 [keybindings.global]
 "F7" = { action = "plugin-action", plugin = "com.phux.example.agent-sidecar", id = "context" }
 ```
 
-Supporting clients expose the same action in their palette and effective keys.
-Do not invent a frontend-specific manifest, fallback socket, or arbitrary RPC
-method when an effect is unsupported.
+Supporting clients expose the action in their palette and effective keys. Do
+not invent a frontend-specific manifest, fallback socket, or arbitrary RPC
+method for an unsupported effect.
 
 ## Wire and scope
 
-The host sends one JSON-line hello with `protocol = "stdio-v1"`, captured
-`context`, supported `capabilities`, persistent `state_path` and ephemeral
-`invocation_path`. These match `PHUX_PLUGIN_STATE` and `PHUX_PLUGIN_INVOCATION`;
-the latter is unique to this invocation, pinned through owned-pane retirement.
-The child emits one request at a time; IDs start at 1 and increase by exactly 1:
+The host sends one hello with `protocol = "stdio-v1"`, captured `context`,
+supported `capabilities`, persistent `state_path` and ephemeral
+`invocation_path`. `state_path` matches `PHUX_PLUGIN_STATE` and
+`invocation_path` matches `PHUX_PLUGIN_INVOCATION`; the latter is unique to
+this invocation and pinned through owned-pane retirement. The child emits one
+request at a time; IDs start at 1 and increase by exactly 1:
 
 ```json
 {"type":"request","id":1,"effect":{"effect":"read_panes"}}
@@ -60,21 +58,24 @@ values are tagged with `kind`; other outcomes are explicit:
 ```
 
 Finish with `{"type":"complete","message":"Context closed"}` and exit zero.
-Stdout is protocol; stderr is diagnostics, never control. Normative result shapes:
-[`wire.rs`](../crates/phux-plugin/src/wire.rs); owned Rust channel API:
-[`session.rs`](../crates/phux-plugin/src/session.rs). No Python SDK required.
-Limits: 64 KiB frames, 256 rows/facts, 128 requests, 120-second deadline; adapters
-may impose less. Malformed/oversized/duplicate frames and child death fail closed.
-Path queries are at most 1024 UTF-8 bytes; results contain at most 128 unique paths,
-1024 bytes each and 8192 bytes total. Screen text is at most 8192 bytes.
-Both reads return explicit `truncated`; bounded results are not complete listings.
+Stdout is protocol; stderr is diagnostics, never control. Normative result
+shapes are in [`wire.rs`](../crates/phux-plugin/src/wire.rs); the owned Rust
+channel API is in [`session.rs`](../crates/phux-plugin/src/session.rs).
+Limits: 64 KiB frames, 1 MiB total child stdout, 256 rows/facts, 128 requests,
+and a 120-second deadline; adapters may impose less. Malformed, oversized or
+duplicate frames and child death fail closed. Path queries are at most 1024
+UTF-8 bytes; path results contain at most 128 unique paths, 1024 bytes each
+and 8192 bytes total. Screen text is at most 8192 bytes. `list_paths` and
+`read_screen` results return explicit `truncated`; bounded results are not
+complete listings.
 
-A child can atomically publish sanitized presentation data (at most 65536 bytes
-per file) into its private invocation directory. Only its own admitted declared
-pane receives that same courier path. Persistent preferences stay in plugin state;
-never use a shared latest-session snapshot. Path/data conveys no authority. A
-viewer must not recreate a retired directory. A remote primary unable to execute
-the local installed package must refuse pane presentation, not assume shared paths.
+A child can atomically publish sanitized presentation data (at most 65,536
+bytes per file) into its private invocation directory. Only its own admitted
+declared pane receives that same courier path. Persistent preferences stay in
+plugin state, never a shared latest-session snapshot. Paths and data convey no
+authority: a viewer must not recreate a retired directory, and a remote primary
+unable to execute the local installed package must refuse pane presentation
+rather than assume shared paths.
 
 | Capability | Typed effect | Scope |
 | --- | --- | --- |
@@ -89,14 +90,14 @@ the local installed package must refuse pane presentation, not assume shared pat
 | `panes.paste` | `paste` | Original captured execution through ordinary untrusted-input admission. |
 | `client.notify` | `notify` | Bounded notice in the invoking client. |
 
-A supplied `--target-json` is data, not observed authority. Headless CLI/MCP cannot
-borrow another user's attached client. An interactive CLI may render its own
-pick/input only when its adapter implements them; it cannot focus another client.
-A connection epoch, route, target execution, layout and catalog generation are
-revalidated immediately before effects. Disable, disconnect, replacement and
-shutdown must retire outstanding replies and owned UI. Missing identity refuses;
-there is no fallback to later focus. Ordinary manifests/processes are still
-trusted programs, not a sandbox.
+A supplied `--target-json` is data, not observed authority. Headless CLI and
+MCP cannot borrow another user's attached client. An interactive CLI may
+render its own pick/input only when its adapter implements them; it cannot
+focus another client. A connection epoch, route, target execution, layout and
+catalog generation are revalidated immediately before effects. Disable,
+disconnect, replacement and shutdown retire outstanding replies and owned UI.
+Missing identity refuses; there is no fallback to later focus. Manifests and
+processes are still trusted programs, not a sandbox.
 
 `cancelled`, `unsupported`, `refused`, `stale`, `unknown_delivery` and
 `protocol_failure` are not success. Never fabricate a receipt or retry unknown
@@ -106,18 +107,15 @@ paste delivery: it may already have arrived.
 
 ## Standalone examples
 
-- [External picker](../examples/plugins/external-picker/README.md): captured-host
-  `list_paths` query/refine, containing project directories, captured-screen links,
-  searchable selection, shell-quoted original-target paste and durable counters.
-  Truncation is shown; warming/refusal stops visibly without retry. No local stat,
-  remote-cwd enumeration, or title-only fallback.
-- [Agent sidecar](../examples/plugins/agent-sidecar/README.md): scoped session
-  facts, searchable local focus, persistent filter/counts and an owned contextual
-  overlay. Refresh publishes bounded sanitized facts into that invocation's courier,
-  never another caller's snapshot. The supervised worker records heartbeat/start/
-  stop state without opening its inherited owner socket.
+- [External picker](../examples/plugins/external-picker/README.md): host-scoped
+  path and screen queries, searchable selection, quoted paste to the original
+  target, visible truncation, and durable counters.
+- [Agent sidecar](../examples/plugins/agent-sidecar/README.md): captured
+  session facts, searchable local focus, durable preferences, and an
+  invocation-scoped overlay. Its supervised worker records lifecycle state
+  without opening the inherited owner socket.
 
-Both install as ordinary directories copied anywhere outside the source tree:
+Both install from an ordinary directory copied outside the source tree:
 
 ```sh
 phux plugin validate /absolute/path/agent-sidecar
@@ -131,12 +129,13 @@ phux plugin log --startup worker
 phux plugin disable com.phux.example.agent-sidecar
 ```
 
-`PHUX_PLUGIN_STATE` belongs to the plugin identity, not a replaceable code revision.
-Keep preferences there; do not write settings beside the manifest. Existing
-startup subdirectories may differ from action/pane state; use the provided path,
-not inferred parents. Linked packages are explicitly mutable development sources.
-`plugin restore --json`, in extension-platform builds, restores locked content;
-it is not `update`/latest. Check your CLI's `plugin --help` for availability.
+`PHUX_PLUGIN_STATE` belongs to the plugin identity, not a replaceable code
+revision. Keep preferences there; do not write settings beside the manifest.
+Existing startup state subdirectories may differ from action/pane state; use
+the provided path, not inferred parents. Linked packages are explicitly
+mutable development sources. `plugin restore --json` restores locked content,
+not the latest revision; check `phux plugin --help` for availability.
 Configured `enabled`, installed files and exit zero are not observed activation
-health. Inspect supported health reports, `plugin log`, startup logs and `doctor`
-as separate observations; unreachable observers are unknown, not healthy.
+health: inspect supported health reports, `plugin log`, startup logs and
+`doctor` as separate observations; unreachable observers are unknown, not
+healthy.

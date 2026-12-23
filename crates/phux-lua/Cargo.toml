@@ -13,6 +13,7 @@ authors.workspace = true
 workspace = true
 
 [features]
+decision-inbox = []
 # `PhuxHost`, which maps Rex's server methods onto a phux server through the
 # phux client library. A host that brings its own `Host` (Rune, the server)
 # turns it off and gets the runtime core alone: the Lua state, the `rex`

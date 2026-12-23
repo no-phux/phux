@@ -367,61 +367,7 @@ fn pid(raw: u32) -> Option<Pid> {
     i32::try_from(raw).ok().and_then(Pid::from_raw)
 }
 
-/// macOS: running instances and polite quits through the system's
-/// JavaScript automation bridge to `AppKit`; no bindings, no `unsafe`.
-mod mac {
-    use std::process::Command;
-
-    const PIDS: &str = r#"function run(argv) {
-  ObjC.import("AppKit");
-  const apps = $.NSWorkspace.sharedWorkspace.runningApplications;
-  const want = argv[0].toLowerCase();
-  const pids = [];
-  for (let i = 0; i < apps.count; i++) {
-    const app = apps.objectAtIndex(i);
-    if ((ObjC.unwrap(app.localizedName) || "").toLowerCase() === want) pids.push(app.processIdentifier);
-  }
-  return JSON.stringify(pids);
-}"#;
-
-    const QUIT: &str = r#"function run(argv) {
-  ObjC.import("AppKit");
-  const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(argv[0]));
-  if (app.isNil() || (ObjC.unwrap(app.localizedName) || "").toLowerCase() !== argv[1].toLowerCase()) return "not ours";
-  return app.terminate ? "quit" : "refused";
-}"#;
-
-    /// The windows on screen as `{id, pid, layer}`.
-    pub(crate) const WINDOWS: &str = r#"ObjC.import("CoreGraphics");
-const list = $.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements, 0);
-const windows = ObjC.deepUnwrap(ObjC.castRefToObject(list)) || [];
-JSON.stringify(windows.map(w => ({ id: w.kCGWindowNumber, pid: w.kCGWindowOwnerPID, layer: w.kCGWindowLayer })));"#;
-
-    fn jxa(script: &str, args: &[&str]) -> Result<String, String> {
-        let out = Command::new("/usr/bin/osascript")
-            .args(["-l", "JavaScript", "-e", script])
-            .args(args)
-            .output()
-            .map_err(|err| format!("could not run osascript: {err}"))?;
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-    }
-
-    /// The pids of every running app named `name`.
-    pub(super) fn pids(name: &str) -> Result<Vec<u32>, String> {
-        serde_json::from_str(jxa(PIDS, &[name])?.trim())
-            .map_err(|err| format!("could not list running apps: {err}"))
-    }
-
-    /// Ask `pid` to quit as the user would, if it is still `name`.
-    pub(super) fn quit(pid: u32, name: &str) {
-        let _ = jxa(QUIT, &[&pid.to_string(), name]);
-    }
-
-    /// The on-screen window listing, for [`super::window_of_pid`].
-    pub(crate) fn windows() -> String {
-        jxa(WINDOWS, &[]).unwrap_or_default()
-    }
-}
+mod mac;
 
 pub(super) use mac::windows as mac_windows;
 

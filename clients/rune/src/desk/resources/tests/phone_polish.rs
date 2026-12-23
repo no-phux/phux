@@ -168,6 +168,7 @@ fn an_asking_pane_is_titled_by_its_current_question() -> Checked {
             text: text.to_owned(),
             suggestions: Vec::new(),
             waiting_seconds: None,
+            resource: None,
         };
         rt.update(|d, _| {
             d.activities.apply(&asked, &[]);
@@ -241,7 +242,7 @@ fn about_lists_versions_copies_them_and_opens_whats_new() -> Checked {
     if words.iter().any(|w| w.contains("desktop binary")) {
         return Err("no desktop words on a phone".to_owned());
     }
-    if !rt.accessibility_action("about-copy", rune::accesskit::Action::Click, None) {
+    if !rt.accessibility_action("about-copy", rune::a11y::Action::Click, None) {
         return Err("Copy version info".to_owned());
     }
     rt.frame(1.0);
@@ -250,7 +251,7 @@ fn about_lists_versions_copies_them_and_opens_whats_new() -> Checked {
     if !lines.iter().all(|line| copied.contains(line)) {
         return Err(format!("copied: {copied:?}"));
     }
-    if !rt.accessibility_action("about-news", rune::accesskit::Action::Click, None) {
+    if !rt.accessibility_action("about-news", rune::a11y::Action::Click, None) {
         return Err("What's new".to_owned());
     }
     step(&mut rt);

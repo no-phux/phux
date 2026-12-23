@@ -49,7 +49,7 @@ impl PerTerminalKeyEncoder {
     pub fn encode(
         &mut self,
         event: &KeyEvent,
-        terminal: &GhosttyTerminal<'_, '_>,
+        terminal: &GhosttyTerminal<'_>,
     ) -> Result<&[u8], Error> {
         let options = self.options_from_terminal(terminal)?;
         self.encode_with_options(event, options)
@@ -57,7 +57,7 @@ impl PerTerminalKeyEncoder {
 
     pub(crate) fn options_from_terminal(
         &mut self,
-        terminal: &GhosttyTerminal<'_, '_>,
+        terminal: &GhosttyTerminal<'_>,
     ) -> Result<EncoderOptions, Error> {
         self.encoder.set_options_from_terminal(terminal);
         self.encoder.options()

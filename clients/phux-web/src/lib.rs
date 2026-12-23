@@ -9,6 +9,7 @@ pub use fonts::load as load_terminal_font;
 pub mod ink;
 pub mod input;
 pub mod links;
+pub mod page;
 mod panes;
 pub mod search;
 pub mod selection;

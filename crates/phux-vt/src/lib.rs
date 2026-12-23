@@ -20,6 +20,7 @@
 #![deny(rustdoc::private_intra_doc_links)]
 
 mod cell;
+pub mod effects;
 pub mod input;
 
 #[cfg(feature = "kitty")]
@@ -32,3 +33,22 @@ pub mod sgr;
 pub mod snapshot;
 
 pub use cell::{cell_color, cell_style};
+
+/// A formatter over `selection` of `terminal`.
+///
+/// libghostty checks only that the selection was made on `terminal`; callers
+/// that accept endpoints from elsewhere validate them against the active
+/// screen first.
+///
+/// # Errors
+///
+/// Returns libghostty's error when the formatter cannot be created or the
+/// selection was made on another terminal.
+pub fn selection_formatter<'t, 'alloc>(
+    terminal: &'t libghostty_vt::Terminal<'alloc>,
+    selection: libghostty_vt::selection::Selection<'t>,
+) -> Result<libghostty_vt::fmt::Formatter<'t, 'alloc>, libghostty_vt::Error> {
+    let mut formatter = libghostty_vt::fmt::Formatter::new(terminal)?;
+    formatter.set_selection(Some(selection))?;
+    Ok(formatter)
+}

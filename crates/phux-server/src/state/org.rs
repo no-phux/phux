@@ -113,6 +113,8 @@ pub(crate) mod operation;
 struct PreparedCommit {
     applied: Applied,
     now: Stamp,
+    /// The request, for the block model to follow.
+    op: Option<Op>,
 }
 
 impl PreparedCommit {
@@ -129,6 +131,8 @@ struct PersistedCommit {
     /// `false` for a replay: the store was not written and memory must stay
     /// as it is.
     stored: bool,
+    /// The request, for the block model to follow.
+    op: Option<Op>,
 }
 
 impl PersistedCommit {
@@ -196,7 +200,7 @@ impl ServerState {
     /// `loaded` says the records came from the store itself.
     pub fn install_org(&mut self, store: Box<dyn OrgStore>, mut org: Org, loaded: bool) {
         org.set_instance(self.instance_id());
-        self.sessions.registry = phux_core::Registry::new(org);
+        self.sessions.install(org);
         self.org.store = store;
         self.org.loaded = loaded;
     }
@@ -345,7 +349,11 @@ impl ServerState {
             now,
             &mut self.org.keys,
         )?;
-        Ok(PreparedCommit { applied, now })
+        Ok(PreparedCommit {
+            applied,
+            now,
+            op: super::blocks::follows().then(|| cmd.op.clone()),
+        })
     }
 
     fn persist_prepared(
@@ -353,12 +361,13 @@ impl ServerState {
         prepared: PreparedCommit,
         leading_journal: u64,
     ) -> Result<PersistedCommit, Refusal> {
-        let PreparedCommit { applied, now } = prepared;
+        let PreparedCommit { applied, now, op } = prepared;
         if applied.replayed {
             return Ok(PersistedCommit {
                 applied,
                 now,
                 stored: false,
+                op,
             });
         }
         // Incremental server intentions must obey the same bounds as decoded
@@ -394,6 +403,7 @@ impl ServerState {
             applied,
             now,
             stored: true,
+            op,
         })
     }
 
@@ -411,8 +421,11 @@ impl ServerState {
                 handles: Committed::default(),
             };
         }
-        let PersistedCommit { applied, now, .. } = persisted;
+        let PersistedCommit {
+            applied, now, op, ..
+        } = persisted;
         let handles = self.sessions.registry.commit(&applied.transition);
+        self.sessions.follow(op.as_ref(), &applied.transition, now);
         if applied.transition.receipt.is_some() {
             let floor = Stamp(now.as_millis().saturating_sub(RECEIPT_HORIZON_MS));
             let _ = self.sessions.registry.prune_receipts(floor, RECEIPT_CAP);

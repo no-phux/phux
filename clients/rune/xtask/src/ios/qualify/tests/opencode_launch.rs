@@ -36,7 +36,7 @@ fn raw_receipt(agent: &str, prompt: &str) -> Value {
         "question_prompt": super::super::opencode::QUESTION_PROMPT,
         "question_option": "q-opt-0", "question_label": "Cedar",
         "question_selected": true, "question_submit": "q-next",
-        "question_submit_label": "Submit", "question_submit_presses": 1,
+        "question_submit_label": "Send", "question_submit_presses": 1,
         "question_response": super::super::opencode::QUESTION_REPLY,
         "launched_rows": ["@4", "@5"], "auto_opened_agent": "@4",
         "resumed_pane": agent, "mixed_terminal_pane": "@2",

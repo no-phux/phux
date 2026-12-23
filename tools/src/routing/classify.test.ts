@@ -46,10 +46,12 @@ test.each<[string[], Surface[]]>([
   [["docs/releasing.md"], []],
   [["README.md"], ["phux"]],
   [["docs/spec/wire-schema.json"], ["phux"]],
+  [["docs/spec/wire-schema-2.json"], ["phux"]],
   [["docs/spec/config.schema.json"], ["phux"]],
-  [["docs/agents.md"], ["phux"]],
-  [["examples/agents/05-program-status.sh"], ["phux"]],
-  [["examples/agents/tests/program-status-smoke.sh"], ["phux"]],
+  [["docs/getting-started.md"], ["rune"]],
+  [["docs/reference/app-keys.md"], ["phux", "rune"]],
+  [["docs/agent-reference.md"], ["phux"]],
+  [["examples/agents/06-client.sh"], ["phux"]],
   [["docs/consumers/agents.md"], []],
   [["CHANGELOG.md"], []],
   [[".agents/skills/using-phux/SKILL.md"], ["phux"]],
@@ -60,7 +62,6 @@ test.each<[string[], Surface[]]>([
   [["plugins/nvim/src/daemon/delivery.rs"], ["phux", "native"]],
   [["plugins/nvim/tests/attached.py"], ["phux", "native"]],
   [["plugins/nvim/build.py"], ["phux", "native"]],
-  [["examples/agents/03-send-keys-and-wait.sh"], ["phux"]],
   [["examples/plugins/theme-pack/phux-plugin.toml"], ["phux"]],
   [["examples/plugins/agent-board/ui.js"], ["phux", "rune"]],
   [["examples/agents/tests/examples-smoke.sh"], ["phux"]],
@@ -133,6 +134,7 @@ test.each<[string[], Surface[]]>([
   [[".github/actions/setup-web-cache/action.yml"], ["web"]],
   [[".github/actions/rune-host/action.yml"], ["rune"]],
   [[".github/actions/setup-bun/action.yml"], ALL],
+  [[".github/actions/setup-jdix/action.yml"], ["integrations"]],
   [[".cargo/config.toml"], ["phux", "web", "native", "rune"]],
   [["tools/src/lib/git.ts"], ["web"]],
   [["tools/src/routing/routes.ts"], []],
@@ -218,7 +220,9 @@ test("docs_only holds only for documentation no build reads", () => {
     [["docs/development.md", "docs/spec/wire-schema.json"], false],
     [["docs/plugins.md"], true],
     [["docs/reference/cli.md"], false],
-    [["docs/agents.md"], false],
+    [["docs/reference/app-keys.md"], false],
+    [["docs/getting-started.md"], false],
+    [["docs/agent-reference.md"], false],
     [["docs/consumers/agents.md"], true],
     [["CHANGELOG.md"], false],
     [[".agents/skills/using-phux/SKILL.md"], false],
@@ -233,31 +237,38 @@ test("docs_only holds only for documentation no build reads", () => {
 test("docs a crate reads leave the docs-only path", () => {
   // A quoted docs/ path in Rust source is a fixture or an embedded input.
   const literal = /"(?:\.\.\/)*(docs\/[^"\s{}]+)"/g;
-  const read = new Set<string>();
-  // Git's fixed-string scan skips ignored build output and avoids opening
-  // every Rust file a second time in the JS process.
-  const candidates = git([
-    "grep",
-    "--threads=2",
-    "--untracked",
-    "-l",
-    "-z",
-    "-F",
-    "docs/",
-    "--",
-    ":(glob)crates/**/*.rs",
-  ]);
-  for (const source of candidates.split("\0").filter(Boolean)) {
-    for (const match of readFileSync(join(ROOT, source), "utf8").matchAll(literal)) {
-      const path = match[1] ?? "";
-      if (statSync(join(ROOT, path), { throwIfNoEntry: false })) read.add(path.replace(/\/$/, ""));
+  const scopes: [glob: string, surface: Surface][] = [
+    [":(glob)crates/**/*.rs", "phux"],
+    [":(glob)clients/rune/**/*.rs", "rune"],
+  ];
+  for (const [glob, surface] of scopes) {
+    const read = new Set<string>();
+    // Git's fixed-string scan skips ignored build output and avoids opening
+    // every Rust file a second time in the JS process.
+    const candidates = git([
+      "grep",
+      "--threads=2",
+      "--untracked",
+      "-l",
+      "-z",
+      "-F",
+      "docs/",
+      "--",
+      glob,
+    ]);
+    for (const source of candidates.split("\0").filter(Boolean)) {
+      for (const match of readFileSync(join(ROOT, source), "utf8").matchAll(literal)) {
+        const path = match[1] ?? "";
+        if (statSync(join(ROOT, path), { throwIfNoEntry: false }))
+          read.add(path.replace(/\/$/, ""));
+      }
     }
-  }
-  expect(read.size).toBeGreaterThan(0);
-  for (const path of read) {
-    const probe = statSync(join(ROOT, path)).isFile() ? path : `${path}/probe`;
-    const result = classifier.classify([probe]);
-    expect([probe, result.docsOnly, result.needed.has("phux")]).toEqual([probe, false, true]);
+    expect([glob, read.size > 0]).toEqual([glob, true]);
+    for (const path of read) {
+      const probe = statSync(join(ROOT, path)).isFile() ? path : `${path}/probe`;
+      const result = classifier.classify([probe]);
+      expect([probe, result.docsOnly, result.needed.has(surface)]).toEqual([probe, false, true]);
+    }
   }
 });
 
@@ -300,6 +311,7 @@ test("content republishes on docs, installers and product skills only", () => {
     [["docs/SETUP.md"], true],
     [["scripts/install.sh"], true],
     [["scripts/install-desktop.sh"], true],
+    [["scripts/preview-2.sh"], true],
     [[".agents/skills/using-phux/SKILL.md"], true],
     [["packaging/skills/package/package.json"], true],
     [["packaging/skills/allowlist"], true],

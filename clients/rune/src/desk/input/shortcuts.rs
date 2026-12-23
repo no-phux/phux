@@ -24,6 +24,7 @@ impl Desk {
             return;
         }
         let tab = self.shown_tab();
+        let find_open = self.connection.find.is_some();
         match action {
             Shortcut::Copy => self.copy(tx),
             Shortcut::SelectAll => self.select_all(tx),
@@ -113,7 +114,7 @@ impl Desk {
             Shortcut::CopyConfig => self.copy_config(tx),
             Shortcut::RestoreSessions => self.restore_sessions(),
             Shortcut::ReviewRawRelaunch => self.review_raw_relaunch(),
-            Shortcut::Bare => self.toggle_bare(),
+            Shortcut::Bare => self.toggle_bare_at(tx.clock()),
             Shortcut::DisplayPanes => self.display_panes(),
             Shortcut::FocusSidebar => self.focus_sidebar(tx),
             Shortcut::SyncPanes => self.toggle_sync(),
@@ -125,6 +126,9 @@ impl Desk {
             | Shortcut::MoveTabRight
             | Shortcut::MoveSessionUp
             | Shortcut::MoveSessionDown => self.step_shortcut(action, tx),
+        }
+        if find_open {
+            self.blur_closed_find(tx);
         }
         self.land_tab_change(tab, tx);
     }
@@ -162,18 +166,23 @@ impl Desk {
         self.connection.tabs.list.iter().position(|tab| tab.active)
     }
 
+    /// Close the tab on screen, or the pane when it is in none.
     fn close_active_tab(&mut self) {
-        if let Some(index) = self.active_tab() {
-            self.close_tab(index);
+        match self.active_tab() {
+            Some(index) => self.close_tab(index),
+            None => self.close_terminal(),
         }
     }
 
-    /// The tab `step` along from the active one, wrapping.
+    /// The tab `step` along from the active one, wrapping; from a pane in no
+    /// tab, the first or the last.
     fn step_tab(&mut self, step: isize) {
         let count = self.connection.tabs.list.len();
-        if let Some(index) = self.active_tab() {
-            let next = num::stepped(index, step, count);
-            self.select_tab(next);
-        }
+        let next = match self.active_tab() {
+            Some(index) => num::stepped(index, step, count),
+            None if step > 0 => 0,
+            None => count.saturating_sub(1),
+        };
+        self.select_tab(next);
     }
 }

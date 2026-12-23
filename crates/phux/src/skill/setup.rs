@@ -1,5 +1,5 @@
 //! `phux skill setup | status | remove`: a stub `phux` skill in each agent's
-//! skill directory, plus one Claude Code `SessionStart` hook.
+//! skill directory, plus Claude Code and Codex `SessionStart` hooks.
 //!
 //! The stub carries no guidance of its own. It tells the agent to run
 //! `phux skill`, so what the agent reads always matches the installed binary.
@@ -8,6 +8,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use phux_client::own_pane::OwnPane;
 use serde::Serialize;
 use usage::ValueEnum;
 
@@ -20,9 +21,9 @@ mod integrations;
 #[cfg(test)]
 mod tests;
 
-#[cfg(test)]
-use hook::HOOK_COMMAND;
 use hook::hook_step;
+#[cfg(test)]
+use hook::{CODEX_STATUS_MESSAGE, HOOK_COMMAND};
 pub(crate) use integrations::{Integration, agent_integrations};
 
 /// An agent `phux skill setup` knows how to teach.
@@ -30,7 +31,7 @@ pub(crate) use integrations::{Integration, agent_integrations};
 pub(crate) enum SkillAgent {
     /// Claude Code: `.claude/skills`, plus a `SessionStart` hook.
     Claude,
-    /// Codex: the shared `.agents/skills`.
+    /// Codex: the shared `.agents/skills`, plus a `SessionStart` hook.
     Codex,
     /// `OpenCode`: the shared `.agents/skills`.
     Opencode,
@@ -55,6 +56,19 @@ impl SkillAgent {
         }
     }
 
+    const fn display_name(self) -> &'static str {
+        match self {
+            Self::Claude => "Claude Code",
+            Self::Codex => "Codex",
+            Self::Opencode => "OpenCode",
+            Self::Pi => "pi",
+        }
+    }
+
+    const fn has_hook(self) -> bool {
+        matches!(self, Self::Claude | Self::Codex)
+    }
+
     /// The skill root under a home or repository. Codex, `OpenCode` and pi
     /// all read the Agent Skills location `.agents/skills`.
     const fn skills_dir(self) -> &'static str {
@@ -66,13 +80,13 @@ impl SkillAgent {
 
     /// Installed: its binary is on `PATH`, or its config directory exists.
     fn detected(self, ctx: &Ctx) -> bool {
-        let (bin, config) = match self {
-            Self::Claude => ("claude", ".claude"),
-            Self::Codex => ("codex", ".codex"),
-            Self::Opencode => ("opencode", ".config/opencode"),
-            Self::Pi => ("pi", ".pi"),
+        let (bin, config_dir) = match self {
+            Self::Claude => ("claude", ctx.home.join(".claude")),
+            Self::Codex => ("codex", ctx.codex_home.clone()),
+            Self::Opencode => ("opencode", ctx.home.join(".config/opencode")),
+            Self::Pi => ("pi", ctx.home.join(".pi")),
         };
-        ctx.home.join(config).is_dir()
+        config_dir.is_dir()
             || ctx.path.as_ref().is_some_and(|path| {
                 std::env::split_paths(path).any(|dir| is_executable(&dir.join(bin)))
             })
@@ -107,6 +121,8 @@ pub(super) struct Ctx {
     home: PathBuf,
     /// `home`, or the repository root with `--project`.
     base: PathBuf,
+    /// `$CODEX_HOME`, else `$HOME/.codex`.
+    codex_home: PathBuf,
     path: Option<OsString>,
     project: bool,
     /// Where the `install-claude` shim would be.
@@ -129,9 +145,13 @@ impl Ctx {
         } else {
             home.clone()
         };
+        let codex_home = std::env::var_os("CODEX_HOME")
+            .filter(|dir| !dir.is_empty())
+            .map_or_else(|| home.join(".codex"), PathBuf::from);
         Ok(Self {
             home,
             base,
+            codex_home,
             path: std::env::var_os("PATH"),
             project,
             shim: installed_shim_path(),
@@ -144,6 +164,14 @@ impl Ctx {
 
     fn settings(&self) -> PathBuf {
         self.base.join(".claude/settings.json")
+    }
+
+    fn codex_hooks(&self) -> PathBuf {
+        if self.project {
+            self.base.join(".codex/hooks.json")
+        } else {
+            self.codex_home.join("hooks.json")
+        }
     }
 }
 
@@ -276,7 +304,7 @@ pub(super) fn apply(
             done.push((skills, state));
             state
         };
-        let hook = if agent != SkillAgent::Claude {
+        let hook = if !agent.has_hook() {
             Hook {
                 state: State::Skipped,
                 reason: Some(format!(
@@ -287,10 +315,16 @@ pub(super) fn apply(
         } else if !targeted {
             Hook {
                 state: State::Skipped,
-                reason: Some("Claude Code is not a target".to_owned()),
+                reason: Some(format!("{} is not a target", agent.display_name())),
+            }
+        } else if matches!(mode, Mode::Setup { .. }) && explicit.is_empty() && !detected {
+            // No-agent fallback writes only the shared Agent Skills directory.
+            Hook {
+                state: State::Skipped,
+                reason: Some(format!("{} is not detected", agent.display_name())),
             }
         } else {
-            hook_step(ctx, mode, dry_run)?
+            hook_step(ctx, agent, mode, dry_run)?
         };
         agents.push(AgentReport {
             agent: agent.name(),
@@ -371,6 +405,32 @@ fn skill_step(skills: &Path, mode: Mode, dry_run: bool) -> Result<State, String>
     Ok(next)
 }
 
+const CONFLICT_HINT: &str = "a `phux` skill phux did not install was left alone; \
+    `phux skill setup --force` replaces it";
+pub(super) const CODEX_APPROVAL_HINT: &str =
+    "Codex asks you to review and approve new hooks in `/hooks` before they run";
+const DRY_RUN_HINT: &str = "dry run: nothing was changed";
+
+pub(super) fn human_hints(report: &Report) -> Vec<&'static str> {
+    let mut hints = Vec::new();
+    if report
+        .agents
+        .iter()
+        .any(|agent| agent.skill.state == State::Conflict)
+    {
+        hints.push(CONFLICT_HINT);
+    }
+    if report.agents.iter().any(|agent| {
+        agent.agent == "codex" && matches!(agent.hook.state, State::Installed | State::Updated)
+    }) {
+        hints.push(CODEX_APPROVAL_HINT);
+    }
+    if report.dry_run {
+        hints.push(DRY_RUN_HINT);
+    }
+    hints
+}
+
 fn print_human(report: &Report) {
     for agent in &report.agents {
         let skipped = agent.skill.state == State::Skipped;
@@ -378,7 +438,7 @@ fn print_human(report: &Report) {
             outln!("{}: not detected, skipped", agent.agent);
             continue;
         }
-        let hook = if agent.agent == "claude" && !skipped {
+        let hook = if matches!(agent.agent, "claude" | "codex") && !skipped {
             let reason = agent
                 .hook
                 .reason
@@ -395,15 +455,8 @@ fn print_human(report: &Report) {
             agent.skill.path.display()
         );
     }
-    let skills = report.agents.iter().map(|agent| agent.skill.state);
-    if skills.clone().any(|state| state == State::Conflict) {
-        hint!(
-            "a `phux` skill phux did not install was left alone; `phux skill setup --force` \
-             replaces it"
-        );
-    }
-    if report.dry_run {
-        hint!("dry run: nothing was changed");
+    for text in human_hints(report) {
+        hint!("{text}");
     }
 }
 
@@ -428,15 +481,24 @@ pub(crate) fn doctor_summary() -> Result<(Vec<&'static str>, Vec<&'static str>),
 /// The hidden `phux skill session-start` hook: one line of context for an
 /// agent's new session. Always exits 0.
 pub(crate) fn session_start(socket: Option<PathBuf>) -> ExitCode {
-    let pane = crate::environment::own_terminal_id();
+    let at = socket
+        .clone()
+        .unwrap_or_else(phux_config::socket::default_socket_path);
+    let pane = crate::environment::own_pane_on(&at);
     let guide = "Run `phux skill` for the guide to driving phux panes, sessions and agents.";
     match pane {
-        Some(id) => {
+        OwnPane::Confirmed(id) => {
             let session = session_name(socket, id)
                 .map_or_default(|name| format!(" in session {}", crate::output::quoted(name)));
             outln!("phux: this agent runs inside phux pane @{id}{session}. {guide}");
         }
-        None => outln!("phux is installed, but this agent is not inside a phux pane. {guide}"),
+        OwnPane::Doubted(doubt) if doubt.disproved() => {
+            outln!("phux is installed, but this agent is not inside a phux pane: {doubt}. {guide}");
+        }
+        OwnPane::Doubted(doubt) => outln!("phux is installed. {doubt}. {guide}"),
+        OwnPane::None => {
+            outln!("phux is installed, but this agent is not inside a phux pane. {guide}");
+        }
     }
     ExitCode::SUCCESS
 }

@@ -214,11 +214,11 @@ pub fn transport_refusal(
             },
         ),
         // Same `transport` code as any other non-connect failure. The remedy
-        // is the old-server recovery, not a new JSON code.
-        AttachError::IncompatibleProtocol(_) => Refusal::new(
+        // says which side to update, not a new JSON code.
+        AttachError::IncompatibleProtocol(message) => Refusal::new(
             codes::TRANSPORT,
             format!("{verb} failed: {err}"),
-            crate::explain::old_server_recovery_lines(socket, pid).join("\n"),
+            crate::explain::other_version_lines(socket, message, pid).join("\n"),
         ),
         other => Refusal::new(codes::TRANSPORT, format!("{verb} failed: {other}"), doctor),
     }

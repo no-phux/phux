@@ -107,6 +107,47 @@ fn the_unseen_mark_survives_a_refresh() {
     assert_eq!(unseen(&plane), Some(PaneUnseen::Seen));
 }
 
+/// `phux.sized-by/v1` names the client whose view sized the pane, survives a
+/// topology refresh, and clears when deleted.
+#[test]
+fn sized_by_follows_the_record_and_survives_a_refresh() {
+    use phux_protocol::wire::frame::RESOURCE_SIZED_BY_KEY;
+    let mut plane = settled();
+    let sized_by = |plane: &ControlPlane| {
+        plane
+            .topology()
+            .unwrap()
+            .pane(&terminal())
+            .unwrap()
+            .sized_by
+            .clone()
+    };
+    assert_eq!(sized_by(&plane), None);
+    let phone = br#"{"client":7,"client_name":"phux-rune/0.1.95","platform":"ios"}"#;
+    metadata_changed(&mut plane, RESOURCE_SIZED_BY_KEY, Some(phone));
+    assert_eq!(
+        sized_by(&plane)
+            .as_ref()
+            .map(phux_client_runtime::control::SizedBy::summary),
+        Some("Sized by phux-rune's phone".to_owned())
+    );
+    assert!(
+        plane
+            .take_events()
+            .iter()
+            .any(|event| matches!(event, Event::TopologyChanged)),
+        "views re-read the topology"
+    );
+    let _ = refresh_after_settling(&mut plane, snapshot());
+    assert_eq!(
+        sized_by(&plane).as_ref().map(|s| s.client),
+        Some(7),
+        "a refresh keeps it"
+    );
+    metadata_changed(&mut plane, RESOURCE_SIZED_BY_KEY, None);
+    assert_eq!(sized_by(&plane), None, "a delete clears it");
+}
+
 /// `phux.ports/v1` is the pane's listening ports, once a consumer follows
 /// them: kept on its descriptor through a refresh, announced, and readable
 /// through the accessor.

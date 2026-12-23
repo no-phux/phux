@@ -19,31 +19,19 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
 }
 
 pub(super) fn toggle(desk: &Desk, active: bool, p: &Look) -> El {
-    let r = &p.roles;
     let key = "phone-compose";
     let label = if active {
         "Hide composer"
     } else {
         "Show composer"
     };
-    let button = el()
-        .key(key)
-        .size(p.round(), p.round())
-        .center()
-        .radius(p.radius.full)
-        .label(label)
+    let button = super::accessory::icon_key(key, label, &icons::PENCIL, active, p)
         .expanded(active)
         .preserve_focus_on_press(true)
-        .fill(if active {
-            crate::ui::rows::toggled(p)
-        } else {
-            rune::Color::TRANSPARENT
-        })
-        .on_press(Desk::toggle_composer)
-        .child(glyph(&icons::PENCIL, p.icon.size.md, r.text.text.paint()));
+        .on_press(Desk::toggle_composer);
     super::hosted(
         desk,
-        touchable(button, p),
+        button,
         crate::mobile::Control::painted(key, label, true),
     )
 }

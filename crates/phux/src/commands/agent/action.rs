@@ -378,7 +378,7 @@ pub(crate) enum AgentAction {
     HookPayload,
     /// Internal: read one Claude Code hook payload from stdin and print the
     /// `provider_raw` data of its `phux.transcript/v1` entry, or nothing.
-    /// Hidden because only the generated shim and the Claude plugin call it.
+    /// Called by the generated shim and the Claude and Grok plugins.
     #[usage(name = "hook-transcript", hide)]
     HookTranscript,
 }

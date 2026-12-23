@@ -5,7 +5,6 @@
 async fn the_prefix_press_shows_its_chip_on_the_bar_until_the_chord_completes() {
     let (mut state, mut client, mut server, mut out) =
         bootstrapped_loop_with(ServerFeatureSet::new()).await;
-    use_shipped_settings(&mut state);
     state.viewport_dims = (80, 24);
 
     let a = ResourceId::local(1);
@@ -117,7 +116,6 @@ async fn side_by_side_loop(
 
     let (mut state, mut client, mut server, out) =
         bootstrapped_loop_with(ServerFeatureSet::new()).await;
-    use_shipped_settings(&mut state);
     state.viewport_dims = (80, 24);
 
     let (a, b) = (ResourceId::local(1), ResourceId::local(2));

@@ -217,8 +217,8 @@ pub(super) fn edit_host_field_at(
         HostRole::Remote => "remote",
         HostRole::Satellite => "satellites",
     };
-    let tables = super::super::toml_registry::tables_mut(&mut doc, key)?;
-    let matches = super::super::toml_registry::machine_indices(tables, &row.name, &row.endpoint);
+    let mut tables = super::super::toml_registry::tables_mut(&mut doc, key)?;
+    let matches = super::super::toml_registry::machine_indices(&tables, &row.name, &row.endpoint);
     let [index] = matches.as_slice() else {
         return Err("host is ambiguous or inherited; edit its source configuration".to_owned());
     };

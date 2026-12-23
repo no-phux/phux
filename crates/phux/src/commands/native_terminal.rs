@@ -93,7 +93,7 @@ pub(crate) fn run(args: NativeArgs, socket: Option<PathBuf>) -> ExitCode {
     }
 }
 
-fn parse_target(target: &str) -> Result<ResourceId, Box<dyn std::error::Error>> {
+pub(super) fn parse_target(target: &str) -> Result<ResourceId, Box<dyn std::error::Error>> {
     let id = target
         .strip_prefix('@')
         .filter(|value| !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()))

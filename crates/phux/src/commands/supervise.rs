@@ -9,42 +9,43 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use phux_client::attach::connection::Connection;
 use phux_client::read::Verb;
 use phux_client::signal::{LeaseOutcome, SignalError};
+use phux_protocol::caps::ServerFeatureExt2;
 use phux_protocol::wire::frame::TerminalSignal;
 
 use crate::commands::ctx::{self, Ctx};
 use crate::commands::json_err::{CliError, Refusal};
-use crate::commands::{
-    parse_target, partial, read_kind, request_command, resolve_target_for_input,
-};
+use crate::commands::{command_on, parse_target, partial, read_kind, resolve_target_for_input};
 use crate::exit_codes::EXIT_USAGE;
 
 /// Version of the `take`, `give`, and `signal` `--json` documents.
 pub(crate) const SUPERVISE_SCHEMA_VERSION: u8 = 1;
 
-/// `phux take TARGET [--ttl DURATION]` — seize the input lease over the
-/// resolved pane so only this client's input reaches the PTY.
-/// Uses `Seize` mode, so it preempts any current holder. The lease belongs
-/// to this one-shot connection: the server releases it when the connection
-/// closes, or after `ttl` seconds if that is sooner.
+/// `phux take --ttl DURATION TARGET` — seize the input lease over the
+/// resolved pane so only this principal's input reaches the PTY.
+/// Uses `Seize` mode, so it preempts any current holder. With a TTL the
+/// lease is the caller's principal's, not this one-shot connection's
+/// (`features_ext2.PRINCIPAL_LEASE`): it holds until it expires or `give`.
 pub(crate) fn take(args: crate::commands::TakeArgs, socket: Option<PathBuf>) -> ExitCode {
     let crate::commands::TakeArgs { target, ttl, json } = args;
-    let ttl = ttl.map(|ttl| u32::try_from(ttl.secs_ceil()).unwrap_or(u32::MAX));
+    let ttl = u32::try_from(ttl.secs_ceil()).unwrap_or(u32::MAX);
     run_lease(&target, json.json, socket, Some(ttl_ms(ttl)))
 }
 
-/// `phux give TARGET` — release the input lease over the resolved pane,
-/// returning it to open input. Idempotent.
+/// `phux give TARGET` — release this principal's input lease over the
+/// resolved pane, returning it to open input. Idempotent on an open pane;
+/// refused while someone else holds it.
 pub(crate) fn give(args: crate::commands::GiveArgs, socket: Option<PathBuf>) -> ExitCode {
     let crate::commands::GiveArgs { target, json } = args;
     run_lease(&target, json.json, socket, None)
 }
 
-/// Seconds to the wire's `ttl_ms` (`None` is `0`, never). `--ttl` is
-/// range-checked at parse time; the saturation is defense in depth.
-fn ttl_ms(ttl: Option<u32>) -> u32 {
-    ttl.unwrap_or(0).saturating_mul(1000)
+/// Seconds to the wire's `ttl_ms`. `--ttl` is range-checked at parse time;
+/// the saturation is defense in depth.
+const fn ttl_ms(ttl: u32) -> u32 {
+    ttl.saturating_mul(1000)
 }
 
 /// `take` is `Some(ttl_ms)`; `give` is `None`, distinguishing the two verbs
@@ -65,7 +66,27 @@ fn run_lease(target: &str, json: bool, socket: Option<PathBuf>, take: Option<u32
             } else {
                 phux_client::signal::give_command(terminal_id)
             };
-            let outcome = request_command(ctx.socket(), command)
+            let mut conn = Connection::connect(ctx.socket())
+                .await
+                .map_err(|err| ctx.unreachable(&err, verb.name()))?;
+            // An older server, or a hub relaying to a satellite, would release
+            // the lease as this command exits.
+            let held = terminal.is_some()
+                && conn
+                    .server_features_ext2()
+                    .contains(ServerFeatureExt2::PrincipalLease);
+            if take.is_some() && !held {
+                return Err(Refusal::new(
+                    "unsupported",
+                    format!(
+                        "{target} cannot be held after this command exits: its server \
+                         is too old or on another machine"
+                    ),
+                    "upgrade that server, or hold the wheel with `phux attach --take`",
+                    EXIT_USAGE,
+                ));
+            }
+            let outcome = command_on(&mut conn, 1, command)
                 .await
                 .map(LeaseOutcome::from_result)
                 .map_err(|err| ctx.unreachable(&err, verb.name()))?;
@@ -75,11 +96,10 @@ fn run_lease(target: &str, json: bool, socket: Option<PathBuf>, take: Option<u32
                     "schema_version": SUPERVISE_SCHEMA_VERSION,
                     "terminal_id": terminal,
                     "held": take.is_some(),
-                    "ttl_secs": take.filter(|ms| *ms > 0).map(|ms| ms / 1000),
+                    "ttl_secs": take.map(|ms| ms / 1000),
                 })));
             }
             match take {
-                Some(0) => outln!("phux: took the wheel of {target}"),
                 Some(ttl_ms) => outln!(
                     "phux: took the wheel of {target} (expires in {}s)",
                     ttl_ms / 1000
@@ -155,12 +175,10 @@ pub(crate) fn signal(args: crate::commands::SignalArgs, socket: Option<PathBuf>)
             }
             check_applied("signal", target, delivered.outcome)?;
             if json {
-                return Ok(crate::output::json(&serde_json::json!({
-                    "schema_version": SUPERVISE_SCHEMA_VERSION,
-                    "target": target,
-                    "signal": signal.name(),
-                    "delivered": true,
-                })));
+                return Ok(crate::output::json(&phux_client::signal::signal_document(
+                    target,
+                    signal.name(),
+                )));
             }
             outln!("phux: signalled {target} ({})", signal.name());
             Ok(ExitCode::SUCCESS)

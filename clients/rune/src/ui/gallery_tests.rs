@@ -136,6 +136,7 @@ fn phone_terminal_chrome_visual_review_frames() {
             d.phone.as_mut().expect("a phone").keyboard = typing;
             d.connection.tabs.list = (0..3u8)
                 .map(|i| crate::desk::Tab {
+                    stacked: Vec::new(),
                     locked: false,
                     id: [i; 16],
                     name: ["claude", "zsh", "tests"][usize::from(i)].to_owned(),
@@ -313,7 +314,7 @@ fn glass_stays_within_its_budget() {
             assert!(n <= 4, "{page}-{}: {n} blurs", look.tag());
             // And as the renderer sees it: every backdrop blur drawn.
             let drawn_blurs = (rt.instances.iter())
-                .filter(|i| i.params[1] == rune::render::KIND_BACKDROP_BLUR)
+                .filter(|i| i.kind() == Some(rune::render::Kind::BackdropBlur))
                 .count();
             assert!(drawn_blurs <= 4, "{page}: {drawn_blurs} blurs drawn");
             drawn += n;

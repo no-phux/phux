@@ -18,7 +18,13 @@ impl Desk {
     /// a caret move changes no text and keeps the place.
     pub fn settings_search_edited(&self, tx: &mut Tx) {
         tx.scroll_to_instant(self.settings_scroller(), 0.0, 0.0);
-        tx.instant();
+        if self.phone.is_some() {
+            tx.instant();
+        } else {
+            // Animate the clear button and selection while results update
+            // immediately with each edit.
+            tx.animated();
+        }
     }
 
     pub const fn focus_settings_search(&mut self) {

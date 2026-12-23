@@ -20,7 +20,7 @@ const PTY_CHUNKS: usize = 47;
 const PTY_CHUNK_BYTES: usize = 1024;
 
 struct VtReady {
-    terminal: GhosttyTerminal<'static, 'static>,
+    terminal: GhosttyTerminal<'static>,
     bytes: Vec<u8>,
 }
 

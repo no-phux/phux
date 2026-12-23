@@ -79,6 +79,89 @@ fn navigation_keeps_two_distinct_targets_even_at_minimum_width() {
     assert_eq!(rt.state.palette_mode, crate::palette::Mode::Sessions);
 }
 
+/// The footer's hairline and controls share the list's inset; at the
+/// minimum width the navigation and creation controls adapt without
+/// overflowing, and the header keeps its trailing inset.
+#[test]
+fn footer_layout_aligns_its_inset_and_adapts_without_crowding() {
+    let mut rt = listed(false);
+    crate::test_support::drive::settle(&mut rt);
+    let s2 = phux_design::tokens::SPACE.s2;
+    let footer = crate::ui::element(&rt, "sidebar-footer");
+    let rule = crate::ui::element(&rt, "sidebar-footer-rule");
+    let view = crate::ui::element(&rt, "sidebar-view");
+    assert!(
+        rule.rect[1] >= footer.rect[1] + s2 - 0.5,
+        "the rule sits in flow below the footer's top padding: {:?} in {:?}",
+        rule.rect,
+        footer.rect
+    );
+    assert!((rule.rect[0] - (footer.rect[0] + s2)).abs() < 0.5);
+    assert!((rule.rect[0] + rule.rect[2] - (footer.rect[0] + footer.rect[2] - s2)).abs() < 0.5);
+    assert!((view.rect[0] - rule.rect[0]).abs() < 0.5);
+    assert_eq!(
+        crate::ui::element(&rt, "sidebar-switch-label")
+            .text
+            .as_deref(),
+        Some("Switch Session")
+    );
+    let pane = crate::ui::element(&rt, "new-terminal");
+    let session = crate::ui::element(&rt, "new-session");
+    assert!((pane.rect[1] - session.rect[1]).abs() < 0.5);
+
+    rt.update(|d, _| {
+        d.settings.sidebar_width = Some(crate::ui::tokens::layout::SIDEBAR_SET.0);
+        d.views.spec.title = Some("A very long custom view title".repeat(4));
+    });
+    crate::test_support::drive::settle(&mut rt);
+    let footer = crate::ui::element(&rt, "sidebar-footer");
+    let rule = crate::ui::element(&rt, "sidebar-footer-rule");
+    let view = crate::ui::element(&rt, "sidebar-view");
+    let switch = crate::ui::element(&rt, "sidebar-switch-session");
+    assert!((rule.rect[0] - (footer.rect[0] + s2)).abs() < 0.5);
+    assert!((rule.rect[0] + rule.rect[2] - (footer.rect[0] + footer.rect[2] - s2)).abs() < 0.5);
+    assert!(view.rect[0] + view.rect[2] <= switch.rect[0] + 0.01);
+    assert!(
+        !rt.elements()
+            .iter()
+            .any(|e| e.key.as_deref() == Some("sidebar-switch-label")),
+        "the long view title keeps its room at minimum width"
+    );
+    let min = phux_design::tokens::SPACE.pointer_min;
+    for key in [
+        "sidebar-view",
+        "sidebar-switch-session",
+        "new-terminal",
+        "new-session",
+    ] {
+        let el = crate::ui::element(&rt, key);
+        assert!(
+            el.rect[0] >= footer.rect[0] + s2 - 0.01,
+            "{key} overflows left: {:?}",
+            el.rect
+        );
+        assert!(
+            el.rect[0] + el.rect[2] <= footer.rect[0] + footer.rect[2] - s2 + 0.01,
+            "{key} overflows right: {:?}",
+            el.rect
+        );
+        assert!(
+            el.visible[2] >= min && el.visible[3] >= min,
+            "{key} target: {:?}",
+            el.visible
+        );
+    }
+    let pane = crate::ui::element(&rt, "new-terminal");
+    let session = crate::ui::element(&rt, "new-session");
+    assert!(
+        (pane.rect[1] - session.rect[1]).abs() > 0.5,
+        "creation buttons stack at minimum width"
+    );
+    let body = crate::ui::element(&rt, "sidebar-body");
+    let inbox = crate::ui::element(&rt, "inbox-button");
+    assert!((inbox.rect[0] + inbox.rect[2] - (body.rect[0] + body.rect[2] - s2)).abs() < 0.5);
+}
+
 fn header_path_holds(rt: &rune::Runtime<crate::desk::Desk>, header: &str, row: &str) -> bool {
     let row = crate::ui::element(rt, row);
     row.path.split('/').any(|part| part == header)
@@ -95,6 +178,7 @@ fn a_session_of_one_split_tab_keeps_its_header() {
             name: "1".to_owned(),
             resources: (1..=4).map(ResourceId::local).collect(),
             active: true,
+            stacked: Vec::new(),
             locked: false,
         };
         d.connection.tabs.by_session.insert(1, vec![tab]);
@@ -174,6 +258,48 @@ fn a_folded_session_keeps_its_header_drawn_and_hides_its_rows() {
     );
 }
 
+#[test]
+fn session_name_and_chevron_share_one_hover_across_the_seam() {
+    use crate::test_support::drive::settle;
+    use crate::ui::{element, element_keys};
+    for dark in [true, false] {
+        let mut rt = listed(dark);
+        settle(&mut rt);
+        let header = element_keys::session_header(1);
+        let name = element_keys::select_session(1);
+        let fold = element_keys::fold(&session_fold_path(&rt));
+        let tools = element_keys::session_new_terminal(
+            rt.state.connection.topology.as_ref().unwrap().sessions[0]
+                .key
+                .unwrap(),
+        );
+        let (fx, y) = rt.find(&fold).unwrap();
+        let (nx, _) = rt.find(&name).unwrap();
+        let [left, _, width, _] = element(&rt, &fold).rect;
+        let seam = left + width;
+        assert!((seam - element(&rt, &name).rect[0]).abs() < 0.01);
+        let rest = element(&rt, &header);
+        let target_fills = |rt: &rune::Runtime<crate::desk::Desk>| {
+            [&name, &fold].map(|key| element(rt, key).effective_fill)
+        };
+        let idle = target_fills(&rt);
+        for x in [nx, seam + 0.5, seam - 0.5, fx, nx] {
+            rt.pointer_move(x, y);
+            settle(&mut rt);
+            let row = element(&rt, &header);
+            assert_eq!(row.rect, rest.rect);
+            assert!(row.hover > 0.99, "lost header hover at {x}");
+            assert_ne!(row.effective_fill, rest.effective_fill);
+            assert_eq!(target_fills(&rt), idle, "a second hover at {x}");
+            assert!(rt.presented(&tools).unwrap().1 > 0.99);
+        }
+        rt.pointer_move(500.0, 400.0);
+        settle(&mut rt);
+        assert!(element(&rt, &header).hover < 0.01);
+        assert!(rt.presented(&tools).unwrap().1 < 0.01);
+    }
+}
+
 /// A click on a session's chevron folds it and a second click opens it,
 /// the pointer on the header first, as a hand finds it: the folded
 /// chevron stays in sight and in reach under the pointer.
@@ -213,11 +339,13 @@ fn a_session_header_offers_a_new_terminal_under_the_pointer() {
 fn ergonomics_session_tools_are_visible_and_count_members_not_split_tabs() {
     let mut rt = listed(true);
     rt.update(|d, _| {
+        d.settings.session_actions = Some(true);
         let tab = crate::desk::Tab {
             id: [1; 16],
             name: "split".into(),
             resources: (1..=4).map(ResourceId::local).collect(),
             active: true,
+            stacked: Vec::new(),
             locked: false,
         };
         d.connection.tabs.by_session.insert(1, vec![tab]);

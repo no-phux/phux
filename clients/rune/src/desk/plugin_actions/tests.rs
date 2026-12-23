@@ -169,3 +169,21 @@ fn rereading_the_same_catalog_changes_nothing_on_screen() -> Result<(), String> 
     }
     Ok(())
 }
+
+/// A plugin acts on what it is told: the session is its pane's, whichever
+/// session the window is on its way to.
+#[test]
+fn a_target_names_the_session_its_pane_is_in() -> Result<(), serde_json::Error> {
+    let replica = Replica::home_only(85, 24, 2, 2);
+    let mut desk = replica.window();
+    desk.connection.epoch = replica.client.connection_epoch();
+    desk.show(&ResourceId::local(1), "budget");
+    desk.show(&ResourceId::local(2), "s2");
+    assert_eq!(replica.client.selected_session(), Some(2));
+    let context = desk.capture_plugin_context(ActionSource::RunePalette);
+    let observed = serde_json::to_value(context)?;
+    assert_eq!(observed["target"]["resource_handle"], "@1");
+    assert_eq!(observed["target"]["session_name"], "budget");
+    assert_eq!(observed["target"]["session_handle"], 1);
+    Ok(())
+}

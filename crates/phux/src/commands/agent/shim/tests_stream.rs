@@ -119,6 +119,20 @@ fn stream_arms_emit_exactly_these_command_lines() {
             ],
         ),
     ];
+    // Detached from the pane the environment names: nothing to say about it.
+    let left = [("FAKE_STATUS", "{\"pane_problem\": \"it left @42\"}")];
+    let start = fields("SessionStart", "-", "-", "0", "-", "startup");
+    let calls = h.hook_env("start", "{}", &start, false, &left);
+    assert_eq!(calls, ["agent hook-payload"]);
+
+    // A phux of another protocol major, as `status --json` prints it.
+    let newer = [(
+        "FAKE_STATUS",
+        "{\n  \"client_protocol\": {\n    \"major\": 2,\n    \"minor\": 0\n  }\n}",
+    )];
+    let calls = h.hook_env("start", "{}", &start, false, &newer);
+    assert_eq!(calls, ["agent hook-payload"]);
+
     for (arm, fields, want) in cases {
         let log = h.hook(arm, "{}", &fields, false);
         assert_eq!(log, want, "arm `{arm}` with fields `{fields}`");

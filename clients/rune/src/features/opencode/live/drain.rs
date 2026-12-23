@@ -1,5 +1,6 @@
 //! Connection inbox draining, confirmation tracking, and catalog delivery.
 
+use std::collections::HashMap;
 #[cfg(test)]
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -11,7 +12,7 @@ use phux_protocol::ids::ResourceId;
 
 use super::catalog::Catalog;
 use super::conn::{Heard, Stop};
-use super::{Delivery, Live};
+use super::{Delivery, Live, Pane};
 use crate::features::opencode::why::Why;
 
 impl Live {
@@ -89,10 +90,11 @@ impl Live {
     pub(in crate::features::opencode) fn drain(&mut self, now: Instant) -> Vec<Delivery> {
         let mut heard = Vec::new();
         let mut stops = Vec::new();
-        let mut confirmed_urls = Vec::new();
-        let mut confirmed_sessions = Vec::new();
+        let panes = &mut self.panes;
         for (url, conn) in &mut self.conns {
-            if conn.auth_rejected.swap(false, Ordering::AcqRel) {
+            if conn.auth_rejected.load(Ordering::Acquire)
+                && conn.auth_rejected.swap(false, Ordering::AcqRel)
+            {
                 stops.push((url.clone(), conn.generation, Stop::Conn, Why::Rejected));
             }
             while let Ok(m) = conn.inbox.try_recv() {
@@ -103,44 +105,16 @@ impl Live {
                     }
                     Heard::Forward => {}
                 }
-                record_confirmation(
-                    &m,
-                    url,
-                    conn.generation,
-                    &mut confirmed_urls,
-                    &mut confirmed_sessions,
-                );
+                record_confirmation(&m, url, conn.generation, &mut *panes);
                 // Keep the routing snapshot through stop_where without copying
                 // every session ID for every streamed text delta.
                 heard.push((m, Arc::clone(&conn.sessions), conn.generation));
             }
         }
-        self.apply_confirmations(&confirmed_urls, &confirmed_sessions);
         for (url, generation, stop, why) in stops {
             self.stop_where(&url, generation, &stop, &why, now);
         }
         heard
-    }
-
-    fn apply_confirmations(
-        &mut self,
-        confirmed_urls: &[(String, u64)],
-        confirmed_sessions: &[(String, u64, String)],
-    ) {
-        for (url, generation) in confirmed_urls {
-            for pane in self.panes.values_mut() {
-                if pane.reach.follows(url, *generation) {
-                    pane.tries = 0;
-                }
-            }
-        }
-        for (url, generation, session) in confirmed_sessions {
-            for pane in self.panes.values_mut() {
-                if pane.reach.follows(url, *generation) && &pane.native == session {
-                    pane.tries = 0;
-                }
-            }
-        }
     }
 
     /// Stop each open pane `stop` names.
@@ -232,19 +206,35 @@ fn record_confirmation(
     m: &Incoming,
     url: &str,
     generation: u64,
-    urls: &mut Vec<(String, u64)>,
-    sessions: &mut Vec<(String, u64, String)>,
+    panes: &mut HashMap<ResourceId, Pane>,
 ) {
     match m {
         Incoming::Opened | Incoming::Reconnected => {
-            urls.push((url.to_owned(), generation));
+            for pane in panes.values_mut() {
+                if pane.reach.follows(url, generation) {
+                    pane.tries = 0;
+                }
+            }
         }
         Incoming::Messages { session, .. } => {
-            sessions.push((url.to_owned(), generation, session.clone()));
+            reset_session_tries(panes, url, generation, session);
         }
         Incoming::Info(info) => {
-            sessions.push((url.to_owned(), generation, info.id.to_string()));
+            reset_session_tries(panes, url, generation, info.id.as_str());
         }
         _ => {}
+    }
+}
+
+fn reset_session_tries(
+    panes: &mut HashMap<ResourceId, Pane>,
+    url: &str,
+    generation: u64,
+    session: &str,
+) {
+    for pane in panes.values_mut() {
+        if pane.reach.follows(url, generation) && pane.native.as_str() == session {
+            pane.tries = 0;
+        }
     }
 }

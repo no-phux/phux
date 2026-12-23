@@ -205,6 +205,7 @@ pub(super) fn decode_asked_event(dec: &mut Decoder<'_>) -> Result<AgentEvent, De
     let mut question = String::new();
     let mut suggestions = Vec::new();
     let mut elapsed_seconds = None;
+    let mut resource = None;
     while let Some((field_id, value)) = dec.read_field()? {
         match field_id {
             field::event_asked::ID => id = utf8_value(value)?,
@@ -215,7 +216,9 @@ pub(super) fn decode_asked_event(dec: &mut Decoder<'_>) -> Result<AgentEvent, De
             field::event_asked::ELAPSED_SECONDS => {
                 elapsed_seconds = Some(u64_value(value)?);
             }
-
+            field::event_asked::RESOURCE => {
+                resource = Some(decode_terminal_id(&mut Decoder::new(value))?);
+            }
             _ => {}
         }
     }
@@ -224,5 +227,6 @@ pub(super) fn decode_asked_event(dec: &mut Decoder<'_>) -> Result<AgentEvent, De
         question,
         suggestions,
         elapsed_seconds,
+        resource,
     })
 }

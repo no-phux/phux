@@ -5,10 +5,10 @@
 use std::collections::HashSet;
 
 use opencode_kit::model::Pending;
+use opencode_pickers::PickerHost as _;
 use session_view::TimelineHost as _;
 use session_view::dock;
 use session_view::dock::DockHost as _;
-use session_view::pickers::PickerHost as _;
 
 use super::{
     PROMPT_KEY, QUESTION_INPUT_KEY, Slot, active_question_field, form_fingerprint, qualified_front,
@@ -50,7 +50,7 @@ pub(in crate::features::opencode) fn cancel_composition(
             let compose = &desk.features.opencode.compose;
             let replaced = compose.pending.iter().any(|p| match p {
                 Pending::Form { id, fields, .. } if id == form_id => {
-                    compose.form_generation(id) != *form_gen
+                    compose.request_generation(id) != *form_gen
                         || form_fingerprint(id, fields) != *form_hash
                 }
                 _ => false,
@@ -79,13 +79,13 @@ pub(in crate::features::opencode) fn blur(desk: &mut Desk) {
 }
 
 fn blur_search(desk: &mut Desk) {
-    let search = &mut desk.pickers_mut().search;
+    let search = &mut *desk.pickers_mut().search;
     search.cancel_composition();
     search.focused = false;
 }
 
 fn stale_search(desk: &Desk, mounted: &HashSet<String>) -> bool {
-    let search = &desk.pickers().search;
+    let search = &*desk.pickers().search;
     (search.focused || search.is_composing())
         && (!mounted.contains(super::SEARCH_KEY)
             || super::model_search(desk, &connection_key(desk)).is_none())

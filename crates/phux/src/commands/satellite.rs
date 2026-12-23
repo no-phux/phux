@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use phux_config::loader as config_loader;
 use phux_config::{SatelliteConfigEntry, UplinkLink};
-use toml_edit::{Table, value};
+use toml_edit::{TableLike, value};
 
 use crate::commands::toml_registry;
 
@@ -174,7 +174,7 @@ fn registry_fingerprint(fingerprint: &str) -> Result<String, String> {
 
 /// Write the whole entry. `add` replaces it, so an absent ADR-0038 auth flag
 /// removes the key rather than keeping stale auth material for a new endpoint.
-fn fill_table(table: &mut Table, new: &NewSatellite) {
+fn fill_table(table: &mut dyn TableLike, new: &NewSatellite) {
     table.insert("name", value(&new.name));
     table.insert("endpoint", value(&new.endpoint));
     table.insert("enabled", value(new.enabled));

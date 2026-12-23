@@ -363,7 +363,7 @@ fn machine_checklist_visual_review_frames() {
         capture(gpu, &mut renderer, &mut rt, case, "open");
         readability::capture_stages(gpu, &mut renderer, &mut rt, case);
         keyboard_focus(&mut rt, COPY);
-        assert!(rt.accessibility_action(COPY, rune::accesskit::Action::Click, None));
+        assert!(rt.accessibility_action(COPY, rune::a11y::Action::Click, None));
         settle_animations(&mut rt);
         capture(gpu, &mut renderer, &mut rt, case, "copied");
         keyboard_focus(&mut rt, RUN);

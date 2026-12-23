@@ -52,7 +52,7 @@ impl PerTerminalPasteEncoder {
     pub fn encode(
         &mut self,
         event: &PasteEvent,
-        terminal: &GhosttyTerminal<'_, '_>,
+        terminal: &GhosttyTerminal<'_>,
     ) -> Result<PasteOutcome<'_>, Error> {
         self.encode_with_mode(event, terminal.mode(Mode::BRACKETED_PASTE)?)
     }

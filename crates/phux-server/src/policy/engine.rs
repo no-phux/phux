@@ -93,6 +93,9 @@ impl ScopedPolicy {
         if crate::auth::is_tailnet_owner(credential) {
             return self.tailnet_owner_grant(peer, credential);
         }
+        if crate::auth::is_share_link(credential) {
+            return share_link_grant(peer, credential);
+        }
         scoped_grant(registry, credential)
     }
 
@@ -142,6 +145,28 @@ impl PolicyEngine for ScopedPolicy {
 fn is_owner_socket(peer: &PeerIdentity) -> bool {
     matches!(peer.transport, TransportType::UnixSocket)
         && peer.uid == nix::unistd::geteuid().as_raw()
+}
+
+/// A share link's grant (`docs/remote.md#sharing-a-session-read-only`): list
+/// and read its one session, view-only, until the link expires. Only over a
+/// WebSocket, the one transport that admits a share link. It names no
+/// registry record: the pairing store's verdict on the bearer ends it live.
+fn share_link_grant(
+    peer: &PeerIdentity,
+    credential: &AuthenticatedCredential,
+) -> Result<ConnectionGrant, PolicyError> {
+    let ceiling = crate::auth::share_link_ceiling(credential)
+        .filter(|_| peer.transport == TransportType::WebSocket)
+        .ok_or_else(|| {
+            debug!(target: POLICY_TARGET, credential = %credential.id, "HELLO refused: not a usable share link");
+            PolicyError::refused()
+        })?;
+    let mut grant = ConnectionGrant::scoped(ceiling, None)
+        .map_err(|_| PolicyError::Internal("share link ceiling".to_owned()))?
+        .with_principal(phux_core::PrincipalId::Credential(credential.id.clone()))
+        .view_only();
+    grant.expires_at = credential.expires_at;
+    Ok(grant)
 }
 
 /// Mint a scoped grant from the current registry record (never from the

@@ -160,6 +160,9 @@ impl Desk {
     }
 
     pub(in crate::desk) fn start_mirror(&mut self, source: Source, target: &str) {
+        if self.between_sessions() {
+            return;
+        }
         let command = match self.mirror_argv(source, target) {
             Ok(argv) => argv,
             Err(why) => return self.say(NoticeKind::Error, why),

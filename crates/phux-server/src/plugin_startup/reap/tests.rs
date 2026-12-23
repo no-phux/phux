@@ -298,3 +298,22 @@ fn reap_does_not_kill_a_pidfile_from_another_boot() {
 fn frozen_pidfile() {
     phux_frozen::json::<PidRecord>("plugin-pidfile").check();
 }
+
+#[test]
+fn write_pidfile_is_owner_only_over_a_stale_temp() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let Ok(dir) = tempfile::tempdir() else {
+        panic!("tempdir");
+    };
+    let path = pidfile(&dir);
+    // A server killed mid-write leaves its temp file, here world-readable.
+    let tmp = path.with_extension("pid.tmp");
+    assert!(std::fs::write(&tmp, b"torn").is_ok());
+    let loose = std::fs::Permissions::from_mode(0o644);
+    assert!(std::fs::set_permissions(&tmp, loose).is_ok());
+    // SAFETY: `getpid` and `getpgrp` only read this process's ids.
+    let (pid, group) = unsafe { (libc::getpid(), libc::getpgrp()) };
+    assert!(write_pidfile(&path, pid, group).is_ok());
+    let mode = std::fs::metadata(&path).map(|meta| meta.permissions().mode());
+    assert_eq!(mode.ok().map(|mode| mode & 0o777), Some(0o600));
+}

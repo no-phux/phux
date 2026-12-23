@@ -35,23 +35,6 @@ pub(super) fn allow() -> Vec<AllowRow> {
         )
         .max(4),
         AllowRow::new(
-            "excursion",
-            "disclosure",
-            "sidebar/group-folds",
-            "the fold's chevron turns a quarter, and its drawn box swings out \
-             and back as it rotates",
-        )
-        .max(1),
-        AllowRow::new(
-            "reversal",
-            "sidebar-row-@5-slot",
-            "sidebar/session-leaves",
-            "a session's rows shut as one block, bottom first, and the last \
-             row's last trace (a tenth opaque, gone in a few frames) reports \
-             its own height once its space has shut",
-        )
-        .max(1),
-        AllowRow::new(
             "fade-snap",
             "sidebar-edge/#0",
             "sidebar/edge-drag",

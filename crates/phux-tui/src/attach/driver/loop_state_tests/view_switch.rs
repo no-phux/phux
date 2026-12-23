@@ -156,7 +156,6 @@ async fn a_switch_keeps_needs_you_marks_both_ways() {
 /// layout read already settled: the view a held switch is waiting for.
 async fn published_single_pane_loop() -> (OwnedLoop, Connection, Connection, ResourceId) {
     let (mut state, client, server, _out) = bootstrapped_loop_with(ServerFeatureSet::new()).await;
-    use_shipped_settings(&mut state);
     state.viewport_dims = (80, 24);
     let a = ResourceId::local(1);
     show_alone(&mut state, &a, (80, 22), b"prompt$ ");

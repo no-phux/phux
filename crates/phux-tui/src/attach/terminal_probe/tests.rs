@@ -234,8 +234,40 @@ fn drain_swallows_late_replies_through_da1() {
     });
     let started = Instant::now();
     let mut response = b"\x1b]10;rgb:eded/eded/eded\x1b\\".to_vec();
-    drain_until_da1(&reader, &mut response, started + Duration::from_secs(5));
+    drain_until(
+        &reader,
+        &mut response,
+        started + Duration::from_secs(5),
+        saw_primary_da,
+    );
     assert!(saw_primary_da(&response));
     assert!(started.elapsed() < Duration::from_secs(4), "stopped at DA1");
     drop(late.join().expect("writer thread"));
+}
+
+/// Leaving right after a question waits for the terminal's status, which
+/// comes behind the answers; long after one it asks and waits for nothing.
+#[test]
+fn leaving_soon_after_a_question_hears_the_terminal_out() -> std::io::Result<()> {
+    let (reader, mut writer) = std::io::pipe()?;
+    let mut late = writer.try_clone()?;
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(50));
+        late.write_all(b"\x1bP1$r4 q\x1b\\\x1b]10;rgb:eded/eded/eded\x1b\\\x1b[?5u\x1b[0n")
+    });
+    let started = Instant::now();
+    let mut out = Vec::new();
+    let heard = hear_out_since(Some(started), &reader, &mut out);
+    let shape = heard.and_then(|mut parser| parser.take_cursor_shape());
+    assert_eq!(shape, Some(4), "the answer counts though it came last");
+    assert_eq!(out, ASK_STATUS);
+    let took = started.elapsed();
+    assert!(took >= Duration::from_millis(50) && took < SETTLE_BUDGET);
+    assert_eq!(poll_in(&reader, Duration::ZERO), Ok(false), "all was read");
+
+    out.clear();
+    hear_out_since(started.checked_sub(SETTLE_BUDGET), &reader, &mut out);
+    hear_out_since(None, &reader, &mut out);
+    assert!(out.is_empty());
+    writer.flush()
 }

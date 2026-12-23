@@ -37,11 +37,7 @@ pub(super) fn refuse_locked(
     let Some(tab) = ctx.workspace.groups.get(ctx.workspace.active) else {
         return false;
     };
-    let panes = tab
-        .state
-        .tree
-        .as_ref()
-        .map_or(0, |t| crate::layout::leaves(t).len());
+    let panes = ctx.workspace.panes_in(ctx.workspace.active).len();
     if !tab.locked || (last_pane_only && panes > 1) {
         return false;
     }

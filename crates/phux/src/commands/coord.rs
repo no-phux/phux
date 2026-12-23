@@ -6,8 +6,8 @@
 //! `mail wait` or `mail hook-context` and puts it in the agent's
 //! conversation through the harness's own API ([`delivery`]).
 //!
-//! Who you are: `--as`, else `$PHUX_AGENT_ADDRESS`, else this pane (`@N`
-//! from `$PHUX_TERMINAL_ID`), else `$USER`. Mail alone defaults to the
+//! Who you are: `--as`, else `$PHUX_AGENT_ADDRESS`, else the pane this
+//! process is confirmed to run in, else `$USER`. Mail alone defaults to the
 //! validated `$PHUX_CHAT_RECORD` inbox before the generic process identity.
 //!
 //! On a host joined to a hub with `phux host join`, both use the hub's store
@@ -25,7 +25,7 @@ use super::json_err::{self, codes};
 mod delivery;
 mod mail;
 use delivery::HookEvent;
-use mail::{ack, read, send};
+use mail::{ack, mail_address, read, send};
 
 /// Schema of every `phux mail` and `phux claim` JSON document.
 const SCHEMA: &str = "phux.coord/v1";
@@ -222,9 +222,11 @@ pub(crate) struct AsOpt {
     me: Option<String>,
 }
 
-/// Who this process speaks as ([`phux_work::caller_address`]).
-fn whoami(me: &AsOpt) -> String {
-    phux_work::caller_address(me.me.as_deref())
+/// Who holds a claim this process takes or changes: never a guess, since
+/// the claim outlives the call.
+fn holder(me: &AsOpt, json: bool) -> Result<String, ExitCode> {
+    let caller = crate::environment::caller(me.me.as_deref());
+    crate::environment::caller_address(caller.checked()).map_err(|refusal| refusal.emit(json))
 }
 
 pub(crate) fn mail(args: crate::commands::MailArgs) -> ExitCode {
@@ -285,27 +287,13 @@ pub(crate) fn mail(args: crate::commands::MailArgs) -> ExitCode {
     }
 }
 
-/// A chat changes mail's default address, never the generic claim holder.
-fn mail_address(action: &MailAction) -> Result<String, ExitCode> {
-    let (me, json) = match action {
-        MailAction::Send { me, json, .. }
-        | MailAction::Read { me, json, .. }
-        | MailAction::Ack { me, json, .. }
-        | MailAction::Wait { me, json, .. }
-        | MailAction::Settle { me, json, .. }
-        | MailAction::Release { me, json, .. } => (me, json.json),
-        MailAction::HookContext { me, .. } => (me, false),
-    };
-    // Validate even with --as: a broken explicit record must not fall back.
-    let chat = mail_conversation(json)?;
-    Ok(phux_work::caller_address(me.me.as_deref().or_else(|| {
-        chat.as_ref().map(|chat| chat.local_address.as_str())
-    })))
-}
-
 pub(crate) fn claim(args: crate::commands::ClaimArgs) -> ExitCode {
     let action = args.action;
-    match &action {
+    run_claim(&action).unwrap_or_else(|code| code)
+}
+
+fn run_claim(action: &ClaimAction) -> Result<ExitCode, ExitCode> {
+    Ok(match action {
         ClaimAction::Take {
             paths,
             shared,
@@ -318,7 +306,7 @@ pub(crate) fn claim(args: crate::commands::ClaimArgs) -> ExitCode {
             *shared,
             ttl.map(DurationArg::secs_ceil),
             note.as_deref(),
-            &whoami(me),
+            &holder(me, json.json)?,
             json.json,
         ),
         ClaimAction::Renew {
@@ -329,14 +317,16 @@ pub(crate) fn claim(args: crate::commands::ClaimArgs) -> ExitCode {
         } => renew(
             *fence,
             ttl.map(DurationArg::secs_ceil),
-            &whoami(me),
+            &holder(me, json.json)?,
             json.json,
         ),
-        ClaimAction::Release { fence, me, json } => release(*fence, &whoami(me), json.json),
+        ClaimAction::Release { fence, me, json } => {
+            release(*fence, &holder(me, json.json)?, json.json)
+        }
         ClaimAction::List { path, holder, json } => {
             list(path.as_deref(), holder.clone(), json.json)
         }
-    }
+    })
 }
 
 /// The hub's store when this host joined one, else this host's.

@@ -101,6 +101,7 @@ fn command_variants_round_trip() {
             question: "Deploy to prod?".to_owned(),
             suggestions: vec!["Yes".to_owned(), "No".to_owned(), "Hold".to_owned()],
             elapsed_seconds: Some(9),
+            resource: Some(ResourceId::local(8)),
         },
         Command::ReportAgentState {
             terminal_id: ResourceId::local(7),

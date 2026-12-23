@@ -67,6 +67,36 @@ fn the_cursor_and_its_blink_cycle() {
 }
 
 #[test]
+fn terminal_choice_preferences_keep_their_saved_json_shapes() {
+    let mut desk = crate::test_support::settings_window();
+    desk.next_padding_color();
+    assert_eq!(
+        desk.prefs.get::<String>("padding_color").as_deref(),
+        Some("always")
+    );
+    desk.next_cursor_style();
+    assert_eq!(
+        desk.prefs.get::<String>("cursor_style").as_deref(),
+        Some("block")
+    );
+    desk.next_cursor_blink();
+    assert_eq!(
+        desk.prefs.get::<String>("cursor_blink").as_deref(),
+        Some("off")
+    );
+    let saved = Settings::load(&desk.prefs).terminal;
+    assert_eq!(saved.padding, PaddingColor::Always);
+    assert_eq!(saved.cursor_style, CursorShape::Block);
+    assert_eq!(saved.cursor_blink, CursorBlink::Speed(BlinkSpeed::Off));
+    let mut prefs = rune::prefs::Prefs::memory();
+    prefs.set("cursor_blink", &500_u16).expect("a phase");
+    assert_eq!(
+        Settings::load(&prefs).terminal.cursor_blink,
+        CursorBlink::Millis(500)
+    );
+}
+
+#[test]
 fn line_height_steps_refit_the_cells() {
     let mut desk = crate::test_support::settings_window();
     let before = desk.metrics().cell_h;

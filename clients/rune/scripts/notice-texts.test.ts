@@ -35,6 +35,19 @@ test("all pinned Rune crates retain the workspace copyright and local notices", 
   expect(rendered).not.toContain("The rune authors");
 });
 
+test("Rune fonts require both bundled OFL notices alongside the workspace license", () => {
+  const { root, crate } = fixture();
+  writeFileSync(join(root, "LICENSE"), "Rune workspace license");
+  const fonts = crate("rune-text-fonts");
+  const read = runeNoticeReader([crate("rune"), fonts], canonicalLicenses());
+  const assets = join(fonts.dir, "assets");
+  mkdirSync(assets);
+  writeFileSync(join(assets, "Inter-LICENSE.txt"), "Inter OFL");
+  expect(() => read(fonts)).toThrow();
+  writeFileSync(join(assets, "IBMPlexMono-LICENSE.txt"), "IBM OFL");
+  expect([...read(fonts).values()]).toEqual(["Rune workspace license", "Inter OFL", "IBM OFL"]);
+});
+
 test("a same-named crate outside the pinned checkout keeps its own license", () => {
   const { root, crate } = fixture();
   writeFileSync(join(root, "LICENSE"), "Rune workspace license");
@@ -45,20 +58,25 @@ test("a same-named crate outside the pinned checkout keeps its own license", () 
     .toEqual(["Another license"]);
 });
 
-test("opencode-rune's crates retain their own workspace copyright", () => {
+test("opencode's crates retain their own workspace copyright", () => {
   const rune = fixture();
   writeFileSync(join(rune.root, "LICENSE"), "Rune workspace license");
   const opencode = fixture();
   const license = canonicalLicenses().MIT.replace("{holders}", "2026 Anomaly");
   writeFileSync(join(opencode.root, "LICENSE"), license);
-  const crates = [rune.crate("rune"), opencode.crate("session-view"), opencode.crate("opencode-kit")];
+  const crates = [
+    rune.crate("rune"),
+    opencode.crate("session-view"),
+    opencode.crate("opencode-kit"),
+    opencode.crate("opencode-pickers"),
+  ];
   const read = runeNoticeReader(crates, canonicalLicenses());
   expect(read(crates[0]!).get("workspace/LICENSE")).toBe("Rune workspace license");
   for (const entry of crates.slice(1)) expect(read(entry).get("workspace/LICENSE")).toBe(license);
   expect(renderNotices(crates, read, "Phux")).not.toContain("The session-view authors");
   const bare = fixture();
   expect(() => runeNoticeReader([crates[0]!, bare.crate("session-view")], canonicalLicenses()))
-    .toThrow("opencode-rune's workspace LICENSE is missing");
+    .toThrow("opencode's workspace LICENSE is missing");
 });
 
 test("missing Rune or workspace license fails closed", () => {

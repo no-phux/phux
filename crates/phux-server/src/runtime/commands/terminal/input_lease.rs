@@ -2,13 +2,34 @@
 
 use phux_protocol::wire::frame::{CommandResult, ControlAction, ErrorCode, InputMode};
 
+use crate::resource::ResourceHandle;
 use crate::runtime::commands::terminal::input_route::{LeaseGrant, terminal_handle};
-use crate::state::{ClientId, SharedState};
+use crate::state::{ClientId, ServerState, SharedState};
 
-/// Handle `ACQUIRE_INPUT` (ADR-0033): take the pane's exclusive input lease.
+/// The local Terminal, accessibility tree or pixel surface behind `id`: a
+/// person driving an app's tree or surface holds its lease as a pane's, and
+/// [`ServerState::document_input_blocked`] pauses everyone else's input to
+/// that app (`docs/authority.md#handing-off`).
+fn leasable(
+    s: &ServerState,
+    id: &phux_protocol::ids::ResourceId,
+) -> Result<(phux_core::ids::ResourceId, ResourceHandle), CommandResult> {
+    use phux_core::ResourceKind::{AccessibilityTree, PixelSurface};
+    let document = s
+        .idspace
+        .resource_from_wire(id)
+        .and_then(|core| Some((core, s.resources().handle(core)?.clone())))
+        .filter(|(_, handle)| matches!(handle.kind, AccessibilityTree | PixelSurface));
+    document.map_or_else(|| terminal_handle(s, id), Ok)
+}
+
+/// Handle `ACQUIRE_INPUT` (ADR-0033): take the pane's, tree's or surface's
+/// exclusive input lease.
 /// `Cooperative` fails with `InputLeaseHeld` against another holder; `Seize`
 /// preempts. A grant broadcasts `TerminalControl` and arms `ttl_ms`
-/// (`0` = never). Satellite ids never reach here (`route_to_satellite`).
+/// (`0` = never). A pane's lease with a TTL belongs to the caller's principal
+/// and outlives this connection (`features_ext2.PRINCIPAL_LEASE`).
+/// Satellite ids never reach here (`route_to_satellite`).
 pub(crate) async fn handle_acquire_input(
     state: &SharedState,
     client_id: ClientId,
@@ -17,11 +38,11 @@ pub(crate) async fn handle_acquire_input(
     ttl_ms: u32,
 ) -> CommandResult {
     let granted = state.with_mut(|s| {
-        let (core, handle) = terminal_handle(s, terminal_id)?;
+        let (core, handle) = leasable(s, terminal_id)?;
         let prior = s.leases().holder(core);
         if mode == InputMode::Cooperative
             && let Some(holder) = prior
-            && holder != client_id
+            && s.input_blocked(core, client_id)
         {
             return Err(CommandResult::error(
                 ErrorCode::InputLeaseHeld,
@@ -37,6 +58,12 @@ pub(crate) async fn handle_acquire_input(
             ));
         }
         s.set_input_lease(core, client_id);
+        // A document's lease stays the connection's: the apps renew it while
+        // a person drives, and their disconnect hands it back
+        // (`docs/authority.md#handing-off`).
+        if ttl_ms != 0 && handle.kind == phux_core::ResourceKind::Terminal {
+            s.pin_input_lease(core, client_id);
+        }
         let action = match prior {
             Some(holder) if holder != client_id => ControlAction::Seized,
             _ => ControlAction::Acquired,
@@ -143,16 +170,23 @@ impl Drop for LiveExpiryTaskGuard {
     }
 }
 
-/// Handle `RELEASE_INPUT` (ADR-0033): drop the caller's input lease.
-/// Idempotent; broadcasts `Released` only when a lease was given up.
+/// Handle `RELEASE_INPUT` (ADR-0033): drop the caller's input lease, or its
+/// principal's. Idempotent on an open pane; another holder's lease is
+/// refused with `InputLeaseHeld`. Broadcasts `Released` only when a lease
+/// was given up.
 pub(crate) async fn handle_release_input(
     state: &SharedState,
     client_id: ClientId,
     terminal_id: &phux_protocol::ids::ResourceId,
 ) -> CommandResult {
     let released = state.with_mut(|s| {
-        let (core, handle) = terminal_handle(s, terminal_id)?;
-        let did_release = s.release_input_lease(core, client_id);
+        let (core, handle) = leasable(s, terminal_id)?;
+        let did_release = s.give_input_lease(core, client_id).map_err(|()| {
+            CommandResult::error(
+                ErrorCode::InputLeaseHeld,
+                "input lease held by another client; give releases only your own",
+            )
+        })?;
         if did_release {
             // The lease's TTL goes with it.
             s.refresh_input_lease_expiry(core, false);

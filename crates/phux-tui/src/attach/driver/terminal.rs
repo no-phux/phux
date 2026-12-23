@@ -10,9 +10,11 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use libghostty_vt::color::Rgb;
+use phux_crash::terminal::POP_TITLE;
 use phux_protocol::ids::ResourceId;
 use rustix::termios::{LocalModes, OptionalActions, Termios};
 
+use crate::attach::cursor_shape::{ask_cursor_shape, write_cursor_shape};
 use crate::attach::outcome::AttachEnd;
 use crate::attach::record::{SessionRecorder, TeeSink};
 use crate::attach::render::write_reset;
@@ -67,6 +69,8 @@ fn write_enter_alt_screen<W: Write>(out: &mut W, mouse: bool) -> io::Result<()> 
     if !INHERITED_ALT_SCREEN.take() {
         out.write_all(b"\x1b[?1049h")?;
     }
+    // Before the first paint gives the cursor a shape of a pane's.
+    ask_cursor_shape(out)?;
     out.write_all(HOST_KITTY_KEYBOARD_PUSH)?;
     out.write_all(b"\x1b[?25l")?;
     out.write_all(b"\x1b[?2004h")?;
@@ -134,7 +138,6 @@ static OUTER_TITLE: Mutex<Option<String>> = Mutex::new(None);
 
 /// XTWINOPS: save the host's window title on its title stack, and restore it.
 const PUSH_TITLE: &[u8] = b"\x1b[22;2t";
-const POP_TITLE: &[u8] = b"\x1b[23;2t";
 
 /// `[chrome] title` with `{session}` and `{window}` filled in once (a name
 /// containing `{window}` stays literal). Characters that must never reach a
@@ -177,8 +180,10 @@ pub(super) fn sync_outer_title<W: Write>(out: &mut W, title: &str) -> io::Result
     }
     if title.is_empty() {
         out.write_all(POP_TITLE)?;
+        phux_crash::terminal::set_title_owed(false);
     } else {
         if current.is_none() {
+            phux_crash::terminal::set_title_owed(true);
             out.write_all(PUSH_TITLE)?;
         }
         write!(out, "\x1b]2;{title}\x07")?;
@@ -197,7 +202,7 @@ const RESET_CURSOR_COLOR: &[u8] = b"\x1b]112\x07";
 /// The cursor colour a pane's program set (OSC 12), or `None` when it set
 /// none or reset it. A theme's default cursor colour is not the program's,
 /// so it reads as `None`.
-pub(super) fn program_cursor_color(terminal: &libghostty_vt::Terminal<'_, '_>) -> Option<Rgb> {
+pub(super) fn program_cursor_color(terminal: &libghostty_vt::Terminal<'_>) -> Option<Rgb> {
     let effective = terminal.cursor_color().ok().flatten()?;
     let default = terminal.default_cursor_color().ok().flatten();
     (default != Some(effective)).then_some(effective)
@@ -245,6 +250,7 @@ pub fn write_terminal_reset<W: Write>(out: &mut W) -> io::Result<()> {
         .and_then(|mut t| t.take())
         .is_some()
     {
+        phux_crash::terminal::set_title_owed(false);
         out.write_all(POP_TITLE)?;
         out.flush()?;
     }
@@ -258,6 +264,8 @@ pub fn write_terminal_reset<W: Write>(out: &mut W) -> io::Result<()> {
         out.flush()?;
     }
     if ALT_SCREEN_ACTIVE.swap(false, Ordering::SeqCst) {
+        // Every paint gave the cursor the shape of the pane's.
+        write_cursor_shape(out)?;
         out.write_all(HOST_KITTY_KEYBOARD_POP)?;
         out.write_all(b"\x1b[?1049l")?;
         out.flush()?;
@@ -272,7 +280,7 @@ fn restore_terminal_termios() {
     let fd = stdin.as_fd();
     // A color-probe reply still sitting in the input queue is what the shell
     // prints as `^[]10;rgb:...` once echo comes back.
-    crate::attach::terminal_probe::discard_pending(fd);
+    crate::attach::terminal_probe::hear_out(fd, &mut io::stdout());
     if let Some(saved) = take_termios_snapshot() {
         // True restore: the snapshot is exactly what `tcgetattr`
         // returned before we flipped into raw mode.
@@ -336,6 +344,8 @@ fn restore_terminal_for_handoff() {
     // may leave it.
     ALT_SCREEN_ACTIVE.store(false, Ordering::SeqCst);
     let _ = write_terminal_reset(&mut stdout);
+    // The successor asks for the shape and must hear the one from before.
+    let _ = write_cursor_shape(&mut stdout);
     let _ = stdout.write_all(HOST_KITTY_KEYBOARD_POP);
     // The cursor stays hidden over the frame until the successor paints; a
     // successor that never attaches shows it again as it leaves.

@@ -34,6 +34,7 @@ fn reply_with(
             id: id.into(),
             question: text.into(),
             suggestions: choices.iter().map(|s| (*s).to_owned()).collect(),
+            resource: None,
         }],
     };
     Ok(CommandResult::OkWith(CommandValue::Json(

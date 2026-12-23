@@ -5,10 +5,9 @@ order: 2
 
 # Organization and execution
 
-The server owns session membership, arrangements, and the durable record of
-what runs; clients project it into tabs and panes and never decide on their
-own where a resource belongs. Vocabulary is in [concepts](./concepts.md);
-commands are in [protocol](./protocol.md).
+The server records what runs and where it belongs. Clients display that arrangement as tabs and panes.
+
+[Concepts](./concepts.md) · [Protocol commands](./protocol.md)
 
 ## Records, handles, and arrangements
 
@@ -17,18 +16,29 @@ validates authority, record key and activation, rather than adopting whatever
 object now has the same number.
 
 - Every resource belongs to exactly one session. Moving it keeps its identity
-  and process. Removing the last member of an Ephemeral session deletes the
-  session in the same transition; the Intake session cannot be deleted.
+  and process, and takes along what is bound to it: an agent conversation, a
+  document its program publishes. Any of those that had a place gets a tab in
+  the destination, in the same transition. Removing the last member of an
+  Ephemeral session deletes the session in the same transition; the Intake
+  session cannot be deleted.
+- A move needs `ORGANIZE` on the resource, its session and the destination,
+  by `RESOURCE_MOVE` or the older `MOVE_RESOURCE`.
 - An arrangement is presentation, not membership. It names only members of
   its session, and moving a member prunes its old entries atomically.
 - Splits are binary, with finite ratios strictly between zero and one.
 - Focus, selection, scroll, zoom and the shown slot tab are client-local. A
   shared layout edit never takes over a person's focus.
-- A locked group (`ARRANGEMENT_LOCK`, feature `TAB_LOCK`) refuses any close or
-  `ARRANGEMENT_REPLACE` that would empty or drop it, with `INVALID_ARGUMENT`
-  and no change. A replace carries locks over by group id, so a client that
-  does not know the flag cannot clear it. `SESSION_KILL` overrides locks, and
+- A locked tab (`ARRANGEMENT_LOCK`, feature `TAB_LOCK`) refuses any close,
+  move to another session or `ARRANGEMENT_REPLACE` that would empty or drop
+  it, with no change. A replace carries locks over by tab id, so a client that
+  does not know the flag cannot clear it. A pane that is already closing does
+  not keep a tab, a pane on another host does. `SESSION_KILL` overrides locks;
   a natural exit is not a close.
+- `ARRANGEMENT_REPLACE` writes the whole document, so a client redoes its own
+  change on a fresh read before each write and keeps what others did since
+  its copy was read. New panes both added to one tab all go in; when both
+  changed a tab in any other way it writes nothing and says so.
+- A tab without a name is shown by its position and written back without one.
 
 The pure [core apply](../crates/phux-core/src/apply.rs) owns these invariants
 and [arrangement validation](../crates/phux-core/src/arrangement.rs) owns tree
@@ -37,60 +47,73 @@ validity.
 ### Slot tabs
 
 A leaf can hold several terminals as slot tabs: one shows, the rest keep
-running at the slot's size, so switching never reflows. A slot tab holds
-one terminal, never a subtree.
+running at the slot's size, so switching never reflows. A slot tab holds one
+terminal, never a subtree.
 
-- The leaf's own entry is the default tab; the others are a trailing `tabs`
-  list on the leaf, with `shown_at` placing the default in the strip. Older
-  peers skip the trailing fields: an older client sees only the default, and
+- The leaf's own entry is the default tab; `tabs` holds the others in strip
+  order and `shown_at` places the default. Older clients see only the default;
   an older server loads the record without the extra tabs, leaving their
   terminals running unarranged.
-- A client writes tabs only to a server advertising `SLOT_TABS`, because an
-  older server would drop them.
-- A replace from a client that does not know tabs cannot drop them: the server
-  carries them over by leaf entry id, then by the default's member key. An
-  explicit new placement wins; a removed slot leaves its tabs unarranged, not
-  closed.
-- A member appears once per arrangement, tabs included. When the default tab
-  leaves, the next tab takes the leaf; when the last leaves, the leaf goes and
-  its split collapses.
+- A client writes tabs only when the server advertises `SLOT_TABS`.
+- A replace from a client that does not know tabs carries them over by leaf
+  entry id, then the default's member key. Explicit placement wins; a removed
+  slot leaves its tabs unarranged, not closed.
+- A member appears once per arrangement, tabs included. Losing the default
+  promotes the next tab; losing the last collapses the leaf and its split.
 - A slot is one unit for split, zoom, swap and move. `name:G.P` counts slots;
-  `@N` names any tab.
-- The stored default is what a fresh attach and an older client show. It
-  moves only when tabs are added, removed or reordered, or by
-  [`phux slot next|prev`](./reference/cli.md#phux-slot). An attached client's
-  keys ([keys](./reference/keys.md)) change only what that client shows.
+  `@N` names any tab. `kill` and `tag` take `name:G` as every tab of every
+  slot in `G`; other commands take what each slot shows.
+- The stored default is what a fresh attach and older clients show. It moves
+  only on add, remove, reorder, or [`phux slot next|prev`](./reference/cli.md#phux-slot);
+  attached client keys ([keys](./reference/keys.md)) change only that client.
 
 ## Ensuring a named session
 
 `SESSION_ENSURE { operation, name, lifetime, attrs, launch }` requires the
 `SESSION_ENSURE` capability and current create authority. The host resolves
-the name and journals the exact result under its organization serialization.
-`COMMITTED.session` is the exact durable key; `ensured_created` distinguishes
-an existing session from one created by this operation.
+the name and journals the exact result; `COMMITTED.session` is the durable
+key and `ensured_created` separates a new session from an existing one.
 
-An existing session is never reseeded or given a different lifetime or attributes. A new
-session and optional first launch intent commit atomically. Exact create
-remains separate: `SESSION_CREATE` still refuses an occupied name.
-Replaying the same operation returns its original resolution, even after
-deletion or name reuse; a different request or actor cannot adopt the receipt.
-Current connection policy still applies before replay. Older peers are
-unsupported, never a reason to fall back to local lookup followed by create.
+An existing session is never reseeded or changed. A new session and optional
+first launch commit atomically; `SESSION_CREATE` remains separate and refuses
+an occupied name. Replaying the operation returns its original resolution
+even after deletion or name reuse, refusing another request or actor; current
+connection policy still applies before replay. Older peers are unsupported:
+never fall back to lookup followed by create.
 
 ## Close intents
 
 | Request | Target | Reply |
 | --- | --- | --- |
 | `KILL_RESOURCE` | live handle and bound descendants | close committed by the serving host |
-| `KILL_RESOURCES` | host-local groups; naming every member can delete a persistent session | keyed replies per id |
-| `CLOSE_TAB_RESOURCES` | host-local groups; keeps keep-empty sessions; needs its feature bit | forwards satellite groups without waiting |
+| `KILL_RESOURCES` | host-local groups; keeps an emptied persistent session | keyed replies per id |
+| `CLOSE_TAB_RESOURCES` | host-local groups; keeps an emptied persistent session; needs its feature bit | forwards satellite groups without waiting |
 | `RESOURCE_TERMINATE` | handle, instance and activation | `Accepted` confirms admission; lifecycle events report the effect |
 
 `KILL_RESOURCE_IF` checks allocation instance for delayed cleanup.
-`SESSION_KILL` ends the session and overrides locks. Every close is planned
+Closing panes never deletes a persistent session, even when it closes the last
+one; an Ephemeral session still ends with its last member. Ending a session
+is a request of its own and needs `TERMINATE` on that session:
+`SESSION_KILL`, which overrides locks, `SESSION_DELETE`, or `HOLD_CLOSE` with
+`end_session`. Making a persistent session Ephemeral lets it end, at once when
+it is empty, so that needs `TERMINATE` too, with or without panes in it:
+clearing its `phux.session.keep_empty/v1` mark needs `TERMINATE`, and
+`SESSION_SET_LIFETIME` to Ephemeral needs `ORGANIZE` and `TERMINATE`. Clients
+older than `SESSION_KILL` delete an empty session by clearing that mark, so
+they need `TERMINATE` for it. An older server or satellite still deletes a
+persistent session when one `KILL_RESOURCES` names all its members. Every
+close is planned
 first; admission and teardown use the same plan, and children close before
 parents. A lost reply leaves the outcome unknown: reconcile from the serving
 host's state and receipts ([retries](./protocol.md)).
+
+A close waiting out its undo time is off for a pane placed in a tab again or
+moved to another session. A session whose wait ends stays if someone opened a
+terminal in it meanwhile; only what was closed ends. When the store refuses the
+write, the close is tried again for about three minutes, then given up: the
+session stays, and the clients in it get an uncorrelated `UNAVAILABLE` error.
+Across an upgrade a close goes on with the time it has left, and can still be
+undone. An older phux forgets it: those panes run on in no tab.
 
 ## Commit before publication
 
@@ -113,13 +136,13 @@ Organization records own execution, not scheduling. The
 [work store](../crates/phux-work/src/lib.rs) has one keeper writer per store on
 its host; missions use its client and never open SQLite. Operation ids
 deduplicate mutations and expected revisions refuse stale edits. Mail and path
-claims are advisory ([agents](./agents.md#mail-and-path-claims)).
+claims are advisory ([agents](./agent-reference.md#mail-and-path-claims)).
 
 [`phux mission start`](./reference/cli.md#phux-mission-start) creates a
 worktree, brief, session and worker under an agent cap, pinning the queued
 owner before any worker effect. The keeper binds each run to the exact
 execution in the placed-create receipt (authority, resource key, activation,
-instance); a pane id is only a hint. It rereads that state on startup, on wake
+instance); a pane id is only a hint. It rereads that state on startup, wake
 and after a journal gap.
 
 | Observed fact | Task state |
@@ -155,24 +178,18 @@ The [coordination CLI](../crates/phux/src/commands/coord.rs) includes
 | `claim release` | `holder`, `released` | The number of paths released. |
 | `claim list` | `claims` | Live claims matching the filters. |
 
-Each [message](../crates/phux-work/src/coord/mail.rs) carries `id`, `thread`,
-`from`, `to` (an array), `body` and `created_at`. `read_at` and `acked_at`
-describe the individual reader. A send receipt alone tells you neither.
+A [message](../crates/phux-work/src/coord/mail.rs) carries `id`, `thread`,
+`from`, `to[]`, `body`, `created_at` and the reader's `read_at`/`acked_at`;
+a send receipt proves neither read nor acknowledgment.
 
-Each [claim](../crates/phux-work/src/coord/claims.rs) carries `path`, `holder`,
-`exclusive`, `fence`, `note` and `expires_at` (Unix seconds). On a grant,
-save the fence from `claim.claims[0].fence`. It covers every path acquired
-together. A second `take` never renews the first, even from the same pane.
-
-For example, if a worker takes two paths, releases them and takes them again,
-the second grant has a fresh fence. A delayed `release` with the old fence
-returns `released: 0`; `renew` with that fence exits 1 with `claim_not_found`.
-The same rules apply to another holder's fence. Never substitute a fence
-from `list` during cleanup: that could release a successor's paths.
-For a handoff, stop writes, release the original grant and have the next
-worker take a fresh one. Process exit alone leaves the lease in place until
-expiry. The [CLI tests](../crates/phux/tests/coord_claims.rs) exercise this
-release and reacquisition sequence.
+A [claim](../crates/phux-work/src/coord/claims.rs) carries `path`, `holder`,
+`exclusive`, `fence`, `note` and `expires_at` (Unix seconds). Save the fence
+from `claim.claims[0].fence`; it covers every path acquired together. A
+second `take` never renews the first, even from the same pane. An old fence
+cannot touch a successor's lease: release returns `released: 0`, renew exits 1
+with `claim_not_found`. Never substitute a fence from `list` during cleanup.
+For a handoff, stop writes, release the original grant, and have the next
+worker take a fresh one. Process exit leaves the lease until expiry.
 
 ## Restore and executable authority
 
@@ -182,49 +199,50 @@ execution; it never resurrects the old PTY.
 - **Plain shell restore** admits only the current host's default-shell argv
   and its current injected defaults. Matching records return to the semantic
   shell template; a changed shell binary, extra task arguments or foreign
-  environment requires exact raw approval. A pane started as another
-  interactive shell, one program listed in `/etc/shells` with at most `-l`,
-  `--login` or `-i`, returns as that shell in its last directory, without
-  its saved environment.
+  environment requires exact raw approval. Another interactive shell listed
+  in `/etc/shells` with at most `-l`, `--login` or `-i` returns as that shell
+  in its last directory, without its saved environment.
 - **Terminal `agent_session` resume** keeps inert integration provenance and
   native identity. The executing host resolves its currently enabled template;
   a disabled template, changed owner, invalid identity or archived environment
-  cannot fall back to the archived argv.
-  The native identity environment variable is derived from that current
-  template; matching archived identity data is not arbitrary environment trust.
+  cannot fall back to the archived argv. The native identity environment
+  variable is derived from that current template; matching archived identity
+  data is not arbitrary environment trust.
 - **ACP `native_launch` restore** must match the exact argv, cwd, backend and
   provider of a current enabled host template, with no archived environment
   additions. A changed or disabled template refuses the saved executable.
 - **Raw intent** requires a distinct local-owner decision. `phux relaunch
   TARGET --approve-raw` prints the complete archived and concrete execution
-  recipes, then asks interactively (no `--yes` bypass). The desktop app's **Review Archived
-  Raw Execution…** command opens the complete scrollable recipe and a separate
-  approval button. The local FFI `RawRelaunchReview` exposes the same
-  prepare/document/explicit exact-document approval lifetime.
+  recipes, then asks interactively (no `--yes` bypass). The desktop app's
+  **Review Archived Raw Execution…** command opens the complete scrollable
+  recipe and a separate approval button. The local FFI `RawRelaunchReview`
+  exposes the same prepare/document/explicit exact-document approval lifetime.
 - Preparation is inert. The server retains one exact proposal on its original
   non-delegated Unix-owner connection, binding operation, resource, revision,
   current host incarnation, argv, cwd, environment, structured native spec and
   resume identity. Altered content, another operation/target, disconnect,
   cold restart or changed revision cannot reuse it. Import and readiness never
-  grant executable trust. A remote/phone/browser/delegated caller cannot approve
-  raw intent; unsupported peers refuse rather than replaying it as a fresh spawn.
-  `HELLO_OK.server_caps.features_ext2.ARCHIVED_LAUNCH_ADMISSION` is required
-  before sending an ordinary archived relaunch. Missing proof means no send,
-  not a client-side raw fallback. On peer replacement, previously possible
-  sends remain Unknown; never-sent intents report NotSent.
-  A hub additionally checks the current executing satellite connection's proof.
-  Its own advertised capability never stands in for the satellite's. Exact
-  owner reviews are not forwarded, and actorless archived forwarding is refused.
+  grant executable trust. A remote/phone/browser/delegated caller cannot
+  approve raw intent; unsupported peers refuse rather than replaying it as a
+  fresh spawn. `HELLO_OK.server_caps.features_ext2.ARCHIVED_LAUNCH_ADMISSION`
+  is required before sending an ordinary archived relaunch. Missing proof
+  means no send, not a client-side raw fallback. On peer replacement,
+  previously possible sends remain Unknown; never-sent intents report
+  NotSent. A hub also checks the current executing satellite connection's
+  proof; its own advertised capability never stands in for the satellite's.
+  Exact owner reviews are not forwarded, and actorless archived forwarding is
+  refused.
 - An accepted relaunch reports admission, not successful execution. Retry the
   exact operation only for reconciliation; never replay an unknown effect as a
   fresh operation. Existing live engines carried by a real hot handoff are not
-  cold relaunches. Provider permission requests still require their own explicit
-  interactive answers; recipe approval does not answer them.
+  cold relaunches. Provider permission requests still require their own
+  explicit interactive answers; recipe approval does not answer them.
 
 Enforced by the host's
 [`launch_admission`](../crates/phux-server/src/runtime/organization/launch_admission.rs)
-and native relaunch transaction, not by an archive trust flag. Fresh explicitly
-requested shell/argv launches remain separate authorized operations.
+and native relaunch transaction, not by an archive trust flag. Fresh
+explicitly requested shell/argv launches remain separate authorized
+operations.
 
 ## Durable inspection
 

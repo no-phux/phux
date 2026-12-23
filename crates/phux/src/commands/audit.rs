@@ -77,11 +77,26 @@ fn print(record: &AuditRecord, json: bool) {
         }
         return;
     }
-    let actor = record
+    let mut actor = record
         .actor
         .credential
         .clone()
         .unwrap_or_else(|| word(&record.actor.transport));
+    if record.kind == audit::Kind::CommandSummary
+        && let Some(count) = record
+            .detail
+            .get("count")
+            .and_then(serde_json::Value::as_u64)
+    {
+        match record
+            .detail
+            .get("client")
+            .and_then(serde_json::Value::as_str)
+        {
+            Some(client) => actor = format!("{actor} ({client}, x{count})"),
+            None => actor = format!("{actor} (x{count})"),
+        }
+    }
     outln!(
         "{:>6}  {}  {:<18}  {:<8}  {:<22}  {:<24}  {}",
         record.seq,

@@ -5,21 +5,35 @@
 # Nix sandbox allows neither. So the engine is built here, the way its
 # build.rs builds it, from the commit build.rs pins, with that commit's own Zig
 # package set and the pinned Zig release, and handed over through
-# LIBGHOSTTY_VT_SYS_LIB_DIR. `bun tools/main.ts ghostty-pin` fails when
+# GHOSTTY_DIR. `bun tools/main.ts ghostty-pin` fails when
 # ghosttyRev drifts from build.rs.
+#
+# Built with crane in two derivations: the dependency graph (keyed on the
+# Cargo manifests and Cargo.lock only) and the workspace on top of it, so a
+# source change rebuilds phux's own crates, not ~600 dependencies. CI pushes
+# both, and the engine, to phux.cachix.org (flake.nix nixConfig), so
+# `nix profile install` substitutes instead of compiling.
 {
   lib,
   stdenv,
-  makeRustPlatform,
   callPackage,
   cctools,
   xcbuild,
   mold,
+  crane,
   toolchain,
   zigPinned,
 }:
 let
-  ghosttyRev = "ce42b4c3df8d206092d55d7add0a4f15ac29a0a2";
+  # The package needs only rustc and cargo for the host.
+  craneLib = crane.overrideToolchain (
+    _:
+    toolchain.override {
+      extensions = [ ];
+      targets = [ ];
+    }
+  );
+  ghosttyRev = "c477621ed16b86de5ea497f98c6f8b1c5704216d";
   # Fetched at evaluation (no import-from-derivation) so deps/packages.nix
   # can be imported from it.
   ghosttySrc = builtins.fetchTree {
@@ -27,7 +41,7 @@ let
     owner = "phall1";
     repo = "ghostty";
     rev = ghosttyRev;
-    narHash = "sha256-eEVJxWGtbHd1D+ZjIg3ZpuYFvXMK8zipIHm3VmZu9Xc=";
+    narHash = "sha256-669n8tlPZwLD3gZZ0sFTcxdSD6/ld+oQXB5GCHycWTg=";
   };
   ghosttyZigDeps = callPackage "${ghosttySrc}/deps/packages.nix" { zig_0_17 = zigPinned; };
   libghosttyVt = stdenv.mkDerivation {
@@ -58,51 +72,66 @@ let
       runHook postBuild
     '';
   };
-  rust = toolchain.override {
-    extensions = [ ];
-    targets = [ ];
-  };
-  rustPlatform = makeRustPlatform {
-    cargo = rust;
-    rustc = rust;
-  };
   cargoToml = builtins.fromTOML (builtins.readFile ../Cargo.toml);
+  # What the workspace build reads: manifests, crates, the files crates
+  # include_str! from outside crates/, and the distros and plugins
+  # crates/phux/build.rs bundles. Clients, web assets and CI config stay out,
+  # so editing them does not change the build's inputs.
+  src = lib.fileset.toSource {
+    root = ../.;
+    fileset = lib.fileset.unions [
+      ../Cargo.toml
+      ../Cargo.lock
+      ../.cargo
+      ../crates
+      ../docs
+      ../scripts
+      ../.agents
+      ../packaging
+      ../distros
+      ../plugins
+    ];
+  };
+  commonArgs = {
+    inherit src;
+    pname = "phux";
+    inherit (cargoToml.workspace.package) version;
+    strictDeps = true;
+    # The release tarball's members (packaging/pack-release.sh).
+    cargoExtraArgs = "--locked --bin phux --bin phux-mcp";
+    # .cargo/config.toml links Linux targets with mold.
+    nativeBuildInputs = lib.optional stdenv.hostPlatform.isLinux mold;
+    env.GHOSTTY_DIR = "${libghosttyVt}";
+  };
+  # Dependencies only: no `cargo check` pass and no dev-dependencies, since
+  # the package runs neither clippy nor tests.
+  cargoArtifacts = craneLib.buildDepsOnly (
+    commonArgs
+    // {
+      cargoCheckCommand = "true";
+      doCheck = false;
+    }
+  );
 in
-rustPlatform.buildRustPackage {
-  pname = "phux";
-  inherit (cargoToml.workspace.package) version;
-  src = lib.cleanSource ../.;
-  cargoLock = {
-    lockFile = ../Cargo.lock;
-    allowBuiltinFetchGit = true;
-  };
+craneLib.buildPackage (
+  commonArgs
+  // {
+    inherit cargoArtifacts;
 
-  # The release tarball's members (packaging/pack-release.sh).
-  cargoBuildFlags = [
-    "--bin"
-    "phux"
-    "--bin"
-    "phux-mcp"
-  ];
+    # The suite needs PTYs, sockets and the test runner; CI runs it.
+    doCheck = false;
 
-  # .cargo/config.toml links Linux targets with mold.
-  nativeBuildInputs = lib.optional stdenv.hostPlatform.isLinux mold;
+    doInstallCheck = true;
+    installCheckPhase = ''
+      $out/bin/phux --version | grep -F "$version"
+    '';
 
-  env.LIBGHOSTTY_VT_SYS_LIB_DIR = "${libghosttyVt}/lib";
-
-  # The suite needs PTYs, sockets and the test runner; CI runs it.
-  doCheck = false;
-
-  doInstallCheck = true;
-  installCheckPhase = ''
-    $out/bin/phux --version | grep -F "$version"
-  '';
-
-  meta = {
-    description = "A terminal multiplexer whose server you can drive from code";
-    homepage = "https://phux.sh";
-    license = lib.licenses.asl20;
-    mainProgram = "phux";
-    platforms = lib.platforms.darwin ++ lib.platforms.linux;
-  };
-}
+    meta = {
+      description = "A terminal multiplexer whose server you can drive from code";
+      homepage = "https://phux.sh";
+      license = lib.licenses.asl20;
+      mainProgram = "phux";
+      platforms = lib.platforms.darwin ++ lib.platforms.linux;
+    };
+  }
+)

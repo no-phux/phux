@@ -56,6 +56,8 @@ pub(crate) struct Policy {
     failed: Channels,
     done: Channels,
     bell: Channels,
+    /// `config.toml` sets `suppress-focused`, so Settings can't change it.
+    pub(crate) focus_from_file: bool,
 }
 
 impl Default for Policy {
@@ -110,6 +112,7 @@ impl Policy {
             sound: Sound::Off,
         };
         Self {
+            focus_from_file: tui.suppress_focused.is_some(),
             blocked: over(blocked, activity.blocked.as_ref()),
             failed: over(failed, activity.failed.as_ref()),
             done: over(done, activity.done.as_ref()),

@@ -109,14 +109,14 @@ pub(super) fn native_step_bytes(
 
 #[derive(Debug)]
 pub(super) enum CanonicalTerminal {
-    Plain(Option<GhosttyTerminal<'static, 'static>>),
+    Plain(Option<GhosttyTerminal<'static>>),
     Native(crate::native_state::NativeTerminalManager),
 }
 
 impl CanonicalTerminal {
     /// The canonical terminal, or `None` while it is on loan (to the native
     /// manager or a snapshot capture); callers degrade rather than abort.
-    pub(super) const fn try_terminal(&self) -> Option<&GhosttyTerminal<'static, 'static>> {
+    pub(super) const fn try_terminal(&self) -> Option<&GhosttyTerminal<'static>> {
         match self {
             Self::Plain(terminal) => terminal.as_ref(),
             Self::Native(manager) => manager.try_terminal(),

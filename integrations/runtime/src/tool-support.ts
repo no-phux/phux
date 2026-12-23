@@ -61,8 +61,7 @@ export interface Input {
 /**
  * Argument names from before the tools took MCP's, by their MCP name. Still
  * advertised (marked deprecated) and accepted; removed in the release after
- * the one that renamed them (omp 0.10.0, opencode 0.17.0). Pi's phux_tree_wait
- * still passes timeout_seconds: move Pi to MCP's names before removing them.
+ * the one that renamed them (omp 0.10.0, opencode 0.17.0).
  */
 export const DEPRECATED_ARGUMENTS: Readonly<Record<string, string>> = { timeout_secs: "timeout_seconds", retain_secs: "retain_seconds" };
 

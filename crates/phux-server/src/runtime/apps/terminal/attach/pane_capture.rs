@@ -220,7 +220,7 @@ impl PaneCaptureContext<'_> {
         let mut reply = match captured {
             Ok(reply) => reply,
             Err(NativeRequestFailure::Refused(error)) => {
-                warn!(?terminal_id, %error, "native checkpoint failed before attach publication");
+                warn!(resource = %wire_terminal_id, ?terminal_id, %error, "native checkpoint failed before attach publication");
                 return Err(CaptureFailure::Failed(
                     "native checkpoint capture failed".to_owned(),
                 ));

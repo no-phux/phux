@@ -13,6 +13,7 @@ use phux_protocol::wire::frame::{
 };
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
+use tokio::io::AsyncWriteExt as _;
 use tokio::net::UnixStream;
 
 use phux_server_testkit::{
@@ -317,6 +318,91 @@ fn handshake_violations_are_fatal_with_actionable_errors() {
         ));
         expect_protocol_error_close(&mut stream, WIRE_RECV_TIMEOUT).await;
 
+        server.stop().await;
+    });
+}
+
+/// Another major may have changed everything in `HELLO` but its version, and
+/// must still hear which side to update rather than that it is broken. The
+/// first is what a 2.0 client sends, byte for byte.
+#[test]
+fn another_major_is_refused_by_version_even_when_its_other_fields_are_unreadable() {
+    const TWO: &[u8] = &[
+        0, 0, 0, 0x35, 0x01, 1, 4, 3, b't', b'u', b'i', 2, 4, 2, 0, 2, 3, 4, 2, 0, 0, 4, 4, 2, 0,
+        0, 5, 4, 28, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 16,
+        0, 0,
+    ];
+    // No name and no capabilities, one that is not what 1.x expects, and one
+    // that ends inside a field after the version.
+    const BARE: &[u8] = &[0, 0, 0, 6, 0x01, 2, 4, 2, 0, 2];
+    const CHANGED: &[u8] = &[0, 0, 0, 11, 0x01, 5, 4, 2, 0xFF, 0xFF, 2, 4, 2, 0, 2];
+    const CUT: &[u8] = &[0, 0, 0, 9, 0x01, 2, 4, 2, 0, 2, 1, 4, 9];
+    run_local(async {
+        let server = server_with(|_| {});
+        for hello in [TWO, BARE, CHANGED, CUT] {
+            let mut stream = server.connect_raw().await;
+            stream.write_all(hello).await.unwrap();
+            let FrameKind::Error { code, message, .. } = recv_typed(&mut stream).await.1 else {
+                panic!("{hello:?}: no refusal");
+            };
+            assert_eq!(code, ErrorCode::VersionIncompatible, "{hello:?}: {message}");
+            assert!(
+                message.contains("client offered 2.0.0, server requires 1.x"),
+                "{message}"
+            );
+            expect_protocol_error_close(&mut stream, WIRE_RECV_TIMEOUT).await;
+        }
+        // This major's own damage is still damage, and so is no version at all.
+        for hello in [
+            &[0, 0, 0, 6, 0x01, 2, 4, 2, 0, 1][..],
+            &[0, 0, 0, 5, 0x01, 1, 4, 1, b'x'],
+        ] {
+            let mut stream = server.connect_raw().await;
+            stream.write_all(hello).await.unwrap();
+            let refused = recv_typed(&mut stream).await.1;
+            let malformed = matches!(
+                &refused,
+                FrameKind::Error {
+                    code: ErrorCode::MalformedMessage,
+                    ..
+                }
+            );
+            assert!(malformed, "{hello:?}: {refused:?}");
+            expect_protocol_error_close(&mut stream, WIRE_RECV_TIMEOUT).await;
+        }
+        server.stop().await;
+    });
+}
+
+/// The small 1.x client that 2.0 carries greets with nothing but the fields
+/// every major keeps, and its `UPGRADE` is answered. This server has nothing to
+/// hand over to, so the answer is a refusal.
+#[test]
+fn the_barest_1x_greeting_may_ask_for_an_upgrade() {
+    const HELLO: &[u8] = &[
+        0, 0, 0, 0x35, 0x01, 1, 4, 3, b't', b'u', b'i', 2, 4, 2, 0, 1, 3, 4, 2, 0, 0, 4, 4, 2, 0,
+        0, 5, 4, 28, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 16,
+        0, 0,
+    ];
+    const UPGRADE: &[u8] = &[0, 0, 0, 12, 0x31, 1, 4, 4, 0, 0, 0, 1, 2, 4, 1, 14];
+    run_local(async {
+        let server = server_with(|_| {});
+        let mut stream = server.connect_raw().await;
+        stream.write_all(HELLO).await.unwrap();
+        let hello = recv_typed(&mut stream).await.1;
+        assert!(matches!(hello, FrameKind::HelloOk { .. }), "{hello:?}");
+        stream.write_all(UPGRADE).await.unwrap();
+        let answer = recv_typed(&mut stream).await.1;
+        assert!(
+            matches!(
+                &answer,
+                FrameKind::CommandResult {
+                    request_id: 1,
+                    result: CommandResult::Error { .. }
+                }
+            ),
+            "{answer:?}"
+        );
         server.stop().await;
     });
 }

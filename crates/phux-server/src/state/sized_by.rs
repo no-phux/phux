@@ -13,12 +13,20 @@ impl ServerState {
         if self.clients.sized_by.get(&terminal).copied() == client {
             return;
         }
-        let scope = Scope::Resource(self.idspace.intern_resource(terminal));
         let Some(client) = client else {
             self.clients.sized_by.remove(&terminal);
-            self.metadata_delete(&scope, RESOURCE_SIZED_BY_KEY);
+            // Never intern a retired pane when clearing; only delete live metadata.
+            if let Some(wire) = self.idspace.resource_wire(terminal).cloned() {
+                self.metadata_delete(&Scope::Resource(wire), RESOURCE_SIZED_BY_KEY);
+            }
             return;
         };
+        if self.registry().terminal(terminal).is_none()
+            || self.idspace.finished_wire(terminal).is_some()
+        {
+            return;
+        }
+        let scope = Scope::Resource(self.idspace.intern_resource(terminal));
         self.clients.sized_by.insert(terminal, client);
         let record = self.client_record(client).to_string().into_bytes();
         self.metadata_set(&scope, RESOURCE_SIZED_BY_KEY, record);
@@ -44,8 +52,6 @@ impl ServerState {
     }
 
     /// Withdraw every record naming `client`, whose connection closed.
-    // ponytail: an entry outlives its pane until the sizer's connection
-    // closes; prune on pane removal if that ever adds up.
     pub(super) fn clear_sized_by(&mut self, client: ClientId) {
         let gone: Vec<_> = self
             .clients

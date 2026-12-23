@@ -1,106 +1,92 @@
 ---
 group: start
 order: 2
-nav: Quickstart
+nav: Your first session
 ---
 
-# Getting started
+# Your first session
 
-In the first minute, split a terminal, detach, and reconnect to the same
-two shells. Start in a regular terminal outside phux. If you already have
-the desktop app open, use the [desktop shortcuts](#in-the-desktop-app).
+Start something in a terminal, close the terminal, and come back to find it
+still running. It takes about two minutes.
+
+![A clock runs in a session called demo. You detach and get your own prompt back. When you attach again, the clock has kept going.](./assets/detach.svg)
 
 ## In a terminal
 
-[Install phux](./install.md) once with `brew install no-phux/tap/phux` or:
-
-```sh
-curl -fsSL https://phux.sh/install | sh
-```
-
-Open a fresh terminal if your shell can't find `phux`. Create a session:
+[Install phux](./install.md) if you haven't, then open a terminal and run:
 
 ```sh
 phux new demo
 ```
 
-If `demo` already exists, choose a fresh name throughout this exercise.
-For everyday use, running `phux` alone starts a session on first use and
-returns to your last session by default.
-
-## The prefix
-
-Press **Ctrl+A**, release both keys, then press **%**. You now have two
-panes side by side. In the new shell, run:
+You get an ordinary shell with a sidebar and a status bar. Give it something
+to do:
 
 ```sh
-printf 'shell pid: %s\n' "$$"
+while sleep 1; do date; done
 ```
-
-`C-a` below means Ctrl+A. Press it before **each** action:
-
-- `C-a h` moves left; `C-a l` moves right. `C-a z` zooms the current pane.
-  Repeat to see both panes again.
-- `C-a "` splits below. `C-a c` opens a separate tab; `C-a p` goes back.
-- `C-a Space` opens the command palette. Pause after `C-a` to see the
-  [available keys](./reference/keys.md).
 
 ## Detach and come back
 
-Press `C-a d`. Back in the original terminal, run:
+Press <kbd>Ctrl+A</kbd>, let go, then press <kbd>d</kbd>. You're back where you
+started, and phux tells you how to return:
+
+```text
+phux: detached from demo, still running; come back with `phux attach demo`
+```
+
+Close the whole terminal if you like. Then open a new one and run:
 
 ```sh
-phux ls
 phux attach demo
 ```
 
-Run the `printf` again in the same pane. The PID should match. The server
-kept that shell running while you were away. `exit` ends a shell; detaching
-leaves it running. See [what survives a restart](./concepts.md#what-survives-what).
+The clock never stopped. A build, a dev server or a coding agent would have
+kept going too.
 
-To finish the exercise, detach again. If you created `demo` and have
-finished all its work, `phux kill demo` asks before ending the session.
-Use `phux detach demo` only if you intend to disconnect **every** client
-viewing `demo`. Omitting the name disconnects clients across the server.
+## The prefix
+
+Every phux key starts with <kbd>Ctrl+A</kbd>, written `C-a`. These five are
+enough for the first day:
+
+- `C-a %` splits the pane side by side. `C-a "` splits it top and bottom.
+- `C-a o` moves to the next pane.
+- `C-a c` opens a new tab.
+- `C-a d` detaches.
+- `C-a Space` searches every command, so you can forget the other four.
+
+Press `C-a` and wait a moment, and phux shows you what can come next.
+
+## If it didn't work
+
+- **`phux: command not found`**: open a new terminal so it picks up the install.
+- **`demo` is already taken**: pick another name, or run `phux attach demo`.
+- **The clock is gone**: a restart of the computer, or of the phux server, ends
+  running programs. [What survives what](./concepts.md#what-survives-what).
+- **Something else**: run `phux doctor`. It says what is wrong and how to fix it.
+
+Done playing? `phux kill demo` ends the session. It asks first.
 
 ## In the desktop app
 
-Open [the desktop app](./install.md#desktop-app) on the same host. Select `demo`
-from the session switcher if you made it above. These shortcuts work
-directly, without the terminal prefix:
-
-| Action | macOS | Linux |
-| --- | --- | --- |
-| Switch or create a session | <kbd>⇧⌘S</kbd> | <kbd>Ctrl+Shift+S</kbd> |
-| Split right | <kbd>⌘D</kbd> | <kbd>Ctrl+Shift+D</kbd> |
-| Split below | <kbd>⇧⌘D</kbd> | <kbd>Ctrl+Shift+E</kbd> |
-| New tab | <kbd>⌘T</kbd> | <kbd>Ctrl+Shift+T</kbd> |
-| Command palette | <kbd>⌘K</kbd> | <kbd>Ctrl+Shift+K</kbd> |
-
-Choose **Get started** in the palette to replay setup. See
-[desktop shortcuts](./reference/app-keys.md) and [pair a phone](./clients.md#phones).
-
-## Run an agent
-
-[Set up your agent](./agents.md#agent-setup), then start it in one pane.
-Run `phux agent list` in another. When an agent needs you, `C-a q` jumps
-to it and `C-a Q` returns. [Coordinate two agents](./agent-quickstart.md).
-
-## Scroll and copy
-
-Press `C-a [` to enter copy mode. Search with `/`, type a term and press
-Enter. Press `v` to start selecting, move with the arrows, then press `y`
-to copy. Over SSH, your terminal must allow OSC 52 for clipboard access.
-See [copy mode keys](./keys.md#copy-mode-keys).
+The [desktop app](./install.md#desktop-app) shows the same sessions, `demo`
+included. Press <kbd>⌘K</kbd> on macOS or <kbd>Ctrl+Shift+K</kbd> on Linux to
+search every command. Quit the app whenever you like; your programs keep
+running. [All the app's keys](./reference/app-keys.md).
 
 ## Coming from tmux
 
-Use `C-a` in place of `C-b`. The equivalent of `tmux new-window` is `C-a c`.
-`C-a i` shows pane numbers; `C-a q` jumps to a pane that needs attention.
-Preview [tmux or Zellij key migration](./config.md#coming-from-another-multiplexer)
-before changing your bindings.
+You already know most of this. Use `C-a` where you used `C-b`, and
+[bring your own keys](./config.md#coming-from-another-multiplexer) if you'd
+rather not relearn them.
+
+<a id="scroll-and-copy"></a>
+
+To scroll back and copy, press `C-a [`. The
+[copy mode keys](./keys.md#copy-mode-keys) will feel familiar.
+
+<a id="run-an-agent"></a>
 
 ## Next
 
-Save a [project layout](./projects.md), [attach over SSH](./ssh.md#attaching-over-ssh),
-or [script a pane](./scripting.md).
+Put a coding agent in there: [pick your agent](./agents.md).

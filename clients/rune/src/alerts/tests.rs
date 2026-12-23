@@ -114,6 +114,7 @@ fn waiting(mark: Mark, ask: Option<&str>) -> Item {
             text: "Proceed?".to_owned(),
             suggestions: Vec::new(),
             since: None,
+            surface: None,
         }),
         host: None,
         background: false,

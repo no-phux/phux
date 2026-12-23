@@ -107,3 +107,77 @@ fn a_single_terminal_keeps_more_and_gives_its_whole_stage_to_the_terminal() {
     assert_flush_grid(&rt, viewport);
     no_input(&client);
 }
+
+/// phux-1v7vu.15: at real iPhone sizes, with the key bar or the composer
+/// up, the grid sent to the server is drawn whole: its last column sits
+/// unclipped inside the pane, the stage and the screen. Android's host
+/// (Rune's own) takes the same fit.
+#[test]
+fn every_proposed_column_is_drawn_whole_at_iphone_sizes() {
+    use crate::mobile::{HostKind, Platform};
+    let cases = [(false, false), (true, false), (true, true)];
+    // Portrait and landscape safe areas, `[top, right, bottom, left]`.
+    let screens = [
+        ((390.0, 844.0), [59.0, 0.0, 34.0, 0.0]),
+        ((393.0, 852.0), [59.0, 0.0, 34.0, 0.0]),
+        ((430.0, 932.0), [59.0, 0.0, 34.0, 0.0]),
+        ((844.0, 390.0), [0.0, 59.0, 21.0, 59.0]),
+    ];
+    for (size, safe, host) in screens
+        .into_iter()
+        .flat_map(|(size, safe)| [HostKind::Native, HostKind::Rune].map(|h| (size, safe, h)))
+    {
+        for (keyboard, composer) in cases {
+            let (client, mut rt) = fixture(true);
+            rt.poll = Some(Desk::poll);
+            rt.set_viewport(size, 3.0);
+            rt.set_safe_area(safe);
+            rt.update(|d, tx| {
+                let target = phux_client_runtime::Target::uds("/tmp/not-used");
+                d.native = Some(Platform::new(target, host));
+                d.phone.as_mut().unwrap().keyboard = keyboard;
+                if composer {
+                    d.toggle_composer(tx);
+                }
+            });
+            settle_springs(&mut rt);
+            let case = format!("{size:?} {host:?} keyboard {keyboard} composer {composer}");
+            assert_eq!(rt.state.active_composer().is_some(), composer, "{case}");
+            let ((cols, rows), _) = rt.state.connection.fitted[&id(1)];
+            let edge = format!("\x1b[2J\x1b[{rows};{cols}HZ");
+            crate::wire_fixture::bootstrap(&client, &id(1), [1, 2], [cols, rows], edge.as_bytes());
+            poll(&mut rt);
+            settle_springs(&mut rt);
+            let m = rt.state.metrics();
+            let [x, _] = rt.state.connection.origins[&id(1)];
+            let [w, _] = rt.state.pane_area(&id(1)).expect("laid out");
+            let right = x + f32::from(cols) * m.cell_w;
+            let stage = geometry(&rt, "phone-spatial-stage").rect;
+            let screen = geometry(&rt, "phone-screen").rect;
+            assert!(right <= x + w + 0.01, "{case}: {cols} cols past the pane");
+            assert!(
+                right <= stage[0] + stage[2] - crate::ui::PHONE_PAD + 0.01,
+                "{case}"
+            );
+            assert!(right <= screen[0] + screen[2] && right <= size.0, "{case}");
+            if host == HostKind::Rune {
+                assert!(right <= size.0 - safe[1], "{case}: under the right inset");
+                assert!(x >= safe[3], "{case}: under the left inset");
+            }
+            let last = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.text.as_deref() == Some("Z"))
+                .unwrap_or_else(|| panic!("{case}: last column drawn"));
+            assert!(
+                (last.rect[0] - (right - m.cell_w)).abs() < 0.01,
+                "{case}: {last:?} not in column {cols}"
+            );
+            assert!(
+                last.visible[2] >= last.rect[2] - 0.01 && last.visible[3] > 0.0,
+                "{case}: last column clipped: {last:?}"
+            );
+            no_input(&client);
+        }
+    }
+}

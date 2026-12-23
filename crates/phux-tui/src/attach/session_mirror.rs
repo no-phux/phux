@@ -11,7 +11,7 @@ use phux_protocol::wire::frame::SessionLifetime;
 use phux_protocol::wire::info::SessionInfo;
 
 use super::actions::{PendingSplit, PendingWindow};
-use super::pane_state::{AttachKernel, PaneSlot};
+use super::pane_state::{AttachKernel, EarlyExit, PaneSlot};
 use super::server_frame::{AgentMetaIndex, FrameOutcome, adopt_layout};
 use super::surface_leaf::{LeafBook, SurfaceLeaves};
 use crate::layout::ArrangementDoc;
@@ -50,6 +50,10 @@ pub(in crate::attach) struct SessionMirror {
     /// Floating plugin overlay spawns awaiting their reply, by
     /// request id, with the box title.
     pub(in crate::attach) pending_floating: HashMap<u32, String>,
+    /// How terminals this client had no overlay for ended while one's reply was
+    /// out: a command that ends at once exits before the reply that names its
+    /// terminal.
+    pub(in crate::attach) early_exits: HashMap<ResourceId, EarlyExit>,
     /// Closes this client requested; their pane-exit notice is suppressed.
     pub(in crate::attach) expected_closes: HashSet<ResourceId>,
     /// `request_id` -> Terminal for commands whose `TERMINAL_NOT_FOUND` is the
@@ -100,15 +104,9 @@ impl SessionMirror {
         members
     }
 
-    /// Whether any window of the arrangement shows `id`.
+    /// Whether the arrangement holds `id`, shown or stacked behind another.
     pub(in crate::attach) fn arranges(&self, id: &ResourceId) -> bool {
-        self.workspace.groups.iter().any(|group| {
-            group
-                .state
-                .tree
-                .as_ref()
-                .is_some_and(|tree| crate::layout::leaves(tree).contains(id))
-        })
+        self.workspace.group_of(id).is_some()
     }
 
     /// Classifies this session's leaves: a non-Terminal one tiles a
@@ -141,6 +139,7 @@ impl SessionMirror {
             pending_splits: HashMap::new(),
             pending_windows: HashMap::new(),
             pending_floating: HashMap::new(),
+            early_exits: HashMap::new(),
             expected_closes: HashSet::new(),
             pending_resource_ops: HashMap::new(),
             agent_meta: AgentMetaIndex::default(),
@@ -161,19 +160,14 @@ pub(in crate::attach) fn session_lifetime(session: &SessionInfo) -> SessionLifet
     })
 }
 
-/// `members` that hold no leaf in `workspace` and are not the floating
+/// `members` with no place in `workspace`, stacks included, that are not the floating
 /// overlay, sorted.
 pub(in crate::attach) fn unarranged_members(
     members: &HashSet<ResourceId>,
     workspace: &ArrangementDoc,
     panes: &HashMap<ResourceId, PaneSlot>,
 ) -> Vec<ResourceId> {
-    let arranged: HashSet<ResourceId> = workspace
-        .groups
-        .iter()
-        .filter_map(|group| group.state.tree.as_ref())
-        .flat_map(crate::layout::leaves)
-        .collect();
+    let arranged: HashSet<ResourceId> = workspace.panes().into_iter().collect();
     let floating = super::floating::floating_pane(panes);
     let mut out: Vec<ResourceId> = members
         .iter()

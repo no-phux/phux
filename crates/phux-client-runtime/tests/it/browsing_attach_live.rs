@@ -169,3 +169,100 @@ fn browsing_client_is_counted_as_attached_after_selecting_a_session_and_after_re
         server.await.unwrap().unwrap();
     });
 }
+
+/// Make session `name` running `argv` from a raw socket, then leave it.
+async fn create_session(socket: &std::path::Path, name: &str, argv: &[&str]) {
+    let mut stream = wait_for_socket(socket, DEADLINE).await;
+    send_frame(
+        &mut stream,
+        &FrameKind::Attach {
+            attach_id: 1,
+            target: AttachTarget::CreateIfMissing {
+                name: name.to_owned(),
+                command: Some(argv.iter().map(|arg| (*arg).to_owned()).collect()),
+                cwd: None,
+            },
+            viewport: phux_protocol::wire::frame::ViewportInfo::new(80, 24),
+            request_scrollback: false,
+            scrollback_limit_lines: 0,
+            role_policy: None,
+        },
+    )
+    .await;
+    recv_until(&mut stream, |_, frame| {
+        matches!(frame, FrameKind::Attached { .. }).then_some(())
+    })
+    .await;
+}
+
+/// The server ends a client's event subscription with its attach, and a
+/// killed session ends the attach but keeps the socket. A phone showing a
+/// session that is killed must still hear about sessions that end after it:
+/// it once kept listing them for good and re-sent `ATTACH` for one every
+/// frame (bead phux-4hqmt.8).
+#[test]
+fn a_session_ending_after_the_attached_one_leaves_the_topology() {
+    run_local(async {
+        let tmp = TempDir::new().unwrap();
+        let socket = tmp.path().join("phux.sock");
+        let (shutdown, server) = spawn_durable_server(&socket, tmp.path());
+        create_session(&socket, "shown", &["sh"]).await;
+        create_session(&socket, "next", &["sh"]).await;
+
+        let client =
+            Runtime::connect(Target::uds(&socket), rune_like_options()).expect("connect browsing");
+        wait_for_status(&client, Status::Attached).await;
+        let id = |name: &str| {
+            client
+                .topology()
+                .and_then(|topology| topology.session_named(name).map(|session| session.id))
+        };
+        wait_until("both sessions listed", || {
+            id("shown").is_some() && id("next").is_some()
+        })
+        .await;
+        let (shown, next) = (id("shown").unwrap(), id("next").unwrap());
+        client.attach_session(AttachTarget::ById(phux_protocol::ids::SessionId::new(
+            shown,
+        )));
+        wait_until("attached to the shown session", || {
+            client.with_control(|control| control.attached_session()) == Some(shown)
+        })
+        .await;
+
+        // Elsewhere (`phux kill`), the shown session goes, then the other.
+        let killer =
+            Runtime::connect(Target::uds(&socket), rune_like_options()).expect("connect killer");
+        wait_for_status(&killer, Status::Attached).await;
+        let kill = |name: &str| {
+            let key = killer
+                .topology()
+                .and_then(|t| t.session_named(name).and_then(|s| s.key))
+                .expect("keyed session");
+            killer
+                .with_control(|control| control.kill_session(key))
+                .expect("kill");
+        };
+        kill("shown");
+        wait_until("the shown session leaves", || {
+            client
+                .topology()
+                .is_some_and(|t| t.session(shown).is_none())
+        })
+        .await;
+        kill("next");
+        let gone = Instant::now() + Duration::from_secs(3);
+        while client.topology().is_some_and(|t| t.session(next).is_some()) {
+            assert!(
+                Instant::now() < gone,
+                "the later-ended session is still listed"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+
+        client.close();
+        killer.close();
+        drop(shutdown);
+        server.await.unwrap().unwrap();
+    });
+}

@@ -245,6 +245,30 @@ fn created_snapshot(session_key: SessionKey) -> SessionSnapshot {
 }
 
 #[test]
+fn repeated_taps_during_both_round_trips_send_one_create() {
+    let (client, mut rt) = org_phone();
+    rt.update(|d, _| d.phone_create_session());
+    let (req, op) = take_session_create(&client, "rune-1");
+    for committed in [false, true] {
+        if committed {
+            let key = SessionKey::new([7; 16]).unwrap();
+            answer_created_receipt(&client, req, op, key, &ResourceId::local(4), SERVER);
+        }
+        poll_once(&mut rt);
+        rt.update(|d, _| d.phone_create_session());
+        assert_eq!(rt.state.phone_current_session().as_deref(), Some("rune-1"));
+        assert_eq!(rt.state.connection.sessions_seq, 1);
+        assert!(!outbound_frames(&client).iter().any(|f| matches!(
+            f,
+            FrameKind::Command {
+                command: Command::SessionCreate { .. },
+                ..
+            }
+        )));
+    }
+}
+
+#[test]
 fn phone_create_session_covers_at_tap_and_lands_in_two_round_trips() {
     let (client, mut rt) = org_phone();
     rt.update(|d, _| d.open_phone_sessions());

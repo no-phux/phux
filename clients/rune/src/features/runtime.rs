@@ -22,3 +22,8 @@ pub(crate) fn on_rest(desk: &mut Desk) -> bool {
     ALL.iter()
         .fold(false, |changed, feature| changed | feature.on_rest(desk))
 }
+
+/// The window's view after every feature has had it.
+pub(crate) fn root(desk: &Desk, root: rune::El, cx: &rune::Cx<Desk>) -> rune::El {
+    (super::ALL.iter()).fold(root, |root, feature| feature.root(desk, root, cx))
+}

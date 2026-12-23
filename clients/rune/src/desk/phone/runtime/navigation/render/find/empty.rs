@@ -3,7 +3,10 @@ use super::*;
 use crate::ui::element;
 
 fn disabled(rt: &Runtime<Desk>, key: &str) -> bool {
-    fn node<'a>(value: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+    fn node<'a>(
+        value: &'a rune::rune_json::Value,
+        key: &str,
+    ) -> Option<&'a rune::rune_json::Value> {
         if value["key"] == key {
             return Some(value);
         }
@@ -41,7 +44,7 @@ fn empty_find_navigation_is_disabled_without_resizing_its_controls() {
                 for key in keys {
                     assert!(disabled(&rt, key), "{size:?} {key}");
                     assert!(!element(&rt, key).focusable);
-                    assert!(!rt.accessibility_action(key, rune::accesskit::Action::Click, None));
+                    assert!(!rt.accessibility_action(key, rune::a11y::Action::Click, None));
                     tap(&mut rt, key, 0.1);
                 }
                 assert!(rt.state.connection.find_query.text.is_empty());
@@ -116,7 +119,7 @@ fn desktop_find_with_no_matches_can_still_refresh_new_output() {
         ))
         .unwrap();
     settle_for_snapshot(&mut rt);
-    assert!(rt.accessibility_action("find-older", rune::accesskit::Action::Click, None));
+    assert!(rt.accessibility_action("find-older", rune::a11y::Action::Click, None));
     settle_for_snapshot(&mut rt);
     assert_eq!(rt.state.connection.find.as_ref().unwrap().index, Some(0));
     no_terminal_input(&client);

@@ -73,6 +73,7 @@ impl SessionLoop {
             deferred_arrangement_edits: Vec::new(),
             bootstrap_outbound: None,
             next_request_id: 1,
+            missed_exits: Vec::new(),
             orphan_kills: super::super::orphans::OrphanKills::default(),
             agent_supported: negotiated
                 .server_features_ext
@@ -86,6 +87,7 @@ impl SessionLoop {
                 .with_agent_filter(crate::attach::client_state::filter()),
             jobs: Jobs::new(),
             bind_reflow_owed: false,
+            sizing_withheld: WithheldWindows::new(),
             _hosts_tx: hosts_tx,
             hosts_rx,
             update_poll_ticks: UPDATE_POLL_TICKS,
@@ -109,7 +111,7 @@ impl SessionLoop {
                 ..PeerPresentation::default()
             },
             pick: initial_pick,
-            parser: StdinParser::new(),
+            parser: crate::attach::driver::keyboard::parser().asked_kitty(),
             clipboard_reads: crate::attach::clipboard_read::ClipboardReads::shared(
                 negotiated
                     .server_features_ext

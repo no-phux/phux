@@ -83,22 +83,17 @@ function succeeds(argv: readonly string[]): boolean {
 }
 
 /**
- * Advisory: libghostty-vt-sys downloads a prebuilt libghostty-vt with curl and
- * tar (docs/development.md#libghostty-vt). Without them, or with a flavor
- * override, every fresh target directory runs the ~200 s Zig build instead.
- * Nothing here needs Nix trust configuration.
+ * Advisory: libghostty-vt-sys downloads a prebuilt libghostty-vt
+ * (docs/development.md#libghostty-vt). With a flavor or source override,
+ * every fresh target directory runs the ~200 s Zig build instead. Nothing
+ * here needs Nix trust configuration.
  */
-function ghosttyEngine(doctor: Doctor): void {
-  if (which("curl") !== undefined && which("tar") !== undefined) {
-    doctor.ok("curl and tar (prebuilt libghostty-vt download)");
-  } else {
-    status("warn", "curl or tar missing; libghostty-vt builds from source with Zig");
-    hint("install curl and tar; see docs/development.md#libghostty-vt");
-  }
+function ghosttyEngine(): void {
   for (const name of [
     "LIBGHOSTTY_VT_SYS_FROM_SOURCE",
     "LIBGHOSTTY_VT_SYS_CPU",
-    "LIBGHOSTTY_VT_SYS_LIB_DIR",
+    "GHOSTTY_DIR",
+    "GHOSTTY_LIB_DIR",
     "GHOSTTY_SOURCE_DIR",
     "CARGO_NET_OFFLINE",
   ]) {
@@ -216,7 +211,7 @@ function macSdk(doctor: Doctor): void {
 function nativeTools(doctor: Doctor): void {
   rustTools(doctor, "native");
   zigTool(doctor);
-  ghosttyEngine(doctor);
+  ghosttyEngine();
   doctor.need("pkg-config", "brew install pkgconf; or sudo apt-get install -y pkg-config");
   macSdk(doctor);
 }

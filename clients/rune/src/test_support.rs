@@ -18,11 +18,14 @@ pub(crate) mod drive;
 pub(crate) mod live;
 mod review;
 pub(crate) mod scene;
+mod script;
 pub(crate) mod server;
 pub(crate) mod snap;
 pub(crate) mod terminal;
 pub(crate) mod ui_cycle;
 pub(crate) mod visual;
+
+pub(crate) use script::script;
 
 thread_local! {
     pub(crate) static QUESTION_TIME: Cell<Option<Instant>> = const { Cell::new(None) };
@@ -103,12 +106,12 @@ fn runtime_shapes_with_the_app_families_and_embedded_inter() {
     let line = layout.lines().next().expect("one line");
     let run = line.runs().next().expect("one Inter run");
     assert!(
-        run.font().data.as_ref() == crate::grid::FONTS[0],
+        run.font().blob.data() == crate::grid::FONTS[0],
         "the sans slot uses the app's embedded Inter"
     );
     assert!(
         run.clusters()
-            .flat_map(|cluster| cluster.glyphs())
+            .flat_map(rune::text::ClusterView::glyphs)
             .all(|glyph| glyph.id != 0),
         "Inter shapes real glyphs, not missing-glyph boxes"
     );
@@ -178,6 +181,7 @@ pub(crate) fn settings_window() -> Desk {
 /// An empty, unlocked tab `i`, named after it.
 pub(crate) fn tab(i: u8, active: bool) -> crate::desk::Tab {
     crate::desk::Tab {
+        stacked: Vec::new(),
         locked: false,
         id: [i; 16],
         name: format!("tab {i}"),

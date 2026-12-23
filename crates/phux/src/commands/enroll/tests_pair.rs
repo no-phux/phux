@@ -157,3 +157,59 @@ fn token_is_written_owner_only() {
     let mode = std::fs::metadata(&path).expect("stat").permissions().mode();
     assert_eq!(mode & 0o777, 0o600, "a bearer token must not be readable");
 }
+
+#[cfg(unix)]
+#[test]
+fn token_overwrite_tightens_a_loose_existing_file() -> Result<(), Box<dyn std::error::Error>> {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir()?;
+    let path = token_path(dir.path(), "mini");
+    std::fs::create_dir_all(path.parent().ok_or("parent")?)?;
+    std::fs::write(&path, "stale\n")?;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644))?;
+
+    write_token(&path, "rotated")?;
+
+    assert_eq!(std::fs::read_to_string(&path)?, "rotated\n");
+    let mode = std::fs::metadata(&path)?.permissions().mode();
+    assert_eq!(
+        mode & 0o777,
+        0o600,
+        "overwriting a looser token file must leave it owner-only"
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn write_token_refuses_a_symlink() -> Result<(), Box<dyn std::error::Error>> {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir()?;
+    let target = dir.path().join("target.txt");
+    std::fs::write(&target, "untouched\n")?;
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o644))?;
+    let path = token_path(dir.path(), "mini");
+    std::fs::create_dir_all(path.parent().ok_or("parent")?)?;
+    std::os::unix::fs::symlink(&target, &path)?;
+
+    let err = write_token(&path, "secret").expect_err("symlink must be refused");
+    assert!(err.contains("could not write"), "{err}");
+    assert_eq!(std::fs::read_to_string(&target)?, "untouched\n");
+    let mode = std::fs::metadata(&target)?.permissions().mode();
+    assert_eq!(mode & 0o777, 0o644, "symlink target mode must be unchanged");
+
+    let missing = dir.path().join("missing.txt");
+    let dangling = token_path(dir.path(), "dangling");
+    std::os::unix::fs::symlink(&missing, &dangling)?;
+    assert!(
+        write_token(&dangling, "secret").is_err(),
+        "dangling symlink must be refused"
+    );
+    assert!(
+        !missing.exists(),
+        "dangling symlink target must not be created"
+    );
+    Ok(())
+}

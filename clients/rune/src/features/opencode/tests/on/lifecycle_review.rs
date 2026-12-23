@@ -86,7 +86,7 @@ fn connect_incarnation_one(client: &Arc<Client>, mut desk: Desk) -> Runtime<Desk
 /// stale queued answer behind.
 fn open_agent_on_incarnation_one(client: &Arc<Client>, rt: &mut Runtime<Desk>) {
     rt.update(|d, _| {
-        let fixture = session_view::fixture::transcript(1_700_000_000_000, false);
+        let fixture = super::fixture::transcript(1_700_000_000_000, false);
         d.features
             .opencode
             .merge(NATIVE.to_owned(), fixture.messages);

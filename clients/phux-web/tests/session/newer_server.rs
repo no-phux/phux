@@ -113,5 +113,5 @@ async fn a_malformed_message_close_stays_retryable() {
         code: ErrorCode::MalformedMessage,
         message: "HELLO deadline expired".to_owned(),
     });
-    assert!(!session.is_version_refused());
+    assert!(!session.is_refused());
 }

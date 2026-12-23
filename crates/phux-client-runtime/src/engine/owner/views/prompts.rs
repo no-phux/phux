@@ -5,7 +5,7 @@
 /// elsewhere on the primary screen, and unknown without marks. The alternate
 /// screen carries no marks, so a full-screen program reads as unknown.
 pub(in crate::engine::owner) fn replica_prompt(
-    terminal: &libghostty_vt::Terminal<'static, 'static>,
+    terminal: &libghostty_vt::Terminal<'static>,
 ) -> crate::engine::ReplicaPrompt {
     use crate::engine::ReplicaPrompt;
     let primary = matches!(
@@ -27,7 +27,7 @@ pub(in crate::engine::owner) fn replica_prompt(
 
 /// Whether the cursor's row holds prompt or input cells, as a prompt that a
 /// bootstrap redrew without the cursor's own semantic state still does.
-fn cursor_row_marked(terminal: &libghostty_vt::Terminal<'static, 'static>) -> bool {
+fn cursor_row_marked(terminal: &libghostty_vt::Terminal<'static>) -> bool {
     use libghostty_vt::point::{Coordinate, Point};
     use libghostty_vt::screen::{CellSemanticContent, RowSemanticPrompt};
     let (Ok(y), Ok(cols)) = (terminal.cursor_y(), terminal.cols()) else {
@@ -37,14 +37,14 @@ fn cursor_row_marked(terminal: &libghostty_vt::Terminal<'static, 'static>) -> bo
     let row_marked = terminal
         .grid_ref(at(0))
         .and_then(|cell| cell.row())
-        .and_then(libghostty_vt::screen::Row::semantic_prompt)
+        .and_then(|row| row.semantic_prompt())
         .is_ok_and(|prompt| prompt != RowSemanticPrompt::None);
     row_marked
         || (0..cols).any(|x| {
             terminal
                 .grid_ref(at(x))
                 .and_then(|cell| cell.cell())
-                .and_then(libghostty_vt::screen::Cell::semantic_content)
+                .and_then(|cell| cell.semantic_content())
                 .is_ok_and(|content| {
                     matches!(
                         content,
@@ -56,7 +56,7 @@ fn cursor_row_marked(terminal: &libghostty_vt::Terminal<'static, 'static>) -> bo
 
 /// Whether any row of the primary screen, scrollback included, carries a
 /// prompt mark. Scans upward from the bottom, where the latest prompt is.
-fn any_prompt_row(terminal: &libghostty_vt::Terminal<'static, 'static>) -> bool {
+fn any_prompt_row(terminal: &libghostty_vt::Terminal<'static>) -> bool {
     use libghostty_vt::point::{Coordinate, Point};
     use libghostty_vt::screen::RowSemanticPrompt;
     let Ok(total) = terminal.total_rows() else {
@@ -67,7 +67,7 @@ fn any_prompt_row(terminal: &libghostty_vt::Terminal<'static, 'static>) -> bool 
             terminal
                 .grid_ref(Point::Screen(Coordinate { x: 0, y }))
                 .and_then(|cell| cell.row())
-                .and_then(libghostty_vt::screen::Row::semantic_prompt)
+                .and_then(|row| row.semantic_prompt())
                 .is_ok_and(|prompt| prompt != RowSemanticPrompt::None)
         })
     })

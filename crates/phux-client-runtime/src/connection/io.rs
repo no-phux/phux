@@ -47,15 +47,15 @@ const SEND_STALL_CHUNK: usize = 16 * 1024;
 mod child;
 mod link;
 mod read;
+mod stream;
 
 pub(crate) use link::QuicLink;
+pub(crate) use stream::{StreamRead, StreamWrite};
 
 use child::ChildLink;
 pub(crate) use child::Explain;
 
-use read::{
-    read_stream_frames, read_ws_frames, refused_or, try_read_stream_frames, try_read_ws_frame,
-};
+use read::{read_ws_frames, refused_or, try_read_stream_frames, try_read_ws_frame};
 
 /// Why reading or writing an established link failed.
 ///
@@ -268,6 +268,22 @@ impl Io {
         matches!(self, Self::Stream { quic: None, .. })
     }
 
+    /// Borrow a byte stream's reader and writer apart for duplex progress.
+    pub(crate) fn stream_halves(&mut self) -> Option<(StreamRead<'_>, StreamWrite<'_>)> {
+        let Self::Stream {
+            reader,
+            writer,
+            pending,
+            quic,
+            child,
+            ..
+        } = self
+        else {
+            return None;
+        };
+        Some(stream::split(reader, writer, pending, quic.as_ref(), child))
+    }
+
     /// The next bounded transport batch, or `Ok(None)` on a clean close.
     /// Cancel-safe: partial bytes stay buffered.
     pub(crate) async fn read_frames(&mut self) -> Result<Option<Vec<Bytes>>, LinkError> {
@@ -278,26 +294,7 @@ impl Io {
                 quic,
                 child,
                 ..
-            } => {
-                let frames = read_stream_frames(reader, pending, quic.as_ref()).await?;
-                match (frames, child) {
-                    // A bridge that carried the session and closed is a lost
-                    // connection, a socket's EOF, so the caller reconnects
-                    // (an ssh lane closes when its network does). One that
-                    // closed before any frame failed to start: say why.
-                    (None, Some(child)) if child.carried => {
-                        let reason = child.closed().await;
-                        tracing::info!(%reason, "the stdio bridge closed");
-                        Ok(None)
-                    }
-                    (None, Some(child)) => Err(LinkError::Read(child.closed().await)),
-                    (Some(frames), Some(child)) => {
-                        child.carried = true;
-                        Ok(Some(frames))
-                    }
-                    (frames, None) => Ok(frames),
-                }
-            }
+            } => stream::read_frames(reader, pending, quic.as_ref(), child).await,
             Self::Ws {
                 reader,
                 writer,

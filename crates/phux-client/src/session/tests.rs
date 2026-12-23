@@ -190,3 +190,18 @@ fn launch_failure_reasons_name_the_stage() {
     );
     assert_eq!(launch_failure_reason(None), "it did not start");
 }
+
+/// `phux rename --json` and `phux_rename` print this one document: the
+/// CLI's `session` and `renamed_from`, and the tool's `renamed`.
+#[test]
+fn rename_document_carries_both_surfaces_fields() {
+    assert_eq!(
+        rename_document("work", "play"),
+        serde_json::json!({
+            "schema_version": 1,
+            "session": "play",
+            "renamed_from": "work",
+            "renamed": { "from": "work", "to": "play" },
+        })
+    );
+}

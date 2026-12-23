@@ -175,3 +175,72 @@ async fn an_empty_arrangement_keeps_the_bootstrap_pane_unarranged() {
         }
     )));
 }
+
+/// A client attached while its pane was ended reads the arrangement again
+/// once that pane runs, as after `phux restore`: no arrangement changes then,
+/// and only a read has the new handle. Another session's pane asks nothing.
+#[tokio::test(flavor = "current_thread")]
+async fn an_ended_pane_that_runs_again_owes_an_arrangement_read()
+-> Result<(), Box<dyn std::error::Error>> {
+    use phux_client::testkit::{OrgFixture, ScriptSpec, serve_one};
+    use phux_protocol::ids::{ActivationId, ResourceKey};
+    use phux_protocol::wire::frame::{
+        AgentEvent, ArrangementDoc as WireDoc, ArrangementGroup, ArrangementNode, EntryRef,
+        EntryTarget, ExecState, SessionLifetime,
+    };
+
+    let mut org = OrgFixture::new();
+    let session = org.session("test", SessionLifetime::Persistent);
+    let ended = org.ended_by_restart(session);
+    org.arrangement(
+        session,
+        WireDoc {
+            groups: vec![ArrangementGroup {
+                locked: false,
+                id: [7; 16],
+                name: None,
+                tree: ArrangementNode::Leaf(EntryRef::new([1; 16], EntryTarget::Member(ended))),
+            }],
+        },
+    );
+    let session_id = org.live_session(&session).ok_or("no session")?;
+    let dir = tempfile::tempdir()?;
+    let (socket, _org_server) = serve_one(dir.path(), ScriptSpec::new().organization(org));
+
+    let (mut state, mut client, _server, mut out) =
+        bootstrapped_loop_with(ServerFeatureSet::new()).await;
+    state.set_control_dial(crate::attach::Dial::uds(&socket));
+    state.peers.focused_session = Some(session_id);
+    state.subscribe_bootstrap(&mut client, true).await?;
+    settle_read(&mut state, &mut client, &mut out).await;
+    assert!(!state.arrangement_unloaded(), "the first read worked");
+
+    let elsewhere = ResourceKey::new([9; 16]).ok_or("zero key")?;
+    for (resource, exec, owed) in [
+        (elsewhere, ExecState::Running, false),
+        (ended, ExecState::Starting, false),
+        (ended, ExecState::Running, true),
+    ] {
+        state
+            .apply_server_frame(
+                &mut client,
+                &mut out,
+                None,
+                FrameKind::Event {
+                    terminal: None,
+                    event: AgentEvent::ActivationChanged {
+                        resource,
+                        activation: ActivationId::new(2),
+                        state: exec,
+                        outcome: None,
+                    },
+                    stamp: None,
+                },
+                true,
+                &mut RepaintAccumulator::default(),
+            )
+            .await?;
+        assert_eq!(state.arrangement_read_owed, owed, "{resource} {exec:?}");
+    }
+    Ok(())
+}

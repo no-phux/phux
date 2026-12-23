@@ -42,7 +42,7 @@ chmod 755 "$TMP/bin/curl"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 installer() { PATH="$TMP/bin:${TEST_PATH:-/usr/bin:/bin}" "$SH" "$ROOT/scripts/install.sh" "$@"; }
-serve_golden() { cp "$GOLDEN/stable.json" "$GOLDEN/next.json" "$GOLDEN/lts.json" "$SERVED/"; }
+serve_golden() { cp "$GOLDEN/stable.json" "$GOLDEN/next.json" "$GOLDEN/blood.json" "$GOLDEN/lts.json" "$SERVED/"; }
 # Rewrite a served manifest with a jq filter.
 mutate() {
   jq --indent 2 "$2" "$SERVED/$1.json" >"$SERVED/$1.json.new"
@@ -58,35 +58,40 @@ plan() { installer --dry-run --os darwin --arch arm64 "$@"; }
 
 # --- resolution ----------------------------------------------------------------
 
+mac=aarch64-apple-darwin.tar.gz
 serve_golden
 : > "$CALLS"
 out="$(plan)"
-grep -Fxq "url: $BASE/v9.8.7/phux-v9.8.7-aarch64-apple-darwin.tar.gz" <<<"$out" || fail "stable url: $out"
+grep -Fxq "url: $BASE/v9.8.7/phux-v9.8.7-$mac" <<<"$out" || fail "stable url: $out"
 grep -Fxq "sha256: $(printf '1%.0s' {1..64})" <<<"$out" || fail "stable digest: $out"
 [[ $(cat "$CALLS") == "$BASE/channels/stable.json" ]] || fail "stable is one manifest read"
 grep -Fxq 'channel: stable' <<<"$(plan --channel latest)" || fail "latest is stable"
 grep -Fxq "sha256: $(printf '2%.0s' {1..64})" <<<"$(installer --dry-run --os linux --arch x86_64)" || fail "linux digest"
 sha_a="$(printf 'a%.0s' {1..40})"
-grep -Fxq "url: $BASE/next/phux-next.$sha_a-aarch64-apple-darwin.tar.gz" <<<"$(plan --channel next)" || fail "next url"
-grep -Fxq 'channel: next' <<<"$(PHUX_CHANNEL=next plan)" || fail "PHUX_CHANNEL"
+# next and blood publish commits, so only a commit pins them.
+for channel in next blood; do
+  url="url: $BASE/$channel/phux-$channel.$sha_a-$mac"
+  grep -Fxq "$url" <<<"$(plan --channel "$channel")" || fail "$channel url"
+  grep -Fxq "$url" <<<"$(FAIL_NETWORK=1 plan --channel "$channel" --revision "$sha_a")" || fail "$channel pin"
+  refused 'pin a build with --revision' --dry-run --channel "$channel" --version 1.2.3
+done
 # lts names a stable release through its own manifest.
-grep -Fxq "url: $BASE/v9.8.7/phux-v9.8.7-aarch64-apple-darwin.tar.gz" <<<"$(plan --channel lts)" || fail "lts url"
-grep -Fxq 'channel: lts' <<<"$(PHUX_CHANNEL=lts plan)" || fail "PHUX_CHANNEL=lts"
-grep -Fxq "sidecar: $BASE/v1.2.3/phux-v1.2.3-aarch64-apple-darwin.tar.gz.sha256" \
+grep -Fxq "url: $BASE/v9.8.7/phux-v9.8.7-$mac" <<<"$(plan --channel lts)" || fail "lts url"
+for channel in next blood lts; do
+  grep -Fxq "channel: $channel" <<<"$(PHUX_CHANNEL="$channel" plan)" || fail "PHUX_CHANNEL=$channel"
+done
+grep -Fxq "sidecar: $BASE/v1.2.3/phux-v1.2.3-$mac.sha256" \
   <<<"$(FAIL_NETWORK=1 plan --channel lts --version 1.2.3)" || fail "lts pin"
-refused 'must be stable, latest, next, or lts' --dry-run --channel nightly
+refused 'must be stable, latest, next, blood, or lts' --dry-run --channel nightly
 
 # A pin reads no manifest and is verified against its sidecar.
 for pin in 1.2.3 v1.2.3; do
   out="$(FAIL_NETWORK=1 plan --version "$pin")"
-  grep -Fxq "sidecar: $BASE/v1.2.3/phux-v1.2.3-aarch64-apple-darwin.tar.gz.sha256" <<<"$out" || fail "pin: $out"
+  grep -Fxq "sidecar: $BASE/v1.2.3/phux-v1.2.3-$mac.sha256" <<<"$out" || fail "pin: $out"
 done
-grep -Fxq "url: $BASE/next/phux-next.$sha_a-aarch64-apple-darwin.tar.gz" \
-  <<<"$(FAIL_NETWORK=1 plan --channel next --revision "$sha_a")" || fail "revision pin"
 for bad in v1.2.3/evil 1.2.3.4 01.2.3 1.2.3-alpha.1 $'1.2.3\nx'; do
   refused 'pin a release with --version' --dry-run --os darwin --arch arm64 --version "$bad"
 done
-refused 'pin a build with --revision' --dry-run --channel next --version 1.2.3
 refused 'pin a release with --version' --dry-run --revision "$sha_a"
 refused '--sha256 needs' --dry-run --sha256 "$(printf 'd%.0s' {1..64})"
 refused 'no phux release for darwin/x86_64' --dry-run --os darwin --arch x86_64

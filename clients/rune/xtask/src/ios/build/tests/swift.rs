@@ -185,6 +185,20 @@ fn composer_delivery_diagnostics_are_strict_and_change_sensitive() {
 }
 
 #[test]
+fn input_returns_before_a_coalesced_frame() {
+    if !darwin() {
+        return;
+    }
+    let view = read(&sources().join("RuneView.swift"));
+    let methods = members(&view, &["private func send(", "func runtimeWake()"]);
+    let checks = include_str!("swift/input_wake.swift").replace("// VIEW METHODS", &methods);
+    let (_dir, root) = temporary();
+    let main = main_swift(&root, &checks);
+    let cadence = sources().join("FrameCadence.swift");
+    execute(&[&cadence, &main], Some(&apple_environment().unwrap()), 10);
+}
+
+#[test]
 fn failed_drawables_and_unpresented_evidence_never_claim_success() {
     if !darwin() {
         return;

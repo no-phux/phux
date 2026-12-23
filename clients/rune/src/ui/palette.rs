@@ -267,42 +267,56 @@ fn list(rows: &Rows<'_>, hits: &[Hit], headings: &[(usize, &'static str)]) -> El
     results
 }
 
+/// The words an empty list says, by mode and what a path search is doing.
+/// `None` while a fast search is still landing, so no note flashes before
+/// its answer.
+fn empty_note(desk: &Desk) -> Option<&str> {
+    if let Some(s) = desk.connection.paths.as_ref() {
+        if s.says_searching() {
+            return Some("Searching…");
+        }
+        if s.searching() {
+            return None;
+        }
+        if let Some(note) = s.note.as_deref() {
+            return Some(note);
+        }
+    }
+    Some(match desk.palette_mode {
+        Mode::Screens => desk.connection.resources.screens.empty_text(),
+        Mode::SplitHosts => "No other host is reachable. Add one in Settings → Remote hosts.",
+        Mode::Popup => "Type the shell command to run in a popup.",
+        _ => "Nothing matches",
+    })
+}
+
+/// A search's note under the rows, on the titles' column.
+fn note_line(note: String, g: &Grid, t: &Tokens) -> El {
+    el().w_full()
+        .pl(g.text() - g.list_edge())
+        .pr(g.end_pad)
+        .py(t.space.s1)
+        .child(
+            text(note)
+                .font(g.ty.caption)
+                .color(t.roles.text.dim.paint()),
+        )
+}
+
 /// What stands in the list when it has no rows, or a note under them.
 fn notes(desk: &Desk, results: El, hits: &[Hit], g: &Grid, t: &Tokens) -> El {
-    let search = desk.connection.paths.as_ref();
     let query = desk.palette_query.text.trim();
-    if hits.is_empty() && search.is_none() && !query.is_empty() {
-        return results.child(no_results(query, desk.palette_mode, g, t));
-    }
     if hits.is_empty() {
-        let empty = match search {
-            Some(s) if s.says_searching() => "Searching…",
-            // A fast answer lands without a note flashing before it.
-            Some(s) if s.searching() => return results,
-            Some(s) if s.note.is_some() => s.note.as_deref().unwrap_or_default(),
-            _ if desk.palette_mode == Mode::Screens => {
-                desk.connection.resources.screens.empty_text()
-            }
-            _ if desk.palette_mode == Mode::SplitHosts => {
-                "No other host is reachable. Add one in Settings → Remote hosts."
-            }
-            _ if desk.palette_mode == Mode::Popup => "Type the shell command to run in a popup.",
-            _ => "Nothing matches",
+        if desk.connection.paths.is_none() && !query.is_empty() {
+            return results.child(no_results(query, desk.palette_mode, g, t));
+        }
+        return match empty_note(desk) {
+            Some(words) => results.child(empty_state(None, words, None, &g.ty, t)),
+            None => results,
         };
-        return results.child(empty_state(None, empty, None, &g.ty, t));
     }
-    match search.and_then(|s| s.note.clone()) {
-        Some(note) => results.child(
-            el().w_full()
-                .pl(g.text() - g.list_edge())
-                .pr(g.end_pad)
-                .py(t.space.s1)
-                .child(
-                    text(note)
-                        .font(g.ty.caption)
-                        .color(t.roles.text.dim.paint()),
-                ),
-        ),
+    match desk.connection.paths.as_ref().and_then(|s| s.note.clone()) {
+        Some(note) => results.child(note_line(note, g, t)),
         None => results,
     }
 }

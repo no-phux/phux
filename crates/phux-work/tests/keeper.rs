@@ -123,6 +123,38 @@ fn a_request_from_another_build_retires_the_keeper() {
     );
 }
 
+/// By the time a caller hears that a keeper is leaving, its socket is gone, so
+/// the next connection can only reach the new one. A request it had not read
+/// is told the same instead of being dropped.
+#[test]
+fn a_leaving_keeper_takes_no_more_requests_and_drops_none() {
+    for _ in 0..20 {
+        let (_root, endpoint, keeper) = start_keeper(Duration::from_secs(60));
+        let mut other = UnixStream::connect(&endpoint.socket).expect("connect");
+        let mut queued = UnixStream::connect(&endpoint.socket).expect("connect");
+        let request = r#"{"build":"BUILD","request":{"op":"open_runs"}}"#;
+        for (stream, build) in [(&mut queued, "yet another"), (&mut other, "another")] {
+            writeln!(stream, "{}", request.replace("BUILD", build)).expect("send");
+        }
+        let mut answer = String::new();
+        BufReader::new(&other).read_line(&mut answer).expect("read");
+        assert!(answer.contains("stale"), "{answer}");
+        assert!(
+            UnixStream::connect(&endpoint.socket).is_err(),
+            "still there"
+        );
+        let mut answer = String::new();
+        BufReader::new(&queued)
+            .read_line(&mut answer)
+            .expect("read");
+        assert!(answer.contains("stale"), "{answer:?}");
+        assert_eq!(
+            keeper.join().expect("keeper").expect("exit"),
+            KeeperExit::Stale
+        );
+    }
+}
+
 #[test]
 fn fenced_leases_cross_the_keeper_without_losing_mutation_preconditions() {
     use phux_work::{ClaimFilter, ClaimOutcome, ReleaseClaim, RenewClaim, TakeClaim};

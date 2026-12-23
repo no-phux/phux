@@ -48,7 +48,7 @@ pub struct Sampled {
 #[derive(Debug)]
 pub struct Replayer {
     /// Never handed out; see rule 1 in the module docs.
-    term: GhosttyTerminal<'static, 'static>,
+    term: GhosttyTerminal<'static>,
     pool: RenderPool<'static>,
     sampled_once: bool,
     /// The cursor as of the last emitted frame: a `DECTCEM` toggle changes

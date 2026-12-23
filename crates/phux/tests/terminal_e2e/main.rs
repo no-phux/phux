@@ -21,12 +21,15 @@ mod ask_e2e;
 mod attach_roles_e2e;
 mod clipboard_e2e;
 mod cursor_color_e2e;
+#[cfg(feature = "decision-inbox")]
+mod decision;
 mod fleet_sidebar_e2e;
 mod ghostty_theme_e2e;
 mod native_e2e;
 mod notice_expiry_e2e;
 mod open_url_e2e;
 mod plugin_surfaces_e2e;
+mod popup_e2e;
 mod quic_restore_e2e;
 mod resize_e2e;
 mod spatial_e2e;

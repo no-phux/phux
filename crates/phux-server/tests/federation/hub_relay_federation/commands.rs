@@ -17,6 +17,7 @@ pub(super) fn report_asked(terminal: &ResourceId, id: &str, question: &str) -> C
         question: question.to_owned(),
         suggestions: Vec::new(),
         elapsed_seconds: None,
+        resource: None,
     }
 }
 

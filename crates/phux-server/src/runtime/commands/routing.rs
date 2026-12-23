@@ -251,6 +251,7 @@ async fn route_command(
         reply::send(out_tx, request_id, result).await;
         return None;
     }
+    view_only_attach(state, client_id, &mut command);
     if let Command::AttachResource {
         terminal_id,
         agent_after_seq: Some(_),
@@ -308,4 +309,17 @@ async fn route_command(
         }
     };
     Some((command, claim))
+}
+
+/// A share link watches: its `ATTACH_RESOURCE` is a `VIEWER` that sizes
+/// nothing, whatever it asked for.
+fn view_only_attach(state: &SharedState, client_id: ClientId, command: &mut Command) {
+    if let Command::AttachResource {
+        role_policy, size, ..
+    } = command
+        && state.with(|s| s.is_view_only(client_id))
+    {
+        *role_policy = Some(phux_protocol::wire::frame::RolePolicy::VIEWER);
+        *size = None;
+    }
 }

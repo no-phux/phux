@@ -444,7 +444,7 @@ fn command_round_trip_and_stream_retagging() {
         let (result, _) = command_via_hub(&mut hub, 2000, focus_gained(sat_id.clone())).await;
         assert_eq!(result, CommandResult::Ok, "ROUTE_INPUT relays Ok");
 
-        // A relayed REPORT_ASKED comes back as an EVENT re-tagged Satellite.
+        // A relayed REPORT_ASKED returns Satellite-tagged.
         send_frame(
             &mut hub,
             &phux_server_testkit::subscribe_events(Some(sat_id.clone()), None),
@@ -452,10 +452,11 @@ fn command_round_trip_and_stream_retagging() {
         .await;
         let ask = Command::ReportAsked {
             terminal_id: sat_id.clone(),
-            id: "q-1".to_owned(),
-            question: "proceed?".to_owned(),
-            suggestions: vec!["yes".to_owned(), "no".to_owned()],
+            id: "q-1".into(),
+            question: "proceed?".into(),
+            suggestions: vec!["yes".into(), "no".into()],
             elapsed_seconds: Some(3),
+            resource: None,
         };
         let (result, mut frames) = command_via_hub(&mut hub, 2001, ask).await;
         assert_eq!(result, CommandResult::Ok, "REPORT_ASKED relays Ok");

@@ -168,6 +168,9 @@ pub enum AgentEvent {
         suggestions: Vec<String>,
         /// Seconds the agent has been waiting, or `None` when not reported.
         elapsed_seconds: Option<u64>,
+        /// A document resource to open to answer (`docs/protocol.md`), or
+        /// `None` for a plain question.
+        resource: Option<ResourceId>,
     },
     /// The PTY child's working directory changed (best-effort, coalesced).
     CwdChanged {

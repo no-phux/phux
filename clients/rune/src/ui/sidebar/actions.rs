@@ -3,21 +3,27 @@
 use super::super::{CloseAt, Tokens, close_button, icons, row_action};
 use crate::desk::Desk;
 use phux_protocol::ids::SessionKey;
-use rune::{El, el};
+use rune::{Color, Cursor, El, el};
+
+/// The row owns hover. Each target still gives feedback on press.
+pub(super) fn header_target(target: El, t: &Tokens) -> El {
+    t.kit
+        .interactive_with(target, Color::TRANSPARENT, t.kit.c.pressed)
+}
 
 /// A session's fold: its own press, since the heading's opens the session.
 pub(super) fn fold_button(path: &str, name: &str, folded: bool, t: &Tokens) -> El {
     let path = path.to_owned();
-    let verb = if folded { "Expand" } else { "Collapse" };
-    let help = format!("{verb} session {name}");
-    crate::ui::pressable(super::element_keys::fold(&path), t)
+    let help = super::Heading::Session.fold_help(folded);
+    header_target(el().key(super::element_keys::fold(&path)), t)
+        .cursor(Cursor::Pointer)
         .size(t.space.pointer_min + t.space.s1, t.space.row_h)
         .radius(t.radius.sm)
         .center()
         .focusable(false)
         .role("button")
         .expanded(!folded)
-        .label(help.clone())
+        .label(format!("{help} {name}"))
         .help(help)
         .on_press(move |d: &mut Desk| d.toggle_fold(&path, folded))
         .child(super::outline::chevron(folded, t))
@@ -147,12 +153,77 @@ mod tests {
             "press and cancel send no commands"
         );
 
-        assert!(rt.accessibility_action(&button, rune::accesskit::Action::Click, None));
+        assert!(rt.accessibility_action(&button, rune::a11y::Action::Click, None));
         rt.frame(0.0);
         assert_eq!(
             rt.state.pending,
             Some(Pending::CloseSession(key(), "empty".into()))
         );
+    }
+
+    #[test]
+    fn a_merged_row_action_owns_its_press_without_selecting_or_dragging() {
+        let (client, _) = crate::test_support::input_fixture();
+        let mut desk = crate::test_support::window();
+        desk.connection.client = Some(client.clone());
+        desk.settings_open = false;
+        desk.settings.session_actions = Some(false);
+        let session = crate::test_support::server::session(1, "work", 2);
+        let pane = crate::test_support::server::pane(
+            1,
+            &session,
+            "Review deployment logs",
+            Some("~/workspace/api"),
+        );
+        let mut topology = crate::desk::topology(vec![session], vec![pane]);
+        crate::test_support::server::terminal_resources(&mut topology);
+        desk.connection.topology = Some(topology);
+        let mut rt = crate::test_support::runtime(
+            desk,
+            crate::ui::view,
+            (1100.0, 720.0),
+            Env::new(true, 1.0),
+        );
+        rt.update(|d, _| d.views.spec.merge_single = true);
+        for t in [0.0, 1.0] {
+            rt.frame(t);
+        }
+        let close = crate::ui::element_keys::session_close(key());
+        let row = crate::ui::element_keys::sidebar_row(&ResourceId::local(1));
+        let (rx, ry) = rt.find(&row).unwrap();
+        rt.pointer_move(rx, ry);
+        crate::test_support::drive::settle(&mut rt);
+        assert!(rt.presented(&close).unwrap().1 > 0.99, "revealed on hover");
+        let (x, y) = rt.find(&close).unwrap();
+        let layout = rt.state.connection.layout.clone();
+        rt.pointer_down(x, y);
+        rt.pointer_move(x + 80.0, y + 80.0);
+        rt.frame(0.0);
+        assert!(
+            rt.state.connection.reorder.held.is_none(),
+            "the row never starts dragging"
+        );
+        rt.pointer_up(x + 80.0, y + 80.0);
+        rt.frame(0.0);
+        assert!(rt.state.pending.is_none(), "a cancelled press does nothing");
+        rt.pointer_move(x, y);
+        crate::test_support::drive::settle(&mut rt);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert_eq!(
+            rt.state.pending,
+            Some(Pending::CloseSession(key(), "work".into())),
+            "the nested close owns its press"
+        );
+        assert!(
+            rt.state.connection.wanted.is_none(),
+            "the row and its session heading did not also press"
+        );
+        assert_eq!(rt.state.connection.layout, layout);
+        assert!(rt.state.connection.tabs.renaming.is_none());
+        rt.update(|d, _| d.cancel_pending());
+        let _ = client.take_outbound();
     }
 
     #[test]
@@ -167,7 +238,7 @@ mod tests {
         rt.frame(0.0);
         assert!(!rt.accessibility_action(
             &crate::ui::element_keys::session_close(key()),
-            rune::accesskit::Action::Click,
+            rune::a11y::Action::Click,
             None,
         ));
         rt.pointer_down(10.0, 10.0);

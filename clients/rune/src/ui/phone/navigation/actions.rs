@@ -226,6 +226,9 @@ fn news_row(desk: &Desk, p: &Look) -> El {
 /// Availability follows each action's real target, not merely the terminal
 /// currently painted. An empty keyed session can still be closed.
 fn action_disabled(desk: &Desk, action: Shortcut) -> bool {
+    if desk.phone_action_blocked(action) {
+        return true;
+    }
     match action {
         Shortcut::CloseTab => !desk.connection.tabs.list.iter().any(|t| t.active),
         Shortcut::CloseSession => !selected_session_keyed(desk),

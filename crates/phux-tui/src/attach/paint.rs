@@ -113,10 +113,7 @@ impl StatusBarPaint {
 
 /// The mirror grid a pane is letterboxed with; every paint path must use
 /// these dims, or an undersized mirror paints twice.
-pub(super) fn mirror_dims(
-    terminal: &GhosttyTerminal<'_, '_>,
-    rect: crate::layout::Rect,
-) -> (u16, u16) {
+pub(super) fn mirror_dims(terminal: &GhosttyTerminal<'_>, rect: crate::layout::Rect) -> (u16, u16) {
     let cols = terminal.cols().unwrap_or(rect.w);
     let rows = terminal.rows().unwrap_or(rect.h);
     (cols, rows)
@@ -146,7 +143,7 @@ pub(super) fn paint_focused_pane<W: Write>(
         mirror,
         force_full,
     );
-    slot.renderer.last_cursor()
+    slot.cursor()
 }
 
 /// The single end-of-frame cursor authority: the only place that
@@ -492,7 +489,7 @@ fn paint_chrome_in_place_into<W: Write>(
     // rect origin, hidden, exactly as every other paint tail does.
     let restore = focused_resource
         .and_then(|fid| panes.get(fid))
-        .and_then(|slot| slot.renderer.last_cursor());
+        .and_then(PaneSlot::cursor);
     let floating = focused_resource
         .and_then(|fid| panes.get(fid))
         .is_some_and(|slot| slot.floating.is_some());

@@ -7,6 +7,7 @@ use phux_client_runtime::{
 };
 use rune::Tx;
 
+use super::super::ending::Endings;
 use super::super::{Desk, NoticeKind};
 
 #[derive(Default, Debug)]
@@ -14,6 +15,8 @@ pub(in crate::desk) struct Receipts {
     server: Option<Vec<u8>>,
     waiting: bool,
     deferred: Vec<(Option<Vec<u8>>, Event)>,
+    /// Session closes the server has yet to answer.
+    pub(in crate::desk) endings: Endings,
 }
 
 impl Receipts {

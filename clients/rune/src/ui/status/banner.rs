@@ -59,7 +59,7 @@ pub(in crate::ui) fn banner(desk: &Desk, p: &Tokens) -> Option<El> {
         }])
         .collect();
     let banner = if desk.phone.is_some() {
-        super::phone::banner(desk, lost, why, &actions, p)
+        super::phone::banner(lost, why, &actions, p)
     } else {
         desktop_banner(desk, lost, why, update, &actions, t)
     };

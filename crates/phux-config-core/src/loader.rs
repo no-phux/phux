@@ -124,9 +124,10 @@ mod tests {
 
     #[test]
     fn reads_the_notification_keys_the_desktop_app_falls_back_to() {
-        let input = "[notifications]\ndone = false\nmode = \"system\"\n";
+        let input = "[notifications]\ndone = false\nsuppress-focused = false\nmode = \"system\"\n";
         let config = parse_client(input, Path::new("config.toml")).expect("parses");
         assert_eq!(config.notifications.done, Some(false));
+        assert_eq!(config.notifications.suppress_focused, Some(false));
         assert_eq!(config.notifications.blocked, None);
     }
 

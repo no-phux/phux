@@ -14,8 +14,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use opencode_kit::model::{Attachment, ModelInputs, ModelRef};
 use opencode_kit::prompt::FileInput;
+use opencode_pickers::PickerHost as _;
 use session_view::composer::attachments as kit;
-use session_view::pickers::PickerHost as _;
 
 use crate::desk::Desk;
 use crate::features::opencode::why::Unattached;

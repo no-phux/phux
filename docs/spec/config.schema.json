@@ -122,6 +122,37 @@
       ],
       "description": "`sound`: off, the system's alert sound, or a named or file sound."
     },
+    "AuditCfg": {
+      "additionalProperties": false,
+      "description": "`[audit]`: how the server writes its signed audit log\n(`docs/security.md#audit-log`).",
+      "properties": {
+        "reads": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/AuditReads"
+            }
+          ],
+          "default": "summary",
+          "description": "How local owner reads and connections are recorded: `summary` (default)\nfolds them into one `command.summary` record per minute; `full` writes\nevery read and connection individually."
+        }
+      },
+      "type": "object"
+    },
+    "AuditReads": {
+      "description": "How the audit log records local owner reads (`[audit] reads`).",
+      "oneOf": [
+        {
+          "const": "summary",
+          "description": "Fold local owner reads and connections into one `command.summary`\nrecord per minute (default).",
+          "type": "string"
+        },
+        {
+          "const": "full",
+          "description": "Write every local owner read and connection as its own record.",
+          "type": "string"
+        }
+      ]
+    },
     "BlinkSpeed": {
       "description": "A named cursor blink speed.",
       "oneOf": [
@@ -512,7 +543,7 @@
         },
         "shell": {
           "default": null,
-          "description": "Shell for new panes. `None` resolves `$SHELL`, then `/bin/sh`, once at\nserver start; a wire `command` always wins.",
+          "description": "Shell for new panes. `None` resolves the passwd login shell, then\n`$SHELL`, then `/bin/sh`, once at server start; a wire `command`\nalways wins.",
           "type": [
             "string",
             "null"
@@ -747,6 +778,22 @@
           "default": false,
           "description": "Accept paired devices over iroh: they dial this server's endpoint id,\ndirectly when the network allows and through n0's public relays\notherwise. Needs `[policy] mode = \"paired\"`. `phux pair --iroh` sets\nit.",
           "type": "boolean"
+        },
+        "relays": {
+          "default": [],
+          "description": "Relays to use in place of n0's public ones, as `https://` URLs of\niroh relay servers you run (`iroh-relay`). Devices reach them on\ndemand when they dial this server; nothing changes on the device.\nEmpty (the default) uses n0's.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "relays-append": {
+          "default": [],
+          "description": "Relays to use in place of n0's public ones, as `https://` URLs of\niroh relay servers you run (`iroh-relay`). Devices reach them on\ndemand when they dial this server; nothing changes on the device.\nEmpty (the default) uses n0's.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "type": "object"
@@ -1895,6 +1942,14 @@
             "null"
           ]
         },
+        "folded-tabs-shown": {
+          "default": null,
+          "description": "With the sidebar folded, the title bar stays shown with the tabs in\nit, even with `title-bar = \"hover\"`. On when unset.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "font-family": {
           "anyOf": [
             {
@@ -2087,7 +2142,7 @@
             }
           ],
           "default": null,
-          "description": "The corner of the panes where toasts, an agent's question and update\nnotices stack: `\"bottom-left\"` (the default), `\"bottom-right\"`,\n`\"top-left\"` or `\"top-right\"`."
+          "description": "The corner of the panes where toasts, an agent's question and update\nnotices stack: `\"bottom-left\"`, `\"bottom-right\"` (the default),\n`\"top-left\"` or `\"top-right\"`."
         },
         "option-as-meta": {
           "anyOf": [
@@ -3099,6 +3154,17 @@
   },
   "description": "Top-level config (`docs/config.md`).",
   "properties": {
+    "audit": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/AuditCfg"
+        }
+      ],
+      "default": {
+        "reads": "summary"
+      },
+      "description": "`[audit]`: the server's signed audit log (`docs/security.md#audit-log`)."
+    },
     "builtin-plugins": {
       "additionalProperties": {
         "type": "boolean"
@@ -3262,7 +3328,8 @@
         }
       ],
       "default": {
-        "enabled": false
+        "enabled": false,
+        "relays": []
       },
       "description": "`[iroh]`: direct device-to-device connections dialed by this\nserver's endpoint id (`docs/remote.md#direct-device-connections`)."
     },
@@ -3472,6 +3539,7 @@
         "cursor-thickness": null,
         "display-p3": null,
         "extended-palette": null,
+        "folded-tabs-shown": null,
         "font-family": null,
         "font-features": null,
         "font-size": null,

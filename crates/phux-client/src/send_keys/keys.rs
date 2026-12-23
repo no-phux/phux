@@ -78,6 +78,9 @@ enum Spec {
 
 /// Read one argument, or say why it looks like a key but is none.
 fn parse_spec(arg: &str) -> Result<Spec, String> {
+    if arg.is_empty() {
+        return Err("an empty argument types nothing".to_owned());
+    }
     let (mods, key) = split_modifiers(arg);
     if mods.is_empty() {
         if let Some(bytes) = named_key_bytes(arg) {
@@ -373,6 +376,7 @@ mod tests {
             "C-1",
             "C-9",
             "C-;",
+            "",
         ] {
             let err = check_keys(&args(&["ok", spec])).expect_err(spec);
             assert_eq!((err.index, err.spec.as_str()), (1, spec));

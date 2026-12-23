@@ -28,6 +28,7 @@ use crate::layout::{ArrangementDoc, Group, LayoutState};
 use crate::render::chrome::status_bar::NoticeSeverity;
 
 mod closes;
+mod empty_session;
 mod floating;
 mod history;
 mod metadata;
@@ -125,10 +126,11 @@ fn event(terminal_id: &ResourceId, event: AgentEvent) -> FrameKind {
 
 fn asked() -> AgentEvent {
     AgentEvent::Asked {
-        id: "q1".to_owned(),
-        question: "deploy to prod?".to_owned(),
-        suggestions: vec!["yes".to_owned(), "no".to_owned()],
+        id: "q1".into(),
+        question: "deploy to prod?".into(),
+        suggestions: vec!["yes".into(), "no".into()],
         elapsed_seconds: None,
+        resource: None,
     }
 }
 
@@ -382,12 +384,12 @@ fn attach_participants_cover_only_the_focused_session() {
     let (focused_window, other_window) = (WindowId::new(10), WindowId::new(20));
     let snapshot = SessionSnapshot::new(focused, focused_window, ResourceId::new(100))
         .with_sessions(vec![
-            SessionInfo::new(focused, "focused".to_owned()),
-            SessionInfo::new(other, "other".to_owned()),
+            SessionInfo::new(focused, "focused"),
+            SessionInfo::new(other, "other"),
         ])
         .with_windows(vec![
-            WindowInfo::new(focused_window, focused, "w0".to_owned()),
-            WindowInfo::new(other_window, other, "w0".to_owned()),
+            WindowInfo::new(focused_window, focused, "w0"),
+            WindowInfo::new(other_window, other, "w0"),
         ])
         .with_resources(vec![
             ResourceInfo::new(ResourceId::new(100), focused_window, 80, 24),
@@ -1509,38 +1511,6 @@ fn membership_events_for_this_session_refresh_the_members() {
     assert!(h.send(moved(theirs, ours)).members_dirty);
     assert!(h.send(moved(ours, theirs)).members_dirty);
     assert!(!h.send(moved(theirs, elsewhere)).members_dirty);
-}
-
-/// Attaching to an already-empty session starts in the empty state (no slot
-/// for the sentinel focus), and a persisted layout of only dead panes is
-/// discarded rather than attached.
-#[test]
-fn attaching_to_an_empty_session_starts_and_stays_empty() {
-    let sid = SessionId::new(4);
-    let snapshot = SessionSnapshot::new(sid, WindowId::new(0), ResourceId::local(0))
-        .with_sessions(vec![SessionInfo::new(sid, "parked").with_keep_empty(true)]);
-    let mut h = H::on(ArrangementDoc::single(tid(9)), &[]);
-    let outcome = h.send(attached(snapshot, 3));
-    assert_eq!(
-        h.mirror.lifetime,
-        phux_protocol::wire::frame::SessionLifetime::Persistent,
-        "a legacy keep-empty facet reads as persistent"
-    );
-    assert_eq!(h.mirror.session_name, "parked");
-    assert!(h.mirror.workspace.groups.is_empty());
-    assert_eq!(h.mirror.focused_resource, None);
-    assert!(
-        h.mirror.panes.is_empty(),
-        "the sentinel focus must not get a slot"
-    );
-    assert!(outcome.subscribe_layout);
-    assert_eq!(outcome.own_client_id, Some(ClientId::new(3)));
-
-    let outcome = h.adopt_read(ArrangementDoc::single(tid(9)));
-    assert!(outcome.layout_get_answered);
-    assert!(outcome.attach_panes.is_empty(), "no dead pane is attached");
-    assert!(h.mirror.workspace.groups.is_empty());
-    assert_eq!(h.mirror.focused_resource, None);
 }
 
 // ---- agent events and notices ----------------------------------------------

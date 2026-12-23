@@ -67,6 +67,27 @@ fn outer_terminal_modes_enable_and_disable_bytes() {
     );
 }
 
+/// The cursor's shape is asked for on entry, and what the terminal answered
+/// is what every reset gives back.
+#[test]
+fn the_cursor_gets_back_the_shape_it_had() {
+    let _guard = reset_lock();
+    let pos = |hay: &[u8], needle: &[u8]| hay.windows(needle.len()).position(|w| w == needle);
+    let mut entry = Vec::new();
+    assert!(write_enter_alt_screen(&mut entry, false).is_ok());
+    assert!(pos(&entry, b"\x1bP$q q\x1b\\").is_some(), "{entry:?}");
+
+    let mut parser = phux_client::attach::input::StdinParser::new();
+    parser.feed(b"\x1bP1$r2 q\x1b\\");
+    crate::attach::cursor_shape::hear_cursor_shape(&mut parser);
+    ALT_SCREEN_ACTIVE.store(true, Ordering::SeqCst);
+    let mut reset = Vec::new();
+    assert!(write_terminal_reset(&mut reset).is_ok());
+    phux_crash::terminal::set_cursor_shape(0);
+    let (shape, leave) = (pos(&reset, b"\x1b[2 q"), pos(&reset, b"\x1b[?1049l"));
+    assert!(shape.is_some() && shape < leave, "{reset:?}");
+}
+
 /// The kitty keyboard push lands on the alt screen (after `?1049h`) and
 /// the shared reset pops it before `?1049l`; a reset with no alt screen
 /// active pops nothing, so it never eats a stack entry phux did not push.
@@ -83,6 +104,10 @@ fn host_kitty_keyboard_is_pushed_on_entry_and_popped_on_reset() {
     ALT_SCREEN_ACTIVE.store(true, Ordering::SeqCst);
     let mut reset = Vec::new();
     write_terminal_reset(&mut reset).unwrap();
+    assert!(
+        pos(&reset, b"\x1b[0 q").is_some(),
+        "the cursor's shape is the host's again: {reset:?}"
+    );
     let pop = pos(&reset, b"\x1b[<u").expect("reset pops kitty flags");
     assert!(pop < pos(&reset, b"\x1b[?1049l").expect("alt screen leave"));
 

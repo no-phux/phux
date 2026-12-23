@@ -1,0 +1,189 @@
+//! The contract as a creator linked into the server implements it.
+
+use std::fmt::Debug;
+use std::future::Future;
+use std::os::fd::OwnedFd;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use phux_core::ProcIdentity;
+use phux_core::block::{BlockRef, FlavorName, Opaque, RunId};
+use serde::{Deserialize, Serialize};
+
+use super::access::Access;
+use super::ask::{Answer, AnswerVerdict};
+use super::call::{Call, CallFailed, StartFailed};
+use super::declare::{Contributed, Declaration};
+use super::input::{FastPort, Input, InputVerdict};
+use super::output::{OpenView, ViewFailed, ViewStart};
+use super::port::{BlockPort, CreatorPort, Gone};
+use super::values::{Refused, Size, StartHints, StartSummary, Stop};
+
+/// Work awaited on the server's own thread, after its state lock is
+/// released. It need not be `Send`: an engine that can't leave its thread
+/// can still be waited for.
+pub type Local<T> = Pin<Box<dyn Future<Output = T>>>;
+
+/// Makes blocks of its flavors.
+///
+/// `Send + Sync` because the state that holds it is also read by the input
+/// thread. An engine that is not `Send` lives in a task of its own on the
+/// server's thread, and this is only a handle to it.
+///
+/// Every request is about something core has already committed. The answers
+/// change the record; they never decide whether it exists.
+pub trait Creator: Send + Sync + Debug {
+    /// What it offers. The same answer every time.
+    fn declare(&self) -> Declaration;
+
+    /// It is registered, and this is what it may do from now on. A creator
+    /// with things that already exist announces them now and then says the
+    /// list is done; one without has nothing to do here.
+    fn registered(&self, core: CreatorPort);
+
+    /// Start a run. Core calls it once per run; repeating the same block and
+    /// run gives the same answer and starts nothing more. `core` may be used
+    /// before the answer is given.
+    fn start(&self, start: Start, core: BlockPort) -> Local<Result<Started, StartFailed>>;
+
+    /// Say what saved options would run, without starting anything.
+    ///
+    /// # Errors
+    ///
+    /// [`Refused`] for options that can't run any more.
+    fn review(&self, flavor: &FlavorName, saved: &Opaque) -> Result<Review, Refused>;
+
+    /// Take back a run the server carried through an upgrade. The run is
+    /// already this registration's, so `core` may be used at once. An error
+    /// means nobody holds the run any more, not that it ended: core marks it
+    /// lost.
+    fn resume(&self, resume: Resume, core: BlockPort) -> Local<Result<Started, StartFailed>>;
+
+    /// Use a method on the creator itself.
+    fn call(&self, call: Call) -> Local<Result<Opaque, CallFailed>>;
+}
+
+/// A run to start.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Start {
+    /// The block.
+    pub block: BlockRef,
+    /// The run.
+    pub run: RunId,
+    /// What to make: always a flavor the creator declared.
+    pub flavor: FlavorName,
+    /// The plugin's flavor it was asked for by, when that stands on
+    /// `flavor`. For showing; `flavor` and `options` say everything.
+    #[serde(default)]
+    pub contributed: Option<Contributed>,
+    /// How: exactly the bytes that were asked for or reviewed.
+    #[serde(with = "super::text::opaque")]
+    pub options: Opaque,
+    /// What an earlier run saved.
+    #[serde(default, with = "super::text::opaque_or_none")]
+    pub saved: Option<Opaque>,
+    /// Its size, when a viewer has one and this start is not a repeat.
+    #[serde(default)]
+    pub size: Option<Size>,
+    /// Where it was opened.
+    #[serde(default)]
+    pub hints: StartHints,
+    /// This run's own way into phux, for the program it starts. Each time a
+    /// start is repeated it is another one.
+    #[serde(default)]
+    pub access: Option<Access>,
+}
+
+/// A run to take back.
+#[derive(Debug)]
+pub struct Resume {
+    /// The run, as it was started.
+    pub start: Start,
+    /// What the old server process handed over.
+    pub carried: Carried,
+}
+
+/// What must survive the server replacing itself.
+///
+/// Descriptors are listed apart from the bytes, and the bytes name one only
+/// by its place in the list: core has to keep each open through the change
+/// and close what nobody takes, and it can't read the bytes.
+#[derive(Debug)]
+pub struct Carried {
+    /// The creator's own state.
+    pub state: Opaque,
+    /// Open descriptors.
+    pub fds: Vec<OwnedFd>,
+}
+
+/// What saved options would run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Review {
+    /// What will really run. It may differ from what was saved, and only
+    /// these exact bytes are started.
+    #[serde(with = "super::text::opaque")]
+    pub options: Opaque,
+    /// What a person is shown.
+    pub summary: StartSummary,
+    /// Whether the owner must agree first.
+    pub needs_owner: bool,
+}
+
+/// A run that started.
+#[derive(Debug, Clone)]
+pub struct Started {
+    /// The way to reach it.
+    pub io: Arc<dyn BlockIo>,
+    /// The fast way in, for one that is typed into. It is part of the start
+    /// and not asked for later, so there is exactly one per run.
+    pub fast: Option<FastPort>,
+    /// Its process, when there is one.
+    pub proc: Option<ProcIdentity>,
+}
+
+/// One run, as core drives it. Nothing here may block: what takes time is
+/// awaited.
+pub trait BlockIo: Send + Sync + Debug {
+    /// Take input. `None` when what became of it will be reported later
+    /// ([`BlockPort::input_taken`]). It never waits and never calls into
+    /// core.
+    fn input(&self, input: Input) -> Option<InputVerdict>;
+
+    /// Take a new size, in the flavor's unit.
+    ///
+    /// # Errors
+    ///
+    /// [`Refused`] for one it can't be.
+    fn resize(&self, size: Size) -> Result<(), Refused>;
+
+    /// Use a method on this block.
+    fn call(&self, call: Call) -> Local<Result<Opaque, CallFailed>>;
+
+    /// Take an answer to a question it asked.
+    fn answer(&self, answer: Answer) -> Local<AnswerVerdict>;
+
+    /// What a later run needs to go on from here, at most
+    /// [`phux_core::block::MAX_SAVED_BYTES`]. `None` when there is nothing.
+    fn save(&self) -> Local<Result<Option<Opaque>, Refused>>;
+
+    /// Stop. The end is reported like any other end.
+    fn stop(&self, how: Stop);
+
+    /// Its block is gone, so nobody can see or stop it from here any more.
+    ///
+    /// A run core asked for ends now, the way `gone` says, and reports it. One
+    /// the creator announced was there before phux and may go on: then it is
+    /// withdrawn ([`CreatorPort::withdraw`]). Core keeps the stop on record
+    /// until it hears one of the two, and asks again after a restart. Nothing
+    /// else about the run is heard.
+    fn closed(&self, gone: Gone);
+
+    /// Serve one viewer of a stream.
+    fn view(&self, open: OpenView) -> Local<Result<ViewStart, ViewFailed>>;
+
+    /// What must survive the server replacing itself. `None` when nothing
+    /// has to: it is announced again instead, or it ends.
+    fn carry(&self) -> Local<Result<Option<Carried>, Refused>> {
+        Box::pin(std::future::ready(Ok(None)))
+    }
+}

@@ -94,24 +94,6 @@ const REQUIRED_HUB_LINKS = [
   "./embedding.md",
 ];
 
-const HUB_PHRASES = [
-  "evidence-ranked; screen is the floor",
-  "It has not been measured on a live Claude Code, Codex, OpenCode, or pi session, with or without an integration installed.",
-  "There is no published SDK or client library yet.",
-  "There is no JSON socket.",
-  "There is no example application.",
-];
-
-// This gate does not require every file under docs/; libghostty.md is not an entry point.
-const INDEX_PHRASES = [
-  "evidence-ranked; screen is the floor",
-  "It has not been measured on a live Claude Code, Codex, OpenCode, or pi session",
-  "There is no public SDK.",
-  "There is no JSON socket.",
-  "There is no example application.",
-  "https://docs.phux.sh/llms.txt",
-];
-
 const BANNED =
   /no screen scrap|screen-scrap|never scrap|revolutionize|supercharge|seamless|[ \t\n\r\f\v]10x[ \t\n\r\f\v]|unlock/i;
 
@@ -184,8 +166,12 @@ export function checkLlms(root: string): string[] {
   check.links(hub);
   check.links(index);
   check.entryPoints(hub, index);
-  for (const phrase of HUB_PHRASES) check.require(hub, phrase);
-  for (const phrase of INDEX_PHRASES) check.require(index, phrase);
+  // Keep limitations in one place. The links check verifies both headings.
+  check.require(index, "](./building.md#agent-state)");
+  check.require(index, "](./building.md#not-shipped)");
+  check.require(hub, "](./program-sequences.md#precedence)");
+  check.require(hub, "](./protocol.md#transports)");
+  check.require(index, "https://docs.phux.sh/llms.txt");
   check.require(`${root}/docs/README.md`, "](./building.md)");
   check.require(`${root}/README.md`, "](./docs/building.md)");
   check.require(`${root}/AGENTS.md`, "## Building on phux");

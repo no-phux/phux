@@ -30,7 +30,7 @@ fn acp_choices_expose_one_name_and_keep_checkbox_radio_activation() {
                 .iter()
                 .any(|value| value == "click")
         );
-        assert!(rt.accessibility_action(&key, rune::accesskit::Action::Click, None));
+        assert!(rt.accessibility_action(&key, rune::a11y::Action::Click, None));
         settle_animations(&mut rt);
         assert_eq!(draft(&rt.state).choices[item], ["one"]);
         let tree = rt.accessibility_json();

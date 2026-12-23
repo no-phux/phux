@@ -94,8 +94,8 @@ pub enum WireError {
 /// satellite handles. A member leaf with no live handle is left out of the
 /// tree (its split collapses onto the sibling) and remembered in the
 /// returned [`EntryBinding`]; a group with no placeable leaf is left out
-/// whole and remembered the same way. A group without a name is named by its
-/// 1-based position. Focus starts on each group's first leaf and the first
+/// whole and remembered the same way. A group without a name is shown by its
+/// 1-based position and written back without one. Focus starts on each group's first leaf and the first
 /// group is active.
 #[must_use]
 pub fn from_protocol(doc: &WireDoc, map: &HandleMap) -> (ArrangementDoc, EntryBinding) {
@@ -120,15 +120,15 @@ pub fn from_protocol(doc: &WireDoc, map: &HandleMap) -> (ArrangementDoc, EntryBi
                         entry,
                     }));
                 let focus = Some(tree.first_leaf().clone());
-                let name = group
-                    .name
-                    .clone()
-                    .unwrap_or_else(|| (index + 1).to_string());
                 let state = LayoutState {
                     tree: Some(tree),
                     focus,
                 };
-                groups.push(Group::with_id(group.id, name, state).with_locked(group.locked));
+                let shown = match group.name.clone() {
+                    Some(name) => Group::with_id(group.id, name, state),
+                    None => Group::unnamed(group.id, (index + 1).to_string(), state),
+                };
+                groups.push(shown.with_locked(group.locked));
             }
             None => binding.hidden.push(HiddenGroup {
                 index,
@@ -176,7 +176,7 @@ pub fn to_protocol(
         }
         groups.push(WireGroup {
             id: group.id,
-            name: (!group.name.is_empty()).then(|| group.name.clone()),
+            name: group.stored_name().map(str::to_owned),
             tree: node,
             locked: group.locked,
         });
@@ -350,9 +350,7 @@ mod tests {
                 ResourceId::satellite("edge", 4)
             ]
         );
-        let mut written = to_protocol(&client, &handles, &binding).unwrap();
-        // The client named group 2 "2"; everything else is identical.
-        written.groups[1].name = None;
+        let written = to_protocol(&client, &handles, &binding).unwrap();
         assert_eq!(written, stored);
     }
 

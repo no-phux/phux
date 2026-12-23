@@ -90,7 +90,7 @@ fn official_snapshot_available() -> bool {
     progressive_ready_available(&mut terminal)
 }
 
-fn progressive_ready_available(terminal: &mut GhosttyTerminal<'static, 'static>) -> bool {
+fn progressive_ready_available(terminal: &mut GhosttyTerminal<'static>) -> bool {
     const PROBE_RECORD_BYTES: usize = 4096;
     EncodedSnapshot::capture(
         terminal,
@@ -128,7 +128,7 @@ pub struct NativeCheckpointChunk<'buffer> {
 #[derive(Debug)]
 pub(crate) struct NativeManagerInitFailure {
     pub(crate) error: NativeStateError,
-    pub(crate) terminal: GhosttyTerminal<'static, 'static>,
+    pub(crate) terminal: GhosttyTerminal<'static>,
 }
 
 /// Fixed bounds for one shared retained-history generation.
@@ -139,7 +139,6 @@ pub(crate) struct NativeManagerInitFailure {
 )]
 pub(crate) struct NativeGenerationBounds {
     pub(crate) max_record_bytes: usize,
-    pub max_rows: usize,
     pub(crate) max_records: usize,
     pub(crate) max_total_bytes: usize,
 }
@@ -158,8 +157,6 @@ impl NativeGenerationBounds {
                 .map_err(|_| NativeStateError::LimitExceeded)?
                 .min(max_prefix_bytes)
                 .max(1),
-            max_rows: usize::try_from(phux_protocol::MAX_HISTORY_PAGE_ROWS)
-                .map_err(|_| NativeStateError::LimitExceeded)?,
             max_records: max_prefix_chunks
                 .min(MAX_NATIVE_PREFIX_CHUNKS)
                 .saturating_add(1),
@@ -308,7 +305,7 @@ struct NativeCheckpointGeneration {
 /// Actor-owned terminal and bounded concurrent immutable history generations.
 #[derive(Debug)]
 pub(crate) struct NativeTerminalManager {
-    terminal: Option<GhosttyTerminal<'static, 'static>>,
+    terminal: Option<GhosttyTerminal<'static>>,
     generations: HashMap<OpaqueHistoryCursor, NativeCheckpointGeneration>,
     retired_generation_charges: Vec<Arc<NativeGenerationCharge>>,
     capacity: usize,
@@ -319,7 +316,7 @@ pub(crate) struct NativeTerminalManager {
 /// Actor-owned prefix capture that no longer borrows the live terminal.
 #[derive(Debug)]
 pub(crate) struct NativeManagedCapture {
-    terminal: GhosttyTerminal<'static, 'static>,
+    terminal: GhosttyTerminal<'static>,
     snapshot: EncodedSnapshot,
     next_prefix_record: usize,
     digest: Sha256,
@@ -331,7 +328,7 @@ pub(crate) struct NativeManagedCapture {
 
 struct NativeManagedCaptureFailure {
     error: NativeStateError,
-    terminal: GhosttyTerminal<'static, 'static>,
+    terminal: GhosttyTerminal<'static>,
 }
 
 fn requested_record_window(
@@ -350,6 +347,7 @@ fn requested_record_window(
 
 mod capture;
 mod manager;
+mod screen_only;
 
 #[cfg(test)]
 mod tests;

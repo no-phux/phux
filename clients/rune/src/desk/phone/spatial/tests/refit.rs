@@ -2,7 +2,7 @@ use super::*;
 use phux_client_runtime::Client;
 use phux_protocol::wire::frame::FrameKind;
 
-fn resizes(client: &Client) -> Vec<(ResourceId, u16, u16)> {
+pub(super) fn resizes(client: &Client) -> Vec<(ResourceId, u16, u16)> {
     outbound(client)
         .into_iter()
         .filter_map(|frame| match frame {
@@ -199,6 +199,9 @@ fn native_sub_threshold_and_scale_only_changes_keep_a_usable_measurement() {
 #[test]
 fn using_the_desktop_takes_back_a_pane_another_client_resized() {
     let (client, mut rt) = fixture(false);
+    // The polls a new layout takes to be measured (`frame::converge`).
+    poll(&mut rt);
+    poll(&mut rt);
     let desk = &mut rt.state;
     let (cols, rows) = desk.connection.fitted[&id(1)].0;
     // The fixture's server grid stays 80x24: some other client's size.
@@ -207,7 +210,7 @@ fn using_the_desktop_takes_back_a_pane_another_client_resized() {
     desk.fit();
     assert!(
         resizes(&client).is_empty(),
-        "a plain fit trusts its last proposal"
+        "its own size is still on its way: nothing is sent twice"
     );
     desk.reclaim_fits();
     assert!(resizes(&client).contains(&(id(1), cols, rows)));

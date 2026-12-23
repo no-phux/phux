@@ -34,13 +34,14 @@ through the phux MCP server. Use when phux MCP tools are available for
 interactive programs, durable shell state, bounded observation, or agent
 supervision; use using-phux for direct CLI work.
 
-**using-phux-tools.** Uses the native `phux_*` tools registered by OpenCode,
-OMP, and Pi. Prefer these when available: they provide harness-local targets,
-finite deadlines, cancellation, and bounded results.
+**using-phux-tools.** Controls persistent phux terminals through native OMP,
+OpenCode, and Pi `phux_*` tools. Prefer these when available: they provide
+harness-local targets, finite deadlines, cancellation, and bounded results.
 
 Skills are operating instructions, not tool registration. Start with
-[coding agents](https://docs.phux.sh/agents) to connect your host. The [hosted docs MCP](https://phux.sh/mcp) is a separate read-only
-documentation service; it cannot control your terminals.
+[coding agents](https://docs.phux.sh/agents) to connect your host. The [hosted
+docs MCP](https://phux.sh/mcp) is a separate read-only documentation service;
+it cannot control your terminals.
 
 ## Source of truth
 

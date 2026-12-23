@@ -13,6 +13,12 @@ pub(in crate::desk) use accessory::soft as accessory;
 pub(crate) use accessory::{IDLE_FIELD_FOCUS, done, editing, field_focused};
 pub(super) use target::Field;
 
+/// Rune reports autocomplete editors as combo boxes. Only an app-owned
+/// field admitted by `Field::resolve` can receive native text.
+pub(super) fn editor_candidate(element: &rune::ElementInfo) -> bool {
+    matches!(element.role, "textbox" | "combobox")
+}
+
 /// Whether a feature-owned text field (not a permission-only dock) currently
 /// holds editing focus.
 pub(crate) fn feature_field_focused(d: &Desk) -> bool {
@@ -169,8 +175,11 @@ impl Bridge {
         if closed_composer {
             rt.update(|d, _| d.retire_composer());
         }
-        let fields_changed = accessory::reconcile_fields(rt);
-        let changed = self.target != target::resolve(rt);
+        // Share the window's element snapshot until a focus or draft update
+        // invalidates it. A second walk clones the entire visible timeline.
+        let mut elements = rt.elements();
+        let fields_changed = accessory::reconcile_fields(rt, &mut elements);
+        let changed = self.target != target::resolve_with(&rt.state, || elements);
         if changed {
             self.cancel_preedit(rt);
         }

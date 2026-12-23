@@ -72,6 +72,55 @@ fn public_native_factories_load_save_and_reopen_only_private_preferences() {
 }
 
 #[test]
+fn phone_session_actions_default_true_and_a_saved_choice_survives_reopen() {
+    isolated_preferences(
+        "desk::preferences_tests::phone_session_actions_default_true_and_a_saved_choice_survives_reopen",
+        || {
+            let configured = || configuration("quic://localhost:8788");
+            let first = state(configured()).unwrap();
+            assert!(
+                first.session_actions(),
+                "a phone keeps session actions shown by default"
+            );
+            assert_eq!(first.settings.session_actions, None);
+            drop(first);
+
+            let mut second = state(configured()).unwrap();
+            second.toggle_session_actions();
+            assert!(!second.session_actions());
+            assert_eq!(second.prefs.get::<bool>("session_actions"), Some(false));
+            drop(second);
+
+            let third = state(configured()).unwrap();
+            assert!(!third.session_actions(), "saved off wins on a phone");
+            assert_eq!(third.settings.session_actions, Some(false));
+            drop(third);
+
+            let desktop = super::Desk::with_preferences(
+                &crate::launch::Resolved::offline("desktop"),
+                None,
+                rune::prefs::Prefs::open(super::PREFS_ID),
+            );
+            assert!(!desktop.session_actions(), "saved off wins on desktop");
+
+            let mut desktop = desktop;
+            desktop.toggle_session_actions();
+            assert!(desktop.session_actions());
+            drop(desktop);
+            let reopened = super::Desk::with_preferences(
+                &crate::launch::Resolved::offline("desktop"),
+                None,
+                rune::prefs::Prefs::open(super::PREFS_ID),
+            );
+            assert!(
+                reopened.session_actions(),
+                "saved on wins when reopening on desktop"
+            );
+        },
+    );
+}
+
+#[test]
 fn invalid_native_configuration_does_not_open_or_quarantine_preferences() {
     isolated_preferences(
         "desk::preferences_tests::invalid_native_configuration_does_not_open_or_quarantine_preferences",

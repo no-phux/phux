@@ -189,6 +189,15 @@ impl Store {
     /// Validation and store errors, and [`Error::OperationConflict`] when
     /// the operation id was used for a different message.
     pub fn send_mail(&mut self, request: &SendMail) -> Result<Sent, Error> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let sent = Self::insert_mail(&tx, request)?;
+        tx.commit()?;
+        Ok(sent)
+    }
+
+    pub(crate) fn insert_mail(tx: &Transaction<'_>, request: &SendMail) -> Result<Sent, Error> {
         let thread = parse_thread(&request.thread)?;
         let from = Address::parse(&request.from)?;
         let body = parse_mail_body(&request.body)?;
@@ -202,10 +211,7 @@ impl Store {
                 "to": to.iter().map(Address::display).collect::<Vec<_>>(),
             }),
         )?;
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if let Some(mail) = replay(&tx, &request.operation_id, &digest)? {
+        if let Some(mail) = replay(tx, &request.operation_id, &digest)? {
             return Ok(Sent {
                 mail,
                 idempotent_replay: true,
@@ -250,8 +256,7 @@ impl Store {
             actor: from.display(),
             now: &now,
         };
-        record(&tx, &operation, &mail)?;
-        tx.commit()?;
+        record(tx, &operation, &mail)?;
         Ok(Sent {
             mail,
             idempotent_replay: false,

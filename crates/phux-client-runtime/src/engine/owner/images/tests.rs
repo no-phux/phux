@@ -1,14 +1,14 @@
 use super::*;
 use phux_client_core::grid::GridProjector;
 
-fn terminal() -> Terminal<'static, 'static> {
+fn terminal() -> Terminal<'static> {
     let mut terminal = Terminal::new(8, 3).unwrap();
     phux_vt::kitty_replay::configure_terminal_for_kitty_graphics(&mut terminal).unwrap();
     terminal.resize(8, 3, 8, 16).unwrap();
     terminal
 }
 
-fn project(images: &mut Images, terminal: &Terminal<'static, 'static>) -> Vec<ImagePlacement> {
+fn project(images: &mut Images, terminal: &Terminal<'static>) -> Vec<ImagePlacement> {
     let bar = terminal.scrollbar().unwrap();
     let fringe = (bar.offset + bar.len < bar.total)
         .then(|| u32::try_from(bar.offset + bar.len).expect("bounded fixture history"));
@@ -76,7 +76,11 @@ fn scrollback_crop_offsets_and_screen_switch_use_active_geometry() {
     assert!(project(&mut images, &terminal).is_empty());
     terminal.vt_write(b"\x1b[?1049l");
     assert_eq!(project(&mut images, &terminal)[0].row, -0.75);
-    terminal.scroll_viewport(libghostty_vt::terminal::ScrollViewport::Delta(-1));
+    assert!(
+        terminal
+            .scroll_viewport(libghostty_vt::terminal::ScrollViewport::Delta(-1))
+            .is_ok()
+    );
     assert_eq!(project(&mut images, &terminal)[0].row, 0.25);
 }
 

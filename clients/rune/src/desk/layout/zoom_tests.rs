@@ -10,7 +10,7 @@ use rune::Runtime;
 use crate::desk::Desk;
 use crate::keys::Shortcut;
 use crate::palette::Target;
-use crate::test_support::drive::settle_springs;
+use crate::test_support::drive::TICK;
 use crate::test_support::live;
 use crate::test_support::scene::Scene;
 
@@ -73,6 +73,15 @@ fn window_with(terminals: u32, groups: Vec<Group>) -> Runtime<Desk> {
 
 fn shown(rt: &Runtime<Desk>) -> Option<ResourceId> {
     rt.state.shown_resource().cloned()
+}
+
+/// Keep all 90 polls and layout passes at 60 Hz. Only the settled frame
+/// needs paint instances for the next assertion or interaction.
+fn settle_springs(rt: &mut Runtime<Desk>) {
+    for _ in 1..90 {
+        rt.step_headless(TICK);
+    }
+    rt.frame(TICK);
 }
 
 #[cfg(feature = "opencode-view")]

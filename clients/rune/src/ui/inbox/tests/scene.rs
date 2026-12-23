@@ -89,11 +89,7 @@ impl Scene {
     pub(super) fn check(self, rt: &mut Runtime<Desk>) {
         match self {
             Self::Reply | Self::NativeReply => {
-                assert!(rt.accessibility_action(
-                    "inbox-reply",
-                    rune::accesskit::Action::Focus,
-                    None
-                ));
+                assert!(rt.accessibility_action("inbox-reply", rune::a11y::Action::Focus, None));
                 rt.key(crate::keys::plain(Key::Text(
                     "Please keep the existing pairing and run the checks.".into(),
                 )));

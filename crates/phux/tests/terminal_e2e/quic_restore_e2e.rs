@@ -102,10 +102,9 @@ impl QuicServer {
                 .await
                 .expect("connect layout writer");
             let session = common::session_id(&mut conn, SESSION).await;
-            LayoutOps::new(&mut conn, session, 1)
-                .write_and_confirm(workspace)
-                .await
-                .expect("write layout");
+            let mut ops = LayoutOps::new(&mut conn, session, 1);
+            let read = ops.read().await.expect("read layout");
+            ops.save(&read, workspace).await.expect("write layout");
         });
     }
 

@@ -165,6 +165,7 @@ fn pane_occupant(
         line_mode: false,
         icon: None,
         host: !is_pane_shell && is_runtime_wrapper(leader),
+        group: pgid,
     }
 }
 

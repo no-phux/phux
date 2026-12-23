@@ -61,6 +61,23 @@ pub(super) const TAB_PREVIEWS: Spec = Spec {
     },
 };
 
+pub(super) const FOLDED_TABS: Spec = Spec {
+    category: Category::Appearance,
+    title: "Keep tabs shown with the sidebar folded",
+    detail: |_| {
+        "With the sidebar folded, the toolbar and its tabs stay at the top even when the \
+         toolbar otherwise shows on hover."
+    },
+    aliases: "tabs top titlebar toolbar hover folded collapsed sidebar visible pin",
+    shown: desktop_only,
+    managed: |d| d.file.folded_tabs_shown.is_some(),
+    row: Row::Switch {
+        key: "set-folded-tabs",
+        on: |d| d.settings.chrome.folded_tabs,
+        press: Desk::toggle_folded_tabs,
+    },
+};
+
 pub(super) const HOVER_TOOLBAR: Spec = Spec {
     category: Category::Appearance,
     title: "Show toolbar on hover",

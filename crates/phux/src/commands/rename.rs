@@ -50,11 +50,9 @@ pub(crate) async fn rename_session(
     result.map_err(|err| rename_refusal(target, session, err))?;
     conn.shutdown().await;
     if json {
-        return Ok(crate::output::json(&serde_json::json!({
-            "schema_version": RENAME_SCHEMA_VERSION,
-            "session": new_name,
-            "renamed_from": session,
-        })));
+        return Ok(crate::output::json(&phux_client::session::rename_document(
+            session, new_name,
+        )));
     }
     outln!(
         "renamed {} to {}",

@@ -17,3 +17,15 @@
 #
 # [policy]
 # mode = "paired"
+
+# Signed audit log (`docs/security.md#audit-log`). Read at server start.
+#
+# `summary` (default) folds local owner reads (`GET_*`, `ARRANGEMENT_GET`,
+# `MIRROR_PROVIDE`, local `connection.open`/`close`) into one `command.summary`
+# record per minute per (client, action, target). Remote reads and all
+# `change` and `security` records always write one record each.
+# `full` writes every local read and connection individually. A machine policy
+# with `audit-reads = "full"` overrides `summary`.
+#
+# [audit]
+# reads = "summary"

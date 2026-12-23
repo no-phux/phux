@@ -25,8 +25,8 @@ fn appearance_help_describes_this_form_in_text_accessibility_and_search() {
                 ),
                 (
                     "set-session-actions",
-                    "Keep New pane beside each session. Turn off for quieter chrome; menus still offer every action.",
-                    "quieter",
+                    "Show New pane beside expanded sessions. The session menu always includes it.",
+                    "expanded",
                 ),
                 (
                     "set-session-indicators",
@@ -85,7 +85,11 @@ fn contextual_help_preserves_session_switches_and_their_state() {
     for phone in [false, true] {
         let mut rt = appearance(phone);
         for key in ["set-session-actions", "set-session-indicators"] {
-            let before = rt.state.settings.clone();
+            let mut before = rt.state.settings.clone();
+            if key == "set-session-actions" {
+                // Toggling back makes the form's default an explicit choice.
+                before.session_actions = Some(rt.state.session_actions());
+            }
             rt.update(|_, tx| {
                 tx.scroll_into_view(key);
                 tx.instant();

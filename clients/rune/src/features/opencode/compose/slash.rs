@@ -1,18 +1,18 @@
 //! Slash commands for the OpenCode composer: parsing, server + built-in command
-//! catalog, keyboard/touch popover (`session_view::popover::composer_popup`),
+//! catalog, keyboard/touch popover (`session_view::popover::composer_popup_with`),
 //! and dispatch (`/compact`, `/rename`, `/new`, `/model`, `/agent`, `/reload`,
 //! `/stop`, and any server-advertised `/api/command` entry).
 
 use opencode_kit::client::Write;
 use opencode_kit::model::{Attachment, Delivery};
 use opencode_kit::prompt::Prompt;
+use opencode_pickers::{Kind, PickerHost as _};
 use rune::{Key, KeyEvent, TextEdit, Tx};
 use serde_json::Value;
 use session_view::TimelineHost as _;
 use session_view::composer::ComposerHost as _;
 use session_view::composer::history::Entry as HistoryEntry;
 use session_view::dock;
-use session_view::pickers::{Kind, PickerHost as _};
 
 use super::{Outgoing, attach, lane, writable_front};
 use crate::desk::Desk;
@@ -240,7 +240,7 @@ pub(super) fn active_option_key(desk: &Desk) -> Option<String> {
 }
 
 fn replace_draft(desk: &mut Desk, mut draft: TextEdit) {
-    let edit = desk.composer_edit_mut();
+    let edit = session_view::composer::ComposerHost::composer_edit_mut(desk);
     draft.focused = edit.focused;
     *edit = draft;
     desk.features.opencode.compose.slash.reset();
@@ -320,7 +320,7 @@ fn pick_by_id(desk: &mut Desk, id: &str, tx: &mut Tx) {
         return;
     }
     fill_command(desk, &item.name);
-    desk.composer_edit_mut().focused = true;
+    session_view::composer::ComposerHost::composer_edit_mut(desk).focused = true;
     tx.focus("prompt", false);
 }
 

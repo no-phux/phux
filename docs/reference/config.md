@@ -22,7 +22,7 @@ The configuration surface of `~/.config/phux/config.toml`. The loader layers you
 | `[notifications]` | Agent notifications the TUI posts when an agent blocks or finishes: delivery mode (terminal OSC, system, bell, off), the OSC dialect, per-event toggles, focus suppression, and sound. |
 | `[[hooks.<event>]]` | Event hooks: per event name, an array of `when` predicates each paired with an action to run on match. |
 | `[[plugins]]` | Declarative plugin manifests composed into this config; each entry names a `phux-plugin.toml` path and an enabled flag. |
-| `[builtin-plugins]` | First-party plugins compiled into phux, on or off by short name (`phux plugin enable NAME`); a name phux does not ship is a `phux config check` error and loads nothing. |
+| `[builtin-plugins]` | First-party plugins compiled into phux, on or off by short name (`phux plugin enable NAME`); `phux config check` warns about a name phux does not ship, which loads nothing. |
 | `[[satellites]]` | Federation satellites a hub routes to: name, endpoint, token-file path, certificate pin, the client certificate a paired satellite requires, and an optional `color` like `[[remote]]`'s. |
 | `[[connector]]` | Outbound relay links this server supervises: relay endpoint, token-file path, and certificate pin. |
 | `[[uplink]]` | Hubs this server dials out to as a satellite, written by `phux host join`: satellite name, hub endpoint, the hub's CA pin, the enrolled identity's paths, and `link` (`full`, `mail-only`, or `share-only`). |
@@ -39,8 +39,9 @@ The configuration surface of `~/.config/phux/config.toml`. The loader layers you
 | `[developer]` | Developer mode: `mode = true` turns on observability for working on phux, such as the desktop app's performance overlay. Labs never depend on it. |
 | `[labs]` | Feature flags by lab id (`phux config labs list`), read by the server and every client; an absent id is the lab's default, and a retired id still loads. |
 | `[policy]` | The authorization posture read at server start: `local` (owner socket only) or `paired` (workload mTLS, scope ceilings enforced at dispatch). |
+| `[audit]` | How the server writes its signed audit log: `reads` is `summary` (default, folds local owner reads into one `command.summary` record per minute) or `full` (one record per read). |
 | `[voice]` | The server-side transcriber behind `TRANSCRIBE`: an argv that turns an uploaded clip into text for a paste. |
-| `[iroh]` | Direct device-to-device connections: `enabled` lets paired devices dial this server by its iroh endpoint id (`phux pair --iroh`). |
+| `[iroh]` | Direct device-to-device connections: `enabled` lets paired devices dial this server by its iroh endpoint id (`phux pair --iroh`); `relays` names your own iroh relays in place of n0's. |
 | `[organize]` | Who judges where panes belong for `phux organize`: repository matching, or `TypeSafe`'s Jev with `jev = true`. |
 | `[update]` | The terminal UI's background release check: `check = false` stops it looking for a newer phux when a client attaches. |
 | `[restore]` | Whether a starting server relaunches the panes the last server stop ended, as `phux restore` does by hand, and the `[[restore.program]]` commands a relaunch may resume a program with. |
@@ -55,6 +56,7 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 
 | Key | Default |
 |---|---|
+| `audit.reads` | `"summary"` |
 | `chrome.compact-cols` | `64` |
 | `chrome.compact-rows` | `18` |
 | `chrome.dim-unfocused` | `false` |
@@ -94,8 +96,10 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `keybindings.prefix` | `"C-a"` |
 | `keybindings.which-key` | `true` |
 | `keybindings.which-key-delay-ms` | `400` |
+| `labs.block-model` | unset — off. `true` repeats every change to sessions, tabs and panes in the form phux 2.0 will use and logs any difference, after `phux config reload` |
 | `labs.bypane-companion` | unset — off. `true` shows a shortcut between bypane and its launch pane in the app's phone layout |
 | `labs.flood-screens` | unset — off. `true` has the app follow a flooding pane as screens, then restore its history once output stops |
+| `labs.opencode-auto-view` | unset — off. `true` switches a shown terminal to a new OpenCode conversation automatically and requires `labs.opencode-timeline` |
 | `labs.opencode-timeline` | unset — on. `false` hides OpenCode conversations in the app on desktop and phone |
 | `labs.plugin-ui` | unset — off. `true` runs plugins' `[ui]` scripts in a desktop app build with the `plugin-ui` feature |
 | `labs.predictive-echo` | unset — the app only: on for another machine's terminals on the desktop, off on the phone. `true` / `false` force it |
@@ -166,7 +170,7 @@ The base layer embedded in the binary (the files under `crates/phux-config/src/d
 # Every setting is listed at https://docs.phux.sh/reference/config.
 
 [defaults]
-# shell: the program a new pane runs. Unset uses $SHELL, then /bin/sh.
+# shell: the program a new pane runs. Unset uses the login shell, then $SHELL, then /bin/sh.
 
 # TERM for programs in new panes. "auto" is xterm-phux, phux's own entry
 # (styled underlines, synchronized output, true colour), once `phux
@@ -586,8 +590,8 @@ exclusive = true
 # Built-in plugins ship inside phux: no download, loaded from the copy phux
 # keeps under its data directory (~/.local/share/phux). Each one is on or
 # off by its short name, and `phux plugin enable|disable NAME` writes the
-# same key. A name phux does not ship is a `phux config check` error and is
-# ignored at load. A built-in whose plugin a `[[plugins]]` entry already
+# same key. `phux config check` warns about a name phux does not ship,
+# which is ignored at load. A built-in whose plugin a `[[plugins]]` entry already
 # lists is not loaded twice; that entry wins.
 [builtin-plugins]
 agent-stats = false
@@ -1006,4 +1010,16 @@ right = [
 #
 # [policy]
 # mode = "paired"
+
+# Signed audit log (`docs/security.md#audit-log`). Read at server start.
+#
+# `summary` (default) folds local owner reads (`GET_*`, `ARRANGEMENT_GET`,
+# `MIRROR_PROVIDE`, local `connection.open`/`close`) into one `command.summary`
+# record per minute per (client, action, target). Remote reads and all
+# `change` and `security` records always write one record each.
+# `full` writes every local read and connection individually. A machine policy
+# with `audit-reads = "full"` overrides `summary`.
+#
+# [audit]
+# reads = "summary"
 ```

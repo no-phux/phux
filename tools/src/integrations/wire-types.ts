@@ -17,7 +17,26 @@ const CATALOG = "crates/phux-mcp/tests/golden/catalog.json";
 export const WIRE_TYPES = "integrations/runtime/test/wire.generated.ts";
 export const MCP_INPUTS = "integrations/runtime/src/mcp-inputs.generated.ts";
 /** The tools whose output documents the runtime parses. */
-const TOOLS = ["phux_ls", "phux_snapshot", "phux_agent_emit", "phux_agent_session_close"];
+const TOOLS = [
+  "phux_agent_emit",
+  "phux_agent_session_close",
+  "phux_agent_session_open",
+  "phux_ask",
+  "phux_documents",
+  "phux_insert_pane",
+  "phux_launch",
+  "phux_ls",
+  "phux_move_pane",
+  "phux_new",
+  "phux_resource_wait",
+  "phux_run",
+  "phux_snapshot",
+  "phux_spawn",
+  "phux_surface_snapshot",
+  "phux_swap_pane",
+  "phux_tree_snapshot",
+  "phux_tree_wait",
+];
 /** The keywords schemars writes for these documents; any other is refused, not ignored. */
 const KEYWORDS = new Set([
   "$ref",
@@ -88,10 +107,15 @@ function objectOf(schema: Schema): string {
   return `{\n${fields.join("\n")}\n}`;
 }
 
-/** A mutating tool's output is `anyOf [document, adapter receipt]`; the document is the titled one. */
+/**
+ * A mutating tool's output is `anyOf [document, adapter receipt]`; the document is the titled one.
+ * The definitions it references stay on the wrapper.
+ */
 function document(output: Schema): Schema {
   const variants = output["anyOf"] as Schema[] | undefined;
-  return variants?.find((variant) => typeof variant["title"] === "string") ?? output;
+  const titled = variants?.find((variant) => typeof variant["title"] === "string");
+  if (titled === undefined) return output;
+  return output["$defs"] === undefined ? titled : { ...titled, $defs: output["$defs"] };
 }
 
 function catalogTools(catalog: string): Map<unknown, Schema> {

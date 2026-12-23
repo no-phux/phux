@@ -143,14 +143,26 @@ fn audit_command(
         _ => Kind::Command,
     };
     let kind = if denied { Kind::CommandRefused } else { kind };
-    let actor = state.with(|s| s.audit_actor(client_id));
-    crate::audit::emit(
-        kind,
-        actor,
-        crate::audit::command_name(command),
-        target,
-        outcome,
-        detail,
+    let foldable = !phux_protocol::kinds::command_rule(command)
+        .verb_set()
+        .mutates();
+    let (actor, client_name) = state.with(|s| {
+        (
+            s.audit_actor(client_id),
+            s.client_name(client_id).map(str::to_owned),
+        )
+    });
+    crate::audit::record_with_client(
+        crate::audit::Entry {
+            kind,
+            actor,
+            action: crate::audit::command_name(command).to_owned(),
+            target,
+            outcome,
+            detail,
+        },
+        client_name,
+        foldable,
     );
 }
 

@@ -1,7 +1,7 @@
 //! Case matching is an independent, visibly checked choice, not a radio group.
 use super::*;
 use crate::ui::element;
-use rune::accesskit::Action;
+use rune::a11y::Action;
 
 const QUERY: &str = "CaseSensitive";
 
@@ -29,7 +29,7 @@ fn status(rt: &Runtime<Desk>) -> String {
 }
 
 fn checked(rt: &Runtime<Desk>) -> bool {
-    fn find(node: &serde_json::Value) -> Option<&serde_json::Value> {
+    fn find(node: &rune::rune_json::Value) -> Option<&rune::rune_json::Value> {
         if node["key"] == "find-case" {
             return Some(node);
         }

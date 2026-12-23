@@ -74,7 +74,7 @@ pub(crate) fn validate_opencode(
         "question_label": QUESTION_OPTION,
         "question_selected": true,
         "question_submit": "q-next",
-        "question_submit_label": "Submit",
+        "question_submit_label": "Send",
         "question_submit_presses": 1,
         "question_response": QUESTION_REPLY,
         "launched_live": true, "launched_fresh": true, "launch_presses": 1,

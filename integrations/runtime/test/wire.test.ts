@@ -2,19 +2,37 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
+  parseInsertPaneResult,
+  parseMovePaneResult,
   parseScreenState,
   parseSessionList,
+  parseSpawnResult,
+  parseSwapPaneResult,
   type AgentEmitResult,
   type AgentSessionCloseResult,
+  type AgentSessionOpenResult,
+  type AskedEvent,
   type CellColor,
   type CellInfo,
   type CellStyle,
+  type CreateResult,
   type CursorState,
+  type DocumentEntry,
+  type InsertPaneResult,
   type KnownResource,
+  type LaunchResult,
+  type MovePaneResult,
   type ResourceExit,
+  type ResourceWaitFields,
+  type RunResult,
   type ScreenState,
   type SessionList,
   type SessionSummary,
+  type SpawnResult,
+  type SurfaceFacts,
+  type SwapPaneResult,
+  type TreeDocument,
+  type TreeWaitResult,
 } from "../src/schemas.js";
 import type * as Wire from "./wire.generated.js";
 
@@ -49,6 +67,30 @@ export type Conformance = [
   Holds<Covers<AgentEmitResult["seq"], Wire.AgentEmitDocument["seq"]>>,
   Holds<Covers<AgentEmitResult["ts_ms"], Wire.AgentEmitDocument["ts_ms"]>>,
   Holds<Projects<AgentSessionCloseResult, Wire.AgentSessionCloseDocument>>,
+  Holds<Projects<AgentSessionOpenResult, Wire.AgentSessionOpenDocument>>,
+  Holds<Projects<RunResult, Wire.RunDocument>>,
+  Holds<Projects<CreateResult, Wire.NewSessionDocument>>,
+  Holds<Projects<SpawnResult, Wire.SpawnedDocument>>,
+  Holds<Projects<LaunchResult, Wire.LaunchedDocument>>,
+  Holds<Projects<InsertPaneResult, Wire.InsertPaneDocument>>,
+  Holds<Projects<MovePaneResult, Wire.MovePaneDocument>>,
+  Holds<Projects<SwapPaneResult, Wire.SwapPaneDocument>>,
+  Holds<Projects<AskedEvent, Wire.AskedDocument>>,
+  Holds<Projects<ResourceWaitFields, Wire.ResourceWaitDocument>>,
+  Holds<Covers<ResourceWaitFields["outcome"], Wire.ResourceWaitDocument["outcome"]>>,
+  Holds<Projects<TreeDocument, Wire.TreeSnapshotDocument>>,
+  Holds<Projects<SurfaceFacts, Wire.SurfaceSnapshotDocument>>,
+  Holds<Covers<SurfaceFacts["format"], Wire.SurfaceSnapshotDocument["format"]>>,
+  // The runtime builds these two in MCP's shape, so they must also carry
+  // every field and value MCP does. A document entry's producer and control
+  // pass `phux ls` strings through, so only their coverage is checked.
+  Holds<Projects<Extract<TreeWaitResult, { outcome: "matched" }>, Wire.TreeWaitDocument>>,
+  Holds<Projects<Exclude<TreeWaitResult, { outcome: "matched" }>, Wire.TreeWaitDocument>>,
+  Holds<Covers<TreeWaitResult["outcome"], Wire.TreeWaitDocument["outcome"]>>,
+  Holds<Projects<DocumentEntry, Wire.ListedDocument, "producer" | "control">>,
+  Holds<Covers<keyof DocumentEntry, keyof Wire.ListedDocument>>,
+  Holds<Covers<DocumentEntry["producer"], Wire.ListedDocument["producer"]>>,
+  Holds<Covers<DocumentEntry["control"], Wire.ListedDocument["control"]>>,
 ];
 
 /** A document the Rust MCP contract tests capture from the current CLI. */
@@ -63,4 +105,8 @@ test("the parsers accept the documents the current Rust CLI prints", () => {
   assert.equal(list.resources.length, 4);
   assert.equal(parseSessionList(golden("ls_process.json")).resources.length > 0, true);
   assert.deepEqual(parseScreenState(golden("snapshot_tail_unwrap.json")).scrollback, ["h2", "h3"]);
+  assert.equal(parseSpawnResult(golden("spawn.json")).terminal_id, 7);
+  assert.equal(parseInsertPaneResult(golden("insert_pane.json")).new_terminal_id, 6);
+  assert.equal(parseMovePaneResult(golden("move_pane.json")).source_terminal_id, 6);
+  assert.equal(parseSwapPaneResult(golden("swap_pane.json")).second_terminal_id, 6);
 });

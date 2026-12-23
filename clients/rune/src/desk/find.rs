@@ -234,8 +234,17 @@ impl Desk {
         true
     }
 
+    /// Release focus on the find bar's controls once find has closed.
+    pub(in crate::desk) fn blur_closed_find(&self, tx: &mut Tx) {
+        if self.connection.find.is_none()
+            && tx.focused().is_some_and(|key| key.starts_with("find-"))
+        {
+            tx.blur();
+        }
+    }
+
     /// Find belongs to one view; it closes when that pane loses its view.
-    pub(super) fn keep_find(&mut self) {
+    pub(super) fn keep_find(&mut self, tx: &mut Tx) {
         let alive = self.connection.find.as_ref().is_none_or(|find| {
             self.view_of(&find.terminal) == Some(find.view)
                 && self
@@ -246,6 +255,7 @@ impl Desk {
         });
         if !alive {
             self.close_find();
+            self.blur_closed_find(tx);
         }
     }
 }

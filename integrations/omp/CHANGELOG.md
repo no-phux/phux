@@ -16,6 +16,34 @@
 * Honor `PHUX_AGENT_TRANSCRIPT=0` and opt-in `full` tool output using the shared
   Pi/OMP transcript mapper.
 
+## [0.9.3](https://github.com/no-phux/phux/compare/omp-extension-v0.9.2...omp-extension-v0.9.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **integrations:** stop at a phux of another protocol and say what to update ([6d168b9](https://github.com/no-phux/phux/commit/6d168b987ad5d40145a5dc85d5c6f71dac902e74))
+
+## [0.9.2](https://github.com/no-phux/phux/compare/omp-extension-v0.9.1...omp-extension-v0.9.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **integrations:** report for a pane only when phux confirms it ([c1ec0af](https://github.com/no-phux/phux/commit/c1ec0af82154435ea4704a8e4d6b8a183aad133c))
+
+## [0.9.1](https://github.com/no-phux/phux/compare/omp-extension-v0.9.0...omp-extension-v0.9.1) (2026-12-21)
+
+
+### Documentation
+
+* shorten the README and replace stale inventories with live references ([726b85b](https://github.com/no-phux/phux/commit/726b85b9678b23f27a9061d42667f25986664308))
+
+## [0.9.0](https://github.com/no-phux/phux/compare/omp-extension-v0.8.0...omp-extension-v0.9.0) (2026-12-20)
+
+
+### Features
+
+* **runtime:** use the MCP tool and argument names, with the old names as aliases ([#3735](https://github.com/no-phux/phux/issues/3735)) ([374aff2](https://github.com/no-phux/phux/commit/374aff27d0bf1db040bfa1e5d7b50bb1168ec36e))
+
 ## [0.8.0](https://github.com/no-phux/phux/compare/omp-extension-v0.7.2...omp-extension-v0.8.0) (2026-12-13)
 
 

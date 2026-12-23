@@ -1,11 +1,8 @@
 import UIKit
 
-/// The phone's floating controls as UIKit Liquid Glass. Rune lays each out,
-/// names it and runs its press; it leaves an empty box where it sits and
-/// lists it in each drawn frame's `controls`. Glass over a Metal layer must
-/// own its content, or it would blur Rune's label beneath it, so the symbol
-/// and title are the button's own. A control the frame no longer lists (a
-/// page or sheet covers it, or glass may not draw) is removed.
+/// Rune lays out, names and handles each button. Painted controls need only
+/// a transparent UIKit touch and accessibility target. For system controls,
+/// Rune leaves space for UIKit to draw the glass, symbol and title together.
 @MainActor
 final class NativeControls {
     /// Dispatch is not execution or delivery. A rejected dispatch must not
@@ -49,24 +46,26 @@ final class NativeControls {
     /// Bring the buttons to the frame's list: where Rune drew each, in its
     /// reading order. Moves follow Rune's own motion, so UIKit animates none.
     func update(_ specs: [[String: Any]]) {
+        // Resolve the last valid occurrence before a superseded spec can
+        // replace a live button with a different UIKit type.
         var seen = Set<String>()
+        var targets: [(String, Look, CGRect, CGFloat)] = []
+        for spec in specs.reversed() {
+            guard let id = spec["id"] as? String, let rect = spec["rect"] as? [Double],
+                  rect.count == 4, let look = Self.look(spec), seen.insert(id).inserted else { continue }
+            let frame = CGRect(x: rect[0], y: rect[1], width: rect[2], height: rect[3])
+            targets.append((id, look, frame, CGFloat(spec["opacity"] as? Double ?? 1)))
+        }
         var ordered: [UIView] = []
         UIView.performWithoutAnimation {
-            for spec in specs {
-                guard let id = spec["id"] as? String, let rect = spec["rect"] as? [Double],
-                      rect.count == 4, let look = Self.look(spec) else { continue }
-                seen.insert(id)
-                let control = controls[id] ?? make(id)
+            for (id, look, frame, alpha) in targets.reversed() {
+                let control = control(for: id, painted: look.painted)
                 if control.look != look { apply(look, to: control) }
-                let frame = CGRect(x: rect[0], y: rect[1], width: rect[2], height: rect[3])
                 if control.button.frame != frame {
                     control.button.frame = frame
                     control.badge.frame.origin.x = frame.width - 15
                 }
-                let alpha = CGFloat(spec["opacity"] as? Double ?? 1)
                 if control.button.alpha != alpha { control.button.alpha = alpha }
-                // Repeated ids keep their final occurrence's reading order.
-                ordered.removeAll { $0 === control.button }
                 ordered.append(control.button)
             }
             for (id, control) in controls where !seen.contains(id) {
@@ -91,7 +90,7 @@ final class NativeControls {
     /// the place Rune's tree gives it (RuneAccessibility.swift).
     var buttons: [String: UIView] { controls.mapValues(\.button) }
 
-    /// Simulator qualification: the glass controls UIKit shows now.
+    /// Simulator qualification: the native controls UIKit hosts now.
     var evidence: [[String: Any]] {
         controls.sorted { $0.key < $1.key }.map { id, control in
             let frame = control.button.frame
@@ -130,15 +129,28 @@ final class NativeControls {
                     painted: spec["painted"] as? Bool ?? false, square: spec["square"] as? Bool ?? false)
     }
 
-    private func make(_ id: String) -> Control {
-        let button = UIButton(type: .system)
+    private func control(for id: String, painted: Bool) -> Control {
+        // Button type is immutable. Reuse the target until face ownership changes.
+        if let existing = controls[id] {
+            if existing.look?.painted == painted { return existing }
+            existing.button.removeFromSuperview()
+        }
+        let button = UIButton(type: painted ? .custom : .system)
+        if painted {
+            button.isOpaque = false
+            button.backgroundColor = .clear
+            button.isAccessibilityElement = true
+            button.accessibilityTraits.insert(.button)
+        }
         let control = Control(button: button)
         button.addAction(UIAction { [weak self, weak control] _ in
             control?.queued = self?.pressed?(id) ?? false
         }, for: .primaryActionTriggered)
-        control.badge.isUserInteractionEnabled = false
-        control.badge.isAccessibilityElement = false
-        button.addSubview(control.badge)
+        if !painted {
+            control.badge.isUserInteractionEnabled = false
+            control.badge.isAccessibilityElement = false
+            button.addSubview(control.badge)
+        }
         host?.addSubview(button)
         controls[id] = control
         return control
@@ -146,16 +158,10 @@ final class NativeControls {
 
     private func apply(_ look: Look, to control: Control) {
         let button = control.button
-        if look.painted {
-            // Keep the Metal surface's text and colour; only the hit target
-            // and its accessibility name belong to UIKit.
-            button.configuration = .plain()
-            button.accessibilityLabel = look.label
-            button.isEnabled = look.enabled
-            control.badge.isHidden = true
-            control.look = look
-            return
-        }
+        control.look = look
+        button.isEnabled = look.enabled
+        button.accessibilityLabel = look.label
+        guard !look.painted else { return }
         let ink = Self.color(look.ink)
         var configuration = UIButton.Configuration.glass()
         configuration.cornerStyle = look.square ? .fixed : .capsule
@@ -203,8 +209,6 @@ final class NativeControls {
         }
         button.configuration = configuration
         button.overrideUserInterfaceStyle = look.dark ? .dark : .light
-        button.isEnabled = look.enabled
-        button.accessibilityLabel = look.label
         button.largeContentTitle = look.title ?? look.label
         button.showsLargeContentViewer = true
         if let badge = look.badge {
@@ -216,7 +220,6 @@ final class NativeControls {
         } else {
             control.badge.isHidden = true
         }
-        control.look = look
     }
 
     private static func color(_ srgb: [Double]) -> UIColor {

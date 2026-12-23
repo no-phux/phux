@@ -7,7 +7,7 @@ pub(super) const fn sections() -> &'static str {
      under `~/Library/Application Support/sh.phux/Server`: \
      `Versions/<release>/phux Server.app` and `Versions/Current`, a \
      symlink to the release in use. `<release>` is `vX.Y.Z`, or \
-     `next.<commit>` on the next channel. The previous release is kept for \
+     `<channel>.<commit>` on the next and blood channels. The previous release is kept for \
      `phux update --rollback`; older ones are removed. Servers start \
      through `Versions/Current` when it holds the same build as the \
      CLI, so macOS privacy grants survive updates \

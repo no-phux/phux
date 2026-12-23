@@ -3,7 +3,7 @@
 use super::*;
 use phux_protocol::snapshot_framing::{HistoryUnit, history_unit};
 
-fn image_source() -> GhosttyTerminal<'static, 'static> {
+fn image_source() -> GhosttyTerminal<'static> {
     let mut source = GhosttyTerminal::new(200, 3).unwrap();
     source.set_scrollback_max_bytes(Some(usize::MAX)).unwrap();
     source.set_scrollback_max_lines(Some(5000)).unwrap();

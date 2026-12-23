@@ -78,16 +78,17 @@ pub(super) async fn relay<A: DocumentApi>(
         let producer = s.resource_producer(core);
         let spawner = s.resources().spawner(core);
         let origin = super::audit::origin(s, ctx.client_id, relayed);
+        let held = s.document_input_blocked(core, ctx.client_id);
         Some((
             core,
             handle,
             producer,
             spawner,
-            s.resource_control(core),
+            (s.resource_control(core), held),
             origin,
         ))
     });
-    let Some((core, handle, producer, spawner, class, origin)) = found else {
+    let Some((core, handle, producer, spawner, (class, held), origin)) = found else {
         return CommandResult::error(
             ErrorCode::TerminalNotFound,
             format!("no such resource: {terminal_id}"),
@@ -106,6 +107,9 @@ pub(super) async fn relay<A: DocumentApi>(
             ErrorCode::PermissionDenied,
             format!("input to this {} was not authorized", A::LABEL),
         );
+    }
+    if held {
+        return driven_by_someone_else(A::LABEL);
     }
     let not_connected = || {
         CommandResult::error(
@@ -167,6 +171,15 @@ pub(super) async fn relay<A: DocumentApi>(
         return CommandResult::Ok;
     };
     settle(paste, A::LABEL, rx).await
+}
+
+/// Someone else holds the lease on this app's documents; their hand-back
+/// (or the lease's TTL) lets input through again.
+fn driven_by_someone_else(label: &str) -> CommandResult {
+    CommandResult::error(
+        ErrorCode::InputLeaseHeld,
+        format!("someone else is driving this {label}"),
+    )
 }
 
 /// The viewer's result for a held copy or paste, once the producer answers

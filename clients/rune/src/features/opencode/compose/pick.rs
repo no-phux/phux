@@ -1,5 +1,5 @@
-//! The composer's agent and model pickers: session-view's own
-//! (`session_view::pickers`), on the catalog the session's OpenCode server
+//! The composer's agent and model pickers: upstream's own
+//! (`opencode_pickers`), on the catalog the session's OpenCode server
 //! offers (`live::catalog`) and what that server says the session runs
 //! with.
 //!
@@ -13,12 +13,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use opencode_kit::model::{ModelRef, SessionInfo};
+use opencode_pickers::{DRAFT, Effort, ModelAction, PickerHost, Pickers, Selection, same_model};
 use phux_protocol::ids::ResourceId;
-use rune::Tx;
+use rune::{TextEdit, Tx};
 use serde_json::Value;
-use session_view::pickers::{
-    DRAFT, Effort, ModelAction, PickerHost, Pickers, Selection, same_model,
-};
 
 use crate::desk::Desk;
 use crate::features::opencode::live::catalog::Catalog;
@@ -357,6 +355,14 @@ fn read(desk: &mut Desk, front: &ResourceId, directory: &str) {
 }
 
 impl PickerHost for Desk {
+    fn knobs(&self) -> &rune_knobs::Knobs {
+        &self.features.opencode.knobs
+    }
+
+    fn composer_edit_mut(&mut self) -> &mut TextEdit {
+        session_view::composer::ComposerHost::composer_edit_mut(self)
+    }
+
     fn pickers(&self) -> &Pickers {
         &self.features.opencode.compose.picks.pickers
     }

@@ -16,7 +16,8 @@ fn essentials_end_with_the_full_list() {
 }
 
 fn score(query: &str, text: &str) -> Option<(i32, Vec<usize>)> {
-    super::score(&Query::parse(query), text)
+    super::rank::score(&phux_design::palette::Query::parse(query), text)
+        .map(|hit| (hit.score, hit.title_positions))
 }
 
 #[test]

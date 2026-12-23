@@ -1,7 +1,7 @@
 //! The one button: a kit `Button` (ADOPT) under phux's key, in the Tab
 //! order, that grows with the text size instead of clipping its label.
 
-use rune::{El, Icon, TextStyle, text};
+use rune::{Align, El, Icon, TextStyle, text};
 use rune_kit::{ButtonVariant, ControlSize};
 
 use crate::ui::tokens::Tokens;
@@ -69,6 +69,16 @@ impl Size {
             line.max(s.touch_min)
         } else {
             line
+        }
+    }
+
+    /// The vertical room a wrapping button keeps around its lines, on the
+    /// spacing scale at each size.
+    const fn wrap_pad(self, t: &Tokens) -> f32 {
+        match self.step {
+            Step::Small => t.space.s0_5,
+            Step::Large => t.space.s1,
+            Step::Hero => t.space.s2,
         }
     }
 }
@@ -157,6 +167,7 @@ impl Button {
                         .key(key)
                         .font(font)
                         .color(ink)
+                        .align(Align::Center)
                         .wrap()
                         .min_w(0.0)
                         .shrink()
@@ -180,7 +191,11 @@ impl Button {
         } else {
             built
         };
-        let built = if wraps { built.h_fit() } else { built };
+        let built = if wraps {
+            built.h_fit().py(self.size.wrap_pad(t))
+        } else {
+            built
+        };
         // Rune's disabled state marks accessibility and leaves the Tab order;
         // callers must also omit any press handler chained onto the built El.
         let built = if self.disabled {

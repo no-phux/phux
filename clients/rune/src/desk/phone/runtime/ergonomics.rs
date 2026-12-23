@@ -136,7 +136,7 @@ fn ergonomics_close_actions_without_targets_are_inert_and_do_not_dismiss_the_pag
     settle_ticks(&mut rt);
     for key in ["phone-action-CloseTab", "phone-action-CloseSession"] {
         assert!(element(&rt, key).inert);
-        assert!(!rt.accessibility_action(key, rune::accesskit::Action::Click, None));
+        assert!(!rt.accessibility_action(key, rune::a11y::Action::Click, None));
     }
     assert_eq!(
         rt.state.phone_page(),
@@ -146,7 +146,7 @@ fn ergonomics_close_actions_without_targets_are_inert_and_do_not_dismiss_the_pag
 
 #[test]
 fn ergonomics_preferences_are_searchable_and_toggle_from_phone_settings() {
-    use rune::accesskit::Action;
+    use rune::a11y::Action;
     let (_, mut rt) = fixture();
     rt.update(|d, _| {
         d.settings_open = true;

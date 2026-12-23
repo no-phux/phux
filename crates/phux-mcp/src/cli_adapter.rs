@@ -178,6 +178,8 @@ impl CliAdapter {
         spawn_record::note(&self.program);
         let mut child = Command::new(&self.program)
             .args(args)
+            // A server it starts would hand this to every agent in it.
+            .env_remove(crate::successor::SUCCESSOR_ENV)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

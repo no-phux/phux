@@ -284,10 +284,7 @@ impl Owner {
     }
 
     #[cfg(feature = "engine")]
-    fn terminal(
-        &self,
-        id: &ResourceId,
-    ) -> Result<&libghostty_vt::Terminal<'static, 'static>, EngineError> {
+    fn terminal(&self, id: &ResourceId) -> Result<&libghostty_vt::Terminal<'static>, EngineError> {
         self.replica(id)
             .and_then(GhosttyReplica::terminal)
             .ok_or_else(|| engine_error("terminal has no renderable engine"))
@@ -351,7 +348,7 @@ fn viewport_scroll(scroll: Scroll) -> Result<ScrollViewport, EngineError> {
 
 #[cfg(feature = "engine")]
 fn terminal_defaults(
-    terminal: &libghostty_vt::Terminal<'_, '_>,
+    terminal: &libghostty_vt::Terminal<'_>,
 ) -> Result<(Option<Rgb>, Option<Rgb>, bool), EngineError> {
     use libghostty_vt::mode::Mode;
     let map = |color: libghostty_vt::color::Rgb| Rgb {
@@ -423,7 +420,7 @@ fn document_space(space: u32) -> Result<DocumentSpace, EngineError> {
 
 #[cfg(feature = "engine")]
 fn apply_terminal_selection(
-    terminal: &libghostty_vt::Terminal<'_, '_>,
+    terminal: &libghostty_vt::Terminal<'_>,
     start: Option<DocumentPoint>,
     end: Option<DocumentPoint>,
     rectangle: bool,
@@ -444,14 +441,16 @@ fn apply_terminal_selection(
         .grid_ref(Point::History(PointCoordinate { x: end.x, y: end.y }))
         .map_err(|error| engine_error(error.to_string()))?;
     terminal
-        .set_selection(Some(&Selection::new(start_ref, end_ref, rectangle)))
+        .set_selection(Some(Selection::new(
+            terminal, start_ref, end_ref, rectangle,
+        )))
         .map(|_| ())
         .map_err(|error| engine_error(error.to_string()))
 }
 
 #[cfg(feature = "engine")]
 fn apply_gesture_event<'terminal>(
-    terminal: &'terminal libghostty_vt::Terminal<'_, '_>,
+    terminal: &'terminal libghostty_vt::Terminal<'_>,
     grid_ref: libghostty_vt::grid_ref::GridRef<'terminal>,
     event: SelectionGestureEvent,
     gesture: &mut Gesture<'_>,
@@ -465,7 +464,7 @@ fn apply_gesture_event<'terminal>(
 
 #[cfg(feature = "engine")]
 fn apply_gesture_press<'terminal>(
-    terminal: &'terminal libghostty_vt::Terminal<'_, '_>,
+    terminal: &'terminal libghostty_vt::Terminal<'_>,
     grid_ref: libghostty_vt::grid_ref::GridRef<'terminal>,
     event: SelectionGestureEvent,
     gesture: &mut Gesture<'_>,
@@ -489,7 +488,7 @@ fn apply_gesture_press<'terminal>(
 
 #[cfg(feature = "engine")]
 fn apply_gesture_drag<'terminal>(
-    terminal: &'terminal libghostty_vt::Terminal<'_, '_>,
+    terminal: &'terminal libghostty_vt::Terminal<'_>,
     grid_ref: libghostty_vt::grid_ref::GridRef<'terminal>,
     event: SelectionGestureEvent,
     gesture: &mut Gesture<'_>,
@@ -515,15 +514,15 @@ fn apply_gesture_drag<'terminal>(
 
 #[cfg(feature = "engine")]
 fn gesture_document_points(
-    terminal: &libghostty_vt::Terminal<'_, '_>,
+    terminal: &libghostty_vt::Terminal<'_>,
     selected: &Selection<'_>,
 ) -> Result<(EngineDocumentPoint, EngineDocumentPoint), EngineError> {
     let start = terminal
-        .point_from_grid_ref(&selected.start(), PointSpace::History)
+        .point_from_grid_ref(selected.start(), PointSpace::History)
         .map_err(|error| engine_error(error.to_string()))?
         .ok_or_else(|| engine_error("lost gesture start"))?;
     let end = terminal
-        .point_from_grid_ref(&selected.end(), PointSpace::History)
+        .point_from_grid_ref(selected.end(), PointSpace::History)
         .map_err(|error| engine_error(error.to_string()))?
         .ok_or_else(|| engine_error("lost gesture end"))?;
     Ok((

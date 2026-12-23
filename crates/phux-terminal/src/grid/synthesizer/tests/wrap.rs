@@ -7,14 +7,14 @@ use super::*;
 /// own synthesizer: a fresh one would drain the dirty bits its ticks use.
 fn view<'a>(
     synth: &mut SnapshotSynthesizer<'a>,
-    t: &GhosttyTerminal<'a, '_>,
+    t: &GhosttyTerminal<'a>,
 ) -> Result<(Vec<String>, Vec<u32>), SynthesisError> {
     let screen = synth.screen_state(t, 0)?;
     let wraps = screen.soft_wrap.map_or_default(|wrap| wrap.lines);
     Ok((screen.lines, wraps))
 }
 
-fn mirror_view(t: &GhosttyTerminal<'_, '_>) -> Result<(Vec<String>, Vec<u32>), SynthesisError> {
+fn mirror_view(t: &GhosttyTerminal<'_>) -> Result<(Vec<String>, Vec<u32>), SynthesisError> {
     view(&mut SnapshotSynthesizer::new()?, t)
 }
 

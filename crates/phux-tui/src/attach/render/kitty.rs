@@ -116,7 +116,7 @@ impl<'alloc> PaneKitty<'alloc> {
     /// written or removed, which drew over cells and forgets the front.
     pub(super) fn replay(
         &mut self,
-        terminal: &GhosttyTerminal<'alloc, '_>,
+        terminal: &GhosttyTerminal<'alloc>,
         front: &mut FrontBuffer,
         out: &mut impl Write,
         at: ((u16, u16), (u16, u16)),

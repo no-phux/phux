@@ -111,6 +111,7 @@ The command palette (<kbd>⌘K</kbd>, or <kbd>Ctrl+Shift+K</kbd> on Linux) finds
 | Command palette | `palette` | <kbd>⌘P</kbd> <kbd>⌘K</kbd> <kbd>⇧⌘P</kbd> | <kbd>Ctrl+Shift+P</kbd> <kbd>Ctrl+Shift+K</kbd> |
 | Find next | `find-next` | <kbd>⌘G</kbd> | <kbd>Ctrl+Shift+G</kbd> |
 | Find previous | `find-previous` | <kbd>⇧⌘G</kbd> | <kbd>Ctrl+Alt+Shift+G</kbd> |
+| Just the terminal UI | `bare` | <kbd>⌥⇧⌘T</kbd> | <kbd>Ctrl+Alt+Shift+T</kbd> |
 | Tab 1 | `tab-1` | <kbd>⌘1</kbd> | <kbd>Ctrl+Shift+1</kbd> |
 | Tab 2 | `tab-2` | <kbd>⌘2</kbd> | <kbd>Ctrl+Shift+2</kbd> |
 | Tab 3 | `tab-3` | <kbd>⌘3</kbd> | <kbd>Ctrl+Shift+3</kbd> |

@@ -99,7 +99,7 @@ fn checklist_long_tokens_wrap_and_copy_remains_verbatim() {
         let board = rune::clipboard::memory();
         rt.use_clipboard(&board);
         keyboard_focus(&mut rt, COPY);
-        assert!(rt.accessibility_action(COPY, rune::accesskit::Action::Click, None));
+        assert!(rt.accessibility_action(COPY, rune::a11y::Action::Click, None));
         settle_animations(&mut rt);
         complete(&rt, COPY, case, "Copied");
         assert_eq!(board.text().as_deref().map(String::as_str), Some(LONG));

@@ -40,6 +40,9 @@ pub struct AskRequest {
     pub suggestions: Vec<String>,
     /// Seconds the agent has already been waiting.
     pub elapsed_seconds: Option<u64>,
+    /// A screen for the person to open to answer: a document resource such
+    /// as a `pixel_surface`, by id (`@7` or `host/@7`).
+    pub surface: Option<String>,
     /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
     pub socket: Option<String>,
 }
@@ -63,6 +66,9 @@ pub struct AskedDocument<'a> {
     pub suggestions: &'a [String],
     /// Seconds the agent had already waited.
     pub elapsed_seconds: Option<u64>,
+    /// The screen to open to answer, when the ask named one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub surface: Option<String>,
 }
 
 impl AskedPayload {
@@ -77,6 +83,10 @@ impl AskedPayload {
             question: &self.question,
             suggestions: &self.suggestions,
             elapsed_seconds: self.elapsed_seconds,
+            surface: self
+                .resource
+                .as_ref()
+                .map(crate::selector::format_terminal_id),
         }
     }
 }
@@ -96,6 +106,22 @@ pub struct AskedPayload {
     pub suggestions: Vec<String>,
     /// Optional seconds the agent has already been waiting.
     pub elapsed_seconds: Option<u64>,
+    /// A document resource to open to answer, if any.
+    pub resource: Option<ResourceId>,
+}
+
+/// The resource a `--surface` / `surface` value names: an explicit `@N` or
+/// `host/@N`, since a document has no session path. The server checks it
+/// is a document.
+///
+/// # Errors
+///
+/// The value is not a resource id.
+pub fn parse_surface(raw: &str) -> Result<ResourceId, String> {
+    crate::selector::parse(raw)
+        .ok()
+        .and_then(|selector| selector.explicit_id())
+        .ok_or_else(|| format!("surface must be a resource id like @7, not '{raw}'"))
 }
 
 /// Report an agent ask for `pane` and wait for the server acknowledgement.
@@ -131,6 +157,7 @@ pub async fn report(
                 question: payload.question,
                 suggestions: payload.suggestions,
                 elapsed_seconds: payload.elapsed_seconds,
+                resource: payload.resource,
             },
         )
         .await?
@@ -171,6 +198,7 @@ fn reported_marker(question: CurrentQuestion) -> Option<AskMarker> {
             id,
             question,
             suggestions,
+            ..
         } => Some(AskMarker {
             id,
             question,
@@ -197,6 +225,7 @@ pub async fn withdraw(
         question: String::new(),
         suggestions: Vec::new(),
         elapsed_seconds: None,
+        resource: None,
     };
     match conn
         .request(1, command)
@@ -286,6 +315,20 @@ mod tests {
     use super::answer_events;
     use phux_protocol::input::InputEvent;
     use phux_protocol::input::paste::PasteTrust;
+
+    /// A surface is named by id; a session path names no document.
+    #[test]
+    fn a_surface_is_a_resource_id() {
+        use phux_protocol::ResourceId;
+        assert_eq!(super::parse_surface("@7"), Ok(ResourceId::local(7)));
+        assert_eq!(
+            super::parse_surface("mini/@7"),
+            Ok(ResourceId::satellite("mini", 7))
+        );
+        for raw in ["work", "work:1.0", ".", "@x", ""] {
+            assert!(super::parse_surface(raw).is_err(), "{raw}");
+        }
+    }
 
     /// The answer is typed verbatim, never re-interpreted as a key spec: `up`
     /// is a word here, not `ESC [ A`.

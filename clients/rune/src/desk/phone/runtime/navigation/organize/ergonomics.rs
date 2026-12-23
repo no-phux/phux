@@ -2,6 +2,27 @@
 use super::*;
 
 #[test]
+fn reconnect_blocks_session_mutations_even_for_already_queued_taps() {
+    use crate::desk::phone::navigation::{Held, Verb};
+    let (client, mut rt) = detailed();
+    open(&mut rt);
+    rt.update(|d, _| d.connection.status = phux_client_runtime::control::Status::Connecting);
+    settle_ticks(&mut rt);
+    for key in ["phone-session-add-2", "phone-session-new"] {
+        assert!(crate::ui::element(&rt, key).inert, "{key}");
+    }
+    let _ = client.take_outbound();
+    rt.update(|d, _| {
+        d.phone_held_pick(Held::Session(2), Verb::NewPane);
+        d.phone_held_pick(Held::Session(2), Verb::Close);
+        d.phone_create_session();
+    });
+    assert!(rt.state.phone_sessions_open());
+    assert!(rt.state.pending.is_none());
+    assert!(client.take_outbound().is_empty());
+}
+
+#[test]
 fn ergonomics_session_plus_starts_a_pane_without_a_hold_and_can_be_hidden() {
     let (client, mut rt) = detailed();
     open(&mut rt);

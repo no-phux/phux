@@ -33,17 +33,9 @@ const HUB = `# Build on phux
 ${ENTRY_POINTS}
 ## Agent state
 
-Agent state is evidence-ranked; screen is the floor.
-
-It has not been measured on a live Claude Code, Codex, OpenCode, or pi session, with or without an integration installed.
-
 ## Not shipped
 
-There is no published SDK or client library yet.
 [Not shipped](#not-shipped)
-There is no public SDK.
-There is no JSON socket.
-There is no example application.
 
 [examples](../examples/agents/README.md)
 [precedence](./program-sequences.md#precedence)
@@ -76,8 +68,10 @@ https://docs.phux.sh/llms.txt
 
 - [Build on phux](./building.md)
 ${ENTRY_POINTS}
-Agent state is evidence-ranked; screen is the floor. It has not been measured on a live Claude Code, Codex, OpenCode, or pi session.
-There is no public SDK. There is no JSON socket. There is no example application.
+## Limits
+
+[Agent state](./building.md#agent-state)
+[Client libraries](./building.md#not-shipped)
 `;
 
 beforeAll(() => {
@@ -153,16 +147,30 @@ test("drifted Entry points fail", () => {
   write("docs/building.md", hub);
 });
 
-test("a missing phrase, a banned phrase, and a missing hub file fail", () => {
-  write("docs/llms.txt", INDEX.replace("There is no JSON socket.", ""));
+test.each(["agent-state", "not-shipped"])("the index must link to #%s", (anchor) => {
+  const link = `](./building.md#${anchor})`;
+  write("docs/llms.txt", INDEX.replace(link, "](./building.md)"));
+  expect(checkLlms(repo)).toContain(`docs/llms.txt is missing: ${link}`);
+  write("docs/llms.txt", INDEX);
+});
+
+test.each(["program-sequences.md#precedence", "protocol.md#transports"])(
+  "the guide must point to %s",
+  (target) => {
+    const link = `](./${target})`;
+    write("docs/building.md", HUB.replace(link, "](./protocol.md)"));
+    expect(checkLlms(repo)).toContain(`docs/building.md is missing: ${link}`);
+    write("docs/building.md", HUB);
+  },
+);
+
+test("a banned phrase and a missing hub file fail", () => {
   write(
     "AGENTS.md",
     "## Building on phux\n\n[Build on phux](./docs/building.md)\nIt is seamless.\n",
   );
   const found = checkLlms(repo);
-  expect(found).toContain("docs/llms.txt is missing: There is no JSON socket.");
   expect(found).toContain("AGENTS.md has a banned phrase\n  4:It is seamless.");
-  write("docs/llms.txt", INDEX);
   write("AGENTS.md", "## Building on phux\n\n[Build on phux](./docs/building.md)\n");
   rmSync(join(repo, "docs/building.md"));
   expect(checkLlms(repo)).toEqual([`missing ${repo}/docs/building.md`]);

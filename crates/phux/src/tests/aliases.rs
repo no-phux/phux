@@ -2,6 +2,21 @@
 
 use super::*;
 
+#[test]
+fn decision_entry_points_follow_the_cartridge_feature() {
+    for line in [
+        "phux decision",
+        "phux decision list --json",
+        "phux decision rpc",
+    ] {
+        assert_eq!(
+            parse(line).is_ok(),
+            cfg!(feature = "decision-inbox"),
+            "{line}"
+        );
+    }
+}
+
 /// Parse `line` to its resolved [`Command`], panicking on any failure.
 fn parsed(line: &str) -> Command {
     parse(line)
@@ -115,8 +130,11 @@ fn no_unregistered_hidden_cli_surface() {
         // The bundled agent-stats hooks and previously installed copies.
         "phux agent-stats-worker",
         "phux agent stats",
-        // The Claude Code `SessionStart` hook `phux skill setup` installs.
+        // The Claude Code and Codex `SessionStart` hook `phux skill setup` installs.
         "phux skill session-start",
+        // Until 2.0 is released.
+        #[cfg(feature = "line2")]
+        "phux preview-upgrade",
         // Moved to integrations/minimal; it only says so, until 0.184.0.
         "phux host minimal",
     ];

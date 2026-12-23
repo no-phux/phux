@@ -35,6 +35,7 @@ mod palette;
 mod paths;
 mod perf;
 mod playground;
+mod prefs_value;
 #[cfg(feature = "native-qualification")]
 mod qualification;
 mod quick_look;

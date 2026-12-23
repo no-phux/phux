@@ -162,6 +162,25 @@ fn fold(
             reread = needs_reread;
             applied
         }
+        Incoming::Delta(delta) => oc.apply_delta(&delta, on),
+        Incoming::StepStreamed(step) => oc.apply_step_streamed(&step, on),
+        Incoming::PartLifecycle(part) => oc.apply_part_lifecycle(&part, on),
+        Incoming::ToolProgress {
+            session_id,
+            assistant_message_id,
+            id,
+            raw_metadata,
+            mut prepared,
+            ..
+        } => oc.apply_tool_progress(
+            &session_id,
+            &assistant_message_id,
+            &id,
+            raw_metadata.as_deref(),
+            &mut prepared,
+            on,
+        ),
+        Incoming::ToolEvent(event) => oc.apply_tool_event(event.as_ref(), on),
         Incoming::SendFailed { session, id, .. } => wrote && oc.remove_local_user(&session, &id),
         Incoming::Status(message) => {
             if let Some(active) = oc.active.clone() {

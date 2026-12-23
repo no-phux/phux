@@ -50,6 +50,7 @@ mod panes;
 mod path_query;
 mod resources;
 mod view;
+mod view_only;
 
 pub use attach::AttachPreference;
 use attach::Discovery;
@@ -221,9 +222,10 @@ pub struct Connection {
     path_results: Option<PathResults>,
     path_error: Option<String>,
     failed: bool,
-    /// The server refused this client's protocol major (or answered on
-    /// another); no redial can succeed until one side is updated.
-    version_refused: bool,
+    /// No redial can succeed: the server refused this client's protocol
+    /// major, or ended the connection's authorization (a revoked or expired
+    /// link).
+    refused: bool,
     render_visible: bool,
     attach_ready: bool,
     layout: Option<Layout>,
@@ -243,6 +245,9 @@ pub struct Connection {
     spawn_initial_size: bool,
     /// The server advertised `ORGANIZATION` in `HELLO_OK`.
     organization: bool,
+    /// The whoami request in flight, and whether its record granted no input.
+    whoami_pending: Option<u32>,
+    view_only: bool,
     attach_preference: AttachPreference,
     discovery: Discovery,
     /// The attached session's persistent key, when the server reports one.
@@ -296,7 +301,7 @@ impl Connection {
             path_results: None,
             path_error: None,
             failed: false,
-            version_refused: false,
+            refused: false,
             render_visible: false,
             attach_ready: false,
             layout: None,
@@ -311,6 +316,8 @@ impl Connection {
             pane_error: None,
             spawn_initial_size: false,
             organization: false,
+            whoami_pending: None,
+            view_only: false,
             attach_preference: AttachPreference::default(),
             discovery: Discovery::Idle,
             session_key: None,
@@ -340,11 +347,12 @@ impl Connection {
         self.failed
     }
 
-    /// Whether the failure was a protocol-major refusal, which a redial
-    /// cannot fix: the page should stop and say so instead of looping.
+    /// Whether the failure is one a redial cannot fix (a protocol-major
+    /// refusal, or revoked or expired authorization): the page should stop
+    /// and say so instead of looping.
     #[must_use]
-    pub const fn is_version_refused(&self) -> bool {
-        self.version_refused
+    pub const fn is_refused(&self) -> bool {
+        self.refused
     }
 
     /// The protocol the server answered `HELLO_OK` with, once negotiated.

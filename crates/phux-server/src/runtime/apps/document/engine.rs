@@ -165,8 +165,9 @@ impl<K: DocumentKind> ResourceFacet for DocumentHandle<K> {
     const KIND: ResourceKind = K::KIND;
 }
 
-/// A document has no grid to size, no input lease, and is not a record
-/// stream.
+/// A document has no grid to size and is not a record stream. A tree's or
+/// surface's input lease lives in the lease table alone, with no
+/// `TerminalControl` broadcast.
 impl<K: DocumentKind> ResourceOps for DocumentHandle<K> {
     fn retire(&self) -> Delivery {
         Box::pin(std::future::ready(()))

@@ -1,2 +1,3 @@
 ⠴ - Wait 20 seconds before answering… - Slow Count Then Delayed Capture Phrase - grok
 ⠙ - Responding - Count numbers 1-80 one per line - grok
+⠸ - Remove probe.txt as requested… - Delete probe.txt then reply ok - grok

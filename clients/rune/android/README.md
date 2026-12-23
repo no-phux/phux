@@ -1,13 +1,10 @@
 # The phux app on Android
 
-Rune's own Android host (`dev.rune.RuneActivity` and `RuneView`, shipped in
-the Rune checkout) owns the surface, the Choreographer, system text input,
-accessibility, credentials, links and the document picker. This crate is the
-shared library that host loads: `rune::android_main!` runs
-`phux_rune::handset::run`, the same `Desk` and phone view the iOS host embeds,
-with Rune drawing every control (`HostKind::Rune`). Pairing, enrollment and
-saved computers are Rust (`src/handset/`). There is no app-owned Kotlin, no
-second renderer and no desktop CLI bootstrap.
+Rune's `RuneActivity` loads the Rust library built here. Android supplies
+input, accessibility, credentials and file pickers. Rust handles pairing
+and draws the [phone interface](../MOBILE.md) shared with iOS.
+
+For LAN connections, check [Android permissions](../MOBILE_GAPS.md#android).
 
 ## Build
 
@@ -17,16 +14,16 @@ cargo xtask android build --release --out build/android-kit   # from clients/run
 ```
 
 The NDK comes from `ANDROID_NDK_HOME`, `ANDROID_NDK_ROOT`, or the newest one
-under `$ANDROID_HOME/ndk` (`~/Library/Android/sdk/ndk` on macOS). The kit is:
+under `$ANDROID_HOME/ndk` (`~/Library/Android/sdk/ndk` on macOS). The kit:
 
 | Path | What |
-|---|---|
+| --- | --- |
 | `jniLibs/<abi>/libphux_rune_android.so` | The app, per ABI (`arm64-v8a`, `x86_64`) |
 | `java/dev/rune/` | Rune's Android host, from the locked Rune checkout |
-| `AndroidManifest.xml` | This directory's manifest: the activity, links, permissions |
+| `AndroidManifest.xml` | This directory's manifest: activity, links, permissions |
 | `proguard-rules.pro` | Rune's keep rules for what JNI reaches |
-| `assets/` | `LICENSE`, `NOTICE` and the shipped crates' `THIRD-PARTY-NOTICES.txt` |
-| `kit.json` | ABIs, profile and the minimum SDK |
+| `assets/` | `LICENSE`, `NOTICE` and shipped crates' `THIRD-PARTY-NOTICES.txt` |
+| `kit.json` | ABIs, profile and minimum SDK |
 
 The kit carries no identity, version or signing. phux-mobile's Gradle build
 (`android/app` there) adds the Play identity, launcher icon and upload key,

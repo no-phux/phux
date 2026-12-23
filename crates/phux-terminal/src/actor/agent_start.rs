@@ -10,7 +10,7 @@ use phux_core::screen::ScreenState;
 /// row as output scrolls it into history.
 #[derive(Debug)]
 pub(super) struct AgentStart {
-    pin: TrackedGridRef,
+    pin: TrackedGridRef<'static>,
     /// The pin is on the alternate screen.
     alternate: bool,
 }
@@ -26,7 +26,7 @@ pub(super) struct SinceAgent {
 
 impl AgentStart {
     /// Pin the cursor's row; `None` when the terminal cannot say where it is.
-    pub(super) fn mark(terminal: &GhosttyTerminal<'_, '_>) -> Option<Self> {
+    pub(super) fn mark(terminal: &GhosttyTerminal<'static>) -> Option<Self> {
         let y = terminal.cursor_y().ok()?;
         let pin = terminal
             .track_grid_ref(Point::Active(Coordinate {
@@ -41,7 +41,7 @@ impl AgentStart {
     /// What `terminal` shows of the agent's output, or `None` when this pin
     /// cannot tell (another terminal, or the agent's alternate screen is
     /// gone).
-    pub(super) fn since(&self, terminal: &GhosttyTerminal<'_, '_>) -> Option<SinceAgent> {
+    pub(super) fn since(&self, terminal: &GhosttyTerminal<'_>) -> Option<SinceAgent> {
         let alternate = terminal.active_screen().ok()? == Screen::Alternate;
         if alternate != self.alternate {
             // Pinned on the primary screen: the agent drew all of the

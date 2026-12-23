@@ -24,6 +24,7 @@ use tokio::sync::{broadcast, oneshot};
 use tokio_util::sync::CancellationToken;
 
 pub mod companions;
+pub mod creator;
 pub mod cwd_query;
 pub mod event_sink;
 pub mod handoff_env;

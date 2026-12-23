@@ -1,4 +1,5 @@
 use super::ServerState;
+use crate::runtime::standing::StandingHandle;
 
 impl ServerState {
     /// Install the `[[startup]]` supervisor handle. Called once, when the
@@ -13,23 +14,29 @@ impl ServerState {
         self.plugin_startup.as_ref()
     }
 
-    /// Install the standing-mirror supervisor's reload doorbell.
-    pub(crate) fn set_standing_mirrors(&mut self, reload: std::sync::Arc<tokio::sync::Notify>) {
-        self.standing_mirrors = Some(reload);
+    /// Install the supervisor of standing mirrors and producers.
+    pub(crate) fn set_standing(&mut self, standing: StandingHandle) {
+        self.standing = Some(standing);
     }
 
-    /// The standing-mirror supervisor's reload doorbell, once installed.
-    #[must_use]
-    pub(crate) const fn standing_mirrors(&self) -> Option<&std::sync::Arc<tokio::sync::Notify>> {
-        self.standing_mirrors.as_ref()
+    /// The config a reload diffs against, by top-level section.
+    pub(crate) const fn config_sections_mut(&mut self) -> &mut crate::runtime::ConfigSections {
+        &mut self.config_sections
     }
 }
 
 impl super::SharedState {
-    /// Ring the standing-mirror supervisor's reload doorbell, once installed.
-    pub(crate) fn request_standing_reload(&self) {
-        if let Some(reload) = self.with(|s| s.standing_mirrors().cloned()) {
-            reload.notify_one();
+    /// Have the standing supervisor, once installed, look at once.
+    pub(crate) fn wake_standing(&self) {
+        if let Some(standing) = self.with(|s| s.standing.clone()) {
+            standing.wake();
         }
+    }
+
+    /// Apply the standing entries again; every one left unapplied, with why.
+    pub(crate) fn reload_standing(&self) -> Vec<String> {
+        // Called outside the lock, which starting a pane takes.
+        self.with(|s| s.standing.clone())
+            .map_or_else(Vec::new, |standing| standing.reload(self))
     }
 }

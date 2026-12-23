@@ -1,13 +1,15 @@
 //! What each runtime event does to the window.
 
 use phux_client_runtime::Client;
+
 use phux_client_runtime::control::{Event, Observation};
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::DetachReason;
+use phux_protocol::wire::frame::{DetachReason, ErrorCode};
 use rune::Tx;
 
 use super::{Desk, NoticeKind};
 
+mod closed;
 mod receipts;
 mod spawn;
 #[cfg(test)]
@@ -37,7 +39,7 @@ impl Desk {
         let mut changed = observation.status != self.connection.status;
         if observation.connection_epoch != self.connection.epoch {
             self.connection.split_picker = None;
-            changed |= self.retire_pending();
+            changed |= self.retire_pending() | self.forget_endings();
             self.connection.resources.clipboard_reads.retire_terminals();
             if let Some(panel) = self.quick.as_mut() {
                 panel.forget_move();
@@ -61,6 +63,9 @@ impl Desk {
             for pane in &topology.panes {
                 self.activities.marked(&pane.terminal_id, pane.unseen);
             }
+            let first = self.connection.topology.is_none();
+            let listed = topology.panes.iter().map(|pane| &pane.terminal_id);
+            self.connection.resources.lifetimes.listed(listed, first);
             self.connection.topology = Some(topology);
             self.hide_held_sessions();
             changed = true;
@@ -88,13 +93,18 @@ impl Desk {
         // Qualify this observation's handles without sampling a newer HELLO
         // for an old batch. The epoch and identity are read under one lock.
         let scope = client.with_control(|control| {
-            (control.connection_epoch() == observation.connection_epoch)
-                .then(|| control.server().map(|server| server.id.clone()))
+            (control.connection_epoch() == observation.connection_epoch).then(|| {
+                (
+                    control.server().map(|server| server.id.clone()),
+                    control.attached_client_id(),
+                )
+            })
         });
-        let Some(scope) = scope else {
+        let Some((scope, own_client)) = scope else {
             return Observed::default();
         };
-        let mut changed = false;
+        let mut changed = self.connection.view_size.own_client != own_client;
+        self.connection.view_size.own_client = own_client;
         if observation.topology.is_some()
             && observation.status == phux_client_runtime::control::Status::Attached
         {
@@ -134,7 +144,9 @@ impl Desk {
 
     pub(super) fn apply(&mut self, client: &Client, event: Event, tx: &mut Tx) -> bool {
         let on_screen = self.visible_panes();
+        let focused_before = self.focused_alert_before(&event, &on_screen);
         let marked = self.activities.apply(&event, &on_screen);
+        self.alert_focused_edge(&event, focused_before);
         let rang = self.ring_in_view(&event, &on_screen, tx);
         let inbox = self.inbox_event(client, &event);
         marked | rang | inbox | self.apply_view(client, event, tx)
@@ -224,6 +236,7 @@ impl Desk {
                 let extension = false;
                 extension
                     | self.session_creation_outcome(client, operation, &outcome)
+                    | self.ending_outcome(operation, &outcome)
                     | self.restore_outcome(operation, &outcome)
                     | self.quick_move_outcome(client, operation, &outcome)
                     | self.sidebar_move_outcome(client, operation, &outcome)
@@ -287,6 +300,7 @@ impl Desk {
                 exit_status,
                 ..
             } => {
+                self.connection.resources.lifetimes.exited(&terminal_id);
                 self.popup_ended(client, &terminal_id)
                     | self.producer_ended(&terminal_id, exit_status)
             }
@@ -325,6 +339,14 @@ impl Desk {
                 self.link.ended = None;
                 true
             }
+            Event::ServerError {
+                code: ErrorCode::Unavailable,
+                message,
+                request_id: None,
+            } => {
+                self.close_kept(&message);
+                true
+            }
             Event::OrganizationUnavailable { .. } => {
                 self.link.org_unavailable = Some(self.connection.epoch);
                 true
@@ -349,7 +371,7 @@ impl Desk {
             }
             Event::Attached { .. } => {
                 self.connection.in_view.clear();
-                if self.connection.size_locked {
+                if self.connection.view_size.locked {
                     self.claim_size_lock(true);
                 }
                 // ATTACHED lists hub-local panes only. Fetch the host
@@ -384,12 +406,13 @@ impl Desk {
                     });
                 if answered && let Some(reason) = error {
                     self.abandon_unplaced_split(&terminal_id);
-                    self.say(NoticeKind::Error, format!("Couldn't open a pane: {reason}"));
+                    self.handle_pane_open_failure(&terminal_id, &reason);
                 }
                 answered
             }
             Event::CommandResult { request_id, result } => {
-                self.reopen_result(request_id, &result)
+                self.ending_result(client, request_id, &result)
+                    || self.reopen_result(request_id, &result)
                     || self.session_preview_result(request_id, &result)
                     || self.document_input_result(request_id, &result)
                     || self.document_subscription_result(client, request_id, result)
@@ -407,44 +430,42 @@ impl Desk {
         }
     }
 
-    fn resource_closed(&mut self, client: &Client, id: &ResourceId, exit: Option<i32>) -> bool {
-        let producer = self.producer_ended(id, exit);
-        let document = self.forget_document(client, id);
-        self.connection.tabs.recent.retain(|left| left != id);
-        // The next of a closing tab, asked for a moment ago.
-        let pending = self.connection.shown.is_none()
-            && self
-                .connection
-                .wanted
-                .as_ref()
-                .is_some_and(|(wanted, _)| wanted == id);
-        if self
+    fn handle_pane_open_failure(&mut self, terminal_id: &ResourceId, reason: &str) {
+        let pane = self
             .connection
-            .shown
+            .topology
             .as_ref()
-            .is_some_and(|s| &s.resource == id)
-            || pending
-        {
-            let closed = std::slice::from_ref(id);
-            let next = self.after_closing(closed);
-            self.close_shown(client, closed);
-            self.drop_leaf(id);
-            if let Some(next) = next {
-                self.want_automatic(next);
-            }
-            return true;
-        }
-        self.drop_leaf(id);
-        let other = self.connection.others.remove(id);
-        if let Some(view) = other.flatten() {
-            let _ = client.destroy_view(view);
-        }
-        let cancelled = self
+            .and_then(|topology| topology.pane(terminal_id));
+        let text = pane.map_or_else(
+            || format!("Couldn't open a pane: {reason}"),
+            |pane| {
+                format!(
+                    "Couldn't open {}: {reason}",
+                    crate::palette::pane_label(pane)
+                )
+            },
+        );
+        let session_id = pane.map(|pane| pane.session_id);
+        self.say(NoticeKind::Error, text);
+        let wanted = self
             .connection
             .wanted
-            .take_if(|(wanted, _)| wanted == id)
-            .is_some();
-        producer || document || other.is_some() || cancelled
+            .as_ref()
+            .is_some_and(|(wanted, _)| wanted == terminal_id);
+        if wanted
+            && let Some(session_id) = session_id
+            && self.shown_session() != Some(session_id)
+            && let Some(fallback) = self.fallback_session_pane(session_id, terminal_id)
+        {
+            self.want_automatic(fallback);
+        }
+    }
+
+    fn fallback_session_pane(&self, session_id: u32, failed: &ResourceId) -> Option<ResourceId> {
+        let topology = self.connection.topology.as_ref()?;
+        super::sessions::default_pane(topology, session_id, |id| {
+            id == failed || self.recently_closed(id) || self.current_view_refused(id)
+        })
     }
 }
 

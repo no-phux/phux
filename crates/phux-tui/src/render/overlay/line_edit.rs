@@ -12,6 +12,11 @@ pub(crate) struct LineEdit {
 }
 
 impl LineEdit {
+    #[cfg(feature = "decision-inbox")]
+    pub(crate) fn split_at_cursor(&self) -> (&str, &str) {
+        self.text.split_at(self.cursor)
+    }
+
     /// The current text.
     #[must_use]
     pub(crate) fn as_str(&self) -> &str {

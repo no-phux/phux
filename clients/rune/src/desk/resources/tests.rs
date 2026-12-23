@@ -88,6 +88,15 @@ fn seed(client: &Client, records: &[ResourceRecord]) -> Option<u32> {
 }
 
 fn install_arrangement(client: &Client, records: &[ResourceRecord], doc: &ArrangementDoc) {
+    install_arrangement_at(client, records, doc, 1);
+}
+
+fn install_arrangement_at(
+    client: &Client,
+    records: &[ResourceRecord],
+    doc: &ArrangementDoc,
+    revision: u64,
+) {
     let request = client
         .with_control(|control| control.fetch_arrangement(arrangement()))
         .unwrap();
@@ -96,7 +105,7 @@ fn install_arrangement(client: &Client, records: &[ResourceRecord], doc: &Arrang
     let value = ArrangementValue::new(
         arrangement(),
         ArrangementOwner::Session(session()),
-        Revision::new(1),
+        Revision::new(revision),
         document,
     );
     answer(client, request, CommandValue::Arrangement(Box::new(value)));
@@ -190,7 +199,7 @@ fn publish_tree(client: &Client, json: &[u8]) {
 fn image_draws(rt: &Runtime<Desk>) -> impl Iterator<Item = &rune::render::Instance> {
     rt.instances
         .iter()
-        .filter(|i| i.params[1] == rune::render::KIND_IMAGE)
+        .filter(|i| i.kind() == Some(rune::render::Kind::Image))
 }
 
 fn step(rt: &mut Runtime<Desk>) {
@@ -512,6 +521,7 @@ fn mixed_layout_keeps_terminal_view_and_readonly_secondary_document() {
 
 mod addressable;
 mod closing;
+mod exited;
 mod input;
 mod lifecycle;
 mod native;

@@ -174,6 +174,12 @@ pub(super) fn encode_launch(launch: &LaunchSpec, enc: &mut Encoder<'_>) {
     if let Some(restore) = &launch.restore {
         enc.write_field(field::org_launch::RESTORE, restore);
     }
+    if let Some((cols, rows)) = launch.size {
+        enc.write_field_with(field::org_launch::SIZE, |e| {
+            e.write_u16_be(cols);
+            e.write_u16_be(rows);
+        });
+    }
 }
 
 pub(super) fn decode_launch(value: &[u8]) -> Result<LaunchSpec, DecodeError> {
@@ -194,6 +200,10 @@ pub(super) fn decode_launch(value: &[u8]) -> Result<LaunchSpec, DecodeError> {
                 return Err(DecodeError::OrganizationLimitExceeded);
             }
             launch.restore = Some(value.to_vec());
+        }
+        field::org_launch::SIZE => {
+            let mut size = Decoder::new(value);
+            launch.size = Some((size.read_u16_be()?, size.read_u16_be()?));
         }
     });
     Ok(launch)

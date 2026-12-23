@@ -21,8 +21,11 @@ use super::{WatchEvent, WatchItem};
 pub struct FleetSubscription {
     pub(crate) conn: Connection,
     pub(crate) terminals: HashSet<ResourceId>,
-    pending: VecDeque<FrameKind>,
+    pub(super) pending: VecDeque<FrameKind>,
     last_seen: HashMap<ResourceId, AgentRecord>,
+    /// A terminal's subscriptions are being sent. Still set at the next call
+    /// when that one was dropped before they were out.
+    subscribing: bool,
 }
 
 impl FleetSubscription {
@@ -33,7 +36,9 @@ impl FleetSubscription {
         if !terminal.is_local() || !self.terminals.insert(terminal.clone()) {
             return Ok(false);
         }
+        self.subscribing = true;
         subscribe_records(&mut self.conn, &terminal).await?;
+        self.subscribing = false;
         Ok(true)
     }
 
@@ -46,7 +51,22 @@ impl FleetSubscription {
     }
 
     /// The next watch item, or `None` when the server closes the stream.
+    ///
+    /// Dropping this before it is ready loses nothing silently. When that cut
+    /// off the subscriptions of a terminal that just started, its event is gone
+    /// and a frame may be half sent, so every later call fails and the caller
+    /// subscribes afresh, which lists that terminal.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AttachError`] on a transport failure or after such a cut.
     pub async fn recv_item(&mut self) -> Result<Option<WatchItem>, AttachError> {
+        if self.subscribing {
+            return Err(AttachError::Io(std::io::Error::new(
+                std::io::ErrorKind::Interrupted,
+                "following a new pane was cut off; subscribe again",
+            )));
+        }
         loop {
             let frame = match self.pending.pop_front() {
                 Some(frame) => Ok(frame),
@@ -196,6 +216,7 @@ pub(super) async fn subscribe_fleet_on(
         terminals,
         pending: interleaved.into(),
         last_seen: HashMap::new(),
+        subscribing: false,
     })
 }
 

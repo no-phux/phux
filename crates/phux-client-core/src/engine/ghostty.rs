@@ -20,7 +20,6 @@ use libghostty_vt::{
     Error as SnapshotError, Terminal as GhosttyTerminal,
     color::{Palette, PaletteIndex, Rgb as RgbColor},
     effect::ClipboardWrite,
-    fmt::Formatter,
     grid_ref::TrackedGridRef,
     point::{Coordinate as PointCoordinate, Point, Space as PointSpace},
     screen::CellWide,
@@ -142,7 +141,7 @@ pub struct TerminalTheme {
 /// Install `theme` as `terminal`'s defaults, or clear them back to
 /// libghostty's built-ins (the renderer's own fallback) with `None`.
 fn apply_terminal_theme(
-    terminal: &mut GhosttyTerminal<'_, '_>,
+    terminal: &mut GhosttyTerminal<'_>,
     theme: Option<&TerminalTheme>,
 ) -> Result<(), GhosttyEngineError> {
     let palette = theme.map(|theme| {

@@ -4,17 +4,19 @@
 use opencode_kit::client::{Ticket, TicketKind, Write};
 use opencode_kit::model::{Attachment, Pending};
 use opencode_kit::prompt::Prompt;
+use opencode_pickers::PickerHost;
 use rune::{El, FileDialogOptions, Key, KeyEvent, TextEdit, Tx, col, row, spacer, text};
 use session_view::TimelineHost;
 use session_view::composer::{self, ComposerHost, attach_button};
 use session_view::dock::{self, DockHost};
 use session_view::palette::Pal;
-use session_view::pickers::PickerHost;
 
 use super::{
     Outgoing, UNCONFIRMED, acp_holds, attach, guard_approval, lane, slash, writable_front,
 };
 use crate::desk::Desk;
+
+mod requests;
 
 impl ComposerHost for Desk {
     fn composer_edit(&self) -> &TextEdit {
@@ -116,7 +118,7 @@ impl ComposerHost for Desk {
             tx.motion(session_view::roll::SLIDE);
             tx.follow_edge();
         }
-        let edit = self.composer_edit_mut();
+        let edit = <Self as ComposerHost>::composer_edit_mut(self);
         let focused = edit.focused;
         *edit = TextEdit::default();
         edit.focused = focused;
@@ -177,16 +179,12 @@ impl ComposerHost for Desk {
         if width < 440.0 {
             let height = phux_design::tokens::SPACE.row_h;
             items.push(super::super::view::compact_choices(self, p, height));
-            items.extend(session_view::pickers::view::speed_trigger(self, p, false));
+            items.extend(opencode_pickers::view::speed_trigger(self, p, false));
         } else {
-            items.extend(session_view::pickers::view::triggers(self, p));
+            items.extend(opencode_pickers::view::triggers(self, p));
             items.push(spacer().key("room").min_w(0.0));
         }
         items
-    }
-
-    fn composer_set_hovered(&mut self, hovered: bool) {
-        self.pickers_mut().composer_hovered = hovered;
     }
 
     fn composer_attachments(&self) -> &[Attachment] {
@@ -252,7 +250,7 @@ impl ComposerHost for Desk {
         });
     }
 
-    fn composer_below_toolbar(&self, p: &Pal) -> Option<El> {
+    fn composer_before_editor(&self, p: &Pal) -> Option<El> {
         let session = self.features.opencode.active.as_ref()?;
         let compose = &self.features.opencode.compose;
         let (words, color) = match (compose.outgoing.get(session), compose.note.get(session)) {
@@ -329,7 +327,7 @@ impl ComposerHost for Desk {
             return true;
         }
         if ev.key == Key::Escape {
-            self.composer_edit_mut().focused = false;
+            <Self as ComposerHost>::composer_edit_mut(self).focused = false;
             tx.blur();
             return true;
         }
@@ -345,7 +343,7 @@ impl ComposerHost for Desk {
             }
         }
         if self.phone.is_some() && ev.key == Key::Enter {
-            let edit = self.composer_edit_mut();
+            let edit = <Self as ComposerHost>::composer_edit_mut(self);
             if !edit.is_composing() {
                 edit.insert("\n");
                 self.composer_on_change(tx);
@@ -361,11 +359,15 @@ impl ComposerHost for Desk {
 
     fn composer_face(&self, p: &Pal) -> Option<Vec<El>> {
         let face = dock::face(self, p)?;
+        let key = dock::permission::rendered_id(self).map_or_else(
+            || "opencode-dock".to_owned(),
+            |id| super::permission_key(self, &id),
+        );
         // One parent, so the approval guard sees every key the dock's
         // buttons would before they do.
         Some(vec![
             col()
-                .key("opencode-dock")
+                .key(key)
                 .w_full()
                 .on_key_preview(guard_approval)
                 .children(face),
@@ -377,7 +379,7 @@ impl ComposerHost for Desk {
     }
 
     fn composer_face_transition(&self) -> rune::Transition {
-        dock::face_transition(self.knobs())
+        dock::face_transition(TimelineHost::knobs(self))
     }
 }
 
@@ -453,148 +455,5 @@ fn phone_action(
         button.focusable(true).on_press(action)
     } else {
         button
-    }
-}
-
-impl DockHost for Desk {
-    fn dock_refocus(&self) -> bool {
-        self.phone.is_none()
-    }
-
-    fn dock(&self) -> &dock::Dock {
-        &self.features.opencode.compose.dock
-    }
-
-    fn dock_mut(&mut self) -> &mut dock::Dock {
-        &mut self.features.opencode.compose.dock
-    }
-
-    fn dock_pending(&self, id: &str) -> Vec<Pending> {
-        let Some(front) = writable_front(self) else {
-            return Vec::new();
-        };
-        let oc = &self.features.opencode;
-        let acp = acp_holds(self, front);
-        oc.compose
-            .pending
-            .iter()
-            .filter(|p| oc.compose.under(p.session(), id))
-            .filter(|p| !(acp && matches!(p, Pending::Permission { .. })))
-            .cloned()
-            .collect()
-    }
-
-    fn dock_parent(&self, id: &str) -> Option<String> {
-        self.features
-            .opencode
-            .compose
-            .parents
-            .get(id)
-            .cloned()
-            .flatten()
-    }
-
-    fn dock_session_label(&self, id: &str) -> Option<String> {
-        self.session_title(id)
-    }
-
-    fn dock_reply_permission(&mut self, id: &str, decision: &str) {
-        let Some(session) = self.request_session(id) else {
-            return;
-        };
-        let write = Write::Permission {
-            session,
-            request: id.to_owned(),
-            decision: decision.to_owned(),
-        };
-        self.send_answer(id, write);
-    }
-
-    fn dock_submit_form(&mut self, id: &str) {
-        let compose = &self.features.opencode.compose;
-        let Some(Pending::Form {
-            session,
-            directory,
-            fields,
-            ..
-        }) = compose.pending.iter().find(|p| p.id() == id).cloned()
-        else {
-            return;
-        };
-        let Some(answer) = compose.dock.answer(id, &fields) else {
-            return;
-        };
-        let write = Write::Form {
-            session,
-            form: id.to_owned(),
-            answer,
-            directory,
-        };
-        self.send_answer(id, write);
-    }
-
-    fn dock_dismiss_form(&mut self, id: &str) {
-        let Some(Pending::Form {
-            session, directory, ..
-        }) = self
-            .features
-            .opencode
-            .compose
-            .pending
-            .iter()
-            .find(|p| p.id() == id)
-            .cloned()
-        else {
-            return;
-        };
-        let write = Write::CancelForm {
-            session,
-            form: id.to_owned(),
-            directory,
-        };
-        self.send_answer(id, write);
-    }
-
-    fn dock_waiting(&self, id: &str) -> bool {
-        let compose = &self.features.opencode.compose;
-        compose.pending.iter().any(|p| p.id() == id)
-    }
-
-    fn dock_busy(&self, id: &str) -> bool {
-        self.features.opencode.compose.replying.contains_key(id)
-    }
-}
-
-impl Desk {
-    /// The session that raised request `id`.
-    fn request_session(&self, id: &str) -> Option<String> {
-        let compose = &self.features.opencode.compose;
-        let p = compose.pending.iter().find(|p| p.id() == id)?;
-        Some(p.session().to_owned())
-    }
-
-    /// Send a dock answer, its buttons off until OpenCode settles it. Guards
-    /// against duplicate submission and verifies the request is still an
-    /// admissible pending decision for the current front pane.
-    fn send_answer(&mut self, id: &str, write: Write) {
-        if self.features.opencode.compose.replying.contains_key(id) {
-            return;
-        }
-        let Some(active) = self.features.opencode.active.clone() else {
-            return;
-        };
-        if !self.dock_pending(&active).iter().any(|p| p.id() == id) {
-            return;
-        }
-        let Some((_, lane, receipt_lane)) = lane(self) else {
-            return;
-        };
-        if lane.send(write).is_ok() {
-            self.features
-                .opencode
-                .compose
-                .replying
-                .insert(id.to_owned(), receipt_lane);
-        }
     }
 }

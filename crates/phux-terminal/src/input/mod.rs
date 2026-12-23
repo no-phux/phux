@@ -71,7 +71,7 @@ impl InputEncoderSnapshot {
     /// Capture every terminal mode and dimension read by key, mouse, focus,
     /// and paste encoding.
     pub(crate) fn capture(
-        terminal: &GhosttyTerminal<'_, '_>,
+        terminal: &GhosttyTerminal<'_>,
         cell_px: (u16, u16),
         key: &mut PerTerminalKeyEncoder,
         mouse: &mut PerTerminalMouseEncoder,

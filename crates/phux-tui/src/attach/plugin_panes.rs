@@ -189,6 +189,7 @@ mod tests {
             themes: Vec::new(),
             startup: Vec::new(),
             ui: None,
+            skipped: Vec::new(),
         }
     }
 

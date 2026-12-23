@@ -16,15 +16,15 @@ fn record(name: &str, kind: Option<&str>) -> AgentRecord {
 #[test]
 fn key_specs_pass_or_refuse_the_whole_batch() {
     assert_eq!(
-        validate_key_specs(&keys(&["Enter", "C-c", "M-x", "yes please", "Up"])),
+        phux_client::send_keys::check_keys(&keys(&["Enter", "C-c", "M-x", "yes please", "Up"])),
         Ok(())
     );
-    let err = validate_key_specs(&keys(&["approve", "Enter", "C-cc"]))
+    let err = phux_client::send_keys::check_keys(&keys(&["approve", "Enter", "C-cc"]))
         .expect_err("`C-cc` must not be accepted as literal text");
     assert_eq!((err.index, err.spec.as_str()), (2, "C-cc"));
     for spec in ["C-", "M-", "c-esc2", "C-\u{e9}", "PageUpp", ""] {
         assert!(
-            validate_key_specs(&keys(&[spec])).is_err(),
+            phux_client::send_keys::check_keys(&keys(&[spec])).is_err(),
             "'{spec}' must be refused rather than typed literally"
         );
     }

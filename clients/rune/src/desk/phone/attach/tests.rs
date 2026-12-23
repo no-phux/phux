@@ -193,6 +193,48 @@ fn a_pick_delivered_during_transport_recovery_is_not_queued_for_the_next_server(
 }
 
 #[test]
+fn leaving_and_returning_before_a_clipboard_reply_retires_only_the_text() {
+    let replica = replica();
+    let mut desk = phone_with(&replica);
+    replica.show(&mut desk);
+    let a = &replica.terminal;
+    let b = ResourceId::local(2);
+    desk.connection
+        .others
+        .insert(b.clone(), Some(replica.views[1]));
+    let id = ask(&mut desk);
+    desk.focus_pane(a);
+    assert_eq!(desk.current_paste_terminal(id).as_ref(), Some(a));
+    desk.focus_pane(&b);
+    assert_eq!(desk.shown_resource(), Some(&b));
+    desk.focus_pane(a);
+    assert_eq!(desk.shown_resource(), Some(a));
+    desk.paste_from_rune(id, "private\ntext");
+    assert!(desk.pending.is_none());
+    assert!(notice(&desk).contains("Paste expired"));
+    desk.attach_from_host(id, "png", Some(vec![1]));
+    assert_eq!(targets(&desk), std::slice::from_ref(a));
+}
+
+#[test]
+fn clipboard_text_expires_on_supersession_or_same_server_reconnect() {
+    let replica = replica();
+    let mut desk = phone_with(&replica);
+    let first = ask(&mut desk);
+    let second = ask(&mut desk);
+    assert_eq!(desk.current_paste_terminal(first), None);
+    let pane = Some(ResourceId::local(1));
+    assert_eq!(desk.current_paste_terminal(second), pane);
+    replica.replace_server(1);
+    desk.connection.view_epoch = replica
+        .client
+        .with_control(|control| control.connection_epoch());
+    assert_eq!(desk.current_paste_terminal(second), None);
+    let fresh = ask(&mut desk);
+    assert_eq!(desk.current_paste_terminal(fresh), pane);
+}
+
+#[test]
 fn a_pick_survives_same_server_recovery_but_not_a_new_incarnation() {
     let replica = replica();
     let mut desk = phone_with(&replica);

@@ -305,7 +305,7 @@ impl ServerState {
             && self
                 .org()
                 .resources()
-                .any(|r| r.provenance.parent == Some(report.resource))
+                .any(|r| self.org().bound_to(r) == Some(report.resource))
         {
             return Err(());
         }

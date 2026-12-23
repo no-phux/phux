@@ -175,10 +175,8 @@ impl Registry {
     }
 
     fn link_parent(&mut self, r: &Resource) {
-        let parent = r
-            .provenance
-            .parent
-            .and_then(|p| self.resource_ids.get(&p).copied());
+        let parent = self.org.bound_to(r);
+        let parent = parent.and_then(|p| self.resource_ids.get(&p).copied());
         if let Some(d) = self
             .resource_ids
             .get(&r.key)

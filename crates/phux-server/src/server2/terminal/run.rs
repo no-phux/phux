@@ -1,0 +1,376 @@
+//! One program in a terminal.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use phux_core::block::{BlockKey, Opaque, Outcome, RunId};
+use phux_core::{ExitOutcome, ProcIdentity};
+use phux_protocol::v2::terminal::{HISTORY_STEP, USUAL_HISTORY, read_older};
+use phux_protocol::wire::frame::AgentEvent;
+use phux_resource::creator::{
+    Answer, AnswerVerdict, BlockIo, BlockPort, Call, CallFailed, Cut, CutWhy, Gone, Input,
+    InputVerdict, Local, MAX_DIRECTORY_BYTES, MAX_STATUS_TEXT_BYTES, OpenView, Refused, Size,
+    SizeUnit, Started, Status, Stop, StreamWriter, ViewFailed, ViewStart,
+};
+use phux_resource::event_sink::EventSource;
+use phux_resource::{ResourceOutput, ResyncReason};
+use phux_terminal_api::EngineBundle;
+use phux_terminal_api::actor::{
+    ResizeRequest, SnapshotRequest, TerminalHandle, TerminalResource as _,
+};
+use tokio::sync::{broadcast, oneshot};
+use tokio_util::sync::CancellationToken;
+
+use super::start::cells;
+use super::typing;
+use super::{Runs, SCREEN, VT, lock, named, no_such_method, ready};
+use crate::server2::before;
+
+/// Most lines of history in any picture.
+const MOST_HISTORY: u32 = 128 * HISTORY_STEP;
+
+/// How often the most that fits is looked for once something does.
+const CLOSER: u32 = 3;
+
+/// Most bytes in a picture.
+const PICTURE_BYTES: usize = 8 * 1024 * 1024;
+
+/// One program, and what draws it.
+#[derive(Debug)]
+pub(super) struct Run {
+    key: (BlockKey, RunId),
+    port: BlockPort,
+    terminal: TerminalHandle,
+    typed: typing::Queue,
+    proc: Option<ProcIdentity>,
+    /// Ends the engine, and the program with it.
+    token: CancellationToken,
+    /// The program is gone.
+    over: AtomicBool,
+    /// What it last looked like, once it is over.
+    last: Mutex<Option<Cut>>,
+}
+
+impl Run {
+    /// Follow an engine that was just built. Its program runs already, and
+    /// nothing it says is lost: the engine reads it only once this has
+    /// subscribed.
+    pub(super) fn begin(
+        key: (BlockKey, RunId),
+        engine: EngineBundle,
+        port: BlockPort,
+        runs: Runs,
+    ) -> Result<Arc<Self>, String> {
+        let terminal = engine.handle.terminal().map_err(|why| why.to_string())?;
+        let screen = port.stream(SCREEN).map_err(|why| why.to_string())?;
+        let (typed, queue) = typing::Queue::new();
+        let typing = typing::write(terminal.ordered_input.clone(), port.clone(), queue);
+        let run = Arc::new(Self {
+            key,
+            port,
+            terminal: terminal.clone(),
+            typed,
+            proc: engine.proc,
+            token: engine.token.clone(),
+            over: AtomicBool::new(false),
+            last: Mutex::new(None),
+        });
+        let follow = Follow {
+            output: engine.handle.output.subscribe(),
+            exit: engine.exit_notify,
+            events: engine.events,
+            status: Status::default(),
+            screen: Some(screen),
+            run: run.clone(),
+            runs,
+        };
+        tokio::task::spawn_local(engine.run);
+        tokio::task::spawn_local(typing);
+        // The engine stops saying what it finds out of agents when nobody
+        // listens. Agents are creators of their own, later.
+        tokio::task::spawn_local(follow.all());
+        Ok(run)
+    }
+
+    /// What starting it gave.
+    pub(super) fn started(run: &Arc<Self>) -> Started {
+        Started {
+            io: run.clone(),
+            fast: None,
+            proc: run.proc,
+        }
+    }
+
+    pub(super) fn is_over(&self) -> bool {
+        self.over.load(Ordering::Relaxed)
+    }
+
+    /// Take its terminal away.
+    pub(super) fn let_go(&self) {
+        self.token.cancel();
+    }
+
+    /// What it looks like now, or did last.
+    async fn picture(&self) -> Option<Cut> {
+        let last = lock(&self.last).clone();
+        draw(&self.terminal, last, USUAL_HISTORY).await
+    }
+}
+
+/// `last`, or what a terminal looks like now with so many lines of history, 0
+/// for all, or with as many as fit.
+async fn draw(terminal: &TerminalHandle, last: Option<Cut>, lines: u32) -> Option<Cut> {
+    if last.is_some() {
+        return last;
+    }
+    let steps = match lines {
+        0 => MOST_HISTORY,
+        lines => lines.clamp(USUAL_HISTORY, MOST_HISTORY),
+    }
+    .div_ceil(HISTORY_STEP);
+    let (mut fits, mut not) = (steps, steps + 1);
+    let mut best = loop {
+        if fits == 0 {
+            return draw_with(terminal, None).await;
+        }
+        if let Some(drawn) = draw_with(terminal, Some(fits * HISTORY_STEP)).await {
+            break drawn;
+        }
+        not = fits;
+        fits /= 2;
+    };
+    for _ in 0..CLOSER {
+        let middle = fits.midpoint(not);
+        if middle == fits {
+            break;
+        }
+        match draw_with(terminal, Some(middle * HISTORY_STEP)).await {
+            Some(drawn) => (best, fits) = (drawn, middle),
+            None => not = middle,
+        }
+    }
+    Some(best)
+}
+
+/// What it looks like with exactly so many lines of history, if that fits.
+async fn draw_with(terminal: &TerminalHandle, lines: Option<u32>) -> Option<Cut> {
+    let (reply, answer) = oneshot::channel();
+    let asked = SnapshotRequest {
+        scrollback: lines,
+        image_protocols: phux_protocol::caps::ImageProtocolSet::default(),
+        max_bytes: PICTURE_BYTES,
+        max_frames: usize::MAX,
+        chunk_bytes: PICTURE_BYTES,
+        reply,
+    };
+    terminal.snapshot.send(asked).await.ok()?;
+    let (drawn, after) = match answer.await.ok()? {
+        Ok(drawn) => drawn,
+        Err(why) => {
+            tracing::debug!(%why, ?lines, "a terminal can't be drawn so");
+            return None;
+        }
+    };
+    let mut body = drawn.scrollback;
+    body.extend_from_slice(&drawn.bytes);
+    Some(Cut {
+        format: named(VT),
+        size: Some(Size {
+            width: drawn.cols.into(),
+            height: drawn.rows.into(),
+            unit: SizeUnit::Cells,
+            cell: None,
+        }),
+        after,
+        body: body.into(),
+    })
+}
+
+/// Passes on what one engine says.
+struct Follow {
+    output: broadcast::Receiver<ResourceOutput>,
+    exit: Option<oneshot::Receiver<ExitOutcome>>,
+    events: EventSource,
+    /// What was last said of it.
+    status: Status,
+    /// Always there, but while it is moved past a picture.
+    screen: Option<StreamWriter>,
+    run: Arc<Run>,
+    runs: Runs,
+}
+
+impl Follow {
+    async fn all(mut self) {
+        let mut exit = self.exit.take();
+        let outcome = loop {
+            let exited = async {
+                match &mut exit {
+                    Some(exit) => exit.await.ok(),
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                biased;
+                said = self.output.recv() => match said {
+                    Ok(ResourceOutput::Live { seq, bytes, .. }) => self.live(seq, bytes).await,
+                    Ok(ResourceOutput::Resync { reason: ResyncReason::Resize, .. }) => {
+                        self.redraw(CutWhy::Resized).await;
+                    }
+                    Ok(_) => {}
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        self.redraw(CutWhy::Restarted).await;
+                    }
+                    Err(broadcast::error::RecvError::Closed) => break None,
+                },
+                outcome = exited => break outcome,
+                Some(said) = self.events.recv() => self.event(said.event),
+            }
+        };
+        self.end(outcome).await;
+    }
+
+    async fn live(&mut self, seq: u64, bytes: bytes::Bytes) {
+        let Some(screen) = &mut self.screen else {
+            return;
+        };
+        // The engine and the stream count alike, so a picture needs no
+        // translation. What a picture had already comes again after it.
+        if seq == screen.seq() + 1 {
+            screen.write(bytes);
+        } else if seq > screen.seq() {
+            self.redraw(CutWhy::Restarted).await;
+        }
+    }
+
+    /// Start over for everyone.
+    async fn redraw(&mut self, why: CutWhy) {
+        let Some(cut) = self.run.picture().await else {
+            return;
+        };
+        if let Some(screen) = self.screen.take() {
+            let screen = screen.after(cut.after);
+            screen.cut(why, cut);
+            self.screen = Some(screen);
+        }
+    }
+
+    fn event(&mut self, event: AgentEvent) {
+        match event {
+            AgentEvent::TitleChanged { title } => {
+                let mut title: String = title.chars().filter(|c| !c.is_control()).collect();
+                title.truncate(title.floor_char_boundary(MAX_STATUS_TEXT_BYTES));
+                self.status.title = (!title.is_empty()).then_some(title);
+            }
+            AgentEvent::CwdChanged { cwd } => {
+                let fits = cwd.len() <= MAX_DIRECTORY_BYTES;
+                self.status.directory = fits.then(|| cwd.into());
+            }
+            _ => return,
+        }
+        self.run.port.status(self.status.clone());
+    }
+
+    /// The program is gone. Its last picture stays as long as its block does,
+    /// and everything else goes.
+    async fn end(mut self, outcome: Option<ExitOutcome>) {
+        self.redraw(CutWhy::Final).await;
+        *lock(&self.run.last) = self.run.picture().await;
+        self.run.over.store(true, Ordering::Relaxed);
+        self.run.token.cancel();
+        // Whoever holds the block still holds this.
+        lock(&self.runs).remove(&self.run.key);
+        self.run.port.ended(match outcome {
+            Some(ExitOutcome {
+                signal: Some(signal),
+                ..
+            }) => Outcome::Signaled { signal },
+            Some(ExitOutcome {
+                status: Some(code), ..
+            }) => Outcome::Exited { code },
+            _ => Outcome::Unobserved,
+        });
+    }
+}
+
+impl BlockIo for Run {
+    fn input(&self, input: Input) -> Option<InputVerdict> {
+        if self.is_over() {
+            return Some(InputVerdict::NotTaken);
+        }
+        self.typed.take(&input)
+    }
+
+    fn resize(&self, size: Size) -> Result<(), Refused> {
+        let (cols, rows) = cells(size)?;
+        let asked = ResizeRequest {
+            cols,
+            rows,
+            cell_px: size.cell,
+            resync_clients: true,
+            resync_only: false,
+            resync_for: None,
+        };
+        let told = self.terminal.resize.try_send(asked);
+        told.map_err(|_| Refused::new("its program is gone"))
+    }
+
+    fn call(&self, call: Call) -> Local<Result<Opaque, CallFailed>> {
+        ready(Err(no_such_method(&call)))
+    }
+
+    fn answer(&self, _: Answer) -> Local<AnswerVerdict> {
+        ready(AnswerVerdict::TooLate)
+    }
+
+    fn save(&self) -> Local<Result<Option<Opaque>, Refused>> {
+        ready(Ok(None))
+    }
+
+    /// The program is told as if its terminal were closed, and what it says
+    /// and shows until it is gone is still seen.
+    fn stop(&self, how: Stop) {
+        if self.is_over() {
+            return;
+        }
+        let Some(proc) = self.proc else {
+            self.token.cancel();
+            return;
+        };
+        match how {
+            Stop::Now => before::end(&proc, true),
+            Stop::Ask { within_ms } => {
+                before::end(&proc, false);
+                let token = self.token.clone();
+                tokio::task::spawn_local(async move {
+                    let within = Duration::from_millis(within_ms.into());
+                    if tokio::time::timeout(within, token.cancelled())
+                        .await
+                        .is_err()
+                    {
+                        before::end(&proc, true);
+                    }
+                });
+            }
+        }
+    }
+
+    fn closed(&self, gone: Gone) {
+        self.stop(gone.how);
+    }
+
+    fn view(&self, open: OpenView) -> Local<Result<ViewStart, ViewFailed>> {
+        if !open.formats.contains(&named(VT)) {
+            return ready(Err(ViewFailed::NoFormat));
+        }
+        let (terminal, last) = (self.terminal.clone(), lock(&self.last).clone());
+        let older = open.up.and_then(|up| read_older(&up));
+        Box::pin(async move {
+            let drawn = draw(&terminal, last, older.unwrap_or(USUAL_HISTORY)).await;
+            let cut = drawn.ok_or_else(|| ViewFailed::Refused {
+                why: "it can't be drawn".to_owned(),
+            })?;
+            Ok(ViewStart::Shared { cut, adapt: None })
+        })
+    }
+}

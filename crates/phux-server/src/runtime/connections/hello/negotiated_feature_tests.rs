@@ -15,7 +15,7 @@ fn connection(server_features: ServerFeatureSet) -> NegotiatedConnection {
 }
 
 #[test]
-fn larger_history_pages_are_local_and_leave_hub_limits_unchanged() {
+fn larger_history_pages_are_negotiated_for_opt_in_clients_including_hubs_and_remote_transports() {
     let state = SharedState::new();
     let larger = BootstrapLimits::clamped(
         phux_protocol::DEFAULT_BOOTSTRAP_CHUNK_BYTES,
@@ -23,27 +23,24 @@ fn larger_history_pages_are_local_and_leave_hub_limits_unchanged() {
     );
     let requested = ClientCapabilities::default()
         .with_bootstrap(phux_protocol::caps::BootstrapCapabilities::new().with_limits(larger));
-    let limits = |caps: &ClientCapabilities, transport| {
-        select_hello_profile(&state, caps, ClientId(1), transport)
+    let limits = |caps: &ClientCapabilities| {
+        select_hello_profile(&state, caps, ClientId(1))
             .map_err(|error| error.message)
             .unwrap()
             .1
     };
-    assert_eq!(limits(&requested, TransportType::UnixSocket), larger);
+    assert_eq!(limits(&requested), larger);
     assert_eq!(
-        limits(&requested, TransportType::Quic),
-        BootstrapLimits::default()
-    );
-    assert_eq!(
-        limits(&ClientCapabilities::default(), TransportType::UnixSocket),
+        limits(&ClientCapabilities::default()),
         BootstrapLimits::default()
     );
     state.with_mut(|s| {
         s.federation_mut()
             .set_table(crate::hub::HubTable::default());
     });
+    assert_eq!(limits(&requested), larger);
     assert_eq!(
-        limits(&requested, TransportType::UnixSocket),
+        limits(&ClientCapabilities::default()),
         BootstrapLimits::default()
     );
 }

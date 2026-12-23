@@ -62,6 +62,8 @@ jobs:
         with:
           workspaces: clients/rune -> target
           shared-key: rune-android
+          cache-directories: "!~/.cargo/git"
+          cache-bin: "false"
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: "false"
       - name: Build the Android kit

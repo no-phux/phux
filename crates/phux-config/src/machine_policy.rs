@@ -17,8 +17,12 @@ use crate::plugin::version::parse_version;
 /// Where the machine policy lives. Fixed: a user cannot point phux elsewhere.
 pub const PATH: &str = "/etc/phux/policy.toml";
 
+mod load;
 mod network;
 mod rules;
+#[cfg(target_os = "macos")]
+use load::parse_plist;
+use load::{load, parse_toml};
 pub use network::NetworkPlugin;
 pub use rules::{NetworkRules, TRANSPORTS};
 
@@ -30,10 +34,6 @@ pub const PROFILE_PATH: &str = "/Library/Managed Preferences/sh.phux.policy.plis
 /// The next step every refusal names.
 pub const REMEDY: &str = "only an administrator of this machine can change its policy, so ask \
                           whoever manages it; `phux policy` shows it";
-
-/// A policy file larger than this is refused rather than read.
-#[cfg(unix)]
-const MAX_BYTES: u64 = 64 * 1024;
 
 /// A feature the machine policy can lock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,6 +116,9 @@ pub struct PolicyFile {
     /// The only browser origins a WebSocket listener admits, replacing
     /// loopback pages and `PHUX_WS_ALLOWED_ORIGINS`; `[]` admits no web page.
     pub websocket_origins: Option<Vec<String>>,
+    /// Audit read-logging mode forced on the server (`"full"` prevents user
+    /// config from folding local owner reads).
+    pub audit_reads: Option<crate::AuditReads>,
     /// Managed TCP routes for WebSocket clients and authenticated servers.
     pub ws_dial_plugin: Option<Box<NetworkPlugin>>,
     /// See `ws-dial-plugin`.
@@ -139,6 +142,7 @@ impl Default for PolicyFile {
             managed_by: None,
             min_version: None,
             websocket_origins: None,
+            audit_reads: None,
             ws_dial_plugin: None,
             ws_listen_plugin: None,
             unknown: BTreeMap::new(),
@@ -219,6 +223,17 @@ impl Source {
             Store::Untrusted { .. } => Some(Vec::new()),
             Store::Valid(file) if too_old(file).is_some() => Some(Vec::new()),
             Store::Valid(file) => file.websocket_origins.clone(),
+        }
+    }
+
+    /// The audit read-logging mode this source requires: its setting, or
+    /// `Full` when the source cannot be trusted or requires a newer phux.
+    fn audit_reads(&self) -> Option<crate::AuditReads> {
+        match &self.store {
+            Store::Absent => None,
+            Store::Untrusted { .. } => Some(crate::AuditReads::Full),
+            Store::Valid(file) if too_old(file).is_some() => Some(crate::AuditReads::Full),
+            Store::Valid(file) => file.audit_reads,
         }
     }
 
@@ -319,6 +334,31 @@ impl MachinePolicy {
             .reduce(|kept, next| kept.into_iter().filter(|o| next.contains(o)).collect())
     }
 
+    /// The audit read-logging mode required by the machine policy, or `None`
+    /// when no source constrains it. `full` in any source (or an untrusted
+    /// source) wins over `summary`.
+    #[must_use]
+    pub fn audit_reads(&self) -> Option<crate::AuditReads> {
+        let mut found = None;
+        for mode in self.sources().filter_map(Source::audit_reads) {
+            if mode == crate::AuditReads::Full {
+                return Some(crate::AuditReads::Full);
+            }
+            found = Some(mode);
+        }
+        found
+    }
+
+    /// Effective `[audit] reads` mode: `full` whenever the machine policy
+    /// requires it, otherwise `configured`.
+    #[must_use]
+    pub fn effective_audit_reads(&self, configured: crate::AuditReads) -> crate::AuditReads {
+        match self.audit_reads() {
+            Some(crate::AuditReads::Full) => crate::AuditReads::Full,
+            _ => configured,
+        }
+    }
+
     /// Keys a source set that this version ignores, one warning each.
     #[must_use]
     pub fn warnings(&self) -> Vec<String> {
@@ -373,155 +413,6 @@ impl MachinePolicy {
             source.path.display()
         ))
     }
-}
-
-#[cfg(unix)]
-const fn untrusted(reason: String, fix: Option<String>) -> Store {
-    Store::Untrusted { reason, fix }
-}
-
-/// The ownership and mode a policy file and its directory need: owned by
-/// `owner`, writable by no one else.
-#[cfg(unix)]
-fn check_owner_and_mode(path: &Path, meta: &std::fs::Metadata, owner: u32) -> Option<Store> {
-    use std::os::unix::fs::MetadataExt as _;
-    let shown = path.display();
-    if meta.uid() != owner {
-        return Some(untrusted(
-            format!(
-                "{shown} is owned by uid {}, but must be owned by root",
-                meta.uid()
-            ),
-            Some(format!("sudo chown root {shown}")),
-        ));
-    }
-    let mode = meta.mode() & 0o7777;
-    (mode & 0o022 != 0).then(|| {
-        untrusted(
-            format!("{shown} has mode {mode:04o}, which lets other users write it"),
-            Some(format!("sudo chmod go-w {shown}")),
-        )
-    })
-}
-
-#[cfg(unix)]
-fn load(path: &Path, owner: u32, parse: fn(&Path, &[u8]) -> Store) -> Store {
-    use std::io::{ErrorKind, Read as _};
-    use std::os::unix::fs::OpenOptionsExt as _;
-
-    let shown = path.display();
-    if let Some(dir) = path.parent() {
-        match std::fs::metadata(dir) {
-            Err(err) if err.kind() == ErrorKind::NotFound => return Store::Absent,
-            Err(err) => return untrusted(format!("{} cannot be read: {err}", dir.display()), None),
-            Ok(meta) => {
-                if let Some(bad) = check_owner_and_mode(dir, &meta, owner) {
-                    return bad;
-                }
-            }
-        }
-    }
-    let mut options = std::fs::OpenOptions::new();
-    // A link could hand the check a file root does not control; a FIFO must
-    // not block the read.
-    options
-        .read(true)
-        .custom_flags(nix::libc::O_NONBLOCK | nix::libc::O_NOFOLLOW);
-    let file = match options.open(path) {
-        Ok(file) => file,
-        Err(err) if err.kind() == ErrorKind::NotFound => return Store::Absent,
-        Err(err) if err.raw_os_error() == Some(nix::libc::ELOOP) => {
-            return untrusted(
-                format!("{shown} is a symbolic link"),
-                Some(format!(
-                    "copy the file into place at {shown} instead of linking it"
-                )),
-            );
-        }
-        Err(err) => return untrusted(format!("{shown} cannot be read: {err}"), None),
-    };
-    let meta = match file.metadata() {
-        Ok(meta) if meta.is_file() => meta,
-        Ok(_) => return untrusted(format!("{shown} is not a regular file"), None),
-        Err(err) => return untrusted(format!("{shown} cannot be read: {err}"), None),
-    };
-    if let Some(bad) = check_owner_and_mode(path, &meta, owner) {
-        return bad;
-    }
-    let mut bytes = Vec::new();
-    if let Err(err) = file.take(MAX_BYTES + 1).read_to_end(&mut bytes) {
-        return untrusted(format!("{shown} cannot be read: {err}"), None);
-    }
-    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_BYTES {
-        return untrusted(format!("{shown} is larger than {MAX_BYTES} bytes"), None);
-    }
-    parse(path, &bytes)
-}
-
-/// No machine policy outside Unix: phux serves remotely only from Unix.
-#[cfg(not(unix))]
-fn load(_path: &Path, _owner: u32, _parse: fn(&Path, &[u8]) -> Store) -> Store {
-    Store::Absent
-}
-
-#[cfg(not(unix))]
-fn parse_toml(_path: &Path, _bytes: &[u8]) -> Store {
-    Store::Absent
-}
-
-#[cfg(unix)]
-fn parse_toml(path: &Path, bytes: &[u8]) -> Store {
-    let parsed = std::str::from_utf8(bytes)
-        .map_err(|err| err.to_string())
-        .and_then(|text| toml::from_str::<PolicyFile>(text).map_err(|err| err.to_string()));
-    match parsed {
-        Ok(file) => checked(path, file),
-        Err(err) => untrusted(format!("{}: {}", path.display(), err.trim_end()), None),
-    }
-}
-
-/// A profile's plist: the same keys as the TOML file, read through the same
-/// TOML model (plist's deserializer can't fill the flattened unknown keys).
-/// `Payload*` keys some MDM tools copy in from the profile are not policy
-/// and are skipped.
-#[cfg(target_os = "macos")]
-fn parse_plist(path: &Path, bytes: &[u8]) -> Store {
-    let parsed = plist::from_bytes::<plist::Value>(bytes)
-        .map_err(|err| err.to_string())
-        .and_then(|mut value| {
-            let dict = value
-                .as_dictionary_mut()
-                .ok_or_else(|| "the top level is not a dictionary".to_owned())?;
-            dict.retain(|key, _| !key.starts_with("Payload"));
-            let value = toml::Value::try_from(&value).map_err(|err| err.to_string())?;
-            value
-                .try_into::<PolicyFile>()
-                .map_err(|err| err.to_string())
-        });
-    match parsed {
-        Ok(file) => checked(path, file),
-        Err(err) => untrusted(format!("{}: {}", path.display(), err.trim_end()), None),
-    }
-}
-
-#[cfg(unix)]
-fn checked(path: &Path, file: PolicyFile) -> Store {
-    if let Err(reason) = file.validate_routes() {
-        return untrusted(format!("{}: {reason}", path.display()), None);
-    }
-    if let Some(min) = &file.min_version
-        && parse_version(min).is_none()
-    {
-        return untrusted(
-            format!(
-                "{}: min-version must be a version like 1.2.3, not {}",
-                path.display(),
-                phux_protocol::text::quoted(min)
-            ),
-            None,
-        );
-    }
-    Store::Valid(file)
 }
 
 #[cfg(test)]

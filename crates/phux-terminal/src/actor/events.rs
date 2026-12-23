@@ -444,6 +444,7 @@ impl TerminalActor {
             suggestions: marker.suggestions.clone(),
             // Waiting time is rendered client-side from receipt.
             elapsed_seconds: None,
+            resource: None,
         });
         // Advance the mirror only once the edge is in flight: asks are
         // edge-triggered, so a refused one must be retried.

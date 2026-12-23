@@ -229,6 +229,30 @@ pub(crate) fn io_lost(err: impl std::fmt::Display) -> DialError {
     DialError::Connect(format!("enrollment exchange: {err}"))
 }
 
+/// How long a server holds a `phux pair --confirm` claim for the person's
+/// answer, inside the minute a device waits for its reply once sent.
+pub const CONFIRM_WAIT: std::time::Duration = std::time::Duration::from_secs(50);
+
+/// The six-digit code both screens of a ticket enrollment show.
+///
+/// `docs/remote.md#confirming-a-pairing`: SHA-256 over the ticket and
+/// `spki`, the DER `SubjectPublicKeyInfo` of the key the device enrolls.
+/// Each end already holds both, so no round trip shows it, and a device
+/// holding a copied link shows another code because its key differs.
+#[must_use]
+pub fn pairing_code(ticket: &[u8], spki: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let ticket_len = u64::try_from(ticket.len()).unwrap_or(u64::MAX);
+    let digest = Sha256::new()
+        .chain_update(b"phux pairing code v1")
+        .chain_update(ticket_len.to_be_bytes())
+        .chain_update(ticket)
+        .chain_update(spki)
+        .finalize();
+    let code = u32::from_be_bytes([digest[0], digest[1], digest[2], digest[3]]) % 1_000_000;
+    format!("{code:06}")
+}
+
 /// Check an issued chain as `phux host add` does, and return it parsed.
 ///
 /// `docs/remote.md#adding-a-machine`: exactly two certificates, the leaf

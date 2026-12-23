@@ -19,26 +19,28 @@ mod marks;
 pub(crate) fn pane_mode(
     native: bool,
     desk: &crate::desk::Desk,
+    in_pane_header: bool,
     action: El,
     suffix: &str,
     t: &Tokens,
 ) -> El {
     let phone = desk.phone.is_some();
-    let selected = if native { "OpenCode" } else { "Terminal" };
+    let selected = mode_name(native);
+    let compact = phone || in_pane_header || desk.compact_toolbar();
     let segment = |e: El, agent: bool| {
-        let mark = if agent {
-            &marks::OPENCODE
-        } else {
-            &icons::PROMPT
-        };
         let active = native == agent;
         let ink = if active {
             t.roles.text.text
         } else {
             t.roles.text.dim
         };
-        let control = e.center().radius(t.radius.md);
-        let control = if phone || desk.compact_toolbar() {
+        let control = e.center().radius(t.radius.md).min_h(t.space.pointer_min);
+        let control = if compact {
+            let mark = if agent {
+                &marks::OPENCODE
+            } else {
+                &icons::PROMPT
+            };
             let side = if phone {
                 t.space.touch_min
             } else {
@@ -50,9 +52,9 @@ pub(crate) fn pane_mode(
                     .a11y_hidden(),
             )
         } else {
-            control.px(t.space.s2).py(t.space.s1).child(
-                text(if agent { "OpenCode" } else { "Terminal" })
-                    .font(t.ty.caption)
+            control.px(t.space.s2).child(
+                text(mode_name(agent))
+                    .font(t.ty.caption.medium())
                     .color(ink.paint())
                     .a11y_hidden(),
             )
@@ -66,6 +68,7 @@ pub(crate) fn pane_mode(
     let current = segment(
         el().key(format!("pane-mode-current{suffix}"))
             .role("label")
+            .help(selected)
             .label(selected),
         native,
     );
@@ -84,6 +87,11 @@ pub(crate) fn pane_mode(
         .fill(t.roles.layer.ground.paint())
         .border(t.space.hairline, t.roles.border.muted.paint())
         .children(halves)
+}
+
+#[cfg(feature = "opencode-view")]
+const fn mode_name(native: bool) -> &'static str {
+    if native { "OpenCode" } else { "Terminal" }
 }
 
 /// The declared tool slugs phux bundles a logo for, each with its logo.

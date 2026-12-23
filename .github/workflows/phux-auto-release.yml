@@ -2,8 +2,11 @@
 # phux-mobile's auto-release. Arm a draft two hours after the last stable
 # release (dispatch bypasses the cadence). A ready PR is frozen by release.yml
 # so its normal post-ready ci can finish. Only pr-ready-ci on its exact head
-# authorizes auto-merge. Failed checks stay findings: no rerun or draft-reset
-# loop. PHUX_AUTO_RELEASE=false stops the press; hand merging still works.
+# authorizes auto-merge. Checks are never rerun. An armed PR that can no
+# longer merge goes back to draft so Release Please rebuilds it: at once when
+# main's lockfiles moved under it, and after three hours of refused checks,
+# with a failed run to report those. PHUX_AUTO_RELEASE=false stops the press;
+# hand merging still works.
 #
 # Act as the release App, never GITHUB_TOKEN: events it causes trigger no
 # workflows, so ready_for_review would run no ci and auto-merge would wait
@@ -30,6 +33,8 @@ concurrency:
 
 jobs:
   press:
+    # Share the PR with release.yml's release-please job, including its draft check.
+    concurrency: phux-release-pr
     if: >-
       vars.PHUX_AUTO_RELEASE != 'false'
       && (github.event_name != 'workflow_run'
@@ -42,6 +47,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
+          # The stale-revert check needs the release branch and main's blame history.
+          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-bun
       - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
@@ -58,6 +65,7 @@ jobs:
           RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
           RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
           CADENCE_SECONDS: "7200"
+          STALE_SECONDS: "10800"
         run: |
           set -euo pipefail
           pr_json=$(gh pr list --state open --base main --head release-please--branches--main \
@@ -79,7 +87,16 @@ jobs:
               if (.files | length) >= 300 then "more than 300 files"
               else [.files[].filename | select(test("(^|/)Cargo\\.(lock|toml)$"))] | join(" ") end'
           }
-          if [ "$(jq -r .isDraft <<<"$pr_json")" = true ]; then
+          draft=$(jq -er '.isDraft | booleans | tostring' <<<"$pr_json")
+          require_same_pr() {
+            current=$(gh pr view "$pr" --json state,isDraft,headRefOid)
+            if ! jq -e --arg head "$head" --argjson draft "$draft" \
+              '.state == "OPEN" and .isDraft == $draft and .headRefOid == $head' <<<"$current" >/dev/null; then
+              echo "release PR #$pr changed after the guard; leaving it alone"
+              exit 0
+            fi
+          }
+          if [ "$draft" = true ]; then
             # A draft's own skipped ci never arms it.
             if [ "$EVENT" = workflow_run ] && { [ "$RUN_BRANCH" != main ] \
               || [ "$RUN_EVENT" != push ] || [ "$RUN_CONCLUSION" != success ]; }; then
@@ -104,26 +121,43 @@ jobs:
               echo "release PR #$pr predates main's change to $moved; waiting for Release Please to rebuild it"
               exit 0
             fi
+            # Release Please can read a stale lockfile before committing on
+            # a newer base (#3508). No later change on main reveals that.
+            bun tools/main.ts stale-revert-check --base origin/main --head "$head"
+            require_same_pr
             gh pr ready "$pr"
             echo "release PR #$pr is armed; waiting for genuine post-ready ci"
             exit 0
           fi
+          # A frozen head that cannot merge stays that way until it is a
+          # draft again; the next green main push then rebuilds it.
+          return_to_draft() {
+            require_same_pr
+            gh pr ready "$pr" --undo
+            echo "release PR #$pr $1; returned it to draft so Release Please rebuilds it"
+          }
           # Main can move after arming: #3508 merged its stale lock and
-          # v0.182.0 never published. Refuse; a human puts it back to draft.
+          # v0.182.0 never published.
           moved=$(lock_moved)
           if [ -n "$moved" ]; then
-            echo "release PR #$pr predates main's change to $moved; not merging; return it to draft so Release Please rebuilds it"
+            return_to_draft "predates main's change to $moved; not merging"
             exit 0
           fi
           if ! bun tools/main.ts pr-ready-ci "$pr" "$head"; then
+            # ci finishes well inside STALE_SECONDS: an older refusal is a
+            # failed, cancelled or missing run that nothing else would move.
+            armed=$(gh api "repos/$GH_REPO/issues/$pr/timeline" --paginate \
+              --jq '.[] | select(.event == "ready_for_review") | .created_at' | tail -n 1)
+            if [ -n "$armed" ]; then
+              age=$(( $(date +%s) - $(date -d "$armed" +%s) ))
+              if [ "$age" -gt "$STALE_SECONDS" ]; then
+                return_to_draft "has been armed $(( age / 3600 ))h and its checks never passed"
+                exit 1
+              fi
+            fi
             echo "release PR #$pr: guard did not authorize auto-merge; inspect pending or failed checks"
             exit 0
           fi
-          current=$(gh pr view "$pr" --json state,isDraft,headRefOid)
-          if ! jq -e --arg head "$head" \
-            '.state == "OPEN" and (.isDraft | not) and .headRefOid == $head' <<<"$current" >/dev/null; then
-            echo "release PR #$pr changed after the guard; leaving it alone"
-            exit 0
-          fi
+          require_same_pr
           gh pr merge "$pr" --auto --squash --match-head-commit "$head"
           echo "release PR #$pr: exact-head post-ready ci passed; auto-merge enabled"

@@ -327,3 +327,60 @@ fn lifecycle_refuses_to_overwrite_symlinked_config() {
         "do-not-touch"
     );
 }
+
+#[test]
+fn link_toggle_and_unlink_work_with_inline_plugins_array() {
+    let tmp = TempDir::new().expect("tempdir");
+    let xdg = tmp.path().join("xdg");
+    let config_dir = xdg.join("phux");
+    let first = write_manifest(&tmp.path().join("first"), "example.inline-first");
+    let second = write_manifest(&tmp.path().join("second"), "example.inline-second");
+    std::fs::create_dir_all(&config_dir).expect("create config dir");
+    std::fs::write(
+        config_dir.join("config.toml"),
+        format!("plugins = [ {{ manifest = \"{}\" }} ]\n", first.display()),
+    )
+    .expect("seed inline plugins");
+
+    let run_ok = |args: &[&str]| -> serde_json::Value {
+        let (code, stdout, stderr) = run_with_xdg(args, &xdg);
+        assert_eq!(code, 0, "args={args:?} stderr={stderr}");
+        serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("JSON for {args:?}: {e:?}"))
+    };
+
+    let second_arg = second.to_string_lossy();
+    let linked = run_ok(&["plugin", "link", &second_arg, "--json"]);
+    assert_eq!(linked["plugin"]["id"], "example.inline-second");
+    assert_eq!(linked["plugin"]["enabled"], true);
+
+    let (check_code, _, check_stderr) = run_with_xdg(&["config", "check"], &xdg);
+    assert_eq!(
+        check_code, 0,
+        "`config check` must accept updated inline array: {check_stderr}"
+    );
+
+    // Re-linking an existing inline entry updates it in place rather than duplicating it.
+    let first_arg = first.to_string_lossy();
+    let relinked = run_ok(&["plugin", "link", &first_arg, "--disabled", "--json"]);
+    assert_eq!(relinked["plugin"]["id"], "example.inline-first");
+    assert_eq!(relinked["plugin"]["enabled"], false);
+
+    let listed = run_ok(&["plugin", "list", "--json"]);
+    let plugins = listed["plugins"].as_array().expect("plugins array");
+    assert_eq!(plugins.len(), 2);
+    assert_eq!(plugins[0]["id"], "example.inline-first");
+    assert_eq!(plugins[0]["enabled"], false);
+    assert_eq!(plugins[1]["id"], "example.inline-second");
+    assert_eq!(plugins[1]["enabled"], true);
+
+    let enabled = run_ok(&["plugin", "enable", "example.inline-first", "--json"]);
+    assert_eq!(enabled["plugin"]["enabled"], true);
+
+    let removed = run_ok(&["plugin", "unlink", "example.inline-first", "--json"]);
+    assert_eq!(removed["removed"]["id"], "example.inline-first");
+
+    let listed = run_ok(&["plugin", "list", "--json"]);
+    let plugins = listed["plugins"].as_array().expect("plugins array");
+    assert_eq!(plugins.len(), 1);
+    assert_eq!(plugins[0]["id"], "example.inline-second");
+}

@@ -8,7 +8,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Color;
 
 /// Emit a buffer as VT bytes (width-aware rows, coalesced style runs).
-pub(super) fn emit_buffer(out: &mut impl Write, buf: &Buffer) -> io::Result<()> {
+pub(crate) fn emit_buffer(out: &mut impl Write, buf: &Buffer) -> io::Result<()> {
     let area = buf.area;
     // Hide cursor for the duration of the modal paint.
     out.write_all(b"\x1b[?25l")?;

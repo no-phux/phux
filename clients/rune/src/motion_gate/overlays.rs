@@ -42,6 +42,14 @@ pub(super) fn allow() -> Vec<AllowRow> {
              leaving; the toast's last faint frame meets the card's chips",
         )
         .max(1),
+        AllowRow::new(
+            "ink-overlap",
+            "titlebar-machine-switch/",
+            "inbox/answered",
+            "with the sidebar folded the inbox drops from the title bar's \
+             inbox button, over the host beside it, for its first frames",
+        )
+        .max(4),
     ]
 }
 
@@ -129,6 +137,7 @@ fn asks(d: &mut Desk) {
             text: "Run the native input checks before publishing?".into(),
             suggestions: vec!["Run the checks".into(), "Wait".into()],
             waiting_seconds: None,
+            resource: None,
         },
         &[],
     );
@@ -185,7 +194,10 @@ fn menu() -> Recording {
 /// With the toolbar on hover, the pointer at the top edge brings the band
 /// down; leaving takes it back up.
 fn titlebar_hover() -> Recording {
-    let mut s = Stage::with(false, |d| d.settings.title_bar = TitleBar::Hover);
+    let mut s = Stage::with(false, |d| {
+        d.settings.title_bar = TitleBar::Hover;
+        d.settings.chrome.folded_tabs = false;
+    });
     s.run
         .act("pointer to the top", |rt| rt.pointer_move(640.0, 2.0));
     s.play(1.0);
@@ -222,11 +234,15 @@ fn palette_arrows() -> Recording {
     s.done()
 }
 
-/// Settings' navigation, clicked: each section replaces the last.
+/// Filter a section at typing speed, clear the search, then switch sections.
 fn settings_sections() -> Recording {
     let mut s = Stage::new(false);
     s.press(Shortcut::Settings, 0.6)
         .click("settings-terminal", 0.8)
+        .click("settings-query", 0.1)
+        .type_words("font", 0.08, 0.4)
+        .tap_key(Key::Backspace, 0.2)
+        .click("settings-clear", 0.5)
         .click("settings-appearance", 0.8);
     s.done()
 }

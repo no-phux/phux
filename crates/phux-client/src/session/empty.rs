@@ -174,6 +174,7 @@ async fn create_directory_shell(
             launch_mode: phux_protocol::wire::frame::LaunchMode::Immediate,
             placement: placed
                 .then(|| Box::new(phux_protocol::wire::frame::CreatePlacement::NewGroup)),
+            retain_secs: None,
         },
     )
     .await

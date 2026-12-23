@@ -102,4 +102,6 @@ pub struct ClientNotifications {
     pub done: Option<bool>,
     /// `[notifications] sound`.
     pub sound: Option<bool>,
+    /// `[notifications] suppress-focused`.
+    pub suppress_focused: Option<bool>,
 }

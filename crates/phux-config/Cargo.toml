@@ -31,8 +31,9 @@ schemars = "1.2.3"
 url = "2"
 
 [target.'cfg(unix)'.dependencies]
-# Nonblocking/no-follow descriptor reads, matching the config-core source idiom.
-nix = { version = "0.31", default-features = false, features = ["fs"] }
+# Nonblocking/no-follow descriptor reads, matching the config-core source idiom;
+# `user` reads the login shell from the passwd database.
+nix = { version = "0.31", default-features = false, features = ["fs", "user"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The machine policy's configuration profile (binary or XML plist). Already in

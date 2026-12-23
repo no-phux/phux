@@ -13,6 +13,7 @@ async fn server(presented: Issued) -> (iroh::Endpoint, Vec<SocketAddr>) {
         Discovery::Local,
         Some(SecretKey::generate()),
         vec![IROH_ALPN.to_vec()],
+        &[],
         Some("127.0.0.1:0".parse().expect("addr")),
     )
     .await

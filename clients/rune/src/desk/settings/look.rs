@@ -117,6 +117,10 @@ mod tests {
         assert_eq!(desk.density_label(), "Comfortable");
         desk.set_density(Density::Compact);
         assert_eq!(desk.density_label(), "Compact");
+        assert_eq!(
+            desk.prefs.get::<String>("density").as_deref(),
+            Some("compact")
+        );
         desk.set_density(Density::Comfortable);
 
         desk.views.spec.density = Density::Compact;

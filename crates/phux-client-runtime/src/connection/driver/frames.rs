@@ -53,8 +53,30 @@ fn drive(shared: &Shared, mut batch: FrameBatch<impl Iterator>) -> Result<(), Co
 }
 
 /// Run `f` under the control lock, after stamping the plane with the time.
-fn with_plane<R>(shared: &Shared, f: impl FnOnce(&mut ControlPlane) -> R) -> R {
+pub(super) fn with_plane<R>(shared: &Shared, f: impl FnOnce(&mut ControlPlane) -> R) -> R {
     f(&mut stamped(lock(shared)))
+}
+
+/// A drain or new input can beat the driver's timer to an expired key.
+/// Publish that loss after unlocking, even if no more frames arrive.
+pub(crate) fn with_input<R>(
+    shared: &Shared,
+    wake: impl FnOnce(),
+    f: impl FnOnce(&mut ControlPlane) -> R,
+) -> R {
+    let (expired, result) = with_plane(shared, |plane| {
+        // A getter can also use this lock. Only wake if the operation
+        // actually removed a due deadline; reads leave it for the timer.
+        let due = plane
+            .typed_deadline()
+            .filter(|by| *by <= plane.observed_time());
+        let result = f(plane);
+        (due.is_some() && due != plane.typed_deadline(), result)
+    });
+    if expired {
+        wake();
+    }
+    result
 }
 
 fn stamped(mut plane: MutexGuard<'_, ControlPlane>) -> MutexGuard<'_, ControlPlane> {

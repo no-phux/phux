@@ -321,7 +321,7 @@ fn a_settings_level_opens_at_its_top_and_back_restores_the_list() {
     let left = rt.state.settings_ui.list_scroll.get();
     assert!(left > 100.0, "the list scrolled: {left}");
     let row = rt.presented("settings-terminal").unwrap().0;
-    let click = rune::accesskit::Action::Click;
+    let click = rune::a11y::Action::Click;
     assert!(rt.accessibility_action("settings-terminal", click, None));
     run_frames(&mut rt, 60);
     // The category's first control sits at the top of its own scroller.

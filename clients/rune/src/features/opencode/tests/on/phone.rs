@@ -179,7 +179,7 @@ fn session_info(rt: &mut Runtime<Desk>, said: &Sender<Incoming>) {
 
 /// session-view's own fixture transcript, through the real live connection.
 fn transcript(rt: &mut Runtime<Desk>, said: &Sender<Incoming>) {
-    let fixture = session_view::fixture::transcript(1_700_000_000_000, false);
+    let fixture = super::fixture::transcript(1_700_000_000_000, false);
     said.send(Incoming::Messages {
         session: NATIVE.to_owned(),
         messages: fixture.messages,
@@ -316,8 +316,9 @@ fn a_phone_without_an_endpoint_cannot_write_or_open_a_dock() {
                 action: "bash".to_owned(),
                 resources: vec!["true".to_owned()],
                 message: String::new(),
-                input: Vec::new(),
+                input: None,
                 can_save: false,
+                automation: None,
                 required: false,
             });
         d.dock_reply_permission("per_phone", "once");
@@ -411,7 +412,7 @@ fn phone_stop_interrupts_even_right_after_send() {
     assert!(matches!(writes.try_recv(), Ok(Write::Send { .. })));
     let sent_at = rt.state.features.opencode.clock;
 
-    let transcript = session_view::fixture::transcript(1_700_000_000_000, true);
+    let transcript = super::fixture::transcript(1_700_000_000_000, true);
     said.send(Incoming::Messages {
         session: NATIVE.to_owned(),
         messages: transcript.messages,

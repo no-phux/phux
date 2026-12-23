@@ -98,13 +98,15 @@ fn launch() -> impl Strategy<Value = LaunchSpec> {
         pairs(),
         proptest::option::of(name()),
         proptest::option::of(proptest::collection::vec(any::<u8>(), 0..32)),
+        proptest::option::of(any::<(u16, u16)>()),
     )
-        .prop_map(|(command, cwd, env, term, restore)| {
+        .prop_map(|(command, cwd, env, term, restore, size)| {
             LaunchSpec::new(command)
                 .with_cwd(cwd)
                 .with_env(env)
                 .with_term(term)
                 .with_restore(restore)
+                .with_size(size)
         })
 }
 fn live_target() -> impl Strategy<Value = LiveTarget> {

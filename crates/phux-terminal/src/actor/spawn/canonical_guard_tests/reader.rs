@@ -317,7 +317,7 @@ fn inline_pty_write_leaves_pending_output_for_the_authoritative_reader() {
     use std::os::fd::AsFd;
 
     let (master, _slave) = open_default_pty();
-    let mut reader = dup_master_reader(&*master).expect("reader");
+    let mut reader = dup_master(&*master).expect("reader");
     crate::actor::park::set_nonblock(&reader).expect("nonblocking reader");
     let mut writer = master.take_writer().expect("writer");
     let prefix = b"before";
@@ -374,5 +374,41 @@ fn an_in_flight_lane_key_blocks_the_inline_pty_write() {
         pty.fast.try_direct(b"e"),
         crate::actor::fast_pty::DirectWrite::Wrote
     );
+    let _ = pty.child.kill();
+}
+
+/// Closing a pane's input types nothing into it. The program is still
+/// running then (its hangup comes after), and one that forwards its keys,
+/// as a nested `phux attach` or `ssh` does, would send them on: a raw `cat`
+/// stands in for it and echoes whatever arrives.
+#[tokio::test(flavor = "current_thread")]
+async fn closing_input_types_nothing_into_a_live_pane() {
+    let Ok((mut pty_rx, input_tx, mut pty)) = spawn_pty(
+        CommandBuilder::new("cat"),
+        80,
+        24,
+        super::ORPHAN_DRAIN_BUDGET,
+    ) else {
+        panic!("spawn cat under a real pty");
+    };
+    set_raw(&pty);
+    assert_eq!(
+        write_and_wait(&input_tx, b"Z".to_vec()).await,
+        WriteCompletion::Delivered
+    );
+    let echoed = tokio::time::timeout(DELIVERY_DEADLINE, pty_rx.recv()).await;
+    assert!(
+        matches!(&echoed, Ok(Some(PtyEvent::Bytes { chunk, .. })) if &chunk[..] == b"Z"),
+        "the pane echoes what it is sent"
+    );
+    // What `shutdown_pty` does first: the writer drains and ends.
+    pty.fast.close();
+    drop(input_tx);
+    if let Some(writer) = pty.writer_thread.take() {
+        let joined = tokio::task::spawn_blocking(move || writer.join()).await;
+        assert!(matches!(joined, Ok(Ok(()))), "the writer thread ends");
+    }
+    let typed = tokio::time::timeout(NOTHING_ARRIVES_WINDOW, pty_rx.recv()).await;
+    assert!(typed.is_err(), "ending a pane's input wrote into the pane");
     let _ = pty.child.kill();
 }

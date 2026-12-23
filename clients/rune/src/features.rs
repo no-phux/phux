@@ -24,10 +24,11 @@ pub(crate) mod opencode;
 pub(crate) mod opened;
 pub(crate) mod plugins;
 mod runtime;
+pub(crate) mod scenes;
 pub(crate) mod secure_input;
 pub(crate) mod status_item;
 
-pub(crate) use runtime::{on_rest, set_display_hz, sync_view_env};
+pub(crate) use runtime::{on_rest, root, set_display_hz, sync_view_env};
 
 /// Every feature, in the order each seam asks them: where one answer is
 /// wanted (a pane, the keyboard, a sheet) the first feature to give one
@@ -41,6 +42,7 @@ const ALL: &[&dyn Feature] = &[
     &status_item::Hooks,
     &lua::Hooks,
     &secure_input::Hooks,
+    &scenes::Hooks,
 ];
 
 /// One feature's hooks into the window. Every method answers as the window
@@ -90,6 +92,11 @@ pub(crate) trait Feature {
 
     /// Overlays above the whole window.
     fn overlays(&self, _desk: &Desk, _t: &Tokens, _cx: &mut Cx<Desk>) {}
+
+    /// The window's whole view, to lay something over all of it.
+    fn root(&self, _desk: &Desk, root: El, _cx: &Cx<Desk>) -> El {
+        root
+    }
     fn display_hz(&self, _hz: f64) {}
     fn sync_view_env(&self, _desk: &Desk, _reduced_motion: bool, _cx: &Cx<Desk>) {}
     fn on_rest(&self, _desk: &mut Desk) -> bool {
@@ -147,6 +154,11 @@ pub(crate) trait Feature {
 
     /// An item in the title bar's trailing group, before the window's own.
     fn titlebar(&self, _desk: &Desk, _t: &Tokens) -> Option<El> {
+        None
+    }
+
+    /// A desktop pane's top-right view switch, independent of window chrome.
+    fn pane_control(&self, _desk: &Desk, _id: &ResourceId, _t: &Tokens) -> Option<El> {
         None
     }
 
@@ -268,7 +280,7 @@ pub(crate) trait Feature {
         false
     }
 
-    /// If a feature's custom-answer entry control (`q-custom` / `q-custom-mark`)
+    /// If a feature's custom-answer entry control
     /// enabled editing while Rune runtime focus still rests on that control,
     /// return the mounted textbox key focus should move to.
     fn native_field_focus_target(
@@ -475,32 +487,9 @@ pub(crate) fn key(desk: &mut Desk, event: &KeyEvent, tx: &mut Tx) -> bool {
     keyboard(desk).is_some_and(|feature| feature.key(desk, event, tx))
 }
 
-/// The feature whose sheet is open: one at a time, the first listed.
-fn sheet_owner(desk: &Desk) -> Option<&'static dyn Feature> {
-    ALL.iter().copied().find(|feature| feature.sheet_open(desk))
-}
-
-pub(crate) fn sheet_open(desk: &Desk) -> bool {
-    sheet_owner(desk).is_some()
-}
-
-pub(crate) fn sheet(desk: &Desk, t: &Tokens) -> Option<El> {
-    sheet_owner(desk)?.sheet(desk, t)
-}
-
-pub(crate) fn sheet_key(desk: &mut Desk, event: &KeyEvent, action: Option<Shortcut>, tx: &mut Tx) {
-    if let Some(feature) = sheet_owner(desk) {
-        feature.sheet_key(desk, event, action, tx);
-    }
-}
-
-pub(crate) fn sheet_command(desk: &mut Desk, action: Shortcut, tx: &mut Tx) {
-    if let Some(feature) = sheet_owner(desk) {
-        feature.sheet_command(desk, action, tx);
-    }
-}
-
+mod sheets;
 pub(crate) use opencode::{Starter, agent_title, launch_items, starter};
+pub(crate) use sheets::{sheet, sheet_command, sheet_key, sheet_open};
 
 pub(crate) fn session_actions(desk: &Desk, t: &Tokens) -> impl Iterator<Item = El> {
     ALL.iter()
@@ -525,10 +514,14 @@ pub(crate) fn sessions_drop(e: El, desk: &Desk, t: &Tokens) -> El {
     opened::drop::target(e, desk, opened::At::Session, t)
 }
 
-pub(crate) fn titlebar(desk: &Desk, t: &Tokens) -> Vec<El> {
+pub(crate) fn pane_control(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
     ALL.iter()
-        .filter_map(|feature| feature.titlebar(desk, t))
-        .collect()
+        .find_map(|feature| feature.pane_control(desk, id, t))
+}
+
+pub(crate) fn titlebar(desk: &Desk, t: &Tokens) -> impl Iterator<Item = El> {
+    ALL.iter()
+        .filter_map(move |feature| feature.titlebar(desk, t))
 }
 
 /// Every feature's palette rows, in the registry's order.
@@ -598,7 +591,9 @@ pub(crate) struct Features {
     pub(crate) keys: crate::keys::Keymap,
     /// Where a `[rune.keys]` sequence has got to, and the key mode on.
     pub(crate) typing: crate::keys::sequence::Typing,
-    pub(crate) opencode: opencode::OpenCode,
+    // Keep the timeline, pickers and editor state off the window's stack
+    // when constructing or moving a runtime on a small thread.
+    pub(crate) opencode: Box<opencode::OpenCode>,
     #[cfg_attr(
         not(all(feature = "plugin-ui", any(target_os = "linux", target_os = "macos"))),
         expect(dead_code, reason = "empty without plugin-ui on the desktop")
@@ -616,4 +611,5 @@ pub(crate) struct Features {
     pub(crate) lua: lua::Lua,
     /// This window's hold on secure keyboard entry at a password prompt.
     pub(crate) secure_input: secure_input::SecureInput,
+    pub(crate) scenes: scenes::Scenes,
 }

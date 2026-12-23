@@ -140,6 +140,9 @@ pub(crate) fn write_tree<S>(
             })
         })
         .collect();
+    let accessibility: serde_json::Value =
+        serde_json::from_str(&rt.accessibility_json().to_string())
+            .expect("the accessibility tree is JSON");
     let tree = serde_json::json!({
         "schema": 1,
         "projection": "ordered geometry, focus, text and accessibility; not Rune's private trace format",
@@ -147,7 +150,7 @@ pub(crate) fn write_tree<S>(
         "scenario": scenario,
         "theme": theme,
         "scale": rt.env().scale, "pixels": [size.0, size.1],
-        "elements": elements, "accessibility": rt.accessibility_json(),
+        "elements": elements, "accessibility": accessibility,
     });
     let json = serde_json::to_vec_pretty(&tree).expect("the projection serializes");
     std::fs::write(path.with_extension("json"), json).expect("the frame's projection");

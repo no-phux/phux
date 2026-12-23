@@ -6,12 +6,14 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
+use phux_config::AuditReads;
 use ring::signature::{Ed25519KeyPair, KeyPair};
 use serde_json::Value;
 
+use super::fold::{ReadFolder, format_ts};
 use super::{
     AuditActor, AuditRecord, GENESIS, KEEP_ROTATED, KEY_FILE, Kind, LOG_FILE, Outcome,
-    PUBLIC_KEY_FILE, ROTATE_BYTES, SCHEMA_VERSION,
+    PUBLIC_KEY_FILE, ROTATE_BYTES, RecordClass, SCHEMA_VERSION, record_class,
 };
 
 /// An open log: the live file, the chain head, and the signing key.
@@ -26,6 +28,8 @@ pub(crate) struct AuditLog {
     prev: String,
     key: Ed25519KeyPair,
     host: String,
+    reads: AuditReads,
+    folder: ReadFolder,
     pub(super) rotate_at: u64,
 }
 
@@ -39,8 +43,16 @@ impl std::fmt::Debug for AuditLog {
 }
 
 impl AuditLog {
-    /// Open (creating as needed) the log in `dir`, resuming its chain.
+    /// Open (creating as needed) the log in `dir`, resuming its chain with the
+    /// default [`AuditReads::Summary`] local-read folding mode.
+    #[cfg(test)]
     pub(crate) fn open(dir: &Path) -> io::Result<Self> {
+        Self::open_with_reads(dir, AuditReads::Summary)
+    }
+
+    /// Open (creating as needed) the log in `dir`, resuming its chain with
+    /// `reads` controlling whether local owner reads fold into summaries.
+    pub(crate) fn open_with_reads(dir: &Path, reads: AuditReads) -> io::Result<Self> {
         crate::owner_dir::create(dir)?;
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
         let lock = lock_dir(dir)?;
@@ -79,17 +91,76 @@ impl AuditLog {
             prev: last.map_or_else(|| GENESIS.to_owned(), |last| last.hash),
             key,
             host,
+            reads,
+            folder: ReadFolder::default(),
             rotate_at: ROTATE_BYTES,
         })
     }
 
-    /// Sign and append one record; the chain advances only once it is
-    /// written.
+    /// Sign and append one record (or fold it when it is a local owner read
+    /// under [`AuditReads::Summary`]).
+    #[cfg(test)]
     pub(crate) fn append(&mut self, entry: Entry) -> io::Result<()> {
+        self.append_with_client(entry, None, true)
+    }
+
+    /// Like [`Self::append`], tagging the local folding bucket with `client`
+    /// and allowing callers to exempt mutating commands whose name starts with
+    /// `GET_` (such as `GET_PERF { reset: true }`).
+    pub(crate) fn append_with_client(
+        &mut self,
+        entry: Entry,
+        client: Option<String>,
+        foldable: bool,
+    ) -> io::Result<()> {
+        self.append_at(entry, client, foldable, jiff::Timestamp::now())
+    }
+
+    pub(super) fn append_at(
+        &mut self,
+        entry: Entry,
+        client: Option<String>,
+        foldable: bool,
+        now: jiff::Timestamp,
+    ) -> io::Result<()> {
+        let due = self.folder.drain_if_due(now);
+        self.write_entries(due, now)?;
+        if foldable && ReadFolder::should_fold(self.reads, &entry) {
+            let overflow = self.folder.record(&entry, client, now);
+            return self.write_entries(overflow, now);
+        }
+        self.write_record(entry, now)
+    }
+
+    /// Flush any folded summaries whose minute window has ended by `now`.
+    pub(crate) fn flush_due_at(&mut self, now: jiff::Timestamp) -> io::Result<()> {
+        let entries = self.folder.drain_if_due(now);
+        self.write_entries(entries, now)
+    }
+
+    /// Flush all buffered folded summaries immediately (used on shutdown).
+    pub(crate) fn flush_summaries(&mut self) -> io::Result<()> {
+        self.flush_summaries_at(jiff::Timestamp::now())
+    }
+
+    pub(super) fn flush_summaries_at(&mut self, now: jiff::Timestamp) -> io::Result<()> {
+        let entries = self.folder.drain_all();
+        self.write_entries(entries, now)
+    }
+
+    fn write_entries(&mut self, entries: Vec<Entry>, now: jiff::Timestamp) -> io::Result<()> {
+        for entry in entries {
+            self.write_record(entry, now)?;
+        }
+        Ok(())
+    }
+
+    /// Sign and append one record; the chain advances only once it is written.
+    fn write_record(&mut self, entry: Entry, now: jiff::Timestamp) -> io::Result<()> {
         let mut record = AuditRecord {
             v: SCHEMA_VERSION,
             seq: self.next_seq,
-            ts: format!("{:.3}", jiff::Timestamp::now()),
+            ts: format_ts(now),
             host: self.host.clone(),
             kind: entry.kind,
             actor: entry.actor,
@@ -145,6 +216,12 @@ impl AuditLog {
     }
 }
 
+impl Drop for AuditLog {
+    fn drop(&mut self) {
+        let _ = self.flush_summaries();
+    }
+}
+
 /// One record's caller-supplied fields.
 #[derive(Debug)]
 pub struct Entry {
@@ -160,6 +237,14 @@ pub struct Entry {
     pub outcome: Outcome,
     /// Kind-specific facts (an object).
     pub detail: Value,
+}
+
+impl Entry {
+    /// This entry's record class (`security`, `change`, or `read`).
+    #[must_use]
+    pub fn class(&self) -> RecordClass {
+        record_class(self.kind, &self.action, &self.actor)
+    }
 }
 
 pub(super) fn rotated(dir: &Path, n: u32) -> PathBuf {

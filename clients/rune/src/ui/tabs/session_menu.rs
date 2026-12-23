@@ -35,14 +35,12 @@ struct Listed {
 }
 
 /// Every session the sidebar lists, in its order, with what its
-/// terminals say.
-fn listed(desk: &Desk) -> Vec<Listed> {
+/// terminals say, looking resources up in the strip's one `all` map.
+fn listed(desk: &Desk, all: &HashMap<&ResourceId, &Addressable>) -> Vec<Listed> {
     let Some(topology) = desk.connection.topology.as_ref() else {
         return Vec::new();
     };
     let current = desk.selected_session_name();
-    let resources = desk.addressable();
-    let all: HashMap<&ResourceId, &Addressable> = resources.iter().map(|r| (&r.id, r)).collect();
     let unknown = || Identity::kind(phux_protocol::ids::ResourceKind::Unknown { tag: 0 });
     (desk.ordered_sessions().into_iter())
         .map(|session| {
@@ -99,11 +97,15 @@ fn width(name: &str, dot: bool, t: &Tokens) -> f32 {
 
 /// The session menu and its width, while the sidebar is folded and a
 /// session is on screen.
-pub(super) fn view(desk: &Desk, t: &Tokens) -> Option<(El, f32)> {
+pub(super) fn view(
+    desk: &Desk,
+    t: &Tokens,
+    all: &HashMap<&ResourceId, &Addressable>,
+) -> Option<(El, f32)> {
     if !desk.tabs_folded() {
         return None;
     }
-    let sessions = listed(desk);
+    let sessions = listed(desk, all);
     let here = sessions.iter().find(|s| s.current)?;
     let s = &t.space;
     let r = &t.roles;
@@ -126,6 +128,7 @@ pub(super) fn view(desk: &Desk, t: &Tokens) -> Option<(El, f32)> {
         .items_center()
         .role("button")
         .focusable(true)
+        .expanded(desk.pointer.session_menu)
         .label(said)
         .help("Switch session")
         .on_press(|d: &mut Desk| d.toggle_session_menu())

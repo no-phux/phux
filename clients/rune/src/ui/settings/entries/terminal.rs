@@ -174,7 +174,7 @@ pub(super) const TERMINAL_PREVIEW: Spec = Spec {
     managed: never,
     row: Row::Own {
         value: |_| String::new(),
-        view: |_, d, t| controls::terminal_preview(d, t),
+        view: |spec, d, t| controls::terminal_preview(d, spec.shown_detail(d), t),
     },
 };
 
@@ -187,7 +187,7 @@ pub(super) const LINE_HEIGHT: Spec = Spec {
     managed: |d| d.file.line_height.is_some(),
     row: Row::Own {
         value: |d| format!("{:.2}", d.settings.terminal.line_height),
-        view: |_, d, t| controls::line_height(d, t),
+        view: |spec, d, t| controls::line_height(d, t, spec.shown_detail(d)),
     },
 };
 

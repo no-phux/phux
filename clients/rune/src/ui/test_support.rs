@@ -27,15 +27,22 @@ pub(crate) fn shows(rt: &rune::Runtime<Desk>, words: &str) -> bool {
 }
 
 /// The node keyed `key` in an accessibility tree.
-pub(crate) fn keyed<'a>(tree: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+pub(crate) fn keyed<'a>(
+    tree: &'a rune::rune_json::Value,
+    key: &str,
+) -> Option<&'a rune::rune_json::Value> {
     match tree {
-        serde_json::Value::Object(fields)
-            if fields.get("key").is_some_and(|value| value == key) =>
+        rune::rune_json::Value::Object(fields)
+            if fields
+                .iter()
+                .any(|(field, value)| field.as_str() == "key" && value.as_str() == Some(key)) =>
         {
             Some(tree)
         }
-        serde_json::Value::Object(fields) => fields.values().find_map(|value| keyed(value, key)),
-        serde_json::Value::Array(values) => values.iter().find_map(|value| keyed(value, key)),
+        rune::rune_json::Value::Object(fields) => {
+            fields.iter().find_map(|(_, value)| keyed(value, key))
+        }
+        rune::rune_json::Value::Array(values) => values.iter().find_map(|value| keyed(value, key)),
         _ => None,
     }
 }
@@ -72,7 +79,7 @@ pub(crate) fn glass_panels(rt: &rune::Runtime<Desk>) -> usize {
 
 /// `rt`'s last frame painted `size` pixels big through Rune's real
 /// renderer, as RGBA.
-pub(crate) fn offscreen<S>(
+pub(crate) fn offscreen<S: 'static>(
     gpu: &rune::render::Gpu,
     renderer: &mut rune::render::Renderer,
     rt: &mut rune::Runtime<S>,
@@ -102,7 +109,7 @@ pub(crate) fn offscreen_as_app(
 
 /// Paint the current frame without advancing time. Retain this app-format
 /// renderer across staged frames: its uploaded glyph atlas belongs to `rt`.
-pub(crate) fn offscreen_as_app_with_renderer<S>(
+pub(crate) fn offscreen_as_app_with_renderer<S: 'static>(
     gpu: &rune::render::Gpu,
     renderer: &mut rune::render::Renderer,
     rt: &mut rune::Runtime<S>,
@@ -116,7 +123,7 @@ pub(crate) fn offscreen_as_app_with_renderer<S>(
 
 /// Upload, prepare and draw `rt`'s last frame into `target` over `clear`,
 /// then read it back as RGBA.
-fn paint<S>(
+fn paint<S: 'static>(
     gpu: &rune::render::Gpu,
     renderer: &mut rune::render::Renderer,
     rt: &mut rune::Runtime<S>,
@@ -125,7 +132,9 @@ fn paint<S>(
     clear: [f32; 4],
 ) -> Vec<u8> {
     renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
-    renderer.prepare(
+    // Scroll clips and offsets now live in the frame's spatial node table.
+    renderer.set_spatial_nodes(rt.spatial_nodes());
+    renderer.prepare_ui(
         &gpu.device,
         &gpu.queue,
         &mut rt.text.atlas,

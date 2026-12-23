@@ -167,6 +167,27 @@ mod tests {
         );
     }
 
+    /// Grok sends camelCase keys plus Claude's `snake_case` aliases, so its
+    /// idle and permission notifications read like Claude's.
+    #[test]
+    fn grok_notifications_read_through_the_snake_case_aliases() {
+        for kind in ["idle_prompt", "permission_prompt"] {
+            let notification = serde_json::json!({
+                "sessionId": "s1",
+                "session_id": "s1",
+                "hookEventName": "notification",
+                "hook_event_name": "Notification",
+                "notificationType": kind,
+                "notification_type": kind,
+                "message": "Waiting for your next prompt"
+            });
+            assert_eq!(
+                render_line(notification.to_string().as_bytes()),
+                format!("s1 Notification - {kind} 0 - -")
+            );
+        }
+    }
+
     /// Malformed, empty, and non-object payloads all print the absent line
     /// rather than failing: a hook must never break Claude.
     #[test]

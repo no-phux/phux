@@ -19,6 +19,7 @@ mod header;
 mod held;
 mod input;
 mod name;
+mod sized_by;
 pub(super) use card::{Lit, card};
 use card::{keyed, pane_card, phone_document_card, rim};
 use divider::divider;
@@ -49,56 +50,72 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, cx: &Cx<Desk>) -> El {
     let held = desk.link.stage.held.as_ref();
     // The last connection's picture stands in until this one's own lands.
     let layout = desk.connection.layout.as_ref();
-    // The ground, under whatever stands on it, keyed so a picture arriving
-    // over it never remounts it; an empty slot keeps the rest in place.
-    let ground = || match &desk.link.stage.ground {
-        Some((_, fade)) if desk.phone.is_none() => {
-            let lit = Lit::of(desk, false, false);
-            let ground = card(waiting(), t.roles.layer.ground.paint(), lit, t)
-                .key("stage-ground")
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
-            super::motion::faded(ground, fade, t.motion.press, t)
-        }
-        _ => el(),
-    };
     // A switch's held picture stands in as it was laid out, over the new
     // host's layout until that one has drawn every pane.
     let switching = desk.held_switch();
     let tree = (switching.map(|held| &held.layout)).or(layout);
-    let Some(tree) = tree.or_else(|| held.map(|held| &held.layout)).cloned() else {
+    let Some(tree) = tree.or_else(|| held.map(|held| &held.layout)) else {
         if desk.phone.is_some() {
-            return area.child(waiting()).children(wait());
+            return phone_wait(area).child(waiting()).children(wait());
         }
-        return area.child(ground()).children(wait());
+        return area.child(stage_ground(desk, t, waiting)).children(wait());
     };
     if let Some(phone) = &desk.phone {
-        let shown = desk.connection.shown.is_some() && layout.is_some();
-        let area = match held.filter(|_| !shown || switching.is_some()) {
-            Some(held) => area.child(pane(desk, &held.focus, false, ink).inert()),
-            // A phone shows one pane at a time: with none chosen yet, the
-            // stage says what is coming instead of standing blank.
-            None if !shown => return area.child(waiting()).children(wait()),
-            None => super::spatial::view(desk, phone, ink, area),
-        };
-        let area = super::motion::dimmed(area, &desk.link.stage.picture, t.motion.control, t);
-        return revealed(area, desk, t).children(wait());
+        return phone_stage(desk, phone, area, t, waiting).children(wait());
     }
     let several = matches!(tree, LayoutNode::Split { .. });
-    let floor = pane_floor(desk, &tree);
-    let root = root(desk, &tree, several, floor, ink);
+    let floor = pane_floor(desk, tree);
+    let root = root(desk, tree, several, floor, ink);
     let stands_in = layout.is_none() || switching.is_some();
     let root = if stands_in { root.inert() } else { root };
     let root = super::motion::dimmed(root, &desk.link.stage.picture, t.motion.control, t);
     area.on_layout(|d: &mut Desk, [x, y, _, _]| {
         d.connection.pane_stage_origin = [x, y];
     })
-    .child(ground())
+    .child(stage_ground(desk, t, waiting))
     // Each session stands in its own keyed stage, so a switch swaps the
     // content whole; the first picture after a wait still fades in.
     .child(revealed(card::staged(desk, root), desk, t))
     .children(wait())
     .children(overlay::stage_find(desk, t))
     .children(perf::hud(t))
+}
+
+/// The phone shows one pane at a time. A previous host's picture is inert.
+fn phone_stage(
+    desk: &Desk,
+    phone: &crate::desk::phone::Phone,
+    area: El,
+    t: &Tokens,
+    waiting: impl FnOnce() -> El,
+) -> El {
+    let shown = desk.connection.shown.is_some() && desk.connection.layout.is_some();
+    let held = desk.link.stage.held.as_ref();
+    let area = match held.filter(|_| !shown || desk.held_switch().is_some()) {
+        Some(held) => area.child(pane(desk, &held.focus, false, t).inert()),
+        None if !shown => return phone_wait(area).child(waiting()),
+        None => super::spatial::view(desk, phone, t, area),
+    };
+    let area = super::motion::dimmed(area, &desk.link.stage.picture, t.motion.control, t);
+    revealed(area, desk, t)
+}
+
+/// An empty slot keeps the desktop stage mounted after the placeholder fades.
+fn stage_ground(desk: &Desk, t: &Tokens, waiting: impl FnOnce() -> El) -> El {
+    let Some((_, fade)) = &desk.link.stage.ground else {
+        return el();
+    };
+    let lit = Lit::of(desk, false, false);
+    let ground = card(waiting(), t.roles.layer.ground.paint(), lit, t)
+        .key("stage-ground")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+    super::motion::faded(ground, fade, t.motion.press, t)
+}
+
+/// A phone's stage while no pane is shown measures the room its first one
+/// fills, so that pane's size can go out with the session's attach.
+fn phone_wait(area: El) -> El {
+    area.on_layout(|d: &mut Desk, r| d.phone_stage_laid_out([r[2], r[3]]))
 }
 
 /// The first picture after a wait, fading in over the ground.
@@ -274,7 +291,7 @@ fn headed(
     // so the terminal moves instead of crossfading with a copy of itself.
     let column = col().w_full().h_full().min_h(0.0).hover_group();
     if !header::shows(desk, several) {
-        return column.child(body);
+        return column.child(body).children(header::corner(desk, id, t));
     }
     let bar = header::view(desk, id, focused, t).transition(super::motion::title_row(t));
     if header::floats(desk) {
@@ -398,8 +415,8 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
     let host = host
         .child(padding)
         .child(grid_layer)
+        .children(sized_by::note(desk, id, &frame, area, held, pad, ink))
         .children(overlay::history(desk, id, &frame, area, ink))
-        .children(tab_badge(desk, id, t))
         .children(super::pane_marks::marks(desk, id, t));
     let reader = desk.grid_reader();
     let host = grid::beneath_reader(host, &frame, &desk.metrics(), reader, pad);
@@ -415,21 +432,6 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
         super::rows::drop_outline(rim(radius), true, t)
     }));
     keyed(desk, id, frame, t)
-}
-
-/// `2/3` in the corner of a pane among a split's tabs.
-fn tab_badge(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
-    let slot = (desk.connection.slots.iter()).find(|slot| slot.strip.contains(id))?;
-    let at = slot.strip.iter().position(|tab| tab == id)? + 1;
-    let label = format!("{at}/{}", slot.strip.len());
-    Some(
-        rune::text(label)
-            .key(format!("slot-tab-{id}"))
-            .font(t.ty.caption)
-            .color(t.roles.text.dim.paint())
-            .pin(None, Some(t.space.s1), Some(t.space.s2), None)
-            .inert(),
-    )
 }
 
 /// A pane as a card, or bare on a phone, where the terminal runs edge to edge
@@ -469,7 +471,8 @@ fn terminal_layer(
         .offset(0.0, -rise)
         .offset_motion(rune::Anim::INSTANT);
     let glide = grid::glide(desk.settings.terminal.cursor_smooth, t);
-    let caret = grid::caret(frame, keyboard, &metrics, colors, desk.blink.glow(t), glide);
+    let caret = grid::caret(frame, keyboard, &metrics, colors, desk.blink.glow(t), glide)
+        .filter(|_| desk.exited(id).is_none());
     // The viewport's size: the fringe row runs past it, clipped.
     let mut layer = el()
         .size(

@@ -181,7 +181,7 @@ fn at_path(rt: &Runtime<Desk>, path: &str) -> rune::ElementInfo {
 fn show(rt: &mut Runtime<Desk>, terminal: u32, option: usize) -> String {
     let card = card_key(rt, terminal);
     // Invoke the existing row-selection handler through its mounted callback.
-    assert!(rt.accessibility_action(&card, rune::accesskit::Action::Click, None));
+    assert!(rt.accessibility_action(&card, rune::a11y::Action::Click, None));
     settle_animations(rt);
     assert_eq!(
         rt.state.inbox.picked,

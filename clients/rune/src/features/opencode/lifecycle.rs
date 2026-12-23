@@ -179,15 +179,13 @@ fn prune_offscreen(desk: &mut Desk) -> bool {
     }
     let panes = on_screen(desk);
     let shown = desk.shown_resource().cloned();
-    let live_ids: Option<std::collections::HashSet<ResourceId>> = desk
-        .connection
-        .topology
-        .as_ref()
-        .map(|t| t.agent_sessions.iter().map(|a| a.id.clone()).collect());
     let now = std::time::Instant::now();
     let oc = &mut desk.features.opencode;
-    let (pruned, receipts, retiring_sessions) =
-        oc.live.retain_panes(&panes, live_ids.as_ref(), now);
+    let (pruned, receipts, retiring_sessions) = oc.live.retain_panes(
+        &panes,
+        super::view::listed(desk.connection.topology.as_ref()),
+        now,
+    );
     let drained = oc.fold_retiring_receipts(receipts);
     oc.mark_gapped(&retiring_sessions);
     let dropped_front = oc
@@ -198,8 +196,11 @@ fn prune_offscreen(desk: &mut Desk) -> bool {
         .active
         .take_if(|active| !panes.iter().any(|(_, native)| native == active))
         .is_some();
-    if dropped_front || oc.front.is_none() {
+    if oc.front.is_none() {
         oc.clear_media_fetcher();
+    }
+    if dropped_front && desk.phone.is_none() {
+        super::native_fields::blur(desk);
     }
     drained || pruned || dropped_front || dropped_active
 }

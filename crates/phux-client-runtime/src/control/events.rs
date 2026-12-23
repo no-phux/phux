@@ -305,15 +305,14 @@ pub enum Event {
         mode: phux_protocol::wire::frame::PaneNotify,
     },
     /// Whether a question is pending in the terminal now: the server-owned
-    /// `phux.agent.asked/v1` flag (docs/protocol.md), from a fenced read or a live
-    /// change, re-read after every gap and reconnect.
+    /// `phux.agent.asked/v1` flag, from a fenced read or a live change,
+    /// re-read after every gap and reconnect.
     ///
     /// `asked: false` retracts every earlier [`Event::AgentAsked`] for the
-    /// terminal: no question is pending, so none may be shown or resurrected.
-    /// `asked: true` says a question is pending without identifying it. On a
-    /// read (connect, reconnect) or when none is held, the runtime reads the
-    /// pane's current question and announces it as an `AgentAsked` unless it
-    /// is the one held.
+    /// terminal; none may be shown or resurrected. `asked: true` says one is
+    /// pending without naming it. On a read (connect, reconnect) or when none
+    /// is held, the runtime reads the current question and announces it as an
+    /// `AgentAsked` unless it is the one held.
     AgentAskedState {
         /// The terminal.
         terminal_id: ResourceId,
@@ -333,6 +332,8 @@ pub enum Event {
         suggestions: Vec<String>,
         /// How long it has been waiting, if known.
         waiting_seconds: Option<u64>,
+        /// A screen to open to answer, if any.
+        resource: Option<ResourceId>,
     },
     /// Progressive-history loading status for a terminal.
     History {

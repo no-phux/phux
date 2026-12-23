@@ -27,6 +27,7 @@ fn report_asked(terminal: ResourceId, id: &str, question: &str, suggestions: &[&
         question: question.to_owned(),
         suggestions: suggestions.iter().map(|s| (*s).to_owned()).collect(),
         elapsed_seconds: None,
+        resource: None,
     }
 }
 
@@ -96,6 +97,7 @@ fn ask_title_sentinel_emits_asked_and_a_repeating_hook_does_not_re_emit() {
                 question: "Deploy to prod?".to_owned(),
                 suggestions: vec!["Yes".to_owned(), "No".to_owned(), "Hold".to_owned()],
                 elapsed_seconds: None,
+                resource: None,
             })
         );
 
@@ -169,6 +171,7 @@ fn report_asked_emits_asked_and_rejects_an_empty_question() {
                 question: "Approve release?".to_owned(),
                 suggestions: vec!["Ship".to_owned(), "Hold".to_owned()],
                 elapsed_seconds: Some(12),
+                resource: None,
             }]
         );
 
