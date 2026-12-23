@@ -1,0 +1,60 @@
+namespace bphux.input
+
+fn terminal(rows: u64, cols: u64, text: str) -> vt.Terminal {
+    let t = vt.Terminal.new(rows, cols)
+    t.feed_str(text)
+    t
+}
+
+fn pos(row: u64, col: u64) -> bphux.state.Pos { bphux.state.Pos { row, col } }
+
+test "words are what a double click takes, over wrapped rows too" {
+    let t = terminal(3, 10, "see src/main.rs:12 now")
+    std.test.assert_eq("path", word_text(t, pos(0, 6)), "src/main.rs")
+    std.test.assert_eq("its second row", word_text(t, pos(1, 2)), "src/main.rs")
+    std.test.assert_eq("line number", word_text(t, pos(1, 6)), "12")
+    assert word_text(t, pos(2, 9)) == ""
+}
+
+test "a wrapped line is one line" {
+    let t = terminal(3, 10, "one two three four\r\nnext")
+    std.test.assert_eq("line", line_text(t, pos(1, 0), false), "one two three four")
+    std.test.assert_eq("all", all_text(t), "one two three four\nnext")
+}
+
+test "rows count from the oldest line, scrolled or not" {
+    let t = terminal(3, 10, "l0\r\nl1\r\nl2\r\nl3\r\nl4\r\nl5")
+    assert t.total_rows() == 6 && t.scrollback_len() == 3
+    for scrolled in [0i64, 3i64] {
+        t.scroll(.Delta(scrolled))
+        for i in 0..6u64 { std.test.assert_eq("row ${i}", row_cells(t, i)[1], 48 + i.to_u32()) }
+    }
+    std.test.assert_eq("both sides", text_between(t, pos(1, 1), pos(4, 0), .Char), "1\nl2\nl3\nl")
+}
+
+test "a selection's three shapes" {
+    let t = terminal(4, 20, "alpha beta\r\ngamma delta\r\nend")
+    let c = bphux.state.Copy { pane: bphux.state.PaneId { id: 1 }, cursor: pos(1, 7), anchor: .Some(pos(0, 6)) }
+    std.test.assert_eq("char", selected_text(t, c), "beta\ngamma de")
+    c.shape = .Block
+    std.test.assert_eq("block", selected_text(t, c), "be\nde")
+    c.shape = .Line
+    std.test.assert_eq("line", selected_text(t, c), "alpha beta\ngamma delta")
+}
+
+test "a marking shell's prompt, command and output are apart" {
+    let t = terminal(8, 20, "\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n\x1b]133;C\x07one\r\ntwo\r\n\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07")
+    std.test.assert_eq("output", output_text(t, pos(2, 1)), "one\ntwo")
+    std.test.assert_eq("command", line_text(t, pos(0, 2), true), "ls")
+    std.test.assert_eq("the row", line_text(t, pos(0, 2), false), "$ ls")
+    assert output_text(t, pos(0, 2)) == ""
+    assert output_text(terminal(3, 10, "plain"), pos(0, 0)) == ""
+}
+
+test "a search goes on from the cursor and round the ends, whatever the case" {
+    let t = terminal(3, 10, "Foo\r\nbar foo\r\nx")
+    assert find(t, "foo", pos(0, 0), false) is .Some(h) && h.abs_row == 1 && h.start_col == 4
+    assert find(t, "foo", pos(1, 4), false) is .Some(h) && h.abs_row == 0
+    assert find(t, "foo", pos(0, 0), true) is .Some(h) && h.abs_row == 1
+    assert find(t, "nope", pos(0, 0), true) is .None
+}

@@ -1,0 +1,132 @@
+/// Vi's moves by text, on rows given as one scalar per cell, 0 for an empty one
+/// (crates/phux-client-core/src/motion.rs).
+namespace bphux.input
+
+enum Motion { WordForward, WordBack, WordEnd, LineEnd, FirstText }
+
+/// 0 blank, 1 word, 2 punctuation.
+fn class_of(c: u32) -> u8 {
+    if c == 0 || c == 32 || (c >= 9 && c <= 13) { return 0 }
+    if c < 128 {
+        let b = c.to_u8()
+        return if std.text.is_ascii_alnum(b) || b == '_' { 1 } else { 2 }
+    }
+    for ch in std.text.from_scalar(c).chars() {
+        if std.text.is_whitespace(ch) { return 0 }
+        if std.text.is_alphanumeric(ch) { return 1 }
+    }
+    2
+}
+
+fn classes_of(cells: [u32]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for c in cells { out.push(class_of(c)) }
+    out
+}
+
+fn move_in_row(cells: [u32], col: u64, m: Motion) -> u64 {
+    let k = classes_of(cells)
+    let n = k.len()
+    if n == 0 { return 0 }
+    let at = std.num.min(col, n - 1)
+    let last: u64 = 0
+    for i in 0..n { if k[i] != 0 { last = i } }
+    match m {
+        .LineEnd => last,
+        .FirstText => k.find_index({ c => c != 0 }) ?? 0,
+        .WordForward => {
+            let i = at
+            while i < n && k[i] == k[at] { i += 1 }
+            while i < n && k[i] == 0 { i += 1 }
+            if i < n { i } else { std.num.max(last, at) }
+        },
+        .WordEnd => {
+            let i = at + 1
+            while i < n && k[i] == 0 { i += 1 }
+            if i >= n { return at }
+            while i + 1 < n && k[i + 1] == k[i] { i += 1 }
+            i
+        },
+        .WordBack => {
+            let i = if at == 0 { 0 } else { at - 1 }
+            while i > 0 && k[i] == 0 { i -= 1 }
+            while i > 0 && k[i - 1] == k[i] && k[i] != 0 { i -= 1 }
+            i
+        },
+    }
+}
+
+/// The run of one class holding `at`.
+fn run_of(k: [u8], at: u64) -> (u64, u64) {
+    let from = at
+    let to = at
+    while from > 0 && k[from - 1] == k[at] { from -= 1 }
+    while to + 1 < k.len() && k[to + 1] == k[at] { to += 1 }
+    (from, to)
+}
+
+/// `iw` and `ip`, and with `around` `aw` and `ap`: the blanks after are taken too, or those before
+/// when nothing follows the ones after.
+fn object_at(k: [u8], at: u64, around: bool) -> (u64, u64) {
+    if at >= k.len() { return (at, at) }
+    let n = k.len()
+    let (from, to) = run_of(k, at)
+    if !around { return (from, to) }
+    if k[at] == 0 { return (from, if to + 1 < n { run_of(k, to + 1).1 } else { to }) }
+    let blank_before = from > 0 && k[from - 1] == 0
+    if to + 1 < n && k[to + 1] == 0 {
+        let last = run_of(k, to + 1).1
+        if last + 1 < n || !blank_before { return (from, last) }
+    }
+    if blank_before { (run_of(k, from - 1).0, to) } else { (from, to) }
+}
+
+fn word_at(cells: [u32], col: u64, around: bool) -> (u64, u64) { object_at(classes_of(cells), col, around) }
+
+fn paragraph_at(rows: Vec<Vec<u32>>, row: u64, around: bool) -> (u64, u64) {
+    let k: Vec<u8> = []
+    for cells in rows { k.push(if cells.any({ c => class_of(c) != 0 }) { 1 } else { 0 }) }
+    object_at(k, row, around)
+}
+
+/// `%`: the partner of the first bracket at or after `col`.
+fn bracket_partner(rows: Vec<Vec<u32>>, row: u64, col: u64) -> Option<(u64, u64)> {
+    if row >= rows.len() { return .None }
+    let marks: [(u32, u32); 3] = [(40, 41), (91, 93), (123, 125)]
+    for c in col..rows[row].len() {
+        for m in marks {
+            if rows[row][c] == m.0 { return partner(rows, row, c, m.0, m.1, true) }
+            if rows[row][c] == m.1 { return partner(rows, row, c, m.1, m.0, false) }
+        }
+    }
+    .None
+}
+
+fn partner(rows: Vec<Vec<u32>>, row: u64, col: u64, open: u32, close: u32, ahead: bool) -> Option<(u64, u64)> {
+    let r = row
+    let c = col
+    let depth: u64 = 0
+    loop {
+        if c < rows[r].len() {
+            if rows[r][c] == open { depth += 1 } else if rows[r][c] == close {
+                depth -= 1
+                if depth == 0 { return .Some((r, c)) }
+            }
+        }
+        if ahead {
+            c += 1
+            while c >= rows[r].len() {
+                r += 1
+                c = 0
+                if r >= rows.len() { return .None }
+            }
+        } else {
+            while c == 0 {
+                if r == 0 { return .None }
+                r -= 1
+                c = rows[r].len()
+            }
+            c -= 1
+        }
+    }
+}
