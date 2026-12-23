@@ -78,8 +78,8 @@ export const PLACES: Record<string, Probe> = {
       await c.loses("Delete empty session?");
       await sessions(c, "void", true);
       // The Rust client goes back to the list.
-      if ((await c.screen()).includes("Esc close")) c.type("\x1b");
-      await c.loses("Esc close");
+      if ((await c.screen()).includes("╭ Sessions")) c.type("\x1b");
+      await c.loses("╭ Sessions");
       await answered(c, async () => c.leader("s"));
       c.type("void\t");
       await c.sees("Delete empty session");
