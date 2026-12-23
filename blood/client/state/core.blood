@@ -53,6 +53,8 @@ pub struct Core {
     link: Option<(PaneId, u64)> = .None,
     link_no_ns: Option<u64> = .None,
     pub opening: Option<Opening> = .None,
+    /// Terminals that ended while a box waited to hear which one is its own.
+    early: Vec<(PaneId, Option<i64>)> = [],
     /// When the panes of machines that are away are next asked for.
     ask_far_ns: u64 = 0,
     looking: Option<Looking> = .None,
