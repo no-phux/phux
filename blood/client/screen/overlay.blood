@@ -25,7 +25,7 @@ fn draw_numbers(mut f: Frame, t: Theme, c: bphux.state.Client, tiling: Tiling) {
             let _ = f.write(x, y + 1, x + 5, "│ ${n} │", s)
             let _ = f.write(x, y + 2, x + 5, "╰───╯", s)
         } else if r.w > 0 && r.h > 0 {
-            let _ = f.write(r.x + r.w / 2, r.y + r.h / 2, r.x + r.w, "${n}", s)
+            let _ = f.write(r.x + (r.w - 1) / 2, r.y + (r.h - 1) / 2, r.x + r.w, "${n}", s)
         }
     }
 }

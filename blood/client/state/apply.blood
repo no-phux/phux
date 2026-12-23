@@ -93,7 +93,7 @@ fn Core.attached(mut c: Core, body: [u8]) fails { std.Malformed } {
             }
         }
         c.client.panes.push(pane)
-        c.follow_agent(p.id)
+        c.follow(p.id)
     }
     c.want = .Some(s.focus.clone())
     bphux.subscribe(mut c.out)
@@ -120,23 +120,26 @@ fn Core.metadata_value(mut c: Core, body: [u8]) {
     let n = bphux.uint(body, 1).to_u32()
     let .Some(at) = c.waiting.find_index({ w => w.request == n }) else { return }
     let w = c.waiting.remove(at) ?? { return }
-    if w.why is .Agent { pane } { c.agent_record(pane, bphux.field(body, 2) ?? b"") }
+    if w.why is .Record { pane, key } { c.record(pane, key, bphux.field(body, 2) ?? b"") }
 }
 
 fn Core.metadata_changed(mut c: Core, body: [u8]) fails { std.Malformed } {
     let scope = bphux.field(body, 1) ?? b""
-    if text_of(body, 2) != AGENT_KEY || scope.len() < 1 || scope[0] != 0 { return }
+    let key = text_of(body, 2)
+    if (key != AGENT_KEY && key != OCCUPANT_KEY) || scope.len() < 1 || scope[0] != 0 { return }
     let at: u64 = 1
     let pane = bphux.read_pane(scope, mut at)?
-    c.agent_record(pane, bphux.field(body, 3) ?? b"")
+    c.record(pane, key, bphux.field(body, 3) ?? b"")
 }
 
-/// `{"name": ..., "state": ...}`, or nothing when the agent is gone.
-fn Core.agent_record(mut c: Core, id: PaneId, json: [u8]) {
+/// Both records are JSON objects, absent when the pane has no agent or its program is not known.
+fn Core.record(mut c: Core, id: PaneId, key: str, json: [u8]) {
     let .Some(i) = c.pane_at(id) else { return }
     let v = std.json.decode_bytes<std.json.Value>(json) ?? std.json.Value.Null
-    c.client.panes[i].agent = word(v, "name")
-    c.client.panes[i].agent_state = word(v, "state")
+    if key == OCCUPANT_KEY { c.client.panes[i].foreground = word(v, "foreground") } else {
+        c.client.panes[i].agent = word(v, "name")
+        c.client.panes[i].agent_state = word(v, "state")
+    }
 }
 
 fn word(v: std.json.Value, key: str) -> str {
@@ -175,7 +178,7 @@ fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
             c.place()
         },
         .Create => { if kind == 8 { c.want = bphux.read_committed(v).pane }; c.refresh() },
-        .Agent { .. } | .Plain { .. } => {},
+        .Record { .. } | .Plain { .. } => {},
     }
 }
 
@@ -227,7 +230,7 @@ fn Core.refused(mut c: Core, move why: Why, stale: bool, text: str) {
             c.say(.Failure, "Could not change the layout: ${text}")
         },
         .Create => c.say(.Failure, "Could not open a pane: ${text}"),
-        .Agent { .. } => {},
+        .Record { .. } => {},
         .Plain { what } => c.say(.Failure, "${what}: ${text}"),
     }
 }

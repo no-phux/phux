@@ -1,42 +1,12 @@
-/// A plain drawing and a few keys, in place of `screen` and `input` until those join.
+/// A few keys after C-a, in place of `input`'s bindings until those join.
 namespace bphux.net
 
-/// Every pane's text without colours, and a line of tab names at the bottom.
-pub fn plain_draw(c: bphux.state.Client, spots: [bphux.state.Spot], mut out: std.bytes.Bytes) {
-    out.push_str("\x1b[?2026h\x1b[?25l\x1b[H\x1b[2J")
-    for s in spots {
-        let .Some(p) = c.pane(s.pane) else { continue }
-        if s.rect.x > 0 {
-            for y in 0..s.rect.h { out.push_str("\x1b[${s.rect.y + y + 1};${s.rect.x}H\u{2502}") }
-        }
-        if s.rect.y > 0 {
-            out.push_str("\x1b[${s.rect.y};${s.rect.x + 1}H")
-            for _ in 0..s.rect.w { out.push_str("\u{2500}") }
-        }
-        if !p.replica.drawable() { continue }
-        for y in 0..std.num.min(s.rect.h, p.replica.screen.rows()) {
-            out.push_str("\x1b[${s.rect.y + y + 1};${s.rect.x + 1}H")
-            out.push_str(p.replica.screen.row_text(y))
-        }
-    }
-    out.push_str("\x1b[${c.rows};1H\x1b[7m[${c.session.name}]")
-    for i in 0..c.tabs.len() { out.push_str(" ${i + 1}:${c.tabs[i].name}${if i == c.active { "*" } else { "" }}") }
-    for n in c.notices { out.push_str("  ${n.text}") }
-    if c.connection is .Lost { why, .. } { out.push_str("  ${why}; trying again") }
-    out.push_str("\x1b[0m")
-    if c.focus() is .Some(f) {
-        for s in spots {
-            if s.pane != f { continue }
-            if c.pane(f) is .Some(p) {
-                let at = p.replica.screen.cursor()
-                if at.visible && p.scroll == 0 { out.push_str("\x1b[${s.rect.y + at.row + 1};${s.rect.x + at.col + 1}H\x1b[?25h") }
-            }
-        }
-    }
-    out.push_str("\x1b[?2026l")
+pub struct Keys {
+    decoder: bphux.input.Decoder,
+    prefix: bool = false,
+    /// The terminal's own colours, once it has said: text, then background.
+    pub colors: [Option<bphux.screen.Rgb>; 2] = [.None, .None],
 }
-
-pub struct Keys { decoder: bphux.input.Decoder, prefix: bool = false }
 
 pub fn Keys.new() -> Keys { Keys { decoder: bphux.input.Decoder.new() } }
 
@@ -55,6 +25,7 @@ pub fn Keys.feed(mut k: Keys, c: bphux.state.Client, bytes: [u8]) -> Vec<bphux.s
             },
             .Paste { data } => out.push(.Paste { text: data.clone() }),
             .Focus { gained } => out.push(.WindowFocus { focused: gained }),
+            .HostColor { background, value } => { let at: u64 = if background { 1 } else { 0 }; k.colors[at] = rgb_of(value) },
             _ => {},
         }
     }
@@ -90,11 +61,19 @@ fn chord(k: bphux.state.Key, c: bphux.state.Client) -> Option<bphux.state.Action
 /// A lone Escape is held back.
 pub fn Keys.waiting(k: Keys) -> bool { k.decoder.waiting() }
 
-pub fn plain_area(c: bphux.state.Client) -> bphux.state.Rect { bphux.state.Rect { w: c.cols, h: c.rows - 1 } }
-
-/// Where the shown panes go.
-pub fn plain_spots(c: bphux.state.Client) -> Vec<bphux.state.Spot> {
-    let .Some(t) = c.tab() else { return [] }
-    if t.zoomed { return [bphux.state.Spot { pane: t.focus.clone(), rect: plain_area(c) }] }
-    bphux.state.lay(t.root, plain_area(c))
+/// `rgb:ffff/8080/0000`, with one to four digits a part.
+fn rgb_of(value: [u8]) -> Option<bphux.screen.Rgb> {
+    let t = std.text.from_utf8_lossy(value)
+    if !t.starts_with("rgb:") { return .None }
+    let digits_only = t[4..t.len()].clone()
+    let parts = digits_only.split("/")
+    if parts.len() != 3 { return .None }
+    let v: [u8; 3] = [0, 0, 0]
+    for i in 0..3u64 {
+        let digits: u64 = parts[i].len()
+        if digits < 1 || digits > 4 { return .None }
+        let n = std.num.parse_u64_radix(parts[i], 16) ?? { return .None }
+        v[i] = (n * 255 / ((1u64 << (digits * 4).to_u32()) - 1)).to_u8()
+    }
+    .Some(bphux.screen.Rgb { r: v[0], g: v[1], b: v[2] })
 }

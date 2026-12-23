@@ -66,6 +66,8 @@ pub struct Pane {
     /// What its program calls itself.
     pub program_title: str = "",
     pub cwd: str = "",
+    /// The program running in it, such as `vim`, when the server knows.
+    pub foreground: str = "",
     /// An agent in this pane, such as `claude`, and its state (`working`, `blocked`, `idle`, `done`).
     pub agent: str = "",
     pub agent_state: str = "",
