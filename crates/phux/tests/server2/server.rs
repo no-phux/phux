@@ -50,7 +50,19 @@ pub fn program(home: &Path, dir: &Path) -> Command {
 /// Its answer when it is not to start.
 pub fn refused(home: &Path, dir: &Path) -> String {
     let mut child = program(home, dir).spawn().unwrap();
-    let status = until("it ends", || child.try_wait().unwrap());
+    let end = Instant::now() + SOON;
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() >= end {
+            // Not to outlive the test.
+            child.kill().unwrap();
+            child.wait().unwrap();
+            panic!("it serves in {}", dir.display());
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
     let mut said = String::new();
     child
         .stderr
