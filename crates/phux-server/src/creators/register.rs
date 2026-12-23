@@ -91,6 +91,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             .keep
             .register(&name, &text, line, &held, now)
             .map_err(|error| store(&error))?;
+        self.writes += 1;
         // From here on nothing fails, so none of it happens twice.
         if let Some(before) = before {
             self.say(before, ToCreator::CreatorReplaced);

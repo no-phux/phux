@@ -62,7 +62,6 @@ pub(super) struct Conn {
     pub(super) inbox: VecDeque<(ToCore, u64)>,
     /// Lines that were no message.
     pub(super) bad_lines: u32,
-    pub(super) pace: Pace,
     /// What it says, when it is built into the server.
     pub(super) said: Option<Said>,
     /// What piled up for it and is not sent yet.
@@ -104,6 +103,9 @@ pub struct Registry<K, A> {
     pub(super) ready: Up,
     /// Who has a claim on each run. Stored: it is given back to them.
     pub(super) homes: Homes,
+    /// How often each creator made it write. By name, so that coming back
+    /// earns nobody another burst.
+    pub(super) paces: BTreeMap<CreatorName, Pace>,
     /// How often it wrote.
     pub(super) writes: u64,
     pub(super) live: BTreeMap<BlockKey, Live>,
@@ -182,6 +184,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             up: Up::new(),
             ready: Up::new(),
             homes,
+            paces: BTreeMap::new(),
             writes: 0,
             live: BTreeMap::new(),
             waits: Waits::default(),
@@ -255,7 +258,6 @@ impl<K: Keep, A: Around> Registry<K, A> {
             registered: None,
             inbox: VecDeque::new(),
             bad_lines: 0,
-            pace: Pace::default(),
             said: None,
             unsent: Unsent::default(),
         };

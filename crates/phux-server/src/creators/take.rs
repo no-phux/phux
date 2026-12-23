@@ -44,6 +44,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             self.pump(id, now);
             self.read_on(id, now);
         }
+        self.paces.retain(|_, pace| !pace.is_quiet(now));
         let unfit: Vec<_> = std::mem::take(&mut self.unfit).into_iter().collect();
         if !unfit.is_empty() {
             self.refresh_facts(&unfit, now);
@@ -58,7 +59,8 @@ impl<K: Keep, A: Around> Registry<K, A> {
         let wakes = self.conns.values().filter_map(|conn| {
             let is_said = conn.said.as_ref().is_some_and(|said| !said.is_empty());
             if !conn.inbox.is_empty() || is_said {
-                let rests = conn.pace.rests_until(now);
+                let rests = self.paces.get(&conn.name);
+                let rests = rests.and_then(|pace| pace.rests_until(now));
                 return Some(rests.unwrap_or(store_again));
             }
             // The server says when it was read ([`Self::read_on`]). This is
@@ -121,7 +123,8 @@ impl<K: Keep, A: Around> Registry<K, A> {
     /// The next message to take. `works` is false once the store failed.
     fn next_of(&mut self, id: ConnId, works: bool, now: Stamp) -> Option<(ToCore, u64)> {
         let conn = self.conns.get_mut(&id)?;
-        let may_store = works && conn.pace.rests_until(now).is_none();
+        let pace = self.paces.get(&conn.name);
+        let may_store = works && pace.is_none_or(|pace| pace.rests_until(now).is_none());
         if may_store && let Some(next) = conn.inbox.pop_front() {
             return Some(next);
         }
@@ -131,8 +134,14 @@ impl<K: Keep, A: Around> Registry<K, A> {
     }
 
     fn count_writes(&mut self, id: ConnId, writes: u64, now: Stamp) {
-        if let Some(conn) = self.conns.get_mut(&id) {
-            conn.pace.wrote(writes, now);
+        let Some(conn) = self.conns.get(&id).filter(|_| writes > 0) else {
+            return;
+        };
+        let pace = self.paces.entry(conn.name.clone()).or_default();
+        pace.wrote(writes, now);
+        if pace.is_news(now) {
+            let creator = &conn.name;
+            tracing::warn!(%creator, "it changes things too often and has to wait");
         }
     }
 
