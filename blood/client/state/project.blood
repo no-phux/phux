@@ -7,6 +7,8 @@ pub enum Edit {
     Ratio { a: Vec<u8>, b: Vec<u8>, ratio: f32 },
     Move { tab: Vec<u8>, to: u64 },
     Rename { tab: Vec<u8>, name: str },
+    /// `entry` leaves its place and shares the one of `beside`, on its right.
+    Beside { entry: Vec<u8>, beside: Vec<u8> },
 }
 
 fn DocSlot.has(s: DocSlot, entry: [u8]) -> bool { s.entries.any { e => e.entry == entry } }
@@ -51,10 +53,75 @@ pub fn Doc.edit(mut d: Doc, e: Edit) {
                 d.groups.insert(std.num.min(to, d.groups.len()), move g) ?? {}
             }
         },
+        .Beside { entry, beside } => {
+            let e: Option<DocEntry> = .None
+            let there = false
+            for g in d.groups {
+                if g.root.find(entry) is .Some(x) { e = .Some(x) }
+                if g.root.has(beside) { there = true }
+            }
+            let .Some(moved) = move e else { return }
+            if !there || entry == beside { return }
+            let groups = std.mem.take(mut d.groups)
+            for g in move groups {
+                let DocGroup { id, name, root, locked } = move g
+                // A tab left with nothing goes.
+                if without(move root, entry) is .Some(rest) {
+                    d.groups.push(DocGroup { id, name, root: with_beside(rest.clone(), beside, moved), locked })
+                }
+            }
+        },
         .Rename { tab, name } => {
             if d.groups.find_index({ g => g.id == tab }) is .Some(i) {
                 d.groups[i].name = if name.is_empty() { .None } else { .Some(name.clone()) }
             }
+        },
+    }
+}
+
+fn DocNode.find(n: DocNode, entry: [u8]) -> Option<DocEntry> {
+    match n {
+        .Leaf { slot } => {
+            for e in slot.entries { if e.entry == entry { return .Some(e.clone()) } }
+            .None
+        },
+        .Split { first, second, .. } => { if first.find(entry) is .Some(e) { return .Some(e) }; second.find(entry) },
+    }
+}
+
+/// The tree less one entry; `.None` when nothing is left of it.
+fn without(move n: DocNode, entry: [u8]) -> Option<DocNode> {
+    match move n {
+        .Leaf { slot } => {
+            let s = move slot
+            if s.entries.find_index({ e => e.entry == entry }) is .Some(i) {
+                let _ = s.entries.remove(i) ?? { return .None }
+                if s.entries.is_empty() { return .None }
+                if i < s.stored || s.stored == s.entries.len() { s.stored -= 1 }
+            }
+            .Some(.Leaf { slot: s })
+        },
+        .Split { dir, ratio, first, second } => {
+            let a = without(move first, entry)
+            let b = without(move second, entry)
+            let .Some(x) = move a else { return b }
+            let .Some(y) = move b else { return .Some(x) }
+            .Some(.Split { dir, ratio, first: x, second: y })
+        },
+    }
+}
+
+fn with_beside(move n: DocNode, beside: [u8], e: DocEntry) -> DocNode {
+    match move n {
+        .Leaf { slot } => {
+            if !slot.has(beside) { return .Leaf { slot } }
+            let right: DocNode = .Leaf { slot: DocSlot { entries: [e.clone()] } }
+            .Split { dir: .Horizontal, ratio: 0.5, first: .Leaf { slot }, second: right }
+        },
+        .Split { dir, ratio, first, second } => {
+            let a = with_beside(move first, beside, e)
+            let b = with_beside(move second, beside, e)
+            .Split { dir, ratio, first: a, second: b }
         },
     }
 }

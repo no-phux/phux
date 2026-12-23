@@ -1,46 +1,49 @@
-/// The drawing side of the loop: the config file, the terminal's colours, and the clock.
+/// The drawing side of the loop: the look the config asks for, the terminal's colours, and the clock.
 namespace bphux.net
 
 struct Look {
     screen: bphux.screen.Screen,
     outer: bphux.screen.Outer,
-    config: str,
+    config: Vec<str>,
     /// The second last drawn, for the clock.
     second: i64 = 0,
 }
 
-/// The text of `$XDG_CONFIG_HOME/phux/config.toml`, or empty.
-fn config_text() -> str needs { std.sys.Env, std.sys.Fs } {
-    let home = std.sys.Env.var("HOME") ?? ""
-    let dir = std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? "${home}/.config"
-    std.sys.Fs.read_text("${dir}/phux/config.toml") ?? ""
-}
+/// `Screen` reads one file, so of a config that extends others only the file itself counts here.
+fn newest(layers: [str]) -> str { if layers.len() == 0 { "" } else { layers[layers.len() - 1].clone() } }
 
-fn Look.open() -> Look needs { std.sys.Env, std.sys.Fs } {
-    let locale = std.sys.Env.var_non_empty("LC_ALL") ?? std.sys.Env.var_non_empty("LC_CTYPE") ?? std.sys.Env.var("LANG") ?? ""
+fn Look.open(layers: [str]) -> Look needs { std.sys.Env } {
+    let locale = std.sys.Env.var_non_empty("LC_ALL") ?? std.sys.Env.var_non_empty("LC_CTYPE") ?? var("LANG")
     let outer = bphux.screen.Outer.from_env(var("NO_COLOR"), var("TERM"), var("COLORTERM"), locale, var("COLORFGBG"))
-    let config = config_text()
-    Look { screen: bphux.screen.Screen.new(config, outer), outer, config }
+    Look { screen: bphux.screen.Screen.new(newest(layers), outer), outer, config: layers.to_vec() }
 }
 
-fn Look.reload(mut l: Look) needs { std.sys.Env, std.sys.Fs } {
-    l.config = config_text()
-    l.screen.restyle(l.config, l.outer)
+fn Look.reload(mut l: Look, layers: [str]) {
+    l.config = layers.to_vec()
+    l.screen.restyle(newest(layers), l.outer)
 }
 
-/// Takes the terminal's answers about its own colours.
-fn Look.colors(mut l: Look, text: Option<bphux.screen.Rgb>, ground: Option<bphux.screen.Rgb>) {
-    if text == l.outer.foreground && ground == l.outer.background { return }
-    l.outer.foreground = text
-    l.outer.background = ground
-    l.screen.restyle(l.config, l.outer)
+/// What the which-key list and the help page say.
+fn Look.keys(mut l: Look, i: bphux.input.Input) {
+    l.screen.keys.clear()
+    for h in i.hints() { l.screen.keys.push(bphux.screen.KeyRow { keys: h.keys.clone(), label: h.label.clone(), group: h.group.clone() }) }
 }
 
-/// `[sidebar] enabled`, on unless the file turns it off.
+/// Takes the terminal's answer about one of its own colours.
+fn Look.color(mut l: Look, background: bool, c: Option<bphux.screen.Rgb>) {
+    if c == (if background { l.outer.background } else { l.outer.foreground }) { return }
+    if background { l.outer.background = c } else { l.outer.foreground = c }
+    l.screen.restyle(newest(l.config), l.outer)
+}
+
+/// `[sidebar] enabled`, on unless a file turns it off. The newest file that says wins.
 fn Look.sidebar(l: Look) -> bool {
-    let v = toml.parse(l.config) ?? { return true }
-    let .Some(s) = v.get_table("sidebar") else { return true }
-    s.get_bool("enabled") ?? true
+    let on = true
+    for text in l.config {
+        let v = toml.parse(text) ?? { continue }
+        if v.get_table("sidebar") is .Some(s) { on = s.get_bool("enabled") ?? on }
+    }
+    on
 }
 
 /// Seconds since 1970.

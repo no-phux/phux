@@ -27,3 +27,14 @@ test "a divider that would leave a pane one row stays put" {
     c.act(.ResizePane { to: .Left, cells: 8 })
     assert c.edits.len() == 1 && c.client.tabs[0].root is .Split { ratio, .. } && ratio < 0.41 && ratio > 0.39
 }
+
+test "a pane moves to the right of another, and an emptied tab goes" {
+    let c = a_core()
+    c.act(.MovePane { pane: at(4), beside: at(2) })
+    assert c.client.tabs.len() == 1 && c.client.tabs[0].focus == at(4)
+    let order: Vec<PaneId> = []
+    for s in c.client.tabs[0].root.slots() { order.push(s.pane().to_owned()) }
+    assert order == [at(1), at(2), at(4), at(3)]
+    c.act(.MovePane { pane: at(4), beside: at(4) })
+    assert c.client.tabs[0].root.slots().len() == 4
+}
