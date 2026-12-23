@@ -236,7 +236,7 @@ export function newestGreen(runs: unknown): string {
 
 /**
  * Move the compiler and engine pins to Blood's newest green commit; prints the commit. Locking the
- * package (`blood pkg lock`), building and testing are the caller's job.
+ * packages of the engine and the terminal client, building and testing are the caller's job.
  */
 export function rollBlood(root = ROOT): number {
   const query = ["gh", "run", "list", "-R", REPO, "--branch", "dev", "--workflow", "ci.yml"];
