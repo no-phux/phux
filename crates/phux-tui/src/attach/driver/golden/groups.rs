@@ -7,7 +7,7 @@ use crate::render::chrome::sidebar::{AgentFilter, HostFilter, RosterGroup};
 pub(super) fn scenes() -> Vec<Scene> {
     let groups = Scene {
         name: "groups",
-        over: Over::Groups,
+        over: Over::Groups { one_machine: false },
         strip: 20,
         size: (80, 26),
         ..PLAIN
@@ -16,7 +16,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         // The agents of one machine, on a strip with room to pad.
         Scene {
             name: "groups_edge",
-            over: Over::OneMachine,
+            over: Over::Groups { one_machine: true },
             strip: 24,
             ..groups
         },

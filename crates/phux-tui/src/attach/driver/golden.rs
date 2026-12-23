@@ -113,9 +113,10 @@ enum Over {
     /// Agents in the other session, and what plugins add to the sidebar.
     Peers,
     /// Sessions of the same project together.
-    Groups,
-    /// The same with the agents of one linked machine alone.
-    OneMachine,
+    Groups {
+        /// The agents of one linked machine alone.
+        one_machine: bool,
+    },
     /// Panes in every colour a program can ask for.
     Colors,
     /// Commands' output and an exit code in the bar.
@@ -387,8 +388,8 @@ fn painters(scene: &Scene, theme: &Theme) -> Outcome<(StatusBarPainter, SidebarP
     );
     if scene.over == Over::Peers {
         badges::peers(&mut strip);
-    } else if matches!(scene.over, Over::Groups | Over::OneMachine) {
-        groups::sidebar(&mut strip, scene.over == Over::OneMachine);
+    } else if let Over::Groups { one_machine } = scene.over {
+        groups::sidebar(&mut strip, one_machine);
     }
     Ok((bar, strip))
 }
@@ -515,8 +516,7 @@ fn frame(scene: &Scene) -> Outcome<RenderedFrame> {
         | Over::Held
         | Over::Down
         | Over::Peers
-        | Over::Groups
-        | Over::OneMachine
+        | Over::Groups { .. }
         | Over::Colors
         | Over::Feeds => {}
     }
