@@ -76,6 +76,34 @@ fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay
     }
 }
 
+/// A button pressed while `o` covers the panes. A press beside a box takes it away, as Escape does,
+/// and agrees to nothing.
+fn Input.overlay_press(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay, hit: bphux.screen.Hit, button: u32) {
+    if o is .PaneNumbers {
+        i.out.push(.Dismiss)
+        if hit is .Pane { pane, .. } && button == B_LEFT { i.out.push(.FocusPane { pane: pane.clone() }) }
+        return
+    }
+    match hit {
+        .Row { index } => {
+            if button != B_LEFT { return }
+            if o is .Menu { title, filter, rows, .. } {
+                i.overlay_key(c, .Menu { title: title.clone(), filter: filter.clone(), chosen: index, rows: rows.clone() }, named(K_ENTER, 0))
+            }
+        },
+        .Answer { yes } => {
+            if button != B_LEFT { return }
+            if !yes { i.out.push(.Dismiss); return }
+            if o is .Confirm { yes: act, .. } {
+                i.out.push(.Dismiss)
+                i.start(act.clone())
+            } else { i.overlay_key(c, o, named(K_ENTER, 0)) }
+        },
+        .Overlay => {},
+        _ => i.out.push(.Dismiss),
+    }
+}
+
 /// A paste is typed into what takes typing, and dropped by the rest.
 fn Input.overlay_paste(mut i: Input, o: bphux.state.Overlay, text: str) {
     match o {

@@ -68,7 +68,7 @@ fn Input.mouse(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, m: b
         if wheel && (o is .Menu { .. } || o is .Help { .. }) {
             let key = named(if m.button == B_WHEEL_UP { K_UP } else { K_DOWN }, 0)
             i.overlay_key(c, o, key)
-        }
+        } else if !wheel { i.overlay_press(c, o, s.hit(c, m.col, m.row), m.button) }
         return
     }
     if !(i.drag is .None) { i.dragged(c, s, m); return }
@@ -81,7 +81,8 @@ fn Input.mouse(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, m: b
         .Tab { index } => { if m.kind is .Down && m.button == B_LEFT { i.out.push(.SelectTab { index }) } },
         .Session { name } => { if m.kind is .Down && m.button == B_LEFT { i.out.push(.SwitchSession { name: name.clone() }) } },
         .Button { action } => { if m.kind is .Down && m.button == B_LEFT { i.run(c, focus_of(c), Named.bare(canonical_action(action))) } },
-        .Nothing => {},
+        // Only an overlay has these.
+        .Row { .. } | .Answer { .. } | .Overlay | .Nothing => {},
     }
 }
 
