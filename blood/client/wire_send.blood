@@ -33,6 +33,7 @@ pub const DO_CLOSE_TAB: u8 = 29
 pub const DO_GET_ORGANIZATION: u8 = 30
 pub const DO_SESSION_CREATE: u8 = 31
 pub const DO_SESSION_RENAME: u8 = 32
+pub const DO_SESSION_DELETE: u8 = 34
 pub const DO_RESOURCE_CREATE: u8 = 35
 pub const DO_RESOURCE_RENAME: u8 = 38
 pub const DO_ARRANGEMENT_GET: u8 = 45

@@ -5,6 +5,7 @@ namespace bphux.state
 pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
     if kind == bphux.ATTACHED { c.attached(body)? }
     else if kind == bphux.HELLO_OK {
+        c.can = bphux.server_can(body)
         // It would take a viewer for someone who may type.
         if c.role != 0 && !bphux.has_roles(body) { c.client.connection = .Ended { why: "this server is too old for --viewer and --take; attach without them, or upgrade the server" } }
     }
@@ -14,11 +15,14 @@ pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
     else if kind == bphux.METADATA_VALUE { c.metadata_value(body) }
     else if kind == bphux.METADATA_CHANGED { c.metadata_changed(body)? }
     else if kind == bphux.RESOURCE_SPAWNED { c.spawned(body)? }
+    else if kind == bphux.DIRECTORY_LISTING || kind == bphux.PATH_RESULTS { c.place_frame(kind, body)? }
     else if kind == bphux.PING { bphux.pong(mut c.out, bphux.uint(body, 1)) }
     else if kind == bphux.ERROR {
         // An older server does not know every key, which leaves nothing to show.
         let n = bphux.uint(body, 1).to_u32()
         if c.waiting.any({ w => w.request == n && w.why is .Record { .. } | .Machine }) { c.waiting.retain { w => w.request != n } }
+        else if c.note_away(bphux.uint(body, 2), text_of(body, 3)) {}
+        else if c.looked(n) is .Some(l) { c.look_failed(l, text_of(body, 3)) }
         else { c.failed(text_of(body, 3)) }
     }
     else if bphux.pane_field(body, 1) is .Some(id) {
@@ -67,6 +71,7 @@ fn Core.pane_frame(mut c: Core, i: u64, kind: u8, body: [u8]) {
         if !c.last_closed(body) { c.refresh() }
         return
     }
+    if kind == bphux.BOOTSTRAP_BEGIN { c.client.panes[i].down = false }
     let before = c.client.panes[i].replica.seq
     c.client.panes[i].printed_ns = c.now_ns
     c.client.panes[i].replica.apply(kind, body)
@@ -140,6 +145,7 @@ fn Core.attached(mut c: Core, body: [u8]) fails { std.Malformed } {
     let n = c.ask(.Machine)
     bphux.get_global(mut c.out, n, WHOAMI_KEY)
     bphux.watch_global(mut c.out, RELOAD_KEY)
+    if c.locked { bphux.set_metadata(mut c.out, .None, LOCK_KEY, b"true") }
     c.refresh()
 }
 
@@ -246,7 +252,9 @@ fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
     let at: u64 = 0
     let tag = bphux.read_uint(r, mut at, 1)?
     if tag == 2 || tag == 3 {
-        c.refused(move w.why, tag == 3 && r.len() > 1 && r[1] == 2, refusal(r)?)
+        let text = refusal(r)?
+        if tag == 2 && r.len() > 2 { if c.note_away(r[1].to_u64() * 256 + r[2].to_u64(), text) && w.why is .Plain { .. } | .Gone { return } }
+        c.refused(move w.why, tag == 3 && r.len() > 1 && r[1] == 2, text)
         return
     }
     if tag != 1 { return }

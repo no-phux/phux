@@ -21,6 +21,9 @@ linear struct Ui {
     commands: Vec<bphux.screen.Command> = [],
     outputs: Vec<str> = [],
     due: Vec<u64> = [],
+    /// Where the server is, and what phux is being run for.
+    path: str = "",
+    out: Vec<(u64, bphux.state.Errand)> = [],
     /// The plugins' actions still running, and how many there have been.
     acting: Vec<(u64, str, str)> = [],
     actions: u64 = 0,
@@ -36,13 +39,22 @@ fn config_layers(mut problems: Vec<str>) -> Vec<str> needs { std.sys.Env, std.sy
 fn Ui.open() -> Ui needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let problems: Vec<str> = []
     let layers = config_layers(mut problems)
-    let theme = theme_of(layers, mut problems)
+    let none: Vec<bphux.state.Plugin> = []
+    let theme = theme_of(layers, none, var("PHUX_BIN").is_empty(), mut problems)
     let ui = Ui { input: bphux.input.Input.layered(layers), look: Look.open(layers, theme), state: state_dir(), jobs: Jobs.new() }
     problems.append_move(std.mem.take(mut ui.input.problems))
     ui.input.problems = move problems
     ui.look.keys(ui.input)
     ui.new_commands()
     ui
+}
+
+/// Looks for the theme again, now that the plugins are known.
+fn Ui.retheme(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs } {
+    let problems: Vec<str> = []
+    let theme = theme_of(ui.look.config, ui.plugins, true, mut problems)
+    for p in problems { core.say(.Warning, p) }
+    if theme != ui.look.outer.theme { let layers = ui.look.config.clone(); ui.look.reload(layers, theme) }
 }
 
 /// Ends what still runs.
@@ -54,8 +66,9 @@ fn Ui.close(move ui: Ui) needs { std.sys.Process } {
 fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } fails { std.os.Errno } {
     let problems: Vec<str> = []
     let layers = config_layers(mut problems)
-    let theme = theme_of(layers, mut problems)
+    let theme = theme_of(layers, ui.plugins, true, mut problems)
     ui.input.reload(layers)
+    ui.input.plugin_keys(ui.plugins)
     problems.append_move(std.mem.take(mut ui.input.problems))
     ui.input.problems = move problems
     ui.look.reload(layers, theme)
@@ -100,6 +113,7 @@ fn Ui.handle(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { 
         if core.client.overlay is .None { core.act(bphux.input.found(f.text, f.panes)) }
         ui.dirty = true
     }
+    if std.mem.take(mut core.listed) is .Some(f) { core.act(bphux.input.folder(f)); ui.dirty = true }
     while (core.placed || now > ui.since_ns + PATIENCE_NS) && core.go is .None && !(core.client.connection is .Ended { .. }) {
         let .Some(acts) = ui.input.next(core.client, ui.look.screen, now) else { break }
         for a in acts { core.act(a) }

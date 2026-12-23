@@ -110,6 +110,17 @@ fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
             if command.trim().is_empty() { return .Some(prompt(.Popup, "")) }
             .Some(.Popup { command, cwd: a.str_arg("cwd") ?? "" })
         },
+        "plugin-action" => {
+            let .Some(plugin) = a.str_arg("plugin") else { return .Some(unsupported("plugin-action without a plugin")) }
+            let id = a.str_arg("id")
+            let .Some(action) = (if id is .Some(_) { id } else { a.str_arg("action") }) else { return .Some(unsupported("plugin-action without an id")) }
+            .Some(.RunPlugin { plugin, action, from: .Key })
+        },
+        "plugin-pane" => {
+            let .Some(plugin) = a.str_arg("plugin") else { return .Some(unsupported("plugin-pane without a plugin")) }
+            let .Some(pane) = a.str_arg("pane") else { return .Some(unsupported("plugin-pane without a pane")) }
+            .Some(.OpenPluginPane { plugin, pane })
+        },
         "url-picker" => .Some(link_menu(c, focus)),
         "find-in-panes" => .Some(if a.str_arg("text") is .Some(text) { .Find { text } } else { prompt(.FindInPanes, "") }),
         "find-jump" => .Some(find_jump(c, a)),

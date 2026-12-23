@@ -78,15 +78,5 @@ fn new_worktree(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, branch
     .RunPhux { args: ["worktree", "new", "--repo", dir, "--json", "--", branch.clone()], starting: "", failed, then: .GoToSession }
 }
 
-/// False for what core does not carry out yet, so that the palette does not offer it.
-fn carried_out(a: bphux.state.Action) -> bool {
-    match a {
-        .Unsupported { .. } | .LockSize { .. } | .RunPhux { .. } | .ListFolder { .. } | .FindPaths { .. } => false,
-        .Show { overlay } => match overlay {
-            .Confirm { yes, .. } => !(yes is .DeleteSession { .. }),
-            .Prompt { ask, .. } => ask != .NewWorktree,
-            _ => true,
-        },
-        _ => true,
-    }
-}
+/// The palette offers nothing this client cannot do.
+fn carried_out(a: bphux.state.Action) -> bool { !(a is .Unsupported { .. }) }

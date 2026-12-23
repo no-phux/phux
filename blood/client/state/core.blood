@@ -27,6 +27,9 @@ enum Why {
     FindText { run: u64 },
 }
 
+/// One run of phux without a terminal: `RunPhux`.
+pub struct Errand { pub args: Vec<str>, pub failed: str, pub then: Then }
+
 struct Waiting { request: u32, why: Why }
 
 struct Sized { pane: PaneId, cols: u64, rows: u64 }
@@ -50,6 +53,16 @@ pub struct Core {
     link: Option<(PaneId, u64)> = .None,
     link_no_ns: Option<u64> = .None,
     pub opening: Option<Opening> = .None,
+    /// When the panes of machines that are away are next asked for.
+    ask_far_ns: u64 = 0,
+    looking: Option<Looking> = .None,
+    /// A folder that was asked for, for the event loop to take.
+    pub listed: Option<Folder> = .None,
+    can: bphux.ServerCan,
+    /// This view keeps its pane sizes, whoever else attaches.
+    pub locked: bool = false,
+    /// What phux itself is to be run for, for the event loop to take.
+    pub errands: Vec<Errand> = [],
     /// How this client attaches: `bphux.VIEWER`, `bphux.TAKE` or 0.
     pub role: u8 = 0,
     finding: Option<Finding> = .None,
@@ -124,6 +137,7 @@ pub fn Core.new(cols: u64, rows: u64, move seed: Vec<u8>) -> Core {
         area: Rect { w: cols, h: rows },
         doc: Doc {},
         page: Page {},
+        can: bphux.ServerCan {},
         seed,
     }
 }
@@ -295,6 +309,8 @@ pub fn Core.settle(mut c: Core) {
     if !(c.client.connection is .Attached) { return }
     c.settle_reading()
     c.settle_link()
+    c.settle_looking()
+    c.settle_far()
     c.pack_history()
     c.fit_popup()
     c.report_in_view()
@@ -339,6 +355,7 @@ pub fn Core.wake(c: Core) -> Option<u64> {
     let at: Option<u64> = .None
     for n in c.client.notices { at = .Some(std.num.min(at ?? n.until_ns, n.until_ns)) }
     if c.reading is .Some(r) { if r.asked { at = .Some(std.num.min(at ?? (r.since_ns + READING_NS), r.since_ns + READING_NS)) } }
+    if c.looking is .Some(l) { at = .Some(std.num.min(at ?? l.until_ns, l.until_ns)) }
     if c.client.overlay is .Some(.Link { link }) { at = .Some(std.num.min(at ?? link.until_ns, link.until_ns)) }
     for p in c.client.panes {
         if p.typed_by.is_empty() { continue }

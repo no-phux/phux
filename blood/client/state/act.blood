@@ -36,20 +36,23 @@ pub fn Core.act(mut c: Core, a: Action) {
         },
         .ReloadConfig => { c.reload = true },
         .TellTerminal { codes } => c.tty.push_str(codes),
-        // Core's to come.
-        .ListFolder { .. } => { c.client.overlay = .None; c.say(.Warning, "go-to-directory is not in this client yet") },
-        .FindPaths { .. } => { c.client.overlay = .None; c.say(.Warning, "find-path is not in this client yet") },
-        .PasteTo { .. } => c.say(.Warning, "insert-path is not in this client yet"),
+        .ListFolder { path, host } => c.list_folder(path, host),
+        .FindPaths { root, query, host } => c.find_paths(root, query, host),
+        // The name of a file is not the person's own words.
+        .PasteTo { pane, text } => bphux.send_paste(mut c.out, pane, std.bytes.of_str(text), false),
         .NewTabIn { cwd, host } => {
             if host.is_empty() { c.create(bphux.Launch { cwd: cwd.clone() }, c.area.w, c.area.h, .Tab, "", false) }
             else { c.say(.Warning, "new-tab on another machine is not in this client yet") }
         },
         .RunPlugin { plugin, action, from } => c.run_plugin(plugin, action, from),
         .OpenPluginPane { plugin, pane } => c.open_plugin_pane(plugin, pane),
-        .KillSessionId { .. } => c.say(.Warning, "ending another session is not in this client yet"),
-        .DeleteSession { .. } => c.say(.Warning, "delete-empty-session is not in this client yet"),
-        .LockSize { locked } => c.say(.Warning, "${if locked { "lock-size" } else { "unlock-size" }} is not in this client yet"),
-        .RunPhux { args, .. } => c.say(.Warning, "running phux ${std.text.join(args, " ")} is not in this client yet"),
+        .KillSessionId { id } => c.end_session(id, false),
+        .DeleteSession { id } => c.end_session(id, true),
+        .LockSize { locked } => c.lock_size(locked),
+        .RunPhux { args, starting, failed, then } => {
+            if !starting.is_empty() { c.say(.Info, starting) }
+            c.errands.push(Errand { args: args.clone(), failed: failed.clone(), then })
+        },
         .Redraw => { c.redraw = true },
         .Find { text } => c.find(text),
         .Popup { command, cwd } => c.open_popup(command, cwd),

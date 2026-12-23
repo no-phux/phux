@@ -281,6 +281,13 @@ pub fn rename_session(mut out: std.bytes.Bytes, request: u32, operation: [u8], s
     command(mut out, request, c)
 }
 
+/// Refused unless the session is empty.
+pub fn delete_session(mut out: std.bytes.Bytes, request: u32, operation: [u8], session: [u8]) {
+    let c = org_change(DO_SESSION_DELETE, operation)
+    put_field(mut c, 2, session)
+    command(mut out, request, c)
+}
+
 pub fn kill_session(mut out: std.bytes.Bytes, request: u32, operation: [u8], session: [u8]) {
     let c = org_change(DO_SESSION_KILL, operation)
     put_field(mut c, 2, session)
