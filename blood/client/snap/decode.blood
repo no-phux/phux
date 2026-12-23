@@ -120,7 +120,10 @@ priv fn read_rows(mut src: SnapSource, mut s: vt.Screen, count: u64) fails { Sna
     for _ in 0..count {
         let body = expect_record(mut src, REC_PAGE)?
         if body.b.len() < 4 { fail SnapError.Corrupt }
-        total += std.bytes.load_u16_le(body.b.view_of(), 2).to_u64()
+        let rows = std.bytes.load_u16_le(body.b.view_of(), 2).to_u64()
+        // A row takes three bytes at least, so none is made before its bytes are here.
+        if rows * 3 > body.b.len() { fail SnapError.Corrupt }
+        total += rows
         bodies.push(move body)
     }
     if total < s.rows || total > MOST_ROWS { fail SnapError.Corrupt }

@@ -130,6 +130,21 @@ test "a lie with the right checksum does no harm" {
     }
 }
 
+test "a page that claims more rows or columns than it has bytes for is refused" {
+    let r = scrolled()
+    for (cols, rows) in [(24u16, 60000u16), (60000, 1), (60000, 60000), (0, 1), (24, 0)] {
+        let b = page(24, 1, 2)
+        for i in 0..2u64 {
+            b[26 + i] = ((cols >> (i * 8).to_u16()) & 255).to_u8()
+            b[28 + i] = ((rows >> (i * 8).to_u16()) & 255).to_u8()
+        }
+        let whole = b"0123456789".to_vec()
+        for x in b { whole.push(x) }
+        seal(mut whole)
+        assert (try r.past.add(mut r.term, whole[10..whole.len()])) == .Err(.Corrupt)
+    }
+}
+
 // ---- History ----
 
 /// A HISTORY record and one PAGE of `rows` lines, the first of them numbered `from`.
