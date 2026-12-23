@@ -93,34 +93,34 @@ mod tests {
     }
 
     #[test]
-    fn unusable_login_shells_are_skipped() {
+    fn unusable_login_shells_are_skipped() -> std::io::Result<()> {
         assert!(!is_usable_login_shell(""));
         assert!(!is_usable_login_shell("zsh"));
         assert!(!is_usable_login_shell("/usr/sbin/nologin"));
         assert!(!is_usable_login_shell("/bin/false"));
         assert!(!is_usable_login_shell("/nonexistent/shell"));
 
-        let dir = tempfile::tempdir().expect("tempdir");
+        let dir = tempfile::tempdir()?;
         let placeholder = dir.path().join("false");
-        std::fs::write(&placeholder, b"#!/bin/sh\n").expect("write");
+        std::fs::write(&placeholder, b"#!/bin/sh\n")?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&placeholder, std::fs::Permissions::from_mode(0o755))
-                .expect("mode");
+            std::fs::set_permissions(&placeholder, std::fs::Permissions::from_mode(0o755))?;
         }
-        let placeholder = placeholder.to_str().expect("utf-8");
-        assert!(!is_usable_login_shell(placeholder));
+        let placeholder = placeholder.to_string_lossy();
+        assert!(!is_usable_login_shell(&placeholder));
 
         let bin = dir.path().join("zsh");
-        std::fs::write(&bin, b"#!/bin/sh\n").expect("write");
-        let bin_str = bin.to_str().expect("utf-8");
-        assert!(!is_usable_login_shell(bin_str));
+        std::fs::write(&bin, b"#!/bin/sh\n")?;
+        let bin_str = bin.to_string_lossy();
+        assert!(!is_usable_login_shell(&bin_str));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).expect("mode");
-            assert!(is_usable_login_shell(bin_str));
+            std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755))?;
+            assert!(is_usable_login_shell(&bin_str));
         }
+        Ok(())
     }
 }
