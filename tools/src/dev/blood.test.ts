@@ -11,7 +11,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ROOT } from "../lib/repo.ts";
-import { bloodVersion, engineName, newestGreen, parseBloodPin, readBloodPin } from "./blood.ts";
+import {
+  bloodVersion,
+  engineName,
+  newestGreen,
+  parseBloodPin,
+  place,
+  readBloodPin,
+} from "./blood.ts";
 
 const COMMIT = "a".repeat(40);
 const pin = (over: object = {}): string =>
@@ -110,6 +117,27 @@ test("an answer GitHub did not give is a failure, not a missing release", () => 
   expect(failed.code).not.toBe(0);
   expect(failed.err).toContain("could not list Blood's tags: HTTP 502");
   expect(failed.files).not.toContain(COMMIT);
+});
+
+test("of two jobs that build the same, the second takes what the first one put there", () => {
+  const base = mkdtempSync(join(tmpdir(), "place-"));
+  try {
+    const dest = join(base, "blood-aaaaaaaaaa");
+    const built = ["first", "second"].map((name) => {
+      const stage = join(base, name);
+      mkdirSync(stage);
+      writeFileSync(join(stage, "blood"), name);
+      return stage;
+    });
+    for (const stage of built) place(stage, dest, "blood");
+    expect(readFileSync(join(dest, "blood"), "utf8")).toBe("first");
+    // Something else in the way is not a compiler.
+    expect(() => {
+      place(join(base, "second"), dest, "std-store");
+    }).toThrow("ENOTEMPTY");
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
 });
 
 test("the engine and its lock come from the compiler's commit", () => {

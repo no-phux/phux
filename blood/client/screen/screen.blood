@@ -12,6 +12,8 @@ pub struct Screen {
     priv most_paths: u64 = 0,
     /// The terminal's contents are unknown: draw everything.
     priv fresh: bool = true,
+    /// The cursor takes the shape its program chose. Without, it keeps the one the terminal gave it.
+    pub shapes: bool = true,
 }
 
 /// One line of the key list. Rows of one `group` stand together, in the order they are to be shown.
@@ -55,6 +57,7 @@ pub fn Screen.placed(s: Screen, c: bphux.state.Client) -> Vec<Placed> { s.tiling
 /// is the time in seconds since 1970, moved to the person's time zone.
 pub fn Screen.draw(mut s: Screen, c: bphux.state.Client, local_secs: i64, mut out: std.bytes.Bytes) {
     s.compose(c, local_secs)
+    if !s.shapes { if s.next.cursor is .Some(at) { s.next.cursor = .Some(Cursor { x: at.x, y: at.y, code: 0 }) } }
     paint(s.shown, s.next, s.fresh, mut out)
     s.fresh = false
     let old = std.mem.replace(mut s.shown, Frame.new(0, 0))
