@@ -19,7 +19,50 @@ async function palette(c: Client): Promise<{ x: number; y: number }> {
   return { x: at.x - corner.x, y: at.y - corner.y };
 }
 
+/** A session whose pane is `cols` columns wide and has printed 9,000 lines. */
+async function thin(c: Client, cols: number): Promise<Client> {
+  const { server } = c;
+  const pane = await server.create("thin", ["/bin/sh", "-c", "read x; seq 9000; exec cat"]);
+  await server.run("resize", pane, `${String(cols)}x20`);
+  await server.run("send-keys", pane, "go", "Enter");
+  await until(async () => (await server.text(pane)).includes("9000"), "the lines to be there");
+  return c.another("thin");
+}
+
+const TOP = '[keybindings.global]\n"F1" = "scroll-to-top"\n';
+
 export const MORE: Record<string, Probe> = {
+  // The narrower a pane, the more rows the server keeps in one piece: here too many for a page of
+  // the size first asked for, and below for any page.
+  "history-asked-for-again": {
+    covers: ["frame:HISTORY_REJECTED"],
+    config: TOP,
+    async run(first) {
+      await ready(first);
+      const c = await thin(first, 24);
+      await c.sees("9000");
+      await eventually(async () => {
+        c.type("\x1bOP");
+        await until(async () => /(^|\D)2\s*$/m.test(await c.screen()), "the oldest lines", {
+          within: 2,
+          show: c.screen,
+        });
+      });
+    },
+  },
+  "history-that-ends-early": {
+    covers: ["frame:HISTORY_TOMBSTONE"],
+    config: TOP,
+    async run(first) {
+      await ready(first);
+      const c = await thin(first, 10);
+      await c.sees("9000");
+      c.type("\x1bOP");
+      await c.loses("9000");
+      c.line("still here");
+      await c.sees("still here");
+    },
+  },
   "agent-from-before": {
     covers: ["frame:METADATA_VALUE"],
     async run(c) {
