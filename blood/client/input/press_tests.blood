@@ -88,3 +88,27 @@ test "a click on a numbered pane goes to it" {
     assert r.core.client.overlay is .None
     assert r.core.client.focus() == .Some(pid(2))
 }
+
+fn tab_one(h: bphux.screen.Hit) -> bool { if h is .Tab { index } { index == 1 } else { false } }
+
+test "a right press on a tab goes there and offers what can be done with it" {
+    for locked in [false, true] {
+        let r = Rig.tabs()
+        r.core.client.tabs[1].locked = locked
+        r.press_at(2, r.cell("tab 2", tab_one))
+        std.test.assert_eq("active", r.core.client.active, 1)
+        let want = if locked { "New tab, Rename…, Move left, Move right, Unlock," } else { "New tab, Rename…, Move left, Move right, Lock, Kill…," }
+        assert r.menu().ends_with(want)
+        r.send("rename\r")
+        assert r.core.client.overlay is .Some(.Prompt { ask, .. }) && ask == .RenameTab
+    }
+}
+
+test "a right press beside the tabs offers what can be done with the session" {
+    let r = Rig.tabs()
+    let at = r.cell("the bar", beside)
+    r.press_at(2, at)
+    assert r.menu().contains("Sessions, Rename…, Organize, Kill session…") && r.menu().ends_with("Sidebar, Detach,")
+    r.send("rename\r")
+    assert r.core.client.overlay is .Some(.Prompt { ask, .. }) && ask == .RenameSession
+}

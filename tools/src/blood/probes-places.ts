@@ -8,6 +8,12 @@ const F2 = "\x1bOQ";
 /** Closes a notice that waits for a key, and leaves nothing behind in a shell. */
 const aside = "q\x7f";
 
+/** The Rust client goes back to the session list after a question; the Blood client leaves it. */
+async function leaveList(c: Client): Promise<void> {
+  if ((await c.screen()).includes("╭ Sessions")) await answered(c, () => c.type("\x1b"));
+  await c.loses("╭ Sessions");
+}
+
 async function sessions(c: Client, name: string, there: boolean): Promise<void> {
   await until(
     async () => (await c.server.sessions()).includes(name) === there,
@@ -77,9 +83,7 @@ export const PLACES: Record<string, Probe> = {
       await answered(c, () => c.type("n"));
       await c.loses("Delete empty session?");
       await sessions(c, "void", true);
-      // The Rust client goes back to the list.
-      if ((await c.screen()).includes("╭ Sessions")) c.type("\x1b");
-      await c.loses("╭ Sessions");
+      await leaveList(c);
       await answered(c, async () => c.leader("s"));
       c.type("void\t");
       await c.sees("Delete empty session");
@@ -87,6 +91,7 @@ export const PLACES: Record<string, Probe> = {
       await c.sees("Delete empty session?");
       c.type("y");
       await sessions(c, "void", false);
+      await leaveList(c);
       // One that holds something is told so, and stays.
       await answered(c, async () => c.leader("s"));
       c.type("work\t");
