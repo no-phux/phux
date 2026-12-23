@@ -286,3 +286,33 @@ fn a_close_the_store_keeps_refusing_is_given_up_and_said() {
     });
     assert_eq!(outcome, Ok(()));
 }
+
+/// What is bound to a stopping pane goes with it, so a layout may leave only
+/// that pane in a locked tab. The block model must follow; a difference ends
+/// the test's process.
+#[test]
+fn a_locked_tab_may_be_left_only_its_stopping_pane() {
+    let done = |result: &CommandResult| assert!(!refused(result), "{result:?}");
+    let outcome = with_model(async |model| {
+        let session = model.session("one")?;
+        let pane = *model.members("one").first()?;
+        model.child(pane)?;
+        let bound = *model.members("one").iter().find(|key| **key != pane)?;
+        done(&model.terminate(pane)?);
+        done(&model.show(session, &[vec![vec![pane], vec![bound]]], false)?);
+        let tab = model.layout(session).first()?.id;
+        model.lock(session, tab, true)?;
+        assert!(model.layout(session).first()?.locked);
+        done(&model.show(session, &[vec![vec![pane]]], false)?);
+        assert!(model.layout(session).first()?.locked);
+        Some(())
+    });
+    assert_eq!(outcome, Ok(()));
+}
+
+fn refused(result: &CommandResult) -> bool {
+    matches!(
+        result,
+        CommandResult::Refused(_) | CommandResult::Error { .. }
+    )
+}

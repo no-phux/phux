@@ -7,7 +7,8 @@
 use std::collections::BTreeSet;
 
 use phux_core::block::{
-    ArrangedTab, BlockKey, CloseTarget, Facts, Op, Outcome, PlaceAt, RunId, Tab, TabKey,
+    ArrangedTab, BlockKey, CloseTarget, Facts, OnEnd, Op, Outcome, PlaceAt, RunId, RunState, Tab,
+    TabKey,
 };
 use phux_core::{Delta, ResourceKey, SessionKey};
 
@@ -30,7 +31,9 @@ impl Work<'_> {
             self.make_empty(session)?;
         }
         let layout = self.layout(session);
-        self.loosen(session)?;
+        if !self.loosen(session)? {
+            self.loosen_leaving(&layout.tabs)?;
+        }
         let seen = self.tabs(session);
         let seen = seen.iter().map(|tab| (tab.key, tab.revision)).collect();
         let tabs = layout.tabs.iter().map(|tab| ArrangedTab {
@@ -76,6 +79,30 @@ impl Work<'_> {
             self.lock(tab, false)?;
         }
         Ok(true)
+    }
+
+    /// Unlock each tab whose new layout has only panes on their way out. 1.x
+    /// lets a layout leave those in a locked tab when what it drops was bound
+    /// to one of them, as it goes too. The model has that staying.
+    fn loosen_leaving(&mut self, tabs: &[Tab]) -> Result<(), Off> {
+        for tab in tabs {
+            let locked = self.model.tab(tab.key).is_some_and(|is| is.locked);
+            if locked && tab.blocks().all(|block| self.leaving(block)) {
+                self.lock(tab.key, false)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether a block goes once its run has stopped, with no close to wait
+    /// for: a tab of closing ones can't be locked again.
+    fn leaving(&self, key: BlockKey) -> bool {
+        let block = self.model.block(key);
+        let stopping = block
+            .filter(|block| block.on_end == OnEnd::Remove)
+            .and_then(|block| block.run.as_ref())
+            .is_some_and(|run| run.state == RunState::Stopping);
+        stopping && !self.model.is_closing(key)
     }
 
     /// Lock what 1.x has locked, and nothing else.

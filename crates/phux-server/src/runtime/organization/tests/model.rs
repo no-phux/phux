@@ -293,7 +293,7 @@ impl Model {
         tokio::time::sleep(Duration::from_millis(u64::from(GRACE_MS) * 2)).await;
     }
 
-    fn child(&self, parent: ResourceKey) -> Option<()> {
+    pub(super) fn child(&self, parent: ResourceKey) -> Option<()> {
         let agent = phux_core::resource::AgentFacet {
             provider: "test".to_owned(),
             native_id: None,
