@@ -8,6 +8,8 @@ pub struct Screen {
     pub keys: Vec<KeyRow> = [],
     priv shown: Frame,
     priv next: Frame,
+    /// The most rows the open path list has had. Its box never shrinks while someone types.
+    priv most_paths: u64 = 0,
     /// The terminal's contents are unknown: draw everything.
     priv fresh: bool = true,
 }
@@ -80,7 +82,8 @@ fn Screen.compose(mut s: Screen, c: bphux.state.Client, local_secs: i64) {
         // The narrow strip has no rows to stop on.
         if a.strip is .Some(r) { if r.w > RAIL_WIDTH { light_row(mut s.next, s.look, r, row) } }
     }
-    if c.overlay is .Some(o) { draw_overlay(mut s.next, s.look, s.keys, c, tiling, a.content, o) }
+    s.most_paths = if c.overlay is .Some(.Paths { query, found, .. }) { std.num.max(s.most_paths, bphux.input.path_rows(query, found).len()) } else { 0 }
+    if c.overlay is .Some(o) { draw_overlay(mut s.next, s.look, s.keys, c, tiling, a.content, s.most_paths, o) }
 }
 
 /// The rows where the rail and the horizontal rules run into the sidebar's rule.
@@ -196,7 +199,7 @@ fn put_chip(mut f: Frame, r: bphux.state.Rect, end: u64, text: str, t: Theme, sl
 pub fn Screen.hit(s: Screen, c: bphux.state.Client, col: u64, row: u64) -> Hit {
     let a = s.areas(c)
     if c.overlay is .Some(o) {
-        if !(o is .PaneNumbers | .SidebarCursor { .. }) { return overlay_hit(s.look, s.keys, a.content, o, col, row) }
+        if !(o is .PaneNumbers | .SidebarCursor { .. }) { return overlay_hit(s.look, s.keys, a.content, s.most_paths, o, col, row) }
     }
     if a.strip is .Some(r) { if holds(r, col, row) { return side_hit(s.look, side_data(c), r, col, row) } }
     if a.bar is .Some(r) { if holds(r, col, row) { return bar_hit(s.look, c, r, col) } }

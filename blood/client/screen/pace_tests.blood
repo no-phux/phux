@@ -1,0 +1,83 @@
+namespace bphux.screen
+
+const MS: u64 = 1000000
+
+test "output is drawn at once after a lull and then once in a gap" {
+    let p = Pace {}
+    assert p.at() <= 1000 * MS
+    p.drew(1000 * MS)
+    assert p.at() == 1016 * MS
+}
+
+test "a key and its answer do not wait, and output nobody asked for does" {
+    let p = Pace {}
+    p.answered(1000 * MS)
+    p.drew(1000 * MS)
+    assert p.at() == 1016 * MS
+    p.typed(1002 * MS)
+    // Until the answer comes, only another pane's output can be waiting.
+    assert p.at() == 1016 * MS
+    p.answered(1003 * MS)
+    assert p.at() == 0
+    p.drew(1003 * MS)
+    assert p.at() == 1019 * MS
+}
+
+test "what a key changes here is drawn at once" {
+    let p = Pace {}
+    p.drew(1000 * MS)
+    p.typed(1001 * MS)
+    p.changed()
+    assert p.at() == 0
+    p.drew(1001 * MS)
+    assert p.at() == 1017 * MS
+}
+
+test "the rest of a long answer is drawn at most every 4 ms" {
+    let p = Pace {}
+    p.typed(1000 * MS)
+    p.answered(1001 * MS)
+    p.drew(1001 * MS)
+    let frames: u64 = 1
+    // The pane says something every tenth of a millisecond.
+    for i in 11u64..190 {
+        let now = 1000 * MS + i * MS / 10
+        p.answered(now)
+        if now >= p.at() { p.drew(now); frames += 1 }
+    }
+    assert frames == 5
+    // The next key is answered at once again.
+    p.typed(1019 * MS)
+    p.answered(1019 * MS)
+    assert p.at() == 0
+}
+
+test "one key does not free a flood from waiting" {
+    let p = Pace {}
+    p.typed(1000 * MS)
+    p.drew(1000 * MS)
+    p.answered(1001 * MS)
+    p.drew(1001 * MS)
+    p.answered(1021 * MS)
+    assert p.at() == 1017 * MS
+    p.answered(1022 * MS)
+    assert p.at() == 1017 * MS
+}
+
+test "the grace grows to what the link takes" {
+    let p = Pace {}
+    p.typed(1000 * MS)
+    p.drew(1000 * MS)
+    p.answered(1060 * MS)
+    assert p.at() == 0
+    p.drew(1060 * MS)
+    p.typed(2000 * MS)
+    p.drew(2000 * MS)
+    // A slow command does not stretch it.
+    p.answered(2600 * MS)
+    assert p.at() == 2016 * MS
+    p.typed(3000 * MS)
+    p.drew(3000 * MS)
+    p.answered(3110 * MS)
+    assert p.at() == 0
+}

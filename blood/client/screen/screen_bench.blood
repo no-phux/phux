@@ -10,6 +10,8 @@ fn busy() -> bphux.state.Client {
     let sides: Vec<bphux.state.Node> = []
     for id in 1..3 {
         let r = bphux.Replica.new(90, 58)
+        r.gen.bootstrap = 1
+        r.phase = .Live
         for i in 0..200 { r.screen.feed_str("\x1b[3${i % 8}mline ${i}\x1b[0m and some more words to fill the pane with\r\n") }
         let pane = bphux.state.PaneId.local(id.to_u32())
         c.panes.push(bphux.state.Pane { id: pane.clone(), cwd: "/srv/app", replica: r })
@@ -65,6 +67,47 @@ pub fn bench_draw_all(mut b: std.perf.Bencher) -> u64 {
     let out = std.bytes.Bytes.new()
     while b.step() {
         s.reset()
+        s.draw(c, 0, mut out)
+        out.clear()
+    }
+    out.len()
+}
+
+/// Twelve panes, four in each of three columns.
+fn crowd() -> bphux.state.Client {
+    let c = busy()
+    c.panes.clear()
+    let ids: Vec<bphux.state.Node> = []
+    for id in 1u32..13 {
+        let r = bphux.Replica.new(46, 13)
+        r.gen.bootstrap = 1
+        r.phase = .Live
+        for i in 0..30 { r.screen.feed_str("\x1b[3${i % 8}mline ${i}\x1b[0m and some more words\r\n") }
+        let pane = bphux.state.PaneId.local(id)
+        c.panes.push(bphux.state.Pane { id: pane.clone(), cwd: "/srv/app", replica: r })
+        ids.push(.Leaf { slot: bphux.state.Slot { entries: [bphux.state.Entry { entry: [], pane }] } })
+    }
+    for dir in [bphux.state.SplitDir.Vertical, .Vertical, .Horizontal, .Horizontal] {
+        let joined: Vec<bphux.state.Node> = []
+        while !ids.is_empty() {
+            let second = ids.pop() ?? break
+            if ids.is_empty() { joined.push(second); break }
+            let first = ids.pop() ?? break
+            joined.push(.Split { dir, ratio: 0.5, first, second })
+        }
+        ids = joined
+    }
+    c.tabs = [bphux.state.Tab { id: [], name: "edit", root: ids.pop() ?? return c, focus: bphux.state.PaneId.local(1) }]
+    c
+}
+
+/// One letter typed beside eleven panes that are still.
+pub fn bench_draw_crowd_letter(mut b: std.perf.Bencher) -> u64 {
+    let c = crowd()
+    let s = Screen.new("", Outer {})
+    let out = std.bytes.Bytes.new()
+    while b.step() {
+        c.panes[0].replica.screen.feed_str("x\x08y\x08")
         s.draw(c, 0, mut out)
         out.clear()
     }
