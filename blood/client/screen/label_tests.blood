@@ -22,3 +22,30 @@ test "a pane is named after its task, else what runs and where" {
     assert named(" ", "", "zsh", "/Users/me") == "zsh · ~"
     assert named("", "", "", "/srv/app") == "app"
 }
+
+test "an agent is found by its tab's given name, else by its pane's folder" {
+    assert found("logs", "/srv/app") == "logs"
+    assert found("0", "/srv/app/") == "app"
+    assert found("0", "/home/me/") == "~" && found("0", "/home/you") == "you"
+    assert found("0", "/") == "0" && found("0", "") == "0"
+    assert found("", "/srv/app") == "app"
+}
+
+fn found(name: str, cwd: str) -> str {
+    let p = pane_with(1, 1, 1, "")
+    p.cwd = cwd.clone()
+    whereabouts(tab_of(name, leaf_of(1), 1), p, "/home/me")
+}
+
+test "a tab nobody named is called by what runs in it" {
+    let c = bphux.state.Client.new(80, 24)
+    let p = pane_with(1, 80, 22, "")
+    p.foreground = "sh"
+    c.panes.push(p)
+    for name in ["", "0", "12"] {
+        c.tabs = [tab_of(name, leaf_of(1), 1)]
+        assert tab_name(c, c.tabs[0]) == "sh · app"
+    }
+    c.tabs = [tab_of("logs", leaf_of(1), 1)]
+    assert tab_name(c, c.tabs[0]) == "logs"
+}
