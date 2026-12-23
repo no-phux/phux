@@ -228,7 +228,7 @@ fn Core.may_ask(mut c: Core) -> bool {
 
 /// A plugin's words, on one line and with an end.
 fn clean(text: str, most: u64) -> str {
-    let line = one_line(text)
+    let line = harmless_line(text)
     let end = line.len()
     let n: u64 = 0
     for i in 0..line.len() { if line.byte(i) < 0x80 || line.byte(i) >= 0xC0 { if n == most { end = i; break }; n += 1 } }

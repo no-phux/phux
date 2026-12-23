@@ -40,6 +40,10 @@ id = "board"
 title = "Live Board"
 placement = "overlay"
 command = ["sh", "-c", "echo board$((30+3)); read x"]
+[[widgets]]
+id = "badge"
+kind = "exec"
+command = ["sh", "-c", "echo badge$((50+1))"]
 [[sidebar]]
 id = "panes"
 title = "Live Panes"
@@ -92,6 +96,7 @@ export async function besideCheck(
     const work = server.panes(WORK)[0] ?? "none";
 
     await step("the bar shows what a command prints", () => text().includes("bar42"));
+    await step("and a plugin's beside it", () => text().includes("badge51"));
     await step("a plugin's section is in the sidebar", () => /Live Panes[^]*at 0/i.test(text()));
     keys("C-a", "Y");
     const note = join(home, "plugin/note.json");

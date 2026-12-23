@@ -15,6 +15,8 @@ pub struct PluginAction {
     /// It talks to the client while it runs, and may ask it for these things.
     pub talks: bool = false,
     pub can: Vec<str> = [],
+    /// A chord for everywhere, such as `ctrl+alt+f`; empty for none.
+    pub shortcut: str = "",
 }
 
 pub struct PluginPane { pub id: str, pub title: str, pub place: PluginPlace, pub command: Vec<str> }
@@ -31,6 +33,8 @@ pub struct Plugin {
     pub actions: Vec<PluginAction> = [],
     pub panes: Vec<PluginPane> = [],
     pub sections: Vec<PluginSection> = [],
+    /// What it adds to the bar: `left`, `center` or `right`, and the item as the config would have it.
+    pub bar: Vec<(str, str)> = [],
     /// Themes by name, each with its directory.
     pub themes: Vec<(str, str)> = [],
 }
@@ -70,7 +74,7 @@ pub fn read_plugins(json: [u8]) -> Option<Vec<Plugin>> {
             while list.at_view(k) is .Some(a) {
                 k += 1
                 if !runs_here(a) { continue }
-                q.actions.push(PluginAction { id: word(a, "id"), title: word(a, "title"), keys: word(a, "keys"), command: words(a, "command"), talks: word(a, "protocol") != "legacy", can: words(a, "capabilities") })
+                q.actions.push(PluginAction { id: word(a, "id"), title: word(a, "title"), keys: word(a, "keys"), command: words(a, "command"), talks: word(a, "protocol") != "legacy", can: words(a, "capabilities"), shortcut: word(a, "shortcut") })
             }
         }
         if p.get_view("panes") is .Some(list) {
@@ -91,6 +95,15 @@ pub fn read_plugins(json: [u8]) -> Option<Vec<Plugin>> {
                 q.sections.push(PluginSection { title: word(a, "title"), format: word(a, "format"), rows: std.num.max(rows, 0).to_u64() })
             }
         }
+        if p.get_view("widgets") is .Some(list) {
+            let k: u64 = 0
+            while list.at_view(k) is .Some(a) {
+                k += 1
+                let item: Vec<str> = ["kind = ${std.json.encode(word(a, "kind"))}"]
+                if a.get_view("opts") is .Some(o) { if table_words(o) is .Some(more) { item.push(more) } }
+                q.bar.push((word(a, "slot"), "{ ${std.text.join(item, ", ")} }"))
+            }
+        }
         if p.get_view("themes") is .Some(list) {
             let k: u64 = 0
             while list.at_view(k) is .Some(a) { k += 1; q.themes.push((word(a, "name"), word(a, "path"))) }
@@ -98,6 +111,37 @@ pub fn read_plugins(json: [u8]) -> Option<Vec<Plugin>> {
         out.push(q)
     }
     .Some(out)
+}
+
+/// The bar's items of all of them, as a config that goes over the person's own: they come after his.
+pub fn bar_config(plugins: [Plugin]) -> str {
+    let out = ""
+    for slot in ["left", "center", "right"] {
+        let items: Vec<str> = []
+        for p in plugins { for b in p.bar { if b.0 == slot { items.push(b.1.clone()) } } }
+        if !items.is_empty() { out.push("${slot}-append = [${std.text.join(items, ", ")}]\n") }
+    }
+    if out.is_empty() { out } else { "[status]\n${out}" }
+}
+
+/// JSON as the config writes it. A string is written the same in both, and nothing stands for null.
+fn toml_of(v: std.json.Value) -> Option<str> {
+    if v.is_null() { return .None }
+    if v.is_array() {
+        let all: Vec<str> = []
+        let k: u64 = 0
+        while v.at_view(k) is .Some(x) { k += 1; if toml_of(x) is .Some(t) { all.push(t) } }
+        return .Some("[${std.text.join(all, ", ")}]")
+    }
+    if v.is_object() { return .Some("{ ${table_words(v) ?? ""} }") }
+    .Some(std.json.encode(v))
+}
+
+fn table_words(v: std.json.Value) -> Option<str> {
+    let .Object { keys, .. } = v else { return .None }
+    let all: Vec<str> = []
+    for i in 0..keys.len() { let k = keys[i]; if v.get_view(k) is .Some(x) { if toml_of(x) is .Some(t) { all.push("${std.json.encode(k)} = ${t}") } } }
+    if all.is_empty() { .None } else { .Some(std.text.join(all, ", ")) }
 }
 
 /// A manifest or a part of it that names platforms is for those alone.

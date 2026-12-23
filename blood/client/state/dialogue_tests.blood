@@ -46,6 +46,7 @@ test "a list and a line are answered, or put away" {
     assert asks(mut c, .Input { title: "Name", initial: "x" }) == "waits"
     c.settle()
     assert c.talk_reply() is .None && asks(mut c, .Input { title: "", initial: "" }).contains("another question")
+    assert clean("echo ", 9) == "echo "
     c.client.overlay = .None
     c.effect(.Input { title: "Name", initial: "x" })
     assert c.talk_reply() is .None
