@@ -77,6 +77,14 @@ fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
             if n < 0 || n.to_u64() >= slots.len() { return .None }
             .Some(.FocusPane { pane: slots[n.to_u64()].pane().to_owned() })
         },
+        "next-attention" => .Some(question_menu(c, focus) ?? .Say { text: "no pane is waiting for an answer" }),
+        "answer-ask" => {
+            let .Some(id) = focus else { return .None }
+            let .Some(p) = c.pane(id) else { return .None }
+            let .Some(q) = p.ask else { return .None }
+            if a.str_arg("id") != .Some(q.id.clone()) { return .None }
+            .Some(.Answer { pane: id.clone(), id: q.id.clone(), text: a.str_arg("text") })
+        },
         "next-pane" => .Some(.NextPane),
         "previous-pane" => .Some(.PreviousPane),
         "last-pane" => .Some(.LastPane),

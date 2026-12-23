@@ -188,6 +188,10 @@ fn Input.start(mut i: Input, c: bphux.state.Client, move a: bphux.state.Action) 
             }
         }
     }
+    // A question is read beside the pane that asks it.
+    if a is .Show { overlay } { if overlay is .Menu { rows, .. } && rows.len() > 0 { if rows[0].action is .Answer { pane, .. } {
+        if focus_of(c) != .Some(pane.clone()) { i.out.push(.FocusPane { pane: pane.clone() }) }
+    } } }
     i.out.push(move a)
 }
 
