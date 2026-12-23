@@ -6,17 +6,18 @@ nav: CLI results
 
 # CLI results
 
-JSON fields for sessions, panes, runs, projects, recordings and setup.
+JSON fields for sessions, panes, runs, inventory and durable terminals.
 
 Arguments are in the [CLI reference](./reference/cli.md). Agents, mail,
 claims, chat, missions, shares, configuration, plugins and Lua are in
-[JSON results](./json-results.md). Read stdout separately from
-[errors on stderr](./scripting.md#json-output-and-errors).
+[JSON results](./json-results.md). Layout, projects, recordings and setup
+are in [Workspace results](./workspace-results.md). Read stdout separately
+from [errors on stderr](./scripting.md#json-output-and-errors).
 
 ## Sessions, panes and input
 
-These `--json` results include `schema_version: 1`. Failures can
-print a receipt.
+These `--json` results include `schema_version: 1`. A nonzero exit can
+still return a receipt on stdout.
 
 | Command | Fields |
 | --- | --- |
@@ -28,16 +29,16 @@ print a receipt.
 | `launch --print` | `integration`, `plugin`, `cwd`, `working_directory`, `argv`, `native` (null or `backend` and `provider`) |
 | `launch` | PTY: `terminal_id`, `integration`, `plugin`, `argv`. Native: `terminal_id`, `agent_session_id`, `activation`, `integration`, `native: true`, `ready: false`. |
 | `run` | `command`, `exit_code`, `output`, `duration_ms`, `truncated`. Output combines both streams; truncation means the start marker fell outside the capture. A completed command returns its code (255 outside 0–255). A phux timeout exits 125 with `timed_out` on stderr. Check `error.recovery.next_action` before retrying. |
-| `send-keys`, `paste` | `sent: true`, `pane` and `terminal_id` (first), `terminal_ids[]`, `events` per pane; paste adds `untrusted`. Satellite IDs are null. With `--when-quiet`, `server_too_old` exits 2 and `timed_out` exits 124. Earlier tagged panes may already have the input; reconcile before retrying. |
-| `resize` | `terminal_id` (null for a satellite), `requested` and `applied` (each `cols`, `rows`), `held`. A size mismatch prints `held: false` and exits 1. |
+| `send-keys`, `paste` | `sent: true`, `pane` and `terminal_id` (first), `terminal_ids[]`, `events` per pane; paste adds `untrusted`. Satellite IDs are null. With `--when-quiet`, `server_too_old` exits 2 and `timed_out` exits 124. Earlier panes in a tag can already have received input; reconcile unknown delivery before retrying. |
+| `resize` | `terminal_id` (null for a satellite), `requested` and `applied` (each `cols`, `rows`), `held`. A size mismatch prints the receipt with `held: false` and exits 1. |
 | `take`, `give` | `terminal_id` (null for a satellite), `held`, `ttl_secs` (null on release) |
 | `signal` | `target`, `signal`, `delivered` and `signaled` (both true) |
-| `kill` | `target`, `killed` (nullable count), `members?`, `accepted: true`, `end_observed: false`. Acceptance does not prove exit. |
+| `kill` | `target`, `killed` (nullable count), `members?`, `accepted: true`, `end_observed: false`. Acceptance alone cannot establish process exit. |
 | `rename` | `session` (new name), `renamed_from`, `renamed` (`from`, `to`) |
 | `detach` | `session`, `detached` (count) |
 | `ask` | `event: "asked"`, `terminal`, `id`, `question`, `suggestions[]`, nullable `elapsed_seconds`, `surface?`. [Limits](./building.md#read-and-answer-asks). |
 | `approvals`; `approve`, `deny` | [Records](./agent-reference.md#approval-records) and decisions. |
-| `upload` | `receipt` (`terminal_id`, `transfer_id`, `outcome`, `path`, `code`, `message`). `completed` proves retention. `refused` and `unknown` exit 1. Never auto-retry uncertain delivery. |
+| `upload` | `receipt` (`terminal_id`, `transfer_id`, `outcome`, `path`, `code`, `message`). `completed` proves retention. `refused` and `unknown` exit 1. Never automatically retry uncertain delivery. |
 | `download` | `receipt` (`host`, `remote_path`, `local_path`, `bytes`, `outcome`, `code`, `message`). `completed` proves verification; `refused` exits 1. |
 
 ## Inventory and observation
@@ -50,7 +51,7 @@ print a receipt.
 | `ls` | 4 | `sessions[]`, `terminals[]`, `unreachable[]`, `resources[]`, `hosts[]`, `hosts_complete`. A partial listing can exit 0. [Fields and scope](./building.md#session-inventory). |
 | `ls --all` | 1 | `hosts[]` (`name`, `label`, `kind`, `reachable`, `sessions[]`, optional `endpoint` and `error`). [Host probes](./building.md#session-inventory). |
 | `search` | none | `hits[]` (`pane`, `session`, `lines_up`, `nth`, `text`). Empty results exit 1; `nth` counts matches in that pane from zero, newest first. |
-| `wait` | by target | On a pane, stdout holds the screen, `outcome` and `polls` on match or timeout. A tree or text document prints a snapshot only on a match. Timeout: `timed_out` on stderr, exit 124. |
+| `wait` | by target | On a pane, stdout holds the screen, `outcome` and `polls` on match or timeout. For a tree or text document, stdout holds the matching snapshot only on success. A timeout: `timed_out` on stderr, exit 124. |
 | `resource show` | 1 | `resource`, `kind`, `parent`, `session`, `title`, `cwd`, `lifecycle`, `exit`, `producer`, `control`, `input_holder`, `viewers`, `process`, `tags`, `notify`, `agent`, `program_status`, `controller`, `sized_by`, `ports`, `notes`, `agent_session` (`provider`, `native_id`, `state`), `unreachable` |
 | `resource methods` | 1 | `resource`, `kind`, `methods[]` (`name`, `facet`, `verb`, `mutating`, `dangerous`, `available`, `reason`) |
 | `resource wait` | 1 | `resource`, `outcome` (`exited`: 0, `gone`: 1, `timed_out`: 124), `exit` (nullable; `status`, `signal`, `reason`, `exited_at_ms`), `retained`, `waited_ms`, `cursor`, `evidence_lost`. A gap can hide a process exit. |
@@ -75,7 +76,7 @@ The receipt's `execution_ref` identifies one attempt by `authority`,
 `observation` describe `activation`, `instance`, `state`, `outcome`,
 `diagnostic` and `persistence_pending`.
 
-For `terminal run`, read `status` before the exit code:
+For `terminal run`, check `status` before interpreting the exit code:
 
 | `status` | Exit |
 | --- | --- |
@@ -120,7 +121,7 @@ fields. These modes change what to expect:
 Both styles carry booleans `bold`, `faint`, `italic`, `underline`, `blink`,
 `inverse`, `invisible`, `strikethrough`, `overline`. Each of `fg` and `bg`
 has `kind`: `default`, `palette` with `index`, or `rgb` with `r`, `g`, `b`.
-Components and indices are 0–255.
+All color components and indices range from 0 to 255.
 
 For HTML or VT, read `rendered`; `lines` and `scrollback` are empty.
 A reply missing `rendered` exits 2 (`format_unsupported`). `--since-agent`
@@ -128,51 +129,18 @@ can exit 2 with `server_too_old` or `no_agent_record`.
 
 ## Resources and layout
 
-The remaining tables omit `schema_version` where present. A command report
-contains `command`, `ok` and `lines[]`. Keep enrollment, pairing, ticket
-and grant results out of logs.
-
-| Command | Fields |
-| --- | --- |
-| `share`, `workload` | Parent options for the chosen subcommand, which is required. |
-| `api list` | `source`, `authority`, `instance`, `authorization`, `operations[]`, `error_outcomes`, `execution_contracts`, `events`. Connection failure exits 1 (`error.code: "transport"` under `--json`). |
-| `snapshot` | Pane v3: `pane`, `cols`, `rows`, `cursor`, `lines`, `scrollback`; optional `title`, `cells`, `soft_wrap`, `truncated`, `truncated_reason`, `rendered`, `rendered_error`. Rendered view v1: `cols`, `rows`, `cursor`, dense `cells[]`. See [snapshot JSON](./scripting.md#snapshot-json) for resource variants. |
-| `watch` | One [watch event](./resource-kinds.md#watch-events) per line. Optional final stderr resume record: `cursor`, `cursor_void`. |
-| `whoami` | Server record: `principal`, `credential_id`, `auth_route`, `peer_uid`, `serving_user`, `host`, `server_version`, `ssh_client`, `peer_pane`; `pane`, `pane_problem`, `pane_doubt`. |
-| `cp` | `src`, `dst_host`, `dst_path`, `bytes`, `sha256`. |
-| `notify`, `notify-mode`, `seen` | Respectively `terminal` and `note`; `terminals` and `mode`; `terminals`. |
-| `open-url`, `pane link`, `reopen` | Respectively `url`, `opened`; `id`, `link`; `terminal_id` (string). |
-| `tag add`, `tag rm`, `tag ls` | `action`, `terminals[]` (`terminal`, `tags`). |
-| `insert-pane`, `swap-pane` | `operation`, `session_id`. Insert adds `target_terminal_id`, `new_terminal_id`, `direction`, `ratio`. Swap adds `first_terminal_id`, `second_terminal_id`. |
-| `slot add`, `slot out`, `slot next`, `slot prev` | `operation`, `session_id`, `terminal_id`. Add includes `slot_terminal_id`. Out includes `direction`, `ratio`. |
-| `mv` | Pane placement: `operation`, `session_id`, `source_terminal_id`, `target_terminal_id`, `direction`, `ratio`; cross-session adds `source_session_id`, `cross_session`. Session destination uses the organization receipt below. |
-| `rm`, `lock`, `unlock`, `project link`, `project unlink`, `relaunch` | Commit: `verb`, `target`, `key`, `revision`, `terminal_id`. Link and unlink add `session` and nullable `project`. Raw relaunch may instead report `verb`, `operation`, `admission`, `execution`. |
-| `restore` | `restored[]`. Dry run (`dry_run: true`): `key`, `action`. Applied: `key`, `result`, plus `terminal_id` on relaunch or `code`, `message`, `review` on refusal. |
-| [`archive import`](./compatibility.md#session-archive-json) | `--plan --json` wraps lines. Otherwise, with or without `--json`: v2 `restored[]`, `skipped_existing[]`, optional `warnings[]` (`session`, `message`), `failed[]` (`name`, `reason`, exit 1). |
-| `organize` | `judge`, `judge_error`, `dry_run`, `panes_considered`, `plan`, `applied`, `failures`, `skipped`. Undo: `undone`, `failures`, `skipped`. |
+See [Workspace results](./workspace-results.md#resources-and-layout) for
+snapshots, watch, tags, pane placement and organization commits.
 
 ## Projects and repositories
 
-| Command | Fields |
-| --- | --- |
-| `project init`, `project trust`, `project untrust` | Command report. |
-| `project list`, `project status` | `projects[]` (`name`, `path`, `root`, `recipe`, `session`, `open`). Status: `path`, `recipe`, `present`, `explicit`, `trusted`, `sha256` (null if absent). |
-| `project open` | `project`, `path`, `session`, `created`, `terminal_id`. |
-| `project inspect` | `repo` (`path`, `head`, `branch`, `detached`); `worktrees[]` add `current`. |
-| `worktree list`, `worktree new`, `worktree open`, `worktree remove` | `path`, `session`, nullable `branch`. `worktrees[]` adds `detached`, `current`, nullable `head`, `bound` (null offline). New/open add `terminal_id`; remove adds `killed_session`, `left_running[]`, `removed: true`. |
-| `git status`, `git branches`, `git diff`, `git log`, `git show`, `git pr` | `terminal_id` and `answer`. See [Git results](./mcp-tools.md#git-results) for every `kind` and field. A `refused` answer goes to stdout (exit 1). |
+See [Workspace results](./workspace-results.md#projects-and-repositories)
+for projects, worktrees and git.
 
 ## Recordings and setup
 
-| Command | Fields |
-| --- | --- |
-| `rec`, `rec mark`, `play` | Record: `path`, `format`, `bytes`, `duration_ms`, `frames`, `cols`, `rows`, `truncated`. Mark: `label`, `recordings`. Play: `terminal_id`, `path`, `cols`, `rows`, `events`, `speed`, `idle_limit`, `duration_ms`, `passes`. |
-| `theme list`, `theme show`, `theme install` | List: `active`, `file`, `themes`. Show: `theme` (`name`, `path`, `source`, `mode`, `colors`, `ansi16`, `contrast`). Install: `installed` and `mode` for one entry; `installed[]` for a collection. |
-| `theme set`, `theme remove`, `omarchy setup`, `omarchy remove` | Command report. |
-| `omarchy status` | `checks` maps check names to booleans. |
-| `terminfo status`, `terminfo setup`, `terminfo host` | Status: `term`, `configured`, `reason`, `entry`. Setup: `entry`, `ssh_guard`, `term`. Host: `host`, `installed`. |
-| `skill setup`, `skill status`, `skill remove` | `schema: "phux.skill-setup/v1"`, `action`, `dry_run`, `scope`, `agents[]` (`agent`, `detected`, `skill`, `hook`). |
-| `migrate` | `sources`, `agent`, `config_path`, `theme`, `launched`, `prompt_bytes`, `prefix`, `mode`. Print mode may include `prompt`. |
+See [Workspace results](./workspace-results.md#recordings-and-setup) for
+recordings, themes, terminfo and skills.
 
 ## Diagnostics and services
 

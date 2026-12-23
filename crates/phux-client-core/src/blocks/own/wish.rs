@@ -39,7 +39,7 @@ pub(super) struct Moved {
     /// Everything on the side of each, to know it by when one leaves.
     sides: Option<Sides>,
     pub(super) share: Share,
-    /// The request that moves it for everyone.
+    /// The request that moves it for everyone, until it is answered.
     asked: Option<OperationId>,
     /// The session's view that has it moved.
     by: Option<u64>,
@@ -88,6 +88,7 @@ impl Own {
         }
         for moved in self.dividers.iter_mut().filter(|moved| asked(moved)) {
             moved.by = by;
+            moved.asked = None;
         }
         self.settle(view);
     }
@@ -132,7 +133,10 @@ impl Own {
         self.dividers.retain_mut(|moved| {
             let over = moved.by.is_some_and(|by| view.view() >= by);
             let found = moved.find(view).filter(|_| !over);
-            found.is_some_and(|stands| stands != moved.share)
+            // Until the view has it, the layout may say the same on the way
+            // there, after an earlier move of this client.
+            let waits = moved.asked.is_some() || moved.by.is_some();
+            found.is_some_and(|stands| stands != moved.share || waits)
         });
     }
 

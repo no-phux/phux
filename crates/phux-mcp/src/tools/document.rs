@@ -84,8 +84,19 @@ pub(crate) struct WaitRequest {
     pub target: Option<String>,
     /// Succeed once any visible line contains this substring.
     pub until: Option<String>,
-    /// Succeed once the screen holds still this long. Default when `until` is absent.
+    /// Succeed once any single line matches this Rust regular expression. Cannot be combined with
+    /// `until`; an invalid pattern is refused.
+    pub regex: Option<String>,
+    /// Succeed once the screen holds still this long. Default when neither `until` nor `regex` is
+    /// given.
     pub idle_ms: Option<u64>,
+    /// Match only within the last N lines with content, reading that much history. 0 = all
+    /// retained history, capped at 10000. Omit for the viewport only.
+    pub tail: Option<u32>,
+    /// Ignore lines the shell marked as typed input (OSC-133), so a command's own echo cannot
+    /// match. Without shell marks nothing is filtered. Default false.
+    #[serde(default)]
+    pub output_only: bool,
     /// Give up after this many seconds. Default: wait forever.
     pub timeout_secs: Option<u64>,
     /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.

@@ -60,10 +60,10 @@ fn direct_rounds(count: u32, rtt: Duration, jitter_micros: u64) -> Vec<Duration>
                 .expect("registered consumer")
                 .sync;
             ack.seq = sync.allocate_seq();
-            sync.record_emit(ack.seq);
+            sync.record_emit(ack.seq, 1);
             let emit = sync.emit_instants.get_mut(&ack.seq).expect("staged emit");
             let jitter = (round * 137 + u64::from(ack.client_id.get()) * 601) % jitter_micros;
-            *emit -= rtt + Duration::from_micros(jitter);
+            emit.at -= rtt + Duration::from_micros(jitter);
         }
         let start = Instant::now();
         for (ack, _) in &peers {

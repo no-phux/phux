@@ -75,7 +75,9 @@ impl Window {
                 n = self.input.read(&mut bytes) => {
                     let n = n?;
                     if n == 0 { return Ok(Intent::Quit) }
-                    self.parser.feed(&bytes[..n])
+                    let events = self.parser.feed(&bytes[..n]);
+                    crate::attach::cursor_shape::hear_cursor_shape(&mut self.parser);
+                    events
                 }
                 () = tokio::time::sleep(wait.unwrap_or_default()), if wait.is_some() => self.parser.flush(),
                 _ = self.resize.recv() => { self.previous.clear(); continue },

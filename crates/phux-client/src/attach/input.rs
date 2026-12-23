@@ -10,8 +10,9 @@
 //! by the server's encoder), focus reports, and bracketed paste. DCS / OSC /
 //! SOS / PM / APC strings are absorbed and dropped, except that the host
 //! terminal's OSC 52 clipboard answer is kept for
-//! [`StdinParser::take_clipboard_reply`] and its OSC 10/11 colour answers
-//! for [`StdinParser::take_default_colors`].
+//! [`StdinParser::take_clipboard_reply`], its OSC 10/11 colour answers for
+//! [`StdinParser::take_default_colors`], and its cursor's shape for
+//! [`StdinParser::take_cursor_shape`].
 //!
 //! A bare ESC is ambiguous with the start of a sequence, so the parser stays
 //! timer-free: the driver arms an idle timer for [`StdinParser::flush_after`]
@@ -27,6 +28,7 @@ mod held;
 mod key;
 mod osc52;
 mod osc_color;
+mod shape;
 mod silence;
 
 pub use osc_color::note_osc_color;
@@ -78,6 +80,7 @@ pub struct StdinParser {
     osc52: osc52::Osc52Capture,
     /// OSC 10/11 answers and DEC 2031 scheme reports.
     colors: osc_color::ColorCapture,
+    shape: shape::ShapeCapture,
     held: held::HeldButton,
     silence: silence::Silence,
 }
@@ -98,6 +101,7 @@ impl StdinParser {
             paste_buf: Vec::new(),
             osc52: osc52::Osc52Capture::new(),
             colors: osc_color::ColorCapture::new(),
+            shape: shape::ShapeCapture::new(),
             held: held::HeldButton::new(),
             silence: silence::Silence::new(),
         }
@@ -129,6 +133,12 @@ impl StdinParser {
         &mut self,
     ) -> Option<phux_protocol::caps::TerminalDefaultColors> {
         self.colors.take_colors()
+    }
+
+    /// The shape of the host's cursor (a DECSCUSR number), once, after the
+    /// host answered a DECRQSS for it.
+    pub const fn take_cursor_shape(&mut self) -> Option<u8> {
+        self.shape.take()
     }
 
     /// Whether the host reported a colour-scheme change (DEC 2031) since the
@@ -168,6 +178,7 @@ impl StdinParser {
                 }
                 self.osc52.begin(opener == b']');
                 self.colors.begin(opener == b']');
+                self.shape.begin(opener == b'P');
                 self.state = State::StringTerm { esc: false };
                 self.feed_string_term(b, false);
             }
@@ -319,12 +330,14 @@ impl StdinParser {
         if esc || b == 0x07 {
             self.osc52.finish();
             self.colors.finish();
+            self.shape.finish();
             self.state = State::Ground;
         } else if b == 0x1B {
             self.state = State::StringTerm { esc: true };
         } else {
             self.osc52.push(b);
             self.colors.push(b);
+            self.shape.push(b);
         }
     }
 

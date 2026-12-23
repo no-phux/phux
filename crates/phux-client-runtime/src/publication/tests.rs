@@ -21,6 +21,7 @@ fn frame(id: &ResourceId, text: &[u8]) -> GridFrame {
         rows: 1,
         cursor: Cursor::default(),
         scrollbar: Scrollbar::default(),
+        scrolled: 0,
         colors: FrameColors::default(),
         images: Vec::new(),
         damage: GridDamage::Full,

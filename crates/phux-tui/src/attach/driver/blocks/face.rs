@@ -212,6 +212,7 @@ impl Face {
                 }
                 Next::Typed(n) => {
                     let events = parser.feed(&typed[..n]);
+                    crate::attach::cursor_shape::hear_cursor_shape(&mut parser);
                     escape = parser.flush_after().map(|wait| Instant::now() + wait);
                     self.typed_now(events).await
                 }

@@ -28,6 +28,19 @@ impl OutputPumpContext {
         cause: GapCause,
     ) -> ControlFlow<Option<PumpFault>> {
         crate::perf::PUMP_LAGGED.incr();
+        if generation.in_screens() {
+            // Expected while showing row diffs: they skip what was missed.
+            generation.note_output();
+            return ControlFlow::Continue(());
+        }
+        if self.takes_screens(generation) {
+            match self.enter_screens(generation).await {
+                Ok(true) => return ControlFlow::Continue(()),
+                // Refused: recut natively below.
+                Ok(false) => {}
+                Err(fault) => return ControlFlow::Break(Some(fault)),
+            }
+        }
         if generation.fence_for_gap() {
             // Under load the answer can be lapped too; that is not an
             // actor that never answers.

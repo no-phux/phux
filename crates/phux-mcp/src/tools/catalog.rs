@@ -123,7 +123,7 @@ pub(crate) fn run_schema() -> Value {
 fn wait_schema() -> Value {
     crate::cli_tools::typed_schema::<document::WaitRequest>(
         "phux_wait",
-        "Poll a pane until it contains text (`until`) or settles (`idle_ms`). Returns whether the condition was met. Waits on a terminal only: a document resource is refused with `wrong_resource_kind`; wait on an accessibility tree with phux_tree_wait, and on a typed document with `phux wait @N --until TEXT` on the CLI.",
+        "Poll a pane until it contains text (`until`), matches a pattern (`regex`), or settles (`idle_ms`); `tail` and `output_only` narrow the lines matched. Returns whether the condition was met. Waits on a terminal only: a document resource is refused with `wrong_resource_kind`; wait on an accessibility tree with phux_tree_wait, and on a typed document with `phux wait @N --until TEXT` on the CLI.",
     )
 }
 
