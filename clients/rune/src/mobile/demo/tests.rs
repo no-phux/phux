@@ -58,6 +58,12 @@ fn the_demo_opens_on_three_agent_panes_without_dialing() {
     );
     poll_at(&mut rt, 4.0);
     assert!(rt.state.activities.ask(&first).is_none(), "answered");
+    assert!(!rt.state.answering(&first), "nothing waits on a delivery");
+    let said = rt.state.notice.as_ref().map(|notice| notice.text.as_str());
+    assert!(
+        !said.is_some_and(|text| text.starts_with("Answer not sent")),
+        "{said:?}"
+    );
     assert!(
         rt.find(&format!("ask-{first}")).is_none(),
         "the card is gone"

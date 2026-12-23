@@ -298,9 +298,32 @@ impl State {
         self.native.as_ref().is_some_and(|native| native.demo)
     }
 
+    /// Before the poll reads the client: answer what the window sent, and
+    /// settle an answer to the question, which no agent here can take. Its
+    /// delivery, refused in the client, then finds nothing left to report.
+    pub(crate) fn demo_settle(&mut self) -> bool {
+        if !self.demo() {
+            return false;
+        }
+        self.demo_refuse();
+        if self.inbox.answers.is_empty() {
+            return false;
+        }
+        let answering: Vec<ResourceId> = (self.connection.topology.iter())
+            .flat_map(|topology| &topology.panes)
+            .map(|pane| pane.terminal_id.clone())
+            .filter(|terminal| self.answering(terminal))
+            .collect();
+        self.inbox.answers.clear();
+        for terminal in &answering {
+            self.demo_answer(terminal);
+        }
+        true
+    }
+
     /// The demo has no agent to deliver to: an answer marks its question
     /// answered and the agent back at work.
-    pub(crate) fn demo_answer(&mut self, terminal: &ResourceId, text: &str) {
+    fn demo_answer(&mut self, terminal: &ResourceId) {
         let (name, kind, _) = PANES[0].agent;
         let record = serde_json::json!({"name": name, "kind": kind, "state": "working"});
         let events = [
@@ -316,7 +339,7 @@ impl State {
         for event in &events {
             self.activities.apply(event, &[]);
         }
-        // The answer lands on the agent's prompt, as typed there.
+        // The agent takes it on its prompt.
         let (Some(client), Some(stream_id), Some(bootstrap_id)) = (
             self.connection.client.as_ref(),
             terminal.local_id().and_then(|n| StreamId::new(n.into())),
@@ -324,7 +347,7 @@ impl State {
         ) else {
             return;
         };
-        let echo = format!("{text}\r\n\r\n\x1b[38;5;245m⏺\x1b[0m Got it. Carrying on.\r\n");
+        let echo = "\r\n\r\n\x1b[38;5;245m⏺\x1b[0m Got it. Carrying on.\r\n";
         feed(
             client,
             FrameKind::ResourceOutput {
@@ -332,7 +355,7 @@ impl State {
                 stream_id,
                 bootstrap_id,
                 seq: 1,
-                bytes: echo.into_bytes().into(),
+                bytes: echo.as_bytes().into(),
             },
         );
     }
@@ -341,7 +364,7 @@ impl State {
     /// answered at once, so nothing waits on the demo: opening a pane's
     /// stream succeeds, anything else is refused. A refused action, or
     /// typing, says so, with the way to a real computer.
-    pub(crate) fn demo_refuse(&mut self) {
+    fn demo_refuse(&mut self) {
         let Some(client) = self.connection.client.clone().filter(|_| self.demo()) else {
             return;
         };
