@@ -2,14 +2,13 @@
 // things, key modes, and the look of the bar and the sidebar.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { focused, ready, secondTab, split, width, type Probe } from "./probe.ts";
-import { expect, until, type Client } from "./rig.ts";
+import { answered, focused, reaches, ready, secondTab, split, width, type Probe } from "./probe.ts";
+import { eventually, expect, until, type Client } from "./rig.ts";
 
-/** Types at a list that filters, then takes the first row. */
-async function pick(c: Client, text: string): Promise<void> {
-  await Bun.sleep(300);
-  c.type(text);
-  await Bun.sleep(500);
+/** Opens a list with a prefix key, types to filter it, then takes the first row. */
+async function pick(c: Client, opens: string, text: string): Promise<void> {
+  await answered(c, async () => c.leader(opens));
+  await answered(c, () => c.type(text));
   c.type("\r");
 }
 
@@ -28,10 +27,9 @@ export const WEEKLY: Record<string, Probe> = {
       c.type("\x15plumbing\r");
       await c.sees("plumbing");
       await secondTab(c);
-      await c.leader("w");
-      await pick(c, "plumbing");
+      await pick(c, "w", "plumbing");
       await c.sees("ready");
-      expect((await focused(c, "picked")) === first, "the picked tab to get the typing");
+      await reaches(c, "picked", first, "the picked tab to get the typing");
     },
   },
   "move-tab": {
@@ -43,19 +41,17 @@ export const WEEKLY: Record<string, Probe> = {
       await c.sees("ready");
       await c.leader("0");
       await c.sees("tab-two");
-      expect((await focused(c, "moved")) === second, "the moved tab to be tab 0");
+      await reaches(c, "moved", second, "the moved tab to be tab 0");
     },
   },
   "pane-numbers": {
     covers: ["action:display-panes", "overlay:PaneNumbers"],
     async run(c) {
       const [first, second] = await split(c, "%");
-      expect((await focused(c, "right")) === second, "the new pane to have the focus");
-      c.type("\x01i");
-      await Bun.sleep(300);
-      c.type("1");
-      await Bun.sleep(300);
-      expect((await focused(c, "numbered")) === first, "1 to go to the first pane");
+      await reaches(c, "right", second, "the new pane to have the focus");
+      await answered(c, () => c.type("\x01i"));
+      await answered(c, () => c.type("1"));
+      await reaches(c, "numbered", first, "1 to go to the first pane");
     },
   },
   "kill-session": {
@@ -63,8 +59,7 @@ export const WEEKLY: Record<string, Probe> = {
     config: `[keybindings.prefix-table]\n${key("m", '"kill-session"')}`,
     async run(c) {
       await ready(c);
-      await c.leader("m");
-      await Bun.sleep(500);
+      await answered(c, async () => c.leader("m"));
       expect((await c.server.sessions()).includes("work"), "a question before it ends");
       c.type("y");
       await until(async () => !(await c.server.sessions()).includes("work"), "it to end", {
@@ -76,13 +71,13 @@ export const WEEKLY: Record<string, Probe> = {
     covers: ["action:focus-sidebar", "overlay:SidebarCursor"],
     async run(c) {
       const pane = await ready(c);
-      await c.leader("e");
+      await answered(c, async () => c.leader("e"));
+      // Nothing shows that a key was kept, so this waits long enough for it to arrive.
       c.type("jk");
-      await Bun.sleep(300);
+      await Bun.sleep(500);
       expect(!(await c.server.text(pane)).includes("jk"), "keys to stay out of the pane");
-      c.type("\x1b");
-      await Bun.sleep(300);
-      expect((await focused(c, "back")) === pane, "Esc to go back to the pane");
+      await answered(c, () => c.type("\x1b"));
+      await reaches(c, "back", pane, "Esc to go back to the pane");
     },
   },
   "context-menu": {
@@ -94,7 +89,7 @@ export const WEEKLY: Record<string, Probe> = {
       await c.sees("Zoom");
       c.type("\x1b");
       await c.loses("Zoom");
-      expect((await focused(c, "closed")) === pane, "Esc to go back to the pane");
+      await reaches(c, "closed", pane, "Esc to go back to the pane");
     },
   },
   "find-in-panes": {
@@ -105,10 +100,9 @@ export const WEEKLY: Record<string, Probe> = {
       c.line("echo need''le; seq 100");
       await c.sees("100");
       await c.loses("needle");
-      await c.leader("m");
-      await Bun.sleep(300);
+      await answered(c, async () => c.leader("m"));
       c.type("needle\r");
-      await Bun.sleep(1000);
+      await c.sees("needle", " up");
       c.type("\r");
       await c.sees("needle\n");
     },
@@ -119,9 +113,7 @@ export const WEEKLY: Record<string, Probe> = {
       await ready(c);
       c.line("echo https://one.example/a");
       await c.sees("https://one.example/a");
-      await Bun.sleep(300);
-      await c.leader("U");
-      await Bun.sleep(500);
+      await answered(c, async () => c.leader("U"));
       c.type("\r");
       await until(() => c.wrote().includes(copied("https://one.example/a")), "the link copied", {
         show: c.screen,
@@ -137,8 +129,7 @@ export const WEEKLY: Record<string, Probe> = {
       await c.leader("R");
       c.type("HH");
       await width(c, first, (cols) => cols <= before - 8, "H twice to move the divider");
-      c.type("\r");
-      await Bun.sleep(300);
+      await answered(c, () => c.type("\r"));
       await focused(c, "typing-again");
     },
   },
@@ -150,10 +141,10 @@ export const WEEKLY: Record<string, Probe> = {
       const path = join(c.folder, "config/phux/config.toml");
       writeFileSync(path, `[keybindings.prefix-table]\n${key("M", '"new-tab"')}`);
       await c.leader("m");
-      await Bun.sleep(500);
-      await c.leader("M");
-      await until(async () => (await c.server.tabs(c.session)) === 2, "the new key to work", {
-        show: c.screen,
+      // Nothing need say that the new keys are in, so this presses one until it works.
+      await eventually(async () => {
+        await c.leader("M");
+        expect((await c.server.tabs(c.session)) > 1, "the new key to work");
       });
     },
   },
@@ -216,18 +207,16 @@ export const WEEKLY: Record<string, Probe> = {
     config: "[keybindings]\ncopy-mode-stay = true\n",
     async run(c) {
       const pane = await ready(c);
-      await c.leader("[");
-      await Bun.sleep(300);
+      await answered(c, async () => c.leader("["));
       for (const each of "k0v$y") {
         c.type(each);
         await Bun.sleep(100);
       }
       await until(() => c.wrote().includes("\x1b]52;c;"), "a copy", { show: c.screen });
       c.type("jjj");
-      await Bun.sleep(300);
+      await Bun.sleep(500);
       expect(!(await c.server.text(pane)).includes("jjj"), "copy mode to keep the keys");
-      c.type("\x1b");
-      await Bun.sleep(300);
+      await answered(c, () => c.type("\x1b"));
       await focused(c, "typing-again");
     },
   },
@@ -236,8 +225,10 @@ export const WEEKLY: Record<string, Probe> = {
     config: '[sidebar]\nposition = "right"\nwidth = 30\n',
     async run(c) {
       await width(c, await ready(c), (cols) => cols >= 66 && cols <= 71, "30 columns to be kept");
-      expect((await c.find("ready")).x < 5, "the pane to be on the left");
-      expect((await c.find("Sessions")).x >= 65, "the sidebar to be on the right");
+      await eventually(async () => {
+        expect((await c.find("ready")).x < 5, "the pane to be on the left");
+        expect((await c.find("Sessions")).x >= 65, "the sidebar to be on the right");
+      });
     },
   },
   "small-terminal": {
@@ -278,18 +269,20 @@ export const WEEKLY: Record<string, Probe> = {
     covers: ["action:take-input", "action:give-input"],
     async run(c) {
       const pane = await ready(c);
-      const typed = async (word: string): Promise<boolean> => {
+      let turn = 0;
+      // Whether another client's typing arrives, given a second for it.
+      const typed = async (): Promise<boolean> => {
+        const word = `word-${++turn}-`;
         await c.server.try("send-keys", pane, `echo ${word}`, "Enter");
-        await Bun.sleep(300);
+        await Bun.sleep(1000);
         return (await c.server.text(pane)).includes(word);
       };
-      expect(await typed("before"), "another client's typing to arrive");
+      await until(typed, "another client's typing to arrive");
       await c.leader("W");
-      await Bun.sleep(300);
-      expect(!(await typed("refused")), "it to be refused while this one has the keyboard");
+      await until(async () => !(await typed()), "it to be refused while this one has the keyboard");
+      expect(!(await typed()), "it to stay refused");
       await c.leader("g");
-      await Bun.sleep(300);
-      expect(await typed("allowed"), "it to arrive again afterwards");
+      await until(typed, "it to arrive again afterwards");
     },
   },
 };

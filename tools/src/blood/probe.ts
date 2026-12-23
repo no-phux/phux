@@ -1,5 +1,5 @@
 // What a probe is, and the first steps they share.
-import { expect, until, type Client } from "./rig.ts";
+import { eventually, expect, until, type Client } from "./rig.ts";
 
 export interface Probe {
   /** The parity items it is evidence for. */
@@ -23,6 +23,48 @@ export async function focused(c: Client, token: string): Promise<string> {
     `${token} to reach a pane`,
     { show: c.screen },
   );
+}
+
+/** Waits until `want` is the pane that gets what is typed. */
+export async function reaches(c: Client, token: string, want: string, what: string): Promise<void> {
+  let turn = 0;
+  await eventually(async () => {
+    expect((await focused(c, turn++ === 0 ? token : `${token}-${turn}`)) === want, what);
+  });
+}
+
+/** Waits until the client has stopped drawing. */
+async function quiet(c: Client): Promise<void> {
+  let before = -1;
+  await until(async () => {
+    await Bun.sleep(100);
+    const now = c.wrote().length;
+    const still = now === before;
+    before = now;
+    return still;
+  }, "the client to finish drawing");
+}
+
+/** Does something the client answers by drawing, and waits for the whole answer. */
+export async function answered(c: Client, act: () => Promise<void> | void): Promise<void> {
+  await quiet(c);
+  const before = c.wrote().length;
+  await act();
+  await until(() => c.wrote().length > before, "the client to draw an answer", { show: c.screen });
+  await quiet(c);
+}
+
+/** Asks at `pane` from outside, then opens the question with a prefix key once the client has it. */
+export async function asked(c: Client, pane: string): Promise<void> {
+  await c.server.run("ask", pane, "--suggest", "yes", "--suggest", "no", "Paint it?");
+  await eventually(async () => {
+    await c.leader("q");
+    const shown = async (): Promise<boolean> => {
+      const screen = await c.screen();
+      return screen.includes("Paint it?") && screen.includes("yes");
+    };
+    await until(shown, "the question and its answers", { within: 2, show: c.screen });
+  });
 }
 
 /** Waits for the shell, and types through whatever greets a first attach. */
