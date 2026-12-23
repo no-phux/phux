@@ -4,24 +4,37 @@ async fn phux_wait(args: &Value) -> Result<Value, ToolError> {
     let request: document::WaitRequest = crate::cli_tools::typed_args(args)?;
     let socket = socket_field(request.socket.as_deref())?;
     let selector = parse_target(request.target.as_deref())?;
-    // `until` wins; otherwise settle on idle, as `phux wait`.
-    let condition = request.until.map_or_else(
-        || {
+    // Text wins; otherwise settle on idle, as `phux wait`.
+    let condition = match (request.until, request.regex) {
+        (Some(_), Some(_)) => {
+            return Err(ToolError::new("`until` cannot be combined with `regex`"));
+        }
+        (Some(text), None) => Condition::Contains(text),
+        (None, Some(pattern)) => Condition::Matches(
+            pattern
+                .parse()
+                .map_err(|err| ToolError::new(format!("invalid `regex`: {err}")))?,
+        ),
+        (None, None) => {
             let dwell = request.idle_ms.map_or(DEFAULT_IDLE_DWELL, Duration::from_millis);
             Condition::Idle(dwell)
-        },
-        Condition::Contains,
-    );
+        }
+    };
+    let scope = MatchScope {
+        tail: request.tail,
+        output_only: request.output_only,
+    };
     let timeout = request.timeout_secs.map(Duration::from_secs);
 
     let target = resolve_kinded(&socket, &selector, false).await?;
     target.require_terminal("phux_wait", Verb::Wait)?;
-    let poll = phux_client::wait::poll_until(
+    let poll = phux_client::wait::poll_until_scoped_with_deadline(
         &socket,
         target.id.clone(),
         &condition,
-        timeout,
+        phux_client::deadline::Deadline::new(timeout),
         DEFAULT_POLL_INTERVAL,
+        &scope,
     );
     let result = match poll.await {
         Ok(result) => result,
