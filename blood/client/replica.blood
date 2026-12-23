@@ -48,7 +48,7 @@ pub struct Replica {
     pub failure: str,
     /// The bytes sent are the server's own state and not a replay.
     priv native: bool = false,
-    /// The server's state could not be read. The screen is the one from before.
+    /// The server's state or a page of its history could not be read. The screen is as it was before.
     pub unreadable: bool = false,
     pub older: Option<Older> = .None,
     pub closed: bool,
@@ -182,7 +182,7 @@ pub fn Replica.page(mut r: Replica, kind: u8, body: [u8], now: u64) -> u64 {
         return 0
     }
     // Rows that cannot be read end the history there. The screen itself is sound.
-    let added = o.past.add(mut r.screen, field(body, 6) ?? b"") ?? { return 0 }
+    let added = o.past.add(mut r.screen, field(body, 6) ?? b"") ?? { r.unreadable = true; return 0 }
     let .Some(next) = field(body, 5) else { return added }
     if !o.past.fits(r.screen) { return added }
     o.cursor = next.to_vec()

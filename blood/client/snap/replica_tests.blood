@@ -47,6 +47,14 @@ test "a pane sent as state shows, goes on, and gets its older rows" {
     assert r.page(bphux.HISTORY_PAGE, first, 0) == 0
     assert r.page(bphux.HISTORY_PAGE, frame([(4, b"c2".to_vec()), (6, page(24, 20, 10))]), 0) == 10
     assert r.older is .None && r.screen.scrollback_len() == had + 20 && older(r.screen).starts_with("20\n")
+    // A damaged page is told apart from the end of the history.
+    let q = bphux.Replica.new(80, 24)
+    sent_native(mut q, [1, 5], scrolled_bytes())
+    ask_now(mut q)
+    let bad = page(24, 30, 10)
+    bad[bad.len() / 2] ^= 1
+    assert !q.unreadable && q.page(bphux.HISTORY_PAGE, frame([(4, b"c1".to_vec()), (6, bad)]), 0) == 0
+    assert q.unreadable && q.older is .None && q.screen.scrollback_len() == had
 }
 
 fn no(reason: u64, bytes: u64, rows: u64) -> std.bytes.Bytes {

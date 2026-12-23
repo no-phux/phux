@@ -7,7 +7,7 @@ const SETTLED_NS: u64 = 250_000_000
 
 /// The pane `i` was just sent whole.
 fn Core.restored(mut c: Core, i: u64) {
-    if c.client.panes[i].replica.unreadable { c.go_plain(); return }
+    if c.client.panes[i].replica.unreadable { c.unread(i); return }
     let again = c.client.panes[i].replica.again
     if !again { return }
     if std.mem.take(mut c.client.panes[i].replica.older) is .Some(o) {
@@ -16,10 +16,13 @@ fn Core.restored(mut c: Core, i: u64) {
     }
 }
 
-/// Attaches again and asks for replays, which every server can send. Only once: without the offer, the
-/// server has no other state to send.
-fn Core.go_plain(mut c: Core) {
-    if c.plain { c.client.connection = .Ended { why: "the server sent a pane this client cannot read" }; return }
+/// The state of the pane `i`, or a page of its history, could not be read. The client attaches again
+/// and asks for replays, which every server can send; but only once, and not for a pane of a linked
+/// machine, which would then not come at all. Otherwise that pane alone is the worse for it.
+fn Core.unread(mut c: Core, i: u64) {
+    c.client.panes[i].replica.unreadable = false
+    let id = c.client.panes[i].id.clone()
+    if c.plain || !id.host.is_empty() { c.say(.Failure, "pane ${selector(id)} came in a form this client cannot read"); return }
     c.plain = true
     if c.go is .None { c.go = .Some(.Id { id: c.client.session.id }) }
 }
@@ -40,6 +43,7 @@ fn Core.settle_history(mut c: Core) {
 /// Older rows came, or they were refused.
 fn Core.older_rows(mut c: Core, i: u64, kind: u8, body: [u8]) {
     let added = c.client.panes[i].replica.page(kind, body, c.now_ns)
+    if c.client.panes[i].replica.unreadable { c.unread(i) }
     if added == 0 { return }
     c.loose = true
     c.moved_down(i, added)

@@ -101,8 +101,6 @@ fn fresh(cols: u64, rows: u64) -> bphux.state.Core needs { std.sys.Random, std.s
     c
 }
 
-const PLAIN: str = "this server's panes are in a form this client cannot read; colors programs set may differ"
-
 /// Runs one connection after another until the client is done.
 fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals: std.sys.SignalWatcher, path: str, move target: bphux.Target, mut core: bphux.state.Core, mut ui: Ui) -> str needs { Io } {
     let tries: u64 = 0
@@ -160,7 +158,7 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
         core.client.sidebar = sidebar
         core.role = role
         core.locked = locked
-        if plain && !told_plain { told_plain = true; core.say(.Warning, PLAIN) }
+        if plain && !told_plain { told_plain = true; ui.tell_plain = true }
         core.plain = plain
         core.visited = move seen
         core.marks = move marks
