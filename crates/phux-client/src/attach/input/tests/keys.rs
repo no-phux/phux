@@ -314,3 +314,19 @@ fn non_latin_chords_act_on_the_base_layout_key() {
     // Without a base-layout key there is nothing to map to.
     assert_eq!(one_key(b"\x1b[1089;5u").key, PhysicalKey::Unidentified);
 }
+
+/// foot reports Shift+Space as `CSI 32;2u` with no text, and a pane without
+/// the kitty protocol got nothing for it.
+#[test]
+fn a_shift_space_that_a_host_only_names_types_a_space() {
+    use libghostty_vt::key::KittyKeyFlags;
+    let press = one_key(b"\x1b[32;2u");
+    assert_eq!(press.text.as_deref(), Some(" "));
+    assert_eq!(encode(&press, KittyKeyFlags::empty()), b" ");
+    assert_eq!(
+        one_key(b"\x1b[32;2:3u").text,
+        None,
+        "a release types nothing"
+    );
+    assert_eq!(one_key(b"\x1b[32;6u").text, None, "nor does a chord");
+}
