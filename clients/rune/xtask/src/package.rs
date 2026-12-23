@@ -336,6 +336,7 @@ pub(crate) fn main(args: &[String]) -> Result<u8> {
         cargo_link(&mut build, actions);
     }
     let binary = artifact::build(build)?;
+    crate::engine::check(&binary)?;
     let build = Build {
         version,
         out,

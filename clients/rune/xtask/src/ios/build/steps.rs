@@ -222,6 +222,7 @@ impl<'a, H: Host> Build<'a, H> {
         if !produced.is_file() {
             bail!("cargo did not produce {}", produced.display());
         }
+        engine::check(&produced)?;
         let library = self.out.join("cargo").join(triple).join(profile);
         fs::create_dir_all(&library)?;
         let library = library.join("libphux_rune_ios.a");

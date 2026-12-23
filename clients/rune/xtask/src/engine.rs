@@ -3,7 +3,7 @@
 //! one they build libghostty instead, so a build here names it or stops.
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 
@@ -18,6 +18,10 @@ pub(crate) const OVERRIDES: [&str; 3] = [
     "GHOSTTY_INCLUDE_DIR",
 ];
 
+/// What a Blood program prints when it stops itself. libghostty has nothing
+/// like it.
+const MARK: &[u8] = b"blood failure at: ";
+
 type Var<'a> = &'a dyn Fn(&str) -> Option<OsString>;
 
 /// Builds the engine for `target`, one of Blood's names, or for this host,
@@ -31,11 +35,7 @@ pub(crate) fn command(target: Option<&str>, var: Var<'_>) -> Result<Vec<String>>
         .context("neither XDG_CACHE_HOME nor HOME is set")?;
     let directory = cache.join("phux/blood").display().to_string();
     let head = ["bun", "tools/main.ts", "blood-engine", &directory];
-    Ok(head
-        .into_iter()
-        .chain(target)
-        .map(str::to_owned)
-        .collect())
+    Ok(head.into_iter().chain(target).map(str::to_owned).collect())
 }
 
 /// The one line `command` printed.
@@ -62,6 +62,20 @@ pub(crate) fn host(runner: &mut impl Runner, var: Var<'_>) -> Result<String> {
         .check()
         .capture();
     prefix(&runner.must(&build)?.stdout)
+}
+
+/// Fail unless `binary`, a program or an archive, holds the Blood engine: a
+/// `GHOSTTY_DIR` may name another.
+pub(crate) fn check(binary: &Path) -> Result<()> {
+    let bytes = std::fs::read(binary).with_context(|| binary.display().to_string())?;
+    let found = bytes
+        .iter()
+        .enumerate()
+        .any(|(at, byte)| *byte == MARK[0] && bytes[at..].starts_with(MARK));
+    if !found {
+        bail!("{} does not hold phux's Blood engine", binary.display());
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -94,7 +108,12 @@ mod tests {
         let home = vars(&[("HOME", "/h"), ("GHOSTTY_DIR", "")]);
         let mut works = Fake(Vec::new(), Some("/engine\n"));
         assert_eq!(host(&mut works, &home).unwrap(), "/engine");
-        let expected = ["bun", "tools/main.ts", "blood-engine", "/h/.cache/phux/blood"];
+        let expected = [
+            "bun",
+            "tools/main.ts",
+            "blood-engine",
+            "/h/.cache/phux/blood",
+        ];
         assert_eq!(works.0[0].argv, expected);
         assert!(works.0[0].check);
         assert!(host(&mut Fake(Vec::new(), None), &home).is_err());
@@ -112,6 +131,17 @@ mod tests {
         let error = host(&mut unused, &source).unwrap_err();
         assert!(error.to_string().contains("GHOSTTY_SOURCE_DIR"));
         assert!(unused.0.is_empty());
+    }
+
+    #[test]
+    fn a_binary_without_the_engine_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let binary = dir.path().join("phux-rune");
+        std::fs::write(&binary, "bb blood failure at: %s").unwrap();
+        check(&binary).unwrap();
+        std::fs::write(&binary, "blood failure").unwrap();
+        assert!(check(&binary).is_err());
+        assert!(check(&dir.path().join("absent")).is_err());
     }
 
     #[test]

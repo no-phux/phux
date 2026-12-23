@@ -28,6 +28,8 @@ on:
       - plugins/**
       - rust-toolchain.toml
       - .config/zig-toolchain.json
+      - .config/blood-toolchain.json
+      - blood/ghostty/**
       - .github/workflows/nix-package.yml
   pull_request:
     paths: *inputs
