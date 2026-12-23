@@ -29,6 +29,7 @@ pub struct Input {
     visits: Visits = Visits {},
     trip: Option<Trip> = .None,
     origin: Option<Place> = .None,
+    landed: Option<Landed> = .None,
     now_ns: u64 = 0,
 }
 
