@@ -121,6 +121,7 @@ pub(crate) fn blob(
         delegations: Vec::new(),
         native_agents: Vec::new(),
         documents: Vec::new(),
+        held_closes: Vec::new(),
     }
 }
 

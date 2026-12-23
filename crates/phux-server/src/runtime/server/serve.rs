@@ -240,6 +240,7 @@ impl ServerRuntime {
                             Some(&input_lane_handle),
                             &root_token,
                         );
+                        crate::runtime::undo_close::resume(&state, &blob.held_closes, &root_token);
                     }
                     // ADR-0163 §5: a credential the previous process held and
                     // this one did not carry is revoked; drop its socket file.

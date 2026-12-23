@@ -96,8 +96,9 @@ impl Staged {
         blob: StateBlob,
         cuts: &[Box<dyn UpgradeCut>],
     ) -> Result<Self, UpgradeError> {
-        let (carried, delegated_listeners) =
+        let (mut carried, delegated_listeners) =
             crate::runtime::delegation::carry_delegations(state, blob.clone())?;
+        carried.held_closes = state.with(crate::runtime::undo_close::carry);
         let mut file = tempfile::tempfile()?;
         file.write_all(&carried.to_bytes()?)?;
         file.seek(SeekFrom::Start(0))?;
