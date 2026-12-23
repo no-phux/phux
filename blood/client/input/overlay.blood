@@ -34,8 +34,10 @@ fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay
                 i.start(c, yes.clone())
             } else if k.text == "n" || k.text == "N" || k.code == K_ENTER { i.out.push(.Dismiss) }
         },
-        .Prompt { ask, text, cursor, selected } => {
+        .Prompt { ask, text, cursor, selected, title } => {
             if k.code == K_ENTER {
+                // A plugin takes what was typed as it is, and nothing too.
+                if ask == .Plugin { i.out.push(.TellPlugin { text: text.clone() }); i.out.push(.Dismiss); return }
                 let name = text.trim()
                 if name.is_empty() {
                     let note = match ask { .FindInPanes => "Enter a value.", .NewWorktree => "Enter a branch name.", .Popup => "Enter a command.", _ => "Enter a name." }
@@ -51,14 +53,14 @@ fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay
                     .RenamePane => .RenamePane { name },
                     .NewWorktree => new_worktree(c, focus_of(c), name),
                     .Popup => .Popup { command: text.clone(), cwd: "" },
-                    .NewSession | .FindInPanes => .NewSession { name },
+                    .NewSession | .FindInPanes | .Plugin => .NewSession { name },
                 })
                 return
             }
             // Only typing replaces a name that is still selected. Any other key edits it as it stands.
             let types = !k.text.is_empty() && k.mods & (CTRL | ALT | SUPER) == 0 && !(k.code == K_BACKSPACE || k.code == K_DELETE)
             let line = if selected && types { Line {} } else { Line.of(text, cursor) }
-            if line.key(k) || selected { i.show(.Prompt { ask, text: line.text.clone(), cursor: line.at }) }
+            if line.key(k) || selected { i.show(.Prompt { ask, text: line.text.clone(), cursor: line.at, title: title.clone() }) }
         },
         .Menu { title, filter, chosen, rows, foot } => {
             let left = matching(rows, filter)
@@ -68,7 +70,7 @@ fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay
                 if left.is_empty() { return }
                 i.out.push(.Dismiss)
                 // As a bound action would.
-                if c.popup is .Some(_) && !(rows[left[at]].action is .RunPlugin { .. }) { i.out.push(.ClosePopup) }
+                if c.popup is .Some(_) && !(rows[left[at]].action is .RunPlugin { .. } | .TellPlugin { .. }) { i.out.push(.ClosePopup) }
                 i.start(c, rows[left[at]].action.clone())
                 return
             }
@@ -159,10 +161,10 @@ fn Input.overlay_press(mut i: Input, c: bphux.state.Client, o: bphux.state.Overl
 /// A paste is typed into what takes typing, and dropped by the rest.
 fn Input.overlay_paste(mut i: Input, o: bphux.state.Overlay, text: str) {
     match o {
-        .Prompt { ask, text: was, cursor, selected } => {
+        .Prompt { ask, text: was, cursor, selected, title } => {
             let line = if selected { Line {} } else { Line.of(was, cursor) }
             line.insert(text)
-            i.show(.Prompt { ask, text: line.text.clone(), cursor: line.at })
+            i.show(.Prompt { ask, text: line.text.clone(), cursor: line.at, title: title.clone() })
         },
         .Menu { title, filter, rows, foot, .. } => i.show(.Menu { title: title.clone(), filter: "${filter}${text.trim()}", chosen: 0, rows: rows.clone(), foot: foot.clone() }),
         .Paths { pane, root, query, cursor, .. } => {

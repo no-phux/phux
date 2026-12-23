@@ -180,8 +180,8 @@ pub enum Overlay {
     /// `foot` stands in the frame in place of the count of rows.
     Menu { title: str, filter: str, chosen: u64, rows: Vec<Choice>, foot: str = "" },
     /// `selected`: the text it opened with is as yet untouched, and typing replaces it. `note` is why
-    /// Enter did nothing.
-    Prompt { ask: Ask, text: str, cursor: u64, selected: bool = false, note: str = "" },
+    /// Enter did nothing. `title` is a plugin's, for `Ask.Plugin`.
+    Prompt { ask: Ask, text: str, cursor: u64, selected: bool = false, note: str = "", title: str = "" },
     /// Runs `yes` when confirmed.
     Confirm { text: str, yes: Action },
     /// Numbers on every pane; a digit focuses one.
@@ -225,7 +225,7 @@ pub struct PathsFound {
 
 /// What a typed line is for.
 @derive(Copy, Eq, Show)
-pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession, FindInPanes, NewWorktree, Popup }
+pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession, FindInPanes, NewWorktree, Popup, Plugin }
 
 /// What becomes of what phux printed: its last line is said, alone or after `before`, or a card of it
 /// all, or the session its JSON names is gone to. The last three are about approvals: their list is
@@ -361,6 +361,8 @@ pub enum Action {
     /// By the ids in `Client.plugins`.
     RunPlugin { plugin: str, action: str, from: PluginFrom },
     OpenPluginPane { plugin: str, pane: str },
+    /// What was picked or typed for the action that asked.
+    TellPlugin { text: str },
 
     // Tabs. `index` counts from 0.
     NewTab,

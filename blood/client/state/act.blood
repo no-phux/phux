@@ -3,7 +3,7 @@ namespace bphux.state
 
 pub fn Core.act(mut c: Core, a: Action) {
     // Nobody would see the box again, and its program would go on.
-    if a is .SwitchSession { .. } | .NewSession { .. } | .Detach { c.close_popup() }
+    if a is .SwitchSession { .. } | .NewSession { .. } | .Detach { c.end_talk(); c.close_popup() }
     match a {
         .SendKey { key } => c.send_key(key),
         .Paste { text } => { for p in c.typed_into() { bphux.send_paste(mut c.out, p, text, false) } },
@@ -47,6 +47,7 @@ pub fn Core.act(mut c: Core, a: Action) {
         },
         .RunPlugin { plugin, action, from } => c.run_plugin(plugin, action, from),
         .OpenPluginPane { plugin, pane } => c.open_plugin_pane(plugin, pane),
+        .TellPlugin { text } => c.tell_plugin(text),
         .KillSessionId { id } => c.end_session(id, false),
         .DeleteSession { id } => c.end_session(id, true),
         .LockSize { locked } => c.lock_size(locked),
@@ -168,19 +169,7 @@ fn Core.act_on_pane(mut c: Core, a: Action) {
         .LastPane => { if c.client.tabs[i].last_focus.clone() is .Some(p) { let _ = c.focus_pane(p) } },
         .ToggleZoom => { c.client.tabs[i].zoomed = !c.client.tabs[i].zoomed },
         .ResizePane { to, cells } => {
-            let .Some(m) = nudge(c.client.tabs[i].root, focus, to, cells, c.area) else { return }
-            let before = c.edits.clone()
-            c.edit(.Ratio { a: m.a, b: m.b, ratio: m.ratio.to_f32() })
-            // A pane keeps two cells each way.
-            // Laying out again can take the tab away, when its programs ended meanwhile.
-            let crushed = match c.client.tab() {
-                .Some(t) => lay(t.root, c.area).any({ s => s.rect.w < 2 || s.rect.h < 2 }),
-                .None => false,
-            }
-            if crushed {
-                c.edits = before
-                c.place()
-            }
+            let _ = c.nudge_pane(i, focus, to, cells)
         },
         .SetRatio { path, ratio } => {
             let .Some(m) = divider(c.client.tabs[i].root, path, ratio) else { return }
@@ -204,6 +193,21 @@ fn Core.act_on_pane(mut c: Core, a: Action) {
         },
         _ => {},
     }
+}
+
+/// Moves the divider of `pane` in the tab `i`. False when there is none that can.
+fn Core.nudge_pane(mut c: Core, i: u64, pane: PaneId, to: Direction, cells: u64) -> bool {
+    let .Some(m) = nudge(c.client.tabs[i].root, pane, to, cells, c.area) else { return false }
+    let before = c.edits.clone()
+    c.edit(.Ratio { a: m.a, b: m.b, ratio: m.ratio.to_f32() })
+    // A pane keeps two cells each way.
+    // Laying out again can take the tab away, when its programs ended meanwhile.
+    let crushed = i < c.client.tabs.len() && lay(c.client.tabs[i].root, c.area).any({ s => s.rect.w < 2 || s.rect.h < 2 })
+    if crushed {
+        c.edits = before
+        c.place()
+    }
+    !crushed
 }
 
 /// The next of `n` after `i`, going round.

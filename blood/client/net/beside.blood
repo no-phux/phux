@@ -38,18 +38,21 @@ fn Ui.new_commands(mut ui: Ui) needs { std.sys.Process } {
 }
 
 /// Starts what is due and takes in what has ended.
-fn Ui.tend(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+fn Ui.tend(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc } {
     let now = core.now_ns
     for i in 0..ui.commands.len() {
         if now < ui.due[i] || ui.jobs.busy(COMMANDS + i) { continue }
         ui.due[i] = now + ui.commands[i].every_ns
         let _ = ui.jobs.start(Task { tag: COMMANDS + i, argv: ui.commands[i].argv.clone(), limit_ns: ui.commands[i].limit_ns, most: MOST_LINE }, now)
     }
-    for r in std.mem.take(mut core.running) { ui.run_action(r, mut core) }
+    for r in std.mem.take(mut core.running) { if r.talk is .Some(n) { ui.start_talk(r, n, mut core) } else { ui.run_action(r, mut core) } }
     for e in std.mem.take(mut core.errands) { ui.run_errand(e, mut core) }
-    for d in ui.jobs.look(now) {
+    let done = ui.jobs.look(now)
+    ui.tend_talk(mut core)
+    for d in done {
         if d.tag == NOTIFIER { continue }
         ui.dirty = true
+        if ui.talk is .Some(t) { if t.tag == d.tag { ui.talk_done(d, mut core); continue } }
         if d.tag == PLUGIN_LIST {
             ui.renew = if ui.renew is .Asked { .Due } else { .No }
             let .Some(all) = bphux.state.read_plugins(std.bytes.of_str(d.out)) else { core.say(.Warning, "the plugins could not be listed"); continue }
@@ -77,23 +80,28 @@ fn Ui.tend_at(ui: Ui, now_ns: u64) -> Option<u64> {
 /// Runs an action as `crates/phux-plugin/src/action_process.rs` does: in the plugin's directory, with
 /// few variables and no server to reach by accident.
 fn Ui.run_action(mut ui: Ui, r: bphux.state.PluginRun, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock } {
-    let state = bphux.state.plugin_state(core.state_dir, r.plugin)
-    make_dirs(state)
-    let env: Vec<str> = []
-    for name in PASSED { if std.sys.Env.var(name) is .Some(v) { env.push("${name}=${v}") } }
-    for v in [("PHUX_SOCKET", "/dev/null/phux-action.sock"), ("PHUX_PLUGIN_ID", r.plugin.clone()), ("PHUX_PLUGIN_ACTION_ID", r.action.clone()), ("PHUX_PLUGIN_ROOT", r.root.clone()),
-        ("PHUX_PLUGIN_STATE", state), ("PHUX_ACTION_CONTEXT", r.context.clone())] { env.push("${v.0}=${v.1}") }
-    let argv = r.command.clone()
-    if argv.len() > 0 && argv[0].contains("/") && !argv[0].starts_with("/") { argv[0] = "${r.root}/${argv[0]}" }
     ui.actions += 1
     let tag = ACTIONS + ui.actions
-    let started = ui.jobs.start(Task { tag, argv, cwd: r.root.clone(), env: .Some(env), limit_ns: ACTION_NS, errors: true }, core.now_ns)
-    if !started {
+    if !ui.jobs.start(action_task(r, core.state_dir, tag, ""), core.now_ns) {
         log_run(core.state_dir, Run { plugin: r.plugin.clone(), action: r.action.clone(), error: "it could not be started" })
         action_failed(r.plugin, r.action, "it could not be started", "", mut core)
         return
     }
     ui.acting.push((tag, r.clone()))
+}
+
+/// `place` is for one that talks: the directory of this dialogue.
+fn action_task(r: bphux.state.PluginRun, dir: str, tag: u64, place: str) -> Task needs { std.sys.Env, std.sys.Fs } {
+    let state = bphux.state.plugin_state(dir, r.plugin)
+    make_dirs(state)
+    let env: Vec<str> = []
+    for name in PASSED { if std.sys.Env.var(name) is .Some(v) { env.push("${name}=${v}") } }
+    for v in [("PHUX_SOCKET", "/dev/null/phux-action.sock"), ("PHUX_PLUGIN_ID", r.plugin.clone()), ("PHUX_PLUGIN_ACTION_ID", r.action.clone()), ("PHUX_PLUGIN_ROOT", r.root.clone()),
+        ("PHUX_PLUGIN_STATE", state), ("PHUX_ACTION_CONTEXT", r.context.clone())] { env.push("${v.0}=${v.1}") }
+    if !place.is_empty() { env.push("PHUX_PLUGIN_INVOCATION=${place}") }
+    let argv = r.command.clone()
+    if argv.len() > 0 && argv[0].contains("/") && !argv[0].starts_with("/") { argv[0] = "${r.root}/${argv[0]}" }
+    Task { tag, argv, cwd: r.root.clone(), env: .Some(env), limit_ns: ACTION_NS, errors: true }
 }
 
 /// Says nothing of one that went well.

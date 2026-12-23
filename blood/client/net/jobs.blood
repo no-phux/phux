@@ -103,9 +103,9 @@ fn Job.write(mut x: Job) needs { std.sys.Process } {
 }
 
 /// Sends `line` to a job that listens, when it has room. `last` ends its input after that.
-fn Jobs.tell(mut j: Jobs, tag: u64, line: str, last: bool) {
+fn Jobs.tell(mut j: Jobs, tag: u64, line: str, last: bool) needs { std.sys.Process } {
     let at = j.all.find_index { x => x.tag == tag }
-    if at is .Some(i) { j.all[i].unsent.push_str(line); if last { j.all[i].hangs_up = true } }
+    if at is .Some(i) { j.all[i].unsent.push_str(line); if last { j.all[i].hangs_up = true }; j.all[i].write() }
 }
 
 /// Takes what a running job has printed since the last time.

@@ -23,6 +23,7 @@ pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
         let text = text_of(body, 3)
         if c.waiting.any({ w => w.request == n && w.why is .Record { .. } | .Machine }) { c.waiting.retain { w => w.request != n } }
         else if c.note_away(bphux.uint(body, 2), text) {}
+        else if c.talk_found(n, PathsFound { root: "", refused: text.clone() }) {}
         else if c.looked(n) is .Some(l) { c.look_failed(l, text) }
         // One that answers nothing this client asked.
         else if n == 0 && c.client.connection is .Attached { c.say(.Warning, "server error: ${one_line(text)}") }
@@ -269,9 +270,12 @@ fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
     if tag == 2 || tag == 3 {
         let text = refusal(r)?
         if tag == 2 && r.len() > 2 { if c.note_away(r[1].to_u64() * 256 + r[2].to_u64(), text) && w.why is .Plain { .. } | .Gone { return } }
+        if w.why is .Talk { c.talk_answered(request, text); return }
+        if w.why is .Create { .. } { c.talk_opened(request, .None, text) }
         c.refused(move w.why, tag == 3 && r.len() > 1 && r[1] == 2, text)
         return
     }
+    if w.why is .Talk { c.talk_answered(request, ""); return }
     if tag != 1 { return }
     let kind = bphux.read_uint(r, mut at, 1)?
     let v = if kind >= 6 && kind <= 8 { bphux.read_block(r, mut at)? } else { b"" }
@@ -306,16 +310,21 @@ fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
             c.place()
         },
         .Create { name, zoom } => {
-            if kind == 8 { c.want = bphux.read_committed(v).pane; c.dress = .Some((name.clone(), zoom)) }
+            if kind == 8 {
+                c.want = bphux.read_committed(v).pane
+                c.dress = .Some((name.clone(), zoom))
+                c.talk_opened(request, c.want.clone(), "creation lacks an exact execution receipt")
+            }
             c.refresh()
         },
-        .Record { .. } | .Machine | .ProjectTag | .Gone | .Popup { .. } | .Plain { .. } | .FindPanes { .. } | .FindText { .. } | .Asked { .. } => {},
+        .Record { .. } | .Machine | .ProjectTag | .Gone | .Talk | .Popup { .. } | .Plain { .. } | .FindPanes { .. } | .FindText { .. } | .Asked { .. } => {},
     }
 }
 
 fn Core.paged(mut c: Core, move p: Page) {
-    let Page { sessions, members, inbox, next } = move p
+    let Page { sessions, members, inbox, next, authority } = move p
     c.page.inbox = move inbox
+    if !authority.is_empty() { c.authority = move authority }
     c.page.sessions.append_move(move sessions)
     c.page.members.append_move(move members)
     if !next.is_empty() {
@@ -369,7 +378,7 @@ fn Core.refused(mut c: Core, move why: Why, stale: bool, text: str) {
             c.say(.Failure, "Could not change the layout: ${text}")
         },
         .Create { .. } => c.say(.Failure, "Could not open a pane: ${text}"),
-        .Record { .. } | .Machine | .ProjectTag | .Gone | .Popup { .. } | .Asked { .. } => {},
+        .Record { .. } | .Machine | .ProjectTag | .Gone | .Talk | .Popup { .. } | .Asked { .. } => {},
         .FindPanes { run } => {
             if run != c.finding_run { return }
             c.finding = .None

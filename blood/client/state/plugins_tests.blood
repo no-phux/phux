@@ -28,7 +28,7 @@ test "an action goes to the event loop with what it is about" {
     assert word(v, "source") == "tui_palette" && word(t, "session_name") == "a \"b\"" && word(t, "resource_handle") == "@1" && word(t, "route") == "local"
     c.act(.RunPlugin { plugin: "e2e.surfaces", action: "live", from: .Key })
     c.act(.RunPlugin { plugin: "gone", action: "x", from: .Key })
-    assert c.running.len() == 1 && c.client.notices.len() == 2
+    assert c.running.len() == 2 && c.running[0].talk is .None && c.running[1].talk == .Some(1) && c.client.notices.len() == 1
 }
 
 test "a plugin's overlay goes however its program ends" {

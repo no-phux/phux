@@ -27,6 +27,7 @@ linear struct Ui {
     /// The plugins' actions still running, and how many there have been.
     acting: Vec<(u64, bphux.state.PluginRun)> = [],
     actions: u64 = 0,
+    talk: Option<Dialogue> = .None,
     renew: Renew = .No,
     /// The project groups folded in the sidebar.
     folded: Vec<str> = [],
@@ -148,7 +149,8 @@ fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sy
 /// Reads the config again when it was asked to and the plugins are known.
 fn Ui.take_config(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } fails { std.os.Errno } {
     if std.mem.take(mut core.reload) { ui.since_ns = core.now_ns; ui.renew = if ui.ask_plugins(core.now_ns) { .Asked } else { .Due } }
-    if ui.renew is .Due { ui.renew = .No; ui.reload(output, mut core)?; ui.dirty = true }
+    // A plugin may be another by now.
+    if ui.renew is .Due { core.end_talk(); ui.renew = .No; ui.reload(output, mut core)?; ui.dirty = true }
 }
 
 /// Reads typed bytes, and the terminal's answers about its colours and clipboard from among them.

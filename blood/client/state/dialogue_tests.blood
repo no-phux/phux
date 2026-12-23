@@ -1,0 +1,121 @@
+namespace bphux.state
+
+/// A client in which the plugin of `LIST` talks about pane 1.
+fn talking() -> Core {
+    let c = plugged()
+    c.can.paths = true
+    c.can.receipts = true
+    c.act(.RunPlugin { plugin: "e2e.surfaces", action: "live", from: .Key })
+    c.talking.cwd = "/w"
+    c
+}
+
+fn asks(mut c: Core, e: Effect) -> str {
+    c.effect(e)
+    match c.talk_reply() { .Some(r) => if r.1 { "last ${r.0}" } else { r.0 }, .None => "waits" }
+}
+
+fn done_with(mut c: Core, bytes: [u8]) {
+    let ok: Option<bool> = try { c.answer(c.request, bytes)?; true }
+    assert ok == .Some(true)
+}
+
+test "an action that talks is about the pane it began at" {
+    let c = talking()
+    assert c.running.len() == 1 && c.running[0].talk == .Some(1) && c.talking.anchor == .Some(at(1))
+    let _ = c.focus_pane(at(2))
+    let v = std.json.decode<std.json.Value>(asks(mut c, .ReadPanes)) ?? { assert false; return }
+    let all = v.get_view("value") ?? { assert false; return }
+    let one = all.get_view("captured") ?? { assert false; return }
+    let panes = all.get_view("panes") ?? { assert false; return }
+    assert word(one, "pane") == "@1" && panes.len() == 4
+    // Another takes its place, and what the first asked comes to nothing.
+    c.act(.RunPlugin { plugin: "e2e.surfaces", action: "live", from: .Key })
+    assert c.talking.number == 2 && c.talking.anchor == .Some(at(2))
+}
+
+test "a list and a line are answered, or put away" {
+    let c = talking()
+    let pick: Effect = .Pick { title: "Which\x1b[2J", items: [PickItem { id: "a b", label: "One" }, PickItem { id: "c", label: "Two" }] }
+    assert asks(mut c, pick) == "waits"
+    assert c.client.overlay is .Some(.Menu { title, rows, .. }) && title == "Which [2J" && rows.len() == 2
+    c.act(.Dismiss)
+    c.act(.TellPlugin { text: "a b" })
+    c.settle()
+    assert c.talk_reply() is .Some { value } && value.0 == "{\"status\":\"success\",\"value\":{\"kind\":\"pick\",\"id\":\"a b\"}}" && !value.1
+    assert asks(mut c, .Input { title: "Name", initial: "x" }) == "waits"
+    c.settle()
+    assert c.talk_reply() is .None && asks(mut c, .Input { title: "", initial: "" }).contains("another question")
+    c.client.overlay = .None
+    c.effect(.Input { title: "Name", initial: "x" })
+    assert c.talk_reply() is .None
+    c.act(.Dismiss)
+    c.settle()
+    assert c.talk_reply() is .Some { value } && value.0.contains("cancelled")
+    // An answer to nothing is none.
+    c.act(.TellPlugin { text: "late" })
+    assert c.talk_reply() is .None
+}
+
+test "a paste goes to its pane alone and only when it cannot run anything" {
+    let c = talking()
+    let _ = c.focus_pane(at(2))
+    assert asks(mut c, .Paste { text: "ls\n" }).contains("unsafe paste")
+    c.out.clear()
+    assert asks(mut c, .Paste { text: "ls" }) == "waits"
+    let want = std.bytes.Bytes.new()
+    bphux.apply_paste(mut want, c.request, c.operation(c.request), at(1), b"ls")
+    assert c.out.view_of() == want.view_of()
+    done_with(mut c, [0])
+    assert c.talk_reply() is .Some { value } && value.0.contains("pasted")
+    c.can.receipts = false
+    assert asks(mut c, .Paste { text: "ls" }).contains("unknown_delivery")
+}
+
+test "paths are those of the pane's directory" {
+    let c = talking()
+    assert asks(mut c, .ListPaths { query: "a" }) == "waits"
+    let n = c.request
+    assert !c.talk_found(n + 1, PathsFound { root: "/w" })
+    assert c.talk_found(n, PathsFound { root: "/w", rows: [("a", 0), ("a", 0), ("", 0), ("ab", 1)] })
+    assert c.talk_reply() is .Some { value } && value.0.contains("\"paths\":[\"a\",\"ab\"],\"truncated\":true")
+    assert asks(mut c, .ListPaths { query: "" }) == "waits" && c.talk_found(c.request, PathsFound { root: "/other" })
+    assert c.talk_reply() is .Some { value } && value.0.contains("stale") && value.1
+}
+
+test "it closes the panes it opened and no other, and they go with it" {
+    let c = talking()
+    c.talking.place = "/t"
+    assert asks(mut c, .OpenPane { pane: "nope", place: .Tab }).contains("not declared") && asks(mut c, .ClosePane { handle: "@2" }).contains("not owned")
+    assert asks(mut c, .OpenPane { pane: "stay", place: .Overlay }) == "waits"
+    assert std.text.from_utf8_lossy(c.out.view_of()).contains("PHUX_PLUGIN_INVOCATION")
+    let r = std.bytes.Bytes.new()
+    r.push_byte(0)
+    r.push_bytes(bphux.pane_bytes(at(9)))
+    answer_spawn(mut c, r)
+    assert c.talk_reply() is .Some { value } && value.0.contains("\"handle\":\"pane-1\"")
+    assert asks(mut c, .FocusPane { pane: "@2" }).contains("close the floating") && asks(mut c, .FocusPane { pane: "@9" }).contains("focused")
+    assert asks(mut c, .ClosePane { handle: "pane-1" }) == "waits" && c.client.popup is .None
+    done_with(mut c, [0])
+    assert c.talk_reply() is .Some { value } && value.0.contains("closed") && c.talking.owned.is_empty()
+    c.talking.owned = [("pane-2", at(9))]
+    c.out.clear()
+    c.end_talk()
+    assert !c.out.is_empty() && c.talking.number == 0
+}
+
+test "the dialogue ends with the pane it is about" {
+    let c = talking()
+    assert asks(mut c, .FocusPane { pane: "@4" }).contains("focused") && c.client.focus() is .Some(p) && p == at(4)
+    assert asks(mut c, .ResizePane { to: .Right, cells: 2 }).contains("resized") && c.edits.len() == 1
+    c.client.panes.retain { p => p.id != at(1) }
+    assert asks(mut c, .ReadScreen).starts_with("last {\"status\":\"stale\"")
+    c.settle()
+    assert c.talking.number == 0
+}
+
+test "keys are written as the server's tools write them" {
+    assert key_text(id16(0)) == "aaaaaaaaaaaaaaaaaaaaaaaaaa" && key_text([255, 255, 255, 255, 255]) == "77777777" && key_text([1]) == "ae" && hex_of([10, 255]) == "0aff"
+    assert clean("a\x1bbc", 2) == "a "
+    assert head("aé", 2) == "a" && head("aé", 3) == "aé"
+}
