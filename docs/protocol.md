@@ -102,6 +102,11 @@ without `ATTACH`; input leases and authorization still apply.
   evicted records tombstone `OUTBOUND_GAP` and rebootstrap.
 - Only StateSync live output is acknowledged: `FRAME_ACK` is cumulative,
   generation-bound, sent after applying to the replica (not proof of paint).
+- A client that sends `HELLO.LAG_SCREENS` (field 17) on a native-state
+  connection admits a state-sync generation on the same stream. While it lags
+  behind a flood, the server tombstones its native generation and publishes
+  one, sending row diffs paced by `FRAME_ACK` and no new history. Once the
+  pane is quiet, a native generation replaces it.
 - Native history is a bounded pull lease on immutable snapshots, not durable
   scrollback. Authenticate each page before requesting the next; the final
   page authenticates `FINISH` with no trailing bytes. A history tombstone or

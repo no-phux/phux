@@ -39,6 +39,11 @@ impl Keys {
         }
     }
 
+    /// Whether only the prefix was pressed yet.
+    pub(super) fn is_pending(&self) -> bool {
+        self.resolver.pending_at_prefix()
+    }
+
     /// The key mode that is on, if one is.
     pub(super) fn mode(&self) -> Option<&str> {
         self.resolver.active_mode()
@@ -121,6 +126,11 @@ pub(super) struct Pointer {
 }
 
 impl Pointer {
+    /// Whether a block keeps it.
+    pub(super) const fn is_held(&self) -> bool {
+        self.held.is_some()
+    }
+
     /// Whose it is, and the event in that block's own pixels. `event` is in
     /// cells of the host. `extent` says how large what a block shows is, and
     /// `cell` how large a cell.

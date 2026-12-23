@@ -44,7 +44,7 @@ impl Desk {
             | self.settle_landings(tx);
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         let updated = updated | self.pump_plugins(tx);
-        let updated = updated | crate::features::before_poll(self);
+        let updated = updated | crate::features::before_poll(self) | self.demo_settle();
         // Before the client check: keys waiting on a link that lost its
         // client are refused out loud, not kept.
         let updated = updated | self.tend_waiting(tx);

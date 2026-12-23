@@ -4009,6 +4009,7 @@ dependencies = [
  "phux-client",
  "phux-client-runtime",
  "phux-config",
+ "phux-core",
  "phux-design",
  "phux-perf",
  "phux-plugin",

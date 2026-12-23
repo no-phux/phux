@@ -19,6 +19,7 @@ use tokio::time::Instant;
 
 use super::acts::{Called, Does};
 use super::away::{Back, rejoin};
+use super::bar::Bar;
 use super::change::Dialog;
 use super::draw::Frame;
 use super::keys::{Keys, Pointer};
@@ -74,6 +75,8 @@ enum Next {
     Back(Back),
     /// A new block was waited for long enough.
     Late,
+    /// The bar is to be looked at.
+    Tick,
 }
 
 /// The session as this client shows it.
@@ -90,6 +93,7 @@ pub(super) struct Face {
     pub(super) panes: BTreeMap<BlockKey, Pane>,
     pub(super) person: Person,
     pub(super) pointer: Pointer,
+    pub(super) bar: Option<Bar>,
     /// The divider the pointer holds.
     pub(super) drag: Option<Drag>,
     /// What the person is asked.
@@ -125,6 +129,7 @@ impl Face {
             focus: None,
             panes: BTreeMap::new(),
             said: person.trouble.take(),
+            bar: person.bar.take().map(Bar::new),
             person,
             pointer: Pointer::default(),
             drag: None,
@@ -166,6 +171,7 @@ impl Face {
             let due = self.due;
             let is_away = self.away.is_some();
             let late = self.opens.as_ref().map(|opens| opens.until);
+            let tick = self.bar.as_ref().map(|bar| bar.next);
             let back = async {
                 match &mut self.away {
                     Some(back) => back.await,
@@ -182,6 +188,7 @@ impl Face {
                 () = tokio::time::sleep_until(escape.unwrap_or_else(Instant::now)), if escape.is_some() => Next::Escape,
                 () = tokio::time::sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => Next::Draw,
                 () = tokio::time::sleep_until(late.unwrap_or_else(Instant::now)), if late.is_some() => Next::Late,
+                () = tokio::time::sleep_until(tick.unwrap_or_else(Instant::now)), if tick.is_some() => Next::Tick,
                 _ = winch.recv() => Next::Resized,
                 _ = hup.recv() => Next::Told,
                 _ = term.recv() => Next::Told,
@@ -191,10 +198,11 @@ impl Face {
                 Next::Draw => self.draw().map(|()| None),
                 Next::Heard(message) => self.heard(message).await,
                 Next::Back(back) => self.back(back).await,
-                Next::Late => {
-                    self.give_up();
-                    self.settled().await
+                Next::Tick => {
+                    self.tick();
+                    Ok(None)
                 }
+                Next::Late => self.late().await,
                 Next::Resized => {
                     self.measure()?;
                     // At the same size too: that is how people and
@@ -255,12 +263,30 @@ impl Face {
         self.typed(events).await
     }
 
+    fn tick(&mut self) {
+        if let Some(bar) = &mut self.bar {
+            bar.tick();
+        }
+        self.redraw();
+    }
+
+    async fn late(&mut self) -> Result<Option<Left>, Fault> {
+        self.give_up();
+        self.settled().await
+    }
+
     async fn settled(&mut self) -> Result<Option<Left>, Fault> {
         Ok((!self.settle().await?).then_some(Left::Empty))
     }
 
     async fn heard(&mut self, message: Result<ToClient, LinkError>) -> Result<Option<Left>, Fault> {
-        self.hear(message?).await?;
+        let message = message?;
+        // What is drawn of the rest says so itself. The bar shows the
+        // records, and those change with this.
+        if matches!(message, ToClient::EventSent(_) | ToClient::SessionViewed(_)) {
+            self.redraw();
+        }
+        self.hear(message).await?;
         let held = self.landed();
         if held.is_empty() {
             return self.settled().await;
@@ -306,13 +332,22 @@ impl Face {
         }
     }
 
+    /// Where the blocks go: everywhere but on the bar's row.
     pub(super) fn host(&self) -> Area {
+        let row = self.bar_row();
         Area {
             x: 0,
-            y: 0,
+            y: u32::from(row == Some(0)),
             width: self.viewport.cols.max(1).into(),
-            height: self.viewport.rows.max(1).into(),
+            height: u32::from(self.viewport.rows.max(1)) - u32::from(row.is_some()),
         }
+    }
+
+    /// The bar's row. It has none where nothing else would fit.
+    pub(super) fn bar_row(&self) -> Option<u16> {
+        let last = self.viewport.rows.checked_sub(1).filter(|last| *last > 0)?;
+        let on_top = self.bar.as_ref()?.is_on_top();
+        Some(if on_top { 0 } else { last })
     }
 
     pub(super) fn redraw(&mut self) {
@@ -339,7 +374,8 @@ impl Face {
                 "The server went away. Waiting for it to come back.{leave}"
             ));
         }
-        let mode = self.person.keys.mode();
+        // The bar says it where there is one.
+        let mode = self.person.keys.mode().filter(|_| self.bar_row().is_none());
         let mode = || mode.map(|mode| format!("Keys are for {mode}. Escape ends that."));
         self.said.clone().or_else(mode)
     }
@@ -350,10 +386,21 @@ impl Face {
         let Some(focus) = self.focus else {
             return Ok(());
         };
+        self.feed_bar();
         let news = self.news();
+        let host = self.host();
+        let size = (self.viewport.cols, self.viewport.rows);
+        let has_bar = self.bar_row().is_some();
+        let view = self.link.mirror().view();
+        let session = view.map_or("", |view| &view.session().name);
         let mut out = Vec::new();
         let frame = Frame {
-            host: self.host(),
+            host,
+            bar: self
+                .bar
+                .as_mut()
+                .filter(|_| has_bar)
+                .map(|bar| (bar, size, session)),
             tiles: &self.tiles,
             panes: &mut self.panes,
             focus,
@@ -385,6 +432,7 @@ impl Face {
             }
             let does = match &event {
                 InputEvent::Key(key) => self.pressed(key),
+                InputEvent::Mouse(mouse) if self.is_on_bar(mouse) => self.pointed_at_bar(mouse),
                 InputEvent::Mouse(mouse) => {
                     self.pointed(*mouse).await?;
                     continue;
@@ -426,10 +474,14 @@ impl Face {
     fn pressed(&mut self, key: &KeyEvent) -> Does {
         let mode = |keys: &Keys| keys.mode().map(str::to_owned);
         let had = mode(&self.person.keys);
+        let waited = self.person.keys.is_pending();
         let does = self.person.keys.key(key);
         let was_told = key.action == KeyAction::Press && self.said.take().is_some();
         if was_told || mode(&self.person.keys) != had {
             self.redraw_all();
+        }
+        if self.person.keys.is_pending() != waited {
+            self.redraw();
         }
         does
     }

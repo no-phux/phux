@@ -9,6 +9,7 @@ use phux_core::block::{Axis, BlockKey};
 use ratatui::layout::Rect;
 use ratatui::style::Color;
 
+use super::bar::Bar;
 use super::pane::Pane;
 use crate::attach::paint::end_of_frame_cursor;
 use crate::attach::render::{ReplicaWalk, SyncOutput, write_cup};
@@ -33,8 +34,10 @@ pub(super) struct Frame<'a> {
     pub(super) tiles: &'a Tiles,
     pub(super) panes: &'a mut BTreeMap<BlockKey, Pane>,
     pub(super) focus: BlockKey,
-    /// All of the host's screen.
+    /// The part of the host's screen that blocks are in.
     pub(super) host: Area,
+    /// The bar, the size of all of that screen, and the session's name.
+    pub(super) bar: Option<(&'a mut Bar, Cells, &'a str)>,
     /// Nothing on the host's screen is to be trusted.
     pub(super) whole: bool,
     /// Something about all of it, on its last lines.
@@ -72,6 +75,9 @@ impl Frame<'_> {
             let (at, size) = place(self.host);
             note(out, news, at, size)?;
             cursor = None;
+        }
+        if let Some((bar, size, session)) = self.bar {
+            bar.write(out, size, session, self.whole)?;
         }
         if self.dialog.is_active() {
             let ((x, y), (width, height)) = place(self.host);

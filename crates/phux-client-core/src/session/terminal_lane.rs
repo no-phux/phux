@@ -4,7 +4,7 @@
 //! and live output in [`output`](super::output); this module is the lane's
 //! state and the rails it shares with every other kind.
 
-use phux_protocol::{BootstrapProfile, ResourceId};
+use phux_protocol::{BootstrapProfile, BootstrapStreamProfile, ResourceId};
 
 use super::lane::{AttachSignal, BeginFrame};
 use super::staging_rules::GenerationFence;
@@ -33,9 +33,17 @@ impl<R> Default for TerminalState<R> {
 /// non-empty canonical geometry; both are checked before any lane state.
 pub(super) const fn admit_begin<X>(
     selected: BootstrapProfile,
+    lag_screens: bool,
     frame: &BeginFrame,
 ) -> Result<(), KernelError<X>> {
-    if !profile_matches(selected, frame.profile) {
+    // A lagging native stream may switch to state sync (`HELLO.LAG_SCREENS`).
+    let lag_screen = lag_screens
+        && matches!(selected, BootstrapProfile::NativeState { .. })
+        && matches!(
+            frame.profile,
+            BootstrapStreamProfile::SynthesizedVtStateSync
+        );
+    if !lag_screen && !profile_matches(selected, frame.profile) {
         return Err(KernelError::ProfileMismatch {
             selected,
             incoming: frame.profile,

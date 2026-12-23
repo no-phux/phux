@@ -92,13 +92,26 @@ pub(crate) fn find_terminal() {
 /// This is async-signal-safe: atomic loads, a copy and one `write(2)`.
 #[cfg(unix)]
 pub(crate) fn restore_in_signal_handler() {
-    let terminal = TERMINAL.load(std::sync::atomic::Ordering::Acquire);
     let (bytes, len) = restore_bytes(cursor_shape(), TITLE_OWED.load(Ordering::Acquire));
-    // SAFETY: `write(2)` is async-signal-safe and reads `len` bytes, at most
-    // all of `bytes`, which lives until the end. A short or failed write is
-    // ignored: there is nothing useful to do about it while dying.
+    write_to_terminal(&bytes[..len]);
+}
+
+/// The same before the first paint: the cursor still has its own shape, and
+/// the terminal may not have said which.
+#[cfg(unix)]
+pub(crate) fn restore_unpainted_in_signal_handler() {
+    write_to_terminal(&RESTORE_SEQ[..SHAPE_AT - 2]);
+    write_to_terminal(&RESTORE_SEQ[SHAPE_AT + 3..]);
+}
+
+#[cfg(unix)]
+fn write_to_terminal(bytes: &[u8]) {
+    let terminal = TERMINAL.load(Ordering::Acquire);
+    // SAFETY: `write(2)` is async-signal-safe and reads exactly `bytes`. A
+    // short or failed write is ignored: there is nothing useful to do about it
+    // while dying.
     unsafe {
-        libc::write(terminal, bytes.as_ptr().cast::<libc::c_void>(), len);
+        libc::write(terminal, bytes.as_ptr().cast::<libc::c_void>(), bytes.len());
     }
 }
 

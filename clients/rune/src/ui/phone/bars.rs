@@ -60,7 +60,24 @@ pub(super) fn top_bar(desk: &Desk, p: &Look) -> El {
         .child(place)
         .children(crate::features::titlebar(desk, p))
         .children(companion::button(desk, p))
+        .children(leave_demo(desk, p))
         .child(trailing)
+}
+
+/// The demo host's way out, which also says that it is one: back to
+/// pairing, as Connections goes there with no computer open.
+fn leave_demo(desk: &Desk, p: &Look) -> Option<El> {
+    desk.demo().then(|| {
+        crate::ui::button(
+            "phone-demo-exit",
+            "Exit demo",
+            rune_kit::ButtonVariant::Outline,
+            crate::ui::Size::SMALL.touch(true),
+            p,
+        )
+        .label("Demo. Exit and pair a computer")
+        .on_press(|d: &mut Desk, _: &mut rune::Tx| d.toggle_machines())
+    })
 }
 
 /// Back to Sessions, carrying the needs-you dot while a pane off screen
