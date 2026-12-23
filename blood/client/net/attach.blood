@@ -8,8 +8,6 @@ const T_SIGNAL: u64 = 3
 
 /// How often the window's size is looked at. The runtime cannot watch SIGWINCH.
 const SIZE_NS: u64 = 100000000
-/// A lone Escape is a key, not the start of a sequence, once this passes without another byte.
-const ESCAPE_NS: u64 = 25000000
 /// The shortest time between two drawings while output pours in.
 const FRAME_NS: u64 = 8000000
 const RETRY_NS: u64 = 500000000
@@ -25,13 +23,6 @@ enum Next {
     Lost { why: str },
 }
 
-struct Ui {
-    keys: Keys,
-    look: Look,
-    escape_at: Option<u64> = .None,
-    drawn_ns: u64 = 0,
-    dirty: bool = true,
-}
 
 bundle Io = { std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Poll, std.sys.Stdio, std.sys.Clock, std.sys.Tty, std.sys.Signals, std.sys.Random, std.os.ExitCleanup }
 
@@ -54,51 +45,20 @@ pub fn attach(path: str, move target: bphux.Target) -> u8 needs { Io } {
 }
 
 fn on_terminal(mut clean: bool, input: std.os.Fd, output: std.os.Fd, path: str, move target: bphux.Target) -> str needs { Io } fails { std.sys.IoError, std.os.Errno } {
+    let ui = Ui.open()
     // Asked before the terminal changes, so a missing server is said on an untouched one.
     let first = dial(path)
     let .Ok(server) = move first else { return "no phux server at ${path}" }
     let size = std.sys.Tty.winsize(output) ?? { std.os.close_quiet(move server); return "standard output is not a terminal" }
     let signals = std.sys.Signals.open([.Term, .Hup, .Int]) ?? { std.os.close_quiet(move server); return "signals cannot be watched" }
-    let t = Terminal.enter(input, output) ?? {
+    let t = Terminal.enter(input, output, ui.input.modes_on()) ?? {
         std.os.close_quiet(move server)
-        std.sys.Signals.close(move signals) ?? {}
-        return "the terminal cannot be used"
-    }
-    let ui = Ui { keys: Keys.new(), look: Look.open() }
-    let core = fresh(size.cols.to_u64(), size.rows.to_u64())
-    core.client.sidebar = ui.look.sidebar()
-    let why = sessions(move server, input, output, signals, path, move target, mut core, mut ui)
-    clean = core.clean
-    t.leave(input, output)
-    std.sys.Signals.close(move signals) ?? {}
-    why
-}
-
-fn dial(path: str) -> Result<std.os.Fd, std.os.Errno> needs { std.os.Libc } { try std.os.unix_connect(path) }
-
-fn fresh(cols: u64, rows: u64) -> bphux.state.Core needs { std.sys.Random, std.sys.Clock } {
-    let seed = std.sys.Random.bytes(12) ?? [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    let c = bphux.state.Core.new(std.num.max(cols, 1), std.num.max(rows, 1), seed)
-    c.now_ns = std.sys.Clock.now()
-    c
-}
-
-/// Runs one connection after another until the client is done.
-fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals: std.sys.SignalWatcher, path: str, move target: bphux.Target, mut core: bphux.state.Core, mut ui: Ui) -> str needs { Io } {
-    let tries: u64 = 0
-    loop {
-        bphux.hello(mut core.out, "bphux/0.1.0")
-        bphux.attach_to(mut core.out, target, core.client.cols.to_u16(), core.client.rows.to_u16(), 1)
-        let next = try { run(.Some(server), input, output, signals, .None, mut core, mut ui)? } catch {
-            std.sys.IoError { .. } => Next.Lost { why: "the connection failed" },
-            std.os.Errno { .. } => Next.Lost { why: "the connection failed" },
-            std.Malformed { .. } => Next.Over { why: "the server sent something this client cannot read" },
-        }
-        std.os.close_quiet(move server)
+        // A server that takes the connection and drops it is not hurried.
+        let at_once = core.placed
         if core.placed { tries = 0 }
         match move next {
             .Over { why } => return why,
-            .Go { target: to } => { target = move to },
+            .Go { target: to } => { target = move to; at_once = true },
             .Lost { why } => {
                 if !core.client.session.name.is_empty() { target = .Name { name: core.client.session.name.clone() } }
                 core.client.connection = .Lost { why: why.clone(), tries }
@@ -106,21 +66,30 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
         }
         // Until a server answers, keep the last screen up and listen for the person leaving.
         loop {
-            let again = dial(path)
-            if move again is .Ok(fd) {
-                server = move fd
-                break
+            if at_once {
+                let again = dial(path)
+                if move again is .Ok(fd) {
+                    server = move fd
+                    break
+                }
             }
+            at_once = true
             tries += 1
             if tries > TRIES { return "the server at ${path} went away" }
+            core.go = .None
             ui.dirty = true
             let until = std.sys.Clock.now() + RETRY_NS
             let waited = try { run(.None, input, output, signals, .Some(until), mut core, mut ui)? } catch { _ => Next.Over { why: "the terminal went away" } }
-            if waited is .Over { why } { return why.clone() }
+            match move waited {
+                .Over { why } => return why,
+                .Go { target: to } => { target = move to },
+                .Lost { .. } => {},
+            }
         }
         let sidebar = core.client.sidebar
         core = fresh(core.client.cols, core.client.rows)
         core.client.sidebar = sidebar
+        ui.since_ns = core.now_ns
         ui.dirty = true
     }
 }
@@ -137,6 +106,7 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
     let typed = std.bytes.Bytes.with_capacity(4096)
     let ready: Vec<std.sys.PollEvent> = []
     loop {
+        ui.handle(output, mut core)?
         // Send and draw what the last round came to.
         core.settle()
         let now = std.sys.Clock.now()
@@ -153,7 +123,7 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
 
         let wait = now + SIZE_NS
         if ui.dirty { wait = std.num.min(wait, ui.drawn_ns + FRAME_NS) }
-        if ui.escape_at is .Some(t) { wait = std.num.min(wait, t) }
+        if ui.input.wake() is .Some(t) { wait = std.num.min(wait, t) }
         if core.wake() is .Some(t) { wait = std.num.min(wait, t) }
         if until is .Some(t) { wait = std.num.min(wait, t) }
         let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(if wait > now { wait - now } else { 0 }))?
@@ -167,13 +137,12 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
         }
         if core.wake() is .Some(t) { if core.now_ns >= t { ui.dirty = true } }
         if seconds() != ui.look.second { ui.dirty = true }
-        if ui.escape_at is .Some(t) { if core.now_ns >= t { ui.escape_at = .None; act(mut core, mut ui, []) } }
         for e in ready {
             if e.token.raw == T_KEYS {
                 typed.clear()
                 // End of input: the terminal is gone.
                 if typed.read_from_fd_upto(input, 4096)? == 0 { return .Over { why: "the terminal went away" } }
-                act(mut core, mut ui, typed)
+                ui.read(typed, core.now_ns)
             } else if e.token.raw == T_SIGNAL {
                 if std.sys.Signals.try_recv(signals)? is .Some(_) { return .Over { why: "" } }
             } else if server is .Some(fd) {
@@ -188,15 +157,5 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
             }
         }
     }
-}
-
-/// Carries out what was typed. Empty `typed` settles a lone Escape.
-fn act(mut core: bphux.state.Core, mut ui: Ui, typed: [u8]) needs { std.sys.Env, std.sys.Fs } {
-    for a in ui.keys.feed(core.client, typed) { core.act(a) }
-    ui.look.colors(ui.keys.colors[0], ui.keys.colors[1])
-    if core.reload { ui.look.reload() }
-    core.reload = false
-    ui.escape_at = if ui.keys.waiting() { .Some(core.now_ns + ESCAPE_NS) } else { .None }
-    ui.dirty = true
 }
 
