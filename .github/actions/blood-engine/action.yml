@@ -1,0 +1,70 @@
+# phux's terminal engine built with Blood (blood/README.md). Sets GHOSTTY_DIR, which the Rust
+# bindings link in place of libghostty, and BLOOD, the compiler. Linux only: it installs clang from apt.
+name: blood-engine
+description: Build the Blood terminal engine and point the Rust bindings at it.
+
+inputs:
+  github-token:
+    description: Reads this repository's artifacts, for a compiler an earlier run built.
+    required: true
+  lock:
+    description: Lock the engine's packages again, after moving the pin.
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup-bun
+    # Building the compiler takes minutes and depends only on the pin. It is kept as an artifact,
+    # because the cache budget belongs to main. Any fork can upload one by this name, so only
+    # those from this repository's own BLOOD runs count.
+    - name: Reuse a built compiler
+      id: toolchain
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: |
+        commit=$(jq -r .commit .config/blood-toolchain.json)
+        name="blood-${commit:0:10}-$(uname -m)"
+        echo "name=$name" >> "$GITHUB_OUTPUT"
+        run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=100" --jq '
+          [.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "BLOOD"
+            and .workflow_run.head_repository_id == .workflow_run.repository_id)][0].workflow_run.id // empty')
+        if [ -n "$run" ]; then
+          gh run download "$run" --name "$name" --dir "$RUNNER_TEMP/toolchain"
+          mkdir -p ~/blood-toolchains
+          tar -xf "$RUNNER_TEMP/toolchain/toolchain.tar" -C ~/blood-toolchains
+          echo "reused=true" >> "$GITHUB_OUTPUT"
+        fi
+    # A failure inside `echo` would be lost, so each result is assigned first.
+    - name: Build Blood
+      shell: bash
+      run: |
+        sudo apt-get update
+        # Clang 18 cannot read the IR of a wasm build.
+        sudo apt-get install -y --no-install-recommends clang-20 lld-20
+        export BLOOD_CC=clang-20
+        blood=$(bun tools/main.ts install-blood ~/blood-toolchains)
+        echo "BLOOD_CC=$BLOOD_CC" >> "$GITHUB_ENV"
+        echo "BLOOD=$blood/blood" >> "$GITHUB_ENV"
+        tar -cf "$RUNNER_TEMP/toolchain.tar" -C ~/blood-toolchains .
+    # Two jobs of one run may build the same compiler; either copy will do.
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: steps.toolchain.outputs.reused != 'true'
+      with:
+        name: ${{ steps.toolchain.outputs.name }}
+        path: ${{ runner.temp }}/toolchain.tar
+        retention-days: 30
+        overwrite: true
+    - name: Lock the engine's packages
+      if: inputs.lock == 'true'
+      shell: bash
+      working-directory: blood/ghostty
+      run: |
+        "$BLOOD" pkg lock
+    - name: Build the engine
+      shell: bash
+      run: |
+        engine=$(bun tools/main.ts blood-engine ~/blood-toolchains)
+        echo "GHOSTTY_DIR=$engine" >> "$GITHUB_ENV"

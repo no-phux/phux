@@ -63,53 +63,10 @@ jobs:
         run: |
           echo "source=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "commit=$(bun tools/main.ts roll-blood)" >> "$GITHUB_OUTPUT"
-      # Building the compiler takes minutes and depends only on the pin. It is kept as an artifact,
-      # because the cache budget belongs to main. Any fork can upload one by this name, so only
-      # those from this repository's own BLOOD runs count.
-      - name: Reuse a built compiler
-        id: toolchain
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          commit=$(jq -r .commit .config/blood-toolchain.json)
-          name="blood-${commit:0:10}-${{ matrix.cpu }}"
-          echo "name=$name" >> "$GITHUB_OUTPUT"
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=100" --jq '
-            [.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "BLOOD"
-              and .workflow_run.head_repository_id == .workflow_run.repository_id)][0].workflow_run.id // empty')
-          if [ -n "$run" ]; then
-            gh run download "$run" --name "$name" --dir "$RUNNER_TEMP/toolchain"
-            mkdir -p ~/blood-toolchains
-            tar -xf "$RUNNER_TEMP/toolchain/toolchain.tar" -C ~/blood-toolchains
-            echo "reused=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Build Blood
-        run: |
-          sudo apt-get update
-          # Clang 18 cannot read the IR of a wasm build.
-          sudo apt-get install -y --no-install-recommends clang-20 lld-20
-          echo "BLOOD_CC=clang-20" >> "$GITHUB_ENV"
-          blood=$(bun tools/main.ts install-blood ~/blood-toolchains)
-          echo "BLOOD=$blood/blood" >> "$GITHUB_ENV"
-          tar -cf "$RUNNER_TEMP/toolchain.tar" -C ~/blood-toolchains .
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.toolchain.outputs.reused != 'true'
+      - uses: ./.github/actions/blood-engine
         with:
-          name: ${{ steps.toolchain.outputs.name }}
-          path: ${{ runner.temp }}/toolchain.tar
-          retention-days: 30
-          overwrite: true
-      # The engine's sources come from the compiler's commit, so a new commit needs a new lock.
-      - name: Lock the engine's packages
-        if: matrix.toolchain == 'tip'
-        working-directory: blood/ghostty
-        run: |
-          "$BLOOD" pkg lock
-      - name: Build the engine
-        # A failure inside `echo` would be lost, and the tests would then run on libghostty.
-        run: |
-          engine=$(bun tools/main.ts blood-engine ~/blood-toolchains)
-          echo "GHOSTTY_DIR=$engine" >> "$GITHUB_ENV"
+          github-token: ${{ github.token }}
+          lock: ${{ matrix.toolchain == 'tip' }}
       - uses: ./.github/actions/setup-rust-lane
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
@@ -142,9 +99,37 @@ jobs:
           path: ${{ runner.temp }}/suites
           if-no-files-found: ignore
 
+  # The browser client in real Chrome against a real server, both on this engine.
+  browser:
+    name: browser client
+    if: github.repository == 'no-phux/phux'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: BLOOD
+          persist-credentials: false
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+      - uses: ./.github/actions/setup-web-cache
+        with:
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          cache-key: phux-web-client
+          workspaces: |
+            clients/phux-web
+            . -> target/web-native
+      # The committed module may be older than the engine's sources, so build it first.
+      - name: Browser engine
+        env:
+          BLOOD_WASM_LINKER: wasm-ld-20
+        run: nix develop -c bash clients/phux-web/scripts/build-vt-wasm.sh
+      - run: nix develop .#browser -c just web-client-check
+
   roll:
     name: commit what was tested
-    needs: engine
+    needs: [engine, browser]
     if: github.ref_name == 'BLOOD' || github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
