@@ -99,7 +99,9 @@ pub fn string_view(p: CStrView) -> str needs { std.Unsafe } {
 
 /// Copies `src` to C memory at `at`.
 pub fn copy_out(at: Any, src: [u8]) needs { std.Unsafe } {
-    for i in 0..src.len() { at.ptr().write_at(i, src[i]) }
+    let (n, i): (u64, u64) = (src.len(), 0)
+    while i + 8 <= n { std.ffi.MutPtr.from_raw<u64>(at.raw() + i).write(std.bytes.load_u64_le(src, i)); i += 8 }
+    while i < n { at.ptr().write_at(i, src[i]); i += 1 }
 }
 
 /// The caller's buffer protocol: writes the length always, the bytes only when they fit.
