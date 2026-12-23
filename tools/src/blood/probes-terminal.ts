@@ -205,7 +205,7 @@ export const TERMINAL: Record<string, Probe> = {
     async run(c) {
       await ready(c);
       c.line(String.raw`printf '\033]52;c;aGVsbG8=\007'`);
-      await until(() => c.wrote().includes("]52;c;aGVsbG8="), "the copy to reach the terminal");
+      await until(() => c.wrote().includes("\x1b]52;c;aGVsbG8="), "the copy to reach the terminal");
     },
   },
   "copy-mode": {
@@ -221,9 +221,13 @@ export const TERMINAL: Record<string, Probe> = {
         c.type(key);
         await Bun.sleep(100);
       }
-      await until(() => c.wrote().includes("]52;c;Y29weS10aGlzLWxpbmU"), "the line to be copied", {
-        show: c.screen,
-      });
+      await until(
+        () => c.wrote().includes("\x1b]52;c;Y29weS10aGlzLWxpbmU"),
+        "the line to be copied",
+        {
+          show: c.screen,
+        },
+      );
       await focused(c, "typing-again");
     },
   },

@@ -42,15 +42,21 @@ export function outcomes(text: string): Map<string, boolean> {
   return found;
 }
 
+/**
+ * What to build. phux-mcp's `discovery` test is not run: it makes Cargo build the
+ * phux-mcp that one of the tests starts.
+ */
+const BUILD = ["-p", "phux", "-p", "phux-mcp", "--features", "phux/blood-tui"];
+for (const test of ["terminal_e2e", "automation_e2e", "lifecycle_e2e", "discovery"]) {
+  BUILD.push("--test", test);
+}
+
 /** Runs the judging tests, against the Blood client or without one. Undefined: it did not run. */
 export async function runSuites(
   blood: string | undefined,
 ): Promise<ReadonlyMap<string, boolean | undefined>> {
   const { judges } = readSuites();
-  const binaries = [...new Set(judges.map((test) => test.split("::")[0] ?? ""))];
-  const argv = ["cargo", "nextest", "run", "-p", "phux", "--features", "phux/blood-tui"];
-  for (const binary of binaries) argv.push("--test", binary);
-  // The MCP test starts the phux-mcp a build of the package puts beside phux.
+  const argv = ["cargo", "nextest", "run", "--locked", ...BUILD];
   argv.push("--run-ignored", "all", "--no-fail-fast", "--color", "never");
   argv.push("--status-level", "all", "--final-status-level", "none", "-E", filterset(judges));
   const env: Record<string, string | undefined> = { ...process.env };

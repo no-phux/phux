@@ -1,7 +1,7 @@
 # What phux's Rust terminal UI does, ranked by how much ordinary use needs it.
 #
-# `bun tools/main.ts blood-tui-parity` checks this list against the sources it
-# names and says, for each item, whether the Blood client does it. Nobody types
+# tools/src/blood/parity.test.ts checks this list against the sources it
+# names. `just blood-tui-check` says what the Blood client does of it. Nobody types
 # that answer: an item works when every probe covering it (tools/src/blood)
 # passes. One that no probe covers counts as missing, so whoever builds it
 # writes the probe too.

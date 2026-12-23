@@ -16,7 +16,7 @@ test "typed letters match phux's own client byte for byte" {
 test "attach matches phux's own client byte for byte" {
     let out = std.bytes.Bytes.new()
     attach(mut out, "blood", 0, 0, 1)
-    assert hex(out) == "000000290201040a0100000005626c6f6f64020406000000000000030401010404040000271005040400000001"
+    assert hex(out) == "000000290201040a0100000005626c6f6f64020406000000000000030401010404040000400005040400000001"
 }
 
 test "a field after unknown fields is found, a truncated one is not" {

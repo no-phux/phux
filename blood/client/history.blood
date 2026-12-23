@@ -1,6 +1,54 @@
-/// Keeps the history a pane had when the server sends it again. A resize makes it do so with only the
-/// newest thousand rows, although the attach brought up to ten thousand.
+/// How much history a pane keeps, and how it keeps it when the server sends the pane again. A resize
+/// makes the server do so with only the newest thousand rows, and with none under a full-screen program.
 namespace bphux
+
+/// A pane keeps this many rows or bytes, whichever is less: `HistoryCacheConfig` in phux-client-core.
+const HISTORY_ROWS: u64 = 16_384
+const HISTORY_BYTES: u64 = 16 * 1024 * 1024
+
+/// An empty terminal with room for that history. The engine counts whole pages.
+fn blank(rows: u64, cols: u64) -> vt.Terminal {
+    let page_rows = std.num.max(vt.PAGE_CELLS / std.num.max(cols, 1), 1)
+    let pages = (HISTORY_ROWS + rows + page_rows - 1) / page_rows
+    let bytes = std.num.min(pages * vt.PAGE_CELL_BYTES, HISTORY_BYTES)
+    vt.Terminal.with_config(vt.Config { size: vt.GridSize.new(rows, cols), scrollback: .Bytes(bytes) })
+}
+
+/// `sent` without the plain spaces that fill each row to the pane's width. As text they would wrap into
+/// empty rows when the pane gets narrower.
+fn without_padding(sent: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(sent.len())
+    let plain = true
+    let i: u64 = 0
+    while i < sent.len() {
+        let from = i
+        if sent[i] == 27 {
+            i = past_escape(sent, i + 1)
+            if sent[i - 1] == 109 { plain = sent[from..i] == b"\x1b[0m" || sent[from..i] == b"\x1b[m" }
+        } else if sent[i] == 32 {
+            while i < sent.len() && sent[i] == 32 { i += 1 }
+            if plain && i + 1 < sent.len() && sent[i] == 13 && sent[i + 1] == 10 { continue }
+        } else {
+            i += 1
+        }
+        out.push_bytes(sent[from..i])
+    }
+    out
+}
+
+/// Shows `sent`, the screen of a full-screen program, over the normal screen that `old` has. The server
+/// does not send that one, not even when the program ends.
+fn cover(mut old: vt.Terminal, rows: u64, cols: u64, sent: [u8]) {
+    if old.modes.screen is .Primary { old.feed(b"\x1b[?1049h") }
+    old.resize(rows, cols)
+    // What `sent` does before it opens the screen would move the cursor of the normal one.
+    let open = b"\x1b[?1049h"
+    let at: u64 = 0
+    while at + open.len() <= sent.len() && sent[at..at + open.len()] != open { at += 1 }
+    if at + open.len() > sent.len() { old.feed(sent); return }
+    old.feed(b"\x1b[!p\x1b[0m\x1b[2J\x1b[H")
+    old.feed(sent[at + open.len()..])
+}
 
 /// Fewer rows of history than this are all the server has: it was not cut, or it was cleared.
 const CUT_ROWS: u64 = 900
@@ -61,8 +109,9 @@ fn overlap(old: [u8], new: [u8]) -> Option<u64> {
 }
 
 /// `next`, which `sent` made, with the lines above it that only `old` still has.
-fn keep_history(old: vt.Terminal, next: vt.Terminal, sent: [u8]) -> Option<vt.Terminal> {
-    if !(old.modes.screen is .Primary) || !(next.modes.screen is .Primary) { return .None }
+fn keep_history(mut old: vt.Terminal, next: vt.Terminal, sent: [u8]) -> Option<vt.Terminal> {
+    // A full-screen program has ended since.
+    if !(old.modes.screen is .Primary) { old.feed(b"\x1b[?1049l") }
     if next.scrollback_len() < CUT_ROWS || old.scrollback_len() <= next.scrollback_len() { return .None }
     let text = vt.format_terminal_vt(old, old.scrollback_len())
     let bytes = std.bytes.of_str(text)
@@ -71,7 +120,7 @@ fn keep_history(old: vt.Terminal, next: vt.Terminal, sent: [u8]) -> Option<vt.Te
     let cut: u64 = 0
     for l in had.lines { if l.0 <= at { cut = l.1 } }
     if cut == 0 { return .None }
-    let t = vt.Terminal.new(next.rows(), next.cols())
+    let t = blank(next.rows(), next.cols())
     t.feed(bytes[0..cut])
     t.feed(b"\x1b[!p\x1b[0m")
     // Move them all above the screen.
