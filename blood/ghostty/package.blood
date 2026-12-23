@@ -7,8 +7,8 @@ Package {
     name: "gvt"
     version: "0.1.0"
     deps: [
-        Dep { name: "vt", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "b834134105379987514955195bc19143b2fcd19a", path: "pkg/vt" }, caps: [.Env] }
-        Dep { name: "ui.tokens", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "b834134105379987514955195bc19143b2fcd19a", path: "pkg/ui/tokens" } }
+        Dep { name: "vt", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "7a62bb335596f10dd5f96738b3a12722e85dfc34", path: "pkg/vt" }, caps: [.Env] }
+        Dep { name: "ui.tokens", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "7a62bb335596f10dd5f96738b3a12722e85dfc34", path: "pkg/ui/tokens" } }
     ]
     ffi: Ffi { symbols: ["ghostty_*", "malloc", "free", "memcpy", "memset", "shm_open", "shm_unlink", "mmap", "munmap", "readlink", "@indirect"] }
 }
