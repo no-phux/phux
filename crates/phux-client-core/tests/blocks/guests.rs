@@ -389,7 +389,9 @@ fn the_keyboard_looks_at_the_dividers_this_client_draws() {
     let look = |client: &Client| client.own.look(client.view(), Side::Right);
     assert_eq!(look(&client), Some(upper));
     let small = Share::new(1000).unwrap();
-    client.own.set_divider(upper, lower, small);
+    client
+        .own
+        .set_divider(client.mirror.view().unwrap(), upper, lower, small);
     assert_eq!(look(&client), Some(lower));
 }
 

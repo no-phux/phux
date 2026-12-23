@@ -67,6 +67,8 @@ pub struct Started<R> {
 /// Starts and stops one kind of host.
 pub trait Starter {
     /// A host that runs.
+    ///
+    /// Dropping it must stop the host: nothing else does when a test fails.
     type Running;
 
     /// Start the host called `name` in `home`, linking to each of `dials`.
