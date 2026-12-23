@@ -163,7 +163,7 @@ fn install_leased_generation(
     (
         cursor,
         u32::try_from(bounds.max_record_bytes).expect("protocol byte bound"),
-        u32::try_from(bounds.max_rows).expect("protocol row bound"),
+        phux_protocol::MAX_HISTORY_PAGE_ROWS,
     )
 }
 

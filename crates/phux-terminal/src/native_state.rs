@@ -139,7 +139,6 @@ pub(crate) struct NativeManagerInitFailure {
 )]
 pub(crate) struct NativeGenerationBounds {
     pub(crate) max_record_bytes: usize,
-    pub max_rows: usize,
     pub(crate) max_records: usize,
     pub(crate) max_total_bytes: usize,
 }
@@ -158,8 +157,6 @@ impl NativeGenerationBounds {
                 .map_err(|_| NativeStateError::LimitExceeded)?
                 .min(max_prefix_bytes)
                 .max(1),
-            max_rows: usize::try_from(phux_protocol::MAX_HISTORY_PAGE_ROWS)
-                .map_err(|_| NativeStateError::LimitExceeded)?,
             max_records: max_prefix_chunks
                 .min(MAX_NATIVE_PREFIX_CHUNKS)
                 .saturating_add(1),
