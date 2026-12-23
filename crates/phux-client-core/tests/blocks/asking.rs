@@ -187,7 +187,9 @@ fn a_refused_divider_goes_back_and_a_taken_one_is_let_go() {
     };
     let part = Share::new(7000).unwrap();
     // Refused: one of the two is in another tab for the server by now.
-    client.own.set_divider(left, right, part);
+    client
+        .own
+        .set_divider(client.mirror.view().unwrap(), left, right, part);
     let nonsense = Request::divider(left, left, part);
     let operation = host.app_asks(&nonsense);
     client.own.asked(operation, Then::Divider(right, left));
@@ -197,7 +199,9 @@ fn a_refused_divider_goes_back_and_a_taken_one_is_let_go() {
     client.own.answered(client.mirror.view().unwrap(), &refused);
     assert_eq!(share(&client), 5000);
     // Done, and moved on by someone else before this client looked.
-    client.own.set_divider(left, right, part);
+    client
+        .own
+        .set_divider(client.mirror.view().unwrap(), left, right, part);
     let operation = host.app_asks(&Request::divider(left, right, part));
     client.own.asked(operation, Then::Divider(left, right));
     let done = host.outcomes[1].clone();
