@@ -8,6 +8,7 @@ use phux_protocol::v2::server::{CutBegin, ViewOpened};
 use phux_protocol::v2::terminal::{EVENT, SCREEN, VT};
 use phux_protocol::v2::{BlockRef, Size, SizeUnit};
 
+use super::keys::By;
 use super::picture::Picture;
 use crate::attach::driver::viewport::HOST_CELL_PX_FALLBACK;
 use crate::attach::outcome::AttachError;
@@ -35,6 +36,14 @@ pub(super) enum View {
 /// What a view is of: the block's run, and whether it only starts.
 pub(super) type Of = (Option<RunId>, bool);
 
+/// Where the person wants to be in a picture with more history.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Then {
+    /// Where they are.
+    Stay,
+    Top,
+}
+
 pub(super) struct Pane {
     pub(super) view: View,
     /// What it was when the view was asked for. A view that is over is asked
@@ -44,8 +53,12 @@ pub(super) struct Pane {
     pub(super) size: Size,
     /// What the block shows now, as far as it is here.
     shown: Option<Picture>,
+    /// An older picture that the person still reads in.
+    back: Option<Picture>,
     /// A picture that is not all here.
     coming: Option<Picture>,
+    /// A picture with all history is asked for.
+    older: Option<Then>,
     pub(super) renderer: TerminalRenderer<'static>,
     /// Why its view is over.
     why: Option<String>,
@@ -98,7 +111,9 @@ impl Pane {
             of: (None, false),
             size,
             shown: None,
+            back: None,
             coming: None,
+            older: None,
             renderer: renderer.map_err(|why| AttachError::Terminal(why.to_string()))?,
             why: None,
             doing: None,
@@ -123,6 +138,7 @@ impl Pane {
     pub(super) fn unlink(&mut self) {
         self.view = View::None;
         self.coming = None;
+        self.older = None;
         self.why = None;
         self.doing = None;
         self.trouble = None;
@@ -142,6 +158,7 @@ impl Pane {
         self.view = View::Over;
         self.why = Some(why);
         self.coming = None;
+        self.older = None;
         self.waiting.clear();
     }
 
@@ -178,11 +195,28 @@ impl Pane {
         }
     }
 
-    /// The picture is all here.
+    /// The picture is all here. Someone who reads back goes on where they
+    /// were.
     pub(super) fn ready(&mut self) {
-        if let Some(whole) = self.coming.take() {
-            self.shown = Some(whole);
+        let Some(mut new) = self.coming.take() else {
+            return;
+        };
+        new.complete();
+        // Until then it is one that was drawn for another reason.
+        let is_answer = new.is_deep || !new.leaves_out;
+        let older = self.older.take_if(|_| is_answer);
+        let old = self.back.take().or_else(|| self.shown.take());
+        if let Some(old) = old {
+            match older {
+                _ if !old.is_back() => {}
+                Some(Then::Top) => new.top(),
+                Some(Then::Stay) => new.go_where(&old),
+                // It has less history than the one they read in.
+                None if old.extent() == new.extent() => self.back = Some(old),
+                None => new.go_back(old.below()),
+            }
         }
+        self.shown = Some(new);
     }
 
     pub(super) fn output(&mut self, bytes: &[u8]) {
@@ -192,12 +226,62 @@ impl Pane {
     }
 
     /// What is to be drawn.
-    pub(super) const fn seen(&self) -> Option<&Picture> {
-        self.shown.as_ref()
+    pub(super) fn seen(&self) -> Option<&Picture> {
+        self.back.as_ref().or(self.shown.as_ref())
     }
 
     /// What is to be drawn, and what draws it.
     pub(super) fn drawable(&mut self) -> Option<(&Picture, &mut TerminalRenderer<'static>)> {
-        Some((self.shown.as_ref()?, &mut self.renderer))
+        let picture = self.back.as_ref().or(self.shown.as_ref())?;
+        Some((picture, &mut self.renderer))
+    }
+
+    /// Move through its history. Whether there may be more than is here, and
+    /// it is to be asked for.
+    pub(super) fn scroll(&mut self, by: By) -> bool {
+        let is_open = matches!(self.view, View::Open { .. });
+        let Some(seen) = self.back.as_mut().or(self.shown.as_mut()) else {
+            return false;
+        };
+        let height = isize::try_from(seen.extent().1).unwrap_or(1);
+        let up = match by {
+            By::Top => {
+                seen.top();
+                true
+            }
+            By::Lines(lines) => {
+                seen.scroll(lines);
+                lines < 0
+            }
+            By::Halves(halves) => {
+                seen.scroll(halves * (height / 2).max(1));
+                halves < 0
+            }
+        };
+        let is_back = seen.is_back();
+        let may_come = seen.leaves_out && !seen.is_deep && !seen.is_other_screen();
+        let wants = up && is_open && may_come && seen.is_at_top();
+        if !is_back {
+            self.back = None;
+        }
+        if !wants || self.older.is_some() {
+            if by == By::Top && self.older.is_some() {
+                self.older = Some(Then::Top);
+            }
+            return false;
+        }
+        self.older = Some(if by == By::Top { Then::Top } else { Then::Stay });
+        true
+    }
+
+    /// Back to what it shows now. Whether it was elsewhere.
+    pub(super) fn come_back(&mut self) -> bool {
+        let was_back = self.seen().is_some_and(Picture::is_back);
+        self.back = None;
+        // What is on its way may come. It is no longer read in.
+        if let Some(shown) = &mut self.shown {
+            shown.bottom();
+        }
+        was_back
     }
 }

@@ -20,14 +20,32 @@ pub(super) enum Does {
     /// Show the tab so many further, round the end.
     Tab(isize),
     Look(Side),
+    /// Move through what a block showed before.
+    Scroll(By),
+    /// Back to what it shows now.
+    Return,
+}
+
+/// How far to move, up when it is less than 0.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum By {
+    Lines(isize),
+    /// Halves of the block's height.
+    Halves(isize),
+    Top,
 }
 
 /// The keys that are the client's own: `C-a`, then one more. They are those
 /// of the 1.x defaults; reading the person's own comes later.
+///
+/// `C-a [` starts reading back, and so does `C-a` with page up. Every key is
+/// the client's then, until `q`, escape or enter.
 #[derive(Debug, Default)]
 pub(super) struct Keys {
     /// The first one was pressed.
     armed: bool,
+    /// The person reads back.
+    pub(super) reads: bool,
 }
 
 const LOCKS: ModSet = ModSet::CAPS_LOCK.union(ModSet::NUM_LOCK);
@@ -35,20 +53,29 @@ const LOCKS: ModSet = ModSet::CAPS_LOCK.union(ModSet::NUM_LOCK);
 impl Keys {
     pub(super) fn key(&mut self, event: &KeyEvent) -> Does {
         if event.action == KeyAction::Release {
-            return if self.armed {
-                Does::Nothing
-            } else {
-                Does::Type
-            };
+            let ours = self.armed || self.reads;
+            return if ours { Does::Nothing } else { Does::Type };
         }
         let is_prefix = event.key == PhysicalKey::A && event.mods.difference(LOCKS) == ModSet::CTRL;
         if !self.armed {
             self.armed = is_prefix;
-            return if is_prefix { Does::Nothing } else { Does::Type };
+            return match (is_prefix, self.reads) {
+                (true, _) => Does::Nothing,
+                (false, true) => self.read(event),
+                (false, false) => Does::Type,
+            };
         }
         self.armed = false;
         match event.key {
-            PhysicalKey::A if is_prefix => Does::Type,
+            PhysicalKey::A if is_prefix && !self.reads => Does::Type,
+            PhysicalKey::BracketLeft => {
+                self.reads = true;
+                Does::Nothing
+            }
+            PhysicalKey::PageUp => {
+                self.reads = true;
+                Does::Scroll(By::Halves(-2))
+            }
             PhysicalKey::D => Does::Detach,
             PhysicalKey::N => Does::Tab(1),
             PhysicalKey::P => Does::Tab(-1),
@@ -58,6 +85,45 @@ impl Keys {
             PhysicalKey::ArrowDown => Does::Look(Side::Below),
             _ => Does::Nothing,
         }
+    }
+
+    /// A key while the person reads back.
+    fn read(&mut self, event: &KeyEvent) -> Does {
+        let mods = event.mods.difference(LOCKS);
+        let (ctrl, shift) = (mods == ModSet::CTRL, mods.contains(ModSet::SHIFT));
+        let by = match event.key {
+            PhysicalKey::C if ctrl => return self.stop(),
+            PhysicalKey::B if ctrl => By::Halves(-2),
+            PhysicalKey::F if ctrl => By::Halves(2),
+            PhysicalKey::U if ctrl => By::Halves(-1),
+            PhysicalKey::D if ctrl => By::Halves(1),
+            _ if ctrl => return Does::Nothing,
+            PhysicalKey::Q | PhysicalKey::Escape | PhysicalKey::Enter | PhysicalKey::End => {
+                return self.stop();
+            }
+            PhysicalKey::G if shift || event.text.as_deref() == Some("G") => return self.stop(),
+            PhysicalKey::ArrowUp | PhysicalKey::K => By::Lines(-1),
+            PhysicalKey::ArrowDown | PhysicalKey::J => By::Lines(1),
+            PhysicalKey::PageUp => By::Halves(-2),
+            PhysicalKey::PageDown | PhysicalKey::Space => By::Halves(2),
+            PhysicalKey::Home | PhysicalKey::G => By::Top,
+            _ => return Does::Nothing,
+        };
+        Does::Scroll(by)
+    }
+
+    const fn stop(&mut self) -> Does {
+        self.reads = false;
+        Does::Return
+    }
+}
+
+/// How many lines a turn of the wheel moves, if it is one.
+pub(super) const fn wheel(event: &MouseEvent) -> Option<isize> {
+    match (event.action, event.button) {
+        (MouseAction::Press, MouseButton::Four) => Some(-3),
+        (MouseAction::Press, MouseButton::Five) => Some(3),
+        _ => None,
     }
 }
 
@@ -125,7 +191,7 @@ fn holds(area: Area, x: f64, y: f64) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Does, Keys};
+    use super::{By, Does, Keys};
     use phux_client::attach::input::StdinParser;
     use phux_core::block::Side;
     use phux_protocol::input::InputEvent;
@@ -150,5 +216,30 @@ mod tests {
         // An unknown one is not typed by accident.
         assert_eq!(does(b"\x01zz"), [Does::Nothing, Does::Nothing, Does::Type]);
         assert_eq!(does(b"\x01\x01d"), [Does::Nothing, Does::Type, Does::Type]);
+    }
+
+    #[test]
+    fn a_person_who_reads_back_types_nothing() {
+        let up = Does::Scroll(By::Lines(-1));
+        let page = Does::Scroll(By::Halves(-2));
+        let read = [
+            Does::Nothing,
+            Does::Nothing,
+            up,
+            Does::Nothing,
+            Does::Return,
+            Does::Type,
+        ];
+        assert_eq!(does(b"\x01[kxqk"), read);
+        assert_eq!(does(b"\x01\x1b[5~\x1b[5~"), [Does::Nothing, page, page]);
+        let ends = [
+            Does::Nothing,
+            Does::Nothing,
+            Does::Scroll(By::Top),
+            Does::Return,
+        ];
+        assert_eq!(does(b"\x01[gG"), ends);
+        // The client's other keys still are.
+        assert_eq!(does(b"\x01[\x01d")[3], Does::Detach);
     }
 }

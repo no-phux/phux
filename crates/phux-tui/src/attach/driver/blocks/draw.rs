@@ -81,7 +81,10 @@ fn pane_in(
 ) -> io::Result<Option<Cells>> {
     // What was on top of it is not what its renderer thinks is there.
     let whole = whole || pane.covered;
-    let cursor = if let Some((picture, renderer)) = pane.drawable() {
+    let mut cursor = None;
+    let mut below = 0;
+    let mut is_cut_off = false;
+    if let Some((picture, renderer)) = pane.drawable() {
         let walk = ReplicaWalk {
             terminal: &picture.terminal,
             generation: picture.number,
@@ -92,15 +95,28 @@ fn pane_in(
         renderer
             .render_at_letterboxed(walk, out, at, size, picture.extent(), whole)
             .map_err(io::Error::other)?;
-        renderer.last_cursor()
-    } else {
-        None
-    };
+        below = picture.below();
+        is_cut_off = picture.leaves_out && picture.is_at_top();
+        cursor = renderer.last_cursor().filter(|_| below == 0);
+    }
+    if below > 0 {
+        let more = if is_cut_off {
+            ", older ones are not here"
+        } else {
+            ""
+        };
+        let mark = format!(" {below} lines down{more} ");
+        let width = u16::try_from(mark.len()).unwrap_or(u16::MAX);
+        if width <= size.0 && size.1 > 0 {
+            mark_at(out, &mark, (at.0 + size.0 - width, at.1))?;
+        }
+    }
     if let Some(text) = &pane.note {
         note(out, text, at, size)?;
+        cursor = None;
     }
-    pane.covered = pane.note.is_some();
-    Ok(cursor.filter(|_| !pane.covered))
+    pane.covered = below > 0 || pane.note.is_some();
+    Ok(cursor)
 }
 
 fn line(out: &mut Vec<u8>, area: Area, axis: Axis) -> io::Result<()> {

@@ -3,7 +3,8 @@
 //!
 //! `DIR` is that of a running `phux2-server`. The session is made, with a
 //! shell in it, if there is none by that name. `C-a d` detaches, `C-a n` and
-//! `C-a p` change the tab, `C-a` with an arrow changes the pane. A server that goes away is waited for, half a
+//! `C-a p` change the tab, `C-a` with an arrow changes the pane, and `C-a [`
+//! or the wheel reads back. A server that goes away is waited for, half a
 //! minute if `--wait` does not say otherwise. No release builds it. What it
 //! is made of is in [`phux_tui::attach::driver::blocks`].
 
