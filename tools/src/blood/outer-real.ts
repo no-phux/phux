@@ -237,9 +237,10 @@ async function stay(
     );
     const typed = readFileSync(join(folder, "typed"), "latin1");
     if (typed !== "") traces.push(`left to read ${JSON.stringify(typed)}`);
-    const title = desk.title();
-    // Some name the window after what runs in it, and that has changed.
-    if (title !== titled && /loud|:/.test(title)) traces.push(`title ${title}`);
+    // Some name the window after what runs in it, and that has changed. A busy terminal takes a
+    // moment to rename its window after the client is gone.
+    const kept = (title: string): boolean => title !== titled && /loud|:/.test(title);
+    if (!(await comes(() => !kept(desk.title()), 3000))) traces.push(`title ${desk.title()}`);
     return { got, traces: traces.join("; ") };
   } finally {
     terminal.kill();
