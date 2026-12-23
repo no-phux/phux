@@ -146,7 +146,7 @@ See [document and page fields](./json-results.md#document-and-page-results).
 and defaults to `area: "unstaged"`. `log` accepts a path filter. `show`
 needs `sha` (4–64 hex digits).
 
-The [CLI result](./cli-results.md) and foreground tool result contain
+The [CLI result](./workspace-results.md#projects-and-repositories) and foreground tool result contain
 `schema_version: 1`, `terminal_id` (selector string) and `answer`.
 For `show`, read `commit`; for `pr`, read `pull_request`.
 
