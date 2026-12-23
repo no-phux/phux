@@ -2812,10 +2812,13 @@ Commands:
                      running clients in place
   run                Execute one locally configured plugin action on this
                      machine
+  set                Write one setting to your config file
+  settings           List every setting with its value and the file that set it
   shell-integration  Print the snippet that makes a shell mark prompts and
                      commands
   show               Print the effective config (shipped defaults + your
                      overrides) as TOML
+  unset              Remove one setting from your config file
   help               Print this message or the help of the given subcommand(s)
 
 Flags:
@@ -3248,6 +3251,60 @@ Global flags:
       --color <WHEN>        Colour: auto (default), always, never
 ```
 
+## `phux config set`
+
+```text
+Write one setting to your config file
+
+Checks VALUE against the setting and changes nothing when it does not fit.
+Everything else in the file stays as it is, comments included. Your file is the
+top layer, so the new value wins over an `extends` layer. Run `phux config
+reload` for running clients to apply it.
+
+Usage: phux config set [--json] <KEY> <VALUE>
+
+Arguments:
+  <KEY>    The setting, as `phux config settings` prints it.
+  <VALUE>  The new value, after `--` when it starts with a dash. A command is
+           one argument, quoted as a shell would read it.
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+
+Examples:
+    $ phux config set sidebar.width 32
+
+    $ phux config set defaults.shell /bin/zsh
+
+    $ phux config set voice.transcriber 'whisper --stdin'
+```
+
+## `phux config settings`
+
+```text
+List every setting with its value and the file that set it
+
+One row for each scalar setting and theme colour, as the terminal UI's Settings
+page shows them. `--json` adds what each one does, the values it accepts, its
+shipped default, and when a change applies. Tables and lists, such as key
+bindings, are not here: edit the file.
+
+Usage: phux config settings [--json]
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
 ## `phux config shell-integration`
 
 ```text
@@ -3304,6 +3361,31 @@ Flags:
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
       --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux config unset`
+
+```text
+Remove one setting from your config file
+
+The value beneath shows through: an `extends` layer's, else the shipped default.
+The output names it. Layers are never edited.
+
+Usage: phux config unset [--json] <KEY>
+
+Arguments:
+  <KEY>  The setting, as `phux config settings` prints it.
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+
+Examples:
+    $ phux config unset sidebar.width
 ```
 
 ## `phux cp`
