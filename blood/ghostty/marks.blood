@@ -25,12 +25,26 @@ pub fn note_command(mut term: Term, body: [u8]) {
 priv fn note_prompt(mut term: Term, rest: [u8]) {
     if rest.len() == 0 || (rest.len() > 1 && rest[1] != ';') { return }
     let kind = rest[0]
+    if kind == 'A' || kind == 'N' { if redraw_of(rest) is .Some(v) { term.prompt_redraw = v } }
+    if kind == 'A' { part_from_above(mut term) }
     if kind == 'A' && continues(rest) { unmark(mut term); mark(mut term, .Prompt, .Input); return }
     if kind == 'L' || kind == 'N' {
         if active_screen(term.vt).cursor.col > 0 { term.vt.feed(std.bytes.of_str("\r\n")) }
     }
+    if kind == 'N' { part_from_above(mut term) }
     if kind == 'P' || kind == 'N' { mark(mut term, .Prompt, .Prompt) }
     if kind == 'I' { mark(mut term, .Input, .Input) }
+}
+
+/// A new prompt starts a line, though a shell may have wrapped blanks to get to an empty row. Else
+/// a wider terminal would show the prompt after the output above it.
+priv fn part_from_above(mut term: Term) {
+    if term.vt.is_alt_screen() { part_row(mut term.vt.alt) } else { part_row(mut term.vt.primary) }
+}
+
+priv fn part_row(mut s: vt.Screen) {
+    let row = s.live_abs_row(s.cursor.row)
+    if s.cursor.col == 0 && row > 0 { end_line(mut s, row - 1) }
 }
 
 /// Whether the options of a prompt call it the continuation of the one before.
