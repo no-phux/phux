@@ -81,8 +81,12 @@
 //! 13. **A run's [`Access`] is its own.** It is made new for each try at
 //!     starting, never stored with options, and never printed.
 //! 14. **A name or a reach a person chose stays** when a creator announces the
-//!     same thing again. So do facts that no longer fit how a block is, until
-//!     they do.
+//!     same thing again. A chosen reach outlives the block too: closing it and
+//!     opening it again shows it to nobody new. Facts that no longer fit how a
+//!     block is wait until they do.
+//! 15. **A stop is not forgotten because its creator was away.** Whoever takes
+//!     back a run that was asked to stop is told so again, forced if it was,
+//!     also when the run was lost in between.
 //!
 //! `phux-creator-kit` holds its own host to these in `tests/creators/`, and
 //! runs its checks against any core that implements its `Core` trait.

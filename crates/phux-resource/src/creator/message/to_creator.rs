@@ -143,9 +143,12 @@ pub enum ToCreator {
         #[serde(flatten)]
         at: RunAt,
     },
-    /// Stop. Answered with `block_ended` when it has. Also sent when the
-    /// server stops for good; one that only replaces itself says nothing and
-    /// the connection drops.
+    /// Stop. Answered with `block_ended` when it has.
+    ///
+    /// Said again to whoever takes a run back that was asked to stop, with
+    /// [`Stop::Now`] if it was to be forced. Also sent when the server stops
+    /// for good; one that only replaces itself says nothing and the connection
+    /// drops.
     BlockStop {
         /// The run.
         #[serde(flatten)]

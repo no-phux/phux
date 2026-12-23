@@ -461,7 +461,9 @@ it was, so this changes nothing but the name:
 ```
 
 To take something back, name it: `"clear": ["name", "status", "acts_for",
-"reach"]`. A name a person gave the block in phux stays, whatever you send.
+"reach"]`. A name or a reach a person chose in phux stays, whatever you send.
+Once the block is gone its name is yours to give again; the reach they chose
+still stays.
 
 **phux sends**
 
@@ -655,7 +657,7 @@ export class Lines {
 | `block_view` | `block_cut` |
 | `block_answer` | `answer_taken` |
 | `block_save` | `block_saved` |
-| `block_stop` | `block_ended`, once it has |
+| `block_stop` | `block_ended`, once it has. It may come again after you take the run back |
 | `block_closed` | One of [these](#someone-closes-it-in-phux) |
 | `block_resize`, `credit` | |
 | `refused` | Nothing. Log it: it says which of your messages was wrong, and why |
