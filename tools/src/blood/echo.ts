@@ -40,7 +40,7 @@ class Terminal {
   constructor(command: string[], env: Record<string, string>, cols: number, rows: number) {
     this.#child = Bun.spawn(command, {
       env: { ...env, TERM: "xterm-256color", COLORTERM: "truecolor" },
-      terminal: { cols, rows, data: (_, bytes) => void this.#take(Buffer.from(bytes)) },
+      terminal: { cols, rows, data: (_, bytes) => this.#take(Buffer.from(bytes)) },
     });
   }
 
