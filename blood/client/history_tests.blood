@@ -1,0 +1,43 @@
+namespace bphux
+
+/// The rows from `from` to `to` as the server sends them, one a line, and a prompt.
+fn sent(from: u64, to: u64, cols: u64) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    for n in from..to + 1 {
+        let row = "line ${n} of it"
+        b.push_str("\x1b[0m${row}")
+        for _ in row.len()..cols { b.push_str(" ") }
+        b.push_str("\r\n")
+    }
+    b.push_str("\x1b[0m$ ")
+    b
+}
+
+fn shown(b: [u8], rows: u64, cols: u64) -> vt.Terminal {
+    let t = vt.Terminal.new(rows, cols)
+    t.feed(b)
+    t
+}
+
+test "a pane sent again keeps the lines the server left out" {
+    let old = shown(sent(1, 4000, 100), 30, 100)
+    let again = sent(2972, 4000, 49)
+    let t = keep_history(old, shown(again, 30, 49), again) ?? { assert false; return }
+    assert t.rows() == 30 && t.cols() == 49
+    // Every line once, in order, and the screen as it was sent.
+    assert t.scrollback_len() == 4001 - 30
+    assert t.scrollback_row_text(0).trim() == "line 1 of it"
+    assert t.scrollback_row_text(2970).trim() == "line 2971 of it" && t.scrollback_row_text(2971).trim() == "line 2972 of it"
+    assert t.row_text(28).trim() == "line 4000 of it" && t.row_text(29).trim() == "$"
+}
+
+test "output that came since is kept, and cleared or unrelated history does not come back" {
+    let old = shown(sent(1, 4000, 100), 30, 100)
+    let more = sent(3100, 4128, 100)
+    let t = keep_history(old, shown(more, 30, 100), more) ?? { assert false; return }
+    assert t.scrollback_row_text(3099).trim() == "line 3100 of it" && t.scrollback_len() == 4129 - 30
+    let few = sent(3990, 4000, 100)
+    assert keep_history(old, shown(few, 5, 100), few) is .None
+    let other = sent(8000, 9100, 100)
+    assert keep_history(old, shown(other, 30, 100), other) is .None
+}

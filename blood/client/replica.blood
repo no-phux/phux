@@ -19,6 +19,8 @@ pub struct Generation {
 pub struct Replica {
     pub screen: vt.Terminal,
     priv staging: vt.Terminal,
+    /// What made `staging`.
+    priv sent: std.bytes.Bytes,
     pub phase: Phase,
     pub id: Vec<u8>,
     pub gen: Generation,
@@ -32,6 +34,7 @@ pub fn Replica.new(cols: u64, rows: u64) -> Replica {
     Replica {
         screen: vt.Terminal.new(rows, cols),
         staging: vt.Terminal.new(rows, cols),
+        sent: std.bytes.Bytes.new(),
         phase: .Waiting,
         id: [],
         gen: Generation {},
@@ -59,17 +62,25 @@ pub fn Replica.apply(mut r: Replica, kind: u8, body: [u8]) {
         r.gen = generation(body, 2, 3)
         r.seq = uint(body, 8)
         r.staging = vt.Terminal.new(uint(body, 6), uint(body, 5))
+        r.sent.clear()
         r.phase = .Staging
         return
     }
     if r.id.len() == 0 || id != r.id.view_of() { return }
     if kind == BOOTSTRAP_CHUNK {
         if generation(body, 2, 3) != r.gen { r.stale_frames += 1; return }
-        r.staging.feed(field(body, 5) ?? b"")
+        let bytes = field(body, 5) ?? b""
+        r.staging.feed(bytes)
+        r.sent.push_bytes(bytes)
     } else if kind == BOOTSTRAP_READY {
         if generation(body, 2, 3) != r.gen { r.stale_frames += 1; return }
         // Publish only a complete screen.
-        r.screen = std.mem.replace(mut r.staging, vt.Terminal.new(1, 1))
+        let next = std.mem.replace(mut r.staging, vt.Terminal.new(1, 1))
+        let whole = keep_history(r.screen, next, r.sent)
+        r.screen = if move whole is .Some(t) { move t } else { move next }
+        r.sent = std.bytes.Bytes.new()
+        let dropped: Vec<vt.Event> = []
+        r.screen.drain_events(mut dropped)
         r.phase = .Live
     } else if kind == RESOURCE_OUTPUT {
         if !(r.phase is .Live) || generation(body, 4, 5) != r.gen { r.stale_frames += 1; return }
