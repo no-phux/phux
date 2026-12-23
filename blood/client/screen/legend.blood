@@ -1,0 +1,145 @@
+/// The keys that can follow the prefix, in columns by what they act on, as
+/// `crates/phux-tui/src/render/overlay/which_key.rs` lays them out.
+namespace bphux.screen
+
+const COLUMN_GAP: u64 = 4
+const LABEL_MAX: u64 = 22
+
+@derive(Copy)
+enum Entry { Gap, Header { row: u64 }, Key { row: u64 }, More { hidden: u64 } }
+
+struct Legend { columns: Vec<Vec<Entry>>, key_w: u64, label_w: u64 }
+
+/// Rows of one group: `from..from + len` of the key rows.
+@derive(Copy)
+struct Bunch { from: u64, len: u64 }
+
+fn bunches(keys: Vec<KeyRow>) -> Vec<Bunch> {
+    let out: Vec<Bunch> = []
+    for i in 0..keys.len() {
+        let n = out.len()
+        if n > 0 && keys[out[n - 1].from].group == keys[i].group { out[n - 1].len += 1 } else { out.push(Bunch { from: i, len: 1 }) }
+    }
+    out
+}
+
+/// Fills columns of `height` with the first `cap` rows of each group. A group starts a new column
+/// when it does not fit: all of it when `whole`, else its header and one row.
+fn flow(groups: Vec<Bunch>, height: u64, whole: bool, cap: u64, gaps: bool) -> Vec<Vec<Entry>> {
+    let out: Vec<Vec<Entry>> = [[]]
+    for g in groups {
+        let len = std.num.min(g.len, cap)
+        let used = out[out.len() - 1].len()
+        let room = height - std.num.min(height, used + 1)
+        if used > 0 && (if whole { len + 1 } else { 2 }) > room { out.push([]) }
+        for n in 0..len + 1 {
+            let last = out.len() - 1
+            if out[last].len() >= height {
+                out.push([])
+            } else if n == 0 && !out[last].is_empty() {
+                out[last].push(.Gap)
+            }
+            let last = out.len() - 1
+            out[last].push(if n == 0 { Entry.Header { row: g.from } } else { Entry.Key { row: g.from + n - 1 } })
+        }
+    }
+    if gaps { return out }
+    let tight: Vec<Vec<Entry>> = []
+    for c in out {
+        let kept: Vec<Entry> = []
+        for e in c { if !(e is .Gap) { kept.push(e) } }
+        tight.push(kept)
+    }
+    tight
+}
+
+fn legend_of(keys: Vec<KeyRow>, area: bphux.state.Rect) -> Legend {
+    let l = Legend { columns: [], key_w: 1, label_w: "Session".len() }
+    for k in keys {
+        l.key_w = std.num.max(l.key_w, width(k.keys))
+        l.label_w = std.num.max(l.label_w, std.num.min(width(k.label), LABEL_MAX))
+    }
+    let cell = l.key_w + 2 + l.label_w
+    let room = area.w * 9 / 10
+    let across = std.num.max((room - std.num.min(room, 4) + COLUMN_GAP) / (cell + COLUMN_GAP), 1)
+    let high = std.num.max(area.h - std.num.min(area.h, 3), 1)
+    let groups = bunches(keys)
+    let tallest: u64 = 1
+    let total: u64 = 0
+    for g in groups { tallest = std.num.max(tallest, g.len + 1); total += g.len + 2 }
+    let shortest = std.num.max((total + across - 1) / across, 1)
+    let all = keys.len()
+    for whole in [true, false] {
+        for h in (if whole { std.num.max(tallest, shortest) } else { shortest })..high + 1 {
+            let columns = flow(groups, h, whole, all, true)
+            if columns.len() <= across { l.columns = columns; return l }
+        }
+    }
+    // Too many for the screen: the first rows of each group, and how many are left out.
+    let cap = tallest - 1
+    while cap > 1 {
+        cap -= 1
+        let columns = flow(groups, high, false, cap, false)
+        let n = columns.len()
+        if n > across || (n == across && columns[n - 1].len() >= high) { continue }
+        if columns[n - 1].len() >= high { columns.push([]) }
+        let shown: u64 = 0
+        for g in groups { shown += std.num.min(g.len, cap) }
+        let last = columns.len() - 1
+        columns[last].push(.More { hidden: all - shown })
+        l.columns = columns
+        return l
+    }
+    let columns = flow(groups, high, false, all, true)
+    columns.truncate(across)
+    let last = columns.len() - 1
+    columns[last].truncate(columns[last].len() - 1)
+    while columns[last].len() > 0 && !(columns[last][columns[last].len() - 1] is .Key { .. }) {
+        columns[last].truncate(columns[last].len() - 1)
+    }
+    let shown: u64 = 0
+    for c in columns { for e in c { if e is .Key { .. } { shown += 1 } } }
+    columns[last].push(.More { hidden: all - shown })
+    l.columns = columns
+    l
+}
+
+fn draw_legend(mut f: Frame, look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect) {
+    let t = look.theme
+    let none = "No prefix bindings configured."
+    let l = if keys.is_empty() { Legend { columns: [], key_w: 0, label_w: 0 } } else { legend_of(keys, area) }
+    let cell = l.key_w + 2 + l.label_w
+    let rows: u64 = 1
+    for c in l.columns { rows = std.num.max(rows, c.len()) }
+    let n = l.columns.len()
+    let w = std.num.min((if n == 0 { width(none) } else { n * cell + (n - 1) * COLUMN_GAP }) + 4, area.w)
+    let h = std.num.min(rows + 2, area.h)
+    let r = bphux.state.Rect { x: area.x + (area.w - w) / 2, y: area.y + area.h - std.num.min(h + 1, area.h), w, h }
+    draw_box(mut f, t, r, look.prefix, "", "esc")
+    if w < 4 { return }
+    let end = r.x + w - 2
+    let low = r.y + h - 1
+    if n == 0 && r.y + 1 < low { let _ = f.write(r.x + 2, r.y + 1, end, clip(none, w - 4), sheet(t, DIM)) }
+    for i in 0..n {
+        let x = r.x + 2 + i * (cell + COLUMN_GAP)
+        for j in 0..l.columns[i].len() {
+            let y = r.y + 1 + j
+            if y >= low || x >= end { break }
+            let label = x + l.key_w + 2
+            match l.columns[i][j] {
+                .Gap => {},
+                .Header { row } => { let _ = f.write(label, y, end, keys[row].group, sheet_bold(t, SECTION_HEADER)) },
+                .Key { row } => {
+                    let k: view KeyRow = keys[row]
+                    let _ = f.write(x + l.key_w - width(k.keys), y, end, k.keys, sheet_bold(t, CHORD))
+                    let _ = f.write(label, y, end, clip(k.label, l.label_w), sheet(t, TEXT))
+                },
+                .More { hidden } => {
+                    let note = "+ ${hidden} more"
+                    for k in keys { if k.label == "Command palette" { note = "${note} · ${k.keys} lists all" } }
+                    let _ = f.write(x, y, end, clip(note, cell), sheet(t, DIM))
+                },
+            }
+        }
+    }
+}
