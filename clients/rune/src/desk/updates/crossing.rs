@@ -135,27 +135,51 @@ impl Updater {
                 list(&waiting)
             ));
         }
-        // Nobody has to run anything for a phux this app updates by itself.
-        let offered_here =
-            self.managed().is_some() && self.cli.as_ref().is_none_or(|cli| cli.mutable);
-        let by_hand: Vec<_> = (waiting.iter().copied())
-            .filter(|name| *name != HERE || !offered_here)
-            .collect();
+        let by_hand = self.by_hand();
         let mut text = format!(
             "Phux app {} can't open phux on {}, which {} not updated yet.",
             release.version,
             list(&waiting),
             if waiting.len() == 1 { "is" } else { "are" },
         );
-        if !by_hand.is_empty() {
+        // The card already says how when a package manager owns the phux here.
+        let owned = (self.cli.as_ref())
+            .is_some_and(|cli| cli.available && !cli.mutable && cli.native_command.is_some());
+        let to_run: Vec<_> = (by_hand.iter().copied())
+            .filter(|name| *name != HERE || !owned)
+            .collect();
+        if !to_run.is_empty() {
             text += " First run `phux update` on ";
-            text += &list(&by_hand);
+            text += &list(&to_run);
             text.push('.');
         }
         if by_hand.len() < waiting.len() {
             text += " The update for this computer's phux will be offered here when it is out.";
         }
         Some(text)
+    }
+
+    /// The machines among [`Self::left_behind`] where a person has to update
+    /// phux: all but a phux here that this app updates by itself.
+    fn by_hand(&self) -> Vec<&str> {
+        let offered_here =
+            self.managed().is_some() && self.cli.as_ref().is_none_or(|cli| cli.mutable);
+        (self.left_behind().into_iter())
+            .filter(|name| *name != HERE || !offered_here)
+            .collect()
+    }
+
+    /// Whether the next step takes this computer's server from 1.x to 2.0, which
+    /// [`PREVIEW_2`] can show beforehand.
+    pub fn moves_here_to_2(&self) -> bool {
+        let Some(release) = &self.release else {
+            return false;
+        };
+        let with_the_app = self.left_behind().is_empty()
+            && (self.staged.is_some() || self.app_due())
+            && self.comes_along(&release.protocol);
+        crosses_to_2(&updates::own_protocol(), &release.protocol)
+            && (with_the_app || self.by_hand().contains(&HERE))
     }
 
     /// Take the app on offer, whatever it leaves behind. The next step is due
@@ -175,6 +199,16 @@ impl Updater {
         self.sync_hold();
         true
     }
+}
+
+/// Fetches phux 2.0 into a temporary folder and has it say what it would do with
+/// the sessions here. It installs and changes nothing. Only this address is
+/// promised: a later major has none.
+pub(crate) const PREVIEW_2: &str = "curl -fsSL https://phux.sh/preview-2 | sh";
+
+/// Whether an app of protocol `own` is offered one of 2.0, coming from 1.x.
+pub(super) fn crosses_to_2(own: &str, offered: &str) -> bool {
+    updates::same_protocol_line(own, "1") && updates::same_protocol_line(offered, "2")
 }
 
 /// `a`, `a and b`, `a, b and c`.

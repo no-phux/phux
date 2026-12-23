@@ -7,8 +7,8 @@
 
 use phux_protocol::ids::ResourceId as WireResourceId;
 use phux_protocol::wire::frame::{
-    AgentEvent, PaneUnseen, RESOURCE_IN_VIEW_KEY, RESOURCE_LINK_KEY, RESOURCE_NOTE_KEY,
-    RESOURCE_TAGS_KEY, RESOURCE_UNSEEN_KEY, Scope,
+    AgentEvent, PaneUnseen, RESOURCE_IN_VIEW_KEY, RESOURCE_LINK_KEY, RESOURCE_NOTE_HISTORY_KEY,
+    RESOURCE_NOTE_KEY, RESOURCE_TAGS_KEY, RESOURCE_UNSEEN_KEY, Scope,
 };
 
 use super::{ClientId, ServerState};
@@ -139,11 +139,12 @@ impl ServerState {
 /// mark, and what people and scripts say about a pane. A program's report about
 /// itself is left for it to repeat, and the notify mode and parent are on the
 /// pane's record.
-const CARRIED: [&str; 4] = [
+const CARRIED: [&str; 5] = [
     RESOURCE_UNSEEN_KEY,
     RESOURCE_TAGS_KEY,
     RESOURCE_LINK_KEY,
     RESOURCE_NOTE_KEY,
+    RESOURCE_NOTE_HISTORY_KEY,
 ];
 
 #[cfg(test)]

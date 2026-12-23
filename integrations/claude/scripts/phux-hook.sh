@@ -45,7 +45,14 @@ case $status in
     ;;
 esac
 if [ "${major:-1}" != 1 ]; then
-  if [ "$1" = start ]; then
+  # Once per session in this pane, whichever hook finds out: phux may be
+  # updated under a running Claude. Only one hook gets to make the directory.
+  # Another server can have a pane of the same number.
+  server=$(printf %s "${PHUX_SOCKET:-}" | cksum) || server=
+  told="${TMPDIR:-/tmp}/phux-hook-told-$(id -u)-${server%% *}-$PHUX_TERMINAL_ID-$major"
+  if [ "$1" = clear ]; then
+    rmdir "$told" 2>/dev/null
+  elif mkdir "$told" 2>/dev/null || [ "$1" = start ]; then
     # Claude shows a `systemMessage` to the person and not to the model.
     if [ "$major" -gt 1 ]; then
       printf '{"systemMessage":"The phux plugin needs updating: phux speaks protocol %s and this plugin speaks 1. Run `claude plugin update phux@phux`, then restart Claude."}\n' "$major"

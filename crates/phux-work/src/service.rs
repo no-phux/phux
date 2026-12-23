@@ -150,10 +150,11 @@ pub fn run_keeper_with(
     };
     // Whoever hears that this keeper is leaving comes straight back, and must
     // not reach it again: the socket goes first, and the store is free before
-    // anyone is told. Requests already queued get the same answer, unread
-    // by the store, so asking again is safe.
+    // anyone is told. Of the requests already queued, this build's are carried
+    // out, or two versions in use at once would hardly get anything done. The
+    // others get the same answer, unread by the store, so asking again is safe.
     drop(socket);
-    turned_away.extend(queued(&listener));
+    turned_away.extend(finish_queued(&listener, &mut store));
     drop((listener, waiters, pid, store, lock));
     for stream in &turned_away {
         let _ = reply(stream, &stale());
@@ -161,16 +162,36 @@ pub fn run_keeper_with(
     Ok(exit)
 }
 
-/// The connections waiting to be accepted, each with its request read off.
-fn queued(listener: &UnixListener) -> Vec<UnixStream> {
+/// Carry out what this build has waiting to be accepted, and return the
+/// connections to turn away, each with its request read off: unread bytes would
+/// make closing it drop the answer too. One whose request is not there in time
+/// is turned away as well, for nothing was done for it.
+fn finish_queued(listener: &UnixListener, store: &mut Store) -> Vec<UnixStream> {
     if listener.set_nonblocking(true).is_err() {
         return Vec::new();
     }
     std::iter::from_fn(|| listener.accept().ok())
         .map(|(stream, _)| stream)
         .filter(|stream| stream.set_nonblocking(false).is_ok())
-        // Unread bytes would make closing it drop the answer too.
-        .inspect(|stream| drop(read_within(stream, QUEUED_TIMEOUT)))
+        .filter(|stream| {
+            let read = read_within(stream, QUEUED_TIMEOUT);
+            let Some(line) = read.ok().filter(|line| line.ends_with('\n')) else {
+                return true;
+            };
+            match decode(&line) {
+                // A wait would have to be parked here.
+                Decoded::Stale
+                | Decoded::Request(Request::WaitMail(_) | Request::WaitLeasedMail { .. }) => true,
+                Decoded::Request(request) => {
+                    let _ = reply(stream, &handle(store, request));
+                    false
+                }
+                Decoded::Rejected(response) => {
+                    let _ = reply(stream, &response);
+                    false
+                }
+            }
+        })
         .collect()
 }
 

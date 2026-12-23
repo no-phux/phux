@@ -160,6 +160,11 @@ const fn classify(err: &phux_work::Error) -> (&'static str, u8, &'static str) {
             1,
             "wait for a running agent to finish",
         ),
+        phux_work::Error::OtherBuild { .. } => (
+            codes::MISSION_BUSY,
+            1,
+            "restart the programs that still run the older phux, then retry; repeating this is safe",
+        ),
         phux_work::Error::Keeper(_) => (
             codes::MISSION_STORE,
             1,

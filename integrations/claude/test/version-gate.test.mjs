@@ -14,6 +14,14 @@ test("hooks report nothing to a phux of another protocol major, and Claude's per
     // Only a `systemMessage`, which Claude shows to the person and not the model.
     const told = new RegExp(`^\\{"systemMessage":"[^"]*needs updating[^"]*\`${says}\`[^"]*"\\}\\n$`);
     assert.deepEqual(await driven(speaking(major), arms, undefined, [told, /^$/, /^$/]), asked);
+    // Updated under a running Claude: the next hook says it, and only that one.
+    const running = ["working", "tool-start", "done", "clear"].map((arm) => [arm, "{}"]);
+    const runs = await driven(speaking(major), running, undefined, [told, /^$/, /^$/, /^$/]);
+    assert.deepEqual(runs, running.map(() => ["status --json"]));
+    // Pane 42 of another server is another pane.
+    const servers = ["/run/a.sock", "/run/b.sock", "/run/a.sock"];
+    const elsewhere = servers.map((socket) => ["working", "{}", { PHUX_SOCKET: socket }]);
+    await driven(speaking(major), elsewhere, undefined, [told, told, /^$/]);
     const grok = fileURLToPath(new URL("../../grok/scripts/phux-hook.sh", import.meta.url));
     assert.deepEqual(await driven(speaking(major), arms, grok), asked);
   }

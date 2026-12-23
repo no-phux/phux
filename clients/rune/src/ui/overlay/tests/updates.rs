@@ -3,7 +3,8 @@
 use super::*;
 use crate::updates::{Release, VERSION, own_protocol};
 
-const NEXT: &str = "99.0";
+/// What an app of 1.x is offered.
+const NEXT: &str = "2.0";
 
 /// The app's feed offers a version of protocol `protocol`.
 fn offer(d: &mut Desk, version: &str, protocol: &str) {
@@ -40,11 +41,11 @@ fn machines(d: &mut Desk, names: &[&str]) {
 
 /// The state, how it comes about, its heading, and whether the app can be
 /// taken anyway.
-const STATES: [(&str, Open, &str, bool); 6] = [
+const STATES: [(&str, Open, &str, bool); 7] = [
     (
         "server-first",
         |d| {
-            offer(d, "99.0.0", NEXT);
+            offer(d, "2.0.0", NEXT);
             phux(d, Some(("1.10.0", &own_protocol())));
         },
         "A phux update is ready",
@@ -53,36 +54,49 @@ const STATES: [(&str, Open, &str, bool); 6] = [
     (
         "app-waits-here",
         |d| {
-            offer(d, "99.0.0", NEXT);
+            offer(d, "2.0.0", NEXT);
             phux(d, None);
         },
-        "Phux app 99.0.0 waits for a server",
+        "Phux app 2.0.0 waits for a server",
         true,
     ),
     (
         "app-waits-machines",
         |d| {
-            offer(d, "99.0.0", NEXT);
-            phux(d, Some(("99.0.0", NEXT)));
+            offer(d, "2.0.0", NEXT);
+            phux(d, Some(("2.0.0", NEXT)));
             machines(d, &["attic", "mini"]);
         },
-        "Phux app 99.0.0 waits for a server",
+        "Phux app 2.0.0 waits for your servers",
+        true,
+    ),
+    (
+        "app-waits-managed-elsewhere",
+        |d| {
+            offer(d, "2.0.0", NEXT);
+            phux(d, Some(("2.0.0", NEXT)));
+            if let Some(cli) = &mut d.updater.cli {
+                cli.mutable = false;
+                cli.native_command = Some("brew upgrade phux".to_owned());
+            }
+        },
+        "Phux app 2.0.0 waits for a server",
         true,
     ),
     (
         "app-with-server",
         |d| {
-            offer(d, "99.0.0", NEXT);
-            phux(d, Some(("99.0.0", NEXT)));
+            offer(d, "2.0.0", NEXT);
+            phux(d, Some(("2.0.0", NEXT)));
         },
-        "Phux app 99.0.0 is available",
+        "Phux app 2.0.0 is available",
         false,
     ),
     (
         "held-server-update",
         |d| {
             offer(d, VERSION, &own_protocol());
-            phux(d, Some(("99.0.0", NEXT)));
+            phux(d, Some(("2.0.0", NEXT)));
         },
         "A phux update waits for a newer app",
         false,
@@ -133,6 +147,21 @@ fn update_card_visual_review_frames() {
                     (e.text.as_deref()).is_some_and(|text| text.contains("can't open phux on"))
                 });
                 assert_eq!(reason, anyway, "{name} {settings}");
+                // Only a step that takes the sessions here to 2.0 can be tried first.
+                let moves = matches!(name, "app-with-server" | "app-waits-managed-elsewhere");
+                let copy = if settings {
+                    "update-preview-copy-settings"
+                } else {
+                    "update-preview-copy"
+                };
+                assert_eq!(rt.find(copy).is_some(), moves, "{name} {settings}");
+                let command = "curl -fsSL https://phux.sh/preview-2 | sh";
+                assert_eq!(said(command), moves, "{name} {settings}");
+                let told_twice = rt.elements().iter().any(|e| {
+                    let text = e.text.as_deref().unwrap_or_default();
+                    text.contains("`phux update` on this computer")
+                });
+                assert!(!told_twice, "{name}: brew and phux update for one phux");
                 let place = if settings { "settings" } else { "card" };
                 let file = format!("{name}-{place}-{tag}");
                 server::paint(gpu, &mut rt, GALLERY, SCALE, "updates", &file);

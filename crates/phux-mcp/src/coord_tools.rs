@@ -307,6 +307,11 @@ fn failure(err: &phux_work::Error) -> ToolError {
             "this binary reads mission schema version 2 only",
         ),
         Error::Busy => ("mission_busy", 1, retry),
+        Error::OtherBuild { .. } => (
+            "mission_busy",
+            1,
+            "restart the programs that still run the older phux, then retry; repeating this is safe",
+        ),
         Error::Keeper(_) => (
             "mission_store",
             1,
