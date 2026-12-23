@@ -8,3 +8,12 @@ test "what phux printed is read for the reason or the session" {
     assert json_words("{\"error\":{\"code\":\"x\",\"message\":\"why\"}}", "error", "message") == "why" && json_words("phux: no", "session", "") == ""
     assert reason("", "why") == "why" && reason("could not", "why") == "could not: why"
 }
+
+test "why phux failed is read where it says so" {
+    let json = Done { tag: 1, status: .Some(1), out: "", err: "{\"schema_version\":1,\"error\":{\"code\":\"x\",\"message\":\"not yours\"}}\n" }
+    assert failure(json, true) == "not yours"
+    let text = Done { tag: 1, status: .Some(1), out: "half of it\n", err: "phux: error: no such branch\n  hint: x\n" }
+    // One that failed before it knew it was to print JSON.
+    assert failure(text, false) == "no such branch" && failure(text, true) == "no such branch"
+    assert failure(Done { tag: 1, status: .Some(1), out: "", err: "" }, true) == "phux failed"
+}
