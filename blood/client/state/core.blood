@@ -295,7 +295,6 @@ pub fn Core.resize_window(mut c: Core, cols: u64, rows: u64) {
     if c.client.cols == cols && c.client.rows == rows { return }
     c.client.cols = cols
     c.client.rows = rows
-    if c.client.connection is .Attached { bphux.resize_window(mut c.out, cols.to_u16(), rows.to_u16()) }
 }
 
 /// After any change: tells programs which of them has the focus, writes waiting layout edits and

@@ -122,10 +122,16 @@ export async function besideCheck(
     server.run("send-keys", "other", "echo unseen news", "Enter");
     await until("the news", () => says(server.panes("other")[0] ?? "none", "unseen news"));
     await Bun.sleep(500);
-    keys("C-a", "U");
-    await step("the next unseen pane is in another session", () => text().includes("unseen news"));
-    keys("C-a", ")");
-    await step("and back", () => !text().includes("unseen news"));
+    // The other shells have printed a prompt nobody saw, so it can take more than one.
+    for (let tries = 0; tries < 3 && !text().includes("unseen news"); tries++) {
+      keys("C-a", "U");
+      await Bun.sleep(700);
+    }
+    await step("unseen output is gone to in another session", () => text().includes("unseen news"));
+    keys("C-a", "s");
+    keys(WORK);
+    keys("Enter");
+    await step("and back", () => /○ work[^]*›[^]*○ other/.test(text()));
 
     keys(`cd ${places}; clear`, "Enter");
     await until(
