@@ -2,6 +2,7 @@
 
 mod build;
 mod downloads;
+mod identity;
 mod native_assets;
 mod ota;
 mod swift;

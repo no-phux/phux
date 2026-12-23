@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use plist::{Dictionary, Value};
 use serde_json::json;
 
-use super::build::icons;
+use super::identity::icons;
 use super::{Fake, after, holds, temporary};
 use crate::ios::build::run::{Checkout, Env, Host, Step};
 use crate::ios::build::steps::Build;
