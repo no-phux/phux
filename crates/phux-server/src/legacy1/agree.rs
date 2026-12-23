@@ -191,6 +191,7 @@ fn block_said(mut row: Block) -> Block {
     if let Some(run) = &mut row.run {
         run.server = InstanceId::from_bytes([0; 16]);
         run.generation = GENERATION;
+        run.stop = None;
         run.started = Stamp(0);
         run.ended = run.ended.map(|_| Stamp(0));
     }

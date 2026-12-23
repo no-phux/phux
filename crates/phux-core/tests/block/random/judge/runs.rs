@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use phux_core::block::{
-    Block, BlockKey, Delta, Effect, EndsWith, Home, Kept, OnEnd, Op, Outcome, Run, RunId, RunState,
-    StartNow, Withdrawn,
+    Block, BlockKey, Delta, Effect, EndsWith, Event, Home, Kept, OnEnd, Op, Outcome, Run, RunId,
+    RunState, StartNow, StopBy, Withdrawn,
 };
 
 use super::view::is_live;
@@ -16,6 +16,7 @@ const SAYS: &str = "a run is what was last said about it";
 pub fn check(case: &Case<'_>, out: &mut Faults) {
     speaker(case, out);
     left_run(case, out);
+    told_ended(case, out);
     kept_past(case, out);
     starts(case, out);
     let key = match case.op {
@@ -56,10 +57,13 @@ pub fn check(case: &Case<'_>, out: &mut Faults) {
     });
 }
 
-const fn stops(state: RunState) -> RunState {
-    match state {
-        RunState::Stopping => RunState::Stopping,
-        _ => RunState::Running,
+/// The state of a run someone says they have: one that was asked to stop is
+/// stopping, also if it was lost in between.
+fn stops(was: &Run) -> RunState {
+    if was.state == RunState::Stopping || was.stop.is_some() {
+        RunState::Stopping
+    } else {
+        RunState::Running
     }
 }
 
@@ -68,6 +72,20 @@ fn said(case: &Case<'_>, was: Option<&Kept<Run>>, is: &Kept<Run>) -> bool {
     let live = was.filter(|was| was.state.may_be_running());
     let same = live.filter(|was| was.id == is.id);
     let whole = same.is_none_or(|was| was.extra == is.extra && was.started == is.started);
+    let asked = match case.op {
+        Op::StopRun { force, .. } => {
+            let by = if *force {
+                StopBy::Force
+            } else {
+                StopBy::Asking
+            };
+            Some(by)
+        }
+        _ => None,
+    };
+    let before = same.and_then(|was| was.stop.as_ref()?.known().copied());
+    let stop = before.max(asked).map(Into::into);
+    let whole = whole && is.stop == stop;
     // Another host may be further on than the run it was asked for.
     let elsewhere = |was: &Kept<Run>| {
         let home = case.op_block().map(|block| &block.home);
@@ -83,7 +101,7 @@ fn said(case: &Case<'_>, was: Option<&Kept<Run>>, is: &Kept<Run>) -> bool {
                 proc,
                 ..
             } => {
-                let state = same.map_or(RunState::Running, |was| stops(was.state));
+                let state = same.map_or(RunState::Running, |was| stops(was));
                 // Said again, it adds the process and takes nothing back.
                 let again = same.filter(|was| was.state != RunState::Starting);
                 let lost = same.is_some_and(|was| was.state == RunState::Lost);
@@ -98,7 +116,7 @@ fn said(case: &Case<'_>, was: Option<&Kept<Run>>, is: &Kept<Run>) -> bool {
             Op::RunResumed {
                 run, generation, ..
             } => same.is_some_and(|was| {
-                (is.id, is.generation, is.state) == (*run, *generation, stops(was.state))
+                (is.id, is.generation, is.state) == (*run, *generation, stops(was))
                     && is.server == case.server
             }),
             // The same run in the same state, with someone newer who is here.
@@ -241,7 +259,7 @@ fn kept_past(case: &Case<'_>, out: &mut Faults) {
         let old = serde_json::to_value(old).unwrap();
         let same = |delta: &Delta| match delta {
             Delta::PastRun(key, run) if *key == was.key => {
-                serde_json::to_value(run).unwrap() == old
+                serde_json::to_value(&**run).unwrap() == old
             }
             _ => false,
         };
@@ -276,7 +294,7 @@ fn left_run(case: &Case<'_>, out: &mut Faults) {
         .into_iter()
         .flatten()
         .filter_map(|delta| match delta {
-            Delta::PastRun(key, run) if key == block => Some(run),
+            Delta::PastRun(key, run) if key == block => Some(&**run),
             _ => None,
         });
     let left: Vec<_> = left.collect();
@@ -286,6 +304,38 @@ fn left_run(case: &Case<'_>, out: &mut Faults) {
         "what ended leaves how it ended",
         || format!("{left:?}, not {want:?}"),
     );
+}
+
+/// How a run ended is always told, once, also when its block goes with it or
+/// was gone already.
+fn told_ended(case: &Case<'_>, out: &mut Faults) {
+    let (key, run, outcome) = match case.op {
+        Op::RunEnded {
+            block,
+            run,
+            outcome,
+        } => (*block, Some(*run), Some(outcome)),
+        Op::Withdraw {
+            block,
+            why: Withdrawn::Ended { outcome },
+        } => {
+            let own = case.before.blocks.get(block).and_then(|b| b.run.as_ref());
+            let own = own.filter(|run| run.state.may_be_running());
+            (*block, own.map(|run| run.id), outcome.known())
+        }
+        _ => return,
+    };
+    let Some(run) = run else { return };
+    let events = case.applied.map(|applied| &applied.transition.events);
+    let events = events.into_iter().flatten();
+    let told = events.filter(|event| {
+        matches!(event, Event::RunChanged { block, run: of, outcome: how, .. }
+            if (*block, *of) == (key, run) && how.as_ref().and_then(|how| how.known()) == outcome)
+    });
+    let told = told.count();
+    hold(out, told == 1, "how a run ended is told once", || {
+        format!("told {told} times by {:?}", case.op)
+    });
 }
 
 /// What starts is what the request asks to start, each once.

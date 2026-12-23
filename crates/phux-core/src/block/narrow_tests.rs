@@ -63,6 +63,7 @@ fn a_run(id: u64) -> Run {
         ended: None,
         outcome: None,
         proc: None,
+        stop: None,
     }
 }
 
@@ -75,6 +76,9 @@ fn claim(id: u8, of: u8) -> Option<External> {
         closed: None,
         last_run: None,
         last_revision: None,
+        left: None,
+        unshared: false,
+        reach: None,
         extra: Extra::new(),
     })
 }

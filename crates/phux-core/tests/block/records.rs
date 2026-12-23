@@ -58,7 +58,7 @@ fn later_block() -> Value {
             "id": 2, "server": session_key(9), "generation": 4, "state": "ended",
             "started": 3, "ended": 4, "outcome": {"evaporated": 9},
             "proc": {"pid": 1, "pgid": 1, "start_raw": 9, "boot_id": vec![0; 16], "later": 1},
-            "later": null,
+            "stop": null, "later": null,
         },
         "external": "their id",
         "needs": ["later"],
@@ -147,7 +147,8 @@ fn every_other_row_comes_back_whole() {
     }));
     returns::<External>(&json!({
         "creator": "pi.roam", "id": "s-1", "block": block_key(1), "closed": 4,
-        "last_run": 7, "last_revision": 4, "later": 1,
+        "last_run": 7, "last_revision": 4,
+            "left": 5, "unshared": true, "reach": "owner_only", "later": 1,
     }));
     let old = json!({"creator": "pi.roam", "id": "s-1", "block": block_key(1), "closed": null});
     let old: External = serde_json::from_value(old).unwrap();
@@ -161,7 +162,8 @@ fn every_other_row_comes_back_whole() {
         "close": session_key(5), "since": 9, "force": false, "later": 1,
         "run": {
             "id": 2, "server": session_key(9), "generation": 4, "state": "stopping",
-            "started": 3, "ended": null, "outcome": null, "proc": null, "later": 1,
+            "started": 3, "ended": null, "outcome": null, "proc": null,
+            "stop": "force", "later": 1,
         },
     }));
 }

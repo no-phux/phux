@@ -27,6 +27,7 @@ pub(super) fn run(old: &Activation) -> Run {
         ended: outcome.is_some().then(|| old.ended.unwrap_or(old.started)),
         outcome: outcome.map(Into::into),
         proc: old.host_proc.map(Into::into),
+        stop: None,
     }
 }
 

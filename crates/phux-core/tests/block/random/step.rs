@@ -191,6 +191,9 @@ pub enum Act {
     Facts(Pick, u8),
     /// 0: it ended, 1: it never started, 2: archived, 3: not shared.
     Withdraw(Pick, u8, Voice),
+    /// Ids nobody can miss are forgotten, after 90 days if it says so, and once
+    /// the answers kept for retries are gone.
+    ForgetIds(bool, u8),
     /// A client of 1.x sends the whole layout of a session: its tabs turned
     /// round this far, one block fewer, one tab more; as it is or was.
     Arrange {
@@ -494,6 +497,7 @@ fn hearing() -> impl Strategy<Value = Act> {
             .prop_map(|(b, p, r, v)| Act::Rebind(b, p, r, v)),
         2 => (pick(), 0..5_u8).prop_map(|(b, f)| Act::Facts(b, f)),
         2 => (pick(), 0..4_u8, voice()).prop_map(|(b, w, v)| Act::Withdraw(b, w, v)),
+        1 => (prop::bool::weighted(0.8), 0..4_u8).prop_map(|(d, n)| Act::ForgetIds(d, n)),
     ]
 }
 

@@ -168,6 +168,22 @@ impl Work<'_> {
         row.map(|row| self.editing(row))
     }
 
+    /// Mark what names a block as no longer shared.
+    pub(super) fn mark_unshared(&mut self, block: BlockKey, theirs: impl Fn(&CreatorName) -> bool) {
+        let claims = self.model.claims_on(block);
+        let claims: Vec<_> = claims.filter(|(creator, _)| theirs(creator)).collect();
+        for claim in claims {
+            if let Some(row) = self.model.externals.get(&claim).cloned() {
+                self.editing(row).unshared = true;
+            }
+        }
+    }
+
+    pub(super) fn drop_external(&mut self, key: (CreatorName, ExternalId)) {
+        self.model.drop_external(&key);
+        self.touched.externals.insert(key);
+    }
+
     pub(super) fn drop_session(&mut self, key: SessionKey) {
         self.touched.sessions.insert(key);
         self.model.drop_session(&key);
@@ -201,10 +217,13 @@ impl Work<'_> {
         self.touched.blocks.insert(key);
         let missing = Refusal::NotFound(Record::Block(key));
         let block = self.model.drop_block(&key).ok_or(missing)?;
+        let now = self.now;
         if let Some(mut external) = self.external_mut(&block) {
             let run = block.run.as_ref().map(|run| run.id);
             external.last_run = run.max(external.last_run);
             external.last_revision = Some(block.revision);
+            external.left = Some(now);
+            external.reach = block.chosen.reach.then_some(block.reach);
         }
         self.gone.insert(key, why);
         Ok(())

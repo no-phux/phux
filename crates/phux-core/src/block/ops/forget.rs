@@ -1,5 +1,5 @@
-//! Taking a name back: a block that is no longer shared leaves no trace of
-//! what it was called.
+//! Forgetting: the name of a block that is no longer shared, and ids nobody
+//! can miss.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -8,12 +8,37 @@ use super::answer::{Delta, Receipt};
 use super::undo::Undo;
 use super::work::Work;
 use crate::block::index::mentioned;
+use crate::block::model::{External, FORGET_IDS_AFTER_MS};
 use crate::block::open::{Kept, Open};
 use crate::block::party::{ActsFor, Attribution, Party, Role};
 use crate::block::request::{NewBlock, NewTab, Op};
 use crate::keys::BlockKey;
 
 impl Work<'_> {
+    /// Forget ids whose block left long ago and that nothing can ask about.
+    pub(super) fn forget_ids(&mut self, at_most: u32) {
+        let long_ago = self.now.as_millis().checked_sub(FORGET_IDS_AFTER_MS);
+        let forgettable = |id: &External| {
+            let left = id
+                .left
+                .is_some_and(|left| Some(left.as_millis()) <= long_ago);
+            let block = id.block;
+            left && id.closed.is_none()
+                && !id.unshared
+                && self.model.block(block).is_none()
+                && self.model.stops_of(block).next().is_none()
+                && self.model.receipts_naming(block).next().is_none()
+        };
+        let ids = self.model.externals.values().filter(|id| forgettable(id));
+        let ids = ids.map(|id| (id.left, id.creator.clone(), id.id.clone()));
+        let mut ids: Vec<_> = ids.collect();
+        ids.sort_unstable();
+        ids.truncate(usize::try_from(at_most).unwrap_or(usize::MAX));
+        for (_, creator, id) in ids {
+            self.drop_external((creator, id));
+        }
+    }
+
     /// Remove a block's name from every receipt and undo, and from what other
     /// records remember it by.
     pub(super) fn forget_name(&mut self, key: BlockKey) {

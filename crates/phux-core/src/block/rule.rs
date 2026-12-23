@@ -190,6 +190,9 @@ pub enum Rule {
     /// The creator id is marked as closed by a person, and its block is here.
     #[error("is marked closed, and block {0} is still here")]
     ExternalNotClosed(BlockKey),
+    /// The creator id is marked as having left, and its block is here.
+    #[error("is marked as gone, and block {0} is still here")]
+    ExternalNotLeft(BlockKey),
     /// The close names something that does not exist.
     #[error("closes something that does not exist")]
     ClosesMissing,
