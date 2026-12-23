@@ -31,6 +31,8 @@ pub struct Grab {
     pub cross: u64,
     pub from: u64,
     pub to: u64,
+    /// The whole split: both sides and the line.
+    pub area: bphux.state.Rect,
 }
 
 pub fn Grab.holds(g: Grab, x: u64, y: u64) -> bool {
@@ -127,7 +129,7 @@ fn walk(node: bphux.state.Node, area: bphux.state.Rect, mut path: Vec<bool>, mut
             let low = if upright { cut(room, ratio, a.cols, b.cols) } else { cut(room, ratio, a.rows, b.rows) }
             if line == 1 && breadth > 0 {
                 let from = if upright { area.y } else { area.x }
-                out.grabs.push(Grab { path: path.clone(), upright, cross: start + low, from, to: from + breadth - 1 })
+                out.grabs.push(Grab { path: path.clone(), upright, cross: start + low, from, to: from + breadth - 1, area })
             }
             path.push(false)
             walk(first, if upright { bphux.state.Rect { w: low, ..area } } else { bphux.state.Rect { h: low, ..area } }, mut path, mut out)

@@ -1,0 +1,31 @@
+/// What covers the panes: the key list, menus, questions and pane numbers. The looks are
+/// `crates/phux-tui/src/render/overlay`'s.
+namespace bphux.screen
+
+fn draw_overlay(mut f: Frame, look: Look, keys: Vec<KeyRow>, c: bphux.state.Client, tiling: Tiling, a: Areas, o: bphux.state.Overlay) {
+    match o {
+        .PaneNumbers => draw_numbers(mut f, look.theme, c, tiling),
+        _ => {},
+    }
+}
+
+/// A number in the middle of each pane, boxed where there is room.
+fn draw_numbers(mut f: Frame, t: Theme, c: bphux.state.Client, tiling: Tiling) {
+    let n: u64 = 0
+    for tile in tiling.tiles {
+        n += 1
+        if n > 9 { break }
+        let r = tile.rect
+        let focused = if c.focus() is .Some(id) { id == tile.pane } else { false }
+        let s = t.bold(if focused { PANE_TITLE_FOCUS } else { PANE_TITLE })
+        if r.w >= 5 && r.h >= 3 {
+            let x = r.x + (r.w - 5) / 2
+            let y = r.y + (r.h - 3) / 2
+            let _ = f.write(x, y, x + 5, "╭───╮", s)
+            let _ = f.write(x, y + 1, x + 5, "│ ${n} │", s)
+            let _ = f.write(x, y + 2, x + 5, "╰───╯", s)
+        } else if r.w > 0 && r.h > 0 {
+            let _ = f.write(r.x + r.w / 2, r.y + r.h / 2, r.x + r.w, "${n}", s)
+        }
+    }
+}
