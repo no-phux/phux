@@ -100,7 +100,11 @@ async fn run(client: &Path, args: &[OsString]) -> io::Result<ExitStatus> {
     // still has the terminal in raw mode.
     let mut terminate = signal(SignalKind::terminate())?;
     let mut hangup = signal(SignalKind::hangup())?;
-    let mut child = tokio::process::Command::new(client).args(args).spawn()?;
+    // Which build started it decides where its state is, and it cannot tell.
+    let mut child = tokio::process::Command::new(client)
+        .args(args)
+        .env("PHUX_PROFILE", phux_config::instance::profile())
+        .spawn()?;
     let status = loop {
         let caught = tokio::select! {
             status = child.wait() => break status?,

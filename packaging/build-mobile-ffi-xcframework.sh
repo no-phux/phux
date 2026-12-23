@@ -14,6 +14,7 @@
 #   Generated/            matching UniFFI Swift source
 #   design/               generated design tokens and resources, manifest.json
 #   provenance            source/toolchain/digest facts for atomic consumers
+#   LICENSE, NOTICE, THIRD-PARTY-NOTICES.md
 #
 # Usage: packaging/build-mobile-ffi-xcframework.sh [--full|--dev]
 #          [--profile ffi-release|ffi-dev] [--out DIR] [--skip-smoke]
@@ -85,6 +86,8 @@ source "$ROOT/dev/lib/apple-toolchain-env.sh"
 export IPHONEOS_DEPLOYMENT_TARGET="$IOS_FLOOR"
 export MACOSX_DEPLOYMENT_TARGET="$MACOS_FLOOR"
 unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS CARGO_BUILD_RUSTFLAGS
+# The Rust bindings read these before GHOSTTY_DIR, and would build libghostty.
+unset GHOSTTY_SOURCE_DIR GHOSTTY_LIB_DIR GHOSTTY_INCLUDE_DIR
 export CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS="-C target-cpu=apple-a7"
 export CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUSTFLAGS="-C target-cpu=apple-a12"
 export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS="-C target-cpu=apple-m1"
@@ -166,6 +169,10 @@ for target in "${TARGETS[@]}"; do
 done
 
 write_design_exports
+
+step "adding the licences"
+cp LICENSE NOTICE THIRD-PARTY-NOTICES.md "$OUT/"
+bash packaging/check-engine-notice.sh "$OUT/THIRD-PARTY-NOTICES.md" "$OUT"/PhuxFFI.xcframework/*/"$LIB"
 
 step "writing provenance"
 phux_rev="$(git rev-parse HEAD)"

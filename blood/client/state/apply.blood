@@ -198,8 +198,11 @@ fn Core.metadata_changed(mut c: Core, body: [u8]) fails { std.Malformed } {
 
 /// Both records are JSON objects, absent when the pane has no agent or its program is not known.
 fn Core.record(mut c: Core, id: PaneId, key: str, json: [u8]) {
-    let .Some(i) = c.pane_at(id) else { return }
     let v = std.json.decode_bytes<std.json.Value>(json) ?? std.json.Value.Null
+    let .Some(i) = c.pane_at(id) else {
+        if key == AGENT_KEY { c.peer_state(id, word(v, "state")) }
+        return
+    }
     if key == OCCUPANT_KEY {
         c.client.panes[i].foreground = word(v, "foreground")
         c.client.panes[i].asker_gone = yes(v, "is_pane_shell") && !yes(v, "line_mode")
@@ -281,8 +284,10 @@ fn Core.paged(mut c: Core, move p: Page) {
     let all = std.mem.replace(mut c.page, Page {})
     c.members = move all.members
     let key: Vec<u8> = []
+    c.keys.clear()
     for s in all.sessions {
         if s.live is .Some(id) {
+            c.keys.push((id, s.key.clone()))
             for i in 0..c.client.sessions.len() { if c.client.sessions[i].id == id { c.client.sessions[i].name = s.name.clone() } }
             if s.key != all.inbox && c.client.sessions.find_index({ x => x.id == id }) is .None { c.client.sessions.push(SessionRow { id, name: s.name.clone() }) }
             if id == c.client.session.id {
@@ -294,6 +299,7 @@ fn Core.paged(mut c: Core, move p: Page) {
         }
     }
     c.client.sessions.retain { x => all.sessions.any { s => s.live == .Some(x.id) } }
+    c.watch_peers()
     if key.is_empty() {
         c.doc = Doc {}
         c.place()

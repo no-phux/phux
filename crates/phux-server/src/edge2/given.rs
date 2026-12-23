@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use phux_core::block::{
-    Applied, Caller, Command, CreatorGeneration, CreatorName, Facts, Filled, FlavorRef, Given,
-    Model, NewBlock, NewTab, Op, Record, Refusal, apply,
+    Applied, Caller, Command, CreatorGeneration, CreatorName, Evidence, Facts, Filled, FlavorRef,
+    Given, Model, NewBlock, NewTab, Op, Record, Refusal, apply,
 };
 use phux_core::{FreshKeys, InstanceId, OperationId, Stamp, Verb};
 use phux_protocol::v2 as wire;
@@ -45,11 +45,7 @@ impl std::fmt::Debug for Ground<'_> {
     }
 }
 
-/// One `APPLY`, read and found whole. Everything it names is there and seen
-/// by its sender.
-///
-/// It can't be one of core's requests that only the server makes: those have
-/// no form in the protocol.
+/// One `APPLY` that core took. Commit it, then run its effects.
 #[derive(Debug, Clone)]
 pub struct Asked {
     /// The request.
@@ -57,7 +53,19 @@ pub struct Asked {
     /// The options that came beside it: one for each new block, in order, or
     /// the one to run a block again with. Their digests are the request's.
     pub options: Vec<wire::Opaque>,
-    filled: Vec<Filled>,
+    /// What core gives for it.
+    pub applied: Applied,
+}
+
+/// Why an `APPLY` was not done. Say it with [`super::No::not_done`].
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum NotDone {
+    /// It never got to core.
+    #[error(transparent)]
+    Unfit(#[from] Unfit),
+    /// Core refused it.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
 }
 
 /// An `APPLY` that does not hold together. Nothing happened.
@@ -81,6 +89,14 @@ pub enum Unfit {
     /// taken can't be kept from someone who may make sessions.
     #[error("{HIDDEN_IN_THE_WAY}")]
     NameTaken,
+    /// It chooses the key of a new block. One that is taken would tell that
+    /// there is such a block.
+    #[error("only another host chooses a key")]
+    ChosenKey,
+    /// It opens a block by its creator's own id for it. People can guess
+    /// those, and the answer would be the block.
+    #[error("only its creator opens a block by its own id for it")]
+    ForeignId,
     /// A bug.
     #[error(transparent)]
     Mismatch(#[from] Mismatch),
@@ -90,50 +106,41 @@ pub enum Unfit {
 pub(super) const HIDDEN_IN_THE_WAY: &str = "something you can't see is in the way";
 
 impl Asked {
-    /// Take in a request.
+    /// Read a request, check it against what its sender can see, and have
+    /// core carry it out. All in one step, on the same records: nothing can
+    /// be hidden in between.
     ///
-    /// What runs on another host gets no facts from here: that host knows,
-    /// and this one could only guess.
+    /// It can't be one of core's requests that only the server makes: those
+    /// have no form in the protocol. What runs on another host gets no facts
+    /// from here: that host knows, and this one could only guess.
     ///
     /// # Errors
     ///
-    /// [`Unfit`] when the options are not the ones the request names, or
-    /// when it names what its sender can't see.
-    pub fn read(
+    /// [`NotDone`]. Nothing is to be committed.
+    pub fn carry_out(
         operation: wire::OperationId,
         op: &wire::Op,
         options: Vec<wire::Opaque>,
         ground: &Ground<'_>,
-    ) -> Result<Self, Unfit> {
-        let op: Op = same(op)?;
+        now: Stamp,
+        fresh: &mut dyn FreshKeys,
+    ) -> Result<Self, NotDone> {
+        let op: Op = same(op).map_err(Unfit::from)?;
         let new = new_blocks(&op);
-        let digests = match &op {
-            Op::RunAgain { options_digest, .. } => options_digest.iter().collect(),
-            _ => new
-                .iter()
-                .map(|new| &new.options_digest)
-                .collect::<Vec<_>>(),
-        };
-        if digests.len() != options.len() {
-            return Err(Unfit::Options {
-                needs: digests.len(),
-                came: options.len(),
-            });
-        }
-        // Of the bytes as they came. JSON written again may be other bytes.
-        let is = |options: &wire::Opaque| <[u8; 32]>::from(Sha256::digest(&options.bytes));
-        let mut pairs = digests.into_iter().zip(&options);
-        if let Some(at) = pairs.position(|(said, options)| *said != is(options)) {
-            return Err(Unfit::Digest(at + 1));
-        }
+        check_options(&op, &new, &options)?;
         let operation = OperationId::from_bytes(*operation.as_bytes());
+        let model = ground.model;
+        let viewer = ground.viewer.asking_as(ground.caller.block, model);
+        let seen = Seen {
+            model,
+            viewer: &viewer,
+        };
         // One sent before gets its first answer, whatever became of what it
         // names.
-        if ground.model.receipt(operation).is_none() {
-            ground.check(&op)?;
+        if model.receipt(operation).is_none() {
+            ground.check(&op, &new, &seen)?;
         }
-        let here = ground.model.host();
-        let elsewhere = matches!(&op, Op::Open { on: Some(host), .. } if *host != here);
+        let elsewhere = matches!(&op, Op::Open { on: Some(host), .. } if *host != model.host());
         let filled = new.iter().map(|new| Filled {
             facts: (!elsewhere)
                 .then_some(&new.made_by)
@@ -141,67 +148,81 @@ impl Asked {
                 .unwrap_or(Facts::UNSEEN),
             started_by: ground.caller.attribution(),
         });
-        Ok(Self {
-            filled: filled.collect(),
-            options,
-            command: Command { operation, op },
-        })
-    }
-
-    /// Have core carry it out. Commit what it gives, then run the effects.
-    ///
-    /// # Errors
-    ///
-    /// Core's [`Refusal`]. Say it with [`super::No::refused`].
-    pub fn carry_out(
-        &self,
-        ground: &Ground<'_>,
-        now: Stamp,
-        fresh: &mut dyn FreshKeys,
-    ) -> Result<Applied, Refusal> {
-        let seen = ground.seen();
+        let filled: Vec<_> = filled.collect();
         let may = |verb, record: &Record| !seen.hides(record) && (ground.may)(verb, record);
         let given = Given {
             server: ground.server,
             creators: ground.creators,
-            filled: &self.filled,
+            filled: &filled,
             may: &may,
             // Only the 1.x adapter says otherwise. This is the one place in
             // here that says it at all.
             line1: false,
         };
-        apply(
-            ground.model,
-            &self.command,
-            &given,
-            ground.caller,
-            now,
-            fresh,
-        )
+        let command = Command { operation, op };
+        let applied = apply(model, &command, &given, ground.caller, now, fresh)?;
+        Ok(Self {
+            command,
+            options,
+            applied,
+        })
     }
 }
 
-impl<'a> Ground<'a> {
-    pub(super) const fn seen(&self) -> Seen<'a> {
-        Seen {
-            model: self.model,
-            viewer: self.viewer,
-        }
+fn check_options(op: &Op, new: &[&NewBlock], options: &[wire::Opaque]) -> Result<(), Unfit> {
+    let digests = match op {
+        Op::RunAgain { options_digest, .. } => options_digest.iter().collect(),
+        _ => new
+            .iter()
+            .map(|new| &new.options_digest)
+            .collect::<Vec<_>>(),
+    };
+    if digests.len() != options.len() {
+        return Err(Unfit::Options {
+            needs: digests.len(),
+            came: options.len(),
+        });
     }
+    // Of the bytes as they came. JSON written again may be other bytes.
+    let is = |options: &wire::Opaque| <[u8; 32]>::from(Sha256::digest(&options.bytes));
+    let mut pairs = digests.into_iter().zip(options);
+    let wrong = pairs.position(|(said, options)| *said != is(options));
+    wrong.map_or(Ok(()), |at| Err(Unfit::Digest(at + 1)))
+}
 
-    fn check(&self, op: &Op) -> Result<(), Unfit> {
-        let seen = self.seen();
-        if let Some(record) = missing(op, &seen) {
+impl Ground<'_> {
+    fn check(&self, op: &Op, new: &[&NewBlock], seen: &Seen<'_>) -> Result<(), Unfit> {
+        for new in new {
+            self.check_ids(new)?;
+        }
+        if let Some(record) = missing(op, seen) {
             return Err(Unfit::Missing(record));
         }
         // It would be answered with that session.
         if let Op::SessionEnsure { name, .. } = op {
             let mut sessions = self.model.sessions();
             let hidden =
-                sessions.any(|row| row.name == *name && !self.viewer.sees_session(row.key));
+                sessions.any(|row| row.name == *name && !seen.viewer.sees_session(row.key));
             if hidden {
                 return Err(Unfit::NameTaken);
             }
+        }
+        Ok(())
+    }
+
+    /// Who may say which block a new one is. The answer is the same whether
+    /// there is such a block or not.
+    fn check_ids(&self, new: &NewBlock) -> Result<(), Unfit> {
+        let all = self.viewer.sees_all();
+        let link = matches!(self.caller.evidence, Evidence::Relayed { .. });
+        // One that is only shown here has the key it has on its own host.
+        if new.key.is_some() && !link && !(new.borrow && all) {
+            return Err(Unfit::ChosenKey);
+        }
+        let creator = self.caller.creator.as_ref();
+        let own = creator.is_some_and(|creator| creator.name == new.made_by.creator);
+        if new.external.is_some() && !own && !all {
+            return Err(Unfit::ForeignId);
         }
         Ok(())
     }

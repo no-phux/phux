@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 
 use phux_core::block::{
-    Applied, BlockKey, Caller, Command, CreatorName, Delta, Effect, Event, Filled, Given, Model,
-    Op, Reply, RunId, Transition, Withdrawn, apply,
+    Applied, BlockKey, Caller, Command, CreatorName, Delta, Effect, Event, Filled, Given, Op,
+    Reply, RunId, Transition, apply,
 };
 use phux_core::{OperationId, Stamp};
 use phux_resource::creator::ToCreator;
@@ -76,8 +76,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             return Ok(applied);
         }
         let (beside, openings) = beside(&mut applied);
-        let ended = ending(&self.model, &command.op);
-        self.settle(&applied, beside, openings, ended.into_iter().collect(), now)?;
+        self.settle(&applied, beside, openings, now)?;
         Ok(applied)
     }
 
@@ -94,7 +93,6 @@ impl<K: Keep, A: Around> Registry<K, A> {
             reply: Reply::default(),
             replayed: false,
         };
-        let mut news = Vec::new();
         let mut refused = Vec::new();
         for (n, choices) in all.iter().enumerate() {
             let taken = choices.iter().find_map(|op| {
@@ -110,20 +108,19 @@ impl<K: Keep, A: Around> Registry<K, A> {
                     line1: false,
                 };
                 let applied = apply(&model, &command, &given, &caller, now, self.keys.source());
-                Some((op, applied.ok()?))
+                applied.ok()
             });
-            let Some((op, applied)) = taken else {
+            let Some(applied) = taken else {
                 refused.push(n);
                 continue;
             };
-            news.extend(ending(&model, op));
             model.commit(&applied.transition);
             sum.transition.deltas.extend(applied.transition.deltas);
             sum.transition.events.extend(applied.transition.events);
             sum.effects.extend(applied.effects);
         }
         if !sum.transition.deltas.is_empty() {
-            self.settle(&sum, Beside::default(), BTreeMap::new(), news, now)?;
+            self.settle(&sum, Beside::default(), BTreeMap::new(), now)?;
         }
         Ok(refused)
     }
@@ -134,7 +131,6 @@ impl<K: Keep, A: Around> Registry<K, A> {
         applied: &Applied,
         mut beside: Beside,
         openings: BTreeMap<BlockKey, Opening>,
-        ended: Vec<News>,
         now: Stamp,
     ) -> Result<(), Failed> {
         beside.homes = self.new_homes(applied);
@@ -148,9 +144,6 @@ impl<K: Keep, A: Around> Registry<K, A> {
         self.homes.extend(beside.homes.iter().copied());
         self.around
             .news(News::Committed(Box::new(applied.transition.clone())));
-        for ended in ended {
-            self.around.news(ended);
-        }
         for block in beside.forget.keys() {
             self.live.remove(block);
             self.around.news(News::Forget(*block));
@@ -219,6 +212,41 @@ impl<K: Keep, A: Around> Registry<K, A> {
         }
     }
 
+    /// Do something that ends in an answer about a block. Whoever takes a run
+    /// back hears that it is theirs before it hears that it is to stop it, so
+    /// a stop waits for [`Self::answered`].
+    pub(super) fn answering<R>(
+        &mut self,
+        block: Option<BlockKey>,
+        work: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        self.answering = block;
+        let done = work(self);
+        self.answering = None;
+        done
+    }
+
+    /// What a stop of this block waited for was said.
+    pub(super) fn answered(&mut self, block: BlockKey) {
+        if self.is_unasked(block) {
+            return;
+        }
+        if let Some(stop) = self.late_stops.remove(&block) {
+            self.send_stop(&stop);
+        }
+    }
+
+    fn send_stop(&mut self, stop: &Effect) {
+        let Effect::Stop { block, force, .. } = stop else {
+            return;
+        };
+        let how = how(*force);
+        let is_here = block.host == self.model.host();
+        if !(is_here && self.tell(block.block, |at| ToCreator::BlockStop { at, how })) {
+            self.around.news(News::Effect(stop.clone()));
+        }
+    }
+
     /// Everything that follows from a commit.
     fn act(&mut self, applied: &Applied, now: Stamp) {
         for event in &applied.transition.events {
@@ -226,6 +254,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
                 self.live.remove(block);
                 self.unfit.remove(block);
                 self.openings.remove(block);
+                self.late_stops.remove(block);
                 let model = &self.model;
                 self.homes.retain(|(key, run), _| {
                     let mut stops = model.stops();
@@ -243,14 +272,13 @@ impl<K: Keep, A: Around> Registry<K, A> {
                 Effect::Stop { block, run, .. } if self.is_pending(block.block, *run) => {
                     self.around.news(News::Effect(effect.clone()));
                 }
-                // It follows the start.
-                Effect::Stop { block, .. } if self.is_unasked(block.block) => {}
-                Effect::Stop { block, force, .. } if block.host == self.model.host() => {
-                    let how = how(*force);
-                    if !self.tell(block.block, |at| ToCreator::BlockStop { at, how }) {
-                        self.around.news(News::Effect(effect.clone()));
-                    }
+                // It follows the answer, or the start.
+                Effect::Stop { block, .. }
+                    if self.answering == Some(block.block) || self.is_unasked(block.block) =>
+                {
+                    self.late_stops.insert(block.block, effect.clone());
                 }
+                Effect::Stop { .. } => self.send_stop(effect),
                 other => self.around.news(News::Effect(other.clone())),
             }
         }
@@ -276,28 +304,4 @@ impl<K: Keep, A: Around> Registry<K, A> {
         }
         self.tell_released();
     }
-}
-
-/// The end of a run that an operation reports. `model` is from before it.
-fn ending(model: &Model, op: &Op) -> Option<News> {
-    let (block, run, outcome) = match op {
-        Op::RunEnded {
-            block,
-            run,
-            outcome,
-        } => (*block, *run, outcome.clone()),
-        Op::Withdraw {
-            block,
-            why: Withdrawn::Ended { outcome },
-        } => {
-            let run = model.block(*block)?.run.as_ref()?.id;
-            (*block, run, super::take::known(outcome))
-        }
-        _ => return None,
-    };
-    Some(News::Ended {
-        block,
-        run,
-        outcome,
-    })
 }
