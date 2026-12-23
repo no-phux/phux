@@ -12,14 +12,17 @@ use phux_server::org_store::v2::{
 
 use crate::host::{Host, OUTSIDE, beside, close, detached, new_tab, open, owner};
 use crate::server::{
-    EVERY_WRITE, NEWER, OPTIONS, SAVED, Server, busy, digest, opaque, outside, plain,
+    EVERY_WRITE, NEWER, OPTIONS, SAVED, Server, busy, digest, forget_one, opaque, outside, plain,
 };
 use crate::support::raw;
 
 #[test]
 fn every_kind_of_write_comes_back_after_a_crash_and_after_a_stop() {
     let server = busy(); // compares after every commit
-    let wrote: Vec<_> = server.wrote.iter().map(String::as_str).collect();
+    let mut later = Server::new();
+    forget_one(&mut later);
+    let wrote = server.wrote.union(&later.wrote);
+    let wrote: Vec<_> = wrote.map(String::as_str).collect();
     assert_eq!(wrote, EVERY_WRITE);
     let rows = server.host.model.clone().into_rows();
     for (what, left) in [
@@ -282,7 +285,7 @@ fn a_past_run_outlives_its_block_for_thirty_days() {
     let block = server.block(plain(), new_tab(work));
     let run = server.host.model.block(block).unwrap().run.clone().unwrap();
     let mut closed = server.host.ok(close(CloseTarget::Block(block), 0));
-    let last = Delta::PastRun(block, run.clone());
+    let last = Delta::PastRun(block, run.clone().into());
     closed.transition.deltas.push(last);
     server.commit(&closed.transition);
     assert_eq!(

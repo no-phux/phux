@@ -5,11 +5,13 @@ use std::path::PathBuf;
 
 use bytes::Bytes;
 use phux_core::block::{
-    Applied, BlockKey, Caller, CloseTarget, CreatorGeneration, Delta, Model, NewBlock, OnEnd, Op,
-    Opaque, Outcome, PlaceAt, Refusal, Side, Transition, Withdrawn,
+    Applied, BlockKey, Caller, CloseTarget, CreatorGeneration, Delta, FORGET_IDS_AFTER_MS, Model,
+    NewBlock, OnEnd, Op, Opaque, Outcome, PlaceAt, Refusal, Side, Transition, Withdrawn,
 };
 use phux_core::{ProcIdentity, SessionKey, SessionLifetime, Stamp};
-use phux_server::org_store::v2::{Beside, Opened, Registration, Seed, Store};
+use phux_server::org_store::v2::{
+    Beside, Opened, RECEIPT_CAP, RECEIPT_HORIZON_MS, Registration, Seed, Store,
+};
 use sha2::{Digest as _, Sha256};
 use tempfile::TempDir;
 
@@ -360,10 +362,29 @@ pub fn busy_and(check: bool) -> Server {
     server
 }
 
+/// One that left so long ago that its id is forgotten. It is no part of
+/// [`busy`], whose clock hardly moves.
+pub fn forget_one(server: &mut Server) {
+    let session = server.session("then", SessionLifetime::Persistent);
+    let old = server.announce(outside("talk 0"), detached(session));
+    let why = Withdrawn::Archived;
+    let withdraw = Op::Withdraw { block: old, why };
+    server.try_as(&creator(OUTSIDE, 3), withdraw).unwrap();
+    server.host.now += FORGET_IDS_AFTER_MS;
+    // The store prunes old receipts as it commits, and the host when told.
+    let check = std::mem::replace(&mut server.check, false);
+    server.report(Op::ForgetIds { at_most: 9 });
+    let before = Stamp(server.host.now - RECEIPT_HORIZON_MS);
+    server.host.model.prune_receipts(before, RECEIPT_CAP);
+    server.check = check;
+    server.assert_kept();
+}
+
 /// Every kind of write there is.
-pub const EVERY_WRITE: [&str; 20] = [
+pub const EVERY_WRITE: [&str; 21] = [
     "DropBlock",
     "DropClose",
+    "DropExternal",
     "DropOwed",
     "DropSaved",
     "DropSession",
