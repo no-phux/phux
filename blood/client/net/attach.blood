@@ -256,7 +256,7 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
                 }
                 rx.consume(at)
                 if heard(core.client) != before { ui.pace.answered(core.now_ns) }
-                ui.dirty = true
+                if std.mem.take(mut core.touched) { ui.dirty = true }
             }
         }
     }

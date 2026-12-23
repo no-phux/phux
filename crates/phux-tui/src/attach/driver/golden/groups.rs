@@ -2,17 +2,24 @@
 //! the server's name. The agents of other sessions stand under this one's.
 
 use super::*;
-use crate::render::chrome::sidebar::RosterGroup;
+use crate::render::chrome::sidebar::{AgentFilter, HostFilter, RosterGroup};
 
 pub(super) fn scenes() -> Vec<Scene> {
     let groups = Scene {
         name: "groups",
-        over: Over::Groups,
+        over: Over::Groups { one_machine: false },
         strip: 20,
         size: (80, 26),
         ..PLAIN
     };
     vec![
+        // The agents of one machine, on a strip with room to pad.
+        Scene {
+            name: "groups_edge",
+            over: Over::Groups { one_machine: true },
+            strip: 24,
+            ..groups
+        },
         // Too short for all of them.
         Scene {
             name: "groups_cut",
@@ -23,8 +30,19 @@ pub(super) fn scenes() -> Vec<Scene> {
     ]
 }
 
+pub(super) fn sidebar(strip: &mut SidebarPainter, one_machine: bool) {
+    roster(strip);
+    strip.set_agents(agents());
+    if one_machine {
+        strip.set_agent_filter(AgentFilter {
+            host: HostFilter::Host("edge".to_owned()),
+            ..AgentFilter::default()
+        });
+    }
+}
+
 /// The agents `sidebar_zones::needs_you_queue` adds to this session's own two.
-pub(super) fn agents() -> Vec<AgentEntry> {
+fn agents() -> Vec<AgentEntry> {
     let far = |session: &str, entry| AgentEntry {
         session: Some(session.to_owned()),
         ..entry
@@ -43,11 +61,20 @@ pub(super) fn agents() -> Vec<AgentEntry> {
         far("home", read),
         far("site-b", asks),
         far("notes", agent(0, "druid", AgentMetaState::Done)),
+        AgentEntry {
+            host: Some("farm".to_owned()),
+            attention: true,
+            ..far("bard", agent(0, "bard", AgentMetaState::Working))
+        },
+        AgentEntry {
+            host: Some("edge".to_owned()),
+            ..far("wizard", agent(0, "wizard", AgentMetaState::Working))
+        },
     ]
 }
 
 /// The rows as `sidebar_zones::group_roster` leaves them.
-pub(super) fn roster(strip: &mut SidebarPainter) {
+fn roster(strip: &mut SidebarPainter) {
     let group = |key: &str, name: &str, collapsed, needs_you, hidden| {
         Some(RosterGroup {
             key: key.to_owned(),

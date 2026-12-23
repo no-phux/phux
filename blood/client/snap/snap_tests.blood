@@ -1,0 +1,217 @@
+namespace bphux.snap
+
+struct Made { name: str, program: Vec<u8>, snapshot: Vec<u8> }
+
+fn unhex(lines: [str]) -> Vec<u8> {
+    let out: Vec<u8> = []
+
+    for l in lines {
+        let b = std.bytes.of_str(l)
+        for i in 0..b.len() / 2 { out.push(digit_of(b[i * 2]) * 16 + digit_of(b[i * 2 + 1])) }
+    }
+    out
+}
+
+fn all_made() -> Vec<Made> {
+    let all = made_by_libghostty()
+    for m in made_by_blood() { all.push(m.clone()) }
+    all
+}
+
+fn fresh(rows: u64, cols: u64) -> vt.Terminal {
+    vt.Terminal.with_config(vt.Config { size: vt.GridSize.new(rows, cols), scrollback: .Bytes(1 << 20) })
+}
+
+fn unlike_screens(s: vt.Screen, o: vt.Screen) -> str {
+    let (c, d) = (s.cursor, o.cursor)
+    if (c.row, c.col, c.visible, c.pending_wrap) != (d.row, d.col, d.visible, d.pending_wrap) { return "cursor ${c.row},${c.col} ${d.row},${d.col}" }
+    if c.shape != d.shape { return "cursor shape" }
+    if (s.scroll_top, s.scroll_bottom) != (o.scroll_top, o.scroll_bottom) { return "scroll region" }
+    ""
+}
+
+/// What a person or a later program could tell apart, or nothing.
+fn unlike(a: vt.Terminal, b: vt.Terminal) -> str {
+    for y in 0..a.rows() {
+        if a.row_text(y) != b.row_text(y) { return "row ${y}: ${a.row_text(y)}| ${b.row_text(y)}|" }
+        for x in 0..a.cols() {
+            if a.style_at(y, x) != b.style_at(y, x) { return "style at ${y},${x}" }
+            if a.hyperlink_at(y, x) != b.hyperlink_at(y, x) { return "link at ${y},${x}" }
+        }
+    }
+    if a.is_alt_screen() != b.is_alt_screen() { return "screen" }
+    let odd = if a.is_alt_screen() { unlike_screens(a.alt, b.alt) } else { unlike_screens(a.primary, b.primary) }
+    if !odd.is_empty() { return odd }
+    let (m, n) = (a.modes, b.modes)
+    if (m.app_cursor, m.app_keypad, m.bracketed_paste, m.focus_events) != (n.app_cursor, n.app_keypad, n.bracketed_paste, n.focus_events) { return "modes of the keyboard" }
+    if m.mouse_tracking != n.mouse_tracking || m.mouse_encoding != n.mouse_encoding { return "modes of the mouse" }
+    if (m.insert_mode, m.autowrap, m.origin) != (n.insert_mode, n.autowrap, n.origin) || m.screen != n.screen { return "modes of the screen" }
+    for i in 0..256u64 { if changed(a, i) != changed(b, i) { return "color ${i}" } }
+    if a.scrollback_len() != b.scrollback_len() { return "history ${a.scrollback_len()} ${b.scrollback_len()}" }
+    if older(a) != older(b) { return "text of history" }
+    if a.sink.title_str != b.sink.title_str { return "title" }
+    ""
+}
+
+fn changed(t: vt.Terminal, i: u64) -> Option<vt.Rgb> { if i < t.palette.overrides.len() { t.palette.overrides[i] } else { .None } }
+
+/// What a program may go on with, one after the other.
+const LATER: [str; 6] = [
+    "5mred\x1b[0m", "\x1b8here\tthere", "\r\n\r\n\r\nlow \x1b[31mnew \x1b[38;5;208mink", "\x1b]104\x07\x1b[?1049l", "\x1b[r\x1b[4l\x1b[H\x1b[2Lab",
+    "\x1b[!p\x1b[5;1Hend\r\n",
+]
+
+test "a restored terminal is the one the program wrote to, now and later" {
+    for m in all_made() {
+        let ours = fresh(5, 24)
+        // The server's engines join characters only for a program that asks (mode 2027).
+        ours.modes.grapheme_cluster = false
+        ours.feed(m.program)
+        let got = try { decode(m.snapshot, fresh(5, 24))? } catch { SnapError.Corrupt => { assert m.name == "read"; return } }
+        let theirs = move got.term
+        assert "${m.name}: ${unlike(ours, theirs)}" == "${m.name}: "
+        for more in LATER {
+            ours.feed_str(more)
+            theirs.feed_str(more)
+            assert "${m.name} ${more.len()}: ${unlike(ours, theirs)}" == "${m.name} ${more.len()}: "
+        }
+    }
+}
+
+// ---- Damage ----
+
+fn reads(bytes: [u8]) -> bool { (try decode(bytes, fresh(5, 24))) is .Ok(_) }
+
+test "no part of a snapshot is taken for a whole one" {
+    for m in all_made() {
+        for n in 0..m.snapshot.len() { assert !reads(m.snapshot[0..n]) }
+        assert reads(m.snapshot)
+    }
+}
+
+test "a changed byte is found" {
+    for m in all_made() {
+        for at in 0..m.snapshot.len() {
+            let b = m.snapshot.clone()
+            b[at] = b[at] ^ 0x41
+            assert !reads(b)
+        }
+    }
+}
+
+/// Gives every record of `b` the checksum it should have, as a server that lies would.
+fn seal(mut b: Vec<u8>) {
+    let at: u64 = 10
+    while at + 10 <= b.len() {
+        let len = std.bytes.load_u32_le(b, at + 2).to_u64()
+        if len > b.len() - at - 10 { return }
+        let sum = std.hash.crc32c_from(std.hash.crc32c(b[at..at + 6]), b[at + 10..at + 10 + len])
+        for i in 0..4u64 { b[at + 6 + i] = ((sum >> (i * 8).to_u32()) & 255).to_u8() }
+        at += 10 + len
+    }
+}
+
+test "a lie with the right checksum does no harm" {
+    for m in all_made() {
+        for at in 10..m.snapshot.len() {
+            for v in [0u8, 1, 127, 255] {
+                let b = m.snapshot.clone()
+                b[at] = v
+                seal(mut b)
+                let .Ok(got) = (try decode(b, fresh(5, 24))) else { continue }
+                // It may look odd, but it can be drawn and written to.
+                let t = move got.term
+                assert t.rows() == 5 && t.cols() == 24
+                assert unlike(t, t) == ""
+                for more in LATER { t.feed_str(more) }
+                assert unlike(t, t) == ""
+            }
+        }
+    }
+}
+
+test "a page that claims more rows or columns than it has bytes for is refused" {
+    let r = scrolled()
+    for (cols, rows) in [(24u16, 60000u16), (60000, 1), (60000, 60000), (0, 1), (24, 0)] {
+        let b = page(24, 1, 2)
+        for i in 0..2u64 {
+            b[26 + i] = ((cols >> (i * 8).to_u16()) & 255).to_u8()
+            b[28 + i] = ((rows >> (i * 8).to_u16()) & 255).to_u8()
+        }
+        let whole = b"0123456789".to_vec()
+        for x in b { whole.push(x) }
+        seal(mut whole)
+        assert (try r.past.add(mut r.term, whole[10..whole.len()])) == .Err(.Corrupt)
+    }
+}
+
+// ---- History ----
+
+/// A HISTORY record and one PAGE of `rows` lines, the first of them numbered `from`.
+fn page(cols: u16, from: u64, rows: u16) -> Vec<u8> {
+    let p = std.bytes.Bytes.new()
+    for v in [cols, rows, 0, 0, 0, 0, 0, 0, 0, 0] { p.push_u16_le(v) }
+    for y in 0..rows.to_u64() {
+        let text = "${from + y}"
+        p.push_byte(0)
+        p.push_u16_le(text.len().to_u16())
+        p.push_str(text)
+    }
+    p.push_u32_le(0)
+    let b = std.bytes.Bytes.new()
+    b.push_bytes(b"0123456789")
+    for (tag, body) in [(REC_HISTORY, b"\x00\x00\x01\x00\x00\x00"[0..6]), (REC_PAGE, p.view_of())] {
+        b.push_u16_le(tag)
+        b.push_u32_le(body.len().to_u32())
+        b.push_u32_le(0)
+        b.push_bytes(body)
+    }
+    let v = b.view_of().to_vec()
+    seal(mut v)
+    v[10..v.len()].to_vec()
+}
+
+fn scrolled() -> Restored {
+    let made = made_by_libghostty()
+    let at: u64 = 0
+    while !made[at].name.ends_with("scrolled") { at += 1 }
+    decode(made[at].snapshot, fresh(5, 24)) ?? { Restored { term: fresh(5, 24), past: Past { oldest: 0, lowest_id: 0, cols: 0 } } }
+}
+
+fn older(t: vt.Terminal) -> str {
+    let out = ""
+    for y in 0..t.scrollback_len() { out.push(t.scrollback_row_text(y).trim()); out.push("\n") }
+    out
+}
+
+test "older rows go in front of those that are there, page after page" {
+    let r = scrolled()
+    let had = r.term.scrollback_len()
+    assert (try r.past.add(mut r.term, page(24, 30, 10))) == .Ok(10)
+    assert (try r.past.add(mut r.term, page(24, 20, 10))) == .Ok(10)
+    assert r.term.scrollback_len() == had + 20
+    let all = older(r.term)
+    assert all.starts_with("20\n21\n") && all.contains("\n39\n1\n2\n")
+    // Output in between moves nothing apart.
+    r.past.hear(b"more\r\n")
+    r.term.feed_str("more\r\n")
+    assert (try r.past.add(mut r.term, page(24, 10, 10))) == .Ok(10)
+    assert older(r.term).starts_with("10\n")
+}
+
+test "older rows stay away once history was cleared or the width changed" {
+    for clear in ["\x1b[3J", "\x1bc"] {
+        let r = scrolled()
+        r.past.hear(std.bytes.of_str(clear)[0..1])
+        r.past.hear(std.bytes.of_str(clear)[1..clear.len()])
+        r.term.feed_str(clear)
+        assert (try r.past.add(mut r.term, page(24, 20, 10))) == .Ok(0)
+    }
+    let r = scrolled()
+    r.term.resize(5, 30)
+    assert (try r.past.add(mut r.term, page(24, 20, 10))) == .Ok(0)
+    let r = scrolled()
+    assert (try r.past.add(mut r.term, page(30, 20, 10))) is .Err(_)
+}
+
+fn digit_of(b: u8) -> u8 { if b >= 97 { b - 87 } else { b - 48 } }

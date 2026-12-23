@@ -92,6 +92,8 @@ pub struct Core {
     pub folded: bool = false,
     /// The same for `client.agents_shown` and `client.agents_on`.
     pub filtered: bool = false,
+    /// The server said something that can show, for the event loop to draw.
+    pub touched: bool = false,
     /// Actions of plugins to run, for the event loop to take.
     pub running: Vec<PluginRun> = [],
     pub talking: Talking = Talking {},
