@@ -56,7 +56,9 @@ fn Core.spawned(mut c: Core, body: [u8]) fails { std.Malformed } {
         return
     }
     if c.pane_at(id) is .None { c.adopt(id) }
-    c.client.popup = .Some(Popup { pane: id, title: title.clone(), hold })
+    c.client.popup = .Some(Popup { pane: id.clone(), title: title.clone(), hold })
+    if c.early.find_index({ e => e.0 == id }) is .Some(k) { let status = c.early[k].1; let _ = c.early.remove(k) ?? { return }; c.popup_ended(status, .None) }
+    if !c.waiting.any({ w => w.why is .Popup { .. } }) { c.early.clear() }
 }
 
 /// Takes the box away and ends what runs in it.

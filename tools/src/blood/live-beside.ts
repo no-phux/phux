@@ -113,7 +113,9 @@ export async function besideCheck(
     keys("Enter");
     await step("and goes when it succeeds", () => !text().includes("popped"));
     keys("C-a", "E");
-    await step("one that fails stays", () => /failing[^]*|exit 7/.test(text()) && text().includes("exit 7"));
+    await step("one that fails at once stays, and says how to close it", () =>
+      text().includes("any key"),
+    );
     keys("q");
     await step("until a key", () => !text().includes("failing"));
 
@@ -126,7 +128,11 @@ export async function besideCheck(
     await step("and back", () => !text().includes("unseen news"));
 
     keys(`cd ${places}; clear`, "Enter");
-    await until("the directory", () => server.screen(work).lines[0] === "$ ".trimEnd() || server.screen(work).lines[0] === "$ ");
+    await until(
+      "the directory",
+      () =>
+        server.screen(work).lines[0] === "$ ".trimEnd() || server.screen(work).lines[0] === "$ ",
+    );
     await Bun.sleep(500);
     keys("C-a", "F");
     await step("the server's paths are listed", () => text().includes("insert this directory"));
@@ -146,7 +152,10 @@ export async function besideCheck(
     await step("and a tab opened there", () => server.panes(WORK).length === 2);
     keys("pwd", "Enter");
     await step("in that directory", () =>
-      server.screen(server.panes(WORK)[1] ?? "none").lines.join("").includes("places/deeper"),
+      server
+        .screen(server.panes(WORK)[1] ?? "none")
+        .lines.join("")
+        .includes("places/deeper"),
     );
 
     keys(`cd ${repo}; clear`, "Enter");
@@ -155,8 +164,11 @@ export async function besideCheck(
     await step("a branch is asked for", () => /branch|worktree/i.test(text()));
     keys("side");
     keys("Enter");
-    await step("phux makes the worktree and its session is gone to", () =>
-      server.run("ls").includes("side") && /repo-side|side/.test(desk.screen(DESK).lines[0] ?? ""),
+    await step(
+      "phux makes the worktree and its session is gone to",
+      () =>
+        server.run("ls").includes("side") &&
+        /repo-side|side/.test(desk.screen(DESK).lines[0] ?? ""),
     );
     keys("C-a", "Space");
     keys("lock view");
