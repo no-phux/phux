@@ -56,13 +56,16 @@ pub(crate) fn bring_to_front() {
 /// Ask the system for leave to post now, while the person is here, not at
 /// the first alert, which often comes while Rune is hidden. Once decided,
 /// nothing shows. The same silent options [`post`] asks with.
-#[cfg(not(test))]
+#[cfg(all(not(test), target_os = "macos"))]
 pub(crate) fn ask_permission() {
-    #[cfg(target_os = "macos")]
     if notify::available() {
         notify::request_permission(|_| {});
     }
 }
+
+/// No system question elsewhere: posting needs no leave.
+#[cfg(all(not(test), not(target_os = "macos")))]
+pub(crate) const fn ask_permission() {}
 
 /// Tests count the asking instead.
 #[cfg(test)]
