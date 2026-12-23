@@ -207,3 +207,38 @@ fn what_was_taken_over_is_given_back_like_its_own() {
         assert_eq!(generation(&server, key(&at)), back.generation);
     });
 }
+
+/// The first instance came back without a run, so a second one took it. When
+/// a person closes it, only the one that has it can end it: what the other
+/// says would settle the stop while the run goes on.
+#[test]
+fn a_stop_goes_to_whoever_holds_the_run_and_to_nobody_else() {
+    run(async {
+        let server = Server::new();
+        let mut first = Puppet::new(&server, NAME).await;
+        let at = first.announce("t", &json!({})).await;
+        let proof = leave(first).await;
+        let mut first = Puppet::with(&server, NAME, proof).await;
+        assert_eq!(state(&server, key(&at)), Some(RunState::Lost));
+        let mut second = Puppet::new(&server, NAME).await;
+        second.announce("t", &json!({})).await;
+        first.heard().await;
+        Core::close(&server, key(&at)).unwrap();
+        assert_eq!(first.heard().await, Vec::<Value>::new());
+        let told = second.hear("block_closed").await;
+        assert_eq!((&told["block"], &told["run"]), (&at["block"], &at["run"]));
+        // The first one's word settles nothing.
+        let ended = json!({"outcome": {"exited": {"code": 0}}});
+        first.about(&at, "block_ended", &ended).await;
+        first.heard().await;
+        assert_eq!(Core::model(&server).stops().count(), 1);
+        // Once the holder is gone, anyone with a claim may answer for it.
+        drop(second);
+        settle().await;
+        let mut back = first.again(&server, NAME).await;
+        back.hear("block_closed").await;
+        back.about(&at, "block_ended", &ended).await;
+        settle().await;
+        assert_eq!(Core::model(&server).stops().count(), 0);
+    });
+}
