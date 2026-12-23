@@ -114,6 +114,8 @@ enum Over {
     Peers,
     /// Sessions of the same project together.
     Groups,
+    /// The same with the agents of one linked machine alone.
+    OneMachine,
     /// Panes in every colour a program can ask for.
     Colors,
     /// Commands' output and an exit code in the bar.
@@ -385,9 +387,8 @@ fn painters(scene: &Scene, theme: &Theme) -> Outcome<(StatusBarPainter, SidebarP
     );
     if scene.over == Over::Peers {
         badges::peers(&mut strip);
-    } else if scene.over == Over::Groups {
-        groups::roster(&mut strip);
-        strip.set_agents(groups::agents());
+    } else if matches!(scene.over, Over::Groups | Over::OneMachine) {
+        groups::sidebar(&mut strip, scene.over == Over::OneMachine);
     }
     Ok((bar, strip))
 }
@@ -515,6 +516,7 @@ fn frame(scene: &Scene) -> Outcome<RenderedFrame> {
         | Over::Down
         | Over::Peers
         | Over::Groups
+        | Over::OneMachine
         | Over::Colors
         | Over::Feeds => {}
     }
@@ -537,7 +539,10 @@ fn the_blood_client_is_given_these_frames() -> Outcome<()> {
             "golden_groups_tests.blood",
             source(drawn(groups::scenes())?),
         ),
-        ("golden_colors_tests.blood", source(drawn(colors::scenes())?)),
+        (
+            "golden_colors_tests.blood",
+            source(drawn(colors::scenes())?),
+        ),
         ("golden_keys_tests.blood", source(overlays::keys()?)),
         ("golden_places_tests.blood", source(overlays::places()?)),
         ("golden_boxes_tests.blood", source(overlays::boxes()?)),

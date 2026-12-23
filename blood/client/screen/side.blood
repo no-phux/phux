@@ -28,6 +28,9 @@ struct SideData {
     /// Those the filter lets through.
     agents: Vec<Agent>,
     scope: bphux.state.AgentScope = .All,
+    /// The machine whose agents are listed, as `Client.agents_on` has it, and the linked ones that have any.
+    on: str = "",
+    hosts: Vec<str> = [],
     /// How many of this session's agents wait and are done, listed or not.
     waiting: u64 = 0,
     done: u64 = 0,
@@ -43,7 +46,7 @@ struct SideData {
 }
 
 fn side_data(c: bphux.state.Client) -> SideData {
-    let d = SideData { agents: [], scope: c.agents_shown, tabs: tab_infos(c), active_tab: c.active, sessions: [], current: 0 }
+    let d = SideData { agents: [], scope: c.agents_shown, on: c.agents_on.clone(), tabs: tab_infos(c), active_tab: c.active, sessions: [], current: 0 }
     d.gather(c)
     for s in c.sessions {
         if s.id == c.session.id && s.name == c.session.name { d.current = d.sessions.len() }
@@ -223,7 +226,7 @@ fn draw_side_row(mut f: Frame, t: Theme, d: SideData, rows: Vec<SideRow>, row: S
             let hidden = d.sections[section].entries.len() + 1 - d.sections[section].rows
             let _ = f.write(x + 2, y, x + w, clip("+${hidden} more", w - std.num.min(w, 2)), layered(under, t.fg(DIM)))
         },
-        .Filter => draw_filter(mut f, t, d.scope, x, y, w, under),
+        .Filter => draw_filter(mut f, t, d, x, y, w, under),
         .Agent { index } => draw_agent(mut f, t, d.agents[index], x, y, w, under),
         .Heading { index } => if d.seats[index].heading is .Some(h) { draw_heading(mut f, t, h, x, y, w, under) },
         .Session { index } => draw_session(mut f, t, d, index, x, y, w, under),
@@ -266,25 +269,6 @@ fn offer(mut f: Frame, t: Theme, label: str, x: u64, y: u64, w: u64, under: vt.S
     let s = clip(label, w)
     let at = f.write(x, y, std.num.min(x + 1, x + w), s, layered(under, t.fg(CHORD)))
     if at > x { let _ = f.write(at, y, x + w, s[1..], layered(under, t.fg(DIM))) }
-}
-
-/// The words of the filter row, each a button. All three fit in 13 columns, with room to pad in 17.
-fn filter_pieces(t: Theme, scope: bphux.state.AgentScope, w: u64) -> Vec<Piece> {
-    let out: Vec<Piece> = []
-    if w < 13 { return out }
-    let scopes: [bphux.state.AgentScope; 3] = [.All, .Session, .NeedsYou]
-    let words = ["all", "this", "need"]
-    for i in 0..3 {
-        if w < 17 && i > 0 { out.push(inked(" ", t.fg(DIM))) }
-        let p = inked(if w >= 17 { " ${words[i]} " } else { words[i].clone() }, if scopes[i] == scope { t.selected(t.bold(ACCENT)) } else { t.fg(DIM) })
-        p.hit = .Scope { scope: scopes[i] }
-        out.push(p)
-    }
-    out
-}
-
-fn draw_filter(mut f: Frame, t: Theme, scope: bphux.state.AgentScope, x: u64, y: u64, w: u64, under: vt.Style) {
-    let _ = write_pieces(mut f, x, y, x + w, filter_pieces(t, scope, w), under)
 }
 
 /// The cursor of `focus-sidebar`: the row turned over, up to the rule.
