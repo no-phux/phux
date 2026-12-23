@@ -55,6 +55,7 @@ fn golden_toast() -> Vec<str> {
         "0 -/-/",
     ]
 }
+
 fn golden_toast_cut() -> Vec<str> {
     [
         "60 9 cursor none",
@@ -78,6 +79,7 @@ fn golden_toast_cut() -> Vec<str> {
         "0 8e969f/111921/ 50 -/111921/ 51 aeb5bd/111921/ 54 -/111921/ 55 aeb5bd/111921/ 58 -/111921/ 59 8e969f/111921/",
     ]
 }
+
 fn golden_toast_short() -> Vec<str> {
     [
         "30 8 cursor none",

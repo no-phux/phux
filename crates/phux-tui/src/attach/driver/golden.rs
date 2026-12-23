@@ -545,7 +545,7 @@ fn the_blood_client_is_given_these_frames() -> Outcome<()> {
         ),
         ("golden_keys_tests.blood", source(overlays::keys()?)),
         ("golden_places_tests.blood", source(overlays::places()?)),
-        ("golden_toasts_tests.blood", source(overlays::toasts()?)),
+        ("golden_toasts_tests.blood", source(overlays::toasts())),
         ("golden_boxes_tests.blood", source(overlays::boxes()?)),
         (
             "golden_asks_tests.blood",

@@ -41,12 +41,7 @@ function unoffered(data: Buffer): Buffer {
 }
 
 /** Stands between the client and its server, and damages what `harm` says. */
-async function between(
-  socket: string,
-  server: string,
-  harm: Harm,
-  seen: Seen,
-): Promise<Listener> {
+async function between(socket: string, server: string, harm: Harm, seen: Seen): Promise<Listener> {
   const listener = createServer((client: Socket) => {
     const upstream = connect(server);
     let rest = Buffer.alloc(0);

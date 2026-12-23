@@ -140,7 +140,7 @@ pub(super) fn places() -> Outcome<Frames> {
 }
 
 /// Boxes that any key closes, as wide as their text and cut by the window.
-pub(super) fn toasts() -> Outcome<Frames> {
+pub(super) fn toasts() -> Frames {
     let theme = Theme::default();
     let said = [
         "The plugin's action ended with exit code 2, and said this about it before it went:",
@@ -156,11 +156,11 @@ pub(super) fn toasts() -> Outcome<Frames> {
             .collect();
         ToastOverlay::new("Plugin action failed", lines, &theme)
     };
-    Ok(vec![
+    vec![
         ("toast", drawn(&toast(5), 80, 24)),
         ("toast_cut", drawn(&toast(5), 60, 9)),
         ("toast_short", drawn(&toast(1), 30, 8)),
-    ])
+    ]
 }
 
 /// A listing of `count` paths, every third a directory, with the highlight
