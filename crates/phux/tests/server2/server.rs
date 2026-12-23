@@ -119,6 +119,11 @@ impl Server {
 
     pub fn restart(&mut self) {
         assert!(self.end().success());
+        self.again();
+    }
+
+    /// Start it after its end.
+    pub fn again(&mut self) {
         self.child = Self::start(self.home.path());
     }
 

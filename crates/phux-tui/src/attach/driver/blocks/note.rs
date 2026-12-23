@@ -1,0 +1,63 @@
+//! What a person reads on a block that does not run, and what enter does
+//! there.
+
+use phux_client_core::blocks::{Request, SessionView};
+use phux_core::block::{BlockKey, Outcome, Run, RunState};
+
+/// What enter does to a block that does not run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Enter {
+    Starts,
+    Ends,
+    Nothing,
+}
+
+fn enter(view: &SessionView, key: BlockKey) -> Option<(Enter, Option<&Run>)> {
+    let block = view.block(key)?;
+    let run = block.run.as_deref();
+    let does = match run.map(|run| run.state) {
+        Some(RunState::Starting | RunState::Running | RunState::Stopping) => return None,
+        Some(RunState::Lost) => Enter::Ends,
+        None => Enter::Starts,
+        Some(_) if block.facts.can_run_again => Enter::Starts,
+        Some(_) => Enter::Nothing,
+    };
+    Some((does, run))
+}
+
+/// What to say on a block, if it does not run.
+pub(super) fn note(view: &SessionView, key: BlockKey) -> Option<String> {
+    let (does, run) = enter(view, key)?;
+    let what = match run {
+        None => "This was not started yet.".to_owned(),
+        Some(run) if run.state == RunState::Lost => {
+            "The server lost hold of this. It may still be running.".to_owned()
+        }
+        Some(run) => match run.outcome.as_ref().and_then(|outcome| outcome.known()) {
+            Some(Outcome::Exited { code }) if *code != 0 => format!("This ended with code {code}."),
+            Some(Outcome::Signaled { signal }) => format!("This was ended by signal {signal}."),
+            Some(Outcome::NotStarted { .. }) => "This could not be started.".to_owned(),
+            Some(Outcome::Unobserved) if run.server != view.server() => {
+                "This ended when the server was restarted.".to_owned()
+            }
+            _ => "This ended.".to_owned(),
+        },
+    };
+    let how = match does {
+        Enter::Starts if run.is_none() => " Press Enter to start it.",
+        Enter::Starts => " Press Enter to start it again.",
+        Enter::Ends => " Press Enter to end it.",
+        Enter::Nothing => "",
+    };
+    Some(what + how)
+}
+
+/// What to ask for when enter is pressed there.
+pub(super) fn request(view: &SessionView, key: BlockKey) -> Option<Request> {
+    let (does, run) = enter(view, key)?;
+    match does {
+        Enter::Starts => Some(Request::run_again(key, view.block(key)?.revision, None)),
+        Enter::Ends => Some(Request::stop(key, run?.id, true)),
+        Enter::Nothing => None,
+    }
+}
