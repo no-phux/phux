@@ -25,7 +25,9 @@ pub fn until<T>(what: &str, mut look: impl FnMut() -> Option<T>) -> T {
 
 /// The program, with a home of its own and nothing of whoever runs the test.
 pub fn program(home: &Path, dir: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_phux2-server"));
+    let names = ["CARGO_BIN_EXE_phux2-server", "NEXTEST_BIN_EXE_phux2-server"];
+    let binary = names.iter().find_map(std::env::var_os);
+    let mut command = Command::new(binary.expect("cargo says where it built the server"));
     command
         .env_clear()
         .env("HOME", home)

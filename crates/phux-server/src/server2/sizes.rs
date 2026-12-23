@@ -11,6 +11,7 @@ use phux_protocol::ids::StreamId;
 use phux_protocol::v2 as wire;
 use phux_resource::creator::Size;
 
+use super::client::Client;
 use super::host::Server;
 use super::same;
 
@@ -86,7 +87,7 @@ impl Server {
         };
         let mut shown: Vec<wire::Kept<wire::ClientRef>> = Vec::new();
         for ((client, _), _) in &line.views {
-            let client = self.clients.get(client).map(|client| client.reference());
+            let client = self.clients.get(client).map(Client::reference);
             if let Some(client) = client.filter(|new| shown.iter().all(|had| had.id != new.id)) {
                 shown.push(client.into());
             }

@@ -64,7 +64,7 @@ impl Server {
             FromClient::HostRead(ask) => self.host_read(client, &ask),
             FromClient::SessionRead(ask) => self.session_read(client, &ask),
             FromClient::Subscribe(ask) => self.subscribe(client, ask),
-            FromClient::ViewOpen(ask) => self.view_open(client, ask),
+            FromClient::ViewOpen(ask) => self.view_open(client, &ask),
             FromClient::ViewClose(ask) => {
                 self.end_view((client, ask.stream), EndWhy::Asked, None);
                 Ok(())
@@ -215,7 +215,7 @@ impl Server {
         Ok(())
     }
 
-    fn view_open(&mut self, client: u32, ask: ViewOpen) -> Answer {
+    fn view_open(&mut self, client: u32, ask: &ViewOpen) -> Answer {
         let missing = || not_found("that block");
         let Some(one) = self.clients.get(&client) else {
             return Ok(());

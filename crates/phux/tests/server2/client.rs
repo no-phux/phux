@@ -8,7 +8,9 @@ use std::path::Path;
 use std::time::Instant;
 
 use bytes::{Bytes, BytesMut};
-use phux_client_core::blocks::{At, BlockRead, Change, Heard, Live, Mirror, Read, Request, Update};
+use phux_client_core::blocks::{
+    At, BlockRead, Change, Heard, Live, Mirror, Read, Request, SessionView, Update,
+};
 use phux_core::block::{BlockKey, HostKey};
 use phux_core::{OperationId, SessionKey};
 use phux_protocol::ids::StreamId;
@@ -106,7 +108,7 @@ impl Client {
             if let Some(frame) = split_frame(&mut self.bytes).unwrap() {
                 return frame.freeze();
             }
-            let mut some = [0; 64 * 1024];
+            let mut some = [0; 16 * 1024];
             let n = self.stream.read(&mut some).unwrap_or_else(|why| {
                 let views = self.views.iter().map(|(id, view)| (id, view.brief()));
                 panic!(
@@ -187,7 +189,7 @@ impl Client {
             (None, Some(live)) => At::Live(live),
             both => panic!("one number, not {both:?}"),
         };
-        let Some(server) = self.mirror.view().map(|view| view.server()) else {
+        let Some(server) = self.mirror.view().map(SessionView::server) else {
             // It watched before it read, so the read has this.
             self.changes.clear();
             return;
@@ -424,8 +426,7 @@ fn change(change: &wire::Change) -> Vec<Change> {
         Told::Block(block) => Change::Block(same(block)),
         Told::BlockGone { block, left } => {
             let left = left.iter().map(|left| Change::Left(same(left)));
-            return [Change::BlockGone(same(block))]
-                .into_iter()
+            return std::iter::once(Change::BlockGone(same(block)))
                 .chain(left)
                 .collect();
         }
