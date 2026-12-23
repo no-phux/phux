@@ -156,10 +156,11 @@ fn notice_text(n: bphux.state.Notice) -> str { " ${n.text} " }
 fn draw_bar(mut f: Frame, look: Look, c: bphux.state.Client, r: bphux.state.Rect, local_secs: i64) {
     let t = look.theme
     let end = r.x + r.w
-    if c.connection is .Lost { why, tries } {
-        // The whole row, so that a frozen screen is never taken for a quiet one.
+    // The whole row, so that a frozen screen is never taken for a quiet one.
+    let alarm = if c.connection is .Lost { why, tries } { "lost the server: ${why} · trying again (${tries})" } else { look.problem.clone() }
+    if !alarm.is_empty() {
         f.fill(r, t.chip(ERROR))
-        let _ = f.write(r.x, r.y, end, clip("lost the server: ${why} · trying again (${tries})", r.w), t.chip(ERROR))
+        let _ = f.write(r.x, r.y, end, clip(alarm, r.w), t.chip(ERROR))
         return
     }
     let bed = vt.Style { bg: t.slots[SURFACE], ..vt.Style.default() }
@@ -240,6 +241,7 @@ pub fn Screen.side_fits(s: Screen, c: bphux.state.Client) -> bool {
 }
 
 fn bar_hit(look: Look, c: bphux.state.Client, r: bphux.state.Rect, col: u64) -> Hit {
+    if !look.problem.is_empty() { return .Nothing }
     let k = chips_of(look, c, r.w)
     for part in compose_bar(bar_of(look, c, 0), look, k.widgets) {
         let x = r.x + part.0
@@ -265,9 +267,9 @@ fn side_hit(look: Look, d: SideData, r: bphux.state.Rect, col: u64, row: u64) ->
         .Agents | .MoreAgents => .Button { action: "agent-fleet" },
         .Sessions | .MoreSessions => .Button { action: "session-picker" },
         .Agent { index } => .Pane { pane: d.agents[index].pane.clone(), col: 0, row: 0 },
+        .Heading { index } => if d.seats[index].heading is .Some(.Project { key, .. }) { .Project { key: key.clone() } } else { .Session { name: d.sessions[index].name.clone() } },
         .Session { index } => .Session { name: d.sessions[index].name.clone() },
         .TabRow { index } => .Tab { index },
-        .Heading { index } => if d.seats[index].heading is .Some(.Project { key, .. }) { .Project { key: key.clone() } } else { .Session { name: d.sessions[index].name.clone() } },
         .NewTab => .Button { action: "new-tab" },
         .Filter => {
             let x = r.x + GUTTER + (if look.side == .Left { 0 } else { 1 })
