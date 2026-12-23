@@ -6,6 +6,14 @@ import { echoCheck, overLimits, summary } from "./echo.ts";
 import { liveCheck } from "./live.ts";
 import { pointerCheck } from "./live-pointer.ts";
 import { besideCheck } from "./live-beside.ts";
+import { linkedCheck } from "./live-linked.ts";
+import { olderCheck } from "./live-older.ts";
+import { harmCheck } from "./live-harm.ts";
+import { talkCheck } from "./live-talk.ts";
+import { escapeGaps } from "./outer-escape.ts";
+import { outerCheck } from "./outer.ts";
+import { exitCheck } from "./outer-exits.ts";
+import { realCheck } from "./outer-real.ts";
 import { PROBES, runProbes } from "./run.ts";
 
 export const commands: Record<string, Command> = {
@@ -16,7 +24,15 @@ export const commands: Record<string, Command> = {
     async run(args) {
       const [client, phux, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      for (const check of [besideCheck, pointerCheck, liveCheck]) {
+      for (const check of [
+        besideCheck,
+        talkCheck,
+        linkedCheck,
+        olderCheck,
+        harmCheck,
+        pointerCheck,
+        liveCheck,
+      ]) {
         await check(required(client, "CLIENT"), required(phux, "PHUX"), (line) => {
           console.log(line);
         });
@@ -30,7 +46,7 @@ export const commands: Record<string, Command> = {
     usage: "CLIENT PHUX [ROUNDS]",
     help:
       "Both binaries must be release builds. It fails when a letter takes more than 1.5 times as\n" +
-      "long as in the Rust client, or a flood is drawn more than 1.25 times as often.",
+      "long as in the Rust client and over 1 ms more, or a flood is drawn more than 1.25 times as often.",
     async run(args) {
       const [client, phux, rounds = "8"] = args;
       const rust = required(phux, "PHUX");
@@ -42,6 +58,60 @@ export const commands: Record<string, Command> = {
       const over = overLimits(all);
       for (const line of over) console.log(`over  ${line}`);
       return over.length === 0 ? 0 : 1;
+    },
+  },
+  "blood-outer": {
+    summary: "Type the same at the Blood client and the Rust one in the same outer terminals",
+    usage: "CLIENT PHUX [PART...]",
+    help: "PART picks the cases whose name has it. It fails when a pane got something else.",
+    async run(args) {
+      const [client, phux, ...only] = args;
+      const clients = { rust: required(phux, "PHUX"), blood: required(client, "CLIENT") };
+      const differ = await outerCheck(clients, only, (line) => {
+        console.log(line);
+      });
+      return differ === 0 ? 0 : 1;
+    },
+  },
+  "blood-escape": {
+    summary: "Measure how far apart an Escape and the rest of a key may arrive",
+    usage: "CLIENT PHUX [PART...]",
+    help: "PART picks the measurements whose name has it. tmux, nvim and bash are measured too.",
+    async run(args) {
+      const [client, phux, ...only] = args;
+      const clients = { rust: required(phux, "PHUX"), blood: required(client, "CLIENT") };
+      await escapeGaps(clients, only, (line) => {
+        console.log(line);
+      });
+      return 0;
+    },
+  },
+  "blood-outer-real": {
+    summary: "The same in real terminals, on displays nobody looks at",
+    usage: "CLIENT PHUX [TERMINAL...]",
+    help:
+      "OUTER_WAYLAND and OUTER_X11 name scripts that run a command on a sway without a screen and\n" +
+      "on an Xvfb. TERMINAL is foot, kitty, alacritty or xterm.",
+    async run(args) {
+      const [client, phux, ...only] = args;
+      const clients = { rust: required(phux, "PHUX"), blood: required(client, "CLIENT") };
+      const wrong = await realCheck(clients, only, (line) => {
+        console.log(line);
+      });
+      return wrong === 0 ? 0 : 1;
+    },
+  },
+  "blood-exits": {
+    summary: "Leave both clients in every way and look at the terminal they were in",
+    usage: "CLIENT PHUX",
+    help: "It fails when the Blood client leaves a mode, a setting or an answer behind.",
+    async run(args) {
+      const [client, phux] = args;
+      const clients = { rust: required(phux, "PHUX"), blood: required(client, "CLIENT") };
+      const traces = await exitCheck(clients, (line) => {
+        console.log(line);
+      });
+      return traces === 0 ? 0 : 1;
     },
   },
   "blood-tui-probe": {
@@ -74,10 +144,11 @@ export const commands: Record<string, Command> = {
   },
   "blood-tui-compare": {
     summary: "Measure the Blood client against the Rust terminal UI; fails on a regression.",
-    usage: "--phux PATH --blood PATH [--jobs N] [--no-suites] [--record]",
+    usage: "--phux PATH --blood PATH [--jobs N] [--no-suites] [--engine] [--record]",
     help:
       "Runs the probes on both, then phux's end-to-end suites with the Blood client.\n" +
-      "--record writes the results to blood/parity instead of comparing with them.",
+      "--record writes the results to blood/parity instead of comparing with them. --engine keeps\n" +
+      "those of a phux built with the Blood engine, whose end-to-end tests need the same GHOSTTY_DIR.",
     run(args) {
       const { values } = parseArgs({
         args,
@@ -88,6 +159,7 @@ export const commands: Record<string, Command> = {
           jobs: { type: "string", default: "4" },
           suites: { type: "boolean", default: true },
           record: { type: "boolean", default: false },
+          engine: { type: "boolean", default: false },
         },
       });
       return compare({
@@ -96,6 +168,7 @@ export const commands: Record<string, Command> = {
         jobs: Number(values.jobs),
         suites: values.suites,
         record: values.record,
+        engine: values.engine,
       });
     },
   },

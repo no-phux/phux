@@ -3,10 +3,12 @@ namespace bphux.state
 
 pub fn Core.act(mut c: Core, a: Action) {
     // Nobody would see the box again, and its program would go on.
-    if a is .SwitchSession { .. } | .NewSession { .. } | .Detach { c.close_popup() }
+    if a is .SwitchSession { .. } | .NewSession { .. } | .Detach { c.end_talk(); c.close_popup() }
     match a {
         .SendKey { key } => c.send_key(key),
-        .Paste { text } => { for p in c.typed_into() { bphux.send_paste(mut c.out, p, text, false) } },
+        // `Input.paste` has asked about it where it could run something. A server drops a line break
+        // it is not told to trust.
+        .Paste { text } => { for p in c.typed_into() { bphux.send_paste(mut c.out, p, text, true) } },
         .SendMouse { pane, mouse } => bphux.send_mouse(mut c.out, pane, mouse),
         .WindowFocus { focused } => { c.client.focused = focused },
         .Signal { signal } => {
@@ -29,7 +31,8 @@ pub fn Core.act(mut c: Core, a: Action) {
         .SetMode { name } => { c.client.mode = name.clone() },
         .SetPending { keys } => { c.client.pending = keys.clone() },
         .ToggleSidebar => { c.client.sidebar = !c.client.sidebar },
-        .ShowAgents { scope } => { c.client.agents_shown = scope },
+        .ShowAgents { scope } => { c.client.agents_shown = scope; c.filtered = true },
+        .ShowAgentsOn { host } => { c.client.agents_on = if host == "all" { "" } else { host.clone() }; c.filtered = true },
         .FoldProject { key } => c.fold_project(key),
         .ToggleSync => {
             c.client.sync_panes = !c.client.sync_panes
@@ -43,10 +46,16 @@ pub fn Core.act(mut c: Core, a: Action) {
         .PasteTo { pane, text } => bphux.send_paste(mut c.out, pane, std.bytes.of_str(text), false),
         .NewTabIn { cwd, host } => {
             if host.is_empty() { c.create(bphux.Launch { cwd: cwd.clone() }, c.area.w, c.area.h, .Tab, "", false) }
-            else { c.say(.Warning, "new-tab on another machine is not in this client yet") }
+            else { c.spawn_far(host, cwd, Berth {}, c.area.w, c.area.h) }
+        },
+        .OpenPane { pane, dir, name } => c.open_pane(pane, dir, name),
+        .SplitOn { dir, host, cwd } => {
+            let .Some(p) = c.focused() else { return }
+            if host.is_empty() { c.split(p, dir, bphux.Launch { cwd: cwd.clone() }, false) } else { c.split_far(p, dir, host, cwd) }
         },
         .RunPlugin { plugin, action, from } => c.run_plugin(plugin, action, from),
         .OpenPluginPane { plugin, pane } => c.open_plugin_pane(plugin, pane),
+        .TellPlugin { text } => c.tell_plugin(text),
         .KillSessionId { id } => c.end_session(id, false),
         .DeleteSession { id } => c.end_session(id, true),
         .LockSize { locked } => c.lock_size(locked),
@@ -54,6 +63,7 @@ pub fn Core.act(mut c: Core, a: Action) {
             if !starting.is_empty() { c.say(.Info, starting) }
             c.errands.push(Errand { args: args.clone(), failed: failed.clone(), then: then.clone() })
         },
+        .ReleaseCredential { id } => { c.releasing = .Some(id.clone()) },
         .Redraw => { c.redraw = true },
         .Find { text } => c.find(text),
         .Popup { command, cwd } => c.open_popup(command, cwd),
@@ -155,7 +165,8 @@ fn Core.act_on_pane(mut c: Core, a: Action) {
     match a {
         .Split { dir } => {
             let cwd = if c.pane_at(focus) is .Some(k) { c.client.panes[k].cwd.clone() } else { "" }
-            c.split(focus, dir, bphux.Launch { cwd }, false)
+            // A pane of another machine is split there.
+            if focus.host.is_empty() { c.split(focus, dir, bphux.Launch { cwd }, false) } else { c.split_far(focus, dir, focus.host, cwd) }
         },
         .ClosePane { pane } => {
             let n = c.ask(.Plain { what: "Could not close the pane" })
@@ -168,19 +179,7 @@ fn Core.act_on_pane(mut c: Core, a: Action) {
         .LastPane => { if c.client.tabs[i].last_focus.clone() is .Some(p) { let _ = c.focus_pane(p) } },
         .ToggleZoom => { c.client.tabs[i].zoomed = !c.client.tabs[i].zoomed },
         .ResizePane { to, cells } => {
-            let .Some(m) = nudge(c.client.tabs[i].root, focus, to, cells, c.area) else { return }
-            let before = c.edits.clone()
-            c.edit(.Ratio { a: m.a, b: m.b, ratio: m.ratio.to_f32() })
-            // A pane keeps two cells each way.
-            // Laying out again can take the tab away, when its programs ended meanwhile.
-            let crushed = match c.client.tab() {
-                .Some(t) => lay(t.root, c.area).any({ s => s.rect.w < 2 || s.rect.h < 2 }),
-                .None => false,
-            }
-            if crushed {
-                c.edits = before
-                c.place()
-            }
+            let _ = c.nudge_pane(i, focus, to, cells)
         },
         .SetRatio { path, ratio } => {
             let .Some(m) = divider(c.client.tabs[i].root, path, ratio) else { return }
@@ -204,6 +203,21 @@ fn Core.act_on_pane(mut c: Core, a: Action) {
         },
         _ => {},
     }
+}
+
+/// Moves the divider of `pane` in the tab `i`. False when there is none that can.
+fn Core.nudge_pane(mut c: Core, i: u64, pane: PaneId, to: Direction, cells: u64) -> bool {
+    let .Some(m) = nudge(c.client.tabs[i].root, pane, to, cells, c.area) else { return false }
+    let before = c.edits.clone()
+    c.edit(.Ratio { a: m.a, b: m.b, ratio: m.ratio.to_f32() })
+    // A pane keeps two cells each way.
+    // Laying out again can take the tab away, when its programs ended meanwhile.
+    let crushed = i < c.client.tabs.len() && lay(c.client.tabs[i].root, c.area).any({ s => s.rect.w < 2 || s.rect.h < 2 })
+    if crushed {
+        c.edits = before
+        c.place()
+    }
+    !crushed
 }
 
 /// The next of `n` after `i`, going round.
@@ -251,18 +265,27 @@ fn Core.split(mut c: Core, from: PaneId, dir: SplitDir, what: bphux.Launch, zoom
     c.create(what, cols, rows, .Beside { entry, member, dir }, "", zoom)
 }
 
+/// The server refuses PHUX_ variables for a pane of a session, so `env` sets them.
+fn by_env(what: bphux.Launch) -> bphux.Launch {
+    if what.env.is_empty() || what.argv.is_empty() { return what.clone() }
+    let argv: Vec<str> = ["/usr/bin/env"]
+    for e in what.env { argv.push("${e.0}=${e.1}") }
+    for a in what.argv { argv.push(a.clone()) }
+    bphux.Launch { argv, cwd: what.cwd.clone() }
+}
+
 fn Core.create(mut c: Core, what: bphux.Launch, cols: u64, rows: u64, place: bphux.Place, name: str, zoom: bool) {
     let n = c.ask(.Create { name: name.clone(), zoom })
     let op = c.operation(n)
-    bphux.create_pane(mut c.out, n, op, c.session, what, cols.to_u16(), rows.to_u16(), place)
+    bphux.create_pane(mut c.out, n, op, c.session, by_env(what), cols.to_u16(), rows.to_u16(), place)
 }
 
 fn Core.act_on_tab(mut c: Core, a: Action) {
     let count = c.client.tabs.len()
     let i = c.client.active
     if a is .NewTab {
-        let cwd = ""
-        if c.focused() is .Some(p) { if c.pane_at(p) is .Some(k) { cwd = c.client.panes[k].cwd.clone() } }
+        let (host, cwd) = c.place_here()
+        if !host.is_empty() { c.spawn_far(host, cwd, Berth {}, c.area.w, c.area.h); return }
         c.create(bphux.Launch { cwd }, c.area.w, c.area.h, .Tab, "", false)
         return
     }

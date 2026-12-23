@@ -165,7 +165,7 @@ pub fn read_page(b: [u8]) -> bphux.state.Page {
                 instance: key_of(field(v, 34) ?? b""),
                 activation: uint(v, 17),
             })
-        } else if f.id == 2 { out.inbox = v.to_vec() } else if f.id == 10 { out.next = v.to_vec() }
+        } else if f.id == 1 { out.authority = key_of(v) } else if f.id == 2 { out.inbox = v.to_vec() } else if f.id == 10 { out.next = v.to_vec() }
     }
     out
 }
@@ -262,7 +262,11 @@ pub fn create_pane(mut out: std.bytes.Bytes, request: u32, operation: [u8], sess
 
 /// Runs `what` in a terminal that no session's layout takes in, answered by RESOURCE_SPAWNED. The
 /// server keeps the terminal for a while after the program ends.
-pub fn spawn_command(mut out: std.bytes.Bytes, request: u32, what: Launch, cols: u16, rows: u16) {
+pub fn spawn_command(mut out: std.bytes.Bytes, request: u32, what: Launch, cols: u16, rows: u16) { spawn_on(mut out, request, what, cols, rows, "") }
+
+/// A pane on the satellite `host`, where an empty command is the person's shell. It goes when its
+/// program ends, as a pane here does.
+pub fn spawn_on(mut out: std.bytes.Bytes, request: u32, what: Launch, cols: u16, rows: u16, host: str) {
     let words = std.bytes.Bytes.new()
     words.push_u32_be(what.argv.len().to_u32())
     for a in what.argv { put_text(mut words, a) }
@@ -273,7 +277,7 @@ pub fn spawn_command(mut out: std.bytes.Bytes, request: u32, what: Launch, cols:
     put_field(mut b, 1, be(request.to_u64(), 4))
     // The group every client uses.
     put_field(mut b, 2, be(1, 4))
-    put_field(mut b, 3, words)
+    if !what.argv.is_empty() { put_field(mut b, 3, words) }
     if !what.cwd.is_empty() { put_field(mut b, 4, std.bytes.of_str(what.cwd)) }
     if !what.env.is_empty() {
         let env = std.bytes.Bytes.new()
@@ -281,8 +285,9 @@ pub fn spawn_command(mut out: std.bytes.Bytes, request: u32, what: Launch, cols:
         for e in what.env { put_text(mut env, e.0); put_text(mut env, e.1) }
         put_field(mut b, 5, env)
     }
+    if !host.is_empty() { put_field(mut b, 7, std.bytes.of_str(host)) }
     if cols > 0 && rows > 0 { put_field(mut b, 10, size) }
-    put_field(mut b, 16, be(0, 4))
+    if host.is_empty() { put_field(mut b, 16, be(0, 4)) }
     put_frame(mut out, SPAWN_RESOURCE, b)
 }
 

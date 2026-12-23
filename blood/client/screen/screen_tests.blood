@@ -58,11 +58,11 @@ test "two panes with a sidebar and the bar on top" {
     assert f.row_text(0).ends_with("work Tue 12:00  + session ")
     assert f.row_text(1).starts_with("  all  this  need  ├─ claude · app ───────────────┬─ app ───")
     assert f.row_text(2).contains("left") && f.row_text(2).contains("│right$")
-    // The focused pane's frame is lit, and its own cells keep their colors.
+    // The focused pane's frame is lit, and its own cells keep the colors its program chose.
     assert f.at(50, 1).style.fg == t.slots[DIVIDER_FOCUS]
     assert f.at(20, 1).style.fg == t.slots[DIVIDER]
     assert f.at(50, 4).glyph == 0x2502 && f.at(50, 4).style.fg == t.slots[DIVIDER_FOCUS]
-    assert f.at(51, 2).style.fg == vt.PackedColor.indexed(1)
+    assert f.at(51, 2).style.fg == vt.PackedColor.rgb(0xCC, 0x66, 0x66)
     // The cursor follows the prompt of the focused pane, whose terminal is wider than its cells.
     assert f.cursor == .Some(Cursor { x: 58, y: 2, code: 2 })
 }
@@ -89,7 +89,7 @@ test "a wide character cut by a pane's edge is a blank" {
     c.panes[0] = pane_with(1, 11, 5, "\x1b[44m123456789日")
     let f = s.frame(c, NOON)
     assert f.text_at(8, 2) == "9" && f.text_at(9, 2) == " "
-    assert f.at(9, 2).style.bg == vt.PackedColor.indexed(4)
+    assert f.at(9, 2).style.bg == vt.PackedColor.rgb(0x81, 0xA2, 0xBE)
     assert f.at(10, 2).glyph == 0x2502
 }
 

@@ -30,19 +30,24 @@ pub fn attach(path: str, move target: bphux.Target, role: u8, locked: bool) -> u
     let input = std.os.from_raw(0)
     let output = std.os.from_raw(1)
     let clean = false
-    let why = try { on_terminal(mut clean, input, output, path, move target, role, locked)? } catch {
+    let status: u8 = 0
+    // A server that is gone is noticed by reading. Writing to it would end this at once, with the
+    // terminal as it is.
+    let pipe: Option<std.sys.SigpipeGuard> = try { .Some(std.sys.ignore_sigpipe_scoped()?) } catch { std.os.Errno { .. } => .None }
+    let why = try { on_terminal(mut clean, mut status, input, output, path, move target, role, locked)? } catch {
         std.sys.IoError { .. } => "the terminal cannot be used",
         std.os.Errno { code } => "the terminal cannot be used (error ${code})",
     }
     let _ = std.os.into_raw(move input)
     let _ = std.os.into_raw(move output)
-    if why.is_empty() { return 0 }
+    match move pipe { .Some(g) => g.restore(), .None => {} }
+    if why.is_empty() { return status }
     if clean { std.sys.Stdio.eprintln("phux: ${why}"); return 0 }
     std.sys.Stdio.eprintln("bphux: ${why}")
     1
 }
 
-fn on_terminal(mut clean: bool, input: std.os.Fd, output: std.os.Fd, path: str, move target: bphux.Target, role: u8, locked: bool) -> str needs { Io } fails { std.sys.IoError, std.os.Errno } {
+fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: std.os.Fd, path: str, move target: bphux.Target, role: u8, locked: bool) -> str needs { Io } fails { std.sys.IoError, std.os.Errno } {
     // Asked before the terminal changes, so a missing server is said on an untouched one.
     let first = dial(path)
     let .Ok(server) = move first else { return "no phux server at ${path}" }
@@ -66,19 +71,26 @@ fn on_terminal(mut clean: bool, input: std.os.Fd, output: std.os.Fd, path: str, 
     ui.notifier = Notifier.new(core.now_ns)
     if ui.ask_plugins(core.now_ns) { ui.renew = .First }
     ui.report(mut core)
+    ui.asked.ask(core.now_ns)
     let why = sessions(move server, input, output, signals, path, move target, mut core, mut ui)
     clean = core.clean
+    status = ui.status
+    let asked = ui.asked
     let state = ui.state.clone()
+    ui.drop_talk(state, "")
     ui.close()
     if clean && why.is_empty() && !core.client.session.name.is_empty() {
         left(state)
         let name = core.client.session.name.clone()
         why = "detached from ${name}, still running; come back with `phux attach ${name}`"
     }
-    t.leave(input, output)
+    t.leave(input, output, mut asked)
     std.sys.Signals.close(move signals) ?? {}
     why
 }
+
+/// The status of a program that a signal ended, as a shell gives it.
+fn status_of(s: std.sys.Signal) -> u8 { match s { .Hup => 129, .Int => 130, .Term => 143, _ => 1 } }
 
 fn dial(path: str) -> Result<std.os.Fd, std.os.Errno> needs { std.os.Libc } { try std.os.unix_connect(path) }
 
@@ -92,8 +104,9 @@ fn fresh(cols: u64, rows: u64) -> bphux.state.Core needs { std.sys.Random, std.s
 /// Runs one connection after another until the client is done.
 fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals: std.sys.SignalWatcher, path: str, move target: bphux.Target, mut core: bphux.state.Core, mut ui: Ui) -> str needs { Io } {
     let tries: u64 = 0
+    let told_plain = false
     loop {
-        bphux.hello(mut core.out, "bphux/0.1.0", opens_here())
+        bphux.hello(mut core.out, "bphux/0.1.0", opens_here(), !core.plain)
         bphux.attach_to(mut core.out, target, 1, core.role)
         // Taking the wheel is one deliberate act: a later attach does not seize it again.
         let role = if core.role == bphux.TAKE { 0 } else { core.role }
@@ -139,16 +152,18 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
         let sidebar = core.client.sidebar
         let locked = core.locked
         let seen = core.seen_here()
+        let plain = core.plain
         let marks = std.mem.take(mut core.marks)
-        let agents_shown = core.client.agents_shown
         core = fresh(core.client.cols, core.client.rows)
         core.client.sidebar = sidebar
-        core.client.agents_shown = agents_shown
         core.role = role
         core.locked = locked
+        if plain && !told_plain { told_plain = true; ui.tell_plain = true }
+        core.plain = plain
         core.visited = move seen
         core.marks = move marks
         ui.settle(mut core)
+        ui.drop_talk(ui.state, "")
         ui.since_ns = core.now_ns
         ui.notifier = Notifier.new(core.now_ns)
         ui.dirty = true
@@ -201,6 +216,8 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
             if !core.client.plugins.is_empty() || !core.client.sections.is_empty() { let names: Vec<str> = []; for t in core.client.tabs { names.push(bphux.screen.tab_name(core.client, t)) }; core.lay_sections(names) }
             ui.look.paint(output, mut core)?
         }
+        // Nothing else is done meanwhile, so that it is under way stands on the screen first.
+        if !ui.dirty { if std.mem.take(mut core.releasing) is .Some(id) { core.act(.Show { overlay: release(ui.path, id) }); ui.dirty = true } }
         send(server, mut core)
         if core.client.connection is .Ended { why } { return .Over { why: why.clone() } }
         if core.go.clone() is .Some(to) { return .Go { target: to } }
@@ -232,7 +249,7 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
                 ui.pace.typed(core.now_ns)
                 ui.read(typed, mut core)
             } else if e.token.raw == T_SIGNAL {
-                if std.sys.Signals.try_recv(signals)? is .Some(_) { return .Over { why: "" } }
+                if std.sys.Signals.try_recv(signals)? is .Some(s) { ui.status = status_of(s); return .Over { why: "" } }
             } else if server is .Some(fd) {
                 if rx.read_from_fd(fd, READ)? == 0 { return .Lost { why: "the server went away" } }
                 let before = heard(core.client)
@@ -243,7 +260,7 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
                 }
                 rx.consume(at)
                 if heard(core.client) != before { ui.pace.answered(core.now_ns) }
-                ui.dirty = true
+                if std.mem.take(mut core.touched) { ui.dirty = true }
             }
         }
     }

@@ -101,12 +101,84 @@ struct Pen {
     placed: bool = false,
     style: vt.Style = vt.Style.default(),
     styled: bool = false,
+    /// The row and end of the joined characters just written.
+    run_y: u64 = 0,
+    run_end: u64 = 0,
+    /// The row at hand has characters that may be joined.
+    joins: bool = false,
 }
 
 /// Unchanged cells this few are written again and not jumped over: a jump costs about this much.
 const GAP: u64 = 6
 
+/// The first column of the character left of `x`.
+fn before(f: Frame, x: u64, y: u64) -> u64 { if x > 1 && f.cells[y * f.cols + x - 1].glyph == TAIL { x - 2 } else { x - 1 } }
+
+fn skin_tone(glyph: u32) -> bool { glyph >= 0x1F3FB && glyph <= 0x1F3FF }
+
+/// Half a flag, a skin tone and every text of several code points come from here on. Of two
+/// characters that a terminal joins, one is such.
+const JOINS: u32 = 0x1F1E6
+
+/// Whether a row has any such character, which it mostly has not.
+fn may_join(f: Frame, y: u64) -> bool {
+    let most: u32 = 0
+    for i in y * f.cols..(y + 1) * f.cols { most = std.num.max(most, f.cells[i].glyph) }
+    most >= JOINS
+}
+
+fn half_flag(glyph: u32) -> bool { glyph >= 0x1F1E6 && glyph <= 0x1F1FF }
+
+/// Whether some terminals draw the character at `x` as part of the one before it: a skin tone, the
+/// second half of a flag, or what follows a joiner.
+fn joins_back(f: Frame, x: u64, y: u64) -> bool {
+    if x == 0 { return false }
+    let row = y * f.cols
+    let glyph = f.cells[row + x].glyph
+    if skin_tone(glyph) { return true }
+    let at = before(f, x, y)
+    let last = f.cells[row + at].glyph
+    if last & CLUSTER != 0 { return f.clusters[(last & ~CLUSTER).to_u64()].ends_with("\u{200d}") }
+    if !half_flag(glyph) { return false }
+    let halves: u64 = 0
+    while half_flag(f.cells[row + at].glyph) {
+        halves += 1
+        if at == 0 { break }
+        at = before(f, at, y)
+    }
+    halves % 2 == 1
+}
+
+/// The first column past the character at `x`.
+fn past(f: Frame, x: u64, y: u64) -> u64 { if x + 1 < f.cols && f.cells[y * f.cols + x + 1].glyph == TAIL { x + 2 } else { x + 1 } }
+
+/// Writes a cell, and all it may be joined with. Those cells are blanked first, for a terminal that
+/// joins them, or takes half a flag for a narrow character, leaves some as they were.
 fn push_cell(mut out: std.bytes.Bytes, f: Frame, x: u64, y: u64, mut pen: Pen) {
+    if pen.run_end > x && pen.run_y == y { return }
+    if !pen.joins { push_text(mut out, f, x, y, mut pen, false); return }
+    let end = past(f, x, y)
+    let first = x
+    while joins_back(f, first, y) { first = before(f, first, y) }
+    while end < f.cols && joins_back(f, end, y) { end = past(f, end, y) }
+    let glyph = f.cells[y * f.cols + x].glyph
+    if first == x && end == past(f, x, y) && !half_flag(glyph) && !skin_tone(glyph) { push_text(mut out, f, x, y, mut pen, false); return }
+    for i in first..end { push_text(mut out, f, i, y, mut pen, true) }
+    pen.placed = false
+    let i = first
+    while i < end {
+        push_text(mut out, f, i, y, mut pen, false)
+        i = past(f, i, y)
+        pen.x = i
+        pen.placed = true
+    }
+    pen.placed = false
+    pen.run_y = y
+    pen.run_end = end
+}
+
+/// Writes one cell alone, a blank of its color for `blank`.
+fn push_text(mut out: std.bytes.Bytes, f: Frame, x: u64, y: u64, mut pen: Pen, blank: bool) {
     let c = f.cells[y * f.cols + x]
     if !pen.placed || pen.y != y || pen.x != x { go(mut out, x, y) }
     if !pen.styled || pen.style != c.style {
@@ -117,6 +189,10 @@ fn push_cell(mut out: std.bytes.Bytes, f: Frame, x: u64, y: u64, mut pen: Pen) {
     pen.y = y
     pen.x = x + 1
     pen.placed = true
+    if blank {
+        out.push_byte(' ')
+        return
+    }
     if c.glyph & CLUSTER != 0 {
         out.push_str(f.clusters[(c.glyph & ~CLUSTER).to_u64()])
         // Terminals disagree about how wide such text is, so say where the next cell is.
@@ -138,15 +214,37 @@ fn blank_after(f: Frame, x: u64, y: u64) -> bool {
     true
 }
 
+/// Where the characters the terminal may have joined with the one before `x` begin, not before `least`.
+fn run_start(f: Frame, x: u64, y: u64, least: u64) -> u64 {
+    let at = x
+    while at > least && joins_back(f, at, y) { at = before(f, at, y) }
+    std.num.max(at, least)
+}
+
+/// Where they end, from the character that ends at `x` on.
+fn run_end(f: Frame, x: u64, y: u64) -> u64 {
+    let at = x
+    while at < f.cols && (f.cells[y * f.cols + at].glyph == TAIL || joins_back(f, at, y)) { at += 1 }
+    at
+}
+
 fn push_row(mut out: std.bytes.Bytes, was: Frame, now: Frame, y: u64, mut pen: Pen) {
     let x: u64 = 0
     // The first column not written yet, once something in this row was.
     let after: Option<u64> = .None
+    // What was joined with a changed character is written again up to here.
+    let until: u64 = 0
+    let looked = false
     while x < now.cols {
-        if same(was, now, y * now.cols + x) {
+        if x >= until && same(was, now, y * now.cols + x) {
             x += 1
             continue
         }
+        if !looked {
+            looked = true
+            pen.joins = may_join(was, y) || may_join(now, y)
+        }
+        if pen.joins { x = run_start(was, x, y, after ?? 0) }
         // A double-width character is written whole, from its first column.
         while x > 0 && now.cells[y * now.cols + x].glyph == TAIL { x -= 1 }
         if after is .Some(a) {
@@ -176,6 +274,7 @@ fn push_row(mut out: std.bytes.Bytes, was: Frame, now: Frame, y: u64, mut pen: P
             while x < now.cols && now.cells[y * now.cols + x].glyph == TAIL { x += 1 }
             after = .Some(x)
         }
+        if pen.joins { until = run_end(was, if pen.run_y == y && pen.run_end > x { pen.run_end } else { x }, y) }
     }
 }
 

@@ -39,13 +39,21 @@ fn Core.spawned(mut c: Core, body: [u8]) fails { std.Malformed } {
     let n = bphux.uint(body, 1).to_u32()
     let .Some(at) = c.waiting.find_index({ w => w.request == n }) else { return }
     let w = c.waiting.remove(at) ?? { return }
-    let .Popup { title, hold } = w.why else { return }
     let r = bphux.field(body, 2) ?? b""
     let from: u64 = 1
+    if w.why is .Spawn { host, berth } {
+        if r.len() > 0 && r[0] == 0 { c.spawned_far(host, berth.clone(), .Some(bphux.read_pane(r, mut from)?), ""); return }
+        let said = "the machine refused"
+        if r.len() > 2 && r[0] == 1 { from = 2; said = bphux.read_text(r, mut from) ?? "the machine refused" }
+        c.spawned_far(host, berth.clone(), .None, said)
+        return
+    }
+    let .Popup { title, hold } = w.why else { return }
     if r.len() == 0 || r[0] != 0 {
         // Only a spawn that failed says more than its kind.
         let why = "the server refused"
         if r.len() > 2 && r[0] == 1 && r[1] == 1 { from = 2; why = bphux.read_text(r, mut from)? }
+        c.talk_opened(n, .None, why)
         c.say(.Warning, "could not open ${title}: ${why}")
         return
     }
@@ -57,6 +65,7 @@ fn Core.spawned(mut c: Core, body: [u8]) fails { std.Malformed } {
     }
     if c.pane_at(id) is .None { c.adopt(id) }
     c.client.popup = .Some(Popup { pane: id.clone(), title: title.clone(), hold })
+    c.talk_opened(n, .Some(id.clone()), "")
     if c.early.find_index({ e => e.0 == id }) is .Some(k) { let status = c.early[k].1; let _ = c.early.remove(k) ?? { return }; c.popup_ended(status, .None) }
     if !c.waiting.any({ w => w.why is .Popup { .. } }) { c.early.clear() }
 }

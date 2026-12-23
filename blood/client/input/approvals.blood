@@ -1,7 +1,6 @@
 /// What the server holds until a person agrees to it, as `phux approvals --json` prints it: the list,
 /// one of them in full, and what came of a decision. The words are the Rust client's
-/// (crates/phux-client-runtime/src/approvals/words.rs and attach/input_dispatch/approvals.rs), but
-/// for a credential request, which this client can only deny.
+/// (crates/phux-client-runtime/src/approvals/words.rs and attach/input_dispatch/approvals.rs).
 namespace bphux.input
 
 const AGAIN: str = "Not retried. Refresh Approvals before deciding again."
@@ -173,7 +172,7 @@ fn who_lines(mut out: Vec<str>, label: str, w: Who) {
 }
 
 fn Approval.lines(a: Approval) -> Vec<str> {
-    let out: Vec<str> = [if a.credential is .Some(_) { "This client cannot approve a credential request yet: run `phux approve ${plain(a.id)}` in a terminal. d: deny · Esc: close" } else { "a: approve once · d: deny · Esc: close without deciding" }]
+    let out: Vec<str> = [if a.reviewable() { "a: approve once · d: deny · Esc: close without deciding" } else { "Approval disabled: credential details missing or invalid. d: deny · Esc: close" }]
     out.push(a.title())
     out.push("Approval: ${safe(a.id)}")
     out.push("Method: ${safe(a.method)}")
@@ -207,9 +206,10 @@ pub fn approvals_shown(json: str, review: Option<str>) -> bphux.state.Overlay {
     let .Some(all) = read_approvals(json) else { return told("Approval not confirmed", ["phux did not list the approvals.", AGAIN]) }
     if review is .Some(id) {
         let at = all.find_index({ a => a.id == id }) ?? return told("Approval not confirmed", ["Stale approval: already decided, expired, or withdrawn. Nothing sent.", AGAIN])
-        let can = all[at].credential is .None
+        let can = all[at].reviewable()
         let keys: Vec<(u32, bphux.state.Action)> = [(K_D, decide(id, false))]
-        if can { keys.push((K_A, decide(id, true))) }
+        // phux refuses to approve a credential for a program, so this client asks the server itself.
+        if can { keys.push((K_A, if all[at].credential is .Some(_) { .ReleaseCredential { id: id.clone() } } else { decide(id, true) })) }
         return .Sheet { title: "Review approval · attached server", lines: all[at].lines(), scroll: 0, keys, foot: if can { "↑↓ scroll · a approve · d deny · esc" } else { "↑↓ scroll · d deny · esc" } }
     }
     let rows: Vec<bphux.state.Choice> = []

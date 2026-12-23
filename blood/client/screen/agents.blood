@@ -1,0 +1,128 @@
+/// The agents the sidebar lists: this session's, and those of the others by their session's name. One
+/// list in the order of the sessions, so that an agent whose state changes stays where it is.
+namespace bphux.screen
+
+struct Agent {
+    pane: bphux.state.PaneId,
+    /// Where it is: its folder or tab, or the session it runs in when that is another.
+    place: str,
+    name: str,
+    state: State,
+    unseen: Option<bphux.state.UnseenMark> = .None,
+    /// The session to go to; empty for this one's.
+    session: str = "",
+}
+
+fn SideData.gather(mut d: SideData, c: bphux.state.Client) {
+    for a in c.far_agents { if (a.asks || agent_state(a.state, a.seen) != .Unknown) && !d.staffed.contains(a.session_id) { d.staffed.push(a.session_id) } }
+    // Those of a session that is not in the list come last.
+    let own = false
+    for s in c.sessions {
+        if s.id == c.session.id && s.name == c.session.name {
+            d.gather_own(c)
+            own = true
+            continue
+        }
+        for a in c.far_agents { if a.session_id == s.id && a.session == s.name { d.list(far_row(a), false) } }
+    }
+    if !own { d.gather_own(c) }
+    // Those of linked machines come last, by name. No session here has them, so the name says it all.
+    let linked: Vec<Agent> = []
+    for a in c.far_agents {
+        if a.session_id != 0 { continue }
+        let at: u64 = 0
+        while at < linked.len() && !sorts_after(linked[at], a) { at += 1 }
+        linked.insert(at, Agent { place: a.name.clone(), name: "", ..far_row(a) }) ?? {}
+    }
+    for a in linked { d.list(a.clone(), false) }
+}
+
+/// By name, and then by machine.
+fn sorts_after(a: Agent, b: bphux.state.FarAgent) -> bool { a.place > b.name || (a.place == b.name && a.pane.host > b.pane.host) }
+
+/// Lists `a` if the filter lets it through, and knows its machine either way.
+fn SideData.list(mut d: SideData, move a: Agent, own: bool) {
+    let host = a.pane.host.clone()
+    if !host.is_empty() && !d.hosts.contains(host) { d.hosts.push(host.clone()) }
+    if d.scope == .Session && !own { return }
+    if d.scope == .NeedsYou && a.state != .NeedsYou && a.state != .Done { return }
+    if !d.on.is_empty() && host != (if d.on == "here" { "" } else { d.on }) { return }
+    d.agents.push(move a)
+}
+
+fn far_row(a: bphux.state.FarAgent) -> Agent {
+    let state: State = if a.asks { .NeedsYou } else { agent_state(a.state, a.seen) }
+    Agent { pane: a.pane.clone(), place: a.session.clone(), name: a.name.clone(), state, session: a.session.clone() }
+}
+
+fn SideData.gather_own(mut d: SideData, c: bphux.state.Client) {
+    for i in 0..c.tabs.len() {
+        for s in c.tabs[i].root.slots() {
+            for e in s.entries {
+                let .Some(p) = c.pane(e.pane) else { continue }
+                // A script that asks waits for a person too, and is listed by what runs there.
+                let asks = p.ask is .Some(_)
+                if p.agent.is_empty() && !asks { continue }
+                let state: State = if (asks || p.urgent) && p.ended is .None { .NeedsYou } else { pane_state(p) ?? .Unknown }
+                let name = if p.agent.is_empty() { work_name(p, "") } else { p.agent.clone() }
+                if state != .Unknown && !d.staffed.contains(c.session.id) { d.staffed.push(c.session.id) }
+                if state == .NeedsYou { d.waiting += 1 }
+                if state == .Done { d.done += 1 }
+                let place = whereabouts(c.tabs[i], p, c.home)
+                d.list(Agent { pane: p.id.clone(), place: if place.is_empty() { "${i + 1}" } else { place }, name, state, unseen: unseen_of(c, p) }, true)
+            }
+        }
+    }
+}
+
+/// The words of the filter row, each a button: which agents, then whose machine once there are others.
+/// The first three fit in 13 columns, with room to pad in 17, or in 21 beside a machine.
+fn filter_pieces(t: Theme, d: SideData, w: u64) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    if w < 13 { return out }
+    let machine = !d.on.is_empty() || !d.hosts.is_empty()
+    let pad = if w >= (if machine { 21 } else { 17 }) { " " } else { "" }
+    let scopes: [bphux.state.AgentScope; 3] = [.All, .Session, .NeedsYou]
+    let words = ["all", "this", "need"]
+    for i in 0..3 {
+        if pad.is_empty() && i > 0 { out.push(inked(" ", t.fg(DIM))) }
+        let p = inked("${pad}${words[i]}${pad}", if scopes[i] == d.scope { t.selected(t.bold(ACCENT)) } else { t.fg(DIM) })
+        p.hit = .Scope { scope: scopes[i] }
+        out.push(p)
+    }
+    let used = strip_width_of(out) + (if pad.is_empty() { 1 } else { 0 })
+    if machine && w >= used + 3 {
+        if pad.is_empty() { out.push(inked(" ", t.fg(DIM))) }
+        let p = inked(clip("${pad}@${if d.on.is_empty() { "all" } else { d.on.clone() }}", w - used), if d.on.is_empty() { t.fg(DIM) } else { t.selected(t.bold(ACCENT)) })
+        p.hit = .Machine { host: d.next_machine() }
+        out.push(p)
+    }
+    out
+}
+
+/// All machines, this one, each linked one with an agent, and all again.
+fn SideData.next_machine(d: SideData) -> str {
+    if d.on.is_empty() { return "here" }
+    let at = if d.on == "here" { 0 } else { match d.hosts.find_index({ h => h == d.on }) { .Some(i) => i + 1, .None => d.hosts.len() } }
+    if at < d.hosts.len() { d.hosts[at].clone() } else { "all" }
+}
+
+fn draw_filter(mut f: Frame, t: Theme, d: SideData, x: u64, y: u64, w: u64, under: vt.Style) {
+    let _ = write_pieces(mut f, x, y, x + w, filter_pieces(t, d, w), under)
+}
+
+fn draw_agent(mut f: Frame, t: Theme, a: Agent, x: u64, y: u64, w: u64, under: vt.Style) {
+    let mark = unseen_piece(t, a.unseen, .Some(a.state))
+    let host = if a.pane.host.is_empty() { "" } else { "${a.pane.host} " }
+    let room = w - std.num.min(w, (if mark is .Some(_) { 4 } else { 2 }) + width(host))
+    let name_w = width(a.name) + 1
+    let budget = std.num.max(room - std.num.min(room, name_w), room / 2)
+    let place = clip(a.place, budget)
+    let rest = room - std.num.min(room, width(place) + 1)
+    let left: Vec<Piece> = [inked("${t.mark(a.state)} ", t.state_style(a.state)), inked(host, t.fg(CHORD)), inked(place, t.fg(TEXT))]
+    if mark is .Some(m) { left.push(inked(" ${m.text}", m.style)) }
+    let right: Vec<Piece> = []
+    let name = clip(a.name, rest)
+    if !name.is_empty() { right.push(inked(name, t.fg(DIM))) }
+    write_justified(mut f, x, y, w, left, right, under)
+}

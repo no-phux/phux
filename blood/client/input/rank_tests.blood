@@ -1,0 +1,37 @@
+/// The cases of crates/phux-design/src/palette/tests.rs.
+namespace bphux.input
+
+fn ranked(query: str, labels: Vec<str>) -> str {
+    let rows = [bphux.state.Choice { label: l.clone(), action: .Dismiss } for l in labels]
+    std.text.join([rows[i].label.clone() for i in matching(rows, query)], ", ")
+}
+
+test "what is typed finds the rows Rust's lists find, in its order" {
+    let sides: Vec<str> = ["Tabs on the left", "Tabs on the right", "Focus pane on the left", "New tab"]
+    let set: Vec<str> = ["Close Other Tabs", "Select All", "Settings", "Copy Settings"]
+    let cases: Vec<(str, Vec<str>, str)> = [
+        ("ns", ["Rename session", "Next session", "New session"], "New session, Next session"),
+        ("left tab", sides.clone(), "Tabs on the left"),
+        ("tab left", sides.clone(), "Tabs on the left"),
+        ("tab nowhere", sides.clone(), ""),
+        ("detach", ["Detach other clients", "Split right", "Detach", "Close tab (detaches)"], "Detach, Detach other clients, Close tab (detaches)"),
+        ("zoom", ["Zoom pane to fill the tab", "Zoom pane"], "Zoom pane, Zoom pane to fill the tab"),
+        ("Tab", ["new tab"], ""),
+        ("tab", ["New Tab"], "New Tab"),
+        ("split", ["Split right", "Split below"], "Split right, Split below"),
+        ("", ["b", "a", "c"], "b, a, c"),
+        ("   ", ["b", "a"], "b, a"),
+        ("日本", ["日本語 tab"], "日本語 tab"),
+        ("ÉÉ", ["éé", "ÉÉ"], "ÉÉ"),
+        ("x", [""], ""),
+        ("set", set.clone(), "Settings, Copy Settings"),
+        ("stngs", set.clone(), "Settings, Copy Settings"),
+        ("ct", ["Close Other Tabs"], "Close Other Tabs"),
+    ]
+    for c in cases { std.test.assert_eq("${c.0}: ${ranked(c.0, c.1)}", ranked(c.0, c.1), c.2) }
+}
+
+test "a row is found by its detail, after the rows whose label says it" {
+    let rows: Vec<bphux.state.Choice> = [bphux.state.Choice { label: "api", detail: "~/work/deploy", action: .Dismiss }, bphux.state.Choice { label: "deploy", action: .Dismiss }]
+    assert matching(rows, "deploy") == [1u64, 0] && matching(rows, "api deploy") == [0u64]
+}

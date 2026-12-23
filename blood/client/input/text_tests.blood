@@ -58,3 +58,13 @@ test "a search goes on from the cursor and round the ends, whatever the case" {
     assert find(t, "foo", pos(0, 0), true) is .Some(h) && h.abs_row == 1
     assert find(t, "nope", pos(0, 0), true) is .None
 }
+
+test "a key that a terminal names without its text still types it" {
+    for (bytes, text) in [("\x1b[32;2u", " "), ("\x1b[32;65u", " "), ("\x1b[57404u", "5"), ("\x1b[57404;129u", "5"), ("\x1b[57413u", "+"), ("\x1b[57414u", ""), ("\x1b[32;5u", ""), ("\x1b[32;2:3u", ""), ("\x1b[9;2u", ""), (" ", " ")] {
+        let d = Decoder.new()
+        let out: Vec<Event> = []
+        d.feed(std.bytes.of_str(bytes), mut out)
+        let .Key { key } = out[0].clone() else { assert false; return }
+        std.test.assert_eq(bytes[1..], with_text(key).text, text)
+    }
+}

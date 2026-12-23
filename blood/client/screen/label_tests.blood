@@ -48,6 +48,11 @@ test "a tab nobody named is called by what runs in it" {
     }
     c.tabs = [tab_of("logs", leaf_of(1), 1)]
     assert tab_name(c, c.tabs[0]) == "logs"
+    c.panes[0].foreground = ""
+    c.panes[0].cwd = ""
+    c.tabs = [tab_of("logs", leaf_of(1), 1), tab_of("", leaf_of(1), 1), tab_of("7", leaf_of(1), 1), tab_of("", leaf_of(9), 9)]
+    for i in 0..4 { c.tabs[i].id = [i.to_u8()] }
+    assert tab_name(c, c.tabs[1]) == "2" && tab_name(c, c.tabs[2]) == "7" && tab_name(c, c.tabs[3]) == "4"
 }
 
 test "a pane's title marks its end or its question, not its agent's work" {

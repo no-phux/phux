@@ -1,0 +1,58 @@
+/// What the server keeps about panes and about itself, as it comes in.
+namespace bphux.state
+
+fn Core.metadata_value(mut c: Core, body: [u8]) {
+    let n = bphux.uint(body, 1).to_u32()
+    let .Some(at) = c.waiting.find_index({ w => w.request == n }) else { return }
+    let w = c.waiting.remove(at) ?? { return }
+    if w.why is .Record { pane, key } { c.record(pane, key, bphux.field(body, 2) ?? b"") }
+    if w.why is .ProjectTag { c.project_tag(bphux.field(body, 2) ?? b"") }
+    if w.why is .Machine { c.machine = machine_name(bphux.field(body, 2) ?? b""); c.client.here = c.machine.clone() }
+}
+
+fn Core.metadata_changed(mut c: Core, body: [u8]) fails { std.Malformed } {
+    let scope = bphux.field(body, 1) ?? b""
+    let key = text_of(body, 2)
+    // Someone ran `phux config reload`. A key taken away asks for nothing.
+    if key == RELOAD_KEY { if scope == b"\x02" && bphux.field(body, 3) is .Some(_) { c.reload = true }; return }
+    if key == PROJECT_KEY { if scope == b"\x02" { c.project_tag(bphux.field(body, 3) ?? b"") }; return }
+    if (key != AGENT_KEY && key != ASKED_KEY && key != OCCUPANT_KEY && key != UNSEEN_KEY && key != NOTE_KEY && key != NOTIFY_KEY) || scope.len() < 1 || scope[0] != 0 { return }
+    let at: u64 = 1
+    let pane = bphux.read_pane(scope, mut at)?
+    c.record(pane, key, bphux.field(body, 3) ?? b"")
+}
+
+/// Both records are JSON objects, absent when the pane has no agent or its program is not known.
+fn Core.record(mut c: Core, id: PaneId, key: str, json: [u8]) {
+    if key == UNSEEN_KEY { c.set_mark(id, json); return }
+    if key == NOTIFY_KEY { c.set_quiet(id, json); return }
+    if key == NOTE_KEY { c.noted(id, json); return }
+    let v = std.json.decode_bytes<std.json.Value>(json) ?? std.json.Value.Null
+    let .Some(i) = c.pane_at(id) else {
+        if key == AGENT_KEY { c.peer_record(id, v) }
+        if key == ASKED_KEY { if c.peers.find_index({ p => p.pane == id }) is .Some(k) { c.peers[k].asks_there = json == b"1"; c.count_peers() } }
+        return
+    }
+    if key == ASKED_KEY { c.client.panes[i].asks_there = json == b"1"; c.client.panes[i].urgent = c.client.panes[i].high || c.client.panes[i].asks_there; return }
+    if key == OCCUPANT_KEY {
+        c.client.panes[i].foreground = word(v, "foreground")
+        c.client.panes[i].asker_gone = yes(v, "is_pane_shell") && !yes(v, "line_mode")
+    } else {
+        c.client.panes[i].agent = word(v, "name")
+        c.client.panes[i].high = word(v, "attention") == "high"
+        c.client.panes[i].urgent = c.client.panes[i].high || c.client.panes[i].asks_there
+        let state = word(v, "state")
+        if state != c.client.panes[i].agent_state { c.client.panes[i].seen = false }
+        c.client.panes[i].agent_state = move state
+    }
+}
+
+fn yes(v: std.json.Value, key: str) -> bool {
+    let .Some(x) = v.get_view(key) else { return false }
+    x.as_bool() ?? false
+}
+
+fn word(v: std.json.Value, key: str) -> str {
+    let .Some(x) = v.get_view(key) else { return "" }
+    x.as_str() ?? ""
+}

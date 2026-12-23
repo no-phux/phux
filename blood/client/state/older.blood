@@ -1,0 +1,65 @@
+/// A pane from the server's own state of it: its older rows, which come after it can be used, and what
+/// to do when the state cannot be read.
+namespace bphux.state
+
+/// A pane that is sent again is usually being resized, and will be sent again soon.
+const SETTLED_NS: u64 = 250_000_000
+
+/// The pane `i` was just sent whole.
+fn Core.restored(mut c: Core, i: u64) {
+    if c.client.panes[i].replica.unreadable { c.unread(i); return }
+    let again = c.client.panes[i].replica.again
+    if !again { return }
+    if std.mem.take(mut c.client.panes[i].replica.older) is .Some(o) {
+        o.due_ns = c.now_ns + SETTLED_NS
+        c.client.panes[i].replica.older = .Some(move o)
+    }
+}
+
+/// The state of the pane `i`, or a page of its history, could not be read. The client attaches again
+/// and asks for replays, which every server can send; but only once, and not for a pane of a linked
+/// machine, which would then not come at all. Otherwise that pane alone is the worse for it.
+fn Core.unread(mut c: Core, i: u64) {
+    c.client.panes[i].replica.unreadable = false
+    let id = c.client.panes[i].id.clone()
+    if c.plain || !id.host.is_empty() { c.say(.Failure, "pane ${selector(id)} came in a form this client cannot read"); return }
+    c.plain = true
+    if c.go is .None { c.go = .Some(.Id { id: c.client.session.id }) }
+}
+
+/// Asks for the next page of every pane that has one, one at a time.
+fn Core.settle_history(mut c: Core) {
+    for i in 0..c.client.panes.len() {
+        let .Some(o) = std.mem.take(mut c.client.panes[i].replica.older) else { continue }
+        // Someone looking back does not wait for the size to settle.
+        if !o.asked && (c.now_ns >= o.due_ns || c.client.panes[i].scroll > 0) {
+            o.asked = true
+            bphux.ask_history(mut c.out, c.client.panes[i].id, c.client.panes[i].replica.gen, o.cursor, o.bytes, o.rows)
+        }
+        c.client.panes[i].replica.older = .Some(move o)
+    }
+}
+
+/// Older rows came, or they were refused.
+fn Core.older_rows(mut c: Core, i: u64, kind: u8, body: [u8]) {
+    let added = c.client.panes[i].replica.page(kind, body, c.now_ns)
+    if c.client.panes[i].replica.unreadable { c.unread(i) }
+    if added == 0 { return }
+    c.loose = true
+    c.moved_down(i, added)
+}
+
+/// `added` rows came in front of the oldest one of the pane `i`. What counts from there moves with them.
+fn Core.moved_down(mut c: Core, i: u64, added: u64) {
+    let id = c.client.panes[i].id.clone()
+    if std.mem.take(mut c.client.copy) is .Some(k) {
+        if k.pane == id && k.cursor.row == 0 && k.anchor is .None {
+            // Whoever went to the oldest line means the oldest of all.
+            c.scroll_pane(i, .Top)
+        } else if k.pane == id {
+            k.cursor.row += added
+            if k.anchor is .Some(a) { k.anchor = .Some(Pos { row: a.row + added, col: a.col }) }
+        }
+        c.client.copy = .Some(move k)
+    }
+}

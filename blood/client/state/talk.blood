@@ -1,7 +1,7 @@
 /// The dialogue with a plugin's action, `stdio-v1`: JSON lines, one request at a time, and a reply to
 /// each. Shapes and bounds are those of `crates/phux-plugin/src/wire.rs`. No I/O; whoever runs the
 /// action feeds it what the action printed, and carries out what it asks.
-namespace bphux.net
+namespace bphux.state
 
 const MOST_FRAME: u64 = 65536
 const MOST_TALK: u64 = 1048576
@@ -18,8 +18,8 @@ enum Effect {
     ReadScreen,
     ListPaths { query: str },
     FocusPane { pane: str },
-    ResizePane { to: bphux.state.Direction, cells: u64 },
-    OpenPane { pane: str, place: bphux.state.PluginPlace },
+    ResizePane { to: Direction, cells: u64 },
+    OpenPane { pane: str, place: PluginPlace },
     ClosePane { handle: str },
     Paste { text: str },
     Notify { text: str, failure: bool },
@@ -146,12 +146,12 @@ fn effect_of(e: std.json.Value) -> Option<Effect> {
         "focus_pane" => { if !only(e, ["effect", "pane"]) { return .None }; .Some(.FocusPane { pane: text_at(e, "pane")? }) },
         "resize_pane" => {
             if !only(e, ["effect", "direction", "amount"]) { return .None }
-            let to: bphux.state.Direction = match text_at(e, "direction")? { "left" => .Left, "right" => .Right, "up" => .Up, "down" => .Down, _ => { return .None } }
+            let to: Direction = match text_at(e, "direction")? { "left" => .Left, "right" => .Right, "up" => .Up, "down" => .Down, _ => { return .None } }
             .Some(.ResizePane { to, cells: e.get_view("amount")?.as_u64()? })
         },
         "open_pane" => {
             if !only(e, ["effect", "pane", "placement"]) { return .None }
-            let place: bphux.state.PluginPlace = match text_at(e, "placement")? { "overlay" => .Overlay, "split" => .Split, "tab" => .Tab, "zoomed" => .Zoomed, _ => { return .None } }
+            let place: PluginPlace = match text_at(e, "placement")? { "overlay" => .Overlay, "split" => .Split, "tab" => .Tab, "zoomed" => .Zoomed, _ => { return .None } }
             .Some(.OpenPane { pane: text_at(e, "pane")?, place })
         },
         "close_pane" => { if !only(e, ["effect", "handle"]) { return .None }; .Some(.ClosePane { handle: text_at(e, "handle")? }) },

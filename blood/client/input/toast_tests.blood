@@ -1,0 +1,13 @@
+namespace bphux.input
+
+test "a notification goes at any key, which does nothing else" {
+    let r = Rig.new("")
+    for key in ["x", "\r", "\x1b[A"] {
+        r.core.act(.Show { overlay: .Toast { title: "Build", lines: ["done"] } })
+        r.send(key)
+        assert r.core.client.overlay is .None
+    }
+    std.test.assert_eq("typed ${r.typed()}", r.typed(), "")
+    r.send("y")
+    std.test.assert_eq("typed ${r.typed()}", r.typed(), "y")
+}

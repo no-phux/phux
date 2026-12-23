@@ -9,13 +9,12 @@ const round = (echo: number[], frames = 60, typing = 80): Measure => ({
   typing,
 });
 
-test("a letter may take half as long again as in the Rust client", () => {
-  expect(
-    overLimits({ idle: { rust: [round([1, 1, 1])], blood: [round([1.5, 1.5, 1.5])] } }),
-  ).toEqual([]);
-  expect(
-    overLimits({ idle: { rust: [round([1, 1, 1])], blood: [round([1.6, 1.6, 1.6])] } }),
-  ).toEqual(["idle: echo p50 ms 1.60, Rust 1.00"]);
+test("a letter is too slow when it takes half as long again and a millisecond more", () => {
+  const over = (rust: number, blood: number): string[] =>
+    overLimits({ idle: { rust: [round([rust])], blood: [round([blood])] } });
+  expect(over(0.5, 1.4)).toEqual([]);
+  expect(over(4, 5.5)).toEqual([]);
+  expect(over(1, 2.1)).toEqual(["idle: echo p50 ms 2.10, Rust 1.00"]);
 });
 
 test("one bad round does not decide", () => {

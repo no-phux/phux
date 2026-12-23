@@ -1,0 +1,63 @@
+/// What covers the panes and takes the keys.
+namespace bphux.state
+
+/// One line of a menu, and what choosing it does.
+pub struct Choice { pub label: str, pub detail: str = "", pub action: Action }
+
+/// What covers the panes and takes the keys.
+pub enum Overlay {
+    /// The keys that can follow the prefix.
+    WhichKey,
+    Help { scroll: u64 },
+    /// A fuzzy list: palette, tab picker, session picker. `chosen` counts the rows that match.
+    /// `foot` stands in the frame in place of the count of rows.
+    Menu { title: str, filter: str, chosen: u64, rows: Vec<Choice>, foot: str = "" },
+    /// `selected`: the text it opened with is as yet untouched, and typing replaces it. `note` is why
+    /// Enter did nothing. `title` is a plugin's, for `Ask.Plugin`.
+    Prompt { ask: Ask, text: str, cursor: u64, selected: bool = false, note: str = "", title: str = "" },
+    /// Runs `yes` when confirmed.
+    Confirm { text: str, yes: Action },
+    /// Numbers on every pane; a digit focuses one.
+    PaneNumbers,
+    /// The keyboard is in the sidebar, on this row of it.
+    SidebarCursor { row: u64 },
+    /// Something to read once. Any key closes it and still does what it does.
+    Card { title: str, lines: Vec<str> },
+    /// The same, but that key does nothing else: it may have been meant for the pane.
+    Toast { title: str, lines: Vec<str> },
+    /// Something to read in full, `scroll` rows down, with keys of its own that close it and do
+    /// something. `foot` names them.
+    Sheet { title: str, lines: Vec<str>, scroll: u64, keys: Vec<(u32, Action)>, foot: str },
+    /// A pane wants a link opened here.
+    Link { link: LinkAsk },
+    /// Something was asked of the server and its answer takes this one's place. Escape gives up.
+    Wait { text: str },
+    /// Paths on `pane`'s machine, to type one into it: those of the directory `root`, or found under
+    /// it with a `query`. `found` is what `bphux.input.path_rows` makes rows of, and `chosen` counts them.
+    Paths { pane: PaneId, root: str, query: str, cursor: u64, chosen: u64, found: Option<PathsFound> },
+}
+
+/// Directories as the server listed them, each with whether it is a link. `cut` when there are more.
+pub struct Folder {
+    pub path: str,
+    pub parent: Option<str> = .None,
+    pub entries: Vec<(str, bool)> = [],
+    pub cut: bool = false,
+    pub host: str = "",
+    /// Why there is no listing: 0 not found, 1 not permitted, 2 not a directory, and its words.
+    pub refused: Option<(u8, str)> = .None,
+}
+
+/// The answer to one `FindPaths`. A row's kind is 0 for a file, 1 a directory, 2 a link; `status` 0
+/// complete, 1 while the machine still indexes, else cut off. `refused` is empty or says why not.
+pub struct PathsFound {
+    pub root: str,
+    pub parent: Option<str> = .None,
+    pub rows: Vec<(str, u8)> = [],
+    pub status: u8 = 0,
+    pub refused: str = "",
+}
+
+/// What a typed line is for.
+@derive(Copy, Eq, Show)
+pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession, FindInPanes, NewWorktree, Popup, Plugin }
