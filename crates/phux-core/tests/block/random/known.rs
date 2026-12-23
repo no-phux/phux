@@ -516,3 +516,31 @@ fn a_run_that_was_lost_and_is_back_stops_after_all() {
     assert!(world.faults.is_empty(), "{:#?}", world.faults);
     assert_eq!(world.count["RunResumed"], (1, 0));
 }
+
+/// Its creator lost a run it was to stop, and is the one to say so when it has
+/// it again: the server asks nobody meanwhile, as it does for its own.
+#[test]
+fn a_stop_of_what_a_creator_runs_waits_for_the_creator() {
+    let outside = || New { facts: 1, ..NEW };
+    let says = |word| Act::Report(FIRST, word, Which::Current, Voice::Creator);
+    let heir = Heir {
+        run: FIRST,
+        stopped: true,
+        restarted: false,
+        gone: false,
+        wrong: None,
+        says: Ok(Word::Saved(false)),
+    };
+    for before in 0..2 {
+        // Every other report names a process.
+        let mut history = vec![open(outside(), At::NewTab(None, None))];
+        history.extend((0..before).map(|_| session(1)));
+        history.extend([says(Word::Started), Act::Heir(heir)]);
+        history.extend([says(Word::Lost), says(Word::Resumed)]);
+        let history: Vec<_> = history.into_iter().map(|act| on(0, act)).collect();
+        let world = play(&history, true);
+        assert!(world.faults.is_empty(), "{:#?}", world.faults);
+        assert_eq!(world.count["RunLost"], (1, 0));
+        assert_eq!(world.count["RunResumed"], (1, 0));
+    }
+}

@@ -109,8 +109,17 @@ pub fn is_true(case: &Case<'_>, block: BlockKey, generation: CreatorGeneration) 
 }
 
 /// Whether an announcement, which goes to the newest registration here, is
-/// about a run that a later one had before it went.
+/// about a run that a later one had before it went, or a withdrawal is.
 pub fn had_later(case: &Case<'_>) -> bool {
     let claim = claim(case).filter(|_| matches!(case.op, Op::Open { .. }));
-    claim.is_some_and(|(_, run, claimed)| claimed.is_some_and(|by| by < run.generation))
+    let own = claim.is_some_and(|(_, run, claimed)| claimed.is_some_and(|by| by < run.generation));
+    // Taking a block back also settles an earlier run that must still stop.
+    let by = case.ask.caller.creator.as_ref();
+    let mut stops = case.before.stops.values();
+    let earlier = stops.any(|stop| {
+        let named = matches!(case.op, Op::Withdraw { block, .. } if *block == stop.block);
+        let by = by.filter(|by| by.name == stop.creator);
+        named && by.is_some_and(|by| by.generation < stop.run.generation)
+    });
+    own || earlier
 }
