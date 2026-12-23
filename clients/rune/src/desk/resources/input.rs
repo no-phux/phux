@@ -138,6 +138,12 @@ impl Desk {
         self.document_input_frame(&id).is_some().then_some(id)
     }
 
+    /// Whether the shown resource is a document that takes no typing.
+    pub(in crate::desk) fn shows_untypable_document(&self) -> bool {
+        self.shown_resource()
+            .is_some_and(|id| self.is_document(id) && self.document_input_frame(id).is_none())
+    }
+
     /// Cmd+V over a surface that takes input: this machine's clipboard
     /// goes to the host's and the host presses its paste chord. False when
     /// no such surface is on screen.
@@ -216,6 +222,13 @@ impl Desk {
         if let Some([x, y]) = frame_point([0.0, 0.0, w, h], frame, [x, y]) {
             self.send_document_input(id, DocumentInput::Click { x, y });
         }
+        // A phone has no keys of its own: a tap brings its keyboard, as a
+        // tap on a terminal does.
+        // ponytail: any tap raises it; ask the tree whether a field took
+        // focus if a keyboard over a plain button gets in the way.
+        if let Some(phone) = self.phone.as_mut() {
+            phone.keyboard = true;
+        }
     }
 
     /// A press that went down at `from` and came up at `to`, in an area
@@ -259,17 +272,39 @@ impl Desk {
         true
     }
 
+    /// Text from a phone keyboard while a surface that takes input is shown;
+    /// true when the document took it. A lone newline is Return, as a
+    /// system keyboard sends it.
+    pub(in crate::desk) fn document_text(&mut self, text: &str) -> bool {
+        let key = match text {
+            "\n" | "\r" => Key::Enter,
+            "\t" => Key::Tab,
+            "\u{8}" | "\u{7f}" => Key::Backspace,
+            _ => Key::Text(text.into()),
+        };
+        self.document_typed_key(&key, Mods::default())
+    }
+
+    /// A key from the drawn keyboard or the accessory bar, for a shown
+    /// surface that takes input.
+    pub(in crate::desk) fn document_soft(&mut self, soft: &super::super::phone::Soft) -> bool {
+        match soft {
+            super::super::phone::Soft::Char(c) => self.document_text(&c.to_string()),
+            super::super::phone::Soft::Key(key) => self.document_typed_key(key, Mods::default()),
+        }
+    }
+
+    fn document_typed_key(&mut self, key: &Key, mods: Mods) -> bool {
+        let Some(id) = self.shown_input_document() else {
+            return false;
+        };
+        document_typed(key, mods).is_some_and(|intent| self.send_document_input(&id, intent))
+    }
+
     /// A key nothing else took, while a surface that takes input is shown;
     /// true when the document took it.
     pub(in crate::desk) fn document_key(&mut self, event: &rune::KeyEvent) -> bool {
-        let Some(id) = self.shown_resource().cloned() else {
-            return false;
-        };
-        if self.document_input_frame(&id).is_none() {
-            return false;
-        }
-        document_typed(&event.key, event.mods)
-            .is_some_and(|intent| self.send_document_input(&id, intent))
+        self.document_typed_key(&event.key, event.mods)
     }
 
     /// Settle a reply to a send; true when it was one.
