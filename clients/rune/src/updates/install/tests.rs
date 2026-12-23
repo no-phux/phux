@@ -164,12 +164,10 @@ fn swap_from(
 fn recorder(dir: &Path) -> (PathBuf, PathBuf) {
     let script = dir.join("open.sh");
     let out = dir.join("opened");
-    fs::write(
+    crate::test_support::script(
         &script,
-        format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n", out.display()),
-    )
-    .unwrap();
-    run(Command::new("/bin/chmod").arg("+x").arg(&script), "chmod").unwrap();
+        &format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n", out.display()),
+    );
     (script, out)
 }
 
@@ -277,8 +275,7 @@ fn a_failed_swap_keeps_the_old_app() {
 
 /// `what` is the body of a stand-in binary: `$1` is its first argument.
 fn fake_binary(path: &Path, what: &str) {
-    fs::write(path, format!("#!/bin/sh\n{what}\n")).unwrap();
-    run(Command::new("/bin/chmod").arg("+x").arg(path), "chmod").unwrap();
+    crate::test_support::script(path, &format!("#!/bin/sh\n{what}\n"));
 }
 
 /// Answers `--version`, and draws a frame where `--snap` says.
