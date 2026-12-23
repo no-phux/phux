@@ -1,0 +1,78 @@
+/// One line of text being typed: a name, a filter, a search.
+namespace bphux.input
+
+struct Line { text: str = "", at: u64 = 0 }
+
+fn Line.of(text: str, at: u64) -> Line { Line { text: text.clone(), at: std.num.min(at, text.len()) } }
+
+fn Line.back(l: Line) -> u64 {
+    let i = l.at
+    while i > 0 {
+        i -= 1
+        if l.text.is_char_boundary(i) { break }
+    }
+    i
+}
+
+fn Line.ahead(l: Line) -> u64 {
+    let i = l.at
+    while i < l.text.len() {
+        i += 1
+        if l.text.is_char_boundary(i) { break }
+    }
+    i
+}
+
+fn Line.cut(mut l: Line, from: u64, to: u64) {
+    l.text = "${l.text[..from]}${l.text[to..]}"
+    l.at = from
+}
+
+/// Control characters are left out: a pasted line break does not end the line.
+fn Line.insert(mut l: Line, text: str) {
+    let clean = ""
+    for c in text.chars() {
+        let n: u32 = c
+        if n >= 32 && !(n >= 127 && n < 160) { std.text.push_scalar(mut clean, n) }
+    }
+    l.text = "${l.text[..l.at]}${clean}${l.text[l.at..]}"
+    l.at += clean.len()
+}
+
+/// False when `k` is not an editing key.
+fn Line.key(mut l: Line, k: bphux.state.Key) -> bool {
+    if k.mods & CTRL != 0 {
+        match k.code {
+            K_A => { l.at = 0 },
+            K_E => { l.at = l.text.len() },
+            K_B => { l.at = l.back() },
+            K_F => { l.at = l.ahead() },
+            K_H | K_BACKSPACE => l.cut(l.back(), l.at),
+            K_D => l.cut(l.at, l.ahead()),
+            K_U => l.cut(0, l.at),
+            K_K => l.cut(l.at, l.text.len()),
+            K_W => {
+                let from = l.at
+                let word = Line.of(l.text, l.at)
+                while word.at > 0 && l.text.byte(word.back()) == ' ' { word.at = word.back() }
+                while word.at > 0 && l.text.byte(word.back()) != ' ' { word.at = word.back() }
+                l.cut(word.at, from)
+            },
+            _ => return false,
+        }
+        return true
+    }
+    match k.code {
+        K_BACKSPACE => l.cut(l.back(), l.at),
+        K_DELETE => l.cut(l.at, l.ahead()),
+        K_LEFT => { l.at = l.back() },
+        K_RIGHT => { l.at = l.ahead() },
+        K_HOME => { l.at = 0 },
+        K_END => { l.at = l.text.len() },
+        _ => {
+            if k.text.is_empty() || k.mods & (ALT | SUPER) != 0 { return false }
+            l.insert(k.text)
+        },
+    }
+    true
+}

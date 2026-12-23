@@ -1,0 +1,98 @@
+namespace bphux
+
+/// The rows from `from` to `to` as the server sends them, one a line, and a prompt.
+fn sent(from: u64, to: u64, cols: u64) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    for n in from..to + 1 {
+        let row = "line ${n} of it"
+        b.push_str("\x1b[0m${row}")
+        for _ in row.len()..cols { b.push_str(" ") }
+        b.push_str("\r\n")
+    }
+    b.push_str("\x1b[0m$ ")
+    unpadded(b, cols)
+}
+
+fn shown(b: [u8], rows: u64, cols: u64) -> vt.Terminal {
+    let t = vt.Terminal.new(rows, cols)
+    t.feed(b)
+    t
+}
+
+test "a pane sent again keeps the lines the server left out" {
+    let old = shown(sent(1, 4000, 100), 30, 100)
+    let again = sent(2972, 4000, 49)
+    let t = keep_history(mut old, shown(again, 30, 49), again) ?? { assert false; return }
+    assert t.rows() == 30 && t.cols() == 49
+    // Every line once, in order, and the screen as it was sent.
+    assert t.scrollback_len() == 4001 - 30
+    assert t.scrollback_row_text(0).trim() == "line 1 of it"
+    assert t.scrollback_row_text(2970).trim() == "line 2971 of it" && t.scrollback_row_text(2971).trim() == "line 2972 of it"
+    assert t.row_text(28).trim() == "line 4000 of it" && t.row_text(29).trim() == "$"
+}
+
+test "output that came since is kept, and cleared or unrelated history does not come back" {
+    let old = shown(sent(1, 4000, 100), 30, 100)
+    let more = sent(3100, 4128, 100)
+    let t = keep_history(mut old, shown(more, 30, 100), more) ?? { assert false; return }
+    assert t.scrollback_row_text(3099).trim() == "line 3100 of it" && t.scrollback_len() == 4129 - 30
+    let few = sent(3990, 4000, 100)
+    assert keep_history(mut old, shown(few, 5, 100), few) is .None
+    let other = sent(8000, 9100, 100)
+    assert keep_history(mut old, shown(other, 30, 100), other) is .None
+}
+
+/// What the server sends of a pane whose program has the whole screen.
+fn full_screen(text: str) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_str("\x1b[!p\x1b[2J\x1b[H\x1b[?47l\x1b[?1047l\x1b[?1049h\x1b[1;1H\x1b[0m${text}")
+    b
+}
+
+test "the normal screen and its history outlive a resize under a full-screen program" {
+    let t = shown(sent(1, 4000, 100), 30, 100)
+    t.feed(b"vim\r\n\x1b[?1049h\x1b[H\x1b[2Jwide")
+    cover(mut t, 20, 60, full_screen("narrow"))
+    assert t.modes.screen is .Alternate && t.rows() == 20 && t.cols() == 60
+    assert t.row_text(0).trim() == "narrow" && t.row_text(1).trim() == ""
+    t.feed(b"\x1b[?1049lnext")
+    assert t.scrollback_len() + 20 == 4002
+    assert t.scrollback_row_text(0).trim() == "line 1 of it"
+    assert t.row_text(17).trim() == "line 4000 of it" && t.row_text(18).trim() == "$ vim" && t.row_text(19).trim() == "next"
+}
+
+test "a program that opens or ends during the resize costs no history" {
+    let t = shown(sent(1, 4000, 100), 30, 100)
+    cover(mut t, 30, 60, full_screen("opened"))
+    assert t.row_text(0).trim() == "opened"
+    let again = sent(2972, 4000, 60)
+    let whole = keep_history(mut t, shown(again, 30, 60), again) ?? { assert false; return }
+    assert whole.modes.screen is .Primary && whole.scrollback_len() == 4001 - 30
+    assert whole.scrollback_row_text(0).trim() == "line 1 of it"
+}
+
+test "a pane keeps sixteen thousand rows, or sixteen megabytes of wide ones" {
+    let t = blank(30, 80)
+    t.feed(sent(1, 20000, 10))
+    assert t.scrollback_len() >= HISTORY_ROWS && t.scrollback_len() < HISTORY_ROWS + 900
+    let wide = blank(30, 200)
+    wide.feed(sent(1, 20000, 10))
+    assert wide.scrollback_len() > 10_000 && wide.scrollback_len() < 10_600
+}
+
+test "only plain spaces at the end of a row are padding" {
+    assert unpadded(b"\x1b[0ma  b   \r\n\x1b[31mc\x1b[0m  \r\n   \r\n$ ", 80) == b"\x1b[0ma  b\r\n\x1b[31mc\x1b[0m\r\n\r\n$ "
+    assert unpadded(b"\x1b[44m  \r\n\x1b[0m", 80) == b"\x1b[44m  \r\n\x1b[0m"
+}
+
+test "a full row and the text after it are one line again" {
+    let b = unpadded(b"\x1b[0mabcdef\r\n\x1b[0mgh    \r\n\x1b[0mabcde \r\nx\r\n", 6)
+    assert b.view_of() == b"\x1b[0mabcdef\x1b[0mgh\r\n\x1b[0mabcde\r\nx\r\n"
+    let t = shown(b, 6, 6)
+    assert t.row_text(0) == "abcdef" && t.row_text(1).trim() == "gh" && t.row_text(2).trim() == "abcde"
+    t.resize(6, 10)
+    assert t.row_text(0).trim() == "abcdefgh" && t.row_text(1).trim() == "abcde"
+    // Wide characters fill two cells, and a blank row stays one.
+    assert unpadded(std.bytes.of_str("ab\u{4f60}\u{597d}\r\nc\r\n"), 6).view_of() == std.bytes.of_str("ab\u{4f60}\u{597d}c\r\n")
+    assert unpadded(b"abcdef\r\n      \r\n", 6).view_of() == b"abcdef\r\n\r\n"
+}

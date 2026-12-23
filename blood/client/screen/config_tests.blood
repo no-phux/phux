@@ -1,0 +1,23 @@
+namespace bphux.screen
+
+fn red() -> vt.PackedColor { vt.PackedColor.rgb(255, 0, 0) }
+
+test "a config changes colors, sides and sizes" {
+    let l = Look.read("[theme]\naccent = \"#ff0000\"\n[status]\nposition = \"bottom\"\n[sidebar]\nposition = \"right\"\nwidth = 24\n[chrome]\ndim-unfocused = true", Outer {})
+    assert l.theme.slots[ACCENT] == red()
+    assert l.edge == .Bottom && l.side == .Right && l.width == 24 && l.dim_unfocused && l.rail
+    assert l.left.len() == 2 && l.right.len() == 4
+}
+
+test "later files win, and -append adds to a list" {
+    let base = "[theme]\naccent = \"#00ff00\"\nerror = \"#ff0000\"\n[sidebar]\nwidth = 30"
+    let own = "[theme]\naccent = \"#ff0000\"\n[status]\nright-append = [\"cwd\"]\nleft = []"
+    let l = Look.layered([base, "not = = toml", own], Outer {})
+    assert l.theme.slots[ACCENT] == red() && l.theme.slots[ERROR] == red()
+    assert l.width == 30 && l.right.len() == 5 && l.left.is_empty()
+}
+
+test "a config that does not parse leaves the shipped look" {
+    let l = Look.read("[theme", Outer {})
+    assert l.left.len() == 2 && l.width == 20 && l.prefix == "C-a"
+}

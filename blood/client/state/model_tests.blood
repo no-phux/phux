@@ -1,0 +1,16 @@
+namespace bphux.state
+
+fn leaf(id: u32) -> Node {
+    .Leaf { slot: Slot { entries: [Entry { entry: [], pane: PaneId.local(id) }] } }
+}
+
+test "slots come left to right" {
+    let n: Node = .Split {
+        dir: .Horizontal, ratio: 0.5,
+        first: .Split { dir: .Vertical, ratio: 0.5, first: leaf(1), second: leaf(2) },
+        second: leaf(3),
+    }
+    let got = n.slots()
+    assert got.len() == 3
+    for i in 0..3 { assert got[i].pane().id.to_u64() == i + 1 }
+}

@@ -1,0 +1,89 @@
+/// A client with a tab of panes, the real `Core` and the real `Screen` around an `Input`: what is
+/// typed goes in as bytes, and what the client is then is what a test looks at.
+namespace bphux.input
+
+struct Rig { core: bphux.state.Core, screen: bphux.screen.Screen, input: Input, now: u64 = 1000000000, did: Vec<bphux.state.Action> = [] }
+
+fn pid(n: u32) -> bphux.state.PaneId { bphux.state.PaneId.local(n) }
+
+fn leaf(n: u8) -> bphux.state.Node {
+    .Leaf { slot: bphux.state.Slot { entries: [bphux.state.Entry { entry: [n], pane: pid(n.to_u32()) }] } }
+}
+
+/// Panes 1 and 2 side by side in 81 columns, the first focused, and pane 3 in a tab of its own.
+fn Rig.new(config: str) -> Rig {
+    let core = bphux.state.Core.new(81, 25, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+    let root = bphux.state.Node.Split { dir: .Horizontal, ratio: 0.5, first: leaf(1), second: leaf(2) }
+    core.client.tabs.push(bphux.state.Tab { id: [1], root, focus: pid(1) })
+    core.client.tabs.push(bphux.state.Tab { id: [2], root: leaf(3), focus: pid(3) })
+    core.client.session = bphux.state.SessionRow { id: 1, name: "one" }
+    core.client.sessions = [bphux.state.SessionRow { id: 1, name: "one" }, bphux.state.SessionRow { id: 2, name: "two" }]
+    let screen = bphux.screen.Screen.new("", bphux.screen.Outer {})
+    for n in [1u32, 2, 3] {
+        let r = bphux.Replica.new(40, 24)
+        r.gen.bootstrap = 1
+        r.phase = .Live
+        core.client.panes.push(bphux.state.Pane { id: pid(n), replica: r })
+    }
+    for t in screen.placed(core.client) {
+        for i in 0..3u64 { if core.client.panes[i].id == t.pane { core.client.panes[i].replica.screen.resize(t.rect.h, t.rect.w) } }
+    }
+    Rig { core, screen, input: Input.new(config) }
+}
+
+/// There is no server here, so no layout for a change to be made to.
+fn Rig.settle(mut r: Rig) {
+    while r.input.next(r.core.client, r.screen, r.now) is .Some(acts) {
+        for a in acts {
+            if !(a is .ResizePane { .. } || a is .SetRatio { .. } || a is .MoveTab { .. } || a is .RenameTab { .. } || a is .MovePane { .. } || a is .HidePane { .. } || a is .ShowHidden) { r.core.act(a) }
+            r.did.push(a.clone())
+        }
+    }
+}
+
+/// Types `text` in one read. `did` then holds what it did.
+fn Rig.send(mut r: Rig, text: str) {
+    r.did.clear()
+    r.core.out.clear()
+    r.core.tty.clear()
+    r.input.feed(std.bytes.of_str(text), r.now)
+    r.settle()
+}
+
+fn Rig.wait(mut r: Rig, ms: u64) {
+    r.did.clear()
+    r.now += ms * 1000000
+    for a in r.input.tick(r.core.client, r.now) {
+        r.core.act(a)
+        r.did.push(a.clone())
+    }
+    r.settle()
+}
+
+/// What pane `n`'s program prints.
+fn Rig.print(mut r: Rig, n: u64, text: str) { r.core.client.panes[n - 1].replica.screen.feed_str(text) }
+
+/// The text of the keys sent to programs, `<code>` for one without text.
+fn Rig.typed(r: Rig) -> str {
+    let out = ""
+    for a in r.did { if a is .SendKey { key } { out.push(if key.text.is_empty() { "<${key.code.to_u64()}>" } else { key.text }) } }
+    out
+}
+
+/// The text now on the clipboard, decoded from what the terminal was sent.
+fn Rig.clip(r: Rig) -> str {
+    let sent = r.core.tty.to_str() ?? ""
+    let from = sent.find("\x1b]52;c;") ?? return ""
+    let rest = sent[from + 7..]
+    let end = rest.find("\x07") ?? return ""
+    std.text.from_utf8_lossy(std.enc.base64_decode_vec(rest[..end], .Standard) ?? [])
+}
+
+/// A mouse report at a cell of the terminal, `b` as SGR numbers buttons.
+fn sgr(b: u64, col: u64, row: u64, down: bool) -> str { "\x1b[<${b};${col + 1};${row + 1}${if down { "M" } else { "m" }}" }
+
+/// Where pane `n` is drawn.
+fn Rig.at(r: Rig, n: u32) -> bphux.state.Rect {
+    for t in r.screen.placed(r.core.client) { if t.pane == pid(n) { return t.rect } }
+    bphux.state.Rect {}
+}

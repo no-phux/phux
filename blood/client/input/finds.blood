@@ -1,0 +1,107 @@
+/// What a person looks for across the panes: links, and lines with a text in them
+/// (crates/phux-tui/src/attach/input_dispatch/run_action/urls.rs, crates/phux-client/src/search.rs).
+namespace bphux.input
+
+const MAX_LINKS: u64 = 200
+/// One noisy pane cannot fill the list.
+const FOUND_PER_PANE: u64 = 20
+const MAX_FOUND: u64 = 50
+/// Characters kept on each side of a match.
+const AROUND: u64 = 60
+
+/// The `http(s)://` links in `text`, last first, each once.
+fn links(text: str) -> Vec<str> {
+    let found: Vec<str> = []
+    let rest: view str = text
+    loop {
+        let at = rest.find("http") ?? { break }
+        let end = at
+        while end < rest.len() && !ends_link(rest.byte(end)) { end += 1 }
+        let next = std.num.max(end, at + 4)
+        // Prose punctuation after a link is not part of it.
+        while end > at && ".,;:!?)]}".contains(std.text.from_scalar(rest.byte(end - 1).to_u32())) { end -= 1 }
+        let link: view str = rest[at..end]
+        if (link.starts_with("http://") || link.starts_with("https://")) && link.contains(".") && !found.any({ l => l == link }) { found.push(link.to_owned()) }
+        rest = rest[next..]
+    }
+    found.reverse()
+    found.truncate(MAX_LINKS)
+    found
+}
+
+fn ends_link(b: u8) -> bool { b <= 32 || b == 127 || b == '"' || b == '\'' || b == '<' || b == '>' || b == '`' || b == '|' }
+
+fn link_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>) -> bphux.state.Action {
+    let rows: Vec<bphux.state.Choice> = []
+    if focus is .Some(id) { if c.pane(id) is .Some(p) { if p.replica.drawable() {
+        for l in links(all_text(p.replica.screen)) { rows.push(bphux.state.Choice { label: l.clone(), action: .CopyText { text: l.clone() } }) }
+    } } }
+    if rows.is_empty() { return .Say { text: "no links in this pane" } }
+    menu("Copy a link", move rows, 0)
+}
+
+/// A line with the text in it. `up` counts lines from the pane's last one with text, `nth` matches
+/// from the newest.
+struct Hit { up: u64, nth: u64, line: str }
+
+/// The lines that hold `needle`, last first. Letter case counts, as in `phux search`.
+fn lines_with(lines: Vec<str>, needle: str) -> Vec<Hit> {
+    let out: Vec<Hit> = []
+    if needle.is_empty() { return out }
+    // Blank rows under the prompt are not lines anyone counts up from.
+    let end = lines.len()
+    while end > 0 && lines[end - 1].is_empty() { end -= 1 }
+    let nth: u64 = 0
+    for up in 0..end {
+        let line = lines[end - 1 - up].clone()
+        let n = times_in(line, needle)
+        if n == 0 { continue }
+        out.push(Hit { up, nth, line: clipped(line, needle) })
+        nth += n
+        if out.len() == FOUND_PER_PANE { break }
+    }
+    out
+}
+
+fn times_in(line: str, needle: str) -> u64 {
+    let n: u64 = 0
+    let rest: view str = line
+    loop {
+        let at = rest.find(needle) ?? { return n }
+        n += 1
+        rest = rest[at + needle.len()..]
+    }
+}
+
+/// `line` with `AROUND` characters on each side of the first match, `…` where it was cut.
+fn clipped(line: str, needle: str) -> str {
+    let at = line.find(needle) ?? return line.clone()
+    let before = line[..at]
+    let after = line[at + needle.len()..]
+    let from = at
+    let n: u64 = 0
+    while from > 0 && n < AROUND { from -= 1; while from > 0 && line.byte(from) & 192 == 128 { from -= 1 }; n += 1 }
+    let to: u64 = 0
+    n = 0
+    while to < after.len() && n < AROUND { to += 1; while to < after.len() && after.byte(to) & 192 == 128 { to += 1 }; n += 1 }
+    "${if from > 0 { "…" } else { "" }}${before[from..]}${needle}${after[..to]}${if to < after.len() { "…" } else { "" }}".trim().clone()
+}
+
+/// What `find-in-panes` found: the lines nearest to the end of their pane first. Choosing one goes to
+/// its pane, in whatever session, and opens copy mode on it.
+pub fn found(text: str, panes: Vec<bphux.state.PaneText>) -> bphux.state.Action {
+    // How far up, which pane, and the hit.
+    let all: Vec<(u64, u64, Hit)> = []
+    for i in 0..panes.len() { for h in lines_with(panes[i].lines, text) { all.push((h.up, i, Hit { up: h.up, nth: h.nth, line: h.line.clone() })) } }
+    if all.is_empty() { return .Say { text: "No pane shows \"${text}\"." } }
+    all.sort_by { (a: (u64, u64, Hit), b: (u64, u64, Hit)) -> std.Ordering => if a.0 == b.0 { a.1.cmp(b.1) } else { a.0.cmp(b.0) } }
+    let rows: Vec<bphux.state.Choice> = []
+    for f in all {
+        if rows.len() == MAX_FOUND { break }
+        let p = panes[f.1]
+        let place = if p.session.is_empty() { pane_label(p.pane) } else { "${p.session} ${pane_label(p.pane)}" }
+        rows.push(bphux.state.Choice { label: f.2.line.clone(), detail: "${place} · ${f.0} up",
+            action: .FindJump { pane: p.pane.clone(), session: p.session.clone(), text: text.clone(), nth: f.2.nth } })
+    }
+    menu("\"${text}\" in all panes", move rows, 0)
+}

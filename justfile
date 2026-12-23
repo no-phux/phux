@@ -7,6 +7,7 @@
 #   just/test.just      unit, e2e, stress
 #   just/setup.just     doctor, toolchain, native smoke
 #   just/build.just     developer builds
+#   just/blood.just    the terminal client in Blood
 #   just/rune.just      the Rune desktop client, a workspace of its own
 #   just/perf.just      local observability
 #   just/release.just   packaging
@@ -16,6 +17,7 @@ import 'just/test.just'
 import 'just/setup.just'
 import 'just/build.just'
 import 'just/gates.just'
+import 'just/blood.just'
 import 'just/rune.just'
 import 'just/web.just'
 import 'just/perf.just'

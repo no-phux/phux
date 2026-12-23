@@ -1,0 +1,277 @@
+/// The colors and marks everything is drawn with. The slots and their names are the `[theme]`
+/// table's; `crates/phux-tui/src/render/theme` is the same map in Rust.
+namespace bphux.screen
+
+@derive(Copy, Eq, Show)
+pub enum Depth { True, Palette256, Named16, Mono }
+
+/// What is known about the terminal this is drawn on.
+@derive(Copy, Eq, Show)
+pub struct Outer {
+    pub depth: Depth = .True,
+    /// Marks from ASCII, for locales where the round ones may take two columns.
+    pub ascii: bool = false,
+    /// The terminal's answers to OSC 10 and OSC 11.
+    pub foreground: Option<Rgb> = .None,
+    pub background: Option<Rgb> = .None,
+    /// `COLORFGBG` says the background is light. Used when OSC 11 was not answered.
+    pub light: bool = false,
+    /// The theme `theme_choice` names, `.None` for the house look.
+    pub theme: Option<Palette> = .None,
+}
+
+/// Reads the terminal's kind from its environment; pass "" for a variable that is not set.
+/// `locale` is the first of `LC_ALL`, `LC_CTYPE` and `LANG` that is.
+pub fn Outer.from_env(no_color: str, term: str, colorterm: str, locale: str, colorfgbg: str) -> Outer {
+    Outer {
+        depth: depth_of(no_color, std.text.ascii_lower_str(term), std.text.ascii_lower_str(colorterm)),
+        ascii: is_ascii_locale(std.text.ascii_lower_str(locale)),
+        light: is_light(colorfgbg),
+    }
+}
+
+fn depth_of(no_color: str, term: str, colorterm: str) -> Depth {
+    if !no_color.is_empty() || term == "dumb" { return .Mono }
+    if colorterm == "truecolor" || colorterm == "24bit" { return .True }
+    if term == "xterm-phux" || term == "xterm-ghostty" || term.ends_with("-direct") { return .True }
+    if term.contains("256") { return .Palette256 }
+    // No name at all is a pipe or a test, not a terminal with few colors.
+    if term.is_empty() { return .True }
+    .Named16
+}
+
+fn is_ascii_locale(locale: str) -> bool {
+    if locale.is_empty() || locale == "c" || locale == "posix" { return false }
+    if locale.starts_with("zh") || locale.starts_with("ja") || locale.starts_with("ko") { return true }
+    !(locale.contains("utf-8") || locale.contains("utf8"))
+}
+
+fn is_light(colorfgbg: str) -> bool {
+    let last = ""
+    for part in colorfgbg.split(";") { last = part.trim() }
+    let n = number(last) ?? 0
+    n == 7 || (n >= 9 && n <= 15)
+}
+
+fn number(s: str) -> Option<u64> {
+    let n: Option<u64> = try std.num.parse_u64(s)
+    n
+}
+
+/// The themed slots, in the order of `SLOTS`.
+@derive(Copy)
+pub struct Theme {
+    pub slots: [vt.PackedColor; 24],
+    pub depth: Depth,
+    pub ascii: bool,
+    /// The colors were worked out against the terminal's real background, so chrome may sit on it.
+    pub grounded: bool,
+}
+
+const SLOTS: [str; 24] = [
+    "accent", "chord", "action", "dim", "border", "title", "section_header", "error", "surface",
+    "shadow", "selection_fg", "selection_bg", "attention", "sidebar_section", "agent_idle",
+    "agent_working", "agent_blocked", "agent_done", "agent_failed", "divider", "divider_focus",
+    "pane_title", "pane_title_focus", "text",
+]
+
+pub const ACCENT: u64 = 0
+pub const CHORD: u64 = 1
+pub const ACTION: u64 = 2
+pub const DIM: u64 = 3
+pub const BORDER: u64 = 4
+pub const TITLE: u64 = 5
+pub const SECTION_HEADER: u64 = 6
+pub const ERROR: u64 = 7
+pub const SURFACE: u64 = 8
+pub const SHADOW: u64 = 9
+pub const SELECTION_FG: u64 = 10
+pub const SELECTION_BG: u64 = 11
+pub const ATTENTION: u64 = 12
+pub const SIDEBAR_SECTION: u64 = 13
+pub const AGENT_IDLE: u64 = 14
+pub const AGENT_WORKING: u64 = 15
+pub const AGENT_BLOCKED: u64 = 16
+pub const AGENT_DONE: u64 = 17
+pub const AGENT_FAILED: u64 = 18
+pub const DIVIDER: u64 = 19
+pub const DIVIDER_FOCUS: u64 = 20
+pub const PANE_TITLE: u64 = 21
+pub const PANE_TITLE_FOCUS: u64 = 22
+pub const TEXT: u64 = 23
+
+fn packed(c: Rgb) -> vt.PackedColor { vt.PackedColor.rgb(c.r, c.g, c.b) }
+
+/// The chosen theme for this terminal, or the house look.
+pub fn Theme.chosen(o: Outer) -> Theme {
+    let .Some(p) = o.theme else { return Theme.house(o) }
+    // Only the terminal can say that it shows the theme's own background.
+    Theme.of(solve(p), o, o.background == .Some(p.bg))
+}
+
+/// The house look for this terminal.
+pub fn Theme.house(o: Outer) -> Theme {
+    if o.background is .Some(bg) {
+        let fg = o.foreground ?? Rgb.hex(if is_dark(bg) { 0xECE9E2 } else { 0x141C27 })
+        return Theme.of(house_on(bg, fg), o, true)
+    }
+    Theme.of(house_look(!o.light), o, false)
+}
+
+pub fn Theme.of(r: Roles, o: Outer, grounded: bool) -> Theme {
+    let reset = vt.PackedColor.default()
+    let slots: [Option<Rgb>; 24] = [
+        .Some(r.accent), .Some(r.text), .Some(r.accent), .Some(r.dim), .Some(r.faint), .Some(r.text),
+        .Some(r.dim), .Some(r.failed), .Some(r.surface), .None, .Some(r.selection_fg),
+        .Some(r.selection_bg), .Some(r.needs_you), .Some(r.faint), .Some(r.idle), .Some(r.working),
+        .Some(r.needs_you), .Some(r.done), .Some(r.failed), .Some(r.faint), .Some(r.accent),
+        .Some(r.dim), .Some(r.accent), .Some(r.text),
+    ]
+    let t = Theme { slots: [reset; 24], depth: o.depth, ascii: o.ascii, grounded }
+    for i in 0..24 {
+        let .Some(c) = slots[i] else { continue }
+        t.slots[i] = match o.depth {
+            .True => packed(c),
+            .Palette256 => vt.PackedColor.indexed(fit256(r, grounded, i, c)),
+            .Named16 => named16(i, r.dark, grounded),
+            .Mono => reset,
+        }
+    }
+    t
+}
+
+fn named16(slot: u64, dark: bool, grounded: bool) -> vt.PackedColor {
+    let gray: u8 = 7
+    let faint: u8 = if dark { gray } else { 8 }
+    if slot == DIM || slot == SECTION_HEADER || slot == PANE_TITLE {
+        return if dark && grounded { vt.PackedColor.indexed(gray) } else { vt.PackedColor.default() }
+    }
+    if slot == SIDEBAR_SECTION || slot == BORDER || slot == DIVIDER || slot == AGENT_IDLE { return vt.PackedColor.indexed(faint) }
+    if slot == ACCENT || slot == ACTION || slot == DIVIDER_FOCUS || slot == PANE_TITLE_FOCUS { return vt.PackedColor.indexed(6) }
+    if slot == ATTENTION || slot == AGENT_BLOCKED { return vt.PackedColor.indexed(3) }
+    if slot == AGENT_WORKING { return vt.PackedColor.indexed(if dark { 12 } else { 4 }) }
+    if slot == AGENT_DONE { return vt.PackedColor.indexed(2) }
+    if slot == AGENT_FAILED || slot == ERROR { return vt.PackedColor.indexed(1) }
+    // No fill is safe under every color of an unknown palette, so a selection is reverse video.
+    vt.PackedColor.default()
+}
+
+/// One of the 256 palette's fixed colors, 16 to 255.
+fn xterm(i: u64) -> Rgb {
+    if i >= 232 {
+        let v = (8 + (i - 232) * 10).to_u8()
+        return Rgb { r: v, g: v, b: v }
+    }
+    let cube: [u8; 6] = [0, 95, 135, 175, 215, 255]
+    let n = i - 16
+    Rgb { r: cube[n / 36], g: cube[n / 6 % 6], b: cube[n % 6] }
+}
+
+fn nearest256(c: Rgb) -> u8 {
+    let best: u64 = 16
+    let least: i64 = 1000000
+    for i in 16..256 {
+        let x = xterm(i)
+        let dr = c.r.to_i64() - x.r.to_i64()
+        let dg = c.g.to_i64() - x.g.to_i64()
+        let db = c.b.to_i64() - x.b.to_i64()
+        let far = dr * dr + dg * dg + db * db
+        if far < least {
+            least = far
+            best = i
+        }
+    }
+    best.to_u8()
+}
+
+/// The palette color for a slot. Text steps away from the background until it reads on the
+/// palette's version of what is under it, as far as the exact color did.
+fn fit256(r: Roles, grounded: bool, slot: u64, c: Rgb) -> u8 {
+    if slot == SURFACE || slot == SELECTION_BG { return nearest256(c) }
+    let under: Vec<Rgb> = [xterm(nearest256(if slot == SELECTION_FG { r.selection_bg } else { r.surface }).to_u64())]
+    if grounded && slot != SELECTION_FG { under.push(r.ground) }
+    let bar = std.f64.min(FLOOR, worst(c, under))
+    let i = nearest256(c)
+    for step in 1..11 {
+        if worst(xterm(i.to_u64()), under) >= bar { break }
+        i = nearest256(mix(c, if r.dark { WHITE } else { BLACK }, step.to_f64() / 10.0))
+    }
+    i
+}
+
+/// A color as the config writes it: a name, `#rrggbb`, or a palette index.
+pub fn parse_color(spec: str) -> Option<vt.PackedColor> {
+    let names = [
+        "black", "red", "green", "yellow", "blue", "magenta", "cyan", "gray", "darkgray", "lightred",
+        "lightgreen", "lightyellow", "lightblue", "lightmagenta", "lightcyan", "white",
+    ]
+    let name = std.text.ascii_lower_str(spec).replace(" ", "").replace("-", "").replace("_", "").replace("bright", "light")
+        .replace("grey", "gray").replace("silver", "gray").replace("lightblack", "darkgray")
+        .replace("lightwhite", "white").replace("lightgray", "white")
+    if name == "reset" { return .Some(vt.PackedColor.default()) }
+    for i in 0..16 { if names[i] == name { return .Some(vt.PackedColor.indexed(i.to_u8())) } }
+    if number(spec) is .Some(n) {
+        return if n < 256 { .Some(vt.PackedColor.indexed(n.to_u8())) } else { .None }
+    }
+    if spec.len() != 7 || !spec.starts_with("#") { return .None }
+    let digits: Option<u64> = try std.num.parse_u64_radix(spec[1..7], 16)
+    let .Some(v) = digits else { return .None }
+    .Some(packed(Rgb.hex(v.to_u32())))
+}
+
+pub fn slot_named(name: str) -> Option<u64> {
+    for i in 0..24 { if SLOTS[i] == name { return .Some(i) } }
+    .None
+}
+
+pub fn Theme.fg(t: Theme, slot: u64) -> vt.Style { vt.Style { fg: t.slots[slot], ..vt.Style.default() } }
+
+pub fn Theme.bold(t: Theme, slot: u64) -> vt.Style {
+    vt.Style { fg: t.slots[slot], attrs: vt.ATTR_BOLD, ..vt.Style.default() }
+}
+
+/// Text on the sidebar's and the bar's own background.
+pub fn Theme.bed(t: Theme) -> vt.Style {
+    vt.Style { fg: t.slots[TEXT], bg: t.slots[SURFACE], ..vt.Style.default() }
+}
+
+/// What goes under rules and titles: nothing when the colors suit the terminal's own background,
+/// else the surface, because no color is safe on an unknown one.
+pub fn Theme.ground(t: Theme) -> vt.PackedColor {
+    if !t.grounded && (t.depth == .True || t.depth == .Palette256) { t.slots[SURFACE] } else { vt.PackedColor.default() }
+}
+
+pub fn Theme.reverses(t: Theme) -> bool { t.depth == .Named16 || t.depth == .Mono }
+
+/// `s` as a selected row.
+pub fn Theme.selected(t: Theme, s: vt.Style) -> vt.Style {
+    let out = s
+    out.bg = t.slots[SELECTION_BG]
+    if t.reverses() { out.attrs |= vt.ATTR_REVERSE }
+    out
+}
+
+/// A filled badge: the surface color, bold, on a status color.
+pub fn Theme.chip(t: Theme, slot: u64) -> vt.Style {
+    let attrs = if t.depth == .Mono { vt.ATTR_BOLD | vt.ATTR_REVERSE } else { vt.ATTR_BOLD }
+    vt.Style { fg: t.slots[SURFACE], bg: t.slots[slot], attrs, ..vt.Style.default() }
+}
+
+@derive(Copy, Eq, Show)
+pub enum State { NeedsYou, Failed, Done, Working, Idle, Unknown, Ended, Bell }
+
+pub fn Theme.mark(t: Theme, s: State) -> str {
+    if t.ascii {
+        return match s {
+            .NeedsYou => "*", .Failed => "x", .Done => "+", .Working => "~",
+            .Idle => "o", .Unknown => ".", .Ended => "-", .Bell => "!",
+        }
+    }
+    match s {
+        .NeedsYou => "●", .Failed => "×", .Done => "✓", .Working => "◔",
+        .Idle => "○", .Unknown => "·", .Ended => "–", .Bell => "•",
+    }
+}
+
+/// `s` as it is drawn on the terminal's own background.
+fn Theme.over(t: Theme, s: vt.Style) -> vt.Style { vt.Style { bg: t.ground(), ..s } }

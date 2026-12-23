@@ -1,0 +1,61 @@
+/// The text form golden tests compare, the same as `golden/main.rs` prints.
+namespace bphux.input
+
+fn put_hex(mut out: std.bytes.Bytes, bytes: [u8]) {
+    for b in bytes { out.push_hex(b.to_u64(), 2, .Lower) }
+}
+
+fn show_event(e: Event, mut out: std.bytes.Bytes) {
+    match e {
+        .Key { key } => {
+            out.push_str("k")
+            out.push_str(match key.press { .Down => "", .Repeat => "*", .Release => "^" })
+            out.push_str("${key.code.to_u64()},${key.mods.to_u64()},${key.consumed.to_u64()},")
+            put_hex(mut out, key.text)
+            if key.unshifted is .Some(c) { out.push_str(",${c.to_u64()}") } else { out.push_str(",-") }
+        },
+        .Mouse { mouse } => {
+            out.push_str(match mouse.kind { .Down => "md", .Up => "mu", .Move => "mm" })
+            out.push_str("${mouse.button.to_u64()},${mouse.mods.to_u64()},${mouse.col},${mouse.row}")
+        },
+        .Focus { gained } => out.push_str(if gained { "f1" } else { "f0" }),
+        .Paste { data } => {
+            out.push_str("p")
+            put_hex(mut out, data)
+        },
+        // phux's parser keeps these apart from the events, so they are not in the golden text.
+        .Clipboard { .. } | .HostColor { .. } | .SchemeChanged => {},
+    }
+}
+
+fn unhex(s: str) -> Vec<u8> {
+    let digit = "0123456789abcdef"
+    let out: Vec<u8> = []
+    let d: [u8] = digit
+    for i in 0..s.len() / 2 {
+        let hi = std.bytes.find_byte(d, 0, 16, s.byte(i * 2))
+        let lo = std.bytes.find_byte(d, 0, 16, s.byte(i * 2 + 1))
+        out.push((hi * 16 + lo).to_u8())
+    }
+    out
+}
+
+fn show_events(events: Vec<Event>) -> str {
+    let out = std.bytes.Bytes.new()
+    for e in events {
+        let from = out.len()
+        show_event(e, mut out)
+        if out.len() > from { out.push_byte(' ') }
+    }
+    let text = out.to_str() ?? ""
+    text.trim()
+}
+
+/// What a fresh decoder makes of `bytes`, with silence after them.
+fn read_all(bytes: [u8]) -> str {
+    let d = Decoder.new()
+    let out: Vec<Event> = []
+    d.feed(bytes, mut out)
+    d.flush(mut out)
+    show_events(out)
+}

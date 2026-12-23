@@ -1,0 +1,213 @@
+namespace bphux.screen
+
+const NOON: i64 = 1766491200
+
+/// A pane whose terminal fills `cols` by `rows` and has shown `text`.
+fn pane_with(id: u32, cols: u64, rows: u64, text: str) -> bphux.state.Pane {
+    let r = bphux.Replica.new(cols, rows)
+    r.screen.feed_str(text)
+    r.phase = .Live
+    r.gen.bootstrap = 1
+    bphux.state.Pane { id: bphux.state.PaneId.local(id), cwd: "/srv/app", replica: r }
+}
+
+fn leaf_of(id: u32) -> bphux.state.Node {
+    .Leaf { slot: bphux.state.Slot { entries: [bphux.state.Entry { entry: [], pane: bphux.state.PaneId.local(id) }] } }
+}
+
+fn tab_of(name: str, move root: bphux.state.Node, focus: u32) -> bphux.state.Tab {
+    bphux.state.Tab { id: [], name: name.clone(), root, focus: bphux.state.PaneId.local(focus) }
+}
+
+/// Two panes side by side in the first of two tabs.
+fn two_panes(cols: u64, rows: u64) -> bphux.state.Client {
+    let c = bphux.state.Client.new(cols, rows)
+    c.connection = .Attached
+    c.session = bphux.state.SessionRow { id: 1, name: "work" }
+    c.sessions = [bphux.state.SessionRow { id: 1, name: "work" }, bphux.state.SessionRow { id: 2, name: "home" }]
+    c.tabs = [
+        tab_of("edit", .Split { dir: .Horizontal, ratio: 0.5, first: leaf_of(1), second: leaf_of(2) }, 2),
+        tab_of("logs", leaf_of(3), 3),
+    ]
+    c.panes = [pane_with(1, 40, 20, "left"), pane_with(2, 39, 20, "\x1b[31mright\x1b[0m$ "), pane_with(3, 80, 20, "")]
+    c.panes[0].agent = "claude"
+    c.panes[0].agent_state = "working"
+    c
+}
+
+fn rows_of(f: Frame) -> str {
+    let out = ""
+    for y in 0..f.rows { out.push(std.text.trim_end(f.row_text(y))); out.push("\n") }
+    out
+}
+
+fn draw_to(mut s: Screen, mut t: vt.Terminal, c: bphux.state.Client) -> u64 {
+    let out = std.bytes.Bytes.new()
+    s.draw(c, NOON, mut out)
+    t.feed(out)
+    out.len()
+}
+
+test "two panes with a sidebar and the bar on top" {
+    let s = Screen.new("", Outer {})
+    let c = two_panes(80, 12)
+    c.sidebar = true
+    let t = s.look.theme
+    let f = s.frame(c, NOON)
+    assert f.row_text(0).starts_with(" Agents          1 │ 0 edit   1 logs  + ")
+    assert f.row_text(0).ends_with("work Tue 12:00  + session ")
+    assert f.row_text(1).starts_with("  all  this  need  ├─ ◔ claude · app ─────────────┬─ app ───")
+    assert f.row_text(2).contains("left") && f.row_text(2).contains("│right$")
+    // The focused pane's frame is lit, and its own cells keep their colors.
+    assert f.at(50, 1).style.fg == t.slots[DIVIDER_FOCUS]
+    assert f.at(20, 1).style.fg == t.slots[DIVIDER]
+    assert f.at(50, 4).glyph == 0x2502 && f.at(50, 4).style.fg == t.slots[DIVIDER_FOCUS]
+    assert f.at(51, 2).style.fg == vt.PackedColor.indexed(1)
+    // The cursor follows the prompt of the focused pane, whose terminal is wider than its cells.
+    assert f.cursor == .Some(Cursor { x: 58, y: 2, code: 2 })
+}
+
+test "drawing twice writes nothing, and typing one letter writes little" {
+    let s = Screen.new("", Outer {})
+    let term = vt.Terminal.new(12, 80)
+    let c = two_panes(80, 12)
+    let _ = draw_to(mut s, mut term, c)
+    assert_shows(term, s.shown)
+    assert draw_to(mut s, mut term, c) == 0
+    c.panes[1].replica.screen.feed_str("x")
+    assert draw_to(mut s, mut term, c) < 64
+    assert_shows(term, s.shown)
+    s.reset()
+    assert draw_to(mut s, mut term, c) > 500
+    assert_shows(term, s.shown)
+}
+
+test "a wide character cut by a pane's edge is a blank" {
+    let s = Screen.new("", Outer {})
+    let c = two_panes(21, 8)
+    // The left pane is ten columns; its terminal still has eleven.
+    c.panes[0] = pane_with(1, 11, 5, "\x1b[44m123456789日")
+    let f = s.frame(c, NOON)
+    assert f.text_at(8, 2) == "9" && f.text_at(9, 2) == " "
+    assert f.at(9, 2).style.bg == vt.PackedColor.indexed(4)
+    assert f.at(10, 2).glyph == 0x2502
+}
+
+test "a terminal smaller than its pane is centered" {
+    assert letterbox(bphux.state.Rect { x: 10, y: 2, w: 21, h: 10 }, 10, 5) == bphux.state.Rect { x: 15, y: 4, w: 10, h: 5 }
+    assert letterbox(bphux.state.Rect { x: 0, y: 0, w: 8, h: 4 }, 80, 24) == bphux.state.Rect { x: 0, y: 0, w: 8, h: 4 }
+}
+
+test "the mouse finds what is drawn" {
+    let s = Screen.new("", Outer {})
+    let c = two_panes(80, 12)
+    c.sidebar = true
+    assert s.hit(c, 21, 0) == .Tab { index: 0 }
+    assert s.hit(c, 31, 0) == .Tab { index: 1 }
+    assert s.hit(c, 38, 0) == .Button { action: "new-tab" }
+    assert s.hit(c, 50, 5) == .Divider { path: [], upright: true, area: bphux.state.Rect { x: 20, y: 2, w: 60, h: 10 } }
+    assert s.hit(c, 51, 3) == .Pane { pane: bphux.state.PaneId.local(2), col: 0, row: 1 }
+    assert s.hit(c, 3, 2) == .Pane { pane: bphux.state.PaneId.local(1), col: 0, row: 0 }
+    assert s.hit(c, 19, 11) == .Button { action: "toggle-sidebar" }
+    assert s.hit(c, 3, 11) == .Button { action: "new-tab" }
+}
+
+test "an ended pane says how it ended" {
+    let s = Screen.new("", Outer {})
+    let c = two_panes(80, 12)
+    c.panes[1].ended = .Some(bphux.state.Ended { status: .Some(3) })
+    let f = s.frame(c, NOON)
+    assert f.row_text(1).ends_with(" exited 3 ─")
+    assert f.row_text(1).contains("× app")
+    assert f.row_text(0).contains("[ exited 3 ]") && f.row_text(0).contains("edit ×3")
+    assert f.cursor == .None
+}
+
+test "a notice and a pending key lie over the bar's right end" {
+    let s = Screen.new("", Outer {})
+    let c = two_panes(80, 12)
+    c.notices.push(bphux.state.Notice { level: .Info, text: "copied", until_ns: 0 })
+    c.pending = "C-a"
+    assert s.frame(c, NOON).row_text(0).ends_with("  copied   C-a ")
+    c.connection = .Lost { why: "closed", tries: 2 }
+    assert s.frame(c, NOON).row_text(0).contains("lost the server: closed · trying again (2)")
+}
+
+test "every size can be drawn" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    let s = Screen.new("[sidebar]\nrail = true\nposition = \"${if t.pick(2) == 0 { "left" } else { "right" }}\"", Outer {})
+    let cols = 1 + t.pick(120)
+    let rows = 1 + t.pick(30)
+    let term = vt.Terminal.new(rows, cols)
+    let c = two_panes(cols, rows)
+    for _ in 0..6 {
+        c.sidebar = t.pick(2) == 0
+        c.active = t.pick(2)
+        c.tabs[0].zoomed = t.pick(3) == 0
+        let _ = draw_to(mut s, mut term, c)
+        assert_shows(term, s.shown)
+        for _ in 0..20 { let _ = s.hit(c, t.pick(cols), t.pick(rows)) }
+    }
+}
+
+test "copy mode marks its cells and says what is selected" {
+    let s = Screen.new("", Outer {})
+    let c = two_panes(80, 12)
+    c.copy = .Some(bphux.state.Copy { pane: bphux.state.PaneId.local(2), cursor: bphux.state.Pos { row: 0, col: 4 }, anchor: .Some(bphux.state.Pos { row: 0, col: 1 }) })
+    let f = s.frame(c, NOON)
+    assert f.row_text(11).ends_with("  ⏎ copy · / find · tab block · esc ")
+    assert f.row_text(11).contains(" Copy mode · linear · 4 cells  ")
+    let marked = ""
+    for x in 0..f.cols { if f.at(x, 2).style.attrs & vt.ATTR_REVERSE != 0 { marked.push(f.text_at(x, 2)) } }
+    assert marked == "ight"
+}
+
+test "a search that finds nothing says so" {
+    let copy = bphux.state.Copy { pane: bphux.state.PaneId.local(1), cursor: bphux.state.Pos {}, search: "foo", search_back: false }
+    assert copy_text(copy) == " Copy mode · linear · 1 cell · /foo "
+    copy.missed = true
+    assert copy_text(copy) == " Copy mode · linear · 1 cell · /foo: no match "
+}
+
+test "panes that share their input say so" {
+    let s = Screen.new("[sidebar]\nrail = false", Outer {})
+    let c = two_panes(80, 12)
+    c.sync_panes = true
+    let f = s.frame(c, NOON)
+    assert f.row_text(1).contains("─ [sync] app ─")
+}
+
+test "the sidebar's filter lists who it says, and its cursor stops where a press would work" {
+    let s = Screen.new("", Outer {})
+    let c = bphux.state.Client.new(100, 24)
+    c.connection = .Attached
+    c.sidebar = true
+    c.session = bphux.state.SessionRow { id: 1, name: "work" }
+    c.tabs = [tab_of("edit", .Split { dir: .Horizontal, ratio: 0.5, first: leaf_of(1), second: leaf_of(2) }, 1)]
+    for i in 1..3 { c.panes.push(pane_with(i.to_u32(), 30, 20, "")) }
+    c.panes[0].agent = "claude"
+    c.panes[0].agent_state = "working"
+    c.panes[1].agent = "codex"
+    c.panes[1].agent_state = "done"
+    assert s.side_fits(c)
+    let stops = s.side_stops(c)
+    assert stops[0] == (0, .Button { action: "agent-fleet" })
+    assert stops[1] == (1, .Scope { scope: .All })
+    assert stops[2].0 == 2 && stops[2].1 is .Pane { .. } && stops[3].1 is .Pane { .. }
+    assert stops[stops.len() - 1] == (23, .Button { action: "new-tab" })
+    assert s.hit(c, 8, 1) == .Scope { scope: .Session } && s.hit(c, 14, 1) == .Scope { scope: .NeedsYou }
+
+    c.agents_shown = .NeedsYou
+    assert s.frame(c, NOON).row_text(2).contains("codex")
+    // The session still counts whoever the filter leaves out or lets through.
+    c.panes[1].seen = true
+    c.overlay = .Some(.SidebarCursor { row: 0 })
+    let f = s.frame(c, NOON)
+    assert f.row_text(2).contains("none need you") && f.cursor == .None
+    assert has_attr(f.at(0, 0).style, vt.ATTR_REVERSE) && !has_attr(f.at(0, 1).style, vt.ATTR_REVERSE)
+    assert s.side_stops(c)[0] == (0, .Button { action: "agent-fleet" })
+    c.overlay = .Some(.SidebarCursor { row: 99 })
+    let _ = s.frame(c, NOON)
+    c.sidebar = false
+    assert s.side_stops(c).is_empty()
+}

@@ -271,7 +271,7 @@ platforms reject `--open` with exit 2.
 
 Only `direct-release` is mutable. Other sources allow `--check` but refuse
 even `--dry-run` before fetching (exit 2): `nix` → `update_immutable_store`;
-`homebrew`/`cargo`/`pacman`/`apt`/`dnf` → `update_package_managed`; `unknown`
+`homebrew`/`cargo`/`mise`/`pacman`/`apt`/`dnf` → `update_package_managed`; `unknown`
 → `update_source_unsupported`. `native_command` is null for `direct-release`
 and `unknown`.
 

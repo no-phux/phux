@@ -1,0 +1,217 @@
+/// Turning the server's layout into the tabs this client shows, and changing it. Changes wait in
+/// `Edit`s that name tabs and dividers by entry, so they can be made again on a newer layout.
+namespace bphux.state
+
+pub enum Edit {
+    /// The divider between the entries `a` and `b`.
+    Ratio { a: Vec<u8>, b: Vec<u8>, ratio: f32 },
+    Move { tab: Vec<u8>, to: u64 },
+    Rename { tab: Vec<u8>, name: str },
+    /// `entry` leaves its place and shares the one of `beside`, on its right.
+    Beside { entry: Vec<u8>, beside: Vec<u8> },
+    Hide { entry: Vec<u8> },
+    /// New tabs at the end, one for each entry; `tab` and `entry` are new ids.
+    Show { tabs: Vec<NewTab> },
+}
+
+pub struct NewTab { pub tab: Vec<u8>, pub entry: Vec<u8>, pub key: Vec<u8> }
+
+fn DocSlot.has(s: DocSlot, entry: [u8]) -> bool { s.entries.any { e => e.entry == entry } }
+
+fn DocNode.has(n: DocNode, entry: [u8]) -> bool {
+    match n {
+        .Leaf { slot } => slot.has(entry),
+        .Split { first, second, .. } => first.has(entry) || second.has(entry),
+    }
+}
+
+fn with_ratio(move n: DocNode, a: [u8], b: [u8], to: f32) -> DocNode {
+    match move n {
+        .Leaf { slot } => .Leaf { slot },
+        .Split { dir, ratio, first, second } => {
+            if first.has(a) && first.has(b) {
+                let next = with_ratio(move first, a, b, to)
+                return .Split { dir, ratio, first: next, second }
+            }
+            if second.has(a) && second.has(b) {
+                let next = with_ratio(move second, a, b, to)
+                return .Split { dir, ratio, first, second: next }
+            }
+            let ours = first.has(a) && second.has(b)
+            .Split { dir, ratio: if ours { to } else { ratio }, first, second }
+        },
+    }
+}
+
+pub fn Doc.edit(mut d: Doc, e: Edit) {
+    match e {
+        .Ratio { a, b, ratio } => {
+            let groups = std.mem.take(mut d.groups)
+            for g in move groups {
+                let DocGroup { id, name, root, locked } = move g
+                d.groups.push(DocGroup { id, name, root: with_ratio(move root, a, b, ratio), locked })
+            }
+        },
+        .Move { tab, to } => {
+            if d.groups.find_index({ g => g.id == tab }) is .Some(from) {
+                let g = d.groups.remove(from) ?? { return }
+                d.groups.insert(std.num.min(to, d.groups.len()), move g) ?? {}
+            }
+        },
+        .Hide { entry } => {
+            let groups = std.mem.take(mut d.groups)
+            for g in move groups {
+                let DocGroup { id, name, root, locked } = move g
+                if without(move root, entry) is .Some(rest) { d.groups.push(DocGroup { id, name, root: rest.clone(), locked }) }
+            }
+        },
+        .Show { tabs } => {
+            for t in tabs {
+                let slot = DocSlot { entries: [DocEntry { entry: t.entry.clone(), key: t.key.clone() }] }
+                d.groups.push(DocGroup { id: t.tab.clone(), root: .Leaf { slot } })
+            }
+        },
+        .Beside { entry, beside } => {
+            let e: Option<DocEntry> = .None
+            let there = false
+            for g in d.groups {
+                if g.root.find(entry) is .Some(x) { e = .Some(x) }
+                if g.root.has(beside) { there = true }
+            }
+            let .Some(moved) = move e else { return }
+            if !there || entry == beside { return }
+            let groups = std.mem.take(mut d.groups)
+            for g in move groups {
+                let DocGroup { id, name, root, locked } = move g
+                // A tab left with nothing goes.
+                if without(move root, entry) is .Some(rest) {
+                    d.groups.push(DocGroup { id, name, root: with_beside(rest.clone(), beside, moved), locked })
+                }
+            }
+        },
+        .Rename { tab, name } => {
+            if d.groups.find_index({ g => g.id == tab }) is .Some(i) {
+                d.groups[i].name = if name.is_empty() { .None } else { .Some(name.clone()) }
+            }
+        },
+    }
+}
+
+fn DocNode.find(n: DocNode, entry: [u8]) -> Option<DocEntry> {
+    match n {
+        .Leaf { slot } => {
+            for e in slot.entries { if e.entry == entry { return .Some(e.clone()) } }
+            .None
+        },
+        .Split { first, second, .. } => { if first.find(entry) is .Some(e) { return .Some(e) }; second.find(entry) },
+    }
+}
+
+/// The tree less one entry; `.None` when nothing is left of it.
+fn without(move n: DocNode, entry: [u8]) -> Option<DocNode> {
+    match move n {
+        .Leaf { slot } => {
+            let s = move slot
+            if s.entries.find_index({ e => e.entry == entry }) is .Some(i) {
+                let _ = s.entries.remove(i) ?? { return .None }
+                if s.entries.is_empty() { return .None }
+                if i < s.stored || s.stored == s.entries.len() { s.stored -= 1 }
+            }
+            .Some(.Leaf { slot: s })
+        },
+        .Split { dir, ratio, first, second } => {
+            let a = without(move first, entry)
+            let b = without(move second, entry)
+            let .Some(x) = move a else { return b }
+            let .Some(y) = move b else { return .Some(x) }
+            .Some(.Split { dir, ratio, first: x, second: y })
+        },
+    }
+}
+
+fn with_beside(move n: DocNode, beside: [u8], e: DocEntry) -> DocNode {
+    match move n {
+        .Leaf { slot } => {
+            if !slot.has(beside) { return .Leaf { slot } }
+            let right: DocNode = .Leaf { slot: DocSlot { entries: [e.clone()] } }
+            .Split { dir: .Horizontal, ratio: 0.5, first: .Leaf { slot }, second: right }
+        },
+        .Split { dir, ratio, first, second } => {
+            let a = with_beside(move first, beside, e)
+            let b = with_beside(move second, beside, e)
+            .Split { dir, ratio, first: a, second: b }
+        },
+    }
+}
+
+fn live_pane(e: DocEntry, members: [Member]) -> Option<PaneId> {
+    if e.far is .Some(p) { return .Some(p.clone()) }
+    for m in members { if m.key == e.key { return m.live.clone() } }
+    .None
+}
+
+/// The tree with every entry whose terminal is running. `.None` when none is.
+fn project_node(n: DocNode, members: [Member], old: Option<view Tab>) -> Option<Node> {
+    match n {
+        .Leaf { slot } => {
+            let entries: Vec<Entry> = []
+            let stored: u64 = 0
+            for i in 0..slot.entries.len() {
+                if live_pane(slot.entries[i], members) is .Some(pane) {
+                    if i == slot.stored { stored = entries.len() }
+                    entries.push(Entry { entry: slot.entries[i].entry.clone(), pane })
+                }
+            }
+            if entries.is_empty() { return .None }
+            let shown = kept(entries, old) ?? stored
+            .Some(.Leaf { slot: Slot { entries, shown, stored } })
+        },
+        .Split { dir, ratio, first, second } => {
+            let a = project_node(first, members, old)
+            let b = project_node(second, members, old)
+            let .Some(x) = move a else { return b }
+            let .Some(y) = move b else { return .Some(x) }
+            .Some(.Split { dir, ratio: ratio.to_f64(), first: x, second: y })
+        },
+    }
+}
+
+/// The entry this client chose to show in the same place before.
+fn kept(entries: [Entry], old: Option<view Tab>) -> Option<u64> {
+    let .Some(tab) = old else { return .None }
+    for s in tab.root.slots() {
+        if s.shown == s.stored { continue }
+        let was = s.entries[s.shown].entry
+        for i in 0..entries.len() { if entries[i].entry == was { return .Some(i) } }
+    }
+    .None
+}
+
+pub fn Node.holds(n: Node, pane: PaneId) -> bool {
+    match n {
+        .Leaf { slot } => slot.entries.any { e => e.pane == pane },
+        .Split { first, second, .. } => first.holds(pane) || second.holds(pane),
+    }
+}
+
+/// The client's tabs for `d`, keeping what is this client's own: focus, zoom and the entry shown.
+pub fn project(d: Doc, members: [Member], old: [Tab]) -> Vec<Tab> {
+    let out: Vec<Tab> = []
+    for g in d.groups {
+        let was: Option<view Tab> = .None
+        for i in 0..old.len() { if old[i].id == g.id { was = .Some(old[i]) } }
+        let .Some(root) = project_node(g.root, members, was) else { continue }
+        let focus = root.slots()[0].pane().to_owned()
+        let last: Option<PaneId> = .None
+        let zoomed = false
+        if was is .Some(t) {
+            if root.holds(t.focus) {
+                focus = t.focus.clone()
+                zoomed = t.zoomed
+            }
+            if t.last_focus is .Some(p) { if root.holds(p) && p != focus { last = .Some(p.clone()) } }
+        }
+        out.push(Tab { id: g.id.clone(), name: g.name.clone() ?? "", root, locked: g.locked, focus, last_focus: last, zoomed })
+    }
+    out
+}

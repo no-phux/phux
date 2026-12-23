@@ -20,6 +20,9 @@ path = "src/main.rs"
 test = false
 
 [features]
+# Lets `PHUX_BLOOD_TUI` name the Blood terminal client to attach with. No
+# release turns it on.
+blood-tui = []
 decision-inbox = ["phux-work/decision-inbox", "phux-lua/decision-inbox", "phux-tui/decision-inbox"]
 
 # The unfinished 2.0: `phux preview-upgrade`. No release turns it on yet.

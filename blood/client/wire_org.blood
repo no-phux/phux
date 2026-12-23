@@ -1,0 +1,257 @@
+/// The organization: sessions, their members and their stored layouts. See
+/// crates/phux-protocol/src/wire/frame/org.
+namespace bphux
+
+/// Deeper trees than this are refused, as the server refuses them.
+priv const MAX_DEPTH: u64 = 64
+
+fn key_of(b: [u8]) -> Vec<u8> { b.to_vec() }
+
+pub fn read_layout(b: [u8]) -> bphux.state.Layout fails { std.Malformed } {
+    bphux.state.Layout {
+        key: key_of(field(b, 18) ?? b""),
+        revision: uint(b, 26),
+        doc: read_doc(field(b, 19) ?? b"")?,
+    }
+}
+
+pub fn read_doc(b: [u8]) -> bphux.state.Doc fails { std.Malformed } {
+    let at: u64 = 0
+    let n = read_uint(b, mut at, 2)?
+    let groups: Vec<bphux.state.DocGroup> = []
+    for _ in 0..n {
+        let g = read_block(b, mut at)?
+        let i: u64 = 0
+        let id = read_raw(g, mut i, 16)?.to_vec()
+        let name: Option<str> = if read_some(g, mut i)? { .Some(read_text(g, mut i)?) } else { .None }
+        let root = read_node(g, mut i, 0)?
+        let locked = i < g.len() && g[i] != 0
+        groups.push(bphux.state.DocGroup { id, name, root, locked })
+    }
+    bphux.state.Doc { groups }
+}
+
+fn read_node(b: [u8], mut at: u64, depth: u64) -> bphux.state.DocNode fails { std.Malformed } {
+    if depth >= MAX_DEPTH { fail std.Malformed { at } }
+    let n = read_block(b, mut at)?
+    let i: u64 = 0
+    let tag = read_uint(n, mut i, 1)?
+    if tag == 0 { return .Leaf { slot: read_slot(n, mut i)? } }
+    if tag != 1 { fail std.Malformed { at } }
+    let dir: bphux.state.SplitDir = if read_uint(n, mut i, 1)? == 0 { .Horizontal } else { .Vertical }
+    let ratio = std.f32.from_bits(read_uint(n, mut i, 4)?.to_u32())
+    if !(ratio > 0.0 && ratio < 1.0) { fail std.Malformed { at } }
+    let first = read_node(n, mut i, depth + 1)?
+    let second = read_node(n, mut i, depth + 1)?
+    .Split { dir, ratio, first, second }
+}
+
+fn read_slot(b: [u8], mut at: u64) -> bphux.state.DocSlot fails { std.Malformed } {
+    let main = read_entry(b, mut at)?
+    if at >= b.len() { return bphux.state.DocSlot { entries: [main] } }
+    let stored = read_uint(b, mut at, 2)?
+    let n = read_uint(b, mut at, 2)?
+    if stored > n { fail std.Malformed { at } }
+    let entries: Vec<bphux.state.DocEntry> = []
+    for i in 0..n {
+        if i == stored { entries.push(main.clone()) }
+        entries.push(read_entry(b, mut at)?)
+    }
+    if stored == n { entries.push(move main) }
+    bphux.state.DocSlot { entries, stored }
+}
+
+fn read_entry(b: [u8], mut at: u64) -> bphux.state.DocEntry fails { std.Malformed } {
+    let entry = read_raw(b, mut at, 16)?.to_vec()
+    let tag = read_uint(b, mut at, 1)?
+    if tag == 0 { return bphux.state.DocEntry { entry, key: read_raw(b, mut at, 16)?.to_vec() } }
+    if tag != 1 { fail std.Malformed { at } }
+    let host = read_text(b, mut at)?
+    bphux.state.DocEntry { entry, far: .Some(bphux.state.PaneId { host, id: read_uint(b, mut at, 4)?.to_u32() }) }
+}
+
+pub fn doc_bytes(d: bphux.state.Doc) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_u16_be(d.groups.len().to_u16())
+    for g in d.groups {
+        let b = std.bytes.Bytes.new()
+        b.push_bytes(g.id)
+        match g.name {
+            .None => b.push_byte(0),
+            .Some(n) => { b.push_byte(1); put_text(mut b, n) },
+        }
+        put_block(mut b, node_bytes(g.root))
+        if g.locked { b.push_byte(1) }
+        put_block(mut out, b)
+    }
+    out
+}
+
+fn put_block(mut out: std.bytes.Bytes, b: [u8]) {
+    out.push_u32_be(b.len().to_u32())
+    out.push_bytes(b)
+}
+
+fn node_bytes(n: bphux.state.DocNode) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    match n {
+        .Leaf { slot } => {
+            b.push_byte(0)
+            put_entry(mut b, slot.entries[slot.stored])
+            if slot.entries.len() > 1 {
+                b.push_u16_be(slot.stored.to_u16())
+                b.push_u16_be((slot.entries.len() - 1).to_u16())
+                for i in 0..slot.entries.len() { if i != slot.stored { put_entry(mut b, slot.entries[i]) } }
+            }
+        },
+        .Split { dir, ratio, first, second } => {
+            b.push_byte(1)
+            b.push_byte(match dir { .Horizontal => 0, .Vertical => 1 })
+            b.push_u32_be(ratio.to_bits())
+            put_block(mut b, node_bytes(first))
+            put_block(mut b, node_bytes(second))
+        },
+    }
+    b
+}
+
+fn put_entry(mut b: std.bytes.Bytes, e: bphux.state.DocEntry) {
+    b.push_bytes(e.entry)
+    match e.far {
+        .None => { b.push_byte(0); b.push_bytes(e.key) },
+        .Some(p) => { b.push_byte(1); put_text(mut b, p.host); b.push_u32_be(p.id) },
+    }
+}
+
+pub fn read_page(b: [u8]) -> bphux.state.Page {
+    let out = bphux.state.Page {}
+    let at: u64 = 0
+    while next_field(b, mut at) is .Some(f) {
+        let v = b[f.from..f.to]
+        if f.id == 3 {
+            out.sessions.push(bphux.state.SessionRecord {
+                key: key_of(field(v, 2) ?? b""),
+                name: std.text.from_utf8_lossy(field(v, 5) ?? b""),
+                live: if field(v, 27) is .Some(_) { .Some(uint(v, 27).to_u32()) } else { .None },
+                ephemeral: uint(v, 6) == 1,
+                layout: key_of(field(v, 18) ?? b""),
+            })
+        } else if f.id == 4 {
+            out.members.push(bphux.state.Member {
+                key: key_of(field(v, 3) ?? b""),
+                session: key_of(field(v, 2) ?? b""),
+                kind: uint(v, 9).to_u8(),
+                name: std.text.from_utf8_lossy(field(v, 5) ?? b""),
+                live: pane_field(v, 28),
+                instance: key_of(field(v, 34) ?? b""),
+                activation: uint(v, 17),
+            })
+        } else if f.id == 2 { out.inbox = v.to_vec() } else if f.id == 10 { out.next = v.to_vec() }
+    }
+    out
+}
+
+/// The pane is in the live target of the change.
+pub fn read_committed(b: [u8]) -> bphux.state.Committed {
+    bphux.state.Committed { pane: pane_field(b, 15), revision: uint(b, 26) }
+}
+
+/// Starts an organization command: its tag and the id that lets the server refuse a repeat.
+fn org_change(tag: u8, operation: [u8]) -> std.bytes.Bytes {
+    let c = std.bytes.Bytes.new()
+    c.push_byte(tag)
+    put_field(mut c, 1, operation)
+    c
+}
+
+/// Every session and resource, `cursor` empty for the first page.
+pub fn get_organization(mut out: std.bytes.Bytes, request: u32, cursor: [u8]) {
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_GET_ORGANIZATION)
+    put_field(mut c, 20, [0])
+    put_field(mut c, 21, be(256, 4))
+    if cursor.len() > 0 { put_field(mut c, 22, cursor) }
+    command(mut out, request, c)
+}
+
+pub fn get_layout(mut out: std.bytes.Bytes, request: u32, key: [u8]) {
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_ARRANGEMENT_GET)
+    put_field(mut c, 18, key)
+    command(mut out, request, c)
+}
+
+/// Writes the whole layout, refused when it is no longer at `revision`.
+pub fn replace_layout(mut out: std.bytes.Bytes, request: u32, operation: [u8], key: [u8], revision: u64, doc: bphux.state.Doc, slot_tabs: bool) {
+    let c = org_change(DO_ARRANGEMENT_REPLACE, operation)
+    put_field(mut c, 4, be(revision, 8))
+    put_field(mut c, 18, key)
+    put_field(mut c, 19, doc_bytes(doc))
+    // Says this client knows split tabs, so the server takes the document as it is.
+    if slot_tabs { put_field(mut c, 51, [1]) }
+    command(mut out, request, c)
+}
+
+pub fn lock_tab(mut out: std.bytes.Bytes, request: u32, operation: [u8], key: [u8], tab: [u8], locked: bool) {
+    let c = org_change(DO_ARRANGEMENT_LOCK, operation)
+    put_field(mut c, 18, key)
+    put_field(mut c, 49, tab)
+    put_field(mut c, 50, if locked { b"\x01" } else { b"\x00" })
+    command(mut out, request, c)
+}
+
+/// Where a new terminal goes: a tab of its own, or half of the pane at `entry`.
+pub enum Place {
+    Tab,
+    Beside { entry: Vec<u8>, member: bphux.state.Member, dir: bphux.state.SplitDir },
+}
+
+pub fn create_pane(mut out: std.bytes.Bytes, request: u32, operation: [u8], session: [u8], cwd: str, cols: u16, rows: u16, place: Place) {
+    let c = org_change(DO_RESOURCE_CREATE, operation)
+    put_field(mut c, 2, session)
+    let launch = std.bytes.Bytes.new()
+    if !cwd.is_empty() { put_field(mut launch, 2, std.bytes.of_str(cwd)) }
+    let size = std.bytes.Bytes.new()
+    size.push_u16_be(cols)
+    size.push_u16_be(rows)
+    put_field(mut launch, 6, size)
+    put_field(mut c, 8, launch)
+    let p = std.bytes.Bytes.new()
+    match place {
+        .Tab => p.push_byte(0),
+        .Beside { entry, member, dir } => {
+            p.push_byte(1)
+            p.push_bytes(entry)
+            p.push_bytes(member.key)
+            p.push_bytes(member.instance)
+            p.push_u64_be(member.activation)
+            p.push_byte(match dir { .Horizontal => 0, .Vertical => 1 })
+            p.push_u32_be((0.5f32).to_bits())
+        },
+    }
+    put_field(mut c, 43, p)
+    // A terminal, removed when its program ends.
+    put_field(mut c, 9, [0])
+    put_field(mut c, 10, [0])
+    command(mut out, request, c)
+}
+
+pub fn rename_pane(mut out: std.bytes.Bytes, request: u32, operation: [u8], member: [u8], name: str) {
+    let c = org_change(DO_RESOURCE_RENAME, operation)
+    put_field(mut c, 3, member)
+    if !name.is_empty() { put_field(mut c, 5, std.bytes.of_str(name)) }
+    command(mut out, request, c)
+}
+
+pub fn rename_session(mut out: std.bytes.Bytes, request: u32, operation: [u8], session: [u8], name: str) {
+    let c = org_change(DO_SESSION_RENAME, operation)
+    put_field(mut c, 2, session)
+    put_field(mut c, 5, std.bytes.of_str(name))
+    command(mut out, request, c)
+}
+
+pub fn kill_session(mut out: std.bytes.Bytes, request: u32, operation: [u8], session: [u8]) {
+    let c = org_change(DO_SESSION_KILL, operation)
+    put_field(mut c, 2, session)
+    command(mut out, request, c)
+}

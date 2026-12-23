@@ -1,0 +1,60 @@
+namespace bphux.state
+
+fn id16(n: u8) -> Vec<u8> { let v: Vec<u8> = []; for _ in 0..16 { v.push(n) }; v }
+fn one(n: u8) -> DocNode { .Leaf { slot: DocSlot { entries: [DocEntry { entry: id16(n), key: id16(n) }] } } }
+fn member(n: u8) -> Member { Member { key: id16(n), session: id16(200), live: .Some(PaneId.local(n.to_u32())), instance: id16(1), activation: 1 } }
+
+/// Two columns; the right one is split in two: 1 | (2 / 3).
+fn doc() -> Doc {
+    let right: DocNode = .Split { dir: .Vertical, ratio: 0.5, first: one(2), second: one(3) }
+    Doc { groups: [DocGroup { id: id16(100), root: .Split { dir: .Horizontal, ratio: 0.5, first: one(1), second: right } }, DocGroup { id: id16(101), root: one(4) }] }
+}
+
+fn at(n: u32) -> PaneId { PaneId.local(n) }
+
+test "focus moves across splits and keeps the row" {
+    let t = project(doc(), [member(1), member(2), member(3), member(4)], [])
+    let r = t[0].root.clone()
+    assert neighbour(r, at(1), .Right) == .Some(at(2))
+    assert neighbour(r, at(3), .Left) == .Some(at(1))
+    assert neighbour(r, at(3), .Up) == .Some(at(2))
+    assert neighbour(r, at(1), .Left) is .None && neighbour(r, at(1), .Down) is .None
+}
+
+test "a pane whose program ended leaves its room to its neighbour" {
+    let t = project(doc(), [member(1), member(3)], [])
+    assert t.len() == 1
+    let spots = lay(t[0].root, Rect { w: 81, h: 24 })
+    assert spots == [Spot { pane: at(1), rect: Rect { w: 40, h: 24 } }, Spot { pane: at(3), rect: Rect { x: 41, w: 40, h: 24 } }]
+}
+
+test "the nearest divider moves by cells" {
+    let t = project(doc(), [member(1), member(2), member(3), member(4)], [])
+    let m = nudge(t[0].root, at(3), .Up, 6, Rect { w: 80, h: 24 })
+    let .Some(v) = m else { assert false; return }
+    assert v.a == id16(2) && v.b == id16(3) && v.ratio == 0.25
+    assert nudge(t[1].root, at(4), .Up, 1, Rect { w: 80, h: 24 }) is .None
+}
+
+test "a layout change is made again on a layout someone else changed" {
+    let d = doc()
+    d.groups.remove(1)?
+    d.edit(.Ratio { a: id16(3), b: id16(1), ratio: 0.25 })
+    // The other way round names no divider.
+    assert d.groups[0].root == doc().groups[0].root
+    d.edit(.Ratio { a: id16(1), b: id16(3), ratio: 0.25 })
+    assert d.groups[0].root is .Split { ratio, .. } && ratio == 0.25
+    d.edit(.Rename { tab: id16(101), name: "gone" })
+    assert d.groups.len() == 1
+}
+
+test "this client's focus and zoom outlive a new layout" {
+    let members = [member(1), member(2), member(3), member(4)]
+    let t = project(doc(), members, [])
+    t[0].focus = at(3)
+    t[0].zoomed = true
+    let again = project(doc(), members, t)
+    assert again[0].focus == at(3) && again[0].zoomed
+    let less = project(doc(), [member(1), member(2)], again)
+    assert less[0].focus == at(1) && !less[0].zoomed
+}

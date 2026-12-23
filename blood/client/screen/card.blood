@@ -1,0 +1,38 @@
+/// A box with a few lines and no keys of its own: the first key closes it and still does its work.
+namespace bphux.screen
+
+pub const WELCOME: str = "Your session is live"
+
+fn draw_card(mut f: Frame, look: Look, area: bphux.state.Rect, title: str, lines: Vec<str>) {
+    let r = centered_panel(area, look, 5, 32, 6)
+    let room = r.w - std.num.min(r.w, 4)
+    let body: Vec<str> = []
+    for line in lines {
+        // Its leading spaces are its indent.
+        if width(line) <= room { body.push(line.clone()) } else { for part in wrapped(line, room) { body.push(part.clone()) } }
+    }
+    r.h = std.num.min(body.len() + 2, r.h)
+    r.y = area.y + (area.h - r.h) / 2
+    draw_box(mut f, look.theme, r, title, "", "")
+    for i in 0..body.len() {
+        if i + 2 < r.h && r.w > 4 { let _ = f.write(r.x + 2, r.y + 1 + i, r.x + r.w - 2, body[i], sheet(look.theme, TEXT)) }
+    }
+}
+
+/// The lines of the card a person's first session opens with.
+pub fn Screen.welcome(s: Screen, sidebar: bool) -> Vec<str> {
+    let out: Vec<str> = ["This session stays alive when you leave.", ""]
+    out.push(s.key_line("Detach", "Detach action", "leave"))
+    out.push(s.key_line("Command palette", "Command palette", "commands"))
+    out.push("")
+    if !sidebar { out.push(s.key_line("Toggle sidebar", "Toggle sidebar", "agents")) }
+    out.push("  ${s.look.theme.mark(.NeedsYou)} needs you  ${s.look.theme.mark(.Working)} working")
+    out
+}
+
+/// The first key of the row `label`, or `unbound`, and what it is for.
+fn Screen.key_line(s: Screen, label: str, unbound: str, does: str) -> str {
+    let keys = unbound.clone()
+    for k in s.keys { if k.label == label { keys = "${s.look.prefix} ${first_word(k.keys)}" } }
+    "  ${keys}${" ".repeat(10 - std.num.min(10, width(keys)))} ${does}"
+}

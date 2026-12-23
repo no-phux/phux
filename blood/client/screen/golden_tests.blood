@@ -1,0 +1,202 @@
+/// The same states as `crates/phux-tui/src/attach/driver/golden.rs`, drawn here and compared cell
+/// for cell with what the Rust client drew.
+namespace bphux.screen
+
+const GOLDEN_CONFIG: str = """
+[status]
+right = [
+  { kind = "session-name", min-cols = 65, style = { fg = "theme.dim" } },
+  { kind = "time", format = " noon ", min-cols = 65, style = { fg = "theme.dim" } },
+  { kind = "button", label = "+ session", action = "new-session", min-cols = 65, style = { fg = "theme.dim" } },
+  { kind = "switch", max-cols = 64, chip = { fg = "theme.accent", bold = true } },
+]
+"""
+
+const THEME_FILE: str = """
+background = "#0b0e14"
+foreground = "#c9d1d9"
+color0 = "#1b1f27"
+red = "#ff6b6b"
+color2 = "#7ee787"
+yellow = "#f2cc60"
+blue = "#5e9cff"
+purple = "#d2a8ff"
+cyan = "#56d4dd"
+color8 = "#6e7681"
+selection_background = "#264f78"
+"""
+
+const LEFT_OUTPUT: str = "$ ls\r\n\x1b[1;34msrc\x1b[0m  \x1b[4mREADME\x1b[0m  \x1b[48;2;40;40;90mtall\x1b[0m\r\n$ "
+const RIGHT_OUTPUT: str = "\x1b[31mred\x1b[0m \x1b[7mflip\x1b[0m 日本\r\ne\u{301} \u{1f980}!\r\n\x1b[2mfaint\x1b[0m> "
+const WIDE_OUTPUT: str = "\x1b[44m012345678901234567890123456日本"
+
+fn color_text(c: vt.PackedColor) -> str {
+    match c.to_color() {
+        .Default => "-",
+        .Indexed(n) => "${n}",
+        .Rgb { r, g, b } => {
+            let out = ""
+            for v in [r, g, b] {
+                for d in [v.to_u64() / 16, v.to_u64() % 16] { std.text.push_scalar(mut out, (if d < 10 { 48 + d } else { 87 + d }).to_u32()) }
+            }
+            out
+        },
+    }
+}
+
+fn has_attr(s: vt.Style, bit: u16) -> bool { s.attrs & bit != 0 }
+
+/// `fg/bg/attributes`. A blank shows no foreground, so it has none here.
+fn style_text(f: Frame, x: u64, y: u64) -> str {
+    let s = f.at(x, y).style
+    let hidden = f.text_at(x, y).trim().is_empty() && !has_attr(s, vt.ATTR_REVERSE) && s.underline == .None
+    let out = "${if hidden { "-" } else { color_text(s.fg) }}/${color_text(s.bg)}/"
+    if has_attr(s, vt.ATTR_BOLD) && !hidden { out.push("b") }
+    if has_attr(s, vt.ATTR_DIM) && !hidden { out.push("f") }
+    if has_attr(s, vt.ATTR_ITALIC) && !hidden { out.push("i") }
+    if s.underline != .None { out.push("u") }
+    if has_attr(s, vt.ATTR_REVERSE) { out.push("r") }
+    out
+}
+
+fn lines_of(f: Frame) -> Vec<str> {
+    let at = if f.cursor is .Some(c) { "${c.x} ${c.y}" } else { "none" }
+    let out: Vec<str> = ["${f.cols} ${f.rows} cursor ${at}"]
+    for y in 0..f.rows {
+        let styles = ""
+        let last = ""
+        for x in 0..f.cols {
+            if f.at(x, y).glyph == TAIL { continue }
+            let now = style_text(f, x, y)
+            if now == last { continue }
+            styles.push("${x} ${now} ")
+            last = now
+        }
+        out.push(f.row_text(y))
+        out.push(styles.trim())
+    }
+    out
+}
+
+/// Each line that differs, theirs first.
+fn differences(name: str, ours: Vec<str>, theirs: Vec<str>) -> str {
+    let out = ""
+    if ours.len() != theirs.len() { out.push("${name}: ${ours.len()} lines, not ${theirs.len()}\n") }
+    for i in 0..std.num.min(ours.len(), theirs.len()) {
+        if ours[i] == theirs[i] { continue }
+        out.push("${name} row ${(i + 1) / 2 - std.num.min((i + 1) / 2, 1)}\n rust  ${theirs[i]}\n blood ${ours[i]}\n")
+    }
+    out
+}
+
+struct Scene { cols: u64 = 80, rows: u64 = 12, strip: u64 = 0, depth: Depth = .True, third: bool = false, exited: bool = false, pending: bool = false, notice: str = "", mirrored: bool = false, light: bool = false, themed: bool = false, over: Over = .Nothing }
+
+@derive(Copy, Eq)
+enum Over { Nothing, Copy, Numbers, Alarm, Held, Down, Peers }
+
+/// Puts a pane of the first tab on a machine called `edge`.
+fn move_to_edge(mut c: bphux.state.Client, at: u64) {
+    let id = bphux.state.PaneId { host: "edge", id: at.to_u32() + 1 }
+    c.panes[at].id = id.clone()
+    let leaf = bphux.state.Node.Leaf { slot: bphux.state.Slot { entries: [bphux.state.Entry { entry: [], pane: id.clone() }] } }
+    if c.tabs[0].root is .Split { dir, ratio, first, second } {
+        c.tabs[0].root = if at == 0 { .Split { dir, ratio, first: leaf, second: second.clone() } } else { .Split { dir, ratio, first: first.clone(), second: leaf } }
+    }
+    if at == 1 { c.tabs[0].focus = id }
+}
+
+fn staged(s: Scene) -> Vec<str> {
+    let config = "${GOLDEN_CONFIG}\n[sidebar]\nrail = ${s.strip == 3}\n"
+    let outer = Outer { depth: s.depth }
+    if s.mirrored { config = config.replace("[status]", "[status]\nposition = \"bottom\"").replace("[sidebar]", "[sidebar]\nposition = \"right\"") }
+    if s.light { outer.background = .Some(house_look(false).ground) }
+    if s.themed { outer.theme = Palette.read(THEME_FILE, false) }
+    let screen = Screen.new(config, outer)
+    let c = bphux.state.Client.new(s.cols, s.rows)
+    c.connection = .Attached
+    c.session = bphux.state.SessionRow { id: 1, name: "work" }
+    c.sessions = [bphux.state.SessionRow { id: 1, name: "work" }, bphux.state.SessionRow { id: 2, name: "home" }]
+    c.sidebar = s.strip == 20
+    let right = leaf_of(2)
+    if s.third { right = .Split { dir: .Vertical, ratio: 0.5, first: leaf_of(2), second: leaf_of(3) } }
+    c.tabs = [
+        tab_of("edit", .Split { dir: .Horizontal, ratio: 0.5, first: leaf_of(1), second: right }, 2),
+        tab_of("logs", .Split { dir: .Horizontal, ratio: 0.5, first: leaf_of(4), second: leaf_of(5) }, 4),
+    ]
+    let outputs = [LEFT_OUTPUT, RIGHT_OUTPUT, WIDE_OUTPUT]
+    for p in screen.placed(c) {
+        let n = c.panes.len()
+        c.panes.push(pane_with(n.to_u32() + 1, p.rect.w, p.rect.h, outputs[n]))
+    }
+    c.panes[0].foreground = "zsh"
+    c.panes[1].foreground = "nvim"
+    c.panes.push(pane_with(4, 80, 24, ""))
+    c.panes[c.panes.len() - 1].agent = "codex"
+    c.panes[c.panes.len() - 1].agent_state = "blocked"
+    c.panes.push(pane_with(5, 80, 24, ""))
+    c.panes[c.panes.len() - 1].agent = "claude"
+    c.panes[c.panes.len() - 1].agent_state = "working"
+    if s.exited { c.panes[1].ended = .Some(bphux.state.Ended { status: .Some(3), ran_ms: .Some(4240) }) }
+    if s.pending { c.pending = "C-a" }
+    if !s.notice.is_empty() { c.notices.push(bphux.state.Notice { level: .Info, text: s.notice.clone(), until_ns: 0 }) }
+    match s.over {
+        .Nothing => {},
+        .Copy => { c.copy = .Some(bphux.state.Copy { pane: c.panes[1].id.clone(), cursor: bphux.state.Pos { row: 0, col: 4 }, anchor: .Some(bphux.state.Pos { row: 0, col: 1 }) }) },
+        .Numbers => { c.overlay = .Some(.PaneNumbers) },
+        .Peers => {
+            c.sessions[1].blocked = 2
+            c.sessions[1].finished = 1
+            let here = c.panes[0].id.clone()
+            let rows: Vec<bphux.state.SideEntry> = []
+            for text in ["main", "a branch with a long name", "docs"] { rows.push(bphux.state.SideEntry { text: text.clone(), pane: here.clone() }) }
+            c.sections = [
+                bphux.state.SideSection { title: "Branches", rows: 2, entries: rows },
+                bphux.state.SideSection { title: "Checks", rows: 2 },
+                bphux.state.SideSection { title: "No room", rows: 9 },
+            ]
+        },
+        .Held => {
+            // The pane on another machine keeps its number, so only the title shows the difference.
+            c.panes[1].frozen = true
+            c.panes[1].holder = .Some(false)
+            c.panes[1].history_lost = true
+            c.panes[1].typed_by = "claude"
+            c.panes[2].typed_by = "bob"
+            c.panes[2].typed_faded = true
+            move_to_edge(mut c, 0)
+        },
+        .Down => {
+            move_to_edge(mut c, 1)
+            c.panes[1].down = true
+        },
+        .Alarm => { c.connection = .Lost { why: "closed", tries: 2 } },
+    }
+    lines_of(screen.frame(c, NOON))
+}
+
+test "whole screens match the Rust client's" {
+    let bad = ""
+    bad.push(differences("sidebar", staged(Scene { strip: 20 }), golden_sidebar()))
+    bad.push(differences("rail", staged(Scene { strip: 3, third: true }), golden_rail()))
+    bad.push(differences("exited", staged(Scene { exited: true, cols: 100, rows: 9 }), golden_exited()))
+    bad.push(differences("narrow", staged(Scene { cols: 44, rows: 9, depth: .Palette256 }), golden_narrow()))
+    bad.push(differences("mono", staged(Scene { cols: 70, rows: 8, depth: .Mono, notice: "copied" }), golden_mono()))
+    bad.push(differences("pending", staged(Scene { cols: 70, rows: 14, third: true, depth: .Named16, pending: true }), golden_pending()))
+    provide { std.os.Libc } { let _: Option<()> = try std.os.eprint(bad) }
+    assert bad == ""
+}
+
+test "a light theme, the mirrored layout and copy mode match the Rust client's" {
+    let bad = ""
+    bad.push(differences("light", staged(Scene { strip: 20, light: true }), golden_light()))
+    bad.push(differences("themed", staged(Scene { strip: 20, themed: true }), golden_themed()))
+    bad.push(differences("mirrored", staged(Scene { strip: 20, third: true, mirrored: true }), golden_mirrored()))
+    bad.push(differences("copying", staged(Scene { cols: 100, rows: 8, over: .Copy }), golden_copying()))
+    bad.push(differences("numbers", staged(Scene { cols: 60, rows: 9, third: true, over: .Numbers }), golden_numbers()))
+    bad.push(differences("alarm", staged(Scene { cols: 60, rows: 6, over: .Alarm }), golden_alarm()))
+    bad.push(differences("held", staged(Scene { cols: 110, rows: 9, third: true, over: .Held }), golden_held()))
+    bad.push(differences("peers", staged(Scene { rows: 24, strip: 20, over: .Peers }), golden_peers()))
+    bad.push(differences("down", staged(Scene { rows: 6, over: .Down }), golden_down()))
+    provide { std.os.Libc } { let _: Option<()> = try std.os.eprint(bad) }
+    assert bad == ""
+}

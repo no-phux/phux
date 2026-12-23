@@ -104,6 +104,10 @@ pub(crate) async fn run_attach_once(
     dial: &Dial,
     target: AttachTarget,
 ) -> Result<AttachEnd, AttachError> {
+    #[cfg(feature = "blood-tui")]
+    if let Some(client) = blood::requested() {
+        return blood::attach(&client, dial, &target, false).await;
+    }
     attach::run_dial(dial, target, None, None, None).await
 }
 
@@ -192,6 +196,8 @@ fn close_recorder(recorder: Option<RecorderHandle>) {
 /// One config snapshot per attach; an unreadable file is not a missing one.
 pub(super) type AttachConfig = Result<phux_config::Config, phux_config::ConfigError>;
 
+#[cfg(feature = "blood-tui")]
+mod blood;
 mod home;
 mod local;
 pub(crate) mod native;

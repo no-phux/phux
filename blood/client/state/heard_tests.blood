@@ -1,0 +1,110 @@
+namespace bphux.state
+
+fn found(chunks: [str]) -> Vec<str> {
+    let s = CopyScan {}
+    let out: Vec<str> = []
+    for c in chunks { for t in s.feed(std.bytes.of_str(c)) { out.push(t.clone()) } }
+    out
+}
+
+test "a program's copy is found however its bytes arrive" {
+    assert found(["a\x1b]52;c;aGVsbG8=\x07b"]) == ["hello"]
+    assert found(["\x1b]5", "2;c;aGVs", "bG8=\x1b", "\\"]) == ["hello"]
+    assert found(["\x1b]52;;aGk=\x07\x1b]52;pc;aGk=\x07"]) == ["hi", "hi"]
+}
+
+test "reads, other selections and other sequences copy nothing" {
+    assert found(["\x1b]52;c;?\x07", "\x1b]52;p;aGk=\x07", "\x1b]52;c;*\x07"]).is_empty()
+    assert found(["\x1b]0;52;c;aGk=\x07", "]52;c;aGk=\x07", "\x1b]52;c;aGk=\x1b[m\x07"]).is_empty()
+}
+
+test "only the pane in use copies, and only as far as the config lets it" {
+    let c = a_core()
+    let used = c.client.focus() ?? { assert false; return }
+    let here = used.to_owned()
+    c.program_copy(at(4), "no")
+    assert c.tty.len() == 0
+    c.copies = .Ask
+    c.program_copy(here, "hi")
+    assert c.tty.len() == 0 && c.client.overlay is .Some(.Confirm { yes: .CopyText { text }, .. }) && text == "hi"
+    c.client.overlay = .None
+    c.copies = .Deny
+    c.program_copy(here, "hi")
+    assert c.tty.len() == 0 && c.client.overlay is .None
+    c.copies = .Allow
+    c.program_copy(here, "hi")
+    assert c.tty.view_of() == b"\x1b]52;c;aGk=\x07"
+}
+
+test "an answer goes to the program that asked, never to a shell at its prompt" {
+    let c = a_core()
+    let i = c.pane_at(at(2)) ?? { assert false; return }
+    c.client.panes[i].ask = .Some(Question { id: "q", text: "Paint it?", answers: ["yes"] })
+    c.out.clear()
+    c.client.panes[i].asker_gone = true
+    c.act(.Answer { pane: at(2), id: "q", text: .Some("yes") })
+    let only_withdrawn = c.out.len()
+    assert c.client.panes[i].ask is .None && c.client.notices.len() == 1
+    c.out.clear()
+    c.client.panes[i].asker_gone = false
+    c.client.panes[i].ask = .Some(Question { id: "q", text: "Paint it?" })
+    c.act(.Answer { pane: at(2), id: "old", text: .Some("yes") })
+    assert c.out.len() == 0
+    c.act(.Answer { pane: at(2), id: "q", text: .Some("yes") })
+    assert c.out.len() > only_withdrawn && c.client.panes[i].ask is .None
+}
+
+test "a session's last program is named although its pane left the layout first" {
+    let c = a_core()
+    c.ephemeral = true
+    c.members.clear()
+    c.doc = Doc {}
+    c.place()
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 1, bphux.pane_bytes(at(1)))
+    bphux.put_field(mut body, 2, b"\x00\x00\x00\x03")
+    assert (try c.apply(bphux.RESOURCE_CLOSED, body)) is .Ok(_)
+    let over = std.bytes.Bytes.new()
+    bphux.put_field(mut over, 1, b"\x02")
+    assert (try c.apply(bphux.DETACHED, over)) is .Ok(_)
+    assert c.client.connection == .Ended { why: "session ended: the last pane exited 3" }
+}
+
+test "a program reads the clipboard only when it may, and always gets an answer" {
+    let c = a_core()
+    let used = c.client.focus() ?? { assert false; return }
+    let here = used.to_owned()
+    c.settle()
+    c.out.clear()
+    c.wants_clipboard(here)
+    assert c.out.len() > 0 && c.reading is .None && c.tty.len() == 0
+    c.reads = .Ask
+    c.wants_clipboard(here)
+    assert c.client.overlay is .Some(.Confirm { yes: .ReadClipboard { .. }, .. })
+    c.out.clear()
+    c.act(.Dismiss)
+    c.settle()
+    assert c.reading is .None && c.out.len() > 0
+    c.reads = .Allow
+    c.wants_clipboard(here)
+    assert c.tty.view_of() == b"\x1b]52;c;?\x1b\\"
+    c.out.clear()
+    c.clipboard(b"aGk=")
+    let want = std.bytes.Bytes.new()
+    bphux.send_clipboard(mut want, here, "hi")
+    assert c.out.view_of() == want.view_of() && c.reading is .None
+    // A terminal that never answers.
+    c.wants_clipboard(here)
+    c.now_ns += READING_NS
+    c.out.clear()
+    c.settle()
+    assert c.reading is .None && c.out.len() > 0
+}
+
+test "a question older than the attach is known" {
+    let c = a_core()
+    c.asked_before(at(2), "{\"questions\":[{\"type\":\"provider\"},{\"type\":\"pty_evidence\",\"id\":\"q\",\"question\":\"Paint it?\",\"suggestions\":[\"yes\",\"no\"]}]}")
+    let i = c.pane_at(at(2)) ?? { assert false; return }
+    let q = c.client.panes[i].ask.clone() ?? { assert false; return }
+    assert q.id == "q" && q.text == "Paint it?" && q.answers == ["yes", "no"]
+}

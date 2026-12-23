@@ -93,8 +93,9 @@ tests that newest commit. When phux's tests pass on it, the workflow moves the
 pin and commits the browser module it built, so neither is updated by hand.
 
 Known differences from libghostty that remain: protected cells are not kept,
-selective erase acts as a plain erase, and Tab clears a pending wrap. Images do
-not move with a partial scroll region. Reading one cell through the C interface
+selective erase acts as a plain erase, Tab clears a pending wrap, and the blank before a wrapped wide character loses
+its colours when that character is erased, overwritten or scrolled away. Images
+do not move with a partial scroll region. Reading one cell through the C interface
 takes about 20 ns where libghostty takes about 5. Text whose background changes
 on every few characters, in red or green alone, is about six times slower,
 because Blood's style hash barely uses the background; pictures drawn with
@@ -104,6 +105,12 @@ Four differences are libghostty's faults, and stay. A line that scrolled out of 
 scroll region leaves its wrap behind, and so does an erased row, so a resize joins
 lines that were apart. A full page can lose the link of the text being written.
 The blank before a wide character that wrapped loses its colours in a resize.
+
+Known bug in the Rust terminal client that the Blood one copies, so that their
+screens can be compared: a status-bar button ignores its own `style`. The
+shipped config asks for a dim `+ session`, and both draw it bold in the
+default colour. Fix both together: `style` is split off as an option common to
+every widget before the button reads it.
 
 ## What was built and measured
 
@@ -194,7 +201,7 @@ Each stage ships on its own and has a reason to stop.
 3. **Browser on Blood.** Replace both wasm modules with one. It is the easiest
    client to roll back, since a deploy undoes it. *Stop if* the page gets larger
    or the terminal code will not build for wasm.
-4. **TUI on Blood.** Grow `client/` into panes, status bar and keymaps, and ship
+4. **TUI on Blood.** [`parity/`](./parity) measures how far it is. Grow `client/` into panes, status bar and keymaps, and ship
    it beside the Rust one. *Stop if* it cannot pass the existing end-to-end suite.
 5. **Drop libghostty.** With 1 to 4 done, delete `phux-vt`, the Zig toolchain, the
    prebuilt engine archives and the wasm build scripts.

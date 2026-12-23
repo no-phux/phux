@@ -1,0 +1,51 @@
+namespace bphux.state
+
+/// A client showing the two tabs of `doc()`, as after an attach.
+fn a_core() -> Core {
+    let c = Core.new(80, 24, id16(7))
+    c.client.connection = .Attached
+    c.doc = doc()
+    c.members = [member(1), member(2), member(3), member(4)]
+    c.place()
+    c
+}
+
+test "moving a divider as its tab goes away does nothing" {
+    let c = a_core()
+    assert c.client.tabs.len() == 2
+    // The members were read again and every program has ended; the layout has not been read yet.
+    c.members.clear()
+    c.act(.ResizePane { to: .Right, cells: 5 })
+    assert c.client.tabs.is_empty()
+}
+
+test "a divider that would leave a pane one row stays put" {
+    let c = a_core()
+    let _ = c.focus_pane(at(2))
+    c.act(.ResizePane { to: .Up, cells: 11 })
+    assert c.edits.is_empty()
+    c.act(.ResizePane { to: .Left, cells: 8 })
+    assert c.edits.len() == 1 && c.client.tabs[0].root is .Split { ratio, .. } && ratio < 0.41 && ratio > 0.39
+}
+
+test "a pane moves to the right of another, and an emptied tab goes" {
+    let c = a_core()
+    c.act(.MovePane { pane: at(4), beside: at(2) })
+    assert c.client.tabs.len() == 1 && c.client.tabs[0].focus == at(4)
+    let order: Vec<PaneId> = []
+    for s in c.client.tabs[0].root.slots() { order.push(s.pane().to_owned()) }
+    assert order == [at(1), at(2), at(4), at(3)]
+    c.act(.MovePane { pane: at(4), beside: at(4) })
+    assert c.client.tabs[0].root.slots().len() == 4
+}
+
+test "a hidden pane leaves the layout and comes back in a tab of its own" {
+    let c = a_core()
+    for i in 0..c.members.len() { c.members[i].session = c.session.clone() }
+    c.act(.HidePane { pane: at(4) })
+    assert c.client.tabs.len() == 1 && !c.client.tabs[0].root.holds(at(4))
+    c.act(.ShowHidden)
+    assert c.client.tabs.len() == 2 && c.client.active == 1 && c.client.tabs[1].focus == at(4)
+    c.act(.ShowHidden)
+    assert c.client.tabs.len() == 2 && c.client.notices.len() == 1
+}

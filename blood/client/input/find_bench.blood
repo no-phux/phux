@@ -1,0 +1,30 @@
+/// What reading a long history costs: 200 columns, 10,000 lines.
+namespace bphux.input
+
+fn long_client() -> bphux.state.Client {
+    let c = bphux.state.Client.new(200, 60)
+    let r = bphux.Replica.new(200, 58)
+    r.gen.bootstrap = 1
+    r.phase = .Live
+    for i in 0..10000u64 { r.screen.feed_str("line ${i} and some more words to fill the pane with, see https://example.com/a/path\r\n") }
+    c.panes.push(bphux.state.Pane { id: bphux.state.PaneId.local(1), replica: r })
+    c.tabs = [bphux.state.Tab { id: [1], root: .Leaf { slot: bphux.state.Slot { entries: [bphux.state.Entry { entry: [1], pane: bphux.state.PaneId.local(1) }] } }, focus: bphux.state.PaneId.local(1) }]
+    c
+}
+
+/// Opening the palette asks what every action would do.
+pub fn bench_palette(mut b: std.perf.Bencher) -> u64 {
+    let c = long_client()
+    let map = Keymap.read([""])
+    let n: u64 = 0
+    while b.step() { if palette(c, focus_of(c), map, .None) is .Show { overlay } { if overlay is .Menu { rows, .. } { n += rows.len() } } }
+    n
+}
+
+/// `find-in-panes` over one pane, for a text on its first line only.
+pub fn bench_find(mut b: std.perf.Bencher) -> u64 {
+    let lines: Vec<str> = ["line ${i} and some more words to fill the pane with" for i in 0..10000u64]
+    let n: u64 = 0
+    while b.step() { n += lines_with(lines, "line 0 and").len() }
+    n
+}

@@ -1,0 +1,192 @@
+/// Questions: a square box with a title, a text or a field, and two buttons.
+namespace bphux.screen
+
+/// `slot`'s color as a fill, moved `percent` towards white or black. Terminals without enough
+/// colors show the moved fill in reverse.
+fn moved(t: Theme, slot: u64, light: bool, percent: u64, ink: u64) -> vt.Style {
+    let to: u64 = if light { 255 } else { 0 }
+    let c = if t.slots[slot].to_color() is .Rgb { r, g, b } { Rgb { r, g, b } }
+        else if t.slots[slot].to_color() is .Indexed(n) && n >= 16 && t.depth == .Palette256 { xterm(n.to_u64()) }
+        else { return vt.Style { fg: vt.PackedColor.default(), attrs: vt.ATTR_REVERSE, ..vt.Style.default() } }
+    let out = Rgb { r: shift(c.r, to, percent), g: shift(c.g, to, percent), b: shift(c.b, to, percent) }
+    let bg = if t.depth == .Palette256 { vt.PackedColor.indexed(nearest256(out)) } else { vt.PackedColor.rgb(out.r, out.g, out.b) }
+    vt.Style { fg: t.slots[ink], bg, ..vt.Style.default() }
+}
+
+fn shift(v: u8, to: u64, percent: u64) -> u8 { ((v.to_u64() * (100 - percent) + to * percent + 50) / 100).to_u8() }
+
+/// Dark chrome has light text, and raises things by lightening them.
+fn dark_sheet(t: Theme) -> bool {
+    let c = t.slots[SURFACE].to_color()
+    if c is .Rgb { r, g, b } { return is_dark(Rgb { r, g, b }) }
+    if c is .Indexed(n) { if n >= 16 { return is_dark(xterm(n.to_u64())) } }
+    true
+}
+
+fn draw_dialog(mut f: Frame, t: Theme, r: bphux.state.Rect, title: str) {
+    if r.w < 2 || r.h < 2 { return }
+    let line = sheet(t, ACCENT)
+    let right = r.x + r.w - 1
+    let low = r.y + r.h - 1
+    f.fill(r, sheet(t, TEXT))
+    for x in r.x + 1..right { f.put(x, r.y, 0x2500, line); f.put(x, low, 0x2500, line) }
+    for y in r.y + 1..low { f.put(r.x, y, 0x2502, line); f.put(right, y, 0x2502, line) }
+    f.put(r.x, r.y, 0x250C, line)
+    f.put(right, r.y, 0x2510, line)
+    f.put(r.x, low, 0x2514, line)
+    f.put(right, low, 0x2518, line)
+    let _ = f.write(r.x + 1, r.y, right, " ${title} ", sheet_bold(t, ACCENT))
+}
+
+/// A line of typed text that keeps the cursor, a byte offset, in view. `on` is the cursor's cell.
+fn draw_field(mut f: Frame, t: Theme, x: u64, y: u64, end: u64, text: str, cursor: u64, empty: str, plain: vt.Style, on: vt.Style) {
+    if x >= end { return }
+    f.fill(bphux.state.Rect { x, y, w: end - x, h: 1 }, plain)
+    if text.is_empty() {
+        let hint = vt.Style { fg: t.slots[DIM], ..plain }
+        let _ = f.write(x, y, end, clip(empty, end - x), hint)
+        let first = f.at(x, y)
+        f.put(x, y, first.glyph, on)
+        return
+    }
+    let at = std.num.min(cursor, text.len())
+    // Drop whole characters from the front until the cursor's own cell fits.
+    let from: u64 = 0
+    while from < at && width(text[from..at]) + 1 > end - x {
+        from += 1
+        while from < at && text.byte(from) & 0xC0 == 0x80 { from += 1 }
+    }
+    let to = f.write(x, y, end, text[from..at], plain)
+    let next = at
+    while next < text.len() && (next == at || text.byte(next) & 0xC0 == 0x80) { next += 1 }
+    let to = f.write(to, y, end, if at < text.len() { text[at..next] } else { " " }, on)
+    if next < text.len() { let _ = f.write(to, y, end, text[next..], plain) }
+}
+
+fn draw_button(mut f: Frame, r: bphux.state.Rect, label: str, s: vt.Style) {
+    f.fill(r, s)
+    let text = clip(label, r.w)
+    let _ = f.write(r.x + (r.w - width(text)) / 2, r.y, r.x + r.w, text, s)
+}
+
+fn is_stacked(w: u64, no: str, yes: str) -> bool { width(no) + width(yes) + 10 > w - std.num.min(w, 4) }
+
+/// `no`, then `yes`, at the box's lower right, or one over the other in a narrow box.
+fn draw_buttons(mut f: Frame, r: bphux.state.Rect, no: str, plain: vt.Style, yes: str, loud: vt.Style) {
+    let .Some(at) = buttons(r, no, yes) else { return }
+    draw_button(mut f, at.0, no, plain)
+    draw_button(mut f, at.1, yes, loud)
+}
+
+fn buttons(r: bphux.state.Rect, no: str, yes: str) -> Option<(bphux.state.Rect, bphux.state.Rect)> {
+    if r.w < 5 || r.h < 5 { return .None }
+    let y = r.y + r.h - 3
+    if is_stacked(r.w, no, yes) {
+        let low = bphux.state.Rect { x: r.x + 2, y, w: r.w - 4, h: 1 }
+        return .Some((bphux.state.Rect { y: y - 1, ..low }, low))
+    }
+    let w = width(yes) + 4
+    let x = r.x + r.w - 2 - w
+    let before = width(no) + 4
+    .Some((bphux.state.Rect { x: x - 2 - before, y, w: before, h: 1 }, bphux.state.Rect { x, y, w, h: 1 }))
+}
+
+/// What a click in the box `r` presses.
+fn button_hit(r: bphux.state.Rect, no: str, yes: str, col: u64, row: u64) -> Hit {
+    if !holds(r, col, row) { return .Nothing }
+    if buttons(r, no, yes) is .Some(at) {
+        if holds(at.0, col, row) { return .Answer { yes: false } }
+        if holds(at.1, col, row) { return .Answer { yes: true } }
+    }
+    .Overlay
+}
+
+/// The title, the button that agrees, and what an empty field says.
+fn wording(ask: bphux.state.Ask) -> (str, str, str) {
+    match ask {
+        .RenameTab => ("Rename tab", "Rename", "Tab name"),
+        .RenameSession => ("Rename session", "Rename", "Session name"),
+        .RenamePane => ("Rename pane", "Rename", "Pane name"),
+        .NewSession => ("New session", "Create", "Session name"),
+        .FindInPanes => ("Find in all panes", "Find", "Text to find"),
+    }
+}
+
+fn prompt_box(look: Look, area: bphux.state.Rect, yes: str) -> bphux.state.Rect {
+    let w = centered_panel(area, look, 5, 40, 0).w
+    centered(area, 0, w, 8 + (if is_stacked(w, "Cancel", yes) { 1 } else { 0 }))
+}
+
+fn draw_prompt(mut f: Frame, look: Look, area: bphux.state.Rect, ask: bphux.state.Ask, text: str, cursor: u64) {
+    let t = look.theme
+    let words = wording(ask)
+    let r = prompt_box(look, area, words.1)
+    draw_dialog(mut f, t, r, words.0)
+    if r.w < 5 || r.h < 4 { return }
+    let on = vt.Style { fg: t.slots[SURFACE], bg: t.slots[TEXT], ..vt.Style.default() }
+    if t.slots[TEXT].is_default() { on = vt.Style { attrs: vt.ATTR_REVERSE, ..vt.Style.default() } }
+    draw_field(mut f, t, r.x + 2, r.y + 2, r.x + r.w - 2, text, cursor, words.2, moved(t, SURFACE, dark_sheet(t), 4, TEXT), on)
+    draw_buttons(mut f, r, "Cancel", sheet(t, DIM), words.1, t.selected(t.fg(SELECTION_FG)))
+}
+
+/// The title, the button that agrees, and the one that does not.
+fn confirm_words(yes: bphux.state.Action) -> (str, str, str) {
+    match yes {
+        .ClosePane { .. } => ("Kill pane", "Kill pane", "Cancel"),
+        .CloseTab { .. } => ("Kill tab", "Kill tab", "Cancel"),
+        .KillSession => ("Kill session", "Kill session", "Cancel"),
+        .Paste { .. } => ("Paste?", "Paste", "Cancel"),
+        .CopyText { .. } => ("Clipboard?", "Allow", "Deny"),
+        _ => ("Confirm", "OK", "Cancel"),
+    }
+}
+
+fn confirm_box(look: Look, area: bphux.state.Rect, text: str, no: str, yes: str) -> bphux.state.Rect {
+    let w = centered_panel(area, look, 5, 40, 0).w
+    let lines = wrapped(text, w - std.num.min(w, 4)).len()
+    centered(area, 0, w, lines + 6 + (if is_stacked(w, no, yes) { 1 } else { 0 }))
+}
+
+fn draw_confirm(mut f: Frame, look: Look, area: bphux.state.Rect, text: str, yes: bphux.state.Action) {
+    let t = look.theme
+    let words = confirm_words(yes)
+    let ends = yes is .ClosePane { .. } || yes is .CloseTab { .. } || yes is .KillSession
+    let r = confirm_box(look, area, text, words.2, words.1)
+    let lines = wrapped(text, r.w - std.num.min(r.w, 4))
+    draw_dialog(mut f, t, r, words.0)
+    for i in 0..lines.len() {
+        if r.w >= 5 && i + 5 < r.h { let _ = f.write(r.x + 2, r.y + 2 + i, r.x + r.w - 2, lines[i], sheet(t, DIM)) }
+    }
+    // Enter takes the safe answer, which is the lit one.
+    let loud = if ends { vt.Style { attrs: if t.depth == .Mono { vt.ATTR_REVERSE } else { 0 }, ..t.chip(ERROR) } } else { t.selected(t.fg(SELECTION_FG)) }
+    draw_buttons(mut f, r, words.2, moved(t, SURFACE, dark_sheet(t), 6, DIM), words.1, loud)
+}
+
+/// `text` in lines of at most `w` columns, broken at spaces where it can be.
+fn wrapped(text: str, w: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in text.split("\n") {
+        let now = ""
+        for part in line.split_whitespace() {
+            if !now.is_empty() {
+                if width(now) + 1 + width(part) <= w { now.push(" "); now.push(part); continue }
+                out.push(std.mem.take(mut now))
+            }
+            let rest = part.clone()
+            while w > 0 && width(rest) > w {
+                let head = ""
+                for c in rest.chars() {
+                    let one = std.text.from_scalar(c)
+                    if !head.is_empty() && width(head) + width(one) > w { break }
+                    head.push(one)
+                }
+                let left = rest[head.len()..].clone()
+                out.push(move head)
+                rest = move left
+            }
+            now = move rest
+        }
+        out.push(move now)
+    }
+    out
+}

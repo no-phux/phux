@@ -1,0 +1,116 @@
+/// A pane asks to open a link on the person's machine. What asks is not trusted: the whole link is
+/// shown, nothing opens without a yes, and a key typed ahead is not one.
+namespace bphux.state
+
+/// The question. Its texts are printable ASCII, so what is shown is what opens.
+pub struct LinkAsk {
+    pub pane: PaneId,
+    pub id: u64,
+    pub url: str,
+    pub host: str,
+    /// Who asks, as a sentence.
+    pub who: str,
+    /// Rows scrolled away.
+    pub top: u64 = 0,
+    /// Since when it has been up with no key pressed.
+    pub quiet_ns: u64,
+    pub until_ns: u64,
+}
+
+/// A link the person agreed to, for the event loop to open.
+pub struct Opening { pub pane: PaneId, pub id: u64, pub url: str }
+
+const QUIET_NS: u64 = 1000000000
+/// A little before the server takes silence for a no.
+const LINK_NS: u64 = 59000000000
+/// How long after a no every link is refused unasked.
+const COOL_NS: u64 = 3000000000
+const MAX_LINK: u64 = 8192
+
+/// The link as it will be opened and its host, or `.None` for anything but an absolute http or
+/// https link with a host and no user name or password.
+fn web_link(raw: str) -> Option<(str, str)> {
+    if raw.is_empty() || raw.len() > MAX_LINK { return .None }
+    // A browser reads `\` as `/`, so the host it opens could be another than the one shown.
+    for i in 0..raw.len() { if !graphic(raw.byte(i)) || raw.byte(i) == 92 { return .None } }
+    let u = std.url.parse(raw) ?? { return .None }
+    if (u.scheme != "http" && u.scheme != "https") || !u.username().is_empty() || !u.password().is_empty() || u.host.is_empty() { return .None }
+    for i in 0..u.host.len() {
+        let b = u.host.byte(i)
+        if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '.' || b == '-' || b == '_' || b == ':' || b == '[' || b == ']') { return .None }
+    }
+    let url = u.href()
+    if url.len() > MAX_LINK { return .None }
+    for i in 0..url.len() { if !graphic(url.byte(i)) { return .None } }
+    .Some((url, u.host.clone()))
+}
+
+fn graphic(b: u8) -> bool { b > 32 && b < 127 }
+
+/// `text` without what could hide or reorder it: names come from the server.
+fn plain_name(text: str) -> str {
+    let out = ""
+    for ch in text.chars() { std.text.push_scalar(mut out, if ch >= 32 && ch < 127 { ch } else { 63 }) }
+    out
+}
+
+fn Core.asks_link(mut c: Core, pane: PaneId, id: u64, raw: str) {
+    let busy = match c.client.overlay { .None | .Some(.Card { .. }) | .Some(.WhichKey) => false, _ => true }
+    let cooling = if c.link_no_ns is .Some(at) { c.now_ns < at + COOL_NS } else { false }
+    let link = web_link(raw)
+    let .Some(l) = link else { c.answer_link(pane, id, false); return }
+    if busy || cooling { c.answer_link(pane, id, false); return }
+    let on = if pane.host.is_empty() { "" } else { " on ${plain_name(pane.host)}" }
+    let who = "Pane @${pane.id.to_u64()}${on} in ${plain_name(c.client.session.name)} asks to open this link here:"
+    c.link = .Some((pane.clone(), id))
+    c.client.overlay = .Some(.Link { link: LinkAsk { pane: pane.clone(), id, url: l.0.clone(), host: l.1.clone(), who, quiet_ns: c.now_ns, until_ns: c.now_ns + LINK_NS } })
+}
+
+/// Tells the server how a request ended.
+pub fn Core.answer_link(mut c: Core, pane: PaneId, id: u64, opened: bool) {
+    let n = c.ask(.Plain { what: "Could not answer about the link" })
+    bphux.answer_link(mut c.out, n, pane, id, opened)
+}
+
+/// Whether the person can have seen who asks and where the link goes.
+fn legible(c: Client, l: LinkAsk) -> bool {
+    let width = std.num.min(c.cols, 40) - std.num.min(c.cols, 6)
+    if width < 10 { return false }
+    l.who.len() / width + l.host.len() / width + 8 < c.rows
+}
+
+fn Core.act_on_link(mut c: Core, a: Action) {
+    let l = match c.client.overlay { .Some(.Link { link }) => link.clone(), _ => { return } }
+    let armed = c.now_ns >= l.quiet_ns + QUIET_NS
+    l.quiet_ns = c.now_ns
+    match a {
+        .LinkOpen => {
+            if armed && l.top == 0 && c.now_ns < l.until_ns && legible(c.client, l) {
+                c.link = .None
+                c.client.overlay = .None
+                c.opening = .Some(Opening { pane: l.pane.clone(), id: l.id, url: l.url.clone() })
+                return
+            }
+        },
+        .LinkNo => { if armed { c.client.overlay = .None; return } },
+        .LinkDecline => { c.client.overlay = .None; return },
+        .LinkScroll { rows } => {
+            let last = l.url.len() / 20 + 8
+            l.top = if rows < 0 { l.top - std.num.min(l.top, (-rows).to_u64()) } else { std.num.min(l.top + rows.to_u64(), last) }
+        },
+        _ => {},
+    }
+    c.client.overlay = .Some(.Link { link: l })
+}
+
+/// However the question went away without a yes, the answer is no.
+fn Core.settle_link(mut c: Core) {
+    let l = match c.link { .Some(l) => l.clone(), .None => return }
+    if c.client.overlay is .Some(.Link { link }) {
+        if link.id == l.1 && link.pane == l.0 && c.now_ns < link.until_ns { return }
+        if link.id == l.1 && link.pane == l.0 { c.client.overlay = .None }
+    }
+    c.link = .None
+    c.link_no_ns = .Some(c.now_ns)
+    c.answer_link(l.0, l.1, false)
+}

@@ -1,0 +1,173 @@
+/// Config actions as the client's own. One this client cannot do comes back as `Unsupported` with
+/// its name.
+namespace bphux.input
+
+fn direction_of(a: Named) -> Option<bphux.state.Direction> {
+    match a.str_arg("direction") {
+        .Some("left") => .Some(.Left), .Some("right") => .Some(.Right), .Some("up") => .Some(.Up), .Some("down") => .Some(.Down), _ => .None,
+    }
+}
+
+fn signal_of(a: Named) -> Option<bphux.state.Signal> {
+    match a.str_arg("signal") {
+        .Some("interrupt") => .Some(.Interrupt), .Some("freeze") => .Some(.Freeze), .Some("resume") => .Some(.Resume),
+        .Some("terminate") => .Some(.Terminate), .Some("kill") => .Some(.Kill), _ => .None,
+    }
+}
+
+fn unsupported(name: str) -> bphux.state.Action { .Unsupported { name: name.clone() } }
+
+fn prompt(ask: bphux.state.Ask, text: str) -> bphux.state.Action {
+    .Show { overlay: .Prompt { ask, text: text.clone(), cursor: text.len() } }
+}
+
+fn confirm(text: str, yes: bphux.state.Action) -> bphux.state.Action {
+    .Show { overlay: .Confirm { text: text.clone(), yes: yes.clone() } }
+}
+
+/// The session `by` places along from this one, going round.
+fn session_along(c: bphux.state.Client, ahead: bool) -> Option<str> {
+    let n = c.sessions.len()
+    if n < 2 { return .None }
+    let i = c.sessions.find_index({ s => s.id == c.session.id }) ?? return .None
+    .Some(c.sessions[if ahead { (i + 1) % n } else { (i + n - 1) % n }].name.clone())
+}
+
+fn pane_label(p: bphux.state.PaneId) -> str { if p.host.is_empty() { "@${p.id.to_u64()}" } else { "${p.host}/@${p.id.to_u64()}" } }
+
+/// What a bound action does, on pane `focus` where it is about one. `.None` when it has nothing to act on, such as a kill with no pane.
+/// Modes and copy mode are `Input`'s to start. `last` is the session used before this one.
+fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap, last: Option<str>, a: Named) -> Option<bphux.state.Action> {
+    match a.name {
+        "split-pane" => match a.str_arg("direction") {
+            // `vertical` is the divider, as in tmux's split-window -h.
+            .Some("vertical") => .Some(.Split { dir: .Horizontal }),
+            .Some("horizontal") => .Some(.Split { dir: .Vertical }),
+            _ => .Some(unsupported("split-pane without a direction")),
+        },
+        "kill-pane" => {
+            let .Some(p) = focus else { return .None }
+            .Some(confirm("Kill pane ${pane_label(p)} and its program?", .ClosePane { pane: p.clone() }))
+        },
+        "move-pane" => {
+            let .Some(p) = focus else { return .None }
+            if !p.host.is_empty() { return .Some(.Say { text: "a pane on another machine cannot be moved" }) }
+            if !a.args.any({ e => e.key == "target" }) { return move_menu(c, p) }
+            let n = a.int_arg("target") ?? { return .Some(unsupported("move-pane with a target that is not a pane's number")) }
+            for t in c.tabs { for s in t.root.slots() {
+                let id = s.pane()
+                if !id.host.is_empty() || id.id.to_i64() != n { continue }
+                return if id == p { .None } else { .Some(.MovePane { pane: p.clone(), beside: id.to_owned() }) }
+            } }
+            .Some(.Say { text: "no pane @${n} in this session" })
+        },
+        // Its program keeps running, in no tab.
+        "close-view" => if focus is .Some(p) { .Some(.HidePane { pane: p.clone() }) } else { .None },
+        "reopen-views" => .Some(.ShowHidden),
+        "focus-direction" => if direction_of(a) is .Some(to) { .Some(.FocusDirection { to }) } else { .Some(unsupported("focus-direction without a direction")) },
+        "resize-pane" => {
+            let .Some(to) = direction_of(a) else { return .Some(unsupported("resize-pane without a direction")) }
+            let n = a.int_arg("amount") ?? { return .Some(unsupported("resize-pane without an amount")) }
+            if n < 1 { return .None }
+            .Some(.ResizePane { to, cells: std.num.min(n, 32767).to_u64() })
+        },
+        // `pane` counts from 0 along its tab, whose old name is `window`.
+        "focus-pane" => {
+            let tab = a.int_arg("tab") ?? a.int_arg("window") ?? { return .Some(unsupported("focus-pane without a tab")) }
+            let n = a.int_arg("pane") ?? { return .Some(unsupported("focus-pane without a pane")) }
+            if tab < 0 || tab.to_u64() >= c.tabs.len() { return .None }
+            let slots = c.tabs[tab.to_u64()].root.slots()
+            if n < 0 || n.to_u64() >= slots.len() { return .None }
+            .Some(.FocusPane { pane: slots[n.to_u64()].pane().to_owned() })
+        },
+        "next-attention" => .Some(question_menu(c, focus) ?? .Say { text: "no pane is waiting for an answer" }),
+        "answer-ask" => {
+            let .Some(id) = focus else { return .None }
+            let .Some(p) = c.pane(id) else { return .None }
+            let .Some(q) = p.ask else { return .None }
+            if a.str_arg("id") != .Some(q.id.clone()) { return .None }
+            .Some(.Answer { pane: id.clone(), id: q.id.clone(), text: a.str_arg("text") })
+        },
+        "next-pane" => .Some(.NextPane),
+        "previous-pane" => .Some(.PreviousPane),
+        "last-pane" => .Some(.LastPane),
+        "next-split-tab" => .Some(.NextSplitTab),
+        "previous-split-tab" => .Some(.PreviousSplitTab),
+        "toggle-zoom" => .Some(.ToggleZoom),
+        "sync-panes" => .Some(.ToggleSync),
+        "take-input" => .Some(.TakeInput),
+        "give-input" => .Some(.GiveInput),
+        "display-panes" => .Some(.Show { overlay: .PaneNumbers }),
+        "signal-terminal" => if signal_of(a) is .Some(signal) { .Some(.Signal { signal }) } else { .Some(unsupported("signal-terminal without a signal")) },
+        "copy-pane-id" => if focus is .Some(p) { .Some(.CopyText { text: pane_label(p) }) } else { .None },
+        "copy-pane-link" => if focus is .Some(p) { .Some(.CopyText { text: "phux://pane/${pane_label(p)}" }) } else { .None },
+        "url-picker" => .Some(link_menu(c, focus)),
+        "find-in-panes" => .Some(if a.str_arg("text") is .Some(text) { .Find { text } } else { prompt(.FindInPanes, "") }),
+        "find-jump" => .Some(find_jump(c, a)),
+        "copy-text" => if a.str_arg("text") is .Some(text) { .Some(.CopyText { text }) } else { .None },
+        "scroll-page-up" | "scroll-page-down" | "scroll-half-page-up" | "scroll-half-page-down" => {
+            let .Some(id) = focus else { return .None }
+            let .Some(p) = c.pane(id) else { return .None }
+            let page = std.num.max(p.replica.screen.rows(), 2) - 1
+            let n = (if a.name.contains("half") { std.num.max(page / 2, 1) } else { page }).to_i64()
+            .Some(.Scroll { pane: id.clone(), rows: if a.name.ends_with("-up") { n } else { -n } })
+        },
+        "scroll-to-top" => .Some(.ScrollToTop),
+        "scroll-to-bottom" => .Some(.ScrollToBottom),
+        "new-tab" => .Some(.NewTab),
+        "close-tab" => {
+            let .Some(t) = c.tab() else { return .None }
+            let n: u64 = 0
+            for s in t.root.slots() { n += s.entries.len() }
+            let what = if t.name.is_empty() { "this tab" } else { "tab ${t.name}" }
+            .Some(confirm("Kill ${what} and ${if n == 1 { "its program" } else { "the programs in its ${n} panes" }}?", .CloseTab { index: c.active }))
+        },
+        "next-tab" => .Some(.NextTab),
+        "previous-tab" => .Some(.PreviousTab),
+        "last-tab" => .Some(.LastTab),
+        "select-tab" => {
+            let n = a.int_arg("index") ?? { return .Some(unsupported("select-tab without an index")) }
+            if n < 0 || n.to_u64() >= c.tabs.len() { return .None }
+            if n.to_u64() == c.active && a.bool_arg("toggle") == .Some(true) { return .Some(.LastTab) }
+            .Some(.SelectTab { index: n.to_u64() })
+        },
+        "move-tab" => {
+            if c.tabs.is_empty() { return .None }
+            let last = (c.tabs.len() - 1).to_i64()
+            let to = if a.int_arg("index") is .Some(n) { if n < 0 { return .None } else { n } }
+                else if a.int_arg("delta") is .Some(d) { c.active.to_i64() + std.num.clamp(d, -last, last) }
+                else { return .Some(unsupported("move-tab without a place")) }
+            .Some(.MoveTab { to: std.num.clamp(to, 0, last).to_u64() })
+        },
+        "rename-tab" => {
+            let .Some(t) = c.tab() else { return .None }
+            if a.str_arg("name") is .Some(name) { .Some(.RenameTab { name }) } else { .Some(prompt(.RenameTab, t.name)) }
+        },
+        "lock-tab" => .Some(.LockTab { locked: true }),
+        "unlock-tab" => .Some(.LockTab { locked: false }),
+        "tab-picker" => .Some(tab_menu(c)),
+        "session-picker" => .Some(session_menu(c)),
+        "switch-session" => {
+            let name = a.str_arg("name") ?? { return .Some(unsupported("switch-session without a name")) }
+            if a.args.any({ e => e.key != "name" }) { return .Some(unsupported("switch-session with a host, tab or pane")) }
+            .Some(.SwitchSession { name })
+        },
+        "last-session" => if last is .Some(name) { .Some(.SwitchSession { name: name.clone() }) } else { .None },
+        "next-session" => if session_along(c, true) is .Some(name) { .Some(.SwitchSession { name }) } else { .None },
+        "previous-session" => if session_along(c, false) is .Some(name) { .Some(.SwitchSession { name }) } else { .None },
+        "new-session" => if a.str_arg("name") is .Some(name) { .Some(.NewSession { name }) } else { .Some(prompt(.NewSession, "")) },
+        "rename-session" => if a.str_arg("name") is .Some(name) { .Some(.RenameSession { name }) } else { .Some(prompt(.RenameSession, c.session.name)) },
+        "kill-session" => .Some(confirm("Kill session ${c.session.name} and every program in it?", .KillSession)),
+        "detach" => .Some(.Detach),
+        "toggle-sidebar" => .Some(.ToggleSidebar),
+        "focus-sidebar" => .Some(in_sidebar(FIRST_ROW)),
+        "agents-filter" => .Some(agents_filter(c, a)),
+        "reload-config" => .Some(.ReloadConfig),
+        "show-help" => .Some(.Show { overlay: .Help { scroll: 0 } }),
+        "command-palette" => .Some(palette(c, focus, map, last)),
+        "context-menu" => .Some(pane_menu(c, focus, map)),
+        // These mean something only inside copy mode.
+        "copy-mode-key" | "clear-selection" => .None,
+        _ => .Some(unsupported(a.name)),
+    }
+}
