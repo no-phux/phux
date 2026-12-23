@@ -544,3 +544,18 @@ fn a_stop_of_what_a_creator_runs_waits_for_the_creator() {
         assert_eq!(world.count["RunResumed"], (1, 0));
     }
 }
+
+/// Closed and opened again while the registration that must stop its first run
+/// is still here: the next one can't take the block back, and is told why.
+#[test]
+fn a_withdrawal_waits_for_who_still_stops_an_earlier_run() {
+    let talk = || New { id: Some(1), ..NEW };
+    let history = vec![
+        open(talk(), At::NewTab(None, None)),
+        close(Target::Block(FIRST), 1),
+        Act::CreatorBack(0, true),
+        open(talk(), At::NewTab(None, None)),
+        Act::Withdraw(FIRST, 0, Voice::Creator),
+    ];
+    holds(history, (3, 1));
+}
