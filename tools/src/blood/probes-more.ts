@@ -69,6 +69,8 @@ export const MORE: Record<string, Probe> = {
       } finally {
         process.kill(-c.pid(), "SIGCONT");
       }
+      const skipped = /pump\.gap_resync +[1-9]/.test(await c.server.run("perf"));
+      expect(skipped, "the server to have skipped output for the client");
       await c.sees("599999", "600000", "all-out");
       await focused(c, "caught-up");
       await c.sees("caught-up");
