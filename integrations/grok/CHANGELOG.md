@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.6](https://github.com/no-phux/phux/compare/grok-plugin-v0.5.5...grok-plugin-v0.5.6) (2026-12-23)
+
+
+### Bug Fixes
+
+* **integrations:** stop at a phux of another protocol and say what to update ([6d168b9](https://github.com/no-phux/phux/commit/6d168b987ad5d40145a5dc85d5c6f71dac902e74))
+
 ## [0.5.5](https://github.com/no-phux/phux/compare/grok-plugin-v0.5.4...grok-plugin-v0.5.5) (2026-12-22)
 
 

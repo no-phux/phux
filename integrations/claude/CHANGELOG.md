@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.8.5](https://github.com/no-phux/phux/compare/claude-plugin-v0.8.4...claude-plugin-v0.8.5) (2026-12-23)
+
+
+### Bug Fixes
+
+* **claude:** tell a running Claude's person once when reporting stops ([ea5a849](https://github.com/no-phux/phux/commit/ea5a8491ea583fb8ec463db0384c93a329d0285d))
+* **integrations:** stop at a phux of another protocol and say what to update ([6d168b9](https://github.com/no-phux/phux/commit/6d168b987ad5d40145a5dc85d5c6f71dac902e74))
+* **work:** keep two phux versions from sending each other's keeper away in step ([2f37c9a](https://github.com/no-phux/phux/commit/2f37c9ad7ae21d6c4d4ba85e7140fbb4a8f979ad))
+
 ## [0.8.4](https://github.com/no-phux/phux/compare/claude-plugin-v0.8.3...claude-plugin-v0.8.4) (2026-12-22)
 
 
