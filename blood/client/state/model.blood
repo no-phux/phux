@@ -188,6 +188,9 @@ pub enum Overlay {
     SidebarCursor { row: u64 },
     /// Something to read once. Any key closes it and still does what it does.
     Card { title: str, lines: Vec<str> },
+    /// Something to read in full, `scroll` rows down, with keys of its own that close it and do
+    /// something. `foot` names them.
+    Sheet { title: str, lines: Vec<str>, scroll: u64, keys: Vec<(u32, Action)>, foot: str },
     /// A pane wants a link opened here.
     Link { link: LinkAsk },
     /// Something was asked of the server and its answer takes this one's place. Escape gives up.
@@ -223,9 +226,10 @@ pub struct PathsFound {
 pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession, FindInPanes, NewWorktree, Popup }
 
 /// What becomes of what phux printed: its last line is said, alone or after `before`, or a card of it
-/// all, or the session its JSON names is gone to.
+/// all, or the session its JSON names is gone to. The last three are about approvals: their list is
+/// shown, or one of them in full, or what came of deciding one.
 @derive(Eq, Show)
-pub enum Then { SayLast, SayAfter { before: str }, ShowAll, GoToSession }
+pub enum Then { SayLast, SayAfter { before: str }, ShowAll, GoToSession, Approvals, Review { id: str }, Decided { id: str, approve: bool } }
 
 /// Which agents the sidebar lists.
 @derive(Copy, Eq, Show)

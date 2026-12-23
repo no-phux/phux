@@ -62,10 +62,10 @@ test "a key mode shows its name and leaves on escape" {
 }
 
 test "an action this client lacks is named" {
-    let r = Rig.new("[keybindings.global]\nF5 = { action = \"approvals\" }")
+    let r = Rig.new("[keybindings.global]\nF5 = { action = \"switch-host\" }")
     r.send("\x1b[15~")
-    assert r.did.any({ a => if a is .Unsupported { name } { name == "approvals" } else { false } })
-    assert r.core.client.notices.len() == 1 && r.core.client.notices[0].text.contains("approvals")
+    assert r.did.any({ a => if a is .Unsupported { name } { name == "switch-host" } else { false } })
+    assert r.core.client.notices.len() == 1 && r.core.client.notices[0].text.contains("switch-host")
 }
 
 test "a menu filters, moves and runs" {
