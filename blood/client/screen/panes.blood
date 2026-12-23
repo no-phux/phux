@@ -220,12 +220,14 @@ fn slot_place(tab: bphux.state.Tab, id: bphux.state.PaneId) -> (u64, u64) {
 fn draw_tab(mut f: Frame, t: Theme, c: bphux.state.Client, tiling: Tiling, a: Areas, dim: bool) {
     let .Some(tab) = c.tab() else { return }
     let lost = if c.pane(tab.focus) is .Some(p) { p.down } else { false }
-    draw_frame(mut f, t, tiling, a, tab.focus, lost)
+    // Under a popup no pane has the keyboard, so none is ringed or titled as if it had.
+    let up = c.popup is .Some(_)
+    draw_frame(mut f, t, tiling, a, tab.focus, lost || up)
     for tile in tiling.tiles {
         let r = tile.rect
         if r.w == 0 || r.h == 0 { continue }
         let .Some(p) = c.pane(tile.pane) else { continue }
-        let focused = tile.pane == tab.focus
+        let focused = tile.pane == tab.focus && !up
         let marks = Marks { dim: dim && !focused && tiling.tiles.len() > 1 }
         let copying = false
         if c.copy is .Some(copy) {
