@@ -118,9 +118,11 @@ impl super::super::SessionLoop {
     ) -> Result<(), AttachError> {
         // Client-local geometry (zoom, sidebar) changed.
         let view_moved = self.mirror.zoomed != prior.zoomed || sidebar != prior.sidebar;
-        // This window's own layout moved (a window switch is not a resize).
+        // This window's own layout moved (a window switch is not a resize),
+        // or windows were rearranged on the way to another one.
+        let same_window = self.mirror.workspace.active == prior.active_window;
         let layout_moved = layout_changed
-            && self.mirror.workspace.active == prior.active_window
+            && (same_window || !self.sizing_withheld.is_empty())
             && !self.detach_pending;
         if !view_moved && !layout_moved {
             return Ok(());
@@ -129,6 +131,9 @@ impl super::super::SessionLoop {
             return Ok(());
         }
         if !self.detach_pending && self.settle_withheld_windows(conn, sidebar).await? {
+            return Ok(());
+        }
+        if !view_moved && !same_window {
             return Ok(());
         }
         let sizing = if view_moved {
