@@ -139,7 +139,7 @@ async function askForSecret(
     return id !== "";
   }, "the server to hold it");
   await answered(c, () => c.type("\x1bOP"));
-  await c.sees("1Password credential request · requester");
+  await c.sees("Approvals · attached", "1Password credential request");
   await answered(c, () => c.type("\r"));
   await c.sees("Review approval", "receive these credential values once", "a approve", "d deny");
   return { asking, id };
