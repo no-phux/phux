@@ -79,6 +79,9 @@ just blood just test
 # The engine alone; the second argument is a Blood target, such as ios-arm64.
 export GHOSTTY_DIR="$(bun tools/main.ts blood-engine ~/blood-toolchains)"
 
+# Long sessions through snapshots and resizes against what libghostty made of them; half a minute.
+blood/ghostty/suites.sh OUT history
+
 # Random input on two engines, every cell compared. Both are shared libraries.
 python3 blood/ghostty/diff.py OURS.dylib LIBGHOSTTY.dylib 3000
 ```
@@ -96,6 +99,11 @@ takes about 20 ns where libghostty takes about 5. Text whose background changes
 on every few characters, in red or green alone, is about six times slower,
 because Blood's style hash barely uses the background; pictures drawn with
 coloured blocks are not affected and are faster.
+
+Four differences are libghostty's faults, and stay. A line that scrolled out of a
+scroll region leaves its wrap behind, and so does an erased row, so a resize joins
+lines that were apart. A full page can lose the link of the text being written.
+The blank before a wide character that wrapped loses its colours in a resize.
 
 ## What was built and measured
 

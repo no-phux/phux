@@ -37,7 +37,11 @@ fn rows(terminal: &Terminal<'_>, cols: u16) -> Vec<String> {
         row.trim_end().to_owned()
     };
     let mut rows: Vec<String> = (0..u32::from(ROWS)).map(row).collect();
-    rows.truncate(rows.iter().rposition(|r| !r.is_empty()).map_or(0, |i| i + 1));
+    rows.truncate(
+        rows.iter()
+            .rposition(|r| !r.is_empty())
+            .map_or(0, |i| i + 1),
+    );
     rows
 }
 

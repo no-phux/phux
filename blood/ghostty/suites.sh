@@ -2,9 +2,10 @@
 # Runs the suites that judge the engine, against whatever GHOSTTY_DIR names. Fails when a phux
 # test fails.
 #
-# usage: suites.sh OUT [binding|phux ...]
+# usage: suites.sh OUT [binding|history|phux ...]
 # `phux` is the whole workspace, as `just test` builds it. `binding` is the Rust binding crate's own
-# suite; it needs BINDING_DIR, and is reported without being judged.
+# suite; it needs BINDING_DIR, and is reported without being judged. `history` is the part of `phux`
+# that compares long sessions with libghostty; it takes seconds.
 set -eu
 out=$1
 shift
@@ -23,6 +24,7 @@ run() {
     # Without a summary nothing ran, which must not look like a pass.
     plain "$name" | grep -E '^ +Summary' || { tail -40 "$out/$name.log"; exit 1; }
 }
+judge() { [ "$code" = 0 ] || { bad=1; printf 'failing:\n%s\n' "$(cat "$out/$1.failed")"; }; }
 bad=0
 for suite in "${@:-phux}"; do
     case $suite in
@@ -30,11 +32,16 @@ for suite in "${@:-phux}"; do
         cd "${BINDING_DIR:?set BINDING_DIR to a libghostty-rs checkout at the pinned revision}"
         run binding cargo nextest run --locked -p libghostty-vt --features vendored,png --no-fail-fast
         ;;
+    history)
+        cd "$root"
+        run history cargo nextest run --locked --no-fail-fast -p phux-vt --all-features --test history --test prompt_resize
+        judge history
+        ;;
     phux)
         cd "$root"
         # shellcheck disable=SC2046 # the list of features is words
         run phux cargo nextest run --locked --no-fail-fast --workspace $(just --evaluate TEST_FEATURES)
-        [ "$code" = 0 ] || { bad=1; printf 'failing:\n%s\n' "$(cat "$out/phux.failed")"; }
+        judge phux
         ;;
     esac
 done
