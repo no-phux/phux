@@ -62,13 +62,14 @@ export class Server {
       XDG_CONFIG_HOME: join(folder, "config"),
       XDG_STATE_HOME: join(folder, "state"),
       XDG_RUNTIME_DIR: join(folder, "run"),
-      SHELL: "/bin/sh",
       PS1: "$ ",
       TERM: "xterm-256color",
       LANG: "C.UTF-8",
       PHUX_SOCKET: join(folder, "s"),
       PHUX_NO_UPDATE_CHECK: "1",
     };
+    // The login shell of whoever runs this would start otherwise.
+    writeFileSync(join(folder, "config/phux/config.toml"), '[defaults]\nshell = "/bin/sh"\n');
     const log = openSync(join(folder, "server.log"), "w");
     const child = Bun.spawn([phux, "server", "--exit-after-idle", "120s"], {
       env,
