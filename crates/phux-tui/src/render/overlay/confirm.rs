@@ -162,14 +162,19 @@ impl ConfirmOverlay {
         shared: &[SharedTarget],
         theme: &Theme,
     ) -> Self {
-        let count = targets.len();
+        let line = Self::ends_in_tab(window, targets.len());
+        Self::kill("close-tab", "Kill tab", targets, line, shared, theme)
+    }
+
+    /// What ending the `count` terminals of tab `window` says; an empty name
+    /// is the tab on screen.
+    pub(crate) fn ends_in_tab(window: &str, count: usize) -> String {
         let noun = if count == 1 { "terminal" } else { "terminals" };
-        let line = if window.is_empty() {
+        if window.is_empty() {
             format!("End {count} {noun} in this tab.")
         } else {
             format!("End {count} {noun} in tab {window}.")
-        };
-        Self::kill("close-tab", "Kill tab", targets, line, shared, theme)
+        }
     }
 
     /// Ask before terminating `target`, the focused pane's terminal, named

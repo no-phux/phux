@@ -187,13 +187,62 @@ pub(super) fn settle(wait: bool) {
             settle_by,
             ..
         } = &mut in_flight;
-        drain_until_da1(tty, response, *settle_by);
+        drain_until(tty, response, *settle_by, saw_primary_da);
+    } else {
+        note_asked();
     }
 }
 
-fn drain_until_da1(tty: &impl AsFd, response: &mut Vec<u8>, deadline: Instant) {
+/// When the attached client last asked the terminal something. A terminal
+/// without the kitty protocol never answers all of it, so nothing is counted.
+static ASKED: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Note that a question is on its way to the terminal.
+pub(super) fn note_asked() {
+    *ASKED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Instant::now());
+}
+
+/// Before the shell reads `tty` again, swallow what the terminal still owes.
+/// Leaving soon after a question over a slow link, the answer would arrive at
+/// the shell as if typed.
+pub(super) fn hear_out(tty: impl AsFd, out: &mut impl Write) {
+    let asked = ASKED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
+    hear_out_since(asked, &tty, out);
+    discard_pending(tty);
+}
+
+/// Asks for the terminal's status, which every terminal has and answers after
+/// all that was asked before.
+const ASK_STATUS: &[u8] = b"\x1b[5n";
+const STATUS_OK: &[u8] = b"\x1b[0n";
+
+fn hear_out_since(asked: Option<Instant>, tty: &impl AsFd, out: &mut impl Write) {
+    let Some(deadline) = asked
+        .map(|at| at + SETTLE_BUDGET)
+        .filter(|deadline| *deadline > Instant::now())
+    else {
+        return;
+    };
+    if out.write_all(ASK_STATUS).and_then(|()| out.flush()).is_ok() {
+        drain_until(tty, &mut Vec::new(), deadline, |bytes| {
+            bytes.windows(STATUS_OK.len()).any(|part| part == STATUS_OK)
+        });
+    }
+}
+
+fn drain_until(
+    tty: &impl AsFd,
+    response: &mut Vec<u8>,
+    deadline: Instant,
+    ended: impl Fn(&[u8]) -> bool,
+) {
     let mut chunk = [0_u8; 128];
-    while !saw_primary_da(response) && response.len() < MAX_RESPONSE_BYTES {
+    while !ended(response) && response.len() < MAX_RESPONSE_BYTES {
         if wait_with(deadline, Instant::now, |timeout| poll_in(tty, timeout)) != Some(true) {
             return;
         }

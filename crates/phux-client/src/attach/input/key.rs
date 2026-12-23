@@ -2,6 +2,18 @@
 use phux_client_core::keys::physical_key_for_char;
 use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
 
+/// Alt and the key that types the ASCII byte `b`.
+pub(super) fn alt_key(b: u8) -> Option<KeyEvent> {
+    let mut ev = c0_or_ascii_to_key(b)?;
+    ev.mods |= ModSet::ALT;
+    // Alt-letter does not produce text on most platforms: without the text the
+    // server's encoder builds the bytes from key and mods.
+    if ev.mods.contains(ModSet::CTRL) || !ev.mods.contains(ModSet::SHIFT) {
+        ev.text = None;
+    }
+    Some(ev)
+}
+
 /// Map a single byte to a [`KeyEvent`] for the printable / C0 region.
 /// Returns `None` for bytes the parser handles elsewhere (ESC, UTF-8
 /// continuations, ...).

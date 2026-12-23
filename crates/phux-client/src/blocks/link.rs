@@ -35,6 +35,14 @@ pub enum LinkError {
     Refused(String),
 }
 
+impl LinkError {
+    /// Whether the connection is gone, which another one may mend.
+    #[must_use]
+    pub const fn is_lost(&self) -> bool {
+        matches!(self, Self::Io(_) | Self::Over(_))
+    }
+}
+
 impl From<NotTheSame> for LinkError {
     fn from(why: NotTheSame) -> Self {
         Self::Nonsense(why.to_string())
@@ -301,14 +309,13 @@ impl Link {
         Ok(())
     }
 
-    /// Ask for a change and wait until it is done. What comes meanwhile is
-    /// only kept if it is about the session's records, so do it before views
-    /// are open.
+    /// Ask for a change. The number is that of the request its answer names,
+    /// `APPLIED` or `FAILED`.
     ///
     /// # Errors
     ///
     /// [`LinkError`].
-    pub async fn done(&mut self, request: &Request) -> Result<wire::Applied, LinkError> {
+    pub async fn ask(&mut self, request: &Request) -> Result<u32, LinkError> {
         let options: Vec<_> = request
             .options()
             .iter()
@@ -324,6 +331,18 @@ impl Link {
             asked_by: None,
         };
         self.send(apply).await?;
+        Ok(request_id)
+    }
+
+    /// Ask for a change and wait until it is done. What comes meanwhile is
+    /// only kept if it is about the session's records, so do it before views
+    /// are open.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn done(&mut self, request: &Request) -> Result<wire::Applied, LinkError> {
+        let request_id = self.ask(request).await?;
         loop {
             match self.next().await? {
                 ToClient::AppliedOk(done) if done.request_id == request_id => {

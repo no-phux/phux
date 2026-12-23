@@ -278,7 +278,7 @@ fn lua_keys_take_built_in_chords_but_not_rune_keys() {
     let keys = &rt.state.features.keys;
     let chord = |c| {
         let event = ctrl_alt(c);
-        crate::keys::event_chord(&event.key, event.mods, None).expect("a chord")
+        crate::keys::event_chord(&event.key, event.mods, None, None).expect("a chord")
     };
     assert_eq!(
         keys.plugin(chord('g')),

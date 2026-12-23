@@ -93,6 +93,13 @@ impl InputCredit {
     pub fn is_from(&self, pool: &InputCreditPool) -> bool {
         self.pool.is(pool)
     }
+
+    /// For input that came in at `turn` and waited for this credit.
+    #[must_use]
+    pub const fn since(mut self, turn: Turn) -> Self {
+        self.turn = turn;
+        self
+    }
 }
 
 impl Drop for InputCredit {

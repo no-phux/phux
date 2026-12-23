@@ -14,7 +14,7 @@ fn typed(steps: &[&str]) -> Vec<String> {
 }
 
 fn press(key: Key, mods: Mods) -> Option<String> {
-    event_step(&KeyEvent { key, mods }, None)
+    event_step(&KeyEvent { key, mods }, None, None)
 }
 
 const CTRL: Mods = Mods {

@@ -258,6 +258,8 @@ pub fn write_terminal_reset<W: Write>(out: &mut W) -> io::Result<()> {
         out.flush()?;
     }
     if ALT_SCREEN_ACTIVE.swap(false, Ordering::SeqCst) {
+        // Every paint gave the cursor the shape of the pane's.
+        out.write_all(b"\x1b[0 q")?;
         out.write_all(HOST_KITTY_KEYBOARD_POP)?;
         out.write_all(b"\x1b[?1049l")?;
         out.flush()?;
@@ -272,7 +274,7 @@ fn restore_terminal_termios() {
     let fd = stdin.as_fd();
     // A color-probe reply still sitting in the input queue is what the shell
     // prints as `^[]10;rgb:...` once echo comes back.
-    crate::attach::terminal_probe::discard_pending(fd);
+    crate::attach::terminal_probe::hear_out(fd, &mut io::stdout());
     if let Some(saved) = take_termios_snapshot() {
         // True restore: the snapshot is exactly what `tcgetattr`
         // returned before we flipped into raw mode.

@@ -12,19 +12,37 @@
 /// The kitty CSI-u pop precedes `?1049l` per spec (the protocol stack
 /// is per-screen).
 pub const RESTORE_SEQ: &[u8] =
-    b"\x1b[?2026l\x1b[?25h\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1015l\x1b[?1006l\x1b[?2004l\x1b[?1004l\x1b[?2031l\x1b[<u\x1b[?1049l";
+    b"\x1b[?2026l\x1b[?25h\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1015l\x1b[?1006l\x1b[?2004l\x1b[?1004l\x1b[?2031l\x1b]112\x07\x1b[0 q\x1b[<u\x1b[?1049l";
 
-/// Write terminal restore sequences to stderr using raw `libc::write`.
+/// Where a crash writes [`RESTORE_SEQ`].
+#[cfg(unix)]
+static TERMINAL: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(2);
+
+/// Look up which output is the terminal: stdout, where the frames go, unless
+/// it is something else. Stderr may be a log file.
+#[cfg(unix)]
+pub(crate) fn find_terminal() {
+    // SAFETY: `isatty` only looks at the descriptor.
+    let fd = if unsafe { libc::isatty(1) } == 1 {
+        1
+    } else {
+        2
+    };
+    TERMINAL.store(fd, std::sync::atomic::Ordering::Release);
+}
+
+/// Write terminal restore sequences to the terminal using raw `libc::write`.
 ///
-/// This is async-signal-safe: it only calls `write(2)` on fd 2 (stderr).
+/// This is async-signal-safe: an atomic load and one `write(2)`.
 #[cfg(unix)]
 pub(crate) fn restore_in_signal_handler() {
+    let terminal = TERMINAL.load(std::sync::atomic::Ordering::Acquire);
     // SAFETY: `write(2)` is async-signal-safe and reads exactly
     // `RESTORE_SEQ.len()` bytes from a `'static` slice. A short or failed
     // write is ignored: there is nothing useful to do about it while dying.
     unsafe {
         libc::write(
-            2, // stderr
+            terminal,
             RESTORE_SEQ.as_ptr().cast::<libc::c_void>(),
             RESTORE_SEQ.len(),
         );
@@ -50,6 +68,12 @@ mod tests {
     #[test]
     fn restore_seq_pops_kitty_before_alt_screen_leave() {
         assert!(position_of(b"\x1b[<u") < position_of(b"\x1b[?1049l"));
+    }
+
+    #[test]
+    fn restore_seq_gives_the_cursor_its_own_look_back() {
+        position_of(b"\x1b[0 q");
+        position_of(b"\x1b]112\x07");
     }
 
     #[test]
