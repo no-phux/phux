@@ -86,6 +86,17 @@ test "an organization page names sessions and their live members" {
     assert p.members[0].instance == filled(0x11) && p.next == b"n".to_vec()
 }
 
+test "what a session record says of its project is read, and a torn part is left out" {
+    // Two whole pairs around one whose text is longer than it.
+    let record = std.bytes.Bytes.new()
+    put_field(mut record, 7, unhex("00000001610000000162"))
+    put_field(mut record, 7, unhex("0000000961"))
+    put_field(mut record, 7, unhex("000000016300000000"))
+    let page = std.bytes.Bytes.new()
+    put_field(mut page, 3, record)
+    assert read_page(page.view_of()).sessions[0].attrs == [("a", "b"), ("c", "")]
+}
+
 fn an_entry(n: u8) -> bphux.state.DocEntry { bphux.state.DocEntry { entry: filled(n), key: filled(n) } }
 
 test "split tabs keep their order and default, wherever it sits" {

@@ -17,7 +17,7 @@ fn covered(o: bphux.state.Overlay, cols: u64, rows: u64) -> Vec<str> {
     let f = Frame.new(cols, rows)
     f.clear(cols, rows)
     let c = bphux.state.Client.new(cols, rows)
-    draw_overlay(mut f, Look.read("", Outer {}), key_rows(), c, Tiling.new(), bphux.state.Rect { x: 0, y: 0, w: cols, h: rows }, o)
+    draw_overlay(mut f, Look.read("", Outer {}), key_rows(), c, Tiling.new(), bphux.state.Rect { x: 0, y: 0, w: cols, h: rows }, 0, o)
     lines_of(f)
 }
 
@@ -26,6 +26,12 @@ fn menu_of(rows: u64, filter: str) -> bphux.state.Overlay {
     let out: Vec<bphux.state.Choice> = []
     for i in 0..rows { out.push(bphux.state.Choice { label: labels[i % 6].0.clone(), detail: labels[i % 6].1.clone(), action: .NewTab }) }
     .Menu { title: "Commands", filter: filter.clone(), chosen: 0, rows: out }
+}
+
+/// The row of a box's lower left corner.
+fn box_foot(f: Frame) -> u64 {
+    for y in 0..f.rows { for x in 0..f.cols { if f.cells[y * f.cols + x].glyph == 0x2514 { return y } } }
+    0
 }
 
 fn listing(count: u64, chosen: u64) -> bphux.state.Overlay {
@@ -158,13 +164,29 @@ test "a click finds the path under it" {
     let area = bphux.state.Rect { x: 0, y: 0, w: 80, h: 18 }
     let o = listing(6, 0)
     // Its rows start under the search, from "../".
-    let b = if o is .Paths { query, chosen, found, .. } { paths_box(look, area, query, chosen, found) } else { return }
+    let b = if o is .Paths { query, chosen, found, .. } { paths_box(look, area, 0, query, chosen, found) } else { return }
     let first = b.r.y + 3
-    assert overlay_hit(look, [], area, o, 30, first) is .Row { index: 0 }
-    assert overlay_hit(look, [], area, o, 30, first + 2) is .Row { index: 2 }
-    assert overlay_hit(look, [], area, o, 30, first - 1) is .Overlay
-    assert overlay_hit(look, [], area, o, 30, first + b.high) is .Overlay
-    assert overlay_hit(look, [], area, o, 2, first) is .Nothing
+    assert overlay_hit(look, [], area, 0, o, 30, first) is .Row { index: 0 }
+    assert overlay_hit(look, [], area, 0, o, 30, first + 2) is .Row { index: 2 }
+    assert overlay_hit(look, [], area, 0, o, 30, first - 1) is .Overlay
+    assert overlay_hit(look, [], area, 0, o, 30, first + b.high) is .Overlay
+    assert overlay_hit(look, [], area, 0, o, 2, first) is .Nothing
     assert clip_left("/usr/local/share", 8) == "…l/share"
     assert under_home("/home/me/x", "/home/me/") == "~/x" && under_home("/home/mex", "/home/me") == "/home/mex"
+}
+
+test "the path list's box does not shrink while someone types, and starts anew when opened again" {
+    let c = bphux.state.Client.new(80, 30)
+    c.connection = .Attached
+    let s = Screen.new("", Outer {})
+    c.overlay = .Some(listing(6, 0))
+    let tall = box_foot(s.frame(c, 0))
+    c.overlay = .Some(listing(1, 0))
+    assert box_foot(s.frame(c, 0)) == tall
+    // A press where the shrunk box would have ended is still on the box.
+    assert s.hit(c, 30, tall - 1) is .Overlay
+    c.overlay = .None
+    let _ = s.frame(c, 0)
+    c.overlay = .Some(listing(1, 0))
+    assert box_foot(s.frame(c, 0)) < tall
 }

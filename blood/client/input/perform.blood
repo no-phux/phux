@@ -211,6 +211,7 @@ fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
         "toggle-sidebar" => .Some(.ToggleSidebar),
         "focus-sidebar" => .Some(in_sidebar(FIRST_ROW)),
         "agents-filter" => .Some(agents_filter(c, a)),
+        "toggle-project-group" => .Some(if a.str_arg("project") is .Some(key) { .FoldProject { key } } else { unsupported("toggle-project-group without a project") }),
         "reload-config" => .Some(.ReloadConfig),
         "show-help" => .Some(.Show { overlay: .Help { scroll: 0 } }),
         "command-palette" => .Some(palette(c, focus, map, last)),

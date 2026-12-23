@@ -9,7 +9,7 @@ linear struct Ui {
     look: Look,
     /// When this connection began.
     since_ns: u64 = 0,
-    drawn_ns: u64 = 0,
+    pace: bphux.screen.Pace = bphux.screen.Pace.new(),
     dirty: bool = true,
     known: Vec<Known> = [],
     /// Where first steps are recorded, and what is still to be said about them.
@@ -25,9 +25,11 @@ linear struct Ui {
     path: str = "",
     out: Vec<(u64, bphux.state.Errand)> = [],
     /// The plugins' actions still running, and how many there have been.
-    acting: Vec<(u64, str, str)> = [],
+    acting: Vec<(u64, bphux.state.PluginRun)> = [],
     actions: u64 = 0,
     renew: Renew = .No,
+    /// The project groups folded in the sidebar.
+    folded: Vec<str> = [],
 }
 
 /// A new config waits for the plugins it turns on, so that nothing is seen with half of it.
@@ -51,6 +53,7 @@ fn Ui.open() -> Ui needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     ui.input.problems = move problems
     ui.look.keys(ui.input)
     ui.new_commands()
+    ui.folded = read_folded(ui.state)
     ui
 }
 
@@ -91,6 +94,7 @@ fn Ui.settle(ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env } {
     core.client.home = var("HOME")
     core.client.plugins = ui.plugins.clone()
     core.client.outputs = ui.outputs.clone()
+    core.client.collapsed = ui.folded.clone()
     core.state_dir = ui.state.clone()
     core.copies = may(config_word(ui.look.config, "defaults", "clipboard-write") ?? "allow")
     core.reads = may(config_word(ui.look.config, "defaults", "clipboard-read") ?? "deny")
@@ -102,6 +106,12 @@ fn may(word: str) -> bphux.state.Copies { if word == "ask" { .Ask } else if word
 fn Ui.report(mut ui: Ui, mut core: bphux.state.Core) {
     for p in ui.input.problems { core.say(.Warning, p) }
     ui.input.problems.clear()
+}
+
+/// Whether the pane that has the keyboard shows its history.
+fn scrolled(c: bphux.state.Client) -> bool {
+    let .Some(id) = c.focus() else { return false }
+    if c.pane(id) is .Some(p) { p.scroll != 0 } else { false }
 }
 
 /// Carries out what was typed, one thing at a time: each is read against what the one before did.
@@ -121,10 +131,13 @@ fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sy
     if std.mem.take(mut core.listed) is .Some(f) { core.act(bphux.input.folder(f, core.client.home)); ui.dirty = true }
     while ((core.placed && ui.renew is .No) || now > ui.since_ns + PATIENCE_NS) && core.go is .None && !(core.client.connection is .Ended { .. }) {
         let .Some(acts) = ui.input.next(core.client, ui.look.screen, now) else { break }
+        // The answer to a key is drawn when it comes. A pane that was scrolled back moves now.
+        let changes = acts.any({ a => !(a is .SendKey { .. } | .SendMouse { .. } | .Paste { .. }) }) || scrolled(core.client)
         for a in acts { core.act(a) }
-        ui.dirty = true
+        if changes { ui.dirty = true; ui.pace.changed() }
         if core.reload { break }
     }
+    if std.mem.take(mut core.folded) { ui.folded = core.client.collapsed.clone(); write_folded(ui.state, ui.folded) }
 }
 
 /// Reads the config again when it was asked to and the plugins are known.
