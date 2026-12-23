@@ -56,6 +56,13 @@ impl Harness {
         for dir in [&home, &config, &cache, &data, &state, &runtime, &prefix] {
             std::fs::create_dir_all(dir).expect("create isolated directory");
         }
+        // Without this the panes run the login shell of whoever runs the test.
+        std::fs::create_dir(config.join("phux")).expect("create config directory");
+        std::fs::write(
+            config.join("phux/config.toml"),
+            "[defaults]\nshell = \"/bin/sh\"\n",
+        )
+        .expect("write config");
 
         let phux = prefix.join(executable_name("phux"));
         std::fs::copy(crate::runner::phux_bin(), &phux).expect("copy built phux into fresh prefix");

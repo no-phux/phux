@@ -123,7 +123,12 @@ impl View {
     pub fn staying(&self, tab: TabKey) -> BTreeSet<BlockKey> {
         let closing = self.closing();
         let mut inside = self.inside(tab);
-        inside.retain(|key| !closing.contains(key) && !is_leaving(&self.blocks[key]));
+        // What is bound to one that is leaving goes with it.
+        let leaves = |key: BlockKey| {
+            let mut tied = self.parents(key).into_iter();
+            tied.any(|key| self.blocks.get(&key).is_some_and(is_leaving))
+        };
+        inside.retain(|key| !closing.contains(key) && !leaves(*key));
         inside
     }
 
