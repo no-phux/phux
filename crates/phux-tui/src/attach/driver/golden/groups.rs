@@ -82,7 +82,13 @@ pub(super) fn roster(strip: &mut SidebarPainter) {
             blocked: 2,
             ..row("site-b", &site, true)
         },
-        row("home", &None, false),
-        row("notes", &None, false),
+        SessionRosterEntry {
+            settled: 1,
+            ..row("home", &None, false)
+        },
+        SessionRosterEntry {
+            done_unvisited: 1,
+            ..row("notes", &None, false)
+        },
     ]);
 }

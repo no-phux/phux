@@ -14,6 +14,7 @@ struct Agent {
 }
 
 fn SideData.gather(mut d: SideData, c: bphux.state.Client) {
+    for a in c.far_agents { if (a.asks || agent_state(a.state, a.seen) != .Unknown) && !d.staffed.contains(a.session_id) { d.staffed.push(a.session_id) } }
     // Those of a session that is not in the list come last.
     let own = false
     for s in c.sessions {
@@ -44,7 +45,7 @@ fn SideData.gather_own(mut d: SideData, c: bphux.state.Client) {
                 if p.agent.is_empty() && !asks { continue }
                 let state: State = if (asks || p.urgent) && p.ended is .None { .NeedsYou } else { pane_state(p) ?? .Unknown }
                 let name = if p.agent.is_empty() { work_name(p, "") } else { p.agent.clone() }
-                d.any = true
+                if state != .Unknown && !d.staffed.contains(c.session.id) { d.staffed.push(c.session.id) }
                 if state == .NeedsYou { d.waiting += 1 }
                 if state == .Done { d.done += 1 }
                 if c.agents_shown == .NeedsYou && state != .NeedsYou && state != .Done { continue }

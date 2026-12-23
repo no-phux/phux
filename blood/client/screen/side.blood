@@ -31,8 +31,8 @@ struct SideData {
     /// How many of this session's agents wait and are done, listed or not.
     waiting: u64 = 0,
     done: u64 = 0,
-    /// Any agent at all.
-    any: bool = false,
+    /// The sessions with an agent whose state is known.
+    staffed: Vec<u32> = [],
     tabs: Vec<TabInfo>,
     active_tab: u64,
     /// In the order they are listed, and what each stands under.
@@ -302,7 +302,7 @@ fn session_dot(t: Theme, d: SideData, index: u64) -> (str, vt.Style) {
     let s: view bphux.state.SessionRow = d.sessions[index]
     if s.blocked > 0 { return (t.mark(.NeedsYou), t.fg(AGENT_BLOCKED)) }
     if s.finished > 0 { return (t.mark(.Done), t.fg(AGENT_DONE)) }
-    (t.mark(.Idle), t.fg(if index == d.current && d.any { AGENT_IDLE } else { DIM }))
+    (t.mark(.Idle), t.fg(if d.staffed.contains(s.id) { AGENT_IDLE } else { DIM }))
 }
 
 fn draw_session(mut f: Frame, t: Theme, d: SideData, index: u64, x: u64, y: u64, w: u64, under: vt.Style) {
