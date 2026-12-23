@@ -1,40 +1,40 @@
-//! phux-web binary entry (Trunk builds this).
+//! The standalone page (`index.html`, started by `boot.js`), as the phux
+//! server serves it on its WebSocket listener.
 //!
 //! On load: read the server URL from `?ws=…` or a `phux pair` link's
-//! `?url=…` (defaulting to `ws://<host>/session`) and attach the terminal
-//! into `#phux-term`, sized to fill the window. A `?token=<hex>` parameter,
-//! or the pair link's `#token=<hex>` fragment (scrubbed from history once
-//! read), offers that bearer to a token-authenticated `wss://` listener.
-//! Either way the page reconnects after the server restarts or the network
-//! drops.
+//! `?url=…` (defaulting to the page's own origin, `wss://` under https) and
+//! attach the terminal into `#phux-term`, sized to fill the window. A
+//! `?token=<hex>` parameter, or a link's `#token=<hex>` fragment (scrubbed
+//! from history once read), offers that bearer to a token-authenticated
+//! `wss://` listener. Either way the page reconnects after the server
+//! restarts or the network drops.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
-use phux_web::client::LiveClient;
-use wasm_bindgen::prelude::Closure;
+use wasm_bindgen::prelude::{Closure, wasm_bindgen};
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{Element, HtmlCanvasElement, Window};
 
-fn main() {
-    wasm_bindgen_futures::spawn_local(async {
-        if let Err(err) = auto_start().await {
-            web_sys::console::error_1(&err);
-        }
-    });
-}
+use crate::client::LiveClient;
 
-async fn auto_start() -> Result<(), JsValue> {
+/// Start the standalone page: connect, attach and fit `#phux-term`.
+#[wasm_bindgen]
+pub async fn start_page() -> Result<(), JsValue> {
     let window = web_sys::window().ok_or_else(|| JsValue::from_str("no window"))?;
     mirror_title(&window)?;
     let location = window.location();
-    let (url, token) = phux_web::page::connect_params(
+    let (url, token) = crate::page::connect_params(
         &location.search().unwrap_or_default(),
         &location.hash().unwrap_or_default(),
     );
     scrub_token_fragment(&window)?;
-    let ws_url =
-        url.unwrap_or_else(|| format!("ws://{}/session", location.host().unwrap_or_default()));
+    let ws_url = url.unwrap_or_else(|| {
+        crate::page::own_origin_url(
+            &location.protocol().unwrap_or_default(),
+            &location.host().unwrap_or_default(),
+        )
+    });
     let canvas: HtmlCanvasElement = window
         .document()
         .and_then(|document| document.get_element_by_id("phux-term"))
@@ -42,9 +42,9 @@ async fn auto_start() -> Result<(), JsValue> {
         .dyn_into()?;
     let client = match token.as_deref() {
         Some(token) => {
-            phux_web::client::run_with_token(&ws_url, token, canvas.clone(), 80, 24).await?
+            crate::client::run_with_token(&ws_url, token, canvas.clone(), 80, 24).await?
         }
-        None => phux_web::client::run(&ws_url, canvas.clone(), 80, 24).await?,
+        None => crate::client::run(&ws_url, canvas.clone(), 80, 24).await?,
     };
     let live = client.enable_auto_reconnect(&ws_url, token.as_deref());
     fit_to_window(&window, &canvas, live)
@@ -135,7 +135,7 @@ fn fitted_size(
         None => window.inner_height().ok()?.as_f64()?,
     };
     let height = bottom - canvas.get_bounding_client_rect().top() - padding("block-end")?;
-    phux_web::page::fit_grid(
+    crate::page::fit_grid(
         width,
         height,
         cell("data-phux-cell-width")?,
@@ -159,7 +159,7 @@ fn mirror_title(window: &web_sys::Window) -> Result<(), JsValue> {
             });
         });
     document.add_event_listener_with_callback(
-        phux_web::client::TITLE_EVENT,
+        crate::client::TITLE_EVENT,
         on_title.as_ref().unchecked_ref(),
     )?;
     // The page lives as long as the terminal it shows.

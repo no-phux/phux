@@ -35,8 +35,37 @@ permissions:
   contents: read
 
 jobs:
+  # The browser client the server serves on its WebSocket listener, built
+  # once and embedded in every target (docs/client-options.md#served-by-the-server).
+  web:
+    name: web client
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      # Restore only: no Cachix push and no cargo cache save from here.
+      - uses: ./.github/actions/setup-web-cache
+        with:
+          cachix-auth-token: ""
+          cache-key: phux-web-client
+          workspaces: clients/phux-web
+      - name: Build the web package
+        run: nix develop -c bash -c 'cd clients/phux-web && wasm-pack build --target web --release --out-dir pkg --locked'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-pkg
+          path: |
+            clients/phux-web/pkg/phux_web.js
+            clients/phux-web/pkg/phux_web_bg.wasm
+          if-no-files-found: error
+          retention-days: 7
+
   build:
     name: build ${{ matrix.target }}
+    needs: web
     runs-on: ${{ matrix.os }}
     # Linux legs link against glibc 2.35 inside ubuntu:22.04; macOS has no container.
     container: ${{ fromJSON(matrix.container) }}
@@ -137,10 +166,17 @@ jobs:
           shared-key: release-deps
           cache-targets: "false"
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-pkg
+          path: clients/phux-web/pkg
+
       - name: Build
         env:
           PHUX_BUILD_CHANNEL: ${{ inputs.channel }}
           PHUX_BUILD_SHA: ${{ inputs.channel != 'stable' && inputs.ref || '' }}
+          # Embeds the browser client (crates/phux-server/build.rs).
+          PHUX_WEB_PKG: clients/phux-web/pkg
         run: bash packaging/build-release-binaries.sh "${{ matrix.target }}"
 
       - name: Check binary portability

@@ -45,7 +45,8 @@ pub(super) fn run(
     let expires_at = jiff::Timestamp::now() + jiff::SignedDuration::from_secs(ttl.secs_i64());
     let minted = phux_server::auth::mint_share_link(&tokens, &key, expires_at)
         .map_err(|error| refused(format!("could not mint a share link: {error}"), ""))?;
-    let link = format!("{CONNECT_URI_PREFIX}?url={url}#token={}", minted.secret());
+    let cert_problem = browser_cert_problem();
+    let link = browser_link(&url, minted.secret(), cert_problem.is_none());
     Ok(Report {
         document: serde_json::json!({
             "link": link,
@@ -59,7 +60,7 @@ pub(super) fn run(
             format!("Revoke it with `phux pair revoke {}`.", minted.id),
         ]
         .into_iter()
-        .chain(browser_cert_problem().map(|problem| format!("Warning: {problem}.")))
+        .chain(cert_problem.map(|problem| format!("Warning: {problem}.")))
         .collect(),
         payload: Some(format!("{link}\n")),
     })
@@ -89,6 +90,19 @@ pub(crate) fn browser_cert_problem() -> Option<String> {
             cert.display()
         )),
         Err(error) => Some(format!("cannot read {}: {error}", cert.display())),
+    }
+}
+
+/// The page that watches `url` with `secret`: the listener's own page when
+/// this build embeds the web client and browsers trust the listener's
+/// certificate (so no one learns to click through a warning on a URL that
+/// carries the token), else phux.sh's.
+fn browser_link(url: &str, secret: &str, trusted: bool) -> String {
+    match url.strip_prefix("wss://") {
+        Some(authority) if trusted && phux_server::transport::web_page::BUNDLED => {
+            format!("https://{}/#token={secret}", authority.trim_end_matches('/'))
+        }
+        _ => format!("{CONNECT_URI_PREFIX}?url={url}#token={secret}"),
     }
 }
 

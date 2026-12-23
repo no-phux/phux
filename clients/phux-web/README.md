@@ -28,10 +28,14 @@ once. A protocol-major refusal stops redialing and marks the canvas
 `incompatible`. `enable_auto_reconnect` returns a `LiveClient` whose `resize`
 reaches whichever client is serving.
 
-The standalone page (`index.html`) fits the grid to the window and shows
+The standalone page (`index.html`, started by `boot.js` through the
+exported `start_page`) fits the grid to the window and shows
 "Reconnecting…" while the canvas is `disconnected`. Besides `?ws=` and
 `?token=`, it opens `phux pair` links (`?url=…#token=…`) and scrubs the token
-fragment from history.
+fragment from history; with no URL it dials its own origin (`wss://` under
+https). The phux server embeds the page, `assets/phux-tokens.css` and `pkg/`
+when built with `PHUX_WEB_PKG=clients/phux-web/pkg`, and serves them on its
+WebSocket listener ([the browser client](../../docs/client-options.md#served-by-the-server)).
 Direct `run*` Rust callers get a failure-visible `Client` and may reconnect
 explicitly.
 
@@ -126,6 +130,8 @@ Rust/WASM tools:
 # build to a web package using the committed engine:
 cd clients/phux-web && wasm-pack build --target web --release --out-dir pkg
 #    → pkg/phux_web.js + pkg/phux_web_bg.wasm
+# from the repository root, a server that serves this page on its listener:
+PHUX_WEB_PKG=clients/phux-web/pkg cargo build -p phux
 ```
 
 `bun tools/main.ts doctor web` checks tool versions from the repository root.

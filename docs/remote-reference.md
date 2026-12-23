@@ -140,6 +140,8 @@ phux share link api --host mini.example.ts.net:8787
 
 Set both in the service environment and restart the server. **This replaces the certificate paired devices pin**: every device paired before refuses the new one until re-paired, and phones pair with a link rather than enrolling from a QR. `phux share link` and `phux doctor` warn while browsers would refuse the certificate.
 
+With a trusted certificate the link opens [the server's own page](./client-options.md#served-by-the-server).
+
 ## Relays
 
 When neither machine can reach the other, run a relay both can reach:
