@@ -375,7 +375,7 @@ impl Local {
             match self.connect() {
                 // The keeper that is leaving, or the next one? Its silence would
                 // mean a different thing, so ask neither and connect again.
-                Ok((_, None)) if leaving.is_some() => {}
+                Ok((_, None)) if other_build.is_some() => {}
                 Ok((stream, socket)) => {
                     match self.compatible_exchange(&stream, line, patience) {
                         Ok(response) => return Ok(response),
