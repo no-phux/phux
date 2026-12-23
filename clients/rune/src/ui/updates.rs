@@ -252,21 +252,18 @@ fn check_button(desk: &Desk, t: &Tokens) -> [El; 2] {
     [check, spinner]
 }
 
-/// Reopens a closed card, so closing it never loses the update.
+/// The update in the titlebar, off the terminal: opens its card.
 pub(super) fn pill(desk: &Desk, p: &Tokens) -> Option<El> {
     let t = p;
     let updater = &desk.updater;
-    let due = updater.action().is_some() || !matches!(updater.work, Work::Idle | Work::Checking);
-    (due && !updater.card_open()).then(|| {
-        button(
-            "update-pill",
-            "Update ready",
-            ButtonVariant::Submit,
-            Size::SMALL,
-            t,
-        )
-        .on_press(Desk::reopen_update)
-        .radius(t.radius.full)
+    let label = match updater.work {
+        Work::Idle | Work::Checking => updater.action().map(|_| "Update ready")?,
+        _ => "Updating…",
+    };
+    (!updater.card_open()).then(|| {
+        button("update-pill", label, ButtonVariant::Submit, Size::SMALL, t)
+            .on_press(Desk::reopen_update)
+            .radius(t.radius.full)
     })
 }
 
@@ -529,6 +526,7 @@ mod tests {
         );
         desk.updater.install = Ok("/not-an-installed-app".into());
         desk.updater.staged = Some("999.0.0".into());
+        desk.updater.reopen();
         let mut rt = crate::test_support::runtime(
             desk,
             crate::ui::view,

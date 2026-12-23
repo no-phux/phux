@@ -38,6 +38,7 @@ fn crowd(rt: &mut Runtime<Desk>) -> Result<String, Box<dyn std::error::Error>> {
         );
         d.updater.install = Ok("/not-an-installed-app".into());
         d.updater.staged = Some("999.0.0".into());
+        d.updater.reopen();
         d.say(NoticeKind::Info, "Saved the layout as phux");
         d.say(
             NoticeKind::Error,
