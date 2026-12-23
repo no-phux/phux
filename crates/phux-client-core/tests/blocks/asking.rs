@@ -213,6 +213,48 @@ fn a_refused_divider_goes_back_and_a_taken_one_is_let_go() {
     assert_eq!(share(&client), 2000);
 }
 
+/// Each step is asked for before the one before it is answered.
+#[test]
+fn a_divider_moved_there_and_back_does_not_follow_its_own_steps() {
+    let (mut host, session, left) = Host::with_shell();
+    let right = host.open(SHELL, at(left, Side::Right));
+    let mut client = Client::new(&host, session);
+    let share = |client: &Client| match client.screen().layout {
+        LayoutNode::Split(split) => split.share.get(),
+        LayoutNode::Leaf(_) => 0,
+    };
+    let steps = [6000, 7000, 6000].map(|share| Share::new(share).unwrap());
+    let ask = |client: &mut Client, host: &mut Host, to| {
+        let view = client.mirror.view().unwrap();
+        client.own.set_divider(view, left, right, to);
+        let operation = host.app_asks(&Request::divider(left, right, to));
+        client.own.asked(operation, Then::Divider(left, right));
+    };
+    for to in steps {
+        ask(&mut client, &mut host, to);
+    }
+    let sent = host.sent[&session].clone();
+    for (update, outcome) in sent[client.heard..].iter().zip(host.outcomes.clone()) {
+        let _ = client.mirror.update(update.clone());
+        client.settle();
+        assert_eq!(share(&client), 6000);
+        client.own.answered(client.mirror.view().unwrap(), &outcome);
+        assert_eq!(share(&client), 6000);
+    }
+    client.heard = sent.len();
+    // From then on it is where others put it, also when the last answer was
+    // lost with the connection.
+    host.does(Request::divider(left, right, Share::new(2000).unwrap()));
+    client.listen(&host);
+    assert_eq!(share(&client), 2000);
+    ask(&mut client, &mut host, steps[0]);
+    client.own.set_client(Some(2));
+    client.listen(&host);
+    host.does(Request::divider(left, right, Share::new(3000).unwrap()));
+    client.listen(&host);
+    assert_eq!(share(&client), 3000);
+}
+
 #[test]
 fn the_options_go_beside_the_request_in_order_and_are_never_printed() {
     let (mut host, session, _) = Host::with_shell();
