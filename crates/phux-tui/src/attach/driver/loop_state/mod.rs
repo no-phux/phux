@@ -87,10 +87,6 @@ pub(super) const SATELLITE_PROBE_INTERVAL: Duration = Duration::from_secs(5);
 /// Bar ticks (1 s each) to keep polling the background update check's cache.
 pub(super) const UPDATE_POLL_TICKS: u8 = 8;
 
-/// Window before a pending bare ESC is taken as the Escape key: a key's
-/// sequence arrives in one burst, and modal-editor users pay this per Escape.
-pub(super) const ESC_FLUSH_IDLE: Duration = Duration::from_millis(10);
-
 /// Safety valve for an application that enters DEC synchronized output and
 /// never leaves it. Normal TUI transactions last milliseconds.
 pub(super) const SYNC_OUTPUT_WATCHDOG: Duration = Duration::from_secs(1);

@@ -7,6 +7,7 @@ use super::{
     emit_bootstrap_workspace_reflow, finish_onboarding_claim, send_attach, send_unless_peer_gone,
     undelivered_notices,
 };
+use crate::attach::driver::keyboard::ASK_KITTY;
 
 async fn bind_bootstrap_participants(
     conn: &mut Connection,
@@ -51,6 +52,8 @@ impl super::SessionLoop {
                 .unwrap_or(AttachEnd::Detached { reason: None });
             return Ok(Some(detached_loop_exit(end, false, "")));
         }
+        // Asked once for each session, since each has a decoder of its own.
+        out.write_all(ASK_KITTY).map_err(AttachError::Io)?;
         // Defer outbound writes to the recv-arm drain: a last-pane
         // RESOURCE_CLOSED may already be queued and must fold first.
         self.bootstrap_outbound = Some(outcome.subscribe_layout);

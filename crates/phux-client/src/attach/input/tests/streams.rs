@@ -167,9 +167,9 @@ fn malformed_or_unknown_sequences_drop_and_recover() {
 #[test]
 fn a_lone_esc_waits_for_flush_and_a_partial_csi_does_not_arm_the_timer() {
     let mut p = StdinParser::new();
-    assert!(!p.esc_pending());
+    assert_eq!(p.flush_after(), None);
     assert!(p.feed(b"\x1b").is_empty(), "bare ESC must wait for flush");
-    assert!(p.esc_pending());
+    assert!(p.flush_after().is_some());
     let flushed = p.flush();
     assert!(matches!(&flushed[..], [InputEvent::Key(k)] if k.key == PhysicalKey::Escape));
     assert!(is_ground(&p));
@@ -177,14 +177,14 @@ fn a_lone_esc_waits_for_flush_and_a_partial_csi_does_not_arm_the_timer() {
     // ESC ESC: the first is a complete Escape, the second still waits.
     let evs = p.feed(b"\x1b\x1b");
     assert!(matches!(&evs[..], [InputEvent::Key(k)] if k.key == PhysicalKey::Escape));
-    assert!(p.esc_pending());
+    assert!(p.flush_after().is_some());
     // ... and a following byte turns it into an Alt chord.
     let evs = p.feed(b"x");
     assert!(matches!(&evs[..], [InputEvent::Key(k)] if k.mods == ModSet::ALT));
 
     // A partial CSI neither arms the timer nor yields to a flush.
     assert!(p.feed(b"\x1b[1;").is_empty());
-    assert!(!p.esc_pending());
+    assert_eq!(p.flush_after(), None);
     assert!(p.flush().is_empty());
     assert_eq!(p.feed(b"5A").len(), 1);
 }
@@ -194,10 +194,10 @@ fn a_lone_esc_waits_for_flush_and_a_partial_csi_does_not_arm_the_timer() {
 /// took every key up to the next Escape.
 #[test]
 fn an_alt_chord_that_could_open_a_sequence_is_a_key_after_a_pause() {
-    for opener in b"OPX]^_".iter().copied() {
+    for opener in b"OPX[]^_".iter().copied() {
         let mut p = StdinParser::new();
         assert!(p.feed(&[0x1B, opener]).is_empty());
-        assert!(p.esc_pending());
+        assert!(p.flush_after().is_some());
         let mut events = p.flush();
         assert!(is_ground(&p));
         events.extend(p.feed(b","));
@@ -214,6 +214,30 @@ fn an_alt_chord_that_could_open_a_sequence_is_a_key_after_a_pause() {
         matches!(&events[..], [InputEvent::Key(o), InputEvent::Key(comma)]
         if o.mods == ModSet::ALT | ModSet::SHIFT && comma.text.as_deref() == Some(","))
     );
+}
+
+#[test]
+fn the_wait_after_an_esc_depends_on_the_terminal() {
+    let after = |parser: StdinParser, bytes: &[u8]| {
+        let mut parser = parser;
+        assert!(parser.feed(bytes).is_empty(), "{bytes:?}");
+        parser.flush_after().map(|wait| wait.as_millis())
+    };
+    let new = StdinParser::new;
+    assert_eq!(after(new(), b"\x1b"), Some(10));
+    assert_eq!(after(new().over_link(true), b"\x1b"), Some(50));
+    for opener in [b"\x1bO", b"\x1bP", b"\x1bX", b"\x1b["] {
+        assert_eq!(after(new(), opener), Some(100));
+        assert_eq!(after(new().over_link(true), opener), Some(100));
+        assert_eq!(
+            after(new().asked_kitty(), &[b"\x1b[?5u", &opener[..]].concat()),
+            None
+        );
+    }
+    assert_eq!(after(new().asked_kitty(), b"\x1b[?5u\x1b"), None);
+    // Flags that leave Escape a bare ESC, and an answer to somebody else.
+    assert_eq!(after(new().asked_kitty(), b"\x1b[?4u\x1b"), Some(10));
+    assert_eq!(after(new(), b"\x1b[?5u\x1b"), Some(10));
 }
 
 /// The attach loop feeds one retained buffer: `feed_into` and `flush_into`

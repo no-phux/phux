@@ -14,9 +14,11 @@
 //! for [`StdinParser::take_default_colors`].
 //!
 //! A bare ESC is ambiguous with the start of a sequence, so the parser stays
-//! timer-free: the driver arms an idle timer while [`StdinParser::esc_pending`]
+//! timer-free: the driver arms an idle timer for [`StdinParser::flush_after`]
 //! and calls [`StdinParser::flush`] when it fires. Partial sequences resume
 //! across [`StdinParser::feed`] calls.
+
+use std::time::Duration;
 
 use phux_protocol::input::InputEvent;
 use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
@@ -27,6 +29,7 @@ mod held;
 mod key;
 mod osc52;
 mod osc_color;
+mod silence;
 
 pub use osc_color::note_osc_color;
 
@@ -77,6 +80,7 @@ pub struct StdinParser {
     /// OSC 10/11 answers and DEC 2031 scheme reports.
     colors: osc_color::ColorCapture,
     held: held::HeldButton,
+    silence: silence::Silence,
 }
 
 impl Default for StdinParser {
@@ -96,7 +100,22 @@ impl StdinParser {
             osc52: osc52::Osc52Capture::new(),
             colors: osc_color::ColorCapture::new(),
             held: held::HeldButton::new(),
+            silence: silence::Silence::new(),
         }
+    }
+
+    /// The same, for a terminal at the other end of a link when `link` is set.
+    #[must_use]
+    pub const fn over_link(mut self, link: bool) -> Self {
+        self.silence.set_link(link);
+        self
+    }
+
+    /// The same, for a client that pushed kitty flags and asked with `CSI ? u`.
+    #[must_use]
+    pub const fn asked_kitty(mut self) -> Self {
+        self.silence.set_asked();
+        self
     }
 
     /// The last byte of the sequence in progress, if it could be a key instead:
@@ -104,19 +123,20 @@ impl StdinParser {
     const fn opened_by(&self) -> Option<u8> {
         match self.state {
             State::Escape => Some(0x1B),
+            State::Csi if self.buf.is_empty() => Some(b'['),
             State::Ss3 => Some(b'O'),
             State::StringStart { opener } => Some(opener),
             _ => None,
         }
     }
 
-    /// Whether a [`flush`](Self::flush) would emit, i.e. what was typed last is
-    /// a key or the start of a sequence, and only silence tells which. Other
-    /// partial sequences never flush, so arming the idle timer for them would
-    /// only wake the loop for nothing.
+    /// How long to wait before a [`flush`](Self::flush), when what was typed
+    /// last is a key or the start of a sequence and only silence tells which.
+    /// Other partial sequences never flush, so arming the idle timer for them
+    /// would only wake the loop for nothing.
     #[must_use]
-    pub const fn esc_pending(&self) -> bool {
-        self.opened_by().is_some()
+    pub fn flush_after(&self) -> Option<Duration> {
+        self.silence.after(self.opened_by()?)
     }
 
     /// Once stdin has gone idle, emit a pending lone ESC as the Escape key and
@@ -287,6 +307,9 @@ impl StdinParser {
             if final_byte == b'M' && params.is_empty() {
                 self.buf.clear();
                 self.state = State::X10Mouse { bytes_seen: 0 };
+                return;
+            }
+            if final_byte == b'u' && self.silence.hear(&params) {
                 return;
             }
             // DEC 2031: `CSI ? 997 ; 1|2 n`, the host's scheme changed.

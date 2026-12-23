@@ -80,6 +80,10 @@ already in phux. Press <kbd>Ctrl+A</kbd> then <kbd>s</kbd> to switch sessions.
 
 **A key does nothing.** `phux config keys` lists every key and what it does.
 
+**Escape is slow over ssh.** With `phux` on the far side of an `ssh` login, Escape
+waits 50 ms instead of 10, since a link can split an arrow key into Escape and
+two letters. A terminal with the kitty keyboard protocol never waits.
+
 **Copied text doesn't arrive.** Your terminal has to allow programs to set the
 clipboard. Look for "OSC 52" in its settings.
 

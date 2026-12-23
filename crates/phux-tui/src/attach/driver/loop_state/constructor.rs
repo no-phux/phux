@@ -110,7 +110,7 @@ impl SessionLoop {
                 ..PeerPresentation::default()
             },
             pick: initial_pick,
-            parser: StdinParser::new(),
+            parser: crate::attach::driver::keyboard::parser().asked_kitty(),
             clipboard_reads: crate::attach::clipboard_read::ClipboardReads::shared(
                 negotiated
                     .server_features_ext
