@@ -233,6 +233,7 @@ fn summarize_credentials(file: &CredentialFile) -> Vec<CredentialSummary> {
             .entry(record.id.clone())
             .or_insert_with(|| CredentialSummary {
                 id: record.id.clone(),
+                principal: record.principal.clone(),
                 issued_at: record.issued_at,
                 last_seen: record.last_seen,
                 revoked: record.revoked_at.is_some(),

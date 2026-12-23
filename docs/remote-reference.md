@@ -126,7 +126,19 @@ phux pair ls                     # the link is listed with your credentials
 phux pair revoke ID              # ends it now, open views included
 ```
 
-The viewer cannot type, paste, resize, take input, kill, open another session, forward a port, or read a file; the server refuses each, whatever the page sends. The link follows the session through a rename and dies at expiry or on revoke; the server keeps only its SHA-256 hash, in the owner-only token store. It needs a WebSocket listener (`[policy] mode = "paired"`), and the browser must trust that listener's certificate (`--host` names the address browsers dial). **The link is a secret**: anyone holding it can watch until it ends. [Security](./security.md#share-links) has the details.
+The viewer cannot type, paste, resize, take input, kill, open another session, forward a port, or read a file; the server refuses each, whatever the page sends. The link follows the session through a rename and dies at expiry or on revoke; the server keeps only its SHA-256 hash, in the owner-only token store. It needs a WebSocket listener (`[policy] mode = "paired"`) with [a certificate browsers trust](#a-certificate-browsers-trust). **The link is a secret**: anyone holding it can watch until it ends. [Security](./security.md#share-links) has the details.
+
+### A certificate browsers trust
+
+The server's own certificate is fine for phux clients, which pin it, but browsers warn before the page opens. On a tailnet, get a trusted one and point the server at it:
+
+```sh
+tailscale cert mini.example.ts.net
+export PHUX_WS_TLS_CERT=$PWD/mini.example.ts.net.crt PHUX_WS_TLS_KEY=$PWD/mini.example.ts.net.key
+phux share link api --host mini.example.ts.net:8787
+```
+
+Set both in the service environment and restart the server. **This replaces the certificate paired devices pin**: every device paired before refuses the new one until re-paired, and phones pair with a link rather than enrolling from a QR. `phux share link` and `phux doctor` warn while browsers would refuse the certificate.
 
 ## Relays
 
