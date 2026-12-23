@@ -107,7 +107,7 @@ class Glass {
 
 interface Sample {
   readonly rss: number;
-  /** What only this process holds, in KiB: the growth that counts. */
+  /** What only this process holds, in KiB, swapped out or not: the growth that counts. */
   readonly own: number;
   readonly files: number;
   readonly threads: number;
@@ -122,7 +122,7 @@ function sample(pid: number): Sample {
   const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
   return {
     rss: of("Rss"),
-    own: of("Private_Dirty"),
+    own: of("Private_Dirty") + of("Swap"),
     files: readdirSync(`/proc/${pid}/fd`).length,
     threads: Number(fields[17]),
     spent: (Number(fields[11]) + Number(fields[12])) / TICKS,
