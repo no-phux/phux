@@ -5,7 +5,6 @@
 # tools/src/blood/suites.test.ts fails when a file attaches a client and has no line here.
 
 judges = [
-  "automation_e2e::controller_client_e2e::watch_json_distinguishes_tui_cli_and_mcp",
   "automation_e2e::send_keys_e2e::send_submit_counts_events_before_a_tagged_pane_times_out",
   "lifecycle_e2e::failure_ux_e2e::enabled_builtin_reaches_the_command_palette",
   "lifecycle_e2e::failure_ux_e2e::enabling_builtin_reloads_the_attached_palette",
@@ -30,10 +29,11 @@ judges = [
 
 # Tests, or whole files, that attach a client and cannot judge this one.
 [not-applicable]
+"automation_e2e::controller_client_e2e::watch_json_distinguishes_tui_cli_and_mcp" = "expects the Rust client's own name; this client says bphux"
 "lifecycle_e2e::failure_ux_e2e::attaching_a_missing_session_names_phux_new" = "`phux` refuses before it starts a client"
 "terminal_e2e::quic_restore_e2e" = "attaches over QUIC; the Blood client only speaks to a local socket"
 "terminal_e2e::native_e2e" = "`phux native`, a client of its own with no chrome"
-"terminal_e2e::decision" = "`phux decision`, not an attach"
+"terminal_e2e::decision" = "approval decisions, behind a feature of their own; not an attach"
 "credentials_e2e" = "`phux credentials`, not an attach"
 "first_five_minutes_e2e" = "tests an installed release, which has no Blood client"
 "lifecycle_e2e::pair_enable_e2e" = "`phux pair`, not an attach"
