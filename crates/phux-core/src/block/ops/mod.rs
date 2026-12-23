@@ -272,6 +272,7 @@ const fn only_from_server(op: &Op) -> bool {
             | Op::SetFacts { .. }
             | Op::StartAgain { .. }
             | Op::HandOver { .. }
+            | Op::ForgetIds { .. }
     )
 }
 

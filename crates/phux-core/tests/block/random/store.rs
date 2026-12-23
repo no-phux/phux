@@ -128,6 +128,9 @@ impl Store {
                     let key = format!("{} {}", row.creator, row.id);
                     self.put(Table::External, key, &**row);
                 }
+                Delta::DropExternal(creator, id) => {
+                    self.drop(Table::External, format!("{creator} {id}"));
+                }
                 Delta::PastRun(..) => {}
                 Delta::NextAlias(next) => self.next_alias = *next,
             }

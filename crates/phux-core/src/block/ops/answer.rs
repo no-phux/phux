@@ -10,8 +10,8 @@ use super::{BlockRef, HostKey};
 use crate::activation::{ProcIdentity, Stamp};
 use crate::actor::{Actor, Verb};
 use crate::block::layout::LayoutError;
-use crate::block::names::CreatorName;
-use crate::block::open::Kept;
+use crate::block::names::{CreatorName, ExternalId};
+use crate::block::open::{Kept, Open};
 use crate::block::record::{Block, Place};
 use crate::block::request::Op;
 use crate::block::rule::{Broken, Record};
@@ -90,8 +90,10 @@ pub enum Delta {
     PutReceipt(Arc<Receipt>),
     /// Write what a creator's own id names.
     PutExternal(Arc<External>),
+    /// Forget what a creator's own id named ([`Op::ForgetIds`]).
+    DropExternal(CreatorName, ExternalId),
     /// Keep a run that another replaced on its block.
-    PastRun(BlockKey, Kept<Run>),
+    PastRun(BlockKey, Arc<Kept<Run>>),
     /// The next number a block gets.
     NextAlias(Alias),
 }
@@ -115,7 +117,8 @@ pub enum Event {
     Moved(BlockKey),
     /// A block left this host's records.
     Left(BlockKey, Gone),
-    /// A block's run changed state.
+    /// A block's run changed state. Also said when its block goes with it, or
+    /// was gone already: nothing else says how that ended.
     RunChanged {
         /// The block.
         block: BlockKey,
@@ -123,8 +126,8 @@ pub enum Event {
         run: RunId,
         /// Its new state.
         state: RunState,
-        /// How it ended, once it has.
-        outcome: Option<Outcome>,
+        /// How it ended, once it has. Also one this build does not know.
+        outcome: Option<Open<Outcome>>,
     },
     /// A close can be undone until then.
     Closing {

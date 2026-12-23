@@ -36,6 +36,9 @@ fn external(block: u8) -> External {
         closed: None,
         last_run: None,
         last_revision: None,
+        left: None,
+        unshared: false,
+        reach: None,
         extra: Extra::new(),
     }
 }
@@ -73,6 +76,7 @@ const fn run(id: RunId) -> Run {
         ended: None,
         outcome: None,
         proc: None,
+        stop: None,
     }
 }
 
@@ -348,6 +352,13 @@ fn other_cases() -> Vec<Case> {
             block_mut(r, 3).home = Home::On(FAR);
             r.externals.push(external(3));
         }),
+        (named.clone(), Rule::ExternalNotLeft(block_key(3)), |r| {
+            block_mut(r, 3).external = Some(external(3).id);
+            r.externals.push(External {
+                left: Some(Stamp(1)),
+                ..external(3)
+            });
+        }),
         (named, Rule::ExternalNotClosed(block_key(3)), |r| {
             block_mut(r, 3).external = Some(external(3).id);
             r.externals.push(External {
@@ -379,7 +390,7 @@ every_rule! {
     PlacedTwice PlacedAndDetached NoPlace ShownNowhere NotPlaceable
     AliasTaken AliasNotSpent HomeIsHere BorrowedHere
     Unbound BoundToMissing BoundToUnfit BoundApart BoundLoop BoundTooDeep ActsForLoop
-    ExternalTaken ExternalNotRecorded ExternalElsewhere ExternalNotClosed
+    ExternalTaken ExternalNotRecorded ExternalElsewhere ExternalNotLeft ExternalNotClosed
     RunZero RunDisagrees
     ClosesMissing ClosesIntake OwedHere OwedButHere StopButHere StopOver
 }

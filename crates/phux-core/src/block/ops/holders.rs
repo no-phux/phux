@@ -92,12 +92,10 @@ impl Work<'_> {
         id: RunId,
         generation: CreatorGeneration,
     ) -> Result<(), Refusal> {
-        let server = self.given.server;
         if let Some(stop) = self.model.stops.get(&(key, id)) {
             self.may_follow(&stop.creator, &stop.run, generation)?;
             let mut stop = (**stop).clone();
             stop.run.generation = generation;
-            stop.run.server = server;
             self.effects.push(stop.effect(self.model.host));
             self.write(stop);
             return Ok(());
@@ -108,12 +106,14 @@ impl Work<'_> {
         }
         let run = self.current(key, id)?;
         if run.state == RunState::Starting {
-            return Err(Refusal::Invalid("it is starting; ask for that again"));
+            return Err(Refusal::Invalid(
+                "it is still starting; it can be handed over once it runs",
+            ));
         }
         self.may_follow(&block.made_by.creator, run, generation)?;
         self.edit_run(key, |run| {
             run.generation = generation;
-            run.server = server;
-        })
+        })?;
+        self.ask_again_to_stop(key)
     }
 }
