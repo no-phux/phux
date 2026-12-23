@@ -4,7 +4,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync } from
 import { join } from "node:path";
 import { capture } from "../lib/process.ts";
 import { Server } from "./live.ts";
-import { CASES, KEYPAD, RUST, type Hand } from "./outer-cases.ts";
+import { CASES, KEYPAD, type Hand } from "./outer-cases.ts";
 import { LOUD } from "./outer-exits.ts";
 import { ALT, CTRL, SHIFT, SUPER, type Key } from "./outer-terminal.ts";
 import { clientCommand, comes, read, recorder, settled, shown } from "./outer.ts";
@@ -271,9 +271,8 @@ export async function realCheck(
           each.push(await stay(real, client, server, client[0], the.setup ?? "", run, detach));
         }
         const [rust, blood] = each;
-        const known = RUST.find(([part]) => caseName.includes(part))?.[1];
         const same = rust?.got === blood?.got;
-        if (!same && known === undefined) wrong += 1;
+        if (!same) wrong += 1;
         say(
           `${same ? "same   " : "differs"} ${terminal} · ${caseName}  ${blood?.got.slice(0, 200)}`,
         );
