@@ -19,7 +19,10 @@ pub const DO_ATTACH: u8 = 1
 pub const DO_KILL: u8 = 3
 pub const DO_GET_STATE: u8 = 5
 pub const DO_GET_SCREEN: u8 = 7
+pub const DO_TAKE_INPUT: u8 = 15
+pub const DO_GIVE_INPUT: u8 = 16
 pub const DO_SIGNAL: u8 = 17
+pub const DO_ANSWER_LINK: u8 = 82
 pub const DO_ASK: u8 = 18
 pub const DO_NATIVE_AGENT: u8 = 56
 pub const DO_CLIPBOARD_REFUSE: u8 = 93
@@ -63,7 +66,17 @@ pub fn pane_bytes(p: bphux.state.PaneId) -> std.bytes.Bytes {
     b
 }
 
-pub fn attach_to(mut out: std.bytes.Bytes, target: Target, cols: u16, rows: u16, attach_id: u32) {
+/// Only watches, or attaches and takes the panes' input for itself.
+pub const VIEWER: u8 = 1
+pub const TAKE: u8 = 2
+
+/// Whether HELLO_OK's server knows those two.
+pub fn has_roles(body: [u8]) -> bool {
+    let caps = field(body, 4) ?? b""
+    caps.len() >= 5 && caps[1] & 8 != 0
+}
+
+pub fn attach_to(mut out: std.bytes.Bytes, target: Target, cols: u16, rows: u16, attach_id: u32, role: u8) {
     let t = std.bytes.Bytes.new()
     match target {
         .Last => t.push_byte(0),
@@ -82,6 +95,7 @@ pub fn attach_to(mut out: std.bytes.Bytes, target: Target, cols: u16, rows: u16,
     put_field(mut body, 3, [1])
     put_field(mut body, 4, be(HISTORY_ROWS, 4))
     put_field(mut body, 5, be(attach_id.to_u64(), 4))
+    if role != 0 { put_field(mut body, 6, [role]) }
     put_frame(mut out, ATTACH, body)
 }
 
@@ -207,13 +221,41 @@ pub fn signal_pane(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId
     command(mut out, request, c)
 }
 
+/// Seizes a pane's input, whoever has it, until it is given back.
+pub fn take_input(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId) {
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_TAKE_INPUT)
+    put_pane(mut c, p)
+    c.push_byte(1)
+    c.push_u32_be(0)
+    command(mut out, request, c)
+}
+
+pub fn give_input(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId) {
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_GIVE_INPUT)
+    put_pane(mut c, p)
+    command(mut out, request, c)
+}
+
+pub fn answer_link(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId, id: u64, opened: bool) {
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_ANSWER_LINK)
+    put_pane(mut c, p)
+    c.push_u64_be(id)
+    c.push_byte(if opened { 1 } else { 0 })
+    command(mut out, request, c)
+}
+
 /// Streams a terminal the attach did not cover, such as one created since.
-pub fn attach_pane(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId) {
+/// A viewer stays one on every pane it opens.
+pub fn attach_pane(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId, role: u8) {
     let c = std.bytes.Bytes.new()
     c.push_byte(DO_ATTACH)
     put_pane(mut c, p)
-    // The default role, no agent transcript to resume.
-    c.push_bytes([0, 0])
+    if role == VIEWER { c.push_bytes([1, VIEWER]) } else { c.push_byte(0) }
+    // No agent transcript to resume.
+    c.push_byte(0)
     command(mut out, request, c)
 }
 

@@ -28,6 +28,7 @@ pub struct Input {
     click: Click = Click {},
     visits: Visits = Visits {},
     trip: Option<Trip> = .None,
+    origin: Option<Place> = .None,
     now_ns: u64 = 0,
 }
 
@@ -173,6 +174,7 @@ fn Input.run(mut i: Input, c: bphux.state.Client, on: Option<bphux.state.PaneId>
         "exit-mode" => { let _ = i.map.exit_mode() },
         "navigate-back" => i.navigate(c, true),
         "navigate-forward" => i.navigate(c, false),
+        "return-from-attention" => i.return_from_attention(c),
         "copy-mode" => { if copy_start(c, on) is .Some(act) { i.start(c, act) } },
         _ => { if perform(c, on, i.map, i.last_session(c), a) is .Some(act) { i.start(c, act) } },
     }
@@ -188,6 +190,7 @@ fn Input.start(mut i: Input, c: bphux.state.Client, move a: bphux.state.Action) 
     if a is .FindJump { pane, session, text, nth } { i.travel(c, pane, session, text, nth); return }
     // A question is read beside the pane that asks it.
     if a is .Show { overlay } { if overlay is .Menu { rows, .. } && rows.len() > 0 { if rows[0].action is .Answer { pane, .. } {
+        i.save_origin(c)
         if focus_of(c) != .Some(pane.clone()) { i.out.push(.FocusPane { pane: pane.clone() }) }
     } } }
     i.out.push(move a)
