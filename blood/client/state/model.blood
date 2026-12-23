@@ -1,0 +1,303 @@
+/// What an attached client knows, as plain data. `net` fills it from server frames, `state` changes
+/// it, `screen` draws it and `input` reads it to turn keys into `Action`s. No I/O and no wire
+/// encodings here.
+namespace bphux.state
+
+/// A terminal's live handle. `host` is empty for the server this client is attached to, else the
+/// linked machine's name.
+@derive(Eq, Show)
+pub struct PaneId { pub host: str = "", pub id: u32 }
+
+@derive(Copy, Eq, Show)
+pub enum SplitDir {
+    /// Side by side, with a vertical divider.
+    Horizontal,
+    /// Stacked.
+    Vertical,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Direction { Left, Right, Up, Down }
+
+/// One terminal placed in a tab. `entry` is its 16-byte id in the server's record of the layout.
+@derive(Eq)
+pub struct Entry { pub entry: Vec<u8>, pub pane: PaneId }
+
+/// One place in a tab. It usually holds one terminal; with split tabs it holds more, one shown.
+@derive(Eq)
+pub struct Slot {
+    /// In strip order, never empty.
+    pub entries: Vec<Entry>,
+    /// The entry this client shows.
+    pub shown: u64 = 0,
+    /// The entry the server's record shows by default.
+    pub stored: u64 = 0,
+}
+
+/// A tab's panes: a binary tree. `ratio` is the share of the left or top child, 0 to 1.
+pub enum Node {
+    Leaf { slot: Slot },
+    Split { dir: SplitDir, ratio: f64, first: Node, second: Node },
+}
+
+pub struct Tab {
+    /// 16 bytes, the server's id for this tab.
+    pub id: Vec<u8>,
+    /// Empty for a tab that is shown by its position.
+    pub name: str = "",
+    pub root: Node,
+    pub locked: bool = false,
+    pub focus: PaneId,
+    pub last_focus: Option<PaneId> = .None,
+    /// The focused pane fills the tab.
+    pub zoomed: bool = false,
+}
+
+/// How a pane's program ended.
+@derive(Copy, Eq, Show)
+pub struct Ended { pub status: Option<i64> = .None, pub signal: Option<i64> = .None }
+
+pub struct Pane {
+    pub id: PaneId,
+    /// The server's durable key, 16 bytes; empty until the layout has been read.
+    pub key: Vec<u8> = [],
+    /// The name a person gave it.
+    pub title: str = "",
+    /// What its program calls itself.
+    pub program_title: str = "",
+    pub cwd: str = "",
+    /// An agent in this pane, such as `claude`, and its state (`working`, `blocked`, `idle`, `done`).
+    pub agent: str = "",
+    pub agent_state: str = "",
+    /// The terminal itself. Draw `replica.screen` when `replica.drawable()`.
+    pub replica: bphux.Replica,
+    /// Rows scrolled back from the live screen.
+    pub scroll: u64 = 0,
+    pub bell: bool = false,
+    pub ended: Option<Ended> = .None,
+}
+
+/// A session this client could switch to.
+pub struct SessionRow {
+    pub id: u32,
+    pub name: str,
+    pub tabs: u64 = 0,
+    pub clients: u64 = 0,
+}
+
+@derive(Eq, Show)
+pub enum Connection {
+    Connecting,
+    Attached,
+    /// The server went away; the client is trying again.
+    Lost { why: str, tries: u64 },
+    /// Over: the process ends after saying why. Empty when the person asked for it.
+    Ended { why: str },
+}
+
+@derive(Copy, Eq, Show)
+pub enum Level { Info, Warning, Failure }
+
+pub struct Notice { pub level: Level, pub text: str, pub until_ns: u64 }
+
+/// Zero-based cells of the whole terminal.
+@derive(Copy, Eq, Show)
+pub struct Rect { pub x: u64 = 0, pub y: u64 = 0, pub w: u64 = 0, pub h: u64 = 0 }
+
+/// A row counts from the oldest history line, so it stays put while output arrives.
+@derive(Copy, Eq, Show)
+pub struct Pos { pub row: u64 = 0, pub col: u64 = 0 }
+
+@derive(Copy, Eq, Show)
+pub enum Shape { Char, Line, Block }
+
+/// Copy mode on `pane`. The selection runs from `anchor` to `cursor`.
+pub struct Copy {
+    pub pane: PaneId,
+    pub cursor: Pos,
+    pub anchor: Option<Pos> = .None,
+    pub shape: Shape = .Char,
+    pub search: str = "",
+    /// Still typing `search`.
+    pub typing: bool = false,
+    pub search_back: bool = true,
+}
+
+/// One line of a menu, and what choosing it does.
+pub struct Choice { pub label: str, pub detail: str = "", pub action: Action }
+
+/// What covers the panes and takes the keys.
+pub enum Overlay {
+    /// The keys that can follow the prefix.
+    WhichKey,
+    Help { scroll: u64 },
+    /// A fuzzy list: palette, tab picker, session picker. `chosen` counts the rows that match.
+    Menu { title: str, filter: str, chosen: u64, rows: Vec<Choice> },
+    Prompt { ask: Ask, text: str, cursor: u64 },
+    /// Runs `yes` when confirmed.
+    Confirm { text: str, yes: Action },
+    /// Numbers on every pane; a digit focuses one.
+    PaneNumbers,
+}
+
+/// What a typed line is for.
+@derive(Copy, Eq, Show)
+pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession }
+
+pub struct Client {
+    pub connection: Connection = .Connecting,
+    pub session: SessionRow,
+    /// This one included.
+    pub sessions: Vec<SessionRow> = [],
+    pub tabs: Vec<Tab> = [],
+    pub active: u64 = 0,
+    pub last_tab: u64 = 0,
+    pub panes: Vec<Pane> = [],
+    pub cols: u64,
+    pub rows: u64,
+    pub overlay: Option<Overlay> = .None,
+    pub copy: Option<Copy> = .None,
+    /// The active key mode's name, empty for none.
+    pub mode: str = "",
+    /// Keys pressed so far in an unfinished binding, as the config writes them.
+    pub pending: str = "",
+    pub sidebar: bool = false,
+    pub sync_panes: bool = false,
+    /// The terminal window has the focus.
+    pub focused: bool = true,
+    pub notices: Vec<Notice> = [],
+}
+
+@derive(Copy, Eq, Show)
+pub enum Signal { Interrupt, Freeze, Resume, Terminate, Kill }
+
+@derive(Copy, Eq, Show)
+pub enum Press { Release, Down, Repeat }
+
+/// A key as phux sends it: `code` is phux's physical key (`bphux.KEY_*`), `mods` are `bphux.MOD_*`.
+pub struct Key {
+    pub press: Press = .Down,
+    pub code: u32 = 0,
+    pub mods: u16 = 0,
+    /// The modifiers that went into `text`.
+    pub consumed: u16 = 0,
+    pub text: str = "",
+    pub unshifted: Option<u32> = .None,
+}
+
+@derive(Copy, Eq, Show)
+pub enum MouseKind { Down, Up, Move }
+
+/// `button` is phux's: 0 none, 1 left, 2 right, 3 middle, 4 and 5 wheel up and down.
+@derive(Copy, Eq, Show)
+pub struct Mouse { pub kind: MouseKind, pub button: u32 = 0, pub mods: u16 = 0, pub col: u64, pub row: u64 }
+
+/// Everything a person can ask of the client. `input` makes them, `state` carries them out. Where
+/// an action names no pane or tab it means the focused one.
+pub enum Action {
+    // To the program.
+    SendKey { key: Key },
+    /// Bytes from the terminal's bracketed paste.
+    Paste { text: Vec<u8> },
+    /// Cells within `pane`.
+    SendMouse { pane: PaneId, mouse: Mouse },
+    /// The terminal window gained or lost the focus.
+    WindowFocus { focused: bool },
+    Signal { signal: Signal },
+
+    // Panes.
+    Split { dir: SplitDir },
+    ClosePane { pane: PaneId },
+    FocusDirection { to: Direction },
+    FocusPane { pane: PaneId },
+    NextPane,
+    PreviousPane,
+    LastPane,
+    ResizePane { to: Direction, cells: u64 },
+    /// A divider was dragged: `path` walks from the tab's root, false for `first`.
+    SetRatio { path: Vec<bool>, ratio: f64 },
+    ToggleZoom,
+    NextSplitTab,
+    PreviousSplitTab,
+    RenamePane { name: str },
+    /// Rows; negative scrolls towards the live screen.
+    Scroll { pane: PaneId, rows: i64 },
+    ScrollToTop,
+    ScrollToBottom,
+    ToggleSync,
+
+    // Tabs. `index` counts from 0.
+    NewTab,
+    CloseTab { index: u64 },
+    SelectTab { index: u64 },
+    NextTab,
+    PreviousTab,
+    LastTab,
+    MoveTab { to: u64 },
+    RenameTab { name: str },
+    LockTab { locked: bool },
+
+    // Sessions.
+    SwitchSession { name: str },
+    NewSession { name: str },
+    RenameSession { name: str },
+    KillSession,
+    Detach,
+
+    // This client's own view. `input` works out the next overlay or copy state and hands it over.
+    Show { overlay: Overlay },
+    Dismiss,
+    SetCopy { copy: Copy },
+    LeaveCopy,
+    /// Puts text on the person's clipboard.
+    CopyText { text: str },
+    SetMode { name: str },
+    SetPending { keys: str },
+    ToggleSidebar,
+    ReloadConfig,
+    Redraw,
+    /// An action this client does not do yet, by its config name. It becomes a notice.
+    Unsupported { name: str },
+}
+
+pub fn PaneId.local(id: u32) -> PaneId { PaneId { id } }
+
+pub fn Client.new(cols: u64, rows: u64) -> Client {
+    Client { session: SessionRow { id: 0, name: "" }, cols, rows }
+}
+
+/// The terminal this slot shows.
+pub fn Slot.pane(s: Slot) -> view PaneId { s.entries[s.shown].pane }
+
+/// Every slot of the tree, left to right.
+pub fn Node.slots(n: Node) -> Vec<view Slot> {
+    let out: Vec<view Slot> = []
+    let todo: Vec<view Node> = [n]
+    while (try todo.pop()) is .Ok(at) {
+        match at {
+            .Leaf { slot } => {
+                let s: view Slot = slot
+                out.push(s)
+            },
+            .Split { first, second, .. } => {
+                let b: view Node = second
+                let a: view Node = first
+                todo.push(b)
+                todo.push(a)
+            },
+        }
+    }
+    out
+}
+
+pub fn Client.pane(c: Client, id: PaneId) -> Option<view Pane> {
+    for i in 0..c.panes.len() { if c.panes[i].id == id { return .Some(c.panes[i]) } }
+    .None
+}
+
+pub fn Client.tab(c: Client) -> Option<view Tab> { c.tabs.get_view(c.active) }
+
+pub fn Client.focus(c: Client) -> Option<view PaneId> {
+    let .Some(t) = c.tabs.get_view(c.active) else { return .None }
+    .Some(t.focus)
+}
