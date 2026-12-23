@@ -40,7 +40,12 @@ pub fn Core.act(mut c: Core, a: Action) {
         .ListFolder { .. } => { c.client.overlay = .None; c.say(.Warning, "go-to-directory is not in this client yet") },
         .FindPaths { .. } => { c.client.overlay = .None; c.say(.Warning, "find-path is not in this client yet") },
         .PasteTo { .. } => c.say(.Warning, "insert-path is not in this client yet"),
-        .NewTabIn { .. } => c.say(.Warning, "new-tab with a directory is not in this client yet"),
+        .NewTabIn { cwd, host } => {
+            if host.is_empty() { c.create(bphux.Launch { cwd: cwd.clone() }, c.area.w, c.area.h, .Tab, "", false) }
+            else { c.say(.Warning, "new-tab on another machine is not in this client yet") }
+        },
+        .RunPlugin { plugin, action, from } => c.run_plugin(plugin, action, from),
+        .OpenPluginPane { plugin, pane } => c.open_plugin_pane(plugin, pane),
         .KillSessionId { .. } => c.say(.Warning, "ending another session is not in this client yet"),
         .DeleteSession { .. } => c.say(.Warning, "delete-empty-session is not in this client yet"),
         .LockSize { locked } => c.say(.Warning, "${if locked { "lock-size" } else { "unlock-size" }} is not in this client yet"),
@@ -144,7 +149,10 @@ fn Core.act_on_pane(mut c: Core, a: Action) {
     if i >= c.client.tabs.len() { return }
     let focus = c.client.tabs[i].focus.clone()
     match a {
-        .Split { dir } => c.split(focus, dir),
+        .Split { dir } => {
+            let cwd = if c.pane_at(focus) is .Some(k) { c.client.panes[k].cwd.clone() } else { "" }
+            c.split(focus, dir, bphux.Launch { cwd }, false)
+        },
         .ClosePane { pane } => {
             let n = c.ask(.Plain { what: "Could not close the pane" })
             bphux.kill_pane(mut c.out, n, pane)
@@ -224,7 +232,7 @@ fn Core.entry_of(c: Core, pane: PaneId) -> Option<Vec<u8>> {
     .None
 }
 
-fn Core.split(mut c: Core, from: PaneId, dir: SplitDir) {
+fn Core.split(mut c: Core, from: PaneId, dir: SplitDir, what: bphux.Launch, zoom: bool) {
     let .Some(i) = c.pane_at(from) else { return }
     let .Some(m) = c.member_of(from) else {
         c.say(.Failure, "Only a pane of this session can be split")
@@ -236,14 +244,13 @@ fn Core.split(mut c: Core, from: PaneId, dir: SplitDir) {
     let rows = c.client.panes[i].replica.screen.rows()
     if dir is .Horizontal { cols = std.num.max(cols / 2, 2) } else { rows = std.num.max(rows / 2, 2) }
     c.client.tabs[c.client.active].zoomed = false
-    let cwd = c.client.panes[i].cwd.clone()
-    c.create(cwd, cols, rows, .Beside { entry, member, dir })
+    c.create(what, cols, rows, .Beside { entry, member, dir }, "", zoom)
 }
 
-fn Core.create(mut c: Core, cwd: str, cols: u64, rows: u64, place: bphux.Place) {
-    let n = c.ask(.Create)
+fn Core.create(mut c: Core, what: bphux.Launch, cols: u64, rows: u64, place: bphux.Place, name: str, zoom: bool) {
+    let n = c.ask(.Create { name: name.clone(), zoom })
     let op = c.operation(n)
-    bphux.create_pane(mut c.out, n, op, c.session, cwd, cols.to_u16(), rows.to_u16(), place)
+    bphux.create_pane(mut c.out, n, op, c.session, what, cols.to_u16(), rows.to_u16(), place)
 }
 
 fn Core.act_on_tab(mut c: Core, a: Action) {
@@ -252,7 +259,7 @@ fn Core.act_on_tab(mut c: Core, a: Action) {
     if a is .NewTab {
         let cwd = ""
         if c.focused() is .Some(p) { if c.pane_at(p) is .Some(k) { cwd = c.client.panes[k].cwd.clone() } }
-        c.create(cwd, c.area.w, c.area.h, .Tab)
+        c.create(bphux.Launch { cwd }, c.area.w, c.area.h, .Tab, "", false)
         return
     }
     if count == 0 { return }
