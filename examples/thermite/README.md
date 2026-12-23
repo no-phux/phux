@@ -51,28 +51,9 @@ unit list. Wait for startup before attaching: a phux client can start its
 own server if it races a restart. For startup errors, inspect
 `journalctl -u phux-ops.service -b` on that machine.
 
-## Inventory across placements
-
-Configure SSH aliases and verify the host keys first. Use Python 3 on the
-operator machine:
-
-```sh
-python3 examples/thermite/fleet.py ash-001 ash-002 fra-001
-```
-
-The script runs `phux --socket /run/phux-ops/server.sock ls --json ops`
-as `phuxops` over SSH, with eight concurrent connections at most and a
-ten-second deadline per host. It accepts single-label SSH aliases, requires
-known host keys and uses noninteractive authentication. Output contains
-counts from phux's schema v4, without terminal content, paths or titles.
-An unreachable host or invalid listing produces an error row and exit 1;
-the other results remain available. **These are viewer counts, not application
-health.** A live `watch` can be showing a failed service.
-
 ## Verify before rollout
 
-From this directory, run `node check.mjs` (Node 24) and
-`python3 -B test_fleet.py`. On Linux with `phux`, Bash, coreutils, awk and
+From this directory, run `node check.mjs` (Node 24). On Linux with `phux`, Bash, coreutils, awk and
 `watch` on `PATH`, run `node check.mjs --linux` to exercise a real isolated
 server. The smoke test substitutes deterministic status and journal commands
 and checks all six panes and the server's socket types.

@@ -1,0 +1,26 @@
+/// `extends`, over the files in golden/config.
+namespace bphux.input
+
+test "a config's layers are read oldest first and lie over each other" {
+    provide { std.sys.Host } {
+        let problems: Vec<str> = []
+        let layers = read_layers("input/golden/config/config.toml", mut problems)
+        if layers.is_empty() { layers = read_layers("blood/client/input/golden/config/config.toml", mut problems) }
+        // shared, work, loop, config: shared keeps the place work gave it.
+        assert layers.len() == 4 && layers[0].contains("C-s") && layers[1].contains("C-b") && layers[2].starts_with("extends")
+        assert problems.len() == 2
+        assert problems[0].contains("golden/config/config.toml extends itself through") && problems[1].contains("layers/gone.toml, which")
+        let map = Input.layered(layers).map
+        for (keys, want) in [("C-b C-z", "next-tab()"), ("C-b m", "last-tab()"), ("C-b z", "none"), ("C-b X", "toggle-zoom()"), ("C-s", "none"), ("C-b d", "detach()")] {
+            std.test.assert_eq(keys, runs(mut map, keys), want)
+        }
+        assert read_layers("input/golden/config/no such file", mut problems).is_empty()
+    }
+}
+
+test "where a layer's name points" {
+    for (entry, want) in [("work", "/etc/phux/layers/work.toml"), ("a.TOML", "/etc/phux/a.TOML"), ("../x/y.toml", "/etc/x/y.toml"), ("/z.toml", "/z.toml"),
+        ("sub/n", "/etc/phux/sub/n"), ("../../../../up.toml", "/up.toml")] {
+        std.test.assert_eq(entry, layer_path(entry, "/etc/phux/config.toml"), want)
+    }
+}

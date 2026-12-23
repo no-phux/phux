@@ -1,0 +1,90 @@
+/// The mouse on what covers the panes: menu rows, buttons, and the cells beside a box.
+namespace bphux.input
+
+/// The first cell of the terminal that `is` agrees to, as the screen reads its cells.
+fn Rig.cell(r: Rig, name: str, is: fn(bphux.screen.Hit) -> bool) -> (u64, u64) needs { std.test.Asserts } {
+    for y in 0..r.core.client.rows {
+        for x in 0..r.core.client.cols { if is(r.screen.hit(r.core.client, x, y)) { return (x, y) } }
+    }
+    std.test.assert_eq("a cell for ${name}", false, true)
+    (0, 0)
+}
+
+fn Rig.press_at(mut r: Rig, b: u64, at: (u64, u64)) { r.send("${sgr(b, at.0, at.1, true)}${sgr(b, at.0, at.1, false)}") }
+
+fn Rig.open(mut r: Rig) {
+    let at = r.at(2)
+    r.press_at(2, (at.x + 1, at.y + 1))
+}
+
+fn row_two(h: bphux.screen.Hit) -> bool { if h is .Row { index } { index == 1 } else { false } }
+fn row_one(h: bphux.screen.Hit) -> bool { if h is .Row { index } { index == 0 } else { false } }
+fn agrees(h: bphux.screen.Hit) -> bool { if h is .Answer { yes } { yes } else { false } }
+fn refuses(h: bphux.screen.Hit) -> bool { if h is .Answer { yes } { !yes } else { false } }
+fn on_box(h: bphux.screen.Hit) -> bool { h is .Overlay }
+fn beside(h: bphux.screen.Hit) -> bool { h is .Nothing }
+
+test "a click on a menu row runs that row" {
+    let r = Rig.new("")
+    let rows: Vec<bphux.state.Choice> = [bphux.state.Choice { label: "one", action: .SelectTab { index: 0 } }, bphux.state.Choice { label: "two", action: .SelectTab { index: 1 } }]
+    r.core.act(.Show { overlay: .Menu { title: "Tabs", filter: "", chosen: 0, rows } })
+    r.press_at(0, r.cell("row 2", row_two))
+    assert r.core.client.overlay is .None
+    assert r.core.client.focus() == .Some(pid(3))
+}
+
+test "a click on a filtered menu takes the row drawn there" {
+    let r = Rig.new("")
+    r.open()
+    r.send("kill")
+    r.press_at(0, r.cell("row 1", row_one))
+    assert r.core.client.overlay is .Some(o) && o is .Confirm { .. }
+}
+
+test "the buttons of a question answer it" {
+    for yes in [true, false] {
+        let r = Rig.new("")
+        r.open()
+        r.send("kill\r")
+        r.press_at(0, r.cell("a button", if yes { agrees } else { refuses }))
+        assert r.core.client.overlay is .None
+        std.test.assert_eq("closed ${yes}", r.did.any({ a => a is .ClosePane { .. } }), yes)
+    }
+}
+
+test "the buttons of a prompt keep or drop what was typed" {
+    for yes in [true, false] {
+        let r = Rig.new("")
+        r.core.act(.Show { overlay: .Prompt { ask: .NewSession, text: "x", cursor: 1 } })
+        r.press_at(0, r.cell("a button", if yes { agrees } else { refuses }))
+        assert r.core.client.overlay is .None
+        std.test.assert_eq("made ${yes}", r.did.any({ a => if a is .NewSession { name } { name == "x" } else { false } }), yes)
+    }
+}
+
+test "a press beside a box takes it away, and one on its edge does nothing" {
+    let r = Rig.new("")
+    r.open()
+    r.press_at(0, r.cell("the box", on_box))
+    assert r.core.client.overlay is .Some(_)
+    std.test.assert_eq("on the box", r.did.len(), 0)
+    r.press_at(0, r.cell("beside", beside))
+    assert r.core.client.overlay is .None
+    std.test.assert_eq("beside", r.did.len(), 1)
+}
+
+test "another button chooses nothing" {
+    let r = Rig.new("")
+    r.open()
+    r.press_at(2, r.cell("row 2", row_two))
+    std.test.assert_eq("right", r.did.len(), 0)
+}
+
+test "a click on a numbered pane goes to it" {
+    let r = Rig.new("")
+    r.core.act(.Show { overlay: .PaneNumbers })
+    let at = r.at(2)
+    r.press_at(0, (at.x + 2, at.y + 2))
+    assert r.core.client.overlay is .None
+    assert r.core.client.focus() == .Some(pid(2))
+}

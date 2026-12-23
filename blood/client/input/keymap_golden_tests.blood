@@ -1,0 +1,305 @@
+/// phux's own keymap's answers, from `golden/run.sh keymap`: a config, the problems it has, and what
+/// each run of keys does.
+namespace bphux.input
+
+const KEYMAP_GOLDEN: str = r#"
+----
+C-a " -> more split-pane(direction="horizontal")
+C-a % -> more split-pane(direction="vertical")
+C-a ) -> more last-session()
+C-a , -> more rename-tab()
+C-a - -> more split-pane(direction="horizontal")
+C-a : -> more command-palette()
+C-a < -> more move-tab(delta=-1)
+C-a = -> more last-pane()
+C-a > -> more move-tab(delta=1)
+C-a { -> more previous-split-tab()
+C-a | -> more split-pane(direction="vertical")
+C-a 1 -> more select-tab(index=1)
+C-a 2 -> more select-tab(index=2)
+C-a 3 -> more select-tab(index=3)
+C-a 4 -> more select-tab(index=4)
+C-a 5 -> more select-tab(index=5)
+C-a 6 -> more select-tab(index=6)
+C-a 7 -> more select-tab(index=7)
+C-a 8 -> more select-tab(index=8)
+C-a 9 -> more select-tab(index=9)
+C-a a -> more agents-filter()
+C-a Down -> more none
+C-a e -> more focus-sidebar()
+C-a Enter -> more none
+C-a F -> more find-path()
+C-a g -> more give-input()
+C-a H -> more resize-pane(amount=5,direction="left")
+C-a j -> more focus-direction(direction="down")
+C-a J -> more resize-pane(amount=5,direction="down")
+C-a k -> more focus-direction(direction="up")
+C-a K -> more resize-pane(amount=5,direction="up")
+C-a l -> more focus-direction(direction="right")
+C-a L -> more resize-pane(amount=5,direction="right")
+C-a Left -> more none
+C-a n -> more next-tab()
+C-a N -> more next-session()
+C-a o -> more next-pane()
+C-a Q -> more return-from-attention()
+C-a R -> more enter-mode(name="resize")
+C-a Right -> more none
+C-a s -> more session-picker()
+C-a Tab -> more next-tab()
+C-a u -> more signal-terminal(signal="resume")
+C-a Up -> more none
+C-a X -> more close-tab()
+C-a C-a -> more none
+C-a Esc -> more none
+C-a S-1 -> more none
+C-a BackTab -> more none
+x -> none
+C-b x -> none none
+!mode resize -> true
+h -> resize-pane(amount=1,direction="left")
+Left -> resize-pane(amount=1,direction="left")
+L -> resize-pane(amount=5,direction="right")
+x -> eaten
+C-a -> eaten
+C-a x -> eaten eaten
+Enter -> exit-mode()
+Esc -> exit-mode()
+M-Esc -> eaten
+!exit -> true
+!exit -> false
+h -> none
+!mode nope -> false
+!once resize -> true
+x -> eaten
+h -> resize-pane(amount=1,direction="left")
+h -> none
+====
+[keybindings.prefix-table]
+x = "none"
+"S-x" = "toggle-zoom"
+"g s" = { action = "none" }
+"g t" = "next-window"
+----
+! keybinding "g t": ambiguous prefix: 'g t' is both a binding and a prefix
+C-a x -> more none
+C-a X -> more toggle-zoom()
+C-a g -> more give-input()
+C-a g t -> more give-input() none
+C-a g x -> more give-input() none
+C-a z -> more toggle-zoom()
+====
+[keybindings]
+defaults = false
+[keybindings.prefix-table]
+d = "detach"
+----
+C-a d -> more detach()
+C-a Space -> more command-palette()
+C-a ? -> more command-palette()
+C-a : -> more command-palette()
+C-a x -> more none
+C-a R -> more none
+!mode resize -> false
+====
+[keybindings]
+defaults = false
+[keybindings.global]
+"M-p" = "command-palette"
+----
+M-p -> command-palette()
+C-a Space -> none none
+C-a -> none
+====
+[keybindings]
+prefix = "C-b"
+which-key = false
+[keybindings.global]
+"M-Enter" = "toggle-zoom"
+"C-Tab" = { action = "select-window", index = 3, toggle = true }
+"F12" = { action = "popup", command = "htop -d 5", cwd = "/tmp" }
+"D-f" = "find-path"
+"C--" = "last-tab"
+"A-A" = "detach"
+"C-x C-c" = "detach"
+"C-x 1 2" = "next-tab"
+----
+C-b d -> more detach()
+C-a d -> none none
+M-Enter -> toggle-zoom()
+C-Tab -> select-tab(index=3,toggle=true)
+F12 -> popup(command="htop -d 5",cwd="/tmp")
+D-f -> find-path()
+C-- -> last-tab()
+M-S-a -> detach()
+C-x C-c -> more detach()
+C-x 1 2 -> more more next-tab()
+C-x 1 3 -> more more none
+C-x q -> more none
+C-b -> more
+C-b q -> none none
+====
+[keybindings]
+prefix = "Ctrl-a"
+[keybindings.prefix-table]
+"q-" = "kill-pane"
+m = "new-windoww"
+r = { action = "enter-mode", name = "navv" }
+E = "enter-mode"
+"" = "detach"
+"h x" = "detach"
+"→" = "detach"
+"F25" = "detach"
+"F0" = "detach"
+"M-" = "detach"
+k = "frobnicate"
+[keybindings.global]
+x = "detach"
+"C-a" = "detach"
+"M-A" = "detach"
+"M-S-a" = "toggle-zoom"
+[keybindings.modes.nav]
+n = "next-pane"
+x = "kill-pain"
+[keybindings.modes.Bad]
+n = "next-pane"
+----
+! keybinding "Ctrl-a": unknown key name: Ctrl-a
+! keybinding "M-S-a": ambiguous prefix: 'M-S-a' is both a binding and a prefix
+! keybinding "C-a": ambiguous prefix: 'C-a' is both a binding and a prefix
+! keybinding "": invalid chord syntax at 0: empty chord sequence
+! keybinding "E": enter-mode needs a mode: add name = "<mode>"
+! keybinding "F0": unknown key name: F0
+! keybinding "F25": unknown key name: F25
+! keybinding "M-": invalid chord syntax at 1: trailing dash
+! keybinding "h x": ambiguous prefix: 'h x' is both a binding and a prefix
+! keybinding "k": unknown action `frobnicate`
+! keybinding "m": unknown action `new-windoww` (did you mean `new-tab`?)
+! keybinding "q-": invalid chord syntax at 1: trailing dash
+! keybinding "r": unknown key mode `navv` (did you mean `nav`?)
+! keybinding "→": unknown key name: →
+! keybinding "mode:Bad": invalid key mode name `Bad`: use lowercase letters, digits, `-`, and `_`
+! keybinding "mode:nav x": unknown action `kill-pain` (did you mean `kill-pane`?)
+C-a d -> more detach()
+C-a m -> more none
+C-a h -> more focus-direction(direction="left")
+C-a k -> more none
+x -> detach()
+M-A -> detach()
+!mode Bad -> false
+!mode nav -> true
+n -> next-pane()
+x -> detach()
+C-a d -> more detach()
+====
+[keybindings.global]
+"C-a" = "kill-pane"
+"M-z" = "toggle-zoom"
+[keybindings.modes.nav]
+n = "next-pane"
+"C-a z" = "next-tab"
+"g g" = "last-pane"
+[keybindings.modes.g]
+"g g" = "next-pane"
+Esc = "detach"
+[keybindings.mode-options.g]
+exclusive = true
+----
+! keybinding "C-a": ambiguous prefix: 'C-a' is both a binding and a prefix
+C-a z -> more toggle-zoom()
+!mode nav -> true
+n -> next-pane()
+x -> none
+M-z -> toggle-zoom()
+C-a z -> more next-tab()
+C-a d -> more none
+g g -> more last-pane()
+g x -> more none
+Esc -> exit-mode()
+M-Esc -> none
+!mode g -> true
+g g -> more next-pane()
+g x -> more eaten
+x -> eaten
+Esc -> detach()
+!once nav -> true
+x -> none
+g x -> more none
+g g -> more last-pane()
+n -> none
+!exit -> false
+====
+[keybindings.modes.resize]
+h = "none"
+"S-l" = "next-pane"
+j = { amount = 3 }
+k = { action = "focus-direction" }
+[keybindings.mode-options.resize]
+exclusive = false
+[keybindings.prefix-table]
+h = "none"
+H = { action = "resize-pane", direction = "left" }
+----
+C-a h -> more none
+C-a H -> more resize-pane(direction="left")
+!mode resize -> true
+h -> none
+L -> next-pane()
+j -> resize-pane(amount=3,direction="down")
+k -> focus-direction(amount=1,direction="up")
+x -> none
+C-a z -> more toggle-zoom()
+====
+"#
+
+fn show_value(v: toml.Value) -> str {
+    match v { .Str(s) => "\"${s}\"", .Int(n) => "${n}", .Bool(b) => "${b}", _ => "?" }
+}
+
+fn show_pressed(p: Pressed) -> str {
+    match p {
+        .Pass => "none",
+        .More => "more",
+        .Eaten => "eaten",
+        .Run { act } => {
+            let args = [("${e.key}=${show_value(e.value)}") for e in act.args]
+            "${act.name}(${std.text.join(args, ",")})"
+        },
+    }
+}
+
+fn show_line(mut map: Keymap, line: str) -> str {
+    if line.starts_with("!mode ") {
+        let name = line[6..].clone()
+        return if map.enter_mode(name, false) { "true" } else { "false" }
+    }
+    if line.starts_with("!once ") {
+        let name = line[6..].clone()
+        return if map.enter_mode(name, true) { "true" } else { "false" }
+    }
+    if line == "!exit" { return if map.exit_mode() { "true" } else { "false" } }
+    let shown: Vec<str> = []
+    for c in (parse_chords(line) ?? []) { shown.push(show_pressed(map.press(c))) }
+    std.text.join(shown, " ")
+}
+
+test "configs mean what they mean to phux" {
+    let checked: u64 = 0
+    for part in KEYMAP_GOLDEN.split("====\n") {
+        let cut = part.find("----\n") ?? continue
+        let map = Keymap.read([part[0..cut].clone()])
+        let said = ""
+        for p in map.problems { said.push("! ${p}\n") }
+        let want = ""
+        for line in part[cut + 5..].lines() {
+            if line.starts_with("! ") {
+                want.push("${line}\n")
+                continue
+            }
+            let arrow = line.find(" -> ") ?? continue
+            std.test.assert_eq("${part[0..cut]}${line}", show_line(mut map, line[0..arrow]), line[arrow + 4..])
+            checked += 1
+        }
+        std.test.assert_eq(part[0..cut], said, want)
+    }
+    assert checked == 141
+}

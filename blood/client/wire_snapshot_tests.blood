@@ -1,0 +1,17 @@
+namespace bphux
+
+test "a snapshot from the Rust codec names an agent and the pane it runs in" {
+    let b = unhex("0000008a810104780000000000000000000000020000000f000000002a0000000a0050001800000000000f000000002b00000000000000000000000000010000000a000000002a0000000100000031000000002b0101000000002a0100000006636c61756465010000000a73657373696f6e2d343200000007776f726b696e670204040000000703040400000001")
+    let body = b.view_of()[5..b.len()]
+    let s = read_snapshot(field(body, 1) ?? b"")?
+    assert s.session == 1 && s.focus == local(42) && s.panes.len() == 2
+    assert s.panes[0].cols == 80 && s.panes[0].rows == 24
+    assert s.panes[1].kind == 1 && s.panes[1].parent == .Some(local(42))
+    assert s.panes[1].agent == "claude" && s.panes[1].agent_state == "working"
+}
+
+test "a truncated snapshot is refused, never a trap" (seed: u64, mut t: std.Tape) {
+    let b = unhex("000000000000000000000001000000170000000002000000010050001800000000000f00000000000001000000010000000001")
+    let cut = t.pick(b.len())
+    let _ = (try read_snapshot(b.view_of()[0..cut])).is_ok()
+}

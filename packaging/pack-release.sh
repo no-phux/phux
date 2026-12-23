@@ -124,6 +124,8 @@ for doc in "${RELEASE_DOCS[@]}"; do
   [ -f "${docs_dir}/${doc}" ] || die "missing release doc: ${docs_dir}/${doc}"
   cp -f "${docs_dir}/${doc}" "${stage_dir}/${doc}"
 done
+bash "${root}/packaging/check-engine-notice.sh" "${stage_dir}/THIRD-PARTY-NOTICES.md" \
+  "${RELEASE_BINS[@]/#/${stage_dir}/}" || die "the archive would ship the engine without its notice"
 
 if [ "$smoke" -eq 1 ]; then
   command -v jq >/dev/null 2>&1 || die "--smoke requires jq"

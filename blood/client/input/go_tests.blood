@@ -1,0 +1,192 @@
+/// Going somewhere by name: a pane, the session before, a line that was found, a link.
+namespace bphux.input
+
+const KEYS: str = "[keybindings.global]\n\"F1\" = { action = \"focus-pane\", tab = 1, pane = 0 }\n\"F2\" = { action = \"focus-pane\", window = 0, pane = 1 }\n\"F3\" = { action = \"focus-pane\", tab = 0, pane = 9 }\n"
+const F1: str = "\x1bOP"
+const F2: str = "\x1bOQ"
+const F3: str = "\x1bOR"
+
+fn Rig.said(r: Rig) -> str {
+    let n = r.core.client.notices.len()
+    if n == 0 { "" } else { r.core.client.notices[n - 1].text.clone() }
+}
+
+test "focus-pane counts tabs and panes from 0" {
+    let r = Rig.new(KEYS)
+    r.send(F1)
+    assert r.core.client.focus() == .Some(pid(3))
+    r.send(F2)
+    assert r.core.client.focus() == .Some(pid(2))
+    r.send(F3)
+    assert r.core.client.focus() == .Some(pid(2))
+}
+
+test "last-session goes back and forth, by the session's name now" {
+    let r = Rig.new("")
+    r.send("\x01)")
+    assert !r.did.any({ a => a is .SwitchSession { .. } })
+    r.core.client.session = bphux.state.SessionRow { id: 2, name: "two" }
+    r.core.client.sessions[0].name = "uno"
+    r.send("\x01)")
+    assert r.did.any({ a => if a is .SwitchSession { name } { name == "uno" } else { false } })
+    r.core.client.session = bphux.state.SessionRow { id: 1, name: "uno" }
+    r.send("\x01)")
+    assert r.did.any({ a => if a is .SwitchSession { name } { name == "two" } else { false } })
+    // A session that ended is not gone back to.
+    r.core.client.sessions.truncate(1)
+    r.send("\x01)")
+    assert !r.did.any({ a => a is .SwitchSession { .. } })
+}
+
+fn Rig.finds(mut r: Rig, text: str, move panes: Vec<bphux.state.PaneText>) {
+    r.core.act(found(text, panes))
+}
+
+test "find-in-panes asks for the text and searches for all of it" {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = \"find-in-panes\"\n")
+    r.send("${F1} boom\r")
+    assert r.core.client.overlay is .None
+    assert r.did.any({ a => if a is .Find { text } { text == " boom" } else { false } })
+}
+
+test "a found line opens copy mode there, and n goes on from it" {
+    let r = Rig.new("")
+    r.print(3, "boom one\r\nboom two\r\n")
+    for _ in 0..60u64 { r.print(3, "more\r\n") }
+    let lines: Vec<str> = ["boom one", "boom two"]
+    for _ in 0..60u64 { lines.push("more") }
+    r.finds("boom", [bphux.state.PaneText { pane: pid(3), session: "one", lines }])
+    assert r.core.client.overlay is .Some(o) && o is .Menu { rows, .. } && rows.len() == 2 && rows[0].label == "boom two" && rows[0].detail == "one @3 · 60 up"
+    r.send("\r")
+    assert r.core.client.focus() == .Some(pid(3))
+    let .Some(p) = r.core.client.pane(pid(3)) else { std.test.assert_eq("a pane", false, true); return }
+    assert r.core.client.copy is .Some(k) && k.cursor.row == 1 && selected_text(p.replica.screen, k) == "boom"
+    assert p.scroll > 0
+    r.send("n")
+    assert r.core.client.copy is .Some(k) && k.cursor.row == 0
+}
+
+test "a line in another session is reached through its session, once its pane has loaded it" {
+    let r = Rig.new("")
+    r.finds("boom", [bphux.state.PaneText { pane: pid(9), session: "two", lines: ["boom", "$"] }])
+    r.send("\r")
+    assert r.did.any({ a => if a is .SwitchSession { name } { name == "two" } else { false } })
+    assert r.input.wake() is .Some(_)
+    // The session is there and its pane is still empty.
+    r.core.client.session = bphux.state.SessionRow { id: 2, name: "two" }
+    r.core.client.panes[2].id = pid(9)
+    r.core.client.tabs = [bphux.state.Tab { id: [3], root: leaf(2), focus: pid(2) }, bphux.state.Tab { id: [4], root: leaf(9), focus: pid(9) }]
+    r.wait(100)
+    assert r.core.client.focus() == .Some(pid(9)) && r.core.client.copy is .None
+    r.print(3, "boom\r\n")
+    r.wait(100)
+    assert r.core.client.copy is .Some(k) && k.pane == pid(9) && k.search == "boom"
+    assert r.input.wake() is .None
+}
+
+test "a pane that never comes is given up" {
+    let r = Rig.new("")
+    r.finds("boom", [bphux.state.PaneText { pane: pid(9), session: "two", lines: ["boom"] }])
+    r.send("\r")
+    r.wait(5000)
+    assert r.input.wake() is .Some(_)
+    r.wait(6000)
+    assert r.input.wake() is .None
+    std.test.assert_eq("said ${r.said()}", r.said(), "@9 is gone")
+}
+
+/// The Rust client's own walk (attach/focus.rs visits_walk_back_and_forward), and a session crossed.
+test "navigate-back and navigate-forward walk the panes visited" {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = \"navigate-back\"\n\"F2\" = \"navigate-forward\"\n\"F3\" = \"next-pane\"\n")
+    r.send(F3)
+    r.send("\x01n")
+    let said = ""
+    for key in [F1, F1, F1, F2, F1] {
+        r.send(key)
+        said.push("${if r.core.client.focus() is .Some(p) { p.id.to_u64() } else { 0 }} ")
+    }
+    std.test.assert_eq("walk ${said}", said, "2 1 1 2 1 ")
+    // Somewhere new drops what lay forward.
+    r.send("\x01n")
+    r.send(F2)
+    std.test.assert_eq("said ${r.said()}", r.said(), "nowhere further forward")
+    // Pane 2 ended: back from pane 3 skips it.
+    r.core.client.tabs[0].root = leaf(1)
+    r.core.client.tabs[0].focus = pid(1)
+    r.send(F1)
+    assert r.core.client.focus() == .Some(pid(1))
+}
+
+test "a config read again keeps the session before and takes the new keys" {
+    let r = Rig.new("")
+    r.send("x")
+    r.core.client.session = bphux.state.SessionRow { id: 2, name: "two" }
+    r.send("x")
+    r.input.reload(["[keybindings.global]\n\"F1\" = \"last-session\"\n"])
+    r.send(F1)
+    assert r.did.any({ a => if a is .SwitchSession { name } { name == "one" } else { false } })
+}
+
+test "a card goes at any key, which still does what it does" {
+    let r = Rig.new("")
+    r.core.act(.Show { overlay: .Card { title: "Hello", lines: ["one"] } })
+    r.send("x")
+    assert r.core.client.overlay is .None
+    std.test.assert_eq("typed ${r.typed()}", r.typed(), "x")
+    r.core.act(.Show { overlay: .Card { title: "Hello", lines: ["one"] } })
+    r.send(sgr(0, 5, 5, true))
+    assert r.core.client.overlay is .None
+}
+
+test "what is not there is said" {
+    let r = Rig.new("[keybindings.global]\n\"F2\" = \"url-picker\"\n")
+    r.finds("boom", [])
+    std.test.assert_eq("said ${r.said()}", r.said(), "No pane shows \"boom\".")
+    r.send(F2)
+    std.test.assert_eq("said ${r.said()}", r.said(), "no links in this pane")
+}
+
+test "url-picker copies the link chosen" {
+    let r = Rig.new("[keybindings.global]\n\"F2\" = \"url-picker\"\n")
+    r.print(1, "see https://a.example/one and https://b.example/two.")
+    r.send("${F2}\x1b[B\r")
+    std.test.assert_eq("clip ${r.clip()}", r.clip(), "https://a.example/one")
+}
+
+test "a search that finds nothing says so until the next key" {
+    let r = Rig.new("")
+    r.print(1, "words")
+    r.send("\x01[/nope\r")
+    assert r.core.client.copy is .Some(k) && k.missed
+    r.send("h")
+    assert r.core.client.copy is .Some(k) && !k.missed
+    r.send("/word\r")
+    assert r.core.client.copy is .Some(k) && !k.missed
+}
+
+test "move-pane lists every other pane and moves the focused one beside the one chosen" {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = \"move-pane\"\n\"F2\" = { action = \"move-pane\", target = 3 }\n\"F3\" = { action = \"move-pane\", target = 8 }\n")
+    r.send(F1)
+    assert r.core.client.overlay is .Some(o) && o is .Menu { rows, .. } && rows.len() == 2 && rows[0].detail == "@2" && rows[1].detail == "@3"
+    for keys in ["\x1b[B\r", F2] {
+        r.send(keys)
+        // Down, then Enter: the third pane.
+        assert r.did.any({ a => if a is .MovePane { pane, beside } { pane == pid(1) && beside == pid(3) } else { false } })
+    }
+    r.send(F3)
+    std.test.assert_eq("said ${r.said()}", r.said(), "no pane @8 in this session")
+}
+
+test "copy-pane-link is the pane's address" {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = \"copy-pane-link\"\n")
+    r.send(F1)
+    std.test.assert_eq("clip ${r.clip()}", r.clip(), "phux://pane/@1")
+}
+
+test "close-view hides the focused pane and reopen-views brings the hidden back" {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = \"close-view\"\n\"F2\" = \"reopen-views\"\n")
+    r.send(F1)
+    assert r.did.any({ a => if a is .HidePane { pane } { pane == pid(1) } else { false } })
+    r.send(F2)
+    assert r.did.any({ a => a is .ShowHidden })
+}

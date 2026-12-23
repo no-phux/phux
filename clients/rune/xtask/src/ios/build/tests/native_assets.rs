@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use plist::{Dictionary, Value};
 use serde_json::json;
 
-use super::build::icons;
+use super::identity::icons;
 use super::{Fake, after, holds, temporary};
 use crate::ios::build::run::{Checkout, Env, Host, Step};
 use crate::ios::build::steps::Build;
@@ -166,7 +166,9 @@ fn notices_are_resolved_from_native_bridge_not_desktop() {
     assert!(holds(metadata, "--locked"));
     let script = &host.calls[1].command[2];
     assert!(script.contains("phux-rune-ios"));
-    assert!(script.contains("renderNotices(crates, read, 'Phux') + identityNotices()"));
+    assert!(
+        script.contains("renderNotices(crates, read, 'Phux') + identityNotices() + engineNotice()")
+    );
     assert_eq!(
         fs::read_to_string(app.join("THIRD-PARTY-NOTICES.txt")).unwrap(),
         "native notices\n"
@@ -253,6 +255,7 @@ fn shipping_graph_links_opencode_and_ci_asserts_both_native_notices() {
             .iter()
             .find(|block| block.contains(app_path.as_str()))
             .unwrap_or_else(|| panic!("the {app} bundle's notices are asserted"));
+        assert!(block.contains("check-engine-notice.sh"), "{block}");
         for crate_name in ["session-view", "opencode-kit"] {
             let grep = format!("grep -Fq '{crate_name}'");
             assert!(

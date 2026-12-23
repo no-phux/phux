@@ -1,0 +1,394 @@
+/// The sidebar: agents over sessions, with the current session's tabs under it. Its rows are
+/// `crates/phux-tui/src/render/chrome/sidebar/layout.rs`'s, so a click there and here mean the same.
+namespace bphux.screen
+
+@derive(Copy, Eq, Show)
+enum SideRow {
+    Agents,
+    Filter,
+    Agent { index: u64 },
+    NoAgents,
+    MoreAgents,
+    Sessions,
+    Session { index: u64 },
+    TabRow { index: u64 },
+    MoreSessions,
+    /// A plugin's section, and one of its rows.
+    Section { index: u64 },
+    Entry { section: u64, index: u64 },
+    NoEntries,
+    MoreEntries { section: u64 },
+    Blank,
+    NewTab,
+}
+
+struct Agent { pane: bphux.state.PaneId, tab: str, name: str, state: State }
+
+struct SideData {
+    /// Those the filter lets through.
+    agents: Vec<Agent>,
+    scope: bphux.state.AgentScope = .All,
+    /// How many of this session's agents wait and are done, listed or not.
+    waiting: u64 = 0,
+    done: u64 = 0,
+    /// Any agent at all.
+    any: bool = false,
+    tabs: Vec<TabInfo>,
+    active_tab: u64,
+    sessions: Vec<bphux.state.SessionRow>,
+    sections: Vec<bphux.state.SideSection> = [],
+    current: u64,
+}
+
+fn side_data(c: bphux.state.Client) -> SideData {
+    let d = SideData { agents: [], scope: c.agents_shown, tabs: tab_infos(c), active_tab: c.active, sessions: [], current: 0 }
+    for i in 0..c.tabs.len() {
+        for s in c.tabs[i].root.slots() {
+            for e in s.entries {
+                let .Some(p) = c.pane(e.pane) else { continue }
+                if p.agent.is_empty() { continue }
+                let state = pane_state(p) ?? .Unknown
+                d.any = true
+                if state == .NeedsYou { d.waiting += 1 }
+                if state == .Done { d.done += 1 }
+                if c.agents_shown == .NeedsYou && state != .NeedsYou && state != .Done { continue }
+                d.agents.push(Agent { pane: p.id.clone(), tab: d.tabs[i].name.clone(), name: p.agent.clone(), state })
+            }
+        }
+    }
+    for s in c.sessions {
+        if s.id == c.session.id && s.name == c.session.name { d.current = d.sessions.len() }
+        d.sessions.push(s.clone())
+    }
+    if d.sessions.is_empty() { d.sessions.push(c.session.clone()) }
+    d.sessions[d.current].blocked = d.waiting
+    d.sessions[d.current].finished = d.done
+    for s in c.sections { if d.sections.len() < MOST_SECTIONS { d.sections.push(s.clone()) } }
+    d
+}
+
+const MOST_SECTIONS: u64 = 4
+
+/// The rows agents and sessions keep whatever the plugins ask for.
+const CORE_ROWS: u64 = 8
+
+/// The rows of a strip `h` high, top to bottom. The Agents list keeps its share however many
+/// agents there are, so one coming or going never moves the sessions.
+fn side_rows(d: SideData, h: u64, share: u64) -> Vec<SideRow> {
+    let out: Vec<SideRow> = []
+    let footer = h >= 4
+    let body = if footer { h - 1 } else { h }
+    if body == 1 {
+        out.push(.MoreSessions)
+    } else if body > 1 {
+        // Whole sections only, and what is in one never decides whether it fits.
+        let core = body
+        let fit: u64 = 0
+        for s in d.sections {
+            if core < s.rows + 1 + CORE_ROWS { break }
+            core -= s.rows + 1
+            fit += 1
+        }
+        let agents: u64 = 0
+        if share > 0 {
+            let want = (core * share + 50) / 100
+            agents = std.num.min(std.num.max(want, 1), core - 1)
+        }
+        push_agents(mut out, d.agents.len(), agents)
+        while out.len() < agents { out.push(.Blank) }
+        for i in 0..fit { push_section(mut out, i, d.sections[i].rows, d.sections[i].entries.len()) }
+        push_sessions(mut out, d, core - agents)
+        while out.len() < body { out.push(.Blank) }
+    }
+    if footer { out.push(.NewTab) }
+    out
+}
+
+fn push_agents(mut out: Vec<SideRow>, count: u64, budget: u64) {
+    if budget == 0 { return }
+    out.push(.Agents)
+    let room = budget - 1
+    if room == 0 { return }
+    if room >= 2 {
+        out.push(.Filter)
+        room -= 1
+    }
+    if count == 0 {
+        out.push(.NoAgents)
+        return
+    }
+    let shown = if count > room { room - 1 } else { count }
+    for i in 0..shown { out.push(.Agent { index: i }) }
+    if count > room { out.push(.MoreAgents) }
+}
+
+/// A header and exactly `rows` rows, the last of them a count when there are more.
+fn push_section(mut out: Vec<SideRow>, section: u64, rows: u64, count: u64) {
+    out.push(.Section { index: section })
+    let end = out.len() + rows
+    if rows > 0 && count == 0 { out.push(.NoEntries) }
+    let shown = if count > rows { rows - std.num.min(rows, 1) } else { count }
+    for i in 0..shown { out.push(.Entry { section, index: i }) }
+    if rows > 0 && count > rows { out.push(.MoreEntries { section }) }
+    while out.len() < end { out.push(.Blank) }
+}
+
+fn push_sessions(mut out: Vec<SideRow>, d: SideData, budget: u64) {
+    if budget == 0 { return }
+    let start = out.len()
+    out.push(.Sessions)
+    let room = budget - 1
+    if room == 0 { return }
+    let want = d.sessions.len() + d.tabs.len()
+    let limit = start + budget - (if want > room { 1 } else { 0 })
+    for i in 0..d.sessions.len() {
+        if out.len() >= limit { break }
+        out.push(.Session { index: i })
+        if i != d.current { continue }
+        // Cut short, the list still ends at the tab you are on.
+        let shown = std.num.min(d.tabs.len(), limit - out.len())
+        let first = if d.active_tab + 1 > shown { d.active_tab + 1 - shown } else { 0 }
+        for k in first..first + shown { out.push(.TabRow { index: k }) }
+    }
+    if out.len() - start - 1 < want && out.len() < start + budget { out.push(.MoreSessions) }
+}
+
+const GUTTER: u64 = 1
+
+/// Writes the pieces from `x`, no further than `end`.
+fn write_pieces(mut f: Frame, x: u64, y: u64, end: u64, pieces: Vec<Piece>, under: vt.Style) -> u64 {
+    let at = x
+    for p in pieces { at = f.write(at, y, end, p.text, layered(under, p.style)) }
+    at
+}
+
+/// `left` at the left and `right` at the right end when both fit with a space between.
+fn write_justified(mut f: Frame, x: u64, y: u64, w: u64, left: Vec<Piece>, right: Vec<Piece>, under: vt.Style) {
+    let lw = strip_width_of(left)
+    let rw = strip_width_of(right)
+    let _ = write_pieces(mut f, x, y, x + w, left, under)
+    if rw > 0 && lw + 1 + rw <= w { let _ = write_pieces(mut f, x + w - rw, y, x + w, right, under) }
+}
+
+/// Draws the strip. `tees` are the rows where a line of the pane grid runs into its rule.
+fn draw_side(mut f: Frame, t: Theme, look: Look, d: SideData, r: bphux.state.Rect, tees: Vec<u64>) {
+    let bed = t.bed()
+    f.fill(r, bed)
+    if r.w <= RAIL_WIDTH {
+        draw_rail(mut f, t, look, d, r)
+    } else {
+        let rows = side_rows(d, r.h, look.agents_share)
+        // The rule is on the panes' side.
+        let x = r.x + GUTTER + (if look.side == .Left { 0 } else { 1 })
+        let w = r.w - 1 - GUTTER * 2
+        for i in 0..rows.len() {
+            let under = bed
+            if rows[i] is .TabRow { index } {
+                if index == d.active_tab {
+                    under = t.selected(bed)
+                    let left = r.x + (if look.side == .Left { 0 } else { 1 })
+                    f.fill(bphux.state.Rect { x: left, y: r.y + i, w: r.w - 1, h: 1 }, under)
+                }
+            }
+            draw_side_row(mut f, t, d, rows, rows[i], x, r.y + i, w, under)
+        }
+    }
+    let rule = if look.side == .Left { r.x + r.w - 1 } else { r.x }
+    let line = layered(bed, t.fg(BORDER))
+    for y in r.y..r.y + r.h { f.put(rule, y, 0x2502, line) }
+    for y in tees { f.put(rule, y, if look.side == .Left { 0x251C } else { 0x2524 }, line) }
+    if r.h >= 4 && r.w >= 2 {
+        let closed = r.w <= RAIL_WIDTH
+        // `‹` closes the strip. On the closed one it opens it, pointing towards the panes.
+        let left_arrow = !(closed && look.side == .Left)
+        f.put(rule, r.y + r.h - 1, if left_arrow { 0x2039 } else { 0x203A }, layered(bed, t.fg(DIM)))
+    }
+}
+
+fn draw_side_row(mut f: Frame, t: Theme, d: SideData, rows: Vec<SideRow>, row: SideRow, x: u64, y: u64, w: u64, under: vt.Style) {
+    match row {
+        .Blank => {},
+        .Agents => side_header(mut f, t, "Agents", d.agents.len(), x, y, w, under),
+        .Sessions => side_header(mut f, t, "Sessions", d.sessions.len(), x, y, w, under),
+        .NoAgents => side_empty(mut f, t, if d.scope == .NeedsYou { "  none need you" } else { "  none running" }, x, y, w, under),
+        .Section { index } => side_header(mut f, t, d.sections[index].title, d.sections[index].entries.len(), x, y, w, under),
+        .Entry { section, index } => {
+            let at = f.write(x, y, x + w, "· ", layered(under, t.fg(DIM)))
+            let _ = f.write(at, y, x + w, clip(d.sections[section].entries[index].text, w - std.num.min(w, 2)), layered(under, t.fg(TEXT)))
+        },
+        .NoEntries => side_empty(mut f, t, "  none", x, y, w, under),
+        .MoreEntries { section } => {
+            let hidden = d.sections[section].entries.len() + 1 - d.sections[section].rows
+            let _ = f.write(x + 2, y, x + w, clip("+${hidden} more", w - std.num.min(w, 2)), layered(under, t.fg(DIM)))
+        },
+        .Filter => draw_filter(mut f, t, d.scope, x, y, w, under),
+        .Agent { index } => draw_agent(mut f, t, d.agents[index], x, y, w, under),
+        .Session { index } => draw_session(mut f, t, d, index, x, y, w, under),
+        .TabRow { index } => draw_side_tab(mut f, t, d, index, x, y, w, under),
+        .MoreAgents => {
+            let shown: u64 = 0
+            for r in rows { if r is .Agent { .. } { shown += 1 } }
+            let _ = f.write(x + 2, y, x + w, "+${d.agents.len() - shown} more", layered(under, t.fg(DIM)))
+        },
+        .MoreSessions => {
+            let sessions = d.sessions.len()
+            let tabs = d.tabs.len()
+            for r in rows {
+                if r is .Session { .. } { sessions -= 1 }
+                if r is .TabRow { .. } { tabs -= 1 }
+            }
+            let parts: Vec<str> = []
+            if sessions > 0 { parts.push("+${sessions} sessions") }
+            if tabs > 0 { parts.push("+${tabs} tabs") }
+            offer(mut f, t, std.text.join(parts, ", "), x, y, w, under)
+        },
+        .NewTab => offer(mut f, t, "+ new tab", x, y, w, under),
+    }
+}
+
+fn side_empty(mut f: Frame, t: Theme, text: str, x: u64, y: u64, w: u64, under: vt.Style) {
+    let s = t.fg(DIM)
+    s.attrs = vt.ATTR_ITALIC
+    let _ = f.write(x, y, x + w, clip(text, w), layered(under, s))
+}
+
+fn side_header(mut f: Frame, t: Theme, label: str, count: u64, x: u64, y: u64, w: u64, under: vt.Style) {
+    let right: Vec<Piece> = []
+    if count > 0 { right.push(inked("${count}", t.fg(DIM))) }
+    write_justified(mut f, x, y, w, [inked(clip(label, w), t.bold(SIDEBAR_SECTION))], right, under)
+}
+
+/// Something to click: its sign in the text color, its words quiet.
+fn offer(mut f: Frame, t: Theme, label: str, x: u64, y: u64, w: u64, under: vt.Style) {
+    let s = clip(label, w)
+    let at = f.write(x, y, std.num.min(x + 1, x + w), s, layered(under, t.fg(CHORD)))
+    if at > x { let _ = f.write(at, y, x + w, s[1..], layered(under, t.fg(DIM))) }
+}
+
+/// The words of the filter row, each a button. All three fit in 13 columns, with room to pad in 17.
+fn filter_pieces(t: Theme, scope: bphux.state.AgentScope, w: u64) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    if w < 13 { return out }
+    let scopes: [bphux.state.AgentScope; 3] = [.All, .Session, .NeedsYou]
+    let words = ["all", "this", "need"]
+    for i in 0..3 {
+        if w < 17 && i > 0 { out.push(inked(" ", t.fg(DIM))) }
+        let p = inked(if w >= 17 { " ${words[i]} " } else { words[i].clone() }, if scopes[i] == scope { t.selected(t.bold(ACCENT)) } else { t.fg(DIM) })
+        p.hit = .Scope { scope: scopes[i] }
+        out.push(p)
+    }
+    out
+}
+
+fn draw_filter(mut f: Frame, t: Theme, scope: bphux.state.AgentScope, x: u64, y: u64, w: u64, under: vt.Style) {
+    let _ = write_pieces(mut f, x, y, x + w, filter_pieces(t, scope, w), under)
+}
+
+/// The cursor of `focus-sidebar`: the row turned over, up to the rule.
+fn light_row(mut f: Frame, look: Look, r: bphux.state.Rect, row: u64) {
+    if row >= r.h || r.w == 0 { return }
+    let left = r.x + (if look.side == .Left { 0 } else { 1 })
+    for x in left..left + r.w - 1 {
+        let at = (r.y + row) * f.cols + x
+        f.cells[at].style.attrs = f.cells[at].style.attrs | vt.ATTR_REVERSE
+    }
+}
+
+fn draw_agent(mut f: Frame, t: Theme, a: Agent, x: u64, y: u64, w: u64, under: vt.Style) {
+    let room = w - std.num.min(w, 2)
+    let name_w = width(a.name) + 1
+    let budget = std.num.max(room - std.num.min(room, name_w), room / 2)
+    let place = clip(a.tab, budget)
+    let rest = room - std.num.min(room, width(place) + 1)
+    let left: Vec<Piece> = [inked("${t.mark(a.state)} ", t.state_style(a.state)), inked(place, t.fg(TEXT))]
+    let right: Vec<Piece> = []
+    let name = clip(a.name, rest)
+    if !name.is_empty() { right.push(inked(name, t.fg(DIM))) }
+    write_justified(mut f, x, y, w, left, right, under)
+}
+
+/// The mark and color of a session's dot. It lights only for what needs the person.
+fn session_dot(t: Theme, d: SideData, index: u64) -> (str, vt.Style) {
+    let s: view bphux.state.SessionRow = d.sessions[index]
+    if s.blocked > 0 { return (t.mark(.NeedsYou), t.fg(AGENT_BLOCKED)) }
+    if s.finished > 0 { return (t.mark(.Done), t.fg(AGENT_DONE)) }
+    (t.mark(.Idle), t.fg(if index == d.current && d.any { AGENT_IDLE } else { DIM }))
+}
+
+fn draw_session(mut f: Frame, t: Theme, d: SideData, index: u64, x: u64, y: u64, w: u64, under: vt.Style) {
+    let counts: Vec<Piece> = []
+    let blocked = d.sessions[index].blocked
+    let finished = d.sessions[index].finished
+    if blocked > 0 { counts.push(inked("${t.mark(.NeedsYou)}${blocked}", t.fg(AGENT_BLOCKED))) }
+    if blocked > 0 && finished > 0 { counts.push(Piece { text: " " }) }
+    if finished > 0 { counts.push(inked("${t.mark(.Done)}${finished}", t.fg(AGENT_DONE))) }
+    let room = w - std.num.min(w, 2)
+    let taken = strip_width_of(counts)
+    if taken > 0 { taken += 1 }
+    let name = clip(d.sessions[index].name, std.num.max(room - std.num.min(room, taken), room / 2))
+    let (dot, ink) = session_dot(t, d, index)
+    let left: Vec<Piece> = [inked("${dot} ", ink), inked(name, if index == d.current { t.bold(ACCENT) } else { t.fg(TEXT) })]
+    write_justified(mut f, x, y, w, left, counts, under)
+}
+
+fn draw_side_tab(mut f: Frame, t: Theme, d: SideData, index: u64, x: u64, y: u64, w: u64, under: vt.Style) {
+    let info: view TabInfo = d.tabs[index]
+    let active = index == d.active_tab
+    let mark = if active { if t.ascii { ">" } else { "›" } } else { " " }
+    let ink = t.fg(if active { ACCENT } else { DIM })
+    if info.state is .Some(s) {
+        mark = t.mark(s)
+        ink = t.state_style(s)
+    }
+    if info.attention {
+        mark = t.mark(.NeedsYou)
+        ink = t.bold(ATTENTION)
+    }
+    let after: Vec<Piece> = []
+    if info.bell { after.push(inked(" ${t.mark(.Bell)}", t.fg(ATTENTION))) }
+    if info.ended is .Some(e) {
+        let failed = e.signal is .Some(_) || (e.status ?? 0) != 0
+        after.push(inked(ended_mark(t, e), if failed { t.bold(AGENT_FAILED) } else { t.fg(SIDEBAR_SECTION) }))
+    }
+    // Two tabs of one name can only be told apart by their numbers.
+    let same: u64 = 0
+    for o in d.tabs { if o.name == info.name { same += 1 } }
+    let name = if same > 1 { "${index} ${info.name}" } else { info.name.clone() }
+    let used = 4 + strip_width_of(after)
+    let style = if active { t.bold(ACCENT) } else if info.ended is .Some(_) { t.fg(DIM) } else { t.fg(TEXT) }
+    let left: Vec<Piece> = [Piece { text: "  " }, inked("${mark} ", ink), inked(clip(name, w - std.num.min(w, used)), style)]
+    left.append_move(after)
+    let _ = write_pieces(mut f, x, y, x + w, left, under)
+}
+
+/// The closed strip: how many agents wait, and a dot for every session.
+fn draw_rail(mut f: Frame, t: Theme, look: Look, d: SideData, r: bphux.state.Rect) {
+    let bed = t.bed()
+    if r.w < RAIL_WIDTH { return }
+    let glyph_x = r.x + 1
+    let outer = if look.side == .Left { r.x } else { r.x + 2 }
+    let body = if r.h >= 4 { r.h - 1 } else { r.h }
+    let y = r.y
+    if look.agents_share > 0 && body >= 3 {
+        let n = d.waiting + d.done
+        let chip = if n == 0 { layered(bed, t.fg(DIM)) } else { t.chip(AGENT_BLOCKED) }
+        if n > 0 { f.put(outer, y, ' ', chip) }
+        let _ = f.write(glyph_x, y, glyph_x + 1, if n > 9 { "+" } else { "${n}" }, chip)
+        y += 2
+    }
+    let room = r.y + body - y
+    let over = d.sessions.len() > room
+    let shown = if over { room - std.num.min(room, 1) } else { d.sessions.len() }
+    let first = if d.current + 1 > shown { d.current + 1 - shown } else { 0 }
+    for i in first..first + shown {
+        let (dot, ink) = session_dot(t, d, i)
+        let s = layered(bed, ink)
+        if i == d.current {
+            s = t.selected(vt.Style { attrs: s.attrs | vt.ATTR_BOLD, ..s })
+            f.put(outer, y, ' ', s)
+        }
+        let _ = f.write(glyph_x, y, glyph_x + 1, dot, s)
+        y += 1
+    }
+    if over && room > 0 { let _ = f.write(glyph_x, y, glyph_x + 1, "…", layered(bed, t.fg(DIM))) }
+}

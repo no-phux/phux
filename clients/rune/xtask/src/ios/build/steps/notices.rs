@@ -46,11 +46,11 @@ impl<H: Host> Build<'_, H> {
         let script = format!(
             "
 import {{ canonicalLicenses, renderNotices, shippedCrates }} from {renderer};
-import {{ identityNotices, runeNoticeReader }} from {reader};
+import {{ engineNotice, identityNotices, runeNoticeReader }} from {reader};
 const crates = shippedCrates(await Bun.file(process.argv[1]).text());
 if (!crates.some(c => c.name === 'phux-rune-ios')) throw new Error('missing bridge notices');
 const read = runeNoticeReader(crates, canonicalLicenses());
-process.stdout.write(renderNotices(crates, read, 'Phux') + identityNotices());
+process.stdout.write(renderNotices(crates, read, 'Phux') + identityNotices() + engineNotice());
 "
         );
         let notices = self.run(

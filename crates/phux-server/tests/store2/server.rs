@@ -6,9 +6,9 @@ use std::path::PathBuf;
 use bytes::Bytes;
 use phux_core::block::{
     Applied, BlockKey, Caller, CloseTarget, CreatorGeneration, Delta, FORGET_IDS_AFTER_MS, Model,
-    NewBlock, OnEnd, Op, Opaque, Outcome, PlaceAt, Refusal, Side, Transition, Withdrawn,
+    NewBlock, OnEnd, Op, Opaque, Outcome, PlaceAt, Refusal, Side, Transition, Withdrawn, YOUNG_MS,
 };
-use phux_core::{ProcIdentity, SessionKey, SessionLifetime, Stamp};
+use phux_core::{OperationId, ProcIdentity, SessionKey, SessionLifetime, Stamp};
 use phux_server::org_store::v2::{
     Beside, Opened, RECEIPT_CAP, RECEIPT_HORIZON_MS, Registration, Seed, Store,
 };
@@ -174,6 +174,12 @@ impl Server {
             }
             _ => {}
         }
+    }
+
+    /// Memory forgets the receipts the store forgets.
+    pub fn prune(&mut self, before: Stamp) -> Vec<OperationId> {
+        let young = Stamp(self.host.now.saturating_sub(YOUNG_MS));
+        self.host.model.prune_receipts(before, RECEIPT_CAP, young)
     }
 
     /// A crash right now leaves exactly what the host holds.
@@ -375,7 +381,7 @@ pub fn forget_one(server: &mut Server) {
     let check = std::mem::replace(&mut server.check, false);
     server.report(Op::ForgetIds { at_most: 9 });
     let before = Stamp(server.host.now - RECEIPT_HORIZON_MS);
-    server.host.model.prune_receipts(before, RECEIPT_CAP);
+    server.prune(before);
     server.check = check;
     server.assert_kept();
 }

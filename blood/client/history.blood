@@ -1,0 +1,150 @@
+/// How much history a pane keeps, and how it keeps it when the server sends the pane again. A resize
+/// makes the server do so with only the newest thousand rows, and with none under a full-screen program.
+namespace bphux
+
+/// A pane keeps this many rows or bytes, whichever is less: `HistoryCacheConfig` in phux-client-core.
+const HISTORY_ROWS: u64 = 16_384
+const HISTORY_BYTES: u64 = 16 * 1024 * 1024
+
+/// An empty terminal with room for that history. The engine counts whole pages.
+fn blank(rows: u64, cols: u64) -> vt.Terminal {
+    let page_rows = std.num.max(vt.PAGE_CELLS / std.num.max(cols, 1), 1)
+    let pages = (HISTORY_ROWS + rows + page_rows - 1) / page_rows
+    let bytes = std.num.min(pages * vt.PAGE_CELL_BYTES, HISTORY_BYTES)
+    vt.Terminal.with_config(vt.Config { size: vt.GridSize.new(rows, cols), scrollback: .Bytes(bytes) })
+}
+
+/// `sent` as a program would have written it, so that it wraps well at another width. The server ends
+/// every row of `cols` cells with a line break and fills it with plain spaces: the spaces go, and so
+/// does the break after a full row that text follows, which is one long line.
+fn unpadded(sent: [u8], cols: u64) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(sent.len())
+    let plain = true
+    let col: u64 = 0
+    let i: u64 = 0
+    while i < sent.len() {
+        let from = i
+        let b = sent[i]
+        if b == 27 {
+            i = past_escape(sent, i + 1)
+            if sent[i - 1] == 109 { plain = sent[from..i] == b"\x1b[0m" || sent[from..i] == b"\x1b[m" }
+        } else if b == 32 {
+            while i < sent.len() && sent[i] == 32 { i += 1 }
+            if plain && i + 1 < sent.len() && sent[i] == 13 && sent[i + 1] == 10 { continue }
+            col += i - from
+        } else if b > 32 && b != 127 {
+            while i < sent.len() && sent[i] > 32 && sent[i] != 127 { i += 1 }
+            col += std.text.str_width(std.text.from_utf8_lossy(sent[from..i]))
+        } else {
+            i += 1
+            if b == 13 && i < sent.len() && sent[i] == 10 {
+                i += 1
+                let whole = col == cols && sent[from - 1] != 32
+                col = 0
+                if whole && starts_with_text(sent, i) { continue }
+            }
+        }
+        out.push_bytes(sent[from..i])
+    }
+    out
+}
+
+fn starts_with_text(b: [u8], from: u64) -> bool {
+    let i = from
+    while i < b.len() && b[i] == 27 { i = past_escape(b, i + 1) }
+    i < b.len() && b[i] > 32 && b[i] != 127
+}
+
+/// Shows `sent`, the screen of a full-screen program, over the normal screen that `old` has. The server
+/// does not send that one, not even when the program ends.
+fn cover(mut old: vt.Terminal, rows: u64, cols: u64, sent: [u8]) {
+    if old.modes.screen is .Primary { old.feed(b"\x1b[?1049h") }
+    old.resize(rows, cols)
+    // What `sent` does before it opens the screen would move the cursor of the normal one.
+    let open = b"\x1b[?1049h"
+    let at: u64 = 0
+    while at + open.len() <= sent.len() && sent[at..at + open.len()] != open { at += 1 }
+    if at + open.len() > sent.len() { old.feed(sent); return }
+    old.feed(b"\x1b[!p\x1b[0m\x1b[2J\x1b[H")
+    old.feed(sent[at + open.len()..])
+}
+
+/// Fewer rows of history than this are all the server has: it was not cut, or it was cleared.
+const CUT_ROWS: u64 = 900
+/// The text that has to match where the new copy begins.
+const MATCH: u64 = 400
+/// A shell may have redrawn a shorter prompt since.
+const SLACK: u64 = 200
+
+/// What terminal bytes print, without spaces, and where each line begins in it and in the bytes.
+struct Print { ink: Vec<u8> = [], lines: Vec<(u64, u64)> = [] }
+
+fn print_of(b: [u8]) -> Print {
+    let p = Print { lines: [(0, 0)] }
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        i += 1
+        if c == 27 { i = past_escape(b, i) }
+        else if c == 10 { p.lines.push((p.ink.len(), i)) }
+        else if c > 32 && c != 127 { p.ink.push(c) }
+    }
+    p
+}
+
+/// The first byte after the sequence whose `ESC` is before `from`.
+fn past_escape(b: [u8], from: u64) -> u64 {
+    if from >= b.len() { return from }
+    let i = from + 1
+    if b[from] == 91 {
+        while i < b.len() && (b[i] < 64 || b[i] > 126) { i += 1 }
+        return std.num.min(i + 1, b.len())
+    }
+    if b[from] == 93 || b[from] == 80 || b[from] == 95 {
+        while i < b.len() {
+            if b[i] == 7 { return i + 1 }
+            if b[i] == 27 { return std.num.min(i + 2, b.len()) }
+            i += 1
+        }
+        return i
+    }
+    // `ESC ( B` and its like have one byte more.
+    while i <= b.len() && b[i - 1] >= 32 && b[i - 1] < 48 { i += 1 }
+    std.num.min(i, b.len())
+}
+
+/// Where `new` begins in `old`, or `.None` when nothing says so.
+fn overlap(old: [u8], new: [u8]) -> Option<u64> {
+    if new.len() < MATCH || old.len() < MATCH { return .None }
+    let at = old.len() - std.num.min(old.len(), new.len() + SLACK)
+    let last = old.len() - MATCH
+    while at <= last {
+        let n: u64 = 0
+        while n < MATCH && old[at + n] == new[n] { n += 1 }
+        if n == MATCH { return .Some(at) }
+        at += 1
+    }
+    .None
+}
+
+/// `next`, which `sent` made, with the lines above it that only `old` still has.
+fn keep_history(mut old: vt.Terminal, next: vt.Terminal, sent: [u8]) -> Option<vt.Terminal> {
+    // A full-screen program has ended since.
+    if !(old.modes.screen is .Primary) { old.feed(b"\x1b[?1049l") }
+    if next.scrollback_len() < CUT_ROWS || old.scrollback_len() <= next.scrollback_len() { return .None }
+    let text = vt.format_terminal_vt(old, old.scrollback_len())
+    let bytes = std.bytes.of_str(text)
+    let had = print_of(bytes)
+    let at = overlap(had.ink, print_of(sent).ink)?
+    let cut: u64 = 0
+    for l in had.lines { if l.0 <= at { cut = l.1 } }
+    if cut == 0 { return .None }
+    let t = blank(next.rows(), next.cols())
+    t.feed(bytes[0..cut])
+    t.feed(b"\x1b[!p\x1b[0m")
+    // Move them all above the screen.
+    for _ in 1..next.rows() { t.feed(b"\n") }
+    t.feed(b"\x1b[H")
+    t.feed(sent)
+    .Some(t)
+}

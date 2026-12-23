@@ -22,17 +22,20 @@ impl<K: Keep, A: Around> Registry<K, A> {
         announce: &Announce,
         now: Stamp,
     ) -> Result<(), Failed> {
-        let answer = match self.announced(id, announce, now) {
+        let name = self.conns.get(&id).map(|conn| conn.name.clone());
+        let row = name.and_then(|name| self.model.external(&name, &announce.external));
+        let block = row.map(|row| row.block);
+        let announced = self.answering(block, |this| this.announced(id, announce, now));
+        let answer = match announced {
             Err(Failed::Store(why)) => return Err(Failed::Store(why)),
             Err(failed) => Err(Refused::new(failed.to_string())),
             Ok(answer) => Ok(answer),
         };
         let external = announce.external.clone();
-        let known = answer.as_ref().ok().and_then(Announced::owned);
         let answer = Answered::from(answer);
         self.say(id, ToCreator::BlockAnnounced { external, answer });
-        if let Some((block, _)) = known {
-            self.repeat_stop(id, block);
+        if let Some(block) = block {
+            self.answered(block);
         }
         Ok(())
     }

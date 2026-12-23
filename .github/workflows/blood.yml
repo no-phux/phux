@@ -130,6 +130,34 @@ jobs:
         run: nix develop -c bash clients/phux-web/scripts/build-vt-wasm.sh
       - run: nix develop .#browser -c just web-client-check
 
+  # The terminal client in Blood against the Rust one (blood/parity). It fails when something that
+  # worked stops working, not because something is still missing.
+  tui:
+    name: terminal client
+    if: github.repository == 'no-phux/phux'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+      - uses: ./.github/actions/setup-rust-lane
+        with:
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          cache-lane: blood
+      - name: Test the client's own code
+        working-directory: blood/client
+        run: |
+          "$BLOOD" pkg fetch
+          "$BLOOD" test
+      - run: nix develop -c just blood-tui-check
+
   # The desktop client has a workspace, and so tests, of its own.
   rune:
     name: rune
@@ -140,9 +168,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/blood-engine
-        with:
-          github-token: ${{ github.token }}
       - uses: ./.github/actions/rune-host
         with:
           name: linux-x86_64

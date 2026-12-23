@@ -1,0 +1,177 @@
+/// One screenful of cells, and drawing text into it.
+///
+/// This is built on `vt`'s style and color types and not on Blood's `tui` package. `tui` lays out
+/// widgets by its own rules, and this client has to put every cell where the Rust client puts it;
+/// most of the screen is terminal cells that already carry `vt` styles, which `tui` would need
+/// converted, and it brings its own input loop. What is left of it is a cell grid and a diff, and
+/// those are this file and `paint.blood`.
+namespace bphux.screen
+
+/// The right half of a double-width character. The cell before it holds the character.
+pub const TAIL: u32 = 0
+
+/// Set in a glyph that is an index into `Frame.clusters`, for text of several code points.
+pub const CLUSTER: u32 = 0x8000_0000
+
+@derive(Copy, Eq, Show)
+pub struct Cell {
+    pub glyph: u32 = ' ',
+    pub style: vt.Style = vt.Style.default(),
+}
+
+/// The person's own cursor, which the terminal draws. `code` is DECSCUSR's.
+@derive(Copy, Eq, Show)
+pub struct Cursor { pub x: u64, pub y: u64, pub code: u8 = 2 }
+
+pub struct Frame {
+    pub cols: u64,
+    pub rows: u64,
+    pub cells: Vec<Cell>,
+    pub clusters: Vec<str>,
+    /// `.None` hides it.
+    pub cursor: Option<Cursor>,
+}
+
+pub fn Frame.new(cols: u64, rows: u64) -> Frame {
+    Frame { cols, rows, cells: Vec.filled<Cell>(cols * rows, Cell {}), clusters: [], cursor: .None }
+}
+
+/// Blanks the frame and gives it a size, keeping its memory.
+pub fn Frame.clear(mut f: Frame, cols: u64, rows: u64) {
+    f.cols = cols
+    f.rows = rows
+    f.cells.clear()
+    f.cells.reserve(cols * rows)
+    for _ in 0..cols * rows { f.cells.push(Cell {}) }
+    f.clusters.clear()
+    f.cursor = .None
+}
+
+/// How many columns a character takes, or `.None` for one that must never reach the terminal:
+/// names and titles come from programs, and a control or direction mark in one could redraw or
+/// reorder what is around it.
+pub fn columns(c: u32) -> Option<u64> {
+    if c >= 32 && c < 127 { return .Some(1) }
+    if c < 32 || (c >= 127 && c < 160) { return .None }
+    if c == 0x061C || c == 0x200E || c == 0x200F { return .None }
+    if (c >= 0x202A && c <= 0x202E) || (c >= 0x2066 && c <= 0x2069) { return .None }
+    .Some(std.text.char_width(std.text.Char(c)))
+}
+
+/// The columns of a whole text.
+pub fn width(s: str) -> u64 {
+    let n: u64 = 0
+    let run = Joining {}
+    for c in s.chars() { n += run.take(c) ?? 0 }
+    n
+}
+
+/// Finds the characters that belong to the one before: a mark, a skin tone, and whatever follows a
+/// zero-width joiner. Terminals draw those as one.
+struct Joining { begun: bool = false, joined: bool = false }
+
+/// The columns `c` adds: 0 when it belongs to the character before, `.None` when it is not drawn.
+fn Joining.take(mut j: Joining, c: u32) -> Option<u64> {
+    let .Some(w) = columns(c) else { return .None }
+    if w > 0 && !(j.begun && (j.joined || (c >= 0x1F3FB && c <= 0x1F3FF))) {
+        j.begun = true
+        j.joined = false
+        return .Some(w)
+    }
+    if !j.begun { return .None }
+    j.joined = c == 0x200D
+    .Some(0)
+}
+
+/// `s` in at most `max` columns, with `…` in the last one when something was cut. Characters that
+/// may not reach the terminal are dropped either way.
+pub fn clip(s: str, max: u64) -> str {
+    let out = ""
+    if max == 0 { return out }
+    let fits = width(s) <= max
+    let room = if fits { max } else { max - 1 }
+    let used: u64 = 0
+    let run = Joining {}
+    for c in s.chars() {
+        let .Some(w) = run.take(c) else { continue }
+        if used + w > room { break }
+        used += w
+        std.text.push_scalar(mut out, c)
+    }
+    if !fits { out.push("…") }
+    out
+}
+
+pub fn Frame.at(f: Frame, x: u64, y: u64) -> Cell { f.cells[y * f.cols + x] }
+
+/// The text of a cell, for comparing cells of two frames.
+pub fn Frame.text_at(f: Frame, x: u64, y: u64) -> str {
+    let glyph = f.cells[y * f.cols + x].glyph
+    if glyph & CLUSTER != 0 { return f.clusters[(glyph & ~CLUSTER).to_u64()].clone() }
+    if glyph == TAIL { "" } else { std.text.from_scalar(glyph) }
+}
+
+/// One row as text, trailing blanks kept.
+pub fn Frame.row_text(f: Frame, y: u64) -> str {
+    let out = ""
+    for x in 0..f.cols { out.push(f.text_at(x, y)) }
+    out
+}
+
+/// Writes a cell of one column. A double-width character half covered by it loses the other half.
+pub fn Frame.put(mut f: Frame, x: u64, y: u64, glyph: u32, style: vt.Style) {
+    if x >= f.cols || y >= f.rows { return }
+    let at = y * f.cols + x
+    if f.cells[at].glyph == TAIL && x > 0 && glyph != TAIL { f.cells[at - 1].glyph = ' ' }
+    if x + 1 < f.cols && f.cells[at + 1].glyph == TAIL { f.cells[at + 1].glyph = ' ' }
+    f.cells[at] = Cell { glyph, style }
+}
+
+/// Writes `text` from column `x`, stopping before column `end`. A double-width character that would
+/// cross `end` is left out. Returns the next column.
+pub fn Frame.write(mut f: Frame, x: u64, y: u64, end: u64, text: str, style: vt.Style) -> u64 {
+    let stop = std.num.min(end, f.cols)
+    let next = x
+    let base = x
+    let run = Joining {}
+    for c in text.chars() {
+        let .Some(w) = run.take(c) else { continue }
+        if w == 0 { f.join(base, y, c); continue }
+        if next + w > stop { break }
+        f.put(next, y, c, style)
+        base = next
+        if w == 2 { f.put(next + 1, y, TAIL, style) }
+        next += w
+    }
+    next
+}
+
+/// Adds a combining mark to the character in a cell.
+fn Frame.join(mut f: Frame, x: u64, y: u64, mark: u32) {
+    if y >= f.rows { return }
+    let text = f.text_at(x, y)
+    std.text.push_scalar(mut text, mark)
+    f.cells[y * f.cols + x].glyph = f.cluster(move text)
+}
+
+/// Keeps a text of several code points and returns the glyph that stands for it.
+pub fn Frame.cluster(mut f: Frame, move text: str) -> u32 {
+    f.clusters.push(text)
+    (f.clusters.len() - 1).to_u32() | CLUSTER
+}
+
+pub fn Frame.fill(mut f: Frame, r: bphux.state.Rect, style: vt.Style) {
+    for y in r.y..std.num.min(r.y + r.h, f.rows) {
+        for x in r.x..std.num.min(r.x + r.w, f.cols) { f.put(x, y, ' ', style) }
+    }
+}
+
+/// Gives every cell of `r` that has no background of its own this one.
+pub fn Frame.ground(mut f: Frame, r: bphux.state.Rect, color: vt.PackedColor) {
+    for y in r.y..std.num.min(r.y + r.h, f.rows) {
+        for x in r.x..std.num.min(r.x + r.w, f.cols) {
+            let at = y * f.cols + x
+            if f.cells[at].style.bg.is_default() { f.cells[at].style.bg = color }
+        }
+    }
+}

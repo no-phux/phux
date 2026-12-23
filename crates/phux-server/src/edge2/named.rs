@@ -27,8 +27,8 @@ impl From<BlockKey> for Named {
 
 /// The first thing `op` names that the sender can't see.
 ///
-/// A key that a request gives to a new block is not one: that has to be
-/// free, and only a host link may choose it.
+/// The key and the creator's id a request gives to a new block are not among
+/// them: who may give those is decided first ([`super::given`]).
 pub(super) fn missing(op: &Op, seen: &Seen<'_>) -> Option<Record> {
     if seen.viewer.sees_all() {
         // Core says what is not there.
@@ -103,8 +103,23 @@ fn every(op: &Op) -> Vec<Named> {
             close.into_iter().collect()
         }
         Op::Undo { original } => vec![Named::Record(Record::Receipt(*original))],
-        // No client can send these: they have no form on the wire.
-        _ => Vec::new(),
+        // No client can send these: they have no form on the wire. They are
+        // listed so that a new request does not compile until someone has
+        // decided what it names.
+        Op::SessionArrange { .. }
+        | Op::SessionAwait { .. }
+        | Op::HandOver { .. }
+        | Op::ForgetIds { .. }
+        | Op::CloseExpired { .. }
+        | Op::OwedSettled { .. }
+        | Op::SetFacts { .. }
+        | Op::StartAgain { .. }
+        | Op::RunStarted { .. }
+        | Op::RunResumed { .. }
+        | Op::RunEnded { .. }
+        | Op::RunLost { .. }
+        | Op::RunSaved { .. }
+        | Op::Withdraw { .. } => Vec::new(),
     }
 }
 
@@ -116,9 +131,24 @@ fn in_tab(tab: &NewTab) -> Vec<Named> {
 }
 
 fn in_block(new: &NewBlock) -> Vec<Named> {
-    let bound_to = new.bound_to.map(Named::from);
-    let runs_in = new.runs_in.map(Named::Block);
-    let acts_for = new.acts_for.as_ref().and_then(role);
+    // Every field, so that a new one does not compile until someone decides.
+    let NewBlock {
+        key: _,
+        made_by: _,
+        name: _,
+        options_digest: _,
+        on_end: _,
+        bound_to,
+        runs_in,
+        acts_for,
+        reach: _,
+        external: _,
+        borrow: _,
+        start: _,
+    } = new;
+    let bound_to = bound_to.map(Named::from);
+    let runs_in = runs_in.map(Named::Block);
+    let acts_for = acts_for.as_ref().and_then(role);
     [bound_to, runs_in, acts_for]
         .into_iter()
         .flatten()

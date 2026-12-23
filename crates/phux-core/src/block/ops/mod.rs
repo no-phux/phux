@@ -283,6 +283,11 @@ fn is_report(op: &Op) -> bool {
     announces || only_from_server(op) || is_run_report(op)
 }
 
+/// Whether an answer to this is kept: not for a report.
+pub(in crate::block) fn leaves_receipt(op: &Op) -> bool {
+    !is_report(op)
+}
+
 /// Whether opening this only says that it exists. Its creator's id for it
 /// makes it safe to say again, and saying it again must do its work again: the
 /// creator may have registered anew in between.

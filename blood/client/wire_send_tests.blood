@@ -1,0 +1,100 @@
+/// Every hex string here is a snapshot the Rust codec's own tests keep, in
+/// crates/phux-protocol/tests/it/snapshots.
+namespace bphux
+
+fn unhex(s: str) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    let digit = "0123456789abcdef"
+    for i in 0..s.len() / 2 {
+        let hi = digit.find(s[i * 2..i * 2 + 1]) ?? 0
+        let lo = digit.find(s[i * 2 + 1..i * 2 + 2]) ?? 0
+        out.push_byte((hi * 16 + lo).to_u8())
+    }
+    out
+}
+
+fn filled(b: u8) -> Vec<u8> {
+    let v: Vec<u8> = []
+    for _ in 0..16 { v.push(b) }
+    v
+}
+
+fn local(id: u32) -> bphux.state.PaneId { bphux.state.PaneId.local(id) }
+
+/// The value of a `COMMAND_RESULT { OK_WITH }`, past its tags.
+fn ok_value(frame: std.bytes.Bytes) -> std.bytes.Bytes fails { std.Malformed } {
+    let b = frame.view_of()
+    let r = field(b[5..b.len()], 2) ?? b""
+    let at: u64 = 2
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(read_block(r, mut at)?)
+    out
+}
+
+const LAYOUT_RESULT: str = "000000b7c2010404000000210204ab010107000000a50204105e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e120410a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a713047100010000006b6161616161616161616161616161616101000000046d61696e0000004e01003f0000000000002200e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1007e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e0000001e00e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2010000000465646765000000091a04080000000000000001"
+
+test "small client frames match the Rust codec" {
+    let out = std.bytes.Bytes.new()
+    detach(mut out)
+    assert hex(out) == "0000000103"
+    out.clear()
+    send_paste(mut out, local(5), b"hello world", true)
+    assert hex(out) == "0000001c110104050000000005020410000000000b68656c6c6f20776f726c64"
+    out.clear()
+    send_focus(mut out, local(3), true)
+    assert hex(out) == "0000000d14010405000000000302040100"
+    out.clear()
+    resize_pane(mut out, local(42), 80, 24)
+    assert hex(out) == "0000001323010405000000002a02040200500304020018"
+    out.clear()
+    resize_window(mut out, 120, 40)
+    assert hex(out) == "0000000a20010406007800280000"
+}
+
+test "a mouse press matches the Rust codec" {
+    let out = std.bytes.Bytes.new()
+    let m = bphux.state.Mouse { kind: .Down, button: 1, col: 0, row: 0 }
+    mouse_at(mut out, local(66), m, 120.0, 40.5)
+    assert hex(out) == "0000002612010405000000004202041a00000000000000010000405e0000000000004044400000000000"
+}
+
+test "organization commands match the Rust codec" {
+    let op = filled(10)
+    let key = filled(0xa7)
+    let out = std.bytes.Bytes.new()
+    get_layout(mut out, 33, key)
+    assert hex(out) == "0000001f31010404000000210204142d120410a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7"
+    out.clear()
+    lock_tab(mut out, 33, op, key, filled(0x70), true)
+    assert hex(out) == "00000049310104040000002102043e4d0104100a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a120410a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a73104107070707070707070707070707070707032040101"
+    out.clear()
+    rename_pane(mut out, 33, op, filled(0x7e), "logs")
+    assert hex(out) == "00000039310104040000002102042e260104100a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0304107e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e0504046c6f6773"
+}
+
+test "a stored layout reads and writes back as the Rust codec has it" {
+    let l = read_layout(ok_value(unhex(LAYOUT_RESULT))?)?
+    assert l.key == filled(0xa7) && l.revision == 1
+    let g = l.doc.groups[0]
+    assert g.id == filled(0x61) && g.name == .Some("main")
+    let out = std.bytes.Bytes.new()
+    replace_layout(mut out, 33, filled(10), l.key, l.revision, l.doc, false)
+    assert hex(out) == "000000b231010404000000210204a6012e0104100a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0404080000000000000001120410a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a713047100010000006b6161616161616161616161616161616101000000046d61696e0000004e01003f0000000000002200e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1007e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e0000001e00e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e201000000046564676500000009"
+}
+
+test "an organization page names sessions and their live members" {
+    let p = read_page(ok_value(unhex("0000010fc201040400000021020483020106000000fd010410aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0204105f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f0304370204105e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e050404776f726b060401001a040800000000000000041b0404000000012304040000000104046b0204105e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e0304107e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e090401000a04010011040800000000000000031a040800000000000000021c0405000000002a1d0401031e04050000000000220410111111111111111111111111111111110504040000000106040400000001070404000000000804080000000000000028090408000000000000004d0a04016e"))?)
+    assert p.sessions[0].name == "work" && p.sessions[0].live == .Some(1)
+    assert p.members[0].live == .Some(local(42)) && p.members[0].activation == 3
+    assert p.members[0].instance == filled(0x11) && p.next == b"n".to_vec()
+}
+
+fn an_entry(n: u8) -> bphux.state.DocEntry { bphux.state.DocEntry { entry: filled(n), key: filled(n) } }
+
+test "split tabs keep their order and default, wherever it sits" {
+    for stored in 0..3u64 {
+        let slot = bphux.state.DocSlot { entries: [an_entry(1), an_entry(2), an_entry(3)], stored }
+        let d = bphux.state.Doc { groups: [bphux.state.DocGroup { id: filled(9), root: .Leaf { slot } }] }
+        assert read_doc(doc_bytes(d))? == d
+    }
+}

@@ -21,6 +21,7 @@ const BLOB = "crates/phux-server/src/upgrade/blob.rs";
 const STORED = [
   BLOB,
   "crates/phux-server/src/upgrade/blob/native.rs",
+  "crates/phux-server/src/upgrade/blob/server.rs",
   "crates/phux-server/src/upgrade/blob/v1.rs",
   "crates/phux-server/src/org_store/v1/launch.rs",
   "crates/phux-server/src/org_store/v1/receipts.rs",

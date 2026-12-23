@@ -53,6 +53,9 @@ jobs:
 
   rune:
     if: github.ref == 'refs/heads/main' && inputs.linux-only != true && (github.event_name != 'schedule' || github.event.schedule == '17 6 * * *')
+    permissions:
+      actions: read
+      contents: read
     uses: ./.github/workflows/rune-build.yml
 
   rust-lint:

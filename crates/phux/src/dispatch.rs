@@ -150,6 +150,8 @@ pub(crate) fn dispatch(
         Some(Command::Project(args)) => commands::project::run_project(&args.action, socket),
         Some(Command::Doctor(args)) => commands::doctor::run(args, socket),
         Some(Command::Logs(args)) => commands::logs::run(args),
+        #[cfg(feature = "line2")]
+        Some(Command::PreviewUpgrade(args)) => commands::preview_upgrade::run(args, socket),
         Some(Command::Audit(args)) => commands::audit::run(args),
         Some(Command::Report(args)) => commands::report::run(args),
         Some(Command::Host(args)) => commands::host::run(args),

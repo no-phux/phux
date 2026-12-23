@@ -5682,7 +5682,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "A block was made or changed, or came into the session. This is only\nwhat is stored. When it came in with a status, a size, a lease, a\nquestion or a reason it is down, the server sends each of them next,\nas if it had just changed; until then it has none.",
+          "description": "A block was made or changed, or came into the session. This is only\nwhat is stored. Everything else [`super::BlockView`] has of it, the\nserver sends next, each as if it had just changed; until then it has\nnone. So a [`Self::Finished`] can be of long ago: go by its time.",
           "properties": {
             "block": {
               "$ref": "#/$defs/Block"
@@ -7366,7 +7366,7 @@
     },
     "HostView": {
       "additionalProperties": true,
-      "description": "A host: its sessions, the hosts it is linked to, who is connected and\nwhat has yet to end.",
+      "description": "A host: its sessions, the hosts it is linked to, who is connected and\nwhat has yet to end.\n\nA client from which anything is hidden gets the sessions it may see. All\nthe other lists are empty for it, and stay so.",
       "properties": {
         "clients": {
           "description": "Every connected client.",

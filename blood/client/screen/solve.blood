@@ -1,0 +1,225 @@
+/// Every chrome color from a terminal's background, foreground and palette: the part of
+/// `crates/phux-design/src/solve.rs` (`phux-derive/2`) that a terminal client draws. It is that
+/// file statement for statement, so both clients pick the same colors.
+namespace bphux.screen
+
+@derive(Copy, Eq, Show)
+pub struct Rgb { pub r: u8, pub g: u8, pub b: u8 }
+
+pub fn Rgb.hex(v: u32) -> Rgb {
+    Rgb { r: (v >> 16 & 255).to_u8(), g: (v >> 8 & 255).to_u8(), b: (v & 255).to_u8() }
+}
+
+const WHITE: Rgb = Rgb { r: 255, g: 255, b: 255 }
+const BLACK: Rgb = Rgb { r: 0, g: 0, b: 0 }
+
+/// The colors text, rules and fills are drawn in.
+@derive(Copy, Eq, Show)
+pub struct Roles {
+    pub dark: bool,
+    pub ground: Rgb,
+    pub surface: Rgb,
+    pub text: Rgb,
+    pub dim: Rgb,
+    pub faint: Rgb,
+    pub accent: Rgb,
+    pub needs_you: Rgb,
+    pub working: Rgb,
+    pub done: Rgb,
+    pub failed: Rgb,
+    pub idle: Rgb,
+    pub selection_bg: Rgb,
+    pub selection_fg: Rgb,
+}
+
+/// What `solve` starts from.
+@derive(Copy, Eq, Show)
+pub struct Palette {
+    pub bg: Rgb,
+    pub fg: Rgb,
+    pub ansi: [Rgb; 16],
+    pub accent: Rgb,
+    pub selection: Option<Rgb> = .None,
+    pub dark: bool,
+}
+
+fn light(v: u8) -> f64 { std.f64.from_bits(LINEAR[v.to_u64()]) }
+
+fn lum(c: Rgb) -> f64 { 0.2126 * light(c.r) + 0.7152 * light(c.g) + 0.0722 * light(c.b) }
+
+/// The WCAG contrast ratio, 1 to 21.
+pub fn contrast(a: Rgb, b: Rgb) -> f64 {
+    let la = lum(a)
+    let lb = lum(b)
+    (std.f64.max(la, lb) + 0.05) / (std.f64.min(la, lb) + 0.05)
+}
+
+/// Whether text on this background is light.
+pub fn is_dark(bg: Rgb) -> bool { lum(bg) <= 0.18 }
+
+fn blend(a: u8, b: u8, t: f64) -> u8 {
+    let x = a.to_f64() + (b.to_f64() - a.to_f64()) * t
+    std.f64.clamp(std.f64.floor(x + 0.5), 0.0, 255.0).to_u8()
+}
+
+fn mix(a: Rgb, b: Rgb, t: f64) -> Rgb {
+    Rgb { r: blend(a.r, b.r, t), g: blend(a.g, b.g, t), b: blend(a.b, b.b, t) }
+}
+
+/// `top` at `alpha` over `bottom`. The alpha goes through a byte, as the design tokens carry it.
+fn over(top: Rgb, alpha: f64, bottom: Rgb) -> Rgb {
+    mix(bottom, top, std.f64.floor(alpha * 255.0 + 0.5) / 255.0)
+}
+
+fn worst(c: Rgb, on: [Rgb]) -> f64 {
+    let least = 1000.0
+    for s in on { least = std.f64.min(least, contrast(c, s)) }
+    least
+}
+
+const STEPS: u64 = 24
+
+/// The least move of `c` toward `toward` that reads at `bar` on all of `on`.
+fn reach(c: Rgb, toward: Rgb, bar: f64, on: [Rgb]) -> Rgb {
+    if worst(c, on) >= bar { return c }
+    let lo = 0.0
+    let hi = 1.0
+    for _ in 0..STEPS {
+        let mid = (lo + hi) / 2.0
+        if worst(mix(c, toward, mid), on) >= bar { hi = mid } else { lo = mid }
+    }
+    mix(c, toward, hi)
+}
+
+/// `reach` for a status color, which must also read on its own tint of each layer.
+fn reach_tone(c: Rgb, toward: Rgb, on: [Rgb], layers: [Rgb]) -> Rgb {
+    if tone_reads(c, on, layers) { return c }
+    let lo = 0.0
+    let hi = 1.0
+    for _ in 0..STEPS {
+        let mid = (lo + hi) / 2.0
+        if tone_reads(mix(c, toward, mid), on, layers) { hi = mid } else { lo = mid }
+    }
+    mix(c, toward, hi)
+}
+
+fn tone_reads(c: Rgb, on: [Rgb], layers: [Rgb]) -> bool {
+    if worst(c, on) < FLOOR { return false }
+    for l in layers { if contrast(c, over(c, 0.14, l)) < FLOOR { return false } }
+    true
+}
+
+/// The most move of `c` toward `toward` that still reads at `bar`.
+fn fade(c: Rgb, toward: Rgb, bar: f64, on: [Rgb]) -> Rgb {
+    let lo = 0.0
+    let hi = 1.0
+    for _ in 0..STEPS {
+        let mid = (lo + hi) / 2.0
+        if worst(mix(c, toward, mid), on) >= bar { lo = mid } else { hi = mid }
+    }
+    mix(c, toward, lo)
+}
+
+const FLOOR: f64 = 4.5
+const SIGNAL: f64 = 5.0
+const TIER: f64 = 1.45
+
+fn layer(p: Palette, step: f64) -> Rgb {
+    if step >= 0.0 { mix(p.bg, p.fg, step) } else { mix(p.bg, if p.dark { BLACK } else { WHITE }, 0.0 - step) }
+}
+
+pub fn solve(p: Palette) -> Roles {
+    let extreme = if p.dark { WHITE } else { BLACK }
+    let steps: (f64, f64, f64) = if p.dark { (0.028, 0.054, 0.1) } else { (0.041, -0.969, -0.969) }
+    let t: [Rgb; 4] = [p.bg, layer(p, steps.0), layer(p, steps.1), layer(p, steps.2)]
+    // Every layer, then every layer under each of the hover, press, current and selected washes.
+    let washes: [f64; 4] = if p.dark { [0.059, 0.102, 0.102, 0.141] } else { [0.039, 0.078, 0.078, 0.11] }
+    let all: Vec<Rgb> = []
+    for l in t { all.push(l) }
+    for w in washes { for l in t { all.push(over(p.fg, w, l)) } }
+
+    let text = reach(p.fg, extreme, 10.5, t)
+    let w = t[0]
+    for s in t { if contrast(text, s) < contrast(text, w) { w = s } }
+    let pc = contrast(text, w)
+    let dim = fade(text, w, pc / TIER, t)
+    let faint = fade(text, w, pc / (TIER * TIER), t)
+    let needs_you = reach(p.ansi[3], extreme, SIGNAL, t)
+    let working = reach(p.ansi[4], extreme, SIGNAL, t)
+    let done = reach(p.ansi[2], extreme, SIGNAL, t)
+    let failed = reach(p.ansi[1], extreme, SIGNAL, t)
+    let idle = mix(dim, faint, 0.5)
+    let accent = reach(p.accent, extreme, SIGNAL, t)
+
+    text = reach(text, extreme, FLOOR, all)
+    dim = reach(dim, extreme, FLOOR, all)
+    accent = reach(accent, extreme, FLOOR, all)
+    let selection = p.selection ?? mix(p.bg, p.accent, 0.35)
+    let on = if contrast(WHITE, selection) >= contrast(BLACK, selection) { WHITE } else { BLACK }
+    Roles {
+        dark: p.dark,
+        ground: t[0],
+        surface: t[1],
+        text,
+        dim,
+        faint: reach(faint, extreme, FLOOR, t),
+        accent: emphasis(accent, text, dim, t[1]),
+        needs_you: reach_tone(needs_you, extreme, all, t),
+        working: reach_tone(working, extreme, all, t),
+        done: reach_tone(done, extreme, all, t),
+        failed: reach_tone(failed, extreme, all, t),
+        idle: reach_tone(idle, extreme, all, t),
+        selection_bg: selection,
+        selection_fg: reach(text, on, FLOOR, [selection]),
+    }
+}
+
+/// Focus takes the accent, or body text when the accent is a grey quieter than dim text.
+fn emphasis(accent: Rgb, text: Rgb, dim: Rgb, surface: Rgb) -> Rgb {
+    let high = std.num.max(accent.r, std.num.max(accent.g, accent.b))
+    let low = std.num.min(accent.r, std.num.min(accent.g, accent.b))
+    if high - low <= 8 && contrast(accent, surface) + 0.5 < contrast(dim, surface) { text } else { accent }
+}
+
+fn hex16(v: [u32; 16]) -> [Rgb; 16] {
+    let out: [Rgb; 16] = [BLACK; 16]
+    for i in 0..16 { out[i] = Rgb.hex(v[i]) }
+    out
+}
+
+/// The house look when the terminal did not say what its background is.
+pub fn house_look(dark: bool) -> Roles {
+    if dark {
+        return Roles {
+            dark, ground: Rgb.hex(0x0B131B), surface: Rgb.hex(0x111921), text: Rgb.hex(0xECE9E2),
+            dim: Rgb.hex(0xAEB5BD), faint: Rgb.hex(0x8E969F), accent: Rgb.hex(0x5ACFD0),
+            needs_you: Rgb.hex(0xEFB656), working: Rgb.hex(0x8EBDFD), done: Rgb.hex(0x85D088),
+            failed: Rgb.hex(0xFF9A97), idle: Rgb.hex(0xAAB1B9),
+            selection_bg: Rgb.hex(0x0E4650), selection_fg: Rgb.hex(0xECE9E2),
+        }
+    }
+    Roles {
+        dark, ground: Rgb.hex(0xEFF4F7), surface: Rgb.hex(0xE6EBEE), text: Rgb.hex(0x141C27),
+        dim: Rgb.hex(0x4B535E), faint: Rgb.hex(0x626A73), accent: Rgb.hex(0x005356),
+        needs_you: Rgb.hex(0x7B5400), working: Rgb.hex(0x1C58A3), done: Rgb.hex(0x206727),
+        failed: Rgb.hex(0xA0232D), idle: Rgb.hex(0x4E5660),
+        selection_bg: Rgb.hex(0xB5E5E8), selection_fg: Rgb.hex(0x141C27),
+    }
+}
+
+/// The house look on the background the terminal reported.
+pub fn house_on(bg: Rgb, fg: Rgb) -> Roles {
+    let dark = is_dark(bg)
+    let ansi = if dark {
+        hex16([
+            0x272E39, 0xFF9A97, 0x85D088, 0xEFB656, 0x8EBDFD, 0xDBA2ED, 0x5ACFD0, 0xB9BEC6,
+            0x737B86, 0xFFC5C2, 0xADE8AD, 0xFCCE85, 0xBCD8FF, 0xF0C3FE, 0x91E8E8, 0xF5F3EF,
+        ])
+    } else {
+        hex16([
+            0x2C333E, 0xA0232D, 0x206727, 0x7B5400, 0x1C58A3, 0x7D3392, 0x006768, 0x767B82,
+            0x575E68, 0xCC484C, 0x458F4A, 0xA37100, 0x3D7CCE, 0xA455BB, 0x048E8F, 0x9A9FA5,
+        ])
+    }
+    solve(Palette { bg, fg, ansi, accent: Rgb.hex(if dark { 0x5ACFD0 } else { 0x005356 }), dark })
+}

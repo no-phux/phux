@@ -300,6 +300,8 @@ pub fn prepend_page(mut s: vt.Screen, p: WirePage, mut lowest_id: u64) -> u64 {
     if added == 0 { return 0 }
     s.evicted_rows -= added
     s.invalidate_row_cache()
+    // A page taken from the free list starts over with new styles and links under its old number.
+    s.invalidate_style_cache()
     shift_rows(mut s, p, added)
     added
 }
@@ -326,10 +328,9 @@ priv fn make_room(mut list: vt.PageList) -> bool {
     let i = pid.to_u64()
     list.pages[i].row_count = list.rows_cap
     list.pages[i].start_row = list.rows_cap
-    // A page only knows its rows may hold text after a permutation; this one is about to be filled
-    // from the end, so it goes through one.
+    // A page only knows its rows may hold text once it has an order of its own for them; this one
+    // is about to be filled from the end, so it gets one, which leaves the rows where they are.
     list.pages[i].ensure_row_slots(list.rows_cap)
-    list.pages[i].normalize_slots(list.cols)
     list.ring_head = (list.ring_head + list.ring_mask) & list.ring_mask
     list.ring_count += 1
     list.ring[list.ring_head] = pid

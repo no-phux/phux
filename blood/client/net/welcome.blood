@@ -1,0 +1,81 @@
+/// What a person is told on their first attach and when they first come back. The record is the
+/// Rust client's own (`crates/phux-tui/src/attach/onboarding.rs`), so nobody is told twice. Any
+/// trouble with it means silence.
+namespace bphux.net
+
+const BACK: str = "Welcome back - this is the session you left running"
+
+@derive(Copy, Eq)
+enum Moment { First, Return, None }
+
+/// The directory this machine keeps phux's state in.
+fn state_dir() -> str needs { std.sys.Env, std.sys.Fs } {
+    let home = var("HOME")
+    let base = std.sys.Env.var_non_empty("XDG_STATE_HOME") ?? "${home}/.local/state"
+    let profile = var("PHUX_PROFILE").trim().clone()
+    let dir = if profile.is_empty() || profile == "default" { "${base}/phux" } else { "${base}/phux-${segment(profile, true)}" }
+    // A home that several machines share belongs to the first; the others have a place inside it.
+    let owner = (std.sys.Fs.read_text("${dir}/machine-id") ?? "").trim().clone()
+    let id = (std.sys.Fs.read_text("/etc/machine-id") ?? "").trim().clone()
+    let host = (std.sys.Fs.read_text("/proc/sys/kernel/hostname") ?? "").trim().split(".")[0].clone()
+    let me = segment("${host}-${id}", false)
+    if owner.is_empty() || id.is_empty() || host.is_empty() || owner == me { dir } else { "${dir}/machines/${me}" }
+}
+
+fn segment(raw: str, dots: bool) -> str {
+    let out = ""
+    for ch in raw.chars() {
+        let keep = ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || ch == '_' || ch == '-' || dots && ch == '.'
+        std.text.push_scalar(mut out, if keep { ch } else { 45 })
+    }
+    out
+}
+
+/// The stage in the record: empty when there is none yet, `.None` when it cannot be used.
+fn stage_of(path: str) -> Option<str> needs { std.sys.Fs } {
+    let there = std.sys.Fs.exists(path) ?? { return .None }
+    if !there { return .Some("") }
+    let v = std.json.decode<std.json.Value>(std.sys.Fs.read_text(path) ?? { return .None }) ?? { return .None }
+    let version = match v.get_view("version") { .Some(n) => n.as_i64() ?? 0, .None => 0 }
+    if version != 1 { return .None }
+    let stage = match v.get_view("stage") { .Some(s) => s.as_str() ?? "", .None => "" }
+    if stage.is_empty() { .None } else { .Some(stage) }
+}
+
+fn write_stage(dir: str, stage: str) -> bool needs { std.sys.Fs } {
+    try {
+        make_dirs(dir)
+        std.sys.Fs.write_atomic("${dir}/onboarding.json", std.bytes.of_str("{\"version\":1,\"stage\":\"${stage}\"}"))?
+        true
+    } catch { std.sys.IoError { .. } => false }
+}
+
+/// What to say on this attach.
+fn moment(dir: str) -> Moment needs { std.sys.Fs } {
+    let stage = stage_of("${dir}/onboarding.json") ?? { return .None }
+    if stage.is_empty() || stage == "intro-pending" { .First }
+    else if stage == "detached-once" || stage == "return-pending" { .Return }
+    else { .None }
+}
+
+/// Says it, and records that it was said.
+fn greet(mut m: Moment, dir: str, ui: Ui, mut core: bphux.state.Core) needs { std.sys.Fs } {
+    let now = std.mem.replace(mut m, Moment.None)
+    if now == .First {
+        if core.client.overlay is .Some(_) || !write_stage(dir, "intro-shown") { return }
+        core.act(.Show { overlay: .Card { title: bphux.screen.WELCOME, lines: ui.look.screen.welcome(core.client.sidebar) } })
+    } else if now == .Return {
+        if write_stage(dir, "complete") { core.say(.Info, BACK) }
+    }
+}
+
+/// The person left a session running for the first time.
+fn left(dir: str) needs { std.sys.Fs } {
+    if stage_of("${dir}/onboarding.json") is .Some(s) { if s == "intro-shown" { let _ = write_stage(dir, "detached-once") } }
+}
+
+fn make_dirs(dir: str) needs { std.sys.Fs } {
+    for i in 1..dir.len() + 1 {
+        if i == dir.len() || dir.byte(i) == '/' { std.sys.Fs.create_dir(dir[0..i].clone()) ?? {} }
+    }
+}

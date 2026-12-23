@@ -86,7 +86,7 @@ test-report *ARGS: worktree-claim && (worktree-verify "test-report")
 # `line2` compiles the unfinished 2.0 code in beside 1.x, so its tests run too.
 # It may change nothing else, and no release turns it on
 # (tools/src/policy/line2.test.ts).
-TEST_FEATURES := "--features phux-server/measure,phux-server/line2,phux-client/line2,phux-protocol/line2,phux-wire-fixtures/line2"
+TEST_FEATURES := "--features phux-server/measure,phux-server/line2,phux/line2,phux-client/line2,phux-protocol/line2,phux-wire-fixtures/line2"
 
 
 # Compile every target `just test` and `just e2e` run into one nextest archive
@@ -226,7 +226,7 @@ e2e-repro: worktree-claim
 
 # Also exercised by automation_e2e from CI's same-checkout test archive.
 [group('test')]
-[doc('Build the checkout CLI and run the wait, question, and composition examples.')]
+[doc('Build the checkout CLI and run the agent example.')]
 examples-smoke: worktree-claim && (worktree-verify "examples-smoke")
     cargo build --locked -p phux --bin phux
     PHUX="{{justfile_directory()}}/target/debug/phux" bash dev/test-env-runner.sh --all bash examples/agents/tests/examples-smoke.sh
