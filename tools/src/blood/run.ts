@@ -5,12 +5,19 @@ import { join } from "node:path";
 import { Failure } from "../lib/command.ts";
 import type { Probe } from "./probe.ts";
 import { CONFIG } from "./probes-config.ts";
+import { GO } from "./probes-go.ts";
 import { PANES } from "./probes-panes.ts";
 import { TERMINAL } from "./probes-terminal.ts";
 import { WEEKLY } from "./probes-weekly.ts";
 import { Client, Missed, Server, until } from "./rig.ts";
 
-export const PROBES: Record<string, Probe> = { ...TERMINAL, ...PANES, ...CONFIG, ...WEEKLY };
+export const PROBES: Record<string, Probe> = {
+  ...TERMINAL,
+  ...PANES,
+  ...GO,
+  ...CONFIG,
+  ...WEEKLY,
+};
 
 /** Why each probe failed, or null for one that passed. */
 export type Results = Record<string, string | null>;
