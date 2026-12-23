@@ -140,8 +140,15 @@ impl Terminals {
             },
         });
         let engine = engine.map_err(|why| not_started(&why))?;
-        let run = Run::begin(key, engine, port, Last::of(saved), self.runs.clone())
-            .map_err(|why| failed("engine", why))?;
+        let run = Run::begin(
+            key,
+            engine,
+            port,
+            Last::of(saved),
+            self.notes,
+            self.runs.clone(),
+        )
+        .map_err(|why| failed("engine", why))?;
         lock(&self.runs).insert(key, run.clone());
         Ok(Run::started(&run))
     }
@@ -227,7 +234,7 @@ mod tests {
             };
             command(launch, "/opt/fish", last.map(Into::into), None)
         };
-        assert_eq!(made(None).get_argv(), ["/opt/fish"]);
+        assert_eq!(*made(None).get_argv(), ["/opt/fish"]);
         assert_eq!(made(None).get_cwd(), Some(&"/tmp".into()));
         assert_eq!(made(Some("/usr")).get_cwd(), Some(&"/usr".into()));
     }

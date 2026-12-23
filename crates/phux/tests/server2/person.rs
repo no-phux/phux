@@ -13,7 +13,7 @@ use crate::client::Client;
 use crate::life::{made, session, sh, shell, state};
 use crate::server::{Server, refused};
 
-fn configure(home: &Path, text: &str) -> std::io::Result<()> {
+pub fn configure(home: &Path, text: &str) -> std::io::Result<()> {
     fs::create_dir_all(home.join(".config/phux"))?;
     fs::write(home.join(".config/phux/config.toml"), text)
 }
@@ -45,7 +45,7 @@ fn it_does_not_start_with_a_broken_config() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// Whether its program ended by itself or with the server.
+/// Whether something ended its program or the server did.
 #[test]
 fn a_terminal_goes_on_in_the_directory_it_was_last_in() -> Result<(), Box<dyn Error>> {
     let mut server = Server::new();
@@ -78,7 +78,7 @@ fn a_terminal_goes_on_in_the_directory_it_was_last_in() -> Result<(), Box<dyn Er
     client.type_in(view, &format!("cd {}/second\n", home.display()));
     client.until("it is known", |client| told(client, "second"));
 
-    client.type_in(view, "exit\n");
+    client.type_in(view, "kill -9 $$\n");
     client.until("it ended", |client| {
         state(client, block) == Some(RunState::Ended)
     });

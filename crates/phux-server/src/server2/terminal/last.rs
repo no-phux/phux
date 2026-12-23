@@ -1,4 +1,8 @@
 //! The directory a terminal was last in, for its next run.
+//!
+//! Core forgets it when the program exited by itself: whoever ran it was done.
+//! The next run then starts where the first one did. After a signal, a crash or
+//! a restart of the server it goes on where it was.
 
 use std::path::PathBuf;
 use std::time::Duration;

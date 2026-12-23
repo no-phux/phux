@@ -24,6 +24,7 @@ mod pane;
 mod person;
 mod picture;
 mod point;
+mod says;
 mod views;
 
 use std::io::{self, IsTerminal as _};

@@ -8,6 +8,7 @@ use libghostty_vt::terminal::ScrollViewport;
 
 use phux_protocol::v2::terminal::{USUAL_HISTORY, leaves_out};
 
+use super::says::Copied;
 use crate::attach::outcome::AttachError;
 
 /// More than any picture has, or it could not be told whether that is all.
@@ -27,6 +28,8 @@ pub(super) struct Picture {
     pub(super) leaves_out: bool,
     /// It came with more lines than one that nobody asked for.
     pub(super) is_deep: bool,
+    /// What its program copied since it is all here.
+    pub(super) copied: Copied,
     extent: (u16, u16),
 }
 
@@ -46,6 +49,7 @@ impl Picture {
             number,
             leaves_out: false,
             is_deep: false,
+            copied: Copied::default(),
             extent: (cols, rows),
         })
     }
@@ -71,6 +75,7 @@ impl Picture {
         // What is behind a program's own screen can't be counted.
         self.leaves_out = self.is_other_screen() || leaves_out(history);
         self.is_deep = history > USUAL_HISTORY.into();
+        self.copied.listen(&mut self.terminal);
     }
 
     /// How many lines there are below what is on screen.
