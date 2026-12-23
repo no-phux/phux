@@ -59,9 +59,12 @@ fn Input.choose(mut i: Input, c: bphux.state.Client, hit: bphux.screen.Hit) {
     }
 }
 
-/// `agents-filter { scope }`, one along without it.
+/// `agents-filter { scope, host }`, one scope along without either.
 fn agents_filter(c: bphux.state.Client, a: Named) -> bphux.state.Action {
-    if a.args.any({ e => e.key == "host" }) { return unsupported("agents-filter by machine") }
+    if a.str_arg("host") is .Some(host) {
+        if a.args.any({ e => e.key == "scope" }) { return unsupported("agents-filter with both a scope and a host") }
+        return .ShowAgentsOn { host: match host { "next" => bphux.screen.side_data(c).next_machine(), "local" => "here", "" => "all", _ => host } }
+    }
     let next: bphux.state.AgentScope = match c.agents_shown { .All => .Session, .Session => .NeedsYou, .NeedsYou => .All }
     let scope: bphux.state.AgentScope = match a.str_arg("scope") {
         .None | .Some("next") => next,

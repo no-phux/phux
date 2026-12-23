@@ -88,8 +88,16 @@ test "agents-filter goes round, or to the scope it names" {
     }
     r.send(F2)
     assert r.core.client.agents_shown == .NeedsYou
-    r.send(F3)
-    assert r.said().contains("agents-filter by machine") && r.core.client.agents_shown == .NeedsYou
+    for want in ["here", ""] {
+        r.send(F3)
+        std.test.assert_eq("on", r.core.client.agents_on, want)
+        assert r.core.client.agents_shown == .NeedsYou
+    }
+    for (host, want) in [("local", "here"), ("all", ""), ("edge", "edge")] {
+        let r = Rig.wide("[keybindings.global]\n\"F1\" = { action = \"agents-filter\", host = \"${host}\" }\n")
+        r.send(F1)
+        std.test.assert_eq(host, r.core.client.agents_on, want)
+    }
 }
 
 test "toggle-project-group folds the project it names" {
