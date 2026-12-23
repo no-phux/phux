@@ -157,13 +157,23 @@ fn recovery_invalidates_the_running_plan_and_read_only_checks_do_not_recover() -
 }
 
 #[test]
-fn restoring_next_keeps_the_package_label_and_exact_sha() -> Tested {
+fn restoring_a_commit_keeps_its_channel_package_label_and_exact_sha() -> Tested {
+    let saved = serde_json::json!({"schema_version":1,"binaries":["phux"],"version":"0.9.0","sha":NEXT_SHA});
+    // Backups from before the blood channel do not say what they were built for.
+    restores(saved.clone(), Channel::Next)?;
+    let mut blood = saved;
+    blood["built_for"] = "blood".into();
+    restores(blood, Channel::Blood)
+}
+
+fn restores(mut manifest: serde_json::Value, built_for: Channel) -> Tested {
+    let channel = built_for.as_str();
     let scratch = tempfile::tempdir()?;
     let bin = seed_bin(scratch.path());
     let backup = bin.join(BACKUP_DIR);
     fs::create_dir(&backup)?;
-    fs::write(backup.join("phux"), "next")?;
-    let manifest = serde_json::json!({"schema_version":1,"binaries":["phux"],"channel":"next","version":"0.9.0","sha":NEXT_SHA});
+    fs::write(backup.join("phux"), channel)?;
+    manifest["channel"] = channel.into();
     fs::write(backup.join("manifest.json"), manifest.to_string())?;
     let fake = FakeReleases::new("v9.9.9");
     let result = run(
@@ -175,17 +185,18 @@ fn restoring_next_keeps_the_package_label_and_exact_sha() -> Tested {
             ..opts()
         },
     )?;
-    assert_eq!(result.document()["target_label"], "0.9.0+next.0123456");
-    assert_eq!(result.document()["to"], "0.9.0+next.0123456");
+    let label = format!("0.9.0+{channel}.0123456");
+    assert_eq!(result.document()["target_label"], label.as_str());
+    assert_eq!(result.document()["to"], label.as_str());
     let rolled_back = format!(
-        "rolled back {} -> 0.9.0+next.0123456: phux",
+        "rolled back {} -> {label}: phux",
         result.document()["from"].as_str().unwrap_or_default()
     );
     assert_eq!(result.action_lines(), [rolled_back]);
     assert_eq!(
         result.document()["target_version"],
-        format!("next.{NEXT_SHA}")
+        format!("{channel}.{NEXT_SHA}")
     );
-    assert_eq!(channel::read_file(&bin), Some(Channel::Next));
+    assert_eq!(super::channel::read_file(&bin), Some(built_for));
     Ok(())
 }

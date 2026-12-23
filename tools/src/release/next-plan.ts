@@ -1,5 +1,5 @@
-// Rebuild the CLI for a green main commit when its inputs have changed since
-// the commit in next.json.
+// Rebuild the CLI for a green commit when its inputs have changed since the
+// commit its channel publishes.
 import { writeOutputs } from "../lib/actions.ts";
 import { describe, Failure } from "../lib/command.ts";
 import { git } from "../lib/git.ts";
@@ -7,7 +7,8 @@ import { ROOT } from "../lib/repo.ts";
 import { Classifier } from "../routing/classify.ts";
 import { diffPaths } from "../routing/detect.ts";
 import { matchesAny } from "../routing/routes.ts";
-import { nextSha } from "./release-manifest.ts";
+import type { CommitChannel } from "./manifest.ts";
+import { publishedSha } from "./release-manifest.ts";
 
 /** Release plumbing that the classifier sees as compile-free. */
 const BUILDERS = [
@@ -60,12 +61,12 @@ function log(why: string, build: boolean): boolean {
   return build;
 }
 
-/** next.yml's gate: SHA in, the `phux` boolean out. */
-export function main(sha: string): number {
+/** next.yml's gate: channel and SHA in, the `phux` boolean out. */
+export function main(channel: CommitChannel, sha: string): number {
   if (!/^[0-9a-f]{40}$/.test(sha)) throw new Failure(`not a git SHA: ${sha}`);
   writeOutputs({
     sha,
-    phux: needsBuild(nextSha(), sha),
+    phux: needsBuild(publishedSha(channel), sha),
   });
   return 0;
 }

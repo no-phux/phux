@@ -203,7 +203,12 @@ fn publish(fake: &mut FakeReleases, workdir: &Path, tag: &str) -> Asset {
 }
 
 fn publish_next(fake: &mut FakeReleases, workdir: &Path, sha: &str) -> Asset {
-    let (artifact, digest) = publish_artifact(fake, workdir, &Build::Next(sha.to_owned()), sha);
+    let (artifact, digest) = publish_artifact(
+        fake,
+        workdir,
+        &Build::Commit(Channel::Next, sha.to_owned()),
+        sha,
+    );
     fake.name(Channel::Next, "9.9.9", sha, &digest);
     artifact
 }
@@ -258,7 +263,7 @@ fn plan_for(
     let pin = pin.map(super::release::validate_tag).transpose()?;
     let current = match installed {
         Build::Stable(version) => *version,
-        Build::Next(_) => self::version("0.13.0"),
+        Build::Commit(..) => self::version("0.13.0"),
     };
     plan(
         direct(Path::new("/home/ada/.local/bin/phux")),

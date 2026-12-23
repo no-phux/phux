@@ -84,10 +84,11 @@ fn resolve_plan(
     let host_target = release::host_target()?;
     let pin = opts.tag.as_deref().map(release::validate_tag).transpose()?;
     let channel = channel::resolve(opts.channel.map(Channel::from), &install);
-    if channel == Channel::Next && pin.is_some() {
-        return Err(UpdateError::InvalidTag(
-            "`--version` pins a stable tag; omit it when using `--channel next`".to_owned(),
-        ));
+    if channel.tracks_commits() && pin.is_some() {
+        return Err(UpdateError::InvalidTag(format!(
+            "`--version` pins a stable tag; omit it when using `--channel {}`",
+            channel.as_str()
+        )));
     }
     // A marker chooses the feed, never the identity of the running binary.
     let installed = own_build()?;
@@ -260,27 +261,13 @@ fn signed_digest(
     )
 }
 
-/// The build this process is: its stable version, or the next commit it was
-/// compiled from.
+/// The build this process is: its stable version, or the commit it was
+/// compiled from on next or blood.
 pub(crate) fn own_build() -> Result<Build, UpdateError> {
-    match channel::of_build() {
-        Channel::Stable | Channel::Lts => Ok(Build::Stable(release::current_version()?)),
-        Channel::Next => {
-            let sha = channel::build_sha().ok_or_else(|| {
-                UpdateError::Install(
-                    "this next build has no commit sha, so its release cannot be \
-                     identified"
-                        .to_owned(),
-                )
-            })?;
-            if !shared::is_lower_hex(sha, 40) {
-                return Err(UpdateError::Install(format!(
-                    "this next build's commit sha `{sha}` is not 40 lowercase hex digits"
-                )));
-            }
-            Ok(Build::Next(sha.to_owned()))
-        }
-    }
+    let version = release::current_version()?;
+    Ok(channel::build_sha().map_or(Build::Stable(version), |sha| {
+        channel::of_build().build(version, sha)
+    }))
 }
 
 /// Restore the binaries saved by the previous update. The handoff runs here
@@ -304,7 +291,7 @@ fn rollback(
     let installed = own_build()?;
     let restored = apply::rollback(&bin_dir)?;
     let version = Version::parse(&restored.version).unwrap_or(current);
-    let target = restored.sha.map_or(Build::Stable(version), Build::Next);
+    let target = restored.commit.unwrap_or(Build::Stable(version));
     // Back to the bundle kept for the restored build, when it is still
     // there. `version_dir` refuses a sha that is not one.
     if let Some(root) = &env.server_bundle
@@ -317,9 +304,9 @@ fn rollback(
         install,
         current,
         channel: restored.channel.unwrap_or_else(|| target.channel()),
-        current_sha: channel::build_sha().map(str::to_owned),
         latest: None,
         change: VersionChange::between(target != installed, false),
+        installed,
         restored_version: Some(version),
         target,
         pinned: false,

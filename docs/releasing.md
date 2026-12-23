@@ -29,8 +29,8 @@ main commits ──► Release Please draft PR ──► ready + pr-ready-ci
 | `@phux/pi`, `@phux/opencode`, `@phux/omp` on npm; Claude and Grok plugins | `<component>-vX.Y.Z` | `agent-integration-release.yml` |
 | `phux-protocol` on crates.io | `vX.Y.Z` | `just publish-protocol`, by hand |
 | The desktop app (code name Rune) and its feed `rune.json` | `rune-vX.Y.Z` | `rune-client.yml` → `rune-build.yml` |
-| `next` prerelease | moving `next` tag | `next.yml` |
-| channel manifests `stable.json`, `next.json`, `lts.json` (each `.minisig`) | the `channels` release | `bun tools/main.ts release-manifest` |
+| `next` and `blood` prereleases | moving `next` and `blood` tags | `next.yml` |
+| channel manifests `stable.json`, `next.json`, `blood.json`, `lts.json` (each `.minisig`) | the `channels` release | `bun tools/main.ts release-manifest` |
 
 Linux CLI builds link glibc 2.35 (an `ubuntu:22.04` container). Only CLI
 releases are GitHub's "Latest". The [Homebrew tap](https://github.com/no-phux/homebrew-tap)
@@ -90,6 +90,15 @@ a successful upload to one does not establish availability on the other.
 `next.yml` runs every four hours and by dispatch, one at a time. It publishes
 the newest `main` commit whose push `ci` is green, and rebuilds the CLI only
 when its inputs changed since the commit `next.json` names.
+
+## Blood
+
+`blood` is `next` for the `BLOOD` branch, phux on the
+[Blood](https://github.com/anomalyco/blood) terminal engine, until that branch
+merges. It is the same workflow run on `BLOOD`: its newest commit whose `blood`
+run is green, built by that branch's own scripts, recorded in `blood.json`.
+GitHub runs schedules from `main` only, so `next.yml` there starts both. By
+hand: `gh workflow run next.yml --ref BLOOD`.
 
 ## LTS
 
@@ -221,7 +230,7 @@ until you do.
 ## Signing and verification
 
 `packaging/sign-release.sh` minisigns every CLI and Rune checksum and each
-CLI channel manifest (`stable.json`, `next.json`, `lts.json`; `rune.json` is
+CLI channel manifest (`stable.json`, `next.json`, `blood.json`, `lts.json`; `rune.json` is
 uploaded unsigned) with `PHUX_MINISIGN_SECRET_KEY`, and checks the signature
 against the public keys compiled into `scripts/install.sh` and `phux update`.
 A missing secret fails the release. On `lts`, an invalid or missing manifest

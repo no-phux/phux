@@ -150,7 +150,7 @@ impl UpdateError {
 }
 
 /// `phux update`'s flags.
-#[derive(Debug, Args)]
+#[derive(Debug, Default, Args)]
 #[allow(
     clippy::struct_excessive_bools,
     reason = "a usage flag struct; each bool is one independent CLI switch, and \
@@ -169,13 +169,14 @@ pub(crate) struct UpdateOpts {
 
     /// Install this release tag instead of the latest one. Accepts any tag
     /// from the releases page, including an older one (a downgrade).
-    /// Stable-only: omit this when following `--channel next`.
+    /// Stable-only: omit this when following `--channel next` or `blood`.
     #[usage(long = "version", value_name = "TAG", conflicts("--rollback"))]
     pub(crate) tag: Option<String>,
 
     /// Follow the saved channel, or this build's channel if none is saved.
     /// `stable` (also `latest`) selects numbered releases
-    /// (`vX.Y.Z`). `next` tracks green `main` via the moving prerelease.
+    /// (`vX.Y.Z`). `next` tracks green `main` via the moving prerelease,
+    /// and `blood` the same for phux on the Blood terminal engine.
     /// `lts` follows the promoted long-term-support release.
     #[usage(long, value_enum, value_name = "CHANNEL", conflicts("--rollback"))]
     pub(crate) channel: Option<ChannelArg>,
@@ -210,15 +211,15 @@ pub(crate) struct Plan {
     pub(crate) current: Version,
     /// Channel this run will follow.
     pub(crate) channel: Channel,
-    /// Git SHA baked into this binary, when it is a next build.
-    pub(crate) current_sha: Option<String>,
+    /// The build this binary is.
+    pub(crate) installed: Build,
     /// What the channel's manifest names, when it was read.
     pub(crate) latest: Option<Entry>,
     /// What this run installs: the manifest's build, or a `--version` pin.
     pub(crate) target: Build,
     /// Keep explicit release pins in check output even when the feed agrees.
     pub(crate) pinned: bool,
-    /// A restored next build has no live manifest to supply its package version.
+    /// A restored commit build has no live manifest to supply its package version.
     pub(crate) restored_version: Option<Version>,
     /// How the target relates to what is installed.
     pub(crate) change: VersionChange,
@@ -277,12 +278,11 @@ impl Plan {
             .tag()
     }
 
-    /// The commit at the head of next, when following it.
+    /// The commit at the head of next or blood, when following it.
     pub(super) fn latest_sha(&self) -> Option<&str> {
         self.latest
             .as_ref()
-            .filter(|_| self.channel == Channel::Next)
-            .map(|latest| latest.sha.as_str())
+            .and_then(|latest| latest.build.commit())
     }
 }
 

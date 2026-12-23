@@ -20,7 +20,7 @@ Package the release tarball. Sole writer of the member list consumed by
 the curl installer, phux update, and Homebrew.
 
 Options:
-  --id <id>           Artifact id (vX.Y.Z or next.<sha>)
+  --id <id>           Artifact id (vX.Y.Z or <channel>.<sha>)
   --target <triple>   Rust target triple
   --bin-dir <dir>     Directory containing phux and phux-mcp
   --out-dir <dir>     Output directory (default: .)
