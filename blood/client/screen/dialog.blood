@@ -180,9 +180,15 @@ fn draw_confirm(mut f: Frame, look: Look, area: bphux.state.Rect, text: str, yes
 fn wrapped(text: str, w: u64) -> Vec<str> {
     let out: Vec<str> = []
     for line in text.split("\n") {
-        let now = ""
+        // Its leading spaces are its indent.
+        let now = " ".repeat(line.len() - line.trim_start().len())
+        let indent = now.len() > 0
         for part in line.split_whitespace() {
-            if !now.is_empty() {
+            if indent {
+                indent = false
+                if width(now) + width(part) <= w { now.push(part); continue }
+                out.push(std.mem.take(mut now))
+            } else if !now.is_empty() {
                 if width(now) + 1 + width(part) <= w { now.push(" "); now.push(part); continue }
                 out.push(std.mem.take(mut now))
             }
@@ -200,7 +206,7 @@ fn wrapped(text: str, w: u64) -> Vec<str> {
             }
             now = move rest
         }
-        out.push(move now)
+        out.push(if indent { "" } else { now })
     }
     out
 }

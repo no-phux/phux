@@ -7,7 +7,8 @@ fn draw_overlay(mut f: Frame, look: Look, keys: Vec<KeyRow>, c: bphux.state.Clie
     if !(o is .PaneNumbers) { f.cursor = .None }
     match o {
         .WhichKey => draw_legend(mut f, look, keys, area),
-        .Card { title, lines } | .Toast { title, lines } => draw_card(mut f, look, area, title, lines),
+        .Card { title, lines } => draw_card(mut f, look, area, title, lines, ""),
+        .Toast { title, lines } => draw_card(mut f, look, area, title, lines, "any key"),
         .Sheet { title, lines, scroll, foot, .. } => draw_sheet(mut f, look, area, title, lines, scroll, foot),
         .Settings { page } => draw_settings(mut f, look, area, c.home, page),
         .Link { link } => draw_link(mut f, look, area, link),
