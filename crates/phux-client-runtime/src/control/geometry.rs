@@ -45,6 +45,13 @@ impl ControlPlane {
         });
     }
 
+    /// The hint, as yet unsent on a new connection.
+    pub(super) const fn unsend_attach_size(&mut self) {
+        if let Some(hint) = &mut self.attach_size {
+            hint.request = None;
+        }
+    }
+
     /// The size `terminal_id`'s attach still in flight carried, if any: only
     /// while that very request is the one in flight. A caller about to
     /// resize it to that size has nothing to send.

@@ -59,23 +59,27 @@ fn greet_as(client: &phux_client_runtime::Client, server: u8) {
     client
         .feed(crate::wire_fixture::hello(server, false))
         .expect("hello");
-    let request_id = sent_without_typing(client)
-        .iter()
-        .find_map(|frame| match frame {
-            FrameKind::Command {
-                request_id,
-                command: Command::GetState { .. },
-            } => Some(*request_id),
-            _ => None,
-        })
-        .expect("an inventory");
+    let sent = sent_without_typing(client);
+    let Some(request_id) = sent.iter().find_map(|frame| match frame {
+        FrameKind::Command {
+            request_id,
+            command: Command::GetState { .. },
+        } => Some(*request_id),
+        _ => None,
+    }) else {
+        // The same incarnation re-attached the session: `stream` answers.
+        let attach_id = crate::wire_fixture::attach_id(&sent).expect("an inventory or an attach");
+        super::HELD_ATTACH.with(|held| held.set(Some(attach_id)));
+        return;
+    };
     answer(client, request_id, CommandValue::State(inventory()));
 }
 
 /// The server streams `terminal`, which the window asked for, showing `says`.
 fn stream(client: &phux_client_runtime::Client, terminal: &ResourceId, round: u64, says: &str) {
     let frames = sent_without_typing(client);
-    if let Some(attach_id) = crate::wire_fixture::attach_id(&frames) {
+    let held = super::HELD_ATTACH.with(std::cell::Cell::take);
+    if let Some(attach_id) = held.or_else(|| crate::wire_fixture::attach_id(&frames)) {
         attached(client, attach_id, inventory_at(terminal));
         bootstrap(client, terminal, [round; 2], [80, 24], says.as_bytes());
         client
