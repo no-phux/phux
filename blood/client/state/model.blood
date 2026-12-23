@@ -170,6 +170,8 @@ pub enum Overlay {
     Confirm { text: str, yes: Action },
     /// Numbers on every pane; a digit focuses one.
     PaneNumbers,
+    /// Something to read once. Any key closes it and still does what it does.
+    Card { title: str, lines: Vec<str> },
 }
 
 /// What a typed line is for.

@@ -15,27 +15,15 @@ test "links are found last first, without the punctuation after them" {
 }
 
 /// The Rust client's own cases (crates/phux-client/src/search.rs).
-test "lines count up from the last one with text" {
-    let t = vt.Terminal.new(8, 20)
-    t.feed_str("err one\r\nok\r\nerr err\r\n$ ")
+test "lines count up from the last one with text, and nth counts every match below" {
     let said = ""
-    for f in lines_with(t, "err") { said.push("${f.up} ${f.line} ${f.hit.start_col}\n") }
-    std.test.assert_eq("lines ${said}", said, "1 err err 4\n3 err one 0\n")
-}
-
-test "a wrapped line is found once" {
-    let t = vt.Terminal.new(8, 10)
-    t.feed_str("a needle and a needle\r\nlast")
-    let found = lines_with(t, "needle")
-    std.test.assert_eq("lines ${found.len()}", found.len(), 1)
-    std.test.assert_eq("line ${found[0].line}", found[0].line, "a needle and a needle")
-    std.test.assert_eq("up ${found[0].up}", found[0].up, 1)
+    for h in lines_with(["err one", "ok", "err err", "$", "", ""], "err") { said.push("${h.up} ${h.nth} ${h.line}\n") }
+    std.test.assert_eq("lines ${said}", said, "1 0 err err\n3 2 err one\n")
 }
 
 test "one pane keeps at most its share" {
-    let t = vt.Terminal.new(50, 20)
-    for _ in 0..40u64 { t.feed_str("hit\r\n") }
-    std.test.assert_eq("lines", lines_with(t, "hit").len(), FOUND_PER_PANE)
+    let lines: Vec<str> = ["hit" for _ in 0..40u64]
+    std.test.assert_eq("lines", lines_with(lines, "hit").len(), FOUND_PER_PANE)
 }
 
 fn many(s: str, n: u64) -> str {
