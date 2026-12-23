@@ -15,15 +15,41 @@ test "a key and its answer do not wait, and output nobody asked for does" {
     p.drew(1000 * MS)
     assert p.at() == 1016 * MS
     p.typed(1002 * MS)
+    // Until the answer comes, only another pane's output can be waiting.
+    assert p.at() == 1016 * MS
+    p.answered(1003 * MS)
     assert p.at() == 0
-    p.drew(1002 * MS)
-    // Another pane's output says nothing to the pace.
-    assert p.at() == 1018 * MS
-    for ms in [1003u64, 1004, 1010] {
-        p.answered(ms * MS)
-        assert p.at() == 0
-        p.drew(ms * MS)
+    p.drew(1003 * MS)
+    assert p.at() == 1019 * MS
+}
+
+test "what a key changes here is drawn at once" {
+    let p = Pace {}
+    p.drew(1000 * MS)
+    p.typed(1001 * MS)
+    p.changed()
+    assert p.at() == 0
+    p.drew(1001 * MS)
+    assert p.at() == 1017 * MS
+}
+
+test "the rest of a long answer is drawn at most every 4 ms" {
+    let p = Pace {}
+    p.typed(1000 * MS)
+    p.answered(1001 * MS)
+    p.drew(1001 * MS)
+    let frames: u64 = 1
+    // The pane says something every tenth of a millisecond.
+    for i in 11u64..190 {
+        let now = 1000 * MS + i * MS / 10
+        p.answered(now)
+        if now >= p.at() { p.drew(now); frames += 1 }
     }
+    assert frames == 5
+    // The next key is answered at once again.
+    p.typed(1019 * MS)
+    p.answered(1019 * MS)
+    assert p.at() == 0
 }
 
 test "one key does not free a flood from waiting" {
