@@ -35,7 +35,7 @@ pub fn raw_cell(s: vt.Screen, row: u64, col: u64) -> vt.Cell {
 }
 
 /// Whether the row below starts with the wide character that did not fit on `row`. libghostty gives
-/// its style and link to the blank left at the end of `row`, which Blood leaves without.
+/// its style, link and kind of text to the blank left at the end of `row`, which Blood leaves without.
 priv fn wide_below(s: vt.Screen, row: u64) -> bool {
     row + 1 < s.pages.total_rows && raw_cell(s, row + 1, 0).width_bits() == vt.WIDE_PRIMARY
 }
@@ -46,7 +46,8 @@ pub fn cell_info(s: vt.Screen, row: u64, col: u64) -> CellInfo {
     let c = vt.Cell.from_raw(std.buf.get<u64>(page.cells, loc.cell_off + col))
     if c.width_bits() == vt.WIDE_HEAD && c.style_id() == 0 && wide_below(s, row) {
         let own = cell_info(s, row + 1, 0)
-        let word = own.raw & ((vt.CELL_STYLE_MASK << vt.CELL_STYLE_SHIFT) | vt.CELL_HYPERLINK_BIT)
+        let kind = vt.CELL_SEMANTIC_MASK << vt.CELL_SEMANTIC_SHIFT
+        let word = own.raw & ((vt.CELL_STYLE_MASK << vt.CELL_STYLE_SHIFT) | vt.CELL_HYPERLINK_BIT | kind)
         return CellInfo { raw: c.raw() | word, style: own.style, extra: [] }
     }
     let style = if c.style_id() == 0 { vt.Style.default() } else { page.styles.get(c.style_id()) }
@@ -75,6 +76,12 @@ pub fn has_text(raw: u64) -> bool {
 
 pub fn semantic_of(raw: u64) -> i32 {
     match vt.Cell.from_raw(raw).semantic() { .Prompt => 2, .Input => 1, _ => 0 }
+}
+
+/// The kind of text at a cell, where the blank before a wrapped wide character counts as part of it.
+pub fn semantic_at(s: vt.Screen, row: u64, col: u64) -> i32 {
+    let c = raw_cell(s, row, col)
+    semantic_of((if c.width_bits() == vt.WIDE_HEAD && wide_below(s, row) { raw_cell(s, row + 1, 0) } else { c }).raw())
 }
 
 pub fn row_word(s: vt.Screen, row: u64) -> u64 {

@@ -102,10 +102,12 @@ green alone, is about six times slower, because Blood's style hash barely uses
 the background; pictures drawn with coloured blocks are not affected and are
 faster.
 
-Four differences are libghostty's faults, and stay. A line that scrolled out of a
+Five differences are libghostty's faults, and stay. A line that scrolled out of a
 scroll region leaves its wrap behind, and so does an erased row, so a resize joins
 lines that were apart. A full page can lose the link of the text being written.
 The blank before a wide character that wrapped loses its colours in a resize.
+When a window gets narrower at a bash prompt that Ghostty's integration marks, the
+top line can scroll into the history though there are empty rows below.
 
 Known bug in the Rust terminal client that the Blood one copies, so that their
 screens can be compared: a status-bar button ignores its own `style`. The

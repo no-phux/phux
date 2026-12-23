@@ -11,8 +11,8 @@ pub const WIRE_PROTECTED: u64 = 1 << 44
 pub const WIRE_LINKED: u64 = 1 << 45
 pub const WIRE_SEMANTIC_SHIFT: u64 = 46
 pub const WIRE_LINK_SHIFT: u64 = 48
-/// The style and link of a cell.
-const WIRE_LOOK: u64 = (0xFFFF << WIRE_STYLE_SHIFT) | WIRE_LINKED | (0xFFFF << WIRE_LINK_SHIFT)
+/// The style, link and kind of text of a cell.
+const WIRE_LOOK: u64 = (0xFFFF << WIRE_STYLE_SHIFT) | WIRE_LINKED | (3 << WIRE_SEMANTIC_SHIFT) | (0xFFFF << WIRE_LINK_SHIFT)
 
 /// Mode words in the order of the format's mode bits.
 pub fn wire_modes() -> Vec<u16> {

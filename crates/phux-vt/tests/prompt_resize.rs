@@ -4,6 +4,7 @@
 #![allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 
 use libghostty_vt::Terminal;
+use libghostty_vt::fmt::Format;
 use libghostty_vt::point::{Coordinate, Point};
 use libghostty_vt::screen::RowSemanticPrompt;
 use libghostty_vt::snapshot::Decoder;
@@ -88,4 +89,48 @@ fn a_snapshot_keeps_which_rows_are_prompts() {
     let expected = [Prompt, Continuation, None, Prompt, None, None];
     assert_eq!(prompts(&here), expected);
     assert_eq!(prompts(&carried(&mut here)), expected);
+}
+
+/// The command typed at the cell, across the rows it wraps over.
+fn typed_at(terminal: &Terminal<'_>, x: u16, y: u32) -> String {
+    let cell = terminal.grid_ref(Point::Active(Coordinate { x, y }));
+    let line = terminal.select_line(cell.unwrap());
+    let command = line.with_semantic_prompt_boundary(true).finish();
+    let mut text = phux_vt::selection_formatter(terminal, command.unwrap().unwrap()).unwrap();
+    text.set_format(Format::Plain).unwrap();
+    text.set_trim(true).unwrap().set_unwrap(true).unwrap();
+    String::from_utf8(text.format_alloc(None).unwrap().to_vec()).unwrap()
+}
+
+/// The wide character does not fit in the last column, so a blank stays there.
+#[test]
+fn a_command_is_whole_where_a_wide_character_wrapped() {
+    let mut here = written(10, &format!("{PROMPT}echo ab日本"));
+    let there = carried(&mut here);
+    for terminal in [here, there] {
+        assert_eq!(rows(&terminal, 10), ["$ echo ab", "日 本"]);
+        for (x, y) in [(3, 0), (2, 1)] {
+            assert_eq!(typed_at(&terminal, x, y), "echo ab日本", "from {x},{y}");
+        }
+    }
+}
+
+/// What bash writes with Ghostty's integration when its window gets narrower. It goes up as many
+/// rows as the line had, so those rows have to be there still.
+#[test]
+fn bash_draws_a_half_typed_command_again_in_its_place() {
+    let start = "\x1b]133;A;redraw=last;cl=line\x1b\\";
+    let line = "\x1b]133;P;k=i\x1b\\~/work $ \x1b]133;B\x1b\\echo one two three four";
+    let mut terminal = written(20, &format!("a line of output\r\n{start}{line}"));
+    assert_eq!(
+        rows(&terminal, 20)[1..],
+        ["~/work $ echo one tw", "o three four"]
+    );
+    terminal.resize(12, ROWS, 8, 16).expect("resize");
+    terminal.vt_write(format!("\r\x1b[K\r\x1b[A\x1b[K\r{line}").as_bytes());
+    let seen = rows(&terminal, 12);
+    let drawn = ["~/work $ ech", "o one two th", "ree four"];
+    assert!(seen.ends_with(&drawn.map(str::to_owned)), "{seen:?}");
+    assert_eq!(seen.iter().filter(|row| row.contains('$')).count(), 1);
+    assert!(seen.contains(&"tput".to_owned()), "{seen:?}");
 }
