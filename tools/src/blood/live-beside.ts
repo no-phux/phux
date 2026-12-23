@@ -102,7 +102,9 @@ export async function besideCheck(
     await step("the palette has the other one", () => text().includes("Live Beside: Break"));
     keys("Enter");
     await step("a failure says why", () => text().includes("nobody knows why"));
-    const logged = (...args: string[]): string => desk.run("plugin", "log", ...args);
+    // It reads a file and dials no server, so phux refuses a socket here.
+    const logged = (...args: string[]): string =>
+      capture([desk.phux, "plugin", "log", ...args], { env: desk.env });
     await step("`phux plugin log` has both runs", () => {
       const log = logged();
       return log.includes("live.beside/note") && log.includes("nobody knows why");
