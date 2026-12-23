@@ -967,6 +967,7 @@ fn grown_history_limits_survive_busy_then_reach_authenticated_finish() {
         NATIVE,
         crate::history::HistoryCacheConfig {
             prefetch_rows: 4_096,
+            request_max_rows: 1024,
             ..crate::history::HistoryCacheConfig::default()
         },
     ));

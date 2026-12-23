@@ -1,12 +1,14 @@
 use libghostty_vt::{
     fmt::{Format, Formatter},
-    snapshot::FeedDecoder,
+    snapshot::{FeedDecoder, FeedIncrementalDecoder},
 };
 
 use super::*;
 
-/// The first row a client shows once it has read `capture` up to READY.
-fn first_row(capture: &mut NativeManagedCapture) -> Result<String, Box<dyn std::error::Error>> {
+/// A decoder that has read `capture` up to READY.
+fn read_ready(
+    capture: &mut NativeManagedCapture,
+) -> Result<FeedIncrementalDecoder<'static>, Box<dyn std::error::Error>> {
     let mut feed = FeedDecoder::new(MAX_NATIVE_PREFIX_BYTES)?;
     feed.set_max_continuation_bytes(CONTINUATION_LIMIT)?;
     let mut record = vec![0; capture.max_record_bytes()];
@@ -14,20 +16,47 @@ fn first_row(capture: &mut NativeManagedCapture) -> Result<String, Box<dyn std::
         let chunk = capture.step(&mut record)?;
         feed.feed(chunk.bytes)?;
         if matches!(chunk.kind, NativeCheckpointChunkKind::Ready) {
-            break;
+            return Ok(feed.ready()?);
         }
     }
-    let mut ready = feed.ready()?;
-    let mut formatter = Formatter::new(ready.terminal_mut())?;
+}
+
+/// The oldest line `terminal` holds.
+fn first_row(terminal: &GhosttyTerminal<'static>) -> Result<String, Box<dyn std::error::Error>> {
+    let mut formatter = Formatter::new(terminal)?;
     formatter.set_format(Format::Plain)?;
-    let text = formatter.format_alloc(None)?.to_vec();
-    let text = String::from_utf8(text)?;
-    Ok(text
-        .lines()
-        .next()
-        .unwrap_or_default()
-        .trim_end()
-        .to_owned())
+    let text = String::from_utf8(formatter.format_alloc(None)?.to_vec())?;
+    let first = text.lines().next().unwrap_or_default();
+    Ok(first.trim_end().to_owned())
+}
+
+/// What a client has that takes `max_rows` rows a page and reads everything.
+fn read_whole(
+    manager: &mut NativeTerminalManager,
+    max_rows: u32,
+) -> Result<GhosttyTerminal<'static>, Box<dyn std::error::Error>> {
+    let limits = BootstrapLimits::default();
+    let mut capture = manager.capture(limits)?;
+    let mut ready = read_ready(&mut capture)?;
+    let (cursor, seed) = manager.finish_generation_capture(capture)?;
+    install(manager, cursor, seed);
+    ready
+        .terminal_mut()
+        .set_scrollback_max_lines(Some(100_000))?;
+    let mut framing = phux_protocol::snapshot_framing::HistoryFraming::default();
+    let mut index = 0;
+    loop {
+        let bytes = limits.max_history_page_bytes();
+        let record = history_at(manager, &cursor, index, bytes, max_rows)?;
+        let (_, suffix) = framing.prepare(&record.bytes).ok_or("history framing")?;
+        let suffix = suffix.as_ref().map_or(&[][..], |bytes| &bytes[..]);
+        ready.feed_parts(&record.bytes, suffix)?;
+        ready.next()?;
+        if record.finish {
+            return Ok(ready.into_terminal());
+        }
+        index += 1;
+    }
 }
 
 #[test]
@@ -74,10 +103,8 @@ fn over_cap_image_snapshot_is_captured_as_a_screen_without_harming_the_terminal(
     let mut capture = manager
         .capture(BootstrapLimits::default())
         .expect("the screen alone fits");
-    assert!(matches!(
-        first_row(&mut capture).as_deref(),
-        Ok("still here")
-    ));
+    let shown = read_ready(&mut capture).and_then(|mut ready| first_row(ready.terminal_mut()));
+    assert!(matches!(shown.as_deref(), Ok("still here")), "{shown:?}");
     manager.abort_generation_capture(capture);
     assert!(
         manager
@@ -380,7 +407,7 @@ fn repeated_kitty_image_redraws_stay_within_negotiated_history_page_limit() -> a
 
 /// The narrower the terminal, the more rows the engine keeps in one record.
 #[test]
-fn a_record_with_too_many_rows_for_a_page_does_not_refuse_the_capture() {
+fn a_record_with_many_rows_loses_no_line_for_a_client_that_takes_them() {
     let mut thin = terminal(10, 4);
     assert!(thin.set_scrollback_max_lines(Some(20_000)).is_ok());
     let Ok(mut manager) = NativeTerminalManager::new(thin, 2) else {
@@ -389,13 +416,22 @@ fn a_record_with_too_many_rows_for_a_page_does_not_refuse_the_capture() {
     for row in 0..12_000 {
         manager.vt_write(format!("{row}\r\n").as_bytes());
     }
-    let (cursor, max_bytes, max_rows) =
-        install_leased_generation(&mut manager, BootstrapLimits::default());
-    let refused = drain_generation(&manager, &cursor, 0, max_bytes, max_rows);
+    let whole = read_whole(&mut manager, phux_protocol::MAX_HISTORY_PAGE_ROWS);
+    let whole = whole.unwrap_or_else(|error| panic!("read everything: {error}"));
+    // Three lines are on the screen, above the cursor's.
+    assert!(matches!(whole.scrollback_rows(), Ok(11_997)));
+    assert!(matches!(first_row(&whole).as_deref(), Ok("0")));
+
+    let former = phux_protocol::FORMER_MAX_HISTORY_PAGE_ROWS;
+    let refused = read_whole(&mut manager, former).map(|_| ());
+    let refused = refused.map_err(|error| error.downcast::<NativeStateError>());
     assert!(
         matches!(
-            refused,
-            Err(NativeStateError::OutOfSpace { required_rows, .. }) if required_rows > max_rows as usize
+            &refused,
+            Err(Ok(error)) if matches!(
+                **error,
+                NativeStateError::OutOfSpace { required_rows, .. } if required_rows > former as usize
+            )
         ),
         "{refused:?}"
     );
