@@ -151,12 +151,14 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
     EnvGroup {
         title: "Unstable",
         about: "Read by the binary for tuning, diagnosis and maintainers' own verbs. \
-                They can change or go without notice. `PHUX_WORKLOAD_MTLS` is retired \
+                They can change or go without notice. `PHUX_BLOOD_TUI` does nothing unless \
+                phux was built with its `blood-tui` feature. `PHUX_WORKLOAD_MTLS` is retired \
                 and refused with the setting that replaced it; `PHUX_WT_ADDR` is \
                 retired with the WebTransport listener and ignored with a warning.",
         names: &[
             "PHUX_AGENT_IDENTIFY_RECHECK_MS",
             "PHUX_AGENT_STARTUP_GRACE_MS",
+            "PHUX_BLOOD_TUI",
             "PHUX_DEMO_PANE",
             "PHUX_DIRECT_PROBE_TIMEOUT_MS",
             "PHUX_DISTROS_DIR",
