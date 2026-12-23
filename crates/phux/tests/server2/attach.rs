@@ -2,19 +2,20 @@
 //! program against the real server.
 
 use std::io::{Read as _, Write as _};
+use std::os::fd::BorrowedFd;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use libghostty_vt::Terminal;
-use phux_client_core::blocks::Request;
-use phux_core::SessionKey;
+use phux_client_core::blocks::{OpenTab, Request};
 use phux_core::block::{PlaceAt, Side};
 use phux_terminal::grid::SnapshotSynthesizer;
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize};
+use rustix::termios::LocalModes;
 
 use crate::client::{Client, same};
-use crate::life::{command, made};
+use crate::life::{command, made, session, sh};
 use crate::server::{Server, until};
 
 /// A person's terminal with the program in it.
@@ -130,12 +131,12 @@ impl Desk {
     }
 
     fn is_cooked(&self) -> bool {
-        self.master.get_termios().is_some_and(|modes| {
-            use nix::sys::termios::LocalFlags;
-            modes
-                .local_flags
-                .contains(LocalFlags::ECHO | LocalFlags::ICANON)
-        })
+        let raw = self.master.as_raw_fd().unwrap();
+        // SAFETY: the master is ours and stays open for this borrow.
+        #[allow(unsafe_code, reason = "the terminal modes of our own master")]
+        let master = unsafe { BorrowedFd::borrow_raw(raw) };
+        let modes = rustix::termios::tcgetattr(master).unwrap().local_modes;
+        modes.contains(LocalModes::ECHO | LocalModes::ICANON)
     }
 
     /// Detach, and check that the terminal is as it was.
@@ -162,18 +163,19 @@ impl Drop for Desk {
     }
 }
 
-/// The session the program made, as another client finds it.
-fn session(client: &mut Client, name: &str) -> SessionKey {
-    let host = client.host_view();
-    let mut lines = host.sessions.iter();
-    let line = lines.find(|line| line.session.name == name).unwrap();
-    same(&line.session.key)
+/// A session with one tab, whose shell is the same for everyone who runs this.
+fn with_sh(server: &Server) -> Client {
+    let mut client = Client::new(&server.socket());
+    let key = session(&mut client, "work");
+    client.done(&Request::open_tab(key, None, &OpenTab::of(sh())));
+    client
 }
 
 /// Attach, draw, type, resize, detach, and find it all there again.
 #[test]
 fn a_person_uses_a_session_and_comes_back_to_it() {
     let server = Server::new();
+    with_sh(&server);
     let mut desk = Desk::new(&server, "work");
     // Typed at once, before anything is drawn.
     desk.runs("echo $((40+2))", "42");
@@ -197,11 +199,12 @@ fn a_person_uses_a_session_and_comes_back_to_it() {
 #[test]
 fn it_draws_every_pane_and_types_into_one() {
     let server = Server::new();
+    let mut client = with_sh(&server);
     let mut desk = Desk::new(&server, "work");
     desk.runs("clear; echo $((1+1))left", "2left");
-    let mut client = Client::new(&server.socket());
-    let session = session(&mut client, "work");
-    client.watch(session);
+    client.until("the shell", |client| {
+        client.mirror.view().unwrap().blocks().next().is_some()
+    });
     let first = client.mirror.view().unwrap().blocks().next().unwrap().key;
     let right = command(&["/bin/sh", "-c", "stty -echo; printf ready; exec cat -v"]);
     let at = PlaceAt::Beside {
@@ -243,10 +246,33 @@ impl Desk {
     }
 }
 
+/// The session is made when there is none, with the person's own shell.
+#[test]
+fn it_makes_a_session_that_is_not_there() {
+    let server = Server::new();
+    let mut desk = Desk::new(&server, "new");
+    let mut client = Client::new(&server.socket());
+    let made = until("a session", || {
+        let sessions = client.host_view().sessions;
+        let line = sessions.iter().find(|line| line.session.name == "new")?;
+        Some(same(&line.session.key))
+    });
+    client.watch(made);
+    let view = client.mirror.view().unwrap();
+    let flavors: Vec<_> = view
+        .blocks()
+        .map(|on| on.made_by.flavor.to_string())
+        .collect();
+    assert_eq!(flavors, ["shell"]);
+    desk.until("raw mode", |_| !desk.is_cooked());
+    desk.detaches();
+}
+
 /// When its last program ends there is nothing to attach to.
 #[test]
 fn it_leaves_when_nothing_is_left() {
     let server = Server::new();
+    with_sh(&server);
     let mut desk = Desk::new(&server, "work");
     desk.runs("echo $((40+2))", "42");
     desk.types(b"exit\r");
