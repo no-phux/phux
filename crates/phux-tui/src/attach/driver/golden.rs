@@ -511,10 +511,16 @@ fn lines(frame: &RenderedFrame) -> Vec<String> {
     let mut out = vec![format!("{} {} cursor {cursor}", frame.cols, frame.rows)];
     for y in 0..frame.rows {
         let (mut text, mut styles, mut last) = (String::new(), String::new(), String::new());
+        // Chrome keeps a blank under the right half of a wide character.
+        let mut covered = false;
         for x in 0..frame.cols {
             let Some(cell) = frame.cell(y, x) else {
                 continue;
             };
+            if std::mem::take(&mut covered) {
+                continue;
+            }
+            covered = crate::render::display_width(&cell.grapheme) > 1;
             text.push_str(&cell.grapheme);
             let now = style(cell);
             if cell.grapheme.is_empty() || now == last {
