@@ -161,6 +161,16 @@ emit_transcript() {
   entry=
 }
 
+# What the finished turn did, for the pane's Inbox row: its last message and
+# the working directory's changes, as `phux.recap/v1`. Read on stdin like the
+# transcript entry, and off with it under `PHUX_AGENT_TRANSCRIPT=0`.
+write_recap() {
+  [ "${PHUX_AGENT_TRANSCRIPT:-1}" != 0 ] || return 0
+  [ -n "$payload" ] || return 0
+  [ -s "$payload" ] || return 0
+  run_phux agent hook-recap "$target" < "$payload"
+}
+
 case "$1" in
   start)
     run_phux agent set "$target" --name claude --kind claude
@@ -204,6 +214,7 @@ case "$1" in
     run_phux ask "$target" "Claude needs attention"
     ;;
   done)
+    write_recap
     emit_transcript
     emit stop
     emit_raw

@@ -129,6 +129,7 @@ impl Desk {
             ask: None,
             host: None,
             background: self.activities.background(terminal),
+            recap: pane.recap.clone().filter(|_| mark == Mark::Done),
         });
         if let Some(alert) = crate::alerts::alert(&item) {
             self.inbox.alerts.raise_edge(alert);

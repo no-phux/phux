@@ -112,6 +112,7 @@ mod directory;
 mod kind;
 mod metadata_keys;
 mod org;
+mod pane_notices;
 mod path;
 mod payload;
 mod role;
@@ -145,6 +146,7 @@ pub use org::{
     OrgFilter, OrganizationPage, Outcome, RecordRevision, Refusal, ResourceRecord, SessionLifetime,
     SessionRecord, SplitDirection, TerminateMode,
 };
+pub use pane_notices::*;
 pub use path::{
     MAX_PATH_RESULTS, PathErrorCode, PathKind, PathQueryError, PathQueryResult, PathResults,
     PathRow, PathStatus,

@@ -164,6 +164,11 @@ fn tool_entry(payload: &Value, failed: bool, full: bool) -> Option<TranscriptEnt
     })
 }
 
+/// The turn's last assistant message a `Stop` payload names, if any.
+pub(super) fn last_message(payload: &Value) -> Option<String> {
+    assistant_entry(payload, 0, read_last_assistant).map(|entry| entry.text)
+}
+
 fn assistant_entry(
     payload: &Value,
     now_ms: u128,
