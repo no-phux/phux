@@ -133,6 +133,7 @@ pub fn read_page(b: [u8]) -> bphux.state.Page {
                 key: key_of(field(v, 2) ?? b""),
                 name: std.text.from_utf8_lossy(field(v, 5) ?? b""),
                 live: if field(v, 27) is .Some(_) { .Some(uint(v, 27).to_u32()) } else { .None },
+                ephemeral: uint(v, 6) == 1,
                 layout: key_of(field(v, 18) ?? b""),
             })
         } else if f.id == 4 {
@@ -145,7 +146,7 @@ pub fn read_page(b: [u8]) -> bphux.state.Page {
                 instance: key_of(field(v, 34) ?? b""),
                 activation: uint(v, 17),
             })
-        } else if f.id == 10 { out.next = v.to_vec() }
+        } else if f.id == 2 { out.inbox = v.to_vec() } else if f.id == 10 { out.next = v.to_vec() }
     }
     out
 }
