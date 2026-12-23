@@ -49,3 +49,16 @@ test "a tab nobody named is called by what runs in it" {
     c.tabs = [tab_of("logs", leaf_of(1), 1)]
     assert tab_name(c, c.tabs[0]) == "logs"
 }
+
+test "a pane's title marks its end or its question, not its agent's work" {
+    let p = pane_with(1, 1, 1, "")
+    p.agent = "claude"
+    p.agent_state = "working"
+    assert title_state(p) == .None
+    p.ask = .Some(bphux.state.Question { id: "1", text: "Go on?" })
+    assert title_state(p) == .Some(.NeedsYou)
+    p.ended = .Some(bphux.state.Ended { status: .Some(1) })
+    assert title_state(p) == .Some(.Failed)
+    p.ended = .Some(bphux.state.Ended { status: .Some(0) })
+    assert title_state(p) == .Some(.Ended)
+}
