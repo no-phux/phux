@@ -295,13 +295,13 @@ priv struct Sheet {
 priv fn put_page(mut o: SnapOut, s: vt.Screen, first: u64, count: u64) {
     let page = s.pages.pages[s.pages.locate(first).page_id.to_u64()]
     let sheet = Sheet {
-        words: Vec.with_capacity<u64>(count * s.cols),
+        words: Vec.filled<u64>(count * s.cols, 0),
         clusters: [],
         styles: Vec.filled<bool>(page.styles.entries.len(), false),
         links: Vec.filled<bool>(page.links.links.len(), false),
         linked: 0,
     }
-    for r in 0..count { read_row(mut sheet, page, s, s.pages.locate(first + r).cell_off, r) }
+    for r in 0..count { read_row(mut sheet, page, s, s.pages.locate(first + r).cell_off, r, s.row_meta(first + r).used_cols.to_u64()) }
     // The blank a wide character left when it wrapped has that character's style and link.
     for r in 1..count {
         let (blank, wide) = (sheet.words[r * s.cols - 1], sheet.words[r * s.cols])
@@ -324,12 +324,14 @@ priv fn put_page(mut o: SnapOut, s: vt.Screen, first: u64, count: u64) {
     o.end()
 }
 
-priv fn read_row(mut sheet: Sheet, page: vt.Page, s: vt.Screen, off: u64, r: u64) {
+/// Cells from `used` on are blank.
+priv fn read_row(mut sheet: Sheet, page: vt.Page, s: vt.Screen, off: u64, r: u64, used: u64) {
     let linked = page.links.has_bindings
-    let c: u64 = 0
-    while c < s.cols {
+    let base = r * s.cols
+    for c in 0..std.num.min(used, s.cols) {
         let raw = std.buf.get<u64>(page.cells, off + c)
-        if raw == 0 { sheet.words.push(0); c += 1; continue }
+        // Text without a style or a mark.
+        if raw <= vt.CELL_SCALAR_MASK { sheet.words[base + c] = raw << WIRE_CONTENT_SHIFT; continue }
         let word = plain_word(raw)
         let tag = (raw >> vt.CELL_TAG_SHIFT) & vt.CELL_TAG_MASK
         if tag == vt.TAG_GRAPHEME {
@@ -354,8 +356,7 @@ priv fn read_row(mut sheet: Sheet, page: vt.Page, s: vt.Screen, off: u64, r: u64
                 word |= WIRE_LINKED | (id << WIRE_LINK_SHIFT)
             }
         }
-        sheet.words.push(word)
-        c += 1
+        sheet.words[base + c] = word
     }
 }
 
@@ -408,28 +409,34 @@ priv fn count_true(v: Vec<bool>) -> u64 { let n: u64 = 0; for x in v { if x { n 
 /// One row: its flags, its length without trailing blanks, then its cells in the fewest bytes.
 priv fn put_row(mut b: std.bytes.Bytes, mut words: Vec<u64>, at: u64, cols: u64, flags: u64) {
     let any: u64 = 0
-    let used: u64 = 0
-    for c in 0..cols {
-        let w = words[at + c]
-        let width = (w >> WIRE_WIDTH_SHIFT) & 3
-        if width != 0 && !fits_width(words, at, c, cols, width, flags) {
-            w = w & ~(3 << WIRE_WIDTH_SHIFT)
-            words[at + c] = w
+    for i in at..at + cols { any |= words[i] }
+    if ((any >> WIRE_WIDTH_SHIFT) & 3) != 0 {
+        any = 0
+        for c in 0..cols {
+            let w = words[at + c]
+            let width = (w >> WIRE_WIDTH_SHIFT) & 3
+            if width != 0 && !fits_width(words, at, c, cols, width, flags) {
+                w = w & ~(3 << WIRE_WIDTH_SHIFT)
+                words[at + c] = w
+            }
+            any |= w
         }
-        any |= w
-        if w != 0 { used = c + 1 }
     }
+    let used = cols
+    while used > 0 && words[at + used - 1] == 0 { used -= 1 }
     let size_log2 = narrowest(any)
     b.push_byte((flags | (size_log2 << 4)).to_u8())
     b.push_u16_le(used.to_u16())
-    for c in 0..used {
-        let w = words[at + c]
-        match size_log2 {
-            0 => b.push_byte((w >> WIRE_CONTENT_SHIFT).to_u8()),
-            1 => b.push_u16_le((w >> WIRE_CONTENT_SHIFT).to_u16()),
-            2 => b.push_u32_le(w.to_u32()),
-            _ => b.push_u64_le(w),
-        }
+    match size_log2 {
+        0 => {
+            let from = b.len()
+            b.resize(from + used, 0)
+            let out = b.slice_mut(from, from + used)
+            for i in 0..used { out[i] = ((words[at + i] >> WIRE_CONTENT_SHIFT) & 0xFF).to_u8() }
+        },
+        1 => for i in at..at + used { b.push_u16_le((words[i] >> WIRE_CONTENT_SHIFT).to_u16()) },
+        2 => for i in at..at + used { b.push_u32_le(words[i].to_u32()) },
+        _ => for i in at..at + used { b.push_u64_le(words[i]) },
     }
 }
 
