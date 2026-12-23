@@ -39,7 +39,7 @@ fn delete_session(c: bphux.state.Client, a: Named) -> bphux.state.Action {
 /// What can be done with a session without going to it first.
 fn session_actions(c: bphux.state.Client, a: Named) -> bphux.state.Action {
     let name = a.str_arg("name") ?? return unsupported("session-actions without a name")
-    let switch: bphux.state.Action = if a.args.any({ e => e.key == "host" }) { unsupported("switch-session with a host, tab or pane") } else { .SwitchSession { name: name.clone() } }
+    let switch: bphux.state.Action = if a.args.any({ e => e.key == "host" }) { unsupported("switch-session with a host") } else { .SwitchSession { name: name.clone() } }
     menu("Session ${quoted(name)}", [
         bphux.state.Choice { label: "Switch to session", action: switch },
         bphux.state.Choice { label: "Kill session…", action: kill_session(c, a) },
@@ -78,15 +78,5 @@ fn new_worktree(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, branch
     .RunPhux { args: ["worktree", "new", "--repo", dir, "--json", "--", branch.clone()], starting: "", failed, then: .GoToSession }
 }
 
-/// False for what core does not carry out yet, so that the palette does not offer it.
-fn carried_out(a: bphux.state.Action) -> bool {
-    match a {
-        .Unsupported { .. } | .LockSize { .. } | .RunPhux { .. } | .ListFolder { .. } | .FindPaths { .. } => false,
-        .Show { overlay } => match overlay {
-            .Confirm { yes, .. } => !(yes is .DeleteSession { .. }),
-            .Prompt { ask, .. } => ask != .NewWorktree,
-            _ => true,
-        },
-        _ => true,
-    }
-}
+/// The palette offers nothing this client cannot do.
+fn carried_out(a: bphux.state.Action) -> bool { !(a is .Unsupported { .. }) }

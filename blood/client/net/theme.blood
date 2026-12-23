@@ -4,8 +4,8 @@ namespace bphux.net
 const MAX_THEME: u64 = 65536
 
 /// The colours `[theme]` selects. A theme that cannot be used leaves the house look, and says so.
-/// Themes that plugins bring are not looked for yet.
-fn theme_of(layers: Vec<str>, mut problems: Vec<str>) -> Option<bphux.screen.Palette> needs { std.sys.Env, std.sys.Fs } {
+/// While the plugins are not `known`, what a name may still mean is not a problem then.
+fn theme_of(layers: Vec<str>, plugins: [bphux.state.Plugin], known: bool, mut problems: Vec<str>) -> Option<bphux.screen.Palette> needs { std.sys.Env, std.sys.Fs } {
     let pick = bphux.screen.theme_choice(layers)
     if pick.file.is_empty() && pick.name.is_empty() { return .None }
     let home = var("HOME")
@@ -14,6 +14,11 @@ fn theme_of(layers: Vec<str>, mut problems: Vec<str>) -> Option<bphux.screen.Pal
     } else {
         let data = std.sys.Env.var_non_empty("XDG_DATA_HOME") ?? "${home}/.local/share"
         "${data}/phux/themes/${pick.name}/colors.toml"
+    }
+    // What the person installed comes before what a plugin brings.
+    if pick.file.is_empty() && !(std.sys.Fs.exists(path) ?? false) {
+        if !known { return .None }
+        for p in plugins { for t in p.themes { if t.0 == pick.name { path = "${t.1}/colors.toml" } } }
     }
     let colors = read_theme(path)
     if colors is .None { problems.push("theme: ${path} cannot be used; showing the usual colours") }

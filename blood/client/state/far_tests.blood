@@ -1,0 +1,23 @@
+namespace bphux.state
+
+test "the machine an error names" {
+    assert host_away("satellite box is unreachable: timed out") == .Some("box") && host_away("satellite box link is down") == .Some("box")
+    assert host_away("satellite  is unreachable") is .None && host_away("satellite box is fine") is .None && host_away("no") is .None
+}
+
+test "panes of a machine that is away are marked until it answers" {
+    let c = a_core()
+    let far = PaneId { host: "box", id: 3 }
+    c.client.panes[0].id = far.clone()
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 2, bphux.be(107, 2))
+    bphux.put_field(mut body, 3, b"satellite box link is down")
+    assert takes(mut c, bphux.ERROR, body) && c.client.panes[0].down && !c.client.panes[1].down && c.client.notices.is_empty()
+    c.out.clear()
+    c.now_ns = ASK_AGAIN_NS
+    c.settle_far()
+    assert c.out.len() > 0
+    let begin = std.bytes.Bytes.new()
+    bphux.put_field(mut begin, 1, bphux.pane_bytes(far))
+    assert takes(mut c, bphux.BOOTSTRAP_BEGIN, begin) && !c.client.panes[0].down
+}

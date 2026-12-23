@@ -28,6 +28,7 @@ pub struct Input {
     click: Click = Click {},
     visits: Visits = Visits {},
     trip: Option<Trip> = .None,
+    pick: Option<Pick> = .None,
     origin: Option<Place> = .None,
     landed: Option<Landed> = .None,
     /// Panes that take no mouse, and what the terminal was last told to report.
@@ -122,7 +123,8 @@ fn Input.done_with(mut i: Input, c: bphux.state.Client) -> Vec<bphux.state.Actio
 pub fn Input.wake(i: Input) -> Option<u64> {
     let look: Option<u64> = if i.trip is .Some(t) { .Some(t.look_ns) } else { .None }
     let first: Option<u64> = .None
-    for at in [i.escape_at, i.which_at, look] {
+    let land: Option<u64> = if i.pick is .Some(p) { .Some(p.look_ns) } else { .None }
+    for at in [i.escape_at, i.which_at, look, land] {
         if at is .Some(a) { first = .Some(if first is .Some(b) { std.num.min(a, b) } else { a }) }
     }
     first
@@ -144,6 +146,7 @@ pub fn Input.tick(mut i: Input, c: bphux.state.Client, now_ns: u64) -> Vec<bphux
     }
     i.now_ns = now_ns
     if i.trip is .Some(t) { if now_ns >= t.look_ns { i.arrive(c) } }
+    if i.pick is .Some(p) { if now_ns >= p.look_ns { i.land(c) } }
     std.mem.take(mut i.out)
 }
 
@@ -194,9 +197,9 @@ fn tab_focus(c: bphux.state.Client) -> Option<bphux.state.PaneId> { if c.tab() i
 
 /// Runs a bound action. The key modes, copy mode and where the client has been are this side's own.
 fn Input.run(mut i: Input, c: bphux.state.Client, on: Option<bphux.state.PaneId>, a: Named) {
-    // Every action closes the popup first but those that only look something up, and for kill-pane
-    // that is all of it.
-    if c.popup is .Some(_) && !(a.name == "copy-text" || a.name == "answer-pick") {
+    // Every action closes the popup first but a plugin's and those that only look something up, and
+    // for kill-pane that is all of it.
+    if c.popup is .Some(_) && !(a.name == "copy-text" || a.name == "answer-pick" || a.name == "plugin-action") {
         if a.name == "command-palette" {
             if perform(c, tab_focus(c), i.map, i.last_session(c), a) is .Some(act) { i.start(c, act) }
             return
@@ -205,6 +208,7 @@ fn Input.run(mut i: Input, c: bphux.state.Client, on: Option<bphux.state.PaneId>
         if a.name != "kill-pane" { i.after = .Some(a.clone()) }
         return
     }
+    let farther = a.args.len() > 1 && a.str_arg("name") is .Some(_) && !a.args.any({ e => e.key == "host" })
     match a.name {
         "enter-mode" => {
             let name = a.str_arg("name") ?? ""
@@ -217,6 +221,7 @@ fn Input.run(mut i: Input, c: bphux.state.Client, on: Option<bphux.state.PaneId>
         "next-attention" if c.waiting.len() > 0 && question_menu(c, on) is .None => i.travel(c, c.waiting[0].0, c.waiting[0].1, "", 0),
         "next-unseen" => i.next_unseen(c),
         "set-pane" => i.set_pane(on, a),
+        "switch-session" if farther => i.switch_to(c, a),
         "return-from-attention" => i.return_from_attention(c),
         "copy-mode" => { if copy_start(c, on) is .Some(act) { i.start(c, act) } },
         _ => { if perform(c, on, i.map, i.last_session(c), a) is .Some(act) { i.start(c, act) } },
@@ -231,7 +236,7 @@ fn Input.start(mut i: Input, c: bphux.state.Client, move a: bphux.state.Action) 
         i.copy_keys.searched_back = copy.search_back
     }
     if a is .Bound { name, args } { i.run(c, focus_of(c), bound_as(name, args)); return }
-    if a is .ListFolder { .. } { i.show(.Wait { text: "Listing …" }) }
+    if a is .ListFolder { path, .. } { i.show(.Wait { text: "Listing ${if path.is_empty() { "~" } else { shown(path) }}…" }) }
     if a is .FindPaths { root, query, host } {
         if focus_of(c) is .Some(id) { i.show(.Paths { pane: id, root: root.clone(), query: query.clone(), cursor: query.len(), chosen: 0, found: .None }) }
     }

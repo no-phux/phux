@@ -119,15 +119,24 @@ fn prompt_box(look: Look, area: bphux.state.Rect, yes: str) -> bphux.state.Rect 
     centered(area, 0, w, 8 + (if is_stacked(w, "Cancel", yes) { 1 } else { 0 }))
 }
 
-fn draw_prompt(mut f: Frame, look: Look, area: bphux.state.Rect, ask: bphux.state.Ask, text: str, cursor: u64) {
+fn field_cursor(t: Theme) -> vt.Style {
+    if t.slots[TEXT].is_default() { return vt.Style { attrs: vt.ATTR_REVERSE, ..vt.Style.default() } }
+    vt.Style { fg: t.slots[SURFACE], bg: t.slots[TEXT], ..vt.Style.default() }
+}
+
+fn draw_prompt(mut f: Frame, look: Look, area: bphux.state.Rect, ask: bphux.state.Ask, text: str, cursor: u64, selected: bool, note: str) {
     let t = look.theme
     let words = wording(ask)
     let r = prompt_box(look, area, words.1)
     draw_dialog(mut f, t, r, words.0)
     if r.w < 5 || r.h < 4 { return }
-    let on = vt.Style { fg: t.slots[SURFACE], bg: t.slots[TEXT], ..vt.Style.default() }
-    if t.slots[TEXT].is_default() { on = vt.Style { attrs: vt.ATTR_REVERSE, ..vt.Style.default() } }
-    draw_field(mut f, t, r.x + 2, r.y + 2, r.x + r.w - 2, text, cursor, words.2, moved(t, SURFACE, dark_sheet(t), 4, TEXT), on)
+    draw_field(mut f, t, r.x + 2, r.y + 2, r.x + r.w - 2, text, cursor, words.2, moved(t, SURFACE, dark_sheet(t), 4, TEXT), field_cursor(t))
+    if !note.is_empty() && r.h > 5 { let _ = f.write(r.x + 2, r.y + 3, r.x + r.w - 2, clip(note, r.w - 4), sheet(t, ERROR)) }
+    if selected {
+        // All but the cursor's cell, which is last.
+        let n = std.num.min(width(text), r.w - 5)
+        for x in r.x + 2..r.x + 2 + n { f.cells[(r.y + 2) * f.cols + x].style = t.selected(t.fg(SELECTION_FG)) }
+    }
     draw_buttons(mut f, r, "Cancel", sheet(t, DIM), words.1, t.selected(t.fg(SELECTION_FG)))
 }
 

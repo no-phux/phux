@@ -63,3 +63,24 @@ test "a popup the server refuses says why" {
     answer_spawn(mut c, r)
     assert c.client.popup is .None && c.client.notices.len() == 1 && c.client.notices[0].text == "could not open x: no luck"
 }
+
+test "a command that is over before its box opens still ends it" {
+    for status in [0u8, 7] {
+        let c = a_core()
+        c.act(.Popup { command: "true", cwd: "/tmp" })
+        let ended = std.bytes.Bytes.new()
+        // Its lifecycle: exited, with a status.
+        ended.push_bytes([8, 0, 0, 0, 6, 2, 1, 0, 0, 0, status])
+        let body = std.bytes.Bytes.new()
+        bphux.put_field(mut body, 1, bphux.pane_bytes(at(9)))
+        bphux.put_field(mut body, 2, ended)
+        let ok: Option<bool> = try { c.event(body)?; true }
+        assert ok == .Some(true) && c.early.len() == 1
+        let r = std.bytes.Bytes.new()
+        r.push_byte(0)
+        r.push_bytes(bphux.pane_bytes(at(9)))
+        answer_spawn(mut c, r)
+        assert c.early.is_empty() && (c.client.popup is .None) == (status == 0)
+        if c.pane_at(at(9)) is .Some(i) { assert c.client.panes[i].ended is .Some { value } && value.status == .Some(7) }
+    }
+}

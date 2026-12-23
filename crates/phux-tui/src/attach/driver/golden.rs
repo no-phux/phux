@@ -10,6 +10,7 @@ use phux_config::parse_with_defaults;
 
 use phux_core::screen::{CellColor, RenderedFrame};
 use phux_protocol::ids::ResourceId;
+use phux_protocol::wire::frame::PaneUnseen;
 use ratatui::buffer::Buffer;
 
 use crate::attach::chrome_ctx::ChromeCtx;
@@ -108,6 +109,8 @@ enum Over {
     Peers,
     /// Commands' output and an exit code in the bar.
     Feeds,
+    /// A command that failed in a box over the panes.
+    Popup,
     /// The machine of the focused pane does not answer.
     Down,
     /// The whole bar as an alarm. The words are the Blood client's: this
@@ -245,6 +248,13 @@ fn marked_scenes() -> Vec<Scene> {
     ]
 }
 
+const POPUP: Scene = Scene {
+    name: "popup",
+    over: Over::Popup,
+    size: (80, 16),
+    ..PLAIN
+};
+
 fn tree(third: bool, over: Over) -> LayoutNode {
     let leaf = |n| Box::new(LayoutNode::Leaf(badges::id(n, over)));
     let right = if third {
@@ -306,14 +316,17 @@ fn painters(scene: &Scene, theme: &Theme) -> Outcome<(StatusBarPainter, SidebarP
     };
     let config = parse_with_defaults(&text, std::path::Path::new("golden.toml"))?;
     let branch = |name: &str| (scene.over == Over::Peers).then(|| name.to_owned());
+    let unseen = |mark| (scene.over == Over::Peers).then_some(mark);
     let windows = vec![
         WindowInfo {
             branch: branch("main"),
+            unseen: unseen(PaneUnseen::Bell),
             exited: scene.exited.then(|| "3".to_owned()),
             ..window("edit", true)
         },
         WindowInfo {
             branch: branch("too-long-for-it"),
+            unseen: unseen(PaneUnseen::Finished),
             attention: true,
             badge: Some(badge(theme)),
             ..window("logs", false)
@@ -337,8 +350,14 @@ fn painters(scene: &Scene, theme: &Theme) -> Outcome<(StatusBarPainter, SidebarP
     let mut strip = SidebarPainter::new(*theme);
     strip.set_windows(windows);
     strip.set_agents(vec![
-        agent(0, "codex", AgentMetaState::Blocked),
-        agent(1, "claude", AgentMetaState::Working),
+        AgentEntry {
+            unseen: unseen(PaneUnseen::Output),
+            ..agent(0, "codex", AgentMetaState::Blocked)
+        },
+        AgentEntry {
+            unseen: unseen(PaneUnseen::Finished),
+            ..agent(1, "claude", AgentMetaState::Working)
+        },
     ]);
     strip.set_roster(
         [("work", true), ("home", false)]
@@ -387,7 +406,11 @@ fn frame(scene: &Scene) -> Outcome<RenderedFrame> {
     let theme = theme(scene)?;
     let layout = LayoutState {
         tree: Some(tree(scene.third, scene.over)),
-        focus: Some(badges::id(2, scene.over)),
+        // A popup takes the focus from the panes.
+        focus: Some(badges::id(
+            if scene.over == Over::Popup { 9 } else { 2 },
+            scene.over,
+        )),
     };
     let sidebar = (scene.strip > 0).then_some(SidebarReservation {
         edge: if scene.ground == Ground::Mirrored {
@@ -468,6 +491,7 @@ fn frame(scene: &Scene) -> Outcome<RenderedFrame> {
             let rects: Vec<_> = ids.iter().map(|id| multi.rects[id]).collect();
             marks::numbers(&mut frame, &rects, &theme)?;
         }
+        Over::Popup => marks::popup(&mut frame, content, &theme)?,
         Over::Nothing | Over::Alarm | Over::Held | Over::Down | Over::Peers | Over::Feeds => {}
     }
     Ok(frame)
@@ -576,8 +600,12 @@ fn the_blood_client_is_given_these_frames() -> Outcome<()> {
         ("golden_more_tests.blood", source(drawn(more_scenes())?)),
         ("golden_marks_tests.blood", source(drawn(marked_scenes())?)),
         ("golden_keys_tests.blood", source(overlays::keys()?)),
+        ("golden_places_tests.blood", source(overlays::places()?)),
         ("golden_boxes_tests.blood", source(overlays::boxes()?)),
-        ("golden_asks_tests.blood", source(overlays::asks()?)),
+        (
+            "golden_asks_tests.blood",
+            source([drawn(vec![POPUP])?, overlays::asks()?].concat()),
+        ),
     ] {
         let path = dir()?.join(file);
         if std::env::var_os("BLOOD_GOLDEN").is_some_and(|v| v == "write") {

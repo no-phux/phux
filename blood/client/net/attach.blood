@@ -27,12 +27,12 @@ enum Next {
 bundle Io = { std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Poll, std.sys.Stdio, std.sys.Clock, std.sys.Tty, std.sys.Signals, std.sys.Random, std.sys.Process, std.os.ExitCleanup }
 
 /// Attaches the terminal on standard input and output until the person leaves. Answers the exit
-/// status. `role` is `bphux.VIEWER`, `bphux.TAKE` or 0.
-pub fn attach(path: str, move target: bphux.Target, role: u8) -> u8 needs { Io } {
+/// status. `role` is `bphux.VIEWER`, `bphux.TAKE` or 0, and `locked` as in `Core.locked`.
+pub fn attach(path: str, move target: bphux.Target, role: u8, locked: bool) -> u8 needs { Io } {
     let input = std.os.from_raw(0)
     let output = std.os.from_raw(1)
     let clean = false
-    let why = try { on_terminal(mut clean, input, output, path, move target, role)? } catch {
+    let why = try { on_terminal(mut clean, input, output, path, move target, role, locked)? } catch {
         std.sys.IoError { .. } => "the terminal cannot be used",
         std.os.Errno { code } => "the terminal cannot be used (error ${code})",
     }
@@ -44,15 +44,16 @@ pub fn attach(path: str, move target: bphux.Target, role: u8) -> u8 needs { Io }
     1
 }
 
-fn on_terminal(mut clean: bool, input: std.os.Fd, output: std.os.Fd, path: str, move target: bphux.Target, role: u8) -> str needs { Io } fails { std.sys.IoError, std.os.Errno } {
-    let ui = Ui.open()
-    ui.moment = moment(ui.state)
+fn on_terminal(mut clean: bool, input: std.os.Fd, output: std.os.Fd, path: str, move target: bphux.Target, role: u8, locked: bool) -> str needs { Io } fails { std.sys.IoError, std.os.Errno } {
     // Asked before the terminal changes, so a missing server is said on an untouched one.
     let first = dial(path)
     let .Ok(server) = move first else { return "no phux server at ${path}" }
     let size = std.sys.Tty.winsize(output) ?? { std.os.close_quiet(move server); return "standard output is not a terminal" }
     let signals = std.sys.Signals.open([.Term, .Hup, .Int]) ?? { std.os.close_quiet(move server); return "signals cannot be watched" }
+    let ui = Ui.open()
+    ui.moment = moment(ui.state)
     let t = Terminal.enter(input, output, ui.input.modes_on()) ?? {
+        ui.close()
         std.os.close_quiet(move server)
         std.sys.Signals.close(move signals) ?? {}
         return "the terminal cannot be used"
@@ -60,13 +61,18 @@ fn on_terminal(mut clean: bool, input: std.os.Fd, output: std.os.Fd, path: str, 
     let core = fresh(size.cols.to_u64(), size.rows.to_u64())
     core.client.sidebar = ui.look.sidebar()
     core.role = role
+    core.locked = locked
+    ui.path = path.clone()
     ui.settle(mut core)
     ui.since_ns = core.now_ns
+    if ui.ask_plugins(core.now_ns) { ui.renew = .First }
     ui.report(mut core)
     let why = sessions(move server, input, output, signals, path, move target, mut core, mut ui)
     clean = core.clean
+    let state = ui.state.clone()
+    ui.close()
     if clean && why.is_empty() && !core.client.session.name.is_empty() {
-        left(ui.state)
+        left(state)
         let name = core.client.session.name.clone()
         why = "detached from ${name}, still running; come back with `phux attach ${name}`"
     }
@@ -89,7 +95,7 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
     let tries: u64 = 0
     loop {
         bphux.hello(mut core.out, "bphux/0.1.0", opens_here())
-        bphux.attach_to(mut core.out, target, core.client.cols.to_u16(), core.client.rows.to_u16(), 1, core.role)
+        bphux.attach_to(mut core.out, target, 1, core.role)
         // Taking the wheel is one deliberate act: a later attach does not seize it again.
         let role = if core.role == bphux.TAKE { 0 } else { core.role }
         let next = try { run(.Some(server), input, output, signals, .None, mut core, mut ui)? } catch {
@@ -132,6 +138,7 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
             }
         }
         let sidebar = core.client.sidebar
+        let locked = core.locked
         let seen = core.seen_here()
         let marks = std.mem.take(mut core.marks)
         let agents_shown = core.client.agents_shown
@@ -139,6 +146,7 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
         core.client.sidebar = sidebar
         core.client.agents_shown = agents_shown
         core.role = role
+        core.locked = locked
         core.visited = move seen
         core.marks = move marks
         ui.settle(mut core)
@@ -159,7 +167,12 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
     let typed = std.bytes.Bytes.with_capacity(4096)
     let ready: Vec<std.sys.PollEvent> = []
     loop {
-        ui.handle(output, mut core)?
+        let held = !(ui.renew is .No)
+        ui.handle(mut core)?
+        ui.tend(mut core)
+        ui.take_config(output, mut core)?
+        // What was typed ahead of the plugins can be carried out now.
+        if held && ui.renew is .No { continue }
         // Send and draw what the last round came to.
         core.settle()
         if std.mem.take(mut core.opening) is .Some(o) { core.answer_link(o.pane, o.id, open_link(o.url)) }
@@ -168,6 +181,7 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
         if ui.dirty && now >= ui.drawn_ns + FRAME_NS {
             ui.dirty = false
             ui.drawn_ns = now
+            if !core.client.plugins.is_empty() || !core.client.sections.is_empty() { let names: Vec<str> = []; for t in core.client.tabs { names.push(bphux.screen.tab_name(core.client, t)) }; core.lay_sections(names) }
             ui.look.paint(output, mut core)?
         }
         // A server on its way out may take no more and still have said why: the read below tells.
@@ -181,6 +195,7 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
         if ui.dirty { wait = std.num.min(wait, ui.drawn_ns + FRAME_NS) }
         if ui.input.wake() is .Some(t) { wait = std.num.min(wait, t) }
         if core.wake() is .Some(t) { wait = std.num.min(wait, t) }
+        if ui.tend_at(now) is .Some(t) { wait = std.num.min(wait, t) }
         if until is .Some(t) { wait = std.num.min(wait, t) }
         let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(if wait > now { wait - now } else { 0 }))?
         core.now_ns = std.sys.Clock.now()

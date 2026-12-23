@@ -1,0 +1,10 @@
+namespace bphux.net
+
+test "what phux printed is read for the reason or the session" {
+    assert first_error(["trying", "phux: error: no such branch", "  hint: x"]) == "no such branch"
+    assert first_error(["it broke"]) == "it broke" && first_error([]) == ""
+    let json = "{\"schema_version\":1,\"session\":\"phux-x\"}"
+    assert json_words(json, "session", "") == "phux-x" && json_words(json, "error", "message") == ""
+    assert json_words("{\"error\":{\"code\":\"x\",\"message\":\"why\"}}", "error", "message") == "why" && json_words("phux: no", "session", "") == ""
+    assert reason("", "why") == "why" && reason("could not", "why") == "could not: why"
+}

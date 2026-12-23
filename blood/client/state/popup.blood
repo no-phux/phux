@@ -1,8 +1,8 @@
-/// One command in a box over the panes: `popup`. The box goes when the command succeeds, and stays
-/// on a failure until a key. Its terminal is in no tab.
+/// One command in a box over the panes: `popup`, or a plugin's. Its terminal is in no tab.
 namespace bphux.state
 
-pub struct Popup { pub pane: PaneId, pub title: str }
+/// `hold`: it stays when its command fails, until a key.
+pub struct Popup { pub pane: PaneId, pub title: str, pub hold: bool = true }
 
 /// The cells of the box and of the terminal inside its border: four fifths of `area`, but at least
 /// 24 by 8 where there is room. The numbers are `crates/phux-tui/src/attach/floating.rs`'s.
@@ -18,16 +18,20 @@ fn Core.is_popup(c: Core, id: PaneId) -> bool { if c.client.popup is .Some(p) { 
 
 /// Runs `command` in a new box, in `cwd` or where the focused pane is.
 fn Core.open_popup(mut c: Core, command: str, cwd: str) {
-    c.close_popup()
     let dir = cwd.clone()
     if dir.is_empty() { if c.client.focus() is .Some(id) {
         // The box opens on this server's machine, and a command must not run on another than it seems to.
         if !id.host.is_empty() { c.say(.Warning, "a popup cannot open over a pane of ${id.host}"); return }
         if c.client.pane(id) is .Some(p) { dir = p.cwd.clone() }
     } }
+    c.open_box(bphux.Launch { argv: ["/bin/sh", "-c", command.clone()], cwd: dir }, command, true)
+}
+
+fn Core.open_box(mut c: Core, what: bphux.Launch, title: str, hold: bool) {
+    c.close_popup()
     let inner = popup_box(c.area).1
-    let n = c.ask(.Popup { title: command.clone() })
-    bphux.spawn_command(mut c.out, n, ["/bin/sh", "-c", command.clone()], dir, inner.w.to_u16(), inner.h.to_u16())
+    let n = c.ask(.Popup { title: title.clone(), hold })
+    bphux.spawn_command(mut c.out, n, what, inner.w.to_u16(), inner.h.to_u16())
 }
 
 /// The server's answer to that: a terminal, or why there is none.
@@ -35,7 +39,7 @@ fn Core.spawned(mut c: Core, body: [u8]) fails { std.Malformed } {
     let n = bphux.uint(body, 1).to_u32()
     let .Some(at) = c.waiting.find_index({ w => w.request == n }) else { return }
     let w = c.waiting.remove(at) ?? { return }
-    let .Popup { title } = w.why else { return }
+    let .Popup { title, hold } = w.why else { return }
     let r = bphux.field(body, 2) ?? b""
     let from: u64 = 1
     if r.len() == 0 || r[0] != 0 {
@@ -52,7 +56,9 @@ fn Core.spawned(mut c: Core, body: [u8]) fails { std.Malformed } {
         return
     }
     if c.pane_at(id) is .None { c.adopt(id) }
-    c.client.popup = .Some(Popup { pane: id, title: title.clone() })
+    c.client.popup = .Some(Popup { pane: id.clone(), title: title.clone(), hold })
+    if c.early.find_index({ e => e.0 == id }) is .Some(k) { let status = c.early[k].1; let _ = c.early.remove(k) ?? { return }; c.popup_ended(status, .None) }
+    if !c.waiting.any({ w => w.why is .Popup { .. } }) { c.early.clear() }
 }
 
 /// Takes the box away and ends what runs in it.
@@ -70,7 +76,7 @@ fn Core.popup_ended(mut c: Core, status: Option<i64>, signal: Option<i64>) {
     let id = p.pane.clone()
     let .Some(i) = c.pane_at(id) else { c.client.popup = .None; return }
     if c.client.panes[i].ended is .Some(_) { return }
-    if status == .Some(0) { c.close_popup(); return }
+    if status == .Some(0) || !p.hold { c.close_popup(); return }
     c.client.panes[i].ended = .Some(Ended { status, signal })
 }
 

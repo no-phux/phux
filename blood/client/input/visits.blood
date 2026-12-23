@@ -106,10 +106,51 @@ fn Input.arrive(mut i: Input, c: bphux.state.Client) {
 
 fn Input.look_again(mut i: Input) { if i.trip is .Some(t) { let u = t.clone(); u.look_ns = i.now_ns + LOOK_NS; i.trip = .Some(u) } }
 
+/// A place in a session that is not on screen yet: a tab by its index, and a pane in it by its turn,
+/// both from 0.
+struct Pick { session: str, tab: u64, turn: Option<u64>, until_ns: u64, look_ns: u64 }
+
+/// `switch-session` that names more than the session: its `id`, a `tab` and `pane`, or a `resource`.
+fn Input.switch_to(mut i: Input, c: bphux.state.Client, a: Named) {
+    let name = a.str_arg("name") ?? ""
+    if a.args.any({ e => e.key == "id" }) {
+        match session_meant(c, a) { .Ok(s) => { name = s.name.clone() }, .Err(why) => { i.out.push(.Say { text: why }); return } }
+    }
+    if a.str_arg("resource") is .Some(text) {
+        let .Some(pane) = pane_named(text) else { i.out.push(.Say { text: "\"${text}\" is not a pane; nothing changed" }); return }
+        i.travel(c, pane, name, "", 0)
+        return
+    }
+    if name != c.session.name { i.out.push(.SwitchSession { name: name.clone() }) }
+    let tab = a.int_arg("tab") ?? a.int_arg("window") ?? return
+    if tab < 0 { return }
+    let turn: Option<u64> = if a.int_arg("pane") is .Some(n) { if n < 0 { .None } else { .Some(n.to_u64()) } } else { .None }
+    i.pick = .Some(Pick { session: name, tab: tab.to_u64(), turn, until_ns: i.now_ns + TRIP_NS, look_ns: i.now_ns })
+    i.land(c)
+}
+
+/// Ends the pick under way if its session is there, or its time is up.
+fn Input.land(mut i: Input, c: bphux.state.Client) {
+    let .Some(p) = i.pick else { return }
+    if c.session.name != p.session || c.tabs.is_empty() {
+        i.pick = if i.now_ns >= p.until_ns { .None } else { .Some(Pick { session: p.session.clone(), tab: p.tab, turn: p.turn, until_ns: p.until_ns, look_ns: i.now_ns + LOOK_NS }) }
+        return
+    }
+    if p.tab >= c.tabs.len() { i.out.push(.Say { text: "session ${quoted(p.session)} has no tab ${p.tab}" }) }
+    else {
+        i.out.push(.SelectTab { index: p.tab })
+        if p.turn is .Some(n) {
+            let slots = c.tabs[p.tab].root.slots()
+            if n < slots.len() { i.out.push(.FocusPane { pane: slots[n].pane().to_owned() }) }
+        }
+    }
+    i.pick = .None
+}
+
 /// Notes where the person is. Not on the way to somewhere: what is passed is not visited.
 fn Input.observe(mut i: Input, c: bphux.state.Client, now_ns: u64) {
     i.now_ns = now_ns
-    if c.session.id == 0 || i.trip is .Some(_) { return }
+    if c.session.id == 0 || i.trip is .Some(_) || i.pick is .Some(_) { return }
     if c.focus() is .Some(p) { i.visits.visit(p, c.session.id) }
 }
 

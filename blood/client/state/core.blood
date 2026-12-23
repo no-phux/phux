@@ -8,12 +8,12 @@ enum Why {
     Layout,
     /// The first `edits` waiting edits, which made `doc`.
     Replace { edits: u64, doc: Doc },
-    /// A new terminal, to be focused.
-    Create,
+    /// A new terminal, to be focused: in a tab of that name, or alone in its tab.
+    Create { name: str, zoom: bool },
     /// A pane's metadata under `key`.
     Record { pane: PaneId, key: str },
     /// A command to run in a box.
-    Popup { title: str },
+    Popup { title: str, hold: bool },
     /// Nothing is said however it ends.
     Gone,
     /// Which machine the server is on.
@@ -26,6 +26,9 @@ enum Why {
     FindPanes { run: u64 },
     FindText { run: u64 },
 }
+
+/// One run of phux without a terminal: `RunPhux`.
+pub struct Errand { pub args: Vec<str>, pub failed: str, pub then: Then }
 
 struct Waiting { request: u32, why: Why }
 
@@ -50,6 +53,18 @@ pub struct Core {
     link: Option<(PaneId, u64)> = .None,
     link_no_ns: Option<u64> = .None,
     pub opening: Option<Opening> = .None,
+    /// Terminals that ended while a box waited to hear which one is its own.
+    early: Vec<(PaneId, Option<i64>)> = [],
+    /// When the panes of machines that are away are next asked for.
+    ask_far_ns: u64 = 0,
+    looking: Option<Looking> = .None,
+    /// A folder that was asked for, for the event loop to take.
+    pub listed: Option<Folder> = .None,
+    can: bphux.ServerCan,
+    /// This view keeps its pane sizes, whoever else attaches.
+    pub locked: bool = false,
+    /// What phux itself is to be run for, for the event loop to take.
+    pub errands: Vec<Errand> = [],
     /// How this client attaches: `bphux.VIEWER`, `bphux.TAKE` or 0.
     pub role: u8 = 0,
     finding: Option<Finding> = .None,
@@ -60,6 +75,10 @@ pub struct Core {
     me: u64 = 0,
     pub redraw: bool = false,
     pub reload: bool = false,
+    /// Actions of plugins to run, for the event loop to take.
+    pub running: Vec<PluginRun> = [],
+    /// Where this machine keeps phux's state.
+    pub state_dir: str = "",
     /// The cells panes share, for keys that move a divider. The event loop keeps it current.
     pub area: Rect,
     pub now_ns: u64 = 0,
@@ -87,6 +106,8 @@ pub struct Core {
     /// Something changed while the layout was being read.
     again: bool = false,
     want: Option<PaneId> = .None,
+    /// What to do with that one once it is there: name its tab, zoom it.
+    dress: Option<(str, bool)> = .None,
     sized: Vec<Sized> = [],
     /// The layout has been read once, so there is something to show.
     pub placed: bool = false,
@@ -105,6 +126,7 @@ const TYPED_NS: u64 = 1600000000
 const NOTICE_NS: u64 = 4000000000
 /// A pane that printed this recently is left alone.
 const PACK_NS: u64 = 1000000000
+const RELOAD_KEY: str = "phux.config.reload/v1"
 const AGENT_KEY: str = "phux.agent/v1"
 const OCCUPANT_KEY: str = "phux.pane-occupant/v1"
 
@@ -117,6 +139,7 @@ pub fn Core.new(cols: u64, rows: u64, move seed: Vec<u8>) -> Core {
         area: Rect { w: cols, h: rows },
         doc: Doc {},
         page: Page {},
+        can: bphux.ServerCan {},
         seed,
     }
 }
@@ -205,9 +228,15 @@ fn Core.place(mut c: Core) {
         }
     }
     let want = c.want.clone()
-    if want is .Some(id) { if c.focus_pane(id) { c.want = .None } }
+    if want is .Some(id) { if c.focus_pane(id) { c.want = .None; c.dress_tab() } }
     if first { c.client.last_tab = c.client.active }
     c.watch_unseen()
+}
+
+fn Core.dress_tab(mut c: Core) {
+    let .Some(d) = std.mem.take(mut c.dress) else { return }
+    if d.1 { c.client.tabs[c.client.active].zoomed = true }
+    if !d.0.is_empty() { let tab = c.client.tabs[c.client.active].id.clone(); c.edit(.Rename { tab, name: d.0.clone() }) }
 }
 
 /// Focuses a pane wherever it is. False when no tab has it.
@@ -266,7 +295,6 @@ pub fn Core.resize_window(mut c: Core, cols: u64, rows: u64) {
     if c.client.cols == cols && c.client.rows == rows { return }
     c.client.cols = cols
     c.client.rows = rows
-    if c.client.connection is .Attached { bphux.resize_window(mut c.out, cols.to_u16(), rows.to_u16()) }
 }
 
 /// After any change: tells programs which of them has the focus, writes waiting layout edits and
@@ -282,6 +310,8 @@ pub fn Core.settle(mut c: Core) {
     if !(c.client.connection is .Attached) { return }
     c.settle_reading()
     c.settle_link()
+    c.settle_looking()
+    c.settle_far()
     c.pack_history()
     c.fit_popup()
     c.report_in_view()
@@ -326,6 +356,7 @@ pub fn Core.wake(c: Core) -> Option<u64> {
     let at: Option<u64> = .None
     for n in c.client.notices { at = .Some(std.num.min(at ?? n.until_ns, n.until_ns)) }
     if c.reading is .Some(r) { if r.asked { at = .Some(std.num.min(at ?? (r.since_ns + READING_NS), r.since_ns + READING_NS)) } }
+    if c.looking is .Some(l) { at = .Some(std.num.min(at ?? l.until_ns, l.until_ns)) }
     if c.client.overlay is .Some(.Link { link }) { at = .Some(std.num.min(at ?? link.until_ns, link.until_ns)) }
     for p in c.client.panes {
         if p.typed_by.is_empty() { continue }

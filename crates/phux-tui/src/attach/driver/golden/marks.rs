@@ -18,7 +18,7 @@ const SELECTED: SelectionRect = SelectionRect {
 };
 
 /// `bytes` as a terminal of `size` shows them.
-fn replay(bytes: &[u8], size: (u16, u16)) -> Outcome<RenderedFrame> {
+pub(super) fn replay(bytes: &[u8], size: (u16, u16)) -> Outcome<RenderedFrame> {
     let id = ResourceId::local(99);
     let (kernel, _, mut panes) = published_test_state(&[(&id, size.0, size.1, bytes)]);
     let mut out = RenderedFrame::blank(size.0, size.1);
@@ -104,5 +104,27 @@ pub(super) fn numbers(
         };
         take(frame, &shown, spot);
     }
+    Ok(())
+}
+
+/// The box of a `popup` whose command failed, with what it printed.
+pub(super) fn popup(
+    frame: &mut RenderedFrame,
+    content: crate::layout::Rect,
+    theme: &Theme,
+) -> Outcome<()> {
+    let place = crate::attach::floating::floating_box(content);
+    let mark = ExitMark {
+        status: Some(2),
+        signal: None,
+    };
+    let title = format!("make test · {} · any key", mark.label());
+    let mut bytes = Vec::new();
+    crate::attach::floating::paint_floating_frame(&mut bytes, place, &title, theme)?;
+    crate::attach::render::write_cup(&mut bytes, place.inner.y, place.inner.x)?;
+    bytes.extend(b"\x1b[31mmake\x1b[0m: *** [all] Error 2");
+    let shown = replay(&bytes, (frame.cols, frame.rows))?;
+    take(frame, &shown, place.outer);
+    frame.cursor = None;
     Ok(())
 }

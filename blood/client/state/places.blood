@@ -1,0 +1,93 @@
+/// Folders to open a tab in and paths to type, asked of the server one question at a time: only the
+/// newest is waited for.
+namespace bphux.state
+
+const ANSWER_NS: u64 = 10000000000
+
+struct Looking { request: u32, until_ns: u64, host: str, paths: bool }
+
+/// Whether the server can say. When not, the list that waits for it is put away.
+fn Core.can_look(mut c: Core, able: bool, host: str) -> bool {
+    if able && (host.is_empty() || c.can.list_far) { return true }
+    c.client.overlay = .None
+    c.say(.Warning, if able { "this server cannot list folders on ${host}" } else { "this server is too old to list folders" })
+    false
+}
+
+fn Core.look_for(mut c: Core, host: str, paths: bool) -> u32 {
+    c.request += 1
+    c.looking = .Some(Looking { request: c.request, until_ns: c.now_ns + ANSWER_NS, host: host.clone(), paths })
+    c.request
+}
+
+fn Core.list_folder(mut c: Core, path: str, host: str) {
+    if !c.can_look(c.can.list, host) { return }
+    let n = c.look_for(host, false)
+    bphux.list_directory(mut c.out, n, path, host)
+}
+
+fn Core.find_paths(mut c: Core, root: str, query: str, host: str) {
+    if !c.can_look(c.can.paths, host) { return }
+    let n = c.look_for(host, true)
+    bphux.query_paths(mut c.out, n, root, query, host)
+}
+
+/// The question this answers, if it is still the newest.
+fn Core.looked(mut c: Core, request: u32) -> Option<Looking> {
+    let mine = match c.looking { .Some(l) => l.request == request, .None => false }
+    if mine { std.mem.take(mut c.looking) } else { .None }
+}
+
+/// An answer comes to nothing when its list has been put away meanwhile.
+fn Core.listed_folder(mut c: Core, move l: Looking, move f: Folder) {
+    if !(c.client.overlay is .Some(.Wait { .. })) { return }
+    c.client.overlay = .None
+    f.host = l.host.clone()
+    c.listed = .Some(f)
+}
+
+fn Core.found_paths(mut c: Core, move f: PathsFound) {
+    if c.client.overlay.clone() is .Some(.Paths { pane, root, query, cursor, .. }) {
+        c.client.overlay = .Some(.Paths { pane, root, query, cursor, chosen: 0, found: .Some(f) })
+    }
+}
+
+fn Core.place_frame(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
+    let l = c.looked(bphux.uint(body, 1).to_u32()) ?? { return }
+    if kind == bphux.PATH_RESULTS { c.found_paths(bphux.read_paths(body)?) } else { c.listed_folder(l, bphux.read_listing(body)?) }
+}
+
+fn Core.look_failed(mut c: Core, move l: Looking, why: str) {
+    if l.paths {
+        let root = if c.client.overlay is .Some(.Paths { root, .. }) { root.clone() } else { "" }
+        c.found_paths(PathsFound { root, refused: why.clone() })
+    } else { c.listed_folder(l, Folder { path: "", refused: .Some((3, why.clone())) }) }
+}
+
+/// Gives up on a server that says nothing.
+fn Core.settle_looking(mut c: Core) {
+    let due = match c.looking { .Some(l) => c.now_ns >= l.until_ns, .None => false }
+    if !due { return }
+    if std.mem.take(mut c.looking) is .Some(l) { c.look_failed(l, "the server did not answer") }
+}
+
+/// The durable key of the session with that live number.
+fn Core.key_of(c: Core, id: u32) -> Option<Vec<u8>> {
+    let i = c.keys.find_index({ k => k.0 == id }) ?? { return .None }
+    .Some(c.keys[i].1.clone())
+}
+
+fn Core.end_session(mut c: Core, id: u32, empty: bool) {
+    let key = c.key_of(id) ?? { c.say(.Warning, "that session no longer exists; nothing changed"); return }
+    let n = c.ask(.Plain { what: if empty { "Could not delete the session" } else { "Could not end the session" } })
+    let op = c.operation(n)
+    if empty { bphux.delete_session(mut c.out, n, op, key) } else { bphux.kill_session(mut c.out, n, op, key) }
+}
+
+const LOCK_KEY: str = "phux.view.size-lock/v1"
+
+fn Core.lock_size(mut c: Core, locked: bool) {
+    c.locked = locked
+    bphux.set_metadata(mut c.out, .None, LOCK_KEY, std.bytes.of_str("${locked}"))
+    c.say(.Info, if locked { "view size locked; other clients see these panes letterboxed or cropped" } else { "view size unlocked; defaults.window-size sizes the panes again" })
+}

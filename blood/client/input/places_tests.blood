@@ -49,17 +49,17 @@ test "a folder's list offers the tab, the way up and what is in it" {
     let r = Rig.at_home(PLACES)
     r.send(F1)
     std.test.assert_eq(r.asked(), r.asked(), "list /src on ")
-    assert r.core.client.overlay is .Some(.Wait { .. })
+    assert r.core.client.overlay is .Some(.Wait { text }) && text == "Listing /src…"
     r.send("x")
     assert r.core.client.overlay is .Some(.Wait { .. }) && r.typed() == ""
-    r.core.act(folder(bphux.state.Folder { path: "/src", parent: .Some("/"), entries: [(".git", false), ("api", false), ("web", true)], cut: true }))
+    r.core.act(folder(bphux.state.Folder { path: "/src", parent: .Some("/"), entries: [(".git", false), ("api", false), ("web", true)], cut: true }, "/home/me"))
     std.test.assert_eq(r.menu(), r.menu(), "New tab in folder · /src: Open a new tab here, .., api/, web/, .git/, Listing cut off at 3 directories,")
     r.send("api\r")
     std.test.assert_eq(r.asked(), r.asked(), "list /src/api on ")
-    r.core.act(folder(bphux.state.Folder { path: "/", entries: [("etc", false)], host: "box" }))
+    r.core.act(folder(bphux.state.Folder { path: "/", entries: [("etc", false)], host: "box" }, "/home/me"))
     r.send("etc\r")
     std.test.assert_eq(r.asked(), r.asked(), "list /etc on box")
-    r.core.act(folder(bphux.state.Folder { path: "/src/api", host: "box" }))
+    r.core.act(folder(bphux.state.Folder { path: "/src/api", host: "box" }, "/home/me"))
     r.send("\r")
     std.test.assert_eq(r.asked(), r.asked(), "tab in /src/api on box")
     r.send(F3)
@@ -69,7 +69,7 @@ test "a folder's list offers the tab, the way up and what is in it" {
 test "a folder that cannot be listed says why and gives the ways out" {
     for (path, code, want) in [("/root/x", 1u8, "Permission denied: no, .., ~,"), ("/x", 0, "Not found: no, .., ~,"), ("/", 9, "Cannot list: no, ~,")] {
         let r = Rig.new("")
-        r.core.act(folder(bphux.state.Folder { path: path.clone(), refused: .Some((code, "no")) }))
+        r.core.act(folder(bphux.state.Folder { path: path.clone(), refused: .Some((code, "no")) }, "/home/me"))
         let got = r.menu()
         std.test.assert_eq("${path}: ${got}", got.ends_with(want), true)
         r.send("\r")
@@ -137,4 +137,14 @@ test "what a search says when there is nothing to pick" {
         assert rows.len() == 1 && path_at(rows, 0) is .None
     }
     assert beneath("/srcs/a", "/src") == "/srcs/a" && beneath("/a", "/") == "a" && beneath("/src", "/src") == "/src"
+}
+
+test "a folder's path is shown from home on this machine only" {
+    let bad: Vec<str> = []
+    for t in [("/home/me", "", "~"), ("/home/me/src", "", "~/src"), ("/home/mei", "", "/home/mei"), ("/etc", "", "/etc"), ("/home/me", "box", "/home/me")] {
+        let made = folder(bphux.state.Folder { path: t.0.clone(), host: t.1.clone() }, "/home/me")
+        let got = if made is .Show { overlay: .Menu { foot, .. } } { foot.clone() } else { "no list" }
+        if got != t.2 { bad.push("${t.0} on ${t.1}: ${got}") }
+    }
+    std.test.assert_eq("${bad}", bad.len(), 0)
 }

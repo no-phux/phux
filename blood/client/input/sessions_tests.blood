@@ -109,3 +109,53 @@ test "the right button on a session in the sidebar manages it" {
     assert found
     std.test.assert_eq(r.outcome(), r.outcome(), "menu: Session \"two\"")
 }
+
+test "switch-session goes on to the tab and the pane it names" {
+    let r = house("[keybindings.global]\n\"F1\" = { action = \"switch-session\", name = \"other\", tab = 1, pane = 1 }")
+    r.core.client.sessions[1].name = "other"
+    r.send("\x1bOP")
+    std.test.assert_eq(r.outcome(), r.outcome(), "goes to other")
+    // Nothing more until that session is there.
+    r.wait(100)
+    std.test.assert_eq("on the way", r.did.len(), 0)
+    r.core.client.session = r.core.client.sessions[1].clone()
+    let there = Rig.tabs()
+    r.core.client.tabs = [there.core.client.tabs[0].clone(), bphux.state.Tab { id: [9], root: .Split { dir: .Horizontal, ratio: 0.5, first: leaf(2), second: leaf(3) }, focus: pid(2) }]
+    r.core.client.active = 0
+    r.wait(100)
+    std.test.assert_eq("tab", r.core.client.active, 1)
+    assert r.core.client.focus() == .Some(pid(3))
+}
+
+test "switch-session names what is not there" {
+    let bad: Vec<str> = []
+    for t in [
+        ("name = \"other\", id = 77", "says: that session no longer exists; nothing changed"),
+        ("name = \"other\", id = 2", "goes to other"),
+        ("name = \"other\", resource = \"x\"", "says: \"x\" is not a pane; nothing changed"),
+        ("name = \"other\", resource = \"@40\"", "goes to other"),
+        ("name = \"work\", window = 9", "says: session \"work\" has no tab 9"),
+        ("name = \"other\", host = \"box\"", "says: switch-session with a host is not in this client yet"),
+    ] {
+        let r = house("[keybindings.global]\n\"F1\" = { action = \"switch-session\", ${t.0} }")
+        r.core.client.sessions[1].name = "other"
+        r.core.client.session.name = "work"
+        r.send("\x1bOP")
+        if r.outcome() != t.1 { bad.push("${t.0}: ${r.outcome()}") }
+    }
+    std.test.assert_eq("${bad}", bad.len(), 0)
+}
+
+test "split-pane with a pane that is on screen goes to it" {
+    let bad: Vec<str> = []
+    for t in [
+        ("resource = \"@3\"", "3"), ("resource = \"@40\"", "split-pane with a pane that is not in this session's tabs is not in this client yet"),
+        ("resource = \"3\"", "\"3\" is not a pane; nothing changed"), ("host = \"box\"", "split-pane with a host is not in this client yet"),
+    ] {
+        let r = Rig.new("[keybindings.global]\n\"F1\" = { action = \"split-pane\", direction = \"vertical\", ${t.0} }")
+        r.send("\x1bOP")
+        let got = if r.did.any({ a => a is .Split { .. } }) { "split" } else if r.core.client.focus() == .Some(pid(3)) { "3" } else { r.said() }
+        if got != t.1 { bad.push("${t.0}: ${got}") }
+    }
+    std.test.assert_eq("${bad}", bad.len(), 0)
+}

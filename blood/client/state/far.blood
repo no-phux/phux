@@ -1,0 +1,43 @@
+/// Linked machines that do not answer. Their panes stay where they are, marked, and are asked for
+/// again until they come.
+namespace bphux.state
+
+/// ErrorCode SatelliteUnreachable.
+const UNREACHABLE: u64 = 107
+const ASK_AGAIN_NS: u64 = 5000000000
+
+/// What the server says after "satellite HOST " when that machine is away. No field names the host.
+const AWAY: [str; 5] = ["is unreachable", "link is down", "link dropped before ", "did not answer ", "proxy withdrawal cancelled "]
+
+fn host_away(text: str) -> Option<str> {
+    if !text.starts_with("satellite ") { return .None }
+    let rest = text[10..text.len()].clone()
+    let end = rest.find(" ") ?? { return .None }
+    let tail = rest[end + 1..rest.len()].clone()
+    if end > 0 && AWAY.any({ a => tail.starts_with(a) }) { .Some(rest[0..end].clone()) } else { .None }
+}
+
+/// Marks the panes of the machine the error is about. False when it is about something else.
+fn Core.note_away(mut c: Core, code: u64, text: str) -> bool {
+    if code != UNREACHABLE { return false }
+    let host = host_away(text) ?? { return false }
+    let news = false
+    for i in 0..c.client.panes.len() {
+        if c.client.panes[i].id.host != host || c.client.panes[i].down { continue }
+        c.client.panes[i].down = true
+        news = true
+    }
+    if news { c.ask_far_ns = c.now_ns + ASK_AGAIN_NS }
+    news || c.client.panes.any { p => p.down && p.id.host == host }
+}
+
+fn Core.settle_far(mut c: Core) {
+    if c.now_ns < c.ask_far_ns { return }
+    c.ask_far_ns = c.now_ns + ASK_AGAIN_NS
+    for i in 0..c.client.panes.len() {
+        if !c.client.panes[i].down { continue }
+        let id = c.client.panes[i].id.clone()
+        let n = c.ask(.Gone)
+        bphux.attach_pane(mut c.out, n, id, c.role)
+    }
+}

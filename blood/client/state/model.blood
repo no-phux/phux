@@ -174,9 +174,11 @@ pub enum Overlay {
     WhichKey,
     Help { scroll: u64 },
     /// A fuzzy list: palette, tab picker, session picker. `chosen` counts the rows that match.
-    Menu { title: str, filter: str, chosen: u64, rows: Vec<Choice> },
-    /// `selected`: the text it opened with is as yet untouched, and typing replaces it.
-    Prompt { ask: Ask, text: str, cursor: u64, selected: bool = false },
+    /// `foot` stands in the frame in place of the count of rows.
+    Menu { title: str, filter: str, chosen: u64, rows: Vec<Choice>, foot: str = "" },
+    /// `selected`: the text it opened with is as yet untouched, and typing replaces it. `note` is why
+    /// Enter did nothing.
+    Prompt { ask: Ask, text: str, cursor: u64, selected: bool = false, note: str = "" },
     /// Runs `yes` when confirmed.
     Confirm { text: str, yes: Action },
     /// Numbers on every pane; a digit focuses one.
@@ -259,6 +261,8 @@ pub struct Client {
     pub focused: bool = true,
     pub notices: Vec<Notice> = [],
     pub unseen: Vec<Unseen> = [],
+    /// The plugins that are on, in the config's order.
+    pub plugins: Vec<Plugin> = [],
     pub sections: Vec<SideSection> = [],
     /// What each of the bar's commands last printed, in the order the bar names them.
     pub outputs: Vec<str> = [],
@@ -340,6 +344,9 @@ pub enum Action {
     /// Runs a shell command in a box over the panes, in `cwd` or where the focused pane is.
     Popup { command: str, cwd: str },
     ClosePopup,
+    /// By the ids in `Client.plugins`.
+    RunPlugin { plugin: str, action: str, from: PluginFrom },
+    OpenPluginPane { plugin: str, pane: str },
 
     // Tabs. `index` counts from 0.
     NewTab,

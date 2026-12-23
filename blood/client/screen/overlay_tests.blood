@@ -28,6 +28,13 @@ fn menu_of(rows: u64, filter: str) -> bphux.state.Overlay {
     .Menu { title: "Commands", filter: filter.clone(), chosen: 0, rows: out }
 }
 
+fn listing(count: u64, chosen: u64) -> bphux.state.Overlay {
+    let rows: Vec<(str, u8)> = []
+    for i in 0..count { rows.push(("/srv/app/entry-${i}", if i % 3 == 0 { 1 } else { 0 })) }
+    let found = bphux.state.PathsFound { root: "/srv/app", parent: .Some("/srv"), rows, status: 2 }
+    .Paths { pane: bphux.state.PaneId.local(1), root: "/srv/app", query: "", cursor: 0, chosen, found: .Some(found) }
+}
+
 fn asked(url: str, top: u64) -> bphux.state.Overlay {
     let who = "pane 2 in work on devbox asks to open this link here:"
     .Link { link: bphux.state.LinkAsk { pane: bphux.state.PaneId.local(2), id: 1, url: url.clone(), host: "example.com", who, top, quiet_ns: 0, until_ns: 1 } }
@@ -45,6 +52,14 @@ test "overlays match the Rust client's" {
     bad.push(differences("confirm", covered(.Confirm { text: "End claude and what runs in it.", yes: end }, 80, 12), golden_confirm()))
     bad.push(differences("link", covered(asked("https://example.com/a/page?q=1", 0), 80, 14), golden_link()))
     bad.push(differences("long link", covered(asked("https://example.com/${"0123456789".repeat(40)}", 3), 60, 10), golden_link_long()))
+    bad.push(differences("paths", covered(listing(6, 0), 80, 18), golden_paths()))
+    bad.push(differences("long paths", covered(listing(40, 30), 60, 16), golden_paths_long()))
+    bad.push(differences("wait", covered(.Wait { text: "Listing /srv/app…" }, 80, 12), golden_listing()))
+    bad.push(differences("rename empty", covered(.Prompt { ask: .RenameTab, text: "", cursor: 0, note: "Enter a name." }, 80, 12), golden_rename_empty()))
+    let o = menu_of(6, "")
+    if o is .Menu { title, filter, chosen, rows, .. } { o = .Menu { title: title.clone(), filter: filter.clone(), chosen, rows: rows.clone(), foot: "/srv/a/long/way/down/to/the/folder" } }
+    bad.push(differences("folder", covered(o, 70, 20), golden_folder()))
+    bad.push(differences("rename", covered(.Prompt { ask: .RenameTab, text: "edit", cursor: 4, selected: true }, 80, 12), golden_rename()))
     let card = Frame.new(70, 16)
     card.clear(70, 16)
     let keys = Screen.new("", Outer {})
@@ -83,6 +98,7 @@ test "every overlay fits any screen" (seed: u64) {
     let all: Vec<bphux.state.Overlay> = [
         .WhichKey, .Help { scroll: t.pick(80) }, menu_of(t.pick(40), if t.pick(2) == 0 { "an" } else { "" }),
         .Prompt { ask: .RenameTab, text: long.clone(), cursor: long.len() }, .Confirm { text: long.clone(), yes: .KillSession }, .PaneNumbers,
+        listing(t.pick(30), t.pick(40)), .Wait { text: long.clone() },
     ]
     for o in all {
         c.overlay = .Some(o.clone())
@@ -135,4 +151,20 @@ test "the welcome card names the keys that are bound" {
     ]
     s.keys = []
     assert s.welcome(false)[2] == "  Detach action leave" && s.welcome(false)[5] == "  Toggle sidebar agents"
+}
+
+test "a click finds the path under it" {
+    let look = Look.read("", Outer {})
+    let area = bphux.state.Rect { x: 0, y: 0, w: 80, h: 18 }
+    let o = listing(6, 0)
+    // Its rows start under the search, from "../".
+    let b = if o is .Paths { query, chosen, found, .. } { paths_box(look, area, query, chosen, found) } else { return }
+    let first = b.r.y + 3
+    assert overlay_hit(look, [], area, o, 30, first) is .Row { index: 0 }
+    assert overlay_hit(look, [], area, o, 30, first + 2) is .Row { index: 2 }
+    assert overlay_hit(look, [], area, o, 30, first - 1) is .Overlay
+    assert overlay_hit(look, [], area, o, 30, first + b.high) is .Overlay
+    assert overlay_hit(look, [], area, o, 2, first) is .Nothing
+    assert clip_left("/usr/local/share", 8) == "…l/share"
+    assert under_home("/home/me/x", "/home/me/") == "~/x" && under_home("/home/mex", "/home/me") == "/home/mex"
 }

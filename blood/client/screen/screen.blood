@@ -74,6 +74,7 @@ fn Screen.compose(mut s: Screen, c: bphux.state.Client, local_secs: i64) {
     if c.tabs.is_empty() && c.connection is .Attached { draw_empty(mut s.next, t, a.content) }
     if a.strip is .Some(r) { draw_side(mut s.next, t, s.look, side_data(c), r, tees(tiling, a, s.look.side)) }
     if a.bar is .Some(r) { draw_bar(mut s.next, s.look, c, r, local_secs) }
+    if c.popup is .Some(_) { draw_popup(mut s.next, t, c, a.content) }
     if c.copy is .Some(copy) { draw_copy_row(mut s.next, t, copy, a.content) }
     if c.overlay is .Some(.SidebarCursor { row }) {
         // The narrow strip has no rows to stop on.
@@ -105,8 +106,9 @@ fn draw_empty(mut f: Frame, t: Theme, r: bphux.state.Rect) {
 fn bar_of(look: Look, c: bphux.state.Client, local_secs: i64) -> Bar {
     let cwd = ""
     let exit: Option<i64> = .None
-    if c.focus() is .Some(id) {
-        if c.pane(id) is .Some(p) {
+    // The bar speaks of the pane under a popup.
+    if c.tab() is .Some(tab) {
+        if c.pane(tab.focus) is .Some(p) {
             cwd = p.cwd.clone()
             exit = p.last_exit
         }
@@ -123,11 +125,11 @@ struct Chips { key: str = "", standing: str = "", waiting: str = "", widgets: u6
 fn chips_of(look: Look, c: bphux.state.Client, w: u64) -> Chips {
     let k = Chips { widgets: w, notices: w }
     if !c.pending.is_empty() { k.key = " ${c.pending} " } else if !c.mode.is_empty() { k.key = " ${c.mode} " }
-    if c.focus() is .Some(id) {
-        if c.pane(id) is .Some(p) { k.standing = standing(p) }
+    if c.tab() is .Some(tab) {
+        if c.pane(tab.focus) is .Some(p) { k.standing = standing(p) }
     }
     let n: u64 = 0
-    for p in c.panes { if pane_state(p) == .Some(.NeedsYou) { n += 1 } }
+    for p in c.panes { if p.ask is .Some(_) { n += 1 } }
     if n > 0 { k.waiting = " ${look.theme.mark(.NeedsYou)}${n} " }
     let reserve: u64 = 0
     if !k.key.is_empty() {
