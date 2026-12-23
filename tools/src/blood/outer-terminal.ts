@@ -214,8 +214,8 @@ export class Outer {
 
   #read(text: string): void {
     const all = this.#rest + text;
-    // oxlint-disable-next-line no-control-regex -- it is control sequences that are read
     const sequence =
+      // oxlint-disable-next-line no-control-regex -- it is control sequences that are read
       /\x1b(?:\[([<-?]?)([\d:;]*)([ -/]*)([@-~])|\]([^\x07\x1b]*)(?:\x07|\x1b\\)|P([^\x1b]*)\x1b\\)/g;
     let end = 0;
     for (const found of all.matchAll(sequence)) {
