@@ -1,0 +1,71 @@
+/// The keyboard in the sidebar, and which agents it lists.
+namespace bphux.input
+
+/// The row the cursor has until `keep_cursor` sees the sidebar: the tab in view.
+const FIRST_ROW: u64 = 1000000
+
+fn in_sidebar(row: u64) -> bphux.state.Action { .Show { overlay: .SidebarCursor { row } } }
+
+/// Keeps the cursor on a row that does something, as rows come and go. It opens the sidebar for a
+/// cursor that has just been asked for, and gives up where there is no room.
+fn Input.keep_cursor(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen) {
+    let .Some(o) = c.overlay else { return }
+    let .SidebarCursor { row } = o else { return }
+    if row == FIRST_ROW && !c.sidebar && s.side_fits(c) { i.out.push(.ToggleSidebar); return }
+    let stops = s.side_stops(c)
+    if stops.is_empty() {
+        i.out.push(.Dismiss)
+        if row == FIRST_ROW { i.out.push(.Say { text: "no room for the sidebar" }) }
+        return
+    }
+    if row == FIRST_ROW {
+        let at = stops.find_index({ t => if t.1 is .Tab { index } { index == c.active } else { false } }) ?? 0
+        i.out.push(in_sidebar(stops[at].0))
+    } else if !stops.any({ t => t.0 == row }) {
+        // The next one down, or the last.
+        let at = stops.find_index({ t => t.0 > row }) ?? stops.len() - 1
+        i.out.push(in_sidebar(stops[at].0))
+    }
+}
+
+fn Input.sidebar_key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, row: u64, k: bphux.state.Key) {
+    if k.mods & (CTRL | ALT | SUPER) != 0 { return }
+    let stops = s.side_stops(c)
+    let at = stops.find_index({ t => t.0 == row }) ?? { i.out.push(.Dismiss); return }
+    match k.code {
+        K_UP | K_K => i.out.push(in_sidebar(stops[at - std.num.min(at, 1)].0)),
+        K_DOWN | K_J => i.out.push(in_sidebar(stops[std.num.min(at + 1, stops.len() - 1)].0)),
+        K_ENTER => {
+            i.out.push(.Dismiss)
+            i.choose(c, stops[at].1)
+        },
+        K_Q | K_ESCAPE => i.out.push(.Dismiss),
+        _ => {},
+    }
+}
+
+/// Does what a left click on `hit` does, for the parts that are not a pane's own cells.
+fn Input.choose(mut i: Input, c: bphux.state.Client, hit: bphux.screen.Hit) {
+    match hit {
+        .Pane { pane, .. } => i.out.push(.FocusPane { pane: pane.clone() }),
+        .Tab { index } => i.out.push(.SelectTab { index }),
+        .Session { name } => i.out.push(.SwitchSession { name: name.clone() }),
+        .Button { action } => i.run(c, focus_of(c), Named.bare(canonical_action(action))),
+        .Scope { scope } => i.out.push(.ShowAgents { scope }),
+        .Divider { .. } | .Row { .. } | .Answer { .. } | .Overlay | .Nothing => {},
+    }
+}
+
+/// `agents-filter { scope }`, one along without it.
+fn agents_filter(c: bphux.state.Client, a: Named) -> bphux.state.Action {
+    if a.args.any({ e => e.key == "host" }) { return unsupported("agents-filter by machine") }
+    let next: bphux.state.AgentScope = match c.agents_shown { .All => .Session, .Session => .NeedsYou, .NeedsYou => .All }
+    let scope: bphux.state.AgentScope = match a.str_arg("scope") {
+        .None | .Some("next") => next,
+        .Some("all") => .All,
+        .Some("session") | .Some("this") => .Session,
+        .Some("attention") | .Some("need") | .Some("needs-you") => .NeedsYou,
+        .Some(other) => return unsupported("agents-filter with the scope ${other}"),
+    }
+    .ShowAgents { scope }
+}

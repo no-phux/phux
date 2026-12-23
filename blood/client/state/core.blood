@@ -64,6 +64,13 @@ pub struct Core {
     session: Vec<u8> = [],
     ephemeral: bool = false,
     members: Vec<Member> = [],
+    /// Memory was freed and not yet given back.
+    loose: bool = false,
+    peers: Vec<Peer> = [],
+    /// The durable key of each session, by its live number.
+    keys: Vec<(u32, Vec<u8>)> = [],
+    /// Finished agents the person saw before this attach: `seen_here` of the one before.
+    pub visited: Vec<PaneId> = [],
     edits: Vec<Edit> = [],
     /// The pages read so far.
     page: Page,
@@ -274,14 +281,18 @@ pub fn Core.settle(mut c: Core) {
     if !c.edits.is_empty() && !c.waiting.any({ w => w.why is .Page | .Layout | .Replace { .. } }) { c.write_layout() }
 }
 
-/// Packs a little of the history nobody reads, a page or two a round, so that it costs no wait.
+/// Packs a little of the history nobody reads, some pages a round, so that it costs no wait.
 /// Copy mode reads it row by row, which packed pages are slow at.
 fn Core.pack_history(mut c: Core) {
     let copied: Option<PaneId> = if c.client.copy is .Some(x) { .Some(x.pane.clone()) } else { .None }
+    let busy = false
     for i in 0..c.client.panes.len() {
-        if copied == .Some(c.client.panes[i].id.clone()) || c.now_ns < c.client.panes[i].printed_ns + PACK_NS { continue }
-        if c.client.panes[i].replica.screen.compress_cold_scrollback(2).pages_compressed > 0 { return }
+        if c.now_ns < c.client.panes[i].printed_ns + PACK_NS { busy = true; continue }
+        if copied == .Some(c.client.panes[i].id.clone()) { continue }
+        if c.client.panes[i].replica.screen.compress_cold_scrollback(8).pages_compressed > 0 { c.loose = true; return }
     }
+    // The allocator keeps what packing freed until it is told.
+    if c.loose && !busy { c.loose = false; let _ = std.mem.trim_heap() }
 }
 
 fn Core.write_layout(mut c: Core) {

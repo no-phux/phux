@@ -1,0 +1,25 @@
+namespace bphux.state
+
+test "agents of other sessions are counted by what they want from the person" {
+    let c = a_core()
+    c.session = id16(200)
+    c.client.sessions = [SessionRow { id: 1, name: "here" }, SessionRow { id: 2, name: "there" }]
+    c.keys = [(1, id16(200)), (2, id16(201))]
+    c.members.push(Member { session: id16(201), ..member(8) })
+    c.members.push(Member { session: id16(201), ..member(9) })
+    c.visited = [at(9)]
+    c.watch_peers()
+    assert c.peers.len() == 2 && c.out.len() > 0
+    c.record(at(8), AGENT_KEY, b"{\"name\":\"claude\",\"state\":\"blocked\"}")
+    c.record(at(9), AGENT_KEY, b"{\"name\":\"claude\",\"state\":\"done\"}")
+    assert c.client.sessions[1].blocked == 1 && c.client.sessions[1].finished == 0 && c.client.sessions[0].blocked == 0
+    assert c.client.waiting == [(at(8), "there")]
+    // It worked on and finished again since it was seen.
+    c.record(at(9), AGENT_KEY, b"{\"name\":\"claude\",\"state\":\"working\"}")
+    c.record(at(9), AGENT_KEY, b"{\"name\":\"claude\",\"state\":\"done\"}")
+    assert c.client.sessions[1].finished == 1
+    c.out.clear()
+    c.members.truncate(5)
+    c.watch_peers()
+    assert c.peers.len() == 1 && c.out.len() == 0 && c.client.sessions[1].finished == 0
+}

@@ -196,6 +196,14 @@ pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession, FindInPanes }
 @derive(Copy, Eq, Show)
 pub enum AgentScope { All, Session, NeedsYou }
 
+/// Why someone should look at a pane, weakest first.
+@derive(Copy, Eq, Show)
+pub enum UnseenMark { Output, Bell, Finished }
+
+/// A pane, of any session, that nobody has looked at since something happened in it. `since_ns` is
+/// when this client first heard so; a stronger mark keeps it.
+pub struct Unseen { pub pane: PaneId, pub session: str, pub mark: UnseenMark, pub since_ns: u64 }
+
 pub struct Client {
     pub connection: Connection = .Connecting,
     pub session: SessionRow,
@@ -219,6 +227,9 @@ pub struct Client {
     /// The terminal window has the focus.
     pub focused: bool = true,
     pub notices: Vec<Notice> = [],
+    pub unseen: Vec<Unseen> = [],
+    /// Panes of other sessions that wait for a person, and their session.
+    pub waiting: Vec<(PaneId, str)> = [],
     pub sections: Vec<SideSection> = [],
 }
 

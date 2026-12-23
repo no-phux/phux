@@ -1,0 +1,93 @@
+/// The keyboard in the sidebar and the agents filter.
+namespace bphux.input
+
+const FILTER_KEYS: str = "[keybindings.global]\n\"F1\" = \"agents-filter\"\n\"F2\" = { action = \"agents-filter\", scope = \"needs-you\" }\n\"F3\" = { action = \"agents-filter\", host = \"next\" }\n"
+
+/// The terminal wide enough for a sidebar.
+fn Rig.wide(config: str) -> Rig {
+    let r = Rig.new(config)
+    r.core.client.cols = 120
+    r.core.client.rows = 40
+    r
+}
+
+/// What the cursor stands on.
+fn Rig.stop(r: Rig) -> str {
+    let .Some(o) = r.core.client.overlay else { return "none" }
+    let .SidebarCursor { row } = o else { return "another overlay" }
+    for t in r.screen.side_stops(r.core.client) {
+        if t.0 != row { continue }
+        return match t.1 {
+            .Tab { index } => "tab ${index}", .Session { name } => "session ${name}", .Button { action } => action.clone(),
+            .Pane { pane, .. } => pane_label(pane), _ => "other",
+        }
+    }
+    "no row"
+}
+
+test "focus-sidebar opens the sidebar on the tab in view, and its keys stay out of the pane" {
+    let r = Rig.wide("")
+    r.core.act(.SelectTab { index: 1 })
+    r.send("\x01e")
+    assert r.core.client.sidebar
+    std.test.assert_eq("at ${r.stop()}", r.stop(), "tab 1")
+    r.send("k")
+    std.test.assert_eq("up ${r.stop()}", r.stop(), "tab 0")
+    r.send("k\x1b[A")
+    r.send("jx")
+    std.test.assert_eq("typed ${r.typed()}", r.typed(), "")
+    r.send("\x1b")
+    r.wait(100)
+    std.test.assert_eq("after ${r.stop()}", r.stop(), "none")
+    assert r.core.client.sidebar
+}
+
+test "Enter in the sidebar does what a click on the row does" {
+    let r = Rig.wide("")
+    r.send("\x01e")
+    std.test.assert_eq("at ${r.stop()}", r.stop(), "tab 0")
+    r.send("j\r")
+    assert r.core.client.active == 1 && r.core.client.overlay is .None
+    r.send("\x01ej")
+    std.test.assert_eq("at ${r.stop()}", r.stop(), "session two")
+    r.send("\r")
+    assert r.did.any({ a => if a is .SwitchSession { name } { name == "two" } else { false } })
+}
+
+test "the cursor stops at both ends" {
+    let r = Rig.wide("")
+    r.send("\x01e")
+    for _ in 0..60u64 { r.send("j") }
+    std.test.assert_eq("last ${r.stop()}", r.stop(), "new-tab")
+    for _ in 0..60u64 { r.send("k") }
+    std.test.assert_eq("first ${r.stop()}", r.stop(), "agent-fleet")
+}
+
+test "a row that goes leaves the cursor on one that is there" {
+    let r = Rig.wide("")
+    r.core.act(.SelectTab { index: 1 })
+    r.send("\x01ej")
+    r.core.client.sessions.truncate(1)
+    r.send("")
+    assert r.stop() != "no row" && r.stop() != "none"
+}
+
+test "where the sidebar does not fit it says so" {
+    let r = Rig.wide("")
+    r.core.client.cols = 30
+    r.send("\x01e")
+    assert r.core.client.overlay is .None
+    std.test.assert_eq("said ${r.said()}", r.said(), "no room for the sidebar")
+}
+
+test "agents-filter goes round, or to the scope it names" {
+    let r = Rig.wide(FILTER_KEYS)
+    for want in [bphux.state.AgentScope.Session, .NeedsYou, .All] {
+        r.send(F1)
+        assert r.core.client.agents_shown == want
+    }
+    r.send(F2)
+    assert r.core.client.agents_shown == .NeedsYou
+    r.send(F3)
+    assert r.said().contains("agents-filter by machine") && r.core.client.agents_shown == .NeedsYou
+}

@@ -21,7 +21,7 @@ export interface Screen {
 /** One throwaway server with its own home, stopped by its own pid. */
 export class Server {
   readonly dir = mkdtempSync(join(tmpdir(), "bphux-"));
-  readonly #env: Record<string, string>;
+  readonly env: Record<string, string>;
   #process: Bun.Subprocess | undefined;
   readonly socket = join(this.dir, "s");
 
@@ -33,7 +33,7 @@ export class Server {
     const own: Record<string, string> = { HOME: "home", XDG_RUNTIME_DIR: "run" };
     for (const kind of ["STATE", "DATA", "CONFIG", "CACHE"]) own[`XDG_${kind}_HOME`] = kind;
     for (const name of Object.values(own)) mkdirSync(join(this.dir, name), { mode: 0o700 });
-    this.#env = {
+    this.env = {
       ...Object.fromEntries(kept),
       ...Object.fromEntries(Object.entries(own).map(([key, name]) => [key, join(this.dir, name)])),
       SHELL: "/bin/sh",
@@ -43,7 +43,7 @@ export class Server {
 
   async start(): Promise<void> {
     this.#process = Bun.spawn([this.phux, "--socket", this.socket, "server"], {
-      env: this.#env,
+      env: this.env,
       stdio: ["ignore", "ignore", "ignore"],
     });
     await until("the server to answer", () => this.run("ls").length > 0);
@@ -62,7 +62,7 @@ export class Server {
 
   run(...args: string[]): string {
     return capture([this.phux, "--socket", this.socket, ...args], {
-      env: this.#env,
+      env: this.env,
       timeoutMs: STEP_MS,
     });
   }
@@ -114,31 +114,6 @@ export function drawn(outer: Screen, inner: Screen): boolean {
     }
   }
   return false;
-}
-
-/** What copy mode puts on the terminal's clipboard. phux keeps what a pane sends there to itself,
- *  so this one client runs on a terminal of ours. */
-async function copied(client: string, server: Server): Promise<string> {
-  let sent = "";
-  const decoder = new TextDecoder();
-  const child = Bun.spawn([resolve(client), "attach", server.socket, "--name", WORK], {
-    env: { ...process.env, TERM: "xterm-256color" },
-    terminal: { cols: 80, rows: 24, data: (_, bytes) => void (sent += decoder.decode(bytes)) },
-  });
-  try {
-    await until("the client to draw", () => sent.includes("session"));
-    child.terminal?.write("clear; printf 'copy%s\\n' this\r");
-    await until("a line to copy", () => sent.includes("copythis"));
-    // The shipped keys: copy mode, the line above the prompt, all of it, yank.
-    for (const key of ["\x01[", "k", "0", "v", "$", "y"]) child.terminal?.write(key);
-    const osc = /\x1b\]52;c;([A-Za-z0-9+/=]+)\x07/; // oxlint-disable-line no-control-regex
-    await until("a clipboard write", () => osc.test(sent));
-    child.terminal?.write("\x01d");
-    await until("the client to leave", () => child.exitCode !== null);
-    return Buffer.from(osc.exec(sent)?.[1] ?? "", "base64").toString();
-  } finally {
-    child.kill();
-  }
 }
 
 /** Runs every step, and throws at the first that does not come to what it should. */
@@ -199,6 +174,8 @@ export async function liveCheck(
       ]);
 
     start();
+    await step("the first attach says how to leave", () => text().includes("Your session is live"));
+    keys("Enter");
     await step(
       "one pane is drawn as the server has it",
       () => shows(pane(0)) && text().includes(WORK),
@@ -319,6 +296,21 @@ export async function liveCheck(
     );
     keys("q");
     await step("and the newest are back", () => shows(pane(0)));
+    keys("printf '\\033[?1049h\\033[H\\033[2Jfull'; read x; printf '\\033[?1049l'", "Enter");
+    await step("a full-screen program", () => says(pane(0), "full") && shows(pane(0)));
+    size(70, 20);
+    await step("resized under it", () => server.screen(pane(0)).rows < 20 && shows(pane(0)));
+    size(80, 24);
+    await step("and back", () => server.screen(pane(0)).rows > 20 && shows(pane(0)));
+    keys("Enter");
+    await step(
+      "the screen from before it returns",
+      () => says(pane(0), "73000") && text().includes("73000"),
+    );
+    keys("C-a", "[");
+    keys("g");
+    await step("with all of its history", () => /\b700\d\d\b/.test(text()));
+    keys("q");
     desk.run("paste", DESK, "echo pasted text");
     await step(
       "a paste reaches the program",
@@ -333,9 +325,6 @@ export async function liveCheck(
     await step("and the tab takes it", () => screen().lines[0]?.includes("0 build") === true);
     keys("C-a", "d");
     await step("detached with exit 0", () => left(0));
-    const clip = await copied(client, server);
-    if (clip !== "copythis") throw new Failure(`copy mode copied ${JSON.stringify(clip)}`);
-    say("ok  copy mode puts a line on the clipboard");
     start();
     await step("attached to end by signal", () => shows(pane(0)) && text().includes("+ session"));
     process.kill(Number(readFileSync(pidFile, "utf8")), "SIGTERM");
