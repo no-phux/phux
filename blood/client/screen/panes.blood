@@ -50,9 +50,20 @@ fn draw_cells(mut f: Frame, p: bphux.state.Pane, r: bphux.state.Rect, marks: Mar
     let top = top_row(p)
     for y in 0..inner.h {
         let base = (inner.y + y) * f.cols + inner.x
+        // Asking for a style costs more than all the rest here, and a cell mostly has its neighbor's.
+        let held: Option<(u16, vt.Style)> = .None
         for x in 0..inner.w {
             let c = t.cell(y, x)
-            let style = t.style_at(y, x)
+            let tag = c.tag_bits()
+            let style = vt.Style.default()
+            if tag == vt.TAG_BG_PALETTE || tag == vt.TAG_BG_RGB {
+                style = t.style_at(y, x)
+            } else if held is .Some((id, same)) && id == c.style_id() {
+                style = same
+            } else {
+                style = t.style_at(y, x)
+                held = .Some((c.style_id(), style))
+            }
             let glyph: u32 = ' '
             let kind = c.width()
             if kind is .WideTail {
@@ -61,12 +72,11 @@ fn draw_cells(mut f: Frame, p: bphux.state.Pane, r: bphux.state.Rect, marks: Mar
                 // Half a character cannot be drawn: the pane ends in a blank of the same color.
                 glyph = ' '
             } else {
-                let cluster = t.grapheme_at(y, x)
-                if !cluster.is_empty() {
-                    glyph = f.cluster(move cluster)
-                } else {
-                    let point = c.codepoint()
-                    if point >= 32 { glyph = point }
+                let point = c.codepoint()
+                if point >= 32 { glyph = point }
+                if tag == vt.TAG_GRAPHEME {
+                    let cluster = t.grapheme_at(y, x)
+                    if !cluster.is_empty() { glyph = f.cluster(move cluster) }
                 }
             }
             if marks.selection is .Some(s) {
