@@ -75,7 +75,7 @@ test "what breaks a sequence off is kept" {
     std.test.assert_eq("letter", read_all("\x1b[1é"), "k0,0,0,c3a9,233")
     std.test.assert_eq("ss3", read_all(b"\x1bOx"), "k34,5,1,4f,111 k43,0,0,78,120")
     std.test.assert_eq("string", read_all(b"\x1b]0;t\x1b[A"), "k78,0,0,,-")
-    std.test.assert_eq("alt", read_all("\x1bé"), "k120,0,0,,- k0,0,0,c3a9,233")
+    std.test.assert_eq("alt", read_all("\x1bé"), "k0,4,0,c3a9,233")
     std.test.assert_eq("paste", read_all(b"\x1b[200~a\x1b\x1b[201~b"), "p611b k21,0,0,62,98")
 }
 
