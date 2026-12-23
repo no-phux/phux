@@ -309,3 +309,108 @@ fn many_runs_are_lost_and_changed_in_one_write() {
         assert_eq!(server.commits.get(), before + 2);
     });
 }
+
+/// However much piled up while it was away, a creator that reads gets all of
+/// it: a queue it never had a chance to empty does not cut it off.
+#[test]
+fn what_piled_up_while_it_was_away_is_sent_as_it_reads() {
+    run(async {
+        const MANY: usize = phux_server::creators::QUEUED_MESSAGES + 44;
+        for by_the_clock in [false, true] {
+            let server = Server::new();
+            server.reads_on.set(!by_the_clock);
+            let mut puppet = Puppet::new(&server, "evil.app").await;
+            let mut closed = Vec::new();
+            for n in 0..MANY {
+                let at = puppet.announce(&format!("t{n}"), &json!({})).await;
+                closed.push(key(&at));
+            }
+            let mut jobs = std::collections::BTreeSet::new();
+            // Once with stops alone, so that nothing else keeps it going.
+            for _ in 0..if by_the_clock { MANY } else { 0 } {
+                jobs.insert(crate::again::open_job(&server).to_string());
+                puppet.hear("block_start").await;
+            }
+            let proof = puppet.ready["proof"].clone();
+            drop(puppet);
+            settle().await;
+            for block in &closed {
+                Core::close(&server, *block).unwrap();
+            }
+            let mut back = Puppet::with(&server, "evil.app", proof).await;
+            let mut told = std::collections::BTreeSet::new();
+            let mut started = std::collections::BTreeSet::new();
+            for _ in 0..200 {
+                for message in back.heard().await {
+                    let block = message["block"].as_str().map(str::to_owned);
+                    match message["type"].as_str().unwrap() {
+                        "block_closed" => assert!(told.insert(block.unwrap())),
+                        "block_start" => {
+                            let block = &message["start"]["block"]["block"];
+                            assert!(started.insert(block.as_str().unwrap().to_owned()));
+                        }
+                        _ => {}
+                    }
+                }
+                let wakes = server.with(|registry, now| registry.wakes_at(now));
+                if let Some(at) = wakes.filter(|_| by_the_clock) {
+                    server.skip_to(at);
+                    server.with(phux_server::creators::Registry::retry);
+                }
+                if (told.len(), started.len()) == (MANY, jobs.len()) {
+                    break;
+                }
+            }
+            assert!(server.see(|registry| registry.is_connected(back.id)));
+            assert_eq!((told.len(), &started), (MANY, &jobs));
+            // Then there is nothing to wake for.
+            let next = server.with(|registry, now| registry.wakes_at(now));
+            assert_eq!(next, None);
+        }
+    });
+}
+
+/// What is not sent yet may be over before it is: a start that was stopped
+/// meanwhile is followed by its stop, and one that was closed is not sent.
+#[test]
+fn a_start_that_waits_is_still_right_when_it_is_sent() {
+    run(async {
+        let server = Server::new();
+        server.reads_on.set(false);
+        let mut puppet = Puppet::new(&server, "evil.app").await;
+        let blocks: Vec<_> = (0..phux_server::creators::QUEUED_MESSAGES)
+            .map(|_| crate::again::open_job(&server))
+            .collect();
+        let [closed, stopped] = [blocks[blocks.len() - 1], blocks[blocks.len() - 2]];
+        Core::close(&server, closed).unwrap();
+        Core::stop(
+            &server,
+            stopped,
+            phux_resource::creator::Stop::Ask { within_ms: 1 },
+        );
+        let mut all = puppet.heard().await;
+        server.with(phux_server::creators::Registry::retry);
+        all.extend(puppet.heard().await);
+        let about = |block: phux_core::block::BlockKey| {
+            let block = json!(block);
+            let mine = all
+                .iter()
+                .filter(|told| told["block"] == block || told["start"]["block"]["block"] == block);
+            let mine: Vec<_> = mine.cloned().collect();
+            types(&mine)
+                .into_iter()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(about(closed), ["block_closed"]);
+        assert_eq!(about(stopped), ["block_start", "block_stop"]);
+        assert_eq!(about(blocks[0]), ["block_start"]);
+        // The server is asked to look after the closed one's process, and not
+        // after one that its creator is about to hear of.
+        let stops = server.see(|registry| {
+            let news = registry.around().news.iter();
+            news.filter(|news| news.starts_with("Effect(Stop")).count()
+        });
+        assert_eq!(stops, 1);
+    });
+}

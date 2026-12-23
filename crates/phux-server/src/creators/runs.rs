@@ -301,6 +301,10 @@ impl<K: Keep, A: Around> Registry<K, A> {
             }
         }
         for (id, block, refused, external) in free {
+            if !self.has_room(id) {
+                self.send_later(id);
+                continue;
+            }
             if let Some(at) = self.registration_mut(id) {
                 at.waiting.remove(&block);
             }
@@ -354,6 +358,10 @@ impl<K: Keep, A: Around> Registry<K, A> {
         }
         let generation = at.generation;
         for ((block, run), gone) in due {
+            if !self.has_room(id) {
+                self.send_later(id);
+                return;
+            }
             self.told.insert((block, run), id);
             if let Some(at) = self.registration_mut(id) {
                 at.closed.insert((block, run));

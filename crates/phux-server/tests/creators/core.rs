@@ -38,6 +38,8 @@ pub struct Server {
     /// Writes that still work, when they are counted.
     pub works: Rc<Cell<Option<u32>>>,
     pub commits: Rc<Cell<u64>>,
+    /// Whether the registry hears of each line that is read.
+    pub reads_on: Rc<Cell<bool>>,
     /// The test calls `retry` itself.
     pub by_hand: Rc<Cell<bool>>,
 }
@@ -92,6 +94,7 @@ impl Server {
             servers: Rc::default(),
             works: Rc::default(),
             commits: Rc::default(),
+            reads_on: Rc::new(Cell::new(true)),
             by_hand: Rc::default(),
         };
         server.boot(Rest::default());
@@ -169,15 +172,19 @@ impl Server {
             Form::Outside => registry.connect(name, Box::new(peer)),
             Form::Linked => registry.connect_linked(name, Box::new(peer)),
         });
+        let server = self.clone();
+        let process = self.servers.get();
         tokio::task::spawn_local(async move {
             while let Some(line) = outgoing.next().await {
                 if send.send(line).await.is_err() {
                     return;
                 }
+                if server.servers.get() == process && server.reads_on.get() {
+                    server.with(|registry, now| registry.read_on(id, now));
+                }
             }
         });
         let server = self.clone();
-        let process = self.servers.get();
         tokio::task::spawn_local(async move {
             // It stops reading as soon as the registry gives it up.
             while let Some(line) = recv.recv().await {

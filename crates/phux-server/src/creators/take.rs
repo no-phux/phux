@@ -42,6 +42,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
         let ids: Vec<_> = self.conns.keys().copied().collect();
         for id in ids {
             self.pump(id, now);
+            self.read_on(id, now);
         }
         let unfit: Vec<_> = std::mem::take(&mut self.unfit).into_iter().collect();
         if !unfit.is_empty() {
@@ -49,13 +50,18 @@ impl<K: Keep, A: Around> Registry<K, A> {
         }
     }
 
-    /// When to call [`Self::retry`], if anything a creator said waits.
+    /// When to call [`Self::retry`], if anything a creator said waits, or
+    /// anything it is to be told.
     #[must_use]
     pub fn wakes_at(&self, now: Stamp) -> Option<Stamp> {
         let waiting = self.conns.values().filter(|conn| !conn.inbox.is_empty());
         let store_again = Stamp(now.as_millis() + STORE_AGAIN_MS);
         let wakes = waiting.map(|conn| conn.pace.rests_until(now).unwrap_or(store_again));
-        wakes.min_by_key(|at| at.as_millis())
+        // The server says when it was read ([`Self::read_on`]). This is for
+        // when it could not.
+        let is_unsent = self.conns.values().any(|conn| !conn.unsent.is_empty());
+        let send_again = is_unsent.then_some(store_again);
+        wakes.chain(send_again).min_by_key(|at| at.as_millis())
     }
 
     /// Whether to read on from a connection. While what it said waits, more
