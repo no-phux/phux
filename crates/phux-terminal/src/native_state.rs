@@ -347,6 +347,7 @@ fn requested_record_window(
 
 mod capture;
 mod manager;
+mod screen_only;
 
 #[cfg(test)]
 mod tests;

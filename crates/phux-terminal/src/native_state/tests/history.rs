@@ -1,4 +1,34 @@
+use libghostty_vt::{
+    fmt::{Format, Formatter},
+    snapshot::FeedDecoder,
+};
+
 use super::*;
+
+/// The first row a client shows once it has read `capture` up to READY.
+fn first_row(capture: &mut NativeManagedCapture) -> Result<String, Box<dyn std::error::Error>> {
+    let mut feed = FeedDecoder::new(MAX_NATIVE_PREFIX_BYTES)?;
+    feed.set_max_continuation_bytes(CONTINUATION_LIMIT)?;
+    let mut record = vec![0; capture.max_record_bytes()];
+    loop {
+        let chunk = capture.step(&mut record)?;
+        feed.feed(chunk.bytes)?;
+        if matches!(chunk.kind, NativeCheckpointChunkKind::Ready) {
+            break;
+        }
+    }
+    let mut ready = feed.ready()?;
+    let mut formatter = Formatter::new(ready.terminal_mut())?;
+    formatter.set_format(Format::Plain)?;
+    let text = formatter.format_alloc(None)?.to_vec();
+    let text = String::from_utf8(text)?;
+    Ok(text
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .trim_end()
+        .to_owned())
+}
 
 #[test]
 fn image_payload_is_a_zero_row_history_unit_not_finish() {
@@ -24,10 +54,10 @@ fn image_payload_is_a_zero_row_history_unit_not_finish() {
     assert_eq!(finish.rows, 0);
 }
 
-/// The full retained-storage cap is checked before READY, not after handing
-/// a client a history cursor which cannot finish. The source stays usable.
+/// A snapshot over the retained-storage cap cannot hand out a history cursor
+/// that finishes, so the pane comes with its screen. The source stays as it was.
 #[test]
-fn over_cap_image_snapshot_refuses_capture_without_poisoning_the_terminal() {
+fn over_cap_image_snapshot_is_captured_as_a_screen_without_harming_the_terminal() {
     let mut terminal = GhosttyTerminal::new(20, 4).unwrap();
     phux_vt::kitty_replay::configure_terminal_for_kitty_graphics(&mut terminal).unwrap();
     // Fill almost the entire 64 MiB image budget using 48 KiB records. Their
@@ -40,10 +70,15 @@ fn over_cap_image_snapshot_refuses_capture_without_poisoning_the_terminal() {
             .vt_write(format!("\x1b_Ga=T,f=24,s=128,v=128,i={id},q=2;{pixels}\x1b\\").as_bytes());
     }
     let mut manager = NativeTerminalManager::new(terminal, 1).unwrap();
-    assert_eq!(
-        manager.capture(BootstrapLimits::default()).unwrap_err(),
-        NativeStateError::LimitExceeded
-    );
+    manager.vt_write(b"\x1b[Hstill here");
+    let mut capture = manager
+        .capture(BootstrapLimits::default())
+        .expect("the screen alone fits");
+    assert!(matches!(
+        first_row(&mut capture).as_deref(),
+        Ok("still here")
+    ));
+    manager.abort_generation_capture(capture);
     assert!(
         manager
             .try_terminal()
@@ -346,21 +381,21 @@ fn repeated_kitty_image_redraws_stay_within_negotiated_history_page_limit() -> a
 /// The narrower the terminal, the more rows the engine keeps in one record.
 #[test]
 fn a_record_with_too_many_rows_for_a_page_does_not_refuse_the_capture() {
-    let mut terminal = GhosttyTerminal::new(10, 4).unwrap();
-    terminal
-        .set_continuation_max_bytes(CONTINUATION_LIMIT)
-        .unwrap();
-    let mut manager = NativeTerminalManager::new(terminal, 2).unwrap();
+    let mut thin = terminal(10, 4);
+    assert!(thin.set_scrollback_max_lines(Some(20_000)).is_ok());
+    let Ok(mut manager) = NativeTerminalManager::new(thin, 2) else {
+        panic!("a native manager");
+    };
     for row in 0..12_000 {
         manager.vt_write(format!("{row}\r\n").as_bytes());
     }
     let (cursor, max_bytes, max_rows) =
         install_leased_generation(&mut manager, BootstrapLimits::default());
-    let refused = drain_generation(&manager, &cursor, 0, max_bytes, max_rows).unwrap_err();
+    let refused = drain_generation(&manager, &cursor, 0, max_bytes, max_rows);
     assert!(
         matches!(
             refused,
-            NativeStateError::OutOfSpace { required_rows, .. } if required_rows > max_rows as usize
+            Err(NativeStateError::OutOfSpace { required_rows, .. }) if required_rows > max_rows as usize
         ),
         "{refused:?}"
     );
