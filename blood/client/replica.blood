@@ -104,13 +104,7 @@ pub fn Replica.apply(mut r: Replica, kind: u8, body: [u8]) {
         let sent = std.mem.take(mut r.sent)
         if r.native { r.restore(sent, field(body, 4)) } else { r.replay(unpadded(sent, r.size.1)) }
         if r.unreadable { r.phase = .Waiting; return }
-        // Packed at once, so that the next pane to arrive can use the pages.
-        if !r.shown { let _ = r.screen.compress_cold_scrollback(1000) }
-        r.again = r.shown
-        r.shown = true
-        let dropped: Vec<vt.Event> = []
-        r.screen.drain_events(mut dropped)
-        r.phase = .Live
+        r.published()
     } else if kind == RESOURCE_OUTPUT {
         if !(r.phase is .Live) || generation(body, 4, 5) != r.gen { r.stale_frames += 1; return }
         let seq = uint(body, 2)
@@ -125,9 +119,7 @@ pub fn Replica.apply(mut r: Replica, kind: u8, body: [u8]) {
             o.past.hear(field(body, 3) ?? b"")
             r.older = .Some(move o)
         }
-        // The server's terminal answers queries; a replica must drop its own replies.
-        let dropped: Vec<vt.Event> = []
-        r.screen.drain_events(mut dropped)
+        r.drop_replies()
     } else if kind == BOOTSTRAP_TOMBSTONE {
         if generation(body, 2, 3) == r.gen { r.phase = .Waiting; r.older = .None }
     } else if kind == HISTORY_TOMBSTONE {
@@ -136,6 +128,22 @@ pub fn Replica.apply(mut r: Replica, kind: u8, body: [u8]) {
     } else if kind == RESOURCE_CLOSED {
         r.closed = true
     }
+}
+
+/// A whole screen is there.
+fn Replica.published(mut r: Replica) {
+    // Packed at once, so that the next pane to arrive can use the pages.
+    if !r.shown { let _ = r.screen.compress_cold_scrollback(1000) }
+    r.again = r.shown
+    r.shown = true
+    r.drop_replies()
+    r.phase = .Live
+}
+
+/// The server's terminal answers queries; a replica must drop its own replies.
+fn Replica.drop_replies(mut r: Replica) {
+    let dropped: Vec<vt.Event> = []
+    r.screen.drain_events(mut dropped)
 }
 
 /// Shows the screen that `sent` draws.

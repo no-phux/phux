@@ -1,0 +1,22 @@
+/// What is typed, in the one form that 2.0 has for it: what kind of event it is, then the event as
+/// 1.x sends it.
+namespace bphux
+
+pub enum Typed { Key { key: bphux.state.Key }, Paste { text: Vec<u8>, trusted: bool }, Mouse { mouse: bphux.state.Mouse }, Focus { gained: bool } }
+
+/// The bytes of an event.
+pub fn Typed.bytes(t: Typed) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    match t {
+        .Key { key } => { out.push_byte(0); out.push_bytes(key_event(key)) },
+        .Mouse { mouse } => { let (x, y) = middle(mouse); out.push_byte(1); out.push_bytes(mouse_event(mouse, x, y)) },
+        .Paste { text, trusted } => { out.push_byte(3); out.push_bytes(paste_event(text, trusted)) },
+        .Focus { gained } => { out.push_byte(2); out.push_byte(if gained { 0 } else { 1 }) },
+    }
+    out
+}
+
+/// What kind of input it is to a 2.0 server.
+pub fn Typed.act(t: Typed) -> u8 {
+    match t { .Key { .. } => bphux.two.TYPED, .Paste { .. } => bphux.two.PASTED, .Mouse { .. } => bphux.two.POINTER, .Focus { .. } => bphux.two.FOCUS }
+}

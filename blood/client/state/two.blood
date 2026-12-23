@@ -1,0 +1,280 @@
+/// A session of a 2.0 server as the rest of this client knows one. `bphux.two` keeps the records;
+/// here they become tabs and panes, and what was typed goes out in 2.0's frames.
+namespace bphux.state
+
+/// Speaks 2.0 from now on, to a server that is not greeted yet.
+pub fn Core.meet(mut c: Core, move l: bphux.two.Link) {
+    bphux.two.hello(mut c.out, "bphux/0.1.0")
+    c.two = .Some(move l)
+    if c.role != 0 || c.locked { c.client.connection = .Ended { why: "--viewer, --take and --lock-size are not in this client for a 2.0 server yet" } }
+}
+
+/// The number a pane goes by here. A block that this client may not see has none of its own.
+fn number_of(v: bphux.two.View, block: bphux.two.Key) -> u32 {
+    if v.row(block) is .Some(r) { if r.block.alias > 0 && r.block.alias < 0x80000000 { return r.block.alias.to_u32() } }
+    0x80000000u32 | (block.lo & 0x7FFFFFFF).to_u32()
+}
+
+fn Core.block_of(c: Core, id: PaneId) -> Option<bphux.two.Key> {
+    let i = c.pane_at(id)?
+    try { .Some(bphux.two.Key.of(c.client.panes[i].key)?) } catch { std.Malformed { .. } => .None }
+}
+
+fn Core.pane_of(c: Core, block: bphux.two.Key) -> Option<u64> {
+    let key = block.bytes()
+    c.client.panes.find_index { p => p.key == key }
+}
+
+fn Core.frame_two(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
+    if kind == bphux.PING { bphux.pong(mut c.out, bphux.uint(body, 1)); return }
+    if kind == bphux.DETACHED {
+        let said = text_of(body, 2)
+        let why = detach_reason(bphux.uint(body, 1))
+        c.finish(if why.is_empty() || said.is_empty() { why } else { "detached: ${one_line(said)}" })
+        return
+    }
+    // The older version was refused before; this server knows neither.
+    if kind == bphux.ERROR && bphux.uint(body, 2) == VERSION_REFUSED { c.other_version = true; return }
+    let .Some(l) = std.mem.take(mut c.two) else { return }
+    let news = l.hear(mut c.out, c.seed, kind, body)?
+    c.two = .Some(move l)
+    match news {
+        .Nothing => {},
+        .Changed => c.show_two(),
+        .Gone => c.finish(detach_reason(2)),
+        .Refused { why } => { c.client.connection = .Ended { why: one_line(why) } },
+        .Say { text } => c.say(.Warning, one_line(text)),
+        .Picture { block } => c.picture(block, kind, body),
+        .Over { block, why } => c.view_over(block, one_line(why)),
+    }
+}
+
+/// The server's refusal of a version it does not speak.
+const VERSION_REFUSED: u64 = 1
+
+fn Core.picture(mut c: Core, block: bphux.two.Key, kind: u8, body: [u8]) {
+    let .Some(i) = c.pane_of(block) else { return }
+    c.client.panes[i].printed_ns = c.now_ns
+    if !c.client.panes[i].replica.view_frame(kind, body) {
+        let .Some(l) = std.mem.take(mut c.two) else { return }
+        l.look_again(mut c.out, block)
+        c.two = .Some(move l)
+        return
+    }
+    if kind == bphux.two.CUT_READY { c.client.panes[i].scroll = 0; c.loose = true }
+    if kind == bphux.two.OUTPUT {
+        let id = c.client.panes[i].id.clone()
+        for text in c.client.panes[i].scan.feed(bphux.field(body, 6) ?? b"") { c.program_copy(id, text) }
+    }
+}
+
+/// What a block showed last stays. One that never showed anything says why.
+fn Core.view_over(mut c: Core, block: bphux.two.Key, why: str) {
+    let .Some(i) = c.pane_of(block) else { return }
+    if c.client.panes[i].replica.drawable() { c.say(.Warning, "${c.client.panes[i].title}: ${why}") } else { c.client.panes[i].replica.note(why) }
+}
+
+/// Makes tabs and panes of the session as it is now.
+fn Core.show_two(mut c: Core) {
+    let .Some(l) = std.mem.take(mut c.two) else { return }
+    if l.mirror.view is .Some(v) {
+        c.client.connection = .Attached
+        c.placed = true
+        c.client.session = SessionRow { id: 1, name: v.session.name.clone(), tabs: v.session.tabs.len() }
+        c.client.sessions = [c.client.session.clone()]
+        c.show_tabs(l, v)
+        c.show_box(l, v)
+        c.show_panes(v)
+    }
+    c.two = .Some(move l)
+}
+
+fn Core.show_tabs(mut c: Core, l: bphux.two.Link, v: bphux.two.View) {
+    let screen = l.own.screen(v)
+    let tabs: Vec<Tab> = []
+    let active: u64 = 0
+    let last: Option<u64> = .None
+    let before = l.own.last_tab(v)
+    for key in v.session.tabs {
+        let .Some(s) = l.own.whole_tab(v, key) else { continue }
+        let .Some(t) = v.tab(key) else { continue }
+        if screen is .Some(now) { if now.tab == .Some(key) { active = tabs.len() } }
+        if before == .Some(key) { last = .Some(tabs.len()) }
+        tabs.push(tab_of(v, s, key, t.name, t.locked))
+    }
+    // A block in no tab that is shown by itself has a tab here, and nowhere else.
+    if screen is .Some(s) { if s.tab is .None && !s.spots.is_empty() { active = tabs.len(); tabs.push(tab_of(v, s, s.spots[0].drawn, "", true)) } }
+    c.client.tabs = move tabs
+    c.client.active = active
+    c.client.last_tab = last ?? active
+}
+
+fn tab_of(v: bphux.two.View, s: bphux.two.Screen, key: bphux.two.Key, name: str, locked: bool) -> Tab {
+    let at: u64 = 0
+    // A popup may have the keyboard; the tab keeps its own.
+    let focus = s.focus
+    if !s.spots.any({ x => x.drawn == focus }) && !s.spots.is_empty() { focus = s.spots[0].drawn }
+    Tab { id: key.bytes().view_of().to_vec(), name: name.clone(), root: node_of(v, s.layout, s.spots, mut at), locked, focus: PaneId.local(number_of(v, focus)), zoomed: s.zoomed }
+}
+
+fn node_of(v: bphux.two.View, l: bphux.two.Layout, spots: Vec<bphux.two.Spot>, mut at: u64) -> Node {
+    match l {
+        .Leaf { .. } => {
+            let s: view bphux.two.Spot = spots[at]
+            at += 1
+            let entries: Vec<Entry> = []
+            let shown: u64 = 0
+            for b in s.strip {
+                let drawn = if b == s.member { shown = entries.len(); s.drawn } else { b }
+                entries.push(Entry { entry: b.bytes().view_of().to_vec(), pane: PaneId.local(number_of(v, drawn)) })
+            }
+            .Leaf { slot: Slot { entries, shown, stored: shown } }
+        },
+        .Split { dir, share, first, second } => {
+            let a = node_of(v, first, spots, mut at)
+            let b = node_of(v, second, spots, mut at)
+            .Split { dir, ratio: share.to_f64() / bphux.two.WHOLE.to_f64(), first: a, second: b }
+        },
+    }
+}
+
+/// The popup on top is this client's box. Those under it wait for their turn.
+fn Core.show_box(mut c: Core, l: bphux.two.Link, v: bphux.two.View) {
+    c.client.popup = .None
+    let .Some(s) = l.own.screen(v) else { return }
+    if s.floating.is_empty() { return }
+    let top = s.floating[s.floating.len() - 1]
+    let title = if v.row(top) is .Some(r) { r.block.name.clone() } else { "" }
+    c.client.popup = .Some(Popup { pane: PaneId.local(number_of(v, top)), title })
+}
+
+/// A pane for every block of a tab, and for the box. What one showed last is kept while it is not on
+/// screen.
+fn Core.show_panes(mut c: Core, v: bphux.two.View) {
+    let here: Vec<bphux.two.Key> = []
+    for t in v.tabs { here.append_move(t.layout.blocks()) }
+    for r in v.blocks { if !here.contains(r.block.key) { here.push(r.block.key) } }
+    let old = std.mem.take(mut c.client.panes)
+    old.retain { p => here.any({ k => k.bytes() == p.key }) }
+    c.client.panes = move old
+    for k in here {
+        let i = c.pane_of(k) ?? {
+            c.client.panes.push(Pane { id: PaneId.local(number_of(v, k)), key: k.bytes().view_of().to_vec(), replica: bphux.Replica.new(80, 24) })
+            c.client.panes.len() - 1
+        }
+        let .Some(r) = v.row(k) else { continue }
+        c.client.panes[i].id = PaneId.local(number_of(v, k))
+        c.client.panes[i].title = r.block.name.clone()
+        c.client.panes[i].program_title = if r.live.status is .Some(s) { s.title.clone() } else { "" }
+        c.client.panes[i].cwd = if r.live.status is .Some(s) { s.directory.clone() } else { "" }
+        c.client.panes[i].holder = if r.live.lease is .Some(h) { .Some(c.is_us(h.0)) } else { .None }
+        c.client.panes[i].down = r.live.down is .Some(_)
+    }
+}
+
+fn Core.is_us(c: Core, client: u64) -> bool { if c.two is .Some(l) { l.own.us == .Some(client) } else { client == c.me } }
+
+/// Opens, sizes and closes views as the screen now is.
+fn Core.fit_two(mut c: Core, spots: [Spot]) {
+    let at: Vec<(bphux.two.Key, u64, u64)> = []
+    for s in spots { if c.block_of(s.pane) is .Some(k) { at.push((k, s.rect.w, s.rect.h)) } }
+    let .Some(l) = std.mem.take(mut c.two) else { return }
+    l.trim(mut c.out)
+    for s in at { l.fit(mut c.out, s.0, s.1, s.2) }
+    c.two = .Some(move l)
+}
+
+fn Core.put_two(mut c: Core, pane: PaneId, t: bphux.Typed) {
+    let .Some(k) = c.block_of(pane) else { return }
+    let .Some(l) = std.mem.take(mut c.two) else { return }
+    l.put(mut c.out, k, t.act(), t.bytes())
+    c.two = .Some(move l)
+}
+
+/// After any change: which program has the focus, and what the person sees.
+fn Core.settle_two(mut c: Core) {
+    c.pack_history()
+    c.fit_popup()
+    let focus: Option<PaneId> = if c.client.focused { c.focused() } else { .None }
+    if focus is .Some(p) { if c.pane_at(p) is .Some(i) { c.client.panes[i].seen = true } }
+    if focus != c.told {
+        if c.told.clone() is .Some(p) { c.put_two(p, .Focus { gained: false }) }
+        if focus is .Some(p) { c.put_two(p, .Focus { gained: true }) }
+        c.told = move focus
+    }
+    let .Some(l) = std.mem.take(mut c.two) else { return }
+    l.tell(mut c.out, c.client.focused)
+    c.two = .Some(move l)
+}
+
+/// Gives a pane the keyboard, wherever it is.
+fn Core.focus_two(mut c: Core, id: PaneId) -> bool {
+    let k = c.block_of(id) ?? { return false }
+    let .Some(l) = std.mem.take(mut c.two) else { return false }
+    let done = if l.mirror.view is .Some(v) { l.own.focus(v, k) } else { false }
+    c.two = .Some(move l)
+    if done { c.show_two() }
+    done
+}
+
+fn Core.select_two(mut c: Core, index: u64) {
+    if index >= c.client.tabs.len() || index == c.client.active { return }
+    let k = try { bphux.two.Key.of(c.client.tabs[index].id)? } catch { std.Malformed { .. } => { return } }
+    let .Some(l) = std.mem.take(mut c.two) else { return }
+    if l.mirror.view is .Some(v) { let _ = l.own.show_tab(v, k) }
+    c.two = .Some(move l)
+    c.show_two()
+}
+
+/// Does what is done otherwise with a 2.0 server. False for what is only about this client's own
+/// view, which is the same for both.
+fn Core.act_two(mut c: Core, a: Action) -> bool {
+    match a {
+        .SendKey { key } => {
+            if !(key.press is .Release) { c.scroll_to(.Bottom) }
+            for p in c.typed_into() { c.put_two(p, .Key { key: key.clone() }) }
+        },
+        .Paste { text } => { for p in c.typed_into() { c.put_two(p, .Paste { text: text.clone(), trusted: true }) } },
+        .PasteTo { pane, text } => c.put_two(pane, .Paste { text: std.bytes.of_str(text), trusted: false }),
+        .SendMouse { pane, mouse } => c.put_two(pane, .Mouse { mouse }),
+        .FocusDirection { to } => { if c.beside_two(to) is .Some(p) { let _ = c.focus_two(p) } },
+        .LastPane => { if c.last_two() is .Some(p) { let _ = c.focus_two(p) } },
+        .ToggleZoom => c.zoom_two(),
+        .Detach => { if c.client.connection is .Attached { bphux.detach(mut c.out) } else { c.finish(""); c.clean = false } },
+        .SwitchSession { name } => { if name != c.client.session.name { c.go = .Some(.Name { name: name.clone() }) } },
+        .NewSession { name } => { c.go = .Some(.Create { name: name.clone() }) },
+        // The two that are asked for by themselves need no word about it.
+        .ListFolder { .. } | .FindPaths { .. } => {},
+        .CopyText { .. } | .Show { .. } | .Dismiss | .SetCopy { .. } | .LeaveCopy | .SetMode { .. } | .SetPending { .. } | .ToggleSidebar | .ToggleSync
+        | .ShowAgents { .. } | .ShowAgentsOn { .. } | .FoldProject { .. } | .ReloadConfig | .TellTerminal { .. } | .WindowFocus { .. } | .Redraw | .Bound { .. }
+        | .Say { .. } | .Unsupported { .. } | .Scroll { .. } | .ScrollToTop | .ScrollToBottom | .FocusPane { .. } | .NextPane | .PreviousPane | .NextSplitTab
+        | .PreviousSplitTab | .SelectTab { .. } | .NextTab | .PreviousTab | .LastTab => return false,
+        _ => c.say(.Warning, "that is not in this client for a 2.0 server yet"),
+    }
+    true
+}
+
+fn Core.id_of(c: Core, block: Option<bphux.two.Key>) -> Option<PaneId> {
+    let i = c.pane_of(block?)?
+    .Some(c.client.panes[i].id.clone())
+}
+
+fn Core.beside_two(c: Core, to: Direction) -> Option<PaneId> {
+    let .Some(l) = c.two else { return .None }
+    let .Some(v) = l.mirror.view else { return .None }
+    c.id_of(l.own.look(v, to))
+}
+
+fn Core.last_two(c: Core) -> Option<PaneId> {
+    let .Some(l) = c.two else { return .None }
+    let .Some(v) = l.mirror.view else { return .None }
+    c.id_of(l.own.last_block(v))
+}
+
+fn Core.zoom_two(mut c: Core) {
+    let on = match c.client.tab() { .Some(t) => !t.zoomed, .None => return }
+    let .Some(l) = std.mem.take(mut c.two) else { return }
+    if l.mirror.view is .Some(v) { let _ = l.own.zoom(v, on) }
+    c.two = .Some(move l)
+    c.show_two()
+}

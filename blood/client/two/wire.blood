@@ -178,12 +178,12 @@ pub fn apply(mut out: std.bytes.Bytes, request: u32, operation: Key, r: Request)
     bphux.put_frame(mut out, APPLY, body)
 }
 
-/// Of HELLO_OK: this client's number, and the host.
+/// Of HELLO_OK: the host, the server process and this client's number there.
 @derive(Copy, Eq, Show)
-pub struct Welcome { pub host: Key, pub client: u64 }
+pub struct Welcome { pub host: Key, pub server: Key, pub client: u64 }
 
 pub fn welcome(body: [u8]) -> Welcome fails { std.Malformed } {
-    Welcome { host: Key.of(bphux.field(body, 12) ?? b"")?, client: bphux.uint(body, 13) }
+    Welcome { host: Key.of(bphux.field(body, 12) ?? b"")?, server: Key.of(bphux.field(body, 5) ?? b"")?, client: bphux.uint(body, 13) }
 }
 
 /// The key, stream and number of the event form in VIEW_OPENED. A view that takes none is only

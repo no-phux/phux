@@ -166,7 +166,7 @@ test "a new session is asked for as on the Rust side" {
 test "what a server says of a connection and a view is read" {
     provide { std.sys.Host } {
         let w = welcome(body_of("HELLO_OK"))?
-        assert w == Welcome { host: HOST, client: 4 }
+        assert w.host == HOST && w.client == 4 && !w.server.is_zero()
         let o = opened(body_of("VIEW_OPENED"))?
         assert o == Opened { request: 9, stream: 3, events: .None }
         let list = std.bytes.Bytes.new()

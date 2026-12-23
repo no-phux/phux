@@ -1,0 +1,43 @@
+/// A 2.0 view of a terminal, drawn: a picture of it, and then its output.
+namespace bphux
+
+/// Applies one frame of the view. False when something of it was lost, and it must be opened again.
+pub fn Replica.view_frame(mut r: Replica, kind: u8, body: [u8]) -> bool {
+    let cut = uint(body, 4)
+    if kind == two.CUT_BEGIN {
+        // No cut is 0 here: a generation of 0 is a terminal that was never drawn.
+        r.gen = Generation { stream: uint(body, 2), bootstrap: cut + 1 }
+        r.seq = uint(body, 5)
+        r.size = match two.sized(field(body, 6) ?? b"") { .Some(s) => (s.1, s.0), .None => (r.screen.rows(), r.screen.cols()) }
+        r.sent.clear()
+        r.older = .None
+        r.native = false
+        r.phase = .Staging
+        return true
+    }
+    if cut + 1 != r.gen.bootstrap || uint(body, 2) != r.gen.stream { r.stale_frames += 1; return true }
+    if kind == two.CUT_CHUNK { r.sent.push_bytes(field(body, 6) ?? b"") }
+    else if kind == two.CUT_READY {
+        let sent = std.mem.take(mut r.sent)
+        r.replay(sent)
+        r.published()
+    } else if kind == two.OUTPUT {
+        if !(r.phase is .Live) { r.stale_frames += 1; return true }
+        let seq = uint(body, 5)
+        // Skipping bytes would corrupt the screen silently.
+        if seq != r.seq + 1 { return false }
+        r.seq = seq
+        r.screen.feed(field(body, 6) ?? b"")
+        r.drop_replies()
+    }
+    true
+}
+
+/// Shows a line of text and nothing else, such as why there is no terminal.
+pub fn Replica.note(mut r: Replica, text: str) {
+    let next = blank(r.screen.rows(), r.screen.cols())
+    next.feed(std.bytes.of_str(text))
+    r.screen = move next
+    r.gen = Generation { stream: 0, bootstrap: 1 }
+    r.phase = .Live
+}

@@ -1,0 +1,148 @@
+/// A core that speaks 2.0: a session of two terminals side by side.
+namespace bphux.state
+
+const S: bphux.two.Key = bphux.two.Key { hi: 1, lo: 1 }
+const T: bphux.two.Key = bphux.two.Key { hi: 1, lo: 2 }
+const A: bphux.two.Key = bphux.two.Key { hi: 1, lo: 3 }
+const B: bphux.two.Key = bphux.two.Key { hi: 1, lo: 4 }
+
+fn leaf_json(k: bphux.two.Key) -> str { "{\"leaf\":{\"blocks\":[\"${k.text()}\"],\"front\":0}}" }
+
+fn block_json(k: bphux.two.Key, alias: u64) -> str {
+    "{\"block\":{\"key\":\"${k.text()}\",\"alias\":${alias},\"session\":\"${S.text()}\",\"home\":\"here\",\"facts\":{},\"made_by\":{\"creator\":\"phux.terminal\",\"flavor\":\"shell\"},\"name\":\"n${alias}\",\"run\":{\"id\":1,\"state\":\"running\"}}}"
+}
+
+fn session_json() -> str {
+    let layout = "{\"split\":{\"axis\":\"row\",\"share\":5000,\"first\":${leaf_json(A)},\"second\":${leaf_json(B)}}}"
+    let tab = "{\"key\":\"${T.text()}\",\"session\":\"${S.text()}\",\"locked\":false,\"layout\":${layout}}"
+    "{\"host\":\"${S.text()}\",\"server\":\"${S.text()}\",\"view\":4,\"live\":0,\"session\":{\"key\":\"${S.text()}\",\"name\":\"work\",\"tabs\":[\"${T.text()}\"]},\"tabs\":[${tab}],\"blocks\":[${block_json(A, 1)},${block_json(B, 2)}],\"closes\":[],\"left\":[]}"
+}
+
+fn frame(fields: Vec<(u64, Vec<u8>)>) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    for f in fields { bphux.put_field(mut b, f.0, f.1) }
+    b
+}
+
+fn num(n: u64, width: u64) -> Vec<u8> { bphux.be(n, width).view_of().to_vec() }
+
+/// What goes out, kind by kind, and then nothing is waiting.
+fn gone_out(mut c: Core) -> Vec<(u8, Vec<u8>)> {
+    let all: Vec<(u8, Vec<u8>)> = []
+    let at: u64 = 0
+    while (bphux.frame_len(c.out, at) ?? .None) is .Some(n) {
+        all.push((c.out.view_of()[at + 4], c.out.view_of()[at + 5..at + 4 + n].to_vec()))
+        at += 4 + n
+    }
+    c.out.clear()
+    all
+}
+
+fn met() -> Core fails { std.Malformed } {
+    let c = Core.new(81, 24, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+    c.meet(bphux.two.Link.new("work"))
+    c.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4))]))?
+    c.apply(bphux.two.APPLIED, frame([(1, num(1, 4)), (4, std.bytes.of_str("{\"session\":\"${S.text()}\",\"tabs\":[],\"blocks\":[],\"views\":[]}"))]))?
+    c.apply(bphux.two.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(session_json()))]))?
+    c
+}
+
+/// Both panes are drawn, and the view of the first is open on stream 9.
+fn open_first(mut c: Core) fails { std.Malformed } {
+    c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 40, h: 23 } }, Spot { pane: PaneId.local(2), rect: Rect { x: 41, w: 40, h: 23 } }])
+    let asked = gone_out(mut c)
+    let first = asked.find_index({ f => f.0 == bphux.two.VIEW_OPEN }) ?? { return }
+    let input = std.bytes.Bytes.new()
+    input.push_u16_be(16)
+    input.push_str("terminal.event/1")
+    c.apply(bphux.two.VIEW_OPENED, frame([(1, (bphux.field(asked[first].1, 1) ?? b"").to_vec()), (2, num(9, 8)), (7, input.view_of().to_vec())]))?
+    let size = std.bytes.Bytes.new()
+    size.push_u32_be(40)
+    size.push_u32_be(23)
+    size.push_u32_be(0)
+    size.push_str("cells")
+    c.apply(bphux.two.CUT_BEGIN, frame([(2, num(9, 8)), (4, num(0, 4)), (5, num(7, 8)), (6, size.view_of().to_vec())]))?
+    c.apply(bphux.two.CUT_CHUNK, frame([(2, num(9, 8)), (4, num(0, 4)), (5, num(0, 4)), (6, std.bytes.of_str("$ hel"))]))?
+}
+
+test "a 2.0 session is tabs and panes like any other" {
+    let c = met()?
+    assert c.client.connection is .Attached && c.placed && c.client.session.name == "work"
+    assert c.client.tabs.len() == 1 && c.client.panes.len() == 2
+    let slots = c.client.tabs[0].root.slots()
+    assert slots.len() == 2 && slots[0].pane() == PaneId.local(1) && slots[1].pane() == PaneId.local(2)
+    assert c.client.tabs[0].focus == PaneId.local(1)
+    c.act(.FocusDirection { to: .Right })
+    assert c.client.tabs[0].focus == PaneId.local(2)
+    c.act(.ToggleZoom)
+    // The whole tab is still known; what is drawn of it is up to `zoomed`.
+    assert c.client.tabs[0].zoomed && c.client.tabs[0].root.slots().len() == 2
+    c.act(.LastPane)
+    assert c.client.tabs[0].focus == PaneId.local(1) && !c.client.tabs[0].zoomed
+}
+
+test "a view's picture is shown once it is whole, and its output follows" {
+    let c = met()?
+    open_first(mut c)?
+    let i = c.pane_at(PaneId.local(1)) ?? 9
+    assert !c.client.panes[i].replica.text().contains("hel")
+    c.apply(bphux.two.CUT_READY, frame([(2, num(9, 8)), (4, num(0, 4))]))?
+    assert c.client.panes[i].replica.drawable() && c.client.panes[i].replica.screen.cols() == 40
+    c.apply(bphux.two.OUTPUT, frame([(2, num(9, 8)), (4, num(0, 4)), (5, num(8, 8)), (6, std.bytes.of_str("lo"))]))?
+    // Out of date, by its picture.
+    c.apply(bphux.two.OUTPUT, frame([(2, num(9, 8)), (4, num(3, 4)), (5, num(9, 8)), (6, std.bytes.of_str("no"))]))?
+    assert c.client.panes[i].replica.text().starts_with("$ hello")
+    let _ = gone_out(mut c)
+    // One that was lost is not passed over: the view starts again.
+    c.apply(bphux.two.OUTPUT, frame([(2, num(9, 8)), (4, num(0, 4)), (5, num(11, 8)), (6, std.bytes.of_str("no"))]))?
+    let again = gone_out(mut c)
+    assert again.len() == 2 && again[0].0 == bphux.two.VIEW_CLOSE && again[1].0 == bphux.two.VIEW_OPEN
+}
+
+test "what is typed goes to the view of the pane with the keyboard, in order" {
+    let c = met()?
+    open_first(mut c)?
+    c.act(.SendKey { key: Key { code: 20, text: "a" } })
+    c.act(.Paste { text: [104, 105] })
+    let out = gone_out(mut c)
+    assert out.len() == 2 && out[0].0 == bphux.two.INPUT && out[1].0 == bphux.two.INPUT
+    assert bphux.uint(out[0].1, 2) == 9 && bphux.uint(out[0].1, 4) == 1 && bphux.uint(out[1].1, 4) == 2
+    assert (bphux.field(out[1].1, 7) ?? b"") == b"\x03\x00\x00\x00\x00\x02hi"
+}
+
+test "nothing of 1.x is ever sent to a 2.0 server" {
+    let c = met()?
+    open_first(mut c)?
+    let pane = PaneId.local(1)
+    for a in [
+        Action.Signal { signal: .Kill }, .TakeInput, .Find { text: "x" }, .ListFolder { path: "/", host: "" }, .ShowHidden,
+        .RenameSession { name: "x" }, .KillSession, .LockSize { locked: true }, .Answer { pane: pane.clone(), id: "q", text: .None }, .ReadClipboard { pane }, .Detach,
+    ] {
+        c.act(a)
+        c.settle()
+    }
+    for f in gone_out(mut c) { assert f.0 == bphux.DETACH || f.0 >= bphux.two.APPLY && f.0 <= bphux.two.SHOWING }
+    c.apply(bphux.DETACHED, frame([(1, [0])]))?
+    assert c.client.connection is .Ended { why } && why.is_empty() && c.clean
+}
+
+test "a view that never came says why where it would be" {
+    let c = met()?
+    c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 40, h: 23 } }])
+    let asked = gone_out(mut c)
+    let first = asked.find_index({ f => f.0 == bphux.two.VIEW_OPEN }) ?? { assert false; return }
+    c.apply(bphux.ERROR, frame([(1, (bphux.field(asked[first].1, 1) ?? b"").to_vec()), (2, num(7, 2)), (3, std.bytes.of_str("it has no screen"))]))?
+    let i = c.pane_at(PaneId.local(1)) ?? 9
+    assert c.client.panes[i].replica.text().contains("it has no screen")
+}
+
+test "a server that refuses the version is greeted with the other" {
+    let refusal = frame([(2, num(1, 2)), (3, std.bytes.of_str("incompatible protocol: client offered 1.1.0"))])
+    let old = Core.new(80, 24, [])
+    old.apply(bphux.ERROR, refusal)?
+    assert old.other_version && !(old.client.connection is .Ended { .. })
+    let new = Core.new(80, 24, [])
+    new.meet(bphux.two.Link.new("work"))
+    new.apply(bphux.ERROR, refusal)?
+    assert new.other_version
+}

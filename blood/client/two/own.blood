@@ -141,6 +141,16 @@ pub fn Own.screen_in(o: Own, v: View, tab: Key) -> Option<Screen> {
     .Some(o.draw(v, now))
 }
 
+/// The same with every spot of it, also while one is zoomed.
+pub fn Own.whole_tab(o: Own, v: View, tab: Key) -> Option<Screen> {
+    let now = o.now_in(v, tab)?
+    let zoomed = now.zoomed
+    now.zoomed = false
+    let s = o.draw(v, now)
+    s.zoomed = zoomed
+    .Some(s)
+}
+
 /// What to tell the server about it. `seen`: a person can see this client now.
 pub fn Own.showing(o: Own, v: View, seen: bool) -> Showing {
     let .Some(s) = o.screen(v) else { return Showing { session: v.session.key } }

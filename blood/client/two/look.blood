@@ -1,0 +1,126 @@
+/// The view that this client has of each block it draws, and what goes into it.
+namespace bphux.two
+
+@derive(Copy, Eq, Show)
+enum Way {
+    /// Not asked for on this connection.
+    None,
+    Asked { request: u32 },
+    /// `events` is the number of the event form, if it takes any.
+    Open { stream: u64, events: Option<u64> },
+    /// Refused, or over. It is asked for again once the block has another run.
+    Over,
+}
+
+struct Look {
+    block: Key,
+    view: Way = .None,
+    /// The size it is drawn at, and the one the server was told.
+    size: (u64, u64),
+    told: (u64, u64),
+    /// The run when it was asked for, and whether that was only starting.
+    of: (u64, bool),
+    /// What was typed before it was open.
+    held: Vec<(u8, Vec<u8>)> = [],
+}
+
+/// Typed ahead of a view that is slow to open.
+const MOST_HELD_INPUT: u64 = 1024
+
+fn Link.look_at(l: Link, block: Key) -> Option<u64> { l.looks.find_index { x => x.block == block } }
+
+fn Link.block_of(l: Link, stream: u64) -> Option<Key> {
+    for x in l.looks { if x.view is .Open { stream: s, .. } { if s == stream { return .Some(x.block) } } }
+    .None
+}
+
+fn Link.end(mut l: Link, block: Key) {
+    let .Some(i) = l.look_at(block) else { return }
+    l.looks[i].view = .Over
+    l.looks[i].held.clear()
+}
+
+/// What this client draws now, the popups last.
+pub fn Link.drawn(l: Link) -> Vec<Key> {
+    let .Some(v) = l.mirror.view else { return [] }
+    match move l.own.screen(v) { .Some(s) => s.drawn(), .None => [] }
+}
+
+/// Closes the views of what is no longer drawn.
+pub fn Link.trim(mut l: Link, mut out: std.bytes.Bytes) {
+    let drawn = l.drawn()
+    for x in l.looks {
+        // One that is only asked for is closed when it opens.
+        if !drawn.contains(x.block) { if x.view is .Open { stream, .. } { close_view(mut out, stream) } }
+    }
+    l.looks.retain { x => drawn.contains(x.block) }
+}
+
+fn run_of(v: View, block: Key) -> (u64, bool) {
+    let .Some(r) = v.row(block) else { return (0, true) }
+    // One that only starts has nothing to look at yet.
+    match r.block.run { .Some(run) => (run.id, run.state == "starting"), .None => (0, true) }
+}
+
+/// Sees that a block that is drawn has a view of this size.
+pub fn Link.fit(mut l: Link, mut out: std.bytes.Bytes, block: Key, cols: u64, rows: u64) {
+    if !(l.stage is .Watching) || !l.mirror.current || cols == 0 || rows == 0 { return }
+    let .Some(v) = l.mirror.view else { return }
+    let of = run_of(v, block)
+    if !l.drawn().contains(block) { return }
+    let i = l.look_at(block) ?? { l.looks.push(Look { block, size: (cols, rows), told: (0, 0), of: (0, false) }); l.looks.len() - 1 }
+    l.looks[i].size = (cols, rows)
+    let ask = match l.looks[i].view {
+        .None => true,
+        .Over => l.looks[i].of != of,
+        .Asked { .. } => false,
+        .Open { stream, .. } => {
+            if l.looks[i].told != (cols, rows) { resize_view(mut out, stream, cols, rows); l.looks[i].told = (cols, rows) }
+            false
+        },
+    }
+    if !ask { return }
+    let request = l.number()
+    open_view(mut out, request, l.host, block, cols, rows)
+    l.looks[i].view = .Asked { request }
+    l.looks[i].told = (cols, rows)
+    l.looks[i].of = of
+}
+
+fn Link.opened(mut l: Link, mut out: std.bytes.Bytes, o: Opened) {
+    let .Some(i) = l.looks.find_index({ x => x.view == (Way.Asked { request: o.request }) }) else { close_view(mut out, o.stream); return }
+    l.looks[i].view = .Open { stream: o.stream, events: o.events }
+    let (cols, rows) = l.looks[i].size
+    if l.looks[i].told != (cols, rows) { resize_view(mut out, o.stream, cols, rows); l.looks[i].told = (cols, rows) }
+    let block = l.looks[i].block
+    for h in std.mem.take(mut l.looks[i].held) { l.put(mut out, block, h.0, h.1) }
+}
+
+/// Starts a view over: something of it was lost.
+pub fn Link.look_again(mut l: Link, mut out: std.bytes.Bytes, block: Key) {
+    let .Some(i) = l.look_at(block) else { return }
+    if l.looks[i].view is .Open { stream, .. } { close_view(mut out, stream) }
+    l.looks[i].view = .None
+    let (cols, rows) = l.looks[i].size
+    l.fit(mut out, block, cols, rows)
+}
+
+/// Gives a block an event, or keeps it for when its view is open.
+pub fn Link.put(mut l: Link, mut out: std.bytes.Bytes, block: Key, act: u8, event: [u8]) {
+    let .Some(i) = l.look_at(block) else { return }
+    match l.looks[i].view {
+        .Asked { .. } => { if l.looks[i].held.len() < MOST_HELD_INPUT { l.looks[i].held.push((act, event.to_vec())) } },
+        .Open { stream, events: .Some(format) } => { l.typed += 1; input(mut out, stream, l.typed, act, format, event) },
+        _ => {},
+    }
+}
+
+/// Tells the server what the person sees, when that changed.
+pub fn Link.tell(mut l: Link, mut out: std.bytes.Bytes, seen: bool) {
+    if !(l.stage is .Watching) || !l.mirror.current { return }
+    let .Some(v) = l.mirror.view else { return }
+    let now = l.own.showing(v, seen)
+    if l.told == .Some(now.clone()) { return }
+    showing(mut out, now)
+    l.told = .Some(now)
+}
