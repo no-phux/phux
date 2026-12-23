@@ -10,9 +10,12 @@ pub const VIEWPORT_RESIZE: u8 = 32
 pub const RESIZE_TERMINAL: u8 = 35
 pub const COMMAND: u8 = 49
 pub const SUBSCRIBE_EVENTS: u8 = 65
-pub const PONG: u8 = 255
 pub const PING: u8 = 127
+pub const PONG: u8 = 255
+pub const GET_METADATA: u8 = 80
+pub const SUBSCRIBE_METADATA: u8 = 84
 
+pub const DO_ATTACH: u8 = 1
 pub const DO_KILL: u8 = 3
 pub const DO_SIGNAL: u8 = 17
 pub const DO_CLOSE_TAB: u8 = 29
@@ -194,4 +197,30 @@ pub fn signal_pane(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId
     c.push_byte(match s { .Interrupt => 0, .Freeze => 1, .Resume => 2, .Terminate => 3, .Kill => 4 })
     c.push_byte(0)
     command(mut out, request, c)
+}
+
+/// Streams a terminal the attach did not cover, such as one created since.
+pub fn attach_pane(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId) {
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_ATTACH)
+    put_pane(mut c, p)
+    // The default role, no agent transcript to resume.
+    c.push_bytes([0, 0])
+    command(mut out, request, c)
+}
+
+/// A pane's metadata: its value now, answered under `request`, and every change after.
+pub fn follow(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId, key: str) {
+    let scope = std.bytes.Bytes.new()
+    scope.push_byte(0)
+    put_pane(mut scope, p)
+    let watch = std.bytes.Bytes.new()
+    put_field(mut watch, 1, scope)
+    put_field(mut watch, 2, std.bytes.of_str(key))
+    put_frame(mut out, SUBSCRIBE_METADATA, watch)
+    let get = std.bytes.Bytes.new()
+    put_field(mut get, 1, be(request.to_u64(), 4))
+    put_field(mut get, 2, scope)
+    put_field(mut get, 3, std.bytes.of_str(key))
+    put_frame(mut out, GET_METADATA, get)
 }
