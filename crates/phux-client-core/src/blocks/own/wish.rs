@@ -93,6 +93,13 @@ impl Own {
         self.settle(view);
     }
 
+    /// No divider's request is answered any more.
+    pub(super) fn forget_asked(&mut self) {
+        for moved in &mut self.dividers {
+            moved.asked = None;
+        }
+    }
+
     /// Give the keyboard to a block as soon as it is here, unless the person
     /// goes somewhere else first.
     pub fn focus_when_here(&mut self, view: &SessionView, block: BlockKey) {
