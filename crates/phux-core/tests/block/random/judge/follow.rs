@@ -78,7 +78,9 @@ fn as_asked(case: &Case<'_>, out: &mut Faults) {
         let before = name.filter(|_| on == Home::Here);
         let before = before.and_then(|name| case.before.externals.get(&name)?.reach);
         let private = block.reach == Reach::OwnerOnly;
-        let reach = before.filter(|_| !private).unwrap_or(block.reach);
+        // Who opens it again may keep it to fewer. Its creator only suggests.
+        let keeps = !private || !decided;
+        let reach = before.filter(|_| keeps).unwrap_or(block.reach);
         let same = is.alias == opened.alias
             && block.key.is_none_or(|key| key == is.key)
             && is.made_by.known == block.made_by

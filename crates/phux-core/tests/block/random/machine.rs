@@ -56,6 +56,7 @@ pub struct Machine {
     /// Every number and run ever given out.
     pub aliases: BTreeMap<Alias, BlockKey>,
     pub runs: BTreeSet<(BlockKey, RunId)>,
+    pub memory: std::cell::RefCell<super::judge::memory::Memory>,
 }
 
 pub fn ids() -> Vec<(CreatorName, ExternalId)> {
@@ -90,6 +91,7 @@ impl Machine {
             gone_blocks: Vec::new(),
             aliases: BTreeMap::new(),
             runs: BTreeSet::new(),
+            memory: std::cell::RefCell::default(),
         }
     }
 
