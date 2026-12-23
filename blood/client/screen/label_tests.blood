@@ -1,0 +1,24 @@
+namespace bphux.screen
+
+fn named(title: str, program_title: str, agent: str, cwd: str) -> str {
+    pane_name(bphux.state.Pane {
+        id: bphux.state.PaneId { id: 1 }, title: title.clone(), program_title: program_title.clone(),
+        agent: agent.clone(), cwd: cwd.clone(), replica: bphux.Replica.new(2, 1),
+    })
+}
+
+test "a pane is named after its task, else what runs and where" {
+    let at = "/Users/me/src/phux"
+    assert named("", "✳ Phux UI polish pass", "claude", at) == "Phux UI polish pass"
+    assert named("", "⠂ Fix the login bug", "claude", at) == "Fix the login bug"
+    assert named("", "OC | Reduce unnecessary code and docs", "opencode", at) == "Reduce unnecessary code and docs"
+    assert named("api", "✳ Fix it", "claude", at) == "api"
+    assert named("", "✳ Claude Code", "claude", at) == "claude · phux"
+    assert named("", "admin@mini: ~", "zsh", at) == "zsh · phux"
+    assert named("", "cargo test", "-zsh", at) == "-zsh · phux"
+    assert named("", "~/src/phux", "vim", at) == "vim · phux"
+    assert named("", "phux", "node", at) == "node · phux"
+    assert named("", "admin@mini: ~", "", at) == "admin@mini: ~"
+    assert named(" ", "", "zsh", "/Users/me") == "zsh · ~"
+    assert named("", "", "", "/srv/app") == "app"
+}

@@ -1,0 +1,166 @@
+/// Where panes sit relative to each other, for focus and resize keys. `screen` decides the cells
+/// panes are really drawn in; the shares here are the same ones.
+namespace bphux.state
+
+/// A pane and the cells it is drawn in.
+@derive(Eq, Show)
+pub struct Spot { pub pane: PaneId, pub rect: Rect }
+
+/// A step from a split to one of its children.
+@derive(Copy, Eq)
+struct Step { dir: SplitDir, second: bool }
+
+const MIN_COLS: u64 = 2
+const MIN_ROWS: u64 = 1
+
+/// Fills `path` with the steps from `n` to the slot showing or holding `pane`.
+fn path_to(n: Node, pane: PaneId, mut path: Vec<Step>) -> bool {
+    match n {
+        .Leaf { slot } => slot.entries.any { e => e.pane == pane },
+        .Split { dir, first, second, .. } => {
+            let at = path.len()
+            path.push(Step { dir, second: false })
+            if path_to(first, pane, mut path) { return true }
+            path[at].second = true
+            if path_to(second, pane, mut path) { return true }
+            path.truncate(at)
+            false
+        },
+    }
+}
+
+fn along(dir: SplitDir, to: Direction) -> bool {
+    match dir { .Horizontal => to is .Left | .Right, .Vertical => to is .Up | .Down }
+}
+
+/// The pane next to `from`. Crossing a split keeps to the same side of the splits that run the
+/// other way, so moving right from the lower left pane reaches the lower right one.
+pub fn neighbour(root: Node, from: PaneId, to: Direction) -> Option<PaneId> {
+    let path: Vec<Step> = []
+    if !path_to(root, from, mut path) { return .None }
+    let ahead = to is .Right | .Down
+    let i = path.len()
+    while i > 0 {
+        i -= 1
+        if along(path[i].dir, to) && path[i].second != ahead {
+            return .Some(enter(child(root, path, i), to, path, i + 1))
+        }
+    }
+    .None
+}
+
+/// The child the path does not take at step `i`.
+fn child(n: Node, path: [Step], i: u64) -> view Node from { n } {
+    let at: view Node = n
+    for k in 0..i + 1 {
+        let second = if k == i { !path[k].second } else { path[k].second }
+        if at is .Split { first, second: other, .. } { at = if second { other } else { first } }
+    }
+    at
+}
+
+fn enter(n: Node, to: Direction, path: [Step], from: u64) -> PaneId {
+    let at: view Node = n
+    let hint = from
+    loop {
+        match at {
+            .Leaf { slot } => return slot.pane().to_owned(),
+            .Split { dir, first, second, .. } => {
+                if along(dir, to) { at = if to is .Right | .Down { first } else { second } } else {
+                    while hint < path.len() && along(path[hint].dir, to) { hint += 1 }
+                    let low = hint < path.len() && path[hint].second
+                    hint += 1
+                    at = if low { second } else { first }
+                }
+            },
+        }
+    }
+}
+
+/// A divider to move: any entry on each side of it, and its new ratio.
+pub struct Moved { pub a: Vec<u8>, pub b: Vec<u8>, pub ratio: f64 }
+
+/// Moves the divider nearest to `pane` by `cells` towards `to`. `.None` when no divider runs that
+/// way.
+pub fn nudge(root: Node, pane: PaneId, to: Direction, cells: u64, area: Rect) -> Option<Moved> {
+    let extent = (if to is .Left | .Right { area.w } else { area.h }).to_f64()
+    let path: Vec<Step> = []
+    if !path_to(root, pane, mut path) { return .None }
+    let out: Option<Moved> = .None
+    let at: view Node = root
+    for step in path {
+        let .Split { dir, ratio, first, second } = at else { break }
+        if along(dir, to) {
+            if extent <= 0.0 { break }
+            let by = cells.to_f64() / extent
+            let next = ratio + (if to is .Right | .Down { by } else { -by })
+            out = .Some(Moved { a: any_entry(first), b: any_entry(second), ratio: std.num.clamp(next, 0.001, 0.999) })
+            extent *= if step.second { 1.0 - ratio } else { ratio }
+        }
+        at = if step.second { second } else { first }
+    }
+    out
+}
+
+/// The divider `path` names, as `Moved` does.
+pub fn divider(root: Node, path: [bool], ratio: f64) -> Option<Moved> {
+    let at: view Node = root
+    for second_side in path {
+        let .Split { first, second, .. } = at else { return .None }
+        at = if second_side { second } else { first }
+    }
+    let .Split { first, second, .. } = at else { return .None }
+    .Some(Moved { a: any_entry(first), b: any_entry(second), ratio: std.num.clamp(ratio, 0.001, 0.999) })
+}
+
+fn any_entry(n: Node) -> Vec<u8> {
+    let s = n.slots()
+    s[0].entries[0].entry.clone()
+}
+
+/// Lays a tab out in `area`, one cell between panes.
+pub fn lay(root: Node, area: Rect) -> Vec<Spot> {
+    let out: Vec<Spot> = []
+    lay_in(root, area, mut out)
+    out
+}
+
+fn least(n: Node, dir: SplitDir) -> u64 {
+    match n {
+        .Leaf(_) => if dir is .Horizontal { MIN_COLS } else { MIN_ROWS },
+        .Split { dir: d, first, second, .. } => {
+            let a = least(first, dir)
+            let b = least(second, dir)
+            if d == dir { a + b + 1 } else { std.num.max(a, b) }
+        },
+    }
+}
+
+fn lay_in(n: Node, area: Rect, mut out: Vec<Spot>) {
+    match n {
+        .Leaf { slot } => out.push(Spot { pane: slot.pane().to_owned(), rect: area }),
+        .Split { dir, ratio, first, second } => {
+            let wide = dir is .Horizontal
+            let length = if wide { area.w } else { area.h }
+            let room = length - std.num.min(length, 1)
+            let a = least(first, dir)
+            let b = least(second, dir)
+            let share = std.num.min((room.to_f64() * ratio + 0.5).to_u64(), room)
+            if room >= a + b { share = std.num.clamp(share, a, room - b) }
+            let next = length - (room - share)
+            if wide {
+                lay_in(first, Rect { w: share, ..area }, mut out)
+                lay_in(second, Rect { x: area.x + next, w: room - share, ..area }, mut out)
+            } else {
+                lay_in(first, Rect { h: share, ..area }, mut out)
+                lay_in(second, Rect { y: area.y + next, h: room - share, ..area }, mut out)
+            }
+        },
+    }
+}
+
+/// Whether every pane has the least room a program is given.
+pub fn fits(spots: [Spot]) -> bool {
+    for s in spots { if s.rect.w < MIN_COLS || s.rect.h < MIN_ROWS { return false } }
+    true
+}

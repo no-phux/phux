@@ -1,0 +1,49 @@
+/// The parts of a config phux refuses outright, layers over layers, and the copy of the shipped keys.
+namespace bphux.input
+
+fn runs(mut map: Keymap, keys: str) -> str {
+    let last = "none"
+    for c in (parse_chords(keys) ?? []) { last = show_pressed(map.press(c)) }
+    last
+}
+
+test "the copy of the shipped keys is the shipped keys" {
+    provide { std.sys.Host } {
+        let file = "crates/phux-config/src/default/keybindings.toml"
+        let text = std.sys.Fs.read_text("../../${file}") ?? std.sys.Fs.read_text(file)?
+        std.test.assert_eq("run: see shipped.blood", SHIPPED_KEYS.trim(), text.trim())
+    }
+}
+
+test "a config phux would refuse still leaves keys to use, and says what is wrong" {
+    let map = Keymap.read(["[keybindings\nprefix = 1"])
+    assert map.problems.len() == 1 && map.problems[0].starts_with("config line 1: ")
+    assert runs(mut map, "C-a d") == "detach()"
+    let odd = Keymap.read(["[keybindings]\nprefix = 42\nleader = \"C-b\"\n[keybindings.prefix-table]\ny = 3\n"])
+    assert odd.problems.len() == 3
+    assert odd.problems[0].contains("keybindings.prefix") && odd.problems[1].contains("keybindings.leader")
+    assert odd.problems[2] == "keybinding \"y\": it needs an action name"
+    assert runs(mut odd, "C-a d") == "detach()"
+}
+
+test "a later layer's spelling wins, and may bind what an earlier one unbound" {
+    let map = Keymap.read(["[keybindings.prefix-table]\nX = \"none\"\nz = \"detach\"\n", "[keybindings.prefix-table]\n\"S-x\" = \"toggle-zoom\"\n"])
+    assert map.problems.is_empty()
+    assert runs(mut map, "C-a X") == "toggle-zoom()"
+    assert runs(mut map, "C-a z") == "detach()"
+}
+
+test "caps lock and num lock do not change a binding" {
+    let map = Keymap.read([])
+    let chord = Chord.of(bphux.state.Key { code: K_A, mods: CTRL | CAPS_LOCK | NUM_LOCK })
+    assert map.press(chord) is .More
+    assert map.at_prefix() && map.pending() == "C-a"
+}
+
+test "a chord's name reads back as the same chord" {
+    for text in ["C-a", "X", "|", "C-M-Left", "S-Tab", "D-f", "Space", "F12", "C--", "M-S-Enter", "0"] {
+        let c = parse_chord(text)?
+        std.test.assert_eq(text, c.name(), text)
+        assert parse_chord(c.name())? == c
+    }
+}

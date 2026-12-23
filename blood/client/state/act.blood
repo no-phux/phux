@@ -1,0 +1,230 @@
+/// What each `Action` does: to this client's view, and in frames for the server.
+namespace bphux.state
+
+pub fn Core.act(mut c: Core, a: Action) {
+    match a {
+        .SendKey { key } => c.send_key(key),
+        .Paste { text } => { for p in c.typed_into() { bphux.send_paste(mut c.out, p, text) } },
+        .SendMouse { pane, mouse } => bphux.send_mouse(mut c.out, pane, mouse),
+        .WindowFocus { focused } => { c.client.focused = focused },
+        .Signal { signal } => {
+            let .Some(p) = c.focused() else { return }
+            let n = c.ask(.Plain { what: "Could not signal the program" })
+            bphux.signal_pane(mut c.out, n, p, signal)
+        },
+        .CopyText { text } => {
+            c.tty.push_str("\x1b]52;c;")
+            c.tty.push_str(std.enc.base64_str(std.bytes.of_str(text), .Standard))
+            c.tty.push_str("\x07")
+        },
+        .Show { overlay } => { c.client.overlay = .Some(overlay.clone()) },
+        .Dismiss => { c.client.overlay = .None },
+        .SetCopy { copy } => { c.client.copy = .Some(copy.clone()) },
+        .LeaveCopy => { c.client.copy = .None; c.scroll_to(.Bottom) },
+        .SetMode { name } => { c.client.mode = name.clone() },
+        .SetPending { keys } => { c.client.pending = keys.clone() },
+        .ToggleSidebar => { c.client.sidebar = !c.client.sidebar },
+        .ToggleSync => { c.client.sync_panes = !c.client.sync_panes },
+        .ReloadConfig => { c.reload = true },
+        .Redraw => { c.redraw = true },
+        .Unsupported { name } => c.say(.Warning, "${name} is not in this client yet"),
+        .Scroll { pane, rows } => { if c.pane_at(pane) is .Some(i) { c.scroll_pane(i, .Delta(rows)) } },
+        .ScrollToTop => c.scroll_to(.Top),
+        .ScrollToBottom => c.scroll_to(.Bottom),
+        .SwitchSession { name } => { if name != c.client.session.name { c.go = .Some(.Name { name: name.clone() }) } },
+        .NewSession { name } => { c.go = .Some(.Create { name: name.clone() }) },
+        .RenameSession { name } => {
+            let n = c.ask(.Plain { what: "Could not rename the session" })
+            let op = c.operation(n)
+            bphux.rename_session(mut c.out, n, op, c.session, name)
+        },
+        .KillSession => {
+            let n = c.ask(.Plain { what: "Could not end the session" })
+            let op = c.operation(n)
+            bphux.kill_session(mut c.out, n, op, c.session)
+        },
+        .Detach => {
+            // With no server to answer, leaving is up to this client.
+            if c.client.connection is .Attached { bphux.detach(mut c.out) } else { c.client.connection = .Ended { why: "" } }
+        },
+        .Split { .. } | .ClosePane { .. } | .FocusDirection { .. } | .FocusPane { .. } | .NextPane | .PreviousPane | .LastPane
+        | .ResizePane { .. } | .SetRatio { .. } | .ToggleZoom | .NextSplitTab | .PreviousSplitTab | .RenamePane { .. } => c.act_on_pane(a),
+        .NewTab | .CloseTab { .. } | .SelectTab { .. } | .NextTab | .PreviousTab | .LastTab | .MoveTab { .. } | .RenameTab { .. }
+        | .LockTab { .. } => c.act_on_tab(a),
+    }
+}
+
+fn Core.focused(c: Core) -> Option<PaneId> {
+    match c.client.focus() { .Some(p) => .Some(p.to_owned()), .None => .None }
+}
+
+/// The panes typing goes to: the focused one, or every one on screen while they are in step.
+fn Core.typed_into(c: Core) -> Vec<PaneId> {
+    let out: Vec<PaneId> = []
+    let .Some(t) = c.client.tab() else { return out }
+    if !c.client.sync_panes || t.zoomed { out.push(t.focus.clone()); return out }
+    for s in t.root.slots() { out.push(s.pane().to_owned()) }
+    out
+}
+
+fn Core.send_key(mut c: Core, k: Key) {
+    if !(k.press is .Release) { c.scroll_to(.Bottom) }
+    for p in c.typed_into() { bphux.send_key(mut c.out, p, k) }
+}
+
+fn Core.scroll_to(mut c: Core, to: vt.ScrollTarget) {
+    let .Some(p) = c.focused() else { return }
+    if c.pane_at(p) is .Some(i) { c.scroll_pane(i, to) }
+}
+
+fn Core.scroll_pane(mut c: Core, i: u64, to: vt.ScrollTarget) {
+    if !c.client.panes[i].replica.drawable() { return }
+    c.client.panes[i].replica.screen.scroll(to)
+    c.client.panes[i].scroll = c.client.panes[i].replica.screen.viewport_offset()
+}
+
+/// Makes a layout change now and sends it when the server's layout is known to be current. A
+/// divider dragged through many places waits as one change.
+fn Core.edit(mut c: Core, move e: Edit) {
+    let sent: u64 = 0
+    for w in c.waiting { if w.why is .Replace { edits, .. } { sent = edits } }
+    let last = c.edits.len()
+    if last > sent && same_divider(c.edits[last - 1], e) { c.edits.truncate(last - 1) }
+    c.edits.push(move e)
+    c.place()
+}
+
+fn same_divider(x: Edit, y: Edit) -> bool {
+    let .Ratio { a, b, .. } = x else { return false }
+    let .Ratio { a: c, b: d, .. } = y else { return false }
+    a == c && b == d
+}
+
+fn Core.act_on_pane(mut c: Core, a: Action) {
+    let i = c.client.active
+    if i >= c.client.tabs.len() { return }
+    let focus = c.client.tabs[i].focus.clone()
+    match a {
+        .Split { dir } => c.split(focus, dir),
+        .ClosePane { pane } => {
+            let n = c.ask(.Plain { what: "Could not close the pane" })
+            bphux.kill_pane(mut c.out, n, pane)
+        },
+        .FocusPane { pane } => { let _ = c.focus_pane(pane) },
+        .FocusDirection { to } => { if neighbour(c.client.tabs[i].root, focus, to) is .Some(p) { let _ = c.focus_pane(p) } },
+        .NextPane => c.step_pane(true),
+        .PreviousPane => c.step_pane(false),
+        .LastPane => { if c.client.tabs[i].last_focus.clone() is .Some(p) { let _ = c.focus_pane(p) } },
+        .ToggleZoom => { c.client.tabs[i].zoomed = !c.client.tabs[i].zoomed },
+        .ResizePane { to, cells } => {
+            let .Some(m) = nudge(c.client.tabs[i].root, focus, to, cells, c.area) else { return }
+            let before = c.edits.clone()
+            c.edit(.Ratio { a: m.a, b: m.b, ratio: m.ratio.to_f32() })
+            // A pane keeps two cells each way.
+            if lay(c.client.tabs[i].root, c.area).any({ s => s.rect.w < 2 || s.rect.h < 2 }) {
+                c.edits = before
+                c.place()
+            }
+        },
+        .SetRatio { path, ratio } => {
+            let .Some(m) = divider(c.client.tabs[i].root, path, ratio) else { return }
+            c.edit(.Ratio { a: m.a, b: m.b, ratio: m.ratio.to_f32() })
+        },
+        .NextSplitTab => c.step_split_tab(focus, true),
+        .PreviousSplitTab => c.step_split_tab(focus, false),
+        .RenamePane { name } => {
+            let .Some(m) = c.member_of(focus) else { return }
+            let key = m.key.clone()
+            let n = c.ask(.Plain { what: "Could not rename the pane" })
+            let op = c.operation(n)
+            bphux.rename_pane(mut c.out, n, op, key, name)
+        },
+        _ => {},
+    }
+}
+
+/// The next of `n` after `i`, going round.
+fn round(i: u64, n: u64, on: bool) -> u64 { if on { (i + 1) % n } else { (i + n - 1) % n } }
+
+fn Core.step_pane(mut c: Core, on: bool) {
+    let .Some(t) = c.client.tab() else { return }
+    let slots = t.root.slots()
+    for i in 0..slots.len() {
+        if slots[i].pane() == t.focus {
+            let next = slots[round(i, slots.len(), on)].pane().to_owned()
+            let _ = c.focus_pane(next)
+            return
+        }
+    }
+}
+
+fn Core.step_split_tab(mut c: Core, focus: PaneId, on: bool) {
+    let .Some(t) = c.client.tab() else { return }
+    let next: Option<PaneId> = .None
+    for s in t.root.slots() {
+        if s.pane() == focus && s.entries.len() > 1 { next = .Some(s.entries[round(s.shown, s.entries.len(), on)].pane.clone()) }
+    }
+    if next is .Some(p) { let _ = c.focus_pane(p) }
+}
+
+fn Core.split(mut c: Core, from: PaneId, dir: SplitDir) {
+    let .Some(i) = c.pane_at(from) else { return }
+    let .Some(m) = c.member_of(from) else {
+        c.say(.Failure, "Only a pane of this session can be split")
+        return
+    }
+    let member = m.to_owned()
+    let entry: Vec<u8> = []
+    for t in c.client.tabs { for s in t.root.slots() { for e in s.entries { if e.pane == from { entry = e.entry.clone() } } } }
+    let cols = c.client.panes[i].replica.screen.cols()
+    let rows = c.client.panes[i].replica.screen.rows()
+    if dir is .Horizontal { cols = std.num.max(cols / 2, 2) } else { rows = std.num.max(rows / 2, 2) }
+    c.client.tabs[c.client.active].zoomed = false
+    let cwd = c.client.panes[i].cwd.clone()
+    c.create(cwd, cols, rows, .Beside { entry, member, dir })
+}
+
+fn Core.create(mut c: Core, cwd: str, cols: u64, rows: u64, place: bphux.Place) {
+    let n = c.ask(.Create)
+    let op = c.operation(n)
+    bphux.create_pane(mut c.out, n, op, c.session, cwd, cols.to_u16(), rows.to_u16(), place)
+}
+
+fn Core.act_on_tab(mut c: Core, a: Action) {
+    let count = c.client.tabs.len()
+    let i = c.client.active
+    if a is .NewTab {
+        let cwd = ""
+        if c.focused() is .Some(p) { if c.pane_at(p) is .Some(k) { cwd = c.client.panes[k].cwd.clone() } }
+        c.create(cwd, c.area.w, c.area.h, .Tab)
+        return
+    }
+    if count == 0 { return }
+    match a {
+        .CloseTab { index } => {
+            if index >= count { return }
+            let panes: Vec<PaneId> = []
+            for s in c.client.tabs[index].root.slots() { for e in s.entries { panes.push(e.pane.clone()) } }
+            let n = c.ask(.Plain { what: "Could not close the tab" })
+            bphux.close_tab(mut c.out, n, panes)
+        },
+        .SelectTab { index } => c.select(index),
+        .NextTab => c.select(round(i, count, true)),
+        .PreviousTab => c.select(round(i, count, false)),
+        .LastTab => c.select(c.client.last_tab),
+        .MoveTab { to } => {
+            let tab = c.client.tabs[i].id.clone()
+            c.edit(.Move { tab, to: std.num.min(to, count - 1) })
+        },
+        .RenameTab { name } => {
+            let tab = c.client.tabs[i].id.clone()
+            c.edit(.Rename { tab, name: name.clone() })
+        },
+        .LockTab { locked } => {
+            let n = c.ask(.Plain { what: "Could not lock the tab" })
+            let op = c.operation(n)
+            bphux.lock_tab(mut c.out, n, op, c.layout, c.client.tabs[i].id, locked)
+        },
+        _ => {},
+    }
+}

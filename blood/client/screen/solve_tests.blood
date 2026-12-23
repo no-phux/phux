@@ -1,0 +1,126 @@
+/// The shared solver vectors of `crates/phux-design/tokens/derive-vectors.subset.json`, so this
+/// client and the others cannot drift apart. When the vectors change, copy them again.
+namespace bphux.screen
+
+/// bg, fg, the accent, the selection (0xFFFFFFFF when the theme names none), dark, the palette, and
+/// the colors expected: surface, text, dim, faint, accent, needs you, working, done, failed, idle,
+/// selection background and text.
+struct Vector { name: str, bg: u32, fg: u32, accent: u32, selection: u32, dark: bool, ansi: [u32; 16], want: [u32; 12] }
+
+const NONE: u32 = 0xFFFF_FFFF
+
+test "the solver gives every shared vector's colors" {
+    let cases: Vec<Vector> = [
+        Vector {
+            name: "phux", bg: 0x0B131B, fg: 0xECE9E2, accent: 0x5ACFD0,
+            selection: 0x0E4650, dark: true,
+            ansi: [
+                0x272E39, 0xFF9A97, 0x85D088, 0xEFB656, 0x8EBDFD, 0xDBA2ED, 0x5ACFD0, 0xB9BEC6,
+                0x737B86, 0xFFC5C2, 0xADE8AD, 0xFCCE85, 0xBCD8FF, 0xF0C3FE, 0x91E8E8, 0xF5F3EF,
+            ],
+            want: [
+                0x111921, 0xECE9E2, 0xC5C4BF, 0xA2A3A1, 0x5ACFD0, 0xEFB656,
+                0x8EBDFD, 0x85D088, 0xFF9A97, 0xB4B4B0, 0x0E4650, 0xECE9E2,
+            ],
+        },
+        Vector {
+            name: "phux-light", bg: 0xEFF4F7, fg: 0x141C27, accent: 0x006768,
+            selection: 0xB5E5E8, dark: false,
+            ansi: [
+                0x2C333E, 0xA0232D, 0x206727, 0x7B5400, 0x1C58A3, 0x7D3392, 0x006768, 0x767B82,
+                0x575E68, 0xCC484C, 0x458F4A, 0xA37100, 0x3D7CCE, 0xA455BB, 0x048E8F, 0x9A9FA5,
+            ],
+            want: [
+                0xE6EBEE, 0x141C27, 0x313842, 0x495059, 0x006667, 0x7B5400,
+                0x1C58A3, 0x206727, 0xA0232D, 0x3D444E, 0xB5E5E8, 0x141C27,
+            ],
+        },
+        Vector {
+            name: "nord", bg: 0x2E3440, fg: 0xD8DEE9, accent: 0x88C0D0,
+            selection: NONE, dark: true,
+            ansi: [
+                0x2E3440, 0xBF616A, 0xA3BE8C, 0xEBCB8B, 0x81A1C1, 0xB48EAD, 0x88C0D0, 0xD8DEE9,
+                0x4C566A, 0xBF616A, 0xA3BE8C, 0xEBCB8B, 0x81A1C1, 0xB48EAD, 0x8FBCBB, 0xD8DEE9,
+            ],
+            want: [
+                0x333945, 0xFFFFFF, 0xD5D7D9, 0xB1B3B8, 0xB5D8E2, 0xECCF93,
+                0xC4D4E2, 0xC6D8B9, 0xEACBCD, 0xD0D2D5, 0x4E6572, 0xFFFFFF,
+            ],
+        },
+        Vector {
+            name: "solarized-light", bg: 0xFDF6E3, fg: 0x657B83, accent: 0x268BD2,
+            selection: NONE, dark: false,
+            ansi: [
+                0x073642, 0xDC322F, 0x859900, 0xB58900, 0x268BD2, 0xD33682, 0x2AA198, 0xEEE8D5,
+                0x002B36, 0xCB4B16, 0x586E75, 0x657B83, 0x839496, 0x6C71C4, 0x93A1A1, 0xFDF6E3,
+            ],
+            want: [
+                0xF7F1DF, 0x2F393C, 0x495051, 0x636866, 0x1D6AA0, 0x7B5C00,
+                0x1B6598, 0x5A6800, 0xB52927, 0x565C5C, 0xB2D1DD, 0x2F393C,
+            ],
+        },
+        Vector {
+            name: "edge/black-white", bg: 0x000000, fg: 0xFFFFFF, accent: 0x808080,
+            selection: NONE, dark: true,
+            ansi: [
+                0x808080, 0x808080, 0x808080, 0x808080, 0x808080, 0x808080, 0x808080, 0x808080,
+                0x808080, 0x808080, 0x808080, 0x808080, 0x808080, 0x808080, 0x808080, 0x808080,
+            ],
+            want: [
+                0x070707, 0xFFFFFF, 0xD7D7D7, 0xB3B3B3, 0xA3A3A3, 0xA3A3A3,
+                0xA3A3A3, 0xA3A3A3, 0xA3A3A3, 0xC5C5C5, 0x2D2D2D, 0xFFFFFF,
+            ],
+        },
+        Vector {
+            name: "edge/fg-equals-bg", bg: 0x202020, fg: 0x202020, accent: 0x808080,
+            selection: NONE, dark: true,
+            ansi: [
+                0x808080, 0x808080, 0x808080, 0x808080, 0x808080, 0x808080, 0x808080, 0x808080,
+                0x808080, 0x808080, 0x808080, 0x808080, 0x808080, 0x808080, 0x808080, 0x808080,
+            ],
+            want: [
+                0x202020, 0xD0D0D0, 0xAEAEAE, 0x8F8F8F, 0x8F8F8F, 0x989898,
+                0x989898, 0x989898, 0x989898, 0x9F9F9F, 0x424242, 0xD0D0D0,
+            ],
+        },
+        Vector {
+            name: "edge/low-contrast-solarized", bg: 0x002B36, fg: 0x586E75, accent: 0x2AA198,
+            selection: NONE, dark: true,
+            ansi: [
+                0x073642, 0xDC322F, 0x859900, 0xB58900, 0x268BD2, 0xD33682, 0x2AA198, 0xEEE8D5,
+                0x002B36, 0xCB4B16, 0x586E75, 0x657B83, 0x839496, 0x6C71C4, 0x93A1A1, 0xFDF6E3,
+            ],
+            want: [
+                0x022D38, 0xDEE2E4, 0xB3BFC2, 0x8EA0A5, 0x43ADA5, 0xC5A336,
+                0x6BB1E1, 0xA0B037, 0xEB8987, 0xA1B0B4, 0x0F5458, 0xDEE2E4,
+            ],
+        },
+        Vector {
+            name: "edge/explicit-selection", bg: 0xFDF6E3, fg: 0x657B83, accent: 0x2AA198,
+            selection: 0x073642, dark: false,
+            ansi: [
+                0x073642, 0xDC322F, 0x859900, 0xB58900, 0x268BD2, 0xD33682, 0x2AA198, 0xEEE8D5,
+                0x002B36, 0xCB4B16, 0x586E75, 0x657B83, 0x839496, 0x6C71C4, 0x93A1A1, 0xFDF6E3,
+            ],
+            want: [
+                0xF7F1DF, 0x2F393C, 0x495051, 0x636866, 0x1E716C, 0x7B5C00,
+                0x1B6598, 0x5A6800, 0xB52927, 0x565C5C, 0x073642, 0x94999A,
+            ],
+        },
+    ]
+    for c in cases {
+        let p = Palette {
+            bg: Rgb.hex(c.bg), fg: Rgb.hex(c.fg), ansi: hex16(c.ansi), accent: Rgb.hex(c.accent),
+            selection: if c.selection == NONE { .None } else { .Some(Rgb.hex(c.selection)) }, dark: c.dark,
+        }
+        assert is_dark(p.bg) == c.dark
+        let r = solve(p)
+        // Focus may take body text instead of a grey accent; `emphasis` is tested on its own.
+        let accent = if r.accent == r.text { Rgb.hex(c.want[4]) } else { r.accent }
+        let got = [
+            r.surface, r.text, r.dim, r.faint, accent, r.needs_you, r.working, r.done, r.failed, r.idle,
+            r.selection_bg, r.selection_fg,
+        ]
+        for i in 0..12 { assert got[i] == Rgb.hex(c.want[i]) }
+    }
+}

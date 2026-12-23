@@ -1,0 +1,93 @@
+/// Every action name a phux config may use (crates/phux-config/src/vocab.rs), and the older ones.
+namespace bphux.input
+
+pub const ACTION_NAMES: [str; 98] = [
+    "approvals", "approval-review", "approval-decide", "split-pane", "move-pane", "kill-pane",
+    "close-view", "reopen-views", "new-tab", "go-to-directory", "find-path", "insert-path",
+    "answer-ask", "close-tab", "kill-session", "delete-empty-session", "organize",
+    "organize-session", "organize-undo", "session-actions", "next-tab", "previous-tab",
+    "last-tab", "select-tab", "move-tab", "rename-tab", "lock-tab", "unlock-tab",
+    "rename-session", "focus-direction", "resize-pane", "show-help", "getting-started",
+    "copy-mode", "copy-mode-key", "clear-selection", "scroll-page-up", "scroll-page-down",
+    "scroll-half-page-up", "scroll-half-page-down", "scroll-to-top", "scroll-to-bottom",
+    "lock-size", "unlock-size", "detach", "next-pane", "previous-pane", "last-pane",
+    "next-split-tab", "previous-split-tab", "toggle-zoom", "toggle-sidebar", "focus-sidebar",
+    "command-palette", "context-menu", "tab-picker", "session-picker", "agent-fleet",
+    "fork-agent", "agents-filter", "focus-pane", "display-panes", "next-attention",
+    "next-unseen", "find-in-panes", "find-jump", "return-from-attention", "navigate-back",
+    "navigate-forward", "switch-session", "switch-host", "toggle-project-group", "new-session",
+    "new-worktree", "sync-panes", "restore-sessions", "url-picker", "copy-pane-id",
+    "copy-pane-link", "copy-text", "answer-pick", "popup", "last-session", "next-session",
+    "previous-session", "take-input", "give-input", "signal-terminal", "set-pane",
+    "plugin-action", "plugin-pane", "reload-config", "extension-health", "settings",
+    "report-bug", "rec-mark", "enter-mode", "exit-mode",
+]
+
+/// tmux's word "window" for a tab, and "slot tab" for a split's tab.
+priv const OLD_NAMES: [(str, str); 13] = [
+    ("new-window", "new-tab"),
+    ("kill-window", "close-tab"),
+    ("next-window", "next-tab"),
+    ("previous-window", "previous-tab"),
+    ("last-window", "last-tab"),
+    ("select-window", "select-tab"),
+    ("move-window", "move-tab"),
+    ("rename-window", "rename-tab"),
+    ("lock-window", "lock-tab"),
+    ("unlock-window", "unlock-tab"),
+    ("window-picker", "tab-picker"),
+    ("next-slot-tab", "next-split-tab"),
+    ("previous-slot-tab", "previous-split-tab"),
+]
+
+/// The name `name` stands for: itself, unless it is an older one.
+pub fn canonical_action(name: str) -> str {
+    for old in OLD_NAMES { if old.0 == name { return old.1.clone() } }
+    name.clone()
+}
+
+pub fn is_action(name: str) -> bool {
+    for known in ACTION_NAMES { if known == name { return true } }
+    false
+}
+
+fn suggest_action(name: str) -> Option<str> {
+    let all: Vec<str> = []
+    for n in ACTION_NAMES { all.push(n.clone()) }
+    for old in OLD_NAMES { all.push(old.0.clone()) }
+    if did_you_mean(name, all) is .Some(hit) { .Some(canonical_action(hit)) } else { .None }
+}
+
+/// The closest of `among` within two edits, the earlier one on a tie.
+fn did_you_mean(name: str, among: Vec<str>) -> Option<str> {
+    let best: Option<str> = .None
+    let least: u64 = 3
+    for c in among {
+        let d = edits(name, c)
+        if d < least {
+            least = d
+            best = .Some(c.clone())
+        }
+    }
+    best
+}
+
+fn edits(a: str, b: str) -> u64 {
+    let other: Vec<u32> = []
+    for c in b.chars() {
+        let n: u32 = c
+        other.push(n)
+    }
+    let before: Vec<u64> = []
+    for i in 0..=other.len() { before.push(i) }
+    for c in a.chars() {
+        let n: u32 = c
+        let row: Vec<u64> = [before[0] + 1]
+        for j in 0..other.len() {
+            let swap = before[j] + (if n == other[j] { 0 } else { 1 })
+            row.push(std.num.min(swap, std.num.min(before[j + 1] + 1, row[j] + 1)))
+        }
+        before = move row
+    }
+    before[other.len()]
+}

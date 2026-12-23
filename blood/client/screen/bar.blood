@@ -1,0 +1,385 @@
+/// The status bar: tabs on the left, the session and clock on the right, and the chips that lie
+/// over its right end. Its rules are `crates/phux-tui/src/render/chrome/status_bar`'s.
+namespace bphux.screen
+
+/// What is under a cell of the terminal, for the mouse.
+@derive(Eq, Show)
+pub enum Hit {
+    Nothing,
+    /// A cell of the pane's own, counted from its top left.
+    Pane { pane: bphux.state.PaneId, col: u64, row: u64 },
+    /// The line that divides the split `path` leads to (true is the second child). `area` is the
+    /// whole split, both sides and the line.
+    Divider { path: Vec<bool>, upright: bool, area: bphux.state.Rect },
+    Tab { index: u64 },
+    Session { name: str },
+    /// An action by its config name, such as `new-tab`.
+    Button { action: str },
+}
+
+/// A run of text in one style. A plain one takes the widget's own style.
+struct Piece { text: str, style: vt.Style = vt.Style.default(), plain: bool = true, hit: Hit = .Nothing }
+
+fn inked(move text: str, style: vt.Style) -> Piece { Piece { text, style, plain: style.is_default() } }
+
+fn strip_width_of(s: Vec<Piece>) -> u64 {
+    let n: u64 = 0
+    for p in s { n += width(p.text) }
+    n
+}
+
+/// Cuts a strip to `max` columns, with `…` in the style of what it stands for.
+fn clip_strip(move s: Vec<Piece>, max: u64) -> Vec<Piece> {
+    if strip_width_of(s) <= max { return s }
+    let out: Vec<Piece> = []
+    if max == 0 { return out }
+    let left = max
+    for p in move s {
+        let w = width(p.text)
+        if w < left {
+            left -= w
+            out.push(p)
+            continue
+        }
+        let cut = if w == left { shortened(p.text, left) } else { clip(p.text, left) }
+        out.push(Piece { text: cut, style: p.style, plain: p.plain, hit: p.hit.clone() })
+        break
+    }
+    out
+}
+
+/// `s`, which is `max` columns wide, with its last column given up for `…`.
+fn shortened(s: str, max: u64) -> str { clip("${s}  ", max) }
+
+/// What the bar is drawn from, once per frame.
+struct Bar {
+    session: str,
+    cwd: str,
+    clock: std.time.DateTime,
+    tabs: Vec<TabInfo>,
+    active: u64,
+    /// The terminal's columns, which the widgets' `min-cols` and `max-cols` mean.
+    cols: u64,
+    prefix: str,
+    theme: Theme,
+}
+
+/// A tab as the bar and the sidebar show it.
+pub struct TabInfo {
+    pub name: str,
+    pub zoomed: bool = false,
+    /// The focused pane's agent.
+    pub state: Option<State> = .None,
+    /// Some pane in it waits for a person.
+    pub attention: bool = false,
+    pub bell: bool = false,
+    pub ended: Option<bphux.state.Ended> = .None,
+}
+
+pub fn tab_infos(c: bphux.state.Client) -> Vec<TabInfo> {
+    let out: Vec<TabInfo> = []
+    for tab in c.tabs {
+        let info = TabInfo { name: tab_name(c, tab), zoomed: tab.zoomed }
+        for s in tab.root.slots() {
+            let .Some(p) = c.pane(s.pane()) else { continue }
+            let state = pane_state(p)
+            if state == .Some(.NeedsYou) { info.attention = true }
+            if p.bell { info.bell = true }
+            if p.ended is .Some(e) { info.ended = .Some(e) }
+            if p.id == tab.focus && !p.agent.is_empty() { info.state = state }
+        }
+        out.push(info)
+    }
+    out
+}
+
+fn tab_strip(b: Bar, i: u64, active: vt.Style, inactive: vt.Style, index: vt.Style, format: str, unseen: bool) -> Vec<Piece> {
+    let info: view TabInfo = b.tabs[i]
+    let base = if i == b.active { active } else { inactive }
+    let out: Vec<Piece> = []
+    let rest = format.clone()
+    while !rest.is_empty() {
+        let at: Option<u64> = try rest.find("{")
+        let .Some(n) = at else {
+            out.push(inked(rest.clone(), base))
+            break
+        }
+        if n > 0 { out.push(inked(rest[..n].clone(), base)) }
+        rest = rest[n..].clone()
+        if rest.starts_with("{index}") {
+            out.push(inked("${i}", layered(base, index)))
+            rest = rest[7..].clone()
+        } else if rest.starts_with("{name}") {
+            push_name(mut out, b.theme, info, base, unseen)
+            rest = rest[6..].clone()
+        } else {
+            out.push(inked("{", base))
+            rest = rest[1..].clone()
+        }
+    }
+    for k in 0..out.len() { out[k].hit = .Tab { index: i } }
+    out
+}
+
+/// A tab's name with its marks: the agent's state before it; zoom, waiting, bell and exit after.
+fn push_name(mut out: Vec<Piece>, t: Theme, info: TabInfo, base: vt.Style, unseen: bool) {
+    if info.state is .Some(s) {
+        out.push(inked(t.mark(s), layered(base, t.state_style(s))))
+        out.push(inked(" ", base))
+    }
+    let text = info.name.clone()
+    if info.zoomed { text.push(" Z") }
+    if info.attention && info.state != .Some(.NeedsYou) { text.push(" ${t.mark(.NeedsYou)}") }
+    out.push(inked(move text, base))
+    if info.bell && unseen {
+        out.push(inked(" ", base))
+        out.push(inked(t.mark(.Bell), layered(base, t.fg(ATTENTION))))
+    }
+    if info.ended is .Some(e) { out.push(inked(ended_mark(t, e), base)) }
+}
+
+/// `over` on top of `base`: what it does not set shows through.
+fn layered(base: vt.Style, over: vt.Style) -> vt.Style {
+    let s = base
+    if !over.fg.is_default() { s.fg = over.fg }
+    if !over.bg.is_default() { s.bg = over.bg }
+    s.attrs = s.attrs | over.attrs
+    if over.underline != .None { s.underline = over.underline }
+    s
+}
+
+/// The tabs in at most `max` columns: the active one and as many neighbors as fit, whole, with
+/// `‹` and `›` for the ones left out.
+fn tabs_within(b: Bar, active: vt.Style, inactive: vt.Style, index: vt.Style, separator: str, format: str, max: u64) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    let n = b.tabs.len()
+    if n == 0 || max == 0 { return out }
+    let sep = width(separator)
+    let strips: Vec<Vec<Piece>> = []
+    let widths: Vec<u64> = []
+    for unseen in [true, false] {
+        strips = []
+        widths = []
+        for i in 0..n {
+            let s = tab_strip(b, i, active, inactive, index, format, unseen)
+            widths.push(strip_width_of(s))
+            strips.push(s)
+        }
+        if span_width(widths, sep, 0, n - 1) <= max { break }
+    }
+    let at = std.num.min(b.active, n - 1)
+    let lo: u64 = 0
+    let hi = n - 1
+    if span_width(widths, sep, 0, n - 1) > max {
+        lo = at
+        hi = at
+        if span_width(widths, sep, at, at) > max {
+            // Even the active tab is cut. The arrows stay while they leave room for its number.
+            let arrows = (if at > 0 { 1 } else { 0 }) + (if at + 1 < n { 1 } else { 0 })
+            let keep = max >= arrows + 2
+            let own = clip_strip(tab_strip(b, at, active, inactive, index, format, false), if keep { max - arrows } else { max })
+            if !keep { return own }
+            if at > 0 { out.push(arrow("‹", at - 1, inactive)) }
+            out.append_move(own)
+            if at + 1 < n { out.push(arrow("›", at + 1, inactive)) }
+            return out
+        }
+        while true {
+            let more = hi + 1 < n && span_width(widths, sep, lo, hi + 1) <= max
+            if more { hi += 1 }
+            let less = lo > 0 && span_width(widths, sep, lo - 1, hi) <= max
+            if less { lo -= 1 }
+            if !more && !less { break }
+        }
+    }
+    if lo > 0 { out.push(arrow("‹", lo - 1, inactive)) }
+    let i: u64 = 0
+    for s in move strips {
+        if i >= lo && i <= hi {
+            if i > lo { out.push(Piece { text: separator.clone() }) }
+            out.append_move(s)
+        }
+        i += 1
+    }
+    if hi + 1 < n { out.push(arrow("›", hi + 1, inactive)) }
+    out
+}
+
+fn arrow(mark: str, to: u64, style: vt.Style) -> Piece {
+    let p = inked(mark.clone(), style)
+    p.hit = .Tab { index: to }
+    p
+}
+
+fn span_width(widths: Vec<u64>, sep: u64, lo: u64, hi: u64) -> u64 {
+    let n = sep * (hi - lo)
+    for i in lo..hi + 1 { n += widths[i] }
+    if lo > 0 { n += 1 }
+    if hi + 1 < widths.len() { n += 1 }
+    n
+}
+
+const HINTS: [(str, str); 5] = [
+    ("s Sessions", "session-picker"), ("Space Commands", "command-palette"), ("S Settings", "settings"),
+    ("? Help", "show-help"), ("[ Copy", "copy-mode"),
+]
+
+fn hints_within(b: Bar, max: u64) -> Vec<Piece> {
+    let shown: u64 = 5
+    while shown > 0 {
+        let out: Vec<Piece> = [inked("${b.prefix}  ", b.theme.fg(DIM))]
+        for i in 0..shown {
+            if i > 0 { out.push(inked(" · ", b.theme.fg(DIM))) }
+            let p = inked(HINTS[i].0.clone(), b.theme.fg(DIM))
+            p.hit = .Button { action: HINTS[i].1.clone() }
+            out.push(p)
+        }
+        if strip_width_of(out) <= max { return out }
+        shown -= 1
+    }
+    []
+}
+
+/// A path with the home shortened, cut to its last `longest` characters.
+fn short_cwd(cwd: str, longest: u64) -> str {
+    let path = cwd.clone()
+    for base in ["/Users/", "/home/"] {
+        if !path.starts_with(base) { continue }
+        let slash: Option<u64> = try path.find_from("/", base.len())
+        path = "~${path[slash ?? path.len()..]}"
+    }
+    let n: u64 = 0
+    for _ in path.chars() { n += 1 }
+    if longest == 0 || n <= longest { return path }
+    let out = ""
+    let i: u64 = 0
+    for c in path.chars() {
+        if i >= n - longest { std.text.push_scalar(mut out, c) }
+        i += 1
+    }
+    out
+}
+
+/// A widget in at most `max` columns.
+fn render_widget(b: Bar, s: Slotted, max: u64) -> Vec<Piece> {
+    if b.cols < s.min || b.cols > s.max { return [] }
+    let out: Vec<Piece> = match s.widget {
+        .Tabs { active, inactive, index, separator, format } =>
+            tabs_within(b, active, inactive, index, separator, format, max),
+        .SessionName { before, longest, format } => {
+            let name = b.session.clone()
+            if longest > 0 {
+                name = ""
+                let i: u64 = 0
+                for c in b.session.chars() {
+                    if i < longest { std.text.push_scalar(mut name, c) }
+                    i += 1
+                }
+            }
+            clip_strip([Piece { text: "${before}${format.replace("{name}", name)}" }], max)
+        },
+        // A clock cut short tells no time, and a button cut short is a smaller target.
+        .Time { format } => whole([Piece { text: std.time.format_civil(b.clock, format) }], max),
+        .Button { label, action, style } => {
+            let p = inked(" ${label} ", style)
+            p.hit = .Button { action: action.clone() }
+            whole([p], max)
+        },
+        .Hints => hints_within(b, max),
+        .Text { value } => clip_strip([Piece { text: value.clone() }], max),
+        .Spacer => [],
+        .Cwd { format, longest } => if b.cwd.is_empty() { [] } else {
+            clip_strip([Piece { text: format.replace("{cwd}", short_cwd(b.cwd, longest)) }], max)
+        },
+    }
+    if s.style is .Some(style) {
+        for i in 0..out.len() {
+            if out[i].plain {
+                out[i].style = style
+                out[i].plain = false
+            }
+        }
+    }
+    out
+}
+
+fn whole(move s: Vec<Piece>, max: u64) -> Vec<Piece> { if strip_width_of(s) <= max { s } else { [] } }
+
+const ALL: u64 = 0xFFFF_FFFF
+
+fn is_spacer(b: Bar, s: Slotted) -> bool { s.widget is .Spacer && b.cols >= s.min && b.cols <= s.max }
+
+/// One of the bar's three parts, with every spacer in it paid from `slack`.
+fn full_slot(b: Bar, slot: Vec<Slotted>, mut slack: Slack) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    for s in slot {
+        if is_spacer(b, s) {
+            let n = slack.take()
+            if n > 0 { out.push(Piece { text: " ".repeat(n), style: s.style ?? vt.Style.default(), plain: false }) }
+        } else {
+            out.append_move(render_widget(b, s, ALL))
+        }
+    }
+    out
+}
+
+@derive(Copy)
+struct Slack { each: u64 = 0, extra: u64 = 0 }
+
+fn Slack.take(mut s: Slack) -> u64 {
+    if s.extra == 0 { return s.each }
+    s.extra -= 1
+    s.each + 1
+}
+
+/// A part in at most `max` columns. Later widgets give way first.
+fn cut_slot(b: Bar, slot: Vec<Slotted>, max: u64) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    let used: u64 = 0
+    for s in slot {
+        if used >= max { break }
+        let own = render_widget(b, s, ALL)
+        let w = strip_width_of(own)
+        if used + w > max {
+            out.append_move(render_widget(b, s, max - used))
+            break
+        }
+        used += w
+        out.append_move(own)
+    }
+    out
+}
+
+/// The bar's three parts for a row of `w` columns, each with the column it starts at.
+fn compose_bar(b: Bar, look: Look, w: u64) -> Vec<(u64, Vec<Piece>)> {
+    let none = Slack {}
+    let ln = strip_width_of(full_slot(b, look.left, mut none))
+    let cn = strip_width_of(full_slot(b, look.center, mut none))
+    let rn = strip_width_of(full_slot(b, look.right, mut none))
+    let claimed = ln + cn + rn + (if cn == 0 { 0 } else { 2 })
+    let left: Vec<Piece> = []
+    let center: Vec<Piece> = []
+    let right: Vec<Piece> = []
+    if claimed <= w {
+        let spacers: u64 = 0
+        for s in look.left { if is_spacer(b, s) { spacers += 1 } }
+        for s in look.center { if is_spacer(b, s) { spacers += 1 } }
+        for s in look.right { if is_spacer(b, s) { spacers += 1 } }
+        let slack = if spacers == 0 { none } else { Slack { each: (w - claimed) / spacers, extra: (w - claimed) % spacers } }
+        left = full_slot(b, look.left, mut slack)
+        center = full_slot(b, look.center, mut slack)
+        right = full_slot(b, look.right, mut slack)
+    } else {
+        right = cut_slot(b, look.right, std.num.min(rn, w / 2))
+        let rw = strip_width_of(right)
+        left = cut_slot(b, look.left, w - rw)
+        let used = rw + strip_width_of(left) + 2
+        // A narrower gap would only show a fragment.
+        if used + 8 <= w { center = cut_slot(b, look.center, w - used) }
+    }
+    let lw = strip_width_of(left)
+    let start = w - strip_width_of(right)
+    let gap = start - std.num.min(start, lw)
+    let middle = lw + (gap - std.num.min(gap, strip_width_of(center))) / 2
+    [(0, left), (middle, center), (start, right)]
+}
