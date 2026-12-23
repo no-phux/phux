@@ -12,6 +12,7 @@
 mod asking;
 mod follow;
 mod host;
+mod places;
 mod play;
 mod reading;
 mod resolving;

@@ -7,7 +7,7 @@ use phux_protocol::v2::server::{Failed, Failure};
 use phux_protocol::wire::frame::ErrorCode;
 
 use super::convert;
-use super::given::{HIDDEN_IN_THE_WAY, Unfit};
+use super::given::{Ground, HIDDEN_IN_THE_WAY, NotDone, Unfit};
 use super::seen::{Seen, Viewer};
 
 /// The answer to a request that was carried out, now or before.
@@ -151,10 +151,23 @@ impl No {
         }
     }
 
+    /// Why a request was not done. `ground` is what it met, and `now` is when.
+    #[must_use]
+    pub fn not_done(why: &NotDone, ground: &Ground<'_>, now: Stamp) -> Self {
+        match why {
+            NotDone::Unfit(why) => why.into(),
+            NotDone::Refused(why) => {
+                let model = ground.model;
+                let viewer = ground.viewer.asking_as(ground.caller.block, model);
+                Self::refused(why, model, &viewer, now)
+            }
+        }
+    }
+
     /// Core refused a request. `model` is as it was, and `now` is when.
     ///
     /// Everything the request named itself was found and is seen
-    /// ([`super::Asked::read`]). So whatever else is hidden, or gone, core
+    /// ([`super::Asked::carry_out`]). So whatever else is hidden, or gone, core
     /// came upon on its own, and it is not named.
     #[must_use]
     pub fn refused(why: &Refusal, model: &Model, viewer: &Viewer<'_>, now: Stamp) -> Self {
@@ -191,6 +204,7 @@ impl From<&Unfit> for No {
             Unfit::Options { .. } => (ErrorCode::InvalidCommand, "wrong_options"),
             Unfit::Digest(_) => (ErrorCode::InvalidCommand, "wrong_digest"),
             Unfit::Missing(_) => (ErrorCode::NotFound, "not_found"),
+            Unfit::ChosenKey | Unfit::ForeignId => (ErrorCode::PermissionDenied, "not_allowed"),
             Unfit::NameTaken => (ErrorCode::PreconditionFailed, "name_taken"),
             Unfit::Mismatch(_) => (ErrorCode::InternalError, "internal"),
         };
