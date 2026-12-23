@@ -56,14 +56,13 @@ pub(super) fn review(flavor: &FlavorName, saved: &Opaque) -> Result<Review, Refu
 
 fn command(launch: TerminalLaunch, near: Option<PathBuf>) -> LaunchCommand {
     let mut argv = launch.argv.into_iter();
-    let mut command = if let Some(program) = argv.next() {
+    let shell = || default_shell_command(&phux_config::shell::resolve_shell(None), false);
+    let mut command = argv.next().map_or_else(shell, |program| {
         let mut command = LaunchCommand::new(program);
         command.args(argv);
         apply_term(&mut command, DEFAULT_TERM);
         command
-    } else {
-        default_shell_command(&phux_config::shell::resolve_shell(None), false)
-    };
+    });
     // Where this server was started may be a pane of a 1.x phux. What runs
     // here must not take that one for its own.
     let names: Vec<_> = command.environment().keys().cloned().collect();

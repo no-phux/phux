@@ -17,10 +17,10 @@ impl Server {
     pub(super) fn tell(&mut self, now: Stamp) {
         while let Some(heard) = self.registry.around_mut().next() {
             match heard {
-                Heard::Output { at, output, item } => self.put_out(at, &output, item),
+                Heard::Output { at, output, item } => self.put_out(at, &output, &item),
                 Heard::News(News::Committed(commit)) => self.committed(&commit),
                 Heard::News(News::Live(block)) => self.stirred(block, now),
-                Heard::News(News::Effect(effect)) => self.stop_unheld(effect),
+                Heard::News(News::Effect(effect)) => self.stop_unheld(&effect),
                 Heard::News(News::Down { creator, why, .. }) => self.down(&creator, &why),
                 Heard::News(News::Forget(block)) => {
                     self.registry.around_mut().forget(block, None);
@@ -116,7 +116,7 @@ impl Server {
 impl Server {
     /// Stop a process that no creator holds, such as one that was still
     /// running when a server came back and whose block is closed now.
-    fn stop_unheld(&self, effect: Effect) {
+    fn stop_unheld(&self, effect: &Effect) {
         if let Effect::Stop {
             block,
             run,
@@ -126,7 +126,7 @@ impl Server {
         } = effect
             && let Some(host) = self.host()
         {
-            tokio::task::spawn_local(before::stop(host, block.block, run, proc, force));
+            tokio::task::spawn_local(before::stop(host, block.block, *run, *proc, *force));
         }
     }
 }

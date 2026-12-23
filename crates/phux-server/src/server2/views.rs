@@ -102,7 +102,7 @@ impl Views {
 
 impl Server {
     /// Something came out of a run, for everyone who watches it.
-    pub(super) fn put_out(&mut self, at: RunAt, output: &Tag, item: Item) {
+    pub(super) fn put_out(&mut self, at: RunAt, output: &Tag, item: &Item) {
         for id in self.views.of_block(at.block, Some(at.run)) {
             if self
                 .views
@@ -112,7 +112,7 @@ impl Server {
             {
                 continue;
             }
-            match &item {
+            match item {
                 Item::Chunk { seq, body } => self.chunk(id, *seq, body),
                 Item::Cut { cut, .. } => self.cut(id, cut),
                 Item::Record(_) | Item::Snapshot(_) => {}
