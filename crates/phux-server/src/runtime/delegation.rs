@@ -11,6 +11,7 @@
 use std::path::PathBuf;
 
 use jiff::Timestamp;
+use phux_core::PrincipalId;
 use phux_core::ids::SessionId;
 use phux_protocol::ids::{OperationId, SessionKey as WireSessionKey};
 use phux_protocol::policy::{PeerIdentity, TransportType};
@@ -194,13 +195,15 @@ fn delegation_value(session: WireSessionKey, agent: &DelegatedAgent) -> CommandR
 }
 
 /// Withdraw delegated credential `id`: close its socket and revoke every
-/// live connection acting as it. `false` when `id` named nothing live.
+/// live connection acting as it, and release the input leases it holds
+/// past them. `false` when `id` named nothing live.
 pub fn revoke_delegated_agent(state: &SharedState, id: &str) -> bool {
     let live = state.with(|s| s.delegations().live(id, Timestamp::now()).is_some());
     let clients = state.with_mut(|s| s.withdraw_delegation(id));
     for client in clients {
         super::revocation::revoke_connection(state, client, Revocation::Revoked);
     }
+    super::revocation::release_principal_leases(state, &PrincipalId::Credential(id.to_owned()));
     if live {
         info!(credential = %id, "delegated agent credential withdrawn");
     }
