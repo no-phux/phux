@@ -1,0 +1,227 @@
+/// Draws the whole client: `Screen.draw` turns the client's state into a frame and appends what
+/// changes the terminal from the last one to it. Nothing here waits, reads or writes.
+namespace bphux.screen
+
+pub struct Screen {
+    pub look: Look,
+    /// What each key after the prefix does, for the overlays that list them.
+    pub keys: Vec<KeyRow> = [],
+    priv shown: Frame,
+    priv next: Frame,
+    /// The terminal's contents are unknown: draw everything.
+    priv fresh: bool = true,
+}
+
+/// One line of the key list. Rows of one `group` stand together, in the order they are to be shown.
+pub struct KeyRow { pub keys: str, pub label: str, pub group: str }
+
+/// `config` is the config file's text, "" for none.
+pub fn Screen.new(config: str, outer: Outer) -> Screen {
+    Screen { look: Look.read(config, outer), shown: Frame.new(0, 0), next: Frame.new(0, 0) }
+}
+
+/// Takes a changed config file, or a terminal that has said more about its colors.
+pub fn Screen.restyle(mut s: Screen, config: str, outer: Outer) { s.look = Look.read(config, outer) }
+
+/// Forgets what the terminal shows, so that the next draw clears it and draws everything.
+pub fn Screen.reset(mut s: Screen) { s.fresh = true }
+
+pub fn Screen.areas(s: Screen, c: bphux.state.Client) -> Areas {
+    let w = strip_width(c.cols, s.look.width, s.look.min_pane_cols, c.sidebar, s.look.rail)
+    share_out(c.cols, c.rows, s.look.edge, w, s.look.side)
+}
+
+/// The rectangle the active tab's split tree divides.
+pub fn Screen.area(s: Screen, c: bphux.state.Client) -> bphux.state.Rect { s.areas(c).content }
+
+pub fn Screen.tiling(s: Screen, c: bphux.state.Client) -> Tiling {
+    let .Some(tab) = c.tab() else { return Tiling.new() }
+    tile_tab(tab, s.areas(c), c.cols, c.rows)
+}
+
+/// The active tab's visible panes and their terminals' cells, borders left out.
+pub fn Screen.placed(s: Screen, c: bphux.state.Client) -> Vec<Placed> { s.tiling(c).tiles }
+
+/// Appends what brings the terminal up to date with `c`: nothing when it already is. `local_secs`
+/// is the time in seconds since 1970, moved to the person's time zone.
+pub fn Screen.draw(mut s: Screen, c: bphux.state.Client, local_secs: i64, mut out: std.bytes.Bytes) {
+    s.compose(c, local_secs)
+    paint(s.shown, s.next, s.fresh, mut out)
+    s.fresh = false
+    let old = std.mem.replace(mut s.shown, Frame.new(0, 0))
+    s.shown = std.mem.replace(mut s.next, move old)
+}
+
+/// The frame `draw` would show, for tests and snapshots.
+pub fn Screen.frame(mut s: Screen, c: bphux.state.Client, local_secs: i64) -> view Frame {
+    s.compose(c, local_secs)
+    s.next
+}
+
+fn Screen.compose(mut s: Screen, c: bphux.state.Client, local_secs: i64) {
+    let t = s.look.theme
+    let a = s.areas(c)
+    let tiling = s.tiling(c)
+    s.next.clear(c.cols, c.rows)
+    draw_tab(mut s.next, t, c, tiling, a, s.look.dim_unfocused)
+    if c.tabs.is_empty() && c.connection is .Attached { draw_empty(mut s.next, t, a.content) }
+    if a.strip is .Some(r) { draw_side(mut s.next, t, s.look, side_data(c), r, tees(tiling, a, s.look.side)) }
+    if a.bar is .Some(r) { draw_bar(mut s.next, s.look, c, r, local_secs) }
+    if c.overlay is .Some(o) { draw_overlay(mut s.next, s.look, s.keys, c, tiling, a, o) }
+}
+
+/// The rows where the rail and the horizontal rules run into the sidebar's rule.
+fn tees(tiling: Tiling, a: Areas, side: Side) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if a.content.w == 0 { return out }
+    if a.rail is .Some(y) { out.push(y) }
+    let edge = if side == .Left { a.content.x } else { a.content.x + a.content.w - 1 }
+    for r in tiling.rules { if r.x == edge && r.glyph == FLAT { out.push(r.y) } }
+    out
+}
+
+fn draw_empty(mut f: Frame, t: Theme, r: bphux.state.Rect) {
+    let lines = [("Empty session", t.bold(TEXT)), ("Open a new tab to start a terminal.", t.fg(DIM))]
+    if r.h < 2 { return }
+    let y = r.y + (r.h - 2) / 2
+    for i in 0..2 {
+        let text = clip(lines[i].0, r.w)
+        let _ = f.write(r.x + (r.w - width(text)) / 2, y + i, r.x + r.w, text, lines[i].1)
+    }
+}
+
+fn bar_of(look: Look, c: bphux.state.Client, local_secs: i64) -> Bar {
+    let cwd = ""
+    if c.focus() is .Some(id) { if c.pane(id) is .Some(p) { cwd = p.cwd.clone() } }
+    Bar {
+        session: c.session.name.clone(), cwd, clock: std.time.utc(std.time.Timestamp { ns: local_secs * 1000000000 }),
+        tabs: tab_infos(c), active: c.active, cols: c.cols, prefix: look.prefix.clone(), theme: look.theme,
+    }
+}
+
+/// The chips over the bar's right end, right to left, and the columns the widgets are left with.
+struct Chips { key: str = "", ended: str = "", waiting: str = "", widgets: u64, notices: u64 }
+
+fn chips_of(look: Look, c: bphux.state.Client, w: u64) -> Chips {
+    let k = Chips { widgets: w, notices: w }
+    if !c.pending.is_empty() { k.key = " ${c.pending} " } else if !c.mode.is_empty() { k.key = " ${c.mode} " }
+    if c.focus() is .Some(id) {
+        if c.pane(id) is .Some(p) { if p.ended is .Some(e) { k.ended = "[ ${ended_text(e)} ]" } }
+    }
+    let n: u64 = 0
+    for p in c.panes { if pane_state(p) == .Some(.NeedsYou) { n += 1 } }
+    if n > 0 { k.waiting = " ${look.theme.mark(.NeedsYou)}${n} " }
+    let reserve: u64 = 0
+    if !k.key.is_empty() {
+        reserve = width(k.key) + 1
+        if w > reserve { k.notices = w - reserve }
+    }
+    let badges: u64 = 0
+    if !k.ended.is_empty() { badges += width(k.ended) + 1 }
+    if !k.waiting.is_empty() { badges += width(k.waiting) + 1 }
+    reserve = std.num.max(reserve, badges)
+    if c.notices.len() > 0 {
+        let text = notice_text(c.notices[c.notices.len() - 1])
+        reserve = std.num.max(reserve, w - k.notices + std.num.min(width(text), k.notices) + 1)
+    }
+    if reserve < w { k.widgets = w - reserve }
+    k
+}
+
+fn notice_text(n: bphux.state.Notice) -> str { " ${n.text} " }
+
+fn draw_bar(mut f: Frame, look: Look, c: bphux.state.Client, r: bphux.state.Rect, local_secs: i64) {
+    let t = look.theme
+    let end = r.x + r.w
+    if c.connection is .Lost { why, tries } {
+        // The whole row, so that a frozen screen is never taken for a quiet one.
+        f.fill(r, t.chip(ERROR))
+        let _ = f.write(r.x, r.y, end, clip("lost the server: ${why} · trying again (${tries})", r.w), t.chip(ERROR))
+        return
+    }
+    let bed = vt.Style { bg: t.slots[SURFACE], ..vt.Style.default() }
+    f.fill(r, bed)
+    let k = chips_of(look, c, r.w)
+    for part in compose_bar(bar_of(look, c, local_secs), look, k.widgets) {
+        let _ = write_pieces(mut f, r.x + part.0, r.y, r.x + k.widgets, part.1, bed)
+    }
+    let at = put_chip(mut f, r, end, k.ended, t, ACCENT)
+    if !k.ended.is_empty() && !k.waiting.is_empty() && at > r.x { f.put(at - 1, r.y, ' ', bed) }
+    let _ = put_chip(mut f, r, if k.ended.is_empty() { end } else { at - std.num.min(at - r.x, 1) }, k.waiting, t, ATTENTION)
+    if c.notices.len() > 0 {
+        let n: view bphux.state.Notice = c.notices[c.notices.len() - 1]
+        let text = notice_text(n)
+        let w = std.num.min(width(text), k.notices)
+        let style = if n.level == .Info { t.selected(t.fg(SELECTION_FG)) } else { t.chip(ERROR) }
+        let x = r.x + k.notices - w
+        f.fill(bphux.state.Rect { x, y: r.y, w, h: 1 }, style)
+        let _ = f.write(x, r.y, x + w, text, style)
+    }
+    // The next key depends on this one, so it covers everything else.
+    let start = put_chip(mut f, r, end, k.key, t, ACCENT)
+    if !k.key.is_empty() && start > r.x { f.put(start - 1, r.y, ' ', bed) }
+}
+
+/// Writes a chip that ends before column `end` and returns where it starts.
+fn put_chip(mut f: Frame, r: bphux.state.Rect, end: u64, text: str, t: Theme, slot: u64) -> u64 {
+    if text.is_empty() { return end }
+    let w = std.num.min(width(text), end - r.x)
+    let s = vt.Style { fg: t.slots[slot], bg: t.slots[SURFACE], attrs: vt.ATTR_BOLD | vt.ATTR_REVERSE, ..vt.Style.default() }
+    let _ = f.write(end - w, r.y, end, text, s)
+    end - w
+}
+
+/// What is at a cell of the terminal, overlays aside.
+pub fn Screen.hit(s: Screen, c: bphux.state.Client, col: u64, row: u64) -> Hit {
+    let a = s.areas(c)
+    if a.strip is .Some(r) { if holds(r, col, row) { return side_hit(s.look, side_data(c), r, col, row) } }
+    if a.bar is .Some(r) { if holds(r, col, row) { return bar_hit(s.look, c, r, col) } }
+    let tiling = s.tiling(c)
+    for g in tiling.grabs { if g.holds(col, row) { return .Divider { path: g.path.clone(), upright: g.upright, area: g.area } } }
+    for tile in tiling.tiles {
+        if !holds(tile.rect, col, row) { continue }
+        let .Some(p) = c.pane(tile.pane) else { continue }
+        // A smaller terminal is centered; a press beside it counts for its nearest cell.
+        let inner = letterbox(tile.rect, p.replica.screen.cols(), p.replica.screen.rows())
+        if inner.w == 0 || inner.h == 0 { break }
+        return .Pane {
+            pane: tile.pane.clone(),
+            col: std.num.min(col - std.num.min(col, inner.x), inner.w - 1),
+            row: std.num.min(row - std.num.min(row, inner.y), inner.h - 1),
+        }
+    }
+    .Nothing
+}
+
+fn bar_hit(look: Look, c: bphux.state.Client, r: bphux.state.Rect, col: u64) -> Hit {
+    let k = chips_of(look, c, r.w)
+    for part in compose_bar(bar_of(look, c, 0), look, k.widgets) {
+        let x = r.x + part.0
+        for p in part.1 {
+            let w = width(p.text)
+            if col >= x && col < x + w { return p.hit.clone() }
+            x += w
+        }
+    }
+    .Nothing
+}
+
+fn side_hit(look: Look, d: SideData, r: bphux.state.Rect, col: u64, row: u64) -> Hit {
+    let y = row - r.y
+    let toggle = Hit.Button { action: "toggle-sidebar" }
+    if r.w <= RAIL_WIDTH { return toggle }
+    if col == (if look.side == .Left { r.x + r.w - 1 } else { r.x }) {
+        return if r.h >= 4 && y == r.h - 1 { toggle } else { .Nothing }
+    }
+    let rows = side_rows(d, r.h, look.agents_share)
+    if y >= rows.len() { return .Nothing }
+    match rows[y] {
+        .Agents | .MoreAgents => .Button { action: "agent-fleet" },
+        .Sessions | .MoreSessions => .Button { action: "session-picker" },
+        .Agent { index } => .Pane { pane: d.agents[index].pane.clone(), col: 0, row: 0 },
+        .Session { index } => .Session { name: d.sessions[index].clone() },
+        .TabRow { index } => .Tab { index },
+        .NewTab => .Button { action: "new-tab" },
+        .Filter | .NoAgents | .Blank => .Nothing,
+    }
+}

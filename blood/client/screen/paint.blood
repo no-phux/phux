@@ -1,0 +1,219 @@
+/// Turns one frame into the next on a real terminal with as few bytes as is simple.
+namespace bphux.screen
+
+fn same(a: Frame, b: Frame, at: u64) -> bool {
+    let was = a.cells[at]
+    let now = b.cells[at]
+    if was.style != now.style { return false }
+    if was.glyph & now.glyph & CLUSTER != 0 {
+        return a.clusters[(was.glyph & ~CLUSTER).to_u64()] == b.clusters[(now.glyph & ~CLUSTER).to_u64()]
+    }
+    was.glyph == now.glyph
+}
+
+fn go(mut out: std.bytes.Bytes, x: u64, y: u64) {
+    out.push_str("\x1b[")
+    out.push_u64(y + 1)
+    out.push_byte(';')
+    out.push_u64(x + 1)
+    out.push_byte('H')
+}
+
+fn push_color(mut out: std.bytes.Bytes, color: vt.PackedColor, base: u64) {
+    match color.to_color() {
+        .Default => {},
+        .Indexed(i) => {
+            out.push_byte(';')
+            // The sixteen named colors are the person's own palette.
+            if i < 8 {
+                out.push_u64(base + i.to_u64())
+            } else if i < 16 {
+                out.push_u64(base + 52 + i.to_u64())
+            } else {
+                out.push_u64(base + 8)
+                out.push_str(";5;")
+                out.push_u64(i.to_u64())
+            }
+        },
+        .Rgb { r, g, b } => {
+            out.push_byte(';')
+            out.push_u64(base + 8)
+            out.push_str(";2;")
+            out.push_u64(r.to_u64())
+            out.push_byte(';')
+            out.push_u64(g.to_u64())
+            out.push_byte(';')
+            out.push_u64(b.to_u64())
+        },
+    }
+}
+
+const ATTRS: [(u16, str); 8] = [
+    (vt.ATTR_BOLD, ";1"),
+    (vt.ATTR_DIM, ";2"),
+    (vt.ATTR_ITALIC, ";3"),
+    (vt.ATTR_BLINK, ";5"),
+    (vt.ATTR_REVERSE, ";7"),
+    (vt.ATTR_HIDDEN, ";8"),
+    (vt.ATTR_STRIKE, ";9"),
+    (vt.ATTR_OVERLINE, ";53"),
+]
+
+/// Sets the pen to exactly `s`, whatever it was.
+fn push_style(mut out: std.bytes.Bytes, s: vt.Style) {
+    out.push_str("\x1b[0")
+    if !s.is_default() {
+        for a in ATTRS { if s.has_attr(a.0) { out.push_str(a.1) } }
+        match s.underline {
+            .None => {},
+            .Single => out.push_str(";4"),
+            .Double => out.push_str(";21"),
+            .Curly => out.push_str(";4:3"),
+            .Dotted => out.push_str(";4:4"),
+            .Dashed => out.push_str(";4:5"),
+        }
+        push_color(mut out, s.fg, 30)
+        push_color(mut out, s.bg, 40)
+        match s.underline_color.to_color() {
+            .Default => {},
+            .Indexed(i) => {
+                out.push_str(";58:5:")
+                out.push_u64(i.to_u64())
+            },
+            .Rgb { r, g, b } => {
+                out.push_str(";58:2::")
+                out.push_u64(r.to_u64())
+                out.push_byte(':')
+                out.push_u64(g.to_u64())
+                out.push_byte(':')
+                out.push_u64(b.to_u64())
+            },
+        }
+    }
+    out.push_byte('m')
+}
+
+/// Where the terminal's cursor and pen are while one frame is written.
+@derive(Copy)
+struct Pen {
+    x: u64 = 0,
+    y: u64 = 0,
+    placed: bool = false,
+    style: vt.Style = vt.Style.default(),
+    styled: bool = false,
+}
+
+/// Unchanged cells this few are written again and not jumped over: a jump costs about this much.
+const GAP: u64 = 6
+
+fn push_cell(mut out: std.bytes.Bytes, f: Frame, x: u64, y: u64, mut pen: Pen) {
+    let c = f.cells[y * f.cols + x]
+    if !pen.placed || pen.y != y || pen.x != x { go(mut out, x, y) }
+    if !pen.styled || pen.style != c.style {
+        push_style(mut out, c.style)
+        pen.style = c.style
+        pen.styled = true
+    }
+    pen.y = y
+    pen.x = x + 1
+    pen.placed = true
+    if c.glyph & CLUSTER != 0 {
+        out.push_str(f.clusters[(c.glyph & ~CLUSTER).to_u64()])
+        // Terminals disagree about how wide such text is, so say where the next cell is.
+        pen.placed = false
+    } else {
+        let _ = out.push_scalar(c.glyph)
+    }
+    if x + 1 < f.cols && f.cells[y * f.cols + x + 1].glyph == TAIL { pen.x = x + 2 }
+    // Past the last column the cursor waits to wrap, and where it is depends on the terminal.
+    if pen.x >= f.cols { pen.placed = false }
+}
+
+/// From here to the end of the row is blank in the terminal's own colors.
+fn blank_after(f: Frame, x: u64, y: u64) -> bool {
+    for i in x..f.cols {
+        let c = f.cells[y * f.cols + i]
+        if c.glyph != ' ' || !c.style.is_default() { return false }
+    }
+    true
+}
+
+fn push_row(mut out: std.bytes.Bytes, was: Frame, now: Frame, y: u64, mut pen: Pen) {
+    let x: u64 = 0
+    // The first column not written yet, once something in this row was.
+    let after: Option<u64> = .None
+    while x < now.cols {
+        if same(was, now, y * now.cols + x) {
+            x += 1
+            continue
+        }
+        // A double-width character is written whole, from its first column.
+        while x > 0 && now.cells[y * now.cols + x].glyph == TAIL { x -= 1 }
+        if after is .Some(a) {
+            if x > a && x - a <= GAP {
+                let i = a
+                while i < x {
+                    if now.cells[y * now.cols + i].glyph != TAIL { push_cell(mut out, now, i, y, mut pen) }
+                    i += 1
+                }
+            }
+        }
+        if now.cells[y * now.cols + x].glyph == ' ' && now.cols - x > 4 && blank_after(now, x, y) {
+            if !pen.placed || pen.y != y || pen.x != x { go(mut out, x, y) }
+            if !pen.styled || !pen.style.is_default() { push_style(mut out, vt.Style.default()) }
+            pen = Pen { x, y, placed: true, style: vt.Style.default(), styled: true }
+            out.push_str("\x1b[K")
+            return
+        }
+        push_cell(mut out, now, x, y, mut pen)
+        x += 1
+        // The terminal blanked the right half of whatever wide character was here.
+        while x < now.cols && now.cells[y * now.cols + x].glyph == TAIL { x += 1 }
+        after = .Some(x)
+        if x < now.cols && was.cells[y * now.cols + x].glyph == TAIL && now.cells[y * now.cols + x].glyph != TAIL {
+            push_cell(mut out, now, x, y, mut pen)
+            x += 1
+            while x < now.cols && now.cells[y * now.cols + x].glyph == TAIL { x += 1 }
+            after = .Some(x)
+        }
+    }
+}
+
+/// Appends what turns `was` into `now`; nothing when they are the same. With `fresh`, or after a
+/// change of size, it clears the terminal and draws all of `now`.
+pub fn paint(was: Frame, now: Frame, fresh: bool, mut out: std.bytes.Bytes) {
+    let blank = fresh || was.cols != now.cols || was.rows != now.rows
+    let start = out.len()
+    // One transaction, so a terminal that knows about them never shows half a frame.
+    out.push_str("\x1b[?2026h\x1b[?25l")
+    let body = out.len()
+    let pen = Pen {}
+    if blank {
+        out.push_str("\x1b[0m\x1b[2J")
+        pen.styled = true
+        let empty = Frame.new(now.cols, now.rows)
+        for y in 0..now.rows { push_row(mut out, empty, now, y, mut pen) }
+    } else {
+        for y in 0..now.rows { push_row(mut out, was, now, y, mut pen) }
+    }
+    if out.len() == body {
+        out.truncate(start)
+        if was.cursor == now.cursor { return }
+        push_cursor(mut out, now.cursor)
+        return
+    }
+    if pen.styled && !pen.style.is_default() { out.push_str("\x1b[0m") }
+    push_cursor(mut out, now.cursor)
+    out.push_str("\x1b[?2026l")
+}
+
+fn push_cursor(mut out: std.bytes.Bytes, cursor: Option<Cursor>) {
+    let .Some(c) = cursor else {
+        out.push_str("\x1b[?25l")
+        return
+    }
+    go(mut out, c.x, c.y)
+    out.push_str("\x1b[")
+    out.push_u64(c.code.to_u64())
+    out.push_str(" q\x1b[?25h")
+}

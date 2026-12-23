@@ -3,25 +3,15 @@
 /// must agree on each pane's size, because the size is sent to the program in it.
 namespace bphux.screen
 
-@derive(Copy, Eq, Show)
-pub struct Rect {
-    pub x: u64 = 0,
-    pub y: u64 = 0,
-    pub w: u64 = 0,
-    pub h: u64 = 0,
-}
-
-pub fn Rect.is_empty(r: Rect) -> bool { r.w == 0 || r.h == 0 }
-
-pub fn Rect.holds(r: Rect, x: u64, y: u64) -> bool {
+pub fn holds(r: bphux.state.Rect, x: u64, y: u64) -> bool {
     x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h
 }
 
 /// A pane and the cells it is drawn into. A pane squeezed out of view keeps an empty rectangle.
-@derive(Copy, Eq, Show)
-pub struct Tile {
-    pub pane: u64,
-    pub rect: Rect,
+@derive(Eq, Show)
+pub struct Placed {
+    pub pane: bphux.state.PaneId,
+    pub rect: bphux.state.Rect,
 }
 
 /// One cell of the lines between panes.
@@ -41,6 +31,8 @@ pub struct Grab {
     pub cross: u64,
     pub from: u64,
     pub to: u64,
+    /// The whole split: both sides and the line.
+    pub area: bphux.state.Rect,
 }
 
 pub fn Grab.holds(g: Grab, x: u64, y: u64) -> bool {
@@ -51,14 +43,14 @@ pub fn Grab.holds(g: Grab, x: u64, y: u64) -> bool {
 
 /// `tiles` and `rules` together cover the content rectangle exactly, with no overlap.
 pub struct Tiling {
-    pub tiles: Vec<Tile>,
+    pub tiles: Vec<Placed>,
     pub rules: Vec<Rule>,
     pub grabs: Vec<Grab>,
 }
 
 pub fn Tiling.new() -> Tiling { Tiling { tiles: [], rules: [], grabs: [] } }
 
-pub fn Tiling.rect_of(t: Tiling, pane: u64) -> Option<Rect> {
+pub fn Tiling.rect_of(t: Tiling, pane: bphux.state.PaneId) -> Option<bphux.state.Rect> {
     for tile in t.tiles {
         if tile.pane == pane { return .Some(tile.rect) }
     }
@@ -66,9 +58,9 @@ pub fn Tiling.rect_of(t: Tiling, pane: u64) -> Option<Rect> {
 }
 
 /// The pane drawn at a cell.
-pub fn Tiling.pane_at(t: Tiling, x: u64, y: u64) -> Option<u64> {
-    for tile in t.tiles {
-        if tile.rect.holds(x, y) { return .Some(tile.pane) }
+pub fn Tiling.pane_at(t: Tiling, x: u64, y: u64) -> Option<view bphux.state.PaneId> {
+    for i in 0..t.tiles.len() {
+        if holds(t.tiles[i].rect, x, y) { return .Some(t.tiles[i].pane) }
     }
     .None
 }
@@ -85,9 +77,10 @@ pub fn Tiling.too_small(t: Tiling) -> bool {
 pub const MIN_COLS: u64 = 2
 pub const MIN_ROWS: u64 = 1
 
-/// `total * ratio`, rounded half up as Rust's `f32::round` does it for the values that occur here.
-fn share(total: u64, ratio: f32) -> u64 {
-    let raw = total.to_f32() * ratio
+/// `total * ratio`, rounded half up, in single precision: the Rust client keeps ratios as `f32`,
+/// and a double can round the other way.
+fn share(total: u64, ratio: f64) -> u64 {
+    let raw = total.to_f32() * ratio.to_f32()
     if !(raw > 0.0) { return 0 }
     if raw >= total.to_f32() { return total }
     let whole = raw.to_u64()
@@ -98,13 +91,13 @@ fn share(total: u64, ratio: f32) -> u64 {
 struct Size { cols: u64, rows: u64 }
 
 /// The smallest size that gives every pane under `node` its minimum.
-fn least(node: Node) -> Size {
+fn least(node: bphux.state.Node) -> Size {
     match node {
-        .Leaf(_) => Size { cols: MIN_COLS, rows: MIN_ROWS },
-        .Split { upright, first, second, .. } => {
+        .Leaf { .. } => Size { cols: MIN_COLS, rows: MIN_ROWS },
+        .Split { dir, first, second, .. } => {
             let a = least(first)
             let b = least(second)
-            if upright {
+            if dir is .Horizontal {
                 Size { cols: a.cols + b.cols + 1, rows: std.num.max(a.rows, b.rows) }
             } else {
                 Size { cols: std.num.max(a.cols, b.cols), rows: a.rows + b.rows + 1 }
@@ -114,16 +107,17 @@ fn least(node: Node) -> Size {
 }
 
 /// The first side's share of `room`, held so both sides keep their minimum while they can.
-fn cut(room: u64, ratio: f32, first: u64, second: u64) -> u64 {
+fn cut(room: u64, ratio: f64, first: u64, second: u64) -> u64 {
     let low = share(room, ratio)
     if room < first + second { return low }
     std.num.clamp(low, first, room - second)
 }
 
-fn walk(node: Node, area: Rect, mut path: Vec<bool>, mut out: Tiling) {
+fn walk(node: bphux.state.Node, area: bphux.state.Rect, mut path: Vec<bool>, mut out: Tiling) {
     match node {
-        .Leaf(pane) => { out.tiles.push(Tile { pane, rect: area }) },
-        .Split { upright, ratio, first, second } => {
+        .Leaf { slot } => { out.tiles.push(Placed { pane: slot.pane().to_owned(), rect: area }) },
+        .Split { dir, ratio, first, second } => {
+            let upright = dir is .Horizontal
             let a = least(first)
             let b = least(second)
             let length = if upright { area.w } else { area.h }
@@ -135,17 +129,17 @@ fn walk(node: Node, area: Rect, mut path: Vec<bool>, mut out: Tiling) {
             let low = if upright { cut(room, ratio, a.cols, b.cols) } else { cut(room, ratio, a.rows, b.rows) }
             if line == 1 && breadth > 0 {
                 let from = if upright { area.y } else { area.x }
-                out.grabs.push(Grab { path: path.clone(), upright, cross: start + low, from, to: from + breadth - 1 })
+                out.grabs.push(Grab { path: path.clone(), upright, cross: start + low, from, to: from + breadth - 1, area })
             }
             path.push(false)
-            walk(first, if upright { Rect { w: low, ..area } } else { Rect { h: low, ..area } }, mut path, mut out)
+            walk(first, if upright { bphux.state.Rect { w: low, ..area } } else { bphux.state.Rect { h: low, ..area } }, mut path, mut out)
             path.truncate(path.len() - 1)
             path.push(true)
             let next = start + low + line
             walk(second, if upright {
-                Rect { x: next, w: room - low, ..area }
+                bphux.state.Rect { x: next, w: room - low, ..area }
             } else {
-                Rect { y: next, h: room - low, ..area }
+                bphux.state.Rect { y: next, h: room - low, ..area }
             }, mut path, mut out)
             path.truncate(path.len() - 1)
         },
@@ -153,9 +147,9 @@ fn walk(node: Node, area: Rect, mut path: Vec<bool>, mut out: Tiling) {
 }
 
 /// Lays `root` out in `content`, a part of a `cols` by `rows` window.
-pub fn tile(root: Node, content: Rect, cols: u64, rows: u64) -> Tiling {
+pub fn tile(root: bphux.state.Node, content: bphux.state.Rect, cols: u64, rows: u64) -> Tiling {
     let out = Tiling.new()
-    if content.is_empty() { return out }
+    if content.w == 0 || content.h == 0 { return out }
     let path: Vec<bool> = []
     walk(root, content, mut path, mut out)
     draw_rules(mut out, cols, rows)
@@ -207,10 +201,4 @@ fn draw_rules(mut t: Tiling, cols: u64, rows: u64) {
             t.rules.push(Rule { x, y, glyph: JUNCTIONS[(edges & 15).to_u64()] })
         }
     }
-}
-
-/// Stand-in for the model's tree until `state/model.blood` lands.
-pub enum Node {
-    Leaf(u64),
-    Split { upright: bool, ratio: f32, first: Node, second: Node },
 }

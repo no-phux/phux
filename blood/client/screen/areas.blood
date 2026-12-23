@@ -1,0 +1,51 @@
+/// How the window is shared out: the bar, the sidebar, the rail that carries the top panes' titles,
+/// and what is left for the panes. The numbers are `attach/paint.rs`'s and `reservation.rs`'s.
+namespace bphux.screen
+
+@derive(Copy, Eq, Show)
+pub enum Edge { Top, Bottom }
+
+@derive(Copy, Eq, Show)
+pub enum Side { Left, Right }
+
+@derive(Copy, Eq, Show)
+pub struct Areas {
+    /// The rectangle the tab's split tree divides.
+    pub content: bphux.state.Rect = bphux.state.Rect {},
+    pub rail: Option<u64> = .None,
+    pub bar: Option<bphux.state.Rect> = .None,
+    pub strip: Option<bphux.state.Rect> = .None,
+}
+
+/// Divides a window of `cols` by `rows` with a sidebar `width` wide, 0 for none.
+pub fn share_out(cols: u64, rows: u64, edge: Edge, width: u64, side: Side) -> Areas {
+    let w = std.num.min(width, cols)
+    let x = if side == .Left { w } else { 0 }
+    let c = bphux.state.Rect { x, y: 0, w: cols - w, h: rows }
+    let out = Areas { content: c }
+    if rows > 0 {
+        out.bar = .Some(bphux.state.Rect { x, y: if edge == .Top { 0 } else { rows - 1 }, w: c.w, h: 1 })
+        c.h -= 1
+        if edge == .Top { c.y = 1 }
+    }
+    if c.h >= 2 {
+        out.rail = .Some(c.y)
+        c.y += 1
+        c.h -= 1
+    }
+    if w > 0 { out.strip = .Some(bphux.state.Rect { x: if side == .Left { 0 } else { cols - w }, y: 0, w, h: rows }) }
+    out.content = c
+    out
+}
+
+/// The collapsed sidebar's width.
+pub const RAIL_WIDTH: u64 = 3
+
+/// The columns the sidebar gets: `width`, or a quarter of the window for 0. It gives way when the
+/// panes would keep fewer than `least` columns, to its rail if that is on and fits.
+pub fn strip_width(cols: u64, width: u64, least: u64, shown: bool, rail: bool) -> u64 {
+    let w = if width == 0 { std.num.min(std.num.max(cols / 4, 28), 40) } else { width }
+    if shown && cols >= w && cols - w >= least { return w }
+    if rail && cols >= RAIL_WIDTH && cols - RAIL_WIDTH >= least { return RAIL_WIDTH }
+    0
+}

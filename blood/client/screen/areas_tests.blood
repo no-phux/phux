@@ -1,0 +1,35 @@
+namespace bphux.screen
+
+struct AreaCase { cols: u64, rows: u64, edge: Edge, width: u64, side: Side, content: bphux.state.Rect, rail: Option<u64> }
+
+fn box_at(x: u64, y: u64, w: u64, h: u64) -> bphux.state.Rect { bphux.state.Rect { x, y, w, h } }
+
+/// `content_layout`'s own cases, for a window that has a bar.
+test "the window is shared out as the Rust client does" {
+    let cases: Vec<AreaCase> = [
+        AreaCase { cols: 80, rows: 24, edge: .Bottom, width: 0, side: .Left, content: box_at(0, 1, 80, 22), rail: .Some(0) },
+        AreaCase { cols: 200, rows: 50, edge: .Bottom, width: 0, side: .Left, content: box_at(0, 1, 200, 48), rail: .Some(0) },
+        AreaCase { cols: 80, rows: 24, edge: .Top, width: 0, side: .Left, content: box_at(0, 2, 80, 22), rail: .Some(1) },
+        AreaCase { cols: 80, rows: 24, edge: .Top, width: 20, side: .Left, content: box_at(20, 2, 60, 22), rail: .Some(1) },
+        AreaCase { cols: 80, rows: 24, edge: .Bottom, width: 20, side: .Right, content: box_at(0, 1, 60, 22), rail: .Some(0) },
+        AreaCase { cols: 40, rows: 2, edge: .Top, width: 0, side: .Left, content: box_at(0, 1, 40, 1), rail: .None },
+        AreaCase { cols: 10, rows: 2, edge: .Bottom, width: 0, side: .Left, content: box_at(0, 0, 10, 1), rail: .None },
+        AreaCase { cols: 10, rows: 1, edge: .Bottom, width: 0, side: .Left, content: box_at(0, 0, 10, 0), rail: .None },
+        AreaCase { cols: 10, rows: 1, edge: .Top, width: 0, side: .Left, content: box_at(0, 1, 10, 0), rail: .None },
+    ]
+    for c in cases {
+        let got = share_out(c.cols, c.rows, c.edge, c.width, c.side)
+        assert got.content == c.content
+        assert got.rail == c.rail
+    }
+}
+
+test "the sidebar gives way to the panes" {
+    assert strip_width(100, 20, 40, true, false) == 20
+    assert strip_width(60, 20, 40, true, false) == 20
+    assert strip_width(59, 20, 40, true, false) == 0
+    assert strip_width(59, 20, 40, true, true) == RAIL_WIDTH
+    assert strip_width(100, 20, 40, false, true) == RAIL_WIDTH
+    assert strip_width(80, 0, 40, true, false) == 28
+    assert strip_width(400, 0, 40, true, false) == 40
+}
