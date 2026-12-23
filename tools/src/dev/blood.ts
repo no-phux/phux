@@ -234,15 +234,50 @@ export function newestGreen(runs: unknown): string {
   throw new Failure("found no passing Blood CI run");
 }
 
+/** The release a compiler built from this `compiler/ir/version.blood` calls itself. */
+export function bloodVersion(source: string): string {
+  const parts = ["MAJOR", "MINOR", "PATCH"].map((part) => {
+    const line = new RegExp(`^pub const BLOOD_VERSION_${part}: u16 = (\\d+)u16\\s*$`, "m");
+    const value = line.exec(source)?.[1];
+    if (value === undefined) throw new Failure(`Blood's version file has no ${part}`);
+    return value;
+  });
+  return parts.join(".");
+}
+
+function gh(what: string, args: readonly string[]): string {
+  const ran = sh(["gh", ...args]);
+  if (ran.code !== 0) throw new Failure(`could not ${what}: ${ran.stderr.trim()}`);
+  return ran.stdout;
+}
+
+/** GitHub answers with every tag that starts with the name, and with none rather than an error. */
+function isPublished(version: string): boolean {
+  const path = `repos/${REPO}/git/matching-refs/tags/v${version}`;
+  const refs: unknown = JSON.parse(gh("list Blood's tags", ["api", path]));
+  if (!Array.isArray(refs)) throw new Failure("could not list Blood's tags: not a list");
+  return refs.some((ref) => str(table(ref)["ref"]) === `refs/tags/v${version}`);
+}
+
 /**
  * Move the compiler and engine pins to Blood's newest green commit; prints the commit. Locking the
  * packages of the engine and the terminal client, building and testing are the caller's job.
+ *
+ * The client's packages come from the release the compiler calls itself. Right after a release that
+ * is the next one, which has no tag yet. Then nothing is moved and nothing is printed.
  */
 export function rollBlood(root = ROOT): number {
-  const query = ["gh", "run", "list", "-R", REPO, "--branch", "dev", "--workflow", "ci.yml"];
-  const ran = sh([...query, "--status", "success", "--limit", "1", "--json", "headSha"], {});
-  if (ran.code !== 0) throw new Failure(`could not list Blood's CI runs: ${ran.stderr.trim()}`);
-  const commit = newestGreen(JSON.parse(ran.stdout));
+  const query = ["run", "list", "-R", REPO, "--branch", "dev", "--workflow", "ci.yml"];
+  const newest = ["--status", "success", "--limit", "1", "--json", "headSha"];
+  const commit = newestGreen(JSON.parse(gh("list Blood's CI runs", [...query, ...newest])));
+  const file = `repos/${REPO}/contents/compiler/ir/version.blood?ref=${commit}`;
+  const raw = ["api", "-H", "Accept: application/vnd.github.raw", file];
+  const version = bloodVersion(gh("read Blood's version", raw));
+  if (!isPublished(version)) {
+    const short = commit.slice(0, 10);
+    status("info", `Blood ${short} is ${version}, which is not published yet; the pin stays`);
+    return 0;
+  }
   const path = join(root, PIN);
   const text = readFileSync(path, "utf8");
   const pin = parseBloodPin(text);

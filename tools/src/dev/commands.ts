@@ -65,7 +65,7 @@ export const commands: Record<string, Command> = {
     },
   },
   "roll-blood": {
-    summary: "Move the Blood pin to its newest commit with passing CI; prints the commit.",
+    summary: "Move the Blood pin to its newest green commit and print it; nothing if unreleased.",
     run: () => rollBlood(),
   },
   "native-smoke": {
