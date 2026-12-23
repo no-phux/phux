@@ -267,6 +267,7 @@ fn side_hit(look: Look, d: SideData, r: bphux.state.Rect, col: u64, row: u64) ->
         .Agent { index } => .Pane { pane: d.agents[index].pane.clone(), col: 0, row: 0 },
         .Session { index } => .Session { name: d.sessions[index].name.clone() },
         .TabRow { index } => .Tab { index },
+        .Heading { index } => if d.seats[index].heading is .Some(.Project { key, .. }) { .Project { key: key.clone() } } else { .Session { name: d.sessions[index].name.clone() } },
         .NewTab => .Button { action: "new-tab" },
         .Filter => {
             let x = r.x + GUTTER + (if look.side == .Left { 0 } else { 1 })

@@ -10,6 +10,8 @@ enum SideRow {
     NoAgents,
     MoreAgents,
     Sessions,
+    /// The line over the session `index`.
+    Heading { index: u64 },
     Session { index: u64 },
     TabRow { index: u64 },
     MoreSessions,
@@ -35,7 +37,9 @@ struct SideData {
     any: bool = false,
     tabs: Vec<TabInfo>,
     active_tab: u64,
+    /// In the order they are listed, and what each stands under.
     sessions: Vec<bphux.state.SessionRow>,
+    seats: Vec<Seat> = [],
     sections: Vec<bphux.state.SideSection> = [],
     current: u64,
 }
@@ -67,6 +71,15 @@ fn side_data(c: bphux.state.Client) -> SideData {
     if d.sessions.is_empty() { d.sessions.push(c.session.clone()) }
     d.sessions[d.current].blocked = d.waiting
     d.sessions[d.current].finished = d.done
+    d.seats = seats(d.sessions, d.current, c.collapsed, "")
+    let listed: Vec<bphux.state.SessionRow> = []
+    let current: u64 = 0
+    for s in d.seats {
+        if s.index == d.current { current = listed.len() }
+        listed.push(d.sessions[s.index].clone())
+    }
+    d.sessions = move listed
+    d.current = current
     for s in c.sections { if d.sections.len() < MOST_SECTIONS { d.sections.push(s.clone()) } }
     d
 }
@@ -144,9 +157,13 @@ fn push_sessions(mut out: Vec<SideRow>, d: SideData, budget: u64) {
     let room = budget - 1
     if room == 0 { return }
     let want = d.sessions.len() + d.tabs.len()
+    for s in d.seats { if s.heading is .Some(_) { want += 1 } }
     let limit = start + budget - (if want > room { 1 } else { 0 })
     for i in 0..d.sessions.len() {
-        if out.len() >= limit { break }
+        // A heading is never the last line: it comes with the session under it.
+        let headed = d.seats[i].heading is .Some(_)
+        if out.len() + (if headed { 1 } else { 0 }) >= limit { break }
+        if headed { out.push(.Heading { index: i }) }
         out.push(.Session { index: i })
         if i != d.current { continue }
         // Cut short, the list still ends at the tab you are on.
@@ -227,6 +244,7 @@ fn draw_side_row(mut f: Frame, t: Theme, d: SideData, rows: Vec<SideRow>, row: S
         },
         .Filter => draw_filter(mut f, t, d.scope, x, y, w, under),
         .Agent { index } => draw_agent(mut f, t, d.agents[index], x, y, w, under),
+        .Heading { index } => if d.seats[index].heading is .Some(h) { draw_heading(mut f, t, h, x, y, w, under) },
         .Session { index } => draw_session(mut f, t, d, index, x, y, w, under),
         .TabRow { index } => draw_side_tab(mut f, t, d, index, x, y, w, under),
         .MoreAgents => {
@@ -328,12 +346,13 @@ fn draw_session(mut f: Frame, t: Theme, d: SideData, index: u64, x: u64, y: u64,
     if blocked > 0 { counts.push(inked("${t.mark(.NeedsYou)}${blocked}", t.fg(AGENT_BLOCKED))) }
     if blocked > 0 && finished > 0 { counts.push(Piece { text: " " }) }
     if finished > 0 { counts.push(inked("${t.mark(.Done)}${finished}", t.fg(AGENT_DONE))) }
-    let room = w - std.num.min(w, 2)
+    let stand = stand_text(d.seats[index].stand)
+    let room = w - std.num.min(w, 2 + width(stand))
     let taken = strip_width_of(counts)
     if taken > 0 { taken += 1 }
     let name = clip(d.sessions[index].name, std.num.max(room - std.num.min(room, taken), room / 2))
     let (dot, ink) = session_dot(t, d, index)
-    let left: Vec<Piece> = [inked("${dot} ", ink), inked(name, if index == d.current { t.bold(ACCENT) } else { t.fg(TEXT) })]
+    let left: Vec<Piece> = [inked(stand, t.fg(DIM)), inked("${dot} ", ink), inked(name, if index == d.current { t.bold(ACCENT) } else { t.fg(TEXT) })]
     write_justified(mut f, x, y, w, left, counts, under)
 }
 

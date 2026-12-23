@@ -102,7 +102,7 @@ fn differences(name: str, ours: Vec<str>, theirs: Vec<str>) -> str {
 struct Scene { cols: u64 = 80, rows: u64 = 12, strip: u64 = 0, depth: Depth = .True, third: bool = false, exited: bool = false, pending: bool = false, notice: str = "", mirrored: bool = false, light: bool = false, themed: bool = false, over: Over = .Nothing }
 
 @derive(Copy, Eq)
-enum Over { Nothing, Copy, Numbers, Alarm, Held, Down, Peers, Feeds, Popup }
+enum Over { Nothing, Copy, Numbers, Alarm, Held, Down, Peers, Groups, Feeds, Popup }
 
 /// Puts a pane of the first tab on a machine called `edge`.
 fn move_to_edge(mut c: bphux.state.Client, at: u64) {
@@ -113,6 +113,10 @@ fn move_to_edge(mut c: bphux.state.Client, at: u64) {
         c.tabs[0].root = if at == 0 { .Split { dir, ratio, first: leaf, second: second.clone() } } else { .Split { dir, ratio, first: first.clone(), second: leaf } }
     }
     if at == 1 { c.tabs[0].focus = id }
+}
+
+fn in_project(id: u32, name: str, project: str, linked: bool) -> bphux.state.SessionRow {
+    bphux.state.SessionRow { id, name: name.clone(), project: .Some(bphux.state.Project { key: project.clone(), name: project.clone(), linked }) }
 }
 
 fn staged(s: Scene) -> Vec<str> {
@@ -182,6 +186,15 @@ fn staged(s: Scene) -> Vec<str> {
                 bphux.state.SideSection { title: "No room", rows: 9 },
             ]
         },
+        .Groups => {
+            c.sessions = [
+                in_project(1, "work", "phux", false), bphux.state.SessionRow { id: 2, name: "home" },
+                bphux.state.SessionRow { finished: 1, ..in_project(3, "a feature with a long name", "phux", true) },
+                in_project(4, "site", "a site with a long name", false), in_project(5, "site-a", "a site with a long name", true),
+                bphux.state.SessionRow { blocked: 2, ..in_project(6, "site-b", "a site with a long name", true) }, bphux.state.SessionRow { id: 7, name: "notes" },
+            ]
+            c.collapsed = ["a site with a long name"]
+        },
         .Held => {
             // The pane on another machine keeps its number, so only the title shows the difference.
             c.panes[1].frozen = true
@@ -223,6 +236,8 @@ test "a light theme, the mirrored layout and copy mode match the Rust client's" 
     bad.push(differences("alarm", staged(Scene { cols: 60, rows: 6, over: .Alarm }), golden_alarm()))
     bad.push(differences("held", staged(Scene { cols: 110, rows: 9, third: true, over: .Held }), golden_held()))
     bad.push(differences("peers", staged(Scene { rows: 24, strip: 20, over: .Peers }), golden_peers()))
+    bad.push(differences("groups", staged(Scene { rows: 26, strip: 20, over: .Groups }), golden_groups()))
+    bad.push(differences("groups cut", staged(Scene { rows: 15, strip: 20, over: .Groups }), golden_groups_cut()))
     bad.push(differences("feeds", staged(Scene { cols: 110, rows: 6, over: .Feeds }), golden_feeds()))
     bad.push(differences("popup", staged(Scene { rows: 16, over: .Popup }), golden_popup()))
     bad.push(differences("down", staged(Scene { rows: 6, over: .Down }), golden_down()))

@@ -13,6 +13,8 @@ pub enum Hit {
     Divider { path: Vec<bool>, upright: bool, area: bphux.state.Rect },
     Tab { index: u64 },
     Session { name: str },
+    /// The heading of a project's sessions.
+    Project { key: str },
     /// An action by its config name, such as `new-tab`.
     Button { action: str },
     /// Which agents the sidebar lists.
