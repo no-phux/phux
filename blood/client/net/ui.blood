@@ -4,7 +4,7 @@ namespace bphux.net
 /// Keys typed before the session is on screen wait this long for it.
 const PATIENCE_NS: u64 = 2000000000
 
-struct Ui {
+linear struct Ui {
     input: bphux.input.Input,
     look: Look,
     /// When this connection began.
@@ -15,6 +15,15 @@ struct Ui {
     /// Where first steps are recorded, and what is still to be said about them.
     state: str,
     moment: Moment = .None,
+    jobs: Jobs,
+    plugins: Vec<bphux.state.Plugin> = [],
+    /// The bar's commands, their last lines and when each is next run.
+    commands: Vec<bphux.screen.Command> = [],
+    outputs: Vec<str> = [],
+    due: Vec<u64> = [],
+    /// The plugins' actions still running, and how many there have been.
+    acting: Vec<(u64, str, str)> = [],
+    actions: u64 = 0,
 }
 
 /// The config at `$XDG_CONFIG_HOME/phux/config.toml` and the files it extends, oldest first.
@@ -24,18 +33,25 @@ fn config_layers(mut problems: Vec<str>) -> Vec<str> needs { std.sys.Env, std.sy
     bphux.input.read_layers("${dir}/phux/config.toml", mut problems)
 }
 
-fn Ui.open() -> Ui needs { std.sys.Env, std.sys.Fs } {
+fn Ui.open() -> Ui needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let problems: Vec<str> = []
     let layers = config_layers(mut problems)
     let theme = theme_of(layers, mut problems)
-    let ui = Ui { input: bphux.input.Input.layered(layers), look: Look.open(layers, theme), state: state_dir() }
+    let ui = Ui { input: bphux.input.Input.layered(layers), look: Look.open(layers, theme), state: state_dir(), jobs: Jobs.new() }
     problems.append_move(std.mem.take(mut ui.input.problems))
     ui.input.problems = move problems
     ui.look.keys(ui.input)
+    ui.new_commands()
     ui
 }
 
-fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { std.os.Errno } {
+/// Ends what still runs.
+fn Ui.close(move ui: Ui) needs { std.sys.Process } {
+    let Ui { jobs, .. } = move ui
+    jobs.close()
+}
+
+fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } fails { std.os.Errno } {
     let problems: Vec<str> = []
     let layers = config_layers(mut problems)
     let theme = theme_of(layers, mut problems)
@@ -43,6 +59,8 @@ fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { 
     problems.append_move(std.mem.take(mut ui.input.problems))
     ui.input.problems = move problems
     ui.look.reload(layers, theme)
+    ui.new_commands()
+    ui.ask_plugins(core.now_ns)
     ui.settle(mut core)
     ui.look.keys(ui.input)
     // The mouse may have been turned on or off.
@@ -54,6 +72,9 @@ fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { 
 /// What the config says of the client itself, for each new `core`.
 fn Ui.settle(ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env } {
     core.client.home = var("HOME")
+    core.client.plugins = ui.plugins.clone()
+    core.client.outputs = ui.outputs.clone()
+    core.state_dir = ui.state.clone()
     core.copies = may(config_word(ui.look.config, "defaults", "clipboard-write") ?? "allow")
     core.reads = may(config_word(ui.look.config, "defaults", "clipboard-read") ?? "deny")
 }
@@ -68,7 +89,7 @@ fn Ui.report(mut ui: Ui, mut core: bphux.state.Core) {
 
 /// Carries out what was typed, one thing at a time: each is read against what the one before did.
 /// Keys typed ahead of a session that is still coming stay queued for it.
-fn Ui.handle(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { std.os.Errno } {
+fn Ui.handle(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } fails { std.os.Errno } {
     let now = core.now_ns
     if core.placed && ui.moment != .None { greet(mut ui.moment, ui.state, ui, mut core); ui.dirty = true }
     if ui.input.wake() is .Some(at) {
@@ -83,11 +104,9 @@ fn Ui.handle(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { 
         let .Some(acts) = ui.input.next(core.client, ui.look.screen, now) else { break }
         for a in acts { core.act(a) }
         ui.dirty = true
-        if core.reload {
-            core.reload = false
-            ui.reload(output, mut core)?
-        }
+        if core.reload { break }
     }
+    if std.mem.take(mut core.reload) { ui.reload(output, mut core)? }
 }
 
 /// Reads typed bytes, and the terminal's answers about its colours and clipboard from among them.

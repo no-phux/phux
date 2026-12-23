@@ -259,6 +259,8 @@ pub struct Client {
     pub focused: bool = true,
     pub notices: Vec<Notice> = [],
     pub unseen: Vec<Unseen> = [],
+    /// The plugins that are on, in the config's order.
+    pub plugins: Vec<Plugin> = [],
     pub sections: Vec<SideSection> = [],
     /// What each of the bar's commands last printed, in the order the bar names them.
     pub outputs: Vec<str> = [],
@@ -340,6 +342,9 @@ pub enum Action {
     /// Runs a shell command in a box over the panes, in `cwd` or where the focused pane is.
     Popup { command: str, cwd: str },
     ClosePopup,
+    /// By the ids in `Client.plugins`.
+    RunPlugin { plugin: str, action: str, from: PluginFrom },
+    OpenPluginPane { plugin: str, pane: str },
 
     // Tabs. `index` counts from 0.
     NewTab,
