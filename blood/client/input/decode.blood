@@ -1,0 +1,263 @@
+/// Terminal input, byte by byte, to events. A read may end anywhere: the rest of a sequence is waited
+/// for. A key typed after a sequence that broke off is kept, never eaten with it.
+///
+/// One Escape is a key and also the start of every sequence. After a short silence (`waiting`) the
+/// caller says so with `flush`.
+namespace bphux.input
+
+/// A CSI sequence longer than this is noise.
+priv const CSI_MAX: u64 = 256
+
+/// The base64 of the largest clipboard phux carries, one MiB, and the few bytes before it.
+priv const STRING_MAX: u64 = 1398120
+
+@derive(Copy, Eq)
+priv enum At {
+    Ground,
+    Escape,
+    Csi,
+    Ss3,
+    /// Inside a control string that `opener` started, such as `]` for OSC.
+    Text { opener: u8 },
+    TextEscape { opener: u8 },
+    Utf8 { left: u8 },
+    Paste,
+    PasteEscape,
+    PasteCsi,
+    /// The three raw bytes of an X10 mouse report.
+    OldMouse,
+}
+
+pub struct Decoder {
+    priv at: At,
+    /// The sequence so far.
+    priv held: std.bytes.Bytes,
+    priv pasted: std.bytes.Bytes,
+}
+
+pub fn Decoder.new() -> Decoder {
+    Decoder { at: .Ground, held: std.bytes.Bytes.new(), pasted: std.bytes.Bytes.new() }
+}
+
+/// What the bytes held so far would be if nothing followed them: `[` for `ESC [`, 0 for a lone
+/// Escape. `.None` when they can only be part of something longer.
+priv fn Decoder.alone(d: Decoder) -> Option<u8> {
+    match d.at {
+        .Escape => .Some(0),
+        .Csi if d.held.is_empty() => .Some('['),
+        .Ss3 => .Some('O'),
+        .Text { opener } if d.held.is_empty() => .Some(opener),
+        _ => .None,
+    }
+}
+
+/// Whether silence would settle what the last bytes were.
+pub fn Decoder.waiting(d: Decoder) -> bool { d.alone() is .Some(_) }
+
+/// Nothing followed: Escape was the Escape key, and `ESC [` was Alt+[.
+pub fn Decoder.flush(mut d: Decoder, mut out: Vec<Event>) {
+    let .Some(b) = d.alone() else { return }
+    d.at = .Ground
+    if b == 0 { out.push(.Key { key: named(K_ESCAPE, 0) }) } else { push_alt(b, mut out) }
+}
+
+pub fn Decoder.feed(mut d: Decoder, bytes: [u8], mut out: Vec<Event>) {
+    for b in bytes { d.byte(b, mut out) }
+}
+
+priv fn Decoder.byte(mut d: Decoder, b: u8, mut out: Vec<Event>) {
+    match d.at {
+        .Ground => d.ground(b, mut out),
+        .Escape => d.escape(b, mut out),
+        .Csi => d.csi(b, mut out),
+        .Ss3 => {
+            d.at = .Ground
+            if letter_key(b) is .Some(code) {
+                out.push(.Key { key: named(code, 0) })
+            } else {
+                push_alt('O', mut out)
+                d.byte(b, mut out)
+            }
+        },
+        .Text { opener } => {
+            if b == 7 { d.end_text(opener, mut out) }
+            else if b == 27 { d.at = .TextEscape { opener } }
+            else if opener == ']' && d.held.len() < STRING_MAX { d.held.push_byte(b) }
+            // Only the first byte of the others matters: it says a string really began.
+            else if d.held.is_empty() { d.held.push_byte(b) }
+        },
+        .TextEscape { opener } => {
+            d.end_text(opener, mut out)
+            if b != '\\' {
+                d.at = .Escape
+                d.byte(b, mut out)
+            }
+        },
+        .Utf8 { left } => d.utf8(b, left, mut out),
+        .Paste => { if b == 27 { d.at = .PasteEscape } else { d.pasted.push_byte(b) } },
+        .PasteEscape => {
+            if b == '[' {
+                d.held.clear()
+                d.at = .PasteCsi
+            } else {
+                // A second Escape may still be the one that ends the paste.
+                d.pasted.push_byte(27)
+                if b != 27 {
+                    d.pasted.push_byte(b)
+                    d.at = .Paste
+                }
+            }
+        },
+        .PasteCsi => d.paste_csi(b, mut out),
+        .OldMouse => {
+            d.held.push_byte(b)
+            if d.held.len() < 3 { return }
+            let button = d.held.view_of()[0].to_u32()
+            let col = d.held.view_of()[1].to_u32()
+            let row = d.held.view_of()[2].to_u32()
+            d.at = .Ground
+            read_old_mouse(button, less(col, 32), less(row, 32), mut out)
+        },
+    }
+}
+
+fn less(n: u32, by: u32) -> u32 { if n < by { 0 } else { n - by } }
+
+priv fn Decoder.ground(mut d: Decoder, b: u8, mut out: Vec<Event>) {
+    if b == 27 {
+        d.at = .Escape
+    } else if typed_key(b) is .Some(key) {
+        out.push(.Key { key: move key })
+    } else {
+        // Anything else that is not the first byte of a character is noise.
+        let left: u8 = if b >= 194 && b <= 223 { 1 } else if b >= 224 && b <= 239 { 2 } else if b >= 240 && b <= 244 { 3 } else { return }
+        d.held.clear()
+        d.held.push_byte(b)
+        d.at = .Utf8 { left }
+    }
+}
+
+priv fn Decoder.escape(mut d: Decoder, b: u8, mut out: Vec<Event>) {
+    match b {
+        '[' => {
+            d.held.clear()
+            d.at = .Csi
+        },
+        'O' => { d.at = .Ss3 },
+        'P' | ']' | 'X' | '^' | '_' => {
+            d.held.clear()
+            d.at = .Text { opener: b }
+        },
+        27 => out.push(.Key { key: named(K_ESCAPE, 0) }),
+        _ => {
+            d.at = .Ground
+            if b < 128 { push_alt(b, mut out) } else {
+                // Alt with a letter outside ASCII: a program reads Escape and then the letter.
+                out.push(.Key { key: named(K_ESCAPE, 0) })
+                d.byte(b, mut out)
+            }
+        },
+    }
+}
+
+priv fn Decoder.csi(mut d: Decoder, b: u8, mut out: Vec<Event>) {
+    if b >= 32 && b < 64 {
+        d.held.push_byte(b)
+        if d.held.len() > CSI_MAX { d.at = .Ground }
+        return
+    }
+    d.at = .Ground
+    if b < 32 || b > 126 {
+        // The sequence broke off here. What follows is its own key.
+        d.byte(b, mut out)
+        return
+    }
+    if b == '~' && d.held.view_of() == b"200" {
+        d.pasted.clear()
+        d.at = .Paste
+    } else if b == 'M' && d.held.is_empty() {
+        d.at = .OldMouse
+    } else {
+        read_csi(d.held, b, mut out)
+    }
+}
+
+priv fn Decoder.utf8(mut d: Decoder, b: u8, left: u8, mut out: Vec<Event>) {
+    if b & 192 != 128 {
+        d.at = .Ground
+        d.byte(b, mut out)
+        return
+    }
+    d.held.push_byte(b)
+    if left > 1 {
+        d.at = .Utf8 { left: left - 1 }
+        return
+    }
+    d.at = .Ground
+    if (try d.held.to_str()) is .Ok(text) {
+        let c = std.text.decode_char(text, 0).c
+        out.push(.Key { key: bphux.state.Key { text: move text, unshifted: .Some(c) } })
+    }
+}
+
+priv fn Decoder.paste_csi(mut d: Decoder, b: u8, mut out: Vec<Event>) {
+    if b == '~' && d.held.view_of() == b"201" {
+        d.at = .Ground
+        out.push(.Paste { data: std.bytes.Bytes.into_vec(std.mem.replace(mut d.pasted, std.bytes.Bytes.new())) })
+        return
+    }
+    if b >= 32 && b < 64 && d.held.len() < 16 {
+        d.held.push_byte(b)
+        return
+    }
+    // It was part of the pasted text.
+    d.pasted.push_bytes(b"\x1b[")
+    d.pasted.push_bytes(d.held)
+    d.at = .Paste
+    d.byte(b, mut out)
+}
+
+/// The end of a control string. Only answers to what a client asks mean anything.
+priv fn Decoder.end_text(mut d: Decoder, opener: u8, mut out: Vec<Event>) {
+    d.at = .Ground
+    if opener != ']' || d.held.len() >= STRING_MAX { return }
+    let s = d.held.view_of()
+    if s.starts_with(b"52;") {
+        let semi = std.bytes.find_byte(s, 3, s.len(), ';')
+        if semi < s.len() { out.push(.Clipboard { base64: s[semi + 1..].to_vec() }) }
+    } else if s.starts_with(b"10;") || s.starts_with(b"11;") {
+        out.push(.HostColor { background: s[1] == '1', value: s[3..].to_vec() })
+    }
+}
+
+/// Alt and the key that types the ASCII byte `b`. Alt with a letter types nothing.
+fn push_alt(b: u8, mut out: Vec<Event>) {
+    let .Some(key) = typed_key(b) else { return }
+    key.mods |= ALT
+    if key.mods & CTRL != 0 || key.mods & SHIFT == 0 { key.text = "" }
+    out.push(.Key { key: move key })
+}
+
+/// The key a plain ASCII byte stands for, `.None` for Escape and everything above ASCII. Line feed
+/// is Ctrl+J, because Return sends a carriage return.
+fn typed_key(b: u8) -> Option<bphux.state.Key> {
+    let c = b.to_u32()
+    if c >= 32 && c < 127 {
+        let shift = if ascii_unshifted(c) == c { 0u16 } else { SHIFT }
+        let code = if ascii_key(c) is .Some(k) { k.0 } else { K_UNIDENTIFIED }
+        return .Some(bphux.state.Key { code, mods: shift, consumed: shift, text: std.text.from_scalar(c), unshifted: .Some(ascii_unshifted(c)) })
+    }
+    match b {
+        13 => .Some(named(K_ENTER, 0)),
+        127 => .Some(named(K_BACKSPACE, 0)),
+        8 => .Some(named(K_BACKSPACE, CTRL)),
+        9 => .Some(named(K_TAB, 0)),
+        0 => .Some(named(K_SPACE, CTRL)),
+        28 => .Some(named(K_BACKSLASH, CTRL)),
+        29 => .Some(named(K_BRACKET_RIGHT, CTRL)),
+        30 => .Some(named(K_DIGIT0 + 6, CTRL)),
+        31 => .Some(named(K_SLASH, CTRL)),
+        _ if b > 0 && b < 27 => .Some(bphux.state.Key { code: K_A + c - 1, mods: CTRL, consumed: CTRL, unshifted: .Some(c + 96) }),
+        _ => .None,
+    }
+}
