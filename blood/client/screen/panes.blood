@@ -76,7 +76,7 @@ fn draw_cells(mut f: Frame, p: bphux.state.Pane, r: bphux.state.Rect, marks: Mar
                 if point >= 32 { glyph = point }
                 if tag == vt.TAG_GRAPHEME {
                     let cluster = t.grapheme_at(y, x)
-                    if !cluster.is_empty() { glyph = f.cluster(move cluster) }
+                    if !cluster.is_empty() { glyph = f.cluster(fitted(cluster, kind is .Wide, first_of(t, y, x + (if kind is .Wide { 2 } else { 1 }), inner.w))) }
                 }
             }
             if marks.selection is .Some(s) {
@@ -90,6 +90,31 @@ fn draw_cells(mut f: Frame, p: bphux.state.Pane, r: bphux.state.Rect, marks: Mar
         }
     }
 }
+
+/// The text of one cell so that the outer terminal can give it the cells the pane does. The mark that
+/// asks for an emoji's look would make a narrow character two cells wide, and a joiner at the end
+/// would pull in what follows when that is no emoji, such as the line beside the pane.
+fn fitted(cluster: str, wide: bool, next: u32) -> str {
+    let out = ""
+    let joiner = false
+    for c in cluster.chars() {
+        if joiner { std.text.push_scalar(mut out, JOINER) }
+        joiner = c == JOINER
+        if !joiner && (wide || c != EMOJI_LOOK) { std.text.push_scalar(mut out, c) }
+    }
+    if joiner && next >= 0x2190 { std.text.push_scalar(mut out, JOINER) }
+    out
+}
+
+/// The first code point of a cell, 0 past the pane's `w` columns.
+fn first_of(t: vt.Terminal, y: u64, x: u64, w: u64) -> u32 {
+    if x >= w { return 0 }
+    for c in t.grapheme_at(y, x).chars() { return c }
+    t.cell(y, x).codepoint()
+}
+
+const JOINER: u32 = 0x200D
+const EMOJI_LOOK: u32 = 0xFE0F
 
 /// The cursor of the focused pane, when its program shows one and the live screen is in view.
 fn cursor_in(p: bphux.state.Pane, r: bphux.state.Rect) -> Option<Cursor> {
