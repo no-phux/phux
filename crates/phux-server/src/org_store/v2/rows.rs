@@ -149,6 +149,10 @@ pub(super) fn owed_key(host: HostKey, block: BlockKey) -> [Value; 2] {
     [blob(host.as_bytes()), blob(block.as_bytes())]
 }
 
+pub(super) fn external_key(creator: &CreatorName, id: &ExternalId) -> [Value; 2] {
+    [creator.as_str(), id.as_str()].map(|name| Value::Text(name.to_owned()))
+}
+
 pub(super) fn run_key(block: BlockKey, run: RunId) -> [Value; 2] {
     [blob(block.as_bytes()), Value::Integer(whole(run.get()))]
 }
@@ -302,6 +306,7 @@ const fn lost_run(now: Stamp) -> Run {
         ended: None,
         outcome: None,
         proc: None,
+        stop: None,
     }
 }
 
@@ -403,7 +408,8 @@ impl Row for External {
         ]
     }
 
-    /// Everything but the two counters, which skip far ahead.
+    /// Everything but the two counters, which skip far ahead. What a person
+    /// chose was in the text: it is kept to the owner, and never forgotten.
     fn stand_in(columns: &[Value], _: Stamp) -> Option<Self> {
         Some(Self {
             creator: text(columns.first())?.parse::<CreatorName>().ok()?,
@@ -412,6 +418,10 @@ impl Row for External {
             closed: number(columns.get(3)).map(stamp),
             last_run: Some(RunId(PAST_ANY)),
             last_revision: Some(Revision(PAST_ANY)),
+            left: None,
+            unshared: false,
+            reach: Some(Reach::OwnerOnly),
+            given: true,
             extra: Extra::new(),
         })
     }

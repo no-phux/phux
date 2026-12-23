@@ -13,8 +13,8 @@ use sha2::{Digest as _, Sha256};
 
 use super::error::Error;
 use super::rows::{
-    self, Row as _, block_key, close_key, integer, owed_key, run_key, session_key, tab_key,
-    text_value,
+    self, Row as _, block_key, close_key, external_key, integer, owed_key, run_key, session_key,
+    tab_key, text_value,
 };
 use super::table::{self, Raw, Shape};
 use crate::org_store::{RECEIPT_CAP, RECEIPT_HORIZON_MS, TOMBSTONE_HORIZON_MS};
@@ -250,6 +250,9 @@ impl Db<'_> {
             Delta::DropStop(block, run) => table::drop(tx, table::STOPS, &run_key(*block, *run))?,
             Delta::PutReceipt(receipt) => return self.put_receipt(receipt),
             Delta::PutExternal(row) => self.put(&**row)?,
+            Delta::DropExternal(creator, id) => {
+                table::drop(tx, table::EXTERNALS, &external_key(creator, id))?;
+            }
             Delta::PastRun(block, run) => self.put_run(*block, run)?,
             Delta::NextAlias(next) => self.put_next_alias(*next)?,
         }
