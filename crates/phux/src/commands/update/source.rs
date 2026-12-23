@@ -5,6 +5,7 @@
 //! both a direct-release location and a Homebrew symlink location; resolving
 //! the link into the Cellar separates them).
 
+use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -34,6 +35,8 @@ pub(crate) enum InstallSource {
     Homebrew,
     /// `cargo install` into `$CARGO_HOME/bin`.
     Cargo,
+    /// A mise install under `<mise-data>/installs/<tool-id>/<version>/`.
+    Mise,
     /// A `/nix/store` path — read-only by construction.
     Nix,
     /// `/usr/bin` on an Arch-family host: pacman owns the files.
@@ -53,6 +56,7 @@ impl InstallSource {
             Self::DirectRelease => "direct-release",
             Self::Homebrew => "homebrew",
             Self::Cargo => "cargo",
+            Self::Mise => "mise",
             Self::Nix => "nix",
             Self::Pacman => "pacman",
             Self::Apt => "apt",
@@ -117,6 +121,13 @@ impl Install {
                  nix develop -c cargo install --locked --path crates/phux-mcp"
                     .to_owned(),
             ),
+            InstallSource::Mise => Some(
+                if mise_tool_id(&self.executable) == Some("github-no-phux-phux") {
+                    "mise upgrade github:no-phux/phux".to_owned()
+                } else {
+                    "mise upgrade phux".to_owned()
+                },
+            ),
             InstallSource::Nix => Some(if self.nixos {
                 "update the flake input that provides phux, then rebuild:\n  \
                  nix flake update phux\n  \
@@ -148,6 +159,9 @@ pub(crate) struct Probe {
     pub(crate) nix_store: Option<PathBuf>,
     /// `$HOMEBREW_PREFIX`, if set.
     pub(crate) homebrew_prefix: Option<PathBuf>,
+    /// `$MISE_DATA_DIR`, or `$XDG_DATA_HOME/mise`, if set; otherwise
+    /// `$HOME/.local/share/mise` is assumed.
+    pub(crate) mise_data_dir: Option<PathBuf>,
     /// Whether `/etc/NIXOS` exists.
     pub(crate) nixos: bool,
     /// Whether pacman's local package database exists.
@@ -170,6 +184,11 @@ impl Probe {
             install_dir: std::env::var_os("PHUX_INSTALL_DIR").map(PathBuf::from),
             nix_store: std::env::var_os("NIX_STORE").map(PathBuf::from),
             homebrew_prefix: std::env::var_os("HOMEBREW_PREFIX").map(PathBuf::from),
+            mise_data_dir: std::env::var_os("MISE_DATA_DIR")
+                .map(PathBuf::from)
+                .or_else(|| {
+                    std::env::var_os("XDG_DATA_HOME").map(|dir| PathBuf::from(dir).join("mise"))
+                }),
             nixos: Path::new(NIXOS_MARKER).exists(),
             pacman: Path::new(PACMAN_DB).exists(),
             system_package: system_owner(&executable),
@@ -258,7 +277,12 @@ fn classify(probe: &Probe) -> InstallSource {
         return InstallSource::Cargo;
     }
 
-    // 4. Direct release: `$PHUX_INSTALL_DIR` plus the documented locations.
+    // 4. Mise: under the mise data dir's installs, or any mise installs shape.
+    if is_mise_install(probe) {
+        return InstallSource::Mise;
+    }
+
+    // 5. Direct release: `$PHUX_INSTALL_DIR` plus the documented locations.
     if direct_release_dirs(probe)
         .iter()
         .any(|dir| is_child_of(exe, Some(dir)))
@@ -266,12 +290,12 @@ fn classify(probe: &Probe) -> InstallSource {
         return InstallSource::DirectRelease;
     }
 
-    // 5. A distro package on an Arch-family host. Other distros' `/usr/bin`
+    // 6. A distro package on an Arch-family host. Other distros' `/usr/bin`
     // stays `Unknown` until one ships a phux package.
     if probe.pacman && is_child_of(exe, Some(Path::new("/usr/bin"))) {
         return InstallSource::Pacman;
     }
-    // 6. A package from phux's apt or dnf repository.
+    // 7. A package from phux's apt or dnf repository.
     if let Some(source) = probe.system_package {
         return source;
     }
@@ -292,6 +316,62 @@ fn direct_release_dirs(probe: &Probe) -> Vec<PathBuf> {
     dirs.push(PathBuf::from("/usr/local/bin"));
     dirs.push(PathBuf::from("/opt/phux/bin"));
     dirs
+}
+
+/// Whether `probe`'s executable lives in a mise installs store: under the
+/// configured data dir, or at any `…/mise/installs/<tool-id>/<version>/<file>`
+/// path. A mise shim canonicalizes to the installs path, so only the resolved
+/// target is checked.
+fn is_mise_install(probe: &Probe) -> bool {
+    let data_dir = probe.mise_data_dir.clone().or_else(|| {
+        probe
+            .home
+            .as_ref()
+            .map(|home| home.join(".local").join("share").join("mise"))
+    });
+    if let Some(data_dir) = data_dir {
+        let installs = data_dir.join("installs");
+        if let Ok(relative) = probe.executable.strip_prefix(&installs)
+            && is_tool_version_file(relative)
+        {
+            return true;
+        }
+    }
+    let parts: Vec<_> = probe
+        .executable
+        .components()
+        .filter_map(|component| match component {
+            Component::Normal(part) => Some(part),
+            _ => None,
+        })
+        .collect();
+    parts
+        .windows(5)
+        .any(|window| window[0] == OsStr::new("mise") && window[1] == OsStr::new("installs"))
+}
+
+/// Whether `relative` has exactly `<tool-id>/<version>/<file>` normal
+/// components.
+fn is_tool_version_file(relative: &Path) -> bool {
+    let components: Vec<_> = relative.components().collect();
+    components.len() == 3
+        && components
+            .iter()
+            .all(|component| matches!(component, Component::Normal(_)))
+}
+
+/// The mise tool id in a `…/installs/<tool-id>/<version>/<file>` path.
+fn mise_tool_id(path: &Path) -> Option<&str> {
+    let mut components = path.components().filter_map(|component| match component {
+        Component::Normal(part) => part.to_str(),
+        _ => None,
+    });
+    while let Some(component) = components.next() {
+        if component == "installs" {
+            return components.next();
+        }
+    }
+    None
 }
 
 /// Whether `path`'s immediate parent is `dir`.
@@ -404,6 +484,40 @@ mod tests {
     }
 
     #[test]
+    fn mise_installs_are_recognized_by_data_dir_and_path_shape() {
+        let install = detect(&probe(
+            "/home/ada/.local/share/mise/installs/github-no-phux-phux/0.86.0/phux",
+        ));
+        assert_eq!(install.source, InstallSource::Mise);
+        assert!(!install.source.is_mutable());
+        assert_eq!(
+            install.native_command().as_deref(),
+            Some("mise upgrade github:no-phux/phux")
+        );
+
+        let mut relocated = probe("/srv/mise/installs/github-no-phux-phux/1.2.3/phux");
+        relocated.mise_data_dir = Some(PathBuf::from("/srv/mise"));
+        let install = detect(&relocated);
+        assert_eq!(install.source, InstallSource::Mise);
+        assert_eq!(
+            install.native_command().as_deref(),
+            Some("mise upgrade github:no-phux/phux")
+        );
+
+        let shaped = detect(&probe("/data/tools/mise/installs/phux/2.0.0/phux"));
+        assert_eq!(shaped.source, InstallSource::Mise);
+        assert_eq!(
+            shaped.native_command().as_deref(),
+            Some("mise upgrade phux")
+        );
+
+        let direct = detect(&probe("/home/ada/.local/bin/phux"));
+        assert_eq!(direct.source, InstallSource::DirectRelease);
+        let unknown = detect(&probe("/srv/strange/phux"));
+        assert_eq!(unknown.source, InstallSource::Unknown);
+    }
+
+    #[test]
     fn nix_store_paths_are_never_mutable_and_name_the_right_rebuild() {
         let mut probe = probe("/nix/store/abc123-phux-0.12.1/bin/phux");
         let install = detect(&probe);
@@ -498,6 +612,7 @@ mod tests {
         assert_eq!(InstallSource::DirectRelease.as_str(), "direct-release");
         assert_eq!(InstallSource::Homebrew.as_str(), "homebrew");
         assert_eq!(InstallSource::Cargo.as_str(), "cargo");
+        assert_eq!(InstallSource::Mise.as_str(), "mise");
         assert_eq!(InstallSource::Nix.as_str(), "nix");
         assert_eq!(InstallSource::Pacman.as_str(), "pacman");
         assert_eq!(InstallSource::Apt.as_str(), "apt");

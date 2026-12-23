@@ -52,7 +52,8 @@ fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { 
 }
 
 /// What the config says of the client itself, for each new `core`.
-fn Ui.settle(ui: Ui, mut core: bphux.state.Core) {
+fn Ui.settle(ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env } {
+    core.client.home = var("HOME")
     core.copies = may(config_word(ui.look.config, "defaults", "clipboard-write") ?? "allow")
     core.reads = may(config_word(ui.look.config, "defaults", "clipboard-read") ?? "deny")
 }

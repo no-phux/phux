@@ -10,21 +10,17 @@ just blood-tui attach          # try it: any `phux` arguments work
 
 ## What it does
 
-76 of 77 probes pass; the Rust UI passes all of them.
+77 of 77 probes pass; the Rust UI passes all of them.
 [`items.toml`](./items.toml) ranks everything the Rust UI does. An item works when every
 probe for it passes, and counts as missing while it has none.
 
 | Needed | Works | Missing | Of those, unprobed |
 |---|---|---|---|
-| daily | 44 | 6 | 4 |
-| weekly | 56 | 21 | 20 |
+| daily | 46 | 4 | 4 |
+| weekly | 57 | 20 | 20 |
 | seldom | 8 | 62 | 62 |
 
-**daily, failing a probe:** `action:copy-mode` (copy-mode), `overlay:CopyModeOverlay` (copy-mode).
-
 **daily, no probe yet:** `frame:ERROR`, `frame:COMMAND_RESULT`, `frame:METADATA_VALUE`, `config:keybindings.defaults`.
-
-**weekly, failing a probe:** `action:copy-mode-key` (copy-mode).
 
 **weekly, no probe yet:** `frame:BOOTSTRAP_TOMBSTONE`, `frame:HISTORY_REJECTED`, `frame:HISTORY_TOMBSTONE`, `frame:RESOURCE_MOVED`, `action:agent-fleet`, `action:clear-selection`, `action:copy-text`, `widget:cwd`, `widget:exit`, `config:[chrome]`, `config:chrome.compact-cols`, `config:chrome.compact-rows`, `config:defaults.clipboard-read`, `config:[notifications]`, `config:notifications.blocked`, `config:notifications.done`, `config:notifications.mode`, `config:notifications.from-programs`, `config:notifications.suppress-focused`, `config:notifications.terminal-protocol`.
 
@@ -32,7 +28,7 @@ probe for it passes, and counts as missing while it has none.
 
 ## phux's own end-to-end tests
 
-13 of 20 pass with the Blood client in the Rust UI's place, unchanged.
+16 of 20 pass with the Blood client in the Rust UI's place, unchanged.
 
 | Test | Result |
 |---|---|
@@ -46,15 +42,15 @@ probe for it passes, and counts as missing while it has none.
 | `clipboard_e2e::a_copy_reaches_the_attached_terminal_and_a_denied_paste_names_the_policy` | pass |
 | `clipboard_e2e::an_allowed_paste_prints_what_the_attached_terminal_answers` | pass |
 | `cursor_color_e2e::a_program_cursor_colour_reaches_the_host_and_detach_resets_it` | pass |
-| `fleet_sidebar_e2e::deferred_peer_sweep_still_describes_the_spaces_roster` | **fail** |
-| `ghostty_theme_e2e::an_installed_ghostty_theme_paints_the_chrome` | **fail** |
+| `fleet_sidebar_e2e::deferred_peer_sweep_still_describes_the_spaces_roster` | pass |
+| `ghostty_theme_e2e::an_installed_ghostty_theme_paints_the_chrome` | pass |
 | `notice_expiry_e2e::a_notice_expires_while_a_pane_keeps_printing` | pass |
 | `open_url_e2e::a_panes_browser_asks_the_attached_client_and_falls_back_when_declined` | pass |
 | `plugin_surfaces_e2e::palette_and_key_capture_the_same_invoking_selection` | **fail** |
 | `plugin_surfaces_e2e::plugin_overlay_and_sidebar_section_drive_a_real_tui` | **fail** |
 | `resize_e2e::attach_sizes_the_pane_to_the_viewport_minus_the_status_bar` | pass |
 | `spatial_e2e::spatial_cli_persists_topology_and_preserves_attached_focus` | pass |
-| `spatial_e2e::last_tiny_view_detach_restores_headless_geometry_and_keeps_the_shell` | **fail** |
+| `spatial_e2e::last_tiny_view_detach_restores_headless_geometry_and_keeps_the_shell` | pass |
 | `update_notice_e2e::harness_attach_hides_a_stubbed_newer_release` | pass |
 
 Not applicable:

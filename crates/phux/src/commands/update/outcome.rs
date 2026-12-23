@@ -11,7 +11,7 @@ use super::{
 pub(crate) enum Refusal {
     /// A Nix store path. Read-only by construction.
     ImmutableStore,
-    /// Homebrew, Cargo, pacman, apt or dnf owns these files.
+    /// Homebrew, Cargo, mise, pacman, apt or dnf owns these files.
     PackageManaged,
     /// No recognized layout. Refused rather than overwritten.
     UnknownSource,
@@ -25,6 +25,7 @@ impl Refusal {
             InstallSource::Nix => Some(Self::ImmutableStore),
             InstallSource::Homebrew
             | InstallSource::Cargo
+            | InstallSource::Mise
             | InstallSource::Pacman
             | InstallSource::Apt
             | InstallSource::Dnf => Some(Self::PackageManaged),

@@ -14,7 +14,7 @@
     "full-screen-program": true,
     "follow-the-window": true,
     "program-copies": true,
-    "copy-mode": false,
+    "copy-mode": true,
     "terminated": true,
     "server-stops": true,
     "bad-setting-still-attaches": true,
@@ -89,15 +89,15 @@
     "terminal_e2e::clipboard_e2e::a_copy_reaches_the_attached_terminal_and_a_denied_paste_names_the_policy": true,
     "terminal_e2e::clipboard_e2e::an_allowed_paste_prints_what_the_attached_terminal_answers": true,
     "terminal_e2e::cursor_color_e2e::a_program_cursor_colour_reaches_the_host_and_detach_resets_it": true,
-    "terminal_e2e::fleet_sidebar_e2e::deferred_peer_sweep_still_describes_the_spaces_roster": false,
-    "terminal_e2e::ghostty_theme_e2e::an_installed_ghostty_theme_paints_the_chrome": false,
+    "terminal_e2e::fleet_sidebar_e2e::deferred_peer_sweep_still_describes_the_spaces_roster": true,
+    "terminal_e2e::ghostty_theme_e2e::an_installed_ghostty_theme_paints_the_chrome": true,
     "terminal_e2e::notice_expiry_e2e::a_notice_expires_while_a_pane_keeps_printing": true,
     "terminal_e2e::open_url_e2e::a_panes_browser_asks_the_attached_client_and_falls_back_when_declined": true,
     "terminal_e2e::plugin_surfaces_e2e::palette_and_key_capture_the_same_invoking_selection": false,
     "terminal_e2e::plugin_surfaces_e2e::plugin_overlay_and_sidebar_section_drive_a_real_tui": false,
     "terminal_e2e::resize_e2e::attach_sizes_the_pane_to_the_viewport_minus_the_status_bar": true,
     "terminal_e2e::spatial_e2e::spatial_cli_persists_topology_and_preserves_attached_focus": true,
-    "terminal_e2e::spatial_e2e::last_tiny_view_detach_restores_headless_geometry_and_keeps_the_shell": false,
+    "terminal_e2e::spatial_e2e::last_tiny_view_detach_restores_headless_geometry_and_keeps_the_shell": true,
     "terminal_e2e::update_notice_e2e::harness_attach_hides_a_stubbed_newer_release": true
   }
 }

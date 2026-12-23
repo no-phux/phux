@@ -1,0 +1,57 @@
+namespace bphux.state
+
+fn answer_spawn(mut c: Core, result: [u8]) {
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 1, bphux.be(c.request.to_u64(), 4))
+    bphux.put_field(mut body, 2, result)
+    let ok: Option<bool> = try { c.spawned(body)?; true }
+    assert ok == .Some(true)
+}
+
+/// A core with a popup of pane 9 up.
+fn popped() -> Core {
+    let c = a_core()
+    c.act(.Popup { command: "lazygit", cwd: "/tmp" })
+    let r = std.bytes.Bytes.new()
+    r.push_byte(0)
+    r.push_bytes(bphux.pane_bytes(at(9)))
+    answer_spawn(mut c, r)
+    c
+}
+
+test "the box takes four fifths, and at least 24 by 8 while that fits" {
+    let b = popup_box(Rect { x: 30, y: 1, w: 100, h: 40 })
+    assert b.0 == (Rect { x: 40, y: 5, w: 80, h: 32 }) && b.1 == (Rect { x: 41, y: 6, w: 78, h: 30 })
+    assert popup_box(Rect { x: 0, y: 0, w: 26, h: 9 }).0 == (Rect { x: 1, y: 0, w: 24, h: 8 })
+    assert popup_box(Rect { x: 2, y: 3, w: 10, h: 4 }).0 == (Rect { x: 2, y: 3, w: 10, h: 4 })
+    assert popup_box(Rect { x: 0, y: 0, w: 1, h: 1 }).1.w == 0
+}
+
+test "a popup has the keyboard, outlives a layout change and goes when its command succeeds" {
+    let c = popped()
+    assert c.focused() == .Some(at(9)) && c.typed_into() == [at(9)] && c.client.popup is .Some { value } && value.title == "lazygit"
+    c.place()
+    assert c.pane_at(at(9)) is .Some(_)
+    c.popup_ended(.Some(0), .None)
+    assert c.client.popup is .None && c.pane_at(at(9)) is .None && c.focused() != .Some(at(9))
+}
+
+test "a popup that fails stays until it is closed" {
+    let c = popped()
+    c.popup_ended(.Some(2), .None)
+    let i = c.pane_at(at(9)) ?? { assert false; return }
+    assert c.client.popup is .Some(_) && c.client.panes[i].ended is .Some { value } && value.status == .Some(2)
+    c.act(.ClosePopup)
+    assert c.client.popup is .None && c.pane_at(at(9)) is .None
+}
+
+test "a popup the server refuses says why" {
+    let c = a_core()
+    c.act(.Popup { command: "x", cwd: "" })
+    let r = std.bytes.Bytes.new()
+    r.push_bytes([1, 1])
+    r.push_u32_be(7)
+    r.push_str("no luck")
+    answer_spawn(mut c, r)
+    assert c.client.popup is .None && c.client.notices.len() == 1 && c.client.notices[0].text == "could not open x: no luck"
+}

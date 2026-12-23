@@ -236,6 +236,26 @@ pub fn create_pane(mut out: std.bytes.Bytes, request: u32, operation: [u8], sess
     command(mut out, request, c)
 }
 
+/// Runs `argv` in a terminal that no session's layout takes in, answered by RESOURCE_SPAWNED. The
+/// server keeps the terminal for a while after the program ends.
+pub fn spawn_command(mut out: std.bytes.Bytes, request: u32, argv: [str], cwd: str, cols: u16, rows: u16) {
+    let words = std.bytes.Bytes.new()
+    words.push_u32_be(argv.len().to_u32())
+    for a in argv { put_text(mut words, a) }
+    let size = std.bytes.Bytes.new()
+    size.push_u16_be(cols)
+    size.push_u16_be(rows)
+    let b = std.bytes.Bytes.new()
+    put_field(mut b, 1, be(request.to_u64(), 4))
+    // The group every client uses.
+    put_field(mut b, 2, be(1, 4))
+    put_field(mut b, 3, words)
+    if !cwd.is_empty() { put_field(mut b, 4, std.bytes.of_str(cwd)) }
+    if cols > 0 && rows > 0 { put_field(mut b, 10, size) }
+    put_field(mut b, 16, be(0, 4))
+    put_frame(mut out, SPAWN_RESOURCE, b)
+}
+
 pub fn rename_pane(mut out: std.bytes.Bytes, request: u32, operation: [u8], member: [u8], name: str) {
     let c = org_change(DO_RESOURCE_RENAME, operation)
     put_field(mut c, 3, member)
