@@ -151,6 +151,17 @@ function all(): Record<string, Case> {
       run: async (hand) => pasted(hand, "one\ttwo\rthree \x1b[31m é漢", setup === ""),
     };
   }
+  // The terminal's paste ends at the first mark, and what follows is typed. A program must not see
+  // a mark that the person's paste brought along.
+  for (const [name, setup] of [
+    ["bracketed", String.raw`\033[?2004h`],
+    ["plain", ""],
+  ] as const) {
+    out[`short paste with an end mark in it · ${name}`] = {
+      setup,
+      run: async (hand) => hand.paste?.("one \x1b[201~two"),
+    };
+  }
   out["focus reports"] = {
     setup: String.raw`\033[?1004h`,
     async run(hand) {
