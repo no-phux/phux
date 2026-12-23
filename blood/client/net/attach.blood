@@ -69,6 +69,7 @@ fn on_terminal(mut clean: bool, input: std.os.Fd, output: std.os.Fd, path: str, 
     let why = sessions(move server, input, output, signals, path, move target, mut core, mut ui)
     clean = core.clean
     let state = ui.state.clone()
+    ui.drop_talk(state, "")
     ui.close()
     if clean && why.is_empty() && !core.client.session.name.is_empty() {
         left(state)
@@ -149,6 +150,7 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
         core.visited = move seen
         core.marks = move marks
         ui.settle(mut core)
+        ui.drop_talk(ui.state, "")
         ui.since_ns = core.now_ns
         ui.notifier = Notifier.new(core.now_ns)
         ui.dirty = true

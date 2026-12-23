@@ -170,3 +170,15 @@ test "any bytes, in any pieces, over the whole client" (seed: u64) {
         }
     }
 }
+
+test "a plugin's question takes the line as it is typed, and nothing too" {
+    for (keys, want) in [(" a \r", "= a "), ("\r", "="), ("a\x1b", "none")] {
+        let r = Rig.new("")
+        r.core.client.overlay = .Some(.Prompt { ask: .Plugin, text: "", cursor: 0, title: "Which" })
+        r.send(keys)
+        if want == "none" { r.wait(20000000) }
+        let got = "none"
+        for a in r.did { if a is .TellPlugin { text } { got = "=${text}" } }
+        assert got == want && r.core.client.overlay is .None
+    }
+}

@@ -38,6 +38,7 @@ impl super::super::SessionLoop {
                 .then_some(&mut self.arrangement_read_owed),
             deferred_arrangement_edits: Some(&mut self.deferred_arrangement_edits),
             arrangement_write_owed: &mut self.arrangement_write_owed,
+            sizing_owed: &mut self.sizing_withheld,
             viewport: self.viewport_dims,
             cell_px: self.cell_px_dims,
             next_request_id: &mut self.next_request_id,

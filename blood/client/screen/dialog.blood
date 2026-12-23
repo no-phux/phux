@@ -111,6 +111,8 @@ fn wording(ask: bphux.state.Ask) -> (str, str, str) {
         .FindInPanes => ("Find in all panes", "Find", "Text to find"),
         .NewWorktree => ("New worktree", "Create", "Branch name"),
         .Popup => ("Run command in popup", "Run", "Shell command"),
+        // Its title is the plugin's.
+        .Plugin => ("Plugin", "OK", ""),
     }
 }
 
@@ -124,11 +126,11 @@ fn field_cursor(t: Theme) -> vt.Style {
     vt.Style { fg: t.slots[SURFACE], bg: t.slots[TEXT], ..vt.Style.default() }
 }
 
-fn draw_prompt(mut f: Frame, look: Look, area: bphux.state.Rect, ask: bphux.state.Ask, text: str, cursor: u64, selected: bool, note: str) {
+fn draw_prompt(mut f: Frame, look: Look, area: bphux.state.Rect, ask: bphux.state.Ask, text: str, cursor: u64, selected: bool, note: str, title: str) {
     let t = look.theme
     let words = wording(ask)
     let r = prompt_box(look, area, words.1)
-    draw_dialog(mut f, t, r, words.0)
+    draw_dialog(mut f, t, r, if title.is_empty() { words.0 } else { title })
     if r.w < 5 || r.h < 4 { return }
     draw_field(mut f, t, r.x + 2, r.y + 2, r.x + r.w - 2, text, cursor, words.2, moved(t, SURFACE, dark_sheet(t), 4, TEXT), field_cursor(t))
     if !note.is_empty() && r.h > 5 { let _ = f.write(r.x + 2, r.y + 3, r.x + r.w - 2, clip(note, r.w - 4), sheet(t, ERROR)) }

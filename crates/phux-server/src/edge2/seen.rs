@@ -117,8 +117,10 @@ impl<'a> Viewer<'a> {
         self.everything || (self.sees_session)(key)
     }
 
-    /// Whether they may know of a block with this row.
-    pub(super) fn sees_row(&self, block: &Block) -> bool {
+    /// Whether they may know of a block with this row. Ask it before anything
+    /// of a block is told in another way than from here, such as its output.
+    #[must_use]
+    pub fn sees_row(&self, block: &Block) -> bool {
         self.everything
             || self.own == Some(block.key)
             || (self.sees_session(block.session) && (self.sees_block)(block))

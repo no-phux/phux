@@ -1,0 +1,324 @@
+/// The plugin action that is talking with this client, and what comes of each thing it asks:
+/// `crates/phux-tui/src/attach/input_dispatch/dispatch/extension.rs`. Everything is about the pane
+/// that had the focus when it began, and never about a later one.
+namespace bphux.state
+
+const MOST_OPENED: u64 = 16
+const MOST_SCREEN: u64 = 8192
+const MOST_FOUND: u64 = 128
+const MOST_PATH: u64 = 1024
+/// What the server takes of one paste that it says it got.
+const MOST_PASTE: u64 = 65000
+
+/// What an open request waits for. `request` is that to the server.
+@derive(Eq)
+enum Waits { Nothing, Dialog { line: bool }, Paths { request: u32, root: str }, Paste { request: u32 }, Open { request: u32 }, Close { request: u32, handle: str } }
+
+/// `number` is 0 while no action talks.
+struct Talking {
+    number: u64 = 0,
+    plugin: str = "",
+    anchor: Option<PaneId> = .None,
+    /// The run of the program in it. A pane that starts another is not the one this was about.
+    instance: Vec<u8> = [],
+    activation: u64 = 0,
+    cwd: str = "",
+    waits: Waits = .Nothing,
+    /// The panes it opened, by the names it has for them.
+    owned: Vec<(str, PaneId)> = [],
+    opened: u64 = 0,
+    /// The result to send.
+    reply: Option<str> = .None,
+    /// It is to be stopped once that is sent.
+    over: bool = false,
+    /// Where its panes find what it leaves for them.
+    place: str = "",
+}
+
+/// Begins a dialogue in the place of any other.
+fn Core.begin_talk(mut c: Core, plugin: str) -> u64 {
+    c.end_talk()
+    c.talks += 1
+    let t = Talking { number: c.talks, plugin: plugin.clone(), anchor: c.focused() }
+    if t.anchor is .Some(p) {
+        if c.pane_at(p) is .Some(i) { t.cwd = c.client.panes[i].cwd.clone() }
+        if c.member_of(p) is .Some(m) { t.instance = m.instance.clone(); t.activation = m.activation }
+    }
+    c.talking = t
+    c.talks
+}
+
+/// Ends the dialogue: its question and its panes go with it.
+pub fn Core.end_talk(mut c: Core) {
+    let t = std.mem.replace(mut c.talking, Talking {})
+    if t.waits is .Dialog { .. } && asks_for_plugin(c.client.overlay) { c.client.overlay = .None }
+    for o in t.owned { let _ = c.shut(o.1, .Gone) }
+}
+
+/// Closes a pane that the action opened.
+fn Core.shut(mut c: Core, pane: PaneId, move why: Why) -> u32 {
+    if c.is_popup(pane) {
+        c.client.popup = .None
+        c.client.panes.retain { x => x.id != pane }
+        c.sized.retain { x => x.pane != pane }
+    }
+    let n = c.ask(move why)
+    bphux.kill_pane(mut c.out, n, pane)
+    n
+}
+
+fn asks_for_plugin(o: Option<Overlay>) -> bool {
+    match o {
+        .Some(.Menu { rows, .. }) => rows.len() > 0 && rows[0].action is .TellPlugin { .. },
+        .Some(.Prompt { ask, .. }) => ask == .Plugin,
+        _ => false,
+    }
+}
+
+/// The result to send, and whether it is the last.
+pub fn Core.talk_reply(mut c: Core) -> Option<(str, bool)> {
+    match std.mem.take(mut c.talking.reply) { .Some(r) => .Some((r, c.talking.over)), .None => .None }
+}
+
+fn Core.replies(mut c: Core, move result: str) { c.talking.reply = .Some(result); c.talking.waits = .Nothing }
+fn Core.well(mut c: Core, value: str) { c.replies("{\"status\":\"success\",\"value\":${value}}") }
+fn Core.no(mut c: Core, how: Unmet, why: str) { c.replies(unmet(how, why)) }
+
+/// Why the pane it is about is not the one it was; empty while it is.
+fn Core.moved_on(c: Core) -> str {
+    let .Some(p) = c.talking.anchor else { return "" }
+    if c.pane_at(p) is .None || (c.entry_of(p) is .None && !c.is_popup(p)) { return "captured pane presentation was removed or replaced" }
+    if c.talking.instance.is_empty() { return "" }
+    let same = match c.member_of(p) { .Some(m) => m.instance == c.talking.instance && m.activation == c.talking.activation, .None => false }
+    if same { "" } else { "captured resource activation or instance replaced" }
+}
+
+/// A question put away without an answer is answered so, and a pane that is gone ends the dialogue.
+fn Core.settle_talk(mut c: Core) {
+    if c.talking.number == 0 || c.talking.reply is .Some(_) { return }
+    let asking = c.talking.waits is .Dialog { .. }
+    if asking && !asks_for_plugin(c.client.overlay) { c.no(.Cancelled, "dialog dismissed") }
+    let gone = c.moved_on()
+    if gone.is_empty() { return }
+    if c.talking.waits == .Nothing && c.talking.reply is .None { c.end_talk(); return }
+    if asks_for_plugin(c.client.overlay) { c.client.overlay = .None }
+    c.no(.Stale, gone)
+    c.talking.over = true
+}
+
+/// The person's answer.
+fn Core.tell_plugin(mut c: Core, text: str) {
+    let .Dialog { line } = c.talking.waits else { return }
+    c.well(if line { "{\"kind\":\"input\",\"text\":${std.json.encode(text)}}" } else { "{\"kind\":\"pick\",\"id\":${std.json.encode(text)}}" })
+}
+
+/// The server's answer to a request of the dialogue: `why` is empty when it did it.
+fn Core.talk_answered(mut c: Core, request: u32, why: str) {
+    match c.talking.waits.clone() {
+        .Paste { request: n } if n == request => { if why.is_empty() { c.well("{\"kind\":\"pasted\"}") } else { c.no(.Refused, why) } },
+        .Close { request: n, handle } if n == request => {
+            // Its program may have ended by itself.
+            let there = c.talking.owned.any({ o => o.0 == handle && c.pane_at(o.1) is .Some(_) })
+            if !why.is_empty() && there { c.no(.Refused, why); return }
+            c.talking.owned.retain { o => o.0 != handle }
+            c.well("{\"kind\":\"closed\"}")
+        },
+        _ => {},
+    }
+}
+
+/// A pane that was asked for is there, or `why` it is not. One for a dialogue that is over goes again.
+fn Core.talk_opened(mut c: Core, request: u32, pane: Option<PaneId>, why: str) {
+    let .Open { request: n } = c.talking.waits else { return }
+    if n != request { return }
+    let .Some(p) = pane else { c.no(.Refused, why); return }
+    c.talking.opened += 1
+    let handle = "pane-${c.talking.opened}"
+    c.talking.owned.push((handle.clone(), p.clone()))
+    c.well("{\"kind\":\"opened\",\"handle\":\"${handle}\"}")
+}
+
+/// What was found, when it was the action that asked. False when it was not.
+fn Core.talk_found(mut c: Core, request: u32, f: PathsFound) -> bool {
+    let .Paths { request: n, root } = c.talking.waits.clone() else { return false }
+    if n != request { return false }
+    if !f.refused.is_empty() { c.no(.Refused, "ordinary path search: ${f.refused}"); return true }
+    if f.root != root { c.no(.Stale, "path-search reply does not match the captured root"); c.talking.over = true; return true }
+    let paths: Vec<str> = []
+    let bytes: u64 = 0
+    let cut = f.status != 0
+    for r in f.rows {
+        let fits = !r.0.is_empty() && r.0.len() <= MOST_PATH && !r.0.contains("\0") && paths.len() < MOST_FOUND && bytes + r.0.len() <= MOST_SCREEN
+        if !fits || paths.contains(r.0) { cut = true; continue }
+        bytes += r.0.len()
+        paths.push(r.0.clone())
+    }
+    c.well("{\"kind\":\"paths\",\"paths\":${std.json.encode(paths)},\"truncated\":${cut}}")
+    true
+}
+
+/// Does what the action asks, or says why not. What takes time is answered later.
+pub fn Core.effect(mut c: Core, e: Effect) {
+    let gone = c.moved_on()
+    if !gone.is_empty() { c.no(.Stale, gone); c.talking.over = true; return }
+    match e {
+        .Pick { title, items } => {
+            if !c.may_ask() { return }
+            let rows: Vec<Choice> = []
+            for i in items { rows.push(Choice { label: clean(i.label, 1024), detail: clean(i.detail, 1024), action: .TellPlugin { text: i.id.clone() } }) }
+            // A list of nothing has only one answer.
+            if rows.is_empty() { c.no(.Cancelled, "nothing to pick from"); return }
+            c.client.overlay = .Some(.Menu { title: clean(title, 256), filter: "", chosen: 0, rows })
+            c.talking.waits = .Dialog { line: false }
+        },
+        .Input { title, initial } => {
+            if !c.may_ask() { return }
+            let text = clean(initial, 32768)
+            let cursor = text.len()
+            c.client.overlay = .Some(.Prompt { ask: .Plugin, text, cursor, title: clean(title, 256) })
+            c.talking.waits = .Dialog { line: true }
+        },
+        .ReadPanes => c.tell_panes(),
+        .ReadScreen => c.tell_screen(),
+        .ListPaths { query } => {
+            if !c.can.paths { c.no(.Unsupported, "captured server does not advertise ordinary host path queries"); return }
+            let .Some(p) = c.talking.anchor.clone() else { c.no(.Refused, "no captured path-search host"); return }
+            if c.talking.cwd.is_empty() { c.no(.Refused, "captured pane has no observed cwd"); return }
+            c.request += 1
+            c.talking.waits = .Paths { request: c.request, root: c.talking.cwd.clone() }
+            bphux.query_paths(mut c.out, c.request, c.talking.cwd, query, p.host)
+        },
+        .FocusPane { pane } => {
+            let to: Option<PaneId> = .None
+            for t in c.client.tabs { for s in t.root.slots() { for x in s.entries { if pane_name_of(x.pane) == pane { to = .Some(x.pane.clone()) } } } }
+            if c.client.popup is .Some(p) {
+                if pane_name_of(p.pane) == pane { c.well("{\"kind\":\"focused\"}") } else { c.no(.Refused, "close the floating presentation before focusing another pane") }
+                return
+            }
+            let .Some(p) = to else { c.no(.Refused, "pane is not visible in this client's arrangement"); return }
+            let _ = c.focus_pane(p)
+            c.client.tabs[c.client.active].zoomed = false
+            c.well("{\"kind\":\"focused\"}")
+        },
+        .ResizePane { to, cells } => {
+            let .Some(p) = c.talking.anchor.clone() else { c.no(.Refused, "no captured pane"); return }
+            let .Some(i) = c.client.tabs.find_index({ t => t.root.holds(p) }) else { c.no(.Refused, "captured pane is no longer visible"); return }
+            if c.nudge_pane(i, p, to, cells) { c.well("{\"kind\":\"resized\"}") } else { c.no(.Refused, "no resizable boundary in that direction") }
+        },
+        .OpenPane { pane, place } => c.open_for_plugin(pane, place),
+        .ClosePane { handle } => {
+            let .Some(i) = c.talking.owned.find_index({ o => o.0 == handle }) else { c.no(.Refused, "handle is not owned by this invocation"); return }
+            let request = c.shut(c.talking.owned[i].1.clone(), .Talk)
+            c.talking.waits = .Close { request, handle: handle.clone() }
+        },
+        .Paste { text } => c.paste_for_plugin(text),
+        .Notify { text, failure } => {
+            let line = clean(text, 4096)
+            if failure { c.say(.Failure, "Plugin error: ${line}") } else { c.say(.Info, "Plugin: ${line}") }
+            c.well("{\"kind\":\"notified\"}")
+        },
+    }
+}
+
+fn Core.may_ask(mut c: Core) -> bool {
+    let free = match c.client.overlay { .None | .Some(.Card { .. }) | .Some(.WhichKey) => true, _ => false }
+    if !free { c.no(.Refused, "another question is already open") }
+    free
+}
+
+/// A plugin's words, on one line and with an end.
+fn clean(text: str, most: u64) -> str {
+    let line = harmless_line(text)
+    let end = line.len()
+    let n: u64 = 0
+    for i in 0..line.len() { if line.byte(i) < 0x80 || line.byte(i) >= 0xC0 { if n == most { end = i; break }; n += 1 } }
+    line[0..end].clone()
+}
+
+/// The first `most` bytes, to the end of a whole character.
+fn head(text: str, most: u64) -> str {
+    if text.len() <= most { return text.clone() }
+    let end = most
+    while end > 0 && text.byte(end) >= 0x80 && text.byte(end) < 0xC0 { end -= 1 }
+    text[0..end].clone()
+}
+
+fn Core.tell_panes(mut c: Core) {
+    let ids: Vec<PaneId> = []
+    for t in c.client.tabs { for s in t.root.slots() { for e in s.entries { ids.push(e.pane.clone()) } } }
+    if c.client.popup is .Some(p) { ids.push(p.pane.clone()) }
+    let captured = match c.talking.anchor { .Some(p) => c.pane_fact(p), .None => "null" }
+    let room = MOST_FRAME - std.num.min(MOST_FRAME, captured.len() + 4096)
+    let all: Vec<str> = []
+    for id in ids {
+        if all.len() == MOST_ITEMS { break }
+        let one = c.pane_fact(id)
+        if one.len() > room { continue }
+        room -= std.num.min(room, one.len() + 1)
+        all.push(one)
+    }
+    c.well("{\"kind\":\"panes\",\"panes\":[${std.text.join(all, ",")}],\"captured\":${captured}}")
+}
+
+fn Core.pane_fact(c: Core, id: PaneId) -> str {
+    let .Some(i) = c.pane_at(id) else { return "null" }
+    let p = c.client.panes[i]
+    let agent = if p.agent.is_empty() { "null" } else { std.json.encode(clean(p.agent, 64)) }
+    let state = if p.agent_state.is_empty() { "null" } else { std.json.encode(clean(p.agent_state, 64)) }
+    let cwd = if p.cwd.is_empty() { "null" } else { std.json.encode(clean(p.cwd, 1024)) }
+    "{\"pane\":${std.json.encode(pane_name_of(id))},\"target\":${c.target_json(.Some(id.clone()), false)},\"title\":${std.json.encode(clean(p.program_title, 256))},\"cwd\":${cwd},\"agent\":${agent},\"state\":${state}}"
+}
+
+fn Core.tell_screen(mut c: Core) {
+    let .Some(p) = c.talking.anchor else { c.no(.Refused, "no captured pane to observe"); return }
+    let .Some(i) = c.pane_at(p) else { c.no(.Refused, "captured pane no longer exists"); return }
+    if !c.client.panes[i].replica.drawable() { c.no(.Refused, "captured pane has no committed terminal publication"); return }
+    let rows: Vec<str> = []
+    for y in 0..c.client.panes[i].replica.screen.rows() { rows.push(c.client.panes[i].replica.screen.row_text(y).trim_end().clone()) }
+    let all = std.text.join(rows, "\n")
+    let text = head(all, MOST_SCREEN)
+    c.well("{\"kind\":\"screen\",\"text\":${std.json.encode(text)},\"truncated\":${text.len() < all.len()}}")
+}
+
+fn Core.open_for_plugin(mut c: Core, name: str, place: PluginPlace) {
+    let .Some(from) = c.talking.anchor.clone() else { c.no(.Refused, "no captured pane anchor"); return }
+    if !from.host.is_empty() { c.no(.Unsupported, "the captured host has no executable mapping for this local plugin package"); return }
+    if c.talking.owned.len() >= MOST_OPENED { c.no(.Refused, "invocation pane limit reached"); return }
+    if place is .Overlay && c.client.popup is .Some(_) { c.no(.Refused, "another floating pane is already open"); return }
+    let .Some(tab) = c.client.tabs.find_index({ t => t.root.holds(from) }) else { c.no(.Refused, "captured anchor group is no longer visible"); return }
+    let .Some(p) = c.plugin(c.talking.plugin) else { c.no(.Refused, "the plugin is no longer enabled"); return }
+    let .Some(i) = p.panes.find_index({ x => x.id == name }) else { c.no(.Refused, "pane is not declared by the invoking plugin"); return }
+    let entry = p.panes[i].clone()
+    let launch = plugin_launch(c.state_dir, p, entry)
+    launch.env.push(("PHUX_PLUGIN_INVOCATION", c.talking.place.clone()))
+    let was = c.request
+    match place {
+        .Overlay => c.open_box(launch, entry.title, false),
+        .Tab => c.create(launch, c.area.w, c.area.h, .Tab, entry.title, false),
+        .Split | .Zoomed => { c.select(tab); c.split(from, .Horizontal, launch, place is .Zoomed) },
+    }
+    if c.request == was { c.no(.Refused, "the pane cannot be split"); return }
+    c.talking.waits = .Open { request: c.request }
+}
+
+/// Types into the pane it is about, and into no other that is in step with it. Nobody is asked, so
+/// what could run a command is refused.
+fn Core.paste_for_plugin(mut c: Core, text: str) {
+    let .Some(p) = c.talking.anchor.clone() else { c.no(.Refused, "no captured execution"); return }
+    let .Some(i) = c.pane_at(p) else { c.no(.Refused, "captured pane no longer exists"); return }
+    if c.client.panes[i].holder == .Some(false) { c.no(.Refused, "another client holds the input lease"); return }
+    if c.client.panes[i].ended is .Some(_) { c.no(.Refused, "captured execution is not running"); return }
+    let bytes = std.bytes.of_str(text)
+    if bphux.input.is_unsafe(bytes, c.client.panes[i].replica.screen.modes().bracketed_paste) {
+        c.no(.Refused, "unsafe paste needs explicit user confirmation; no input delivered")
+        return
+    }
+    if !c.can.receipts || !p.host.is_empty() || bytes.len() > MOST_PASTE {
+        bphux.send_paste(mut c.out, p, bytes, false)
+        c.no(.UnknownDelivery, "raw untrusted paste sent once without a delivery receipt; do not retry blindly")
+        return
+    }
+    let request = c.ask(.Talk)
+    bphux.apply_paste(mut c.out, request, c.operation(request), p, bytes)
+    c.talking.waits = .Paste { request }
+}

@@ -12,8 +12,11 @@ pub struct PluginAction {
     /// Keys after the prefix, as the config writes them; empty for none.
     pub keys: str = "",
     pub command: Vec<str> = [],
-    /// It talks to the client while it runs, which this one cannot do.
+    /// It talks to the client while it runs, and may ask it for these things.
     pub talks: bool = false,
+    pub can: Vec<str> = [],
+    /// A chord for everywhere, such as `ctrl+alt+f`; empty for none.
+    pub shortcut: str = "",
 }
 
 pub struct PluginPane { pub id: str, pub title: str, pub place: PluginPlace, pub command: Vec<str> }
@@ -30,6 +33,8 @@ pub struct Plugin {
     pub actions: Vec<PluginAction> = [],
     pub panes: Vec<PluginPane> = [],
     pub sections: Vec<PluginSection> = [],
+    /// What it adds to the bar: `left`, `center` or `right`, and the item as the config would have it.
+    pub bar: Vec<(str, str)> = [],
     /// Themes by name, each with its directory.
     pub themes: Vec<(str, str)> = [],
 }
@@ -39,7 +44,16 @@ pub struct Plugin {
 pub enum PluginFrom { Key, Palette }
 
 /// An action of a plugin for the event loop to run.
-pub struct PluginRun { pub plugin: str, pub action: str, pub command: Vec<str>, pub root: str, pub context: str }
+pub struct PluginRun {
+    pub plugin: str,
+    pub action: str,
+    pub command: Vec<str>,
+    pub root: str,
+    pub context: str,
+    /// For one that talks, which of this connection's dialogues it is.
+    pub talk: Option<u64> = .None,
+    pub can: Vec<str> = [],
+}
 
 /// The most sections the sidebar takes.
 const MOST_SECTIONS: u64 = 4
@@ -60,7 +74,7 @@ pub fn read_plugins(json: [u8]) -> Option<Vec<Plugin>> {
             while list.at_view(k) is .Some(a) {
                 k += 1
                 if !runs_here(a) { continue }
-                q.actions.push(PluginAction { id: word(a, "id"), title: word(a, "title"), keys: word(a, "keys"), command: words(a, "command"), talks: word(a, "protocol") != "legacy" })
+                q.actions.push(PluginAction { id: word(a, "id"), title: word(a, "title"), keys: word(a, "keys"), command: words(a, "command"), talks: word(a, "protocol") != "legacy", can: words(a, "capabilities"), shortcut: word(a, "shortcut") })
             }
         }
         if p.get_view("panes") is .Some(list) {
@@ -81,6 +95,15 @@ pub fn read_plugins(json: [u8]) -> Option<Vec<Plugin>> {
                 q.sections.push(PluginSection { title: word(a, "title"), format: word(a, "format"), rows: std.num.max(rows, 0).to_u64() })
             }
         }
+        if p.get_view("widgets") is .Some(list) {
+            let k: u64 = 0
+            while list.at_view(k) is .Some(a) {
+                k += 1
+                let item: Vec<str> = ["kind = ${std.json.encode(word(a, "kind"))}"]
+                if a.get_view("opts") is .Some(o) { if table_words(o) is .Some(more) { item.push(more) } }
+                q.bar.push((word(a, "slot"), "{ ${std.text.join(item, ", ")} }"))
+            }
+        }
         if p.get_view("themes") is .Some(list) {
             let k: u64 = 0
             while list.at_view(k) is .Some(a) { k += 1; q.themes.push((word(a, "name"), word(a, "path"))) }
@@ -88,6 +111,37 @@ pub fn read_plugins(json: [u8]) -> Option<Vec<Plugin>> {
         out.push(q)
     }
     .Some(out)
+}
+
+/// The bar's items of all of them, as a config that goes over the person's own: they come after his.
+pub fn bar_config(plugins: [Plugin]) -> str {
+    let out = ""
+    for slot in ["left", "center", "right"] {
+        let items: Vec<str> = []
+        for p in plugins { for b in p.bar { if b.0 == slot { items.push(b.1.clone()) } } }
+        if !items.is_empty() { out.push("${slot}-append = [${std.text.join(items, ", ")}]\n") }
+    }
+    if out.is_empty() { out } else { "[status]\n${out}" }
+}
+
+/// JSON as the config writes it. A string is written the same in both, and nothing stands for null.
+fn toml_of(v: std.json.Value) -> Option<str> {
+    if v.is_null() { return .None }
+    if v.is_array() {
+        let all: Vec<str> = []
+        let k: u64 = 0
+        while v.at_view(k) is .Some(x) { k += 1; if toml_of(x) is .Some(t) { all.push(t) } }
+        return .Some("[${std.text.join(all, ", ")}]")
+    }
+    if v.is_object() { return .Some("{ ${table_words(v) ?? ""} }") }
+    .Some(std.json.encode(v))
+}
+
+fn table_words(v: std.json.Value) -> Option<str> {
+    let .Object { keys, .. } = v else { return .None }
+    let all: Vec<str> = []
+    for i in 0..keys.len() { let k = keys[i]; if v.get_view(k) is .Some(x) { if toml_of(x) is .Some(t) { all.push("${std.json.encode(k)} = ${t}") } } }
+    if all.is_empty() { .None } else { .Some(std.text.join(all, ", ")) }
 }
 
 /// A manifest or a part of it that names platforms is for those alone.
@@ -165,13 +219,64 @@ fn Core.plugin(c: Core, id: str) -> Option<view Plugin> {
 fn Core.run_plugin(mut c: Core, plugin: str, action: str, from: PluginFrom) {
     let .Some(p) = c.plugin(plugin) else { c.say(.Warning, "no plugin ${plugin} is enabled"); return }
     let .Some(i) = p.actions.find_index({ a => a.id == action }) else { c.say(.Warning, "${plugin} has no action ${action}"); return }
-    if p.actions[i].talks { c.say(.Warning, "${p.actions[i].title} needs a client it can talk to, which this one is not yet"); return }
-    let focus = if c.focused() is .Some(id) { ",\"resource_handle\":${std.json.encode(pane_name_of(id))}${if id.host.is_empty() { "" } else { ",\"satellite\":${std.json.encode(id.host)}" }}" } else { "" }
-    let host = if c.machine.is_empty() { "" } else { "\"host\":${std.json.encode(c.machine)}," }
-    let target = "{${host}\"route\":\"local\",\"transport\":\"uds\",\"session_handle\":${c.client.session.id},\"session_name\":${std.json.encode(c.client.session.name)}${focus}}"
+    let target = c.target_json(c.focused(), true)
     let source = match from { .Key => "tui_key", .Palette => "tui_palette" }
     let context = "{\"schema_version\":1,\"source\":\"${source}\",\"client\":${c.me},\"observed\":true,\"executor\":\"invoking_machine\",\"target\":${target},\"input\":null}"
-    c.running.push(PluginRun { plugin: plugin.clone(), action: action.clone(), command: p.actions[i].command.clone(), root: p.root.clone(), context })
+    let run = PluginRun { plugin: plugin.clone(), action: action.clone(), command: p.actions[i].command.clone(), root: p.root.clone(), context, can: p.actions[i].can.clone() }
+    if p.actions[i].talks { run.talk = .Some(c.begin_talk(plugin)) }
+    c.running.push(run)
+}
+
+/// What an action or a pane's facts are about, as `ActionTarget` there has it. `placed`: with the tab
+/// it is in.
+fn Core.target_json(c: Core, id: Option<PaneId>, placed: bool) -> str {
+    let out: Vec<str> = []
+    if !c.machine.is_empty() { out.push("\"host\":${std.json.encode(c.machine)}") }
+    out.push("\"route\":\"local\",\"transport\":\"uds\"")
+    if !c.authority.is_empty() { out.push("\"authority\":\"${key_text(c.authority)}\"") }
+    if !c.session.is_empty() { out.push("\"session\":\"${key_text(c.session)}\"") }
+    out.push("\"session_handle\":${c.client.session.id},\"session_name\":${std.json.encode(c.client.session.name)}")
+    if !c.layout.is_empty() { out.push("\"arrangement\":\"${key_text(c.layout)}\"") }
+    if id is .Some(p) {
+        out.push("\"resource_handle\":${std.json.encode(pane_name_of(p))}")
+        if !p.host.is_empty() { out.push("\"satellite\":${std.json.encode(p.host)}") }
+        if c.member_of(p) is .Some(m) {
+            out.push("\"resource\":\"${key_text(m.key)}\"")
+            if !m.instance.is_empty() { out.push("\"activation\":${m.activation},\"instance\":\"${hex_of(m.instance)}\"") }
+        }
+        if placed { if c.entry_of(p) is .Some(entry) { for t in c.client.tabs { if t.root.holds(p) {
+            out.push("\"group\":\"${hex_of(t.id)}\",\"entry\":\"${hex_of(entry)}\"")
+        } } } }
+    }
+    "{${std.text.join(out, ",")}}"
+}
+
+/// A key of the server's records in letters: base 32 without padding.
+fn key_text(key: [u8]) -> str {
+    let digits = "abcdefghijklmnopqrstuvwxyz234567"
+    let out = ""
+    let held: u64 = 0
+    let bits: u64 = 0
+    for b in key {
+        held = held * 256 + b.to_u64()
+        bits += 8
+        while bits >= 5 {
+            bits -= 5
+            std.text.push_scalar(mut out, digits.byte((held >> bits.to_u32()) & 31).to_u32())
+            held = held & ((1u64 << bits.to_u32()) - 1)
+        }
+    }
+    if bits > 0 { std.text.push_scalar(mut out, digits.byte((held << (5 - bits).to_u32()) & 31).to_u32()) }
+    out
+}
+
+fn hex_of(bytes: [u8]) -> str {
+    let out = ""
+    for b in bytes {
+        std.text.push_scalar(mut out, std.enc.hex_digit_lower((b / 16).to_u64()).to_u32())
+        std.text.push_scalar(mut out, std.enc.hex_digit_lower((b % 16).to_u64()).to_u32())
+    }
+    out
 }
 
 fn pane_name_of(id: PaneId) -> str { if id.host.is_empty() { "@${id.id}" } else { "${id.host}/@${id.id}" } }
@@ -180,27 +285,22 @@ fn pane_name_of(id: PaneId) -> str { if id.host.is_empty() { "@${id.id}" } else 
 fn Core.open_plugin_pane(mut c: Core, plugin: str, pane: str) {
     let .Some(p) = c.plugin(plugin) else { c.say(.Warning, "no plugin ${plugin} is enabled"); return }
     let .Some(i) = p.panes.find_index({ x => x.id == pane }) else { c.say(.Warning, "${plugin} has no pane ${pane}"); return }
-    let title = p.panes[i].title.clone()
-    let place = p.panes[i].place
-    let launch = bphux.Launch {
-        argv: p.panes[i].command.clone(),
-        cwd: p.root.clone(),
-        env: [("PHUX_PLUGIN_STATE", plugin_state(c.state_dir, plugin)), ("PHUX_PLUGIN_ID", plugin.clone()), ("PHUX_PLUGIN_PANE_ID", pane.clone()), ("PHUX_PLUGIN_ROOT", p.root.clone())],
+    let entry = p.panes[i].clone()
+    let launch = plugin_launch(c.state_dir, p, entry)
+    match entry.place {
+        .Overlay => c.open_box(launch, entry.title, false),
+        .Tab => c.create(launch, c.area.w, c.area.h, .Tab, entry.title, false),
+        .Split | .Zoomed => { if c.focused() is .Some(id) { c.split(id, .Horizontal, launch, entry.place is .Zoomed) } },
     }
-    match place {
-        .Overlay => c.open_box(launch, title, false),
-        .Tab => c.create(launch, c.area.w, c.area.h, .Tab, title, false),
-        .Split | .Zoomed => { if c.focused() is .Some(id) { c.split(id, .Horizontal, launch, place is .Zoomed) } },
+}
+
+fn plugin_launch(dir: str, p: Plugin, pane: PluginPane) -> bphux.Launch {
+    bphux.Launch {
+        argv: pane.command.clone(),
+        cwd: p.root.clone(),
+        env: [("PHUX_PLUGIN_STATE", plugin_state(dir, p.id)), ("PHUX_PLUGIN_ID", p.id.clone()), ("PHUX_PLUGIN_PANE_ID", pane.id.clone()), ("PHUX_PLUGIN_ROOT", p.root.clone())],
     }
 }
 
 /// Where a plugin keeps what it wants to find again. Its id in hexadecimal is a name anywhere.
-pub fn plugin_state(dir: str, id: str) -> str {
-    let hex = ""
-    for i in 0..id.len() {
-        let b = id.byte(i).to_u64()
-        std.text.push_scalar(mut hex, std.enc.hex_digit_lower(b / 16).to_u32())
-        std.text.push_scalar(mut hex, std.enc.hex_digit_lower(b % 16).to_u32())
-    }
-    "${dir}/plugin-state/id-${hex}"
-}
+pub fn plugin_state(dir: str, id: str) -> str { "${dir}/plugin-state/id-${hex_of(std.bytes.of_str(id))}" }

@@ -6,6 +6,8 @@ const PATIENCE_NS: u64 = 2000000000
 
 linear struct Ui {
     input: bphux.input.Input,
+    /// The person's own config, to which `look`'s adds what plugins put on the bar.
+    layers: Vec<str>,
     look: Look,
     /// When this connection began.
     since_ns: u64 = 0,
@@ -27,6 +29,7 @@ linear struct Ui {
     /// The plugins' actions still running, and how many there have been.
     acting: Vec<(u64, bphux.state.PluginRun)> = [],
     actions: u64 = 0,
+    talk: Option<Dialogue> = .None,
     renew: Renew = .No,
     /// The project groups folded in the sidebar.
     folded: Vec<str> = [],
@@ -52,7 +55,7 @@ fn Ui.open() -> Ui needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let layers = config_layers(mut problems)
     let none: Vec<bphux.state.Plugin> = []
     let theme = theme_of(layers, none, var("PHUX_BIN").is_empty(), mut problems)
-    let ui = Ui { input: bphux.input.Input.layered(layers), look: Look.open(layers, theme), state: state_dir(), jobs: Jobs.new(), settings: read_settings(layers) }
+    let ui = Ui { layers: layers.clone(), input: bphux.input.Input.layered(layers), look: Look.open(layers, theme), state: state_dir(), jobs: Jobs.new(), settings: read_settings(layers) }
     problems.append_move(std.mem.take(mut ui.input.problems))
     ui.input.problems = move problems
     ui.look.keys(ui.input)
@@ -61,12 +64,23 @@ fn Ui.open() -> Ui needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     ui
 }
 
-/// Looks for the theme again, now that the plugins are known.
-fn Ui.retheme(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs } {
+/// `layers` with what plugins put on the bar.
+fn with_bar(layers: Vec<str>, plugins: [bphux.state.Plugin]) -> Vec<str> {
+    let out = layers.clone()
+    let bar = bphux.state.bar_config(plugins)
+    if !bar.is_empty() { out.push(bar) }
+    out
+}
+
+/// Looks for the theme and the bar's items again, now that the plugins are known.
+fn Ui.retheme(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let problems: Vec<str> = []
-    let theme = theme_of(ui.look.config, ui.plugins, true, mut problems)
+    let theme = theme_of(ui.layers, ui.plugins, true, mut problems)
     for p in problems { core.say(.Warning, p) }
-    if theme != ui.look.outer.theme { let layers = ui.look.config.clone(); ui.look.reload(layers, theme) }
+    let layers = with_bar(ui.layers, ui.plugins)
+    let same = layers == ui.look.config
+    if !same || theme != ui.look.outer.theme { ui.look.reload(layers, theme) }
+    if !same { ui.new_commands(); core.client.outputs = ui.outputs.clone() }
 }
 
 /// Ends what still runs.
@@ -83,7 +97,8 @@ fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { 
     ui.input.plugin_keys(ui.plugins)
     problems.append_move(std.mem.take(mut ui.input.problems))
     ui.input.problems = move problems
-    ui.look.reload(layers, theme)
+    ui.look.reload(with_bar(layers, ui.plugins), theme)
+    ui.layers = layers.clone()
     ui.settings = read_settings(layers)
     ui.new_commands()
     ui.settle(mut core)
@@ -148,7 +163,8 @@ fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sy
 /// Reads the config again when it was asked to and the plugins are known.
 fn Ui.take_config(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } fails { std.os.Errno } {
     if std.mem.take(mut core.reload) { ui.since_ns = core.now_ns; ui.renew = if ui.ask_plugins(core.now_ns) { .Asked } else { .Due } }
-    if ui.renew is .Due { ui.renew = .No; ui.reload(output, mut core)?; ui.dirty = true }
+    // A plugin may be another by now.
+    if ui.renew is .Due { core.end_talk(); ui.renew = .No; ui.reload(output, mut core)?; ui.dirty = true }
 }
 
 /// Reads typed bytes, and the terminal's answers about its colours and clipboard from among them.

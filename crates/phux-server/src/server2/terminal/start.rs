@@ -1,0 +1,208 @@
+//! What a terminal is started with.
+
+use std::path::PathBuf;
+
+use phux_core::block::{BlockKey, FlavorName, Opaque, RunId};
+use phux_core::{LaunchSpec, LaunchStage, TerminalLaunch};
+use phux_resource::creator::{
+    BlockPort, Refused, Review, Size, SizeUnit, Start, StartFailed, StartSummary, Started,
+};
+use phux_terminal_api::launch::{DEFAULT_TERM, LaunchCommand, apply_term, default_shell_command};
+use phux_terminal_api::{EngineBuild, EngineReports, EngineSource, TerminalActorError};
+use tokio_util::sync::CancellationToken;
+
+use super::run::Run;
+use super::{COMMAND, OPTIONS, Terminals, lock};
+
+/// The size until someone shows it.
+const COLS: u16 = 80;
+const ROWS: u16 = 24;
+
+/// Events of the engine that may wait. It says of itself what it dropped.
+const EVENTS: usize = 64;
+
+/// What the options say. No bytes is the shell.
+fn launch(flavor: &str, options: &Opaque) -> Result<TerminalLaunch, String> {
+    if *options.format != *OPTIONS {
+        return Err(format!("a terminal's options are {OPTIONS}"));
+    }
+    let launch = if options.bytes.is_empty() {
+        TerminalLaunch::default()
+    } else {
+        match serde_json::from_slice(&options.bytes) {
+            Ok(LaunchSpec::Terminal(launch)) => launch,
+            Ok(_) => return Err("the options are for something else".to_owned()),
+            Err(why) => return Err(format!("the options can't be read: {why}")),
+        }
+    };
+    if flavor == COMMAND && launch.argv.is_empty() {
+        return Err("a command needs something to run".to_owned());
+    }
+    Ok(launch)
+}
+
+pub(super) fn review(flavor: &FlavorName, saved: &Opaque) -> Result<Review, Refused> {
+    let launch = launch(flavor.as_str(), saved).map_err(Refused::new)?;
+    Ok(Review {
+        options: saved.clone(),
+        needs_owner: !launch.argv.is_empty() || !launch.env.is_empty(),
+        summary: StartSummary {
+            argv: launch.argv,
+            directory: launch.cwd,
+            env_names: launch.env.into_iter().map(|(name, _)| name).collect(),
+        },
+    })
+}
+
+fn command(launch: TerminalLaunch, near: Option<PathBuf>) -> LaunchCommand {
+    let mut argv = launch.argv.into_iter();
+    let shell = || default_shell_command(&phux_config::shell::resolve_shell(None), false);
+    let mut command = argv.next().map_or_else(shell, |program| {
+        let mut command = LaunchCommand::new(program);
+        command.args(argv);
+        apply_term(&mut command, DEFAULT_TERM);
+        command
+    });
+    // Where this server was started may be a pane of a 1.x phux. What runs
+    // here must not take that one for its own.
+    let names: Vec<_> = command.environment().keys().cloned().collect();
+    for name in names {
+        // The one that is for the shell, from its integration just above.
+        if name != *"PHUX_ZDOTDIR" && name.as_encoded_bytes().starts_with(b"PHUX_") {
+            command.env_remove(name);
+        }
+    }
+    for (name, value) in launch.env {
+        command.env(name, value);
+    }
+    let last = launch.last_cwd.filter(|path| path.is_dir());
+    if let Some(cwd) = last.or(launch.cwd).or(near) {
+        command.cwd(cwd);
+    }
+    command
+}
+
+/// A size in cells that the engine can have.
+pub(super) fn cells(size: Size) -> Result<(u16, u16), Refused> {
+    let cells = |n: u32| u16::try_from(n).ok().filter(|n| *n > 0);
+    match (size.unit, cells(size.width), cells(size.height)) {
+        (SizeUnit::Cells, Some(cols), Some(rows)) => Ok((cols, rows)),
+        _ => Err(Refused::new("not a size in cells")),
+    }
+}
+
+impl Terminals {
+    /// Start a program and what draws it. Called where tasks can be spawned
+    /// on this thread.
+    pub(super) fn begin(
+        &self,
+        key: (BlockKey, RunId),
+        start: &Start,
+        port: BlockPort,
+    ) -> Result<Started, StartFailed> {
+        let failed = |stage: &str, why: String| StartFailed {
+            stage: stage.to_owned(),
+            errno: None,
+            why,
+        };
+        let launch = launch(start.flavor.as_str(), &start.options);
+        let launch = launch.map_err(|why| failed("options", why))?;
+        let size = start.size.map(cells).transpose();
+        let size = size.map_err(|why| failed("size", why.why))?;
+        let (cols, rows) = size.unwrap_or((COLS, ROWS));
+        let engine = self.engine.build(EngineBuild {
+            cols,
+            rows,
+            source: EngineSource::Fresh {
+                command: Some(command(launch, start.hints.directory.clone())),
+                seed: Vec::new(),
+            },
+            scrollback: phux_config::ScrollbackLimits::default(),
+            token: CancellationToken::new(),
+            default_colors: None,
+            reports: EngineReports {
+                event_capacity: EVENTS,
+                agent_capacity: EVENTS,
+                live_session: None,
+                keep_scrollback: None,
+                program_resume_token: None,
+                program_resume_clock: None,
+            },
+        });
+        let engine = engine.map_err(|why| not_started(&why))?;
+        let run = Run::begin(key, engine, port, self.runs.clone())
+            .map_err(|why| failed("engine", why))?;
+        lock(&self.runs).insert(key, run.clone());
+        Ok(Run::started(&run))
+    }
+}
+
+fn not_started(why: &TerminalActorError) -> StartFailed {
+    let at = why.launch_diagnostic();
+    let stage = match at.stage {
+        LaunchStage::Exec => "exec",
+        LaunchStage::Engine => "engine",
+        _ => "spawn",
+    };
+    StartFailed {
+        stage: stage.to_owned(),
+        errno: at.errno,
+        why: why.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use phux_core::block::Opaque;
+    use phux_core::{LaunchSpec, TerminalLaunch};
+
+    use super::super::{COMMAND, OPTIONS, SHELL};
+    use super::{command, launch};
+
+    fn options(bytes: impl Into<bytes::Bytes>) -> Opaque {
+        Opaque {
+            format: OPTIONS.into(),
+            bytes: bytes.into(),
+        }
+    }
+
+    #[test]
+    fn options_are_a_launch_or_nothing() -> serde_json::Result<()> {
+        assert_eq!(launch(SHELL, &options("")), Ok(TerminalLaunch::default()));
+        launch(COMMAND, &options("")).unwrap_err();
+        launch(SHELL, &options("{")).unwrap_err();
+        let other = Opaque {
+            format: "acme.app/1".into(),
+            bytes: "".into(),
+        };
+        launch(SHELL, &other).unwrap_err();
+        let cat = TerminalLaunch {
+            argv: vec!["cat".to_owned()],
+            ..TerminalLaunch::default()
+        };
+        let json = serde_json::to_vec(&LaunchSpec::Terminal(cat.clone()))?;
+        assert_eq!(launch(COMMAND, &options(json)), Ok(cat));
+        Ok(())
+    }
+
+    #[test]
+    fn what_runs_gets_the_environment_it_was_given_and_no_other_phux() {
+        phux_terminal_api::launch::inherit_on_this_thread(vec![
+            ("PHUX_SOCKET".into(), "/run/other.sock".into()),
+            ("HOME".into(), "/home/me".into()),
+        ]);
+        let made = command(
+            TerminalLaunch {
+                argv: vec!["cat".to_owned(), "-u".to_owned()],
+                env: vec![("PHUX_PANE".to_owned(), "mine".to_owned())],
+                ..TerminalLaunch::default()
+            },
+            Some("/tmp".into()),
+        );
+        assert_eq!(made.get_env("PHUX_SOCKET"), None);
+        assert_eq!(made.get_env("PHUX_PANE"), Some("mine".as_ref()));
+        assert_eq!(made.get_env("HOME"), Some("/home/me".as_ref()));
+        assert_eq!(made.get_cwd(), Some(&"/tmp".into()));
+        assert_eq!(made.get_argv().len(), 2);
+    }
+}

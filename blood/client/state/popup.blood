@@ -46,6 +46,7 @@ fn Core.spawned(mut c: Core, body: [u8]) fails { std.Malformed } {
         // Only a spawn that failed says more than its kind.
         let why = "the server refused"
         if r.len() > 2 && r[0] == 1 && r[1] == 1 { from = 2; why = bphux.read_text(r, mut from)? }
+        c.talk_opened(n, .None, why)
         c.say(.Warning, "could not open ${title}: ${why}")
         return
     }
@@ -57,6 +58,7 @@ fn Core.spawned(mut c: Core, body: [u8]) fails { std.Malformed } {
     }
     if c.pane_at(id) is .None { c.adopt(id) }
     c.client.popup = .Some(Popup { pane: id.clone(), title: title.clone(), hold })
+    c.talk_opened(n, .Some(id.clone()), "")
     if c.early.find_index({ e => e.0 == id }) is .Some(k) { let status = c.early[k].1; let _ = c.early.remove(k) ?? { return }; c.popup_ended(status, .None) }
     if !c.waiting.any({ w => w.why is .Popup { .. } }) { c.early.clear() }
 }

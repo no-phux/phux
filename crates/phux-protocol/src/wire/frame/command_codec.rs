@@ -54,3 +54,18 @@ pub(in crate::wire) use result::{
 // `AgentEvent`: `tag: u8` + a length-prefixed body, so an
 // unknown tag is captured verbatim as `Unknown` and a known body is bounded
 // by its own length.
+
+/// Write one input event by itself, as protocol 2 carries it
+/// ([`crate::v2::terminal`]).
+#[cfg(feature = "line2")]
+pub(crate) fn write_input_event(event: &InputEvent, out: &mut BytesMut) {
+    command_encode::encode_input_event_body(event, &mut Encoder::new(out));
+}
+
+/// Read what [`write_input_event`] wrote, and nothing after it.
+#[cfg(feature = "line2")]
+pub(crate) fn read_input_event(bytes: &[u8]) -> Option<InputEvent> {
+    let mut from = Decoder::new(bytes);
+    let event = command_decode::decode_input_event_body(&mut from).ok()?;
+    from.remaining().is_empty().then_some(event)
+}

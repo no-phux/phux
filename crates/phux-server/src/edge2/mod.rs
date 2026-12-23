@@ -1,9 +1,9 @@
 //! The 2.0 edge: what stands between protocol 2 and [`phux_core::block`].
 //!
-//! Unfinished, compiled only with the `line2` feature, and reached by
-//! nothing that runs. There is no connection here: these functions turn what
-//! a client asked into what core takes, and what core did into what a client
-//! is told.
+//! Unfinished, compiled only with the `line2` feature, and reached only by the
+//! unfinished 2.0 server (`server2`). There is no connection here: these
+//! functions turn what a client asked into what core takes, and what core did
+//! into what a client is told.
 //!
 //! # Before anything serves this
 //!

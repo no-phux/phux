@@ -1,0 +1,125 @@
+/// Runs an action that talks with the client: `crates/phux-plugin/src/session/process.rs`. What it
+/// asks for is `Core`'s to do; here are its pipes, its end and its place in the log.
+namespace bphux.net
+
+const TALK_NS: u64 = 120000000000
+
+/// One dialogue: `number` is what `Core` calls it, `place` the directory that is its own.
+struct Dialogue {
+    number: u64,
+    tag: u64,
+    run: bphux.state.PluginRun,
+    talk: bphux.state.Talk,
+    place: str,
+    /// It said that it is done, and its input is closed.
+    closing: bool = false,
+}
+
+fn Ui.start_talk(mut ui: Ui, r: bphux.state.PluginRun, number: u64, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc } {
+    // Another was chosen meanwhile.
+    if core.talking.number != number { return }
+    ui.drop_talk(core.state_dir, "")
+    let state = bphux.state.plugin_state(core.state_dir, r.plugin)
+    ui.actions += 1
+    let tag = ACTIONS + ui.actions
+    let base = "${core.state_dir}/plugin-talks"
+    let place = "${base}/${std.sys.Clock.wall().ns}-${tag}"
+    make_dirs(base)
+    let made = try { std.os.mkdir(place, 0o700)?; true } catch { std.os.Errno { .. } => false }
+    let task = action_task(r, core.state_dir, tag, place)
+    task.listens = true
+    task.limit_ns = TALK_NS
+    // A little more than its longest line.
+    task.most = 70000
+    if !made || !ui.jobs.start(task, core.now_ns) {
+        core.end_talk()
+        sweep(place)
+        let why = if made { "it could not be started" } else { "there is no place for it" }
+        log_run(core.state_dir, Run { plugin: r.plugin.clone(), action: r.action.clone(), command: r.command.clone(), error: "stdio-v1 Failed: ${why}", note: "stdio-v1 Failed" })
+        core.say(.Failure, "Plugin action refused: ${why}")
+        return
+    }
+    core.talking.place = place.clone()
+    ui.jobs.tell(tag, bphux.state.hello_line(r.context, r.can, state, place), false)
+    ui.talk = .Some(Dialogue { number, tag, run: r.clone(), talk: bphux.state.Talk { can: r.can.clone() }, place })
+}
+
+/// Takes in what the action said and sends it what came of that.
+fn Ui.tend_talk(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc } {
+    let .Some(d) = std.mem.take(mut ui.talk) else { return }
+    if core.talking.number != d.number { ui.talk = .Some(d); ui.drop_talk(core.state_dir, ""); return }
+    let why = d.hear(ui.jobs.hear(d.tag), mut core)
+    if d.talk.complete is .Some(_) && !d.closing { d.closing = true; ui.jobs.tell(d.tag, "", true) }
+    if core.talk_reply() is .Some(r) {
+        ui.jobs.tell(d.tag, d.answer(r.0, core.state_dir), false)
+        ui.dirty = true
+        // It hears why before it is stopped.
+        if r.1 { core.end_talk(); ui.talk = .Some(d); ui.drop_talk(core.state_dir, ""); return }
+    }
+    ui.talk = .Some(d)
+    if !why.is_empty() {
+        core.end_talk()
+        ui.drop_talk(core.state_dir, why)
+        core.say(.Failure, "Plugin action ended: ${why}")
+        ui.dirty = true
+    }
+}
+
+/// Reads what it printed. Says why the dialogue cannot go on, if it cannot.
+fn Dialogue.hear(mut d: Dialogue, said: [u8], mut core: bphux.state.Core) -> str needs { std.sys.Fs, std.sys.Clock } {
+    match d.talk.feed(said) {
+        .Nothing => "",
+        .Broken { why } => why,
+        .Asks { effect } => {
+            if d.run.can.contains(effect.needs_word()) { core.effect(effect) }
+            else { core.no(.Unsupported, "capability unavailable on invoking client (headless clients cannot borrow another client)") }
+            ""
+        },
+    }
+}
+
+/// The line that says how a request ended. One that ended badly is in the log.
+fn Dialogue.answer(mut d: Dialogue, result: str, dir: str) -> str needs { std.sys.Fs, std.sys.Clock } {
+    if !result.starts_with("{\"status\":\"success\"") {
+        log_run(dir, Run { plugin: d.run.plugin.clone(), action: d.run.action.clone(), error: tail(result, MOST_KEPT), note: "stdio-v1 effect ${d.talk.id}" })
+    }
+    d.talk.answer(result)
+}
+
+/// Stops the dialogue that `Core` has no more, or one that went wrong: `why`.
+fn Ui.drop_talk(mut ui: Ui, dir: str, why: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc } {
+    let .Some(d) = std.mem.take(mut ui.talk) else { return }
+    ui.jobs.stop(d.tag)
+    sweep(d.place)
+    let how = if why.is_empty() { "Cancelled" } else { "Failed" }
+    log_run(dir, Run { plugin: d.run.plugin.clone(), action: d.run.action.clone(), command: d.run.command.clone(), ended: true, err: why.clone(), error: "stdio-v1 ${how}: ${why}", note: "stdio-v1 ${how}" })
+}
+
+/// It has ended by itself or ran too long.
+fn Ui.talk_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) needs { std.sys.Fs, std.sys.Clock, std.os.Libc } {
+    let .Some(t) = std.mem.take(mut ui.talk) else { return }
+    let why = ""
+    if d.late { why = "stdio-v1 deadline exceeded" }
+    else if d.flooded { why = "output exceeds limit" }
+    else {
+        why = t.hear(std.bytes.of_str(d.out), mut core)
+        if why.is_empty() { why = t.talk.ended() }
+        if why.is_empty() && d.status != .Some(0) { why = if d.status is .Some(n) { "child exited ${n}" } else { "child was killed by a signal" } }
+    }
+    let how = if d.late { "TimedOut" } else if why.is_empty() { "Completed" } else { "Failed" }
+    let said = if why.is_empty() { d.err.clone() } else { "${d.err}\n${why}" }
+    log_run(core.state_dir, Run {
+        plugin: t.run.plugin.clone(), action: t.run.action.clone(), command: t.run.command.clone(), ended: !d.late, late: d.late, status: d.status, ran_ns: d.ran_ns,
+        out: t.talk.complete ?? "", err: said.clone(), error: if why.is_empty() { "" } else { "stdio-v1 ${how}: ${tail(said, MOST_KEPT)}" }, note: "stdio-v1 ${how}",
+    })
+    core.end_talk()
+    sweep(t.place)
+    if !why.is_empty() { core.say(.Failure, "Plugin action ended: ${bphux.state.one_line(tail(said.trim(), 400))}") }
+}
+
+/// Takes away a dialogue's directory. It may have left plain files there, and nothing below them.
+fn sweep(place: str) needs { std.sys.Fs, std.os.Libc } {
+    let names = std.sys.Fs.list(place) ?? { return }
+    for n in names { std.sys.Fs.remove("${place}/${n}") ?? {} }
+    std.os.rmdir(place) ?? {}
+}

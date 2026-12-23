@@ -16,6 +16,8 @@ enum Why {
     Popup { title: str, hold: bool },
     /// Nothing is said however it ends.
     Gone,
+    /// Something a plugin's action asked for.
+    Talk,
     /// Which machine the server is on.
     Machine,
     /// The label stored for one session.
@@ -83,6 +85,8 @@ pub struct Core {
     pub folded: bool = false,
     /// Actions of plugins to run, for the event loop to take.
     pub running: Vec<PluginRun> = [],
+    pub talking: Talking = Talking {},
+    talks: u64 = 0,
     /// Where this machine keeps phux's state.
     pub state_dir: str = "",
     /// The cells panes share, for keys that move a divider. The event loop keeps it current.
@@ -93,6 +97,8 @@ pub struct Core {
     revision: u64 = 0,
     layout: Vec<u8> = [],
     session: Vec<u8> = [],
+    /// Who keeps the server's records.
+    authority: Vec<u8> = [],
     ephemeral: bool = false,
     members: Vec<Member> = [],
     /// Memory was freed and not yet given back.
@@ -333,6 +339,7 @@ pub fn Core.settle(mut c: Core) {
     c.settle_far()
     c.pack_history()
     c.fit_popup()
+    c.settle_talk()
     c.report_in_view()
     let focus: Option<PaneId> = if c.client.focused { match c.client.focus() { .Some(p) => .Some(p.to_owned()), .None => .None } } else { .None }
     if focus is .Some(p) { if c.pane_at(p) is .Some(i) { c.client.panes[i].seen = true } }

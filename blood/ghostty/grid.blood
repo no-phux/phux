@@ -34,8 +34,8 @@ pub fn raw_cell(s: vt.Screen, row: u64, col: u64) -> vt.Cell {
     vt.Cell.from_raw(std.buf.get<u64>(s.pages.pages[loc.page_id.to_u64()].cells, loc.cell_off + col))
 }
 
-/// Whether the row below starts with the wide character that did not fit on `row`. Its style is
-/// the one libghostty gives the blank left at the end of `row`, which Blood leaves without.
+/// Whether the row below starts with the wide character that did not fit on `row`. libghostty gives
+/// its style, link and kind of text to the blank left at the end of `row`, which Blood leaves without.
 priv fn wide_below(s: vt.Screen, row: u64) -> bool {
     row + 1 < s.pages.total_rows && raw_cell(s, row + 1, 0).width_bits() == vt.WIDE_PRIMARY
 }
@@ -46,7 +46,8 @@ pub fn cell_info(s: vt.Screen, row: u64, col: u64) -> CellInfo {
     let c = vt.Cell.from_raw(std.buf.get<u64>(page.cells, loc.cell_off + col))
     if c.width_bits() == vt.WIDE_HEAD && c.style_id() == 0 && wide_below(s, row) {
         let own = cell_info(s, row + 1, 0)
-        let word = (vt.Cell.from_raw(own.raw).style_id().to_u64()) << vt.CELL_STYLE_SHIFT
+        let kind = vt.CELL_SEMANTIC_MASK << vt.CELL_SEMANTIC_SHIFT
+        let word = own.raw & ((vt.CELL_STYLE_MASK << vt.CELL_STYLE_SHIFT) | vt.CELL_HYPERLINK_BIT | kind)
         return CellInfo { raw: c.raw() | word, style: own.style, extra: [] }
     }
     let style = if c.style_id() == 0 { vt.Style.default() } else { page.styles.get(c.style_id()) }
@@ -77,6 +78,12 @@ pub fn semantic_of(raw: u64) -> i32 {
     match vt.Cell.from_raw(raw).semantic() { .Prompt => 2, .Input => 1, _ => 0 }
 }
 
+/// The kind of text at a cell, where the blank before a wrapped wide character counts as part of it.
+pub fn semantic_at(s: vt.Screen, row: u64, col: u64) -> i32 {
+    let c = raw_cell(s, row, col)
+    semantic_of((if c.width_bits() == vt.WIDE_HEAD && wide_below(s, row) { raw_cell(s, row + 1, 0) } else { c }).raw())
+}
+
 pub fn row_word(s: vt.Screen, row: u64) -> u64 {
     let meta = s.row_meta(row)
     let word: u64 = 0
@@ -86,6 +93,7 @@ pub fn row_word(s: vt.Screen, row: u64) -> u64 {
     if (meta.flags & vt.ROW_STYLED) != 0 { word |= ROW_STYLED }
     if meta.is_wrapped() && vt.Cell.from_raw(cell_info(s, row, s.cols - 1).raw).style_id() != 0 { word |= ROW_STYLED }
     if (meta.flags & vt.ROW_HAS_HYPERLINK) != 0 { word |= ROW_HYPERLINK }
+    if meta.is_wrapped() && (cell_info(s, row, s.cols - 1).raw & vt.CELL_HYPERLINK_BIT) != 0 { word |= ROW_HYPERLINK }
     if (word & ROW_GRAPHEME) != 0 && has_placeholder(s, row) { word |= ROW_PLACEHOLDER }
     word | (row_prompt(s, row).to_u64() << ROW_PROMPT_SHIFT)
 }
@@ -96,7 +104,7 @@ priv fn has_placeholder(s: vt.Screen, row: u64) -> bool {
 }
 
 /// 1 when a prompt starts on the row, 2 when the row continues the prompt or input above it.
-priv fn row_prompt(s: vt.Screen, row: u64) -> u32 {
+pub fn row_prompt(s: vt.Screen, row: u64) -> u32 {
     let below = first_mark_from(s.marks, row)
     let i = below
     let (starts, is_output) = (false, false)
@@ -257,7 +265,9 @@ pub fn grid_ref_graphemes(r: Any, buf: Any, cap: std.ffi.CSize, written: Any) ->
 
 @export("ghostty_grid_ref_hyperlink_uri")
 pub fn grid_ref_hyperlink_uri(r: Any, buf: Any, cap: std.ffi.CSize, written: Any) -> i32 {
-    provide { std.Unsafe } { at_ref(r) { s, row, col => {
+    provide { std.Unsafe } { at_ref(r) { s, given, at => {
+        let borrows = raw_cell(s, given, at).width_bits() == vt.WIDE_HEAD && wide_below(s, given)
+        let (row, col): (u64, u64) = if borrows { (given + 1, 0) } else { (given, at) }
         let loc = s.pages.locate(row)
         let page = s.pages.pages[loc.page_id.to_u64()]
         let link: Option<vt.Hyperlink> = if raw_cell(s, row, col).has_hyperlink() { page.links.get_for_cell((loc.cell_off + col).to_u32()) } else { .None }

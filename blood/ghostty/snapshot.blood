@@ -62,7 +62,7 @@ priv struct Decoder {
 
 priv fn decoder_create(allocator: Any, out: Any, reader: CReader, memory: Any, len: u64) -> i32 needs { std.Unsafe, Heap, Call } {
     let d = Decoder {
-        source: SnapSource { reader, memory, len, offset: 0, crc: crc_tables() },
+        source: SnapSource { reader, memory, len, offset: 0 },
         stage: .Configuring, continuation_max: DEFAULT_CONTINUATION, retain: false, compress: false, kitty_limit: .None,
         terminal: null(), history: .None, progress: .None,
     }
