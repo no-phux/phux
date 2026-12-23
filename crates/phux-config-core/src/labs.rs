@@ -77,6 +77,9 @@ pub const BYPANE_COMPANION: &str = "bypane-companion";
 /// `[labs] resync-logs`: log routine terminal backpressure recovery.
 pub const RESYNC_LOGS: &str = "resync-logs";
 
+/// `[labs] block-model`: the server keeps the coming 2.0 model beside its records and compares them.
+pub const BLOCK_MODEL: &str = "block-model";
+
 /// Every lab, in display order.
 pub const LABS: &[Lab] = &[
     Lab {
@@ -128,6 +131,15 @@ pub const LABS: &[Lab] = &[
         title: "Terminal resync logs",
         detail: "Log each full terminal output queue that triggers a resync. Off by default; \
                  failed recoveries still warn. Apply with phux config reload.",
+        scope: LabScope::Server,
+        default: Some(false),
+    },
+    Lab {
+        id: BLOCK_MODEL,
+        title: "2.0 model check",
+        detail: "The server repeats every change to sessions, tabs and panes in the form \
+                 phux 2.0 will use, and logs any difference. Nothing uses the result. Off by \
+                 default. Apply with phux config reload.",
         scope: LabScope::Server,
         default: Some(false),
     },

@@ -47,6 +47,18 @@ pub struct ApprovalDecidedDocument {
     pub decision: &'static str,
 }
 
+impl ApprovalDecidedDocument {
+    /// Report the accepted decision using the same `id` as the pending list.
+    #[must_use]
+    pub fn new(id: ApprovalId, decision: Decision) -> Self {
+        Self {
+            schema_version: V1,
+            id: id.to_string(),
+            decision: decision.as_str(),
+        }
+    }
+}
+
 /// `phux_approvals`: list the held actions.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

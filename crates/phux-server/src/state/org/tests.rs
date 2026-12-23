@@ -377,7 +377,7 @@ fn two_records_that_name_each_other_can_both_be_retired() -> Result<(), String> 
         [],
     );
     let org = org.map_err(|broken| format!("1.x opens this store: {broken}"))?;
-    state.sessions.registry = phux_core::Registry::new(org);
+    state.sessions.install(org);
     for key in pair {
         let id = state.registry().resource_id(&key).ok_or("it is live")?;
         assert_eq!(state.registry().children(id), []);

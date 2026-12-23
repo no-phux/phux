@@ -166,8 +166,12 @@ fn approvals_list_approve_and_watch_render_both_events() {
     let still_there = world.owner(&["resource", "show", &pane, "--json"]);
     assert!(still_there.status.success(), "a held kill has not run");
 
-    let approved = world.owner(&["approve", "--yes", &id]);
+    let approved = world.owner(&["approve", "--yes", &id, "--json"]);
     assert!(approved.status.success(), "{}", text(&approved.stderr));
+    let reply = json_doc(&approved);
+    assert_eq!(reply["id"], id.as_str());
+    assert_eq!(reply["approval"], reply["id"]);
+    assert_eq!(reply["decision"], "approve");
     let killed = wait_exit(held_kill, READY_DEADLINE);
     assert!(
         killed.status.success(),

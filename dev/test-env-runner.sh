@@ -102,6 +102,10 @@ if [[ -n "$scrub" ]]; then
     fi
     XDG_STATE_HOME="$(mktemp -d "$state_root/XXXXXX")" || exit 1
     export XDG_STATE_HOME
+    # A debug server compares its records with the 2.0 block model
+    # (crates/phux-server/src/state/blocks.rs). In a test a difference ends the
+    # server, and is added to this file, which later runs keep.
+    export BLOCK_MODEL_DIFFERENCES="$state_root/block-model-differences.log"
     unset state_root
 fi
 unset scrub

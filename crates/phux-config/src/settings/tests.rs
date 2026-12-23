@@ -18,6 +18,7 @@ const OPTIONAL_KEYS: &[&str] = &[
     "labs.plugin-ui",
     "labs.bypane-companion",
     "labs.resync-logs",
+    "labs.block-model",
     "voice.transcriber",
     "voice.timeout-secs",
     "organize.jev-key-command",

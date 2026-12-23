@@ -13,10 +13,10 @@ use super::{Undo, is_report};
 use crate::activation::SessionLifetime;
 use crate::block::map::Map;
 use crate::block::model::{Model, shown_with};
-use crate::block::record::{Block, Detached, OnEnd, Why};
+use crate::block::record::{Block, Detached, Why};
 use crate::block::request::Op;
 use crate::block::rule::Record;
-use crate::block::run::{CloseTarget, RunState};
+use crate::block::run::CloseTarget;
 use crate::block::session::{Session, Tab};
 use crate::block::stored::write_row;
 use crate::keys::{BlockKey, Revision, SessionKey, TabKey};
@@ -150,61 +150,6 @@ impl Work<'_> {
                 .model
                 .block(host)
                 .is_none_or(|host| host.session != block.session)
-    }
-
-    /// Every tab that may have lost a block that was staying, or its unlocked
-    /// state: touched ones, those of touched blocks, and those a new close
-    /// reaches.
-    fn tabs_losing_blocks(&self) -> BTreeSet<TabKey> {
-        let mut tabs = self.touched.tabs.clone();
-        let mut blocks = self.touched.blocks.clone();
-        for close in &self.touched.closes {
-            match self.model.closes.get(close).map(|close| close.target) {
-                Some(CloseTarget::Block(key)) => blocks.extend(self.model.with_bound(key)),
-                Some(CloseTarget::Tab(key)) => {
-                    tabs.insert(key);
-                    let held = self.model.tab(key).into_iter().flat_map(Tab::blocks);
-                    blocks.extend(held.flat_map(|block| self.model.with_bound(block)));
-                }
-                Some(CloseTarget::Session(key)) => tabs.extend(self.model.tabs_of(key)),
-                None => {}
-            }
-        }
-        for block in blocks {
-            tabs.extend(self.model.tabs_with(block));
-        }
-        tabs
-    }
-
-    /// A locked tab keeps at least one block that is staying.
-    fn check_locks(&self, tabs: &BTreeSet<TabKey>) -> Result<(), Refusal> {
-        for key in tabs {
-            let (was, is) = (self.before.tab(*key), self.model.tab(*key));
-            let left = is.map(|tab| staying(&self.model, tab));
-            let Some(was) = was.filter(|tab| tab.locked) else {
-                if left == Some(0) && is.is_some_and(|tab| tab.locked) {
-                    return Err(Refusal::NothingToLock(*key));
-                }
-                continue;
-            };
-            // A tab with nothing staying already is not what this emptied,
-            // unless it takes the tab itself.
-            let emptied = left.is_none_or(|left| left == 0 && staying(self.before, was) > 0);
-            if emptied {
-                return Err(Refusal::TabLocked(*key));
-            }
-        }
-        Ok(())
-    }
-
-    /// Looking at every tab must find what looking at a few did.
-    #[cfg(debug_assertions)]
-    fn assert_no_other_lock(&self, found: &Result<(), Refusal>) {
-        crate::block::map::uncounted(|| {
-            let all = self.before.tabs().chain(self.model.tabs());
-            let all = all.map(|tab| tab.key).collect();
-            assert_eq!(self.check_locks(&all).is_ok(), found.is_ok());
-        });
     }
 
     /// Raise the view of every session a reader would now see differently.
@@ -360,18 +305,6 @@ fn overrides_locks(op: &Op) -> bool {
     session || is_report(op)
 }
 
-/// How many of a tab's blocks are neither closing nor on their way out.
-fn staying(model: &Model, tab: &Tab) -> usize {
-    let stays = |key: &BlockKey| {
-        let leaving = model.block(*key).is_none_or(|block| {
-            let state = block.run.as_ref().map(|run| run.state);
-            state == Some(RunState::Stopping) && block.on_end == OnEnd::Remove
-        });
-        !leaving && !model.is_closing(*key)
-    };
-    tab.blocks().filter(stays).count()
-}
-
 /// The session, tab or block a request is about.
 const fn subject(op: &Op) -> (Option<SessionKey>, Option<TabKey>, Option<BlockKey>) {
     match op {
@@ -379,6 +312,7 @@ const fn subject(op: &Op) -> (Option<SessionKey>, Option<TabKey>, Option<BlockKe
         | Op::SessionSetLifetime { session, .. }
         | Op::SessionSetProject { session, .. }
         | Op::SessionAccept { session, .. }
+        | Op::SessionAwait { session }
         | Op::SessionArrange { session, .. } => (Some(*session), None, None),
         Op::TabRename { tab, .. } | Op::TabLock { tab, .. } | Op::TabMove { tab, .. } => {
             (None, Some(*tab), None)
