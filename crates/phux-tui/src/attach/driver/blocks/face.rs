@@ -11,7 +11,7 @@ use phux_client::blocks::{Link, LinkError};
 use phux_client_core::blocks::{Area, Own, Tiles};
 use phux_core::block::BlockKey;
 use phux_protocol::input::InputEvent;
-use phux_protocol::input::key::{KeyAction, ModSet, PhysicalKey};
+use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
 use phux_protocol::input::mouse::{MouseAction, MouseEvent};
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::server::ToClient;
@@ -19,10 +19,13 @@ use phux_protocol::wire::frame::ViewportInfo;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::time::Instant;
 
+use super::acts::{By, Does};
 use super::away::{Back, rejoin};
 use super::draw::Frame;
-use super::keys::{self, By, Does, Keys, Pointer};
+use super::keys::{self, Keys, Pointer};
+use super::open::Opens;
 use super::pane::Pane;
+use super::person::Person;
 use super::{Left, Place, broken};
 use crate::attach::driver::terminal::{RawModeGuard, install_panic_hook_once};
 use crate::attach::driver::viewport::{current_viewport, host_cell_px};
@@ -33,8 +36,6 @@ use crate::attach::tty_input::TtyInput;
 const FRAME: Duration = Duration::from_millis(8);
 /// How long the server has to say goodbye.
 const GOODBYE: Duration = Duration::from_secs(1);
-
-const AWAY: &str = "The server went away. Waiting for it to come back. C-a d leaves.";
 
 /// What went wrong: with the server, or with the host's terminal.
 pub(super) enum Fault {
@@ -69,6 +70,8 @@ enum Next {
     Told,
     Draw,
     Back(Back),
+    /// A new block was waited for long enough.
+    Late,
 }
 
 /// The session as this client shows it.
@@ -83,8 +86,12 @@ pub(super) struct Face {
     pub(super) tiles: Tiles,
     pub(super) focus: Option<BlockKey>,
     pub(super) panes: BTreeMap<BlockKey, Pane>,
-    keys: Keys,
+    pub(super) person: Person,
     pointer: Pointer,
+    /// What was asked for and is not here yet.
+    pub(super) opens: Option<Opens>,
+    /// What the person is told, until they press a key.
+    said: Option<String>,
     /// Counts starting pictures.
     pub(super) pictures: u128,
     /// When the next frame may be drawn, if one is due.
@@ -95,7 +102,7 @@ pub(super) struct Face {
 }
 
 impl Face {
-    pub(super) fn new(link: Link, place: Place) -> Result<Self, AttachError> {
+    pub(super) fn new(link: Link, place: Place, mut person: Person) -> Result<Self, AttachError> {
         let own = Own::new(Some(link.client()));
         Ok(Self {
             link,
@@ -109,8 +116,10 @@ impl Face {
             },
             focus: None,
             panes: BTreeMap::new(),
-            keys: Keys::default(),
+            said: person.trouble.take(),
+            person,
             pointer: Pointer::default(),
+            opens: None,
             pictures: 0,
             due: None,
             drawn: Instant::now(),
@@ -125,7 +134,7 @@ impl Face {
         let mut term = signal(SignalKind::terminate())?;
         phux_crash::install_terminal_restore_only();
         install_panic_hook_once();
-        let raw = RawModeGuard::install_with_stdout(&mut io::stdout(), true)?;
+        let raw = RawModeGuard::install_with_stdout(&mut io::stdout(), self.person.pointer)?;
         let mut input = TtyInput::open();
         let mut parser = crate::attach::driver::keyboard::parser();
         let mut typed = [0; 8192];
@@ -141,6 +150,7 @@ impl Face {
             }
             let due = self.due;
             let is_away = self.away.is_some();
+            let late = self.opens.as_ref().map(|opens| opens.until);
             let back = async {
                 match &mut self.away {
                     Some(back) => back.await,
@@ -156,6 +166,7 @@ impl Face {
                 },
                 () = tokio::time::sleep_until(escape.unwrap_or_else(Instant::now)), if escape.is_some() => Next::Escape,
                 () = tokio::time::sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => Next::Draw,
+                () = tokio::time::sleep_until(late.unwrap_or_else(Instant::now)), if late.is_some() => Next::Late,
                 _ = winch.recv() => Next::Resized,
                 _ = hup.recv() => Next::Told,
                 _ = term.recv() => Next::Told,
@@ -165,6 +176,10 @@ impl Face {
                 Next::Draw => self.draw().map(|()| None),
                 Next::Heard(message) => self.heard(message).await,
                 Next::Back(back) => self.back(back).await,
+                Next::Late => {
+                    self.give_up();
+                    self.settled().await
+                }
                 Next::Resized => {
                     self.measure()?;
                     // At the same size too: that is how people and
@@ -230,7 +245,15 @@ impl Face {
 
     async fn heard(&mut self, message: Result<ToClient, LinkError>) -> Result<Option<Left>, Fault> {
         self.hear(message?).await?;
-        self.settled().await
+        let held = self.landed();
+        if held.is_empty() {
+            return self.settled().await;
+        }
+        // Only what is settled can be typed into.
+        match self.settled().await? {
+            None => self.typed(held).await,
+            left => Ok(left),
+        }
     }
 
     /// The server is gone. What is on screen stays, and the keys still work.
@@ -241,6 +264,7 @@ impl Face {
         for pane in self.panes.values_mut() {
             pane.unlink();
         }
+        self.opens = None;
         let Place {
             socket,
             session,
@@ -283,12 +307,33 @@ impl Face {
         self.redraw();
     }
 
+    /// Tell the person something, until they press a key.
+    pub(super) fn say(&mut self, what: String) {
+        self.said = Some(what);
+        self.redraw_all();
+    }
+
+    /// What there is to tell now.
+    fn news(&self) -> Option<String> {
+        if self.away.is_some() {
+            let leave = self.person.keys.leave.as_ref();
+            let leave = leave.map_or_else(String::new, |keys| format!(" {keys} leaves."));
+            return Some(format!(
+                "The server went away. Waiting for it to come back.{leave}"
+            ));
+        }
+        let mode = self.person.keys.mode();
+        let mode = || mode.map(|mode| format!("Keys are for {mode}. Escape ends that."));
+        self.said.clone().or_else(mode)
+    }
+
     fn draw(&mut self) -> Result<(), Fault> {
         self.due = None;
         self.drawn = Instant::now();
         let Some(focus) = self.focus else {
             return Ok(());
         };
+        let news = self.news();
         let mut out = Vec::new();
         let frame = Frame {
             host: self.host(),
@@ -296,7 +341,7 @@ impl Face {
             panes: &mut self.panes,
             focus,
             whole: self.whole,
-            news: self.away.is_some().then_some(AWAY),
+            news: news.as_deref(),
         };
         frame.write(&mut out)?;
         self.whole = false;
@@ -308,8 +353,12 @@ impl Face {
 
     async fn typed(&mut self, events: Vec<InputEvent>) -> Result<Option<Left>, Fault> {
         for event in events {
+            if let Some(opens) = &mut self.opens {
+                opens.hold(event);
+                continue;
+            }
             let does = match &event {
-                InputEvent::Key(key) => self.keys.key(key),
+                InputEvent::Key(key) => self.pressed(key),
                 InputEvent::Mouse(mouse) => {
                     self.pointed(*mouse).await?;
                     continue;
@@ -323,8 +372,13 @@ impl Face {
                 (Does::Type, Some(focus)) => self.type_in(focus, event).await?,
                 (Does::Scroll(by), Some(focus)) => self.scroll(focus, by).await?,
                 (Does::Return, Some(focus)) => self.come_back(focus),
-                (Does::Tab(_) | Does::Look(_), Some(_)) => {
-                    self.look(does);
+                (Does::Split(side), Some(_)) => self.split(side).await?,
+                (Does::NewTab, Some(_)) => self.new_tab().await?,
+                (Does::NotYet(what), Some(_)) => {
+                    self.say(format!("This terminal UI has no {what} yet."));
+                }
+                (Does::Look(to), Some(_)) => {
+                    self.look(to);
                     if !self.settle().await? {
                         return Ok(Some(Left::Empty));
                     }
@@ -332,6 +386,18 @@ impl Face {
             }
         }
         self.settled().await
+    }
+
+    /// What a key does. It also ends what the person was told.
+    fn pressed(&mut self, key: &KeyEvent) -> Does {
+        let mode = |keys: &Keys| keys.mode().map(str::to_owned);
+        let had = mode(&self.person.keys);
+        let does = self.person.keys.key(key);
+        let was_told = key.action == KeyAction::Press && self.said.take().is_some();
+        if was_told || mode(&self.person.keys) != had {
+            self.redraw_all();
+        }
+        does
     }
 
     async fn type_in(&mut self, focus: BlockKey, event: InputEvent) -> Result<(), Fault> {
@@ -353,29 +419,6 @@ impl Face {
         let pane = self.panes.get_mut(&block);
         if pane.is_some_and(Pane::come_back) {
             self.redraw();
-        }
-    }
-
-    /// Show another tab, or give another block the keyboard.
-    fn look(&mut self, does: Does) {
-        let Some(view) = self.link.mirror().view() else {
-            return;
-        };
-        match does {
-            Does::Look(side) => {
-                if let Some(block) = self.own.look(view, side) {
-                    self.own.focus(view, block);
-                }
-            }
-            Does::Tab(by) => {
-                let tabs: Vec<_> = view.tabs().map(|tab| tab.key).collect();
-                let shown = self.own.screen(view).and_then(|screen| screen.tab);
-                let at = tabs.iter().position(|tab| Some(*tab) == shown);
-                let Some(at) = at else { return };
-                let to = at.wrapping_add_signed(by).wrapping_add(tabs.len()) % tabs.len();
-                self.own.show_tab(view, tabs[to]);
-            }
-            _ => {}
         }
     }
 
