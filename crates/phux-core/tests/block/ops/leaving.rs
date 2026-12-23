@@ -187,7 +187,8 @@ fn an_id_a_kept_answer_names_is_not_forgotten() {
     host.now += 2 * FORGET_IDS_AFTER_MS;
     host.report(Op::ForgetIds { at_most: 9 });
     assert!(id_of(&host, "talk").is_some());
-    host.model.prune_receipts(phux_core::Stamp(host.now), 0);
+    host.model
+        .prune_receipts(phux_core::Stamp(host.now), 0, phux_core::Stamp(0));
     host.report(Op::ForgetIds { at_most: 9 });
     assert!(id_of(&host, "talk").is_none());
 }

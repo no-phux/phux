@@ -83,7 +83,7 @@ impl Asker {
             Ok(Applied { transition, .. }) => {
                 model.commit(&transition);
                 // 1.x keeps its own, and answers a retry from them.
-                model.prune_receipts(Stamp(u64::MAX), 0);
+                model.prune_receipts(Stamp(u64::MAX), 0, Stamp(0));
                 Ok(())
             }
             Err(why) => Err(Box::new((command.op, why))),

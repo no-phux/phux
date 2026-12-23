@@ -319,13 +319,20 @@ impl Model {
     }
 
     /// Forget receipts older than `before`, then the oldest beyond
-    /// `keep_at_most`. Returns the requests forgotten: a retry of one is a
-    /// new request from then on.
-    pub fn prune_receipts(&mut self, before: Stamp, keep_at_most: usize) -> Vec<OperationId> {
+    /// `keep_at_most`, but for their number none from `young` on
+    /// ([`super::YOUNG_MS`]): whoever sent one may still send it again.
+    /// Returns the requests forgotten: a retry of one is a new request from
+    /// then on.
+    pub fn prune_receipts(
+        &mut self,
+        before: Stamp,
+        keep_at_most: usize,
+        young: Stamp,
+    ) -> Vec<OperationId> {
         let over = self.receipts.len().saturating_sub(keep_at_most);
         let oldest = self.receipts_by_age().enumerate();
         let pruned: Vec<_> = oldest
-            .take_while(|(n, (at, _))| *n < over || *at < before)
+            .take_while(|(n, (at, _))| *at < before || (*n < over && *at < young))
             .map(|(_, (_, operation))| operation)
             .collect();
         for operation in &pruned {
