@@ -1,0 +1,73 @@
+/// Directories and paths on the server's machine or a satellite: LIST_DIRECTORY and PATH_QUERY.
+namespace bphux
+
+pub const LIST_DIRECTORY: u8 = 0x55
+pub const DIRECTORY_LISTING: u8 = 0xD3
+pub const PATH_QUERY: u8 = 0x56
+pub const PATH_RESULTS: u8 = 0xD4
+
+/// The features of HELLO_OK's server that this client asks about.
+pub struct ServerCan { pub list: bool = false, pub list_far: bool = false, pub paths: bool = false }
+
+pub fn server_can(hello_ok: [u8]) -> ServerCan {
+    let caps = field(hello_ok, 4) ?? b""
+    ServerCan { list: caps.len() >= 5 && caps[3] & 0x80 != 0, list_far: caps.len() >= 5 && caps[2] & 8 != 0, paths: caps.len() >= 9 && caps[8] & 1 != 0 }
+}
+
+/// An empty `path` is the home directory.
+pub fn list_directory(mut out: std.bytes.Bytes, request: u32, path: str, host: str) {
+    let b = std.bytes.Bytes.new()
+    put_field(mut b, 1, be(request.to_u64(), 4))
+    put_field(mut b, 2, std.bytes.of_str(path))
+    if !host.is_empty() { put_field(mut b, 3, std.bytes.of_str(host)) }
+    put_frame(mut out, LIST_DIRECTORY, b)
+}
+
+pub fn read_listing(body: [u8]) -> bphux.state.Folder fails { std.Malformed } {
+    let f = bphux.state.Folder { path: words_of(body, 2) }
+    if field(body, 6) is .Some(code) { f.refused = .Some((if code.len() == 1 { code[0] } else { 3 }, words_of(body, 7))); return f }
+    if field(body, 3) is .Some(_) { f.parent = .Some(words_of(body, 3)) }
+    for r in read_rows(field(body, 4) ?? b"")? { f.entries.push((r.0.clone(), r.1 & 1 != 0)) }
+    f.cut = uint(body, 5) != 0
+    f
+}
+
+/// What is in `root`, or with a `query` what matches it anywhere beneath.
+pub fn query_paths(mut out: std.bytes.Bytes, request: u32, root: str, query: str, host: str) {
+    let b = std.bytes.Bytes.new()
+    put_field(mut b, 1, be(request.to_u64(), 4))
+    put_field(mut b, 2, std.bytes.of_str(root))
+    put_field(mut b, 3, std.bytes.of_str(query))
+    put_field(mut b, 4, [if query.is_empty() { 0 } else { 1 }])
+    if !host.is_empty() { put_field(mut b, 5, std.bytes.of_str(host)) }
+    put_frame(mut out, PATH_QUERY, b)
+}
+
+pub fn read_paths(body: [u8]) -> bphux.state.PathsFound fails { std.Malformed } {
+    let f = bphux.state.PathsFound { root: words_of(body, 2) }
+    if field(body, 6) is .Some(_) {
+        f.refused = words_of(body, 7)
+        if f.refused.is_empty() { f.refused = "the server refused" }
+        return f
+    }
+    if field(body, 3) is .Some(_) { f.parent = .Some(words_of(body, 3)) }
+    f.rows = read_rows(field(body, 4) ?? b"")?
+    f.status = uint(body, 5).to_u8()
+    f
+}
+
+/// A count, then records of a name and a byte. A record may have grown since.
+fn read_rows(b: [u8]) -> Vec<(str, u8)> fails { std.Malformed } {
+    let out: Vec<(str, u8)> = []
+    if b.len() == 0 { return out }
+    let at: u64 = 0
+    for _ in 0..read_uint(b, mut at, 4)? {
+        let r = read_block(b, mut at)?
+        let from: u64 = 0
+        let name = read_text(r, mut from)?
+        out.push((name, read_uint(r, mut from, 1)?.to_u8()))
+    }
+    out
+}
+
+fn words_of(body: [u8], id: u64) -> str { std.text.from_utf8_lossy(field(body, id) ?? b"") }

@@ -26,6 +26,16 @@ color8 = "#6e7681"
 selection_background = "#264f78"
 """
 
+/// The first runs, the second must show nothing a program can use to redraw the screen.
+const FEEDS: str = """
+right = [
+  { kind = "exit", format = "[{code}] ", style = { fg = "theme.error" } },
+  { kind = "exec", command = "status", style = { fg = "theme.dim", italic = true } },
+  { kind = "exec", command = ["raw"], interval = "2m", parse-ansi = false },
+"""
+
+const POPUP_OUTPUT: str = "\x1b[31mmake\x1b[0m: *** [all] Error 2"
+
 const LEFT_OUTPUT: str = "$ ls\r\n\x1b[1;34msrc\x1b[0m  \x1b[4mREADME\x1b[0m  \x1b[48;2;40;40;90mtall\x1b[0m\r\n$ "
 const RIGHT_OUTPUT: str = "\x1b[31mred\x1b[0m \x1b[7mflip\x1b[0m 日本\r\ne\u{301} \u{1f980}!\r\n\x1b[2mfaint\x1b[0m> "
 const WIDE_OUTPUT: str = "\x1b[44m012345678901234567890123456日本"
@@ -92,7 +102,7 @@ fn differences(name: str, ours: Vec<str>, theirs: Vec<str>) -> str {
 struct Scene { cols: u64 = 80, rows: u64 = 12, strip: u64 = 0, depth: Depth = .True, third: bool = false, exited: bool = false, pending: bool = false, notice: str = "", mirrored: bool = false, light: bool = false, themed: bool = false, over: Over = .Nothing }
 
 @derive(Copy, Eq)
-enum Over { Nothing, Copy, Numbers, Alarm, Held, Down, Peers }
+enum Over { Nothing, Copy, Numbers, Alarm, Held, Down, Peers, Feeds, Popup }
 
 /// Puts a pane of the first tab on a machine called `edge`.
 fn move_to_edge(mut c: bphux.state.Client, at: u64) {
@@ -111,6 +121,7 @@ fn staged(s: Scene) -> Vec<str> {
     if s.mirrored { config = config.replace("[status]", "[status]\nposition = \"bottom\"").replace("[sidebar]", "[sidebar]\nposition = \"right\"") }
     if s.light { outer.background = .Some(house_look(false).ground) }
     if s.themed { outer.theme = Palette.read(THEME_FILE, false) }
+    if s.over == .Feeds { config = config.replace("right = [", FEEDS) }
     let screen = Screen.new(config, outer)
     let c = bphux.state.Client.new(s.cols, s.rows)
     c.connection = .Attached
@@ -133,6 +144,7 @@ fn staged(s: Scene) -> Vec<str> {
     c.panes.push(pane_with(4, 80, 24, ""))
     c.panes[c.panes.len() - 1].agent = "codex"
     c.panes[c.panes.len() - 1].agent_state = "blocked"
+    c.panes[c.panes.len() - 1].ask = .Some(bphux.state.Question { id: "1", text: "Go on?" })
     c.panes.push(pane_with(5, 80, 24, ""))
     c.panes[c.panes.len() - 1].agent = "claude"
     c.panes[c.panes.len() - 1].agent_state = "working"
@@ -143,7 +155,22 @@ fn staged(s: Scene) -> Vec<str> {
         .Nothing => {},
         .Copy => { c.copy = .Some(bphux.state.Copy { pane: c.panes[1].id.clone(), cursor: bphux.state.Pos { row: 0, col: 4 }, anchor: .Some(bphux.state.Pos { row: 0, col: 1 }) }) },
         .Numbers => { c.overlay = .Some(.PaneNumbers) },
+        .Feeds => {
+            c.panes[1].last_exit = .Some(-1)
+            c.outputs = ["\x1b[1;32mok\x1b[0m plain \x1b]0;evil\x07\x1b[2Jx\x1b[38;5;208;48;2;10;20;30mfar\x07\nsecond line", " \x1b[31mred\x1b(B 日本 "]
+        },
+        .Popup => {
+            c.popup = .Some(bphux.state.Popup { pane: bphux.state.PaneId.local(9), title: "make test" })
+            let inner = bphux.state.popup_box(screen.area(c)).1
+            let p = pane_with(9, inner.w, inner.h, POPUP_OUTPUT)
+            p.ended = .Some(bphux.state.Ended { status: .Some(2) })
+            c.panes.push(p)
+        },
         .Peers => {
+            c.tabs[0].branch = "main"
+            c.tabs[1].branch = "too-long-for-it"
+            let marks: Vec<(u64, bphux.state.UnseenMark)> = [(0, .Bell), (c.panes.len() - 2, .Output), (c.panes.len() - 1, .Finished)]
+            for (n, mark) in marks { c.unseen.push(bphux.state.Unseen { pane: c.panes[n].id.clone(), session: "work", mark, since_ns: 0 }) }
             c.sessions[1].blocked = 2
             c.sessions[1].finished = 1
             let here = c.panes[0].id.clone()
@@ -196,6 +223,8 @@ test "a light theme, the mirrored layout and copy mode match the Rust client's" 
     bad.push(differences("alarm", staged(Scene { cols: 60, rows: 6, over: .Alarm }), golden_alarm()))
     bad.push(differences("held", staged(Scene { cols: 110, rows: 9, third: true, over: .Held }), golden_held()))
     bad.push(differences("peers", staged(Scene { rows: 24, strip: 20, over: .Peers }), golden_peers()))
+    bad.push(differences("feeds", staged(Scene { cols: 110, rows: 6, over: .Feeds }), golden_feeds()))
+    bad.push(differences("popup", staged(Scene { rows: 16, over: .Popup }), golden_popup()))
     bad.push(differences("down", staged(Scene { rows: 6, over: .Down }), golden_down()))
     provide { std.os.Libc } { let _: Option<()> = try std.os.eprint(bad) }
     assert bad == ""

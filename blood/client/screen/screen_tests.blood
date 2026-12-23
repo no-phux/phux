@@ -56,7 +56,7 @@ test "two panes with a sidebar and the bar on top" {
     let f = s.frame(c, NOON)
     assert f.row_text(0).starts_with(" Agents          1 │ 0 edit   1 logs  + ")
     assert f.row_text(0).ends_with("work Tue 12:00  + session ")
-    assert f.row_text(1).starts_with("  all  this  need  ├─ ◔ claude · app ─────────────┬─ app ───")
+    assert f.row_text(1).starts_with("  all  this  need  ├─ claude · app ───────────────┬─ app ───")
     assert f.row_text(2).contains("left") && f.row_text(2).contains("│right$")
     // The focused pane's frame is lit, and its own cells keep their colors.
     assert f.at(50, 1).style.fg == t.slots[DIVIDER_FOCUS]

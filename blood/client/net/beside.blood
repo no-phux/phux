@@ -1,0 +1,201 @@
+/// The programs that run beside the loop, and what becomes of what they print.
+namespace bphux.net
+
+const PLUGIN_LIST: u64 = 1
+/// The bar's commands count from here, and plugins' actions from there.
+const COMMANDS: u64 = 1000
+const ACTIONS: u64 = 1000000
+const ERRANDS: u64 = 1000000000
+
+const LIST_NS: u64 = 10000000000
+/// As long as the Rust client lets one take.
+/// Tidying up every session can take a model's time to think.
+const ERRAND_NS: u64 = 300000000000
+const ACTION_NS: u64 = 30000000000
+const MOST_LINE: u64 = 4096
+const MOST_CARD: u64 = 12
+
+/// Every variable of this client's that an action sees.
+const PASSED: [str; 9] = ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "PHUX_BIN"]
+
+/// Asks the phux that started this client which plugins are on. False when none will say, as for a
+/// client run by hand.
+fn Ui.ask_plugins(mut ui: Ui, now_ns: u64) -> bool needs { std.sys.Env, std.sys.Process } {
+    ui.jobs.stop(PLUGIN_LIST)
+    let phux = var("PHUX_BIN")
+    if phux.is_empty() { return false }
+    ui.jobs.start(Task { tag: PLUGIN_LIST, argv: [phux, "plugin", "list", "--json"], limit_ns: LIST_NS }, now_ns)
+}
+
+/// Starts the bar's commands over, after the config was read.
+fn Ui.new_commands(mut ui: Ui) needs { std.sys.Process } {
+    for i in 0..ui.commands.len() { ui.jobs.stop(COMMANDS + i) }
+    ui.commands = ui.look.screen.commands()
+    ui.outputs.clear()
+    ui.due.clear()
+    for _ in ui.commands { ui.outputs.push(""); ui.due.push(0) }
+}
+
+/// Starts what is due and takes in what has ended.
+fn Ui.tend(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let now = core.now_ns
+    for i in 0..ui.commands.len() {
+        if now < ui.due[i] || ui.jobs.busy(COMMANDS + i) { continue }
+        ui.due[i] = now + ui.commands[i].every_ns
+        let _ = ui.jobs.start(Task { tag: COMMANDS + i, argv: ui.commands[i].argv.clone(), limit_ns: ui.commands[i].limit_ns, most: MOST_LINE }, now)
+    }
+    for r in std.mem.take(mut core.running) { ui.run_action(r, mut core) }
+    for e in std.mem.take(mut core.errands) { ui.run_errand(e, mut core) }
+    for d in ui.jobs.look(now) {
+        ui.dirty = true
+        if d.tag == PLUGIN_LIST {
+            ui.renew = if ui.renew is .Asked { .Due } else { .No }
+            let .Some(all) = bphux.state.read_plugins(std.bytes.of_str(d.out)) else { core.say(.Warning, "the plugins could not be listed"); continue }
+            ui.plugins = move all
+            core.client.plugins = ui.plugins.clone()
+            ui.input.plugin_keys(ui.plugins)
+            ui.look.keys(ui.input)
+            ui.retheme(mut core)
+        } else if d.tag >= ERRANDS { ui.errand_done(d, mut core) }
+        else if d.tag >= ACTIONS { ui.action_done(d, mut core) }
+        else if !d.late {
+            ui.outputs[d.tag - COMMANDS] = d.out.split("\n")[0].clone()
+            core.client.outputs = ui.outputs.clone()
+        }
+    }
+}
+
+/// When a job or a command is next to be looked after.
+fn Ui.tend_at(ui: Ui, now_ns: u64) -> Option<u64> {
+    let at = ui.jobs.wake(now_ns)
+    for i in 0..ui.due.len() { if !ui.jobs.busy(COMMANDS + i) { at = .Some(std.num.min(at ?? ui.due[i], ui.due[i])) } }
+    at
+}
+
+/// Runs an action as `crates/phux-plugin/src/action_process.rs` does: in the plugin's directory, with
+/// few variables and no server to reach by accident.
+fn Ui.run_action(mut ui: Ui, r: bphux.state.PluginRun, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let state = bphux.state.plugin_state(core.state_dir, r.plugin)
+    make_dirs(state)
+    let env: Vec<str> = []
+    for name in PASSED { if std.sys.Env.var(name) is .Some(v) { env.push("${name}=${v}") } }
+    for v in [("PHUX_SOCKET", "/dev/null/phux-action.sock"), ("PHUX_PLUGIN_ID", r.plugin.clone()), ("PHUX_PLUGIN_ACTION_ID", r.action.clone()), ("PHUX_PLUGIN_ROOT", r.root.clone()),
+        ("PHUX_PLUGIN_STATE", state), ("PHUX_ACTION_CONTEXT", r.context.clone())] { env.push("${v.0}=${v.1}") }
+    let argv = r.command.clone()
+    if argv.len() > 0 && argv[0].contains("/") && !argv[0].starts_with("/") { argv[0] = "${r.root}/${argv[0]}" }
+    ui.actions += 1
+    let tag = ACTIONS + ui.actions
+    let started = ui.jobs.start(Task { tag, argv, cwd: r.root.clone(), env: .Some(env), limit_ns: ACTION_NS, errors: true }, core.now_ns)
+    if !started {
+        log_run(core.state_dir, Run { plugin: r.plugin.clone(), action: r.action.clone(), error: "it could not be started" })
+        action_failed(r.plugin, r.action, "it could not be started", "", mut core)
+        return
+    }
+    ui.acting.push((tag, r.clone()))
+}
+
+/// Says nothing of one that went well.
+fn Ui.action_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) needs { std.sys.Fs, std.sys.Clock } {
+    let .Some(i) = ui.acting.find_index({ a => a.0 == d.tag }) else { return }
+    let a = (ui.acting.remove(i) ?? { return }).1
+    log_run(core.state_dir, Run {
+        plugin: a.plugin.clone(), action: a.action.clone(), command: a.command.clone(), ended: !d.late && !d.flooded, late: d.late, status: d.status,
+        ran_ns: d.ran_ns, out: d.out.clone(), err: d.err.clone(), error: if d.flooded { "it printed too much" } else { "" },
+    })
+    if d.status == .Some(0) { return }
+    let how = if d.late { "timed out after ${ACTION_NS / 1000000000}s (process killed)" } else if d.status is .Some(n) { "exit code ${n}" } else if d.flooded { "it printed too much" } else { "killed by signal" }
+    action_failed(a.plugin, a.action, how, if d.err.trim().is_empty() { d.out } else { d.err }, mut core)
+}
+
+/// The end of what it printed says most often why.
+fn action_failed(plugin: str, action: str, how: str, said: str, mut core: bphux.state.Core) {
+    if core.client.overlay is .Some(_) { core.say(.Failure, "${plugin} ${action}: ${how}"); return }
+    let lines: Vec<str> = ["${plugin} ${action}", how.clone()]
+    let text = said.trim().split("\n")
+    let room = MOST_CARD - 2
+    let from = if text.len() > room { text.len() - room } else { 0 }
+    for i in from..text.len() { if !text[i].is_empty() { lines.push(text[i].clone()) } }
+    core.act(.Show { overlay: .Card { title: "Plugin action failed", lines } })
+}
+
+/// Runs phux against this server for the person, who goes on typing meanwhile.
+fn Ui.run_errand(mut ui: Ui, e: bphux.state.Errand, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Process } {
+    let argv: Vec<str> = [if var("PHUX_BIN").is_empty() { "phux" } else { var("PHUX_BIN") }, "--socket", ui.path.clone()]
+    for a in e.args { argv.push(a.clone()) }
+    ui.actions += 1
+    let tag = ERRANDS + ui.actions
+    // Where its JSON is read, nothing else may stand in it. It has the reason when phux fails.
+    let limit_ns = if approves(e.then) { LIST_NS } else { ERRAND_NS }
+    if ui.jobs.start(Task { tag, argv, limit_ns, errors: !reads_json(e.then) }, core.now_ns) { ui.out.push((tag, e.clone())) }
+    else {
+        if approves(e.then) && core.client.overlay is .Some(.Wait { .. }) { core.act(.Dismiss) }
+        core.say(.Failure, reason(e.failed, "phux could not be started"))
+    }
+}
+
+fn approves(t: bphux.state.Then) -> bool { t is .Approvals | .Review { .. } | .Decided { .. } }
+fn reads_json(t: bphux.state.Then) -> bool { t is .GoToSession || approves(t) }
+
+/// Shows what came of an approval's list or decision in the place of the wait for it, or says it to
+/// someone who has gone on to something else.
+fn approval_done(e: bphux.state.Errand, d: Done, mut core: bphux.state.Core) {
+    let shown = if d.status != .Some(0) {
+        let why = json_words(d.out, "error", "message")
+        bphux.input.approval_failed(if why.is_empty() { "phux failed" } else { why }, d.late, e.then is .Decided { .. })
+    } else {
+        match e.then {
+            .Review { id } => bphux.input.approvals_shown(d.out, .Some(id.clone())),
+            .Decided { id, approve } => bphux.input.decision_shown(id, approve),
+            _ => bphux.input.approvals_shown(d.out, .None),
+        }
+    }
+    if core.client.overlay is .Some(.Wait { .. }) { core.act(.Show { overlay: shown }); return }
+    match shown {
+        .Card { title, lines } => core.say(if d.status == .Some(0) && e.then is .Decided { .. } { .Info } else { .Failure }, "${title}: ${lines[0]}"),
+        _ => {},
+    }
+}
+
+fn reason(failed: str, why: str) -> str { if failed.is_empty() { why.clone() } else { "${failed}: ${why}" } }
+
+fn Ui.errand_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) {
+    let .Some(i) = ui.out.find_index({ e => e.0 == d.tag }) else { return }
+    let e = (ui.out.remove(i) ?? { return }).1.clone()
+    if approves(e.then) { approval_done(e, d, mut core); return }
+    let lines: Vec<str> = []
+    for l in d.out.split("\n") { if !l.trim().is_empty() { lines.push(l.clone()) } }
+    let last = if lines.is_empty() { "" } else { lines[lines.len() - 1].clone() }
+    if d.status != .Some(0) {
+        let why = if d.late { "it took too long" } else if reads_json(e.then) { json_words(d.out, "error", "message") } else { first_error(lines) }
+        core.say(.Failure, reason(e.failed, if why.is_empty() { "phux failed" } else { why }))
+        return
+    }
+    match e.then {
+        .SayLast => { if !last.is_empty() { core.say(.Info, last) } },
+        .SayAfter { before } => core.say(.Info, "${before}${last}"),
+        .Approvals | .Review { .. } | .Decided { .. } => {},
+        .GoToSession => {
+            let name = json_words(d.out, "session", "")
+            if name.is_empty() { core.say(.Failure, reason(e.failed, "phux named no session")) } else { core.act(.SwitchSession { name }) }
+        },
+        .ShowAll => {
+            if core.client.overlay is .Some(_) { if !last.is_empty() { core.say(.Info, last) } }
+            else { core.act(.Show { overlay: .Card { title: "phux", lines } }) }
+        },
+    }
+}
+
+/// `phux: error: WHY` among what it printed, else the last of it.
+fn first_error(lines: [str]) -> str {
+    for l in lines { if l.starts_with("phux: error: ") { return l[13..l.len()].clone() } }
+    if lines.len() == 0 { "" } else { lines[lines.len() - 1].clone() }
+}
+
+/// The text under `key` of the object in `json`, or under `then` of the object there.
+fn json_words(json: str, key: str, then: str) -> str {
+    let v = std.json.decode<std.json.Value>(json) ?? { return "" }
+    let .Some(x) = v.get_view(key) else { return "" }
+    if then.is_empty() { return x.as_str() ?? "" }
+    let .Some(y) = x.get_view(then) else { return "" }
+    y.as_str() ?? ""
+}

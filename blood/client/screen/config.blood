@@ -13,6 +13,10 @@ pub enum Widget {
     Text { value: str },
     Spacer,
     Cwd { format: str, longest: u64 },
+    /// The exit code of the last command in the focused pane.
+    Exit { format: str },
+    /// The output of the command at `index` in `Look.commands`.
+    Exec { index: u64, ansi: bool },
 }
 
 /// A widget with the options every kind takes. `style` is for the cells it leaves plain.
@@ -41,6 +45,7 @@ pub struct Look {
     pub min_pane_cols: u64 = 40,
     pub dim_unfocused: bool = false,
     pub prefix: str = "C-a",
+    pub commands: Vec<Command> = [],
 }
 
 /// The shipped bar, from `crates/phux-config/src/default/status-and-chrome.toml`.
@@ -117,11 +122,12 @@ pub fn Look.layered(layers: Vec<str>, outer: Outer) -> Look {
     let sidebar = table(v, "sidebar")
     let chrome = table(v, "chrome")
     let keys = table(v, "keybindings")
+    let commands: Vec<Command> = []
     Look {
         edge: if (status.get_str("position") ?? "top") == "bottom" { .Bottom } else { .Top },
-        left: slot_of(status, "left", theme),
-        center: slot_of(status, "center", theme),
-        right: slot_of(status, "right", theme),
+        left: slot_of(status, "left", theme, mut commands),
+        center: slot_of(status, "center", theme, mut commands),
+        right: slot_of(status, "right", theme, mut commands),
         width: count_of(sidebar, "width", 20),
         side: if (sidebar.get_str("position") ?? "left") == "right" { .Right } else { .Left },
         rail: sidebar.get_bool("rail") ?? true,
@@ -132,16 +138,17 @@ pub fn Look.layered(layers: Vec<str>, outer: Outer) -> Look {
         dim_unfocused: chrome.get_bool("dim-unfocused") ?? false,
         prefix: keys.get_str("prefix") ?? "C-a",
         theme,
+        commands,
     }
 }
 
-fn slot_of(status: toml.Value, key: str, t: Theme) -> Vec<Slotted> {
+fn slot_of(status: toml.Value, key: str, t: Theme, mut commands: Vec<Command>) -> Vec<Slotted> {
     let entries = status.get_array(key) ?? []
     let out: Vec<Slotted> = []
     for e in entries {
         // A bare string is a kind with no options.
         let kind = e.get_str("kind") ?? bare(e)
-        let .Some(widget) = widget_of(kind, e, t) else { continue }
+        let .Some(widget) = widget_of(kind, e, t, mut commands) else { continue }
         out.push(Slotted {
             widget,
             style: style_of(e, "style", t),
@@ -152,7 +159,7 @@ fn slot_of(status: toml.Value, key: str, t: Theme) -> Vec<Slotted> {
     out
 }
 
-fn widget_of(kind: str, e: toml.Value, t: Theme) -> Option<Widget> {
+fn widget_of(kind: str, e: toml.Value, t: Theme, mut commands: Vec<Command>) -> Option<Widget> {
     let bold = vt.Style { attrs: vt.ATTR_BOLD, ..vt.Style.default() }
     let filled = vt.Style { attrs: vt.ATTR_BOLD | vt.ATTR_REVERSE, ..vt.Style.default() }
     if kind == "windows" {
@@ -182,6 +189,12 @@ fn widget_of(kind: str, e: toml.Value, t: Theme) -> Option<Widget> {
     if kind == "help-hints" { return .Some(.Hints) }
     if kind == "text" { return .Some(.Text { value: e.get_str("value") ?? "" }) }
     if kind == "spacer" { return .Some(.Spacer) }
+    if kind == "exit" { return .Some(.Exit { format: e.get_str("format") ?? "{code}" }) }
+    if kind == "exec" {
+        let .Some(command) = command_of(e) else { return .None }
+        commands.push(command)
+        return .Some(.Exec { index: commands.len() - 1, ansi: e.get_bool("parse-ansi") ?? e.get_bool("parse_ansi") ?? true })
+    }
     if kind == "cwd" { return .Some(.Cwd { format: e.get_str("format") ?? "{cwd}", longest: count_of(e, "truncate", 0) }) }
     .None
 }

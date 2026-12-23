@@ -91,3 +91,13 @@ test "agents-filter goes round, or to the scope it names" {
     r.send(F3)
     assert r.said().contains("agents-filter by machine") && r.core.client.agents_shown == .NeedsYou
 }
+
+test "toggle-project-group folds the project it names" {
+    let r = Rig.wide("[keybindings.global]\n\"F1\" = { action = \"toggle-project-group\", project = \"github.com/a/b\" }\n\"F2\" = \"toggle-project-group\"\n")
+    r.send("\x1bOP")
+    assert r.core.client.collapsed == ["github.com/a/b"]
+    r.send("\x1bOP")
+    assert r.core.client.collapsed.is_empty()
+    r.send("\x1bOQ")
+    std.test.assert_eq("said ${r.said()}", r.said(), "toggle-project-group without a project is not in this client yet")
+}

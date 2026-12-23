@@ -1,0 +1,109 @@
+/// The boxes of a wait and of `find-path`, whose rows come from another machine's disk.
+namespace bphux.screen
+
+/// A list of paths has room for these besides its rows: the border, a blank line inside it at each
+/// end, the search, and a gap above the last line.
+const PATHS_CHROME: u64 = 7
+
+struct PathsBox { r: bphux.state.Rect, rows: Vec<bphux.input.PathRow>, at: Option<u64>, from: u64, high: u64 }
+
+fn paths_box(look: Look, area: bphux.state.Rect, least: u64, query: str, chosen: u64, found: Option<bphux.state.PathsFound>) -> PathsBox {
+    let rows = bphux.input.path_rows(query, found)
+    let r = list_panel(area, look, std.num.max(rows.len(), least), PATHS_CHROME)
+    let high = r.h - std.num.min(r.h, PATHS_CHROME)
+    let at = bphux.input.path_at(rows, chosen)
+    PathsBox { r, from: scrolled(0, at ?? 0, rows.len(), high), rows, at, high }
+}
+
+fn draw_paths(mut f: Frame, look: Look, area: bphux.state.Rect, least: u64, home: str, root: str, query: str, cursor: u64, chosen: u64, found: Option<bphux.state.PathsFound>) {
+    let t = look.theme
+    let b = paths_box(look, area, least, query, chosen, found)
+    let r = b.r
+    draw_dialog(mut f, t, r, "Insert path")
+    if r.w < 7 || r.h < 4 { return }
+    let x = r.x + 2
+    let end = r.x + r.w - 2
+    let field = moved(t, SURFACE, dark_sheet(t), 4, TEXT)
+    f.fill(bphux.state.Rect { x, y: r.y + 2, w: end - x, h: 1 }, field)
+    let _ = f.write(x, r.y + 2, end, ">", vt.Style { fg: t.slots[DIM], ..field })
+    draw_field(mut f, t, x + 2, r.y + 2, end, query, cursor, "search the host", field, field_cursor(t))
+    for i in 0..b.high {
+        if b.from + i >= b.rows.len() { break }
+        draw_path(mut f, t, x, end, r.y + 3 + i, b.rows[b.from + i], b.at == .Some(b.from + i))
+    }
+    if r.h < PATHS_CHROME { return }
+    let y = r.y + r.h - 3
+    let keys = clip(if b.at is .Some(_) { "⏎ select · Esc" } else { "Esc close" }, end - x)
+    let room = end - x - width(keys)
+    let _ = f.write(x, y, end, clip_left(under_home(root, home), room - std.num.min(room, 1)), sheet(t, DIM))
+    let _ = f.write(end - width(keys), y, end, keys, sheet(t, DIM))
+}
+
+/// The detail gives way to the name.
+fn draw_path(mut f: Frame, t: Theme, x: u64, end: u64, y: u64, p: bphux.input.PathRow, chosen: bool) {
+    let room = end - x
+    if p.pick is .Nothing {
+        let _ = f.write(x, y, end, clip(p.label, room), sheet(t, SECTION_HEADER))
+        return
+    }
+    let detail = clip(p.detail, room - std.num.min(room, width(p.label) + 1))
+    let w = width(detail)
+    let label = clip(p.label, room - w - (if w > 0 { 1 } else { 0 }))
+    let ink = sheet(t, TEXT)
+    let quiet = sheet(t, DIM)
+    if chosen {
+        quiet = t.selected(t.fg(SELECTION_FG))
+        ink = vt.Style { attrs: quiet.attrs | vt.ATTR_BOLD, ..quiet }
+        f.fill(bphux.state.Rect { x, y, w: room, h: 1 }, quiet)
+    }
+    let _ = f.write(x, y, end, label, ink)
+    if w > 0 { let _ = f.write(end - w, y, end, detail, quiet) }
+}
+
+fn paths_hit(b: PathsBox, col: u64, row: u64) -> Hit {
+    if !holds(b.r, col, row) { return .Nothing }
+    if row < b.r.y + 3 || row - b.r.y - 3 >= b.high || col < b.r.x + 2 || col + 2 >= b.r.x + b.r.w { return .Overlay }
+    let i = b.from + row - b.r.y - 3
+    if i < b.rows.len() { .Row { index: i } } else { .Overlay }
+}
+
+/// The end of `text` in at most `max` columns, after a `…` when something is left out.
+fn clip_left(text: str, max: u64) -> str {
+    if width(text) <= max { return text.clone() }
+    if max == 0 { return "" }
+    let from: u64 = 0
+    while from < text.len() && width(text[from..]) + 1 > max {
+        from += 1
+        while from < text.len() && text.byte(from) & 0xC0 == 0x80 { from += 1 }
+    }
+    "…${text[from..]}"
+}
+
+/// `path` with this person's home as `~`. No path means the home.
+fn under_home(path: str, home: str) -> str {
+    let base = trim_slash(home)
+    if path.is_empty() || (!base.is_empty() && path == base) { return "~" }
+    if !base.is_empty() && path.starts_with("${base}/") { return "~${path[base.len()..]}" }
+    path.clone()
+}
+
+/// What phux waits for, in a box as tall as the text needs. Only Escape leaves it.
+fn wait_box(look: Look, area: bphux.state.Rect, text: str) -> bphux.state.Rect {
+    let r = centered_panel(area, look, 5, 32, 6)
+    r.h = std.num.min(wrapped(text, r.w - std.num.min(r.w, 4)).len() + 2, r.h)
+    r.y = area.y + (area.h - r.h) / 2
+    r
+}
+
+fn draw_wait(mut f: Frame, look: Look, area: bphux.state.Rect, text: str) {
+    let t = look.theme
+    let r = wait_box(look, area, text)
+    draw_box(mut f, t, r, "New tab in folder", "", "esc")
+    if r.w < 5 || r.h < 3 { return }
+    let y = r.y + 1
+    for line in wrapped(text, r.w - 4) {
+        if y + 1 >= r.y + r.h { break }
+        let _ = f.write(r.x + 2, y, r.x + r.w - 2, line, sheet(t, TEXT))
+        y += 1
+    }
+}

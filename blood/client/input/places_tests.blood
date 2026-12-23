@@ -1,0 +1,150 @@
+/// Opening a tab in a folder and typing a path found on the pane's machine.
+namespace bphux.input
+
+const PLACES: str = "[keybindings.global]\n\"F1\" = \"go-to-directory\"\n\"F2\" = \"find-path\"\n\"F3\" = { action = \"new-tab\", cwd = \"/tmp\" }\n"
+
+fn Rig.at_home(config: str) -> Rig {
+    let r = Rig.new(config)
+    r.core.client.panes[0].cwd = "/src"
+    r
+}
+
+/// What was asked of the server.
+fn Rig.asked(r: Rig) -> str {
+    let out: Vec<str> = []
+    for a in r.did {
+        match a {
+            .ListFolder { path, host } => out.push("list ${path} on ${host}"),
+            .FindPaths { root, query, host } => out.push("find ${query} in ${root} on ${host}"),
+            .PasteTo { pane, text } => out.push("paste ${pane_label(pane)} ${text}"),
+            .NewTabIn { cwd, host } => out.push("tab in ${cwd} on ${host}"),
+            _ => {},
+        }
+    }
+    std.text.join(out, "; ")
+}
+
+/// The picker's rows, `*` before the chosen one.
+fn Rig.paths(r: Rig) -> str {
+    let .Some(o) = r.core.client.overlay else { return "closed" }
+    let .Paths { query, chosen, found, .. } = o else { return "another overlay" }
+    let rows = path_rows(query, found)
+    let at = path_at(rows, chosen)
+    std.text.join(["${if at == .Some(k) { "*" } else { "" }}${rows[k].label}" for k in 0..rows.len()], ", ")
+}
+
+/// The server's answer to the search that is up.
+fn Rig.answer(mut r: Rig, move f: bphux.state.PathsFound) {
+    if r.core.client.overlay is .Some(o) && o is .Paths { pane, root, query, cursor, chosen, .. } {
+        let next = bphux.state.Overlay.Paths { pane: pane.clone(), root: root.clone(), query: query.clone(), cursor, chosen, found: .Some(f) }
+        r.core.client.overlay = .Some(next)
+    }
+}
+
+fn src() -> bphux.state.PathsFound {
+    bphux.state.PathsFound { root: "/src", parent: .Some("/"), rows: [("/src/api", 1u8), ("/src/it's", 0), ("/src/bad\nname", 0)] }
+}
+
+test "a folder's list offers the tab, the way up and what is in it" {
+    let r = Rig.at_home(PLACES)
+    r.send(F1)
+    std.test.assert_eq(r.asked(), r.asked(), "list /src on ")
+    assert r.core.client.overlay is .Some(.Wait { text }) && text == "Listing /src…"
+    r.send("x")
+    assert r.core.client.overlay is .Some(.Wait { .. }) && r.typed() == ""
+    r.core.act(folder(bphux.state.Folder { path: "/src", parent: .Some("/"), entries: [(".git", false), ("api", false), ("web", true)], cut: true }, "/home/me"))
+    std.test.assert_eq(r.menu(), r.menu(), "New tab in folder · /src: Open a new tab here, .., api/, web/, .git/, Listing cut off at 3 directories,")
+    r.send("api\r")
+    std.test.assert_eq(r.asked(), r.asked(), "list /src/api on ")
+    r.core.act(folder(bphux.state.Folder { path: "/", entries: [("etc", false)], host: "box" }, "/home/me"))
+    r.send("etc\r")
+    std.test.assert_eq(r.asked(), r.asked(), "list /etc on box")
+    r.core.act(folder(bphux.state.Folder { path: "/src/api", host: "box" }, "/home/me"))
+    r.send("\r")
+    std.test.assert_eq(r.asked(), r.asked(), "tab in /src/api on box")
+    r.send(F3)
+    std.test.assert_eq(r.asked(), r.asked(), "tab in /tmp on ")
+}
+
+test "a folder that cannot be listed says why and gives the ways out" {
+    for (path, code, want) in [("/root/x", 1u8, "Permission denied: no, .., ~,"), ("/x", 0, "Not found: no, .., ~,"), ("/", 9, "Cannot list: no, ~,")] {
+        let r = Rig.new("")
+        r.core.act(folder(bphux.state.Folder { path: path.clone(), refused: .Some((code, "no")) }, "/home/me"))
+        let got = r.menu()
+        std.test.assert_eq("${path}: ${got}", got.ends_with(want), true)
+        r.send("\r")
+        std.test.assert_eq("${path}: ${r.asked()}", r.asked(), match path { "/root/x" => "list /root on ", "/x" => "list / on ", _ => "list ~ on " })
+    }
+}
+
+test "a path is browsed for, searched for and typed quoted into the pane it was asked for" {
+    let r = Rig.at_home(PLACES)
+    r.send(F2)
+    std.test.assert_eq(r.asked(), r.asked(), "find  in /src on ")
+    assert r.paths() == "Searching host…"
+    r.answer(src())
+    std.test.assert_eq(r.paths(), r.paths(), "*../, ./, open api/, api/, it's, bad\\nname")
+    r.send("\x1b[B\x1b[B\r")
+    std.test.assert_eq(r.asked(), r.asked(), "find  in /src/api on ")
+    // Typing asks again, and what was found for less is gone.
+    r.answer(src())
+    r.send("it")
+    std.test.assert_eq(r.asked(), r.asked(), "find i in /src/api on ; find it in /src/api on ")
+    assert r.paths() == "Searching host…"
+    r.send("\r")
+    assert r.asked() == "" && r.paths() == "Searching host…"
+    r.answer(bphux.state.PathsFound { root: "/src", rows: [("/src/it's", 0u8), ("/src/lib", 1)], status: 1 })
+    std.test.assert_eq(r.paths(), r.paths(), "*it's, lib/, Index warming; refine or retry search")
+    // The cursor stops before the note.
+    r.send("\x1b[B\x1b[B\x1b[B")
+    std.test.assert_eq(r.paths(), r.paths(), "it's, *lib/, Index warming; refine or retry search")
+    r.send("\x1b[H\r")
+    std.test.assert_eq(r.asked(), r.asked(), "paste @1 '/src/it'\\''s'")
+    assert r.core.client.overlay is .None
+}
+
+test "a path is not typed where it would do something else" {
+    for (what, want) in [
+        ("another pane", "another pane has the focus now; nothing was typed"), ("ended", "nothing runs in that pane; nothing was typed"),
+        ("held", "another client has the wheel; nothing was typed"), ("codes", "that path cannot be typed into a shell as it is; nothing was typed"),
+    ] {
+        let r = Rig.at_home(PLACES)
+        r.send(F2)
+        r.answer(src())
+        match what {
+            "another pane" => { r.core.client.tabs[0].focus = pid(2) },
+            "ended" => { r.core.client.panes[0].ended = .Some(bphux.state.Ended {}) },
+            "held" => { r.core.client.panes[0].holder = .Some(false) },
+            _ => {},
+        }
+        r.send(if what == "codes" { "\x1b[F\r" } else { "\x1b[F\x1b[A\r" })
+        std.test.assert_eq("${what}: ${r.asked()} ${r.said()}", r.said(), want)
+        assert r.asked() == ""
+    }
+    // Held already, it is not even looked for.
+    let r = Rig.at_home(PLACES)
+    r.core.client.panes[0].holder = .Some(false)
+    r.send(F2)
+    assert r.asked() == "" && r.core.client.overlay is .None
+}
+
+test "what a search says when there is nothing to pick" {
+    let f = bphux.state.PathsFound { root: "/s" }
+    let gone = bphux.state.PathsFound { root: "/s", refused: "not found" }
+    for (query, found, want) in [("x", f, "No matches. Edit query."), ("x", gone, "Cannot search /s: not found")] {
+        let rows = path_rows(query, .Some(found.clone()))
+        std.test.assert_eq(rows[0].label, rows[0].label, want)
+        assert rows.len() == 1 && path_at(rows, 0) is .None
+    }
+    assert beneath("/srcs/a", "/src") == "/srcs/a" && beneath("/a", "/") == "a" && beneath("/src", "/src") == "/src"
+}
+
+test "a folder's path is shown from home on this machine only" {
+    let bad: Vec<str> = []
+    for t in [("/home/me", "", "~"), ("/home/me/src", "", "~/src"), ("/home/mei", "", "/home/mei"), ("/etc", "", "/etc"), ("/home/me", "box", "/home/me")] {
+        let made = folder(bphux.state.Folder { path: t.0.clone(), host: t.1.clone() }, "/home/me")
+        let got = if made is .Show { overlay: .Menu { foot, .. } } { foot.clone() } else { "no list" }
+        if got != t.2 { bad.push("${t.0} on ${t.1}: ${got}") }
+    }
+    std.test.assert_eq("${bad}", bad.len(), 0)
+}

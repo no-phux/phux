@@ -50,9 +50,20 @@ fn draw_cells(mut f: Frame, p: bphux.state.Pane, r: bphux.state.Rect, marks: Mar
     let top = top_row(p)
     for y in 0..inner.h {
         let base = (inner.y + y) * f.cols + inner.x
+        // Asking for a style costs more than all the rest here, and a cell mostly has its neighbor's.
+        let held: Option<(u16, vt.Style)> = .None
         for x in 0..inner.w {
             let c = t.cell(y, x)
-            let style = t.style_at(y, x)
+            let tag = c.tag_bits()
+            let style = vt.Style.default()
+            if tag == vt.TAG_BG_PALETTE || tag == vt.TAG_BG_RGB {
+                style = t.style_at(y, x)
+            } else if held is .Some((id, same)) && id == c.style_id() {
+                style = same
+            } else {
+                style = t.style_at(y, x)
+                held = .Some((c.style_id(), style))
+            }
             let glyph: u32 = ' '
             let kind = c.width()
             if kind is .WideTail {
@@ -61,12 +72,11 @@ fn draw_cells(mut f: Frame, p: bphux.state.Pane, r: bphux.state.Rect, marks: Mar
                 // Half a character cannot be drawn: the pane ends in a blank of the same color.
                 glyph = ' '
             } else {
-                let cluster = t.grapheme_at(y, x)
-                if !cluster.is_empty() {
-                    glyph = f.cluster(move cluster)
-                } else {
-                    let point = c.codepoint()
-                    if point >= 32 { glyph = point }
+                let point = c.codepoint()
+                if point >= 32 { glyph = point }
+                if tag == vt.TAG_GRAPHEME {
+                    let cluster = t.grapheme_at(y, x)
+                    if !cluster.is_empty() { glyph = f.cluster(move cluster) }
                 }
             }
             if marks.selection is .Some(s) {
@@ -160,7 +170,7 @@ fn draw_title(mut f: Frame, t: Theme, p: bphux.state.Pane, slot: (u64, u64), r: 
     if name.is_empty() && place.is_empty() && host.is_empty() && mark.is_empty() { return }
     let room = r.w - TITLE_CHROME
     room -= std.num.min(room, taken)
-    let state = pane_state(p)
+    let state = title_state(p)
     let fixed = if state is .Some(_) { 2 } else { 0 }
     if !place.is_empty() { fixed += width(place) + 1 }
     if !host.is_empty() { fixed += width(host) + 1 }
@@ -220,12 +230,14 @@ fn slot_place(tab: bphux.state.Tab, id: bphux.state.PaneId) -> (u64, u64) {
 fn draw_tab(mut f: Frame, t: Theme, c: bphux.state.Client, tiling: Tiling, a: Areas, dim: bool) {
     let .Some(tab) = c.tab() else { return }
     let lost = if c.pane(tab.focus) is .Some(p) { p.down } else { false }
-    draw_frame(mut f, t, tiling, a, tab.focus, lost)
+    // Under a popup no pane has the keyboard, so none is ringed or titled as if it had.
+    let up = c.popup is .Some(_)
+    draw_frame(mut f, t, tiling, a, tab.focus, lost || up)
     for tile in tiling.tiles {
         let r = tile.rect
         if r.w == 0 || r.h == 0 { continue }
         let .Some(p) = c.pane(tile.pane) else { continue }
-        let focused = tile.pane == tab.focus
+        let focused = tile.pane == tab.focus && !up
         let marks = Marks { dim: dim && !focused && tiling.tiles.len() > 1 }
         let copying = false
         if c.copy is .Some(copy) {

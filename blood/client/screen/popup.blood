@@ -1,0 +1,22 @@
+/// The box of `popup`, over the panes and under every question.
+namespace bphux.screen
+
+fn draw_popup(mut f: Frame, t: Theme, c: bphux.state.Client, area: bphux.state.Rect) {
+    let .Some(up) = c.popup else { return }
+    let (outer, inner) = bphux.state.popup_box(area)
+    if outer.w < 2 || outer.h < 2 { return }
+    // Whatever cursor a pane below has is not where the keyboard goes.
+    f.cursor = .None
+    let title = up.title.clone()
+    let shown = c.pane(up.pane)
+    if shown is .Some(p) {
+        // A command that failed keeps its last screen until a key.
+        if p.ended is .Some(e) { title.push(" · ${ended_text(bphux.state.Ended { ran_ms: .None, ..e })} · any key") }
+    }
+    draw_box(mut f, t, outer, if inner.w < 4 { "" } else { clip(title, inner.w - 2) }, "", "")
+    f.fill(inner, vt.Style.default())
+    let .Some(p) = shown else { return }
+    if !p.replica.drawable() { return }
+    draw_cells(mut f, p, inner, Marks {})
+    f.cursor = cursor_in(p, inner)
+}

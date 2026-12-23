@@ -6,13 +6,14 @@ pub const DETACH: u8 = 3
 pub const INPUT_PASTE: u8 = 17
 pub const INPUT_MOUSE: u8 = 18
 pub const INPUT_FOCUS: u8 = 20
-pub const VIEWPORT_RESIZE: u8 = 32
 pub const RESIZE_TERMINAL: u8 = 35
 pub const COMMAND: u8 = 49
+pub const SPAWN_RESOURCE: u8 = 34
 pub const SUBSCRIBE_EVENTS: u8 = 65
 pub const PING: u8 = 127
 pub const PONG: u8 = 255
 pub const GET_METADATA: u8 = 80
+pub const SET_METADATA: u8 = 81
 pub const SUBSCRIBE_METADATA: u8 = 84
 
 pub const DO_ATTACH: u8 = 1
@@ -31,6 +32,7 @@ pub const DO_CLOSE_TAB: u8 = 29
 pub const DO_GET_ORGANIZATION: u8 = 30
 pub const DO_SESSION_CREATE: u8 = 31
 pub const DO_SESSION_RENAME: u8 = 32
+pub const DO_SESSION_DELETE: u8 = 34
 pub const DO_RESOURCE_CREATE: u8 = 35
 pub const DO_RESOURCE_RENAME: u8 = 38
 pub const DO_ARRANGEMENT_GET: u8 = 45
@@ -76,7 +78,7 @@ pub fn has_roles(body: [u8]) -> bool {
     caps.len() >= 5 && caps[1] & 8 != 0
 }
 
-pub fn attach_to(mut out: std.bytes.Bytes, target: Target, cols: u16, rows: u16, attach_id: u32, role: u8) {
+pub fn attach_to(mut out: std.bytes.Bytes, target: Target, attach_id: u32, role: u8) {
     let t = std.bytes.Bytes.new()
     match target {
         .Last => t.push_byte(0),
@@ -91,7 +93,9 @@ pub fn attach_to(mut out: std.bytes.Bytes, target: Target, cols: u16, rows: u16,
     }
     let body = std.bytes.Bytes.new()
     put_field(mut body, 1, t)
-    put_field(mut body, 2, viewport(cols, rows))
+    // No size: this client sizes each pane itself, and a window's would become every pane's when
+    // the view is locked.
+    put_field(mut body, 2, [0, 0, 0, 0, 0, 0])
     put_field(mut body, 3, [1])
     put_field(mut body, 4, be(HISTORY_ROWS, 4))
     put_field(mut body, 5, be(attach_id.to_u64(), 4))
@@ -99,22 +103,7 @@ pub fn attach_to(mut out: std.bytes.Bytes, target: Target, cols: u16, rows: u16,
     put_frame(mut out, ATTACH, body)
 }
 
-/// A size in cells, with no pixel width or height.
-fn viewport(cols: u16, rows: u16) -> std.bytes.Bytes {
-    let v = std.bytes.Bytes.new()
-    v.push_u16_be(cols)
-    v.push_u16_be(rows)
-    v.push_bytes([0, 0])
-    v
-}
-
 pub fn detach(mut out: std.bytes.Bytes) { put_frame(mut out, DETACH, b"") }
-
-pub fn resize_window(mut out: std.bytes.Bytes, cols: u16, rows: u16) {
-    let body = std.bytes.Bytes.new()
-    put_field(mut body, 1, viewport(cols, rows))
-    put_frame(mut out, VIEWPORT_RESIZE, body)
-}
 
 pub fn resize_pane(mut out: std.bytes.Bytes, p: bphux.state.PaneId, cols: u16, rows: u16) {
     let body = std.bytes.Bytes.new()
@@ -273,6 +262,35 @@ pub fn follow(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId, key
     put_field(mut get, 2, scope)
     put_field(mut get, 3, std.bytes.of_str(key))
     put_frame(mut out, GET_METADATA, get)
+}
+
+/// Hears of each change of the server's own metadata under `key`.
+pub fn watch_global(mut out: std.bytes.Bytes, key: str) {
+    let watch = std.bytes.Bytes.new()
+    put_field(mut watch, 1, [2])
+    put_field(mut watch, 2, std.bytes.of_str(key))
+    put_frame(mut out, SUBSCRIBE_METADATA, watch)
+}
+
+/// Metadata of the server itself, answered under `request`.
+pub fn get_global(mut out: std.bytes.Bytes, request: u32, key: str) {
+    let get = std.bytes.Bytes.new()
+    put_field(mut get, 1, be(request.to_u64(), 4))
+    put_field(mut get, 2, [2])
+    put_field(mut get, 3, std.bytes.of_str(key))
+    put_frame(mut out, GET_METADATA, get)
+}
+
+/// Writes a pane's metadata, or with no pane the server's. Nothing answers.
+pub fn set_metadata(mut out: std.bytes.Bytes, pane: Option<bphux.state.PaneId>, key: str, value: [u8]) {
+    let scope = std.bytes.Bytes.new()
+    if pane is .Some(p) { scope.push_byte(0); put_pane(mut scope, p) } else { scope.push_byte(2) }
+    let set = std.bytes.Bytes.new()
+    put_field(mut set, 1, be(0, 4))
+    put_field(mut set, 2, scope)
+    put_field(mut set, 3, std.bytes.of_str(key))
+    put_field(mut set, 4, value)
+    put_frame(mut out, SET_METADATA, set)
 }
 
 /// Takes back the question `id` of a pane: an empty text is no question.

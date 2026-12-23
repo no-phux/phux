@@ -1,0 +1,112 @@
+namespace bphux.state
+
+fn rows_of(rows: [(str, u8)]) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_u32_be(rows.len().to_u32())
+    for r in rows {
+        let one = std.bytes.Bytes.new()
+        bphux.put_text(mut one, r.0)
+        // What a later server may add is passed over.
+        one.push_bytes([r.1, 9, 9])
+        b.push_u32_be(one.len().to_u32())
+        b.push_bytes(one)
+    }
+    b
+}
+
+fn reply(request: u32, fields: [(u64, std.bytes.Bytes)]) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    bphux.put_field(mut b, 1, bphux.be(request.to_u64(), 4))
+    for f in fields { bphux.put_field(mut b, f.0, f.1) }
+    b
+}
+
+fn said(s: str) -> std.bytes.Bytes { let b = std.bytes.Bytes.new(); b.push_str(s); b }
+
+fn able() -> Core {
+    let c = a_core()
+    c.can = bphux.ServerCan { list: true, paths: true }
+    c
+}
+
+fn takes(mut c: Core, kind: u8, body: [u8]) -> bool { (try c.apply(kind, body)) is .Ok(_) }
+
+test "a folder comes back to who still waits for it" {
+    let c = able()
+    c.client.overlay = .Some(.Wait { text: "Listing" })
+    c.act(.ListFolder { path: "~", host: "" })
+    let old = c.request
+    c.act(.ListFolder { path: "/srv", host: "" })
+    let body = reply(old, [(2, said("/home/me")), (4, rows_of([]))])
+    assert takes(mut c, bphux.DIRECTORY_LISTING, body) && c.listed is .None
+    let now = reply(c.request, [(2, said("/srv")), (3, said("/")), (4, rows_of([("a", 0), ("b", 1)])), (5, said("\x01"))])
+    assert takes(mut c, bphux.DIRECTORY_LISTING, now) && c.client.overlay is .None
+    let f = c.listed ?? { assert false; return }
+    assert f.path == "/srv" && f.parent == .Some("/") && f.entries == [("a", false), ("b", true)] && f.cut && f.refused is .None
+    c.listed = .None
+    c.act(.ListFolder { path: "/x", host: "" })
+    assert takes(mut c, bphux.DIRECTORY_LISTING, now) && c.listed is .None
+}
+
+test "a folder that cannot be listed says why, and so does silence" {
+    let c = able()
+    c.client.overlay = .Some(.Wait { text: "Listing" })
+    c.act(.ListFolder { path: "/root", host: "" })
+    let no = reply(c.request, [(2, said("/root")), (6, said("\x01")), (7, said("denied"))])
+    assert takes(mut c, bphux.DIRECTORY_LISTING, no)
+    let f = c.listed ?? { assert false; return }
+    assert f.refused == .Some((1, "denied")) && f.path == "/root"
+    c.listed = .None
+    c.client.overlay = .Some(.Wait { text: "Listing" })
+    c.act(.ListFolder { path: "/root", host: "" })
+    assert c.wake() == .Some(ANSWER_NS)
+    c.now_ns = ANSWER_NS
+    c.settle()
+    assert c.listed is .Some { value } && value.refused is .Some(why) && why.1 == "the server did not answer"
+}
+
+test "a server that cannot look is not asked" {
+    let c = able()
+    c.client.overlay = .Some(.Wait { text: "Listing" })
+    c.act(.ListFolder { path: "/", host: "box" })
+    assert c.client.overlay is .None && c.looking is .None && c.client.notices.len() == 1
+    let old = a_core()
+    old.client.overlay = .Some(.Wait { text: "Listing" })
+    old.act(.FindPaths { root: "/", query: "", host: "" })
+    assert old.client.overlay is .None && old.looking is .None
+    let caps = std.bytes.Bytes.new()
+    bphux.put_field(mut caps, 4, [7, 0, 8, 0x80, 0, 0, 0, 0, 1])
+    let can = bphux.server_can(caps)
+    assert can.list && can.list_far && can.paths && !bphux.server_can(b"").list
+}
+
+test "found paths fill the list that asked for them" {
+    let c = able()
+    let list: Overlay = .Paths { pane: at(1), root: "/s", query: "ma", cursor: 2, chosen: 3, found: .None }
+    c.client.overlay = .Some(list)
+    c.act(.FindPaths { root: "/s", query: "ma", host: "" })
+    let body = reply(c.request, [(2, said("/s")), (3, said("/")), (4, rows_of([("/s/main.c", 0), ("/s/man", 1)])), (5, said("\x01"))])
+    assert takes(mut c, bphux.PATH_RESULTS, body)
+    assert c.client.overlay is .Some(.Paths { chosen, found, .. }) && chosen == 0 && found is .Some(f) && f.rows == [("/s/main.c", 0), ("/s/man", 1)] && f.status == 1
+    c.act(.FindPaths { root: "/s", query: "mai", host: "" })
+    let no = reply(c.request, [(2, said("/s")), (6, said("\x01"))])
+    assert takes(mut c, bphux.PATH_RESULTS, no)
+    assert c.client.overlay is .Some(.Paths { found, .. }) && found is .Some(f) && f.refused == "the server refused"
+}
+
+test "another session is ended by its durable key" {
+    let c = able()
+    c.keys = [(4, id16(9))]
+    c.act(.KillSessionId { id: 5 })
+    assert c.client.notices.len() == 1 && !c.waiting.any({ w => w.why is .Plain { .. } && w.request == c.request })
+    c.act(.DeleteSession { id: 4 })
+    assert c.waiting.any({ w => w.request == c.request && w.why is .Plain { .. } })
+}
+
+test "a size lock lasts" {
+    let c = able()
+    c.act(.LockSize { locked: true })
+    assert c.locked
+    c.act(.LockSize { locked: false })
+    assert !c.locked
+}

@@ -2,8 +2,10 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
 import { compare } from "./compare.ts";
+import { echoCheck, overLimits, summary } from "./echo.ts";
 import { liveCheck } from "./live.ts";
 import { pointerCheck } from "./live-pointer.ts";
+import { besideCheck } from "./live-beside.ts";
 import { PROBES, runProbes } from "./run.ts";
 
 export const commands: Record<string, Command> = {
@@ -14,12 +16,32 @@ export const commands: Record<string, Command> = {
     async run(args) {
       const [client, phux, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      for (const check of [pointerCheck, liveCheck]) {
+      for (const check of [besideCheck, pointerCheck, liveCheck]) {
         await check(required(client, "CLIENT"), required(phux, "PHUX"), (line) => {
           console.log(line);
         });
       }
       return 0;
+    },
+  },
+  "blood-echo": {
+    summary:
+      "Time typed letters and count frames in the Blood client and the Rust one, side by side",
+    usage: "CLIENT PHUX [ROUNDS]",
+    help:
+      "Both binaries must be release builds. It fails when a letter takes more than 1.5 times as\n" +
+      "long as in the Rust client, or a flood is drawn more than 1.25 times as often.",
+    async run(args) {
+      const [client, phux, rounds = "8"] = args;
+      const rust = required(phux, "PHUX");
+      const clients = { rust, blood: required(client, "CLIENT") };
+      const all = await echoCheck(clients, rust, Number(rounds), 60, (line) => {
+        console.log(line);
+      });
+      for (const line of summary(all)) console.log(`all  ${line}`);
+      const over = overLimits(all);
+      for (const line of over) console.log(`over  ${line}`);
+      return over.length === 0 ? 0 : 1;
     },
   },
   "blood-tui-probe": {

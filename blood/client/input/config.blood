@@ -23,6 +23,8 @@ struct Bindings {
     copy_stay: bool = false,
     /// `[defaults] mouse`: whether this client takes the mouse at all.
     mouse: bool = true,
+    /// Keys of the prefix table whose last word is "none".
+    unbound: Vec<Vec<Chord>> = [],
     problems: Vec<str> = [],
 }
 
@@ -158,9 +160,9 @@ fn Bindings.add_options(mut b: Bindings, v: toml.Value, layer: u64) -> bool {
 /// The newest spelling of a key wins and `"none"` unbinds it. Then `defaults = false` drops what only
 /// the shipped layer set, all but the way into the command palette.
 fn Bindings.settle(mut b: Bindings) {
-    settle_rows(mut b.global)
-    settle_rows(mut b.after_prefix)
-    for i in 0..b.modes.len() { settle_rows(mut b.modes[i].rows) }
+    let _ = settle_rows(mut b.global)
+    b.unbound = settle_rows(mut b.after_prefix)
+    for i in 0..b.modes.len() { let _ = settle_rows(mut b.modes[i].rows) }
     if !b.defaults {
         let own = binds_palette(b.global) || binds_palette(b.after_prefix)
         for m in b.modes { if binds_palette(m.rows) { own = true } }
@@ -191,7 +193,9 @@ fn drop_shipped(mut rows: Vec<Row>, own_palette: bool) {
     rows.retain { r => r.layer > 0 || (!own_palette && row_action(r.value) == "command-palette") }
 }
 
-fn settle_rows(mut rows: Vec<Row>) {
+/// Gives the keys that "none" took away.
+fn settle_rows(mut rows: Vec<Row>) -> Vec<Vec<Chord>> {
+    let unbound: Vec<Vec<Chord>> = []
     let read: Vec<Option<Vec<Chord>>> = []
     for r in rows { read.push(try { .Some(parse_chords(r.key)?) } catch { BadBinding { .. } => .None }) }
     let gone: Vec<str> = []
@@ -202,7 +206,10 @@ fn settle_rows(mut rows: Vec<Row>) {
                 if rows[j].layer > rows[i].layer && read[j] is .Some(other) && mine == other { newer = true }
             }
         }
-        if newer || row_action(rows[i].value) == "none" { gone.push(rows[i].key.clone()) }
+        let none = row_action(rows[i].value) == "none"
+        if none && !newer { if read[i] is .Some(mine) { unbound.push(mine.clone()) } }
+        if newer || none { gone.push(rows[i].key.clone()) }
     }
     rows.retain { r => !gone.contains(r.key) }
+    unbound
 }

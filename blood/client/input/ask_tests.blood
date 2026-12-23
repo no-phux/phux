@@ -14,8 +14,8 @@ fn Rig.answered(r: Rig) -> str {
 /// The open menu's title and rows.
 fn Rig.menu(r: Rig) -> str {
     let out = ""
-    if r.core.client.overlay is .Some(o) { if o is .Menu { title, rows, .. } {
-        out.push("${title}:")
+    if r.core.client.overlay is .Some(o) { if o is .Menu { title, rows, foot, .. } {
+        out.push(if foot.is_empty() { "${title}:" } else { "${title} · ${foot}:" })
         for row in rows { out.push(" ${row.label},") }
     } }
     out

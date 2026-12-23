@@ -49,3 +49,10 @@ test "a hidden pane leaves the layout and comes back in a tab of its own" {
     c.act(.ShowHidden)
     assert c.client.tabs.len() == 2 && c.client.notices.len() == 1
 }
+
+test "a window that changes size says so only pane by pane" {
+    let c = a_core()
+    c.out.clear()
+    c.resize_window(120, 40)
+    assert c.client.cols == 120 && c.client.rows == 40 && c.out.is_empty()
+}

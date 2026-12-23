@@ -123,6 +123,24 @@ fn put_entry(mut b: std.bytes.Bytes, e: bphux.state.DocEntry) {
     }
 }
 
+/// The names and values in a record. One that cannot be read is left out.
+fn read_attrs(b: [u8]) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let at: u64 = 0
+    while next_field(b, mut at) is .Some(f) {
+        if f.id != 7 { continue }
+        let v = b[f.from..f.to]
+        if (try read_pair(v)) is .Ok(pair) { out.push(pair) }
+    }
+    out
+}
+
+fn read_pair(b: [u8]) -> (str, str) fails { std.Malformed } {
+    let at: u64 = 0
+    let name = read_text(b, mut at)?
+    (name, read_text(b, mut at)?)
+}
+
 pub fn read_page(b: [u8]) -> bphux.state.Page {
     let out = bphux.state.Page {}
     let at: u64 = 0
@@ -135,6 +153,7 @@ pub fn read_page(b: [u8]) -> bphux.state.Page {
                 live: if field(v, 27) is .Some(_) { .Some(uint(v, 27).to_u32()) } else { .None },
                 ephemeral: uint(v, 6) == 1,
                 layout: key_of(field(v, 18) ?? b""),
+                attrs: read_attrs(v),
             })
         } else if f.id == 4 {
             out.members.push(bphux.state.Member {
@@ -206,11 +225,16 @@ pub enum Place {
     Beside { entry: Vec<u8>, member: bphux.state.Member, dir: bphux.state.SplitDir },
 }
 
-pub fn create_pane(mut out: std.bytes.Bytes, request: u32, operation: [u8], session: [u8], cwd: str, cols: u16, rows: u16, place: Place) {
+/// What a new terminal runs: the person's shell when `argv` is empty.
+pub struct Launch { pub argv: Vec<str> = [], pub cwd: str = "", pub env: Vec<(str, str)> = [] }
+
+pub fn create_pane(mut out: std.bytes.Bytes, request: u32, operation: [u8], session: [u8], what: Launch, cols: u16, rows: u16, place: Place) {
     let c = org_change(DO_RESOURCE_CREATE, operation)
     put_field(mut c, 2, session)
     let launch = std.bytes.Bytes.new()
-    if !cwd.is_empty() { put_field(mut launch, 2, std.bytes.of_str(cwd)) }
+    for a in what.argv { put_field(mut launch, 1, std.bytes.of_str(a)) }
+    if !what.cwd.is_empty() { put_field(mut launch, 2, std.bytes.of_str(what.cwd)) }
+    for e in what.env { let pair = std.bytes.Bytes.new(); put_text(mut pair, e.0); put_text(mut pair, e.1); put_field(mut launch, 3, pair) }
     let size = std.bytes.Bytes.new()
     size.push_u16_be(cols)
     size.push_u16_be(rows)
@@ -236,6 +260,32 @@ pub fn create_pane(mut out: std.bytes.Bytes, request: u32, operation: [u8], sess
     command(mut out, request, c)
 }
 
+/// Runs `what` in a terminal that no session's layout takes in, answered by RESOURCE_SPAWNED. The
+/// server keeps the terminal for a while after the program ends.
+pub fn spawn_command(mut out: std.bytes.Bytes, request: u32, what: Launch, cols: u16, rows: u16) {
+    let words = std.bytes.Bytes.new()
+    words.push_u32_be(what.argv.len().to_u32())
+    for a in what.argv { put_text(mut words, a) }
+    let size = std.bytes.Bytes.new()
+    size.push_u16_be(cols)
+    size.push_u16_be(rows)
+    let b = std.bytes.Bytes.new()
+    put_field(mut b, 1, be(request.to_u64(), 4))
+    // The group every client uses.
+    put_field(mut b, 2, be(1, 4))
+    put_field(mut b, 3, words)
+    if !what.cwd.is_empty() { put_field(mut b, 4, std.bytes.of_str(what.cwd)) }
+    if !what.env.is_empty() {
+        let env = std.bytes.Bytes.new()
+        env.push_u32_be(what.env.len().to_u32())
+        for e in what.env { put_text(mut env, e.0); put_text(mut env, e.1) }
+        put_field(mut b, 5, env)
+    }
+    if cols > 0 && rows > 0 { put_field(mut b, 10, size) }
+    put_field(mut b, 16, be(0, 4))
+    put_frame(mut out, SPAWN_RESOURCE, b)
+}
+
 pub fn rename_pane(mut out: std.bytes.Bytes, request: u32, operation: [u8], member: [u8], name: str) {
     let c = org_change(DO_RESOURCE_RENAME, operation)
     put_field(mut c, 3, member)
@@ -247,6 +297,13 @@ pub fn rename_session(mut out: std.bytes.Bytes, request: u32, operation: [u8], s
     let c = org_change(DO_SESSION_RENAME, operation)
     put_field(mut c, 2, session)
     put_field(mut c, 5, std.bytes.of_str(name))
+    command(mut out, request, c)
+}
+
+/// Refused unless the session is empty.
+pub fn delete_session(mut out: std.bytes.Bytes, request: u32, operation: [u8], session: [u8]) {
+    let c = org_change(DO_SESSION_DELETE, operation)
+    put_field(mut c, 2, session)
     command(mut out, request, c)
 }
 

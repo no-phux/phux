@@ -17,7 +17,7 @@ fn covered(o: bphux.state.Overlay, cols: u64, rows: u64) -> Vec<str> {
     let f = Frame.new(cols, rows)
     f.clear(cols, rows)
     let c = bphux.state.Client.new(cols, rows)
-    draw_overlay(mut f, Look.read("", Outer {}), key_rows(), c, Tiling.new(), bphux.state.Rect { x: 0, y: 0, w: cols, h: rows }, o)
+    draw_overlay(mut f, Look.read("", Outer {}), key_rows(), c, Tiling.new(), bphux.state.Rect { x: 0, y: 0, w: cols, h: rows }, 0, o)
     lines_of(f)
 }
 
@@ -26,6 +26,24 @@ fn menu_of(rows: u64, filter: str) -> bphux.state.Overlay {
     let out: Vec<bphux.state.Choice> = []
     for i in 0..rows { out.push(bphux.state.Choice { label: labels[i % 6].0.clone(), detail: labels[i % 6].1.clone(), action: .NewTab }) }
     .Menu { title: "Commands", filter: filter.clone(), chosen: 0, rows: out }
+}
+
+/// The row of a box's lower left corner.
+fn box_foot(f: Frame) -> u64 {
+    for y in 0..f.rows { for x in 0..f.cols { if f.cells[y * f.cols + x].glyph == 0x2514 { return y } } }
+    0
+}
+
+fn listing(count: u64, chosen: u64) -> bphux.state.Overlay {
+    let rows: Vec<(str, u8)> = []
+    for i in 0..count { rows.push(("/srv/app/entry-${i}", if i % 3 == 0 { 1 } else { 0 })) }
+    let found = bphux.state.PathsFound { root: "/srv/app", parent: .Some("/srv"), rows, status: 2 }
+    .Paths { pane: bphux.state.PaneId.local(1), root: "/srv/app", query: "", cursor: 0, chosen, found: .Some(found) }
+}
+
+fn asked(url: str, top: u64) -> bphux.state.Overlay {
+    let who = "pane 2 in work on devbox asks to open this link here:"
+    .Link { link: bphux.state.LinkAsk { pane: bphux.state.PaneId.local(2), id: 1, url: url.clone(), host: "example.com", who, top, quiet_ns: 0, until_ns: 1 } }
 }
 
 test "overlays match the Rust client's" {
@@ -38,6 +56,16 @@ test "overlays match the Rust client's" {
     bad.push(differences("empty prompt", covered(.Prompt { ask: .NewSession, text: "", cursor: 0 }, 80, 12), golden_prompt_empty()))
     let end = bphux.state.Action.ClosePane { pane: bphux.state.PaneId.local(1) }
     bad.push(differences("confirm", covered(.Confirm { text: "End claude and what runs in it.", yes: end }, 80, 12), golden_confirm()))
+    bad.push(differences("link", covered(asked("https://example.com/a/page?q=1", 0), 80, 14), golden_link()))
+    bad.push(differences("long link", covered(asked("https://example.com/${"0123456789".repeat(40)}", 3), 60, 10), golden_link_long()))
+    bad.push(differences("paths", covered(listing(6, 0), 80, 18), golden_paths()))
+    bad.push(differences("long paths", covered(listing(40, 30), 60, 16), golden_paths_long()))
+    bad.push(differences("wait", covered(.Wait { text: "Listing /srv/app…" }, 80, 12), golden_listing()))
+    bad.push(differences("rename empty", covered(.Prompt { ask: .RenameTab, text: "", cursor: 0, note: "Enter a name." }, 80, 12), golden_rename_empty()))
+    let o = menu_of(6, "")
+    if o is .Menu { title, filter, chosen, rows, .. } { o = .Menu { title: title.clone(), filter: filter.clone(), chosen, rows: rows.clone(), foot: "/srv/a/long/way/down/to/the/folder" } }
+    bad.push(differences("folder", covered(o, 70, 20), golden_folder()))
+    bad.push(differences("rename", covered(.Prompt { ask: .RenameTab, text: "edit", cursor: 4, selected: true }, 80, 12), golden_rename()))
     let card = Frame.new(70, 16)
     card.clear(70, 16)
     let keys = Screen.new("", Outer {})
@@ -76,12 +104,28 @@ test "every overlay fits any screen" (seed: u64) {
     let all: Vec<bphux.state.Overlay> = [
         .WhichKey, .Help { scroll: t.pick(80) }, menu_of(t.pick(40), if t.pick(2) == 0 { "an" } else { "" }),
         .Prompt { ask: .RenameTab, text: long.clone(), cursor: long.len() }, .Confirm { text: long.clone(), yes: .KillSession }, .PaneNumbers,
+        listing(t.pick(30), t.pick(40)), .Wait { text: long.clone() },
+        .Sheet { title: long.clone(), lines: [long.clone(), "", long.clone()], scroll: t.pick(12), keys: [], foot: long.clone() },
     ]
     for o in all {
         c.overlay = .Some(o.clone())
         let _ = draw_to(mut s, mut term, c)
         assert_shows(term, s.shown)
     }
+}
+
+test "a sheet's lines are broken by cells and none is cut" {
+    std.test.assert_eq("plain", std.text.join(broken("  a bc", 3), "|"), "  a| bc")
+    std.test.assert_eq("wide", std.text.join(broken("日本x語", 3), "|"), "日|本x|語")
+    std.test.assert_eq("narrow", std.text.join(broken("日a", 1), "|"), "日|a")
+    std.test.assert_eq("joined", std.text.join(broken("e\u{301}e\u{301}", 1), "|"), "e\u{301}|e\u{301}")
+    assert broken("", 4) == [""]
+    let s = Screen.new("", Outer {})
+    let c = two_panes(80, 24)
+    let lines: Vec<str> = []
+    for i in 0..40u64 { lines.push("line ${i}") }
+    let reach = s.sheet_reach(c, lines)
+    assert reach.0 > 5 && reach.0 + reach.1 == 40
 }
 
 /// The cells of a screen that answer `want`, as `x y` of the first and how many there are.
@@ -128,4 +172,36 @@ test "the welcome card names the keys that are bound" {
     ]
     s.keys = []
     assert s.welcome(false)[2] == "  Detach action leave" && s.welcome(false)[5] == "  Toggle sidebar agents"
+}
+
+test "a click finds the path under it" {
+    let look = Look.read("", Outer {})
+    let area = bphux.state.Rect { x: 0, y: 0, w: 80, h: 18 }
+    let o = listing(6, 0)
+    // Its rows start under the search, from "../".
+    let b = if o is .Paths { query, chosen, found, .. } { paths_box(look, area, 0, query, chosen, found) } else { return }
+    let first = b.r.y + 3
+    assert overlay_hit(look, [], area, 0, o, 30, first) is .Row { index: 0 }
+    assert overlay_hit(look, [], area, 0, o, 30, first + 2) is .Row { index: 2 }
+    assert overlay_hit(look, [], area, 0, o, 30, first - 1) is .Overlay
+    assert overlay_hit(look, [], area, 0, o, 30, first + b.high) is .Overlay
+    assert overlay_hit(look, [], area, 0, o, 2, first) is .Nothing
+    assert clip_left("/usr/local/share", 8) == "…l/share"
+    assert under_home("/home/me/x", "/home/me/") == "~/x" && under_home("/home/mex", "/home/me") == "/home/mex"
+}
+
+test "the path list's box does not shrink while someone types, and starts anew when opened again" {
+    let c = bphux.state.Client.new(80, 30)
+    c.connection = .Attached
+    let s = Screen.new("", Outer {})
+    c.overlay = .Some(listing(6, 0))
+    let tall = box_foot(s.frame(c, 0))
+    c.overlay = .Some(listing(1, 0))
+    assert box_foot(s.frame(c, 0)) == tall
+    // A press where the shrunk box would have ended is still on the box.
+    assert s.hit(c, 30, tall - 1) is .Overlay
+    c.overlay = .None
+    let _ = s.frame(c, 0)
+    c.overlay = .Some(listing(1, 0))
+    assert box_foot(s.frame(c, 0)) < tall
 }

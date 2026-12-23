@@ -62,10 +62,10 @@ test "a key mode shows its name and leaves on escape" {
 }
 
 test "an action this client lacks is named" {
-    let r = Rig.new("[keybindings.global]\nF5 = { action = \"popup\", command = \"htop\" }")
+    let r = Rig.new("[keybindings.global]\nF5 = { action = \"switch-host\" }")
     r.send("\x1b[15~")
-    assert r.did.any({ a => if a is .Unsupported { name } { name == "popup" } else { false } })
-    assert r.core.client.notices.len() == 1 && r.core.client.notices[0].text.contains("popup")
+    assert r.did.any({ a => if a is .Unsupported { name } { name == "switch-host" } else { false } })
+    assert r.core.client.notices.len() == 1 && r.core.client.notices[0].text.contains("switch-host")
 }
 
 test "a menu filters, moves and runs" {
@@ -87,8 +87,34 @@ test "a prompt starts with the name and edits it" {
     assert r.core.client.overlay is .Some(o) && o is .Prompt { text, cursor, .. } && text == "old" && cursor == 3
     r.send("\x15new\x1b[200~er\n\x1b[201~\r")
     assert r.did.any({ a => if a is .RenameTab { name } { name == "newer" } else { false } })
+    // An empty name is asked for again, and Escape gives up.
     r.send("\x01,\x15\r")
-    assert !r.did.any({ a => a is .RenameTab { .. } }) && r.core.client.overlay is .None
+    assert !r.did.any({ a => a is .RenameTab { .. } }) && r.core.client.overlay is .Some(.Prompt { .. })
+    assert r.core.client.overlay is .Some(.Prompt { note, .. }) && note == "Enter a name."
+    r.send("x")
+    assert r.core.client.overlay is .Some(.Prompt { note, .. }) && note.is_empty()
+    r.send("\x1b")
+    r.wait(100)
+    assert r.core.client.overlay is .None
+}
+
+test "typing replaces the name a prompt opened with, and any other key keeps it" {
+    let cases = [
+        ("a letter", "n", "n", 1u64), ("a paste", "\x1b[200~new\x1b[201~", "new", 3), ("two letters", "ab", "ab", 2),
+        ("Backspace", "\x7f", "ol", 2), ("Left", "\x1b[D", "old", 2), ("Left, then a letter", "\x1b[Dx", "olxd", 3),
+        ("Home", "\x1b[H", "old", 0), ("Ctrl-U", "\x15", "", 0), ("Up", "\x1b[A", "old", 3), ("Up, then a letter", "\x1b[Ax", "oldx", 4),
+    ]
+    let bad: Vec<str> = []
+    for (name, keys, want, at) in cases {
+        let r = Rig.new("")
+        r.core.client.tabs[0].name = "old"
+        r.send("\x01,")
+        if r.core.client.overlay is .Some(.Prompt { selected, .. }) && !selected { bad.push("${name}: not selected at first") }
+        r.send(keys)
+        let got = if r.core.client.overlay is .Some(.Prompt { text, cursor, selected, .. }) { "${text} at ${cursor}, ${selected}" } else { "no prompt" }
+        if got != "${want} at ${at}, false" { bad.push("${name}: ${got}") }
+    }
+    std.test.assert_eq(std.text.join(bad, "; "), bad.len(), 0)
 }
 
 test "a paste that would run asks first" {

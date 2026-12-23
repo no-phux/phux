@@ -46,9 +46,6 @@ test "small client frames match the Rust codec" {
     out.clear()
     resize_pane(mut out, local(42), 80, 24)
     assert hex(out) == "0000001323010405000000002a02040200500304020018"
-    out.clear()
-    resize_window(mut out, 120, 40)
-    assert hex(out) == "0000000a20010406007800280000"
 }
 
 test "a mouse press matches the Rust codec" {
@@ -89,6 +86,17 @@ test "an organization page names sessions and their live members" {
     assert p.members[0].instance == filled(0x11) && p.next == b"n".to_vec()
 }
 
+test "what a session record says of its project is read, and a torn part is left out" {
+    // Two whole pairs around one whose text is longer than it.
+    let record = std.bytes.Bytes.new()
+    put_field(mut record, 7, unhex("00000001610000000162"))
+    put_field(mut record, 7, unhex("0000000961"))
+    put_field(mut record, 7, unhex("000000016300000000"))
+    let page = std.bytes.Bytes.new()
+    put_field(mut page, 3, record)
+    assert read_page(page.view_of()).sessions[0].attrs == [("a", "b"), ("c", "")]
+}
+
 fn an_entry(n: u8) -> bphux.state.DocEntry { bphux.state.DocEntry { entry: filled(n), key: filled(n) } }
 
 test "split tabs keep their order and default, wherever it sits" {
@@ -97,4 +105,11 @@ test "split tabs keep their order and default, wherever it sits" {
         let d = bphux.state.Doc { groups: [bphux.state.DocGroup { id: filled(9), root: .Leaf { slot } }] }
         assert read_doc(doc_bytes(d))? == d
     }
+}
+
+test "attaching gives the server no size to hold every pane to" {
+    let out = std.bytes.Bytes.new()
+    attach_to(mut out, .Last, 1, 0)
+    // Field 2, six bytes: columns, rows, no pixels.
+    assert hex(out).contains("020406000000000000")
 }
