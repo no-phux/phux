@@ -18,6 +18,9 @@ use super::status::{ClientRef, InputLease, SizeOwner, Status, Unseen};
 
 /// A host: its sessions, the hosts it is linked to, who is connected and
 /// what has yet to end.
+///
+/// A client from which anything is hidden gets the sessions it may see. All
+/// the other lists are empty for it, and stay so.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct HostView {
     /// The host.

@@ -15,11 +15,13 @@ pub(super) const ROWS: &[SettingSpec] = &[
         key: "defaults.shell",
         section: SettingSection::Defaults,
         kind: SettingKind::OptionalText,
-        summary: "Shell for server-spawned panes; unset honors $SHELL",
+        summary: "Shell for server-spawned panes; unset honors the login shell",
         detail: "The program server-spawned panes run when nothing names a command: the \
                  seed session, attach-time session creation, and a SPAWN_RESOURCE whose \
-                 wire frame carries no command. Unset resolves $SHELL at server startup, \
-                 falling back to /bin/sh. A wire command always wins over this default.",
+                 wire frame carries no command. Unset resolves your login shell from the \
+                 passwd database at server startup, then $SHELL, then /bin/sh; an unusable \
+                 passwd shell (empty, nologin, false, or missing) is skipped. A wire command \
+                 always wins over this default.",
         applies: Applies::NextSpawn,
     },
     SettingSpec {

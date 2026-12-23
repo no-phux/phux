@@ -2,6 +2,7 @@
 
 mod build;
 mod downloads;
+mod identity;
 mod native_assets;
 mod ota;
 mod swift;
@@ -72,7 +73,9 @@ impl Host for Fake {
     }
 
     fn apple_environment(&mut self) -> Result<Env> {
-        Ok(Env::new())
+        // An engine for this host, which no iOS build may link.
+        let env = [("HOME", "/home"), ("GHOSTTY_DIR", "/host")];
+        Ok(env.map(|(key, value)| (key.into(), value.into())).into())
     }
 
     fn tailnet(&mut self, out: &Path, env: &Env, sim: bool, release: bool) -> Result<Payload> {

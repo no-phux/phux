@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use phux_core::block::{
-    CloseTarget, Delta, ExternalId, NewBlock, Op, Opaque, Outcome, Payload, Side,
+    CloseTarget, Delta, ExternalId, NewBlock, Op, Opaque, Outcome, Payload, Side, YOUNG_MS,
 };
 use phux_core::{OperationId, SessionLifetime, Stamp};
 use phux_server::org_store::v2::{
@@ -241,19 +241,64 @@ fn store_and_memory_forget_the_same_receipts() {
     server.host.model = phux_core::block::Model::load(rows).unwrap();
     let mut server = Server::on(server.host);
     server.check = false;
-    for later in [10_000, RECEIPT_HORIZON_MS + 2_500] {
+    for later in [YOUNG_MS + 10_000, RECEIPT_HORIZON_MS + 2_500] {
         server.host.now = later;
         server.ok(Op::SessionRename {
             session: work,
             name: format!("at {later}"),
         });
         let before = Stamp(server.host.now.saturating_sub(RECEIPT_HORIZON_MS));
-        let gone = server.host.model.prune_receipts(before, RECEIPT_CAP);
+        let gone = server.prune(before);
         assert!(!gone.is_empty());
         server.assert_kept();
     }
     let left = server.host.model.clone().into_rows().receipts.len();
     assert!(left > 2 && left < RECEIPT_CAP, "{left}");
+}
+
+/// A host that asks again within the hour must hear the first answer, however
+/// much was asked in between.
+#[test]
+fn a_full_receipt_table_keeps_the_last_two_hours() {
+    let mut server = Server::new();
+    server.check = false;
+    let work = server.session("work", SessionLifetime::Persistent);
+    let mut rows = server.host.model.clone().into_rows();
+    let pattern = rows.receipts.pop().unwrap();
+    let now = 10 * YOUNG_MS;
+    // Nine too many: five that are old, the rest younger than two hours.
+    let mut made = Vec::new();
+    for n in 0..RECEIPT_CAP + 9 {
+        let mut receipt = pattern.clone();
+        receipt.operation = OperationId::from_bytes((u128::MAX - n as u128).to_be_bytes());
+        receipt.at = Stamp(now - YOUNG_MS + n as u64 - 5);
+        made.push(receipt.at.as_millis());
+        rows.receipts.push(receipt);
+    }
+    server.host.model = phux_core::block::Model::load(rows).unwrap();
+    let mut server = Server::on(server.host);
+    server.check = false;
+    let mut lengths = Vec::new();
+    for later in [0, 3, 99] {
+        server.host.now = now + later;
+        server.ok(Op::SessionRename {
+            session: work,
+            name: format!("at {later}"),
+        });
+        made.push(server.host.now);
+        server.prune(Stamp(0));
+        server.assert_kept();
+        let kept = server.host.model.clone().into_rows().receipts;
+        let mut kept: Vec<_> = kept.iter().map(|receipt| receipt.at.as_millis()).collect();
+        kept.sort_unstable();
+        // The newest, as many as are young, or as many as there is room for.
+        let young = made.iter().filter(|at| **at >= server.host.now - YOUNG_MS);
+        let most = young.count().max(RECEIPT_CAP);
+        assert!(kept == made[made.len() - most..], "after {later} ms");
+        lengths.push(kept.len());
+    }
+    assert!(lengths[0] > lengths[1] && lengths[1] > RECEIPT_CAP);
+    assert_eq!(lengths[2], RECEIPT_CAP);
 }
 
 #[test]
@@ -271,7 +316,7 @@ fn a_tombstone_goes_after_thirty_days() {
             session: work,
             name: format!("day {days}"),
         });
-        server.host.model.prune_receipts(memory, RECEIPT_CAP);
+        server.prune(memory);
         assert_eq!(server.store.is_gone(block).unwrap(), gone);
     }
 }

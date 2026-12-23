@@ -47,6 +47,7 @@ mod behind;
 mod commit;
 mod conn;
 mod live;
+mod log;
 mod pace;
 mod port;
 mod register;
@@ -55,13 +56,14 @@ mod request;
 mod runs;
 mod said;
 mod sending;
+mod snapshot;
 mod take;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Display;
 
 use phux_core::block::{
-    BlockKey, CreatorGeneration, CreatorName, Effect, Opaque, Outcome, Payload, RunId, Transition,
+    BlockKey, CreatorGeneration, CreatorName, Effect, Opaque, Payload, RunId, Transition,
 };
 use phux_core::{ProcIdentity, Stamp};
 use phux_resource::creator::{
@@ -71,11 +73,13 @@ use phux_resource::creator::{
 pub use ask::Method;
 pub use conn::{BAD_LINES, Line, Outgoing, QUEUED_BYTES, QUEUED_MESSAGES};
 pub use live::{MAX_IDS, MAX_SAVED_TOTAL, SETTLED_ASKS};
+pub use log::{Added, LogKept, LogRead, Logs, LogsKept, MAX_BLOCK_LOG_BYTES, RunKept, RunsDropped};
 pub use pace::{BURST, WRITES_PER_SECOND};
 pub use port::Linked;
 pub use registry::{ConnId, Failed, Registry};
 pub use request::{Asked, May};
 pub use said::{STREAM_BYTES, STREAM_CHUNKS, Said};
+pub use snapshot::{Seen, Snapshot};
 
 /// SHA-256 of a creator's proof. Registrations that share one follow from one
 /// another: they are one line.
@@ -223,23 +227,15 @@ pub trait Around {
 /// What the rest of the server learns.
 #[derive(Debug, Clone)]
 pub enum News {
-    /// Records changed: for the journal and everyone who watches.
+    /// Records changed: for the journal and everyone who watches. How a run
+    /// ended is in its [`RunChanged`](phux_core::block::Event::RunChanged),
+    /// also when its block went with it.
     Committed(Box<Transition>),
     /// A block is no longer shared, and its name must be found nowhere: clear
     /// everything only the server keeps about it, which is its outputs, its
     /// logs and what the journal says of it, and tell every client and hub to
     /// clear theirs.
     Forget(BlockKey),
-    /// A run ended, and how. Core drops the row of most blocks with their
-    /// run, so nothing in the records says it afterwards.
-    Ended {
-        /// The block.
-        block: BlockKey,
-        /// The run.
-        run: RunId,
-        /// How it ended.
-        outcome: Outcome,
-    },
     /// Something for another host, or a process no creator holds.
     Effect(Effect),
     /// What a block is doing or asking has changed.

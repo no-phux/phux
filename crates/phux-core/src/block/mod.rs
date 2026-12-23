@@ -35,6 +35,7 @@
 //! [`Refusal`] and nothing. The server commits [`Applied::transition`] to its
 //! store, mirrors it with [`Model::commit`], then runs the effects.
 
+mod busy;
 mod check;
 mod facts;
 mod geometry;
@@ -55,6 +56,7 @@ mod run;
 mod session;
 mod stored;
 
+pub use busy::{Busy, KEPT_FOR_STOPPING, YOUNG_MS, YOUNG_PER_CALLER, YOUNG_PER_HOST, Young};
 pub use facts::{EndsWith, Facts};
 pub use geometry::neighbors;
 pub use ids::{Alias, BlockRef, HostKey};

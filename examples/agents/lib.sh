@@ -70,19 +70,3 @@ phux() {
 section() {
     printf '\n=== %s ===\n' "$*"
 }
-
-# A deliberate miss must be timeout (124), never a missing server/target.
-phux_expect_timeout() {
-    local rc
-    if phux wait "$@"; then
-        echo "examples/agents: expected a wait timeout, got success" >&2
-        return 1
-    else
-        rc=$?
-    fi
-    if [[ "$rc" -ne 124 ]]; then
-        echo "examples/agents: wait failed unexpectedly (exit $rc)" >&2
-        return "$rc"
-    fi
-    echo "  timed out as expected (exit 124)"
-}

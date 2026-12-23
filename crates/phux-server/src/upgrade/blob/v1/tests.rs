@@ -140,6 +140,7 @@ fn no_carried_field_is_written_with_another_crates_names() -> Checked {
     let sources = [
         read("src/upgrade/blob.rs")?,
         read("src/upgrade/blob/native.rs")?,
+        read("src/upgrade/blob/server.rs")?,
     ];
     // The blob's own types: those it derives serde for.
     let own: Vec<&str> = sources
@@ -186,6 +187,6 @@ fn no_carried_field_is_written_with_another_crates_names() -> Checked {
         }
     }
     assert!(bare.is_empty(), "stored in another crate's words: {bare:?}");
-    assert_eq!(converted, 21, "the check lost sight of the fields");
+    assert_eq!(converted, 27, "the check lost sight of the fields");
     Ok(())
 }

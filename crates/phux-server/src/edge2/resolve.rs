@@ -11,7 +11,7 @@ use phux_protocol::wire::frame::ErrorCode;
 
 use super::answer::{No, reference};
 use super::convert::{Mismatch, same};
-use super::seen::{Seen, Viewer, at};
+use super::seen::{Seen, Viewer};
 
 /// Who asks, and what this host is called.
 #[derive(Debug, Clone, Copy)]
@@ -51,13 +51,14 @@ pub fn resolve(
     model: &Model,
 ) -> Result<Meant, No> {
     let target: Target = words.parse().map_err(|why| unread(&why))?;
+    let viewer = asker.viewer.asking_as(asker.block, model);
     let look = Look {
         said: words,
         target: &target,
         asker,
         seen: Seen {
             model,
-            viewer: asker.viewer,
+            viewer: &viewer,
         },
     };
     if of.is_some() && !matches!(target, Target::Beside(_)) {
@@ -153,15 +154,6 @@ impl<'a> Look<'a> {
         self.no("not_found", &message)
     }
 
-    /// A block by its reference, if the viewer may know of it. The one that
-    /// asks knows of itself.
-    fn find(&self, wanted: BlockRef) -> Option<&'a Block> {
-        if self.asker.block == Some(wanted) {
-            return at(self.seen.model, wanted);
-        }
-        self.seen.by_reference(wanted)
-    }
-
     fn asker(&self) -> Result<&'a Block, No> {
         let Some(asker) = self.asker.block else {
             let message = "phux can't tell which block you are; name one, such as `@7`";
@@ -170,7 +162,7 @@ impl<'a> Look<'a> {
             return Err(no);
         };
         let gone = || self.no("not_found", "your own block is not on this host");
-        self.find(asker).ok_or_else(gone)
+        self.seen.by_reference(asker).ok_or_else(gone)
     }
 
     fn starter(&self) -> Result<&'a Block, No> {
@@ -179,7 +171,7 @@ impl<'a> Look<'a> {
             return Err(self.no("not_found", "no block opened yours"));
         };
         let gone = || self.no("not_found", "the block that opened yours is not here");
-        self.find(*starter).ok_or_else(gone)
+        self.seen.by_reference(*starter).ok_or_else(gone)
     }
 
     /// Every block that touches one side of where a block is, in the tab as
@@ -189,7 +181,7 @@ impl<'a> Look<'a> {
             None => self.asker()?,
             Some(of) => {
                 let gone = || self.no("not_found", "there is no such block to start from");
-                self.find(of).ok_or_else(gone)?
+                self.seen.by_reference(of).ok_or_else(gone)?
             }
         };
         let model = self.seen.model;
@@ -197,7 +189,7 @@ impl<'a> Look<'a> {
         // then has no place it could know of.
         let place = model
             .position(from.key)
-            .filter(|(_, stands_for)| *stands_for == from.key || self.seen.knows(*stands_for));
+            .filter(|(_, stands_for)| self.seen.knows(*stands_for));
         let Some((tab, stands_for)) = place else {
             let message = format!(
                 "{}; say which block to start from",

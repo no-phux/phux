@@ -56,9 +56,9 @@ pub enum Change {
         tab: TabKey,
     },
     /// A block was made or changed, or came into the session. This is only
-    /// what is stored. When it came in with a status, a size, a lease, a
-    /// question or a reason it is down, the server sends each of them next,
-    /// as if it had just changed; until then it has none.
+    /// what is stored. Everything else [`super::BlockView`] has of it, the
+    /// server sends next, each as if it had just changed; until then it has
+    /// none. So a [`Self::Finished`] can be of long ago: go by its time.
     Block(Box<Block>),
     /// A block left the session, or is gone.
     BlockGone {

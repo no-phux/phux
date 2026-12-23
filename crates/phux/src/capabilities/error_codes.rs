@@ -6,9 +6,10 @@ use serde_json::{Value, json};
 
 /// Source files whose `&str` constants are `--json` error codes: the one
 /// closed vocabulary in `phux_client::contract::codes`.
-const SOURCES: [&str; 2] = [
+const SOURCES: [&str; 3] = [
     include_str!("../../../phux-client/src/contract/codes.rs"),
     include_str!("../../../phux-client/src/contract/codes/spatial.rs"),
+    include_str!("../../../phux-client/src/contract/codes/preview.rs"),
 ];
 
 /// `[{ "code", "meaning" }]`, sorted by code. A code two sources share keeps

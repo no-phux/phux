@@ -14,6 +14,7 @@ import { Failure } from "../lib/command.ts";
 import { status } from "../lib/output.ts";
 import { ROOT } from "../lib/repo.ts";
 import { str, table } from "../lib/value.ts";
+import { checkBloodNotice } from "./blood-notice.ts";
 import { output, sh } from "./shell.ts";
 
 const REPO = "anomalyco/blood";
@@ -126,6 +127,7 @@ function compiler(directory: string, pin = readBloodPin()): string {
     step(["git", "init", "-q"], source);
     step(["git", "fetch", "-q", "--depth", "1", `https://github.com/${REPO}`, pin.commit], source);
     step(["git", "checkout", "-q", "--detach", "FETCH_HEAD"], source);
+    checkBloodNotice(source);
     const workspace = join(stage, "workspace");
     step(["sh", "tools/stage-bootstrap-ws.sh", workspace], source);
     const built = join(stage, "built");

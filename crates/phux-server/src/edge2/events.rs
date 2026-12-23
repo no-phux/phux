@@ -15,6 +15,7 @@ use phux_protocol::v2::server::EventSent;
 
 use super::convert::{self, Mismatch, same};
 use super::live::{Departed, Followed, Live};
+use super::news::told;
 use super::seen::{Seen, Viewer};
 use super::view::left;
 
@@ -123,9 +124,29 @@ impl Commit<'_> {
                     changes.push(gone(departed, viewer)?);
                 }
             }
-            out.extend(group(self.after, session, number, changes, self.operation));
+            let events = group(self.after, Some(session), number, changes, self.operation);
+            out.extend(events);
         }
         out.extend(followed.renamed(self.after, live, viewer, self.operation)?);
+        let news = &followed.news;
+        out.extend(news.events(self.after, live, viewer, self.operation)?);
+        for one in &followed.entered {
+            if is.session(one.session).is_none() {
+                continue;
+            }
+            let mut changes = Vec::new();
+            for key in &one.blocks {
+                let new = was.block(*key, one.session).is_none();
+                if let Some(now) = live.blocks.get(key).filter(|_| new && is.knows(*key)) {
+                    for change in now.all(*key) {
+                        changes.extend(told(&change, &is)?);
+                    }
+                }
+            }
+            let number = Number::Live(one.live);
+            let session = Some(one.session);
+            out.extend(group(self.after, session, number, changes, self.operation));
+        }
         out.extend(followed.missed(self.after, live, viewer));
         Ok(out)
     }
@@ -248,7 +269,7 @@ impl Followed {
             let changes = lost.map(|departed| gone(departed, viewer));
             let changes = changes.collect::<Result<_, _>>()?;
             let number = Number::Live(one.live);
-            out.extend(group(model, one.session, number, changes, operation));
+            out.extend(group(model, Some(one.session), number, changes, operation));
         }
         Ok(out)
     }
@@ -295,16 +316,16 @@ fn gone(departed: &Departed, viewer: &Viewer<'_>) -> Result<Change, Mismatch> {
 
 /// The number a change has. Never both.
 #[derive(Clone, Copy)]
-enum Number {
+pub(super) enum Number {
     View(u64),
     Live(u64),
 }
 
-/// One change to a session, as the events that tell of it. A viewer that has
+/// One change to a session, or to the host's lists, as the events that tell of it. A viewer that has
 /// nothing to show for it still gets the number.
-fn group(
+pub(super) fn group(
     model: &Model,
-    session: SessionKey,
+    session: Option<SessionKey>,
     number: Number,
     mut changes: Vec<Change>,
     operation: Option<OperationId>,
@@ -324,7 +345,7 @@ fn group(
         .enumerate()
         .map(|(n, change)| EventSent {
             host: convert::host(model.host()),
-            session: Some(convert::session(session)),
+            session: session.map(convert::session),
             view,
             live,
             event: Box::new(wire::Event {

@@ -80,8 +80,6 @@ impl ServerState {
             }
         }
 
-        let org = self.org();
-
         StateBlob {
             version: BLOB_VERSION,
             listener_fd,
@@ -98,20 +96,7 @@ impl ServerState {
             // What engines carry, each app adds at the cut.
             agent_sessions: Vec::new(),
             metadata: Vec::new(),
-            org: OrgBlob {
-                authority: *org.authority(),
-                // `recent` is advisory and moves with every keystroke; it does
-                // not cross, so typing cannot make the tree look changed.
-                sessions: org
-                    .sessions()
-                    .map(|session| phux_core::Session {
-                        recent: None,
-                        ..session.clone()
-                    })
-                    .collect(),
-                resources: org.resources().cloned().collect(),
-                arrangements: org.arrangements().cloned().collect(),
-            },
+            org: self.org_blob(),
             // Carried by the upgrade itself, with descriptors it owns
             // (`runtime::delegation::carry_delegations`); not part of the
             // tree's identity.
@@ -119,6 +104,28 @@ impl ServerState {
             // Each app's, like `agent_sessions`.
             native_agents: Vec::new(),
             documents: Vec::new(),
+            // Carried by the upgrade itself, as `delegations` are: the time
+            // left never stands still (`runtime::undo_close::carry`).
+            held_closes: Vec::new(),
+        }
+    }
+
+    /// The organization records at the cut.
+    fn org_blob(&self) -> OrgBlob {
+        let org = self.org();
+        OrgBlob {
+            authority: *org.authority(),
+            // `recent` is advisory and moves with every keystroke; it does
+            // not cross, so typing cannot make the tree look changed.
+            sessions: org
+                .sessions()
+                .map(|session| phux_core::Session {
+                    recent: None,
+                    ..session.clone()
+                })
+                .collect(),
+            resources: org.resources().cloned().collect(),
+            arrangements: org.arrangements().cloned().collect(),
         }
     }
 

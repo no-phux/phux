@@ -15,7 +15,7 @@ use super::app::{
 };
 use super::run::{Arg, Env, Host, Layout, Step, clear, cmd, copy, copy_into, glob, write_json};
 use super::tailnet::Payload;
-use crate::paths;
+use crate::{engine, paths};
 
 mod notices;
 
@@ -177,6 +177,21 @@ impl<'a, H: Host> Build<'a, H> {
         Ok(app)
     }
 
+    /// Point the Rust bindings at phux's Blood engine for this target. An
+    /// engine the caller names is for its own host, so it is never used here.
+    fn engine(&mut self) -> Result<()> {
+        let target = pick(self.sim, "ios-sim-arm64", "ios-arm64");
+        for name in engine::OVERRIDES {
+            self.env.remove(name);
+        }
+        let env = &self.env;
+        let command = engine::command(Some(target), &|name| env.get(name).map(Into::into))?;
+        let prefix = engine::prefix(&self.run("engine", 2400, command, true)?)?;
+        engine::check(&prefix)?;
+        self.env.insert(engine::PREFIX.into(), prefix);
+        Ok(())
+    }
+
     /// The staticlib, the native libraries it needs, and its profile.
     pub(crate) fn rust(&mut self, triple: &str) -> Result<(PathBuf, Vec<String>, &'static str)> {
         let profile = pick(self.release, "release", "debug");
@@ -202,6 +217,7 @@ impl<'a, H: Host> Build<'a, H> {
                 .into_iter()
                 .map(str::to_owned),
         );
+        self.engine()?;
         let output = self.step("rust", 2400, command)?;
         let flags = native_static_flags(&output)?;
         if !produced.is_file() {

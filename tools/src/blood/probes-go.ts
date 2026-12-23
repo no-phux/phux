@@ -1,6 +1,6 @@
 // Going somewhere by name: a pane, a line that was found, back to where one was; and clicking what
 // covers the panes. Keys that phux ships unbound are bound by each probe's own config.
-import { focused, has, ready, secondTab, split, type Probe } from "./probe.ts";
+import { focused, has, ready, secondTab, split, width, type Probe } from "./probe.ts";
 import { expect, until, type Client } from "./rig.ts";
 
 const F1 = "\x1bOP";
@@ -89,6 +89,8 @@ export const GO: Record<string, Probe> = {
       await settle();
       await click(c, "Kill pane");
       await has(c, 1);
+      // Typing before the client has let go of the pane would be lost with it.
+      await width(c, first, (cols) => cols > 60, "the other pane to take the room");
       expect((await focused(c, "after")) === first, "the other pane to be left");
     },
   },

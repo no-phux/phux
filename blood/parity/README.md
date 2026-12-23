@@ -10,23 +10,23 @@ just blood-tui attach          # try it: any `phux` arguments work
 
 ## What it does
 
-61 of 63 probes pass; the Rust UI passes all of them.
+71 of 73 probes pass; the Rust UI passes all of them.
 [`items.toml`](./items.toml) ranks everything the Rust UI does. An item works when every
 probe for it passes, and counts as missing while it has none.
 
 | Needed | Works | Missing | Of those, unprobed |
 |---|---|---|---|
 | daily | 46 | 4 | 4 |
-| weekly | 51 | 26 | 22 |
-| seldom | 0 | 70 | 70 |
+| weekly | 53 | 24 | 20 |
+| seldom | 6 | 64 | 64 |
 
 **daily, no probe yet:** `frame:ERROR`, `frame:COMMAND_RESULT`, `frame:METADATA_VALUE`, `config:keybindings.defaults`.
 
 **weekly, failing a probe:** `action:focus-sidebar` (keyboard-in-sidebar), `action:take-input` (take-the-keyboard), `action:give-input` (take-the-keyboard), `overlay:SidebarCursor` (keyboard-in-sidebar).
 
-**weekly, no probe yet:** `frame:BOOTSTRAP_TOMBSTONE`, `frame:HISTORY_REJECTED`, `frame:HISTORY_TOMBSTONE`, `frame:RESOURCE_MOVED`, `action:move-pane`, `action:focus-pane`, `action:agent-fleet`, `action:clear-selection`, `action:copy-text`, `widget:cwd`, `widget:exit`, `config:[chrome]`, `config:chrome.compact-cols`, `config:chrome.compact-rows`, `config:defaults.clipboard-read`, `config:[notifications]`, `config:notifications.blocked`, `config:notifications.done`, `config:notifications.mode`, `config:notifications.from-programs`, `config:notifications.suppress-focused`, `config:notifications.terminal-protocol`.
+**weekly, no probe yet:** `frame:BOOTSTRAP_TOMBSTONE`, `frame:HISTORY_REJECTED`, `frame:HISTORY_TOMBSTONE`, `frame:RESOURCE_MOVED`, `action:agent-fleet`, `action:clear-selection`, `action:copy-text`, `widget:cwd`, `widget:exit`, `config:[chrome]`, `config:chrome.compact-cols`, `config:chrome.compact-rows`, `config:defaults.clipboard-read`, `config:[notifications]`, `config:notifications.blocked`, `config:notifications.done`, `config:notifications.mode`, `config:notifications.from-programs`, `config:notifications.suppress-focused`, `config:notifications.terminal-protocol`.
 
-**seldom, no probe yet:** `frame:BELL`, `frame:DIRECTORY_LISTING`, `frame:PATH_RESULTS`, `action:close-view`, `action:reopen-views`, `action:go-to-directory`, `action:find-path`, `action:insert-path`, `action:delete-empty-session`, `action:organize`, `action:organize-session`, `action:organize-undo`, `action:session-actions`, `action:lock-tab`, `action:unlock-tab`, `action:lock-size`, `action:unlock-size`, `action:next-split-tab`, `action:previous-split-tab`, `action:fork-agent`, `action:agents-filter`, `action:next-unseen`, `action:return-from-attention`, `action:navigate-back`, `action:navigate-forward`, `action:switch-host`, `action:toggle-project-group`, `action:new-worktree`, `action:restore-sessions`, `action:copy-pane-id`, `action:copy-pane-link`, `action:answer-pick`, `action:popup`, `action:signal-terminal`, `action:set-pane`, `action:plugin-action`, `action:plugin-pane`, `action:approvals`, `action:approval-review`, `action:approval-decide`, `action:extension-health`, `action:settings`, `action:report-bug`, `action:rec-mark`, `action:getting-started`, `overlay:SettingsOverlay`, `overlay:PathPicker`, `overlay:PickOverlay`, `overlay:Review`, `overlay:Dialog`, `overlay:ClipboardReadOverlay`, `overlay:OpenUrlOverlay`, `overlay:AgentSignOverlay`, `widget:exec`, `widget:switch`, `widget:help-hints`, `config:[host]`, `config:[[sessions]]`, `config:[[icons]]`, `config:[[plugins]]`, `config:sidebar.agents-share`, `config:sidebar.hosts`, `config:sidebar.hosts-refresh-secs`, `config:sidebar.recent-first`, `config:chrome.dim-unfocused`, `config:chrome.new-tab-after-current`, `config:notifications.sound`, `config:[update]`, `config:update.check`, `config:defaults.lock-size`.
+**seldom, no probe yet:** `frame:BELL`, `frame:DIRECTORY_LISTING`, `frame:PATH_RESULTS`, `action:go-to-directory`, `action:find-path`, `action:insert-path`, `action:delete-empty-session`, `action:organize`, `action:organize-session`, `action:organize-undo`, `action:session-actions`, `action:lock-tab`, `action:unlock-tab`, `action:lock-size`, `action:unlock-size`, `action:next-split-tab`, `action:previous-split-tab`, `action:fork-agent`, `action:agents-filter`, `action:next-unseen`, `action:return-from-attention`, `action:switch-host`, `action:toggle-project-group`, `action:new-worktree`, `action:restore-sessions`, `action:answer-pick`, `action:popup`, `action:signal-terminal`, `action:set-pane`, `action:plugin-action`, `action:plugin-pane`, `action:approvals`, `action:approval-review`, `action:approval-decide`, `action:extension-health`, `action:settings`, `action:report-bug`, `action:rec-mark`, `action:getting-started`, `overlay:SettingsOverlay`, `overlay:PathPicker`, `overlay:PickOverlay`, `overlay:Review`, `overlay:Dialog`, `overlay:ClipboardReadOverlay`, `overlay:OpenUrlOverlay`, `overlay:AgentSignOverlay`, `widget:exec`, `widget:switch`, `widget:help-hints`, `config:[host]`, `config:[[sessions]]`, `config:[[icons]]`, `config:[[plugins]]`, `config:sidebar.agents-share`, `config:sidebar.hosts`, `config:sidebar.hosts-refresh-secs`, `config:sidebar.recent-first`, `config:chrome.dim-unfocused`, `config:chrome.new-tab-after-current`, `config:notifications.sound`, `config:[update]`, `config:update.check`, `config:defaults.lock-size`.
 
 ## phux's own end-to-end tests
 

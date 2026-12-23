@@ -33,6 +33,8 @@ mod layout_edits_e2e;
 mod pair_enable_e2e;
 mod pane_scope_e2e;
 mod plugin_startup_e2e;
+#[cfg(feature = "line2")]
+mod preview_upgrade_e2e;
 mod producer_kit_e2e;
 mod program_resume_e2e;
 mod project_link_e2e;

@@ -86,12 +86,27 @@ pub fn snapshot_dir(source: &Path) -> PathBuf {
 /// [`SnapshotError`]; no snapshot was published, unless syncing `dir` after
 /// the final rename is what failed.
 pub fn snapshot(source: &Path, dir: &Path, label: &str) -> Result<PathBuf, SnapshotError> {
-    snapshot_with(source, dir, label, &mut || Ok(()))
+    let conn = || open_read_only(source);
+    snapshot_with(&conn, dir, label, &mut || Ok(()))
 }
 
-/// [`snapshot`], calling `copied` after each copy and before its check.
+/// [`snapshot`] of a store another process has open now, without so much as
+/// touching the files SQLite keeps beside it. [`snapshot`] would make them
+/// when they are missing.
+///
+/// # Errors
+///
+/// As [`snapshot`], and [`SnapshotError::Sqlite`] when nobody has the store
+/// open.
+pub fn snapshot_in_use(source: &Path, dir: &Path, label: &str) -> Result<PathBuf, SnapshotError> {
+    let conn = || open_untouched(source);
+    snapshot_with(&conn, dir, label, &mut || Ok(()))
+}
+
+/// Copy what `open` gives, calling `copied` after each copy and before its
+/// check.
 fn snapshot_with(
-    source: &Path,
+    open: &dyn Fn() -> rusqlite::Result<Connection>,
     dir: &Path,
     label: &str,
     copied: &mut dyn FnMut() -> rusqlite::Result<()>,
@@ -101,7 +116,7 @@ fn snapshot_with(
         source,
     };
     check_label(label).map_err(in_dir)?;
-    let conn = open_read_only(source)?;
+    let conn = open()?;
     create_private_dir(dir).map_err(in_dir)?;
     for _ in 0..ATTEMPTS {
         let version = data_version(&conn)?;
@@ -138,6 +153,28 @@ fn check_label(label: &str) -> io::Result<()> {
 fn open_read_only(path: &Path) -> rusqlite::Result<Connection> {
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let conn = Connection::open_with_flags(path, flags)?;
+    conn.busy_timeout(Duration::from_secs(5))?;
+    Ok(conn)
+}
+
+/// Read-only, down to the memory SQLite shares between processes.
+/// <https://www.sqlite.org/uri.html#urireadonlyshm>
+fn open_untouched(path: &Path) -> rusqlite::Result<Connection> {
+    use std::fmt::Write as _;
+
+    let mut uri = String::from("file:");
+    for &byte in path.as_os_str().as_bytes() {
+        if byte.is_ascii_alphanumeric() || b"/-_.~".contains(&byte) {
+            uri.push(char::from(byte));
+        } else {
+            let _ = write!(uri, "%{byte:02X}");
+        }
+    }
+    uri.push_str("?mode=ro&readonly_shm=1");
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
+        | OpenFlags::SQLITE_OPEN_NO_MUTEX
+        | OpenFlags::SQLITE_OPEN_URI;
+    let conn = Connection::open_with_flags(uri, flags)?;
     conn.busy_timeout(Duration::from_secs(5))?;
     Ok(conn)
 }

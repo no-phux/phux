@@ -330,6 +330,11 @@ impl ServerState {
     }
 
     /// The closes waiting out their undo time.
+    pub(crate) const fn held_closes(&self) -> &crate::runtime::undo_close::Held {
+        &self.held_closes
+    }
+
+    /// The same, to change.
     pub(crate) const fn held_closes_mut(&mut self) -> &mut crate::runtime::undo_close::Held {
         &mut self.held_closes
     }
