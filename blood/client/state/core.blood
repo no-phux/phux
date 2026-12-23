@@ -40,6 +40,12 @@ pub struct Core {
     pub reads: Copies = .Deny,
     reading: Option<Reading> = .None,
     declines: bool = false,
+    /// The link request on screen, and when one was last turned down.
+    link: Option<(PaneId, u64)> = .None,
+    link_no_ns: Option<u64> = .None,
+    pub opening: Option<Opening> = .None,
+    /// How this client attaches: `bphux.VIEWER`, `bphux.TAKE` or 0.
+    pub role: u8 = 0,
     finding: Option<Finding> = .None,
     finding_run: u64 = 0,
     /// A search that is done, for the event loop to take.
@@ -58,6 +64,11 @@ pub struct Core {
     session: Vec<u8> = [],
     ephemeral: bool = false,
     members: Vec<Member> = [],
+    peers: Vec<Peer> = [],
+    /// The durable key of each session, by its live number.
+    keys: Vec<(u32, Vec<u8>)> = [],
+    /// Finished agents the person saw before this attach: `seen_here` of the one before.
+    pub visited: Vec<PaneId> = [],
     edits: Vec<Edit> = [],
     /// The pages read so far.
     page: Page,
@@ -78,6 +89,8 @@ pub struct Core {
 /// How long a pane says who typed into it; faded for the second half.
 const TYPED_NS: u64 = 1600000000
 const NOTICE_NS: u64 = 4000000000
+/// A pane that printed this recently is left alone.
+const PACK_NS: u64 = 1000000000
 const AGENT_KEY: str = "phux.agent/v1"
 const OCCUPANT_KEY: str = "phux.pane-occupant/v1"
 
@@ -131,7 +144,7 @@ fn Core.member_of(c: Core, id: PaneId) -> Option<view Member> {
 fn Core.adopt(mut c: Core, id: PaneId) {
     c.client.panes.push(Pane { id: id.clone(), replica: bphux.Replica.new(80, 24), started_ns: .Some(c.now_ns) })
     let n = c.ask(.Plain { what: "Could not show a pane" })
-    bphux.attach_pane(mut c.out, n, id)
+    bphux.attach_pane(mut c.out, n, id, c.role)
     c.follow(id)
 }
 
@@ -251,6 +264,8 @@ pub fn Core.settle(mut c: Core) {
     }
     if !(c.client.connection is .Attached) { return }
     c.settle_reading()
+    c.settle_link()
+    c.pack_history()
     let focus: Option<PaneId> = if c.client.focused { match c.client.focus() { .Some(p) => .Some(p.to_owned()), .None => .None } } else { .None }
     if focus is .Some(p) { if c.pane_at(p) is .Some(i) { c.client.panes[i].seen = true } }
     if focus != c.told {
@@ -262,6 +277,16 @@ pub fn Core.settle(mut c: Core) {
         c.told = move focus
     }
     if !c.edits.is_empty() && !c.waiting.any({ w => w.why is .Page | .Layout | .Replace { .. } }) { c.write_layout() }
+}
+
+/// Packs a little of the history nobody reads, a page or two a round, so that it costs no wait.
+/// Copy mode reads it row by row, which packed pages are slow at.
+fn Core.pack_history(mut c: Core) {
+    let copied: Option<PaneId> = if c.client.copy is .Some(x) { .Some(x.pane.clone()) } else { .None }
+    for i in 0..c.client.panes.len() {
+        if copied == .Some(c.client.panes[i].id.clone()) || c.now_ns < c.client.panes[i].printed_ns + PACK_NS { continue }
+        if c.client.panes[i].replica.screen.compress_cold_scrollback(2).pages_compressed > 0 { return }
+    }
 }
 
 fn Core.write_layout(mut c: Core) {
@@ -278,6 +303,7 @@ pub fn Core.wake(c: Core) -> Option<u64> {
     let at: Option<u64> = .None
     for n in c.client.notices { at = .Some(std.num.min(at ?? n.until_ns, n.until_ns)) }
     if c.reading is .Some(r) { if r.asked { at = .Some(std.num.min(at ?? (r.since_ns + READING_NS), r.since_ns + READING_NS)) } }
+    if c.client.overlay is .Some(.Link { link }) { at = .Some(std.num.min(at ?? link.until_ns, link.until_ns)) }
     for p in c.client.panes {
         if p.typed_by.is_empty() { continue }
         let next = p.typed_ns + (if p.typed_faded { TYPED_NS } else { TYPED_NS / 2 })

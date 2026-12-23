@@ -69,7 +69,8 @@ fn be(value: u64, width: u64) -> std.bytes.Bytes {
 }
 
 /// Offers one Terminal profile: a synthesized-VT bootstrap, then the program's own bytes.
-pub fn hello(mut out: std.bytes.Bytes, name: str) {
+/// `opens`: a link opened here reaches the person.
+pub fn hello(mut out: std.bytes.Bytes, name: str, opens: bool) {
     let caps = std.bytes.Bytes.new()
     // Color, underline and input capabilities as phux's own CLI client sends them.
     caps.push_bytes([0, 5, 7, 3, 1, 0, 0])
@@ -85,6 +86,7 @@ pub fn hello(mut out: std.bytes.Bytes, name: str) {
     put_field(mut body, 3, be(0, 2))
     put_field(mut body, 4, be(0, 2))
     put_field(mut body, 5, caps)
+    if opens { put_field(mut body, 14, [1]) }
     // This client reaches the clipboard of the person at it.
     put_field(mut body, 15, [1])
     put_frame(mut out, HELLO, body)

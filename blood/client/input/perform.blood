@@ -95,6 +95,8 @@ fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
         "previous-split-tab" => .Some(.PreviousSplitTab),
         "toggle-zoom" => .Some(.ToggleZoom),
         "sync-panes" => .Some(.ToggleSync),
+        "take-input" => .Some(.TakeInput),
+        "give-input" => .Some(.GiveInput),
         "display-panes" => .Some(.Show { overlay: .PaneNumbers }),
         "signal-terminal" => if signal_of(a) is .Some(signal) { .Some(.Signal { signal }) } else { .Some(unsupported("signal-terminal without a signal")) },
         "copy-pane-id" => if focus is .Some(p) { .Some(.CopyText { text: pane_label(p) }) } else { .None },

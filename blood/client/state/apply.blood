@@ -4,6 +4,10 @@ namespace bphux.state
 /// Applies one frame: `kind` and the body after it.
 pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
     if kind == bphux.ATTACHED { c.attached(body)? }
+    else if kind == bphux.HELLO_OK {
+        // It would take a viewer for someone who may type.
+        if c.role != 0 && !bphux.has_roles(body) { c.client.connection = .Ended { why: "this server is too old for --viewer and --take; attach without them, or upgrade the server" } }
+    }
     else if kind == bphux.DETACHED { c.finish(detach_reason(bphux.uint(body, 1))) }
     else if kind == bphux.EVENT { c.event(body)? }
     else if kind == bphux.COMMAND_RESULT { c.answer(bphux.uint(body, 1).to_u32(), bphux.field(body, 2) ?? b"")? }
@@ -57,6 +61,7 @@ fn Core.pane_frame(mut c: Core, i: u64, kind: u8, body: [u8]) {
         return
     }
     let before = c.client.panes[i].replica.seq
+    c.client.panes[i].printed_ns = c.now_ns
     c.client.panes[i].replica.apply(kind, body)
     if kind == bphux.RESOURCE_OUTPUT && c.client.panes[i].replica.seq != before {
         let id = c.client.panes[i].id.clone()
@@ -68,7 +73,7 @@ fn Core.pane_frame(mut c: Core, i: u64, kind: u8, body: [u8]) {
         c.client.panes[i].replica.failure = ""
         let id = c.client.panes[i].id.clone()
         let n = c.ask(.Plain { what: "Could not show a pane" })
-        bphux.attach_pane(mut c.out, n, id)
+        bphux.attach_pane(mut c.out, n, id, c.role)
     }
 }
 
@@ -159,6 +164,13 @@ fn Core.event(mut c: Core, body: [u8]) fails { std.Malformed } {
         if tag == 0x09 { c.asked(i, v) } else if v.len() > 0 && v[0] == 0 { c.wants_clipboard(id) } else { c.program_copy(id, bphux.read_opt_text(v, mut from)?) }
         return
     }
+    if tag == 0x22 {
+        let .Some(id) = bphux.pane_field(body, 1) else { return }
+        let from: u64 = 0
+        let request = bphux.read_uint(v, mut from, 8)?
+        c.asks_link(id, request, bphux.read_text(v, mut from)?)
+        return
+    }
     if tag == 0x02 || tag == 0x0a {
         let .Some(id) = bphux.pane_field(body, 1) else { return }
         let .Some(i) = c.pane_at(id) else { return }
@@ -186,8 +198,11 @@ fn Core.metadata_changed(mut c: Core, body: [u8]) fails { std.Malformed } {
 
 /// Both records are JSON objects, absent when the pane has no agent or its program is not known.
 fn Core.record(mut c: Core, id: PaneId, key: str, json: [u8]) {
-    let .Some(i) = c.pane_at(id) else { return }
     let v = std.json.decode_bytes<std.json.Value>(json) ?? std.json.Value.Null
+    let .Some(i) = c.pane_at(id) else {
+        if key == AGENT_KEY { c.peer_state(id, word(v, "state")) }
+        return
+    }
     if key == OCCUPANT_KEY {
         c.client.panes[i].foreground = word(v, "foreground")
         c.client.panes[i].asker_gone = yes(v, "is_pane_shell") && !yes(v, "line_mode")
@@ -269,8 +284,10 @@ fn Core.paged(mut c: Core, move p: Page) {
     let all = std.mem.replace(mut c.page, Page {})
     c.members = move all.members
     let key: Vec<u8> = []
+    c.keys.clear()
     for s in all.sessions {
         if s.live is .Some(id) {
+            c.keys.push((id, s.key.clone()))
             for i in 0..c.client.sessions.len() { if c.client.sessions[i].id == id { c.client.sessions[i].name = s.name.clone() } }
             if s.key != all.inbox && c.client.sessions.find_index({ x => x.id == id }) is .None { c.client.sessions.push(SessionRow { id, name: s.name.clone() }) }
             if id == c.client.session.id {
@@ -282,6 +299,7 @@ fn Core.paged(mut c: Core, move p: Page) {
         }
     }
     c.client.sessions.retain { x => all.sessions.any { s => s.live == .Some(x.id) } }
+    c.watch_peers()
     if key.is_empty() {
         c.doc = Doc {}
         c.place()

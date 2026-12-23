@@ -12,6 +12,9 @@ struct Ui {
     drawn_ns: u64 = 0,
     dirty: bool = true,
     known: Vec<Known> = [],
+    /// Where first steps are recorded, and what is still to be said about them.
+    state: str,
+    moment: Moment = .None,
 }
 
 /// The config at `$XDG_CONFIG_HOME/phux/config.toml` and the files it extends, oldest first.
@@ -24,7 +27,7 @@ fn config_layers(mut problems: Vec<str>) -> Vec<str> needs { std.sys.Env, std.sy
 fn Ui.open() -> Ui needs { std.sys.Env, std.sys.Fs } {
     let problems: Vec<str> = []
     let layers = config_layers(mut problems)
-    let ui = Ui { input: bphux.input.Input.layered(layers), look: Look.open(layers) }
+    let ui = Ui { input: bphux.input.Input.layered(layers), look: Look.open(layers), state: state_dir() }
     problems.append_move(std.mem.take(mut ui.input.problems))
     ui.input.problems = move problems
     ui.look.keys(ui.input)
@@ -64,6 +67,7 @@ fn Ui.report(mut ui: Ui, mut core: bphux.state.Core) {
 /// Keys typed ahead of a session that is still coming stay queued for it.
 fn Ui.handle(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { std.os.Errno } {
     let now = core.now_ns
+    if core.placed && ui.moment != .None { greet(mut ui.moment, ui.state, ui, mut core); ui.dirty = true }
     if ui.input.wake() is .Some(at) {
         if now >= at { for a in ui.input.tick(core.client, now) { core.act(a); ui.dirty = true } }
     }
