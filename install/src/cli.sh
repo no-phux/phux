@@ -266,7 +266,7 @@ install_cli() {
 
 # Install the release's signed phux Server.app beside the CLI, into
 # ~/Library/Application Support/sh.phux/Server/Versions/<release>
-# (v<version>, or next.<commit> on next), point Versions/Current at it, and
+# (v<version>, or <channel>.<commit> on next and blood), point Versions/Current at it, and
 # keep only the release Current named before. The server starts through
 # Versions/Current so macOS privacy grants survive updates
 # (docs/install.md#macos-permissions); phux update does the same.

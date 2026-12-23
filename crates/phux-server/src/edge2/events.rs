@@ -309,6 +309,8 @@ fn group(
     mut changes: Vec<Change>,
     operation: Option<OperationId>,
 ) -> Sent {
+    // Nor is it told by which request: that would name something hidden.
+    let operation = operation.filter(|_| !changes.is_empty());
     if changes.is_empty() {
         changes.push(Change::Other);
     }

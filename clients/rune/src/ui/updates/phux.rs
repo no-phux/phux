@@ -7,7 +7,7 @@ use super::{Desk, Toggle, Tokens, secondary, toggle};
 use crate::ui::Paint;
 use crate::ui::pressable;
 
-/// The release channel: one choice of three, drawn as an OWN segmented
+/// The release channel: one choice, drawn as an OWN segmented
 /// control. Kit `SegmentedControl` is fixed at 28 points, under the 44
 /// point target every choice here keeps (DEVELOP.md, "Kit deviations");
 /// each choice is a radio, so the group reads as one.
@@ -20,6 +20,7 @@ fn channel_picker(desk: &Desk, t: &Tokens) -> El {
         ("phux-channel-installed", "Follow installed", None),
         ("phux-channel-stable", "Stable", Some(Channel::Stable)),
         ("phux-channel-next", "Next", Some(Channel::Next)),
+        ("phux-channel-blood", "Blood", Some(Channel::Blood)),
     ];
     row()
         .w_full()
@@ -108,7 +109,7 @@ pub(super) fn settings(desk: &Desk, t: &Tokens) -> El {
                 .color(t.roles.text.text.paint()),
         )
         .child(channel_picker(desk, t))
-        .child(note("Stable: tested releases. Next: the newest version that passed its checks, often daily. Follow installed keeps what the phux command line already uses. Changing this checks for updates; it doesn't install anything. This app has its own updates.".to_owned()));
+        .child(note("Stable: tested releases. Next: the newest version that passed its checks, often daily. Blood: the same, on the new Blood terminal engine. Follow installed keeps what the phux command line already uses. Changing this checks for updates; it doesn't install anything. This app has its own updates.".to_owned()));
     if updater.staged.is_some() || updater.pending_handoff {
         body = body.child(note(
             "Finish the pending update or server handoff before changing channels.".to_owned(),

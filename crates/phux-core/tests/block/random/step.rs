@@ -4,6 +4,9 @@
 use phux_core::block::Side;
 use proptest::prelude::*;
 
+use super::heirs::{Heir, Wrong};
+use super::later::{Later, Wait};
+
 /// Which of several. Past [`GHOSTS`] it is one that is gone.
 #[derive(Debug, Clone, Copy)]
 pub struct Pick(pub u8);
@@ -189,6 +192,9 @@ pub enum Act {
     Facts(Pick, u8),
     /// 0: it ended, 1: it never started, 2: archived, 3: not shared.
     Withdraw(Pick, u8, Voice),
+    /// Ids nobody can miss are forgotten, after 90 days if it says so, and once
+    /// the answers kept for retries are gone.
+    ForgetIds(bool, u8),
     /// A client of 1.x sends the whole layout of a session: its tabs turned
     /// round this far, one block fewer, one tab more; as it is or was.
     Arrange {
@@ -239,6 +245,8 @@ pub enum Act {
     Import(Option<Pick>, bool),
     /// A host link carries one message.
     Mail(Pick),
+    Heir(Heir),
+    Later(Later),
 }
 
 /// One thing that happens on one host.
@@ -397,6 +405,46 @@ fn word() -> impl Strategy<Value = Word> {
     ]
 }
 
+fn later() -> impl Strategy<Value = Later> {
+    let again = prop_oneof![1 => Just(Ok(())), 2 => any::<bool>().prop_map(Err)];
+    let wait = prop_oneof![
+        2 => Just(Wait::No),
+        3 => prop_oneof![Just(1), Just(99)].prop_map(Wait::Long),
+        1 => Just(Wait::Almost),
+        1 => Just(Wait::Answers),
+    ];
+    (pick(), sometimes(any::<bool>()), wait, again).prop_map(|(block, chosen, wait, again)| Later {
+        block,
+        chosen,
+        wait,
+        again,
+    })
+}
+
+fn heir() -> impl Strategy<Value = Heir> {
+    let wrong = prop_oneof![Just(Wrong::Same), Just(Wrong::Away), Just(Wrong::Asks)];
+    let says = prop_oneof![
+        3 => word().prop_map(Ok),
+        1 => (0..4_u8).prop_map(Err),
+    ];
+    (
+        pick(),
+        any::<bool>(),
+        prop::bool::weighted(0.3),
+        any::<bool>(),
+        rarely(wrong),
+        says,
+    )
+        .prop_map(|(run, stopped, restarted, gone, wrong, says)| Heir {
+            run,
+            stopped,
+            restarted,
+            gone,
+            wrong,
+            says,
+        })
+}
+
 /// Making sessions, tabs and blocks.
 fn making() -> impl Strategy<Value = Act> {
     let on = prop_oneof![
@@ -467,6 +515,7 @@ fn hearing() -> impl Strategy<Value = Act> {
             .prop_map(|(b, p, r, v)| Act::Rebind(b, p, r, v)),
         2 => (pick(), 0..5_u8).prop_map(|(b, f)| Act::Facts(b, f)),
         2 => (pick(), 0..4_u8, voice()).prop_map(|(b, w, v)| Act::Withdraw(b, w, v)),
+        1 => (prop::bool::weighted(0.8), 0..4_u8).prop_map(|(d, n)| Act::ForgetIds(d, n)),
     ]
 }
 
@@ -505,6 +554,8 @@ fn links() -> impl Strategy<Value = Act> {
         3 => (new(), at(), on).prop_map(|(n, a, o)| Act::Open(n, a, o, Voice::Server)),
         2 => close,
         4 => pick().prop_map(Act::Mail),
+        3 => heir().prop_map(Act::Heir),
+        3 => later().prop_map(Act::Later),
         1 => (pick(), Just(Again::Same)).prop_map(|(o, a)| Act::Retry(o, a)),
     ]
 }

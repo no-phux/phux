@@ -159,7 +159,10 @@ fn a_lost_counter_goes_past_the_runs_of_blocks_that_are_gone() {
     let mut run = server.host.model.block(block).unwrap().run.clone().unwrap();
     run.generation = CreatorGeneration(1 << 40);
     let mut closed = server.host.ok(close(CloseTarget::Block(block), 0));
-    closed.transition.deltas.push(Delta::PastRun(block, run));
+    closed
+        .transition
+        .deltas
+        .push(Delta::PastRun(block, run.into()));
     server.commit(&closed.transition);
     let path = server.path();
     let (_dir, _, now) = server.stop();

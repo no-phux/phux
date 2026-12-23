@@ -2,9 +2,11 @@
 
 mod announcing;
 mod closing;
+mod coming_back;
 mod edges;
 mod forgetting;
 mod host;
+mod leaving;
 mod line1;
 mod opening;
 mod organizing;

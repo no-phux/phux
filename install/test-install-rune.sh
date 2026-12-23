@@ -256,6 +256,7 @@ serve
 refused 'unrelated' --applications-dir "$TMP/other"
 refused 'combine with --app' --desktop --channel next
 refused 'combine with --app' --channel next
+refused 'combine with --app' --channel blood
 refused 'combine with --app' --version 1.2.3
 # A feed from before arm64 Linux builds names no digest for it.
 feed "$(printf 'c%.0s' {1..64})" "$VERSION" none

@@ -3,10 +3,11 @@
 use super::answer::{Effect, Refusal};
 use super::work::Work;
 use crate::activation::ProcIdentity;
+use crate::block::facts::EndsWith;
 use crate::block::ids::{BlockRef, HostKey};
 use crate::block::open::Extra;
 use crate::block::record::{Block, Home};
-use crate::block::run::{PendingStop, RunState};
+use crate::block::run::{PendingStop, Run, RunState};
 use crate::keys::{BlockKey, CreatorGeneration, OperationId, RunId};
 
 impl PendingStop {
@@ -44,6 +45,30 @@ impl Work<'_> {
         })
     }
 
+    /// Whoever has a run now is asked to stop it, if someone wanted that: the
+    /// one before may never have heard.
+    pub(super) fn ask_again_to_stop(&mut self, key: BlockKey) -> Result<(), Refusal> {
+        let block = self.block(key)?;
+        let run = block.run.as_ref();
+        if run.is_some_and(|run| run.state == RunState::Stopping) {
+            let force = run.is_some_and(|run| run.killed_at_once());
+            self.effects.extend(self.stop(block, force));
+        }
+        Ok(())
+    }
+
+    /// A server found a program of the one before it that was to be stopped.
+    /// Nobody resumes what the server itself runs, so it is asked now.
+    pub(super) fn stop_what_was_found(&mut self, key: BlockKey) -> Result<(), Refusal> {
+        let block = self.block(key)?;
+        let found = |run: &Run| run.proc.is_some() && run.stop.is_some();
+        let run = block.run.as_ref().filter(|run| found(run));
+        if let Some(run) = run.filter(|_| block.facts.ends_with == EndsWith::Server) {
+            self.effects.extend(self.stop(block, run.killed_at_once()));
+        }
+        Ok(())
+    }
+
     /// Stop the run of a block of this host whose record is about to go, and
     /// keep that as owed until someone says it ended: after a crash nothing
     /// else would know there is a program to look for.
@@ -57,6 +82,7 @@ impl Work<'_> {
         let Some(run) = block.run.clone().filter(|run| run.state.may_be_running()) else {
             return;
         };
+        let force = force || run.killed_at_once();
         let stop = PendingStop {
             block: block.key,
             creator: block.made_by.creator.clone(),
@@ -90,6 +116,9 @@ impl Work<'_> {
         };
         if let Some(claimed) = generation {
             self.not_held(key, &stop.creator, &stop.run, claimed)?;
+            if claimed < stop.run.generation {
+                return Err(Refusal::NotTheOwner);
+            }
         }
         if self.caller.is_server() {
             return Ok(Some(stop));

@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use phux_core::block::{BlockKey, RunId};
 use phux_resource::creator::{
@@ -9,44 +10,65 @@ use phux_resource::creator::{
 };
 use tokio::sync::Notify;
 
+use super::behind::Behind;
 use super::{QUEUED_BYTES, QUEUED_MESSAGES};
 
 /// Most chunks of one stream that wait, and their bytes. What goes over that
 /// is dropped, and the stream starts over from a new picture.
+///
+/// This and [`STREAM_BYTES`] are estimates, not measured. The server's log
+/// names the block ("starts over"), once a minute for one creator at most.
 pub const STREAM_CHUNKS: usize = 256;
 
-/// See [`STREAM_CHUNKS`].
+/// See [`STREAM_CHUNKS`]. An estimate too.
 pub const STREAM_BYTES: usize = 1024 * 1024;
+
+/// How often the log says that a stream starts over.
+const LOG_EVERY: Duration = Duration::from_secs(60);
 
 /// What a linked creator said and the registry has not heard yet.
 ///
 /// It is bounded. A stream that says too much starts over from a new picture,
-/// and a snapshot is only ever there once, the newest. Everything else has to
+/// and of a snapshot, a state or what is saved only the newest is there. Everything else has to
 /// arrive: a creator that says more of it than fits is given up, as a program
 /// that sends more than its credit is.
 #[derive(Debug, Clone)]
 pub struct Said(pub(super) Arc<Queue>);
 
 impl Said {
-    /// The next message, for [`super::Registry::hear`]. Take one only while
-    /// [`super::Registry::takes_more`] says so. `None` once the creator said
-    /// more than fits: its connection is over then
-    /// ([`super::Registry::disconnected`]).
-    pub async fn next(&self) -> Option<ToCore> {
+    /// Wait until the creator said something more, for
+    /// [`super::Registry::listen`]. `false` once it said more than fits: its
+    /// connection is over then ([`super::Registry::disconnected`]).
+    pub async fn more(&self) -> bool {
         loop {
             let added = self.0.added.notified();
             {
                 let mut waiting = self.0.lock();
-                if let Some(message) = waiting.take() {
-                    self.0.taken.notify_waiters();
-                    return Some(message);
+                if std::mem::take(&mut waiting.is_new) {
+                    return true;
                 }
                 if waiting.is_over {
-                    return None;
+                    return false;
                 }
             }
             added.await;
         }
+    }
+
+    /// The next message the registry can take. While nothing can be stored
+    /// (`may_store` is false, or `held` waits for that) it is one that needs
+    /// no storing and does not depend on one that does.
+    pub(super) fn take(&self, may_store: bool, held: Option<&ToCore>) -> Option<ToCore> {
+        let mut waiting = self.0.lock();
+        let next = waiting.next(may_store && held.is_none(), held)?;
+        let message = waiting.take(next);
+        drop(waiting);
+        self.0.taken.notify_waiters();
+        message
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.0.lock().messages.is_empty()
     }
 }
 
@@ -66,11 +88,15 @@ struct Waiting {
     /// Messages that have to arrive, and their bytes.
     count: usize,
     bytes: usize,
+    /// It said something since the server last looked.
+    is_new: bool,
     /// It said more than fits.
     is_over: bool,
     streams: BTreeMap<StreamKey, Stream>,
     /// Streams that need a new picture and nobody was asked for one yet.
     blank: VecDeque<(RunAt, Tag)>,
+    /// When the log last said that a stream starts over.
+    logged: Option<Instant>,
 }
 
 #[derive(Debug)]
@@ -113,8 +139,22 @@ impl Blank {
 }
 
 impl Waiting {
-    fn take(&mut self) -> Option<ToCore> {
-        let entry = self.messages.pop_front()?;
+    fn next(&self, may_store: bool, held: Option<&ToCore>) -> Option<usize> {
+        let mut behind = Behind::default();
+        if let Some(held) = held {
+            behind.add(held);
+        }
+        self.messages.iter().position(|entry| {
+            let is_next = may_store || behind.lets_pass(&entry.message);
+            if !is_next {
+                behind.add(&entry.message);
+            }
+            is_next
+        })
+    }
+
+    fn take(&mut self, at: usize) -> Option<ToCore> {
+        let entry = self.messages.remove(at)?;
         let Some(key) = entry.stream else {
             self.count -= 1;
             self.bytes -= entry.size;
@@ -132,12 +172,10 @@ impl Waiting {
 
     fn add(&mut self, message: ToCore) {
         let size = size_of(&message);
-        if let Some((at, output)) = snapshot_of(&message) {
-            // Only the newest value of a snapshot counts.
-            let old = self.messages.iter().position(|entry| {
-                let of = snapshot_of(&entry.message);
-                of.is_some_and(|(of, name)| (of, name) == (at, output))
-            });
+        if let Some(what) = replaced_by(&message) {
+            // Only the newest counts.
+            let mut waiting = self.messages.iter();
+            let old = waiting.position(|entry| replaced_by(&entry.message).as_ref() == Some(&what));
             if let Some(old) = old.and_then(|old| self.messages.remove(old)) {
                 self.count -= 1;
                 self.bytes -= old.size;
@@ -189,9 +227,15 @@ impl Queue {
         self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Something was said.
+    fn tell(&self) {
+        self.lock().is_new = true;
+        self.added.notify_one();
+    }
+
     pub(super) fn add(&self, message: ToCore) {
         self.lock().add(message);
-        self.added.notify_one();
+        self.tell();
     }
 
     /// The next change of a stream.
@@ -207,7 +251,7 @@ impl Queue {
         if stream.chunks < STREAM_CHUNKS && stream.bytes + size <= STREAM_BYTES {
             waiting.add_to_stream(at, output, Item::Chunk { seq, body }, size);
             drop(waiting);
-            self.added.notify_one();
+            self.tell();
             return;
         }
         stream.blank = Some(Blank {
@@ -216,8 +260,17 @@ impl Queue {
         });
         waiting.clear(&key);
         waiting.blank.push_back((at, output.clone()));
+        let logged = waiting.logged;
+        let is_news = logged.is_none_or(|at| at.elapsed() >= LOG_EVERY);
+        if is_news {
+            waiting.logged = Some(Instant::now());
+        }
         drop(waiting);
         self.blanked.notify_one();
+        if is_news {
+            let block = at.block;
+            tracing::warn!(%block, %output, "it says more than fits and starts over");
+        }
     }
 
     /// A new picture the creator gives by itself. It is newer than anything
@@ -232,7 +285,7 @@ impl Queue {
         let size = cut.body.len();
         waiting.add_to_stream(at, output, Item::Cut { why, cut }, size);
         drop(waiting);
-        self.added.notify_one();
+        self.tell();
     }
 
     /// Go on with a stream from the picture that was asked for. Whether that
@@ -265,7 +318,7 @@ impl Queue {
             waiting.add_to_stream(at, output, Item::Chunk { seq, body }, size);
         }
         drop(waiting);
-        self.added.notify_one();
+        self.tell();
         true
     }
 
@@ -304,7 +357,16 @@ impl Queue {
     }
 }
 
-const fn snapshot_of(message: &ToCore) -> Option<(RunAt, &Tag)> {
+/// What a message says all there is to say of, so that an older one no longer
+/// counts.
+#[derive(Debug, PartialEq, Eq)]
+enum Newest<'a> {
+    Snapshot(RunAt, &'a Tag),
+    Status(RunAt),
+    Kept(RunAt),
+}
+
+const fn replaced_by(message: &ToCore) -> Option<Newest<'_>> {
     let ToCore::Reported(Reported { at, report }) = message else {
         return None;
     };
@@ -312,7 +374,9 @@ const fn snapshot_of(message: &ToCore) -> Option<(RunAt, &Tag)> {
         Report::BlockOutput {
             output,
             item: Item::Snapshot(_),
-        } => Some((*at, output)),
+        } => Some(Newest::Snapshot(*at, output)),
+        Report::BlockStatus(_) => Some(Newest::Status(*at)),
+        Report::BlockKeep { .. } => Some(Newest::Kept(*at)),
         _ => None,
     }
 }
@@ -385,14 +449,14 @@ mod tests {
             queue.add_chunk(AT, &screen, seq, Body::default());
         }
         assert!(queue.next_blank().is_some());
-        assert!(queue.lock().take().is_none());
+        assert!(queue.lock().take(0).is_none());
         (queue, screen)
     }
 
     /// What waits, a picture by what it is after and a chunk by its number.
     fn waiting(queue: &Queue) -> Vec<(bool, u64)> {
         let mut all = Vec::new();
-        let next = || queue.lock().take();
+        let next = || queue.lock().take(0);
         while let Some(ToCore::Reported(said)) = next() {
             match said.report {
                 Report::BlockOutput {
@@ -429,5 +493,72 @@ mod tests {
         assert_eq!(waiting(&queue), expected);
         queue.add_chunk(AT, &screen, LAST + 4, Body::default());
         assert_eq!(waiting(&queue), [(false, LAST + 4)]);
+    }
+
+    fn about(block: u8, report: Report) -> ToCore {
+        let at = RunAt {
+            block: BlockKey::from_bytes([block; 16]),
+            ..AT
+        };
+        ToCore::Reported(Reported { at, report })
+    }
+
+    fn event(block: u8) -> ToCore {
+        let name = tag("event");
+        let body = phux_core::block::Opaque {
+            format: name.as_str().into(),
+            bytes: bytes::Bytes::new(),
+        };
+        about(block, Report::BlockEvent { name, body })
+    }
+
+    /// While nothing can be stored, what is taken is only what depends on
+    /// nothing that waits for that, in its order.
+    #[test]
+    fn nothing_passes_what_decides_whose_run_it_is() {
+        let said = Said(Arc::new(Queue::default()));
+        let all = [
+            event(1),
+            about(2, Report::BlockLost),
+            event(2),
+            event(3),
+            event(1),
+        ];
+        for message in all {
+            said.0.add(message);
+        }
+        let taken = |may_store, held: Option<&ToCore>| {
+            std::iter::from_fn(|| said.take(may_store, held)).collect::<Vec<_>>()
+        };
+        // One of these already waits to be stored.
+        let held = about(3, Report::BlockLost);
+        assert_eq!(taken(true, Some(&held)), [event(1), event(1)]);
+        assert_eq!(taken(false, None), [event(3)]);
+        assert_eq!(taken(true, None), [about(2, Report::BlockLost), event(2)]);
+        // Before it is registered, it may say nothing.
+        said.0.add(ToCore::Said(FromCreator::CreatorRegister {
+            declaration: serde_json::Value::Null,
+            proof: None,
+        }));
+        said.0.add(event(1));
+        assert_eq!(taken(false, None), []);
+        assert_eq!(taken(true, None).len(), 2);
+    }
+
+    #[test]
+    fn of_a_state_only_the_newest_waits() {
+        let said = Said(Arc::new(Queue::default()));
+        for _ in 0..2 * QUEUED_MESSAGES {
+            said.0.add(about(
+                1,
+                Report::BlockStatus(phux_resource::creator::Status::default()),
+            ));
+        }
+        said.0.add(about(
+            2,
+            Report::BlockStatus(phux_resource::creator::Status::default()),
+        ));
+        assert!(!said.0.lock().is_over);
+        assert_eq!(said.0.lock().messages.len(), 2);
     }
 }

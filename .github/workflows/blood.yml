@@ -9,8 +9,7 @@ name: blood
 on:
   push:
     branches: [BLOOD]
-  schedule:
-    - cron: "17 */3 * * *"
+  # next.yml on main starts this every four hours: GitHub runs schedules from main only.
   workflow_dispatch:
 
 permissions:
@@ -52,7 +51,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: BLOOD
           persist-credentials: false
       - uses: ./.github/actions/setup-bun
       - name: Blood's newest green commit
@@ -114,7 +112,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: BLOOD
           persist-credentials: false
       - uses: ./.github/actions/blood-engine
         with:
@@ -142,7 +139,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: BLOOD
           persist-credentials: false
       - uses: ./.github/actions/blood-engine
         with:
@@ -171,7 +167,6 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: BLOOD
           persist-credentials: false
       - run: bash packaging/setup-linux-release-userspace.sh
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -180,14 +175,18 @@ jobs:
           path: .blood-engine
       - name: Install Rust
         run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+      # Not github.workspace: in a container that is the host's path.
       - run: GHOSTTY_DIR=$PWD/.blood-engine bash packaging/build-release-binaries.sh x86_64-unknown-linux-gnu
+        env:
+          PHUX_BUILD_CHANNEL: blood
+          PHUX_BUILD_SHA: ${{ github.sha }}
       - run: bash packaging/check-binary-portability.sh target/release/phux target/release/phux-mcp
-      - run: bash packaging/pack-release.sh --id next.test --target x86_64-unknown-linux-gnu --bin-dir target/release --out-dir "$RUNNER_TEMP" --smoke
+      - run: bash packaging/pack-release.sh --id blood.test --target x86_64-unknown-linux-gnu --bin-dir target/release --out-dir "$RUNNER_TEMP" --smoke
 
   roll:
     name: commit what was tested
     needs: [engine, browser, rune, release]
-    if: github.ref_name == 'BLOOD' || github.event_name == 'schedule'
+    if: github.ref_name == 'BLOOD'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

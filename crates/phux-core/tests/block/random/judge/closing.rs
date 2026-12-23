@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use phux_core::OperationId;
 use phux_core::Verb;
 use phux_core::block::{
-    BlockKey, CloseTarget, Effect, Event, Gone, Home, HostKey, Op, PendingClose, Record, RunState,
-    Withdrawn,
+    BlockKey, CloseTarget, Effect, EndsWith, Event, Gone, Home, HostKey, Op, PendingClose, Record,
+    RunState, StartNow, StopBy, Withdrawn,
 };
 
 use super::edits::names_block;
@@ -276,6 +276,18 @@ fn landed(case: &Case<'_>, target: CloseTarget, out: &mut Faults) {
     }
 }
 
+/// Whether someone asked before to have a block's run killed at once.
+fn forced(case: &Case<'_>, key: BlockKey) -> bool {
+    let run = case.before.blocks.get(&key).and_then(|b| b.run.as_ref());
+    run.is_some_and(|run| run.stop == Some(StopBy::Force.into()))
+}
+
+/// Whether a run still has to stop once someone says that they have it.
+fn stopping(case: &Case<'_>, key: BlockKey) -> bool {
+    let run = case.after.blocks.get(&key).and_then(|b| b.run.as_ref());
+    run.is_some_and(|run| run.state == RunState::Stopping)
+}
+
 /// Which programs are told to stop: those a close or an end takes with it,
 /// each once, and no other.
 fn stops(case: &Case<'_>, out: &mut Faults) {
@@ -295,7 +307,8 @@ fn stops(case: &Case<'_>, out: &mut Faults) {
             let elsewhere = matches!(case.before.blocks[*key].home, Home::On(_));
             !elsewhere && !unshown(case.before, target, **key) && runs(key)
         };
-        want.extend(gone.iter().filter(here).map(|key| (*key, force)));
+        let here = gone.iter().filter(here);
+        want.extend(here.map(|key| (*key, force || forced(case, *key))));
     }
     match case.op {
         Op::RunEnded { block, .. } | Op::Withdraw { block, .. } => {
@@ -303,15 +316,35 @@ fn stops(case: &Case<'_>, out: &mut Faults) {
             let here = |key: &&BlockKey| case.before.blocks[*key].home == Home::Here;
             let others = gone.iter().filter(here);
             let others = others.filter(|key| *key != block && runs(key));
-            want.extend(others.map(|key| (*key, false)));
+            want.extend(others.map(|key| (*key, forced(case, *key))));
         }
-        Op::StopRun { block, force, .. } if runs(block) => want.push((*block, *force)),
-        // It is still there, and has no block any more: stop it again.
+        Op::StopRun { block, force, .. } if runs(block) => {
+            want.push((*block, *force || forced(case, *block)));
+        }
+        // Whoever has it now may never have heard that it must stop.
         Op::RunStarted { block, run, .. }
         | Op::RunResumed { block, run, .. }
         | Op::HandOver { block, run, .. } => {
             let stop = case.before.stops.get(&(*block, *run));
             want.extend(stop.map(|stop| (*block, stop.force)));
+            let has = !matches!(case.op, Op::RunStarted { .. });
+            if stop.is_none() && has && stopping(case, *block) {
+                want.push((*block, forced(case, *block)));
+            }
+        }
+        // Nobody else can stop a process of the server's own.
+        Op::RunLost { block, run } if !case.before.stops.contains_key(&(*block, *run)) => {
+            let own = &case.before.blocks[block];
+            let asked = own.run.as_ref();
+            let asked = asked.is_some_and(|run| run.stop.is_some() && run.proc.is_some());
+            if asked && own.facts.ends_with == EndsWith::Server {
+                want.push((*block, forced(case, *block)));
+            }
+        }
+        Op::Open { block, .. } if block.start == StartNow::AlreadyRunning => {
+            let found = case.found().map(|found| found.key);
+            let found = found.filter(|key| stopping(case, *key));
+            want.extend(found.map(|key| (key, forced(case, key))));
         }
         _ => {}
     }
@@ -379,7 +412,8 @@ fn waiting(case: &Case<'_>, out: &mut Faults) {
             row.run == *run
                 && row.creator == block.made_by.creator
                 && row.ends_with == block.facts.ends_with
-                && (row.force, row.close, row.since) == (force, asked, case.now)
+                && (row.force, row.close, row.since)
+                    == (force || forced(case, key), asked, case.now)
         });
         hold(out, whole, KEPT, || format!("{block:?} left {row:?}"));
     }
@@ -412,9 +446,9 @@ fn waiting(case: &Case<'_>, out: &mut Faults) {
         if let Some(is) = is.filter(|_| about) {
             // Who has it now, and what process it is.
             same.run.generation = is.run.generation;
-            same.run.server = case.server;
             // Only its creator says that it is still going.
             if !matches!(case.op, Op::HandOver { .. }) {
+                same.run.server = case.server;
                 same.run.state = RunState::Stopping;
             }
             same.run.proc.clone_from(&is.run.proc);

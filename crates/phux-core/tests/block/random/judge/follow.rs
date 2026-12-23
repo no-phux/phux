@@ -4,7 +4,7 @@
 
 use phux_core::block::{
     ActsFor, Alias, Block, BlockKey, Chosen, Event, Home, NewBlock, Op, Open, Party, PlaceAt,
-    Record, Role, RunState, StartNow,
+    Reach, Record, Role, RunState, StartNow, Withdrawn,
 };
 use phux_core::{SessionKey, Verb};
 
@@ -72,13 +72,22 @@ fn as_asked(case: &Case<'_>, out: &mut Faults) {
         };
         // A creator only suggests a name; whoever opens a block chooses one.
         let decided = block.start != StartNow::AlreadyRunning;
+        // What a person chose before it left still counts.
+        let name = block.external.clone();
+        let name = name.map(|id| (block.made_by.creator.clone(), id));
+        let before = name.filter(|_| on == Home::Here);
+        let before = before.and_then(|name| case.before.externals.get(&name)?.reach);
+        let private = block.reach == Reach::OwnerOnly;
+        // Who opens it again may keep it to fewer. Its creator only suggests.
+        let keeps = !private || !decided;
+        let reach = before.filter(|_| keeps).unwrap_or(block.reach);
         let same = is.alias == opened.alias
             && block.key.is_none_or(|key| key == is.key)
             && is.made_by.known == block.made_by
             && is.chosen.known
                 == (Chosen {
                     name: decided && block.name.is_some(),
-                    reach: decided,
+                    reach: before.is_some() || (decided && private),
                 })
             && is.facts.known == filled.facts
             && is.started_by.known == filled.started_by
@@ -86,7 +95,7 @@ fn as_asked(case: &Case<'_>, out: &mut Faults) {
             && is.on_end == block.on_end
             && is.bound_to == block.bound_to
             && is.runs_in == block.runs_in
-            && is.reach == block.reach
+            && is.reach == reach
             && is.external == block.external
             && is.borrowed == block.borrow
             && is.home == on
@@ -184,14 +193,17 @@ fn views(case: &Case<'_>, out: &mut Faults) {
     }
 }
 
-/// A creator's own id means the same block for good.
+/// A creator's own id means the same block, as long as anyone can ask.
 fn ids(case: &Case<'_>, out: &mut Faults) {
     let gone = case.gone();
     for (name, was) in &case.before.externals {
         let Some(is) = case.after.externals.get(name) else {
-            hold(out, false, "a creator's own id names one block", || {
-                format!("{was:?} is forgotten")
-            });
+            hold(
+                out,
+                super::ids::forgettable(case, was),
+                super::ids::FORGOTTEN,
+                || format!("{was:?} is forgotten by {:?} at {:?}", case.op, case.now),
+            );
             continue;
         };
         let left = case.before.blocks.get(&was.block);
@@ -216,6 +228,20 @@ fn ids(case: &Case<'_>, out: &mut Faults) {
             "a revision never means two states",
             || format!("{now:?} came back after {was:?}"),
         );
+        if let Some(left) = left {
+            want.left = Some(case.now);
+            want.reach = left.chosen.reach.then_some(left.reach);
+        }
+        if back {
+            (want.left, want.unshared) = (None, false);
+        }
+        if let Op::Withdraw {
+            block,
+            why: Withdrawn::NotShared,
+        } = case.op
+        {
+            want.unshared |= *block == was.block;
+        }
         if left.is_some() || back {
             // Judged with the close, or by the block that is back.
             want.closed = is.closed;

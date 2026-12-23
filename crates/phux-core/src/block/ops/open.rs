@@ -8,8 +8,8 @@ use crate::actor::Verb;
 use crate::block::ids::{Alias, HostKey};
 use crate::block::model::External;
 use crate::block::names::CreatorName;
-use crate::block::open::{Extra, Open};
-use crate::block::party::{ActsFor, Attribution, Claim, Evidence, Party, Role};
+use crate::block::open::{Extra, Kept, Open};
+use crate::block::party::{ActsFor, Attribution, Claim, Evidence, Party, Reach, Role};
 use crate::block::record::{Block, Chosen, Home};
 use crate::block::request::{Filled, NewBlock, PlaceAt, StartNow};
 use crate::block::rule::Record;
@@ -21,6 +21,8 @@ struct Identity {
     key: BlockKey,
     last_run: Option<RunId>,
     revision: Revision,
+    /// What a person chose for it before.
+    reach: Option<Reach>,
     /// It may have been here before.
     back: bool,
 }
@@ -86,7 +88,7 @@ impl Work<'_> {
             }
             block.acts_for = acts_for;
         }
-        self.take_back(key, generation)
+        self.take_back(key, generation, None)
     }
 
     /// Make a block's record, not yet placed: the caller puts it in a tab or
@@ -104,6 +106,7 @@ impl Work<'_> {
             key,
             last_run,
             revision,
+            reach,
             back,
         } = self.key_for(new, on)?;
         if let Some(parent) = new.bound_to {
@@ -113,7 +116,18 @@ impl Work<'_> {
         let run = self.first_run(new, on, last_run)?;
         let alias = self.take_number()?;
         let block = self.record_of(new, filled, key, session);
+        let chosen = chosen(new, reach);
         let block = Block {
+            reach: match reach {
+                // What the request asks for only counts if it is a choice.
+                Some(before)
+                    if new.reach != Reach::OwnerOnly || new.start == StartNow::AlreadyRunning =>
+                {
+                    before
+                }
+                _ => new.reach,
+            },
+            chosen: chosen.into(),
             alias,
             revision,
             acts_for: self.acts_for(new, key, on)?,
@@ -167,7 +181,7 @@ impl Work<'_> {
             bound_to: new.bound_to,
             runs_in: new.runs_in,
             started_by: filled.started_by.clone().into(),
-            chosen: chosen(new).into(),
+            chosen: Kept::default(),
             acts_for: ActsFor::Unknown.into(),
             reach: new.reach,
             created: self.now,
@@ -251,6 +265,7 @@ impl Work<'_> {
         let gone = known.as_ref();
         let last_run = gone.and_then(|known| known.last_run);
         let last_revision = gone.and_then(|known| known.last_revision);
+        let reach = gone.and_then(|known| known.reach);
         let back = new.key.is_some() || gone.is_some();
         if let Some(id) = id {
             let creator = new.made_by.creator.clone();
@@ -262,10 +277,17 @@ impl Work<'_> {
                     closed: None,
                     last_run: None,
                     last_revision: None,
+                    left: None,
+                    unshared: false,
+                    reach: None,
+                    given: new.key.is_some(),
                     extra: Extra::new(),
                 },
                 |known| External {
                     closed: None,
+                    left: None,
+                    unshared: false,
+                    given: known.given || new.key.is_some(),
                     ..known
                 },
             );
@@ -276,6 +298,7 @@ impl Work<'_> {
             // A run that was never confirmed over still has its number.
             last_run: last_run.max(self.last_stop(key)),
             revision: last_revision.map_or(Revision::FIRST, Revision::next),
+            reach,
             back,
         })
     }
@@ -386,13 +409,17 @@ impl Work<'_> {
     }
 }
 
-/// Who opens a block decides its name, if it gives one, and who may see
-/// it. Its creator, announcing it, only suggests both.
-const fn chosen(new: &NewBlock) -> Chosen {
+/// What someone other than its creator decided about a new block.
+///
+/// Its name, if the request gives one. Its reach only if it is kept to the
+/// owner: the other one is what every block has that nobody thought about. A
+/// choice made before the block left still counts. Its creator, announcing it,
+/// only suggests both.
+fn chosen(new: &NewBlock, before: Option<Reach>) -> Chosen {
     let decided = !matches!(new.start, StartNow::AlreadyRunning);
     Chosen {
         name: decided && new.name.is_some(),
-        reach: decided,
+        reach: before.is_some() || (decided && new.reach == Reach::OwnerOnly),
     }
 }
 

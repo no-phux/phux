@@ -1,15 +1,14 @@
-# The next channel: release builds of green main on the moving `next`
-# prerelease, recorded in channels/next.json (ADR-0176). The CLI rebuilds
-# only when its inputs moved since the commit next.json names
-# (tools/src/release/next-plan.ts). One run at a time; a newer commit queues
-# instead of cancelling, so a busy main still ships its tip and the next.json
-# read-modify-write never races.
+# The next and blood channels: release builds of a branch's newest green commit
+# on a moving prerelease, recorded in channels/<channel>.json (ADR-0176).
+# Run on `main` this publishes next; run on `BLOOD`, with that branch's own
+# build, it publishes blood. The CLI rebuilds only when its inputs moved since
+# the commit the channel names (tools/src/release/next-plan.ts). One run per
+# channel at a time; a newer one queues instead of cancelling, so a busy branch
+# still ships its tip and the manifest's read-modify-write never races.
 name: next
 
 # Scheduled, not per push: a release build is ~44 minutes, so a busy main
-# queued one behind every green push. The schedule publishes the newest main
-# commit whose push `ci` is green (below); `next-plan` still rebuilds only
-# when inputs moved. Releases are unaffected: release.yml and
+# queued one behind every green push. Releases are unaffected: release.yml and
 # rune-auto-release.yml keep their own `workflow_run` gates on `ci`.
 on:
   schedule:
@@ -17,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       sha:
-        description: Commit to publish (default the head of main). Must already be on main.
+        description: Commit to publish (default the branch's newest green one). Must already be on the branch.
         required: false
         type: string
 
@@ -26,16 +25,33 @@ permissions:
   contents: write
 
 concurrency:
-  group: next
+  group: next-${{ github.ref_name == 'BLOOD' && 'blood' || 'next' }}
   cancel-in-progress: false
 
 jobs:
+  # GitHub runs schedules from main only, so main starts BLOOD's: its tests,
+  # which also try Blood's newest green compiler, and its channel. This job
+  # goes when BLOOD merges.
+  blood:
+    name: start the blood channel
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: gh workflow run next.yml --ref BLOOD
+      - run: gh workflow run blood.yml --ref BLOOD
+
   plan:
     name: choose builds
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
+      channel: ${{ steps.plan.outputs.channel }}
       sha: ${{ steps.plan.outputs.sha }}
       phux: ${{ steps.plan.outputs.phux }}
     steps:
@@ -47,18 +63,22 @@ jobs:
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-          INPUT_SHA: ${{ inputs.sha }}
           GH_REPO: ${{ github.repository }}
+          SHA: ${{ inputs.sha }}
         run: |
           set -euo pipefail
-          SHA="$INPUT_SHA"
+          case "$GITHUB_REF_NAME" in
+            BLOOD) channel=blood branch=BLOOD checks=(--workflow blood) ;;
+            *) channel=next branch=main checks=(--workflow ci --event push) ;;
+          esac
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
           if [ -z "$SHA" ]; then
-            # Newest main push whose `ci` passed; never a red or unvalidated tip.
-            SHA="$(gh run list --workflow ci --event push --branch main --status success --limit 1 --json headSha --jq '.[0].headSha // empty')"
-            [ -n "$SHA" ] || { echo "::notice::no green main push ci to publish"; echo "phux=false" >> "$GITHUB_OUTPUT"; exit 0; }
+            # The newest commit whose checks passed; never a red or unvalidated tip.
+            SHA="$(gh run list "${checks[@]}" --branch "$branch" --status success --limit 1 --json headSha --jq '.[0].headSha // empty')"
+            [ -n "$SHA" ] || { echo "::notice::no green $branch commit to publish"; echo "phux=false" >> "$GITHUB_OUTPUT"; exit 0; }
           fi
-          git merge-base --is-ancestor "$SHA" origin/main || { echo "::error::$SHA is not on main"; exit 1; }
-          bun tools/main.ts next-plan "$SHA"
+          git merge-base --is-ancestor "$SHA" "origin/$branch" || { echo "::error::$SHA is not on $branch"; exit 1; }
+          bun tools/main.ts next-plan "$channel" "$SHA"
 
   cli:
     needs: plan
@@ -66,8 +86,7 @@ jobs:
     uses: ./.github/workflows/build-cli.yml
     with:
       ref: ${{ needs.plan.outputs.sha }}
-      id: next.${{ needs.plan.outputs.sha }}
-      channel: next
+      channel: ${{ needs.plan.outputs.channel }}
     # The same Developer ID as stable: one macOS privacy identity per install.
     secrets:
       APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
@@ -77,7 +96,7 @@ jobs:
       APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
 
   publish:
-    name: publish next
+    name: publish ${{ needs.plan.outputs.channel }}
     needs: [plan, cli]
     if: ${{ !cancelled() && needs.cli.result == 'success' }}
     runs-on: ubuntu-24.04
@@ -85,6 +104,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       SHA: ${{ needs.plan.outputs.sha }}
+      CHANNEL: ${{ needs.plan.outputs.channel }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -96,15 +116,15 @@ jobs:
           pattern: cli-*
           path: dist
           merge-multiple: true
-      # `release-manifest next` refuses an unsigned build (ADR-0178), and one
+      # `release-manifest` refuses an unsigned build (ADR-0178), and one
       # without phux Server.app for macOS.
       - name: Sign the checksums
         env:
           PHUX_MINISIGN_SECRET_KEY: ${{ secrets.PHUX_MINISIGN_SECRET_KEY }}
         run: bash packaging/sign-release.sh dist/*.sha256
-      # next.json is signed with the same key. The server bundle is uploaded
+      # The manifest is signed with the same key. The server bundle is uploaded
       # beside the CLI archives, as on a stable release.
       - name: Publish phux
         env:
           PHUX_MINISIGN_SECRET_KEY: ${{ secrets.PHUX_MINISIGN_SECRET_KEY }}
-        run: bun tools/main.ts release-manifest next --product phux --sha "$SHA" --dist dist
+        run: bun tools/main.ts release-manifest "$CHANNEL" --sha "$SHA" --dist dist

@@ -42,19 +42,31 @@ impl<K: Keep, A: Around> Registry<K, A> {
         let ids: Vec<_> = self.conns.keys().copied().collect();
         for id in ids {
             self.pump(id, now);
+            self.read_on(id, now);
         }
+        self.paces.retain(|_, pace| !pace.is_quiet(now));
         let unfit: Vec<_> = std::mem::take(&mut self.unfit).into_iter().collect();
         if !unfit.is_empty() {
             self.refresh_facts(&unfit, now);
         }
     }
 
-    /// When to call [`Self::retry`], if anything a creator said waits.
+    /// When to call [`Self::retry`], if anything a creator said waits, or
+    /// anything it is to be told.
     #[must_use]
     pub fn wakes_at(&self, now: Stamp) -> Option<Stamp> {
-        let waiting = self.conns.values().filter(|conn| !conn.inbox.is_empty());
         let store_again = Stamp(now.as_millis() + STORE_AGAIN_MS);
-        let wakes = waiting.map(|conn| conn.pace.rests_until(now).unwrap_or(store_again));
+        let wakes = self.conns.values().filter_map(|conn| {
+            let is_said = conn.said.as_ref().is_some_and(|said| !said.is_empty());
+            if !conn.inbox.is_empty() || is_said {
+                let rests = self.paces.get(&conn.name);
+                let rests = rests.and_then(|pace| pace.rests_until(now));
+                return Some(rests.unwrap_or(store_again));
+            }
+            // The server says when it was read ([`Self::read_on`]). This is
+            // for when it could not.
+            (!conn.unsent.is_empty()).then_some(store_again)
+        });
         wakes.min_by_key(|at| at.as_millis())
     }
 
@@ -73,33 +85,63 @@ impl<K: Keep, A: Around> Registry<K, A> {
         self.conns.values().any(|conn| !conn.inbox.is_empty())
     }
 
+    /// Take what a creator built into the server said ([`Said::more`]).
+    ///
+    /// [`Said::more`]: super::Said::more
+    pub fn listen(&mut self, id: ConnId, now: Stamp) {
+        self.pump(id, now);
+    }
+
     /// Take what a creator said, in order, until the store fails or it has
     /// written as often as it may. The message the store failed on stays the
     /// first.
+    ///
+    /// One built into the server goes on with what needs no storing: a disk
+    /// that fails for a moment must not stop every terminal.
     pub(super) fn pump(&mut self, id: ConnId, now: Stamp) {
-        loop {
-            let conn = self.conns.get_mut(&id);
-            let conn = conn.filter(|conn| conn.pace.rests_until(now).is_none());
-            let Some((message, cost)) = conn.and_then(|conn| conn.inbox.pop_front()) else {
-                return;
-            };
+        let mut works = true;
+        while let Some((message, cost)) = self.next_of(id, works, now) {
             let before = self.writes;
             let taken = self.take(id, &message, now);
-            if let Some(conn) = self.conns.get_mut(&id) {
-                conn.pace.wrote(self.writes - before, now);
-            }
+            self.count_writes(id, self.writes - before, now);
             match taken {
                 Err(Failed::Store(_)) => {
                     if let Some(conn) = self.conns.get_mut(&id) {
                         conn.inbox.push_front((message, cost));
                     }
-                    return;
+                    works = false;
+                    continue;
                 }
                 Err(Failed::Not(why)) if why == CROSSED => {}
                 Err(failed) => self.refuse(id, about(&message), failed.to_string()),
                 Ok(()) => {}
             }
             self.give_back(id, cost);
+        }
+    }
+
+    /// The next message to take. `works` is false once the store failed.
+    fn next_of(&mut self, id: ConnId, works: bool, now: Stamp) -> Option<(ToCore, u64)> {
+        let conn = self.conns.get_mut(&id)?;
+        let pace = self.paces.get(&conn.name);
+        let may_store = works && pace.is_none_or(|pace| pace.rests_until(now).is_none());
+        if may_store && let Some(next) = conn.inbox.pop_front() {
+            return Some(next);
+        }
+        let held = conn.inbox.front().map(|(message, _)| message);
+        let next = conn.said.as_ref()?.take(may_store, held)?;
+        Some((next, 0))
+    }
+
+    fn count_writes(&mut self, id: ConnId, writes: u64, now: Stamp) {
+        let Some(conn) = self.conns.get(&id).filter(|_| writes > 0) else {
+            return;
+        };
+        let pace = self.paces.entry(conn.name.clone()).or_default();
+        pace.wrote(writes, now);
+        if pace.is_news(now) {
+            let creator = &conn.name;
+            tracing::warn!(%creator, "it changes things too often and has to wait");
         }
     }
 

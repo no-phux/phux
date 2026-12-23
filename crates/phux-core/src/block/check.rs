@@ -353,6 +353,8 @@ impl Model {
         out.when(!carries, &record, Rule::ExternalElsewhere(block.key));
         let closed = external.closed.is_some();
         out.when(closed, &record, Rule::ExternalNotClosed(block.key));
+        let left = external.left.is_some();
+        out.when(left, &record, Rule::ExternalNotLeft(block.key));
     }
 }
 

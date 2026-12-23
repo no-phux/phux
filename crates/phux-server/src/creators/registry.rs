@@ -14,6 +14,9 @@ use super::ask::Waits;
 use super::conn::Credit;
 use super::live::Live;
 use super::pace::Pace;
+use super::port::Linked;
+use super::said::Said;
+use super::sending::Unsent;
 use super::{Around, Homes, Keep, News, Opening, Peer, ProofHash};
 
 /// Names one connection.
@@ -59,7 +62,10 @@ pub(super) struct Conn {
     pub(super) inbox: VecDeque<(ToCore, u64)>,
     /// Lines that were no message.
     pub(super) bad_lines: u32,
-    pub(super) pace: Pace,
+    /// What it says, when it is built into the server.
+    pub(super) said: Option<Said>,
+    /// What piled up for it and is not sent yet.
+    pub(super) unsent: Unsent,
 }
 
 /// A connection's registration.
@@ -97,6 +103,9 @@ pub struct Registry<K, A> {
     pub(super) ready: Up,
     /// Who has a claim on each run. Stored: it is given back to them.
     pub(super) homes: Homes,
+    /// How often each creator made it write. By name, so that coming back
+    /// earns nobody another burst.
+    pub(super) paces: BTreeMap<CreatorName, Pace>,
     /// How often it wrote.
     pub(super) writes: u64,
     pub(super) live: BTreeMap<BlockKey, Live>,
@@ -175,6 +184,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             up: Up::new(),
             ready: Up::new(),
             homes,
+            paces: BTreeMap::new(),
             writes: 0,
             live: BTreeMap::new(),
             waits: Waits::default(),
@@ -228,6 +238,16 @@ impl<K: Keep, A: Around> Registry<K, A> {
         self.add(name, peer, None)
     }
 
+    /// Take a creator that is built into the server ([`Linked::new`]). Call
+    /// [`Self::listen`] each time [`Said::more`] says so.
+    pub fn connect_built_in(&mut self, name: &CreatorName, linked: Linked, said: Said) -> ConnId {
+        let id = self.connect_linked(name, Box::new(linked));
+        if let Some(conn) = self.conns.get_mut(&id) {
+            conn.said = Some(said);
+        }
+        id
+    }
+
     fn add(&mut self, name: &CreatorName, peer: Box<dyn Peer>, credit: Option<Credit>) -> ConnId {
         let id = ConnId(self.next);
         self.next += 1;
@@ -238,7 +258,8 @@ impl<K: Keep, A: Around> Registry<K, A> {
             registered: None,
             inbox: VecDeque::new(),
             bad_lines: 0,
-            pace: Pace::default(),
+            said: None,
+            unsent: Unsent::default(),
         };
         self.conns.insert(id, conn);
         id
@@ -308,7 +329,8 @@ impl<K: Keep, A: Around> Registry<K, A> {
 
     /// Say something to whoever holds a block's run. Whether anyone does.
     pub(super) fn tell(&mut self, key: BlockKey, message: impl FnOnce(RunAt) -> ToCreator) -> bool {
-        let Some((id, at)) = self.owner(key) else {
+        let owner = self.owner(key).filter(|_| !self.is_unasked(key));
+        let Some((id, at)) = owner else {
             return false;
         };
         self.say(id, message(at));

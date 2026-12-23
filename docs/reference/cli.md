@@ -2306,16 +2306,17 @@ Global flags:
 Show or switch the release channel
 
 Bare `phux channel` reports the rail this install follows and what is published
-there. `phux channel next` follows green `main`; `phux channel latest` (also
-`stable`) the numbered releases. Switching persists the choice and updates as
-`phux update --channel` does.
+there. `phux channel next` follows green `main`; `phux channel blood` the same
+phux on the Blood terminal engine; `phux channel latest` (also `stable`) the
+numbered releases. Switching persists the choice and updates as `phux update
+--channel` does.
 
 Usage: phux channel [--json] [CHANNEL]
 
 Arguments:
   [CHANNEL]  Channel to follow. Omit to report the current rail without changing
              it.
-             [possible values: stable, next, lts]
+             [possible values: stable, next, blood, lts]
 
 Flags:
       --json           Print JSON instead of text (`phux help json`).
@@ -9752,13 +9753,15 @@ Flags:
       --version <TAG>         Install this release tag instead of the latest
                               one. Accepts any tag from the releases page,
                               including an older one (a downgrade). Stable-only:
-                              omit this when following `--channel next`.
+                              omit this when following `--channel next` or
+                              `blood`.
       --channel <CHANNEL>     Follow the saved channel, or this build's channel
                               if none is saved. `stable` (also `latest`) selects
                               numbered releases (`vX.Y.Z`). `next` tracks green
-                              `main` via the moving prerelease. `lts` follows
-                              the promoted long-term-support release.
-                              [possible values: stable, next, lts]
+                              `main` via the moving prerelease, and `blood` the
+                              same for phux on the Blood terminal engine. `lts`
+                              follows the promoted long-term-support release.
+                              [possible values: stable, next, blood, lts]
       --rollback              Restore the binaries saved by the previous `phux
                               update`.
       --no-restart            Replace the binaries but do not ask a running

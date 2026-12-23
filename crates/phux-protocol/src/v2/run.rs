@@ -31,6 +31,21 @@ pub struct Run {
     /// A supervised process, when there is one, to tell "still running" from
     /// "gone" after a restart.
     pub proc: Option<Kept<ProcIdentity>>,
+    /// How it was asked to stop, if it was. It stays once the run has ended.
+    /// Absent from older servers. A way this build does not know means
+    /// [`StopBy::Asking`].
+    #[serde(default)]
+    pub stop: Option<Open<StopBy>>,
+}
+
+/// How a run is asked to stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StopBy {
+    /// Asked first, and killed after the server's grace period.
+    Asking,
+    /// Killed at once.
+    Force,
 }
 
 impl Run {

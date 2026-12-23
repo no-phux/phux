@@ -1,8 +1,8 @@
 // Build and publish the channel manifests (ADR-0176) from git and GitHub.
 //
 // `stable` derives channels/stable.json from the newest published releases.
-// `next` publishes a CLI build onto the moving `next` prerelease and
-// records it in channels/next.json. `lts` points channels/lts.json at one
+// `next` and `blood` publish a CLI build onto the moving prerelease of that
+// name and record it in channels/<name>.json. `lts` points channels/lts.json at one
 // promoted stable release that is signed and passed the soak gate.
 // Every published manifest gets a `.minisig` from the release key.
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -30,7 +30,9 @@ import {
   TARGETS,
   valid,
   VERSION,
+  isCommitChannel,
   type Channel,
+  type CommitChannel,
 } from "./manifest.ts";
 import { compareVersions, parseTag, type Version } from "./publish-plan.ts";
 
@@ -158,7 +160,7 @@ function publishManifest(document: Table, current: Table | undefined): void {
   }
   ensurePrerelease(
     "channels",
-    "Release manifests: stable.json, next.json and lts.json, each signed (.minisig). Not a release.",
+    "Release manifests, one per channel, each signed (.minisig). Not a release.",
   );
   uploadFiles("channels", { [name]: render(document) }, true);
   console.log(`published ${name}`);
@@ -277,7 +279,7 @@ function lts(tag: string, out: string, publish: boolean): number {
   return 0;
 }
 
-// --- next --------------------------------------------------------------------
+// --- next and blood ----------------------------------------------------------
 
 /**
  * The digest of the built asset `name`, whose sidecar matches it and
@@ -299,18 +301,26 @@ export function verifiedAsset(dist: string, name: string): string {
 }
 
 /** `{target: digest}` for each built CLI asset, verified as {@link verifiedAsset} does. */
-export function verifiedDist(sha: string, dist: string): Record<string, string> {
+export function verifiedDist(
+  channel: CommitChannel,
+  sha: string,
+  dist: string,
+): Record<string, string> {
   return Object.fromEntries(
-    TARGETS.map((target) => [target, verifiedAsset(dist, assetName("next", sha, target))]),
+    TARGETS.map((target) => [target, verifiedAsset(dist, assetName(channel, sha, target))]),
   );
 }
 
 /**
- * The CLI and server-bundle next assets among `names` that belong to no
- * commit in `keep`.
+ * The CLI and server-bundle assets of `channel` among `names` that belong to
+ * no commit in `keep`.
  */
-export function staleNext(names: readonly string[], keep: readonly string[]): string[] {
-  const families = ["phux-next.", "phux-server-next."];
+export function staleAssets(
+  channel: CommitChannel,
+  names: readonly string[],
+  keep: readonly string[],
+): string[] {
+  const families = [`phux-${channel}.`, `phux-server-${channel}.`];
   return names.filter((name) => {
     const family = families.find((prefix) => name.startsWith(prefix));
     return family !== undefined && !keep.some((sha) => name.startsWith(`${family}${sha}-`));
@@ -318,15 +328,13 @@ export function staleNext(names: readonly string[], keep: readonly string[]): st
 }
 
 /**
- * Drop next assets except the commits in `keep`, so a client still
+ * Drop a channel's assets except the commits in `keep`, so a client still
  * downloading the previous build does not 404.
  */
-function pruneNext(keep: readonly string[]): void {
-  const next = release("next");
-  if (next === undefined) throw new Failure("the next release is missing");
-  const names = assetsOf(next).map((asset) => str(asset["name"]) ?? "");
-  for (const name of staleNext(names, keep)) {
-    ghRelease("delete-asset", "next", name, "--yes");
+function prune(channel: CommitChannel, keep: readonly string[]): void {
+  const names = assetsOf(release(channel)).map((asset) => str(asset["name"]) ?? "");
+  for (const name of staleAssets(channel, names, keep)) {
+    ghRelease("delete-asset", channel, name, "--yes");
     console.log(`pruned ${name}`);
   }
 }
@@ -335,27 +343,35 @@ function manifestEntry(document: Table | undefined): unknown {
   return table(document?.["products"])["phux"];
 }
 
-export function nextSha(): string {
-  return str(table(manifestEntry(publishedManifest("next")))["sha"]) ?? "";
-}
+const entrySha = (document: Table | undefined): string =>
+  str(table(manifestEntry(document))["sha"]) ?? "";
 
-/** Publish the CLI built at `sha` to the next channel. */
-function publishNext(sha: string, dist: string): void {
+/** The commit `channel` publishes now, or "" before its first build. */
+export const publishedSha = (channel: CommitChannel): string =>
+  entrySha(publishedManifest(channel));
+
+const NOTES: Record<CommitChannel, string> = {
+  next: "Moving next channel (green main). Not a stable release.",
+  blood: "Moving blood channel (green BLOOD: phux on the Blood engine). Not a stable release.",
+};
+
+/** Publish the CLI built at `sha` to `channel`. */
+function publishCommit(channel: CommitChannel, sha: string, dist: string): void {
   valid(SHA, sha, "sha");
-  const built = verifiedDist(sha, dist);
+  const built = verifiedDist(channel, sha, dist);
   // macOS installs run the server from this signed bundle; never publish without it.
-  const server = serverAssetName("next", sha);
+  const server = serverAssetName(channel, sha);
   const builtServer = verifiedAsset(dist, server);
   const [version, protocol] = [versionAt(sha), protocolAt(sha)];
-  const current = publishedManifest("next");
+  const current = publishedManifest(channel);
 
-  ensurePrerelease("next", "Moving next channel (green main). Not a stable release.", sha);
-  const names = [...TARGETS.map((target) => assetName("next", sha, target)), server];
+  ensurePrerelease(channel, NOTES[channel], sha);
+  const names = [...TARGETS.map((target) => assetName(channel, sha, target)), server];
   const paths = names.map((name) => join(dist, name));
   const files = paths.flatMap((path) => [path, `${path}.sha256`, `${path}.sha256.minisig`]);
-  ghRelease("upload", "next", ...files, "--clobber");
-  const uploaded = assetsOf(release("next"));
-  const digests = assetDigests(uploaded, "next", sha);
+  ghRelease("upload", channel, ...files, "--clobber");
+  const uploaded = assetsOf(release(channel));
+  const digests = assetDigests(uploaded, channel, sha);
   if (
     TARGETS.some((target) => digests[target] !== built[target]) ||
     recordedDigest(uploaded, server) !== builtServer
@@ -363,38 +379,30 @@ function publishNext(sha: string, dist: string): void {
     throw new Failure("the uploaded bytes do not match the build");
   }
 
-  const previousSha = str(table(manifestEntry(current))["sha"]);
-  const phux = entry("next", version, sha, protocol, digests);
-  publishManifest(manifest("next", phux, now()), current);
+  const phux = entry(channel, version, sha, protocol, digests);
+  publishManifest(manifest(channel, phux, now()), current);
+  if (channel === "next") {
+    const [name, text] = bridgeRecord(sha, version);
+    uploadFiles(channel, { [name]: text });
+  }
 
-  const [name, text] = bridgeRecord(sha, version);
-  uploadFiles("next", { [name]: text });
-
-  if (previousSha) pruneNext([sha, previousSha]);
-  console.log(`published phux ${version} at ${sha} on next`);
+  const previous = entrySha(current);
+  if (previous) prune(channel, [sha, previous]);
+  console.log(`published phux ${version} at ${sha} on ${channel}`);
 }
 
 // --- CLI ---------------------------------------------------------------------
 
-function requirePhux(value: string | undefined): void {
-  if (value !== "phux") {
-    throw new UsageError(`product must be one of phux, got ${String(value)}`);
-  }
-}
-
 export const releaseManifest: Command = {
-  summary: "Build or publish the stable/next/lts channel manifests, or check their fixtures.",
-  usage: "stable|next|lts|next-sha|fixtures [args]",
+  summary: "Build or publish the channel manifests, or check their fixtures.",
+  usage: "stable|next|blood|lts|fixtures [args]",
   help: `  stable --out PATH [--publish]            build stable.json from the published releases
   lts --tag vX.Y.Z --out PATH [--publish]  point lts.json at a signed, soaked stable release
-  next --product P --sha SHA --dist DIR    publish one product's build to the next channel
-  next-sha PRODUCT                         print the commit next.json names for a product
-  fixtures [--check]                       rewrite or check the golden fixtures
-
-PRODUCT is one of: phux`,
+  next|blood --sha SHA --dist DIR          publish the CLI built at SHA to that channel
+  fixtures [--check]                       rewrite or check the golden fixtures`,
   run(args) {
     const flag = { type: "string" } as const;
-    const options = { out: flag, product: flag, sha: flag, dist: flag, tag: flag };
+    const options = { out: flag, sha: flag, dist: flag, tag: flag };
     const switches = { publish: { type: "boolean" }, check: { type: "boolean" } } as const;
     const { values, positionals } = parseArgs({
       args,
@@ -402,10 +410,10 @@ PRODUCT is one of: phux`,
       allowPositionals: true,
     });
     const [command, ...rest] = positionals;
-    if (rest.length !== (command === "next-sha" ? 1 : 0)) {
-      throw new UsageError(
-        command === "next-sha" ? "next-sha takes one PRODUCT" : "too many arguments",
-      );
+    if (rest.length > 0) throw new UsageError("too many arguments");
+    if (isCommitChannel(command)) {
+      publishCommit(command, required(values.sha, "--sha"), required(values.dist, "--dist"));
+      return 0;
     }
     switch (command) {
       case "stable":
@@ -416,14 +424,6 @@ PRODUCT is one of: phux`,
           required(values.out, "--out"),
           values.publish === true,
         );
-      case "next":
-        requirePhux(required(values.product, "--product"));
-        publishNext(required(values.sha, "--sha"), required(values.dist, "--dist"));
-        return 0;
-      case "next-sha":
-        requirePhux(rest[0]);
-        console.log(nextSha());
-        return 0;
       case "fixtures":
         return fixtures(values.check === true);
       default:

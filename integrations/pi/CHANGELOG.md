@@ -24,6 +24,13 @@
 - Preserve command exits, wait timeouts, delivery receipts/uncertainty, and
   output-only diagnostics without retrying mutations.
 
+## [0.13.1](https://github.com/no-phux/phux/compare/pi-extension-v0.13.0...pi-extension-v0.13.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **integrations:** stop at a phux of another protocol and say what to update ([6d168b9](https://github.com/no-phux/phux/commit/6d168b987ad5d40145a5dc85d5c6f71dac902e74))
+
 ## [0.13.0](https://github.com/no-phux/phux/compare/pi-extension-v0.12.2...pi-extension-v0.13.0) (2026-12-22)
 
 

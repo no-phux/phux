@@ -7,13 +7,18 @@
 //!
 //! # Before anything serves this
 //!
-//! A viewer must never learn the key or the name of a block it can't see,
-//! and a view with its events must be what a new read gives. Nothing may
-//! answer a client from here unless the tests of both pass:
-//! `view_plus_events_equals_a_fresh_view`, which looks for hidden keys and
-//! names in everything it is told, and
-//! `a_refusal_names_nothing_its_reader_can_not_see`
-//! (`crates/phux-server/tests/edge2`).
+//! Nothing may answer a client from here unless these pass
+//! (`crates/phux-server/tests/edge2`). What a viewer can't see does not
+//! exist for it, in all it reads, is told, asks and is answered.
+//!
+//! | What must hold | Test |
+//! | --- | --- |
+//! | A view with its events is what a new read gives, and neither has the key or the name of a hidden block. | `view_plus_events_equals_a_fresh_view` |
+//! | A request that names something hidden does nothing, and is answered like one that names something that was never there. No other answer names what is hidden. | `what_a_sender_can_not_see_does_not_exist_for_it`, `a_refusal_names_nothing_its_reader_can_not_see` |
+//! | An event that shows a viewer nothing does not say which request caused it. | `what_shows_a_listener_nothing_names_no_request` |
+//! | Looking for a session by name does not find a hidden one. | `a_hidden_session_is_not_found_by_its_name` |
+//! | A request that was carried out is never answered as if nothing happened. | `a_retry_never_hears_that_nothing_happened` |
+//! | An answer given again has the run the request started. Until core's receipt keeps that, it has none. | `a_request_is_carried_out_once_and_answered_twice` |
 //!
 //! What a server must do that no message shape can show is in
 //! [`phux_protocol::v2::rules`], with the name of the test for each.
@@ -23,6 +28,7 @@ mod convert;
 mod events;
 mod given;
 mod live;
+mod named;
 mod resolve;
 mod seen;
 mod view;
@@ -30,7 +36,7 @@ mod view;
 pub use answer::{No, applied};
 pub use convert::Mismatch;
 pub use events::{Commit, Sent};
-pub use given::{Asked, Unfit};
+pub use given::{Asked, Ground, Unfit};
 pub use live::{Followed, Live, MAX_REMEMBERED};
 pub use resolve::{Asker, Meant, resolve};
 pub use seen::Viewer;

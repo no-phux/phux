@@ -301,6 +301,10 @@ impl<K: Keep, A: Around> Registry<K, A> {
             }
         }
         for (id, block, refused, external) in free {
+            if !self.has_room(id) {
+                self.send_later(id);
+                continue;
+            }
             if let Some(at) = self.registration_mut(id) {
                 at.waiting.remove(&block);
             }
@@ -317,8 +321,10 @@ impl<K: Keep, A: Around> Registry<K, A> {
         }
     }
 
-    /// Tell a registration what it must end. Each stop goes to the line its
-    /// run began in, and to any other registration while that line is away.
+    /// Tell a registration what it must end. Each stop goes to whoever holds
+    /// the run, and to nobody else: only that one can end it. While it is
+    /// away, the stop goes to a line with a claim on the run, and to any other
+    /// registration while those are away too.
     pub(super) fn deliver_stops(&mut self, id: ConnId) {
         let Some(conn) = self.conns.get(&id) else {
             return;
@@ -337,9 +343,11 @@ impl<K: Keep, A: Around> Registry<K, A> {
         for stop in self.model.stops().filter(|stop| stop.creator == conn.name) {
             let key = (stop.block, stop.run.id);
             let lines = self.homes.get(&key);
-            let is_theirs = lines.is_none_or(|lines| {
+            let is_claimed = lines.is_none_or(|lines| {
                 lines.has(&at.line) || !(is_up(lines.began) || is_up(lines.last))
             });
+            let holder = self.conn_of(&stop.creator, stop.run.generation);
+            let is_theirs = holder.map_or(is_claimed, |holder| holder == id);
             if is_theirs && !self.told.contains_key(&key) {
                 let why = stop
                     .bound_to
@@ -350,6 +358,10 @@ impl<K: Keep, A: Around> Registry<K, A> {
         }
         let generation = at.generation;
         for ((block, run), gone) in due {
+            if !self.has_room(id) {
+                self.send_later(id);
+                return;
+            }
             self.told.insert((block, run), id);
             if let Some(at) = self.registration_mut(id) {
                 at.closed.insert((block, run));

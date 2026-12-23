@@ -292,7 +292,7 @@ fn a_next_update_installs_and_persists_the_channel() {
 
 #[test]
 fn next_rejects_a_known_ancestor_but_accepts_an_unseen_commit() -> Result<(), UpdateError> {
-    let installed = Build::Next("a".repeat(40));
+    let installed = Build::Commit(Channel::Next, "a".repeat(40));
     let mut plan = plan_for(&installed, Channel::Next, "0.13.0", NEXT_SHA, None)?;
     let ancestors = format!("{}\n{NEXT_SHA}\n{}", "b".repeat(40), "c".repeat(40));
     plan.change = outcome::classify_change(&installed, &plan.target, &ancestors);
@@ -301,7 +301,7 @@ fn next_rejects_a_known_ancestor_but_accepts_an_unseen_commit() -> Result<(), Up
         outcome::refuse_unpinned_downgrade(&plan),
         Err(UpdateError::Downgrade(_))
     ));
-    let unseen = Build::Next("d".repeat(40));
+    let unseen = Build::Commit(Channel::Next, "d".repeat(40));
     assert_eq!(
         outcome::classify_change(&installed, &unseen, &ancestors),
         VersionChange::Upgrade
@@ -313,7 +313,7 @@ fn next_rejects_a_known_ancestor_but_accepts_an_unseen_commit() -> Result<(), Up
 fn a_next_plan_is_up_to_date_only_on_the_same_sha() {
     let plan = |sha: &str| {
         plan_for(
-            &Build::Next(sha.to_owned()),
+            &Build::Commit(Channel::Next, sha.to_owned()),
             Channel::Next,
             "0.13.0",
             NEXT_SHA,

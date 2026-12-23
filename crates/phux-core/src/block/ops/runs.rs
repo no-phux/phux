@@ -1,6 +1,6 @@
 //! Starting, stopping, and what creators report about their runs.
 
-use super::answer::{Delta, Effect, Gone, Refusal};
+use super::answer::{Delta, Effect, Event, Gone, Refusal};
 use super::close::{may_be_running, only_unshown};
 use super::work::Work;
 use crate::activation::ProcIdentity;
@@ -10,7 +10,7 @@ use crate::block::open::{Kept, Open};
 use crate::block::record::{Block, Home, OnEnd};
 use crate::block::request::{Op, Withdrawn};
 use crate::block::rule::Record;
-use crate::block::run::{CloseTarget, Outcome, Run, RunState};
+use crate::block::run::{CloseTarget, Outcome, Run, RunState, StopBy};
 use crate::keys::{BlockKey, CreatorGeneration, Revision, RunId};
 
 impl Work<'_> {
@@ -58,12 +58,17 @@ impl Work<'_> {
                     return Ok(());
                 }
                 self.reports_on(*block, *run)?;
-                self.edit_run(*block, |run| run.state = RunState::Lost)
+                self.edit_run(*block, |run| run.state = RunState::Lost)?;
+                self.stop_what_was_found(*block)
             }
             Op::RunSaved { block, run, digest } => {
                 self.reports_on(*block, *run)?;
                 let saved = digest.map(|digest| Delta::PutSaved(*block, digest));
                 self.beside.push(saved.unwrap_or(Delta::DropSaved(*block)));
+                Ok(())
+            }
+            Op::ForgetIds { at_most } => {
+                self.forget_ids(*at_most);
                 Ok(())
             }
             Op::Withdraw { block, why } => self.withdraw(*block, why),
@@ -86,6 +91,7 @@ impl Work<'_> {
             ended: None,
             outcome: None,
             proc: None,
+            stop: None,
         }
     }
 
@@ -120,12 +126,22 @@ impl Work<'_> {
 
     fn stop_run(&mut self, key: BlockKey, run: RunId, force: bool) -> Result<(), Refusal> {
         self.may(Verb::Terminate, Record::Block(key))?;
-        let state = self.current(key, run)?.state;
+        let current = self.current(key, run)?;
+        let force = force || current.killed_at_once();
+        let by = if force {
+            StopBy::Force.into()
+        } else {
+            let before = current.stop.clone();
+            before.unwrap_or_else(|| StopBy::Asking.into())
+        };
         self.effects.extend(self.stop(self.block(key)?, force));
         // A lost run stays lost until someone knows it ended.
-        if matches!(state, RunState::Starting | RunState::Running) {
-            self.edit_run(key, |run| run.state = RunState::Stopping)?;
-        }
+        self.edit_run(key, |run| {
+            run.stop = Some(by);
+            if matches!(run.state, RunState::Starting | RunState::Running) {
+                run.state = RunState::Stopping;
+            }
+        })?;
         Ok(())
     }
 
@@ -201,10 +217,14 @@ impl Work<'_> {
         run: &Run,
     ) -> Result<(), Refusal> {
         let caller = self.caller.creator.as_ref();
-        let caller = caller.filter(|_| !self.caller.is_server());
-        caller.map_or(Ok(()), |caller| {
-            self.not_held(block, creator, run, caller.generation)
-        })
+        let Some(caller) = caller.filter(|_| !self.caller.is_server()) else {
+            return Ok(());
+        };
+        self.not_held(block, creator, run, caller.generation)?;
+        if run.state.may_be_running() && caller.generation < run.generation {
+            return Err(Refusal::NotTheOwner);
+        }
+        Ok(())
     }
 
     /// Refuse a registration the caller does not hold, one that is not the
@@ -304,11 +324,7 @@ impl Work<'_> {
         }
         self.holds(self.block(key)?, generation)?;
         self.current(key, id)?;
-        self.take_back(key, generation)?;
-        if let Some(proc) = proc {
-            self.edit_run(key, |run| run.proc = Some(proc.into()))?;
-        }
-        Ok(())
+        self.take_back(key, generation, proc)
     }
 
     /// Give a block's run to a registration of its creator, or start its next
@@ -317,6 +333,7 @@ impl Work<'_> {
         &mut self,
         key: BlockKey,
         generation: CreatorGeneration,
+        proc: Option<ProcIdentity>,
     ) -> Result<(), Refusal> {
         let block = self.block(key)?;
         self.holds(block, generation)?;
@@ -333,15 +350,24 @@ impl Work<'_> {
             run.generation = generation;
             run.server = server;
             if run.state != RunState::Stopping {
-                run.state = RunState::Running;
+                run.state = if run.stop.is_some() {
+                    RunState::Stopping
+                } else {
+                    RunState::Running
+                };
             }
-        })
+            if let Some(proc) = proc {
+                run.proc = Some(proc.into());
+            }
+        })?;
+        self.ask_again_to_stop(key)
     }
 
     /// A run ended. Its block goes too unless it is kept, or how it ended is
     /// worth reading: it never started, or nobody saw.
     fn run_ended(&mut self, key: BlockKey, id: RunId, outcome: &Outcome) -> Result<(), Refusal> {
         if self.stop_reported(key, id, false)? {
+            self.say_ended(key, id, outcome.ends_in(), Some(&outcome.clone().into()));
             return Ok(());
         }
         self.reports_on(key, id)?;
@@ -359,7 +385,24 @@ impl Work<'_> {
             self.beside.extend(done.then_some(Delta::DropSaved(key)));
             return Ok(());
         }
+        self.say_ended(key, id, outcome.ends_in(), Some(&outcome.clone().into()));
         self.drop_with_bound(key, Gone::Ended)
+    }
+
+    /// Say how a run ended whose block can't show it any more.
+    fn say_ended(
+        &mut self,
+        block: BlockKey,
+        run: RunId,
+        state: RunState,
+        how: Option<&Open<Outcome>>,
+    ) {
+        self.ended.push(Event::RunChanged {
+            block,
+            run,
+            state,
+            outcome: how.cloned(),
+        });
     }
 
     /// Remove a block that is over, and end what is bound to it.
@@ -396,8 +439,9 @@ impl Work<'_> {
     /// A creator takes its block back, and says why. Even if it only ended,
     /// nothing is stopped but what is bound to it.
     fn withdraw(&mut self, key: BlockKey, why: &Withdrawn) -> Result<(), Refusal> {
-        let name = self.caller.creator.as_ref().map(|creator| &creator.name);
-        let theirs = |creator: &CreatorName| self.caller.is_server() || Some(creator) == name;
+        let (server, name) = (self.caller.is_server(), self.caller.creator.as_ref());
+        let name = name.map(|creator| creator.name.clone());
+        let theirs = |creator: &CreatorName| server || Some(creator) == name.as_ref();
         if let Some(block) = self.model.block(key) {
             self.speaks_for(block)?;
             if let Some(run) = &block.run {
@@ -410,18 +454,28 @@ impl Work<'_> {
             }
         }
         let stops = self.model.stops_of(key);
-        let theirs: Vec<_> = stops.filter(|stop| theirs(&stop.creator)).collect();
-        for stop in &theirs {
+        let own: Vec<_> = stops.filter(|stop| theirs(&stop.creator)).collect();
+        for stop in &own {
             self.not_held_by_other(key, &stop.creator, &stop.run)?;
         }
-        let stops: Vec<_> = theirs.iter().map(|stop| (key, stop.run.id)).collect();
-        for stop in stops {
-            self.drop_stop(stop);
+        let stops: Vec<_> = own.iter().map(|stop| (key, stop.run.id)).collect();
+        for (key, run) in stops {
+            self.drop_stop((key, run));
+            if let Withdrawn::Ended { outcome } = why {
+                let state = outcome.known().map_or(RunState::Ended, Outcome::ends_in);
+                self.say_ended(key, run, state, Some(outcome));
+            }
         }
         if let Some(block) = self.model.block(key) {
             let gone = if let Withdrawn::Ended { outcome } = why {
+                let was = block.run.as_ref().map(|run| run.state);
                 let over = block.run.clone().map(|run| self.over(run, outcome));
-                self.past.extend(over.map(|run| (key, run)));
+                if let Some(run) = over {
+                    if was.is_some_and(RunState::may_be_running) {
+                        self.say_ended(key, run.id, run.state, Some(outcome));
+                    }
+                    self.past.push((key, run));
+                }
                 Gone::Ended
             } else {
                 Gone::Withdrawn
@@ -430,6 +484,7 @@ impl Work<'_> {
         }
         if *why == Withdrawn::NotShared {
             self.forget_name(key);
+            self.mark_unshared(key, |creator| server || Some(creator) == name.as_ref());
         }
         Ok(())
     }

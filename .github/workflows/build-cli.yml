@@ -1,5 +1,6 @@
 # Build and package phux + phux-mcp for every CLI target (ADR-0176).
-# Called by release.yml for a stable tag and next.yml for green main.
+# Called by release.yml for a stable tag and next.yml for a green commit on next
+# or blood.
 
 name: build-cli
 
@@ -10,12 +11,8 @@ on:
         description: "Commit or tag to build."
         required: true
         type: string
-      id:
-        description: "Archive identity: vX.Y.Z or next.<sha>."
-        required: true
-        type: string
       channel:
-        description: "stable or next, baked into the binary."
+        description: "stable, next or blood, baked into the binary. ref is a tag on stable and a commit otherwise."
         required: true
         type: string
     secrets:
@@ -29,6 +26,10 @@ on:
         required: false
       APPLE_NOTARY_ISSUER_ID:
         required: false
+
+env:
+  # The archives' identity: vX.Y.Z, or <channel>.<sha>.
+  ID: ${{ inputs.channel == 'stable' && inputs.ref || format('{0}.{1}', inputs.channel, inputs.ref) }}
 
 permissions:
   contents: read
@@ -122,8 +123,8 @@ jobs:
           CHANNEL: ${{ inputs.channel }}
         run: |
           set -euo pipefail
-          # Fetch the ancestors of the build ref, which may trail main.
-          if [[ "$CHANNEL" == next ]]; then
+          # Fetch the ancestors of the build ref, which may trail its branch.
+          if [[ "$CHANNEL" != stable ]]; then
             git fetch --no-tags --depth=513 origin "$REF"
           else
             git fetch --force --tags origin "$REF"
@@ -132,9 +133,7 @@ jobs:
 
       - name: Check the release version
         if: inputs.channel == 'stable'
-        env:
-          TAG: ${{ inputs.id }}
-        run: bash packaging/check-release-version.sh "$TAG"
+        run: bash packaging/check-release-version.sh "$ID"
 
       # The contributor toolchain helpers are tools-package commands. In the
       # Linux container, setup-bun extracts with the unzip the userspace setup installs.
@@ -180,7 +179,7 @@ jobs:
       - name: Build
         env:
           PHUX_BUILD_CHANNEL: ${{ inputs.channel }}
-          PHUX_BUILD_SHA: ${{ inputs.channel == 'next' && inputs.ref || '' }}
+          PHUX_BUILD_SHA: ${{ inputs.channel != 'stable' && inputs.ref || '' }}
         run: bash packaging/build-release-binaries.sh "${{ matrix.target }}"
 
       - name: Check binary portability
@@ -201,7 +200,6 @@ jobs:
 
       - name: Package
         env:
-          ID: ${{ inputs.id }}
           TARGET: ${{ matrix.target }}
         run: bash packaging/pack-release.sh --id "$ID" --target "$TARGET" --bin-dir target/release --out-dir . --smoke
 
@@ -227,7 +225,6 @@ jobs:
       - name: Package phux Server.app
         if: runner.os == 'macOS'
         env:
-          ID: ${{ inputs.id }}
           TARGET: ${{ matrix.target }}
         run: bash packaging/make-server-app.sh --pack "server-app/phux Server.app" . "$ID" "$TARGET"
 

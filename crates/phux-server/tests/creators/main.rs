@@ -16,6 +16,7 @@ mod guide;
 mod limits;
 mod linked;
 mod outputs;
+mod pace;
 mod puppet;
 mod store;
 mod stored;

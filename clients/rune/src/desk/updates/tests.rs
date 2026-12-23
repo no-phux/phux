@@ -107,6 +107,7 @@ fn channel_preferences_load_safely_and_preserve_the_installed_default() {
     assert_eq!(Updater::new(&prefs, &resolved).phux_channel, None);
     for (value, expected) in [
         ("next", Some(Channel::Next)),
+        ("blood", Some(Channel::Blood)),
         ("stable", Some(Channel::Stable)),
         ("installed", None),
         ("unknown", None),
@@ -122,7 +123,12 @@ fn selecting_a_channel_persists_without_installing_anything() {
     desk.updater = updater();
     // Disable network and subprocesses while exercising the public action.
     desk.updater.install = Err("test copy: no network");
-    for channel in [Some(Channel::Next), Some(Channel::Stable), None] {
+    for channel in [
+        Some(Channel::Next),
+        Some(Channel::Blood),
+        Some(Channel::Stable),
+        None,
+    ] {
         desk.set_phux_channel(channel);
         assert_eq!(
             Updater::new(&desk.prefs, &Resolved::offline("reload")).phux_channel,

@@ -5,7 +5,8 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::Once;
 
 use phux_core::block::{
-    Caller, CreatorGeneration, CreatorName, Op, Outcome, RunId, StartNow, Withdrawn,
+    Caller, CreatorGeneration, CreatorName, FORGET_IDS_AFTER_MS, Op, Outcome, RunId, StartNow,
+    Withdrawn,
 };
 use phux_core::{Attrs, ProcIdentity};
 
@@ -82,6 +83,7 @@ impl World {
             | Act::Rebind(..)
             | Act::Report(..)
             | Act::Facts(..)
+            | Act::ForgetIds(..)
             | Act::Withdraw(..)
             | Act::Expire(..) => return self.hear(at, step),
             Act::Retry(..)
@@ -94,6 +96,8 @@ impl World {
             | Act::Deepen(_)
             | Act::Newer(..)
             | Act::Import(..)
+            | Act::Heir(_)
+            | Act::Later(_)
             | Act::Mail(_) => return self.upheaval(at, &step.act),
             act => machine.organizing(act).or_else(|| machine.ending(act))?,
         };
@@ -230,8 +234,8 @@ impl World {
         self.send(at, ask).map(drop)
     }
 
-    /// Requests only a creator or the server makes.
-    fn hear(&mut self, at: usize, step: &Step) -> Option<()> {
+    /// What has to happen for a rare request to mean something.
+    fn lead_up(&mut self, at: usize, step: &Step) -> Option<()> {
         // A start is asked for again because its creator is a new one. Often:
         // by chance the two hardly ever meet.
         if let Act::Report(block, Word::Again, Which::Current, _) = &step.act {
@@ -269,6 +273,16 @@ impl World {
                 self.say(|| format!("host {at}: {maker} registers with a proof"));
             }
         }
+        if let Act::ForgetIds(true, _) = &step.act {
+            self.now += FORGET_IDS_AFTER_MS;
+            self.upheaval(at, &Act::Forget(0));
+        }
+        Some(())
+    }
+
+    /// Requests only a creator or the server makes.
+    fn hear(&mut self, at: usize, step: &Step) -> Option<()> {
+        self.lead_up(at, step)?;
         let machine = &self.machines[at];
         let (caller, op) = match &step.act {
             Act::Expire(pick, early) => {
@@ -278,6 +292,10 @@ impl World {
                     .now
                     .max(until.0.saturating_sub(if *early { 2 } else { 0 }));
                 (Caller::server(), Op::CloseExpired { close })
+            }
+            Act::ForgetIds(_, at_most) => {
+                let at_most = (*at_most).into();
+                (Caller::server(), Op::ForgetIds { at_most })
             }
             Act::Facts(block, n) => {
                 let (block, facts) = (machine.a_block(*block)?, facts(*n));
@@ -350,7 +368,7 @@ fn outcome(n: u8) -> Outcome {
     }
 }
 
-fn withdrawn(n: u8) -> Withdrawn {
+pub fn withdrawn(n: u8) -> Withdrawn {
     match n {
         0 | 1 => Withdrawn::Ended {
             outcome: outcome(n * 2).into(),
@@ -360,7 +378,7 @@ fn withdrawn(n: u8) -> Withdrawn {
     }
 }
 
-fn report(
+pub fn report(
     block: phux_core::block::BlockKey,
     run: RunId,
     word: Word,

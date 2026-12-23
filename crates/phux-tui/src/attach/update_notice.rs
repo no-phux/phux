@@ -86,11 +86,9 @@ pub fn notice_from_document(json: &str) -> Option<UpdateNotice> {
     {
         return None;
     }
-    let current = label_current(
-        doc.get("current_version")?.as_str()?,
-        doc.get("current_sha").and_then(serde_json::Value::as_str),
-    );
-    let latest = label_latest(doc.get("latest_version")?.as_str()?);
+    let label = |key: &str| Some(doc.get(key)?.as_str()?.to_owned());
+    let current = label("current_label")?;
+    let latest = label("target_label")?;
     let command = doc
         .get("install")
         .and_then(|install| install.get("native_command"))
@@ -103,25 +101,6 @@ pub fn notice_from_document(json: &str) -> Option<UpdateNotice> {
         latest,
         command,
     })
-}
-
-/// Label the running version: `0.45.0+next.b0c6858` with a baked sha, else
-/// the version.
-fn label_current(version: &str, sha: Option<&str>) -> String {
-    sha.filter(|sha| !sha.is_empty()).map_or_else(
-        || version.to_owned(),
-        |sha| format!("{version}+next.{}", short_sha(sha)),
-    )
-}
-
-/// Label the published version: `next.<40-hex>` shortens to `next.<7>`.
-fn label_latest(tag: &str) -> String {
-    tag.strip_prefix("next.")
-        .map_or_else(|| tag.to_owned(), |sha| format!("next.{}", short_sha(sha)))
-}
-
-fn short_sha(sha: &str) -> &str {
-    sha.get(..7).unwrap_or(sha)
 }
 
 fn value_opts_out(value: Option<&std::ffi::OsStr>) -> bool {
@@ -262,9 +241,8 @@ mod tests {
             "action": "checked",
             "channel": "next",
             "current_version": "0.45.0",
-            "current_sha": "b0c685882bf746ea0e0748b61e9722de89590983",
-            "latest_version": "next.d527f26b87a7af6a7c6391daa9ad92f2f482bf19",
-            "target_version": "next.d527f26b87a7af6a7c6391daa9ad92f2f482bf19",
+            "current_label": "0.45.0+next.b0c6858",
+            "target_label": "0.46.0+next.d527f26",
             "update_available": update_available,
             "install": {
                 "source": "direct-release",
@@ -280,7 +258,7 @@ mod tests {
     fn an_available_update_becomes_a_short_labelled_notice() {
         let notice = notice_from_document(&document(true)).expect("notice");
         assert_eq!(notice.current, "0.45.0+next.b0c6858");
-        assert_eq!(notice.latest, "next.d527f26");
+        assert_eq!(notice.latest, "0.46.0+next.d527f26");
         assert_eq!(notice.command, "phux update");
     }
 
