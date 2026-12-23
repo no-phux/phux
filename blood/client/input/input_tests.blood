@@ -182,3 +182,14 @@ test "a plugin's question takes the line as it is typed, and nothing too" {
         assert got == want && r.core.client.overlay is .None
     }
 }
+
+test "a key whose bytes come apart is one key for as long as the terminal needs" {
+    for (link, answer, gap, whole) in [(false, "", 9u64, true), (false, "", 10, false), (true, "", 49, true), (true, "", 50, false), (false, "\x1b[?5u", 5000, true)] {
+        let r = Rig.new("")
+        r.input.over_link(link)
+        r.send("${answer}\x1b")
+        r.wait(gap)
+        r.send("[A")
+        std.test.assert_eq("${link} ${answer.len()} ${gap}", r.typed() == "<78>", whole)
+    }
+}

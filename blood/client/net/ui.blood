@@ -61,6 +61,8 @@ fn Ui.open() -> Ui needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let ui = Ui { layers: layers.clone(), input: bphux.input.Input.layered(layers), look: Look.open(layers, theme), state: state_dir(), jobs: Jobs.new(), settings: read_settings(layers) }
     problems.append_move(std.mem.take(mut ui.input.problems))
     ui.input.problems = move problems
+    // Under tmux these can be from an older login, which costs an Escape a little time or nothing.
+    ui.input.over_link(std.sys.Env.var_non_empty("SSH_CONNECTION") is .Some(_) || std.sys.Env.var_non_empty("SSH_TTY") is .Some(_))
     ui.look.keys(ui.input)
     ui.new_commands()
     ui.folded = read_folded(ui.state)
