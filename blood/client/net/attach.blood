@@ -30,19 +30,24 @@ pub fn attach(path: str, move target: bphux.Target, role: u8, locked: bool) -> u
     let input = std.os.from_raw(0)
     let output = std.os.from_raw(1)
     let clean = false
-    let why = try { on_terminal(mut clean, input, output, path, move target, role, locked)? } catch {
+    let status: u8 = 0
+    // A server that is gone is noticed by reading. Writing to it would end this at once, with the
+    // terminal as it is.
+    let pipe: Option<std.sys.SigpipeGuard> = try { .Some(std.sys.ignore_sigpipe_scoped()?) } catch { std.os.Errno { .. } => .None }
+    let why = try { on_terminal(mut clean, mut status, input, output, path, move target, role, locked)? } catch {
         std.sys.IoError { .. } => "the terminal cannot be used",
         std.os.Errno { code } => "the terminal cannot be used (error ${code})",
     }
     let _ = std.os.into_raw(move input)
     let _ = std.os.into_raw(move output)
-    if why.is_empty() { return 0 }
+    match move pipe { .Some(g) => g.restore(), .None => {} }
+    if why.is_empty() { return status }
     if clean { std.sys.Stdio.eprintln("phux: ${why}"); return 0 }
     std.sys.Stdio.eprintln("bphux: ${why}")
     1
 }
 
-fn on_terminal(mut clean: bool, input: std.os.Fd, output: std.os.Fd, path: str, move target: bphux.Target, role: u8, locked: bool) -> str needs { Io } fails { std.sys.IoError, std.os.Errno } {
+fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: std.os.Fd, path: str, move target: bphux.Target, role: u8, locked: bool) -> str needs { Io } fails { std.sys.IoError, std.os.Errno } {
     // Asked before the terminal changes, so a missing server is said on an untouched one.
     let first = dial(path)
     let .Ok(server) = move first else { return "no phux server at ${path}" }
@@ -66,8 +71,11 @@ fn on_terminal(mut clean: bool, input: std.os.Fd, output: std.os.Fd, path: str, 
     ui.notifier = Notifier.new(core.now_ns)
     if ui.ask_plugins(core.now_ns) { ui.renew = .First }
     ui.report(mut core)
+    ui.asked.ask(core.now_ns)
     let why = sessions(move server, input, output, signals, path, move target, mut core, mut ui)
     clean = core.clean
+    status = ui.status
+    let asked = ui.asked
     let state = ui.state.clone()
     ui.drop_talk(state, "")
     ui.close()
@@ -76,10 +84,13 @@ fn on_terminal(mut clean: bool, input: std.os.Fd, output: std.os.Fd, path: str, 
         let name = core.client.session.name.clone()
         why = "detached from ${name}, still running; come back with `phux attach ${name}`"
     }
-    t.leave(input, output)
+    t.leave(input, output, mut asked)
     std.sys.Signals.close(move signals) ?? {}
     why
 }
+
+/// The status of a program that a signal ended, as a shell gives it.
+fn status_of(s: std.sys.Signal) -> u8 { match s { .Hup => 129, .Int => 130, .Term => 143, _ => 1 } }
 
 fn dial(path: str) -> Result<std.os.Fd, std.os.Errno> needs { std.os.Libc } { try std.os.unix_connect(path) }
 
@@ -236,7 +247,7 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
                 ui.pace.typed(core.now_ns)
                 ui.read(typed, mut core)
             } else if e.token.raw == T_SIGNAL {
-                if std.sys.Signals.try_recv(signals)? is .Some(_) { return .Over { why: "" } }
+                if std.sys.Signals.try_recv(signals)? is .Some(s) { ui.status = status_of(s); return .Over { why: "" } }
             } else if server is .Some(fd) {
                 if rx.read_from_fd(fd, READ)? == 0 { return .Lost { why: "the server went away" } }
                 let before = heard(core.client)

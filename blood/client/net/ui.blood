@@ -13,6 +13,9 @@ linear struct Ui {
     since_ns: u64 = 0,
     pace: bphux.screen.Pace = bphux.screen.Pace.new(),
     dirty: bool = true,
+    asked: Asked = Asked {},
+    /// The exit status, when a signal ends this.
+    status: u8 = 0,
     known: Vec<Known> = [],
     /// Where first steps are recorded, and what is still to be said about them.
     state: str,
@@ -111,6 +114,7 @@ fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { 
 
 /// What the config says of the client itself, for each new `core`.
 fn Ui.settle(ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env } {
+    core.host_colors(ui.look.colors())
     core.client.home = var("HOME")
     core.client.plugins = ui.plugins.clone()
     core.client.outputs = ui.outputs.clone()
@@ -172,7 +176,12 @@ fn Ui.read(mut ui: Ui, bytes: [u8], mut core: bphux.state.Core) {
     ui.input.feed(bytes, core.now_ns)
     for e in ui.input.queue {
         if e is .Clipboard { base64 } { core.clipboard(base64) }
-        if e is .HostColor { background, value } { ui.look.color(background, rgb_of(value)) }
+        if e is .HostColor { background, value } {
+            ui.asked.answered()
+            ui.look.color(background, rgb_of(value))
+            core.host_colors(ui.look.colors())
+        }
+        if e is .SchemeChanged { core.tty.push_str(ASK_COLORS); ui.asked.ask(core.now_ns); ui.dirty = true }
     }
 }
 

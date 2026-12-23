@@ -69,3 +69,21 @@ test "a paste is sent as trusted, for a server drops lines that are not" {
     bphux.send_paste(mut want, at(1), b"'a file'", true)
     assert c.out.view_of() == want.view_of()
 }
+
+test "the terminal's colours are told once to a server that takes them" {
+    let c = a_core()
+    c.out.clear()
+    c.host_colors([1, 2, 3, 4, 5, 6])
+    assert c.out.is_empty()
+    let hello = std.bytes.Bytes.new()
+    bphux.put_field(mut hello, 4, [7, 0, 0, 0, 0, 0x20, 0, 0, 0])
+    let _ = try c.apply(bphux.HELLO_OK, hello)
+    let want = std.bytes.Bytes.new()
+    bphux.viewport_colors(mut want, [1, 2, 3, 4, 5, 6])
+    assert c.out.view_of() == want.view_of()
+    c.out.clear()
+    c.host_colors([1, 2, 3, 4, 5, 6])
+    assert c.out.is_empty()
+    c.host_colors([9, 2, 3, 4, 5, 6])
+    assert !c.out.is_empty()
+}

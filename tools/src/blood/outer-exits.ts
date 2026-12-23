@@ -75,7 +75,10 @@ async function leaving(
       const there = (): boolean => outer.written.includes(early ? "\x1b[?1049h" : "ready");
       if (!(await comes(there))) return "never came up";
       if (!early) await Bun.sleep(400 + 2 * way.kind.delay);
-      const on = [...outer.modes].toSorted((a, b) => a - b).join(",");
+      // The card of a first attach hides the cursor until a key.
+      if (!early) await outer.send("\r");
+      if (!early) await Bun.sleep(300 + 2 * way.kind.delay);
+      const on = `${[...outer.modes].toSorted((a, b) => a - b).join(",")} ${outer.cursorColour} ${outer.cursorShape}`;
       const began = performance.now();
       await leave(outer, server, () => childOf(outer.pid));
       if (!(await comes(() => existsSync(join(server.dir, "end")), 30_000))) return "never left";
@@ -115,7 +118,10 @@ export async function exitCheck(
         const what = `${wayName} · ${leaveName}${early ? " · early" : ""}`;
         for (const [name, path] of Object.entries(clients)) {
           const how = await leaving(name, path, clients.rust, way, leave, early);
-          const clean = how.startsWith('as before | same settings | left to read ""');
+          // Nothing is left that could wait for an answer after a crash.
+          const answers =
+            leaveName === "a crash" || leaveName === "an abort" ? "" : ' | left to read ""';
+          const clean = how.startsWith(`as before | same settings${answers}`);
           if (!clean && name === "blood") traces += 1;
           say(`${clean ? "clean" : "TRACE"} ${what} · ${name}: ${how}`);
         }

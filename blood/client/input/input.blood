@@ -61,16 +61,16 @@ pub fn Input.reload(mut i: Input, layers: [str]) {
     i.sent = new.sent
 }
 
-/// What turns on the reports this reads, once and again after `reload`: whole pastes, focus, kitty
-/// keys and, unless the config leaves the mouse to the terminal, the mouse. For the alternate screen only: kitty keeps its
+/// What turns on the reports this reads, once and again after `reload`: whole pastes, focus, a
+/// change between light and dark, kitty keys and, unless the config leaves the mouse to the terminal, the mouse. For the alternate screen only: kitty keeps its
 /// keyboard state per screen.
 pub fn Input.modes_on(i: Input) -> str {
     let mouse = if i.map.mouse { codes(.Presses) } else { "" }
-    "\x1b[>5u\x1b[?2004h\x1b[?1004h${mouse}"
+    "\x1b[>5u\x1b[?2004h\x1b[?1004h\x1b[?2031h${mouse}"
 }
 
 /// Undoes `modes_on`, whatever it turned on.
-pub fn modes_off() -> str { "${MOUSE_OFF}\x1b[?1004l\x1b[?2004l\x1b[<u" }
+pub fn modes_off() -> str { "${MOUSE_OFF}\x1b[?2031l\x1b[?1004l\x1b[?2004l\x1b[<u" }
 
 pub fn Input.feed(mut i: Input, bytes: [u8], now_ns: u64) {
     if i.done == i.queue.len() {
