@@ -227,7 +227,7 @@ mod tests {
             };
             command(launch, "/opt/fish", last.map(Into::into), None)
         };
-        assert_eq!(made(None).get_argv(), ["/opt/fish"]);
+        assert_eq!(*made(None).get_argv(), ["/opt/fish"]);
         assert_eq!(made(None).get_cwd(), Some(&"/tmp".into()));
         assert_eq!(made(Some("/usr")).get_cwd(), Some(&"/usr".into()));
     }
