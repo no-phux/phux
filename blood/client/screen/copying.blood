@@ -19,6 +19,7 @@ fn copy_text(c: bphux.state.Copy) -> str {
     let cells = rows * across
     let text = " Copy mode · ${if block { "block" } else { "linear" }} · ${cells} ${if cells == 1 { "cell" } else { "cells" }} "
     if c.search.is_empty() && !c.typing { return text }
+    if c.missed { return "${text}· ${if c.search_back { "?" } else { "/" }}${c.search}: no match " }
     "${text}· ${if c.search_back { "?" } else { "/" }}${c.search}${if c.typing { "_" } else { "" }} "
 }
 

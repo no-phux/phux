@@ -161,3 +161,10 @@ test "copy mode marks its cells and says what is selected" {
     for x in 0..f.cols { if f.at(x, 2).style.attrs & vt.ATTR_REVERSE != 0 { marked.push(f.text_at(x, 2)) } }
     assert marked == "ight"
 }
+
+test "a search that finds nothing says so" {
+    let copy = bphux.state.Copy { pane: bphux.state.PaneId.local(1), cursor: bphux.state.Pos {}, search: "foo", search_back: false }
+    assert copy_text(copy) == " Copy mode · linear · 1 cell · /foo "
+    copy.missed = true
+    assert copy_text(copy) == " Copy mode · linear · 1 cell · /foo: no match "
+}
