@@ -38,7 +38,7 @@ fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay
             if k.code == K_ENTER {
                 let name = text.trim()
                 if name.is_empty() {
-                    i.out.push(.Say { text: match ask { .FindInPanes => "Enter a value.", .NewWorktree => "Enter a branch name.", _ => "Enter a name." } })
+                    i.out.push(.Say { text: match ask { .FindInPanes => "Enter a value.", .NewWorktree => "Enter a branch name.", .Popup => "Enter a command.", _ => "Enter a name." } })
                     return
                 }
                 i.out.push(.Dismiss)
@@ -49,6 +49,7 @@ fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay
                     .RenameSession => .RenameSession { name },
                     .RenamePane => .RenamePane { name },
                     .NewWorktree => new_worktree(c, focus_of(c), name),
+                    .Popup => .Popup { command: text.clone(), cwd: "" },
                     .NewSession | .FindInPanes => .NewSession { name },
                 })
                 return
@@ -65,6 +66,8 @@ fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay
             if k.code == K_ENTER {
                 if left.is_empty() { return }
                 i.out.push(.Dismiss)
+                // As a bound action would.
+                if c.popup is .Some(_) { i.out.push(.ClosePopup) }
                 i.start(c, rows[left[at]].action.clone())
                 return
             }
