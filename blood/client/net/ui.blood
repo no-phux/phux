@@ -1,0 +1,94 @@
+/// What this process keeps from one connection to the next: the config, the keys and the drawing.
+namespace bphux.net
+
+/// Keys typed before the session is on screen wait this long for it.
+const PATIENCE_NS: u64 = 2000000000
+
+struct Ui {
+    input: bphux.input.Input,
+    look: Look,
+    /// When this connection began.
+    since_ns: u64 = 0,
+    drawn_ns: u64 = 0,
+    dirty: bool = true,
+}
+
+/// The config at `$XDG_CONFIG_HOME/phux/config.toml` and the files it extends, oldest first.
+fn config_layers(mut problems: Vec<str>) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let home = var("HOME")
+    let dir = std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? "${home}/.config"
+    bphux.input.read_layers("${dir}/phux/config.toml", mut problems)
+}
+
+fn Ui.open() -> Ui needs { std.sys.Env, std.sys.Fs } {
+    let problems: Vec<str> = []
+    let layers = config_layers(mut problems)
+    let ui = Ui { input: bphux.input.Input.layered(layers), look: Look.open(layers) }
+    problems.append_move(std.mem.take(mut ui.input.problems))
+    ui.input.problems = move problems
+    ui.look.keys(ui.input)
+    ui
+}
+
+fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { std.os.Errno } {
+    let problems: Vec<str> = []
+    let layers = config_layers(mut problems)
+    ui.input = bphux.input.Input.layered(layers)
+    problems.append_move(std.mem.take(mut ui.input.problems))
+    ui.input.problems = move problems
+    ui.look.reload(layers)
+    ui.look.keys(ui.input)
+    // The mouse may have been turned on or off.
+    std.os.write_all(output, std.bytes.of_str("${bphux.input.modes_off()}${ui.input.modes_on()}"))?
+    if ui.input.problems.is_empty() { core.say(.Info, "config reloaded") }
+    ui.report(mut core)
+}
+
+/// Says what of the config is not in use, once.
+fn Ui.report(mut ui: Ui, mut core: bphux.state.Core) {
+    for p in ui.input.problems { core.say(.Warning, p) }
+    ui.input.problems.clear()
+}
+
+/// Carries out what was typed, one thing at a time: each is read against what the one before did.
+/// Keys typed ahead of a session that is still coming stay queued for it.
+fn Ui.handle(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { std.os.Errno } {
+    let now = core.now_ns
+    if ui.input.wake() is .Some(at) {
+        if now >= at { for a in ui.input.tick(core.client, now) { core.act(a); ui.dirty = true } }
+    }
+    while (core.placed || now > ui.since_ns + PATIENCE_NS) && core.go is .None && !(core.client.connection is .Ended { .. }) {
+        let .Some(acts) = ui.input.next(core.client, ui.look.screen, now) else { break }
+        for a in acts { core.act(a) }
+        ui.dirty = true
+        if core.reload {
+            core.reload = false
+            ui.reload(output, mut core)?
+        }
+    }
+}
+
+/// Reads typed bytes, and the terminal's answers about its colours from among them.
+fn Ui.read(mut ui: Ui, bytes: [u8], now: u64) {
+    ui.input.feed(bytes, now)
+    for e in ui.input.queue {
+        if e is .HostColor { background, value } { ui.look.color(background, rgb_of(value)) }
+    }
+}
+
+/// `rgb:ffff/8080/0000`, with one to four digits a part.
+fn rgb_of(value: [u8]) -> Option<bphux.screen.Rgb> {
+    let t = std.text.from_utf8_lossy(value)
+    if !t.starts_with("rgb:") { return .None }
+    let rest = t[4..t.len()].clone()
+    let parts = rest.split("/")
+    if parts.len() != 3 { return .None }
+    let v: [u8; 3] = [0, 0, 0]
+    for i in 0..3u64 {
+        let digits: u64 = parts[i].len()
+        if digits < 1 || digits > 4 { return .None }
+        let n = std.num.parse_u64_radix(parts[i], 16) ?? { return .None }
+        v[i] = (n * 255 / ((1u64 << (digits * 4).to_u32()) - 1)).to_u8()
+    }
+    .Some(bphux.screen.Rgb { r: v[0], g: v[1], b: v[2] })
+}
