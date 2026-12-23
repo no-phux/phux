@@ -25,10 +25,12 @@ page says so, creates nothing and stops redialing.
 
 The **Sessions** button above the terminal (or Ctrl+a s) lists the server's
 sessions. Picking one switches on the same connection: `DETACH`, then `ATTACH`
-by id once `DETACHED` arrives. Redials attach the session switched to, and the
-page writes it into the address bar as `?session=` (`phux-session` event), so a
-reload or a copied URL opens it. A share link sees only its session and gets no
-picker.
+by id once `DETACHED` arrives. If the server refuses it (the session is gone),
+the page goes back to the one it left and says so. Once attached, the page
+writes the session into the address bar as `?session=` (`phux-session` event),
+so a reload or a copied URL opens it, and redials ask for it by key; one gone by
+then falls back to Intake or the most recent session (only a `?session=` from
+the URL stops the page). A share link sees only its session and gets no picker.
 
 `start_authenticated` supervises post-connect transport loss: bounded
 setup/HELLO per attempt, then retry with the same bearer, backing off from

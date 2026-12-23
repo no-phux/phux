@@ -38,10 +38,12 @@ fn param(pairs: &str, key: &str) -> Option<String> {
         .split('&')
         .find_map(|kv| kv.strip_prefix(key)?.strip_prefix('='))
         .map(|value| {
-            js_sys::decode_uri_component(value)
+            // `+` is a space in a query, as `URLSearchParams` reads it.
+            let value = value.replace('+', " ");
+            js_sys::decode_uri_component(&value)
                 .ok()
                 .and_then(|decoded| decoded.as_string())
-                .unwrap_or_else(|| value.to_owned())
+                .unwrap_or(value)
         })
 }
 

@@ -28,7 +28,7 @@ pub(super) struct ReconnectConfig {
     pub(super) token: Option<String>,
     /// The session each redial attaches again (`?session=`, or the last
     /// one switched to); `None` is Intake or the most recent.
-    pub(super) session: Option<String>,
+    pub(super) session: Option<crate::session::SessionPin>,
     pub(super) canvas: HtmlCanvasElement,
     pub(super) cols: u16,
     pub(super) rows: u16,
@@ -238,13 +238,27 @@ pub async fn run_session(
     cols: u16,
     rows: u16,
 ) -> Result<Client, JsValue> {
+    let pin = session.map(|session| crate::session::SessionPin::Url(session.to_owned()));
+    run_pinned(ws_url, token, pin, canvas, cols, rows).await
+}
+
+/// [`run_session`] saying how firmly to ask: a redial after a switch asks
+/// for the switched session softly.
+async fn run_pinned(
+    ws_url: &str,
+    token: Option<&str>,
+    session: Option<crate::session::SessionPin>,
+    canvas: HtmlCanvasElement,
+    cols: u16,
+    rows: u16,
+) -> Result<Client, JsValue> {
     if token.is_some_and(|token| !valid_bearer(token)) {
         return Err(JsValue::from_str("the bearer token must be non-empty hex"));
     }
     let vt = load_vt().await?;
     let direct = WsMode::Direct {
         synthesized_only: false,
-        session: session.map(str::to_owned),
+        session,
     };
     run_websocket(ws_url, token, canvas, cols, rows, direct, &vt).await
 }
@@ -254,7 +268,7 @@ pub async fn run_session(
 enum WsMode {
     Direct {
         synthesized_only: bool,
-        session: Option<String>,
+        session: Option<crate::session::SessionPin>,
     },
     Hosted(js_sys::Function),
 }
@@ -316,7 +330,7 @@ async fn run_websocket(
     );
     let (app, ready) = build_app(vt, tx, canvas, cols, rows, synthesized_only)?;
     if let WsMode::Direct { session, .. } = &mode {
-        app.borrow_mut().session.request_session(session.clone());
+        app.borrow_mut().session.pin_session(session.clone());
     }
     let app_attempt = AppEstablishment::new(Rc::clone(&app));
     attempt.transfer_to_app();
@@ -356,10 +370,10 @@ pub(super) fn spawn_reconnect(mut config: ReconnectConfig) {
             for (delivery_id, report) in config.input_delivery.borrow_mut().expire_disconnected() {
                 super::app::publish_input_report(&config.canvas, delivery_id, &report);
             }
-            let attempt = run_session(
+            let attempt = run_pinned(
                 &config.ws_url,
                 config.token.as_deref(),
-                config.session.as_deref(),
+                config.session.clone(),
                 config.canvas.clone(),
                 config.cols,
                 config.rows,

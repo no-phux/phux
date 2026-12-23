@@ -102,8 +102,8 @@ pub const RENDER_EVENT: &str = "phux-render";
 /// listeners may call the client.
 pub const INPUT_DELIVERY_EVENT: &str = "phux-input-delivery";
 
-/// Bubbling `CustomEvent` dispatched on the canvas when the session picker
-/// switches session; `detail` is the new session's name. The standalone page
+/// Bubbling `CustomEvent` dispatched on the canvas once a session the picker
+/// switched to is attached; `detail` is its name. The standalone page
 /// writes it into the address bar as `?session=`.
 pub const SESSION_EVENT: &str = "phux-session";
 

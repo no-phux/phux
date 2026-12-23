@@ -123,7 +123,7 @@ async fn the_session_picker_lists_sessions_and_switches_without_reloading() {
         )
         .unwrap();
     click(&picker, "button[data-id='2']");
-    assert_eq!(*seen.borrow(), ["api"], "the page learns the new session");
+    assert!(seen.borrow().is_empty(), "not until the server attaches it");
     assert!(
         picker
             .query_selector(".phux-path-panel")
@@ -161,11 +161,12 @@ async fn the_session_picker_lists_sessions_and_switches_without_reloading() {
             ReceiveFlow::Continue
         );
     }
+    assert_eq!(*seen.borrow(), ["api"], "the page learns the new session");
     let app_ref = app.borrow();
     assert_eq!(app_ref.session.attached_session(), Some(SessionId::new(2)));
     assert_eq!(
-        app_ref.session.requested_session(),
-        Some("api"),
+        app_ref.session.session_pin(),
+        Some(&crate::session::SessionPin::Switched("api".to_owned())),
         "a redial follows the switch"
     );
     assert!(

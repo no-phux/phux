@@ -40,8 +40,6 @@ pub(super) enum Discovery {
     State(u32),
     /// The `ATTACH` is on the wire (or answered).
     Attaching,
-    /// A switch's `DETACH` is on the wire; `DETACHED` attaches this session.
-    Detaching(SessionId),
 }
 
 impl Connection {
@@ -119,19 +117,28 @@ impl Connection {
                             self.session_key = key;
                             self.attach_frame(AttachTarget::ById(id))
                         }
-                        (Some(wanted), None) => return Some(self.missing_session(&wanted)),
+                        (Some(SessionPin::Url(wanted)), None) => {
+                            return Some(self.missing_session(&wanted, "on this server"));
+                        }
+                        (Some(SessionPin::Switched(_)), None) => self.unpinned_discovery(),
                     }
                 }
-                // Without a readable state, ask for the requested session by
-                // name, or the server's most recently touched one. Neither
-                // target creates a session.
-                _ => {
-                    let target = self
-                        .requested_session
-                        .clone()
-                        .map_or(AttachTarget::Last, AttachTarget::ByName);
-                    self.attach_frame(target)
-                }
+                // Without a readable state: a `?session=` name is asked for by
+                // name, a key cannot be (no target names a key), a switched
+                // pin is dropped, and otherwise the server's most recently
+                // touched session. None of these creates a session.
+                _ => match self.requested_session.clone() {
+                    None => self.attach_frame(AttachTarget::Last),
+                    Some(SessionPin::Switched(_)) => self.unpinned_discovery(),
+                    Some(SessionPin::Url(wanted)) if SessionKey::parse(&wanted).is_some() => {
+                        let place =
+                            "this connection can look up (the server did not list its sessions)";
+                        return Some(self.missing_session(&wanted, place));
+                    }
+                    Some(SessionPin::Url(wanted)) => {
+                        self.attach_frame(AttachTarget::ByName(wanted))
+                    }
+                },
             },
             _ => return None,
         };
@@ -181,6 +188,7 @@ impl Connection {
 
     pub(super) fn attach_frame(&mut self, target: AttachTarget) -> Vec<u8> {
         self.discovery = Discovery::Attaching;
+        self.awaiting_attached = true;
         encode(&FrameKind::Attach {
             attach_id: self.attach_id,
             target,
@@ -195,6 +203,7 @@ impl Connection {
     /// the organization commands a kill sends.
     pub(super) fn learn_session_key(&mut self, snapshot: &SessionSnapshot) {
         self.attached_session = Some(snapshot.focused_session);
+        self.awaiting_attached = false;
         let key: Option<SessionKey> = snapshot
             .sessions
             .iter()

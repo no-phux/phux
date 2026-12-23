@@ -38,6 +38,11 @@ fn the_session_rides_the_query_and_a_switch_rewrites_only_it() {
         session_param("?url=wss://h:1&session=api%20v2").as_deref(),
         Some("api v2")
     );
+    // `+` is a space, as `URLSearchParams` reads a query; `%2B` is a plus.
+    assert_eq!(
+        session_param("?session=api+v2%2B").as_deref(),
+        Some("api v2+")
+    );
     assert_eq!(session_param("?session=&ws=wss://h"), None);
     assert_eq!(session_param("?sessions=api"), None);
     assert_eq!(

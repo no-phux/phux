@@ -48,6 +48,7 @@ pub(super) fn ensure_app_live(app: &Rc<RefCell<App>>) -> Result<(), JsValue> {
 /// session asks.
 pub(super) fn handle_frame(app: &Rc<RefCell<App>>, frame: FrameKind) -> ReceiveFlow {
     let effects = apply_frame(app, frame);
+    session_picker::publish_news(app);
     effects.paint(app);
     effects.flow
 }

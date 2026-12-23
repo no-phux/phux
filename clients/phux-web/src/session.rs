@@ -57,7 +57,7 @@ pub use attach::AttachPreference;
 use attach::Discovery;
 pub use documents::WebDocument;
 use engine::WebEngine;
-pub use switch::{MISSING_SESSION, is_missing_session};
+pub use switch::{MISSING_SESSION, SessionPin, SwitchNews, is_missing_session};
 
 const HISTORY_LINES: u32 = 5_000;
 /// Staged READY prefix and parser-continuation bound, as native clients use.
@@ -255,13 +255,20 @@ pub struct Connection {
     session_key: Option<SessionKey>,
     /// The session the page asked for by name or key (`?session=`, or the
     /// last one switched to), instead of Intake or the most recent.
-    requested_session: Option<String>,
+    requested_session: Option<SessionPin>,
     /// The attached session, from the `ATTACHED` snapshot.
     attached_session: Option<phux_protocol::ids::SessionId>,
     /// This attach's id; each ATTACH on a connection needs a fresh one.
     attach_id: u32,
-    /// The whoami principal is a share link: it sees only its one session.
-    share_link: bool,
+    /// An `ATTACH` is sent and its `ATTACHED` has not arrived: a requestless
+    /// `SESSION_NOT_FOUND` now is that attach's refusal.
+    awaiting_attached: bool,
+    /// A switch in flight, and what the last one has to tell the page.
+    switch: Option<switch::Switch>,
+    switch_news: Option<SwitchNews>,
+    /// Whether the whoami principal is a share link (it sees only its one
+    /// session); `None` until whoami answers with a record.
+    share_link: Option<bool>,
     /// The picker's `GET_STATE` in flight, and the sessions it listed.
     session_list_pending: Option<u32>,
     session_list: Option<Result<Vec<phux_protocol::wire::info::SessionInfo>, String>>,
@@ -337,7 +344,10 @@ impl Connection {
             requested_session: None,
             attached_session: None,
             attach_id: 1,
-            share_link: false,
+            awaiting_attached: false,
+            switch: None,
+            switch_news: None,
+            share_link: None,
             session_list_pending: None,
             session_list: None,
             operation_counter: 0,

@@ -24,12 +24,7 @@ impl Client {
         let config = ReconnectConfig {
             ws_url: ws_url.to_owned(),
             token: token.map(str::to_owned),
-            session: self
-                .app
-                .borrow()
-                .session
-                .requested_session()
-                .map(str::to_owned),
+            session: self.app.borrow().session.session_pin().cloned(),
             canvas,
             cols,
             rows,

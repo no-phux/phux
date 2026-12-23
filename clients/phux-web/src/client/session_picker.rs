@@ -5,6 +5,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::session::SwitchNews;
 use phux_protocol::ids::SessionId;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
@@ -148,18 +149,32 @@ fn switch(app: &Rc<RefCell<App>>, id: SessionId) {
         super::close_with_transport_error(app, &message);
         return;
     }
-    let (canvas, name) = {
-        let app = app.borrow();
-        hide(&app);
-        let name = app
-            .session
-            .requested_session()
-            .unwrap_or_default()
-            .to_owned();
-        (app.canvas.clone(), name)
-    };
-    // Dispatched with no borrow held: a listener may call the client.
-    dispatch_custom(&canvas, SESSION_EVENT, Some(&JsValue::from_str(&name)));
+    let app = app.borrow();
+    hide(&app);
+    // The old session's selection, find matches and held button name its
+    // cells and its program, not the next session's.
+    app.clear_selection();
+    app.selecting.set(false);
+    app.forwarded_button.set(None);
+    app.mouse_cell.set(None);
+    app.search.borrow_mut().clear();
+    super::find::set_label(&app, "");
+}
+
+/// Tell the page what a finished switch did: the new session's name as
+/// [`SESSION_EVENT`] once it is `ATTACHED` (the page writes it into the
+/// address bar), or, when the chosen one was gone, a notice that the page
+/// went back. Dispatched with no borrow held: a listener may call the client.
+pub(super) fn publish_news(app: &Rc<RefCell<App>>) {
+    let news = app.borrow_mut().session.take_switch_news();
+    let canvas = app.borrow().canvas.clone();
+    match news {
+        Some(SwitchNews::Switched(name)) => {
+            dispatch_custom(&canvas, SESSION_EVENT, Some(&JsValue::from_str(&name)));
+        }
+        Some(SwitchNews::Returned(notice)) => super::app::show_input_notice(&canvas, &notice),
+        None => {}
+    }
 }
 
 fn status(app: &App, text: &str) {
