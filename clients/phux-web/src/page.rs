@@ -9,6 +9,29 @@ pub fn connect_params(search: &str, hash: &str) -> (Option<String>, Option<Strin
     (url, token)
 }
 
+/// The session the page was opened on: `?session=NAME` (or a session key).
+#[must_use]
+pub fn session_param(search: &str) -> Option<String> {
+    param(search, "session").filter(|session| !session.is_empty())
+}
+
+/// `search` with its `session=` replaced by `session`, for the address bar
+/// after a switch: a reload or a copied URL opens the same session.
+#[must_use]
+pub fn with_session(search: &str, session: &str) -> String {
+    let encoded = String::from(js_sys::encode_uri_component(session));
+    let pairs: Vec<&str> = search
+        .trim_start_matches('?')
+        .split('&')
+        .filter(|kv| !kv.is_empty() && *kv != "session" && !kv.starts_with("session="))
+        .collect();
+    let session = format!("session={encoded}");
+    format!(
+        "?{}",
+        [pairs.as_slice(), &[session.as_str()]].concat().join("&")
+    )
+}
+
 fn param(pairs: &str, key: &str) -> Option<String> {
     pairs
         .trim_start_matches(['?', '#'])

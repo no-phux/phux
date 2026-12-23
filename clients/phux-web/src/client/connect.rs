@@ -26,6 +26,9 @@ pub(super) struct ReconnectConfig {
     pub(super) ws_url: String,
     /// The bearer offered on each redial, for a token-authenticated `wss://`.
     pub(super) token: Option<String>,
+    /// The session each redial attaches again (`?session=`, or the last
+    /// one switched to); `None` is Intake or the most recent.
+    pub(super) session: Option<String>,
     pub(super) canvas: HtmlCanvasElement,
     pub(super) cols: u16,
     pub(super) rows: u16,
@@ -207,11 +210,7 @@ pub async fn run(
     cols: u16,
     rows: u16,
 ) -> Result<Client, JsValue> {
-    let vt = load_vt().await?;
-    let direct = WsMode::Direct {
-        synthesized_only: false,
-    };
-    run_websocket(ws_url, None, canvas, cols, rows, direct, &vt).await
+    run_session(ws_url, None, None, canvas, cols, rows).await
 }
 
 /// [`run`] for a token-authenticated `wss://` listener: the hex bearer
@@ -224,20 +223,39 @@ pub async fn run_with_token(
     cols: u16,
     rows: u16,
 ) -> Result<Client, JsValue> {
-    if !valid_bearer(token) {
+    run_session(ws_url, Some(token), None, canvas, cols, rows).await
+}
+
+/// [`run`], or [`run_with_token`] with a bearer, attaching the session with
+/// the name or key `session` instead of Intake or the most recent one. A
+/// server without that session fails it with a message starting
+/// [`crate::session::MISSING_SESSION`]; nothing is created.
+pub async fn run_session(
+    ws_url: &str,
+    token: Option<&str>,
+    session: Option<&str>,
+    canvas: HtmlCanvasElement,
+    cols: u16,
+    rows: u16,
+) -> Result<Client, JsValue> {
+    if token.is_some_and(|token| !valid_bearer(token)) {
         return Err(JsValue::from_str("the bearer token must be non-empty hex"));
     }
     let vt = load_vt().await?;
     let direct = WsMode::Direct {
         synthesized_only: false,
+        session: session.map(str::to_owned),
     };
-    run_websocket(ws_url, Some(token), canvas, cols, rows, direct, &vt).await
+    run_websocket(ws_url, token, canvas, cols, rows, direct, &vt).await
 }
 
 /// How a WebSocket connection starts: the plain wire, or the hosted
 /// live-demo preamble whose lifecycle events go to a callback.
 enum WsMode {
-    Direct { synthesized_only: bool },
+    Direct {
+        synthesized_only: bool,
+        session: Option<String>,
+    },
     Hosted(js_sys::Function),
 }
 
@@ -268,6 +286,7 @@ pub async fn run_synthesized_compat(
     let vt = load_vt().await?;
     let compat = WsMode::Direct {
         synthesized_only: true,
+        session: None,
     };
     run_websocket(ws_url, None, canvas, cols, rows, compat, &vt).await
 }
@@ -291,10 +310,14 @@ async fn run_websocket(
     let synthesized_only = matches!(
         mode,
         WsMode::Direct {
-            synthesized_only: true
+            synthesized_only: true,
+            ..
         }
     );
     let (app, ready) = build_app(vt, tx, canvas, cols, rows, synthesized_only)?;
+    if let WsMode::Direct { session, .. } = &mode {
+        app.borrow_mut().session.request_session(session.clone());
+    }
     let app_attempt = AppEstablishment::new(Rc::clone(&app));
     attempt.transfer_to_app();
 
@@ -317,6 +340,7 @@ async fn complete_establishment(
     ensure_app_live(app)?;
     install_input(app)?;
     path_picker::install(app)?;
+    session_picker::install(app)?;
     install_cursor_blink(app)?;
     Ok(establishment.complete())
 }
@@ -332,13 +356,15 @@ pub(super) fn spawn_reconnect(mut config: ReconnectConfig) {
             for (delivery_id, report) in config.input_delivery.borrow_mut().expire_disconnected() {
                 super::app::publish_input_report(&config.canvas, delivery_id, &report);
             }
-            let canvas = config.canvas.clone();
-            let attempt = match config.token.as_deref() {
-                Some(token) => {
-                    run_with_token(&config.ws_url, token, canvas, config.cols, config.rows).await
-                }
-                None => run(&config.ws_url, canvas, config.cols, config.rows).await,
-            };
+            let attempt = run_session(
+                &config.ws_url,
+                config.token.as_deref(),
+                config.session.as_deref(),
+                config.canvas.clone(),
+                config.cols,
+                config.rows,
+            )
+            .await;
             match attempt {
                 Ok(client) => {
                     {
@@ -356,7 +382,8 @@ pub(super) fn spawn_reconnect(mut config: ReconnectConfig) {
                     return;
                 }
                 Err(error) => {
-                    if let Some(message) = error.as_string().filter(|m| is_version_refusal(m)) {
+                    let refused = |m: &String| is_version_refusal(m) || is_missing_session(m);
+                    if let Some(message) = error.as_string().filter(refused) {
                         for (delivery_id, report) in
                             config.input_delivery.borrow_mut().stop_reconnecting()
                         {
@@ -373,14 +400,15 @@ pub(super) fn spawn_reconnect(mut config: ReconnectConfig) {
     });
 }
 
-/// Stop on a protocol-major refusal and say why: the canvas is marked
-/// `incompatible` with the reason in [`ERROR_ATTRIBUTE`], and the console
-/// carries it too.
+/// Stop where no redial can help and say why: the canvas is marked
+/// `incompatible` with the reason in [`ERROR_ATTRIBUTE`], shown beside it,
+/// and the console carries it too.
 pub(super) fn mark_incompatible(canvas: &HtmlCanvasElement, message: &str) {
     web_sys::console::error_1(&JsValue::from_str(&format!("phux-web: {message}")));
     let _ = canvas.set_attribute(CONNECTION_ATTRIBUTE, "incompatible");
     let _ = canvas.set_attribute(ERROR_ATTRIBUTE, message);
     let _ = canvas.set_attribute("title", message);
+    super::app::show_input_notice(canvas, message);
 }
 
 pub(super) fn websocket(ws_url: &str, bearer_hex: Option<&str>) -> Result<WebSocket, JsValue> {

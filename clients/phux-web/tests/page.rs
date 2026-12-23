@@ -2,7 +2,7 @@
 //! schedule, under node.
 
 use phux_web::client::backoff_ms;
-use phux_web::page::{connect_params, fit_grid};
+use phux_web::page::{connect_params, fit_grid, session_param, with_session};
 use wasm_bindgen_test::wasm_bindgen_test;
 
 fn some(url: &str, token: &str) -> (Option<String>, Option<String>) {
@@ -30,6 +30,21 @@ fn a_pair_link_and_the_old_parameters_both_connect() {
         some("wss://c", "ab")
     );
     assert_eq!(connect_params("", ""), (None, None));
+}
+
+#[wasm_bindgen_test]
+fn the_session_rides_the_query_and_a_switch_rewrites_only_it() {
+    assert_eq!(
+        session_param("?url=wss://h:1&session=api%20v2").as_deref(),
+        Some("api v2")
+    );
+    assert_eq!(session_param("?session=&ws=wss://h"), None);
+    assert_eq!(session_param("?sessions=api"), None);
+    assert_eq!(
+        with_session("?url=wss://h:1&session=old&name=mini", "api v2"),
+        "?url=wss://h:1&name=mini&session=api%20v2"
+    );
+    assert_eq!(with_session("", "work"), "?session=work");
 }
 
 #[wasm_bindgen_test]

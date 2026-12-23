@@ -49,6 +49,7 @@ mod pane_replies;
 mod panes;
 mod path_query;
 mod resources;
+mod switch;
 mod view;
 mod view_only;
 
@@ -56,8 +57,8 @@ pub use attach::AttachPreference;
 use attach::Discovery;
 pub use documents::WebDocument;
 use engine::WebEngine;
+pub use switch::{MISSING_SESSION, is_missing_session};
 
-const ATTACH_ID: u32 = 1;
 const HISTORY_LINES: u32 = 5_000;
 /// Staged READY prefix and parser-continuation bound, as native clients use.
 const NATIVE_DECODER_LIMIT: usize = 64 * 1024 * 1024;
@@ -252,6 +253,18 @@ pub struct Connection {
     discovery: Discovery,
     /// The attached session's persistent key, when the server reports one.
     session_key: Option<SessionKey>,
+    /// The session the page asked for by name or key (`?session=`, or the
+    /// last one switched to), instead of Intake or the most recent.
+    requested_session: Option<String>,
+    /// The attached session, from the `ATTACHED` snapshot.
+    attached_session: Option<phux_protocol::ids::SessionId>,
+    /// This attach's id; each ATTACH on a connection needs a fresh one.
+    attach_id: u32,
+    /// The whoami principal is a share link: it sees only its one session.
+    share_link: bool,
+    /// The picker's `GET_STATE` in flight, and the sessions it listed.
+    session_list_pending: Option<u32>,
+    session_list: Option<Result<Vec<phux_protocol::wire::info::SessionInfo>, String>>,
     operation_counter: u64,
 }
 
@@ -321,6 +334,12 @@ impl Connection {
             attach_preference: AttachPreference::default(),
             discovery: Discovery::Idle,
             session_key: None,
+            requested_session: None,
+            attached_session: None,
+            attach_id: 1,
+            share_link: false,
+            session_list_pending: None,
+            session_list: None,
             operation_counter: 0,
         }
     }
