@@ -1,0 +1,253 @@
+/// Copy mode's keys, tmux's `copy-mode-vi` as phux has them
+/// (crates/phux-tui/src/render/overlay/copy_mode). The next state is worked out here; `Input` hands
+/// it over.
+namespace bphux.input
+
+/// A key of the person's own and the built-in one it stands for, with the text that types. `.None`
+/// drops the selection.
+struct Remap { from: Chord, to: Option<(Chord, str)> }
+
+/// What copy mode remembers that no one draws.
+struct CopyKeys {
+    remaps: Vec<Remap> = [],
+    /// `y` copies without leaving.
+    stay: bool = false,
+    /// `v` was pressed: every move extends the selection.
+    selecting: bool = false,
+    /// `i` or `a` (true) waits for the object's letter.
+    object: Option<bool> = .None,
+    /// The caret in the search being typed.
+    caret: u64 = 0,
+    /// The last search that ran and its direction.
+    searched: str = "",
+    searched_back: bool = false,
+    /// The clicks a mouse selection began with: 2 takes the word, 3 the line.
+    taking: u64 = 0,
+}
+
+/// The part of a pane's history on screen.
+struct Eye { history: u64, rows: u64, cols: u64, scroll: u64 }
+
+enum CopyDo { Stay, Leave, Take { text: str, stay: bool } }
+
+fn Eye.of(p: bphux.state.Pane, scroll: u64) -> Eye {
+    let t = p.replica.screen
+    let history = t.scrollback_len()
+    Eye { history, rows: t.rows(), cols: t.cols(), scroll: std.num.min(scroll, history) }
+}
+
+fn Eye.top(e: Eye) -> u64 { e.history - e.scroll }
+
+/// The `keybindings.modes.copy-mode` table, and what of it was not understood.
+fn read_copy_keys(rows: Vec<Row>, mut problems: Vec<str>) -> Vec<Remap> {
+    let out: Vec<Remap> = []
+    for r in rows {
+        let .Some(act) = read_action(r.value) else { continue }
+        let from: Option<Chord> = try { .Some(parse_chord(r.key)?) } catch { BadBinding { .. } => .None }
+        if act.name == "clear-selection" {
+            if from is .Some(f) { out.push(Remap { from: f, to: .None }) } else { problems.push("copy-mode: ${r.key} is not a chord") }
+            continue
+        }
+        if act.name != "copy-mode-key" { continue }
+        let key = act.str_arg("key") ?? ""
+        let to: Option<Chord> = try { .Some(parse_chord(key)?) } catch { BadBinding { .. } => .None }
+        if from is .Some(f) && to is .Some(t) { out.push(Remap { from: f, to: .Some((t, if key.len() == 1 { key.clone() } else { "" })) }) }
+        else { problems.push("copy-mode: ${r.key} needs a `key` that is a chord") }
+    }
+    out
+}
+
+/// Starts at the program's cursor.
+fn copy_start(c: bphux.state.Client, focus: Option<bphux.state.PaneId>) -> Option<bphux.state.Action> {
+    let .Some(id) = focus else { return .None }
+    let .Some(p) = c.pane(id) else { return .None }
+    if !p.replica.drawable() { return .None }
+    let t = p.replica.screen
+    let at = t.cursor()
+    let row = Eye.of(p, p.scroll).top() + std.num.min(at.row, t.rows() - 1)
+    .Some(.SetCopy { copy: bphux.state.Copy { pane: id.clone(), cursor: bphux.state.Pos { row, col: std.num.min(at.col, t.cols() - 1) } } })
+}
+
+/// Scrolls `back` rows, or towards the live screen when negative. The cursor keeps its place on
+/// screen, or with `on_text` its place in the text as far as that stays in view.
+fn Eye.move_by(mut e: Eye, mut copy: bphux.state.Copy, back: i64, on_text: bool) {
+    let was = e.top()
+    let to = std.num.clamp(e.scroll.to_i64() + back, 0, e.history.to_i64())
+    e.scroll = to.to_u64()
+    if on_text { copy.cursor.row = std.num.clamp(copy.cursor.row, e.top(), e.top() + e.rows - 1) }
+    else { copy.cursor.row = e.top() + (copy.cursor.row - std.num.min(was, copy.cursor.row)) }
+}
+
+const FAR: i64 = 1000000000000
+
+fn CopyKeys.clear(mut k: CopyKeys, mut copy: bphux.state.Copy) {
+    k.selecting = false
+    copy.anchor = .None
+    copy.shape = .Char
+}
+
+/// Moves the cursor. The selection follows it when `extend` or `v` says so, and is dropped otherwise.
+fn CopyKeys.go(k: CopyKeys, mut copy: bphux.state.Copy, to: bphux.state.Pos, extend: bool) {
+    if extend || k.selecting {
+        if copy.anchor is .None { copy.anchor = .Some(copy.cursor) }
+    } else { copy.anchor = .None }
+    copy.cursor = to
+}
+
+fn CopyKeys.toggle(mut k: CopyKeys, mut copy: bphux.state.Copy, shape: bphux.state.Shape) {
+    if k.selecting && copy.shape == shape { k.clear(mut copy); return }
+    if !k.selecting { copy.anchor = .Some(copy.cursor) }
+    k.selecting = true
+    copy.shape = shape
+}
+
+fn CopyKeys.take(mut k: CopyKeys, mut copy: bphux.state.Copy, move text: str) -> CopyDo {
+    if k.stay { k.clear(mut copy) }
+    .Take { text, stay: k.stay }
+}
+
+fn CopyKeys.search(mut k: CopyKeys, mut copy: bphux.state.Copy, mut eye: Eye, t: vt.Terminal, back: bool) {
+    if k.searched.is_empty() { return }
+    let .Some(hit) = find(t, k.searched, copy.cursor, back) else { return }
+    k.selecting = false
+    copy.shape = .Char
+    copy.cursor = bphux.state.Pos { row: hit.abs_row, col: hit.start_col }
+    copy.anchor = .Some(bphux.state.Pos { row: hit.abs_row, col: std.num.max(hit.end_col, hit.start_col + 1) - 1 })
+    if hit.abs_row < eye.top() || hit.abs_row >= eye.top() + eye.rows {
+        // The hit goes to the middle, with as much around it as there is.
+        let top = hit.abs_row - std.num.min(hit.abs_row, eye.rows / 2)
+        eye.scroll = eye.history - std.num.min(top, eye.history)
+    }
+}
+
+fn CopyKeys.type_search(mut k: CopyKeys, mut copy: bphux.state.Copy, mut eye: Eye, t: vt.Terminal, key: bphux.state.Key) {
+    if key.code == K_ESCAPE || key.code == K_ENTER {
+        copy.typing = false
+        if key.code == K_ENTER {
+            if !copy.search.is_empty() {
+                k.searched = copy.search.clone()
+                k.searched_back = copy.search_back
+            }
+            k.search(mut copy, mut eye, t, k.searched_back)
+        }
+        copy.search = k.searched.clone()
+        copy.search_back = k.searched_back
+        return
+    }
+    let line = Line.of(copy.search, k.caret)
+    let _ = line.key(key)
+    k.caret = line.at
+    copy.search = line.text.clone()
+}
+
+fn CopyKeys.key(mut k: CopyKeys, mut copy: bphux.state.Copy, mut eye: Eye, t: vt.Terminal, pressed: bphux.state.Key) -> CopyDo {
+    if copy.typing { k.type_search(mut copy, mut eye, t, pressed); return .Stay }
+    let key = pressed.clone()
+    for r in k.remaps {
+        if r.from != Chord.of(pressed) { continue }
+        if r.to is .Some(to) { key = bphux.state.Key { code: to.0.code, mods: to.0.mods, text: to.1.clone() } }
+        else { k.clear(mut copy); return .Stay }
+        break
+    }
+    let text = key.text.clone()
+    if text == "/" || text == "?" {
+        copy.typing = true
+        copy.search = ""
+        copy.search_back = text == "?"
+        k.caret = 0
+        return .Stay
+    }
+    let object = std.mem.take(mut k.object)
+    let page = std.num.max(eye.rows, 2).to_i64() - 1
+    if key.mods & CTRL != 0 {
+        match key.code {
+            K_Y => eye.move_by(mut copy, 1, true),
+            K_E => eye.move_by(mut copy, -1, true),
+            K_U => eye.move_by(mut copy, std.num.max(page / 2, 1), false),
+            K_D => eye.move_by(mut copy, -std.num.max(page / 2, 1), false),
+            K_B => eye.move_by(mut copy, page, false),
+            K_F => eye.move_by(mut copy, -page, false),
+            K_V => k.toggle(mut copy, .Block),
+            _ => {},
+        }
+        return .Stay
+    }
+    let at = copy.cursor
+    let shift = key.mods & SHIFT != 0
+    if text == "$" { k.row(mut copy, t, .LineEnd); return .Stay }
+    if text == "^" { k.row(mut copy, t, .FirstText); return .Stay }
+    if text == "0" { k.go(mut copy, bphux.state.Pos { row: at.row, col: 0 }, false); return .Stay }
+    if text == "%" {
+        if bracket_partner(eye.cells(t), at.row - eye.top(), at.col) is .Some(to) {
+            k.go(mut copy, bphux.state.Pos { row: eye.top() + to.0, col: to.1 }, false)
+        }
+        return .Stay
+    }
+    if object is .Some(around) && !shift && (key.code == K_W || key.code == K_P) {
+        if key.code == K_W {
+            let (from, to) = word_at(row_cells(t, at.row), at.col, around)
+            copy.anchor = .Some(bphux.state.Pos { row: at.row, col: from })
+            copy.cursor.col = to
+        } else {
+            let (from, to) = paragraph_at(eye.cells(t), at.row - eye.top(), around)
+            copy.shape = .Line
+            copy.anchor = .Some(bphux.state.Pos { row: eye.top() + from, col: 0 })
+            copy.cursor.row = eye.top() + to
+        }
+        return .Stay
+    }
+    let bottom = eye.top() + eye.rows - 1
+    match key.code {
+        K_I | K_A if k.selecting && !shift => { k.object = .Some(key.code == K_A) },
+        K_A if shift => return .Take { text: all_text(t), stay: false },
+        K_W => k.row(mut copy, t, .WordForward),
+        K_B => k.row(mut copy, t, .WordBack),
+        K_E => k.row(mut copy, t, .WordEnd),
+        K_G => {
+            k.go(mut copy, bphux.state.Pos { row: if shift { bottom } else { eye.top() }, col: 0 }, false)
+            eye.move_by(mut copy, if shift { -FAR } else { FAR }, false)
+        },
+        K_H | K_M | K_L if shift => {
+            let down = match key.code { K_H => 0, K_M => (eye.rows - 1) / 2, _ => eye.rows - 1 }
+            k.go(mut copy, bphux.state.Pos { row: eye.top() + down, col: at.col }, false)
+        },
+        K_V => k.toggle(mut copy, if shift { .Line } else { .Char }),
+        K_Y => {
+            let text = if shift { line_text(t, at, true) } else if copy.anchor is .Some(_) { selected_text(t, copy) } else { word_text(t, at) }
+            return k.take(mut copy, move text)
+        },
+        K_Q => return .Leave,
+        K_N => k.search(mut copy, mut eye, t, k.searched_back != shift),
+        K_UP | K_K => {
+            if at.row <= eye.top() { eye.move_by(mut copy, 1, false) } else { k.go(mut copy, bphux.state.Pos { row: at.row - 1, col: at.col }, shift) }
+        },
+        K_DOWN | K_J => {
+            if at.row >= bottom { eye.move_by(mut copy, -1, false) } else { k.go(mut copy, bphux.state.Pos { row: at.row + 1, col: at.col }, shift) }
+        },
+        K_LEFT | K_H => k.go(mut copy, bphux.state.Pos { row: at.row, col: at.col - std.num.min(at.col, 1) }, shift),
+        K_RIGHT | K_L => k.go(mut copy, bphux.state.Pos { row: at.row, col: std.num.min(at.col + 1, eye.cols - 1) }, shift),
+        K_TAB => { copy.shape = match copy.shape { .Char => .Line, .Line => .Block, .Block => .Char } },
+        K_PAGE_UP => eye.move_by(mut copy, page, false),
+        K_PAGE_DOWN => eye.move_by(mut copy, -page, false),
+        K_BRACKET_RIGHT => return .Take { text: output_text(t, at), stay: false },
+        K_ENTER => return .Take { text: selected_text(t, copy), stay: false },
+        K_ESCAPE => {
+            if copy.anchor is .None { return .Leave }
+            k.clear(mut copy)
+        },
+        _ => {},
+    }
+    .Stay
+}
+
+fn CopyKeys.row(k: CopyKeys, mut copy: bphux.state.Copy, t: vt.Terminal, m: Motion) {
+    let at = copy.cursor
+    k.go(mut copy, bphux.state.Pos { row: at.row, col: move_in_row(row_cells(t, at.row), at.col, m) }, false)
+}
+
+/// The rows on screen, for what looks at more than one.
+fn Eye.cells(e: Eye, t: vt.Terminal) -> Vec<Vec<u32>> {
+    let out: Vec<Vec<u32>> = []
+    for i in 0..e.rows { out.push(row_cells(t, e.top() + i)) }
+    out
+}
