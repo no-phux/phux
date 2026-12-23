@@ -75,12 +75,16 @@ pub fn Input.feed(mut i: Input, bytes: [u8], now_ns: u64) {
 /// The actions of the next thing typed, or `.None` when all of it is handled. Call it after `tick`
 /// too.
 pub fn Input.next(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, now_ns: u64) -> Option<Vec<bphux.state.Action>> {
+    if c.overlay is .Some(.SidebarCursor { .. }) {
+        i.keep_cursor(c, s)
+        if i.out.len() > 0 { return .Some(std.mem.take(mut i.out)) }
+    }
     if i.done >= i.queue.len() { return .None }
     let e = std.mem.replace(mut i.queue[i.done], Event.SchemeChanged)
     i.done += 1
     i.observe(c, now_ns)
     match e {
-        .Key { key } => i.key(c, key, now_ns),
+        .Key { key } => i.key(c, s, key, now_ns),
         .Mouse { mouse } => i.mouse(c, s, mouse, now_ns),
         .Paste { data } => i.paste(c, data),
         .Focus { gained } => {
@@ -127,7 +131,7 @@ pub fn Input.tick(mut i: Input, c: bphux.state.Client, now_ns: u64) -> Vec<bphux
 /// The keys that can come next and what they do: for the which-key list and the help page.
 pub fn Input.hints(i: Input) -> Vec<Hint> { i.map.hints() }
 
-fn Input.key(mut i: Input, c: bphux.state.Client, k: bphux.state.Key, now_ns: u64) {
+fn Input.key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, k: bphux.state.Key, now_ns: u64) {
     if k.press is .Release {
         if i.held.contains(k.code) {
             i.held.retain { code => code != k.code }
@@ -136,6 +140,7 @@ fn Input.key(mut i: Input, c: bphux.state.Client, k: bphux.state.Key, now_ns: u6
         return
     }
     if c.overlay is .Some(o) {
+        if o is .SidebarCursor { row } { i.sidebar_key(c, s, row, k); return }
         if !(o is .WhichKey || o is .Card { .. }) { i.overlay_key(c, o, k); return }
         i.out.push(.Dismiss)
         if o is .WhichKey && k.code == K_ESCAPE && k.mods == 0 { i.map.reset(); return }
