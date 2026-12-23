@@ -103,9 +103,13 @@ pub fn View.closing(v: View, key: Key) -> Option<Key> {
 /// `.None` for a tab that is not here, or when all of it is closing.
 pub fn View.drawn(v: View, tab: Key) -> Option<Layout> {
     let t = v.tab(tab)?
+    v.open_part(t)
+}
+
+fn View.open_part(v: View, t: Tab) -> Option<Layout> {
     if v.closes.is_empty() { return .Some(t.layout.clone()) }
-    let gone = t.layout.blocks()
-    gone.retain { b => v.closing(b) is .Some(_) }
+    let gone: Vec<Key> = []
+    for b in t.layout.blocks() { if v.closing(b) is .Some(_) { gone.push(b) } }
     t.layout.without(gone)
 }
 

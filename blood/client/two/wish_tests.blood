@@ -1,0 +1,107 @@
+/// The cases about dividers of `crates/phux-client-core/tests/blocks/own.rs`.
+namespace bphux.two
+
+test "a divider of this client outlives the blocks it was named by" {
+    let (h, left) = with_shell()
+    let right = h.open(.Beside { block: left, side: .Right })
+    let lower = h.open(.Beside { block: right, side: .Down })
+    let w = watch(h)
+    w.own.set_divider(w.view(), left, right, 7000)
+    assert w.shares() == [7000, 5000]
+    h.close(right)
+    w.listen(h)
+    assert w.shares() == [7000]
+    // What comes later on that side stands for it too.
+    let last = h.open(.Beside { block: lower, side: .Down })
+    w.listen(h)
+    h.close(lower)
+    w.listen(h)
+    assert w.shares() == [7000]
+    h.close(last)
+    let _ = h.open(.Beside { block: left, side: .Right })
+    w.listen(h)
+    // That divider is gone.
+    assert w.shares() == [5000]
+}
+
+test "a dragged divider moves here until the server says so" {
+    let (h, left) = with_shell()
+    let right = h.open(.Beside { block: left, side: .Right })
+    let w = watch(h)
+    for step in 1..=20 {
+        w.own.set_divider(w.view(), right, left, 5000 + 100 * step)
+        assert w.shares() == [5000 + 100 * step]
+    }
+    // Something else changing does not end the drag.
+    h.rename(left, "log")
+    w.listen(h)
+    assert w.shares() == [7000]
+    h.divider(left, right, 7000)
+    w.listen(h)
+    assert w.shares() == [7000]
+    // It is the layout's now, so another client may move it.
+    h.divider(left, right, 5000)
+    w.listen(h)
+    assert w.shares() == [5000]
+    // Refused: back to where it stands.
+    w.own.set_divider(w.view(), left, right, 7000)
+    w.own.forget_divider(right, left)
+    assert w.shares() == [5000]
+    w.own.set_divider(w.view(), left, right, 7000)
+    w.own.asked_divider(5, left, right)
+    w.own.answered(w.view(), 5, .None)
+    assert w.shares() == [5000]
+    w.own.set_divider(w.view(), left, right, 7000)
+    h.close(right)
+    let _ = h.open(.Beside { block: left, side: .Right })
+    w.listen(h)
+    assert w.shares() == [5000]
+}
+
+/// Keys move it one way and back before the server hears of the first. What the server did with the
+/// earlier ones is not drawn on the way, whether the answers come before the views that have them or
+/// after.
+test "a divider moved again stays where it was put last" {
+    for answered_first in [true, false] {
+        let (h, left) = with_shell()
+        let right = h.open(.Beside { block: left, side: .Right })
+        let w = watch(h)
+        let n: u32 = 0
+        for part in [4900u64, 4800, 4900] {
+            n += 1
+            w.own.set_divider(w.view(), left, right, part)
+            h.divider(left, right, part)
+            h.answer(n, .None, false)
+            w.own.asked_divider(n, left, right)
+        }
+        if answered_first { for a in h.answers { w.own.answered(w.view(), a.0, a.1) } }
+        while w.heard < h.sent.len() {
+            let _ = w.mirror.update(h.sent[w.heard].clone())
+            w.heard += 1
+            w.settle()
+            assert w.shares() == [4900]
+        }
+        for a in h.answers { w.own.answered(w.view(), a.0, a.1) }
+        assert w.shares() == [4900]
+        // It is the layout's now, so another client may move it.
+        h.divider(left, right, 5000)
+        w.listen(h)
+        assert w.shares() == [5000]
+    }
+}
+
+test "what a request makes gets the keyboard, unless the person went elsewhere" {
+    for gone in [false, true] {
+        let (h, left) = with_shell()
+        let other = h.open(.NewTab)
+        let w = watch(h)
+        w.own.asked_focus(1)
+        let made = h.open(.Beside { block: left, side: .Right })
+        h.answer(1, .Some(made), false)
+        w.own.answered(w.view(), 1, h.answers[0].1)
+        assert w.focused() == .Some(left)
+        if gone { w.focus(other) }
+        w.listen(h)
+        assert w.focused() == .Some(if gone { other } else { made })
+    }
+}
