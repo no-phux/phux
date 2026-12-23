@@ -103,7 +103,7 @@ pub fn attach(mut out: std.bytes.Bytes, session: str, cols: u16, rows: u16, atta
     put_field(mut body, 1, target)
     put_field(mut body, 2, view)
     put_field(mut body, 3, [1])
-    put_field(mut body, 4, be(10000, 4))
+    put_field(mut body, 4, be(HISTORY_ROWS, 4))
     put_field(mut body, 5, be(attach_id.to_u64(), 4))
     put_frame(mut out, ATTACH, body)
 }

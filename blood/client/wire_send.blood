@@ -80,7 +80,7 @@ pub fn attach_to(mut out: std.bytes.Bytes, target: Target, cols: u16, rows: u16,
     put_field(mut body, 1, t)
     put_field(mut body, 2, viewport(cols, rows))
     put_field(mut body, 3, [1])
-    put_field(mut body, 4, be(10000, 4))
+    put_field(mut body, 4, be(HISTORY_ROWS, 4))
     put_field(mut body, 5, be(attach_id.to_u64(), 4))
     put_frame(mut out, ATTACH, body)
 }
