@@ -1,6 +1,6 @@
 //! A damaged row is kept, reported, and in nobody's way.
 
-use phux_core::block::{BlockKey, Model, RunState};
+use phux_core::block::{BlockKey, Model, Reach, RunState};
 use phux_server::org_store::v2::{Opened, Store};
 use rusqlite::types::Value;
 
@@ -348,4 +348,43 @@ fn a_damaged_text_that_still_reads_is_not_believed() {
         assert_eq!((now.name.as_deref(), now.alias), (None, block.alias));
         assert_eq!(now.run.as_ref().unwrap().state, RunState::Lost, "{from}");
     }
+}
+
+/// Nobody knows any more what a person chose for it, so nothing is risked.
+#[test]
+fn a_damaged_id_stays_private_and_known() {
+    let server = busy();
+    let dir = tempfile::tempdir().unwrap();
+    let path = crashed(&server.path(), dir.path());
+    let change = "UPDATE externals SET record = '' WHERE external = 'talk 2'";
+    assert_eq!(raw(&path).execute(change, []).unwrap(), 1);
+    let rows = settles(&path, change).model.into_rows();
+    let row = rows
+        .externals
+        .iter()
+        .find(|row| row.id.as_str() == "talk 2");
+    let row = row.unwrap();
+    assert_eq!(row.reach, Some(Reach::OwnerOnly));
+    assert!(row.given && row.left.is_none() && row.closed.is_some());
+}
+
+/// An id marked as gone whose block is here is only marked wrongly.
+#[test]
+fn an_id_wrongly_marked_as_gone_keeps_everything_else() {
+    let server = busy();
+    let dir = tempfile::tempdir().unwrap();
+    let path = crashed(&server.path(), dir.path());
+    let before = server.host.model.clone().into_rows();
+    let here = before.externals.iter().find(|row| row.left.is_none());
+    let here = here.unwrap().clone();
+    let mut wrong = here.clone();
+    wrong.left = Some(phux_core::Stamp(1));
+    let text = phux_core::block::write_row(&wrong).unwrap();
+    let change = "UPDATE externals SET record = ?1 WHERE external = ?2";
+    let done = raw(&path).execute(change, [&text, here.id.as_str()]);
+    assert_eq!(done.unwrap(), 1);
+    reseal(&raw(&path), "externals");
+    let opened = settles(&path, change);
+    assert!(opened.mended);
+    assert_eq!(opened.model, server.host.model);
 }

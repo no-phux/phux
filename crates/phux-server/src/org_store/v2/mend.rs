@@ -404,6 +404,11 @@ impl Mender<'_> {
                 closed: None,
                 last_run: None,
                 last_revision: None,
+                left: None,
+                unshared: false,
+                reach: None,
+                // Nobody knows any more, and then it is never forgotten.
+                given: true,
                 extra: Extra::new(),
             }));
     }
@@ -428,6 +433,12 @@ impl Mender<'_> {
                 let row = self.rows.externals.iter_mut().find(|row| at(row));
                 if let Some(row) = row {
                     row.closed = None;
+                }
+            }
+            Rule::ExternalNotLeft(_) => {
+                let row = self.rows.externals.iter_mut().find(|row| at(row));
+                if let Some(row) = row {
+                    row.left = None;
                 }
             }
             // Its block stands in for one that carried this id.
