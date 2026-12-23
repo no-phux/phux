@@ -28,9 +28,20 @@ pub(crate) struct Wheel {
     rows: f32,
     /// History scrolled by a trackpad: the leftover is drawn.
     glide: bool,
-    /// The history offset the leftover was left at. A view another path
+    /// [`Place::scrolled`] when the leftover was left. A view another path
     /// moved shows no part of a row, and the next event starts afresh.
-    at: Option<u64>,
+    at: Option<i64>,
+}
+
+/// Where a view is in its history.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Place {
+    offset: u64,
+    pub(super) at_tail: bool,
+    /// The rows anything has scrolled it, net, toward newer rows. The
+    /// offset alone cannot tell: older history that loads above the view
+    /// moves it too.
+    pub(super) scrolled: i64,
 }
 
 impl Desk {
@@ -39,7 +50,7 @@ impl Desk {
     pub(super) fn wheel_steps(&mut self, terminal: &ResourceId, dy: f32, glide: bool) -> i64 {
         let cell_h = self.metrics().cell_h;
         let at_tail = !self.has_fringe(terminal);
-        let at = self.history_offset(terminal);
+        let at = self.place(terminal).map(|place| place.scrolled);
         let wheel = &mut self.connection.pointer.wheel;
         // Leftover fractions belong to the pane, the way they came and,
         // for a glide, the history row they were left at.
@@ -71,16 +82,28 @@ impl Desk {
         num::sat_i64(rows).clamp(-MAX_WHEEL_STEPS, MAX_WHEEL_STEPS)
     }
 
-    /// History scrolled `wanted` rows, from and to the offsets in `moved`:
-    /// the leftover now belongs to where it landed. Stopped short (history's
-    /// top, or the live tail), the part of a row sent ahead has nowhere to
-    /// go; and with no view to say where, neither has it.
-    pub(super) fn glide_landed(&mut self, wanted: u64, moved: Option<(u64, u64)>) {
+    /// History was asked for `steps` rows from `before`: the leftover now
+    /// belongs to where it landed. Stopped short (history's top, or the live
+    /// tail), the part of a row sent ahead has nowhere to go; and with no
+    /// view to say where, neither has it. The rows it stopped short by.
+    pub(super) fn glide_landed(
+        &mut self,
+        terminal: &ResourceId,
+        steps: i64,
+        before: Option<Place>,
+    ) -> f32 {
+        let after = self.place(terminal);
         let wheel = &mut self.connection.pointer.wheel;
-        wheel.at = moved.map(|(_, after)| after);
-        if moved.is_none_or(|(before, after)| before.abs_diff(after) != wanted) {
-            wheel.rows = 0.0;
+        wheel.at = after.map(|place| place.scrolled);
+        let wanted = steps.unsigned_abs();
+        let moved = before.zip(after).map_or(0, |(before, after)| {
+            before.scrolled.abs_diff(after.scrolled).min(wanted)
+        });
+        if moved == wanted {
+            return 0.0;
         }
+        let ahead = std::mem::take(&mut wheel.rows);
+        (wanted - moved) as f32 + if steps > 0 { ahead } else { 0.0 }
     }
 
     /// How much of a row `terminal`'s history shows past its first, in
@@ -90,7 +113,8 @@ impl Desk {
     pub(crate) fn glide(&self, terminal: &ResourceId) -> f32 {
         let wheel = &self.connection.pointer.wheel;
         let ours = wheel.glide && wheel.pane.as_ref() == Some(terminal);
-        let here = wheel.at.is_some() && wheel.at == self.history_offset(terminal);
+        let here =
+            wheel.at.is_some() && wheel.at == self.place(terminal).map(|place| place.scrolled);
         if ours && here && self.has_fringe(terminal) {
             -wheel.rows
         } else {
@@ -116,8 +140,16 @@ impl Desk {
 
     /// The first history row `terminal`'s viewport shows.
     pub(crate) fn history_offset(&self, terminal: &ResourceId) -> Option<u64> {
+        self.place(terminal).map(|place| place.offset)
+    }
+
+    pub(super) fn place(&self, terminal: &ResourceId) -> Option<Place> {
         let client = self.connection.client.as_ref()?;
         let frame = client.acquire_view(self.view_of(terminal)?)?;
-        Some(frame.scrollbar.offset)
+        Some(Place {
+            offset: frame.scrollbar.offset,
+            at_tail: frame.scrollbar.at_tail(),
+            scrolled: frame.scrolled,
+        })
     }
 }
