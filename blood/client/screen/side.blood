@@ -52,7 +52,7 @@ fn side_data(c: bphux.state.Client) -> SideData {
     if d.sessions.is_empty() { d.sessions.push(c.session.clone()) }
     d.sessions[d.current].blocked = d.waiting
     d.sessions[d.current].finished = d.done
-    d.seats = seats(d.sessions, d.current, c.collapsed, "")
+    d.seats = seats(d.sessions, d.current, c.collapsed, c.here)
     let listed: Vec<bphux.state.SessionRow> = []
     let current: u64 = 0
     for s in d.seats {
