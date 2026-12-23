@@ -51,6 +51,19 @@ const RIGHT: &[u8] =
 /// A colour that runs on past the pane's edge, with a wide character across it.
 const WIDE: &[u8] = "\x1b[44m012345678901234567890123456\u{65e5}\u{672c}".as_bytes();
 
+const THEME: &str = r##"background = "#0b0e14"
+foreground = "#c9d1d9"
+color0 = "#1b1f27"
+red = "#ff6b6b"
+color2 = "#7ee787"
+yellow = "#f2cc60"
+blue = "#5e9cff"
+purple = "#d2a8ff"
+cyan = "#56d4dd"
+color8 = "#6e7681"
+selection_background = "#264f78"
+"##;
+
 struct Scene {
     name: &'static str,
     size: (u16, u16),
@@ -70,6 +83,8 @@ enum Ground {
     Dark,
     /// On a light background.
     Light,
+    /// Under the theme file [`THEME`].
+    Themed,
     /// The sidebar on the right and the bar at the bottom.
     Mirrored,
 }
@@ -153,12 +168,23 @@ fn more_scenes() -> Vec<Scene> {
             ..PLAIN
         },
         Scene {
+            name: "themed",
+            ground: Ground::Themed,
+            strip: 20,
+            ..PLAIN
+        },
+        Scene {
             name: "mirrored",
             ground: Ground::Mirrored,
             strip: 20,
             third: true,
             ..PLAIN
         },
+    ]
+}
+
+fn marked_scenes() -> Vec<Scene> {
+    vec![
         Scene {
             name: "copying",
             over: Over::Copy,
@@ -297,8 +323,8 @@ fn painters(scene: &Scene, theme: &Theme) -> (StatusBarPainter, SidebarPainter) 
     (bar, strip)
 }
 
-fn frame(scene: &Scene) -> RenderedFrame {
-    let theme = Theme::house(&Outer {
+fn theme(scene: &Scene) -> Theme {
+    let outer = Outer {
         depth: scene.depth,
         background: (scene.ground == Ground::Light).then(|| {
             phux_design::Roles::house(phux_design::Mode::Light)
@@ -307,7 +333,20 @@ fn frame(scene: &Scene) -> RenderedFrame {
                 .rgb()
         }),
         ..Outer::default()
-    });
+    };
+    if scene.ground == Ground::Themed {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("colors.toml");
+        std::fs::write(&file, THEME).expect("theme");
+        let colors = phux_config::theme::load_file(&file).expect("colours");
+        Theme::from_colors_in(&colors, &outer)
+    } else {
+        Theme::house(&outer)
+    }
+}
+
+fn frame(scene: &Scene) -> RenderedFrame {
+    let theme = theme(scene);
     let layout = LayoutState {
         tree: Some(tree(scene.third, scene.over)),
         focus: Some(badges::id(2, scene.over)),
@@ -488,6 +527,7 @@ fn the_blood_client_is_given_these_frames() {
     for (file, now) in [
         ("golden_data_tests.blood", source(drawn(scenes()))),
         ("golden_more_tests.blood", source(drawn(more_scenes()))),
+        ("golden_marks_tests.blood", source(drawn(marked_scenes()))),
         ("golden_keys_tests.blood", source(overlays::keys())),
         ("golden_boxes_tests.blood", source(overlays::boxes())),
     ] {

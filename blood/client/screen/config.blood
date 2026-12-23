@@ -107,7 +107,7 @@ pub fn Look.read(text: str, outer: Outer) -> Look { Look.layered([text.clone()],
 pub fn Look.layered(layers: Vec<str>, outer: Outer) -> Look {
     let v = parsed(SHIPPED) ?? empty_table()
     for text in layers { if parsed(text) is .Some(top) { v = laid_over(v, top) } }
-    let theme = Theme.house(outer)
+    let theme = Theme.chosen(outer)
     let colors = table(v, "theme")
     for i in 0..24 {
         let .Some(spec) = colors.get_str(SLOTS[i]) else { continue }

@@ -12,6 +12,20 @@ right = [
 ]
 """
 
+const THEME_FILE: str = """
+background = "#0b0e14"
+foreground = "#c9d1d9"
+color0 = "#1b1f27"
+red = "#ff6b6b"
+color2 = "#7ee787"
+yellow = "#f2cc60"
+blue = "#5e9cff"
+purple = "#d2a8ff"
+cyan = "#56d4dd"
+color8 = "#6e7681"
+selection_background = "#264f78"
+"""
+
 const LEFT_OUTPUT: str = "$ ls\r\n\x1b[1;34msrc\x1b[0m  \x1b[4mREADME\x1b[0m  \x1b[48;2;40;40;90mtall\x1b[0m\r\n$ "
 const RIGHT_OUTPUT: str = "\x1b[31mred\x1b[0m \x1b[7mflip\x1b[0m 日本\r\ne\u{301} \u{1f980}!\r\n\x1b[2mfaint\x1b[0m> "
 const WIDE_OUTPUT: str = "\x1b[44m012345678901234567890123456日本"
@@ -75,7 +89,7 @@ fn differences(name: str, ours: Vec<str>, theirs: Vec<str>) -> str {
     out
 }
 
-struct Scene { cols: u64 = 80, rows: u64 = 12, strip: u64 = 0, depth: Depth = .True, third: bool = false, exited: bool = false, pending: bool = false, notice: str = "", mirrored: bool = false, light: bool = false, over: Over = .Nothing }
+struct Scene { cols: u64 = 80, rows: u64 = 12, strip: u64 = 0, depth: Depth = .True, third: bool = false, exited: bool = false, pending: bool = false, notice: str = "", mirrored: bool = false, light: bool = false, themed: bool = false, over: Over = .Nothing }
 
 @derive(Copy, Eq)
 enum Over { Nothing, Copy, Numbers, Alarm, Held, Down }
@@ -96,6 +110,7 @@ fn staged(s: Scene) -> Vec<str> {
     let outer = Outer { depth: s.depth }
     if s.mirrored { config = config.replace("[status]", "[status]\nposition = \"bottom\"").replace("[sidebar]", "[sidebar]\nposition = \"right\"") }
     if s.light { outer.background = .Some(house_look(false).ground) }
+    if s.themed { outer.theme = Palette.read(THEME_FILE, false) }
     let screen = Screen.new(config, outer)
     let c = bphux.state.Client.new(s.cols, s.rows)
     c.connection = .Attached
@@ -162,6 +177,7 @@ test "whole screens match the Rust client's" {
 test "a light theme, the mirrored layout and copy mode match the Rust client's" {
     let bad = ""
     bad.push(differences("light", staged(Scene { strip: 20, light: true }), golden_light()))
+    bad.push(differences("themed", staged(Scene { strip: 20, themed: true }), golden_themed()))
     bad.push(differences("mirrored", staged(Scene { strip: 20, third: true, mirrored: true }), golden_mirrored()))
     bad.push(differences("copying", staged(Scene { cols: 100, rows: 8, over: .Copy }), golden_copying()))
     bad.push(differences("numbers", staged(Scene { cols: 60, rows: 9, third: true, over: .Numbers }), golden_numbers()))

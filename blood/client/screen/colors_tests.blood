@@ -1,0 +1,19 @@
+namespace bphux.screen
+
+test "the config names a theme by its file or its name" {
+    let c = theme_choice(["[theme]\nname = \"night-owl\"\n", "[theme]\nfile = \"~/colors.toml\"\n"])
+    assert c.file == "~/colors.toml" && c.name == "night-owl"
+    assert theme_choice(["[theme]\nname = \"../../etc\"\n"]).name == ""
+    assert theme_choice([]).name == "" && theme_choice([]).file == ""
+}
+
+test "a theme file may use old names, and one that lacks a colour is not used" {
+    let all = "bg = \"#101010\"\nfg = \"#e0e0e0\"\ncolor1 = \"#f00000\"\ncolor2 = \"#00f000\"\ncolor3 = \"#f0f000\"\ncolor4 = \"#4040f0\"\ncolor5 = \"#f000f0\"\ncolor6 = \"#00f0f0\"\n"
+    let p = Palette.read(all, false) ?? { assert false; return }
+    assert p.dark && p.accent == Rgb.hex(0x4040F0) && p.selection == .Some(Rgb.hex(0x101010))
+    let light = Palette.read(all, true) ?? { assert false; return }
+    assert !light.dark
+    assert Palette.read("background = \"#101010\"\n", false) is .None
+    assert Palette.read("not a theme", false) is .None
+    assert hex_color("#12345678") == .Some(Rgb.hex(0x123456)) && hex_color("#12345") is .None && hex_color("#12345g") is .None
+}
