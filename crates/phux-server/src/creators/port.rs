@@ -109,6 +109,10 @@ impl Peer for Linked {
         self.0.take(message);
         Ok(())
     }
+
+    fn let_go(&self, block: BlockKey) {
+        self.0.runs.borrow_mut().retain(|(of, _), _| *of != block);
+    }
 }
 
 /// An announcement core has not answered.
@@ -293,7 +297,10 @@ impl Inner {
             started,
             start,
         };
-        self.runs.borrow_mut().insert((at.block, at.run), held);
+        let mut runs = self.runs.borrow_mut();
+        // A block has a new run only once the one before is over.
+        runs.retain(|(block, run), _| *block != at.block || *run >= at.run);
+        runs.insert((at.block, at.run), held);
     }
 
     /// Whom to ask for a new picture of a stream, and how.
