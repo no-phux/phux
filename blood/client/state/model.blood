@@ -229,6 +229,8 @@ pub struct Client {
     pub notices: Vec<Notice> = [],
     pub unseen: Vec<Unseen> = [],
     pub sections: Vec<SideSection> = [],
+    /// Panes of other sessions whose agent waits for the person, and their session.
+    pub waiting: Vec<(PaneId, str)> = [],
 }
 
 @derive(Copy, Eq, Show)
