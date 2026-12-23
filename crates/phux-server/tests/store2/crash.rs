@@ -18,6 +18,7 @@ use phux_server::org_store::v2::{Error, Registration, Seed, Store};
 
 use rustix::process::{Resource, Rlimit, Signal, getrlimit, setrlimit};
 
+use crate::creators::line;
 use crate::host::stack_of;
 use crate::server::{Server, beside_of, busy, busy_and, plain};
 use crate::support::crashed;
@@ -55,7 +56,7 @@ fn said() {
 
 const fn registration<'a>(
     name: &'a CreatorName,
-    held: &'a std::collections::BTreeSet<phux_core::block::CreatorGeneration>,
+    held: &'a std::collections::BTreeSet<[u8; 32]>,
 ) -> Registration<'a> {
     Registration {
         creator: name,
@@ -265,10 +266,7 @@ fn killed_at_any_write_of_a_registration() {
             known.is_some() || !ran.1,
             "told before it was kept, at {limit}"
         );
-        assert_eq!(
-            store.proven(&name, &[1; 32]).unwrap().is_some(),
-            known.is_some()
-        );
+        assert_eq!(!line(&store, &name, [1; 32]).is_empty(), known.is_some());
         let next = store
             .register(&registration(&name, &[].into()), NOW)
             .unwrap()

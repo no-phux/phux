@@ -3,9 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use phux_core::Stamp;
-use phux_core::block::{CreatorGeneration, CreatorName, Home, Model};
+use phux_core::block::{BlockKey, CreatorGeneration, CreatorName, Home, Model, RunId};
+use rusqlite::Connection;
 use rusqlite::types::Value;
-use rusqlite::{Connection, params};
 
 use super::Store;
 use super::error::Error;
@@ -24,9 +24,9 @@ pub struct Registration<'a> {
     /// The hash of the secret that lets it prove later that it is the same
     /// one. The secret itself is never stored.
     pub proof_hash: [u8; 32],
-    /// Every earlier generation that still matters: live ones, and those a
-    /// run or a stop names. The proofs of all others are forgotten.
-    pub held: &'a BTreeSet<CreatorGeneration>,
+    /// The lines, each by its proof's hash, that a live connection, a run or a
+    /// stop depends on. The newest registration of each stays.
+    pub held: &'a BTreeSet<[u8; 32]>,
 }
 
 /// What is known about a creator.
@@ -43,6 +43,9 @@ pub struct Creator {
 fn generation(value: i64) -> CreatorGeneration {
     CreatorGeneration(u64::try_from(value).unwrap_or(0))
 }
+
+/// The proof hashes of the lines a run began in and was last held by.
+pub type LineHashes = [[u8; 32]; 2];
 
 impl Store {
     /// Give a creator its next generation. It is on disk when this returns,
@@ -68,13 +71,8 @@ impl Store {
         let next = known.max(floor(&db)?) + 1;
         let declaration = text_value(registration.declaration);
         db.put_creator(name, next, now, declaration)?;
-        let earlier: Vec<i64> = tx
-            .prepare_cached("SELECT generation FROM registrations WHERE creator = ?1")?
-            .query_map([name], |row| row.get(0))?
-            .collect::<Result<_, _>>()?;
-        let held = |known: &i64| registration.held.contains(&generation(*known));
-        for gone in earlier.iter().filter(|known| !held(known)) {
-            let keys = [text_value(name), Value::Integer(*gone)];
+        for gone in outlived(&db, registration)? {
+            let keys = [text_value(name), integer(gone.get())];
             table::drop(&tx, table::REGISTRATIONS, &keys)?;
         }
         let values = vec![
@@ -87,26 +85,78 @@ impl Store {
         Ok(CreatorGeneration(next))
     }
 
-    /// The generation whose proof hashes to this, so that a creator that
-    /// shows it follows from that one. Works across a restart.
+    /// Every registration of a creator that is still kept, and the hash of
+    /// its proof. Those with one hash follow from one another. Works across a
+    /// restart.
     ///
     /// # Errors
     ///
     /// [`Error`] when the store can't be read.
-    pub fn proven(
+    pub fn registrations(
         &self,
         creator: &CreatorName,
-        proof_hash: &[u8; 32],
-    ) -> Result<Option<CreatorGeneration>, Error> {
-        let found: Option<i64> = self
-            .conn
-            .prepare_cached(
-                "SELECT MAX(generation) FROM registrations WHERE creator = ?1 AND proof_hash = ?2",
-            )?
-            .query_row(params![creator.as_str(), proof_hash.as_slice()], |row| {
-                row.get(0)
-            })?;
-        Ok(found.map(generation))
+    ) -> Result<BTreeMap<CreatorGeneration, [u8; 32]>, Error> {
+        let sql = "SELECT generation, proof_hash FROM registrations WHERE creator = ?1";
+        let mut all = self.conn.prepare_cached(sql)?;
+        let rows = all.query_map([creator.as_str()], |row| {
+            Ok((generation(row.get(0)?), row.get(1)?))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// The lines of every run on record, each by its proof's hash: the one it
+    /// began in, and the one that had it last.
+    ///
+    /// # Errors
+    ///
+    /// [`Error`] when the store can't be read.
+    pub fn homes(&self) -> Result<BTreeMap<(BlockKey, RunId), LineHashes>, Error> {
+        let sql = "SELECT block, run, began, last FROM homes";
+        let mut all = self.conn.prepare(sql)?;
+        let rows = all.query_map([], |row| {
+            let run: i64 = row.get(1)?;
+            let run = RunId(u64::try_from(run).unwrap_or(0));
+            let lines = [row.get(2)?, row.get(3)?];
+            Ok(((BlockKey::from_bytes(row.get(0)?), run), lines))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// How many bytes each block has saved.
+    ///
+    /// # Errors
+    ///
+    /// [`Error`] when the store can't be read.
+    pub fn saved_bytes(&self) -> Result<BTreeMap<BlockKey, u64>, Error> {
+        let sql = "SELECT block, LENGTH(saved) FROM payloads WHERE saved IS NOT NULL";
+        let mut all = self.conn.prepare(sql)?;
+        let rows = all.query_map([], |row| {
+            let bytes: i64 = row.get(1)?;
+            Ok((
+                BlockKey::from_bytes(row.get(0)?),
+                u64::try_from(bytes).unwrap_or(0),
+            ))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Forget every proof a creator was ever given: whoever shows one from
+    /// now on is refused, and can only start anew. For an owner who thinks
+    /// that one was stolen. Its blocks, runs and counter stay.
+    ///
+    /// # Errors
+    ///
+    /// [`Error`]; every proof still counts.
+    pub fn cancel_proofs(&mut self, creator: &CreatorName) -> Result<(), Error> {
+        let (_, tx) = self.begin()?;
+        tx.execute(
+            "DELETE FROM registrations WHERE creator = ?1",
+            [creator.as_str()],
+        )?;
+        tx.commit()?;
+        // What is gone must not be read from the write-ahead file either.
+        self.fold_soon();
+        Ok(())
     }
 
     /// What is known about a creator, if anything of it was ever here.
@@ -117,6 +167,36 @@ impl Store {
     pub fn creator(&self, name: &CreatorName) -> Result<Option<Creator>, Error> {
         known_in(&self.conn, &self.shape, name.as_str())
     }
+}
+
+/// Lines nothing depends on whose newest proof is kept all the same, for each
+/// creator. One that never shows its proof starts a line every time, and
+/// would fill the store.
+pub const IDLE_LINES: usize = 1000;
+
+/// The registrations nobody needs any more once another is made: all but the
+/// newest of each line, and the oldest of the lines nothing depends on.
+fn outlived(db: &Db<'_>, registration: &Registration<'_>) -> Result<Vec<CreatorGeneration>, Error> {
+    let mut all = db.tx.prepare_cached(
+        "SELECT generation, proof_hash FROM registrations WHERE creator = ?1
+         ORDER BY generation DESC",
+    )?;
+    let rows = all.query_map([registration.creator.as_str()], |row| {
+        Ok((generation(row.get(0)?), row.get(1)?))
+    })?;
+    let mut lines = BTreeSet::from([registration.proof_hash]);
+    let mut idle = 0;
+    let mut gone = Vec::new();
+    for row in rows {
+        let (generation, line): (CreatorGeneration, [u8; 32]) = row?;
+        let is_newest = lines.insert(line);
+        let is_held = registration.held.contains(&line);
+        idle += usize::from(is_newest && !is_held);
+        if !is_newest || (!is_held && idle > IDLE_LINES) {
+            gone.push(generation);
+        }
+    }
+    Ok(gone)
 }
 
 /// The name in `meta` of a generation no creator is given that one or a lower

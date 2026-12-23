@@ -23,6 +23,9 @@ pub const MAX_OPTIONS_BYTES: usize = 256 * 1024;
 pub const MAX_SAVED_BYTES: usize = 1024 * 1024;
 
 /// One thing made by a creator, as stored.
+///
+/// Where it names a block this client can't see, the key is all zeros (all `a`
+/// as text) and there is no name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Block {
     /// Names it forever.

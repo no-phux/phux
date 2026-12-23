@@ -25,6 +25,7 @@ mod events;
 pub use events::{Seen, next_event};
 mod frames;
 mod framing;
+pub mod hosts;
 pub use frames::*;
 mod poll;
 pub use poll::{eventually, eventually_async};

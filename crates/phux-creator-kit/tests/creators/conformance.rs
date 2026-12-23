@@ -60,6 +60,7 @@ fn creator_conformance() {
             "stops_at_once_when_told_to",
             "saves_what_a_later_run_can_start_from",
             "says_again_how_a_run_ended",
+            "stops_what_was_stopped_while_it_was_away",
             "takes_input_in_order",
             "takes_a_size_and_goes_on",
             "serves_a_picture_of_its_stream",

@@ -31,24 +31,39 @@ fn a_versioned_error_never_triggers_a_probe() {
 }
 
 thread_local! {
-    /// The connection of this thread after which the socket goes, counted down.
-    static SOCKET_GOES_AFTER: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// What happens to the socket after each connection this thread makes.
+    static SOCKET: std::cell::Cell<&'static [Socket]> = const { std::cell::Cell::new(&[]) };
+}
+
+#[derive(Clone, Copy)]
+enum Socket {
+    Stays,
+    /// Its recorded time changes, as when a keeper sets its permissions.
+    Changes,
+    Goes,
 }
 
 /// A connection was made, and nothing is sent on it yet.
 pub(super) fn connected(socket: &std::path::Path) {
-    let left = SOCKET_GOES_AFTER.get();
-    SOCKET_GOES_AFTER.set(left.saturating_sub(1));
-    if left == 1 {
-        let _ = std::fs::remove_file(socket);
-    }
+    use std::os::unix::fs::PermissionsExt as _;
+    let Some((now, later)) = SOCKET.get().split_first() else {
+        return;
+    };
+    SOCKET.set(later);
+    let done = match now {
+        Socket::Stays => Ok(()),
+        Socket::Changes => std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600)),
+        Socket::Goes => std::fs::remove_file(socket),
+    };
+    assert!(done.is_ok(), "{done:?}");
 }
 
 type Tested = Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
 /// A keeper from before the fix: it says it is stale, then its socket still
 /// takes one more connection, which it closes unread as it exits. With
-/// `socket_goes` the caller removes the socket on that connection.
+/// `socket_goes` the caller removes the socket on that connection. The new keeper
+/// stays until [`send_away`]: on a busy machine a caller can take long to come.
 fn dying_keeper(
     endpoint: Endpoint,
     socket_goes: bool,
@@ -75,37 +90,51 @@ fn dying_keeper(
             std::fs::remove_file(&endpoint.socket)?;
         }
         drop(listener);
-        crate::service::run_keeper(&endpoint, Duration::from_millis(300))?;
+        crate::service::run_keeper(&endpoint, Duration::from_secs(60))?;
         Ok(())
     }))
+}
+
+/// Make a keeper leave, as a caller of another build does.
+fn send_away(endpoint: &Endpoint) -> Tested {
+    let mut stream = UnixStream::connect(&endpoint.socket)?;
+    stream.write_all(b"{\"build\":\"another\"}\n")?;
+    BufReader::new(&stream).read_line(&mut String::new())?;
+    Ok(())
 }
 
 /// The first request after a version change meets the old keeper twice: once to
 /// hear it is leaving, once more as it goes. It is stored once, by the new one.
 #[test]
 fn a_stale_keepers_last_connection_costs_the_caller_nothing() -> Tested {
-    stored_once_by_the_new_keeper(false)
+    stored_once_by_the_new_keeper(&[])
 }
 
 /// The same when the old keeper removes its socket just as the caller connects:
 /// the file can no longer say whether this is the old keeper or the new one.
 #[test]
 fn a_request_is_not_sent_to_a_keeper_whose_socket_just_went() -> Tested {
-    SOCKET_GOES_AFTER.set(2);
-    stored_once_by_the_new_keeper(true)
+    stored_once_by_the_new_keeper(&[Socket::Stays, Socket::Goes])
 }
 
-fn stored_once_by_the_new_keeper(socket_goes: bool) -> Tested {
+/// And when the caller did not know the old keeper's socket for certain either.
+#[test]
+fn nor_when_the_leaving_keepers_socket_was_never_known() -> Tested {
+    stored_once_by_the_new_keeper(&[Socket::Changes, Socket::Goes])
+}
+
+fn stored_once_by_the_new_keeper(socket: &'static [Socket]) -> Tested {
+    SOCKET.set(socket);
     let dir = tempfile::tempdir()?;
     let endpoint = Endpoint::new(dir.path(), dir.path());
-    let keeper = dying_keeper(endpoint.clone(), socket_goes)?;
+    let keeper = dying_keeper(endpoint.clone(), !socket.is_empty())?;
     // The new keeper is the thread above; what is started here does nothing.
     let launcher = Launcher {
         program: "true".into(),
         args: Vec::new(),
         log: None,
     };
-    let client = Client::new(endpoint, Some(launcher));
+    let client = Client::new(endpoint.clone(), Some(launcher));
     client.add(AddObjective {
         repo: "r".into(),
         title: "once".into(),
@@ -118,6 +147,7 @@ fn stored_once_by_the_new_keeper(socket_goes: bool) -> Tested {
         archived: false,
     })?;
     assert_eq!(listed.len(), 1);
+    send_away(&endpoint)?;
     keeper.join().map_err(|_| "the keeper panicked")?
 }
 

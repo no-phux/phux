@@ -5,85 +5,16 @@
 //! and the other two panes live, and its pane replays a snapshot once the
 //! link returns.
 
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
-
 use phux_protocol::ids::{ArrangementKey, OperationId};
 use phux_protocol::wire::frame::{
     ArrangementDoc, ArrangementGroup, ArrangementNode, ArrangementValue, EntryRef, EntryTarget,
     OrgFilter, OrganizationPage, SplitDirection,
 };
 
+use phux_server_testkit::hosts::{Hosts, Link};
+
+use super::entries::Servers;
 use super::*;
-
-/// A loopback TCP relay in front of a satellite's WebSocket listener. Cutting
-/// it drops the hub's link (and refuses redials) while the satellite and its
-/// panes keep running; restoring it lets the hub's redial through.
-struct LinkRelay {
-    port: u16,
-    cut: Rc<Cell<bool>>,
-    conns: Rc<RefCell<Vec<JoinHandle<()>>>>,
-    accept: JoinHandle<()>,
-}
-
-impl LinkRelay {
-    async fn start(target_port: u16) -> Self {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let cut = Rc::new(Cell::new(false));
-        let conns = Rc::new(RefCell::new(Vec::new()));
-        let accept = tokio::task::spawn_local({
-            let cut = Rc::clone(&cut);
-            let conns = Rc::clone(&conns);
-            async move {
-                while let Ok((inbound, _)) = listener.accept().await {
-                    if cut.get() {
-                        drop(inbound);
-                        continue;
-                    }
-                    conns
-                        .borrow_mut()
-                        .push(tokio::task::spawn_local(forward(inbound, target_port)));
-                }
-            }
-        });
-        Self {
-            port,
-            cut,
-            conns,
-            accept,
-        }
-    }
-
-    const fn port(&self) -> u16 {
-        self.port
-    }
-
-    /// Drop every relayed connection and refuse new ones.
-    fn cut(&self) {
-        self.cut.set(true);
-        for conn in self.conns.borrow_mut().drain(..) {
-            conn.abort();
-        }
-    }
-
-    fn restore(&self) {
-        self.cut.set(false);
-    }
-}
-
-impl Drop for LinkRelay {
-    fn drop(&mut self) {
-        self.cut();
-        self.accept.abort();
-    }
-}
-
-async fn forward(mut inbound: TcpStream, target_port: u16) {
-    if let Ok(mut outbound) = TcpStream::connect(("127.0.0.1", target_port)).await {
-        let _ = tokio::io::copy_bidirectional(&mut inbound, &mut outbound).await;
-    }
-}
 
 /// Spawn `/bin/cat` on the hub (`host: None`) or on satellite `host`, with
 /// no owner, retrying while the hub's link to `host` is still dialing.
@@ -339,7 +270,7 @@ async fn attach_local(hub: &mut UnixStream, id: &ResourceId) {
 }
 
 /// Cut `b`'s link and wait for the hub's typed teardown notice.
-async fn drop_link(hub: &mut UnixStream, relay: &LinkRelay) {
+async fn drop_link(hub: &mut UnixStream, relay: &Link) {
     relay.cut();
     let deadline = tokio::time::Instant::now() + STEP_DEADLINE;
     let message = recv_until_deadline(hub, deadline, |_, frame| match frame {
@@ -402,19 +333,15 @@ async fn await_all_gone(hub: &mut UnixStream, panes: &[&ResourceId]) {
 #[test]
 fn a_mixed_window_spans_two_satellites_and_survives_one_link_dropping() {
     phux_server_testkit::run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let (port_a, a_shutdown, a_task) = spawn_satellite(tmp.path().join("sat-a.sock")).await;
-        let (port_b, b_shutdown, b_task) = spawn_satellite(tmp.path().join("sat-b.sock")).await;
-        let relay = LinkRelay::start(port_b).await;
-        let (hub_shutdown, hub_task) = spawn_hub_with_session(
-            tmp.path().join("hub.sock"),
-            vec![
-                satellite_entry("sat-a", port_a),
-                satellite_entry("sat-b", relay.port()),
-            ],
-            Some("hub-session"),
-        );
-        let mut hub = hub_client(&tmp.path().join("hub.sock")).await;
+        let servers = Servers {
+            hub_session: Some("hub-session".to_owned()),
+            ..Servers::default()
+        };
+        let names: &[(&str, &[&str])] =
+            &[("sat-a", &[]), ("sat-b", &[]), ("hub", &["sat-a", "sat-b"])];
+        let hosts = Hosts::start(servers, names).await;
+        let relay = hosts.link("hub", "sat-b");
+        let mut hub = hub_client(&hosts.home("hub").socket()).await;
 
         let local = spawn_cat(&mut hub, 10, None).await;
         let a = spawn_cat(&mut hub, 11, Some("sat-a")).await;
@@ -431,7 +358,7 @@ fn a_mixed_window_spans_two_satellites_and_survives_one_link_dropping() {
         resize_and_snapshot(&mut hub, 201, &a, (90, 28), 'x').await;
         resize_and_snapshot(&mut hub, 202, &b, (70, 20), 'y').await;
 
-        drop_link(&mut hub, &relay).await;
+        drop_link(&mut hub, relay).await;
         assert_degraded(&mut hub, [&local, &a, &b], (key, &document)).await;
         type_and_see(&mut hub, 310, &local, 'm', PhysicalKey::M).await;
         type_and_see(&mut hub, 311, &a, 'z', PhysicalKey::Z).await;
@@ -455,9 +382,6 @@ fn a_mixed_window_spans_two_satellites_and_survives_one_link_dropping() {
         await_all_gone(&mut hub, &[&local, &a, &b]).await;
 
         drop(hub);
-        drop(relay);
-        stop(hub_shutdown, hub_task).await;
-        stop(a_shutdown, a_task).await;
-        stop(b_shutdown, b_task).await;
+        hosts.shutdown().await;
     });
 }

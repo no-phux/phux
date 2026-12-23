@@ -149,6 +149,8 @@ pub enum Word {
     Saved(bool),
     /// The server asks once more for a start.
     Again,
+    /// The server gives the run to a registration that proved it is its own.
+    Proved,
 }
 
 /// How a request sent again differs from the first.
@@ -391,6 +393,7 @@ fn word() -> impl Strategy<Value = Word> {
         1 => Just(Word::Lost),
         1 => any::<bool>().prop_map(Word::Saved),
         3 => Just(Word::Again),
+        2 => Just(Word::Proved),
     ]
 }
 

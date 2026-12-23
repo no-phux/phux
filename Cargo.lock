@@ -4146,6 +4146,7 @@ dependencies = [
  "phux-client-core",
  "phux-config",
  "phux-core",
+ "phux-creator-kit",
  "phux-dial",
  "phux-frozen",
  "phux-git",

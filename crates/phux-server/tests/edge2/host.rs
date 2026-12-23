@@ -7,13 +7,13 @@ use phux_core::block::{
     Filled, FlavorRef, Given, HostKey, Model, NewBlock, NewStack, NewTab, OnEnd, Op, Reach,
     Refusal, StartNow, apply,
 };
-use phux_core::block::{Attribution, LayoutNode};
-use phux_core::{FreshKeys, InstanceId, OperationId, SessionKey, Stamp};
+use phux_core::block::{BlockRef, LayoutNode};
+use phux_core::{Attrs, FreshKeys, InstanceId, OperationId, SessionKey, SessionLifetime, Stamp};
 use phux_server::edge2::{Commit, Followed, Live, Moment, Sent, Viewer};
 
 pub const SERVER: InstanceId = InstanceId::from_bytes([9; 16]);
 
-struct Keys(u32);
+pub struct Keys(pub u32);
 
 impl FreshKeys for Keys {
     fn fresh(&mut self) -> [u8; 16] {
@@ -39,6 +39,8 @@ pub struct Host {
     keys: Keys,
     operations: u32,
     creators: BTreeMap<CreatorName, BTreeSet<CreatorGeneration>>,
+    /// The block that asks, when that is not the server alone.
+    pub asks: Option<BlockKey>,
 }
 
 /// What one request did, kept so that each viewer can be told.
@@ -62,6 +64,7 @@ impl Host {
             keys: Keys(1),
             operations: 0,
             creators: [(creator(), [CreatorGeneration(1)].into())].into(),
+            asks: None,
         }
     }
 
@@ -80,7 +83,12 @@ impl Host {
         let mut id = numbered(self.operations);
         id[0] = b'o';
         let operation = OperationId::from_bytes(id);
-        let filled = vec![filled(); new_blocks(&op)];
+        let caller = self.caller();
+        let filled = Filled {
+            facts: FACTS,
+            started_by: caller.attribution(),
+        };
+        let filled = vec![filled; new_blocks(&op)];
         let given = Given {
             server: SERVER,
             creators: &self.creators,
@@ -90,7 +98,6 @@ impl Host {
         };
         let command = Command { operation, op };
         let at = Stamp(self.now);
-        let caller = Caller::server();
         let applied = apply(&self.model, &command, &given, &caller, at, &mut self.keys)?;
         let before = self.model.clone();
         self.model.commit(&applied.transition);
@@ -126,7 +133,7 @@ impl Done {
     }
 }
 
-const FACTS: Facts = Facts {
+pub const FACTS: Facts = Facts {
     placeable: true,
     needs_binding: false,
     can_be_bound_to: true,
@@ -137,11 +144,18 @@ const FACTS: Facts = Facts {
     converses: true,
 };
 
-fn filled() -> Filled {
-    let started_by: Attribution = Caller::server().attribution();
-    Filled {
-        facts: FACTS,
-        started_by,
+impl Host {
+    /// The server, for which core refuses nothing, and the block it asks for.
+    fn caller(&self) -> Caller {
+        let block = self.asks.and_then(|key| self.model.block(key));
+        Caller {
+            block: block.map(|block| BlockRef {
+                host: self.model.host(),
+                block: block.key,
+            }),
+            label: block.and_then(|block| block.name.clone()),
+            ..Caller::server()
+        }
     }
 }
 
@@ -192,4 +206,19 @@ pub fn new_tab(name: &str, blocks: Vec<NewBlock>) -> NewTab {
 /// Whether a block is one a guest may see.
 pub fn is_shared(block: &Block) -> bool {
     block.reach == Reach::Granted
+}
+
+/// Make a session with one tab, `main`, and a block for each reach.
+pub fn session(host: &mut Host, name: &str, reaches: &[Reach]) -> (SessionKey, Vec<BlockKey>) {
+    let blocks = reaches.iter().enumerate();
+    let blocks = blocks.map(|(n, reach)| new_block(Some(&format!("{name}-{n}")), *reach, None));
+    let done = host.ask(Op::SessionCreate {
+        name: name.to_owned(),
+        lifetime: SessionLifetime::Persistent,
+        attrs: Attrs::default(),
+        tabs: vec![new_tab("main", blocks.collect())],
+    });
+    let reply = done.unwrap().applied.reply;
+    let opened = reply.blocks.iter().map(|opened| opened.block).collect();
+    (reply.session.unwrap(), opened)
 }

@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use phux_core::block::{
-    Alias, Block, External, HostKey, Kept, Owed, PendingClose, PendingStop, Receipt, Rows, Run,
-    Session, Tab, read_row,
+    Alias, Block, BlockKey, External, HostKey, Kept, Owed, PendingClose, PendingStop, Receipt,
+    Rows, Run, Session, Tab, read_row,
 };
 use phux_core::{OperationId, SessionKey, Stamp};
 use rusqlite::Connection;
@@ -327,11 +327,54 @@ pub(super) fn everything<'s>(
         table::CALLERS,
         table::CREATORS,
         table::REGISTRATIONS,
+        table::HOMES,
         table::TOMBSTONES,
     ] {
         others(conn, shape, def, aside)?;
     }
     Ok((rows, claimed))
+}
+
+/// Take what is said of a block out of everything set aside.
+///
+/// A damaged text can't be edited, so all of it goes when it is about the
+/// block or holds its name. Where the block only has its place, in a layout,
+/// it holds no name.
+pub(super) fn forget(db: &Db<'_>, block: BlockKey, name: Option<&str>) -> Result<(), Error> {
+    let key = block.to_string();
+    let hex = hex::encode(block.as_bytes());
+    let name = name.map(serde_json::to_string).transpose()?;
+    let mut found = Vec::new();
+    db.shape.each(db.tx, table::QUARANTINE, |raw| {
+        let texts = ["record", "columns", "reason"].map(|column| match raw.get(column) {
+            Value::Text(text) => text.clone(),
+            Value::Blob(bytes) => String::from_utf8_lossy(bytes).into_owned(),
+            _ => String::new(),
+        });
+        let has = |what: &str| texts.iter().any(|text| text.contains(what));
+        let is_layout = matches!(text(Some(raw.get("source"))), Some("tabs" | "sessions"));
+        let is_about = !is_layout && (has(&key) || has(&hex));
+        if is_about || name.as_deref().is_some_and(has) {
+            found.push(raw);
+        }
+        Ok(())
+    })?;
+    for raw in found {
+        let mut cells = raw.cells.clone();
+        for (column, value) in &mut cells {
+            match *column {
+                "record" => *value = rows::text_value(""),
+                "columns" => *value = rows::text_value("{}"),
+                "reason" => {
+                    let why = "damaged, and cleared: it was about something no longer shared";
+                    *value = rows::text_value(why);
+                }
+                _ => {}
+            }
+        }
+        table::rewrite(db.tx, &raw, cells)?;
+    }
+    Ok(())
 }
 
 /// Every row ever set aside, oldest first, or only those nobody has seen.

@@ -120,6 +120,14 @@ CREATE TABLE registrations (
     sum BLOB NOT NULL,
     PRIMARY KEY (creator, generation)
 );
+CREATE TABLE homes (
+    block BLOB NOT NULL,
+    run INTEGER NOT NULL,
+    began BLOB NOT NULL,
+    last BLOB NOT NULL,
+    sum BLOB NOT NULL,
+    PRIMARY KEY (block, run)
+);
 CREATE TABLE receipts (
     operation BLOB PRIMARY KEY,
     at INTEGER NOT NULL,
@@ -297,6 +305,8 @@ fn configure(conn: &Connection) -> Result<(), Error> {
     // When the write-ahead file is folded in, the store waits for the drive
     // itself: what is folded in is written nowhere else.
     conn.pragma_update(None, "checkpoint_fullfsync", true)?;
+    // What is deleted is gone from the file too: it may have been private.
+    conn.pragma_update(None, "secure_delete", true)?;
     // The store does that itself (`Store::fold`).
     conn.pragma_update(None, "wal_autocheckpoint", 0)?;
     conn.busy_timeout(BUSY)?;

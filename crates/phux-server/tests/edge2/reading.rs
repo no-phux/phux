@@ -1,33 +1,15 @@
 //! What a viewer may learn, and what it is told first.
 
 use phux_core::SessionKey;
-use phux_core::block::{BlockKey, CloseTarget, Op, Outcome, PlaceAt, Reach, Withdrawn};
-use phux_core::{Attrs, SessionLifetime};
+use phux_core::block::{CloseTarget, Op, Outcome, PlaceAt, Reach, Withdrawn};
 use phux_protocol::v2::{Change, LeftWhy, Open, SessionView};
 use phux_server::edge2::Viewer;
 
 use crate::follow;
-use crate::host::{Done, Host, creator, is_shared, new_block, new_tab};
-
-fn session(host: &mut Host, name: &str, reaches: &[Reach]) -> (SessionKey, Vec<BlockKey>) {
-    let blocks = reaches.iter().enumerate();
-    let blocks = blocks.map(|(n, reach)| new_block(Some(&format!("{name}-{n}")), *reach, None));
-    let done = host.ask(Op::SessionCreate {
-        name: name.to_owned(),
-        lifetime: SessionLifetime::Persistent,
-        attrs: Attrs::default(),
-        tabs: vec![new_tab("main", blocks.collect())],
-    });
-    let reply = done.unwrap().applied.reply;
-    let opened = reply.blocks.iter().map(|opened| opened.block).collect();
-    (reply.session.unwrap(), opened)
-}
+use crate::host::{Done, Host, creator, is_shared, new_block, new_tab, session};
 
 fn guest() -> Viewer<'static> {
-    Viewer {
-        sees_session: &|_| true,
-        sees_block: &is_shared,
-    }
+    Viewer::only(&|_| true, &is_shared)
 }
 
 fn read(host: &Host, key: SessionKey, viewer: &Viewer<'_>) -> SessionView {
@@ -93,10 +75,7 @@ fn a_move_hides_a_session_the_viewer_can_not_see() {
     let block = blocks[0];
     host.ask(Op::Place { block, at }).unwrap();
     let not_to = |key: SessionKey| key != to;
-    let half = Viewer {
-        sees_session: &not_to,
-        sees_block: &|_| true,
-    };
+    let half = Viewer::only(&not_to, &|_| true);
     let moved = |viewer: &Viewer<'_>| match &read(&host, from, viewer).left[0].why {
         Open::Known(LeftWhy::Moved { to }) => *to,
         other => panic!("{other:?}"),
@@ -268,4 +247,159 @@ fn nothing_is_remembered_of_a_session_that_is_gone() {
     assert!(remembers(&host));
     close(&mut host, CloseTarget::Session(key));
     assert!(!remembers(&host));
+}
+
+/// Every link a row can have, to a block that is hidden and then shown.
+#[test]
+fn a_link_to_a_hidden_block_says_only_that_there_is_one() {
+    let mut host = Host::new();
+    let (home, blocks) = session(&mut host, "secret", &[Reach::OwnerOnly]);
+    let hidden = blocks[0];
+    host.asks = Some(hidden);
+    let (key, blocks) = session(&mut host, "open", &[Reach::Granted, Reach::Granted]);
+    let block = blocks[0];
+    let within = phux_core::block::BlockRef {
+        host: host.model.host(),
+        block: hidden,
+    };
+    let runs_in = Some(within);
+    host.ask(Op::Rebind {
+        block,
+        bound_to: None,
+        runs_in,
+    })
+    .unwrap();
+    let close = Op::Close {
+        target: CloseTarget::Block(blocks[1]),
+        undo_for_ms: 5000,
+        only_if_empty: false,
+        force: false,
+    };
+    host.ask(close).unwrap();
+
+    let owner = read(&host, key, &Viewer::owner());
+    let mut told = Some(read(&host, key, &guest()));
+    let secret = [hidden.to_string(), "secret-0".to_owned()];
+    let names = |view: &SessionView| {
+        let text = serde_json::to_string(view).unwrap();
+        secret.iter().filter(|word| text.contains(*word)).count()
+    };
+    assert_eq!(names(&owner), 2);
+    let view = told.clone().unwrap();
+    assert_eq!(names(&view), 0);
+    let row = view.blocks.iter().find(|row| row.block.runs_in.is_some());
+    let runs_in = row.unwrap().block.runs_in.unwrap();
+    assert_eq!(runs_in.block, phux_protocol::v2::HIDDEN_BLOCK);
+
+    // It is shown, and nothing in this session changed but what is told.
+    let empty = view.clone();
+    let reach = Reach::Granted;
+    let done = host
+        .ask(Op::SetReach {
+            block: hidden,
+            reach,
+        })
+        .unwrap();
+    let mut follow = |host: &Host, done: &Done| {
+        let sent = done.told(host, &guest());
+        let key = phux_protocol::v2::SessionKey::from_bytes(*key.as_bytes());
+        let here: Vec<_> = sent
+            .into_iter()
+            .filter(|sent| sent.session == Some(key))
+            .collect();
+        assert!(here.iter().all(|sent| sent.live.is_some()));
+        follow::apply(&mut told, &here, &empty);
+        told.clone().unwrap()
+    };
+    let shown = follow(&host, &done);
+    assert_eq!(shown, read(&host, key, &guest()));
+    assert_eq!((names(&shown), shown.view), (2, view.view));
+    // For the owner nothing changed there, so it only counts.
+    let owner = changes(&host, &done, &Viewer::owner());
+    assert!(matches!(owner.last(), Some(Change::Other)), "{owner:?}");
+    let done = close_all(&mut host, home);
+    let gone = follow(&host, &done);
+    assert_eq!(gone, read(&host, key, &guest()));
+    assert_eq!(names(&gone), 0);
+}
+
+fn close_all(host: &mut Host, session: SessionKey) -> Done {
+    host.asks = None;
+    close(host, CloseTarget::Session(session))
+}
+
+/// Hidden blocks that leave push out nothing a guest was told of.
+#[test]
+fn what_a_guest_saw_leave_stays_however_many_hidden_ones_do() {
+    let mut host = Host::new();
+    let (key, blocks) = session(&mut host, "busy", &[Reach::Granted, Reach::Granted]);
+    close(&mut host, CloseTarget::Block(blocks[0]));
+    let count = u32::try_from(phux_server::edge2::MAX_REMEMBERED).unwrap();
+    for _ in 0..count / 60 + 2 {
+        let hidden = (0..60).map(|_| new_block(None, Reach::OwnerOnly, None));
+        let tab = new_tab("crowd", hidden.collect());
+        let op = Op::TabOpen {
+            session: key,
+            index: None,
+            tab,
+        };
+        let tab = host.ask(op).unwrap().applied.reply.tabs[0];
+        close(&mut host, CloseTarget::Tab(tab));
+    }
+    assert_eq!(names_left(&read(&host, key, &guest())), [Some("busy-0")]);
+    let followed = host.live.not_shared(blocks[0], &creator());
+    let sent = followed.renamed(&host.model, &host.live, &guest(), None);
+    assert_eq!(sent.unwrap().len(), 1);
+}
+
+/// A row or a close is told again when the only block it names is shown or
+/// hidden, whichever session either is in.
+#[test]
+fn what_names_a_block_is_told_again_when_that_is_shown() {
+    let mut host = Host::new();
+    let (home, blocks) = session(&mut host, "secret", &[Reach::OwnerOnly, Reach::OwnerOnly]);
+    let [with, asks] = blocks[..] else {
+        panic!("{blocks:?}")
+    };
+    let block = Box::new(new_block(Some("inside"), Reach::Granted, None));
+    let why = phux_core::block::Why::ShownWith { block: with };
+    let at = PlaceAt::Detached { session: home, why };
+    host.ask(Op::Open {
+        block,
+        at,
+        on: None,
+    })
+    .unwrap();
+    let (other, blocks) = session(&mut host, "other", &[Reach::Granted, Reach::Granted]);
+    host.asks = Some(asks);
+    let close = Op::Close {
+        target: CloseTarget::Block(blocks[0]),
+        undo_for_ms: 5000,
+        only_if_empty: false,
+        force: false,
+    };
+    host.ask(close).unwrap();
+    host.asks = None;
+    for (hidden, key) in [(with, home), (asks, other)] {
+        let before = read(&host, key, &guest());
+        let mut told = Some(before.clone());
+        let reach = Reach::Granted;
+        let done = host
+            .ask(Op::SetReach {
+                block: hidden,
+                reach,
+            })
+            .unwrap();
+        let wire = phux_protocol::v2::SessionKey::from_bytes(*key.as_bytes());
+        let sent = done.told(&host, &guest()).into_iter();
+        let sent: Vec<_> = sent.filter(|sent| sent.session == Some(wire)).collect();
+        follow::apply(&mut told, &sent, &before);
+        let fresh = read(&host, key, &guest());
+        assert_eq!(told.unwrap(), fresh);
+        let names = |view: &SessionView| {
+            let links = serde_json::to_string(&(&view.closes, &view.blocks[..])).unwrap();
+            links.matches(&hidden.to_string()).count()
+        };
+        assert!(names(&fresh) > names(&before));
+    }
 }

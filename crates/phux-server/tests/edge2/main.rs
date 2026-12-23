@@ -9,7 +9,9 @@
     reason = "integration tests"
 )]
 
+mod asking;
 mod follow;
 mod host;
 mod play;
 mod reading;
+mod resolving;

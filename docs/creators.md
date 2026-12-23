@@ -579,6 +579,30 @@ program you start, and put it nowhere else.
 
 Write it down before you say it. Then you can be killed at any moment.
 
+## Many short-lived things
+
+phux keeps every `external` you ever used, so that something a person closed
+never comes back by itself. A creator can use **16,384** of them. That is about
+45 new ones a day for a year. After that a new one is refused, and everything
+you announced before still works:
+
+```text
+"answer": {"failed": {"why": "it has used 16384 ids of its own; …"}}
+```
+
+If you make many things that end quickly:
+
+- **Announce what a person would look for**, such as a conversation. Its steps,
+  tool runs and messages are records in its log.
+- **Use one `external` for one place that is used again**, such as `worker-3` or
+  `nightly-build`. When the job in it ends, send `block_ended`. Announce the
+  same `external` for the next job: it gets the same block and a new `run`. If
+  a person closed it, it stays closed until a person asks for it.
+- **Let phux start it** when a person or an agent in phux asks for it
+  (`"opens": true`). Such a block has no `external` and uses none up.
+
+Don't announce something again only to show that it is still there.
+
 ## Credit
 
 Every line after `creator_register` costs its bytes in UTF-8, **without the
@@ -639,7 +663,7 @@ export class Lines {
 | `block_view` | `block_cut` |
 | `block_answer` | `answer_taken` |
 | `block_save` | `block_saved` |
-| `block_stop` | `block_ended`, once it has |
+| `block_stop` | `block_ended`, once it has. It may come again after `run_answered` |
 | `block_closed` | One of [these](#someone-closes-it-in-phux) |
 | `block_resize`, `credit` | |
 | `refused` | Nothing. Log it: it says which of your messages was wrong, and why |
@@ -677,7 +701,7 @@ The exact JSON of each is in the
 
 ## Test yours
 
-`phux-creator-kit` runs 31 checks against any creator, also one that is a
+`phux-creator-kit` runs 32 checks against any creator, also one that is a
 program of its own. It cuts the connection after every message, repeats what
 phux may repeat and tries what strangers may try. See
 [its own stand-ins](../crates/phux-creator-kit/src/stand_in/) for two small

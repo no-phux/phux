@@ -315,3 +315,30 @@ pub(super) async fn says_again_how_a_run_ended<S: Subject, C: Core>(
         "a run that ended is lost",
     )
 }
+
+/// A person stopped it and nobody was there to be told, or the server died
+/// before it could tell. The block is still there, and says that it stops.
+pub(super) async fn stops_what_was_stopped_while_it_was_away<S: Subject, C: Core>(
+    bench: &Bench<S, C>,
+) -> Checked {
+    bench.opens()?;
+    need(
+        bench.samples.comes_back.then_some(()),
+        "it holds nothing once cut off",
+    )?;
+    let (block, run) = bench.block().await?;
+    bench.subject.hand_over().await;
+    bench.cut();
+    bench.host.settle().await;
+    bench.host.core.stop(block, Stop::Ask { within_ms: 1000 });
+    let state = bench.host.run(block).map(|run| run.state);
+    ensure(
+        state == Some(RunState::Stopping),
+        format!("the stop is not on record: {state:?}"),
+    )?;
+    bench.connect().await?;
+    let ended = |host: &Rig<C>| host.core.ended(block, run);
+    let what = "it ended what was stopped while it was away";
+    bench.host.until(what, ended).await?;
+    Ok(())
+}

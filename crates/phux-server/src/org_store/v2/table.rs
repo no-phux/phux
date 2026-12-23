@@ -46,6 +46,7 @@ tables! {
     CALLERS = "callers", 1 of ["token_hash", "block", "record"];
     CREATORS = "creators", 1 of ["name", "generation", "seen_at", "declaration"];
     REGISTRATIONS = "registrations", 2 of ["creator", "generation", "proof_hash"];
+    HOMES = "homes", 2 of ["block", "run", "began", "last"];
     RECEIPTS = "receipts", 1 of ["operation", "at", "receipt"];
     TOMBSTONES = "tombstones", 1 of ["key", "removed_at"];
     QUARANTINE = "quarantine", 1 of

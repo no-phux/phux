@@ -144,7 +144,7 @@ pub fn register(
     store: &mut Store,
     creator: &CreatorName,
     proof: u8,
-    held: &BTreeSet<phux_core::block::CreatorGeneration>,
+    held: &BTreeSet<[u8; 32]>,
 ) -> u64 {
     let asked = Registration {
         creator,

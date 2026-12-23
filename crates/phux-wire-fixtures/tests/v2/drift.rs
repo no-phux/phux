@@ -85,7 +85,7 @@ fn core_understands_everything_the_wire_can_say() {
 
 /// Requests a peer has no way to send. `RUN_*` reports have messages of
 /// their own.
-const NOT_ON_THE_WIRE: [&str; 12] = [
+const NOT_ON_THE_WIRE: [&str; 13] = [
     "close_expired",
     "owed_settled",
     "set_facts",
@@ -96,6 +96,7 @@ const NOT_ON_THE_WIRE: [&str; 12] = [
     "run_lost",
     "run_saved",
     "withdraw",
+    "hand_over",
     // Only for clients older than 2.0.
     "session_arrange",
     "session_await",

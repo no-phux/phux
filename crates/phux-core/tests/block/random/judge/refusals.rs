@@ -104,6 +104,7 @@ fn is_true(case: &Case<'_>, refusal: &Refusal) -> bool {
             | Op::RunLost { block: key, .. }
             | Op::RunSaved { block: key, .. }
             | Op::StartAgain { block: key, .. }
+            | Op::HandOver { block: key, .. }
             | Op::StopRun { block: key, .. }) = case.op
             else {
                 return false;
@@ -198,11 +199,20 @@ fn may_say(case: &Case<'_>) -> bool {
     let server = caller.actor == phux_core::Actor::system();
     // Only the server asks again, and only a newer registration.
     if let Op::StartAgain {
-        block, generation, ..
+        block,
+        run,
+        generation,
+    }
+    | Op::HandOver {
+        block,
+        run,
+        generation,
     } = case.op
     {
+        let stop = case.before.stops.get(&(*block, *run));
         let block = case.before.blocks.get(block);
-        let run = block.and_then(|block| block.run.as_ref());
+        let own = block.and_then(|block| block.run.as_ref());
+        let run = stop.map(|stop| &stop.run).or(own);
         return server && run.is_some_and(|run| run.generation < *generation);
     }
     let (key, generation) = match case.op {

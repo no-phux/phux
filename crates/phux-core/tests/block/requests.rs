@@ -171,6 +171,7 @@ fn every_request_is_written_as_its_name_and_fields() {
         json!({"run_saved": {"block": block, "run": 1, "digest": digest}}),
         json!({"withdraw": {"block": block, "why": "archived"}}),
         json!({"withdraw": {"block": block, "why": {"ended": {"outcome": {"finished": {"ok": true}}}}}}),
+        json!({"hand_over": {"block": block, "run": 1, "generation": 2}}),
         json!({"start_again": {"block": block, "run": 1, "generation": 2}}),
         json!({"session_arrange": {
             "session": session, "seen": [[tab, 3]],

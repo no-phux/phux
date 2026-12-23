@@ -1,10 +1,13 @@
 //! Making the file, opening it, and keeping it whole beside its write-ahead
 //! file.
 
+use std::fs::DirBuilder;
+use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 
 use phux_core::Stamp;
 use phux_core::block::Model;
+use phux_work::snapshot::snapshot_dir;
 use rusqlite::Connection;
 use rusqlite::types::Value;
 
@@ -277,6 +280,13 @@ impl Store {
         Ok(())
     }
 
+    /// Fold with the next commit at the latest, so that what was erased is not
+    /// left in the write-ahead file.
+    pub(super) fn fold_soon(&mut self) {
+        self.fold_at = 0;
+        self.fold_if_large();
+    }
+
     /// The commit is kept whatever becomes of this, so it reports nothing. A
     /// reader in the way puts it off until as much has come again.
     pub(super) fn fold_if_large(&mut self) {
@@ -284,7 +294,10 @@ impl Store {
         let size = log.map_or(0, |log| log.len());
         if size >= self.fold_at {
             let folded = self.fold().unwrap_or(false);
-            self.fold_at = if folded { 0 } else { size } + FOLD_BYTES;
+            // What had to be folded at once still has to be.
+            let is_due = !folded && self.fold_at == 0;
+            let next = if folded { 0 } else { size } + FOLD_BYTES;
+            self.fold_at = if is_due { 0 } else { next };
         }
     }
 }
@@ -334,7 +347,11 @@ fn shelve_log(db: &Db<'_>, path: &Path, log: Log) -> Result<(), Error> {
     };
     let kept = if log == Log::Damaged {
         let from = log::beside(path, "-wal");
-        let to = log::beside(path, &format!("-wal.damaged-{}", db.now.as_millis()));
+        // A backup like any other: it holds whatever was in the store.
+        let dir = snapshot_dir(path);
+        let mut made = DirBuilder::new();
+        made.recursive(true).mode(0o700).create(&dir)?;
+        let to = dir.join(format!("damaged-{}.wal", db.now.as_millis()));
         std::fs::copy(from, &to)?;
         std::fs::File::open(&to)?.sync_all()?;
         Value::Text(to.display().to_string())

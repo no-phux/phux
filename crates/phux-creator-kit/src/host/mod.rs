@@ -26,7 +26,7 @@ use phux_core::{OperationId, ProcIdentity};
 use phux_resource::creator::{
     Access, Contribution, Declaration, FromCreator, Limits, MAX_BLOCKS, MAX_EVENT_BYTES,
     MAX_LINE_BYTES, MAX_OPEN_ASKS, MAX_RECORD_BYTES, MAX_SNAPSHOT_BYTES, Refused, RunAt, Secret,
-    Start, ToCreator,
+    Start, Stop, ToCreator,
 };
 use tokio::sync::{Notify, mpsc, oneshot};
 
@@ -94,6 +94,8 @@ struct State {
     seen: Vec<ProcIdentity>,
     /// What plugins added to creators.
     contributions: Vec<(CreatorName, Contribution)>,
+    /// How each run that is stopping was asked to.
+    stops: BTreeMap<BlockKey, Stop>,
     /// What each run was started with.
     starts: BTreeMap<(BlockKey, RunId), Start>,
     /// What each block last asked to be kept.
@@ -154,6 +156,7 @@ impl Host {
                 told: BTreeMap::new(),
                 seen: Vec::new(),
                 contributions: Vec::new(),
+                stops: BTreeMap::new(),
                 starts: BTreeMap::new(),
                 kept: BTreeMap::new(),
                 ended: BTreeMap::new(),

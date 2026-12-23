@@ -489,6 +489,16 @@ pub enum Op {
         /// The registration that is asked now.
         generation: CreatorGeneration,
     },
+    /// Give a run to a newer live registration whose proof the server checked,
+    /// also from another. One still starting needs [`Self::StartAgain`].
+    HandOver {
+        /// Gone, if the run still has to stop.
+        block: BlockKey,
+        /// The run.
+        run: RunId,
+        /// The registration that gets it.
+        generation: CreatorGeneration,
+    },
     /// A run started. Only from the server or the owning creator.
     ///
     /// The creator may also start the next run by itself, on a block that was

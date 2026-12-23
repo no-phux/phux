@@ -4,14 +4,21 @@ use std::collections::BTreeSet;
 
 use phux_core::block::{CloseTarget, CreatorGeneration, CreatorName, Delta};
 use phux_core::{SessionLifetime, Stamp};
-use phux_server::org_store::v2::{Registration, Store};
+use phux_server::org_store::v2::{IDLE_LINES, Registration, Store};
 
 use crate::host::{LOCAL, close, new_tab, open};
 use crate::server::{Server, busy, plain};
 use crate::support::raw;
 
-fn register(store: &mut Store, name: &CreatorName, proof: u8, held: &[u64]) -> u64 {
-    let held: BTreeSet<_> = held.iter().copied().map(CreatorGeneration).collect();
+/// The registrations that were given one proof.
+pub fn line(store: &Store, name: &CreatorName, hash: [u8; 32]) -> Vec<u64> {
+    let all = store.registrations(name).unwrap().into_iter();
+    let line = all.filter(|(_, proof)| *proof == hash);
+    line.map(|(generation, _)| generation.0).collect()
+}
+
+fn register(store: &mut Store, name: &CreatorName, proof: u8, held: &[u8]) -> u64 {
+    let held: BTreeSet<_> = held.iter().map(|proof| [*proof; 32]).collect();
     let asked = Registration {
         creator: name,
         declaration: "{\"later\":1}",
@@ -45,23 +52,67 @@ fn a_creator_proves_itself_after_a_restart_while_it_is_held() {
     assert_eq!(register(&mut server.store, &name, 1, &[]), 1);
     assert_eq!(register(&mut server.store, &name, 2, &[1]), 2);
     assert_eq!(register(&mut server.store, &other, 9, &[]), 1);
-    let proven = |store: &Store, name, proof| {
-        store
-            .proven(name, &[proof; 32])
-            .unwrap()
-            .map(|generation| generation.0)
-    };
+    let proven = |store: &Store, name, proof| line(store, name, [proof; 32]);
     let kept = server.after_crash().store;
-    assert_eq!(proven(&kept, &name, 1), Some(1));
-    assert_eq!(proven(&kept, &name, 2), Some(2));
-    assert_eq!(proven(&kept, &name, 9), None, "another creator's");
+    assert_eq!(proven(&kept, &name, 1), [1]);
+    assert_eq!(proven(&kept, &name, 2), [2]);
+    assert!(proven(&kept, &name, 9).is_empty(), "another creator's");
     drop(kept);
-    // The first is let go, and its proof with it.
-    assert_eq!(register(&mut server.store, &name, 3, &[2]), 3);
+    // The first line goes on, and its newest registration speaks for it.
+    assert_eq!(register(&mut server.store, &name, 1, &[1]), 3);
+    assert_eq!(register(&mut server.store, &name, 1, &[1]), 4);
     let kept = server.after_crash().store;
-    assert_eq!(proven(&kept, &name, 1), None);
-    assert_eq!(proven(&kept, &name, 2), Some(2));
-    assert_eq!(proven(&kept, &other, 9), Some(1));
+    assert_eq!(proven(&kept, &name, 1), [4]);
+    // Nothing depends on the second, and its proof still counts.
+    assert_eq!(proven(&kept, &name, 2), [2]);
+    drop(kept);
+    assert_eq!(register(&mut server.store, &name, 1, &[]), 5);
+    let kept = server.after_crash().store;
+    assert_eq!(proven(&kept, &name, 1), [5]);
+    assert_eq!(proven(&kept, &other, 9), [1]);
+}
+
+#[test]
+fn a_cancelled_proof_is_worth_nothing() {
+    let mut server = Server::new();
+    let name: CreatorName = "acme.board".parse().unwrap();
+    let other: CreatorName = "acme.other".parse().unwrap();
+    register(&mut server.store, &name, 1, &[]);
+    register(&mut server.store, &name, 2, &[1]);
+    register(&mut server.store, &other, 1, &[]);
+    server.store.cancel_proofs(&name).unwrap();
+    let mut kept = server.after_crash().store;
+    for proof in [1, 2] {
+        assert!(line(&kept, &name, [proof; 32]).is_empty());
+    }
+    assert_eq!(line(&kept, &other, [1; 32]).len(), 1);
+    assert_eq!(register(&mut kept, &name, 3, &[]), 3, "no number twice");
+}
+
+/// It never shows its proof, so every registration starts a line.
+#[test]
+fn forgotten_proofs_do_not_pile_up() {
+    let mut server = Server::new();
+    let name: CreatorName = "acme.forgets".parse().unwrap();
+    let hash = |n: usize| {
+        let mut hash = [0; 32];
+        hash[..8].copy_from_slice(&n.to_be_bytes());
+        hash
+    };
+    let most = IDLE_LINES + 5;
+    for n in 1..=most {
+        let asked = Registration {
+            creator: &name,
+            declaration: "{}",
+            proof_hash: hash(n),
+            // A run depends on the first.
+            held: &[hash(1)].into(),
+        };
+        server.store.register(&asked, Stamp(5)).unwrap();
+    }
+    let kept = |n| !line(&server.store, &name, hash(n)).is_empty();
+    assert!(kept(1) && kept(most) && kept(most - IDLE_LINES));
+    assert!(!kept(2) && !kept(most - IDLE_LINES - 1));
 }
 
 #[test]

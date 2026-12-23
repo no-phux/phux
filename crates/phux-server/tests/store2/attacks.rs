@@ -134,18 +134,18 @@ fn a_damaged_counter_locks_nobody_out_and_repeats_nothing() {
         "UPDATE creators SET generation = 1 WHERE name = 'acme.gen'",
         "UPDATE creators SET generation = 'x' WHERE name = 'acme.gen'",
         "UPDATE creators SET name = 'acme.gem' WHERE name = 'acme.gen'",
-        "UPDATE registrations SET generation = 1 WHERE generation = 3 AND creator = 'acme.gen'",
+        "UPDATE registrations SET generation = 77 WHERE generation = 3 AND creator = 'acme.gen'",
         "UPDATE registrations SET creator = x'00' WHERE generation = 3 AND creator = 'acme.gen'",
     ] {
         for holds in [true, false] {
             let mut server = Server::new();
             let mut held = BTreeSet::new();
             for proof in 1..=3 {
-                let given = register(&mut server.store, &name, proof, &held);
+                register(&mut server.store, &name, proof, &held);
                 if proof < 3 && change.contains("generation = 3") {
                     continue;
                 }
-                held.insert(phux_core::block::CreatorGeneration(given));
+                held.insert([proof; 32]);
             }
             let path = server.path();
             let (_dir, _, now) = server.stop();

@@ -141,6 +141,8 @@ phux-client-core = { workspace = true, features = ["native-engine"] }
 phux-vt = { workspace = true, features = ["kitty"] }
 # Shared integration-test scaffolding, built once as an rlib.
 phux-server-testkit.workspace = true
+# Checks that the creator registry keeps its side of the contract.
+phux-creator-kit = { path = "../phux-creator-kit" }
 # `testing` adds `DropProxy` for the send-window tests. `relay`: the relay
 # e2e test runs the production relay. Dev-only: the relay must never depend
 # on phux-server (ADR-0051).
@@ -150,6 +152,11 @@ phux-dial = { workspace = true, features = ["relay", "testing"] }
 name = "stress"
 path = "tests/stress/main.rs"
 required-features = ["stress"]
+
+[[test]]
+name = "creators"
+path = "tests/creators/main.rs"
+required-features = ["line2"]
 
 [[test]]
 name = "store2"
