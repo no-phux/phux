@@ -259,10 +259,19 @@ fn Core.split(mut c: Core, from: PaneId, dir: SplitDir, what: bphux.Launch, zoom
     c.create(what, cols, rows, .Beside { entry, member, dir }, "", zoom)
 }
 
+/// The server refuses PHUX_ variables for a pane of a session, so `env` sets them.
+fn by_env(what: bphux.Launch) -> bphux.Launch {
+    if what.env.is_empty() || what.argv.is_empty() { return what.clone() }
+    let argv: Vec<str> = ["/usr/bin/env"]
+    for e in what.env { argv.push("${e.0}=${e.1}") }
+    for a in what.argv { argv.push(a.clone()) }
+    bphux.Launch { argv, cwd: what.cwd.clone() }
+}
+
 fn Core.create(mut c: Core, what: bphux.Launch, cols: u64, rows: u64, place: bphux.Place, name: str, zoom: bool) {
     let n = c.ask(.Create { name: name.clone(), zoom })
     let op = c.operation(n)
-    bphux.create_pane(mut c.out, n, op, c.session, what, cols.to_u16(), rows.to_u16(), place)
+    bphux.create_pane(mut c.out, n, op, c.session, by_env(what), cols.to_u16(), rows.to_u16(), place)
 }
 
 fn Core.act_on_tab(mut c: Core, a: Action) {

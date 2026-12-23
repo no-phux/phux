@@ -1,5 +1,11 @@
 namespace bphux.state
 
+test "a pane of a session gets its variables from env" {
+    let l = by_env(bphux.Launch { argv: ["board", "-x"], cwd: "/p", env: [("PHUX_PLUGIN_ID", "a b")] })
+    assert l.argv == ["/usr/bin/env", "PHUX_PLUGIN_ID=a b", "board", "-x"] && l.env.is_empty() && l.cwd == "/p"
+    assert by_env(bphux.Launch { argv: ["board"] }).argv == ["board"]
+}
+
 const LIST: str = "{\"schema_version\":1,\"plugins\":[{\"id\":\"e2e.surfaces\",\"name\":\"E2E\",\"enabled\":true,\"catalog_status\":\"ready\",\"plugin_root\":\"/p\",\"platforms\":null,\"actions\":[{\"id\":\"capture\",\"title\":\"Context Evidence\",\"platforms\":null,\"command\":[\"sh\",\"-c\",\"true\"],\"keys\":\"Y\",\"protocol\":\"legacy\"},{\"id\":\"win\",\"title\":\"No\",\"platforms\":[\"windows\"],\"command\":[\"x\"],\"keys\":null,\"protocol\":\"legacy\"},{\"id\":\"live\",\"title\":\"Live\",\"command\":[\"x\"],\"protocol\":\"stdio-v1\"}],\"panes\":[{\"id\":\"stay\",\"title\":\"Stay Board\",\"placement\":\"overlay\",\"command\":[\"sh\"]},{\"id\":\"side\",\"title\":\"Side\",\"placement\":\"tab\",\"command\":[\"top\"]}],\"sidebar\":[{\"title\":\"Panes\",\"format\":\"{index}:{window}\",\"rows\":2}]},{\"id\":\"off\",\"enabled\":false,\"catalog_status\":\"ready\"},{\"id\":\"bad\",\"enabled\":true,\"catalog_status\":\"invalid\"}]}"
 
 fn plugged() -> Core {

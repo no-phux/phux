@@ -14,6 +14,8 @@ pub struct Machine { pub host: str, pub away: bool = false, pub sessions: Vec<Fa
 pub struct Berth { name: str = "", beside: Vec<u8> = [], dir: SplitDir = .Horizontal, spawned: bool = false }
 
 const MACHINES_NS: u64 = 10000000000
+/// ErrorCode CodecUnavailable.
+const CODEC_UNAVAILABLE: u64 = 6
 
 fn Core.ask_machines(mut c: Core) {
     if c.waiting.any({ w => w.why is .Machines }) { return }
@@ -82,7 +84,9 @@ fn Core.berthed(mut c: Core, id: PaneId, berth: Berth) {
 /// It may not be shown. One that only cannot be reached now is opened all the same and is asked for
 /// until it comes: what is typed meanwhile must not reach the pane that was in view.
 fn Core.not_berthed(mut c: Core, id: PaneId, berth: Berth, code: u64, why: str) {
-    c.say(.Warning, "could not open ${far_name(berth.name, id)} on ${one_line(id.host)}: ${why}")
+    // A hub passes on what a pane prints as it gets it, and libghostty's own form is not for here.
+    let said = if code == CODEC_UNAVAILABLE { "this server passes it on in a form only the other client reads" } else { why.clone() }
+    c.say(.Warning, "could not open ${far_name(berth.name, id)} on ${one_line(id.host)}: ${said}")
     if code == UNREACHABLE && !berth.spawned {
         if c.pane_at(id) is .Some(i) { c.client.panes[i].down = true }
         c.ask_far_ns = c.now_ns + ASK_AGAIN_NS
