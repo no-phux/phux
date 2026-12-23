@@ -6,9 +6,8 @@
 //! `SESSION_KILL`, unless someone opened a terminal in it since. A pane placed
 //! again or moved to another session meanwhile is wanted: its close is off.
 //!
-//! ponytail: holds live in memory only. A hot upgrade inside a grace keeps
-//! the held panes running but out of the layout until their session closes;
-//! carry `Held` in the upgrade blob if that window starts to matter.
+//! Closes live in memory. An upgrade carries them ([`carry`]); a server that
+//! stops ends every process, so none is left to close.
 
 use std::time::Duration;
 
@@ -17,6 +16,7 @@ use phux_core::ids::ResourceId;
 use phux_core::{ArrangementOwner, Op, Refusal, Resource, ResourceKey, ResourceKind, SessionKey};
 use phux_protocol::ids::ResourceId as WireResourceId;
 use phux_protocol::wire::frame::{CloseReason, CommandResult, CommandValue, ErrorCode};
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
@@ -33,6 +33,9 @@ const RETRY: Duration = Duration::from_secs(5);
 /// the session again, so it stays.
 const RETRIES: u32 = 36;
 
+mod across_upgrade;
+pub(crate) use across_upgrade::{carry, resume};
+
 /// One close waiting out its grace.
 #[derive(Debug, Clone)]
 pub(crate) struct HeldClose {
@@ -48,6 +51,8 @@ pub(crate) struct HeldClose {
     /// The held pane that last took input, to make current again.
     recent: Option<ResourceKey>,
     by: Closer,
+    /// When its grace ends.
+    until: Instant,
 }
 
 /// The connection that asked for a close, with who it spoke for then: it may
@@ -105,15 +110,22 @@ pub(crate) fn handle_hold(
             super::commands::kill::handle_close_tab_resources(state, ids)
         };
     }
-    let seq = match state.with_mut(|s| hold(s, client, ids, end_session)) {
+    let grace = Duration::from_millis(u64::from(grace_ms)).min(MAX_GRACE);
+    let until = Instant::now() + grace;
+    let seq = match state.with_mut(|s| hold(s, client, ids, end_session, until)) {
         Ok(Some(seq)) => seq,
         Ok(None) => return CommandResult::Ok,
         Err(refused) => return refused,
     };
-    let grace = Duration::from_millis(u64::from(grace_ms)).min(MAX_GRACE);
+    end_after(state, seq, until, root_token);
+    CommandResult::Ok
+}
+
+/// Close `seq` for real once `until` has come, unless it was undone.
+fn end_after(state: &SharedState, seq: u64, until: Instant, root_token: &CancellationToken) {
     let (state, root_token) = (state.clone(), root_token.clone());
     tokio::task::spawn_local(async move {
-        tokio::time::sleep(grace).await;
+        tokio::time::sleep_until(until).await;
         let mut left = RETRIES;
         while let Err(StoreRefused(reason)) = expire(&state, seq, &root_token) {
             if left == 0 {
@@ -124,7 +136,6 @@ pub(crate) fn handle_hold(
             tokio::time::sleep(RETRY).await;
         }
     });
-    CommandResult::Ok
 }
 
 /// `REOPEN_CLOSED`: put the closes naming `ids` (none: the newest) back.
@@ -290,6 +301,7 @@ fn hold(
     client: ClientId,
     ids: &[WireResourceId],
     end_session: bool,
+    until: Instant,
 ) -> Result<Option<u64>, CommandResult> {
     settle(s);
     let mut keys = Vec::with_capacity(ids.len());
@@ -371,6 +383,7 @@ fn hold(
         pane_close_by: None,
         recent,
         by,
+        until,
     });
     Ok(Some(seq))
 }

@@ -13,11 +13,28 @@ use super::super::*;
 /// Every type but the records.
 pub(super) fn carried_fields() -> Vec<Fields> {
     let mut types = server_fields();
+    types.push(held_close_fields());
     types.extend(pane_fields());
     types.extend(agent_session_fields());
     types.extend(native_agent_fields());
     types.extend(native_view_fields());
     types
+}
+
+fn held_close_fields() -> Fields {
+    fields!(
+        "held_closes",
+        HeldCloseBlob {
+            session,
+            resources,
+            end_session,
+            left_ms,
+            before,
+            by,
+            panes_by,
+            recent
+        }
+    )
 }
 
 fn server_fields() -> Vec<Fields> {
@@ -36,7 +53,8 @@ fn server_fields() -> Vec<Fields> {
                 org,
                 delegations,
                 native_agents,
-                documents
+                documents,
+                held_closes
             }
         ),
         fields!(
