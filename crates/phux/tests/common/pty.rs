@@ -31,6 +31,15 @@ pub fn isolated_attach_command(
     isolated_client_command("attach", args, config, configure)
 }
 
+/// With `$PHUX_TEST_BLOOD_TUI` set, attach with that Blood client in place of
+/// the built-in TUI. `phux` needs its `blood-tui` feature for this;
+/// `blood/parity/suites.toml` lists the tests it means something to.
+fn attach_with_blood(command: &mut portable_pty::CommandBuilder) {
+    if let Some(client) = std::env::var_os("PHUX_TEST_BLOOD_TUI") {
+        command.env("PHUX_BLOOD_TUI", client);
+    }
+}
+
 fn isolated_client_command(
     verb: &str,
     args: &[&str],
@@ -49,6 +58,7 @@ fn isolated_client_command(
     command.env("XDG_CONFIG_HOME", config);
     command.env("XDG_STATE_HOME", &ambient::isolated_xdg().state);
     configure(config, &mut command);
+    attach_with_blood(&mut command);
     command.env(ambient::NO_UPDATE_CHECK_ENV, ambient::NO_UPDATE_CHECK_VALUE);
     command
 }
@@ -274,6 +284,7 @@ pub fn pty_transcript(
     let mut cmd = portable_pty::CommandBuilder::new(crate::runner::phux_bin());
     cmd.args(args);
     configure(&mut cmd);
+    attach_with_blood(&mut cmd);
     cmd.env("TERM", "xterm-256color");
     cmd.env(ambient::NO_UPDATE_CHECK_ENV, ambient::NO_UPDATE_CHECK_VALUE);
     let mut child = pty.slave.spawn_command(cmd).expect("spawn phux");

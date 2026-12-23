@@ -58,6 +58,7 @@ fn on_terminal(mut clean: bool, input: std.os.Fd, output: std.os.Fd, path: str, 
     }
     let core = fresh(size.cols.to_u64(), size.rows.to_u64())
     core.client.sidebar = ui.look.sidebar()
+    ui.settle(mut core)
     ui.since_ns = core.now_ns
     ui.report(mut core)
     let why = sessions(move server, input, output, signals, path, move target, mut core, mut ui)
@@ -124,6 +125,7 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
         let sidebar = core.client.sidebar
         core = fresh(core.client.cols, core.client.rows)
         core.client.sidebar = sidebar
+        ui.settle(mut core)
         ui.since_ns = core.now_ns
         ui.dirty = true
     }

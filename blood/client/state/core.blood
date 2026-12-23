@@ -30,6 +30,8 @@ pub struct Core {
     pub go: Option<bphux.Target> = .None,
     /// The connection ended as it should: whatever is said about it is not a failure.
     pub clean: bool = false,
+    /// What a program that copies may do.
+    pub copies: Copies = .Allow,
     pub redraw: bool = false,
     pub reload: bool = false,
     /// The cells panes share, for keys that move a divider. The event loop keeps it current.

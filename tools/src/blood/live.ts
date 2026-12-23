@@ -12,14 +12,14 @@ const STEP_MS = 20_000;
 const DESK = "desk";
 const WORK = "work";
 
-interface Screen {
+export interface Screen {
   readonly cols: number;
   readonly rows: number;
   readonly lines: readonly string[];
 }
 
 /** One throwaway server with its own home, stopped by its own pid. */
-class Server {
+export class Server {
   readonly dir = mkdtempSync(join(tmpdir(), "bphux-"));
   readonly #env: Record<string, string>;
   #process: Bun.Subprocess | undefined;
@@ -85,7 +85,7 @@ class Server {
 }
 
 /** Polls `ready`, treating a throw as not yet, and says what never happened. */
-async function until(what: string, ready: () => boolean): Promise<void> {
+export async function until(what: string, ready: () => boolean): Promise<void> {
   const deadline = Date.now() + STEP_MS;
   let last: unknown;
   while (Date.now() < deadline) {
@@ -276,7 +276,10 @@ export async function liveCheck(
     keys("C-a", "X");
     await step("it asks first", () => text().includes("Cancel"));
     keys("y");
-    await step("closing a tab shows the one that is left", () => count() === 1 && says(pane(0), "left") && shows(pane(0)));
+    await step(
+      "closing a tab shows the one that is left",
+      () => count() === 1 && says(pane(0), "left") && shows(pane(0)),
+    );
 
     await step("the client asks for nothing it was not told to", () => !text().includes("config:"));
     // The palette runs what is picked; the session picker goes there and `)` comes back.

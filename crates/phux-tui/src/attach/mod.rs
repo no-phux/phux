@@ -90,7 +90,7 @@ pub use driver::{
 };
 
 // The CLI declares `--viewer` / `--take` once, before it dials.
-pub use attach_role::{set_attach_role, set_size_lock};
+pub use attach_role::{attach_role, set_attach_role, set_size_lock, size_locked};
 
 /// Tell the tab strip where `[chrome] new-tab-after-current` puts a new tab.
 pub(crate) fn set_new_tab_after_current(on: bool) {

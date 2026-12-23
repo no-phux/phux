@@ -37,11 +37,18 @@ fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { 
     problems.append_move(std.mem.take(mut ui.input.problems))
     ui.input.problems = move problems
     ui.look.reload(layers)
+    ui.settle(mut core)
     ui.look.keys(ui.input)
     // The mouse may have been turned on or off.
     std.os.write_all(output, std.bytes.of_str("${bphux.input.modes_off()}${ui.input.modes_on()}"))?
     if ui.input.problems.is_empty() { core.say(.Info, "config reloaded") }
     ui.report(mut core)
+}
+
+/// What the config says of the client itself, for each new `core`.
+fn Ui.settle(ui: Ui, mut core: bphux.state.Core) {
+    let word = config_word(ui.look.config, "defaults", "clipboard-write") ?? "allow"
+    core.copies = if word == "ask" { .Ask } else if word == "deny" { .Deny } else { .Allow }
 }
 
 /// Says what of the config is not in use, once.

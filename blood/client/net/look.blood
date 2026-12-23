@@ -1,22 +1,28 @@
 /// The drawing side of the loop: the look the config asks for, the terminal's colours, and the clock.
 namespace bphux.net
 
+const TITLE: str = "{session}: {window}"
+
 struct Look {
     screen: bphux.screen.Screen,
     outer: bphux.screen.Outer,
     config: Vec<str>,
     /// The second last drawn, for the clock.
     second: i64 = 0,
+    /// `[chrome] title`, and the window title last sent.
+    title: str = "",
+    titled: str = "",
 }
 
 fn Look.open(layers: Vec<str>) -> Look needs { std.sys.Env } {
     let locale = std.sys.Env.var_non_empty("LC_ALL") ?? std.sys.Env.var_non_empty("LC_CTYPE") ?? var("LANG")
     let outer = bphux.screen.Outer.from_env(var("NO_COLOR"), var("TERM"), var("COLORTERM"), locale, var("COLORFGBG"))
-    Look { screen: bphux.screen.Screen.layered(layers, outer), outer, config: layers.clone() }
+    Look { screen: bphux.screen.Screen.layered(layers, outer), outer, config: layers.clone(), title: config_word(layers, "chrome", "title") ?? TITLE }
 }
 
 fn Look.reload(mut l: Look, layers: Vec<str>) {
     l.config = layers.clone()
+    l.title = config_word(layers, "chrome", "title") ?? TITLE
     l.screen.restyle_layers(layers, l.outer)
 }
 
@@ -43,6 +49,49 @@ fn Look.sidebar(l: Look) -> bool {
     on
 }
 
+/// A text setting. The newest file that says wins.
+fn config_word(layers: [str], table: str, key: str) -> Option<str> {
+    let word: Option<str> = .None
+    for text in layers {
+        let v = toml.parse(text) ?? { continue }
+        if v.get_table(table) is .Some(t) { if t.get_str(key) is .Some(s) { word = .Some(s.clone()) } }
+    }
+    word
+}
+
+/// Names the window the client runs in. An empty `title` leaves it alone.
+fn Look.name_window(mut l: Look, c: bphux.state.Client, mut out: std.bytes.Bytes) {
+    if !(c.connection is .Attached) { return }
+    let tab = match c.tab() { .Some(t) => bphux.screen.tab_name(c, t), .None => "" }
+    let name = window_title(l.title, c.session.name, tab)
+    if name == l.titled { return }
+    out.push_str(if name.is_empty() { "\x1b[23;2t\x1b[22;2t" } else { "\x1b]2;${name}\x07" })
+    l.titled = move name
+}
+
+/// Fills in `{session}` and `{window}` once: a name that has one in it stays as it is. Names come from
+/// programs, so nothing that could steer the terminal gets through.
+fn window_title(format: str, session: str, tab: str) -> str {
+    let filled = ""
+    let first = true
+    for part in format.split("{session}") {
+        if !first { filled.push(session) }
+        first = false
+        let inner = true
+        for p in part.split("{window}") {
+            if !inner { filled.push(tab) }
+            inner = false
+            filled.push(p)
+        }
+    }
+    let out = ""
+    for ch in filled.chars() {
+        if ch < 32u32 || (ch >= 127u32 && ch < 160u32) { continue }
+        std.text.push_scalar(mut out, ch)
+    }
+    out
+}
+
 /// Seconds since 1970.
 fn seconds() -> i64 needs { std.sys.Clock } {
     let t = std.sys.Clock.wall()
@@ -66,6 +115,7 @@ fn Look.paint(mut l: Look, output: std.os.Fd, mut core: bphux.state.Core) needs 
         l.second = seconds()
         l.screen.draw(core.client, l.second + zone, mut out)
     }
+    l.name_window(core.client, mut out)
     if out.len() > 0 { std.os.write_all(output, out)? }
 }
 

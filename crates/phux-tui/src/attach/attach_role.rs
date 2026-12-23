@@ -19,6 +19,12 @@ pub fn set_attach_role(policy: RolePolicy) {
     ATTACH_ROLE.store(policy.to_u8(), Ordering::Relaxed);
 }
 
+/// The declared role, for a client other than this one to attach with.
+#[must_use]
+pub fn attach_role() -> RolePolicy {
+    RolePolicy::from_u8(ATTACH_ROLE.load(Ordering::Relaxed))
+}
+
 /// Validate before committing work without consuming a one-shot takeover.
 pub(super) fn check_attach_role(conn: &Connection) -> Result<(), AttachError> {
     let policy = RolePolicy::from_u8(ATTACH_ROLE.load(Ordering::Relaxed));
@@ -36,7 +42,8 @@ pub fn set_size_lock(locked: bool) {
 }
 
 /// Whether this process holds the view size lock.
-pub(super) fn size_locked() -> bool {
+#[must_use]
+pub fn size_locked() -> bool {
     SIZE_LOCK.load(Ordering::Relaxed)
 }
 
