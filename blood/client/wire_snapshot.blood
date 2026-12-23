@@ -1,0 +1,111 @@
+/// The session graph in `ATTACHED`: crates/phux-protocol/src/wire/info. Layouts are not in it.
+namespace bphux
+
+priv const EXT_PANE_SESSION: u64 = 3
+priv const EXT_SESSION_STATE: u64 = 4
+priv const EXT_PROGRAM_TITLE: u64 = 5
+
+pub struct SnapSession { pub id: u32, pub name: str, pub tabs: u64 = 0, pub clients: u64 = 0, pub key: Vec<u8> = [] }
+
+pub struct SnapPane {
+    pub id: bphux.state.PaneId,
+    pub cols: u64 = 0,
+    pub rows: u64 = 0,
+    pub title: str = "",
+    pub program_title: str = "",
+    pub cwd: str = "",
+    /// 0 for a terminal. An agent (1) is a resource of its own whose `parent` is its terminal.
+    pub kind: u8 = 0,
+    pub parent: Option<bphux.state.PaneId> = .None,
+    pub agent: str = "",
+    pub agent_state: str = "",
+    pub session: Option<u32> = .None,
+}
+
+pub struct Snapshot {
+    pub sessions: Vec<SnapSession> = [],
+    pub panes: Vec<SnapPane> = [],
+    pub session: u32 = 0,
+    pub focus: bphux.state.PaneId = bphux.state.PaneId { id: 0 },
+}
+
+pub fn read_snapshot(b: [u8]) -> Snapshot fails { std.Malformed } {
+    let at: u64 = 0
+    let out = Snapshot {}
+    for _ in 0..read_uint(b, mut at, 4)? {
+        let r = read_block(b, mut at)?
+        let i: u64 = 0
+        let id = read_uint(r, mut i, 4)?.to_u32()
+        let name = read_text(r, mut i)?
+        if read_some(r, mut i)? { let _ = read_uint(r, mut i, 4)? }
+        let _ = read_uint(r, mut i, 8)?
+        let tabs = read_uint(r, mut i, 2)?
+        out.sessions.push(SnapSession { id, name, tabs, clients: read_uint(r, mut i, 2)? })
+    }
+    // Windows predate stored layouts; nothing here needs them.
+    for _ in 0..read_uint(b, mut at, 4)? { let _ = read_block(b, mut at)? }
+    for _ in 0..read_uint(b, mut at, 4)? {
+        let r = read_block(b, mut at)?
+        let i: u64 = 0
+        let id = read_pane(r, mut i)?
+        let _ = read_uint(r, mut i, 4)?
+        let cols = read_uint(r, mut i, 2)?
+        let rows = read_uint(r, mut i, 2)?
+        let title = read_opt_text(r, mut i)?
+        out.panes.push(SnapPane { id, cols, rows, title, cwd: read_opt_text(r, mut i)? })
+    }
+    out.session = read_uint(b, mut at, 4)?.to_u32()
+    let _ = read_uint(b, mut at, 4)?
+    out.focus = read_pane(b, mut at)?
+    // What follows was added over time, each part present only when a later one is or it has rows.
+    if at < b.len() { read_facets(b, mut at, mut out)? }
+    // Linked machines, sessions kept when empty, listeners.
+    if at < b.len() { for _ in 0..read_uint(b, mut at, 4)? { let _ = read_block(b, mut at)? } }
+    if at < b.len() { for _ in 0..read_uint(b, mut at, 4)? { let _ = read_block(b, mut at)? } }
+    if at < b.len() { let _ = read_opt_text(b, mut at)? }
+    if at < b.len() { read_extension(read_block(b, mut at)?, mut out)? }
+    out
+}
+
+fn read_facets(b: [u8], mut at: u64, mut out: Snapshot) fails { std.Malformed } {
+    for _ in 0..read_uint(b, mut at, 4)? {
+        let r = read_block(b, mut at)?
+        let i: u64 = 0
+        let id = read_pane(r, mut i)?
+        let kind = read_uint(r, mut i, 1)?.to_u8()
+        let parent: Option<bphux.state.PaneId> = if read_some(r, mut i)? { .Some(read_pane(r, mut i)?) } else { .None }
+        let agent = ""
+        let state = ""
+        if read_some(r, mut i)? {
+            agent = read_text(r, mut i)?
+            let _ = read_opt_text(r, mut i)?
+            state = read_text(r, mut i)?
+        }
+        if out.panes.find_index({ p => p.id == id }) is .Some(n) {
+            out.panes[n].kind = kind
+            out.panes[n].parent = move parent
+            out.panes[n].agent = move agent
+            out.panes[n].agent_state = move state
+        }
+    }
+}
+
+fn read_extension(b: [u8], mut out: Snapshot) fails { std.Malformed } {
+    let at: u64 = 0
+    while next_field(b, mut at) is .Some(f) {
+        let v = b[f.from..f.to]
+        let i: u64 = 0
+        if f.id == EXT_PANE_SESSION || f.id == EXT_PROGRAM_TITLE {
+            let id = read_pane(v, mut i)?
+            if out.panes.find_index({ p => p.id == id }) is .Some(n) {
+                if f.id == EXT_PANE_SESSION { out.panes[n].session = .Some(read_uint(v, mut i, 4)?.to_u32()) }
+                else { out.panes[n].program_title = read_text(v, mut i)? }
+            }
+        } else if f.id == EXT_SESSION_STATE {
+            let id = read_uint(v, mut i, 4)?.to_u32()
+            if out.sessions.find_index({ s => s.id == id }) is .Some(n) {
+                out.sessions[n].key = key_of(field(v[i..v.len()], 2) ?? b"")
+            }
+        }
+    }
+}

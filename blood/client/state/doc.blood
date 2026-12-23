@@ -1,0 +1,52 @@
+/// A session's layout as the server stores it, and what the server says about sessions and their
+/// members. Entries name terminals by durable key, so one whose handle is not known yet stays in
+/// place and is written back unchanged.
+namespace bphux.state
+
+/// `key` names a member of the session; an entry on another machine has `far` instead.
+@derive(Eq)
+pub struct DocEntry { pub entry: Vec<u8>, pub key: Vec<u8> = [], pub far: Option<PaneId> = .None }
+
+/// In strip order; `stored` is the default entry.
+@derive(Eq)
+pub struct DocSlot { pub entries: Vec<DocEntry>, pub stored: u64 = 0 }
+
+/// Ratios stay as the server's 32-bit floats, so an unchanged layout is written back bit for bit.
+@derive(Eq)
+pub enum DocNode {
+    Leaf { slot: DocSlot },
+    Split { dir: SplitDir, ratio: f32, first: DocNode, second: DocNode },
+}
+
+@derive(Eq)
+pub struct DocGroup { pub id: Vec<u8>, pub name: Option<str> = .None, pub root: DocNode, pub locked: bool = false }
+
+@derive(Eq)
+pub struct Doc { pub groups: Vec<DocGroup> = [] }
+
+/// A layout read from the server.
+pub struct Layout { pub key: Vec<u8>, pub revision: u64, pub doc: Doc }
+
+pub struct SessionRecord {
+    pub key: Vec<u8>,
+    pub name: str,
+    pub live: Option<u32> = .None,
+    pub layout: Vec<u8> = [],
+}
+
+/// A terminal or other resource. `instance` and `activation` name one run of its program.
+pub struct Member {
+    pub key: Vec<u8>,
+    pub session: Vec<u8>,
+    pub kind: u8 = 0,
+    pub name: str = "",
+    pub live: Option<PaneId> = .None,
+    pub instance: Vec<u8> = [],
+    pub activation: u64 = 0,
+}
+
+/// One page of the server's sessions and resources. `next` is empty on the last page.
+pub struct Page { pub sessions: Vec<SessionRecord> = [], pub members: Vec<Member> = [], pub next: Vec<u8> = [] }
+
+/// What came of a change to the organization.
+pub struct Committed { pub pane: Option<PaneId> = .None, pub revision: u64 = 0 }
