@@ -105,6 +105,7 @@ impl World {
                 self.say(|| format!("host {at}: imports {block:?} in {tab:?} ({placed})"));
             }
             Act::Heir(heir) => self.heir(at, *heir)?,
+            Act::Later(later) => self.later(at, *later)?,
             Act::Mail(pick) => self.carry(*pick)?,
             _ => return None,
         }

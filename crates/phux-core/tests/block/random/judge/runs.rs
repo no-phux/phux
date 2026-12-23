@@ -336,6 +336,20 @@ fn told_ended(case: &Case<'_>, out: &mut Faults) {
     hold(out, told == 1, "how a run ended is told once", || {
         format!("told {told} times by {:?}", case.op)
     });
+    let events = case.applied.map(|applied| &applied.transition.events);
+    let events: Vec<_> = events.into_iter().flatten().collect();
+    let left = events
+        .iter()
+        .position(|event| matches!(event, Event::Left(gone, _) if *gone == key));
+    let ended = events.iter().position(
+        |event| matches!(event, Event::RunChanged { block, run: of, .. } if (*block, *of) == (key, run)),
+    );
+    hold(
+        out,
+        left.is_none() || ended < left,
+        "how a run ended is told before its block leaves",
+        || format!("{events:?}"),
+    );
 }
 
 /// What starts is what the request asks to start, each once.

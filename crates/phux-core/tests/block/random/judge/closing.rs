@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use phux_core::OperationId;
 use phux_core::Verb;
 use phux_core::block::{
-    BlockKey, CloseTarget, Effect, Event, Gone, Home, HostKey, Op, PendingClose, Record, RunState,
-    StartNow, StopBy, Withdrawn,
+    BlockKey, CloseTarget, Effect, EndsWith, Event, Gone, Home, HostKey, Op, PendingClose, Record,
+    RunState, StartNow, StopBy, Withdrawn,
 };
 
 use super::edits::names_block;
@@ -329,6 +329,15 @@ fn stops(case: &Case<'_>, out: &mut Faults) {
             want.extend(stop.map(|stop| (*block, stop.force)));
             let has = !matches!(case.op, Op::RunStarted { .. });
             if stop.is_none() && has && stopping(case, *block) {
+                want.push((*block, forced(case, *block)));
+            }
+        }
+        // Nobody else can stop a process of the server's own.
+        Op::RunLost { block, run } if !case.before.stops.contains_key(&(*block, *run)) => {
+            let own = &case.before.blocks[block];
+            let asked = own.run.as_ref();
+            let asked = asked.is_some_and(|run| run.stop.is_some() && run.proc.is_some());
+            if asked && own.facts.ends_with == EndsWith::Server {
                 want.push((*block, forced(case, *block)));
             }
         }
