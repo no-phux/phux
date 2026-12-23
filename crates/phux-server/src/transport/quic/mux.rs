@@ -223,7 +223,11 @@ impl FrameReader for QuicMuxReader {
 
     fn frame_waiting(&self) -> bool {
         self.frames_rx.as_ref().map_or_else(
-            || self.control.as_ref().is_some_and(FrameReader::frame_waiting),
+            || {
+                self.control
+                    .as_ref()
+                    .is_some_and(FrameReader::frame_waiting)
+            },
             |rx| !rx.is_empty(),
         )
     }

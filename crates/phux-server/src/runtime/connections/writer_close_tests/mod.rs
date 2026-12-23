@@ -324,14 +324,14 @@ async fn burst_batches(corked: bool) -> Vec<usize> {
         let task =
             tokio::task::spawn_local(corked_writer(recorder.clone(), rx, close_rx, Some(cork_rx)));
         for nonce in 0..3 {
-            tx.send(pong(nonce)).await.expect("queue frame");
+            assert!(tx.send(pong(nonce)).await.is_ok());
             for _ in 0..4 {
                 tokio::task::yield_now().await;
             }
         }
         cork.send_replace(false);
         drop(tx);
-        task.await.expect("writer task");
+        assert!(task.await.is_ok());
         recorder.batches()
     })
     .await
@@ -356,11 +356,11 @@ async fn a_stuck_cork_delays_a_reply_only_briefly() {
         let (_cork, cork_rx) = tokio::sync::watch::channel(true);
         let task =
             tokio::task::spawn_local(corked_writer(recorder.clone(), rx, close_rx, Some(cork_rx)));
-        tx.send(pong(1)).await.expect("queue frame");
+        assert!(tx.send(pong(1)).await.is_ok());
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         assert_eq!(recorder.batches(), [1]);
         drop(tx);
-        task.await.expect("writer task");
+        assert!(task.await.is_ok());
     })
     .await;
 }
