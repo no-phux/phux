@@ -358,7 +358,10 @@ fn draw_side_tab(mut f: Frame, t: Theme, d: SideData, index: u64, x: u64, y: u64
     let style = if active { t.bold(ACCENT) } else if info.ended is .Some(_) { t.fg(DIM) } else { t.fg(TEXT) }
     let left: Vec<Piece> = [Piece { text: "  " }, inked("${mark} ", ink), inked(clip(name, w - std.num.min(w, used)), style)]
     left.append_move(after)
-    let _ = write_pieces(mut f, x, y, x + w, left, under)
+    // The branch gives way to the name.
+    let right: Vec<Piece> = []
+    if !info.branch.is_empty() { right.push(inked(info.branch.clone(), t.fg(DIM))) }
+    write_justified(mut f, x, y, w, left, right, under)
 }
 
 /// The closed strip: how many agents wait, and a dot for every session.

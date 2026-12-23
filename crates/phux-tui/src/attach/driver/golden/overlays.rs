@@ -3,9 +3,11 @@
 
 use std::collections::BTreeMap;
 
+use phux_protocol::input::key::PhysicalKey;
 use ratatui::layout::Rect;
 
 use super::*;
+use crate::attach::open_url::{OpenUrlOverlay, SharedOpenUrls};
 use crate::attach::resolved;
 use crate::render::overlay::RenderOverlay;
 use crate::render::overlay::confirm::ConfirmOverlay;
@@ -87,5 +89,34 @@ pub(super) fn boxes() -> Outcome<Frames> {
         ("prompt_empty", drawn(&empty, 80, 12)),
         ("card", drawn(&card, 70, 16)),
         ("confirm", drawn(&kill, 80, 12)),
+    ])
+}
+
+/// A pane's request to open a link, whole and scrolled, and a prompt that
+/// starts with all of its text selected.
+pub(super) fn asks() -> Outcome<Frames> {
+    let theme = Theme::default();
+    let ask = |url: &str| -> Outcome<OpenUrlOverlay> {
+        let link = phux_config::open_url::WebLink::parse(url).map_err(|_| "no link")?;
+        Ok(OpenUrlOverlay::new(
+            (ResourceId::local(2), 1, link),
+            ("devbox", "work", None),
+            SharedOpenUrls::default(),
+            std::time::Instant::now(),
+            &theme,
+        ))
+    };
+    let short = ask("https://example.com/a/page?q=1")?;
+    let mut long = ask(&format!("https://example.com/{}", "0123456789".repeat(40)))?;
+    // The first paint tells it how far it can scroll.
+    let _ = drawn(&long, 60, 10);
+    for _ in 0..3 {
+        long.handle_key(&crate::test_util::press(PhysicalKey::ArrowDown));
+    }
+    let rename = PromptOverlay::rename_window("edit", &theme);
+    Ok(vec![
+        ("link", drawn(&short, 80, 14)),
+        ("link_long", drawn(&long, 60, 10)),
+        ("rename", drawn(&rename, 80, 12)),
     ])
 }

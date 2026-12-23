@@ -104,10 +104,16 @@ fn draw_empty(mut f: Frame, t: Theme, r: bphux.state.Rect) {
 
 fn bar_of(look: Look, c: bphux.state.Client, local_secs: i64) -> Bar {
     let cwd = ""
-    if c.focus() is .Some(id) { if c.pane(id) is .Some(p) { cwd = p.cwd.clone() } }
+    let exit: Option<i64> = .None
+    if c.focus() is .Some(id) {
+        if c.pane(id) is .Some(p) {
+            cwd = p.cwd.clone()
+            exit = p.last_exit
+        }
+    }
     Bar {
         session: c.session.name.clone(), cwd, clock: std.time.utc(std.time.Timestamp { ns: local_secs * 1000000000 }),
-        tabs: tab_infos(c), active: c.active, cols: c.cols, prefix: look.prefix.clone(), theme: look.theme,
+        tabs: tab_infos(c), active: c.active, cols: c.cols, prefix: look.prefix.clone(), theme: look.theme, exit, outputs: c.outputs.clone(),
     }
 }
 

@@ -70,6 +70,8 @@ struct Bar {
     cols: u64,
     prefix: str,
     theme: Theme,
+    exit: Option<i64> = .None,
+    outputs: Vec<str> = [],
 }
 
 /// A tab as the bar and the sidebar show it.
@@ -82,12 +84,13 @@ pub struct TabInfo {
     pub attention: bool = false,
     pub bell: bool = false,
     pub ended: Option<bphux.state.Ended> = .None,
+    pub branch: str = "",
 }
 
 pub fn tab_infos(c: bphux.state.Client) -> Vec<TabInfo> {
     let out: Vec<TabInfo> = []
     for tab in c.tabs {
-        let info = TabInfo { name: tab_name(c, tab), zoomed: tab.zoomed }
+        let info = TabInfo { name: tab_name(c, tab), zoomed: tab.zoomed, branch: tab.branch.clone() }
         for s in tab.root.slots() {
             let .Some(p) = c.pane(s.pane()) else { continue }
             let state = pane_state(p)
@@ -296,6 +299,8 @@ fn render_widget(b: Bar, s: Slotted, max: u64) -> Vec<Piece> {
         .Hints => hints_within(b, max),
         .Text { value } => clip_strip([Piece { text: value.clone() }], max),
         .Spacer => [],
+        .Exit { format } => if b.exit is .Some(n) { clip_strip([Piece { text: format.replace("{code}", "${n}") }], max) } else { [] },
+        .Exec { index, ansi } => if index < b.outputs.len() { clip_strip(output_pieces(b.outputs[index], ansi, b.theme), max) } else { [] },
         .Cwd { format, longest } => if b.cwd.is_empty() { [] } else {
             clip_strip([Piece { text: format.replace("{cwd}", short_cwd(b.cwd, longest)) }], max)
         },
