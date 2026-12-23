@@ -1,0 +1,43 @@
+/// "Open a link?": who asks, the site, and the whole link, which is never shortened.
+namespace bphux.screen
+
+/// ASCII `text` cut every `w` cells.
+fn in_rows(text: str, w: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < text.len() {
+        let to = std.num.min(i + w, text.len())
+        out.push(text[i..to].clone())
+        i = to
+    }
+    out
+}
+
+fn link_box(area: bphux.state.Rect, look: Look, l: bphux.state.LinkAsk) -> (bphux.state.Rect, Vec<(str, bool)>) {
+    let r = centered_panel(area, look, 7, 40, 6)
+    let w = std.num.max(r.w - std.num.min(r.w, 4), 1)
+    let lines: Vec<(str, bool)> = []
+    for x in wrapped(l.who, w) { lines.push((x.clone(), false)) }
+    for x in in_rows(l.host, w) { lines.push((x.clone(), true)) }
+    lines.push(("", false))
+    for x in in_rows(l.url, w) { lines.push((x.clone(), false)) }
+    r.h = std.num.min(lines.len() + 2, area.h)
+    r.y = area.y + (area.h - r.h) / 2
+    (r, lines)
+}
+
+fn draw_link(mut f: Frame, look: Look, area: bphux.state.Rect, l: bphux.state.LinkAsk) {
+    let b = link_box(area, look, l)
+    let r = b.0
+    if r.w < 5 || r.h < 3 { return }
+    let room = r.h - 2
+    let total = b.1.len()
+    let top = std.num.min(l.top, total - std.num.min(total, room))
+    let status = if total > room { "${top + 1}-${std.num.min(top + room, total)} of ${total}" } else { "" }
+    draw_box(mut f, look.theme, r, "Open a link?", status, "\u{2191}\u{2193} scroll \u{b7} o open \u{b7} esc decline")
+    for i in 0..room {
+        if top + i >= total { break }
+        let line = b.1[top + i]
+        let _ = f.write(r.x + 2, r.y + 1 + i, r.x + r.w - 2, line.0, if line.1 { sheet_bold(look.theme, TEXT) } else { sheet(look.theme, TEXT) })
+    }
+}

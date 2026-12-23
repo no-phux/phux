@@ -19,7 +19,10 @@ pub fn Core.act(mut c: Core, a: Action) {
         },
         .Show { overlay } => { c.client.overlay = .Some(overlay.clone()) },
         .Dismiss => { c.client.overlay = .None; c.declined() },
-        .SetCopy { copy } => { c.client.copy = .Some(copy.clone()) },
+        .SetCopy { copy } => {
+            if c.client.copy is .None { if c.pane_at(copy.pane) is .Some(i) { c.client.panes[i].replica.screen.decompress_all_scrollback() } }
+            c.client.copy = .Some(copy.clone())
+        },
         .LeaveCopy => { c.client.copy = .None; c.scroll_to(.Bottom) },
         .SetMode { name } => { c.client.mode = name.clone() },
         .SetPending { keys } => { c.client.pending = keys.clone() },
@@ -33,6 +36,17 @@ pub fn Core.act(mut c: Core, a: Action) {
         .Find { text } => c.find(text),
         .FindJump { .. } => {},
         .Say { text } => c.say(.Info, text),
+        .LinkOpen | .LinkNo | .LinkDecline | .LinkScroll { .. } | .LinkTouch => c.act_on_link(a),
+        .TakeInput => {
+            let .Some(p) = c.focused() else { return }
+            let n = c.ask(.Plain { what: "Could not take the wheel" })
+            bphux.take_input(mut c.out, n, p)
+        },
+        .GiveInput => {
+            let .Some(p) = c.focused() else { return }
+            let n = c.ask(.Plain { what: "Could not give back the wheel" })
+            bphux.give_input(mut c.out, n, p)
+        },
         .ShowHidden => c.show_hidden(),
         .ReadClipboard { pane } => c.read_clipboard(pane),
         .Answer { pane, id, text } => c.answer_question(pane, id, text),
@@ -54,7 +68,7 @@ pub fn Core.act(mut c: Core, a: Action) {
         },
         .Detach => {
             // With no server to answer, leaving is up to this client.
-            if c.client.connection is .Attached { bphux.detach(mut c.out) } else { c.finish("") }
+            if c.client.connection is .Attached { bphux.detach(mut c.out) } else { c.finish(""); c.clean = false }
         },
         .Split { .. } | .ClosePane { .. } | .FocusDirection { .. } | .FocusPane { .. } | .NextPane | .PreviousPane | .LastPane
         | .ResizePane { .. } | .SetRatio { .. } | .ToggleZoom | .NextSplitTab | .PreviousSplitTab | .RenamePane { .. } | .MovePane { .. } | .HidePane { .. } => c.act_on_pane(a),

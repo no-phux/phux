@@ -1,0 +1,78 @@
+namespace bphux.state
+
+test "only a plain web link is asked about" {
+    let l = web_link("https://id.example/auth?client=a&state=b") ?? { assert false; return }
+    assert l.0 == "https://id.example/auth?client=a&state=b" && l.1 == "id.example"
+    for bad in ["", "id.example", "file:///etc/passwd", "javascript:alert(1)", "https://me@id.example/", "https://a:b@id.example/",
+        "https://good.example\\@evil.example/", "https://id.example/\x1b[2J", "https://id.example/a b", "https://", "https://g\u{f6}\u{f6}d.example/"] {
+        assert web_link(bad) is .None
+    }
+}
+
+fn asked_link(mut c: Core) {
+    c.now_ns = 5000000000
+    c.asks_link(at(1), 7, "https://id.example/a")
+}
+
+/// Whether the frames to send hold an answer, and which.
+fn answered(mut c: Core) -> Option<bool> {
+    let want = bphux.pane_bytes(at(1))
+    want.push_u64_be(7)
+    let b = c.out.clone()
+    c.out.clear()
+    for i in 0..b.len() {
+        if i + want.len() < b.len() && b.view_of()[i..i + want.len()] == want.view_of() { return .Some(b.view_of()[i + want.len()] == 1) }
+    }
+    .None
+}
+
+test "typing ahead opens nothing, and a yes after a quiet second opens the link" {
+    let c = a_core()
+    asked_link(mut c)
+    assert c.client.overlay is .Some(.Link { link }) && link.host == "id.example" && link.who.contains("@1")
+    c.act(.LinkOpen)
+    c.now_ns += 900000000
+    c.act(.LinkTouch)
+    c.now_ns += 900000000
+    c.act(.LinkOpen)
+    c.settle()
+    assert c.opening is .None && c.client.overlay is .Some(_) && answered(mut c) is .None
+    c.now_ns += 1000000000
+    c.act(.LinkOpen)
+    c.settle()
+    assert c.opening is .Some(o) && o.url == "https://id.example/a" && o.id == 7
+    assert c.client.overlay is .None && answered(mut c) is .None
+    c.answer_link(at(1), 7, true)
+    assert answered(mut c) == .Some(true)
+}
+
+test "a link that is put away, times out or comes at a bad moment is declined" {
+    let c = a_core()
+    asked_link(mut c)
+    c.act(.LinkDecline)
+    c.settle()
+    assert c.opening is .None && answered(mut c) == .Some(false)
+    // Another right after a no is not even shown.
+    c.asks_link(at(1), 7, "https://id.example/a")
+    assert c.client.overlay is .None && answered(mut c) == .Some(false)
+    c.now_ns += COOL_NS
+    c.asks_link(at(1), 7, "https://id.example/a")
+    assert c.wake() is .Some(_)
+    c.now_ns += LINK_NS
+    c.act(.LinkOpen)
+    c.settle()
+    assert c.opening is .None && c.client.overlay is .None && answered(mut c) == .Some(false)
+    c.now_ns += COOL_NS
+    c.act(.Show { overlay: .Prompt { ask: .NewSession, text: "", cursor: 0 } })
+    c.asks_link(at(1), 7, "https://id.example/a")
+    assert c.client.overlay is .Some(.Prompt { .. }) && answered(mut c) == .Some(false)
+}
+
+test "a window too small for the site's name cannot agree" {
+    let c = a_core()
+    c.client.rows = 6
+    asked_link(mut c)
+    c.now_ns += 2000000000
+    c.act(.LinkOpen)
+    assert c.opening is .None && c.client.overlay is .Some(_)
+}
