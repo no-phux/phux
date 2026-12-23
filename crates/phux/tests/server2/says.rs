@@ -66,8 +66,14 @@ fn a_bell_is_unseen_and_a_notification_is_told() {
     ends.block.on_end = OnEnd::Keep;
     let ends = made(&client.done(&Request::open_tab(session, None, &OpenTab::of(ends))));
     client.until("the newest", |client| {
-        notified(client).last() == Some(&note("built", Some("all of it")))
+        notified(client)
+            .last()
+            .is_some_and(|note| note.title == "built")
     });
+    assert_eq!(
+        notified(&client).last(),
+        Some(&note("built", Some("all of it")))
+    );
     assert!(notified(&client).len() < 3);
     client.until("its bell", |client| {
         unseen(client, ends) == Some(Happened::Bell)
@@ -113,13 +119,13 @@ const NOTIFIED: &str = "\x1b]9;built";
 const EAGER: &str = "[notifications]\nsuppress-focused = false\n";
 
 /// One tab with this in it, and a person who sees it.
-fn desk_with(server: &Server, opening: Opening) -> (Client, Desk) {
+fn desk_with(server: &Server, opening: Opening) -> (Client, BlockKey, Desk) {
     let mut client = Client::new(&server.socket());
     let session = session(&mut client, "work");
-    client.done(&Request::open_tab(session, None, &OpenTab::of(opening)));
+    let block = made(&client.done(&Request::open_tab(session, None, &OpenTab::of(opening))));
     let desk = Desk::new(server, "work");
     desk.shows("ready");
-    (client, desk)
+    (client, block, desk)
 }
 
 /// `ready`, and once Enter was typed a copy, a notification and `done`.
@@ -141,7 +147,7 @@ fn has_both(desk: &mut Desk) {
 #[test]
 fn the_picture_at_attach_copies_and_notifies_nothing() -> Tested {
     let server = configured(EAGER)?;
-    let (_client, mut desk) = desk_with(&server, copies_and_notifies());
+    let (_client, _, mut desk) = desk_with(&server, copies_and_notifies());
     has_both(&mut desk);
 
     let later = Desk::new(&server, "work");
@@ -154,7 +160,7 @@ fn the_picture_at_attach_copies_and_notifies_nothing() -> Tested {
 #[test]
 fn the_picture_after_a_reconnect_copies_and_notifies_nothing() -> Tested {
     let mut server = configured(EAGER)?;
-    let (_client, mut desk) = desk_with(&server, copies_and_notifies());
+    let (_client, _, mut desk) = desk_with(&server, copies_and_notifies());
     has_both(&mut desk);
 
     server.restart();
@@ -178,9 +184,7 @@ fn a_picture_in_place_of_what_was_missed_copies_nothing() -> Tested {
     let script = format!(
         "printf ready; read go; {much}; {COPIES}; {NOTIFIES}; {much}; echo; echo all-of-it.; exec cat"
     );
-    let (mut client, desk) = desk_with(&server, quiet(&script));
-    let block = client.mirror.view().and_then(|view| view.blocks().next());
-    let block = block.map(|block| block.key).ok_or("no block")?;
+    let (mut client, block, desk) = desk_with(&server, quiet(&script));
     desk.signals(Signal::STOP);
     // Typed by someone else, for the desk stands still.
     let typing = client.open_view(block, Some((80, 24)));
@@ -196,43 +200,53 @@ fn a_picture_in_place_of_what_was_missed_copies_nothing() -> Tested {
 }
 
 /// Two people on one session: each has their own clipboard, and it follows
-/// their own keyboard.
+/// their own keyboard. With both in one pane, both get what it copies.
 #[test]
-fn a_copy_is_for_who_has_the_keyboard_there() -> Tested {
+fn a_copy_is_for_who_has_the_keyboard_there() {
     let server = Server::new();
-    let copies = |text: &str, says: &str| {
+    let copies = |text: &str, name: &str| {
+        let copy = format!("read go; printf '\\033]52;c;{text}\\007");
         quiet(&format!(
-            "printf ready; read go; printf '\\033]52;c;{text}\\007{says}'; exec cat"
+            "printf ready; {copy}{name}-one'; {copy}{name}-two'; exec cat"
         ))
     };
-    let (mut client, mut left) = desk_with(&server, copies("bGVmdA==", "was-left"));
-    client.until("the block", |client| {
-        client
-            .mirror
-            .view()
-            .is_some_and(|view| view.blocks().count() == 1)
-    });
-    let block = client.mirror.view().and_then(|view| view.blocks().next());
+    let (mut client, block, mut left) = desk_with(&server, copies("bGVmdA==", "left"));
     let at = PlaceAt::Beside {
-        block: block.map(|block| block.key).ok_or("no block")?,
+        block,
         side: Side::Right,
         share: None,
     };
-    client.done(&Request::open(&copies("cmlnaHQ=", "was-right"), at, None));
+    client.done(&Request::open(&copies("cmlnaHQ=", "right"), at, None));
     let mut right = Desk::new(&server, "work");
     for desk in [&left, &right] {
         desk.until("both", |screen| screen[0].matches("ready").count() == 2);
     }
-    left.types(b"\x01h\r");
-    right.shows("was-left");
-    right.types(b"\x01l\r");
-    left.shows("was-right");
     let [of_left, of_right] = ["bGVmdA==", "cmlnaHQ="].map(|text| format!("\x1b]52;c;{text}\x07"));
-    until("both copies", || {
-        (left.was_written(&of_left) && right.was_written(&of_right)).then_some(())
+    let copies = |desk: &Desk| [&of_left, &of_right].map(|text| desk.times_written(text));
+
+    // Where someone's keyboard is shows only in what they type, so the one on
+    // the right goes first.
+    right.types(b"\x01l\r");
+    for desk in [&left, &right] {
+        desk.shows("right-one");
+    }
+    left.types(b"\x01h\r");
+    for desk in [&left, &right] {
+        desk.shows("left-one");
+    }
+    until("a copy each", || {
+        (copies(&left)[0] == 1 && copies(&right)[1] == 1).then_some(())
     });
-    assert!(!left.was_written(&of_right) && !right.was_written(&of_left));
-    Ok(())
+    assert_eq!((copies(&left), copies(&right)), ([1, 0], [0, 1]));
+
+    right.types(b"\x01h\r");
+    for desk in [&left, &right] {
+        desk.shows("left-two");
+    }
+    until("both have it", || {
+        (copies(&left)[0] == 2 && copies(&right)[0] == 1).then_some(())
+    });
+    assert_eq!((copies(&left), copies(&right)), ([2, 0], [1, 1]));
 }
 
 /// Nobody is to paste something old without knowing why. Once is enough.
@@ -243,7 +257,7 @@ fn a_refused_copy_is_said_once() -> Tested {
         let script = format!(
             "printf ready; read go; {COPIES}; read go; {COPIES}; echo; echo twice; exec cat"
         );
-        let (_client, mut desk) = desk_with(&server, quiet(&script));
+        let (_client, _, mut desk) = desk_with(&server, quiet(&script));
         desk.types(b"\r");
         desk.shows("did not reach the clipboard");
         desk.types(b"\r");
