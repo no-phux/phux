@@ -122,6 +122,10 @@ pub struct GridFrame {
     pub cursor: Cursor,
     /// The scrollable area behind the viewport.
     pub scrollbar: Scrollbar,
+    /// Rows that requests have scrolled this view, net, toward newer rows.
+    /// History that loads or is pruned above the viewport changes
+    /// `scrollbar.offset`, but not this.
+    pub scrolled: i64,
     /// The colors the cells were resolved against.
     pub colors: FrameColors,
     /// Image planes in protocol paint order, including smooth-scroll fringe.
@@ -179,6 +183,7 @@ impl GridFrame {
             rows: 1,
             cursor: Cursor::default(),
             scrollbar: self.scrollbar,
+            scrolled: self.scrolled,
             colors: self.colors.clone(),
             images: Vec::new(),
             damage: GridDamage::Full,
