@@ -9,7 +9,6 @@ import { action, job, needs, run, steps, uses, withInput, workflow } from "../po
 import { LANES, LANE_RECIPES } from "./plan.ts";
 
 const WEB_CHECKS = [
-  'if [[ "${PHUX_WEB_ENGINE:-0}" == 1 ]]; then bash clients/phux-web/scripts/build-vt-wasm.sh --check; fi',
   "node --test clients/phux-web/scripts/test-vt-wasm.mjs",
   "(cd clients/phux-web && wasm-pack test --node --locked --test vt_smoke --test vt_snapshot)",
   "(cd clients/phux-web && wasm-pack test --node --locked)",

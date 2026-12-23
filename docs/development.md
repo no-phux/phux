@@ -166,7 +166,7 @@ Run `just doctor <scope>` for the area first.
 ## Browser client
 
 Client work uses the committed `clients/phux-web/vendor/ghostty-vt.wasm`
-and needs no Zig. It needs the Rust wasm target
+and needs no engine compiler. It needs the Rust wasm target
 (`bun tools/main.ts setup-rust web`), Node, `wasm-pack`, `binaryen`, and
 `wasm-bindgen-cli` at the exact version the client manifests pin;
 `just doctor web` checks all of them.
@@ -178,8 +178,9 @@ wasm-pack test --node
 
 Browser e2e needs Chrome, a matching chromedriver, and a server:
 `PHUX_DEMO_PANE=cat cargo run --locked -p phux-server --example ws_demo_server`.
-`bash clients/phux-web/scripts/build-vt-wasm.sh` rebuilds the engine with the
-pinned Zig (`--check` verifies the committed one).
+The engine is built from [blood/ghostty](../blood/README.md). The `blood`
+workflow rebuilds and commits it. To build it yourself, set `BLOOD` to the
+compiler and run `bash clients/phux-web/scripts/build-vt-wasm.sh`.
 
 ## Rune desktop
 

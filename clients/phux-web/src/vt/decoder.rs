@@ -6,7 +6,6 @@ use js_sys::Function;
 use phux_protocol::snapshot_framing::{HistoryFraming, HistoryUnit, snapshot_ready_end};
 
 use super::abi::*;
-use super::browser_history::BrowserHistory;
 use super::{Terminal, Vt, check_status, to_wasm_usize};
 
 impl Vt {
@@ -57,7 +56,6 @@ impl Vt {
             terminal: None,
             state: DecoderState::Collecting,
             framing: HistoryFraming::default(),
-            browser_history: BrowserHistory::default(),
         };
         let result = status
             .and_then(|status| check_status(status, 0))
@@ -125,8 +123,7 @@ pub enum NativeCodecError {
     OutOfMemory,
     /// The module returned a null decoder or terminal handle.
     InvalidHandle,
-    /// Invalid unit CRC/framing, mismatched transport rows, or too many pending
-    /// HISTORY manifests (maximum two).
+    /// Invalid unit CRC/framing or mismatched transport rows.
     InvalidUnit,
     /// The decoder was driven out of order, after FINISH, or after a failure.
     InvalidState,
@@ -168,9 +165,9 @@ pub struct HistoryProgress {
 /// The kind of a successful incremental snapshot step (neither means FINISH).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HistoryProgressKind {
-    /// One history page; unsupported Kitty placements were CRC-checked/skipped.
+    /// One history page, with the Kitty placements on it.
     Page,
-    /// One Kitty image/frame's pixels, CRC-checked then skipped by this driver.
+    /// The pixels of one Kitty image or frame.
     Image,
 }
 
@@ -182,14 +179,13 @@ enum DecoderState {
     Failed,
 }
 
-/// GHOSTSNP decoder for the freestanding, graphics-disabled engine.
+/// The engine's GHOSTSNP decoder, fed one transport unit at a time.
 ///
 /// Feed READY fragments with [`Self::feed`], then call [`Self::ready`]. Feed
 /// each history unit and call [`Self::next_checked`] until FINISH. Complete
-/// CRC/framing validation precedes mutation. Unsupported pixels/placements
-/// are skipped; at most two HISTORY manifests wait for PAGE or FINISH in fixed
-/// storage. Engine calls consume exactly their prepared bytes. Failure poisons
-/// the decoder; the READY terminal stays renderable.
+/// CRC/framing validation precedes mutation. Engine calls consume exactly their
+/// prepared bytes. Failure poisons the decoder; the READY terminal stays
+/// renderable.
 pub struct NativeDecoder {
     vt: Rc<Vt>,
     handle: u32,
@@ -198,7 +194,6 @@ pub struct NativeDecoder {
     terminal: Option<Terminal>,
     state: DecoderState,
     framing: HistoryFraming,
-    browser_history: BrowserHistory,
 }
 
 impl NativeDecoder {
@@ -291,17 +286,19 @@ impl NativeDecoder {
             return Err(NativeCodecError::InvalidState);
         }
         self.state = DecoderState::Failed;
-        let unit = std::mem::take(&mut self.staged);
+        let mut unit = std::mem::take(&mut self.staged);
         let mut framing = self.framing;
-        let (expected, _) = framing
+        let (expected, suffix) = framing
             .prepare(&unit)
             .filter(|(unit, _)| unit.rows() == expected_rows)
             .ok_or(NativeCodecError::InvalidUnit)?;
         self.framing = framing;
-        let Some(unit) = self.browser_history.stage(unit, expected)? else {
-            self.state = DecoderState::Ready;
-            return Ok(Some(image_progress()));
-        };
+        // After a bare page the engine looks for the placements on it.
+        if let Some(suffix) = suffix {
+            unit.try_reserve_exact(suffix.len())
+                .map_err(|_| NativeCodecError::OutOfMemory)?;
+            unit.extend_from_slice(&suffix);
+        }
         if self.decode_history_unit(unit)? != (expected == HistoryUnit::Finish) {
             return Err(NativeCodecError::InvalidUnit);
         }
@@ -341,6 +338,12 @@ impl NativeDecoder {
                 rows: self.progress(SNAPSHOT_DECODER_DATA_PROGRESS_ROWS)? as usize,
                 remaining: self.progress(SNAPSHOT_DECODER_DATA_PROGRESS_REMAINING)?,
             }),
+            (HistoryUnit::Image, SNAPSHOT_PROGRESS_IMAGE) => Ok(HistoryProgress {
+                kind: HistoryProgressKind::Image,
+                authenticated_rows: 0,
+                rows: 0,
+                remaining: 0,
+            }),
             _ => Err(NativeCodecError::InvalidUnit),
         }
     }
@@ -358,15 +361,6 @@ impl NativeDecoder {
         vt.wasm_free(out, 4);
         check_status(status?, 0)?;
         Ok(value)
-    }
-}
-
-fn image_progress() -> HistoryProgress {
-    HistoryProgress {
-        kind: HistoryProgressKind::Image,
-        authenticated_rows: 0,
-        rows: 0,
-        remaining: 0,
     }
 }
 

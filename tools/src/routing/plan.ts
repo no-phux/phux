@@ -96,9 +96,7 @@ export function eventHasLabel(event: unknown, label: string): boolean {
  * dependencies. `cargo test` on that machine runs `dev/test-env-runner.sh`
  * through `.cargo/config.toml`. Merge groups and main always run the job.
  *
- * The setup tests run `build-vt-wasm.sh` against a fixture compiler, so the
- * script and the mirror manifests it reads are inputs.
- * `clients/phux-web/vendor/ghostty-vt.wasm` is not: the fixture creates its
+ * `clients/phux-web/vendor/ghostty-vt.wasm` is not an input: the fixture creates its
  * own empty stand-in. `just/setup.just` is not: the job calls bun, not just.
  * The job also builds and drives the Neovim plugin (`plugins/nvim/tests/check.sh`),
  * so the plugin and its tests are inputs.
@@ -124,11 +122,6 @@ export const NATIVE_SETUP_PATHS = [
   "tools/src/lib/**",
   "tools/src/dev/**",
   "dev/test-env-runner.sh",
-  "clients/phux-web/scripts/build-vt-wasm.sh",
-  "dev/zig-mirrors/build.zig",
-  "dev/zig-mirrors/build.zig.zon",
-  "clients/phux-web/scripts/prepare-vt-wasm.mjs",
-  "clients/phux-web/scripts/smoke-vt-wasm.mjs",
   "plugins/nvim/**",
 ] as const;
 
@@ -291,7 +284,6 @@ export function planOutputs(p: Plan, c: Classification): Record<string, string |
     ...Object.fromEntries(LANES.map((lane) => [lane, p.lanes.has(lane)])),
     rune_qualify: p.lanes.has("rune") && p.runeQualify,
     docs_only: c.docsOnly,
-    web_engine: p.lanes.has("web") && c.needed.has("web_engine"),
     content: c.contentNeeded,
     unit_mode: p.unitMode,
     unit_targets: p.unitTargets,

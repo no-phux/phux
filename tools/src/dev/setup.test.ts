@@ -1,9 +1,8 @@
 // Exercise fresh-PATH behavior and compiler download integrity without
 // network: `doctor`, `setup-rust` and `install-zig` run from a fixture copy
 // of the repository (tools plus the pin files) on a PATH holding only the
-// tools a case gives it, and clients/phux-web/scripts/build-vt-wasm.sh runs
-// against a fixture compiler. The cases run in order and share the fixture,
-// the way a contributor's machine accumulates tools.
+// tools a case gives it. The cases run in order and share the fixture, the
+// way a contributor's machine accumulates tools.
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import {
   chmodSync,
@@ -22,7 +21,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ROOT } from "../lib/repo.ts";
-import { CURL, FIXTURE_ZIG } from "./setup-fixture.ts";
+import { CURL } from "./setup-fixture.ts";
 import { pins } from "./toolchain.ts";
 
 // Each case spawns git, just or the command itself; a loaded runner is slow.
@@ -354,101 +353,3 @@ test("a corrupt Zig download is never extracted or published; a verified one res
   expect(existsSync(downloads)).toBe(false);
   expectFail("usage:", tool("install-zig"));
 }, 60_000);
-
-// Engine regeneration rejects corrupt source before building, preserves the
-// old artifact on ABI failure, and never replaces it in comparison mode. It
-// builds only with the digest-verified Zig it installs, never a Zig on PATH,
-// and tolerates the compiler's occasional nondeterministic build.
-test("build-vt-wasm.sh builds only with the verified Zig and guards the committed engine", () => {
-  const scripts = join(repo, "clients/phux-web/scripts");
-  mkdirSync(scripts, { recursive: true });
-  copyFileSync(
-    join(ROOT, "clients/phux-web/scripts/build-vt-wasm.sh"),
-    join(scripts, "build-vt-wasm.sh"),
-  );
-  mkdirSync(join(repo, "dev/zig-mirrors"), { recursive: true });
-  for (const file of ["build.zig", "build.zig.zon"]) {
-    copyFileSync(join(ROOT, "dev/zig-mirrors", file), join(repo, "dev/zig-mirrors", file));
-  }
-  for (const name of ["cmp", "du", "cut"]) link(name);
-  // The script installs Zig through `bun tools/main.ts install-zig`.
-  rmSync(join(bin, "bun"));
-  symlinkSync(process.execPath, join(bin, "bun"));
-  const calls = join(scratch, "zig-calls");
-  const builds = join(scratch, "builds");
-  Object.assign(exported, {
-    PHUX_TOOLCHAIN_DIR: join(scratch, "toolchains"),
-    SETUP_TEST_ZIG_CALLS: calls,
-    SETUP_TEST_ARO: "aro-0.0.0-JSD1QtuBNwCASyBtNF3pqTl_W3oAJQGEVyFAtrBSE_Pa",
-  });
-  const build = (...args: string[]) => [BASH, join(scripts, "build-vt-wasm.sh"), ...args];
-  const engine = join(repo, "clients/phux-web/vendor/ghostty-vt.wasm");
-  writeFileSync(engine, "old");
-  writeFileSync(join(scratch, "download.tar.xz"), "corrupt");
-  stub("zig", "echo 'decoy zig on PATH was used'\nexit 1");
-  expectFail("source checksum mismatch", build());
-  expect(lines(engine)).toBe("old");
-  expect(lines(calls)).toBe("");
-
-  const source = join(scratch, "local engine");
-  Object.assign(exported, {
-    GHOSTTY_SRC: source,
-    SETUP_TEST_EXPECT_SOURCE: source,
-    // Each build emits the next line of SETUP_TEST_BUILDS, or "rebuilt".
-    SETUP_TEST_BUILDS: builds,
-  });
-  mkdirSync(source);
-  writeFileSync(join(source, "build.zig"), "");
-  script(
-    join(scratch, "toolchains", `zig-aarch64-macos-${ZIG_VERSION}`, "zig"),
-    FIXTURE_ZIG(ZIG_VERSION),
-  );
-
-  // A failed hash-checked bootstrap stops both modes before compilation, ABI
-  // checks, consuming a deterministic-build result, or touching the vendor file.
-  writeFileSync(builds, "not-consumed");
-  for (const mode of ["build", "--check"]) {
-    writeFileSync(calls, "");
-    expectFail("fixture mirror rejected", build(mode), { SETUP_TEST_FETCH_FAIL: "1" });
-    expect(lines(calls)).toBe("fetch\n");
-    expect(lines(builds)).toBe("not-consumed");
-    expect(lines(engine)).toBe("old");
-  }
-  writeFileSync(builds, "");
-  stub("node", "echo 'fixture ABI rejected'\nexit 1");
-  writeFileSync(calls, "");
-  expectFail("ABI rejected", build());
-  expect(lines(calls)).toBe("fetch\ncompile\n");
-  expect(lines(engine)).toBe("old");
-  stub("node", "exit 0");
-  writeFileSync(calls, "");
-  const differs = expectFail("engine differs in 3 rebuilds", build("--check"));
-  expect(lines(calls)).toBe("fetch\ncompile\ncompile\ncompile\n");
-  expect(differs.match(/^attempt [123]: rebuilt sha256/gm)?.length).toBe(3);
-  expect(lines(engine)).toBe("old");
-  writeFileSync(calls, "");
-  expectPass(build());
-  expect(lines(calls)).toBe("fetch\ncompile\ncompile\n");
-  expect(lines(engine)).toBe("rebuilt");
-  writeFileSync(calls, "");
-  expectPass(build("--check"));
-  expect(lines(calls)).toBe("fetch\ncompile\n");
-
-  // Resolve a relative development override (including spaces) before the
-  // fetch changes cwd to the manifest shim.
-  writeFileSync(calls, "");
-  const relative = run(build("--check"), { GHOSTTY_SRC: "local engine" }, scratch);
-  expect(relative.code).toBe(0);
-  expect(lines(calls)).toBe("fetch\ncompile\n");
-
-  // One divergent build is retried from fresh caches; two that disagree never
-  // become the committed engine.
-  writeFileSync(builds, "variant\nrebuilt\n");
-  expect(expectPass(build("--check"))).toContain("matches the verified source rebuild (attempt 2)");
-  expect(lines(engine)).toBe("rebuilt");
-  writeFileSync(builds, "variant-1\nvariant-2\nrebuilt\n");
-  expect(expectPass(build("--check"))).toContain("matches the verified source rebuild (attempt 3)");
-  writeFileSync(builds, "variant\nrebuilt\n");
-  expectFail("two rebuilds differ", build());
-  expect(lines(engine)).toBe("rebuilt");
-}, 120_000);

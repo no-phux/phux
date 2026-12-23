@@ -37,12 +37,12 @@ explicitly.
 
 ## The VT engine
 
-`src/vt` is a safe Rust driver for ghostty's `libghostty-vt` compiled to
-WebAssembly: truecolor, OSC 8 hyperlinks, Kitty keyboard and grapheme
+`src/vt` is a safe Rust driver for the [Blood engine](../../blood/README.md),
+which implements `libghostty-vt`'s C interface, compiled to WebAssembly: truecolor, OSC 8 hyperlinks, Kitty keyboard and grapheme
 clustering behave as native. The engine imports nothing and bundles its own
 allocator. `phux_web_bg.wasm` embeds committed `vendor/ghostty-vt.wasm` with
 `include_bytes!`, instantiates it at runtime as a second wasm instance and
-copies bytes across; no Zig links into the Rust binary.
+copies bytes across.
 
 ```rust
 use phux_web::vt::Vt;
@@ -62,13 +62,9 @@ each history page (with optional Kitty placements/image payload, or FINISH) and
 call `next_checked(rows)`. Truncated, corrupt or mismatched units fail closed,
 leaving the READY terminal intact.
 
-The freestanding engine disables Kitty graphics (its target has no clock).
-The driver checks every record's CRC and complete unit framing before skipping
-unsupported image pixels/PAGE placements; image units report explicit zero-row
-progress without calling the engine. Up to two HISTORY manifests preceding
-skipped pixels are retained in fixed storage and delivered with the next PAGE
-or FINISH. This is snapshot compatibility, not browser graphics parity;
-native clients still decode all pixels.
+The driver checks every record's CRC and complete unit framing before the
+engine sees a unit. The engine keeps Kitty images and placements, up to 10 MB
+a screen, but the client does not draw them yet.
 
 `tests/fixtures/server-snapshot-v1.bin` is a server capture, regenerated with
 `PHUX_BLESS_WEB_FIXTURE=1 cargo nextest run -p phux-terminal browser_snapshot_fixture`.
@@ -76,19 +72,18 @@ GHOSTSNP bytes and page splits follow the host's page layout, so the test
 compares the decoded terminal, not bytes; a capture blessed on macOS or Linux
 passes on both.
 
-Ordinary builds reuse the committed engine without Zig; `build.rs` fails
-clearly if missing. Regenerate from verified pinned source (the script installs
-release-pinned Zig):
+Ordinary builds reuse the committed engine; `build.rs` fails clearly if it is
+missing. The `blood` workflow rebuilds it, runs the engine tests on it and
+commits it. To build it yourself, with the compiler from
+`bun tools/main.ts install-blood DIRECTORY`:
 
 ```sh
-bash clients/phux-web/scripts/build-vt-wasm.sh          # → clients/phux-web/vendor/ghostty-vt.wasm
-bash clients/phux-web/scripts/build-vt-wasm.sh --check  # byte-for-byte regeneration check
+BLOOD=DIRECTORY/blood-COMMIT/blood bash clients/phux-web/scripts/build-vt-wasm.sh
 ```
 
-The driver uses 1.0's frozen style, grid-reference and selection layouts and
-option-based formatter. `scripts/prepare-vt-wasm.mjs` checks layouts, buffer
-descriptors, enum values and required exports before an artifact can replace
-the committed engine.
+`scripts/prepare-vt-wasm.mjs` lists the engine calls the client makes. A module
+without one of them cannot replace the committed one, and calls it does not
+list are left out to save space, so add a call there when the driver needs it.
 
 ## Public API
 

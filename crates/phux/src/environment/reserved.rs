@@ -259,7 +259,6 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_UPDATE_MISSION_GOLDENS",
             "PHUX_UPDATE_WIRE_SCHEMA",
             "PHUX_VERSION_LABEL",
-            "PHUX_WEB_ENGINE",
             "PHUX_WORKTREE_LEASE_SECONDS",
             "PHUX_WORKTREE_OWNER",
             "PHUX_WORKTREE_TAKEOVER",

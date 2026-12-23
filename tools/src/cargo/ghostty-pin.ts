@@ -198,10 +198,10 @@ async function verify(ctx: PinContext): Promise<void> {
   if (engineFork === undefined) {
     return fail(`cannot verify engine source repository: ${engineRepo}`);
   }
-  const browserBuild = read("clients/phux-web/scripts/build-vt-wasm.sh");
-  const browserCommit = prefixed(browserBuild, "revision=");
-  if (browserCommit !== commit) {
-    return fail(`native engine ${commit} differs from browser engine ${browserCommit}`);
+  const headers = read("blood/ghostty/headers.sh");
+  const headerCommit = prefixed(headers, "revision=");
+  if (headerCommit !== commit) {
+    return fail(`native engine ${commit} differs from the Blood engine's headers ${headerCommit}`);
   }
   const nixCommit = /^ *ghosttyRev = "([0-9a-f]*)";$/m.exec(read("nix/package.nix"))?.[1] ?? "";
   if (nixCommit !== commit) {
@@ -209,11 +209,11 @@ async function verify(ctx: PinContext): Promise<void> {
       `native engine ${commit} differs from the Nix package's ${nixCommit || "missing"} (nix/package.nix)`,
     );
   }
-  if (!/^[0-9a-f]{64}$/.test(prefixed(browserBuild, "archive_sha256="))) {
-    return fail("browser engine source checksum is missing or malformed");
+  if (!/^[0-9a-f]{64}$/.test(prefixed(headers, "archive_sha256="))) {
+    return fail("libghostty header checksum is missing or malformed");
   }
-  if (!browserBuild.includes(`https://codeload.github.com/${engineFork}/tar.gz/$revision`)) {
-    return fail("native and browser engine source repositories differ");
+  if (!headers.includes(`https://codeload.github.com/${engineFork}/tar.gz/$revision`)) {
+    return fail("native engine and header source repositories differ");
   }
   const zon = await fetchSource(
     ctx,

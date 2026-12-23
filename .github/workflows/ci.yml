@@ -54,7 +54,6 @@ jobs:
       release_qualify: ${{ steps.plan.outputs.release_qualify }}
       release_metadata: ${{ steps.plan.outputs.release_metadata }}
       docs_only: ${{ steps.plan.outputs.docs_only }}
-      web_engine: ${{ steps.plan.outputs.web_engine }}
       content: ${{ steps.plan.outputs.content }}
       unit_mode: ${{ steps.plan.outputs.unit_mode }}
       unit_targets: ${{ steps.plan.outputs.unit_targets }}
@@ -332,9 +331,6 @@ jobs:
           cache-key: phux-web-vt
           workspaces: clients/phux-web
       - name: just web-vt-check
-        env:
-          PHUX_WEB_ENGINE: ${{ needs.plan.outputs.web_engine == 'true' && '1' || '0' }}
-          PHUX_TOOLCHAIN_DIR: ${{ runner.temp }}/phux-toolchains
         run: nix develop -c just web-vt-check
 
   web-client:

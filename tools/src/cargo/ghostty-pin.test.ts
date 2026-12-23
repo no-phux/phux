@@ -49,7 +49,7 @@ beforeEach(() => {
     `[[package]]\nname = "libghostty-vt-sys"\nsource = "git+https://github.com/example/bindings.git?rev=${REV}#${REV}"\n`,
   );
   put(
-    "clients/phux-web/scripts/build-vt-wasm.sh",
+    "blood/ghostty/headers.sh",
     `revision=${REV}\narchive_sha256=${DIGEST}\n# https://codeload.github.com/example/engine/tar.gz/$revision\n`,
   );
   put(".config/zig-toolchain.json", JSON.stringify({ version: ZIG }));
@@ -113,12 +113,12 @@ test("a binding revision that differs from its resolved commit fails", async () 
   await fails("binding revision does not match");
 });
 
-test("a browser engine on another revision fails", async () => {
+test("Blood headers from another revision fail", async () => {
   put(
-    "clients/phux-web/scripts/build-vt-wasm.sh",
+    "blood/ghostty/headers.sh",
     `revision=bad\narchive_sha256=${DIGEST}\n# https://codeload.github.com/example/engine/tar.gz/$revision\n`,
   );
-  await fails("differs from browser engine");
+  await fails("differs from the Blood engine's headers");
 });
 
 test("a Nix package on another engine revision fails", async () => {

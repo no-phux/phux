@@ -6,12 +6,11 @@
 import { pathClosure, type BuildRoot } from "../lib/cargo.ts";
 import { ROOT } from "../lib/repo.ts";
 
-export const SURFACES = ["phux", "web", "web_engine", "integrations", "native", "rune"] as const;
+export const SURFACES = ["phux", "web", "integrations", "native", "rune"] as const;
 export type Surface = (typeof SURFACES)[number];
 export type Route = readonly [pattern: string, surfaces: readonly Surface[]];
 
 const SHARED: Surface[] = ["phux", "web", "native"];
-const ZIG: Surface[] = ["native", "web_engine"];
 
 /**
  * Documentation that code or a guard reads: Rust tests byte-compare the spec,
@@ -89,9 +88,9 @@ const ROUTES: Record<string, Surface[]> = {
   ".beads/**": [],
   "tools/{main.ts,package.json}": ["web"],
   "tools/src/lib/**": ["web"],
-  // The native, Rune and web-engine lanes provision through these commands.
-  "tools/main.ts": [...ZIG, "rune"],
-  "tools/src/lib/{command,output,process,repo,value}.ts": [...ZIG, "rune"],
+  // The native and Rune lanes provision through these commands.
+  "tools/main.ts": ["native", "rune"],
+  "tools/src/lib/{command,output,process,repo,value}.ts": ["native", "rune"],
   "tools/src/web/**": ["web"],
   "tools/src/integrations/**": ["integrations"],
   // Every integration package's gates script runs the npm audit gate.
@@ -109,8 +108,6 @@ const ROUTES: Record<string, Surface[]> = {
   "just/rune.just": ["rune"],
   // What that lane packages and qualifies with, outside its tree.
   "packaging/check-binary-portability.sh": ["rune"],
-  "clients/phux-web/vendor/**": ["web", "web_engine"],
-  "clients/phux-web/scripts/**": ["web", "web_engine"],
   "{integrations,.claude-plugin,.grok-plugin}/**": ["integrations"],
   ".release-please-manifest.json": ["integrations"],
   "just/web.just": ["web"],
@@ -130,13 +127,13 @@ const ROUTES: Record<string, Surface[]> = {
   "Cargo.lock": SHARED,
   "flake.{nix,lock}": ["phux", "web", "integrations"],
   // The native lane; the Rune lane provisions with setup-rust and
-  // install-zig too, and the web engine build installs Zig the same way.
+  // install-zig too.
   "just/setup.just": ["native"],
   "tools/src/dev/{doctor,mbx-target,setup.test}.ts": ["native"],
-  "tools/src/dev/{setup,shell,toolchain}.ts": [...ZIG, "rune"],
-  // How the native and web-engine lanes get libghostty's Zig; the Nix
-  // lanes use flake.nix's compiler.
-  ".config/zig-toolchain.json": [...SHARED, ...ZIG, "rune"],
+  "tools/src/dev/{setup,shell,toolchain}.ts": ["native", "rune"],
+  // How the native lane gets libghostty's Zig; the Nix lanes
+  // use flake.nix's compiler.
+  ".config/zig-toolchain.json": [...SHARED, "rune"],
   // The Blood engine has its own workflow, blood.yml.
   ".config/blood-toolchain.json": [],
   "blood/**": [],

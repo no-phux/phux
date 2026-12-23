@@ -34,8 +34,10 @@ measured on 2026-12-22, before that work began.
 
 [`ghostty/`](./ghostty) implements libghostty-vt's own C interface on Blood's
 `vt` package. phux links it by pointing `GHOSTTY_DIR` at it, so no phux code
-changes, and phux's own tests decide when it is done. The browser client uses
-the same source, built as one wasm module.
+changes, and phux's own tests decide when it is done. The browser client runs
+the same source as `clients/phux-web/vendor/ghostty-vt.wasm`: 1,153 KB (444 KB
+gzipped) where libghostty's was 1,429 KB (434 KB). The client around it is still
+Rust in a module of its own.
 
 - `stubs.blood` is generated and lists the calls not written yet. Each answers
   "unsupported".
@@ -48,7 +50,7 @@ the same source, built as one wasm module.
 
 ```sh
 export BLOOD="$(bun tools/main.ts install-blood ~/blood-toolchains)/blood"
-export GHOSTTY_INCLUDE=/path/to/ghostty/include    # the revision phux pins
+export GHOSTTY_INCLUDE="$(sh blood/ghostty/headers.sh /tmp/libghostty)"
 
 (cd blood/ghostty && "$BLOOD" pkg fetch)
 sh blood/ghostty/build.sh static /tmp/engine
@@ -61,11 +63,15 @@ python3 blood/ghostty/diff.py OURS.dylib LIBGHOSTTY.dylib 3000
 `.config/blood-toolchain.json` pins one Blood commit for the compiler and the
 engine. `bun tools/main.ts roll-blood` moves it to the newest commit whose CI
 passed; then run `blood pkg lock` in `blood/ghostty`. The `blood` workflow also
-tests that newest commit and moves the pin when phux's tests pass on it.
+tests that newest commit. When phux's tests pass on it, the workflow moves the
+pin and commits the browser module it built, so neither is updated by hand.
 
 Known differences from libghostty that remain: protected cells are not kept,
-selective erase acts as a plain erase, Tab clears a pending wrap, and the blank
-cell left when a wide character wraps has no style.
+selective erase acts as a plain erase, and Tab clears a pending wrap. Images do
+not move with a partial scroll region. Text whose background changes on every
+few characters, in red or green alone, is about six times slower, because
+Blood's style hash barely uses the background; pictures drawn with coloured
+blocks are not affected and are faster.
 
 ## What was built and measured
 

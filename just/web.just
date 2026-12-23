@@ -8,14 +8,12 @@
 [doc('Browser lane: engine ABI, wasm-pack tests, shipping package, headless Chrome.')]
 web-check: web-vt-check web-client-check
 
-# PHUX_WEB_ENGINE=1 reproduces the committed WASM engine from its pinned Zig
-# release (the official binary, never the shell's zig).
+# The blood workflow builds the committed engine and runs this on it.
 [group('web')]
 [doc('VT half of the browser lane: engine ABI and wasm-pack tests.')]
 web-vt-check:
     #!/usr/bin/env bash
     set -euo pipefail
-    if [[ "${PHUX_WEB_ENGINE:-0}" == 1 ]]; then bash clients/phux-web/scripts/build-vt-wasm.sh --check; fi
     node --test clients/phux-web/scripts/test-vt-wasm.mjs
     (cd clients/phux-web && wasm-pack test --node --locked --test vt_smoke --test vt_snapshot)
 

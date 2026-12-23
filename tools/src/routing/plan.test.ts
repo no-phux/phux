@@ -77,11 +77,11 @@ test("coverage is the pull-request lane set on either event", () => {
   expect(plan(c, "pull_request", options).coverage).toBe("guards,lint,tests,e2e");
 });
 
-test("outputs name every lane and the web engine only inside the web lane", () => {
+test("outputs name every lane", () => {
   const c = classifier.classify(["clients/phux-web/vendor/ghostty-vt.wasm"]);
   const outputs = planOutputs(plan(c, "pull_request"), c);
   for (const lane of LANES) expect(typeof outputs[lane]).toBe("boolean");
-  expect(outputs).toMatchObject({ web: true, web_engine: true });
+  expect(outputs).toMatchObject({ web: true });
 });
 
 test("a reused main tree still qualifies the binding, native setup, and icount", () => {
@@ -155,11 +155,6 @@ describe("native setup and rust icount", () => {
       "tools/src/lib/**",
       "tools/src/dev/**",
       "dev/test-env-runner.sh",
-      "clients/phux-web/scripts/build-vt-wasm.sh",
-      "dev/zig-mirrors/build.zig",
-      "dev/zig-mirrors/build.zig.zon",
-      "clients/phux-web/scripts/prepare-vt-wasm.mjs",
-      "clients/phux-web/scripts/smoke-vt-wasm.mjs",
       "plugins/nvim/**",
     ]);
     expect([...ICOUNT_PR_PATHS]).toEqual([
@@ -219,18 +214,6 @@ describe("native setup and rust icount", () => {
     expect(lanes(["tools/src/dev/doctor.ts"], "pull_request")).toContain("native");
     expect(lanes(["tools/src/dev/mbx-target.ts"], "pull_request")).toContain("native");
   });
-
-  test.each(["dev/zig-mirrors/build.zig", "dev/zig-mirrors/build.zig.zon"])(
-    "a fast-path pull request changing only %s runs native setup and the web engine",
-    (path) => {
-      const c = classifier.classify([path]);
-      const selected = plan(c, "pull_request", {
-        pullRequestFast: true,
-        scope: { kind: "diff", paths: [path] },
-      });
-      expect(planOutputs(selected, c)).toMatchObject({ native: true, web_engine: true });
-    },
-  );
 
   test("a pull request that changes a baseline, bench, or icount harness runs icount", () => {
     for (const path of [

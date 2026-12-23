@@ -14,6 +14,7 @@ pub(super) const SNAPSHOT_DECODER_DATA_PROGRESS_ROWS: f64 = 6.0;
 pub(super) const SNAPSHOT_DECODER_DATA_PROGRESS_REMAINING: f64 = 7.0;
 pub(super) const SNAPSHOT_DECODER_DATA_PROGRESS_KIND: f64 = 11.0;
 pub(super) const SNAPSHOT_PROGRESS_PAGE: u32 = 0;
+pub(super) const SNAPSHOT_PROGRESS_IMAGE: u32 = 1;
 // `GhosttyReader`: `{ read: fn-table index, userdata: ptr }`, passed by pointer.
 pub(super) const READER_SIZE: u32 = 8;
 // RenderStateData (whole-frame reads via ghostty_render_state_get)
