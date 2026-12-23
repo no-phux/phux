@@ -199,25 +199,55 @@ const median = (values: readonly number[]): number =>
     0.5,
   );
 
-/** What of `blood` is over the limits, by scene. The middle round counts. */
+/** What of `blood` is over the limits, by scene. Letters count together over all rounds, so that a
+ * moment when the machine was busy weighs little; of frames the middle round counts. */
 export function overLimits(all: Record<string, Record<string, Measure[]>>): string[] {
   const out: string[] = [];
   for (const [scene, { rust = [], blood = [] }] of Object.entries(all)) {
     const compare = (
       what: string,
-      of: (m: Measure) => number,
+      theirs: number,
+      ours: number,
       limit: number,
       least: number,
     ): void => {
-      const [theirs, ours] = [median(rust.map(of)), median(blood.map(of))];
       if (ours > Math.max(theirs * limit, least))
         out.push(`${scene}: ${what} ${ours.toFixed(2)}, Rust ${theirs.toFixed(2)}`);
     };
-    if (rust.every((m) => m.echo.length > 0))
-      compare("echo p50 ms", (m) => at(m.echo, 0.5), SLOWER, 0);
+    const letters = (of: Measure[]): number[] => of.flatMap((m) => m.echo);
+    const each = (of: Measure[], what: (m: Measure) => number): number => median(of.map(what));
+    if (letters(rust).length > 0)
+      compare("echo p50 ms", median(letters(rust)), median(letters(blood)), SLOWER, 0);
     // A clock tick or a notice is no flood.
-    compare("frames/s unattended", (m) => m.frames, OFTENER, 2);
-    compare("frames/s while typing", (m) => m.typing, OFTENER, 2);
+    compare(
+      "frames/s unattended",
+      each(rust, (m) => m.frames),
+      each(blood, (m) => m.frames),
+      OFTENER,
+      2,
+    );
+    compare(
+      "frames/s while typing",
+      each(rust, (m) => m.typing),
+      each(blood, (m) => m.typing),
+      OFTENER,
+      2,
+    );
   }
   return out;
+}
+
+/** Each scene in one line: all rounds together, Rust before Blood. */
+export function summary(all: Record<string, Record<string, Measure[]>>): string[] {
+  return Object.entries(all).map(([scene, { rust = [], blood = [] }]) => {
+    const [theirs, ours] = [rust, blood].map((of) =>
+      of.flatMap((m) => m.echo).toSorted((a, b) => a - b),
+    );
+    const pair = (what: (m: Measure) => number): string =>
+      [rust, blood].map((of) => median(of.map(what)).toFixed(0)).join(" / ");
+    const echo = (share: number): string =>
+      [theirs ?? [], ours ?? []].map((of) => at(of, share).toFixed(2)).join(" / ");
+    const letters = theirs?.length ? `echo ms p50 ${echo(0.5)} p90 ${echo(0.9)} · ` : "";
+    return `${scene} · ${letters}frames/s ${pair((m) => m.frames)} · while typing ${pair((m) => m.typing)}`;
+  });
 }

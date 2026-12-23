@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
 import { compare } from "./compare.ts";
-import { echoCheck, overLimits } from "./echo.ts";
+import { echoCheck, overLimits, summary } from "./echo.ts";
 import { liveCheck } from "./live.ts";
 import { pointerCheck } from "./live-pointer.ts";
 import { besideCheck } from "./live-beside.ts";
@@ -32,14 +32,14 @@ export const commands: Record<string, Command> = {
       "Both binaries must be release builds. It fails when a letter takes more than 1.5 times as\n" +
       "long as in the Rust client, or a flood is drawn more than 1.25 times as often.",
     async run(args) {
-      const [client, phux, rounds = "3"] = args;
+      const [client, phux, rounds = "8"] = args;
       const rust = required(phux, "PHUX");
       const clients = { rust, blood: required(client, "CLIENT") };
-      const over = overLimits(
-        await echoCheck(clients, rust, Number(rounds), 100, (line) => {
-          console.log(line);
-        }),
-      );
+      const all = await echoCheck(clients, rust, Number(rounds), 60, (line) => {
+        console.log(line);
+      });
+      for (const line of summary(all)) console.log(`all  ${line}`);
+      const over = overLimits(all);
       for (const line of over) console.log(`over  ${line}`);
       return over.length === 0 ? 0 : 1;
     },
