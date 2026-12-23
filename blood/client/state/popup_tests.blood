@@ -45,6 +45,14 @@ test "a popup that fails stays until it is closed" {
     assert c.client.popup is .None && c.pane_at(at(9)) is .None
 }
 
+test "leaving the session ends the popup" {
+    for a in [Action.SwitchSession { name: "other" }, .NewSession { name: "new" }, .Detach] {
+        let c = popped()
+        c.act(a)
+        assert c.client.popup is .None && c.pane_at(at(9)) is .None
+    }
+}
+
 test "a popup the server refuses says why" {
     let c = a_core()
     c.act(.Popup { command: "x", cwd: "" })

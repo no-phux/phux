@@ -2,6 +2,8 @@
 namespace bphux.state
 
 pub fn Core.act(mut c: Core, a: Action) {
+    // Nobody would see the box again, and its program would go on.
+    if a is .SwitchSession { .. } | .NewSession { .. } | .Detach { c.close_popup() }
     match a {
         .SendKey { key } => c.send_key(key),
         .Paste { text } => { for p in c.typed_into() { bphux.send_paste(mut c.out, p, text, false) } },
