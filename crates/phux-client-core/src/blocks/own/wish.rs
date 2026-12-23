@@ -87,12 +87,13 @@ impl Own {
             self.dividers.retain(|moved| !asked(moved));
         }
         for moved in self.dividers.iter_mut().filter(|moved| asked(moved)) {
-            (moved.asked, moved.by) = (None, by);
+            moved.by = by;
+            moved.asked = None;
         }
         self.settle(view);
     }
 
-    /// Nothing that a divider was asked with is answered any more.
+    /// No divider's request is answered any more.
     pub(super) fn forget_asked(&mut self) {
         for moved in &mut self.dividers {
             moved.asked = None;
@@ -116,9 +117,8 @@ impl Own {
     /// ([`crate::blocks::Rules::shared_dividers`]).
     ///
     /// When a drag ends, send [`crate::blocks::Request::divider`] and call
-    /// [`Self::asked`] with [`Then::Divider`]. It also ends when nothing is
-    /// left on one side of it, or when the layout says the same and no answer
-    /// is on its way.
+    /// [`Self::asked`] with [`Then::Divider`]. It also ends when the layout
+    /// says the same or nothing is left on one side of it.
     pub fn set_divider(&mut self, view: &SessionView, a: BlockKey, b: BlockKey, share: Share) {
         self.forget_divider(a, b);
         self.dividers.push(Moved {
@@ -140,9 +140,10 @@ impl Own {
         self.dividers.retain_mut(|moved| {
             let over = moved.by.is_some_and(|by| view.view() >= by);
             let found = moved.find(view).filter(|_| !over);
-            // While an answer is on its way, the layout may only pass through
-            // the same share: it was moved there and back.
-            found.is_some_and(|stands| stands != moved.share || moved.asked.is_some())
+            // Until the view has it, the layout may say the same on the way
+            // there, after an earlier move of this client.
+            let waits = moved.asked.is_some() || moved.by.is_some();
+            found.is_some_and(|stands| stands != moved.share || waits)
         });
     }
 

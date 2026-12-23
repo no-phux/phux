@@ -151,6 +151,7 @@ pub(crate) fn state_sync_outcome(bytes: &[u8]) -> ConsumerAttachOutcome {
             snapshot: snapshot_bytes(bytes),
             base_seq: 0,
         }),
+        replaced_last_seq: None,
     }
 }
 

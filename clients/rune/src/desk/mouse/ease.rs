@@ -11,19 +11,22 @@
 //! Another notch retargets the travel with its speed kept. It lands in
 //! about 130 ms, and never passes where it stops.
 //!
-//! The travel stops at history's top and at the live tail, when a trackpad
-//! takes over, and when anything else moves the view (typing at the tail,
+//! The travel stops at history's top and at the live tail, but waits at the
+//! top while older history is still loading. It stops when a trackpad takes
+//! over, and when anything else moves the view (typing at the tail,
 //! find, a key). Under Reduce Motion the spring lands at once, and with
 //! the setting off the rows land whole, as they did.
 
 use std::cell::Cell;
 use std::time::Duration;
 
+use phux_client_core::history::HistoryLoadState;
 use phux_client_runtime::engine::{MouseMode, Scroll};
 use phux_protocol::ids::ResourceId;
 use rune::{Mods, Tx};
 
 use super::super::Desk;
+use super::MAX_WHEEL_STEPS;
 use crate::num;
 
 /// A frame at 120 Hz: how soon the next share is fed.
@@ -38,6 +41,9 @@ const REST_SPEED: f32 = 1.0;
 /// one 120 Hz frame to the next, under the motion gate's jerk bound.
 const PULL: f32 = 9.0 * 120.0 * 120.0;
 
+/// How long, in seconds, a travel waits at the oldest row for more history.
+const WAIT: f64 = 2.0;
+
 /// Rows still to travel through one pane's history.
 #[derive(Debug, Default)]
 pub(crate) struct Ease {
@@ -49,9 +55,11 @@ pub(crate) struct Ease {
     speed: f32,
     /// When the last share was fed, on the app clock.
     at: f64,
-    /// The history row the travel left the view at. A view another path
-    /// moved ends the travel.
-    offset: Option<u64>,
+    /// [`Place::scrolled`](super::glide::Place::scrolled) when the travel last
+    /// moved the view. A view another path moved ends the travel.
+    scrolled: Option<i64>,
+    /// When it reached the oldest loaded row, on the app clock.
+    waiting: Option<f64>,
     /// The spring the view last asked for; `None` before a view, or with
     /// motion reduced, lands at once.
     spring: Cell<Option<rune::Spring>>,
@@ -67,6 +75,14 @@ impl Ease {
         let spring = self.spring.take();
         *self = Self::default();
         self.spring.set(spring);
+    }
+
+    /// Take `rows` off what is left, up to what one scroll moves.
+    fn take(&mut self, rows: f32) -> f32 {
+        let most = MAX_WHEEL_STEPS as f32 - 1.0;
+        let rows = rows.clamp(-most, most);
+        self.left -= rows;
+        rows
     }
 }
 
@@ -88,13 +104,18 @@ impl Desk {
         if !self.eases() {
             return false;
         }
-        let offset = self.history_offset(terminal);
+        let scrolled = self.place(terminal).map(|place| place.scrolled);
         let cell_h = self.metrics().cell_h;
         let ease = &mut self.connection.pointer.ease;
-        if ease.pane.as_ref() != Some(terminal) || ease.offset != offset {
+        if ease.pane.as_ref() != Some(terminal) || ease.scrolled != scrolled {
             ease.stop();
             ease.pane = Some(terminal.clone());
-            ease.offset = offset;
+            ease.scrolled = scrolled;
+        }
+        // The way back needs no more history.
+        if ease.waiting.is_some() && rows < 0.0 {
+            ease.waiting = None;
+            ease.left = 0.0;
         }
         if ease.left == 0.0 {
             ease.at = self.clock;
@@ -132,19 +153,26 @@ impl Desk {
         let Some(terminal) = self.connection.pointer.ease.pane.clone() else {
             return false;
         };
-        if self.history_offset(&terminal) != self.connection.pointer.ease.offset {
+        if self.place(&terminal).map(|place| place.scrolled)
+            != self.connection.pointer.ease.scrolled
+        {
             self.stop_ease();
             return false;
         }
         let rows = self.share();
-        let going = self.glide_rows(&terminal, rows);
+        let short = self.glide_rows(&terminal, rows);
+        if short == 0.0 {
+            self.connection.pointer.ease.waiting = None;
+        }
+        let going = short == 0.0 || (rows > 0.0 && self.wait_for_history(&terminal, short));
         if rows != 0.0 {
             // The rail and the pill come and go on their own fades, as
             // they do under a person's wheel.
             tx.animated();
         }
         if going && self.connection.pointer.ease.left != 0.0 {
-            self.connection.pointer.ease.offset = self.history_offset(&terminal);
+            self.connection.pointer.ease.scrolled =
+                self.place(&terminal).map(|place| place.scrolled);
             self.wake_ease(tx);
         } else {
             self.stop_ease();
@@ -152,50 +180,64 @@ impl Desk {
         rows != 0.0
     }
 
-    /// The rows this frame travels, along the spring since the last.
+    /// The view stopped `short` rows early at the oldest loaded row: keep
+    /// them to travel if more history is on its way. False when none is.
+    fn wait_for_history(&mut self, terminal: &ResourceId, short: f32) -> bool {
+        let state = (self.view_of(terminal))
+            .zip(self.connection.client.as_ref().and_then(|c| c.engine()))
+            .and_then(|(view, engine)| engine.view_replica_info(view).ok()?.history);
+        let coming = state.is_some_and(|history| match history.state {
+            HistoryLoadState::Loading => true,
+            HistoryLoadState::Idle => history.next_cursor.is_some(),
+            _ => false,
+        });
+        let clock = self.clock;
+        let ease = &mut self.connection.pointer.ease;
+        let since = *ease.waiting.get_or_insert(clock);
+        ease.left += short;
+        ease.speed = 0.0;
+        coming && clock - since < WAIT
+    }
+
+    /// The rows this frame travels, along the spring since the last: no more
+    /// than one scroll takes, so a late frame leaves the rest to the next.
     fn share(&mut self) -> f32 {
         let clock = self.clock;
         let ease = &mut self.connection.pointer.ease;
         let dt = num::narrow((clock - ease.at).clamp(0.0, 0.1));
         ease.at = clock;
         let Some(spring) = ease.travel.filter(|_| ease.spring.get().is_some()) else {
-            return std::mem::take(&mut ease.left);
+            return ease.take(ease.left);
         };
         let (left, speed) = spring.sample(ease.left, ease.speed, 0.0, dt);
         if left.abs() < REST && speed.abs() < REST_SPEED {
             ease.speed = 0.0;
-            return std::mem::take(&mut ease.left);
+            return ease.take(ease.left);
         }
-        let rows = ease.left - left;
-        ease.left = left;
         ease.speed = speed;
-        rows
+        ease.take(ease.left - left)
     }
 
     /// Scroll `terminal`'s history `rows`, positive older, by the glide a
-    /// trackpad's take. False once it can go no further that way.
-    pub(super) fn glide_rows(&mut self, terminal: &ResourceId, rows: f32) -> bool {
+    /// trackpad's take. How many rows short it stopped: none, unless it can
+    /// go no further that way.
+    pub(super) fn glide_rows(&mut self, terminal: &ResourceId, rows: f32) -> f32 {
         let (Some(client), Some(view)) = (self.connection.client.clone(), self.view_of(terminal))
         else {
-            return false;
+            return rows.abs();
         };
-        let at_tail = client
-            .acquire_view(view)
-            .is_none_or(|frame| frame.scrollbar.at_tail());
-        if at_tail && rows < 0.0 {
-            return false;
+        let before = self.place(terminal);
+        if rows < 0.0 && before.is_none_or(|place| place.at_tail) {
+            return rows.abs();
         }
         let steps = self.wheel_steps(terminal, rows * self.metrics().cell_h, true);
         if steps == 0 {
             self.generation += 1;
-            return true;
+            return 0.0;
         }
-        let before = self.history_offset(terminal);
         let _ = client.with_control(|control| control.scroll_view(view, Scroll::Delta(-steps)));
-        let moved = before.zip(self.history_offset(terminal));
-        self.glide_landed(steps.unsigned_abs(), moved);
         self.generation += 1;
-        moved.is_some_and(|(before, after)| before.abs_diff(after) == steps.unsigned_abs())
+        self.glide_landed(terminal, steps, before)
     }
 
     /// A mouse wheel's notch over `terminal` at `at` in its grid's points:

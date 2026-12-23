@@ -12,6 +12,7 @@ one by name in **Pane actions**. Tap a session name to fold its tabs.
 | Copy text | Hold to select, then copy. |
 | Paste | Tap **Paste** on the key bar. This returns to live output and uses bracketed paste if the program requested it. |
 | Move the cursor | Drag the arrow pad. Hold it off center to repeat. |
+| Read an agent as a chat | Tap the chat bubble at the top of a Claude or Codex pane. **Reply** opens the composer; the terminal symbol goes back. |
 | Answer an agent | Open **Inbox**. If delivery fails or is uncertain, your draft stays there. Check the pane before resending. |
 | Reopen a closed tab | Tap **Undo** before it expires. Leaving the app ends the closed panes. |
 | Recover a connection | Let the app retry. After a server restart, use **Restore** if the panes don't reopen. |
