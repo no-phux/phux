@@ -1,0 +1,208 @@
+/// The `[keybindings]` table of phux's config.toml, one layer over another as phux reads it
+/// (crates/phux-config-core/src/layer.rs, crates/phux-config/src/keybind/settle.rs). The shipped keys
+/// are layer 0. A bad entry becomes a problem in words, and the rest still count.
+namespace bphux.input
+
+/// An action as a config names it, with its arguments in name order.
+pub struct Named { pub name: str, pub args: Vec<toml.Entry> = [] }
+
+/// One line of a binding table, before its keys are read.
+struct Row { key: str, value: toml.Value, layer: u64 }
+
+struct ModeRows { name: str, rows: Vec<Row> = [], exclusive: bool = false, options_layer: Option<u64> = .None }
+
+/// The settled tables.
+struct Bindings {
+    prefix: str = "C-a",
+    defaults: bool = true,
+    after_prefix: Vec<Row> = [],
+    global: Vec<Row> = [],
+    modes: Vec<ModeRows> = [],
+    which_key: bool = true,
+    which_key_ms: u64 = 400,
+    copy_stay: bool = false,
+    /// `[defaults] mouse`: whether this client takes the mouse at all.
+    mouse: bool = true,
+    problems: Vec<str> = [],
+}
+
+pub fn Named.bare(name: str) -> Named { Named { name: name.clone() } }
+
+pub fn Named.str_arg(a: Named, key: str) -> Option<str> {
+    for e in a.args { if e.key == key && e.value is .Str(s) { return .Some(s.clone()) } }
+    .None
+}
+
+pub fn Named.int_arg(a: Named, key: str) -> Option<i64> {
+    for e in a.args { if e.key == key && e.value is .Int(n) { return .Some(n) } }
+    .None
+}
+
+pub fn Named.bool_arg(a: Named, key: str) -> Option<bool> {
+    for e in a.args { if e.key == key && e.value is .Bool(b) { return .Some(b) } }
+    .None
+}
+
+/// The action a binding's value names: `"detach"` or `{ action = "split-pane", ... }`.
+fn read_action(v: toml.Value) -> Option<Named> {
+    match v {
+        .Str(name) => .Some(Named { name: canonical_action(name) }),
+        .Table(entries) => {
+            let name: Option<str> = .None
+            let args: Vec<toml.Entry> = []
+            for e in entries {
+                if (e.key == "action" || e.key == "kind") && e.value is .Str(s) { name = .Some(canonical_action(s)) } else { args.push(e.clone()) }
+            }
+            args.sort_by { (a: toml.Entry, b: toml.Entry) -> std.Ordering => a.key.cmp(b.key) }
+            let .Some(n) = name else { return .None }
+            .Some(Named { name: n, args: move args })
+        },
+        _ => .None,
+    }
+}
+
+/// Reads the layers, oldest first, over the shipped keys.
+fn Bindings.read(layers: [str]) -> Bindings {
+    let b = Bindings {}
+    b.add_layer(SHIPPED_KEYS, 0)
+    for i in 0..layers.len() { b.add_layer(layers[i], i + 1) }
+    b.settle()
+    b
+}
+
+fn Bindings.add_layer(mut b: Bindings, text: str, layer: u64) {
+    let doc = try { toml.parse(text)? } catch {
+        toml.Error { line, msg, .. } => {
+            b.problems.push("config line ${line}: ${msg}; using the keys without it")
+            return
+        },
+    }
+    if doc.get_table("defaults") is .Some(d) && d.get_bool("mouse") is .Some(on) { b.mouse = on }
+    let .Some(keys) = doc.get_table("keybindings") else { return }
+    let .Table(entries) = keys else { return }
+    for e in entries {
+        let known = match e.key {
+            "prefix" => if e.value is .Str(s) { b.prefix = s.clone(); true } else { false },
+            "defaults" => if e.value is .Bool(on) { b.defaults = on; true } else { false },
+            "which-key" => if e.value is .Bool(on) { b.which_key = on; true } else { false },
+            "copy-mode-stay" => if e.value is .Bool(on) { b.copy_stay = on; true } else { false },
+            "which-key-delay-ms" => if e.value is .Int(n) && n >= 0 { b.which_key_ms = n.to_u64(); true } else { false },
+            "prefix-table" => add_rows(mut b.after_prefix, e.value, layer, false),
+            "global" => add_rows(mut b.global, e.value, layer, false),
+            "modes" => b.add_modes(e.value, layer),
+            "mode-options" => b.add_options(e.value, layer),
+            _ => false,
+        }
+        if !known { b.problems.push("config: keybindings.${e.key} is not something phux knows") }
+    }
+}
+
+/// A later layer replaces an entry whole, or adds to it when `merge` is on.
+fn add_rows(mut rows: Vec<Row>, table: toml.Value, layer: u64, merge: bool) -> bool {
+    let .Table(entries) = table else { return false }
+    for e in entries {
+        let value = e.value.clone()
+        let at = rows.len()
+        for i in 0..rows.len() { if rows[i].key == e.key { at = i } }
+        if at < rows.len() {
+            if merge && rows[at].value is .Table(old) && e.value is .Table(new) { value = merged(old, new) }
+            rows[at].value = move value
+            rows[at].layer = layer
+        } else {
+            rows.push(Row { key: e.key.clone(), value: move value, layer })
+        }
+    }
+    true
+}
+
+fn merged(old: Vec<toml.Entry>, new: Vec<toml.Entry>) -> toml.Value {
+    let out: Vec<toml.Entry> = []
+    for o in old {
+        let kept = true
+        for n in new { if n.key == o.key { kept = false } }
+        if kept { out.push(o.clone()) }
+    }
+    for n in new { out.push(n.clone()) }
+    toml.Value.Table { entries: move out }
+}
+
+fn Bindings.mode_at(mut b: Bindings, name: str) -> u64 {
+    for i in 0..b.modes.len() { if b.modes[i].name == name { return i } }
+    b.modes.push(ModeRows { name: name.clone() })
+    b.modes.len() - 1
+}
+
+fn Bindings.add_modes(mut b: Bindings, v: toml.Value, layer: u64) -> bool {
+    let .Table(entries) = v else { return false }
+    let ok = true
+    for e in entries {
+        let i = b.mode_at(e.key)
+        ok = add_rows(mut b.modes[i].rows, e.value, layer, true) && ok
+    }
+    ok
+}
+
+fn Bindings.add_options(mut b: Bindings, v: toml.Value, layer: u64) -> bool {
+    let .Table(entries) = v else { return false }
+    for e in entries {
+        // Options for a mode no table defines do nothing, as in phux.
+        let i = b.mode_at(e.key)
+        if e.value.get_bool("exclusive") is .Some(on) {
+            b.modes[i].exclusive = on
+            b.modes[i].options_layer = .Some(layer)
+        }
+    }
+    true
+}
+
+/// The newest spelling of a key wins and `"none"` unbinds it. Then `defaults = false` drops what only
+/// the shipped layer set, all but the way into the command palette.
+fn Bindings.settle(mut b: Bindings) {
+    settle_rows(mut b.global)
+    settle_rows(mut b.after_prefix)
+    for i in 0..b.modes.len() { settle_rows(mut b.modes[i].rows) }
+    if !b.defaults {
+        let own = binds_palette(b.global) || binds_palette(b.after_prefix)
+        for m in b.modes { if binds_palette(m.rows) { own = true } }
+        drop_shipped(mut b.global, own)
+        drop_shipped(mut b.after_prefix, own)
+        for i in 0..b.modes.len() { drop_shipped(mut b.modes[i].rows, own) }
+        b.modes.retain { m => !m.rows.is_empty() }
+    }
+    by_key(mut b.global)
+    by_key(mut b.after_prefix)
+    for i in 0..b.modes.len() { by_key(mut b.modes[i].rows) }
+    b.modes.sort_by { (x: ModeRows, y: ModeRows) -> std.Ordering => x.name.cmp(y.name) }
+}
+
+fn by_key(mut rows: Vec<Row>) { rows.sort_by { (x: Row, y: Row) -> std.Ordering => x.key.cmp(y.key) } }
+
+fn row_action(v: toml.Value) -> str {
+    if v is .Str(s) { return s.clone() }
+    v.get_str("action") ?? ""
+}
+
+fn binds_palette(rows: Vec<Row>) -> bool {
+    for r in rows { if r.layer > 0 && row_action(r.value) == "command-palette" { return true } }
+    false
+}
+
+fn drop_shipped(mut rows: Vec<Row>, own_palette: bool) {
+    rows.retain { r => r.layer > 0 || (!own_palette && row_action(r.value) == "command-palette") }
+}
+
+fn settle_rows(mut rows: Vec<Row>) {
+    let read: Vec<Option<Vec<Chord>>> = []
+    for r in rows { read.push(try { .Some(parse_chords(r.key)?) } catch { BadBinding { .. } => .None }) }
+    let gone: Vec<str> = []
+    for i in 0..rows.len() {
+        let newer = false
+        if read[i] is .Some(mine) {
+            for j in 0..rows.len() {
+                if rows[j].layer > rows[i].layer && read[j] is .Some(other) && mine == other { newer = true }
+            }
+        }
+        if newer || row_action(rows[i].value) == "none" { gone.push(rows[i].key.clone()) }
+    }
+    rows.retain { r => !gone.contains(r.key) }
+}
