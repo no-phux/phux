@@ -38,7 +38,7 @@ test "small client frames match the Rust codec" {
     detach(mut out)
     assert hex(out) == "0000000103"
     out.clear()
-    send_paste(mut out, local(5), b"hello world")
+    send_paste(mut out, local(5), b"hello world", true)
     assert hex(out) == "0000001c110104050000000005020410000000000b68656c6c6f20776f726c64"
     out.clear()
     send_focus(mut out, local(3), true)

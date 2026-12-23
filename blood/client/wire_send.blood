@@ -18,6 +18,7 @@ pub const SUBSCRIBE_METADATA: u8 = 84
 pub const DO_ATTACH: u8 = 1
 pub const DO_KILL: u8 = 3
 pub const DO_SIGNAL: u8 = 17
+pub const DO_ASK: u8 = 18
 pub const DO_CLOSE_TAB: u8 = 29
 pub const DO_GET_ORGANIZATION: u8 = 30
 pub const DO_SESSION_CREATE: u8 = 31
@@ -122,9 +123,11 @@ pub fn send_key(mut out: std.bytes.Bytes, p: bphux.state.PaneId, k: bphux.state.
     to_pane(mut out, INPUT_KEY, p, ev)
 }
 
-pub fn send_paste(mut out: std.bytes.Bytes, p: bphux.state.PaneId, text: [u8]) {
+/// Text the person did not see first is not `trusted`: the server may refuse it to a program that
+/// would run it.
+pub fn send_paste(mut out: std.bytes.Bytes, p: bphux.state.PaneId, text: [u8], trusted: bool) {
     let ev = std.bytes.Bytes.new()
-    ev.push_byte(0)
+    ev.push_byte(if trusted { 0 } else { 1 })
     ev.push_u32_be(text.len().to_u32())
     ev.push_bytes(text)
     to_pane(mut out, INPUT_PASTE, p, ev)
@@ -223,4 +226,14 @@ pub fn follow(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId, key
     put_field(mut get, 2, scope)
     put_field(mut get, 3, std.bytes.of_str(key))
     put_frame(mut out, GET_METADATA, get)
+}
+
+/// Takes back the question `id` of a pane: an empty text is no question.
+pub fn withdraw_question(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId, id: str) {
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_ASK)
+    put_pane(mut c, p)
+    put_field(mut c, 1, std.bytes.of_str(id))
+    put_field(mut c, 2, b"")
+    command(mut out, request, c)
 }

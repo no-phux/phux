@@ -3,7 +3,7 @@
 //! the Blood tests read; `BLOOD_GOLDEN=write` rewrites those files.
 
 use std::fmt::Write as _;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 use phux_client::agent_meta::AgentMetaState;
 use phux_config::parse_with_defaults;
@@ -159,8 +159,54 @@ fn badge(theme: &Theme) -> WindowBadge {
     }
 }
 
-fn frame(scene: &Scene) -> RenderedFrame {
+/// The bar and the sidebar, told what the driver would tell them.
+fn painters(scene: &Scene, theme: &Theme) -> (StatusBarPainter, SidebarPainter) {
     let config = parse_with_defaults(CONFIG, std::path::Path::new("golden.toml")).expect("config");
+    let windows = vec![
+        WindowInfo {
+            exited: scene.exited.then(|| "3".to_owned()),
+            ..window("edit", true)
+        },
+        WindowInfo {
+            attention: true,
+            badge: Some(badge(theme)),
+            ..window("logs", false)
+        },
+    ];
+    let mut bar = crate::settings::compose_status_bar(&config, &[])
+        .expect("bar")
+        .expect("a bar");
+    bar.set_theme(theme);
+    bar.set_windows(windows.clone());
+    bar.set_needs_you(1);
+    bar.set_prefix_pending(scene.pending);
+    if scene.exited {
+        bar.set_supervisory(Some("[ exited 3 ]".to_owned()));
+    }
+    if let Some(text) = scene.notice {
+        bar.set_notice(Notice::info(text), std::time::Instant::now());
+    }
+    let mut strip = SidebarPainter::new(*theme);
+    strip.set_windows(windows);
+    strip.set_agents(vec![
+        agent(0, "codex", AgentMetaState::Blocked),
+        agent(1, "claude", AgentMetaState::Working),
+    ]);
+    strip.set_roster(
+        [("work", true), ("home", false)]
+            .map(|(name, active)| SessionRosterEntry {
+                name: name.to_owned(),
+                active,
+                selectable: true,
+                blocked: usize::from(active),
+                ..SessionRosterEntry::default()
+            })
+            .to_vec(),
+    );
+    (bar, strip)
+}
+
+fn frame(scene: &Scene) -> RenderedFrame {
     let theme = Theme::house(&Outer {
         depth: scene.depth,
         ..Outer::default()
@@ -200,47 +246,7 @@ fn frame(scene: &Scene) -> RenderedFrame {
         });
     }
 
-    let windows = vec![
-        WindowInfo {
-            exited: scene.exited.then(|| "3".to_owned()),
-            ..window("edit", true)
-        },
-        WindowInfo {
-            attention: true,
-            badge: Some(badge(&theme)),
-            ..window("logs", false)
-        },
-    ];
-    let mut bar = crate::settings::compose_status_bar(&config, &[])
-        .expect("bar")
-        .expect("a bar");
-    bar.set_theme(&theme);
-    bar.set_windows(windows.clone());
-    bar.set_needs_you(1);
-    bar.set_prefix_pending(scene.pending);
-    if scene.exited {
-        bar.set_supervisory(Some("[ exited 3 ]".to_owned()));
-    }
-    if let Some(text) = scene.notice {
-        bar.set_notice(Notice::info(text), std::time::Instant::now());
-    }
-    let mut strip = SidebarPainter::new(theme);
-    strip.set_windows(windows);
-    strip.set_agents(vec![
-        agent(0, "codex", AgentMetaState::Blocked),
-        agent(1, "claude", AgentMetaState::Working),
-    ]);
-    strip.set_roster(
-        [("work", true), ("home", false)]
-            .map(|(name, active)| SessionRosterEntry {
-                name: name.to_owned(),
-                active,
-                selectable: true,
-                blocked: usize::from(active),
-                ..SessionRosterEntry::default()
-            })
-            .to_vec(),
-    );
+    let (mut bar, mut strip) = painters(scene, &theme);
     let chrome = ChromeCtx {
         sidebar,
         status_bar: Some(&mut bar),
@@ -254,7 +260,7 @@ fn frame(scene: &Scene) -> RenderedFrame {
         &mut panes,
         &kernel,
         layout.focus.as_ref(),
-        UNIX_EPOCH + Duration::from_secs(1_766_491_200),
+        UNIX_EPOCH,
     );
     // A snapshot leaves out two things the screen has: the ground under the
     // blanks around a title, and that an ended pane shows no cursor.

@@ -76,8 +76,16 @@ pub struct Pane {
     /// Rows scrolled back from the live screen.
     pub scroll: u64 = 0,
     pub bell: bool = false,
+    /// What a program in it is asking the person.
+    pub ask: Option<Question> = .None,
+    /// Its own shell is at its prompt, so whatever asked is gone.
+    pub asker_gone: bool = false,
+    pub scan: CopyScan = CopyScan {},
     pub ended: Option<Ended> = .None,
 }
+
+/// A question and the answers it suggests, which may be none.
+pub struct Question { pub id: str, pub text: str, pub answers: Vec<str> = [] }
 
 /// A session this client could switch to.
 pub struct SessionRow {
@@ -262,6 +270,8 @@ pub enum Action {
     ToggleSidebar,
     ReloadConfig,
     Redraw,
+    /// Types an answer to the question `id`, or with none only puts it away.
+    Answer { pane: PaneId, id: str, text: Option<str> },
     /// A plain notice.
     Say { text: str },
     /// An action this client does not do yet, by its config name. It becomes a notice.
