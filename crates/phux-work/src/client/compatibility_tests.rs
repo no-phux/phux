@@ -48,8 +48,12 @@ pub(super) fn connected(socket: &std::path::Path) {
 type Tested = Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
 /// A keeper from before the fix: it says it is stale, then its socket still
-/// takes one more connection, which it closes unread as it exits.
-fn dying_keeper(endpoint: Endpoint) -> std::io::Result<std::thread::JoinHandle<Tested>> {
+/// takes one more connection, which it closes unread as it exits. With
+/// `socket_goes` the caller removes the socket on that connection.
+fn dying_keeper(
+    endpoint: Endpoint,
+    socket_goes: bool,
+) -> std::io::Result<std::thread::JoinHandle<Tested>> {
     let listener = std::os::unix::net::UnixListener::bind(&endpoint.socket)?;
     Ok(std::thread::spawn(move || {
         let (stream, _) = listener.accept()?;
@@ -60,14 +64,17 @@ fn dying_keeper(endpoint: Endpoint) -> std::io::Result<std::thread::JoinHandle<T
         let reply = serde_json::to_string(&stale)? + "\n";
         (&stream).write_all(reply.as_bytes())?;
         let (last, _) = listener.accept()?;
-        if !endpoint.socket.exists() {
+        if socket_goes {
+            // Waits until the caller hangs up, and so until the socket is gone.
             // The caller can't know whom it reached, so it asks for nothing.
             let mut asked = String::new();
             BufReader::new(&last).read_line(&mut asked)?;
             assert_eq!(asked, "");
         }
         drop(last);
-        let _ = std::fs::remove_file(&endpoint.socket);
+        if !socket_goes {
+            std::fs::remove_file(&endpoint.socket)?;
+        }
         drop(listener);
         crate::service::run_keeper(&endpoint, Duration::from_millis(300))?;
         Ok(())
@@ -78,7 +85,7 @@ fn dying_keeper(endpoint: Endpoint) -> std::io::Result<std::thread::JoinHandle<T
 /// hear it is leaving, once more as it goes. It is stored once, by the new one.
 #[test]
 fn a_stale_keepers_last_connection_costs_the_caller_nothing() -> Tested {
-    stored_once_by_the_new_keeper()
+    stored_once_by_the_new_keeper(false)
 }
 
 /// The same when the old keeper removes its socket just as the caller connects:
@@ -86,13 +93,13 @@ fn a_stale_keepers_last_connection_costs_the_caller_nothing() -> Tested {
 #[test]
 fn a_request_is_not_sent_to_a_keeper_whose_socket_just_went() -> Tested {
     SOCKET_GOES_AFTER.set(2);
-    stored_once_by_the_new_keeper()
+    stored_once_by_the_new_keeper(true)
 }
 
-fn stored_once_by_the_new_keeper() -> Tested {
+fn stored_once_by_the_new_keeper(socket_goes: bool) -> Tested {
     let dir = tempfile::tempdir()?;
     let endpoint = Endpoint::new(dir.path(), dir.path());
-    let keeper = dying_keeper(endpoint.clone())?;
+    let keeper = dying_keeper(endpoint.clone(), socket_goes)?;
     // The new keeper is the thread above; what is started here does nothing.
     let launcher = Launcher {
         program: "true".into(),
