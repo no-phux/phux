@@ -210,7 +210,7 @@ impl ControlPlane {
         let mut topology = self.project_topology(snapshot);
         topology.keep_foregrounds(self.topology.as_ref());
         // Retire the previous attachment's questions before installing fresh titles.
-        self.forget_roster_subscriptions();
+        self.retire_attachment_questions();
         self.topology = Some(topology);
         self.error = None;
         self.apply_engine(EngineEvent::AttachStarted {

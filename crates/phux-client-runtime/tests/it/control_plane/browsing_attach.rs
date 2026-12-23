@@ -409,3 +409,70 @@ fn a_hinted_size_goes_just_ahead_of_the_first_session_attach() {
         assert_eq!(plane.attach_sent_size(&hinted), None, "no longer in flight");
     }
 }
+
+/// Answer every metadata read in `frames` with "nothing set".
+fn answer_reads(plane: &mut ControlPlane, frames: &[FrameKind]) {
+    for frame in frames {
+        if let FrameKind::GetMetadata { request_id, .. } = frame {
+            answer_metadata(plane, *request_id, None);
+        }
+    }
+}
+
+/// A browsing connection's inventory subscriptions survive its first ATTACH
+/// (only a detach ends them, and DETACHED says so), so ATTACHED re-reads
+/// only who is asking. Renewing every subscription cost a phone's resume
+/// 96 frames up and 96 replies back for a dozen panes.
+#[test]
+fn attaching_keeps_the_inventory_subscriptions_and_rereads_only_asks() {
+    let mut plane = ControlPlane::new(
+        std::time::Instant::now(),
+        ControlOptions {
+            viewport: (0, 0),
+            attach: None,
+            session_recovery: phux_client_runtime::control::SessionRecovery::CallerValidated,
+            auto_attach_foreign_spawns: false,
+            subscribe_agent_sessions: false,
+            ..ControlOptions::default()
+        },
+    );
+    reopen(&mut plane, hello_ok(PROTOCOL_VERSION.patch));
+    let request_id = state_read(&outbound(&mut plane)).expect("inventory read");
+    answer_state(&mut plane, request_id, two_session_snapshot(false));
+    let inventory = outbound(&mut plane);
+    assert!(
+        inventory
+            .iter()
+            .any(|frame| matches!(frame, FrameKind::SubscribeMetadata { .. })),
+        "{inventory:?}"
+    );
+    answer_reads(&mut plane, &inventory);
+    let _ = outbound(&mut plane);
+
+    assert!(!plane.attach_session(AttachTarget::ByName("main".to_owned())));
+    let (attach_id, _) = take_attach(&mut plane);
+    plane.attached(attach_id, two_session_snapshot(false));
+    let frames = outbound(&mut plane);
+    let metadata: Vec<_> = frames
+        .iter()
+        .filter_map(|frame| match frame {
+            FrameKind::SubscribeMetadata {
+                scope: phux_protocol::wire::frame::Scope::Resource(_),
+                key,
+            } => Some(("subscribe", key.as_str())),
+            FrameKind::GetMetadata {
+                scope: phux_protocol::wire::frame::Scope::Resource(_),
+                key,
+                ..
+            } => Some(("read", key.as_str())),
+            _ => None,
+        })
+        .collect();
+    assert!(!metadata.is_empty(), "{frames:?}");
+    assert!(
+        metadata
+            .iter()
+            .all(|read| *read == ("read", phux_protocol::wire::frame::RESOURCE_ASKED_KEY)),
+        "{metadata:?}"
+    );
+}
