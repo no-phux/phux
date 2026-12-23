@@ -1,8 +1,17 @@
 // The terminal itself: what a program draws, what it is typed, and what the
 // client leaves behind.
-import { cleanEnd, focused, gaveBack, ready, split, type Probe } from "./probe.ts";
+import {
+  answered,
+  cleanEnd,
+  focused,
+  gaveBack,
+  reaches,
+  ready,
+  split,
+  type Probe,
+} from "./probe.ts";
 import { table, type Table } from "../lib/value.ts";
-import { expect, until, type Client } from "./rig.ts";
+import { eventually, expect, until, type Client } from "./rig.ts";
 
 /** Runs a program that prints each byte it gets, after sending `setup` to the terminal. */
 async function cat(c: Client, setup = ""): Promise<string> {
@@ -11,7 +20,8 @@ async function cat(c: Client, setup = ""): Promise<string> {
   await until(async () => `\n${await c.server.text(pane)}`.includes("\ncat:"), "cat to start", {
     show: c.screen,
   });
-  await Bun.sleep(300);
+  // The client has the modes set before it once it shows this.
+  await c.sees("cat:");
   return pane;
 }
 
@@ -51,11 +61,12 @@ export const TERMINAL: Record<string, Probe> = {
       c.type("mark");
       await c.sees("$ mark");
       const { x, y } = await c.find("$ mark");
-      await Bun.sleep(200);
-      const { cursor } = await c.glass.screen(c.pane);
-      expect(cursor.visible, "the cursor to show");
-      expect(cursor.x === x + 6 && cursor.y === y, "the cursor to follow the typing");
-      expect((await c.server.screen(pane)).cursor.x === 6, "the pane's cursor to be there too");
+      await eventually(async () => {
+        const { cursor } = await c.glass.screen(c.pane);
+        expect(cursor.visible, "the cursor to show");
+        expect(cursor.x === x + 6 && cursor.y === y, "the cursor to follow the typing");
+        expect((await c.server.screen(pane)).cursor.x === 6, "the pane's cursor to be there too");
+      });
     },
   },
   "special-keys": {
@@ -115,8 +126,7 @@ export const TERMINAL: Record<string, Probe> = {
     async run(c) {
       const [first] = await split(c, "%");
       click(c, await c.find("ready"));
-      await Bun.sleep(300);
-      expect((await focused(c, "clicked")) === first, "a click to focus the pane under it");
+      await reaches(c, "clicked", first, "a click to focus the pane under it");
     },
   },
   "wheel-scrolls-history": {
@@ -144,15 +154,17 @@ export const TERMINAL: Record<string, Probe> = {
         show: c.screen,
       });
       const { x, y } = await c.find("red bold rgb");
-      const { styles } = await c.glass.screen(c.pane, true);
-      const style = (column: number): Table =>
-        table(table(styles.get(`${y},${x + column}`))["style"]);
-      // A client may draw a palette colour as the theme's RGB value for it.
-      const red = table(style(0)["fg"]);
-      expect(red["kind"] === "rgb" || red["index"] === 1, `red, not ${JSON.stringify(red)}`);
-      expect(style(4)["bold"] === true && style(0)["bold"] !== true, "one word in bold");
-      const { r, g, b } = table(style(9)["fg"]);
-      expect(r === 1 && g === 2 && b === 3, `the exact colour, not ${JSON.stringify([r, g, b])}`);
+      await eventually(async () => {
+        const { styles } = await c.glass.screen(c.pane, true);
+        const style = (column: number): Table =>
+          table(table(styles.get(`${y},${x + column}`))["style"]);
+        // A client may draw a palette colour as the theme's RGB value for it.
+        const red = table(style(0)["fg"]);
+        expect(red["kind"] === "rgb" || red["index"] === 1, `red, not ${JSON.stringify(red)}`);
+        expect(style(4)["bold"] === true && style(0)["bold"] !== true, "one word in bold");
+        const { r, g, b } = table(style(9)["fg"]);
+        expect(r === 1 && g === 2 && b === 3, `the exact colour, not ${JSON.stringify([r, g, b])}`);
+      });
     },
   },
   "wide-text": {
@@ -214,8 +226,7 @@ export const TERMINAL: Record<string, Probe> = {
       await ready(c);
       c.line("clear; echo copy-this-line");
       await until(async () => (await c.screen()).includes("copy-this-line\n"), "the line");
-      await c.leader("[");
-      await Bun.sleep(300);
+      await answered(c, async () => c.leader("["));
       // Up from the prompt to the output, its start, then select to its end.
       for (const key of "k0v$y") {
         c.type(key);

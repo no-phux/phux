@@ -1,6 +1,6 @@
 // The settings a client reads, and what it draws around the panes.
-import { focused, has, ready, width, type Probe } from "./probe.ts";
-import { expect, until } from "./rig.ts";
+import { answered, asked, has, reaches, ready, width, type Probe } from "./probe.ts";
+import { eventually, expect, until } from "./rig.ts";
 
 export const CONFIG: Record<string, Probe> = {
   "another-prefix": {
@@ -46,10 +46,8 @@ export const CONFIG: Record<string, Probe> = {
     covers: ["action:command-palette", "action:show-help", "overlay:SelectList"],
     async run(c) {
       await ready(c);
-      await c.leader(":");
-      await Bun.sleep(300);
-      c.type("split right");
-      await Bun.sleep(500);
+      await answered(c, async () => c.leader(":"));
+      await answered(c, () => c.type("split right"));
       c.type("\r");
       await has(c, 2);
     },
@@ -59,9 +57,11 @@ export const CONFIG: Record<string, Probe> = {
     config: '[status]\nposition = "bottom"\n[sidebar]\nenabled = false\nrail = false\n',
     async run(c) {
       await ready(c);
-      const lines = await c.lines();
-      expect((lines.at(-1) ?? "").includes("work"), "the session's name on the last row");
-      expect(!(lines[0] ?? "").includes("work"), "nothing of the bar on the first row");
+      await eventually(async () => {
+        const lines = await c.lines();
+        expect((lines.at(-1) ?? "").includes("work"), "the session's name on the last row");
+        expect(!(lines[0] ?? "").includes("work"), "nothing of the bar on the first row");
+      });
     },
   },
   "sidebar-off": {
@@ -102,13 +102,9 @@ export const CONFIG: Record<string, Probe> = {
     covers: ["action:answer-ask", "action:next-attention", "frame:EVENT"],
     async run(c) {
       const pane = await ready(c);
-      await c.server.run("ask", pane, "--suggest", "yes", "--suggest", "no", "Paint it?");
-      await Bun.sleep(300);
-      await c.leader("q");
-      await c.sees("Paint it?", "yes");
-      c.type("\x1b");
-      await Bun.sleep(200);
-      expect((await focused(c, "asked")) === pane, "typing to go back to the pane");
+      await asked(c, pane);
+      await answered(c, () => c.type("\x1b"));
+      await reaches(c, "asked", pane, "typing to go back to the pane");
     },
   },
 };

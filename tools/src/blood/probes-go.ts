@@ -1,6 +1,16 @@
 // Going somewhere by name: a pane, a line that was found, back to where one was; and clicking what
 // covers the panes. Keys that phux ships unbound are bound by each probe's own config.
-import { focused, has, ready, secondTab, split, width, type Probe } from "./probe.ts";
+import {
+  answered,
+  focused,
+  has,
+  reaches,
+  ready,
+  secondTab,
+  split,
+  width,
+  type Probe,
+} from "./probe.ts";
 import { expect, until, type Client } from "./rig.ts";
 
 const F1 = "\x1bOP";
@@ -29,9 +39,6 @@ async function click(c: Client, text: string): Promise<void> {
   c.type(`\x1b[<0;${x + 2};${y + 1}M\x1b[<0;${x + 2};${y + 1}m`);
 }
 
-/** A list or a dialog opens over the panes a moment after its key. */
-const settle = async (): Promise<void> => Bun.sleep(500);
-
 const OVER_HERE = ["/bin/sh", "-c", "echo over-here; exec sh"];
 
 export const GO: Record<string, Probe> = {
@@ -46,10 +53,9 @@ export const GO: Record<string, Probe> = {
       await secondTab(c);
       c.type(F1);
       await c.sees("ready");
-      expect((await focused(c, "one")) === first, "the first pane of the first tab");
+      await reaches(c, "one", first, "the first pane of the first tab");
       c.type(F2);
-      await Bun.sleep(200);
-      expect((await focused(c, "two")) === second, "its second pane");
+      await reaches(c, "two", second, "its second pane");
     },
   },
   "copy-pane-address": {
@@ -68,8 +74,7 @@ export const GO: Record<string, Probe> = {
     seed: "echo https://a.example/one https://b.example/two; exec sh",
     async run(c) {
       await ready(c);
-      await c.leader("U");
-      await settle();
+      await answered(c, async () => c.leader("U"));
       // The newest link is first, so this is not the row that Enter takes.
       await click(c, "https://a.example/one");
       await copies(c, "https://a.example/one");
@@ -80,18 +85,16 @@ export const GO: Record<string, Probe> = {
     covers: ["overlay:ConfirmOverlay"],
     async run(c) {
       const [first] = await split(c, "%");
-      await c.leader("x");
-      await settle();
+      await answered(c, async () => c.leader("x"));
       await click(c, "Cancel");
       await c.loses("Cancel");
       await has(c, 2);
-      await c.leader("x");
-      await settle();
+      await answered(c, async () => c.leader("x"));
       await click(c, "Kill pane");
       await has(c, 1);
       // Typing before the client has let go of the pane would be lost with it.
       await width(c, first, (cols) => cols > 60, "the other pane to take the room");
-      expect((await focused(c, "after")) === first, "the other pane to be left");
+      await reaches(c, "after", first, "the other pane to be left");
     },
   },
   "move-pane": {
@@ -100,8 +103,7 @@ export const GO: Record<string, Probe> = {
     async run(c) {
       await ready(c);
       await secondTab(c);
-      c.type(F1);
-      await settle();
+      await answered(c, () => c.type(F1));
       c.type("\r");
       // Not by the panes' widths: the Rust UI leaves the one beside at its old size on the server.
       await until(async () => (await c.server.tabs(c.session)) === 1, "one tab", {
@@ -118,11 +120,11 @@ export const GO: Record<string, Probe> = {
       await focused(c, "hidden");
       c.type(F1);
       await c.loses("hidden");
-      expect((await focused(c, "left")) === first, "the pane that is left to have the focus");
+      await reaches(c, "left", first, "the pane that is left to have the focus");
       expect((await c.server.panes(c.session)).includes(second), "the hidden program to run on");
       c.type(F2);
       await c.sees("hidden");
-      expect((await focused(c, "back")) === second, "the pane to be back, with the focus");
+      await reaches(c, "back", second, "the pane to be back, with the focus");
     },
   },
   "find-in-another-session": {
@@ -133,19 +135,16 @@ export const GO: Record<string, Probe> = {
       const program = ["/bin/sh", "-c", "echo a needle here; exec sh"];
       const pane = await c.server.create("other", program);
       await c.sees("other");
-      c.type(F1);
-      await settle();
+      await answered(c, () => c.type(F1));
       c.type("needle\r");
       await c.sees("a needle here", " up");
       c.type("\r");
       await c.loses("ready");
       await c.sees("a needle here");
       // Copy mode has the match selected: y copies it.
-      await settle();
-      c.type("y");
+      await answered(c, () => c.type("y"));
       await copies(c, "needle");
-      c.type("q");
-      await Bun.sleep(300);
+      await answered(c, () => c.type("q"));
       c.session = "other";
       c.line("echo there");
       await until(async () => (await c.server.text(pane)).includes("there"), "typing to reach it", {
@@ -170,10 +169,8 @@ export const GO: Record<string, Probe> = {
       const third = await secondTab(c);
       await c.server.create("other", OVER_HERE);
       await c.sees("other");
-      await c.leader("s");
-      await settle();
-      c.type("other");
-      await settle();
+      await answered(c, async () => c.leader("s"));
+      await answered(c, () => c.type("other"));
       c.type("\r");
       await c.sees("over-here");
       let step = 0;
@@ -185,9 +182,10 @@ export const GO: Record<string, Probe> = {
         [F2, third],
       ] as const) {
         c.type(key);
-        await Bun.sleep(1200);
+        // What is typed in the other session would reach none of these.
+        await c.loses("over-here");
         step += 1;
-        expect((await focused(c, `at-${step}`)) === want, `step ${step} to reach ${want}`);
+        await reaches(c, `at-${step}`, want, `step ${step} to reach ${want}`);
       }
       c.type(F2);
       await c.sees("over-here");
@@ -200,14 +198,11 @@ export const GO: Record<string, Probe> = {
       await ready(c);
       await c.server.create("other", OVER_HERE);
       await c.sees("other");
-      await c.leader("s");
-      await settle();
-      c.type("other");
-      await settle();
+      await answered(c, async () => c.leader("s"));
+      await answered(c, () => c.type("other"));
       c.type("\r");
       await c.sees("over-here");
-      c.type(F1);
-      await Bun.sleep(800);
+      await answered(c, () => c.type(F1));
       await c.leader(")");
       await c.sees("ready");
     },
