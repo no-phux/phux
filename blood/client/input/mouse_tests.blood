@@ -1,0 +1,130 @@
+namespace bphux.input
+
+/// Presses, moves through `to` and lets go.
+fn Rig.drag(mut r: Rig, b: u64, from: (u64, u64), to: (u64, u64)) {
+    r.send("${sgr(b, from.0, from.1, true)}${sgr(b + 32, to.0, to.1, true)}${sgr(b, to.0, to.1, false)}")
+}
+
+fn Rig.press(mut r: Rig, b: u64, x: u64, y: u64) { r.send("${sgr(b, x, y, true)}${sgr(b, x, y, false)}") }
+
+fn Rig.mice(r: Rig) -> Vec<bphux.state.Mouse> {
+    let out: Vec<bphux.state.Mouse> = []
+    for a in r.did { if a is .SendMouse { mouse, .. } { out.push(mouse) } }
+    out
+}
+
+test "a click focuses a pane and copies nothing" {
+    let r = Rig.new("")
+    r.print(2, "word")
+    let at = r.at(2)
+    r.press(0, at.x + 1, at.y)
+    assert r.core.client.focus() is .Some(p) && p == pid(2)
+    assert r.core.client.copy is .None && r.clip() == ""
+}
+
+test "dragging copies, back to front too, and Alt takes a block" {
+    let r = Rig.new("")
+    r.print(1, "alpha beta\r\ngamma delta")
+    let at = r.at(1)
+    r.drag(0, (at.x + 6, at.y), (at.x + 4, at.y + 1))
+    std.test.assert_eq("forward", r.clip(), "beta\ngamma")
+    r.drag(0, (at.x + 4, at.y + 1), (at.x + 6, at.y))
+    std.test.assert_eq("backward", r.clip(), "beta\ngamma")
+    r.drag(8, (at.x, at.y), (at.x + 1, at.y + 1))
+    std.test.assert_eq("block", r.clip(), "al\nga")
+    assert r.core.client.copy is .None
+}
+
+test "two clicks take the word, three the line, a slow one nothing" {
+    let r = Rig.new("")
+    r.print(1, "see src/main.rs now")
+    let at = r.at(1)
+    r.press(0, at.x + 5, at.y)
+    assert r.clip() == ""
+    r.press(0, at.x + 5, at.y)
+    std.test.assert_eq("two", r.clip(), "src/main.rs")
+    r.press(0, at.x + 5, at.y)
+    std.test.assert_eq("three", r.clip(), "see src/main.rs now")
+    r.press(0, at.x + 5, at.y)
+    assert r.clip() == ""
+    r.wait(501)
+    r.press(0, at.x + 5, at.y)
+    assert r.clip() == ""
+}
+
+test "a program that asked for the mouse gets it, in its own cells, until the button is up" {
+    let r = Rig.new("")
+    r.print(2, "\x1b[?1002h\x1b[?1006hx")
+    let at = r.at(2)
+    r.drag(0, (at.x + 3, at.y + 2), (0, at.y + 4))
+    let m = r.mice()
+    assert m.len() == 3
+    assert m[0].kind is .Down && m[0].col == 3 && m[0].row == 2
+    // Outside the pane counts for its nearest cell.
+    assert m[1].kind is .Move && m[1].col == 0 && m[1].row == 4
+    assert m[2].kind is .Up && r.clip() == ""
+    // Ctrl takes the text all the same.
+    r.drag(16, (at.x, at.y), (at.x, at.y + 1))
+    assert r.mice().is_empty() && r.clip() == "x"
+}
+
+test "the wheel scrolls history, a pager or the program" {
+    let r = Rig.new("")
+    r.print(1, numbered(100))
+    let at = r.at(1)
+    r.send(sgr(64, at.x, at.y, true))
+    assert r.core.client.panes[0].scroll == 3
+    r.send("${sgr(65, at.x, at.y, true)}${sgr(65, at.x, at.y, true)}")
+    assert r.core.client.panes[0].scroll == 0
+    r.print(1, "\x1b[?1049h")
+    r.send(sgr(64, at.x, at.y, true))
+    std.test.assert_eq("pager", r.typed(), "<78><78><78>")
+    r.print(1, "\x1b[?1000h")
+    r.send(sgr(64, at.x, at.y, true))
+    assert r.mice().len() == 1 && r.typed() == ""
+}
+
+test "scrolling while dragging extends the copy, and history stays where it was read" {
+    let r = Rig.new("")
+    r.print(1, numbered(100))
+    let at = r.at(1)
+    let top = 100 - r.core.client.panes[0].replica.screen.rows()
+    r.send(sgr(0, at.x, at.y + 5, true))
+    r.send("${sgr(64, at.x, at.y + 5, true)}${sgr(64, at.x, at.y + 5, true)}")
+    r.send(sgr(0, at.x, at.y + 5, false))
+    let got = r.clip()
+    std.test.assert_eq("copied", got, "line ${top - 1}\nline ${top}\nline ${top + 1}\nline ${top + 2}\nline ${top + 3}\nline ${top + 4}\nl")
+    assert r.core.client.panes[0].scroll == 6
+}
+
+test "a divider follows the pointer" {
+    let r = Rig.new("")
+    let x = r.at(1).x + r.at(1).w
+    let area = r.screen.area(r.core.client)
+    r.drag(0, (x, 5), (20, 5))
+    let ratio = 0.0
+    for a in r.did { if a is .SetRatio { ratio: n, path } { ratio = n; assert path.is_empty() } }
+    // The split drawn again at that ratio has its line under the pointer.
+    let node = bphux.state.Node.Split { dir: .Horizontal, ratio, first: leaf(1), second: leaf(2) }
+    r.core.client.tabs[0].root = node
+    std.test.assert_eq("line", r.at(1).x + r.at(1).w, 20)
+    for want in area.x + 3..area.x + area.w - 3 {
+        let n = ratio_at(area, true, want, 0)
+        r.core.client.tabs[0].root = .Split { dir: .Horizontal, ratio: n, first: leaf(1), second: leaf(2) }
+        std.test.assert_eq("line", r.at(1).x + r.at(1).w, want)
+    }
+}
+
+test "a right click opens the pane's menu for the pane under it" {
+    let r = Rig.new("")
+    let at = r.at(2)
+    r.press(2, at.x + 1, at.y + 1)
+    assert r.core.client.overlay is .Some(o) && o is .Menu { title, .. } && title == "Pane"
+    r.send("kill\ry")
+    assert r.did.any({ a => if a is .ClosePane { pane } { pane == pid(2) } else { false } })
+}
+
+test "with the mouse left to the terminal nothing turns it on" {
+    assert Input.new("").modes_on().contains("\x1b[?1002h")
+    assert !Input.new("[defaults]\nmouse = false").modes_on().contains("1002")
+}

@@ -1,0 +1,130 @@
+/// What a terminal can tell a client: a key, the mouse, focus or a paste. The numbers are the phux
+/// protocol's own (docs/spec, crates/phux-protocol/src/input), because the server encodes each event
+/// for the modes its pane has set. A client never turns a key back into bytes.
+namespace bphux.input
+
+pub const SHIFT: u16 = 1
+pub const CTRL: u16 = 2
+pub const ALT: u16 = 4
+pub const SUPER: u16 = 8
+pub const CAPS_LOCK: u16 = 16
+pub const NUM_LOCK: u16 = 32
+
+/// The modifiers a chord can name. Caps Lock and Num Lock never change which binding a key fires.
+pub const CHORD_MODS: u16 = 15
+
+pub const K_UNIDENTIFIED: u32 = 0
+pub const K_BACKQUOTE: u32 = 1
+pub const K_BACKSLASH: u32 = 2
+pub const K_BRACKET_LEFT: u32 = 3
+pub const K_BRACKET_RIGHT: u32 = 4
+pub const K_COMMA: u32 = 5
+pub const K_DIGIT0: u32 = 6
+pub const K_EQUAL: u32 = 16
+pub const K_A: u32 = 20
+pub const K_B: u32 = 21
+pub const K_C: u32 = 22
+pub const K_D: u32 = 23
+pub const K_E: u32 = 24
+pub const K_F: u32 = 25
+pub const K_G: u32 = 26
+pub const K_H: u32 = 27
+pub const K_I: u32 = 28
+pub const K_J: u32 = 29
+pub const K_K: u32 = 30
+pub const K_L: u32 = 31
+pub const K_M: u32 = 32
+pub const K_N: u32 = 33
+pub const K_O: u32 = 34
+pub const K_P: u32 = 35
+pub const K_Q: u32 = 36
+pub const K_R: u32 = 37
+pub const K_S: u32 = 38
+pub const K_T: u32 = 39
+pub const K_U: u32 = 40
+pub const K_V: u32 = 41
+pub const K_W: u32 = 42
+pub const K_X: u32 = 43
+pub const K_Y: u32 = 44
+pub const K_Z: u32 = 45
+pub const K_MINUS: u32 = 46
+pub const K_PERIOD: u32 = 47
+pub const K_QUOTE: u32 = 48
+pub const K_SEMICOLON: u32 = 49
+pub const K_SLASH: u32 = 50
+pub const K_BACKSPACE: u32 = 53
+pub const K_ENTER: u32 = 58
+pub const K_SPACE: u32 = 63
+pub const K_TAB: u32 = 64
+pub const K_DELETE: u32 = 68
+pub const K_END: u32 = 69
+pub const K_HOME: u32 = 71
+pub const K_INSERT: u32 = 72
+pub const K_PAGE_DOWN: u32 = 73
+pub const K_PAGE_UP: u32 = 74
+pub const K_DOWN: u32 = 75
+pub const K_LEFT: u32 = 76
+pub const K_RIGHT: u32 = 77
+pub const K_UP: u32 = 78
+pub const K_ESCAPE: u32 = 120
+pub const K_F1: u32 = 121
+
+/// The mouse buttons with a meaning of their own; `B_NONE` is motion with nothing held.
+pub const B_NONE: u32 = 0
+pub const B_LEFT: u32 = 1
+pub const B_RIGHT: u32 = 2
+pub const B_MIDDLE: u32 = 3
+pub const B_WHEEL_UP: u32 = 4
+pub const B_WHEEL_DOWN: u32 = 5
+
+/// One thing the terminal sent.
+pub enum Event {
+    Key { key: bphux.state.Key },
+    /// Zero-based cells of the whole terminal.
+    Mouse { mouse: bphux.state.Mouse },
+    Focus { gained: bool },
+    Paste { data: Vec<u8> },
+    /// The answer to an OSC 52 clipboard read, still in base64.
+    Clipboard { base64: Vec<u8> },
+    /// The answer to an OSC 10 or 11 query, such as `rgb:ffff/8080/0000`.
+    HostColor { background: bool, value: Vec<u8> },
+    /// The terminal changed between light and dark.
+    SchemeChanged,
+}
+
+/// A press of a key that types nothing.
+pub fn named(code: u32, mods: u16) -> bphux.state.Key {
+    bphux.state.Key { code, mods }
+}
+
+/// The physical key and Shift state behind an ASCII character on a US keyboard, `.None` for anything
+/// else. Chords and typed keys both use it, so a binding on `|` fires when `|` is typed.
+pub fn ascii_key(c: u32) -> Option<(u32, bool)> {
+    if c >= 'a' && c <= 'z' { return .Some((K_A + c - 'a', false)) }
+    if c >= 'A' && c <= 'Z' { return .Some((K_A + c - 'A', true)) }
+    if c >= '0' && c <= '9' { return .Some((K_DIGIT0 + c - '0', false)) }
+    if c == ' ' { return .Some((K_SPACE, false)) }
+    let plain = b"`\\[],=-.';/"
+    let shifted = b"~|{}<+_>\":?"
+    let codes: [u32; 11] = [K_BACKQUOTE, K_BACKSLASH, K_BRACKET_LEFT, K_BRACKET_RIGHT, K_COMMA, K_EQUAL, K_MINUS, K_PERIOD, K_QUOTE, K_SEMICOLON, K_SLASH]
+    for i in 0..codes.len() {
+        if plain[i].to_u32() == c { return .Some((codes[i], false)) }
+        if shifted[i].to_u32() == c { return .Some((codes[i], true)) }
+    }
+    let above = b")!@#$%^&*("
+    for i in 0..above.len() {
+        if above[i].to_u32() == c { return .Some((K_DIGIT0 + i.to_u32(), true)) }
+    }
+    .None
+}
+
+/// The character the same key types without Shift: `A` gives `a`, `@` gives `2`.
+pub fn ascii_unshifted(c: u32) -> u32 {
+    if c >= 'A' && c <= 'Z' { return c + 32 }
+    let shifted = b"~|{}<+_>\":?)!@#$%^&*("
+    let plain = b"`\\[],=-.';/0123456789"
+    for i in 0..shifted.len() {
+        if shifted[i].to_u32() == c { return plain[i].to_u32() }
+    }
+    c
+}

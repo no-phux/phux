@@ -1,0 +1,38 @@
+namespace bphux.input
+
+fn joined(rows: Vec<str>) -> str {
+    let out = ""
+    for r in rows { out.push("${r}\n") }
+    out
+}
+
+/// The Rust client's own case (run_action/urls.rs).
+test "links are found last first, without the punctuation after them" {
+    let text = "see https://a.example/x?y=1, then (http://b.example/p).\nagain https://a.example/x?y=1 and \"https://c.example\" httpd http://nodot"
+    std.test.assert_eq("links", joined(links(text)), "https://c.example\nhttp://b.example/p\nhttps://a.example/x?y=1\n")
+    std.test.assert_eq("none", links("nothing here").len(), 0)
+    std.test.assert_eq("letters", joined(links("https://é.example/ü)")), "https://é.example/ü\n")
+}
+
+/// The Rust client's own cases (crates/phux-client/src/search.rs).
+test "lines count up from the last one with text, and nth counts every match below" {
+    let said = ""
+    for h in lines_with(["err one", "ok", "err err", "$", "", ""], "err") { said.push("${h.up} ${h.nth} ${h.line}\n") }
+    std.test.assert_eq("lines ${said}", said, "1 0 err err\n3 2 err one\n")
+}
+
+test "one pane keeps at most its share" {
+    let lines: Vec<str> = ["hit" for _ in 0..40u64]
+    std.test.assert_eq("lines", lines_with(lines, "hit").len(), FOUND_PER_PANE)
+}
+
+fn many(s: str, n: u64) -> str {
+    let out = ""
+    for _ in 0..n { out.push(s) }
+    out
+}
+
+test "a long line is cut around the match" {
+    std.test.assert_eq("cut", clipped("${many("a", 100)}needle${many("é", 100)}", "needle"), "…${many("a", 60)}needle${many("é", 60)}…")
+    std.test.assert_eq("whole", clipped("  é needle ", "needle"), "é needle")
+}

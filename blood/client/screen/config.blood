@@ -1,0 +1,214 @@
+/// What the config file says about the look: `[theme]`, `[status]`, `[sidebar]` and `[chrome]`,
+/// with the shipped values for whatever it leaves out. Checking the file is `phux config check`'s
+/// work; here a value that makes no sense is passed over and the default stands.
+namespace bphux.screen
+
+/// One thing the bar can show.
+pub enum Widget {
+    Tabs { active: vt.Style, inactive: vt.Style, index: vt.Style, separator: str, format: str },
+    SessionName { before: str, longest: u64, format: str },
+    Time { format: str },
+    Button { label: str, action: str, style: vt.Style },
+    Hints,
+    Text { value: str },
+    Spacer,
+    Cwd { format: str, longest: u64 },
+}
+
+/// A widget with the options every kind takes. `style` is for the cells it leaves plain.
+pub struct Slotted {
+    pub widget: Widget,
+    pub style: Option<vt.Style> = .None,
+    pub min: u64 = 0,
+    pub max: u64 = 0xFFFF_FFFF,
+}
+
+pub struct Look {
+    pub theme: Theme,
+    pub edge: Edge = .Top,
+    pub left: Vec<Slotted> = [],
+    pub center: Vec<Slotted> = [],
+    pub right: Vec<Slotted> = [],
+    /// The sidebar's columns; 0 is a share of the window.
+    pub width: u64 = 20,
+    pub side: Side = .Left,
+    /// Keep a narrow strip while the sidebar is hidden.
+    pub rail: bool = false,
+    /// The Agents list's percent of the sidebar.
+    pub agents_share: u64 = 50,
+    pub compact_cols: u64 = 64,
+    pub compact_rows: u64 = 18,
+    pub min_pane_cols: u64 = 40,
+    pub dim_unfocused: bool = false,
+    pub prefix: str = "C-a",
+}
+
+/// The shipped bar, from `crates/phux-config/src/default/status-and-chrome.toml`.
+const SHIPPED: str = """
+[status]
+left = [
+  { kind = "windows", format = " {index} {name} ", separator = " ", active = { fg = "theme.accent", bg = "theme.selection_bg", bold = true }, inactive = { fg = "theme.dim" }, index = { fg = "theme.border" } },
+  { kind = "button", label = "+", action = "new-tab", style = { fg = "theme.dim", bold = true } },
+]
+center = []
+right = [
+  { kind = "session-name", min-cols = 65, style = { fg = "theme.dim" } },
+  { kind = "time", format = " %a %H:%M ", min-cols = 65, style = { fg = "theme.dim" } },
+  { kind = "button", label = "+ session", action = "new-session", min-cols = 65, style = { fg = "theme.dim" } },
+  { kind = "switch", max-cols = 64, chip = { fg = "theme.accent", bold = true } },
+]
+"""
+
+fn table(v: toml.Value, key: str) -> toml.Value { v.get_table(key) ?? empty_table() }
+
+fn parsed(text: str) -> Option<toml.Value> {
+    let v: Option<toml.Value> = try toml.parse(text)
+    v
+}
+
+fn empty_table() -> toml.Value { toml.Value.Table { entries: [] } }
+
+fn bare(v: toml.Value) -> str { if v is .Str { v: s } { s.clone() } else { "" } }
+
+fn count_of(v: toml.Value, key: str, otherwise: u64) -> u64 {
+    let n = v.get_int(key) ?? otherwise.to_i64()
+    if n < 0 { otherwise } else { n.to_u64() }
+}
+
+/// `top` merged into `base`: tables by key, `x-append` onto the array `x`, anything else replaced.
+fn laid_over(base: toml.Value, top: toml.Value) -> toml.Value {
+    let .Table { entries: old } = base else { return top.clone() }
+    let .Table { entries: new } = top else { return top.clone() }
+    let out: Vec<toml.Entry> = old.clone()
+    for appends in [false, true] {
+        for e in new {
+            if e.key.ends_with("-append") != appends { continue }
+            let key = if appends { e.key[0..e.key.len() - "-append".len()].clone() } else { e.key.clone() }
+            let at = out.len()
+            for i in 0..out.len() { if out[i].key == key { at = i } }
+            if at == out.len() { out.push(toml.Entry { key, value: e.value.clone() }); continue }
+            if appends {
+                let items: Vec<toml.Value> = if out[at].value is .Array { items: had } { had.clone() } else { [] }
+                if e.value is .Array { items: more } { for v in more { items.push(v.clone()) } }
+                out[at].value = .Array { items }
+            } else {
+                out[at].value = laid_over(out[at].value, e.value)
+            }
+        }
+    }
+    .Table { entries: out }
+}
+
+/// The look for a config file's text and a terminal.
+pub fn Look.read(text: str, outer: Outer) -> Look { Look.layered([text.clone()], outer) }
+
+/// The same for a config that extends others: their texts, oldest first. One that does not parse is
+/// left out.
+pub fn Look.layered(layers: Vec<str>, outer: Outer) -> Look {
+    let v = parsed(SHIPPED) ?? empty_table()
+    for text in layers { if parsed(text) is .Some(top) { v = laid_over(v, top) } }
+    let theme = Theme.house(outer)
+    let colors = table(v, "theme")
+    for i in 0..24 {
+        let .Some(spec) = colors.get_str(SLOTS[i]) else { continue }
+        if parse_color(spec) is .Some(c) { theme.slots[i] = c }
+    }
+    let status = table(v, "status")
+    let sidebar = table(v, "sidebar")
+    let chrome = table(v, "chrome")
+    let keys = table(v, "keybindings")
+    Look {
+        edge: if (status.get_str("position") ?? "top") == "bottom" { .Bottom } else { .Top },
+        left: slot_of(status, "left", theme),
+        center: slot_of(status, "center", theme),
+        right: slot_of(status, "right", theme),
+        width: count_of(sidebar, "width", 20),
+        side: if (sidebar.get_str("position") ?? "left") == "right" { .Right } else { .Left },
+        rail: sidebar.get_bool("rail") ?? true,
+        agents_share: std.num.min(count_of(sidebar, "agents-share", 50), 100),
+        compact_cols: count_of(chrome, "compact-cols", 64),
+        compact_rows: count_of(chrome, "compact-rows", 18),
+        min_pane_cols: count_of(chrome, "min-pane-cols", 40),
+        dim_unfocused: chrome.get_bool("dim-unfocused") ?? false,
+        prefix: keys.get_str("prefix") ?? "C-a",
+        theme,
+    }
+}
+
+fn slot_of(status: toml.Value, key: str, t: Theme) -> Vec<Slotted> {
+    let entries = status.get_array(key) ?? []
+    let out: Vec<Slotted> = []
+    for e in entries {
+        // A bare string is a kind with no options.
+        let kind = e.get_str("kind") ?? bare(e)
+        let .Some(widget) = widget_of(kind, e, t) else { continue }
+        out.push(Slotted {
+            widget,
+            style: style_of(e, "style", t),
+            min: count_of(e, "min-cols", 0),
+            max: count_of(e, "max-cols", 0xFFFF_FFFF),
+        })
+    }
+    out
+}
+
+fn widget_of(kind: str, e: toml.Value, t: Theme) -> Option<Widget> {
+    let bold = vt.Style { attrs: vt.ATTR_BOLD, ..vt.Style.default() }
+    let filled = vt.Style { attrs: vt.ATTR_BOLD | vt.ATTR_REVERSE, ..vt.Style.default() }
+    if kind == "windows" {
+        return .Some(.Tabs {
+            active: style_of(e, "active", t) ?? filled,
+            inactive: style_of(e, "inactive", t) ?? t.fg(DIM),
+            index: style_of(e, "index", t) ?? vt.Style.default(),
+            separator: e.get_str("separator") ?? " ",
+            format: e.get_str("format") ?? "{index}:{name}",
+        })
+    }
+    if kind == "session-name" {
+        return .Some(.SessionName {
+            before: e.get_str("prefix") ?? "", longest: count_of(e, "max-len", 0), format: e.get_str("format") ?? "{name}",
+        })
+    }
+    if kind == "time" { return .Some(.Time { format: e.get_str("format") ?? "%H:%M" }) }
+    if kind == "button" {
+        let .Some(action) = e.get_str("action") else { return .None }
+        return .Some(.Button { label: e.get_str("label") ?? "+", action, style: bold })
+    }
+    if kind == "switch" {
+        return .Some(.Button {
+            label: e.get_str("label") ?? "agents", action: "agent-fleet", style: style_of(e, "chip", t) ?? filled,
+        })
+    }
+    if kind == "help-hints" { return .Some(.Hints) }
+    if kind == "text" { return .Some(.Text { value: e.get_str("value") ?? "" }) }
+    if kind == "spacer" { return .Some(.Spacer) }
+    if kind == "cwd" { return .Some(.Cwd { format: e.get_str("format") ?? "{cwd}", longest: count_of(e, "truncate", 0) }) }
+    .None
+}
+
+/// A style table: `{ fg = "theme.accent", bold = true }`. `.None` when there is none, or it is plain.
+fn style_of(e: toml.Value, key: str, t: Theme) -> Option<vt.Style> {
+    let .Some(v) = e.get_table(key) else { return .None }
+    let s = vt.Style.default()
+    if color_of(v, "fg", t) is .Some(c) {
+        s.fg = c
+    } else if v.get_bool("dim") ?? false {
+        // Dim is the theme's quiet color, never the terminal's faint attribute, whose look varies.
+        s.fg = t.slots[DIM]
+    }
+    if color_of(v, "bg", t) is .Some(c) { s.bg = c }
+    if v.get_bool("bold") ?? false { s.attrs |= vt.ATTR_BOLD }
+    if v.get_bool("italic") ?? false { s.attrs |= vt.ATTR_ITALIC }
+    if v.get_bool("reverse") ?? false { s.attrs |= vt.ATTR_REVERSE }
+    if v.get_bool("underline") ?? false { s.underline = .Single }
+    if s.is_default() { .None } else { .Some(s) }
+}
+
+fn color_of(v: toml.Value, key: str, t: Theme) -> Option<vt.PackedColor> {
+    let .Some(spec) = v.get_str(key) else { return .None }
+    if spec.starts_with("theme.") {
+        let .Some(i) = slot_named(spec[6..]) else { return .None }
+        return .Some(t.slots[i])
+    }
+    parse_color(spec)
+}

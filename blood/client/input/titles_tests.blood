@@ -1,0 +1,43 @@
+/// The which-key list against phux's generated page of default keys.
+namespace bphux.input
+
+/// The keys and words of the tables under `## Pane`, `## Tab`, `## Session` and `## phux`.
+fn page_rows(page: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let group = ""
+    for line in page.lines() {
+        if line.starts_with("## ") { group = line[3..].clone() }
+        if !GROUPS.any({ g => g == group }) || !line.starts_with("| <kbd>") { continue }
+        let cells = line.replace("\\|", "\u{1}").split(" | ")
+        let keys = cells[0].replace("| <kbd>", "<kbd>").replace("</kbd>–<kbd>", "-").replace("<kbd>", "").replace("</kbd>", "")
+        let words = cells[1].replace(" left, down, up, right", "")
+        out.push("${group}: ${keys} ${words}".replace("&lt;", "<").replace("&gt;", ">").replace("\u{1}", "|"))
+    }
+    out
+}
+
+test "the list after the prefix is the one phux documents" {
+    provide { std.sys.Host } {
+        let file = "docs/reference/keys.md"
+        let page = std.sys.Fs.read_text("../../${file}") ?? std.sys.Fs.read_text(file)?
+        let shown = [("${h.group}: ${h.keys} ${h.label}") for h in Keymap.read([]).hints()]
+        let want = page_rows(page)
+        assert want.len() > 40
+        for i in 0..want.len() { std.test.assert_eq("row ${i}", shown[i], want[i]) }
+        assert shown.len() == want.len()
+    }
+}
+
+test "every action is done or refused by its own name" {
+    let c = bphux.state.Client.new(80, 24)
+    c.tabs.push(bphux.state.Tab { id: [], root: .Leaf { slot: bphux.state.Slot { entries: [bphux.state.Entry { entry: [], pane: bphux.state.PaneId.local(1) }], shown: 0 } }, focus: bphux.state.PaneId.local(1) })
+    let map = Keymap.read([])
+    let refused: u64 = 0
+    for name in ACTION_NAMES {
+        if perform(c, .Some(bphux.state.PaneId.local(1)), map, .None, Named.bare(name)) is .Some(a) && a is .Unsupported { name: said } {
+            assert said.starts_with(name)
+            refused += 1
+        }
+    }
+    assert refused > 0
+}

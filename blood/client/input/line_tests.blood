@@ -1,0 +1,35 @@
+/// Typing a line, and paste_safety.rs's own cases.
+namespace bphux.input
+
+test "a line edits like a shell's" {
+    let l = Line.of("", 0)
+    l.insert("un café\n")
+    assert l.text == "un café" && l.at == 8
+    let k = fn_key(K_BACKSPACE, 0)
+    assert l.key(k) && l.text == "un caf"
+    assert l.key(fn_key(K_W, CTRL)) && l.text == "un "
+    assert l.key(fn_key(K_A, CTRL)) && l.at == 0
+    assert l.key(fn_key(K_D, CTRL)) && l.text == "n "
+    assert l.key(fn_key(K_RIGHT, 0)) && l.key(fn_key(K_K, CTRL)) && l.text == "n"
+    assert l.key(fn_key(K_U, CTRL)) && l.text == ""
+    assert !l.key(fn_key(K_TAB, 0))
+}
+
+fn fn_key(code: u32, mods: u16) -> bphux.state.Key { bphux.state.Key { code, mods } }
+
+test "which pastes ask" {
+    let cases: Vec<(Vec<u8>, bool, bool)> = [
+        (b"one\ntwo\n".to_vec(), true, false), (b"single line".to_vec(), false, false),
+        (b"rm -rf build\n".to_vec(), false, true), (b"echo hi\r".to_vec(), false, true),
+        (b"x\x1b[201~rm -rf ~\n".to_vec(), true, true), (b"\x1b[201~".to_vec(), false, true),
+    ]
+    for (text, bracketed, asks) in cases { assert is_unsafe(text, bracketed) == asks }
+}
+
+test "lines are counted as a person would" {
+    let cases: Vec<(Vec<u8>, u64)> = [
+        (b"one".to_vec(), 1), (b"one\n".to_vec(), 1), (b"one\r\ntwo".to_vec(), 2), (b"one\n\nthree\n".to_vec(), 3),
+    ]
+    assert count_lines([]) == 0
+    for (text, want) in cases { std.test.assert_eq("lines", count_lines(text), want) }
+}

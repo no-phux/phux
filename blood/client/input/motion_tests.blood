@@ -1,0 +1,48 @@
+/// The cases of motion.rs's own tests.
+namespace bphux.input
+
+fn row_of(s: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in s.chars() {
+        let n: u32 = c
+        out.push(if n == 32 { 0 } else { n })
+    }
+    out
+}
+
+test "w b e $ ^ follow vi's word classes within the row" {
+    let row = row_of("  foo bar.baz  qux ")
+    let cases: Vec<(u64, Motion, u64)> = [
+        (0, .FirstText, 2), (0, .LineEnd, 17), (2, .WordForward, 6), (6, .WordForward, 9), (9, .WordForward, 10),
+        (0, .WordForward, 2), (15, .WordForward, 17), (2, .WordEnd, 4), (4, .WordEnd, 8), (17, .WordEnd, 17),
+        (8, .WordBack, 6), (6, .WordBack, 2), (15, .WordBack, 10), (2, .WordBack, 0),
+    ]
+    for (from, m, want) in cases { std.test.assert_eq("from ${from}", move_in_row(row, from, m), want) }
+    assert move_in_row(row_of("    "), 2, .LineEnd) == 0
+    assert move_in_row([], 3, .WordForward) == 0
+}
+
+test "words and what is around them" {
+    let row = row_of("  foo bar.baz")
+    for (col, around, want) in [(3u64, false, (2u64, 4u64)), (9, false, (9, 9)), (0, false, (0, 1)), (40, false, (40, 40)),
+        (3, true, (2, 5)), (11, true, (10, 12)), (0, true, (0, 4))] {
+        assert word_at(row, col, around) == want
+    }
+    assert word_at(row_of("ab cd   "), 3, true) == (2, 4)
+}
+
+test "paragraphs are runs of rows with text" {
+    let rows: Vec<Vec<u32>> = [row_of("one"), row_of("two"), row_of(""), row_of("   "), row_of("three"), row_of("")]
+    assert paragraph_at(rows, 0, false) == (0, 1)
+    assert paragraph_at(rows, 1, true) == (0, 3)
+    assert paragraph_at(rows, 2, false) == (2, 3)
+}
+
+test "% finds the partner over rows, nesting counted" {
+    let rows: Vec<Vec<u32>> = [row_of("f(a[1],"), row_of(""), row_of("  (b))")]
+    assert bracket_partner(rows, 0, 0) == .Some((2, 5))
+    assert bracket_partner(rows, 2, 5) == .Some((0, 1))
+    assert bracket_partner(rows, 0, 2) == .Some((0, 5))
+    assert bracket_partner(rows, 1, 0) == .None
+    assert bracket_partner([row_of("(")], 0, 0) == .None
+}

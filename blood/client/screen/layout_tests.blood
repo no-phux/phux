@@ -1,0 +1,144 @@
+/// The cases are the Rust ones, from `phux-client-core/src/multi_pane/`.
+namespace bphux.screen
+
+fn pane(id: u64) -> bphux.state.PaneId { bphux.state.PaneId.local(id.to_u32()) }
+fn leaf(id: u64) -> bphux.state.Node {
+    .Leaf { slot: bphux.state.Slot { entries: [bphux.state.Entry { entry: [], pane: pane(id) }] } }
+}
+fn beside(ratio: f64, move a: bphux.state.Node, move b: bphux.state.Node) -> bphux.state.Node {
+    .Split { dir: .Horizontal, ratio, first: a, second: b }
+}
+fn above(ratio: f64, move a: bphux.state.Node, move b: bphux.state.Node) -> bphux.state.Node {
+    .Split { dir: .Vertical, ratio, first: a, second: b }
+}
+fn nested() -> bphux.state.Node { beside(0.5, leaf(1), beside(0.5, leaf(2), leaf(3))) }
+fn full(w: u64, h: u64) -> bphux.state.Rect { bphux.state.Rect { x: 0, y: 0, w, h } }
+fn at(t: Tiling, id: u64) -> bphux.state.Rect { t.rect_of(pane(id)) ?? bphux.state.Rect {} }
+
+fn picture(t: Tiling, cols: u64, rows: u64) -> str {
+    let grid = Vec.filled<u32>(cols * rows, ' ')
+    for tile in t.tiles {
+        for y in tile.rect.y..tile.rect.y + tile.rect.h {
+            for x in tile.rect.x..tile.rect.x + tile.rect.w { grid[y * cols + x] = 'a' + tile.pane.id }
+        }
+    }
+    for rule in t.rules { grid[rule.y * cols + rule.x] = rule.glyph }
+    let out = ""
+    for y in 0..rows {
+        for x in 0..cols { std.text.push_scalar(mut out, grid[y * cols + x]) }
+        out.push("\n")
+    }
+    out
+}
+
+fn repeat(s: str, n: u64) -> str {
+    let out = ""
+    for _ in 0..n { out.push(s) }
+    out
+}
+
+test "two panes side by side in 80x24" {
+    let t = tile(beside(0.5, leaf(1), leaf(2)), full(80, 24), 80, 24)
+    let line = "${repeat("b", 40)}│${repeat("c", 39)}\n"
+    assert picture(t, 80, 24) == repeat(line, 24)
+}
+
+test "a stacked pair beside a third joins the line with a tee" {
+    let t = tile(beside(0.5, above(0.5, leaf(1), leaf(3)), leaf(2)), full(80, 24), 80, 24)
+    let right = "│${repeat("c", 39)}\n"
+    let want = repeat("${repeat("b", 40)}$right", 12)
+    want.push("${repeat("─", 40)}┤${repeat("c", 39)}\n")
+    want.push(repeat("${repeat("d", 40)}$right", 11))
+    assert picture(t, 80, 24) == want
+}
+
+test "content set in from the window moves panes and rules with it" {
+    let t = tile(beside(0.5, leaf(1), leaf(2)), bphux.state.Rect { x: 20, y: 0, w: 60, h: 24 }, 80, 24)
+    assert at(t, 1).x == 20
+    assert at(t, 2).x == at(t, 1).x + at(t, 1).w + 1
+    assert at(t, 1).w + at(t, 2).w + 1 == 60
+    assert t.rules.len() == 24
+}
+
+test "a squeezed pane stops at its floor and the other gives way" {
+    let wide = tile(beside(0.9, leaf(1), leaf(2)), full(12, 24), 12, 24)
+    assert at(wide, 1).w == 9
+    assert at(wide, 2).w == 2
+    let tall = tile(above(0.9, leaf(1), leaf(2)), full(80, 5), 80, 5)
+    assert at(tall, 1).h == 3
+    assert at(tall, 2).h == 1
+}
+
+test "nested splits reserve the sum of their floors" {
+    let t = tile(nested(), full(9, 24), 9, 24)
+    assert at(t, 1).w == 3
+    assert at(t, 2).w == 2
+    assert at(t, 3).w == 2
+    assert !t.too_small()
+}
+
+test "a window under the floors splits by ratio again and says so" {
+    let t = tile(beside(0.5, leaf(1), leaf(2)), full(4, 24), 4, 24)
+    assert at(t, 1).w + at(t, 2).w == 3
+    assert t.too_small()
+}
+
+/// Every cell of the content belongs to one pane or one rule, and a rule cell to one grab.
+fn assert_covers(t: Tiling, c: bphux.state.Rect, cols: u64, rows: u64) needs { std.test.Asserts } {
+    for y in 0..rows {
+        for x in 0..cols {
+            let owners: u64 = 0
+            for tile in t.tiles { if holds(tile.rect, x, y) { owners += 1 } }
+            let rules: u64 = 0
+            for rule in t.rules { if rule.x == x && rule.y == y { rules += 1 } }
+            let grabs: u64 = 0
+            for g in t.grabs { if g.holds(x, y) { grabs += 1 } }
+            assert rules == grabs
+            assert owners + rules == (if holds(c, x, y) { 1 } else { 0 })
+        }
+    }
+}
+
+test "squeezed cross splits cover inset content once" {
+    for shape in 0..4 {
+        for step in 0..5 {
+            let ratio = step.to_f64() * 0.25
+            for w in 0..6 {
+                for h in 0..6 {
+                    let inner = if shape < 2 { above(0.5, leaf(1), leaf(2)) } else { beside(0.5, leaf(1), leaf(2)) }
+                    let root = match shape {
+                        0 => beside(ratio, move inner, leaf(3)),
+                        1 => beside(ratio, leaf(3), move inner),
+                        2 => above(ratio, move inner, leaf(3)),
+                        _ => above(ratio, leaf(3), move inner),
+                    }
+                    let c = bphux.state.Rect { x: 2, y: 1, w, h }
+                    assert_covers(tile(root, c, w + 3, h + 2), c, w + 3, h + 2)
+                }
+            }
+        }
+    }
+}
+
+fn grow(depth: u64, mut next: u64, mut t: std.Tape) -> bphux.state.Node {
+    if depth == 0 || t.pick(4) == 0 {
+        next += 1
+        return leaf(next)
+    }
+    let ratio = (5 + t.pick(90)).to_f64() / 100.0
+    let upright = t.pick(2) == 0
+    let first = grow(depth - 1, mut next, mut t)
+    let second = grow(depth - 1, mut next, mut t)
+    .Split { dir: if upright { .Horizontal } else { .Vertical }, ratio, first, second }
+}
+
+test "any tree covers any window once" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    for _ in 0..12 {
+        let next: u64 = 0
+        let root = grow(5, mut next, mut t)
+        let cols = 1 + t.pick(59)
+        let rows = 1 + t.pick(29)
+        assert_covers(tile(root, full(cols, rows), cols, rows), full(cols, rows), cols, rows)
+    }
+}

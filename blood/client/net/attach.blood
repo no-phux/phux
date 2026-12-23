@@ -1,0 +1,200 @@
+/// The attached client: one loop over the terminal, the server and the clock.
+namespace bphux.net
+
+priv const READ: u64 = 65536
+const T_KEYS: u64 = 1
+const T_SERVER: u64 = 2
+const T_SIGNAL: u64 = 3
+
+/// How often the window's size is looked at. The runtime cannot watch SIGWINCH.
+const SIZE_NS: u64 = 100000000
+/// The shortest time between two drawings while output pours in.
+const FRAME_NS: u64 = 8000000
+const RETRY_NS: u64 = 500000000
+const TRIES: u64 = 20
+
+/// Why the loop over one connection stopped.
+enum Next {
+    /// The client is done; `why` is empty when the person asked for it.
+    Over { why: str },
+    /// Attach to another session.
+    Go { target: bphux.Target },
+    /// The server went away.
+    Lost { why: str },
+}
+
+
+bundle Io = { std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Poll, std.sys.Stdio, std.sys.Clock, std.sys.Tty, std.sys.Signals, std.sys.Random, std.os.ExitCleanup }
+
+/// Attaches the terminal on standard input and output until the person leaves. Answers the exit
+/// status.
+pub fn attach(path: str, move target: bphux.Target) -> u8 needs { Io } {
+    let input = std.os.from_raw(0)
+    let output = std.os.from_raw(1)
+    let clean = false
+    let why = try { on_terminal(mut clean, input, output, path, move target)? } catch {
+        std.sys.IoError { .. } => "the terminal cannot be used",
+        std.os.Errno { code } => "the terminal cannot be used (error ${code})",
+    }
+    let _ = std.os.into_raw(move input)
+    let _ = std.os.into_raw(move output)
+    if why.is_empty() { return 0 }
+    if clean { std.sys.Stdio.eprintln("phux: ${why}"); return 0 }
+    std.sys.Stdio.eprintln("bphux: ${why}")
+    1
+}
+
+fn on_terminal(mut clean: bool, input: std.os.Fd, output: std.os.Fd, path: str, move target: bphux.Target) -> str needs { Io } fails { std.sys.IoError, std.os.Errno } {
+    let ui = Ui.open()
+    // Asked before the terminal changes, so a missing server is said on an untouched one.
+    let first = dial(path)
+    let .Ok(server) = move first else { return "no phux server at ${path}" }
+    let size = std.sys.Tty.winsize(output) ?? { std.os.close_quiet(move server); return "standard output is not a terminal" }
+    let signals = std.sys.Signals.open([.Term, .Hup, .Int]) ?? { std.os.close_quiet(move server); return "signals cannot be watched" }
+    let t = Terminal.enter(input, output, ui.input.modes_on()) ?? {
+        std.os.close_quiet(move server)
+        std.sys.Signals.close(move signals) ?? {}
+        return "the terminal cannot be used"
+    }
+    let core = fresh(size.cols.to_u64(), size.rows.to_u64())
+    core.client.sidebar = ui.look.sidebar()
+    ui.settle(mut core)
+    ui.since_ns = core.now_ns
+    ui.report(mut core)
+    let why = sessions(move server, input, output, signals, path, move target, mut core, mut ui)
+    clean = core.clean
+    t.leave(input, output)
+    std.sys.Signals.close(move signals) ?? {}
+    why
+}
+
+fn dial(path: str) -> Result<std.os.Fd, std.os.Errno> needs { std.os.Libc } { try std.os.unix_connect(path) }
+
+fn fresh(cols: u64, rows: u64) -> bphux.state.Core needs { std.sys.Random, std.sys.Clock } {
+    let seed = std.sys.Random.bytes(12) ?? [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    let c = bphux.state.Core.new(std.num.max(cols, 1), std.num.max(rows, 1), seed)
+    c.now_ns = std.sys.Clock.now()
+    c
+}
+
+/// Runs one connection after another until the client is done.
+fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals: std.sys.SignalWatcher, path: str, move target: bphux.Target, mut core: bphux.state.Core, mut ui: Ui) -> str needs { Io } {
+    let tries: u64 = 0
+    loop {
+        bphux.hello(mut core.out, "bphux/0.1.0")
+        bphux.attach_to(mut core.out, target, core.client.cols.to_u16(), core.client.rows.to_u16(), 1)
+        let next = try { run(.Some(server), input, output, signals, .None, mut core, mut ui)? } catch {
+            std.sys.IoError { .. } => Next.Lost { why: "the connection failed" },
+            std.os.Errno { .. } => Next.Lost { why: "the connection failed" },
+            std.Malformed { .. } => Next.Over { why: "the server sent something this client cannot read" },
+        }
+        std.os.close_quiet(move server)
+        // A server that takes the connection and drops it is not hurried.
+        let at_once = core.placed
+        if core.placed { tries = 0 }
+        match move next {
+            .Over { why } => return why,
+            .Go { target: to } => { target = move to; at_once = true },
+            .Lost { why } => {
+                if !core.client.session.name.is_empty() { target = .Name { name: core.client.session.name.clone() } }
+                core.client.connection = .Lost { why: why.clone(), tries }
+            },
+        }
+        // Until a server answers, keep the last screen up and listen for the person leaving.
+        loop {
+            if at_once {
+                let again = dial(path)
+                if move again is .Ok(fd) {
+                    server = move fd
+                    break
+                }
+            }
+            at_once = true
+            tries += 1
+            if tries > TRIES { return "the server at ${path} went away" }
+            core.go = .None
+            ui.dirty = true
+            let until = std.sys.Clock.now() + RETRY_NS
+            let waited = try { run(.None, input, output, signals, .Some(until), mut core, mut ui)? } catch { _ => Next.Over { why: "the terminal went away" } }
+            match move waited {
+                .Over { why } => return why,
+                .Go { target: to } => { target = move to },
+                .Lost { .. } => {},
+            }
+        }
+        let sidebar = core.client.sidebar
+        core = fresh(core.client.cols, core.client.rows)
+        core.client.sidebar = sidebar
+        ui.settle(mut core)
+        ui.since_ns = core.now_ns
+        ui.dirty = true
+    }
+}
+
+/// Serves the terminal, and `server` when there is one, until something ends it or `until` passes.
+fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, signals: std.sys.SignalWatcher, until: Option<u64>, mut core: bphux.state.Core, mut ui: Ui) -> Next needs { Io } fails { std.sys.IoError, std.os.Errno, std.Malformed } {
+    let poll = std.sys.Poll.open()?
+    defer std.sys.Poll.close(mut poll) ?? {}
+    let read = std.sys.Interest.of(.Readable)
+    std.sys.Poll.register_fd(mut poll, input.borrow(), std.sys.Token { raw: T_KEYS }, read)?
+    if server is .Some(fd) { std.sys.Poll.register_fd(mut poll, fd.borrow(), std.sys.Token { raw: T_SERVER }, read)? }
+    if std.sys.Signals.poll_fd(signals) is .Some(fd) { std.sys.Poll.register_fd(mut poll, fd, std.sys.Token { raw: T_SIGNAL }, read)? }
+    let rx = std.bytes.Bytes.with_capacity(READ)
+    let typed = std.bytes.Bytes.with_capacity(4096)
+    let ready: Vec<std.sys.PollEvent> = []
+    loop {
+        ui.handle(output, mut core)?
+        // Send and draw what the last round came to.
+        core.settle()
+        if name_branches(mut ui.known, mut core.client, core.now_ns) { ui.dirty = true }
+        let now = std.sys.Clock.now()
+        if ui.dirty && now >= ui.drawn_ns + FRAME_NS {
+            ui.dirty = false
+            ui.drawn_ns = now
+            ui.look.paint(output, mut core)?
+        }
+        // A server on its way out may take no more and still have said why: the read below tells.
+        if server is .Some(fd) { if core.out.len() > 0 { std.os.write_all(fd, core.out) ?? {} } }
+        core.out.clear()
+        if core.client.connection is .Ended { why } { return .Over { why: why.clone() } }
+        if core.go.clone() is .Some(to) { return .Go { target: to } }
+        if until is .Some(t) { if now >= t { return .Lost { why: "" } } }
+
+        let wait = now + SIZE_NS
+        if ui.dirty { wait = std.num.min(wait, ui.drawn_ns + FRAME_NS) }
+        if ui.input.wake() is .Some(t) { wait = std.num.min(wait, t) }
+        if core.wake() is .Some(t) { wait = std.num.min(wait, t) }
+        if until is .Some(t) { wait = std.num.min(wait, t) }
+        let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(if wait > now { wait - now } else { 0 }))?
+        core.now_ns = std.sys.Clock.now()
+
+        if (try std.sys.Tty.winsize(output)) is .Ok(s) {
+            if s.cols > 0 && s.rows > 0 && (s.cols.to_u64() != core.client.cols || s.rows.to_u64() != core.client.rows) {
+                core.resize_window(s.cols.to_u64(), s.rows.to_u64())
+                ui.dirty = true
+            }
+        }
+        if core.wake() is .Some(t) { if core.now_ns >= t { ui.dirty = true } }
+        if seconds() != ui.look.second { ui.dirty = true }
+        for e in ready {
+            if e.token.raw == T_KEYS {
+                typed.clear()
+                // End of input: the terminal is gone.
+                if typed.read_from_fd_upto(input, 4096)? == 0 { return .Over { why: "the terminal went away" } }
+                ui.read(typed, mut core)
+            } else if e.token.raw == T_SIGNAL {
+                if std.sys.Signals.try_recv(signals)? is .Some(_) { return .Over { why: "" } }
+            } else if server is .Some(fd) {
+                if rx.read_from_fd(fd, READ)? == 0 { return .Lost { why: "the server went away" } }
+                let at: u64 = 0
+                while bphux.frame_len(rx, at)? is .Some(n) {
+                    core.apply(rx.view_of()[at + 4], rx.view_of()[at + 5..at + 4 + n])?
+                    at += 4 + n
+                }
+                rx.consume(at)
+                ui.dirty = true
+            }
+        }
+    }
+}
+

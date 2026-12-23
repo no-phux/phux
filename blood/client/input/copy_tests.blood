@@ -1,0 +1,128 @@
+/// Copy mode from bytes. The cases are the Rust overlay's (render/overlay/copy_mode/tests.rs and
+/// vi/tests.rs), on a real terminal.
+namespace bphux.input
+
+fn copying(text: str) -> Rig {
+    let r = Rig.new("")
+    r.print(1, text)
+    r.send("\x01[")
+    r
+}
+
+fn Rig.cursor(r: Rig) -> (u64, u64) { if r.core.client.copy is .Some(c) { (c.cursor.row, c.cursor.col) } else { (999, 999) } }
+
+fn Rig.copied(mut r: Rig, keys: str) -> str {
+    r.send(keys)
+    r.clip()
+}
+
+fn numbered(n: u64) -> str {
+    let out = ""
+    for i in 0..n { out.push("line ${i}${if i + 1 < n { "\r\n" } else { "" }}") }
+    out
+}
+
+test "it starts at the program's cursor and takes every key" {
+    let r = copying("one\r\ntwo")
+    assert r.cursor() == (1, 3)
+    r.send("zZ\x01c")
+    assert r.typed() == "" && r.core.client.tabs.len() == 2 && r.core.client.copy is .Some(_)
+    r.send("q")
+    assert r.core.client.copy is .None && r.clip() == ""
+}
+
+test "what each copying key takes" {
+    let text = "cd src/lib.rs:7 (now)\r\nnext line"
+    for (keys, want) in [("ggwwy", "src/lib.rs"), ("gY", "cd src/lib.rs:7 (now)"), ("gA", text.replace("\r", "")), ("gve\r", "cd"), ("g\r", "c"),
+        ("gvjy", "cd src/lib.rs:7 (now)\nn"), ("gVjy", text.replace("\r", "")), ("gwvewey", "src/lib"), ("gwviwy", "src"), ("gwvawy", " src"),
+        ("g%hvh0y", "cd src/lib.rs:7 (now"), ("gw\x16jly", "sr\nt")] {
+        let r = copying(text)
+        std.test.assert_eq(keys, r.copied(keys), want)
+        assert r.core.client.copy is .None
+    }
+}
+
+test "escape drops the selection, then leaves" {
+    let r = copying("one two")
+    r.send("0vll\x1b")
+    r.wait(10)
+    assert r.core.client.copy is .Some(c) && c.anchor is .None
+    r.send("\x1b")
+    r.wait(10)
+    assert r.core.client.copy is .None
+}
+
+test "v V and C-v switch the shape and the same again drops it" {
+    let r = copying("one two")
+    r.send("vV")
+    assert r.core.client.copy is .Some(c) && c.shape == .Line && c.anchor is .Some(_)
+    r.send("V")
+    assert r.core.client.copy is .Some(c) && c.shape == .Char && c.anchor is .None
+    r.send("\t\t")
+    assert r.core.client.copy is .Some(c) && c.shape == .Block
+}
+
+test "the edges scroll and pages move by a row less than the pane" {
+    let r = copying(numbered(100))
+    let rows = r.core.client.panes[0].replica.screen.rows()
+    let top = 100 - rows
+    assert r.cursor().0 == 99
+    r.send("H")
+    assert r.cursor().0 == top
+    r.send("k")
+    assert r.cursor().0 == top - 1 && r.core.client.panes[0].scroll == 1
+    r.send("\x02")
+    assert r.core.client.panes[0].scroll == rows && r.cursor().0 == top - rows
+    r.send("g")
+    assert r.cursor() == (0, 0) && r.core.client.panes[0].scroll == top
+    r.send("vGy")
+    assert r.clip().starts_with("line 0\nline 1\n") && r.clip().ends_with("line 98\nl")
+    assert r.core.client.panes[0].scroll == 0
+}
+
+test "C-e and C-y keep the cursor on its text while it is in view" {
+    let r = copying(numbered(100))
+    r.send("\x15M")
+    let row = r.cursor().0
+    r.send("\x19")
+    assert r.cursor().0 == row
+    r.send("\x05\x05")
+    assert r.cursor().0 == row
+    r.send("L\x19")
+    let p = r.core.client.panes[0].scroll
+    assert r.cursor().0 == 99 - p
+}
+
+test "a search selects its hit, repeats and keeps the last one on escape" {
+    let r = copying(numbered(100))
+    r.send("?LINE 7\r")
+    assert r.cursor() == (79, 0)
+    assert r.core.client.copy is .Some(c) && c.search == "LINE 7" && c.search_back && !c.typing
+    r.send("n")
+    assert r.cursor() == (78, 0)
+    r.send("N")
+    assert r.cursor() == (79, 0)
+    r.send("/xx")
+    assert r.core.client.copy is .Some(c) && c.typing && c.search == "xx"
+    r.send("\x1b")
+    r.wait(10)
+    assert r.core.client.copy is .Some(c) && !c.typing && c.search == "LINE 7"
+    std.test.assert_eq("hit", r.copied("\r"), "line 7")
+    r.send("\x01[g/line 42\r")
+    assert r.cursor() == (42, 0)
+    let p = r.core.client.panes[0]
+    let top = 100 - p.replica.screen.rows() - p.scroll
+    assert top <= 42 && 42 < top + p.replica.screen.rows()
+}
+
+test "keys of the person's own, and copying without leaving" {
+    let r = Rig.new("[keybindings]\ncopy-mode-stay = true\n[keybindings.modes.copy-mode]\n\"C-n\" = { action = \"copy-mode-key\", key = \"j\" }\n\"C-g\" = \"clear-selection\"\n\"C-x\" = { action = \"copy-mode-key\", key = \"not a key at all\" }\n")
+    assert r.input.problems == ["copy-mode: C-x needs a `key` that is a chord"].to_vec()
+    r.print(1, "one\r\ntwo\r\n")
+    r.send("\x01[g\x0e")
+    assert r.cursor() == (1, 0)
+    r.send("vl\x07")
+    assert r.core.client.copy is .Some(c) && c.anchor is .None
+    std.test.assert_eq("word", r.copied("y"), "two")
+    assert r.core.client.copy is .Some(_)
+}

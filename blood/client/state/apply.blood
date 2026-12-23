@@ -1,0 +1,343 @@
+/// Server frames, applied.
+namespace bphux.state
+
+/// Applies one frame: `kind` and the body after it.
+pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
+    if kind == bphux.ATTACHED { c.attached(body)? }
+    else if kind == bphux.DETACHED { c.finish(detach_reason(bphux.uint(body, 1))) }
+    else if kind == bphux.EVENT { c.event(body)? }
+    else if kind == bphux.COMMAND_RESULT { c.answer(bphux.uint(body, 1).to_u32(), bphux.field(body, 2) ?? b"")? }
+    else if kind == bphux.METADATA_VALUE { c.metadata_value(body) }
+    else if kind == bphux.METADATA_CHANGED { c.metadata_changed(body)? }
+    else if kind == bphux.PING { bphux.pong(mut c.out, bphux.uint(body, 1)) }
+    else if kind == bphux.ERROR { c.failed(text_of(body, 3)) }
+    else if bphux.pane_field(body, 1) is .Some(id) {
+        if c.pane_at(id) is .Some(i) { c.pane_frame(i, kind, body) }
+        else if kind == bphux.RESOURCE_CLOSED { let _ = c.last_closed(body) }
+    }
+}
+
+fn text_of(body: [u8], id: u64) -> str { std.text.from_utf8_lossy(bphux.field(body, id) ?? b"") }
+
+/// What the Rust client says for the same end; empty for a detach a person asked for.
+fn detach_reason(reason: u64) -> str {
+    if reason == 0 { return "" }
+    let why = if reason == 1 { "the server is shutting down" }
+        else if reason == 2 { "the session was killed" }
+        else if reason == 3 { "another client took over this attach" }
+        else if reason == 4 { "the connection violated the protocol" }
+        else if reason == 5 { "authentication failed" }
+        else if reason == 6 { "this connection's authorization was revoked" }
+        else if reason == 7 { "this connection's authorization expired" }
+        else { "the server hit an internal error" }
+    "detached: ${why}"
+}
+
+/// The server's own word that this attach is over, which is not a failure. What came first stands: a
+/// program that ends its session is reported, then the end of the attach.
+fn Core.finish(mut c: Core, move why: str) {
+    if c.client.connection is .Ended { .. } { return }
+    c.clean = true
+    c.client.connection = .Ended { why }
+}
+
+fn Core.failed(mut c: Core, text: str) {
+    if c.client.connection is .Attached { c.say(.Failure, text) } else { c.client.connection = .Ended { why: text.clone() } }
+}
+
+fn Core.pane_frame(mut c: Core, i: u64, kind: u8, body: [u8]) {
+    if kind == bphux.BELL {
+        c.ring(i)
+        return
+    }
+    if kind == bphux.RESOURCE_CLOSED {
+        let ran: Option<u64> = match c.client.panes[i].started_ns { .Some(at) => .Some((c.now_ns - std.num.min(at, c.now_ns)) / 1000000), .None => .None }
+        c.client.panes[i].ended = .Some(Ended { status: small(body, 2), signal: small(body, 4), ran_ms: ran })
+        if !c.last_closed(body) { c.refresh() }
+        return
+    }
+    let before = c.client.panes[i].replica.seq
+    c.client.panes[i].replica.apply(kind, body)
+    if kind == bphux.RESOURCE_OUTPUT && c.client.panes[i].replica.seq != before {
+        let id = c.client.panes[i].id.clone()
+        for text in c.client.panes[i].scan.feed(bphux.field(body, 3) ?? b"") { c.program_copy(id, text) }
+    }
+    if kind == bphux.BOOTSTRAP_READY { c.client.panes[i].scroll = 0 }
+    if !c.client.panes[i].replica.failure.is_empty() {
+        // Start over from a fresh screen.
+        c.client.panes[i].replica.failure = ""
+        let id = c.client.panes[i].id.clone()
+        let n = c.ask(.Plain { what: "Could not show a pane" })
+        bphux.attach_pane(mut c.out, n, id)
+    }
+}
+
+/// A session that ends with its last program takes the client with it. Its panes may be gone from the
+/// layout by the time that program is reported.
+fn Core.last_closed(mut c: Core, body: [u8]) -> bool {
+    if !c.ephemeral || !c.client.panes.all({ p => p.ended is .Some(_) }) { return false }
+    let how = match small(body, 2) { .Some(n) => "exited ${n}", .None => "was killed" }
+    c.finish("session ended: the last pane ${how}")
+    true
+}
+
+fn small(body: [u8], id: u64) -> Option<i64> {
+    let v = bphux.field(body, id)?
+    if v.len() == 4 { .Some(bphux.signed32(bphux.uint(body, id))) } else { .None }
+}
+
+fn Core.ring(mut c: Core, i: u64) {
+    c.tty.push_byte(7)
+    let seen = match c.client.focus() { .Some(f) => c.client.focused && f == c.client.panes[i].id, .None => false }
+    if !seen { c.client.panes[i].bell = true }
+}
+
+fn Core.attached(mut c: Core, body: [u8]) fails { std.Malformed } {
+    let s = bphux.read_snapshot(bphux.field(body, 1) ?? b"")?
+    c.me = bphux.uint(body, 2)
+    c.client.connection = .Attached
+    for row in s.sessions {
+        let r = SessionRow { id: row.id, name: row.name.clone(), tabs: row.tabs, clients: row.clients }
+        if row.id == s.session {
+            c.client.session = r.clone()
+            c.session = row.key.clone()
+        }
+        c.client.sessions.push(r)
+    }
+    for p in s.panes {
+        if p.kind != 0 { continue }
+        if p.session is .Some(of) { if of != s.session { continue } }
+        let pane = Pane {
+            id: p.id.clone(),
+            replica: bphux.Replica.new(std.num.max(p.cols, 1), std.num.max(p.rows, 1)),
+            title: p.title.clone(),
+            program_title: p.program_title.clone(),
+            cwd: p.cwd.clone(),
+        }
+        for a in s.panes {
+            if a.parent == .Some(p.id.clone()) && a.kind == 1 {
+                pane.agent = a.agent.clone()
+                pane.agent_state = a.agent_state.clone()
+            }
+        }
+        c.client.panes.push(pane)
+        c.follow(p.id)
+    }
+    c.want = .Some(s.focus.clone())
+    bphux.subscribe(mut c.out)
+    c.refresh()
+}
+
+fn Core.event(mut c: Core, body: [u8]) fails { std.Malformed } {
+    let e = bphux.field(body, 2) ?? b""
+    let at: u64 = 0
+    let tag = bphux.read_uint(e, mut at, 1)?
+    let v = bphux.read_block(e, mut at)?
+    // Sessions, their members and layouts.
+    if tag == 0x12 && !c.ephemeral && (bphux.field(v, 2) ?? b"") == c.session.view_of() { c.finish(detach_reason(2)); return }
+    if tag >= 0x10 && tag <= 0x1b && tag != 0x19 { c.refresh(); return }
+    if tag == 0x01 || tag == 0x08 || tag == 0x0f {
+        let .Some(id) = bphux.pane_field(body, 1) else { return }
+        let .Some(i) = c.pane_at(id) else { return }
+        let from: u64 = 0
+        if tag == 0x01 { c.client.panes[i].last_exit = bphux.read_opt_i32(v, mut from)? }
+        else if tag == 0x08 {
+            c.client.panes[i].frozen = bphux.read_uint(v, mut from, 1)? == 1
+            let _ = bphux.read_opt_i32(v, mut from)?
+            c.client.panes[i].holder = if bphux.read_some(v, mut from)? { .Some(bphux.read_uint(v, mut from, 4)? == c.me) } else { .None }
+        } else {
+            c.client.panes[i].typed_by = bphux.read_text(v, mut from)?
+            c.client.panes[i].typed_faded = false
+            c.client.panes[i].typed_ns = c.now_ns
+        }
+        return
+    }
+    if tag == 0x09 || tag == 0x25 {
+        let .Some(id) = bphux.pane_field(body, 1) else { return }
+        let .Some(i) = c.pane_at(id) else { return }
+        let from: u64 = 0
+        if tag == 0x09 { c.asked(i, v) } else if v.len() > 0 && v[0] == 0 { c.wants_clipboard(id) } else { c.program_copy(id, bphux.read_opt_text(v, mut from)?) }
+        return
+    }
+    if tag == 0x02 || tag == 0x0a {
+        let .Some(id) = bphux.pane_field(body, 1) else { return }
+        let .Some(i) = c.pane_at(id) else { return }
+        let from: u64 = 0
+        let text = bphux.read_text(v, mut from)?
+        if tag == 0x02 { c.client.panes[i].program_title = text } else { c.client.panes[i].cwd = text }
+    }
+}
+
+fn Core.metadata_value(mut c: Core, body: [u8]) {
+    let n = bphux.uint(body, 1).to_u32()
+    let .Some(at) = c.waiting.find_index({ w => w.request == n }) else { return }
+    let w = c.waiting.remove(at) ?? { return }
+    if w.why is .Record { pane, key } { c.record(pane, key, bphux.field(body, 2) ?? b"") }
+}
+
+fn Core.metadata_changed(mut c: Core, body: [u8]) fails { std.Malformed } {
+    let scope = bphux.field(body, 1) ?? b""
+    let key = text_of(body, 2)
+    if (key != AGENT_KEY && key != OCCUPANT_KEY) || scope.len() < 1 || scope[0] != 0 { return }
+    let at: u64 = 1
+    let pane = bphux.read_pane(scope, mut at)?
+    c.record(pane, key, bphux.field(body, 3) ?? b"")
+}
+
+/// Both records are JSON objects, absent when the pane has no agent or its program is not known.
+fn Core.record(mut c: Core, id: PaneId, key: str, json: [u8]) {
+    let .Some(i) = c.pane_at(id) else { return }
+    let v = std.json.decode_bytes<std.json.Value>(json) ?? std.json.Value.Null
+    if key == OCCUPANT_KEY {
+        c.client.panes[i].foreground = word(v, "foreground")
+        c.client.panes[i].asker_gone = yes(v, "is_pane_shell") && !yes(v, "line_mode")
+    } else {
+        c.client.panes[i].agent = word(v, "name")
+        let state = word(v, "state")
+        if state != c.client.panes[i].agent_state { c.client.panes[i].seen = false }
+        c.client.panes[i].agent_state = move state
+    }
+}
+
+fn yes(v: std.json.Value, key: str) -> bool {
+    let .Some(x) = v.get_view(key) else { return false }
+    x.as_bool() ?? false
+}
+
+fn word(v: std.json.Value, key: str) -> str {
+    let .Some(x) = v.get_view(key) else { return "" }
+    x.as_str() ?? ""
+}
+
+fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
+    let .Some(i) = c.waiting.find_index({ w => w.request == request }) else { return }
+    let w = c.waiting.remove(i) ?? { return }
+    let at: u64 = 0
+    let tag = bphux.read_uint(r, mut at, 1)?
+    if tag == 2 || tag == 3 {
+        c.refused(move w.why, tag == 3 && r.len() > 1 && r[1] == 2, refusal(r)?)
+        return
+    }
+    if tag != 1 { return }
+    let kind = bphux.read_uint(r, mut at, 1)?
+    let v = if kind >= 6 && kind <= 8 { bphux.read_block(r, mut at)? } else { b"" }
+    if w.why is .FindPanes { run } {
+        if kind == 2 && run == c.finding_run { c.find_panes(bphux.read_snapshot(r[at..r.len()])?) }
+        return
+    }
+    if w.why is .Asked { pane } {
+        if kind == 3 { c.asked_before(pane, bphux.read_text(r, mut at)?) }
+        return
+    }
+    if w.why is .FindText { run } {
+        if run == c.finding_run { c.find_text(if kind == 3 { bphux.read_text(r, mut at)? } else { "" }) }
+        return
+    }
+    match w.why {
+        .Page => { if kind == 6 { c.paged(bphux.read_page(v)) } },
+        .Layout => {
+            if kind != 7 { return }
+            let l = bphux.read_layout(v)?
+            c.layout = l.key.clone()
+            c.revision = l.revision
+            c.doc = l.doc.clone()
+            c.place()
+            if c.again { c.refresh() }
+        },
+        .Replace { edits, doc } => {
+            if kind != 8 { return }
+            c.doc = doc.clone()
+            c.revision = bphux.read_committed(v).revision
+            for _ in 0..edits { let _ = c.edits.remove(0) ?? { return } }
+            c.place()
+        },
+        .Create => { if kind == 8 { c.want = bphux.read_committed(v).pane }; c.refresh() },
+        .Record { .. } | .Plain { .. } | .FindPanes { .. } | .FindText { .. } | .Asked { .. } => {},
+    }
+}
+
+fn Core.paged(mut c: Core, move p: Page) {
+    let Page { sessions, members, inbox, next } = move p
+    c.page.inbox = move inbox
+    c.page.sessions.append_move(move sessions)
+    c.page.members.append_move(move members)
+    if !next.is_empty() {
+        let n = c.ask(.Page)
+        bphux.get_organization(mut c.out, n, next)
+        return
+    }
+    let all = std.mem.replace(mut c.page, Page {})
+    c.members = move all.members
+    let key: Vec<u8> = []
+    for s in all.sessions {
+        if s.live is .Some(id) {
+            for i in 0..c.client.sessions.len() { if c.client.sessions[i].id == id { c.client.sessions[i].name = s.name.clone() } }
+            if s.key != all.inbox && c.client.sessions.find_index({ x => x.id == id }) is .None { c.client.sessions.push(SessionRow { id, name: s.name.clone() }) }
+            if id == c.client.session.id {
+                c.client.session.name = s.name.clone()
+                c.session = s.key.clone()
+                c.ephemeral = s.ephemeral
+                key = s.layout.clone()
+            }
+        }
+    }
+    c.client.sessions.retain { x => all.sessions.any { s => s.live == .Some(x.id) } }
+    if key.is_empty() {
+        c.doc = Doc {}
+        c.place()
+        if c.again { c.refresh() }
+        return
+    }
+    let n = c.ask(.Layout)
+    bphux.get_layout(mut c.out, n, key)
+}
+
+fn Core.refused(mut c: Core, move why: Why, stale: bool, text: str) {
+    match why {
+        .Page | .Layout => {
+            c.say(.Failure, "Could not read the layout: ${text}")
+            if c.again { c.refresh() }
+        },
+        .Replace { edits, .. } => {
+            // Someone else changed the layout first: read theirs and make the change on it.
+            if stale { c.refresh(); return }
+            for _ in 0..edits { let _ = c.edits.remove(0) ?? { return } }
+            c.place()
+            c.say(.Failure, "Could not change the layout: ${text}")
+        },
+        .Create => c.say(.Failure, "Could not open a pane: ${text}"),
+        .Record { .. } | .Asked { .. } => {},
+        .FindPanes { run } => {
+            if run != c.finding_run { return }
+            c.finding = .None
+            c.say(.Failure, "Find in all panes failed: ${text}")
+        },
+        .FindText { run } => { if run == c.finding_run { c.find_text("") } },
+        .Plain { what } => c.say(.Failure, "${what}: ${text}"),
+    }
+}
+
+fn refusal(r: [u8]) -> str fails { std.Malformed } {
+    let at: u64 = 1
+    if r[0] == 2 {
+        let _ = bphux.read_uint(r, mut at, 2)?
+        return bphux.read_text(r, mut at)?
+    }
+    let tag = bphux.read_uint(r, mut at, 1)?
+    let b = bphux.read_block(r, mut at)?
+    let from: u64 = 0
+    if tag == 0 { "this client is not allowed to" }
+    else if tag == 1 { "it is gone" }
+    else if tag == 2 || tag == 3 { "it changed meanwhile" }
+    else if tag == 4 { "it is not empty" }
+    else if tag == 5 { "the server cannot do that (${bphux.read_text(b, mut from)?})" }
+    else if tag == 6 {
+        let _ = bphux.read_text(b, mut from)?
+        bphux.read_text(b, mut from)?
+    }
+    else if tag == 7 { "that name is taken" }
+    else if tag == 8 { "the server cannot tell whether it happened" }
+    else if tag == 9 { "someone else holds it" }
+    else if tag == 11 { "the server could not save it (${bphux.read_text(b, mut from)?})" }
+    else { "the server refused it" }
+}

@@ -1,0 +1,93 @@
+/// Reads what every pane on the server shows, for a search across all sessions. One pane is asked at a
+/// time, so at most one is busy answering.
+namespace bphux.state
+
+/// One pane's lines, oldest first, those that wrapped joined again.
+pub struct PaneText { pub pane: PaneId, pub session: str = "", pub lines: Vec<str> = [] }
+
+/// A search whose panes have all been read.
+pub struct Found { pub text: str, pub panes: Vec<PaneText> = [] }
+
+struct Finding { found: Found, next: u64 = 0 }
+
+fn Core.find(mut c: Core, text: str) {
+    c.finding_run += 1
+    c.finding = .Some(Finding { found: Found { text: text.clone() } })
+    let n = c.ask(.FindPanes { run: c.finding_run })
+    bphux.get_state(mut c.out, n)
+}
+
+fn Core.find_panes(mut c: Core, s: bphux.Snapshot) {
+    let panes: Vec<PaneText> = []
+    for p in s.panes {
+        if p.kind != 0 { continue }
+        let session = ""
+        if p.session is .Some(id) { if s.sessions.find_index({ x => x.id == id }) is .Some(i) { session = s.sessions[i].name.clone() } }
+        panes.push(PaneText { pane: p.id.clone(), session })
+    }
+    c.finding = match std.mem.take(mut c.finding) {
+        .Some(f) => .Some(Finding { found: Found { text: f.found.text.clone(), panes }, next: 0 }),
+        .None => .None,
+    }
+    c.find_next()
+}
+
+/// Asks the next pane, or hands over what they all said.
+fn Core.find_next(mut c: Core) {
+    let ask: Option<PaneId> = .None
+    if c.finding is .Some(f) { if f.next < f.found.panes.len() { ask = .Some(f.found.panes[f.next].pane.clone()) } } else { return }
+    if ask is .Some(pane) {
+        let n = c.ask(.FindText { run: c.finding_run })
+        bphux.get_screen(mut c.out, n, pane, FIND_ROWS)
+        return
+    }
+    c.found = match std.mem.take(mut c.finding) { .Some(f) => .Some(f.found.clone()), .None => .None }
+}
+
+/// `json` is empty for a pane this client may not read, which then has no lines.
+fn Core.find_text(mut c: Core, json: str) {
+    let lines = screen_lines(json)
+    c.finding = match std.mem.take(mut c.finding) {
+        .Some(f) => {
+            let g = f.clone()
+            if g.next < g.found.panes.len() { g.found.panes[g.next].lines = move lines }
+            g.next += 1
+            .Some(g)
+        },
+        .None => .None,
+    }
+    c.find_next()
+}
+
+/// The history rows read from each pane, the most the server gives.
+const FIND_ROWS: u32 = 10000
+
+/// The rows of a `GET_SCREEN` answer. `soft_wrap` lists those that go on in the next one.
+fn screen_lines(json: str) -> Vec<str> {
+    let v = std.json.decode<std.json.Value>(json) ?? { return [] }
+    let rows: Vec<str> = []
+    let goes_on: Vec<u64> = []
+    for part in ["scrollback", "lines"] {
+        let from = rows.len()
+        if v.get_view(part) is .Some(a) {
+            let i: u64 = 0
+            while a.at_view(i) is .Some(x) { rows.push(x.as_str() ?? ""); i += 1 }
+        }
+        if v.get_view("soft_wrap") is .Some(w) {
+            if w.get_view(part) is .Some(a) {
+                let i: u64 = 0
+                while a.at_view(i) is .Some(x) { if x.as_u64() is .Some(n) { goes_on.push(from + n) }; i += 1 }
+            }
+        }
+    }
+    let out: Vec<str> = []
+    let line = ""
+    let next: u64 = 0
+    for i in 0..rows.len() {
+        line.push(rows[i])
+        while next < goes_on.len() && goes_on[next] < i { next += 1 }
+        if next < goes_on.len() && goes_on[next] == i && i + 1 < rows.len() { continue }
+        out.push(std.mem.take(mut line))
+    }
+    out
+}

@@ -176,6 +176,9 @@ const fn ratatui_color_to_cell(color: Color) -> CellColor {
 }
 
 #[cfg(test)]
+mod golden;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::time::UNIX_EPOCH;

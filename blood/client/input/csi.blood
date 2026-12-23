@@ -1,0 +1,143 @@
+/// Whole CSI sequences to events: keys, the mouse and focus. `decode.blood` finds where one starts
+/// and ends.
+namespace bphux.input
+
+/// The parameters of a CSI sequence. `;` starts a group and `:` a value inside one. A missing number
+/// is 0, and a huge one stops at the largest.
+fn param_groups(params: [u8]) -> Vec<Vec<u32>> {
+    let groups: Vec<Vec<u32>> = []
+    let group: Vec<u32> = []
+    let n: u64 = 0
+    for b in params {
+        if b >= '0' && b <= '9' {
+            n = std.num.min(n * 10 + (b - '0').to_u64(), 4294967295)
+            continue
+        }
+        group.push(n.to_u32())
+        n = 0
+        if b != ':' { groups.push(std.mem.take(mut group)) }
+    }
+    group.push(n.to_u32())
+    groups.push(move group)
+    groups
+}
+
+fn param_list(params: [u8]) -> Vec<u32> {
+    let flat: Vec<u32> = []
+    for g in param_groups(params) { for n in g { flat.push(n) } }
+    flat
+}
+
+fn is_marker(b: u8) -> bool { b == '?' || b == '<' || b == '=' || b == '>' }
+
+/// Pushes what the sequence `ESC [ params final` means. An unknown one means nothing.
+fn read_csi(params: [u8], final: u8, mut out: Vec<Event>) {
+    let marked = params.len() > 0 && is_marker(params[0])
+    if marked && params[0] == '<' && (final == 'M' || final == 'm') {
+        let n = param_list(params[1..])
+        if n.len() < 3 { return }
+        let kind: bphux.state.MouseKind = if n[0] & 32 != 0 { .Move } else if final == 'm' { .Up } else { .Down }
+        push_mouse(kind, n[0], n[1], n[2], mut out)
+        return
+    }
+    if final == 'M' && !marked && plain_numbers(params) {
+        // urxvt's mouse report: three decimal numbers.
+        let n = param_list(params)
+        if n.len() == 3 {
+            read_old_mouse(n[0], n[1], n[2], mut out)
+            return
+        }
+    }
+    if final == 'u' {
+        read_kitty(params, mut out)
+        return
+    }
+    if final == 'n' && params.starts_with(b"?997;") {
+        out.push(.SchemeChanged)
+        return
+    }
+    let body = if marked { params[1..] } else { params }
+    if body.is_empty() && (final == 'I' || final == 'O') {
+        out.push(.Focus { gained: final == 'I' })
+        return
+    }
+    let n = param_list(body)
+    if final == '~' {
+        read_tilde(n, mut out)
+        return
+    }
+    let mods = if n.len() > 1 && n[0] == 1 { xterm_mods(n[1]) } else { 0 }
+    if final == 'Z' {
+        out.push(.Key { key: named(K_TAB, mods | SHIFT) })
+    } else if letter_key(final) is .Some(code) {
+        out.push(.Key { key: named(code, mods) })
+    }
+}
+
+fn plain_numbers(params: [u8]) -> bool {
+    for b in params { if (b < '0' || b > '9') && b != ';' && b != ':' { return false } }
+    true
+}
+
+fn read_tilde(n: Vec<u32>, mut out: Vec<Event>) {
+    if n.len() == 3 && n[0] == 27 {
+        // xterm's modifyOtherKeys. Ghostty sends it for a modified Enter, Tab or Backspace.
+        if kitty_key(n[2]) is .Some(code) {
+            out.push(.Key { key: bphux.state.Key { code, mods: xterm_mods(n[1]), unshifted: .Some(n[2]) } })
+        }
+        return
+    }
+    let mods = if n.len() > 1 { xterm_mods(n[1]) } else { 0 }
+    if tilde_key(n[0]) is .Some(code) { out.push(.Key { key: named(code, mods) }) }
+}
+
+/// `CSI key[:shifted[:base]] [; mods[:event[:text...]]] u`. A key with no place of its own on a US
+/// keyboard takes its base-layout key, so Ctrl+С on a Russian layout is Ctrl+C.
+fn read_kitty(params: [u8], mut out: Vec<Event>) {
+    let groups = param_groups(params)
+    let number = groups[0][0]
+    if number == 0 { return }
+    let .Some(code) = kitty_key(number) else { return }
+    if code == K_UNIDENTIFIED && groups[0].len() > 2 && kitty_key(groups[0][2]) is .Some(base) { code = base }
+    let mods: u32 = 1
+    let event: u32 = 1
+    let text = ""
+    if groups.len() > 1 {
+        mods = groups[1][0]
+        if groups[1].len() > 1 { event = groups[1][1] }
+        for i in 2..std.num.max(groups[1].len(), 2) {
+            let c = groups[1][i]
+            if c != 0 && is_scalar(c) { std.text.push_scalar(mut text, c) }
+        }
+    }
+    let press: bphux.state.Press = match event { 2 => .Repeat, 3 => .Release, _ => .Down }
+    out.push(.Key { key: bphux.state.Key { press, code, mods: kitty_mods(mods), text: move text, unshifted: .Some(number) } })
+}
+
+fn is_scalar(c: u32) -> bool { c < 55296 || (c > 57343 && c < 1114112) }
+
+/// `button` is xterm's: 4, 8 and 16 are shift, alt and ctrl, 64 the wheel and 128 the extra buttons.
+/// Cells count from 1.
+fn push_mouse(kind: bphux.state.MouseKind, button: u32, col: u32, row: u32, mut out: Vec<Event>) {
+    let low = button & 3
+    let named: u32 = if button & 64 != 0 { 4 + low } else if button & 128 != 0 { 8 + low } else {
+        match low { 0 => B_LEFT, 1 => B_MIDDLE, 2 => B_RIGHT, _ => B_NONE }
+    }
+
+    out.push(.Mouse { mouse: bphux.state.Mouse {
+        kind,
+        button: named,
+        mods: kitty_mods(1 + ((button >> 2) & 7)),
+        col: from_zero(col),
+        row: from_zero(row),
+    } })
+}
+
+/// The reports of X10 and urxvt: the button is offset by 32, and a release does not say which.
+fn read_old_mouse(button: u32, col: u32, row: u32, mut out: Vec<Event>) {
+    let b = if button < 32 { 0 } else { button - 32 }
+    let kind: bphux.state.MouseKind = if b & 32 != 0 { .Move } else if b & 192 == 0 && b & 3 == 3 { .Up } else { .Down }
+    push_mouse(kind, b, col, row, mut out)
+}
+
+fn from_zero(n: u32) -> u64 { if n == 0 { 0 } else { n.to_u64() - 1 } }

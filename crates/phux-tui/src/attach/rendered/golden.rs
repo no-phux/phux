@@ -1,0 +1,379 @@
+//! Frames the Blood client has to match cell for cell. The test compares what
+//! this client draws with `blood/client/screen/golden_*_tests.blood`, which
+//! the Blood tests read; `BLOOD_GOLDEN=write` rewrites those files.
+
+use std::fmt::Write as _;
+use std::time::UNIX_EPOCH;
+
+use phux_client::agent_meta::AgentMetaState;
+use phux_config::parse_with_defaults;
+
+use super::*;
+use crate::attach::paint::{SidebarEdge, SidebarReservation};
+use crate::attach::pane_state::{ExitMark, published_test_state};
+use crate::layout::{LayoutNode, SplitDir};
+use crate::render::Theme;
+use crate::render::chrome::sidebar::{AgentEntry, SessionRosterEntry, SidebarPainter};
+use crate::render::chrome::status_bar::Notice;
+use crate::render::chrome::status_bar::widgets::{
+    CellStyle as WidgetStyle, WindowBadge, WindowInfo,
+};
+use crate::render::theme::{Depth, Outer};
+use crate::test_util::window;
+
+mod overlays;
+
+const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../blood/client/screen");
+
+/// The shipped bar, with fixed words where the clock stands.
+const CONFIG: &str = r#"
+[status]
+right = [
+  { kind = "session-name", min-cols = 65, style = { fg = "theme.dim" } },
+  { kind = "time", format = " noon ", min-cols = 65, style = { fg = "theme.dim" } },
+  { kind = "button", label = "+ session", action = "new-session", min-cols = 65, style = { fg = "theme.dim" } },
+  { kind = "switch", max-cols = 64, chip = { fg = "theme.accent", bold = true } },
+]
+"#;
+
+const LEFT: &[u8] =
+    b"$ ls\r\n\x1b[1;34msrc\x1b[0m  \x1b[4mREADME\x1b[0m  \x1b[48;2;40;40;90mtall\x1b[0m\r\n$ ";
+const RIGHT: &[u8] =
+    "\x1b[31mred\x1b[0m \x1b[7mflip\x1b[0m \u{65e5}\u{672c}\r\ne\u{301} \u{1f980}!\r\n\x1b[2mfaint\x1b[0m> ".as_bytes();
+/// A colour that runs on past the pane's edge, with a wide character across it.
+const WIDE: &[u8] = "\x1b[44m0123456789012345678901234567\u{65e5}\u{672c}".as_bytes();
+
+struct Scene {
+    name: &'static str,
+    size: (u16, u16),
+    /// The strip's columns; 3 is the rail, 0 none.
+    strip: u16,
+    depth: Depth,
+    third: bool,
+    exited: bool,
+    pending: bool,
+    notice: Option<&'static str>,
+}
+
+const PLAIN: Scene = Scene {
+    name: "",
+    size: (80, 12),
+    strip: 0,
+    depth: Depth::TrueColor,
+    third: false,
+    exited: false,
+    pending: false,
+    notice: None,
+};
+
+fn scenes() -> Vec<Scene> {
+    vec![
+        Scene {
+            name: "sidebar",
+            strip: 20,
+            ..PLAIN
+        },
+        Scene {
+            name: "rail",
+            strip: 3,
+            third: true,
+            ..PLAIN
+        },
+        Scene {
+            name: "exited",
+            exited: true,
+            size: (100, 9),
+            ..PLAIN
+        },
+        Scene {
+            name: "narrow",
+            size: (44, 9),
+            depth: Depth::Ansi256,
+            ..PLAIN
+        },
+        Scene {
+            name: "mono",
+            size: (70, 8),
+            depth: Depth::Mono,
+            notice: Some("copied"),
+            ..PLAIN
+        },
+        Scene {
+            name: "pending",
+            size: (70, 14),
+            third: true,
+            depth: Depth::Ansi16,
+            pending: true,
+            ..PLAIN
+        },
+    ]
+}
+
+fn tree(third: bool) -> LayoutNode {
+    let leaf = |n| Box::new(LayoutNode::Leaf(ResourceId::local(n)));
+    let right = if third {
+        Box::new(LayoutNode::Split {
+            dir: SplitDir::Vertical,
+            ratio: 0.5,
+            left: leaf(2),
+            right: leaf(3),
+        })
+    } else {
+        leaf(2)
+    };
+    LayoutNode::Split {
+        dir: SplitDir::Horizontal,
+        ratio: 0.5,
+        left: leaf(1),
+        right,
+    }
+}
+
+fn agent(leaf: usize, name: &str, state: AgentMetaState) -> AgentEntry {
+    AgentEntry {
+        session: None,
+        session_id: None,
+        resource: None,
+        window: 1,
+        window_name: "logs".to_owned(),
+        pane: Some(leaf),
+        name: name.to_owned(),
+        state,
+        attention: state == AgentMetaState::Blocked,
+        host: None,
+        seen: false,
+        unseen: None,
+    }
+}
+
+/// The second tab's focused pane holds an agent that waits for an answer.
+fn badge(theme: &Theme) -> WindowBadge {
+    let badge = crate::render::chrome::agent_badge(theme, AgentMetaState::Blocked, true, false);
+    WindowBadge {
+        glyph: badge.glyph.to_owned(),
+        style: WidgetStyle {
+            fg: Some(crate::render::theme::color_to_string(badge.color)),
+            bold: badge.emphatic,
+            ..WidgetStyle::default()
+        },
+    }
+}
+
+/// The bar and the sidebar, told what the driver would tell them.
+fn painters(scene: &Scene, theme: &Theme) -> (StatusBarPainter, SidebarPainter) {
+    let config = parse_with_defaults(CONFIG, std::path::Path::new("golden.toml")).expect("config");
+    let windows = vec![
+        WindowInfo {
+            exited: scene.exited.then(|| "3".to_owned()),
+            ..window("edit", true)
+        },
+        WindowInfo {
+            attention: true,
+            badge: Some(badge(theme)),
+            ..window("logs", false)
+        },
+    ];
+    let mut bar = crate::settings::compose_status_bar(&config, &[])
+        .expect("bar")
+        .expect("a bar");
+    bar.set_theme(theme);
+    bar.set_windows(windows.clone());
+    bar.set_needs_you(1);
+    bar.set_prefix_pending(scene.pending);
+    if scene.exited {
+        bar.set_supervisory(Some("[ exited 3 ]".to_owned()));
+    }
+    if let Some(text) = scene.notice {
+        bar.set_notice(Notice::info(text), std::time::Instant::now());
+    }
+    let mut strip = SidebarPainter::new(*theme);
+    strip.set_windows(windows);
+    strip.set_agents(vec![
+        agent(0, "codex", AgentMetaState::Blocked),
+        agent(1, "claude", AgentMetaState::Working),
+    ]);
+    strip.set_roster(
+        [("work", true), ("home", false)]
+            .map(|(name, active)| SessionRosterEntry {
+                name: name.to_owned(),
+                active,
+                selectable: true,
+                blocked: usize::from(active),
+                ..SessionRosterEntry::default()
+            })
+            .to_vec(),
+    );
+    (bar, strip)
+}
+
+fn frame(scene: &Scene) -> RenderedFrame {
+    let theme = Theme::house(&Outer {
+        depth: scene.depth,
+        ..Outer::default()
+    });
+    let layout = LayoutState {
+        tree: Some(tree(scene.third)),
+        focus: Some(ResourceId::local(2)),
+    };
+    let sidebar = (scene.strip > 0).then_some(SidebarReservation {
+        edge: SidebarEdge::Left,
+        width: scene.strip,
+    });
+    let content = super::super::paint::content_rect(
+        scene.size,
+        Some(crate::render::chrome::status_bar::Position::Top),
+        sidebar,
+    );
+    let rects = super::super::multi_pane::compute_layout_in(&layout, content, scene.size).rects;
+    let ids: Vec<_> = (1..=if scene.third { 3 } else { 2 })
+        .map(ResourceId::local)
+        .collect();
+    let entries: Vec<_> = ids
+        .iter()
+        .zip([LEFT, RIGHT, WIDE])
+        .map(|(id, bytes)| (id, rects[id].w, rects[id].h, bytes))
+        .collect();
+    let (kernel, _, mut panes) = published_test_state(&entries);
+    panes.get_mut(&ids[0]).expect("pane").foreground = Some("zsh".to_owned());
+    panes.get_mut(&ids[1]).expect("pane").foreground = Some("nvim".to_owned());
+    for slot in panes.values_mut() {
+        slot.cwd = Some("/srv/app".to_owned());
+    }
+    if scene.exited {
+        panes.get_mut(&ids[1]).expect("pane").exited = Some(ExitMark {
+            status: Some(3),
+            signal: None,
+        });
+    }
+
+    let (mut bar, mut strip) = painters(scene, &theme);
+    let chrome = ChromeCtx {
+        sidebar,
+        status_bar: Some(&mut bar),
+        sidebar_painter: sidebar.is_some().then_some(&mut strip),
+        theme: &theme,
+        ..ChromeCtx::bare(scene.size, "work")
+    };
+    let mut frame = compose_full_frame_cells(
+        &chrome,
+        &layout,
+        &mut panes,
+        &kernel,
+        layout.focus.as_ref(),
+        UNIX_EPOCH,
+    );
+    // A snapshot leaves out two things the screen has: the ground under the
+    // blanks around a title, and that an ended pane shows no cursor.
+    let multi = super::super::multi_pane::compute_layout_in(&layout, content, scene.size);
+    let rail = super::super::paint::content_layout(
+        scene.size,
+        Some(crate::render::chrome::status_bar::Position::Top),
+        sidebar,
+    )
+    .rail;
+    let lines =
+        compose_divider_buffer(&multi, content, rail, layout.focus.as_ref(), &theme, |id| {
+            super::super::pane_state::pane_label(&kernel, &panes, id)
+        });
+    overlay_buffer(&mut frame, &lines, (0, 0), false);
+    if scene.exited {
+        frame.cursor = None;
+    }
+    frame
+}
+
+fn color(c: CellColor) -> String {
+    match c {
+        CellColor::Default => "-".to_owned(),
+        CellColor::Palette { index } => index.to_string(),
+        CellColor::Rgb { r, g, b } => format!("{r:02x}{g:02x}{b:02x}"),
+    }
+}
+
+/// `fg/bg/attributes`. A blank shows no foreground, so it has none here.
+fn style(cell: &phux_core::screen::RenderedCell) -> String {
+    let s = &cell.style;
+    let mut out = String::new();
+    let hidden = cell.grapheme.trim().is_empty() && !s.inverse && !s.underline;
+    out.push_str(&if hidden { "-".to_owned() } else { color(s.fg) });
+    let _ = write!(out, "/{}/", color(s.bg));
+    for (on, letter) in [
+        (s.bold && !hidden, 'b'),
+        (s.faint && !hidden, 'f'),
+        (s.italic && !hidden, 'i'),
+        (s.underline, 'u'),
+        (s.inverse, 'r'),
+    ] {
+        if on {
+            out.push(letter);
+        }
+    }
+    out
+}
+
+/// One line of text for each row, then one of its styles as `column style`.
+fn lines(frame: &RenderedFrame) -> Vec<String> {
+    let cursor = frame
+        .cursor
+        .as_ref()
+        .map_or_else(|| "none".to_owned(), |c| format!("{} {}", c.x, c.y));
+    let mut out = vec![format!("{} {} cursor {cursor}", frame.cols, frame.rows)];
+    for y in 0..frame.rows {
+        let (mut text, mut styles, mut last) = (String::new(), String::new(), String::new());
+        for x in 0..frame.cols {
+            let cell = frame.cell(y, x).expect("cell");
+            text.push_str(&cell.grapheme);
+            let now = style(cell);
+            if cell.grapheme.is_empty() || now == last {
+                continue;
+            }
+            let _ = write!(styles, "{x} {now} ");
+            last = now;
+        }
+        out.push(text);
+        out.push(styles.trim_end().to_owned());
+    }
+    out
+}
+
+/// A Blood source file with one function for each frame.
+fn source(frames: Vec<(&'static str, Vec<String>)>) -> String {
+    let mut out = String::from(
+        "/// Frames as the Rust client draws them, written by its test `attach::rendered::golden`\n\
+         /// (`BLOOD_GOLDEN=write`). Do not edit.\n\
+         namespace bphux.screen\n",
+    );
+    for (name, lines) in frames {
+        let _ = write!(out, "\nfn golden_{name}() -> Vec<str> {{\n    [\n");
+        for line in lines {
+            let line = line.replace('\\', "\\\\").replace('"', "\\\"");
+            let _ = writeln!(out, "        \"{line}\",");
+        }
+        out.push_str("    ]\n}\n");
+    }
+    out
+}
+
+#[test]
+fn the_blood_client_is_given_these_frames() {
+    let scenes = scenes()
+        .iter()
+        .map(|s| (s.name, lines(&frame(s))))
+        .collect();
+    for (file, now) in [
+        ("golden_data_tests.blood", source(scenes)),
+        ("golden_keys_tests.blood", source(overlays::keys())),
+        ("golden_boxes_tests.blood", source(overlays::boxes())),
+    ] {
+        let path = std::path::Path::new(DIR).join(file);
+        if std::env::var_os("BLOOD_GOLDEN").is_some_and(|v| v == "write") {
+            std::fs::write(&path, &now).expect("write the golden frames");
+        }
+        let held = std::fs::read_to_string(&path).expect("read the golden frames");
+        assert!(
+            held == now,
+            "this client draws other frames than {file} holds. If that is meant, run the test \
+             with BLOOD_GOLDEN=write, then `blood test screen/` in blood/client."
+        );
+    }
+}

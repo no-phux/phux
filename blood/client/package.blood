@@ -4,6 +4,9 @@ Package {
     name: "bphux"
     version: "0.1.0"
     entry: "bphux.main"
-    deps: [Dep { name: "vt", source: .Blood, caps: [.Env] }]
+    deps: [
+        Dep { name: "toml", source: .Blood, caps: [] }
+        Dep { name: "vt", source: .Blood, caps: [.Env] }
+    ]
     ffi: Ffi {}
 }

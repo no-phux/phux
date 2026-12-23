@@ -7,6 +7,7 @@ pub const ATTACH: u8 = 2
 pub const INPUT_KEY: u8 = 16
 pub const HELLO_OK: u8 = 128
 pub const ATTACHED: u8 = 129
+pub const DETACHED: u8 = 130
 pub const ATTACH_READY: u8 = 131
 pub const RESOURCE_OUTPUT: u8 = 144
 pub const RESOURCE_CLOSED: u8 = 161
@@ -14,7 +15,12 @@ pub const BOOTSTRAP_BEGIN: u8 = 147
 pub const BOOTSTRAP_CHUNK: u8 = 148
 pub const BOOTSTRAP_READY: u8 = 149
 pub const BOOTSTRAP_TOMBSTONE: u8 = 151
+pub const BELL: u8 = 176
+pub const EVENT: u8 = 179
 pub const ERROR: u8 = 193
+pub const COMMAND_RESULT: u8 = 194
+pub const METADATA_CHANGED: u8 = 208
+pub const METADATA_VALUE: u8 = 209
 
 /// Largest frame either side may send, type byte included.
 pub const MAX_FRAME: u64 = 16777216
@@ -79,6 +85,8 @@ pub fn hello(mut out: std.bytes.Bytes, name: str) {
     put_field(mut body, 3, be(0, 2))
     put_field(mut body, 4, be(0, 2))
     put_field(mut body, 5, caps)
+    // This client reaches the clipboard of the person at it.
+    put_field(mut body, 15, [1])
     put_frame(mut out, HELLO, body)
 }
 

@@ -1,0 +1,26 @@
+/// The person's terminal: raw while the client runs, and put back on every way out.
+namespace bphux.net
+
+/// Alternate screen, no cursor until one is drawn, the window title put by,
+/// and a question about the terminal's own colours.
+const ENTER: str = "\x1b[22;2t\x1b[?1049h\x1b[?25l\x1b[2J\x1b]10;?\x07\x1b]11;?\x07"
+
+/// Undoes `ENTER` and whatever reports are on. Those go first: some belong to the alternate screen.
+fn leaving() -> str { "\x1b[?2026l${bphux.input.modes_off()}\x1b]112\x07\x1b[0m\x1b[?25h\x1b[?1049l\x1b[23;2t" }
+
+pub struct Terminal { mode: std.sys.TtyMode }
+
+/// `modes` turns on the reports the input reads. The way back is registered first, so a trap or a
+/// signal in between leaves a usable terminal.
+pub fn Terminal.enter(input: std.os.Fd, output: std.os.Fd, modes: str) -> Terminal needs { std.os.Libc, std.os.ExitCleanup, std.sys.Tty } fails { std.sys.IoError, std.os.Errno } {
+    let _ = std.os.ExitCleanup.register(output.borrow().raw_fd(), std.bytes.of_str(leaving()), input.borrow().raw_fd(), 0)?
+    let mode = std.sys.Tty.raw_mode(input)?
+    std.os.write_all(output, std.bytes.of_str("${ENTER}${modes}"))?
+    Terminal { mode }
+}
+
+pub fn Terminal.leave(t: Terminal, input: std.os.Fd, output: std.os.Fd) needs { std.os.Libc, std.os.ExitCleanup, std.sys.Tty } {
+    let _ = std.os.ExitCleanup.clear()
+    std.os.write_all(output, std.bytes.of_str(leaving())) ?? {}
+    std.sys.Tty.restore(input, t.mode) ?? {}
+}

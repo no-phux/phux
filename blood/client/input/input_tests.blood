@@ -1,0 +1,146 @@
+/// Keys, from bytes to what the client then is.
+namespace bphux.input
+
+test "typing goes to the program and a bound key does not" {
+    let r = Rig.new("")
+    r.send("ls\r")
+    std.test.assert_eq("typed", r.typed(), "ls<58>")
+    r.send("a\x01ob")
+    assert r.typed() == "ab" && r.core.client.focus() is .Some(p) && p == pid(2)
+    r.send("\x01")
+    assert r.typed() == "" && r.core.client.pending == "C-a"
+    r.send("~x")
+    assert r.typed() == "~x" && r.core.client.pending == ""
+}
+
+test "one read asks about the pane the keys before it chose" {
+    let r = Rig.new("")
+    r.send("\x01o\x01xy")
+    assert r.did.any({ a => if a is .ClosePane { pane } { pane == pid(2) } else { false } })
+    assert r.core.client.overlay is .None
+    r.send("\x01x\r")
+    assert !r.did.any({ a => a is .ClosePane { .. } }) && r.core.client.overlay is .None
+}
+
+test "a lone escape waits for silence, then is the program's" {
+    let r = Rig.new("")
+    r.send("\x1b")
+    assert r.typed() == "" && r.input.wake() is .Some(at) && at == r.now + 10000000
+    r.wait(10)
+    std.test.assert_eq("escape", r.typed(), "<120>")
+    assert r.input.wake() is .None
+}
+
+test "the which-key list opens after a pause and a key both closes it and counts" {
+    let r = Rig.new("")
+    r.send("\x01")
+    r.wait(399)
+    assert r.core.client.overlay is .None
+    r.wait(1)
+    assert r.core.client.overlay is .Some(o) && o is .WhichKey
+    r.send("o")
+    assert r.core.client.overlay is .None && r.core.client.focus() is .Some(p) && p == pid(2)
+    r.send("\x01")
+    r.wait(400)
+    r.send("\x1b")
+    r.wait(10)
+    assert r.core.client.overlay is .None && r.core.client.pending == "" && r.typed() == ""
+    let off = Rig.new("[keybindings]\nwhich-key = false")
+    off.send("\x01")
+    assert off.input.wake() is .None
+}
+
+test "a key mode shows its name and leaves on escape" {
+    let r = Rig.new("")
+    r.send("\x01R")
+    assert r.core.client.mode == "resize"
+    r.send("lq")
+    assert r.typed() == "" && r.did.any({ a => if a is .ResizePane { cells, .. } { cells == 1 } else { false } })
+    r.send("\x1b")
+    r.wait(10)
+    assert r.core.client.mode == ""
+}
+
+test "an action this client lacks is named" {
+    let r = Rig.new("[keybindings.global]\nF5 = { action = \"popup\", command = \"htop\" }")
+    r.send("\x1b[15~")
+    assert r.did.any({ a => if a is .Unsupported { name } { name == "popup" } else { false } })
+    assert r.core.client.notices.len() == 1 && r.core.client.notices[0].text.contains("popup")
+}
+
+test "a menu filters, moves and runs" {
+    let r = Rig.new("")
+    r.send("\x01:")
+    assert r.core.client.overlay is .Some(o) && o is .Menu { rows, .. } && rows.len() > 30
+    r.send("zoom")
+    assert r.core.client.overlay is .Some(o) && o is .Menu { filter, .. } && filter == "zoom"
+    r.send("\r")
+    assert r.core.client.overlay is .None && r.core.client.tabs[0].zoomed
+    r.send("\x01w\x1b[B\r")
+    assert r.core.client.active == 1
+}
+
+test "a prompt starts with the name and edits it" {
+    let r = Rig.new("")
+    r.core.client.tabs[0].name = "old"
+    r.send("\x01,")
+    assert r.core.client.overlay is .Some(o) && o is .Prompt { text, cursor, .. } && text == "old" && cursor == 3
+    r.send("\x15new\x1b[200~er\n\x1b[201~\r")
+    assert r.did.any({ a => if a is .RenameTab { name } { name == "newer" } else { false } })
+    r.send("\x01,\x15\r")
+    assert !r.did.any({ a => a is .RenameTab { .. } }) && r.core.client.overlay is .None
+}
+
+test "a paste that would run asks first" {
+    let r = Rig.new("")
+    r.send("\x1b[200~plain\x1b[201~")
+    assert r.did.len() == 1 && r.did[0] is .Paste { text } && text == b"plain".to_vec()
+    r.send("\x1b[200~rm x\n\x1b[201~")
+    assert r.core.client.overlay is .Some(o) && o is .Confirm { text, .. } && text.contains("press Enter")
+    r.send("\r")
+    assert r.core.client.overlay is .None && !r.did.any({ a => a is .Paste { .. } })
+    r.send("\x1b[200~rm x\n\x1b[201~y")
+    assert r.did.any({ a => if a is .Paste { text } { text == b"rm x\n".to_vec() } else { false } })
+    r.print(1, "\x1b[?2004h")
+    r.send("\x1b[200~a\nb\x1b[201~")
+    assert r.did.len() == 1 && r.did[0] is .Paste { .. }
+    // Pane 2 is typed into as well, and has not asked for whole pastes.
+    r.core.client.sync_panes = true
+    r.send("\x1b[200~a\nb\x1b[201~")
+    assert r.core.client.overlay is .Some(o) && o is .Confirm { .. }
+}
+
+test "a pane whose program ended takes only the key that closes it" {
+    let r = Rig.new("")
+    r.core.client.panes[0].ended = .Some(bphux.state.Ended { status: .Some(1) })
+    r.send("abc\x1b[200~x\x1b[201~")
+    assert r.did.is_empty()
+    r.send("\r")
+    assert r.did.len() == 1 && r.did[0] is .ClosePane { pane } && pane == pid(1)
+}
+
+test "pane numbers take a digit" {
+    let r = Rig.new("")
+    r.send("\x01i2")
+    assert r.core.client.overlay is .None && r.core.client.focus() is .Some(p) && p == pid(2)
+    r.send("\x01i9")
+    assert r.core.client.overlay is .None && r.core.client.focus() is .Some(p) && p == pid(2)
+}
+
+test "any bytes, in any pieces, over the whole client" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    let parts = ["\x01", "\x1b", "[", ":", "x", "y", "\r", "v", "/", "l", "\x1b[A", "\x1b[200~", "\x1b[201~", "a\nb", "\x1b[<0;5;5M", "\x1b[<32;60;9M", "\x1b[<0;60;9m",
+        "\x1b[<64;9;9M", "\x1b[<2;50;3M", "R", "w", "i", "2", "G", "g", "$", "%", "y", "q", "é", "\x1b[41;5M", "\x01[", "\x1b[<0;41;5M", "\x1b[<0;20;25M"]
+    let r = Rig.new("")
+    for n in [1u64, 2, 3] { r.print(n, "\x1b[Hone (two)\r\n\r\nthree\r\nfour\r\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nlast line") }
+    for _ in 0..400 {
+        let text = ""
+        for _ in 0..t.pick(4) + 1 { text.push(parts[t.pick(parts.len())]) }
+        r.send(text)
+        if t.pick(6) == 0 { r.wait(500) }
+        if r.core.client.copy is .Some(c) {
+            let p = r.core.client.pane(c.pane) ?? break
+            assert c.cursor.row < p.replica.screen.total_rows() && c.cursor.col < p.replica.screen.cols()
+        }
+    }
+}
