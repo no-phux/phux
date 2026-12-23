@@ -80,7 +80,16 @@ fn Input.mouse(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, m: b
             if m.kind is .Down && m.button == B_LEFT { i.drag = .Divider { path: path.clone(), upright, area } }
         },
         .Session { name } if m.kind is .Down && m.button == B_RIGHT => i.out.push(session_actions_of(c, name)),
-        _ => { if m.kind is .Down && m.button == B_LEFT { i.choose(c, hit) } },
+        .Tab { index } if m.kind is .Down && m.button == B_RIGHT => {
+            if index >= c.tabs.len() { return }
+            i.out.push(.SelectTab { index })
+            i.out.push(tab_actions(c, index, i.map))
+        },
+        _ => {
+            if !(m.kind is .Down) { return }
+            if m.button == B_LEFT { i.choose(c, hit) }
+            if m.button == B_RIGHT && !bphux.screen.holds(s.area(c), m.col, m.row) { i.out.push(chrome_actions(c, i.map)) }
+        },
     }
 }
 

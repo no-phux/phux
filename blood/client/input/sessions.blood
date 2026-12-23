@@ -39,7 +39,7 @@ fn delete_session(c: bphux.state.Client, a: Named) -> bphux.state.Action {
 /// What can be done with a session without going to it first.
 fn session_actions(c: bphux.state.Client, a: Named) -> bphux.state.Action {
     let name = a.str_arg("name") ?? return unsupported("session-actions without a name")
-    let switch: bphux.state.Action = if a.args.any({ e => e.key == "host" }) { unsupported("switch-session with a host, tab or pane") } else { .SwitchSession { name: name.clone() } }
+    let switch: bphux.state.Action = if a.args.any({ e => e.key == "host" }) { unsupported("switch-session with a host") } else { .SwitchSession { name: name.clone() } }
     menu("Session ${quoted(name)}", [
         bphux.state.Choice { label: "Switch to session", action: switch },
         bphux.state.Choice { label: "Kill session…", action: kill_session(c, a) },
