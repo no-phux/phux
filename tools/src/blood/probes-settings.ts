@@ -5,7 +5,7 @@ import { answered, ready, type Probe } from "./probe.ts";
 import { expect, until, type Client } from "./rig.ts";
 
 const configOf = (c: Client): string =>
-  readFileSync(join(c.server.folder, "config/phux/config.toml"), "utf8");
+  readFileSync(join(c.folder, "config/phux/config.toml"), "utf8");
 
 async function holds(c: Client, text: string, what: string): Promise<void> {
   await until(() => configOf(c).includes(text), what, { show: () => configOf(c) });
@@ -19,7 +19,7 @@ export const SETTINGS: Record<string, Probe> = {
     async run(c) {
       await ready(c);
       appendFileSync(
-        join(c.server.folder, "config/phux/config.toml"),
+        join(c.folder, "config/phux/config.toml"),
         "\n# mine\n[sidebar]\nwidth = 24 # narrow\n",
       );
       // Typed in one go: what follows the key is for the page, not for the shell.

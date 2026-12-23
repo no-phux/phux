@@ -99,36 +99,6 @@ fn session_menu(c: bphux.state.Client) -> bphux.state.Action {
     menu("Go to session", move rows, here)
 }
 
-/// The rows a filter leaves, best first, as indexes into `rows`. Every word typed must be in the
-/// label: the start of a word is best, then anywhere, then its letters in order.
-pub fn matching(rows: Vec<bphux.state.Choice>, filter: str) -> Vec<u64> {
-    let words = std.text.ascii_lower_str(filter).split_whitespace()
-    let found: Vec<(u64, u64)> = []
-    for i in 0..rows.len() {
-        let label = std.text.ascii_lower_str(rows[i].label)
-        let cost: u64 = 0
-        let all = true
-        for w in words { if word_cost(label, w) is .Some(n) { cost += n } else { all = false } }
-        if all { found.push((cost, i)) }
-    }
-    found.sort_by { (a: (u64, u64), b: (u64, u64)) -> std.Ordering => if a.0 == b.0 { a.1.cmp(b.1) } else { a.0.cmp(b.0) } }
-    [f.1 for f in found]
-}
-
-fn word_cost(label: str, word: str) -> Option<u64> {
-    if label.starts_with(word) { return .Some(0) }
-    if label.contains(" ${word}") { return .Some(1) }
-    if label.contains(word) { return .Some(2) }
-    let rest: view str = label
-    for c in word.chars() {
-        let n: u32 = c
-        let one = std.text.from_scalar(n)
-        let at = rest.find(one) ?? return .None
-        rest = rest[at + one.len()..]
-    }
-    .Some(3)
-}
-
 /// The panes `source` can go beside. `.None` when it is the only one.
 fn move_menu(c: bphux.state.Client, source: bphux.state.PaneId) -> Option<bphux.state.Action> {
     let rows: Vec<bphux.state.Choice> = []

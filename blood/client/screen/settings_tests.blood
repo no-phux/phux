@@ -32,3 +32,7 @@ test "the open section is among the tabs, however narrow" {
         for t in tabs { assert t.1 + t.2 <= w }
     }
 }
+
+test "a narrow page keeps the hint of what Enter does" {
+    for c in [(100u64, 7u64, "⏎ edit · ←→ step · tab section · del reset · esc"), (60, 6, "⏎ edit · tab section · esc"), (36, 6, "⏎ edit · esc"), (10, 6, "⏎ edit · esc")] { std.test.assert_eq("${c.0}: ${settings_keys(c.0, c.1)}", settings_keys(c.0, c.1), c.2) }
+}

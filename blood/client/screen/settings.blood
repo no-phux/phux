@@ -132,6 +132,12 @@ fn setting_detail(p: bphux.state.SettingsPage, s: Option<bphux.state.Setting>, w
     out
 }
 
+/// The longest of the hints that leaves the count its room.
+fn settings_keys(w: u64, count: u64) -> str {
+    for keys in ["⏎ edit · ←→ step · tab section · del reset · esc", "⏎ edit · tab section · esc"] { if count + width(keys) + 7 <= w { return keys.clone() } }
+    "⏎ edit · esc"
+}
+
 fn draw_settings(mut f: Frame, look: Look, area: bphux.state.Rect, home: str, p: bphux.state.SettingsPage) {
     let t = look.theme
     let at = settings_place(area, look)
@@ -140,8 +146,8 @@ fn draw_settings(mut f: Frame, look: Look, area: bphux.state.Rect, home: str, p:
     let rows = bphux.input.settings_rows(p)
     let chosen = std.num.min(p.chosen, rows.len() - std.num.min(rows.len(), 1))
     let typing = p.typing is .Some(_)
-    let keys = if typing { "⏎ save · esc" } else { "⏎ edit · ←→ step · tab section · del reset · esc" }
-    draw_box(mut f, t, r, "Settings", if rows.is_empty() { "" } else { "${chosen + 1} of ${rows.len()}" }, keys)
+    let count = if rows.is_empty() { "" } else { "${chosen + 1} of ${rows.len()}" }
+    draw_box(mut f, t, r, "Settings", count, if typing { "⏎ save · esc" } else { settings_keys(r.w, width(count)) })
     let end = at.x + at.w
     let to = f.write(at.x, r.y + 1, end, "> ", sheet(t, DIM))
     let to = f.write(to, r.y + 1, end, p.query, sheet(t, TEXT))
