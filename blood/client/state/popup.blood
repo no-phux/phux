@@ -39,9 +39,16 @@ fn Core.spawned(mut c: Core, body: [u8]) fails { std.Malformed } {
     let n = bphux.uint(body, 1).to_u32()
     let .Some(at) = c.waiting.find_index({ w => w.request == n }) else { return }
     let w = c.waiting.remove(at) ?? { return }
-    let .Popup { title, hold } = w.why else { return }
     let r = bphux.field(body, 2) ?? b""
     let from: u64 = 1
+    if w.why is .Spawn { host, berth } {
+        if r.len() > 0 && r[0] == 0 { c.spawned_far(host, berth.clone(), .Some(bphux.read_pane(r, mut from)?), ""); return }
+        let said = "the machine refused"
+        if r.len() > 2 && r[0] == 1 { from = 2; said = bphux.read_text(r, mut from) ?? "the machine refused" }
+        c.spawned_far(host, berth.clone(), .None, said)
+        return
+    }
+    let .Popup { title, hold } = w.why else { return }
     if r.len() == 0 || r[0] != 0 {
         // Only a spawn that failed says more than its kind.
         let why = "the server refused"

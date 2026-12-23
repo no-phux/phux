@@ -1,0 +1,76 @@
+namespace bphux.state
+
+/// The last thing asked, answered with success, or refused with `code`.
+fn told(mut c: Core, request: u32, code: Option<u64>) {
+    let r = std.bytes.Bytes.new()
+    if code is .Some(n) {
+        r.push_byte(2)
+        r.push_bytes(bphux.be(n, 2))
+        bphux.put_text(mut r, "satellite edge is unreachable: gone")
+    } else { r.push_byte(0) }
+    let ok: Option<bool> = try { c.answer(request, r)?; true }
+    assert ok == .Some(true)
+}
+
+/// The request that waits to open a pane, or 0.
+fn opening_now(c: Core) -> u32 {
+    for w in c.waiting { if w.why is .Open { .. } { return w.request } }
+    0
+}
+
+fn tabs_with(c: Core, id: PaneId) -> u64 {
+    let n: u64 = 0
+    for t in c.client.tabs { if t.root.holds(id) { n += 1 } }
+    n
+}
+
+const FAR: PaneId = PaneId { host: "edge", id: 5 }
+
+test "a pane of a linked machine opens in a tab once it answers" {
+    let c = a_core()
+    let before = c.client.tabs.len()
+    c.act(.OpenPane { pane: FAR, dir: .None, name: "edge/work" })
+    let n = opening_now(c)
+    assert n != 0 && c.client.tabs.len() == before && c.pane_at(FAR) is .Some(_)
+    // Asking again meanwhile is the same wish, and a layout that comes meanwhile keeps the pane.
+    c.act(.OpenPane { pane: FAR, dir: .None, name: "edge/work" })
+    c.place()
+    assert opening_now(c) == n && c.pane_at(FAR) is .Some(_)
+    told(mut c, n, .None)
+    assert c.client.tabs.len() == before + 1 && c.focused() == .Some(FAR) && c.client.tabs[before].name == "edge/work"
+    c.act(.SelectTab { index: 0 })
+    c.act(.OpenPane { pane: FAR, dir: .None, name: "" })
+    assert c.focused() == .Some(FAR) && tabs_with(c, FAR) == 1 && opening_now(c) == 0
+}
+
+test "one that cannot be reached opens marked, and one refused does not open" {
+    let c = a_core()
+    c.act(.OpenPane { pane: FAR, dir: .Some(.Vertical), name: "" })
+    told(mut c, opening_now(c), .Some(UNREACHABLE))
+    let i = c.pane_at(FAR) ?? { assert false; return }
+    assert c.client.panes[i].down && c.focused() == .Some(FAR) && last(c).starts_with("could not open a pane on edge")
+    let d = a_core()
+    let before = d.client.tabs.len()
+    d.act(.OpenPane { pane: FAR, dir: .None, name: "x" })
+    told(mut d, opening_now(d), .Some(3))
+    assert d.pane_at(FAR) is .None && d.client.tabs.len() == before && last(d).starts_with("could not open x on edge")
+}
+
+test "a shell started on another machine goes beside the pane it was asked from" {
+    let c = a_core()
+    let from = c.focused() ?? { assert false; return }
+    c.act(.SplitOn { dir: .Horizontal, host: "edge", cwd: "/srv" })
+    let r = std.bytes.Bytes.new()
+    r.push_byte(0)
+    r.push_bytes(bphux.pane_bytes(FAR))
+    answer_spawn(mut c, r)
+    assert tabs_with(c, FAR) == 0
+    told(mut c, opening_now(c), .None)
+    assert c.focused() == .Some(FAR) && c.client.tabs[c.client.active].root.holds(from)
+    // From there a new tab goes there too.
+    let asked = c.waiting.len()
+    c.act(.NewTab)
+    assert c.waiting.len() == asked + 1 && c.waiting[asked].why is .Spawn { host, .. } && host == "edge"
+    answer_spawn(mut c, [1, 1, 0, 0, 0, 2, 110, 111])
+    assert last(c) == "could not open a pane on edge: no"
+}

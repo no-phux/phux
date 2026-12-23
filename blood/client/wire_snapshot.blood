@@ -27,6 +27,7 @@ pub struct Snapshot {
     pub panes: Vec<SnapPane> = [],
     pub session: u32 = 0,
     pub focus: bphux.state.PaneId = bphux.state.PaneId { id: 0 },
+    pub machines: Vec<bphux.state.Machine> = [],
 }
 
 pub fn read_snapshot(b: [u8]) -> Snapshot fails { std.Malformed } {
@@ -59,12 +60,29 @@ pub fn read_snapshot(b: [u8]) -> Snapshot fails { std.Malformed } {
     out.focus = read_pane(b, mut at)?
     // What follows was added over time, each part present only when a later one is or it has rows.
     if at < b.len() { read_facets(b, mut at, mut out)? }
-    // Linked machines, sessions kept when empty, listeners.
-    if at < b.len() { for _ in 0..read_uint(b, mut at, 4)? { let _ = read_block(b, mut at)? } }
+    if at < b.len() { for _ in 0..read_uint(b, mut at, 4)? { out.machines.push(read_machine(read_block(b, mut at)?)?) } }
+    // Sessions kept when empty, listeners.
     if at < b.len() { for _ in 0..read_uint(b, mut at, 4)? { let _ = read_block(b, mut at)? } }
     if at < b.len() { let _ = read_opt_text(b, mut at)? }
     if at < b.len() { read_extension(read_block(b, mut at)?, mut out)? }
     out
+}
+
+fn read_machine(r: [u8]) -> bphux.state.Machine fails { std.Malformed } {
+    let i: u64 = 0
+    let m = bphux.state.Machine { host: read_text(r, mut i)?, away: read_some(r, mut i)? }
+    if m.away { let _ = read_text(r, mut i)? }
+    for _ in 0..read_uint(r, mut i, 4)? {
+        let s = read_block(r, mut i)?
+        let at: u64 = 4
+        let name = read_text(s, mut at)?
+        let _ = read_uint(s, mut at, 8)?
+        let tabs = read_uint(s, mut at, 2)?
+        let panes = read_uint(s, mut at, 2)?
+        let clients = read_uint(s, mut at, 2)?
+        m.sessions.push(bphux.state.FarSession { name, tabs, panes, clients, pane: if read_some(s, mut at)? { .Some(read_pane(s, mut at)?) } else { .None } })
+    }
+    m
 }
 
 fn read_facets(b: [u8], mut at: u64, mut out: Snapshot) fails { std.Malformed } {

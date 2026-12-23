@@ -6,7 +6,11 @@ import { echoCheck, overLimits, summary } from "./echo.ts";
 import { liveCheck } from "./live.ts";
 import { pointerCheck } from "./live-pointer.ts";
 import { besideCheck } from "./live-beside.ts";
+import { linkedCheck } from "./live-linked.ts";
 import { talkCheck } from "./live-talk.ts";
+import { outerCheck } from "./outer.ts";
+import { exitCheck } from "./outer-exits.ts";
+import { realCheck } from "./outer-real.ts";
 import { PROBES, runProbes } from "./run.ts";
 
 export const commands: Record<string, Command> = {
@@ -17,7 +21,7 @@ export const commands: Record<string, Command> = {
     async run(args) {
       const [client, phux, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      for (const check of [besideCheck, talkCheck, pointerCheck, liveCheck]) {
+      for (const check of [besideCheck, talkCheck, linkedCheck, pointerCheck, liveCheck]) {
         await check(required(client, "CLIENT"), required(phux, "PHUX"), (line) => {
           console.log(line);
         });
@@ -43,6 +47,47 @@ export const commands: Record<string, Command> = {
       const over = overLimits(all);
       for (const line of over) console.log(`over  ${line}`);
       return over.length === 0 ? 0 : 1;
+    },
+  },
+  "blood-outer": {
+    summary: "Type the same at the Blood client and the Rust one in the same outer terminals",
+    usage: "CLIENT PHUX [PART...]",
+    help: "PART picks the cases whose name has it. It fails when a pane got something else.",
+    async run(args) {
+      const [client, phux, ...only] = args;
+      const clients = { rust: required(phux, "PHUX"), blood: required(client, "CLIENT") };
+      const differ = await outerCheck(clients, only, (line) => {
+        console.log(line);
+      });
+      return differ === 0 ? 0 : 1;
+    },
+  },
+  "blood-outer-real": {
+    summary: "The same in real terminals, on displays nobody looks at",
+    usage: "CLIENT PHUX [TERMINAL...]",
+    help:
+      "OUTER_WAYLAND and OUTER_X11 name scripts that run a command on a sway without a screen and\n" +
+      "on an Xvfb. TERMINAL is foot, kitty, alacritty or xterm.",
+    async run(args) {
+      const [client, phux, ...only] = args;
+      const clients = { rust: required(phux, "PHUX"), blood: required(client, "CLIENT") };
+      const wrong = await realCheck(clients, only, (line) => {
+        console.log(line);
+      });
+      return wrong === 0 ? 0 : 1;
+    },
+  },
+  "blood-exits": {
+    summary: "Leave both clients in every way and look at the terminal they were in",
+    usage: "CLIENT PHUX",
+    help: "It fails when the Blood client leaves a mode, a setting or an answer behind.",
+    async run(args) {
+      const [client, phux] = args;
+      const clients = { rust: required(phux, "PHUX"), blood: required(client, "CLIENT") };
+      const traces = await exitCheck(clients, (line) => {
+        console.log(line);
+      });
+      return traces === 0 ? 0 : 1;
     },
   },
   "blood-tui-probe": {

@@ -75,6 +75,9 @@ pub struct Pane {
     pub agent_state: str = "",
     /// Its agent wants attention, whatever its state.
     pub urgent: bool = false,
+    /// The two reasons for that.
+    high: bool = false,
+    asks_there: bool = false,
     /// The terminal itself. Draw `replica.screen` when `replica.drawable()`.
     pub replica: bphux.Replica,
     /// Rows scrolled back from the live screen.
@@ -291,6 +294,8 @@ pub struct Client {
     /// Panes of other sessions whose agent waits for the person, and their session.
     pub waiting: Vec<(PaneId, str)> = [],
     pub far_agents: Vec<FarAgent> = [],
+    /// The machines this server is linked to.
+    pub machines: Vec<Machine> = [],
 }
 
 @derive(Copy, Eq, Show)
@@ -373,6 +378,11 @@ pub enum Action {
     NewTab,
     /// In that directory, on that satellite or, with none, the server's machine.
     NewTabIn { cwd: str, host: str },
+    /// A tab for a pane that runs already, such as a linked machine's, or half of the focused one
+    /// with `dir`. A pane that is here already is gone to. `name` is the new tab's.
+    OpenPane { pane: PaneId, dir: Option<SplitDir>, name: str },
+    /// Splits the focused pane with a shell on that satellite, in `cwd` or its home.
+    SplitOn { dir: SplitDir, host: str, cwd: str },
     CloseTab { index: u64 },
     SelectTab { index: u64 },
     NextTab,
