@@ -153,7 +153,7 @@ export async function besideCheck(
     await step("folders are listed", () => text().includes("Open a new tab here"));
     keys("deeper");
     keys("Enter");
-    await step("one is gone into", () => /New tab in folder[^\n]*deeper/.test(text()));
+    await step("one is gone into", () => /places\/deeper .*select/.test(text()));
     keys("Enter");
     await step("and a tab opened there", () => server.panes(WORK).length === 2);
     keys("pwd", "Enter");
