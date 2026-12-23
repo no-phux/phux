@@ -96,15 +96,6 @@ fn cursor_in(p: bphux.state.Pane, r: bphux.state.Rect) -> Option<Cursor> {
     .Some(Cursor { x: inner.x + c.col, y: inner.y + c.row, code })
 }
 
-/// Copy mode's cursor, a steady block on the pane's own rows.
-fn copy_cursor(p: bphux.state.Pane, r: bphux.state.Rect, at: bphux.state.Pos) -> Option<Cursor> {
-    let t: view vt.Terminal = p.replica.screen
-    let inner = letterbox(r, t.cols(), t.rows())
-    let top = top_row(p)
-    if at.row < top || at.row - top >= inner.h || at.col >= inner.w { return .None }
-    .Some(Cursor { x: inner.x + at.col, y: inner.y + at.row - top, code: 2 })
-}
-
 /// Whether a cell is on the ring around the focused pane, corners included.
 fn on_ring(r: bphux.state.Rect, x: u64, y: u64) -> bool {
     let left = if r.x > 0 { r.x - 1 } else { 0 }
@@ -230,7 +221,8 @@ fn draw_tab(mut f: Frame, t: Theme, c: bphux.state.Client, tiling: Tiling, a: Ar
             if copy.pane == tile.pane {
                 copying = true
                 marks.selection = .Some(Span.of(copy))
-                f.cursor = copy_cursor(p, r, copy.cursor)
+                // The selection marks the place.
+                f.cursor = .None
             }
         }
         if p.replica.drawable() {

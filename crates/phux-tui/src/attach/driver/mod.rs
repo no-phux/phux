@@ -21,7 +21,7 @@ mod loop_state;
 mod main_loop;
 pub mod native;
 mod orphans;
-mod overlay_paint;
+pub(in crate::attach) mod overlay_paint;
 mod session_io;
 mod session_switch;
 mod subscriptions;

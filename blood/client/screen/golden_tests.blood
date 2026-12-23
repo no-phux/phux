@@ -14,7 +14,7 @@ right = [
 
 const LEFT_OUTPUT: str = "$ ls\r\n\x1b[1;34msrc\x1b[0m  \x1b[4mREADME\x1b[0m  \x1b[48;2;40;40;90mtall\x1b[0m\r\n$ "
 const RIGHT_OUTPUT: str = "\x1b[31mred\x1b[0m \x1b[7mflip\x1b[0m 日本\r\ne\u{301} 🦀!\r\n\x1b[2mfaint\x1b[0m> "
-const WIDE_OUTPUT: str = "\x1b[44m0123456789012345678901234567日本"
+const WIDE_OUTPUT: str = "\x1b[44m012345678901234567890123456日本"
 
 fn color_text(c: vt.PackedColor) -> str {
     match c.to_color() {
@@ -75,10 +75,17 @@ fn differences(name: str, ours: Vec<str>, theirs: Vec<str>) -> str {
     out
 }
 
-struct Scene { cols: u64 = 80, rows: u64 = 12, strip: u64 = 0, depth: Depth = .True, third: bool = false, exited: bool = false, pending: bool = false, notice: str = "" }
+struct Scene { cols: u64 = 80, rows: u64 = 12, strip: u64 = 0, depth: Depth = .True, third: bool = false, exited: bool = false, pending: bool = false, notice: str = "", mirrored: bool = false, light: bool = false, over: Over = .Nothing }
+
+@derive(Copy, Eq)
+enum Over { Nothing, Copy, Numbers, Alarm }
 
 fn staged(s: Scene) -> Vec<str> {
-    let screen = Screen.new("${GOLDEN_CONFIG}\n[sidebar]\nrail = ${s.strip == 3}\n", Outer { depth: s.depth })
+    let config = "${GOLDEN_CONFIG}\n[sidebar]\nrail = ${s.strip == 3}\n"
+    let outer = Outer { depth: s.depth }
+    if s.mirrored { config = config.replace("[status]", "[status]\nposition = \"bottom\"").replace("[sidebar]", "[sidebar]\nposition = \"right\"") }
+    if s.light { outer.background = .Some(house_look(false).ground) }
+    let screen = Screen.new(config, outer)
     let c = bphux.state.Client.new(s.cols, s.rows)
     c.connection = .Attached
     c.session = bphux.state.SessionRow { id: 1, name: "work" }
@@ -106,6 +113,12 @@ fn staged(s: Scene) -> Vec<str> {
     if s.exited { c.panes[1].ended = .Some(bphux.state.Ended { status: .Some(3) }) }
     if s.pending { c.pending = "C-a" }
     if !s.notice.is_empty() { c.notices.push(bphux.state.Notice { level: .Info, text: s.notice.clone(), until_ns: 0 }) }
+    match s.over {
+        .Nothing => {},
+        .Copy => { c.copy = .Some(bphux.state.Copy { pane: c.panes[1].id.clone(), cursor: bphux.state.Pos { row: 0, col: 4 }, anchor: .Some(bphux.state.Pos { row: 0, col: 1 }) }) },
+        .Numbers => { c.overlay = .Some(.PaneNumbers) },
+        .Alarm => { c.connection = .Lost { why: "closed", tries: 2 } },
+    }
     lines_of(screen.frame(c, NOON))
 }
 
@@ -117,6 +130,17 @@ test "whole screens match the Rust client's" {
     bad.push(differences("narrow", staged(Scene { cols: 44, rows: 9, depth: .Palette256 }), golden_narrow()))
     bad.push(differences("mono", staged(Scene { cols: 70, rows: 8, depth: .Mono, notice: "copied" }), golden_mono()))
     bad.push(differences("pending", staged(Scene { cols: 70, rows: 14, third: true, depth: .Named16, pending: true }), golden_pending()))
+    provide { std.os.Libc } { let _: Option<()> = try std.os.eprint(bad) }
+    assert bad == ""
+}
+
+test "a light theme, the mirrored layout and copy mode match the Rust client's" {
+    let bad = ""
+    bad.push(differences("light", staged(Scene { strip: 20, light: true }), golden_light()))
+    bad.push(differences("mirrored", staged(Scene { strip: 20, third: true, mirrored: true }), golden_mirrored()))
+    bad.push(differences("copying", staged(Scene { cols: 100, rows: 8, over: .Copy }), golden_copying()))
+    bad.push(differences("numbers", staged(Scene { cols: 60, rows: 9, third: true, over: .Numbers }), golden_numbers()))
+    bad.push(differences("alarm", staged(Scene { cols: 60, rows: 6, over: .Alarm }), golden_alarm()))
     provide { std.os.Libc } { let _: Option<()> = try std.os.eprint(bad) }
     assert bad == ""
 }
