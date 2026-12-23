@@ -22,7 +22,8 @@ impl World {
             Act::Forget(keep) => {
                 let machine = &mut self.machines[at];
                 let old = phux_core::Stamp(self.now.saturating_sub(100_000));
-                for operation in machine.model.prune_receipts(old, usize::from(*keep)) {
+                let late = phux_core::Stamp(u64::MAX);
+                for operation in machine.model.prune_receipts(old, usize::from(*keep), late) {
                     machine.store.forget(operation);
                 }
                 self.say(|| format!("host {at}: keeps at most {keep} receipts"));
