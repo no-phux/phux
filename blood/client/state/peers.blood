@@ -22,6 +22,7 @@ fn Core.watch_peers(mut c: Core) {
         bphux.follow(mut c.out, n, id, AGENT_KEY)
     }
     c.count_peers()
+    c.watch_unseen()
 }
 
 /// A peer's agent changed. Seeing it once does until it changes again.

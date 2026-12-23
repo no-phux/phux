@@ -1,0 +1,54 @@
+namespace bphux.state
+
+/// How often `out` says of a pane that it is, or is not, in view.
+fn reports(c: Core, value: str) -> u64 {
+    let n: u64 = 0
+    let want = std.bytes.of_str(IN_VIEW_KEY)
+    let b = c.out.view_of()
+    for i in 0..b.len() {
+        if i + want.len() > b.len() || b[i..i + want.len()] != want.view_of() { continue }
+        // The value's own field header lies between them.
+        let rest = std.text.from_utf8_lossy(b[i + want.len()..std.num.min(b.len(), i + want.len() + 12)])
+        if rest.contains(value) { n += 1 }
+    }
+    n
+}
+
+test "marks keep the time of the first, and name the session their pane is in" {
+    let c = a_core()
+    c.session = id16(200)
+    c.client.session.name = "here"
+    c.client.sessions = [SessionRow { id: 1, name: "here" }, SessionRow { id: 2, name: "there" }]
+    c.keys = [(1, id16(200)), (2, id16(201))]
+    for m in 0..c.members.len() { c.members[m].session = id16(200) }
+    c.members.push(Member { session: id16(201), ..member(8) })
+    c.watch_peers()
+    c.now_ns = 5
+    c.record(at(1), UNSEEN_KEY, b"output")
+    c.record(at(8), UNSEEN_KEY, b"bell")
+    c.now_ns = 9
+    c.record(at(1), UNSEEN_KEY, b"finished")
+    c.record(at(2), UNSEEN_KEY, b"seen")
+    assert c.client.unseen.len() == 2
+    assert c.client.unseen[0].pane == at(1) && c.client.unseen[0].mark == .Finished && c.client.unseen[0].since_ns == 5 && c.client.unseen[0].session == "here"
+    assert c.client.unseen[1].pane == at(8) && c.client.unseen[1].mark == .Bell && c.client.unseen[1].session == "there"
+    // Someone looked, and a session went away.
+    c.record(at(1), UNSEEN_KEY, b"")
+    c.members.truncate(4)
+    c.watch_peers()
+    assert c.client.unseen.is_empty() && c.marks.is_empty()
+}
+
+test "only what is on screen is reported seen, once, and nothing while the window is in the back" {
+    let c = a_core()
+    c.out.clear()
+    c.settle()
+    let shown = c.in_view.len()
+    assert shown > 0 && reports(c, "true") == shown && reports(c, "false") == 0
+    c.out.clear()
+    c.settle()
+    assert reports(c, "true") == 0
+    c.client.focused = false
+    c.settle()
+    assert reports(c, "false") == shown && c.in_view.is_empty()
+}
