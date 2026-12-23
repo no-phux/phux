@@ -83,6 +83,10 @@ fn host_kitty_keyboard_is_pushed_on_entry_and_popped_on_reset() {
     ALT_SCREEN_ACTIVE.store(true, Ordering::SeqCst);
     let mut reset = Vec::new();
     write_terminal_reset(&mut reset).unwrap();
+    assert!(
+        pos(&reset, b"\x1b[0 q").is_some(),
+        "the cursor's shape is the host's again: {reset:?}"
+    );
     let pop = pos(&reset, b"\x1b[<u").expect("reset pops kitty flags");
     assert!(pop < pos(&reset, b"\x1b[?1049l").expect("alt screen leave"));
 
