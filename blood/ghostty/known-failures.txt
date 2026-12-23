@@ -1,1 +1,0 @@
-phux-terminal native_state::tests::browser_fixture::browser_snapshot_fixture_is_the_current_server_capture

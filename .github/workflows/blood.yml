@@ -1,7 +1,7 @@
 # Blood's terminal engine in place of libghostty (blood/README.md).
 #
 # `pinned` builds the engine with the commit in .config/blood-toolchain.json and runs phux's
-# terminal suites on it; a test outside blood/ghostty/known-failures.txt fails the job.
+# whole test pool on it.
 # `tip` does the same with Blood's newest green commit. When every lane passes, that commit and
 # the browser module it built are committed to BLOOD.
 name: blood
@@ -42,7 +42,7 @@ jobs:
             cpu: arm64
             toolchain: tip
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     outputs:
       tip: ${{ steps.roll.outputs.commit }}
       source: ${{ steps.roll.outputs.source }}
@@ -119,8 +119,9 @@ jobs:
         run: |
           nix develop -c bash clients/phux-web/scripts/build-vt-wasm.sh
           nix develop -c just web-vt-check
-      - name: phux's terminal suites
+      - name: phux's tests
         env:
+          NEXTEST_PROFILE: ci
           GHOSTTY_DIR: ${{ runner.temp }}/engine
         run: nix develop -c sh blood/ghostty/suites.sh "$RUNNER_TEMP/suites" phux
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

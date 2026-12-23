@@ -41,8 +41,8 @@ Rust in a module of its own.
 
 - `stubs.blood` is generated and lists the calls not written yet. Each answers
   "unsupported".
-- `known-failures.txt` lists the phux tests that still fail on this engine. CI
-  fails on a new failure, and also on a listed test that now passes.
+- phux's whole test pool passes on this engine. CI runs it on arm64 and x86_64,
+  and any failure stops the build.
 - Snapshots use libghostty's wire format, so old and new builds of phux can
   attach to each other.
 - Blood passes C structs by pointer on every processor, and holds pointers in 64
@@ -68,10 +68,11 @@ pin and commits the browser module it built, so neither is updated by hand.
 
 Known differences from libghostty that remain: protected cells are not kept,
 selective erase acts as a plain erase, and Tab clears a pending wrap. Images do
-not move with a partial scroll region. Text whose background changes on every
-few characters, in red or green alone, is about six times slower, because
-Blood's style hash barely uses the background; pictures drawn with coloured
-blocks are not affected and are faster.
+not move with a partial scroll region. Reading one cell through the C interface
+takes about 20 ns where libghostty takes about 5. Text whose background changes
+on every few characters, in red or green alone, is about six times slower,
+because Blood's style hash barely uses the background; pictures drawn with
+coloured blocks are not affected and are faster.
 
 ## What was built and measured
 

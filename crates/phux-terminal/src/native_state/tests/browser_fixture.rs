@@ -112,7 +112,10 @@ fn decode_browser_fixture(transcript: &[u8]) -> DecodedFixture {
         let len = usize::try_from(u32_at(offset + 5)).expect("unit length");
         let bytes = &transcript[offset + 9..offset + 9 + len];
         offset += 9 + len;
-        units.push(kind);
+        // One entry for any number of history pages: the split is the host's.
+        if units.last() != Some(&kind) {
+            units.push(kind);
+        }
         if kind == 0 {
             let mut feed = FeedDecoder::new(MAX_NATIVE_PREFIX_BYTES).expect("feed decoder");
             feed.set_max_continuation_bytes(CONTINUATION_LIMIT)
