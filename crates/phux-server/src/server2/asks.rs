@@ -70,6 +70,10 @@ impl Server {
                 self.end_view((client, ask.stream), EndWhy::Asked, None);
                 Ok(())
             }
+            FromClient::ViewUp(up) => {
+                self.view_up((client, up.stream), up.bytes.0);
+                Ok(())
+            }
             FromClient::Input(input) => {
                 self.input((client, input.stream), input);
                 Ok(())
@@ -281,6 +285,7 @@ impl Server {
             },
             cuts: 0,
             state: State::Behind,
+            up: None,
             ending: (!state.may_be_running()).then_some(EndWhy::RunEnded),
         };
         let size = ask.size.as_ref().filter(|_| !looks);

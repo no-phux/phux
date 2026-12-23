@@ -1,25 +1,96 @@
 //! What goes into a terminal, in the order it came.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use phux_core::OperationId;
 use phux_protocol::input::InputEvent;
 use phux_protocol::v2::terminal::read_event;
 use phux_resource::creator::{BlockPort, Input, InputVerdict};
 use phux_terminal_api::TerminalInput;
-use phux_terminal_api::actor::{
-    EncodedInputRequest, InputCredit, WriteCompletion, WriteCompletionSink,
-};
+use phux_terminal_api::actor::{EncodedInputRequest, WriteCompletion, WriteCompletionSink};
 use phux_terminal_api::input::{InputError, InputPort, LaneEncoder};
 use tokio::sync::mpsc;
 
 use super::{EVENT, TYPED};
 
-/// One input that the terminal has room for.
+/// Most bytes that wait for a program to read them.
+const ROOM: usize = 4 * 1024 * 1024;
+
+/// The least that one input counts for.
+const LEAST: usize = 64;
+
+/// One input that there is room for.
 #[derive(Debug)]
-pub(super) struct Typed {
+struct Typed {
     what: What,
     operation: Option<OperationId>,
-    credit: InputCredit,
+    _room: Room,
 }
+
+/// What one input takes up until it is written.
+#[derive(Debug)]
+struct Room {
+    left: Arc<AtomicUsize>,
+    bytes: usize,
+}
+
+impl Room {
+    fn take(left: &Arc<AtomicUsize>, bytes: usize) -> Option<Self> {
+        let less = |left: usize| left.checked_sub(bytes);
+        let had = left.try_update(Ordering::Relaxed, Ordering::Relaxed, less);
+        had.ok().map(|_| Self {
+            left: Arc::clone(left),
+            bytes,
+        })
+    }
+}
+
+impl Drop for Room {
+    fn drop(&mut self) {
+        self.left.fetch_add(self.bytes, Ordering::Relaxed);
+    }
+}
+
+/// Input that waits to be written, in the order it came. The terminal itself
+/// has room for few at a time, fewer than a person's keys in one burst.
+#[derive(Debug)]
+pub(super) struct Queue {
+    typed: mpsc::UnboundedSender<Typed>,
+    left: Arc<AtomicUsize>,
+}
+
+impl Queue {
+    pub(super) fn new() -> (Self, Waiting) {
+        let (typed, waiting) = mpsc::unbounded_channel();
+        let left = Arc::new(AtomicUsize::new(ROOM));
+        (Self { typed, left }, Waiting(waiting))
+    }
+
+    /// Queue input, if there is room. `None`: what became of it is said
+    /// later.
+    pub(super) fn take(&self, input: &Input) -> Option<InputVerdict> {
+        let what = match read(input) {
+            Ok(what) => what,
+            Err(why) => return Some(why),
+        };
+        let bytes = input.body.len().clamp(LEAST, ROOM);
+        let Some(room) = Room::take(&self.left, bytes) else {
+            return Some(InputVerdict::NotTaken);
+        };
+        let typed = Typed {
+            what,
+            operation: input.operation,
+            _room: room,
+        };
+        let is_gone = self.typed.send(typed).is_err();
+        is_gone.then_some(InputVerdict::NotTaken)
+    }
+}
+
+/// The other end of a [`Queue`].
+#[derive(Debug)]
+pub(super) struct Waiting(mpsc::UnboundedReceiver<Typed>);
 
 #[derive(Debug)]
 enum What {
@@ -48,38 +119,12 @@ fn read(input: &Input) -> Result<What, InputVerdict> {
     }))
 }
 
-/// Queue input, if there is room. `None`: what became of it is said later.
-pub(super) fn take(
-    port: &InputPort,
-    queue: &mpsc::UnboundedSender<Typed>,
-    input: &Input,
-) -> Option<InputVerdict> {
-    let what = match read(input) {
-        Ok(what) => what,
-        Err(why) => return Some(why),
-    };
-    // The credits bound the queue too.
-    let Some(credit) = port.credits().try_take() else {
-        return Some(InputVerdict::NotTaken);
-    };
-    let typed = Typed {
-        what,
-        operation: input.operation,
-        credit,
-    };
-    let is_gone = queue.send(typed).is_err();
-    is_gone.then_some(InputVerdict::NotTaken)
-}
-
 /// Write what is queued until the terminal is gone. The engine's encoder
 /// stays on one thread, so it is in here.
-pub(super) async fn write(
-    input: InputPort,
-    port: BlockPort,
-    mut queue: mpsc::UnboundedReceiver<Typed>,
-) {
+pub(super) async fn write(input: InputPort, port: BlockPort, mut queue: Waiting) {
     let mut encoder = None;
-    while let Some(typed) = queue.recv().await {
+    while let Some(typed) = queue.0.recv().await {
+        let credit = input.credits().take().await;
         let request = match typed.what {
             What::Bytes(bytes) => Ok(Some(EncodedInputRequest::legacy(bytes))),
             What::Event(event) => encode(&input, &mut encoder, &event),
@@ -102,7 +147,7 @@ pub(super) async fn write(
                 }));
                 // One that is not taken says so itself, or that nobody can
                 // tell.
-                drop(input.submit(request.with_credit(typed.credit)));
+                drop(input.submit(request.with_credit(credit)));
             }
         }
     }
