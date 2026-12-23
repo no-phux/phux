@@ -41,6 +41,8 @@ test "approvals lists what is held, and Enter reads the list again for one in fu
     let r = Rig.new("[keybindings.global]\n\"F1\" = \"approvals\"\n")
     r.send("\x1bOP")
     std.test.assert_eq("asks", r.errands(), "approvals --json")
+    r.send("rm\r")
+    assert r.typed() == "" && r.errands() == "" && r.core.client.overlay is .Some(.Wait { .. })
     r.core.act(.Show { overlay: approvals_shown(listed(), .None) })
     std.test.assert_eq(r.menu(), r.menu(), "Approvals · attached server (snapshot): Close pane @4 · requester 3 · 'aa', 1Password credential request · requester 3 · 'bb', Refresh pending approvals,")
     r.send("\r")
@@ -58,7 +60,7 @@ test "only a agrees, and only once, and to what was read" {
     }
     r.send("a")
     std.test.assert_eq("approves", r.errands(), "approve --yes --json aa")
-    assert r.core.client.overlay is .None
+    assert r.core.client.overlay is .Some(.Wait { .. })
     r.core.act(.Show { overlay: approvals_shown(listed(), .Some("aa")) })
     r.send("da")
     std.test.assert_eq("denies", r.errands(), "deny --json aa")

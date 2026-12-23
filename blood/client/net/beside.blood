@@ -121,14 +121,17 @@ fn Ui.run_errand(mut ui: Ui, e: bphux.state.Errand, mut core: bphux.state.Core) 
     // Where its JSON is read, nothing else may stand in it. It has the reason when phux fails.
     let limit_ns = if approves(e.then) { LIST_NS } else { ERRAND_NS }
     if ui.jobs.start(Task { tag, argv, limit_ns, errors: !reads_json(e.then) }, core.now_ns) { ui.out.push((tag, e.clone())) }
-    else { core.say(.Failure, reason(e.failed, "phux could not be started")) }
+    else {
+        if approves(e.then) && core.client.overlay is .Some(.Wait { .. }) { core.act(.Dismiss) }
+        core.say(.Failure, reason(e.failed, "phux could not be started"))
+    }
 }
 
 fn approves(t: bphux.state.Then) -> bool { t is .Approvals | .Review { .. } | .Decided { .. } }
 fn reads_json(t: bphux.state.Then) -> bool { t is .GoToSession || approves(t) }
 
-/// Shows what came of an approval's list or decision, or says it to someone who has opened something
-/// else since.
+/// Shows what came of an approval's list or decision in the place of the wait for it, or says it to
+/// someone who has gone on to something else.
 fn approval_done(e: bphux.state.Errand, d: Done, mut core: bphux.state.Core) {
     let shown = if d.status != .Some(0) {
         let why = json_words(d.out, "error", "message")
@@ -140,7 +143,7 @@ fn approval_done(e: bphux.state.Errand, d: Done, mut core: bphux.state.Core) {
             _ => bphux.input.approvals_shown(d.out, .None),
         }
     }
-    if core.client.overlay is .None { core.act(.Show { overlay: shown }); return }
+    if core.client.overlay is .Some(.Wait { .. }) { core.act(.Show { overlay: shown }); return }
     match shown {
         .Card { title, lines } => core.say(if d.status == .Some(0) && e.then is .Decided { .. } { .Info } else { .Failure }, "${title}: ${lines[0]}"),
         _ => {},
