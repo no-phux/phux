@@ -42,12 +42,8 @@ export function outcomes(text: string): Map<string, boolean> {
   return found;
 }
 
-/**
- * What to build. phux-mcp's `discovery` test is not run: it makes Cargo build the
- * phux-mcp that one of the tests starts.
- */
-const BUILD = ["-p", "phux", "-p", "phux-mcp", "--features", "phux/blood-tui"];
-for (const test of ["terminal_e2e", "automation_e2e", "lifecycle_e2e", "discovery"]) {
+const BUILD = ["-p", "phux", "--features", "phux/blood-tui"];
+for (const test of ["terminal_e2e", "automation_e2e", "lifecycle_e2e"]) {
   BUILD.push("--test", test);
 }
 
