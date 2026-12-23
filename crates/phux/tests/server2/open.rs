@@ -15,12 +15,12 @@ fn side(line: &str, right: bool) -> &str {
     if right { rest } else { left }.trim_end()
 }
 
-fn has(screen: &[String], right: bool, text: &str) -> bool {
+pub fn has(screen: &[String], right: bool, text: &str) -> bool {
     screen.iter().any(|line| side(line, right) == text)
 }
 
 /// A server for someone whose own shell, whatever it is, asks them nothing.
-fn server() -> Server {
+pub fn server() -> Server {
     let server = Server::new();
     std::fs::write(server.home.path().join(".zshrc"), "").unwrap();
     server

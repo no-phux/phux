@@ -11,6 +11,7 @@
 
 mod attach;
 mod away;
+mod change;
 mod client;
 mod desk;
 mod history;

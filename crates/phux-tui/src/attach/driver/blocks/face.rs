@@ -6,30 +6,30 @@ use std::io::{self, Write as _};
 use std::pin::Pin;
 use std::time::Duration;
 
-use phux_client::attach::input::make_named_key;
 use phux_client::blocks::{Link, LinkError};
 use phux_client_core::blocks::{Area, Own, Tiles};
 use phux_core::block::BlockKey;
 use phux_protocol::input::InputEvent;
-use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
-use phux_protocol::input::mouse::{MouseAction, MouseEvent};
+use phux_protocol::input::key::{KeyAction, KeyEvent, PhysicalKey};
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::server::ToClient;
 use phux_protocol::wire::frame::ViewportInfo;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::time::Instant;
 
-use super::acts::{By, Does};
+use super::acts::{Called, Does};
 use super::away::{Back, rejoin};
+use super::change::Dialog;
 use super::draw::Frame;
-use super::keys::{self, Keys, Pointer};
+use super::keys::{Keys, Pointer};
 use super::open::Opens;
 use super::pane::Pane;
 use super::person::Person;
+use super::point::Drag;
 use super::{Left, Place, broken};
 use crate::attach::driver::keyboard;
 use crate::attach::driver::terminal::{RawModeGuard, install_panic_hook_once};
-use crate::attach::driver::viewport::{current_viewport, host_cell_px};
+use crate::attach::driver::viewport::current_viewport;
 use crate::attach::outcome::AttachError;
 use crate::attach::terminal_probe::note_asked;
 use crate::attach::tty_input::TtyInput;
@@ -89,7 +89,13 @@ pub(super) struct Face {
     pub(super) focus: Option<BlockKey>,
     pub(super) panes: BTreeMap<BlockKey, Pane>,
     pub(super) person: Person,
-    pointer: Pointer,
+    pub(super) pointer: Pointer,
+    /// The divider the pointer holds.
+    pub(super) drag: Option<Drag>,
+    /// What the person is asked.
+    pub(super) dialog: Dialog,
+    /// What the person changed and is not answered yet.
+    pub(super) asked: Vec<u32>,
     /// What was asked for and is not here yet.
     pub(super) opens: Option<Opens>,
     /// What the person is told, until they press a key.
@@ -121,6 +127,9 @@ impl Face {
             said: person.trouble.take(),
             person,
             pointer: Pointer::default(),
+            drag: None,
+            dialog: Dialog::default(),
+            asked: Vec::new(),
             opens: None,
             pictures: 0,
             due: None,
@@ -271,6 +280,7 @@ impl Face {
             pane.unlink();
         }
         self.opens = None;
+        self.asked.clear();
         let Place {
             socket,
             session,
@@ -348,6 +358,8 @@ impl Face {
             focus,
             whole: self.whole,
             news: news.as_deref(),
+            dialog: &self.dialog.overlays,
+            shadow: self.person.theme.shadow,
         };
         frame.write(&mut out)?;
         self.whole = false;
@@ -361,6 +373,10 @@ impl Face {
         for event in events {
             if let Some(opens) = &mut self.opens {
                 opens.hold(event);
+                continue;
+            }
+            if self.dialog.is_open() {
+                self.answer(event).await?;
                 continue;
             }
             let does = match &event {
@@ -380,6 +396,14 @@ impl Face {
                 (Does::Return, Some(focus)) => self.come_back(focus),
                 (Does::Split(side), Some(_)) => self.split(side).await?,
                 (Does::NewTab, Some(_)) => self.new_tab().await?,
+                (Does::Resize(side, cells), Some(_)) => {
+                    self.resize(side, cells).await?;
+                    self.settle().await?;
+                }
+                (Does::MoveTab(to), Some(_)) => self.move_tab(to).await?,
+                (Does::Close(what), Some(_)) => self.ask_to_close(what),
+                (Does::Rename(Called::Tab, name), Some(_)) => self.rename_tab(name).await?,
+                (Does::Rename(Called::Session, name), Some(_)) => self.rename_session(name).await?,
                 (Does::NotYet(what), Some(_)) => {
                     self.say(format!("This terminal UI has no {what} yet."));
                 }
@@ -426,58 +450,5 @@ impl Face {
         if pane.is_some_and(Pane::come_back) {
             self.redraw();
         }
-    }
-
-    async fn pointed(&mut self, event: MouseEvent) -> Result<(), Fault> {
-        let cell = host_cell_px(&self.viewport);
-        let extent = |block: BlockKey| Some(self.panes.get(&block)?.seen()?.extent());
-        let to = self.pointer.event(event, &self.tiles, extent, cell);
-        let Some((block, routed)) = to else {
-            return Ok(());
-        };
-        if let Some(lines) = keys::wheel(&event) {
-            return self.wheel(block, lines, routed).await;
-        }
-        let presses = event.action == MouseAction::Press && keys::is_button(&event);
-        if presses && self.focus != Some(block) {
-            if let Some(view) = self.link.mirror().view() {
-                self.own.focus(view, block);
-            }
-            self.settle().await?;
-        }
-        self.put(block, routed).await
-    }
-
-    /// The wheel is the program's if it asked for the pointer. One that has
-    /// the screen to itself may want arrow keys. Else it moves through what
-    /// the block showed before.
-    async fn wheel(
-        &mut self,
-        block: BlockKey,
-        lines: isize,
-        routed: InputEvent,
-    ) -> Result<(), Fault> {
-        let Some(seen) = self.panes.get(&block).and_then(Pane::seen) else {
-            return Ok(());
-        };
-        if !seen.is_back() {
-            if seen.takes_pointer() {
-                return self.put(block, routed).await;
-            }
-            if seen.wheel_is_arrows() {
-                let up = lines < 0;
-                let arrow = if up {
-                    PhysicalKey::ArrowUp
-                } else {
-                    PhysicalKey::ArrowDown
-                };
-                for _ in 0..lines.unsigned_abs() {
-                    let key = make_named_key(arrow, ModSet::empty());
-                    self.put(block, InputEvent::Key(key)).await?;
-                }
-                return Ok(());
-            }
-        }
-        self.scroll(block, By::Lines(lines)).await
     }
 }

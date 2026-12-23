@@ -5,14 +5,15 @@
 //! detaches. The records are [`phux_client::blocks::Link`]'s, what is on
 //! screen is [`phux_client_core::blocks::Own`]'s, and every view is an
 //! ordinary terminal drawn by the 1.x renderer. The keys are those of the
-//! person's own config. There is no bar and no menu yet, and popups are not
-//! drawn.
+//! person's own config, and so are the dialogs. There is no bar and no menu
+//! yet, and popups are not drawn.
 //!
 //! A server that goes away is waited for, with everything still on screen. A
 //! block that does not run says so, and enter starts it again.
 
 mod acts;
 mod away;
+mod change;
 mod draw;
 mod face;
 mod keys;
@@ -22,6 +23,7 @@ mod open;
 mod pane;
 mod person;
 mod picture;
+mod point;
 mod views;
 
 use std::io::{self, IsTerminal as _};

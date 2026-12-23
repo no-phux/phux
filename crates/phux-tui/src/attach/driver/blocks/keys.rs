@@ -184,7 +184,7 @@ mod tests {
     use phux_protocol::input::InputEvent;
 
     use super::Keys;
-    use crate::attach::driver::blocks::acts::{By, Does, To};
+    use crate::attach::driver::blocks::acts::{By, Called, Does, Place, To, What};
 
     type Failed = Box<dyn std::error::Error>;
 
@@ -221,6 +221,12 @@ mod tests {
         assert_eq!(does(b"\x01%")?[1], Does::Split(Side::Right));
         assert_eq!(does(b"\x01\"")?[1], Does::Split(Side::Below));
         assert_eq!(does(b"\x01c")?[1], Does::NewTab);
+        assert_eq!(does(b"\x01H")?[1], Does::Resize(Side::Left, 5));
+        assert_eq!(does(b"\x01<")?[1], Does::MoveTab(Place::Further(-1)));
+        assert_eq!(does(b"\x01x")?[1], Does::Close(What::Pane));
+        assert_eq!(does(b"\x01X")?[1], Does::Close(What::Tab));
+        assert_eq!(does(b"\x01,")?[1], Does::Rename(Called::Tab, None));
+        assert_eq!(does(b"\x01$")?[1], Does::Rename(Called::Session, None));
         // As in 1.x, one that is not bound is typed.
         assert_eq!(does(b"\x01\x01d")?, [Does::Nothing, Does::Type, Does::Type]);
         assert_eq!(does(b"\x01S")?[1], Does::NotYet("settings".to_owned()));
