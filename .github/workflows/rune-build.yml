@@ -42,6 +42,8 @@ on:
         required: false
 
 permissions:
+  # Finds the Blood compiler an earlier run built.
+  actions: read
   contents: read
 
 env:
@@ -209,14 +211,12 @@ jobs:
       - name: Toolchains
         run: |
           bun tools/main.ts setup-rust core
-          bun tools/main.ts install-zig "$RUNNER_TEMP/phux-toolchains" >> "$GITHUB_PATH"
           rustup target add aarch64-apple-ios-sim
-          # ghostty's build.zig panics when its HEAD carries a tag that is not vX.Y.Z,
-          # and the ghostty fork tags archived branches (phux-1wudz).
-          # Hide git from Zig only; ghostty then uses its dev version.
-          printf '#!/bin/sh\nGIT_DIR=/nonexistent exec zig "$@"\n' > "$RUNNER_TEMP/zig-no-git"
-          chmod +x "$RUNNER_TEMP/zig-no-git"
-          echo "ZIG=$RUNNER_TEMP/zig-no-git" >> "$GITHUB_ENV"
+      # Sets GHOSTTY_DIR for the Mac, which the dev server below links.
+      # `cargo xtask ios build` builds the phone's own with the same compiler.
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
       # Clippy and `cargo xtask ios build` share clients/rune/target, including
       # libghostty-vt-sys. Building `phux` uses the root target.
       # cache-on-failure stays off: save-if is fixed when the step starts and
@@ -237,6 +237,8 @@ jobs:
       # commit and runner image. Start the simulator build independently.
       - name: Check the native Rust bridge
         run: |
+          GHOSTTY_DIR="$(bun tools/main.ts blood-engine "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" ios-sim-arm64)"
+          export GHOSTTY_DIR
           cargo fmt --manifest-path clients/rune/Cargo.toml --all --check
           cargo clippy --locked --manifest-path clients/rune/Cargo.toml -p phux-rune-ios \
             --target aarch64-apple-ios-sim -- -D warnings
@@ -395,14 +397,10 @@ jobs:
       - name: Toolchains
         run: |
           bun tools/main.ts setup-rust core
-          bun tools/main.ts install-zig "$RUNNER_TEMP/phux-toolchains" >> "$GITHUB_PATH"
           rustup target add aarch64-apple-ios
-          # ghostty's build.zig panics when its HEAD carries a tag that is not vX.Y.Z,
-          # and the ghostty fork tags archived branches (phux-1wudz).
-          # Hide git from Zig only; ghostty then uses its dev version.
-          printf '#!/bin/sh\nGIT_DIR=/nonexistent exec zig "$@"\n' > "$RUNNER_TEMP/zig-no-git"
-          chmod +x "$RUNNER_TEMP/zig-no-git"
-          echo "ZIG=$RUNNER_TEMP/zig-no-git" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
       # `cargo xtask ios build --target device` only compiles clients/rune, so
       # this series restores that target alone. save-if is fixed when the step
       # starts, and cache-on-failure cannot tell whether the build succeeded.

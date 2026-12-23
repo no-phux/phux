@@ -91,6 +91,11 @@ runs:
         test -n "$icd"
         echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
         echo 'WGPU_BACKEND=vulkan' >> "$GITHUB_ENV"
+    # What ships is what is tested: every phase links phux's Blood engine, and so
+    # does the server that qualification starts. A failed build stops here.
+    - uses: ./.github/actions/blood-engine
+      with:
+        github-token: ${{ github.token }}
     # `just rune-check`, without installing just (just/rune.just).
     - name: Check the Rune client
       if: inputs.phase == 'all'

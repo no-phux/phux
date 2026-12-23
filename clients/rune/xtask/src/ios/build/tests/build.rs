@@ -314,6 +314,7 @@ fn linking_host(root: &Path) -> Fake {
                 let library = library.join("debug/libphux_rune_ios.a");
                 assert_eq!(library, stale);
                 assert!(!library.exists());
+                assert_eq!(call.env["GHOSTTY_DIR"], "/simulator engine");
                 fs::write(&library, b"fresh").unwrap();
                 "note: native-static-libs: -framework Security -lSystem -lSystem\n"
             }
@@ -324,6 +325,7 @@ fn linking_host(root: &Path) -> Fake {
                 plist::to_file_xml(partial, &icons()).unwrap();
                 ""
             }
+            "engine" => "/simulator engine\n",
             "sdk" => "/an sdk\n",
             "revision" => "abc123\n",
             "third-party-notices" => "bridge notices\n",
@@ -356,6 +358,8 @@ fn build_commands_real_staticlib_and_swift_link() {
     assert!(holds(&rust, "--locked"));
     assert!(!holds(&rust, "") && !holds(&rust, "--release"));
     assert!(rust.ends_with(&["--".into(), "--print".into(), "native-static-libs".into()]));
+    let engine = host.command(|c| holds(c, "blood-engine"));
+    assert_eq!(engine.last().unwrap(), "ios-sim-arm64");
     let swift = host.command(|c| holds(c, "swiftc"));
     for flag in [
         "arm64-apple-ios26.0-simulator",

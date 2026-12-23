@@ -12,6 +12,7 @@ mod android;
 mod archive;
 mod cli;
 mod demo;
+mod engine;
 mod feed;
 mod ios;
 mod isolated;
