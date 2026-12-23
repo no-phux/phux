@@ -7,7 +7,6 @@ mod keys;
 mod labs;
 mod live_feed;
 mod reload;
-mod settings;
 mod show;
 
 use std::path::{Path, PathBuf};
@@ -65,9 +64,6 @@ pub(crate) fn run_config(action: &ConfigAction, socket: Option<std::path::PathBu
             json,
         } => show::run_config_show(*default, *layers, *json),
         ConfigAction::Keys { action, json } => keys::run_config_keys(action.as_deref(), *json),
-        ConfigAction::Settings { json } => settings::list(*json),
-        ConfigAction::Set { key, value, json } => settings::set(key, value, *json),
-        ConfigAction::Unset { key, json } => settings::unset(key, *json),
         ConfigAction::Plugins { json } => run_config_plugins(*json),
         ConfigAction::Labs { action } => labs::run(action),
         ConfigAction::Agents { json } => run_config_agents(*json, socket),

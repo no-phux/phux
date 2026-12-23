@@ -5,15 +5,12 @@
 //!    are composition, not knobs). A test pins it to the schema both ways.
 //! 2. [`SettingsSnapshot`]: the resolved layer stack, answering each key's
 //!    effective value, shipped default, and origin layer.
-//! 3. [`parse_input`]: the text a person writes for a value.
-//! 4. The writer ([`apply_edit`] / [`write_edit`] / [`write_edits`]).
+//! 3. The writer ([`apply_edit`] / [`write_edit`] / [`write_edits`]).
 
-mod input;
 mod write;
 
 use std::path::Path;
 
-pub use input::parse_input;
 pub use write::{Edit, EditOutcome, apply_edit, write_edit, write_edits};
 
 use crate::{
@@ -92,14 +89,6 @@ impl SettingSection {
         }
     }
 
-    /// The section's settings: its [`CATALOG`] rows, or the theme's slots.
-    pub fn specs(self) -> impl Iterator<Item = &'static SettingSpec> {
-        CATALOG
-            .iter()
-            .chain(crate::theme_slots::SLOT_SPECS)
-            .filter(move |spec| spec.section == self)
-    }
-
     /// The TOML table name, as the user writes it between brackets.
     #[must_use]
     pub const fn table(self) -> &'static str {
@@ -160,15 +149,6 @@ pub enum SettingKind {
 }
 
 impl SettingKind {
-    /// Whether empty text or `unset` removes the key.
-    #[must_use]
-    pub const fn accepts_unset(self) -> bool {
-        matches!(
-            self,
-            Self::OptionalBool | Self::OptionalInteger { .. } | Self::OptionalText | Self::Argv
-        )
-    }
-
     const fn nonnegative(max: i64) -> Self {
         Self::Integer { min: 0, max }
     }
@@ -368,21 +348,6 @@ impl SettingsSnapshot {
             defaults,
             provenance,
         })
-    }
-
-    /// Read the file at `path` and resolve its layer stack; a missing file
-    /// is empty.
-    ///
-    /// # Errors
-    ///
-    /// [`ConfigError::Io`] when the file cannot be read, else as [`Self::load`].
-    pub fn read(path: &Path) -> Result<Self, ConfigError> {
-        let text = match std::fs::read_to_string(path) {
-            Ok(text) => text,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(err) => return Err(ConfigError::Io(err)),
-        };
-        Self::load(&text, path)
     }
 
     /// The effective value at a dotted key (catalogue or `theme.<slot>`).

@@ -65,7 +65,7 @@ fn Input.mouse(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, m: b
         i.drag = .None
         if !(m.kind is .Down) { return }
         if o is .WhichKey { i.map.reset(); i.out.push(.Dismiss); return }
-        if wheel && (o is .Menu { .. } || o is .Help { .. } || o is .Link { .. } || o is .Paths { .. } || o is .Sheet { .. } || o is .Settings { .. }) {
+        if wheel && (o is .Menu { .. } || o is .Help { .. } || o is .Link { .. } || o is .Paths { .. } || o is .Sheet { .. }) {
             let key = named(if m.button == B_WHEEL_UP { K_UP } else { K_DOWN }, 0)
             if o is .Sheet { .. } { i.sheet_key(c, s, o, key) } else { i.overlay_key(c, o, key) }
         } else if !wheel { i.overlay_press(c, o, s.hit(c, m.col, m.row), m.button) }

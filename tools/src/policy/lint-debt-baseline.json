@@ -64,11 +64,6 @@
     "unwrap": 0,
     "expect": 0
   },
-  "phux-creator-kit": {
-    "allow": 0,
-    "unwrap": 0,
-    "expect": 0
-  },
   "phux-design": {
     "allow": 9,
     "unwrap": 3,
@@ -151,7 +146,7 @@
   },
   "phux-tui": {
     "allow": 40,
-    "unwrap": 773,
+    "unwrap": 778,
     "expect": 832
   },
   "phux-usage": {
