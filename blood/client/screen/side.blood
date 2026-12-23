@@ -55,7 +55,8 @@ fn side_data(c: bphux.state.Client) -> SideData {
                 if state == .NeedsYou { d.waiting += 1 }
                 if state == .Done { d.done += 1 }
                 if c.agents_shown == .NeedsYou && state != .NeedsYou && state != .Done { continue }
-                d.agents.push(Agent { pane: p.id.clone(), tab: whereabouts(c.tabs[i], p), name, state, unseen: unseen_of(c, p) })
+                let place = whereabouts(c.tabs[i], p, c.home)
+                d.agents.push(Agent { pane: p.id.clone(), tab: if place.is_empty() { "${i}" } else { place }, name, state, unseen: unseen_of(c, p) })
             }
         }
     }

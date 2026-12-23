@@ -24,9 +24,10 @@ fn work_name(p: bphux.state.Pane, cwd: str) -> str {
     at
 }
 
+/// Whether nobody named the tab: its name is a number, or empty until the server gives it one.
 fn numbered(name: str) -> bool {
     for c in name.chars() { if c < '0' || c > '9' { return false } }
-    !name.is_empty()
+    true
 }
 
 /// A tab's name. One named by a number only has its place in the strip, so it takes its focused
@@ -114,9 +115,18 @@ pub fn folder(cwd: str) -> str {
 }
 
 /// Where an agent is: the name a person gave its tab, else its pane's folder.
-pub fn whereabouts(t: bphux.state.Tab, p: bphux.state.Pane) -> str {
+pub fn whereabouts(t: bphux.state.Tab, p: bphux.state.Pane, home: str) -> str {
     if !numbered(t.name) || p.cwd.trim().is_empty() { return t.name.clone() }
-    folder(p.cwd.trim())
+    let last = ""
+    for part in p.cwd.split("/") { if !part.is_empty() { last = part.clone() } }
+    // `~` is this person's home alone, unlike in a tab's name.
+    if last.is_empty() { t.name.clone() } else if trim_slash(p.cwd) == trim_slash(home) { "~" } else { last }
+}
+
+fn trim_slash(path: str) -> str {
+    let n = path.len()
+    while n > 0 && path.byte(n - 1) == '/' { n -= 1 }
+    path[..n].clone()
 }
 
 /// What happened in `p` since a person last looked.
