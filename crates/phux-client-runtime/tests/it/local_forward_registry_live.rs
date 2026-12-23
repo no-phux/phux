@@ -3,6 +3,8 @@
 //! client closes it here; a local close withdraws it; a reconnect announces
 //! the rest again.
 
+use std::time::Instant;
+
 use phux_client_runtime::Client;
 use phux_client_runtime::control::Status;
 use phux_client_runtime::control::forward;
@@ -11,7 +13,7 @@ use phux_protocol::forward::{ForwardDirection, ForwardListener};
 use phux_server_testkit::{SpawnedServer, run_local};
 
 use super::forward_support::{
-    WAIT, connected, events_until_stopped, free_port, no_report, wait_for,
+    WAIT, connected, events_until_stopped, forward_free_port, no_report, wait_for,
 };
 
 /// The listeners `other` sees once `ready` holds for them.
@@ -20,17 +22,18 @@ async fn listed_until(
     what: &str,
     ready: impl Fn(&[ForwardListener]) -> bool + Sync,
 ) -> Vec<ForwardListener> {
-    tokio::time::timeout(WAIT, async {
-        loop {
-            let listed = forward::list(other).await.unwrap();
-            if ready(&listed) {
-                return listed;
-            }
-            tokio::task::yield_now().await;
+    let started = Instant::now();
+    loop {
+        let listed = forward::list(other).await.unwrap();
+        if ready(&listed) {
+            return listed;
         }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("never listed {what}"))
+        assert!(
+            started.elapsed() < WAIT,
+            "never listed {what}, but {listed:?}"
+        );
+        tokio::task::yield_now().await;
+    }
 }
 
 /// Feed `forwards` the owner's events until it closes a forward another
@@ -61,10 +64,8 @@ fn every_local_forward_is_announced_listed_and_stopped_from_another_client() {
         let other = connected(&server.socket, "phux-forward-ls").await;
         let forwards = LocalForwards::new(owner.clone(), no_report()).unwrap();
 
-        let kept_port = free_port();
-        let stopped_port = free_port();
-        let kept = forwards.ensure(kept_port, Port::Same).unwrap();
-        let stopped = forwards.ensure(stopped_port, Port::Same).unwrap();
+        let (kept_port, kept) = forward_free_port(&forwards);
+        let (_, stopped) = forward_free_port(&forwards);
         let listed = listed_until(&other, "both forwards", |listed| listed.len() == 2).await;
         assert!(
             listed
@@ -125,7 +126,7 @@ fn a_stop_from_before_a_reconnect_closes_the_forward_here() {
         let owner = connected(&server.socket, "rune").await;
         let other = connected(&server.socket, "phux-forward-ls").await;
         let forwards = LocalForwards::new(owner.clone(), no_report()).unwrap();
-        let local = forwards.ensure(free_port(), Port::Same).unwrap();
+        let (_, local) = forward_free_port(&forwards);
         let listed = listed_until(&other, "the forward", |listed| listed.len() == 1).await;
         forward::stop(&other, listed[0].id).await.unwrap();
 
