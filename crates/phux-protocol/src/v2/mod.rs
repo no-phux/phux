@@ -69,6 +69,7 @@ mod run;
 pub mod server;
 mod session;
 mod status;
+pub mod terminal;
 mod value;
 mod view;
 pub mod words;

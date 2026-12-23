@@ -16,14 +16,14 @@ use phux_resource::event_sink::EventSource;
 use phux_resource::{ResourceOutput, ResyncReason};
 use phux_terminal_api::EngineBundle;
 use phux_terminal_api::actor::{
-    EncodedInputRequest, ResizeRequest, SnapshotRequest, TerminalHandle, TerminalResource as _,
-    WriteCompletion, WriteCompletionSink,
+    ResizeRequest, SnapshotRequest, TerminalHandle, TerminalResource as _,
 };
-use tokio::sync::{broadcast, oneshot};
+use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use super::start::cells;
-use super::{Runs, SCREEN, TYPED, VT, lock, named, no_such_method, ready};
+use super::typing::{self, Typed};
+use super::{Runs, SCREEN, VT, lock, named, no_such_method, ready};
 use crate::server2::before;
 
 /// Lines of history in a picture. Older ones are not sent yet: that needs a
@@ -39,6 +39,7 @@ pub(super) struct Run {
     key: (BlockKey, RunId),
     port: BlockPort,
     terminal: TerminalHandle,
+    typed: mpsc::UnboundedSender<Typed>,
     proc: Option<ProcIdentity>,
     /// Ends the engine, and the program with it.
     token: CancellationToken,
@@ -60,10 +61,13 @@ impl Run {
     ) -> Result<Arc<Self>, String> {
         let terminal = engine.handle.terminal().map_err(|why| why.to_string())?;
         let screen = port.stream(SCREEN).map_err(|why| why.to_string())?;
+        let (typed, queue) = mpsc::unbounded_channel();
+        let typing = typing::write(terminal.ordered_input.clone(), port.clone(), queue);
         let run = Arc::new(Self {
             key,
             port,
             terminal: terminal.clone(),
+            typed,
             proc: engine.proc,
             token: engine.token.clone(),
             over: AtomicBool::new(false),
@@ -78,6 +82,7 @@ impl Run {
             runs,
         };
         tokio::task::spawn_local(engine.run);
+        tokio::task::spawn_local(typing);
         // The engine stops saying what it finds out of agents when nobody
         // listens. Agents are creators of their own, later.
         tokio::task::spawn_local(follow.all());
@@ -247,30 +252,10 @@ impl Follow {
 
 impl BlockIo for Run {
     fn input(&self, input: Input) -> Option<InputVerdict> {
-        if input.format != *TYPED {
-            let why = format!("a terminal takes {TYPED}");
-            return Some(InputVerdict::Refused { why });
-        }
-        let credit = self.terminal.ordered_input.credits().try_take();
-        let Some(credit) = credit.filter(|_| !self.is_over()) else {
+        if self.is_over() {
             return Some(InputVerdict::NotTaken);
-        };
-        let sink = WriteCompletionSink::new({
-            let (port, operation) = (self.port.clone(), input.operation);
-            move |became| {
-                if let Some(operation) = operation {
-                    port.input_taken(operation, verdict(became));
-                }
-            }
-        });
-        let request = EncodedInputRequest::acknowledged(input.body.to_vec(), sink);
-        // One that is not taken says so itself, or that nobody can tell.
-        drop(
-            self.terminal
-                .ordered_input
-                .submit(request.with_credit(credit)),
-        );
-        None
+        }
+        typing::take(&self.terminal.ordered_input, &self.typed, &input)
     }
 
     fn resize(&self, size: Size) -> Result<(), Refused> {
@@ -342,16 +327,5 @@ impl BlockIo for Run {
             })?;
             Ok(ViewStart::Shared { cut, adapt: None })
         })
-    }
-}
-
-fn verdict(became: WriteCompletion) -> InputVerdict {
-    match became {
-        WriteCompletion::Delivered => InputVerdict::Taken,
-        WriteCompletion::Failed => InputVerdict::Unknown,
-        WriteCompletion::NotWritten => InputVerdict::NotTaken,
-        WriteCompletion::CanonicalLimitExceeded { limit } => InputVerdict::Refused {
-            why: format!("the program reads lines of at most {limit} bytes"),
-        },
     }
 }
