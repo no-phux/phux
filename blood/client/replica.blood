@@ -99,3 +99,6 @@ pub fn Replica.text(r: Replica) -> str {
     }
     out
 }
+
+/// Whether `screen` holds something to draw.
+pub fn Replica.drawable(r: Replica) -> bool { r.gen.bootstrap != 0 && !(r.phase is .Waiting) }
