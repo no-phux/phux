@@ -91,10 +91,23 @@ pub(in crate::attach) fn direction_arg(
     }
 }
 
+/// `from` moved `delta` slots, clamped to `0..len`.
+pub(in crate::attach) fn offset_index(from: usize, delta: i64, len: usize) -> usize {
+    let last = len.saturating_sub(1);
+    let magnitude = usize::try_from(delta.unsigned_abs()).unwrap_or(usize::MAX);
+    if delta < 0 {
+        from.saturating_sub(magnitude)
+    } else {
+        from.saturating_add(magnitude).min(last)
+    }
+}
+
 /// The `amount = N` arg, clamped to `i16` (an absurd amount then fails the
 /// resize underflow guard).
 #[allow(clippy::cast_possible_truncation)]
-pub(super) fn amount_arg(resolved: &phux_config::keybind::ResolvedAction) -> Option<i16> {
+pub(in crate::attach) fn amount_arg(
+    resolved: &phux_config::keybind::ResolvedAction,
+) -> Option<i16> {
     let v = resolved.args.get("amount")?.as_integer()?;
     Some(v.clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16)
 }
@@ -127,7 +140,9 @@ pub(super) fn usize_arg(
     usize::try_from(v).ok()
 }
 
-pub(super) fn name_arg(resolved: &phux_config::keybind::ResolvedAction) -> Option<String> {
+pub(in crate::attach) fn name_arg(
+    resolved: &phux_config::keybind::ResolvedAction,
+) -> Option<String> {
     resolved.args.get("name")?.as_str().map(ToOwned::to_owned)
 }
 

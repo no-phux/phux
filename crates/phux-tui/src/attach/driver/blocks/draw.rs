@@ -6,10 +6,13 @@ use std::io::{self, Write};
 
 use phux_client_core::blocks::{Area, Tiles};
 use phux_core::block::{Axis, BlockKey};
+use ratatui::layout::Rect;
+use ratatui::style::Color;
 
 use super::pane::Pane;
 use crate::attach::paint::end_of_frame_cursor;
 use crate::attach::render::{ReplicaWalk, SyncOutput, write_cup};
+use crate::render::overlay::OverlayState;
 
 /// Most lines a note takes.
 const NOTE_LINES: usize = 3;
@@ -36,6 +39,10 @@ pub(super) struct Frame<'a> {
     pub(super) whole: bool,
     /// Something about all of it, on its last lines.
     pub(super) news: Option<&'a str>,
+    /// What the person is asked, over everything.
+    pub(super) dialog: &'a OverlayState,
+    /// The colour of a dialog's shadow.
+    pub(super) shadow: Color,
 }
 
 impl Frame<'_> {
@@ -64,6 +71,15 @@ impl Frame<'_> {
         if let Some(news) = self.news {
             let (at, size) = place(self.host);
             note(out, news, at, size)?;
+            cursor = None;
+        }
+        if self.dialog.is_active() {
+            let ((x, y), (width, height)) = place(self.host);
+            let content = Rect::new(x, y, width, height);
+            let clip = self.dialog.active_bounds(content).unwrap_or(content);
+            let dims = (x.saturating_add(width), y.saturating_add(height));
+            self.dialog
+                .paint_clipped(out, dims, content, clip, self.shadow)?;
             cursor = None;
         }
         end_of_frame_cursor(out, cursor, origin)?;

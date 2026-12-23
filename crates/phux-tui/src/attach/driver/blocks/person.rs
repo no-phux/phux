@@ -2,6 +2,7 @@
 
 use super::keys::Keys;
 use crate::attach::server_frame::new_tab_after_current;
+use crate::render::Theme;
 use crate::settings::{TuiSettings, config_error_line};
 
 /// What an attach follows of the config. It is read once.
@@ -11,6 +12,8 @@ pub(super) struct Person {
     pub(super) pointer: bool,
     /// Whether a new tab goes right after the one on screen.
     pub(super) tab_goes_next: bool,
+    /// The colours of what the client itself draws.
+    pub(super) theme: Theme,
     /// Why the config is not followed, if it isn't.
     pub(super) trouble: Option<String>,
 }
@@ -23,6 +26,7 @@ impl Person {
             keys: Keys::new(settings.resolver, &settings.keybindings),
             pointer: settings.mouse_capture,
             tab_goes_next: new_tab_after_current(),
+            theme: settings.theme,
             trouble: settings.health.rejected.as_ref().map(config_error_line),
         }
     }
