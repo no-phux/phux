@@ -57,11 +57,11 @@ fn draw_cells(mut f: Frame, p: bphux.state.Pane, r: bphux.state.Rect, marks: Mar
             let tag = c.tag_bits()
             let style = vt.Style.default()
             if tag == vt.TAG_BG_PALETTE || tag == vt.TAG_BG_RGB {
-                style = t.style_at(y, x)
+                style = inked_cell(t.palette, t.style_at(y, x))
             } else if held is .Some((id, same)) && id == c.style_id() {
                 style = same
             } else {
-                style = t.style_at(y, x)
+                style = inked_cell(t.palette, t.style_at(y, x))
                 held = .Some((c.style_id(), style))
             }
             let glyph: u32 = ' '
