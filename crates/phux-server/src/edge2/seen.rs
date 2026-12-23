@@ -11,14 +11,16 @@
 use std::borrow::Cow;
 
 use phux_core::SessionKey;
+use phux_protocol::v2 as wire;
+
+use super::convert::{Mismatch, same};
 use phux_core::block::{
     ActsFor, Attribution, Block, BlockKey, BlockRef, CloseTarget, CreatorName, Evidence, Extra,
     Home, HostKey, Kept, Model, Open, Party, PendingClose, Record, Session, Tab, TabKey, Why,
 };
 
 /// Stands for any block the viewer can't see. No block has it.
-pub(super) const HIDDEN: BlockKey =
-    BlockKey::from_bytes(*phux_protocol::v2::HIDDEN_BLOCK.as_bytes());
+pub(super) const HIDDEN: BlockKey = BlockKey::from_bytes(*wire::HIDDEN_BLOCK.as_bytes());
 
 const HIDDEN_REF: BlockRef = BlockRef {
     host: HostKey::from_bytes([0; 16]),
@@ -37,6 +39,10 @@ pub struct Viewer<'a> {
     sees_block: &'a dyn Fn(&Block) -> bool,
     /// Nothing is hidden, not even what this build can't read.
     everything: bool,
+    /// The block that reads or asks, which always knows of itself.
+    own: Option<BlockKey>,
+    /// The owner looks at it, on whichever device.
+    person: bool,
 }
 
 impl std::fmt::Debug for Viewer<'_> {
@@ -48,13 +54,25 @@ impl std::fmt::Debug for Viewer<'_> {
 }
 
 impl<'a> Viewer<'a> {
-    /// The owner, from whom nothing is hidden.
+    /// The owner at a client or a device of its own. Nothing is hidden.
     #[must_use]
     pub const fn owner() -> Self {
         Self {
             sees_session: &|_| true,
             sees_block: &|_| true,
             everything: true,
+            own: None,
+            person: true,
+        }
+    }
+
+    /// An agent or a script with all of the owner's rights. Nothing is
+    /// unseen for it, and its looking clears nothing.
+    #[must_use]
+    pub const fn program() -> Self {
+        Self {
+            person: false,
+            ..Self::owner()
         }
     }
 
@@ -69,11 +87,30 @@ impl<'a> Viewer<'a> {
             sees_session: session,
             sees_block: block,
             everything: false,
+            own: None,
+            person: false,
+        }
+    }
+
+    /// The same, when it is this block that reads or asks and the server
+    /// confirmed it. Whatever may be hidden from it, it knows of itself.
+    #[must_use]
+    pub fn asking_as(self, block: Option<BlockRef>, model: &Model) -> Self {
+        let own = block.and_then(|block| at(model, block));
+        Self {
+            own: own.map(|block| block.key),
+            // Whoever it runs for, a block is not a person looking.
+            person: self.person && block.is_none(),
+            ..self
         }
     }
 
     pub(super) const fn sees_all(&self) -> bool {
         self.everything
+    }
+
+    pub(super) const fn is_person(&self) -> bool {
+        self.person
     }
 
     pub(super) fn sees_session(&self, key: SessionKey) -> bool {
@@ -82,7 +119,9 @@ impl<'a> Viewer<'a> {
 
     /// Whether they may know of a block with this row.
     pub(super) fn sees_row(&self, block: &Block) -> bool {
-        self.everything || (self.sees_session(block.session) && (self.sees_block)(block))
+        self.everything
+            || self.own == Some(block.key)
+            || (self.sees_session(block.session) && (self.sees_block)(block))
     }
 }
 
@@ -223,6 +262,19 @@ impl<'a> Seen<'a> {
         }
     }
 
+    /// Who may type into a block, by name only if the viewer may know it.
+    pub(super) fn lease(
+        &self,
+        lease: &wire::Kept<wire::InputLease>,
+    ) -> Result<wire::Kept<wire::InputLease>, Mismatch> {
+        let mut lease = lease.clone();
+        if !self.viewer.everything {
+            let by: Kept<Attribution> = same(&lease.by)?;
+            lease.by = same(&Kept::from(self.who(&by, None)))?;
+        }
+        Ok(lease)
+    }
+
     /// Who someone is, as far as the viewer may know. A creator is named only
     /// on its `own` blocks: a viewer that sees none of them need not know
     /// that there is one. A linked host is never named.
@@ -287,6 +339,16 @@ pub(super) fn names(block: &Block) -> impl Iterator<Item = BlockKey> {
         shown_with,
     ];
     links.into_iter().flatten()
+}
+
+/// The same for someone the wire names.
+pub(super) const fn wire_party(who: &wire::Attribution) -> Option<BlockKey> {
+    match &who.party {
+        wire::Open::Known(wire::Party::Block(block)) => {
+            Some(BlockKey::from_bytes(*block.block.as_bytes()))
+        }
+        _ => None,
+    }
 }
 
 /// The block someone is, if it is one.

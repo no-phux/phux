@@ -47,6 +47,9 @@ jobs:
 
   build:
     needs: preflight
+    permissions:
+      actions: read
+      contents: read
     uses: ./.github/workflows/rune-build.yml
     with:
       # preflight already verified exact-SHA full Apple qualification (`ci-green`),

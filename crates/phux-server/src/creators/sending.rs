@@ -104,6 +104,6 @@ impl<K: Keep, A: Around> Registry<K, A> {
             return;
         }
         self.send_start(block, run, now);
-        self.repeat_stop(id, block);
+        self.answered(block);
     }
 }

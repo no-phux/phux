@@ -287,6 +287,14 @@ fn associated_domains_reach_the_plist_signing_reads() {
     }
 }
 
+/// Leave a Blood engine under `root`, and answer as the build that made it.
+fn engine(root: &Path) -> String {
+    fs::create_dir_all(root.join("engine/lib")).unwrap();
+    let archive = root.join("engine/lib/libghostty-vt.a");
+    fs::write(archive, "blood failure at: ").unwrap();
+    root.join("engine").display().to_string()
+}
+
 /// A checkout under `root` with a stale staticlib, and a host whose Rust
 /// step replaces it and whose Apple tools answer as Xcode's.
 fn linking_host(root: &Path) -> Fake {
@@ -306,6 +314,7 @@ fn linking_host(root: &Path) -> Fake {
     let stale = rune.join("target/aarch64-apple-ios-sim/debug/libphux_rune_ios.a");
     fs::create_dir_all(stale.parent().unwrap()).unwrap();
     fs::write(&stale, b"stale").unwrap();
+    let blood = engine(root);
     let mut host = Fake::new(move |call| {
         let answer = match call.name.as_str() {
             "rust" => {
@@ -314,6 +323,7 @@ fn linking_host(root: &Path) -> Fake {
                 let library = library.join("debug/libphux_rune_ios.a");
                 assert_eq!(library, stale);
                 assert!(!library.exists());
+                assert_eq!(call.env["GHOSTTY_DIR"], blood);
                 fs::write(&library, b"fresh").unwrap();
                 "note: native-static-libs: -framework Security -lSystem -lSystem\n"
             }
@@ -324,6 +334,7 @@ fn linking_host(root: &Path) -> Fake {
                 plist::to_file_xml(partial, &icons()).unwrap();
                 ""
             }
+            "engine" => &blood,
             "sdk" => "/an sdk\n",
             "revision" => "abc123\n",
             "third-party-notices" => "bridge notices\n",
@@ -356,6 +367,8 @@ fn build_commands_real_staticlib_and_swift_link() {
     assert!(holds(&rust, "--locked"));
     assert!(!holds(&rust, "") && !holds(&rust, "--release"));
     assert!(rust.ends_with(&["--".into(), "--print".into(), "native-static-libs".into()]));
+    let engine = host.command(|c| holds(c, "blood-engine"));
+    assert_eq!(engine.last().unwrap(), "ios-sim-arm64");
     let swift = host.command(|c| holds(c, "swiftc"));
     for flag in [
         "arm64-apple-ios26.0-simulator",
@@ -497,7 +510,13 @@ fn command_runner_is_bounded_and_rooted() {
 fn release_device_rust_and_swift_targets() {
     let (_dir, out) = temporary();
     let library = out.join("cargo/aarch64-apple-ios/release/libphux_rune_ios.a");
-    let mut host = Fake::new(|call| {
+    let blood = engine(&out);
+    let mut host = Fake::new(move |call| {
+        if call.name == "engine" {
+            assert_eq!(call.command.last().unwrap(), "ios-arm64");
+            return Ok(blood.clone());
+        }
+        assert_eq!(call.env["GHOSTTY_DIR"], blood);
         let target = PathBuf::from(&call.env["CARGO_TARGET_DIR"]);
         let produced = target.join("aarch64-apple-ios/release/libphux_rune_ios.a");
         fs::create_dir_all(produced.parent().unwrap()).unwrap();

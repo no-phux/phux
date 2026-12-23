@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use phux_core::block::{BlockKey, CreatorName, Delta, Outcome, RunId, Transition};
+use phux_core::block::{BlockKey, CreatorName, Delta, Event, Outcome, RunId, Transition};
 use phux_core::{ProcIdentity, Stamp};
 use phux_resource::creator::{
     Access, Delivery, Flavor, Item, LogRecord, MAX_RECORD_BYTES, MAX_RECORD_GAP,
@@ -164,13 +164,20 @@ impl Around for Rest {
 
     fn news(&mut self, news: News) {
         match news {
-            News::Committed(transition) => self.journal.push(*transition),
-            News::Ended {
-                block,
-                run,
-                outcome,
-            } => {
-                self.ended.insert((block, run), outcome);
+            News::Committed(transition) => {
+                for event in &transition.events {
+                    if let Event::RunChanged {
+                        block,
+                        run,
+                        outcome: Some(outcome),
+                        ..
+                    } = event
+                        && let Some(outcome) = outcome.known()
+                    {
+                        self.ended.insert((*block, *run), outcome.clone());
+                    }
+                }
+                self.journal.push(*transition);
             }
             News::Forget(block) => {
                 self.forget(block);

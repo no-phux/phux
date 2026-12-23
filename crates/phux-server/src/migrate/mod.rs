@@ -17,6 +17,7 @@ mod convert;
 mod external;
 mod names;
 mod old;
+pub mod preview;
 mod report;
 #[cfg(test)]
 mod tests;

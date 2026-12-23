@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use phux_core::Stamp;
 use phux_core::block::{
     Alias, BlockKey, Delta, Kept, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, Opaque, Payload, Receipt,
-    Run, RunId, Session, Tab, write_row,
+    Run, RunId, Session, Tab, YOUNG_MS, write_row,
 };
 use rusqlite::Transaction;
 use rusqlite::types::Value;
@@ -259,7 +259,8 @@ impl Db<'_> {
         Ok(0)
     }
 
-    /// Drop receipts past their time, then the oldest beyond the most kept,
+    /// Drop receipts past their time, then the oldest beyond the most kept
+    /// but none that is young,
     /// and past runs and tombstones past theirs. Each walks only the rows it drops. How
     /// many receipts are left of `receipts`.
     pub(super) fn prune(&self, receipts: u64) -> Result<u64, Error> {
@@ -276,15 +277,18 @@ impl Db<'_> {
         let mut left = receipts.saturating_sub(count(expired));
         let over = left.saturating_sub(count(RECEIPT_CAP));
         if over > 0 {
-            let dropped = delete(
+            let mut oldest = self.tx.prepare_cached(
                 // The bound on `at` keeps this on the index: only the oldest
-                // and their ties are sorted.
+                // and their ties are sorted, and none that is young is read.
                 "DELETE FROM receipts WHERE operation IN (
                      SELECT operation FROM receipts
-                     WHERE at <= (SELECT at FROM receipts ORDER BY at LIMIT 1 OFFSET ?1 - 1)
+                     WHERE at <= coalesce(
+                         (SELECT at FROM receipts WHERE at < ?2
+                          ORDER BY at LIMIT 1 OFFSET ?1 - 1),
+                         ?2 - 1)
                      ORDER BY at, operation LIMIT ?1)",
-                rows::whole(over),
             )?;
+            let dropped = oldest.execute([rows::whole(over), old(YOUNG_MS)])?;
             left = left.saturating_sub(count(dropped));
         }
         // A block that ended leaves its last run behind, and only this ever

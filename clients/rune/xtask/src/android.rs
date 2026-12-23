@@ -6,6 +6,9 @@
 //! identity, signing or version: the distributor's Gradle build supplies
 //! those, as phux-mobile's does for the Play record.
 //!
+//! It still links libghostty, on purpose: Blood builds no static library for
+//! Android, and nothing for `x86_64` Android (blood/README.md).
+//!
 //! ```text
 //! cargo xtask android build [--release] [--abi ABI]... --out DIR
 //! DIR/jniLibs/<abi>/libphux_rune_android.so
@@ -212,7 +215,9 @@ fn compile(ndk: &Path, target_dir: &Path, abi: Abi, release: bool) -> Result<Pat
             &clang,
         )
         .env("ANDROID_NDK_HOME", ndk)
-        .env("ANDROID_NDK_ROOT", ndk);
+        .env("ANDROID_NDK_ROOT", ndk)
+        // An engine named for this host, which the phone cannot link.
+        .env_remove(crate::engine::PREFIX);
     if release {
         command.arg("--release");
     }

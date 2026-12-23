@@ -247,6 +247,37 @@ fn shares(node: &LayoutNode<phux_client_core::blocks::Spot>, out: &mut Vec<u16>)
     }
 }
 
+/// A server that shares no dividers never hears of it, so it has to last.
+#[test]
+fn a_divider_of_this_client_outlives_the_blocks_it_was_named_by() {
+    let (mut host, session, left) = Host::with_shell();
+    let right = host.open(SHELL, at(left, Side::Right));
+    let lower = host.open(SHELL, at(right, Side::Below));
+    let mut client = Client::new(&host, session);
+    let drawn = |client: &Client| {
+        let mut out = Vec::new();
+        shares(&client.screen().layout, &mut out);
+        out
+    };
+    let part = Share::new(7000).unwrap();
+    let view = client.mirror.view().unwrap();
+    client.own.set_divider(view, left, right, part);
+    assert_eq!(drawn(&client), [7000, 5000]);
+    host.does(Request::close(CloseTarget::Block(right), 0));
+    client.listen(&host);
+    assert_eq!(drawn(&client), [7000]);
+    // What comes later on that side stands for it too.
+    let last = host.open(SHELL, at(lower, Side::Below));
+    client.listen(&host);
+    host.does(Request::close(CloseTarget::Block(lower), 0));
+    client.listen(&host);
+    assert_eq!(drawn(&client), [7000]);
+    host.does(Request::close(CloseTarget::Block(last), 0));
+    host.open(SHELL, at(left, Side::Right));
+    client.listen(&host);
+    assert_eq!(drawn(&client), [5000], "that divider is gone");
+}
+
 #[test]
 fn a_dragged_divider_moves_here_until_the_server_says_so() {
     let (mut host, session, left) = Host::with_shell();
@@ -261,7 +292,9 @@ fn a_dragged_divider_moves_here_until_the_server_says_so() {
     let before = host.model.clone();
     for step in 1..=20 {
         let step = Share::new(5000 + 100 * step).unwrap();
-        client.own.set_divider(right, left, step);
+        client
+            .own
+            .set_divider(client.mirror.view().unwrap(), right, left, step);
         assert_eq!(drawn(&client), [step.get()]);
     }
     assert_eq!(host.model, before);
@@ -277,10 +310,14 @@ fn a_dragged_divider_moves_here_until_the_server_says_so() {
     client.listen(&host);
     assert_eq!(drawn(&client), [5000]);
     // Refused: back to where it stands.
-    client.own.set_divider(left, right, part);
+    client
+        .own
+        .set_divider(client.mirror.view().unwrap(), left, right, part);
     client.own.forget_divider(right, left);
     assert_eq!(drawn(&client), [5000]);
-    client.own.set_divider(left, right, part);
+    client
+        .own
+        .set_divider(client.mirror.view().unwrap(), left, right, part);
     host.does(Request::close(CloseTarget::Block(right), 0));
     let next = host.open(SHELL, at(left, Side::Right));
     client.listen(&host);

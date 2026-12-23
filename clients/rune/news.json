@@ -1,5 +1,15 @@
 [
   {
+    "date": "2026-12-23",
+    "title": "Offer the 2.0 check only on the way from 1.x to 2.0",
+    "body": "In 0.1.104."
+  },
+  {
+    "date": "2026-12-23",
+    "title": "Show how to try 2.0 on your sessions before moving",
+    "body": "In 0.1.104."
+  },
+  {
     "date": "2026-12-22",
     "title": "Give up a session close the store keeps refusing",
     "body": "In 0.1.103."
@@ -387,16 +397,6 @@
   {
     "date": "2026-12-21",
     "title": "Keep the phone keyboard on the terminal after answering a question",
-    "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-21",
-    "title": "Register owned iOS resources before receipts and harden OTA URL validation",
-    "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-21",
-    "title": "Resend typed keys a dropped connection lost, once",
     "body": "In 0.1.100."
   }
 ]

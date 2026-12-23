@@ -16,7 +16,8 @@
 //! Linux: phux-rune-VERSION-linux-ARCH.tar.gz with the binary, README, licenses, and the menu entry and icon the installer registers.
 //! Each archive gets a `.sha256` beside it. `PHUX_RUNE_FEATURES` names
 //! extra Cargo features (`plugin-ui`); the shipping graph already links
-//! `opencode-view`, and the notices follow the same graph.
+//! `opencode-view`, and the notices follow the same graph. The terminal
+//! engine is phux's own, in Blood (`crate::engine`).
 
 use std::path::{Path, PathBuf};
 
@@ -324,7 +325,9 @@ pub(crate) fn main(args: &[String]) -> Result<u8> {
         )?),
         _ => None,
     };
-    let mut build = artifact::command(&manifest);
+    let engine = crate::engine::host(&mut System, &|name| std::env::var_os(name))?;
+    crate::engine::check(&engine)?;
+    let mut build = artifact::command(&manifest).env(crate::engine::PREFIX, engine);
     if !features.is_empty() {
         build
             .argv
