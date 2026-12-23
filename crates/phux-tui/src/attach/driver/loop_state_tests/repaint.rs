@@ -57,7 +57,6 @@ fn classify_repaint_picks_the_minimal_level() {
 async fn selecting_a_same_shaped_window_never_clears_the_screen() {
     let (mut state, mut client, mut server, mut out) =
         bootstrapped_loop_with(ServerFeatureSet::new()).await;
-    use_shipped_settings(&mut state);
     state.viewport_dims = (80, 24);
 
     let (a, b) = (ResourceId::local(1), ResourceId::local(2));
@@ -102,7 +101,6 @@ async fn focusing_another_pane_never_clears_the_screen() {
     use crate::layout::{LayoutNode, LayoutState, SplitDir, split_at};
     let (mut state, mut client, mut server, mut out) =
         bootstrapped_loop_with(ServerFeatureSet::new()).await;
-    use_shipped_settings(&mut state);
     state.viewport_dims = (80, 24);
 
     let (a, b) = (ResourceId::local(1), ResourceId::local(2));
@@ -158,7 +156,6 @@ async fn a_wheel_scroll_paints_the_history_rows_without_clearing() {
 
     let (mut state, mut client, mut server, mut out) =
         bootstrapped_loop_with(ServerFeatureSet::new()).await;
-    use_shipped_settings(&mut state);
     state.viewport_dims = (80, 24);
 
     let a = ResourceId::local(1);

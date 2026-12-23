@@ -102,8 +102,9 @@ export async function besideCheck(
     await step("the palette has the other one", () => text().includes("Live Beside: Break"));
     keys("Enter");
     await step("a failure says why", () => text().includes("nobody knows why"));
+    // It reads a file and dials no server, so phux refuses a socket here.
     // A development build of phux has its own profile, which `phux attach` would pass on.
-    const logged = (...args: string[]): string => 
+    const logged = (...args: string[]): string =>
       capture([phux, "plugin", "log", ...args], { env: { ...desk.env, PHUX_PROFILE: "default" } });
     await step("`phux plugin log` has both runs", () => {
       const log = logged();

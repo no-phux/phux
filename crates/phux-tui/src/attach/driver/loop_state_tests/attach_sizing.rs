@@ -237,8 +237,49 @@ async fn sigwinch_after_attach_resizes_every_pane_to_its_tile() -> Result<(), At
         attach_awaiting_arrangement(attached_with_two_panes()).await?;
     settle_layout(&mut state, &mut client, &mut out, Some(side_by_side())).await;
     drop(frames_sent(&mut client, &mut server).await);
-    state.on_resize(&mut client, &mut out, None).await?;
+    state.sidebar_enabled = false;
+    state.settings.sidebar.rail = false;
+    state.on_resize(&mut client, &mut out).await?;
     // `on_resize` adopted the host's own size, whatever the test runs in.
     assert_eq!(sizes_sent(&mut client, &mut server).await, tiles(&state));
+    Ok(())
+}
+
+/// A terminal that shrinks until the sidebar gives way to its rail sizes its
+/// panes beside the rail at once, not beside the strip it had before.
+#[tokio::test(flavor = "current_thread")]
+async fn sigwinch_that_collapses_the_sidebar_sizes_panes_beside_the_rail() -> Result<(), AttachError>
+{
+    let (mut state, mut client, mut server, mut out, _) =
+        attach_awaiting_arrangement(initial_attached()).await?;
+    settle_layout(
+        &mut state,
+        &mut client,
+        &mut out,
+        Some(ArrangementDoc::single(left())),
+    )
+    .await;
+    // `on_resize` adopts the host's own size, whatever the test runs in: the
+    // strip fits a terminal 40 columns wider than that, and only the rail
+    // fits the host.
+    let host = current_viewport_or_default();
+    state.sidebar_enabled = true;
+    state.settings.sidebar.rail = true;
+    state.settings.sidebar.width = 20;
+    state.settings.chrome.min_pane_cols = host.cols - 10;
+    state.viewport_dims = (host.cols + 40, host.rows);
+    let before = state.sidebar();
+    assert_eq!(before.map(|strip| strip.width), Some(20));
+    drop(frames_sent(&mut client, &mut server).await);
+
+    state.on_resize(&mut client, &mut out).await?;
+
+    let rail = state.sidebar();
+    assert!(rail.is_some() && rail != before, "the strip gave way");
+    let content = state.content(rail);
+    assert_eq!(
+        sizes_sent(&mut client, &mut server).await,
+        [(left(), (content.w, content.h))]
+    );
     Ok(())
 }
