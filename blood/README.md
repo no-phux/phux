@@ -41,10 +41,26 @@ Rust in a module of its own.
 
 - `stubs.blood` is generated and lists the calls not written yet. Each answers
   "unsupported".
-- The command line ships on it: `packaging/build-release-binaries.sh` links it for
-  every release. So does the app library, in
-  `packaging/build-mobile-ffi-xcframework.sh`. The Nix package, Android and the
-  Rune app still link libghostty.
+- What ships links it, and an engine that cannot be built stops the build:
+
+  | Build | Engine | Where |
+  |---|---|---|
+  | Command line: Linux, macOS | Blood | `packaging/build-release-binaries.sh` |
+  | Desktop app: Linux, macOS | Blood | `cargo xtask package`, and `rune-host` for its tests |
+  | iOS app | Blood | `cargo xtask ios build` |
+  | App library for Apple systems | Blood | `packaging/build-mobile-ffi-xcframework.sh` |
+  | Nix package | Blood | `nix/blood-engine.nix` |
+  | Nix package on an Intel Mac | libghostty | `nix/package.nix` |
+  | Android app and app library | libghostty | `cargo xtask android build`, `packaging/build-mobile-ffi-android.sh` |
+
+  The macOS and iOS app builds and the Nix package on x86-64 and macOS have not
+  run yet; `rune-macos.yml` and `nix-package.yml` are what would prove them.
+- Android stays because Blood makes no static library for it
+  (`--staticlib is supported for arm64 Apple and Linux ELF targets only`), does not
+  know x86_64 Android at all, and needs API 28 where phux supports 24. An Intel
+  Mac also has no static library. Windows has no engine to replace: phux builds
+  only its engine-free client library there, and people run the Linux build in WSL.
+  Blood would need a static library there too.
 - phux's whole test pool passes on this engine. CI runs it on arm64 and x86_64,
   and any failure stops the build.
 - Left alone, Blood builds for AVX2 on x86-64 and ARMv8.2 on Linux arm64, and a
