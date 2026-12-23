@@ -29,7 +29,7 @@ struct Desk {
     sizes: Vec<(usize, PtySize)>,
 }
 
-fn cells(cols: u16, rows: u16) -> PtySize {
+const fn cells(cols: u16, rows: u16) -> PtySize {
     PtySize {
         rows,
         cols,

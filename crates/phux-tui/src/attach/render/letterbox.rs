@@ -9,13 +9,13 @@ use super::write_cup;
 /// content's `inner_origin`/`inner_clip` for the core paint, and the four
 /// margin bars [`emit_letterbox_margins`] blanks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::attach) struct Letterbox {
+pub(super) struct Letterbox {
     /// Centred top-left of the mirror content (rect origin + pad).
-    pub(in crate::attach) inner_origin: (u16, u16),
+    pub(super) inner_origin: (u16, u16),
     /// Painted extent `min(mirror, rect)` on each axis — the clamp the
     /// existing `render_at` already applies, so a mirror >= the rect is
     /// confined to the rect with no pad.
-    pub(in crate::attach) inner_clip: (u16, u16),
+    pub(super) inner_clip: (u16, u16),
     /// Left pad width in columns (`= inner_origin.0 - rect_origin.0`).
     pub(super) margin_left: u16,
     /// Right pad width in columns (the floor split's extra cell lands here).
@@ -45,7 +45,7 @@ impl Letterbox {
 /// Centre `mirror` within the rect at `rect_origin` spanning `rect_clip`.
 /// Per axis a smaller mirror's gap is floor-split (extra cell bottom/right);
 /// a larger or equal one gets no pad and a clip clamped to the rect.
-pub(in crate::attach) fn letterbox_rect(
+pub(super) fn letterbox_rect(
     rect_origin: (u16, u16),
     rect_clip: (u16, u16),
     mirror: (u16, u16),
@@ -77,6 +77,20 @@ pub(in crate::attach) fn letterbox_rect(
         margin_bottom,
         rect_origin,
         rect_clip,
+    }
+}
+
+#[cfg(feature = "line2")]
+impl super::TerminalRenderer<'_> {
+    /// Where [`Self::render_at_letterboxed`] puts what it draws: its upper left
+    /// corner, and how much of it there is room for.
+    pub(in crate::attach) fn inner(
+        rect_origin: (u16, u16),
+        rect_clip: (u16, u16),
+        mirror: (u16, u16),
+    ) -> ((u16, u16), (u16, u16)) {
+        let lb = letterbox_rect(rect_origin, rect_clip, mirror);
+        (lb.inner_origin, lb.inner_clip)
     }
 }
 
