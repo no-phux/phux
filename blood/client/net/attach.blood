@@ -8,8 +8,6 @@ const T_SIGNAL: u64 = 3
 
 /// How often the window's size is looked at. The runtime cannot watch SIGWINCH.
 const SIZE_NS: u64 = 100000000
-/// The shortest time between two drawings while output pours in.
-const FRAME_NS: u64 = 8000000
 const RETRY_NS: u64 = 500000000
 const TRIES: u64 = 20
 
@@ -155,6 +153,20 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
     }
 }
 
+/// How far the output of the pane that has the keyboard has come.
+fn heard(c: bphux.state.Client) -> Option<(bphux.state.PaneId, u64)> {
+    let id = c.focus()?
+    let p = c.pane(id)?
+    .Some((p.id.clone(), p.replica.seq))
+}
+
+/// Sends what is waiting for the server. One on its way out may take no more and still have said
+/// why: the next read tells.
+fn send(server: Option<view std.os.Fd>, mut core: bphux.state.Core) needs { std.os.Libc } {
+    if server is .Some(fd) { if core.out.len() > 0 { std.os.write_all(fd, core.out) ?? {} } }
+    core.out.clear()
+}
+
 /// Serves the terminal, and `server` when there is one, until something ends it or `until` passes.
 fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, signals: std.sys.SignalWatcher, until: Option<u64>, mut core: bphux.state.Core, mut ui: Ui) -> Next needs { Io } fails { std.sys.IoError, std.os.Errno, std.Malformed } {
     let poll = std.sys.Poll.open()?
@@ -177,22 +189,22 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
         core.settle()
         if std.mem.take(mut core.opening) is .Some(o) { core.answer_link(o.pane, o.id, open_link(o.url)) }
         if name_branches(mut ui.known, mut core.client, core.now_ns) { ui.dirty = true }
+        // Keys leave before anything is drawn, so that their answer is not held up by it.
+        send(server, mut core)
         let now = std.sys.Clock.now()
-        if ui.dirty && now >= ui.drawn_ns + FRAME_NS {
+        if ui.dirty && now >= ui.pace.at() {
             ui.dirty = false
-            ui.drawn_ns = now
+            ui.pace.drew(now)
             if !core.client.plugins.is_empty() || !core.client.sections.is_empty() { let names: Vec<str> = []; for t in core.client.tabs { names.push(bphux.screen.tab_name(core.client, t)) }; core.lay_sections(names) }
             ui.look.paint(output, mut core)?
         }
-        // A server on its way out may take no more and still have said why: the read below tells.
-        if server is .Some(fd) { if core.out.len() > 0 { std.os.write_all(fd, core.out) ?? {} } }
-        core.out.clear()
+        send(server, mut core)
         if core.client.connection is .Ended { why } { return .Over { why: why.clone() } }
         if core.go.clone() is .Some(to) { return .Go { target: to } }
         if until is .Some(t) { if now >= t { return .Lost { why: "" } } }
 
         let wait = now + SIZE_NS
-        if ui.dirty { wait = std.num.min(wait, ui.drawn_ns + FRAME_NS) }
+        if ui.dirty { wait = std.num.min(wait, ui.pace.at()) }
         if ui.input.wake() is .Some(t) { wait = std.num.min(wait, t) }
         if core.wake() is .Some(t) { wait = std.num.min(wait, t) }
         if ui.tend_at(now) is .Some(t) { wait = std.num.min(wait, t) }
@@ -213,17 +225,20 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
                 typed.clear()
                 // End of input: the terminal is gone.
                 if typed.read_from_fd_upto(input, 4096)? == 0 { return .Over { why: "the terminal went away" } }
+                ui.pace.typed(core.now_ns)
                 ui.read(typed, mut core)
             } else if e.token.raw == T_SIGNAL {
                 if std.sys.Signals.try_recv(signals)? is .Some(_) { return .Over { why: "" } }
             } else if server is .Some(fd) {
                 if rx.read_from_fd(fd, READ)? == 0 { return .Lost { why: "the server went away" } }
+                let before = heard(core.client)
                 let at: u64 = 0
                 while bphux.frame_len(rx, at)? is .Some(n) {
                     core.apply(rx.view_of()[at + 4], rx.view_of()[at + 5..at + 4 + n])?
                     at += 4 + n
                 }
                 rx.consume(at)
+                if heard(core.client) != before { ui.pace.answered(core.now_ns) }
                 ui.dirty = true
             }
         }

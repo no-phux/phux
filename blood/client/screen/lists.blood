@@ -7,17 +7,17 @@ const PATHS_CHROME: u64 = 7
 
 struct PathsBox { r: bphux.state.Rect, rows: Vec<bphux.input.PathRow>, at: Option<u64>, from: u64, high: u64 }
 
-fn paths_box(look: Look, area: bphux.state.Rect, query: str, chosen: u64, found: Option<bphux.state.PathsFound>) -> PathsBox {
+fn paths_box(look: Look, area: bphux.state.Rect, least: u64, query: str, chosen: u64, found: Option<bphux.state.PathsFound>) -> PathsBox {
     let rows = bphux.input.path_rows(query, found)
-    let r = list_panel(area, look, rows.len(), PATHS_CHROME)
+    let r = list_panel(area, look, std.num.max(rows.len(), least), PATHS_CHROME)
     let high = r.h - std.num.min(r.h, PATHS_CHROME)
     let at = bphux.input.path_at(rows, chosen)
     PathsBox { r, from: scrolled(0, at ?? 0, rows.len(), high), rows, at, high }
 }
 
-fn draw_paths(mut f: Frame, look: Look, area: bphux.state.Rect, home: str, root: str, query: str, cursor: u64, chosen: u64, found: Option<bphux.state.PathsFound>) {
+fn draw_paths(mut f: Frame, look: Look, area: bphux.state.Rect, least: u64, home: str, root: str, query: str, cursor: u64, chosen: u64, found: Option<bphux.state.PathsFound>) {
     let t = look.theme
-    let b = paths_box(look, area, query, chosen, found)
+    let b = paths_box(look, area, least, query, chosen, found)
     let r = b.r
     draw_dialog(mut f, t, r, "Insert path")
     if r.w < 7 || r.h < 4 { return }
