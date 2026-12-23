@@ -395,6 +395,7 @@ fn connection_samples() -> Vec<(FrameKind, &'static Rule)> {
                     .with_credential_approvals(true)
                     .with_open_url(true)
                     .with_clipboard(true)
+                    .with_lag_screens(true)
                     .with_typed_resume(Some([7; 16])),
             },
             &F_HELLO,

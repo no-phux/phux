@@ -103,6 +103,7 @@ impl EngineHandle {
         publication.install_catch_up(catch_up(Arc::downgrade(&commands)));
         let history = config.history();
         let profile = config.profile;
+        let lag_screens = config.lag_screens;
         #[cfg(feature = "engine")]
         let limits = config.limits;
         std::thread::Builder::new()
@@ -112,7 +113,8 @@ impl EngineHandle {
                 let adapter = GhosttyAdapter::new(limits);
                 #[cfg(not(feature = "engine"))]
                 let adapter = byte_adapter::ByteAdapter;
-                let kernel = SessionKernel::with_history_config(adapter, profile, history);
+                let kernel = SessionKernel::with_history_config(adapter, profile, history)
+                    .with_lag_screens(lag_screens);
                 Owner::new(
                     kernel,
                     #[cfg(feature = "engine")]

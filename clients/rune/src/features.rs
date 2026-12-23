@@ -8,7 +8,7 @@
 use std::collections::HashSet;
 
 use phux_client_runtime::Client;
-use phux_client_runtime::control::AgentSessionDescriptor;
+use phux_client_runtime::control::{AgentSessionDescriptor, Event};
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::CommandResult;
 use rune::{Cx, El, KeyEvent, TextEdit, Tx, Waker};
@@ -19,6 +19,7 @@ use crate::palette::Item;
 use crate::ui::tokens::Tokens;
 
 pub(crate) mod changes;
+pub(crate) mod chat;
 pub(crate) mod lua;
 pub(crate) mod opencode;
 pub(crate) mod opened;
@@ -43,6 +44,7 @@ const ALL: &[&dyn Feature] = &[
     &lua::Hooks,
     &secure_input::Hooks,
     &scenes::Hooks,
+    &chat::Hooks,
 ];
 
 /// One feature's hooks into the window. Every method answers as the window
@@ -70,6 +72,19 @@ pub(crate) trait Feature {
     /// Once a poll while connected, after the shown resource is settled.
     /// True when anything drawn may have changed.
     fn poll(&self, _desk: &mut Desk, _clock: f64, _tx: &mut Tx) -> bool {
+        false
+    }
+
+    /// One event from the client, as the window applies it. True when
+    /// anything drawn may have changed.
+    fn event(&self, _desk: &mut Desk, _event: &Event) -> bool {
+        false
+    }
+
+    /// Whether this feature draws the terminal `id` as a conversation,
+    /// which reads down to the pane's question: the phone puts the
+    /// question's card under it rather than above.
+    fn conversation(&self, _desk: &Desk, _id: &ResourceId) -> bool {
         false
     }
 
@@ -303,13 +318,6 @@ pub(crate) trait Feature {
     }
 }
 
-/// A feature-owned text field bound to a native `UITextInput` target.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct NativeField {
-    feature: usize,
-    owner: NativeFieldOwner,
-}
-
 /// Typed owner payload for a feature-bound native text field.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum NativeFieldOwner {
@@ -320,92 +328,12 @@ pub(crate) enum NativeFieldOwner {
     OpenCode(opencode::NativeField),
 }
 
-impl NativeField {
-    pub(crate) fn identity(&self) -> String {
-        ALL[self.feature].native_field_identity(&self.owner)
-    }
-
-    pub(crate) fn label(&self) -> Option<&'static str> {
-        ALL[self.feature].native_field_label(&self.owner)
-    }
-
-    pub(crate) fn multiline(&self) -> bool {
-        ALL[self.feature].native_field_multiline(&self.owner)
-    }
-
-    pub(crate) fn edit<'a>(&self, desk: &'a Desk) -> Option<&'a TextEdit> {
-        ALL[self.feature].native_field_edit(desk, &self.owner)
-    }
-
-    pub(crate) fn edit_mut<'a>(&self, desk: &'a mut Desk) -> Option<&'a mut TextEdit> {
-        ALL[self.feature].native_field_edit_mut(desk, &self.owner)
-    }
-
-    pub(crate) fn cancel_composition(&self, desk: &mut Desk) {
-        ALL[self.feature].native_field_cancel_composition(desk, &self.owner);
-    }
-
-    pub(crate) fn changed(&self, desk: &mut Desk, tx: &mut Tx) {
-        ALL[self.feature].native_field_changed(desk, &self.owner, tx);
-    }
-
-    pub(crate) fn key(&self, desk: &mut Desk, event: &KeyEvent, tx: &mut Tx) -> bool {
-        ALL[self.feature].native_field_key(desk, &self.owner, event, tx)
-    }
-}
-
-pub(crate) fn native_field_resolve(
-    desk: &Desk,
-    key: &str,
-    connection: &str,
-) -> Option<NativeField> {
-    ALL.iter().enumerate().find_map(|(feature, item)| {
-        item.native_field_resolve(desk, key, connection)
-            .map(|owner| NativeField { feature, owner })
-    })
-}
-
-pub(crate) fn native_field_active(desk: &Desk, connection: &str) -> Option<NativeField> {
-    ALL.iter().enumerate().find_map(|(feature, item)| {
-        item.native_field_active(desk, connection)
-            .map(|owner| NativeField { feature, owner })
-    })
-}
-
-pub(crate) fn native_field_focused(desk: &Desk) -> bool {
-    ALL.iter().any(|feature| feature.native_field_focused(desk))
-}
-
-pub(crate) fn admit_phone_navigation(desk: &mut Desk) -> bool {
-    ALL.iter()
-        .any(|feature| feature.admit_phone_navigation(desk))
-}
-
-pub(crate) fn native_field_blur(desk: &mut Desk) {
-    for feature in ALL {
-        feature.native_field_blur(desk);
-    }
-}
-
-pub(crate) fn native_field_needs_retire_unmounted(desk: &Desk, mounted: &HashSet<String>) -> bool {
-    ALL.iter()
-        .any(|feature| feature.native_field_needs_retire_unmounted(desk, mounted))
-}
-
-pub(crate) fn native_field_retire_unmounted(desk: &mut Desk, mounted: &HashSet<String>) -> bool {
-    ALL.iter().fold(false, |retired, feature| {
-        feature.native_field_retire_unmounted(desk, mounted) | retired
-    })
-}
-
-pub(crate) fn native_field_focus_target(
-    desk: &Desk,
-    mounted: &HashSet<String>,
-    focused: Option<&str>,
-) -> Option<&'static str> {
-    ALL.iter()
-        .find_map(|feature| feature.native_field_focus_target(desk, mounted, focused))
-}
+mod native_field;
+pub(crate) use native_field::{
+    NativeField, admit_phone_navigation, native_field_active, native_field_blur,
+    native_field_focus_target, native_field_focused, native_field_needs_retire_unmounted,
+    native_field_resolve, native_field_retire_unmounted,
+};
 
 pub(crate) fn acp_question_host(
     desk: &Desk,
@@ -449,6 +377,17 @@ pub(crate) fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
     ALL.iter().fold(false, |changed, feature| {
         feature.poll(desk, clock, tx) | changed
     })
+}
+
+/// Every feature sees every event, whatever an earlier one answered.
+pub(crate) fn event(desk: &mut Desk, event: &Event) -> bool {
+    ALL.iter().fold(false, |changed, feature| {
+        feature.event(desk, event) | changed
+    })
+}
+
+pub(crate) fn conversation(desk: &Desk, id: &ResourceId) -> bool {
+    ALL.iter().any(|feature| feature.conversation(desk, id))
 }
 
 pub(crate) fn lists(agent: &AgentSessionDescriptor) -> bool {
@@ -612,4 +551,6 @@ pub(crate) struct Features {
     /// This window's hold on secure keyboard entry at a password prompt.
     pub(crate) secure_input: secure_input::SecureInput,
     pub(crate) scenes: scenes::Scenes,
+    /// Agent transcripts the phone can read as a conversation.
+    pub(crate) chat: chat::Chat,
 }

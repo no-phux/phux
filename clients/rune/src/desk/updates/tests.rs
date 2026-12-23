@@ -352,17 +352,40 @@ fn a_protocol_change_warns_unless_the_server_lands_on_it() {
     assert!(updater.protocol_warning().is_some());
 }
 
+/// A routine update waits in the titlebar's pill, off the terminal, until
+/// the pill opens its card.
 #[test]
-fn a_dismissed_card_stays_shut_until_a_newer_version() {
+fn a_routine_update_is_the_pill_until_opened() {
     let mut updater = updater();
     updater.release = Some(release("1.0"));
-    assert!(updater.card_open());
+    assert!(updater.action().is_some(), "due");
+    assert!(!updater.card_open(), "never over the terminal by itself");
+    updater.reopen();
+    assert!(updater.card_open(), "opened from the pill");
     updater.dismiss();
     assert!(!updater.card_open());
+}
+
+/// An app that would leave this computer's server behind: a choice to make.
+fn waiting(updater: &mut Updater, version: &str) {
     updater.release = Some(Release {
-        version: "100.0.0".to_owned(),
-        ..release("1.0")
+        version: version.to_owned(),
+        ..release("99.0")
     });
+    updater.cli = Some(Cli {
+        available: false,
+        ..cli(&updates::own_protocol())
+    });
+}
+
+#[test]
+fn a_dismissed_choice_stays_shut_until_a_newer_version() {
+    let mut updater = updater();
+    waiting(&mut updater, "99.0.0");
+    assert!(updater.card_open(), "a choice opens it");
+    updater.dismiss();
+    assert!(!updater.card_open());
+    waiting(&mut updater, "100.0.0");
     assert!(updater.card_open());
 }
 
@@ -371,7 +394,7 @@ fn a_closed_card_stays_closed_after_a_relaunch_until_a_newer_version() {
     let resolved = Resolved::offline("dismissal prefs");
     let mut desk = crate::test_support::window();
     desk.updater = updater();
-    desk.updater.release = Some(release("1.0"));
+    waiting(&mut desk.updater, "99.0.0");
     assert!(desk.updater.card_open());
     desk.dismiss_update();
     assert_eq!(
@@ -380,16 +403,13 @@ fn a_closed_card_stays_closed_after_a_relaunch_until_a_newer_version() {
     );
 
     let mut relaunched = Updater::new(&desk.prefs, &resolved);
-    relaunched.release = Some(release("1.0"));
+    waiting(&mut relaunched, "99.0.0");
     relaunched.install = Ok(PathBuf::from("/Applications/Phux.app"));
     assert!(
         !relaunched.card_open(),
         "a closed card stays closed across launches"
     );
-    relaunched.release = Some(Release {
-        version: "100.0.0".to_owned(),
-        ..release("1.0")
-    });
+    waiting(&mut relaunched, "100.0.0");
     assert!(relaunched.card_open(), "a newer version opens it again");
 
     desk.reopen_update();

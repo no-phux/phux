@@ -22,6 +22,12 @@ impl Face {
             To::Side(side) => (own.look(view, side), None),
             To::LastBlock => (own.last_block(view), None),
             To::LastTab => (None, own.last_tab(view)),
+            To::TabOrBack(at) => {
+                let tab = view.tabs().nth(at).map(|tab| tab.key);
+                let shown = own.screen(view).and_then(|screen| screen.tab);
+                let back = || own.last_tab(view);
+                (None, if tab == shown { back() } else { tab })
+            }
             To::TabAt(at) => (None, view.tabs().nth(at).map(|tab| tab.key)),
             To::Tab(by) => {
                 let tabs: Vec<_> = view.tabs().map(|tab| tab.key).collect();
