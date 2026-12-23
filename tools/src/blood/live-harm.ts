@@ -1,9 +1,10 @@
 // The part of the live check about a pane whose state comes damaged, or from a server that has only
 // replays to send: every row is there in the end, and the person is told when it took another try.
-import { connect, createServer, type Server as Listener, type Socket } from "node:net";
+import type { Server as Listener } from "node:net";
 import { join, resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { Server, until } from "./live.ts";
+import { relay } from "./live-relay.ts";
 
 const DESK = "desk";
 const WORK = "work";
@@ -40,22 +41,14 @@ function unoffered(data: Buffer): Buffer {
   return plain.fill(0, at + 8, at + 20);
 }
 
-/** Stands between the client and its server, and damages what `harm` says. */
-async function between(socket: string, server: string, harm: Harm, seen: Seen): Promise<Listener> {
-  const listener = createServer((client: Socket) => {
-    const upstream = connect(server);
-    let rest = Buffer.alloc(0);
+/** Damages what `harm` says on its way to the client. */
+function between(socket: string, server: string, harm: Harm, seen: Seen): Promise<Listener> {
+  return relay(socket, server, () => {
     let native = false;
     let first = true;
-    client.on("data", (data: Buffer) => {
-      upstream.write(harm === "offer" ? unoffered(data) : data);
-    });
-    upstream.on("data", (data: Buffer) => {
-      rest = Buffer.concat([rest, data]);
-      while (rest.length >= 5 && rest.length >= 4 + rest.readUInt32BE(0)) {
-        const end = 4 + rest.readUInt32BE(0);
-        const frame = Buffer.from(rest.subarray(0, end));
-        rest = rest.subarray(end);
+    return {
+      up: (data) => (harm === "offer" ? unoffered(data) : data),
+      down(frame) {
         if (frame[4] === BOOTSTRAP_BEGIN) {
           native = frame.includes(NATIVE);
           // A pane is sent again after a resize.
@@ -67,21 +60,10 @@ async function between(socket: string, server: string, harm: Harm, seen: Seen): 
           frame[at] = (frame[at] ?? 0) ^ 0x41;
           seen.harmed += 1;
         }
-        client.write(frame);
-      }
-    });
-    const end = (): void => {
-      client.destroy();
-      upstream.destroy();
+        return frame;
+      },
     };
-    for (const side of [client, upstream]) side.on("close", end).on("error", end);
   });
-  const ready = Promise.withResolvers<undefined>();
-  listener.listen(socket, () => {
-    ready.resolve(undefined);
-  });
-  await ready.promise;
-  return listener;
 }
 
 const CASES: readonly { harm: Harm; what: string; attached: readonly boolean[] }[] = [
