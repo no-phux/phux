@@ -109,6 +109,8 @@ enum Over {
     Peers,
     /// Commands' output and an exit code in the bar.
     Feeds,
+    /// A command that failed in a box over the panes.
+    Popup,
     /// The machine of the focused pane does not answer.
     Down,
     /// The whole bar as an alarm. The words are the Blood client's: this
@@ -245,6 +247,13 @@ fn marked_scenes() -> Vec<Scene> {
         },
     ]
 }
+
+const POPUP: Scene = Scene {
+    name: "popup",
+    over: Over::Popup,
+    size: (80, 16),
+    ..PLAIN
+};
 
 fn tree(third: bool, over: Over) -> LayoutNode {
     let leaf = |n| Box::new(LayoutNode::Leaf(badges::id(n, over)));
@@ -397,7 +406,11 @@ fn frame(scene: &Scene) -> Outcome<RenderedFrame> {
     let theme = theme(scene)?;
     let layout = LayoutState {
         tree: Some(tree(scene.third, scene.over)),
-        focus: Some(badges::id(2, scene.over)),
+        // A popup takes the focus from the panes.
+        focus: Some(badges::id(
+            if scene.over == Over::Popup { 9 } else { 2 },
+            scene.over,
+        )),
     };
     let sidebar = (scene.strip > 0).then_some(SidebarReservation {
         edge: if scene.ground == Ground::Mirrored {
@@ -478,6 +491,7 @@ fn frame(scene: &Scene) -> Outcome<RenderedFrame> {
             let rects: Vec<_> = ids.iter().map(|id| multi.rects[id]).collect();
             marks::numbers(&mut frame, &rects, &theme)?;
         }
+        Over::Popup => marks::popup(&mut frame, content, &theme)?,
         Over::Nothing | Over::Alarm | Over::Held | Over::Down | Over::Peers | Over::Feeds => {}
     }
     Ok(frame)
@@ -587,7 +601,10 @@ fn the_blood_client_is_given_these_frames() -> Outcome<()> {
         ("golden_marks_tests.blood", source(drawn(marked_scenes())?)),
         ("golden_keys_tests.blood", source(overlays::keys()?)),
         ("golden_boxes_tests.blood", source(overlays::boxes()?)),
-        ("golden_asks_tests.blood", source(overlays::asks()?)),
+        (
+            "golden_asks_tests.blood",
+            source([drawn(vec![POPUP])?, overlays::asks()?].concat()),
+        ),
     ] {
         let path = dir()?.join(file);
         if std::env::var_os("BLOOD_GOLDEN").is_some_and(|v| v == "write") {
