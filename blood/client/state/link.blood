@@ -73,7 +73,7 @@ fn machine_name(json: [u8]) -> str {
 }
 
 fn Core.asks_link(mut c: Core, pane: PaneId, id: u64, raw: str) {
-    let busy = match c.client.overlay { .None | .Some(.Card { .. }) | .Some(.WhichKey) => false, _ => true }
+    let busy = match c.client.overlay { .None | .Some(.Card { .. }) | .Some(.Toast { .. }) | .Some(.WhichKey) => false, _ => true }
     let cooling = if c.link_no_ns is .Some(at) { c.now_ns < at + COOL_NS } else { false }
     let link = web_link(raw)
     let .Some(l) = link else { c.answer_link(pane, id, false); return }
