@@ -194,9 +194,9 @@ fn tab_focus(c: bphux.state.Client) -> Option<bphux.state.PaneId> { if c.tab() i
 
 /// Runs a bound action. The key modes, copy mode and where the client has been are this side's own.
 fn Input.run(mut i: Input, c: bphux.state.Client, on: Option<bphux.state.PaneId>, a: Named) {
-    // Every action closes the popup first but those that only look something up, and for kill-pane
-    // that is all of it.
-    if c.popup is .Some(_) && !(a.name == "copy-text" || a.name == "answer-pick") {
+    // Every action closes the popup first but a plugin's and those that only look something up, and
+    // for kill-pane that is all of it.
+    if c.popup is .Some(_) && !(a.name == "copy-text" || a.name == "answer-pick" || a.name == "plugin-action") {
         if a.name == "command-palette" {
             if perform(c, tab_focus(c), i.map, i.last_session(c), a) is .Some(act) { i.start(c, act) }
             return

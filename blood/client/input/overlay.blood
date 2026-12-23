@@ -67,7 +67,7 @@ fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay
                 if left.is_empty() { return }
                 i.out.push(.Dismiss)
                 // As a bound action would.
-                if c.popup is .Some(_) { i.out.push(.ClosePopup) }
+                if c.popup is .Some(_) && !(rows[left[at]].action is .RunPlugin { .. }) { i.out.push(.ClosePopup) }
                 i.start(c, rows[left[at]].action.clone())
                 return
             }

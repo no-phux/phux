@@ -21,3 +21,25 @@ fn Keymap.bind_plugins(mut k: Keymap, wishes: [Wish]) {
         k.root.push(Binding { keys: move keys, act: plugin_action(w.plugin, w.action), plugin: true })
     }
 }
+
+/// Binds the keys of these plugins' actions, in place of those of an earlier list. Call it when the
+/// list changes and after `reload`.
+pub fn Input.plugin_keys(mut i: Input, plugins: [bphux.state.Plugin]) {
+    let wishes: Vec<Wish> = []
+    for p in plugins { for a in p.actions { if !a.keys.is_empty() { wishes.push(Wish { plugin: p.id.clone(), action: a.id.clone(), keys: a.keys.clone() }) } } }
+    i.map.bind_plugins(wishes)
+}
+
+/// The palette's rows for what plugins do and open.
+fn plugin_choices(plugins: [bphux.state.Plugin], map: Keymap) -> Vec<bphux.state.Choice> {
+    let out: Vec<bphux.state.Choice> = []
+    for p in plugins { for a in p.actions {
+        let keys = map.keys_for("plugin-action", plugin_action(p.id, a.id).args_text())
+        out.push(bphux.state.Choice { label: "plugin: ${p.name}: ${a.title}", detail: keys, action: .RunPlugin { plugin: p.id.clone(), action: a.id.clone(), from: .Palette } })
+    } }
+    for p in plugins { for w in p.panes {
+        let keys = map.keys_for("plugin-pane", Named { name: "plugin-pane", args: text_args([("pane", w.id.clone()), ("plugin", p.id.clone())]) }.args_text())
+        out.push(bphux.state.Choice { label: "plugin pane: ${p.name}: ${w.title}", detail: keys, action: .OpenPluginPane { plugin: p.id.clone(), pane: w.id.clone() } })
+    } }
+    out
+}
