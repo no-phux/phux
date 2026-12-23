@@ -66,14 +66,6 @@ const GROUPS: Record<string, readonly Key[]> = {
   "alt with another layout": [{ key: "я", base: "z", mods: ALT }],
 };
 
-/** What the Rust client gets wrong, by a part of the name, so that a difference there is right. */
-export const RUST: readonly (readonly [string, string])[] = [
-  ["alt-shift O, P and X", "each waits for the rest of a sequence and takes the next keys with it"],
-  ["alt with another layout", "the key is lost"],
-  ["old mouse · mouse · wheel on the other screen", "no key arrives after a drag"],
-  ["keypad and shift-space", "a key that a terminal names without its text types nothing"],
-];
-
 const REPORTS: Record<string, string> = {
   "presses, old": String.raw`\033[?1000h`,
   "presses, SGR": String.raw`\033[?1000h\033[?1006h`,
