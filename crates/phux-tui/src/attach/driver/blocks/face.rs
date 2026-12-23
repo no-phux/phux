@@ -27,9 +27,11 @@ use super::open::Opens;
 use super::pane::Pane;
 use super::person::Person;
 use super::{Left, Place, broken};
+use crate::attach::driver::keyboard;
 use crate::attach::driver::terminal::{RawModeGuard, install_panic_hook_once};
 use crate::attach::driver::viewport::{current_viewport, host_cell_px};
 use crate::attach::outcome::AttachError;
+use crate::attach::terminal_probe::note_asked;
 use crate::attach::tty_input::TtyInput;
 
 /// The least time between two frames.
@@ -136,7 +138,11 @@ impl Face {
         install_panic_hook_once();
         let raw = RawModeGuard::install_with_stdout(&mut io::stdout(), self.person.pointer)?;
         let mut input = TtyInput::open();
-        let mut parser = crate::attach::driver::keyboard::parser();
+        let mut host = io::stdout();
+        host.write_all(keyboard::ASK_KITTY)?;
+        host.flush()?;
+        note_asked();
+        let mut parser = keyboard::parser().asked_kitty();
         let mut typed = [0; 8192];
         let mut escape: Option<Instant> = None;
         let mut done = self.settled().await;
