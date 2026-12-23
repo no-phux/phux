@@ -88,3 +88,22 @@ test "the palette ends with the plugins, their keys beside them" {
     std.test.assert_eq(menu, menu.ends_with(" plugin: Tools: Summarize, plugin: Tools: Lower, plugin pane: Tools: Board,"), true)
     assert r.core.client.overlay is .Some(.Menu { rows, .. }) && rows[rows.len() - 3].detail == "C-a Y"
 }
+
+/// Two plugins that ask for chords. The one listed first gets the one both want.
+fn chords() -> Vec<bphux.state.Plugin> {
+    let one = bphux.state.Plugin { id: "one", name: "One", root: "/p", actions: [], panes: [] }
+    for c in [("free", "ctrl+alt+f"), ("own", "ctrl+alt+g"), ("off", "ctrl+alt+h"), ("lead", "ctrl+a"), ("bad", "ctrl+alt+nokey")] { one.actions.push(bphux.state.PluginAction { id: c.0.clone(), title: c.0.clone(), shortcut: c.1.clone() }) }
+    let two = bphux.state.Plugin { id: "two", name: "Two", root: "/p", actions: [bphux.state.PluginAction { id: "late", title: "Late", shortcut: "ctrl+alt+f" }], panes: [] }
+    [move one, move two]
+}
+
+test "a plugin's chord works everywhere, and the person's own keys win" {
+    for c in [("\x1b\x06", "run one free PluginFrom.Key"), ("\x1b\x07", ""), ("\x1b\x08", ""), ("\x01Y", "run tools sum PluginFrom.Key")] {
+        let r = Rig.new("[keybindings.global]\n\"C-M-g\" = \"new-tab\"\n\"C-M-h\" = \"none\"\n")
+        r.core.client.plugins = chords()
+        r.core.client.plugins.push(tools())
+        r.input.plugin_keys(r.core.client.plugins)
+        r.send(c.0)
+        std.test.assert_eq("${c.0.len()} ${c.1}: ${r.plugged()}", r.plugged(), c.1)
+    }
+}
