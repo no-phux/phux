@@ -51,7 +51,7 @@ enum State {
     /// after the ESC of a possible ST.
     StringTerm { esc: bool },
     /// In a UTF-8 sequence with `expected` continuation bytes still to come.
-    Utf8 { expected: u8 },
+    Utf8 { expected: u8, mods: ModSet },
     /// Inside a bracketed-paste payload.
     Paste,
     /// Inside a paste payload, just saw ESC (maybe the close marker).
@@ -191,7 +191,7 @@ impl StdinParser {
                 self.feed_string_term(b, false);
             }
             State::StringTerm { esc } => self.feed_string_term(b, esc),
-            State::Utf8 { expected } => self.feed_utf8(b, expected, out),
+            State::Utf8 { expected, mods } => self.feed_utf8(b, expected, mods, out),
             State::Paste => self.feed_paste(b),
             State::PasteEscape => self.feed_paste_escape(b),
             State::PasteCsi => self.feed_paste_csi(b, out),
@@ -208,15 +208,19 @@ impl StdinParser {
             out.push(InputEvent::Key(ev));
             return;
         }
-        // UTF-8 multibyte lead?
-        if let Some(more) = utf8_continuation_count(b) {
-            self.buf.clear();
-            self.buf.push(b);
-            self.state = State::Utf8 { expected: more };
+        self.start_utf8(b, ModSet::empty());
+    }
+
+    /// Begin the character that the byte `b` leads, typed with `mods` held.
+    fn start_utf8(&mut self, b: u8, mods: ModSet) {
+        let Some(expected) = utf8_continuation_count(b) else {
+            // A stray continuation byte, 0x80..=0xBF without a lead. Drop.
+            tracing::trace!(byte = b, "dropping stray byte in ground state");
             return;
-        }
-        // Stray continuation byte or 0x80..=0xBF without a lead. Drop.
-        tracing::trace!(byte = b, "dropping stray byte in ground state");
+        };
+        self.buf.clear();
+        self.buf.push(b);
+        self.state = State::Utf8 { expected, mods };
     }
 
     fn feed_escape(&mut self, b: u8, out: &mut Vec<InputEvent>) {
@@ -241,14 +245,13 @@ impl StdinParser {
                 )));
                 // self.state stays Escape.
             }
-            // ESC + printable ASCII / ESC + C0 → Alt-chord. Build the
-            // base event for `b` and OR in ALT.
+            // Any other character after ESC is an Alt chord.
             _ => {
                 self.state = State::Ground;
                 if let Some(ev) = alt_key(b) {
                     out.push(InputEvent::Key(ev));
                 } else {
-                    tracing::trace!(byte = b, "dropping ESC + unrecognised byte");
+                    self.start_utf8(b, ModSet::ALT);
                 }
             }
         }
@@ -341,7 +344,7 @@ impl StdinParser {
         }
     }
 
-    fn feed_utf8(&mut self, b: u8, expected: u8, out: &mut Vec<InputEvent>) {
+    fn feed_utf8(&mut self, b: u8, expected: u8, mods: ModSet, out: &mut Vec<InputEvent>) {
         if (b & 0xC0) != 0x80 {
             // Not a valid continuation byte. Drop accumulated bytes and
             // reinterpret `b` from the ground state — that's the
@@ -361,7 +364,7 @@ impl StdinParser {
                 out.push(InputEvent::Key(KeyEvent {
                     action: KeyAction::Press,
                     key: PhysicalKey::Unidentified,
-                    mods: ModSet::empty(),
+                    mods,
                     consumed_mods: ModSet::empty(),
                     composing: false,
                     text: Some(s.to_owned()),
@@ -375,6 +378,7 @@ impl StdinParser {
         } else {
             self.state = State::Utf8 {
                 expected: remaining,
+                mods,
             };
         }
     }
