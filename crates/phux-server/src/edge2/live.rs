@@ -1,17 +1,22 @@
 //! What is true of a session and is not stored.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
-use phux_core::block::{Block, BlockKey, CreatorName, Gone, Op, Open, Outcome, Withdrawn};
+use phux_core::block::{
+    Block, BlockKey, CloseTarget, CreatorName, Gone, Model, Op, Open, Outcome, Withdrawn,
+};
 use phux_core::{SessionKey, Stamp};
 
 use super::events::Commit;
+use super::seen::{names, party};
 
-/// Most departed blocks a session remembers.
+/// Most departed blocks a session remembers of each reach.
 ///
 /// A client is shown the last [`phux_protocol::v2::MAX_LEFT`] it could see.
-/// The rest is so that blocks a viewer never saw don't push out those it did.
+/// They are counted by reach so that what only the owner sees never pushes
+/// out what a guest saw. A viewer that sees only some blocks of one reach
+/// can still lose one that way, and is then told to read again.
 pub const MAX_REMEMBERED: usize = 256;
 
 /// What a server process knows beside the model. It starts empty.
@@ -26,6 +31,8 @@ struct SessionLive {
     count: u64,
     /// The oldest first.
     left: VecDeque<Departed>,
+    /// How many ever left.
+    departures: u64,
 }
 
 /// A block that left a session.
@@ -37,6 +44,8 @@ pub(super) struct Departed {
     pub(super) why: Departure,
     /// Its creator no longer shares it, so nothing may say its name.
     pub(super) nameless: bool,
+    /// Rises with each that leaves the session.
+    pub(super) order: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -62,15 +71,13 @@ impl Live {
     #[must_use]
     pub fn follow(&mut self, commit: &Commit<'_>) -> Followed {
         let departed = departures(commit);
+        let mut forgotten = Vec::new();
         for (session, departed) in &departed {
-            let left = &mut self.sessions.entry(*session).or_default().left;
-            left.push_back(departed.clone());
-            if left.len() > MAX_REMEMBERED {
-                left.pop_front();
-            }
+            let live = self.sessions.entry(*session).or_default();
+            let oldest = live.remember(departed.clone());
+            forgotten.extend(oldest.map(|oldest| (*session, oldest)));
         }
-        let after = commit.after;
-        self.sessions.retain(|key, _| after.session(*key).is_some());
+        let relinked = self.relink(commit);
         let nameless = match commit.op {
             Op::Withdraw {
                 block,
@@ -78,7 +85,66 @@ impl Live {
             } => self.unname(*block, None),
             _ => Vec::new(),
         };
-        Followed { departed, nameless }
+        let after = commit.after;
+        self.sessions.retain(|key, _| after.session(*key).is_some());
+        Followed {
+            departed,
+            forgotten,
+            relinked,
+            nameless,
+        }
+    }
+
+    /// Find what names a block that some viewer may see now and could not
+    /// before, or the other way round. What it is told of those rows then
+    /// changes, though they did not.
+    fn relink(&mut self, commit: &Commit<'_>) -> Vec<Relinked> {
+        let [before, after] = [commit.before, commit.after];
+        let decides = |model: &Model, key| {
+            let block: Option<&Block> = model.block(key);
+            block.map(|block| (block.reach, block.session))
+        };
+        let changed = commit
+            .blocks()
+            .filter(|key| decides(before, *key) != decides(after, *key));
+        let changed: BTreeSet<_> = changed.collect();
+        if changed.is_empty() {
+            return Vec::new();
+        }
+        let mut found: BTreeMap<SessionKey, BTreeSet<BlockKey>> = BTreeMap::new();
+        for block in after.blocks() {
+            if names(block).any(|key| changed.contains(&key)) {
+                found.entry(block.session).or_default().insert(block.key);
+            }
+        }
+        for close in after.closes() {
+            if party(&close.by).is_some_and(|key| changed.contains(&key)) {
+                let session = match close.target {
+                    CloseTarget::Session(key) => Some(key),
+                    CloseTarget::Tab(key) => after.tab(key).map(|tab| tab.session),
+                    CloseTarget::Block(key) => after.block(key).map(|block| block.session),
+                };
+                found.extend(
+                    session
+                        .filter(|key| !found.contains_key(key))
+                        .map(|key| (key, BTreeSet::new())),
+                );
+            }
+        }
+        // Where something was stored too, that number covers both.
+        let stored: BTreeSet<_> = commit.sessions().map(|(key, _)| key).collect();
+        let found = found.into_iter().map(|(session, blocks)| Relinked {
+            session,
+            blocks,
+            live: (!stored.contains(&session)).then(|| self.raise(session)),
+        });
+        found.collect()
+    }
+
+    fn raise(&mut self, session: SessionKey) -> u64 {
+        let live = self.sessions.entry(session).or_default();
+        live.count += 1;
+        live.count
     }
 
     /// A creator says "not shared" of a block that core has no trace of any
@@ -87,27 +153,51 @@ impl Live {
     #[must_use]
     pub fn not_shared(&mut self, block: BlockKey, creator: &CreatorName) -> Followed {
         Followed {
-            departed: Vec::new(),
             nameless: self.unname(block, Some(creator)),
+            ..Followed::default()
         }
     }
 
-    fn unname(&mut self, block: BlockKey, by: Option<&CreatorName>) -> Vec<(SessionKey, Stamp)> {
+    fn unname(&mut self, block: BlockKey, by: Option<&CreatorName>) -> Vec<Nameless> {
         let mut out = Vec::new();
         for (session, live) in &mut self.sessions {
-            let before = out.len();
+            let mut lost = BTreeSet::new();
             for departed in &mut live.left {
                 let theirs = by.is_none_or(|by| *by == departed.block.made_by.creator);
                 let named = !departed.nameless && departed.block.name.is_some();
                 if departed.block.key == block && theirs && named {
                     departed.nameless = true;
-                    out.push((*session, departed.at));
+                    lost.insert(departed.order);
                 }
             }
-            live.count += u64::from(out.len() > before);
+            if !lost.is_empty() {
+                live.count += 1;
+                out.push(Nameless {
+                    session: *session,
+                    lost,
+                    live: live.count,
+                });
+            }
         }
-        out.dedup();
         out
+    }
+}
+
+impl SessionLive {
+    /// Add one that left, and forget the oldest of its reach if there are
+    /// too many of those.
+    fn remember(&mut self, mut departed: Departed) -> Option<Departed> {
+        self.departures += 1;
+        departed.order = self.departures;
+        let reach = departed.block.reach;
+        self.left.push_back(departed);
+        let mut alike = self.left.iter().enumerate();
+        let mut alike = alike.by_ref().filter(|(_, one)| one.block.reach == reach);
+        let oldest = alike.next().map(|(at, _)| at)?;
+        if alike.count() < MAX_REMEMBERED {
+            return None;
+        }
+        self.left.remove(oldest)
     }
 }
 
@@ -117,9 +207,28 @@ pub struct Followed {
     /// Every block that is no longer in the session it was in, in the order
     /// it is remembered and told.
     pub(super) departed: Vec<(SessionKey, Departed)>,
-    /// What left before and lost its name now: from which session, and
-    /// when.
-    pub(super) nameless: Vec<(SessionKey, Stamp)>,
+    /// What is no longer remembered.
+    pub(super) forgotten: Vec<(SessionKey, Departed)>,
+    /// Rows that name a block whose visibility may have changed.
+    pub(super) relinked: Vec<Relinked>,
+    /// What left before and lost its name now.
+    pub(super) nameless: Vec<Nameless>,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct Relinked {
+    pub(super) session: SessionKey,
+    pub(super) blocks: BTreeSet<BlockKey>,
+    /// The session's new number, unless its `view` rose anyway.
+    pub(super) live: Option<u64>,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct Nameless {
+    pub(super) session: SessionKey,
+    /// The [`Departed::order`] of each.
+    pub(super) lost: BTreeSet<u64>,
+    pub(super) live: u64,
 }
 
 fn departures(commit: &Commit<'_>) -> Vec<(SessionKey, Departed)> {
@@ -131,6 +240,7 @@ fn departures(commit: &Commit<'_>) -> Vec<(SessionKey, Departed)> {
                 at: commit.at,
                 why,
                 nameless,
+                order: 0,
             };
             out.push((block.session, departed));
         }

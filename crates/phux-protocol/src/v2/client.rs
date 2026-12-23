@@ -118,8 +118,8 @@ messages! {
             /// Who asked another host for it.
             asked_by: Option<Box<Kept<Attribution>>> = 15,
         }
-        /// Asks which blocks some words mean: `self`, `right`, `parent`,
-        /// `@7`, `^3f9a2c`, `%tests`, `studio/%tests`.
+        /// Asks which blocks some words mean: `self`, `right`, `starter`,
+        /// `@7`, `^3fga2c`, `%tests`, `studio/%tests`.
         Resolve = 0x5B "RESOLVE" => "RESOLVED" {
             /// Echoed in the answer.
             request_id: u32 = 1,

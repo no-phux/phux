@@ -1,45 +1,14 @@
 //! One session in one read, as one viewer may see it.
 
-use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
-use phux_core::block::{Block, BlockKey, CloseTarget, Model, PendingClose, Session, Tab};
+use phux_core::block::{Block, Model};
 use phux_core::{InstanceId, SessionKey};
 use phux_protocol::v2 as wire;
 
 use super::convert::{self, Mismatch, same};
 use super::live::{Departed, Departure, Live};
-
-/// Who reads, as far as it decides what they get.
-#[derive(Clone, Copy)]
-pub struct Viewer<'a> {
-    /// Whether they may see that a session exists.
-    pub sees_session: &'a dyn Fn(SessionKey) -> bool,
-    /// Whether they may see that a block exists. Asked with the row as it is,
-    /// or as it was when it left.
-    pub sees_block: &'a dyn Fn(&Block) -> bool,
-}
-
-impl std::fmt::Debug for Viewer<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Viewer")
-    }
-}
-
-impl Viewer<'_> {
-    /// The owner, from whom nothing is hidden.
-    #[must_use]
-    pub const fn owner() -> Self {
-        Self {
-            sees_session: &|_| true,
-            sees_block: &|_| true,
-        }
-    }
-
-    fn sees(&self, model: &Model, key: BlockKey) -> bool {
-        model.block(key).is_some_and(self.sees_block)
-    }
-}
+use super::seen::{Seen, Viewer};
 
 /// A host at one moment.
 #[derive(Debug, Clone, Copy)]
@@ -76,9 +45,11 @@ impl Moment<'_> {
         };
         let tabs = session.tabs.iter().filter_map(|tab| seen.tab(*tab, key));
         // Core has those bound to nothing first.
-        let blocks = self.model.blocks_of(key).map(|block| (block.key, block));
-        let mut blocks: BTreeMap<_, _> = blocks.collect();
-        blocks.retain(|_, block| (viewer.sees_block)(block));
+        let blocks = self.model.blocks_of(key).map(|block| block.key);
+        let blocks: BTreeSet<_> = blocks.collect();
+        let blocks = blocks
+            .into_iter()
+            .filter_map(|block| seen.block(block, key));
         Ok(Some(wire::SessionView {
             host: convert::host(self.model.host()),
             server: convert::instance(self.server),
@@ -87,10 +58,13 @@ impl Moment<'_> {
             session: same(&*session)?,
             tabs: tabs.map(|tab| same(&*tab)).collect::<Result<_, _>>()?,
             blocks: blocks
-                .into_values()
-                .map(block_view)
+                .map(|block| block_view(&block))
                 .collect::<Result<_, _>>()?,
-            closes: seen.closes(key).map(same).collect::<Result<_, _>>()?,
+            closes: seen
+                .closes(key)
+                .iter()
+                .map(same)
+                .collect::<Result<_, _>>()?,
             left: self.left(key, viewer)?,
             extra: wire::Extra::new(),
         }))
@@ -111,7 +85,7 @@ impl Live {
     /// What left a session, as far as a read shows it, the oldest first.
     pub(super) fn left_for(&self, key: SessionKey, viewer: &Viewer<'_>) -> Vec<&Departed> {
         let newest = self.left(key).rev();
-        let seen = newest.filter(|departed| (viewer.sees_block)(&departed.block));
+        let seen = newest.filter(|departed| viewer.sees_row(&departed.block));
         let mut shown: Vec<_> = seen.take(wire::MAX_LEFT).collect();
         shown.reverse();
         shown
@@ -140,7 +114,7 @@ pub(super) fn left(
     let block = &departed.block;
     let why = match &departed.why {
         Departure::Moved(to) => wire::LeftWhy::Moved {
-            to: (viewer.sees_session)(*to).then(|| convert::session(*to)),
+            to: viewer.sees_session(*to).then(|| convert::session(*to)),
         },
         Departure::Gone(Gone::Closed, _) => wire::LeftWhy::Closed,
         Departure::Gone(Gone::Unshown, _) => wire::LeftWhy::Unshown,
@@ -163,62 +137,4 @@ pub(super) fn left(
         why: why.into(),
     }
     .into())
-}
-
-/// The records of one model as a viewer sees them. A read and the events
-/// after it both come from here, so they can't disagree.
-#[derive(Clone, Copy)]
-pub(super) struct Seen<'a> {
-    pub(super) model: &'a Model,
-    pub(super) viewer: &'a Viewer<'a>,
-}
-
-impl<'a> Seen<'a> {
-    /// A session, with only the tabs that show the viewer something.
-    pub(super) fn session(&self, key: SessionKey) -> Option<Cow<'a, Session>> {
-        let session = self.model.session(key)?;
-        if !(self.viewer.sees_session)(key) {
-            return None;
-        }
-        let shown = |tab: &_| self.tab(*tab, key).is_some();
-        if session.tabs.iter().all(shown) {
-            return Some(Cow::Borrowed(session));
-        }
-        let mut session = session.clone();
-        session.tabs.retain(shown);
-        Some(Cow::Owned(session))
-    }
-
-    /// A tab of `session`, with only the blocks the viewer may see.
-    pub(super) fn tab(
-        &self,
-        key: phux_core::block::TabKey,
-        session: SessionKey,
-    ) -> Option<Cow<'a, Tab>> {
-        let tab = self.model.tab(key).filter(|tab| tab.session == session)?;
-        let sees = |block| self.viewer.sees(self.model, block);
-        if tab.blocks().all(sees) {
-            return Some(Cow::Borrowed(tab));
-        }
-        let layout = tab.layout.retain(sees)?;
-        Some(Cow::Owned(Tab {
-            layout,
-            ..tab.clone()
-        }))
-    }
-
-    /// A block of `session`.
-    pub(super) fn block(&self, key: BlockKey, session: SessionKey) -> Option<&'a Block> {
-        let block = self.model.block(key)?;
-        (block.session == session && (self.viewer.sees_block)(block)).then_some(block)
-    }
-
-    /// The closes of what the viewer may see in `session`.
-    pub(super) fn closes(self, session: SessionKey) -> impl Iterator<Item = &'a PendingClose> {
-        self.model.closes().filter(move |close| match close.target {
-            CloseTarget::Session(key) => key == session,
-            CloseTarget::Tab(key) => self.tab(key, session).is_some(),
-            CloseTarget::Block(key) => self.block(key, session).is_some(),
-        })
-    }
 }

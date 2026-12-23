@@ -118,8 +118,8 @@ pub use value::{
 };
 pub use view::{
     Applied, BlockView, ClientLine, Closing, CreatorLine, CreatorList, Down, DownWhy, FlavorLine,
-    FlavorList, HostLine, HostView, Left, LeftWhy, Link, MAX_LEFT, Made, Match, Matches, Refusal,
-    SessionLine, SessionView, ViewAt,
+    FlavorList, HIDDEN_BLOCK, HostLine, HostView, Left, LeftWhy, Link, MAX_LEFT, Made, Match,
+    Matches, Refusal, SessionLine, SessionView, ViewAt,
 };
 
 use bytes::{Bytes, BytesMut};

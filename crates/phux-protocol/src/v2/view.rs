@@ -144,6 +144,13 @@ pub struct SessionView {
 /// Most entries in [`SessionView::left`].
 pub const MAX_LEFT: usize = 32;
 
+/// Stands wherever a record names a block this client can't see.
+///
+/// That can be what a block is bound to or who opened it. It is the same for
+/// every such block, no block has it, and a name beside it is left out. In a
+/// [`super::BlockRef`] the host is all zeros too.
+pub const HIDDEN_BLOCK: BlockKey = BlockKey::from_bytes([0; 16]);
+
 /// A block that left a session, and why. A client that was away finds out
 /// from it what it missed.
 ///

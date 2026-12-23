@@ -40,5 +40,6 @@
 //! | Rule | Test |
 //! | --- | --- |
 //! | Lists and counts are of what that viewer could see: [`SessionView::left`](super::SessionView::left), and `blocks`, `needs_you` and `unseen` in a [`SessionLine`](super::SessionLine). For `left`, what counts is what it could see when the block left. | `a_guest_never_learns_of_a_block_it_could_not_see` |
+//! | What a viewer can see never says which block it can't see. A link to one has [`HIDDEN_BLOCK`](super::HIDDEN_BLOCK) as its key and no name: what a block is bound to, runs in, is shown with, was opened by and acts for, and who asked for a close. When the other block is shown or hidden, the rows that name it are sent again. A refusal names none either. | `view_plus_events_equals_a_fresh_view`, `a_refusal_names_nothing_its_reader_can_not_see` |
 //! | [`LeftWhy::Moved`](super::LeftWhy::Moved) has no `to` for a viewer that can't see that session. | `a_move_hides_a_session_the_viewer_can_not_see` |
 //! | When a creator says "not shared" after a block has left, its name goes from every [`Left`](super::Left) too. Whoever got that one gets [`Change::BlockGone`](super::Change::BlockGone) again, with the same block and `at` and no name. | `a_name_goes_when_not_shared_comes_late` |

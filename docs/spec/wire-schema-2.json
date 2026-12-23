@@ -1561,7 +1561,7 @@
     },
     {
       "answer": "RESOLVED",
-      "doc": "Asks which blocks some words mean: `self`, `right`, `parent`, `@7`, `^3f9a2c`, `%tests`, `studio/%tests`.",
+      "doc": "Asks which blocks some words mean: `self`, `right`, `starter`, `@7`, `^3fga2c`, `%tests`, `studio/%tests`.",
       "fields": [
         {
           "doc": "Echoed in the answer.",
@@ -5320,7 +5320,7 @@
     },
     "Block": {
       "additionalProperties": true,
-      "description": "One thing made by a creator, as stored.",
+      "description": "One thing made by a creator, as stored.\n\nWhere it names a block this client can't see, the key is all zeros (all `a`\nas text) and there is no name.",
       "properties": {
         "acts_for": {
           "anyOf": [
