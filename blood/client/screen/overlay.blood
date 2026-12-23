@@ -1,12 +1,130 @@
 /// What covers the panes: the key list, menus, questions and pane numbers. The looks are
-/// `crates/phux-tui/src/render/overlay`'s.
+/// `crates/phux-tui/src/render/overlay`'s; boxes stand in the middle of the panes' own area.
 namespace bphux.screen
 
-fn draw_overlay(mut f: Frame, look: Look, keys: Vec<KeyRow>, c: bphux.state.Client, tiling: Tiling, a: Areas, o: bphux.state.Overlay) {
+fn draw_overlay(mut f: Frame, look: Look, keys: Vec<KeyRow>, c: bphux.state.Client, tiling: Tiling, area: bphux.state.Rect, o: bphux.state.Overlay) {
+    // A box covers the cursor's pane, and its own text shows where typing goes.
+    if !(o is .PaneNumbers) { f.cursor = .None }
     match o {
+        .WhichKey => draw_legend(mut f, look, keys, area),
+        .Help { scroll } => draw_help(mut f, look, keys, area, scroll),
+        .Menu { title, filter, chosen, rows } => draw_menu(mut f, look, area, title, filter, chosen, rows),
+        .Prompt { ask, text, cursor } => draw_prompt(mut f, look, area, ask, text, cursor),
+        .Confirm { text, yes } => draw_confirm(mut f, look, area, text, yes),
         .PaneNumbers => draw_numbers(mut f, look.theme, c, tiling),
-        _ => {},
     }
+}
+
+/// Every key, one to a line. The Rust client lists them in its palette.
+fn draw_help(mut f: Frame, look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect, scroll: u64) {
+    let t = look.theme
+    // A header above each group: `.None` stands for it.
+    let lines: Vec<(u64, bool)> = []
+    let key_w: u64 = 0
+    for i in 0..keys.len() {
+        if i == 0 || keys[i - 1].group != keys[i].group { lines.push((i, true)) }
+        lines.push((i, false))
+        key_w = std.num.max(key_w, width(keys[i].keys))
+    }
+    let r = list_panel(area, look, lines.len(), 2)
+    let high = r.h - std.num.min(r.h, 2)
+    let from = std.num.min(scroll, lines.len() - std.num.min(lines.len(), high))
+    draw_box(mut f, t, r, "Keys · ${look.prefix}", "", "↑↓ scroll · Esc")
+    if r.w < 4 { return }
+    let end = r.x + r.w - 2
+    for i in 0..std.num.min(high, lines.len() - from) {
+        let k: view KeyRow = keys[lines[from + i].0]
+        let y = r.y + 1 + i
+        if lines[from + i].1 { let _ = f.write(r.x + 2, y, end, k.group, sheet_bold(t, SECTION_HEADER)); continue }
+        let _ = f.write(r.x + 2 + key_w - width(k.keys), y, end, k.keys, sheet_bold(t, CHORD))
+        let _ = f.write(r.x + 4 + key_w, y, end, k.label, sheet(t, TEXT))
+    }
+    draw_scrollbar(mut f, t, r.x + r.w - 1, r.y + 1, high, lines.len(), from)
+}
+
+fn draw_menu(mut f: Frame, look: Look, area: bphux.state.Rect, title: str, filter: str, chosen: u64, rows: Vec<bphux.state.Choice>) {
+    let t = look.theme
+    let r = list_panel(area, look, rows.len(), 4)
+    if r.w < 4 || r.h < 3 { return }
+    let found = bphux.input.matching(rows, filter)
+    let at = std.num.min(chosen, found.len() - std.num.min(found.len(), 1))
+    let keys = if found.is_empty() { "Esc close" } else { "↑↓ move · ⏎ select · Esc" }
+    draw_box(mut f, t, r, title, if found.is_empty() { "" } else { "${at + 1} of ${found.len()}" }, keys)
+    let x = r.x + 2
+    let end = r.x + r.w - 2
+    let _ = f.write(x, r.y + 1, end, "›", sheet_bold(t, ACCENT))
+    let on = vt.Style { fg: t.slots[SURFACE], bg: t.slots[ACCENT], ..vt.Style.default() }
+    draw_field(mut f, t, x + 2, r.y + 1, end, filter, filter.len(), "Type to filter", sheet(t, TEXT), on)
+    if r.h < 4 { return }
+    let right = r.x + r.w - 1
+    for x in r.x..right + 1 { f.put(x, r.y + 2, if x == r.x { 0x251C } else if x == right { 0x2524 } else { 0x2500 }, sheet(t, BORDER)) }
+    let high = r.h - 4
+    if high == 0 { return }
+    if found.is_empty() {
+        let none = if filter.trim().is_empty() { "Nothing to choose yet" } else if width("No matches. Edit query.") <= end - x { "No matches. Edit query." } else { "No matches" }
+        let _ = f.write(x, r.y + 3, end, clip(none, end - x), sheet(t, TEXT))
+        return
+    }
+    let from = scrolled(0, at, found.len(), high)
+    for i in 0..std.num.min(high, found.len() - from) {
+        draw_choice(mut f, t, r, r.y + 3 + i, rows[found[from + i]], filter, from + i == at)
+    }
+    draw_scrollbar(mut f, t, right, r.y + 3, high, found.len(), from)
+}
+
+fn draw_choice(mut f: Frame, t: Theme, r: bphux.state.Rect, y: u64, c: bphux.state.Choice, filter: str, chosen: bool) {
+    let x = r.x + 2
+    let end = r.x + r.w - 2
+    let room = end - x
+    let detail = c.detail.clone()
+    if width(detail) + 1 > room / 3 { detail = clip(detail, room - std.num.min(room, width(c.label) + 1)) }
+    let w = width(detail)
+    let plain = if chosen { t.selected(t.fg(SELECTION_FG)) } else { sheet(t, TEXT) }
+    let hit = if chosen { vt.Style { attrs: plain.attrs | vt.ATTR_BOLD, ..plain } } else { sheet_bold(t, ACCENT) }
+    if chosen {
+        f.fill(bphux.state.Rect { x: r.x + 1, y, w: r.w - 2, h: 1 }, plain)
+        f.put(r.x + 1, y, 0x258C, t.selected(t.fg(ACCENT)))
+    }
+    let label = clip(c.label, room - std.num.min(room, if w > 0 { w + 1 } else { 0 }))
+    let lit = letters_hit(label, filter)
+    let i: u64 = 0
+    for ch in label.chars() {
+        x = f.write(x, y, end, std.text.from_scalar(ch), if i < lit.len() && lit[i] { hit } else { plain })
+        i += 1
+    }
+    if w > 0 { let _ = f.write(end - w, y, end, detail, if chosen { plain } else { sheet(t, DIM) }) }
+}
+
+fn scalars(s: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in s.chars() { let n: u32 = c; out.push(n) }
+    out
+}
+
+/// Which characters of `label` the words typed in a filter are found at.
+fn letters_hit(label: str, filter: str) -> Vec<bool> {
+    let low = scalars(std.text.ascii_lower_str(label))
+    let out: Vec<bool> = [false for _ in low]
+    for word in std.text.ascii_lower_str(filter).split_whitespace() {
+        let want = scalars(word)
+        let whole: Option<u64> = .None
+        for i in 0..low.len() {
+            if want.len() > low.len() - i { break }
+            let same = true
+            for j in 0..want.len() { if low[i + j] != want[j] { same = false; break } }
+            if !same { continue }
+            // The start of a word is the better place.
+            if whole is .None || i == 0 || low[i - 1] == ' ' { whole = .Some(i) }
+            if i == 0 || low[i - 1] == ' ' { break }
+        }
+        if whole is .Some(at) {
+            for j in 0..want.len() { out[at + j] = true }
+            continue
+        }
+        let j: u64 = 0
+        for i in 0..low.len() { if j < want.len() && low[i] == want[j] { out[i] = true; j += 1 } }
+    }
+    out
 }
 
 /// A number in the middle of each pane, boxed where there is room.
