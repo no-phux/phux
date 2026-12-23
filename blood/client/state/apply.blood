@@ -21,6 +21,7 @@ pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
         // An older server does not know every key, which leaves nothing to show.
         let n = bphux.uint(body, 1).to_u32()
         if c.waiting.any({ w => w.request == n && w.why is .Record { .. } | .Machine }) { c.waiting.retain { w => w.request != n } }
+        else if c.note_away(bphux.uint(body, 2), text_of(body, 3)) {}
         else if c.looked(n) is .Some(l) { c.look_failed(l, text_of(body, 3)) }
         else { c.failed(text_of(body, 3)) }
     }
@@ -70,6 +71,7 @@ fn Core.pane_frame(mut c: Core, i: u64, kind: u8, body: [u8]) {
         if !c.last_closed(body) { c.refresh() }
         return
     }
+    if kind == bphux.BOOTSTRAP_BEGIN { c.client.panes[i].down = false }
     let before = c.client.panes[i].replica.seq
     c.client.panes[i].printed_ns = c.now_ns
     c.client.panes[i].replica.apply(kind, body)
@@ -250,7 +252,9 @@ fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
     let at: u64 = 0
     let tag = bphux.read_uint(r, mut at, 1)?
     if tag == 2 || tag == 3 {
-        c.refused(move w.why, tag == 3 && r.len() > 1 && r[1] == 2, refusal(r)?)
+        let text = refusal(r)?
+        if tag == 2 && r.len() > 2 { if c.note_away(r[1].to_u64() * 256 + r[2].to_u64(), text) && w.why is .Plain { .. } | .Gone { return } }
+        c.refused(move w.why, tag == 3 && r.len() > 1 && r[1] == 2, text)
         return
     }
     if tag != 1 { return }

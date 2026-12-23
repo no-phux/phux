@@ -30,6 +30,8 @@ pub struct Plugin {
     pub actions: Vec<PluginAction> = [],
     pub panes: Vec<PluginPane> = [],
     pub sections: Vec<PluginSection> = [],
+    /// Themes by name, each with its directory.
+    pub themes: Vec<(str, str)> = [],
 }
 
 /// Where a plugin's action was chosen.
@@ -78,6 +80,10 @@ pub fn read_plugins(json: [u8]) -> Option<Vec<Plugin>> {
                 let rows: i64 = match a.get_view("rows") { .Some(r) => r.as_i64() ?? 0, .None => 0 }
                 q.sections.push(PluginSection { title: word(a, "title"), format: word(a, "format"), rows: std.num.max(rows, 0).to_u64() })
             }
+        }
+        if p.get_view("themes") is .Some(list) {
+            let k: u64 = 0
+            while list.at_view(k) is .Some(a) { k += 1; q.themes.push((word(a, "name"), word(a, "path"))) }
         }
         out.push(q)
     }
