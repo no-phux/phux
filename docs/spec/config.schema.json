@@ -543,7 +543,7 @@
         },
         "shell": {
           "default": null,
-          "description": "Shell for new panes. `None` resolves `$SHELL`, then `/bin/sh`, once at\nserver start; a wire `command` always wins.",
+          "description": "Shell for new panes. `None` resolves the passwd login shell, then\n`$SHELL`, then `/bin/sh`, once at server start; a wire `command`\nalways wins.",
           "type": [
             "string",
             "null"

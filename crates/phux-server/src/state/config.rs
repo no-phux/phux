@@ -79,8 +79,8 @@ pub(crate) struct StateConfig {
     /// `TERM` for server-spawned panes (`defaults.term`); a per-spawn
     /// `SPAWN_RESOURCE.env` entry for `TERM` overrides it.
     pub(crate) term: String,
-    /// Resolved default shell (`defaults.shell`, `$SHELL`, `/bin/sh`); a wire
-    /// `command` wins.
+    /// Resolved default shell (`defaults.shell`, login shell, `$SHELL`,
+    /// `/bin/sh`); a wire `command` wins.
     pub(crate) shell: String,
     /// Whether command-less spawns run [`Self::shell`] in login mode
     /// (service-managed servers).

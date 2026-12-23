@@ -5,8 +5,7 @@ basics, see [Drive a terminal from a script](../docs/scripting.md).
 
 | Example | Shows |
 | --- | --- |
-| [Agents](./agents/README.md) | Waits, questions, fleet scheduling and pane-count reduction. |
-| [Composition](./composition/README.md) | Sessions, snapshots, watches, event handlers and API discovery; [proofs](./composition/proofs.md) cover durable worktree launch, question relay and read-only review. |
+| [Agents](./agents/README.md) | Resuming a watch, finding a question and answering it. |
 | [Thermite](./thermite/README.md) | A host-local operations console generated from systemd services. |
 | [Lua session picker](./lua/sessions.lua) | An action and key binding for `init.lua`. |
 | [Theme plugin](./plugins/theme-pack/README.md) | A manifest and one theme, with no executable code. |

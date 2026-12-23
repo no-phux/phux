@@ -74,6 +74,43 @@ async fn the_exec_carries_the_tree_as_it_is_and_never_drops_a_new_pane() {
     .await;
 }
 
+/// Undoing the close of a session changes no record, so only the closes show
+/// it. Handed over all the same, the new server would end that session.
+#[tokio::test(flavor = "current_thread")]
+async fn a_close_undone_before_the_exec_does_not_cross() {
+    use crate::runtime::undo_close::{handle_hold, handle_reopen};
+    use phux_protocol::wire::frame::CommandResult;
+
+    crate::runtime::test_support::local(async {
+        let state = SharedState::new();
+        let _ = state.with_mut(old_image_with_agent_sessions);
+        let (_, seal) = capture_blob(&state).await;
+        let (mut plan, _listener, _) = unexecutable_plan(&state, seal);
+        let pane = phux_protocol::ids::ResourceId::local(plan.staged.blob.panes[0].wire_id);
+        let closes = |plan: &mut UpgradePlan| {
+            let mut bytes = Vec::new();
+            let read = std::io::Read::read_to_end(&mut plan.staged.file, &mut bytes);
+            assert!(read.is_ok());
+            StateBlob::from_bytes(&bytes).map(|blob| blob.held_closes.len())
+        };
+
+        let token = tokio_util::sync::CancellationToken::new();
+        let client = crate::state::ClientId(1);
+        let held = handle_hold(&state, client, &[pane], 60_000, true, &token);
+        assert_eq!(held, CommandResult::Ok);
+        assert!(plan.restage(&state).is_ok());
+        assert_eq!(closes(&mut plan).ok(), Some(1), "a waiting close crosses");
+        let staged = plan.staged.blob.clone();
+
+        let undone = handle_reopen(&state, &[]);
+        assert!(matches!(undone, CommandResult::OkWith(_)), "{undone:?}");
+        assert!(plan.restage(&state).is_ok());
+        assert_eq!(plan.staged.blob, staged, "no record says it was undone");
+        assert_eq!(closes(&mut plan).ok(), Some(0), "an undone close does not");
+    })
+    .await;
+}
+
 /// Wire ids are interned lazily, so a session or pane no client has read yet
 /// has none. The upgrade must still carry it: dropping it loses the PTY.
 #[tokio::test(flavor = "current_thread")]

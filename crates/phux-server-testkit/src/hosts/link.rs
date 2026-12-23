@@ -119,6 +119,10 @@ impl Link {
     }
 
     /// Wait until [`Self::lose_replies`] has lost something.
+    ///
+    /// Anything counts, a heartbeat or a pane's output too. To lose the answer
+    /// to a request, check on the host that it was done before the link goes
+    /// on.
     pub async fn reply_lost(&self) {
         self.counted(|counts| counts.lost > 0).await;
     }

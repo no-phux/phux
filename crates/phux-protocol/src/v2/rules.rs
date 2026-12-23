@@ -45,5 +45,6 @@
 //! | An event that is [`Change::Other`](super::Change::Other) because its viewer may not see what changed has no `operation`. | `what_shows_a_listener_nothing_names_no_request` |
 //! | A request that was carried out is never answered with [`Failure::Refused`](super::server::Failure::Refused). When its result can't be told any more, that is [`Failure::Unknown`](super::server::Failure::Unknown). | `a_retry_never_hears_that_nothing_happened` |
 //! | Short numbers have gaps, so a viewer can guess how many blocks it can't see. That is accepted: a number of its own for each viewer would mean another block on another screen. | Nothing to run. |
+//! | A viewer from which anything is hidden hears of a change to the host's lists other than its own sessions as [`Change::Other`](super::Change::Other), and never which request made it. | `view_plus_events_equals_a_fresh_view`, `what_shows_a_listener_nothing_names_no_request` |
 //! | [`LeftWhy::Moved`](super::LeftWhy::Moved) has no `to` for a viewer that can't see that session. | `a_move_hides_a_session_the_viewer_can_not_see` |
 //! | When a creator says "not shared" after a block has left, its name goes from every [`Left`](super::Left) too. Whoever got that one gets [`Change::BlockGone`](super::Change::BlockGone) again, with the same block and `at` and no name. | `a_name_goes_when_not_shared_comes_late` |

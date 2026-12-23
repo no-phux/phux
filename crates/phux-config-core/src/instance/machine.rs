@@ -30,6 +30,16 @@ pub(super) fn scope(shared: PathBuf) -> PathBuf {
     }
 }
 
+/// [`scope`], for a caller that may write nothing: a directory that names
+/// nobody is taken as it is and stays unmarked.
+pub(super) fn scope_as_found(shared: PathBuf) -> PathBuf {
+    let owner = recorded(&shared);
+    match identity().zip(owner) {
+        Some((me, owner)) if owner != me => shared.join(MACHINES_DIR).join(me),
+        _ => shared,
+    }
+}
+
 /// [`scope`] for the machine `me`.
 fn scope_for(shared: PathBuf, me: &str) -> PathBuf {
     match recorded(&shared).or_else(|| adopt(&shared, me)) {

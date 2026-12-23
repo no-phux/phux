@@ -22,7 +22,7 @@ pub(in crate::commands::server) fn build_server_config(
     seed_cwd: Option<&Path>,
     exit_after_idle: Option<u64>,
 ) -> ServerConfig {
-    // Resolve the default shell once (`defaults.shell`, `$SHELL`, `/bin/sh`)
+    // Resolve the default shell once (`defaults.shell`, login shell, `$SHELL`, `/bin/sh`)
     // for every server-owned spawn path.
     let shell = phux_config::shell::resolve_shell(defaults.shell.as_deref());
 
