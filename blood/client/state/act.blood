@@ -45,7 +45,7 @@ pub fn Core.act(mut c: Core, a: Action) {
         },
         .Detach => {
             // With no server to answer, leaving is up to this client.
-            if c.client.connection is .Attached { bphux.detach(mut c.out) } else { c.client.connection = .Ended { why: "" } }
+            if c.client.connection is .Attached { bphux.detach(mut c.out) } else { c.finish("") }
         },
         .Split { .. } | .ClosePane { .. } | .FocusDirection { .. } | .FocusPane { .. } | .NextPane | .PreviousPane | .LastPane
         | .ResizePane { .. } | .SetRatio { .. } | .ToggleZoom | .NextSplitTab | .PreviousSplitTab | .RenamePane { .. } => c.act_on_pane(a),

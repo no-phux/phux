@@ -4,7 +4,7 @@ namespace bphux.state
 /// Applies one frame: `kind` and the body after it.
 pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
     if kind == bphux.ATTACHED { c.attached(body)? }
-    else if kind == bphux.DETACHED { c.client.connection = .Ended { why: detach_reason(bphux.uint(body, 1), text_of(body, 2)) } }
+    else if kind == bphux.DETACHED { c.finish(detach_reason(bphux.uint(body, 1))) }
     else if kind == bphux.EVENT { c.event(body)? }
     else if kind == bphux.COMMAND_RESULT { c.answer(bphux.uint(body, 1).to_u32(), bphux.field(body, 2) ?? b"")? }
     else if kind == bphux.METADATA_VALUE { c.metadata_value(body) }
@@ -18,15 +18,24 @@ pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
 
 fn text_of(body: [u8], id: u64) -> str { std.text.from_utf8_lossy(bphux.field(body, id) ?? b"") }
 
-/// Empty for the ends a person asked for.
-fn detach_reason(reason: u64, text: str) -> str {
-    let why = if reason == 0 || reason == 2 { "" }
-        else if reason == 1 { "the server stopped" }
-        else if reason == 3 { "another client took this session over" }
-        else if reason == 4 { "the server refused what this client sent" }
-        else if reason >= 5 && reason <= 7 { "the server no longer accepts this client's credentials" }
-        else { "the server had an internal error" }
-    if why.is_empty() || text.is_empty() { why } else { "${why}: ${text}" }
+/// What the Rust client says for the same end; empty for a detach a person asked for.
+fn detach_reason(reason: u64) -> str {
+    if reason == 0 { return "" }
+    let why = if reason == 1 { "the server is shutting down" }
+        else if reason == 2 { "the session was killed" }
+        else if reason == 3 { "another client took over this attach" }
+        else if reason == 4 { "the connection violated the protocol" }
+        else if reason == 5 { "authentication failed" }
+        else if reason == 6 { "this connection's authorization was revoked" }
+        else if reason == 7 { "this connection's authorization expired" }
+        else { "the server hit an internal error" }
+    "detached: ${why}"
+}
+
+/// The server's own word that this attach is over, which is not a failure.
+fn Core.finish(mut c: Core, move why: str) {
+    c.clean = true
+    c.client.connection = .Ended { why }
 }
 
 fn Core.failed(mut c: Core, text: str) {
@@ -40,6 +49,12 @@ fn Core.pane_frame(mut c: Core, i: u64, kind: u8, body: [u8]) {
     }
     if kind == bphux.RESOURCE_CLOSED {
         c.client.panes[i].ended = .Some(Ended { status: small(body, 2), signal: small(body, 4) })
+        // A session that ends with its last program takes the client with it.
+        if c.ephemeral && c.client.panes.all({ p => p.ended is .Some(_) }) {
+            let how = match small(body, 2) { .Some(n) => "exited ${n}", .None => "was killed" }
+            c.finish("session ended: the last pane ${how}")
+            return
+        }
         c.refresh()
         return
     }
@@ -106,6 +121,7 @@ fn Core.event(mut c: Core, body: [u8]) fails { std.Malformed } {
     let tag = bphux.read_uint(e, mut at, 1)?
     let v = bphux.read_block(e, mut at)?
     // Sessions, their members and layouts.
+    if tag == 0x12 && !c.ephemeral && (bphux.field(v, 2) ?? b"") == c.session.view_of() { c.finish(detach_reason(2)); return }
     if tag >= 0x10 && tag <= 0x1b && tag != 0x19 { c.refresh(); return }
     if tag == 0x02 || tag == 0x0a {
         let .Some(id) = bphux.pane_field(body, 1) else { return }
@@ -183,7 +199,8 @@ fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
 }
 
 fn Core.paged(mut c: Core, move p: Page) {
-    let Page { sessions, members, next } = move p
+    let Page { sessions, members, inbox, next } = move p
+    c.page.inbox = move inbox
     c.page.sessions.append_move(move sessions)
     c.page.members.append_move(move members)
     if !next.is_empty() {
@@ -197,10 +214,11 @@ fn Core.paged(mut c: Core, move p: Page) {
     for s in all.sessions {
         if s.live is .Some(id) {
             for i in 0..c.client.sessions.len() { if c.client.sessions[i].id == id { c.client.sessions[i].name = s.name.clone() } }
-            if c.client.sessions.find_index({ x => x.id == id }) is .None { c.client.sessions.push(SessionRow { id, name: s.name.clone() }) }
+            if s.key != all.inbox && c.client.sessions.find_index({ x => x.id == id }) is .None { c.client.sessions.push(SessionRow { id, name: s.name.clone() }) }
             if id == c.client.session.id {
                 c.client.session.name = s.name.clone()
                 c.session = s.key.clone()
+                c.ephemeral = s.ephemeral
                 key = s.layout.clone()
             }
         }

@@ -31,6 +31,8 @@ pub struct SessionRecord {
     pub key: Vec<u8>,
     pub name: str,
     pub live: Option<u32> = .None,
+    /// It ends with its last program.
+    pub ephemeral: bool = false,
     pub layout: Vec<u8> = [],
 }
 
@@ -46,7 +48,13 @@ pub struct Member {
 }
 
 /// One page of the server's sessions and resources. `next` is empty on the last page.
-pub struct Page { pub sessions: Vec<SessionRecord> = [], pub members: Vec<Member> = [], pub next: Vec<u8> = [] }
+pub struct Page {
+    pub sessions: Vec<SessionRecord> = [],
+    pub members: Vec<Member> = [],
+    /// The session where the server keeps what belongs to no other. It is not one to switch to.
+    pub inbox: Vec<u8> = [],
+    pub next: Vec<u8> = [],
+}
 
 /// What came of a change to the organization.
 pub struct Committed { pub pane: Option<PaneId> = .None, pub revision: u64 = 0 }
