@@ -207,6 +207,7 @@ impl Face {
                         break Left::Empty;
                     }
                     let events = parser.feed(&typed[..n]);
+                    crate::attach::cursor_shape::hear_cursor_shape(&mut parser);
                     escape = parser.flush_after().map(|wait| Instant::now() + wait);
                     events
                 }

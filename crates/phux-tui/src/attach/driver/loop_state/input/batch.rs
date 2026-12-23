@@ -28,6 +28,7 @@ impl super::super::SessionLoop {
         }
         let mut events = std::mem::take(&mut self.input_events);
         self.parser.feed_into(&self.stdin_buf[..n], &mut events);
+        crate::attach::cursor_shape::hear_cursor_shape(&mut self.parser);
         // What is pending now came with this read, and waits its own time.
         self.esc_deadline = None;
         self.send_clipboard_reply(conn).await?;
