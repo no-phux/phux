@@ -149,3 +149,14 @@ test "every size can be drawn" (seed: u64) {
         for _ in 0..20 { let _ = s.hit(c, t.pick(cols), t.pick(rows)) }
     }
 }
+
+test "copy mode marks its cells and says what is selected" {
+    let s = Screen.new("", Outer {})
+    let c = two_panes(80, 12)
+    c.copy = .Some(bphux.state.Copy { pane: bphux.state.PaneId.local(2), cursor: bphux.state.Pos { row: 0, col: 4 }, anchor: .Some(bphux.state.Pos { row: 0, col: 1 }) })
+    let f = s.frame(c, NOON)
+    assert f.row_text(11).contains(" Copy mode · linear · 4 cells ") && f.row_text(11).ends_with("⏎ copy · esc ")
+    let marked = ""
+    for x in 0..f.cols { if f.at(x, 2).style.attrs & vt.ATTR_REVERSE != 0 { marked.push(f.text_at(x, 2)) } }
+    assert marked == "ight"
+}
