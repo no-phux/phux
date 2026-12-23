@@ -79,7 +79,7 @@ async fn a_resize_before_the_first_read_sends_no_size() -> Result<(), AttachErro
     )));
 
     // Before the first burst: the subscriptions are not even open.
-    state.on_resize(&mut client, &mut out, None).await?;
+    state.on_resize(&mut client, &mut out).await?;
     state
         .emit_reflow_resizes(&mut client, &HashMap::new(), None)
         .await?;
@@ -88,7 +88,7 @@ async fn a_resize_before_the_first_read_sends_no_size() -> Result<(), AttachErro
     // The read is owed and has not settled.
     state.emit_deferred_bootstrap_outbound(&mut client).await?;
     state.peer_reader = None;
-    state.on_resize(&mut client, &mut out, None).await?;
+    state.on_resize(&mut client, &mut out).await?;
     state
         .emit_reflow_resizes(&mut client, &HashMap::new(), None)
         .await?;
