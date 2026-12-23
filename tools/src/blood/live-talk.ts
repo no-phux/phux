@@ -29,7 +29,7 @@ capabilities = ["client.pick", "client.input", "panes.read", "paths.read", "pane
 [[actions]]
 id = "wait"
 title = "Wait for a Word"
-keys = "W"
+keys = "I"
 command = ["${bun}", "talker.ts", "wait"]
 protocol = "stdio-v1"
 capabilities = ["client.input", "panes.open"]
@@ -171,10 +171,10 @@ export async function talkCheck(
     await step("it closes its pane", () => reply("tour", 11).includes('"closed"'));
     await step("and says so", () => text().includes("the tour is over"));
     await step("nothing of it is left", () => server.panes(WORK).length === 1);
-    await step("the log has the whole of it", () => /live\.talk\/tour.*Completed/.test(logged()));
+    await step("the log has the whole of it", () => /live\.talk\/tour +ok/.test(logged()));
 
     keys("C-u");
-    keys("C-a", "W");
+    keys("C-a", "I");
     await step("another waits, with a tab of its own", () => text().includes("view55"));
     await step("and its question over it", () => text().includes("A word"));
     keys("Escape");

@@ -43,8 +43,10 @@ pub fn Core.act(mut c: Core, a: Action) {
         .PasteTo { pane, text } => bphux.send_paste(mut c.out, pane, std.bytes.of_str(text), false),
         .NewTabIn { cwd, host } => {
             if host.is_empty() { c.create(bphux.Launch { cwd: cwd.clone() }, c.area.w, c.area.h, .Tab, "", false) }
-            else { c.say(.Warning, "new-tab on another machine is not in this client yet") }
+            else { c.spawn_far(host, cwd, Berth {}, c.area.w, c.area.h) }
         },
+        .OpenPane { pane, dir, name } => c.open_pane(pane, dir, name),
+        .SplitOn { dir, host, cwd } => { if c.focused() is .Some(p) { c.split_far(p, dir, host, cwd) } },
         .RunPlugin { plugin, action, from } => c.run_plugin(plugin, action, from),
         .OpenPluginPane { plugin, pane } => c.open_plugin_pane(plugin, pane),
         .TellPlugin { text } => c.tell_plugin(text),
@@ -157,7 +159,8 @@ fn Core.act_on_pane(mut c: Core, a: Action) {
     match a {
         .Split { dir } => {
             let cwd = if c.pane_at(focus) is .Some(k) { c.client.panes[k].cwd.clone() } else { "" }
-            c.split(focus, dir, bphux.Launch { cwd }, false)
+            // A pane of another machine is split there.
+            if focus.host.is_empty() { c.split(focus, dir, bphux.Launch { cwd }, false) } else { c.split_far(focus, dir, focus.host, cwd) }
         },
         .ClosePane { pane } => {
             let n = c.ask(.Plain { what: "Could not close the pane" })
@@ -266,8 +269,8 @@ fn Core.act_on_tab(mut c: Core, a: Action) {
     let count = c.client.tabs.len()
     let i = c.client.active
     if a is .NewTab {
-        let cwd = ""
-        if c.focused() is .Some(p) { if c.pane_at(p) is .Some(k) { cwd = c.client.panes[k].cwd.clone() } }
+        let (host, cwd) = c.place_here()
+        if !host.is_empty() { c.spawn_far(host, cwd, Berth {}, c.area.w, c.area.h); return }
         c.create(bphux.Launch { cwd }, c.area.w, c.area.h, .Tab, "", false)
         return
     }
