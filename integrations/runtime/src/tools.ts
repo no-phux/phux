@@ -63,7 +63,7 @@ export const DEPRECATED_TOOLS: Readonly<Record<string, string>> = { phux_list: "
 /**
  * One host-independent model contract; native adapters own registration and session persistence.
  * Names and arguments are MCP's (the schemas come from its catalog), a curated subset of them;
- * local_timeout_ms, phux_runtime_info, wait's regex/tail/output_only and agent_prompt's wait are TS-only.
+ * local_timeout_ms, phux_runtime_info and agent_prompt's wait are TS-only.
  */
 export function createPhuxTools(runtime: PhuxToolRuntime): Record<string, PhuxToolDefinition<any>> {
   const cli = runtime.cli;
@@ -158,8 +158,7 @@ export function createPhuxTools(runtime: PhuxToolRuntime): Record<string, PhuxTo
     {
       name: "phux_wait",
       description: "Observe text, regex, or idle screen under a finite deadline (default 30s). Choose at most one condition. output_only filters command echo only with OSC-133 shell integration; any warning is returned. Quiet text is not proof that a process or agent finished. Waits on a terminal only: a document resource is refused with wrong_resource_kind; wait on a tree's or a document's text with phux_tree_wait.",
-      // regex, tail and output_only are TS-only: the CLI has them, MCP's phux_wait does not.
-      input: mcpSchema("phux_wait", { target: TARGET, until: true, idle_ms: true, timeout_secs: TIMEOUT }, [], { regex: STRING, tail: TAIL, output_only: { type: "boolean" }, local_timeout_ms: LOCAL_TIMEOUT }),
+      input: mcpSchema("phux_wait", { target: TARGET, until: true, regex: STRING, idle_ms: true, tail: { minimum: 1, maximum: 10_000 }, output_only: true, timeout_secs: TIMEOUT }),
       async execute(input: Input & WaitInput, context) {
         const target = resolveTarget(input.target, runtime, context);
         const result = await cli.wait(waitOptions(target, input, operation(input, context)));
