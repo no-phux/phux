@@ -1,7 +1,7 @@
 // Drives the Blood client (`blood/client`) against a throwaway phux server and compares what it
 // draws with `phux snapshot`. The client runs in a pane of a second throwaway server, so the
 // screen it draws is read the same way: two terminal engines, two paths, one text.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
@@ -39,6 +39,9 @@ export class Server {
       SHELL: "/bin/sh",
       PS1: "$ ",
     };
+    // The login shell of whoever runs this would start otherwise.
+    mkdirSync(join(this.dir, "CONFIG/phux"));
+    writeFileSync(join(this.dir, "CONFIG/phux/config.toml"), '[defaults]\nshell = "/bin/sh"\n');
   }
 
   async start(): Promise<void> {
@@ -174,8 +177,11 @@ export async function liveCheck(
       ]);
 
     start();
-    await step("the first attach says how to leave", () => text().includes("Your session is live"));
+    // Any key puts the card away, and still reaches the program.
+    const card = (): boolean => text().includes("Your session is live");
+    await step("a fresh home's first attach says how to leave", card);
     keys("Enter");
+    await step("a key puts that away", () => !card());
     await step(
       "one pane is drawn as the server has it",
       () => shows(pane(0)) && text().includes(WORK),
@@ -248,6 +254,7 @@ export async function liveCheck(
 
     start();
     await step("attached again, both tabs there", () => count() === 2 && shows(pane(0)));
+    await step("and the card stays away", () => text().includes("+ session") && !card());
     keys("C-a", "n");
     await step("the other tab", () => text().includes("fourth") && shows(pane(1)));
     keys("C-a", "X");

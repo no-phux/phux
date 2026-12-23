@@ -1,4 +1,4 @@
-/// The same states as `crates/phux-tui/src/attach/rendered/golden.rs`, drawn here and compared cell
+/// The same states as `crates/phux-tui/src/attach/driver/golden.rs`, drawn here and compared cell
 /// for cell with what the Rust client drew.
 namespace bphux.screen
 
@@ -10,6 +10,20 @@ right = [
   { kind = "button", label = "+ session", action = "new-session", min-cols = 65, style = { fg = "theme.dim" } },
   { kind = "switch", max-cols = 64, chip = { fg = "theme.accent", bold = true } },
 ]
+"""
+
+const THEME_FILE: str = """
+background = "#0b0e14"
+foreground = "#c9d1d9"
+color0 = "#1b1f27"
+red = "#ff6b6b"
+color2 = "#7ee787"
+yellow = "#f2cc60"
+blue = "#5e9cff"
+purple = "#d2a8ff"
+cyan = "#56d4dd"
+color8 = "#6e7681"
+selection_background = "#264f78"
 """
 
 const LEFT_OUTPUT: str = "$ ls\r\n\x1b[1;34msrc\x1b[0m  \x1b[4mREADME\x1b[0m  \x1b[48;2;40;40;90mtall\x1b[0m\r\n$ "
@@ -75,10 +89,10 @@ fn differences(name: str, ours: Vec<str>, theirs: Vec<str>) -> str {
     out
 }
 
-struct Scene { cols: u64 = 80, rows: u64 = 12, strip: u64 = 0, depth: Depth = .True, third: bool = false, exited: bool = false, pending: bool = false, notice: str = "", mirrored: bool = false, light: bool = false, over: Over = .Nothing }
+struct Scene { cols: u64 = 80, rows: u64 = 12, strip: u64 = 0, depth: Depth = .True, third: bool = false, exited: bool = false, pending: bool = false, notice: str = "", mirrored: bool = false, light: bool = false, themed: bool = false, over: Over = .Nothing }
 
 @derive(Copy, Eq)
-enum Over { Nothing, Copy, Numbers, Alarm, Held, Down }
+enum Over { Nothing, Copy, Numbers, Alarm, Held, Down, Peers }
 
 /// Puts a pane of the first tab on a machine called `edge`.
 fn move_to_edge(mut c: bphux.state.Client, at: u64) {
@@ -96,6 +110,7 @@ fn staged(s: Scene) -> Vec<str> {
     let outer = Outer { depth: s.depth }
     if s.mirrored { config = config.replace("[status]", "[status]\nposition = \"bottom\"").replace("[sidebar]", "[sidebar]\nposition = \"right\"") }
     if s.light { outer.background = .Some(house_look(false).ground) }
+    if s.themed { outer.theme = Palette.read(THEME_FILE, false) }
     let screen = Screen.new(config, outer)
     let c = bphux.state.Client.new(s.cols, s.rows)
     c.connection = .Attached
@@ -128,6 +143,18 @@ fn staged(s: Scene) -> Vec<str> {
         .Nothing => {},
         .Copy => { c.copy = .Some(bphux.state.Copy { pane: c.panes[1].id.clone(), cursor: bphux.state.Pos { row: 0, col: 4 }, anchor: .Some(bphux.state.Pos { row: 0, col: 1 }) }) },
         .Numbers => { c.overlay = .Some(.PaneNumbers) },
+        .Peers => {
+            c.sessions[1].blocked = 2
+            c.sessions[1].finished = 1
+            let here = c.panes[0].id.clone()
+            let rows: Vec<bphux.state.SideEntry> = []
+            for text in ["main", "a branch with a long name", "docs"] { rows.push(bphux.state.SideEntry { text: text.clone(), pane: here.clone() }) }
+            c.sections = [
+                bphux.state.SideSection { title: "Branches", rows: 2, entries: rows },
+                bphux.state.SideSection { title: "Checks", rows: 2 },
+                bphux.state.SideSection { title: "No room", rows: 9 },
+            ]
+        },
         .Held => {
             // The pane on another machine keeps its number, so only the title shows the difference.
             c.panes[1].frozen = true
@@ -162,11 +189,13 @@ test "whole screens match the Rust client's" {
 test "a light theme, the mirrored layout and copy mode match the Rust client's" {
     let bad = ""
     bad.push(differences("light", staged(Scene { strip: 20, light: true }), golden_light()))
+    bad.push(differences("themed", staged(Scene { strip: 20, themed: true }), golden_themed()))
     bad.push(differences("mirrored", staged(Scene { strip: 20, third: true, mirrored: true }), golden_mirrored()))
     bad.push(differences("copying", staged(Scene { cols: 100, rows: 8, over: .Copy }), golden_copying()))
     bad.push(differences("numbers", staged(Scene { cols: 60, rows: 9, third: true, over: .Numbers }), golden_numbers()))
     bad.push(differences("alarm", staged(Scene { cols: 60, rows: 6, over: .Alarm }), golden_alarm()))
     bad.push(differences("held", staged(Scene { cols: 110, rows: 9, third: true, over: .Held }), golden_held()))
+    bad.push(differences("peers", staged(Scene { rows: 24, strip: 20, over: .Peers }), golden_peers()))
     bad.push(differences("down", staged(Scene { rows: 6, over: .Down }), golden_down()))
     provide { std.os.Libc } { let _: Option<()> = try std.os.eprint(bad) }
     assert bad == ""

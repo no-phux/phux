@@ -27,7 +27,8 @@ fn config_layers(mut problems: Vec<str>) -> Vec<str> needs { std.sys.Env, std.sy
 fn Ui.open() -> Ui needs { std.sys.Env, std.sys.Fs } {
     let problems: Vec<str> = []
     let layers = config_layers(mut problems)
-    let ui = Ui { input: bphux.input.Input.layered(layers), look: Look.open(layers), state: state_dir() }
+    let theme = theme_of(layers, mut problems)
+    let ui = Ui { input: bphux.input.Input.layered(layers), look: Look.open(layers, theme), state: state_dir() }
     problems.append_move(std.mem.take(mut ui.input.problems))
     ui.input.problems = move problems
     ui.look.keys(ui.input)
@@ -37,10 +38,11 @@ fn Ui.open() -> Ui needs { std.sys.Env, std.sys.Fs } {
 fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { std.os.Errno } {
     let problems: Vec<str> = []
     let layers = config_layers(mut problems)
+    let theme = theme_of(layers, mut problems)
     ui.input.reload(layers)
     problems.append_move(std.mem.take(mut ui.input.problems))
     ui.input.problems = move problems
-    ui.look.reload(layers)
+    ui.look.reload(layers, theme)
     ui.settle(mut core)
     ui.look.keys(ui.input)
     // The mouse may have been turned on or off.

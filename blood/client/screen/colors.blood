@@ -1,0 +1,77 @@
+/// A theme file, `colors.toml`: which one the config names, and its colours with the ones it leaves
+/// out filled in. The names and the order they are tried in are `crates/phux-config/src/theme.rs`'s.
+namespace bphux.screen
+
+/// What `[theme]` selects. `file` is a path, and wins; `name` is an installed theme's. Both empty is
+/// the house look.
+pub struct ThemeChoice { pub file: str = "", pub name: str = "" }
+
+/// `layers` are the config's texts, oldest first.
+pub fn theme_choice(layers: Vec<str>) -> ThemeChoice {
+    let v = empty_table()
+    for text in layers { if parsed(text) is .Some(top) { v = laid_over(v, top) } }
+    let t = table(v, "theme")
+    let name = t.get_str("name") ?? ""
+    // It becomes a directory's name.
+    let usable = !name.starts_with(".") && !name.starts_with("+") && !name.starts_with("-")
+    for c in name.chars() {
+        let n: u32 = c
+        let plain = (n >= 'a' && n <= 'z') || (n >= '0' && n <= '9') || n == '_' || n == '.' || n == '+' || n == '-'
+        if !plain { usable = false }
+    }
+    ThemeChoice { file: t.get_str("file") ?? "", name: if usable { name.clone() } else { "" } }
+}
+
+struct Named { v: toml.Value }
+
+fn Named.get(n: Named, keys: [str]) -> Option<Rgb> {
+    for k in keys { if n.v.get_str(k) is .Some(s) { if hex_color(s) is .Some(c) { return .Some(c) } } }
+    .None
+}
+
+/// `#rrggbb` or `#rrggbbaa`.
+fn hex_color(s: str) -> Option<Rgb> {
+    let t = s.trim()
+    if !t.starts_with("#") || (t.len() != 7 && t.len() != 9) { return .None }
+    let v: u32 = 0
+    let i: u64 = 0
+    for c in t.chars() {
+        let n: u32 = c
+        i += 1
+        if i == 1 || i > 7 { continue }
+        let digit: u32 = if n >= '0' && n <= '9' { n - '0' } else if n >= 'a' && n <= 'f' { n - 'a' + 10 } else if n >= 'A' && n <= 'F' { n - 'A' + 10 } else { return .None }
+        v = v * 16 + digit
+    }
+    .Some(Rgb.hex(v))
+}
+
+/// The palette of a theme file's text; `.None` when it does not parse or lacks a colour nothing can
+/// stand in for. `light` says a file called `light.mode` lies beside it.
+pub fn Palette.read(text: str, light: bool) -> Option<Palette> {
+    let .Some(v) = parsed(text) else { return .None }
+    let n = Named { v }
+    let .Some(bg) = n.get(["background", "bg", "color0"]) else { return .None }
+    let .Some(fg) = n.get(["foreground", "fg", "color7"]) else { return .None }
+    let .Some(red) = n.get(["red", "color1"]) else { return .None }
+    let .Some(green) = n.get(["green", "color2"]) else { return .None }
+    let .Some(yellow) = n.get(["yellow", "color3"]) else { return .None }
+    let .Some(blue) = n.get(["blue", "color4"]) else { return .None }
+    let .Some(_) = n.get(["magenta", "color5", "purple"]) else { return .None }
+    let .Some(_) = n.get(["cyan", "color6"]) else { return .None }
+    let mode = n.v.get_str("mode") ?? n.v.get_str("theme_type") ?? ""
+    let dark = if !mode.is_empty() {
+        std.text.ascii_lower_str(mode.trim()) != "light"
+    } else {
+        !light && bg.r.to_u64() + bg.g.to_u64() + bg.b.to_u64() <= 382
+    }
+    let ansi: [Rgb; 16] = [fg; 16]
+    ansi[0] = bg
+    ansi[1] = red
+    ansi[2] = green
+    ansi[3] = yellow
+    ansi[4] = blue
+    .Some(Palette {
+        bg, fg, ansi, accent: n.get(["accent"]) ?? blue,
+        selection: .Some(n.get(["selection", "selection_background", "color8", "color0"]) ?? bg), dark,
+    })
+}

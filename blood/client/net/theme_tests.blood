@@ -1,0 +1,20 @@
+/// `[theme] file`, over the themes in golden/theme.
+namespace bphux.net
+
+test "the config's theme file is read, and one that cannot be used is named" {
+    provide { std.sys.Host } {
+        let problems: Vec<str> = []
+        assert theme_of([""], mut problems) is .None && problems.is_empty()
+        let at = if std.sys.Fs.exists("net/golden/theme/night/colors.toml") ?? false { "net/golden/theme" } else { "blood/client/net/golden/theme" }
+        let night = theme_of(["[theme]\nfile = \"${at}/night/colors.toml\"\n"], mut problems)
+        assert night is .Some { value } && value.dark
+        // A file called light.mode lies beside this one.
+        let day = theme_of(["[theme]\nfile = \"${at}/day/colors.toml\"\n"], mut problems)
+        assert day is .Some { value } && !value.dark
+        assert problems.is_empty()
+        // A directory, and a file that is not there.
+        assert theme_of(["[theme]\nfile = \"${at}/night\"\n"], mut problems) is .None
+        assert theme_of(["[theme]\nfile = \"${at}/none.toml\"\n"], mut problems) is .None
+        assert problems.len() == 2 && problems[1].contains("none.toml")
+    }
+}

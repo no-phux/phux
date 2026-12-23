@@ -33,7 +33,7 @@ pub struct Roles {
 }
 
 /// What `solve` starts from.
-@derive(Copy)
+@derive(Copy, Eq, Show)
 pub struct Palette {
     pub bg: Rgb,
     pub fg: Rgb,

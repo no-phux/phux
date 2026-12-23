@@ -1,0 +1,36 @@
+/// Reads the theme file the config names. The rules are `crates/phux-config/src/theme.rs`'s.
+namespace bphux.net
+
+const MAX_THEME: u64 = 65536
+
+/// The colours `[theme]` selects. A theme that cannot be used leaves the house look, and says so.
+/// Themes that plugins bring are not looked for yet.
+fn theme_of(layers: Vec<str>, mut problems: Vec<str>) -> Option<bphux.screen.Palette> needs { std.sys.Env, std.sys.Fs } {
+    let pick = bphux.screen.theme_choice(layers)
+    if pick.file.is_empty() && pick.name.is_empty() { return .None }
+    let home = var("HOME")
+    let path = if !pick.file.is_empty() {
+        if pick.file.starts_with("~/") && !home.is_empty() { "${home}${pick.file[1..]}" } else { pick.file.clone() }
+    } else {
+        let data = std.sys.Env.var_non_empty("XDG_DATA_HOME") ?? "${home}/.local/share"
+        "${data}/phux/themes/${pick.name}/colors.toml"
+    }
+    let colors = read_theme(path)
+    if colors is .None { problems.push("theme: ${path} cannot be used; showing the usual colours") }
+    colors
+}
+
+fn read_theme(path: str) -> Option<bphux.screen.Palette> needs { std.sys.Fs } {
+    let raw = std.sys.Fs.read_regular_bounded(path, MAX_THEME) ?? { return .None }
+    let text = std.text.from_utf8_slice(raw.view_of()) ?? { return .None }
+    let light = std.sys.Fs.exists(beside(path, "light.mode")) ?? false
+    bphux.screen.Palette.read(text, light)
+}
+
+/// The file called `name` in the directory of `path`.
+fn beside(path: str, name: str) -> str {
+    let end: u64 = 0
+    let i: u64 = 0
+    while i < path.len() { i += 1; if path.byte(i - 1) == '/' { end = i } }
+    "${path[..end]}${name}"
+}
