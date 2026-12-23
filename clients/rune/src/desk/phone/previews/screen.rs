@@ -144,6 +144,7 @@ pub(crate) fn screen_frame(
             ..Cursor::default()
         },
         scrollbar: Scrollbar::default(),
+        scrolled: 0,
         colors,
         images: Vec::new(),
         damage: GridDamage::default(),

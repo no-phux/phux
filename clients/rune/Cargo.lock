@@ -3644,10 +3644,12 @@ name = "phux-rune"
 version = "0.1.104"
 dependencies = [
  "async-io",
+ "bytes",
  "futures-lite",
  "icu_properties",
  "image",
  "libc",
+ "libghostty-vt",
  "objc2",
  "objc2-core-foundation",
  "objc2-core-text",
@@ -3663,6 +3665,7 @@ dependencies = [
  "phux-perf",
  "phux-plugin",
  "phux-protocol",
+ "phux-vt",
  "phux-wire-fixtures",
  "png 0.17.16",
  "pollster",
