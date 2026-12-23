@@ -146,7 +146,7 @@ pub enum Overlay {
 
 /// What a typed line is for.
 @derive(Copy, Eq, Show)
-pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession }
+pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession, FindInPanes }
 
 pub struct Client {
     pub connection: Connection = .Connecting,

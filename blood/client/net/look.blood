@@ -9,18 +9,15 @@ struct Look {
     second: i64 = 0,
 }
 
-/// `Screen` reads one file, so of a config that extends others only the file itself counts here.
-fn newest(layers: [str]) -> str { if layers.len() == 0 { "" } else { layers[layers.len() - 1].clone() } }
-
-fn Look.open(layers: [str]) -> Look needs { std.sys.Env } {
+fn Look.open(layers: Vec<str>) -> Look needs { std.sys.Env } {
     let locale = std.sys.Env.var_non_empty("LC_ALL") ?? std.sys.Env.var_non_empty("LC_CTYPE") ?? var("LANG")
     let outer = bphux.screen.Outer.from_env(var("NO_COLOR"), var("TERM"), var("COLORTERM"), locale, var("COLORFGBG"))
-    Look { screen: bphux.screen.Screen.new(newest(layers), outer), outer, config: layers.to_vec() }
+    Look { screen: bphux.screen.Screen.layered(layers, outer), outer, config: layers.clone() }
 }
 
-fn Look.reload(mut l: Look, layers: [str]) {
-    l.config = layers.to_vec()
-    l.screen.restyle(newest(layers), l.outer)
+fn Look.reload(mut l: Look, layers: Vec<str>) {
+    l.config = layers.clone()
+    l.screen.restyle_layers(layers, l.outer)
 }
 
 /// What the which-key list and the help page say.
@@ -33,7 +30,7 @@ fn Look.keys(mut l: Look, i: bphux.input.Input) {
 fn Look.color(mut l: Look, background: bool, c: Option<bphux.screen.Rgb>) {
     if c == (if background { l.outer.background } else { l.outer.foreground }) { return }
     if background { l.outer.background = c } else { l.outer.foreground = c }
-    l.screen.restyle(newest(l.config), l.outer)
+    l.screen.restyle_layers(l.config, l.outer)
 }
 
 /// `[sidebar] enabled`, on unless a file turns it off. The newest file that says wins.

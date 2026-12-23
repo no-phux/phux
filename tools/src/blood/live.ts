@@ -261,8 +261,9 @@ export async function liveCheck(
     keys("C-a", "l");
     keys("exit", "Enter");
     await step("a pane goes when its program ends", () => count() === 3 && shows(pane(0), pane(1)));
+    keys("C-a", "l");
     keys("C-a", "x");
-    await step("it asks first", () => /\by\b/.test(text()));
+    await step("it asks first", () => text().includes("Cancel"));
     keys("y");
     await step("a pane is closed", () => count() === 2 && shows(pane(0)));
     keys("C-a", "d");
@@ -273,11 +274,34 @@ export async function liveCheck(
     keys("C-a", "n");
     await step("the other tab", () => text().includes("fourth") && shows(pane(1)));
     keys("C-a", "X");
-    await step("it asks first", () => /\by\b/.test(text()));
+    await step("it asks first", () => text().includes("Cancel"));
     keys("y");
-    await step("closing a tab shows the one that is left", () => count() === 1 && shows(pane(0)));
+    await step("closing a tab shows the one that is left", () => count() === 1 && says(pane(0), "left") && shows(pane(0)));
 
     await step("the client asks for nothing it was not told to", () => !text().includes("config:"));
+    // The palette runs what is picked; the session picker goes there and `)` comes back.
+    keys("C-a", "|");
+    await step("a split to zoom", () => count() === 2 && shows(pane(0), pane(1)));
+    const half = server.screen(pane(1)).cols;
+    keys("C-a", "Space");
+    await step("the palette opens", () => text().includes("Commands"));
+    keys("zoom");
+    keys("Enter");
+    await step("the palette zooms", () => server.screen(pane(1)).cols > half + 9 && shows(pane(1)));
+    server.run("new", "--json", "-s", "other", "--", "/bin/sh");
+    server.run("send-keys", "other", "echo elsewhere", "Enter");
+    keys("C-a", "s");
+    await step("the session picker lists it", () => text().includes("other"));
+    keys("other");
+    keys("Enter");
+    await step("another session", () => text().includes("elsewhere"));
+    keys("C-a", ")");
+    await step("and back to the last one", () => !text().includes("elsewhere") && shows(pane(0)));
+    keys("C-a", "l");
+    keys("C-a", "x");
+    await step("it asks first", () => text().includes("Cancel"));
+    keys("y");
+    await step("one pane again", () => count() === 1 && shows(pane(0)));
     desk.run("paste", DESK, "echo pasted text");
     await step(
       "a paste reaches the program",

@@ -34,7 +34,7 @@ test "every action is done or refused by its own name" {
     let map = Keymap.read([])
     let refused: u64 = 0
     for name in ACTION_NAMES {
-        if perform(c, .Some(bphux.state.PaneId.local(1)), map, Named.bare(name)) is .Some(a) && a is .Unsupported { name: said } {
+        if perform(c, .Some(bphux.state.PaneId.local(1)), map, .None, Named.bare(name)) is .Some(a) && a is .Unsupported { name: said } {
             assert said.starts_with(name)
             refused += 1
         }
