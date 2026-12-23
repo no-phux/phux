@@ -57,6 +57,7 @@ fn Core.report_in_view(mut c: Core) {
     if c.client.focused { if c.client.tab() is .Some(t) {
         if t.zoomed { shown.push(t.focus.clone()) } else { for s in t.root.slots() { shown.push(s.pane().to_owned()) } }
     } }
+    if c.client.focused { if c.client.popup is .Some(p) { shown.push(p.pane.clone()) } }
     shown.retain { p => p.host.is_empty() && c.pane_at(p) is .Some(_) }
     if shown == c.in_view { return }
     for p in shown { if !c.in_view.contains(p) { bphux.set_metadata(mut c.out, .Some(p.clone()), IN_VIEW_KEY, b"true") } }

@@ -12,6 +12,10 @@ enum Why {
     Create,
     /// A pane's metadata under `key`.
     Record { pane: PaneId, key: str },
+    /// A command to run in a box.
+    Popup { title: str },
+    /// Nothing is said however it ends.
+    Gone,
     /// Which machine the server is on.
     Machine,
     /// Only a refusal matters; `what` begins the sentence that reports it.
@@ -185,8 +189,10 @@ fn Core.place(mut c: Core) {
     let last = std.num.max(c.client.tabs.len(), 1) - 1
     c.client.active = keep ?? std.num.min(c.client.active, last)
     c.client.last_tab = std.num.min(c.client.last_tab, last)
-    c.client.panes.retain { p => ids.contains(p.id) }
-    c.sized.retain { s => ids.contains(s.pane) }
+    let kept = ids.clone()
+    if c.client.popup is .Some(p) { kept.push(p.pane.clone()) }
+    c.client.panes.retain { p => kept.contains(p.id) }
+    c.sized.retain { s => kept.contains(s.pane) }
     for id in ids { if c.pane_at(id) is .None { c.adopt(id) } }
     for i in 0..c.client.panes.len() {
         for m in c.members {
@@ -277,6 +283,7 @@ pub fn Core.settle(mut c: Core) {
     c.settle_reading()
     c.settle_link()
     c.pack_history()
+    c.fit_popup()
     c.report_in_view()
     let focus: Option<PaneId> = if c.client.focused { match c.client.focus() { .Some(p) => .Some(p.to_owned()), .None => .None } } else { .None }
     if focus is .Some(p) { if c.pane_at(p) is .Some(i) { c.client.panes[i].seen = true } }

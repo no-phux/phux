@@ -36,6 +36,8 @@ pub fn Core.act(mut c: Core, a: Action) {
         .Redraw => { c.redraw = true },
         .Find { text } => c.find(text),
         .FindJump { .. } => {},
+        .Popup { command, cwd } => c.open_popup(command, cwd),
+        .ClosePopup => c.close_popup(),
         .Say { text } => c.say(.Info, text),
         .LinkOpen | .LinkNo | .LinkDecline | .LinkScroll { .. } | .LinkTouch => c.act_on_link(a),
         .TakeInput => {
@@ -85,6 +87,7 @@ fn Core.focused(c: Core) -> Option<PaneId> {
 /// The panes typing goes to: the focused one, or every one on screen while they are in step.
 fn Core.typed_into(c: Core) -> Vec<PaneId> {
     let out: Vec<PaneId> = []
+    if c.client.popup is .Some(p) { out.push(p.pane.clone()); return out }
     let .Some(t) = c.client.tab() else { return out }
     if !c.client.sync_panes || t.zoomed { out.push(t.focus.clone()); return out }
     for s in t.root.slots() { out.push(s.pane().to_owned()) }
@@ -276,7 +279,7 @@ fn Core.show_hidden(mut c: Core) {
     for i in 0..c.members.len() {
         if c.members[i].kind != 0 || c.members[i].session != c.session { continue }
         let id = if c.members[i].live is .Some(p) { p.clone() } else { continue }
-        if c.entry_of(id) is .Some(_) { continue }
+        if c.entry_of(id) is .Some(_) || c.is_popup(id) { continue }
         if first is .None { first = .Some(id) }
         let key = c.members[i].key.clone()
         tabs.push(NewTab { tab: c.fresh_id(), entry: c.fresh_id(), key })

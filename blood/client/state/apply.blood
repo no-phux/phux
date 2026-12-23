@@ -13,6 +13,7 @@ pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
     else if kind == bphux.COMMAND_RESULT { c.answer(bphux.uint(body, 1).to_u32(), bphux.field(body, 2) ?? b"")? }
     else if kind == bphux.METADATA_VALUE { c.metadata_value(body) }
     else if kind == bphux.METADATA_CHANGED { c.metadata_changed(body)? }
+    else if kind == bphux.RESOURCE_SPAWNED { c.spawned(body)? }
     else if kind == bphux.PING { bphux.pong(mut c.out, bphux.uint(body, 1)) }
     else if kind == bphux.ERROR {
         // An older server does not know every key, which leaves nothing to show.
@@ -59,6 +60,7 @@ fn Core.pane_frame(mut c: Core, i: u64, kind: u8, body: [u8]) {
         c.ring(i)
         return
     }
+    if kind == bphux.RESOURCE_CLOSED && c.is_popup(c.client.panes[i].id) { c.popup_ended(small(body, 2), small(body, 4)); return }
     if kind == bphux.RESOURCE_CLOSED {
         let ran: Option<u64> = match c.client.panes[i].started_ns { .Some(at) => .Some((c.now_ns - std.num.min(at, c.now_ns)) / 1000000), .None => .None }
         c.client.panes[i].ended = .Some(Ended { status: small(body, 2), signal: small(body, 4), ran_ms: ran })
@@ -85,7 +87,7 @@ fn Core.pane_frame(mut c: Core, i: u64, kind: u8, body: [u8]) {
 /// A session that ends with its last program takes the client with it. Its panes may be gone from the
 /// layout by the time that program is reported.
 fn Core.last_closed(mut c: Core, body: [u8]) -> bool {
-    if !c.ephemeral || !c.client.panes.all({ p => p.ended is .Some(_) }) { return false }
+    if !c.ephemeral || !c.client.panes.all({ p => p.ended is .Some(_) || c.is_popup(p.id) }) { return false }
     let how = match small(body, 2) { .Some(n) => "exited ${n}", .None => "was killed" }
     c.finish("session ended: the last pane ${how}")
     true
@@ -154,8 +156,10 @@ fn Core.event(mut c: Core, body: [u8]) fails { std.Malformed } {
         let from: u64 = 0
         if tag == 0x01 { c.client.panes[i].last_exit = bphux.read_opt_i32(v, mut from)? }
         else if tag == 0x08 {
-            c.client.panes[i].frozen = bphux.read_uint(v, mut from, 1)? == 1
-            let _ = bphux.read_opt_i32(v, mut from)?
+            let life = bphux.read_uint(v, mut from, 1)?
+            c.client.panes[i].frozen = life == 1
+            let status = bphux.read_opt_i32(v, mut from)?
+            if life == 2 && c.is_popup(id) { c.popup_ended(status, .None); return }
             c.client.panes[i].holder = if bphux.read_some(v, mut from)? { .Some(bphux.read_uint(v, mut from, 4)? == c.me) } else { .None }
         } else {
             c.client.panes[i].typed_by = bphux.read_text(v, mut from)?
@@ -276,7 +280,7 @@ fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
             c.place()
         },
         .Create => { if kind == 8 { c.want = bphux.read_committed(v).pane }; c.refresh() },
-        .Record { .. } | .Machine | .Plain { .. } | .FindPanes { .. } | .FindText { .. } | .Asked { .. } => {},
+        .Record { .. } | .Machine | .Gone | .Popup { .. } | .Plain { .. } | .FindPanes { .. } | .FindText { .. } | .Asked { .. } => {},
     }
 }
 
@@ -333,7 +337,7 @@ fn Core.refused(mut c: Core, move why: Why, stale: bool, text: str) {
             c.say(.Failure, "Could not change the layout: ${text}")
         },
         .Create => c.say(.Failure, "Could not open a pane: ${text}"),
-        .Record { .. } | .Machine | .Asked { .. } => {},
+        .Record { .. } | .Machine | .Gone | .Popup { .. } | .Asked { .. } => {},
         .FindPanes { run } => {
             if run != c.finding_run { return }
             c.finding = .None
