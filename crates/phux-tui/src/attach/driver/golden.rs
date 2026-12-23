@@ -106,6 +106,8 @@ enum Over {
     Held,
     /// Agents in the other session, and what plugins add to the sidebar.
     Peers,
+    /// Commands' output and an exit code in the bar.
+    Feeds,
     /// The machine of the focused pane does not answer.
     Down,
     /// The whole bar as an alarm. The words are the Blood client's: this
@@ -229,6 +231,12 @@ fn marked_scenes() -> Vec<Scene> {
             ..PLAIN
         },
         Scene {
+            name: "feeds",
+            over: Over::Feeds,
+            size: (110, 6),
+            ..PLAIN
+        },
+        Scene {
             name: "down",
             over: Over::Down,
             size: (80, 6),
@@ -289,18 +297,23 @@ fn badge(theme: &Theme) -> WindowBadge {
 
 /// The bar and the sidebar, told what the driver would tell them.
 fn painters(scene: &Scene, theme: &Theme) -> Outcome<(StatusBarPainter, SidebarPainter)> {
-    let text = if scene.ground == Ground::Mirrored {
+    let text = if scene.over == Over::Feeds {
+        CONFIG.replace("right = [", badges::FEEDS)
+    } else if scene.ground == Ground::Mirrored {
         CONFIG.replace("[status]", "[status]\nposition = \"bottom\"")
     } else {
         CONFIG.to_owned()
     };
     let config = parse_with_defaults(&text, std::path::Path::new("golden.toml"))?;
+    let branch = |name: &str| (scene.over == Over::Peers).then(|| name.to_owned());
     let windows = vec![
         WindowInfo {
+            branch: branch("main"),
             exited: scene.exited.then(|| "3".to_owned()),
             ..window("edit", true)
         },
         WindowInfo {
+            branch: branch("too-long-for-it"),
             attention: true,
             badge: Some(badge(theme)),
             ..window("logs", false)
@@ -311,6 +324,9 @@ fn painters(scene: &Scene, theme: &Theme) -> Outcome<(StatusBarPainter, SidebarP
     } else {
         crate::settings::compose_status_bar(&config, &[])?.ok_or("no bar")?
     };
+    if scene.over == Over::Feeds {
+        badges::feed(&mut bar);
+    }
     bar.set_theme(theme);
     bar.set_windows(windows.clone());
     bar.set_needs_you(1);
@@ -452,7 +468,7 @@ fn frame(scene: &Scene) -> Outcome<RenderedFrame> {
             let rects: Vec<_> = ids.iter().map(|id| multi.rects[id]).collect();
             marks::numbers(&mut frame, &rects, &theme)?;
         }
-        Over::Nothing | Over::Alarm | Over::Held | Over::Down | Over::Peers => {}
+        Over::Nothing | Over::Alarm | Over::Held | Over::Down | Over::Peers | Over::Feeds => {}
     }
     Ok(frame)
 }
@@ -555,6 +571,7 @@ fn the_blood_client_is_given_these_frames() -> Outcome<()> {
         ("golden_marks_tests.blood", source(drawn(marked_scenes())?)),
         ("golden_keys_tests.blood", source(overlays::keys()?)),
         ("golden_boxes_tests.blood", source(overlays::boxes()?)),
+        ("golden_asks_tests.blood", source(overlays::asks()?)),
     ] {
         let path = dir()?.join(file);
         if std::env::var_os("BLOOD_GOLDEN").is_some_and(|v| v == "write") {
