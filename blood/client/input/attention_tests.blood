@@ -9,12 +9,12 @@ test "find-jump goes to the match it numbers, from the newest" {
     assert r.core.client.copy is .Some(k) && k.pane == pid(3) && k.cursor.row == 0
 }
 
-test "find-jump crosses to the session it names, and says what it cannot do" {
+test "find-jump crosses to the session it names, and opens a pane of another machine" {
     let r = Rig.new("[keybindings.global]\n\"F1\" = { action = \"find-jump\", resource = \"@9\", text = \"boom\", session = \"two\" }\n\"F2\" = { action = \"find-jump\", resource = \"@9\", text = \"boom\" }\n\"F3\" = { action = \"find-jump\", resource = \"mac/@9\", text = \"boom\" }\n")
     r.send(F2)
     std.test.assert_eq("said ${r.said()}", r.said(), "@9 is not on screen in any session")
     r.send(F3)
-    assert r.said().contains("find-jump to another machine")
+    assert r.did.any({ a => if a is .OpenPane { pane, name, .. } { pane.host == "mac" && name == "mac/@9" } else { false } })
     r.send(F1)
     assert r.did.any({ a => if a is .SwitchSession { name } { name == "two" } else { false } })
 }

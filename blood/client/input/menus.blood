@@ -96,6 +96,13 @@ fn session_menu(c: bphux.state.Client) -> bphux.state.Action {
         let tabs = if s.tabs == 1 { "1 tab" } else { "${s.tabs} tabs" }
         rows.push(bphux.state.Choice { label: s.name.clone(), detail: if s.id == c.session.id { "here" } else { tabs }, action: .SwitchSession { name: s.name.clone() } })
     }
+    for m in c.machines {
+        if m.away { continue }
+        let names: Vec<str> = []
+        for s in m.sessions { names.push(s.name.clone()) }
+        names.sort()
+        for n in names { rows.push(bphux.state.Choice { label: n.clone(), detail: "on ${m.host}", action: far_session(c, m.host, n) }) }
+    }
     menu("Go to session", move rows, here)
 }
 

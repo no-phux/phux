@@ -49,7 +49,10 @@ pub fn Core.act(mut c: Core, a: Action) {
             else { c.spawn_far(host, cwd, Berth {}, c.area.w, c.area.h) }
         },
         .OpenPane { pane, dir, name } => c.open_pane(pane, dir, name),
-        .SplitOn { dir, host, cwd } => { if c.focused() is .Some(p) { c.split_far(p, dir, host, cwd) } },
+        .SplitOn { dir, host, cwd } => {
+            let .Some(p) = c.focused() else { return }
+            if host.is_empty() { c.split(p, dir, bphux.Launch { cwd: cwd.clone() }, false) } else { c.split_far(p, dir, host, cwd) }
+        },
         .RunPlugin { plugin, action, from } => c.run_plugin(plugin, action, from),
         .OpenPluginPane { plugin, pane } => c.open_plugin_pane(plugin, pane),
         .TellPlugin { text } => c.tell_plugin(text),
