@@ -28,8 +28,12 @@ impl<K: Keep, A: Around> Registry<K, A> {
             Ok(answer) => Ok(answer),
         };
         let external = announce.external.clone();
+        let known = answer.as_ref().ok().and_then(Announced::owned);
         let answer = Answered::from(answer);
         self.say(id, ToCreator::BlockAnnounced { external, answer });
+        if let Some((block, _)) = known {
+            self.repeat_stop(id, block);
+        }
         Ok(())
     }
 

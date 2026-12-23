@@ -4,6 +4,7 @@ use phux_core::block::RunState;
 use phux_creator_kit::Core;
 use phux_creator_kit::Restart;
 use phux_server::creators::BAD_LINES;
+use phux_server::creators::BURST;
 use phux_server::creators::MAX_IDS;
 use phux_server::creators::MAX_SAVED_TOTAL;
 use serde_json::Value;
@@ -208,5 +209,103 @@ fn ids_are_bounded_and_none_is_forgotten() {
         // Another creator has its own.
         let mut other = Puppet::new(&server, "acme.app").await;
         other.announce("one more", &json!({})).await;
+    });
+}
+
+/// Credit comes back as fast as the disk takes it, so it is no limit on how
+/// often one creator makes the server write.
+#[test]
+fn a_creator_that_only_writes_leaves_room_for_the_others() {
+    run(async {
+        let server = Server::new();
+        let mut busy = Puppet::new(&server, "busy.app").await;
+        let mut other = Puppet::new(&server, "acme.app").await;
+        busy.announce("t", &json!({})).await;
+        // It was quiet for a while.
+        server.skip_to(phux_core::Stamp(1_000_000));
+        let before = server.commits.get();
+        // The server reads on only when it takes more, so this waits there.
+        server.by_hand.set(true);
+        let id = busy.id;
+        let takes_more = |server: &Server| server.see(|registry| registry.takes_more(id));
+        let mut writes = 0;
+        let mut waiting = 0;
+        // A few lines were on their way already when the server stopped
+        // reading.
+        while waiting < 20 {
+            let announce =
+                json!({"external": "t", "flavor": "thing", "name": format!("n{writes}")});
+            let line = json!({
+                "type": "block_announce", "generation": busy.generation, "announce": announce,
+            });
+            server.with(|registry, now| registry.hear_line(id, &line.to_string(), now));
+            writes += 1;
+            waiting += u64::from(!takes_more(&server));
+            assert!(writes < 3 * BURST, "nothing stops it");
+            if writes % 100 == 0 {
+                // It reads what it is told.
+                busy.heard().await;
+            }
+        }
+        let done = server.commits.get() - before;
+        // The clock of the test goes on by a millisecond with every call.
+        assert!((BURST..writes).contains(&done), "{done} of {writes}");
+        assert!(!takes_more(&server));
+        // The other one is heard at once.
+        assert!(server.see(|registry| registry.takes_more(other.id)));
+        let commits = server.commits.get();
+        other.announce("t", &json!({})).await;
+        assert_eq!(server.commits.get(), commits + 1);
+        // Later, all of it is taken, in order.
+        while let Some(at) = server.with(|registry, now| registry.wakes_at(now)) {
+            server.skip_to(at);
+            server.with(phux_server::creators::Registry::retry);
+            busy.heard().await;
+        }
+        assert!(takes_more(&server));
+        assert_eq!(server.commits.get(), before + writes + 1);
+        let model = Core::model(&server);
+        let last = format!("n{}", writes - 1);
+        assert!(
+            model
+                .blocks()
+                .any(|block| block.name.as_ref() == Some(&last))
+        );
+    });
+}
+
+/// A creator with thousands of things comes back to another version of itself
+/// and has none of them. Neither may stop the server for long.
+#[test]
+fn many_runs_are_lost_and_changed_in_one_write() {
+    run(async {
+        let server = Server::new();
+        let mut puppet = Puppet::new(&server, "evil.app").await;
+        for n in 0..300 {
+            puppet.announce(&format!("t{n}"), &json!({})).await;
+        }
+        let mut changed = crate::puppet::declaration("evil.app");
+        changed["flavors"][0]["facts"]["ends_with"] = json!("creator");
+        let mut next = Puppet::silent(&server, "evil.app");
+        let before = server.commits.get();
+        next.register_as(&changed, puppet.ready["proof"].clone())
+            .await;
+        next.ready().await;
+        assert_eq!(server.commits.get(), before + 1, "the facts of all of them");
+        // It fails once, and then all of it is done and nothing twice.
+        server.works.set(Some(0));
+        next.list_done().await;
+        let lost = |server: &Server| {
+            let model = Core::model(server);
+            let states = model
+                .blocks()
+                .map(|block| block.run.as_ref().unwrap().state);
+            states.filter(|state| *state == RunState::Lost).count()
+        };
+        assert_eq!(lost(&server), 0);
+        server.works.set(None);
+        server.with(phux_server::creators::Registry::retry);
+        assert_eq!(lost(&server), 300);
+        assert_eq!(server.commits.get(), before + 2);
     });
 }

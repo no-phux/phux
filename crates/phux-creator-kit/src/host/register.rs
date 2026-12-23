@@ -4,7 +4,7 @@ use phux_core::ProcIdentity;
 use phux_core::block::{BlockKey, CreatorGeneration, CreatorName, EndsWith, Home, RunId, RunState};
 use phux_resource::creator::{
     Declaration, OnRecord, Ready, Refused, RefusedCode, RunAnswer, RunAt, Secret, Start,
-    StartHints, ToCreator,
+    StartHints, Stop, ToCreator,
 };
 use serde_json::Value;
 
@@ -176,9 +176,26 @@ impl State {
     ) -> Result<(), Refused> {
         let resumed = self.resumed(id, at, proc);
         let answer = resumed.clone().unwrap_or(RunAnswer::Over);
+        let is_kept = matches!(answer, RunAnswer::Kept { .. });
         self.say(id, &ToCreator::RunAnswered { at, answer });
+        if is_kept {
+            self.stop_again(at.block);
+        }
         self.deliver_stops(id);
         resumed.map(|_| ())
+    }
+
+    /// Whoever takes back a run that was to stop is told so again.
+    pub(super) fn stop_again(&mut self, block: BlockKey) {
+        let run = self.records.run(block);
+        if run.is_none_or(|run| run.state != RunState::Stopping) {
+            return;
+        }
+        let how = self.stops.get(&block).copied();
+        let how = how.unwrap_or(Stop::Ask { within_ms: 1000 });
+        if let Some((id, at)) = self.owner(block) {
+            self.say(id, &ToCreator::BlockStop { at, how });
+        }
     }
 
     fn resumed(

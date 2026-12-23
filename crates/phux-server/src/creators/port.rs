@@ -4,117 +4,28 @@
 //! calls on the creator, and what the creator says through its ports waits in
 //! [`Said`] until the server hands it to the registry. Neither ever calls
 //! into the other, so a creator may use a port from inside any call.
+//!
+//! A stream that says more than fits there loses what waits and starts over
+//! from a new picture, which `draw` asks for. No other block hears of
+//! it.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, VecDeque};
-use std::rc::Rc;
+use std::collections::BTreeMap;
+use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use phux_core::block::{BlockKey, BlockRef, CreatorGeneration, ExternalId, FlavorName, RunId};
 use phux_resource::creator::{
-    Announce, Announced, AnswerVerdict, Answered, BlockIo, BlockPort, Body, CallFailed, CoreSide,
-    Creator, CreatorPort, Cut, CutWhy, Flavor, FromCreator, Gone, Input, InputVerdict, Item, Local,
-    OpaqueText, Ready, Refused, Report, Reported, Resume, RunAt, Start, StartFailed, Started,
+    Announce, Announced, AnswerVerdict, BlockIo, BlockPort, Body, CallFailed, CoreSide, Creator,
+    CreatorPort, Cut, CutWhy, Flavor, FromCreator, Gone, Input, InputVerdict, Local, OpaqueText,
+    OpenView, Ready, Refused, Report, Reported, Resume, RunAt, Start, StartFailed, Started,
     StreamSide, Tag, ToCore, ToCreator, ViewFailed, ViewStart, Withdrawn,
 };
-use tokio::sync::{Notify, oneshot};
+use tokio::sync::oneshot;
 
-use super::{NotReading, Peer, QUEUED_BYTES, QUEUED_MESSAGES};
-
-/// What a linked creator said and the registry has not heard yet.
-///
-/// It is bounded: one that says more than the server takes in is given up,
-/// as a program that sends more than its credit is.
-#[derive(Debug, Clone)]
-pub struct Said(Arc<Queue>);
-
-#[derive(Debug, Default)]
-struct Queue {
-    waiting: Mutex<Waiting>,
-    added: Notify,
-}
-
-#[derive(Debug, Default)]
-struct Waiting {
-    messages: VecDeque<(ToCore, usize)>,
-    bytes: usize,
-    overrun: bool,
-}
-
-impl Queue {
-    fn lock(&self) -> MutexGuard<'_, Waiting> {
-        self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn add(&self, message: ToCore) {
-        let size = size_of(&message);
-        let mut waiting = self.lock();
-        let is_full = waiting.messages.len() >= QUEUED_MESSAGES
-            || (waiting.bytes > 0 && waiting.bytes + size > QUEUED_BYTES);
-        if is_full {
-            waiting.overrun = true;
-        } else if !waiting.overrun {
-            waiting.bytes += size;
-            waiting.messages.push_back((message, size));
-        }
-        drop(waiting);
-        self.added.notify_one();
-    }
-}
-
-impl Said {
-    /// The next message, for [`super::Registry::hear`]. `None` once the
-    /// creator said more than fits: its connection is over then
-    /// ([`super::Registry::disconnected`]).
-    pub async fn next(&self) -> Option<ToCore> {
-        loop {
-            {
-                let mut waiting = self.0.lock();
-                if let Some((message, size)) = waiting.messages.pop_front() {
-                    waiting.bytes -= size;
-                    return Some(message);
-                }
-                if waiting.overrun {
-                    return None;
-                }
-            }
-            self.0.added.notified().await;
-        }
-    }
-}
-
-/// About what a message takes in memory.
-fn size_of(message: &ToCore) -> usize {
-    let body = match message {
-        ToCore::Reported(reported) => match &reported.report {
-            Report::BlockOutput { item, .. } => match item {
-                Item::Chunk { body, .. } => body.len(),
-                Item::Cut { cut, .. } => cut.body.len(),
-                Item::Record(record) => record.body.len(),
-                Item::Snapshot(value) => value.body.len(),
-            },
-            Report::BlockKeep { saved } => saved.bytes.len(),
-            Report::BlockEvent { body, .. } => body.bytes.len(),
-            _ => 0,
-        },
-        ToCore::Said(said) => match said {
-            FromCreator::BlockResult {
-                answer: Answered::Ok(result),
-                ..
-            } => result.0.bytes.len(),
-            FromCreator::BlockCut {
-                answer: Answered::Ok(cut),
-                ..
-            } => cut.body.len(),
-            FromCreator::BlockSaved {
-                answer: Answered::Ok(Some(saved)),
-                ..
-            } => saved.0.bytes.len(),
-            _ => 0,
-        },
-    };
-    body + 256
-}
+use super::said::{Queue, Said};
+use super::{NotReading, Peer};
 
 /// The registry's end of a creator built into the server. It runs what the
 /// creator awaits on the current [`LocalSet`](tokio::task::LocalSet). Clones
@@ -146,6 +57,8 @@ struct Held {
 impl Linked {
     /// Hold `creator`, with the runs an earlier server process `carried`
     /// over, and register it: that is the first thing in what it says.
+    ///
+    /// Call it on the server's [`LocalSet`](tokio::task::LocalSet).
     #[must_use]
     pub fn new(
         creator: Arc<dyn Creator>,
@@ -169,7 +82,9 @@ impl Linked {
             runs: RefCell::default(),
             carried: RefCell::new(carried),
         };
-        (Self(Rc::new(inner)), Said(queue))
+        let inner = Rc::new(inner);
+        tokio::task::spawn_local(draw_all(queue.clone(), Rc::downgrade(&inner)));
+        (Self(inner), Said(queue))
     }
 
     /// Ask every run for what must survive, as the server does before it
@@ -295,24 +210,65 @@ struct Stream {
     queue: Arc<Queue>,
 }
 
-impl Stream {
-    fn add(&self, item: Item) {
-        let report = Report::BlockOutput {
-            output: self.output.clone(),
-            item,
-        };
-        let at = self.at;
-        self.queue.add(ToCore::Reported(Reported { at, report }));
-    }
-}
-
 impl StreamSide for Stream {
     fn chunk(&self, seq: u64, body: Body) {
-        self.add(Item::Chunk { seq, body });
+        self.queue.add_chunk(self.at, &self.output, seq, body);
     }
 
     fn cut(&self, why: CutWhy, cut: Cut) {
-        self.add(Item::Cut { why, cut });
+        self.queue.add_cut(self.at, &self.output, why, cut);
+    }
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        self.core.queue.wake_painter();
+    }
+}
+
+/// Ask for every new picture a stream needs, as long as the creator is held.
+async fn draw_all(queue: Arc<Queue>, inner: Weak<Inner>) {
+    loop {
+        let (at, output) = match queue.next_blank() {
+            Some(blank) => blank,
+            None if inner.strong_count() == 0 => return,
+            None => {
+                queue.blanked().await;
+                continue;
+            }
+        };
+        // One slow block keeps no other from its picture.
+        tokio::task::spawn_local(draw(queue.clone(), inner.clone(), at, output));
+    }
+}
+
+/// How long to wait before a picture is asked for again: first, and at most.
+const DRAW_AGAIN: [Duration; 2] = [Duration::from_millis(10), Duration::from_secs(1)];
+
+/// How often a run may be missing before its stream is given up. One that is
+/// just starting is not held yet.
+const MISSING: u32 = 10;
+
+/// Start a stream over from a new picture, after it lost what waited.
+async fn draw(queue: Arc<Queue>, inner: Weak<Inner>, at: RunAt, output: Tag) {
+    let [mut wait, longest] = DRAW_AGAIN;
+    let mut missing = 0;
+    // Neither asking nor waiting keeps the creator alive.
+    while let Some(asked) = inner.upgrade().map(|inner| inner.picture(at, &output)) {
+        if let Some((io, view)) = asked {
+            let cut = shared(io.view(view).await).ok();
+            if cut.is_some_and(|cut| queue.start_over(at, &output, cut)) {
+                return;
+            }
+        } else {
+            missing += 1;
+            if missing > MISSING {
+                queue.forget(at, &output);
+                return;
+            }
+        }
+        tokio::time::sleep(wait).await;
+        wait = (wait * 2).min(longest);
     }
 }
 
@@ -338,6 +294,18 @@ impl Inner {
             start,
         };
         self.runs.borrow_mut().insert((at.block, at.run), held);
+    }
+
+    /// Whom to ask for a new picture of a stream, and how.
+    fn picture(&self, at: RunAt, output: &Tag) -> Option<(Arc<dyn BlockIo>, OpenView)> {
+        let flavors = self.flavors.iter();
+        let specs = flavors.filter_map(|flavor| flavor.output(output.as_str()));
+        let view = OpenView {
+            output: output.clone(),
+            formats: specs.flat_map(|spec| spec.formats.clone()).collect(),
+            size: None,
+        };
+        Some((self.io(at)?, view))
     }
 
     /// Say something once `work` is done.
@@ -450,6 +418,8 @@ impl Inner {
             let Some(resume) = self.carried.borrow_mut().remove(&key) else {
                 continue;
             };
+            // A server can carry more runs than fit in the queue.
+            self.core.queue.has_room().await;
             let at = RunAt {
                 block: key.0,
                 run: key.1,

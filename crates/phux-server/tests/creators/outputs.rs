@@ -29,7 +29,7 @@ pub struct Rest {
     pub seen: Vec<ProcIdentity>,
     pub ended: BTreeMap<(BlockKey, RunId), Outcome>,
     pub access: BTreeMap<(BlockKey, RunId), Vec<Access>>,
-    pub given: u8,
+    pub given: u32,
 }
 
 impl Rest {
@@ -91,7 +91,7 @@ impl Around for Rest {
             (Delivery::Stream, Item::Cut { cut, .. }) => {
                 offers(&cut.format)?;
                 let stream = self.streams.entry((at.block, output.clone())).or_default();
-                stream.0 = cut.after;
+                *stream = (cut.after, cut.body.to_vec());
             }
             (Delivery::Log, Item::Record(record)) => {
                 if record.body.len() > MAX_RECORD_BYTES {
@@ -147,9 +147,11 @@ impl Around for Rest {
 
     fn access(&mut self, block: BlockKey, run: RunId) -> Option<Access> {
         self.given += 1;
+        let mut token = [7; 32];
+        token[..4].copy_from_slice(&self.given.to_be_bytes());
         let access = Access {
             socket: format!("/run/phux/{block}.{}.sock", self.given).into(),
-            token: Some(Secret::from_bytes([self.given; 32])),
+            token: Some(Secret::from_bytes(token)),
         };
         let all = self.access.entry((block, run)).or_default();
         all.push(access.clone());

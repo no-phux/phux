@@ -357,6 +357,17 @@ impl Host {
 
     /// Ask a run to stop.
     pub fn stop(&self, block: BlockKey, how: Stop) {
+        self.with(|state| {
+            // On record before anyone is told: whoever has it may be away.
+            let marked = state.records.set_run(block, |run| {
+                if matches!(run.state, RunState::Starting | RunState::Running) {
+                    run.state = RunState::Stopping;
+                }
+            });
+            if marked.is_ok() {
+                state.stops.insert(block, how);
+            }
+        });
         self.tell(block, |at| ToCreator::BlockStop { at, how });
     }
 

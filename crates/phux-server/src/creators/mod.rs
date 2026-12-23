@@ -21,6 +21,14 @@
 //! [`Registry::retry`] tries again. A message that says nothing new is
 //! answered here and changes no record.
 //!
+//! # How often one may write
+//!
+//! Credit bounds how much a creator says, and is given back as fast as it is
+//! stored. So each connection also has a pace ([`WRITES_PER_SECOND`]). What
+//! goes over it waits in the queue like what could not be stored, and
+//! [`Registry::wakes_at`] says when to go on. The server reads nothing more
+//! from a connection while [`Registry::takes_more`] says no.
+//!
 //! # Names
 //!
 //! A connection comes with the name its creator was installed under
@@ -34,13 +42,16 @@
 
 mod announce;
 mod ask;
+mod commit;
 mod conn;
 mod live;
+mod pace;
 mod port;
 mod register;
 mod registry;
 mod request;
 mod runs;
+mod said;
 mod take;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -57,16 +68,35 @@ use phux_resource::creator::{
 pub use ask::Method;
 pub use conn::{BAD_LINES, Line, Outgoing, QUEUED_BYTES, QUEUED_MESSAGES};
 pub use live::{MAX_IDS, MAX_SAVED_TOTAL, SETTLED_ASKS};
-pub use port::{Linked, Said};
+pub use pace::{BURST, WRITES_PER_SECOND};
+pub use port::Linked;
 pub use registry::{ConnId, Failed, Registry};
 pub use request::{Asked, May};
+pub use said::{STREAM_BYTES, STREAM_CHUNKS, Said};
 
 /// SHA-256 of a creator's proof. Registrations that share one follow from one
 /// another: they are one line.
 pub type ProofHash = [u8; 32];
 
-/// The line each run began in.
-pub type Homes = BTreeMap<(BlockKey, RunId), ProofHash>;
+/// The lines that have a claim on a run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Lines {
+    /// The one it began in, which gets it back from any other. When nobody
+    /// can prove that line any more, the next that takes the run stands in its
+    /// place.
+    pub began: ProofHash,
+    /// The one that had it last.
+    pub last: ProofHash,
+}
+
+impl Lines {
+    pub(super) fn has(&self, line: &ProofHash) -> bool {
+        self.began == *line || self.last == *line
+    }
+}
+
+/// The lines of each run on record.
+pub type Homes = BTreeMap<(BlockKey, RunId), Lines>;
 
 /// Where the registry stores things. Whatever returns `Ok` is on disk.
 pub trait Keep {
@@ -100,7 +130,7 @@ pub trait Keep {
         proof_hash: &ProofHash,
     ) -> Result<bool, Self::Error>;
 
-    /// The line every run on record began in, by its proof's hash.
+    /// The lines of every run on record.
     ///
     /// # Errors
     ///
@@ -151,9 +181,9 @@ pub struct Beside {
     /// Blocks that are no longer shared, and the name each had. It goes from
     /// everything stored.
     pub forget: BTreeMap<BlockKey, Option<String>>,
-    /// The line each run that begins now begins in. Kept as long as the run
-    /// is on record.
-    pub homes: Vec<((BlockKey, RunId), ProofHash)>,
+    /// The lines of each run that begins or changes hands. Kept as long as the
+    /// run is on record.
+    pub homes: Vec<((BlockKey, RunId), Lines)>,
 }
 
 /// The rest of the server, as the registry needs it.

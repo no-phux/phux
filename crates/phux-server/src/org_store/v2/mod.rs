@@ -57,7 +57,7 @@ use phux_work::snapshot::{SnapshotError, snapshot, snapshot_dir};
 use rusqlite::types::Value;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
-pub use creators::{Creator, IDLE_LINES, Registration};
+pub use creators::{Creator, IDLE_LINES, LineHashes, Registration};
 pub use error::Error;
 pub use mend::SetAside;
 pub use read::Claimed;

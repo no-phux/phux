@@ -8,6 +8,7 @@
     reason = "integration tests"
 )]
 
+mod again;
 mod announced;
 mod conformance;
 mod core;

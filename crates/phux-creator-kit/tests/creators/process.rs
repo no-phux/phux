@@ -138,7 +138,7 @@ fn real_programs_pass_the_same_checks() {
         Killed::new("campfire", &StandInSubject::default())
     });
     assert_eq!(verdict.failures(), Vec::<String>::new(), "{verdict}");
-    assert_eq!(verdict.skipped().len(), 12, "{verdict}");
+    assert_eq!(verdict.skipped().len(), 13, "{verdict}");
     let verdict = check(Clock::Real, || {
         Killed::new("timer", &TimerSubject::default())
     });

@@ -84,7 +84,11 @@ impl<K: Keep, A: Around> Registry<K, A> {
             return resumed.map(|_| ());
         }
         let answer = resumed.as_ref().map_or(RunAnswer::Over, Clone::clone);
+        let is_kept = matches!(answer, RunAnswer::Kept { .. });
         self.say(id, ToCreator::RunAnswered { at, answer });
+        if is_kept {
+            self.repeat_stop(id, at.block);
+        }
         self.deliver_stops(id);
         resumed.map(|_| ())
     }
@@ -126,6 +130,20 @@ impl<K: Keep, A: Around> Registry<K, A> {
         Ok(RunAnswer::Kept {
             logs: self.around.logs(at.block, at.run),
         })
+    }
+
+    /// Ask again for a stop that is on record. The one who was asked may have
+    /// been away, and the server may have died before it could ask: a run that
+    /// was only taken back would go on, and be shown as stopping forever.
+    pub(super) fn repeat_stop(&mut self, id: ConnId, key: BlockKey) {
+        let Some((_, at)) = self.owner(key).filter(|(holder, _)| *holder == id) else {
+            return;
+        };
+        let run = self.model.block(key).and_then(|block| block.run.as_ref());
+        if run.is_some_and(|run| run.state == RunState::Stopping) {
+            let how = how(false);
+            self.say(id, ToCreator::BlockStop { at, how });
+        }
     }
 
     /// Apply what a creator says as its own registration.
@@ -185,14 +203,24 @@ impl<K: Keep, A: Around> Registry<K, A> {
         };
         let (line, generation) = (at.line, at.generation);
         let Some((holder, held)) = self.owner(key).filter(|(holder, _)| *holder != id) else {
-            let coming = self.is_coming(key).filter(|(_, other)| other.line != line);
+            let run = self.model.block(key).and_then(|block| block.run.as_ref());
+            let lines = run.and_then(|run| self.homes.get(&(key, run.id)));
+            // Nobody comes before the line it began in, and only that one
+            // before the line that had it last.
+            let coming = self.is_coming(key).filter(|(_, other)| {
+                let comes_first = lines.is_some_and(|lines| {
+                    lines.began != line && (lines.began == other.line || lines.last != line)
+                });
+                other.line != line && comes_first
+            });
             let coming = coming.map(|(_, other)| other.generation);
             if coming.is_some() {
                 self.wait_for(id, key);
             }
             return Ok(coming);
         };
-        if self.home_of(key, held.run) != Some(line) {
+        let began = self.homes.get(&(key, held.run)).map(|lines| lines.began);
+        if began != Some(line) {
             self.wait_for(id, key);
             return Ok(Some(held.generation));
         }
@@ -233,16 +261,17 @@ impl<K: Keep, A: Around> Registry<K, A> {
         Ok(None)
     }
 
-    /// The registration of the line a run began in, while that is still
-    /// saying what it has.
+    /// A registration with a claim on a run that is still saying what it has,
+    /// the one of the line it began in before the one that had it last.
     fn is_coming(&self, key: BlockKey) -> Option<(ConnId, &Registration)> {
         let run = self.model.block(key)?.run.as_ref()?.id;
-        let home = self.home_of(key, run)?;
-        let mut up = self.conns.iter().filter_map(|(id, conn)| {
+        let lines = self.homes.get(&(key, run))?;
+        let up = self.conns.iter().filter_map(|(id, conn)| {
             let at = conn.registered.as_ref()?;
             Some((*id, at))
         });
-        up.find(|(_, at)| at.line == home && !at.listed)
+        let up = up.filter(|(_, at)| !at.listed && lines.has(&at.line));
+        up.max_by_key(|(_, at)| at.line == lines.began)
     }
 
     /// Remember that `id` was refused a run, to tell it when that changes.
@@ -307,8 +336,10 @@ impl<K: Keep, A: Around> Registry<K, A> {
         let mut due = Vec::new();
         for stop in self.model.stops().filter(|stop| stop.creator == conn.name) {
             let key = (stop.block, stop.run.id);
-            let home = self.home_of(key.0, key.1);
-            let is_theirs = home == Some(at.line) || !home.is_some_and(is_up);
+            let lines = self.homes.get(&key);
+            let is_theirs = lines.is_none_or(|lines| {
+                lines.has(&at.line) || !(is_up(lines.began) || is_up(lines.last))
+            });
             if is_theirs && !self.told.contains_key(&key) {
                 let why = stop
                     .bound_to

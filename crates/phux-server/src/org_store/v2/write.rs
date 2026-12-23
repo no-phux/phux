@@ -35,10 +35,10 @@ pub struct Beside {
     /// The deltas take the name out of every record, and this out of what was
     /// set aside.
     pub forget: BTreeMap<BlockKey, Option<String>>,
-    /// The line each run that begins now begins in, by its proof's hash
-    /// ([`super::Store::homes`]). It stays as long as the run is on its block,
+    /// The lines of each run that begins or changes hands
+    /// ([`super::Store::homes`]). They stay as long as the run is on its block,
     /// or has a stop pending.
-    pub homes: Vec<((BlockKey, RunId), [u8; 32])>,
+    pub homes: Vec<((BlockKey, RunId), super::creators::LineHashes)>,
 }
 
 /// The bytes of one block, once they are the ones its request named.
@@ -137,9 +137,14 @@ impl Db<'_> {
 
     /// Note where runs began, and forget it for those that are gone.
     pub(super) fn put_homes(&self, deltas: &[Delta], beside: &Beside) -> Result<(), Error> {
-        for ((block, run), line) in &beside.homes {
+        for ((block, run), [began, last]) in &beside.homes {
             let [block, run] = run_key(*block, *run);
-            let values = vec![block, run, Value::Blob(line.to_vec())];
+            let values = vec![
+                block,
+                run,
+                Value::Blob(began.to_vec()),
+                Value::Blob(last.to_vec()),
+            ];
             self.shape.put(self.tx, table::HOMES, values)?;
         }
         for delta in deltas {

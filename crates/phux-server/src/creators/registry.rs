@@ -1,21 +1,20 @@
-//! What the registry holds, and the one way it changes a record.
+//! What the registry holds, and who is connected.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 
 use phux_core::block::{
-    Applied, Block, BlockKey, BlockRef, Caller, Command, CreatorGeneration, CreatorName, Delta,
-    Effect, Event, ExternalId, Filled, Given, Model, Op, Refusal, RunId, RunState, Withdrawn,
-    apply,
+    Block, BlockKey, BlockRef, Caller, CreatorGeneration, CreatorName, ExternalId, Model, Refusal,
+    RunId, RunState,
 };
-use phux_core::{Actor, FreshKeys, InstanceId, OperationId, Stamp};
+use phux_core::{Actor, FreshKeys, InstanceId};
 use phux_resource::creator::{Declaration, Refused, RunAt, Stop, ToCore, ToCreator};
 
 use super::ask::Waits;
 use super::conn::Credit;
 use super::live::Live;
-use super::request::May;
-use super::{Around, Beside, Homes, Keep, News, Opening, Peer, ProofHash};
+use super::pace::Pace;
+use super::{Around, Homes, Keep, News, Opening, Peer, ProofHash};
 
 /// Names one connection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -60,6 +59,7 @@ pub(super) struct Conn {
     pub(super) inbox: VecDeque<(ToCore, u64)>,
     /// Lines that were no message.
     pub(super) bad_lines: u32,
+    pub(super) pace: Pace,
 }
 
 /// A connection's registration.
@@ -95,8 +95,10 @@ pub struct Registry<K, A> {
     pub(super) up: Up,
     /// Those of them something may be started on.
     pub(super) ready: Up,
-    /// The line each run began in. Stored: a run is given back to it.
+    /// Who has a claim on each run. Stored: it is given back to them.
     pub(super) homes: Homes,
+    /// How often it wrote.
+    pub(super) writes: u64,
     pub(super) live: BTreeMap<BlockKey, Live>,
     pub(super) waits: Waits,
     /// Which connection was told of each stop that is still owed. The stops
@@ -119,6 +121,10 @@ pub(super) type Up = BTreeMap<CreatorName, BTreeSet<CreatorGeneration>>;
 pub(super) struct Keys(Box<dyn FreshKeys>);
 
 impl Keys {
+    pub(super) fn source(&mut self) -> &mut dyn FreshKeys {
+        &mut *self.0
+    }
+
     pub(super) fn fresh(&mut self) -> [u8; 16] {
         self.0.fresh()
     }
@@ -169,6 +175,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             up: Up::new(),
             ready: Up::new(),
             homes,
+            writes: 0,
             live: BTreeMap::new(),
             waits: Waits::default(),
             told: BTreeMap::new(),
@@ -231,6 +238,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             registered: None,
             inbox: VecDeque::new(),
             bad_lines: 0,
+            pace: Pace::default(),
         };
         self.conns.insert(id, conn);
         id
@@ -335,180 +343,6 @@ impl<K: Keep, A: Around> Registry<K, A> {
         self.tell_released();
     }
 
-    /// Apply one operation of the registry's own.
-    pub(super) fn change(
-        &mut self,
-        caller: &Caller,
-        op: Op,
-        filled: &[Filled],
-        beside: Beside,
-        now: Stamp,
-    ) -> Result<Applied, Failed> {
-        self.change_beside(caller, op, filled, now, |_| beside)
-    }
-
-    /// [`Self::change`], where what goes beside it depends on its answer.
-    pub(super) fn change_beside(
-        &mut self,
-        caller: &Caller,
-        op: Op,
-        filled: &[Filled],
-        now: Stamp,
-        beside: impl FnOnce(&Applied) -> Beside,
-    ) -> Result<Applied, Failed> {
-        let operation = OperationId::from_bytes(self.keys.fresh());
-        let command = Command { operation, op };
-        let may: May<'_> = &|_, _| true;
-        self.carry_out(caller, &command, filled, may, now, |applied| {
-            (beside(applied), BTreeMap::new())
-        })
-    }
-
-    /// The one way a record changes: apply, store, remember, and only then
-    /// act on it.
-    pub(super) fn carry_out(
-        &mut self,
-        caller: &Caller,
-        command: &Command,
-        filled: &[Filled],
-        may: May<'_>,
-        now: Stamp,
-        beside: impl FnOnce(&mut Applied) -> (Beside, BTreeMap<BlockKey, Opening>),
-    ) -> Result<Applied, Failed> {
-        let speaks = caller.creator.is_some();
-        let given = Given {
-            server: self.server,
-            creators: if speaks { &self.up } else { &self.ready },
-            filled,
-            may,
-            line1: false,
-        };
-        let mut applied = apply(&self.model, command, &given, caller, now, &mut *self.keys.0)
-            .map_err(Failed::Refused)?;
-        if applied.replayed {
-            return Ok(applied);
-        }
-        let (mut beside, openings) = beside(&mut applied);
-        beside.homes = self.new_homes(&applied);
-        self.keep
-            .commit(&applied.transition, &beside, now)
-            .map_err(|error| store(&error))?;
-        self.note(&applied, &beside);
-        let ended = ending(&self.model, &command.op);
-        self.model.commit(&applied.transition);
-        self.openings.extend(openings);
-        self.homes.extend(beside.homes.iter().copied());
-        self.around
-            .news(News::Committed(Box::new(applied.transition.clone())));
-        if let Some(ended) = ended {
-            self.around.news(ended);
-        }
-        for block in beside.forget.keys() {
-            self.live.remove(block);
-            self.around.news(News::Forget(*block));
-        }
-        self.act(&applied, now);
-        Ok(applied)
-    }
-
-    /// The line each run that begins in this commit begins in.
-    fn new_homes(&self, applied: &Applied) -> Vec<((BlockKey, RunId), ProofHash)> {
-        let new = applied.transition.deltas.iter().filter_map(|delta| {
-            let Delta::PutBlock(block) = delta else {
-                return None;
-            };
-            let run = block.run.as_ref()?;
-            let key = (block.key, run.id);
-            let conn = self.conn_of(&block.made_by.creator, run.generation)?;
-            let line = self.registration(conn)?.line;
-            (!self.homes.contains_key(&key)).then_some((key, line))
-        });
-        new.collect()
-    }
-
-    /// Count what a commit adds, before the model has it.
-    fn note(&mut self, applied: &Applied, beside: &Beside) {
-        for delta in &applied.transition.deltas {
-            match delta {
-                Delta::PutExternal(row) if self.model.external(&row.creator, &row.id).is_none() => {
-                    *self.ids.entry(row.creator.clone()).or_default() += 1;
-                }
-                Delta::PutSaved(block, _) => {
-                    let saved = beside.saved.get(block);
-                    let bytes = saved.map_or(0, |saved| saved.bytes.len() as u64);
-                    self.saved.insert(*block, bytes);
-                }
-                Delta::DropSaved(block) | Delta::DropBlock(block) => {
-                    self.saved.remove(block);
-                }
-                Delta::DropStop(block, run) => {
-                    self.homes.remove(&(*block, *run));
-                    self.told.remove(&(*block, *run));
-                }
-                Delta::PastRun(block, run) => {
-                    self.homes.remove(&(*block, run.id));
-                }
-                _ => {}
-            }
-        }
-    }
-
-    /// Everything that follows from a commit.
-    fn act(&mut self, applied: &Applied, now: Stamp) {
-        for event in &applied.transition.events {
-            if let Event::Left(block, _) = event {
-                self.live.remove(block);
-                self.unfit.remove(block);
-                self.openings.remove(block);
-                let model = &self.model;
-                self.homes.retain(|(key, run), _| {
-                    let mut stops = model.stops();
-                    key != block || stops.any(|stop| (stop.block, stop.run.id) == (*key, *run))
-                });
-            }
-        }
-        for effect in &applied.effects {
-            match effect {
-                Effect::Start { block, run, .. } if block.host == self.model.host() => {
-                    self.send_start(block.block, *run, now);
-                }
-                // One whose block is gone is said below, and again after
-                // every registration.
-                Effect::Stop { block, run, .. } if self.is_pending(block.block, *run) => {
-                    self.around.news(News::Effect(effect.clone()));
-                }
-                Effect::Stop { block, force, .. } if block.host == self.model.host() => {
-                    let how = how(*force);
-                    if !self.tell(block.block, |at| ToCreator::BlockStop { at, how }) {
-                        self.around.news(News::Effect(effect.clone()));
-                    }
-                }
-                other => self.around.news(News::Effect(other.clone())),
-            }
-        }
-        let deltas = &applied.transition.deltas;
-        if deltas
-            .iter()
-            .any(|delta| matches!(delta, Delta::PutStop(_)))
-        {
-            let ids: Vec<_> = self.conns.keys().copied().collect();
-            for id in ids {
-                self.deliver_stops(id);
-            }
-        }
-        let changed: Vec<_> = deltas
-            .iter()
-            .filter_map(|delta| match delta {
-                Delta::PutBlock(block) if self.unfit.contains(&block.key) => Some(block.key),
-                _ => None,
-            })
-            .collect();
-        for block in changed {
-            self.refresh_facts(block, now);
-        }
-        self.tell_released();
-    }
-
     pub(super) fn is_pending(&self, block: BlockKey, run: RunId) -> bool {
         let mut stops = self.model.stops();
         stops.any(|stop| (stop.block, stop.run.id) == (block, run))
@@ -550,30 +384,6 @@ pub(super) const fn is_open(state: RunState) -> bool {
         state,
         RunState::Starting | RunState::Running | RunState::Stopping
     )
-}
-
-/// The end of a run that an operation reports. `model` is from before it.
-fn ending(model: &Model, op: &Op) -> Option<News> {
-    let (block, run, outcome) = match op {
-        Op::RunEnded {
-            block,
-            run,
-            outcome,
-        } => (*block, *run, outcome.clone()),
-        Op::Withdraw {
-            block,
-            why: Withdrawn::Ended { outcome },
-        } => {
-            let run = model.block(*block)?.run.as_ref()?.id;
-            (*block, run, super::take::known(outcome))
-        }
-        _ => return None,
-    };
-    Some(News::Ended {
-        block,
-        run,
-        outcome,
-    })
 }
 
 /// The declared flavor a block stands on.

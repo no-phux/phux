@@ -123,7 +123,8 @@ CREATE TABLE registrations (
 CREATE TABLE homes (
     block BLOB NOT NULL,
     run INTEGER NOT NULL,
-    proof_hash BLOB NOT NULL,
+    began BLOB NOT NULL,
+    last BLOB NOT NULL,
     sum BLOB NOT NULL,
     PRIMARY KEY (block, run)
 );

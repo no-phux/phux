@@ -1,0 +1,301 @@
+//! The one way a record changes: apply, store, remember, and only then act on
+//! it.
+
+use std::collections::BTreeMap;
+
+use phux_core::block::{
+    Applied, BlockKey, Caller, Command, CreatorName, Delta, Effect, Event, Filled, Given, Model,
+    Op, Reply, RunId, Transition, Withdrawn, apply,
+};
+use phux_core::{OperationId, Stamp};
+use phux_resource::creator::ToCreator;
+
+use super::registry::{Failed, Registry, how, store};
+use super::request::May;
+use super::{Around, Beside, Keep, Lines, News, Opening, ProofHash};
+
+impl<K: Keep, A: Around> Registry<K, A> {
+    /// Apply one operation of the registry's own.
+    pub(super) fn change(
+        &mut self,
+        caller: &Caller,
+        op: Op,
+        filled: &[Filled],
+        beside: Beside,
+        now: Stamp,
+    ) -> Result<Applied, Failed> {
+        self.change_beside(caller, op, filled, now, |_| beside)
+    }
+
+    /// [`Self::change`], where what goes beside it depends on its answer.
+    pub(super) fn change_beside(
+        &mut self,
+        caller: &Caller,
+        op: Op,
+        filled: &[Filled],
+        now: Stamp,
+        beside: impl FnOnce(&Applied) -> Beside,
+    ) -> Result<Applied, Failed> {
+        let operation = OperationId::from_bytes(self.keys.fresh());
+        let command = Command { operation, op };
+        let may: May<'_> = &|_, _| true;
+        self.carry_out(caller, &command, filled, may, now, |applied| {
+            (beside(applied), BTreeMap::new())
+        })
+    }
+
+    /// The one way a record changes: apply, store, remember, and only then
+    /// act on it.
+    pub(super) fn carry_out(
+        &mut self,
+        caller: &Caller,
+        command: &Command,
+        filled: &[Filled],
+        may: May<'_>,
+        now: Stamp,
+        beside: impl FnOnce(&mut Applied) -> (Beside, BTreeMap<BlockKey, Opening>),
+    ) -> Result<Applied, Failed> {
+        let speaks = caller.creator.is_some();
+        let given = Given {
+            server: self.server,
+            creators: if speaks { &self.up } else { &self.ready },
+            filled,
+            may,
+            line1: false,
+        };
+        let mut applied = apply(
+            &self.model,
+            command,
+            &given,
+            caller,
+            now,
+            self.keys.source(),
+        )
+        .map_err(Failed::Refused)?;
+        if applied.replayed {
+            return Ok(applied);
+        }
+        let (beside, openings) = beside(&mut applied);
+        let ended = ending(&self.model, &command.op);
+        self.settle(&applied, beside, openings, ended.into_iter().collect(), now)?;
+        Ok(applied)
+    }
+
+    /// Apply several operations of the server's own in one commit. For each
+    /// the first of its choices that core takes is carried out; which had
+    /// none comes back.
+    pub(super) fn change_all(&mut self, all: &[Vec<Op>], now: Stamp) -> Result<Vec<usize>, Failed> {
+        let caller = Caller::server();
+        let mut model = self.model.clone();
+        let mut sum = Applied {
+            operation: OperationId::from_bytes(self.keys.fresh()),
+            transition: Transition::default(),
+            effects: Vec::new(),
+            reply: Reply::default(),
+            replayed: false,
+        };
+        let mut news = Vec::new();
+        let mut refused = Vec::new();
+        for (n, choices) in all.iter().enumerate() {
+            let taken = choices.iter().find_map(|op| {
+                let command = Command {
+                    operation: OperationId::from_bytes(self.keys.fresh()),
+                    op: op.clone(),
+                };
+                let given = Given {
+                    server: self.server,
+                    creators: &self.ready,
+                    filled: &[],
+                    may: &|_, _| true,
+                    line1: false,
+                };
+                let applied = apply(&model, &command, &given, &caller, now, self.keys.source());
+                Some((op, applied.ok()?))
+            });
+            let Some((op, applied)) = taken else {
+                refused.push(n);
+                continue;
+            };
+            news.extend(ending(&model, op));
+            model.commit(&applied.transition);
+            sum.transition.deltas.extend(applied.transition.deltas);
+            sum.transition.events.extend(applied.transition.events);
+            sum.effects.extend(applied.effects);
+        }
+        if !sum.transition.deltas.is_empty() {
+            self.settle(&sum, Beside::default(), BTreeMap::new(), news, now)?;
+        }
+        Ok(refused)
+    }
+
+    /// Store what was applied, remember it, and only then act on it.
+    fn settle(
+        &mut self,
+        applied: &Applied,
+        mut beside: Beside,
+        openings: BTreeMap<BlockKey, Opening>,
+        ended: Vec<News>,
+        now: Stamp,
+    ) -> Result<(), Failed> {
+        beside.homes = self.new_homes(applied);
+        self.keep
+            .commit(&applied.transition, &beside, now)
+            .map_err(|error| store(&error))?;
+        self.writes += 1;
+        self.note(applied, &beside);
+        self.model.commit(&applied.transition);
+        self.openings.extend(openings);
+        self.homes.extend(beside.homes.iter().copied());
+        self.around
+            .news(News::Committed(Box::new(applied.transition.clone())));
+        for ended in ended {
+            self.around.news(ended);
+        }
+        for block in beside.forget.keys() {
+            self.live.remove(block);
+            self.around.news(News::Forget(*block));
+        }
+        self.act(applied, now);
+        Ok(())
+    }
+
+    /// The lines of each run that begins or changes hands in this commit.
+    fn new_homes(&self, applied: &Applied) -> Vec<((BlockKey, RunId), Lines)> {
+        let held = applied.transition.deltas.iter().filter_map(|delta| {
+            let (block, creator, run) = match delta {
+                Delta::PutBlock(block) => {
+                    let run = &block.run.as_ref()?.known;
+                    (block.key, &block.made_by.creator, run)
+                }
+                Delta::PutStop(stop) => (stop.block, &stop.creator, &stop.run.known),
+                _ => return None,
+            };
+            let holder = self.conn_of(creator, run.generation)?;
+            let line = self.registration(holder)?.line;
+            let key = (block, run.id);
+            let old = self.homes.get(&key);
+            // While somebody can still prove where it began, it is theirs.
+            let began = old.map(|old| old.began);
+            let kept = began.filter(|began| *began == line || self.is_provable(creator, began));
+            let lines = Lines {
+                began: kept.unwrap_or(line),
+                last: line,
+            };
+            (old != Some(&lines)).then_some((key, lines))
+        });
+        held.collect()
+    }
+
+    /// Whether anyone could still show a line's proof. When that can't be
+    /// read, someone might.
+    pub(super) fn is_provable(&self, creator: &CreatorName, line: &ProofHash) -> bool {
+        self.keep.knows_proof(creator, line).unwrap_or(true)
+    }
+
+    /// Count what a commit adds, before the model has it.
+    fn note(&mut self, applied: &Applied, beside: &Beside) {
+        for delta in &applied.transition.deltas {
+            match delta {
+                Delta::PutExternal(row) if self.model.external(&row.creator, &row.id).is_none() => {
+                    *self.ids.entry(row.creator.clone()).or_default() += 1;
+                }
+                Delta::PutSaved(block, _) => {
+                    let saved = beside.saved.get(block);
+                    let bytes = saved.map_or(0, |saved| saved.bytes.len() as u64);
+                    self.saved.insert(*block, bytes);
+                }
+                Delta::DropSaved(block) | Delta::DropBlock(block) => {
+                    self.saved.remove(block);
+                }
+                Delta::DropStop(block, run) => {
+                    self.homes.remove(&(*block, *run));
+                    self.told.remove(&(*block, *run));
+                }
+                Delta::PastRun(block, run) => {
+                    self.homes.remove(&(*block, run.id));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Everything that follows from a commit.
+    fn act(&mut self, applied: &Applied, now: Stamp) {
+        for event in &applied.transition.events {
+            if let Event::Left(block, _) = event {
+                self.live.remove(block);
+                self.unfit.remove(block);
+                self.openings.remove(block);
+                let model = &self.model;
+                self.homes.retain(|(key, run), _| {
+                    let mut stops = model.stops();
+                    key != block || stops.any(|stop| (stop.block, stop.run.id) == (*key, *run))
+                });
+            }
+        }
+        for effect in &applied.effects {
+            match effect {
+                Effect::Start { block, run, .. } if block.host == self.model.host() => {
+                    self.send_start(block.block, *run, now);
+                }
+                // One whose block is gone is said below, and again after
+                // every registration.
+                Effect::Stop { block, run, .. } if self.is_pending(block.block, *run) => {
+                    self.around.news(News::Effect(effect.clone()));
+                }
+                Effect::Stop { block, force, .. } if block.host == self.model.host() => {
+                    let how = how(*force);
+                    if !self.tell(block.block, |at| ToCreator::BlockStop { at, how }) {
+                        self.around.news(News::Effect(effect.clone()));
+                    }
+                }
+                other => self.around.news(News::Effect(other.clone())),
+            }
+        }
+        let deltas = &applied.transition.deltas;
+        if deltas
+            .iter()
+            .any(|delta| matches!(delta, Delta::PutStop(_)))
+        {
+            let ids: Vec<_> = self.conns.keys().copied().collect();
+            for id in ids {
+                self.deliver_stops(id);
+            }
+        }
+        let changed: Vec<_> = deltas
+            .iter()
+            .filter_map(|delta| match delta {
+                Delta::PutBlock(block) if self.unfit.contains(&block.key) => Some(block.key),
+                _ => None,
+            })
+            .collect();
+        if !changed.is_empty() {
+            self.refresh_facts(&changed, now);
+        }
+        self.tell_released();
+    }
+}
+
+/// The end of a run that an operation reports. `model` is from before it.
+fn ending(model: &Model, op: &Op) -> Option<News> {
+    let (block, run, outcome) = match op {
+        Op::RunEnded {
+            block,
+            run,
+            outcome,
+        } => (*block, *run, outcome.clone()),
+        Op::Withdraw {
+            block,
+            why: Withdrawn::Ended { outcome },
+        } => {
+            let run = model.block(*block)?.run.as_ref()?.id;
+            (*block, run, super::take::known(outcome))
+        }
+        _ => return None,
+    };
+    Some(News::Ended {
+        block,
+        run,
+        outcome,
+    })
+}

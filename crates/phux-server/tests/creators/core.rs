@@ -38,6 +38,8 @@ pub struct Server {
     /// Writes that still work, when they are counted.
     pub works: Rc<Cell<Option<u32>>>,
     pub commits: Rc<Cell<u64>>,
+    /// The test calls `retry` itself.
+    pub by_hand: Rc<Cell<bool>>,
 }
 
 pub fn owner() -> Caller {
@@ -90,6 +92,7 @@ impl Server {
             servers: Rc::default(),
             works: Rc::default(),
             commits: Rc::default(),
+            by_hand: Rc::default(),
         };
         server.boot(Rest::default());
         server
@@ -126,6 +129,30 @@ impl Server {
         Stamp(self.clock.get())
     }
 
+    pub fn skip_to(&self, at: Stamp) {
+        self.clock.set(self.clock.get().max(at.as_millis()));
+    }
+
+    /// Wait until the registry takes more from a connection, as the server's
+    /// timer would have it. Whether it is still up. A test that makes the
+    /// store fail calls `retry` itself.
+    pub async fn goes_on(&self, id: ConnId) -> bool {
+        loop {
+            let (up, wakes) = self.with(|registry, now| {
+                let by_hand = self.by_hand.get() || self.works.get().is_some();
+                let waits = !registry.takes_more(id) && !by_hand;
+                let wakes = registry.wakes_at(now).filter(|_| waits);
+                (registry.is_connected(id), wakes)
+            });
+            let Some(wakes) = wakes.filter(|_| up) else {
+                return up;
+            };
+            self.skip_to(wakes);
+            tokio::task::yield_now().await;
+            self.with(Registry::retry);
+        }
+    }
+
     pub fn with<R>(&self, f: impl FnOnce(&mut Reg, Stamp) -> R) -> R {
         let now = self.now();
         f(self.registry.borrow_mut().as_mut().unwrap(), now)
@@ -157,11 +184,8 @@ impl Server {
                 if server.servers.get() != process {
                     return;
                 }
-                let up = server.with(|registry, now| {
-                    registry.hear_line(id, &line, now);
-                    registry.is_connected(id)
-                });
-                if !up {
+                server.with(|registry, now| registry.hear_line(id, &line, now));
+                if !server.goes_on(id).await {
                     return;
                 }
             }
