@@ -226,7 +226,7 @@ e2e-repro: worktree-claim
 
 # Also exercised by automation_e2e from CI's same-checkout test archive.
 [group('test')]
-[doc('Build the checkout CLI and run the wait, question, and composition examples.')]
+[doc('Build the checkout CLI and run the agent example.')]
 examples-smoke: worktree-claim && (worktree-verify "examples-smoke")
     cargo build --locked -p phux --bin phux
     PHUX="{{justfile_directory()}}/target/debug/phux" bash dev/test-env-runner.sh --all bash examples/agents/tests/examples-smoke.sh
