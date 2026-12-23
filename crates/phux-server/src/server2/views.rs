@@ -19,6 +19,9 @@ use super::sizes::ViewId;
 /// How long a creator gets to draw a picture.
 const DRAWS_WITHIN: Duration = Duration::from_secs(10);
 
+/// Most bytes of what a client sends up that are kept.
+const UP_BYTES: usize = 4 * 1024;
+
 /// Every open view.
 #[derive(Debug, Default)]
 pub(super) struct Views {
@@ -39,6 +42,8 @@ pub(super) struct View {
     /// How many pictures it had.
     pub(super) cuts: u32,
     pub(super) state: State,
+    /// What its client sent up, until a picture was drawn for it.
+    pub(super) up: Option<Body>,
     /// It is over once it has its picture.
     pub(super) ending: Option<EndWhy>,
 }
@@ -208,6 +213,7 @@ impl Server {
             output: view.output.clone(),
             formats: vec![view.format.clone()],
             size: None,
+            up: view.up.clone(),
         };
         let (Ok(waiting), Some(host)) = (self.registry.view(view.block, open), self.host()) else {
             return self.end_view(id, EndWhy::CreatorAway, None);
@@ -219,6 +225,23 @@ impl Server {
         });
     }
 
+    /// Something for whoever serves a view. It is asked for a new picture
+    /// with that in hand.
+    pub(super) fn view_up(&mut self, id: ViewId, up: Bytes) {
+        // It crossed the end of the view, or nobody would read so much.
+        let Some(view) = self.views.all.get_mut(&id) else {
+            return;
+        };
+        if up.len() > UP_BYTES || view.ending.is_some() {
+            return;
+        }
+        view.up = Some(up.into());
+        // One that is behind gets its picture once it has caught up.
+        if !matches!(view.state, State::Behind) {
+            self.draw(id);
+        }
+    }
+
     fn drawn(&mut self, id: ViewId, asked: u64, drawn: Option<Result<Cut, ViewFailed>>) {
         let view = self.views.all.get(&id);
         let waits = view
@@ -228,7 +251,12 @@ impl Server {
             return;
         }
         match drawn {
-            Some(Ok(cut)) => self.cut(id, &cut),
+            Some(Ok(cut)) => {
+                if let Some(view) = self.views.all.get_mut(&id) {
+                    view.up = None;
+                }
+                self.cut(id, &cut);
+            }
             Some(Err(why)) => {
                 let over = view.and_then(|view| view.ending);
                 let why_over = over.unwrap_or(EndWhy::CreatorAway);

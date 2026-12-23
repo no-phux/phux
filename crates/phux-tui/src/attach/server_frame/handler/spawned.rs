@@ -150,6 +150,16 @@ fn handle_floating_spawned<W: crate::attach::RenderSink>(
             ..FrameOutcome::default()
         });
     }
+    let early = ctx.early_exits.remove(&new_id);
+    if let Some(end) = early.filter(|end| end.closed) {
+        return Ok(FrameOutcome {
+            notices: (end.mark.status != Some(0))
+                .then(|| Notice::warn(format!("{title}: {}", end.mark.label())))
+                .into_iter()
+                .collect(),
+            ..FrameOutcome::default()
+        });
+    }
     let bar = ctx.status_bar.as_ref().map(|p| p.position());
     let inner =
         crate::attach::floating::floating_box(content_rect(ctx.viewport_dims, bar, ctx.sidebar))
@@ -163,13 +173,7 @@ fn handle_floating_spawned<W: crate::attach::RenderSink>(
     };
     slot.floating = Some(title);
     // So may the exit of a command that ends at once.
-    let ended = slot.exited.take().or_else(|| {
-        let status = ctx.early_exits.remove(&new_id)?;
-        Some(ExitMark {
-            status,
-            signal: None,
-        })
-    });
+    let ended = slot.exited.take().or_else(|| early.map(|end| end.mark));
     if let Some(mark) = ended {
         return Ok(end_floating(ctx, &new_id, mark));
     }

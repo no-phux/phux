@@ -264,6 +264,7 @@ pub(super) async fn serves_a_picture_of_its_stream<S: Subject, C: Core>(
         output: stream.name.clone(),
         formats,
         size: bench.samples.size,
+        up: None,
     };
     let cut = worked(
         bench

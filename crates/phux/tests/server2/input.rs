@@ -39,6 +39,30 @@ fn shows_input(client: &mut Client, modes: &str) -> StreamId {
     view
 }
 
+/// Many keys at once, more than a terminal takes at a time, and none is lost
+/// when the program does not read them at first.
+#[test]
+fn a_burst_of_keys_arrives_whole() {
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let session = session(&mut client, "work");
+    let script = "stty raw -echo; printf ready; sleep 0.3; head -c 3000 | tr -d x | wc -c";
+    let opening = command(&["/bin/sh", "-c", script]);
+    let block = made(&client.done(&Request::open_tab(session, None, &OpenTab::of(opening))));
+    let view = client.open_view(block, Some((80, 24)));
+    client.shows(view, "ready");
+    for at in 0..3000 {
+        let letter = if at % 3 == 0 { 'y' } else { 'x' };
+        let named = if letter == 'y' {
+            PhysicalKey::Y
+        } else {
+            PhysicalKey::X
+        };
+        client.event_in(view, &key(named, ModSet::empty(), Some(letter)));
+    }
+    client.shows(view, "1000");
+}
+
 /// Only the terminal knows which modes its program is in.
 #[test]
 fn events_are_written_as_the_program_wants_them() {

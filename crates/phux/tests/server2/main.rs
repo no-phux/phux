@@ -10,9 +10,13 @@
 )]
 
 mod attach;
+mod away;
 mod client;
+mod desk;
+mod history;
 mod input;
 mod life;
+mod open;
 mod place;
 mod server;
 mod watch;
