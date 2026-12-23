@@ -12,7 +12,7 @@ use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use phux_client::approvals::{Approval, ApprovalError, Decision};
+use phux_client::approvals::{Approval, ApprovalDecidedDocument, ApprovalError, Decision};
 use phux_protocol::ids::ApprovalId;
 use phux_resource::now_unix_ms as now_ms;
 
@@ -56,6 +56,14 @@ pub(crate) fn confirm_share(id: &str, json: bool, socket: Option<PathBuf>) -> Ex
     run_decision(id, Decision::Approve, true, json, socket)
 }
 
+/// Keep the original CLI `approval` alias for scripts reading v1 replies.
+#[derive(serde::Serialize)]
+struct CliDecision<'a> {
+    #[serde(flatten)]
+    document: &'a ApprovalDecidedDocument,
+    approval: &'a str,
+}
+
 fn run_decision(
     id: &str,
     decision: Decision,
@@ -87,11 +95,11 @@ fn run_decision(
                 .await
                 .map_err(|err| approval_refusal(ctx, verb, err))?;
             if json {
-                return Ok(crate::output::json(&serde_json::json!({
-                    "schema_version": 1,
-                    "approval": approval.to_string(),
-                    "decision": verb,
-                })));
+                let document = ApprovalDecidedDocument::new(approval, decision);
+                return Ok(crate::output::json(&CliDecision {
+                    document: &document,
+                    approval: &document.id,
+                }));
             }
             outln!("phux: {}d {approval}", verb.trim_end_matches('e'));
             Ok(ExitCode::SUCCESS)
