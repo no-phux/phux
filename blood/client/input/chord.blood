@@ -1,0 +1,93 @@
+/// Key names as a config writes them: `C-a`, `M-S-Left`, `|`, `g s`. The grammar and the wording of
+/// each problem are phux's (crates/phux-config/src/keybind.rs).
+namespace bphux.input
+
+@derive(Copy, Eq, Show)
+pub struct Chord { pub mods: u16 = 0, pub code: u32 }
+
+/// Why a binding cannot be used, in words for a person.
+@derive(Eq, Show)
+pub struct BadBinding { pub why: str }
+
+priv const KEY_NAMES: [(str, u32); 17] = [
+    ("Tab", K_TAB), ("BackTab", K_TAB), ("Enter", K_ENTER), ("Esc", K_ESCAPE), ("Escape", K_ESCAPE),
+    ("Space", K_SPACE), ("Backspace", K_BACKSPACE), ("Delete", K_DELETE), ("Up", K_UP),
+    ("Down", K_DOWN), ("Left", K_LEFT), ("Right", K_RIGHT), ("Home", K_HOME), ("End", K_END),
+    ("PageUp", K_PAGE_UP), ("PageDown", K_PAGE_DOWN), ("Insert", K_INSERT),
+]
+
+/// The chord a key press makes. A kitty terminal reports Caps Lock and Num Lock too, and no binding
+/// names those.
+pub fn Chord.of(k: bphux.state.Key) -> Chord { Chord { mods: k.mods & ~(CAPS_LOCK | NUM_LOCK), code: k.code } }
+
+pub fn parse_chord(s: str) -> Chord fails { BadBinding } { parse_chord_at(s, 0)? }
+
+fn parse_chord_at(s: str, base: u64) -> Chord fails { BadBinding } {
+    if s.is_empty() { fail BadBinding { why: "invalid chord syntax at ${base}: empty chord" } }
+    let mods: u16 = 0
+    let at: u64 = 0
+    // A modifier needs something after its dash, so `C--` is Ctrl and the minus key.
+    while s.len() > at + 2 && s.byte(at + 1) == '-' {
+        let m: u16 = match s.byte(at) { 'C' => CTRL, 'S' => SHIFT, 'D' => SUPER, 'M' | 'A' => ALT, _ => 0 }
+        if m == 0 { break }
+        mods |= m
+        at += 2
+    }
+    let rest: view str = s[at..]
+    if rest.len() > 1 && rest.ends_with("-") {
+        fail BadBinding { why: "invalid chord syntax at ${base + s.len() - 1}: trailing dash" }
+    }
+    let (code, shift) = key_named(rest)?
+    Chord { mods: if shift { mods | SHIFT } else { mods }, code }
+}
+
+/// A key's code, and whether its name already means Shift.
+fn key_named(name: str) -> (u32, bool) fails { BadBinding } {
+    if name.len() == 1 && name != " " && ascii_key(name.byte(0).to_u32()) is .Some(k) { return k }
+    if name.starts_with("F") && name.len() > 1 {
+        let n = std.num.parse_u64(name[1..]) ?? 0
+        if n >= 1 && n <= 24 { return (K_F1 + n.to_u32() - 1, false) }
+    }
+    for k in KEY_NAMES { if k.0 == name { return (k.1, name == "BackTab") } }
+    fail BadBinding { why: "unknown key name: ${name}" }
+}
+
+pub fn parse_chords(s: str) -> Vec<Chord> fails { BadBinding } {
+    let out: Vec<Chord> = []
+    let at: u64 = 0
+    while at < s.len() {
+        if is_space(s.byte(at)) {
+            at += 1
+            continue
+        }
+        let from = at
+        while at < s.len() && !is_space(s.byte(at)) { at += 1 }
+        out.push(parse_chord_at(s[from..at], from)?)
+    }
+    if out.is_empty() { fail BadBinding { why: "invalid chord syntax at 0: empty chord sequence" } }
+    out
+}
+
+fn is_space(b: u8) -> bool { b == ' ' || (b >= 9 && b <= 13) }
+
+/// How a config would write `c`: `C-a`, `X`, `|`, `S-Left`.
+pub fn Chord.name(c: Chord) -> str {
+    let mods = c.mods
+    let key = ""
+    for u in 33u32..127u32 {
+        if ascii_key(u) is .Some(k) && k.0 == c.code && k.1 == (mods & SHIFT != 0) {
+            key = std.text.from_scalar(u)
+            mods &= ~SHIFT
+            break
+        }
+    }
+    if key.is_empty() && c.code >= K_F1 && c.code < K_F1 + 24 { key = "F${(c.code - K_F1 + 1).to_u64()}" }
+    if key.is_empty() { for k in KEY_NAMES { if key.is_empty() && k.1 == c.code { key = k.0.clone() } } }
+    let out = ""
+    if mods & CTRL != 0 { out.push("C-") }
+    if mods & ALT != 0 { out.push("M-") }
+    if mods & SHIFT != 0 { out.push("S-") }
+    if mods & SUPER != 0 { out.push("D-") }
+    out.push(if key.is_empty() { "?" } else { key })
+    out
+}

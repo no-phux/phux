@@ -1,0 +1,157 @@
+/// What phux calls each action in its menus, and the order it lists them in
+/// (crates/phux-tui/src/attach/action_registry, render/overlay/which_key/legend.rs).
+namespace bphux.input
+
+/// A row of the command palette: the group (0 Pane, 1 Tab, 2 Session, 3 phux), the action, one
+/// argument (`direction=left`, or empty), and the title.
+struct Title { group: u64, action: str, args: str, text: str }
+
+priv const TITLES: [(u64, str, str, str); 73] = [
+    (0, "split-pane", "direction=vertical", "Split right"), (0, "split-pane", "direction=horizontal", "Split below"),
+    (0, "move-pane", "", "Move pane…"), (0, "kill-pane", "", "Kill pane…"), (0, "close-view", "", "Hide pane (keeps running)"),
+    (0, "focus-direction", "direction=left", "Focus pane on the left"), (0, "focus-direction", "direction=right", "Focus pane on the right"),
+    (0, "focus-direction", "direction=up", "Focus pane above"), (0, "focus-direction", "direction=down", "Focus pane below"),
+    (0, "resize-pane", "amount=5 direction=left", "Grow pane left"), (0, "next-pane", "", "Next pane"),
+    (0, "next-attention", "", "Next waiting pane"), (0, "find-in-panes", "", "Find in all panes…"), (0, "next-unseen", "", "Next unseen pane"),
+    (0, "return-from-attention", "", "Back where you were"), (0, "navigate-back", "", "Navigate back"),
+    (0, "navigate-forward", "", "Navigate forward"), (0, "previous-pane", "", "Previous pane"),
+    (0, "next-split-tab", "", "Next split tab"), (0, "previous-split-tab", "", "Previous split tab"), (0, "last-pane", "", "Last pane"),
+    (0, "display-panes", "", "Show pane numbers"), (0, "toggle-zoom", "", "Zoom pane"), (0, "context-menu", "", "Pane menu"),
+    (0, "copy-mode", "", "Copy mode"), (0, "find-path", "", "Insert path…"), (0, "insert-path", "", "Insert selected path"),
+    (0, "popup", "", "Popup…"), (0, "url-picker", "", "Copy a link…"), (0, "copy-pane-id", "", "Copy pane ID"),
+    (0, "copy-pane-link", "", "Copy pane link"), (0, "fork-agent", "", "Fork agent conversation"), (0, "sync-panes", "", "Type in every pane"),
+    (0, "take-input", "", "Take the wheel"), (0, "give-input", "", "Give back the wheel"),
+    (0, "signal-terminal", "signal=freeze", "Freeze pane"), (0, "signal-terminal", "signal=resume", "Resume pane"),
+    (0, "set-pane", "mouse=toggle", "Toggle mouse capture"),
+    (1, "new-tab", "", "New tab"), (1, "go-to-directory", "", "New tab in folder…"), (1, "close-tab", "", "Kill tab…"),
+    (1, "lock-tab", "", "Lock tab"), (1, "unlock-tab", "", "Unlock tab"), (1, "next-tab", "", "Next tab"), (1, "last-tab", "", "Last tab"),
+    (1, "previous-tab", "", "Previous tab"), (1, "tab-picker", "", "Go to tab…"), (1, "rename-tab", "", "Rename tab…"),
+    (1, "reopen-views", "", "Reopen hidden terminals"),
+    (2, "session-picker", "", "Go to session…"), (2, "kill-session", "", "Kill session…"), (2, "new-session", "", "New session…"),
+    (2, "new-worktree", "", "New worktree…"), (2, "last-session", "", "Last session"), (2, "next-session", "", "Next session"),
+    (2, "previous-session", "", "Previous session"), (2, "rename-session", "", "Rename session…"),
+    (2, "restore-sessions", "", "Restore sessions"), (2, "organize", "", "Organize everything"),
+    (2, "organize-session", "", "Organize this session"), (2, "organize-undo", "", "Undo organize"), (2, "approvals", "", "Approvals…"),
+    (3, "toggle-sidebar", "", "Toggle sidebar"), (3, "focus-sidebar", "", "Focus sidebar"), (3, "agents-filter", "", "Cycle agents filter"),
+    (3, "agent-fleet", "", "Agents"), (3, "extension-health", "", "Extensions: health and registrations"), (3, "settings", "", "Settings"),
+    (3, "report-bug", "", "Report a bug"), (3, "getting-started", "", "Getting started"), (3, "detach", "", "Detach"),
+    (3, "reload-config", "", "Reload config"), (3, "show-help", "", "Show help"),
+]
+
+/// Within a group the which-key list has these first, in this order.
+priv const ORDER: [str; 48] = [
+    "split-pane", "kill-pane", "focus-direction", "resize-pane", "next-pane", "previous-pane", "last-pane", "display-panes",
+    "next-split-tab", "previous-split-tab", "toggle-zoom", "move-pane", "copy-mode", "find-path", "take-input", "give-input",
+    "signal-terminal", "new-tab", "close-tab", "select-tab", "next-tab", "previous-tab", "last-tab", "tab-picker", "rename-tab",
+    "move-tab", "go-to-directory", "detach", "new-session", "new-worktree", "restore-sessions", "session-picker", "next-session",
+    "previous-session", "last-session", "rename-session", "command-palette", "show-help", "agent-fleet", "next-attention",
+    "next-unseen", "return-from-attention", "toggle-sidebar", "settings", "reload-config", "report-bug", "", "",
+]
+
+pub const GROUPS: [str; 4] = ["Pane", "Tab", "Session", "phux"]
+
+/// The keys that reach one thing, for the which-key list and the help page.
+@derive(Eq, Show)
+pub struct Hint {
+    pub group: str,
+    /// `h j k l`, `0-9`.
+    pub keys: str,
+    pub label: str,
+}
+
+fn Named.args_text(a: Named) -> str {
+    let parts: Vec<str> = []
+    for e in a.args {
+        let v = match e.value { .Str(s) => s.clone(), .Int(n) => "${n}", .Bool(b) => "${b}", _ => "?" }
+        parts.push("${e.key}=${v}")
+    }
+    std.text.join(parts, " ")
+}
+
+fn group_of(action: str) -> u64 {
+    for t in TITLES { if t.1 == action { return t.0 } }
+    if action.ends_with("-pane") { 0 } else if action.ends_with("-tab") { 1 } else if action.contains("session") { 2 } else { 3 }
+}
+
+fn upper_first(s: str) -> str {
+    if s.is_empty() || s.byte(0) < 'a' || s.byte(0) > 'z' { return s.clone() }
+    "${std.text.from_scalar(s.byte(0).to_u32() - 32)}${s[1..]}"
+}
+
+/// A bound action in words.
+fn label_of(a: Named) -> str {
+    let args = a.args_text()
+    for t in TITLES { if t.1 == a.name && t.2 == args { return t.3.clone() } }
+    if a.name == "move-tab" && args == "delta=-1" { return "Move tab left" }
+    if a.name == "move-tab" && args == "delta=1" { return "Move tab right" }
+    if a.name == "resize-pane" && a.str_arg("direction") is .Some(d) { return "Resize ${d}" }
+    if a.name == "signal-terminal" && a.str_arg("signal") is .Some(s) { return upper_first("${s} pane") }
+    if a.name == "enter-mode" && a.str_arg("name") is .Some(m) { return upper_first("${m} mode") }
+    let words = a.name.replace("-", " ")
+    for e in a.args {
+        match e.value { .Str(s) => words.push(" ${s}"), .Int(n) => words.push(" ${n}"), .Bool(b) => words.push(" ${b}"), _ => {} }
+    }
+    upper_first(words)
+}
+
+struct HintRow { group: u64, rank: u64, label: str, keys: Vec<str> }
+
+fn rank_of(action: str) -> u64 {
+    for i in 0..ORDER.len() { if ORDER[i] == action { return i } }
+    ORDER.len()
+}
+
+fn add_hint(mut rows: Vec<HintRow>, action: str, key: str, label: str) {
+    for i in 0..rows.len() { if rows[i].label == label { rows[i].keys.push(key.clone()); return } }
+    rows.push(HintRow { group: group_of(action), rank: rank_of(action), label: label.clone(), keys: [key.clone()] })
+}
+
+/// What can follow the keys already pressed, or the prefix when none are.
+pub fn Keymap.hints(k: Keymap) -> Vec<Hint> {
+    let first = if k.pressed.is_empty() { [k.prefix].to_vec() } else { k.pressed.clone() }
+    let found: Vec<(str, Named)> = []
+    for b in k.root {
+        if b.keys.len() <= first.len() || !starts_with(b.keys, first) { continue }
+        let names = [c.name() for c in b.keys[first.len()..]]
+        found.push((std.text.join(names, " "), b.act.clone()))
+    }
+    found.sort_by { (a: (str, Named), b: (str, Named)) -> std.Ordering => a.0.cmp(b.0) }
+    let rows: Vec<HintRow> = []
+    let jumps: Vec<str> = []
+    for f in found {
+        if f.1.name == "select-tab" && f.1.int_arg("index") is .Some(_) { jumps.push(f.0.clone()); continue }
+        if (f.1.name == "focus-direction" || f.1.name == "resize-pane") && direction_of(f.1) is .Some(_) { continue }
+        add_hint(mut rows, f.1.name, f.0, label_of(f.1))
+    }
+    if !jumps.is_empty() {
+        let last = jumps.len() - 1
+        let keys = if last == 0 { jumps[0].clone() } else if jumps[0].len() == 1 { "${jumps[0]}-${jumps[last]}" } else { "${jumps[0]}..${jumps[last]}" }
+        add_hint(mut rows, "select-tab", keys, "Go to tab")
+    }
+    for family in [("focus-direction", "Focus"), ("resize-pane", "Resize")] {
+        for want in ["left", "down", "up", "right"] {
+            for f in found {
+                if f.1.name == family.0 && is_towards(f.1, want) { add_hint(mut rows, family.0, f.0, family.1) }
+            }
+        }
+    }
+    rows.sort_by { (a: HintRow, b: HintRow) -> std.Ordering => {
+        let x = a.group * 1000 + a.rank
+        let y = b.group * 1000 + b.rank
+        if x == y { a.label.cmp(b.label) } else { x.cmp(y) }
+    } }
+    [Hint { group: GROUPS[r.group].clone(), keys: std.text.join(r.keys, " "), label: r.label.clone() } for r in rows]
+}
+
+/// The keys bound to exactly this action, as a menu shows them, empty for none.
+fn Keymap.keys_for(k: Keymap, action: str, args: str) -> str {
+    for b in k.root {
+        if b.act.name == action && b.act.args_text() == args {
+            let names = [c.name() for c in b.keys]
+            return std.text.join(names, " ")
+        }
+    }
+    ""
+}
+
+fn is_towards(a: Named, way: str) -> bool { if a.str_arg("direction") is .Some(d) { d == way } else { false } }

@@ -1,0 +1,210 @@
+/// Keys to actions. A binding is a run of chords. The prefix is the first chord of every binding in
+/// the prefix table, and a key mode puts its own table in front (crates/phux-config/src/keybind).
+namespace bphux.input
+
+struct Binding { keys: Vec<Chord>, act: Named }
+
+struct Mode { name: str, bindings: Vec<Binding>, exclusive: bool }
+
+pub struct Keymap {
+    prefix: Chord,
+    root: Vec<Binding> = [],
+    modes: Vec<Mode> = [],
+    /// What of an unfinished binding has been pressed.
+    pressed: Vec<Chord> = [],
+    /// `pressed` began in the key mode's own table.
+    in_mode: bool = false,
+    /// The key mode that is on, empty for none.
+    mode: str = "",
+    /// Leave the mode after one of its keys.
+    once: bool = false,
+    pub which_key: bool = true,
+    pub which_key_ms: u64 = 400,
+    pub copy_stay: bool = false,
+    pub mouse: bool = true,
+    /// The `copy-mode` table, which names copy mode's keys as well.
+    copy_rows: Vec<Row> = [],
+    /// What of the config is not in use, for the person to read.
+    pub problems: Vec<str> = [],
+}
+
+/// What one key did.
+pub enum Pressed {
+    /// It is the pane's.
+    Pass,
+    /// It is part of a binding that is not finished.
+    More,
+    /// An exclusive key mode ate it.
+    Eaten,
+    Run { act: Named },
+}
+
+fn valid_mode_name(s: str) -> bool {
+    let b: [u8] = s
+    for c in b { if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_') { return false } }
+    b.len() > 0
+}
+
+fn starts_with(long: Vec<Chord>, short: Vec<Chord>) -> bool {
+    if short.len() > long.len() { return false }
+    for i in 0..short.len() { if long[i] != short[i] { return false } }
+    true
+}
+
+/// The keymap the config layers make, oldest first, over the shipped keys. Bad entries are left out
+/// and named in `problems`, in phux's own words.
+pub fn Keymap.read(layers: [str]) -> Keymap {
+    let b = Bindings.read(layers)
+    let problems = std.mem.take(mut b.problems)
+    let prefix = try { parse_chord(b.prefix)? } catch {
+        BadBinding { why } => {
+            problems.push("keybinding \"${b.prefix}\": ${why}")
+            Chord { mods: CTRL, code: K_A }
+        },
+    }
+    let map = Keymap { prefix, which_key: b.which_key, which_key_ms: b.which_key_ms, copy_stay: b.copy_stay, mouse: b.mouse }
+    let names = [m.name.clone() for m in b.modes if valid_mode_name(m.name)]
+    add_bindings(mut map.root, b.global, [], "", names, mut problems)
+    if !b.after_prefix.is_empty() {
+        let before = map.root.len()
+        map.root.retain { x => x.keys.len() != 1 || x.keys[0] != prefix }
+        if map.root.len() < before {
+            let key = b.prefix.clone()
+            for r in b.global {
+                let same = try { parse_chords(r.key)? == [prefix] } catch { BadBinding { .. } => false }
+                if same {
+                    key = r.key.clone()
+                    break
+                }
+            }
+            problems.push("keybinding \"${key}\": ambiguous prefix: '${key}' is both a binding and a prefix")
+        }
+        add_bindings(mut map.root, b.after_prefix, [prefix], "", names, mut problems)
+    }
+    for m in b.modes {
+        if !valid_mode_name(m.name) {
+            problems.push("keybinding \"mode:${m.name}\": invalid key mode name `${m.name}`: use lowercase letters, digits, `-`, and `_`")
+            continue
+        }
+        let mode = Mode { name: m.name.clone(), bindings: [], exclusive: m.exclusive }
+        add_bindings(mut mode.bindings, m.rows, [], "mode:${m.name} ", names, mut problems)
+        map.modes.push(move mode)
+    }
+    for m in b.modes { if m.name == "copy-mode" { map.copy_rows = m.rows.clone() } }
+    map.problems = move problems
+    map
+}
+
+fn add_bindings(mut into: Vec<Binding>, rows: Vec<Row>, first: [Chord], label: str, modes: Vec<str>, mut problems: Vec<str>) {
+    for r in rows {
+        let name = "${label}${r.key}"
+        try {
+            let keys = first.to_vec()
+            for c in parse_chords(r.key)? { keys.push(c) }
+            let .Some(act) = read_action(r.value) else { fail BadBinding { why: "it needs an action name" } }
+            check_action(act, modes)?
+            for x in into {
+                if starts_with(x.keys, keys) || starts_with(keys, x.keys) {
+                    fail BadBinding { why: "ambiguous prefix: '${name}' is both a binding and a prefix" }
+                }
+            }
+            into.push(Binding { keys: move keys, act: move act })
+        } catch { BadBinding { why } => problems.push("keybinding \"${name}\": ${why}") }
+    }
+}
+
+fn check_action(act: Named, modes: Vec<str>) fails { BadBinding } {
+    if !is_action(act.name) {
+        fail BadBinding { why: "unknown action `${act.name}`${did_you(suggest_action(act.name))}" }
+    }
+    if act.name != "enter-mode" { return }
+    let .Some(mode) = act.str_arg("name") else { fail BadBinding { why: "enter-mode needs a mode: add name = \"<mode>\"" } }
+    if !modes.contains(mode) {
+        fail BadBinding { why: "unknown key mode `${mode}`${did_you(did_you_mean(mode, modes))}" }
+    }
+}
+
+fn did_you(hit: Option<str>) -> str {
+    if hit is .Some(h) { " (did you mean `${h}`?)" } else { "" }
+}
+
+fn Keymap.mode_index(k: Keymap) -> Option<u64> {
+    if k.mode.is_empty() { return .None }
+    for i in 0..k.modes.len() { if k.modes[i].name == k.mode { return .Some(i) } }
+    .None
+}
+
+/// The action bound to exactly `keys`, or whether more keys could reach one.
+fn lookup(table: Vec<Binding>, keys: Vec<Chord>) -> (Option<Named>, bool) {
+    let more = false
+    for b in table {
+        if starts_with(b.keys, keys) {
+            if b.keys.len() == keys.len() { return (.Some(b.act.clone()), false) }
+            more = true
+        }
+    }
+    (.None, more)
+}
+
+pub fn Keymap.press(mut k: Keymap, c: Chord) -> Pressed {
+    let mode = k.mode_index()
+    let exclusive = if mode is .Some(i) { k.modes[i].exclusive } else { false }
+    let keys = k.pressed.clone()
+    keys.push(c)
+    if keys.len() == 1 && mode is .Some(i) {
+        let starts = false
+        for b in k.modes[i].bindings { if b.keys[0] == c { starts = true } }
+        if starts { k.in_mode = true }
+        else if c.code == K_ESCAPE && c.mods == 0 { return .Run { act: Named.bare("exit-mode") } }
+        else if exclusive { return .Eaten }
+    }
+    let (act, more) = if k.in_mode && mode is .Some(i) { lookup(k.modes[i].bindings, keys) } else { lookup(k.root, keys) }
+    if act is .None && more {
+        k.pressed = move keys
+        return .More
+    }
+    let was_in_mode = k.in_mode
+    k.reset()
+    match move act {
+        .Some(a) => {
+            if was_in_mode && k.once { k.exit_mode() }
+            .Run { act: move a }
+        },
+        .None => if exclusive { .Eaten } else { .Pass },
+    }
+}
+
+/// Forgets an unfinished binding.
+pub fn Keymap.reset(mut k: Keymap) {
+    k.pressed.clear()
+    k.in_mode = false
+}
+
+/// False, changing nothing, when the config has no such mode.
+pub fn Keymap.enter_mode(mut k: Keymap, name: str, once: bool) -> bool {
+    let known = false
+    for m in k.modes { if m.name == name { known = true } }
+    if known {
+        k.reset()
+        k.mode = name.clone()
+        k.once = once
+    }
+    known
+}
+
+pub fn Keymap.exit_mode(mut k: Keymap) -> bool {
+    let was = !k.mode.is_empty()
+    k.reset()
+    k.mode = ""
+    k.once = false
+    was
+}
+
+/// Only the prefix has been pressed: when the list of keys that can follow it helps.
+pub fn Keymap.at_prefix(k: Keymap) -> bool { !k.in_mode && k.pressed.len() == 1 && k.pressed[0] == k.prefix }
+
+/// The unfinished binding as a config writes it, empty for none.
+pub fn Keymap.pending(k: Keymap) -> str {
+    let names = [c.name() for c in k.pressed]
+    std.text.join(names, " ")
+}
