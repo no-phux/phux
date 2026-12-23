@@ -85,6 +85,7 @@ fn only_internal_commands_are_hidden_from_the_inventory() {
             "agent-stats-worker",
             "bootstrap",
             "gen-reference-docs",
+            "host-stats-worker",
             "stdio-bridge",
         ],
         "a root command disappeared from the public inventory"

@@ -16,7 +16,13 @@ pub use crate::data_root;
 /// Every built-in plugin, by its `[builtin-plugins]` name. Each one ships as
 /// `plugins/<name>/phux-plugin.toml` inside the bundled snapshot, and the
 /// shipped defaults list each one with its default.
-pub const BUILTIN_PLUGINS: &[&str] = &["agent-stats", "agent-tools", "continuum", "usage"];
+pub const BUILTIN_PLUGINS: &[&str] = &[
+    "agent-stats",
+    "agent-tools",
+    "continuum",
+    "host-stats",
+    "usage",
+];
 
 /// Whether `name` is a built-in plugin phux ships.
 #[must_use]

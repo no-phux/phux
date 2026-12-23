@@ -46,6 +46,19 @@ fn first_party_plugins_hook_real_server_events() -> Result<(), Box<dyn std::erro
     Ok(())
 }
 
+/// host-stats samples from a startup sidecar, not a hook: hooks die after 30 s.
+#[test]
+fn host_stats_plugin_runs_its_sampler_as_a_sidecar() -> Result<(), Box<dyn std::error::Error>> {
+    let manifest = repo_manifest("plugins/host-stats/phux-plugin.toml")?;
+    let loaded = plugin::load_plugin_manifest(&manifest)?;
+    assert_eq!(loaded.id, "com.phux.host-stats");
+    assert!(loaded.events.is_empty());
+    assert_eq!(loaded.startup.len(), 1);
+    assert_eq!(loaded.startup[0].command, ["sh", "scripts/run.sh"]);
+    assert!(loaded.plugin_root.join("scripts/run.sh").is_file());
+    Ok(())
+}
+
 #[test]
 fn agent_panes_plugin_hooks_real_server_events() -> Result<(), Box<dyn std::error::Error>> {
     let manifest = std::path::PathBuf::from(

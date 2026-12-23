@@ -87,6 +87,8 @@ pub(crate) mod gen_reference_docs;
 pub(crate) mod git;
 pub(crate) mod git_checkout;
 pub(crate) mod host;
+#[path = "../../../../plugins/host-stats/native/mod.rs"]
+pub(crate) mod host_stats;
 pub(crate) mod json_err;
 pub(crate) mod kill;
 pub(crate) mod launch;
