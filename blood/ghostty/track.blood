@@ -150,11 +150,11 @@ pub fn abandon(term: Term) needs { std.Unsafe } {
 priv fn locate(ref: Any) -> Option<(Any, Tracked, u64)> needs { std.Unsafe } {
     if ref.is_null() { return .None }
     let block = load<CTracked>(ref).block
-    let .Some(term) = take(block) else { return .None }
-    defer { give(block, move term) }
-    let .Some(t) = find(term, ref.raw()) else { return .None }
-    let .Some(row) = row_now(term, t) else { return .None }
-    .Some((block, t, row))
+    look<Option<(Any, Tracked, u64)>>(block, .None) { term =>
+        let .Some(t) = find(term, ref.raw()) else { return .None }
+        let .Some(row) = row_now(term, t) else { return .None }
+        .Some((block, t, row))
+    }
 }
 
 @export("ghostty_tracked_grid_ref_has_value")
@@ -175,11 +175,11 @@ pub fn tracked_grid_ref_point(ref: Any, tag: i32, out: Any) -> i32 {
     provide { std.Unsafe } {
         if ref.is_null() || tag < 0 || tag > 3 { return INVALID }
         let .Some((block, t, row)) = locate(ref) else { return NO_VALUE }
-        let .Some(term) = take(block) else { return NO_VALUE }
-        defer { give(block, move term) }
-        let .Some(y) = point_on(term.vt, t.alternate, tag, row) else { return NO_VALUE }
-        if out.is_null() { return OK }
-        store<CCoordinate>(out, CCoordinate { x: t.col, y })
+        look<i32>(block, NO_VALUE) { term =>
+            let .Some(y) = point_on(term.vt, t.alternate, tag, row) else { return NO_VALUE }
+            if out.is_null() { return OK }
+            store<CCoordinate>(out, CCoordinate { x: t.col, y })
+        }
     }
 }
 

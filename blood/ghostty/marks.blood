@@ -25,11 +25,39 @@ pub fn note_command(mut term: Term, body: [u8]) {
 priv fn note_prompt(mut term: Term, rest: [u8]) {
     if rest.len() == 0 || (rest.len() > 1 && rest[1] != ';') { return }
     let kind = rest[0]
+    if kind == 'A' && continues(rest) { unmark(mut term); mark(mut term, .Prompt, .Input); return }
     if kind == 'L' || kind == 'N' {
         if active_screen(term.vt).cursor.col > 0 { term.vt.feed(std.bytes.of_str("\r\n")) }
     }
     if kind == 'P' || kind == 'N' { mark(mut term, .Prompt, .Prompt) }
     if kind == 'I' { mark(mut term, .Input, .Input) }
+}
+
+/// Whether the options of a prompt call it the continuation of the one before.
+priv fn continues(rest: [u8]) -> bool {
+    let at: u64 = 1
+    while at < rest.len() {
+        let end = std.bytes.find_byte(rest, at + 1, rest.len(), 0x3Bu8)
+        let option = rest[at + 1..end]
+        if is_text(option, "k=s") || is_text(option, "k=c") { return true }
+        at = end
+    }
+    false
+}
+
+/// Takes back the mark of a new prompt that the engine has just put at the cursor.
+priv fn unmark(mut term: Term) {
+    if term.vt.is_alt_screen() { unmark_on(mut term.vt.alt) } else { unmark_on(mut term.vt.primary) }
+}
+
+priv fn unmark_on(mut s: vt.Screen) {
+    let (row, col) = (s.live_abs_row(s.cursor.row), s.cursor.col)
+    let old = std.mem.replace(mut s.marks, vt.PromptMarks.new())
+    for i in 0..old.len() {
+        if old.get(i) is .Some(m) {
+            if m.abs_row != row || m.col != col || !(m.phase is .Prompt) { s.marks.record(m) }
+        }
+    }
 }
 
 priv fn mark(mut term: Term, semantic: vt.SemanticKind, phase: vt.PromptPhase) {

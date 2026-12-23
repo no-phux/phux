@@ -95,15 +95,44 @@ priv fn has_placeholder(s: vt.Screen, row: u64) -> bool {
     false
 }
 
-/// 1 when the row holds prompt text, 2 when it continues the prompt of the row above.
+/// 1 when a prompt starts on the row, 2 when the row continues the prompt or input above it.
 priv fn row_prompt(s: vt.Screen, row: u64) -> u32 {
-    if !(raw_cell(s, row, 0).semantic() is .Prompt) {
-        for i in 0..s.marks.len() {
-            if s.marks.get(i) is .Some(m) { if m.abs_row == row && (m.phase is .Prompt) { return 1 } }
-        }
-        return 0
+    let below = first_mark_from(s.marks, row)
+    let i = below
+    let (starts, is_output) = (false, false)
+    while i < s.marks.len() {
+        let .Some(m) = s.marks.get(i) else { break }
+        if m.abs_row != row { break }
+        // Marks in one place are in the order they came, as when a command ends and a prompt starts.
+        if m.phase is .Prompt { starts = true; is_output = false }
+        // Output from the start of a row takes back what the row was; the end of a command does not.
+        if m.col == 0 && is_output_start(m.phase) { starts = false; is_output = true }
+        i += 1
     }
-    1
+    if starts { return 1 }
+    if raw_cell(s, row, 0).semantic() is .Prompt {
+        // With a full list the oldest prompts have lost their marks.
+        return if below == 0 && s.marks.len() == vt.MAX_PROMPT_MARKS { 1 } else { 2 }
+    }
+    if is_output || below == 0 { return 0 }
+    let .Some(above) = s.marks.get(below - 1) else { return 0 }
+    if above.phase is .Output { .. } { return 0 }
+    if row <= s.live_abs_row(s.cursor.row) || below < s.marks.len() { 2 } else { 0 }
+}
+
+priv fn is_output_start(phase: vt.PromptPhase) -> bool {
+    match phase { .Output { exit_code } => exit_code is .None, _ => false }
+}
+
+/// The index of the first mark on `row` or below it. Marks are kept in the order of their rows.
+priv fn first_mark_from(marks: vt.PromptMarks, row: u64) -> u64 {
+    let (low, high): (u64, u64) = (0, marks.len())
+    while low < high {
+        let middle = (low + high) / 2
+        let above = match marks.get(middle) { .Some(m) => m.abs_row < row, .None => false }
+        if above { low = middle + 1 } else { high = middle }
+    }
+    low
 }
 
 priv fn c_color(c: vt.Color) -> CColor {
@@ -158,37 +187,31 @@ priv fn cell_data(raw: u64, data: i32, out: Any) -> i32 needs { std.Unsafe } {
 
 @export("ghostty_cell_get_multi")
 pub fn cell_get_multi(raw: u64, count: std.ffi.CSize, keys: Any, values: Any, written: Any) -> i32 {
-    provide { std.Unsafe } {
-        if keys.is_null() || values.is_null() { return INVALID }
-        let done: u64 = 0
-        let result = OK
-        while done < count.to_u64() && result == OK {
-            let out = std.ffi.MutPtr.from_raw<Any>(values.raw()).read_at(done)
-            result = if out.is_null() { INVALID } else { cell_data(raw, load<i32>(keys.at(done * 4)), out) }
-            if result == OK { done += 1 }
-        }
-        if !written.is_null() { let _ = store<Word>(written, word(done)) }
-        result
-    }
+    provide { std.Unsafe } { each_key(count, keys, values, written, { k, out => if out.is_null() { INVALID } else { cell_data(raw, k, out) } }) }
 }
 
 @export("ghostty_row_get")
-pub fn row_get(word: u64, data: i32, out: Any) -> i32 {
-    provide { std.Unsafe } {
-        if out.is_null() { return INVALID }
-        let bit = match data {
-            1 => ROW_WRAP,
-            2 => ROW_WRAP_CONTINUATION,
-            3 => ROW_GRAPHEME,
-            4 => ROW_STYLED,
-            5 => ROW_HYPERLINK,
-            6 => return store<i32>(out, ((word >> ROW_PROMPT_SHIFT) & 3).to_i32()),
-            7 => ROW_PLACEHOLDER,
-            8 => ROW_DIRTY,
-            _ => return INVALID,
-        }
-        store<bool>(out, (word & bit) != 0)
+pub fn row_get(word: u64, data: i32, out: Any) -> i32 { provide { std.Unsafe } { row_data(word, data, out) } }
+
+@export("ghostty_row_get_multi")
+pub fn row_get_multi(word: u64, count: std.ffi.CSize, keys: Any, values: Any, written: Any) -> i32 {
+    provide { std.Unsafe } { each_key(count, keys, values, written, { k, out => row_data(word, k, out) }) }
+}
+
+priv fn row_data(word: u64, data: i32, out: Any) -> i32 needs { std.Unsafe } {
+    if out.is_null() { return INVALID }
+    let bit = match data {
+        1 => ROW_WRAP,
+        2 => ROW_WRAP_CONTINUATION,
+        3 => ROW_GRAPHEME,
+        4 => ROW_STYLED,
+        5 => ROW_HYPERLINK,
+        6 => return store<i32>(out, ((word >> ROW_PROMPT_SHIFT) & 3).to_i32()),
+        7 => ROW_PLACEHOLDER,
+        8 => ROW_DIRTY,
+        _ => return INVALID,
     }
+    store<bool>(out, (word & bit) != 0)
 }
 
 /// Runs `f` on the screen and row a reference names, when it still names one.
@@ -196,11 +219,11 @@ priv fn at_ref(r: Any, f: (vt.Screen, u64, u64) -> i32) -> i32 needs { std.Unsaf
     if r.is_null() { return INVALID }
     let at = load<CGridRef>(r)
     let .Some((t, row)) = ref_target(at) else { return INVALID }
-    let .Some(term) = take(t) else { return INVALID }
-    defer { give(t, move term) }
-    let s = screen_of(term.vt, ref_alternate(at))
-    if row >= s.pages.total_rows || at.x.to_u64() >= s.cols { return INVALID }
-    f(s, row, at.x.to_u64())
+    look<i32>(t, INVALID) { term =>
+        let s = screen_of(term.vt, ref_alternate(at))
+        if row >= s.pages.total_rows || at.x.to_u64() >= s.cols { return INVALID }
+        f(s, row, at.x.to_u64())
+    }
 }
 
 @export("ghostty_grid_ref_cell")
@@ -244,11 +267,11 @@ pub fn grid_ref_hyperlink_uri(r: Any, buf: Any, cap: std.ffi.CSize, written: Any
 }
 
 pub fn terminal_grid_ref(t: Any, point: CPoint, out: Any) -> i32 needs { std.Unsafe } {
-    let .Some(term) = take(t) else { return INVALID }
-    defer { give(t, move term) }
-    if point.x.to_u64() >= term.vt.cols() { return INVALID }
-    let .Some(row) = row_of_point(term.vt, point.tag, point.y) else { return INVALID }
-    store<CGridRef>(out, make_ref(t, term.vt, row, point.x))
+    look<i32>(t, INVALID) { term =>
+        if point.x.to_u64() >= term.vt.cols() { return INVALID }
+        let .Some(row) = row_of_point(term.vt, point.tag, point.y) else { return INVALID }
+        store<CGridRef>(out, make_ref(t, term.vt, row, point.x))
+    }
 }
 
 @export("ghostty_terminal_point_from_grid_ref")
@@ -257,11 +280,11 @@ pub fn terminal_point_from_grid_ref(t: Any, r: Any, tag: i32, out: Any) -> i32 {
         if r.is_null() { return INVALID }
         let at = load<CGridRef>(r)
         let .Some((_, row)) = ref_target(at) else { return INVALID }
-        let .Some(term) = take(t) else { return INVALID }
-        defer { give(t, move term) }
-        if ref_alternate(at) != term.vt.is_alt_screen() { return NO_VALUE }
-        let .Some(y) = point_of_row(term.vt, tag, row) else { return NO_VALUE }
-        if out.is_null() { return OK }
-        store<CCoordinate>(out, CCoordinate { x: at.x, y })
+        look<i32>(t, INVALID) { term =>
+            if ref_alternate(at) != term.vt.is_alt_screen() { return NO_VALUE }
+            let .Some(y) = point_of_row(term.vt, tag, row) else { return NO_VALUE }
+            if out.is_null() { return OK }
+            store<CCoordinate>(out, CCoordinate { x: at.x, y })
+        }
     }
 }

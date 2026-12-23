@@ -243,8 +243,12 @@ priv fn field(fields: Vec<vt.KittyKv>, key: str) -> str {
     ""
 }
 
+/// A program may leave out the padding.
 priv fn decoded_text(encoded: str) -> Vec<u8> {
-    std.enc.base64_decode_vec(std.bytes.of_str(encoded), .Standard) ?? []
+    let whole = std.bytes.Bytes.new()
+    whole.push_str(encoded)
+    while whole.len() % 4 != 0 { whole.push_byte(0x3Du8) }
+    std.enc.base64_decode_vec(whole.view_of(), .Standard) ?? []
 }
 
 pub fn program_status(t: Any, status: vt.ProgramStatus) needs { std.Unsafe, Heap, Call } {

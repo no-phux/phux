@@ -45,16 +45,6 @@ pub fn ghostty_osc_set(a0: Any, a1: i32, a2: Any) -> i32 { UNSUPPORTED }
 pub fn ghostty_render_state_begin_update(a0: Any, a1: Any) -> i32 { UNSUPPORTED }
 @export("ghostty_render_state_end_update")
 pub fn ghostty_render_state_end_update(a0: Any) -> i32 { UNSUPPORTED }
-@export("ghostty_render_state_get_multi")
-pub fn ghostty_render_state_get_multi(a0: Any, a1: std.ffi.CSize, a2: Any, a3: Any, a4: Any) -> i32 { UNSUPPORTED }
-@export("ghostty_render_state_row_cells_get_multi")
-pub fn ghostty_render_state_row_cells_get_multi(a0: Any, a1: std.ffi.CSize, a2: Any, a3: Any, a4: Any) -> i32 { UNSUPPORTED }
-@export("ghostty_render_state_row_cells_select")
-pub fn ghostty_render_state_row_cells_select(a0: Any, a1: u16) -> i32 { UNSUPPORTED }
-@export("ghostty_render_state_row_get_multi")
-pub fn ghostty_render_state_row_get_multi(a0: Any, a1: std.ffi.CSize, a2: Any, a3: Any, a4: Any) -> i32 { UNSUPPORTED }
-@export("ghostty_row_get_multi")
-pub fn ghostty_row_get_multi(a0: u64, a1: std.ffi.CSize, a2: Any, a3: Any, a4: Any) -> i32 { UNSUPPORTED }
 @export("ghostty_sgr_attribute_tag")
 pub fn ghostty_sgr_attribute_tag(a0: Any) -> i32 { UNSUPPORTED }
 @export("ghostty_sgr_attribute_value")
@@ -81,8 +71,6 @@ pub fn ghostty_sys_log_stderr(a0: Any, a1: i32, a2: Any, a3: std.ffi.CSize, a4: 
 pub fn ghostty_terminal_compress(a0: Any, a1: i32, a2: Any) -> i32 { UNSUPPORTED }
 @export("ghostty_terminal_compression_activity")
 pub fn ghostty_terminal_compression_activity(a0: Any, a1: Any) -> i32 { UNSUPPORTED }
-@export("ghostty_terminal_get_multi")
-pub fn ghostty_terminal_get_multi(a0: Any, a1: std.ffi.CSize, a2: Any, a3: Any, a4: Any) -> i32 { UNSUPPORTED }
 @export("ghostty_terminal_paste")
 pub fn ghostty_terminal_paste(a0: Any, a1: Any, a2: Any) -> i32 { UNSUPPORTED }
 @export("ghostty_terminal_vt_write_until")

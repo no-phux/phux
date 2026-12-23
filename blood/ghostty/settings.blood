@@ -275,13 +275,16 @@ priv fn keep_text(t: Any, slot: u64, bytes: [u8], out: Any) -> i32 needs { std.U
 }
 
 @export("ghostty_terminal_get")
-pub fn terminal_get(t: Any, data: i32, out: Any) -> i32 {
-    provide { std.Unsafe } { provide { Heap } {
-        if out.is_null() { return INVALID }
-        let .Some(term) = take(t) else { return INVALID }
-        defer { give(t, move term) }
-        get_data(t, term, data, out)
-    } }
+pub fn terminal_get(t: Any, data: i32, out: Any) -> i32 { provide { std.Unsafe } { provide { Heap } { terminal_data(t, data, out) } } }
+
+@export("ghostty_terminal_get_multi")
+pub fn terminal_get_multi(t: Any, count: std.ffi.CSize, keys: Any, values: Any, written: Any) -> i32 {
+    provide { std.Unsafe } { provide { Heap } { each_key(count, keys, values, written, { k, out => terminal_data(t, k, out) }) } }
+}
+
+priv fn terminal_data(t: Any, data: i32, out: Any) -> i32 needs { std.Unsafe, Heap } {
+    if out.is_null() { return INVALID }
+    look<i32>(t, INVALID) { term => get_data(t, term, data, out) }
 }
 
 priv fn store_color(out: Any, c: Option<CRgb>) -> i32 needs { std.Unsafe } {

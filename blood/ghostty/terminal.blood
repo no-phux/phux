@@ -89,12 +89,37 @@ pub struct Term {
     pub awaited: Vec<Awaited>,
 }
 
+/// A terminal is in a list of one, so claiming its handle moves the list and not the terminal.
+/// The key saves hashing the type on every call.
+priv const ROOM: std.hot.BoxKey<Vec<Term>> = std.hot.box_key<Vec<Term>>()
+
 pub fn take(t: Any) -> Option<Term> needs { std.Unsafe } {
     if t.is_null() { return .None }
-    std.hot.try_box_take<Term>(load<u64>(t))
+    let handle = load<u64>(t)
+    let .Claimed(held) = std.hot.try_box_lease<Vec<Term>>(handle, ROOM) else { return .None }
+    let (lease, room) = move held
+    let term: Option<Term> = try { .Some(room.pop()?) } catch { _ => .None }
+    std.hot.box_restore<Vec<Term>>(move lease, move room)
+    move term
 }
 
-pub fn give(t: Any, move term: Term) needs { std.Unsafe } { std.hot.box_put<Term>(load<u64>(t), move term) }
+pub fn give(t: Any, move term: Term) needs { std.Unsafe } {
+    let .Claimed(held) = std.hot.try_box_lease<Vec<Term>>(load<u64>(t), ROOM) else { return }
+    let (lease, room) = move held
+    room.push(move term)
+    std.hot.box_restore<Vec<Term>>(move lease, move room)
+}
+
+/// Runs `f` on the terminal where it is, or answers `missing`. Calls that read one cell use this,
+/// because phux makes one for each cell of a screen or of the history.
+pub fn look<R: std.Copy>(t: Any, missing: R, f: (Term) -> R) -> R needs { std.Unsafe } {
+    if t.is_null() { return missing }
+    let .Claimed(held) = std.hot.try_box_lease<Vec<Term>>(load<u64>(t), ROOM) else { return missing }
+    let (lease, room) = move held
+    let result = if room.len() == 0 { missing } else { f(room[0]) }
+    std.hot.box_restore<Vec<Term>>(move lease, move room)
+    result
+}
 
 pub fn hook(t: Any, option: u64) -> u64 needs { std.Unsafe } { load<u64>(t.at(AT_HOOKS + option * 8)) }
 pub fn set_hook(t: Any, option: u64, value: Any) -> i32 needs { std.Unsafe } {
@@ -240,10 +265,12 @@ pub fn keep_bytes(t: Any, slot: u64, bytes: [u8]) -> Any needs { std.Unsafe, Hea
 
 /// Puts `term` in the handle table and returns the C pointer that names it, or null.
 pub fn publish(move term: Term) -> Any needs { std.Unsafe, Heap } {
-    match std.hot.try_box_new_shared<Term>(move term) {
+    let room: Vec<Term> = []
+    room.push(move term)
+    match std.hot.try_box_new_shared<Vec<Term>>(move room) {
         .Ok(handle) => {
             let block = c_malloc(BLOCK_BYTES)
-            if block.is_null() { let _ = std.hot.try_box_drop<Term>(handle); return null() }
+            if block.is_null() { let _ = std.hot.try_box_drop<Vec<Term>>(handle); return null() }
             init_block(block, handle)
             block
         },
@@ -268,7 +295,7 @@ pub fn terminal_free(t: Any) { provide { std.Unsafe } { provide { Heap } { free_
 pub fn free_terminal(t: Any) needs { std.Unsafe, Heap } {
     if t.is_null() { return }
     if take(t) is .Some(term) { abandon(term); free_image_handles(mut term); give(t, move term) }
-    let _ = std.hot.try_box_drop<Term>(load<u64>(t))
+    let _ = std.hot.try_box_drop<Vec<Term>>(load<u64>(t))
     for slot in 0..2 { c_release(load<Any>(t.at(AT_STRINGS + slot * 16))) }
     c_release(t)
 }
