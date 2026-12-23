@@ -84,6 +84,28 @@ fn subprocess_entry() {
             unsafe { libc::raise(libc::SIGSEGV) };
         }
 
+        // Scenario 4d (ADDED FOR PHUX): asked to end while the TUI is up and
+        // before, after, or although the client has its own say about it.
+        "sigterm_tui" => {
+            phux_crash::enable_terminal_escape_restore();
+            // SAFETY: raising a signal has no memory-safety preconditions.
+            unsafe { libc::raise(libc::SIGTERM) };
+        }
+        "sigterm_after_disable" => {
+            phux_crash::enable_terminal_escape_restore();
+            phux_crash::disable_terminal_escape_restore();
+            // SAFETY: raising a signal has no memory-safety preconditions.
+            unsafe { libc::raise(libc::SIGTERM) };
+        }
+        "sigterm_ignored" => {
+            // SAFETY: neither call has memory-safety preconditions.
+            unsafe {
+                libc::signal(libc::SIGTERM, libc::SIG_IGN);
+                phux_crash::enable_terminal_escape_restore();
+                libc::raise(libc::SIGTERM);
+            }
+        }
+
         // Scenario 6: install handler, abort. This is the path every Rust
         // panic takes in release builds (panic = "abort" → SIGABRT).
         "sigabrt" => {
@@ -163,6 +185,23 @@ fn fatal_signal_writes_restore_sequence_to_stderr() {
         "a fatal signal with escape restore armed must emit the full restore \
          sequence to stderr; got {stderr:?}"
     );
+}
+
+/// ADDED FOR PHUX. A client enters the alt screen before it handles SIGTERM
+/// itself, and one that comes in between must not leave the terminal raw.
+#[test]
+fn a_signal_to_end_restores_the_terminal_until_it_is_handled() {
+    use std::os::unix::process::ExitStatusExt;
+
+    for (scenario, ended_by, restores) in [
+        ("sigterm_tui", Some(libc::SIGTERM), true),
+        ("sigterm_after_disable", Some(libc::SIGTERM), false),
+        ("sigterm_ignored", None, false),
+    ] {
+        let (status, _stdout, stderr) = run_scenario(scenario);
+        assert_eq!(status.signal(), ended_by, "{scenario}: {status:?}");
+        assert_eq!(stderr.contains("\x1b[?1049l"), restores, "{scenario}");
+    }
 }
 
 /// ADDED FOR PHUX. With `2>log` the terminal is still the one to restore.

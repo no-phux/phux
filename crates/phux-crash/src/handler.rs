@@ -202,7 +202,7 @@ mod imp {
             sa.sa_sigaction = interrupt_leave_handler as *const () as usize;
             sa.sa_flags = libc::SA_SIGINFO;
             libc::sigemptyset(&mut sa.sa_mask);
-            for sig in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+            for sig in ENDING {
                 libc::sigaction(sig, &sa, std::ptr::null_mut());
             }
         }
@@ -226,12 +226,48 @@ mod imp {
         unsafe { register_crash_signals(terminal_restore_handler_basic) };
     }
 
+    /// The signals that ask a process to end.
+    const ENDING: [libc::c_int; 3] = [libc::SIGINT, libc::SIGTERM, libc::SIGHUP];
+
+    /// Set what `sig` does to `then`, where it does one of `now`.
+    fn replace_action(sig: libc::c_int, now: &[usize], then: usize) {
+        // SAFETY: both structs are valid when zeroed, and `then` is `SIG_DFL`
+        // or a handler with the SA_SIGINFO signature.
+        unsafe {
+            let mut current: libc::sigaction = std::mem::zeroed();
+            if libc::sigaction(sig, std::ptr::null(), &mut current) != 0
+                || !now.contains(&current.sa_sigaction)
+            {
+                return;
+            }
+            let mut sa: libc::sigaction = std::mem::zeroed();
+            sa.sa_sigaction = then;
+            if then != libc::SIG_DFL {
+                sa.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK;
+            }
+            libc::sigemptyset(&mut sa.sa_mask);
+            libc::sigaction(sig, &sa, std::ptr::null_mut());
+        }
+    }
+
     /// Upgrade SIGSEGV/SIGBUS/SIGABRT handlers to include terminal escape
     /// code restoration. Call when TUI modes are enabled.
+    ///
+    /// SIGINT, SIGTERM and SIGHUP restore the terminal too until the client
+    /// handles them itself, which it only does once it is attached. One that
+    /// is ignored or handled already stays so.
     pub fn enable_terminal_escape_restore() {
         terminal::find_terminal();
         // SAFETY: `terminal_restore_handler` has the SA_SIGINFO signature.
         unsafe { register_crash_signals(terminal_restore_handler) };
+        let unhandled = [libc::SIG_DFL, interrupt_leave_handler as *const () as usize];
+        for sig in ENDING {
+            replace_action(
+                sig,
+                &unhandled,
+                terminal_restore_handler as *const () as usize,
+            );
+        }
     }
 
     /// Downgrade SIGSEGV/SIGBUS/SIGABRT handlers to termios-only restoration.
@@ -239,6 +275,13 @@ mod imp {
     pub fn disable_terminal_escape_restore() {
         // SAFETY: `terminal_restore_handler_basic` has the SA_SIGINFO signature.
         unsafe { register_crash_signals(terminal_restore_handler_basic) };
+        for sig in ENDING {
+            replace_action(
+                sig,
+                &[terminal_restore_handler as *const () as usize],
+                libc::SIG_DFL,
+            );
+        }
     }
 }
 
