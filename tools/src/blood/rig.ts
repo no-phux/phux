@@ -34,6 +34,20 @@ export async function until<T>(
   }
 }
 
+/** Repeats `check` until what it expects holds, and fails as it does when that takes too long. */
+export async function eventually(check: () => Promise<void>, within = 8): Promise<void> {
+  const deadline = Date.now() + within * 1000;
+  for (;;) {
+    try {
+      await check();
+      return;
+    } catch (error) {
+      if (!(error instanceof Missed) || Date.now() > deadline) throw error;
+    }
+    await Bun.sleep(100);
+  }
+}
+
 export interface Screen {
   readonly lines: string[];
   readonly cols: number;

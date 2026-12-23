@@ -1,8 +1,19 @@
 // What a client does to panes, tabs and sessions. A probe reads the server
 // back, or the pane that got the typing, before it looks at the screen: what
 // the client draws around the panes is its own affair.
-import { cleanEnd, focused, has, ready, secondTab, split, width, type Probe } from "./probe.ts";
-import { expect, Missed, until } from "./rig.ts";
+import {
+  answered,
+  cleanEnd,
+  focused,
+  has,
+  reaches,
+  ready,
+  secondTab,
+  split,
+  width,
+  type Probe,
+} from "./probe.ts";
+import { eventually, expect, Missed, until } from "./rig.ts";
 
 export const PANES: Record<string, Probe> = {
   "split-right": {
@@ -10,15 +21,19 @@ export const PANES: Record<string, Probe> = {
     async run(c) {
       const [first, second] = await split(c, "%");
       await width(c, first, (cols) => cols < 60, "the first pane to get narrower");
-      const [one, two] = [await c.server.screen(first), await c.server.screen(second)];
-      expect(
-        one.rows === two.rows && Math.abs(one.cols - two.cols) <= 1,
-        `halves side by side, not ${one.cols}x${one.rows} and ${two.cols}x${two.rows}`,
-      );
-      expect((await focused(c, "right")) === second, "the new pane to have the focus");
-      const left = await c.find("ready");
-      const right = await c.find("right");
-      expect(right.x > left.x + one.cols, "the new pane to be drawn on the right");
+      await eventually(async () => {
+        const [one, two] = [await c.server.screen(first), await c.server.screen(second)];
+        expect(
+          one.rows === two.rows && Math.abs(one.cols - two.cols) <= 1,
+          `halves side by side, not ${one.cols}x${one.rows} and ${two.cols}x${two.rows}`,
+        );
+      });
+      await reaches(c, "right", second, "the new pane to have the focus");
+      const { cols } = await c.server.screen(first);
+      await eventually(async () => {
+        const [left, right] = [await c.find("ready"), await c.find("right")];
+        expect(right.x > left.x + cols, "the new pane to be drawn on the right");
+      });
     },
   },
   "split-below": {
@@ -26,12 +41,14 @@ export const PANES: Record<string, Probe> = {
     async run(c) {
       const [first, second] = await split(c, '"');
       await until(async () => (await c.server.screen(first)).rows < 20, "the first pane to shrink");
-      const [one, two] = [await c.server.screen(first), await c.server.screen(second)];
-      expect(
-        one.cols === two.cols && Math.abs(one.rows - two.rows) <= 1,
-        `stacked halves, not ${one.cols}x${one.rows} and ${two.cols}x${two.rows}`,
-      );
-      expect((await focused(c, "below")) === second, "the new pane to have the focus");
+      await eventually(async () => {
+        const [one, two] = [await c.server.screen(first), await c.server.screen(second)];
+        expect(
+          one.cols === two.cols && Math.abs(one.rows - two.rows) <= 1,
+          `stacked halves, not ${one.cols}x${one.rows} and ${two.cols}x${two.rows}`,
+        );
+      });
+      await reaches(c, "below", second, "the new pane to have the focus");
     },
   },
   "focus-direction": {
@@ -39,9 +56,9 @@ export const PANES: Record<string, Probe> = {
     async run(c) {
       const [first, second] = await split(c, "%");
       await c.leader("h");
-      expect((await focused(c, "left")) === first, "C-a h to focus the pane on the left");
+      await reaches(c, "left", first, "C-a h to focus the pane on the left");
       await c.leader("l");
-      expect((await focused(c, "back")) === second, "C-a l to focus the pane on the right");
+      await reaches(c, "back", second, "C-a l to focus the pane on the right");
     },
   },
   "cycle-panes": {
@@ -55,7 +72,7 @@ export const PANES: Record<string, Probe> = {
         ["=", first],
       ] as const) {
         await c.leader(key);
-        expect((await focused(c, `at-${step++}`)) === want, `C-a ${key} to focus the other pane`);
+        await reaches(c, `at-${step++}`, want, `C-a ${key} to focus the other pane`);
       }
     },
   },
@@ -85,13 +102,12 @@ export const PANES: Record<string, Probe> = {
     covers: ["action:kill-pane", "frame:RESOURCE_CLOSED", "overlay:ConfirmOverlay"],
     async run(c) {
       const [first] = await split(c, "%");
-      await c.leader("x");
-      await Bun.sleep(500);
+      await answered(c, async () => c.leader("x"));
       await has(c, 2);
       c.type("y");
       await has(c, 1);
       await width(c, first, (cols) => cols > 60, "the other pane to take the room");
-      expect((await focused(c, "after")) === first, "the focus to move to it");
+      await reaches(c, "after", first, "the focus to move to it");
     },
   },
   "program-exits": {
@@ -100,7 +116,7 @@ export const PANES: Record<string, Probe> = {
       const [first] = await split(c, "%");
       c.line("exit");
       await width(c, first, (cols) => cols > 60, "the other pane to take the room");
-      expect((await focused(c, "after")) === first, "the focus to move to it");
+      await reaches(c, "after", first, "the focus to move to it");
     },
   },
   "another-client-splits": {
@@ -136,7 +152,7 @@ export const PANES: Record<string, Probe> = {
       for (const [key, want] of keys) {
         await c.leader(key);
         await c.sees(want === first ? "ready" : "tab-two");
-        expect((await focused(c, `by-${step++}`)) === want, `C-a ${key} to show the other tab`);
+        await reaches(c, `by-${step++}`, want, `C-a ${key} to show the other tab`);
       }
     },
   },
@@ -145,12 +161,11 @@ export const PANES: Record<string, Probe> = {
     async run(c) {
       const first = await ready(c);
       await secondTab(c);
-      await c.leader("X");
-      await Bun.sleep(300);
+      await answered(c, async () => c.leader("X"));
       c.type("y");
       await has(c, 1);
       await c.sees("ready");
-      expect((await focused(c, "after")) === first, "the first tab to be back");
+      await reaches(c, "after", first, "the first tab to be back");
     },
   },
   "rename-tab": {
@@ -174,7 +189,7 @@ export const PANES: Record<string, Probe> = {
       await cleanEnd(c);
       const again = await c.another();
       await again.sees("ready");
-      expect((await focused(again, "again")) === first, "typing to reach the same pane");
+      await reaches(again, "again", first, "typing to reach the same pane");
     },
   },
   "cycle-sessions": {
@@ -195,9 +210,8 @@ export const PANES: Record<string, Probe> = {
       await ready(c);
       await c.server.create("other", ["/bin/sh", "-c", "echo over-here; exec sh"]);
       await c.sees("other");
-      await c.leader("s");
-      c.type("other");
-      await Bun.sleep(500);
+      await answered(c, async () => c.leader("s"));
+      await answered(c, () => c.type("other"));
       c.type("\r");
       await c.sees("over-here");
       await c.loses("ready");

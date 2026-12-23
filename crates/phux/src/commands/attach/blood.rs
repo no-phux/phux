@@ -101,9 +101,11 @@ async fn run(client: &Path, args: &[OsString]) -> io::Result<ExitStatus> {
     let mut terminate = signal(SignalKind::terminate())?;
     let mut hangup = signal(SignalKind::hangup())?;
     // Which build started it decides where its state is, and it cannot tell.
+    // What it has phux do is done by this same binary, and not one on PATH.
     let mut child = tokio::process::Command::new(client)
         .args(args)
         .env("PHUX_PROFILE", phux_config::instance::profile())
+        .env("PHUX_BIN", std::env::current_exe()?)
         .spawn()?;
     let status = loop {
         let caught = tokio::select! {
@@ -141,6 +143,7 @@ fn fail(reason: &str) -> ! {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsString;
     use std::path::Path;
 
     use phux_client::attach::Dial;
@@ -148,21 +151,19 @@ mod tests {
 
     use super::arguments;
 
-    fn told(target: &AttachTarget) -> Vec<String> {
-        arguments(&Dial::uds(Path::new("/run/s")), target, false)
-            .expect("a local attach")
-            .into_iter()
-            .map(|arg| arg.into_string().expect("UTF-8"))
-            .collect()
-    }
-
     #[test]
     fn a_session_is_named_only_when_the_attach_names_one() {
-        assert_eq!(told(&AttachTarget::Last), ["attach", "/run/s"]);
-        assert_eq!(
-            told(&AttachTarget::ByName("--id".to_owned())),
-            ["attach", "/run/s", "--name", "--id"]
-        );
+        let local = Dial::uds(Path::new("/run/s"));
+        for (target, told) in [
+            (AttachTarget::Last, vec!["attach", "/run/s"]),
+            (
+                AttachTarget::ByName("--id".to_owned()),
+                vec!["attach", "/run/s", "--name", "--id"],
+            ),
+        ] {
+            let told = told.into_iter().map(OsString::from).collect();
+            assert_eq!(arguments(&local, &target, false), Ok(told));
+        }
     }
 
     #[test]
