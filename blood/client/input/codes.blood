@@ -1,0 +1,99 @@
+/// The kitty keyboard protocol's key numbers, and the modifier codes xterm and kitty share.
+namespace bphux.input
+
+/// Kitty's private-use numbers from Insert (57348) to Context Menu (57363), in order.
+priv const NAVIGATION: [u32; 16] = [72, 68, 76, 77, 78, 75, 74, 73, 71, 69, 54, 149, 79, 148, 150, 55]
+
+/// From the keypad's decimal point (57409) to its Begin key (57427), in order.
+priv const KEYPAD: [u32; 19] = [95, 96, 104, 107, 90, 97, 98, 108, 112, 111, 109, 110, 118, 119, 114, 115, 116, 117, 113]
+
+/// The physical key behind a kitty key number. A letter of another alphabet is unidentified, and its
+/// codepoint still travels with the key. `.None` is a number no key has.
+fn kitty_key(n: u32) -> Option<u32> {
+    if n == 27 { return .Some(K_ESCAPE) }
+    if n == 13 { return .Some(K_ENTER) }
+    if n == 9 { return .Some(K_TAB) }
+    if n == 127 { return .Some(K_BACKSPACE) }
+    if n < 32 { return .None }
+    if n < 127 { return .Some(if ascii_key(n) is .Some(k) { k.0 } else { K_UNIDENTIFIED }) }
+    if n >= 57348 && n <= 57363 { return .Some(NAVIGATION[(n - 57348).to_u64()]) }
+    if n >= 57364 && n <= 57388 { return .Some(K_F1 + n - 57364) }
+    if n >= 57399 && n <= 57408 { return .Some(80 + n - 57399) }
+    if n >= 57409 && n <= 57427 { return .Some(KEYPAD[(n - 57409).to_u64()]) }
+    .Some(match n {
+        57441 => 61,
+        57442 => 56,
+        57443 => 51,
+        57444 => 59,
+        57447 => 62,
+        57448 => 57,
+        57449 => 52,
+        57450 => 60,
+        _ => K_UNIDENTIFIED,
+    })
+}
+
+/// One more than a bit set of shift, alt, ctrl, super, hyper, meta, caps lock and num lock. phux has
+/// no hyper or meta, so they count as super and alt.
+fn kitty_mods(code: u32) -> u16 {
+    let bits = if code == 0 { 0 } else { code - 1 }
+    let each: [u16; 8] = [SHIFT, ALT, CTRL, SUPER, SUPER, ALT, CAPS_LOCK, NUM_LOCK]
+    let mods: u16 = 0
+    for i in 0..each.len() {
+        if (bits >> i.to_u32()) & 1 == 1 { mods |= each[i] }
+    }
+    mods
+}
+
+/// xterm's modifier code is the low four bits of kitty's.
+fn xterm_mods(code: u32) -> u16 {
+    kitty_mods(if code == 0 { 1 } else { 1 + ((code - 1) & 15) })
+}
+
+/// The final byte of `CSI 1 ; mods X` and of `ESC O X`.
+fn letter_key(final: u8) -> Option<u32> {
+    match final {
+        'A' => .Some(K_UP),
+        'B' => .Some(K_DOWN),
+        'C' => .Some(K_RIGHT),
+        'D' => .Some(K_LEFT),
+        'F' => .Some(K_END),
+        'H' => .Some(K_HOME),
+        'P' => .Some(K_F1),
+        'Q' => .Some(K_F1 + 1),
+        'R' => .Some(K_F1 + 2),
+        'S' => .Some(K_F1 + 3),
+        _ => .None,
+    }
+}
+
+/// The number in `CSI n ; mods ~`, by VT220 and xterm convention. 11 is F5, as in phux's own client.
+fn tilde_key(n: u32) -> Option<u32> {
+    match n {
+        1 | 7 => .Some(K_HOME),
+        2 => .Some(K_INSERT),
+        3 => .Some(K_DELETE),
+        4 | 8 => .Some(K_END),
+        5 => .Some(K_PAGE_UP),
+        6 => .Some(K_PAGE_DOWN),
+        11 | 15 => .Some(K_F1 + 4),
+        13 => .Some(K_F1 + 2),
+        14 => .Some(K_F1 + 3),
+        17 => .Some(K_F1 + 5),
+        18 => .Some(K_F1 + 6),
+        19 => .Some(K_F1 + 7),
+        20 => .Some(K_F1 + 8),
+        21 => .Some(K_F1 + 9),
+        23 => .Some(K_F1 + 10),
+        24 => .Some(K_F1 + 11),
+        25 => .Some(K_F1 + 12),
+        26 => .Some(K_F1 + 13),
+        28 => .Some(K_F1 + 14),
+        29 => .Some(K_F1 + 15),
+        31 => .Some(K_F1 + 16),
+        32 => .Some(K_F1 + 17),
+        33 => .Some(K_F1 + 18),
+        34 => .Some(K_F1 + 19),
+        _ => .None,
+    }
+}
