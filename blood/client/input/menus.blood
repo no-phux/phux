@@ -18,11 +18,11 @@ fn bound_as(name: str, args: str) -> Named {
 }
 
 /// Every action this client can do, with its keys. The palette offers nothing it cannot.
-fn palette(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap) -> bphux.state.Action {
+fn palette(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap, last: Option<str>) -> bphux.state.Action {
     let rows: Vec<bphux.state.Choice> = []
     for t in TITLES {
         if t.1 == "copy-mode" { rows.push(bphux.state.Choice { label: t.3.clone(), detail: map.keys_for(t.1, t.2), action: copy_start(c, focus) ?? continue }); continue }
-        let act = perform(c, focus, map, bound_as(t.1, t.2)) ?? continue
+        let act = perform(c, focus, map, last, bound_as(t.1, t.2)) ?? continue
         if act is .Unsupported { .. } { continue }
         rows.push(bphux.state.Choice { label: t.3.clone(), detail: map.keys_for(t.1, t.2), action: move act })
     }
@@ -34,7 +34,7 @@ fn pane_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keym
     let rows: Vec<bphux.state.Choice> = []
     for r in [("Split right", "split-pane", "direction=vertical"), ("Split below", "split-pane", "direction=horizontal"),
         (if zoomed { "Unzoom" } else { "Zoom" }, "toggle-zoom", ""), ("Copy", "copy-mode", ""), ("Copy ID", "copy-pane-id", ""), ("Kill", "kill-pane", "")] {
-        let act = if r.1 == "copy-mode" { copy_start(c, focus) ?? continue } else { perform(c, focus, map, bound_as(r.1, r.2)) ?? continue }
+        let act = if r.1 == "copy-mode" { copy_start(c, focus) ?? continue } else { perform(c, focus, map, .None, bound_as(r.1, r.2)) ?? continue }
         rows.push(bphux.state.Choice { label: r.0.clone(), detail: map.keys_for(r.1, r.2), action: move act })
     }
     menu("Pane", move rows, 0)
@@ -88,4 +88,19 @@ fn word_cost(label: str, word: str) -> Option<u64> {
         rest = rest[at + one.len()..]
     }
     .Some(3)
+}
+
+/// The panes `source` can go beside. `.None` when it is the only one.
+fn move_menu(c: bphux.state.Client, source: bphux.state.PaneId) -> Option<bphux.state.Action> {
+    let rows: Vec<bphux.state.Choice> = []
+    for i in 0..c.tabs.len() {
+        let n: u64 = 0
+        for s in c.tabs[i].root.slots() {
+            n += 1
+            let beside = s.pane()
+            if beside == source || !beside.host.is_empty() { continue }
+            rows.push(bphux.state.Choice { label: "${bphux.screen.tab_name(c, c.tabs[i])} · pane ${n}", detail: pane_label(beside), action: .MovePane { pane: source.clone(), beside: beside.to_owned() } })
+        }
+    }
+    if rows.is_empty() { .None } else { .Some(menu("Move pane beside…", move rows, 0)) }
 }

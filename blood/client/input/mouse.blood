@@ -118,7 +118,7 @@ fn Input.on_pane(mut i: Input, c: bphux.state.Client, pane: bphux.state.PaneId, 
     let at = bphux.state.Pos { row: Eye.of(p, p.scroll).top() + m.row, col: m.col }
     i.copy_keys.taking = n
     i.drag = .Copy { pane: pane.clone(), moved: false }
-    i.start(.SetCopy { copy: bphux.state.Copy { pane: pane.clone(), cursor: at, anchor: .Some(at), shape: if m.mods & ALT != 0 { .Block } else { .Char } } })
+    i.start(c, .SetCopy { copy: bphux.state.Copy { pane: pane.clone(), cursor: at, anchor: .Some(at), shape: if m.mods & ALT != 0 { .Block } else { .Char } } })
 }
 
 fn Input.wheel(mut i: Input, c: bphux.state.Client, p: bphux.state.Pane, m: bphux.state.Mouse) {

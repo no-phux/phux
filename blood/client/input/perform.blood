@@ -36,8 +36,8 @@ fn session_along(c: bphux.state.Client, ahead: bool) -> Option<str> {
 fn pane_label(p: bphux.state.PaneId) -> str { if p.host.is_empty() { "@${p.id.to_u64()}" } else { "${p.host}/@${p.id.to_u64()}" } }
 
 /// What a bound action does, on pane `focus` where it is about one. `.None` when it has nothing to act on, such as a kill with no pane.
-/// Modes and copy mode are `Input`'s to start.
-fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap, a: Named) -> Option<bphux.state.Action> {
+/// Modes and copy mode are `Input`'s to start. `last` is the session used before this one.
+fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap, last: Option<str>, a: Named) -> Option<bphux.state.Action> {
     match a.name {
         "split-pane" => match a.str_arg("direction") {
             // `vertical` is the divider, as in tmux's split-window -h.
@@ -49,12 +49,33 @@ fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
             let .Some(p) = focus else { return .None }
             .Some(confirm("Kill pane ${pane_label(p)} and its program?", .ClosePane { pane: p.clone() }))
         },
+        "move-pane" => {
+            let .Some(p) = focus else { return .None }
+            if !p.host.is_empty() { return .Some(.Say { text: "a pane on another machine cannot be moved" }) }
+            if !a.args.any({ e => e.key == "target" }) { return move_menu(c, p) }
+            let n = a.int_arg("target") ?? { return .Some(unsupported("move-pane with a target that is not a pane's number")) }
+            for t in c.tabs { for s in t.root.slots() {
+                let id = s.pane()
+                if !id.host.is_empty() || id.id.to_i64() != n { continue }
+                return if id == p { .None } else { .Some(.MovePane { pane: p.clone(), beside: id.to_owned() }) }
+            } }
+            .Some(.Say { text: "no pane @${n} in this session" })
+        },
         "focus-direction" => if direction_of(a) is .Some(to) { .Some(.FocusDirection { to }) } else { .Some(unsupported("focus-direction without a direction")) },
         "resize-pane" => {
             let .Some(to) = direction_of(a) else { return .Some(unsupported("resize-pane without a direction")) }
             let n = a.int_arg("amount") ?? { return .Some(unsupported("resize-pane without an amount")) }
             if n < 1 { return .None }
             .Some(.ResizePane { to, cells: std.num.min(n, 32767).to_u64() })
+        },
+        // `pane` counts from 0 along its tab, whose old name is `window`.
+        "focus-pane" => {
+            let tab = a.int_arg("tab") ?? a.int_arg("window") ?? { return .Some(unsupported("focus-pane without a tab")) }
+            let n = a.int_arg("pane") ?? { return .Some(unsupported("focus-pane without a pane")) }
+            if tab < 0 || tab.to_u64() >= c.tabs.len() { return .None }
+            let slots = c.tabs[tab.to_u64()].root.slots()
+            if n < 0 || n.to_u64() >= slots.len() { return .None }
+            .Some(.FocusPane { pane: slots[n.to_u64()].pane().to_owned() })
         },
         "next-pane" => .Some(.NextPane),
         "previous-pane" => .Some(.PreviousPane),
@@ -66,6 +87,9 @@ fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
         "display-panes" => .Some(.Show { overlay: .PaneNumbers }),
         "signal-terminal" => if signal_of(a) is .Some(signal) { .Some(.Signal { signal }) } else { .Some(unsupported("signal-terminal without a signal")) },
         "copy-pane-id" => if focus is .Some(p) { .Some(.CopyText { text: pane_label(p) }) } else { .None },
+        "copy-pane-link" => if focus is .Some(p) { .Some(.CopyText { text: "phux://pane/${pane_label(p)}" }) } else { .None },
+        "url-picker" => .Some(link_menu(c, focus)),
+        "find-in-panes" => .Some(if a.str_arg("text") is .Some(text) { found_menu(c, text) } else { prompt(.FindInPanes, "") }),
         "copy-text" => if a.str_arg("text") is .Some(text) { .Some(.CopyText { text }) } else { .None },
         "scroll-page-up" | "scroll-page-down" | "scroll-half-page-up" | "scroll-half-page-down" => {
             let .Some(id) = focus else { return .None }
@@ -114,6 +138,7 @@ fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
             if a.args.any({ e => e.key != "name" }) { return .Some(unsupported("switch-session with a host, tab or pane")) }
             .Some(.SwitchSession { name })
         },
+        "last-session" => if last is .Some(name) { .Some(.SwitchSession { name: name.clone() }) } else { .None },
         "next-session" => if session_along(c, true) is .Some(name) { .Some(.SwitchSession { name }) } else { .None },
         "previous-session" => if session_along(c, false) is .Some(name) { .Some(.SwitchSession { name }) } else { .None },
         "new-session" => if a.str_arg("name") is .Some(name) { .Some(.NewSession { name }) } else { .Some(prompt(.NewSession, "")) },
@@ -123,7 +148,7 @@ fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
         "toggle-sidebar" => .Some(.ToggleSidebar),
         "reload-config" => .Some(.ReloadConfig),
         "show-help" => .Some(.Show { overlay: .Help { scroll: 0 } }),
-        "command-palette" => .Some(palette(c, focus, map)),
+        "command-palette" => .Some(palette(c, focus, map, last)),
         "context-menu" => .Some(pane_menu(c, focus, map)),
         // These mean something only inside copy mode.
         "copy-mode-key" | "clear-selection" => .None,
