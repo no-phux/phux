@@ -244,16 +244,14 @@ async fn a_tab_and_pane_pick_outlasts_the_attach_fallback() {
     let (second, beside) = (ResourceId::local(2), ResourceId::local(3));
     let mut stored = ArrangementDoc::single(ResourceId::local(1));
     stored.add_unnamed_group(second.clone());
-    stored.groups[1].state.tree = Some(
-        crate::layout::split_at(
+    stored.groups[1].state.tree = crate::layout::split_at(
             &crate::layout::LayoutNode::Leaf(second.clone()),
             &second,
             &beside,
             crate::layout::SplitDir::Horizontal,
             0.5,
         )
-        .unwrap(),
-    );
+        .ok();
     stored.select(0);
     settle_layout(&mut state, &mut client, &mut out, Some(stored)).await;
 
