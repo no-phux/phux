@@ -30,6 +30,21 @@ pub(super) fn tab_click_action(index: usize) -> Option<phux_config::keybind::Res
     Some(action)
 }
 
+/// Map a press on the status-bar row to its action: a tab commits
+/// `select-tab`, the `switch` chip the fleet, a navigation hint its
+/// action. The hit test lives with the painter, so targets match the paint.
+pub(in crate::attach) fn bar_click_action(
+    painter: Option<&crate::render::chrome::status_bar::StatusBarPainter>,
+    x: u16,
+) -> Option<phux_config::keybind::ResolvedAction> {
+    use crate::render::chrome::status_bar::widgets::CellHit;
+    match painter?.hit_at(x)? {
+        CellHit::Window(index) => tab_click_action(index),
+        CellHit::Switch => Some(bare_action("agent-fleet")),
+        CellHit::Action(action) => Some(bare_action(action)),
+    }
+}
+
 /// `focus-pane { tab, pane }`: the pane at DFS leaf ordinal `pane` of
 /// tab `window`.
 pub(super) fn focus_pane_action(

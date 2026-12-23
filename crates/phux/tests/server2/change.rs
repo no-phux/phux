@@ -27,21 +27,21 @@ fn a_divider_goes_where_it_is_put() {
     desk.types(b"\x01L");
     desk.shows("no pane beside this one");
     desk.types(b"\x01%clear; stty size\r");
-    desk.until("half of it", |screen| has(screen, true, "24 39"));
+    desk.until("half of it", |screen| has(screen, true, "23 39"));
     desk.types(b"\x01Hstty size\r");
-    desk.until("five more", |screen| has(screen, true, "24 44"));
+    desk.until("five more", |screen| has(screen, true, "23 44"));
     desk.types(b"\x01Rhhl\rstty size\r");
-    desk.until("one more", |screen| has(screen, true, "24 45"));
+    desk.until("one more", |screen| has(screen, true, "23 45"));
     sees(&mut client, "the share", |view| {
         let tab = view.tabs().next().map(|tab| &tab.layout);
         // 34 of the 79 beside the divider.
         matches!(tab, Some(LayoutNode::Split(split)) if split.share.get() == 4304)
     });
     desk.types(b"\x1b[<0;35;5M\x1b[<32;25;5M\x1b[<32;21;5M\x1b[<0;21;5mstty size\r");
-    desk.until("dragged", |screen| has(screen, true, "24 59"));
+    desk.until("dragged", |screen| has(screen, true, "23 59"));
     // As far as it goes, and no further.
     desk.types(b"\x01H\x01H\x01H\x01H\x01H\x01H\x01Hstty size\r");
-    desk.until("to the end", |screen| has(screen, true, "24 77"));
+    desk.until("to the end", |screen| has(screen, true, "23 77"));
     desk.detaches();
 }
 

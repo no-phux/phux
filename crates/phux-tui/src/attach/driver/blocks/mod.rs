@@ -5,14 +5,15 @@
 //! detaches. The records are [`phux_client::blocks::Link`]'s, what is on
 //! screen is [`phux_client_core::blocks::Own`]'s, and every view is an
 //! ordinary terminal drawn by the 1.x renderer. The keys are those of the
-//! person's own config, and so are the dialogs. There is no bar and no menu
-//! yet, and popups are not drawn.
+//! person's own config, and so are the bar and the dialogs. There are no
+//! menus yet, and popups are not drawn.
 //!
 //! A server that goes away is waited for, with everything still on screen. A
 //! block that does not run says so, and enter starts it again.
 
 mod acts;
 mod away;
+mod bar;
 mod change;
 mod draw;
 mod face;
@@ -136,5 +137,6 @@ pub async fn run(socket: &Path, session: &str, patience: Duration) -> Result<Lef
         session: key,
         patience,
     };
-    face::Face::new(link, place, person)?.attach().await
+    let face = face::Face::new(link, place, person)?;
+    Box::pin(face.attach()).await
 }
