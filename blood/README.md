@@ -81,6 +81,12 @@ on every few characters, in red or green alone, is about six times slower,
 because Blood's style hash barely uses the background; pictures drawn with
 coloured blocks are not affected and are faster.
 
+Known bug in the Rust terminal client that the Blood one copies, so that their
+screens can be compared: a status-bar button ignores its own `style`. The
+shipped config asks for a dim `+ session`, and both draw it bold in the
+default colour. Fix both together: `style` is split off as an option common to
+every widget before the button reads it.
+
 ## What was built and measured
 
 Everything in this table was run. The rest of the document says where a claim
