@@ -87,7 +87,7 @@ test "a credential request is approved only by a, on the sheet that says what it
     r.core.act(.Show { overlay: approvals_shown(listed(), .Some("bb")) })
     r.send("a")
     // Never through phux, which refuses to approve one for a program.
-    assert r.core.releasing == .Some("bb") && r.core.errands.is_empty() && r.core.client.overlay is .None
+    assert r.core.releasing == .Some("bb") && r.core.errands.is_empty() && r.core.client.overlay is .Some(.Wait { .. })
 }
 
 test "a credential request that does not say all it asks for cannot be approved" {
@@ -101,7 +101,7 @@ test "a credential request that does not say all it asks for cannot be approved"
         let .Some(.Sheet { lines, .. }) = r.core.client.overlay else { assert false; return }
         assert lines[0].starts_with("Approval disabled")
     }
-    assert may_release(SECRET, "bb") && !may_release(SECRET, "aa") && !may_release(PLAIN, "aa") && !may_release("${SECRET},${SECRET}", "bb") && !may_release("", "bb")
+    assert may_release(SECRET, "bb") && !may_release(SECRET, "aa") && !may_release(PLAIN, "aa") && !may_release("${SECRET},${SECRET}", "bb") && !may_release("${SECRET},${PLAIN}", "bb") && !may_release("${PLAIN},${SECRET}", "bb") && !may_release("", "bb")
 }
 
 test "no key in a config approves a credential" {

@@ -245,6 +245,7 @@ fn Input.start(mut i: Input, c: bphux.state.Client, move a: bphux.state.Action) 
     if a is .ListFolder { path, .. } { i.show(.Wait { text: "Listing ${if path.is_empty() { "~" } else { shown(path) }}…" }) }
     // What is typed before the answer comes is not for the pane.
     if a is .RunPhux { then, .. } { if then is .Approvals | .Review { .. } | .Decided { .. } { i.show(.Wait { text: "Asking the server…" }) } }
+    if a is .ReleaseCredential { .. } { i.show(.Wait { text: "Approving…" }) }
     if a is .FindPaths { root, query, host } {
         if focus_of(c) is .Some(id) { i.show(.Paths { pane: id, root: root.clone(), query: query.clone(), cursor: query.len(), chosen: 0, found: .None }) }
     }

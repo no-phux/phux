@@ -192,7 +192,6 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
         ui.announce(mut core)
         if std.mem.take(mut core.opening) is .Some(o) { core.answer_link(o.pane, o.id, open_link(o.url)) }
         if name_branches(mut ui.known, mut core.client, core.now_ns) { ui.dirty = true }
-        if std.mem.take(mut core.releasing) is .Some(id) { core.act(.Show { overlay: release(ui.path, id) }); ui.dirty = true }
         // Keys leave before anything is drawn, so that their answer is not held up by it.
         send(server, mut core)
         let now = std.sys.Clock.now()
@@ -202,6 +201,8 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
             if !core.client.plugins.is_empty() || !core.client.sections.is_empty() { let names: Vec<str> = []; for t in core.client.tabs { names.push(bphux.screen.tab_name(core.client, t)) }; core.lay_sections(names) }
             ui.look.paint(output, mut core)?
         }
+        // Nothing else is done meanwhile, so that it is under way stands on the screen first.
+        if !ui.dirty { if std.mem.take(mut core.releasing) is .Some(id) { core.act(.Show { overlay: release(ui.path, id) }); ui.dirty = true } }
         send(server, mut core)
         if core.client.connection is .Ended { why } { return .Over { why: why.clone() } }
         if core.go.clone() is .Some(to) { return .Go { target: to } }

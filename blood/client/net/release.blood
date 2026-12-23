@@ -1,6 +1,9 @@
 /// Approving a credential request, over a connection that is there for that alone, as
 /// crates/phux-client/src/approvals.rs does. The request is read again first, and the approval is
 /// sent once: when its answer is lost, the person looks again.
+///
+/// What is approved is what the person read, because the server makes a random id for each request
+/// and writes its record once: the same id never comes to mean something else.
 namespace bphux.net
 
 const READ_ASK: u32 = 1

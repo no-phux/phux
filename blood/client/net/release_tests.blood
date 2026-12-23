@@ -30,7 +30,8 @@ fn frames(out: std.bytes.Bytes) -> str {
 fn title(o: Option<bphux.state.Overlay>) -> str { if o is .Some(.Card { title, lines }) { "${title}: ${lines[0]}" } else { "" } }
 
 test "a credential is approved only after its request was read again and is whole" {
-    let bad = [("", "Stale approval"), (asked("ffffffffffffffffffffffffffffffff", "op://v/i/f"), "Credential details"), (asked(ID, "op://v/i/$$f"), "Credential details"), ("{}", "Credential details")]
+    let bad = [("", "Stale approval"), (asked("ffffffffffffffffffffffffffffffff", "op://v/i/f"), "Credential details"), (asked(ID, "op://v/i/$$f"), "Credential details"), ("{}", "Credential details"),
+        ("${asked(ID, "op://v/i/f")},${asked(ID, "op://v/i/g")}", "Credential details"), ("${asked(ID, "op://v/i/f")},{}", "Credential details")]
     for c in bad {
         let out = std.bytes.Bytes.new()
         let r = Release.begin(ID, mut out)
