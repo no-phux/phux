@@ -8,6 +8,7 @@ import { pointerCheck } from "./live-pointer.ts";
 import { besideCheck } from "./live-beside.ts";
 import { linkedCheck } from "./live-linked.ts";
 import { olderCheck } from "./live-older.ts";
+import { harmCheck } from "./live-harm.ts";
 import { talkCheck } from "./live-talk.ts";
 import { escapeGaps } from "./outer-escape.ts";
 import { outerCheck } from "./outer.ts";
@@ -28,6 +29,7 @@ export const commands: Record<string, Command> = {
         talkCheck,
         linkedCheck,
         olderCheck,
+        harmCheck,
         pointerCheck,
         liveCheck,
       ]) {
