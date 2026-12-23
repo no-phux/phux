@@ -1,7 +1,7 @@
 //! The unfinished 2.0 terminal UI: one session of a 2.0 server on this
 //! machine, drawn in the host's terminal.
 //!
-//! It attaches, draws the tab's blocks, types, resizes and
+//! It attaches, draws the tab's blocks, types, resizes, reads back and
 //! detaches. The records are [`phux_client::blocks::Link`]'s, what is on
 //! screen is [`phux_client_core::blocks::Own`]'s, and every view is an
 //! ordinary terminal drawn by the 1.x renderer. There is no bar, no menu and

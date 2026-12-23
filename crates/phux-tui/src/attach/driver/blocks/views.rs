@@ -4,12 +4,13 @@ use phux_client_core::blocks::Measure;
 use phux_core::block::{BlockKey, RunState};
 use phux_protocol::ids::StreamId;
 use phux_protocol::input::InputEvent;
-use phux_protocol::v2::Size;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::server::{EndWhy, Failed, ToClient, ViewOpened};
-use phux_protocol::v2::terminal::{act_of, event_bytes};
+use phux_protocol::v2::terminal::{act_of, event_bytes, older_bytes};
+use phux_protocol::v2::{Data, Size};
 
 use super::face::{Face, Fault};
+use super::keys::By;
 use super::pane::{Of, Pane, View};
 use super::{draw, note, pane};
 use crate::attach::driver::viewport::resize_cell_px;
@@ -210,6 +211,24 @@ impl Face {
                 put.await?;
             }
             View::Open { .. } | View::None | View::Over => {}
+        }
+        Ok(())
+    }
+
+    /// Move through what a block showed before, and ask for what is older
+    /// than what is here.
+    pub(super) async fn scroll(&mut self, key: BlockKey, by: By) -> Result<(), Fault> {
+        let Some(pane) = self.panes.get_mut(&key) else {
+            return Ok(());
+        };
+        let wants_older = pane.scroll(by);
+        let view = pane.view;
+        self.redraw();
+        if let (true, View::Open { stream, .. }) = (wants_older, view)
+            && self.away.is_none()
+        {
+            let bytes = Data(older_bytes(0));
+            self.link.send(ask::ViewUp { stream, bytes }).await?;
         }
         Ok(())
     }

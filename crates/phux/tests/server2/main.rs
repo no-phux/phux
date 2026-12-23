@@ -13,6 +13,7 @@ mod attach;
 mod away;
 mod client;
 mod desk;
+mod history;
 mod input;
 mod life;
 mod place;

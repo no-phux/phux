@@ -6,11 +6,12 @@ use std::io::{self, Write as _};
 use std::pin::Pin;
 use std::time::Duration;
 
+use phux_client::attach::input::make_named_key;
 use phux_client::blocks::{Link, LinkError};
 use phux_client_core::blocks::{Area, Own, Tiles};
 use phux_core::block::BlockKey;
 use phux_protocol::input::InputEvent;
-use phux_protocol::input::key::{KeyAction, PhysicalKey};
+use phux_protocol::input::key::{KeyAction, ModSet, PhysicalKey};
 use phux_protocol::input::mouse::{MouseAction, MouseEvent};
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::server::ToClient;
@@ -20,7 +21,7 @@ use tokio::time::Instant;
 
 use super::away::{Back, rejoin};
 use super::draw::Frame;
-use super::keys::{self, Does, Keys, Pointer};
+use super::keys::{self, By, Does, Keys, Pointer};
 use super::pane::Pane;
 use super::{Left, Place, broken};
 use crate::attach::driver::terminal::{RawModeGuard, install_panic_hook_once};
@@ -317,6 +318,8 @@ impl Face {
                 (Does::Detach, _) if self.away.is_some() => return Ok(Some(Left::Away)),
                 (Does::Detach, _) => return Ok(Some(Left::Detached)),
                 (Does::Type, Some(focus)) => self.type_in(focus, event).await?,
+                (Does::Scroll(by), Some(focus)) => self.scroll(focus, by).await?,
+                (Does::Return, Some(focus)) => self.come_back(focus),
                 (Does::Tab(_) | Does::Look(_), Some(_)) => {
                     self.look(does);
                     if !self.settle().await? {
@@ -336,7 +339,18 @@ impl Face {
         {
             return Ok(());
         }
+        // Whoever types wants to see it.
+        if matches!(event, InputEvent::Key(_) | InputEvent::Paste(_)) {
+            self.come_back(focus);
+        }
         self.put(focus, event).await
+    }
+
+    fn come_back(&mut self, block: BlockKey) {
+        let pane = self.panes.get_mut(&block);
+        if pane.is_some_and(Pane::come_back) {
+            self.redraw();
+        }
     }
 
     /// Show another tab, or give another block the keyboard.
@@ -369,6 +383,9 @@ impl Face {
         let Some((block, routed)) = to else {
             return Ok(());
         };
+        if let Some(lines) = keys::wheel(&event) {
+            return self.wheel(block, lines, routed).await;
+        }
         let presses = event.action == MouseAction::Press && keys::is_button(&event);
         if presses && self.focus != Some(block) {
             if let Some(view) = self.link.mirror().view() {
@@ -377,5 +394,38 @@ impl Face {
             self.settle().await?;
         }
         self.put(block, routed).await
+    }
+
+    /// The wheel is the program's if it asked for the pointer. One that has
+    /// the screen to itself may want arrow keys. Else it moves through what
+    /// the block showed before.
+    async fn wheel(
+        &mut self,
+        block: BlockKey,
+        lines: isize,
+        routed: InputEvent,
+    ) -> Result<(), Fault> {
+        let Some(seen) = self.panes.get(&block).and_then(Pane::seen) else {
+            return Ok(());
+        };
+        if !seen.is_back() {
+            if seen.takes_pointer() {
+                return self.put(block, routed).await;
+            }
+            if seen.wheel_is_arrows() {
+                let up = lines < 0;
+                let arrow = if up {
+                    PhysicalKey::ArrowUp
+                } else {
+                    PhysicalKey::ArrowDown
+                };
+                for _ in 0..lines.unsigned_abs() {
+                    let key = make_named_key(arrow, ModSet::empty());
+                    self.put(block, InputEvent::Key(key)).await?;
+                }
+                return Ok(());
+            }
+        }
+        self.scroll(block, By::Lines(lines)).await
     }
 }
