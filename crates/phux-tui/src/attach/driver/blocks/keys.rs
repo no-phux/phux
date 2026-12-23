@@ -82,6 +82,11 @@ impl Pointer {
         self.held.is_some()
     }
 
+    /// It is for something else now, which hears when it is let go.
+    pub(super) const fn taken(&mut self) {
+        self.held = None;
+    }
+
     /// Whose it is, and the event in that block's own pixels. `event` is in
     /// cells of the host. `extent` says how large what a block shows is, and
     /// `cell` how large a cell.

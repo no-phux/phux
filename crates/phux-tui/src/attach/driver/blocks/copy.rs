@@ -81,6 +81,7 @@ impl Face {
             copy
         });
         let _ = self.dialog.overlays.handle_mouse(&event);
+        self.pointer.taken();
         true
     }
 
