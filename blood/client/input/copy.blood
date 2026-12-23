@@ -108,16 +108,19 @@ fn CopyKeys.take(mut k: CopyKeys, mut copy: bphux.state.Copy, move text: str) ->
 
 fn CopyKeys.search(mut k: CopyKeys, mut copy: bphux.state.Copy, mut eye: Eye, t: vt.Terminal, back: bool) {
     if k.searched.is_empty() { return }
-    let .Some(hit) = find(t, k.searched, copy.cursor, back) else { return }
+    let .Some(hit) = find(t, k.searched, copy.cursor, back) else { copy.missed = true; return }
     k.selecting = false
     copy.shape = .Char
     copy.cursor = bphux.state.Pos { row: hit.abs_row, col: hit.start_col }
     copy.anchor = .Some(bphux.state.Pos { row: hit.abs_row, col: std.num.max(hit.end_col, hit.start_col + 1) - 1 })
-    if hit.abs_row < eye.top() || hit.abs_row >= eye.top() + eye.rows {
-        // The hit goes to the middle, with as much around it as there is.
-        let top = hit.abs_row - std.num.min(hit.abs_row, eye.rows / 2)
-        eye.scroll = eye.history - std.num.min(top, eye.history)
-    }
+    eye.show(hit.abs_row)
+}
+
+/// Brings `row` into view, in the middle with as much around it as there is.
+fn Eye.show(mut e: Eye, row: u64) {
+    if row >= e.top() && row < e.top() + e.rows { return }
+    let top = row - std.num.min(row, e.rows / 2)
+    e.scroll = e.history - std.num.min(top, e.history)
 }
 
 fn CopyKeys.type_search(mut k: CopyKeys, mut copy: bphux.state.Copy, mut eye: Eye, t: vt.Terminal, key: bphux.state.Key) {
@@ -141,6 +144,7 @@ fn CopyKeys.type_search(mut k: CopyKeys, mut copy: bphux.state.Copy, mut eye: Ey
 }
 
 fn CopyKeys.key(mut k: CopyKeys, mut copy: bphux.state.Copy, mut eye: Eye, t: vt.Terminal, pressed: bphux.state.Key) -> CopyDo {
+    copy.missed = false
     if copy.typing { k.type_search(mut copy, mut eye, t, pressed); return .Stay }
     let key = pressed.clone()
     for r in k.remaps {

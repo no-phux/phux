@@ -35,7 +35,7 @@ fn Rig.new(config: str) -> Rig {
 fn Rig.settle(mut r: Rig) {
     while r.input.next(r.core.client, r.screen, r.now) is .Some(acts) {
         for a in acts {
-            if !(a is .ResizePane { .. } || a is .SetRatio { .. } || a is .MoveTab { .. } || a is .RenameTab { .. }) { r.core.act(a) }
+            if !(a is .ResizePane { .. } || a is .SetRatio { .. } || a is .MoveTab { .. } || a is .RenameTab { .. } || a is .MovePane { .. }) { r.core.act(a) }
             r.did.push(a.clone())
         }
     }

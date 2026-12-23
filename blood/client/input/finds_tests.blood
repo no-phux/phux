@@ -1,0 +1,50 @@
+namespace bphux.input
+
+fn joined(rows: Vec<str>) -> str {
+    let out = ""
+    for r in rows { out.push("${r}\n") }
+    out
+}
+
+/// The Rust client's own case (run_action/urls.rs).
+test "links are found last first, without the punctuation after them" {
+    let text = "see https://a.example/x?y=1, then (http://b.example/p).\nagain https://a.example/x?y=1 and \"https://c.example\" httpd http://nodot"
+    std.test.assert_eq("links", joined(links(text)), "https://c.example\nhttp://b.example/p\nhttps://a.example/x?y=1\n")
+    std.test.assert_eq("none", links("nothing here").len(), 0)
+    std.test.assert_eq("letters", joined(links("https://é.example/ü)")), "https://é.example/ü\n")
+}
+
+/// The Rust client's own cases (crates/phux-client/src/search.rs).
+test "lines count up from the last one with text" {
+    let t = vt.Terminal.new(8, 20)
+    t.feed_str("err one\r\nok\r\nerr err\r\n$ ")
+    let said = ""
+    for f in lines_with(t, "err") { said.push("${f.up} ${f.line} ${f.hit.start_col}\n") }
+    std.test.assert_eq("lines ${said}", said, "1 err err 4\n3 err one 0\n")
+}
+
+test "a wrapped line is found once" {
+    let t = vt.Terminal.new(8, 10)
+    t.feed_str("a needle and a needle\r\nlast")
+    let found = lines_with(t, "needle")
+    std.test.assert_eq("lines ${found.len()}", found.len(), 1)
+    std.test.assert_eq("line ${found[0].line}", found[0].line, "a needle and a needle")
+    std.test.assert_eq("up ${found[0].up}", found[0].up, 1)
+}
+
+test "one pane keeps at most its share" {
+    let t = vt.Terminal.new(50, 20)
+    for _ in 0..40u64 { t.feed_str("hit\r\n") }
+    std.test.assert_eq("lines", lines_with(t, "hit").len(), FOUND_PER_PANE)
+}
+
+fn many(s: str, n: u64) -> str {
+    let out = ""
+    for _ in 0..n { out.push(s) }
+    out
+}
+
+test "a long line is cut around the match" {
+    std.test.assert_eq("cut", clipped("${many("a", 100)}needle${many("é", 100)}", "needle"), "…${many("a", 60)}needle${many("é", 60)}…")
+    std.test.assert_eq("whole", clipped("  é needle ", "needle"), "é needle")
+}

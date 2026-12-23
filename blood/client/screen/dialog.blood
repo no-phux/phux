@@ -108,6 +108,7 @@ fn wording(ask: bphux.state.Ask) -> (str, str, str) {
         .RenameSession => ("Rename session", "Rename", "Session name"),
         .RenamePane => ("Rename pane", "Rename", "Pane name"),
         .NewSession => ("New session", "Create", "Session name"),
+        .FindInPanes => ("Find in all panes", "Find", "Text to find"),
     }
 }
 

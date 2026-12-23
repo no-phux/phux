@@ -29,7 +29,7 @@ fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay
             if k.mods & (CTRL | ALT | SUPER) != 0 { return }
             if k.text == "y" || k.text == "Y" {
                 i.out.push(.Dismiss)
-                i.start(yes.clone())
+                i.start(c, yes.clone())
             } else if k.text == "n" || k.text == "N" || k.code == K_ENTER { i.out.push(.Dismiss) }
         },
         .Prompt { ask, text, cursor } => {
@@ -37,11 +37,13 @@ fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay
                 i.out.push(.Dismiss)
                 let name = text.trim()
                 if name.is_empty() { return }
+                // The blanks around a text to find are part of it.
+                if ask == .FindInPanes { i.start(c, found_menu(c, text)); return }
                 i.out.push(match ask {
                     .RenameTab => .RenameTab { name },
                     .RenameSession => .RenameSession { name },
                     .RenamePane => .RenamePane { name },
-                    .NewSession => .NewSession { name },
+                    .NewSession | .FindInPanes => .NewSession { name },
                 })
                 return
             }
@@ -55,7 +57,7 @@ fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay
             if k.code == K_ENTER {
                 if left.is_empty() { return }
                 i.out.push(.Dismiss)
-                i.start(rows[left[at]].action.clone())
+                i.start(c, rows[left[at]].action.clone())
                 return
             }
             let to: Option<u64> = match k.code {
@@ -96,7 +98,7 @@ fn Input.overlay_press(mut i: Input, c: bphux.state.Client, o: bphux.state.Overl
             if !yes { i.out.push(.Dismiss); return }
             if o is .Confirm { yes: act, .. } {
                 i.out.push(.Dismiss)
-                i.start(act.clone())
+                i.start(c, act.clone())
             } else { i.overlay_key(c, o, named(K_ENTER, 0)) }
         },
         .Overlay => {},
