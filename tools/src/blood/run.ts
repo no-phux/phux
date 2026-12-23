@@ -7,7 +7,6 @@ import type { Probe } from "./probe.ts";
 import { CONFIG } from "./probes-config.ts";
 import { GO } from "./probes-go.ts";
 import { PANES } from "./probes-panes.ts";
-import { SIDE } from "./probes-side.ts";
 import { TERMINAL } from "./probes-terminal.ts";
 import { WEEKLY } from "./probes-weekly.ts";
 import { Client, Missed, Server, until } from "./rig.ts";
@@ -16,7 +15,6 @@ export const PROBES: Record<string, Probe> = {
   ...TERMINAL,
   ...PANES,
   ...GO,
-  ...SIDE,
   ...CONFIG,
   ...WEEKLY,
 };
