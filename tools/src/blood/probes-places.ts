@@ -54,6 +54,7 @@ export const PLACES: Record<string, Probe> = {
       await until(async () => (await c.server.tabs(c.session)) === 2, "a second tab", {
         show: c.screen,
       });
+      await c.loses("ready");
       c.line("pwd | tail -c 7");
       await c.sees("/attic");
     },

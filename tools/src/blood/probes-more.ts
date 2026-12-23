@@ -69,6 +69,8 @@ export const MORE: Record<string, Probe> = {
       } finally {
         process.kill(-c.pid(), "SIGCONT");
       }
+      const skipped = /pump\.gap_resync +[1-9]/.test(await c.server.run("perf"));
+      expect(skipped, "the server to have skipped output for the client");
       await c.sees("599999", "600000", "all-out");
       await focused(c, "caught-up");
       await c.sees("caught-up");
@@ -119,7 +121,7 @@ export const MORE: Record<string, Probe> = {
       c.line("clear; echo first second");
       await until(async () => (await c.screen()).includes("first second\n"), "the line");
       await answered(c, async () => c.leader("["));
-      // The selection from "first" is dropped, and copy mode goes on to make another.
+      // The first selection is dropped, and copy mode goes on to make another.
       for (const key of ["k", "0", "v", "w", "\x07", "v", "$", "y"]) {
         c.type(key);
         await Bun.sleep(100);

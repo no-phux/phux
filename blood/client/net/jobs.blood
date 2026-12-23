@@ -15,6 +15,9 @@ linear struct Job {
     started_ns: u64,
     limit_ns: u64,
     most: u64,
+    /// What it is still to read, and whether its input ends after that.
+    unsent: std.bytes.Bytes,
+    hangs_up: bool = false,
 }
 
 /// How a job ended. `status` is `.None` for one that was stopped, by a signal or here: `late`, or
@@ -36,6 +39,8 @@ struct Task {
     errors: bool = false,
     /// A program that has printed this much is stopped.
     most: u64 = 1048576,
+    /// It is written to while it runs: `Jobs.tell`.
+    listens: bool = false,
 }
 
 /// Starts `t`. False when the program cannot be started.
@@ -44,10 +49,10 @@ fn Jobs.start(mut j: Jobs, t: Task, now_ns: u64) -> bool needs { std.sys.Process
     let args: Vec<str> = []
     for i in 1..t.argv.len() { args.push(t.argv[i].clone()) }
     let cmd = std.sys.Command { program: t.argv[0].clone(), args, cwd: t.cwd.clone(), env: t.env.clone(), stdout: .Capture, stderr: .Null, timeout_ns: 0 }
-    let opts = std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: if t.errors { .Capture } else { .Null }, own_group: true, reset_sigpipe: true }
+    let opts = std.sys.SpawnOptions { stdin: if t.listens { .Pipe } else { .Null }, stdout: .Capture, stderr: if t.errors { .Capture } else { .Null }, own_group: true, reset_sigpipe: true }
     let child: Option<std.sys.IoChild> = try { .Some(std.sys.spawn_io(cmd, opts)?) } catch { std.sys.IoError { .. } => .None }
     let .Some(c) = move child else { return false }
-    j.all.push_linear(Job { child: move c, tag: t.tag, out: std.bytes.Bytes.new(), err: std.bytes.Bytes.new(), started_ns: now_ns, limit_ns: t.limit_ns, most: t.most })
+    j.all.push_linear(Job { child: move c, tag: t.tag, out: std.bytes.Bytes.new(), err: std.bytes.Bytes.new(), started_ns: now_ns, limit_ns: t.limit_ns, most: t.most, unsent: std.bytes.Bytes.new() })
     true
 }
 
@@ -68,6 +73,7 @@ fn Jobs.look(mut j: Jobs, now_ns: u64) -> Vec<Done> needs { std.sys.Process } {
     let out: Vec<Done> = []
     let keep = Vec.new_linear<Job>()
     while (try j.all.pop_linear()) is .Ok(job) {
+        job.write()
         let end = job.read()
         let late = now_ns >= job.started_ns + job.limit_ns
         if end is .Open && !late { keep.push_linear(move job) }
@@ -85,6 +91,27 @@ fn Jobs.look(mut j: Jobs, now_ns: u64) -> Vec<Done> needs { std.sys.Process } {
     }
     keep.drain_with { move x => j.all.push_linear(move x) }
     out
+}
+
+/// Writes as much of what waits as the job takes now. One that has closed its input is not told.
+fn Job.write(mut x: Job) needs { std.sys.Process } {
+    while x.unsent.len() > 0 {
+        let took: Option<u64> = try { .Some(x.child.write_some(x.unsent)?) } catch { std.sys.IoError { kind, .. } => if kind is .WouldBlock { return } else { .None } }
+        match took { .Some(n) => { x.unsent.consume(n) }, .None => { x.unsent.clear() } }
+    }
+    if x.hangs_up { x.hangs_up = false; x.child.close_stdin() }
+}
+
+/// Sends `line` to a job that listens, when it has room. `last` ends its input after that.
+fn Jobs.tell(mut j: Jobs, tag: u64, line: str, last: bool) {
+    let at = j.all.find_index { x => x.tag == tag }
+    if at is .Some(i) { j.all[i].unsent.push_str(line); if last { j.all[i].hangs_up = true } }
+}
+
+/// Takes what a running job has printed since the last time.
+fn Jobs.hear(mut j: Jobs, tag: u64) -> std.bytes.Bytes {
+    let at = j.all.find_index { x => x.tag == tag }
+    if at is .Some(i) { std.mem.take(mut j.all[i].out) } else { std.bytes.Bytes.new() }
 }
 
 @derive(Copy, Eq)

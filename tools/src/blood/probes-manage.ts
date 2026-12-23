@@ -90,7 +90,7 @@ export const MANAGE: Record<string, Probe> = {
     },
   },
   "report-all-movement": {
-    covers: ["frame:INPUT_MOUSE"],
+    covers: ["input:mouse"],
     async run(c) {
       await ready(c);
       c.line("printf '\\033[?1003h'; sleep 1; printf '\\033[?1003l'");
