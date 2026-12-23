@@ -67,7 +67,7 @@ fn Core.pane_frame(mut c: Core, i: u64, kind: u8, body: [u8]) {
         let id = c.client.panes[i].id.clone()
         for text in c.client.panes[i].scan.feed(bphux.field(body, 3) ?? b"") { c.program_copy(id, text) }
     }
-    if kind == bphux.BOOTSTRAP_READY { c.client.panes[i].scroll = 0 }
+    if kind == bphux.BOOTSTRAP_READY { c.client.panes[i].scroll = 0; c.loose = true }
     if !c.client.panes[i].replica.failure.is_empty() {
         // Start over from a fresh screen.
         c.client.panes[i].replica.failure = ""

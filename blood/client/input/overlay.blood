@@ -87,6 +87,11 @@ fn Input.overlay_press(mut i: Input, c: bphux.state.Client, o: bphux.state.Overl
         if hit is .Pane { pane, .. } && button == B_LEFT { i.out.push(.FocusPane { pane: pane.clone() }) }
         return
     }
+    if o is .SidebarCursor { .. } {
+        i.out.push(.Dismiss)
+        if button == B_LEFT { i.choose(c, hit) }
+        return
+    }
     if o is .Link { .. } { i.out.push(link_press(hit, button)); return }
     match hit {
         .Row { index } => {
