@@ -1,0 +1,36 @@
+namespace bphux.screen
+
+fn said(right: str) -> str {
+    let line = Look.read("[status]\nright = [${right}]\n", Outer {}).problem
+    line.replace("config error: ", "").replace(" (run: phux config check)", "").replace("invalid option for widget ", "")
+}
+
+test "the shipped bar and every option it documents are in order" {
+    assert Look.read("", Outer {}).problem == ""
+    assert said("\"spacer\", { kind = \"exec\", command = [\"uptime\"], interval = \"30s\", parse-ansi = false, max-cols = 90 }") == ""
+    assert said("{ kind = \"button\", action = \"new-window\", style = { bold = true } }, { kind = \"cwd\", truncate = 12 }") == ""
+}
+
+test "a mistake in a widget is told in the Rust client's words" {
+    assert said("{ kind = \"clock\", format = \"%H\" }") == "unknown widget kind: clock"
+    assert said("{ kind = \"time\", formt = \"%H\" }") == "time: unknown option `formt` (did you mean `format`?)"
+    assert said("{ kind = \"time\", zebra = 1, quite-else = 2 }") == "time: unknown option `quite-else`"
+    assert said("{ kind = \"time\", format = 3 }") == "time: `format` must be a string, got integer"
+    assert said("\"text\"") == "text: `value` is required — a `text` widget with nothing to render is always a mistake"
+    assert said("{ kind = \"button\" }") == "button: `action` is required"
+    assert said("{ kind = \"button\", action = \"focus-pane\" }") == "button: `action = \"focus-pane\"` is not an action a click can run (unknown, or it needs arguments)"
+    assert said("{ kind = \"exec\", command = [] }") == "exec: `command` must not be empty"
+    assert said("{ kind = \"exec\", command = \"x\", interval = true }") == "exec: `interval` must be a duration string (e.g. \"30s\") or a positive integer second count, got boolean"
+    assert said("{ kind = \"cwd\", truncate = 0 }") == "cwd: `truncate` must be > 0, got 0"
+    assert said("{ kind = \"exit\", min-cols = 90, max-cols = 20 }") == "exit: `min-cols` (90) is above `max-cols` (20), so this widget could never render"
+}
+
+test "a mistake takes the whole bar, and a press on it does nothing" {
+    let c = bphux.state.Client.new(80, 6)
+    c.connection = .Attached
+    let s = Screen.new("[status]\nright = [\"clock\"]\n[sidebar]\nrail = false\n", Outer {})
+    let f = s.frame(c, 0)
+    assert f.row_text(0).trim() == "config error: unknown widget kind: clock (run: phux config check)"
+    assert f.at(79, 0).style != f.at(79, 1).style
+    for x in 0..80 { assert s.hit(c, x, 0) is .Nothing }
+}

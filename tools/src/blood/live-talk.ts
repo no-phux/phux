@@ -38,6 +38,7 @@ id = "babble"
 title = "Babble"
 keys = "B"
 command = ["sh", "-c", "echo so and so"]
+shortcut = "ctrl+alt+b"
 protocol = "stdio-v1"
 [[panes]]
 id = "view"
@@ -179,7 +180,7 @@ export async function talkCheck(
     keys("Escape");
     await step("an action's tab goes with it", () => server.panes(WORK).length === 1);
 
-    keys("C-a", "B");
+    keys("C-M-b");
     await step("one that says nonsense is stopped, and that is said", () =>
       text().includes("Plugin action ended"),
     );

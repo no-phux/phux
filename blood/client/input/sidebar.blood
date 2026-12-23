@@ -52,6 +52,8 @@ fn Input.choose(mut i: Input, c: bphux.state.Client, hit: bphux.screen.Hit) {
         .Session { name } => i.out.push(.SwitchSession { name: name.clone() }),
         .Button { action } => i.run(c, focus_of(c), Named.bare(canonical_action(action))),
         .Scope { scope } => i.out.push(.ShowAgents { scope }),
+        .Far { session, pane } => i.travel(c, pane, session, "", 0),
+        .Project { key } => i.out.push(.FoldProject { key: key.clone() }),
         .Divider { .. } | .Row { .. } | .Answer { .. } | .Overlay | .Nothing => {},
     }
 }

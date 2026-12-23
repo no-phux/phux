@@ -29,6 +29,7 @@ use crate::render::theme::{Depth, Outer};
 use crate::test_util::window;
 
 mod badges;
+mod groups;
 mod marks;
 mod overlays;
 
@@ -107,6 +108,8 @@ enum Over {
     Held,
     /// Agents in the other session, and what plugins add to the sidebar.
     Peers,
+    /// Sessions of the same project together.
+    Groups,
     /// Commands' output and an exit code in the bar.
     Feeds,
     /// A command that failed in a box over the panes.
@@ -376,6 +379,9 @@ fn painters(scene: &Scene, theme: &Theme) -> Outcome<(StatusBarPainter, SidebarP
     );
     if scene.over == Over::Peers {
         badges::peers(&mut strip);
+    } else if scene.over == Over::Groups {
+        groups::roster(&mut strip);
+        strip.set_agents(groups::agents());
     }
     Ok((bar, strip))
 }
@@ -492,7 +498,13 @@ fn frame(scene: &Scene) -> Outcome<RenderedFrame> {
             marks::numbers(&mut frame, &rects, &theme)?;
         }
         Over::Popup => marks::popup(&mut frame, content, &theme)?,
-        Over::Nothing | Over::Alarm | Over::Held | Over::Down | Over::Peers | Over::Feeds => {}
+        Over::Nothing
+        | Over::Alarm
+        | Over::Held
+        | Over::Down
+        | Over::Peers
+        | Over::Groups
+        | Over::Feeds => {}
     }
     Ok(frame)
 }
@@ -599,6 +611,10 @@ fn the_blood_client_is_given_these_frames() -> Outcome<()> {
         ("golden_data_tests.blood", source(drawn(scenes())?)),
         ("golden_more_tests.blood", source(drawn(more_scenes())?)),
         ("golden_marks_tests.blood", source(drawn(marked_scenes())?)),
+        (
+            "golden_groups_tests.blood",
+            source(drawn(groups::scenes())?),
+        ),
         ("golden_keys_tests.blood", source(overlays::keys()?)),
         ("golden_places_tests.blood", source(overlays::places()?)),
         ("golden_boxes_tests.blood", source(overlays::boxes()?)),
