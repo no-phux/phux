@@ -144,6 +144,7 @@ fn Ui.errand_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) {
     }
     match e.then {
         .SayLast => { if !last.is_empty() { core.say(.Info, last) } },
+        .SayAfter { before } => core.say(.Info, "${before}${last}"),
         .GoToSession => {
             let name = json_words(d.out, "session", "")
             if name.is_empty() { core.say(.Failure, reason(e.failed, "phux named no session")) } else { core.act(.SwitchSession { name }) }

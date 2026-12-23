@@ -28,6 +28,8 @@ linear struct Ui {
     acting: Vec<(u64, bphux.state.PluginRun)> = [],
     actions: u64 = 0,
     renew: Renew = .No,
+    /// The project groups folded in the sidebar.
+    folded: Vec<str> = [],
 }
 
 /// A new config waits for the plugins it turns on, so that nothing is seen with half of it.
@@ -51,6 +53,7 @@ fn Ui.open() -> Ui needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     ui.input.problems = move problems
     ui.look.keys(ui.input)
     ui.new_commands()
+    ui.folded = read_folded(ui.state)
     ui
 }
 
@@ -91,6 +94,7 @@ fn Ui.settle(ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env } {
     core.client.home = var("HOME")
     core.client.plugins = ui.plugins.clone()
     core.client.outputs = ui.outputs.clone()
+    core.client.collapsed = ui.folded.clone()
     core.state_dir = ui.state.clone()
     core.copies = may(config_word(ui.look.config, "defaults", "clipboard-write") ?? "allow")
     core.reads = may(config_word(ui.look.config, "defaults", "clipboard-read") ?? "deny")
@@ -133,6 +137,7 @@ fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sy
         if changes { ui.dirty = true; ui.pace.changed() }
         if core.reload { break }
     }
+    if std.mem.take(mut core.folded) { ui.folded = core.client.collapsed.clone(); write_folded(ui.state, ui.folded) }
 }
 
 /// Reads the config again when it was asked to and the plugins are known.
