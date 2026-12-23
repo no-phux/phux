@@ -61,6 +61,9 @@ fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
             } }
             .Some(.Say { text: "no pane @${n} in this session" })
         },
+        // Its program keeps running, in no tab.
+        "close-view" => if focus is .Some(p) { .Some(.HidePane { pane: p.clone() }) } else { .None },
+        "reopen-views" => .Some(.ShowHidden),
         "focus-direction" => if direction_of(a) is .Some(to) { .Some(.FocusDirection { to }) } else { .Some(unsupported("focus-direction without a direction")) },
         "resize-pane" => {
             let .Some(to) = direction_of(a) else { return .Some(unsupported("resize-pane without a direction")) }

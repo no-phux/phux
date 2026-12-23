@@ -8,7 +8,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../../../.." && pwd)"
-work="${PHUX_GOLDEN_DIR:-$root/target/input-golden}"
+work="$root/target/input-golden"
 mkdir -p "$work/src" "$work/core/src"
 cp "$here/main.rs" "$work/src/main.rs"
 cp "$root/crates/phux-client/src/attach/input.rs" "$work/src/input.rs"
