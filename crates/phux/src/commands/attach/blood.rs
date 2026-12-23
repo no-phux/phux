@@ -65,11 +65,7 @@ pub(super) async fn attach(
 
 /// The client's command line, or what this attach asks for that the client
 /// has no way to be told.
-fn arguments(
-    dial: &Dial,
-    target: &AttachTarget,
-    recording: bool,
-) -> Result<Vec<OsString>, String> {
+fn arguments(dial: &Dial, target: &AttachTarget, recording: bool) -> Result<Vec<OsString>, String> {
     let Dial::Uds(socket) = dial else {
         return Err("it only attaches to a server on this machine".to_owned());
     };
