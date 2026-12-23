@@ -10,6 +10,7 @@ use phux_config::parse_with_defaults;
 
 use phux_core::screen::{CellColor, RenderedFrame};
 use phux_protocol::ids::ResourceId;
+use phux_protocol::wire::frame::PaneUnseen;
 use ratatui::buffer::Buffer;
 
 use crate::attach::chrome_ctx::ChromeCtx;
@@ -306,14 +307,17 @@ fn painters(scene: &Scene, theme: &Theme) -> Outcome<(StatusBarPainter, SidebarP
     };
     let config = parse_with_defaults(&text, std::path::Path::new("golden.toml"))?;
     let branch = |name: &str| (scene.over == Over::Peers).then(|| name.to_owned());
+    let unseen = |mark| (scene.over == Over::Peers).then_some(mark);
     let windows = vec![
         WindowInfo {
             branch: branch("main"),
+            unseen: unseen(PaneUnseen::Bell),
             exited: scene.exited.then(|| "3".to_owned()),
             ..window("edit", true)
         },
         WindowInfo {
             branch: branch("too-long-for-it"),
+            unseen: unseen(PaneUnseen::Finished),
             attention: true,
             badge: Some(badge(theme)),
             ..window("logs", false)
@@ -337,8 +341,14 @@ fn painters(scene: &Scene, theme: &Theme) -> Outcome<(StatusBarPainter, SidebarP
     let mut strip = SidebarPainter::new(*theme);
     strip.set_windows(windows);
     strip.set_agents(vec![
-        agent(0, "codex", AgentMetaState::Blocked),
-        agent(1, "claude", AgentMetaState::Working),
+        AgentEntry {
+            unseen: unseen(PaneUnseen::Output),
+            ..agent(0, "codex", AgentMetaState::Blocked)
+        },
+        AgentEntry {
+            unseen: unseen(PaneUnseen::Finished),
+            ..agent(1, "claude", AgentMetaState::Working)
+        },
     ]);
     strip.set_roster(
         [("work", true), ("home", false)]

@@ -45,6 +45,7 @@ test "overlays match the Rust client's" {
     bad.push(differences("confirm", covered(.Confirm { text: "End claude and what runs in it.", yes: end }, 80, 12), golden_confirm()))
     bad.push(differences("link", covered(asked("https://example.com/a/page?q=1", 0), 80, 14), golden_link()))
     bad.push(differences("long link", covered(asked("https://example.com/${"0123456789".repeat(40)}", 3), 60, 10), golden_link_long()))
+    bad.push(differences("rename", covered(.Prompt { ask: .RenameTab, text: "edit", cursor: 4, selected: true }, 80, 12), golden_rename()))
     let card = Frame.new(70, 16)
     card.clear(70, 16)
     let keys = Screen.new("", Outer {})

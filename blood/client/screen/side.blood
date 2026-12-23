@@ -22,7 +22,7 @@ enum SideRow {
     NewTab,
 }
 
-struct Agent { pane: bphux.state.PaneId, tab: str, name: str, state: State }
+struct Agent { pane: bphux.state.PaneId, tab: str, name: str, state: State, unseen: Option<bphux.state.UnseenMark> = .None }
 
 struct SideData {
     /// Those the filter lets through.
@@ -46,13 +46,16 @@ fn side_data(c: bphux.state.Client) -> SideData {
         for s in c.tabs[i].root.slots() {
             for e in s.entries {
                 let .Some(p) = c.pane(e.pane) else { continue }
-                if p.agent.is_empty() { continue }
-                let state = pane_state(p) ?? .Unknown
+                // A script that asks waits for a person too, and is listed by what runs there.
+                let asks = p.ask is .Some(_)
+                if p.agent.is_empty() && !asks { continue }
+                let state: State = if asks { .NeedsYou } else { pane_state(p) ?? .Unknown }
+                let name = if p.agent.is_empty() { work_name(p, "") } else { p.agent.clone() }
                 d.any = true
                 if state == .NeedsYou { d.waiting += 1 }
                 if state == .Done { d.done += 1 }
                 if c.agents_shown == .NeedsYou && state != .NeedsYou && state != .Done { continue }
-                d.agents.push(Agent { pane: p.id.clone(), tab: d.tabs[i].name.clone(), name: p.agent.clone(), state })
+                d.agents.push(Agent { pane: p.id.clone(), tab: whereabouts(c.tabs[i], p), name, state, unseen: unseen_of(c, p) })
             }
         }
     }
@@ -295,12 +298,14 @@ fn light_row(mut f: Frame, look: Look, r: bphux.state.Rect, row: u64) {
 }
 
 fn draw_agent(mut f: Frame, t: Theme, a: Agent, x: u64, y: u64, w: u64, under: vt.Style) {
-    let room = w - std.num.min(w, 2)
+    let mark = unseen_piece(t, a.unseen, .Some(a.state))
+    let room = w - std.num.min(w, if mark is .Some(_) { 4 } else { 2 })
     let name_w = width(a.name) + 1
     let budget = std.num.max(room - std.num.min(room, name_w), room / 2)
     let place = clip(a.tab, budget)
     let rest = room - std.num.min(room, width(place) + 1)
     let left: Vec<Piece> = [inked("${t.mark(a.state)} ", t.state_style(a.state)), inked(place, t.fg(TEXT))]
+    if mark is .Some(m) { left.push(inked(" ${m.text}", m.style)) }
     let right: Vec<Piece> = []
     let name = clip(a.name, rest)
     if !name.is_empty() { right.push(inked(name, t.fg(DIM))) }
@@ -345,7 +350,8 @@ fn draw_side_tab(mut f: Frame, t: Theme, d: SideData, index: u64, x: u64, y: u64
         ink = t.bold(ATTENTION)
     }
     let after: Vec<Piece> = []
-    if info.bell { after.push(inked(" ${t.mark(.Bell)}", t.fg(ATTENTION))) }
+    let shown: Option<State> = if info.attention { .Some(.NeedsYou) } else { info.state }
+    if unseen_piece(t, info.unseen, shown) is .Some(m) { after.push(inked(" ${m.text}", m.style)) }
     if info.ended is .Some(e) {
         let failed = e.signal is .Some(_) || (e.status ?? 0) != 0
         after.push(inked(ended_mark(t, e), if failed { t.bold(AGENT_FAILED) } else { t.fg(SIDEBAR_SECTION) }))

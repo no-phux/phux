@@ -1,0 +1,37 @@
+namespace bphux.input
+
+fn wishes(rows: [(str, str)]) -> Vec<Wish> { [Wish { plugin: "tools", action: r.0.clone(), keys: r.1.clone() } for r in rows] }
+
+/// The plugin action that the prefix and then `keys` run, `-` for none.
+fn plugin_run(mut k: Keymap, keys: str) -> str {
+    let out = "-"
+    try {
+        for c in parse_chords("C-a ${keys}")? {
+            out = match k.press(c) { .Run { act } => act.str_arg("id") ?? "-", _ => "-" }
+        }
+    } catch { BadBinding { .. } => { return "bad" } }
+    k.reset()
+    out
+}
+
+test "a plugin gets the keys nobody has, and the config wins" {
+    let k = Keymap.read(["[keybindings.prefix-table]\n\"y\" = \"detach\"\n\"d\" = \"none\"\n\"m a\" = \"detach\"\n"])
+    k.bind_plugins(wishes([("free", "Y"), ("taken", "y"), ("unbound", "d"), ("under", "m"), ("beside", "m b"), ("bad", "Hyper-?-?"), ("late", "Y"), ("spelled", "S-y")]))
+    let got: Vec<str> = []
+    for keys in ["Y", "y", "d", "m a", "m b"] { got.push("${keys} ${plugin_run(mut k, keys)}") }
+    let all = std.text.join(got, ", ")
+    std.test.assert_eq(all, all, "Y free, y -, d -, m a -, m b beside")
+    // A list that changed replaces what the last one bound.
+    k.bind_plugins(wishes([("second", "Y")]))
+    assert plugin_run(mut k, "Y") == "second" && plugin_run(mut k, "m b") == "-"
+    k.bind_plugins([])
+    assert plugin_run(mut k, "Y") == "-"
+    assert Keymap.read([]).unbound.is_empty()
+}
+
+test "a plugin's key is listed after the prefix" {
+    let k = Keymap.read([])
+    k.bind_plugins(wishes([("summarize", "Y")]))
+    assert k.keys_for("plugin-action", "id=summarize plugin=tools") == "C-a Y"
+    assert k.hints().any({ h => h.keys == "Y" && h.label.contains("summarize") })
+}

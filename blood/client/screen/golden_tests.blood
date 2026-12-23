@@ -142,6 +142,7 @@ fn staged(s: Scene) -> Vec<str> {
     c.panes.push(pane_with(4, 80, 24, ""))
     c.panes[c.panes.len() - 1].agent = "codex"
     c.panes[c.panes.len() - 1].agent_state = "blocked"
+    c.panes[c.panes.len() - 1].ask = .Some(bphux.state.Question { id: "1", text: "Go on?" })
     c.panes.push(pane_with(5, 80, 24, ""))
     c.panes[c.panes.len() - 1].agent = "claude"
     c.panes[c.panes.len() - 1].agent_state = "working"
@@ -159,6 +160,8 @@ fn staged(s: Scene) -> Vec<str> {
         .Peers => {
             c.tabs[0].branch = "main"
             c.tabs[1].branch = "too-long-for-it"
+            let marks: Vec<(u64, bphux.state.UnseenMark)> = [(0, .Bell), (c.panes.len() - 2, .Output), (c.panes.len() - 1, .Finished)]
+            for (n, mark) in marks { c.unseen.push(bphux.state.Unseen { pane: c.panes[n].id.clone(), session: "work", mark, since_ns: 0 }) }
             c.sessions[1].blocked = 2
             c.sessions[1].finished = 1
             let here = c.panes[0].id.clone()

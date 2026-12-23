@@ -1,0 +1,23 @@
+/// Keys that plugins ask for, after the prefix. The config wins over them, and an earlier plugin over
+/// a later one (crates/phux-config/src/plugin/actions.rs, merge_plugin_bindings).
+namespace bphux.input
+
+/// An action of a plugin and the keys it would like, as a config writes them.
+struct Wish { plugin: str, action: str, keys: str }
+
+fn text_args(pairs: [(str, str)]) -> Vec<toml.Entry> { [toml.Entry { key: p.0.clone(), value: toml.Value.Str(p.1.clone()) } for p in pairs] }
+
+fn plugin_action(plugin: str, action: str) -> Named { Named { name: "plugin-action", args: text_args([("id", action.clone()), ("plugin", plugin.clone())]) } }
+
+/// Binds what can be bound, in place of all that an earlier call bound.
+fn Keymap.bind_plugins(mut k: Keymap, wishes: [Wish]) {
+    k.root.retain { b => !b.plugin }
+    for w in wishes {
+        let after = try { parse_chords(w.keys)? } catch { BadBinding { .. } => { continue } }
+        if after.is_empty() || k.unbound.contains(after) { continue }
+        let keys = [k.prefix].to_vec()
+        for c in after { keys.push(c) }
+        if k.root.any({ b => starts_with(b.keys, keys) || starts_with(keys, b.keys) }) { continue }
+        k.root.push(Binding { keys: move keys, act: plugin_action(w.plugin, w.action), plugin: true })
+    }
+}
