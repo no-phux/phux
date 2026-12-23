@@ -8,7 +8,7 @@ use phux_protocol::input::InputEvent;
 use phux_protocol::v2::terminal::read_event;
 use phux_resource::creator::{BlockPort, Input, InputVerdict};
 use phux_terminal_api::TerminalInput;
-use phux_terminal_api::actor::{EncodedInputRequest, WriteCompletion, WriteCompletionSink};
+use phux_terminal_api::actor::{EncodedInputRequest, Turn, WriteCompletion, WriteCompletionSink};
 use phux_terminal_api::input::{InputError, InputPort, LaneEncoder};
 use tokio::sync::mpsc;
 
@@ -25,6 +25,9 @@ const LEAST: usize = 64;
 struct Typed {
     what: What,
     operation: Option<OperationId>,
+    /// When it came in. A size that was asked for later does not go first
+    /// once the terminal has both.
+    turn: Turn,
     _room: Room,
 }
 
@@ -81,6 +84,7 @@ impl Queue {
         let typed = Typed {
             what,
             operation: input.operation,
+            turn: Turn::now(),
             _room: room,
         };
         let is_gone = self.typed.send(typed).is_err();
@@ -124,7 +128,7 @@ fn read(input: &Input) -> Result<What, InputVerdict> {
 pub(super) async fn write(input: InputPort, port: BlockPort, mut queue: Waiting) {
     let mut encoder = None;
     while let Some(typed) = queue.0.recv().await {
-        let credit = input.credits().take().await;
+        let credit = input.credits().take().await.since(typed.turn);
         let request = match typed.what {
             What::Bytes(bytes) => Ok(Some(EncodedInputRequest::legacy(bytes))),
             What::Event(event) => encode(&input, &mut encoder, &event),
@@ -174,5 +178,30 @@ fn verdict(became: WriteCompletion) -> InputVerdict {
         WriteCompletion::CanonicalLimitExceeded { limit } => {
             refused(format!("the program reads lines of at most {limit} bytes"))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use phux_resource::creator::{Input, InputAct};
+    use phux_terminal_api::actor::Turn;
+
+    use super::super::{TYPED, named};
+    use super::Queue;
+
+    #[test]
+    fn input_has_its_turn_from_when_it_came() {
+        let (queue, mut waiting) = Queue::new();
+        let input = Input {
+            operation: None,
+            act: InputAct::Typed,
+            format: named(TYPED),
+            body: "a".into(),
+            quiet_ms: None,
+        };
+        assert_eq!(queue.take(&input), None);
+        let later = Turn::now();
+        let typed = waiting.0.try_recv();
+        assert!(typed.is_ok_and(|typed| typed.turn < later));
     }
 }
