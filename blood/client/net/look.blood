@@ -1,0 +1,72 @@
+/// The drawing side of the loop: the config file, the terminal's colours, and the clock.
+namespace bphux.net
+
+struct Look {
+    screen: bphux.screen.Screen,
+    outer: bphux.screen.Outer,
+    config: str,
+    /// The second last drawn, for the clock.
+    second: i64 = 0,
+}
+
+/// The text of `$XDG_CONFIG_HOME/phux/config.toml`, or empty.
+fn config_text() -> str needs { std.sys.Env, std.sys.Fs } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let dir = std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? "${home}/.config"
+    std.sys.Fs.read_text("${dir}/phux/config.toml") ?? ""
+}
+
+fn Look.open() -> Look needs { std.sys.Env, std.sys.Fs } {
+    let locale = std.sys.Env.var_non_empty("LC_ALL") ?? std.sys.Env.var_non_empty("LC_CTYPE") ?? std.sys.Env.var("LANG") ?? ""
+    let outer = bphux.screen.Outer.from_env(var("NO_COLOR"), var("TERM"), var("COLORTERM"), locale, var("COLORFGBG"))
+    let config = config_text()
+    Look { screen: bphux.screen.Screen.new(config, outer), outer, config }
+}
+
+fn Look.reload(mut l: Look) needs { std.sys.Env, std.sys.Fs } {
+    l.config = config_text()
+    l.screen.restyle(l.config, l.outer)
+}
+
+/// Takes the terminal's answers about its own colours.
+fn Look.colors(mut l: Look, text: Option<bphux.screen.Rgb>, ground: Option<bphux.screen.Rgb>) {
+    if text == l.outer.foreground && ground == l.outer.background { return }
+    l.outer.foreground = text
+    l.outer.background = ground
+    l.screen.restyle(l.config, l.outer)
+}
+
+/// `[sidebar] enabled`, on unless the file turns it off.
+fn Look.sidebar(l: Look) -> bool {
+    let v = toml.parse(l.config) ?? { return true }
+    let .Some(s) = v.get_table("sidebar") else { return true }
+    s.get_bool("enabled") ?? true
+}
+
+/// Seconds since 1970.
+fn seconds() -> i64 needs { std.sys.Clock } {
+    let t = std.sys.Clock.wall()
+    t.ns / 1000000000
+}
+
+/// Draws what changed, and tells the server the sizes the drawing came to.
+fn Look.paint(mut l: Look, output: std.os.Fd, mut core: bphux.state.Core) needs { std.os.Libc, std.sys.Clock } fails { std.os.Errno } {
+    let out = std.mem.take(mut core.tty)
+    if core.placed || core.client.connection is .Lost { .. } {
+        if core.redraw { l.screen.reset() }
+        core.redraw = false
+        core.area = l.screen.area(core.client)
+        let tiling = l.screen.tiling(core.client)
+        if !tiling.too_small() {
+            let spots: Vec<bphux.state.Spot> = []
+            for p in tiling.tiles { spots.push(bphux.state.Spot { pane: p.pane.clone(), rect: p.rect }) }
+            core.fit(spots)
+        }
+        let zone = std.sys.Clock.zone_offset(std.sys.Clock.wall()) ?? 0
+        l.second = seconds()
+        l.screen.draw(core.client, l.second + zone, mut out)
+    }
+    if out.len() > 0 { std.os.write_all(output, out)? }
+}
+
+fn var(name: str) -> str needs { std.sys.Env } { std.sys.Env.var(name) ?? "" }
