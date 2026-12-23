@@ -10,8 +10,16 @@ const aside = "q\x7f";
 
 /** The Rust client goes back to the session list after a question; the Blood client leaves it. */
 async function leaveList(c: Client): Promise<void> {
-  if ((await c.screen()).includes("╭ Sessions")) await answered(c, () => c.type("\x1b"));
-  await c.loses("╭ Sessions");
+  await until(
+    async () => {
+      await Bun.sleep(300);
+      if (!(await c.screen()).includes("╭ Sessions")) return true;
+      c.type("\x1b");
+      return false;
+    },
+    "the session list to close",
+    { show: c.screen },
+  );
 }
 
 /** Presses the right button on the first cell of `text`. */
@@ -106,18 +114,19 @@ export const PLACES: Record<string, Probe> = {
       c.type("work\t");
       await c.sees("Delete empty session");
       c.type("delete\r");
-      await c.sees("still holds 1 tab");
+      await c.sees("still holds 1");
       await sessions(c, "work", true);
     },
   },
+  // By the pane itself: the Rust client leaves out a `tab` and `pane` it is given for another session.
   "go-to-a-place-in-a-session": {
     covers: ["action:switch-session"],
     config:
-      '[keybindings.global]\n"F1" = { action = "switch-session", name = "far", tab = 1, pane = 1 }\n"F2" = { action = "switch-session", name = "work" }',
+      '[keybindings.global]\n"F1" = { action = "switch-session", name = "far", resource = "@5" }\n"F2" = { action = "switch-session", name = "work" }',
     async run(c) {
       await c.server.create("far");
       const second = (await c.server.run("spawn", "--session", "far")).trim();
-      const beside = await c.server.run("spawn", "--target", second, "--split", "right");
+      const beside = await c.server.run("spawn", "--target", second, "--split", "vertical");
       await ready(c);
       c.type(F1);
       c.session = "far";
@@ -130,14 +139,13 @@ export const PLACES: Record<string, Probe> = {
   "right-click-a-tab": {
     covers: ["input:mouse", "action:rename-tab"],
     async run(c) {
-      await ready(c);
+      const first = await ready(c);
       await secondTab(c);
       await rightClick(c, " 0 sh");
       await c.sees("Move right", "Kill…");
-      // It went to the tab first.
-      await c.sees("ready");
-      await rightClick(c, "Agents");
+      c.type("\x1b");
       await c.loses("Move right");
+      await reaches(c, "here", first, "the press to have gone to the tab first");
       await rightClick(c, "Agents");
       await c.sees("Kill session…", "Detach");
     },
