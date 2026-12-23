@@ -62,7 +62,7 @@ export class Server {
     readonly phux: string,
     readonly folder: string,
     readonly env: Record<string, string>,
-    private readonly process: Bun.Subprocess,
+    private process: Bun.Subprocess,
   ) {}
 
   static async start(phux: string, folder: string): Promise<Server> {
@@ -84,17 +84,33 @@ export class Server {
     };
     // The login shell of whoever runs this would start otherwise.
     writeFileSync(join(folder, "config/phux/config.toml"), '[defaults]\nshell = "/bin/sh"\n');
-    const log = openSync(join(folder, "server.log"), "w");
-    const child = Bun.spawn([phux, "server", "--exit-after-idle", "120s"], {
+    const server = new Server(phux, folder, env, Server.spawn(phux, folder, env));
+    await server.answers();
+    return server;
+  }
+
+  private static spawn(phux: string, folder: string, env: Record<string, string>): Bun.Subprocess {
+    const log = openSync(join(folder, "server.log"), "a");
+    return Bun.spawn([phux, "server", "--exit-after-idle", "120s"], {
       env,
-      cwd: env.HOME,
+      cwd: join(folder, "home"),
       stdin: "ignore",
       stdout: log,
       stderr: log,
     });
-    const server = new Server(phux, folder, env, child);
-    await until(async () => (await server.try("ls", "-q")).code === 0, "the server to answer");
-    return server;
+  }
+
+  private async answers(): Promise<void> {
+    await until(async () => (await this.try("ls", "-q")).code === 0, "the server to answer");
+  }
+
+  /** Ends the server and every program in it, and starts one that leaves them ended. */
+  async restart(): Promise<void> {
+    await this.stop();
+    const config = join(this.folder, "config/phux/config.toml");
+    writeFileSync(config, `${readFileSync(config, "utf8")}\n[restore]\non-start = false\n`);
+    this.process = Server.spawn(this.phux, this.folder, this.env);
+    await this.answers();
   }
 
   async try(...args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {

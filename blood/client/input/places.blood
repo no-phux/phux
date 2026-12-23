@@ -23,13 +23,21 @@ fn shown(name: str) -> str {
 /// `path` for a shell, whatever is in it.
 fn shell_quoted(path: str) -> str { "'${path.replace("'", "'\\''")}'" }
 
+fn from_home(path: str, home: str) -> str {
+    let h = if home.ends_with("/") { home[..home.len() - 1].clone() } else { home.clone() }
+    if h.is_empty() || !path.starts_with(h) { return path.clone() }
+    let rest = path[h.len()..].clone()
+    if rest.is_empty() || rest.starts_with("/") { "~${rest}" } else { path.clone() }
+}
+
 fn child_of(dir: str, name: str) -> str { if dir.ends_with("/") { "${dir}${name}" } else { "${dir}/${name}" } }
 
 fn listing(path: str, host: str) -> bphux.state.Action { .ListFolder { path: path.clone(), host: host.clone() } }
 
 /// The list for one answer to `ListFolder`: this directory first, then the way up, then what is in
 /// it, dot directories last.
-pub fn folder(f: bphux.state.Folder) -> bphux.state.Action {
+/// `home` is the person's on this machine: a path on another is shown whole.
+pub fn folder(f: bphux.state.Folder, home: str) -> bphux.state.Action {
     let rows: Vec<bphux.state.Choice> = []
     let start: u64 = 0
     if f.refused is .Some(why) {
@@ -55,7 +63,7 @@ pub fn folder(f: bphux.state.Folder) -> bphux.state.Action {
         }
     }
     let on = if f.host.is_empty() { "" } else { " on ${f.host}" }
-    .Show { overlay: .Menu { title: "New tab in folder${on}", filter: "", chosen: start, rows, foot: shown(f.path) } }
+    .Show { overlay: .Menu { title: "New tab in folder${on}", filter: "", chosen: start, rows, foot: shown(if f.host.is_empty() { from_home(f.path, home) } else { f.path }) } }
 }
 
 /// Where `a` is about: its own `key`, else the directory the pane is in when it is on that machine.

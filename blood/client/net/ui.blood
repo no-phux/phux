@@ -118,7 +118,7 @@ fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sy
         if core.client.overlay is .None { core.act(bphux.input.found(f.text, f.panes)) }
         ui.dirty = true
     }
-    if std.mem.take(mut core.listed) is .Some(f) { core.act(bphux.input.folder(f)); ui.dirty = true }
+    if std.mem.take(mut core.listed) is .Some(f) { core.act(bphux.input.folder(f, core.client.home)); ui.dirty = true }
     while ((core.placed && ui.renew is .No) || now > ui.since_ns + PATIENCE_NS) && core.go is .None && !(core.client.connection is .Ended { .. }) {
         let .Some(acts) = ui.input.next(core.client, ui.look.screen, now) else { break }
         for a in acts { core.act(a) }
