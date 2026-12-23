@@ -99,6 +99,10 @@ fn resized(base_seq: u64) -> ResourceOutput {
     }
 }
 
+fn tell(output: &tokio::sync::broadcast::Sender<ResourceOutput>, what: ResourceOutput) {
+    assert!(output.send(what).is_ok(), "a pump listens");
+}
+
 /// The four frames a client gets for one.
 fn screen(generation: BootstrapId, base_seq: u64) -> Vec<Seen> {
     vec![
@@ -124,10 +128,8 @@ async fn output_right_after_a_resize_is_no_gap_while_the_new_screen_is_on_its_wa
         let mut client = spawn_two_pump_consumer(1, 0, 4, &output, &resize_tx);
         let second = next_bootstrap_id(two_pump_initial_generation());
 
-        output.send(resized(0)).expect("pump subscribed");
-        output
-            .send(live(1, std::time::Instant::now()))
-            .expect("pump subscribed");
+        tell(&output, resized(0));
+        tell(&output, live(1, std::time::Instant::now()));
         let_pumps_run().await;
         assert!(
             resize_rx.try_recv().is_err(),
@@ -143,10 +145,8 @@ async fn output_right_after_a_resize_is_no_gap_while_the_new_screen_is_on_its_wa
         );
         assert_quiet(&mut client, "the resized client").await;
 
-        output.send(resized(1)).expect("pump subscribed");
-        output
-            .send(live(2, std::time::Instant::now()))
-            .expect("pump subscribed");
+        tell(&output, resized(1));
+        tell(&output, live(2, std::time::Instant::now()));
         let request = resync_request_from(&mut resize_rx, &mut client).await;
         assert!(request.resync_only, "a client that takes nothing is behind");
         assert_eq!(
@@ -155,7 +155,10 @@ async fn output_right_after_a_resize_is_no_gap_while_the_new_screen_is_on_its_wa
         );
 
         drop(output);
-        assert!(client.task.await.expect("pump task").is_none());
+        assert!(
+            matches!(client.task.await, Ok(None)),
+            "the pump ends in order"
+        );
     })
     .await;
 }
@@ -171,14 +174,12 @@ async fn a_client_that_takes_nothing_after_a_resize_holds_up_nobody_else() {
         let mut reader = spawn_two_pump_consumer(2, 0, 64, &output, &resize_tx);
         let generation = next_bootstrap_id(two_pump_initial_generation());
 
-        output.send(resized(0)).expect("pumps subscribed");
+        tell(&output, resized(0));
         assert_eq!(frames_seen(&mut reader, 4).await, screen(generation, 0));
         // The clock stands still: whatever arrives did not wait for a timer.
         let began = tokio::time::Instant::now();
         for seq in 1..=20 {
-            output
-                .send(live(seq, std::time::Instant::now()))
-                .expect("pumps subscribed");
+            tell(&output, live(seq, std::time::Instant::now()));
             assert_eq!(
                 frames_seen(&mut reader, 1).await,
                 vec![Seen::Output { generation, seq }],
@@ -196,7 +197,10 @@ async fn a_client_that_takes_nothing_after_a_resize_holds_up_nobody_else() {
         );
 
         drop(output);
-        assert!(reader.task.await.expect("pump task").is_none());
+        assert!(
+            matches!(reader.task.await, Ok(None)),
+            "the pump ends in order"
+        );
         stuck.task.abort();
     })
     .await;
