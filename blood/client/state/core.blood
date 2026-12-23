@@ -122,6 +122,10 @@ pub struct Core {
     /// The unseen marks as the server has them, and the panes whose marks are followed.
     pub marks: Vec<Mark> = [],
     marked: Vec<PaneId> = [],
+    /// Panes whose notes and agents are not announced.
+    pub muted: Vec<PaneId> = [],
+    /// Notes that are for the person wherever they look, for the event loop to take.
+    pub notes: Vec<PaneNote> = [],
     in_view: Vec<PaneId> = [],
     /// What the server calls its machine; empty until it says.
     machine: str = "",
@@ -167,6 +171,8 @@ fn Core.operation(c: Core, n: u32) -> Vec<u8> {
 }
 
 pub fn Core.say(mut c: Core, level: Level, text: str) {
+    // The same again keeps the one there is.
+    if c.client.notices.find_index({ n => n.level == level && n.text == text }) is .Some(i) { let _ = c.client.notices.remove(i) ?? { return } }
     c.client.notices.push(Notice { level, text: text.clone(), until_ns: c.now_ns + NOTICE_NS })
 }
 
@@ -199,6 +205,8 @@ fn Core.follow(mut c: Core, id: PaneId) {
     if id.host.is_empty() {
         let q = c.ask(.Asked { pane: id.clone() })
         bphux.get_question(mut c.out, q, id)
+        // A note is news only as it comes, so an old one is not read.
+        bphux.watch(mut c.out, id, NOTE_KEY)
     }
     for key in [AGENT_KEY, OCCUPANT_KEY] {
         let n = c.ask(.Record { pane: id.clone(), key: key.clone() })

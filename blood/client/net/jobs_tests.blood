@@ -20,7 +20,7 @@ test "jobs run side by side and say how they ended" {
         let now = std.sys.Clock.now()
         let first = j.start(task(1, "echo one; echo no >&2", 5000), now)
         assert first && j.busy(1) && j.wake(now) is .Some(_)
-        let all: Task = Task { tag: 2, argv: ["/bin/sh", "-c", "echo \"$$A$$HOME\"; echo err >&2; pwd; exit 3"], cwd: "/", env: try { .Some(std.sys.EnvMap.from([("A", "x")])?) } catch { _ => .None }, limit_ns: 5000000000, errors: true }
+        let all: Task = Task { tag: 2, argv: ["/bin/sh", "-c", "echo \"$$A$$HOME\"; echo err >&2; pwd; exit 3"], cwd: "/", env: .Some(["A=x"]), limit_ns: 5000000000, errors: true }
         assert j.start(all, now)
         assert j.start(task(3, "echo begun; exec sleep 30", 100), now)
         assert j.start(Task { tag: 4, argv: ["/bin/sh", "-c", "while :; do echo yyyyyyyy; done"], limit_ns: 5000000000, most: 4096 }, now)
@@ -30,7 +30,7 @@ test "jobs run side by side and say how they ended" {
         j.close()
         assert d.len() == 5
         assert d[0].out == "one\n" && d[0].status == .Some(0)
-        assert d[1].out == "x\nerr\n/\n" && d[1].status == .Some(3)
+        assert d[1].out == "x\n/\n" && d[1].err == "err\n" && d[1].status == .Some(3)
         assert d[2].late && d[2].out == "begun\n" && d[2].status is .None
         assert !d[3].late && d[3].status is .None && d[3].out.starts_with("yyyyyyyy\n")
         assert d[4].status is .None && !d[4].late

@@ -1,5 +1,5 @@
 /// Programs this client runs beside its loop: `phux` itself, the bar's commands and plugins' actions.
-/// Each writes into one pipe, which is read a little every round, and none is waited for.
+/// What each writes is read a little every round, and none is waited for.
 namespace bphux.net
 
 /// How soon a running job is looked at again, while it is new and later.
@@ -7,17 +7,19 @@ const SOON_NS: u64 = 5000000
 const LATER_NS: u64 = 50000000
 
 linear struct Job {
-    child: std.sys.ReadPipeChild,
+    child: std.sys.IoChild,
     /// What the starter knows it by.
     tag: u64,
     out: std.bytes.Bytes,
+    err: std.bytes.Bytes,
     started_ns: u64,
     limit_ns: u64,
     most: u64,
 }
 
-/// How a job ended. `status` is `.None` for one that was stopped.
-struct Done { tag: u64, status: Option<i64>, late: bool = false, out: str }
+/// How a job ended. `status` is `.None` for one that was stopped, by a signal or here: `late`, or
+/// `flooded` when it printed too much.
+struct Done { tag: u64, status: Option<i64>, late: bool = false, out: str, err: str = "", flooded: bool = false, ran_ns: u64 = 0 }
 
 linear struct Jobs { all: Vec<Job> }
 
@@ -27,10 +29,10 @@ struct Task {
     tag: u64,
     argv: Vec<str>,
     cwd: str = "",
-    /// The whole environment, or this client's own.
-    env: Option<std.sys.EnvMap> = .None,
+    /// The whole environment as `NAME=value`, or this client's own.
+    env: Option<Vec<str>> = .None,
     limit_ns: u64,
-    /// Its standard error is read along with its output.
+    /// Its standard error is kept too.
     errors: bool = false,
     /// A program that has printed this much is stopped.
     most: u64 = 1048576,
@@ -38,15 +40,14 @@ struct Task {
 
 /// Starts `t`. False when the program cannot be started.
 fn Jobs.start(mut j: Jobs, t: Task, now_ns: u64) -> bool needs { std.sys.Process } {
-    let argv: Vec<std.bytes.Bytes> = []
-    for a in t.argv { let w = std.bytes.Bytes.new(); w.push_str(a); argv.push(w) }
-    let cmd = std.sys.RawCommand.new(move argv)
-    if !t.cwd.is_empty() { cmd.in_dir(t.cwd) }
-    cmd.env = t.env.clone()
-    let opts = std.sys.SpawnOptions { stdin: .Null, stdout: .Inherit, stderr: if t.errors { .MergeStdout } else { .Null }, own_group: true, reset_sigpipe: true }
-    let child: Option<std.sys.ReadPipeChild> = try { .Some(std.sys.spawn_stdout_raw(cmd, opts)?) } catch { std.sys.IoError { .. } => .None }
+    if t.argv.is_empty() { return false }
+    let args: Vec<str> = []
+    for i in 1..t.argv.len() { args.push(t.argv[i].clone()) }
+    let cmd = std.sys.Command { program: t.argv[0].clone(), args, cwd: t.cwd.clone(), env: t.env.clone(), stdout: .Capture, stderr: .Null, timeout_ns: 0 }
+    let opts = std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: if t.errors { .Capture } else { .Null }, own_group: true, reset_sigpipe: true }
+    let child: Option<std.sys.IoChild> = try { .Some(std.sys.spawn_io(cmd, opts)?) } catch { std.sys.IoError { .. } => .None }
     let .Some(c) = move child else { return false }
-    j.all.push_linear(Job { child: move c, tag: t.tag, out: std.bytes.Bytes.new(), started_ns: now_ns, limit_ns: t.limit_ns, most: t.most })
+    j.all.push_linear(Job { child: move c, tag: t.tag, out: std.bytes.Bytes.new(), err: std.bytes.Bytes.new(), started_ns: now_ns, limit_ns: t.limit_ns, most: t.most })
     true
 }
 
@@ -71,15 +72,15 @@ fn Jobs.look(mut j: Jobs, now_ns: u64) -> Vec<Done> needs { std.sys.Process } {
         let late = now_ns >= job.started_ns + job.limit_ns
         if end is .Open && !late { keep.push_linear(move job) }
         else {
-            let Job { child, tag, out: said, .. } = move job
+            let Job { child, tag, out: said, err, started_ns, .. } = move job
             let text = std.text.from_utf8_lossy(said)
             let status: Option<i64> = .None
             if end is .Ended {
                 // Its output is over, so it has ended or is about to.
-                let how: Option<std.sys.Exit> = try { .Some(child.close()?) } catch { std.sys.IoError { .. } => .None }
+                let how: Option<std.sys.Exit> = try { .Some(child.close_exit()?) } catch { std.sys.IoError { .. } => .None }
                 if how is .Some(.Code { code }) { status = .Some(code.to_i64()) }
             } else { child.abort() }
-            out.push(Done { tag, status, late, out: text })
+            out.push(Done { tag, status, late, out: text, err: std.text.from_utf8_lossy(err), flooded: end is .Broken && !late, ran_ns: now_ns - std.num.min(started_ns, now_ns) })
         }
     }
     keep.drain_with { move x => j.all.push_linear(move x) }
@@ -89,12 +90,19 @@ fn Jobs.look(mut j: Jobs, now_ns: u64) -> Vec<Done> needs { std.sys.Process } {
 @derive(Copy, Eq)
 enum Pipe { Open, Ended, Broken }
 
-fn Job.read(mut x: Job) -> Pipe needs { std.sys.Process } {
+fn Job.read(mut x: Job) -> Pipe {
+    let said = x.read_one(false)
+    let err = x.read_one(true)
+    if said is .Broken || err is .Broken { .Broken } else if said is .Open || err is .Open { .Open } else { .Ended }
+}
+
+/// Reads what is there of one of the two.
+fn Job.read_one(mut x: Job, errors: bool) -> Pipe {
     loop {
-        let got: Option<u64> = try { .Some(x.child.read_within(mut x.out, 0)?) } catch { std.sys.IoError { kind, .. } => if kind is .TimedOut { return .Open } else { .None } }
+        let got: Option<u64> = try { .Some(if errors { x.child.read_stderr_within(mut x.err, 0)? } else { x.child.read_stdout_within(mut x.out, 0)? }) } catch { std.sys.IoError { kind, .. } => if kind is .TimedOut { return .Open } else { .None } }
         let .Some(n) = got else { return .Broken }
         if n == 0 { return .Ended }
-        if x.out.len() > x.most { return .Broken }
+        if (if errors { x.err.len() } else { x.out.len() }) > x.most { return .Broken }
     }
 }
 

@@ -20,10 +20,13 @@ pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
     else if kind == bphux.ERROR {
         // An older server does not know every key, which leaves nothing to show.
         let n = bphux.uint(body, 1).to_u32()
+        let text = text_of(body, 3)
         if c.waiting.any({ w => w.request == n && w.why is .Record { .. } | .Machine }) { c.waiting.retain { w => w.request != n } }
-        else if c.note_away(bphux.uint(body, 2), text_of(body, 3)) {}
-        else if c.looked(n) is .Some(l) { c.look_failed(l, text_of(body, 3)) }
-        else { c.failed(text_of(body, 3)) }
+        else if c.note_away(bphux.uint(body, 2), text) {}
+        else if c.looked(n) is .Some(l) { c.look_failed(l, text) }
+        // One that answers nothing this client asked.
+        else if n == 0 && c.client.connection is .Attached { c.say(.Warning, "server error: ${one_line(text)}") }
+        else { c.failed(text) }
     }
     else if bphux.pane_field(body, 1) is .Some(id) {
         if c.pane_at(id) is .Some(i) { c.pane_frame(i, kind, body) }
@@ -184,7 +187,7 @@ fn Core.event(mut c: Core, body: [u8]) fails { std.Malformed } {
     }
     if tag == 0x09 || tag == 0x25 {
         let .Some(id) = bphux.pane_field(body, 1) else { return }
-        let .Some(i) = c.pane_at(id) else { return }
+        let .Some(i) = c.pane_at(id) else { if tag == 0x09 { c.peer_asked(id, text_of(v, 2)) }; return }
         let from: u64 = 0
         if tag == 0x09 { c.asked(i, v) } else if v.len() > 0 && v[0] == 0 { c.wants_clipboard(id) } else { c.program_copy(id, bphux.read_opt_text(v, mut from)?) }
         return
@@ -220,7 +223,7 @@ fn Core.metadata_changed(mut c: Core, body: [u8]) fails { std.Malformed } {
     // Someone ran `phux config reload`. A key taken away asks for nothing.
     if key == RELOAD_KEY { if scope == b"\x02" && bphux.field(body, 3) is .Some(_) { c.reload = true }; return }
     if key == PROJECT_KEY { if scope == b"\x02" { c.project_tag(bphux.field(body, 3) ?? b"") }; return }
-    if (key != AGENT_KEY && key != OCCUPANT_KEY && key != UNSEEN_KEY) || scope.len() < 1 || scope[0] != 0 { return }
+    if (key != AGENT_KEY && key != OCCUPANT_KEY && key != UNSEEN_KEY && key != NOTE_KEY && key != NOTIFY_KEY) || scope.len() < 1 || scope[0] != 0 { return }
     let at: u64 = 1
     let pane = bphux.read_pane(scope, mut at)?
     c.record(pane, key, bphux.field(body, 3) ?? b"")
@@ -229,9 +232,11 @@ fn Core.metadata_changed(mut c: Core, body: [u8]) fails { std.Malformed } {
 /// Both records are JSON objects, absent when the pane has no agent or its program is not known.
 fn Core.record(mut c: Core, id: PaneId, key: str, json: [u8]) {
     if key == UNSEEN_KEY { c.set_mark(id, json); return }
+    if key == NOTIFY_KEY { c.set_quiet(id, json); return }
+    if key == NOTE_KEY { c.noted(id, json); return }
     let v = std.json.decode_bytes<std.json.Value>(json) ?? std.json.Value.Null
     let .Some(i) = c.pane_at(id) else {
-        if key == AGENT_KEY { c.peer_state(id, word(v, "state")) }
+        if key == AGENT_KEY { c.peer_record(id, v) }
         return
     }
     if key == OCCUPANT_KEY {
@@ -239,6 +244,7 @@ fn Core.record(mut c: Core, id: PaneId, key: str, json: [u8]) {
         c.client.panes[i].asker_gone = yes(v, "is_pane_shell") && !yes(v, "line_mode")
     } else {
         c.client.panes[i].agent = word(v, "name")
+        c.client.panes[i].urgent = word(v, "attention") == "high"
         let state = word(v, "state")
         if state != c.client.panes[i].agent_state { c.client.panes[i].seen = false }
         c.client.panes[i].agent_state = move state
