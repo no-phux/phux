@@ -16,7 +16,7 @@ impl OutputPumpContext {
     /// Tombstone the live generation, publish its native replacement, and
     /// adopt the post-cut receiver the actor fenced it behind. `false` means
     /// the actor invalidated the capture: the generation stays retired.
-    async fn republish_native_generation(
+    pub(super) async fn republish_native_generation(
         &self,
         generation: &mut PumpGeneration,
         output_rx: &mut tokio::sync::broadcast::Receiver<ResourceOutput>,
@@ -219,7 +219,7 @@ impl OutputPumpContext {
     }
 
     /// `BOOTSTRAP_TOMBSTONE` retiring the generation this pump publishes.
-    fn tombstone_frame(
+    pub(super) fn tombstone_frame(
         &self,
         generation: &PumpGeneration,
         reason: crate::resource::ResyncReason,

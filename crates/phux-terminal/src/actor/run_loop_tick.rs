@@ -142,6 +142,13 @@ impl TerminalActor {
             return TickOutcome::Skipped;
         }
         state.sync.begin_turn();
+        // A full window holds this consumer like a full mailbox does, before
+        // stale deltas queue in the send buffer.
+        if !state.sync.may_send() {
+            state.sync.mark_behind();
+            crate::perf::CONSUMER_WINDOW_FULL.incr();
+            return TickOutcome::Skipped;
+        }
         // Reserve before diffing: the diff advances the reference, so a
         // delta that then failed to send would be lost for good. A full
         // mailbox skips this consumer untouched; a closed one is reaped.
@@ -207,7 +214,7 @@ impl TerminalActor {
         };
         // Infallible with a reserved permit.
         permit.send(Outbound::Frame(frame));
-        state.sync.record_emit(seq);
+        state.sync.record_emit(seq, out_bytes);
         trace!(
             ?client_id,
             wire_terminal_id = state.wire_terminal_id,

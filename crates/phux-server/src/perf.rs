@@ -22,6 +22,8 @@ pub(crate) static PUMP_FRAME_BYTES: Histogram = Histogram::new();
 pub(crate) static PUMP_LAGGED: Counter = Counter::new();
 /// In-band resyncs requested after a lag.
 pub(crate) static PUMP_GAP_RESYNC: Counter = Counter::new();
+/// Lagging streams switched to row diffs (`HELLO.LAG_SCREENS`).
+pub(crate) static PUMP_SCREENS: Counter = Counter::new();
 
 // --- wire: socket writes --------------------------------------------------
 
@@ -78,6 +80,7 @@ pub static TABLE: &[Metric] = &[
     Metric::histogram("pump.frame.bytes", Unit::Bytes, &PUMP_FRAME_BYTES),
     Metric::counter("pump.lagged", Unit::Count, &PUMP_LAGGED),
     Metric::counter("pump.gap_resync", Unit::Count, &PUMP_GAP_RESYNC),
+    Metric::counter("pump.screens", Unit::Count, &PUMP_SCREENS),
     Metric::histogram("wire.write", Unit::Micros, &WIRE_WRITE),
     Metric::histogram("wire.write.bytes", Unit::Bytes, &WIRE_WRITE_BYTES),
     Metric::counter("wire.bytes_out", Unit::Bytes, &WIRE_BYTES_OUT),
