@@ -7,6 +7,8 @@ import { liveCheck } from "./live.ts";
 import { pointerCheck } from "./live-pointer.ts";
 import { besideCheck } from "./live-beside.ts";
 import { talkCheck } from "./live-talk.ts";
+import { outerCheck } from "./outer.ts";
+import { exitCheck } from "./outer-exits.ts";
 import { PROBES, runProbes } from "./run.ts";
 
 export const commands: Record<string, Command> = {
@@ -43,6 +45,32 @@ export const commands: Record<string, Command> = {
       const over = overLimits(all);
       for (const line of over) console.log(`over  ${line}`);
       return over.length === 0 ? 0 : 1;
+    },
+  },
+  "blood-outer": {
+    summary: "Type the same at the Blood client and the Rust one in the same outer terminals",
+    usage: "CLIENT PHUX [PART...]",
+    help: "PART picks the cases whose name has it. It fails when a pane got something else.",
+    async run(args) {
+      const [client, phux, ...only] = args;
+      const clients = { rust: required(phux, "PHUX"), blood: required(client, "CLIENT") };
+      const differ = await outerCheck(clients, only, (line) => {
+        console.log(line);
+      });
+      return differ === 0 ? 0 : 1;
+    },
+  },
+  "blood-exits": {
+    summary: "Leave both clients in every way and look at the terminal they were in",
+    usage: "CLIENT PHUX",
+    help: "It fails when the Blood client leaves a mode, a setting or an answer behind.",
+    async run(args) {
+      const [client, phux] = args;
+      const clients = { rust: required(phux, "PHUX"), blood: required(client, "CLIENT") };
+      const traces = await exitCheck(clients, (line) => {
+        console.log(line);
+      });
+      return traces === 0 ? 0 : 1;
     },
   },
   "blood-tui-probe": {
