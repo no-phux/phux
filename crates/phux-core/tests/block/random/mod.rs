@@ -161,7 +161,7 @@ fn names(text: &str) -> String {
 
 /// What a normal run must have met, or the test says nothing about it:
 /// requests carried out, refusals, and things that happened.
-const REACHED: [&str; 41] = [
+const REACHED: [&str; 43] = [
     "SessionArrange",
     "RunSaved",
     "Withdraw",
@@ -202,6 +202,8 @@ const REACHED: [&str; 41] = [
     "RunLost",
     "StartAgain",
     "HandOver",
+    "ForgetIds",
+    "an id was forgotten",
     "! CreatorAway ",
 ];
 

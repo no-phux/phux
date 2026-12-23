@@ -4,7 +4,6 @@ use super::answer::{Event, Spot};
 use super::rows::changes;
 use super::work::Work;
 use crate::block::model::Model;
-use crate::block::open::Open;
 use crate::block::run::CloseTarget;
 use crate::keys::BlockKey;
 
@@ -38,6 +37,7 @@ impl Work<'_> {
         for key in moved {
             self.block_events(key, &mut out);
         }
+        out.extend(self.ended.iter().cloned());
         out.extend(self.gone.iter().map(|(key, why)| Event::Left(*key, *why)));
         self.close_events(&mut out);
         out
@@ -61,7 +61,7 @@ impl Work<'_> {
                 block: key,
                 run: run.id,
                 state: run.state,
-                outcome: run.outcome.as_ref().and_then(Open::known).cloned(),
+                outcome: run.outcome.clone(),
             });
         }
     }
