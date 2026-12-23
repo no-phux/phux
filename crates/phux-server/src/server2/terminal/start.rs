@@ -167,7 +167,7 @@ mod tests {
     }
 
     #[test]
-    fn options_are_a_launch_or_nothing() {
+    fn options_are_a_launch_or_nothing() -> serde_json::Result<()> {
         assert_eq!(launch(SHELL, &options("")), Ok(TerminalLaunch::default()));
         launch(COMMAND, &options("")).unwrap_err();
         launch(SHELL, &options("{")).unwrap_err();
@@ -180,8 +180,9 @@ mod tests {
             argv: vec!["cat".to_owned()],
             ..TerminalLaunch::default()
         };
-        let json = serde_json::to_vec(&LaunchSpec::Terminal(cat.clone())).unwrap();
+        let json = serde_json::to_vec(&LaunchSpec::Terminal(cat.clone()))?;
         assert_eq!(launch(COMMAND, &options(json)), Ok(cat));
+        Ok(())
     }
 
     #[test]
@@ -199,9 +200,9 @@ mod tests {
             Some("/tmp".into()),
         );
         assert_eq!(made.get_env("PHUX_SOCKET"), None);
-        assert_eq!(made.get_env("PHUX_PANE").unwrap(), "mine");
-        assert_eq!(made.get_env("HOME").unwrap(), "/home/me");
-        assert_eq!(made.get_cwd().unwrap(), "/tmp");
+        assert_eq!(made.get_env("PHUX_PANE"), Some("mine".as_ref()));
+        assert_eq!(made.get_env("HOME"), Some("/home/me".as_ref()));
+        assert_eq!(made.get_cwd(), Some(&"/tmp".into()));
         assert_eq!(made.get_argv().len(), 2);
     }
 }

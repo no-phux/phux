@@ -82,21 +82,22 @@ mod tests {
     use super::{STORE, prepare};
 
     #[test]
-    fn only_a_directory_of_its_own_will_do() {
-        let home = tempfile::tempdir().unwrap();
+    fn only_a_directory_of_its_own_will_do() -> Result<(), Box<dyn std::error::Error>> {
+        let home = tempfile::tempdir()?;
         let new = home.path().join("two").join("deep");
-        let store = prepare(&new).unwrap();
-        assert_eq!(store.file_name().unwrap(), STORE);
+        let store = prepare(&new)?;
+        assert_eq!(store, new.canonicalize()?.join(STORE));
         assert!(!store.exists());
         // Its own store is no stranger's file.
-        std::fs::write(&store, b"x").unwrap();
-        std::fs::write(new.join("phux2.sock"), b"x").unwrap();
-        prepare(&new).unwrap();
+        std::fs::write(&store, b"x")?;
+        std::fs::write(new.join("phux2.sock"), b"x")?;
+        prepare(&new)?;
 
         let used = home.path().join("used");
-        std::fs::create_dir(&used).unwrap();
-        std::fs::write(used.join("notes"), b"x").unwrap();
+        std::fs::create_dir(&used)?;
+        std::fs::write(used.join("notes"), b"x")?;
         prepare(&used).unwrap_err();
-        assert_eq!(std::fs::read_dir(&used).unwrap().count(), 1);
+        assert_eq!(std::fs::read_dir(&used)?.count(), 1);
+        Ok(())
     }
 }

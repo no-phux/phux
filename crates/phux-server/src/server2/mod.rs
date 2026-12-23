@@ -153,7 +153,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let terminals = Arc::new(Terminals::new(config.engine));
     let (linked, said) = Linked::new(terminals.clone(), BTreeMap::new(), None);
     let creator = host.with(|server, _| {
-        let name = terminals.name();
+        let name = Terminals::name();
         server
             .registry
             .connect_built_in(&name, linked, said.clone())
