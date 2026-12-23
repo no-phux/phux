@@ -1,0 +1,27 @@
+namespace bphux.screen
+
+fn words_of(line: str, ansi: bool) -> str {
+    let out = ""
+    for p in output_pieces(line, ansi, Theme.house(Outer {})) { out.push("${p.text}|") }
+    out
+}
+
+test "a command's output cannot reach the terminal as anything but text" {
+    assert words_of("a\x1b[2J\x1b]52;c;evil\x1b\\b\x1b(0c\x07\x7f\t", true) == "abc|"
+    assert words_of("\x1b[1mbold\x1b[0m rest", true) == "bold| rest|"
+    assert words_of("\x1b[1mbold\x1b[0m rest", false) == "bold rest|"
+    // Cut in the middle of an escape.
+    for cut in ["x\x1b", "x\x1b[", "x\x1b[3", "x\x1b]0;t", "x\x1b(", "x\x1b]0;t\x1b"] { assert words_of(cut, true) == "x|" }
+    assert words_of("one\ntwo", true) == "one|"
+    assert output_pieces("y".repeat(9000), true, Theme.house(Outer {}))[0].text.len() == 4096
+}
+
+test "the config says what runs and how long it may take" {
+    let s = Screen.new("[status]\nleft = [{ kind = \"exec\", command = \"date\" }, { kind = \"exec\", command = [] }]\nright = [{ kind = \"exec\", command = [\"a\", \"b\"], interval = \"2m\" }, { kind = \"exec\", command = \"x\", interval = \"0s\" }, { kind = \"exec\", command = \"y\", interval = \"500ms\" }]\n", Outer {})
+    let c = s.commands()
+    assert c.len() == 3
+    assert c[0].argv == ["/bin/sh", "-c", "date"] && c[0].every_ns == 5 * SECOND && c[0].limit_ns == 5 * SECOND
+    assert c[1].argv == ["a", "b"] && c[1].every_ns == 120 * SECOND && c[1].limit_ns == 10 * SECOND
+    assert c[2].every_ns == SECOND
+    assert duration("1h") == .Some(3600 * SECOND) && duration("5x") is .None && duration("") is .None && duration("99999999999999999h") is .Some(_)
+}

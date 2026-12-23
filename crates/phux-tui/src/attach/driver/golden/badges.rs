@@ -77,3 +77,21 @@ pub(super) fn peers(strip: &mut SidebarPainter) {
         section("No room", 9, &[]),
     ]);
 }
+
+pub(super) const FEEDS: &str = r#"right = [
+  { kind = "exit", format = "[{code}] ", style = { fg = "theme.error" } },
+  { kind = "exec", command = "status", style = { fg = "theme.dim", italic = true } },
+  { kind = "exec", command = ["raw"], interval = "2m", parse-ansi = false },
+"#;
+
+/// Output with escapes that would redraw the screen if they got through.
+pub(super) fn feed(bar: &mut StatusBarPainter) {
+    bar.set_last_exit(Some(-1));
+    let outputs = [
+        "\x1b[1;32mok\x1b[0m plain \x1b]0;evil\x07\x1b[2Jx\x1b[38;5;208;48;2;10;20;30mfar\x07\nsecond line",
+        " \x1b[31mred\x1b(B \u{65e5}\u{672c} ",
+    ];
+    for (feed, output) in bar.exec_feeds().iter().zip(outputs) {
+        feed.apply_output(output);
+    }
+}
