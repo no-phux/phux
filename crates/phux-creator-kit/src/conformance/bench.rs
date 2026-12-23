@@ -55,7 +55,7 @@ impl<S: Subject, C: Core> Bench<S, C> {
         self.host.cut();
     }
 
-    /// Connect, and get one running block.
+    /// Connect, and get one running block that has said all it says at first.
     pub(super) async fn block(&self) -> Result<(BlockKey, RunId), Stopped> {
         self.connect().await?;
         self.a_block().await
@@ -63,6 +63,12 @@ impl<S: Subject, C: Core> Bench<S, C> {
 
     /// One running block of a creator that is connected.
     pub(super) async fn a_block(&self) -> Result<(BlockKey, RunId), Stopped> {
+        let found = self.found_or_opened().await;
+        self.host.settle().await;
+        found
+    }
+
+    async fn found_or_opened(&self) -> Result<(BlockKey, RunId), Stopped> {
         if let Some(Opens { flavor, good, .. }) = &self.samples.opens {
             let opened = self.host.core.open(&self.name, flavor, good.clone(), None);
             return opened
