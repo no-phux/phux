@@ -1,0 +1,38 @@
+/// When a paste must be confirmed (crates/phux-tui/src/attach/paste_safety.rs).
+namespace bphux.input
+
+fn has_end_mark(text: [u8]) -> bool {
+    let mark = b"\x1b[201~"
+    let i: u64 = 0
+    while i + mark.len() <= text.len() {
+        if text[i..i + mark.len()] == mark { return true }
+        i += 1
+    }
+    false
+}
+
+/// A line break typed into a program that has not asked for whole pastes is Enter, and the mark that
+/// ends a paste would let the rest be typed.
+fn is_unsafe(text: [u8], bracketed: bool) -> bool {
+    if has_end_mark(text) { return true }
+    !bracketed && text.any({ b => b == 10 || b == 13 })
+}
+
+/// `\r\n` is one break, and a last break opens no further line.
+fn count_lines(text: [u8]) -> u64 {
+    let n: u64 = 0
+    let open = false
+    for i in 0..text.len() {
+        if text[i] == 10 && i > 0 && text[i - 1] == 13 { continue }
+        open = text[i] != 10 && text[i] != 13
+        if !open { n += 1 }
+    }
+    if open { n + 1 } else { n }
+}
+
+fn paste_question(text: [u8], bracketed: bool) -> str {
+    let n = count_lines(text)
+    if bracketed { "This paste can end bracketed paste early and run commands. Paste it?" }
+    else if n == 1 { "The line break will press Enter in the pane. Paste it?" }
+    else { "${n} lines will be typed into the pane and may run commands. Paste them?" }
+}

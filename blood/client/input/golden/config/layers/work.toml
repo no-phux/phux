@@ -1,0 +1,8 @@
+extends = ["../shared.toml"]
+
+[keybindings]
+prefix = "C-b"
+
+[keybindings.prefix-table]
+"C-z" = "next-tab"
+z = "next-pane"

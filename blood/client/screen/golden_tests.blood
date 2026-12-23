@@ -1,0 +1,120 @@
+/// The same states as `crates/phux-tui/src/attach/rendered/golden.rs`, drawn here and compared cell
+/// for cell with what the Rust client drew.
+namespace bphux.screen
+
+const GOLDEN_CONFIG: str = """
+[status]
+right = [
+  { kind = "session-name", min-cols = 65, style = { fg = "theme.dim" } },
+  { kind = "time", format = " noon ", min-cols = 65, style = { fg = "theme.dim" } },
+  { kind = "button", label = "+ session", action = "new-session", min-cols = 65, style = { fg = "theme.dim" } },
+  { kind = "switch", max-cols = 64, chip = { fg = "theme.accent", bold = true } },
+]
+"""
+
+const LEFT_OUTPUT: str = "$ ls\r\n\x1b[1;34msrc\x1b[0m  \x1b[4mREADME\x1b[0m  \x1b[48;2;40;40;90mtall\x1b[0m\r\n$ "
+const RIGHT_OUTPUT: str = "\x1b[31mred\x1b[0m \x1b[7mflip\x1b[0m 日本\r\ne\u{301} 🦀!\r\n\x1b[2mfaint\x1b[0m> "
+const WIDE_OUTPUT: str = "\x1b[44m0123456789012345678901234567日本"
+
+fn color_text(c: vt.PackedColor) -> str {
+    match c.to_color() {
+        .Default => "-",
+        .Indexed(n) => "${n}",
+        .Rgb { r, g, b } => {
+            let out = ""
+            for v in [r, g, b] {
+                for d in [v.to_u64() / 16, v.to_u64() % 16] { std.text.push_scalar(mut out, (if d < 10 { 48 + d } else { 87 + d }).to_u32()) }
+            }
+            out
+        },
+    }
+}
+
+fn has_attr(s: vt.Style, bit: u16) -> bool { s.attrs & bit != 0 }
+
+/// `fg/bg/attributes`. A blank shows no foreground, so it has none here.
+fn style_text(f: Frame, x: u64, y: u64) -> str {
+    let s = f.at(x, y).style
+    let hidden = f.text_at(x, y).trim().is_empty() && !has_attr(s, vt.ATTR_REVERSE) && s.underline == .None
+    let out = "${if hidden { "-" } else { color_text(s.fg) }}/${color_text(s.bg)}/"
+    if has_attr(s, vt.ATTR_BOLD) && !hidden { out.push("b") }
+    if has_attr(s, vt.ATTR_DIM) && !hidden { out.push("f") }
+    if has_attr(s, vt.ATTR_ITALIC) && !hidden { out.push("i") }
+    if s.underline != .None { out.push("u") }
+    if has_attr(s, vt.ATTR_REVERSE) { out.push("r") }
+    out
+}
+
+fn lines_of(f: Frame) -> Vec<str> {
+    let at = if f.cursor is .Some(c) { "${c.x} ${c.y}" } else { "none" }
+    let out: Vec<str> = ["${f.cols} ${f.rows} cursor ${at}"]
+    for y in 0..f.rows {
+        let styles = ""
+        let last = ""
+        for x in 0..f.cols {
+            if f.at(x, y).glyph == TAIL { continue }
+            let now = style_text(f, x, y)
+            if now == last { continue }
+            styles.push("${x} ${now} ")
+            last = now
+        }
+        out.push(f.row_text(y))
+        out.push(styles.trim())
+    }
+    out
+}
+
+/// Each line that differs, theirs first.
+fn differences(name: str, ours: Vec<str>, theirs: Vec<str>) -> str {
+    let out = ""
+    if ours.len() != theirs.len() { out.push("${name}: ${ours.len()} lines, not ${theirs.len()}\n") }
+    for i in 0..std.num.min(ours.len(), theirs.len()) {
+        if ours[i] == theirs[i] { continue }
+        out.push("${name} row ${(i + 1) / 2 - std.num.min((i + 1) / 2, 1)}\n rust  ${theirs[i]}\n blood ${ours[i]}\n")
+    }
+    out
+}
+
+struct Scene { cols: u64 = 80, rows: u64 = 12, strip: u64 = 0, depth: Depth = .True, third: bool = false, exited: bool = false, pending: bool = false, notice: str = "" }
+
+fn staged(s: Scene) -> Vec<str> {
+    let screen = Screen.new("${GOLDEN_CONFIG}\n[sidebar]\nrail = ${s.strip == 3}\n", Outer { depth: s.depth })
+    let c = bphux.state.Client.new(s.cols, s.rows)
+    c.connection = .Attached
+    c.session = bphux.state.SessionRow { id: 1, name: "work" }
+    c.sessions = [bphux.state.SessionRow { id: 1, name: "work" }, bphux.state.SessionRow { id: 2, name: "home" }]
+    c.sidebar = s.strip == 20
+    let right = leaf_of(2)
+    if s.third { right = .Split { dir: .Vertical, ratio: 0.5, first: leaf_of(2), second: leaf_of(3) } }
+    c.tabs = [
+        tab_of("edit", .Split { dir: .Horizontal, ratio: 0.5, first: leaf_of(1), second: right }, 2),
+        tab_of("logs", .Split { dir: .Horizontal, ratio: 0.5, first: leaf_of(4), second: leaf_of(5) }, 4),
+    ]
+    let outputs = [LEFT_OUTPUT, RIGHT_OUTPUT, WIDE_OUTPUT]
+    for p in screen.placed(c) {
+        let n = c.panes.len()
+        c.panes.push(pane_with(n.to_u32() + 1, p.rect.w, p.rect.h, outputs[n]))
+    }
+    c.panes.push(pane_with(4, 80, 24, ""))
+    c.panes[c.panes.len() - 1].agent = "codex"
+    c.panes[c.panes.len() - 1].agent_state = "blocked"
+    c.panes.push(pane_with(5, 80, 24, ""))
+    c.panes[c.panes.len() - 1].agent = "claude"
+    c.panes[c.panes.len() - 1].agent_state = "working"
+    if s.exited { c.panes[1].ended = .Some(bphux.state.Ended { status: .Some(3) }) }
+    if s.pending { c.pending = "C-a" }
+    if !s.notice.is_empty() { c.notices.push(bphux.state.Notice { level: .Info, text: s.notice.clone(), until_ns: 0 }) }
+    lines_of(screen.frame(c, NOON))
+}
+
+test "whole screens match the Rust client's" {
+    let bad = ""
+    bad.push(differences("sidebar", staged(Scene { strip: 20 }), golden_sidebar()))
+    bad.push(differences("rail", staged(Scene { strip: 3, third: true }), golden_rail()))
+    bad.push(differences("exited", staged(Scene { exited: true, cols: 100, rows: 9 }), golden_exited()))
+    bad.push(differences("narrow", staged(Scene { cols: 44, rows: 9, depth: .Palette256 }), golden_narrow()))
+    bad.push(differences("mono", staged(Scene { cols: 70, rows: 8, depth: .Mono, notice: "copied" }), golden_mono()))
+    bad.push(differences("pending", staged(Scene { cols: 70, rows: 14, third: true, depth: .Named16, pending: true }), golden_pending()))
+    provide { std.os.Libc } { let _: Option<()> = try std.os.eprint(bad) }
+    assert bad == ""
+}

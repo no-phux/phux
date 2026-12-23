@@ -1,0 +1,5 @@
+extends = ["work", "./shared.toml", "loop.toml", "gone"]
+
+[keybindings.prefix-table]
+z = "none"
+"S-x" = "toggle-zoom"
