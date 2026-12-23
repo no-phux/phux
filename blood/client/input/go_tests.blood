@@ -182,3 +182,11 @@ test "copy-pane-link is the pane's address" {
     r.send(F1)
     std.test.assert_eq("clip ${r.clip()}", r.clip(), "phux://pane/@1")
 }
+
+test "close-view hides the focused pane and reopen-views brings the hidden back" {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = \"close-view\"\n\"F2\" = \"reopen-views\"\n")
+    r.send(F1)
+    assert r.did.any({ a => if a is .HidePane { pane } { pane == pid(1) } else { false } })
+    r.send(F2)
+    assert r.did.any({ a => a is .ShowHidden })
+}

@@ -123,16 +123,16 @@ test "text typed after any noise arrives whole" (seed: u64) {
         d.feed(b"\x07\x07\x07\x1b[201~\x07", mut out)
         d.flush(mut out)
         out.clear()
-        d.feed("ordinary été 日本 😀", mut out)
+        d.feed("ordinary été 日本 \u{1f600}", mut out)
         let text = ""
         for e in out { if e is .Key { key } { text.push(key.text) } }
-        std.test.assert_eq("text", text, "ordinary été 日本 😀")
+        std.test.assert_eq("text", text, "ordinary été 日本 \u{1f600}")
     }
 }
 
 test "text between whole sequences is never lost" (seed: u64) {
     let t = std.tape.fresh(seed)
-    let words: [str; 6] = ["a", "Z ~", "é", "日本", "😀", "[1;5A"]
+    let words: [str; 6] = ["a", "Z ~", "é", "日本", "\u{1f600}", "[1;5A"]
     let between: [str; 8] = ["\x1b[A", "\x1b[<0;5;3M", "\x1b[200~pasted\x1b[201~", "\x1b[I", "\x1bOP", "\x1b]0;t\x07", "\x1b[99~", "\x1b[13;2u"]
     for _ in 0..2000 {
         let sent = ""
