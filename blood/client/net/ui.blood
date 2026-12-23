@@ -11,6 +11,7 @@ struct Ui {
     since_ns: u64 = 0,
     drawn_ns: u64 = 0,
     dirty: bool = true,
+    known: Vec<Known> = [],
 }
 
 /// The config at `$XDG_CONFIG_HOME/phux/config.toml` and the files it extends, oldest first.

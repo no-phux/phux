@@ -6,3 +6,10 @@ test "the window title fills each name in once and drops what could steer the te
     assert window_title("{window}", "", "a\x1b]0;b\x07c") == "a]0;bc"
     assert window_title("", "work", "vim") == ""
 }
+
+test "HEAD names a branch, another ref or a commit" {
+    assert head_name("ref: refs/heads/wave2/side\n") == "wave2/side"
+    assert head_name("ref: refs/remotes/origin/x\n") == "x"
+    assert head_name("6eaca20deadbeef00112233445566778899aabb\n") == "6eaca20d"
+    assert head_name("not a hash or a ref\n") == "" && head_name("") == ""
+}

@@ -17,6 +17,8 @@ pub const SUBSCRIBE_METADATA: u8 = 84
 
 pub const DO_ATTACH: u8 = 1
 pub const DO_KILL: u8 = 3
+pub const DO_GET_STATE: u8 = 5
+pub const DO_GET_SCREEN: u8 = 7
 pub const DO_SIGNAL: u8 = 17
 pub const DO_ASK: u8 = 18
 pub const DO_CLOSE_TAB: u8 = 29
@@ -235,5 +237,20 @@ pub fn withdraw_question(mut out: std.bytes.Bytes, request: u32, p: bphux.state.
     put_pane(mut c, p)
     put_field(mut c, 1, std.bytes.of_str(id))
     put_field(mut c, 2, b"")
+    command(mut out, request, c)
+}
+
+/// Every session and pane of the server.
+pub fn get_state(mut out: std.bytes.Bytes, request: u32) { command(mut out, request, [DO_GET_STATE, 0]) }
+
+/// A pane's text with up to `history` rows from above its screen, as JSON.
+pub fn get_screen(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId, history: u32) {
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_GET_SCREEN)
+    put_pane(mut c, p)
+    c.push_byte(1)
+    c.push_u32_be(history)
+    // Neither cells nor a rendering.
+    c.push_bytes([0, 0])
     command(mut out, request, c)
 }

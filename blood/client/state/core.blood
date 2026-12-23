@@ -14,6 +14,9 @@ enum Why {
     Record { pane: PaneId, key: str },
     /// Only a refusal matters; `what` begins the sentence that reports it.
     Plain { what: str },
+    /// The panes a search will read, and then one of them.
+    FindPanes { run: u64 },
+    FindText { run: u64 },
 }
 
 struct Waiting { request: u32, why: Why }
@@ -32,6 +35,12 @@ pub struct Core {
     pub clean: bool = false,
     /// What a program that copies may do.
     pub copies: Copies = .Allow,
+    finding: Option<Finding> = .None,
+    finding_run: u64 = 0,
+    /// A search that is done, for the event loop to take.
+    pub found: Option<Found> = .None,
+    /// This client, as the server names it.
+    me: u64 = 0,
     pub redraw: bool = false,
     pub reload: bool = false,
     /// The cells panes share, for keys that move a divider. The event loop keeps it current.
@@ -61,6 +70,8 @@ pub struct Core {
     told: Option<PaneId> = .None,
 }
 
+/// How long a pane says who typed into it; faded for the second half.
+const TYPED_NS: u64 = 1600000000
 const NOTICE_NS: u64 = 4000000000
 const AGENT_KEY: str = "phux.agent/v1"
 const OCCUPANT_KEY: str = "phux.pane-occupant/v1"
@@ -113,7 +124,7 @@ fn Core.member_of(c: Core, id: PaneId) -> Option<view Member> {
 
 /// Starts showing a terminal the attach did not bring.
 fn Core.adopt(mut c: Core, id: PaneId) {
-    c.client.panes.push(Pane { id: id.clone(), replica: bphux.Replica.new(80, 24) })
+    c.client.panes.push(Pane { id: id.clone(), replica: bphux.Replica.new(80, 24), started_ns: .Some(c.now_ns) })
     let n = c.ask(.Plain { what: "Could not show a pane" })
     bphux.attach_pane(mut c.out, n, id)
     c.follow(id)
@@ -224,8 +235,14 @@ pub fn Core.resize_window(mut c: Core, cols: u64, rows: u64) {
 pub fn Core.settle(mut c: Core) {
     let now = c.now_ns
     c.client.notices.retain { n => n.until_ns > now }
+    for i in 0..c.client.panes.len() {
+        if c.client.panes[i].typed_by.is_empty() { continue }
+        c.client.panes[i].typed_faded = now >= c.client.panes[i].typed_ns + TYPED_NS / 2
+        if now >= c.client.panes[i].typed_ns + TYPED_NS { c.client.panes[i].typed_by = "" }
+    }
     if !(c.client.connection is .Attached) { return }
     let focus: Option<PaneId> = if c.client.focused { match c.client.focus() { .Some(p) => .Some(p.to_owned()), .None => .None } } else { .None }
+    if focus is .Some(p) { if c.pane_at(p) is .Some(i) { c.client.panes[i].seen = true } }
     if focus != c.told {
         if c.told is .Some(p) { if c.pane_at(p) is .Some(_) { bphux.send_focus(mut c.out, p, false) } }
         if focus is .Some(p) {
@@ -250,5 +267,10 @@ fn Core.write_layout(mut c: Core) {
 pub fn Core.wake(c: Core) -> Option<u64> {
     let at: Option<u64> = .None
     for n in c.client.notices { at = .Some(std.num.min(at ?? n.until_ns, n.until_ns)) }
+    for p in c.client.panes {
+        if p.typed_by.is_empty() { continue }
+        let next = p.typed_ns + (if p.typed_faded { TYPED_NS } else { TYPED_NS / 2 })
+        at = .Some(std.num.min(at ?? next, next))
+    }
     at
 }
