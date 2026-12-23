@@ -77,3 +77,39 @@ test "every overlay fits any screen" (seed: u64) {
         assert_shows(term, s.shown)
     }
 }
+
+/// The cells of a screen that answer `want`, as `x y` of the first and how many there are.
+fn cells_for(s: Screen, c: bphux.state.Client, want: Hit) -> (u64, u64, u64) {
+    let out: (u64, u64, u64) = (0, 0, 0)
+    for y in 0..c.rows {
+        for x in 0..c.cols {
+            if s.hit(c, x, y) != want { continue }
+            if out.2 == 0 { out = (x, y, 0) }
+            out.2 += 1
+        }
+    }
+    out
+}
+
+test "a click finds a menu's rows and a question's buttons" {
+    let s = Screen.new("[sidebar]\nrail = false", Outer {})
+    let c = two_panes(80, 24)
+    c.overlay = .Some(menu_of(6, "pane"))
+    let first = cells_for(s, c, .Row { index: 0 })
+    let second = cells_for(s, c, .Row { index: 1 })
+    assert first.2 == 38 && second == (first.0, first.1 + 1, 38)
+    assert cells_for(s, c, .Row { index: 2 }).2 == 0
+    let f = s.frame(c, NOON)
+    assert f.row_text(first.1).contains("▌Kill pane") && f.row_text(second.1).contains(" Zoom pane")
+    assert s.hit(c, 0, 5) == .Nothing && s.hit(c, first.0 - 1, first.1) == .Overlay
+
+    c.overlay = .Some(.Confirm { text: "Sure?", yes: .KillSession })
+    let yes = cells_for(s, c, .Answer { yes: true })
+    let no = cells_for(s, c, .Answer { yes: false })
+    assert yes.2 == "Kill session".len() + 4 && no.2 == "Cancel".len() + 4 && yes.1 == no.1
+    let f = s.frame(c, NOON)
+    assert f.text_at(yes.0 + 2, yes.1) == "K" && f.text_at(no.0 + 2, no.1) == "C"
+
+    c.overlay = .Some(.PaneNumbers)
+    assert s.hit(c, 5, 5) is .Pane { .. }
+}

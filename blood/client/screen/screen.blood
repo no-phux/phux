@@ -172,9 +172,13 @@ fn put_chip(mut f: Frame, r: bphux.state.Rect, end: u64, text: str, t: Theme, sl
     end - w
 }
 
-/// What is at a cell of the terminal, overlays aside.
+/// What is at a cell of the terminal. While a box is up nothing under it can be hit, except that
+/// pane numbers leave the panes in reach.
 pub fn Screen.hit(s: Screen, c: bphux.state.Client, col: u64, row: u64) -> Hit {
     let a = s.areas(c)
+    if c.overlay is .Some(o) {
+        if !(o is .PaneNumbers) { return overlay_hit(s.look, s.keys, a.content, o, col, row) }
+    }
     if a.strip is .Some(r) { if holds(r, col, row) { return side_hit(s.look, side_data(c), r, col, row) } }
     if a.bar is .Some(r) { if holds(r, col, row) { return bar_hit(s.look, c, r, col) } }
     let tiling = s.tiling(c)

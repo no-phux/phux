@@ -1,0 +1,72 @@
+/// What a draw costs on a large terminal: 200 columns by 60 rows, two full panes and the sidebar.
+namespace bphux.screen
+
+fn busy() -> bphux.state.Client {
+    let c = bphux.state.Client.new(200, 60)
+    c.connection = .Attached
+    c.sidebar = true
+    c.session = bphux.state.SessionRow { id: 1, name: "work" }
+    c.sessions = [bphux.state.SessionRow { id: 1, name: "work" }]
+    let sides: Vec<bphux.state.Node> = []
+    for id in 1..3 {
+        let r = bphux.Replica.new(90, 58)
+        for i in 0..200 { r.screen.feed_str("\x1b[3${i % 8}mline ${i}\x1b[0m and some more words to fill the pane with\r\n") }
+        let pane = bphux.state.PaneId.local(id.to_u32())
+        c.panes.push(bphux.state.Pane { id: pane.clone(), cwd: "/srv/app", replica: r })
+        sides.push(.Leaf { slot: bphux.state.Slot { entries: [bphux.state.Entry { entry: [], pane }] } })
+    }
+    let second = sides.pop() ?? return c
+    let first = sides.pop() ?? return c
+    c.tabs = [bphux.state.Tab { id: [], name: "edit", root: .Split { dir: .Horizontal, ratio: 0.5, first, second }, focus: bphux.state.PaneId.local(1) }]
+    c
+}
+
+/// Nothing changed.
+pub fn bench_draw_idle(mut b: std.perf.Bencher) -> u64 {
+    let c = busy()
+    let s = Screen.new("", Outer {})
+    let out = std.bytes.Bytes.new()
+    while b.step() { s.draw(c, 0, mut out) }
+    out.len()
+}
+
+/// One letter typed.
+pub fn bench_draw_letter(mut b: std.perf.Bencher) -> u64 {
+    let c = busy()
+    let s = Screen.new("", Outer {})
+    let out = std.bytes.Bytes.new()
+    while b.step() {
+        c.panes[0].replica.screen.feed_str("x\x08y\x08")
+        s.draw(c, 0, mut out)
+        out.clear()
+    }
+    out.len()
+}
+
+/// A line of output, which scrolls a pane.
+pub fn bench_draw_scroll(mut b: std.perf.Bencher) -> u64 {
+    let c = busy()
+    let s = Screen.new("", Outer {})
+    let out = std.bytes.Bytes.new()
+    let n: u64 = 0
+    while b.step() {
+        n += 1
+        c.panes[0].replica.screen.feed_str("output line ${n}\r\n")
+        s.draw(c, 0, mut out)
+        out.clear()
+    }
+    out.len()
+}
+
+/// The whole screen, as after a resize.
+pub fn bench_draw_all(mut b: std.perf.Bencher) -> u64 {
+    let c = busy()
+    let s = Screen.new("", Outer {})
+    let out = std.bytes.Bytes.new()
+    while b.step() {
+        s.reset()
+        s.draw(c, 0, mut out)
+        out.clear()
+    }
+    out.len()
+}
