@@ -1,6 +1,12 @@
 //! How long nothing must arrive before the start of a sequence is a key.
 use std::time::Duration;
 
+use phux_protocol::input::InputEvent;
+use phux_protocol::input::key::{ModSet, PhysicalKey};
+
+use super::key::{alt_key, make_named_key};
+use super::{State, StdinParser};
+
 /// A terminal on this machine writes a sequence at once, and whoever uses a
 /// modal editor pays this for every Escape.
 const HERE: Duration = Duration::from_millis(10);
@@ -61,6 +67,53 @@ impl Silence {
             0x1B => HERE,
             _ => RARELY,
         }
+    }
+}
+
+impl StdinParser {
+    /// The last byte of the sequence in progress, if it could be a key instead:
+    /// ESC for a lone one, `O` for `ESC O`.
+    const fn opened_by(&self) -> Option<u8> {
+        match self.state {
+            State::Escape => Some(0x1B),
+            State::Csi if self.buf.is_empty() => Some(b'['),
+            State::Ss3 => Some(b'O'),
+            State::StringStart { opener } => Some(opener),
+            _ => None,
+        }
+    }
+
+    /// How long to wait before a [`flush`](Self::flush), when what was typed
+    /// last is a key or the start of a sequence and only silence tells which.
+    /// Other partial sequences never flush, so arming the idle timer for them
+    /// would only wake the loop for nothing.
+    #[must_use]
+    pub fn flush_after(&self) -> Option<Duration> {
+        Some(self.silence.after(self.opened_by()?))
+    }
+
+    /// Once stdin has gone idle, emit a pending lone ESC as the Escape key and
+    /// a pending `ESC O` as Alt+Shift+O; `ESC P` and the like the same.
+    /// Every other in-progress sequence is kept for the next read.
+    pub fn flush(&mut self) -> Vec<InputEvent> {
+        let mut out = Vec::new();
+        self.flush_into(&mut out);
+        out
+    }
+
+    /// [`flush`](Self::flush), appending into a caller-owned buffer.
+    pub fn flush_into(&mut self, out: &mut Vec<InputEvent>) {
+        let Some(opener) = self.opened_by() else {
+            return;
+        };
+        self.state = State::Ground;
+        out.extend(
+            match opener {
+                0x1B => Some(make_named_key(PhysicalKey::Escape, ModSet::empty())),
+                b => alt_key(b),
+            }
+            .map(InputEvent::Key),
+        );
     }
 }
 

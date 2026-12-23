@@ -18,8 +18,6 @@
 //! and calls [`StdinParser::flush`] when it fires. Partial sequences resume
 //! across [`StdinParser::feed`] calls.
 
-use std::time::Duration;
-
 use phux_protocol::input::InputEvent;
 use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
 use phux_protocol::input::paste::{PasteEvent, PasteTrust};
@@ -117,51 +115,6 @@ impl StdinParser {
     pub const fn asked_kitty(mut self) -> Self {
         self.silence.set_asked();
         self
-    }
-
-    /// The last byte of the sequence in progress, if it could be a key instead:
-    /// ESC for a lone one, `O` for `ESC O`.
-    const fn opened_by(&self) -> Option<u8> {
-        match self.state {
-            State::Escape => Some(0x1B),
-            State::Csi if self.buf.is_empty() => Some(b'['),
-            State::Ss3 => Some(b'O'),
-            State::StringStart { opener } => Some(opener),
-            _ => None,
-        }
-    }
-
-    /// How long to wait before a [`flush`](Self::flush), when what was typed
-    /// last is a key or the start of a sequence and only silence tells which.
-    /// Other partial sequences never flush, so arming the idle timer for them
-    /// would only wake the loop for nothing.
-    #[must_use]
-    pub fn flush_after(&self) -> Option<Duration> {
-        Some(self.silence.after(self.opened_by()?))
-    }
-
-    /// Once stdin has gone idle, emit a pending lone ESC as the Escape key and
-    /// a pending `ESC O` as Alt+Shift+O; `ESC P` and the like the same.
-    /// Every other in-progress sequence is kept for the next read.
-    pub fn flush(&mut self) -> Vec<InputEvent> {
-        let mut out = Vec::new();
-        self.flush_into(&mut out);
-        out
-    }
-
-    /// [`flush`](Self::flush), appending into a caller-owned buffer.
-    pub fn flush_into(&mut self, out: &mut Vec<InputEvent>) {
-        let Some(opener) = self.opened_by() else {
-            return;
-        };
-        self.state = State::Ground;
-        out.extend(
-            match opener {
-                0x1B => Some(make_named_key(PhysicalKey::Escape, ModSet::empty())),
-                b => alt_key(b),
-            }
-            .map(InputEvent::Key),
-        );
     }
 
     /// The base64 payload of the last OSC 52 clipboard answer the host
