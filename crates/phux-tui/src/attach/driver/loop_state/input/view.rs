@@ -176,11 +176,13 @@ impl super::super::SessionLoop {
         &mut self,
         conn: &mut Connection,
         out: &mut W,
-        sidebar: Option<SidebarReservation>,
     ) -> Result<(), AttachError> {
         let previous_dims = self.viewport_dims;
         let viewport = current_viewport_or_default();
         self.viewport_dims = (viewport.cols.max(1), viewport.rows.max(1));
+        // The new width decides whether the strip still fits, so a reservation
+        // made for the old one would size the panes beside a strip that is gone.
+        let sidebar = self.sidebar();
         // Same cell grid: the server updates pixels without a resync, and the
         // mirror still matches the screen. Clearing here would leave it blank.
         let grid_unchanged = self.viewport_dims == previous_dims;
