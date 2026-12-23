@@ -15,6 +15,9 @@ const BUILDERS = [
   "packaging/{build-release-binaries,pack-release,check-binary-portability}.sh",
   "packaging/{make-server-app,sign-macos-desktop}.sh",
   "packaging/setup-linux-release-userspace.sh",
+  ".github/actions/blood-engine/**",
+  ".config/blood-toolchain.json",
+  "blood/ghostty/**",
 ];
 
 /** Why the CLI needs a build, or undefined when `paths` cannot change it. */

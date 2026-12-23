@@ -64,7 +64,7 @@ const ROUTES: Record<string, Surface[]> = {
   // Issue forms are GitHub metadata, not a product input.
   ".github/ISSUE_TEMPLATE/**": [],
   ".github/workflows/ci.yml": [...SURFACES],
-  // Only blood.yml uses it.
+  // Used by blood.yml, and by build-cli.yml, which no push runs.
   ".github/actions/blood-engine/**": [],
   ".github/actions/setup-rust-lane/**": ["phux"],
   ".github/actions/setup-web-cache/**": ["web"],

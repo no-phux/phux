@@ -22,6 +22,7 @@ on:
         type: string
 
 permissions:
+  actions: read
   contents: write
 
 concurrency:

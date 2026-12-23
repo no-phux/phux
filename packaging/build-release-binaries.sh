@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Build distributable CLI binaries with explicit Rust and libghostty CPU floors.
+# Build distributable CLI binaries on phux's Blood engine (blood/README.md), with an explicit
+# Rust CPU floor. The engine has no option for one: Blood emits its target's baseline.
+# GHOSTTY_DIR names an engine already built, for a system whose clang is too old to build it.
 set -euo pipefail
 # shellcheck source=dev/lib/output.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../dev/lib/output.sh"
@@ -25,7 +27,11 @@ case "$target" in
 esac
 
 export RUSTFLAGS="$rustflags"
-export LIBGHOSTTY_VT_SYS_CPU=baseline
+if [[ -z ${GHOSTTY_DIR:-} ]]; then
+  tools="$(dirname "${BASH_SOURCE[0]}")/../tools/main.ts"
+  GHOSTTY_DIR="$(bun "$tools" blood-engine "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood")"
+fi
+export GHOSTTY_DIR
 # Marks a distributed artifact (phux_config::instance::BuildKind::Release). A
 # stamped server only hot-swaps into another stamped build, so a dev or
 # local build copied over the installed binary can never replace it.
@@ -36,9 +42,9 @@ if [[ ${PHUX_BUILD_CHANNEL:-} == next ]]; then
   PHUX_NEXT_ANCESTORS=$(git rev-list --max-count=512 --skip=1 "${PHUX_BUILD_SHA:?missing next commit}")
   export PHUX_NEXT_ANCESTORS
 fi
-phux_info "release CPU baseline: target=$target rust=$rust_cpu libghostty=baseline"
+phux_info "release CPU baseline: target=$target rust=$rust_cpu engine=$(basename "$GHOSTTY_DIR")"
 receipt=target/release/.phux-cpu-baseline
 rm -f -- "$receipt"
 cargo build --locked --release --bin phux --bin phux-mcp
-printf '%s rust=%s libghostty=baseline\n' "$target" "$rust_cpu" \
+printf '%s rust=%s engine=blood\n' "$target" "$rust_cpu" \
   > "$receipt"

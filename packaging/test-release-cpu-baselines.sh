@@ -16,22 +16,30 @@ mkdir "$tmp/bin" "$tmp/work"
 cat > "$tmp/bin/cargo" <<'EOF'
 #!/usr/bin/env bash
 mkdir -p target/release
-printf '%s\n%s\n%s\n' "$RUSTFLAGS" "$LIBGHOSTTY_VT_SYS_CPU" "$*"
+printf '%s\n%s\n%s\n' "$RUSTFLAGS" "$GHOSTTY_DIR" "$*"
 EOF
 chmod +x "$tmp/bin/cargo"
-build() { (cd "$tmp/work" && PATH="$tmp/bin:$PATH" bash "$ROOT/packaging/build-release-binaries.sh" "$1"); }
+build() { (cd "$tmp/work" && GHOSTTY_DIR="$tmp/engine" PATH="$tmp/bin:$PATH" bash "$ROOT/packaging/build-release-binaries.sh" "$1"); }
 check_target() {
   output="$(build "$1")"
   grep -Fxq -- "$2" <<<"$output"
-  grep -Fxq baseline <<<"$output"
+  grep -Fxq -- "$tmp/engine" <<<"$output"
   grep -Fq -- 'build --locked --release --bin phux --bin phux-mcp' <<<"$output"
-  grep -Fxq -- "$1 rust=$3 libghostty=baseline" "$tmp/work/target/release/.phux-cpu-baseline"
+  grep -Fxq -- "$1 rust=$3 engine=blood" "$tmp/work/target/release/.phux-cpu-baseline"
 }
 check_target x86_64-unknown-linux-gnu '-C target-cpu=x86-64 -C link-arg=-fuse-ld=mold' x86-64
 check_target aarch64-unknown-linux-gnu '-C target-cpu=generic -C link-arg=-fuse-ld=mold' generic
 check_target aarch64-apple-darwin '-C target-cpu=apple-m1' apple-m1
 if build x86_64-apple-darwin >/dev/null 2>&1; then
   phux_error 'release CPU baseline drift: unsupported target was accepted'
+  exit 1
+fi
+# An engine that cannot be built ends the release; it never falls back to libghostty.
+printf '#!/bin/sh\nexit 1\n' > "$tmp/bin/bun"
+chmod +x "$tmp/bin/bun"
+if (cd "$tmp/work" && env -u GHOSTTY_DIR PATH="$tmp/bin:$PATH" \
+  bash "$ROOT/packaging/build-release-binaries.sh" aarch64-apple-darwin) >/dev/null 2>&1; then
+  phux_error 'release engine: a failed engine build was ignored'
   exit 1
 fi
 
