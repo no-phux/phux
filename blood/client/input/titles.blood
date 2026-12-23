@@ -6,7 +6,7 @@ namespace bphux.input
 /// argument (`direction=left`, or empty), and the title.
 struct Title { group: u64, action: str, args: str, text: str }
 
-priv const TITLES: [(u64, str, str, str); 73] = [
+priv const TITLES: [(u64, str, str, str); 76] = [
     (0, "split-pane", "direction=vertical", "Split right"), (0, "split-pane", "direction=horizontal", "Split below"),
     (0, "move-pane", "", "Move pane…"), (0, "kill-pane", "", "Kill pane…"), (0, "close-view", "", "Hide pane (keeps running)"),
     (0, "focus-direction", "direction=left", "Focus pane on the left"), (0, "focus-direction", "direction=right", "Focus pane on the right"),
@@ -27,14 +27,15 @@ priv const TITLES: [(u64, str, str, str); 73] = [
     (1, "lock-tab", "", "Lock tab"), (1, "unlock-tab", "", "Unlock tab"), (1, "next-tab", "", "Next tab"), (1, "last-tab", "", "Last tab"),
     (1, "previous-tab", "", "Previous tab"), (1, "tab-picker", "", "Go to tab…"), (1, "rename-tab", "", "Rename tab…"),
     (1, "reopen-views", "", "Reopen hidden terminals"),
-    (2, "session-picker", "", "Go to session…"), (2, "kill-session", "", "Kill session…"), (2, "new-session", "", "New session…"),
+    (2, "session-picker", "", "Go to session…"), (2, "kill-session", "", "Kill session…"), (2, "delete-empty-session", "", "Delete empty session…"),
+    (2, "new-session", "", "New session…"),
     (2, "new-worktree", "", "New worktree…"), (2, "last-session", "", "Last session"), (2, "next-session", "", "Next session"),
     (2, "previous-session", "", "Previous session"), (2, "rename-session", "", "Rename session…"),
     (2, "restore-sessions", "", "Restore sessions"), (2, "organize", "", "Organize everything"),
     (2, "organize-session", "", "Organize this session"), (2, "organize-undo", "", "Undo organize"), (2, "approvals", "", "Approvals…"),
     (3, "toggle-sidebar", "", "Toggle sidebar"), (3, "focus-sidebar", "", "Focus sidebar"), (3, "agents-filter", "", "Cycle agents filter"),
     (3, "agent-fleet", "", "Agents"), (3, "extension-health", "", "Extensions: health and registrations"), (3, "settings", "", "Settings"),
-    (3, "report-bug", "", "Report a bug"), (3, "getting-started", "", "Getting started"), (3, "detach", "", "Detach"),
+    (3, "lock-size", "", "Lock view size"), (3, "unlock-size", "", "Unlock view size"), (3, "report-bug", "", "Report a bug"), (3, "getting-started", "", "Getting started"), (3, "detach", "", "Detach"),
     (3, "reload-config", "", "Reload config"), (3, "show-help", "", "Show help"),
 ]
 

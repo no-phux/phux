@@ -1,0 +1,52 @@
+/// Which mouse reports the person's terminal is asked for, and the panes that want none.
+namespace bphux.input
+
+/// Presses and drags also report movement while a button is held. `Motion` reports all of it.
+@derive(Copy, Eq, Show)
+enum Reports { None, Presses, Motion }
+
+const MOUSE_OFF: str = "\x1b[?1003l\x1b[?1002l\x1b[?1006l"
+
+fn codes(want: Reports) -> str {
+    match want {
+        .None => MOUSE_OFF,
+        // Leaving 1003 may turn the mouse off altogether, so 1002 comes after it.
+        .Presses => "\x1b[?1003l\x1b[?1002h\x1b[?1006h",
+        .Motion => "\x1b[?1002h\x1b[?1006h\x1b[?1003h",
+    }
+}
+
+/// None while the focus is in a pane that was opted out: the terminal's own selection works there.
+/// All motion only while a program in view asks for it.
+fn Input.reports(i: Input, c: bphux.state.Client, s: bphux.screen.Screen) -> Reports {
+    if !i.map.mouse { return .None }
+    if focus_of(c) is .Some(id) { if i.quiet.contains(id) { return .None } }
+    for t in s.placed(c) {
+        let .Some(p) = c.pane(t.pane) else { continue }
+        if !i.quiet.contains(p.id) && wants_mouse(p) && p.replica.screen.modes().mouse_tracking == .Any { return .Motion }
+    }
+    .Presses
+}
+
+fn Input.settle_reports(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen) {
+    // An id used again must not find an old choice. Between sessions there are no panes to go by.
+    if !c.panes.is_empty() { i.quiet.retain { id => c.pane(id) is .Some(_) } }
+    let want = i.reports(c, s)
+    if want == i.sent { return }
+    i.sent = want
+    i.out.push(.TellTerminal { codes: codes(want) })
+}
+
+/// `set-pane { mouse }`, for the focused pane.
+fn Input.set_pane(mut i: Input, on: Option<bphux.state.PaneId>, a: Named) {
+    let .Some(id) = on else { i.out.push(.Say { text: "no pane to set" }); return }
+    let was = i.quiet.contains(id)
+    let quiet = match a.str_arg("mouse") {
+        .Some("on") => false,
+        .Some("off") => true,
+        .Some("toggle") => !was,
+        _ => if a.bool_arg("mouse") is .Some(on) { !on } else { i.out.push(unsupported("set-pane without mouse = on, off or toggle")); return },
+    }
+    if quiet && !was { i.quiet.push(id.clone()) }
+    if !quiet { i.quiet.retain { q => q != id } }
+}

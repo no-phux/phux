@@ -7,7 +7,8 @@ fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay
     if o is .Link { .. } { i.out.push(link_key(k)); return }
     if k.code == K_ESCAPE { i.out.push(.Dismiss); return }
     match o {
-        .WhichKey | .Card { .. } | .Link { .. } | .SidebarCursor { .. } => {},
+        .WhichKey | .Card { .. } | .Link { .. } | .SidebarCursor { .. } | .Wait { .. } => {},
+        .Paths { .. } => i.paths_key(c, o, k),
         .Help { scroll } => match k.code {
             K_UP | K_K => i.show(.Help { scroll: scroll - std.num.min(scroll, 1) }),
             K_DOWN | K_J => i.show(.Help { scroll: std.num.min(scroll + 1, i.hints().len()) }),
@@ -33,23 +34,29 @@ fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay
                 i.start(c, yes.clone())
             } else if k.text == "n" || k.text == "N" || k.code == K_ENTER { i.out.push(.Dismiss) }
         },
-        .Prompt { ask, text, cursor } => {
+        .Prompt { ask, text, cursor, selected } => {
             if k.code == K_ENTER {
-                i.out.push(.Dismiss)
                 let name = text.trim()
-                if name.is_empty() { return }
+                if name.is_empty() {
+                    i.out.push(.Say { text: match ask { .FindInPanes => "Enter a value.", .NewWorktree => "Enter a branch name.", _ => "Enter a name." } })
+                    return
+                }
+                i.out.push(.Dismiss)
                 // The blanks around a text to find are part of it.
                 if ask == .FindInPanes { i.out.push(.Find { text: text.clone() }); return }
                 i.out.push(match ask {
                     .RenameTab => .RenameTab { name },
                     .RenameSession => .RenameSession { name },
                     .RenamePane => .RenamePane { name },
+                    .NewWorktree => new_worktree(c, focus_of(c), name),
                     .NewSession | .FindInPanes => .NewSession { name },
                 })
                 return
             }
-            let line = Line.of(text, cursor)
-            if line.key(k) { i.show(.Prompt { ask, text: line.text.clone(), cursor: line.at }) }
+            // Only typing replaces a name that is still selected. Any other key edits it as it stands.
+            let types = !k.text.is_empty() && k.mods & (CTRL | ALT | SUPER) == 0 && !(k.code == K_BACKSPACE || k.code == K_DELETE)
+            let line = if selected && types { Line {} } else { Line.of(text, cursor) }
+            if line.key(k) || selected { i.show(.Prompt { ask, text: line.text.clone(), cursor: line.at }) }
         },
         .Menu { title, filter, chosen, rows } => {
             let left = matching(rows, filter)
@@ -59,6 +66,11 @@ fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay
                 if left.is_empty() { return }
                 i.out.push(.Dismiss)
                 i.start(c, rows[left[at]].action.clone())
+                return
+            }
+            // As in the Rust client's session list: more to do with a session than going to it.
+            if k.code == K_TAB && !left.is_empty() {
+                if rows[left[at]].action is .SwitchSession { name } { i.out.push(session_actions_of(c, name)) }
                 return
             }
             let to: Option<u64> = match k.code {
@@ -99,6 +111,11 @@ fn Input.overlay_press(mut i: Input, c: bphux.state.Client, o: bphux.state.Overl
             if o is .Menu { title, filter, rows, .. } {
                 i.overlay_key(c, .Menu { title: title.clone(), filter: filter.clone(), chosen: index, rows: rows.clone() }, named(K_ENTER, 0))
             }
+            if o is .Paths { pane, root, query, cursor, found, .. } {
+                // A note does nothing, not even for the row beside it.
+                if path_at(path_rows(query, found), index) != .Some(index) { return }
+                i.overlay_key(c, .Paths { pane: pane.clone(), root: root.clone(), query: query.clone(), cursor, chosen: index, found: found.clone() }, named(K_ENTER, 0))
+            }
         },
         .Answer { yes } => {
             if button != B_LEFT { return }
@@ -116,12 +133,17 @@ fn Input.overlay_press(mut i: Input, c: bphux.state.Client, o: bphux.state.Overl
 /// A paste is typed into what takes typing, and dropped by the rest.
 fn Input.overlay_paste(mut i: Input, o: bphux.state.Overlay, text: str) {
     match o {
-        .Prompt { ask, text: was, cursor } => {
-            let line = Line.of(was, cursor)
+        .Prompt { ask, text: was, cursor, selected } => {
+            let line = if selected { Line {} } else { Line.of(was, cursor) }
             line.insert(text)
             i.show(.Prompt { ask, text: line.text.clone(), cursor: line.at })
         },
         .Menu { title, filter, rows, .. } => i.show(.Menu { title: title.clone(), filter: "${filter}${text.trim()}", chosen: 0, rows: rows.clone() }),
+        .Paths { pane, root, query, cursor, .. } => {
+            let line = Line.of(query, cursor)
+            line.insert(text)
+            if line.text != query { i.search_paths(pane, root, line) }
+        },
         .Link { .. } => i.out.push(.LinkTouch),
         _ => {},
     }

@@ -175,7 +175,8 @@ pub enum Overlay {
     Help { scroll: u64 },
     /// A fuzzy list: palette, tab picker, session picker. `chosen` counts the rows that match.
     Menu { title: str, filter: str, chosen: u64, rows: Vec<Choice> },
-    Prompt { ask: Ask, text: str, cursor: u64 },
+    /// `selected`: the text it opened with is as yet untouched, and typing replaces it.
+    Prompt { ask: Ask, text: str, cursor: u64, selected: bool = false },
     /// Runs `yes` when confirmed.
     Confirm { text: str, yes: Action },
     /// Numbers on every pane; a digit focuses one.
@@ -186,11 +187,41 @@ pub enum Overlay {
     Card { title: str, lines: Vec<str> },
     /// A pane wants a link opened here.
     Link { link: LinkAsk },
+    /// Something was asked of the server and its answer takes this one's place. Escape gives up.
+    Wait { text: str },
+    /// Paths on `pane`'s machine, to type one into it: those of the directory `root`, or found under
+    /// it with a `query`. `found` is what `bphux.input.path_rows` makes rows of, and `chosen` counts them.
+    Paths { pane: PaneId, root: str, query: str, cursor: u64, chosen: u64, found: Option<PathsFound> },
+}
+
+/// Directories as the server listed them, each with whether it is a link. `cut` when there are more.
+pub struct Folder {
+    pub path: str,
+    pub parent: Option<str> = .None,
+    pub entries: Vec<(str, bool)> = [],
+    pub cut: bool = false,
+    pub host: str = "",
+    /// Why there is no listing: 0 not found, 1 not permitted, 2 not a directory, and its words.
+    pub refused: Option<(u8, str)> = .None,
+}
+
+/// The answer to one `FindPaths`. A row's kind is 0 for a file, 1 a directory, 2 a link; `status` 0
+/// complete, 1 while the machine still indexes, else cut off. `refused` is empty or says why not.
+pub struct PathsFound {
+    pub root: str,
+    pub parent: Option<str> = .None,
+    pub rows: Vec<(str, u8)> = [],
+    pub status: u8 = 0,
+    pub refused: str = "",
 }
 
 /// What a typed line is for.
 @derive(Copy, Eq, Show)
-pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession, FindInPanes }
+pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession, FindInPanes, NewWorktree }
+
+/// What becomes of what phux printed: a card of it all, or the session its JSON names is gone to.
+@derive(Copy, Eq, Show)
+pub enum Then { SayLast, ShowAll, GoToSession }
 
 /// Which agents the sidebar lists.
 @derive(Copy, Eq, Show)
@@ -312,6 +343,8 @@ pub enum Action {
 
     // Tabs. `index` counts from 0.
     NewTab,
+    /// In that directory, on that satellite or, with none, the server's machine.
+    NewTabIn { cwd: str, host: str },
     CloseTab { index: u64 },
     SelectTab { index: u64 },
     NextTab,
@@ -326,6 +359,15 @@ pub enum Action {
     NewSession { name: str },
     RenameSession { name: str },
     KillSession,
+    /// The same for the session with this live id, whatever it is called by now.
+    KillSessionId { id: u32 },
+    /// Takes away a session that holds nothing. The server refuses any other.
+    DeleteSession { id: u32 },
+    /// Keeps this view's pane sizes, whoever else attaches. It lasts as long as the process.
+    LockSize { locked: bool },
+    /// Runs phux itself against this server, without a terminal. `starting` is said at once, and
+    /// `failed` goes before the reason when it fails; either may be empty.
+    RunPhux { args: Vec<str>, starting: str, failed: str, then: Then },
     Detach,
 
     // This client's own view. `input` works out the next overlay or copy state and hands it over.
@@ -340,11 +382,21 @@ pub enum Action {
     ToggleSidebar,
     ShowAgents { scope: AgentScope },
     ReloadConfig,
+    /// A config action that is `Input`'s own, with its arguments as `mouse=toggle`. `Input` does it.
+    Bound { name: str, args: str },
+    /// Codes for the person's own terminal, such as which mouse reports it sends.
+    TellTerminal { codes: str },
     Redraw,
     /// Lets `pane` read the clipboard, once.
     ReadClipboard { pane: PaneId },
     /// Types an answer to the question `id`, or with none only puts it away.
     Answer { pane: PaneId, id: str, text: Option<str> },
+    /// Asks what directories are in `path`, empty for home, while `Wait` is up.
+    ListFolder { path: str, host: str },
+    /// Asks for what is in `root`, or for `query` anywhere under it, while `Paths` is up.
+    FindPaths { root: str, query: str, host: str },
+    /// Pastes into `pane` alone, whatever else is typed into together with it.
+    PasteTo { pane: PaneId, text: str },
     /// Looks for `text` in every pane of every session.
     Find { text: str },
     /// Goes to the match `nth` from the newest in a pane that may be in another session. `Input` does it.

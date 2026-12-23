@@ -109,6 +109,7 @@ fn wording(ask: bphux.state.Ask) -> (str, str, str) {
         .RenamePane => ("Rename pane", "Rename", "Pane name"),
         .NewSession => ("New session", "Create", "Session name"),
         .FindInPanes => ("Find in all panes", "Find", "Text to find"),
+        .NewWorktree => ("New worktree", "Create", "Branch name"),
     }
 }
 
@@ -134,7 +135,8 @@ fn confirm_words(yes: bphux.state.Action) -> (str, str, str) {
     match yes {
         .ClosePane { .. } => ("Kill pane", "Kill pane", "Cancel"),
         .CloseTab { .. } => ("Kill tab", "Kill tab", "Cancel"),
-        .KillSession => ("Kill session", "Kill session", "Cancel"),
+        .KillSession | .KillSessionId { .. } => ("Kill session", "Kill session", "Cancel"),
+        .DeleteSession { .. } => ("Delete empty session?", "Delete session", "Cancel"),
         .Paste { .. } => ("Paste?", "Paste", "Cancel"),
         .CopyText { .. } => ("Clipboard?", "Allow", "Deny"),
         _ => ("Confirm", "OK", "Cancel"),
