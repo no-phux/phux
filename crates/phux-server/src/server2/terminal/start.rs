@@ -11,6 +11,7 @@ use phux_terminal_api::launch::{DEFAULT_TERM, LaunchCommand, apply_term, default
 use phux_terminal_api::{EngineBuild, EngineReports, EngineSource, TerminalActorError};
 use tokio_util::sync::CancellationToken;
 
+use super::last::{self, Last};
 use super::run::Run;
 use super::{COMMAND, OPTIONS, Terminals, lock};
 
@@ -54,9 +55,14 @@ pub(super) fn review(flavor: &FlavorName, saved: &Opaque) -> Result<Review, Refu
     })
 }
 
-fn command(launch: TerminalLaunch, near: Option<PathBuf>) -> LaunchCommand {
+fn command(
+    launch: TerminalLaunch,
+    shell: &str,
+    last: Option<PathBuf>,
+    near: Option<PathBuf>,
+) -> LaunchCommand {
     let mut argv = launch.argv.into_iter();
-    let shell = || default_shell_command(&phux_config::shell::resolve_shell(None), false);
+    let shell = || default_shell_command(shell, false);
     let mut command = argv.next().map_or_else(shell, |program| {
         let mut command = LaunchCommand::new(program);
         command.args(argv);
@@ -75,8 +81,9 @@ fn command(launch: TerminalLaunch, near: Option<PathBuf>) -> LaunchCommand {
     for (name, value) in launch.env {
         command.env(name, value);
     }
-    let last = launch.last_cwd.filter(|path| path.is_dir());
-    if let Some(cwd) = last.or(launch.cwd).or(near) {
+    // A terminal that was converted has it in its launch.
+    let before = launch.last_cwd.filter(|path| path.is_dir());
+    if let Some(cwd) = last.or(before).or(launch.cwd).or(near) {
         command.cwd(cwd);
     }
     command
@@ -110,11 +117,14 @@ impl Terminals {
         let size = start.size.map(cells).transpose();
         let size = size.map_err(|why| failed("size", why.why))?;
         let (cols, rows) = size.unwrap_or((COLS, ROWS));
+        let saved = start.saved.as_ref();
+        let near = start.hints.directory.clone();
+        let command = command(launch, &self.shell, last::directory(saved), near);
         let engine = self.engine.build(EngineBuild {
             cols,
             rows,
             source: EngineSource::Fresh {
-                command: Some(command(launch, start.hints.directory.clone())),
+                command: Some(command),
                 seed: Vec::new(),
             },
             scrollback: phux_config::ScrollbackLimits::default(),
@@ -130,7 +140,7 @@ impl Terminals {
             },
         });
         let engine = engine.map_err(|why| not_started(&why))?;
-        let run = Run::begin(key, engine, port, self.runs.clone())
+        let run = Run::begin(key, engine, port, Last::of(saved), self.runs.clone())
             .map_err(|why| failed("engine", why))?;
         lock(&self.runs).insert(key, run.clone());
         Ok(Run::started(&run))
@@ -197,6 +207,8 @@ mod tests {
                 env: vec![("PHUX_PANE".to_owned(), "mine".to_owned())],
                 ..TerminalLaunch::default()
             },
+            "/bin/sh",
+            None,
             Some("/tmp".into()),
         );
         assert_eq!(made.get_env("PHUX_SOCKET"), None);
@@ -204,5 +216,19 @@ mod tests {
         assert_eq!(made.get_env("HOME"), Some("/home/me".as_ref()));
         assert_eq!(made.get_cwd(), Some(&"/tmp".into()));
         assert_eq!(made.get_argv().len(), 2);
+    }
+
+    #[test]
+    fn with_nothing_to_run_it_is_the_shell_where_it_was_last() {
+        let made = |last: Option<&str>| {
+            let launch = TerminalLaunch {
+                cwd: Some("/tmp".into()),
+                ..TerminalLaunch::default()
+            };
+            command(launch, "/opt/fish", last.map(Into::into), None)
+        };
+        assert_eq!(made(None).get_argv(), ["/opt/fish"]);
+        assert_eq!(made(None).get_cwd(), Some(&"/tmp".into()));
+        assert_eq!(made(Some("/usr")).get_cwd(), Some(&"/usr".into()));
     }
 }

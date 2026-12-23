@@ -10,6 +10,7 @@
 //! as events ([`EVENT`]), which the engine encodes for the modes the program
 //! is in. Both go in as they came, one after the other.
 
+mod last;
 mod run;
 mod start;
 mod typing;
@@ -34,6 +35,8 @@ pub use phux_protocol::v2::terminal::{COMMAND, CREATOR, EVENT, OPTIONS, SCREEN, 
 #[derive(Debug)]
 pub(super) struct Terminals {
     engine: Arc<dyn TerminalEngineFactory>,
+    /// The person's own.
+    shell: String,
     runs: Runs,
 }
 
@@ -60,9 +63,10 @@ fn no_such_method(call: &Call) -> CallFailed {
 }
 
 impl Terminals {
-    pub(super) fn new(engine: Arc<dyn TerminalEngineFactory>) -> Self {
+    pub(super) fn new(engine: Arc<dyn TerminalEngineFactory>, shell: String) -> Self {
         Self {
             engine,
+            shell,
             runs: Runs::default(),
         }
     }

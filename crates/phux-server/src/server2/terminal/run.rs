@@ -22,6 +22,7 @@ use phux_terminal_api::actor::{
 use tokio::sync::{broadcast, oneshot};
 use tokio_util::sync::CancellationToken;
 
+use super::last::Last;
 use super::start::cells;
 use super::typing;
 use super::{Runs, SCREEN, VT, lock, named, no_such_method, ready};
@@ -60,6 +61,7 @@ impl Run {
         key: (BlockKey, RunId),
         engine: EngineBundle,
         port: BlockPort,
+        last: Last,
         runs: Runs,
     ) -> Result<Arc<Self>, String> {
         let terminal = engine.handle.terminal().map_err(|why| why.to_string())?;
@@ -81,6 +83,7 @@ impl Run {
             exit: engine.exit_notify,
             events: engine.events,
             status: Status::default(),
+            last,
             screen: Some(screen),
             run: run.clone(),
             runs,
@@ -194,6 +197,7 @@ struct Follow {
     events: EventSource,
     /// What was last said of it.
     status: Status,
+    last: Last,
     /// Always there, but while it is moved past a picture.
     screen: Option<StreamWriter>,
     run: Arc<Run>,
@@ -207,6 +211,13 @@ impl Follow {
             let exited = async {
                 match &mut exit {
                     Some(exit) => exit.await.ok(),
+                    None => std::future::pending().await,
+                }
+            };
+            let due = self.last.due();
+            let owed = async {
+                match due {
+                    Some(due) => tokio::time::sleep_until(due).await,
                     None => std::future::pending().await,
                 }
             };
@@ -225,6 +236,7 @@ impl Follow {
                 },
                 outcome = exited => break outcome,
                 Some(said) = self.events.recv() => self.event(said.event),
+                () = owed => self.keep(),
             }
         };
         self.end(outcome).await;
@@ -264,6 +276,9 @@ impl Follow {
             }
             AgentEvent::CwdChanged { cwd } => {
                 let fits = cwd.len() <= MAX_DIRECTORY_BYTES;
+                if fits {
+                    self.last.moved(cwd.clone());
+                }
                 self.status.directory = fits.then(|| cwd.into());
             }
             _ => return,
@@ -271,9 +286,17 @@ impl Follow {
         self.run.port.status(self.status.clone());
     }
 
+    /// Write where it is, for its next run.
+    fn keep(&mut self) {
+        if let Some(saved) = self.last.write() {
+            self.run.port.keep(saved);
+        }
+    }
+
     /// The program is gone. Its last picture stays as long as its block does,
     /// and everything else goes.
     async fn end(mut self, outcome: Option<ExitOutcome>) {
+        self.keep();
         self.redraw(CutWhy::Final).await;
         *lock(&self.run.last) = self.run.picture().await;
         self.run.over.store(true, Ordering::Relaxed);

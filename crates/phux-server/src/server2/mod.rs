@@ -74,6 +74,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use phux_config::loader;
+use phux_config::shell::resolve_shell;
 use phux_core::InstanceId;
 use phux_core::block::{HostKey, Model};
 use phux_core::{FreshKeys as _, SessionKey, Stamp};
@@ -102,6 +104,8 @@ pub struct Config {
     pub name: String,
     /// What draws terminals.
     pub engine: Arc<dyn TerminalEngineFactory>,
+    /// What runs in a terminal that was opened with nothing to run.
+    pub shell: String,
     /// Ends the server.
     pub stop: CancellationToken,
 }
@@ -112,6 +116,14 @@ pub enum Error {
     /// The directory is not one it may use.
     #[error("{0}")]
     Place(String),
+    /// The person's config is broken.
+    #[error("the config {} can't be used: {why}", path.display())]
+    Config {
+        /// Where it is.
+        path: PathBuf,
+        /// What is wrong with it.
+        why: phux_config::ConfigError,
+    },
     /// The store can't be used.
     #[error(transparent)]
     Store(#[from] v2::Error),
@@ -150,7 +162,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     before::settle(&host).await;
     // The store's lock is held, so whatever socket is there is a dead one.
     let listener = place::listen(&config.dir)?;
-    let terminals = Arc::new(Terminals::new(config.engine));
+    let terminals = Arc::new(Terminals::new(config.engine, config.shell));
     let (linked, said) = Linked::new(terminals.clone(), BTreeMap::new(), None);
     let creator = host.with(|server, _| {
         let name = Terminals::name();
@@ -195,6 +207,9 @@ fn open(path: &std::path::Path, now: Stamp) -> Result<v2::Opened, v2::Error> {
 /// Be the server process: serve on this thread until the system asks it to
 /// end, and say what goes wrong on stderr.
 ///
+/// It follows the person's config, and like 1.x it does not start with a broken
+/// one.
+///
 /// # Errors
 ///
 /// [`enum@Error`].
@@ -212,6 +227,10 @@ pub fn run(
             .with_max_level(tracing::Level::INFO)
             .try_init(),
     );
+    let theirs = loader::load().map_err(|why| Error::Config {
+        path: loader::config_path(),
+        why,
+    })?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -220,6 +239,7 @@ pub fn run(
         dir,
         name,
         engine,
+        shell: resolve_shell(theirs.defaults.shell.as_deref()),
         stop: stop.clone(),
     };
     tokio::task::LocalSet::new().block_on(&runtime, async move {
