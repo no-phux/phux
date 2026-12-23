@@ -100,7 +100,11 @@ pub(super) async fn stop(host: Host, block: BlockKey, run: RunId, proc: ProcIden
             tokio::time::sleep(LOOK_AGAIN).await;
         }
         if !is_there(&proc) {
-            return report(&host, ended(block, run));
+            // A creator that held it all the same says how it ended itself.
+            if host.with(|server, _| server.known.is_open(block, run)) {
+                report(&host, ended(block, run));
+            }
+            return;
         }
     }
     tracing::warn!(pid = proc.pid, "a program does not stop");
