@@ -1,0 +1,239 @@
+//! The 2.0 server, as thin as it can be and still be real: one process with
+//! one store, one socket and one creator, the terminal.
+//!
+//! Unfinished, and compiled only with the `line2` feature. The program is
+//! `phux2-server`, which no release builds. It has a directory of its own and
+//! refuses every one where a 1.x phux keeps its state.
+//!
+//! # How the parts join, and who owns what
+//!
+//! - The [`Registry`] owns the records while the server runs, and the store
+//!   through [`Keep`]. Nothing else changes either. A request goes in through
+//!   [`Registry::apply_for`], and what a creator says through
+//!   [`Registry::listen`].
+//! - The registry says what became of it through [`Around`]. That side only
+//!   queues, in the order it happened: records, live state and output are one
+//!   line, so no client gets output of a run before it can know of the run.
+//! - After every step the server empties that queue (`tell`). It keeps a copy
+//!   of the records as they were told, [`Live`] beside them, and turns each
+//!   commit into what each client is told with [`edge2`]. A client hears of
+//!   nothing by another way.
+//! - A connection owns its socket and nothing else. It reads a message, hands
+//!   it to the server in one step, and writes what the server queued for it.
+//! - A view belongs to the client that opened it. It starts from a picture
+//!   its creator draws, and goes on with what the run puts out. One that falls
+//!   behind gets a new picture and slows nobody.
+//! - The terminal creator owns the PTYs and the engines behind them, today's
+//!   [`TerminalEngineFactory`]. It knows of blocks only what the creator
+//!   contract tells it, as any other creator does.
+//!
+//! All of it is on one thread. A step never waits: whatever does is a task
+//! that comes back with a step of its own.
+//!
+//! # A restart
+//!
+//! The records are in the store and the programs are not. Before a creator
+//! registers, `before` settles every run an earlier server process left
+//! ([`Model::after_restart`]): a run whose program is gone ended unobserved,
+//! and its block stays, to be run again. One whose program is still there is
+//! lost, and is never called ended.
+//!
+//! # Who may connect
+//!
+//! Only the user who runs the server, checked by the kernel's word on the
+//! other end of the socket. That is the owner, who sees everything. There are
+//! no other viewers yet; when there are, each has a [`Viewer`] of its own and
+//! everything told already goes through that.
+//!
+//! [`Around`]: crate::creators::Around
+//! [`Keep`]: crate::creators::Keep
+//! [`Live`]: crate::edge2::Live
+//! [`Model::after_restart`]: phux_core::block::Model::after_restart
+//! [`Registry`]: crate::creators::Registry
+//! [`Registry::apply_for`]: crate::creators::Registry::apply_for
+//! [`Registry::listen`]: crate::creators::Registry::listen
+//! [`Viewer`]: crate::edge2::Viewer
+//! [`edge2`]: crate::edge2
+
+mod asks;
+mod before;
+mod client;
+mod host;
+mod keep;
+mod place;
+mod rest;
+mod same;
+mod sizes;
+mod socket;
+mod tell;
+mod terminal;
+mod views;
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use phux_core::InstanceId;
+use phux_core::block::{HostKey, Model};
+use phux_core::{FreshKeys as _, SessionKey, Stamp};
+use phux_terminal_api::TerminalEngineFactory;
+use thiserror::Error;
+use tokio_util::sync::CancellationToken;
+
+use crate::creators::{Linked, Registry};
+use crate::org_store::v2::{self, Seed, Store};
+use crate::state::{OsKeys, now_stamp};
+use host::Host;
+use keep::Stored;
+use rest::Rest;
+use terminal::Terminals;
+
+pub use place::SOCKET;
+pub use terminal::{COMMAND, CREATOR, OPTIONS, SCREEN, SHELL, TYPED, VT};
+
+/// What a 2.0 server is started with.
+#[derive(Debug)]
+pub struct Config {
+    /// Its own directory, for the store and the socket. Made when it is not
+    /// there.
+    pub dir: PathBuf,
+    /// What the host is called.
+    pub name: String,
+    /// What draws terminals.
+    pub engine: Arc<dyn TerminalEngineFactory>,
+    /// Ends the server.
+    pub stop: CancellationToken,
+}
+
+/// Why the server did not start, or stopped.
+#[derive(Debug, Error)]
+pub enum Error {
+    /// The directory is not one it may use.
+    #[error("{0}")]
+    Place(String),
+    /// The store can't be used.
+    #[error(transparent)]
+    Store(#[from] v2::Error),
+    /// The records can't be used.
+    #[error("the 2.0 records can't be used: {0}")]
+    Records(String),
+    /// The system refused.
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+}
+
+/// How long programs get to end when the server does.
+const LAST_WORDS: Duration = Duration::from_millis(1_500);
+
+/// Serve until [`Config::stop`], on the current
+/// [`LocalSet`](tokio::task::LocalSet).
+///
+/// # Errors
+///
+/// [`Error`].
+pub async fn serve(config: Config) -> Result<(), Error> {
+    let path = place::prepare(&config.dir)?;
+    let now = now_stamp();
+    let opened = open(&path, now)?;
+    for aside in &opened.unseen {
+        tracing::warn!(?aside, "a part of the store was set aside");
+    }
+    let mut keys = OsKeys;
+    let id = InstanceId::from_bytes(keys.fresh());
+    let known = opened.model.clone();
+    let stored = Stored::new(opened.store, opened.journal_seq);
+    let registry = Registry::new(opened.model, stored, Rest::default(), id, Box::new(OsKeys));
+    let registry = registry.map_err(|why| Error::Records(why.to_string()))?;
+    let host = Host::new(registry, known, id, config.name, opened.claimed);
+
+    before::settle(&host).await;
+    // The store's lock is held, so whatever socket is there is a dead one.
+    let listener = place::listen(&config.dir)?;
+    let terminals = Arc::new(Terminals::new(config.engine));
+    let (linked, said) = Linked::new(terminals.clone(), BTreeMap::new(), None);
+    let creator = host.with(|server, _| {
+        let name = terminals.name();
+        server
+            .registry
+            .connect_built_in(&name, linked, said.clone())
+    });
+    let mut pump = tokio::task::spawn_local(host.clone().pump(creator, said));
+    let wakes = tokio::task::spawn_local(host.clone().wake());
+    tracing::info!(dir = %config.dir.display(), "the 2.0 server is up");
+
+    let accepts = tokio::task::spawn_local(socket::accept(host.clone(), listener));
+    let ended = tokio::select! {
+        () = config.stop.cancelled() => Ok(()),
+        // Without its one creator there is nothing left to serve.
+        _ = &mut pump => Err(Error::Records("the terminal creator fell silent".to_owned())),
+    };
+    // Nothing is stored from here on: a program that ends because the server
+    // does has not ended for its block.
+    for task in [accepts, wakes, pump] {
+        task.abort();
+    }
+    terminals.shut(LAST_WORDS).await;
+    drop(std::fs::remove_file(config.dir.join(SOCKET)));
+    ended
+}
+
+fn open(path: &std::path::Path, now: Stamp) -> Result<v2::Opened, v2::Error> {
+    match Store::open(path, now) {
+        Err(v2::Error::Missing(_) | v2::Error::Unfinished(_)) => {
+            let mut keys = OsKeys;
+            let host = HostKey::from_bytes(keys.fresh());
+            let intake = SessionKey::from_bytes(keys.fresh());
+            let model = Model::new(host, intake, now);
+            drop(Store::create(path, &Seed::new(model.into_rows()), now)?);
+            Store::open(path, now)
+        }
+        opened => opened,
+    }
+}
+
+/// Be the server process: serve on this thread until the system asks it to
+/// end, and say what goes wrong on stderr.
+///
+/// # Errors
+///
+/// [`Error`].
+pub fn run(
+    dir: PathBuf,
+    name: String,
+    engine: Arc<dyn TerminalEngineFactory>,
+) -> Result<(), Error> {
+    use tokio::signal::unix::{SignalKind, signal};
+
+    // Only fails when there is one already, which is then as good.
+    drop(
+        tracing_subscriber::fmt()
+            .with_writer(std::io::stderr)
+            .with_max_level(tracing::Level::INFO)
+            .try_init(),
+    );
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let stop = CancellationToken::new();
+    let config = Config {
+        dir,
+        name,
+        engine,
+        stop: stop.clone(),
+    };
+    tokio::task::LocalSet::new().block_on(&runtime, async move {
+        let (mut term, mut int) = (
+            signal(SignalKind::terminate())?,
+            signal(SignalKind::interrupt())?,
+        );
+        tokio::task::spawn_local(async move {
+            tokio::select! {
+                _ = term.recv() => {}
+                _ = int.recv() => {}
+            }
+            stop.cancel();
+        });
+        serve(config).await
+    })
+}
