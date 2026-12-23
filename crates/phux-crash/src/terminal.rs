@@ -12,7 +12,7 @@
 /// The kitty CSI-u pop precedes `?1049l` per spec (the protocol stack
 /// is per-screen).
 pub const RESTORE_SEQ: &[u8] =
-    b"\x1b[?2026l\x1b[?25h\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1015l\x1b[?1006l\x1b[?2004l\x1b[?1004l\x1b[?2031l\x1b[0 q\x1b[<u\x1b[?1049l";
+    b"\x1b[?2026l\x1b[?25h\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1015l\x1b[?1006l\x1b[?2004l\x1b[?1004l\x1b[?2031l\x1b]112\x07\x1b[0 q\x1b[<u\x1b[?1049l";
 
 /// Where a crash writes [`RESTORE_SEQ`].
 #[cfg(unix)]
@@ -71,8 +71,9 @@ mod tests {
     }
 
     #[test]
-    fn restore_seq_gives_the_cursor_its_own_shape_back() {
+    fn restore_seq_gives_the_cursor_its_own_look_back() {
         position_of(b"\x1b[0 q");
+        position_of(b"\x1b]112\x07");
     }
 
     #[test]
