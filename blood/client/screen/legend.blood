@@ -136,10 +136,15 @@ fn draw_legend(mut f: Frame, look: Look, keys: Vec<KeyRow>, area: bphux.state.Re
                 },
                 .More { hidden } => {
                     let note = "+ ${hidden} more"
-                    for k in keys { if k.label == "Command palette" { note = "${note} · ${k.keys} lists all" } }
+                    for k in keys { if k.label == "Command palette" { note = "${note} · ${first_word(k.keys)} lists all" } }
                     let _ = f.write(x, y, end, clip(note, cell), sheet(t, DIM))
                 },
             }
         }
     }
+}
+
+fn first_word(s: str) -> str {
+    for w in s.split_whitespace() { return w.clone() }
+    ""
 }
