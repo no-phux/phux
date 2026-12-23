@@ -11,6 +11,7 @@ use crate::render::overlay::RenderOverlay;
 use crate::render::overlay::confirm::ConfirmOverlay;
 use crate::render::overlay::prompt::PromptOverlay;
 use crate::render::overlay::select_list::{SelectItem, SelectList};
+use crate::render::overlay::toast::ToastOverlay;
 use crate::render::overlay::which_key::{WhichKeyOverlay, legend};
 
 fn drawn(overlay: &dyn RenderOverlay, cols: u16, rows: u16) -> Vec<String> {
@@ -73,11 +74,18 @@ pub(super) fn boxes() -> Vec<(&'static str, Vec<String>)> {
     let mut name = PromptOverlay::new_session(&theme);
     name.handle_paste("api");
     let empty = PromptOverlay::new_session(&theme);
+    let keys = parse_with_defaults("", std::path::Path::new("golden.toml")).expect("config");
+    let card = ToastOverlay::passthrough(
+        crate::attach::onboarding::ONBOARDING_TITLE,
+        crate::attach::onboarding::hint_lines(Some(&keys.keybindings), true),
+        &theme,
+    );
     vec![
         ("menu_filtered", drawn(&menu(6, "pane", &theme), 70, 20)),
         ("menu_long", drawn(&menu(30, "", &theme), 60, 14)),
         ("prompt", drawn(&name, 80, 12)),
         ("prompt_empty", drawn(&empty, 80, 12)),
+        ("card", drawn(&card, 70, 16)),
         ("confirm", drawn(&kill, 80, 12)),
     ]
 }

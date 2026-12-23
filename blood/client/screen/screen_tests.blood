@@ -176,3 +176,38 @@ test "panes that share their input say so" {
     let f = s.frame(c, NOON)
     assert f.row_text(1).contains("─ [sync] app ─")
 }
+
+test "the sidebar's filter lists who it says, and its cursor stops where a press would work" {
+    let s = Screen.new("", Outer {})
+    let c = bphux.state.Client.new(100, 24)
+    c.connection = .Attached
+    c.sidebar = true
+    c.session = bphux.state.SessionRow { id: 1, name: "work" }
+    c.tabs = [tab_of("edit", .Split { dir: .Horizontal, ratio: 0.5, first: leaf_of(1), second: leaf_of(2) }, 1)]
+    for i in 1..3 { c.panes.push(pane_with(i.to_u32(), 30, 20, "")) }
+    c.panes[0].agent = "claude"
+    c.panes[0].agent_state = "working"
+    c.panes[1].agent = "codex"
+    c.panes[1].agent_state = "done"
+    assert s.side_fits(c)
+    let stops = s.side_stops(c)
+    assert stops[0] == (0, .Button { action: "agent-fleet" })
+    assert stops[1] == (1, .Scope { scope: .All })
+    assert stops[2].0 == 2 && stops[2].1 is .Pane { .. } && stops[3].1 is .Pane { .. }
+    assert stops[stops.len() - 1] == (23, .Button { action: "new-tab" })
+    assert s.hit(c, 8, 1) == .Scope { scope: .Session } && s.hit(c, 14, 1) == .Scope { scope: .NeedsYou }
+
+    c.agents_shown = .NeedsYou
+    assert s.frame(c, NOON).row_text(2).contains("codex")
+    // The session still counts whoever the filter leaves out or lets through.
+    c.panes[1].seen = true
+    c.overlay = .Some(.SidebarCursor { row: 0 })
+    let f = s.frame(c, NOON)
+    assert f.row_text(2).contains("none need you") && f.cursor == .None
+    assert has_attr(f.at(0, 0).style, vt.ATTR_REVERSE) && !has_attr(f.at(0, 1).style, vt.ATTR_REVERSE)
+    assert s.side_stops(c)[0] == (0, .Button { action: "agent-fleet" })
+    c.overlay = .Some(.SidebarCursor { row: 99 })
+    let _ = s.frame(c, NOON)
+    c.sidebar = false
+    assert s.side_stops(c).is_empty()
+}

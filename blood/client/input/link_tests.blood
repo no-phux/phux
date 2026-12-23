@@ -1,0 +1,44 @@
+/// What each key and click says to "Open a link?". Only `o` and the button open it.
+namespace bphux.input
+
+fn said_to_link(a: bphux.state.Action) -> str {
+    match a { .LinkOpen => "open", .LinkNo => "no", .LinkDecline => "decline", .LinkTouch => "touch", .LinkScroll { rows } => "scroll ${rows}", _ => "other" }
+}
+
+test "each key at the link question" {
+    let o = bphux.state.Key { code: K_O, text: "o" }
+    let rows: Vec<(str, bphux.state.Key, str)> = [
+        ("o", o.clone(), "open"),
+        ("ctrl o", bphux.state.Key { mods: CTRL, ..o.clone() }, "touch"),
+        ("o held", bphux.state.Key { press: .Repeat, ..o.clone() }, "touch"),
+        ("n", bphux.state.Key { code: K_N, text: "n" }, "no"),
+        ("y", bphux.state.Key { code: K_Y, text: "y" }, "touch"),
+        ("Enter", named(K_ENTER, 0), "no"),
+        ("Escape", named(K_ESCAPE, 0), "decline"),
+        ("Up", named(K_UP, 0), "scroll -1"),
+        ("Page Down", named(K_PAGE_DOWN, 0), "scroll 10"),
+    ]
+    for r in rows {
+        let got = said_to_link(link_key(r.1))
+        std.test.assert_eq("${r.0}: ${got}", got, r.2)
+    }
+}
+
+test "each click at the link question" {
+    let rows: Vec<(bphux.screen.Hit, u32, str)> = [
+        (.Answer { yes: true }, B_LEFT, "open"), (.Answer { yes: true }, B_RIGHT, "touch"), (.Answer { yes: false }, B_LEFT, "no"),
+        (.Overlay, B_LEFT, "touch"), (.Nothing, B_LEFT, "decline"),
+    ]
+    for r in rows {
+        let got = said_to_link(link_press(r.0, r.1))
+        std.test.assert_eq("${got} for ${r.2}", got, r.2)
+    }
+}
+
+test "take-input and give-input ask for the pane's wheel" {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = \"take-input\"\n\"F2\" = \"give-input\"\n")
+    r.send(F1)
+    assert r.did.any({ a => a is .TakeInput })
+    r.send(F2)
+    assert r.did.any({ a => a is .GiveInput })
+}

@@ -112,12 +112,13 @@ pub fn pane_state(p: bphux.state.Pane) -> Option<State> {
     if p.ended is .Some(e) {
         if e.signal is .Some(_) { return .Some(.Failed) }
         if (e.status ?? 0) != 0 { return .Some(.Failed) }
-        return .Some(if agent { .Done } else { .Ended })
+        return .Some(if !agent { .Ended } else if p.seen { .Idle } else { .Done })
     }
     if !agent { return .None }
     if p.agent_state == "blocked" { return .Some(.NeedsYou) }
     if p.agent_state == "working" { return .Some(.Working) }
-    if p.agent_state == "done" { return .Some(.Done) }
+    // Read already, a finished one is as quiet as an idle one.
+    if p.agent_state == "done" { return .Some(if p.seen { .Idle } else { .Done }) }
     if p.agent_state == "idle" { return .Some(.Idle) }
     .Some(.Unknown)
 }
@@ -141,9 +142,26 @@ pub fn Theme.state_style(t: Theme, s: State) -> vt.Style {
 
 /// `exited 3`, `killed by signal 9`, or `exited`.
 pub fn ended_text(e: bphux.state.Ended) -> str {
-    if e.status is .Some(n) { return "exited ${n}" }
-    if e.signal is .Some(n) { return "killed by signal ${n}" }
-    "exited"
+    let how = if e.status is .Some(n) { "exited ${n}" } else if e.signal is .Some(n) { "killed by signal ${n}" } else { "exited" }
+    let .Some(ms) = e.ran_ms else { return how }
+    let tenths = (ms + 50) / 100
+    "${how} · ${tenths / 10}.${tenths % 10} s"
+}
+
+/// The bar's word on the focused pane: how it ended, or that its machine is gone, or who and what
+/// holds it. Empty when there is nothing to say.
+pub fn standing(p: bphux.state.Pane) -> str {
+    if p.ended is .Some(e) { return "[ ${ended_text(e)} ]" }
+    let host: view str = p.id.host
+    if p.down && host.is_empty() { return " satellite down " }
+    if p.down { return " ${host} down " }
+    let out = ""
+    if !host.is_empty() { out.push(" ${host}") }
+    if p.frozen { out.push(" frozen") }
+    if p.holder is .Some(own) { out.push(if own { " wheel" } else { " wheel:other" }) }
+    if p.history_lost { out.push(" no-scrollback") }
+    if !out.is_empty() { out.push(" ") }
+    out
 }
 
 /// The same in a tab: ` ×3`, ` ×sig9`, or ` –` for a clean end.

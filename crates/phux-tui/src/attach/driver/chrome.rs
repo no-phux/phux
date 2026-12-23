@@ -22,7 +22,7 @@ use phux_client::agent_meta::{AgentAttention, AgentMetaState, AgentRecord};
 
 /// The focused pane's supervisory badge (lifecycle + lease
 /// holder, "you" for this client), or `None` when running and un-leased.
-fn supervisory_badge(
+pub(in crate::attach) fn supervisory_badge(
     panes: &HashMap<ResourceId, PaneSlot>,
     focused_resource: Option<&ResourceId>,
     own_client_id: Option<ClientId>,

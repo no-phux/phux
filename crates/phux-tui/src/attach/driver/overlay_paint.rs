@@ -177,7 +177,7 @@ pub(super) fn legend_for(room: usize) -> Option<&'static str> {
 
 /// Emit the copy-mode status strip over the bottom row of `content`, then
 /// hide the hardware cursor (the selection marks the position).
-pub(super) fn paint_copy_mode_status<W: Write>(
+pub(in crate::attach) fn paint_copy_mode_status<W: Write>(
     out: &mut W,
     sel: SelectionRect,
     search: Option<&str>,

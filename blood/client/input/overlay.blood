@@ -7,7 +7,7 @@ fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay
     if o is .Link { .. } { i.out.push(link_key(k)); return }
     if k.code == K_ESCAPE { i.out.push(.Dismiss); return }
     match o {
-        .WhichKey | .Card { .. } | .Link { .. } => {},
+        .WhichKey | .Card { .. } | .Link { .. } | .SidebarCursor { .. } => {},
         .Help { scroll } => match k.code {
             K_UP | K_K => i.show(.Help { scroll: scroll - std.num.min(scroll, 1) }),
             K_DOWN | K_J => i.show(.Help { scroll: std.num.min(scroll + 1, i.hints().len()) }),
@@ -85,6 +85,11 @@ fn Input.overlay_press(mut i: Input, c: bphux.state.Client, o: bphux.state.Overl
     if o is .PaneNumbers {
         i.out.push(.Dismiss)
         if hit is .Pane { pane, .. } && button == B_LEFT { i.out.push(.FocusPane { pane: pane.clone() }) }
+        return
+    }
+    if o is .SidebarCursor { .. } {
+        i.out.push(.Dismiss)
+        if button == B_LEFT { i.choose(c, hit) }
         return
     }
     if o is .Link { .. } { i.out.push(link_press(hit, button)); return }

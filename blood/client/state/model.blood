@@ -180,6 +180,8 @@ pub enum Overlay {
     Confirm { text: str, yes: Action },
     /// Numbers on every pane; a digit focuses one.
     PaneNumbers,
+    /// The keyboard is in the sidebar, on this row of it.
+    SidebarCursor { row: u64 },
     /// Something to read once. Any key closes it and still does what it does.
     Card { title: str, lines: Vec<str> },
     /// A pane wants a link opened here.
@@ -189,6 +191,18 @@ pub enum Overlay {
 /// What a typed line is for.
 @derive(Copy, Eq, Show)
 pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession, FindInPanes }
+
+/// Which agents the sidebar lists.
+@derive(Copy, Eq, Show)
+pub enum AgentScope { All, Session, NeedsYou }
+
+/// Why someone should look at a pane, weakest first.
+@derive(Copy, Eq, Show)
+pub enum UnseenMark { Output, Bell, Finished }
+
+/// A pane, of any session, that nobody has looked at since something happened in it. `since_ns` is
+/// when this client first heard so; a stronger mark keeps it.
+pub struct Unseen { pub pane: PaneId, pub session: str, pub mark: UnseenMark, pub since_ns: u64 }
 
 pub struct Client {
     pub connection: Connection = .Connecting,
@@ -208,13 +222,15 @@ pub struct Client {
     /// Keys pressed so far in an unfinished binding, as the config writes them.
     pub pending: str = "",
     pub sidebar: bool = false,
+    pub agents_shown: AgentScope = .All,
     pub sync_panes: bool = false,
     /// The terminal window has the focus.
     pub focused: bool = true,
     pub notices: Vec<Notice> = [],
-    pub sections: Vec<SideSection> = [],
-    /// Panes of other sessions whose agent waits for the person, and their session.
+    pub unseen: Vec<Unseen> = [],
+    /// Panes of other sessions that wait for a person, and their session.
     pub waiting: Vec<(PaneId, str)> = [],
+    pub sections: Vec<SideSection> = [],
 }
 
 @derive(Copy, Eq, Show)
@@ -312,6 +328,7 @@ pub enum Action {
     SetMode { name: str },
     SetPending { keys: str },
     ToggleSidebar,
+    ShowAgents { scope: AgentScope },
     ReloadConfig,
     Redraw,
     /// Lets `pane` read the clipboard, once.

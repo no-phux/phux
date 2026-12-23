@@ -103,6 +103,7 @@ fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
         "copy-pane-link" => if focus is .Some(p) { .Some(.CopyText { text: "phux://pane/${pane_label(p)}" }) } else { .None },
         "url-picker" => .Some(link_menu(c, focus)),
         "find-in-panes" => .Some(if a.str_arg("text") is .Some(text) { .Find { text } } else { prompt(.FindInPanes, "") }),
+        "find-jump" => .Some(find_jump(c, a)),
         "copy-text" => if a.str_arg("text") is .Some(text) { .Some(.CopyText { text }) } else { .None },
         "scroll-page-up" | "scroll-page-down" | "scroll-half-page-up" | "scroll-half-page-down" => {
             let .Some(id) = focus else { return .None }
@@ -159,6 +160,8 @@ fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
         "kill-session" => .Some(confirm("Kill session ${c.session.name} and every program in it?", .KillSession)),
         "detach" => .Some(.Detach),
         "toggle-sidebar" => .Some(.ToggleSidebar),
+        "focus-sidebar" => .Some(in_sidebar(FIRST_ROW)),
+        "agents-filter" => .Some(agents_filter(c, a)),
         "reload-config" => .Some(.ReloadConfig),
         "show-help" => .Some(.Show { overlay: .Help { scroll: 0 } }),
         "command-palette" => .Some(palette(c, focus, map, last)),

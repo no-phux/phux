@@ -1,0 +1,111 @@
+/// Going to a line by its address, and back to where an excursion began.
+namespace bphux.input
+
+test "find-jump goes to the match it numbers, from the newest" {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = { action = \"find-jump\", resource = \"@3\", text = \"boom\", nth = 1 }\n")
+    r.print(3, "boom\r\nboom\r\n")
+    r.send(F1)
+    assert r.core.client.focus() == .Some(pid(3))
+    assert r.core.client.copy is .Some(k) && k.pane == pid(3) && k.cursor.row == 0
+}
+
+test "find-jump crosses to the session it names, and says what it cannot do" {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = { action = \"find-jump\", resource = \"@9\", text = \"boom\", session = \"two\" }\n\"F2\" = { action = \"find-jump\", resource = \"@9\", text = \"boom\" }\n\"F3\" = { action = \"find-jump\", resource = \"mac/@9\", text = \"boom\" }\n")
+    r.send(F2)
+    std.test.assert_eq("said ${r.said()}", r.said(), "@9 is not on screen in any session")
+    r.send(F3)
+    assert r.said().contains("find-jump to another machine")
+    r.send(F1)
+    assert r.did.any({ a => if a is .SwitchSession { name } { name == "two" } else { false } })
+}
+
+test "a pane's address is read back as it is written" {
+    for (text, want) in [("@3", "@3"), ("mac/@12", "mac/@12"), ("3", "-"), ("@", "-"), ("@x", "-"), ("/@3", "-"), ("mac@3", "-"), ("@4294967296", "-"), ("", "-")] {
+        let got = if pane_named(text) is .Some(p) { pane_label(p) } else { "-" }
+        std.test.assert_eq("${text} is ${got}", got, want)
+    }
+}
+
+test "return-from-attention goes back to where the first question was opened from" {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = \"return-from-attention\"\n")
+    r.send(F1)
+    std.test.assert_eq("said ${r.said()}", r.said(), "nowhere to return to")
+    r.asks(2, "one", [])
+    r.asks(3, "two", [])
+    r.send("\x01q\x1b")
+    r.wait(100)
+    r.send("\x01q\x1b")
+    r.wait(100)
+    assert r.core.client.focus() == .Some(pid(3))
+    r.send(F1)
+    assert r.core.client.focus() == .Some(pid(1))
+    // It goes back once.
+    r.send(F1)
+    std.test.assert_eq("said ${r.said()}", r.said(), "nowhere to return to")
+}
+
+test "a place that is gone is said and forgotten" {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = \"return-from-attention\"\n")
+    r.asks(3, "two", [])
+    r.send("\x01q\x1b")
+    r.wait(100)
+    r.core.client.tabs[0].root = leaf(2)
+    r.core.client.tabs[0].focus = pid(2)
+    r.send(F1)
+    std.test.assert_eq("said ${r.said()}", r.said(), "@1 is gone")
+}
+
+fn Rig.marks(mut r: Rig, n: u32, mark: bphux.state.UnseenMark, since: u64) {
+    r.core.client.unseen.push(bphux.state.Unseen { pane: pid(n), session: "one", mark, since_ns: since })
+}
+
+/// Goes to the next one and looks at it, which takes its mark.
+fn Rig.unseen(mut r: Rig) -> u32 {
+    r.input.next_unseen(r.core.client)
+    r.wait(0)
+    let at = if focus_of(r.core.client) is .Some(p) { p } else { pid(0) }
+    r.core.client.unseen.retain { u => u.pane != at }
+    at.id
+}
+
+/// Eight tabs of a pane each, the last in view.
+fn Rig.tabs() -> Rig {
+    let r = Rig.new("")
+    r.core.client.tabs.clear()
+    for n in 1..9u8 { r.core.client.tabs.push(bphux.state.Tab { id: [n], root: leaf(n), focus: pid(n.to_u32()) }) }
+    for n in 4..9u32 { r.core.client.panes.push(bphux.state.Pane { id: pid(n), replica: bphux.Replica.new(24, 80) }) }
+    r.core.client.active = 7
+    r
+}
+
+/// The Rust client's own walks (attach/unseen.rs).
+test "next-unseen takes what waits, then what finished or rang, then what printed, oldest first" {
+    let r = Rig.tabs()
+    r.asks(1, "Go?", [])
+    r.marks(3, .Finished, 2)
+    r.marks(2, .Bell, 1)
+    r.marks(5, .Output, 0)
+    // Shown nowhere this client could go.
+    r.marks(50, .Output, 0)
+    let walk: Vec<u32> = []
+    for _ in 0..5u64 { walk.push(r.unseen()) }
+    let said = std.text.join(["${n}" for n in walk], " ")
+    std.test.assert_eq("walk ${said}", said, "1 2 3 5 1")
+}
+
+test "next-unseen starts over from a pane it did not land on" {
+    let r = Rig.tabs()
+    r.asks(1, "Go?", [])
+    r.marks(2, .Output, 1)
+    r.marks(3, .Output, 2)
+    assert r.unseen() == 1 && r.unseen() == 2
+    r.core.act(.SelectTab { index: 7 })
+    assert r.unseen() == 1 && r.unseen() == 3 && r.unseen() == 1
+}
+
+test "next-unseen crosses to the session of a pane that waits there" {
+    let r = Rig.tabs()
+    r.core.client.waiting.push((pid(20), "two"))
+    let _ = r.unseen()
+    assert r.did.any({ a => if a is .SwitchSession { name } { name == "two" } else { false } })
+}
