@@ -48,7 +48,7 @@ impl LoopRig {
         let state = Box::new(
             SessionLoop::new(
                 negotiated,
-                crate::settings::TuiSettings::load_tolerant(),
+                shipped_settings(),
                 None,
                 EntryPick::default(),
                 None,
@@ -81,10 +81,11 @@ impl LoopRig {
 }
 
 /// The shipped default settings, as a config with no overrides reads them.
-fn use_shipped_settings(state: &mut SessionLoop) {
+/// Never the config of whoever runs the tests: their keys are not these.
+fn shipped_settings() -> crate::settings::TuiSettings {
     let config = phux_config::parse_with_defaults("", std::path::Path::new("t.toml"))
         .expect("shipped defaults parse");
-    state.settings = crate::settings::TuiSettings::tolerant_from(&config);
+    crate::settings::TuiSettings::tolerant_from(&config)
 }
 
 /// Publish `seeds` as the mirror's kernel and pane slots.

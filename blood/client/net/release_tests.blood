@@ -1,0 +1,83 @@
+namespace bphux.net
+
+const ID: str = "0123456789abcdef0123456789abcdef"
+
+fn asked(id: str, reference: str) -> str { "{\"id\":\"${id}\",\"requester\":{\"client\":3},\"method\":\"CREDENTIAL_REQUEST\",\"credential\":{\"request\":{\"provider\":\"op\",\"references\":[\"${reference}\"],\"purpose\":\"ci\"},\"provider\":{\"client\":2}}}" }
+
+fn numbered_field(mut out: std.bytes.Bytes, id: u8, value: [u8]) {
+    out.push_byte(id)
+    out.push_byte(4)
+    out.push_byte(if value.len() < 128 { value.len().to_u8() } else { (value.len() % 128 + 128).to_u8() })
+    if value.len() >= 128 { out.push_byte((value.len() / 128).to_u8()) }
+    out.push_bytes(value)
+}
+
+fn answer(request: u8, id: u8, value: str) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    numbered_field(mut b, 1, [0, 0, 0, request])
+    if !value.is_empty() { numbered_field(mut b, id, std.bytes.of_str(value)) }
+    b
+}
+
+/// The kinds of the frames in `out`, and whether one of them is an approval.
+fn frames(out: std.bytes.Bytes) -> str {
+    let kinds: Vec<str> = []
+    let at: u64 = 0
+    while (bphux.frame_len(out, at) ?? .None) is .Some(n) { kinds.push("${out.view_of()[at + 4]}"); at += 4 + n }
+    std.text.join(kinds, " ")
+}
+
+fn title(o: Option<bphux.state.Overlay>) -> str { if o is .Some(.Card { title, lines }) { "${title}: ${lines[0]}" } else { "" } }
+
+test "a credential is approved only after its request was read again and is whole" {
+    let bad = [("", "Stale approval"), (asked("ffffffffffffffffffffffffffffffff", "op://v/i/f"), "Credential details"), (asked(ID, "op://v/i/$$f"), "Credential details"), ("{}", "Credential details"),
+        ("${asked(ID, "op://v/i/f")},${asked(ID, "op://v/i/g")}", "Credential details"), ("${asked(ID, "op://v/i/f")},{}", "Credential details")]
+    for c in bad {
+        let out = std.bytes.Bytes.new()
+        let r = Release.begin(ID, mut out)
+        std.test.assert_eq("first ${frames(out)}", frames(out), "1 80")
+        out.clear()
+        let shown = title(r.hear(bphux.METADATA_VALUE, answer(1, 2, c.0), mut out))
+        std.test.assert_eq("${shown} sends ${out.len()}", shown.starts_with("Approval not confirmed: ${c.1}") && out.len() == 0 && !r.sent, true)
+    }
+}
+
+test "what does not answer the first read approves nothing" {
+    let out = std.bytes.Bytes.new()
+    let r = Release.begin(ID, mut out)
+    out.clear()
+    assert r.hear(bphux.HELLO_OK, b"", mut out) is .None
+    for request in [2u8, 3, 9] { assert r.hear(bphux.METADATA_VALUE, answer(request, 2, asked(ID, "op://v/i/f")), mut out) is .None }
+    assert out.len() == 0 && !r.sent
+    std.test.assert_eq("refused", title(r.hear(bphux.ERROR, answer(1, 3, "no"), mut out)), "Approval not confirmed: no")
+    assert out.len() == 0
+}
+
+fn sent_one() -> Release {
+    let out = std.bytes.Bytes.new()
+    let r = Release.begin(ID, mut out)
+    out.clear()
+    assert r.hear(bphux.METADATA_VALUE, answer(1, 2, asked(ID, "op://v/i/f")), mut out) is .None
+    assert frames(out) == "81 80" && r.sent
+    // The same answer again does not approve again.
+    out.clear()
+    assert r.hear(bphux.METADATA_VALUE, answer(1, 2, asked(ID, "op://v/i/f")), mut out) is .None && out.len() == 0
+    r
+}
+
+test "an approval is sent once and said to be done only when its request is gone" {
+    let out = std.bytes.Bytes.new()
+    let r = sent_one()
+    let done = "Approval decided: Server accepted approve for ${ID}."
+    std.test.assert_eq("done", title(r.hear(bphux.METADATA_VALUE, answer(3, 2, ""), mut out)), done)
+    let r = sent_one()
+    std.test.assert_eq("may not look", title(r.hear(bphux.ERROR, answer(3, 3, "no"), mut out)), done)
+    let r = sent_one()
+    let still = title(r.hear(bphux.METADATA_VALUE, answer(3, 2, asked(ID, "op://v/i/f")), mut out))
+    std.test.assert_eq(still, still.contains("Decision not confirmed") && still.contains("still pending"), true)
+    let r = sent_one()
+    assert r.hear(bphux.ERROR, answer(2, 3, "not yours"), mut out) is .None
+    let no = title(r.hear(bphux.METADATA_VALUE, answer(3, 2, ""), mut out))
+    std.test.assert_eq(no, no.contains("Decision not confirmed") && no.contains("not yours"), true)
+    assert out.len() == 0
+}

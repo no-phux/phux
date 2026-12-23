@@ -71,7 +71,8 @@ priv fn read_terminal(mut r: SnapIn, limits: Checkpoint) -> (Term, Declared, Sha
     term.default_shape = cursor_shape(r.r8()?.to_i32())
     let blink = r.r8()?
     term.default_blink = blink == 2
-    let _ = r.r8()?
+    let redraw = r.r8()?
+    if redraw <= REDRAW_LAST { term.prompt_redraw = redraw }
     if r.r8()? == 1 { term.vt.modes.modify_other_keys = .All }
     // Blood follows the mouse modes, which come with the others.
     let _ = r.r16()?

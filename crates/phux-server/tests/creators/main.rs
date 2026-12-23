@@ -12,6 +12,7 @@ mod again;
 mod announced;
 mod conformance;
 mod core;
+mod edge;
 mod guide;
 mod limits;
 mod linked;

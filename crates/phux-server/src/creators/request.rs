@@ -6,8 +6,8 @@ use std::fmt;
 
 use phux_core::Stamp;
 use phux_core::block::{
-    Applied, Caller, Command, CreatorName, Delta, Facts, Filled, NewBlock, NewTab, Op, Opaque,
-    Record, StartNow,
+    Applied, BlockKey, Caller, Command, CreatorName, Delta, Facts, Filled, NewBlock, NewTab, Op,
+    Opaque, Record, StartNow,
 };
 use sha2::{Digest as _, Sha256};
 
@@ -79,17 +79,10 @@ impl<K: Keep, A: Around> Registry<K, A> {
         }
         let may = asked.may;
         self.carry_out(caller, command, &filled, may, now, |applied| {
-            let mut beside = Beside::default();
-            for delta in &applied.transition.deltas {
-                if let Delta::PutOptions(block, digest) = delta {
-                    let options = asked.options.iter();
-                    let mut found = options
-                        .filter(|options| Sha256::digest(&options.bytes).as_slice() == digest);
-                    if let Some(options) = found.next() {
-                        beside.options.insert(*block, options.clone());
-                    }
-                }
-            }
+            let mut beside = Beside {
+                options: options_of(applied, &asked.options),
+                ..Beside::default()
+            };
             if let (Some(saved), [opened]) = (asked.saved.take(), &applied.reply.blocks[..]) {
                 let digest = Sha256::digest(&saved.bytes).into();
                 let put = Delta::PutSaved(opened.block, digest);
@@ -131,8 +124,22 @@ impl<K: Keep, A: Around> Registry<K, A> {
     }
 }
 
+/// How to start each block this writes that for, found by digest.
+pub(super) fn options_of(applied: &Applied, options: &[Opaque]) -> BTreeMap<BlockKey, Opaque> {
+    let deltas = applied.transition.deltas.iter();
+    let put = deltas.filter_map(|delta| {
+        let Delta::PutOptions(block, digest) = delta else {
+            return None;
+        };
+        let mut options = options.iter();
+        let found = options.find(|it| Sha256::digest(&it.bytes).as_slice() == digest);
+        found.map(|options| (*block, options.clone()))
+    });
+    put.collect()
+}
+
 /// Every new block in a request, in the order it lists them.
-fn new_blocks(op: &Op) -> Vec<&NewBlock> {
+pub(super) fn new_blocks(op: &Op) -> Vec<&NewBlock> {
     match op {
         Op::Open { block, .. } => vec![block],
         Op::TabOpen { tab, .. } => blocks_of(tab).collect(),

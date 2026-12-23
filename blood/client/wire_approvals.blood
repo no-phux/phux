@@ -1,0 +1,23 @@
+/// What a connection sends that is there only to decide a credential request.
+namespace bphux
+
+pub const APPROVAL_KEY: str = "phux.approval/v1/"
+pub const DECIDE_KEY: str = "phux.approval.decide/v1/"
+
+/// Says that a person reviews credential requests here. Only then does the server take an approval of
+/// one, so the connection that shows the panes never says it.
+pub fn hello_reviewer(mut out: std.bytes.Bytes) {
+    let body = hello_body("phux approval review")
+    put_field(mut body, 13, [1])
+    put_frame(mut out, HELLO, body)
+}
+
+/// Approves the one held action `id`. A refusal comes back under `request`.
+pub fn approve_once(mut out: std.bytes.Bytes, request: u32, id: str) {
+    let set = std.bytes.Bytes.new()
+    put_field(mut set, 1, be(request.to_u64(), 4))
+    put_field(mut set, 2, [2])
+    put_field(mut set, 3, std.bytes.of_str("${DECIDE_KEY}${id}"))
+    put_field(mut set, 4, b"approve")
+    put_frame(mut out, SET_METADATA, set)
+}

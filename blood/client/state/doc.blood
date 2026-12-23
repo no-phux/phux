@@ -54,6 +54,8 @@ pub struct Page {
     pub members: Vec<Member> = [],
     /// The session where the server keeps what belongs to no other. It is not one to switch to.
     pub inbox: Vec<u8> = [],
+    /// Whose keys these are.
+    pub authority: Vec<u8> = [],
     pub next: Vec<u8> = [],
 }
 

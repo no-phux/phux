@@ -165,7 +165,7 @@ pub fn read_page(b: [u8]) -> bphux.state.Page {
                 instance: key_of(field(v, 34) ?? b""),
                 activation: uint(v, 17),
             })
-        } else if f.id == 2 { out.inbox = v.to_vec() } else if f.id == 10 { out.next = v.to_vec() }
+        } else if f.id == 1 { out.authority = key_of(v) } else if f.id == 2 { out.inbox = v.to_vec() } else if f.id == 10 { out.next = v.to_vec() }
     }
     out
 }

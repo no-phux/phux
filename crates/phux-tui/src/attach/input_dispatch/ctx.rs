@@ -52,6 +52,9 @@ pub(in crate::attach) struct DispatchCtx<'a> {
     /// Raised by a layout edit: the driver writes the arrangement record
     /// after the batch.
     pub arrangement_write_owed: &'a mut bool,
+    /// Windows whose panes are to be sized in full after this batch, though
+    /// it may also have switched windows.
+    pub sizing_owed: &'a mut Vec<[u8; 16]>,
     /// Outer-viewport `(cols, rows)`.
     pub viewport: (u16, u16),
     /// Host cell size in pixels, derived like the server's; `INPUT_MOUSE` is

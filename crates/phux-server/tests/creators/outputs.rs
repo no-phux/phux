@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use phux_core::block::{BlockKey, CreatorName, Delta, Event, Outcome, RunId, Transition};
-use phux_core::{ProcIdentity, Stamp};
+use phux_core::block::{BlockKey, CreatorName, Delta, Event, Op, Outcome, RunId, Transition};
+use phux_core::{OperationId, ProcIdentity, Stamp};
 use phux_resource::creator::{
     Access, Delivery, Flavor, Item, LogRecord, MAX_RECORD_BYTES, MAX_RECORD_GAP,
     MAX_SNAPSHOT_BYTES, Refused, RunAt, Secret, SnapshotValue, Tag, vouched,
@@ -24,6 +24,8 @@ pub struct Rest {
     pub streams: BTreeMap<(BlockKey, Tag), (u64, Vec<u8>)>,
     /// Every transition, as a journal would keep it.
     pub journal: Vec<Transition>,
+    /// What was asked by name. A report may have a name that is taken back.
+    pub asked: Vec<(OperationId, Op)>,
     /// Everything else that was said, in words.
     pub news: Vec<String>,
     pub seen: Vec<ProcIdentity>,
@@ -39,6 +41,8 @@ impl Rest {
         self.streams.retain(|(key, _), _| *key != block);
         // What a journal says of a block names it by its key.
         let key = block.to_string();
+        self.asked
+            .retain(|(_, op)| !serde_json::to_string(op).unwrap().contains(&key));
         for entry in &mut self.journal {
             entry.deltas.retain(|delta| {
                 let text = match delta {
@@ -164,7 +168,11 @@ impl Around for Rest {
 
     fn news(&mut self, news: News) {
         match news {
-            News::Committed(transition) => {
+            News::Committed(commit) => {
+                let commit = *commit;
+                let asked = commit.operation.map(|operation| (operation, commit.op));
+                self.asked.extend(asked);
+                let transition = commit.transition;
                 for event in &transition.events {
                     if let Event::RunChanged {
                         block,
@@ -177,7 +185,7 @@ impl Around for Rest {
                         self.ended.insert((*block, *run), outcome.clone());
                     }
                 }
-                self.journal.push(*transition);
+                self.journal.push(transition);
             }
             News::Forget(block) => {
                 self.forget(block);

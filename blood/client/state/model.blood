@@ -180,8 +180,8 @@ pub enum Overlay {
     /// `foot` stands in the frame in place of the count of rows.
     Menu { title: str, filter: str, chosen: u64, rows: Vec<Choice>, foot: str = "" },
     /// `selected`: the text it opened with is as yet untouched, and typing replaces it. `note` is why
-    /// Enter did nothing.
-    Prompt { ask: Ask, text: str, cursor: u64, selected: bool = false, note: str = "" },
+    /// Enter did nothing. `title` is a plugin's, for `Ask.Plugin`.
+    Prompt { ask: Ask, text: str, cursor: u64, selected: bool = false, note: str = "", title: str = "" },
     /// Runs `yes` when confirmed.
     Confirm { text: str, yes: Action },
     /// Numbers on every pane; a digit focuses one.
@@ -193,6 +193,8 @@ pub enum Overlay {
     /// Something to read in full, `scroll` rows down, with keys of its own that close it and do
     /// something. `foot` names them.
     Sheet { title: str, lines: Vec<str>, scroll: u64, keys: Vec<(u32, Action)>, foot: str },
+    /// Every setting of the config file, to change one.
+    Settings { page: SettingsPage },
     /// A pane wants a link opened here.
     Link { link: LinkAsk },
     /// Something was asked of the server and its answer takes this one's place. Escape gives up.
@@ -225,13 +227,14 @@ pub struct PathsFound {
 
 /// What a typed line is for.
 @derive(Copy, Eq, Show)
-pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession, FindInPanes, NewWorktree, Popup }
+pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession, FindInPanes, NewWorktree, Popup, Plugin }
 
 /// What becomes of what phux printed: its last line is said, alone or after `before`, or a card of it
-/// all, or the session its JSON names is gone to. The last three are about approvals: their list is
-/// shown, or one of them in full, or what came of deciding one.
+/// all, or the session its JSON names is gone to. Three are about approvals: their list is shown, or
+/// one of them in full, or what came of deciding one. The last two are about settings: all of them
+/// are shown, or `key` was written, `back` to what it was.
 @derive(Eq, Show)
-pub enum Then { SayLast, SayAfter { before: str }, ShowAll, GoToSession, Approvals, Review { id: str }, Decided { id: str, approve: bool } }
+pub enum Then { SayLast, SayAfter { before: str }, ShowAll, GoToSession, Approvals, Review { id: str }, Decided { id: str, approve: bool }, Settings, SettingSaved { key: str, back: bool } }
 
 /// Which agents the sidebar lists.
 @derive(Copy, Eq, Show)
@@ -267,6 +270,8 @@ pub struct Client {
     pub pending: str = "",
     pub sidebar: bool = false,
     pub agents_shown: AgentScope = .All,
+    /// The server's own machine as it names itself, without its domain. Empty until it has said so.
+    pub here: str = "",
     /// Keys of the projects whose group is folded in the sidebar, sorted.
     pub collapsed: Vec<str> = [],
     pub sync_panes: bool = false,
@@ -361,6 +366,8 @@ pub enum Action {
     /// By the ids in `Client.plugins`.
     RunPlugin { plugin: str, action: str, from: PluginFrom },
     OpenPluginPane { plugin: str, pane: str },
+    /// What was picked or typed for the action that asked.
+    TellPlugin { text: str },
 
     // Tabs. `index` counts from 0.
     NewTab,
@@ -389,6 +396,8 @@ pub enum Action {
     /// Runs phux itself against this server, without a terminal. `starting` is said at once, and
     /// `failed` goes before the reason when it fails; either may be empty.
     RunPhux { args: Vec<str>, starting: str, failed: str, then: Then },
+    /// The person read the credential request `id` in full and approved it, once.
+    ReleaseCredential { id: str },
     Detach,
 
     // This client's own view. `input` works out the next overlay or copy state and hands it over.

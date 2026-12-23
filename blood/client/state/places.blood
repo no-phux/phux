@@ -53,6 +53,7 @@ fn Core.found_paths(mut c: Core, move f: PathsFound) {
 }
 
 fn Core.place_frame(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
+    if kind == bphux.PATH_RESULTS && c.talking.waits is .Paths { .. } { if c.talk_found(bphux.uint(body, 1).to_u32(), bphux.read_paths(body)?) { return } }
     let l = c.looked(bphux.uint(body, 1).to_u32()) ?? { return }
     if kind == bphux.PATH_RESULTS { c.found_paths(bphux.read_paths(body)?) } else { c.listed_folder(l, bphux.read_listing(body)?) }
 }

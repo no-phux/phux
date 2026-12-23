@@ -121,3 +121,13 @@ test "next-attention goes to another session only when nothing asks in this one"
     r.send("\x01q")
     assert r.did.any({ a => if a is .SwitchSession { name } { name == "two" } else { false } })
 }
+
+test "a pane whose agent says it is urgent is waiting too" {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = \"return-from-attention\"\n")
+    r.core.client.panes[2].urgent = true
+    r.send("\x01q")
+    assert r.core.client.focus() == .Some(pid(3)) && r.core.client.overlay is .None
+    r.send(F1)
+    assert r.core.client.focus() == .Some(pid(1))
+    assert r.unseen() == 3
+}

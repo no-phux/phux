@@ -7,12 +7,12 @@ use phux_core::block::{
     Applied, BlockKey, Caller, Command, CreatorName, Delta, Effect, Event, Filled, Given, Op,
     Reply, RunId, Transition, apply,
 };
-use phux_core::{OperationId, Stamp};
+use phux_core::{OperationId, PrincipalId, Stamp};
 use phux_resource::creator::ToCreator;
 
 use super::registry::{Failed, Registry, how, store};
 use super::request::May;
-use super::{Around, Beside, Keep, Lines, News, Opening, ProofHash};
+use super::{Around, Beside, Committed, Keep, Lines, News, Opening, ProofHash};
 
 impl<K: Keep, A: Around> Registry<K, A> {
     /// Apply one operation of the registry's own.
@@ -76,7 +76,10 @@ impl<K: Keep, A: Around> Registry<K, A> {
             return Ok(applied);
         }
         let (beside, openings) = beside(&mut applied);
-        self.settle(&applied, beside, openings, now)?;
+        // What a creator or the server says has no name anyone waits for.
+        let is_asked = !speaks && caller.actor.principal != PrincipalId::System;
+        let cause = (&command.op, is_asked.then_some(command.operation));
+        self.settle(cause, &applied, beside, openings, now)?;
         Ok(applied)
     }
 
@@ -94,6 +97,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             replayed: false,
         };
         let mut refused = Vec::new();
+        let mut first = None;
         for (n, choices) in all.iter().enumerate() {
             let taken = choices.iter().find_map(|op| {
                 let command = Command {
@@ -108,26 +112,29 @@ impl<K: Keep, A: Around> Registry<K, A> {
                     line1: false,
                 };
                 let applied = apply(&model, &command, &given, &caller, now, self.keys.source());
-                applied.ok()
+                Some((op, applied.ok()?))
             });
-            let Some(applied) = taken else {
+            let Some((op, applied)) = taken else {
                 refused.push(n);
                 continue;
             };
+            first.get_or_insert(op);
             model.commit(&applied.transition);
             sum.transition.deltas.extend(applied.transition.deltas);
             sum.transition.events.extend(applied.transition.events);
             sum.effects.extend(applied.effects);
         }
-        if !sum.transition.deltas.is_empty() {
-            self.settle(&sum, Beside::default(), BTreeMap::new(), now)?;
+        if let Some(op) = first.filter(|_| !sum.transition.deltas.is_empty()) {
+            self.settle((op, None), &sum, Beside::default(), BTreeMap::new(), now)?;
         }
         Ok(refused)
     }
 
-    /// Store what was applied, remember it, and only then act on it.
-    fn settle(
+    /// Store what was applied, remember it, and only then act on it. It comes
+    /// with what was asked, and the name a client gave that.
+    pub(super) fn settle(
         &mut self,
+        (op, operation): (&Op, Option<OperationId>),
         applied: &Applied,
         mut beside: Beside,
         openings: BTreeMap<BlockKey, Opening>,
@@ -142,8 +149,12 @@ impl<K: Keep, A: Around> Registry<K, A> {
         self.model.commit(&applied.transition);
         self.openings.extend(openings);
         self.homes.extend(beside.homes.iter().copied());
-        self.around
-            .news(News::Committed(Box::new(applied.transition.clone())));
+        self.around.news(News::Committed(Box::new(Committed {
+            op: op.clone(),
+            operation,
+            transition: applied.transition.clone(),
+            at: now,
+        })));
         for block in beside.forget.keys() {
             self.live.remove(block);
             self.around.news(News::Forget(*block));
@@ -290,6 +301,15 @@ impl<K: Keep, A: Around> Registry<K, A> {
             let ids: Vec<_> = self.conns.keys().copied().collect();
             for id in ids {
                 self.deliver_stops(id);
+            }
+        }
+        for event in &applied.transition.events {
+            if let Event::Left(block, _) = event
+                && !self.model.stops().any(|stop| stop.block == *block)
+            {
+                for conn in self.conns.values() {
+                    conn.peer.let_go(*block);
+                }
             }
         }
         let changed: Vec<_> = deltas

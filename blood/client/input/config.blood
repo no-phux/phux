@@ -25,6 +25,8 @@ struct Bindings {
     mouse: bool = true,
     /// Keys of the prefix table whose last word is "none".
     unbound: Vec<Vec<Chord>> = [],
+    /// The same of the global table.
+    unbound_everywhere: Vec<Vec<Chord>> = [],
     problems: Vec<str> = [],
 }
 
@@ -160,7 +162,7 @@ fn Bindings.add_options(mut b: Bindings, v: toml.Value, layer: u64) -> bool {
 /// The newest spelling of a key wins and `"none"` unbinds it. Then `defaults = false` drops what only
 /// the shipped layer set, all but the way into the command palette.
 fn Bindings.settle(mut b: Bindings) {
-    let _ = settle_rows(mut b.global)
+    b.unbound_everywhere = settle_rows(mut b.global)
     b.unbound = settle_rows(mut b.after_prefix)
     for i in 0..b.modes.len() { let _ = settle_rows(mut b.modes[i].rows) }
     if !b.defaults {

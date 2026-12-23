@@ -99,36 +99,6 @@ fn session_menu(c: bphux.state.Client) -> bphux.state.Action {
     menu("Go to session", move rows, here)
 }
 
-/// The rows a filter leaves, best first, as indexes into `rows`. Every word typed must be in the
-/// label: the start of a word is best, then anywhere, then its letters in order.
-pub fn matching(rows: Vec<bphux.state.Choice>, filter: str) -> Vec<u64> {
-    let words = std.text.ascii_lower_str(filter).split_whitespace()
-    let found: Vec<(u64, u64)> = []
-    for i in 0..rows.len() {
-        let label = std.text.ascii_lower_str(rows[i].label)
-        let cost: u64 = 0
-        let all = true
-        for w in words { if word_cost(label, w) is .Some(n) { cost += n } else { all = false } }
-        if all { found.push((cost, i)) }
-    }
-    found.sort_by { (a: (u64, u64), b: (u64, u64)) -> std.Ordering => if a.0 == b.0 { a.1.cmp(b.1) } else { a.0.cmp(b.0) } }
-    [f.1 for f in found]
-}
-
-fn word_cost(label: str, word: str) -> Option<u64> {
-    if label.starts_with(word) { return .Some(0) }
-    if label.contains(" ${word}") { return .Some(1) }
-    if label.contains(word) { return .Some(2) }
-    let rest: view str = label
-    for c in word.chars() {
-        let n: u32 = c
-        let one = std.text.from_scalar(n)
-        let at = rest.find(one) ?? return .None
-        rest = rest[at + one.len()..]
-    }
-    .Some(3)
-}
-
 /// The panes `source` can go beside. `.None` when it is the only one.
 fn move_menu(c: bphux.state.Client, source: bphux.state.PaneId) -> Option<bphux.state.Action> {
     let rows: Vec<bphux.state.Choice> = []
@@ -144,8 +114,9 @@ fn move_menu(c: bphux.state.Client, source: bphux.state.PaneId) -> Option<bphux.
     if rows.is_empty() { .None } else { .Some(menu("Move pane beside…", move rows, 0)) }
 }
 
-/// The question of the next pane that asks one, in tab order and round again, as the answers it
+/// The question of the next pane that waits, in tab order and round again, as the answers it
 /// suggests. `Input.start` goes to that pane. A question without any is answered in the pane.
+/// A pane that waits and asks nothing is gone to.
 fn question_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>) -> Option<bphux.state.Action> {
     let first: Option<bphux.state.PaneId> = .None
     let next: Option<bphux.state.PaneId> = .None
@@ -153,7 +124,7 @@ fn question_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>) -> Op
     for t in c.tabs {
         for s in t.root.slots() {
             let id = s.pane()
-            if c.pane(id) is .Some(p) && p.ask is .Some(_) {
+            if c.pane(id) is .Some(p) && waits_here(p) {
                 if first is .None { first = .Some(id.to_owned()) }
                 if past && next is .None { next = .Some(id.to_owned()) }
             }
@@ -163,7 +134,7 @@ fn question_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>) -> Op
     if next is .None { next = first.clone() }
     let .Some(id) = next else { return .None }
     let .Some(p) = c.pane(id) else { return .None }
-    let .Some(q) = p.ask else { return .None }
+    let .Some(q) = p.ask else { return .Some(.FocusPane { pane: id.clone() }) }
     let rows: Vec<bphux.state.Choice> = []
     for text in q.answers { rows.push(bphux.state.Choice { label: text.clone(), action: .Answer { pane: id.clone(), id: q.id.clone(), text: .Some(text.clone()) } }) }
     rows.push(bphux.state.Choice { label: "Dismiss the question", action: .Answer { pane: id.clone(), id: q.id.clone(), text: .None } })

@@ -25,6 +25,8 @@ pub struct Keymap {
     pub mouse: bool = true,
     /// Keys after the prefix that the config took away with "none".
     unbound: Vec<Vec<Chord>> = [],
+    /// Keys for everywhere that it took away.
+    unbound_everywhere: Vec<Vec<Chord>> = [],
     /// The `copy-mode` table, which names copy mode's keys as well.
     copy_rows: Vec<Row> = [],
     /// What of the config is not in use, for the person to read.
@@ -94,6 +96,7 @@ pub fn Keymap.read(layers: [str]) -> Keymap {
         map.modes.push(move mode)
     }
     map.unbound = std.mem.take(mut b.unbound)
+    map.unbound_everywhere = std.mem.take(mut b.unbound_everywhere)
     for m in b.modes { if m.name == "copy-mode" { map.copy_rows = m.rows.clone() } }
     map.problems = move problems
     map

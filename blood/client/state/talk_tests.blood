@@ -1,5 +1,5 @@
 /// The dialogue with a plugin's action: what is taken, what ends it, and what is answered.
-namespace bphux.net
+namespace bphux.state
 
 fn hears(mut t: Talk, text: str) -> str {
     match t.feed(std.bytes.of_str(text)) { .Nothing => "", .Asks { effect } => effect.needs_word(), .Broken { why } => "! ${why}" }
@@ -49,5 +49,5 @@ test "an effect has exactly its own fields, within bounds" {
 test "the first line says who is asked and what may be asked" {
     let v = std.json.decode<std.json.Value>(hello_line("{\"pane\":\"@1\"}", ["client.pick"], "/s", "/i")) ?? std.json.Value.Null
     assert text_at(v, "type") == .Some("hello") && text_at(v, "protocol") == .Some("stdio-v1") && text_at(v, "invocation_path") == .Some("/i")
-    assert bphux.state.words(v, "capabilities") == ["client.pick"]
+    assert words(v, "capabilities") == ["client.pick"]
 }

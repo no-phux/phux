@@ -40,6 +40,10 @@ id = "board"
 title = "Live Board"
 placement = "overlay"
 command = ["sh", "-c", "echo board$((30+3)); read x"]
+[[widgets]]
+id = "badge"
+kind = "exec"
+command = ["sh", "-c", "echo badge$((50+1))"]
 [[sidebar]]
 id = "panes"
 title = "Live Panes"
@@ -92,6 +96,7 @@ export async function besideCheck(
     const work = server.panes(WORK)[0] ?? "none";
 
     await step("the bar shows what a command prints", () => text().includes("bar42"));
+    await step("and a plugin's beside it", () => text().includes("badge51"));
     await step("a plugin's section is in the sidebar", () => /Live Panes[^]*at 0/i.test(text()));
     keys("C-a", "Y");
     const note = join(home, "plugin/note.json");
@@ -102,7 +107,9 @@ export async function besideCheck(
     await step("the palette has the other one", () => text().includes("Live Beside: Break"));
     keys("Enter");
     await step("a failure says why", () => text().includes("nobody knows why"));
-    const logged = (...args: string[]): string => desk.run("plugin", "log", ...args);
+    // A development build of phux has its own profile, which `phux attach` would pass on.
+    const logged = (...args: string[]): string =>
+      capture([phux, "plugin", "log", ...args], { env: { ...desk.env, PHUX_PROFILE: "default" } });
     await step("`phux plugin log` has both runs", () => {
       const log = logged();
       return log.includes("live.beside/note") && log.includes("nobody knows why");

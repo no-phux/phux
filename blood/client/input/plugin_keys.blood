@@ -1,9 +1,16 @@
-/// Keys that plugins ask for, after the prefix. The config wins over them, and an earlier plugin over
-/// a later one (crates/phux-config/src/plugin/actions.rs, merge_plugin_bindings).
+/// Keys that plugins ask for: after the prefix (crates/phux-config/src/plugin/actions.rs,
+/// merge_plugin_bindings), and one chord for everywhere
+/// (crates/phux-tui/src/attach/plugin_catalog/shortcuts.rs). The config wins over them, and an earlier
+/// plugin over a later one.
 namespace bphux.input
 
 /// An action of a plugin and the keys it would like, as a config writes them.
-struct Wish { plugin: str, action: str, keys: str }
+struct Wish { plugin: str, action: str, keys: str, everywhere: bool = false }
+
+/// `ctrl+alt+f` as a config writes it, `C-M-f`.
+fn shortcut_keys(shortcut: str) -> str {
+    std.text.join([if p == "ctrl" { "C" } else if p == "alt" { "M" } else if p == "shift" { "S" } else if p == "super" { "D" } else { p.clone() } for p in shortcut.split("+")], "-")
+}
 
 fn text_args(pairs: [(str, str)]) -> Vec<toml.Entry> { [toml.Entry { key: p.0.clone(), value: toml.Value.Str(p.1.clone()) } for p in pairs] }
 
@@ -14,8 +21,8 @@ fn Keymap.bind_plugins(mut k: Keymap, wishes: [Wish]) {
     k.root.retain { b => !b.plugin }
     for w in wishes {
         let after = try { parse_chords(w.keys)? } catch { BadBinding { .. } => { continue } }
-        if after.is_empty() || k.unbound.contains(after) { continue }
-        let keys = [k.prefix].to_vec()
+        if after.is_empty() || (if w.everywhere { k.unbound_everywhere.contains(after) } else { k.unbound.contains(after) }) { continue }
+        let keys: Vec<Chord> = if w.everywhere { [] } else { [k.prefix].to_vec() }
         for c in after { keys.push(c) }
         if k.root.any({ b => starts_with(b.keys, keys) || starts_with(keys, b.keys) }) { continue }
         k.root.push(Binding { keys: move keys, act: plugin_action(w.plugin, w.action), plugin: true })
@@ -27,6 +34,7 @@ fn Keymap.bind_plugins(mut k: Keymap, wishes: [Wish]) {
 pub fn Input.plugin_keys(mut i: Input, plugins: [bphux.state.Plugin]) {
     let wishes: Vec<Wish> = []
     for p in plugins { for a in p.actions { if !a.keys.is_empty() { wishes.push(Wish { plugin: p.id.clone(), action: a.id.clone(), keys: a.keys.clone() }) } } }
+    for p in plugins { for a in p.actions { if !a.shortcut.is_empty() { wishes.push(Wish { plugin: p.id.clone(), action: a.id.clone(), keys: shortcut_keys(a.shortcut), everywhere: true }) } } }
     i.map.bind_plugins(wishes)
 }
 

@@ -80,6 +80,20 @@ pub(super) fn letterbox_rect(
     }
 }
 
+#[cfg(feature = "line2")]
+impl super::TerminalRenderer<'_> {
+    /// Where [`Self::render_at_letterboxed`] puts what it draws: its upper left
+    /// corner, and how much of it there is room for.
+    pub(in crate::attach) fn inner(
+        rect_origin: (u16, u16),
+        rect_clip: (u16, u16),
+        mirror: (u16, u16),
+    ) -> ((u16, u16), (u16, u16)) {
+        let lb = letterbox_rect(rect_origin, rect_clip, mirror);
+        (lb.inner_origin, lb.inner_clip)
+    }
+}
+
 /// Blank the margin bars of a [`Letterbox`]: top and bottom span the rect
 /// width, left and right only the interior rows. No pad emits nothing.
 pub(super) fn emit_letterbox_margins(out: &mut impl Write, lb: Letterbox) -> io::Result<()> {

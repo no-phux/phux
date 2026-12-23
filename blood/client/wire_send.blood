@@ -29,6 +29,7 @@ pub const DO_NATIVE_AGENT: u8 = 56
 pub const DO_CLIPBOARD_REFUSE: u8 = 93
 pub const CLIPBOARD_REPLY: u8 = 24
 pub const DO_CLOSE_TAB: u8 = 29
+pub const DO_APPLY_INPUT: u8 = 20
 pub const DO_GET_ORGANIZATION: u8 = 30
 pub const DO_SESSION_CREATE: u8 = 31
 pub const DO_SESSION_RENAME: u8 = 32
@@ -139,6 +140,23 @@ pub fn send_paste(mut out: std.bytes.Bytes, p: bphux.state.PaneId, text: [u8], t
     ev.push_u32_be(text.len().to_u32())
     ev.push_bytes(text)
     to_pane(mut out, INPUT_PASTE, p, ev)
+}
+
+/// The same, and the server says whether the program got it. `operation` lets it refuse a repeat.
+pub fn apply_paste(mut out: std.bytes.Bytes, request: u32, operation: [u8], p: bphux.state.PaneId, text: [u8]) {
+    let ev = std.bytes.Bytes.new()
+    ev.push_byte(3)
+    ev.push_byte(1)
+    ev.push_u32_be(text.len().to_u32())
+    ev.push_bytes(text)
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_APPLY_INPUT)
+    c.push_bytes(operation)
+    put_pane(mut c, p)
+    c.push_u16_be(1)
+    c.push_u32_be(ev.len().to_u32())
+    c.push_bytes(ev)
+    command(mut out, request, c)
 }
 
 /// The middle of the cell, in the server's pixels.
