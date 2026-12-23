@@ -204,6 +204,7 @@ fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
         "restore-sessions" => .Some(restore_sessions()),
         "approvals" => .Some(list_approvals()),
         "settings" => .Some(open_settings()),
+        "agent-fleet" => .Some(agent_fleet(c)),
         "fork-agent" => .Some(fork_agent(focus, a.str_arg("place") == .Some("tab"))),
         "organize" | "organize-session" | "organize-undo" => .Some(organize(c, a.name)),
         "new-worktree" => .Some(if a.str_arg("branch") is .Some(branch) { new_worktree(c, focus, branch) } else { prompt(.NewWorktree, "") }),
