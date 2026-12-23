@@ -65,7 +65,7 @@ fn on_terminal(mut clean: bool, input: std.os.Fd, output: std.os.Fd, path: str, 
     ui.path = path.clone()
     ui.settle(mut core)
     ui.since_ns = core.now_ns
-    ui.ask_plugins(core.now_ns)
+    if ui.ask_plugins(core.now_ns) { ui.renew = .First }
     ui.report(mut core)
     let why = sessions(move server, input, output, signals, path, move target, mut core, mut ui)
     clean = core.clean
@@ -167,8 +167,12 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
     let typed = std.bytes.Bytes.with_capacity(4096)
     let ready: Vec<std.sys.PollEvent> = []
     loop {
-        ui.handle(output, mut core)?
+        let held = !(ui.renew is .No)
+        ui.handle(mut core)?
         ui.tend(mut core)
+        ui.take_config(output, mut core)?
+        // What was typed ahead of the plugins can be carried out now.
+        if held && ui.renew is .No { continue }
         // Send and draw what the last round came to.
         core.settle()
         if std.mem.take(mut core.opening) is .Some(o) { core.answer_link(o.pane, o.id, open_link(o.url)) }
@@ -177,7 +181,7 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
         if ui.dirty && now >= ui.drawn_ns + FRAME_NS {
             ui.dirty = false
             ui.drawn_ns = now
-            if !core.client.plugins.is_empty() { let names: Vec<str> = []; for t in core.client.tabs { names.push(bphux.screen.tab_name(core.client, t)) }; core.lay_sections(names) }
+            if !core.client.plugins.is_empty() || !core.client.sections.is_empty() { let names: Vec<str> = []; for t in core.client.tabs { names.push(bphux.screen.tab_name(core.client, t)) }; core.lay_sections(names) }
             ui.look.paint(output, mut core)?
         }
         // A server on its way out may take no more and still have said why: the read below tells.

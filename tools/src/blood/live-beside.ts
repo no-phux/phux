@@ -153,7 +153,7 @@ export async function besideCheck(
     await step("folders are listed", () => text().includes("Open a new tab here"));
     keys("deeper");
     keys("Enter");
-    await step("one is gone into", () => /New tab in folder[^\n]*deeper/.test(text()));
+    await step("one is gone into", () => /places\/deeper .*select/.test(text()));
     keys("Enter");
     await step("and a tab opened there", () => server.panes(WORK).length === 2);
     keys("pwd", "Enter");
@@ -182,6 +182,22 @@ export async function besideCheck(
     writeFileSync(join(home, "config.toml"), config("new"));
     server.run("config", "reload");
     await step("a reload asked of the server reaches the client", () => text().includes("new42"));
+    // The list of plugins takes its own time, and the palette keeps the rows it opened with.
+    writeFileSync(join(home, "config.toml"), config("bare").replace(/\[\[plugins\]\][^]*/, ""));
+    server.run("config", "reload");
+    await step(
+      "one without the plugin takes it away",
+      () => text().includes("bare42") && !text().includes("Live Panes"),
+    );
+    writeFileSync(join(home, "config.toml"), config("again"));
+    server.run("config", "reload");
+    await until("the config", () => text().includes("again42"));
+    keys("C-a", "Space");
+    keys("break some");
+    await step("and one with it has it in the palette at once", () =>
+      text().includes("Live Beside: Break"),
+    );
+    keys("Escape");
     keys("C-a", "d");
     await step("detached", () => !text().includes("+ new tab"));
   } finally {
