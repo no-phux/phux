@@ -25,6 +25,7 @@ fn palette(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
     let rows: Vec<bphux.state.Choice> = []
     for t in TITLES {
         if t.1 == "copy-mode" { rows.push(bphux.state.Choice { label: t.3.clone(), detail: map.keys_for(t.1, t.2), action: copy_start(c, focus) ?? continue }); continue }
+        if t.1 == "insert-path" { continue }
         if OWN.any({ n => n == t.1 }) { rows.push(bphux.state.Choice { label: t.3.clone(), detail: map.keys_for(t.1, t.2), action: .Bound { name: t.1.clone(), args: t.2.clone() } }); continue }
         let act = perform(c, focus, map, last, bound_as(t.1, t.2)) ?? continue
         if !carried_out(act) { continue }

@@ -1,0 +1,164 @@
+/// Directories to open a tab in, and paths to type into a pane, as the server finds them.
+namespace bphux.input
+
+/// A name as it may be drawn: a file may be called anything, codes for the terminal included.
+fn shown(name: str) -> str {
+    let out = ""
+    for c in name.chars() {
+        let n: u32 = c
+        match n {
+            9 => out.push("\\t"), 10 => out.push("\\n"), 13 => out.push("\\r"),
+            _ => { if n < 32 || (n >= 127 && n < 160) {
+                let d = "0123456789abcdef"
+                let (hi, lo) = ((n / 16).to_u64(), (n % 16).to_u64())
+                out.push("\\u{")
+                if hi > 0 { out.push(d[hi..hi + 1]) }
+                out.push("${d[lo..lo + 1]}}")
+            } else { std.text.push_scalar(mut out, n) } },
+        }
+    }
+    out
+}
+
+/// `path` for a shell, whatever is in it.
+fn shell_quoted(path: str) -> str { "'${path.replace("'", "'\\''")}'" }
+
+fn child_of(dir: str, name: str) -> str { if dir.ends_with("/") { "${dir}${name}" } else { "${dir}/${name}" } }
+
+fn listing(path: str, host: str) -> bphux.state.Action { .ListFolder { path: path.clone(), host: host.clone() } }
+
+/// The list for one answer to `ListFolder`: this directory first, then the way up, then what is in
+/// it, dot directories last.
+pub fn folder(f: bphux.state.Folder) -> bphux.state.Action {
+    let rows: Vec<bphux.state.Choice> = []
+    let start: u64 = 0
+    if f.refused is .Some(why) {
+        let words = match why.0 { 0 => "Not found", 1 => "Permission denied", 2 => "Not a directory", _ => "Cannot list" }
+        let text = "${words}: ${shown(why.1)}"
+        rows.push(bphux.state.Choice { label: text.clone(), action: .Say { text } })
+        start = 1
+        let up = f.path.rfind("/") ?? 0
+        if up > 0 || (f.path.starts_with("/") && f.path.len() > 1) { rows.push(bphux.state.Choice { label: "..", detail: "parent", action: listing(if up == 0 { "/" } else { f.path[..up].clone() }, f.host) }) }
+        rows.push(bphux.state.Choice { label: "~", detail: "home", action: listing("~", f.host) })
+    } else {
+        rows.push(bphux.state.Choice { label: "Open a new tab here", detail: "new tab", action: .NewTabIn { cwd: f.path.clone(), host: f.host.clone() } })
+        if f.parent is .Some(up) { rows.push(bphux.state.Choice { label: "..", detail: "parent", action: listing(up, f.host) }) }
+        for dots in [false, true] {
+            for e in f.entries {
+                if e.0.starts_with(".") != dots { continue }
+                rows.push(bphux.state.Choice { label: "${shown(e.0)}/", detail: if e.1 { "symlink" } else { "" }, action: listing(child_of(f.path, e.0), f.host) })
+            }
+        }
+        if f.cut {
+            let text = "Listing cut off at ${f.entries.len()} directories"
+            rows.push(bphux.state.Choice { label: text.clone(), action: .Say { text } })
+        }
+    }
+    let on = if f.host.is_empty() { "" } else { " on ${f.host}" }
+    menu("New tab in folder${on} · ${shown(f.path)}", move rows, start)
+}
+
+/// Where `a` is about: its own `key`, else the directory the pane is in when it is on that machine.
+fn place_of(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, a: Named, key: str) -> (str, str) {
+    let here = if focus is .Some(id) { id.host.clone() } else { "" }
+    let host = a.str_arg("host") ?? here
+    let cwd = ""
+    if focus is .Some(id) { if c.pane(id) is .Some(p) { if id.host == host { cwd = p.cwd.clone() } } }
+    (a.str_arg(key) ?? cwd, host)
+}
+
+/// What choosing a row of `Paths` does.
+@derive(Eq, Show)
+pub enum PathPick { Nothing, Insert { path: str }, Open { path: str } }
+
+pub struct PathRow { pub label: str, pub detail: str = "", pub pick: PathPick = .Nothing }
+
+/// `path` as it is named under `root`.
+fn beneath(path: str, root: str) -> str {
+    if !path.starts_with(root) { return path.clone() }
+    let rest = path[root.len()..]
+    if !root.ends_with("/") {
+        if !rest.starts_with("/") { return path.clone() }
+        rest = rest[1..]
+    }
+    if rest.is_empty() { path.clone() } else { rest.clone() }
+}
+
+/// The rows of `Paths`, in the server's order. One with nothing to pick is a note.
+pub fn path_rows(query: str, found: Option<bphux.state.PathsFound>) -> Vec<PathRow> {
+    let .Some(f) = found else { return [PathRow { label: "Searching host…" }] }
+    if !f.refused.is_empty() { return [PathRow { label: "Cannot search ${shown(f.root)}: ${shown(f.refused)}" }] }
+    let out: Vec<PathRow> = []
+    let browsing = query.is_empty()
+    if browsing {
+        if f.parent is .Some(up) { out.push(PathRow { label: "../", detail: "parent", pick: .Open { path: up.clone() } }) }
+        out.push(PathRow { label: "./", detail: "insert this directory", pick: .Insert { path: f.root.clone() } })
+    }
+    for r in f.rows {
+        let name = shown(beneath(r.0, f.root))
+        if r.1 != 1 { out.push(PathRow { label: name, pick: .Insert { path: r.0.clone() } }); continue }
+        if browsing { out.push(PathRow { label: "open ${name}/", detail: "browse", pick: .Open { path: r.0.clone() } }) }
+        out.push(PathRow { label: "${name}/", detail: if browsing { "insert directory" } else { "" }, pick: .Insert { path: r.0.clone() } })
+    }
+    if f.status == 1 { out.push(PathRow { label: "Index warming; refine or retry search" }) }
+    else if f.status != 0 { out.push(PathRow { label: "Results truncated; refine search" }) }
+    if out.is_empty() { out.push(PathRow { label: "No matches. Edit query." }) }
+    out
+}
+
+/// The row `chosen` stands on: notes are passed over. None when there is nothing to pick.
+pub fn path_at(rows: [PathRow], chosen: u64) -> Option<u64> {
+    if chosen < rows.len() { if !(rows[chosen].pick is .Nothing) { return .Some(chosen) } }
+    rows.find_index({ r => !(r.pick is .Nothing) })
+}
+
+/// Types `path` into `pane`, quoted and without Enter, or says why not.
+fn insert_path(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, path: str) -> bphux.state.Action {
+    if !path.starts_with("/") || shown(path) != path { return .Say { text: "that path cannot be typed into a shell as it is; nothing was typed" } }
+    let .Some(id) = focus else { return .Say { text: "no pane to type the path into" } }
+    let .Some(p) = c.pane(id) else { return .Say { text: "that pane is gone; nothing was typed" } }
+    if !(p.ended is .None) || p.down { return .Say { text: "nothing runs in that pane; nothing was typed" } }
+    if p.holder == .Some(false) { return .Say { text: "another client has the wheel; nothing was typed" } }
+    .PasteTo { pane: id.clone(), text: shell_quoted(path) }
+}
+
+fn Input.search_paths(mut i: Input, pane: bphux.state.PaneId, root: str, line: Line) {
+    i.show(.Paths { pane: pane.clone(), root: root.clone(), query: line.text.clone(), cursor: line.at, chosen: 0, found: .None })
+    i.out.push(.FindPaths { root: root.clone(), query: line.text.clone(), host: pane.host.clone() })
+}
+
+/// Goes `by` rows on, over the notes and no further than the ends.
+fn path_step(rows: [PathRow], chosen: u64, by: i64) -> u64 {
+    let picks = [k for k in 0..rows.len() if !(rows[k].pick is .Nothing)]
+    if picks.is_empty() { return chosen }
+    let now = path_at(rows, chosen) ?? chosen
+    let at = picks.find_index({ k => k == now }) ?? 0
+    picks[std.num.clamp(at.to_i64() + by, 0, picks.len().to_i64() - 1).to_u64()]
+}
+
+fn Input.paths_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay, k: bphux.state.Key) {
+    let .Paths { pane, root, query, cursor, chosen, found } = o else { return }
+    let rows = path_rows(query, found)
+    if k.code == K_ENTER {
+        let .Some(at) = path_at(rows, chosen) else { return }
+        i.out.push(.Dismiss)
+        match rows[at].pick {
+            .Open { path } => i.search_paths(pane, path, Line {}),
+            // Only into the pane it was looked up for, if that is still where typing goes.
+            .Insert { path } => i.out.push(if focus_of(c) == .Some(pane.clone()) { insert_path(c, .Some(pane.clone()), path) } else { .Say { text: "another pane has the focus now; nothing was typed" } }),
+            .Nothing => {},
+        }
+        return
+    }
+    let ctrl = k.mods & CTRL != 0
+    let by: Option<i64> = match k.code {
+        K_UP => .Some(-1), K_DOWN => .Some(1), K_PAGE_UP => .Some(-10), K_PAGE_DOWN => .Some(10),
+        K_HOME => .Some(-FAR), K_END => .Some(FAR),
+        K_P if ctrl => .Some(-1), K_N if ctrl => .Some(1), _ => .None,
+    }
+    if by is .Some(n) { i.show(.Paths { pane: pane.clone(), root: root.clone(), query: query.clone(), cursor, chosen: path_step(rows, chosen, n), found: found.clone() }); return }
+    let line = Line.of(query, cursor)
+    if !line.key(k) { return }
+    if line.text == query { i.show(.Paths { pane: pane.clone(), root: root.clone(), query: query.clone(), cursor: line.at, chosen, found: found.clone() }) }
+    else { i.search_paths(pane, root, line) }
+}

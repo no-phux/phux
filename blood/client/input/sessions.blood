@@ -81,7 +81,7 @@ fn new_worktree(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, branch
 /// False for what core does not carry out yet, so that the palette does not offer it.
 fn carried_out(a: bphux.state.Action) -> bool {
     match a {
-        .Unsupported { .. } | .LockSize { .. } | .RunPhux { .. } => false,
+        .Unsupported { .. } | .LockSize { .. } | .RunPhux { .. } | .ListFolder { .. } | .FindPaths { .. } => false,
         .Show { overlay } => match overlay {
             .Confirm { yes, .. } => !(yes is .DeleteSession { .. }),
             .Prompt { ask, .. } => ask != .NewWorktree,
