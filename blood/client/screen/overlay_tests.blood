@@ -28,6 +28,11 @@ fn menu_of(rows: u64, filter: str) -> bphux.state.Overlay {
     .Menu { title: "Commands", filter: filter.clone(), chosen: 0, rows: out }
 }
 
+fn asked(url: str, top: u64) -> bphux.state.Overlay {
+    let who = "pane 2 in work on devbox asks to open this link here:"
+    .Link { link: bphux.state.LinkAsk { pane: bphux.state.PaneId.local(2), id: 1, url: url.clone(), host: "example.com", who, top, quiet_ns: 0, until_ns: 1 } }
+}
+
 test "overlays match the Rust client's" {
     let bad = ""
     bad.push(differences("which-key", covered(.WhichKey, 130, 24), golden_which_key()))
@@ -38,6 +43,8 @@ test "overlays match the Rust client's" {
     bad.push(differences("empty prompt", covered(.Prompt { ask: .NewSession, text: "", cursor: 0 }, 80, 12), golden_prompt_empty()))
     let end = bphux.state.Action.ClosePane { pane: bphux.state.PaneId.local(1) }
     bad.push(differences("confirm", covered(.Confirm { text: "End claude and what runs in it.", yes: end }, 80, 12), golden_confirm()))
+    bad.push(differences("link", covered(asked("https://example.com/a/page?q=1", 0), 80, 14), golden_link()))
+    bad.push(differences("long link", covered(asked("https://example.com/${"0123456789".repeat(40)}", 3), 60, 10), golden_link_long()))
     let card = Frame.new(70, 16)
     card.clear(70, 16)
     let keys = Screen.new("", Outer {})
