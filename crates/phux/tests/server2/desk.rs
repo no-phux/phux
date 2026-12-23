@@ -146,6 +146,14 @@ impl Desk {
         rustix::process::kill_process(pid, rustix::process::Signal::WINCH).unwrap();
     }
 
+    /// Whether the program wrote exactly this to the terminal.
+    pub fn was_written(&self, text: &str) -> bool {
+        let wrote = self.wrote.lock().unwrap();
+        wrote
+            .windows(text.len())
+            .any(|some| some == text.as_bytes())
+    }
+
     pub fn is_cooked(&self) -> bool {
         let raw = self.master.as_raw_fd().unwrap();
         // SAFETY: the master is ours and stays open for this borrow.

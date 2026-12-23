@@ -1,6 +1,8 @@
 //! Panes and tabs that a person opens in `phux2-attach`, with the keys of
 //! their own config.
 
+use std::time::Duration;
+
 use phux_client_core::blocks::SessionView;
 
 use crate::client::Client;
@@ -127,6 +129,35 @@ fn the_keys_are_those_of_the_persons_config() {
     desk.types(b"\x02d");
     let status = until("it ends", || desk.child.try_wait().unwrap());
     assert!(status.success(), "{status:?}");
+}
+
+/// An arrow can come in two parts. A terminal with the kitty keyboard has
+/// another sequence for the escape key, so more time is left for the rest.
+#[test]
+fn an_arrow_in_two_parts_is_one_key() {
+    let server = server();
+    with_sh(&server);
+    let config = server.home.path().join(".config/phux");
+    std::fs::create_dir_all(&config).unwrap();
+    let text = "[keybindings.prefix-table]\n'Right' = 'settings'\n";
+    std::fs::write(config.join("config.toml"), text).unwrap();
+    let mut desk = Desk::new(&server, "work");
+    until("the question", || desk.was_written("\x1b[?u").then_some(()));
+    desk.types(b"\x1b[?5u");
+    let told = |desk: &Desk| {
+        let screen = desk.screen();
+        screen.iter().any(|line| line.contains("has no settings"))
+    };
+    // A busy machine may take longer than the client waits, but not always.
+    let is_one = (0..20).any(|_| {
+        desk.types(b"\x01\x1b");
+        std::thread::sleep(Duration::from_millis(40));
+        desk.types(b"[C");
+        std::thread::sleep(Duration::from_millis(200));
+        told(&desk)
+    });
+    assert!(is_one, "{}", desk.screen().join("\n"));
+    desk.detaches();
 }
 
 /// A config that can't be read is said, and the usual keys work.
