@@ -600,6 +600,7 @@ fn the_blood_client_is_given_these_frames() -> Outcome<()> {
         ("golden_more_tests.blood", source(drawn(more_scenes())?)),
         ("golden_marks_tests.blood", source(drawn(marked_scenes())?)),
         ("golden_keys_tests.blood", source(overlays::keys()?)),
+        ("golden_places_tests.blood", source(overlays::places()?)),
         ("golden_boxes_tests.blood", source(overlays::boxes()?)),
         (
             "golden_asks_tests.blood",

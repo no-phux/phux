@@ -55,6 +55,10 @@ test "overlays match the Rust client's" {
     bad.push(differences("paths", covered(listing(6, 0), 80, 18), golden_paths()))
     bad.push(differences("long paths", covered(listing(40, 30), 60, 16), golden_paths_long()))
     bad.push(differences("wait", covered(.Wait { text: "Listing /srv/app…" }, 80, 12), golden_listing()))
+    bad.push(differences("rename empty", covered(.Prompt { ask: .RenameTab, text: "", cursor: 0, note: "Enter a name." }, 80, 12), golden_rename_empty()))
+    let o = menu_of(6, "")
+    if o is .Menu { title, filter, chosen, rows, .. } { o = .Menu { title: title.clone(), filter: filter.clone(), chosen, rows: rows.clone(), foot: "/srv/a/long/way/down/to/the/folder" } }
+    bad.push(differences("folder", covered(o, 70, 20), golden_folder()))
     bad.push(differences("rename", covered(.Prompt { ask: .RenameTab, text: "edit", cursor: 4, selected: true }, 80, 12), golden_rename()))
     let card = Frame.new(70, 16)
     card.clear(70, 16)

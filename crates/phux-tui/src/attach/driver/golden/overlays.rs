@@ -115,14 +115,27 @@ pub(super) fn asks() -> Outcome<Frames> {
         long.handle_key(&crate::test_util::press(PhysicalKey::ArrowDown));
     }
     let rename = PromptOverlay::rename_window("edit", &theme);
+    Ok(vec![
+        ("link", drawn(&short, 80, 14)),
+        ("link_long", drawn(&long, 60, 10)),
+        ("rename", drawn(&rename, 80, 12)),
+    ])
+}
+
+/// What another machine's disk is asked for, and a name left empty.
+pub(super) fn places() -> Outcome<Frames> {
+    let theme = Theme::default();
     let listing = ToastOverlay::listing("/srv/app", 1, &theme);
+    let folder =
+        menu(6, "", &theme).with_footer_status("/srv/a/long/way/down/to/the/folder".to_owned());
+    let mut empty = PromptOverlay::rename_window("", &theme);
+    empty.handle_key(&crate::test_util::press(PhysicalKey::Enter));
     Ok(vec![
         ("paths", paths(6, 0, (80, 18), &theme)?),
         ("paths_long", paths(40, 30, (60, 16), &theme)?),
         ("listing", drawn(&listing, 80, 12)),
-        ("link", drawn(&short, 80, 14)),
-        ("link_long", drawn(&long, 60, 10)),
-        ("rename", drawn(&rename, 80, 12)),
+        ("folder", drawn(&folder, 70, 20)),
+        ("rename_empty", drawn(&empty, 80, 12)),
     ])
 }
 
