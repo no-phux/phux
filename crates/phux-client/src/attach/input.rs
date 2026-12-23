@@ -31,7 +31,7 @@ mod osc_color;
 pub use osc_color::note_osc_color;
 
 use self::csi::{dispatch_csi, dispatch_legacy_mouse};
-use self::key::{c0_or_ascii_to_key, utf8_continuation_count};
+use self::key::{alt_key, c0_or_ascii_to_key, utf8_continuation_count};
 pub use key::make_named_key;
 
 /// Internal parser state machine.
@@ -45,8 +45,10 @@ enum State {
     Csi,
     /// Inside `ESC O`; the next byte is the final.
     Ss3,
-    /// Inside DCS/OSC/SOS/PM/APC, absorbed until BEL or ST (`ESC \`); `esc`
-    /// is set after the ESC of a possible ST.
+    /// Saw `ESC` and the `opener` of a DCS/OSC/SOS/PM/APC, and nothing after it.
+    StringStart { opener: u8 },
+    /// Inside such a string, absorbed until BEL or ST (`ESC \`); `esc` is set
+    /// after the ESC of a possible ST.
     StringTerm { esc: bool },
     /// In a UTF-8 sequence with `expected` continuation bytes still to come.
     Utf8 { expected: u8 },
@@ -97,15 +99,28 @@ impl StdinParser {
         }
     }
 
-    /// Whether a [`flush`](Self::flush) would emit, i.e. a lone ESC is waiting
-    /// to be disambiguated. Other partial sequences never flush, so arming the
-    /// idle timer for them would only wake the loop for nothing.
-    #[must_use]
-    pub const fn esc_pending(&self) -> bool {
-        matches!(self.state, State::Escape)
+    /// The last byte of the sequence in progress, if it could be a key instead:
+    /// ESC for a lone one, `O` for `ESC O`.
+    const fn opened_by(&self) -> Option<u8> {
+        match self.state {
+            State::Escape => Some(0x1B),
+            State::Ss3 => Some(b'O'),
+            State::StringStart { opener } => Some(opener),
+            _ => None,
+        }
     }
 
-    /// Emit a pending lone ESC as the Escape key once stdin has gone idle.
+    /// Whether a [`flush`](Self::flush) would emit, i.e. what was typed last is
+    /// a key or the start of a sequence, and only silence tells which. Other
+    /// partial sequences never flush, so arming the idle timer for them would
+    /// only wake the loop for nothing.
+    #[must_use]
+    pub const fn esc_pending(&self) -> bool {
+        self.opened_by().is_some()
+    }
+
+    /// Once stdin has gone idle, emit a pending lone ESC as the Escape key and
+    /// a pending `ESC O` as Alt+Shift+O; `ESC P` and the like the same.
     /// Every other in-progress sequence is kept for the next read.
     pub fn flush(&mut self) -> Vec<InputEvent> {
         let mut out = Vec::new();
@@ -115,13 +130,17 @@ impl StdinParser {
 
     /// [`flush`](Self::flush), appending into a caller-owned buffer.
     pub fn flush_into(&mut self, out: &mut Vec<InputEvent>) {
-        if matches!(self.state, State::Escape) {
-            self.state = State::Ground;
-            out.push(InputEvent::Key(make_named_key(
-                PhysicalKey::Escape,
-                ModSet::empty(),
-            )));
-        }
+        let Some(opener) = self.opened_by() else {
+            return;
+        };
+        self.state = State::Ground;
+        out.extend(
+            match opener {
+                0x1B => Some(make_named_key(PhysicalKey::Escape, ModSet::empty())),
+                b => alt_key(b),
+            }
+            .map(InputEvent::Key),
+        );
     }
 
     /// The base64 payload of the last OSC 52 clipboard answer the host
@@ -165,6 +184,12 @@ impl StdinParser {
             State::Escape => self.feed_escape(b, out),
             State::Csi => self.feed_csi(b, out),
             State::Ss3 => self.feed_ss3(b, out),
+            State::StringStart { opener } => {
+                self.osc52.begin(opener == b']');
+                self.colors.begin(opener == b']');
+                self.state = State::StringTerm { esc: false };
+                self.feed_string_term(b, false);
+            }
             State::StringTerm { esc } => self.feed_string_term(b, esc),
             State::Utf8 { expected } => self.feed_utf8(b, expected, out),
             State::Paste => self.feed_paste(b),
@@ -205,9 +230,7 @@ impl StdinParser {
             }
             // DCS / OSC / SOS / PM / APC — absorb until ST or BEL.
             b'P' | b']' | b'X' | b'^' | b'_' => {
-                self.osc52.begin(b == b']');
-                self.colors.begin(b == b']');
-                self.state = State::StringTerm { esc: false };
+                self.state = State::StringStart { opener: b };
             }
             0x1B => {
                 // ESC ESC — treat the first ESC as a complete Escape key
@@ -222,14 +245,7 @@ impl StdinParser {
             // base event for `b` and OR in ALT.
             _ => {
                 self.state = State::Ground;
-                if let Some(mut ev) = c0_or_ascii_to_key(b) {
-                    ev.mods |= ModSet::ALT;
-                    // Alt-letter does not produce text on most platforms —
-                    // strip the text payload so the server's encoder
-                    // builds the bytes from key+mods.
-                    if ev.mods.contains(ModSet::CTRL) || !ev.mods.contains(ModSet::SHIFT) {
-                        ev.text = None;
-                    }
+                if let Some(ev) = alt_key(b) {
                     out.push(InputEvent::Key(ev));
                 } else {
                     tracing::trace!(byte = b, "dropping ESC + unrecognised byte");
@@ -300,8 +316,10 @@ impl StdinParser {
             b'Q' => PhysicalKey::F2,
             b'R' => PhysicalKey::F3,
             b'S' => PhysicalKey::F4,
+            // No sequence after all: Alt+Shift+O, and a key of its own.
             _ => {
-                tracing::trace!(byte = b, "unknown SS3 final byte");
+                out.extend(alt_key(b'O').map(InputEvent::Key));
+                self.feed_byte(b, out);
                 return;
             }
         };

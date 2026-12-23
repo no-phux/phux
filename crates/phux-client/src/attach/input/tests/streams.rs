@@ -165,7 +165,7 @@ fn malformed_or_unknown_sequences_drop_and_recover() {
 }
 
 #[test]
-fn a_lone_esc_waits_for_flush_and_only_it_arms_the_timer() {
+fn a_lone_esc_waits_for_flush_and_a_partial_csi_does_not_arm_the_timer() {
     let mut p = StdinParser::new();
     assert!(!p.esc_pending());
     assert!(p.feed(b"\x1b").is_empty(), "bare ESC must wait for flush");
@@ -187,6 +187,33 @@ fn a_lone_esc_waits_for_flush_and_only_it_arms_the_timer() {
     assert!(!p.esc_pending());
     assert!(p.flush().is_empty());
     assert_eq!(p.feed(b"5A").len(), 1);
+}
+
+/// A host without the kitty protocol sends Alt+Shift+O as `ESC O`, which is
+/// also how a function key begins. Alt+Shift+P and X begin a string, which
+/// took every key up to the next Escape.
+#[test]
+fn an_alt_chord_that_could_open_a_sequence_is_a_key_after_a_pause() {
+    for opener in b"OPX]^_".iter().copied() {
+        let mut p = StdinParser::new();
+        assert!(p.feed(&[0x1B, opener]).is_empty());
+        assert!(p.esc_pending());
+        let mut events = p.flush();
+        assert!(is_ground(&p));
+        events.extend(p.feed(b","));
+        let [InputEvent::Key(chord), InputEvent::Key(comma)] = &events[..] else {
+            panic!("ESC {:?}: {events:?}", char::from(opener));
+        };
+        let base = one_key(&[opener]);
+        assert_eq!((chord.key, chord.mods), (base.key, base.mods | ModSet::ALT));
+        assert_eq!(comma.text.as_deref(), Some(","));
+    }
+    // With no pause, a byte that ends no function key is a key of its own.
+    let events = StdinParser::new().feed(b"\x1bO,");
+    assert!(
+        matches!(&events[..], [InputEvent::Key(o), InputEvent::Key(comma)]
+        if o.mods == ModSet::ALT | ModSet::SHIFT && comma.text.as_deref() == Some(","))
+    );
 }
 
 /// The attach loop feeds one retained buffer: `feed_into` and `flush_into`
