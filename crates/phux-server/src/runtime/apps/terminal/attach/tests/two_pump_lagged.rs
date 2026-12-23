@@ -87,6 +87,121 @@ async fn a_lagged_consumer_resyncs_without_republishing_its_neighbour() {
     .await;
 }
 
+/// The new screen of a pane that has another size.
+fn resized(base_seq: u64) -> ResourceOutput {
+    ResourceOutput::Resync {
+        cols: 137,
+        rows: 53,
+        reason: crate::resource::ResyncReason::Resize,
+        audience: ResyncAudience::Everyone,
+        base_seq,
+        bytes: bytes::Bytes::from_static(b"screen"),
+    }
+}
+
+/// The four frames a client gets for one.
+fn screen(generation: BootstrapId, base_seq: u64) -> Vec<Seen> {
+    vec![
+        Seen::Tombstone,
+        Seen::Begin {
+            generation,
+            base_seq,
+        },
+        Seen::Chunk,
+        Seen::Ready { generation },
+    ]
+}
+
+/// Another size gives every pane a new screen at once, which fills the
+/// mailbox. A pane that prints right then waits for room; it is not drawn a
+/// second time. A client that takes nothing is still a slow one.
+#[tokio::test(flavor = "current_thread")]
+async fn output_right_after_a_resize_is_no_gap_while_the_new_screen_is_on_its_way() {
+    crate::runtime::test_support::local(async {
+        let (output, _seed) = tokio::sync::broadcast::channel::<ResourceOutput>(8);
+        let (resize_tx, mut resize_rx) = ResizeSender::channel(8);
+        // The four frames of one screen fill it.
+        let mut client = spawn_two_pump_consumer(1, 0, 4, &output, &resize_tx);
+        let second = next_bootstrap_id(two_pump_initial_generation());
+
+        output.send(resized(0)).expect("pump subscribed");
+        output
+            .send(live(1, std::time::Instant::now()))
+            .expect("pump subscribed");
+        let_pumps_run().await;
+        assert!(
+            resize_rx.try_recv().is_err(),
+            "the client did not fall behind"
+        );
+        assert_eq!(frames_seen(&mut client, 4).await, screen(second, 0));
+        assert_eq!(
+            frames_seen(&mut client, 1).await,
+            vec![Seen::Output {
+                generation: second,
+                seq: 1
+            }],
+        );
+        assert_quiet(&mut client, "the resized client").await;
+
+        output.send(resized(1)).expect("pump subscribed");
+        output
+            .send(live(2, std::time::Instant::now()))
+            .expect("pump subscribed");
+        let request = resync_request_from(&mut resize_rx, &mut client).await;
+        assert!(request.resync_only, "a client that takes nothing is behind");
+        assert_eq!(
+            frames_seen(&mut client, 4).await,
+            screen(next_bootstrap_id(second), 1)
+        );
+
+        drop(output);
+        assert!(client.task.await.expect("pump task").is_none());
+    })
+    .await;
+}
+
+/// Waiting for room is the business of one client's pump: the pane goes on,
+/// and so does everybody else who looks at it.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_client_that_takes_nothing_after_a_resize_holds_up_nobody_else() {
+    crate::runtime::test_support::local(async {
+        let (output, _seed) = tokio::sync::broadcast::channel::<ResourceOutput>(64);
+        let (resize_tx, mut resize_rx) = ResizeSender::channel(8);
+        let stuck = spawn_two_pump_consumer(1, 0, 4, &output, &resize_tx);
+        let mut reader = spawn_two_pump_consumer(2, 0, 64, &output, &resize_tx);
+        let generation = next_bootstrap_id(two_pump_initial_generation());
+
+        output.send(resized(0)).expect("pumps subscribed");
+        assert_eq!(frames_seen(&mut reader, 4).await, screen(generation, 0));
+        // The clock stands still: whatever arrives did not wait for a timer.
+        let began = tokio::time::Instant::now();
+        for seq in 1..=20 {
+            output
+                .send(live(seq, std::time::Instant::now()))
+                .expect("pumps subscribed");
+            assert_eq!(
+                frames_seen(&mut reader, 1).await,
+                vec![Seen::Output { generation, seq }],
+            );
+        }
+        assert_eq!(began.elapsed(), std::time::Duration::ZERO);
+        assert_eq!(
+            stuck.out_rx.len(),
+            4,
+            "the other still has its new screen to take"
+        );
+        assert!(
+            resize_rx.try_recv().is_err(),
+            "and is still given time for it"
+        );
+
+        drop(output);
+        assert!(reader.task.await.expect("pump task").is_none());
+        stuck.task.abort();
+    })
+    .await;
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn saturated_resync_mailbox_blocks_until_actor_accepts_request() {
     let (tx, mut rx) = ResizeSender::channel(1);
