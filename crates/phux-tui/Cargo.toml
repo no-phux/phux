@@ -16,6 +16,9 @@ workspace = true
 decision-inbox = ["dep:phux-work", "phux-work/decision-inbox"]
 # Test-only driver seams plus `phux_client::testkit`; off by default.
 testkit = ["phux-client/testkit"]
+# The unfinished 2.0 terminal UI (`attach::driver::blocks`). No release turns
+# it on (tools/src/policy/line2.test.ts).
+line2 = ["phux-client/line2", "phux-protocol/line2"]
 
 [dependencies]
 # The headless client library this crate is the front end of; never the reverse.
