@@ -172,12 +172,10 @@ export async function besideCheck(
     keys("Enter");
     await step(
       "phux makes the worktree and its session is gone to",
-      () =>
-        server.run("ls").includes("side") &&
-        /repo-side|side/.test(desk.screen(DESK).lines[0] ?? ""),
+      () => server.run("ls").includes("repo-side") && /sh · repo-side/.test(text()),
     );
     keys("C-a", "Space");
-    keys("lock view");
+    keys("lock view size");
     keys("Enter");
     await step("the view's size is locked", () => text().includes("view size locked"));
 
