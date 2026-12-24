@@ -17,6 +17,7 @@ pub struct Line {
 /// One run of the program in a pane, as the server names it. An upgrade in place keeps it.
 struct Run { pane: bphux.state.PaneId, instance: Vec<u8>, activation: u64 }
 
+/// `path` is the socket of this computer's server.
 pub fn Line.open(n: u32, computer: str, path: str, move target: bphux.Target) -> Line needs { Io } {
     Line.with(n, computer, path, move target, bphux.net.fresh(80, 24))
 }
@@ -25,7 +26,7 @@ pub fn Line.open(n: u32, computer: str, path: str, move target: bphux.Target) ->
 pub fn Line.with(n: u32, computer: str, path: str, move target: bphux.Target, move core: bphux.state.Core) -> Line {
     // No terminal answers here: the pane itself asks the person.
     core.reads = .Ask
-    Line { id: desk.base.LineId { n, gen: 0 }, computer: computer.clone(), core: move core, server: Server.at(path, move target) }
+    Line { id: desk.base.LineId { n, gen: 0 }, computer: computer.clone(), core: move core, server: Server.at(path, computer, move target) }
 }
 
 /// Serves it once. A new connection gets another `gen`.
@@ -76,6 +77,9 @@ pub fn Line.go(mut l: Line, to: desk.base.Place) {
     if to.pane is .Some(p) { l.core.go_to_pane(p) }
 }
 
+/// The program that is the way to its computer ended without a word, or never started.
+pub fn Line.never_called(mut l: Line, said: str) needs { std.os.Libc } { l.server.never_called(mut l.core, said) }
+
 /// When it next has something to do, on the clock of `core.now_ns`.
 pub fn Line.wake(l: Line) -> Option<u64> {
     let a = l.server.wake(l.core.now_ns)
@@ -83,11 +87,14 @@ pub fn Line.wake(l: Line) -> Option<u64> {
     .Some(std.num.min(a ?? b, b))
 }
 
+/// Why there is no connection, or empty.
+pub fn Line.why(l: Line) -> str { match l.core.client.connection { .Lost { why, .. } => why.clone(), .Ended { why } => why.clone(), _ => "" } }
+
 /// What to say of a line that is not up, or empty.
 pub fn Line.notice(l: Line) -> str {
     match l.core.client.connection {
         .Attached | .Connecting => "",
-        .Lost { why, .. } => "${why}; trying again",
+        .Lost { why, .. } => if l.server.stands is .Lost | .Trying { "${why}; trying again" } else { why.clone() },
         .Ended { why } => if why.is_empty() { "this session ended" } else { why.clone() },
     }
 }

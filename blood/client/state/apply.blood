@@ -294,6 +294,10 @@ fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
         if kind == 3 { c.asked_before(pane, bphux.read_text(r, mut at)?) }
         return
     }
+    if w.why is .ReadPane { pane } {
+        c.reads_done.push(PaneText { pane: pane.clone(), lines: screen_lines(if kind == 3 { bphux.read_text(r, mut at)? } else { "" }) })
+        return
+    }
     if w.why is .FindText { run } {
         if run == c.finding_run { c.find_text(if kind == 3 { bphux.read_text(r, mut at)? } else { "" }) }
         return
@@ -325,7 +329,7 @@ fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
             }
             c.refresh()
         },
-        .Record { .. } | .Machine | .ProjectTag | .SessionOrder | .Gone | .Talk | .Popup { .. } | .Plain { .. } | .FindPanes { .. } | .FindText { .. } | .Asked { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send => {},
+        .Record { .. } | .Machine | .ProjectTag | .SessionOrder | .Gone | .Talk | .Popup { .. } | .Plain { .. } | .FindPanes { .. } | .FindText { .. } | .ReadPane { .. } | .Asked { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send => {},
     }
 }
 
@@ -398,6 +402,7 @@ fn Core.refused(mut c: Core, move why: Why, stale: bool, text: str) {
             c.finding = .None
             c.say(.Failure, "Find in all panes failed: ${text}")
         },
+        .ReadPane { pane } => c.reads_done.push(PaneText { pane, lines: [] }),
         .FindText { run } => { if run == c.finding_run { c.find_text("") } },
         .Plain { what } => c.say(.Failure, "${what}: ${text}"),
     }

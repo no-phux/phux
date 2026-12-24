@@ -72,8 +72,9 @@ pub fn main() -> u8 needs { Io } {
                 let _ = r.send(mut a, win, .Focus { win }, |mut a: desk.app.App, move e: desk.app.Event, mut c: ui.Cmds<desk.app.Event>| a.update(move e, mut c))
             }
             for e in waits {
-                let .Heard { to, .. } = e else { continue }
-                let _ = r.send(mut a, to.win, e.clone(), |mut a: desk.app.App, move e: desk.app.Event, mut c: ui.Cmds<desk.app.Event>| a.update(move e, mut c))
+                // The app's own answers belong to no window.
+                let win = if e is .Heard { to, .. } && r.is_open(to.win) { to.win } else { front ?? { continue } }
+                let _ = r.send(mut a, win, e.clone(), |mut a: desk.app.App, move e: desk.app.Event, mut c: ui.Cmds<desk.app.Event>| a.update(move e, mut c))
                 changed = true
             }
             a.hear_programs()
@@ -90,7 +91,7 @@ pub fn main() -> u8 needs { Io } {
             if !keep.is_empty() && keep != kept { kept = keep.clone(); desk.edge.save(state, keep) }
             if changed { r.invalidate_all() }
             let wake = edge.wake(now)
-            if !a.effects.is_empty() || a.opened is .Some(_) { wake = .Some(now) }
+            if !a.effects.is_empty() || a.busy || a.opened is .Some(_) { wake = .Some(now) }
             if scripted {
                 if front is .Some(win) {
                     let seen = "${r.access_text(win)}${edge.told()}${a.screens()}"
@@ -121,6 +122,7 @@ pub fn main() -> u8 needs { Io } {
         for l in mut a.lines { l.server.close() }
         edge.close()
         r.close()
+        if a.again && !scripted { desk.edge.start_again(args) }
     }
     status
 }
@@ -174,7 +176,12 @@ fn perform(step: desk.drive.Step, win: u32, mut r: ui.app.Runner<u32, desk.app.E
             // The system would say so. The host is silent about a size that the program gave.
             let _ = w.post_event(ui.engine.EV_RESIZE, 0, x.to_i32() * 16, y.to_i32() * 16)
         } },
-        .Run { name } => { a.command(name); r.invalidate_all() },
+        .Run { name } => {
+            let _ = r.send(mut a, win, .In { win, msg: .Run { name: name.clone() } }, |mut a: desk.app.App, move e: desk.app.Event, mut c: ui.Cmds<desk.app.Event>| a.update(move e, mut c))
+            // What it opened can have the keyboard once it is drawn.
+            a.opened = .Some(win)
+            r.invalidate_all()
+        },
         .Sh { text } => a.effects.push(.Exec { to: desk.app.Asker { win: 0, area: "", what: "" }, args: ["/bin/sh", "-c", text.clone()], cwd: "" }),
         .Shot { path } => { let _ = r.with_window(win) { mut w => { let _ = w.screenshot(path) } } },
         .Give { x, y, items } => r.post_drop(ui.app.WindowDrop { window: win, x: x.to_f32(), y: y.to_f32(), phase: .Done, what: .Some(.Items(items.clone())) }),

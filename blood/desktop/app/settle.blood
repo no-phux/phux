@@ -7,6 +7,7 @@ pub fn App.settle(mut a: App) -> bool {
     for g in mut a.panes.all { g.view.copy_on_select = a.copy_select }
     a.hide()
     for g in std.mem.take(mut a.goals) { if a.numbered(g.0) is .Some(n) { a.lines[n].go(g.1) } else { a.goals.push(g.clone()) } }
+    a.reach_hosts()
     a.find_kept()
     a.look_everywhere()
     let changed = false
@@ -18,11 +19,14 @@ pub fn App.settle(mut a: App) -> bool {
     let kept: Vec<desk.base.PaneRef> = []
     for w in a.windows { for f in w.facts.frames { for t in f.tiles { kept.push(t.pane.clone()) } } }
     a.panes.keep(kept)
+    a.busy = a.seek_on()
+    let found = a.found()
     let computers = a.computers()
     let waiting = a.waiting()
     for w in mut a.windows {
         w.facts.look = a.look
         w.facts.waiting = waiting.clone()
+        w.facts.search = found.clone()
         w.facts.computers = seen_from(computers, w.facts.frames)
         w.facts.selection = selection_in(a.panes, w.facts.frames)
     }
@@ -173,7 +177,8 @@ fn App.frame(mut a: App, n: u64, head: ui.Rect, body: ui.Rect, scale: f32, mut d
             tile.releases = !p.replica.screen.kitty_flags().is_empty()
         }
         // At the top it is the strip, further down the row of the line.
-        tile.head = if t.rect.y == 0 { ui.Rect.new(tile.at.x, head.y, tile.at.w, head.h) } else { ui.Rect.new(tile.at.x, tile.at.y - m.cell_h, tile.at.w, m.cell_h) }
+        let from = std.num.max(tile.at.x, head.x)
+        tile.head = if t.rect.y == 0 { ui.Rect.new(from, head.y, std.num.max(tile.at.x + tile.at.w - from, 0.0), head.h) } else { ui.Rect.new(tile.at.x, tile.at.y - m.cell_h, tile.at.w, m.cell_h) }
         out.tiles.push(move tile)
     }
     for g in tiling.grabs {
