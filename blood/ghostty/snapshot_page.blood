@@ -25,9 +25,9 @@ priv struct WireCluster { cell: u64, points: Vec<u32> }
 /// Far above any page either engine sends, which hold tens of thousands of cells.
 priv const MAX_WIRE_CELLS: u64 = 4_194_304
 
-pub fn read_page(mut r: SnapIn) -> WirePage fails { SnapError } {
+pub fn read_page(mut r: Payload) -> WirePage fails { Error } {
     let (cols, rows) = (r.r16()?.to_u64(), r.r16()?.to_u64())
-    if cols == 0 || rows == 0 { fail SnapError.Corrupt }
+    if cols == 0 || rows == 0 { fail Error.Corrupt }
     let (styles, links) = (r.r16()?.to_u64(), r.r16()?.to_u64())
     // The capacities libghostty would reserve.
     let _ = r.skip(12)?
@@ -43,9 +43,9 @@ pub fn read_page(mut r: SnapIn) -> WirePage fails { SnapError } {
         file_under(mut p.links, id, move link)
     }
     // Every row takes at least three bytes, so the rows a record claims are bounded by its length.
-    if rows * 3 > r.left() { fail SnapError.Corrupt }
+    if rows * 3 > r.left() { fail Error.Corrupt }
     // Nothing in the record bounds its width, so a small one could otherwise claim gigabytes.
-    if rows * cols > MAX_WIRE_CELLS { fail SnapError.Corrupt }
+    if rows * cols > MAX_WIRE_CELLS { fail Error.Corrupt }
     p.words = Vec.filled<u64>(rows * cols, 0)
     for y in 0..rows { read_wire_row(mut r, mut p, y)? }
     read_clusters(mut r, mut p)?
@@ -61,7 +61,7 @@ priv fn file_under<T>(mut table: Vec<Option<T>>, id: u64, move value: Option<T>)
 }
 
 /// A style with a value this format does not have reads as the default.
-pub fn read_style(mut r: SnapIn) -> vt.Style fails { SnapError } {
+pub fn read_style(mut r: Payload) -> vt.Style fails { Error } {
     let colors: Vec<Option<vt.PackedColor>> = []
     for _ in 0..3 { colors.push(wire_color(r.r32()?)) }
     let flags = r.r16()?
@@ -92,22 +92,22 @@ priv fn wire_color(v: u32) -> Option<vt.PackedColor> {
 }
 
 /// A link of a page or the pen. One without an address, or with an empty explicit id, is no link.
-pub fn read_link(mut r: SnapIn) -> Option<vt.Hyperlink> fails { SnapError } {
+pub fn read_link(mut r: Payload) -> Option<vt.Hyperlink> fails { Error } {
     let kind = r.r8()?
     let id = match kind {
         1 => { let _ = r.r32()?; "" },
         2 => r.text()?,
-        _ => fail SnapError.Corrupt,
+        _ => fail Error.Corrupt,
     }
     let uri = r.text()?
     if uri.len() == 0 || (kind == 2 && id.len() == 0) { return .None }
     .Some(vt.Hyperlink { id, uri })
 }
 
-priv fn read_wire_row(mut r: SnapIn, mut p: WirePage, y: u64) fails { SnapError } {
+priv fn read_wire_row(mut r: Payload, mut p: WirePage, y: u64) fails { Error } {
     let flags = r.r8()?
     let count = r.r16()?.to_u64()
-    if count > p.cols { fail SnapError.Corrupt }
+    if count > p.cols { fail Error.Corrupt }
     p.flags.push(flags)
     let bytes: u64 = 1 << ((flags >> 4) & 3).to_u64()
     let at = r.skip(count * bytes)?
@@ -122,7 +122,7 @@ priv fn read_wire_row(mut r: SnapIn, mut p: WirePage, y: u64) fails { SnapError 
     p.used.push(count)
 }
 
-priv fn read_clusters(mut r: SnapIn, mut p: WirePage) fails { SnapError } {
+priv fn read_clusters(mut r: Payload, mut p: WirePage) fails { Error } {
     for _ in 0..r.r32()? {
         let (row, col) = (r.r16()?.to_u64(), r.r16()?.to_u64())
         let count = r.r16()?.to_u64()
@@ -131,7 +131,7 @@ priv fn read_clusters(mut r: SnapIn, mut p: WirePage) fails { SnapError } {
             let v = r.r32()?
             if i < MAX_EXTRA { points.push(if is_scalar(v.to_u64()) { v } else { 0xFFFD }) }
         }
-        if row >= p.rows || col >= p.cols || count == 0 { fail SnapError.Corrupt }
+        if row >= p.rows || col >= p.cols || count == 0 { fail Error.Corrupt }
         p.clusters.push(WireCluster { cell: row * p.cols + col, points: move points })
     }
 }

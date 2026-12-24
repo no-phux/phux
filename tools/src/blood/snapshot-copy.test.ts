@@ -6,8 +6,8 @@ const root = join(import.meta.dir, "../../..");
 
 /** What the client does otherwise on purpose: its bytes are in memory, and it has no `Term`. */
 const OWN = new Set([
-  "enum SnapError",
-  "struct SnapSource",
+  "enum Error",
+  "struct Source",
   "fn pull",
   "struct Restored",
   "struct Declared",

@@ -100,10 +100,10 @@ pub fn put_loading(mut b: std.bytes.Bytes, term: Term, alternate: bool, bytes: [
 }
 
 priv fn key(mut s: str, name: str, value: u32) { if value != 0 { s = "$s,$name=$value" } }
-priv fn signed_key(mut s: str, name: str, value: u32) { if value != 0 { s = "$s,$name=${snap_signed(value)}" } }
+priv fn signed_key(mut s: str, name: str, value: u32) { if value != 0 { s = "$s,$name=${value.cast_signed()}" } }
 
 /// Reads a transmission and starts it again, so that the chunks still to come complete it.
-pub fn read_loading(mut r: SnapIn, mut term: Term, alternate: bool) fails { SnapError } {
+pub fn read_loading(mut r: Payload, mut term: Term, alternate: bool) fails { Error } {
     let (id, number, width, height) = (r.r32()?, r.r32()?, r.r32()?, r.r32()?)
     let (format, compression, flags, quiet) = (r.r8()?, r.r8()?, r.r8()?, r.r8()?)
     let valid = format <= 2 && compression <= 1 && quiet <= 2

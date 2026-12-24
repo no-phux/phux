@@ -42,9 +42,7 @@ pub fn Payload.r8(mut r: Payload) -> u8 fails { Error } {
 pub fn Payload.r16(mut r: Payload) -> u16 fails { Error } { r.word(2)?.to_u16() }
 pub fn Payload.r32(mut r: Payload) -> u32 fails { Error } { r.word(4)?.to_u32() }
 pub fn Payload.r64(mut r: Payload) -> u64 fails { Error } { r.word(8)? }
-pub fn Payload.i32(mut r: Payload) -> i32 fails { Error } { signed(r.r32()?) }
-
-pub fn signed(v: u32) -> i32 { (if v >= 0x8000_0000 { v.to_i64() - 0x1_0000_0000 } else { v.to_i64() }).to_i32() }
+pub fn Payload.i32(mut r: Payload) -> i32 fails { Error } { r.r32()?.cast_signed() }
 
 /// The little-endian integer in the next `n` bytes, at most eight.
 pub fn Payload.word(mut r: Payload, n: u64) -> u64 fails { Error } {
