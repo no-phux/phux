@@ -6,6 +6,8 @@
 # it. When every lane passes, that commit, the packages locked for it and the browser module it built
 # are committed to BLOOD. A commit that calls itself a release Blood has not published cannot fetch the
 # client's packages. Then the lane says so and stops there, green, and nothing is moved.
+# When `tip` fails, its job is red and the run is not: it says something about Blood, and nothing about
+# this commit, whose release must not wait for Blood. The pin stays where it is.
 name: blood
 
 on:
@@ -25,7 +27,7 @@ concurrency:
 
 jobs:
   engine:
-    name: engine (${{ matrix.toolchain }}, ${{ matrix.cpu }})
+    name: engine (pinned, ${{ matrix.cpu }})
     # Forks have neither the branch nor the build caches.
     if: github.repository == 'no-phux/phux'
     strategy:
@@ -34,18 +36,59 @@ jobs:
         include:
           - os: ubuntu-24.04-arm
             cpu: arm64
-            toolchain: pinned
           # C passes structs differently here, so the engine's entry points do too.
           - os: ubuntu-24.04
             cpu: x86_64
-            toolchain: pinned
-          - os: ubuntu-24.04-arm
-            cpu: arm64
-            toolchain: tip
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-${{ matrix.cpu }}
+          path: ${{ env.GHOSTTY_DIR }}
+          if-no-files-found: error
+      - uses: ./.github/actions/setup-rust-lane
+        with:
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          cache-lane: blood
+      # `tip` decides the module's bytes; these only show that it builds and works.
+      - name: Browser engine
+        env:
+          BLOOD_WASM_LINKER: wasm-ld-20
+        run: |
+          nix develop -c bash clients/phux-web/scripts/build-vt-wasm.sh
+          nix develop -c just web-vt-check
+      - name: phux's tests
+        env:
+          NEXTEST_PROFILE: ci
+        run: nix develop -c sh blood/ghostty/suites.sh "$RUNNER_TEMP/suites" phux
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: suites-pinned-${{ matrix.cpu }}
+          path: ${{ runner.temp }}/suites
+          if-no-files-found: ignore
+
+  tip:
+    name: engine (tip, arm64)
+    if: github.repository == 'no-phux/phux'
+    runs-on: ubuntu-24.04-arm
+    # The steps' own limits end first: a job that runs out of time would still turn the run red.
+    timeout-minutes: 110
+    continue-on-error: true
     outputs:
-      tip: ${{ steps.roll.outputs.commit }}
+      # Only the last step names the commit, so one that failed anywhere is never committed.
+      tip: ${{ steps.passed.outputs.commit }}
       source: ${{ steps.roll.outputs.source }}
     env:
       CARGO_INCREMENTAL: "0"
@@ -57,7 +100,7 @@ jobs:
       - uses: ./.github/actions/setup-bun
       - name: Blood's newest green commit
         id: roll
-        if: matrix.toolchain == 'tip'
+        timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -69,21 +112,16 @@ jobs:
             echo "::notice::Blood's newest green commit names a release that is not published yet. The pin stays; nothing was tested here."
           fi
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
-      # Empty in the pinned lanes, so they always go on.
       - uses: ./.github/actions/blood-engine
         if: steps.roll.outputs.waiting != 'true'
+        timeout-minutes: 25
         with:
           github-token: ${{ github.token }}
-          lock: ${{ matrix.toolchain == 'tip' }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.toolchain == 'pinned'
-        with:
-          name: engine-${{ matrix.cpu }}
-          path: ${{ env.GHOSTTY_DIR }}
-          if-no-files-found: error
+          lock: "true"
       # The job `terminal client` does this with the pinned compiler.
       - name: Terminal client
-        if: matrix.toolchain == 'tip' && steps.roll.outputs.waiting != 'true'
+        if: steps.roll.outputs.waiting != 'true'
+        timeout-minutes: 10
         working-directory: blood/client
         run: |
           "$BLOOD" pkg fetch
@@ -91,12 +129,14 @@ jobs:
           "$BLOOD" test
       - uses: ./.github/actions/setup-rust-lane
         if: steps.roll.outputs.waiting != 'true'
+        timeout-minutes: 10
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
           cache-lane: blood
-      # One lane decides the module's bytes; the other two only show that it builds and works.
+      # This lane decides the module's bytes; the pinned ones only show that it builds and works.
       - name: Browser engine
         if: steps.roll.outputs.waiting != 'true'
+        timeout-minutes: 10
         env:
           BLOOD_WASM_LINKER: wasm-ld-20
         run: |
@@ -104,11 +144,12 @@ jobs:
           nix develop -c just web-vt-check
       - name: phux's tests
         if: steps.roll.outputs.waiting != 'true'
+        timeout-minutes: 40
         env:
           NEXTEST_PROFILE: ci
         run: nix develop -c sh blood/ghostty/suites.sh "$RUNNER_TEMP/suites" phux
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.toolchain == 'tip' && steps.roll.outputs.waiting != 'true'
+        if: steps.roll.outputs.waiting != 'true'
         with:
           name: tested
           include-hidden-files: true
@@ -121,9 +162,23 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: suites-${{ matrix.toolchain }}-${{ matrix.cpu }}
+          name: suites-tip-arm64
           path: ${{ runner.temp }}/suites
           if-no-files-found: ignore
+      # The run is green all the same, so this is where a person sees it.
+      - name: Say that it failed
+        if: failure()
+        env:
+          COMMIT: ${{ steps.roll.outputs.commit }}
+        run: |
+          said="Blood's newest green commit ${COMMIT:-(not found)} does not pass here. The pin stays, and the channel goes on with the pinned one."
+          echo "::error title=Blood's tip::$said"
+          echo "$said" >> "$GITHUB_STEP_SUMMARY"
+      - name: Name the commit that passed
+        id: passed
+        env:
+          COMMIT: ${{ steps.roll.outputs.commit }}
+        run: echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
 
   # The browser client in real Chrome against a real server, both on this engine.
   browser:
@@ -233,8 +288,8 @@ jobs:
 
   roll:
     name: commit what was tested
-    needs: [engine, browser, rune, release]
-    if: github.ref_name == 'BLOOD' && needs.engine.outputs.tip != ''
+    needs: [engine, tip, browser, rune, release]
+    if: github.ref_name == 'BLOOD' && needs.tip.outputs.tip != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -248,7 +303,7 @@ jobs:
       - name: Is this still the branch?
         id: head
         env:
-          SOURCE: ${{ needs.engine.outputs.source }}
+          SOURCE: ${{ needs.tip.outputs.source }}
         run: |
           if git diff --quiet "$SOURCE" HEAD -- blood .config clients/phux-web/scripts; then
             echo "current=true" >> "$GITHUB_OUTPUT"
@@ -262,7 +317,7 @@ jobs:
       - name: Commit the compiler and the browser engine
         if: steps.head.outputs.current == 'true'
         env:
-          TIP: ${{ needs.engine.outputs.tip }}
+          TIP: ${{ needs.tip.outputs.tip }}
         run: |
           [[ "$TIP" =~ ^[0-9a-f]{40}$ ]]
           tested=(.config/blood-toolchain.json blood/client/package.lock blood/ghostty/package.blood blood/ghostty/package.lock clients/phux-web/vendor/ghostty-vt.wasm)

@@ -47,3 +47,30 @@ test("Android links libghostty by name, never an engine meant for the host", () 
   expect(script).toContain('echo "engine=libghostty"');
   expect(read("clients/rune/xtask/src/android.rs")).toContain(".env_remove(crate::engine::PREFIX)");
 });
+
+test("Blood's newest commit holds nothing back, and moves the pin only when all of it passed", () => {
+  const blood = workflow("blood.yml");
+  const tip = job(blood, "tip");
+  expect(tip["continue-on-error"]).toBe(true);
+  // Every other job counts, and none but the last waits for the tip.
+  for (const [id, needs] of [
+    ["engine", undefined],
+    ["browser", undefined],
+    ["tui", undefined],
+    ["rune", undefined],
+    ["release", "engine"],
+    ["roll", ["engine", "tip", "browser", "rune", "release"]],
+  ] as const) {
+    expect([id, job(blood, id)["needs"]]).toEqual([id, needs as unknown]);
+    expect([id, job(blood, id)["continue-on-error"]]).toEqual([id, undefined]);
+  }
+  // A failure is hidden from `needs`, so the commit has to come from the last step.
+  expect(table(tip["outputs"])["tip"]).toBe("${{ steps.passed.outputs.commit }}");
+  const body = steps(tip);
+  expect(body.at(-1)?.["id"]).toBe("passed");
+  expect(body.at(-1)?.["if"]).toBeUndefined();
+  expect(str(job(blood, "roll")["if"])).toContain("needs.tip.outputs.tip != ''");
+  // A job that ran out of time would turn the run red, so the steps give up first.
+  const limits = body.map((step) => Number(step["timeout-minutes"] ?? 0));
+  expect(limits.reduce((sum, each) => sum + each, 0)).toBeLessThan(Number(tip["timeout-minutes"]));
+});
