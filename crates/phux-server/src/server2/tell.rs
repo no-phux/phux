@@ -59,6 +59,7 @@ impl Server {
                 Event::Left(block, _) => {
                     self.registry.around_mut().forget(*block, None);
                     self.sizes.forget(*block);
+                    self.leases.forget(*block);
                     self.end_views(*block, None, EndWhy::BlockGone);
                 }
                 Event::RunChanged {

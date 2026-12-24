@@ -422,6 +422,30 @@ impl Client {
         })
     }
 
+    /// Ask to be the only one who types into a block, or give that up.
+    pub fn lease(
+        &mut self,
+        block: BlockKey,
+        claim: ask::Hold,
+        for_ms: Option<u32>,
+    ) -> Result<ToClient, wire::server::Failed> {
+        let block = wire::BlockRef {
+            host: same(&self.host),
+            block: same(&block),
+        };
+        self.ask(|request_id| {
+            let claim = ask::LeaseClaim {
+                request_id,
+                caller: None,
+                block,
+                claim,
+                for_ms,
+                asked_by: None,
+            };
+            claim.into()
+        })
+    }
+
     pub fn resize(&mut self, stream: StreamId, width: u32, height: u32) {
         let size = cells((width, height));
         self.send(ask::Resize { stream, size });
