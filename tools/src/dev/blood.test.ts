@@ -18,6 +18,7 @@ import {
   parseBloodPin,
   place,
   readBloodPin,
+  runWith,
 } from "./blood.ts";
 
 const COMMIT = "a".repeat(40);
@@ -133,6 +134,67 @@ test("an answer GitHub did not give is a failure, not a missing release", () => 
   expect(failed.code).not.toBe(0);
   expect(failed.err).toContain("could not list Blood's tags: HTTP 502");
   expect(failed.files).not.toContain(COMMIT);
+});
+
+const artifact = (over: object, run: object = {}): object => ({
+  name: "blood-x",
+  expired: false,
+  workflow_run: { id: 7, repository_id: 1, head_repository_id: 1, ...run },
+  ...over,
+});
+
+test("a compiler is taken only from a run of our own that still has it", () => {
+  const of = (...artifacts: object[]): string | undefined => runWith("blood-x", { artifacts });
+  const fork = artifact({}, { id: 6, head_repository_id: 2 });
+  expect(of(fork, artifact({}))).toBe("7");
+  const no = [fork, artifact({ expired: true }), artifact({ name: "blood-xy" })];
+  expect(of(...no, artifact({ workflow_run: { id: 6 } }))).toBeUndefined();
+  expect(runWith("blood-x", { message: "Not Found" })).toBeUndefined();
+});
+
+/** Runs `install-blood` with a `gh` that has the compiler of COMMIT, or one that RUNS instead. */
+function install(gh?: string): { code: number; out: string; err: string } {
+  const root = mkdtempSync(join(tmpdir(), "install-blood-"));
+  try {
+    for (const name of ["bin", "kept/blood-aaaaaaaaaa"]) {
+      mkdirSync(join(root, name), { recursive: true });
+    }
+    const program = (path: string, text: string): void => {
+      writeFileSync(join(root, path), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
+    };
+    program("kept/blood-aaaaaaaaaa/blood", "echo blood");
+    const answer = JSON.stringify({ artifacts: [artifact({ name: "NAME" })] });
+    const has = `case "$1" in
+  api) name="\${2#*name=}"; echo '${answer}' | sed "s/NAME/\${name%%&*}/" ;;
+  run) for to; do :; done; tar -cf "$to/toolchain.tar" -C "${root}/kept" . ;;
+esac`;
+    program("bin/gh", gh ?? has);
+    program("bin/curl", "echo 'has to build it' >&2; exit 1");
+    const module = JSON.stringify(join(import.meta.dir, "blood.ts"));
+    const script = `const { compiler } = await import(${module});
+      console.log(compiler(${JSON.stringify(join(root, "to"))}, ${pin()}));`;
+    const ran = Bun.spawnSync([process.execPath, "-e", script], {
+      env: { ...process.env, PATH: `${join(root, "bin")}:${process.env["PATH"]}` },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const out = ran.stdout.toString().replace(root, "");
+    return { code: ran.exitCode, out, err: ran.stderr.toString() };
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test("a compiler that our CI built is not built again", () => {
+  expect(install()).toMatchObject({ code: 0, out: "/to/blood-aaaaaaaaaa\n" });
+});
+
+test("a compiler is built when gh has none or cannot say", () => {
+  for (const gh of ["echo '{\"artifacts\":[]}'", "exit 4", "exit 127"]) {
+    const built = install(gh);
+    expect(built.code).not.toBe(0);
+    expect(built.err).toContain("has to build it");
+  }
 });
 
 test("of two jobs that build the same, the second takes what the first one put there", () => {
