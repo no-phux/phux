@@ -11,6 +11,10 @@ pub struct State {
 pub enum Msg {
     Key { on: desk.base.PaneRef, key: bphux.state.Key },
     Mouse { on: desk.base.PaneRef, event: ui.InputEvent },
+    /// Its name was pressed twice, pulled, or asked for its menu at that point of the window.
+    Rename { on: desk.base.PaneRef },
+    Menu { on: desk.base.PaneRef, x: f32, y: f32 },
+    Pull { on: desk.base.PaneRef, drag: ui.DragEvent },
 }
 
 /// Rows that one notch of a wheel scrolls, and the points in it.
@@ -35,8 +39,18 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
 pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
     match move msg {
         .Key { on, key } => out.input(on.line, .SendKey { key }),
+        .Rename { on } => out.run_on("rename-pane", .Some(on)),
+        .Pull { on, drag } => {
+            if drag.kind is .Start { out.asks.push(.Focus { on: on.clone() }) }
+            out.asks.push(.Carry { on, drag })
+        },
+        .Menu { on, x, y } => menu(on, x, y, mut out),
         .Mouse { on, event } => if f.tile(on) is .Some(t) { mouse(mut s, f, t, event, mut out) },
     }
+}
+
+fn menu(on: desk.base.PaneRef, x: f32, y: f32, mut out: desk.base.Out) {
+    out.asks.push(.Open { over: desk.base.Over { area: "finder", what: "menu", at: .Some((x, y)), on: .Some(on.clone()) } })
 }
 
 fn button_of(b: ui.Button) -> (u32, vt.MouseButton) {
@@ -74,7 +88,7 @@ fn mouse(mut s: State, f: desk.base.Facts, t: desk.base.Tile, e: ui.InputEvent, 
             s.held = .Some((t.pane.clone(), theirs))
             let (b, vb) = button_of(button)
             if theirs { out.input(t.pane.line, .SendMouse { pane: t.pane.pane.clone(), mouse: bphux.state.Mouse { kind: .Down, button: b, ..send } }); return }
-            if button is .Right { out.asks.push(.Open { over: desk.base.Over { area: "finder", what: "menu", at: .Some((t.at.x + e.x, t.at.y + e.y)), on: .Some(t.pane.clone()) } }); return }
+            if button is .Right { menu(t.pane, t.at.x + e.x, t.at.y + e.y, mut out); return }
             let kind: ui.terminal.ClickKind = if clicks % 3 == 2 { .Double } else if clicks % 3 == 0 { .Triple } else { .Single }
             out.asks.push(.Point { on: t.pane.clone(), input: .PointerDown { button: vb, col, row, x_pt: e.x, y_pt: e.y, clicks: kind, mods } })
         },

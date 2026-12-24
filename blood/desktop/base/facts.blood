@@ -57,6 +57,8 @@ pub struct Frame {
 pub struct Tile {
     pub pane: PaneRef,
     pub at: ui.Rect,
+    /// The row above it that has its name.
+    pub head: ui.Rect = ui.Rect.new(0.0, 0.0, 0.0, 0.0),
     pub cols: u64 = 0,
     pub rows: u64 = 0,
     pub name: str = "",

@@ -125,6 +125,8 @@ fn App.frame(mut a: App, n: u64, head: ui.Rect, body: ui.Rect, scale: f32, mut d
             tile.mouse = !(p.replica.screen.modes().mouse_tracking is .None)
             tile.releases = !p.replica.screen.kitty_flags().is_empty()
         }
+        // At the top it is the strip, further down the row of the line.
+        tile.head = if t.rect.y == 0 { ui.Rect.new(tile.at.x, head.y, tile.at.w, head.h) } else { ui.Rect.new(tile.at.x, tile.at.y - m.cell_h, tile.at.w, m.cell_h) }
         out.tiles.push(move tile)
     }
     for g in tiling.grabs {

@@ -1,0 +1,19 @@
+namespace desk.pane
+
+fn on() -> desk.base.PaneRef { desk.base.PaneRef { line: desk.base.LineId { n: 1, gen: 0 }, pane: bphux.state.PaneId { id: 1 } } }
+
+fn pull(kind: ui.DragKind) -> Msg {
+    .Pull { on: on(), drag: ui.DragEvent { kind, x: 1.0, y: 1.0, start_x: 1.0, start_y: 1.0, dx: 0.0, dy: 0.0, rect: ui.Rect.new(0.0, 0.0, 9.0, 9.0) } }
+}
+
+test "a press on a name gives its pane the keyboard, and pulling it carries the pane" {
+    let s = State {}
+    let panes = desk.pane.Panes.new()
+    let f = desk.base.Facts.new(panes.themed(.Dark, 13.0), false)
+    let out = desk.base.Out {}
+    update(mut s, f, pull(.Start), mut out)
+    update(mut s, f, pull(.Move), mut out)
+    assert out.asks.len() == 3
+    assert out.asks[0] is .Focus { .. }
+    assert out.asks[2] is .Carry { .. }
+}
