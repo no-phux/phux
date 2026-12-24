@@ -198,6 +198,7 @@ fn Core.event(mut c: Core, body: [u8]) fails { std.Malformed } {
     let v = bphux.read_block(e, mut at)?
     // Sessions, their members and layouts.
     if tag == 0x12 && !c.ephemeral && (bphux.field(v, 2) ?? b"") == c.session.view_of() { c.finish(detach_reason(2)); return }
+    if tag == 0x18 { c.stale_elsewhere(bphux.field(v, 18) ?? b"") }
     if tag >= 0x10 && tag <= 0x1b && tag != 0x19 || tag == 0x1d { c.refresh(); return }
     if tag == 0x01 || tag == 0x08 || tag == 0x0f {
         let .Some(id) = bphux.pane_field(body, 1) else { return }
@@ -222,7 +223,7 @@ fn Core.event(mut c: Core, body: [u8]) fails { std.Malformed } {
     }
     if tag == 0x09 || tag == 0x25 {
         let .Some(id) = bphux.pane_field(body, 1) else { return }
-        let .Some(i) = c.pane_at(id) else { if tag == 0x09 { c.peer_asked(id, text_of(v, 2)) }; return }
+        let .Some(i) = c.pane_at(id) else { if tag == 0x09 { c.asked_elsewhere(id, question_in(v)) }; return }
         let from: u64 = 0
         if tag == 0x09 { c.asked(i, v) } else if v.len() > 0 && v[0] == 0 { c.wants_clipboard(id) } else { c.program_copy(id, bphux.read_opt_text(v, mut from)?) }
         return
@@ -243,9 +244,9 @@ fn Core.event(mut c: Core, body: [u8]) fails { std.Malformed } {
     }
     if tag == 0x02 || tag == 0x0a {
         let .Some(id) = bphux.pane_field(body, 1) else { return }
-        let .Some(i) = c.pane_at(id) else { return }
         let from: u64 = 0
         let text = bphux.read_text(v, mut from)?
+        let .Some(i) = c.pane_at(id) else { c.titled_elsewhere(id, tag == 0x0a, text); return }
         if tag == 0x02 { c.client.panes[i].program_title = text } else { c.client.panes[i].cwd = text }
     }
 }
@@ -307,6 +308,7 @@ fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
             c.place()
             if c.again { c.refresh() }
         },
+        .LayoutElsewhere { session } => { if kind == 7 { c.layout_elsewhere(session, bphux.read_layout(v)?) } },
         .Replace { edits, doc } => {
             if kind != 8 { return }
             c.doc = doc.clone()
@@ -362,6 +364,7 @@ fn Core.paged(mut c: Core, move p: Page) {
     c.place_projects()
     c.place_sessions()
     c.watch_peers()
+    c.watch_elsewhere(all.sessions, all.inbox)
     // Only there does the server say which session was used last.
     if !c.client.machines.is_empty() || c.client.recent_first { c.ask_machines() }
     if key.is_empty() {
@@ -388,7 +391,7 @@ fn Core.refused(mut c: Core, move why: Why, stale: bool, text: str) {
             c.say(.Failure, "Could not change the layout: ${text}")
         },
         .Create { .. } => { c.say(.Failure, "Could not open a pane: ${text}"); c.never_landed() },
-        .Record { .. } | .Machine | .ProjectTag | .SessionOrder | .Gone | .Talk | .Popup { .. } | .Asked { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send => {},
+        .Record { .. } | .LayoutElsewhere { .. } | .Machine | .ProjectTag | .SessionOrder | .Gone | .Talk | .Popup { .. } | .Asked { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send => {},
         .FindPanes { run } => {
             if run != c.finding_run { return }
             c.finding = .None

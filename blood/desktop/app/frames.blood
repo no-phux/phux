@@ -191,7 +191,8 @@ fn App.used(a: App, n: u32) -> bool {
 fn App.show(mut a: App, w: u64, place: desk.base.Place, put: desk.base.Put) {
     let from = a.line(place.line) ?? { return }
     let computer = a.lines[from].computer.clone()
-    let session = if place.session.is_empty() { a.lines[from].core.client.session.name.clone() } else { place.session.clone() }
+    let known: Option<str> = if place.session.is_empty() { if place.pane is .Some(p) { a.lines[from].core.session_of(p) } else { .None } } else { .Some(place.session.clone()) }
+    let session = known ?? a.lines[from].core.client.session.name.clone()
     a.visit(w, computer, session, .Some(place.clone()), put)
 }
 

@@ -112,9 +112,13 @@ fn Core.settle_reading(mut c: Core) {
 
 /// The answer about a question that is older than this attach.
 fn Core.asked_before(mut c: Core, pane: PaneId, json: str) {
-    let .Some(i) = c.pane_at(pane) else { return }
-    let v = std.json.decode<std.json.Value>(json) ?? { return }
-    let .Some(all) = v.get_view("questions") else { return }
+    let .Some(q) = first_question(json) else { return }
+    if c.pane_at(pane) is .Some(i) { c.client.panes[i].ask = .Some(q) } else { c.asked_elsewhere(pane, .Some(q)) }
+}
+
+fn first_question(json: str) -> Option<Question> {
+    let v = std.json.decode<std.json.Value>(json) ?? { return .None }
+    let all = v.get_view("questions")?
     let n: u64 = 0
     while all.at_view(n) is .Some(q) {
         n += 1
@@ -124,28 +128,39 @@ fn Core.asked_before(mut c: Core, pane: PaneId, json: str) {
             let k: u64 = 0
             while a.at_view(k) is .Some(x) { ask.answers.push(x.as_str() ?? ""); k += 1 }
         }
-        c.client.panes[i].ask = .Some(ask)
-        return
+        return .Some(ask)
     }
+    .None
 }
 
-fn Core.asked(mut c: Core, i: u64, v: [u8]) {
+/// The question in an event, or none when it is withdrawn.
+fn question_in(v: [u8]) -> Option<Question> {
     let q = Question { id: text_of(v, 1), text: text_of(v, 2), answers: bphux.each_text(v, 3) }
-    c.client.panes[i].ask = if q.text.trim().is_empty() { .None } else { .Some(q) }
+    if q.text.trim().is_empty() { .None } else { .Some(q) }
+}
+
+fn Core.asked(mut c: Core, i: u64, v: [u8]) { c.client.panes[i].ask = question_in(v) }
+
+/// What a pane of any session asks, and whether the program that asked is gone.
+fn Core.question_of(c: Core, pane: PaneId) -> Option<(str, bool)> {
+    if c.pane_at(pane) is .Some(i) { return if c.client.panes[i].ask is .Some(q) { .Some((q.id.clone(), c.client.panes[i].asker_gone)) } else { .None } }
+    let p = c.pane_elsewhere(pane)?
+    if p.ask is .Some(q) { .Some((q.id.clone(), p.asker_gone)) } else { .None }
 }
 
 /// Types the answer and withdraws the question; no answer only withdraws it.
 fn Core.answer_question(mut c: Core, pane: PaneId, id: str, text: Option<str>) {
-    let .Some(i) = c.pane_at(pane) else { return }
-    let mine = match c.client.panes[i].ask { .Some(q) => q.id == id, .None => false }
-    if !mine { c.tty.push_byte(7); return }
+    let known = c.pane_at(pane) is .Some(_) || c.pane_elsewhere(pane) is .Some(_)
+    if !known { return }
+    let .Some((now, gone)) = c.question_of(pane) else { c.tty.push_byte(7); return }
+    if now != id { c.tty.push_byte(7); return }
     if text is .Some(t) {
         if t.trim().is_empty() || t.contains("\n") || t.contains("\r") {
             c.say(.Warning, "Answer not typed: it is empty or has a line break")
             return
         }
         // At its prompt the shell would run the answer as a command.
-        if c.client.panes[i].asker_gone { c.say(.Warning, "The program that asked has finished, so your answer was not typed") }
+        if gone { c.say(.Warning, "The program that asked has finished, so your answer was not typed") }
         else {
             bphux.send_paste(mut c.out, pane, std.bytes.of_str(t), true)
             bphux.send_key(mut c.out, pane, Key { code: bphux.KEY_ENTER})
@@ -153,5 +168,5 @@ fn Core.answer_question(mut c: Core, pane: PaneId, id: str, text: Option<str>) {
     }
     let n = c.ask(.Plain { what: "Could not withdraw the question" })
     bphux.withdraw_question(mut c.out, n, pane, id)
-    c.client.panes[i].ask = .None
+    if c.pane_at(pane) is .Some(i) { c.client.panes[i].ask = .None } else { c.asked_elsewhere(pane, .None) }
 }
