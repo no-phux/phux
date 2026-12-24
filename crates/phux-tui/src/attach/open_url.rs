@@ -102,10 +102,14 @@ static LINK_FORWARDS: Mutex<Vec<(Forward, Child, ChildStdout)>> = Mutex::new(Vec
 
 /// Starts `phux forward` ($0) for port $1 from remote $2. Its stdout is the
 /// caller's pipe, which reports it listening and closes when it ends; a
-/// watcher stops it when the caller's end of stdin closes.
-const FORWARD_SCRIPT: &str = r#""$0" forward -L "$1" --remote "$2" </dev/null & f=$!
+/// watcher stops it when the caller's end of stdin closes. The watcher reads
+/// that as 3: dash gives a background job /dev/null for its stdin, even with
+/// `<&0`, and would stop the forward at once.
+const FORWARD_SCRIPT: &str = r#"exec 3<&0
+"$0" forward -L "$1" --remote "$2" </dev/null 3<&- & f=$!
 exec >/dev/null
-{ cat; kill "$f"; } <&0 2>/dev/null &
+{ cat <&3; kill "$f"; } 2>/dev/null &
+exec 3<&-
 wait "$f""#;
 
 fn link_forwards() -> std::sync::MutexGuard<'static, Vec<(Forward, Child, ChildStdout)>> {
