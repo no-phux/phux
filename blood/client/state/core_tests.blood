@@ -56,3 +56,28 @@ test "a window that changes size says so only pane by pane" {
     c.resize_window(120, 40)
     assert c.client.cols == 120 && c.client.rows == 40 && c.out.is_empty()
 }
+
+/// The tabs' ids after a new one is there for the pane `n`, seen from the first of three.
+fn opened(next: bool, n: u8, name: str) -> Vec<u8> {
+    let c = a_core()
+    c.doc.groups.push(DocGroup { id: id16(102), root: one(5) })
+    c.members.push(member(5))
+    c.place()
+    c.tab_next = next
+    c.want = .Some(at(n.to_u32()))
+    c.dress = .Some((name.clone(), false))
+    c.doc.groups.push(DocGroup { id: id16(103), root: one(6) })
+    c.members.push(member(6))
+    c.place()
+    assert c.client.tabs[c.client.active].root.holds(at(n.to_u32())) && c.client.last_tab == 0
+    if !name.is_empty() { assert c.client.tabs[c.client.active].name == name }
+    [t.id[0] for t in c.client.tabs]
+}
+
+test "a new tab goes right after the one in view when the config says so" {
+    assert opened(false, 6, "") == [100, 101, 102, 103]
+    assert opened(true, 6, "") == [100, 103, 101, 102]
+    assert opened(true, 6, "logs") == [100, 103, 101, 102]
+    // Half of the pane in view stays in its tab.
+    assert opened(true, 2, "") == [100, 101, 102, 103]
+}

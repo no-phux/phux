@@ -1,8 +1,15 @@
 // The sidebar from the keyboard, and going to what wants a person and back.
 import { answered, asked, reaches, ready, secondTab, type Probe } from "./probe.ts";
-import { expect } from "./rig.ts";
+import { eventually, expect, type Client } from "./rig.ts";
 
 const F1 = "\x1bOP";
+
+/** The sessions as the sidebar lists them, out of `names`. */
+async function listed(c: Client, names: readonly string[]): Promise<string> {
+  const rows = (await c.lines()).map((line) => line.slice(0, 20));
+  const found = rows.map((row) => names.find((name) => row.includes(name)));
+  return found.filter((name) => name !== undefined).join(" ");
+}
 
 export const SIDE: Record<string, Probe> = {
   "choose-in-sidebar": {
@@ -42,6 +49,27 @@ export const SIDE: Record<string, Probe> = {
       await reaches(c, "asked", first, "the pane that asks");
       await c.leader("Q");
       await reaches(c, "back", second, "the pane it was opened from");
+    },
+  },
+  "session-used-last-on-top": {
+    covers: ["config:sidebar.recent-first"],
+    config: "[sidebar]\nrecent-first = true\n",
+    async run(c) {
+      await ready(c);
+      // Nobody has been in these.
+      await c.server.create("aardvark");
+      await c.server.create("zebra");
+      const names = ["aardvark", "work", "zebra"];
+      const is = async (want: string): Promise<void> => {
+        await eventually(async () => {
+          const now = await listed(c, names);
+          expect(now === want, `${want}, not ${now}:\n${await c.screen()}`);
+        });
+      };
+      await is("work aardvark zebra");
+      await c.leader("s");
+      c.type("zebra\r");
+      await is("zebra work aardvark");
     },
   },
   "jump-to-a-line": {

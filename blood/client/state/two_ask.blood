@@ -1,13 +1,6 @@
 /// What a person changes of a 2.0 session: panes and tabs that open, close, move and are named.
 namespace bphux.state
 
-/// How long what is typed waits for a pane that was asked for, and how much of it.
-const AHEAD_NS: u64 = 5_000_000_000
-const MOST_AHEAD: u64 = 1024
-
-/// What was typed for a pane that is not here yet.
-pub struct Ahead { until_ns: u64, typed: Vec<Action> = [] }
-
 /// Sends one request about the session on screen.
 fn Core.ask_two(mut c: Core, r: bphux.two.Request) {
     let .Some(l) = std.mem.take(mut c.two) else { return }
@@ -23,20 +16,6 @@ fn Core.open_two(mut c: Core, r: bphux.two.Request) {
     c.ahead = .Some(Ahead { until_ns: c.now_ns + AHEAD_NS })
 }
 
-/// Keeps what is typed for a pane that is on its way. False when there is none.
-fn Core.type_ahead(mut c: Core, a: Action) -> bool {
-    let .Some(w) = std.mem.take(mut c.ahead) else { return false }
-    if c.now_ns >= w.until_ns {
-        c.say(.Warning, "The new pane is not here yet.${left_out(w)}")
-        return false
-    }
-    if w.typed.len() < MOST_AHEAD { w.typed.push(a.clone()) }
-    c.ahead = .Some(move w)
-    true
-}
-
-fn left_out(w: Ahead) -> str { if w.typed.is_empty() { "" } else { " What was typed for it is left out." } }
-
 /// After the session changed: hands over what was typed ahead, or drops it when its pane never came.
 fn Core.land_two(mut c: Core) {
     if c.ahead is .None || c.waits_for_tab() && !c.is_opening() { return }
@@ -44,12 +23,7 @@ fn Core.land_two(mut c: Core) {
     let how = l.landing()
     c.two = .Some(move l)
     if how is .Waits { return }
-    let .Some(w) = std.mem.take(mut c.ahead) else { return }
-    if how is .Never {
-        if !w.typed.is_empty() { c.say(.Warning, "The new pane does not have the keyboard.${left_out(w)}") }
-        return
-    }
-    for a in w.typed { let _ = c.act_two(a) }
+    if how is .Never { c.never_landed() } else { c.landed() }
 }
 
 fn Core.session_two(c: Core) -> Option<bphux.two.Key> {
@@ -80,15 +54,20 @@ fn Core.shell_two(c: Core, pane: PaneId) -> bphux.two.Shell {
 const ROOM: u64 = 5
 
 fn Core.split_two(mut c: Core, from: PaneId, dir: SplitDir) {
-    let .Some(t) = c.client.tab() else { return }
+    let .Some(spot) = c.room_two(from, dir) else { return }
+    c.open_two(bphux.two.open_beside(spot, if dir is .Horizontal { bphux.two.RIGHT } else { bphux.two.BELOW }, c.shell_two(from)))
+}
+
+/// The spot that is to be split, once all of its tab is drawn. None without room, which is said.
+fn Core.room_two(mut c: Core, from: PaneId, dir: SplitDir) -> Option<bphux.two.Key> {
+    let t = c.client.tab()?
     // As large as it is beside the others.
     let room = lay(t.root, c.area).any({ s => s.pane == from && (if dir is .Horizontal { s.rect.w } else { s.rect.h }) >= ROOM })
-    if !room { c.say(.Warning, "There is no room for another pane here"); return }
+    if !room { c.say(.Warning, "There is no room for another pane here"); return .None }
     let zoomed = t.zoomed
-    let .Some(spot) = c.spot_two(from) else { return }
-    let shell = c.shell_two(from)
+    let spot = c.spot_two(from)?
     if zoomed { c.zoom_two() }
-    c.open_two(bphux.two.open_beside(spot, if dir is .Horizontal { bphux.two.RIGHT } else { bphux.two.BELOW }, shell))
+    .Some(spot)
 }
 
 /// Moves a divider to `ratio`, or as near as the panes beside it allow.
@@ -120,7 +99,7 @@ fn Core.change_two(mut c: Core, a: Action) -> bool {
     match a {
         .Split { dir } => c.split_two(focus, dir),
         .ClosePane { pane } => { if c.block_of(pane) is .Some(key) { c.ask_two(bphux.two.close(.Block { key })) } },
-        .Popup { command, cwd } => c.open_box_two(command, cwd),
+        .Popup { command, cwd, host } => c.open_box_two(command, cwd, host),
         .ClosePopup => c.close_box_two(),
         .ResizePane { to, cells } => {
             if nudge(c.client.tabs[i].root, focus, to, cells, c.area) is .Some(m) { c.divide_two(m) } else { c.say(.Info, "There is no pane beside this one to resize it against") }
@@ -150,12 +129,12 @@ fn Core.change_tabs(mut c: Core, a: Action) -> bool {
         .NewTab => {
             c.expect_tabs(1)
             let shell = if c.client.tab() is .Some(t) { c.shell_two(t.focus) } else { bphux.two.Shell {} }
-            c.open_two(bphux.two.open_tab(s, .None, shell))
+            c.open_two(bphux.two.open_tab(s, c.next_two(), shell))
         },
         .NewTabIn { cwd, host } => {
             if !host.is_empty() { return false }
             c.expect_tabs(1)
-            c.open_two(bphux.two.open_tab(s, .None, bphux.two.Shell { cwd: cwd.clone() }))
+            c.open_two(bphux.two.open_tab(s, c.next_two(), bphux.two.Shell { cwd: cwd.clone() }))
         },
         .ShowHidden => {
             let hidden = c.hidden_two()
@@ -179,6 +158,9 @@ fn Core.change_tabs(mut c: Core, a: Action) -> bool {
     }
     true
 }
+
+/// Where the config wants a new tab: right after the one in view, or at the end.
+fn Core.next_two(c: Core) -> Option<u64> { if c.tab_next && !c.client.tabs.is_empty() { .Some(c.client.active + 1) } else { .None } }
 
 /// Panes that someone took off the screen.
 fn Core.hidden_two(c: Core) -> Vec<bphux.two.Key> {

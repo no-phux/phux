@@ -52,7 +52,7 @@ fn pane_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keym
 /// A row runs as its key would, on what is there when it is chosen.
 fn chrome_menu(title: str, map: Keymap, names: Vec<(str, str, str)>) -> bphux.state.Action {
     let rows: Vec<bphux.state.Choice> = []
-    for r in names { rows.push(bphux.state.Choice { label: r.0.clone(), detail: map.keys_for(r.1, r.2), action: .Bound { name: r.1.clone(), args: r.2.clone() } }) }
+    for r in names { if map.offers(r.1) { rows.push(bphux.state.Choice { label: r.0.clone(), detail: map.keys_for(r.1, r.2), action: .Bound { name: r.1.clone(), args: r.2.clone() } }) } }
     menu(title, move rows, 0)
 }
 

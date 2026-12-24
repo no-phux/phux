@@ -85,8 +85,13 @@ pub(super) async fn attach(
     let mut args: Vec<OsString> = vec!["attach".into(), socket.into()];
     args.extend(asked);
     args.extend(host);
+    let handoff = phux_config::instance::state_dir()
+        .join(format!("switch-{}", uuid::Uuid::new_v4().simple()));
+    args.extend(["--handoff".into(), handoff.clone().into()]);
     // The socket is gone from here on, whatever is said next.
     let (ran, ending) = run(client, &args, bridge, signals).await;
+    let elsewhere = std::fs::read_to_string(&handoff).ok();
+    let _ = std::fs::remove_file(&handoff);
     match ending {
         Some(Ending::NeverAttached(error)) => return Err(error),
         Some(Ending::Over(outcome)) => {
@@ -96,6 +101,9 @@ pub(super) async fn attach(
         }
         None => {}
     }
+    if let Some(elsewhere) = elsewhere {
+        go_to(&elsewhere);
+    }
     match ran {
         Ok(status) if status.success() => Ok(AttachEnd::Detached { reason: None }),
         Ok(status) => fail(&format!("{} {}", client.display(), ending_of(status))),
@@ -103,8 +111,20 @@ pub(super) async fn attach(
     }
 }
 
-/// What the client is told of a server on another machine: its name, and
-/// what the person's config asks for that this client does not do yet.
+/// Become `phux attach` for the machine and its session that the client was
+/// asked to go to, as the built-in TUI does.
+fn go_to(elsewhere: &str) -> ! {
+    use std::os::unix::process::CommandExt as _;
+    let (host, session) = elsewhere.split_once('\n').unwrap_or((elsewhere, ""));
+    let phux = std::env::current_exe().unwrap_or_else(|_| "phux".into());
+    let error = std::process::Command::new(phux)
+        .args(hosts::switch_args(host, session))
+        .exec();
+    fail(&format!("could not go to {session} on {host}: {error}"))
+}
+
+/// What the client is told of a server on another machine: its name, how it
+/// is reached, and whether this machine's ssh-agent is served to it.
 fn host_arguments(dial: &Dial) -> Vec<OsString> {
     let name = match hosts::recorded_origin() {
         Some(hosts::AttachOrigin::Remote(name)) => Some(name),
@@ -122,10 +142,7 @@ fn host_arguments(dial: &Dial) -> Vec<OsString> {
         dial.transport_name().into(),
     ];
     if forwards_agent {
-        args.extend([
-            "--notice".into(),
-            "forward-agent: the Blood client does not forward this machine's ssh-agent yet".into(),
-        ]);
+        args.push("--agent".into());
     }
     args
 }

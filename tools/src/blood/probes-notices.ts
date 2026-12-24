@@ -160,4 +160,22 @@ export const NOTICES: Record<string, Probe> = {
       await c.sees("build is over");
     },
   },
+  "programs-say-nothing": {
+    covers: ["config:notifications.from-programs"],
+    server: '[notifications]\nfrom-programs = "off"\n',
+    config: '[notifications]\nterminal-protocol = "osc9"\n',
+    async run(c) {
+      const pane = await ready(c);
+      await secondTab(c);
+      const line = String.raw`printf '\033]9;%s is over\007' build; echo said`;
+      await c.server.run("send-keys", pane, line, "Enter");
+      await until(async () => /^said$/m.test(await c.server.text(pane)), "the program to be done");
+      await time();
+      // Another kind of note still comes, so notes do work.
+      await works(c, pane);
+      await set(c, pane, "done");
+      await notified(c, "wizard done");
+      expect(!c.wrote().includes("build is over"), "nothing of what the program said");
+    },
+  },
 };

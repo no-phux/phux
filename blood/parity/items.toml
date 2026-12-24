@@ -12,7 +12,8 @@
 # overlay   what implements RenderOverlay in crates/phux-tui
 # frame     the server frames crates/phux-tui/src/attach/server_frame handles
 # widget    the status bar's widgets, from docs/reference/widgets.md
-# input     what a person's terminal sends that is not one of the above
+# input     what passes between a person's terminal and a program that is not one
+#           of the above
 
 # Without these nobody can work in it for a day.
 [daily]
@@ -38,6 +39,7 @@ config = [
 
 # Most people meet these in a week.
 [weekly]
+input = ["pictures"]
 frame = ["EVENT", "BOOTSTRAP_TOMBSTONE", "HISTORY_REJECTED", "HISTORY_TOMBSTONE", "RESOURCE_MOVED"]
 action = [
   "last-pane", "previous-pane", "last-tab", "tab-picker", "move-tab", "move-pane", "focus-pane",

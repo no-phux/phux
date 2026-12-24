@@ -17,6 +17,8 @@ pub struct Keymap {
     in_mode: bool = false,
     /// The key mode that is on, empty for none.
     mode: str = "",
+    /// The session is one of 2.0, which has not every action: see `Keymap.offers`.
+    two: bool = false,
     /// Leave the mode after one of its keys.
     once: bool = false,
     pub which_key: bool = true,

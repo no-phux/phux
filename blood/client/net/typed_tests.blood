@@ -63,6 +63,15 @@ test "what was typed while the server was away is lost" {
     assert t.said == ARE_LOST
 }
 
+test "keys and pastes to a 2.0 server count, its pointer does not" {
+    let out = std.bytes.Bytes.new()
+    for act in [bphux.two.TYPED, bphux.two.PASTED, bphux.two.POINTER, bphux.two.FOCUS] { bphux.two.input(mut out, 1, 1, act, 0, [1]) }
+    assert typed_in(out) == 2
+    let t = started()
+    t.leaves(mut out, true)
+    assert t.sent == 2 && t.probe == .Some(2)
+}
+
 test "nothing is counted for this machine's own server" {
     let t = Typing {}
     let n = typed(mut t, true).len()

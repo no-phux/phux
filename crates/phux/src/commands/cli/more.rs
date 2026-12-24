@@ -311,6 +311,14 @@ pub(crate) enum ArchiveAction {
     },
 }
 
+// Its help is declared on the `Command::AgentPipe` variant.
+#[derive(Debug, Args)]
+pub(crate) struct AgentPipeArgs {
+    /// The machine whose panes ask, as its `[[remote]]` entry names it.
+    #[usage(value_name = "NAME")]
+    pub(crate) host: String,
+}
+
 // `phux stdio-bridge` takes no arguments; its help is declared on the
 // `Command::StdioBridge` variant.
 #[derive(Debug, Args)]

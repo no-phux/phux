@@ -57,7 +57,7 @@ async function drive(
   let client: Client | undefined;
   try {
     // One each, because a client lists every session there is.
-    server = await Server.start(subject.phux, join(folder, name));
+    server = await Server.start(subject.phux, join(folder, name), probe.server);
     const seed = probe.seed === undefined ? [] : ["/bin/sh", "-c", probe.seed];
     await server.create("work", seed);
     const { config } = probe;

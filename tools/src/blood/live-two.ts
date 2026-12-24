@@ -13,6 +13,7 @@ import { join, resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { capture } from "../lib/process.ts";
 import { Server, until } from "./live.ts";
+import { PLUGIN, plugins, sizes } from "./live-two-more.ts";
 import { Peer, shell } from "./two-peer.ts";
 
 const OURS = "ours";
@@ -67,7 +68,7 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
   const pidFile = join(dir, "client.pid");
   const start = (): void =>
     keys(
-      `clear; sh -c 'echo $$ >${pidFile}; exec ${resolve(two.client)} attach ${socket} --name ${WORK}'; echo rc=$?`,
+      `clear; sh -c 'echo $$ >${pidFile}; exec env PHUX_BIN=${resolve(phux)} ${resolve(two.client)} attach ${socket} --name ${WORK}'; echo rc=$?`,
       "Enter",
     );
   const left = (status: number): boolean =>
@@ -158,6 +159,14 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
 
   /** Another session: made, gone to and from, and ended. */
   const switches = async (): Promise<void> => {
+    keys("C-a", ":");
+    keys("session");
+    await step(
+      "the palette has what 2.0 can do and no more",
+      () => text().includes("New session…") && !text().includes("Restore sessions"),
+    );
+    keys("Escape");
+    await step("and goes away", () => !text().includes("New session…"));
     keys("C-a", "C");
     await step("a name for a session is asked for", () => text().includes("Session name"));
     keys("side", "Enter");
@@ -251,6 +260,33 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     }
   };
 
+  /** A picture that a program shows while the client watches. */
+  const pictures = async (): Promise<void> => {
+    const outside = watch();
+    try {
+      await until("a second client", () => outside.sent().includes("+ session"));
+      const pixels = Buffer.from("twelve bytes").toString("base64");
+      keys(`printf '\\033_Ga=T,f=24,s=2,v=2,c=4,r=2,i=7,q=2;${pixels}\\033\\\\'`, "Enter");
+      const commands = (from = outside): string[] => from.sent().split("\x1b_G").slice(1);
+      await step("a program's picture reaches the person's terminal", () =>
+        commands().some((it) => it.includes(`;${pixels}\x1b`)),
+      );
+      await step("where it stands, in as many cells", () =>
+        commands().some((it) => it.startsWith("a=p") && it.includes("c=4,r=2,")),
+      );
+      const later = watch();
+      try {
+        await step("one that attaches later gets it too", () =>
+          commands(later).some((it) => it.includes(`;${pixels}\x1b`)),
+        );
+      } finally {
+        await later.end();
+      }
+    } finally {
+      await outside.end();
+    }
+  };
+
   /** What no client here can ask for yet, asked for by a third one. */
   const asked = async (): Promise<void> => {
     const { peer, number } = await Peer.greet(socket);
@@ -301,10 +337,18 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     appendFileSync(
       join(desk.dir, "CONFIG/phux/config.toml"),
       '[keybindings.prefix-table]\nV = "close-view"\nE = "reopen-views"\nM = "move-pane"\n' +
+        'L = "lock-size"\nU = "unlock-size"\n' +
+        'T = { action = "plugin-pane", plugin = "live.two", pane = "tab" }\n' +
+        'Y = { action = "plugin-pane", plugin = "live.two", pane = "zoomed" }\n' +
+        'W = { action = "plugin-pane", plugin = "live.two", pane = "overlay" }\n' +
         'P = { action = "popup", command = "read a; echo $a; exit 3" }\n' +
         `O = { action = "popup", command = "until test -e ${join(home, "box-end")}; do sleep .1; done" }\n` +
-        'Q = { action = "kill-session", name = "side" }\n',
+        'Q = { action = "kill-session", name = "side" }\n' +
+        '[[plugins]]\nmanifest = "plugin/phux-plugin.toml"\n',
     );
+    const plugin = join(desk.dir, "CONFIG/phux/plugin");
+    mkdirSync(plugin);
+    writeFileSync(join(plugin, "phux-plugin.toml"), PLUGIN);
     await desk.start();
     for (const name of [OURS, RUST]) desk.run("new", "--json", "-s", name, "--", "/bin/sh");
     keys("tty", "Enter");
@@ -346,19 +390,31 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     });
     size(70, 19);
     await step("a smaller window makes it narrower", () => cells() < before);
+    // The window has the pixels it had, so a cell is larger now.
+    keys(
+      "clear; bash -c 'stty -echo; printf \"\\033[16t\"; read -rd t it; stty echo; echo ${it:2}'",
+      "Enter",
+    );
+    await step("a program there is told how large a cell is", () => {
+      const [, tall, wide] = /6;(\d+);(\d+)/.exec(right().join("\n")) ?? [];
+      return Number(wide) > 8 && Number(tall) > 16;
+    });
     size(80, 24);
     await step("and the old one as it was", () => cells() === before);
     keys("C-a", "z");
     await step("zoom fills the tab", () => !divided());
     keys("C-a", "z");
     await step("and gives it back", () => divided());
+    await sizes({ keys, rust, right, step });
     await changes();
     await further();
     // It takes the client that came last for ours.
     await asked();
     await copies();
+    await pictures();
     await tells();
     await boxes();
+    await plugins({ keys, step }, text, divided);
     await switches();
     keys("C-a", "d");
     await step("detach gives the terminal back and exits 0", () => left(0));

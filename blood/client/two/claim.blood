@@ -1,0 +1,25 @@
+/// Whose view decides how large the terminals are.
+namespace bphux.two
+
+/// What becomes of a size: this client's own, whoever types elsewhere, or theirs again.
+const PIN: u8 = 3
+const UNPIN: u8 = 4
+
+fn claim_size(mut out: std.bytes.Bytes, request: u32, host: Key, block: Key, claim: u8) {
+    let body = std.bytes.Bytes.new()
+    put_uint(mut body, 1, request.to_u64(), 4)
+    let at = host.bytes()
+    block.put(mut at)
+    bphux.put_field(mut body, 4, at)
+    bphux.put_field(mut body, 5, [claim])
+    bphux.put_frame(mut out, SIZE_CLAIM, body)
+}
+
+/// Keeps every terminal at the size it has here, also those that are drawn later, or lets them go.
+pub fn Link.lock_size(mut l: Link, mut out: std.bytes.Bytes, locked: bool) {
+    if l.locked == locked { return }
+    l.locked = locked
+    for i in 0..l.looks.len() { if l.looks[i].view is .Open { .. } { l.claim(mut out, l.looks[i].block) } }
+}
+
+fn Link.claim(mut l: Link, mut out: std.bytes.Bytes, block: Key) { claim_size(mut out, l.number(), l.host, block, if l.locked { PIN } else { UNPIN }) }

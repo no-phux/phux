@@ -5,8 +5,10 @@ namespace bphux.state
 /// Speaks 2.0 from now on, to a server that is not greeted yet.
 pub fn Core.meet(mut c: Core, move l: bphux.two.Link) {
     bphux.two.hello(mut c.out, "bphux/0.1.0")
-    c.two = .Some(move l)
-    if c.role != 0 || c.locked { c.client.connection = .Ended { why: "--viewer, --take and --lock-size are not in this client for a 2.0 server yet" } }
+    let link = move l
+    link.lock_size(mut c.out, c.locked)
+    c.two = .Some(move link)
+    if c.role != 0 { c.client.connection = .Ended { why: "--viewer and --take are not in this client for a 2.0 server yet" } }
 }
 
 /// The number a pane goes by here. A block that this client may not see has none of its own.
@@ -219,8 +221,12 @@ fn Core.fit_two(mut c: Core, spots: [Spot]) {
     for s in spots { if c.block_of(s.pane) is .Some(k) { at.push((k, s.rect.w, s.rect.h)) } }
     // Their pictures are the last to go.
     c.in_view.clear()
-    for s in spots { c.in_view.push(s.pane.clone()) }
+    for s in spots {
+        c.in_view.push(s.pane.clone())
+        if c.cell is .Some(cell) { if c.pane_at(s.pane) is .Some(i) { c.client.panes[i].replica.set_cell(cell) } }
+    }
     let .Some(l) = std.mem.take(mut c.two) else { return }
+    l.cell = c.cell
     l.trim(mut c.out)
     for s in at { l.fit(mut c.out, s.0, s.1, s.2) }
     c.two = .Some(move l)
@@ -229,7 +235,7 @@ fn Core.fit_two(mut c: Core, spots: [Spot]) {
 fn Core.put_two(mut c: Core, pane: PaneId, t: bphux.Typed) {
     let .Some(k) = c.block_of(pane) else { return }
     let .Some(l) = std.mem.take(mut c.two) else { return }
-    l.put(mut c.out, k, t.act(), t.bytes())
+    l.put(mut c.out, k, t.act(), t.bytes(c.cell))
     c.two = .Some(move l)
 }
 
@@ -277,12 +283,11 @@ fn Core.select_two(mut c: Core, index: u64) {
 fn Core.act_two(mut c: Core, a: Action) -> bool {
     match a {
         .SendKey { key } => {
-            if c.type_ahead(a) { return true }
             if !(key.press is .Release) { c.scroll_to(.Bottom) }
             let enter = key.code == bphux.KEY_ENTER && key.mods == 0 && key.press is .Down
             for p in c.typed_into() { if !(enter && c.enter_two(p)) { c.put_two(p, .Key { key: key.clone() }) } }
         },
-        .Paste { text } => { if c.type_ahead(a) { return true }; for p in c.typed_into() { c.put_two(p, .Paste { text: text.clone(), trusted: true }) } },
+        .Paste { text } => { for p in c.typed_into() { c.put_two(p, .Paste { text: text.clone(), trusted: true }) } },
         .PasteTo { pane, text } => c.put_two(pane, .Paste { text: std.bytes.of_str(text), trusted: false }),
         .SendMouse { pane, mouse } => c.put_two(pane, .Mouse { mouse }),
         .FocusDirection { to } => { if c.beside_two(to) is .Some(p) { let _ = c.focus_two(p) } },
@@ -294,13 +299,17 @@ fn Core.act_two(mut c: Core, a: Action) -> bool {
         .TypedReply { text } => c.typed_reply(text),
         .Answer { pane, id, text: .None } => c.put_away_question(pane, id),
         .SwitchSession { name } => { if name != c.client.session.name { c.go = .Some(.Name { name: name.clone() }) } },
+        .SwitchHost { host, name } => { c.leave_for = .Some((host.clone(), name.clone())) },
         .NewSession { name } => { c.go = .Some(.Create { name: name.clone() }) },
         // The two that are asked for by themselves need no word about it.
         .ListFolder { .. } | .FindPaths { .. } => {},
         .CopyText { .. } | .Show { .. } | .Dismiss | .SetCopy { .. } | .LeaveCopy | .SetMode { .. } | .SetPending { .. } | .ToggleSidebar | .ToggleSync
         | .ShowAgents { .. } | .ShowAgentsOn { .. } | .FoldProject { .. } | .ReloadConfig | .TellTerminal { .. } | .WindowFocus { .. } | .Redraw | .Bound { .. }
-        | .Say { .. } | .Unsupported { .. } | .Scroll { .. } | .ScrollToTop | .ScrollToBottom | .FocusPane { .. } | .NextPane | .PreviousPane | .NextSplitTab
+        | .Say { .. } | .Scroll { .. } | .ScrollToTop | .ScrollToBottom | .FocusPane { .. } | .NextPane | .PreviousPane | .NextSplitTab
         | .PreviousSplitTab | .SelectTab { .. } | .NextTab | .PreviousTab | .LastTab => return false,
+        .LockSize { locked } => c.lock_size_two(locked),
+        .OpenPluginPane { plugin, pane } => c.open_plugin_pane_two(plugin, pane),
+        .Unsupported { name } => c.say(.Warning, "${name} is not in this client for a 2.0 server yet"),
         _ => { if !c.change_two(a) { c.say(.Warning, "that is not in this client for a 2.0 server yet") } },
     }
     true

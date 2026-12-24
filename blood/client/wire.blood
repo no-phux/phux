@@ -76,8 +76,10 @@ fn be(value: u64, width: u64) -> std.bytes.Bytes {
 /// `opens`: a link opened here reaches the person.
 /// `resumes`: the connection before, whose typed input the server is to account for, or empty.
 /// `native` takes the server's own state of a terminal as well as a replay of its screen.
-pub fn hello(mut out: std.bytes.Bytes, name: str, opens: bool, native: bool, resumes: [u8]) {
+/// `packs`: the server may compress what it sends, which only a slow link is worth.
+pub fn hello(mut out: std.bytes.Bytes, name: str, opens: bool, native: bool, resumes: [u8], packs: bool) {
     let body = hello_body(name, native)
+    if packs { put_field(mut body, 6, [DEFLATE]) }
     if opens { put_field(mut body, 14, [1]) }
     // This client reaches the clipboard of the person at it.
     put_field(mut body, 15, [1])
@@ -199,6 +201,20 @@ pub fn uint(body: [u8], id: u64) -> u64 {
     let n: u64 = 0
     for i in 0..std.num.min(v.len(), 8) { n = (n << 8) | v[i].to_u64() }
     n
+}
+
+/// Another frame, compressed: `FRAME_COMPRESSED`.
+pub const PACKED: u8 = 0x9A
+const DEFLATE: u8 = 1
+
+/// The frame in a `PACKED` one: its kind, then its body.
+pub fn unpacked(body: [u8]) -> Vec<u8> fails { std.Malformed } {
+    let n = uint(body, 2)
+    // Checked before anything is allocated for it.
+    if uint(body, 1) != DEFLATE.to_u64() || n == 0 || n > MAX_FRAME { fail std.Malformed { at: 0 } }
+    let out = std.compress.deflate.inflate(field(body, 3) ?? b"", std.compress.deflate.Options { max_out: n, size_hint: n }) ?? { fail std.Malformed { at: 0 } }
+    if out.len() != n || out[0] == PACKED { fail std.Malformed { at: 0 } }
+    out
 }
 
 /// Whether `buf` from `at` starts with a whole frame: its body length, `.None` when more bytes are

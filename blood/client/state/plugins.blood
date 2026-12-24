@@ -289,7 +289,7 @@ fn Core.open_plugin_pane(mut c: Core, plugin: str, pane: str) {
     let entry = p.panes[i].clone()
     let launch = plugin_launch(c.state_dir, p, entry)
     match entry.place {
-        .Overlay => c.open_box(launch, entry.title, false),
+        .Overlay => c.open_box(launch, entry.title, false, ""),
         .Tab => c.create(launch, c.area.w, c.area.h, .Tab, entry.title, false),
         .Split | .Zoomed => { if c.focused() is .Some(id) { c.split(id, .Horizontal, launch, entry.place is .Zoomed) } },
     }

@@ -7,6 +7,8 @@ export interface Probe {
   /** The shell line of the session's first pane; a plain shell without it. */
   readonly seed?: string;
   readonly config?: string;
+  /** What the server's own `config.toml` says besides its shell. */
+  readonly server?: string;
   readonly run: (c: Client) => Promise<void>;
 }
 

@@ -70,6 +70,8 @@ pub struct Pane {
     pub cwd: str = "",
     /// The program running in it, such as `vim`, when the server knows.
     pub foreground: str = "",
+    /// The icon its program asked for, as sent.
+    pub icon: str = "",
     /// An agent in this pane, such as `claude`, and its state (`working`, `blocked`, `idle`, `done`).
     pub agent: str = "",
     pub agent_state: str = "",
@@ -127,6 +129,8 @@ pub struct SessionRow {
     pub blocked: u64 = 0,
     pub finished: u64 = 0,
     pub project: Option<Project> = .None,
+    /// Higher for one used more recently, 0 when never or not known.
+    pub used: u64 = 0,
 }
 
 /// A plugin's part of the sidebar: panes, each as its own text. At most `rows` are shown.
@@ -243,6 +247,10 @@ pub struct Client {
     /// Panes of other sessions whose agent waits for the person, and their session.
     pub waiting: Vec<(PaneId, str)> = [],
     pub far_agents: Vec<FarAgent> = [],
+    /// `[sidebar] recent-first`: the sidebar lists the session used last on top.
+    pub recent_first: bool = false,
+    /// The config's `[[icons]]`.
+    pub icons: Vec<IconRule> = [],
     /// The machines this server is linked to.
     pub machines: Vec<Machine> = [],
 }
@@ -315,7 +323,8 @@ pub enum Action {
     GiveInput,
 
     /// Runs a shell command in a box over the panes, in `cwd` or where the focused pane is.
-    Popup { command: str, cwd: str },
+    /// Without a `host` it is the focused pane's.
+    Popup { command: str, cwd: str, host: str },
     ClosePopup,
     /// By the ids in `Client.plugins`.
     RunPlugin { plugin: str, action: str, from: PluginFrom },
@@ -343,6 +352,8 @@ pub enum Action {
 
     // Sessions.
     SwitchSession { name: str },
+    /// The session `name` of another machine that phux knows, in place of this client.
+    SwitchHost { host: str, name: str },
     NewSession { name: str },
     RenameSession { name: str },
     KillSession,
@@ -404,6 +415,12 @@ pub enum Action {
     LinkDecline,
     LinkScroll { rows: i64 },
     LinkTouch,
+    /// The same on "Use your ssh key?".
+    SignLeft,
+    SignEnter,
+    SignRefuse,
+    SignPress { yes: bool },
+    SignTouch,
     /// A plain notice.
     Say { text: str },
     /// An action this client does not do yet, by its config name. It becomes a notice.

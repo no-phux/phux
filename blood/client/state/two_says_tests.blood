@@ -48,7 +48,7 @@ test "a program's note goes to the person as plain text" {
 test "a popup runs a command in a box of this client's" {
     let c = met()?
     let _ = gone_out(mut c)
-    c.act(.Popup { command: "make", cwd: "/w" })
+    c.act(.Popup { command: "make", cwd: "/w", host: "" })
     let out = gone_out(mut c)
     assert out.len() == 1
     let op = text_of(out[0].1, 5)

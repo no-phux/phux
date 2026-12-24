@@ -6,7 +6,7 @@ priv const EXT_PANE_SESSION: u64 = 3
 priv const EXT_SESSION_STATE: u64 = 4
 priv const EXT_PROGRAM_TITLE: u64 = 5
 
-pub struct SnapSession { pub id: u32, pub name: str, pub tabs: u64 = 0, pub clients: u64 = 0, pub key: Vec<u8> = [] }
+pub struct SnapSession { pub id: u32, pub name: str, pub tabs: u64 = 0, pub clients: u64 = 0, pub key: Vec<u8> = [], pub used: u64 = 0 }
 
 pub struct SnapPane {
     pub id: bphux.state.PaneId,
@@ -145,6 +145,7 @@ fn read_extension(b: [u8], mut out: Snapshot) fails { std.Malformed } {
             let id = read_uint(v, mut i, 4)?.to_u32()
             if out.sessions.find_index({ s => s.id == id }) is .Some(n) {
                 out.sessions[n].key = key_of(field(v[i..v.len()], 2) ?? b"")
+                out.sessions[n].used = uint(v[i..v.len()], 5)
             }
         }
     }

@@ -34,7 +34,7 @@ fn ask_terminal(question: &Question) {
 }
 
 /// The keys `host`'s `[[remote]]` entry limits it to.
-fn allowed_keys(host: &str) -> Option<Vec<String>> {
+pub(super) fn allowed_keys(host: &str) -> Option<Vec<String>> {
     let target = super::remote_target::parse_target(host).ok()?;
     let entry = super::remote_target::find_entry(&target)?;
     phux_config::loader::load()

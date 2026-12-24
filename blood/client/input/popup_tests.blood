@@ -19,7 +19,7 @@ fn Rig.deeds(r: Rig) -> str {
     let out: Vec<str> = []
     for a in r.did {
         match a {
-            .Popup { command, cwd } => out.push("popup ${command} in ${cwd}"),
+            .Popup { command, cwd, host } => out.push("popup ${command} in ${host}${cwd}"),
             .ClosePopup => out.push("close"),
             .Split { .. } => out.push("split"),
             .ClosePane { pane } => out.push("end ${pane_label(pane)}"),
@@ -45,7 +45,7 @@ test "popup runs its command, or asks for one" {
     assert r.deeds().ends_with("popup ls in ")
     let far = Rig.new("[keybindings.global]\n\"F1\" = { action = \"popup\", command = \"ls\", host = \"box\" }")
     far.send(F1)
-    std.test.assert_eq(far.deeds(), far.deeds(), "no popup on another machine")
+    std.test.assert_eq(far.deeds(), far.deeds(), "popup ls in box")
 }
 
 test "an action closes the box first, and kill-pane does only that" {

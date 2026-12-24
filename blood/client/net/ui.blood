@@ -33,6 +33,10 @@ linear struct Ui {
     acting: Vec<(u64, bphux.state.PluginRun)> = [],
     actions: u64 = 0,
     talk: Option<Dialogue> = .None,
+    /// The links waiting for a port of the server's machine, and the ports that are here.
+    awaited: Vec<Awaited> = [],
+    agent: Serving = Serving {},
+    ports: Vec<u16> = [],
     renew: Renew = .No,
     /// The project groups folded in the sidebar.
     folded: Vec<str> = [],
@@ -124,11 +128,15 @@ fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { 
 }
 
 /// What the config says of the client itself, for each new `core`.
-fn Ui.settle(ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env } {
+fn Ui.settle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env } {
     core.host_colors(ui.look.colors())
+    if ui.input.serve_two(core.two is .Some(_)) { ui.look.keys(ui.input) }
     core.client.home = var("HOME")
     core.client.away = ui.far.name.clone()
     core.client.transport = ui.far.transport.clone()
+    core.tab_next = ui.look.screen.look.tab_next
+    core.client.icons = ui.look.screen.look.icons.clone()
+    core.client.recent_first = ui.look.screen.look.recent_first
     core.client.plugins = ui.plugins.clone()
     core.client.outputs = ui.outputs.clone()
     core.client.collapsed = ui.folded.clone()
@@ -213,6 +221,12 @@ fn Ui.read(mut ui: Ui, bytes: [u8], mut core: bphux.state.Core) {
         if e is .CursorShape { code } { ui.asked.shape = code }
         if e is .SchemeChanged { core.tty.push_str(ASK_COLORS); ui.asked.ask(core.now_ns); ui.dirty = true }
     }
+}
+
+/// Leaves word for the launcher, which attaches there once this client has ended.
+fn Ui.hand_off(ui: Ui, host: str, session: str) -> bool needs { std.sys.Fs } {
+    if ui.far.handoff.is_empty() { return false }
+    try { std.sys.Fs.write_atomic(ui.far.handoff, std.bytes.of_str("${host}\n${session}"))?; true } catch { std.sys.IoError { .. } => false }
 }
 
 /// `rgb:ffff/8080/0000`, with one to four digits a part.

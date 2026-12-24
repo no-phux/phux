@@ -11,7 +11,7 @@ fn answer_spawn(mut c: Core, result: [u8]) {
 /// A core with a popup of pane 9 up.
 fn popped() -> Core {
     let c = a_core()
-    c.act(.Popup { command: "lazygit", cwd: "/tmp" })
+    c.act(.Popup { command: "lazygit", cwd: "/tmp", host: "" })
     let r = std.bytes.Bytes.new()
     r.push_byte(0)
     r.push_bytes(bphux.pane_bytes(at(9)))
@@ -53,9 +53,44 @@ test "leaving the session ends the popup" {
     }
 }
 
+/// A core with a popup of the machine edge on its way to being shown.
+fn popped_far() -> Core {
+    let c = a_core()
+    c.act(.Popup { command: "htop", cwd: "", host: "edge" })
+    let r = std.bytes.Bytes.new()
+    r.push_byte(0)
+    r.push_bytes(bphux.pane_bytes(FAR))
+    answer_spawn(mut c, r)
+    c
+}
+
+test "a popup on another machine is in no tab, and closes when it cannot be shown" {
+    let c = popped_far()
+    assert c.focused() == .Some(FAR) && tabs_with(c, FAR) == 0
+    told(mut c, opening_now(c), .None)
+    assert c.focused() == .Some(FAR) && tabs_with(c, FAR) == 0
+    c.popup_ended(.Some(0), .None)
+    assert c.client.popup is .None && c.pane_at(FAR) is .None
+    let c = popped_far()
+    told(mut c, opening_now(c), .Some(6))
+    assert c.client.popup is .None && c.pane_at(FAR) is .None
+}
+
+test "a popup over a pane of another machine runs there" {
+    let c = a_core()
+    c.act(.SplitOn { dir: .Horizontal, host: "edge", cwd: "/srv" })
+    let r = std.bytes.Bytes.new()
+    r.push_byte(0)
+    r.push_bytes(bphux.pane_bytes(FAR))
+    answer_spawn(mut c, r)
+    told(mut c, opening_now(c), .None)
+    c.act(.Popup { command: "make", cwd: "", host: "" })
+    assert c.waiting[c.waiting.len() - 1].why is .Popup { host, .. } && host == "edge"
+}
+
 test "a popup the server refuses says why" {
     let c = a_core()
-    c.act(.Popup { command: "x", cwd: "" })
+    c.act(.Popup { command: "x", cwd: "", host: "" })
     let r = std.bytes.Bytes.new()
     r.push_bytes([1, 1])
     r.push_u32_be(7)
@@ -67,7 +102,7 @@ test "a popup the server refuses says why" {
 test "a command that is over before its box opens still ends it" {
     for status in [0u8, 7] {
         let c = a_core()
-        c.act(.Popup { command: "true", cwd: "/tmp" })
+        c.act(.Popup { command: "true", cwd: "/tmp", host: "" })
         let ended = std.bytes.Bytes.new()
         // Its lifecycle: exited, with a status.
         ended.push_bytes([8, 0, 0, 0, 6, 2, 1, 0, 0, 0, status])

@@ -153,6 +153,13 @@ pub fn Input.tick(mut i: Input, c: bphux.state.Client, now_ns: u64) -> Vec<bphux
 }
 
 /// The keys that can come next and what they do: for the which-key list and the help page.
+/// Takes the session for one of 2.0, or not. True when that is new, and the key lists change with it.
+pub fn Input.serve_two(mut i: Input, two: bool) -> bool {
+    let is_new = i.map.two != two
+    i.map.two = two
+    is_new
+}
+
 pub fn Input.hints(i: Input) -> Vec<Hint> { i.map.hints() }
 
 fn Input.key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, k: bphux.state.Key, now_ns: u64) {

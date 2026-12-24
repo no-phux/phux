@@ -2,7 +2,8 @@
 /// probe: its answer says that everything before it came. When the link breaks with keys nobody
 /// vouched for, the next connection asks how many the server took on the old one, which from then on
 /// takes none. What is missing is said once and never sent again: by then the person looks at another
-/// screen.
+/// screen. A 2.0 server answers the same probe; as long as it names no connection's typing, all it
+/// leaves to say is that keys may be lost.
 namespace bphux.net
 
 /// The words of `crates/phux-client-runtime/src/control/typed.rs`.
@@ -35,7 +36,7 @@ fn typed_in(frames: [u8]) -> u64 {
     let at: u64 = 0
     while (bphux.frame_len(frames, at) ?? .None) is .Some(len) {
         let kind = frames[at + 4]
-        if kind == bphux.INPUT_KEY || kind == bphux.INPUT_PASTE { n += 1 }
+        if kind == bphux.INPUT_KEY || kind == bphux.INPUT_PASTE || (kind == bphux.two.INPUT && bphux.two.is_typing(frames[at + 5..at + 4 + len])) { n += 1 }
         at += 4 + len
     }
     n

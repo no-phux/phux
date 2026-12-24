@@ -342,6 +342,15 @@ pub(crate) enum Command {
     #[usage(name = "stdio-bridge", hide)]
     StdioBridge(StdioBridgeArgs),
 
+    /// Answer ssh-agent requests that another client passes on.
+    ///
+    /// Reads requests and the person's answers from stdin, and writes
+    /// questions and the agent's replies to stdout, a line each. Ends with
+    /// its stdin.
+    // Hidden: the Blood client runs it to serve this machine's ssh-agent.
+    #[usage(name = "agent-pipe", hide)]
+    AgentPipe(AgentPipeArgs),
+
     // Hidden: `phux attach --ssh` runs it over ssh.
     #[usage(name = "bootstrap", hide)]
     Bootstrap(BootstrapArgs),

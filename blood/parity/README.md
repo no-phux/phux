@@ -10,7 +10,7 @@ just blood-tui attach          # try it: any `phux` arguments work
 
 ## What it does
 
-124 of 124 probes pass; the Rust UI passes all of them.
+129 of 129 probes pass; the Rust UI passes all of them.
 [`items.toml`](./items.toml) ranks everything the Rust UI does. An item works when every
 probe for it passes, and counts as missing while it has none.
 
@@ -20,20 +20,20 @@ Those are with libghostty in the server. With [the Blood engine](../ghostty) the
 | Needed | Works | Missing | Of those, unprobed |
 |---|---|---|---|
 | daily | 50 | 0 | 0 |
-| weekly | 76 | 1 | 1 |
-| seldom | 27 | 43 | 43 |
+| weekly | 77 | 1 | 1 |
+| seldom | 30 | 40 | 40 |
 
 **weekly, no probe yet:** `frame:RESOURCE_MOVED`.
 
 `frame:RESOURCE_MOVED` has none because it only answers a request that phux's terminal UI never makes.
 
-**seldom, no probe yet:** `frame:BELL`, `action:organize-session`, `action:lock-tab`, `action:unlock-tab`, `action:next-split-tab`, `action:previous-split-tab`, `action:switch-host`, `action:answer-pick`, `action:signal-terminal`, `action:plugin-action`, `action:plugin-pane`, `action:approval-review`, `action:approval-decide`, `action:extension-health`, `action:settings`, `action:report-bug`, `action:rec-mark`, `action:getting-started`, `overlay:SettingsOverlay`, `overlay:PathPicker`, `overlay:PickOverlay`, `overlay:Review`, `overlay:Dialog`, `overlay:ClipboardReadOverlay`, `overlay:OpenUrlOverlay`, `overlay:AgentSignOverlay`, `widget:exec`, `widget:switch`, `widget:help-hints`, `config:[host]`, `config:[[sessions]]`, `config:[[icons]]`, `config:[[plugins]]`, `config:sidebar.agents-share`, `config:sidebar.hosts`, `config:sidebar.hosts-refresh-secs`, `config:sidebar.recent-first`, `config:chrome.dim-unfocused`, `config:chrome.new-tab-after-current`, `config:notifications.sound`, `config:[update]`, `config:update.check`, `config:defaults.lock-size`.
+**seldom, no probe yet:** `frame:BELL`, `action:organize-session`, `action:lock-tab`, `action:unlock-tab`, `action:next-split-tab`, `action:previous-split-tab`, `action:switch-host`, `action:answer-pick`, `action:signal-terminal`, `action:plugin-action`, `action:plugin-pane`, `action:approval-review`, `action:approval-decide`, `action:extension-health`, `action:settings`, `action:report-bug`, `action:rec-mark`, `action:getting-started`, `overlay:SettingsOverlay`, `overlay:PathPicker`, `overlay:PickOverlay`, `overlay:Review`, `overlay:Dialog`, `overlay:ClipboardReadOverlay`, `overlay:OpenUrlOverlay`, `overlay:AgentSignOverlay`, `widget:exec`, `widget:switch`, `widget:help-hints`, `config:[host]`, `config:[[sessions]]`, `config:[[plugins]]`, `config:sidebar.agents-share`, `config:sidebar.hosts`, `config:sidebar.hosts-refresh-secs`, `config:chrome.dim-unfocused`, `config:notifications.sound`, `config:[update]`, `config:update.check`, `config:defaults.lock-size`.
 
 `frame:BELL` has none because no server sends it; a hub only passes on one from another machine.
 
 ## phux's own end-to-end tests
 
-29 of 29 pass with the Blood client in the Rust UI's place, unchanged.
+35 of 35 pass with the Blood client in the Rust UI's place, unchanged.
 
 | Test | Result |
 |---|---|
@@ -54,6 +54,12 @@ Those are with libghostty in the server. With [the Blood engine](../ghostty) the
 | `far_host_e2e::another_certificate_ends_the_reconnect_at_once` | pass |
 | `far_host_e2e::a_wrong_token_or_certificate_never_attaches` | pass |
 | `far_host_e2e::an_attach_works_after_one_that_was_killed` | pass |
+| `far_host_e2e::a_key_goes_to_a_session_of_another_machine_and_back` | pass |
+| `far_links_e2e::a_link_to_a_port_of_another_machine_opens_once_the_port_is_here` | pass |
+| `far_links_e2e::a_pane_of_another_machine_signs_with_a_key_of_this_one_after_a_yes` | pass |
+| `far_links_e2e::no_agent_is_served_unasked_and_a_missing_one_holds_nothing_up` | pass |
+| `far_links_e2e::the_process_that_serves_the_agent_fails_safely_and_ends_with_the_client` | pass |
+| `far_ssh_e2e::a_changed_host_key_ends_the_reconnect_at_once` | pass |
 | `fleet_sidebar_e2e::deferred_peer_sweep_still_describes_the_spaces_roster` | pass |
 | `ghostty_theme_e2e::an_installed_ghostty_theme_paints_the_chrome` | pass |
 | `notice_expiry_e2e::a_notice_expires_while_a_pane_keeps_printing` | pass |
