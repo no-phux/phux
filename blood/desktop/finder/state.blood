@@ -1,0 +1,79 @@
+/// The finder, and the menu that opens at the pointer. Both are made from the commands and the facts.
+namespace desk.finder
+
+pub struct State {
+    /// What was typed.
+    query: str = "",
+    /// The row that Return takes.
+    at: u64 = 0,
+}
+
+pub enum Msg {
+    Typed { text: str },
+    Step { by: i64 },
+    /// Takes that row, or the one that is picked.
+    Take { row: Option<u64> },
+}
+
+pub fn commands() -> Vec<desk.base.Command> {
+    [desk.base.Command { name: "find", title: "Find Anything", group: .App, mac: "cmd-k", linux: "ctrl-shift-k" }]
+}
+
+/// Carries out one of this area's commands.
+pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
+    s.query = ""
+    s.at = 0
+    out.asks.push(.Open { over: desk.base.Over { area: "finder", what: "all" } })
+}
+
+pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
+    if f.over.is_empty() { return }
+    let o: view desk.base.Over = f.over[f.over.len() - 1]
+    let all = rows(s, f, o)
+    match move msg {
+        .Typed { text } => { s.query = text; s.at = 0 },
+        .Step { by } => { s.at = step(all, s.at, by) },
+        .Take { row } => {
+            let i = row ?? s.at
+            if i >= all.len() { return }
+            if !all[i].why_not.is_empty() { return }
+            out.asks.push(.Close)
+            s.at = 0
+            out.run_on(all[i].name, o.on)
+        },
+    }
+}
+
+pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {}
+
+/// One row. Of `why_not` nothing says that it can be done now.
+pub struct Row { pub name: str, pub title: str, pub keys: str = "", pub why_not: str = "" }
+
+/// The menu of a pane, or every command that has the typed words in it.
+pub fn rows(s: State, f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> {
+    let out: Vec<Row> = []
+    let words = s.query.lower()
+    for c in f.commands {
+        if !c.given.is_empty() { continue }
+        if o.what == "menu" { if !c.menu { continue } } else if !has_words(c.title.lower(), words) { continue }
+        out.push(Row { name: c.name.clone(), title: c.title.clone(), keys: f.keys_of(c.name), why_not: desk.base.why_not(f, c.needs) })
+    }
+    out
+}
+
+fn has_words(text: str, words: str) -> bool {
+    for w in words.split(" ") { if !text.contains(w) { return false } }
+    true
+}
+
+/// The next row that can be taken, round the ends.
+fn step(all: [Row], from: u64, by: i64) -> u64 {
+    let n = all.len()
+    if n == 0 { return 0 }
+    let i = from
+    for _ in 0..n {
+        i = if by < 0 { (i + n - 1) % n } else { (i + 1) % n }
+        if all[i].why_not.is_empty() { return i }
+    }
+    from
+}

@@ -28,6 +28,21 @@ pub fn parse_chord(text: str, mac: bool) -> Option<Chord> {
     .Some(Chord { key: key?, mods })
 }
 
+/// As a menu writes it: `Ctrl+Shift+D`.
+pub fn Chord.shown(c: Chord, mac: bool) -> str {
+    let out = ""
+    if mac && c.mods.ctrl || !mac && c.mods.cmd { out.push("Ctrl+") }
+    if c.mods.opt { out.push(if mac { "Option+" } else { "Alt+" }) }
+    if c.mods.shift { out.push("Shift+") }
+    if mac && c.mods.cmd { out.push("Cmd+") } else if !mac && c.mods.ctrl { out.push("Super+") }
+    match c.key {
+        .Char { ch } => out.push(std.text.from_scalar(if ch >= 'a' && ch <= 'z' { ch - 32 } else { ch })),
+        .F { n } => out.push("F${n}"),
+        other => for k in KEYS { if k.1 == other { out.push(std.text.from_scalar(k.0.byte(0).to_u32() - 32)); out.push(k.0[1..]) } },
+    }
+    out
+}
+
 fn key_named(part: str) -> Option<ui.KeyIn> {
     for k in KEYS { if k.0 == part { return .Some(k.1) } }
     if part.len() == 1 { return .Some(.Char { ch: part.byte(0).to_u32() }) }

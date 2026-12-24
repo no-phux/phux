@@ -9,7 +9,7 @@ const BACK: str = "Welcome back - this is the session you left running"
 enum Moment { First, Return, None }
 
 /// The directory this machine keeps phux's state in.
-fn state_dir() -> str needs { std.sys.Env, std.sys.Fs } {
+pub fn state_dir() -> str needs { std.sys.Env, std.sys.Fs } {
     let home = var("HOME")
     let base = std.sys.Env.var_non_empty("XDG_STATE_HOME") ?? "${home}/.local/state"
     let profile = var("PHUX_PROFILE").trim().clone()
@@ -78,7 +78,7 @@ fn left(dir: str) needs { std.sys.Fs } {
     if stage_of("${dir}/onboarding.json") is .Some(s) { if s == "intro-shown" { let _ = write_stage(dir, "detached-once") } }
 }
 
-fn make_dirs(dir: str) needs { std.sys.Fs } {
+pub fn make_dirs(dir: str) needs { std.sys.Fs } {
     for i in 1..dir.len() + 1 {
         if i == dir.len() || dir.byte(i) == '/' { std.sys.Fs.create_dir(dir[0..i].clone()) ?? {} }
     }

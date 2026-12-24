@@ -1,0 +1,36 @@
+namespace desk.finder
+
+fn some_facts() -> desk.base.Facts {
+    let f = desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
+    f.commands = [
+        desk.base.Command { name: "copy", title: "Copy", group: .Pane, needs: .Selection, menu: true },
+        desk.base.Command { name: "split-right", title: "Split Right", group: .Pane, menu: true },
+        desk.base.Command { name: "show", title: "Show a Session", group: .Session, given: "session" },
+        desk.base.Command { name: "quit", title: "Quit", group: .App },
+    ]
+    f.over = [desk.base.Over { area: "finder", what: "all" }]
+    f
+}
+
+fn names(all: [Row]) -> str { std.text.join([r.name.clone() for r in all], " ") }
+
+test "the menu has what is about a pane, the finder what was typed" {
+    let f = some_facts()
+    assert names(rows(State {}, f, desk.base.Over { area: "finder", what: "menu" })) == "copy split-right"
+    assert names(rows(State {}, f, f.over[0])) == "copy split-right quit"
+    assert names(rows(State { query: "right spl" }, f, f.over[0])) == "split-right"
+}
+
+test "what cannot be done says why, and is stepped over and not taken" {
+    let f = some_facts()
+    let s = State {}
+    let all = rows(s, f, f.over[0])
+    assert all[0].why_not == "nothing is selected"
+    assert step(all, 2, 1) == 1
+    assert step(all, 1, -1) == 2
+    let out = desk.base.Out {}
+    update(mut s, f, .Take { row: .Some(0) }, mut out)
+    assert out.asks.is_empty()
+    update(mut s, f, .Take { row: .Some(1) }, mut out)
+    assert out.asks.len() == 2
+}

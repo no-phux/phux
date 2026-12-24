@@ -25,3 +25,41 @@ test "a command that is carried out by the shared client keeps its arguments" {
     let count = if n.args[1].value is .Int(v) { v } else { 0 }
     assert count == 2
 }
+
+test "a chord is shown as the person's keyboard has it" {
+    assert chord_of("ctrl-shift-d", false).shown(false) == "Ctrl+Shift+D"
+    assert chord_of("cmd-alt-left", true).shown(true) == "Option+Cmd+Left"
+    assert chord_of("shift-pageup", false).shown(false) == "Shift+Pageup"
+}
+
+fn spot(line: u32, id: u32, x: f32, y: f32, w: f32, h: f32) -> Tile {
+    Tile { pane: PaneRef { line: LineId { n: line, gen: 0 }, pane: bphux.state.PaneId { id } }, at: ui.Rect.new(x, y, w, h) }
+}
+
+/// Two panes over each other on the left, of one session, and one of another session on the right.
+fn three() -> Facts {
+    let f = Facts.new(Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
+    f.frames = [
+        Frame { line: LineId { n: 1, gen: 0 }, tiles: [spot(1, 1, 0.0, 0.0, 100.0, 50.0), spot(1, 2, 0.0, 60.0, 100.0, 50.0)] },
+        Frame { line: LineId { n: 2, gen: 0 }, tiles: [spot(2, 1, 110.0, 0.0, 100.0, 110.0)] },
+    ]
+    f
+}
+
+fn next_to(f: Facts, frame: u64, tile: u64, to: bphux.state.Direction) -> (u32, u32) {
+    if f.beside(f.frames[frame].tiles[tile].pane, to) is .Some(p) { (p.line.n, p.pane.id) } else { (0, 0) }
+}
+
+test "the arrows go to what is beside, whoever made the split" {
+    let f = three()
+    assert next_to(f, 0, 0, .Down) == (1, 2)
+    assert next_to(f, 0, 1, .Right) == (2, 1)
+    assert next_to(f, 1, 0, .Left) == (1, 1)
+    assert next_to(f, 0, 0, .Left) == (0, 0)
+    assert next_to(f, 1, 0, .Up) == (0, 0)
+}
+
+test "the argument of a command is read by its name" {
+    assert argument(named("show session=work"), "session") == "work"
+    assert argument(named("show"), "session").is_empty()
+}

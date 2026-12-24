@@ -1,27 +1,68 @@
 /// How the window is shared out. The only file that knows where an area is drawn.
 namespace desk.app
 
-/// The room around the panes.
-pub const EDGE: f32 = 8.0
+/// The room beside the panes.
+priv const EDGE: f32 = 8.0
+/// The strip above the panes of a frame.
+priv const HEAD: f32 = 30.0
+/// What lies between two frames.
+priv const GAP: f32 = 8.0
 
-/// Where the panes go in a window of that size.
-pub fn room(w: ui.WindowInfo) -> ui.Rect {
-    ui.Rect.new(EDGE, EDGE, std.num.max(w.w - 2.0 * EDGE, 0.0), std.num.max(w.h - 2.0 * EDGE, 0.0))
+/// The list on the left, then the frames beside each other.
+struct Plan { list: Option<ui.Rect> = .None, frames: Vec<(ui.Rect, ui.Rect)> = [], dividers: Vec<desk.base.Divider> = [] }
+
+/// `shares` are the widths of the frames against each other.
+fn plan(w: ui.WindowInfo, list: Option<f32>, shares: [f32]) -> Plan {
+    let out = Plan {}
+    let left: f32 = 0.0
+    if list is .Some(wide) {
+        left = std.num.min(wide, w.w / 2.0).floor()
+        out.list = .Some(ui.Rect.new(0.0, 0.0, left, w.h))
+    }
+    let all: f32 = 0.0
+    for s in shares { all += s }
+    let room = std.num.max(w.w - left - GAP * (std.num.max(shares.len(), 1) - 1).to_f32(), 0.0)
+    let x = left
+    for i in 0..shares.len() {
+        let wide = (room * shares[i] / all).floor()
+        out.frames.push((ui.Rect.new(x, 0.0, wide, HEAD), ui.Rect.new(x + EDGE, HEAD, std.num.max(wide - 2.0 * EDGE, 0.0), std.num.max(w.h - HEAD - EDGE, 0.0))))
+        if i + 1 < shares.len() {
+            let both = room * (shares[i] + shares[i + 1]) / all + GAP
+            out.dividers.push(desk.base.Divider { of: .Frames { left: i }, upright: true, at: ui.Rect.new(x + wide, HEAD, GAP, std.num.max(w.h - HEAD - EDGE, 0.0)), area: ui.Rect.new(x, 0.0, both, w.h) })
+        }
+        x += wide + GAP
+    }
+    out
 }
 
 /// The one node that has the keyboard while nothing is open over the panes.
-pub fn keyboard() -> ui.Id { ui.Id.root().child("window") }
+pub fn keyboard() -> ui.Id { ui.Id.root().child("w").child("window") }
 
-pub fn draw(a: App, mut v: ui.View<Msg>) {
-    let f: view desk.base.Facts = a.facts
-    let ground = v.style(ui.Style { bg: .Some(ui.Color.srgb(17, 19, 24, 1.0)), pad: ui.Insets.all(EDGE) })
+/// The node that has it while something is.
+pub fn over_keys() -> ui.Id { ui.Id.root().child("w").child("window").child("over").child("area").child("keys") }
+
+pub fn draw(w: Window, panes: desk.pane.Panes, mut v: ui.View<Event>) {
+    let id = w.id
+    v.scope("w", |move m: Msg| -> Event { .In { win: id, msg: move m } }, |mut v: ui.View<Msg>| whole(w, panes, mut v))
+}
+
+fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
+    let f: view desk.base.Facts = w.facts
+    let ground = v.style(ui.Style { bg: .Some(f.look.ground) })
     v.stack("window", ui.Box.fill().with_style(ground)) { mut v =>
-        for i in 0..f.frames.len() {
-            v.stack_at("frame", i, ui.Box.fill()) { mut v =>
-                v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.draw(f, f.frames[i], a.panes, mut v))
+        v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.draw(w.areas.pane, f, panes, mut v))
+        v.scope("splits", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.draw(w.areas.splits, f, mut v))
+        if f.list is .Some(at) {
+            v.scope("list", |move m: desk.list.Msg| -> Msg { .List(move m) }, |mut v: ui.View<desk.list.Msg>| desk.list.draw(w.areas.list, f, at, mut v))
+        }
+        if w.top() is .Some(o) {
+            v.stack("over", ui.Box.fill()) { mut v =>
+                v.rect("behind", ui.Box.fill())
+                v.on_click(.Away)
+                draw_over(w.areas, f, o, mut v)
             }
         }
     }
     v.on_input { move e => match desk.pane.key(f, e) { .Send(m) => .Send(.Pane(move m)), .Take => .Take, .Pass => .Pass } }
-    for k in f.keys { v.key(k.0.key, k.0.mods, .Run { name: k.1.clone() }) }
+    if f.over.is_empty() { for k in f.keys { v.key(k.0.key, k.0.mods, .Run { name: k.1.clone() }) } } else { v.key(.Escape, ui.Mods {}, .Away) }
 }

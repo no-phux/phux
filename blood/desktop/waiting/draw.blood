@@ -1,0 +1,4 @@
+namespace desk.waiting
+
+/// What this area has open over the window.
+pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {}

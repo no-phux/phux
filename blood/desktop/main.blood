@@ -1,13 +1,10 @@
-/// `desk [--socket PATH] [--session NAME] [--script FILE]`: the phux desktop app. With a script it runs
-/// without a display, as `drive` says.
+/// `desk [--socket PATH] [--session NAME] [--size WxH] [--state FILE] [--script FILE]`: the phux desktop
+/// app. With a script it runs without a display, as `drive` says, and keeps nothing unless `--state` says where.
 namespace desk
-
-@derive(Copy, Eq, Show)
-enum Win { Main }
 
 pub const VERSION: str = "0.1.0"
 
-bundle Io = { std.os.Libc, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Stdio, std.sys.Fs }
+bundle Io = { std.os.Libc, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Process }
 
 fn option(args: [str], name: str) -> Option<str> {
     for i in 1..args.len() { if args[i - 1] == name { return .Some(args[i].clone()) } }
@@ -32,58 +29,78 @@ pub fn main() -> u8 needs { Io } {
         }
     }
     let status: u8 = 0
+    let state = option(args, "--state") ?? (if scripted { "" } else { "${bphux.net.state_dir()}/desktop.json" })
     provide { ui.WindowHost } {
-        let r = if scripted { ui.app.Runner.open_headless<Win, desk.app.Msg>() } else { ui.app.Runner.open<Win, desk.app.Msg>() }
+        let r = if scripted { ui.app.Runner.open_headless<u32, desk.app.Event>() } else { ui.app.Runner.open<u32, desk.app.Event>() }
         let a = desk.app.App.new(mac)
-        let target: bphux.Target = if option(args, "--session") is .Some(name) { .Name { name } } else { .Last }
-        a.lines.push(desk.line.Line.open(1, "", option(args, "--socket") ?? socket(), move target))
-        a.shown.push(1)
+        let edge = desk.edge.Edge.new(option(args, "--socket") ?? socket(), scripted)
+        let kept = if state.is_empty() { "" } else { std.sys.Fs.read_text(state) ?? "" }
+        if option(args, "--session") is .Some(name) { a.open_window("", .Name { name }) } else if !a.restore(kept) { a.open_window("", .Last) }
         let measured: f32 = 0.0
+        let opens = size_named(option(args, "--size") ?? "") ?? (1000.0, 640.0)
         loop {
-            // The servers are read between turns; the window draws and waits inside one. None is called before
+            // The servers are read between turns; a window draws and waits inside one. None is called before
             // there is a window to show it in.
             let changed = false
-            if r.is_open(.Main) { for l in mut a.lines { if l.turn() { changed = true } } }
-            if a.facts.window.scale != measured && r.is_open(.Main) {
-                measured = a.facts.window.scale
-                let scale = measured
-                let size = a.facts.look.size
-                let got = a.panes.metrics
-                let _ = r.with_window(.Main) { mut w => got = measure(mut w, size, scale) }
-                a.panes.measure(got, size)
+            let now = std.sys.Clock.now()
+            let waits: Vec<desk.app.Event> = []
+            let front = shown(r, a)
+            if front is .Some(win) {
+                waits = edge.turn(mut a, now)
+                for l in mut a.lines { if l.turn() { changed = true } }
+                let scale = if r.window(win) is .Some(info) { info.scale } else { measured }
+                if scale != measured {
+                    measured = scale
+                    let size = a.look.size
+                    let got = a.panes.metrics
+                    let _ = r.with_window(win) { mut w => got = measure(mut w, size, scale) }
+                    a.panes.measure(got, size)
+                }
+                if std.mem.take(mut edge.copied) is .Some(text) { let _ = ui.engine.host_clipboard_write(r.window_handle(win), text) }
             }
+            for e in waits { a.hear(e); changed = true }
             if a.settle() { changed = true }
             // Sizes and what the person did leave at once.
             for l in mut a.lines { l.send() }
+            let keep = if state.is_empty() { "" } else { a.kept() }
+            if !keep.is_empty() && keep != kept { kept = keep.clone(); desk.edge.save(state, keep) }
             if changed { r.invalidate_all() }
-            let now = std.sys.Clock.now()
-            let wake: Option<u64> = .None
+            let wake = edge.wake(now)
+            if !a.effects.is_empty() { wake = .Some(now) }
             if scripted {
-                if !r.is_open(.Main) { wake = .Some(now) } else {
-                    let seen = "${r.access_text(.Main)}${a.screens()}"
+                if front is .Some(win) {
+                    let seen = "${r.access_text(win)}${edge.told()}${a.screens()}"
                     match script.next(seen, now) {
                         .Later { ns } => { wake = .Some(ns) },
-                        .Now(step) => { wake = .Some(now); perform(step, mut r, mut a) },
+                        .Now(step) => { wake = .Some(now); perform(step, win, mut r, mut a) },
                         .Over => {
                             if !script.failed.is_empty() { status = 1; say("${script.failed}\n${seen}") }
                             break
                         },
                     }
-                }
+                } else { wake = .Some(now) }
             }
             for l in a.lines { if l.wake() is .Some(t) { wake = .Some(std.num.min(wake ?? t, t)) } }
             let host = r.now_ns()
             let more = r.next(mut a,
-                |a: desk.app.App, mut sh: ui.app.Shell<Win, desk.app.Msg>| shell(a, wake, now, host, mut sh),
-                |_w: Win, a: desk.app.App, mut v: ui.View<desk.app.Msg>| desk.app.draw(a, mut v),
-                |mut a: desk.app.App, move m: desk.app.Msg, mut c: ui.Cmds<desk.app.Msg>| a.update(move m, mut c))
+                |a: desk.app.App, mut sh: ui.app.Shell<u32, desk.app.Event>| shell(a, opens, wake, now, host, mut sh),
+                |win: u32, a: desk.app.App, mut v: ui.View<desk.app.Event>| { for w in a.windows { if w.id == win { desk.app.draw(w, a.panes, mut v) } } },
+                |mut a: desk.app.App, move e: desk.app.Event, mut c: ui.Cmds<desk.app.Event>| a.update(move e, mut c))
             if !more { break }
             if r.open_error_count() > 0 { say("no window could be opened"); status = 1; break }
         }
         for l in mut a.lines { l.server.close() }
+        edge.close()
         r.close()
     }
     status
+}
+
+/// The window with the focus of those that are open.
+fn shown(r: ui.app.Runner<u32, desk.app.Event>, a: desk.app.App) -> Option<u32> {
+    let last: Option<u32> = .None
+    for w in a.windows { if r.is_open(w.id) { last = .Some(w.id); if w.facts.window.focused { return last } } }
+    last
 }
 
 fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
@@ -94,29 +111,40 @@ fn put(path: str, text: str) needs { std.sys.Stdio, std.sys.Fs } {
 }
 
 /// One step of a script.
-fn perform(step: desk.drive.Step, mut r: ui.app.Runner<Win, desk.app.Msg>, mut a: desk.app.App) needs { ui.WindowHost, std.sys.Stdio, std.sys.Fs } {
+fn perform(step: desk.drive.Step, win: u32, mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) needs { ui.WindowHost, std.sys.Stdio, std.sys.Fs } {
     match step {
-        .Post { kind, mods, a: x, b: y } => { let _ = r.with_window(.Main) { mut w => { let _ = w.post_event(kind, mods, x, y) } } },
-        .Size { w: x, h: y } => { let _ = r.with_window(.Main) { mut w =>
+        .Post { kind, mods, a: x, b: y } => { let _ = r.with_window(win) { mut w => { let _ = w.post_event(kind, mods, x, y) } } },
+        .Size { w: x, h: y } => { let _ = r.with_window(win) { mut w =>
             w.set_logical_size(x, y)
             // The system would say so. The host is silent about a size that the program gave.
             let _ = w.post_event(ui.engine.EV_RESIZE, 0, x.to_i32() * 16, y.to_i32() * 16)
         } },
         .Run { name } => { a.command(name); r.invalidate_all() },
-        .Shot { path } => { let _ = r.with_window(.Main) { mut w => { let _ = w.screenshot(path) } } },
-        .Tree { path } => put(path, r.access_text(.Main)),
+        .Shot { path } => { let _ = r.with_window(win) { mut w => { let _ = w.screenshot(path) } } },
+        .Tree { path } => put(path, r.access_text(win)),
         .Screen { path } => put(path, a.screens()),
         .Press { .. } | .Wait { .. } | .Sleep { .. } => {},
     }
 }
 
+/// `800x500`, in points.
+fn size_named(text: str) -> Option<(f32, f32)> {
+    let at = text.find("x") ?? { return .None }
+    let w = std.num.parse_u64(text[..at]) ?? { return .None }
+    let h = std.num.parse_u64(text[at + 1..]) ?? { return .None }
+    .Some((w.to_f32(), h.to_f32()))
+}
+
 /// What the window is and what wakes it. `wake` is on the clock that said `now` when the host's said `host`.
-fn shell(a: desk.app.App, wake: Option<u64>, now: u64, host: u64, mut sh: ui.app.Shell<Win, desk.app.Msg>) {
-    // The title it opens with is its app id on Wayland, and stays so whatever the title becomes.
-    sh.window(.Main, if a.facts.window.w == 0.0 { "sh.phux.blood" } else { "phux" }, 1000.0, 640.0)
-    sh.on_change { info => .Window { info } }
-    sh.on_close(.CloseWindow)
-    sh.on_quit(.CloseWindow)
+fn shell(a: desk.app.App, opens: (f32, f32), wake: Option<u64>, now: u64, host: u64, mut sh: ui.app.Shell<u32, desk.app.Event>) {
+    for w in a.windows {
+        let win = w.id
+        // The title it opens with is its app id on Wayland, and stays so whatever the title becomes.
+        sh.window(win, if w.facts.window.w == 0.0 { "sh.phux.blood" } else { "phux" }, opens.0, opens.1)
+        sh.on_change { info => .In { win, msg: .Window { info } } }
+        sh.on_close(.In { win, msg: .Close })
+    }
+    sh.on_quit(.Quit)
     for l in a.lines { if l.server.watch() is .Some(fd) { sh.fd(fd, .Wake) } }
     if wake is .Some(t) { sh.at("wake", host + (if t > now { t - now } else { 0 }), .Wake) }
 }

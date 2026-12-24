@@ -5,20 +5,41 @@ namespace desk.base
 pub enum Ask {
     /// Does a command, on that pane or the one with the keyboard.
     Run { act: bphux.input.Named, on: Option<PaneRef> },
-    /// What no command names: a key, the mouse, a divider being dragged. For the connection's server.
+    /// What no command names: a key, the mouse, an answer. For the connection's server.
     Input { line: LineId, act: bphux.state.Action },
     /// The pointer or a search, on a pane's terminal as this window draws it.
     Point { on: PaneRef, input: ui.terminal.PaneInput },
+    /// Gives the keyboard to a pane in view.
+    Focus { on: PaneRef },
+    /// Goes there, in the frame that has the keyboard or in one beside it.
+    Show { place: Place, beside: bool },
+    /// A divider was dragged: the part of its `area` that is before it.
+    Divide { of: Edge, ratio: f32 },
     /// Puts something over the window, or takes away what is on top.
     Open { over: Over },
     Close,
     Copy { text: str },
+    /// Opens a link in the system's browser. The person has said yes to all of it.
+    Link { url: str },
+    /// Runs a program. The area hears of it in `heard`, under the name `what`.
+    Exec { area: str, what: str, args: Vec<str>, cwd: str },
+    /// Reads or writes a file. `heard` gets what was in it.
+    Load { area: str, what: str, path: str },
+    Save { path: str, text: str },
+}
+
+/// What became of something that an area asked for.
+pub enum News {
+    /// `status` is None for a program that could not be started, or was stopped.
+    Ran { what: str, status: Option<i64>, out: str, err: str },
+    /// None when it cannot be read.
+    Loaded { what: str, text: Option<str> },
 }
 
 pub struct Out { pub asks: Vec<Ask> = [] }
 
 pub fn Out.run(mut o: Out, name: str) { o.asks.push(.Run { act: named(name), on: .None }) }
 
-pub fn Out.run_on(mut o: Out, name: str, on: PaneRef) { o.asks.push(.Run { act: named(name), on: .Some(on.clone()) }) }
+pub fn Out.run_on(mut o: Out, name: str, on: Option<PaneRef>) { o.asks.push(.Run { act: named(name), on: on.clone() }) }
 
 pub fn Out.input(mut o: Out, line: LineId, move act: bphux.state.Action) { o.asks.push(.Input { line, act }) }

@@ -260,6 +260,13 @@ fn Core.member_of(c: Core, id: PaneId) -> Option<view Member> {
     .None
 }
 
+/// Which run of its program a pane holds: the server's word for itself, and a number. Both stay the same
+/// over an upgrade in place, and one changes when the program is started again.
+pub fn Core.run_of(c: Core, id: PaneId) -> Option<(Vec<u8>, u64)> {
+    let .Some(m) = c.member_of(id) else { return .None }
+    if m.instance.is_empty() { .None } else { .Some((m.instance.clone(), m.activation)) }
+}
+
 /// Starts showing a terminal the attach did not bring.
 fn Core.adopt(mut c: Core, id: PaneId) {
     c.client.panes.push(Pane { id: id.clone(), replica: bphux.Replica.new(80, 24), started_ns: .Some(c.now_ns) })
@@ -385,6 +392,9 @@ pub fn Core.fit(mut c: Core, spots: [Spot]) {
         match i { .Some(n) => { c.sized[n] = now }, .None => c.sized.push(now) }
     }
 }
+
+/// The panes come into view again. Another client may have taken a size since, so all are told once more.
+pub fn Core.size_again(mut c: Core) { c.sized.clear() }
 
 pub fn Core.resize_window(mut c: Core, cols: u64, rows: u64) {
     if c.client.cols == cols && c.client.rows == rows { return }
