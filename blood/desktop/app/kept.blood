@@ -7,7 +7,7 @@ priv struct KeptFrame { computer: str = "", session: str = "", share: f64 = 1.0,
 @derive(std.Json)
 priv struct KeptWindow { at: u64 = 0, list: bool = true, list_width: f64 = 220.0, frames: Vec<KeptFrame> = [], full: Vec<str> = [], size: Vec<f64> = [], place: Vec<f64> = [] }
 @derive(std.Json)
-pub struct Kept { windows: Vec<KeptWindow> = [] }
+pub struct Kept { pub windows: Vec<KeptWindow> = [] }
 
 /// The windows as they were, from what `kept` wrote. False when there is nothing to bring back.
 pub fn App.restore(mut a: App, text: str) -> bool {
@@ -24,7 +24,7 @@ pub fn App.restore(mut a: App, text: str) -> bool {
         let at = std.num.min(w.at, frames.len() - 1)
         let i = a.open_with(move frames, at, w.list, w.list_width.to_f32())
         a.windows[i].full = w.full.clone()
-        if pair(w.size) is .Some(size) { if size.0 >= LEAST_WINDOW && size.1 >= LEAST_WINDOW { a.windows[i].opens = .Some(size) } }
+        if pair(w.size) is .Some(size) && size.0 >= LEAST_WINDOW && size.1 >= LEAST_WINDOW { a.windows[i].opens = .Some(size) }
         a.windows[i].opens_at = pair(w.place)
         a.windows[i].place = pair(w.place)
     }

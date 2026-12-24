@@ -20,39 +20,41 @@ priv const OPENS_NS: u64 = 60000000000
 priv const LOOK_NS: u64 = 200000000
 
 pub struct Server {
-    path: str,
+    pub path: str,
     /// The computer it is on, or empty for this one.
-    host: str,
+    pub host: str,
     pub stands: desk.base.Stands = .Trying,
     /// Where `phux host-pipe` is to call, until it did.
-    door: i32 = -1,
-    door_path: str = "",
+    priv door: i32 = -1,
+    priv door_path: str = "",
     /// It called, and has not yet said whether it reached the server.
-    asking: bool = false,
+    priv asking: bool = false,
     /// It said that it did, but nothing came from there yet.
-    unheard: bool = false,
-    opened_ns: u64 = 0,
+    priv unheard: bool = false,
+    priv opened_ns: u64 = 0,
     /// The program to start: the computer, and where it calls. The edge takes it.
     pub calls: Option<(str, str)> = .None,
-    target: bphux.Target,
+    pub target: bphux.Target,
     /// The socket, or -1 while there is none.
-    fd: i32 = -1,
-    rx: std.bytes.Bytes,
+    pub fd: i32 = -1,
+    priv rx: std.bytes.Bytes,
     /// What the server had no room for yet.
-    tx: std.bytes.Bytes,
+    priv tx: std.bytes.Bytes,
     /// Tries since it last answered, and when the next one is.
-    tries: u64 = 0,
-    retry_ns: u64 = 0,
+    pub tries: u64 = 0,
+    priv retry_ns: u64 = 0,
     /// The connections there have been.
-    dials: u64 = 0,
+    priv dials: u64 = 0,
     /// It refused the version it was greeted with.
-    refused: bool = false,
+    pub refused: bool = false,
     /// More came than one turn may read.
-    more: bool = false,
+    priv more: bool = false,
     /// The person left the session: there is no next connection.
     pub left: bool = false,
     /// It was left because its computer was paused or removed, and may come back.
     pub away: bool = false,
+    /// Nothing was there at the last try to connect to this computer's own server.
+    pub absent: bool = false,
     /// Knows which keys the server has taken.
     pub typing: bphux.net.Typing = bphux.net.Typing { on: true },
 }
@@ -63,6 +65,9 @@ pub fn Server.at(path: str, host: str, move target: bphux.Target) -> Server {
 
 /// The session that it was told to go to, or empty when the server chooses.
 pub fn Server.goes_to(s: Server) -> str { match s.target { .Name { name } | .Create { name } => name.clone(), _ => "" } }
+
+/// The server has been reached, though it may not have answered yet.
+pub fn Server.is_open(s: Server) -> bool { s.fd >= 0 && !s.asking }
 
 /// What wakes the window when the server says something.
 pub fn Server.watch(s: Server) -> Option<i32> { if s.fd >= 0 { .Some(s.fd) } else if s.door >= 0 { .Some(s.door) } else { .None } }
@@ -96,9 +101,11 @@ pub fn Server.dial(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io
         .Ok(fd) => {
             std.os.set_nonblocking(fd) ?? {}
             s.fd = std.os.into_raw(move fd)
+            s.absent = false
         },
         .Err(_) => {
-            let first = s.tries == 0
+            let first = !s.absent
+            s.absent = true
             s.wait(core.now_ns)
             s.stands = .Lost
             core.client.connection = .Lost { why: "no phux server answers at ${s.path}", tries: s.tries }

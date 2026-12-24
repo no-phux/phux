@@ -52,7 +52,7 @@ pub fn App.keyed(a: App, w: u64) -> Option<u32> {
 pub fn App.waits(a: App, line: u32) -> Option<Meant> {
     let .Some(n) = a.numbered(line) else { return .Some(.First) }
     let l: view desk.line.Line = a.lines[n]
-    if !l.is_up() { return if l.is_hopeless() { .None } else { .Some(meant(l)) } }
+    if !l.is_up() { return if a.gives_up(n) { .None } else { .Some(meant(l)) } }
     if l.core.awaits() is .Some(_) { return .Some(.Next { gen: l.id.gen }) }
     // What came before goes first.
     let last: Option<Meant> = .None
@@ -64,9 +64,21 @@ priv fn meant(l: desk.line.Line) -> Meant {
     if l.keyed() is .Some(k) { .That { pane: k.pane.clone(), run: k.run.clone() } } else { .First }
 }
 
+/// After typed text was thrown away, what follows it without a pause is as well. The end of a command must
+/// not run without its start.
+priv const PAUSE_NS: u64 = 700000000
+
+priv fn App.is_rest(mut a: App, line: u32) -> bool {
+    let n = a.numbered(line) ?? { return false }
+    if a.now >= a.lines[n].deaf_ns { return false }
+    a.lines[n].deaf_ns = a.now + PAUSE_NS
+    true
+}
+
 /// A key for the pane that has the keyboard in this window.
 pub fn App.typed(mut a: App, w: u64, key: bphux.state.Key) {
     let line = a.keyed(w) ?? { return }
+    if a.is_rest(line) { return }
     if a.waits(line) is .Some(to) {
         // Whether a program wants to know that a key came up is not known yet.
         if !(key.press is .Release) { let _ = a.keep(w, line, to, .Key { key: key.clone() }) }
@@ -76,6 +88,7 @@ pub fn App.typed(mut a: App, w: u64, key: bphux.state.Key) {
 /// Keeps the place of a paste among the keys until the clipboard has been read.
 pub fn App.paste(mut a: App, w: u64) {
     let line = a.keyed(w) ?? { return }
+    if a.is_rest(line) { return }
     let to = a.waits(line) ?? (if a.numbered(line) is .Some(n) { meant(a.lines[n]) } else { .First })
     if a.keep(w, line, to, .Text { text: .None }) { a.effects.push(.Paste { to: Asker { win: a.windows[w].id, area: EARLY, what: "${line}" } }) }
 }
@@ -148,7 +161,7 @@ priv fn App.turn_of(mut a: App, i: u64) -> Turn {
     let e = a.early[i].clone()
     let wait: Turn = if a.is_late(e) { .LeaveAllOut } else { .Wait }
     let n = a.numbered(e.line) ?? { return wait }
-    if a.lines[n].is_hopeless() { return .LeaveAllOut }
+    if a.gives_up(n) { return .LeaveAllOut }
     if !a.lines[n].is_up() { return if e.to is .Next { .. } { .LeaveAllOut } else { wait } }
     if e.to is .Next { gen } { if gen != a.lines[n].id.gen { return .LeaveAllOut } }
     if a.lines[n].core.awaits() is .Some(until) {
@@ -160,7 +173,7 @@ priv fn App.turn_of(mut a: App, i: u64) -> Turn {
     // A question about a paste is open. What was typed after it comes after it.
     if a.asks_about_paste(e) { return .Wait }
     let p = a.pane_of(n, e.to) ?? { return wait }
-    if e.to is .That { run: .Some(had), .. } { if a.lines[n].core.run_of(p) is .Some(now) { if now != had { return .LeaveAllOut } } }
+    if e.to is .That { run: .Some(had), .. } { if a.lines[n].core.run_of(p) is .Some(now) && now != had { return .LeaveAllOut } }
     if e.what is .Text { text } {
         // Whether it is safe depends on what the program there has asked for.
         if text is .None || !a.is_drawn(n, p) { return wait }
@@ -222,7 +235,9 @@ priv fn App.leave_out(mut a: App, line: u32, all: bool) {
         let e = a.early.remove(i) ?? { break }
         if e.is_text() { lost = true }
     }
-    if lost { a.say_left_out(line) }
+    if !lost { return }
+    a.say_left_out(line)
+    if a.numbered(line) is .Some(n) { a.lines[n].deaf_ns = a.now + PAUSE_NS }
 }
 
 priv const LEFT_OUT: str = "Some of what you typed did not reach the pane, and was thrown away."
@@ -239,7 +254,7 @@ pub fn App.early_wake(a: App) -> Option<u64> {
         seen.push(e.line)
         if a.asks_about_paste(e) { continue }
         let at = e.since + (if e.to is .First { REACH_NS } else { BACK_NS })
-        if a.numbered(e.line) is .Some(n) { if a.lines[n].core.awaits() is .Some(t) { at = t } }
+        if a.numbered(e.line) is .Some(n) && a.lines[n].core.awaits() is .Some(t) { at = t }
         first = .Some(std.num.min(first ?? at, at))
     }
     first

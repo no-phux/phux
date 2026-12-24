@@ -9,10 +9,10 @@ priv const TOP: f32 = 38.0
 
 pub struct State {
     /// The first row of the tree that the person scrolled to.
-    anchor: u64 = 0,
+    pub anchor: u64 = 0,
     /// The pane that had the keyboard when they last scrolled. A different one is brought into view.
-    seen: Option<desk.base.PaneRef> = .None,
-    fault: str = "",
+    pub seen: Option<desk.base.PaneRef> = .None,
+    pub fault: str = "",
 }
 
 pub enum Msg {
@@ -109,7 +109,7 @@ priv fn stand_word(c: desk.base.Computer) -> str {
     match c.stands {
         .Trying => "trying",
         .Here => "",
-        .Lost => "lost",
+        .Lost => "not reached",
         .Login => "sign in",
         .Refused => "refused",
         .Old => "too old",
@@ -120,7 +120,7 @@ priv fn stand_word(c: desk.base.Computer) -> str {
 priv fn computer_label(c: desk.base.Computer) -> str {
     let name = computer_name(c.name)
     let word = stand_word(c)
-    if word.is_empty() { name } else { "${name} ${word}" }
+    if word.is_empty() { name } else { "${name} · ${word}" }
 }
 
 priv fn sign_in(computer: str, mut out: desk.base.Out) {
@@ -131,10 +131,10 @@ priv fn sign_in(computer: str, mut out: desk.base.Out) {
 
 /// A pane that was closed with "Keep it running". A visit shows it again.
 priv fn push_hidden(s: desk.base.Session, p: desk.base.PaneRow, hidden: [desk.base.PaneRow], mut out: Vec<Row>) {
-    let named = shown_name(p, hidden)
+    let named = p.name.clone()
     let name = if named.is_empty() { "Running" } else { named }
     out.push(Row {
-        text: name, depth: 2, dim: true, names: true,
+        text: name, depth: 2, dim: true, names: true, mark: "hidden",
         to: .Some(desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) }),
         line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()),
     })
@@ -152,7 +152,7 @@ priv fn push_tab(f: desk.base.Facts, s: desk.base.Session, t: desk.base.Tab, mut
     if !several { return }
     for p in t.panes {
         out.push(Row {
-            text: shown_name(p, t.panes), depth: 3, here: f.focus == .Some(p.pane.clone()), mark: p.mark.clone(),
+            text: p.name.clone(), depth: 3, here: f.focus == .Some(p.pane.clone()), mark: p.mark.clone(),
             to: .Some(desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) }),
             line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()), names: true,
         })
@@ -175,37 +175,6 @@ priv fn loudest(panes: [desk.base.PaneRow]) -> str {
 
 priv fn rank(mark: str) -> u64 {
     if mark == "asks" { 4 } else if mark == "failed" { 3 } else if mark == "finished" { 2 } else if mark == "working" { 1 } else { 0 }
-}
-
-priv fn has_word(text: str, word: str) -> bool {
-    for w in text.split(" · ") { if w.trim() == word { return true } }
-    false
-}
-
-/// A twin's folder, unless that word is already in the name.
-priv fn stem_of(p: desk.base.PaneRow, panes: [desk.base.PaneRow]) -> str {
-    if p.given { return p.name.clone() }
-    let twins = panes.any({ o => o.pane != p.pane && !o.given && o.name == p.name })
-    if !twins || p.folder.is_empty() || has_word(p.name, p.folder) { return p.name.clone() }
-    "${p.name} · ${p.folder}"
-}
-
-/// Twins are told apart, and a word is never said twice. A given name is left as it is.
-priv fn shown_name(p: desk.base.PaneRow, panes: [desk.base.PaneRow]) -> str {
-    let stem = stem_of(p, panes)
-    if p.given { return stem }
-    let n: u64 = 0
-    let at: u64 = 0
-    for o in panes {
-        if o.given { continue }
-        if stem_of(o, panes) != stem { continue }
-        n += 1
-        if o.pane == p.pane { at = n }
-    }
-    if n <= 1 || at <= 1 { return stem }
-    let k = at
-    while has_word(stem, "${k}") { k += 1 }
-    "${stem} · ${k}"
 }
 
 /// The first tree row in view. `follow` brings `current` in; a scroll the person made is kept until then.

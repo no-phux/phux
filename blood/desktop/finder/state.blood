@@ -4,13 +4,13 @@ namespace desk.finder
 
 pub struct State {
     /// What was typed.
-    query: str = "",
+    pub query: str = "",
     /// The row that Return takes.
-    at: u64 = 0,
+    pub at: u64 = 0,
     /// A key row waiting for its new key. Empty when not.
-    arm: str = "",
+    pub arm: str = "",
     /// Why the last key was not taken.
-    fault: str = "",
+    pub fault: str = "",
 }
 
 pub enum Msg {
@@ -183,17 +183,41 @@ priv fn home(f: desk.base.Facts) -> Vec<Row> {
             out.push(Row { title: w.name.clone(), detail, go: .Show { place: w.place.clone() } })
         }
     }
-    let recent = recent_of(f)
-    if !recent.is_empty() {
-        out.push(head("Recent"))
-        for r in recent { out.push(r.clone()) }
+    section(mut out, "Sessions", session_rows(f), FIRST_SESSIONS)
+    section(mut out, "Panes", first_panes(f), FIRST_PANES)
+    section(mut out, "Commands", first_commands(f), FIRST_COMMANDS.len())
+    out
+}
+
+/// What the finder shows before anything is typed. It fits the window without a scroll.
+priv const FIRST_SESSIONS: u64 = 4
+priv const FIRST_PANES: u64 = 5
+priv const FIRST_COMMANDS: [str; 5] = ["new-pane", "split-right", "new-window", "settings", "keys"]
+
+priv fn section(mut out: Vec<Row>, title: str, all: [Row], most: u64) {
+    if all.is_empty() { return }
+    out.push(head(title))
+    for r in all[..std.num.min(most, all.len())] { out.push(r.clone()) }
+}
+
+/// The panes that had the keyboard last, then the others.
+priv fn first_panes(f: desk.base.Facts) -> Vec<Row> {
+    let out = recent_of(f)
+    for c in f.computers { for s in c.sessions { for t in s.tabs { for p in t.panes {
+        if out.len() >= FIRST_PANES { return out }
+        if f.focus == .Some(p.pane.clone()) || f.recent.contains(p.pane) { continue }
+        if pane_row(f, p.pane) is .Some(r) { out.push(r) }
+    } } } }
+    out
+}
+
+priv fn first_commands(f: desk.base.Facts) -> Vec<Row> {
+    let out: Vec<Row> = []
+    for name in FIRST_COMMANDS {
+        let .Some(c) = desk.base.find_command(f.commands, name) else { continue }
+        if !desk.base.why_not(f, c.needs).is_empty() { continue }
+        out.push(Row { title: c.title.clone(), keys: f.keys_of(c.name), go: .Run { name: c.name.clone() } })
     }
-    let sessions = session_rows(f)
-    if !sessions.is_empty() {
-        out.push(head("Sessions"))
-        for r in sessions { out.push(r.clone()) }
-    }
-    if out.is_empty() { out.push(Row { title: "Nothing is waiting", why: "empty", go: .None }) }
     out
 }
 

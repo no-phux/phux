@@ -1,11 +1,10 @@
 namespace desk.splits
 
-/// Draws the messages above the frames and the lines between panes. The names there are `pane`'s.
+/// Draws the lines between panes. The names there are `pane`'s.
 pub fn draw(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let _ = s
     for i in 0..f.frames.len() {
         let x: view desk.base.Frame = f.frames[i]
-        if !x.notice.is_empty() || !x.note.is_empty() { at(mut v, "message", i, x.head) { mut v => message(f, x, mut v) } }
         if x.tiles.is_empty() { at(mut v, "empty", i, x.body) { mut v => empty(f, x, mut v) } }
     }
     for i in 0..f.dividers.len() {
@@ -14,8 +13,12 @@ pub fn draw(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     }
 }
 
-/// Where a dragged pane would land. The pane itself is dimmed.
+/// Above the panes: what is said about a frame, and where a dragged pane would land. The pane itself is dimmed.
 pub fn marks(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    for i in 0..f.frames.len() {
+        let x: view desk.base.Frame = f.frames[i]
+        if !x.notice.is_empty() || !x.note.is_empty() { at(mut v, "message", i, x.body) { mut v => message(f, x, mut v) } }
+    }
     if s.carried is .Some(p) && f.tile(p) is .Some(t) { at(mut v, "carried", 0, t.at) { mut v => wash(t.at, f.look.ground.with_alpha(0.6), ui.Color.clear(), mut v) } }
     if s.landing is .Some(l) { at(mut v, "landing", 0, l.at) { mut v => wash(l.at, f.look.accent.with_alpha(0.08), f.look.accent, mut v) } }
 }
@@ -34,12 +37,19 @@ priv fn at(mut v: ui.View<Msg>, name: str, i: u64, r: ui.Rect, body: |mut ui.Vie
 
 priv fn small(ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(ink) } }
 
-/// In place of the names: it never covers what a program drew, and it never changes the size of a pane.
+/// How wide a message may be.
+priv const CARD: f32 = 380.0
+
+/// A card at the top right of the frame. The names stay in view, and no pane changes its size.
 priv fn message(f: desk.base.Facts, x: desk.base.Frame, mut v: ui.View<Msg>) {
-    v.row("strip", ui.Box { w: .Fixed { pt: x.head.w }, h: .Fixed { pt: x.head.h }, gap: 10.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: 10.0, top: 0.0, right: 8.0, bottom: 0.0 } }) }) { mut v =>
-        let lasts = x.notice.is_empty()
-        v.text_box("text", if lasts { x.note.clone() } else { x.notice.clone() }, .Fill, .Hug, v.style(small(f.look.warn)))
-        if lasts { button(f, "away", "OK", "put-away", mut v) }
+    v.col("place", ui.Box { w: .Fixed { pt: x.body.w }, h: .Hug, align: .End, style: v.style(ui.Style { pad: ui.Insets.all(4.0) }) }) { mut v =>
+        let look = v.style(ui.Style { bg: .Some(f.look.raised), radius: 8.0, pad: ui.Insets { left: 12.0, top: 6.0, right: 6.0, bottom: 6.0 }, border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
+        v.row("card", ui.Box { w: .Fixed { pt: std.num.min(CARD, x.body.w - 8.0) }, h: .Hug, gap: 10.0, align: .Center, style: look }) { mut v =>
+            let lasts = x.notice.is_empty()
+            v.text_box("text", if lasts { x.note.clone() } else { x.notice.clone() }, .Fill, .Hug, v.style(small(f.look.warn)))
+            if lasts { button(f, "away", "OK", "put-away", mut v) }
+            else if !x.help.is_empty() { button(f, "help", x.help, "start-server", mut v) }
+        }
     }
 }
 

@@ -1,6 +1,6 @@
 namespace desk.app
 
-fn corners(a: App) -> str {
+priv fn corners(a: App) -> str {
     let f: view desk.base.Facts = a.windows[0].facts
     let list = if f.list is .Some(r) { "list ${r.y.to_u64()} " } else { "" }
     "${list}head ${f.frames[0].head.x.to_u64()} ${f.frames[0].head.h.to_u64()}"

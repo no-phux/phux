@@ -10,11 +10,13 @@ pub fn App.settle(mut a: App) -> bool {
     a.reach_hosts()
     a.find_kept()
     a.look_everywhere()
+    for l in mut a.lines { l.core.learn_folders() }
+    let looked = a.look_after_server()
     let waited = a.asked.len() + a.early.len()
     a.open_asked()
     a.hand_over()
     // What became of it may have to be said.
-    let changed = waited != a.asked.len() + a.early.len()
+    let changed = looked || waited != a.asked.len() + a.early.len()
     for w in 0..a.windows.len() {
         a.arrive(w)
         a.fill_as_kept(w)
@@ -30,7 +32,10 @@ pub fn App.settle(mut a: App) -> bool {
     if std.mem.take(mut a.behind) { changed = true }
     let found = a.found()
     let computers = a.computers()
+    a.name_panes(mut computers)
     let waiting = a.waiting()
+    for q in mut waiting { if q.place.pane is .Some(p) { q.name = name_in(computers, q.computer, p) ?? q.name.clone() } }
+    for w in mut a.windows { for x in mut w.facts.frames { let computer = x.computer.clone(); name_tiles(mut x.tiles, computers, computer) } }
     let undo = if a.undo.is_empty() { "" } else { a.undo[a.undo.len() - 1].said() }
     for w in mut a.windows {
         w.facts.look = a.look.clone()
@@ -56,13 +61,13 @@ pub fn App.settle(mut a: App) -> bool {
     changed
 }
 
-fn selection_in(panes: desk.pane.Panes, frames: [desk.base.Frame]) -> Option<desk.base.PaneRef> {
+priv fn selection_in(panes: desk.pane.Panes, frames: [desk.base.Frame]) -> Option<desk.base.PaneRef> {
     for f in frames { for t in f.tiles { if panes.selected(t.pane) { return .Some(t.pane.clone()) } } }
     .None
 }
 
 /// Goes to the panes that had the keyboard when the app was last closed.
-fn App.find_kept(mut a: App) {
+priv fn App.find_kept(mut a: App) {
     for s in std.mem.take(mut a.seek) {
         let n = a.numbered(s.0) ?? { a.seek.push(s.clone()); continue }
         if !a.lines[n].core.placed { a.seek.push(s.clone()); continue }
@@ -71,7 +76,7 @@ fn App.find_kept(mut a: App) {
 }
 
 /// Marks what one window has in view.
-fn seen_from(computers: [desk.base.Computer], frames: [desk.base.Frame]) -> Vec<desk.base.Computer> {
+priv fn seen_from(computers: [desk.base.Computer], frames: [desk.base.Frame]) -> Vec<desk.base.Computer> {
     let out = computers.to_vec()
     for c in mut out {
         let name = c.name.clone()
@@ -86,7 +91,7 @@ fn seen_from(computers: [desk.base.Computer], frames: [desk.base.Frame]) -> Vec<
 }
 
 /// A line that no window shows any more is told that nobody looks at it.
-fn App.hide(mut a: App) {
+priv fn App.hide(mut a: App) {
     for n in 0..a.lines.len() {
         if !a.used(a.lines[n].id.n) && a.lines[n].core.client.focused { a.lines[n].core.act(.WindowFocus { focused: false }) }
     }
@@ -94,7 +99,7 @@ fn App.hide(mut a: App) {
 
 /// Puts connections in view that have something to show by now. Until then the last picture stays. A
 /// frame whose session has ended or became empty goes when there are others.
-fn App.arrive(mut a: App, w: u64) {
+priv fn App.arrive(mut a: App, w: u64) {
     let i: u64 = 0
     while i < a.windows[w].frames.len() {
         let over = if a.numbered(a.windows[w].frames[i].line) is .Some(n) { a.lines[n].server.left || a.windows[w].frames[i].had && a.lines[n].core.placed && a.lines[n].core.client.tabs.is_empty() } else { false }
@@ -106,7 +111,7 @@ fn App.arrive(mut a: App, w: u64) {
 
 /// The person takes the only pane of the window away. What comes next is connected to at once, and not only
 /// when the server has said that the pane is gone.
-fn App.go_on_from(mut a: App, w: u64, on: desk.base.PaneRef) {
+pub fn App.go_on_from(mut a: App, w: u64, on: desk.base.PaneRef) {
     if a.windows[w].frames.len() != 1 || a.windows[w].frames[0].line != on.line.n { return }
     let n = a.line(on.line) ?? { return }
     let panes: u64 = 0
@@ -116,7 +121,7 @@ fn App.go_on_from(mut a: App, w: u64, on: desk.base.PaneRef) {
 
 /// The last session of a window has no pane any more: to the pane before, or else to any that there is. An
 /// empty session with nothing beside it stays, and offers a new pane. One that is gone gives way to another.
-fn App.leave_ended(mut a: App, w: u64) {
+priv fn App.leave_ended(mut a: App, w: u64) {
     if a.go_back(w) { return }
     let n = a.showing(w) ?? { return }
     let computer = a.lines[n].computer.clone()
@@ -131,13 +136,13 @@ fn App.leave_ended(mut a: App, w: u64) {
     }
 }
 
-fn session_with_panes(all: [desk.base.Computer], computer: str, but: str) -> Option<str> {
+priv fn session_with_panes(all: [desk.base.Computer], computer: str, but: str) -> Option<str> {
     for c in all { if c.name == computer { for s in c.sessions { if s.name != but && !s.tabs.is_empty() { return .Some(s.name.clone()) } } } }
     .None
 }
 
 /// Lays one window out. True when a pane has to be drawn again.
-fn App.arrange(mut a: App, w: u64) -> bool {
+priv fn App.arrange(mut a: App, w: u64) -> bool {
     let at = a.windows[w].facts.at
     let filled = a.windows[w].facts.filled
     let shown: Vec<u64> = []
@@ -163,7 +168,7 @@ fn App.arrange(mut a: App, w: u64) -> bool {
         frames.push(move frame)
     }
     end_level(frames, mut dividers)
-    if focus is .Some(f) { if a.past(f) is .Some(p) { a.windows[w].visited(p) } }
+    if focus is .Some(f) && a.past(f) is .Some(p) { a.windows[w].visited(p) }
     a.windows[w].facts.recent = a.recents(w)
     a.windows[w].facts.focus = move focus
     a.windows[w].facts.frames = move frames
@@ -173,7 +178,7 @@ fn App.arrange(mut a: App, w: u64) -> bool {
 }
 
 /// The lines between sessions end where those between the panes of one do: below the last row.
-fn end_level(frames: [desk.base.Frame], mut dividers: Vec<desk.base.Divider>) {
+priv fn end_level(frames: [desk.base.Frame], mut dividers: Vec<desk.base.Divider>) {
     let end: f32 = 0.0
     for f in frames { for t in f.tiles { end = std.num.max(end, t.at.y + t.at.h) } }
     for d in mut dividers { if d.upright && d.of is .Frames { .. } && end > d.at.y { d.at.h = std.num.min(d.at.h, end - d.at.y) } }
@@ -181,10 +186,11 @@ fn end_level(frames: [desk.base.Frame], mut dividers: Vec<desk.base.Divider>) {
 
 /// Shares the room out as the tab in view says, and tells the server the sizes. Only a line in view gets
 /// here, so what is out of sight never sizes anything.
-fn App.frame(mut a: App, n: u64, head: ui.Rect, body: ui.Rect, scale: f32, mut dividers: Vec<desk.base.Divider>) -> desk.base.Frame {
+priv fn App.frame(mut a: App, n: u64, head: ui.Rect, body: ui.Rect, scale: f32, mut dividers: Vec<desk.base.Divider>) -> desk.base.Frame {
     let m = a.panes.metrics
     let id = a.lines[n].id
-    let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].session(), opening: !a.lines[n].core.placed && a.lines[n].notice().is_empty(), head, body, notice: a.lines[n].notice(), note: a.lines[n].note.clone() }
+    let (notice, help) = a.trouble(n)
+    let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].session(), opening: !a.lines[n].core.placed && notice.is_empty(), head, body, notice, help, note: a.lines[n].note.clone() }
     if body.w < m.cell_w || body.h < m.cell_h { return out }
     a.lines[n].core.host_colors(a.panes.colors())
     let cols = (body.w / m.cell_w).to_u64()
@@ -235,7 +241,7 @@ fn App.frame(mut a: App, n: u64, head: ui.Rect, body: ui.Rect, scale: f32, mut d
     out
 }
 
-fn points(r: bphux.state.Rect, m: ui.terminal.CellMetrics, x: f32, y: f32) -> ui.Rect {
+priv fn points(r: bphux.state.Rect, m: ui.terminal.CellMetrics, x: f32, y: f32) -> ui.Rect {
     ui.Rect.new(x + r.x.to_f32() * m.cell_w, y + r.y.to_f32() * m.cell_h, r.w.to_f32() * m.cell_w, r.h.to_f32() * m.cell_h)
 }
 

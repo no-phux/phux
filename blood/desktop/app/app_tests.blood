@@ -1,7 +1,7 @@
 namespace desk.app
 
 /// Connects what the app wants to be connected, without a server.
-fn connect(mut a: App) {
+priv fn connect(mut a: App) {
     for e in std.mem.take(mut a.effects) {
         let .Dial { n, computer, target } = e else { continue }
         let name = if target is .Name { name } { name.clone() } else { "last" }
@@ -13,7 +13,7 @@ fn connect(mut a: App) {
     let _ = a.settle()
 }
 
-fn app_with(text: str) -> App {
+priv fn app_with(text: str) -> App {
     let a = App.new(false)
     if !a.restore(text) { a.open_window("", .Last) }
     for w in mut a.windows { w.facts.window = ui.WindowInfo { w: 1000.0, h: 600.0, scale: 2.0, focused: true } }
@@ -21,22 +21,22 @@ fn app_with(text: str) -> App {
     a
 }
 
-fn sessions(a: App, w: u64) -> str {
+priv fn sessions(a: App, w: u64) -> str {
     let out = ""
     for f in a.windows[w].facts.frames { out.push("${f.computer}/${f.session} ") }
     out
 }
 
 /// Runs a command in the window that has the focus, as a key would.
-fn App.command(mut a: App, name: str) {
+pub fn App.command(mut a: App, name: str) {
     let out = desk.base.Out {}
     out.run(name)
     if a.front() is .Some(w) { a.carry_out(w, mut out) }
 }
 
-fn place_of(a: App, session: str) -> desk.base.Place { desk.base.Place { line: a.lines[0].id, session: session.clone() } }
+priv fn place_of(a: App, session: str) -> desk.base.Place { desk.base.Place { line: a.lines[0].id, session: session.clone() } }
 
-const TWO: str = "{\"windows\":[{\"at\":1,\"list\":false,\"list_width\":200,\"frames\":[{\"computer\":\"\",\"session\":\"a\",\"share\":1},{\"computer\":\"far\",\"session\":\"b\",\"share\":3}]}]}"
+priv const TWO: str = "{\"windows\":[{\"at\":1,\"list\":false,\"list_width\":200,\"frames\":[{\"computer\":\"\",\"session\":\"a\",\"share\":1},{\"computer\":\"far\",\"session\":\"b\",\"share\":3}]}]}"
 
 test "the windows come back as they were written down" {
     let a = app_with(TWO)
@@ -172,10 +172,10 @@ test "one goes below another, and takes its place when that goes" {
     assert a.windows[0].facts.frames[0].body.y == a.windows[0].facts.frames[1].body.y
 }
 
-fn leaf(id: u32) -> bphux.state.Node { .Leaf(bphux.state.Slot { entries: [bphux.state.Entry { entry: [id.to_u8()], pane: bphux.state.PaneId.local(id) }] }) }
+priv fn leaf(id: u32) -> bphux.state.Node { .Leaf(bphux.state.Slot { entries: [bphux.state.Entry { entry: [id.to_u8()], pane: bphux.state.PaneId.local(id) }] }) }
 
 /// Gives a line one tab with these panes beside each other. The first has the keyboard.
-fn with_panes(mut a: App, n: u64, ids: [u32]) {
+priv fn with_panes(mut a: App, n: u64, ids: [u32]) {
     let root = leaf(ids[0])
     for i in 1..ids.len() { root = .Split { dir: .Horizontal, ratio: 0.5, first: root, second: leaf(ids[i]) } }
     for id in ids { a.lines[n].core.client.panes.push(bphux.state.Pane { id: bphux.state.PaneId.local(id), key: [id.to_u8()], replica: bphux.Replica.new(80, 24) }) }
@@ -183,7 +183,7 @@ fn with_panes(mut a: App, n: u64, ids: [u32]) {
     let _ = a.settle()
 }
 
-fn focused(a: App) -> u32 { if a.windows[0].facts.focus is .Some(p) { p.pane.id } else { 0 } }
+priv fn focused(a: App) -> u32 { if a.windows[0].facts.focus is .Some(p) { p.pane.id } else { 0 } }
 
 test "a pane fills the window again when one comes back to it" {
     let a = app_with(TWO)

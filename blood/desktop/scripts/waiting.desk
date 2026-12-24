@@ -5,9 +5,10 @@ size 1100 700
 wait This computer
 type phux ask --id live-q --suggest Yes --suggest No . "Ship it?" && read answer && echo heard:$answer
 key enter
-wait Ship it?
+wait reported ask
+wait Waiting 1
 key ctrl-shift-j
-wait Ship it?
+wait Return sends an answer
 type Yes
 key enter
 wait heard:Yes
@@ -18,6 +19,7 @@ wait ended 0
 wait asks
 key ctrl-shift-j
 wait Still there?
+wait Return sends an answer
 type No
 key enter
 wait moved on

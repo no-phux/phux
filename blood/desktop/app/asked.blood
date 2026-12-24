@@ -16,7 +16,7 @@ pub enum Asked {
 }
 
 /// Something that waits for this computer's sessions to be known.
-pub struct Opening { what: Asked, since: u64 }
+pub struct Opening { pub what: Asked, pub since: u64 }
 
 /// How long it waits. Later the person has gone on to something else.
 priv const ASKED_NS: u64 = 10000000000
@@ -117,7 +117,7 @@ pub fn App.open_asked(mut a: App) {
     }
 }
 
-priv fn App.say_here(mut a: App, w: u64, text: str) { if a.keyed(w) is .Some(line) { if a.numbered(line) is .Some(n) { a.lines[n].say(text) } } }
+priv fn App.say_here(mut a: App, w: u64, text: str) { if a.keyed(w) is .Some(line) && a.numbered(line) is .Some(n) { a.lines[n].say(text) } }
 
 priv fn App.open_one(mut a: App, w: u64, what: Asked) {
     let all = a.computers()
