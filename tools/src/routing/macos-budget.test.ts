@@ -40,6 +40,7 @@ const MACOS_BUDGET = [
   "rune-macos.yml build → rune-build.yml ios-qualify opencode-quic on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml ios-qualify opencode-wss on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml ios-device on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
+  "rune-try-macos.yml app on macos-26 | push branches bloodtui/mac-build, workflow_dispatch",
 ];
 
 test("macOS jobs stay on the budget", () => {
