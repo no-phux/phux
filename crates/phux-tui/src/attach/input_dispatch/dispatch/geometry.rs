@@ -106,11 +106,7 @@ pub(in crate::attach) fn land_on_match(
     ) else {
         return CopySearchResult::NotFound;
     };
-    let rows = u32::from(pane_rows.max(1));
-    if hit.start_row < top || hit.end_row >= top.saturating_add(rows) {
-        // Center the hit, as far as the scrollback allows.
-        let want = i64::from(hit.start_row.saturating_sub(rows / 2));
-        let delta = isize::try_from(want - i64::from(top)).unwrap_or_default();
+    if let Some(delta) = hit.scroll_from(top, pane_rows) {
         scroll_focused_pane_viewport(kernel, panes, Some(fid), delta);
     }
     let top = published_terminal(kernel, fid)

@@ -1,0 +1,238 @@
+use std::time::Duration;
+
+use bytes::Bytes;
+use phux_core::block::{BlockKey, CreatorGeneration, RunId};
+use phux_core::{FreshKeys as _, InstanceId};
+use phux_protocol::ids::StreamId;
+use phux_protocol::v2 as wire;
+use phux_protocol::v2::server::{EndWhy, ToClient};
+use phux_resource::creator::{Body, Cut, Item, RunAt, Tag};
+use tokio::task::LocalSet;
+
+use super::{COMES_WITHIN, Held, State, View, ViewId};
+use crate::creators::Registry;
+use crate::edge2::Viewer;
+use crate::server2::client::{Client, Out, Written};
+use crate::server2::host::Host;
+use crate::server2::keep::Stored;
+use crate::server2::rest::Rest;
+use crate::state::{OsKeys, now_stamp};
+
+type Tested = Result<(), Box<dyn std::error::Error>>;
+
+fn held(from: Option<u64>, chunks: &[u64]) -> Held {
+    let mut held = Held {
+        from,
+        ..Held::default()
+    };
+    for seq in chunks {
+        held.keep(*seq, Body::default());
+    }
+    held
+}
+
+fn seqs<'a>(chunks: impl IntoIterator<Item = &'a (u64, Body)>) -> Vec<u64> {
+    chunks.into_iter().map(|(seq, _)| *seq).collect()
+}
+
+#[test]
+fn who_was_following_gets_what_a_picture_stands_for_first() {
+    let mut following = held(Some(3), &[4, 5, 6]);
+    assert_eq!(seqs(&following.before(5)), [4, 5]);
+    assert_eq!(seqs(&following.chunks), [6]);
+}
+
+#[test]
+fn who_was_not_there_gets_only_the_picture() {
+    for mut other in [held(None, &[4, 5, 6]), held(Some(2), &[4, 5, 6])] {
+        assert_eq!(seqs(&other.before(5)), [0; 0]);
+        assert_eq!(seqs(&other.chunks), [6]);
+    }
+}
+
+#[test]
+fn a_picture_waits_for_what_it_stands_for() {
+    assert!(held(Some(3), &[4]).is_early(5));
+    assert!(!held(Some(3), &[4, 5]).is_early(5));
+    assert!(!held(Some(3), &[]).is_early(3));
+    assert!(!held(None, &[]).is_early(5));
+}
+
+const AT: RunAt = RunAt {
+    block: BlockKey::from_bytes([7; 16]),
+    run: RunId(1),
+    generation: CreatorGeneration(1),
+};
+
+fn cut(after: u64) -> Result<Cut, Box<dyn std::error::Error>> {
+    Ok(Cut {
+        format: Tag::new("terminal.vt/1")?,
+        size: None,
+        after,
+        leaves_out: false,
+        body: Bytes::from_static(b"picture").into(),
+    })
+}
+
+/// A server with one client whose view has chunk 3, waits for the picture it
+/// asked for first, and got chunk 4 meanwhile. The picture after chunk 6 is
+/// drawn, and nothing more comes by itself.
+struct Waiting {
+    host: Host,
+    id: ViewId,
+    written: Written,
+    _dir: tempfile::TempDir,
+}
+
+impl Waiting {
+    fn new() -> Result<Self, Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let opened = crate::server2::open(&dir.path().join("store"), now_stamp())?;
+        let known = opened.model.clone();
+        let stored = Stored::new(opened.store, opened.journal_seq);
+        let server = InstanceId::from_bytes(OsKeys.fresh());
+        let rest = Rest::default();
+        let registry = Registry::new(opened.model, stored, rest, server, Box::new(OsKeys));
+        let registry = registry.map_err(|why| why.to_string())?;
+        let host = Host::new(registry, known, server, "test".to_owned(), Vec::new());
+        let (out, written) = Out::new();
+        let id = (1, StreamId::new(1).ok_or("no stream")?);
+        let client = Client {
+            id: 1,
+            name: "test".to_owned(),
+            platform: None,
+            sees: Viewer::owner(),
+            chunk: 1024,
+            wants: wire::Subscription::default(),
+            streams: 1,
+            out,
+        };
+        let view = View {
+            block: AT.block,
+            run: AT.run,
+            output: Tag::new("screen")?,
+            format: Tag::new("terminal.vt/1")?,
+            input: Vec::new(),
+            cuts: 1,
+            state: State::Waits(Held {
+                asked: 1,
+                ..held(Some(3), &[4])
+            }),
+            up: None,
+            ending: None,
+        };
+        let drawn = cut(6)?;
+        host.with(|server, _| {
+            server.clients.insert(1, client);
+            server.views.all.insert(id, view);
+            server.drawn(id, 1, Some(Ok(drawn)));
+        });
+        Ok(Self {
+            host,
+            id,
+            written,
+            _dir: dir,
+        })
+    }
+
+    fn says(&self, item: &Item) -> Tested {
+        let screen = Tag::new("screen")?;
+        self.host
+            .with(|server, _| server.put_out(AT, &screen, item));
+        Ok(())
+    }
+
+    /// What the client was sent since the last time.
+    fn sent(&mut self) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+        let mut sent = Vec::new();
+        while let Some(frame) = self.written.try_next() {
+            let wire::FromServer::Client(message) = wire::FromServer::decode(&frame)? else {
+                return Err("that is for creators".into());
+            };
+            sent.push(match message {
+                ToClient::Output(output) => format!("chunk {}", output.seq),
+                ToClient::CutBegin(cut) => format!("picture after {}", cut.after),
+                ToClient::CutChunk(_) => continue,
+                ToClient::CutReady(_) => "ready".to_owned(),
+                ToClient::ViewEnd(end) => format!("{:?} at {:?}", end.why, end.last),
+                other => format!("{other:?}"),
+            });
+        }
+        Ok(sent)
+    }
+}
+
+async fn soon() {
+    tokio::time::sleep(COMES_WITHIN + Duration::from_millis(1)).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_picture_comes_though_what_it_waits_for_is_lost() -> Tested {
+    let lost = async {
+        let mut waiting = Waiting::new()?;
+        assert_eq!(waiting.sent()?, [""; 0]);
+        soon().await;
+        assert_eq!(waiting.sent()?, ["chunk 4", "picture after 6", "ready"]);
+        // It goes on from there, and what comes late after all is in it.
+        for seq in [6, 7] {
+            let body = Body::default();
+            waiting.says(&Item::Chunk { seq, body })?;
+        }
+        assert_eq!(waiting.sent()?, ["chunk 7"]);
+        Ok(())
+    };
+    LocalSet::new().run_until(lost).await
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_picture_comes_once_with_what_it_waits_for() -> Tested {
+    let comes = async {
+        let mut waiting = Waiting::new()?;
+        for seq in [5, 6] {
+            let body = Body::default();
+            waiting.says(&Item::Chunk { seq, body })?;
+        }
+        let all = ["chunk 4", "chunk 5", "chunk 6", "picture after 6", "ready"];
+        assert_eq!(waiting.sent()?, all);
+        soon().await;
+        assert_eq!(waiting.sent()?, [""; 0]);
+
+        // A picture for everyone takes its place.
+        let mut waiting = Waiting::new()?;
+        let why = phux_resource::creator::CutWhy::Restarted;
+        waiting.says(&Item::Cut { why, cut: cut(9)? })?;
+        assert_eq!(waiting.sent()?, ["chunk 4", "picture after 9", "ready"]);
+        soon().await;
+        assert_eq!(waiting.sent()?, [""; 0]);
+        Ok(())
+    };
+    LocalSet::new().run_until(comes).await
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_view_can_end_while_its_picture_waits() -> Tested {
+    let ends = async {
+        // The program ends: its last picture is still shown.
+        let mut waiting = Waiting::new()?;
+        let ended = EndWhy::RunEnded;
+        waiting
+            .host
+            .with(|server, _| server.end_views(AT.block, Some(AT.run), ended));
+        let last = ["chunk 4", "picture after 6", "ready", "RunEnded at Some(6)"];
+        assert_eq!(waiting.sent()?, last);
+        soon().await;
+        assert_eq!(waiting.sent()?, [""; 0]);
+
+        // The client closes it.
+        let mut waiting = Waiting::new()?;
+        let id = waiting.id;
+        waiting
+            .host
+            .with(|server, _| server.end_view(id, EndWhy::Asked, None));
+        assert_eq!(waiting.sent()?, ["Asked at None"]);
+        soon().await;
+        assert_eq!(waiting.sent()?, [""; 0]);
+        Ok(())
+    };
+    LocalSet::new().run_until(ends).await
+}
