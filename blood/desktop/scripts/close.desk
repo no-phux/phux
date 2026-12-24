@@ -29,3 +29,19 @@ shot close.png
 key enter
 gone still running
 gone /bin/ca?
+wait cat runs on out of sight
+run undo
+wait /bin/ca?
+gone out of sight
+# Kept again, and brought back by name from the panes out of sight.
+wait cat
+run close-pane
+wait still running
+key enter
+gone /bin/ca?
+run bring-back
+wait Out of sight
+wait cat
+key enter
+gone Out of sight
+wait /bin/ca?

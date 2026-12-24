@@ -11,9 +11,9 @@ fn at(mut v: ui.View<Msg>, name: str, x: f32, y: f32, body: |mut ui.View<Msg>| -
     v.col(name, ui.Box.fill().with_style(pad)) { mut v => body(mut v) }
 }
 
-/// In the corner for a while: what was closed, and how to have it back.
+/// In the corner for a while: what was closed or taken off the screen, and how to have it back.
 pub fn draw(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
-    if s.said is .None || !f.undo.starts_with("Closed") { return }
+    if s.said is .None || f.undo.is_empty() || f.undo.starts_with("Moved") { return }
     let end = v.style(ui.Style { pad: ui.Insets.all(16.0) })
     v.col("corner", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, style: end }) { mut v =>
         let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 8.0, pad: ui.Insets.xy(12.0, 6.0), border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
@@ -26,7 +26,7 @@ pub fn draw(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
 
 /// What this area has open over the window.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
-    if o.what == "close-pane" { question(s, f, o, mut v) } else if o.what == "new-pane-in" { form(s, f, mut v) } else { name(s, f, o, mut v) }
+    if o.what == "close-pane" { question(s, f, o, mut v) } else if o.what == "new-pane-in" { form(s, f, mut v) } else if o.what == "bring-back" { kept_list(s, f, mut v) } else { name(s, f, o, mut v) }
 }
 
 /// The name of a pane is typed where it stands. That of a session is in the middle, since it stands in several places.

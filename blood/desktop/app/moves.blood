@@ -13,6 +13,8 @@ struct Birth { line: u32, cwd: str, argv: Vec<str> }
 
 enum How {
     Closed,
+    /// It runs on out of sight. It stood on that side of that pane, or in a tab of its own.
+    Hidden { by: Option<(bphux.state.PaneId, bphux.state.Direction)> },
     /// It moved within its session, which was arranged like this.
     Layout { doc: bphux.state.Doc },
     /// It stood on that side of that pane, or in a tab of its own.
@@ -21,7 +23,7 @@ enum How {
     Frames,
 }
 
-fn Undo.said(u: Undo) -> str { if u.how is .Closed { "Closed ${u.name}" } else { "Moved ${u.name}" } }
+fn Undo.said(u: Undo) -> str { match u.how { .Closed => "Closed ${u.name}", .Hidden { .. } => "${u.name} runs on out of sight", _ => "Moved ${u.name}" } }
 
 fn App.remember(mut a: App, w: u64, n: u64, pane: bphux.state.PaneId, move how: How) {
     let name = if a.lines[n].core.client.pane(pane) is .Some(p) { bphux.screen.pane_name(p) } else { "" }
@@ -39,6 +41,12 @@ fn App.shut(mut a: App, w: u64, on: desk.base.PaneRef, undo: bool) {
     let back = undo && a.lines[n].core.can_reopen()
     if back { a.remember(w, n, on.pane, .Closed) }
     a.lines[n].core.act(.ClosePanes { panes: [on.pane.clone()], undo: back })
+}
+
+fn App.keep_running(mut a: App, w: u64, on: desk.base.PaneRef) {
+    let n = a.line(on.line) ?? { return }
+    a.remember(w, n, on.pane, .Hidden { by: a.lines[n].core.neighbour_of(on.pane) })
+    a.lines[n].core.act(.HidePane { pane: on.pane.clone() })
 }
 
 fn App.move_beside(mut a: App, w: u64, on: desk.base.PaneRef, beside: desk.base.PaneRef, side: bphux.state.Direction) {
@@ -137,6 +145,11 @@ fn App.show_again(mut a: App, u: Undo) {
 fn App.take_back(mut a: App, n: u64, u: Undo) {
     match u.how {
         .Closed => a.lines[n].core.act(.Reopen { panes: [u.pane.clone()] }),
+        // Without a connection to its session, going there shows it.
+        .Hidden { by } => if a.lines[n].is_to(u.computer, u.session) && a.lines[n].core.placed {
+            a.lines[n].core.act(.ShowPane { pane: u.pane.clone() })
+            if by is .Some(b) { a.lines[n].core.act(.MovePane { pane: u.pane.clone(), beside: b.0.clone(), side: b.1 }) }
+        },
         .Layout { doc } => a.lines[n].core.act(.PutBack { doc: doc.clone(), pane: u.pane.clone() }),
         .Beside { by } => {
             let now = a.still_in(Past { computer: u.computer.clone(), session: u.session.clone(), pane: u.pane.clone() }) ?? { return }
