@@ -48,6 +48,7 @@ pub enum Effect {
     Leave { n: u32 },
     Load { to: Asker, path: str },
     Save { to: Asker, path: str, edits: Vec<desk.base.Edit> },
+    Watch { to: Asker, path: str },
     After { to: Asker, ms: u64 },
 }
 
@@ -57,8 +58,6 @@ pub struct Asker { pub win: u32, pub area: str, pub what: str }
 
 pub enum Event {
     In { win: u32, msg: Msg },
-    /// A server said something, or a time came.
-    Wake,
     Heard { to: Asker, news: desk.base.News },
     /// Gives the keyboard to what was opened there, now that it is drawn.
     Focus { win: u32 },
@@ -75,7 +74,6 @@ pub fn App.new(mac: bool) -> App {
 
 pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
     match move e {
-        .Wake => {},
         .Quit => { a.quit = true },
         .Heard { to, news } => {
             if to.area == HOSTS { a.hosts_said(news); return }
@@ -169,6 +167,7 @@ fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Exec { area, what, args, cwd } => a.effects.push(.Exec { to: Asker { win, area, what }, args, cwd }),
             .Load { area, what, path } => a.effects.push(.Load { to: Asker { win, area, what }, path }),
             .Save { area, what, path, edits } => a.effects.push(.Save { to: Asker { win, area, what }, path, edits }),
+            .Watch { area, what, path } => a.effects.push(.Watch { to: Asker { win, area, what }, path }),
             .After { area, what, ms } => a.effects.push(.After { to: Asker { win, area, what }, ms }),
             .Search { text } => a.search(w, text),
             .Connect { computer } => a.connect(computer),

@@ -79,6 +79,8 @@ pub enum Ask {
     /// Reads a file. `heard` gets `Loaded`. `text` is None when it is not there
     /// (`fault` empty) or could not be read (`fault` says why).
     Load { area: str, what: str, path: str },
+    /// Reads a file now, and again whenever there is something else in it. `heard` gets `Loaded` each time.
+    Watch { area: str, what: str, path: str },
     /// Reads the file again, applies `edits` to that text, and writes it. A file that
     /// does not parse, or that could not be read, is left as it was. `heard` gets `Saved`.
     Save { area: str, what: str, path: str, edits: Vec<Edit> },

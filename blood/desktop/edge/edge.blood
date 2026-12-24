@@ -14,6 +14,9 @@ pub linear struct Edge {
     asked: Vec<desk.app.Asker>,
     /// What is due, and when.
     timers: Vec<(u64, desk.app.Asker)>,
+    /// Files that are looked at every second, and what was in them.
+    watched: Vec<Watched> = [],
+    looked: u64 = 0,
     /// The programs that are the way to another computer, by tag, and the line each is for.
     ways: Vec<(u64, u32)>,
     /// The server of this computer.
@@ -32,6 +35,10 @@ pub linear struct Edge {
     said: str,
 }
 
+struct Watched { to: desk.app.Asker, path: str, last: Option<(str, str)> = .None }
+
+const WATCH_NS: u64 = 1000000000
+
 pub fn Edge.new(socket: str, dry: bool) -> Edge needs { std.sys.Env, std.sys.Fs } { Edge { jobs: bphux.net.Jobs.new(), asked: [], ways: [], timers: [], socket: socket.clone(), phux: phux(), dry, copied: .None, said: "" } }
 
 pub fn Edge.close(move e: Edge) needs { std.sys.Process } {
@@ -42,6 +49,7 @@ pub fn Edge.close(move e: Edge) needs { std.sys.Process } {
 /// When a program that runs is looked at again.
 pub fn Edge.wake(e: Edge, now_ns: u64) -> Option<u64> {
     let at = e.jobs.wake(now_ns)
+    if !e.watched.is_empty() { at = .Some(std.num.min(at ?? e.looked + WATCH_NS, e.looked + WATCH_NS)) }
     for t in e.timers { at = .Some(std.num.min(at ?? t.0, t.0)) }
     at
 }
@@ -64,9 +72,11 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
                 let (text, fault) = commit(path, edits)
                 out.push(.Heard { to: to.clone(), news: .Saved { what: to.what.clone(), text, fault } })
             },
+            .Watch { to, path } => { e.watched.push(Watched { to: to.clone(), path: path.clone() }); e.looked = 0 },
             .After { to, ms } => e.timers.push((now_ns + ms * 1000000, to.clone())),
         }
     }
+    e.look_at_files(now_ns, mut out)
     for t in e.timers { if t.0 <= now_ns { out.push(.Heard { to: t.1.clone(), news: .Due { what: t.1.what.clone() } }) } }
     e.timers.retain { t => t.0 > now_ns }
     for l in mut a.lines {
@@ -93,6 +103,18 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
         out.push(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status: d.status, out: d.out.clone(), err: d.err.clone() } })
     }
     out
+}
+
+/// Says so of each file that has something else in it than it had.
+fn Edge.look_at_files(mut e: Edge, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Fs } {
+    if now_ns < e.looked + WATCH_NS { return }
+    e.looked = now_ns
+    for f in mut e.watched {
+        let now = read_known(f.path)
+        if f.last == .Some(now.clone()) { continue }
+        f.last = .Some(now)
+        out.push(.Heard { to: f.to.clone(), news: read_file(f.path, f.to.what) })
+    }
 }
 
 fn first_line(said: str) -> str { said[..said.find("\n") ?? said.len].trim() }

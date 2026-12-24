@@ -67,7 +67,6 @@ pub fn begin(mut s: State, mut out: desk.base.Out) {
     s.watching = true
     if s.themes.is_empty() { s.themes = house() }
     out.asks.push(.Exec { area: "settings", what: "path", args: ["phux", "config", "path"], cwd: "" })
-    out.asks.push(.After { area: "settings", what: "again", ms: 1000 })
 }
 
 pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
@@ -211,8 +210,8 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
                 }
                 s.path = path.clone()
                 s.desk_path = beside(path, "desktop.toml")
-                out.asks.push(.Load { area: "settings", what: "file", path: s.path.clone() })
-                out.asks.push(.Load { area: "settings", what: "desk", path: s.desk_path.clone() })
+                out.asks.push(.Watch { area: "settings", what: "file", path: s.path.clone() })
+                out.asks.push(.Watch { area: "settings", what: "desk", path: s.desk_path.clone() })
                 out.asks.push(.Exec { area: "settings", what: "themes", args: ["phux", "theme", "list", "--json"], cwd: "" })
             } else if what == "themes" { ask_themes(text, mut out) }
         },
@@ -222,13 +221,7 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
         },
         .Saved { what, text, fault } => got_save(mut s, f, what, text, fault, mut out),
         .Shut { .. } => {},
-        .Due { what } => {
-            if what == "again" {
-                if !s.path.is_empty() { out.asks.push(.Load { area: "settings", what: "file", path: s.path.clone() }) }
-                if !s.desk_path.is_empty() { out.asks.push(.Load { area: "settings", what: "desk", path: s.desk_path.clone() }) }
-                out.asks.push(.After { area: "settings", what: "again", ms: 1000 })
-            }
-        },
+        .Due { .. } => {},
     }
 }
 

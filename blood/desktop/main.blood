@@ -96,13 +96,18 @@ pub fn main() -> u8 needs { Io } {
             if scripted {
                 if front is .Some(win) {
                     let seen = "${r.access_text(win)}${edge.told()}${a.screens()}"
-                    match script.next(seen, now, grid(a, win)) {
-                        .Later { ns } => { wake = .Some(ns) },
-                        .Now(step) => { wake = .Some(now); perform(step, win, mut r, mut a) },
-                        .Over => {
-                            if !script.failed.is_empty() { status = 1; say("${script.failed}\n${seen}") }
-                            break
-                        },
+                    let over = false
+                    loop {
+                        match script.next(seen, now, grid(a, win)) {
+                            .Later { ns } => { wake = .Some(ns) },
+                            .Now(step) => { wake = .Some(now); perform(step, win, mut r, mut a) },
+                            .Over => { over = true },
+                        }
+                        if over || !script.goes_on() { break }
+                    }
+                    if over {
+                        if !script.failed.is_empty() { status = 1; say("${script.failed}\n${seen}") }
+                        break
                     }
                 } else { wake = .Some(now) }
             }
@@ -226,8 +231,9 @@ fn shell(a: desk.app.App, opens: (f32, f32), wake: Option<u64>, now: u64, host: 
         sh.on_close(.In { win, msg: .Close })
     }
     sh.on_quit(.Quit)
-    for l in a.lines { if l.server.watch() is .Some(fd) { sh.fd(fd, .Wake) } }
-    if wake is .Some(t) { sh.at("wake", host + (if t > now { t - now } else { 0 }), .Wake) }
+    // These end the wait and draw nothing: whether there is something new is known once the servers were read.
+    for l in a.lines { if l.server.watch() is .Some(fd) { sh.wake_fd(fd) } }
+    if wake is .Some(t) { sh.wake_at(host + (if t > now { t - now } else { 0 })) }
 }
 
 /// The size of a cell of the font, in points.

@@ -21,6 +21,8 @@ pub fn App.settle(mut a: App) -> bool {
     for w in a.windows { for f in w.facts.frames { for t in f.tiles { kept.push(t.pane.clone()) } } }
     a.panes.keep(kept)
     a.busy = a.seek_on()
+    // What was found comes bit by bit.
+    if a.busy { changed = true }
     let found = a.found()
     let computers = a.computers()
     let waiting = a.waiting()
