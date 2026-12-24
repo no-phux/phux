@@ -28,8 +28,10 @@ pub fn App.settle(mut a: App) -> bool {
     if !a.windows.is_empty() {
         let front = a.windows.find_index({ w => w.facts.window.focused }) ?? 0
         let waiting = a.windows[front].facts.waiting.clone()
+        let shown: Vec<desk.base.PaneRef> = []
+        if a.windows[front].facts.window.focused { for f in a.windows[front].facts.frames { for t in f.tiles { shown.push(t.pane.clone()) } } }
         let told = desk.base.Out {}
-        desk.waiting.saw(mut a.windows[front].areas.waiting, waiting, mut told)
+        desk.waiting.saw(mut a.windows[front].areas.waiting, waiting, shown, mut told)
         a.carry_out(front, mut told)
     }
     changed

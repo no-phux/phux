@@ -72,15 +72,21 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
     }
 }
 
-/// Records a question the first time it is seen, and asks the system to say so once.
-pub fn saw(mut s: State, waiting: [desk.base.Waiting], mut out: desk.base.Out) {
+/// Records a question the first time it is seen. Tells the system once, and only when that pane is
+/// not on screen. A pane the person is looking at is not news.
+pub fn saw(mut s: State, waiting: [desk.base.Waiting], shown: [desk.base.PaneRef], mut out: desk.base.Out) {
     for w in waiting {
-        if w.id.is_empty() || s.order.any({ x => x == w.id }) { continue }
-        s.order.push(w.id.clone())
-        if s.told.any({ x => x == w.id }) || w.text.is_empty() { continue }
+        if !w.id.is_empty() && !s.order.any({ x => x == w.id }) { s.order.push(w.id.clone()) }
+        if w.id.is_empty() || w.text.is_empty() || s.told.any({ x => x == w.id }) { continue }
+        if on_screen(shown, w) { continue }
         s.told.push(w.id.clone())
         out.asks.push(.Exec { area: "waiting", what: "note", args: ["notify-send", "--app-name=Phux", w.name.clone(), w.text.clone()], cwd: "" })
     }
+}
+
+fn on_screen(shown: [desk.base.PaneRef], w: desk.base.Waiting) -> bool {
+    let .Some(pane) = w.place.pane else { return false }
+    shown.any({ p => p.line == w.place.line && p.pane == pane })
 }
 
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {

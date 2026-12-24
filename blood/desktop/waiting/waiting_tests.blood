@@ -4,7 +4,7 @@ test "questions lead, oldest first, and a finish is not a row" {
     let f = facts()
     let line = desk.base.LineId { n: 1, gen: 0 }
     let s = State {}
-    saw(mut s, [wait(line, 1, "old", "First?"), wait(line, 2, "new", "Second?")], mut desk.base.Out {})
+    saw(mut s, [wait(line, 1, "old", "First?"), wait(line, 2, "new", "Second?")], [], mut desk.base.Out {})
     f.waiting = [wait(line, 2, "new", "Second?"), wait(line, 1, "old", "First?")]
     let names = ""
     for c in cards(s, f) { names.push("${c.name} ") }
@@ -67,6 +67,18 @@ test "return does not decide an approval, and its own key does" {
     assert fault(s).contains("own key")
     command(mut s, f, desk.base.named("approve"), .None, mut out)
     assert out.asks.any({ a => a is .Exec { args, .. } && args.len() > 2 && args[1] == "approve" })
+}
+
+test "a question on screen is not told until that pane leaves" {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let w = wait(line, 1, "ship", "Ship it?")
+    let shown = [desk.base.PaneRef { line, pane: bphux.state.PaneId { id: 1 } }]
+    let s = State {}
+    let out = desk.base.Out {}
+    saw(mut s, [w.clone()], shown, mut out)
+    assert out.asks.is_empty()
+    saw(mut s, [w.clone()], [], mut out)
+    assert out.asks.len() == 1
 }
 
 fn facts() -> desk.base.Facts {
