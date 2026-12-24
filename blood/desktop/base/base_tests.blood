@@ -1,6 +1,6 @@
 namespace desk.base
 
-fn chord_of(text: str, mac: bool) -> Chord { parse_chord(text, mac) ?? Chord { key: .Hotkey { id: 0 } } }
+priv fn chord_of(text: str, mac: bool) -> Chord { parse_chord(text, mac) ?? Chord { key: .Hotkey { id: 0 } } }
 
 test "Control and Command are each its own on both systems" {
     assert chord_of("ctrl-c", false).mods == ui.Mods { cmd: true }
@@ -32,12 +32,12 @@ test "a chord is shown as the person's keyboard has it" {
     assert chord_of("shift-pageup", false).shown(false) == "Shift+Pageup"
 }
 
-fn spot(line: u32, id: u32, x: f32, y: f32, w: f32, h: f32) -> Tile {
+priv fn spot(line: u32, id: u32, x: f32, y: f32, w: f32, h: f32) -> Tile {
     Tile { pane: PaneRef { line: LineId { n: line, gen: 0 }, pane: bphux.state.PaneId { id } }, at: ui.Rect.new(x, y, w, h) }
 }
 
 /// Two panes over each other on the left, of one session, and one of another session on the right.
-fn three() -> Facts {
+priv fn three() -> Facts {
     let f = Facts.new(Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
     f.frames = [
         Frame { line: LineId { n: 1, gen: 0 }, tiles: [spot(1, 1, 0.0, 0.0, 100.0, 50.0), spot(1, 2, 0.0, 60.0, 100.0, 50.0)] },
@@ -46,7 +46,7 @@ fn three() -> Facts {
     f
 }
 
-fn next_to(f: Facts, frame: u64, tile: u64, to: bphux.state.Direction) -> (u32, u32) {
+priv fn next_to(f: Facts, frame: u64, tile: u64, to: bphux.state.Direction) -> (u32, u32) {
     if f.beside(f.frames[frame].tiles[tile].pane, to) is .Some(p) { (p.line.n, p.pane.id) } else { (0, 0) }
 }
 

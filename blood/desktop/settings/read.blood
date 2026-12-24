@@ -64,7 +64,7 @@ pub fn read_of(config: str, desk: str) -> Read {
     r
 }
 
-fn line_of(text: str, key: str) -> u64 {
+priv fn line_of(text: str, key: str) -> u64 {
     let n: u64 = 1
     for line in text.split("\n") {
         if line.contains(key) { return n }
@@ -84,33 +84,33 @@ pub fn patch(text: str, edits: [desk.base.Edit]) -> str {
     out
 }
 
-fn set_string(key: str, value: str) -> desk.base.Edit { desk.base.Edit { key: key.clone(), value: value.clone(), as_string: true } }
+priv fn set_string(key: str, value: str) -> desk.base.Edit { desk.base.Edit { key: key.clone(), value: value.clone(), as_string: true } }
 
-fn set_value(key: str, value: str) -> desk.base.Edit { desk.base.Edit { key: key.clone(), value: value.clone() } }
+priv fn set_value(key: str, value: str) -> desk.base.Edit { desk.base.Edit { key: key.clone(), value: value.clone() } }
 
-fn drop_key(key: str) -> desk.base.Edit { desk.base.Edit { key: key.clone(), drop: true } }
+priv fn drop_key(key: str) -> desk.base.Edit { desk.base.Edit { key: key.clone(), drop: true } }
 
-fn set_path(text: str, key: str, value: str) -> str {
-    try { toml.set_string_with(text, key, value, .V1_1)? } catch { _ => text.clone() }
+priv fn set_path(text: str, key: str, value: str) -> str {
+    toml.set_string_with(text, key, value, .V1_1) ?? text.clone()
 }
 
-fn set_bare(text: str, key: str, value: str) -> str {
-    try { toml.set_value(text, key, value)? } catch { _ => text.clone() }
+priv fn set_bare(text: str, key: str, value: str) -> str {
+    toml.set_value(text, key, value) ?? text.clone()
 }
 
-fn drop_path(text: str, key: str) -> str {
-    try { toml.delete_path_with(text, key, true, .V1_1)? } catch { _ => text.clone() }
+priv fn drop_path(text: str, key: str) -> str {
+    toml.delete_path_with(text, key, true, .V1_1) ?? text.clone()
 }
 
-fn has_desktop(text: str) -> bool {
-    let doc = try { toml.parse(text)? } catch { _ => return false }
+priv fn has_desktop(text: str) -> bool {
+    let doc = toml.parse(text) ?? { return false }
     doc.get_table("desktop") is .Some(_)
 }
 
 /// What a `[desktop]` table held that still means something: its keys, and where a window starts.
-fn carried(text: str) -> Vec<desk.base.Edit> {
+pub fn carried(text: str) -> Vec<desk.base.Edit> {
     let out: Vec<desk.base.Edit> = []
-    let doc = try { toml.parse(text)? } catch { _ => return out }
+    let doc = toml.parse(text) ?? { return out }
     let desktop = doc.get_table("desktop") ?? { return out }
     if desktop.get_str("start") is .Some(start) { out.push(set_string("start", start)) }
     let table = desktop.get_table("keys") ?? { return out }
@@ -122,7 +122,7 @@ fn carried(text: str) -> Vec<desk.base.Edit> {
     out
 }
 
-fn beside(path: str, name: str) -> str {
+pub fn beside(path: str, name: str) -> str {
     let cut = path.rfind("/") ?? 0
     if cut == 0 { name.clone() } else { "${path[..cut]}/${name}" }
 }

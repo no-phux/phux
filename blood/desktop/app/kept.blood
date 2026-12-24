@@ -3,11 +3,11 @@ namespace desk.app
 
 /// What is written down of the windows. A field that an older file lacks has its usual value.
 @derive(std.Json)
-struct KeptFrame { computer: str = "", session: str = "", share: f64 = 1.0, under: bool = false, tall: f64 = 1.0, pane: str = "" }
+priv struct KeptFrame { computer: str = "", session: str = "", share: f64 = 1.0, under: bool = false, tall: f64 = 1.0, pane: str = "" }
 @derive(std.Json)
-struct KeptWindow { at: u64 = 0, list: bool = true, list_width: f64 = 220.0, frames: Vec<KeptFrame> = [], full: Vec<str> = [], size: Vec<f64> = [], place: Vec<f64> = [] }
+priv struct KeptWindow { at: u64 = 0, list: bool = true, list_width: f64 = 220.0, frames: Vec<KeptFrame> = [], full: Vec<str> = [], size: Vec<f64> = [], place: Vec<f64> = [] }
 @derive(std.Json)
-struct Kept { windows: Vec<KeptWindow> = [] }
+pub struct Kept { windows: Vec<KeptWindow> = [] }
 
 /// The windows as they were, from what `kept` wrote. False when there is nothing to bring back.
 pub fn App.restore(mut a: App, text: str) -> bool {
@@ -31,7 +31,7 @@ pub fn App.restore(mut a: App, text: str) -> bool {
     !a.windows.is_empty()
 }
 
-fn pair(of: [f64]) -> Option<(f32, f32)> { if of.len() == 2 { .Some((of[0].to_f32(), of[1].to_f32())) } else { .None } }
+priv fn pair(of: [f64]) -> Option<(f32, f32)> { if of.len() == 2 { .Some((of[0].to_f32(), of[1].to_f32())) } else { .None } }
 
 /// What to write down, or empty while a connection has not said what it shows.
 pub fn App.kept(a: App) -> str {

@@ -1,15 +1,15 @@
 namespace desk.app
 
-fn pane_no(id: u32) -> bphux.state.PaneId { bphux.state.PaneId.local(id) }
+priv fn pane_no(id: u32) -> bphux.state.PaneId { bphux.state.PaneId.local(id) }
 
 /// The first session is attached and shows panes 1 and 2. The first has the keyboard.
-fn typing_app() -> App {
+priv fn typing_app() -> App {
     let a = app_with("")
     attached(mut a, 0, [1, 2])
     a
 }
 
-fn attached(mut a: App, n: u64, ids: [u32]) {
+pub fn attached(mut a: App, n: u64, ids: [u32]) {
     a.lines[n].core.placed = true
     a.lines[n].core.client.connection = .Attached
     with_panes(mut a, n, ids)
@@ -18,21 +18,21 @@ fn attached(mut a: App, n: u64, ids: [u32]) {
 }
 
 /// Makes the connections that were asked for. None of them has answered.
-fn dialled(mut a: App) {
+priv fn dialled(mut a: App) {
     let had = a.lines.len()
     connect(mut a)
     for n in had..a.lines.len() { a.lines[n].core.placed = false }
     let _ = a.settle()
 }
 
-fn tap(mut a: App, text: str) {
+priv fn tap(mut a: App, text: str) {
     let out = desk.base.Out {}
     out.asks.push(.Type { key: desk.base.text_key(text) })
     a.carry_out(0, mut out)
 }
 
 /// The keys and pastes that left for the server of this line, as `PANE:TEXT`, and no longer wait there.
-fn left(mut a: App, n: u64) -> str {
+pub fn left(mut a: App, n: u64) -> str {
     let out = ""
     let at: u64 = 0
     let frames = a.lines[n].core.out.view_of().to_vec()
@@ -98,7 +98,7 @@ test "a session that is not reached gets nothing later, and says so" {
 }
 
 /// Types once the connection of the first line is lost.
-fn typed_away(mut a: App) {
+priv fn typed_away(mut a: App) {
     a.lines[0].core.client.connection = .Lost { why: "gone", tries: 1 }
     tap(mut a, "a")
     let _ = a.settle()
@@ -107,7 +107,7 @@ fn typed_away(mut a: App) {
 test "keys for a pane that is away wait for that pane and its program" {
     let a = typing_app()
     let key: Vec<u8> = [1]
-    a.lines[0].core.members = [bphux.state.Member { key: key.clone(), session: [9], live: .Some(pane_no(1)), instance: [7], activation: 1 }]
+    a.lines[0].core.members = [bphux.state.Member { key, session: [9], live: .Some(pane_no(1)), instance: [7], activation: 1 }]
     typed_away(mut a)
     assert a.early.len() == 1 && left(mut a, 0) == ""
     // It comes back with another pane in front.

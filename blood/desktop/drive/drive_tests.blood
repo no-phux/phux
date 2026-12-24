@@ -1,12 +1,12 @@
 namespace desk.drive
 
-fn steps_of(text: str) -> Vec<Step> { match read_script(text, false) { .Ok(s) => s.clone(), .Err(_) => [] } }
+priv fn steps_of(text: str) -> Vec<Step> { match read_script(text, false) { .Ok(s) => s.clone(), .Err(_) => [] } }
 
-fn posted(s: Step) -> (u32, u32, i32, i32) {
+priv fn posted(s: Step) -> (u32, u32, i32, i32) {
     if s is .Post { kind, mods, a, b } { (kind, mods, a, b) } else { (0, 0, 0, 0) }
 }
 
-fn done(d: Do) -> (u32, u32, i32, i32) { if d is .Now(step) { posted(step) } else { (0, 0, 0, 0) } }
+priv fn done(d: Do) -> (u32, u32, i32, i32) { if d is .Now(step) { posted(step) } else { (0, 0, 0, 0) } }
 
 test "a script is read line by line, without its comments" {
     assert steps_of("# first\n\ntype ab\nsleep 20\n").len() == 3

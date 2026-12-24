@@ -140,14 +140,14 @@ pub fn main() -> u8 needs { Io } {
 
 /// True when the system will say what it opens the app with. Without that the app works all the same.
 fn started() -> bool needs { native.AppHost } {
-    try { native.AppHost.start()?; true } catch { _ => false }
+    (try native.AppHost.start()) is .Ok(_)
 }
 
 /// Takes all that the system has for the app. The answer is the notices that were clicked.
 fn hear_system(mut a: desk.app.App) -> Vec<str> needs { native.AppHost, std.sys.Fs } {
     let ids: Vec<str> = []
     loop {
-        let got = try { native.AppHost.poll_app_event()? } catch { _ => .None }
+        let got = native.AppHost.poll_app_event() ?? .None
         let .Some(e) = got else { return ids }
         match e {
             .Open { items } => for x in items { a.ask(desk.edge.asked(x)) },

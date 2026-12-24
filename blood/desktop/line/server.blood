@@ -89,7 +89,7 @@ pub fn Server.turn(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io
     s.follow(mut core) || heard
 }
 
-fn Server.dial(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
+pub fn Server.dial(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
     if !s.host.is_empty() { return s.open_door(mut core) }
     let got = try std.os.unix_connect(s.path)
     match move got {
@@ -110,7 +110,7 @@ fn Server.dial(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
 }
 
 /// Says who this is and which session it wants, over a way that is open.
-fn Server.greet(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
+pub fn Server.greet(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
     s.tx.clear()
     let two = std.mem.take(mut core.two)
     // Taking the wheel is one deliberate act: a later attach does not seize it again.
@@ -122,7 +122,7 @@ fn Server.greet(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } 
     true
 }
 
-fn Server.wait(mut s: Server, now_ns: u64) {
+pub fn Server.wait(mut s: Server, now_ns: u64) {
     // Each try to another computer costs a program and a good deal of network.
     s.retry_ns = now_ns + if s.host.is_empty() { std.num.min(RETRY_NS << std.num.min(s.tries, 5), LONGEST_RETRY_NS) } else { RETRY_NS << std.num.min(s.tries, 8) }
     s.tries += 1
@@ -136,7 +136,7 @@ pub fn Server.close(mut s: Server) needs { std.os.Libc } {
     s.shut_door()
 }
 
-fn Server.read(mut s: Server, mut core: bphux.state.Core) -> bool needs { std.os.Libc, std.sys.Clock } {
+pub fn Server.read(mut s: Server, mut core: bphux.state.Core) -> bool needs { std.os.Libc, std.sys.Clock } {
     let until = core.now_ns + TURN_NS
     let heard = false
     s.more = false
@@ -157,7 +157,7 @@ fn Server.read(mut s: Server, mut core: bphux.state.Core) -> bool needs { std.os
     }
 }
 
-fn frames(mut rx: std.bytes.Bytes, mut core: bphux.state.Core, mut typing: bphux.net.Typing) fails { std.Malformed } {
+pub fn frames(mut rx: std.bytes.Bytes, mut core: bphux.state.Core, mut typing: bphux.net.Typing) fails { std.Malformed } {
     let at: u64 = 0
     while bphux.frame_len(rx, at)? is .Some(n) {
         let kind = rx.view_of()[at + 4]
@@ -169,7 +169,7 @@ fn frames(mut rx: std.bytes.Bytes, mut core: bphux.state.Core, mut typing: bphux
     rx.consume(at)
 }
 
-fn Server.lose(mut s: Server, mut core: bphux.state.Core, why: str) -> bool needs { std.os.Libc } {
+priv fn Server.lose(mut s: Server, mut core: bphux.state.Core, why: str) -> bool needs { std.os.Libc } {
     s.close()
     s.forget_keys(mut core)
     // One that ends the attach as it should said so first. The socket may close in the same read.
@@ -184,7 +184,7 @@ fn Server.lose(mut s: Server, mut core: bphux.state.Core, why: str) -> bool need
 }
 
 /// The connection broke. The next one asks what came of the keys.
-fn Server.forget_keys(mut s: Server, mut core: bphux.state.Core) {
+priv fn Server.forget_keys(mut s: Server, mut core: bphux.state.Core) {
     s.typing.leaves(mut core.out, false)
     core.out.clear()
     s.typing.lost()
@@ -209,7 +209,7 @@ pub fn Server.send(mut s: Server, mut core: bphux.state.Core) needs { std.os.Lib
 }
 
 /// Goes where the person or the server says: another session, another version of the protocol, away.
-fn Server.follow(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
+pub fn Server.follow(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
     if core.placed && s.fd >= 0 { s.refused = false; s.stands = .Here }
     if core.other_version {
         if s.refused {
@@ -236,7 +236,7 @@ fn Server.follow(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io }
 }
 
 /// Another connection, at once.
-fn Server.again(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
+pub fn Server.again(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
     s.close()
     s.typing.anew()
     s.dial(mut core)

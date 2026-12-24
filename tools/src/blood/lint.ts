@@ -149,9 +149,24 @@ export function written(counts: Counts): string {
   return `{\n${lines.join(",\n")}\n}\n`;
 }
 
-function knownCounts(): Counts {
-  if (!existsSync(KNOWN)) return {};
-  return JSON.parse(readFileSync(KNOWN, "utf8")) as Counts;
+/** Reads `written`, also with a merge conflict in it: the lower count of two is the newer one. */
+export function readCounts(text: string): Counts {
+  const counts: Counts = {};
+  for (const [, file = "", body = "{}"] of text.matchAll(/^ {2}"(.+)": (\{.*\}),?$/gm)) {
+    const rules = JSON.parse(body) as Record<string, number>;
+    const twin = counts[file];
+    const both = Object.entries(rules).flatMap(([rule, count]) => {
+      const least = Math.min(count, twin === undefined ? count : (twin[rule] ?? 0));
+      return least === 0 ? [] : [[rule, least] as const];
+    });
+    counts[file] = Object.fromEntries(both);
+  }
+  return counts;
+}
+
+function knownCounts(): { text: string; counts: Counts } {
+  const text = existsSync(KNOWN) ? readFileSync(KNOWN, "utf8") : written({});
+  return { text, counts: readCounts(text) };
 }
 
 /** Runs the compiler in one place. Answers all it finds there in `files`. */
@@ -201,12 +216,12 @@ export function changedFiles(): string[] {
 
 /** What `files` have more of than is known, as lines to print. Lowers the known counts. */
 function lintLines(files: readonly string[]): string[] {
-  const before = knownCounts();
+  const { text: old, counts: before } = knownCounts();
   const { over, known } = judge(before, files, findingsIn(files));
-  if (written(known) !== written(before)) writeFileSync(KNOWN, written(known));
+  if (written(known) !== old) writeFileSync(KNOWN, written(known));
   return over.map(({ file, line, rule, text }) => {
-    const old = before[file]?.[rule];
-    return `${file}:${line}: ${rule}: ${text}${old === undefined ? "" : ` (${old} here are known)`}`;
+    const some = before[file]?.[rule];
+    return `${file}:${line}: ${rule}: ${text}${some === undefined ? "" : ` (${some} here are known)`}`;
   });
 }
 

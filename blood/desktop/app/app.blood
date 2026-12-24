@@ -113,22 +113,22 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
 
 /// Gives the keyboard to what is open now, where `top` was. A press gave it to what it hit; while nothing is
 /// open over the panes they share one node.
-fn App.give_keys(a: App, w: u64, top: Option<desk.base.Over>, mut cmds: ui.Cmds<Event>) {
+priv fn App.give_keys(a: App, w: u64, top: Option<desk.base.Over>, mut cmds: ui.Cmds<Event>) {
     if a.windows[w].closed { return }
     let now = a.windows[w].top()
     if now is .None { cmds.focus(keyboard()) }
     if now is .Some(o) { if now != top { cmds.focus(over_keys(o)) } }
 }
 
-fn App.over_of(a: App, win: u32) -> Option<desk.base.Over> { if a.window(win) is .Some(w) { a.windows[w].top() } else { .None } }
+pub fn App.over_of(a: App, win: u32) -> Option<desk.base.Over> { if a.window(win) is .Some(w) { a.windows[w].top() } else { .None } }
 
-fn App.heard(mut a: App, w: u64, to: Asker, move news: desk.base.News) {
+pub fn App.heard(mut a: App, w: u64, to: Asker, move news: desk.base.News) {
     let out = desk.base.Out {}
     a.windows[w].heard(to.area, move news, mut out)
     a.carry_out(w, mut out)
 }
 
-fn App.told(mut a: App, w: u64, move msg: Msg) {
+pub fn App.told(mut a: App, w: u64, move msg: Msg) {
     let out = desk.base.Out {}
     match move msg {
         .Window { info } => {
@@ -145,7 +145,7 @@ fn App.told(mut a: App, w: u64, move msg: Msg) {
 }
 
 /// Does what an area asked for, and what that asks for in turn.
-fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
+pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
     let i: u64 = 0
     let win = a.windows[w].id
     while i < out.asks.len() && i < 1000 {
@@ -206,7 +206,7 @@ fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
 }
 
 /// A click on a notice: go to the question's pane, or open the waiting list if it was an approval.
-fn App.open_notice(mut a: App, id: str) {
+priv fn App.open_notice(mut a: App, id: str) {
     let w = a.front() ?? { return }
     for item in a.windows[w].facts.waiting {
         if item.id == id && item.place.pane is .Some(_) {
@@ -220,19 +220,19 @@ fn App.open_notice(mut a: App, id: str) {
 }
 
 /// Where that connection is. None for one that another has taken the place of.
-fn App.line(a: App, id: desk.base.LineId) -> Option<u64> { a.lines.find_index({ l => l.id == id }) }
+pub fn App.line(a: App, id: desk.base.LineId) -> Option<u64> { a.lines.find_index({ l => l.id == id }) }
 
-fn App.numbered(a: App, n: u32) -> Option<u64> { a.lines.find_index({ l => l.id.n == n }) }
+pub fn App.numbered(a: App, n: u32) -> Option<u64> { a.lines.find_index({ l => l.id.n == n }) }
 
-fn App.window(a: App, id: u32) -> Option<u64> { a.windows.find_index({ w => w.id == id }) }
+pub fn App.window(a: App, id: u32) -> Option<u64> { a.windows.find_index({ w => w.id == id }) }
 
 /// The window with the focus, or the last one.
-fn App.front(a: App) -> Option<u64> {
+pub fn App.front(a: App) -> Option<u64> {
     if a.windows.is_empty() { return .None }
     .Some(a.windows.find_index({ w => w.facts.window.focused }) ?? a.windows.len() - 1)
 }
 
-fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
+pub fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
     let where: Option<desk.base.PaneRef> = if on is .Some(_) { on.clone() } else { a.windows[w].facts.focus.clone() }
     let does = act.clone()
     let known = desk.base.find_command(a.windows[w].facts.commands, act.name)
@@ -256,7 +256,7 @@ fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.Pane
     a.perform(n, if where is .Some(p) { .Some(p.pane.clone()) } else { .None }, does)
 }
 
-fn App.perform(mut a: App, n: u64, pane: Option<bphux.state.PaneId>, does: bphux.input.Named) {
+pub fn App.perform(mut a: App, n: u64, pane: Option<bphux.state.PaneId>, does: bphux.input.Named) {
     if bphux.input.perform(a.lines[n].core.client, pane, a.shared, .None, does) is .Some(action) { a.lines[n].core.act(action) }
 }
 
