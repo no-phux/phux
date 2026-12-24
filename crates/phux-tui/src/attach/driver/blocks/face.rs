@@ -28,7 +28,7 @@ use super::open::Opens;
 use super::pane::Pane;
 use super::person::Person;
 use super::point::Drag;
-use super::sessions::Sessions;
+use super::sessions::{Sessions, Way};
 use super::{Left, Place, broken};
 use crate::attach::driver::keyboard;
 use crate::attach::driver::terminal::{RawModeGuard, install_panic_hook_once};
@@ -75,6 +75,7 @@ enum Next {
     Told,
     Draw,
     Back(Back),
+    Went(Way),
     /// A new block was waited for long enough.
     Late,
     /// The bar is to be looked at.
@@ -210,6 +211,11 @@ impl Face {
             if let Some(left) = self.over(done)? {
                 break left;
             }
+            if self.sessions.is_lost() {
+                escape = None;
+                done = self.leave_out(&mut input, &mut parser).await;
+                continue;
+            }
             let due = self.due;
             let is_away = self.away.is_some();
             let late = self.opens.as_ref().map(|opens| opens.until);
@@ -224,6 +230,7 @@ impl Face {
             let next = tokio::select! {
                 heard = self.link.next(), if !is_away => Next::Heard(heard),
                 back = back => Next::Back(back),
+                way = self.sessions.next() => Next::Went(way),
                 read = input.read(&mut typed) => match read? {
                     0 => Next::Told,
                     n => Next::Typed(n),
@@ -240,6 +247,7 @@ impl Face {
                 Next::Draw => self.draw().map(|()| None),
                 Next::Heard(message) => self.heard(message).await,
                 Next::Back(back) => self.back(back).await,
+                Next::Went(way) => self.went(way).await,
                 Next::Tick => {
                     self.tick();
                     Ok(None)
@@ -339,7 +347,8 @@ impl Face {
 
     async fn settled(&mut self) -> Result<Option<Left>, Fault> {
         self.ask_to_copy();
-        Ok((!self.settle().await?).then_some(Left::Empty))
+        let is_over = !self.settle().await? && !self.sessions.is_going();
+        Ok(is_over.then_some(Left::Empty))
     }
 
     async fn heard(&mut self, message: Result<ToClient, LinkError>) -> Result<Option<Left>, Fault> {
@@ -351,6 +360,11 @@ impl Face {
         }
         self.hear(message).await?;
         self.follow_commands();
+        self.go_on().await
+    }
+
+    /// Go on with what was typed for what is here now.
+    pub(super) async fn go_on(&mut self) -> Result<Option<Left>, Fault> {
         let mut held = self.landed();
         held.extend(self.sessions.held());
         if held.is_empty() {
@@ -372,7 +386,9 @@ impl Face {
             pane.unlink();
         }
         self.opens = None;
-        self.sessions.stay();
+        if self.sessions.is_going() {
+            self.stay("The server went away.".to_owned());
+        }
         self.asked.clear();
         let Place {
             socket,
@@ -486,7 +502,7 @@ impl Face {
         Ok(())
     }
 
-    async fn typed(&mut self, events: Vec<InputEvent>) -> Result<Option<Left>, Fault> {
+    pub(super) async fn typed(&mut self, events: Vec<InputEvent>) -> Result<Option<Left>, Fault> {
         for event in events {
             if let InputEvent::Focus(focus) = &event {
                 self.person.says.focus(*focus);
