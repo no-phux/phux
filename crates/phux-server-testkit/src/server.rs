@@ -5,6 +5,8 @@ use phux_protocol::wire::frame::FrameKind;
 use phux_protocol::wire::info::SessionSnapshot;
 use phux_server::policy::PolicyEngine;
 use phux_server::{LaunchCommand, ServerConfig, ServerError, ServerRuntime};
+use std::io::Write as _;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tempfile::TempDir;
@@ -109,6 +111,7 @@ impl<'a> ServerBuilder<'a> {
                     let _ = rx.await;
                 })
                 .await
+                .inspect_err(print_end)
         });
         (tx, handle)
     }
@@ -149,7 +152,30 @@ pub fn spawn_server_with_seed_cmd(
 
 /// Explicit test composition with the production Terminal implementation.
 pub fn terminal_server(cfg: ServerConfig) -> ServerRuntime {
+    if let Some(dir) = cfg.socket_path.parent() {
+        keep_private(dir);
+    }
     ServerRuntime::new(cfg, std::sync::Arc::new(phux_terminal::TerminalEngine))
+}
+
+/// Most tests never read the server's result, and only see that no socket comes.
+fn print_end(error: &ServerError) {
+    // A failing test shows its stderr. If this can't be written, nothing is lost.
+    let _ = writeln!(std::io::stderr(), "the test server ended: {error}");
+}
+
+/// Closes `dir` to other users if they may write to it, unless it is sticky.
+/// A test makes its directory with the umask it was started with, and the
+/// server refuses a socket where others could swap it.
+fn keep_private(dir: &Path) {
+    let Ok(meta) = std::fs::metadata(dir) else {
+        return;
+    };
+    let mode = meta.permissions().mode();
+    if mode & 0o022 != 0 && mode & 0o1000 == 0 {
+        // If this fails, the server says what is wrong with the directory.
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+    }
 }
 
 /// Configure `cfg` to seed panes with a real PTY running `cmd`.

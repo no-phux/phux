@@ -67,6 +67,8 @@ Not applicable:
 
 - `automation_e2e::controller_client_e2e::watch_json_distinguishes_tui_cli_and_mcp`: expects the Rust client's own name; this client says bphux.
 - `lifecycle_e2e::failure_ux_e2e::attaching_a_missing_session_names_phux_new`: `phux` refuses before it starts a client.
+- `terminal_e2e::ending_signals_e2e::a_later_signal_leaves_in_order`: expects the questions the Rust client asks the terminal before it leaves.
+- `terminal_e2e::ending_signals_e2e::a_signal_right_after_the_entry_gives_the_terminal_back`: not measured with this client yet; it can judge, so the next record should move it up.
 - `terminal_e2e::quic_restore_e2e`: attaches over QUIC; the Blood client only speaks to a local socket.
 - `terminal_e2e::ending_signals_e2e`: waits for the questions the Rust client asks the terminal on its way out; `blood-exits` sends this one the same signals.
 - `terminal_e2e::native_e2e`: `phux native`, a client of its own with no chrome.

@@ -19,6 +19,7 @@ mod history;
 mod input;
 mod life;
 mod open;
+mod person;
 mod place;
 mod server;
 mod watch;

@@ -201,6 +201,7 @@ impl Desk {
             return;
         };
         self.flush_closed_tabs();
+        self.send_held_answer();
         closed(&key);
         if !others && let Some(main) = main_app() {
             main.update(|main, tx| {

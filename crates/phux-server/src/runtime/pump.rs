@@ -33,15 +33,24 @@ pub(super) enum MailboxForward {
     Full,
 }
 
-/// Offer `frame` to `out_tx` without waiting for capacity.
-pub(super) fn try_send_frame(
+/// Offer `frame` to `out_tx`, waiting for capacity until `room_until` at most.
+pub(super) async fn send_frame(
     out_tx: &tokio::sync::mpsc::Sender<Outbound>,
     frame: FrameKind,
+    room_until: Option<std::time::Instant>,
 ) -> MailboxForward {
-    match out_tx.try_send(Outbound::Frame(frame)) {
-        Ok(()) => MailboxForward::Sent,
-        Err(TrySendError::Closed(_)) => MailboxForward::Closed,
-        Err(TrySendError::Full(_)) => MailboxForward::Full,
+    let frame = match out_tx.try_send(Outbound::Frame(frame)) {
+        Ok(()) => return MailboxForward::Sent,
+        Err(TrySendError::Closed(_)) => return MailboxForward::Closed,
+        Err(TrySendError::Full(frame)) => frame,
+    };
+    let Some(until) = room_until else {
+        return MailboxForward::Full;
+    };
+    match tokio::time::timeout_at(until.into(), out_tx.send(frame)).await {
+        Ok(Ok(())) => MailboxForward::Sent,
+        Ok(Err(_)) => MailboxForward::Closed,
+        Err(_) => MailboxForward::Full,
     }
 }
 
@@ -199,6 +208,9 @@ pub(super) struct PumpGeneration {
     screens: Option<Screens>,
     /// Output bytes since the start of the current [`FLOOD_WINDOW`].
     burst: (std::time::Instant, usize),
+    /// The generation replaced one that had no gap: the pane has another size,
+    /// and the client did not fall behind.
+    resized: bool,
 }
 
 impl PumpGeneration {
@@ -213,6 +225,7 @@ impl PumpGeneration {
             published_at: std::time::Instant::now(),
             screens: None,
             burst: (std::time::Instant::now(), 0),
+            resized: false,
         }
     }
 
@@ -250,6 +263,16 @@ impl PumpGeneration {
     /// The stream is back on raw output.
     pub(super) const fn leave_screens(&mut self) {
         self.screens = None;
+    }
+
+    /// Until when a full mailbox is no gap. A window of another size gives
+    /// every pane a new screen at once, more than the mailbox holds: its
+    /// being full then says nothing of the client, and a pane that printed
+    /// meanwhile would be drawn twice.
+    pub(super) fn room_until(&self) -> Option<std::time::Instant> {
+        self.resized
+            .then(|| self.published_at + STALE_OUTPUT_BUDGET)
+            .filter(|until| *until > std::time::Instant::now())
     }
 
     /// How stale a chunk read at `read_at` is: the time since the later of
@@ -369,7 +392,7 @@ impl PumpGeneration {
         self.published_cut = base_seq;
         self.last_forwarded_seq = base_seq;
         self.generation_active = true;
-        self.gap = None;
+        self.resized = self.gap.take().is_none();
         self.published_at = std::time::Instant::now();
     }
 }
