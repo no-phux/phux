@@ -97,7 +97,7 @@ jobs:
           shopt -s nullglob extglob
           case "$SUITE" in
             shell) files=(pkg/ui/@(linux_shell|window_host|host_quick_wins|xim|drop)_tests.blood pkg/ui/window/*_tests.blood) ;;
-            terminal) files=(pkg/ui/terminal/*_tests.blood) ;;
+            terminal) files=(pkg/ui/terminal/*_tests.blood pkg/vt/*snapshot*_tests.blood) ;;
             rest) files=(pkg/ui/!(linux_shell|window_host|host_quick_wins|xim|drop)_tests.blood) ;;
           esac
           "$blood" test "${files[@]}" >"$RUNNER_TEMP/log" 2>&1 || true
