@@ -67,7 +67,7 @@ fn drain_ready_into_batch(
     batch: &mut BytesMut,
     ends: &mut Vec<usize>,
 ) -> Option<String> {
-    for _ in 1..MAX_WRITE_COALESCE {
+    for _ in ends.len()..MAX_WRITE_COALESCE {
         let Ok(mut next) = rx.try_recv() else {
             return None;
         };
@@ -85,13 +85,39 @@ fn drain_ready_into_batch(
 /// held by a request that blocks mid-dispatch.
 const CORK_LIMIT: std::time::Duration = std::time::Duration::from_millis(2);
 
-/// Wait, at most [`CORK_LIMIT`], until the reader has dispatched every
-/// request it had buffered, so their replies share one write. A lone request
-/// never corks, so it adds no latency.
-async fn burst_dispatched(cork: &mut tokio::sync::watch::Receiver<bool>) {
-    if *cork.borrow() {
-        let _ = tokio::time::timeout(CORK_LIMIT, cork.wait_for(|corked| !corked)).await;
+/// Take messages into the batch, at most [`CORK_LIMIT`], until the reader has
+/// dispatched every request it had buffered, so their replies share one write.
+/// A lone request never corks, so it adds no latency. The mailbox is emptied
+/// meanwhile: a full one says that the client is behind, and costs it a new
+/// screen of every pane that prints.
+async fn gather_burst(
+    cork: &mut tokio::sync::watch::Receiver<bool>,
+    rx: &mut tokio::sync::mpsc::Receiver<Outbound>,
+    generation_fence: &mut OutboundGenerationFence,
+    compression: Compression,
+    scratch: &mut BytesMut,
+    batch: &mut BytesMut,
+    ends: &mut Vec<usize>,
+) -> Option<String> {
+    if !*cork.borrow() {
+        return None;
     }
+    let dispatched = tokio::time::timeout(CORK_LIMIT, cork.wait_for(|corked| !corked));
+    tokio::pin!(dispatched);
+    while ends.len() < MAX_WRITE_COALESCE {
+        let mut next = tokio::select! {
+            biased;
+            _ = &mut dispatched => return None,
+            next = rx.recv() => next?,
+        };
+        if !generation_fence.admits(&mut next) {
+            continue;
+        }
+        if let Some(message) = encode_into_batch(next, compression, scratch, batch, ends) {
+            return Some(message);
+        }
+    }
+    None
 }
 
 /// How a writer learns that its connection's authority was withdrawn.
@@ -366,10 +392,21 @@ pub(super) async fn writer_task<W: FrameWriter>(
         let compression = Compression::from_u8(compression.load(Ordering::Relaxed));
         let mut terminal_message =
             encode_into_batch(message, compression, &mut scratch, &mut buf, &mut ends);
+        if terminal_message.is_none()
+            && let Some(cork) = cork.as_mut()
+        {
+            terminal_message = gather_burst(
+                cork,
+                &mut rx,
+                &mut generation_fence,
+                compression,
+                &mut scratch,
+                &mut buf,
+                &mut ends,
+            )
+            .await;
+        }
         if terminal_message.is_none() {
-            if let Some(cork) = cork.as_mut() {
-                burst_dispatched(cork).await;
-            }
             terminal_message = drain_ready_into_batch(
                 &mut rx,
                 &mut generation_fence,
