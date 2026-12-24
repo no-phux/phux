@@ -123,7 +123,8 @@
     "small-terminal": true,
     "bar-widgets": true,
     "theme-colour": true,
-    "take-the-keyboard": true
+    "take-the-keyboard": true,
+    "a-picture": true
   },
   "suites": {
     "automation_e2e::send_keys_e2e::send_submit_counts_events_before_a_tagged_pane_times_out": true,
@@ -143,6 +144,12 @@
     "terminal_e2e::far_host_e2e::another_certificate_ends_the_reconnect_at_once": true,
     "terminal_e2e::far_host_e2e::a_wrong_token_or_certificate_never_attaches": true,
     "terminal_e2e::far_host_e2e::an_attach_works_after_one_that_was_killed": true,
+    "terminal_e2e::far_host_e2e::a_key_goes_to_a_session_of_another_machine_and_back": true,
+    "terminal_e2e::far_links_e2e::a_link_to_a_port_of_another_machine_opens_once_the_port_is_here": true,
+    "terminal_e2e::far_links_e2e::a_pane_of_another_machine_signs_with_a_key_of_this_one_after_a_yes": true,
+    "terminal_e2e::far_links_e2e::no_agent_is_served_unasked_and_a_missing_one_holds_nothing_up": true,
+    "terminal_e2e::far_links_e2e::the_process_that_serves_the_agent_fails_safely_and_ends_with_the_client": true,
+    "terminal_e2e::far_ssh_e2e::a_changed_host_key_ends_the_reconnect_at_once": true,
     "terminal_e2e::fleet_sidebar_e2e::deferred_peer_sweep_still_describes_the_spaces_roster": true,
     "terminal_e2e::ghostty_theme_e2e::an_installed_ghostty_theme_paints_the_chrome": true,
     "terminal_e2e::notice_expiry_e2e::a_notice_expires_while_a_pane_keeps_printing": true,

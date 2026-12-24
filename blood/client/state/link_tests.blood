@@ -89,12 +89,32 @@ test "a window too small for the site's name cannot agree" {
     assert c.opening is .None && c.client.overlay is .Some(_)
 }
 
-test "a link back to the machine it was made on is known" {
-    for there in ["http://localhost:3000/", "http://127.0.0.1:8080/a", "http://[::1]:80/", "http://app.localhost:5173/",
-        "https://id.example/auth?redirect_uri=http%3A%2F%2Flocalhost%3A8085%2Fback", "https://id.example/a?redirect_uri=http://127.0.0.1:1/"] {
-        assert stays_there(there)
+test "a link back to the machine it was made on says which port it needs" {
+    let sign_in = "https://id.example/auth?client=a&redirect_uri=http%3A%2F%2Flocalhost%3A8085%2Fback"
+    let cases: Vec<(str, u16, str)> = [("http://localhost:3000/", 3000, "http://localhost:3000/"), ("http://localhost/", 80, "http://localhost/"), ("https://localhost/", 443, "https://localhost/"),
+        ("http://app.localhost:5173/a?b=c#d", 5173, "http://app.localhost:5173/a?b=c#d"), ("http://127.1.2.3:8080/a", 8080, "http://127.0.0.1:8080/a"),
+        ("http://0.0.0.0:8000/", 8000, "http://localhost:8000/"), ("http://[::1]:81/", 81, "http://[::1]:81/"), ("http://[::]:81/", 81, "http://localhost:81/"), (sign_in.clone(), 8085, sign_in.clone())]
+    for (url, port, opens) in cases {
+        let w = way_back(url) ?? { std.test.assert_eq(url, "nothing", "a port"); return }
+        std.test.assert_eq(url, w.url, opens)
+        assert w.port == port && w.returns == (url == sign_in)
     }
-    for elsewhere in ["https://id.example/", "http://127.example/", "https://localhost.example/", "https://id.example/a?redirect_uri=https%3A%2F%2Fapp.example%2F"] {
-        assert !stays_there(elsewhere)
+    for elsewhere in ["https://id.example/", "http://127.example/", "https://localhost.example/", "https://id.example/?q=http%3A%2F%2Flocalhost%3A1%2F",
+        "https://id.example/a?redirect_uri=https%3A%2F%2Fapp.example%2F", "https://id.example/a?redirect_uri=http%3A%2F%2F0.0.0.0%3A8%2F", "https://id.example/a?next=http%3A%2F%2Flocalhost%2F"] {
+        assert way_back(elsewhere) is .None
+    }
+}
+
+test "on another machine a yes asks for the port too, and the question says so" {
+    let cases: Vec<(str, str, u64)> = [("", "", 0), ("mini", "", 5173), ("mini", "edge", 0)]
+    for (away, host, port) in cases {
+        let c = a_core()
+        c.now_ns = 5000000000
+        c.client.away = away.clone()
+        c.asks_link(PaneId { host: host.clone(), id: 1 }, 7, "http://0.0.0.0:5173/")
+        assert c.client.overlay is .Some(.Link { link }) && link.note.contains("port 5173 on this machine. Opening it forwards that port from mini first.") == (port > 0)
+        c.now_ns += 2000000000
+        c.act(.LinkOpen)
+        assert c.opening is .Some(o) && o.port == (if port > 0 { .Some(5173) } else { .None }) && o.url == (if port > 0 { "http://localhost:5173/" } else { "http://0.0.0.0:5173/" })
     }
 }

@@ -33,6 +33,10 @@ linear struct Ui {
     acting: Vec<(u64, bphux.state.PluginRun)> = [],
     actions: u64 = 0,
     talk: Option<Dialogue> = .None,
+    /// The links waiting for a port of the server's machine, and the ports that are here.
+    awaited: Vec<Awaited> = [],
+    agent: Serving = Serving {},
+    ports: Vec<u16> = [],
     renew: Renew = .No,
     /// The project groups folded in the sidebar.
     folded: Vec<str> = [],
@@ -213,6 +217,12 @@ fn Ui.read(mut ui: Ui, bytes: [u8], mut core: bphux.state.Core) {
         if e is .CursorShape { code } { ui.asked.shape = code }
         if e is .SchemeChanged { core.tty.push_str(ASK_COLORS); ui.asked.ask(core.now_ns); ui.dirty = true }
     }
+}
+
+/// Leaves word for the launcher, which attaches there once this client has ended.
+fn Ui.hand_off(ui: Ui, host: str, session: str) -> bool needs { std.sys.Fs } {
+    if ui.far.handoff.is_empty() { return false }
+    try { std.sys.Fs.write_atomic(ui.far.handoff, std.bytes.of_str("${host}\n${session}"))?; true } catch { std.sys.IoError { .. } => false }
 }
 
 /// `rgb:ffff/8080/0000`, with one to four digits a part.

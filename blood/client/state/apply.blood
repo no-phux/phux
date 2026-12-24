@@ -3,6 +3,11 @@ namespace bphux.state
 
 /// Applies one frame: `kind` and the body after it.
 pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
+    if kind == bphux.PACKED {
+        let inner = bphux.unpacked(body)?
+        c.apply(inner[0], inner[1..])?
+        return
+    }
     if kind != bphux.EVENT { c.touched = true }
     if c.two is .Some(_) { c.touched = true; c.frame_two(kind, body)?; return }
     if kind == bphux.ATTACHED { c.attached(body)? }
@@ -212,6 +217,13 @@ fn Core.event(mut c: Core, body: [u8]) fails { std.Malformed } {
         if tag == 0x09 { c.asked(i, v) } else if v.len() > 0 && v[0] == 0 { c.wants_clipboard(id) } else { c.program_copy(id, bphux.read_opt_text(v, mut from)?) }
         return
     }
+    if tag == 0x21 {
+        let pane: Option<PaneId> = match bphux.pane_field(body, 1) { .Some(p) => .Some(p), .None => .None }
+        let from: u64 = 0
+        let request = bphux.read_uint(v, mut from, 8)?
+        c.agent_asked(move pane, request, bphux.read_block(v, mut from)?)
+        return
+    }
     if tag == 0x22 {
         let .Some(id) = bphux.pane_field(body, 1) else { return }
         let from: u64 = 0
@@ -354,7 +366,7 @@ fn Core.refused(mut c: Core, move why: Why, stale: bool, text: str) {
             c.place()
             c.say(.Failure, "Could not change the layout: ${text}")
         },
-        .Create { .. } => c.say(.Failure, "Could not open a pane: ${text}"),
+        .Create { .. } => { c.say(.Failure, "Could not open a pane: ${text}"); c.never_landed() },
         .Record { .. } | .Machine | .ProjectTag | .Gone | .Talk | .Popup { .. } | .Asked { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } => {},
         .FindPanes { run } => {
             if run != c.finding_run { return }

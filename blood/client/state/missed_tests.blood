@@ -35,7 +35,7 @@ fn names(mut c: Core, n: u32) {
 /// A core that asked for a box, and the number of that request.
 fn asking() -> (Core, u32) {
     let c = a_core()
-    c.act(.Popup { command: "make", cwd: "/tmp" })
+    c.act(.Popup { command: "make", cwd: "/tmp", host: "" })
     let n = c.request
     (c, n)
 }

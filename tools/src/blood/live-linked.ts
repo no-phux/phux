@@ -15,7 +15,12 @@ shell = "/bin/sh"
 "F5" = { action = "new-tab", host = "edge" }
 "F6" = { action = "new-tab" }
 "F7" = { action = "split-pane", direction = "vertical" }
+"F8" = { action = "popup", host = "edge", command = "echo box-$(basename \${HOME%/home}); read a; exit $a" }
+"F9" = { action = "popup", command = "echo box-$(basename \${HOME%/home}); read a; exit $a" }
 `;
+
+/** The end of a folder: a whole path could be broken over two lines. */
+const tail = (dir: string): string => basename(dir);
 
 export async function linkedCheck(
   client: string,
@@ -64,6 +69,7 @@ export async function linkedCheck(
     await step("attached to a hub", () => text().includes("Your session is live"));
     keys("Enter");
     const first = all();
+    const box = (): boolean => /[╭┌].*[╮┐]/.test(text());
 
     keys("F5");
     // Hubs so far link their satellites in libghostty's own form, which this client does not read.
@@ -78,7 +84,26 @@ export async function linkedCheck(
     await Bun.sleep(700);
     // Only the last part of its folder, since a long path would wrap.
     keys("clear; echo home=$(basename ${HOME%/home})", "Enter");
-    await step("and typing reaches it there", () => text().includes(`home=${basename(edge.dir)}`));
+    await step("and typing reaches it there", () => text().includes(`home=${tail(edge.dir)}`));
+    const alone = all();
+    for (const [key, where] of [
+      ["F8", "that names the machine"],
+      ["F9", "over its pane"],
+    ] as const) {
+      keys(key);
+      await step(
+        `a popup ${where} runs there`,
+        () => box() && text().includes(`box-${tail(edge.dir)}`),
+      );
+      keys("0", "Enter");
+      await step("and goes when it ends well", () => !box() && all() === alone);
+    }
+    keys("F8");
+    await step("another popup there", box);
+    keys("3", "Enter");
+    await step("fails and stays to say so", () => text().includes("exited 3"));
+    keys("q");
+    await step("until a key", () => !box());
     const second = all();
     keys("F7");
     await step("a split of its pane is there too", () => all() > second);

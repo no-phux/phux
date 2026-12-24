@@ -36,6 +36,13 @@ fn Link.block_of(l: Link, stream: u64) -> Option<Key> {
     .None
 }
 
+/// How many keys and pastes still wait for a view, and go with this connection.
+pub fn Link.unopened(l: Link) -> u64 {
+    let n: u64 = 0
+    for x in l.looks { for h in x.held { if h.0 == TYPED || h.0 == PASTED { n += 1 } } }
+    n
+}
+
 fn Link.end(mut l: Link, block: Key) {
     let .Some(i) = l.look_at(block) else { return }
     l.looks[i].view = .Over

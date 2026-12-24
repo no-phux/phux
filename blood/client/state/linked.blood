@@ -67,11 +67,12 @@ fn Core.berth_pane(mut c: Core, id: PaneId, move berth: Berth) {
 
 /// The machine answered with a new pane, or did not.
 fn Core.spawned_far(mut c: Core, host: str, move berth: Berth, pane: Option<PaneId>, why: str) {
-    if pane is .Some(id) { c.berth_pane(id, move berth) } else { c.say(.Warning, "could not open a pane on ${one_line(host)}: ${why}") }
+    if pane is .Some(id) { c.berth_pane(id, move berth) } else { c.say(.Warning, "could not open a pane on ${one_line(host)}: ${why}"); c.never_landed() }
 }
 
 /// The pane is here: the layout takes it in.
 fn Core.berthed(mut c: Core, id: PaneId, berth: Berth) {
+    if c.is_popup(id) { return }
     if c.entry_of(id) is .Some(_) { let _ = c.focus_pane(id); return }
     c.want = .Some(id.clone())
     let e = DocEntry { entry: c.fresh_id(), far: .Some(id.clone()) }
@@ -87,6 +88,7 @@ fn Core.not_berthed(mut c: Core, id: PaneId, berth: Berth, code: u64, why: str) 
     // A hub passes on what a pane prints as it gets it, and libghostty's own form is not for here.
     let said = if code == CODEC_UNAVAILABLE { "this server passes it on in a form only the other client reads" } else { why.clone() }
     c.say(.Warning, "could not open ${far_name(berth.name, id)} on ${one_line(id.host)}: ${said}")
+    if c.is_popup(id) { c.close_popup(); return }
     if code == UNREACHABLE && !berth.spawned {
         if c.pane_at(id) is .Some(i) { c.client.panes[i].down = true }
         c.ask_far_ns = c.now_ns + ASK_AGAIN_NS
@@ -94,6 +96,7 @@ fn Core.not_berthed(mut c: Core, id: PaneId, berth: Berth, code: u64, why: str) 
         return
     }
     if c.entry_of(id) is .None { c.client.panes.retain { p => p.id != id } }
+    c.never_landed()
     // Nothing shows what this client started, so it is ended.
     if berth.spawned { let n = c.ask(.Gone); bphux.kill_pane(mut c.out, n, id) }
 }

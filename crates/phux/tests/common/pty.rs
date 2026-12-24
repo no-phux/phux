@@ -182,8 +182,12 @@ impl PtyAttach {
             .expect("resize client PTY");
     }
 
+    pub fn pid(&self) -> u32 {
+        self.child.process_id().expect("client pid")
+    }
+
     pub fn signal(&self, signal: i32) {
-        super::signal(self.child.process_id().expect("client pid"), signal).expect("signal client");
+        super::signal(self.pid(), signal).expect("signal client");
     }
 
     pub fn send(&mut self, bytes: &[u8]) {

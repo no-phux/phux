@@ -7,13 +7,16 @@ fn draw_popup(mut f: Frame, t: Theme, c: bphux.state.Client, area: bphux.state.R
     if outer.w < 2 || outer.h < 2 { return }
     // Whatever cursor a pane below has is not where the keyboard goes.
     f.cursor = .None
-    let title = up.title.clone()
+    let how = ""
     let shown = c.pane(up.pane)
     if shown is .Some(p) {
         // A command that failed keeps its last screen until a key.
-        if p.ended is .Some(e) { title.push(" · ${ended_text(bphux.state.Ended { ran_ms: .None, ..e })} · any key") }
+        if p.ended is .Some(e) { how = " · ${ended_text(bphux.state.Ended { ran_ms: .None, ..e })} · any key" }
     }
-    draw_box(mut f, t, outer, if inner.w < 4 { "" } else { clip(title, inner.w - 2) }, "", "")
+    // How it ended is news, and a long command is not.
+    let room = if inner.w < 4 { 0 } else { inner.w - 2 }
+    let title = "${clip(up.title, room - std.num.min(room, width(how)))}${how}"
+    draw_box(mut f, t, outer, clip(title, room), "", "")
     f.fill(inner, vt.Style.default())
     let .Some(p) = shown else { return }
     if !p.replica.drawable() { return }

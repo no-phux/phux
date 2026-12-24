@@ -1,0 +1,59 @@
+/// Ports of the server's machine, brought here for links that need them. `phux forward` does it, for
+/// as long as this client runs.
+namespace bphux.net
+
+/// A forward is known by its port.
+const FORWARDS: u64 = 2000000000
+/// How long one may take to listen: with ssh it logs in first.
+const LISTEN_NS: u64 = 15000000000
+
+/// Its first line says that it listens. It ends when the input of this script does, which is when
+/// this client ends, however it ends. That input is kept as 3: some shells give what runs in the
+/// background an empty one.
+const FORWARD: str = "exec 3<&0; \"$0\" forward -L \"$1\" \"--remote=$2\" </dev/null 3<&- & f=$!; exec >/dev/null; { cat <&3; kill \"$$f\"; } 2>/dev/null & exec 3<&-; wait \"$$f\""
+
+/// A link that waits for its port.
+struct Awaited { port: u16, open: bphux.state.Opening }
+
+/// Opens what the person agreed to, now or once its port is here.
+fn Ui.open_for(mut ui: Ui, o: bphux.state.Opening, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Process } {
+    let .Some(port) = o.port else { core.answer_link(o.pane, o.id, open_link(o.url)); return }
+    let tag = FORWARDS + port.to_u64()
+    if ui.ports.contains(port) && ui.jobs.busy(tag) { core.answer_link(o.pane, o.id, open_link(o.url)); return }
+    if !ui.jobs.busy(tag) {
+        let phux = if var("PHUX_BIN").is_empty() { "phux" } else { var("PHUX_BIN") }
+        let argv: Vec<str> = ["/bin/sh", "-c", FORWARD.clone(), phux, "${port}", ui.far.name.clone()]
+        if !ui.jobs.start(Task { tag, argv, limit_ns: LISTEN_NS, errors: true, listens: true }, core.now_ns) {
+            core.say(.Failure, "port ${port} was not forwarded: phux could not be started")
+            core.answer_link(o.pane, o.id, false)
+            return
+        }
+    }
+    ui.awaited.push(Awaited { port, open: o.clone() })
+}
+
+/// Opens the links whose port is here now.
+fn Ui.tend_forwards(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Process } {
+    for a in std.mem.take(mut ui.awaited) {
+        let tag = FORWARDS + a.port.to_u64()
+        if !ui.ports.contains(a.port) {
+            if ui.jobs.hear(tag).is_empty() { ui.awaited.push(a.clone()); continue }
+            ui.jobs.keep(tag)
+            ui.ports.push(a.port)
+        }
+        core.answer_link(a.open.pane, a.open.id, open_link(a.open.url))
+    }
+}
+
+/// A forward that ended is not there for the next link, and what waited for it is not opened.
+fn Ui.forward_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) {
+    let port = (d.tag - FORWARDS).to_u16()
+    ui.ports.retain { p => p != port }
+    let waited = false
+    for a in std.mem.take(mut ui.awaited) {
+        if a.port != port { ui.awaited.push(a.clone()); continue }
+        waited = true
+        core.answer_link(a.open.pane, a.open.id, false)
+    }
+    if waited { core.say(.Failure, "port ${port} was not forwarded: ${if d.late { "${ui.far.name} did not answer in time" } else { failure(d, true) }}") }
+}

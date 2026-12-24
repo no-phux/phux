@@ -178,6 +178,23 @@ fn draw_confirm(mut f: Frame, look: Look, area: bphux.state.Rect, text: str, yes
     draw_buttons(mut f, r, words.2, moved(t, SURFACE, dark_sheet(t), 6, DIM), words.1, loud)
 }
 
+/// "Use your ssh key?". Refuse is on the right and lit until Left moves off it.
+fn draw_sign(mut f: Frame, look: Look, area: bphux.state.Rect, s: bphux.state.SignAsk) {
+    let t = look.theme
+    let r = confirm_box(look, area, s.text, "Sign", "Refuse")
+    let lines = wrapped(s.text, r.w - std.num.min(r.w, 4))
+    draw_dialog(mut f, t, r, "Use your ssh key?")
+    for i in 0..lines.len() {
+        if r.w >= 5 && i + 5 < r.h { let _ = f.write(r.x + 2, r.y + 2 + i, r.x + r.w - 2, lines[i], sheet(t, DIM)) }
+    }
+    let lit = t.selected(t.fg(SELECTION_FG))
+    let plain = moved(t, SURFACE, dark_sheet(t), 6, DIM)
+    draw_buttons(mut f, r, "Sign", if s.yes { lit } else { plain }, "Refuse", if s.yes { plain } else { lit })
+}
+
+/// Its left button is the one that agrees.
+fn Hit.turned(h: Hit) -> Hit { match h { .Answer { yes } => .Answer { yes: !yes }, _ => h } }
+
 /// `text` in lines of at most `w` columns, broken at spaces where it can be.
 fn wrapped(text: str, w: u64) -> Vec<str> {
     let out: Vec<str> = []
