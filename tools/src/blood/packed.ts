@@ -20,6 +20,11 @@ const SESSION = "packed";
 /** After it, a client that fails is not taken for one that could not start. */
 const SETTLED = 2500;
 const LEFT = "\x1b[?1049l";
+/**
+ * PENDIN. The Mac's kernel sets it for every program that goes back to line mode without a flush, as
+ * `stty` does, and takes it away at the next read. It is no setting, and no program can restore it.
+ */
+const KERNELS = process.platform === "darwin" ? 0x2000_0000 : 0;
 
 type Env = Record<string, string>;
 
@@ -49,12 +54,23 @@ async function clientOf(parent: number): Promise<number | undefined> {
   return undefined;
 }
 
+/** What a program must give back. */
+const modes = (terminal: Bun.Terminal): string =>
+  Object.entries({
+    input: terminal.inputFlags,
+    output: terminal.outputFlags,
+    control: terminal.controlFlags,
+    local: terminal.localFlags & ~KERNELS,
+  })
+    .map(([name, flags]) => `${name} ${flags.toString(16)}`)
+    .join(", ");
+
 /** `phux ARGS` on a terminal of its own. */
 class Attach {
   output = "";
   private readonly child: Bun.Subprocess;
   private readonly terminal: Bun.Terminal;
-  private readonly before: number;
+  private readonly before: string;
 
   constructor(home: Home, args: readonly string[], env: Env, program: string) {
     const decoder = new TextDecoder();
@@ -65,7 +81,7 @@ class Attach {
         this.output += decoder.decode(data, { stream: true });
       },
     });
-    this.before = this.terminal.localFlags;
+    this.before = modes(this.terminal);
     this.child = Bun.spawn([program, ...args], {
       env: { ...home.env, ...env },
       cwd: home.folder,
@@ -103,12 +119,18 @@ class Attach {
     if (exited !== code) {
       throw new Failure(`phux exited ${String(exited)}, not ${String(code)}:\n${this.output}`);
     }
-    if (this.terminal.localFlags !== this.before) {
-      throw new Failure("the terminal was not given back");
+    const after = modes(this.terminal);
+    if (after !== this.before) {
+      throw new Failure(`the terminal was not given back: ${this.before}; now ${after}`);
     }
     if (this.output.lastIndexOf(LEFT) < this.output.lastIndexOf("\x1b[?1049h")) {
       throw new Failure("the alternate screen was not left");
     }
+  }
+
+  async close(): Promise<void> {
+    if (this.child.exitCode === null) this.child.kill("SIGKILL");
+    await this.child.exited;
     this.terminal.close();
   }
 }
@@ -222,30 +244,50 @@ function recorded(path: string): void {
   }
 }
 
-async function cases(home: Home, say: (line: string) => void): Promise<void> {
-  const attach = (args: readonly string[], env: Env = {}, program = home.phux) =>
-    new Attach(home, args, env, program);
-  /** Attaches, sees which UI it is, detaches; gives what the terminal was sent. */
+/** Runs every case, also after one that fails, and gives how many failed. */
+async function cases(home: Home, say: (line: string) => void): Promise<number> {
+  let failed = 0;
+  const attempt = async (
+    what: string,
+    args: readonly string[],
+    check: (one: Attach) => Promise<void>,
+    env: Env = {},
+    program = home.phux,
+  ) => {
+    const one = new Attach(home, args, env, program);
+    try {
+      await check(one);
+      say(`ok  ${what}`);
+    } catch (error) {
+      if (!(error instanceof Failure)) throw error;
+      failed += 1;
+      say(`not ok  ${what}: ${error.message}`);
+    } finally {
+      await one.close();
+    }
+  };
+  /** Attaches, sees which UI it is, detaches, and lets `also` look at what came of it. */
   const uses = async (
     ui: string,
     what: string,
     args: readonly string[],
     env: Env = {},
+    also: (said: string) => void = () => {},
     program = home.phux,
   ) => {
-    const one = attach(args, env, program);
-    const drew = (await one.shown()) ? "Blood" : "Rust";
-    if (drew !== ui) throw new Failure(`${what} used the ${drew} UI:\n${one.output}`);
-    await one.detach();
-    say(`ok  ${what}: ${ui}`);
-    return one.output;
+    const check = async (one: Attach) => {
+      const drew = (await one.shown()) ? "Blood" : "Rust";
+      if (drew !== ui) throw new Failure(`this is the ${drew} UI:\n${one.output}`);
+      await one.detach();
+      also(one.output);
+    };
+    await attempt(`${what}: ${ui}`, args, check, env, program);
   };
   const session = ["attach", SESSION];
   await uses("Blood", "phux", []);
   await uses("Blood", "phux attach SESSION", session);
   const first = home.recording("first");
-  await uses("Blood", "phux attach --rec", [...session, "--rec", first]);
-  recorded(first);
+  await uses("Blood", "phux attach --rec", [...session, "--rec", first], {}, () => recorded(first));
   const far = ["attach", "--ssh", "far", SESSION];
   const link = { PHUX_SSH: home.script("ssh", ssh(home.phux, home.env["PHUX_SOCKET"] ?? "")) };
   await uses("Blood", "phux attach --ssh", far, link);
@@ -262,15 +304,18 @@ async function cases(home: Home, say: (line: string) => void): Promise<void> {
   rmSync(directory, { recursive: true });
   writeFileSync(directory, "");
   const reasoned = async (what: string, args: readonly string[], env?: Env, program?: string) => {
-    const said = await uses("Rust", what, args, env, program);
-    const why = said.split("\n").filter((line) => line.includes("the Blood UI cannot start"));
-    if (why.length !== 1) throw new Failure(`not one line with the reason:\n${said}`);
+    const once = (said: string) => {
+      const why = said.split("\n").filter((line) => line.includes("the Blood UI cannot start"));
+      if (why.length !== 1) throw new Failure(`not one line with the reason:\n${said}`);
+    };
+    await uses("Rust", what, args, env, once, program);
   };
   await reasoned("a client that cannot be written", session);
   await reasoned("the same with --ssh", far, link);
   const second = home.recording("second");
-  await uses("Rust", "the same with --rec", [...session, "--rec", second]);
-  recorded(second);
+  await uses("Rust", "the same with --rec", [...session, "--rec", second], {}, () =>
+    recorded(second),
+  );
   rmSync(directory);
 
   if (Bun.which("bwrap") === null) say("not run, without bwrap: a read-only HOME");
@@ -287,24 +332,24 @@ async function cases(home: Home, say: (line: string) => void): Promise<void> {
   await reasoned("the same with --ssh", far, link);
   rmSync(directory, { recursive: true });
 
-  const early = attach(session);
-  await early.crash();
-  await until(
-    () => early.output.includes("using the Rust UI"),
-    () => `word of the crash:\n${early.output}`,
-  );
-  early.output = early.output.slice(early.output.indexOf("using the Rust UI"));
-  if (await early.shown()) throw new Failure("the Rust UI did not take over");
-  await early.detach();
-  say("ok  a client that fails at once: Rust");
-
-  const late = attach(session);
-  await late.shown();
-  await Bun.sleep(SETTLED);
-  await late.crash();
-  await late.ended(1);
-  if (!late.output.includes("PHUX_UI=rust")) throw new Failure(`no way out named:\n${late.output}`);
-  say("ok  a client that fails later gives the terminal back");
+  await attempt("a client that fails at once: Rust", session, async (one) => {
+    await one.crash();
+    await until(
+      () => one.output.includes("using the Rust UI"),
+      () => `word of the crash:\n${one.output}`,
+    );
+    one.output = one.output.slice(one.output.indexOf("using the Rust UI"));
+    if (await one.shown()) throw new Failure("the Rust UI did not take over");
+    await one.detach();
+  });
+  await attempt("a client that fails later gives the terminal back", session, async (one) => {
+    await one.shown();
+    await Bun.sleep(SETTLED);
+    await one.crash();
+    await one.ended(1);
+    if (!one.output.includes("PHUX_UI=rust")) throw new Failure(`no way out named:\n${one.output}`);
+  });
+  return failed;
 }
 
 /** Fails unless ARCHIVE attaches with its own Blood client, and with the Rust UI when it should. */
@@ -327,7 +372,8 @@ export async function packedCheck(archive: string, say: (line: string) => void):
       () => "the server",
     );
     await run([home.phux, "new", "--json", "-s", SESSION, "--", "/bin/sh"], home.env);
-    await cases(home, say);
+    const failed = await cases(home, say);
+    if (failed > 0) throw new Failure(`${String(failed)} cases failed`);
   } finally {
     server?.kill("SIGTERM");
     await server?.exited;
