@@ -296,20 +296,115 @@ fn a_copy_is_for_who_has_the_keyboard_there() {
 /// Nobody is to paste something old without knowing why. Once is enough.
 #[test]
 fn a_refused_copy_is_said_once() -> Tested {
-    for setting in ["deny", "ask"] {
-        let server = configured(&format!("[defaults]\nclipboard-write = \"{setting}\"\n"))?;
-        let script = format!(
-            "printf ready; read go; {COPIES}; read go; {COPIES}; echo; echo twice; exec cat"
-        );
-        let (_client, _, mut desk) = desk_with(&server, quiet(&script));
-        desk.types(b"\r");
-        desk.shows("did not reach the clipboard");
-        desk.types(b"\r");
-        desk.shows("twice");
-        desk.until("it is not said again", |screen| {
-            !screen.iter().any(|line| line.contains("did not reach"))
-        });
-        assert!(!desk.was_written(COPIED));
+    let server = configured("[defaults]\nclipboard-write = \"deny\"\n")?;
+    let script =
+        format!("printf ready; read go; {COPIES}; read go; {COPIES}; echo; echo twice; exec cat");
+    let (_client, _, mut desk) = desk_with(&server, quiet(&script));
+    desk.types(b"\r");
+    desk.shows("did not reach the clipboard");
+    desk.types(b"\r");
+    desk.shows("twice");
+    desk.until("it is not said again", |screen| {
+        !screen.iter().any(|line| line.contains("did not reach"))
+    });
+    assert!(!desk.was_written(COPIED));
+    Ok(())
+}
+
+const QUESTION: &str = "wants to set the clipboard";
+
+/// Allow it, once that is possible.
+fn allows(desk: &mut Desk) {
+    std::thread::sleep(Duration::from_millis(600));
+    desk.types(b"y");
+}
+
+fn asks_no_more(desk: &Desk) {
+    desk.until("no question", |screen| {
+        !screen.iter().any(|line| line.contains(QUESTION))
+    });
+}
+
+/// Copies `one`, `two` and so on, one for each Enter, and says `copied-one`.
+fn copies_each(words: &[(&str, &str)]) -> Opening {
+    let copies = words.iter().map(|(word, base64)| {
+        format!("read go; printf '\\033]52;c;{base64}\\007'; echo copied-{word}; ")
+    });
+    let copies: String = copies.collect();
+    quiet(&format!("printf ready; {copies}exec cat"))
+}
+
+const ONE: &str = "\x1b]52;c;b25l\x07";
+const TWO: &str = "\x1b]52;c;dHdv\x07";
+
+#[test]
+fn a_copy_that_is_asked_about_is_the_persons_choice() -> Tested {
+    let server = configured("[defaults]\nclipboard-write = \"ask\"\n")?;
+    let (_client, _, mut desk) =
+        desk_with(&server, copies_each(&[("one", "b25l"), ("two", "dHdv")]));
+    desk.types(b"\r");
+    desk.shows(QUESTION);
+    assert!(!desk.was_written(ONE));
+    // Enter is for no, unless the person goes to the other button.
+    desk.types(b"\r");
+    asks_no_more(&desk);
+    desk.types(b"\r");
+    desk.shows(QUESTION);
+    allows(&mut desk);
+    asks_no_more(&desk);
+    until("the copy", || desk.was_written(TWO).then_some(()));
+    assert!(!desk.was_written(ONE));
+    assert_eq!(desk.times_written(TWO), 1);
+    desk.detaches();
+    Ok(())
+}
+
+/// The question never takes the place of what the person does. Of what comes
+/// meanwhile only the newest copy is asked about.
+#[test]
+fn of_the_copies_meanwhile_the_newest_is_asked_about() -> Tested {
+    let server = configured("[defaults]\nclipboard-write = \"ask\"\n")?;
+    let (mut client, block, mut desk) =
+        desk_with(&server, copies_each(&[("one", "b25l"), ("two", "dHdv")]));
+    desk.types(b"\x01:");
+    desk.shows("Commands");
+    let typing = client.open_view(block, Some((80, 24)));
+    client.type_in(typing, "\n\n");
+    client.shows(typing, "copied-two");
+    // The palette is still there, and takes what is typed.
+    desk.types(b"split right");
+    desk.shows("split right");
+    assert!(!desk.screen().concat().contains(QUESTION));
+    desk.types(b"\x1b");
+    desk.shows(QUESTION);
+    allows(&mut desk);
+    asks_no_more(&desk);
+    until("the copy", || desk.was_written(TWO).then_some(()));
+    assert!(!desk.was_written(ONE));
+    desk.detaches();
+    Ok(())
+}
+
+/// Nor does it come in copy mode, or between the prefix and its key.
+#[test]
+fn a_copy_is_asked_about_after_copy_mode_and_the_prefix() -> Tested {
+    for begins in [b"\x01[".as_slice(), b"\x01"] {
+        let server = configured("[defaults]\nclipboard-write = \"ask\"\n")?;
+        let (mut client, block, mut desk) = desk_with(&server, copies_each(&[("one", "b25l")]));
+        desk.types(begins);
+        // The keys are read before the copy is made: it takes someone else.
+        std::thread::sleep(Duration::from_millis(200));
+        let typing = client.open_view(block, Some((80, 24)));
+        client.type_in(typing, "\n");
+        client.shows(typing, "copied-one");
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!desk.screen().concat().contains(QUESTION));
+        desk.types(b"\x1b");
+        desk.shows(QUESTION);
+        allows(&mut desk);
+        asks_no_more(&desk);
+        until("the copy", || desk.was_written(ONE).then_some(()));
+        desk.detaches();
     }
     Ok(())
 }
