@@ -4,35 +4,23 @@ namespace desk.list
 
 /// A row is this tall, so a long list can keep the current one in view.
 pub const ROW: f32 = 28.0
+/// Padding, the heading row and the gap under it. The name field sits on a row below this.
+const TOP: f32 = 38.0
 
 pub struct State {
     /// The first row of the tree that the person scrolled to.
     anchor: u64 = 0,
     /// The pane that had the keyboard when they last scrolled. A different one is brought into view.
     seen: Option<desk.base.PaneRef> = .None,
-    /// What is being renamed, and what has been typed.
-    renaming: Option<Edit> = .None,
     fault: str = "",
-}
-
-struct Edit {
-    text: str,
-    what: str,
-    line: desk.base.LineId,
-    session: str,
-    tab: Option<u64> = .None,
-    pane: Option<bphux.state.PaneId> = .None,
 }
 
 pub enum Msg {
     Go { to: desk.base.Place, put: desk.base.Put },
     Run { name: str },
     Scroll { by: i64 },
-    /// Starts a rename of that row.
+    /// Double-click: the same naming as `rename-pane`, in this row.
     Rename { row: u64 },
-    Typed { text: str },
-    /// Return in the rename field.
-    Keep,
     /// Drops the session `from` onto the session `to`, within one computer.
     Drop { from: u64, to: u64 },
 }
@@ -42,7 +30,6 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "show", title: "Show a Session", group: .Session, given: "session" },
         desk.base.Command { name: "show-beside", title: "Show a Session Beside", group: .Session, given: "session" },
         desk.base.Command { name: "show-below", title: "Show a Session Below", group: .Session, given: "session" },
-        desk.base.Command { name: "rename", title: "Rename", group: .Pane, mac: "cmd-shift-r", linux: "ctrl-shift-r" },
         desk.base.Command { name: "list-wider", title: "Wider List", group: .Window },
         desk.base.Command { name: "list-narrower", title: "Narrower List", group: .Window },
     ]
@@ -50,7 +37,8 @@ pub fn commands() -> Vec<desk.base.Command> {
 
 /// Carries out one of this area's commands.
 pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
-    if act.name == "rename" { begin(mut s, f, current(f), mut out); return }
+    let _ = s
+    let _ = on
     if act.name == "list-wider" || act.name == "list-narrower" { width(f, if act.name == "list-wider" { 24.0 } else { -24.0 }, mut out); return }
     let name = desk.base.argument(act, "session")
     for c in f.computers { for x in c.sessions {
@@ -68,12 +56,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
             s.anchor = shift(shown_from(s.anchor, vis, cur, n, s.seen != f.focus), by, vis, n)
             s.seen = f.focus.clone()
         },
-        .Rename { row } => begin(mut s, f, row, mut out),
-        .Typed { text } => if s.renaming is .Some(e) {
-            s.renaming = .Some(Edit { text, what: e.what.clone(), line: e.line, session: e.session.clone(), tab: e.tab, pane: e.pane.clone() })
-            s.fault = ""
-        },
-        .Keep => keep(mut s, mut out),
+        .Rename { row } => name_pane(s, f, all, row, mut out),
         .Drop { from, to } => drop_session(f, all, from, to, mut s, mut out),
     }
 }
@@ -93,9 +76,11 @@ pub struct Row {
     pub session: str = "",
     pub tab: Option<u64> = .None,
     pub pane: Option<bphux.state.PaneId> = .None,
-    /// A session row can be dragged. A pane or a one-pane tab can be renamed.
+    /// A session row can be dragged. A pane row can be named, in place.
     pub drag: bool = false,
-    pub rename: str = "",
+    pub names: bool = false,
+    /// Closed with "Keep it running". Drawn quieter; going to it brings it back.
+    pub dim: bool = false,
 }
 
 /// The rows from top to bottom. A tab with one pane is one row.
@@ -105,14 +90,25 @@ pub fn rows(f: desk.base.Facts) -> Vec<Row> {
         let down = if c.up { "" } else { " offline" }
         out.push(Row { text: "${computer_name(c.name)}${down}", depth: 0, computer: c.name.clone() })
         for s in c.sessions {
-            out.push(Row { text: s.name.clone(), depth: 1, key: s.key.clone(), computer: c.name.clone(), line: s.line, session: s.name.clone(), drag: !s.key.is_empty(), rename: if s.tabs.is_empty() { "" } else { "session" }, to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) })
+            out.push(Row { text: s.name.clone(), depth: 1, key: s.key.clone(), computer: c.name.clone(), line: s.line, session: s.name.clone(), drag: !s.key.is_empty(), to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) })
             for t in s.tabs { push_tab(f, s, t, mut out) }
+            for h in s.hidden { push_hidden(s, h, mut out) }
         }
     }
     out
 }
 
 fn computer_name(name: str) -> str { if name.is_empty() { "This computer" } else { name.clone() } }
+
+/// A pane that was closed with "Keep it running". A visit shows it again.
+fn push_hidden(s: desk.base.Session, p: desk.base.PaneRow, mut out: Vec<Row>) {
+    let name = if p.name.is_empty() { "Running" } else { p.name.clone() }
+    out.push(Row {
+        text: name, depth: 2, dim: true, names: true,
+        to: .Some(desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) }),
+        line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()),
+    })
+}
 
 fn push_tab(f: desk.base.Facts, s: desk.base.Session, t: desk.base.Tab, mut out: Vec<Row>) {
     let several = t.panes.len() >= 2
@@ -121,14 +117,14 @@ fn push_tab(f: desk.base.Facts, s: desk.base.Session, t: desk.base.Tab, mut out:
     out.push(Row {
         text: t.name.clone(), depth: 2, here, mark: if several { loudest(t.panes) } else { mark_of(t.panes) },
         to: .Some(desk.base.Place { line: s.line, session: s.name.clone(), tab: .Some(t.index) }),
-        line: s.line, session: s.name.clone(), tab: .Some(t.index), pane, rename: if several { "tab" } else { "pane" },
+        line: s.line, session: s.name.clone(), tab: .Some(t.index), pane, names: !several,
     })
     if !several { return }
     for p in t.panes {
         out.push(Row {
             text: shown_name(p, t.panes), depth: 3, here: f.focus == .Some(p.pane.clone()), mark: p.mark.clone(),
             to: .Some(desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) }),
-            line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()), rename: "pane",
+            line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()), names: true,
         })
     }
 }
@@ -176,7 +172,7 @@ pub fn shift(start: u64, by: i64, visible: u64, count: u64) -> u64 {
 
 /// How many tree rows fit under the heading and above New pane.
 pub fn tree_rows(h: f32) -> u64 {
-    let room = h - 64.0 - 36.0
+    let room = h - TOP - 36.0
     std.num.max((room / ROW).to_u64(), 1)
 }
 
@@ -192,31 +188,29 @@ pub fn current(f: desk.base.Facts) -> u64 {
     0
 }
 
-fn begin(mut s: State, f: desk.base.Facts, row: u64, mut out: desk.base.Out) {
-    let all = rows(f)
-    if row >= all.len() || all[row].rename.is_empty() { return }
-    let r = all[row].clone()
-    s.fault = ""
-    s.renaming = .Some(Edit { text: r.text.clone(), what: r.rename.clone(), line: r.line, session: r.session.clone(), tab: r.tab, pane: r.pane.clone() })
-    out.asks.push(.Open { over: desk.base.Over { area: "list", what: "rename" } })
+/// Where `rename-pane`'s field sits for that row, in the window. The same naming, in the row.
+pub fn field_at(s: State, f: desk.base.Facts, at: ui.Rect, row: u64, depth: u64) -> (f32, f32) {
+    let vis = tree_rows(at.h)
+    let start = shown_from(s.anchor, vis, row, rows(f).len(), true)
+    let down = if row < start { 0.0 } else { (row - start).to_f32() }
+    let y = at.y + TOP + down * ROW + (ROW - 24.0) / 2.0
+    let x = at.x + 19.0 + 12.0 * depth.to_f32()
+    (x, y)
 }
 
-fn keep(mut s: State, mut out: desk.base.Out) {
-    let .Some(e) = s.renaming else { return }
-    let name = e.text.trim()
-    if name.is_empty() { s.fault = "Type a name, or Escape to keep this one."; return }
-    if e.what == "pane" {
-        if e.pane is .Some(p) { out.asks.push(.Input { line: e.line, act: .FocusPane { pane: p.clone() } }) }
-        out.asks.push(.Input { line: e.line, act: .RenamePane { name: name.clone() } })
-    } else if e.what == "tab" {
-        if e.tab is .Some(i) { out.asks.push(.Input { line: e.line, act: .SelectTab { index: i } }) }
-        out.asks.push(.Input { line: e.line, act: .RenameTab { name: name.clone() } })
-    } else if e.what == "session" {
-        out.asks.push(.Input { line: e.line, act: .RenameSession { name: name.clone() } })
+/// Double-click starts `rename-pane`, and tells it where the row is.
+fn name_pane(s: State, f: desk.base.Facts, all: [Row], row: u64, mut out: desk.base.Out) {
+    if row >= all.len() || !all[row].names { return }
+    let .Some(pane) = all[row].pane else { return }
+    let on = desk.base.PaneRef { line: all[row].line, pane: pane.clone() }
+    let depth = all[row].depth
+    let act = desk.base.named("rename-pane")
+    if f.list is .Some(at) {
+        let (x, y) = field_at(s, f, at, row, depth)
+        act.args.push(toml.Entry { key: "x", value: .Int(x.round().to_i64()) })
+        act.args.push(toml.Entry { key: "y", value: .Int(y.round().to_i64()) })
     }
-    s.renaming = .None
-    s.fault = ""
-    out.asks.push(.Close)
+    out.asks.push(.Run { act, on: .Some(on) })
 }
 
 fn drop_session(f: desk.base.Facts, all: [Row], from: u64, to: u64, mut s: State, mut out: desk.base.Out) {
@@ -267,9 +261,6 @@ fn width(f: desk.base.Facts, by: f32, mut out: desk.base.Out) {
     let now = if f.list is .Some(r) { r.w } else { 220.0 }
     out.asks.push(.Divide { of: .List, ratio: std.num.max(now + by, 120.0) / w })
 }
-
-/// What the rename field shows, or empty when none is open.
-pub fn editing(s: State) -> str { if s.renaming is .Some(e) { e.text.clone() } else { "" } }
 
 pub fn fault(s: State) -> str { s.fault.clone() }
 

@@ -63,8 +63,10 @@ fn field(s: State, f: desk.base.Facts, c: Card, here: bool, mut v: ui.View<Msg>)
     let id = c.id.clone()
     let look = v.style(ui.Style { bg: .Some(f.look.ground), radius: 4.0, pad: ui.Insets.xy(8.0, 4.0), border_w: 1.0, border: .Some(f.look.accent), font: face(f), color: .Some(f.look.text) })
     v.text_field("answer", "Answer", field_of(s, c.id), ui.FieldSpec { h: .Fixed { pt: f.look.size + 14.0 }, style: look }) { move change => .Edited { id: id.clone(), change: move change } }
-    // The field has the keyboard. Return sends. Shift+Return stays and makes no line. Escape closes and keeps the draft.
+    // The field has the keyboard, so these win over its own keys. Return sends. Shift+Return stays and makes no line. Escape closes and keeps the draft.
     v.on_key(.Enter, ui.Mods {}, .Send)
+    v.on_key(.Enter, ui.Mods { shift: true }, .Hold)
+    v.on_key(.Escape, ui.Mods {}, .Close)
     v.on_key(.Up, ui.Mods {}, .Step { by: -1 })
     v.on_key(.Down, ui.Mods {}, .Step { by: 1 })
 }
