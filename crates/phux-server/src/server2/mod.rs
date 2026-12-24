@@ -155,6 +155,13 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     for aside in &opened.unseen {
         tracing::warn!(?aside, "a part of the store was set aside");
     }
+    if !opened.claimed.is_empty() {
+        tracing::warn!(
+            store = %path.display(),
+            requests = opened.claimed.len(),
+            "the answers to some earlier requests can't be read; they stay carried out, and asking again is refused"
+        );
+    }
     let mut keys = OsKeys;
     let id = InstanceId::from_bytes(keys.fresh());
     let known = opened.model.clone();

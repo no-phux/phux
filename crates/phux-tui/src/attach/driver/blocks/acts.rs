@@ -33,6 +33,8 @@ pub(super) enum Does {
     Scroll(String),
     /// Select and copy with the keys.
     Copy,
+    /// Choose from everything that can be done.
+    Commands,
     /// It has a meaning in 1.x, and none here yet.
     NotYet(String),
 }
@@ -129,6 +131,7 @@ fn known(action: &ResolvedAction) -> Option<Does> {
         "last-pane" => Does::Look(To::LastBlock),
         "toggle-zoom" => Does::Look(To::Zoom),
         "copy-mode" => Does::Copy,
+        "command-palette" | "show-help" => Does::Commands,
         "scroll-page-up"
         | "scroll-page-down"
         | "scroll-half-page-up"

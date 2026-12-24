@@ -13,7 +13,7 @@ use phux_core::{OperationId, SessionKey};
 use phux_protocol::input::InputEvent;
 use phux_protocol::v2::server::AppliedOk;
 
-use super::acts::{Place, What};
+use super::acts::{Does, Place, What};
 use super::face::{Face, Fault};
 use crate::attach::input_dispatch::args::offset_index;
 use crate::attach::resolved;
@@ -21,22 +21,25 @@ use crate::render::overlay::{ConfirmOverlay, OverlayOutcome, OverlayState, Promp
 
 /// What an open dialog is about.
 #[derive(Debug, Clone, Copy)]
-enum About {
+pub(super) enum About {
     Close(CloseTarget),
     Tab(TabKey),
     Session(SessionKey),
+    /// What to do, of everything there is.
+    Commands,
 }
 
 /// The dialog on screen, if there is one.
 #[derive(Default)]
 pub(super) struct Dialog {
     pub(super) overlays: OverlayState,
-    about: Option<About>,
+    pub(super) about: Option<About>,
 }
 
 impl Dialog {
-    pub(super) const fn is_open(&self) -> bool {
-        self.overlays.is_active()
+    /// Whether what is typed is for it. The popup with the keys takes none.
+    pub(super) fn is_open(&self) -> bool {
+        self.overlays.is_active() && !self.overlays.top_is_passthrough()
     }
 
     /// Give it what the person did.
@@ -275,23 +278,29 @@ impl Face {
         self.redraw_all();
     }
 
-    /// Everything that is typed is for the dialog while there is one.
-    pub(super) async fn answer(&mut self, event: InputEvent) -> Result<(), Fault> {
+    /// Everything that is typed is for the dialog while there is one. A
+    /// command that was chosen is returned.
+    pub(super) async fn answer(&mut self, event: InputEvent) -> Result<Option<Does>, Fault> {
         let outcome = self.dialog.hand(event);
         self.redraw_all();
         let OverlayOutcome::RunAction(action) = outcome else {
-            return Ok(());
+            return Ok(None);
         };
+        let about = self.dialog.about.take();
+        if matches!(about, Some(About::Commands)) {
+            return Ok(Some(self.person.keys.act(&action)));
+        }
         let name = action.args.get("name").and_then(toml::Value::as_str);
-        let request = match (self.dialog.about.take(), name) {
+        let request = match (about, name) {
             (Some(About::Close(target)), _) => Request::close(target, 0),
             (Some(About::Tab(tab)), Some(name)) => Request::rename_tab(tab, Some(name.to_owned())),
             (Some(About::Session(session)), Some(name)) => {
                 Request::rename_session(session, name.to_owned())
             }
-            _ => return Ok(()),
+            _ => return Ok(None),
         };
-        self.change(&request).await
+        self.change(&request).await?;
+        Ok(None)
     }
 
     async fn change(&mut self, request: &Request) -> Result<(), Fault> {

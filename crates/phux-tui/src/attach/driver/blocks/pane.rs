@@ -39,7 +39,7 @@ pub(super) type Of = (Option<RunId>, bool);
 
 /// Where the person wants to be in a picture with more history.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Then {
+pub(super) enum Then {
     /// Where they are.
     Stay,
     Top,
@@ -191,7 +191,8 @@ impl Pane {
         let size = cut.size.as_ref().unwrap_or(&self.size);
         let whole = |n: u32| u16::try_from(n).unwrap_or(u16::MAX).max(1);
         let cell = size.cell.unwrap_or(HOST_CELL_PX_FALLBACK);
-        let picture = Picture::new((whole(size.width), whole(size.height)), cell, number)?;
+        let mut picture = Picture::new((whole(size.width), whole(size.height)), cell, number)?;
+        picture.leaves_out = cut.leaves_out == Some(true);
         self.coming = Some(picture);
         Ok(())
     }
@@ -259,7 +260,6 @@ impl Pane {
     /// Move through its history, up when it is less than 0. Whether there may
     /// be more than is here, and it is to be asked for.
     pub(super) fn scroll(&mut self, lines: isize) -> bool {
-        let is_open = matches!(self.view, View::Open { .. });
         let Some(seen) = self.back.as_mut().or(self.shown.as_mut()) else {
             return false;
         };
@@ -270,19 +270,33 @@ impl Pane {
             seen.scroll(lines);
         }
         let is_back = seen.is_back();
-        let may_come = seen.leaves_out && !seen.is_deep && !seen.is_other_screen();
-        let wants = lines < 0 && is_open && may_come && seen.is_at_top();
+        let is_at_top = lines < 0 && seen.is_at_top();
         if !is_back {
             self.back = None;
         }
-        if !wants || self.older.is_some() {
-            if to_top && self.older.is_some() {
-                self.older = Some(Then::Top);
-            }
-            return false;
+        if to_top && self.older.is_some() {
+            self.older = Some(Then::Top);
         }
-        self.older = Some(if to_top { Then::Top } else { Then::Stay });
-        true
+        is_at_top && self.want_older(if to_top { Then::Top } else { Then::Stay })
+    }
+
+    /// Want the lines that are older than what is here. Whether they are to be
+    /// asked for: not when there are none, or they are on their way.
+    pub(super) fn want_older(&mut self, then: Then) -> bool {
+        let is_open = matches!(self.view, View::Open { .. });
+        let may_come = self
+            .seen()
+            .is_some_and(|seen| seen.leaves_out && !seen.is_deep && !seen.is_other_screen());
+        let wants = is_open && may_come && self.older.is_none();
+        if wants {
+            self.older = Some(then);
+        }
+        wants
+    }
+
+    /// Whether older lines are on their way.
+    pub(super) const fn waits_for_older(&self) -> bool {
+        self.older.is_some()
     }
 
     /// Back to what it shows now. Whether it was elsewhere.

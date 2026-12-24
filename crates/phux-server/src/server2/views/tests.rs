@@ -69,6 +69,7 @@ fn cut(after: u64) -> Result<Cut, Box<dyn std::error::Error>> {
         format: Tag::new("terminal.vt/1")?,
         size: None,
         after,
+        leaves_out: false,
         body: Bytes::from_static(b"picture").into(),
     })
 }
