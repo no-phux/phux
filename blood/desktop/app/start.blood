@@ -1,0 +1,67 @@
+/// Starting the phux server of this computer. Nothing is ever started on another one.
+namespace desk.app
+
+/// What this app knows of the server of this computer.
+@derive(Eq, Show)
+pub enum Local {
+    /// Nothing answered since the app opened. The server is then started without a question.
+    New,
+    Starting,
+    /// It was there. When it stops, somebody may have wanted that, so only the person starts it again.
+    Met,
+    Failed { why: str },
+}
+
+/// Who asks for the start. No area has this name.
+pub const START: str = "server"
+
+/// Starts it. phux makes no second one when another app does the same just now.
+pub fn App.start_server(mut a: App) {
+    if a.local is .Starting { return }
+    a.local = .Starting
+    a.effects.push(.Exec { to: Asker { win: 0, area: START, what: "start" }, args: ["phux", "server", "--ensure"], cwd: "~" })
+}
+
+/// What became of the start.
+pub fn App.heard_start(mut a: App, news: desk.base.News) {
+    let .Ran { status, err, .. } = news else { return }
+    if status != .Some(0) { a.local = .Failed { why: reason(err) }; return }
+    a.local = .Met
+    for l in mut a.lines {
+        if !l.computer.is_empty() || !l.server.absent { continue }
+        l.server.absent = false
+        l.core.client.connection = .Connecting
+        l.server.try_now()
+    }
+}
+
+/// The first line of what phux said, without its own name.
+priv fn reason(said: str) -> str {
+    let line = said[..said.find("\n") ?? said.len].trim()
+    let named = "phux: error: "
+    if line.starts_with(named) { line[named.len..].clone() } else { line }
+}
+
+/// Starts the server when the app finds none on opening. True when what is said about it changed.
+pub fn App.look_after_server(mut a: App) -> bool {
+    let was = a.local.clone()
+    if a.lines.any({ l => l.computer.is_empty() && l.is_up() }) { a.local = .Met }
+    else if a.local is .New && a.lines.any({ l => l.computer.is_empty() && l.server.absent }) { a.start_server() }
+    was != a.local
+}
+
+/// Nothing that waits for this line has a chance. A server that is just being started is waited for.
+pub fn App.gives_up(a: App, n: u64) -> bool {
+    let coming = a.lines[n].computer.is_empty() && a.lines[n].server.absent && a.local is .New | .Starting
+    !coming && a.lines[n].is_hopeless()
+}
+
+/// What is wrong with a connection, and the button that helps, both empty when nothing is.
+pub fn App.trouble(a: App, n: u64) -> (str, str) {
+    if !a.lines[n].computer.is_empty() || !a.lines[n].server.absent { return (a.lines[n].notice(), "") }
+    match a.local {
+        .New | .Starting => ("Starting phux on this computer", ""),
+        .Met => ("The phux server on this computer has stopped.", "Start"),
+        .Failed { why } => ("phux could not be started: ${why}", "Try Again"),
+    }
+}

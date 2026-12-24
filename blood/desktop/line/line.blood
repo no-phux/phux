@@ -7,6 +7,8 @@ pub struct Line {
     /// What the server said and was asked. Only the app reads it.
     pub core: bphux.state.Core,
     pub server: Server,
+    /// Until then what is typed is thrown away: it is the rest of a line whose start was.
+    pub deaf_ns: u64 = 0,
     /// A message that stays until the person puts it away.
     pub note: str = "",
     /// Where to go once it is attached.
@@ -88,7 +90,7 @@ pub fn Line.is_up(l: Line) -> bool { l.core.placed && l.core.client.connection i
 /// Nothing that waits for it has a chance. One that never got there is given up at the first no.
 pub fn Line.is_hopeless(l: Line) -> bool {
     if l.server.left || l.server.stands is .Login | .Refused | .Old { return true }
-    match l.core.client.connection { .Ended { .. } => true, .Lost { .. } => l.keyed() is .None, _ => false }
+    match l.core.client.connection { .Ended { .. } => true, .Lost { .. } => l.keyed() is .None && !l.server.is_open(), _ => false }
 }
 
 /// The pane that has the keyboard here, or had it when the connection was lost.

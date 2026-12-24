@@ -38,7 +38,7 @@ fn short(name: str) -> str {
 }
 
 fn App.remember(mut a: App, w: u64, n: u64, pane: bphux.state.PaneId, move how: How) {
-    let name = if a.lines[n].core.client.pane(pane) is .Some(p) { bphux.screen.pane_name(p) } else { "" }
+    let name = name_in(a.windows[w].facts.computers, a.lines[n].computer, pane) ?? ""
     a.undo.push(Undo { computer: a.lines[n].computer.clone(), session: a.lines[n].core.client.session.name.clone(), pane: pane.clone(), name, how: move how, win: a.windows[w].id, frames: a.windows[w].frames.clone(), at: a.windows[w].facts.at })
     if a.undo.len() > MOST_UNDO { let _ = a.undo.remove(0) ?? { return } }
 }

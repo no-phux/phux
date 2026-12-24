@@ -29,7 +29,7 @@ test "a command that is carried out by the shared client keeps its arguments" {
 test "a chord is shown as the person's keyboard has it" {
     assert chord_of("ctrl-shift-d", false).shown(false) == "Ctrl+Shift+D"
     assert chord_of("cmd-alt-left", true).shown(true) == "Option+Cmd+Left"
-    assert chord_of("shift-pageup", false).shown(false) == "Shift+Pageup"
+    assert chord_of("shift-pageup", false).shown(false) == "Shift+Page Up"
 }
 
 fn spot(line: u32, id: u32, x: f32, y: f32, w: f32, h: f32) -> Tile {

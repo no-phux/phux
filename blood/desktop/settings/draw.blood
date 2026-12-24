@@ -10,7 +10,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     let n = if o.what == "cursors" { 3 } else if themes { themes_of(s).len() } else { sheet().len() }
     let extra = if themes { 92.0 } else { 28.0 }
     let high = n.to_f32() * ROW + extra + 48.0
-    let left = std.num.max((f.window.w - wide) / 2.0, 8.0)
+    let left = std.num.max(std.num.min(f.over_panes(wide), f.window.w - wide - 8.0), 8.0)
     let top = std.num.max(std.num.min(f.window.h * 0.1, 72.0), 16.0)
     let place = v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } })
     v.col("keys", ui.Box.fill().with_style(place)) { mut v =>

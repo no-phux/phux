@@ -88,6 +88,7 @@ fn own_commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "new-window", title: "New Window", group: .Window, mac: "cmd-n", linux: "ctrl-shift-n" },
         desk.base.Command { name: "close-window", title: "Close Window", group: .Window, mac: "cmd-shift-w", linux: "" },
         desk.base.Command { name: "restart-app", title: "Open the App Again", group: .App },
+        desk.base.Command { name: "start-server", title: "Start phux on This Computer", group: .App },
         desk.base.Command { name: "quit", title: "Quit", group: .App, mac: "cmd-q", linux: "ctrl-shift-q" },
     ]
 }
@@ -96,6 +97,7 @@ fn own_commands() -> Vec<desk.base.Command> {
 fn App.own(mut a: App, w: u64, name: str, on: Option<desk.base.PaneRef>) {
     if name == "quit" { a.quit = true }
     else if name == "restart-app" { a.quit = true; a.again = true }
+    else if name == "start-server" { a.start_server() }
     else if name == "toggle-list" { a.windows[w].list = !a.windows[w].list }
     else if name == "fill-window" { a.fill(w) }
     else if name == "go-back" { let _ = a.go_back(w) }

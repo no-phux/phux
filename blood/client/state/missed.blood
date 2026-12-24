@@ -24,6 +24,16 @@ fn Core.settle_missed(mut c: Core) {
     bphux.get_state(mut c.out, n)
 }
 
+/// Asks once for the folder of each pane that came without one.
+pub fn Core.learn_folders(mut c: Core) {
+    if !c.placed || c.two is .Some(_) { return }
+    let new = [p.id.clone() for p in c.client.panes if p.cwd.is_empty() && p.replica.drawable() && !c.folders.contains(p.id)]
+    if new.is_empty() { return }
+    for id in move new { c.folders.push(id) }
+    c.missed = true
+    c.settle_missed()
+}
+
 fn Core.caught_up(mut c: Core, s: bphux.Snapshot) {
     c.titles_elsewhere(s)
     for p in s.panes {

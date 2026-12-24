@@ -1,0 +1,46 @@
+namespace desk.app
+
+priv fn shell(pane: str, name: str, path: str) -> Called { Called { pane: pane.clone(), name: name.clone(), path: path.clone(), given: false } }
+
+/// Names them, and gives the numbers of now.
+priv fn apart(mut all: Vec<Called>, had: [Number]) -> Vec<Number> {
+    let out: Vec<Number> = []
+    tell_apart(mut all, had, mut out)
+    out
+}
+
+priv fn said(all: [Called]) -> str { std.text.join([c.name.clone() for c in all], "|") }
+
+test "panes in folders of one name are told apart by the folder above" {
+    let all: Vec<Called> = [shell("1", "zsh · src", "/w/client/src"), shell("2", "zsh · src", "/w/server/src")]
+    let _ = apart(mut all, [])
+    assert said(all) == "zsh · client/src|zsh · server/src"
+}
+
+test "a name without a folder gains it, and a given name is left alone" {
+    let given = Called { given: true, ..shell("3", "claude", "/w/desk") }
+    let all: Vec<Called> = [shell("1", "claude", "/w/desk"), shell("2", "claude", "/w/client"), given]
+    let _ = apart(mut all, [])
+    assert said(all) == "claude · desk|claude · client|claude"
+}
+
+test "panes in one folder are numbered, and a number stays when another pane closes" {
+    let one = shell("1", "zsh · src", "/w/src")
+    let two = shell("2", "zsh · src", "/w/src")
+    let all: Vec<Called> = [one, two.clone()]
+    let numbers = apart(mut all, [])
+    assert said(all) == "zsh · src|zsh · src · 2"
+    let left: Vec<Called> = [two]
+    numbers = apart(mut left, numbers)
+    assert said(left) == "zsh · src · 2"
+    left = [shell("2", "zsh · src", "/w/src"), shell("9", "zsh · src", "/w/src")]
+    let _ = apart(mut left, numbers)
+    assert said(left) == "zsh · src · 2|zsh · src"
+}
+
+test "a pane with no twin has a plain name" {
+    let all: Vec<Called> = [shell("1", "zsh · src", "/w/src"), shell("2", "vim · src", "/w/src")]
+    let numbers = apart(mut all, [])
+    assert said(all) == "zsh · src|vim · src"
+    assert numbers.is_empty()
+}

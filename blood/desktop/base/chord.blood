@@ -38,6 +38,8 @@ pub fn Chord.shown(c: Chord, mac: bool) -> str {
     match c.key {
         .Char { ch } => out.push(std.text.from_scalar(if ch >= 'a' && ch <= 'z' { ch - 32 } else { ch })),
         .F { n } => out.push("F${n}"),
+        .PageUp => out.push("Page Up"),
+        .PageDown => out.push("Page Down"),
         other => for k in KEYS { if k.1 == other { out.push(std.text.from_scalar(k.0.byte(0).to_u32() - 32)); out.push(k.0[1..]) } },
     }
     out

@@ -60,6 +60,8 @@ pub struct Frame {
     pub opening: bool = false,
     /// What is wrong with the connection, or empty. It says so until it is no longer so.
     pub notice: str = "",
+    /// The button that helps with that, or empty. It starts the server.
+    pub help: str = "",
     /// A message that stays until the person puts it away.
     pub note: str = "",
 }
@@ -190,8 +192,8 @@ pub struct PaneRow {
     pub asks: bool = false,
     /// working, asks, finished, failed, or empty. Worked out once, so a row does not guess.
     pub mark: str = "",
-    /// The folder, added to a name only when a twin would otherwise look the same.
-    pub folder: str = "",
+    /// The whole folder it is in. It tells twins apart.
+    pub path: str = "",
     /// A person gave this pane its name. Twins of those are not rewritten.
     pub given: bool = false,
     /// What runs in it, or empty at an idle prompt.
@@ -335,4 +337,11 @@ fn level(a: f32, a_len: f32, b: f32, b_len: f32) -> bool { a < b + b_len && b < 
 fn aside(a: f32, a_len: f32, b: f32, b_len: f32) -> f32 {
     let _ = a_len
     if a < b { b - a } else if a > b + b_len { a - b - b_len } else { 0.0 }
+}
+
+/// The left edge of a box of that width in the middle of the panes.
+pub fn Facts.over_panes(f: Facts, wide: f32) -> f32 {
+    let side = if f.list is .Some(r) { r.x + r.w + 24.0 } else { 24.0 }
+    let room = std.num.max(f.window.w - side, wide + 24.0)
+    side + std.num.max((room - wide) / 2.0, 0.0)
 }

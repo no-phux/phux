@@ -1,0 +1,115 @@
+/// What every pane is called. The list, the row above a pane, the finder and the cards all show this name.
+namespace desk.app
+
+/// A pane that has a twin keeps its number for as long as it lives and is called the same.
+pub struct Number { pane: str, stem: str, n: u64 }
+
+/// One pane to be named. `path` is the whole folder it is in.
+pub struct Called { pub pane: str, pub name: str, pub path: str, pub given: bool }
+
+/// The same pane has the same key on every connection to its computer.
+priv fn key_of(computer: str, pane: bphux.state.PaneId) -> str { "${computer}\n${pane.host}\n${pane.id}" }
+
+/// The last two parts of a folder, as `client/src`.
+priv fn with_parent(path: str) -> str {
+    let parts = [p.clone() for p in path.split("/") if !p.is_empty()]
+    let last = bphux.screen.folder(path)
+    if parts.len() < 2 || last == "~" { last } else { "${parts[parts.len() - 2]}/${last}" }
+}
+
+/// The name with its folder said in full, for a twin that is somewhere else.
+priv fn placed_name(c: Called) -> str {
+    if c.path.is_empty() { return c.name.clone() }
+    let tail = " · ${bphux.screen.folder(c.path)}"
+    if c.name.ends_with(tail) { "${c.name[..c.name.len() - tail.len()]} · ${with_parent(c.path)}" } else { "${c.name}${tail}" }
+}
+
+/// Tells panes that would be called the same apart: by where they are, else by a number that stays.
+/// A name that a person gave is left as it is. `numbers` are those of before, `out` gets those of now.
+pub fn tell_apart(mut all: Vec<Called>, numbers: [Number], mut out: Vec<Number>) {
+    let first: Map<str, str> = Map.new()
+    let spread: Map<str, bool> = Map.new()
+    for c in all {
+        if c.given { continue }
+        if (try first.get(c.name)) is .Ok(path) { if path != c.path { spread.insert(c.name.clone(), true) } }
+        else { first.insert(c.name.clone(), c.path.clone()) }
+    }
+    let seen: Map<str, u64> = Map.new()
+    for c in mut all {
+        if c.given { continue }
+        if spread.contains(c.name) { c.name = placed_name(c) }
+        seen.insert(c.name.clone(), (seen.get(c.name) ?? 0) + 1)
+    }
+    let kept: Vec<Number> = []
+    for c in all {
+        if c.given { continue }
+        if numbers.find_index({ x => x.pane == c.pane && x.stem == c.name }) is .Some(i) { kept.push(Number { pane: c.pane.clone(), stem: c.name.clone(), n: numbers[i].n }) }
+    }
+    for c in mut all {
+        if c.given { continue }
+        let had = kept.find_index({ x => x.pane == c.pane })
+        if had is .None && (seen.get(c.name) ?? 0) < 2 { continue }
+        let n = if had is .Some(i) { kept[i].n } else { free_number(kept, c.name) }
+        if had is .None { kept.push(Number { pane: c.pane.clone(), stem: c.name.clone(), n }) }
+        if n > 1 { c.name = "${c.name} · ${n}" }
+    }
+    for k in move kept { out.push(k) }
+}
+
+priv fn free_number(taken: [Number], stem: str) -> u64 {
+    let n: u64 = 1
+    while taken.any({ x => x.stem == stem && x.n == n }) { n += 1 }
+    n
+}
+
+priv fn called_of(computer: str, p: desk.base.PaneRow) -> Called {
+    Called { pane: key_of(computer, p.pane.pane), name: p.name.clone(), path: p.path.clone(), given: p.given }
+}
+
+priv fn panes_of(c: desk.base.Computer) -> Vec<Called> {
+    let out: Vec<Called> = []
+    for s in c.sessions {
+        for t in s.tabs { for p in t.panes { out.push(called_of(c.name, p)) } }
+        for p in s.hidden { out.push(called_of(c.name, p)) }
+    }
+    out
+}
+
+/// Names the panes of all computers. Two computers may have panes of one name, since a computer is always
+/// said beside its panes.
+pub fn App.name_panes(mut a: App, mut all: Vec<desk.base.Computer>) {
+    let numbers: Vec<Number> = []
+    for c in mut all {
+        let rows = panes_of(c)
+        tell_apart(mut rows, a.numbers, mut numbers)
+        let at: u64 = 0
+        for s in mut c.sessions {
+            for t in mut s.tabs {
+                for p in mut t.panes { p.name = rows[at].name.clone(); at += 1 }
+                if t.name.is_empty() && !t.panes.is_empty() { t.name = t.panes[0].name.clone() }
+            }
+            for p in mut s.hidden { p.name = rows[at].name.clone(); at += 1 }
+        }
+    }
+    a.numbers = move numbers
+}
+
+/// The name that a pane was given there.
+pub fn name_in(all: [desk.base.Computer], computer: str, pane: bphux.state.PaneId) -> Option<str> {
+    for c in all {
+        if c.name != computer { continue }
+        for s in c.sessions {
+            for t in s.tabs { for p in t.panes { if p.pane.pane == pane { return .Some(p.name.clone()) } } }
+            for p in s.hidden { if p.pane.pane == pane { return .Some(p.name.clone()) } }
+        }
+    }
+    .None
+}
+
+/// Gives the panes in view the names that the list has.
+pub fn name_tiles(mut tiles: Vec<desk.base.Tile>, all: [desk.base.Computer], computer: str) {
+    for t in mut tiles {
+        let name = name_in(all, computer, t.pane.pane)
+        if name is .Some(n) { t.name = n }
+    }
+}

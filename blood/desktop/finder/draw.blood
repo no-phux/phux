@@ -13,7 +13,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     let room = std.num.max(((f.window.h - 180.0) / ROW).to_u64(), 4)
     let shown = if all.is_empty() { 1 } else { std.num.min(all.len(), room) }
     let high = shown.to_f32() * ROW + (if menu { 2.0 } else { 3.0 }) * PAD + (if menu { 0.0 } else { 36.0 })
-    let (x, y) = if o.at is .Some(p) { p } else { (over_panes(f, wide), std.num.max(std.num.min(f.window.h * 0.12, 96.0), 24.0)) }
+    let (x, y) = if o.at is .Some(p) { p } else { (f.over_panes(wide), std.num.max(std.num.min(f.window.h * 0.12, 96.0), 24.0)) }
     let left = std.num.max(std.num.min(x, f.window.w - wide - PAD), 0.0)
     let top = std.num.max(std.num.min(y, f.window.h - high - PAD), 0.0)
     let place = v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } })
@@ -60,12 +60,6 @@ fn field(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     let empty = s.query.is_empty()
     let word = if !empty { s.query.clone() } else if o.what == "keys" { "Keys" } else { "Panes, sessions, computers, commands" }
     v.text("query", word, v.style(ui.Style { pad: ui.Insets.all(8.0), font: ui.Font.sized(14.0, ui.FACE_REGULAR), color: .Some(if empty { f.look.quiet } else { f.look.text }) }))
-}
-
-fn over_panes(f: desk.base.Facts, wide: f32) -> f32 {
-    let side = if f.list is .Some(r) { r.x + r.w + 24.0 } else { 24.0 }
-    let room = std.num.max(f.window.w - side, wide + 24.0)
-    side + std.num.max((room - wide) / 2.0, 0.0)
 }
 
 fn hint(s: State, f: desk.base.Facts, all: [Row], mut v: ui.View<Msg>) {

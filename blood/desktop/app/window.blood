@@ -115,14 +115,12 @@ fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
         v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.draw(w.areas.pane, f, panes, mut v))
         if f.list is .Some(at) {
             let side = v.style(ui.Style { pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } })
-            v.col("side", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h }, style: side }) { mut v =>
-                let below = at
+            v.stack("side", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h }, style: side }) { mut v =>
+                v.scope("list", |move m: desk.list.Msg| -> Msg { .List(move m) }, |mut v: ui.View<desk.list.Msg>| desk.list.draw(w.areas.list, f, at, mut v))
+                // Over the rows, so that none of them moves.
                 if w.top() is .Some(o) && o.area == "waiting" {
                     v.scope("over", |move m: Msg| -> Msg { move m }, |mut v: ui.View<Msg>| draw_over(w.areas, f, o, mut v))
-                    let take = std.num.min(at.h * 0.5, 48.0 + (f.waiting.len() + 1).to_f32() * 72.0)
-                    below.h = std.num.max(at.h - take, 120.0)
                 }
-                v.scope("list", |move m: desk.list.Msg| -> Msg { .List(move m) }, |mut v: ui.View<desk.list.Msg>| desk.list.draw(w.areas.list, f, below, mut v))
             }
         }
         // Above all panes, since these are about them.

@@ -4,15 +4,12 @@ namespace desk.pane
 /// The name of each pane, in the row above it. The one with the keyboard also says what its program does
 /// and what session it is in.
 fn names(f: desk.base.Facts, x: desk.base.Frame, i: u64, mut v: ui.View<Msg>) {
-    // A message of the connection has the strip.
-    let taken = !x.notice.is_empty() || !x.note.is_empty()
     v.stack_at("names", i, ui.Box.fill()) { mut v =>
-        if x.opening && !taken { at(mut v, "opening", 0, x.head) { mut v =>
+        if x.opening { at(mut v, "opening", 0, x.head) { mut v =>
             v.row("strip", ui.Box { w: .Fill, h: .Fixed { pt: x.head.h }, align: .Center }) { mut v => v.text("name", x.session, v.style(small(f.look.quiet))) }
         } }
         for k in 0..x.tiles.len() {
             let t: view desk.base.Tile = x.tiles[k]
-            if taken && t.head.y == x.head.y { continue }
             at(mut v, "name", k, t.head) { mut v => head(f, x, t, mut v) }
         }
     }

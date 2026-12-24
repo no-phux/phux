@@ -10,11 +10,13 @@ pub fn App.settle(mut a: App) -> bool {
     a.reach_hosts()
     a.find_kept()
     a.look_everywhere()
+    for l in mut a.lines { l.core.learn_folders() }
+    let looked = a.look_after_server()
     let waited = a.asked.len() + a.early.len()
     a.open_asked()
     a.hand_over()
     // What became of it may have to be said.
-    let changed = waited != a.asked.len() + a.early.len()
+    let changed = looked || waited != a.asked.len() + a.early.len()
     for w in 0..a.windows.len() {
         a.arrive(w)
         a.fill_as_kept(w)
@@ -30,7 +32,10 @@ pub fn App.settle(mut a: App) -> bool {
     if std.mem.take(mut a.behind) { changed = true }
     let found = a.found()
     let computers = a.computers()
+    a.name_panes(mut computers)
     let waiting = a.waiting()
+    for q in mut waiting { if q.place.pane is .Some(p) { q.name = name_in(computers, q.computer, p) ?? q.name.clone() } }
+    for w in mut a.windows { for x in mut w.facts.frames { let computer = x.computer.clone(); name_tiles(mut x.tiles, computers, computer) } }
     let undo = if a.undo.is_empty() { "" } else { a.undo[a.undo.len() - 1].said() }
     for w in mut a.windows {
         w.facts.look = a.look
@@ -184,7 +189,8 @@ fn end_level(frames: [desk.base.Frame], mut dividers: Vec<desk.base.Divider>) {
 fn App.frame(mut a: App, n: u64, head: ui.Rect, body: ui.Rect, scale: f32, mut dividers: Vec<desk.base.Divider>) -> desk.base.Frame {
     let m = a.panes.metrics
     let id = a.lines[n].id
-    let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].session(), opening: !a.lines[n].core.placed && a.lines[n].notice().is_empty(), head, body, notice: a.lines[n].notice(), note: a.lines[n].note.clone() }
+    let (notice, help) = a.trouble(n)
+    let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].session(), opening: !a.lines[n].core.placed && notice.is_empty(), head, body, notice, help, note: a.lines[n].note.clone() }
     if body.w < m.cell_w || body.h < m.cell_h { return out }
     a.lines[n].core.host_colors(a.panes.colors())
     let cols = (body.w / m.cell_w).to_u64()

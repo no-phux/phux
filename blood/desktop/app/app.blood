@@ -20,6 +20,9 @@ pub struct App {
     /// What the system opened this app with, until it can be shown.
     asked: Vec<Opening> = [],
     hosts: Vec<Host> = [],
+    pub local: Local = .New,
+    /// Which panes are told apart by a number.
+    numbers: Vec<Number> = [],
     seeking: Option<Search> = .None,
     /// The pane that has the keyboard in a connection still to be made, by its lasting name.
     seek: Vec<(u32, str)> = [],
@@ -87,6 +90,7 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
         .Heard { to, news } => {
             if to.area == HOSTS { a.hosts_said(news); return }
             if to.area == "program" { if news is .Loaded { text, .. } { a.answer(to.what, text ?? "") }; return }
+            if to.area == START { a.heard_start(news); return }
             if to.area == EARLY { a.pasted(to, news); return }
             let w = a.window(to.win) ?? { return }
             let top = a.windows[w].top()

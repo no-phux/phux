@@ -53,6 +53,8 @@ pub struct Server {
     pub left: bool = false,
     /// It was left because its computer was paused or removed, and may come back.
     pub away: bool = false,
+    /// Nothing was there at the last try to connect to this computer's own server.
+    pub absent: bool = false,
     /// Knows which keys the server has taken.
     pub typing: bphux.net.Typing = bphux.net.Typing { on: true },
 }
@@ -63,6 +65,9 @@ pub fn Server.at(path: str, host: str, move target: bphux.Target) -> Server {
 
 /// The session that it was told to go to, or empty when the server chooses.
 pub fn Server.goes_to(s: Server) -> str { match s.target { .Name { name } | .Create { name } => name.clone(), _ => "" } }
+
+/// The server has been reached, though it may not have answered yet.
+pub fn Server.is_open(s: Server) -> bool { s.fd >= 0 && !s.asking }
 
 /// What wakes the window when the server says something.
 pub fn Server.watch(s: Server) -> Option<i32> { if s.fd >= 0 { .Some(s.fd) } else if s.door >= 0 { .Some(s.door) } else { .None } }
@@ -96,9 +101,11 @@ pub fn Server.dial(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io
         .Ok(fd) => {
             std.os.set_nonblocking(fd) ?? {}
             s.fd = std.os.into_raw(move fd)
+            s.absent = false
         },
         .Err(_) => {
-            let first = s.tries == 0
+            let first = !s.absent
+            s.absent = true
             s.wait(core.now_ns)
             s.stands = .Lost
             core.client.connection = .Lost { why: "no phux server answers at ${s.path}", tries: s.tries }

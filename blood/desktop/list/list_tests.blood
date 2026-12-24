@@ -32,32 +32,6 @@ test "only the pane with the keyboard is marked, not its tab and not the other s
     assert marked_rows == "p2 "
 }
 
-test "twins that nobody named gain their folder, and a given name does not" {
-    let f = facts()
-    let line = desk.base.LineId { n: 1, gen: 0 }
-    let a = desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id: 1 } }, name: "claude", folder: "desk" }
-    let b = desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id: 2 } }, name: "claude", folder: "client" }
-    let c = desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id: 3 } }, name: "logs", folder: "client", given: true }
-    let tab = desk.base.Tab { index: 0, name: "split", panes: [a, b, c] }
-    f.computers = [desk.base.Computer { name: "box", up: true, sessions: [desk.base.Session { name: "work", line, tabs: [tab] }] }]
-    let out = ""
-    for r in rows(f) { if r.depth == 3 { out.push("${r.text} ") } }
-    assert out == "claude · desk claude · client logs "
-}
-
-test "twins are told apart, and a word is never said twice" {
-    let f = facts()
-    let line = desk.base.LineId { n: 1, gen: 0 }
-    let a = desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id: 1 } }, name: "sh · home", folder: "home" }
-    let b = desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id: 2 } }, name: "sh · home", folder: "home" }
-    let tab = desk.base.Tab { index: 0, name: "split", panes: [a, b] }
-    f.computers = [desk.base.Computer { name: "", up: true, stands: .Here, sessions: [desk.base.Session { name: "work", line, tabs: [tab] }] }]
-    let out = ""
-    for r in rows(f) { if r.depth == 3 { out.push("${r.text}|") } }
-    assert out == "sh · home|sh · home · 2|"
-    assert !out.contains("home · home")
-}
-
 test "a drag puts the session where it was dropped, and the order is what is written" {
     let keys = ["a", "b", "c"]
     assert moved(keys, 0, 2) == ["b", "c", "a"]
@@ -116,7 +90,7 @@ test "a computer says how it stands, and login is a button that does not say off
     let text = ""
     let login = ""
     for r in rows(f) { if r.depth == 0 { text.push("${r.text}|"); if !r.login.is_empty() { login = r.login.clone() } } }
-    assert text == "This computer|soon trying|away lost|lock sign in|no refused|"
+    assert text == "This computer|soon · trying|away · not reached|lock · sign in|no · refused|"
     assert !text.contains("offline")
     assert login == "lock"
     let s = State {}
