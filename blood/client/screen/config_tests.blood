@@ -21,3 +21,12 @@ test "a config that does not parse leaves the shipped look" {
     let l = Look.read("[theme", Outer {})
     assert l.left.len() == 2 && l.width == 20 && l.prefix == "C-a"
 }
+
+test "icons come from the newest file that lists them, or are added to its base's" {
+    let base = "[[icons]]\nicon = \"A\"\nprocess = \"vim\"\n[[icons]]\nicon = \"not one\"\ncwd = \"/\"\n"
+    let a = bphux.state.IconRule { icon: "A", process: .Some("vim") }
+    let b = bphux.state.IconRule { icon: "B", cwd: .Some("~/x") }
+    assert Look.read(base, Outer {}).icons == [a.clone()] && Look.read("", Outer {}).icons.is_empty()
+    assert Look.layered([base.clone(), "[[icons]]\nicon = \"B\"\ncwd = \"~/x\"\n"], Outer {}).icons == [b.clone()]
+    assert Look.layered([base, "[[icons-append]]\nicon = \"B\"\ncwd = \"~/x\"\n"], Outer {}).icons == [a, b]
+}

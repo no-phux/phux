@@ -70,6 +70,8 @@ pub struct Pane {
     pub cwd: str = "",
     /// The program running in it, such as `vim`, when the server knows.
     pub foreground: str = "",
+    /// The icon its program asked for, as sent.
+    pub icon: str = "",
     /// An agent in this pane, such as `claude`, and its state (`working`, `blocked`, `idle`, `done`).
     pub agent: str = "",
     pub agent_state: str = "",
@@ -242,6 +244,8 @@ pub struct Client {
     pub far_agents: Vec<FarAgent> = [],
     /// `[sidebar] recent-first`: the sidebar lists the session used last on top.
     pub recent_first: bool = false,
+    /// The config's `[[icons]]`.
+    pub icons: Vec<IconRule> = [],
     /// The machines this server is linked to.
     pub machines: Vec<Machine> = [],
 }
