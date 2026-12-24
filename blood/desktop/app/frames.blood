@@ -122,7 +122,11 @@ fn App.open_with(mut a: App, move frames: Vec<Held>, at: u64, list: bool, list_w
     }
     facts.at = at
     a.windows.push(Window { id, frames, facts, list, list_w })
-    a.windows.len() - 1
+    let at = a.windows.len() - 1
+    let out = desk.base.Out {}
+    desk.settings.begin(mut a.windows[at].areas.settings, mut out)
+    a.carry_out(at, mut out)
+    at
 }
 
 /// What is written down of the windows. A field that an older file lacks has its usual value.
@@ -360,6 +364,18 @@ fn App.go_back(mut a: App, w: u64) -> bool {
 }
 
 fn Past.is_same(p: Past, q: Past) -> bool { p.computer == q.computer && p.pane == q.pane }
+
+/// The panes that had the keyboard, as the finder can name them.
+fn App.recents(a: App, w: u64) -> Vec<desk.base.PaneRef> {
+    let out: Vec<desk.base.PaneRef> = []
+    for p in a.windows[w].trail {
+        let .Some(session) = a.still_in(p.clone()) else { continue }
+        let n = a.lines.find_index({ l => l.computer == p.computer && l.core.client.session.name == session })
+        let .Some(n) = n else { continue }
+        out.push(desk.base.PaneRef { line: a.lines[n].id, pane: p.pane.clone() })
+    }
+    out
+}
 
 fn App.past(a: App, on: desk.base.PaneRef) -> Option<Past> {
     let n = a.line(on.line)?

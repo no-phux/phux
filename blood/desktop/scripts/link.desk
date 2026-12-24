@@ -1,0 +1,25 @@
+# A link that a program wrote is shown in full, and opens after a yes.
+focus
+size 1000 640
+wait $
+type clear; echo see https://example.com/a/path?x=1 and src/main.rs:12:3
+key enter
+gone clear
+wait see https
+move 320 40
+move 330 40
+shot /tmp/desk-link-hover.png
+ctrl click 330 40
+wait Open this link to example.com?
+shot /tmp/desk-link.png
+key escape
+gone Open this link
+ctrl click 330 40
+click Open
+wait link: https://example.com/a/path?x=1
+ctrl click 580 40
+wait Open this file?
+wait src/main.rs, line 12
+shot /tmp/desk-file.png
+click Copy
+wait copied: /
