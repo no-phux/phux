@@ -10,6 +10,8 @@ test.each<[string[], boolean]>([
   [["packaging/make-server-app.sh"], true],
   [["blood/ghostty/screen.blood"], true],
   [[".config/blood-toolchain.json"], true],
+  [["blood/desktop/main.blood"], true],
+  [["packaging/blood-desktop/Info.plist"], true],
   [["clients/rune/src/main.rs"], false],
 ])("phux for %p rebuilds: %p", (paths, rebuild) => {
   expect(reason(paths) !== undefined).toBe(rebuild);

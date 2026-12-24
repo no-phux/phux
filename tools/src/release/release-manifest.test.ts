@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { Failure, UsageError } from "../lib/command.ts";
 import { table } from "../lib/value.ts";
 import {
+  desktopAssetNames,
   assetName,
   bridgeRecord,
   COMMIT_CHANNELS,
@@ -27,6 +28,7 @@ import {
   soakPassed,
   staleAssets,
   verifiedAsset,
+  verifiedDesktop,
   verifiedDist,
 } from "./release-manifest.ts";
 
@@ -199,6 +201,30 @@ describe.each([...COMMIT_CHANNELS])("%s", (channel) => {
       ...stale,
       cli,
     ]);
+  });
+
+  test("the desktop app is published whole, signed and with its disk image, or not at all", () => {
+    const [sha, old] = ["c".repeat(40), "d".repeat(40)];
+    const dist = mkdtempSync(join(tmpdir(), "release-manifest-desktop-"));
+    expect(verifiedDesktop(channel, sha, dist)).toEqual({});
+    const names = desktopAssetNames(channel, sha);
+    expect(names).toEqual([
+      ...TARGETS.map((target) => `phux-desktop-${channel}.${sha}-${target}.tar.gz`),
+      `phux-desktop-${channel}.${sha}-aarch64-apple-darwin.dmg`,
+    ]);
+    const digest = new Bun.CryptoHasher("sha256").update("app").digest("hex");
+    for (const name of names) {
+      expect(() => verifiedAsset(dist, name)).toThrow("was not built");
+      writeFileSync(join(dist, name), "app");
+      writeFileSync(join(dist, `${name}.sha256`), `${digest}  ${name}\n`);
+      expect(() => verifiedDesktop(channel, sha, dist)).toThrow();
+      writeFileSync(join(dist, `${name}.sha256.minisig`), "signature\n");
+    }
+    expect(verifiedDesktop(channel, sha, dist)).toEqual(
+      Object.fromEntries(names.map((name) => [name, digest])),
+    );
+    const stale = desktopAssetNames(channel, old);
+    expect(staleAssets(channel, [...names, ...stale], [sha])).toEqual(stale);
   });
 });
 

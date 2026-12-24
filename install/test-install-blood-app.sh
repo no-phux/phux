@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# scripts/install.sh --app --channel blood: Phux Blood goes beside an installed Phux, with the CLI of the
+# same commit, and what must be refused is. The network is a fake curl serving $SERVED by basename; HOME
+# is a temp directory. The archives are packed by packaging/blood-desktop/bundle.sh.
+set -euo pipefail
+export PHUX_NO_SERVICE=1
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+SH="$(command -v dash || echo /bin/sh)"
+TARGET=x86_64-unknown-linux-gnu
+export HOME="$TMP/home" SERVED="$TMP/served" XDG_DATA_HOME="$TMP/data" SHELL=/bin/sh
+unset PHUX_CHANNEL PHUX_INSTALL_DIR PHUX_DESKTOP_APPLICATIONS_DIR PHUX_REQUIRE_SIGNATURE
+mkdir -p "$HOME" "$TMP/bin" "$SERVED" "$TMP/cli" "$XDG_DATA_HOME/phux-rune" "$XDG_DATA_HOME/applications"
+cat > "$TMP/bin/curl" <<'CURL'
+#!/bin/sh
+out="" url=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in -o | -O) out="$2"; shift ;; https://*) url="$1" ;; esac
+  shift
+done
+[ -f "$SERVED/${url##*/}" ] || exit 22
+cp "$SERVED/${url##*/}" "$out"
+CURL
+for tool in xdg-mime update-desktop-database; do
+  printf '#!/bin/sh\necho "%s $*" >> "$SERVED/handler"\n' "$tool" > "$TMP/bin/$tool"
+done
+chmod 755 "$TMP/bin/"*
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+installer() {
+  PATH="$TMP/bin:/usr/bin:/bin" "$SH" "$ROOT/scripts/install.sh" --os linux --arch x86_64 \
+    --install-dir "$TMP/cli" --no-modify-path --app --channel blood "$@"
+}
+refused() {
+  local message="$1"
+  shift
+  if installer "$@" >"$TMP/out" 2>"$TMP/err"; then fail "accepted: $*"; fi
+  grep -Fq -- "$message" "$TMP/err" || fail "expected '$message', got: $(cat "$TMP/err")"
+}
+sha() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | awk '{ print $1 }'; }
+
+# The CLI of the commit that the blood fixture names.
+commit="$(jq -r .products.phux.sha "$ROOT/packaging/release-manifest/blood.json")"
+mkdir -p "$TMP/build"
+for binary in phux phux-mcp; do printf '#!/bin/sh\n# blood\n' > "$TMP/build/$binary"; done
+chmod 755 "$TMP/build/"*
+bash "$ROOT/packaging/pack-release.sh" --id "blood.$commit" --target "$TARGET" --bin-dir "$TMP/build" \
+  --out-dir "$SERVED" >/dev/null 2>&1
+jq --indent 2 --arg digest "$(sha "$SERVED/phux-blood.$commit-$TARGET.tar.gz")" \
+  ".products.phux.artifacts[\"$TARGET\"].sha256 = \$digest" \
+  "$ROOT/packaging/release-manifest/blood.json" > "$SERVED/blood.json"
+
+# MARKER [BUILD [EXIT]]: an app whose program carries the marker.
+serve() {
+  local app="$TMP/pack/phux-blood"
+  rm -rf "$app"
+  mkdir -p "$app/lib"
+  printf '#!/bin/sh\n# %s\necho "phux-blood 1.2.3"\nexit %s\n' "$1" "${3:-0}" > "$app/phux-blood"
+  chmod 755 "$app/phux-blood"
+  echo "${2:-blood.$commit}" > "$app/phux-build"
+  cp "$ROOT/packaging/blood-desktop/sh.phux.blood.desktop" "$app/"
+  echo library > "$app/lib/libwgpu_native.so"
+  echo png > "$app/sh.phux.blood.png"
+  bash "$ROOT/packaging/blood-desktop/bundle.sh" pack "$app" "blood.$commit" "$TARGET" "$SERVED" >/dev/null
+}
+app="$XDG_DATA_HOME/phux-blood"
+
+# Phux, the other app, with its menu entry.
+echo rust > "$XDG_DATA_HOME/phux-rune/phux-rune"
+echo rust > "$XDG_DATA_HOME/applications/sh.phux.rune.desktop"
+
+# Until the channel has the app, nothing changes, the CLI included.
+refused "the blood channel has no Phux Blood for $TARGET yet; nothing was installed"
+[[ ! -e $TMP/cli/phux && ! -e $app ]] || fail "a refused install left something"
+
+serve first
+out="$(installer --dry-run)"
+grep -Fxq "url: https://github.com/no-phux/phux/releases/download/blood/phux-desktop-blood.$commit-$TARGET.tar.gz" <<<"$out" \
+  || fail "plan: $out"
+[[ ! -e $app ]] || fail "a plan installed the app"
+
+installer >"$TMP/out" 2>"$TMP/err" || fail "install: $(cat "$TMP/err")"
+grep -q first "$app/phux-blood" && [[ -f $app/lib/libwgpu_native.so ]] || fail "the app is not whole"
+grep -q blood "$TMP/cli/phux" || fail "no CLI of the same build"
+[[ "$(cat "$TMP/cli/.phux-channel")" == blood ]] || fail "the CLI does not follow the channel"
+grep -Fq 'Phux Blood is installed. Open Phux Blood from your apps' "$TMP/out" || fail "last line: $(cat "$TMP/out")"
+entry="$XDG_DATA_HOME/applications/sh.phux.blood.desktop"
+grep -Fxq 'Name=Phux Blood' "$entry" || fail "menu entry: $(cat "$entry")"
+grep -Fxq "Exec=\"$(cd "$app" && pwd -P)/phux-blood\"" "$entry" || fail "menu entry: $(cat "$entry")"
+# Phux keeps its files, its entry and the phux:// links.
+[[ "$(cat "$XDG_DATA_HOME/phux-rune/phux-rune" "$XDG_DATA_HOME/applications/sh.phux.rune.desktop")" == $'rust\nrust' ]] \
+  || fail "the installed Phux changed"
+[[ ! -e $SERVED/handler ]] || fail "took the links: $(cat "$SERVED/handler")"
+
+serve second
+installer >/dev/null 2>"$TMP/err" || fail "reinstall: $(cat "$TMP/err")"
+grep -q second "$app/phux-blood" || fail "not replaced"
+
+serve wrong-build "blood.$(printf '0%.0s' {1..40})"
+refused 'holds another build'
+serve no-library "blood.$commit" 127
+refused 'does not run here'
+serve tampered
+echo x >> "$SERVED/phux-desktop-blood.$commit-$TARGET.tar.gz"
+refused 'checksum mismatch'
+serve linked
+ln -s /etc/passwd "$TMP/pack/phux-blood/link"
+stem="phux-desktop-blood.$commit-$TARGET"
+mkdir "$TMP/pack/$stem" && cp -RP "$TMP/pack/phux-blood" "$TMP/pack/$stem/"
+tar -czf "$SERVED/$stem.tar.gz" -C "$TMP/pack" "$stem"
+(cd "$SERVED" && echo "$(sha "$stem.tar.gz")  $stem.tar.gz" > "$stem.tar.gz.sha256")
+refused 'contains a link'
+grep -q second "$app/phux-blood" || fail "a refused archive changed the app"
+rm "$app/phux-build"
+serve third
+refused 'refusing to replace an unrelated'
+refused 'do not combine with --app' --revision "$commit"
+[[ -z "$(find "$XDG_DATA_HOME" -name '.phux-desktop-install*')" ]] || fail "scratch directories stay"
+echo "Phux Blood install test passed"

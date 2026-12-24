@@ -31,6 +31,7 @@ const MACOS_BUDGET = [
   "ffi-xcframework.yml build on xcode-27 | workflow_dispatch",
   "install-smoke.yml install on macos-26 | pull_request, schedule 29 4 * * *, workflow_dispatch",
   "nix-package.yml build on macos-26 | pull_request, push branches main, schedule 0 8 * * *, workflow_dispatch",
+  "next.yml desk → desk-build.yml mac on macos-26 | schedule 17 */4 * * *, workflow_dispatch",
   "next.yml cli → build-cli.yml engine aarch64-apple-darwin on xcode-27 | schedule 17 */4 * * *, workflow_dispatch",
   "next.yml cli → build-cli.yml build aarch64-apple-darwin on xcode-27 | schedule 17 */4 * * *, workflow_dispatch",
   "release.yml cli-build → build-cli.yml engine aarch64-apple-darwin on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci rune-macos",

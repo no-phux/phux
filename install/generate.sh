@@ -45,7 +45,7 @@ finish() {
   printf "repo_key() {\n  cat <<'KEY'\n"
   cat "$ROOT/packaging/phux.asc"
   printf 'KEY\n}\n'
-  cat "$source_dir/cli.sh" "$source_dir/rune.sh" "$source_dir/main.sh"
+  cat "$source_dir/cli.sh" "$source_dir/rune.sh" "$source_dir/blood-app.sh" "$source_dir/main.sh"
 } > "$tmp"
 finish install.sh
 

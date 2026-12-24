@@ -56,6 +56,18 @@ export function serverAssetName(channel: Channel, id: string): string {
 }
 
 /**
+ * The desktop app in Blood: an archive for each target, which the installer and `phux update` take, and
+ * a disk image to download. Only a notarized Mac app gets an image. Like the server app, it is not in
+ * the manifest.
+ */
+export function desktopAssetNames(channel: CommitChannel, sha: string): string[] {
+  const names = TARGETS.map((target) =>
+    assetName(channel, sha, target).replace("phux-", "phux-desktop-"),
+  );
+  return [...names, `phux-desktop-${channel}.${sha}-${SERVER_TARGET}.dmg`];
+}
+
+/**
  * The CLI release entry. `release`, `name` and `url` are derived, and current
  * clients ignore them; v0.87.0 checks them (ADR-0176 decision 8).
  */

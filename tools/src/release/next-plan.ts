@@ -19,6 +19,10 @@ const BUILDERS = [
   ".github/actions/blood-engine/**",
   ".config/blood-toolchain.json",
   "blood/ghostty/**",
+  // The desktop app, published from the same commit.
+  ".github/workflows/desk-build.yml",
+  "packaging/blood-desktop/**",
+  "blood/{client,desktop}/**",
 ];
 
 /** Why the CLI needs a build, or undefined when `paths` cannot change it. */

@@ -5,7 +5,15 @@
 // name and record it in channels/<name>.json. `lts` points channels/lts.json at one
 // promoted stable release that is signed and passed the soak gate.
 // Every published manifest gets a `.minisig` from the release key.
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -19,6 +27,7 @@ import { isTable, list, str, table, type Table } from "../lib/value.ts";
 import {
   assetName,
   bridgeRecord,
+  desktopAssetNames,
   DIGEST,
   entry,
   fixtures,
@@ -311,8 +320,20 @@ export function verifiedDist(
   );
 }
 
+/** The desktop app's assets with their digests: all of them, or none where it was not built. */
+export function verifiedDesktop(
+  channel: CommitChannel,
+  sha: string,
+  dist: string,
+): Record<string, string> {
+  if (!readdirSync(dist).some((name) => name.startsWith("phux-desktop-"))) return {};
+  return Object.fromEntries(
+    desktopAssetNames(channel, sha).map((name) => [name, verifiedAsset(dist, name)]),
+  );
+}
+
 /**
- * The CLI and server-bundle assets of `channel` among `names` that belong to
+ * The CLI, server-bundle and desktop assets of `channel` among `names` that belong to
  * no commit in `keep`.
  */
 export function staleAssets(
@@ -320,7 +341,7 @@ export function staleAssets(
   names: readonly string[],
   keep: readonly string[],
 ): string[] {
-  const families = [`phux-${channel}.`, `phux-server-${channel}.`];
+  const families = [`phux-${channel}.`, `phux-server-${channel}.`, `phux-desktop-${channel}.`];
   return names.filter((name) => {
     const family = families.find((prefix) => name.startsWith(prefix));
     return family !== undefined && !keep.some((sha) => name.startsWith(`${family}${sha}-`));
@@ -362,11 +383,13 @@ function publishCommit(channel: CommitChannel, sha: string, dist: string): void 
   // macOS installs run the server from this signed bundle; never publish without it.
   const server = serverAssetName(channel, sha);
   const builtServer = verifiedAsset(dist, server);
+  const desktop = verifiedDesktop(channel, sha, dist);
   const [version, protocol] = [versionAt(sha), protocolAt(sha)];
   const current = publishedManifest(channel);
 
   ensurePrerelease(channel, NOTES[channel], sha);
   const names = [...TARGETS.map((target) => assetName(channel, sha, target)), server];
+  names.push(...Object.keys(desktop));
   const paths = names.map((name) => join(dist, name));
   const files = paths.flatMap((path) => [path, `${path}.sha256`, `${path}.sha256.minisig`]);
   ghRelease("upload", channel, ...files, "--clobber");
@@ -374,7 +397,8 @@ function publishCommit(channel: CommitChannel, sha: string, dist: string): void 
   const digests = assetDigests(uploaded, channel, sha);
   if (
     TARGETS.some((target) => digests[target] !== built[target]) ||
-    recordedDigest(uploaded, server) !== builtServer
+    recordedDigest(uploaded, server) !== builtServer ||
+    Object.entries(desktop).some(([name, digest]) => recordedDigest(uploaded, name) !== digest)
   ) {
     throw new Failure("the uploaded bytes do not match the build");
   }
