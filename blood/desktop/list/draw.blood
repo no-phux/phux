@@ -3,7 +3,7 @@ namespace desk.list
 /// Draws the list. The heading and New pane stay put; the tree between them scrolls.
 pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     let ground = v.style(ui.Style { pad: ui.Insets.all(6.0) })
-    v.col("list", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h }, gap: 4.0, style: ground }) { mut v =>
+    v.col("list", ui.Box { w: .Fill, h: .Fill, gap: 4.0, style: ground }) { mut v =>
         head(f, mut v)
         if !fault(s).is_empty() { v.text("fault", fault(s), v.style(quiet(f, f.look.bad))) }
         let all = rows(f)
@@ -52,15 +52,12 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
 fn head(f: desk.base.Facts, mut v: ui.View<Msg>) {
     let n = f.waiting.len()
     let label = if n == 0 { "Waiting" } else { "Waiting ${n}" }
+    // The chords are longer than the sidebar once both buttons are named, so they stay on the
+    // waiting card and in the finder rather than wrapping over the buttons.
     v.row("head", ui.Box { h: .Hug, align: .Center }) { mut v =>
         v.button("wait", label, .Run { name: "waiting" })
         v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
         v.button("hide", "Hide", .Run { name: "toggle-list" })
-    }
-    v.row("keys", ui.Box { h: .Hug, align: .Center }) { mut v =>
-        v.text("wait-key", f.keys_of("waiting"), v.style(quiet(f, f.look.quiet)))
-        v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
-        v.text("hide-key", f.keys_of("toggle-list"), v.style(quiet(f, f.look.quiet)))
     }
 }
 
@@ -92,11 +89,11 @@ fn row_style(f: desk.base.Facts, here: bool, depth: u64) -> ui.Style {
     ui.Style {
         pad: ui.Insets { left: 4.0 + 12.0 * depth.to_f32(), top: 2.0, right: 6.0, bottom: 2.0 },
         radius: 4.0, bg: .Some(if here { f.look.picked } else { ui.Color.clear() }),
-        font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.text),
+        font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(f.look.text),
     }
 }
 
-fn ink(f: desk.base.Facts, color: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(color) } }
+fn ink(f: desk.base.Facts, color: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(color) } }
 
 fn quiet(f: desk.base.Facts, color: ui.Color) -> ui.Style { ink(f, color) }
 
