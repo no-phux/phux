@@ -408,8 +408,8 @@ fn hits_move_with_their_rows() {
         top: 0,
     });
     let rows = |overlay: &CopyModeOverlay| -> Vec<u32> {
-        let view = overlay.search_view().expect("searching");
-        view.matches.iter().map(|hit| hit.start_row).collect()
+        let hits = overlay.search_view().map_or(&[][..], |view| view.matches);
+        hits.iter().map(|hit| hit.start_row).collect()
     };
     overlay.rows_moved(Some(100));
     assert_eq!(rows(&overlay), [102, 109]);
