@@ -5,10 +5,10 @@ namespace bphux.input
 
 /// A key of the person's own and the built-in one it stands for, with the text that types. `.None`
 /// drops the selection.
-struct Remap { from: Chord, to: Option<(Chord, str)> }
+priv struct Remap { from: Chord, to: Option<(Chord, str)> }
 
 /// What copy mode remembers that no one draws.
-struct CopyKeys {
+pub struct CopyKeys {
     remaps: Vec<Remap> = [],
     /// `y` copies without leaving.
     stay: bool = false,
@@ -26,20 +26,20 @@ struct CopyKeys {
 }
 
 /// The part of a pane's history on screen.
-struct Eye { history: u64, rows: u64, cols: u64, scroll: u64 }
+pub struct Eye { history: u64, rows: u64, cols: u64, scroll: u64 }
 
-enum CopyDo { Stay, Leave, Take { text: str, stay: bool } }
+priv enum CopyDo { Stay, Leave, Take { text: str, stay: bool } }
 
-fn Eye.of(p: bphux.state.Pane, scroll: u64) -> Eye {
+pub fn Eye.of(p: bphux.state.Pane, scroll: u64) -> Eye {
     let t = p.replica.screen
     let history = t.scrollback_len()
     Eye { history, rows: t.rows(), cols: t.cols(), scroll: std.num.min(scroll, history) }
 }
 
-fn Eye.top(e: Eye) -> u64 { e.history - e.scroll }
+pub fn Eye.top(e: Eye) -> u64 { e.history - e.scroll }
 
 /// The `keybindings.modes.copy-mode` table, and what of it was not understood.
-fn read_copy_keys(rows: Vec<Row>, mut problems: Vec<str>) -> Vec<Remap> {
+priv fn read_copy_keys(rows: Vec<Row>, mut problems: Vec<str>) -> Vec<Remap> {
     let out: Vec<Remap> = []
     for r in rows {
         let .Some(act) = read_action(r.value) else { continue }
@@ -58,7 +58,7 @@ fn read_copy_keys(rows: Vec<Row>, mut problems: Vec<str>) -> Vec<Remap> {
 }
 
 /// Starts at the program's cursor.
-fn copy_start(c: bphux.state.Client, focus: Option<bphux.state.PaneId>) -> Option<bphux.state.Action> {
+priv fn copy_start(c: bphux.state.Client, focus: Option<bphux.state.PaneId>) -> Option<bphux.state.Action> {
     let .Some(id) = focus else { return .None }
     let .Some(p) = c.pane(id) else { return .None }
     if !p.replica.drawable() { return .None }
@@ -70,7 +70,7 @@ fn copy_start(c: bphux.state.Client, focus: Option<bphux.state.PaneId>) -> Optio
 
 /// Scrolls `back` rows, or towards the live screen when negative. The cursor keeps its place on
 /// screen, or with `on_text` its place in the text as far as that stays in view.
-fn Eye.move_by(mut e: Eye, mut copy: bphux.state.Copy, back: i64, on_text: bool) {
+pub fn Eye.move_by(mut e: Eye, mut copy: bphux.state.Copy, back: i64, on_text: bool) {
     let was = e.top()
     let to = std.num.clamp(e.scroll.to_i64() + back, 0, e.history.to_i64())
     e.scroll = to.to_u64()
@@ -78,35 +78,35 @@ fn Eye.move_by(mut e: Eye, mut copy: bphux.state.Copy, back: i64, on_text: bool)
     else { copy.cursor.row = e.top() + (copy.cursor.row - std.num.min(was, copy.cursor.row)) }
 }
 
-const FAR: i64 = 1000000000000
+priv const FAR: i64 = 1000000000000
 
-fn CopyKeys.clear(mut k: CopyKeys, mut copy: bphux.state.Copy) {
+pub fn CopyKeys.clear(mut k: CopyKeys, mut copy: bphux.state.Copy) {
     k.selecting = false
     copy.anchor = .None
     copy.shape = .Char
 }
 
 /// Moves the cursor. The selection follows it when `extend` or `v` says so, and is dropped otherwise.
-fn CopyKeys.go(k: CopyKeys, mut copy: bphux.state.Copy, to: bphux.state.Pos, extend: bool) {
+pub fn CopyKeys.go(k: CopyKeys, mut copy: bphux.state.Copy, to: bphux.state.Pos, extend: bool) {
     if extend || k.selecting {
         if copy.anchor is .None { copy.anchor = .Some(copy.cursor) }
     } else { copy.anchor = .None }
     copy.cursor = to
 }
 
-fn CopyKeys.toggle(mut k: CopyKeys, mut copy: bphux.state.Copy, shape: bphux.state.Shape) {
+priv fn CopyKeys.toggle(mut k: CopyKeys, mut copy: bphux.state.Copy, shape: bphux.state.Shape) {
     if k.selecting && copy.shape == shape { k.clear(mut copy); return }
     if !k.selecting { copy.anchor = .Some(copy.cursor) }
     k.selecting = true
     copy.shape = shape
 }
 
-fn CopyKeys.take(mut k: CopyKeys, mut copy: bphux.state.Copy, move text: str) -> CopyDo {
+pub fn CopyKeys.take(mut k: CopyKeys, mut copy: bphux.state.Copy, move text: str) -> CopyDo {
     if k.stay { k.clear(mut copy) }
     .Take { text, stay: k.stay }
 }
 
-fn CopyKeys.search(mut k: CopyKeys, mut copy: bphux.state.Copy, mut eye: Eye, t: vt.Terminal, back: bool) {
+pub fn CopyKeys.search(mut k: CopyKeys, mut copy: bphux.state.Copy, mut eye: Eye, t: vt.Terminal, back: bool) {
     if k.searched.is_empty() { return }
     let .Some(hit) = find(t, k.searched, copy.cursor, back) else { copy.missed = true; return }
     k.selecting = false
@@ -117,13 +117,13 @@ fn CopyKeys.search(mut k: CopyKeys, mut copy: bphux.state.Copy, mut eye: Eye, t:
 }
 
 /// Brings `row` into view, in the middle with as much around it as there is.
-fn Eye.show(mut e: Eye, row: u64) {
+pub fn Eye.show(mut e: Eye, row: u64) {
     if row >= e.top() && row < e.top() + e.rows { return }
     let top = row - std.num.min(row, e.rows / 2)
     e.scroll = e.history - std.num.min(top, e.history)
 }
 
-fn CopyKeys.type_search(mut k: CopyKeys, mut copy: bphux.state.Copy, mut eye: Eye, t: vt.Terminal, key: bphux.state.Key) {
+priv fn CopyKeys.type_search(mut k: CopyKeys, mut copy: bphux.state.Copy, mut eye: Eye, t: vt.Terminal, key: bphux.state.Key) {
     if key.code == K_ESCAPE || key.code == K_ENTER {
         copy.typing = false
         if key.code == K_ENTER {
@@ -143,7 +143,7 @@ fn CopyKeys.type_search(mut k: CopyKeys, mut copy: bphux.state.Copy, mut eye: Ey
     copy.search = line.text.clone()
 }
 
-fn CopyKeys.key(mut k: CopyKeys, mut copy: bphux.state.Copy, mut eye: Eye, t: vt.Terminal, pressed: bphux.state.Key) -> CopyDo {
+pub fn CopyKeys.key(mut k: CopyKeys, mut copy: bphux.state.Copy, mut eye: Eye, t: vt.Terminal, pressed: bphux.state.Key) -> CopyDo {
     copy.missed = false
     if copy.typing { k.type_search(mut copy, mut eye, t, pressed); return .Stay }
     let key = pressed.clone()
@@ -244,13 +244,13 @@ fn CopyKeys.key(mut k: CopyKeys, mut copy: bphux.state.Copy, mut eye: Eye, t: vt
     .Stay
 }
 
-fn CopyKeys.row(k: CopyKeys, mut copy: bphux.state.Copy, t: vt.Terminal, m: Motion) {
+pub fn CopyKeys.row(k: CopyKeys, mut copy: bphux.state.Copy, t: vt.Terminal, m: Motion) {
     let at = copy.cursor
     k.go(mut copy, bphux.state.Pos { row: at.row, col: move_in_row(row_cells(t, at.row), at.col, m) }, false)
 }
 
 /// The rows on screen, for what looks at more than one.
-fn Eye.cells(e: Eye, t: vt.Terminal) -> Vec<Vec<u32>> {
+pub fn Eye.cells(e: Eye, t: vt.Terminal) -> Vec<Vec<u32>> {
     let out: Vec<Vec<u32>> = []
     for i in 0..e.rows { out.push(row_cells(t, e.top() + i)) }
     out

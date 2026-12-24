@@ -1,9 +1,9 @@
 namespace bphux.net
 
-fn task(tag: u64, script: str, ms: u64) -> Task { Task { tag, argv: ["/bin/sh", "-c", script.clone()], limit_ns: ms * 1000000 } }
+priv fn task(tag: u64, script: str, ms: u64) -> Task { Task { tag, argv: ["/bin/sh", "-c", script.clone()], limit_ns: ms * 1000000 } }
 
 /// Looks until every job is over, for ten seconds at most.
-fn all_done(mut j: Jobs) -> Vec<Done> needs { std.sys.Process, std.sys.Clock } {
+priv fn all_done(mut j: Jobs) -> Vec<Done> needs { std.sys.Process, std.sys.Clock } {
     let out: Vec<Done> = []
     let until = std.sys.Clock.now() + 10000000000
     while j.all.len() > 0 && std.sys.Clock.now() < until {

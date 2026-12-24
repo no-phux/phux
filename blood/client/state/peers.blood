@@ -17,7 +17,7 @@ pub struct Peer {
 }
 
 /// Follows the panes of other sessions that are new since the last look, and forgets those gone.
-fn Core.watch_peers(mut c: Core) {
+pub fn Core.watch_peers(mut c: Core) {
     let peers: Vec<Peer> = []
     for m in c.members {
         if m.kind != 0 || m.session == c.session { continue }
@@ -45,7 +45,7 @@ fn Core.watch_peers(mut c: Core) {
 }
 
 /// A peer's agent changed. Seeing it once does until it changes again.
-fn Core.peer_record(mut c: Core, id: PaneId, v: std.json.Value) {
+pub fn Core.peer_record(mut c: Core, id: PaneId, v: std.json.Value) {
     let .Some(i) = c.peers.find_index({ p => p.pane == id }) else { return }
     let state = word(v, "state")
     if c.peers[i].state != state { c.peers[i].seen = c.peers[i].state.is_empty() && state == "done" && c.visited.contains(id) }
@@ -56,13 +56,13 @@ fn Core.peer_record(mut c: Core, id: PaneId, v: std.json.Value) {
 }
 
 /// A program in another session asks the person something, or no longer does.
-fn Core.peer_asked(mut c: Core, id: PaneId, question: str) {
+pub fn Core.peer_asked(mut c: Core, id: PaneId, question: str) {
     let .Some(i) = c.peers.find_index({ p => p.pane == id }) else { return }
     c.peers[i].question = one_line(question)
     c.count_peers()
 }
 
-fn Core.count_peers(mut c: Core) {
+pub fn Core.count_peers(mut c: Core) {
     for i in 0..c.client.sessions.len() { c.client.sessions[i].blocked = 0; c.client.sessions[i].finished = 0 }
     c.client.waiting.clear()
     c.client.far_agents.clear()

@@ -3,10 +3,10 @@
 namespace bphux.state
 
 /// A pane that is sent again is usually being resized, and will be sent again soon.
-const SETTLED_NS: u64 = 250_000_000
+priv const SETTLED_NS: u64 = 250_000_000
 
 /// The pane `i` was just sent whole.
-fn Core.restored(mut c: Core, i: u64) {
+pub fn Core.restored(mut c: Core, i: u64) {
     if c.client.panes[i].replica.unreadable { c.unread(i); return }
     let again = c.client.panes[i].replica.again
     if !again { return }
@@ -19,7 +19,7 @@ fn Core.restored(mut c: Core, i: u64) {
 /// The state of the pane `i`, or a page of its history, could not be read. The client attaches again
 /// and asks for replays, which every server can send; but only once, and not for a pane of a linked
 /// machine, which would then not come at all. Otherwise that pane alone is the worse for it.
-fn Core.unread(mut c: Core, i: u64) {
+priv fn Core.unread(mut c: Core, i: u64) {
     c.client.panes[i].replica.unreadable = false
     let id = c.client.panes[i].id.clone()
     if c.plain || !id.host.is_empty() { c.say(.Failure, "pane ${selector(id)} came in a form this client cannot read"); return }
@@ -28,7 +28,7 @@ fn Core.unread(mut c: Core, i: u64) {
 }
 
 /// Asks for the next page of every pane that has one, one at a time.
-fn Core.settle_history(mut c: Core) {
+pub fn Core.settle_history(mut c: Core) {
     for i in 0..c.client.panes.len() {
         let .Some(o) = std.mem.take(mut c.client.panes[i].replica.older) else { continue }
         // Someone looking back does not wait for the size to settle.
@@ -41,7 +41,7 @@ fn Core.settle_history(mut c: Core) {
 }
 
 /// Older rows came, or they were refused.
-fn Core.older_rows(mut c: Core, i: u64, kind: u8, body: [u8]) {
+pub fn Core.older_rows(mut c: Core, i: u64, kind: u8, body: [u8]) {
     let added = c.client.panes[i].replica.page(kind, body, c.now_ns)
     if c.client.panes[i].replica.unreadable { c.unread(i) }
     if added == 0 { return }
@@ -50,7 +50,7 @@ fn Core.older_rows(mut c: Core, i: u64, kind: u8, body: [u8]) {
 }
 
 /// `added` rows came in front of the oldest one of the pane `i`. What counts from there moves with them.
-fn Core.moved_down(mut c: Core, i: u64, added: u64) {
+pub fn Core.moved_down(mut c: Core, i: u64, added: u64) {
     let id = c.client.panes[i].id.clone()
     if std.mem.take(mut c.client.copy) is .Some(k) {
         if k.pane == id && k.cursor.row == 0 && k.anchor is .None {

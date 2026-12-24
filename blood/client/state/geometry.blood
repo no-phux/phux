@@ -8,13 +8,13 @@ pub struct Spot { pub pane: PaneId, pub rect: Rect }
 
 /// A step from a split to one of its children.
 @derive(Copy, Eq)
-struct Step { dir: SplitDir, second: bool }
+priv struct Step { dir: SplitDir, second: bool }
 
-const MIN_COLS: u64 = 2
-const MIN_ROWS: u64 = 1
+priv const MIN_COLS: u64 = 2
+priv const MIN_ROWS: u64 = 1
 
 /// Fills `path` with the steps from `n` to the slot showing or holding `pane`.
-fn path_to(n: Node, pane: PaneId, mut path: Vec<Step>) -> bool {
+priv fn path_to(n: Node, pane: PaneId, mut path: Vec<Step>) -> bool {
     match n {
         .Leaf { slot } => slot.entries.any { e => e.pane == pane },
         .Split { dir, first, second, .. } => {
@@ -29,7 +29,7 @@ fn path_to(n: Node, pane: PaneId, mut path: Vec<Step>) -> bool {
     }
 }
 
-fn along(dir: SplitDir, to: Direction) -> bool {
+priv fn along(dir: SplitDir, to: Direction) -> bool {
     match dir { .Horizontal => to is .Left | .Right, .Vertical => to is .Up | .Down }
 }
 
@@ -50,7 +50,7 @@ pub fn neighbour(root: Node, from: PaneId, to: Direction) -> Option<PaneId> {
 }
 
 /// The child the path does not take at step `i`.
-fn child(n: Node, path: [Step], i: u64) -> view Node from { n } {
+priv fn child(n: Node, path: [Step], i: u64) -> view Node from { n } {
     let at: view Node = n
     for k in 0..i + 1 {
         let second = if k == i { !path[k].second } else { path[k].second }
@@ -59,7 +59,7 @@ fn child(n: Node, path: [Step], i: u64) -> view Node from { n } {
     at
 }
 
-fn enter(n: Node, to: Direction, path: [Step], from: u64) -> PaneId {
+priv fn enter(n: Node, to: Direction, path: [Step], from: u64) -> PaneId {
     let at: view Node = n
     let hint = from
     loop {
@@ -113,7 +113,7 @@ pub fn divider(root: Node, path: [bool], ratio: f64) -> Option<Moved> {
     .Some(Moved { a: any_entry(first), b: any_entry(second), ratio: std.num.clamp(ratio, 0.001, 0.999) })
 }
 
-fn any_entry(n: Node) -> Vec<u8> {
+priv fn any_entry(n: Node) -> Vec<u8> {
     let s = n.slots()
     s[0].entries[0].entry.clone()
 }
@@ -125,7 +125,7 @@ pub fn lay(root: Node, area: Rect) -> Vec<Spot> {
     out
 }
 
-fn least(n: Node, dir: SplitDir) -> u64 {
+priv fn least(n: Node, dir: SplitDir) -> u64 {
     match n {
         .Leaf(_) => if dir is .Horizontal { MIN_COLS } else { MIN_ROWS },
         .Split { dir: d, first, second, .. } => {
@@ -137,7 +137,7 @@ fn least(n: Node, dir: SplitDir) -> u64 {
 }
 
 /// The cells of the first of two sides that share `room`.
-fn first_part(first: Node, second: Node, dir: SplitDir, ratio: f64, room: u64) -> u64 {
+priv fn first_part(first: Node, second: Node, dir: SplitDir, ratio: f64, room: u64) -> u64 {
     let a = least(first, dir)
     let b = least(second, dir)
     let share = std.num.min((room.to_f64() * ratio + 0.5).to_u64(), room)
@@ -159,7 +159,7 @@ pub fn drawn_ratio(n: Node, a: [u8], b: [u8], area: Rect) -> Option<f64> {
     drawn_ratio(second, a, b, two)
 }
 
-fn lay_in(n: Node, area: Rect, mut out: Vec<Spot>) {
+priv fn lay_in(n: Node, area: Rect, mut out: Vec<Spot>) {
     match n {
         .Leaf { slot } => out.push(Spot { pane: slot.pane().to_owned(), rect: area }),
         .Split { dir, ratio, first, second } => {

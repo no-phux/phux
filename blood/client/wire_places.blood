@@ -57,7 +57,7 @@ pub fn read_paths(body: [u8]) -> bphux.state.PathsFound fails { std.Malformed } 
 }
 
 /// A count, then records of a name and a byte. A record may have grown since.
-fn read_rows(b: [u8]) -> Vec<(str, u8)> fails { std.Malformed } {
+priv fn read_rows(b: [u8]) -> Vec<(str, u8)> fails { std.Malformed } {
     let out: Vec<(str, u8)> = []
     if b.len() == 0 { return out }
     let at: u64 = 0
@@ -70,4 +70,4 @@ fn read_rows(b: [u8]) -> Vec<(str, u8)> fails { std.Malformed } {
     out
 }
 
-fn words_of(body: [u8], id: u64) -> str { std.text.from_utf8_lossy(field(body, id) ?? b"") }
+priv fn words_of(body: [u8], id: u64) -> str { std.text.from_utf8_lossy(field(body, id) ?? b"") }

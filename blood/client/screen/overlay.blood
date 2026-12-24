@@ -2,7 +2,7 @@
 /// `crates/phux-tui/src/render/overlay`'s; boxes stand in the middle of the panes' own area.
 namespace bphux.screen
 
-fn draw_overlay(mut f: Frame, look: Look, keys: Vec<KeyRow>, c: bphux.state.Client, tiling: Tiling, area: bphux.state.Rect, least: u64, o: bphux.state.Overlay) {
+priv fn draw_overlay(mut f: Frame, look: Look, keys: Vec<KeyRow>, c: bphux.state.Client, tiling: Tiling, area: bphux.state.Rect, least: u64, o: bphux.state.Overlay) {
     // A box covers the cursor's pane, and its own text shows where typing goes.
     if !(o is .PaneNumbers) { f.cursor = .None }
     match o {
@@ -23,12 +23,12 @@ fn draw_overlay(mut f: Frame, look: Look, keys: Vec<KeyRow>, c: bphux.state.Clie
     }
 }
 
-fn help_box(look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect) -> bphux.state.Rect {
+priv fn help_box(look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect) -> bphux.state.Rect {
     list_panel(area, look, keys.len() + bunches(keys).len(), 2)
 }
 
 /// Every key, one to a line. The Rust client lists them in its palette.
-fn draw_help(mut f: Frame, look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect, scroll: u64) {
+priv fn draw_help(mut f: Frame, look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect, scroll: u64) {
     let t = look.theme
     // A header above each group: `.None` stands for it.
     let lines: Vec<(u64, bool)> = []
@@ -55,7 +55,7 @@ fn draw_help(mut f: Frame, look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect
 }
 
 /// What is at a cell while `o` covers the panes. `.Nothing` is outside its box.
-fn overlay_hit(look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect, least: u64, o: bphux.state.Overlay, col: u64, row: u64) -> Hit {
+priv fn overlay_hit(look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect, least: u64, o: bphux.state.Overlay, col: u64, row: u64) -> Hit {
     match o {
         .Menu { filter, chosen, rows, .. } => {
             let r = list_panel(area, look, rows.len(), 4)
@@ -84,7 +84,7 @@ fn overlay_hit(look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect, least: u64
     }
 }
 
-fn draw_menu(mut f: Frame, look: Look, area: bphux.state.Rect, title: str, filter: str, chosen: u64, rows: Vec<bphux.state.Choice>, foot: str) {
+priv fn draw_menu(mut f: Frame, look: Look, area: bphux.state.Rect, title: str, filter: str, chosen: u64, rows: Vec<bphux.state.Choice>, foot: str) {
     let t = look.theme
     let r = list_panel(area, look, rows.len(), 4)
     if r.w < 4 || r.h < 3 { return }
@@ -117,7 +117,7 @@ fn draw_menu(mut f: Frame, look: Look, area: bphux.state.Rect, title: str, filte
     draw_scrollbar(mut f, t, right, r.y + 3, high, found.len(), from)
 }
 
-fn draw_choice(mut f: Frame, t: Theme, r: bphux.state.Rect, y: u64, c: bphux.state.Choice, filter: str, chosen: bool) {
+priv fn draw_choice(mut f: Frame, t: Theme, r: bphux.state.Rect, y: u64, c: bphux.state.Choice, filter: str, chosen: bool) {
     let x = r.x + 2
     let end = r.x + r.w - 2
     let room = end - x
@@ -140,14 +140,14 @@ fn draw_choice(mut f: Frame, t: Theme, r: bphux.state.Rect, y: u64, c: bphux.sta
     if w > 0 { let _ = f.write(end - w, y, end, detail, if chosen { plain } else { sheet(t, DIM) }) }
 }
 
-fn scalars(s: str) -> Vec<u32> {
+priv fn scalars(s: str) -> Vec<u32> {
     let out: Vec<u32> = []
     for c in s.chars() { let n: u32 = c; out.push(n) }
     out
 }
 
 /// Which characters of `label` the words typed in a filter are found at.
-fn letters_hit(label: str, filter: str) -> Vec<bool> {
+priv fn letters_hit(label: str, filter: str) -> Vec<bool> {
     let low = scalars(std.text.ascii_lower_str(label))
     let out: Vec<bool> = [false for _ in low]
     for word in std.text.ascii_lower_str(filter).split_whitespace() {
@@ -173,7 +173,7 @@ fn letters_hit(label: str, filter: str) -> Vec<bool> {
 }
 
 /// A number in the middle of each pane, boxed where there is room.
-fn draw_numbers(mut f: Frame, t: Theme, c: bphux.state.Client, tiling: Tiling) {
+priv fn draw_numbers(mut f: Frame, t: Theme, c: bphux.state.Client, tiling: Tiling) {
     let n: u64 = 0
     for tile in tiling.tiles {
         n += 1

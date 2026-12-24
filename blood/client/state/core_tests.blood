@@ -1,7 +1,7 @@
 namespace bphux.state
 
 /// A client showing the two tabs of `doc()`, as after an attach.
-fn a_core() -> Core {
+priv fn a_core() -> Core {
     let c = Core.new(80, 24, id16(7))
     c.client.connection = .Attached
     c.doc = doc()
@@ -58,7 +58,7 @@ test "a window that changes size says so only pane by pane" {
 }
 
 /// The tabs' ids after a new one is there for the pane `n`, seen from the first of three.
-fn opened(next: bool, n: u8, name: str) -> Vec<u8> {
+priv fn opened(next: bool, n: u8, name: str) -> Vec<u8> {
     let c = a_core()
     c.doc.groups.push(DocGroup { id: id16(102), root: one(5) })
     c.members.push(member(5))
@@ -83,7 +83,7 @@ test "a new tab goes right after the one in view when the config says so" {
 }
 
 /// The panes of the tab in view, left to right and top to bottom.
-fn order(c: Core) -> Vec<u32> { [s.pane().id for s in c.client.tabs[c.client.active].root.slots()] }
+priv fn order(c: Core) -> Vec<u32> { [s.pane().id for s in c.client.tabs[c.client.active].root.slots()] }
 
 test "a pane goes to any side of another, and its old layout can be put back" {
     let c = a_core()

@@ -1,6 +1,6 @@
 namespace bphux.state
 
-fn asked_to_sign() -> Core {
+priv fn asked_to_sign() -> Core {
     let c = a_core()
     c.now_ns = 5000000000
     c.client.away = "mini"
@@ -13,7 +13,7 @@ fn asked_to_sign() -> Core {
 }
 
 /// The answer passed on, if there is one.
-fn signed(mut c: Core) -> Option<bool> {
+priv fn signed(mut c: Core) -> Option<bool> {
     let lines = std.mem.take(mut c.signing.lines)
     if lines.len() == 1 && lines[0] is .Answer { id, yes } && id == 7 { .Some(yes) } else { .None }
 }

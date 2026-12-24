@@ -1,11 +1,11 @@
 /// Managing sessions other than by going to them, and what phux itself is run for.
 namespace bphux.input
 
-fn quoted(name: str) -> str { "\"${name}\"" }
+priv fn quoted(name: str) -> str { "\"${name}\"" }
 
 /// The session an action is about: its `id`, else its `name`, else this one. An id nobody has any
 /// more is not looked for by name, which another session may have taken.
-fn session_meant(c: bphux.state.Client, a: Named) -> Result<bphux.state.SessionRow, str> {
+priv fn session_meant(c: bphux.state.Client, a: Named) -> Result<bphux.state.SessionRow, str> {
     if a.args.any({ e => e.key == "host" }) { return .Err("manage this session by attaching to its host first; nothing was sent") }
     let id = a.int_arg("id")
     if id is .None && a.args.any({ e => e.key == "id" }) { return .Err("that is not a session's id; nothing changed") }
@@ -17,7 +17,7 @@ fn session_meant(c: bphux.state.Client, a: Named) -> Result<bphux.state.SessionR
     if id is .None && name is .None { .Ok(c.session.clone()) } else { .Err("that session no longer exists; nothing changed") }
 }
 
-fn kill_session(c: bphux.state.Client, a: Named) -> bphux.state.Action {
+priv fn kill_session(c: bphux.state.Client, a: Named) -> bphux.state.Action {
     match session_meant(c, a) {
         .Err(why) => .Say { text: why },
         .Ok(s) => confirm("Kill session ${s.name} and every program in it?", if s.id == c.session.id { .KillSession } else { .KillSessionId { id: s.id } }),
@@ -25,7 +25,7 @@ fn kill_session(c: bphux.state.Client, a: Named) -> bphux.state.Action {
 }
 
 /// Asks first. What was added since is the server's to see: it deletes only what is empty.
-fn delete_session(c: bphux.state.Client, a: Named) -> bphux.state.Action {
+priv fn delete_session(c: bphux.state.Client, a: Named) -> bphux.state.Action {
     match session_meant(c, a) {
         .Err(why) => .Say { text: why },
         .Ok(s) => {
@@ -37,7 +37,7 @@ fn delete_session(c: bphux.state.Client, a: Named) -> bphux.state.Action {
 }
 
 /// What can be done with a session without going to it first.
-fn session_actions(c: bphux.state.Client, a: Named) -> bphux.state.Action {
+priv fn session_actions(c: bphux.state.Client, a: Named) -> bphux.state.Action {
     let name = a.str_arg("name") ?? return unsupported("session-actions without a name")
     let switch: bphux.state.Action = if a.args.any({ e => e.key == "host" }) { unsupported("switch-session with a host") } else { .SwitchSession { name: name.clone() } }
     menu("Session ${quoted(name)}", [
@@ -48,7 +48,7 @@ fn session_actions(c: bphux.state.Client, a: Named) -> bphux.state.Action {
 }
 
 /// The same for a row of the session list or the sidebar.
-fn session_actions_of(c: bphux.state.Client, name: str) -> bphux.state.Action {
+priv fn session_actions_of(c: bphux.state.Client, name: str) -> bphux.state.Action {
     let a = Named.bare("session-actions")
     a.args.push(toml.Entry { key: "name", value: toml.Value.Str(name.clone()) })
     if c.sessions.find_index({ s => s.name == name }) is .Some(i) { a.args.push(toml.Entry { key: "id", value: toml.Value.Int(c.sessions[i].id.to_i64()) }) }
@@ -57,13 +57,13 @@ fn session_actions_of(c: bphux.state.Client, name: str) -> bphux.state.Action {
 
 /// phux restores, forks and makes worktrees with the files of the machine it runs on, so none of it
 /// can be done from here for a server elsewhere.
-fn restore_sessions(c: bphux.state.Client) -> bphux.state.Action {
+priv fn restore_sessions(c: bphux.state.Client) -> bphux.state.Action {
     if !c.away.is_empty() { return .Say { text: "this session is on another machine; run `phux restore` there" } }
     .RunPhux { args: ["restore"], starting: "", failed: "", then: .SayLast }
 }
 
 /// The conversation of the pane's agent, copied into a new pane. phux knows whether it can be.
-fn fork_agent(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, tab: bool) -> bphux.state.Action {
+priv fn fork_agent(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, tab: bool) -> bphux.state.Action {
     let .Some(p) = focus else { return .Say { text: "no pane is focused" } }
     if !p.host.is_empty() || !c.away.is_empty() { return .Say { text: "this pane is on another machine; run `phux agent fork` there" } }
     let args: Vec<str> = ["agent", "fork", "@${p.id}"]
@@ -71,7 +71,7 @@ fn fork_agent(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, tab: boo
     .RunPhux { args, starting: "", failed: "", then: .SayAfter { before: "forked @${p.id} into " } }
 }
 
-fn organize(c: bphux.state.Client, name: str) -> bphux.state.Action {
+priv fn organize(c: bphux.state.Client, name: str) -> bphux.state.Action {
     if !c.away.is_empty() { return .Say { text: "this session is on another machine; run `phux organize` there" } }
     let args: Vec<str> = match name {
         "organize-undo" => ["organize", "--undo"],
@@ -83,7 +83,7 @@ fn organize(c: bphux.state.Client, name: str) -> bphux.state.Action {
 }
 
 /// A worktree beside the repository the pane is in, and the session bound to it.
-fn new_worktree(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, branch: str) -> bphux.state.Action {
+priv fn new_worktree(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, branch: str) -> bphux.state.Action {
     let failed = "could not create worktree ${branch}"
     if !c.away.is_empty() { return .Say { text: "${failed}: this session is on another machine; run it there" } }
     let host = if focus is .Some(id) { id.host.clone() } else { "" }
@@ -95,4 +95,4 @@ fn new_worktree(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, branch
 }
 
 /// The palette offers nothing this client cannot do.
-fn carried_out(a: bphux.state.Action) -> bool { !(a is .Unsupported { .. }) }
+priv fn carried_out(a: bphux.state.Action) -> bool { !(a is .Unsupported { .. }) }

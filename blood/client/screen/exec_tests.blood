@@ -1,6 +1,6 @@
 namespace bphux.screen
 
-fn words_of(line: str, ansi: bool) -> str {
+priv fn words_of(line: str, ansi: bool) -> str {
     let out = ""
     for p in output_pieces(line, ansi, Theme.house(Outer {})) { out.push("${p.text}|") }
     out

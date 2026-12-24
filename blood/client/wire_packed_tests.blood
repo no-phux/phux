@@ -1,6 +1,6 @@
 namespace bphux
 
-fn packed(way: u8, n: u64, bytes: [u8]) -> std.bytes.Bytes {
+priv fn packed(way: u8, n: u64, bytes: [u8]) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
     put_field(mut b, 1, [way])
     put_field(mut b, 2, be(n, 4))

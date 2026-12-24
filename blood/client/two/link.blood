@@ -4,7 +4,7 @@ namespace bphux.two
 
 /// How far a connection is.
 @derive(Copy, Eq, Show)
-enum Stage {
+priv enum Stage {
     Greeting,
     /// The session is asked for by name, in that request.
     Naming { request: u32 },
@@ -83,10 +83,10 @@ pub fn Link.renew(mut l: Link) {
     let _ = l.mirror.missed()
 }
 
-fn Link.number(mut l: Link) -> u32 { l.asked += 1; l.asked }
+pub fn Link.number(mut l: Link) -> u32 { l.asked += 1; l.asked }
 
 /// `seed` with the number of the request, so that no two are the same.
-fn operation(seed: [u8], n: u32) -> Key {
+priv fn operation(seed: [u8], n: u32) -> Key {
     let b = seed.to_vec()
     b.truncate(12)
     while b.len() < 12 { b.push(0) }
@@ -123,7 +123,7 @@ pub fn Link.hear(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], kind: u8, bo
     .Nothing
 }
 
-fn end_of(why: u64) -> str {
+priv fn end_of(why: u64) -> str {
     if why == 2 { "it ended" }
     else if why == 3 { "it is gone" }
     else if why == 4 { "what runs it is away" }
@@ -132,7 +132,7 @@ fn end_of(why: u64) -> str {
     else { "it is no longer shown" }
 }
 
-fn Link.greeted(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) fails { std.Malformed } {
+pub fn Link.greeted(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) fails { std.Malformed } {
     let w = welcome(body)?
     // Another server at the same socket has other sessions.
     if l.host != w.host { l.session = .None; l.mirror = Mirror {}; l.replies.clear() }
@@ -144,7 +144,7 @@ fn Link.greeted(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) f
 }
 
 /// Listens first and reads then, so that nothing falls in between.
-fn Link.watch(mut l: Link, mut out: std.bytes.Bytes, session: Key) {
+pub fn Link.watch(mut l: Link, mut out: std.bytes.Bytes, session: Key) {
     l.session = .Some(session)
     l.stage = .Watching
     subscribe(mut out, l.number(), l.host, session)
@@ -153,12 +153,12 @@ fn Link.watch(mut l: Link, mut out: std.bytes.Bytes, session: Key) {
     l.list(mut out)
 }
 
-fn Link.read_again(mut l: Link, mut out: std.bytes.Bytes) {
+priv fn Link.read_again(mut l: Link, mut out: std.bytes.Bytes) {
     l.part = .None
     if l.session is .Some(s) { l.reading = l.number(); ask_session(mut out, l.reading, s) }
 }
 
-fn Link.refused(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], request: u32, why: str) -> News {
+pub fn Link.refused(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], request: u32, why: str) -> News {
     for i in 0..l.looks.len() {
         if l.looks[i].view == (Way.Asked { request }) {
             let block = l.looks[i].block
@@ -175,7 +175,7 @@ fn Link.refused(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], request: u32,
     .Say { text: "That did not work: ${why}${lost}" }
 }
 
-fn Link.done(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) -> News fails { std.Malformed } {
+pub fn Link.done(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) -> News fails { std.Malformed } {
     let got = try { applied(body)? } catch { std.json.Bad => { fail std.Malformed { at: 0 } }, std.Malformed { at } => { fail std.Malformed { at } } }
     if l.stage == (Stage.Naming { request: got.request }) {
         let session = got.session ?? { return .Refused { why: "the server named no session" } }
@@ -190,7 +190,7 @@ fn Link.done(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) -> N
     .Changed
 }
 
-fn Link.read(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) -> News fails { std.Malformed } {
+pub fn Link.read(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) -> News fails { std.Malformed } {
     let part = try { read_view(bphux.field(body, 4) ?? b"")? } catch { std.json.Bad => { fail std.Malformed { at: 0 } }, std.Malformed { at } => { fail std.Malformed { at } } }
     let whole = match move std.mem.take(mut l.part) {
         .None => part,
@@ -213,7 +213,7 @@ fn Link.read(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) -> N
     news
 }
 
-fn Link.heard(mut l: Link, mut out: std.bytes.Bytes, h: Heard) -> News {
+pub fn Link.heard(mut l: Link, mut out: std.bytes.Bytes, h: Heard) -> News {
     match h {
         .Same => return .Nothing,
         .Gone => return .Gone,
@@ -224,7 +224,7 @@ fn Link.heard(mut l: Link, mut out: std.bytes.Bytes, h: Heard) -> News {
     .Changed
 }
 
-fn Link.event(mut l: Link, mut out: std.bytes.Bytes, body: [u8]) -> News {
+pub fn Link.event(mut l: Link, mut out: std.bytes.Bytes, body: [u8]) -> News {
     if l.session is .None { return .Nothing }
     if bphux.field(body, 5) is .None { return l.list_event(mut out, body) }
     let of: Option<Key> = try { .Some(Key.of(bphux.field(body, 5) ?? b"")?) } catch { std.Malformed { .. } => .None }

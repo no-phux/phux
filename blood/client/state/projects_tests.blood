@@ -1,14 +1,14 @@
 namespace bphux.state
 
-fn repo(id: str, name: str, linked: bool, host: str) -> Vec<(str, str)> {
+priv fn repo(id: str, name: str, linked: bool, host: str) -> Vec<(str, str)> {
     [("project.id", id.clone()), ("project.name", name.clone()), ("project.checkout", "/w/${name}"), ("project.linked_worktree", "${linked}"), ("project.host", host.clone())]
 }
 
-fn also(attrs: [(str, str)], link: str) -> Vec<(str, str)> { let v = attrs.to_vec(); v.push(("project.link", link.clone())); v }
+priv fn also(attrs: [(str, str)], link: str) -> Vec<(str, str)> { let v = attrs.to_vec(); v.push(("project.link", link.clone())); v }
 
 /// The rows of those attributes and labels, as `0` for a single one and `key name: 4 (0)` for a
 /// group, with the linked worktrees in brackets.
-fn shown(all: [(Vec<(str, str)>, str)]) -> str {
+priv fn shown(all: [(Vec<(str, str)>, str)]) -> str {
     let origins: Vec<Origin> = []
     for a in all { origins.push(origin_of(a.0, a.1)) }
     let rows: Vec<SessionRow> = []

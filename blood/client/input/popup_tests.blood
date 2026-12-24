@@ -1,10 +1,10 @@
 /// The box over the panes: what closes it, what goes into it and what goes on beneath.
 namespace bphux.input
 
-const BOX: str = "[keybindings.global]\n\"F1\" = { action = \"popup\", command = \"htop -d 5\", cwd = \"/tmp\" }\n\"F2\" = \"popup\"\n\"F3\" = \"split-pane\"\n\"F4\" = \"kill-pane\"\n\"F6\" = { action = \"split-pane\", direction = \"vertical\" }\n\"F7\" = \"display-panes\"\n\"F8\" = \"copy-pane-id\"\n"
+priv const BOX: str = "[keybindings.global]\n\"F1\" = { action = \"popup\", command = \"htop -d 5\", cwd = \"/tmp\" }\n\"F2\" = \"popup\"\n\"F3\" = \"split-pane\"\n\"F4\" = \"kill-pane\"\n\"F6\" = { action = \"split-pane\", direction = \"vertical\" }\n\"F7\" = \"display-panes\"\n\"F8\" = \"copy-pane-id\"\n"
 
 /// With pane 9 in a box over the first tab.
-fn boxed() -> Rig {
+priv fn boxed() -> Rig {
     let r = Rig.new(BOX)
     let screen = bphux.Replica.new(40, 24)
     screen.gen.bootstrap = 1
@@ -15,7 +15,7 @@ fn boxed() -> Rig {
 }
 
 /// What was done, in short.
-fn Rig.deeds(r: Rig) -> str {
+priv fn Rig.deeds(r: Rig) -> str {
     let out: Vec<str> = []
     for a in r.did {
         match a {

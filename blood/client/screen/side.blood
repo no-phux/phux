@@ -3,7 +3,7 @@
 namespace bphux.screen
 
 @derive(Copy, Eq, Show)
-enum SideRow {
+priv enum SideRow {
     Agents,
     Filter,
     Agent { index: u64 },
@@ -24,7 +24,7 @@ enum SideRow {
     NewTab,
 }
 
-struct SideData {
+pub struct SideData {
     /// Those the filter lets through.
     agents: Vec<Agent>,
     scope: bphux.state.AgentScope = .All,
@@ -45,7 +45,7 @@ struct SideData {
     current: u64,
 }
 
-fn side_data(c: bphux.state.Client) -> SideData {
+pub fn side_data(c: bphux.state.Client) -> SideData {
     let d = SideData { agents: [], scope: c.agents_shown, on: c.agents_on.clone(), tabs: tab_infos(c), active_tab: c.active, sessions: [], current: 0 }
     d.gather(c)
     for s in bphux.state.sidebar_order(c) {
@@ -68,14 +68,14 @@ fn side_data(c: bphux.state.Client) -> SideData {
     d
 }
 
-const MOST_SECTIONS: u64 = 4
+priv const MOST_SECTIONS: u64 = 4
 
 /// The rows agents and sessions keep whatever the plugins ask for.
-const CORE_ROWS: u64 = 8
+priv const CORE_ROWS: u64 = 8
 
 /// The rows of a strip `h` high, top to bottom. The Agents list keeps its share however many
 /// agents there are, so one coming or going never moves the sessions.
-fn side_rows(d: SideData, h: u64, share: u64) -> Vec<SideRow> {
+priv fn side_rows(d: SideData, h: u64, share: u64) -> Vec<SideRow> {
     let out: Vec<SideRow> = []
     let footer = h >= 4
     let body = if footer { h - 1 } else { h }
@@ -105,7 +105,7 @@ fn side_rows(d: SideData, h: u64, share: u64) -> Vec<SideRow> {
     out
 }
 
-fn push_agents(mut out: Vec<SideRow>, count: u64, budget: u64) {
+priv fn push_agents(mut out: Vec<SideRow>, count: u64, budget: u64) {
     if budget == 0 { return }
     out.push(.Agents)
     let room = budget - 1
@@ -124,7 +124,7 @@ fn push_agents(mut out: Vec<SideRow>, count: u64, budget: u64) {
 }
 
 /// A header and exactly `rows` rows, the last of them a count when there are more.
-fn push_section(mut out: Vec<SideRow>, section: u64, rows: u64, count: u64) {
+priv fn push_section(mut out: Vec<SideRow>, section: u64, rows: u64, count: u64) {
     out.push(.Section { index: section })
     let end = out.len() + rows
     if rows > 0 && count == 0 { out.push(.NoEntries) }
@@ -134,7 +134,7 @@ fn push_section(mut out: Vec<SideRow>, section: u64, rows: u64, count: u64) {
     while out.len() < end { out.push(.Blank) }
 }
 
-fn push_sessions(mut out: Vec<SideRow>, d: SideData, budget: u64) {
+priv fn push_sessions(mut out: Vec<SideRow>, d: SideData, budget: u64) {
     if budget == 0 { return }
     let start = out.len()
     out.push(.Sessions)
@@ -158,17 +158,17 @@ fn push_sessions(mut out: Vec<SideRow>, d: SideData, budget: u64) {
     if out.len() - start - 1 < want && out.len() < start + budget { out.push(.MoreSessions) }
 }
 
-const GUTTER: u64 = 1
+priv const GUTTER: u64 = 1
 
 /// Writes the pieces from `x`, no further than `end`.
-fn write_pieces(mut f: Frame, x: u64, y: u64, end: u64, pieces: Vec<Piece>, under: vt.Style) -> u64 {
+priv fn write_pieces(mut f: Frame, x: u64, y: u64, end: u64, pieces: Vec<Piece>, under: vt.Style) -> u64 {
     let at = x
     for p in pieces { at = f.write(at, y, end, p.text, layered(under, p.style)) }
     at
 }
 
 /// `left` at the left and `right` at the right end when both fit with a space between.
-fn write_justified(mut f: Frame, x: u64, y: u64, w: u64, left: Vec<Piece>, right: Vec<Piece>, under: vt.Style) {
+priv fn write_justified(mut f: Frame, x: u64, y: u64, w: u64, left: Vec<Piece>, right: Vec<Piece>, under: vt.Style) {
     let lw = strip_width_of(left)
     let rw = strip_width_of(right)
     let _ = write_pieces(mut f, x, y, x + w, left, under)
@@ -176,7 +176,7 @@ fn write_justified(mut f: Frame, x: u64, y: u64, w: u64, left: Vec<Piece>, right
 }
 
 /// Draws the strip. `tees` are the rows where a line of the pane grid runs into its rule.
-fn draw_side(mut f: Frame, t: Theme, look: Look, d: SideData, r: bphux.state.Rect, tees: Vec<u64>) {
+priv fn draw_side(mut f: Frame, t: Theme, look: Look, d: SideData, r: bphux.state.Rect, tees: Vec<u64>) {
     let bed = t.bed()
     f.fill(r, bed)
     if r.w <= RAIL_WIDTH {
@@ -210,7 +210,7 @@ fn draw_side(mut f: Frame, t: Theme, look: Look, d: SideData, r: bphux.state.Rec
     }
 }
 
-fn draw_side_row(mut f: Frame, t: Theme, d: SideData, rows: Vec<SideRow>, row: SideRow, x: u64, y: u64, w: u64, under: vt.Style) {
+priv fn draw_side_row(mut f: Frame, t: Theme, d: SideData, rows: Vec<SideRow>, row: SideRow, x: u64, y: u64, w: u64, under: vt.Style) {
     match row {
         .Blank => {},
         .Agents => side_header(mut f, t, "Agents", d.agents.len(), x, y, w, under),
@@ -252,27 +252,27 @@ fn draw_side_row(mut f: Frame, t: Theme, d: SideData, rows: Vec<SideRow>, row: S
     }
 }
 
-fn side_empty(mut f: Frame, t: Theme, text: str, x: u64, y: u64, w: u64, under: vt.Style) {
+priv fn side_empty(mut f: Frame, t: Theme, text: str, x: u64, y: u64, w: u64, under: vt.Style) {
     let s = t.fg(DIM)
     s.attrs = vt.ATTR_ITALIC
     let _ = f.write(x, y, x + w, clip(text, w), layered(under, s))
 }
 
-fn side_header(mut f: Frame, t: Theme, label: str, count: u64, x: u64, y: u64, w: u64, under: vt.Style) {
+priv fn side_header(mut f: Frame, t: Theme, label: str, count: u64, x: u64, y: u64, w: u64, under: vt.Style) {
     let right: Vec<Piece> = []
     if count > 0 { right.push(inked("${count}", t.fg(DIM))) }
     write_justified(mut f, x, y, w, [inked(clip(label, w), t.bold(SIDEBAR_SECTION))], right, under)
 }
 
 /// Something to click: its sign in the text color, its words quiet.
-fn offer(mut f: Frame, t: Theme, label: str, x: u64, y: u64, w: u64, under: vt.Style) {
+priv fn offer(mut f: Frame, t: Theme, label: str, x: u64, y: u64, w: u64, under: vt.Style) {
     let s = clip(label, w)
     let at = f.write(x, y, std.num.min(x + 1, x + w), s, layered(under, t.fg(CHORD)))
     if at > x { let _ = f.write(at, y, x + w, s[1..], layered(under, t.fg(DIM))) }
 }
 
 /// The cursor of `focus-sidebar`: the row turned over, up to the rule.
-fn light_row(mut f: Frame, look: Look, r: bphux.state.Rect, row: u64) {
+priv fn light_row(mut f: Frame, look: Look, r: bphux.state.Rect, row: u64) {
     if row >= r.h || r.w == 0 { return }
     let left = r.x + (if look.side == .Left { 0 } else { 1 })
     for x in left..left + r.w - 1 {
@@ -282,14 +282,14 @@ fn light_row(mut f: Frame, look: Look, r: bphux.state.Rect, row: u64) {
 }
 
 /// The mark and color of a session's dot. It lights only for what needs the person.
-fn session_dot(t: Theme, d: SideData, index: u64) -> (str, vt.Style) {
+priv fn session_dot(t: Theme, d: SideData, index: u64) -> (str, vt.Style) {
     let s: view bphux.state.SessionRow = d.sessions[index]
     if s.blocked > 0 { return (t.mark(.NeedsYou), t.fg(AGENT_BLOCKED)) }
     if s.finished > 0 { return (t.mark(.Done), t.fg(AGENT_DONE)) }
     (t.mark(.Idle), t.fg(if d.staffed.contains(s.id) { AGENT_IDLE } else { DIM }))
 }
 
-fn draw_session(mut f: Frame, t: Theme, d: SideData, index: u64, x: u64, y: u64, w: u64, under: vt.Style) {
+priv fn draw_session(mut f: Frame, t: Theme, d: SideData, index: u64, x: u64, y: u64, w: u64, under: vt.Style) {
     let counts: Vec<Piece> = []
     let blocked = d.sessions[index].blocked
     let finished = d.sessions[index].finished
@@ -306,7 +306,7 @@ fn draw_session(mut f: Frame, t: Theme, d: SideData, index: u64, x: u64, y: u64,
     write_justified(mut f, x, y, w, left, counts, under)
 }
 
-fn draw_side_tab(mut f: Frame, t: Theme, d: SideData, index: u64, x: u64, y: u64, w: u64, under: vt.Style) {
+priv fn draw_side_tab(mut f: Frame, t: Theme, d: SideData, index: u64, x: u64, y: u64, w: u64, under: vt.Style) {
     let info: view TabInfo = d.tabs[index]
     let active = index == d.active_tab
     let mark = if active { if t.ascii { ">" } else { "›" } } else { " " }
@@ -341,7 +341,7 @@ fn draw_side_tab(mut f: Frame, t: Theme, d: SideData, index: u64, x: u64, y: u64
 }
 
 /// The closed strip: how many agents wait, and a dot for every session.
-fn draw_rail(mut f: Frame, t: Theme, look: Look, d: SideData, r: bphux.state.Rect) {
+priv fn draw_rail(mut f: Frame, t: Theme, look: Look, d: SideData, r: bphux.state.Rect) {
     let bed = t.bed()
     if r.w < RAIL_WIDTH { return }
     let glyph_x = r.x + 1

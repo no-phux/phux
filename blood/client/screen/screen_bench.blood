@@ -1,7 +1,7 @@
 /// What a draw costs on a large terminal: 200 columns by 60 rows, two full panes and the sidebar.
 namespace bphux.screen
 
-fn busy() -> bphux.state.Client {
+priv fn busy() -> bphux.state.Client {
     let c = bphux.state.Client.new(200, 60)
     c.connection = .Attached
     c.sidebar = true
@@ -74,7 +74,7 @@ pub fn bench_draw_all(mut b: std.perf.Bencher) -> u64 {
 }
 
 /// Twelve panes, four in each of three columns.
-fn crowd() -> bphux.state.Client {
+priv fn crowd() -> bphux.state.Client {
     let c = busy()
     c.panes.clear()
     let ids: Vec<bphux.state.Node> = []

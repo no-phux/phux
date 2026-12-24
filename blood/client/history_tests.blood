@@ -1,7 +1,7 @@
 namespace bphux
 
 /// The rows from `from` to `to` as the server sends them, one a line, and a prompt.
-fn sent(from: u64, to: u64, cols: u64) -> std.bytes.Bytes {
+priv fn sent(from: u64, to: u64, cols: u64) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
     for n in from..to + 1 {
         let row = "line ${n} of it"
@@ -13,7 +13,7 @@ fn sent(from: u64, to: u64, cols: u64) -> std.bytes.Bytes {
     unpadded(b, cols)
 }
 
-fn shown(b: [u8], rows: u64, cols: u64) -> vt.Terminal {
+priv fn shown(b: [u8], rows: u64, cols: u64) -> vt.Terminal {
     let t = vt.Terminal.new(rows, cols)
     t.feed(b)
     t
@@ -43,7 +43,7 @@ test "output that came since is kept, and cleared or unrelated history does not 
 }
 
 /// What the server sends of a pane whose program has the whole screen.
-fn full_screen(text: str) -> std.bytes.Bytes {
+priv fn full_screen(text: str) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
     b.push_str("\x1b[!p\x1b[2J\x1b[H\x1b[?47l\x1b[?1047l\x1b[?1049h\x1b[1;1H\x1b[0m${text}")
     b

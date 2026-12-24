@@ -3,17 +3,17 @@ namespace bphux.net
 
 /// Taken in at once, so that a key typed into a flood waits for no more than this.
 priv const READ: u64 = 65536
-const T_KEYS: u64 = 1
-const T_SERVER: u64 = 2
-const T_SIGNAL: u64 = 3
+priv const T_KEYS: u64 = 1
+priv const T_SERVER: u64 = 2
+priv const T_SIGNAL: u64 = 3
 
-const RETRY_NS: u64 = 500000000
-const TRIES: u64 = 20
+priv const RETRY_NS: u64 = 500000000
+priv const TRIES: u64 = 20
 
 /// How long a server on another machine is waited for, and the most between two tries. It is most
 /// often this machine that changed networks or slept.
-const FAR_NS: u64 = 60000000000
-const FAR_RETRY_NS: u64 = 8000000000
+priv const FAR_NS: u64 = 60000000000
+priv const FAR_RETRY_NS: u64 = 8000000000
 
 /// A server on another machine. The launcher holds the link to it and takes this client's connections
 /// on a socket here.
@@ -29,7 +29,7 @@ pub struct Far {
 }
 
 /// Why the loop over one connection stopped.
-enum Next {
+priv enum Next {
     /// The client is done; `why` is empty when the person asked for it.
     Over { why: str },
     /// Attach to another session.
@@ -67,12 +67,12 @@ pub fn attach(path: str, move target: bphux.Target, role: u8, locked: bool, reco
     1
 }
 
-fn window(recorded: bool, input: std.os.Fd, output: std.os.Fd) -> std.sys.Winsize needs { std.sys.Tty } fails { std.sys.IoError } {
+priv fn window(recorded: bool, input: std.os.Fd, output: std.os.Fd) -> std.sys.Winsize needs { std.sys.Tty } fails { std.sys.IoError } {
     if recorded { return std.sys.Tty.winsize(input)? }
     std.sys.Tty.winsize(output)?
 }
 
-fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: std.os.Fd, path: str, move target: bphux.Target, role: u8, locked: bool, recorded: bool, move far: Far) -> str needs { Io } fails { std.sys.IoError, std.os.Errno } {
+priv fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: std.os.Fd, path: str, move target: bphux.Target, role: u8, locked: bool, recorded: bool, move far: Far) -> str needs { Io } fails { std.sys.IoError, std.os.Errno } {
     // Asked before the terminal changes, so a missing server is said on an untouched one.
     let first = dial(path)
     let .Ok(server) = move first else { return "no phux server at ${path}" }
@@ -126,12 +126,12 @@ fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: std.os
 }
 
 /// The status of a program that a signal ended, as a shell gives it.
-fn status_of(s: std.sys.Signal) -> u8 { match s { .Hup => 129, .Int => 130, .Term => 143, _ => 1 } }
+priv fn status_of(s: std.sys.Signal) -> u8 { match s { .Hup => 129, .Int => 130, .Term => 143, _ => 1 } }
 
-fn dial(path: str) -> Result<std.os.Fd, std.os.Errno> needs { std.os.Libc } { try std.os.unix_connect(path) }
+priv fn dial(path: str) -> Result<std.os.Fd, std.os.Errno> needs { std.os.Libc } { try std.os.unix_connect(path) }
 
 /// Runs one connection after another until the client is done.
-fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals: std.sys.SignalWatcher, path: str, move target: bphux.Target, mut core: bphux.state.Core, mut ui: Ui) -> str needs { Io } {
+priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals: std.sys.SignalWatcher, path: str, move target: bphux.Target, mut core: bphux.state.Core, mut ui: Ui) -> str needs { Io } {
     let tries: u64 = 0
     let told_plain = false
     let patience = if ui.far.name.is_empty() { RETRY_NS * TRIES } else { FAR_NS }
@@ -219,7 +219,7 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
 }
 
 /// How far the output of the pane that has the keyboard has come.
-fn heard(c: bphux.state.Client) -> Option<(bphux.state.PaneId, u64)> {
+priv fn heard(c: bphux.state.Client) -> Option<(bphux.state.PaneId, u64)> {
     let id = c.focus()?
     let p = c.pane(id)?
     .Some((p.id.clone(), p.replica.seq))
@@ -227,14 +227,14 @@ fn heard(c: bphux.state.Client) -> Option<(bphux.state.PaneId, u64)> {
 
 /// Sends what is waiting for the server. One on its way out may take no more and still have said
 /// why: the next read tells.
-fn send(server: Option<view std.os.Fd>, mut core: bphux.state.Core, mut typing: Typing) needs { std.os.Libc } {
+priv fn send(server: Option<view std.os.Fd>, mut core: bphux.state.Core, mut typing: Typing) needs { std.os.Libc } {
     typing.leaves(mut core.out, server is .Some(_))
     if server is .Some(fd) { if core.out.len() > 0 { std.os.write_all(fd, core.out) ?? {} } }
     core.out.clear()
 }
 
 /// Serves the terminal, and `server` when there is one, until something ends it or `until` passes.
-fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, signals: std.sys.SignalWatcher, until: Option<u64>, mut core: bphux.state.Core, mut ui: Ui) -> Next needs { Io } fails { std.sys.IoError, std.os.Errno, std.Malformed } {
+priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, signals: std.sys.SignalWatcher, until: Option<u64>, mut core: bphux.state.Core, mut ui: Ui) -> Next needs { Io } fails { std.sys.IoError, std.os.Errno, std.Malformed } {
     let poll = std.sys.Poll.open()?
     defer std.sys.Poll.close(mut poll) ?? {}
     let read = std.sys.Interest.of(.Readable)

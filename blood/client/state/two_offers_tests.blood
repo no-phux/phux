@@ -1,7 +1,7 @@
 namespace bphux.state
 
 /// Why `a` came to nothing, if this client lacks it for 2.0.
-fn lacks(mut c: Core, a: Action) -> bool {
+priv fn lacks(mut c: Core, a: Action) -> bool {
     c.client.notices.clear()
     // What a question leads to is as good as offered.
     let meant = if a is .Show { overlay } { if overlay is .Confirm { yes, .. } { yes.clone() } else { a.clone() } } else { a.clone() }

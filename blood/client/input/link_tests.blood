@@ -1,7 +1,7 @@
 /// What each key and click says to "Open a link?". Only `o` and the button open it.
 namespace bphux.input
 
-fn said_to_link(a: bphux.state.Action) -> str {
+priv fn said_to_link(a: bphux.state.Action) -> str {
     match a { .LinkOpen => "open", .LinkNo => "no", .LinkDecline => "decline", .LinkTouch => "touch", .LinkScroll { rows } => "scroll ${rows}", _ => "other" }
 }
 

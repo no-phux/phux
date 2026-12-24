@@ -2,14 +2,14 @@
 /// client. This client says which panes it shows, and that takes their marks.
 namespace bphux.state
 
-const UNSEEN_KEY: str = "phux.unseen/v1"
-const IN_VIEW_KEY: str = "phux.in-view/v1"
+priv const UNSEEN_KEY: str = "phux.unseen/v1"
+priv const IN_VIEW_KEY: str = "phux.in-view/v1"
 
 pub struct Mark { pub pane: PaneId, pub mark: UnseenMark, pub since_ns: u64 }
 
 /// Follows the marks of this server's panes that are new, in any session, and forgets those gone.
 /// The panes of another machine are marked by its own server.
-fn Core.watch_unseen(mut c: Core) {
+pub fn Core.watch_unseen(mut c: Core) {
     let live: Vec<PaneId> = []
     for p in c.client.panes { if p.id.host.is_empty() { live.push(p.id.clone()) } }
     for p in c.peers { if p.pane.host.is_empty() { live.push(p.pane.clone()) } }
@@ -29,7 +29,7 @@ fn Core.watch_unseen(mut c: Core) {
 }
 
 /// Takes a pane's mark as the server has it; anything that is no mark means someone looked.
-fn Core.set_mark(mut c: Core, id: PaneId, word: [u8]) {
+pub fn Core.set_mark(mut c: Core, id: PaneId, word: [u8]) {
     let mark: Option<UnseenMark> = if word == b"output" { .Some(.Output) } else if word == b"bell" { .Some(.Bell) }
         else if word == b"finished" { .Some(.Finished) } else { .None }
     let at = c.marks.find_index { m => m.pane == id }
@@ -40,7 +40,7 @@ fn Core.set_mark(mut c: Core, id: PaneId, word: [u8]) {
     c.list_unseen()
 }
 
-fn Core.list_unseen(mut c: Core) {
+pub fn Core.list_unseen(mut c: Core) {
     let out: Vec<Unseen> = []
     for m in c.marks {
         let session = if c.pane_at(m.pane) is .Some(_) { c.client.session.name.clone() } else {
@@ -55,7 +55,7 @@ fn Core.list_unseen(mut c: Core) {
 
 /// Reports the panes that came on screen or left it since the last report. Nothing is on screen while
 /// the window does not have the focus. The server forgets the reports when this client goes.
-fn Core.report_in_view(mut c: Core) {
+pub fn Core.report_in_view(mut c: Core) {
     let shown: Vec<PaneId> = []
     if c.client.focused { if c.client.tab() is .Some(t) {
         if t.zoomed { shown.push(t.focus.clone()) } else { for s in t.root.slots() { shown.push(s.pane().to_owned()) } }

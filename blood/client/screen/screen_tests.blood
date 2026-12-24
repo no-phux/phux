@@ -1,9 +1,9 @@
 namespace bphux.screen
 
-const NOON: i64 = 1766491200
+priv const NOON: i64 = 1766491200
 
 /// A pane whose terminal fills `cols` by `rows` and has shown `text`.
-fn pane_with(id: u32, cols: u64, rows: u64, text: str) -> bphux.state.Pane {
+priv fn pane_with(id: u32, cols: u64, rows: u64, text: str) -> bphux.state.Pane {
     let r = bphux.Replica.new(cols, rows)
     r.screen.feed_str(text)
     r.phase = .Live
@@ -11,16 +11,16 @@ fn pane_with(id: u32, cols: u64, rows: u64, text: str) -> bphux.state.Pane {
     bphux.state.Pane { id: bphux.state.PaneId.local(id), cwd: "/srv/app", replica: r }
 }
 
-fn leaf_of(id: u32) -> bphux.state.Node {
+priv fn leaf_of(id: u32) -> bphux.state.Node {
     .Leaf { slot: bphux.state.Slot { entries: [bphux.state.Entry { entry: [], pane: bphux.state.PaneId.local(id) }] } }
 }
 
-fn tab_of(name: str, move root: bphux.state.Node, focus: u32) -> bphux.state.Tab {
+priv fn tab_of(name: str, move root: bphux.state.Node, focus: u32) -> bphux.state.Tab {
     bphux.state.Tab { id: [], name: name.clone(), root, focus: bphux.state.PaneId.local(focus) }
 }
 
 /// Two panes side by side in the first of two tabs.
-fn two_panes(cols: u64, rows: u64) -> bphux.state.Client {
+priv fn two_panes(cols: u64, rows: u64) -> bphux.state.Client {
     let c = bphux.state.Client.new(cols, rows)
     c.connection = .Attached
     c.session = bphux.state.SessionRow { id: 1, name: "work" }
@@ -35,13 +35,13 @@ fn two_panes(cols: u64, rows: u64) -> bphux.state.Client {
     c
 }
 
-fn rows_of(f: Frame) -> str {
+priv fn rows_of(f: Frame) -> str {
     let out = ""
     for y in 0..f.rows { out.push(std.text.trim_end(f.row_text(y))); out.push("\n") }
     out
 }
 
-fn draw_to(mut s: Screen, mut t: vt.Terminal, c: bphux.state.Client) -> u64 {
+priv fn draw_to(mut s: Screen, mut t: vt.Terminal, c: bphux.state.Client) -> u64 {
     let out = std.bytes.Bytes.new()
     s.draw(c, NOON, mut out)
     t.feed(out)
@@ -226,7 +226,7 @@ test "the sidebar's filter lists who it says, and its cursor stops where a press
     assert s.side_stops(c).is_empty()
 }
 
-fn names_of(c: bphux.state.Client) -> Vec<str> { let d = side_data(c); [s.name.clone() for s in d.sessions] }
+priv fn names_of(c: bphux.state.Client) -> Vec<str> { let d = side_data(c); [s.name.clone() for s in d.sessions] }
 
 test "the sidebar lists the session used last on top when the config says so" {
     let c = two_panes(80, 24)

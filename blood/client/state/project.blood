@@ -26,16 +26,16 @@ pub enum Edit {
 
 pub struct NewTab { pub tab: Vec<u8>, pub entry: Vec<u8>, pub key: Vec<u8> }
 
-fn DocSlot.has(s: DocSlot, entry: [u8]) -> bool { s.entries.any { e => e.entry == entry } }
+priv fn DocSlot.has(s: DocSlot, entry: [u8]) -> bool { s.entries.any { e => e.entry == entry } }
 
-fn DocNode.has(n: DocNode, entry: [u8]) -> bool {
+priv fn DocNode.has(n: DocNode, entry: [u8]) -> bool {
     match n {
         .Leaf { slot } => slot.has(entry),
         .Split { first, second, .. } => first.has(entry) || second.has(entry),
     }
 }
 
-fn with_ratio(move n: DocNode, a: [u8], b: [u8], to: f32) -> DocNode {
+priv fn with_ratio(move n: DocNode, a: [u8], b: [u8], to: f32) -> DocNode {
     match move n {
         .Leaf { slot } => .Leaf { slot },
         .Split { dir, ratio, first, second } => {
@@ -137,7 +137,7 @@ pub fn Doc.edit(mut d: Doc, e: Edit) {
     }
 }
 
-fn DocNode.find(n: DocNode, entry: [u8]) -> Option<DocEntry> {
+pub fn DocNode.find(n: DocNode, entry: [u8]) -> Option<DocEntry> {
     match n {
         .Leaf { slot } => {
             for e in slot.entries { if e.entry == entry { return .Some(e.clone()) } }
@@ -148,7 +148,7 @@ fn DocNode.find(n: DocNode, entry: [u8]) -> Option<DocEntry> {
 }
 
 /// The tree less one entry; `.None` when nothing is left of it.
-fn without(move n: DocNode, entry: [u8]) -> Option<DocNode> {
+priv fn without(move n: DocNode, entry: [u8]) -> Option<DocNode> {
     match move n {
         .Leaf { slot } => {
             let s = move slot
@@ -169,7 +169,7 @@ fn without(move n: DocNode, entry: [u8]) -> Option<DocNode> {
     }
 }
 
-fn with_beside(move n: DocNode, beside: [u8], e: DocEntry, side: Direction) -> DocNode {
+priv fn with_beside(move n: DocNode, beside: [u8], e: DocEntry, side: Direction) -> DocNode {
     match move n {
         .Leaf { slot } => {
             if !slot.has(beside) { return .Leaf { slot } }
@@ -186,14 +186,14 @@ fn with_beside(move n: DocNode, beside: [u8], e: DocEntry, side: Direction) -> D
     }
 }
 
-fn live_pane(e: DocEntry, members: [Member]) -> Option<PaneId> {
+priv fn live_pane(e: DocEntry, members: [Member]) -> Option<PaneId> {
     if e.far is .Some(p) { return .Some(p.clone()) }
     for m in members { if m.key == e.key { return m.live.clone() } }
     .None
 }
 
 /// The tree with every entry whose terminal is running. `.None` when none is.
-fn project_node(n: DocNode, members: [Member], old: Option<view Tab>) -> Option<Node> {
+priv fn project_node(n: DocNode, members: [Member], old: Option<view Tab>) -> Option<Node> {
     match n {
         .Leaf { slot } => {
             let entries: Vec<Entry> = []
@@ -219,7 +219,7 @@ fn project_node(n: DocNode, members: [Member], old: Option<view Tab>) -> Option<
 }
 
 /// The entry this client chose to show in the same place before.
-fn kept(entries: [Entry], old: Option<view Tab>) -> Option<u64> {
+priv fn kept(entries: [Entry], old: Option<view Tab>) -> Option<u64> {
     let .Some(tab) = old else { return .None }
     for s in tab.root.slots() {
         if s.shown == s.stored { continue }

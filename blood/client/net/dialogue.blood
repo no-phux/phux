@@ -2,10 +2,10 @@
 /// asks for is `Core`'s to do; here are its pipes, its end and its place in the log.
 namespace bphux.net
 
-const TALK_NS: u64 = 120000000000
+priv const TALK_NS: u64 = 120000000000
 
 /// One dialogue: `number` is what `Core` calls it, `place` the directory that is its own.
-struct Dialogue {
+pub struct Dialogue {
     number: u64,
     tag: u64,
     run: bphux.state.PluginRun,
@@ -15,7 +15,7 @@ struct Dialogue {
     closing: bool = false,
 }
 
-fn Ui.start_talk(mut ui: Ui, r: bphux.state.PluginRun, number: u64, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc } {
+pub fn Ui.start_talk(mut ui: Ui, r: bphux.state.PluginRun, number: u64, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc } {
     // Another was chosen meanwhile.
     if core.talking.number != number { return }
     ui.drop_talk(core.state_dir, "")
@@ -45,7 +45,7 @@ fn Ui.start_talk(mut ui: Ui, r: bphux.state.PluginRun, number: u64, mut core: bp
 }
 
 /// Takes in what the action said and sends it what came of that.
-fn Ui.tend_talk(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc } {
+pub fn Ui.tend_talk(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc } {
     let .Some(d) = std.mem.take(mut ui.talk) else { return }
     if core.talking.number != d.number { ui.talk = .Some(d); ui.drop_talk(core.state_dir, ""); return }
     let why = d.hear(ui.jobs.hear(d.tag), mut core)
@@ -66,7 +66,7 @@ fn Ui.tend_talk(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Fs, std.
 }
 
 /// Reads what it printed. Says why the dialogue cannot go on, if it cannot.
-fn Dialogue.hear(mut d: Dialogue, said: [u8], mut core: bphux.state.Core) -> str needs { std.sys.Fs, std.sys.Clock } {
+pub fn Dialogue.hear(mut d: Dialogue, said: [u8], mut core: bphux.state.Core) -> str needs { std.sys.Fs, std.sys.Clock } {
     match d.talk.feed(said) {
         .Nothing => "",
         .Broken { why } => why,
@@ -79,7 +79,7 @@ fn Dialogue.hear(mut d: Dialogue, said: [u8], mut core: bphux.state.Core) -> str
 }
 
 /// The line that says how a request ended. One that ended badly is in the log.
-fn Dialogue.answer(mut d: Dialogue, result: str, dir: str) -> str needs { std.sys.Fs, std.sys.Clock } {
+pub fn Dialogue.answer(mut d: Dialogue, result: str, dir: str) -> str needs { std.sys.Fs, std.sys.Clock } {
     if !result.starts_with("{\"status\":\"success\"") {
         log_run(dir, Run { plugin: d.run.plugin.clone(), action: d.run.action.clone(), error: tail(result, MOST_KEPT), note: "stdio-v1 effect ${d.talk.id}" })
     }
@@ -87,7 +87,7 @@ fn Dialogue.answer(mut d: Dialogue, result: str, dir: str) -> str needs { std.sy
 }
 
 /// Stops the dialogue that `Core` has no more, or one that went wrong: `why`.
-fn Ui.drop_talk(mut ui: Ui, dir: str, why: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc } {
+pub fn Ui.drop_talk(mut ui: Ui, dir: str, why: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc } {
     let .Some(d) = std.mem.take(mut ui.talk) else { return }
     ui.jobs.stop(d.tag)
     sweep(d.place)
@@ -96,7 +96,7 @@ fn Ui.drop_talk(mut ui: Ui, dir: str, why: str) needs { std.sys.Fs, std.sys.Proc
 }
 
 /// It has ended by itself or ran too long.
-fn Ui.talk_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) needs { std.sys.Fs, std.sys.Clock, std.os.Libc } {
+pub fn Ui.talk_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) needs { std.sys.Fs, std.sys.Clock, std.os.Libc } {
     let .Some(t) = std.mem.take(mut ui.talk) else { return }
     let why = ""
     if d.late { why = "stdio-v1 deadline exceeded" }
@@ -118,7 +118,7 @@ fn Ui.talk_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) needs { std.sys
 }
 
 /// Takes away a dialogue's directory. It may have left plain files there, and nothing below them.
-fn sweep(place: str) needs { std.sys.Fs, std.os.Libc } {
+priv fn sweep(place: str) needs { std.sys.Fs, std.os.Libc } {
     let names = std.sys.Fs.list(place) ?? { return }
     for n in names { std.sys.Fs.remove("${place}/${n}") ?? {} }
     std.os.rmdir(place) ?? {}

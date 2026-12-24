@@ -2,7 +2,7 @@
 namespace bphux.input
 
 /// The first cell of the terminal that `is` agrees to, as the screen reads its cells.
-fn Rig.cell(r: Rig, name: str, is: fn(bphux.screen.Hit) -> bool) -> (u64, u64) needs { std.test.Asserts } {
+pub fn Rig.cell(r: Rig, name: str, is: fn(bphux.screen.Hit) -> bool) -> (u64, u64) needs { std.test.Asserts } {
     for y in 0..r.core.client.rows {
         for x in 0..r.core.client.cols { if is(r.screen.hit(r.core.client, x, y)) { return (x, y) } }
     }
@@ -10,19 +10,19 @@ fn Rig.cell(r: Rig, name: str, is: fn(bphux.screen.Hit) -> bool) -> (u64, u64) n
     (0, 0)
 }
 
-fn Rig.press_at(mut r: Rig, b: u64, at: (u64, u64)) { r.send("${sgr(b, at.0, at.1, true)}${sgr(b, at.0, at.1, false)}") }
+priv fn Rig.press_at(mut r: Rig, b: u64, at: (u64, u64)) { r.send("${sgr(b, at.0, at.1, true)}${sgr(b, at.0, at.1, false)}") }
 
-fn Rig.open(mut r: Rig) {
+pub fn Rig.open(mut r: Rig) {
     let at = r.at(2)
     r.press_at(2, (at.x + 1, at.y + 1))
 }
 
-fn row_two(h: bphux.screen.Hit) -> bool { if h is .Row { index } { index == 1 } else { false } }
-fn row_one(h: bphux.screen.Hit) -> bool { if h is .Row { index } { index == 0 } else { false } }
-fn agrees(h: bphux.screen.Hit) -> bool { if h is .Answer { yes } { yes } else { false } }
-fn refuses(h: bphux.screen.Hit) -> bool { if h is .Answer { yes } { !yes } else { false } }
-fn on_box(h: bphux.screen.Hit) -> bool { h is .Overlay }
-fn beside(h: bphux.screen.Hit) -> bool { h is .Nothing }
+priv fn row_two(h: bphux.screen.Hit) -> bool { if h is .Row { index } { index == 1 } else { false } }
+priv fn row_one(h: bphux.screen.Hit) -> bool { if h is .Row { index } { index == 0 } else { false } }
+priv fn agrees(h: bphux.screen.Hit) -> bool { if h is .Answer { yes } { yes } else { false } }
+priv fn refuses(h: bphux.screen.Hit) -> bool { if h is .Answer { yes } { !yes } else { false } }
+priv fn on_box(h: bphux.screen.Hit) -> bool { h is .Overlay }
+priv fn beside(h: bphux.screen.Hit) -> bool { h is .Nothing }
 
 test "a click on a menu row runs that row" {
     let r = Rig.new("")
@@ -89,7 +89,7 @@ test "a click on a numbered pane goes to it" {
     assert r.core.client.focus() == .Some(pid(2))
 }
 
-fn tab_one(h: bphux.screen.Hit) -> bool { if h is .Tab { index } { index == 1 } else { false } }
+priv fn tab_one(h: bphux.screen.Hit) -> bool { if h is .Tab { index } { index == 1 } else { false } }
 
 test "a right press on a tab goes there and offers what can be done with it" {
     for locked in [false, true] {

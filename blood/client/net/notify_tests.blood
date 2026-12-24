@@ -1,20 +1,20 @@
 /// Who is told of what, when, and in which bytes.
 namespace bphux.net
 
-const S: u64 = 1000000000
+priv const S: u64 = 1000000000
 
-fn p(n: u32) -> bphux.state.PaneId { bphux.state.PaneId.local(n) }
-fn w(n: u32, phase: Phase) -> Watched { Watched { pane: p(n), name: "wizard", phase, place: "api in dev" } }
+priv fn p(n: u32) -> bphux.state.PaneId { bphux.state.PaneId.local(n) }
+priv fn w(n: u32, phase: Phase) -> Watched { Watched { pane: p(n), name: "wizard", phase, place: "api in dev" } }
 
 /// Past the time after an attach in which nothing is news, with pane 1 at work.
-fn at_work(s: Settings) -> Notifier {
+priv fn at_work(s: Settings) -> Notifier {
     let n = Notifier.new(0)
     n.look([w(1, .Working)], true, [], s, S)
     n
 }
 
 /// What is told of pane 1 once it is `phase` at 5 seconds.
-fn told(phase: Phase, s: Settings, viewed: bool, focused: bool) -> str {
+priv fn told(phase: Phase, s: Settings, viewed: bool, focused: bool) -> str {
     let n = at_work(s)
     n.look([Watched { viewed, ..w(1, phase) }], focused, [], s, 5 * S)
     assert n.due(s, 5 * S + 1) is .None
@@ -93,7 +93,7 @@ test "a note is told unless its pane is on screen, once in ten seconds" {
     assert !n.takes_note(p(3), false, Settings { mode: .Off }, 0)
 }
 
-fn bytes(a: Alert, s: Settings, o: Outer) -> str { if plan(a, s, o, 7) is .Some(.Bytes { text }) { text.clone() } else { "" } }
+priv fn bytes(a: Alert, s: Settings, o: Outer) -> str { if plan(a, s, o, 7) is .Some(.Bytes { text }) { text.clone() } else { "" } }
 
 test "each terminal is told in its own words" {
     let a = Alert { title: "t", body: "b" }

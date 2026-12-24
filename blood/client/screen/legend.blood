@@ -2,19 +2,19 @@
 /// `crates/phux-tui/src/render/overlay/which_key.rs` lays them out.
 namespace bphux.screen
 
-const COLUMN_GAP: u64 = 4
-const LABEL_MAX: u64 = 22
+priv const COLUMN_GAP: u64 = 4
+priv const LABEL_MAX: u64 = 22
 
 @derive(Copy)
-enum Entry { Gap, Header { row: u64 }, Key { row: u64 }, More { hidden: u64 } }
+priv enum Entry { Gap, Header { row: u64 }, Key { row: u64 }, More { hidden: u64 } }
 
-struct Legend { columns: Vec<Vec<Entry>>, key_w: u64, label_w: u64 }
+priv struct Legend { columns: Vec<Vec<Entry>>, key_w: u64, label_w: u64 }
 
 /// Rows of one group: `from..from + len` of the key rows.
 @derive(Copy)
-struct Bunch { from: u64, len: u64 }
+priv struct Bunch { from: u64, len: u64 }
 
-fn bunches(keys: Vec<KeyRow>) -> Vec<Bunch> {
+priv fn bunches(keys: Vec<KeyRow>) -> Vec<Bunch> {
     let out: Vec<Bunch> = []
     for i in 0..keys.len() {
         let n = out.len()
@@ -25,7 +25,7 @@ fn bunches(keys: Vec<KeyRow>) -> Vec<Bunch> {
 
 /// Fills columns of `height` with the first `cap` rows of each group. A group starts a new column
 /// when it does not fit: all of it when `whole`, else its header and one row.
-fn flow(groups: Vec<Bunch>, height: u64, whole: bool, cap: u64, gaps: bool) -> Vec<Vec<Entry>> {
+priv fn flow(groups: Vec<Bunch>, height: u64, whole: bool, cap: u64, gaps: bool) -> Vec<Vec<Entry>> {
     let out: Vec<Vec<Entry>> = [[]]
     for g in groups {
         let len = std.num.min(g.len, cap)
@@ -53,7 +53,7 @@ fn flow(groups: Vec<Bunch>, height: u64, whole: bool, cap: u64, gaps: bool) -> V
     tight
 }
 
-fn legend_of(keys: Vec<KeyRow>, area: bphux.state.Rect) -> Legend {
+priv fn legend_of(keys: Vec<KeyRow>, area: bphux.state.Rect) -> Legend {
     let l = Legend { columns: [], key_w: 1, label_w: "Session".len() }
     for k in keys {
         l.key_w = std.num.max(l.key_w, width(k.keys))
@@ -104,7 +104,7 @@ fn legend_of(keys: Vec<KeyRow>, area: bphux.state.Rect) -> Legend {
     l
 }
 
-fn draw_legend(mut f: Frame, look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect) {
+priv fn draw_legend(mut f: Frame, look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect) {
     let t = look.theme
     let none = "No prefix bindings configured."
     let l = if keys.is_empty() { Legend { columns: [], key_w: 0, label_w: 0 } } else { legend_of(keys, area) }
@@ -144,7 +144,7 @@ fn draw_legend(mut f: Frame, look: Look, keys: Vec<KeyRow>, area: bphux.state.Re
     }
 }
 
-fn first_word(s: str) -> str {
+priv fn first_word(s: str) -> str {
     for w in s.split_whitespace() { return w.clone() }
     ""
 }

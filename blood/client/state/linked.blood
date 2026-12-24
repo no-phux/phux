@@ -13,38 +13,38 @@ pub struct Machine { pub host: str, pub away: bool = false, pub sessions: Vec<Fa
 /// Where a pane goes once it is here: into a new tab of this name, or beside the entry `beside`.
 pub struct Berth { name: str = "", beside: Vec<u8> = [], dir: SplitDir = .Horizontal, spawned: bool = false }
 
-const MACHINES_NS: u64 = 10000000000
+priv const MACHINES_NS: u64 = 10000000000
 /// ErrorCode CodecUnavailable.
-const CODEC_UNAVAILABLE: u64 = 6
+priv const CODEC_UNAVAILABLE: u64 = 6
 
-fn Core.ask_machines(mut c: Core) {
+pub fn Core.ask_machines(mut c: Core) {
     if c.waiting.any({ w => w.why is .Machines }) { return }
     c.ask_machines_ns = c.now_ns + MACHINES_NS
     let n = c.ask(.Machines)
     bphux.get_state(mut c.out, n)
 }
 
-fn Core.used_lately(mut c: Core, s: bphux.Snapshot) {
+pub fn Core.used_lately(mut c: Core, s: bphux.Snapshot) {
     for row in s.sessions {
         if c.client.sessions.find_index({ x => x.id == row.id }) is .Some(i) { c.client.sessions[i].used = row.used }
     }
 }
 
-fn Core.settle_machines(mut c: Core) {
+pub fn Core.settle_machines(mut c: Core) {
     if !c.client.machines.is_empty() && c.now_ns >= c.ask_machines_ns { c.ask_machines() }
 }
 
-fn far_name(name: str, id: PaneId) -> str { if name.is_empty() { "a pane" } else { one_line(name) } }
+priv fn far_name(name: str, id: PaneId) -> str { if name.is_empty() { "a pane" } else { one_line(name) } }
 
 /// Runs a shell on `host` in a tab of its own, or beside the entry in `berth`.
-fn Core.spawn_far(mut c: Core, host: str, cwd: str, move berth: Berth, cols: u64, rows: u64) {
+pub fn Core.spawn_far(mut c: Core, host: str, cwd: str, move berth: Berth, cols: u64, rows: u64) {
     berth.spawned = true
     let n = c.ask(.Spawn { host: host.clone(), berth })
     bphux.spawn_on(mut c.out, n, bphux.Launch { cwd: cwd.clone() }, cols.to_u16(), rows.to_u16(), host)
 }
 
 /// Splits the pane `from`, with a shell on `host`.
-fn Core.split_far(mut c: Core, from: PaneId, dir: SplitDir, host: str, cwd: str) {
+pub fn Core.split_far(mut c: Core, from: PaneId, dir: SplitDir, host: str, cwd: str) {
     let entry = c.entry_of(from) ?? { return }
     let .Some(i) = c.pane_at(from) else { return }
     let cols = c.client.panes[i].replica.screen.cols()
@@ -55,7 +55,7 @@ fn Core.split_far(mut c: Core, from: PaneId, dir: SplitDir, host: str, cwd: str)
 
 /// Goes to a pane that runs already, and brings it here first when no tab has it: beside the focused
 /// one, or in a tab called `name`.
-fn Core.open_pane(mut c: Core, id: PaneId, dir: Option<SplitDir>, name: str) {
+pub fn Core.open_pane(mut c: Core, id: PaneId, dir: Option<SplitDir>, name: str) {
     if c.focus_pane(id) { return }
     if c.is_popup(id) { return }
     let berth = Berth { name: one_line(name) }
@@ -63,7 +63,7 @@ fn Core.open_pane(mut c: Core, id: PaneId, dir: Option<SplitDir>, name: str) {
     c.berth_pane(id, move berth)
 }
 
-fn Core.berth_pane(mut c: Core, id: PaneId, move berth: Berth) {
+pub fn Core.berth_pane(mut c: Core, id: PaneId, move berth: Berth) {
     if c.waiting.any({ w => match w.why { .Open { pane, .. } => pane == id, _ => false } }) { return }
     let n = c.ask(.Open { pane: id.clone(), berth })
     if c.pane_at(id) is .None { c.client.panes.push(Pane { id: id.clone(), replica: bphux.Replica.new(80, 24), started_ns: .Some(c.now_ns) }) }
@@ -72,12 +72,12 @@ fn Core.berth_pane(mut c: Core, id: PaneId, move berth: Berth) {
 }
 
 /// The machine answered with a new pane, or did not.
-fn Core.spawned_far(mut c: Core, host: str, move berth: Berth, pane: Option<PaneId>, why: str) {
+pub fn Core.spawned_far(mut c: Core, host: str, move berth: Berth, pane: Option<PaneId>, why: str) {
     if pane is .Some(id) { c.berth_pane(id, move berth) } else { c.say(.Warning, "could not open a pane on ${one_line(host)}: ${why}"); c.never_landed() }
 }
 
 /// The pane is here: the layout takes it in.
-fn Core.berthed(mut c: Core, id: PaneId, berth: Berth) {
+pub fn Core.berthed(mut c: Core, id: PaneId, berth: Berth) {
     if c.is_popup(id) { return }
     if c.entry_of(id) is .Some(_) { let _ = c.focus_pane(id); return }
     c.want = .Some(id.clone())
@@ -91,7 +91,7 @@ fn Core.berthed(mut c: Core, id: PaneId, berth: Berth) {
 
 /// It may not be shown. One that only cannot be reached now is opened all the same and is asked for
 /// until it comes: what is typed meanwhile must not reach the pane that was in view.
-fn Core.not_berthed(mut c: Core, id: PaneId, berth: Berth, code: u64, why: str) {
+pub fn Core.not_berthed(mut c: Core, id: PaneId, berth: Berth, code: u64, why: str) {
     // A hub passes on what a pane prints as it gets it, and libghostty's own form is not for here.
     let said = if code == CODEC_UNAVAILABLE { "this server passes it on in a form only the other client reads" } else { why.clone() }
     c.say(.Warning, "could not open ${far_name(berth.name, id)} on ${one_line(id.host)}: ${said}")
@@ -109,7 +109,7 @@ fn Core.not_berthed(mut c: Core, id: PaneId, berth: Berth, code: u64, why: str) 
 }
 
 /// The machine a new pane belongs on when none is named: the focused pane's, and that pane's directory.
-fn Core.place_here(c: Core) -> (str, str) {
+pub fn Core.place_here(c: Core) -> (str, str) {
     let .Some(id) = c.focused() else { return ("", "") }
     let cwd = if c.pane_at(id) is .Some(i) { c.client.panes[i].cwd.clone() } else { "" }
     (id.host.clone(), cwd)

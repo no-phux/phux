@@ -1,6 +1,6 @@
 namespace bphux.state
 
-fn rows_of(rows: [(str, u8)]) -> std.bytes.Bytes {
+priv fn rows_of(rows: [(str, u8)]) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
     b.push_u32_be(rows.len().to_u32())
     for r in rows {
@@ -14,22 +14,22 @@ fn rows_of(rows: [(str, u8)]) -> std.bytes.Bytes {
     b
 }
 
-fn reply(request: u32, fields: [(u64, std.bytes.Bytes)]) -> std.bytes.Bytes {
+priv fn reply(request: u32, fields: [(u64, std.bytes.Bytes)]) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
     bphux.put_field(mut b, 1, bphux.be(request.to_u64(), 4))
     for f in fields { bphux.put_field(mut b, f.0, f.1) }
     b
 }
 
-fn said(s: str) -> std.bytes.Bytes { let b = std.bytes.Bytes.new(); b.push_str(s); b }
+priv fn said(s: str) -> std.bytes.Bytes { let b = std.bytes.Bytes.new(); b.push_str(s); b }
 
-fn able() -> Core {
+priv fn able() -> Core {
     let c = a_core()
     c.can = bphux.ServerCan { list: true, paths: true }
     c
 }
 
-fn takes(mut c: Core, kind: u8, body: [u8]) -> bool { (try c.apply(kind, body)) is .Ok(_) }
+priv fn takes(mut c: Core, kind: u8, body: [u8]) -> bool { (try c.apply(kind, body)) is .Ok(_) }
 
 test "a folder comes back to who still waits for it" {
     let c = able()

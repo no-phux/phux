@@ -8,8 +8,8 @@ namespace bphux.two
 pub struct Key { pub hi: u64 = 0, pub lo: u64 = 0 }
 
 /// A key as 2.0's JSON has it: 26 letters.
-const KEY_TEXT: u64 = 26
-const LETTERS: [u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567"
+priv const KEY_TEXT: u64 = 26
+priv const LETTERS: [u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567"
 
 pub fn Key.of(b: [u8]) -> Key fails { std.Malformed } {
     if b.len() != 16 { fail std.Malformed { at: 0 } }

@@ -55,12 +55,12 @@ test "a place that is gone is said and forgotten" {
     std.test.assert_eq("said ${r.said()}", r.said(), "@1 is gone")
 }
 
-fn Rig.marks(mut r: Rig, n: u32, mark: bphux.state.UnseenMark, since: u64) {
+pub fn Rig.marks(mut r: Rig, n: u32, mark: bphux.state.UnseenMark, since: u64) {
     r.core.client.unseen.push(bphux.state.Unseen { pane: pid(n), session: "one", mark, since_ns: since })
 }
 
 /// Goes to the next one and looks at it, which takes its mark.
-fn Rig.unseen(mut r: Rig) -> u32 {
+pub fn Rig.unseen(mut r: Rig) -> u32 {
     r.input.next_unseen(r.core.client)
     r.wait(0)
     let at = if focus_of(r.core.client) is .Some(p) { p } else { pid(0) }
@@ -69,7 +69,7 @@ fn Rig.unseen(mut r: Rig) -> u32 {
 }
 
 /// Eight tabs of a pane each, the last in view.
-fn Rig.tabs() -> Rig {
+pub fn Rig.tabs() -> Rig {
     let r = Rig.new("")
     r.core.client.tabs.clear()
     for n in 1..9u8 { r.core.client.tabs.push(bphux.state.Tab { id: [n], root: leaf(n), focus: pid(n.to_u32()) }) }

@@ -1,11 +1,11 @@
 /// The dialogue with a plugin's action: what is taken, what ends it, and what is answered.
 namespace bphux.state
 
-fn hears(mut t: Talk, text: str) -> str {
+priv fn hears(mut t: Talk, text: str) -> str {
     match t.feed(std.bytes.of_str(text)) { .Nothing => "", .Asks { effect } => effect.needs_word(), .Broken { why } => "! ${why}" }
 }
 
-fn once(text: str) -> str { let t = Talk {}; hears(mut t, "{\"type\":\"request\",\"id\":1,\"effect\":${text}}\n") }
+priv fn once(text: str) -> str { let t = Talk {}; hears(mut t, "{\"type\":\"request\",\"id\":1,\"effect\":${text}}\n") }
 
 test "requests come one at a time, in order, and are answered by number" {
     let t = Talk {}

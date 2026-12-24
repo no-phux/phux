@@ -3,12 +3,12 @@
 /// (crates/phux-client-runtime/src/approvals/words.rs and attach/input_dispatch/approvals.rs).
 namespace bphux.input
 
-const AGAIN: str = "Not retried. Refresh Approvals before deciding again."
+priv const AGAIN: str = "Not retried. Refresh Approvals before deciding again."
 
 /// The connection that asked, or that would answer a credential request.
-struct Who { client: i64 = 0, credential: Option<str> = .None, name: Option<str> = .None }
+priv struct Who { client: i64 = 0, credential: Option<str> = .None, name: Option<str> = .None }
 
-struct Approval {
+pub struct Approval {
     id: str,
     who: Who,
     method: str,
@@ -19,28 +19,28 @@ struct Approval {
     ends_ms: i64 = 0,
 }
 
-struct Credential { provider: str, references: Vec<str>, purpose: str, from: Who }
+pub struct Credential { provider: str, references: Vec<str>, purpose: str, from: Who }
 
-fn list_approvals() -> bphux.state.Action { approvals_errand(.Approvals) }
+priv fn list_approvals() -> bphux.state.Action { approvals_errand(.Approvals) }
 
-fn approvals_errand(move then: bphux.state.Then) -> bphux.state.Action {
+priv fn approvals_errand(move then: bphux.state.Then) -> bphux.state.Action {
     .RunPhux { args: ["approvals", "--json"], starting: "", failed: "", then }
 }
 
-fn text_at(v: std.json.Value, key: str) -> Option<str> { v.get_view(key)?.as_str() }
+priv fn text_at(v: std.json.Value, key: str) -> Option<str> { v.get_view(key)?.as_str() }
 
-fn number_at(v: std.json.Value, key: str) -> i64 {
+priv fn number_at(v: std.json.Value, key: str) -> i64 {
     let .Some(n) = v.get_view(key) else { return 0 }
     n.as_i64() ?? 0
 }
 
-fn who_at(v: std.json.Value, key: str) -> Who {
+priv fn who_at(v: std.json.Value, key: str) -> Who {
     let .Some(w) = v.get_view(key) else { return Who {} }
     Who { client: number_at(w, "client"), credential: text_at(w, "credential_id"), name: text_at(w, "client_name") }
 }
 
 /// `.None` when `json` is not a list of them.
-fn read_approvals(json: str) -> Option<Vec<Approval>> {
+priv fn read_approvals(json: str) -> Option<Vec<Approval>> {
     let v = std.json.decode<std.json.Value>(json) ?? { return .None }
     let list = v.get_view("approvals") ?? { return .None }
     let out: Vec<Approval> = []
@@ -72,17 +72,17 @@ fn read_approvals(json: str) -> Option<Vec<Approval>> {
     .Some(out)
 }
 
-fn turns_text(ch: u32) -> bool { ch == 0x61c || ch == 0x200e || ch == 0x200f || ch >= 0x202a && ch <= 0x202e || ch >= 0x2066 && ch <= 0x2069 }
-fn steers(ch: u32) -> bool { ch < 0x20 || ch >= 0x7f && ch < 0xa0 || turns_text(ch) }
+priv fn turns_text(ch: u32) -> bool { ch == 0x61c || ch == 0x200e || ch == 0x200f || ch >= 0x202a && ch <= 0x202e || ch >= 0x2066 && ch <= 0x2069 }
+priv fn steers(ch: u32) -> bool { ch < 0x20 || ch >= 0x7f && ch < 0xa0 || turns_text(ch) }
 
-fn plain(text: str) -> str {
+priv fn plain(text: str) -> str {
     let out = ""
     for ch in text.chars() { if !steers(ch) { std.text.push_scalar(mut out, ch) } }
     out
 }
 
 /// `text` in quotes, with what could rewrite the line around it written out.
-fn safe(text: str) -> str {
+priv fn safe(text: str) -> str {
     let out = "'"
     for ch in text.chars() {
         if ch == 9 { out.push("\\t") } else if ch == 10 { out.push("\\n") } else if ch == 13 { out.push("\\r") }
@@ -93,17 +93,17 @@ fn safe(text: str) -> str {
     out
 }
 
-fn hex_of(n: u32) -> str { if n < 16 { "0123456789abcdef"[n.to_u64()..n.to_u64() + 1].clone() } else { "${hex_of(n / 16)}${hex_of(n % 16)}" } }
+priv fn hex_of(n: u32) -> str { if n < 16 { "0123456789abcdef"[n.to_u64()..n.to_u64() + 1].clone() } else { "${hex_of(n / 16)}${hex_of(n % 16)}" } }
 
-fn or_none(text: Option<str>) -> str { if text is .Some(t) { safe(t) } else { "none" } }
+priv fn or_none(text: Option<str>) -> str { if text is .Some(t) { safe(t) } else { "none" } }
 
-fn one_of(word: str, all: [str]) -> bool {
+priv fn one_of(word: str, all: [str]) -> bool {
     for w in all { if w == word { return true } }
     false
 }
 
 /// "Close pane @4".
-fn held_words(a: Approval) -> str {
+priv fn held_words(a: Approval) -> str {
     let sessions = [s.clone() for s in a.subjects if s.starts_with("session:")]
     // A close that can be undone and ends a session also lists the panes in it.
     let object = if a.method == "HOLD_CLOSE" && !sessions.is_empty() { objects(sessions) } else { objects(a.subjects) }
@@ -119,7 +119,7 @@ fn held_words(a: Approval) -> str {
 }
 
 /// The command's name as words. "Rename session" before "session 'work'" says session once.
-fn method_verb(method: str, object: str) -> str {
+priv fn method_verb(method: str, object: str) -> str {
     let words = std.text.ascii_lower_str(plain(method)).split("_")
     let kind = object.split(" ")[0]
     if words.len() > 1 && !kind.is_empty() && words[words.len() - 1] == kind { words.truncate(words.len() - 1) }
@@ -130,7 +130,7 @@ fn method_verb(method: str, object: str) -> str {
     "${first}${rest}"
 }
 
-fn signal_verb(signal: Option<str>) -> str {
+priv fn signal_verb(signal: Option<str>) -> str {
     let .Some(raw) = signal else { return "Signal" }
     let s = std.text.ascii_lower_str(raw)
     if one_of(s, ["interrupt", "int", "sigint"]) { "Interrupt" }
@@ -142,14 +142,14 @@ fn signal_verb(signal: Option<str>) -> str {
 }
 
 /// More than three panes are counted.
-fn objects(subjects: Vec<str>) -> str {
+priv fn objects(subjects: Vec<str>) -> str {
     let panes = subjects.count { s => s.starts_with("terminal:") }
     if panes > 3 && panes == subjects.len() { return "${panes} panes" }
     std.text.join([object_of(s) for s in subjects], ", ")
 }
 
 /// `terminal:mini/4` is "pane mini/@4".
-fn object_of(subject: str) -> str {
+priv fn object_of(subject: str) -> str {
     if subject == "global" { return "everything on this server" }
     let at = subject.find(":") ?? return safe(subject)
     let name = subject[at + 1..].clone()
@@ -163,15 +163,15 @@ fn object_of(subject: str) -> str {
     "pane ${if bare { host } else { safe(host) }}/@${name[slash + 1..]}"
 }
 
-fn Approval.title(a: Approval) -> str { if a.credential is .Some(_) { "1Password credential request" } else { held_words(a) } }
+pub fn Approval.title(a: Approval) -> str { if a.credential is .Some(_) { "1Password credential request" } else { held_words(a) } }
 
-fn who_lines(mut out: Vec<str>, label: str, w: Who) {
+priv fn who_lines(mut out: Vec<str>, label: str, w: Who) {
     out.push("${label}: client ${w.client}")
     out.push("  Credential identity: ${or_none(w.credential)}")
     out.push("  Announced name (untrusted): ${or_none(w.name)}")
 }
 
-fn Approval.lines(a: Approval) -> Vec<str> {
+pub fn Approval.lines(a: Approval) -> Vec<str> {
     let out: Vec<str> = [if a.reviewable() { "a: approve once · d: deny · Esc: close without deciding" } else { "Approval disabled: credential details missing or invalid. d: deny · Esc: close" }]
     out.push(a.title())
     out.push("Approval: ${safe(a.id)}")
@@ -194,12 +194,12 @@ fn Approval.lines(a: Approval) -> Vec<str> {
     out
 }
 
-fn decide(id: str, approve: bool) -> bphux.state.Action {
+priv fn decide(id: str, approve: bool) -> bphux.state.Action {
     let args: Vec<str> = if approve { ["approve", "--yes", "--json", id.clone()] } else { ["deny", "--json", id.clone()] }
     .RunPhux { args, starting: "", failed: "", then: .Decided { id: id.clone(), approve } }
 }
 
-fn told(title: str, lines: Vec<str>) -> bphux.state.Overlay { .Card { title: title.clone(), lines: lines.clone() } }
+priv fn told(title: str, lines: Vec<str>) -> bphux.state.Overlay { .Card { title: title.clone(), lines: lines.clone() } }
 
 /// What to show for the list phux printed: a row for each, or with `review` that one in full.
 pub fn approvals_shown(json: str, review: Option<str>) -> bphux.state.Overlay {
@@ -246,7 +246,7 @@ pub fn approval_rows(json: str) -> Option<Vec<ApprovalRow>> {
     .Some([ApprovalRow { id: a.id.clone(), title: a.title(), who: asker(a.who), credential: a.credential is .Some(_) || !a.reviewable() } for a in all])
 }
 
-fn asker(w: Who) -> str {
+priv fn asker(w: Who) -> str {
     let named = if w.name is .Some(n) { ", which calls itself ${safe(n)}" } else { "" }
     "Asked by client ${w.client}${named}"
 }

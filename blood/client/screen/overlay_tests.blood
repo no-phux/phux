@@ -1,7 +1,7 @@
 /// Overlays compared with the Rust client's, as `golden/overlays.rs` sets them up.
 namespace bphux.screen
 
-fn key_rows() -> Vec<KeyRow> {
+priv fn key_rows() -> Vec<KeyRow> {
     let out: Vec<KeyRow> = []
     for line in golden_keys() {
         let parts: Vec<str> = [p.clone() for p in line.split("|")]
@@ -13,7 +13,7 @@ fn key_rows() -> Vec<KeyRow> {
 }
 
 /// The overlay alone on an empty screen.
-fn covered(o: bphux.state.Overlay, cols: u64, rows: u64) -> Vec<str> {
+priv fn covered(o: bphux.state.Overlay, cols: u64, rows: u64) -> Vec<str> {
     let f = Frame.new(cols, rows)
     f.clear(cols, rows)
     let c = bphux.state.Client.new(cols, rows)
@@ -21,7 +21,7 @@ fn covered(o: bphux.state.Overlay, cols: u64, rows: u64) -> Vec<str> {
     lines_of(f)
 }
 
-fn menu_of(rows: u64, filter: str) -> bphux.state.Overlay {
+priv fn menu_of(rows: u64, filter: str) -> bphux.state.Overlay {
     let labels = [("Split right", "%"), ("Split down", "\""), ("New tab", "c"), ("Rename tab", ","), ("Kill pane", "x"), ("Zoom pane", "z")]
     let out: Vec<bphux.state.Choice> = []
     for i in 0..rows { out.push(bphux.state.Choice { label: labels[i % 6].0.clone(), detail: labels[i % 6].1.clone(), action: .NewTab }) }
@@ -29,19 +29,19 @@ fn menu_of(rows: u64, filter: str) -> bphux.state.Overlay {
 }
 
 /// The row of a box's lower left corner.
-fn box_foot(f: Frame) -> u64 {
+priv fn box_foot(f: Frame) -> u64 {
     for y in 0..f.rows { for x in 0..f.cols { if f.cells[y * f.cols + x].glyph == 0x2514 { return y } } }
     0
 }
 
-fn listing(count: u64, chosen: u64) -> bphux.state.Overlay {
+priv fn listing(count: u64, chosen: u64) -> bphux.state.Overlay {
     let rows: Vec<(str, u8)> = []
     for i in 0..count { rows.push(("/srv/app/entry-${i}", if i % 3 == 0 { 1 } else { 0 })) }
     let found = bphux.state.PathsFound { root: "/srv/app", parent: .Some("/srv"), rows, status: 2 }
     .Paths { pane: bphux.state.PaneId.local(1), root: "/srv/app", query: "", cursor: 0, chosen, found: .Some(found) }
 }
 
-fn asked(url: str, top: u64) -> bphux.state.Overlay {
+priv fn asked(url: str, top: u64) -> bphux.state.Overlay {
     let who = "pane 2 in work on devbox asks to open this link here:"
     .Link { link: bphux.state.LinkAsk { pane: bphux.state.PaneId.local(2), id: 1, url: url.clone(), host: "example.com", who, top, quiet_ns: 0, until_ns: 1 } }
 }
@@ -135,7 +135,7 @@ test "a sheet's lines are broken by cells and none is cut" {
 }
 
 /// The cells of a screen that answer `want`, as `x y` of the first and how many there are.
-fn cells_for(s: Screen, c: bphux.state.Client, want: Hit) -> (u64, u64, u64) {
+priv fn cells_for(s: Screen, c: bphux.state.Client, want: Hit) -> (u64, u64, u64) {
     let out: (u64, u64, u64) = (0, 0, 0)
     for y in 0..c.rows {
         for x in 0..c.cols {

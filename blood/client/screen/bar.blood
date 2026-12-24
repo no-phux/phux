@@ -32,18 +32,18 @@ pub enum Hit {
 }
 
 /// A run of text in one style. A plain one takes the widget's own style.
-struct Piece { text: str, style: vt.Style = vt.Style.default(), plain: bool = true, hit: Hit = .Nothing }
+priv struct Piece { text: str, style: vt.Style = vt.Style.default(), plain: bool = true, hit: Hit = .Nothing }
 
-fn inked(move text: str, style: vt.Style) -> Piece { Piece { text, style, plain: style.is_default() } }
+priv fn inked(move text: str, style: vt.Style) -> Piece { Piece { text, style, plain: style.is_default() } }
 
-fn strip_width_of(s: Vec<Piece>) -> u64 {
+priv fn strip_width_of(s: Vec<Piece>) -> u64 {
     let n: u64 = 0
     for p in s { n += width(p.text) }
     n
 }
 
 /// Cuts a strip to `max` columns, with `…` in the style of what it stands for.
-fn clip_strip(move s: Vec<Piece>, max: u64) -> Vec<Piece> {
+priv fn clip_strip(move s: Vec<Piece>, max: u64) -> Vec<Piece> {
     if strip_width_of(s) <= max { return s }
     let out: Vec<Piece> = []
     if max == 0 { return out }
@@ -63,10 +63,10 @@ fn clip_strip(move s: Vec<Piece>, max: u64) -> Vec<Piece> {
 }
 
 /// `s`, which is `max` columns wide, with its last column given up for `…`.
-fn shortened(s: str, max: u64) -> str { clip("${s}  ", max) }
+priv fn shortened(s: str, max: u64) -> str { clip("${s}  ", max) }
 
 /// What the bar is drawn from, once per frame.
-struct Bar {
+priv struct Bar {
     session: str,
     cwd: str,
     clock: std.time.DateTime,
@@ -112,7 +112,7 @@ pub fn tab_infos(c: bphux.state.Client) -> Vec<TabInfo> {
     out
 }
 
-fn tab_strip(b: Bar, i: u64, active: vt.Style, inactive: vt.Style, index: vt.Style, format: str, unseen: bool) -> Vec<Piece> {
+priv fn tab_strip(b: Bar, i: u64, active: vt.Style, inactive: vt.Style, index: vt.Style, format: str, unseen: bool) -> Vec<Piece> {
     let info: view TabInfo = b.tabs[i]
     let base = if i == b.active { active } else { inactive }
     let out: Vec<Piece> = []
@@ -141,7 +141,7 @@ fn tab_strip(b: Bar, i: u64, active: vt.Style, inactive: vt.Style, index: vt.Sty
 }
 
 /// A tab's name with its marks: the agent's state before it; zoom, waiting, unseen and exit after.
-fn push_name(mut out: Vec<Piece>, t: Theme, info: TabInfo, base: vt.Style, unseen: bool) {
+priv fn push_name(mut out: Vec<Piece>, t: Theme, info: TabInfo, base: vt.Style, unseen: bool) {
     if info.state is .Some(s) {
         out.push(inked(t.mark(s), layered(base, t.state_style(s))))
         out.push(inked(" ", base))
@@ -160,7 +160,7 @@ fn push_name(mut out: Vec<Piece>, t: Theme, info: TabInfo, base: vt.Style, unsee
 }
 
 /// `over` on top of `base`: what it does not set shows through.
-fn layered(base: vt.Style, over: vt.Style) -> vt.Style {
+priv fn layered(base: vt.Style, over: vt.Style) -> vt.Style {
     let s = base
     if !over.fg.is_default() { s.fg = over.fg }
     if !over.bg.is_default() { s.bg = over.bg }
@@ -171,7 +171,7 @@ fn layered(base: vt.Style, over: vt.Style) -> vt.Style {
 
 /// The tabs in at most `max` columns: the active one and as many neighbors as fit, whole, with
 /// `‹` and `›` for the ones left out.
-fn tabs_within(b: Bar, active: vt.Style, inactive: vt.Style, index: vt.Style, separator: str, format: str, max: u64) -> Vec<Piece> {
+priv fn tabs_within(b: Bar, active: vt.Style, inactive: vt.Style, index: vt.Style, separator: str, format: str, max: u64) -> Vec<Piece> {
     let out: Vec<Piece> = []
     let n = b.tabs.len()
     if n == 0 || max == 0 { return out }
@@ -226,13 +226,13 @@ fn tabs_within(b: Bar, active: vt.Style, inactive: vt.Style, index: vt.Style, se
     out
 }
 
-fn arrow(mark: str, to: u64, style: vt.Style) -> Piece {
+priv fn arrow(mark: str, to: u64, style: vt.Style) -> Piece {
     let p = inked(mark.clone(), style)
     p.hit = .Tab { index: to }
     p
 }
 
-fn span_width(widths: Vec<u64>, sep: u64, lo: u64, hi: u64) -> u64 {
+priv fn span_width(widths: Vec<u64>, sep: u64, lo: u64, hi: u64) -> u64 {
     let n = sep * (hi - lo)
     for i in lo..hi + 1 { n += widths[i] }
     if lo > 0 { n += 1 }
@@ -240,12 +240,12 @@ fn span_width(widths: Vec<u64>, sep: u64, lo: u64, hi: u64) -> u64 {
     n
 }
 
-const HINTS: [(str, str); 5] = [
+priv const HINTS: [(str, str); 5] = [
     ("s Sessions", "session-picker"), ("Space Commands", "command-palette"), ("S Settings", "settings"),
     ("? Help", "show-help"), ("[ Copy", "copy-mode"),
 ]
 
-fn hints_within(b: Bar, max: u64) -> Vec<Piece> {
+priv fn hints_within(b: Bar, max: u64) -> Vec<Piece> {
     let shown: u64 = 5
     while shown > 0 {
         let out: Vec<Piece> = [inked("${b.prefix}  ", b.theme.fg(DIM))]
@@ -262,7 +262,7 @@ fn hints_within(b: Bar, max: u64) -> Vec<Piece> {
 }
 
 /// A path with the home shortened, cut to its last `longest` characters.
-fn short_cwd(cwd: str, longest: u64) -> str {
+priv fn short_cwd(cwd: str, longest: u64) -> str {
     let path = cwd.clone()
     for base in ["/Users/", "/home/"] {
         if !path.starts_with(base) { continue }
@@ -282,7 +282,7 @@ fn short_cwd(cwd: str, longest: u64) -> str {
 }
 
 /// A widget in at most `max` columns.
-fn render_widget(b: Bar, s: Slotted, max: u64) -> Vec<Piece> {
+priv fn render_widget(b: Bar, s: Slotted, max: u64) -> Vec<Piece> {
     if b.cols < s.min || b.cols > s.max { return [] }
     let out: Vec<Piece> = match s.widget {
         .Tabs { active, inactive, index, separator, format } =>
@@ -326,14 +326,14 @@ fn render_widget(b: Bar, s: Slotted, max: u64) -> Vec<Piece> {
     out
 }
 
-fn whole(move s: Vec<Piece>, max: u64) -> Vec<Piece> { if strip_width_of(s) <= max { s } else { [] } }
+priv fn whole(move s: Vec<Piece>, max: u64) -> Vec<Piece> { if strip_width_of(s) <= max { s } else { [] } }
 
-const ALL: u64 = 0xFFFF_FFFF
+priv const ALL: u64 = 0xFFFF_FFFF
 
-fn is_spacer(b: Bar, s: Slotted) -> bool { s.widget is .Spacer && b.cols >= s.min && b.cols <= s.max }
+priv fn is_spacer(b: Bar, s: Slotted) -> bool { s.widget is .Spacer && b.cols >= s.min && b.cols <= s.max }
 
 /// One of the bar's three parts, with every spacer in it paid from `slack`.
-fn full_slot(b: Bar, slot: Vec<Slotted>, mut slack: Slack) -> Vec<Piece> {
+priv fn full_slot(b: Bar, slot: Vec<Slotted>, mut slack: Slack) -> Vec<Piece> {
     let out: Vec<Piece> = []
     for s in slot {
         if is_spacer(b, s) {
@@ -347,16 +347,16 @@ fn full_slot(b: Bar, slot: Vec<Slotted>, mut slack: Slack) -> Vec<Piece> {
 }
 
 @derive(Copy)
-struct Slack { each: u64 = 0, extra: u64 = 0 }
+pub struct Slack { each: u64 = 0, extra: u64 = 0 }
 
-fn Slack.take(mut s: Slack) -> u64 {
+pub fn Slack.take(mut s: Slack) -> u64 {
     if s.extra == 0 { return s.each }
     s.extra -= 1
     s.each + 1
 }
 
 /// A part in at most `max` columns. Later widgets give way first.
-fn cut_slot(b: Bar, slot: Vec<Slotted>, max: u64) -> Vec<Piece> {
+priv fn cut_slot(b: Bar, slot: Vec<Slotted>, max: u64) -> Vec<Piece> {
     let out: Vec<Piece> = []
     let used: u64 = 0
     for s in slot {
@@ -374,7 +374,7 @@ fn cut_slot(b: Bar, slot: Vec<Slotted>, max: u64) -> Vec<Piece> {
 }
 
 /// The bar's three parts for a row of `w` columns, each with the column it starts at.
-fn compose_bar(b: Bar, look: Look, w: u64) -> Vec<(u64, Vec<Piece>)> {
+priv fn compose_bar(b: Bar, look: Look, w: u64) -> Vec<(u64, Vec<Piece>)> {
     let none = Slack {}
     let ln = strip_width_of(full_slot(b, look.left, mut none))
     let cn = strip_width_of(full_slot(b, look.center, mut none))

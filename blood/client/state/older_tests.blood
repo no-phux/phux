@@ -1,6 +1,6 @@
 namespace bphux.state
 
-fn begun(c: Core, codec: Vec<u8>) -> std.bytes.Bytes {
+priv fn begun(c: Core, codec: Vec<u8>) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
     bphux.put_field(mut b, 1, bphux.pane_bytes(at(1)))
     bphux.put_field(mut b, 2, bphux.be(c.request.to_u64(), 8))

@@ -1,6 +1,6 @@
 namespace bphux.input
 
-fn joined(rows: Vec<str>) -> str {
+priv fn joined(rows: Vec<str>) -> str {
     let out = ""
     for r in rows { out.push("${r}\n") }
     out
@@ -26,7 +26,7 @@ test "one pane keeps at most its share" {
     std.test.assert_eq("lines", lines_with(lines, "hit").len(), FOUND_PER_PANE)
 }
 
-fn many(s: str, n: u64) -> str {
+priv fn many(s: str, n: u64) -> str {
     let out = ""
     for _ in 0..n { out.push(s) }
     out

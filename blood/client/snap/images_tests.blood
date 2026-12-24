@@ -1,11 +1,11 @@
 /// Records of pictures put into a snapshot that has none, and what comes of them.
 namespace bphux.snap
 
-fn w16(mut b: std.bytes.Bytes, v: u64) { b.push_byte((v & 255).to_u8()); b.push_byte(((v >> 8) & 255).to_u8()) }
-fn w32(mut b: std.bytes.Bytes, v: u64) { w16(mut b, v & 0xFFFF); w16(mut b, (v >> 16) & 0xFFFF) }
-fn w64(mut b: std.bytes.Bytes, v: u64) { w32(mut b, v & 0xFFFF_FFFF); w32(mut b, v >> 32) }
+priv fn w16(mut b: std.bytes.Bytes, v: u64) { b.push_byte((v & 255).to_u8()); b.push_byte(((v >> 8) & 255).to_u8()) }
+priv fn w32(mut b: std.bytes.Bytes, v: u64) { w16(mut b, v & 0xFFFF); w16(mut b, (v >> 16) & 0xFFFF) }
+priv fn w64(mut b: std.bytes.Bytes, v: u64) { w32(mut b, v & 0xFFFF_FFFF); w32(mut b, v >> 32) }
 
-fn record(tag: u64, body: [u8]) -> Vec<u8> {
+priv fn record(tag: u64, body: [u8]) -> Vec<u8> {
     let b = std.bytes.Bytes.new()
     w16(mut b, tag)
     w32(mut b, body.len())
@@ -15,7 +15,7 @@ fn record(tag: u64, body: [u8]) -> Vec<u8> {
 }
 
 /// One picture as the server announces it: `len` bytes for `w` by `h` pixels of the first format, RGB.
-fn announced(mut b: std.bytes.Bytes, id: u64, w: u64, h: u64, len: u64) {
+priv fn announced(mut b: std.bytes.Bytes, id: u64, w: u64, h: u64, len: u64) {
     for v in [id, 0, w, h] { w32(mut b, v) }
     b.push_bytes(b"\x00\x00")
     w64(mut b, len)
@@ -23,7 +23,7 @@ fn announced(mut b: std.bytes.Bytes, id: u64, w: u64, h: u64, len: u64) {
 }
 
 /// Picture `id` at row `y` and column 2 of the first page.
-fn placed(mut b: std.bytes.Bytes, id: u64, y: u64, paged: bool) {
+priv fn placed(mut b: std.bytes.Bytes, id: u64, y: u64, paged: bool) {
     w32(mut b, id)
     b.push_byte(0)
     w32(mut b, 0)
@@ -35,7 +35,7 @@ fn placed(mut b: std.bytes.Bytes, id: u64, y: u64, paged: bool) {
 }
 
 /// The body of an announcement of one picture that is shown once.
-fn one(w: u64, h: u64, len: u64) -> std.bytes.Bytes {
+priv fn one(w: u64, h: u64, len: u64) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
     w16(mut b, 0)
     for v in [0u64, 0, 1, 1] { w32(mut b, v) }
@@ -46,7 +46,7 @@ fn one(w: u64, h: u64, len: u64) -> std.bytes.Bytes {
 }
 
 /// A snapshot of a program's screen, with `body` for its pictures.
-fn with_images(body: [u8]) -> Vec<u8> {
+priv fn with_images(body: [u8]) -> Vec<u8> {
     let b = scrolled_bytes()
     let at: u64 = 10
     let end: u64 = 10
@@ -62,7 +62,7 @@ fn with_images(body: [u8]) -> Vec<u8> {
     out
 }
 
-fn pixels_of(id: u64, len: u64, given: u64) -> Vec<u8> {
+priv fn pixels_of(id: u64, len: u64, given: u64) -> Vec<u8> {
     let b = std.bytes.Bytes.new()
     w16(mut b, 0)
     w32(mut b, id)
@@ -72,7 +72,7 @@ fn pixels_of(id: u64, len: u64, given: u64) -> Vec<u8> {
     record(9, b.view_of())
 }
 
-fn restored(body: [u8]) -> Restored fails { SnapError } { decode(with_images(body), fresh(5, 24))? }
+priv fn restored(body: [u8]) -> Restored fails { SnapError } { decode(with_images(body), fresh(5, 24))? }
 
 test "a picture in the server's state waits for its pixels and then shows where it was" {
     let r = restored(one(16, 32, 1536).view_of())?

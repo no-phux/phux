@@ -111,7 +111,7 @@ pub fn Input.next(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, n
 }
 
 /// What one thing typed came to, with the key mode and the keys so far as they are now.
-fn Input.done_with(mut i: Input, c: bphux.state.Client) -> Vec<bphux.state.Action> {
+priv fn Input.done_with(mut i: Input, c: bphux.state.Client) -> Vec<bphux.state.Action> {
     if i.map.mode != c.mode { i.out.push(.SetMode { name: i.map.mode.clone() }) }
     let pending = i.map.pending()
     if pending != c.pending { i.out.push(.SetPending { keys: pending }) }
@@ -159,7 +159,7 @@ pub fn Input.serve_two(mut i: Input, two: bool) -> bool {
 
 pub fn Input.hints(i: Input) -> Vec<Hint> { i.map.hints() }
 
-fn Input.key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, k: bphux.state.Key, now_ns: u64) {
+pub fn Input.key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, k: bphux.state.Key, now_ns: u64) {
     if k.press is .Release {
         if i.held.contains(k.code) {
             i.held.retain { code => code != k.code }
@@ -197,13 +197,13 @@ fn Input.key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, k: bph
     i.out.push(.SendKey { key: k.clone() })
 }
 
-fn focus_of(c: bphux.state.Client) -> Option<bphux.state.PaneId> { if c.focus() is .Some(p) { .Some(p.to_owned()) } else { .None } }
+priv fn focus_of(c: bphux.state.Client) -> Option<bphux.state.PaneId> { if c.focus() is .Some(p) { .Some(p.to_owned()) } else { .None } }
 
 /// The focused pane of the tab in view, whatever stands over it.
-fn tab_focus(c: bphux.state.Client) -> Option<bphux.state.PaneId> { if c.tab() is .Some(t) { .Some(t.focus.clone()) } else { .None } }
+priv fn tab_focus(c: bphux.state.Client) -> Option<bphux.state.PaneId> { if c.tab() is .Some(t) { .Some(t.focus.clone()) } else { .None } }
 
 /// Runs a bound action. The key modes, copy mode and where the client has been are this side's own.
-fn Input.run(mut i: Input, c: bphux.state.Client, on: Option<bphux.state.PaneId>, a: Named) {
+pub fn Input.run(mut i: Input, c: bphux.state.Client, on: Option<bphux.state.PaneId>, a: Named) {
     // Every action closes the popup first but a plugin's and those that only look something up, and
     // for kill-pane that is all of it.
     if c.popup is .Some(_) && !(a.name == "copy-text" || a.name == "answer-pick" || a.name == "plugin-action") {
@@ -240,7 +240,7 @@ fn Input.run(mut i: Input, c: bphux.state.Client, on: Option<bphux.state.PaneId>
     }
 }
 
-fn Input.start(mut i: Input, c: bphux.state.Client, move a: bphux.state.Action) {
+pub fn Input.start(mut i: Input, c: bphux.state.Client, move a: bphux.state.Action) {
     if a is .SetCopy { copy } {
         i.copy_keys.selecting = false
         i.copy_keys.object = .None
@@ -264,7 +264,7 @@ fn Input.start(mut i: Input, c: bphux.state.Client, move a: bphux.state.Action) 
     i.out.push(move a)
 }
 
-fn Input.copy_key(mut i: Input, c: bphux.state.Client, was: bphux.state.Copy, k: bphux.state.Key) {
+priv fn Input.copy_key(mut i: Input, c: bphux.state.Client, was: bphux.state.Copy, k: bphux.state.Key) {
     let .Some(p) = c.pane(was.pane) else { i.out.push(.LeaveCopy); return }
     let copy = was.clone()
     let eye = Eye.of(p, p.scroll)
@@ -282,19 +282,19 @@ fn Input.copy_key(mut i: Input, c: bphux.state.Client, was: bphux.state.Copy, k:
     }
 }
 
-fn Input.scroll_to(mut i: Input, p: bphux.state.Pane, eye: Eye) {
+pub fn Input.scroll_to(mut i: Input, p: bphux.state.Pane, eye: Eye) {
     let rows = eye.scroll.to_i64() - p.scroll.to_i64()
     if rows != 0 { i.out.push(.Scroll { pane: p.id.clone(), rows }) }
 }
 
-fn takes_whole_pastes(c: bphux.state.Client, id: bphux.state.PaneId) -> bool {
+priv fn takes_whole_pastes(c: bphux.state.Client, id: bphux.state.PaneId) -> bool {
     let .Some(p) = c.pane(id) else { return false }
     // What an ended program asked for says nothing of the next one.
     if p.ended is .Some(_) { return false }
     p.replica.screen.modes().bracketed_paste
 }
 
-fn Input.paste(mut i: Input, c: bphux.state.Client, data: Vec<u8>) {
+pub fn Input.paste(mut i: Input, c: bphux.state.Client, data: Vec<u8>) {
     if c.overlay is .Some(o) {
         if !(o is .WhichKey || o is .Card { .. }) { i.overlay_paste(o, std.text.from_utf8_lossy(data)); return }
         i.out.push(.Dismiss)

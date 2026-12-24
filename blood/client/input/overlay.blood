@@ -1,9 +1,9 @@
 /// Keys while something covers the panes.
 namespace bphux.input
 
-fn Input.show(mut i: Input, move overlay: bphux.state.Overlay) { i.out.push(.Show { overlay }) }
+pub fn Input.show(mut i: Input, move overlay: bphux.state.Overlay) { i.out.push(.Show { overlay }) }
 
-fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay, k: bphux.state.Key) {
+pub fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay, k: bphux.state.Key) {
     if o is .Link { .. } { i.out.push(link_key(k)); return }
     // Letting go of a key says nothing.
     if o is .Sign { .. } { if !(k.press is .Release) { i.out.push(sign_key(k)) }; return }
@@ -102,7 +102,7 @@ fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay
 }
 
 /// Enter is none of a sheet's keys, and a key held down is pressed once.
-fn Input.sheet_key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, o: bphux.state.Overlay, k: bphux.state.Key) {
+pub fn Input.sheet_key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, o: bphux.state.Overlay, k: bphux.state.Key) {
     let .Sheet { title, lines, scroll, keys, foot } = o else { return }
     if k.mods != 0 { return }
     if k.code == K_ESCAPE { i.out.push(.Dismiss); return }
@@ -125,7 +125,7 @@ fn Input.sheet_key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, 
 
 /// A button pressed while `o` covers the panes. A press beside a box takes it away, as Escape does,
 /// and agrees to nothing.
-fn Input.overlay_press(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay, hit: bphux.screen.Hit, button: u32) {
+pub fn Input.overlay_press(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay, hit: bphux.screen.Hit, button: u32) {
     if o is .PaneNumbers {
         i.out.push(.Dismiss)
         if hit is .Pane { pane, .. } && button == B_LEFT { i.out.push(.FocusPane { pane: pane.clone() }) }
@@ -164,7 +164,7 @@ fn Input.overlay_press(mut i: Input, c: bphux.state.Client, o: bphux.state.Overl
 }
 
 /// A paste is typed into what takes typing, and dropped by the rest.
-fn Input.overlay_paste(mut i: Input, o: bphux.state.Overlay, text: str) {
+pub fn Input.overlay_paste(mut i: Input, o: bphux.state.Overlay, text: str) {
     match o {
         .Prompt { ask, text: was, cursor, selected, title } => {
             let line = if selected { Line {} } else { Line.of(was, cursor) }

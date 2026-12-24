@@ -1,10 +1,10 @@
 /// Which mouse reports the terminal is asked for, and `set-pane`.
 namespace bphux.input
 
-const QUIET: str = "[keybindings.global]\n\"F1\" = { action = \"set-pane\", mouse = \"toggle\" }\n\"F2\" = { action = \"set-pane\", mouse = false }\n\"F3\" = \"set-pane\"\n"
+priv const QUIET: str = "[keybindings.global]\n\"F1\" = { action = \"set-pane\", mouse = \"toggle\" }\n\"F2\" = { action = \"set-pane\", mouse = false }\n\"F3\" = \"set-pane\"\n"
 
 /// What the terminal was told since the last key.
-fn Rig.told(r: Rig) -> str {
+pub fn Rig.told(r: Rig) -> str {
     let out = ""
     for a in r.did { if a is .TellTerminal { codes } { out.push(codes.replace("\x1b[?", " ")) } }
     out

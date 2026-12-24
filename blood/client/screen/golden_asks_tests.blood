@@ -2,7 +2,7 @@
 /// (`BLOOD_GOLDEN=write`). Do not edit.
 namespace bphux.screen
 
-fn golden_popup() -> Vec<str> {
+priv fn golden_popup() -> Vec<str> {
     [
         "80 16 cursor none",
         " 0 edit   1 ● logs  +                                 work noon  + session   ●1 ",
@@ -40,7 +40,7 @@ fn golden_popup() -> Vec<str> {
     ]
 }
 
-fn golden_link() -> Vec<str> {
+priv fn golden_link() -> Vec<str> {
     [
         "80 14 cursor none",
         "                                                                                ",
@@ -74,7 +74,7 @@ fn golden_link() -> Vec<str> {
     ]
 }
 
-fn golden_link_long() -> Vec<str> {
+priv fn golden_link_long() -> Vec<str> {
     [
         "60 10 cursor none",
         "╭ Open a link? ────────────────────────────────────────────╮",
@@ -100,7 +100,7 @@ fn golden_link_long() -> Vec<str> {
     ]
 }
 
-fn golden_rename() -> Vec<str> {
+priv fn golden_rename() -> Vec<str> {
     [
         "80 12 cursor none",
         "                                                                                ",

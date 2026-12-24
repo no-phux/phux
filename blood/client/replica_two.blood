@@ -60,7 +60,7 @@ pub fn Replica.add_note(mut r: Replica, text: str) {
 }
 
 /// `text` with a line break where the next word would not fit.
-fn in_rows(text: str, cols: u64) -> str {
+priv fn in_rows(text: str, cols: u64) -> str {
     let out = ""
     let at: u64 = 0
     for word in text.split(" ") {
@@ -82,7 +82,7 @@ pub fn Replica.place(r: Replica) -> Rows {
 }
 
 /// How much further down a row may be than expected: what the program wrote while a picture was drawn.
-const MOST_NEW: u64 = 4000
+priv const MOST_NEW: u64 = 4000
 
 /// Shows `was` again in a newer picture, where it is still there. `had` is how many rows were above
 /// the screen then. Returns how many rows further down everything is now.
@@ -103,7 +103,7 @@ pub fn Replica.go_where(mut r: Replica, was: Rows, had: u64) -> Option<i64> {
 }
 
 /// Whether the rows from `top` on are these. The viewport is at the bottom.
-fn Replica.reads(r: Replica, rows: [str], top: u64) -> bool {
+pub fn Replica.reads(r: Replica, rows: [str], top: u64) -> bool {
     let above = r.screen.scrollback_len()
     for i in 0..rows.len() {
         let at = top + i

@@ -1,27 +1,27 @@
 namespace bphux.screen
 
 /// A picture of `w` by `h` pixels that does not compress, as a program sends it.
-fn sent(id: u32, w: u64, h: u64, more: str) -> str {
+priv fn sent(id: u32, w: u64, h: u64, more: str) -> str {
     let b = std.bytes.Bytes.new()
     let x: u32 = id * 7919 + 1
     for _ in 0..w * h * 3 { x = (x ^ (x << 7)) & 0xFFFF_FFFF; x = x ^ (x >> 9); x = (x ^ (x << 8)) & 0xFFFF_FFFF; b.push_byte((x & 255).to_u8()) }
     "\x1b_Ga=T,f=24,s=$w,v=$h,i=$id,q=2$more;${std.enc.base64_str(b.view_of(), std.enc.Base64.Standard)}\x1b\\"
 }
 
-struct Desk { s: Screen, c: bphux.state.Client, outer: vt.Terminal, wrote: str }
+pub struct Desk { s: Screen, c: bphux.state.Client, outer: vt.Terminal, wrote: str }
 
 /// Panes 1 and 2 side by side at 40 by 20 cells of 8 by 16 pixels, on a terminal that shows pictures.
-fn desk() -> Desk {
+priv fn desk() -> Desk {
     let s = Screen.new([], Outer {})
     let outer = vt.Terminal.new(12, 80)
     outer.pixel_size = .Some(vt.PixelSize.new(640, 192))
     Desk { s, c: two_panes(80, 12), outer, wrote: "" }
 }
 
-fn Desk.feed(mut d: Desk, pane: u64, text: str) { d.c.panes[pane].replica.screen.feed_str(text) }
+pub fn Desk.feed(mut d: Desk, pane: u64, text: str) { d.c.panes[pane].replica.screen.feed_str(text) }
 
 /// Draws once, and goes on until all pictures are over.
-fn Desk.draw(mut d: Desk) {
+pub fn Desk.draw(mut d: Desk) {
     let out = std.bytes.Bytes.new()
     d.s.draw(d.c, NOON, mut out)
     while d.s.pictures.busy() { d.s.pictures.advance(d.c, mut out) }
@@ -30,7 +30,7 @@ fn Desk.draw(mut d: Desk) {
 }
 
 /// The pictures on the outer terminal: size, cell and the part shown, in the order of their places.
-fn Desk.seen(d: Desk) -> str {
+pub fn Desk.seen(d: Desk) -> str {
     let lines: Vec<str> = []
     for p in d.outer.sink.kitty.placements {
         let img = d.outer.sink.kitty.images[d.outer.sink.kitty.get_image(p.image_id) ?? { continue }]
@@ -43,9 +43,9 @@ fn Desk.seen(d: Desk) -> str {
     all
 }
 
-fn Desk.kept(d: Desk) -> u64 { d.outer.sink.kitty.images.len() }
+pub fn Desk.kept(d: Desk) -> u64 { d.outer.sink.kitty.images.len() }
 
-fn top_of(d: Desk, pane: u64) -> (u64, u64) {
+priv fn top_of(d: Desk, pane: u64) -> (u64, u64) {
     for p in d.s.placed(d.c) { if p.pane == d.c.panes[pane].id { return (p.rect.y, p.rect.x) } }
     (0, 0)
 }

@@ -222,7 +222,7 @@ pub fn Layout.set_divider(mut l: Layout, a: Key, b: Key, to: u64) {
     l = divided(move old, a, b, to)
 }
 
-fn divided(move l: Layout, a: Key, b: Key, to: u64) -> Layout {
+priv fn divided(move l: Layout, a: Key, b: Key, to: u64) -> Layout {
     match move l {
         .Leaf { stack } => .Leaf { stack },
         .Split { dir, share, first, second } => {

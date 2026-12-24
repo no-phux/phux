@@ -30,7 +30,7 @@ pub fn Outer.from_env(no_color: str, term: str, colorterm: str, locale: str, col
     }
 }
 
-fn depth_of(no_color: str, term: str, colorterm: str) -> Depth {
+priv fn depth_of(no_color: str, term: str, colorterm: str) -> Depth {
     if !no_color.is_empty() || term == "dumb" { return .Mono }
     if colorterm == "truecolor" || colorterm == "24bit" { return .True }
     if term == "xterm-phux" || term == "xterm-ghostty" || term.ends_with("-direct") { return .True }
@@ -40,20 +40,20 @@ fn depth_of(no_color: str, term: str, colorterm: str) -> Depth {
     .Named16
 }
 
-fn is_ascii_locale(locale: str) -> bool {
+priv fn is_ascii_locale(locale: str) -> bool {
     if locale.is_empty() || locale == "c" || locale == "posix" { return false }
     if locale.starts_with("zh") || locale.starts_with("ja") || locale.starts_with("ko") { return true }
     !(locale.contains("utf-8") || locale.contains("utf8"))
 }
 
-fn is_light(colorfgbg: str) -> bool {
+priv fn is_light(colorfgbg: str) -> bool {
     let last = ""
     for part in colorfgbg.split(";") { last = part.trim() }
     let n = number(last) ?? 0
     n == 7 || (n >= 9 && n <= 15)
 }
 
-fn number(s: str) -> Option<u64> {
+priv fn number(s: str) -> Option<u64> {
     let n: Option<u64> = try std.num.parse_u64(s)
     n
 }
@@ -68,7 +68,7 @@ pub struct Theme {
     pub grounded: bool,
 }
 
-const SLOTS: [str; 24] = [
+priv const SLOTS: [str; 24] = [
     "accent", "chord", "action", "dim", "border", "title", "section_header", "error", "surface",
     "shadow", "selection_fg", "selection_bg", "attention", "sidebar_section", "agent_idle",
     "agent_working", "agent_blocked", "agent_done", "agent_failed", "divider", "divider_focus",
@@ -100,7 +100,7 @@ pub const PANE_TITLE: u64 = 21
 pub const PANE_TITLE_FOCUS: u64 = 22
 pub const TEXT: u64 = 23
 
-fn packed(c: Rgb) -> vt.PackedColor { vt.PackedColor.rgb(c.r, c.g, c.b) }
+priv fn packed(c: Rgb) -> vt.PackedColor { vt.PackedColor.rgb(c.r, c.g, c.b) }
 
 /// The chosen theme for this terminal, or the house look.
 pub fn Theme.chosen(o: Outer) -> Theme {
@@ -140,7 +140,7 @@ pub fn Theme.of(r: Roles, o: Outer, grounded: bool) -> Theme {
     t
 }
 
-fn named16(slot: u64, dark: bool, grounded: bool) -> vt.PackedColor {
+priv fn named16(slot: u64, dark: bool, grounded: bool) -> vt.PackedColor {
     let gray: u8 = 7
     let faint: u8 = if dark { gray } else { 8 }
     if slot == DIM || slot == SECTION_HEADER || slot == PANE_TITLE {
@@ -157,7 +157,7 @@ fn named16(slot: u64, dark: bool, grounded: bool) -> vt.PackedColor {
 }
 
 /// One of the 256 palette's fixed colors, 16 to 255.
-fn xterm(i: u64) -> Rgb {
+priv fn xterm(i: u64) -> Rgb {
     if i >= 232 {
         let v = (8 + (i - 232) * 10).to_u8()
         return Rgb { r: v, g: v, b: v }
@@ -167,7 +167,7 @@ fn xterm(i: u64) -> Rgb {
     Rgb { r: cube[n / 36], g: cube[n / 6 % 6], b: cube[n % 6] }
 }
 
-fn nearest256(c: Rgb) -> u8 {
+priv fn nearest256(c: Rgb) -> u8 {
     let best: u64 = 16
     let least: i64 = 1000000
     for i in 16..256 {
@@ -186,7 +186,7 @@ fn nearest256(c: Rgb) -> u8 {
 
 /// The palette color for a slot. Text steps away from the background until it reads on the
 /// palette's version of what is under it, as far as the exact color did.
-fn fit256(r: Roles, grounded: bool, slot: u64, c: Rgb) -> u8 {
+priv fn fit256(r: Roles, grounded: bool, slot: u64, c: Rgb) -> u8 {
     if slot == SURFACE || slot == SELECTION_BG { return nearest256(c) }
     let under: Vec<Rgb> = [xterm(nearest256(if slot == SELECTION_FG { r.selection_bg } else { r.surface }).to_u64())]
     if grounded && slot != SELECTION_FG { under.push(r.ground) }
@@ -274,4 +274,4 @@ pub fn Theme.mark(t: Theme, s: State) -> str {
 }
 
 /// `s` as it is drawn on the terminal's own background.
-fn Theme.over(t: Theme, s: vt.Style) -> vt.Style { vt.Style { bg: t.ground(), ..s } }
+pub fn Theme.over(t: Theme, s: vt.Style) -> vt.Style { vt.Style { bg: t.ground(), ..s } }

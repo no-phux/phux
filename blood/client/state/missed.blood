@@ -4,18 +4,18 @@ namespace bphux.state
 
 /// A terminal that ended while a box waits to hear which one is its own. `gone`: it is closed too, so
 /// no screen of it is left.
-struct Early { pane: PaneId, status: Option<i64>, signal: Option<i64> = .None, gone: bool = false }
+priv struct Early { pane: PaneId, status: Option<i64>, signal: Option<i64> = .None, gone: bool = false }
 
 /// The least between two of these reads: a flood can lose events all the time.
-const MISSED_NS: u64 = 250000000
+priv const MISSED_NS: u64 = 250000000
 
-fn Core.missed_events(mut c: Core) {
+pub fn Core.missed_events(mut c: Core) {
     c.missed = true
     c.settle_missed()
 }
 
 /// Reads what was lost. A read already on its way may be older than the loss, so another follows it.
-fn Core.settle_missed(mut c: Core) {
+pub fn Core.settle_missed(mut c: Core) {
     if !c.missed || c.now_ns < c.missed_ns || c.waiting.any({ w => w.why is .Missed }) { return }
     c.missed = false
     c.missed_ns = c.now_ns + MISSED_NS
@@ -24,7 +24,7 @@ fn Core.settle_missed(mut c: Core) {
     bphux.get_state(mut c.out, n)
 }
 
-fn Core.caught_up(mut c: Core, s: bphux.Snapshot) {
+pub fn Core.caught_up(mut c: Core, s: bphux.Snapshot) {
     c.titles_elsewhere(s)
     for p in s.panes {
         if p.kind != 0 { continue }
@@ -40,18 +40,18 @@ fn Core.caught_up(mut c: Core, s: bphux.Snapshot) {
 }
 
 /// Remembers an end that may be that of a box whose terminal is not known yet. The first says how.
-fn Core.ended_early(mut c: Core, id: PaneId, status: Option<i64>, signal: Option<i64>, gone: bool) {
+pub fn Core.ended_early(mut c: Core, id: PaneId, status: Option<i64>, signal: Option<i64>, gone: bool) {
     if !c.waiting.any({ w => w.why is .Popup { .. } }) { return }
     if c.early.find_index({ e => e.pane == id }) is .Some(k) { if gone { c.early[k].gone = true }; return }
     c.early.push(Early { pane: id.clone(), status, signal, gone })
 }
 
 /// What is known of the end of a box's terminal, now that it has a name.
-fn Core.take_early(mut c: Core, id: PaneId) -> Option<Early> {
+pub fn Core.take_early(mut c: Core, id: PaneId) -> Option<Early> {
     let .Some(k) = c.early.find_index({ e => e.pane == id }) else { return .None }
     .Some(c.early.remove(k) ?? { return .None })
 }
 
-fn how_it_ended(e: Early) -> str {
+priv fn how_it_ended(e: Early) -> str {
     if e.status is .Some(n) { "exited ${n}" } else if e.signal is .Some(n) { "killed by signal ${n}" } else { "exited" }
 }

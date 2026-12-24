@@ -56,8 +56,8 @@ pub struct PluginRun {
 }
 
 /// The most sections the sidebar takes.
-const MOST_SECTIONS: u64 = 4
-const MOST_ROW_CHARS: u64 = 256
+priv const MOST_SECTIONS: u64 = 4
+priv const MOST_ROW_CHARS: u64 = 256
 
 /// Reads what `phux plugin list --json` printed. `.None` when it is not that.
 pub fn read_plugins(json: [u8]) -> Option<Vec<Plugin>> {
@@ -125,7 +125,7 @@ pub fn bar_config(plugins: [Plugin]) -> str {
 }
 
 /// JSON as the config writes it. A string is written the same in both, and nothing stands for null.
-fn toml_of(v: std.json.Value) -> Option<str> {
+priv fn toml_of(v: std.json.Value) -> Option<str> {
     if v.is_null() { return .None }
     if v.is_array() {
         let all: Vec<str> = []
@@ -137,7 +137,7 @@ fn toml_of(v: std.json.Value) -> Option<str> {
     .Some(std.json.encode(v))
 }
 
-fn table_words(v: std.json.Value) -> Option<str> {
+priv fn table_words(v: std.json.Value) -> Option<str> {
     let .Object { keys, .. } = v else { return .None }
     let all: Vec<str> = []
     for i in 0..keys.len() { let k = keys[i]; if v.get_view(k) is .Some(x) { if toml_of(x) is .Some(t) { all.push("${std.json.encode(k)} = ${t}") } } }
@@ -145,12 +145,12 @@ fn table_words(v: std.json.Value) -> Option<str> {
 }
 
 /// A manifest or a part of it that names platforms is for those alone.
-fn runs_here(v: std.json.Value) -> bool {
+priv fn runs_here(v: std.json.Value) -> bool {
     let all = words(v, "platforms")
     all.is_empty() || all.contains(if std.os.macos() { "macos" } else { "linux" })
 }
 
-fn words(v: std.json.Value, key: str) -> Vec<str> {
+pub fn words(v: std.json.Value, key: str) -> Vec<str> {
     let out: Vec<str> = []
     let list = v.get_view(key) ?? { return out }
     let k: u64 = 0
@@ -160,7 +160,7 @@ fn words(v: std.json.Value, key: str) -> Vec<str> {
 
 /// A row of a section: `format` with each `{token}` as `facts` has it. `.None` when one is missing or
 /// blank. Programs write titles, so control characters go and the row has an end.
-fn section_row(format: str, facts: [(str, str)]) -> Option<str> {
+priv fn section_row(format: str, facts: [(str, str)]) -> Option<str> {
     let full = ""
     let rest = format.clone()
     loop {
@@ -204,19 +204,19 @@ pub fn Core.lay_sections(mut c: Core, names: [str]) {
     } }
 }
 
-fn short_home(path: str, home: str) -> str {
+priv fn short_home(path: str, home: str) -> str {
     if home.is_empty() || !path.starts_with(home) { return path.clone() }
     if path.len() == home.len() { "~" } else if path.byte(home.len()) == '/' { "~${path[home.len()..path.len()]}" } else { path.clone() }
 }
 
-fn Core.plugin(c: Core, id: str) -> Option<view Plugin> {
+pub fn Core.plugin(c: Core, id: str) -> Option<view Plugin> {
     for i in 0..c.client.plugins.len() { if c.client.plugins[i].id == id { return .Some(c.client.plugins[i]) } }
     .None
 }
 
 /// Hands an action to the event loop, with what it is about: the facts of `ActionContext` in
 /// `crates/phux-plugin/src/action_context.rs`.
-fn Core.run_plugin(mut c: Core, plugin: str, action: str, from: PluginFrom) {
+pub fn Core.run_plugin(mut c: Core, plugin: str, action: str, from: PluginFrom) {
     let .Some(p) = c.plugin(plugin) else { c.say(.Warning, "no plugin ${plugin} is enabled"); return }
     let .Some(i) = p.actions.find_index({ a => a.id == action }) else { c.say(.Warning, "${plugin} has no action ${action}"); return }
     let target = c.target_json(c.focused(), true)
@@ -229,7 +229,7 @@ fn Core.run_plugin(mut c: Core, plugin: str, action: str, from: PluginFrom) {
 
 /// What an action or a pane's facts are about, as `ActionTarget` there has it. `placed`: with the tab
 /// it is in.
-fn Core.target_json(c: Core, id: Option<PaneId>, placed: bool) -> str {
+pub fn Core.target_json(c: Core, id: Option<PaneId>, placed: bool) -> str {
     let out: Vec<str> = []
     if !c.machine.is_empty() { out.push("\"host\":${std.json.encode(c.machine)}") }
     out.push("\"route\":${std.json.encode(if c.client.away.is_empty() { "local" } else { c.client.away })},\"transport\":${std.json.encode(c.client.transport)}")
@@ -252,7 +252,7 @@ fn Core.target_json(c: Core, id: Option<PaneId>, placed: bool) -> str {
 }
 
 /// A key of the server's records in letters: base 32 without padding.
-fn key_text(key: [u8]) -> str {
+priv fn key_text(key: [u8]) -> str {
     let digits = "abcdefghijklmnopqrstuvwxyz234567"
     let out = ""
     let held: u64 = 0
@@ -270,7 +270,7 @@ fn key_text(key: [u8]) -> str {
     out
 }
 
-fn hex_of(bytes: [u8]) -> str {
+priv fn hex_of(bytes: [u8]) -> str {
     let out = ""
     for b in bytes {
         std.text.push_scalar(mut out, std.enc.hex_digit_lower((b / 16).to_u64()).to_u32())
@@ -279,10 +279,10 @@ fn hex_of(bytes: [u8]) -> str {
     out
 }
 
-fn pane_name_of(id: PaneId) -> str { if id.host.is_empty() { "@${id.id}" } else { "${id.host}/@${id.id}" } }
+priv fn pane_name_of(id: PaneId) -> str { if id.host.is_empty() { "@${id.id}" } else { "${id.host}/@${id.id}" } }
 
 /// Opens one of a plugin's own programs, in the plugin's directory.
-fn Core.open_plugin_pane(mut c: Core, plugin: str, pane: str) {
+pub fn Core.open_plugin_pane(mut c: Core, plugin: str, pane: str) {
     let .Some(p) = c.plugin(plugin) else { c.say(.Warning, "no plugin ${plugin} is enabled"); return }
     let .Some(i) = p.panes.find_index({ x => x.id == pane }) else { c.say(.Warning, "${plugin} has no pane ${pane}"); return }
     if !c.client.away.is_empty() { c.say(.Warning, "${plugin} is installed here, and this session is on ${c.client.away}: its pane cannot run there"); return }
@@ -295,7 +295,7 @@ fn Core.open_plugin_pane(mut c: Core, plugin: str, pane: str) {
     }
 }
 
-fn plugin_launch(dir: str, p: Plugin, pane: PluginPane) -> bphux.Launch {
+priv fn plugin_launch(dir: str, p: Plugin, pane: PluginPane) -> bphux.Launch {
     bphux.Launch {
         argv: pane.command.clone(),
         cwd: p.root.clone(),

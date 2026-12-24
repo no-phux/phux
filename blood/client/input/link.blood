@@ -2,7 +2,7 @@
 /// in state.
 namespace bphux.input
 
-fn link_key(k: bphux.state.Key) -> bphux.state.Action {
+priv fn link_key(k: bphux.state.Key) -> bphux.state.Action {
     let bare = k.mods & (SHIFT | CTRL | ALT | SUPER) == 0 && k.press is .Down
     match k.code {
         K_ESCAPE if bare => .LinkDecline,
@@ -15,7 +15,7 @@ fn link_key(k: bphux.state.Key) -> bphux.state.Action {
     }
 }
 
-fn link_press(hit: bphux.screen.Hit, button: u32) -> bphux.state.Action {
+priv fn link_press(hit: bphux.screen.Hit, button: u32) -> bphux.state.Action {
     match hit {
         .Answer { yes } if button == B_LEFT => if yes { .LinkOpen } else { .LinkNo },
         .Overlay | .Answer { .. } => .LinkTouch,

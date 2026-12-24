@@ -4,7 +4,7 @@ namespace bphux.screen
 
 /// What a pane's own cells are changed by.
 @derive(Copy, Eq, Show)
-struct Marks {
+priv struct Marks {
     /// Show the pane faint, as `[chrome] dim-unfocused` asks for.
     dim: bool = false,
     selection: Option<Span> = .None,
@@ -12,16 +12,16 @@ struct Marks {
 
 /// A selection in the history's own rows, both ends included, `from` not after `to`.
 @derive(Copy, Eq, Show)
-struct Span { shape: bphux.state.Shape, from: bphux.state.Pos, to: bphux.state.Pos }
+pub struct Span { shape: bphux.state.Shape, from: bphux.state.Pos, to: bphux.state.Pos }
 
-fn Span.of(c: bphux.state.Copy) -> Span {
+pub fn Span.of(c: bphux.state.Copy) -> Span {
     let a = c.anchor ?? c.cursor
     let b = c.cursor
     let swap = b.row < a.row || (b.row == a.row && b.col < a.col)
     Span { shape: c.shape, from: if swap { b } else { a }, to: if swap { a } else { b } }
 }
 
-fn Span.holds(s: Span, row: u64, col: u64) -> bool {
+pub fn Span.holds(s: Span, row: u64, col: u64) -> bool {
     if row < s.from.row || row > s.to.row { return false }
     match s.shape {
         .Line => true,
@@ -39,12 +39,12 @@ pub fn letterbox(r: bphux.state.Rect, cols: u64, rows: u64) -> bphux.state.Rect 
 }
 
 /// The history row shown on the pane's first line, counted from the oldest.
-fn top_row(p: bphux.state.Pane) -> u64 {
+priv fn top_row(p: bphux.state.Pane) -> u64 {
     let history = p.replica.screen.scrollback_len()
     history - std.num.min(history, p.scroll)
 }
 
-fn draw_cells(mut f: Frame, p: bphux.state.Pane, r: bphux.state.Rect, marks: Marks) {
+priv fn draw_cells(mut f: Frame, p: bphux.state.Pane, r: bphux.state.Rect, marks: Marks) {
     let t: view vt.Terminal = p.replica.screen
     let inner = letterbox(r, t.cols(), t.rows())
     let top = top_row(p)
@@ -94,7 +94,7 @@ fn draw_cells(mut f: Frame, p: bphux.state.Pane, r: bphux.state.Rect, marks: Mar
 /// The text of one cell so that the outer terminal can give it the cells the pane does. The mark that
 /// asks for an emoji's look would make a narrow character two cells wide, and a joiner at the end
 /// would pull in what follows when that is no emoji, such as the line beside the pane.
-fn fitted(cluster: str, wide: bool, next: u32) -> str {
+priv fn fitted(cluster: str, wide: bool, next: u32) -> str {
     let out = ""
     let joiner = false
     for c in cluster.chars() {
@@ -107,17 +107,17 @@ fn fitted(cluster: str, wide: bool, next: u32) -> str {
 }
 
 /// The first code point of a cell, 0 past the pane's `w` columns.
-fn first_of(t: vt.Terminal, y: u64, x: u64, w: u64) -> u32 {
+priv fn first_of(t: vt.Terminal, y: u64, x: u64, w: u64) -> u32 {
     if x >= w { return 0 }
     for c in t.grapheme_at(y, x).chars() { return c }
     t.cell(y, x).codepoint()
 }
 
-const JOINER: u32 = 0x200D
-const EMOJI_LOOK: u32 = 0xFE0F
+priv const JOINER: u32 = 0x200D
+priv const EMOJI_LOOK: u32 = 0xFE0F
 
 /// The cursor of the focused pane, when its program shows one and the live screen is in view.
-fn cursor_in(p: bphux.state.Pane, r: bphux.state.Rect) -> Option<Cursor> {
+priv fn cursor_in(p: bphux.state.Pane, r: bphux.state.Rect) -> Option<Cursor> {
     let t: view vt.Terminal = p.replica.screen
     let c = t.cursor()
     if !c.visible || p.scroll > 0 || p.ended is .Some(_) { return .None }
@@ -132,7 +132,7 @@ fn cursor_in(p: bphux.state.Pane, r: bphux.state.Rect) -> Option<Cursor> {
 }
 
 /// Whether a cell is on the ring around the focused pane, corners included.
-fn on_ring(r: bphux.state.Rect, x: u64, y: u64) -> bool {
+priv fn on_ring(r: bphux.state.Rect, x: u64, y: u64) -> bool {
     let left = if r.x > 0 { r.x - 1 } else { 0 }
     let top = if r.y > 0 { r.y - 1 } else { 0 }
     let right = r.x + r.w
@@ -140,10 +140,10 @@ fn on_ring(r: bphux.state.Rect, x: u64, y: u64) -> bool {
     x >= left && x <= right && y >= top && y <= bottom && (x == left || x == right || y == top || y == bottom)
 }
 
-const FLAT: u32 = 0x2500
-const TEE_DOWN: u32 = 0x252C
+priv const FLAT: u32 = 0x2500
+priv const TEE_DOWN: u32 = 0x252C
 
-fn draw_frame(mut f: Frame, t: Theme, tiling: Tiling, a: Areas, focus: bphux.state.PaneId, lost: bool) {
+priv fn draw_frame(mut f: Frame, t: Theme, tiling: Tiling, a: Areas, focus: bphux.state.PaneId, lost: bool) {
     let seen: u64 = 0
     for tile in tiling.tiles { if tile.rect.w > 0 && tile.rect.h > 0 { seen += 1 } }
     // A pane on its own has nothing to be told apart from, and one out of reach is not in use, so
@@ -158,7 +158,7 @@ fn draw_frame(mut f: Frame, t: Theme, tiling: Tiling, a: Areas, focus: bphux.sta
     }
 }
 
-fn rule_style(t: Theme, ring: Option<bphux.state.Rect>, x: u64, y: u64) -> vt.Style {
+priv fn rule_style(t: Theme, ring: Option<bphux.state.Rect>, x: u64, y: u64) -> vt.Style {
     let lit = if ring is .Some(r) { on_ring(r, x, y) } else { false }
     let s = t.fg(if lit { DIVIDER_FOCUS } else { DIVIDER })
     s.bg = t.ground()
@@ -166,9 +166,9 @@ fn rule_style(t: Theme, ring: Option<bphux.state.Rect>, x: u64, y: u64) -> vt.St
 }
 
 /// A title needs a rule cell and a space on each side before any of it shows.
-const TITLE_CHROME: u64 = 4
+priv const TITLE_CHROME: u64 = 4
 
-fn draw_title(mut f: Frame, t: Theme, p: bphux.state.Pane, slot: (u64, u64), r: bphux.state.Rect, focused: bool, sync: bool) {
+priv fn draw_title(mut f: Frame, t: Theme, p: bphux.state.Pane, slot: (u64, u64), r: bphux.state.Rect, focused: bool, sync: bool) {
     let y = r.y - 1
     let pad = t.over(t.fg(if focused { DIVIDER_FOCUS } else { DIVIDER }))
     let ink = if focused { PANE_TITLE_FOCUS } else { PANE_TITLE }
@@ -244,7 +244,7 @@ pub fn tile_tab(tab: bphux.state.Tab, a: Areas, cols: u64, rows: u64) -> Tiling 
 }
 
 /// The pane's place among the split tabs of its slot, counted from 1, and how many there are.
-fn slot_place(tab: bphux.state.Tab, id: bphux.state.PaneId) -> (u64, u64) {
+priv fn slot_place(tab: bphux.state.Tab, id: bphux.state.PaneId) -> (u64, u64) {
     for s in tab.root.slots() {
         if s.pane() == id { return (s.shown + 1, s.entries.len()) }
     }
@@ -252,7 +252,7 @@ fn slot_place(tab: bphux.state.Tab, id: bphux.state.PaneId) -> (u64, u64) {
 }
 
 /// Draws the active tab. The cursor is left where the focused pane has it.
-fn draw_tab(mut f: Frame, t: Theme, c: bphux.state.Client, tiling: Tiling, a: Areas, dim: bool) {
+priv fn draw_tab(mut f: Frame, t: Theme, c: bphux.state.Client, tiling: Tiling, a: Areas, dim: bool) {
     let .Some(tab) = c.tab() else { return }
     let lost = if c.pane(tab.focus) is .Some(p) { p.down } else { false }
     // Under a popup no pane has the keyboard, so none is ringed or titled as if it had.

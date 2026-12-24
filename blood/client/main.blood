@@ -3,7 +3,7 @@ namespace bphux
 priv const READ: u64 = 65536
 
 /// Reads what is ready within `wait_ns` and applies every whole frame. False when nothing came.
-fn pump(fd: std.os.Fd, mut poll: std.sys.Poller, mut rx: std.bytes.Bytes, mut r: Replica, wait_ns: u64, trace: bool) -> bool needs { std.os.Libc, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError, std.os.Errno, std.Malformed } {
+priv fn pump(fd: std.os.Fd, mut poll: std.sys.Poller, mut rx: std.bytes.Bytes, mut r: Replica, wait_ns: u64, trace: bool) -> bool needs { std.os.Libc, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError, std.os.Errno, std.Malformed } {
     let ready: Vec<std.sys.PollEvent> = []
     if std.sys.Poll.wait(mut poll, mut ready, .Some(wait_ns))? == 0 { return false }
     if rx.read_from_fd(fd, READ)? == 0 {
@@ -22,7 +22,7 @@ fn pump(fd: std.os.Fd, mut poll: std.sys.Poller, mut rx: std.bytes.Bytes, mut r:
 }
 
 /// Attaches, types `text`, waits for the screen to go quiet and returns the replica.
-fn visit(path: str, session: str, text: str, cols: u16, rows: u16, quiet_ms: u64, trace: bool) -> Replica needs { std.os.Libc, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError, std.os.Errno, std.Malformed } {
+priv fn visit(path: str, session: str, text: str, cols: u16, rows: u16, quiet_ms: u64, trace: bool) -> Replica needs { std.os.Libc, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError, std.os.Errno, std.Malformed } {
     let fd = std.os.unix_connect(path)?
     defer std.os.close_quiet(move fd)
     let poll = std.sys.Poll.open()?
@@ -51,7 +51,7 @@ fn visit(path: str, session: str, text: str, cols: u16, rows: u16, quiet_ms: u64
 /// `bphux attach SOCKET [--name NAME | --id N] [--viewer | --take] [--lock-size]
 /// [--recorded] [--host NAME --transport HOW] [--agent] [--handoff FILE]`: the terminal client. `--host`:
 /// SOCKET leads to a server on the machine NAME. Without a session it takes the one used last. What it cannot do yet is refused before the terminal is touched.
-fn attach_command(a: [str]) -> u8 needs { bphux.net.Io } {
+priv fn attach_command(a: [str]) -> u8 needs { bphux.net.Io } {
     let target = Target.Last
     let role: u8 = 0
     let locked = false
@@ -85,7 +85,7 @@ fn attach_command(a: [str]) -> u8 needs { bphux.net.Io } {
     bphux.net.attach(a[1], target, role, locked, recorded, move far)
 }
 
-fn refuse(why: str) -> u8 needs { std.sys.Stdio } {
+priv fn refuse(why: str) -> u8 needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("bphux: ${why}")
     2
 }

@@ -30,10 +30,10 @@ pub struct Signing {
 }
 
 /// ssh-agent's word for no.
-const AGENT_FAILURE: u8 = 5
-const ARMING_NS: u64 = 500000000
+priv const AGENT_FAILURE: u8 = 5
+priv const ARMING_NS: u64 = 500000000
 /// A little before the server stops waiting.
-const SIGN_NS: u64 = 59000000000
+priv const SIGN_NS: u64 = 59000000000
 
 /// Why the server's panes cannot use this machine's agent, or empty.
 pub fn Core.no_agent(c: Core) -> str {
@@ -49,7 +49,7 @@ pub fn Core.offer_agent(mut c: Core) {
 /// Whether phux beside the loop still has something to do.
 pub fn Core.agent_busy(c: Core) -> bool { !c.signing.open.is_empty() }
 
-fn Core.agent_asked(mut c: Core, move pane: Option<PaneId>, id: u64, message: [u8]) {
+pub fn Core.agent_asked(mut c: Core, move pane: Option<PaneId>, id: u64, message: [u8]) {
     c.signing.open.push((id, pane))
     c.signing.lines.push(.Request { id, message: message.to_vec() })
 }
@@ -96,13 +96,13 @@ pub fn Core.agent_gone(mut c: Core) {
     c.signing.shown = .None
 }
 
-fn Core.answer_sign(mut c: Core, id: u64, yes: bool) {
+priv fn Core.answer_sign(mut c: Core, id: u64, yes: bool) {
     c.client.overlay = .None
     c.signing.shown = .None
     c.signing.lines.push(.Answer { id, yes })
 }
 
-fn Core.act_on_sign(mut c: Core, a: Action) {
+pub fn Core.act_on_sign(mut c: Core, a: Action) {
     let s = match c.client.overlay { .Some(.Sign { ask }) => ask.clone(), _ => { return } }
     let armed = c.now_ns >= s.quiet_ns + ARMING_NS
     match a {
@@ -117,7 +117,7 @@ fn Core.act_on_sign(mut c: Core, a: Action) {
 }
 
 /// Puts the question up once nothing else is, and takes one that went away for a no.
-fn Core.settle_signing(mut c: Core) {
+pub fn Core.settle_signing(mut c: Core) {
     if c.signing.shown is .Some(id) {
         if c.client.overlay is .Some(.Sign { ask }) { if ask.id == id && c.now_ns < ask.until_ns { return } }
         if c.client.overlay is .Some(.Sign { .. }) { c.client.overlay = .None }

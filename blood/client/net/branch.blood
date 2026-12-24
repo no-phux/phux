@@ -2,12 +2,12 @@
 namespace bphux.net
 
 /// How long an answer is good for.
-const BRANCH_NS: u64 = 2000000000
+priv const BRANCH_NS: u64 = 2000000000
 
-struct Known { cwd: str, branch: str, read_ns: u64 }
+priv struct Known { cwd: str, branch: str, read_ns: u64 }
 
 /// Names the branch of each tab's focused pane. True when one changed.
-fn name_branches(mut known: Vec<Known>, mut c: bphux.state.Client, now: u64) -> bool needs { std.sys.Fs } {
+priv fn name_branches(mut known: Vec<Known>, mut c: bphux.state.Client, now: u64) -> bool needs { std.sys.Fs } {
     let changed = false
     for i in 0..c.tabs.len() {
         let cwd = match c.pane(c.tabs[i].focus) { .Some(p) => if p.id.host.is_empty() { p.cwd.clone() } else { "" }, .None => "" }
@@ -18,7 +18,7 @@ fn name_branches(mut known: Vec<Known>, mut c: bphux.state.Client, now: u64) -> 
     changed
 }
 
-fn branch_of(mut known: Vec<Known>, cwd: str, now: u64) -> str needs { std.sys.Fs } {
+priv fn branch_of(mut known: Vec<Known>, cwd: str, now: u64) -> str needs { std.sys.Fs } {
     let i = known.find_index { k => k.cwd == cwd }
     if i is .Some(n) { if now < known[n].read_ns + BRANCH_NS { return known[n].branch.clone() } }
     let branch = head_name(head_text(cwd))
@@ -28,7 +28,7 @@ fn branch_of(mut known: Vec<Known>, cwd: str, now: u64) -> str needs { std.sys.F
 }
 
 /// The `HEAD` of the repository `cwd` is in, or empty.
-fn head_text(cwd: str) -> str needs { std.sys.Fs } {
+priv fn head_text(cwd: str) -> str needs { std.sys.Fs } {
     let dir = cwd.clone()
     loop {
         if read_file("${dir}/.git/HEAD") is .Some(text) { return text.clone() }
@@ -46,7 +46,7 @@ fn head_text(cwd: str) -> str needs { std.sys.Fs } {
 }
 
 /// `ref: refs/heads/NAME` is NAME, another ref its last part, and a bare commit its first eight digits.
-fn head_name(text: str) -> str {
+priv fn head_name(text: str) -> str {
     let line = text.trim().clone()
     if line.starts_with("ref:") {
         let to = line[4..line.len()].trim().clone()
@@ -59,7 +59,7 @@ fn head_name(text: str) -> str {
     line[0..8].clone()
 }
 
-fn read_file(path: str) -> Option<str> needs { std.sys.Fs } {
+priv fn read_file(path: str) -> Option<str> needs { std.sys.Fs } {
     let text: Option<str> = try std.sys.Fs.read_text(path)
     text
 }

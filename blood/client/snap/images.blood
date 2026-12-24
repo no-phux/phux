@@ -38,11 +38,11 @@ pub struct Pictures { priv coming: Vec<Coming> = [] }
 
 pub fn Pictures.new() -> Pictures { Pictures {} }
 
-fn Coming.is_here(c: Coming) -> bool { c.have == c.p.frames.len() }
+priv fn Coming.is_here(c: Coming) -> bool { c.have == c.p.frames.len() }
 
-fn Coming.bytes(c: Coming) -> u64 { let n: u64 = 0; for f in c.p.frames { n += f.len }; n }
+pub fn Coming.bytes(c: Coming) -> u64 { let n: u64 = 0; for f in c.p.frames { n += f.len }; n }
 
-fn Coming.stands(c: Coming, st: vt.KittyGraphicsStore) -> bool {
+pub fn Coming.stands(c: Coming, st: vt.KittyGraphicsStore) -> bool {
     let .Some(i) = st.get_image(c.p.id) else { return false }
     st.images[i].root_gen == c.mark
 }
@@ -56,7 +56,7 @@ pub fn Pictures.awaits_any(all: Pictures, st: vt.KittyGraphicsStore) -> bool {
     all.coming.any({ c => !c.is_here() && c.stands(st) })
 }
 
-fn Pictures.find(all: Pictures, alternate: bool, id: u32) -> Option<u64> {
+pub fn Pictures.find(all: Pictures, alternate: bool, id: u32) -> Option<u64> {
     all.coming.find_index { c => c.p.id == id && c.p.alternate == alternate }
 }
 
@@ -129,7 +129,7 @@ pub fn Pictures.announce(mut all: Pictures, mut r: SnapIn, mut term: vt.Terminal
 }
 
 /// Puts a picture in the store that has no pixels yet.
-fn stand_in(mut term: vt.Terminal, mut c: Coming) {
+priv fn stand_in(mut term: vt.Terminal, mut c: Coming) {
     command(mut term, "a=t,f=32,s=1,v=1,i=${c.p.id},q=2", b"\x00\x00\x00\x00")
     let .Some(i) = term.sink.kitty.get_image(c.p.id) else { return }
     term.sink.kitty.images[i].number = c.p.number
@@ -137,7 +137,7 @@ fn stand_in(mut term: vt.Terminal, mut c: Coming) {
 }
 
 /// Runs a command as if a program had sent it, so that the store's own limits and accounts hold.
-fn command(mut term: vt.Terminal, control: str, data: [u8]) {
+priv fn command(mut term: vt.Terminal, control: str, data: [u8]) {
     let text = std.bytes.Bytes.with_capacity(control.len() + 5 + data.len() / 3 * 4)
     text.push_str(control)
     text.push_str(";")
@@ -186,7 +186,7 @@ priv fn read_placement(mut r: SnapIn, paged: bool) -> WirePlacement fails { Snap
 }
 
 /// Shows an announced picture at row `row` of its screen.
-fn Pictures.show(all: Pictures, mut term: vt.Terminal, alternate: bool, p: WirePlacement, row: Option<u64>) {
+pub fn Pictures.show(all: Pictures, mut term: vt.Terminal, alternate: bool, p: WirePlacement, row: Option<u64>) {
     let .Some(k) = all.find(alternate, p.image) else { return }
     if !p.valid || p.x.to_u64() >= term.cols() || !all.coming[k].stands(term.sink.kitty) { return }
     let anchor: vt.KittyPlacementAnchor = match p.location {
@@ -251,7 +251,7 @@ pub fn Pictures.fill(mut all: Pictures, mut r: SnapIn, mut term: vt.Terminal) fa
     all.coming[k] = move c
 }
 
-fn animate(mut img: vt.KittyImage, p: Pending) {
+priv fn animate(mut img: vt.KittyImage, p: Pending) {
     img.root_gap_ms = std.num.min<u32>(p.frames[0].gap, 0x7FFF_FFFF).to_i32()
     img.loops = p.loops
     if p.current.to_u64() < p.frames.len() { img.current_frame = p.current + 1 }
@@ -259,7 +259,7 @@ fn animate(mut img: vt.KittyImage, p: Pending) {
 }
 
 /// The engine keeps color pictures only, so grey is spread over the channels.
-fn colored(b: [u8], step: u64) -> std.bytes.Bytes {
+priv fn colored(b: [u8], step: u64) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.with_capacity(b.len() / step * 4)
     let at: u64 = 0
     while at + step <= b.len() {
@@ -277,7 +277,7 @@ priv fn key(mut s: str, name: str, value: u32) { if value != 0 { s = "$s,$name=$
 priv fn signed_key(mut s: str, name: str, value: u32) { if value != 0 { s = "$s,$name=${snap_signed(value)}" } }
 
 /// Starts a transmission again whose first pieces the server has, so that the program's next ones end it.
-fn resume_loading(mut r: SnapIn, mut term: vt.Terminal) fails { SnapError } {
+priv fn resume_loading(mut r: SnapIn, mut term: vt.Terminal) fails { SnapError } {
     let (id, number, width, height) = (r.r32()?, r.r32()?, r.r32()?, r.r32()?)
     let (format, compression, _, quiet) = (r.r8()?, r.r8()?, r.r8()?, r.r8()?)
     let valid = format <= 2 && compression <= 1 && quiet <= 2

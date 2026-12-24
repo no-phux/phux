@@ -1,8 +1,8 @@
 namespace bphux.screen
 
-struct AreaCase { cols: u64, rows: u64, edge: Edge, width: u64, side: Side, content: bphux.state.Rect, rail: Option<u64> }
+priv struct AreaCase { cols: u64, rows: u64, edge: Edge, width: u64, side: Side, content: bphux.state.Rect, rail: Option<u64> }
 
-fn box_at(x: u64, y: u64, w: u64, h: u64) -> bphux.state.Rect { bphux.state.Rect { x, y, w, h } }
+priv fn box_at(x: u64, y: u64, w: u64, h: u64) -> bphux.state.Rect { bphux.state.Rect { x, y, w, h } }
 
 /// `content_layout`'s own cases, for a window that has a bar.
 test "the window is shared out as the Rust client does" {

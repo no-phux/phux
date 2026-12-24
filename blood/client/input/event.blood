@@ -134,7 +134,7 @@ pub fn ascii_unshifted(c: u32) -> u32 {
 /// `key` with the text it types. A terminal with the kitty protocol may name a key and leave out what
 /// it types, as foot does for Shift+Space and the numbers of the keypad, and without its text such a
 /// key does nothing in a program that has not asked for that protocol.
-fn with_text(key: bphux.state.Key) -> bphux.state.Key {
+priv fn with_text(key: bphux.state.Key) -> bphux.state.Key {
     let k = key.clone()
     if !k.text.is_empty() || k.press is .Release || k.mods & ~(SHIFT | CAPS_LOCK | NUM_LOCK) != 0 { return k }
     let .Some(c) = k.unshifted else { return k }

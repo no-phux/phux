@@ -1,18 +1,18 @@
 /// Questions that programs ask, answered from the keyboard.
 namespace bphux.input
 
-fn Rig.asks(mut r: Rig, n: u64, text: str, move answers: Vec<str>) {
+pub fn Rig.asks(mut r: Rig, n: u64, text: str, move answers: Vec<str>) {
     r.core.client.panes[n - 1].ask = .Some(bphux.state.Question { id: "q${n}", text: text.clone(), answers })
 }
 
 /// The first answer given, `-` for a question put away.
-fn Rig.answered(r: Rig) -> str {
+pub fn Rig.answered(r: Rig) -> str {
     for a in r.did { if a is .Answer { pane, id, text } { return "${pane_label(pane)} ${id} ${text ?? "-"}" } }
     ""
 }
 
 /// The open menu's title and rows.
-fn Rig.menu(r: Rig) -> str {
+pub fn Rig.menu(r: Rig) -> str {
     let out = ""
     if r.core.client.overlay is .Some(o) { if o is .Menu { title, rows, foot, .. } {
         out.push(if foot.is_empty() { "${title}:" } else { "${title} · ${foot}:" })

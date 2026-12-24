@@ -1,6 +1,6 @@
 namespace bphux.screen
 
-fn said(right: str) -> str {
+priv fn said(right: str) -> str {
     let line = Look.read(["[status]\nright = [${right}]\n"], Outer {}).problem
     line.replace("config error: ", "").replace(" (run: phux config check)", "").replace("invalid option for widget ", "")
 }

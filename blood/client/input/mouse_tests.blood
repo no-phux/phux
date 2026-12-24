@@ -1,13 +1,13 @@
 namespace bphux.input
 
 /// Presses, moves through `to` and lets go.
-fn Rig.drag(mut r: Rig, b: u64, from: (u64, u64), to: (u64, u64)) {
+pub fn Rig.drag(mut r: Rig, b: u64, from: (u64, u64), to: (u64, u64)) {
     r.send("${sgr(b, from.0, from.1, true)}${sgr(b + 32, to.0, to.1, true)}${sgr(b, to.0, to.1, false)}")
 }
 
-fn Rig.press(mut r: Rig, b: u64, x: u64, y: u64) { r.send("${sgr(b, x, y, true)}${sgr(b, x, y, false)}") }
+pub fn Rig.press(mut r: Rig, b: u64, x: u64, y: u64) { r.send("${sgr(b, x, y, true)}${sgr(b, x, y, false)}") }
 
-fn Rig.mice(r: Rig) -> Vec<bphux.state.Mouse> {
+pub fn Rig.mice(r: Rig) -> Vec<bphux.state.Mouse> {
     let out: Vec<bphux.state.Mouse> = []
     for a in r.did { if a is .SendMouse { mouse, .. } { out.push(mouse) } }
     out

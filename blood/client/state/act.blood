@@ -122,12 +122,12 @@ pub fn Core.act(mut c: Core, a: Action) {
     }
 }
 
-fn Core.focused(c: Core) -> Option<PaneId> {
+pub fn Core.focused(c: Core) -> Option<PaneId> {
     match c.client.focus() { .Some(p) => .Some(p.to_owned()), .None => .None }
 }
 
 /// The panes typing goes to: the focused one, or every one on screen while they are in step.
-fn Core.typed_into(c: Core) -> Vec<PaneId> {
+pub fn Core.typed_into(c: Core) -> Vec<PaneId> {
     let out: Vec<PaneId> = []
     if c.client.popup is .Some(p) { out.push(p.pane.clone()); return out }
     let .Some(t) = c.client.tab() else { return out }
@@ -136,17 +136,17 @@ fn Core.typed_into(c: Core) -> Vec<PaneId> {
     out
 }
 
-fn Core.send_key(mut c: Core, k: Key) {
+pub fn Core.send_key(mut c: Core, k: Key) {
     if !(k.press is .Release) { c.scroll_to(.Bottom) }
     for p in c.typed_into() { bphux.send_key(mut c.out, p, k) }
 }
 
-fn Core.scroll_to(mut c: Core, to: vt.ScrollTarget) {
+pub fn Core.scroll_to(mut c: Core, to: vt.ScrollTarget) {
     let .Some(p) = c.focused() else { return }
     if c.pane_at(p) is .Some(i) { c.scroll_pane(i, to) }
 }
 
-fn Core.scroll_pane(mut c: Core, i: u64, to: vt.ScrollTarget) {
+pub fn Core.scroll_pane(mut c: Core, i: u64, to: vt.ScrollTarget) {
     if !c.client.panes[i].replica.drawable() { return }
     c.client.panes[i].replica.screen.scroll(to)
     c.client.panes[i].scroll = c.client.panes[i].replica.screen.viewport_offset()
@@ -154,7 +154,7 @@ fn Core.scroll_pane(mut c: Core, i: u64, to: vt.ScrollTarget) {
 
 /// Makes a layout change now and sends it when the server's layout is known to be current. A
 /// divider dragged through many places waits as one change.
-fn Core.edit(mut c: Core, move e: Edit) {
+pub fn Core.edit(mut c: Core, move e: Edit) {
     let sent: u64 = 0
     for w in c.waiting { if w.why is .Replace { edits, .. } { sent = edits } }
     let last = c.edits.len()
@@ -163,13 +163,13 @@ fn Core.edit(mut c: Core, move e: Edit) {
     c.place()
 }
 
-fn same_divider(x: Edit, y: Edit) -> bool {
+priv fn same_divider(x: Edit, y: Edit) -> bool {
     let .Ratio { a, b, .. } = x else { return false }
     let .Ratio { a: c, b: d, .. } = y else { return false }
     a == c && b == d
 }
 
-fn Core.act_on_pane(mut c: Core, a: Action) {
+priv fn Core.act_on_pane(mut c: Core, a: Action) {
     let i = c.client.active
     if i >= c.client.tabs.len() { return }
     let focus = c.client.tabs[i].focus.clone()
@@ -218,7 +218,7 @@ fn Core.act_on_pane(mut c: Core, a: Action) {
 }
 
 /// Moves the divider of `pane` in the tab `i`. False when there is none that can.
-fn Core.nudge_pane(mut c: Core, i: u64, pane: PaneId, to: Direction, cells: u64) -> bool {
+pub fn Core.nudge_pane(mut c: Core, i: u64, pane: PaneId, to: Direction, cells: u64) -> bool {
     let .Some(m) = nudge(c.client.tabs[i].root, pane, to, cells, c.area) else { return false }
     let before = c.edits.clone()
     c.edit(.Ratio { a: m.a, b: m.b, ratio: m.ratio.to_f32() })
@@ -233,9 +233,9 @@ fn Core.nudge_pane(mut c: Core, i: u64, pane: PaneId, to: Direction, cells: u64)
 }
 
 /// The next of `n` after `i`, going round.
-fn round(i: u64, n: u64, on: bool) -> u64 { if on { (i + 1) % n } else { (i + n - 1) % n } }
+priv fn round(i: u64, n: u64, on: bool) -> u64 { if on { (i + 1) % n } else { (i + n - 1) % n } }
 
-fn Core.step_pane(mut c: Core, on: bool) {
+priv fn Core.step_pane(mut c: Core, on: bool) {
     let .Some(t) = c.client.tab() else { return }
     let slots = t.root.slots()
     for i in 0..slots.len() {
@@ -247,7 +247,7 @@ fn Core.step_pane(mut c: Core, on: bool) {
     }
 }
 
-fn Core.step_split_tab(mut c: Core, focus: PaneId, on: bool) {
+priv fn Core.step_split_tab(mut c: Core, focus: PaneId, on: bool) {
     let .Some(t) = c.client.tab() else { return }
     let next: Option<PaneId> = .None
     for s in t.root.slots() {
@@ -257,12 +257,12 @@ fn Core.step_split_tab(mut c: Core, focus: PaneId, on: bool) {
 }
 
 /// The id a pane has in the layout.
-fn Core.entry_of(c: Core, pane: PaneId) -> Option<Vec<u8>> {
+pub fn Core.entry_of(c: Core, pane: PaneId) -> Option<Vec<u8>> {
     for t in c.client.tabs { for s in t.root.slots() { for e in s.entries { if e.pane == pane { return .Some(e.entry.clone()) } } } }
     .None
 }
 
-fn Core.split(mut c: Core, from: PaneId, dir: SplitDir, what: bphux.Launch, zoom: bool) {
+pub fn Core.split(mut c: Core, from: PaneId, dir: SplitDir, what: bphux.Launch, zoom: bool) {
     let .Some(i) = c.pane_at(from) else { return }
     let .Some(m) = c.member_of(from) else {
         c.say(.Failure, "Only a pane of this session can be split")
@@ -278,7 +278,7 @@ fn Core.split(mut c: Core, from: PaneId, dir: SplitDir, what: bphux.Launch, zoom
 }
 
 /// The server refuses PHUX_ variables for a pane of a session, so `env` sets them.
-fn by_env(what: bphux.Launch) -> bphux.Launch {
+priv fn by_env(what: bphux.Launch) -> bphux.Launch {
     if what.env.is_empty() || what.argv.is_empty() { return what.clone() }
     let argv: Vec<str> = ["/usr/bin/env"]
     for e in what.env { argv.push("${e.0}=${e.1}") }
@@ -286,13 +286,13 @@ fn by_env(what: bphux.Launch) -> bphux.Launch {
     bphux.Launch { argv, cwd: what.cwd.clone() }
 }
 
-fn Core.create(mut c: Core, what: bphux.Launch, cols: u64, rows: u64, place: bphux.Place, name: str, zoom: bool) {
+pub fn Core.create(mut c: Core, what: bphux.Launch, cols: u64, rows: u64, place: bphux.Place, name: str, zoom: bool) {
     let n = c.ask(.Create { name: name.clone(), zoom })
     let op = c.operation(n)
     bphux.create_pane(mut c.out, n, op, c.session, by_env(what), cols.to_u16(), rows.to_u16(), place)
 }
 
-fn Core.act_on_tab(mut c: Core, a: Action) {
+priv fn Core.act_on_tab(mut c: Core, a: Action) {
     let count = c.client.tabs.len()
     let i = c.client.active
     if a is .NewTab {
@@ -331,7 +331,7 @@ fn Core.act_on_tab(mut c: Core, a: Action) {
     }
 }
 
-fn Core.show_hidden(mut c: Core) {
+priv fn Core.show_hidden(mut c: Core) {
     let tabs: Vec<NewTab> = []
     let first: Option<PaneId> = .None
     for i in 0..c.members.len() {
@@ -348,7 +348,7 @@ fn Core.show_hidden(mut c: Core) {
 }
 
 /// Sixteen bytes nothing else has.
-fn Core.fresh_id(mut c: Core) -> Vec<u8> {
+pub fn Core.fresh_id(mut c: Core) -> Vec<u8> {
     c.request += 1
     c.operation(c.request)
 }

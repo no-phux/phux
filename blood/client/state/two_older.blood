@@ -3,7 +3,7 @@
 namespace bphux.state
 
 /// Asks for the older lines of every pane whose reader is at the top of what is here.
-fn Core.settle_older(mut c: Core) {
+pub fn Core.settle_older(mut c: Core) {
     for i in 0..c.client.panes.len() {
         let p: view Pane = c.client.panes[i]
         if !p.replica.left_out || p.replica.asked_older || !c.wants_older(p) { continue }
@@ -16,7 +16,7 @@ fn Core.settle_older(mut c: Core) {
     }
 }
 
-fn Core.wants_older(c: Core, p: Pane) -> bool {
+priv fn Core.wants_older(c: Core, p: Pane) -> bool {
     if p.replica.screen.modes.screen is .Alternate { return false }
     let above = p.replica.screen.scrollback_len()
     if above > 0 && p.replica.screen.viewport_offset() >= above { return true }
@@ -27,9 +27,9 @@ fn Core.wants_older(c: Core, p: Pane) -> bool {
 }
 
 /// What someone reads or selects in a pane that is about to be drawn anew.
-struct LookingBack { place: bphux.Rows, had: u64 }
+priv struct LookingBack { place: bphux.Rows, had: u64 }
 
-fn Core.reading(c: Core, i: u64) -> Option<LookingBack> {
+pub fn Core.reading(c: Core, i: u64) -> Option<LookingBack> {
     let p: view Pane = c.client.panes[i]
     let copies = if c.client.copy is .Some(k) { k.pane == p.id } else { false }
     if !copies && p.replica.screen.viewport_offset() == 0 { return .None }
@@ -38,7 +38,7 @@ fn Core.reading(c: Core, i: u64) -> Option<LookingBack> {
 
 /// Goes on where they were in the new picture. When that is not there any more, it is as if they had
 /// not looked back.
-fn Core.read_on(mut c: Core, i: u64, was: Option<LookingBack>) {
+pub fn Core.read_on(mut c: Core, i: u64, was: Option<LookingBack>) {
     c.client.panes[i].scroll = 0
     let .Some(r) = was else { return }
     let down = c.client.panes[i].replica.go_where(r.place, r.had)

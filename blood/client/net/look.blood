@@ -1,9 +1,9 @@
 /// The drawing side of the loop: the look the config asks for, the terminal's colours, and the clock.
 namespace bphux.net
 
-const TITLE: str = "{session}: {window}"
+priv const TITLE: str = "{session}: {window}"
 
-struct Look {
+pub struct Look {
     screen: bphux.screen.Screen,
     outer: bphux.screen.Outer,
     config: Vec<str>,
@@ -16,7 +16,7 @@ struct Look {
     cursor: Option<vt.Rgb> = .None,
 }
 
-fn Look.open(layers: Vec<str>, theme: Option<bphux.screen.Palette>) -> Look needs { std.sys.Env } {
+pub fn Look.open(layers: Vec<str>, theme: Option<bphux.screen.Palette>) -> Look needs { std.sys.Env } {
     let locale = std.sys.Env.var_non_empty("LC_ALL") ?? std.sys.Env.var_non_empty("LC_CTYPE") ?? var("LANG")
     let outer = bphux.screen.Outer.from_env(var("NO_COLOR"), var("TERM"), var("COLORTERM"), locale, var("COLORFGBG"))
     outer.theme = theme
@@ -27,10 +27,10 @@ fn Look.open(layers: Vec<str>, theme: Option<bphux.screen.Palette>) -> Look need
 }
 
 /// Terminals that take a picture away where text is written over it, as the Rust client knows them.
-fn ties_pictures(program: str, konsole: str) -> bool { std.text.ascii_lower_str(program) == "wezterm" || !konsole.is_empty() }
+priv fn ties_pictures(program: str, konsole: str) -> bool { std.text.ascii_lower_str(program) == "wezterm" || !konsole.is_empty() }
 
 /// Goes on with a picture that is on its way.
-fn Look.send_picture(mut l: Look, output: std.os.Fd, core: bphux.state.Core) needs { std.os.Libc, std.os.ExitCleanup } fails { std.os.Errno } {
+pub fn Look.send_picture(mut l: Look, output: std.os.Fd, core: bphux.state.Core) needs { std.os.Libc, std.os.ExitCleanup } fails { std.os.Errno } {
     let out = std.bytes.Bytes.new()
     l.screen.pictures.advance(core.client, mut out)
     l.undo_pictures()
@@ -38,11 +38,11 @@ fn Look.send_picture(mut l: Look, output: std.os.Fd, core: bphux.state.Core) nee
 }
 
 /// Has a crash remove the pictures too. Said before they are written.
-fn Look.undo_pictures(mut l: Look) needs { std.os.ExitCleanup } {
+priv fn Look.undo_pictures(mut l: Look) needs { std.os.ExitCleanup } {
     for id in std.mem.take(mut l.screen.pictures.fresh_ids) { let _ = std.os.ExitCleanup.step(b"", std.bytes.of_str(bphux.screen.erase_late(id))) }
 }
 
-fn Look.reload(mut l: Look, layers: Vec<str>, theme: Option<bphux.screen.Palette>) {
+pub fn Look.reload(mut l: Look, layers: Vec<str>, theme: Option<bphux.screen.Palette>) {
     l.outer.theme = theme
     l.config = layers.clone()
     l.title = config_word(layers, "chrome", "title") ?? TITLE
@@ -50,26 +50,26 @@ fn Look.reload(mut l: Look, layers: Vec<str>, theme: Option<bphux.screen.Palette
 }
 
 /// What the which-key list and the help page say.
-fn Look.keys(mut l: Look, i: bphux.input.Input) {
+pub fn Look.keys(mut l: Look, i: bphux.input.Input) {
     l.screen.keys.clear()
     for h in i.hints() { l.screen.keys.push(bphux.screen.KeyRow { keys: h.keys.clone(), label: h.label.clone(), group: h.group.clone() }) }
 }
 
 /// Takes the terminal's answer about one of its own colours.
-fn Look.color(mut l: Look, background: bool, c: Option<bphux.screen.Rgb>) {
+pub fn Look.color(mut l: Look, background: bool, c: Option<bphux.screen.Rgb>) {
     if c == (if background { l.outer.background } else { l.outer.foreground }) { return }
     if background { l.outer.background = c } else { l.outer.foreground = c }
     l.screen.restyle(l.config, l.outer)
 }
 
 /// The terminal's foreground and background, three bytes each, once it has told both.
-fn Look.colors(l: Look) -> Vec<u8> {
+pub fn Look.colors(l: Look) -> Vec<u8> {
     let (.Some(f), .Some(b)) = (l.outer.foreground, l.outer.background) else { return [] }
     [f.r, f.g, f.b, b.r, b.g, b.b]
 }
 
 /// `[sidebar] enabled`, on unless a file turns it off. The newest file that says wins.
-fn Look.sidebar(l: Look) -> bool {
+pub fn Look.sidebar(l: Look) -> bool {
     let on = true
     for text in l.config {
         let v = toml.parse(text) ?? { continue }
@@ -79,7 +79,7 @@ fn Look.sidebar(l: Look) -> bool {
 }
 
 /// A text setting. The newest file that says wins.
-fn config_word(layers: [str], table: str, key: str) -> Option<str> {
+priv fn config_word(layers: [str], table: str, key: str) -> Option<str> {
     let word: Option<str> = .None
     for text in layers {
         let v = toml.parse(text) ?? { continue }
@@ -89,7 +89,7 @@ fn config_word(layers: [str], table: str, key: str) -> Option<str> {
 }
 
 /// Names the window the client runs in. An empty `title` leaves it alone.
-fn Look.name_window(mut l: Look, c: bphux.state.Client, mut out: std.bytes.Bytes) {
+priv fn Look.name_window(mut l: Look, c: bphux.state.Client, mut out: std.bytes.Bytes) {
     if !(c.connection is .Attached) { return }
     let tab = match c.tab() { .Some(t) => bphux.screen.tab_name(c, t), .None => "" }
     let name = window_title(l.title, c.session.name, tab)
@@ -99,7 +99,7 @@ fn Look.name_window(mut l: Look, c: bphux.state.Client, mut out: std.bytes.Bytes
 }
 
 /// Passes on the cursor colour the program in use chose, and gives the terminal its own back after.
-fn Look.colour_cursor(mut l: Look, c: bphux.state.Client, mut out: std.bytes.Bytes) {
+priv fn Look.colour_cursor(mut l: Look, c: bphux.state.Client, mut out: std.bytes.Bytes) {
     let color: Option<vt.Rgb> = .None
     if c.focus() is .Some(id) { if c.pane(id) is .Some(p) { color = p.replica.screen.palette.cursor_override } }
     if color == l.cursor { return }
@@ -110,7 +110,7 @@ fn Look.colour_cursor(mut l: Look, c: bphux.state.Client, mut out: std.bytes.Byt
     l.cursor = color
 }
 
-fn hex2(n: u8) -> str {
+priv fn hex2(n: u8) -> str {
     let digits = "0123456789abcdef"
     let hi = (n >> 4).to_u64()
     let lo = (n & 15).to_u64()
@@ -119,7 +119,7 @@ fn hex2(n: u8) -> str {
 
 /// Fills in `{session}` and `{window}` once: a name that has one in it stays as it is. Names come from
 /// programs, so nothing that could steer the terminal gets through.
-fn window_title(format: str, session: str, tab: str) -> str {
+priv fn window_title(format: str, session: str, tab: str) -> str {
     let filled = ""
     let first = true
     for part in format.split("{session}") {
@@ -141,13 +141,13 @@ fn window_title(format: str, session: str, tab: str) -> str {
 }
 
 /// Seconds since 1970.
-fn seconds() -> i64 needs { std.sys.Clock } {
+priv fn seconds() -> i64 needs { std.sys.Clock } {
     let t = std.sys.Clock.wall()
     t.ns / 1000000000
 }
 
 /// Draws what changed, and tells the server the sizes the drawing came to.
-fn Look.paint(mut l: Look, output: std.os.Fd, mut core: bphux.state.Core) needs { std.os.Libc, std.os.ExitCleanup, std.sys.Clock } fails { std.os.Errno } {
+pub fn Look.paint(mut l: Look, output: std.os.Fd, mut core: bphux.state.Core) needs { std.os.Libc, std.os.ExitCleanup, std.sys.Clock } fails { std.os.Errno } {
     let out = std.mem.take(mut core.tty)
     if core.placed || core.client.connection is .Lost { .. } {
         if core.redraw { l.screen.reset() }
@@ -170,4 +170,4 @@ fn Look.paint(mut l: Look, output: std.os.Fd, mut core: bphux.state.Core) needs 
     if out.len() > 0 { std.os.write_all(output, out)? }
 }
 
-fn var(name: str) -> str needs { std.sys.Env } { std.sys.Env.var(name) ?? "" }
+priv fn var(name: str) -> str needs { std.sys.Env } { std.sys.Env.var(name) ?? "" }

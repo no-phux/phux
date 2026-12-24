@@ -1,7 +1,7 @@
 namespace bphux.state
 
 /// How often `out` says of a pane that it is, or is not, in view.
-fn reports(c: Core, value: str) -> u64 {
+priv fn reports(c: Core, value: str) -> u64 {
     let n: u64 = 0
     let want = std.bytes.of_str(IN_VIEW_KEY)
     let b = c.out.view_of()

@@ -1,7 +1,7 @@
 /// What reading a long history costs: 200 columns, 10,000 lines.
 namespace bphux.input
 
-fn long_client() -> bphux.state.Client {
+priv fn long_client() -> bphux.state.Client {
     let c = bphux.state.Client.new(200, 60)
     let r = bphux.Replica.new(200, 58)
     r.gen.bootstrap = 1
