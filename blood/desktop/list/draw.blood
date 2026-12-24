@@ -19,7 +19,7 @@ pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
             .Wheel { dy, .. } => .Send(.Scroll { by: if dy > 0.0 { 1 } else if dy < 0.0 { -1 } else { 0 } }),
             _ => .Pass,
         } }
-        v.button("new", "+ New pane", .Run { name: "new-pane" })
+        v.button_styled("new", "+ New pane", chrome(f, false, mut v), .Run { name: "new-pane" })
     }
 }
 
@@ -42,11 +42,14 @@ fn head(f: desk.base.Facts, mut v: ui.View<Msg>) {
 }
 
 /// A button, quiet when `dim`. Its key sits at the right, in the quiet colour, and only while the pointer is on it, so a narrow list does not wrap.
-fn control(f: desk.base.Facts, key: str, label: str, name: str, dim: bool, mut v: ui.View<Msg>) {
+fn chrome(f: desk.base.Facts, dim: bool, mut v: ui.View<Msg>) -> ui.StyleId {
     let ink = if dim { f.look.quiet } else { f.look.text }
-    let style = v.style(ui.Style { font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(ink) })
+    v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(chrome_fill(f)), hover_bg: .Some(f.look.picked), border_w: 1.0, border: .Some(f.look.line), font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(ink) })
+}
+
+fn control(f: desk.base.Facts, key: str, label: str, name: str, dim: bool, mut v: ui.View<Msg>) {
     let on = v.is_hovered(v.scope_id().child(key))
-    v.button_styled(key, label, style, .Run { name: name.clone() })
+    v.button_styled(key, label, chrome(f, dim, mut v), .Run { name: name.clone() })
     if !on { return }
     let chord = f.keys_of(name)
     if !chord.is_empty() { v.text("${key}-key", chord, v.style(quiet(f, f.look.quiet))) }
