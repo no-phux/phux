@@ -113,6 +113,13 @@ test "the keys page is the commands that have a key" {
     assert rows(State { query: "quit" }, f, page)[0].title == "Quit"
 }
 
+test "a pressed key spells as the chord that was written" {
+    let linux = desk.base.parse_chord("ctrl-shift-k", false) ?? { assert false; return }
+    assert spell_of(linux, false) == "ctrl-shift-k"
+    let mac = desk.base.parse_chord("cmd-,", true) ?? { assert false; return }
+    assert spell_of(mac, true) == "cmd-,"
+}
+
 test "the history of panes is asked for, and is empty until the server can search" {
     assert history(some_facts(), "needle").is_empty()
     let f = some_facts()
