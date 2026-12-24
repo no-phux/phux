@@ -19,8 +19,7 @@ pub fn set_active(rt: &mut rune::Runtime<State>, active: bool) {
         } else {
             // A finger still down will not be heard lifting.
             state.phone_interrupted();
-            state.flush_closed_tabs();
-            state.send_held_answer();
+            state.settle_before_leaving();
             state.publish_native_focus_loss();
         }
         tx.instant();
@@ -33,6 +32,15 @@ pub fn set_active(rt: &mut rune::Runtime<State>, active: bool) {
 pub fn before_frame(rt: &mut rune::Runtime<State>) {
     let clock = rt.clock;
     crate::desk::phone::dismiss::flush_cancelled(rt, clock);
+}
+
+impl State {
+    /// The app is leaving the screen, where the system may end it before
+    /// another poll: what waited out an Undo or a hold goes now.
+    pub(super) fn settle_before_leaving(&mut self) {
+        self.flush_closed_tabs();
+        self.send_held_answer();
+    }
 }
 
 /// One of the host's touches. A page a swipe can take away sees it first,

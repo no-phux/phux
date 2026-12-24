@@ -43,13 +43,18 @@ pub(crate) use shell::showing;
 pub fn run() {
     // The Desk's destructor closes the connection and releases view leases.
     rune::orderly_exit();
-    let app = rune::App::new(spec()).init(initial_state);
+    hooks(rune::App::new(spec()).init(initial_state)).run();
+}
+
+/// What the platform host tells the app, on `app`.
+fn hooks(app: rune::App<mobile::State>) -> rune::App<mobile::State> {
     app.on_ime(|desk: &mut mobile::State, event, tx| desk.runtime_ime(event, tx))
+        .on_focus(mobile::rune_host::focus)
+        .on_visibility(mobile::rune_host::visibility)
         .on_back_gesture(back::back)
         .on_open_url(shell::open_url)
         .on_frame_drawn(|rt: &rune::Runtime<mobile::State>| rt.state.drawn())
         .on_rest(|desk: &mut mobile::State, _| crate::features::on_rest(desk))
-        .run();
 }
 
 /// The phone's spec, with the shell's setup and poll around the Desk's.
@@ -77,4 +82,4 @@ fn initial_state() -> mobile::State {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

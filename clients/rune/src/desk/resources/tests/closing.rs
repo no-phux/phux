@@ -10,7 +10,7 @@ fn two_tabs() -> (Arc<Client>, Runtime<Desk>) {
 }
 
 /// Terminals `1..=N` with a live activation, so a close can name them.
-fn running<const N: usize>() -> [ResourceRecord; N] {
+pub(super) fn running<const N: usize>() -> [ResourceRecord; N] {
     mirrors([ResourceKind::Terminal; N]).map(|r| {
         r.with_activation(Some(phux_protocol::wire::frame::ActivationInfo::new(
             phux_protocol::ids::ActivationId::new(1),

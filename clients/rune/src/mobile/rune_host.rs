@@ -37,6 +37,44 @@ pub(crate) fn serve(desk: &mut State, tx: &mut Tx) -> bool {
     keyboard | paste | attach | links | text
 }
 
+/// `App::on_focus`: Android's `onResume` and `onPause`.
+///
+/// Focus also goes while the app stays on screen (a permission dialog,
+/// another app in split screen), so nothing irreversible happens here: a
+/// closed tab keeps its Undo and a held answer its hold until the app is
+/// hidden ([`visibility`]).
+pub(crate) fn focus(desk: &mut State, focused: bool, tx: &mut Tx) {
+    desk.connection.preedit = None;
+    if let Some(native) = desk.native.as_mut() {
+        native.active = focused;
+    }
+    desk.native_focus_changed(focused, tx);
+    if !focused {
+        // A finger still down will not be heard lifting, and no frame may
+        // follow to tell the terminal it lost the keyboard.
+        desk.phone_interrupted();
+        desk.publish_native_focus_loss();
+    }
+    tx.instant();
+}
+
+/// `App::on_visibility`: Android's `onStart` and `onStop`.
+///
+/// Hidden, the app draws and polls no more, and Android may end it without
+/// another word. Rune loses focus first and regains it last, so the link
+/// starts back here, ahead of [`focus`].
+pub(crate) fn visibility(desk: &mut State, visible: bool, tx: &mut Tx) {
+    let now = std::time::SystemTime::now();
+    let native = desk.native.as_mut();
+    let away = native.and_then(|native| native.set_visible(visible, now));
+    if visible {
+        desk.resume_link(away);
+    } else {
+        desk.settle_before_leaving();
+    }
+    tx.instant();
+}
+
 /// A key, unless it is the `Key::Escape` Rune sends for a Back that leaves
 /// the app ([`back`]): that one goes unconsumed, so Android leaves.
 pub(crate) fn key(desk: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {

@@ -215,4 +215,42 @@ mod tests {
         let notice = rt.state.notice.as_ref().map(|notice| notice.text.as_str());
         assert_eq!(notice, Some(crate::desk::input::INPUT_PAUSED));
     }
+
+    #[test]
+    fn an_android_app_back_on_screen_resumes_its_link_before_focus() {
+        use std::time::SystemTime;
+        let mut desk = crate::test_support::window().with_phone(true);
+        let target = phux_client_runtime::Target::uds("/nonexistent");
+        desk.native = Some(crate::mobile::Platform::new(
+            target,
+            crate::mobile::HostKind::Rune,
+        ));
+        let mut rt = crate::handset::tests::hosted(desk);
+        rt.state.link.tries = 5;
+
+        // A dialog over the app: it is still on screen, so it was never away.
+        rt.window_focus(false);
+        assert!(!rt.state.focused);
+        let native = rt.state.native.as_ref().unwrap();
+        assert!(!native.active && native.away_since.is_none());
+        rt.window_focus(true);
+        assert!(rt.state.focused && rt.state.native.as_ref().unwrap().active);
+        assert_eq!(rt.state.link.tries, 5, "a dialog restarts nothing");
+
+        crate::handset::tests::hide(&mut rt);
+        let native = rt.state.native.as_mut().unwrap();
+        let since = native.away_since.expect("the absence is timed");
+        assert!(since <= SystemTime::now());
+        assert!(!native.active, "hidden is not in front");
+        native.away_since = Some(since - Duration::from_secs(60));
+
+        // `onStart` comes before `onResume`: the link does not wait for focus.
+        rt.set_live_visible(true);
+        assert_eq!(rt.state.link.tries, 0, "the schedule starts over");
+        let native = rt.state.native.as_ref().unwrap();
+        assert!(native.away_since.is_none());
+        assert!(!native.active, "on screen, not yet in front");
+        rt.window_focus(true);
+        assert!(rt.state.focused && rt.state.native.as_ref().unwrap().active);
+    }
 }
