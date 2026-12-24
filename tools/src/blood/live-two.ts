@@ -245,13 +245,21 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
       await until("a second client", () => outside.sent().includes("+ session"));
       const pixels = Buffer.from("twelve bytes").toString("base64");
       keys(`printf '\\033_Ga=T,f=24,s=2,v=2,c=4,r=2,i=7,q=2;${pixels}\\033\\\\'`, "Enter");
-      const commands = (): string[] => outside.sent().split("\x1b_G").slice(1);
+      const commands = (from = outside): string[] => from.sent().split("\x1b_G").slice(1);
       await step("a program's picture reaches the person's terminal", () =>
         commands().some((it) => it.includes(`;${pixels}\x1b`)),
       );
       await step("where it stands, in as many cells", () =>
         commands().some((it) => it.startsWith("a=p") && it.includes("c=4,r=2,")),
       );
+      const later = watch();
+      try {
+        await step("one that attaches later gets it too", () =>
+          commands(later).some((it) => it.includes(`;${pixels}\x1b`)),
+        );
+      } finally {
+        await later.end();
+      }
     } finally {
       await outside.end();
     }
