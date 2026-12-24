@@ -53,12 +53,12 @@ fn control(f: desk.base.Facts, key: str, label: str, name: str, dim: bool, mut v
 }
 
 fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
-    let style = v.style(row_style(f, r.here, r.depth))
+    let style = v.style(row_style(f, r.here, r.depth, r.dim))
     v.row_at("row", i, ui.Box { h: .Fixed { pt: ROW }, gap: 6.0, align: .Center, style }) { mut v =>
         if r.to is .Some(to) { v.on_click(.Go { to: to.clone(), put: .Here }) }
         if r.here { v.rect("bar", ui.Box { w: .Fixed { pt: 3.0 }, h: .Fill, style: v.style(ui.Style { bg: .Some(f.look.accent) }) }) }
         else { v.spacer("bar", .Fixed { pt: 3.0 }, .Fill) }
-        let color = if r.here { f.look.text } else { f.look.quiet }
+        let color = if r.dim { f.look.quiet } else if r.here { f.look.text } else { f.look.quiet }
         v.text_box("name", r.text, .Fill, .Hug, v.style(ink(f, color)))
         if !r.mark.is_empty() { v.text("state", r.mark, v.style(quiet(f, mark_ink(f, r.mark)))) }
     }
@@ -76,11 +76,12 @@ fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
     } }
 }
 
-fn row_style(f: desk.base.Facts, here: bool, depth: u64) -> ui.Style {
+fn row_style(f: desk.base.Facts, here: bool, depth: u64, dim: bool) -> ui.Style {
     ui.Style {
         pad: ui.Insets { left: 4.0 + 12.0 * depth.to_f32(), top: 2.0, right: 6.0, bottom: 2.0 },
         radius: 4.0, bg: .Some(if here { f.look.picked } else { ui.Color.clear() }),
-        font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(f.look.text),
+        font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(if dim { f.look.quiet } else { f.look.text }),
+        opacity: if dim { 0.45 } else { 1.0 },
     }
 }
 
