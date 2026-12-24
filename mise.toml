@@ -48,7 +48,7 @@ usage = "7.7.0"
 # mbx (jdx/mr-boxington), the Cargo wrapper the `rust` entry above enables.
 # flake.nix reads this pin and fetches the same release, so both environments
 # wrap Cargo with the same mbx. Exact release, never `latest`.
-mr-boxington = "1.29.0"
+mr-boxington = "2.5.1"
 
 # --- Deliberately absent ----------------------------------------------------
 # cargo-nextest has no prebuilt entry in Mise's registry, and the `cargo:`

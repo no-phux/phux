@@ -145,7 +145,7 @@ runs:
           echo "restore_key=${platform}-mbx-${generation}-"
         } >> "$GITHUB_OUTPUT"
 
-    - uses: jdx/mr-boxington-action@88acf2bb50552c7c508cbac13e5f8c576b95b1de # v1.7.3
+    - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
       if: inputs.build-cache == 'mbx'
       id: mbx
       with:
@@ -154,6 +154,9 @@ runs:
         save-on-workflow-dispatch: ${{ inputs.record-main-cache == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' }}
         backend: github
         github-cache-mode: objects
+        # rustc's incremental state would be stored with every workspace crate,
+        # and the repository's caches already fill GitHub's 10 GB.
+        incremental: false
         # Not `isolate-objects-cache`: v1.7.1's post step cannot delete the
         # isolated store, because mbx marks its shared OUT_DIR copies
         # read-only (EACCES), and that failure skips the save.

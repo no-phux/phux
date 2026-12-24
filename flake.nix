@@ -231,10 +231,10 @@
           aarch64-linux = "mbx-aarch64-unknown-linux-musl.tar.gz";
         };
         mbxDigests = {
-          "1.29.0" = {
-            aarch64-darwin = "sha256-VnWyo7FgWXV5M0SLj9cFeXFvNWyuMRdmvs2do4yYOrU=";
-            x86_64-linux = "sha256-jk5vzfmqEtuDzj2uEvy0XdKun05Rg8xb3dUar/AQ48A=";
-            aarch64-linux = "sha256-F7NfXCcGPFafAgFkAIzW89ZESn56QM57+ElUsnJdKys=";
+          "2.5.1" = {
+            aarch64-darwin = "sha256-JrX0Ry+qcfph8x/pdX0kbmY2H6xjS5yu7JECXXbhphI=";
+            x86_64-linux = "sha256-oVAnRRbS5azHrktSOMcoumabwsq+WbxVJ4zywGE07CI=";
+            aarch64-linux = "sha256-Gea0QvxXZNnBj134HBIyC06QQ/7vlfI9/Ddd+xaBlHI=";
           };
         };
         mbxPinned =
