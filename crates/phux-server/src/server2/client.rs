@@ -39,34 +39,61 @@ pub(super) struct Client {
 /// The way to a client's writer.
 #[derive(Debug, Clone)]
 pub(super) struct Out {
-    send: mpsc::UnboundedSender<Bytes>,
+    send: mpsc::UnboundedSender<Queued>,
     waits: Rc<Cell<usize>>,
+    /// So much of that is of pictures.
+    pictures: Rc<Cell<usize>>,
     /// It is to be let go.
     over: Rc<Notify>,
+}
+
+#[derive(Debug)]
+struct Queued {
+    frame: Bytes,
+    is_picture: bool,
 }
 
 /// The writer's end.
 #[derive(Debug)]
 pub(super) struct Written {
-    recv: mpsc::UnboundedReceiver<Bytes>,
+    recv: mpsc::UnboundedReceiver<Queued>,
     waits: Rc<Cell<usize>>,
+    pictures: Rc<Cell<usize>>,
+    /// Bytes of pictures that were taken and not written yet.
+    taken: usize,
 }
 
 impl Out {
     pub(super) fn new() -> (Self, Written) {
         let (send, recv) = mpsc::unbounded_channel();
         let waits = Rc::new(Cell::new(0));
+        let pictures = Rc::new(Cell::new(0));
         let out = Self {
             send,
             waits: waits.clone(),
+            pictures: pictures.clone(),
             over: Rc::new(Notify::new()),
         };
-        (out, Written { recv, waits })
+        let written = Written {
+            recv,
+            waits,
+            pictures,
+            taken: 0,
+        };
+        (out, written)
     }
 
     /// Queue a message.
     pub(super) fn say(&self, message: impl Into<ToClient>) {
-        let message = message.into();
+        self.queue(&message.into(), false);
+    }
+
+    /// Queue a part of a picture.
+    pub(super) fn say_picture(&self, message: impl Into<ToClient>) {
+        self.queue(&message.into(), true);
+    }
+
+    fn queue(&self, message: &ToClient, is_picture: bool) {
         let mut frame = BytesMut::new();
         if let Err(fault) = message.encode(&mut frame) {
             // It would wait for this forever, or go on without it.
@@ -75,17 +102,30 @@ impl Out {
             return;
         }
         self.waits.set(self.waits.get() + frame.len());
+        if is_picture {
+            self.pictures.set(self.pictures.get() + frame.len());
+        }
         if self.waits.get() > MOST_BYTES {
             tracing::warn!("a client does not read what it is sent");
             self.over.notify_one();
             return;
         }
         // One that is gone needs nothing.
-        drop(self.send.send(frame.freeze()));
+        let frame = frame.freeze();
+        drop(self.send.send(Queued { frame, is_picture }));
     }
 
-    pub(super) fn waits(&self) -> usize {
-        self.waits.get()
+    /// Whether so much waits that another picture has to wait too. So at most
+    /// one large one is held for a client that does not read.
+    pub(super) fn is_full(&self) -> bool {
+        self.waits.get() > BEHIND_BYTES
+    }
+
+    /// Whether its views stop following. A picture may be larger than what
+    /// waits otherwise, and would put a view behind by itself: that would get
+    /// a new one each time, for as long as the program says anything.
+    pub(super) fn is_behind(&self) -> bool {
+        self.waits.get() - self.pictures.get() > BEHIND_BYTES
     }
 
     /// Until the server gives the client up.
@@ -96,15 +136,26 @@ impl Out {
 
 impl Written {
     pub(super) async fn next(&mut self) -> Option<Bytes> {
-        self.recv.recv().await
+        let next = self.recv.recv().await;
+        next.map(|queued| self.take(queued))
     }
 
     pub(super) fn try_next(&mut self) -> Option<Bytes> {
-        self.recv.try_recv().ok()
+        let next = self.recv.try_recv().ok();
+        next.map(|queued| self.take(queued))
+    }
+
+    fn take(&mut self, queued: Queued) -> Bytes {
+        if queued.is_picture {
+            self.taken += queued.frame.len();
+        }
+        queued.frame
     }
 
     /// So much was written. Whether so little waits now that views can go on.
-    pub(super) fn wrote(&self, bytes: usize) -> bool {
+    pub(super) fn wrote(&mut self, bytes: usize) -> bool {
+        let taken = std::mem::take(&mut self.taken);
+        self.pictures.set(self.pictures.get().saturating_sub(taken));
         self.waits.set(self.waits.get().saturating_sub(bytes));
         self.waits.get() < BEHIND_BYTES / 4
     }
