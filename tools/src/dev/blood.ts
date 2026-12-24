@@ -20,8 +20,8 @@ import { output, sh } from "./shell.ts";
 const REPO = "anomalyco/blood";
 const PIN = ".config/blood-toolchain.json";
 const ENGINE = "blood/ghostty";
-/** Takes Blood's terminal engine from the same commit as the compiler. */
-const PACKAGE = `${ENGINE}/package.blood`;
+/** Those that take packages of Blood from the same commit as the compiler: the engine and the terminal client. */
+const PACKAGES = [`${ENGINE}/package.blood`, "blood/client/package.blood"];
 /** In a built engine: it is all there when this is. */
 const ENGINE_LIBRARY = "lib/libghostty-vt.a";
 const HOSTS: Record<string, string> = {
@@ -301,8 +301,8 @@ function released(version: string): BloodPin["bootstrap"] {
  * the one that commit calls itself; prints the commit. Locking the
  * packages of the engine and the terminal client, building and testing are the caller's job.
  *
- * The client's packages come from the release the compiler calls itself. Right after a release that
- * is the next one, which has no tag yet. Then nothing is moved and nothing is printed.
+ * Right after a release a commit calls itself the next one, which has no tag and no archives yet.
+ * Then nothing is moved and nothing is printed.
  */
 export function rollBlood(root = ROOT): number {
   const query = ["run", "list", "-R", REPO, "--branch", "dev", "--workflow", "ci.yml"];
@@ -323,8 +323,10 @@ export function rollBlood(root = ROOT): number {
   else {
     const moved = { ...table(JSON.parse(text)), commit, bootstrap: released(version) };
     writeFileSync(path, `${JSON.stringify(moved, null, 2)}\n`);
-    const manifest = join(root, PACKAGE);
-    writeFileSync(manifest, readFileSync(manifest, "utf8").replaceAll(pin.commit, commit));
+    for (const name of PACKAGES) {
+      const manifest = join(root, name);
+      writeFileSync(manifest, readFileSync(manifest, "utf8").replaceAll(pin.commit, commit));
+    }
   }
   console.log(commit);
   return 0;
