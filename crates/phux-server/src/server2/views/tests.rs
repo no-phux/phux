@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use bytes::Bytes;
+use phux_core::actor::PrincipalKind;
 use phux_core::block::{BlockKey, CreatorGeneration, RunId};
 use phux_core::{FreshKeys as _, InstanceId};
 use phux_protocol::ids::StreamId;
@@ -109,6 +110,7 @@ impl Waiting {
             name: "test".to_owned(),
             platform: None,
             sees: Viewer::owner(),
+            kind: PrincipalKind::Human,
             chunk: 1024,
             wants: wire::Subscription::default(),
             streams: 1,
