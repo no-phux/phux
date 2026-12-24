@@ -52,6 +52,8 @@ pub struct Look {
     pub prefix: str = "C-a",
     pub commands: Vec<Command> = [],
     pub icons: Vec<bphux.state.IconRule> = [],
+    /// Entries of `[[icons]]` that are left out, in words.
+    pub icon_problems: Vec<str> = [],
     /// What is wrong with the bar's widgets, to show in its place; empty when nothing is.
     pub problem: str = "",
 }
@@ -131,6 +133,7 @@ pub fn Look.layered(layers: Vec<str>, outer: Outer) -> Look {
     let chrome = table(v, "chrome")
     let keys = table(v, "keybindings")
     let commands: Vec<Command> = []
+    let icon_problems: Vec<str> = []
     Look {
         edge: if (status.get_str("position") ?? "top") == "bottom" { .Bottom } else { .Top },
         left: slot_of(status, "left", theme, mut commands),
@@ -149,17 +152,18 @@ pub fn Look.layered(layers: Vec<str>, outer: Outer) -> Look {
         prefix: keys.get_str("prefix") ?? "C-a",
         theme,
         commands,
-        icons: icons_of(v),
+        icons: icons_of(v, mut icon_problems),
+        icon_problems,
         problem: bar_problem(status),
     }
 }
 
 /// The entries of `[[icons]]`, without those whose icon is none.
-fn icons_of(v: toml.Value) -> Vec<bphux.state.IconRule> {
+fn icons_of(v: toml.Value, mut problems: Vec<str>) -> Vec<bphux.state.IconRule> {
     let out: Vec<bphux.state.IconRule> = []
     for e in v.get_array("icons") ?? [] {
         let icon = e.get_str("icon") ?? ""
-        if !bphux.state.is_icon(icon) { continue }
+        if !bphux.state.is_icon(icon) { problems.push(config_error("icons: \"${bphux.state.one_line(icon)}\" is not an icon; use 1 to 32 bytes with no spaces")); continue }
         let process: Option<str> = if e.get_str("process") is .Some(s) { .Some(s.clone()) } else { .None }
         out.push(bphux.state.IconRule { icon: icon.clone(), process, cwd: if e.get_str("cwd") is .Some(s) { .Some(s.clone()) } else { .None } })
     }
