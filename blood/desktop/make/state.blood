@@ -3,18 +3,22 @@ namespace desk.make
 
 pub struct State {
     /// The new name as it is typed.
-    name: ui.TextField = ui.TextField {},
+    pub name: ui.TextField = ui.TextField {},
     /// Which answer Return gives to the question about closing.
-    ends: bool = false,
+    pub ends: bool = false,
     /// The corner says that a pane was closed or runs on. Each time has a number, and only its own timer ends it.
-    said: Option<u64> = .None,
-    count: u64 = 0,
-    form: Form = Form {},
+    pub said: Option<u64> = .None,
+    pub count: u64 = 0,
+    pub form: Form = Form {},
     /// Where the list asked the field to sit, so a double-click names the pane in the row.
-    row_at: Option<(f32, f32)> = .None,
+    pub row_at: Option<(f32, f32)> = .None,
     /// The row that is picked of the panes out of sight.
-    kept: u64 = 0,
+    pub kept: u64 = 0,
 }
+
+/// Through a row of things.
+@derive(Copy)
+pub enum Way { On, Back }
 
 pub enum Msg {
     Typed { change: ui.FieldChange },
@@ -26,9 +30,9 @@ pub enum Msg {
     /// What was typed in a field of the form.
     Filled { at: u64, change: ui.FieldChange },
     /// To the next field, or back.
-    Step { back: bool },
+    Step { way: Way },
     /// To the next proposal, or back.
-    Look { back: bool },
+    Look { way: Way },
     /// Takes that proposal.
     Take { row: u64 },
     /// Takes the proposal that is picked, or else opens the pane.
@@ -37,7 +41,7 @@ pub enum Msg {
     /// Brings back that pane, or the one that is picked.
     Back { row: Option<u64> },
     /// To the next pane out of sight, or back.
-    Next { back: bool },
+    Next { way: Way },
 }
 
 /// As `git` finds an editor.
@@ -62,21 +66,18 @@ pub fn commands() -> Vec<desk.base.Command> {
 pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
     if act.name == "new-pane-in" { open_form(mut s, f, on, mut out); return }
     if act.name == "bring-back" { s.kept = 0; out.asks.push(.Open { over: desk.base.Over { area: "make", what: "bring-back" } }); return }
-    let on = on ?? { return }
-    if act.name == "edit-file" { edit(act, on, mut out); return }
-    if act.name == "close-pane" { close(mut s, f, on, mut out); return }
-    s.name.set(if act.name == "rename-pane" { name_of(f, on) } else { session_of(f, on) })
+    let pane = on ?? { return }
+    if act.name == "edit-file" { edit(act, pane, mut out); return }
+    if act.name == "close-pane" { close(mut s, f, pane, mut out); return }
+    s.name.set(if act.name == "rename-pane" { name_of(f, pane) } else { session_of(f, pane) })
     s.name.select_all()
     s.row_at = asked_at(act)
-    out.asks.push(.Open { over: desk.base.Over { area: "make", what: act.name.clone(), on: .Some(on.clone()), keys: "keys/name" } })
+    out.asks.push(.Open { over: desk.base.Over { area: "make", what: act.name.clone(), on: .Some(pane.clone()), keys: "keys/name" } })
 }
 
 /// The list passes where the row is. A key does not, and the field sits on the pane.
 priv fn asked_at(act: bphux.input.Named) -> Option<(f32, f32)> {
-    let x = num_arg(act, "x")
-    let y = num_arg(act, "y")
-    if x is .Some(x) { if y is .Some(y) { return .Some((x, y)) } }
-    .None
+    .Some((num_arg(act, "x")?, num_arg(act, "y")?))
 }
 
 priv fn num_arg(act: bphux.input.Named, name: str) -> Option<f32> {
@@ -127,7 +128,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Pick { ends } => { s.ends = ends },
         .Named => {
             out.asks.push(.Close)
-            if over is .Some(o) { if o.on is .Some(on) { rename(s, f, o.what, on, mut out) } }
+            if over is .Some(o) && o.on is .Some(on) { rename(s, f, o.what, on, mut out) }
         },
         .Answer { ends } => {
             out.asks.push(.Close)
@@ -138,7 +139,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
             say_so(mut s, mut out)
         },
         .Back { row } => bring_back(mut s, f, row, mut out),
-        .Next { back } => { s.kept = stepped(s.kept, all_kept(f).len(), back) },
+        .Next { way } => { s.kept = stepped(s.kept, all_kept(f).len(), way) },
         .Undo => { s.said = .None; out.run("undo") },
         other => fill(mut s, f, move other, mut out),
     }

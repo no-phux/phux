@@ -4,13 +4,13 @@ namespace desk.pane
 
 /// What was in view of a terminal, to be found again in the one that takes its place.
 pub struct Hold {
-    gen: bphux.Generation,
+    pub gen: bphux.Generation,
     /// Rows between the view and the end.
-    back: u64 = 0,
-    picked: Option<Picked> = .None,
+    pub back: u64 = 0,
+    pub picked: Option<Picked> = .None,
 }
 
-pub struct Picked { sel: vt.Selection, text: str, from_end: u64 }
+pub struct Picked { priv sel: vt.Selection, pub text: str, priv from_end: u64 }
 
 /// A selection of more than this is not looked for again.
 priv const MOST_PICKED: u64 = 100000
@@ -37,7 +37,7 @@ priv fn pick(t: vt.Terminal, sel: vt.Selection) -> Option<Picked> {
 /// their way: until then nothing is let go.
 pub fn Glass.put_back(mut g: Glass, mut pane: bphux.state.Pane) {
     let gen = pane.replica.gen
-    if g.held is .Some(h) { if h.gen != gen && g.lost is .None { g.lost = std.mem.take(mut g.held) } }
+    if g.held is .Some(h) && h.gen != gen && g.lost is .None { g.lost = std.mem.take(mut g.held) }
     let .Some(l) = std.mem.take(mut g.lost) else { return }
     if pane.replica.screen.is_alt_screen() { return }
     pane.replica.screen.scroll(.Bottom)

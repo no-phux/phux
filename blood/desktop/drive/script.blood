@@ -64,7 +64,7 @@ priv fn repeated(text: str) -> Option<Vec<(u64, str)>> {
             if times == 0 { return .None }
         } else if line == "end" {
             if times == 0 { return .None }
-            for n in 1..times + 1 { for l in again { out.push((l.0, l.1.replace("{n}", "${n}"))) } }
+            for n in 1..=times { for l in again { out.push((l.0, l.1.replace("{n}", "${n}"))) } }
             again.clear()
             times = 0
         } else if times > 0 { again.push((at, line.clone())) } else { out.push((at, line.clone())) }
@@ -99,7 +99,7 @@ priv fn read_line(line: str, mac: bool) -> Vec<Step> {
     }
     if verb == "drag" && n.len() == 4 { return dragged(n) }
     // The same with the button still down, until `drop`.
-    if verb == "hold" && n.len() == 4 { let s = dragged(n); let _ = try s.pop(); return s }
+    if verb == "hold" && n.len() == 4 { let s = dragged(n); s.truncate(s.len() - 1); return s }
     if verb == "drop" && n.len() == 2 { return [pointer(ui.engine.EV_UP, 0, n[0], n[1])] }
     for h in HELD { if verb == h.0 { return [held(s, h.1) for s in read_line(rest, mac)] } }
     for b in BUTTONS { if (verb == "click" && b.0 == "left") || verb == b.0 { return click(rest, n, b.1) } }
@@ -119,6 +119,7 @@ pub fn given(rest: str) -> Vec<Step> {
 pub fn held(s: Step, bits: u32) -> Step { if s is .Post { kind, mods, a, b } { .Post { kind, mods: mods | bits, a, b } } else { s.clone() } }
 
 /// Where the rows and columns of a pane are, in points.
+@derive(Copy)
 pub struct Grid { pub x: f32, pub y: f32, pub cell_w: f32, pub cell_h: f32 }
 
 /// The same line with the middle of each `cell ROW COLUMN` in points, both counted from 1. None when it has

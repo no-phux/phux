@@ -1,7 +1,6 @@
 /// The colours and the text size, worked out once from the theme. Nothing draws with a colour of its own.
 namespace desk.base
 
-@derive(Copy)
 pub struct Look {
     pub kind: ui.terminal.ThemeKind = .Dark,
     /// Points of the text in the panes.

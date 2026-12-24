@@ -251,8 +251,6 @@ pub fn at_prompt(row: str) -> bool {
 @derive(Eq, Show)
 pub struct Place { pub line: LineId, pub session: str = "", pub tab: Option<u64> = .None, pub pane: Option<bphux.state.PaneId> = .None }
 
-pub fn Place.of(pane: PaneRef) -> Place { Place { line: pane.line, pane: .Some(pane.pane.clone()) } }
-
 /// Something open over the window: its area, and what that area calls it. The state is the area's.
 @derive(Eq, Show)
 pub struct Over {
@@ -266,7 +264,7 @@ pub struct Over {
     pub keys: str = "keys",
 }
 
-pub fn Facts.new(look: Look, mac: bool) -> Facts { Facts { look, mac } }
+pub fn Facts.new(move look: Look, mac: bool) -> Facts { Facts { look, mac } }
 
 pub fn Facts.panes_shown(f: Facts) -> u64 {
     let n: u64 = 0
@@ -275,10 +273,9 @@ pub fn Facts.panes_shown(f: Facts) -> u64 {
 }
 
 pub fn Facts.tile(f: Facts, pane: PaneRef) -> Option<view Tile> {
-    for i in 0..f.frames.len() {
-        for k in 0..f.frames[i].tiles.len() { if f.frames[i].tiles[k].pane == pane { return .Some(f.frames[i].tiles[k]) } }
-    }
-    .None
+    let i = f.frames.find_index({ x => x.tiles.any({ t => t.pane == pane }) })?
+    let k = f.frames[i].tiles.find_index({ t => t.pane == pane })?
+    .Some(f.frames[i].tiles[k])
 }
 
 /// Whether some pane was kept running off the screen.
@@ -288,8 +285,8 @@ pub fn Facts.kept(f: Facts) -> bool { f.computers.any({ c => c.sessions.any({ s 
 pub fn Facts.row(f: Facts, pane: PaneRef) -> Option<view PaneRow> {
     for c in 0..f.computers.len() { for s in 0..f.computers[c].sessions.len() {
         let x: view Session = f.computers[c].sessions[s]
-        for h in 0..x.hidden.len() { if x.hidden[h].pane == pane { return .Some(f.computers[c].sessions[s].hidden[h]) } }
-        for t in 0..x.tabs.len() { for p in 0..x.tabs[t].panes.len() { if x.tabs[t].panes[p].pane == pane { return .Some(f.computers[c].sessions[s].tabs[t].panes[p]) } } }
+        if x.hidden.find_index({ p => p.pane == pane }) is .Some(h) { return .Some(f.computers[c].sessions[s].hidden[h]) }
+        for t in 0..x.tabs.len() { if x.tabs[t].panes.find_index({ p => p.pane == pane }) is .Some(p) { return .Some(f.computers[c].sessions[s].tabs[t].panes[p]) } }
     } }
     .None
 }

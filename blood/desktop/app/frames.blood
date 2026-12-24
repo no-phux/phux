@@ -137,7 +137,7 @@ pub fn App.open_window(mut a: App, computer: str, move target: bphux.Target) {
 pub fn App.open_with(mut a: App, move frames: Vec<Held>, at: u64, list: bool, list_w: f32) -> u64 {
     let id = a.next
     a.next += 1
-    let facts = desk.base.Facts.new(a.look, a.mac)
+    let facts = desk.base.Facts.new(a.look.clone(), a.mac)
     facts.commands = all_commands()
     for c in facts.commands {
         if desk.base.parse_chord(if a.mac { c.mac } else { c.linux }, a.mac) is .Some(k) { facts.keys.push((k, c.name.clone())) }

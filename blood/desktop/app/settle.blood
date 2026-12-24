@@ -38,7 +38,7 @@ pub fn App.settle(mut a: App) -> bool {
     for w in mut a.windows { for x in mut w.facts.frames { let computer = x.computer.clone(); name_tiles(mut x.tiles, computers, computer) } }
     let undo = if a.undo.is_empty() { "" } else { a.undo[a.undo.len() - 1].said() }
     for w in mut a.windows {
-        w.facts.look = a.look
+        w.facts.look = a.look.clone()
         w.facts.waiting = waiting.clone()
         w.facts.held = desk.waiting.held_ids(w.areas.waiting).len()
         w.facts.undo = undo.clone()
