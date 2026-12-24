@@ -4,6 +4,7 @@ namespace bphux.state
 /// Applies one frame: `kind` and the body after it.
 pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
     if kind != bphux.EVENT { c.touched = true }
+    if c.two is .Some(_) { c.touched = true; c.frame_two(kind, body)?; return }
     if kind == bphux.ATTACHED { c.attached(body)? }
     else if kind == bphux.HELLO_OK {
         c.can = bphux.server_can(body)
@@ -22,6 +23,7 @@ pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
     else if kind == bphux.ERROR {
         // An older server does not know every key, which leaves nothing to show.
         let n = bphux.uint(body, 1).to_u32()
+        if bphux.uint(body, 2) == VERSION_REFUSED && !(c.client.connection is .Attached) { c.other_version = true; return }
         let text = text_of(body, 3)
         if c.waiting.any({ w => w.request == n && w.why is .Record { .. } | .Machine }) { c.waiting.retain { w => w.request != n } }
         else if c.note_away(bphux.uint(body, 2), text) {}

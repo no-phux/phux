@@ -1,0 +1,114 @@
+/// A 2.0 view of a terminal, drawn: a picture of it, and then its output.
+namespace bphux
+
+/// Applies one frame of the view. False when something of it was lost, and it must be opened again.
+pub fn Replica.view_frame(mut r: Replica, kind: u8, body: [u8]) -> bool {
+    let cut = uint(body, 4)
+    if kind == two.CUT_BEGIN {
+        // Another view may be asked again.
+        if uint(body, 2) != r.gen.stream { r.asked_older = false }
+        r.cut = body.to_vec()
+        // No cut is 0 here: a generation of 0 is a terminal that was never drawn.
+        r.gen = Generation { stream: uint(body, 2), bootstrap: cut + 1 }
+        r.seq = uint(body, 5)
+        r.size = match two.sized(field(body, 6) ?? b"") { .Some(s) => (s.1, s.0), .None => (r.screen.rows(), r.screen.cols()) }
+        r.sent.clear()
+        r.older = .None
+        r.native = false
+        r.phase = .Staging
+        return true
+    }
+    if cut + 1 != r.gen.bootstrap || uint(body, 2) != r.gen.stream { r.stale_frames += 1; return true }
+    if kind == two.CUT_CHUNK { r.sent.push_bytes(field(body, 6) ?? b"") }
+    else if kind == two.CUT_READY {
+        let sent = std.mem.take(mut r.sent)
+        let kept = r.replay(sent)
+        // What is behind a full-screen program is not told.
+        if r.screen.modes.screen is .Alternate { if !r.shown { r.left_out = true } }
+        else if !kept { r.left_out = two.leaves_out(r.cut, r.screen.scrollback_len()) }
+        r.published()
+    } else if kind == two.OUTPUT {
+        if !(r.phase is .Live) { r.stale_frames += 1; return true }
+        let seq = uint(body, 5)
+        // Skipping bytes would corrupt the screen silently.
+        if seq != r.seq + 1 { return false }
+        r.seq = seq
+        r.screen.feed(field(body, 6) ?? b"")
+        r.drop_replies()
+    }
+    true
+}
+
+/// Shows a line of text and nothing else, such as why there is no terminal.
+pub fn Replica.note(mut r: Replica, text: str) {
+    let next = blank(r.screen.rows(), r.screen.cols())
+    next.feed(std.bytes.of_str(in_rows(text, r.screen.cols())))
+    r.screen = move next
+    r.gen = Generation { stream: 0, bootstrap: 1 }
+    r.phase = .Live
+}
+
+/// Writes some words under everything on the screen, which moves up for them.
+pub fn Replica.add_note(mut r: Replica, text: str) {
+    // Out of any region a program left, and to the last row, or a new one when that is taken.
+    let taken = !r.screen.row_text(r.screen.rows() - 1).trim().is_empty()
+    r.screen.feed(b"\x1b[r\x1b[999;1H\x1b[0;7m")
+    if taken { r.screen.feed(b"\r\n") }
+    r.screen.feed(std.bytes.of_str(in_rows(text, r.screen.cols())))
+    r.screen.feed(b"\x1b[0m\x1b[?25l")
+    r.drop_replies()
+}
+
+/// `text` with a line break where the next word would not fit.
+fn in_rows(text: str, cols: u64) -> str {
+    let out = ""
+    let at: u64 = 0
+    for word in text.split(" ") {
+        let n = std.text.str_width(word)
+        if at > 0 && at + 1 + n > cols { out.push("\r\n"); at = 0 }
+        if at > 0 { out.push(" "); at += 1 }
+        out.push(word)
+        at += n
+    }
+    out
+}
+
+/// What a person reads: the rows on screen, and which is the first of them.
+pub struct Rows { pub top: u64, pub rows: Vec<str> }
+
+pub fn Replica.place(r: Replica) -> Rows {
+    let top = r.screen.scrollback_len() - std.num.min(r.screen.viewport_offset(), r.screen.scrollback_len())
+    Rows { top, rows: [r.screen.row_text(i) for i in 0..r.screen.rows()] }
+}
+
+/// How much further down a row may be than expected: what the program wrote while a picture was drawn.
+const MOST_NEW: u64 = 4000
+
+/// Shows `was` again in a newer picture, where it is still there. `had` is how many rows were above
+/// the screen then. Returns how many rows further down everything is now.
+pub fn Replica.go_where(mut r: Replica, was: Rows, had: u64) -> Option<i64> {
+    r.screen.scroll(.Bottom)
+    let now = r.screen.scrollback_len()
+    // With nothing written since, all that is new is in front.
+    let guess = was.top + now
+    if guess < had { return .None }
+    let start = std.num.min(guess - had, now)
+    for back in 0..std.num.min(MOST_NEW, start) + 1 {
+        let top = start - back
+        if !r.reads(was.rows, top) { continue }
+        r.screen.scroll(.Delta((now - top).to_i64()))
+        return .Some(top.to_i64() - was.top.to_i64())
+    }
+    .None
+}
+
+/// Whether the rows from `top` on are these. The viewport is at the bottom.
+fn Replica.reads(r: Replica, rows: [str], top: u64) -> bool {
+    let above = r.screen.scrollback_len()
+    for i in 0..rows.len() {
+        let at = top + i
+        let text = if at < above { r.screen.scrollback_row_text(at) } else if at - above < r.screen.rows() { r.screen.row_text(at - above) } else { return false }
+        if text != rows[i] { return false }
+    }
+    true
+}

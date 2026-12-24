@@ -1,0 +1,470 @@
+/// What this client chose for itself in one session: the tab on screen, the block with the keyboard
+/// in each tab, zoom, and which block of a stack is in front. None of it reaches the layout, and a
+/// server is only told what the person sees.
+///
+/// Settle it after every change of the session. The keyboard stays with its block wherever that goes,
+/// and moves to another only when the block left the screen.
+namespace bphux.two
+
+@derive(Copy, Eq, Show)
+struct InTab { tab: Key, focus: Key, zoomed: bool = false }
+
+/// A block put in front of the others of its stack. It ends when the block is moved in with others.
+@derive(Eq, Show)
+struct Front { block: Key, behind: Vec<Key>, chosen: u64 }
+
+/// The member of a stack, and the block drawn in its spot instead.
+@derive(Copy, Eq, Show)
+struct Guest { member: Key, drawn: Key }
+
+@derive(Eq, Show)
+pub struct Own {
+    /// This client's number, whose popups are drawn here.
+    pub us: Option<u64> = .None,
+    /// The popup on top, when that is not the newest, and the one that had the keyboard last.
+    raised: Option<Key> = .None,
+    popup: Option<Key> = .None,
+    /// A block in no tab, shown by itself.
+    alone: Option<Key> = .None,
+    tab: Option<Key> = .None,
+    /// Where that tab was in the order, for when it goes.
+    index: u64 = 0,
+    tabs: Vec<InTab> = [],
+    fronts: Vec<Front> = [],
+    guests: Vec<Guest> = [],
+    /// Counts choices, to tell the later of two.
+    choices: u64 = 0,
+    /// Blocks that had the keyboard, the last one last, in any tab.
+    used: Vec<Key> = [],
+    /// Dividers that stand elsewhere than the layout says.
+    dividers: Vec<Moved> = [],
+    /// Where the keyboard goes once that is here.
+    wish: Option<Wish> = .None,
+}
+
+const MOST_USED: u64 = 256
+
+/// What the choices come to in a tab as it is now.
+struct Now { tab: Key, layout: Layout, focus: Key, zoomed: bool }
+
+/// One spot on screen.
+@derive(Eq, Show)
+pub struct Spot {
+    /// The block to draw: the member in front, or a guest that this client chose instead.
+    pub drawn: Key,
+    pub member: Key,
+    /// Every block of the stack, the one in front included.
+    pub strip: Vec<Key>,
+    pub guests: Vec<Key> = [],
+}
+
+/// What this client draws. `spots` are those of `layout`, in its order.
+@derive(Eq, Show)
+pub struct Screen {
+    /// Absent when a block in no tab is shown by itself.
+    pub tab: Option<Key> = .None,
+    pub layout: Layout,
+    pub spots: Vec<Spot>,
+    /// This client's popups over them, the topmost last.
+    pub floating: Vec<Key> = [],
+    /// The block that gets what is typed.
+    pub focus: Key,
+    /// One spot fills the tab.
+    pub zoomed: bool = false,
+}
+
+/// Every block that is drawn, the popups last.
+pub fn Screen.drawn(s: Screen) -> Vec<Key> {
+    let out: Vec<Key> = []
+    for x in s.spots { out.push(x.drawn) }
+    out.append_copy(s.floating)
+    out
+}
+
+fn by_itself(block: Key) -> Screen {
+    Screen { layout: .Leaf { stack: Stack { blocks: [block] } }, spots: [Spot { drawn: block, member: block, strip: [block] }], focus: block }
+}
+
+fn Own.of_tab(o: Own, tab: Key) -> Option<InTab> {
+    for t in o.tabs { if t.tab == tab { return .Some(t) } }
+    .None
+}
+
+fn Own.set_tab(mut o: Own, t: InTab) {
+    match o.tabs.find_index({ x => x.tab == t.tab }) { .Some(i) => { o.tabs[i] = t }, .None => o.tabs.push(t) }
+}
+
+/// Follows the session after it changed.
+pub fn Own.settle(mut o: Own, v: View) {
+    o.follow_popup(v)
+    o.follow(v)
+    match o.now(v) {
+        .Some(now) => {
+            // Its block went to another tab, and the zoom with it. What was behind that block has its
+            // spot now.
+            if o.tab is .Some(left) { if left != now.tab { if o.now_in(v, left) is .Some(old) { o.keep(v, old.tab, old.focus, false) } } }
+            o.keep(v, now.tab, now.focus, now.zoomed)
+        },
+        .None => { o.tab = .None },
+    }
+    // Only now: a block may have left its tab in the change that ended it.
+    o.tabs.retain { t => v.tab(t.tab) is .Some(_) }
+    o.settle_left(v)
+    o.settle_fronts(v)
+    o.guests.retain { g => v.drawn_in(g.drawn) == .Some(g.member) }
+    o.settle_dividers(v)
+    o.settle_wish(v)
+    if o.under(v) is .Some(b) { o.use_block(b) }
+    let popups = o.popups(v)
+    o.popup = if popups.is_empty() { .None } else { .Some(popups[popups.len() - 1]) }
+}
+
+/// What to draw, `.None` when the session has nothing to show. This client's popups are always part
+/// of it, so that no program runs in one that nobody can see.
+pub fn Own.screen(o: Own, v: View) -> Option<Screen> {
+    let popups = o.popups(v)
+    let under: Option<Screen> = match o.is_alone(v) {
+        .Some(b) => .Some(by_itself(b)),
+        .None => match o.now(v) { .Some(now) => .Some(o.draw(v, now)), .None => .None },
+    }
+    // With nothing under it, one is all there is.
+    if under is .None && !popups.is_empty() { under = .Some(by_itself(popups[0])); popups.drop_front(1) }
+    let s = under?
+    if !popups.is_empty() { s.focus = popups[popups.len() - 1] }
+    s.floating = popups
+    .Some(s)
+}
+
+/// Any tab as it would come up here. `.None` when it is not here or all of it is closing.
+pub fn Own.screen_in(o: Own, v: View, tab: Key) -> Option<Screen> {
+    let now = o.now_in(v, tab)?
+    .Some(o.draw(v, now))
+}
+
+/// The same with every spot of it, also while one is zoomed.
+pub fn Own.whole_tab(o: Own, v: View, tab: Key) -> Option<Screen> {
+    let now = o.now_in(v, tab)?
+    let zoomed = now.zoomed
+    now.zoomed = false
+    let s = o.draw(v, now)
+    s.zoomed = zoomed
+    .Some(s)
+}
+
+/// What to tell the server about it. `seen`: a person can see this client now.
+pub fn Own.showing(o: Own, v: View, seen: bool) -> Showing {
+    let .Some(s) = o.screen(v) else { return Showing { session: v.session.key } }
+    Showing { session: v.session.key, tab: s.tab, block: .Some(s.focus), zoomed: s.zoomed, visible: if seen { s.drawn() } else { [] } }
+}
+
+/// The block that gets what is typed: this client's topmost popup, else the one it shows.
+pub fn Own.focused(o: Own, v: View) -> Option<Key> {
+    let popups = o.popups(v)
+    if popups.is_empty() { o.under(v) } else { .Some(popups[popups.len() - 1]) }
+}
+
+/// Shows a block and gives it the keyboard: its tab, in front of its stack, and not behind another
+/// that is zoomed. One in no tab is shown by itself. False when it is not here or is closing. While
+/// this client has a popup, that keeps the keyboard and this changes what is under it.
+pub fn Own.focus(mut o: Own, v: View, block: Key) -> bool {
+    o.wish = .None
+    o.go(v, block)
+}
+
+/// Shows a tab as it was left. False when it is not here or all of it is closing.
+pub fn Own.show_tab(mut o: Own, v: View, tab: Key) -> bool {
+    o.wish = .None
+    let .Some(now) = o.now_in(v, tab) else { return false }
+    o.alone = .None
+    o.keep(v, now.tab, now.focus, now.zoomed)
+    let drawn = o.drawn(v, now.focus)
+    o.use_block(drawn)
+    true
+}
+
+/// Zooms the spot with the keyboard, or stops. False when no spot of a tab has it.
+pub fn Own.zoom(mut o: Own, v: View, on: bool) -> bool { o.popups(v).is_empty() && o.zoom_under(v, on) }
+
+fn Own.zoom_under(mut o: Own, v: View, on: bool) -> bool {
+    if o.is_alone(v) is .Some(_) { return false }
+    let .Some(now) = o.now(v) else { return false }
+    o.keep(v, now.tab, now.focus, on)
+    true
+}
+
+/// Which block the keyboard goes to in a direction: the one drawn in the spot with the longest shared
+/// edge.
+pub fn Own.look(o: Own, v: View, to: bphux.state.Direction) -> Option<Key> {
+    if o.is_alone(v) is .Some(_) || !o.popups(v).is_empty() { return .None }
+    let now = o.now(v)?
+    let stack = nearest(now.layout, now.focus, to)?
+    .Some(o.drawn(v, o.in_front(stack, .None)))
+}
+
+/// The block that had the keyboard before this one and can have it again.
+pub fn Own.last_block(o: Own, v: View) -> Option<Key> {
+    let focused = o.under(v)
+    let i = o.used.len()
+    while i > 0 {
+        i -= 1
+        let b = o.used[i]
+        if focused == .Some(b) || v.closing(b) is .Some(_) { continue }
+        if v.row(b) is .Some(_) || v.tab_of(b) is .Some(_) { return .Some(b) }
+    }
+    .None
+}
+
+/// The tab that was used before this one and is still here.
+pub fn Own.last_tab(o: Own, v: View) -> Option<Key> {
+    let on_screen: Option<Key> = match o.now(v) { .Some(now) => .Some(now.tab), .None => .None }
+    let i = o.used.len()
+    while i > 0 {
+        i -= 1
+        let .Some(tab) = v.tab_with(o.used[i]) else { continue }
+        if on_screen != .Some(tab) && v.drawn(tab) is .Some(_) { return .Some(tab) }
+    }
+    .None
+}
+
+/// Shows a block, wherever it is. Nothing the person did, so what they wait for stays.
+fn Own.go(mut o: Own, v: View, block: Key) -> bool {
+    if v.closing(block) is .Some(_) { return false }
+    if o.is_our_popup(v, block) { o.raised = .Some(block); return true }
+    let on = v.drawn_in(block)
+    let member = on ?? block
+    let .Some(tab) = v.tab_of(member) else {
+        if v.row(block) is .None { return false }
+        o.alone = .Some(block)
+        o.use_block(block)
+        return true
+    }
+    let .Some(now) = o.now_in(v, tab) else { return false }
+    if !now.layout.holds(member) { return false }
+    o.alone = .None
+    let same_spot = if now.layout.stack_of(now.focus) is .Some(s) { s.holds(member) } else { false }
+    o.keep(v, now.tab, member, now.zoomed && same_spot)
+    o.choose(v, tab, member)
+    o.guests.retain { g => g.member != member }
+    if on is .Some(_) { o.guests.push(Guest { member, drawn: block }) }
+    o.use_block(block)
+    true
+}
+
+/// This client's popups, the topmost last.
+fn Own.popups(o: Own, v: View) -> Vec<Key> {
+    let .Some(us) = o.us else { return [] }
+    let all = v.popups_of(us)
+    if o.raised is .Some(r) { if all.contains(r) { all.retain { p => p != r }; all.push(r) } }
+    all
+}
+
+fn Own.is_our_popup(o: Own, v: View, block: Key) -> bool { o.us is .Some(_) && v.popup_of(block) == o.us }
+
+/// The block with the keyboard under any popup.
+fn Own.under(o: Own, v: View) -> Option<Key> {
+    if o.is_alone(v) is .Some(b) { return .Some(b) }
+    let now = o.now(v)?
+    .Some(o.drawn(v, now.focus))
+}
+
+/// Goes along with the popup that had the keyboard, when it was given a spot.
+fn Own.follow_popup(mut o: Own, v: View) {
+    let .Some(had) = std.mem.take(mut o.popup) else { return }
+    if v.tab_with(had) is .Some(_) { let _ = o.go(v, had) }
+}
+
+/// Goes along with the block that had the keyboard, into a spot of its own or another's, but not off
+/// the screen.
+fn Own.follow(mut o: Own, v: View) {
+    let was_alone = o.alone is .Some(_)
+    o.alone = o.is_alone(v)
+    if o.used.is_empty() { return }
+    let last = o.used[o.used.len() - 1]
+    if v.tab_with(last) is .None || v.closing(last) is .Some(_) || o.under(v) == .Some(last) { return }
+    // The zoom goes with it.
+    let zoomed = false
+    if !was_alone { if o.tab is .Some(tab) { if o.tabs.find_index({ t => t.tab == tab }) is .Some(i) { zoomed = o.tabs[i].zoomed; o.tabs[i].zoomed = false } } }
+    if o.go(v, last) && !was_alone { let _ = o.zoom_under(v, zoomed) }
+}
+
+/// Tabs not on screen whose block is gone: what was behind it has its spot now. That is only known
+/// until the fronts are settled.
+fn Own.settle_left(mut o: Own, v: View) {
+    for i in 0..o.tabs.len() {
+        let t = o.tabs[i]
+        let .Some(tab) = v.tab(t.tab) else { continue }
+        if tab.layout.holds(t.focus) { continue }
+        if o.now_in(v, t.tab) is .Some(now) { o.tabs[i] = InTab { tab: t.tab, focus: now.focus, zoomed: now.zoomed } }
+    }
+}
+
+/// The block shown by itself, if it still can be.
+fn Own.is_alone(o: Own, v: View) -> Option<Key> {
+    let b = o.alone?
+    if v.row(b) is .None || v.tab_with(b) is .Some(_) || o.is_our_popup(v, b) || v.closing(b) is .Some(_) { .None } else { .Some(b) }
+}
+
+/// The block drawn in a member's spot: itself, or the guest chosen here.
+fn Own.drawn(o: Own, v: View, member: Key) -> Key {
+    for g in o.guests { if g.member == member && v.drawn_in(g.drawn) == .Some(member) && v.closing(g.drawn) is .None { return g.drawn } }
+    member
+}
+
+/// Remembers a tab as it is now, on screen.
+fn Own.keep(mut o: Own, v: View, tab: Key, focus: Key, zoomed: bool) {
+    o.tab = .Some(tab)
+    o.index = v.session.tabs.find_index({ t => t == tab }) ?? 0
+    o.set_tab(InTab { tab, focus, zoomed })
+}
+
+fn Own.use_block(mut o: Own, block: Key) {
+    o.used.retain { u => u != block }
+    o.used.push(block)
+    if o.used.len() > MOST_USED { o.used.drop_front(o.used.len() - MOST_USED) }
+}
+
+/// What is on screen: the chosen tab, or where its block went.
+fn Own.now(o: Own, v: View) -> Option<Now> {
+    if o.tab is .Some(tab) {
+        // Nobody types into a tab that is under a block shown by itself.
+        if o.is_alone(v) is .None { if o.of_tab(tab) is .Some(own) { if v.tab_of(own.focus) is .Some(went) { if went != tab {
+            if o.now_in(v, went) is .Some(now) { if now.layout.holds(own.focus) { return .Some(Now { tab: now.tab, layout: now.layout.clone(), focus: own.focus, zoomed: own.zoomed }) } }
+        } } } }
+        if o.now_in(v, tab) is .Some(now) { return .Some(now) }
+    }
+    let i = o.used.len()
+    while i > 0 {
+        i -= 1
+        if v.tab_with(o.used[i]) is .Some(tab) { if o.now_in(v, tab) is .Some(now) { return .Some(now) } }
+    }
+    // The nearest to where it was, first those after it.
+    let n = v.session.tabs.len()
+    let from = std.num.min(o.index, n)
+    for k in from..n { if o.now_in(v, v.session.tabs[k]) is .Some(now) { return .Some(now) } }
+    while from > 0 {
+        from -= 1
+        if o.now_in(v, v.session.tabs[from]) is .Some(now) { return .Some(now) }
+    }
+    .None
+}
+
+/// The same for one tab.
+fn Own.now_in(o: Own, v: View, tab: Key) -> Option<Now> {
+    let layout = v.drawn(tab)?
+    // A divider whose blocks are not both here is about another tab.
+    for d in o.dividers { layout.set_divider(d.a, d.b, d.share) }
+    let own = o.of_tab(tab)
+    let zoomed = if own is .Some(t) { t.zoomed } else { false }
+    if own is .Some(t) {
+        if layout.holds(t.focus) { return .Some(Now { tab, layout, focus: t.focus, zoomed }) }
+        // Whatever it shared its spot with takes over the spot.
+        for f in o.fronts {
+            if f.block != t.focus { continue }
+            for s in layout.stacks() { if f.behind.any({ b => s.holds(b) }) { let focus = o.in_front(s, .None); return .Some(Now { tab, layout: layout.clone(), focus, zoomed }) } }
+        }
+    }
+    let i = o.used.len()
+    while i > 0 {
+        i -= 1
+        let member = v.drawn_in(o.used[i]) ?? o.used[i]
+        if layout.holds(member) { return .Some(Now { tab, layout, focus: member, zoomed: false }) }
+    }
+    let focus = { let all = layout.stacks(); o.in_front(all[0], .None) }
+    .Some(Now { tab, layout, focus, zoomed: false })
+}
+
+fn Own.draw(o: Own, v: View, now: Now) -> Screen {
+    let spots: Vec<Spot> = []
+    let layout = now.layout.clone()
+    for s in now.layout.stacks() {
+        if now.zoomed && !s.holds(now.focus) { continue }
+        let member = o.in_front(s, .Some(now.focus))
+        spots.push(Spot { drawn: o.drawn(v, member), member, strip: s.blocks.clone(), guests: v.guests_of(member) })
+        if now.zoomed { layout = .Leaf { stack: s.to_owned() } }
+    }
+    Screen { tab: .Some(now.tab), layout, spots, focus: o.drawn(v, now.focus), zoomed: now.zoomed }
+}
+
+/// The block of a stack that is shown.
+fn Own.in_front(o: Own, s: Stack, focus: Option<Key>) -> Key {
+    if focus is .Some(f) { if s.holds(f) { return f } }
+    let best: Option<(u64, Key)> = .None
+    for f in o.fronts {
+        if !s.holds(f.block) || !f.behind.any({ b => s.holds(b) }) { continue }
+        let later = if best is .Some(b) { f.chosen > b.0 } else { true }
+        if later { best = .Some((f.chosen, f.block)) }
+    }
+    if best is .Some(b) { b.1 } else { s.first() }
+}
+
+/// Puts a block in front of its stack from now on. One chosen before it comes forward again when this
+/// one leaves.
+fn Own.choose(mut o: Own, v: View, tab: Key, block: Key) {
+    let behind: Vec<Key> = []
+    if v.tab(tab) is .Some(t) { if t.layout.stack_of(block) is .Some(s) { for b in s.blocks { if b != block { behind.push(b) } } } }
+    if behind.is_empty() { return }
+    o.choices += 1
+    o.fronts.retain { f => f.block != block }
+    o.fronts.push(Front { block, behind, chosen: o.choices })
+}
+
+/// Brings every choice up to date with its stack, and drops those whose block now shares its spot
+/// with others.
+fn Own.settle_fronts(mut o: Own, v: View) {
+    let kept: Vec<Front> = []
+    for f in o.fronts {
+        let .Some(tab) = v.tab_of(f.block) else { continue }
+        let .Some(t) = v.tab(tab) else { continue }
+        let .Some(s) = t.layout.stack_of(f.block) else { continue }
+        let others: Vec<Key> = []
+        for b in s.blocks { if b != f.block { others.push(b) } }
+        if others.any({ b => f.behind.contains(b) }) { kept.push(Front { block: f.block, behind: others, chosen: f.chosen }) }
+    }
+    o.fronts = move kept
+    // The keyboard keeps its block in front, also of a stack it was moved into.
+    let .Some(tab) = o.tab else { return }
+    let .Some(own) = o.of_tab(tab) else { return }
+    if !o.fronts.any({ f => f.block == own.focus }) { o.choose(v, tab, own.focus) }
+}
+
+struct Box4 { x0: f64, x1: f64, y0: f64, y1: f64 }
+
+const NEAR: f64 = 0.000000001
+
+/// The spot on one side of `block`'s that shares the longest edge with it, the first of those that
+/// share the same.
+fn nearest(l: Layout, block: Key, to: bphux.state.Direction) -> Option<view Stack> from { l } {
+    let boxes: Vec<Box4> = []
+    boxes_in(l, Box4 { x0: 0.0, x1: 1.0, y0: 0.0, y1: 1.0 }, mut boxes)
+    let all = l.stacks()
+    let me = all.find_index({ s => s.holds(block) })?
+    let a: view Box4 = boxes[me]
+    let best: Option<u64> = .None
+    let longest = NEAR
+    for i in 0..all.len() {
+        let b: view Box4 = boxes[i]
+        let gap = match to { .Left => a.x0 - b.x1, .Right => b.x0 - a.x1, .Up => a.y0 - b.y1, .Down => b.y0 - a.y1 }
+        if i == me || gap > NEAR || gap < -NEAR { continue }
+        let shared = if to is .Left | .Right { std.num.min(a.y1, b.y1) - std.num.max(a.y0, b.y0) } else { std.num.min(a.x1, b.x1) - std.num.max(a.x0, b.x0) }
+        if shared > longest + (if best is .None { 0.0 } else { NEAR }) { best = .Some(i); longest = shared }
+    }
+    .Some(all[best?])
+}
+
+fn boxes_in(l: Layout, at: Box4, mut out: Vec<Box4>) {
+    match l {
+        .Leaf { .. } => out.push(at.clone()),
+        .Split { dir, share, first, second } => {
+            let part = share.to_f64() / WHOLE.to_f64()
+            if dir is .Horizontal {
+                let x = at.x0 + (at.x1 - at.x0) * part
+                boxes_in(first, Box4 { x1: x, ..at }, mut out)
+                boxes_in(second, Box4 { x0: x, ..at }, mut out)
+            } else {
+                let y = at.y0 + (at.y1 - at.y0) * part
+                boxes_in(first, Box4 { y1: y, ..at }, mut out)
+                boxes_in(second, Box4 { y0: y, ..at }, mut out)
+            }
+        },
+    }
+}

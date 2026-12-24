@@ -2,6 +2,7 @@
 namespace bphux.state
 
 pub fn Core.act(mut c: Core, a: Action) {
+    if c.two is .Some(_) { if c.act_two(a) { return } }
     // Nobody would see the box again, and its program would go on.
     if a is .SwitchSession { .. } | .NewSession { .. } | .Detach { c.end_talk(); c.close_popup() }
     match a {

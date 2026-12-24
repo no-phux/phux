@@ -60,7 +60,6 @@ async function askForSecret(
   return { asking, id };
 }
 
-/** Parity takes these into its run when it next records. */
 export const CREDENTIALS: Record<string, Probe> = {
   "release-credential": {
     covers: ["action:approvals"],

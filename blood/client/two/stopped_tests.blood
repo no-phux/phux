@@ -1,0 +1,30 @@
+namespace bphux.two
+
+test "a block that does not run says why, and Enter starts it where it can" {
+    let (h, shell) = with_shell()
+    let now = View.of(h.now.clone())
+    let say = "This was not started yet. Press Enter to start it."
+    assert now.stopped(shell) is .Some(s) && s.text == say && s.then is .Some(_)
+    let row = h.now.blocks[0].clone()
+    row.block.revision = 5
+    for c in [
+        (Run { id: 2, state: "running" }, ""),
+        (Run { id: 2, state: "ended", how: "exited", code: .Some(0), server: ONES }, "This ended."),
+        (Run { id: 2, state: "ended", how: "exited", code: .Some(3), server: ONES }, "This ended with code 3."),
+        (Run { id: 2, state: "ended", how: "signaled", signal: .Some(9), server: ONES }, "This was ended by signal 9."),
+        (Run { id: 2, state: "ended", how: "unobserved", server: TWOS }, "This ended when the server was restarted."),
+        (Run { id: 2, state: "failed", how: "not_started", server: ONES }, "This could not be started."),
+    ] {
+        row.block.run = .Some(c.0.clone())
+        now.put_row(row)
+        assert (match move now.stopped(shell) { .Some(s) => s.text.clone(), .None => "" }) == c.1
+    }
+    row.block.can_run_again = true
+    now.put_row(row)
+    let .Some(s) = now.stopped(shell) else { assert false; return }
+    assert s.text.ends_with(" Press Enter to start it again.")
+    assert s.then is .Some(r) && r.op == "{\"run_again\":{\"block\":\"${shell.text()}\",\"expected\":5}}"
+    row.block.run = .Some(Run { id: 2, state: "lost" })
+    now.put_row(row)
+    assert now.stopped(shell) is .Some(lost) && lost.then is .Some(kill) && kill.op == "{\"stop_run\":{\"block\":\"${shell.text()}\",\"run\":2,\"force\":true}}"
+}

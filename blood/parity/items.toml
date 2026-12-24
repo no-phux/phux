@@ -94,7 +94,5 @@ config = [
 # Ranked, but no probe can bring it about on a server of its own. Each counts as
 # missing until something else shows that it works.
 [unprobed]
-"frame:HISTORY_REJECTED" = "only a hub sends it, for a linked machine's pane"
-"frame:HISTORY_TOMBSTONE" = "no way was found to make a local server refuse a page of history when asked"
 "frame:RESOURCE_MOVED" = "it only answers a request that phux's terminal UI never makes"
-"frame:BELL" = "only a hub sends it, for a linked machine's pane"
+"frame:BELL" = "no server sends it; a hub only passes on one from another machine"

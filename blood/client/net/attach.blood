@@ -20,6 +20,8 @@ enum Next {
     Go { target: bphux.Target },
     /// The server went away.
     Lost { why: str },
+    /// The server speaks another version than it was greeted with.
+    Other,
 }
 
 
@@ -83,7 +85,7 @@ fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: std.os
     if clean && why.is_empty() && !core.client.session.name.is_empty() {
         left(state)
         let name = core.client.session.name.clone()
-        why = "detached from ${name}, still running; come back with `phux attach ${name}`"
+        why = if core.two is .Some(_) { "detached from ${name}, still running" } else { "detached from ${name}, still running; come back with `phux attach ${name}`" }
     }
     t.leave(input, output, mut asked)
     std.sys.Signals.close(move signals) ?? {}
@@ -106,9 +108,13 @@ fn fresh(cols: u64, rows: u64) -> bphux.state.Core needs { std.sys.Random, std.s
 fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals: std.sys.SignalWatcher, path: str, move target: bphux.Target, mut core: bphux.state.Core, mut ui: Ui) -> str needs { Io } {
     let tries: u64 = 0
     let told_plain = false
+    // How often in a row a server refused the version it was greeted with.
+    let refused: u64 = 0
     loop {
-        bphux.hello(mut core.out, "bphux/0.1.0", opens_here(), !core.plain)
-        bphux.attach_to(mut core.out, target, 1, core.role)
+        if core.two is .None {
+            bphux.hello(mut core.out, "bphux/0.1.0", opens_here(), !core.plain)
+            bphux.attach_to(mut core.out, target, 1, core.role)
+        }
         // Taking the wheel is one deliberate act: a later attach does not seize it again.
         let role = if core.role == bphux.TAKE { 0 } else { core.role }
         let next = try { run(.Some(server), input, output, signals, .None, mut core, mut ui)? } catch {
@@ -119,10 +125,23 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
         std.os.close_quiet(move server)
         // A server that takes the connection and drops it is not hurried.
         let at_once = core.placed
-        if core.placed { tries = 0 }
+        if core.placed { tries = 0; refused = 0 }
+        let two = std.mem.take(mut core.two)
+        // What they showed last stays until there is something newer.
+        let kept: Vec<bphux.state.Pane> = []
         match move next {
-            .Over { why } => return why,
-            .Go { target: to } => { target = move to; at_once = true },
+            .Over { why } => { core.two = move two; return why },
+            .Go { target: to } => {
+                target = move to
+                at_once = true
+                if two is .Some(_) { two = .Some(bphux.two.Link.new(named(target))) }
+            },
+            .Other => {
+                refused += 1
+                if refused > 1 { return "the server speaks no version of phux's protocol that this client does" }
+                at_once = true
+                two = if two is .Some(_) { .None } else { .Some(bphux.two.Link.new(named(target))) }
+            },
             .Lost { why } => {
                 if !core.client.session.name.is_empty() { target = .Name { name: core.client.session.name.clone() } }
                 core.client.connection = .Lost { why: why.clone(), tries }
@@ -146,8 +165,11 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
             let waited = try { run(.None, input, output, signals, .Some(until), mut core, mut ui)? } catch { _ => Next.Over { why: "the terminal went away" } }
             match move waited {
                 .Over { why } => return why,
-                .Go { target: to } => { target = move to },
-                .Lost { .. } => {},
+                .Go { target: to } => {
+                    target = move to
+                    if two is .Some(_) { two = .Some(bphux.two.Link.new(named(target))) }
+                },
+                .Lost { .. } | .Other => {},
             }
         }
         let sidebar = core.client.sidebar
@@ -155,6 +177,7 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
         let seen = core.seen_here()
         let plain = core.plain
         let marks = std.mem.take(mut core.marks)
+        if two is .Some(_) { kept = std.mem.take(mut core.client.panes) }
         core = fresh(core.client.cols, core.client.rows)
         core.client.sidebar = sidebar
         core.role = role
@@ -163,12 +186,21 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
         core.plain = plain
         core.visited = move seen
         core.marks = move marks
+        match move two {
+            .Some(l) => { let next = move l; next.renew(); core.meet(move next); core.client.panes = move kept },
+            .None => {},
+        }
         ui.settle(mut core)
         ui.drop_talk(ui.state, "")
         ui.since_ns = core.now_ns
         ui.notifier = Notifier.new(core.now_ns)
         ui.dirty = true
     }
+}
+
+/// The name that a 2.0 session is asked for by. One is made when there is none.
+fn named(t: bphux.Target) -> str {
+    match t { .Name { name } => name.clone(), .Create { name } => name.clone(), .Last | .Id { .. } => "main" }
 }
 
 /// How far the output of the pane that has the keyboard has come.
@@ -221,6 +253,7 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
         // Nothing else is done meanwhile, so that it is under way stands on the screen first.
         if !ui.dirty { if std.mem.take(mut core.releasing) is .Some(id) { core.act(.Show { overlay: release(ui.path, id) }); ui.dirty = true } }
         send(server, mut core)
+        if core.other_version { return .Other }
         if core.client.connection is .Ended { why } { return .Over { why: why.clone() } }
         if core.go.clone() is .Some(to) { return .Go { target: to } }
         if until is .Some(t) { if now >= t { return .Lost { why: "" } } }

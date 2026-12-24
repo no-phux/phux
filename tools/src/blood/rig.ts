@@ -58,6 +58,9 @@ export interface Screen {
 }
 
 export class Server {
+  /** More for its command line, from its next start on. */
+  readonly flags: string[] = [];
+
   private constructor(
     readonly phux: string,
     readonly folder: string,
@@ -84,14 +87,19 @@ export class Server {
     };
     // The login shell of whoever runs this would start otherwise.
     writeFileSync(join(folder, "config/phux/config.toml"), '[defaults]\nshell = "/bin/sh"\n');
-    const server = new Server(phux, folder, env, Server.spawn(phux, folder, env));
+    const server = new Server(phux, folder, env, Server.spawn(phux, folder, env, []));
     await server.answers();
     return server;
   }
 
-  private static spawn(phux: string, folder: string, env: Record<string, string>): Bun.Subprocess {
+  private static spawn(
+    phux: string,
+    folder: string,
+    env: Record<string, string>,
+    flags: readonly string[],
+  ): Bun.Subprocess {
     const log = openSync(join(folder, "server.log"), "a");
-    return Bun.spawn([phux, "server", "--exit-after-idle", "120s"], {
+    return Bun.spawn([phux, "server", "--exit-after-idle", "120s", ...flags], {
       env,
       cwd: join(folder, "home"),
       stdin: "ignore",
@@ -109,7 +117,7 @@ export class Server {
     await this.stop();
     const config = join(this.folder, "config/phux/config.toml");
     writeFileSync(config, `${readFileSync(config, "utf8")}\n[restore]\non-start = false\n`);
-    this.process = Server.spawn(this.phux, this.folder, this.env);
+    this.process = Server.spawn(this.phux, this.folder, this.env, this.flags);
     await this.answers();
   }
 
@@ -242,9 +250,9 @@ export class Client {
     return client;
   }
 
-  /** A second client on the same session. */
-  async another(): Promise<Client> {
-    const { server, glass, name, session, options } = this;
+  /** A second client, on the same session unless another is named. */
+  async another(session = this.session): Promise<Client> {
+    const { server, glass, name, options } = this;
     return Client.attach(server, glass, `${name}-again`, session, options);
   }
 

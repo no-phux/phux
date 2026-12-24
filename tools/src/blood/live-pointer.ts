@@ -54,7 +54,9 @@ class Own {
     const name = `drawn-${this.#drawn++}`;
     const path = join(this.desk.dir, name);
     writeFileSync(path, Buffer.concat(this.#bytes));
-    this.desk.run("send-keys", "desk", `printf '\\033c'; cat ${path}; read x`, "Enter");
+    // Reset after it too: a shell without line editing would keep the modes it turned on.
+    const reset = String.raw`printf '\033c'`;
+    this.desk.run("send-keys", "desk", `${reset}; cat ${path}; read x; ${reset}`, "Enter");
     let last = "";
     await until("the screen to be read", () => {
       const now = this.desk.screen("desk").lines.join("\n");
