@@ -1,0 +1,65 @@
+namespace bphux.state
+
+fn with_picture(id: u32, pixels: u64) -> Pane {
+    let p = Pane { id: PaneId.local(id), replica: bphux.Replica.new(20, 5) }
+    let b = std.bytes.Bytes.zeroed(pixels * 4)
+    for n in 1..3 {
+        p.replica.screen.feed_str("\x1b_Ga=T,f=32,s=$pixels,v=1,i=$n,C=1,q=2;${std.enc.base64_str(b.view_of(), std.enc.Base64.Standard)}\x1b\\")
+    }
+    p
+}
+
+fn left(c: Core) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for p in c.client.panes { out.push(p.replica.screen.sink.kitty.images.len()) }
+    out
+}
+
+test "pictures of all panes together stay within the limit, those in view the longest" {
+    let c = Core.new(80, 24, [])
+    c.client.panes = [with_picture(1, 1000), with_picture(2, 500), with_picture(3, 500)]
+    c.in_view = [PaneId.local(1)]
+    c.trim_pictures(16000)
+    assert left(c) == [2, 2, 2]
+    c.trim_pictures(13000)
+    assert left(c) == [2, 1, 1] || left(c) == [2, 1, 2]
+    c.trim_pictures(4000)
+    assert left(c) == [1, 0, 0]
+    assert c.client.panes[0].replica.screen.sink.kitty.images[0].id == 2
+}
+
+test "every pane is sized again when the letters change size, and not otherwise" {
+    let c = Core.new(80, 24, [])
+    c.client.connection = .Attached
+    c.client.panes = [with_picture(1, 1), with_picture(2, 1)]
+    let spots = [Spot { pane: PaneId.local(1), rect: bphux.state.Rect { x: 0, y: 0, w: 39, h: 23 } }, Spot { pane: PaneId.local(2), rect: bphux.state.Rect { x: 40, y: 0, w: 40, h: 23 } }]
+    c.fit(spots)
+    let plain = c.out.len()
+    assert plain > 0
+    c.fit(spots)
+    assert c.out.len() == plain
+    c.out.clear()
+    c.cell = cell_of_window(80, 24, 800, 480)
+    c.fit(spots)
+    // Two fields of eight bytes for each pane.
+    assert c.out.len() > plain && c.client.panes[1].replica.screen.pixel_size == .Some(vt.PixelSize.new(200, 100))
+    c.out.clear()
+    c.fit(spots)
+    assert c.out.is_empty()
+    c.cell = cell_of_window(80, 24, 0, 0)
+    c.fit(spots)
+    assert c.out.len() == plain
+}
+
+test "a window that tells no pixels, or fewer than cells, has no cell size" {
+    assert cell_of_window(80, 24, 0, 0) is .None
+    assert cell_of_window(80, 24, 800, 0) is .None
+    assert cell_of_window(0, 24, 800, 480) is .None
+    assert cell_of_window(80, 24, 725, 481) == .Some((9, 20))
+}
+
+test "the cursor goes on behind a picture as in the server's terminal" {
+    let r = bphux.Replica.new(20, 10)
+    r.screen.feed_str("\x1b_Ga=T,f=32,s=32,v=32,i=1,q=2;${std.enc.base64_str(std.bytes.Bytes.zeroed(4096).view_of(), std.enc.Base64.Standard)}\x1b\\x")
+    assert r.screen.cursor().row == 1 && r.screen.cursor().col == 5
+}

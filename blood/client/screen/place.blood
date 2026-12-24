@@ -1,0 +1,83 @@
+/// Where a picture goes: the cells and pixels a placement takes, cut to what of its pane is in view.
+/// The rules are libghostty's, as `crates/phux-vt/src/kitty_replay.rs` applies them.
+namespace bphux.screen
+
+/// One side of a placement. `at` counts cells from the pane's first one and can lie outside.
+@derive(Copy, Eq, Show)
+struct Side1 {
+    at: i64,
+    /// What it covers: cells, and pixels of the terminal.
+    cells: u64,
+    pixels: u64,
+    /// The part of the picture shown.
+    from: u64,
+    len: u64,
+    /// The cells the program asked for, 0 for none.
+    asked: u64,
+    /// Pixels between the cell's edge and the picture.
+    off: u64,
+}
+
+fn up(n: u64, by: u64) -> u64 { if by == 0 { 0 } else { (n + by - 1) / by } }
+
+/// Cuts the side to the first `limit` cells of the pane. False when nothing of it is left.
+fn Side1.cut(mut s: Side1, limit: u64, cell: u64) -> bool {
+    let start = std.num.max(s.at, 0)
+    let end = std.num.min(s.at + s.cells.to_i64(), limit.to_i64())
+    if start >= end || s.pixels == 0 || s.len == 0 || cell == 0 { return false }
+    if start == s.at && end == s.at + s.cells.to_i64() { return true }
+    let off = std.num.min(s.off, cell - 1)
+    let skipped = (start - s.at).to_u64() * cell
+    let first = skipped - std.num.min(skipped, off)
+    let last = std.num.min(skipped + (end - start).to_u64() * cell - off, s.pixels)
+    if first >= last { return false }
+    // Outwards to whole pixels of the picture.
+    let from = first * s.len / s.pixels
+    let to = up(last * s.len, s.pixels)
+    s.off = off - std.num.min(off, skipped)
+    s.from += from
+    s.len = to - from
+    if s.asked != 0 { s.asked = (end - start).to_u64() }
+    s.at = start
+    s.cells = (end - start).to_u64()
+    true
+}
+
+/// Both sides of `p`, a placement of a picture of `w` by `h` pixels, uncut.
+fn sides(p: vt.KittyPlacement, w: u64, h: u64, at: (i64, i64), cell: (u64, u64)) -> (Side1, Side1) {
+    let x = Side1 { at: at.0, cells: 0, pixels: 0, from: p.src_x.to_u64(), len: rest(p.src_x, p.src_w, w), asked: p.req_cols.to_u64(), off: p.cell_x_off.to_u64() }
+    let y = Side1 { at: at.1, cells: 0, pixels: 0, from: p.src_y.to_u64(), len: rest(p.src_y, p.src_h, h), asked: p.req_rows.to_u64(), off: p.cell_y_off.to_u64() }
+    x.pixels = if x.asked > 0 { x.asked * cell.0 } else if y.asked > 0 { scaled(y.asked * cell.1, x.len, y.len) } else { x.len }
+    y.pixels = if y.asked > 0 { y.asked * cell.1 } else if x.asked > 0 { scaled(x.asked * cell.0, y.len, x.len) } else { y.len }
+    x.cells = if x.asked > 0 { x.asked } else { up(x.pixels + std.num.min(x.off, cell.0 - std.num.min(cell.0, 1)), cell.0) }
+    y.cells = if y.asked > 0 { y.asked } else { up(y.pixels + std.num.min(y.off, cell.1 - std.num.min(cell.1, 1)), cell.1) }
+    (x, y)
+}
+
+fn rest(from: u32, asked: u32, whole: u64) -> u64 {
+    let left = whole - std.num.min(whole, from.to_u64())
+    if asked > 0 { std.num.min(asked.to_u64(), left) } else { left }
+}
+
+fn scaled(n: u64, by: u64, under: u64) -> u64 { if under == 0 { 0 } else { n.saturating_mul(by) / under } }
+
+/// The placement that `p` hangs from, however many others are in between, and how far from there it is.
+fn root_of(st: vt.KittyGraphicsStore, p: vt.KittyPlacement) -> Option<(u64, u64, i64, i64)> {
+    let at = p
+    let right: i64 = 0
+    let down: i64 = 0
+    // As many as a program may chain.
+    for _ in 0..9 {
+        match at.anchor {
+            .Virtual => return .None,
+            .Absolute { abs_row, col, .. } => return .Some((abs_row, col.to_u64(), right, down)),
+            .Relative { parent_image_id, parent_placement_id, offset_col, offset_row } => {
+                right += offset_col.to_i64()
+                down += offset_row.to_i64()
+                let i = st.placements.find_index { x => x.alt_screen == p.alt_screen && x.image_id == parent_image_id && (parent_placement_id == 0 || x.placement_id == parent_placement_id) } ?? { return .None }
+                at = st.placements[i]
+            },
+        }
+    }
+    .None
+}

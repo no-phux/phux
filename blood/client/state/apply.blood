@@ -63,6 +63,8 @@ fn Core.finish(mut c: Core, move why: str) {
 }
 
 fn Core.failed(mut c: Core, text: str) {
+    // The state of some pane is more than the server can send at once. A replay of its screen is less.
+    if !(c.client.connection is .Attached) && !c.plain && text.contains("native checkpoint") { c.plain = true; c.retry = true; return }
     if c.client.connection is .Attached { c.say(.Failure, text) } else { c.client.connection = .Ended { why: text.clone() } }
 }
 

@@ -43,10 +43,6 @@ pub const DO_ARRANGEMENT_REPLACE: u8 = 46
 pub const DO_SESSION_KILL: u8 = 55
 pub const DO_ARRANGEMENT_LOCK: u8 = 77
 
-/// The pixels the server gives a cell when no client says otherwise.
-priv const CELL_W: f64 = 8.0
-priv const CELL_H: f64 = 16.0
-
 /// Which session to attach to.
 pub enum Target {
     /// The one used last.
@@ -128,11 +124,15 @@ pub fn ask_history(mut out: std.bytes.Bytes, p: bphux.state.PaneId, gen: Generat
 
 pub fn detach(mut out: std.bytes.Bytes) { put_frame(mut out, DETACH, b"") }
 
-pub fn resize_pane(mut out: std.bytes.Bytes, p: bphux.state.PaneId, cols: u16, rows: u16) {
+pub fn resize_pane(mut out: std.bytes.Bytes, p: bphux.state.PaneId, cols: u16, rows: u16, cell: Option<(u64, u64)>) {
     let body = std.bytes.Bytes.new()
     put_field(mut body, 1, pane_bytes(p))
     put_field(mut body, 2, be(cols.to_u64(), 2))
     put_field(mut body, 3, be(rows.to_u64(), 2))
+    if cell is .Some((w, h)) {
+        put_field(mut body, 4, be(w, 2))
+        put_field(mut body, 5, be(h, 2))
+    }
     put_frame(mut out, RESIZE_TERMINAL, body)
 }
 
@@ -182,9 +182,10 @@ pub fn apply_paste(mut out: std.bytes.Bytes, request: u32, operation: [u8], p: b
 }
 
 /// The middle of the cell, in the server's pixels.
-pub fn send_mouse(mut out: std.bytes.Bytes, p: bphux.state.PaneId, m: bphux.state.Mouse) {
-    let x = (m.col.to_f64() + 0.5) * CELL_W
-    let y = (m.row.to_f64() + 0.5) * CELL_H
+pub fn send_mouse(mut out: std.bytes.Bytes, p: bphux.state.PaneId, m: bphux.state.Mouse, cell: Option<(u64, u64)>) {
+    let (w, h) = cell ?? (8, 16)
+    let x = (m.col.to_f64() + 0.5) * w.to_f64()
+    let y = (m.row.to_f64() + 0.5) * h.to_f64()
     mouse_at(mut out, p, m, x, y)
 }
 

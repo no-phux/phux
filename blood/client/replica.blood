@@ -53,6 +53,8 @@ pub struct Replica {
     pub older: Option<Older> = .None,
     pub closed: bool,
     pub stale_frames: u64,
+    /// The pixels of a cell that the server was told last.
+    cell: (u64, u64),
 }
 
 pub fn Replica.new(cols: u64, rows: u64) -> Replica {
@@ -67,6 +69,7 @@ pub fn Replica.new(cols: u64, rows: u64) -> Replica {
         failure: "",
         closed: false,
         stale_frames: 0,
+        cell: (8, 16),
     }
 }
 
@@ -141,6 +144,7 @@ pub fn Replica.apply(mut r: Replica, kind: u8, body: [u8]) {
 /// Shows the screen that `sent` draws.
 fn Replica.replay(mut r: Replica, sent: [u8]) {
     let next = blank(r.size.0, r.size.1)
+    next.pixel_size = pixels(r.size.0, r.size.1, r.cell)
     next.feed(sent)
     if next.modes.screen is .Primary {
         let whole = keep_history(mut r.screen, next, sent)
@@ -200,6 +204,23 @@ pub fn Replica.text(r: Replica) -> str {
     }
     out
 }
+
+/// The server was told that a cell has so many pixels.
+pub fn Replica.set_cell(mut r: Replica, cell: (u64, u64)) {
+    r.cell = cell
+    r.screen.pixel_size = pixels(r.screen.rows(), r.screen.cols(), cell)
+}
+
+/// Drops the oldest picture there is.
+pub fn Replica.drop_picture(mut r: Replica) {
+    let store: view vt.KittyGraphicsStore = r.screen.sink.kitty
+    if store.images.is_empty() { return }
+    let id = store.images[0].id
+    let _ = r.screen.sink.kitty.execute(std.bytes.of_str("a=d,d=I,i=$id,q=2"), 0, 0, 0, vt.RowId.new(0), r.screen.is_alt_screen(), r.screen.size(), .None)
+}
+
+/// Whether the pixels of a picture are still to come. `count` is its store's count of its changes.
+pub fn Replica.awaits(_r: Replica, _image: u32, _count: u64) -> bool { false }
 
 /// Whether `screen` holds something to draw.
 pub fn Replica.drawable(r: Replica) -> bool { r.gen.bootstrap != 0 && !(r.phase is .Waiting) }
