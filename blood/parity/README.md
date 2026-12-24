@@ -33,7 +33,7 @@ Those are with libghostty in the server. With [the Blood engine](../ghostty) the
 
 ## phux's own end-to-end tests
 
-21 of 22 pass with the Blood client in the Rust UI's place, unchanged.
+22 of 22 pass with the Blood client in the Rust UI's place, unchanged.
 
 | Test | Result |
 |---|---|
@@ -47,7 +47,7 @@ Those are with libghostty in the server. With [the Blood engine](../ghostty) the
 | `clipboard_e2e::a_copy_reaches_the_attached_terminal_and_a_denied_paste_names_the_policy` | pass |
 | `clipboard_e2e::an_allowed_paste_prints_what_the_attached_terminal_answers` | pass |
 | `cursor_color_e2e::a_program_cursor_colour_reaches_the_host_and_detach_resets_it` | pass |
-| `ending_signals_e2e::a_signal_right_after_the_entry_gives_the_terminal_back` | **fail** |
+| `ending_signals_e2e::a_signal_right_after_the_entry_gives_the_terminal_back` | pass |
 | `fleet_sidebar_e2e::deferred_peer_sweep_still_describes_the_spaces_roster` | pass |
 | `ghostty_theme_e2e::an_installed_ghostty_theme_paints_the_chrome` | pass |
 | `notice_expiry_e2e::a_notice_expires_while_a_pane_keeps_printing` | pass |
