@@ -11,7 +11,7 @@ test "requests come one at a time, in order, and are answered by number" {
     let t = Talk {}
     assert hears(mut t, "{\"type\":\"request\",\"id\":1,").is_empty()
     std.test.assert_eq("in two parts", hears(mut t, "\"effect\":{\"effect\":\"read_panes\"}}\n"), "panes.read")
-    std.test.assert_eq("answer", t.well("{\"kind\":\"focused\"}"), "{\"type\":\"reply\",\"id\":1,\"result\":{\"status\":\"success\",\"value\":{\"kind\":\"focused\"}}}\n")
+    std.test.assert_eq("answer", t.answer("{\"status\":\"success\",\"value\":{\"kind\":\"focused\"}}"), "{\"type\":\"reply\",\"id\":1,\"result\":{\"status\":\"success\",\"value\":{\"kind\":\"focused\"}}}\n")
     std.test.assert_eq("next", hears(mut t, "{\"type\":\"request\",\"id\":2,\"effect\":{\"effect\":\"notify\",\"message\":\"hi\"}}\n"), "client.notify")
     std.test.assert_eq("no", t.answer(unmet(.Refused, "a \"b\"")), "{\"type\":\"reply\",\"id\":2,\"result\":{\"status\":\"refused\",\"reason\":\"a \\\"b\\\"\"}}\n")
     assert t.ended() == "child exited without complete"

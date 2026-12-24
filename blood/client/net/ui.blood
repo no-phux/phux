@@ -70,7 +70,7 @@ fn Ui.open() -> Ui needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let layers = config_layers(mut problems)
     let none: Vec<bphux.state.Plugin> = []
     let theme = theme_of(layers, none, var("PHUX_BIN").is_empty(), mut problems)
-    let ui = Ui { layers: layers.clone(), input: bphux.input.Input.layered(layers), look: Look.open(layers, theme), state: state_dir(), jobs: Jobs.new(), settings: read_settings(layers) }
+    let ui = Ui { layers: layers.clone(), input: bphux.input.Input.new(layers), look: Look.open(layers, theme), state: state_dir(), jobs: Jobs.new(), settings: read_settings(layers) }
     problems.append_move(std.mem.take(mut ui.input.problems))
     problems.append_move(ui.look.screen.look.icon_problems.clone())
     ui.input.problems = move problems

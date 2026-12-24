@@ -28,8 +28,6 @@ pub fn Key.bytes(k: Key) -> std.bytes.Bytes {
     b
 }
 
-pub fn Key.is_zero(k: Key) -> bool { k.hi == 0 && k.lo == 0 }
-
 pub fn Key.text(k: Key) -> str { base32(k.bytes()) }
 
 /// Bytes as 2.0's JSON has keys and digests: base32 in lower case, without padding.

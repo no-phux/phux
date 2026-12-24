@@ -125,6 +125,6 @@ test "a right click opens the pane's menu for the pane under it" {
 }
 
 test "with the mouse left to the terminal nothing turns it on" {
-    assert Input.new("").modes_on().contains("\x1b[?1002h")
-    assert !Input.new("[defaults]\nmouse = false").modes_on().contains("1002")
+    assert Input.new([]).modes_on().contains("\x1b[?1002h")
+    assert !Input.new(["[defaults]\nmouse = false"]).modes_on().contains("1002")
 }

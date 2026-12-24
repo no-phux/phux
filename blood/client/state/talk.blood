@@ -182,9 +182,6 @@ fn wrong(e: Effect) -> Option<str> {
     }
 }
 
-/// The line that answers the open request well. `value` is a JSON object with its `kind`.
-fn Talk.well(mut t: Talk, value: str) -> str { t.answer("{\"status\":\"success\",\"value\":${value}}") }
-
 /// The result that says why not, for the reply and for the log.
 fn unmet(how: Unmet, why: str) -> str {
     let word = match how { .Cancelled => "cancelled", .Unsupported => "unsupported", .Refused => "refused", .Stale => "stale", .UnknownDelivery => "unknown_delivery" }

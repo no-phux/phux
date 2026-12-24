@@ -114,12 +114,9 @@ fn laid_over(base: toml.Value, top: toml.Value) -> toml.Value {
     .Table { entries: out }
 }
 
-/// The look for a config file's text and a terminal.
-pub fn Look.read(text: str, outer: Outer) -> Look { Look.layered([text.clone()], outer) }
-
-/// The same for a config that extends others: their texts, oldest first. One that does not parse is
+/// The look for a terminal and a config: its text and those it extends, oldest first. One that does not parse is
 /// left out.
-pub fn Look.layered(layers: Vec<str>, outer: Outer) -> Look {
+pub fn Look.read(layers: Vec<str>, outer: Outer) -> Look {
     let v = parsed(SHIPPED) ?? empty_table()
     for text in layers { if parsed(text) is .Some(top) { v = laid_over(v, top) } }
     let theme = Theme.chosen(outer)

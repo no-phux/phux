@@ -18,7 +18,7 @@ fn Rig.new(config: str) -> Rig {
     core.client.tabs.push(bphux.state.Tab { id: [2], root: leaf(3), focus: pid(3) })
     core.client.session = bphux.state.SessionRow { id: 1, name: "one" }
     core.client.sessions = [bphux.state.SessionRow { id: 1, name: "one" }, bphux.state.SessionRow { id: 2, name: "two" }]
-    let screen = bphux.screen.Screen.new("", bphux.screen.Outer {})
+    let screen = bphux.screen.Screen.new([], bphux.screen.Outer {})
     for n in [1u32, 2, 3] {
         let r = bphux.Replica.new(40, 24)
         r.gen.bootstrap = 1
@@ -28,7 +28,7 @@ fn Rig.new(config: str) -> Rig {
     for t in screen.placed(core.client) {
         for i in 0..3u64 { if core.client.panes[i].id == t.pane { core.client.panes[i].replica.screen.resize(t.rect.h, t.rect.w) } }
     }
-    Rig { core, screen, input: Input.new(config) }
+    Rig { core, screen, input: Input.new([config.clone()]) }
 }
 
 /// There is no server here, so no layout for a change to be made to.

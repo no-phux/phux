@@ -59,7 +59,7 @@ test "the machine's button goes round all machines that have agents" {
 
 test "an agent on another machine is led by the machine's name" {
     let a = Agent { pane: bphux.state.PaneId { host: "edge", id: 4 }, place: "site", name: "druid", state: .Working }
-    let s = Screen.new("", Outer {})
+    let s = Screen.new([], Outer {})
     let f = Frame.new(24, 1)
     draw_agent(mut f, s.look.theme, a, 0, 0, 24, vt.Style.default())
     assert f.row_text(0) == "◔ edge site        druid"

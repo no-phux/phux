@@ -252,3 +252,9 @@ fn shares_in(l: Layout, mut out: Vec<u64>) {
 fn same(a: View, b: View) -> bool {
     a.view == b.view && a.live == b.live && a.session == b.session && a.tabs == b.tabs && a.blocks == b.blocks && a.closes == b.closes && a.left == b.left
 }
+
+/// Any tab as it would come up here. `.None` when it is not here or all of it is closing.
+pub fn Own.screen_in(o: Own, v: View, tab: Key) -> Option<Screen> {
+    let now = o.now_in(v, tab)?
+    .Some(o.draw(v, now))
+}

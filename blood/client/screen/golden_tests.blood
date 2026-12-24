@@ -137,7 +137,7 @@ fn staged(s: Scene) -> Vec<str> {
     if s.light { outer.background = .Some(house_look(false).ground) }
     if s.themed { outer.theme = Palette.read(THEME_FILE, false) }
     if s.over == .Feeds { config = config.replace("right = [", FEEDS) }
-    let screen = Screen.new(config, outer)
+    let screen = Screen.new([config.clone()], outer)
     let c = bphux.state.Client.new(s.cols, s.rows)
     c.connection = .Attached
     c.session = bphux.state.SessionRow { id: 1, name: "work" }

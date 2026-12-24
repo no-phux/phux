@@ -49,11 +49,6 @@ pub fn Own.answered(mut o: Own, v: View, request: u32, done: Option<Applied>) {
     o.settle(v)
 }
 
-/// Gives the keyboard to a block as soon as it is here, unless the person goes somewhere else first.
-pub fn Own.focus_when_here(mut o: Own, v: View, block: Key) {
-    if !o.focus(v, block) { o.wish = .Some(.Block { block, by: .None, first: false }) }
-}
-
 /// Draws the divider between two blocks at `share`, only here. It ends when the layout says the same
 /// or nothing is left on one side of it.
 pub fn Own.set_divider(mut o: Own, v: View, a: Key, b: Key, share: u64) {

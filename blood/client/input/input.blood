@@ -38,11 +38,8 @@ pub struct Input {
     now_ns: u64 = 0,
 }
 
-/// `config` is the text of config.toml, empty when there is none.
-pub fn Input.new(config: str) -> Input { Input.layered([config.clone()]) }
-
-/// The same for a config that extends others, oldest first.
-pub fn Input.layered(layers: [str]) -> Input {
+/// `layers` are the texts of config.toml and of those it extends, oldest first.
+pub fn Input.new(layers: [str]) -> Input {
     let map = Keymap.read(layers)
     let problems = std.mem.take(mut map.problems)
     let remaps = read_copy_keys(map.copy_rows, mut problems)
@@ -53,7 +50,7 @@ pub fn Input.layered(layers: [str]) -> Input {
 
 /// The same person with a config read again: new keys, while what was typed and visited is kept.
 pub fn Input.reload(mut i: Input, layers: [str]) {
-    let new = Input.layered(layers)
+    let new = Input.new(layers)
     i.problems = std.mem.take(mut new.problems)
     i.copy_keys = std.mem.replace(mut new.copy_keys, CopyKeys {})
     i.map = std.mem.replace(mut new.map, Keymap.read([]))

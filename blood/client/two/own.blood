@@ -138,13 +138,7 @@ pub fn Own.screen(o: Own, v: View) -> Option<Screen> {
     .Some(s)
 }
 
-/// Any tab as it would come up here. `.None` when it is not here or all of it is closing.
-pub fn Own.screen_in(o: Own, v: View, tab: Key) -> Option<Screen> {
-    let now = o.now_in(v, tab)?
-    .Some(o.draw(v, now))
-}
-
-/// The same with every spot of it, also while one is zoomed.
+/// Any tab as it would come up here, with every spot of it, also while one is zoomed.
 pub fn Own.whole_tab(o: Own, v: View, tab: Key) -> Option<Screen> {
     let now = o.now_in(v, tab)?
     let zoomed = now.zoomed

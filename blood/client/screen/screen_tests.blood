@@ -49,7 +49,7 @@ fn draw_to(mut s: Screen, mut t: vt.Terminal, c: bphux.state.Client) -> u64 {
 }
 
 test "two panes with a sidebar and the bar on top" {
-    let s = Screen.new("", Outer {})
+    let s = Screen.new([], Outer {})
     let c = two_panes(80, 12)
     c.sidebar = true
     let t = s.look.theme
@@ -69,7 +69,7 @@ test "two panes with a sidebar and the bar on top" {
 
 test "no cursor shape is drawn until it may be, and then the program's" {
     let c = two_panes(80, 12)
-    let s = Screen.new("", Outer {})
+    let s = Screen.new([], Outer {})
     s.shapes = false
     let out = std.bytes.Bytes.new()
     s.draw(c, NOON, mut out)
@@ -82,7 +82,7 @@ test "no cursor shape is drawn until it may be, and then the program's" {
 }
 
 test "drawing twice writes nothing, and typing one letter writes little" {
-    let s = Screen.new("", Outer {})
+    let s = Screen.new([], Outer {})
     let term = vt.Terminal.new(12, 80)
     let c = two_panes(80, 12)
     let _ = draw_to(mut s, mut term, c)
@@ -97,7 +97,7 @@ test "drawing twice writes nothing, and typing one letter writes little" {
 }
 
 test "a wide character cut by a pane's edge is a blank" {
-    let s = Screen.new("", Outer {})
+    let s = Screen.new([], Outer {})
     let c = two_panes(21, 8)
     // The left pane is ten columns; its terminal still has eleven.
     c.panes[0] = pane_with(1, 11, 5, "\x1b[44m123456789日")
@@ -113,7 +113,7 @@ test "a terminal smaller than its pane is centered" {
 }
 
 test "the mouse finds what is drawn" {
-    let s = Screen.new("", Outer {})
+    let s = Screen.new([], Outer {})
     let c = two_panes(80, 12)
     c.sidebar = true
     assert s.hit(c, 21, 0) == .Tab { index: 0 }
@@ -127,7 +127,7 @@ test "the mouse finds what is drawn" {
 }
 
 test "an ended pane says how it ended" {
-    let s = Screen.new("", Outer {})
+    let s = Screen.new([], Outer {})
     let c = two_panes(80, 12)
     c.panes[1].ended = .Some(bphux.state.Ended { status: .Some(3) })
     let f = s.frame(c, NOON)
@@ -138,7 +138,7 @@ test "an ended pane says how it ended" {
 }
 
 test "a notice and a pending key lie over the bar's right end" {
-    let s = Screen.new("", Outer {})
+    let s = Screen.new([], Outer {})
     let c = two_panes(80, 12)
     c.notices.push(bphux.state.Notice { level: .Info, text: "copied", until_ns: 0 })
     c.pending = "C-a"
@@ -149,7 +149,7 @@ test "a notice and a pending key lie over the bar's right end" {
 
 test "every size can be drawn" (seed: u64) {
     let t = std.tape.fresh(seed)
-    let s = Screen.new("[sidebar]\nrail = true\nposition = \"${if t.pick(2) == 0 { "left" } else { "right" }}\"", Outer {})
+    let s = Screen.new(["[sidebar]\nrail = true\nposition = \"${if t.pick(2) == 0 { "left" } else { "right" }}\""], Outer {})
     let cols = 1 + t.pick(120)
     let rows = 1 + t.pick(30)
     let term = vt.Terminal.new(rows, cols)
@@ -165,7 +165,7 @@ test "every size can be drawn" (seed: u64) {
 }
 
 test "copy mode marks its cells and says what is selected" {
-    let s = Screen.new("", Outer {})
+    let s = Screen.new([], Outer {})
     let c = two_panes(80, 12)
     c.copy = .Some(bphux.state.Copy { pane: bphux.state.PaneId.local(2), cursor: bphux.state.Pos { row: 0, col: 4 }, anchor: .Some(bphux.state.Pos { row: 0, col: 1 }) })
     let f = s.frame(c, NOON)
@@ -184,7 +184,7 @@ test "a search that finds nothing says so" {
 }
 
 test "panes that share their input say so" {
-    let s = Screen.new("[sidebar]\nrail = false", Outer {})
+    let s = Screen.new(["[sidebar]\nrail = false"], Outer {})
     let c = two_panes(80, 12)
     c.sync_panes = true
     let f = s.frame(c, NOON)
@@ -192,7 +192,7 @@ test "panes that share their input say so" {
 }
 
 test "the sidebar's filter lists who it says, and its cursor stops where a press would work" {
-    let s = Screen.new("", Outer {})
+    let s = Screen.new([], Outer {})
     let c = bphux.state.Client.new(100, 24)
     c.connection = .Attached
     c.sidebar = true
@@ -236,4 +236,17 @@ test "the sidebar lists the session used last on top when the config says so" {
     assert names_of(c) == ["never", "old", "nor this", "new"] && side_data(c).current == 1
     c.recent_first = true
     assert names_of(c) == ["new", "old", "never", "nor this"] && side_data(c).current == 1
+}
+
+/// The frame `draw` would show, for tests and snapshots.
+pub fn Screen.frame(mut s: Screen, c: bphux.state.Client, local_secs: i64) -> view Frame {
+    s.compose(c, local_secs)
+    s.next
+}
+
+/// One row as text, trailing blanks kept.
+pub fn Frame.row_text(f: Frame, y: u64) -> str {
+    let out = ""
+    for x in 0..f.cols { out.push(f.text_at(x, y)) }
+    out
 }

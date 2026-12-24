@@ -169,7 +169,7 @@ test "a new session is asked for as on the Rust side" {
 test "what a server says of a connection and a view is read" {
     provide { std.sys.Host } {
         let w = welcome(body_of("HELLO_OK"))?
-        assert w.host == HOST && w.client == 4 && !w.server.is_zero()
+        assert w.host == HOST && w.client == 4 && w.server != Key {}
         let o = opened(body_of("VIEW_OPENED"))?
         assert o == Opened { request: 9, stream: 3, events: .None }
         let list = std.bytes.Bytes.new()
@@ -186,7 +186,7 @@ test "what a server says of a connection and a view is read" {
 test "a session is read as the server has it" {
     provide { std.sys.Host } {
         let r = read_view(bphux.field(body_of("SESSION_VIEW"), 4) ?? b"")?
-        assert r.host == HOST && r.view == 40 && r.live == 9 && !r.server.is_zero()
+        assert r.host == HOST && r.view == 40 && r.live == 9 && r.server != Key {}
         assert r.session.key == ONES && r.session.name == "work" && r.session.tabs.len() == 2 && r.session.directory == "/work"
         let t: view Tab = r.tabs[0]
         assert t.name == "build" && t.locked && t.revision == 3

@@ -12,7 +12,7 @@ struct Desk { s: Screen, c: bphux.state.Client, outer: vt.Terminal, wrote: str }
 
 /// Panes 1 and 2 side by side at 40 by 20 cells of 8 by 16 pixels, on a terminal that shows pictures.
 fn desk() -> Desk {
-    let s = Screen.new("", Outer {})
+    let s = Screen.new([], Outer {})
     let outer = vt.Terminal.new(12, 80)
     outer.pixel_size = .Some(vt.PixelSize.new(640, 192))
     Desk { s, c: two_panes(80, 12), outer, wrote: "" }

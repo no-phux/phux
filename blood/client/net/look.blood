@@ -20,7 +20,7 @@ fn Look.open(layers: Vec<str>, theme: Option<bphux.screen.Palette>) -> Look need
     let locale = std.sys.Env.var_non_empty("LC_ALL") ?? std.sys.Env.var_non_empty("LC_CTYPE") ?? var("LANG")
     let outer = bphux.screen.Outer.from_env(var("NO_COLOR"), var("TERM"), var("COLORTERM"), locale, var("COLORFGBG"))
     outer.theme = theme
-    let screen = bphux.screen.Screen.layered(layers, outer)
+    let screen = bphux.screen.Screen.new(layers, outer)
     screen.shapes = false
     screen.pictures.ties = ties_pictures(var("TERM_PROGRAM"), var("KONSOLE_VERSION"))
     Look { screen, outer, config: layers.clone(), title: config_word(layers, "chrome", "title") ?? TITLE }
@@ -46,7 +46,7 @@ fn Look.reload(mut l: Look, layers: Vec<str>, theme: Option<bphux.screen.Palette
     l.outer.theme = theme
     l.config = layers.clone()
     l.title = config_word(layers, "chrome", "title") ?? TITLE
-    l.screen.restyle_layers(layers, l.outer)
+    l.screen.restyle(layers, l.outer)
 }
 
 /// What the which-key list and the help page say.
@@ -59,7 +59,7 @@ fn Look.keys(mut l: Look, i: bphux.input.Input) {
 fn Look.color(mut l: Look, background: bool, c: Option<bphux.screen.Rgb>) {
     if c == (if background { l.outer.background } else { l.outer.foreground }) { return }
     if background { l.outer.background = c } else { l.outer.foreground = c }
-    l.screen.restyle_layers(l.config, l.outer)
+    l.screen.restyle(l.config, l.outer)
 }
 
 /// The terminal's foreground and background, three bytes each, once it has told both.

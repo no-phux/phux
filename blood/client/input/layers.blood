@@ -5,7 +5,7 @@ namespace bphux.input
 /// Files below the config itself may nest this deep.
 const MAX_DEPTH: u64 = 4
 
-/// The texts at and under `path`, the oldest first, for `Input.layered`. A missing config is an empty
+/// The texts at and under `path`, the oldest first, for `Input.new`. A missing config is an empty
 /// one. A layer that cannot be read is named in `problems` and left out.
 pub fn read_layers(path: str, mut problems: Vec<str>) -> Vec<str> needs { std.sys.Fs } {
     let out: Vec<str> = []

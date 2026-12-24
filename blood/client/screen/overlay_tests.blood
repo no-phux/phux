@@ -17,7 +17,7 @@ fn covered(o: bphux.state.Overlay, cols: u64, rows: u64) -> Vec<str> {
     let f = Frame.new(cols, rows)
     f.clear(cols, rows)
     let c = bphux.state.Client.new(cols, rows)
-    draw_overlay(mut f, Look.read("", Outer {}), key_rows(), c, Tiling.new(), bphux.state.Rect { x: 0, y: 0, w: cols, h: rows }, 0, o)
+    draw_overlay(mut f, Look.read([], Outer {}), key_rows(), c, Tiling.new(), bphux.state.Rect { x: 0, y: 0, w: cols, h: rows }, 0, o)
     lines_of(f)
 }
 
@@ -73,9 +73,9 @@ test "overlays match the Rust client's" {
     bad.push(differences("rename", covered(.Prompt { ask: .RenameTab, text: "edit", cursor: 4, selected: true }, 80, 12), golden_rename()))
     let card = Frame.new(70, 16)
     card.clear(70, 16)
-    let keys = Screen.new("", Outer {})
+    let keys = Screen.new([], Outer {})
     keys.keys = key_rows()
-    draw_card(mut card, Look.read("", Outer {}), bphux.state.Rect { x: 0, y: 0, w: 70, h: 16 }, WELCOME, keys.welcome(true), "")
+    draw_card(mut card, Look.read([], Outer {}), bphux.state.Rect { x: 0, y: 0, w: 70, h: 16 }, WELCOME, keys.welcome(true), "")
     bad.push(differences("card", lines_of(card), golden_card()))
     provide { std.os.Libc } { let _: Option<()> = try std.os.eprint(bad) }
     assert bad == ""
@@ -102,7 +102,7 @@ test "every overlay fits any screen" (seed: u64) {
     let t = std.tape.fresh(seed)
     let cols = 1 + t.pick(100)
     let rows = 1 + t.pick(30)
-    let s = Screen.new("", Outer { depth: [Depth.True, .Palette256, .Named16, .Mono][t.pick(4)] })
+    let s = Screen.new([], Outer { depth: [Depth.True, .Palette256, .Named16, .Mono][t.pick(4)] })
     s.keys = key_rows()
     let c = two_panes(cols, rows)
     let term = vt.Terminal.new(rows, cols)
@@ -126,7 +126,7 @@ test "a sheet's lines are broken by cells and none is cut" {
     std.test.assert_eq("narrow", std.text.join(broken("日a", 1), "|"), "日|a")
     std.test.assert_eq("joined", std.text.join(broken("e\u{301}e\u{301}", 1), "|"), "e\u{301}|e\u{301}")
     assert broken("", 4) == [""]
-    let s = Screen.new("", Outer {})
+    let s = Screen.new([], Outer {})
     let c = two_panes(80, 24)
     let lines: Vec<str> = []
     for i in 0..40u64 { lines.push("line ${i}") }
@@ -148,7 +148,7 @@ fn cells_for(s: Screen, c: bphux.state.Client, want: Hit) -> (u64, u64, u64) {
 }
 
 test "a click finds a menu's rows and a question's buttons" {
-    let s = Screen.new("[sidebar]\nrail = false", Outer {})
+    let s = Screen.new(["[sidebar]\nrail = false"], Outer {})
     let c = two_panes(80, 24)
     c.overlay = .Some(menu_of(6, "pane"))
     let first = cells_for(s, c, .Row { index: 0 })
@@ -171,7 +171,7 @@ test "a click finds a menu's rows and a question's buttons" {
 }
 
 test "the welcome card names the keys that are bound" {
-    let s = Screen.new("", Outer {})
+    let s = Screen.new([], Outer {})
     s.keys = key_rows()
     assert s.welcome(true) == [
         "This session stays alive when you leave.", "", "  C-a d      leave", "  C-a :      commands", "", "  ● needs you  ◔ working",
@@ -181,7 +181,7 @@ test "the welcome card names the keys that are bound" {
 }
 
 test "a click finds the path under it" {
-    let look = Look.read("", Outer {})
+    let look = Look.read([], Outer {})
     let area = bphux.state.Rect { x: 0, y: 0, w: 80, h: 18 }
     let o = listing(6, 0)
     // Its rows start under the search, from "../".
@@ -199,7 +199,7 @@ test "a click finds the path under it" {
 test "the path list's box does not shrink while someone types, and starts anew when opened again" {
     let c = bphux.state.Client.new(80, 30)
     c.connection = .Attached
-    let s = Screen.new("", Outer {})
+    let s = Screen.new([], Outer {})
     c.overlay = .Some(listing(6, 0))
     let tall = box_foot(s.frame(c, 0))
     c.overlay = .Some(listing(1, 0))

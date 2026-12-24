@@ -142,7 +142,7 @@ test "characters the pane's server keeps apart stay in their cells on a terminal
     let p = pane_with(1, 12, 4, "\x1b[?2027l${text}")
     c.panes.push(p)
     c.tabs = [tab_of("", leaf_of(1), 1)]
-    let screen = Screen.new("[status]\nposition = \"bottom\"\n[sidebar]\nenabled = false\n", Outer {})
+    let screen = Screen.new(["[status]\nposition = \"bottom\"\n[sidebar]\nenabled = false\n"], Outer {})
     let now = screen.frame(c, 0)
     let was = Frame.new(12, 6)
     for y in 0..5 { let _ = was.write(0, y, 12, "nnnnnnnnnnnn", vt.Style.default()) }

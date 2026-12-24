@@ -130,13 +130,6 @@ pub fn Frame.text_at(f: Frame, x: u64, y: u64) -> str {
     if glyph == TAIL { "" } else { std.text.from_scalar(glyph) }
 }
 
-/// One row as text, trailing blanks kept.
-pub fn Frame.row_text(f: Frame, y: u64) -> str {
-    let out = ""
-    for x in 0..f.cols { out.push(f.text_at(x, y)) }
-    out
-}
-
 /// Writes a cell of one column. A double-width character half covered by it loses the other half.
 pub fn Frame.put(mut f: Frame, x: u64, y: u64, glyph: u32, style: vt.Style) {
     if x >= f.cols || y >= f.rows { return }

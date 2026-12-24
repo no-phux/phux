@@ -90,7 +90,7 @@ test "a popup of this client is there for as long as it exists" {
     w.focus(left)
     assert w.focused() == .Some(ours)
     assert w.show(h.tab(other))
-    w.own.focus_when_here(w.view(), right)
+    w.focus(right)
     assert w.screen().tab == .Some(h.tab(right)) && w.screen().focus == ours
     assert w.look(.Left) is .None
     assert !w.zoom(true)
