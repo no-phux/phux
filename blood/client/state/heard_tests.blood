@@ -24,6 +24,14 @@ test "a program's copy is found however its bytes arrive" {
     assert found(["\x1b]52;;aGk=\x07\x1b]52;pc;aGk=\x07"]) == ["hi", "hi"]
 }
 
+test "a program that asks for a block is told from one that asks for nothing" {
+    let s = CopyScan {}
+    for (sent, block) in [("a\x1b[31m", false), ("\x1b[2", false), (" q", true), ("\x1b[1m\x1b[Hx", true), ("\x1b[6 q", false), ("\x1b[1 q", true), ("\x1b[0 q", false), ("\x1b[2 q\x1bc", false)] {
+        let _ = s.feed(std.bytes.of_str(sent))
+        assert s.block == block
+    }
+}
+
 test "reads, other selections and other sequences copy nothing" {
     assert found(["\x1b]52;c;?\x07", "\x1b]52;p;aGk=\x07", "\x1b]52;c;*\x07"]).is_empty()
     assert found(["\x1b]0;52;c;aGk=\x07", "]52;c;aGk=\x07", "\x1b]52;c;aGk=\x1b[m\x07"]).is_empty()

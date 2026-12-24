@@ -7,7 +7,7 @@ test "a tab with one pane is one row, and with more its panes are below it" {
         desk.base.Tab { index: 0, name: "single", panes: [pane_row(line, 1)] },
         desk.base.Tab { index: 1, name: "split", panes: [pane_row(line, 2), pane_row(line, 3)] },
     ]
-    f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "work", line, tabs }] }]
+    f.computers = [desk.base.Computer { name: "", up: true, stands: .Here, sessions: [desk.base.Session { name: "work", line, tabs }] }]
     let out = ""
     for r in rows(f) { out.push("${r.depth}${r.text} ") }
     assert out == "0This computer 1work 2single 2split 3p2 3p3 "
@@ -88,6 +88,28 @@ test "a double-click starts rename-pane on that row, and the list has no rename 
     assert y > at.y + 40.0
     update(mut s, f, .Rename { row: 0 }, mut out)
     assert out.asks.len() == 1
+}
+
+test "a computer says how it stands, and login is a button that does not say offline" {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    f.computers = [
+        desk.base.Computer { name: "", up: true, stands: .Here },
+        desk.base.Computer { name: "soon", up: false, stands: .Trying },
+        desk.base.Computer { name: "away", up: false, stands: .Lost },
+        desk.base.Computer { name: "lock", up: false, stands: .Login },
+        desk.base.Computer { name: "no", up: false, stands: .Refused },
+    ]
+    let text = ""
+    let login = ""
+    for r in rows(f) { if r.depth == 0 { text.push("${r.text}|"); if !r.login.is_empty() { login = r.login.clone() } } }
+    assert text == "This computer|soon trying|away lost|lock sign in|no refused|"
+    assert !text.contains("offline")
+    assert login == "lock"
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Sign { computer: login }, mut out)
+    assert out.asks[0] is .Run { act, .. } && act.name == "sign-in" && desk.base.argument(act, "name") == "lock"
 }
 
 test "two hundred panes still list, and the current one is brought into view" {
