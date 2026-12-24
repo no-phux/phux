@@ -10,11 +10,15 @@ struct Link { on: desk.base.PaneRef, shown: str, host: str = "", opens: bool, fi
 const LINES: u64 = 500
 
 fn paste(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, text: str, mut out: desk.base.Out) {
-    let whole = if f.tile(on) is .Some(t) { t.whole } else { return }
+    if f.tile(on) is .Some(t) { paste_into(mut s, on, text, t.whole, mut out) }
+}
+
+/// `whole`: its program takes a paste as a whole, and runs none of it by itself.
+pub fn paste_into(mut s: State, on: desk.base.PaneRef, text: str, whole: bool, mut out: desk.base.Out) {
     // The last line waits for Return, as if it was typed.
     let text = if whole { text.clone() } else { without_breaks(text) }
     if text.is_empty() { return }
-    if !runs(text, whole) { give(f, on, text, mut out); return }
+    if !runs(text, whole) { give(on, text, mut out); return }
     s.paste = .Some(Paste { on: on.clone(), text })
     out.asks.push(.Open { over: desk.base.Over { area: "pane", what: "paste", on: .Some(on.clone()) } })
 }
@@ -33,10 +37,9 @@ fn runs(text: str, whole: bool) -> bool {
     }
 }
 
-fn give(f: desk.base.Facts, on: desk.base.PaneRef, text: str, mut out: desk.base.Out) {
-    if f.focus != .Some(on.clone()) { out.asks.push(.Focus { on: on.clone() }) }
+fn give(on: desk.base.PaneRef, text: str, mut out: desk.base.Out) {
     out.asks.push(.Touch { on: on.clone(), touch: .Bottom })
-    out.input(on.line, .Paste { text: [b for b in std.bytes.of_str(text).view_of()] })
+    out.asks.push(.Give { on: on.clone(), text: text.clone() })
 }
 
 fn follow(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, target: ui.terminal.LinkTarget, clear: bool, mut out: desk.base.Out) {
@@ -58,7 +61,7 @@ fn full(path: str, cwd: str) -> str { if path.starts_with("/") || path.starts_wi
 fn agreed(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     let n = f.over.len()
     if n == 0 { return }
-    if f.over[n - 1].what == "paste" { if std.mem.take(mut s.paste) is .Some(p) { give(f, p.on, p.text, mut out) } }
+    if f.over[n - 1].what == "paste" { if std.mem.take(mut s.paste) is .Some(p) { give(p.on, p.text, mut out) } }
     else if s.link is .Some(l) { if edits(f, l) { edit(s, mut out) } else { open(s, mut out) } }
 }
 

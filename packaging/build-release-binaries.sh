@@ -19,6 +19,8 @@ case "$target" in
   aarch64-apple-darwin)
     rust_cpu=apple-m1
     rustflags='-C target-cpu=apple-m1'
+    # The engine needs it (tools/src/dev/blood.ts), so phux says so too.
+    export MACOSX_DEPLOYMENT_TARGET=14.4
     ;;
   *)
     phux_error "no portable release CPU baseline for $target"
@@ -34,6 +36,9 @@ if [[ -z ${GHOSTTY_DIR:-} ]]; then
   GHOSTTY_DIR="$(bun "$tools" blood-engine "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood")"
 fi
 export GHOSTTY_DIR
+if [[ $target == *-apple-darwin ]]; then
+  bash "$(dirname "${BASH_SOURCE[0]}")/check-binary-portability.sh" "$GHOSTTY_DIR/lib/libghostty-vt.a"
+fi
 # Marks a distributed artifact (phux_config::instance::BuildKind::Release). A
 # stamped server only hot-swaps into another stamped build, so a dev or
 # local build copied over the installed binary can never replace it.
@@ -45,9 +50,27 @@ if [[ ${PHUX_BUILD_CHANNEL:-stable} != stable ]]; then
   PHUX_BUILD_ANCESTORS=$(git rev-list --first-parent --max-count=512 --skip=1 "${PHUX_BUILD_SHA:?missing the $PHUX_BUILD_CHANNEL commit}")
   export PHUX_BUILD_ANCESTORS
 fi
+# The blood channel attaches with the terminal client in blood/client, which phux carries inside its
+# own executable: the archive's members, and so the installer and every updater, stay as they are.
+# An engine built elsewhere brings it along. A Mac's must be signed before it goes in.
+features=()
+if [[ ${PHUX_BUILD_CHANNEL:-stable} == blood ]]; then
+  PHUX_BLOOD_CLIENT="${PHUX_BLOOD_CLIENT:-$GHOSTTY_DIR/bin/bphux}"
+  if [[ ! -f $PHUX_BLOOD_CLIENT ]]; then
+    PHUX_BLOOD_CLIENT="$PWD/target/blood/release/bphux"
+    bun "$(dirname "${BASH_SOURCE[0]}")/../tools/main.ts" blood-client \
+      "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$PHUX_BLOOD_CLIENT"
+  fi
+  bash "$(dirname "${BASH_SOURCE[0]}")/check-binary-portability.sh" "$PHUX_BLOOD_CLIENT"
+  export PHUX_BLOOD_CLIENT
+  features=(--features phux/blood-tui)
+else
+  unset PHUX_BLOOD_CLIENT
+fi
 phux_info "release CPU baseline: target=$target rust=$rust_cpu engine=$(basename "$GHOSTTY_DIR")"
 receipt=target/release/.phux-cpu-baseline
 rm -f -- "$receipt"
-cargo build --locked --release --bin phux --bin phux-mcp
+# An empty array counts as unset in the bash of macOS.
+cargo build --locked --release --bin phux --bin phux-mcp ${features[@]+"${features[@]}"}
 printf '%s rust=%s engine=blood\n' "$target" "$rust_cpu" \
   > "$receipt"

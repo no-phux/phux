@@ -200,7 +200,7 @@ pub fn Read.join(mut r: Read, move part: Read) -> bool {
 /// What one EVENT says, as changes of a session. Nothing when it is about something else, and
 /// `Unknown` when it is one that this client cannot read.
 pub fn read_event(json: [u8]) -> Vec<Change> {
-    try { changes_in(json)? } catch { _ => [Change.Unknown] }
+    try { changes_in(json)? } catch { std.json.Bad => [Change.Unknown], std.Malformed { .. } => [Change.Unknown] }
 }
 
 /// What the server also tells of: its own lists, and what only an owner's tools show.

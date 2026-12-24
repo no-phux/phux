@@ -18,10 +18,11 @@ import { parseBloodPin } from "../dev/blood.ts";
 import { sh } from "../dev/shell.ts";
 import { applyPatches, patchFiles } from "./desk-patches.ts";
 import { trimStore } from "./desk-store.ts";
+import { withLock } from "./lock.ts";
 
 const DESKTOP = join(ROOT, "blood/desktop");
 const PATCHES = join(DESKTOP, "patches");
-const WORK = join(ROOT, "blood/.work/desk");
+export const WORK = join(ROOT, "blood/.work/desk");
 /**
  * Blood's packages that are members, and what of them no desktop needs. All come from one commit: those
  * of the last release may not fit a newer standard library.
@@ -121,16 +122,25 @@ function packages(cache: string, commit: string): void {
   writeFileSync(mark, stamp);
 }
 
-/** Puts the workspace together and runs the compiler in it. Answers its status. */
-export function desk(args: string[]): number {
+/** The pinned compiler, or the one in BLOOD. It may not be there. */
+export function compilerPath(): string {
+  return process.env["BLOOD"] ?? join(cacheDirectory(), `blood-${pinned().slice(0, 10)}`, "blood");
+}
+
+/** Does `act` while nothing else of this worktree changes or uses the workspace. */
+export function exclusively<T>(act: () => T, patience = Infinity): T {
+  mkdirSync(WORK, { recursive: true });
+  return withLock(join(WORK, "lock"), act, patience);
+}
+
+/** Puts the workspace together. */
+export function workspace(): void {
+  if (!existsSync(compilerPath())) throw new Failure(`no compiler at ${compilerPath()}; set BLOOD`);
   const commit = pinned();
-  const cache = cacheDirectory();
-  const compiler = process.env["BLOOD"] ?? join(cache, `blood-${commit.slice(0, 10)}`, "blood");
-  if (!existsSync(compiler)) throw new Failure(`no compiler at ${compiler}; set BLOOD`);
   mkdirSync(WORK, { recursive: true });
   trimStore(join(WORK, "desktop/.blood"), commit);
   trimStore(join(ROOT, "blood/client/.blood"), commit);
-  packages(cache, commit);
+  packages(cacheDirectory(), commit);
   const out = [
     "--exclude=.blood",
     "--exclude=package.lock",
@@ -141,11 +151,20 @@ export function desk(args: string[]): number {
   const client = join(WORK, "client/package.blood");
   writeFileSync(client, withMembers(readFileSync(client, "utf8")));
   cpSync(join(DESKTOP, "workspace/workspace.blood"), join(WORK, "workspace.blood"));
-  const run = Bun.spawnSync(["nice", "-n", "10", compiler, ...args], {
-    cwd: join(WORK, "desktop"),
-    // Several of these run on one machine.
-    env: { BLOOD_JOBS: "4", ...process.env },
-    stdio: ["inherit", "inherit", "inherit"],
+  // The compiler looks for it at the root of the workspace only.
+  cpSync(join(DESKTOP, "blood-lint.json"), join(WORK, "blood-lint.json"));
+}
+
+/** Runs the compiler in the workspace. Answers its status. */
+export function desk(args: string[]): number {
+  return exclusively(() => {
+    workspace();
+    const run = Bun.spawnSync(["nice", "-n", "10", compilerPath(), ...args], {
+      cwd: join(WORK, "desktop"),
+      // Several of these run on one machine.
+      env: { BLOOD_JOBS: "4", ...process.env },
+      stdio: ["inherit", "inherit", "inherit"],
+    });
+    return run.exitCode;
   });
-  return run.exitCode;
 }

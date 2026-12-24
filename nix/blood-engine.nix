@@ -75,7 +75,7 @@ let
   # The oldest systems phux supports, as in tools/src/dev/blood.ts.
   oldest =
     if stdenv.hostPlatform.isDarwin then
-      { MACOSX_DEPLOYMENT_TARGET = "11.0"; }
+      { MACOSX_DEPLOYMENT_TARGET = "14.4"; }
     else
       { BLOOD_CPU = "generic"; };
 in

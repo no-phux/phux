@@ -1,4 +1,5 @@
 import { UsageError, type Command } from "../lib/command.ts";
+import { bloodClient } from "./blood-client.ts";
 import { bloodEngine, installBlood, rollBlood } from "./blood.ts";
 import { DOCTOR_SCOPES, doctor, isDoctorScope } from "./doctor.ts";
 import { e2eAssignments, selectE2e } from "./e2e.ts";
@@ -62,6 +63,17 @@ export const commands: Record<string, Command> = {
         throw new UsageError("takes a DIRECTORY and at most one Blood TARGET, such as ios-arm64");
       }
       return bloodEngine(directory, target);
+    },
+  },
+  "blood-client": {
+    summary: "Build the Blood terminal client for a release, with the compiler under DIRECTORY.",
+    usage: "DIRECTORY FILE",
+    run(args) {
+      const [directory, file, ...rest] = args;
+      if (directory === undefined || file === undefined || rest.length > 0) {
+        throw new UsageError("takes the compiler's DIRECTORY and the FILE to write");
+      }
+      return bloodClient(directory, file);
     },
   },
   "roll-blood": {

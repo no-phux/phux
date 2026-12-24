@@ -29,8 +29,17 @@ pub struct State {
     pick: u64 = 0,
     themes: Vec<Theme> = [],
     watching: bool = false,
+    /// Changes made before their file was read. They are written once it is.
+    early: Vec<Early> = [],
     /// Keys found in a `[desktop]` table, kept until `desktop.toml` can take them.
     moved: Vec<desk.base.Edit> = [],
+}
+
+enum Early {
+    /// Those edits, of `file` or `desk`.
+    Edits { what: str, edits: Vec<desk.base.Edit> },
+    /// A command that goes by the value that is there now, which the file says.
+    Again { act: bphux.input.Named },
 }
 
 pub struct Theme {
@@ -83,6 +92,7 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
         out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "sheet" } })
         return
     }
+    if s.config_how == "waiting" { s.early.push(.Again { act: act.clone() }); return }
     let now = read_now(s).size
     let next = if act.name == "bigger-text" { now + 1 } else if act.name == "smaller-text" { now - 1 } else { SIZE_USUAL }
     let held = std.num.max(std.num.min(next, SIZE_MOST), SIZE_LEAST)
@@ -195,137 +205,6 @@ fn bind_key(mut s: State, f: desk.base.Facts, act: bphux.input.Named, mut out: d
     write_desk(mut s, f, [set_string("keys.${name}", spell)], mut out)
 }
 
-fn write_config(mut s: State, f: desk.base.Facts, edits: [desk.base.Edit], mut out: desk.base.Out) {
-    let all = edits.to_vec()
-    all.push(drop_key("desktop"))
-    ask_save(mut s, f, "file", all, mut out)
-}
-
-fn write_desk(mut s: State, f: desk.base.Facts, edits: [desk.base.Edit], mut out: desk.base.Out) {
-    ask_save(mut s, f, "desk", edits.to_vec(), mut out)
-}
-
-fn ask_save(mut s: State, f: desk.base.Facts, what: str, edits: Vec<desk.base.Edit>, mut out: desk.base.Out) {
-    let config = what == "file"
-    let path = if config { s.path.clone() } else { s.desk_path.clone() }
-    let why = if config { blocked(s.config_how.clone(), s.config_why.clone()) } else { blocked(s.own_how.clone(), s.own_why.clone()) }
-    if path.is_empty() || !why.is_empty() {
-        s.fault = if path.is_empty() { "The settings file is not loaded yet. Wait a moment and try again." } else { why.clone() }
-        tell(f, s.fault.clone(), mut out)
-        return
-    }
-    out.asks.push(.Save { area: "settings", what: what.clone(), path, edits: edits.clone() })
-}
-
-/// Why this file must not be written, or empty when a write is safe.
-fn blocked(how: str, why: str) -> str {
-    if how == "waiting" { "The settings file is not loaded yet. Wait a moment and try again." }
-    else if how == "broken" { why.clone() }
-    else { "" }
-}
-
-pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
-    match move news {
-        .Ran { what, status, out: text, err } => {
-            if what == "path" {
-                let path = text.trim()
-                if status != .Some(0) || path.is_empty() {
-                    s.fault = "Could not find the settings file. ${err} Run `phux config path` and try again."
-                    tell(f, s.fault.clone(), mut out)
-                    return
-                }
-                s.path = path.clone()
-                s.desk_path = beside(path, "desktop.toml")
-                out.asks.push(.Watch { area: "settings", what: "file", path: s.path.clone() })
-                out.asks.push(.Watch { area: "settings", what: "desk", path: s.desk_path.clone() })
-                out.asks.push(.Exec { area: "settings", what: "themes", args: ["phux", "theme", "list", "--json"], cwd: "" })
-            } else if what == "themes" { ask_themes(text, mut out) }
-        },
-        .Loaded { what, text, fault } => {
-            if what == "file" || what == "desk" { got_file(mut s, f, what, text, fault, mut out) }
-            else if what.starts_with("theme:") { got_theme(mut s, what[6..].clone(), text ?? "") }
-        },
-        .Saved { what, text, fault } => got_save(mut s, f, what, text, fault, mut out),
-        .Shut { .. } => {},
-        .Due { .. } => {},
-    }
-}
-
-fn got_file(mut s: State, f: desk.base.Facts, what: str, text: Option<str>, fault: str, mut out: desk.base.Out) {
-    let config = what == "file"
-    let seen = if config { s.seen_config.clone() } else { s.seen_own.clone() }
-    let how = if config { s.config_how.clone() } else { s.own_how.clone() }
-    if text is .Some(body) && body == seen && !seen.is_empty() && how == "held" { return }
-    if text is .None {
-        if fault.is_empty() {
-            if config { s.config_how = "missing"; s.config_text = ""; s.config_why = "" }
-            else { s.own_how = "missing"; s.own_text = ""; s.own_why = "" }
-            flush_moved(mut s, f, mut out)
-            return
-        }
-        let path = if config { s.path.clone() } else { s.desk_path.clone() }
-        let why = "Could not read ${path}. ${fault} The file was left as it was."
-        if config { s.config_how = "broken"; s.config_why = why.clone() }
-        else { s.own_how = "broken"; s.own_why = why.clone() }
-        s.fault = why.clone()
-        tell(f, why, mut out)
-        return
-    }
-    let body = text ?? ""
-    if config {
-        s.config_how = "held"
-        s.config_text = body.clone()
-        s.config_why = ""
-        s.seen_config = body.clone()
-        mend_desktop(mut s, f, body, mut out)
-    } else {
-        s.own_how = "held"
-        s.own_text = body.clone()
-        s.own_why = ""
-        s.seen_own = body.clone()
-        flush_moved(mut s, f, mut out)
-    }
-    show(mut s, f, mut out)
-}
-
-fn got_save(mut s: State, f: desk.base.Facts, what: str, text: str, fault: str, mut out: desk.base.Out) {
-    if !fault.is_empty() {
-        s.fault = fault.clone()
-        tell(f, fault, mut out)
-        return
-    }
-    if what == "file" {
-        s.config_how = "held"
-        s.config_text = text.clone()
-        s.config_why = ""
-        s.seen_config = text.clone()
-    } else if what == "desk" {
-        s.own_how = "held"
-        s.own_text = text.clone()
-        s.own_why = ""
-        s.seen_own = text.clone()
-    }
-    s.fault = ""
-    show(mut s, f, mut out)
-}
-
-/// A `[desktop]` table makes every installed phux reject the file. Take it out, and keep its keys.
-fn mend_desktop(mut s: State, f: desk.base.Facts, text: str, mut out: desk.base.Out) {
-    if !has_desktop(text) { return }
-    let keys = carried(text)
-    if !keys.is_empty() { s.moved = keys }
-    write_config(mut s, f, [], mut out)
-    flush_moved(mut s, f, mut out)
-}
-
-fn flush_moved(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
-    if s.moved.is_empty() { return }
-    if s.own_how != "missing" && s.own_how != "held" { return }
-    let edits = s.moved.clone()
-    s.moved = []
-    write_desk(mut s, f, edits, mut out)
-}
-
 fn show(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     let had = s.fault.clone()
     let read = read_now(s)
@@ -411,132 +290,6 @@ fn ansi_of(all: [bphux.screen.Rgb; 16]) -> [vt.Rgb; 16] {
 
 /// Whether a new window should be a shell at home, rather than what was open last.
 pub fn wants_home(text: str) -> bool { read_of("", text).start == "home" }
-
-/// What the files say. A bad line is in `fault` and that one setting stays at its usual value.
-pub struct Read {
-    pub font: str = "",
-    pub size: i64 = SIZE_USUAL,
-    pub cursor: str = "block",
-    pub scrollback: i64 = SCROLL_USUAL,
-    pub copy: bool = false,
-    pub notes: bool = true,
-    pub start: str = "last",
-    pub theme_name: str = "",
-    pub theme_file: str = "",
-    pub theme_dark: Option<bool> = .None,
-    pub ink: Option<desk.base.Ink> = .None,
-    pub keys: Vec<(desk.base.Chord, str)> = [],
-    pub fault: str = "",
-}
-
-pub fn read_of(config: str, desk: str) -> Read {
-    let r = Read {}
-    if !config.trim().is_empty() {
-        let doc = try { toml.parse(config)? } catch {
-            toml.Error { line, msg, .. } => {
-                r.fault = "Line ${line}: ${msg}. Fix that line in the file. The app keeps going."
-                return r
-            },
-        }
-        let rune = doc.get_table("rune") ?? toml.Value.Table { entries: [] }
-        let theme = doc.get_table("theme") ?? toml.Value.Table { entries: [] }
-        let defaults = doc.get_table("defaults") ?? toml.Value.Table { entries: [] }
-        let notes = doc.get_table("notifications") ?? toml.Value.Table { entries: [] }
-        r.font = rune.get_str("font-family") ?? ""
-        if rune.get("font-size") is .Some(_) {
-            if rune.get_int("font-size") is .Some(n) && n >= SIZE_LEAST && n <= SIZE_MOST { r.size = n }
-            else { r.fault = "Line ${line_of(config, "font-size")}: text size must be a number from 8 to 32. The usual size is in use." }
-        }
-        let cursor = rune.get_str("cursor-style") ?? "block"
-        if cursor == "block" || cursor == "bar" || cursor == "underline" || cursor == "program" { r.cursor = if cursor == "program" { "block" } else { cursor.clone() } }
-        else { r.fault = "Line ${line_of(config, "cursor-style")}: cursor must be block, bar or underline. Block is in use." }
-        if defaults.get("history-limit") is .Some(_) {
-            if defaults.get_int("history-limit") is .Some(n) && n >= 100 && n <= 500000 { r.scrollback = n }
-            else { r.fault = "Line ${line_of(config, "history-limit")}: scrollback must be a number. 50000 is in use." }
-        }
-        r.copy = rune.get_bool("copy-on-select") ?? false
-        let mode = notes.get_str("mode") ?? "system"
-        r.notes = mode != "off"
-        r.theme_name = theme.get_str("name") ?? ""
-        r.theme_file = theme.get_str("file") ?? ""
-    }
-    if !desk.trim().is_empty() {
-        let doc = try { toml.parse(desk)? } catch {
-            toml.Error { line, msg, .. } => {
-                r.fault = "Line ${line} of desktop.toml: ${msg}. Fix that line. The app keeps going."
-                return r
-            },
-        }
-        let start = doc.get_str("start") ?? "last"
-        r.start = if start == "home" { "home" } else { "last" }
-        let look = doc.get_str("appearance") ?? ""
-        if look == "dark" { r.theme_dark = .Some(true) } else if look == "light" { r.theme_dark = .Some(false) }
-    }
-    r
-}
-
-fn line_of(text: str, key: str) -> u64 {
-    let n: u64 = 1
-    for line in text.split("\n") {
-        if line.contains(key) { return n }
-        n += 1
-    }
-    1
-}
-
-/// Applies `edits` to `text`, keeping comments. The edge calls this on the text it just read.
-pub fn patch(text: str, edits: [desk.base.Edit]) -> str {
-    let out = text.clone()
-    for e in edits {
-        if e.drop { out = drop_path(out, e.key) }
-        else if e.as_string { out = set_path(out, e.key, e.value) }
-        else { out = set_bare(out, e.key, e.value) }
-    }
-    out
-}
-
-fn set_string(key: str, value: str) -> desk.base.Edit { desk.base.Edit { key: key.clone(), value: value.clone(), as_string: true } }
-
-fn set_value(key: str, value: str) -> desk.base.Edit { desk.base.Edit { key: key.clone(), value: value.clone() } }
-
-fn drop_key(key: str) -> desk.base.Edit { desk.base.Edit { key: key.clone(), drop: true } }
-
-fn set_path(text: str, key: str, value: str) -> str {
-    try { toml.set_string_with(text, key, value, .V1_1)? } catch { _ => text.clone() }
-}
-
-fn set_bare(text: str, key: str, value: str) -> str {
-    try { toml.set_value(text, key, value)? } catch { _ => text.clone() }
-}
-
-fn drop_path(text: str, key: str) -> str {
-    try { toml.delete_path_with(text, key, true, .V1_1)? } catch { _ => text.clone() }
-}
-
-fn has_desktop(text: str) -> bool {
-    let doc = try { toml.parse(text)? } catch { _ => return false }
-    doc.get_table("desktop") is .Some(_)
-}
-
-/// What a `[desktop]` table held that still means something: its keys, and where a window starts.
-fn carried(text: str) -> Vec<desk.base.Edit> {
-    let out: Vec<desk.base.Edit> = []
-    let doc = try { toml.parse(text)? } catch { _ => return out }
-    let desktop = doc.get_table("desktop") ?? { return out }
-    if desktop.get_str("start") is .Some(start) { out.push(set_string("start", start)) }
-    let table = desktop.get_table("keys") ?? { return out }
-    let .Table { entries } = table else { return out }
-    for e in entries {
-        let spell = match e.value { .Str(s) => s.clone(), _ => "" }
-        out.push(set_string("keys.${e.key}", spell))
-    }
-    out
-}
-
-fn beside(path: str, name: str) -> str {
-    let cut = path.rfind("/") ?? 0
-    if cut == 0 { name.clone() } else { "${path[..cut]}/${name}" }
-}
 
 fn house() -> Vec<Theme> {
     let dark = vt.Palette.default_dark()

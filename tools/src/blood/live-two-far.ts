@@ -1,7 +1,7 @@
 // The Blood client on a 2.0 server of another machine. `phux attach --ssh` keeps the link and the
 // client talks to a socket of phux's. The ssh here is a script that runs the far end of the link on
 // this machine and leaves its process id, so that the link can stall and break.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
@@ -78,6 +78,7 @@ export async function twoFarCheck(
       writeFileSync(join(desk.dir, "home", file), "PS1='$ '\n");
     }
     await desk.start();
+    await until("the server of the other machine", () => existsSync(join(home, "phux2.sock")));
     desk.run("new", "--json", "-s", PANE, "--", "/bin/sh");
     const env = `PHUX_BLOOD_TUI='${resolve(two.client)}' PHUX_SSH='${script}'`;
     keys(`clear; ${env} '${resolve(phux)}' attach --ssh far work; echo rc=$?`, "Enter");

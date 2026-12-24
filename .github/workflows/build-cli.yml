@@ -78,9 +78,14 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+      - uses: ./.github/actions/setup-bun
       - uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
+      # The blood channel's phux carries it. A commit from before that has no way to build it.
+      - name: Build the terminal client
+        if: inputs.channel == 'blood' && hashFiles('tools/src/dev/blood-client.ts') != ''
+        run: bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$GHOSTTY_DIR/bin/bphux"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: engine-${{ matrix.target }}
@@ -100,7 +105,7 @@ jobs:
     defaults:
       run:
         shell: bash
-    timeout-minutes: 45
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -197,6 +202,21 @@ jobs:
           APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
         run: bash packaging/sign-macos-desktop.sh --check-config
 
+      # phux carries the client as it is, so it is signed before phux is built. The artifact lost its
+      # executable bit.
+      - name: Sign and notarize the terminal client
+        if: runner.os == 'macOS' && inputs.channel == 'blood'
+        env:
+          APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
+          APPLE_DEVELOPER_ID_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
+          APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          [ -f "$GHOSTTY_DIR/bin/bphux" ] || exit 0
+          chmod +x "$GHOSTTY_DIR/bin/bphux"
+          bash packaging/sign-macos-desktop.sh --binaries "$GHOSTTY_DIR/bin/bphux"
+
       # Registry only: release binaries always build target/ from scratch.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -229,6 +249,13 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         run: bash packaging/pack-release.sh --id "$ID" --target "$TARGET" --bin-dir target/release --out-dir . --smoke
+
+      # Installs the archive, attaches with it on a terminal and looks at which UI runs.
+      - name: Attach with the packed Blood UI
+        if: inputs.channel == 'blood' && hashFiles('tools/src/blood/packed.ts') != ''
+        env:
+          TARGET: ${{ matrix.target }}
+        run: bun tools/main.ts blood-packed "phux-$ID-$TARGET.tar.gz"
 
       # macOS installs on every channel keep privacy grants through one
       # signed Server.app identity (docs/install.md#macos-permissions).

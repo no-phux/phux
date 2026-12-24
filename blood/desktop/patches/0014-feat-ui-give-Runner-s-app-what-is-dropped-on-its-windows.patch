@@ -7,7 +7,7 @@ Subject: [PATCH] feat(ui): give Runner's app what is dropped on its windows
 
 diff --git a/pkg/ui/app/drop.blood b/pkg/ui/app/drop.blood
 new file mode 100644
-index 0000000000000000000000000000000000000000..281b36f0de23b4c1c4f55c58fe8c26509b1deb94
+index 0000000000000000000000000000000000000000..a7863483bde99d590e7053ed531d0e49ec54c16c
 --- /dev/null
 +++ b/pkg/ui/app/drop.blood
 @@ -0,0 +1,42 @@
@@ -16,18 +16,18 @@ index 0000000000000000000000000000000000000000..281b36f0de23b4c1c4f55c58fe8c2650
 +namespace ui.app
 +
 +/// Drags kept while the app does not take them; the oldest go first.
-+const MAX_WINDOW_DROPS: u64 = 64u64
++priv const MAX_WINDOW_DROPS: u64 = 64u64
 +
 +/// A drag from another app over a window, or its drop.
 +@derive(Eq, Show)
 +pub struct WindowDrop<WinId> {
-+    window: WinId,
++    pub window: WinId,
 +    /// The point in the window, in points.
-+    x: f32,
-+    y: f32,
-+    phase: ui.DropPhase,
++    pub x: f32,
++    pub y: f32,
++    pub phase: ui.DropPhase,
 +    /// What was dropped; only with `.Done`.
-+    what: Option<ui.Dropped> = .None,
++    pub what: Option<ui.Dropped> = .None,
 +}
 +
 +/// Takes the oldest drag or drop since the last turn. Call it until there is none after each `Runner.next`,
@@ -43,12 +43,12 @@ index 0000000000000000000000000000000000000000..281b36f0de23b4c1c4f55c58fe8c2650
 +
 +/// Has `next_drop` give `d` as if a person had done it, for tests and scripts.
 +pub fn Runner.post_drop<WinId, Msg>(mut r: ui.app.Runner<WinId, Msg>, move d: ui.app.WindowDrop<WinId>) {
-+    if r.drops.len() >= MAX_WINDOW_DROPS { let _ = try r.drops.remove(0u64) }
++    if r.drops.len() >= MAX_WINDOW_DROPS && (try r.drops.remove(0u64)) is .Err(_) { return }
 +    r.drops.push(move d)
 +}
 +
 +/// Keeps an `EV_DROP` of window `ix`; false for another event.
-+fn keep_drop<WinId: std.Copy, Msg>(mut r: ui.app.Runner<WinId, Msg>, ix: u64, ev: ui.engine.HostEvent) -> bool {
++priv fn keep_drop<WinId: std.Copy, Msg>(mut r: ui.app.Runner<WinId, Msg>, ix: u64, ev: ui.engine.HostEvent) -> bool {
 +    let .Some(phase) = ui.drop_phase(ev) else { return false }
 +    r.post_drop(ui.app.WindowDrop<WinId> { window: r.live[ix].id, x: ev.a.to_f32() / 16.0, y: ev.b.to_f32() / 16.0, phase })
 +    true

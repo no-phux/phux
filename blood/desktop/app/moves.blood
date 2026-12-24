@@ -8,9 +8,6 @@ priv const MOST_UNDO: u64 = 50
 /// `frames` and `at` are what the window showed.
 struct Undo { computer: str, session: str, pane: bphux.state.PaneId, name: str, how: How, win: u32, frames: Vec<Held>, at: u64 }
 
-/// A pane to be opened.
-struct Birth { line: u32, cwd: str, argv: Vec<str> }
-
 enum How {
     Closed,
     /// It runs on out of sight. It stood on that side of that pane, or in a tab of its own.
@@ -184,19 +181,12 @@ fn App.make(mut a: App, w: u64, computer: str, session: str, cwd: str, argv: [st
     let known = a.lines.any({ l => l.computer == computer && l.core.client.sessions.any({ s => s.name == session }) })
     let at = a.windows[w].facts.at
     if !known {
-        a.windows[w].frames[at].coming = .Some(a.dial(computer, .Create { name: session.clone(), argv: argv.to_vec(), cwd: cwd.clone() }))
+        let line = a.dial(computer, .Create { name: session.clone(), argv: argv.to_vec(), cwd: cwd.clone() })
+        a.windows[w].frames[at] = a.windows[w].frames[at].with(line)
         return
     }
     a.visit(w, computer, session, .None, .Here)
-    let h = a.windows[w].frames[a.windows[w].facts.at]
-    a.births.push(Birth { line: h.coming ?? h.line, cwd: cwd.clone(), argv: argv.to_vec() })
-}
-
-/// Opens the panes that wait for their connection.
-fn App.bear(mut a: App) {
-    for b in std.mem.take(mut a.births) {
-        let n = a.numbered(b.line) ?? { a.births.push(b.clone()); continue }
-        if a.lines[n].server.left { continue }
-        if a.lines[n].core.placed { a.lines[n].core.act(.NewPaneIn { cwd: b.cwd.clone(), argv: b.argv.clone() }) } else { a.births.push(b.clone()) }
-    }
+    let line = a.keyed(w) ?? { return }
+    if a.waits(line) is .Some(to) { if !(to is .That { .. }) { let _ = a.keep(w, line, to, .Make { cwd: cwd.clone(), argv: argv.to_vec() }); return } }
+    if a.numbered(line) is .Some(n) { a.lines[n].core.act(.NewPaneIn { cwd: cwd.clone(), argv: argv.to_vec() }) }
 }
