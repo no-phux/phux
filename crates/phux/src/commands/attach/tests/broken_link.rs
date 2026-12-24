@@ -1,4 +1,5 @@
-//! A link that breaks is made again.
+//! A link that breaks is made again, and a host that is not the pinned one is
+//! not asked twice.
 
 use std::error::Error;
 
@@ -48,6 +49,34 @@ async fn a_wss_link_that_breaks_is_a_lost_connection() -> Result<(), Box<dyn Err
     assert!(
         matches!(ended, Err(AttachError::Disconnected)),
         "the reconnect loop acts on nothing else: {ended:?}"
+    );
+    Ok(())
+}
+
+/// Waited out, a changed certificate was reported as a crashed server.
+#[tokio::test]
+async fn a_changed_certificate_ends_the_reconnect_at_once() -> Result<(), Box<dyn Error>> {
+    let dir = tempfile::tempdir()?;
+    // A relay is a QUIC listener with a certificate of its own, which it
+    // shows to a client that names a route it knows.
+    let config = phux_dial::relay::config_in("127.0.0.1:0".parse()?, dir.path());
+    phux_dial::relay::mint_route_token(&config.tokens_path, "localhost")?;
+    let listener = phux_dial::relay::RelayRuntime::new(config).bind()?;
+    let Dial::Quic(mut dial) = quic_dial(&listener.local_addr().to_string()) else {
+        return Err("quic_dial makes a QUIC dial".into());
+    };
+    dial.trust = CertTrust::Pinned("ab".repeat(32));
+    let peer = tokio::spawn(listener.serve(std::future::pending()));
+
+    let policy = ReconnectPolicy {
+        deadline: Duration::from_secs(10),
+        ladder: Ladder::INTERACTIVE,
+    };
+    let outcome = wait_until_connectable(&Dial::Quic(dial), policy).await;
+    peer.abort();
+    assert!(
+        matches!(&outcome, ReconnectOutcome::Refused(err) if err.to_string().contains("fingerprint mismatch")),
+        "{outcome:?}"
     );
     Ok(())
 }
