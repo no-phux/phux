@@ -10,13 +10,16 @@ use phux_client_core::blocks::{OpenTab, Opening, Request};
 use phux_core::block::{BlockKey, Evidence, FlavorName, FlavorRef, HostKey, Opaque, Party};
 use phux_core::{OperationId, PrincipalId, SessionKey};
 use phux_creator_kit::toy::Echo;
+use phux_protocol::kinds::Verb;
 use phux_protocol::v2::client::{AskAnswer, FromClient};
-use phux_protocol::v2::server::{Answered, Failed, ToClient};
+use phux_protocol::v2::server::{Answered, Failed, Failure, ToClient};
+use phux_protocol::v2::terminal::Signal;
 use phux_protocol::v2::{BlockRef, Open, Private, Reply as Says, Verdict};
 use phux_resource::creator::{
     Answer, AnswerBy, AnswerVerdict, Ask, AskForm, BlockIo, BlockPort, Call, CallFailed, Creator,
-    CreatorPort, Declaration, Gone, Input, InputVerdict, Local, OpenView, Refused, Reply, Resume,
-    Review, Size, Start, StartFailed, Started, Stop, ViewFailed, ViewStart,
+    CreatorPort, Declaration, Effect, Gone, Input, InputVerdict, Local, MethodSpec, Need, OpenView,
+    Refused, Repeat, Reply, Resume, Review, Size, Start, StartFailed, Started, Stop, ViewFailed,
+    ViewStart,
 };
 use phux_server::server2::{Config, JUDGES_WITHIN, SOCKET, serve};
 use tempfile::TempDir;
@@ -31,6 +34,9 @@ const QUESTION: &str = "word";
 
 /// For a creator that does not say in time.
 const SHORT: Duration = Duration::from_millis(100);
+
+/// A method that has no result until its creator goes on.
+const WAIT: &str = "wait";
 
 /// What the creator got, and what holds back its verdict on "later".
 #[derive(Debug, Default)]
@@ -72,6 +78,16 @@ impl Creator for Asker {
         let mut declaration = self.echo.declare();
         for flavor in &mut declaration.flavors {
             flavor.facts.converses = true;
+            flavor.methods.push(MethodSpec {
+                name: WAIT.parse().unwrap(),
+                effect: Effect::Write,
+                need: Need::of(&[Verb::Input]),
+                drives: false,
+                args_schema: None,
+                result_schema: None,
+                repeat: Repeat::Once,
+                timeout_ms: 100,
+            });
         }
         declaration
     }
@@ -151,7 +167,14 @@ impl BlockIo for Asks {
     }
 
     fn call(&self, call: Call) -> Local<Result<Opaque, CallFailed>> {
-        self.echo.call(call)
+        if call.method != *WAIT {
+            return self.echo.call(call);
+        }
+        let heard = self.heard.clone();
+        Box::pin(async move {
+            heard.goes_on.notified().await;
+            Ok(call.args)
+        })
     }
 
     fn save(&self) -> Local<Result<Option<Opaque>, Refused>> {
@@ -480,4 +503,26 @@ fn files_in(dir: &Path) -> Vec<PathBuf> {
         }
     }
     found
+}
+
+/// Whoever calls hears that nobody knows. The late result is taken and told to
+/// nobody, and the block is called as before.
+#[test]
+fn a_method_that_never_ends_holds_up_nobody() {
+    let (here, mut client) = Here::new();
+    let call = |client: &mut Client| {
+        // What it is called with does not matter here.
+        client.signal(here.block, WAIT, Signal::Freeze, new_id(), false)
+    };
+    let failed = call(&mut client).unwrap_err();
+    assert_eq!(failed.outcome, Some(Failure::Unknown));
+    assert!(failed.operation.is_some());
+    here.heard.goes_on.notify_one();
+    client.host_view();
+    here.heard.goes_on.notify_one();
+    assert!(matches!(call(&mut client), Ok(ToClient::BlockResult(_))));
+    assert_eq!(
+        here.verdict(&mut client, new_id(), 1, "good"),
+        Verdict::Taken
+    );
 }

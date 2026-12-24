@@ -124,4 +124,8 @@ pub(super) fn end(proc: &ProcIdentity, force: bool) {
     if let Err(error) = killpg(Pid::from_raw(proc.pgid), signal) {
         tracing::warn!(%error, pid = proc.pid, "a program can't be stopped");
     }
+    if !force {
+        // A frozen one would not see it.
+        let _ = killpg(Pid::from_raw(proc.pgid), Signal::SIGCONT);
+    }
 }
