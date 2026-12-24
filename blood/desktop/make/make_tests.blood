@@ -127,3 +127,27 @@ test "the name of a file is never read by a shell" {
     command(mut s, f, act, f.focus, mut out)
     assert out.asks[0] is .Input { act: .NewPaneBeside { argv, .. }, .. } && argv.len() == 5 && argv[4] == "a'; rm -rf b" && !argv[2].contains("rm")
 }
+
+fn out_of_sight(line: desk.base.LineId, n: u32, name: str) -> desk.base.PaneRow { desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId.local(n) }, name: name.clone() } }
+
+test "the panes out of sight are named, and one comes back" {
+    let s = State {}
+    let f = one_pane("")
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    f.computers = [desk.base.Computer { name: "", up: true, sessions: [
+        desk.base.Session { name: "work", line, hidden: [out_of_sight(line, 8, "build")] }, desk.base.Session { name: "web", line, hidden: [out_of_sight(line, 9, "")] }] }]
+    assert run(mut s, mut f, "bring-back").asks[0] is .Open { .. }
+    assert all_kept(f).len() == 2 && all_kept(f)[1].name == "shell"
+    let _ = say(mut s, f, .Next { back: true })
+    let out = say(mut s, f, .Back { row: .None })
+    assert out.asks[1] is .Show { place, .. } && place.session == "web" && place.pane == .Some(bphux.state.PaneId.local(9))
+}
+
+test "a session that does not exist yet is called new" {
+    let s = State {}
+    let f = at_home()
+    let _ = run(mut s, mut f, "new-pane-in")
+    assert !makes_session(s, f)
+    typed(mut s, f, SESSION, "wrk")
+    assert makes_session(s, f)
+}

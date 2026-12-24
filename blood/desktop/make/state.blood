@@ -6,10 +6,12 @@ pub struct State {
     name: ui.TextField = ui.TextField {},
     /// Which answer Return gives to the question about closing.
     ends: bool = false,
-    /// The corner says that a pane was closed. Each time has a number, and only its own timer ends it.
+    /// The corner says that a pane was closed or runs on. Each time has a number, and only its own timer ends it.
     said: Option<u64> = .None,
     count: u64 = 0,
     form: Form = Form {},
+    /// The row that is picked of the panes out of sight.
+    kept: u64 = 0,
 }
 
 pub enum Msg {
@@ -30,12 +32,16 @@ pub enum Msg {
     /// Takes the proposal that is picked, or else opens the pane.
     Enter,
     Open,
+    /// Brings back that pane, or the one that is picked.
+    Back { row: Option<u64> },
+    /// To the next pane out of sight, or back.
+    Next { back: bool },
 }
 
 /// As `git` finds an editor.
 priv const EDITOR: str = "exec $${VISUAL:-$${EDITOR:-vi}}"
 
-/// How long the corner says that a pane was closed. Undo works long after.
+/// How long the corner says so. Undo works long after.
 priv const SAID_MS: u64 = 8000
 
 pub fn commands() -> Vec<desk.base.Command> {
@@ -47,12 +53,14 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "rename-pane", title: "Rename Pane", group: .Pane, mac: "", linux: "", needs: .Pane, menu: true },
         desk.base.Command { name: "rename-session", title: "Rename Session", group: .Session, needs: .Pane },
         desk.base.Command { name: "close-pane", title: "Close Pane", group: .Pane, mac: "cmd-w", linux: "ctrl-shift-w", needs: .Pane, menu: true },
+        desk.base.Command { name: "bring-back", title: "Bring Back a Pane", group: .Pane, needs: .Kept, menu: true },
     ]
 }
 
 /// Carries out one of this area's commands.
 pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
     if act.name == "new-pane-in" { open_form(mut s, f, on, mut out); return }
+    if act.name == "bring-back" { s.kept = 0; out.asks.push(.Open { over: desk.base.Over { area: "make", what: "bring-back" } }); return }
     let on = on ?? { return }
     if act.name == "edit-file" { edit(act, on, mut out); return }
     if act.name == "close-pane" { close(mut s, f, on, mut out); return }
@@ -86,9 +94,14 @@ fn close(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, mut out: desk.
         out.asks.push(.Open { over: desk.base.Over { area: "make", what: "close-pane", on: .Some(on.clone()) } })
         return
     }
+    out.asks.push(.Shut { on: on.clone(), undo: true })
+    say_so(mut s, mut out)
+}
+
+/// The corner names what was done, and has Undo beside it.
+fn say_so(mut s: State, mut out: desk.base.Out) {
     s.count += 1
     s.said = .Some(s.count)
-    out.asks.push(.Shut { on: on.clone(), undo: true })
     out.asks.push(.After { area: "make", what: "${s.count}", ms: SAID_MS })
 }
 
@@ -105,8 +118,12 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
             out.asks.push(.Close)
             let .Some(o) = over else { return }
             let .Some(on) = o.on else { return }
-            out.asks.push(if ends ?? s.ends { .Shut { on: on.clone(), undo: false } } else { .Hide { on: on.clone() } })
+            if ends ?? s.ends { out.asks.push(.Shut { on: on.clone(), undo: false }); return }
+            out.asks.push(.Hide { on: on.clone() })
+            say_so(mut s, mut out)
         },
+        .Back { row } => bring_back(mut s, f, row, mut out),
+        .Next { back } => { s.kept = stepped(s.kept, all_kept(f).len(), back) },
         .Undo => { s.said = .None; out.run("undo") },
         other => fill(mut s, f, move other, mut out),
     }
