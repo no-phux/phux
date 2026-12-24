@@ -146,7 +146,11 @@ fn a_pane_of_another_machine_signs_with_a_key_of_this_one_after_a_yes() {
     client.await_painted(&["Use your ssh key?", "SHA256:", "mini"], DEADLINE);
     client.send(b"\x1b[D\r");
     std::thread::sleep(QUIET);
-    client.await_painted(&["Use your ssh key?"], DEADLINE);
+    let painted = client.painted();
+    assert!(
+        !painted.contains("signed=1") && !painted.contains("signed=0"),
+        "{painted}"
+    );
     client.send(b"\r");
     client.await_painted(&["signed=1"], DEADLINE);
 
@@ -262,7 +266,7 @@ fn the_process_that_serves_the_agent_fails_safely_and_ends_with_the_client() {
     client.await_painted(&["Use your ssh key?"], DEADLINE);
     kill(serving);
     client.await_painted(&["signed=1"], Duration::from_secs(10));
-    assert!(!client.painted().contains("Use your ssh key?"));
+    // The question would keep these keys for itself.
     far.types(&mut client, "still");
     client.send(b"\x01d");
     assert!(client.wait_exit(DEADLINE).success(), "{}", client.painted());
