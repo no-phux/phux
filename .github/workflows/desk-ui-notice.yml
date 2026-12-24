@@ -1,0 +1,97 @@
+# Shows a notice with blood/desktop/native on a Mac, in a small app without Blood, and presses its button.
+name: desk-ui-notice
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [blooddesk/ui]
+    paths: [.github/workflows/desk-ui-notice.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desk-ui-notice-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  notice:
+    if: github.repository == 'no-phux/phux'
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: What shows notices on this machine
+        run: |
+          pgrep -fl 'NotificationCenter|usernoted' || echo "nothing runs"
+          launchctl print-disabled "gui/$(id -u)" | grep -i notif || echo "nothing is disabled"
+          agent=/System/Library/LaunchAgents/com.apple.notificationcenterui.plist
+          ls -l "$agent" || true
+          launchctl enable "gui/$(id -u)/com.apple.notificationcenterui.agent" || true
+          launchctl bootstrap "gui/$(id -u)" "$agent" || true
+          sleep 3
+          pgrep -fl 'NotificationCenter|usernoted' || echo "still nothing runs"
+      - name: Show one
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/notice"; app="$out/Notice.app"; mkdir -p "$app/Contents/MacOS"
+          cat >"$out/main.m" <<'M'
+          #import "app_native.h"
+          #import <AppKit/AppKit.h>
+          int main(void) {
+            @autoreleasepool {
+              setvbuf(stdout, NULL, _IONBF, 0);
+              NSApplication *app = NSApplication.sharedApplication;
+              [app setActivationPolicy:NSApplicationActivationPolicyRegular];
+              phux_native_app_start();
+              NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(100, 100, 300, 200) styleMask:NSWindowStyleMaskTitled
+                                                          backing:NSBackingStoreBuffered defer:NO];
+              [w makeKeyAndOrderFront:nil];
+              [NSTimer scheduledTimerWithTimeInterval:1 repeats:NO block:^(NSTimer *t) {
+                (void)t;
+                const uint8_t said[] = "probe\0Approve <it>?\0rm -r build & more\0default\0Answer\0yes\0Approve\0no\0Deny";
+                printf("asked %d\n", phux_native_notice_post(said, sizeof(said)));
+              }];
+              [NSTimer scheduledTimerWithTimeInterval:0.2 repeats:YES block:^(NSTimer *t) {
+                (void)t;
+                uint8_t ev[4096];
+                uint64_t n = phux_native_app_event_take(ev, sizeof(ev));
+                for (uint64_t i = 0; i < n; i++) if (!ev[i]) ev[i] = '|';
+                if (n) printf("event %.*s\n", (int)n, (const char *)ev);
+              }];
+              [app run];
+            }
+          }
+          M
+          cat >"$app/Contents/Info.plist" <<'P'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>sh.phux.uinotice</string>
+          <key>CFBundleName</key><string>Notice</string><key>CFBundleExecutable</key><string>notice</string>
+          <key>CFBundlePackageType</key><string>APPL</string></dict></plist>
+          P
+          cd blood/desktop
+          xcrun clang -fobjc-arc -Inative -Inative/mac "$out/main.m" native/mac/app_mac.m native/mac/ask_mac.m -framework AppKit \
+            -framework UniformTypeIdentifiers -framework UserNotifications -o "$app/Contents/MacOS/notice"
+          codesign --force --sign - "$app"
+          xcrun swiftc -swift-version 5 -o "$out/mac" patches/probe/mac.swift
+          open --stdout "$out/log" --stderr "$out/log" -a "$app"
+          sleep 5
+          screencapture -x "$out/1-asks.png"
+          "$out/mac" notices 0
+          "$out/mac" notice 0 Allow || true
+          sleep 3
+          screencapture -x "$out/2-shown.png"
+          "$out/mac" notices 0
+          "$out/mac" notice 0 Approve || true
+          sleep 2
+          screencapture -x "$out/3-pressed.png"
+          echo "--- the app said"; cat "$out/log"
+          log show --last 1m --style compact --predicate 'process == "usernoted" OR process == "NotificationCenter" OR process == "notice"' | grep -i "uinotice\|authoriz\|error" | cut -c1-300 | tail -40
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: desk-ui-notice
+          path: ${{ runner.temp }}/notice/*.png
+          retention-days: 7
