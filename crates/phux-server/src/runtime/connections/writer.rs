@@ -392,19 +392,19 @@ pub(super) async fn writer_task<W: FrameWriter>(
         let compression = Compression::from_u8(compression.load(Ordering::Relaxed));
         let mut terminal_message =
             encode_into_batch(message, compression, &mut scratch, &mut buf, &mut ends);
-        if terminal_message.is_none() {
-            if let Some(cork) = cork.as_mut() {
-                terminal_message = gather_burst(
-                    cork,
-                    &mut rx,
-                    &mut generation_fence,
-                    compression,
-                    &mut scratch,
-                    &mut buf,
-                    &mut ends,
-                )
-                .await;
-            }
+        if terminal_message.is_none()
+            && let Some(cork) = cork.as_mut()
+        {
+            terminal_message = gather_burst(
+                cork,
+                &mut rx,
+                &mut generation_fence,
+                compression,
+                &mut scratch,
+                &mut buf,
+                &mut ends,
+            )
+            .await;
         }
         if terminal_message.is_none() {
             terminal_message = drain_ready_into_batch(
