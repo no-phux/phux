@@ -1,0 +1,10 @@
+namespace bphux.net
+
+test "once nothing happens the loop looks around with each new second" {
+    let s: u64 = 1000000000
+    assert look_after(10 * s, 10 * s, 7 * s) == LOOK_NS
+    // Longer than the five seconds a pane that was asked for is waited for.
+    assert look_after(15 * s, 10 * s, 7 * s) == LOOK_NS
+    assert look_after(16 * s, 10 * s, 7 * s) == s
+    assert look_after(16 * s, 10 * s, 7 * s + s / 4) == 3 * s / 4
+}
