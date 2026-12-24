@@ -17,29 +17,29 @@ namespace native
 /// A button of a notification. Its press comes back as `AppEvent.Notice { button: id }`.
 @derive(Eq, Show)
 pub struct NoticeButton {
-    id: str,
-    title: str,
+    pub id: str,
+    pub title: str,
 }
 
 /// A notification of the system.
 @derive(Eq, Show)
 pub struct Notice {
     /// Comes back with the answer. A second notice with the same id takes the place of the first.
-    id: str,
-    title: str,
-    body: str,
+    pub id: str,
+    pub title: str,
+    pub body: str,
     /// Empty for none, `default` for the system's, or a sound's name; on Linux a file's path too.
-    sound: str = "",
+    pub sound: str = "",
     /// Title of a text field to answer in, or empty for none. The text comes back with the button `reply`.
     /// Few Linux desktops have it (KDE does); the others show the notice without.
-    reply: str = "",
-    buttons: Vec<NoticeButton> = [],
+    pub reply: str = "",
+    pub buttons: Vec<NoticeButton> = [],
 }
 
 /// Buttons more than this many are refused.
 pub const MAX_NOTICE_BUTTONS: u64 = 4u64
 
-@derive(Eq, Show)
+@derive(Copy, Eq, Show)
 pub enum ChoiceKind {
     File,
     Files,
@@ -51,24 +51,24 @@ pub enum ChoiceKind {
 @derive(Eq, Show)
 pub struct Choice {
     /// Comes back with the answer.
-    request: str,
-    kind: ChoiceKind = .File,
-    title: str = "",
+    pub request: str,
+    pub kind: ChoiceKind = .File,
+    pub title: str = "",
     /// Title of the button that confirms, or empty for the system's.
-    button: str = "",
+    pub button: str = "",
     /// Absolute path of the folder to begin in, or empty.
-    folder: str = "",
+    pub folder: str = "",
     /// The name to begin with when saving.
-    name: str = "",
+    pub name: str = "",
     /// Without the dot; none for any file.
-    extensions: Vec<str> = [],
+    pub extensions: Vec<str> = [],
 }
 
 /// Extensions more than this many are refused.
 pub const MAX_CHOICE_EXTENSIONS: u64 = 32u64
 
-priv fn ask_push(mut out: std.bytes.Bytes, field: str, text: str, need: bool) fails { Error } {
-    if need && text.is_empty() { fail .InvalidInput { message: "$field must not be empty" } }
+priv fn ask_push(mut out: std.bytes.Bytes, field: str, text: str, blank: Blank) fails { Error } {
+    if blank is .Refused && text.is_empty() { fail .InvalidInput { message: "$field must not be empty" } }
     let bs: [u8] = text
     if std.bytes.find_byte_opt(bs, 0u8) is .Some(_) { fail .InvalidInput { message: "$field contains a NUL" } }
     out.push_str(text)
@@ -76,42 +76,42 @@ priv fn ask_push(mut out: std.bytes.Bytes, field: str, text: str, need: bool) fa
 }
 
 /// The texts of a notice as `app_native.h` has them.
-fn encode_notice(n: Notice) -> std.bytes.Bytes fails { Error } {
+priv fn encode_notice(n: Notice) -> std.bytes.Bytes fails { Error } {
     if n.buttons.len() > MAX_NOTICE_BUTTONS { fail .InvalidInput { message: "too many buttons" } }
     let out = std.bytes.Bytes.new()
-    ask_push(mut out, "notice id", n.id, true)?
-    ask_push(mut out, "notice title", n.title, true)?
-    ask_push(mut out, "notice body", n.body, false)?
-    ask_push(mut out, "notice sound", n.sound, false)?
-    ask_push(mut out, "notice reply", n.reply, false)?
+    ask_push(mut out, "notice id", n.id, .Refused)?
+    ask_push(mut out, "notice title", n.title, .Refused)?
+    ask_push(mut out, "notice body", n.body, .Allowed)?
+    ask_push(mut out, "notice sound", n.sound, .Allowed)?
+    ask_push(mut out, "notice reply", n.reply, .Allowed)?
     for b in n.buttons {
         if b.id == "reply" || b.id == "default" { fail .InvalidInput { message: "button id ${b.id} is taken" } }
-        ask_push(mut out, "button id", b.id, true)?
-        ask_push(mut out, "button title", b.title, true)?
+        ask_push(mut out, "button id", b.id, .Refused)?
+        ask_push(mut out, "button title", b.title, .Refused)?
     }
     out
 }
 
-fn encode_notice_id(id: str) -> std.bytes.Bytes fails { Error } {
+priv fn encode_notice_id(id: str) -> std.bytes.Bytes fails { Error } {
     let out = std.bytes.Bytes.new()
-    ask_push(mut out, "notice id", id, true)?
+    ask_push(mut out, "notice id", id, .Refused)?
     out
 }
 
 /// The texts of a choice as `app_native.h` has them.
-fn encode_choice(c: Choice) -> std.bytes.Bytes fails { Error } {
+priv fn encode_choice(c: Choice) -> std.bytes.Bytes fails { Error } {
     if c.extensions.len() > MAX_CHOICE_EXTENSIONS { fail .InvalidInput { message: "too many extensions" } }
     if !c.folder.is_empty() && !std.text.starts_with(c.folder, "/") {
         fail .InvalidInput { message: "folder is not an absolute path" }
     }
     let flags = match c.kind { .File => "", .Files => "m", .Folder => "d", .Save => "s" }
     let out = std.bytes.Bytes.new()
-    ask_push(mut out, "request", c.request, true)?
-    ask_push(mut out, "flags", flags, false)?
-    ask_push(mut out, "title", c.title, false)?
-    ask_push(mut out, "button", c.button, false)?
-    ask_push(mut out, "folder", c.folder, false)?
-    ask_push(mut out, "name", c.name, false)?
-    for e in c.extensions { ask_push(mut out, "extension", e, true)? }
+    ask_push(mut out, "request", c.request, .Refused)?
+    ask_push(mut out, "flags", flags, .Allowed)?
+    ask_push(mut out, "title", c.title, .Allowed)?
+    ask_push(mut out, "button", c.button, .Allowed)?
+    ask_push(mut out, "folder", c.folder, .Allowed)?
+    ask_push(mut out, "name", c.name, .Allowed)?
+    for e in c.extensions { ask_push(mut out, "extension", e, .Refused)? }
     out
 }

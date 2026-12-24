@@ -36,8 +36,6 @@
   "blood/desktop/make/kept.blood": {"shadowed_param":1,"bare_item":6},
   "blood/desktop/make/make_tests.blood": {"bare_item":6},
   "blood/desktop/make/state.blood": {"shadowed_param":1,"bare_item":8},
-  "blood/desktop/native/app.blood": {"bare_item":1},
-  "blood/desktop/native/ask.blood": {"unmarked_copy":1,"bare_item":3},
   "blood/desktop/pane/ask.blood": {"shadowed_param":1,"bare_item":19},
   "blood/desktop/pane/clip.blood": {"bare_item":3},
   "blood/desktop/pane/draw.blood": {"ui_hoisted_style":1},
