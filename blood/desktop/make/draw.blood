@@ -33,12 +33,17 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
 fn name(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     let x = (f.window.w - FIELD_W) / 2.0
     let y = f.window.h / 4.0
-    if o.what == "rename-pane" && o.on is .Some(on) { if f.tile(on) is .Some(t) { x = t.head.x - 6.0; y = std.num.max(t.head.y + (t.head.h - 24.0) / 2.0, 2.0) } }
-    x = std.num.max(std.num.min(x, f.window.w - FIELD_W - 4.0), 4.0)
+    let wide = FIELD_W
+    if s.row_at is .Some(p) {
+        x = p.0
+        y = p.1
+        if f.list is .Some(r) { wide = std.num.max(std.num.min(r.x + r.w - x - 8.0, FIELD_W), 80.0) }
+    } else if o.what == "rename-pane" && o.on is .Some(on) { if f.tile(on) is .Some(t) { x = t.head.x - 6.0; y = std.num.max(t.head.y + (t.head.h - 24.0) / 2.0, 2.0) } }
+    x = std.num.max(std.num.min(x, f.window.w - wide - 4.0), 4.0)
     at(mut v, "keys", x, y) { mut v =>
         let look = v.style(ui.Style { bg: .Some(f.look.raised), radius: 5.0, pad: ui.Insets.xy(6.0, 3.0), border_w: 1.0, border: .Some(f.look.accent), font: font(), color: .Some(f.look.text), blocks_input: true })
         let label = if o.what == "rename-pane" { "Name of the pane" } else { "Name of the session" }
-        v.text_field("name", label, s.name, ui.FieldSpec { w: .Fixed { pt: FIELD_W }, h: .Fixed { pt: 24.0 }, style: look }) { move change => .Typed { change: move change } }
+        v.text_field("name", label, s.name, ui.FieldSpec { w: .Fixed { pt: wide }, h: .Fixed { pt: 24.0 }, style: look }) { move change => .Typed { change: move change } }
     }
     v.key(.Enter, ui.Mods {}, .Named)
 }

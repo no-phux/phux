@@ -10,6 +10,8 @@ pub struct State {
     said: Option<u64> = .None,
     count: u64 = 0,
     form: Form = Form {},
+    /// Where the list asked the field to sit, so a double-click names the pane in the row.
+    row_at: Option<(f32, f32)> = .None,
 }
 
 pub enum Msg {
@@ -58,7 +60,21 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
     if act.name == "close-pane" { close(mut s, f, on, mut out); return }
     s.name.set(if act.name == "rename-pane" { name_of(f, on) } else { session_of(f, on) })
     s.name.select_all()
+    s.row_at = asked_at(act)
     out.asks.push(.Open { over: desk.base.Over { area: "make", what: act.name.clone(), on: .Some(on.clone()), keys: "keys/name" } })
+}
+
+/// The list passes where the row is. A key does not, and the field sits on the pane.
+fn asked_at(act: bphux.input.Named) -> Option<(f32, f32)> {
+    let x = num_arg(act, "x")
+    let y = num_arg(act, "y")
+    if x is .Some(x) { if y is .Some(y) { return .Some((x, y)) } }
+    .None
+}
+
+fn num_arg(act: bphux.input.Named, name: str) -> Option<f32> {
+    for a in act.args { if a.key == name { return match a.value { .Int(n) => .Some(n.to_f32()), _ => .None } } }
+    .None
 }
 
 fn all_digits(text: str) -> bool {

@@ -23,30 +23,12 @@ pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     }
 }
 
-/// What this area has open over the window: the rename field, on the list.
+/// Naming is `rename-pane`, drawn on the row. This area opens nothing of its own.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+    let _ = s
+    let _ = f
     let _ = o
-    let wide = if f.list is .Some(r) { r.w } else { 280.0 }
-    let left = if f.list is .Some(r) { r.x } else { 8.0 }
-    let top = if f.list is .Some(r) { r.y + 40.0 } else { 40.0 }
-    let place = v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } })
-    v.col("keys", ui.Box.fill().with_style(place)) { mut v =>
-        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 8.0, pad: ui.Insets.all(8.0), border_w: 1.0, border: .Some(f.look.line) })
-        v.col("box", ui.Box { w: .Fixed { pt: wide }, h: .Hug, gap: 6.0, style: box }) { mut v =>
-            v.text("title", "Rename", v.style(ink(f, f.look.text)))
-            let shown = if editing(s).is_empty() { "Type a name" } else { editing(s) }
-            let field = v.style(ui.Style { bg: .Some(f.look.ground), radius: 4.0, pad: ui.Insets.xy(8.0, 6.0), border_w: 1.0, border: .Some(f.look.accent), ..ink(f, if editing(s).is_empty() { f.look.quiet } else { f.look.text }) })
-            v.text("field", shown, field)
-            if !fault(s).is_empty() { v.text("fault", fault(s), v.style(quiet(f, f.look.bad))) }
-            v.text("how", "Return keeps it. Escape leaves it.", v.style(quiet(f, f.look.quiet)))
-        }
-    }
-    v.on_input { move e => match e.kind {
-        .Key { key: .Enter, .. } => .Send(.Keep),
-        .Key { key: .Backspace, .. } => .Send(.Typed { text: drop_last(editing(s)) }),
-        .Text { text } => .Send(.Typed { text: "${editing(s)}${text}" }),
-        _ => .Pass,
-    } }
+    let _ = v
 }
 
 fn head(f: desk.base.Facts, mut v: ui.View<Msg>) {
@@ -99,13 +81,4 @@ fn quiet(f: desk.base.Facts, color: ui.Color) -> ui.Style { ink(f, color) }
 
 fn mark_ink(f: desk.base.Facts, mark: str) -> ui.Color {
     if mark == "asks" { f.look.warn } else if mark == "failed" { f.look.bad } else if mark == "finished" { f.look.good } else { f.look.quiet }
-}
-
-fn drop_last(text: str) -> str {
-    let n = text.len()
-    if n == 0 { return "" }
-    let i = n
-    while i > 0 && (text.byte(i - 1) & 0xc0) == 0x80 { i -= 1 }
-    if i > 0 { i -= 1 }
-    text[..i].clone()
 }
