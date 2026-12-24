@@ -124,6 +124,7 @@ fn App.told(mut a: App, w: u64, move msg: Msg) {
     match move msg {
         .Window { info } => {
             a.windows[w].facts.window = info
+            desk.settings.glance(mut a.windows[w].areas.settings, info.focused, mut out)
             for h in a.windows[w].frames { if a.numbered(h.line) is .Some(n) { a.lines[n].core.act(.WindowFocus { focused: info.focused }) } }
         },
         .Bar { clicks } => a.windows[w].barred = clicks,

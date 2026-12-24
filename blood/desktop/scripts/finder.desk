@@ -1,0 +1,9 @@
+# The finder: empty shows the sessions, typing finds a command.
+focus
+key ctrl-shift-k
+wait Sessions
+shot finder.png
+type spl
+wait Split Right
+key enter
+gone Split

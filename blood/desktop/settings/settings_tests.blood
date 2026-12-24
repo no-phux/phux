@@ -74,6 +74,24 @@ test "text size stays between 8 and 32" {
     assert saved.contains("font-size = 13")
 }
 
+test "dark and light are stored, and scrollback does not wrap" {
+    let s = loaded("", "appearance = \"system\"\n")
+    let f = facts()
+    f.over = [desk.base.Over { area: "settings", what: "themes" }]
+    s.themes = house_for_test()
+    s.pick = 1
+    let out = desk.base.Out {}
+    update(mut s, f, .Take, mut out)
+    let own = ""
+    for a in out.asks { if a is .Save { what, edits, .. } { if what == "desk" { own = patch("", edits) } } }
+    assert own.contains("dark")
+    let sized = loaded("[defaults]\nhistory-limit = 100000\n", "")
+    sized.at = 3
+    let again = desk.base.Out {}
+    update(mut sized, facts(), .Nudge { by: 1 }, mut again)
+    assert !again.asks.any({ a => a is .Save { .. } })
+}
+
 test "a change before the file is read writes nothing" {
     let s = State { path: "/tmp/opencode/desk-not-loaded/config.toml", desk_path: "/tmp/opencode/desk-not-loaded/desktop.toml" }
     let out = desk.base.Out {}
@@ -139,7 +157,7 @@ test "phux accepts the file after every setting" {
         assert !wrote.contains("[desktop]")
         assert !wrote.contains("text-size")
         assert wrote.contains("font-size")
-        assert wrote.contains("font-family")
+        assert !wrote.contains("font-family")
         assert wrote.contains("cursor-style")
         assert wrote.contains("copy-on-select")
         assert wrote.contains("history-limit")
@@ -173,6 +191,20 @@ test "a change from outside is kept, and a file that does not parse is not writt
     }
 }
 
+test "two windows keep each other's edit" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("desk-two")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let path = "${dir.path()}/config.toml"
+        std.sys.Fs.write_atomic(path, std.bytes.of_str("# keep\n"))?
+        let (one, fault) = desk.edge.commit(path, [desk.base.Edit { key: "rune.font-size", value: "15" }])
+        assert fault.is_empty() && one.contains("font-size = 15")
+        let (two, again) = desk.edge.commit(path, [desk.base.Edit { key: "rune.copy-on-select", value: "true" }])
+        assert again.is_empty()
+        assert two.contains("font-size = 15") && two.contains("copy-on-select = true")
+    }
+}
+
 test "a symbolic link stays, and its target keeps its owner and mode" {
     provide { std.sys.Host } {
         let dir = std.test.TempDir.with_prefix("desk-link")?
@@ -202,9 +234,12 @@ fn drive_all(path: str, own: str, colors: str) -> desk.base.Out {
     heard(mut s, f, .Loaded { what: "file", text: .Some("# keep\n"), fault: "" }, mut out)
     heard(mut s, f, .Loaded { what: "desk", text: .None, fault: "" }, mut out)
     command(mut s, f, desk.base.named("bigger-text"), .None, mut out)
-    press(mut s, f, "font", mut out)
     press(mut s, f, "cursor", mut out)
-    press(mut s, f, "scrollback", mut out)
+    f.over = [desk.base.Over { area: "settings", what: "cursors" }]
+    update(mut s, f, .Take, mut out)
+    f.over = [desk.base.Over { area: "settings", what: "sheet" }]
+    s.at = 3
+    update(mut s, f, .Nudge { by: -1 }, mut out)
     press(mut s, f, "copy", mut out)
     press(mut s, f, "notes", mut out)
     press(mut s, f, "start", mut out)

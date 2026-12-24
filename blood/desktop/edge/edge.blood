@@ -30,6 +30,8 @@ pub linear struct Edge {
     clip: str = "",
     /// What a dry run would have done, for the script to look at.
     said: str,
+    /// Size and time of a file last read, so an unchanged file is not read again.
+    stamps: Vec<(str, u64, str)> = [],
 }
 
 pub fn Edge.new(socket: str, dry: bool) -> Edge needs { std.sys.Env, std.sys.Fs } { Edge { jobs: bphux.net.Jobs.new(), asked: [], ways: [], timers: [], socket: socket.clone(), phux: phux(), dry, copied: .None, said: "" } }
@@ -59,7 +61,7 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
             .Link { url } => if e.dry { e.said.push("link: ${url}\n") } else { e.start(desk.app.Asker { win: 0, area: "", what: "" }, [opener(), url.clone()], "", now_ns, mut out) },
             .Exec { to, args, cwd } => e.start(to, args, cwd, now_ns, mut out),
             .Leave { n } => { for l in mut a.lines { if l.id.n == n { l.server.leave() } } },
-            .Load { to, path } => out.push(.Heard { to: to.clone(), news: read_file(path, to.what) }),
+            .Load { to, path } => if e.changed(path) { out.push(.Heard { to: to.clone(), news: read_file(path, to.what) }); e.stamp(path) },
             .Save { to, path, edits } => {
                 let (text, fault) = commit(path, edits)
                 out.push(.Heard { to: to.clone(), news: .Saved { what: to.what.clone(), text, fault } })
@@ -149,6 +151,25 @@ pub fn commit(path: str, edits: [desk.base.Edit]) -> (str, str) needs { std.sys.
     let wrote = put_text(path, next)
     if !wrote.is_empty() { return (text.clone(), wrote) }
     (next, "")
+}
+
+fn Edge.changed(e: Edge, path: str) -> bool needs { std.sys.Fs } {
+    let mark = stamp_of(path)
+    if mark.is_empty() { return true }
+    for s in e.stamps { if s.0 == path { return s.2 != mark } }
+    true
+}
+
+fn Edge.stamp(mut e: Edge, path: str) needs { std.sys.Fs } {
+    let mark = stamp_of(path)
+    if mark.is_empty() { return }
+    for s in mut e.stamps { if s.0 == path { s.2 = mark.clone(); return } }
+    e.stamps.push((path.clone(), 0, mark))
+}
+
+fn stamp_of(path: str) -> str needs { std.sys.Fs } {
+    let st = try { std.sys.Fs.stat(path)? } catch { _ => return "" }
+    "${st.len}:${st.modified}"
 }
 
 fn read_file(path: str, what: str) -> desk.base.News needs { std.sys.Fs } {
