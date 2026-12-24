@@ -35,7 +35,9 @@ pub fn main() -> u8 needs { Io } {
         let a = desk.app.App.new(mac)
         let edge = desk.edge.Edge.new(option(args, "--socket") ?? socket(), scripted)
         let kept = if state.is_empty() { "" } else { std.sys.Fs.read_text(state) ?? "" }
-        if option(args, "--session") is .Some(name) { a.open_window("", .Name { name }) } else if !a.restore(kept) { a.open_window("", .Last) }
+        if option(args, "--session") is .Some(name) { a.open_window("", .Name { name }) }
+        else if desk.settings.wants_home(config_text()) { a.open_window("", .Create { name: "shell" }) }
+        else if !a.restore(kept) { a.open_window("", .Last) }
         let measured: f32 = 0.0
         let opens = size_named(option(args, "--size") ?? "") ?? (1000.0, 640.0)
         loop {
@@ -104,6 +106,13 @@ fn shown(r: ui.app.Runner<u32, desk.app.Event>, a: desk.app.App) -> Option<u32> 
 }
 
 fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
+
+/// The same file phux reads. A missing file is not an error.
+fn config_text() -> str needs { std.sys.Env, std.sys.Fs } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let base = std.sys.Env.var("XDG_CONFIG_HOME") ?? "${home}/.config"
+    std.sys.Fs.read_text("${base}/phux/config.toml") ?? ""
+}
 
 /// Writes to a file, or to standard output for `-`.
 fn put(path: str, text: str) needs { std.sys.Stdio, std.sys.Fs } {

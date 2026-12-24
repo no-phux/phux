@@ -1,4 +1,81 @@
 namespace desk.settings
 
+priv const ROW: f32 = 36.0
+priv const WIDE: f32 = 520.0
+
 /// What this area has open over the window.
-pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {}
+pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+    let wide = std.num.min(WIDE, std.num.max(f.window.w - 24.0, 280.0))
+    let themes = o.what == "themes"
+    let n = if themes { themes_of(s).len() } else { sheet().len() }
+    let extra = if themes { 92.0 } else { 28.0 }
+    let high = n.to_f32() * ROW + extra + 48.0
+    let left = std.num.max((f.window.w - wide) / 2.0, 8.0)
+    let top = std.num.max(std.num.min(f.window.h * 0.1, 72.0), 16.0)
+    let place = v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } })
+    v.col("keys", ui.Box.fill().with_style(place)) { mut v =>
+        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 10.0, pad: ui.Insets.all(12.0), border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
+        v.col("box", ui.Box { w: .Fixed { pt: wide }, h: .Hug, max_h: f.window.h - top - 8.0, gap: 4.0, style: box }) { mut v =>
+            v.text("title", if themes { "Theme" } else { "Settings" }, v.style(ui.Style { font: ui.Font.sized(16.0, ui.FACE_MEDIUM), color: .Some(f.look.text), pad: ui.Insets { left: 8.0, top: 4.0, right: 8.0, bottom: 8.0 } }))
+            let fault = fault_of(s)
+            if !fault.is_empty() { v.text("fault", fault, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.bad), pad: ui.Insets.all(8.0) })) }
+            if themes { preview(s, mut v) }
+            let at = if themes { picked(s) } else { at_of(s) }
+            for i in 0..n { line(s, f, i, i == at, themes, mut v) }
+            v.text("hint", if themes { "return keeps it   esc close" } else { "return changes it   esc close" }, v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_REGULAR), color: .Some(f.look.quiet), pad: ui.Insets.xy(8.0, 6.0) }))
+        }
+    }
+    v.on_input { move e => match e.kind {
+        .Key { key, .. } => match key {
+            .Down => .Send(.Step { by: 1 }),
+            .Up => .Send(.Step { by: -1 }),
+            .Enter => .Send(.Take),
+            _ => .Pass,
+        },
+        _ => .Pass,
+    } }
+}
+
+fn preview(s: State, mut v: ui.View<Msg>) {
+    let all = themes_of(s)
+    if all.is_empty() || picked(s) >= all.len() { return }
+    let t = all[picked(s)].clone()
+    let bg = ui.Color.srgb(t.bg.r, t.bg.g, t.bg.b, 1.0)
+    let fg = ui.Color.srgb(t.fg.r, t.fg.g, t.fg.b, 1.0)
+    let accent = ui.Color.srgb(t.accent.r, t.accent.g, t.accent.b, 1.0)
+    let plate = v.style(ui.Style { bg: .Some(bg), radius: 6.0, pad: ui.Insets.all(10.0) })
+    v.col("preview", ui.Box { h: .Fixed { pt: 72.0 }, style: plate }) { mut v =>
+        v.text("sample", "The quick brown fox", v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_MONO), color: .Some(fg) }))
+        v.row("chips", ui.Box { h: .Fixed { pt: 16.0 }, gap: 6.0 }) { mut v =>
+            chip(accent, mut v)
+            for i in 1..5 { chip(ui.Color.srgb(t.ansi[i].r, t.ansi[i].g, t.ansi[i].b, 1.0), mut v) }
+        }
+    }
+}
+
+fn chip(color: ui.Color, mut v: ui.View<Msg>) {
+    let fill = v.style(ui.Style { bg: .Some(color), radius: 3.0 })
+    v.rect("chip", ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 10.0 }, style: fill })
+}
+
+fn line(s: State, f: desk.base.Facts, i: u64, here: bool, themes: bool, mut v: ui.View<Msg>) {
+    let read = read_of(text_of(s))
+    let (title, value) = if themes {
+        let all = themes_of(s)
+        (all[i].title.clone(), if all[i].dark { "dark" } else { "light" })
+    } else {
+        let name = sheet()[i]
+        (label(name), value_of(name, read))
+    }
+    let ink = f.look.text
+    let style = ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 4.0, font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(ink), bg: .Some(if here { f.look.picked } else { ui.Color.clear() }) }
+    v.stack_at("row", i, ui.Box { h: .Fixed { pt: ROW } }) { mut v =>
+        v.button_box("take", title, .Fill, .Fill, v.style(ui.Style { hover_bg: .Some(f.look.picked), ..style }), .Pick { row: i })
+        let end = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) })
+        v.row("value", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: end }) { mut v =>
+            let shown = if !themes && sheet()[i] == "scrollback" { "${value}, when the server starts" } else { value.clone() }
+        v.text("text", shown, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.quiet) }))
+            if !themes && sheet()[i] == "size" { v.text("keys", f.keys_of("bigger-text"), v.style(ui.Style { pad: ui.Insets { left: 8.0, top: 0.0, right: 0.0, bottom: 0.0 }, font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.quiet) })) }
+        }
+    }
+}
