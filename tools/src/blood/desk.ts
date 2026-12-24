@@ -1,14 +1,6 @@
 // Builds the desktop app (`blood/desktop`). It draws with Blood's `ui`, which only a workspace of its own
 // can build, so one is put together in `blood/.work/desk` out of phux's two packages and Blood's.
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { Failure } from "../lib/command.ts";
@@ -130,7 +122,8 @@ export function compilerPath(): string {
 /** Does `act` while nothing else of this worktree changes or uses the workspace. */
 export function exclusively<T>(act: () => T, patience = Infinity): T {
   mkdirSync(WORK, { recursive: true });
-  return withLock(join(WORK, "lock"), act, patience);
+  // Not inside: a new file at its root makes the compiler look at everything again.
+  return withLock(join(ROOT, "blood/.work/desk.lock"), act, patience);
 }
 
 /** Puts the workspace together. */
@@ -146,13 +139,20 @@ export function workspace(): void {
     "--exclude=package.lock",
     "--exclude=workspace",
     "--exclude=patches",
+    "--exclude=/client/package.blood",
   ];
   done(["rsync", "-a", "--delete", ...out, "blood/client", "blood/desktop", WORK], ROOT);
-  const client = join(WORK, "client/package.blood");
-  writeFileSync(client, withMembers(readFileSync(client, "utf8")));
-  cpSync(join(DESKTOP, "workspace/workspace.blood"), join(WORK, "workspace.blood"));
+  const text = (path: string) => readFileSync(join(ROOT, "blood", path), "utf8");
+  settle("client/package.blood", withMembers(text("client/package.blood")));
+  settle("workspace.blood", text("desktop/workspace/workspace.blood"));
   // The compiler looks for it at the root of the workspace only.
-  cpSync(join(DESKTOP, "blood-lint.json"), join(WORK, "blood-lint.json"));
+  settle("blood-lint.json", text("desktop/blood-lint.json"));
+}
+
+/** Writes a file of the workspace. One that is written again, even the same, makes the compiler check all. */
+export function settle(path: string, text: string): void {
+  const file = join(WORK, path);
+  if (!existsSync(file) || readFileSync(file, "utf8") !== text) writeFileSync(file, text);
 }
 
 /** Runs the compiler in the workspace. Answers its status. */

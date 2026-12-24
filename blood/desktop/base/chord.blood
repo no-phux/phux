@@ -43,7 +43,7 @@ pub fn Chord.shown(c: Chord, mac: bool) -> str {
     out
 }
 
-fn key_named(part: str) -> Option<ui.KeyIn> {
+priv fn key_named(part: str) -> Option<ui.KeyIn> {
     for k in KEYS { if k.0 == part { return .Some(k.1) } }
     if part.len() == 1 { return .Some(.Char { ch: part.byte(0).to_u32() }) }
     if part.byte(0) != 'f' { return .None }
@@ -88,7 +88,7 @@ pub fn key_press(key: ui.KeyIn, mods: ui.Mods, press: bphux.state.Press, mac: bo
 }
 
 /// The key that types `ch`. With Control, Alt or Super it types nothing.
-fn typed_key(ch: u32, bits: u16, press: bphux.state.Press) -> bphux.state.Key {
+priv fn typed_key(ch: u32, bits: u16, press: bphux.state.Press) -> bphux.state.Key {
     let k = bphux.state.Key { press, mods: bits, unshifted: .Some(bphux.input.ascii_unshifted(ch)) }
     let shifted = bits & bphux.input.SHIFT != 0
     if bphux.input.ascii_key(ch) is .Some(found) {

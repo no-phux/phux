@@ -329,10 +329,10 @@ pub fn Facts.beside(f: Facts, from: PaneRef, to: bphux.state.Direction) -> Optio
     best
 }
 
-fn level(a: f32, a_len: f32, b: f32, b_len: f32) -> bool { a < b + b_len && b < a + a_len }
+priv fn level(a: f32, a_len: f32, b: f32, b_len: f32) -> bool { a < b + b_len && b < a + a_len }
 
 /// How far the start of `a` is outside `b`.
-fn aside(a: f32, a_len: f32, b: f32, b_len: f32) -> f32 {
+priv fn aside(a: f32, a_len: f32, b: f32, b_len: f32) -> f32 {
     let _ = a_len
     if a < b { b - a } else if a > b + b_len { a - b - b_len } else { 0.0 }
 }

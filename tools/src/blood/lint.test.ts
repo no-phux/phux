@@ -2,7 +2,16 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bareItems, declaredAt, findingsOf, hookFile, isOurs, judge, written } from "./lint.ts";
+import {
+  bareItems,
+  declaredAt,
+  findingsOf,
+  hookFile,
+  isOurs,
+  judge,
+  readCounts,
+  written,
+} from "./lint.ts";
 import { withLock } from "./lock.ts";
 
 const FILE = "blood/desktop/make/kept.blood";
@@ -73,6 +82,13 @@ test("known counts are written with a line for each file", () => {
   expect(written({ b: { r: 1 }, a: { r: 2, s: 1 } })).toBe(
     '{\n  "a": {"r":2,"s":1},\n  "b": {"r":1}\n}\n',
   );
+});
+
+test("a merge conflict in the known counts leaves the lower ones", () => {
+  const ours = '<<<<<<< HEAD\n  "a": {"r":2,"s":1},\n=======\n';
+  const theirs = '  "a": {"r":3},\n  "b": {"r":1}\n>>>>>>> origin/main\n';
+  expect(readCounts(`{\n${ours}${theirs}}\n`)).toEqual({ a: { r: 2 }, b: { r: 1 } });
+  expect(readCounts(written({ a: { r: 2 } }))).toEqual({ a: { r: 2 } });
 });
 
 test("a hook names the file it wrote, and anything else names none", () => {

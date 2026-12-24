@@ -11,7 +11,7 @@ pub fn Glass.found(g: Glass) -> Option<(u64, u64)> {
 }
 
 /// The row at the top when the search began, in the terminal as it is now.
-fn Glass.from(mut g: Glass, touch: desk.base.Touch, t: vt.Terminal) -> u64 {
+pub fn Glass.from(mut g: Glass, touch: desk.base.Touch, t: vt.Terminal) -> u64 {
     let gone = t.primary.evicted_rows
     let top = t.scrollback_len() - t.viewport_offset()
     if g.searched is .None && touch is .Find { .. } { g.searched = .Some(gone + top) }
@@ -20,7 +20,7 @@ fn Glass.from(mut g: Glass, touch: desk.base.Touch, t: vt.Terminal) -> u64 {
     was.saturating_sub(gone)
 }
 
-fn search(mut v: ui.terminal.PaneState, text: str, exact: bool, from: u64) {
+priv fn search(mut v: ui.terminal.PaneState, text: str, exact: bool, from: u64) {
     v.overlay = .Find(ui.terminal.FindBar { query: "", matches: [], active: 0, case_sensitive: exact })
     v.term.clear_selection()
     v.selection = .None
@@ -40,19 +40,19 @@ fn search(mut v: ui.terminal.PaneState, text: str, exact: bool, from: u64) {
 }
 
 /// Puts that row at the top.
-fn go_to(mut v: ui.terminal.PaneState, top: u64) {
+priv fn go_to(mut v: ui.terminal.PaneState, top: u64) {
     v.term.scroll(.Bottom)
     let back = v.term.scrollback_len().saturating_sub(top)
     if back > 0 { v.term.scroll(.Delta(back.to_i64())) }
 }
 
 /// Scrolls only when the row is out of view, and then to the middle.
-fn show(mut v: ui.terminal.PaneState, row: u64) {
+priv fn show(mut v: ui.terminal.PaneState, row: u64) {
     let top = v.term.scrollback_len() - v.term.viewport_offset()
     if row < top || row >= top + v.term.rows() { go_to(mut v, row.saturating_sub(v.term.rows() / 2)) }
 }
 
-fn end_search(mut v: ui.terminal.PaneState, from: u64) {
+priv fn end_search(mut v: ui.terminal.PaneState, from: u64) {
     let hit: Option<vt.SearchMatch> = if v.overlay is .Find(b) { if b.matches.is_empty() { .None } else { .Some(b.matches[b.active]) } } else { .None }
     v.cancel_overlay()
     let .Some(m) = hit else { go_to(mut v, from); return }
@@ -62,7 +62,7 @@ fn end_search(mut v: ui.terminal.PaneState, from: u64) {
 }
 
 /// Older lines came in front, or new ones below. The matches keep to their lines, and soon it looks again.
-fn Glass.search_again(mut g: Glass, t: vt.Terminal, seq: u64, now_ns: u64) {
+pub fn Glass.search_again(mut g: Glass, t: vt.Terminal, seq: u64, now_ns: u64) {
     let .Some(was) = g.seen else { return }
     if !(g.view.overlay is .Find(_)) || was.all == ever(t) && was.seq == seq { return }
     if !g.view.find_dirty { g.view.find_dirty_since_ns = now_ns }

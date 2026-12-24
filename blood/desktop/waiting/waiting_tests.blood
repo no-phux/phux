@@ -311,20 +311,20 @@ test "a shell prompt with nothing after it is not a place to type an answer" {
     assert !desk.base.at_prompt("") && !desk.base.at_prompt("Ship it?") && !desk.base.at_prompt("heard:Yes")
 }
 
-fn open_facts() -> desk.base.Facts {
+priv fn open_facts() -> desk.base.Facts {
     let f = facts()
     f.over = [desk.base.Over { area: "waiting", what: "list" }]
     f
 }
 
-fn approvals(list: str) -> desk.base.News {
+priv fn approvals(list: str) -> desk.base.News {
     .Ran { what: "approvals", status: .Some(0), out: "{\"approvals\":${list}}", err: "" }
 }
 
-fn facts() -> desk.base.Facts {
+priv fn facts() -> desk.base.Facts {
     desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
 }
 
-fn wait(line: desk.base.LineId, id: u32, name: str, text: str) -> desk.base.Waiting {
+priv fn wait(line: desk.base.LineId, id: u32, name: str, text: str) -> desk.base.Waiting {
     desk.base.Waiting { place: desk.base.Place { line, pane: .Some(bphux.state.PaneId { id }) }, computer: "", name: name.clone(), id: "q${id}", text: text.clone() }
 }
