@@ -1,0 +1,99 @@
+namespace bphux.state
+
+fn asked(mut c: Core) -> Vec<str> {
+    let out: Vec<str> = []
+    for f in gone_out(mut c) { if f.0 == bphux.two.APPLY { out.push(text_of(f.1, 5)) } }
+    out
+}
+
+fn typed_a() -> Action { .SendKey { key: Key { press: .Down, code: 20, mods: 0, text: "a" } } }
+
+test "what is typed for a pane that is refused goes to no other" {
+    let c = met()?
+    open_first(mut c)?
+    let _ = gone_out(mut c)
+    c.act(.Split { dir: .Horizontal })
+    c.act(typed_a())
+    let out = gone_out(mut c)
+    assert out.len() == 1 && out[0].0 == bphux.two.APPLY
+    c.apply(bphux.ERROR, frame([(1, (bphux.field(out[0].1, 1) ?? b"").to_vec()), (2, num(9, 2)), (3, std.bytes.of_str("no"))]))?
+    assert !gone_out(mut c).any({ f => f.0 == bphux.two.INPUT })
+    c.act(typed_a())
+    assert gone_out(mut c).any({ f => f.0 == bphux.two.INPUT })
+}
+
+test "one that takes too long is waited for no longer" {
+    let c = met()?
+    open_first(mut c)?
+    c.act(.NewTab)
+    c.act(typed_a())
+    let _ = gone_out(mut c)
+    c.now_ns += 6_000_000_000
+    c.act(typed_a())
+    assert gone_out(mut c).any({ f => f.0 == bphux.two.INPUT })
+}
+
+test "a divider that is dragged is asked for once at a time, the last place last" {
+    let c = met()?
+    let _ = gone_out(mut c)
+    for r in [0.4f64, 0.3, 0.25] { c.act(.SetRatio { path: [], ratio: r }) }
+    let out = gone_out(mut c)
+    assert out.len() == 1
+    assert c.client.tabs[0].root is .Split { ratio, .. } && ratio == 0.25
+    c.apply(bphux.two.APPLIED, frame([(1, (bphux.field(out[0].1, 1) ?? b"").to_vec()), (4, std.bytes.of_str("{\"tabs\":[],\"blocks\":[],\"views\":[]}"))]))?
+    let last = gone_out(mut c)
+    assert last.len() == 1 && text_of(last[0].1, 5).contains("\"share\":2500")
+    c.apply(bphux.two.APPLIED, frame([(1, (bphux.field(last[0].1, 1) ?? b"").to_vec()), (4, std.bytes.of_str("{\"tabs\":[],\"blocks\":[],\"views\":[]}"))]))?
+    assert c.client.tabs[0].root is .Split { ratio: still, .. } && still == 0.25
+    // It goes no farther than a pane can be drawn, and nothing is asked where it does not move.
+    c.act(.SetRatio { path: [], ratio: 0.001 })
+    let least = asked(mut c)
+    assert least.len() == 1 && least[0].contains("\"share\":250}")
+    c.act(.SetRatio { path: [], ratio: 0.002 })
+    assert gone_out(mut c).is_empty()
+}
+
+const NEW: bphux.two.Key = bphux.two.Key { hi: 1, lo: 5 }
+
+test "a split waits for its pane, which gets the keyboard and what was typed for it" {
+    let c = met()?
+    open_first(mut c)?
+    let _ = gone_out(mut c)
+    c.act(.Split { dir: .Vertical })
+    c.act(typed_a())
+    let out = gone_out(mut c)
+    assert out.len() == 1 && text_of(out[0].1, 5).contains("\"beside\":{\"block\":\"${A.text()}\",\"side\":\"below\"}")
+    c.apply(bphux.two.APPLIED, frame([(1, (bphux.field(out[0].1, 1) ?? b"").to_vec()), (4, std.bytes.of_str("{\"tabs\":[],\"blocks\":[{\"block\":{\"block\":\"${NEW.text()}\"}}],\"views\":[{\"session\":\"${S.text()}\",\"view\":5}]}"))]))?
+    // Still not here.
+    c.act(typed_a())
+    assert !gone_out(mut c).any({ f => f.0 == bphux.two.INPUT }) && c.ahead is .Some(_)
+    let right = "{\"split\":{\"axis\":\"column\",\"share\":5000,\"first\":${leaf_json(B)},\"second\":${leaf_json(NEW)}}}"
+    c.apply(bphux.two.SESSION_VIEW, frame([(1, num(9, 4)), (4, std.bytes.of_str(session_of(5, right, ",${block_json(NEW, 3)}")))]))?
+    assert c.client.tabs[0].focus == PaneId.local(3) && c.ahead is .None
+    // The old pane got none of it. The new one has it once its view is open.
+    assert !gone_out(mut c).any({ f => f.0 == bphux.two.INPUT })
+    c.fit([Spot { pane: PaneId.local(3), rect: Rect { w: 40, h: 11 } }])
+    let asks = gone_out(mut c)
+    let ask = asks.find_index({ f => f.0 == bphux.two.VIEW_OPEN }) ?? { assert false; return }
+    let form = std.bytes.Bytes.new()
+    form.push_u16_be(16)
+    form.push_str("terminal.event/1")
+    c.apply(bphux.two.VIEW_OPENED, frame([(1, (bphux.field(asks[ask].1, 1) ?? b"").to_vec()), (2, num(12, 8)), (7, form.view_of().to_vec())]))?
+    let typed: u64 = 0
+    for f in gone_out(mut c) { if f.0 == bphux.two.INPUT { if (bphux.field(f.1, 7) ?? b"").starts_with(b"\x00") { typed += 1 } } }
+    assert typed == 2
+}
+
+test "the keys go round the blocks of one spot" {
+    let c = met()?
+    let stack = "{\"leaf\":{\"blocks\":[\"${B.text()}\",\"${NEW.text()}\"],\"front\":0}}"
+    c.apply(bphux.two.SESSION_VIEW, frame([(1, num(9, 4)), (4, std.bytes.of_str(session_of(5, stack, ",${block_json(NEW, 3)}")))]))?
+    c.act(.FocusDirection { to: .Right })
+    assert c.client.tabs[0].focus == PaneId.local(2)
+    c.act(.NextSplitTab)
+    assert c.client.tabs[0].focus == PaneId.local(3)
+    let slots = c.client.tabs[0].root.slots()
+    assert slots.len() == 2 && slots[1].pane() == PaneId.local(3)
+    c.act(.PreviousSplitTab)
+    assert c.client.tabs[0].focus == PaneId.local(2)
+}

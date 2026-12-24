@@ -154,6 +154,11 @@ pub struct Core {
     in_view: Vec<PaneId> = [],
     /// What the server calls its machine; empty until it says.
     machine: str = "",
+    /// The 2.0 server this is attached to. `.None` for one of 1.x.
+    pub two: Option<bphux.two.Link> = .None,
+    /// The server does not speak the version it was greeted with.
+    pub other_version: bool = false,
+    ahead: Option<Ahead> = .None,
     /// The pane told it has the focus.
     told: Option<PaneId> = .None,
 }
@@ -296,6 +301,7 @@ fn Core.dress_tab(mut c: Core) {
 
 /// Focuses a pane wherever it is. False when no tab has it.
 fn Core.focus_pane(mut c: Core, id: PaneId) -> bool {
+    if c.two is .Some(_) { return c.focus_two(id) }
     let .Some(i) = c.client.tabs.find_index({ t => t.root.holds(id) }) else { return false }
     c.select(i)
     show_entry(mut c.client.tabs[i].root, id)
@@ -328,6 +334,7 @@ fn shown_in(move n: Node, id: PaneId) -> Node {
 }
 
 fn Core.select(mut c: Core, index: u64) {
+    if c.two is .Some(_) { c.select_two(index); return }
     if index >= c.client.tabs.len() || index == c.client.active { return }
     c.client.last_tab = c.client.active
     c.client.active = index
@@ -337,6 +344,7 @@ fn Core.select(mut c: Core, index: u64) {
 /// is too small for the tab: the sizes are leftovers then.
 pub fn Core.fit(mut c: Core, spots: [Spot]) {
     if !fits(spots) || !(c.client.connection is .Attached) { return }
+    if c.two is .Some(_) { c.fit_two(spots); return }
     for s in spots {
         let i = c.sized.find_index { x => x.pane == s.pane }
         if i is .Some(n) { if c.sized[n].cols == s.rect.w && c.sized[n].rows == s.rect.h { continue } }
@@ -363,6 +371,7 @@ pub fn Core.settle(mut c: Core) {
         if now >= c.client.panes[i].typed_ns + TYPED_NS { c.client.panes[i].typed_by = "" }
     }
     if !(c.client.connection is .Attached) { return }
+    if c.two is .Some(_) { c.settle_two(); return }
     c.settle_reading()
     c.settle_link()
     c.settle_looking()

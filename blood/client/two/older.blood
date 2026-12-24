@@ -1,0 +1,26 @@
+/// History that a picture leaves out: how to tell, and how to ask for it.
+namespace bphux.two
+
+/// `phux.terminal.vt/1` cuts history to a multiple of this, and has at most five of them unasked.
+const STEP: u64 = 1021
+
+/// Whether there are older lines than the `lines` that came above the screen. `cut` is its CUT_BEGIN.
+/// A server that says so in field 8 is believed; of any other, the number of lines tells.
+pub fn leaves_out(cut: [u8], lines: u64) -> bool {
+    if bphux.field(cut, 8) is .Some(said) { return said.any({ b => b != 0 }) }
+    lines > 0 && lines % STEP == 0
+}
+
+/// Asks for a picture with so many lines above the screen, or as many as there are.
+pub fn Link.older(l: Link, mut out: std.bytes.Bytes, block: Key, lines: u64) -> bool {
+    let .Some(i) = l.look_at(block) else { return false }
+    let .Open { stream, .. } = l.looks[i].view else { return false }
+    let body = std.bytes.Bytes.new()
+    put_uint(mut body, 2, stream, 8)
+    let up = std.bytes.Bytes.new()
+    up.push_byte(1)
+    up.push_u32_be(lines.to_u32())
+    bphux.put_field(mut body, 4, up)
+    bphux.put_frame(mut out, VIEW_UP, body)
+    true
+}

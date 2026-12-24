@@ -1,0 +1,220 @@
+/// The cases of `crates/phux-client-core/tests/blocks/own.rs`.
+namespace bphux.two
+
+test "focus and zoom are nobody else's" {
+    let (h, left) = with_shell()
+    let right = h.open(.Beside { block: left, side: .Right })
+    let one = watch(h)
+    let two = watch(h)
+    one.focus(right)
+    assert one.zoom(true)
+    assert one.drawn() == [right]
+    assert two.focused() == .Some(left)
+    assert two.drawn() == [left, right]
+}
+
+test "moving the keyboard from a zoomed block shows the other" {
+    let (h, left) = with_shell()
+    let right = h.open(.Beside { block: left, side: .Right })
+    let w = watch(h)
+    assert w.zoom(true)
+    assert w.look(.Right) == .Some(right)
+    w.focus(right)
+    let s = w.screen()
+    assert s.focus == right && !s.zoomed && s.drawn() == [left, right]
+}
+
+test "each tab keeps its own zoom and keyboard" {
+    let (h, left) = with_shell()
+    let right = h.open(.Beside { block: left, side: .Right })
+    let other = h.open(.NewTab)
+    let w = watch(h)
+    w.focus(right)
+    assert w.zoom(true)
+    w.focus(other)
+    assert !w.screen().zoomed
+    assert w.show(h.tab(left))
+    let s = w.screen()
+    assert s.focus == right && s.zoomed
+}
+
+test "the keyboard goes with its block to another tab" {
+    let (h, left) = with_shell()
+    let right = h.open(.Beside { block: left, side: .Right })
+    let behind = h.open(.With { block: right })
+    let other = h.open(.NewTab)
+    let w = watch(h)
+    w.focus(right)
+    assert w.zoom(true)
+    h.place(right, .Beside { block: other, side: .Up })
+    w.listen(h)
+    let s = w.screen()
+    assert s.tab == .Some(h.tab(other)) && s.focus == right && s.zoomed
+    // The tab it left is as anyone would expect to find it.
+    let old = w.in_tab(h.tab(left))
+    assert old.focus == behind && !old.zoomed
+}
+
+test "a block that leaves gives the keyboard to what was behind it" {
+    let (h, shell) = with_shell()
+    let last = h.open(.Beside { block: shell, side: .Right })
+    let front = h.open(.Beside { block: last, side: .Right })
+    let behind = h.open(.With { block: front })
+    let w = watch(h)
+    w.focus(last)
+    w.focus(front)
+    assert w.zoom(true)
+    h.close(front)
+    w.listen(h)
+    // Not to `last`, which had it before, and the spot stays zoomed.
+    assert w.screen().focus == behind && w.screen().zoomed
+    h.hide(behind)
+    w.listen(h)
+    assert w.screen().focus == last && !w.screen().zoomed
+}
+
+test "a chosen front stays whatever others do" {
+    let (h, shell) = with_shell()
+    let front = h.open(.Beside { block: shell, side: .Right })
+    let behind = h.open(.With { block: front })
+    let w = watch(h)
+    w.focus(behind)
+    w.focus(shell)
+    assert w.drawn() == [shell, behind]
+    // Others change the default, the stack's place and its company.
+    let third = h.open(.With { block: front })
+    let other = h.open(.Beside { block: shell, side: .Up })
+    h.forward(third)
+    h.swap(other, front)
+    h.close(other)
+    w.listen(h)
+    assert w.drawn() == [front, shell, behind]
+}
+
+test "the block chosen last is in front, and then the one before it" {
+    let (h, shell) = with_shell()
+    let first = h.open(.Beside { block: shell, side: .Right })
+    let second = h.open(.With { block: first })
+    let third = h.open(.With { block: second })
+    let w = watch(h)
+    for b in [third, second, shell] { w.focus(b) }
+    assert w.drawn() == [shell, second]
+    h.close(second)
+    w.listen(h)
+    assert w.drawn() == [shell, third]
+}
+
+test "a block put behind another does not come out in front" {
+    let (h, shell) = with_shell()
+    let front = h.open(.Beside { block: shell, side: .Right })
+    let behind = h.open(.With { block: front })
+    let third = h.open(.Beside { block: shell, side: .Left })
+    let w = watch(h)
+    w.focus(behind)
+    w.focus(third)
+    // Chosen over `front`, and now moved in with `shell`.
+    h.place(behind, .With { block: shell })
+    let unsettled = w.own.clone()
+    w.listen(h)
+    assert unsettled.screen(w.view()) == .Some(w.screen())
+    assert w.drawn() == [third, shell, front]
+    // The block with the keyboard is never covered.
+    h.place(third, .With { block: front })
+    w.listen(h)
+    assert w.drawn() == [shell, third]
+    w.focus(shell)
+    assert w.drawn() == [shell, third]
+}
+
+test "a tab that goes leaves the last one used on screen" {
+    let (h, first) = with_shell()
+    let second = h.open(.NewTab)
+    let third = h.open(.NewTab)
+    let w = watch(h)
+    w.focus(first)
+    w.focus(second)
+    h.close_later(.Tab { key: h.tab(second) })
+    w.listen(h)
+    assert w.focused() == .Some(first)
+    h.undo()
+    w.listen(h)
+    assert w.focused() == .Some(first)
+    // Nobody used one before: its neighbor.
+    let fresh = watch(h)
+    h.close_later(.Block { key: first })
+    fresh.listen(h)
+    assert fresh.focused() == .Some(second)
+    h.undo()
+    w.listen(h)
+    h.close(second)
+    h.close(third)
+    w.listen(h)
+    assert w.focused() == .Some(first)
+    h.close(first)
+    w.listen(h)
+    assert w.focused() is .None && w.own.screen(w.view()) is .None
+}
+
+test "a block in no tab can be shown and followed into one" {
+    let (h, shell) = with_shell()
+    let helper = h.open(.Nowhere)
+    let w = watch(h)
+    w.focus(helper)
+    assert w.screen().tab is .None && w.drawn() == [helper]
+    assert !w.zoom(true)
+    assert w.look(.Left) is .None
+    h.place(helper, .Beside { block: shell, side: .Down })
+    w.listen(h)
+    assert w.focused() == .Some(helper) && w.drawn() == [shell, helper]
+    // Taken off screen, it does not pop back up.
+    h.hide(helper)
+    w.listen(h)
+    assert w.focused() == .Some(shell)
+}
+
+test "what is under a block shown by itself stays as it was" {
+    let (h, shell) = with_shell()
+    let under = h.open(.Beside { block: shell, side: .Right })
+    let other = h.open(.NewTab)
+    let helper = h.open(.Nowhere)
+    let w = watch(h)
+    w.focus(under)
+    w.focus(helper)
+    h.place(under, .With { block: other })
+    w.listen(h)
+    h.close(helper)
+    w.listen(h)
+    assert w.focused() == .Some(shell)
+}
+
+test "the keyboard moves to the longest shared edge" {
+    let (h, left) = with_shell()
+    let upper = h.open(.Beside { block: left, side: .Right })
+    let lower = h.open(.Beside { block: upper, side: .Down })
+    h.divider(upper, lower, 3000)
+    let hidden = h.open(.With { block: lower })
+    let w = watch(h)
+    assert w.look(.Right) == .Some(lower)
+    // What this client shows there, not what the server puts in front.
+    w.focus(hidden)
+    assert w.look(.Up) == .Some(upper)
+    w.focus(left)
+    assert w.look(.Right) == .Some(hidden)
+    assert w.look(.Left) is .None
+    // Of equal ones, the first.
+    h.divider(upper, lower, 5000)
+    w.listen(h)
+    assert w.look(.Right) == .Some(upper)
+}
+
+test "what is not here or closing can not be shown" {
+    let (h, shell) = with_shell()
+    let other = h.open(.NewTab)
+    let tab = h.tab(other)
+    h.close_later(.Tab { key: tab })
+    let w = watch(h)
+    let v = w.view()
+    for b in [other, key(99)] { assert !w.own.focus(v, b) }
+    for t in [tab, key(99)] { assert !w.own.show_tab(v, t) }
+    assert w.focused() == .Some(shell)
+}

@@ -35,6 +35,7 @@ judges = [
 "lifecycle_e2e::failure_ux_e2e::attaching_a_missing_session_names_phux_new" = "`phux` refuses before it starts a client"
 "terminal_e2e::ending_signals_e2e::a_later_signal_leaves_in_order" = "expects the questions the Rust client asks the terminal before it leaves"
 "terminal_e2e::quic_restore_e2e" = "attaches over QUIC; the Blood client only speaks to a local socket"
+"terminal_e2e::ending_signals_e2e" = "waits for the questions the Rust client asks the terminal on its way out; `blood-exits` sends this one the same signals"
 "terminal_e2e::native_e2e" = "`phux native`, a client of its own with no chrome"
 "terminal_e2e::decision" = "approval decisions, behind a feature of their own; not an attach"
 "credentials_e2e" = "`phux credentials`, not an attach"

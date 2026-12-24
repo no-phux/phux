@@ -163,8 +163,8 @@ export async function liveCheck(
     desk.run("new", "--json", "-s", DESK, "--", "/bin/sh");
     server.run("new", "--json", "-s", WORK, "--", "/bin/sh");
     keys("tty", "Enter");
-    await step("a terminal to draw on", () => /\/dev\/\S+/.test(text()));
-    const tty = /\/dev\/\S+/.exec(text())?.[0] ?? "";
+    await step("a terminal to draw on", () => /\/dev\/[a-z0-9/]+/.test(text()));
+    const tty = /\/dev\/[a-z0-9/]+/.exec(text())?.[0] ?? "";
     const size = (cols: number, rows: number): string =>
       capture([
         "stty",

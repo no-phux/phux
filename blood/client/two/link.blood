@@ -1,0 +1,225 @@
+/// One connection to a 2.0 server: what it greets, asks and hears. No I/O and no terminals; those
+/// are in `bphux.state`.
+namespace bphux.two
+
+/// How far a connection is.
+@derive(Copy, Eq, Show)
+enum Stage {
+    Greeting,
+    /// The session is asked for by name, in that request.
+    Naming { request: u32 },
+    /// It is followed. Its first read may not have come.
+    Watching,
+}
+
+pub struct Link {
+    /// The session's name, as asked for.
+    pub name: str,
+    pub host: Key = Key {},
+    /// The server process. Every event of this connection is from it.
+    server: Key = Key {},
+    pub mirror: Mirror = Mirror {},
+    pub own: Own = Own {},
+    session: Option<Key> = .None,
+    stage: Stage = .Greeting,
+    asked: u32 = 0,
+    /// Changes of a commit, and parts of a read, that are not all here.
+    gathered: Vec<Change> = [],
+    part: Option<Read> = .None,
+    /// A view of each block that is drawn.
+    looks: Vec<Look> = [],
+    typed: u64 = 0,
+    told: Option<Showing> = .None,
+    /// A tab was asked for because the session had none.
+    filled: bool = false,
+    opening: Option<Opening> = .None,
+    dragged: Option<Dragged> = .None,
+    /// The request that reads the session.
+    reading: u32 = 0,
+}
+
+/// What a frame came to.
+pub enum News {
+    Nothing,
+    /// The session or what is shown of it changed.
+    Changed,
+    /// The server said that this session is no more.
+    Gone,
+    /// Before the session is there, nothing can go on without what was refused.
+    Refused { why: str },
+    /// Part of what a block shows.
+    Picture { block: Key },
+    /// Nothing more comes of a block, or it never came.
+    Over { block: Key, why: str },
+    /// Something for the person to read.
+    Say { text: str },
+}
+
+pub fn Link.new(name: str) -> Link { Link { name: name.clone() } }
+
+/// The same client on a new connection: it goes on where it was once the session is read again.
+pub fn Link.renew(mut l: Link) {
+    l.stage = .Greeting
+    l.gathered.clear()
+    l.part = .None
+    l.looks.clear()
+    l.typed = 0
+    l.told = .None
+    l.opening = .None
+    l.dragged = .None
+    let _ = l.mirror.missed()
+}
+
+fn Link.number(mut l: Link) -> u32 { l.asked += 1; l.asked }
+
+/// `seed` with the number of the request, so that no two are the same.
+fn operation(seed: [u8], n: u32) -> Key {
+    let b = seed.to_vec()
+    b.truncate(12)
+    while b.len() < 12 { b.push(0) }
+    for i in 0..4 { b.push(((n >> ((3 - i) * 8).to_u32()) & 255u32).to_u8()) }
+    Key.of(b) ?? Key { lo: n.to_u64() }
+}
+
+/// Asks for a change. The number is the one its answer names.
+pub fn Link.ask(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], r: Request) -> u32 {
+    let n = l.number()
+    apply(mut out, n, operation(seed, n), r)
+    n
+}
+
+/// Applies one frame. `seed` is random and this process's own.
+pub fn Link.hear(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], kind: u8, body: [u8]) -> News fails { std.Malformed } {
+    if kind == bphux.HELLO_OK { l.greeted(mut out, seed, body)?; return .Nothing }
+    if kind == bphux.ERROR { return l.refused(mut out, seed, bphux.uint(body, 1).to_u32(), std.text.from_utf8_lossy(bphux.field(body, 3) ?? b"")) }
+    if kind == APPLIED { return l.done(mut out, seed, body)? }
+    if kind == SESSION_VIEW { return l.read(mut out, seed, body)? }
+    if kind == EVENT { return l.event(mut out, body) }
+    if kind == VIEW_OPENED { l.opened(mut out, opened(body)?); return .Nothing }
+    let block = l.block_of(bphux.uint(body, 2)) ?? { return .Nothing }
+    if kind == CUT_BEGIN || kind == CUT_CHUNK || kind == CUT_READY || kind == OUTPUT { return .Picture { block } }
+    if kind == VIEW_REFUSED { return .Say { text: "Not all that was typed arrived: ${std.text.from_utf8_lossy(bphux.field(body, 6) ?? b"")}" } }
+    if kind == VIEW_END {
+        l.end(block)
+        let why = std.text.from_utf8_lossy(bphux.field(body, 6) ?? b"")
+        return .Over { block, why: if why.is_empty() { end_of(bphux.uint(body, 4)) } else { why } }
+    }
+    .Nothing
+}
+
+fn end_of(why: u64) -> str {
+    if why == 2 { "it ended" }
+    else if why == 3 { "it is gone" }
+    else if why == 4 { "what runs it is away" }
+    else if why == 5 { "its host cannot be reached" }
+    else if why == 6 { "you may no longer see it" }
+    else { "it is no longer shown" }
+}
+
+fn Link.greeted(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) fails { std.Malformed } {
+    let w = welcome(body)?
+    // Another server at the same socket has other sessions.
+    if l.host != w.host { l.session = .None; l.mirror = Mirror {} }
+    l.host = w.host
+    l.server = w.server
+    l.own.us = .Some(w.client)
+    if l.session is .Some(s) { l.watch(mut out, s); return }
+    l.stage = .Naming { request: l.ask(mut out, seed, ensure_session(l.name, Shell {})) }
+}
+
+/// Listens first and reads then, so that nothing falls in between.
+fn Link.watch(mut l: Link, mut out: std.bytes.Bytes, session: Key) {
+    l.session = .Some(session)
+    l.stage = .Watching
+    subscribe(mut out, l.number(), l.host, session)
+    l.reading = l.number()
+    ask_session(mut out, l.reading, session)
+}
+
+fn Link.read_again(mut l: Link, mut out: std.bytes.Bytes) {
+    l.part = .None
+    if l.session is .Some(s) { l.reading = l.number(); ask_session(mut out, l.reading, s) }
+}
+
+fn Link.refused(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], request: u32, why: str) -> News {
+    for i in 0..l.looks.len() {
+        if l.looks[i].view == (Way.Asked { request }) {
+            let block = l.looks[i].block
+            l.end(block)
+            return .Over { block, why: why.clone() }
+        }
+    }
+    if l.mirror.view is .None || l.stage is .Greeting { return .Refused { why: why.clone() } }
+    // It was there before this connection, and is not now.
+    if request != 0 && request == l.reading { let _ = l.mirror.end(); return .Gone }
+    if l.mirror.view is .Some(v) { l.own.answered(v, request, .None) }
+    l.went_on(mut out, seed, request, .None)
+    .Say { text: "That did not work: ${why}" }
+}
+
+fn Link.done(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) -> News fails { std.Malformed } {
+    let got = try { applied(body)? } catch { std.json.Bad => { fail std.Malformed { at: 0 } }, std.Malformed { at } => { fail std.Malformed { at } } }
+    if l.stage == (Stage.Naming { request: got.request }) {
+        let session = got.session ?? { return .Refused { why: "the server named no session" } }
+        l.watch(mut out, session)
+        return .Nothing
+    }
+    let .Some(v) = l.mirror.view else { return .Nothing }
+    let request = got.request
+    let made = got.block
+    l.own.answered(v, request, .Some(got))
+    l.went_on(mut out, seed, request, made)
+    .Changed
+}
+
+fn Link.read(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) -> News fails { std.Malformed } {
+    let part = try { read_view(bphux.field(body, 4) ?? b"")? } catch { _ => { fail std.Malformed { at: 0 } } }
+    let whole = match move std.mem.take(mut l.part) {
+        .None => part,
+        .Some(had) => {
+            let sum = move had
+            // Half of it is of another moment.
+            if !sum.join(part) { l.read_again(mut out); return .Nothing }
+            sum
+        },
+    }
+    if bphux.uint(body, 5) != 0 { l.part = .Some(whole); return .Nothing }
+    let empty = whole.tabs.is_empty()
+    let news = l.heard(mut out, l.mirror.read(whole))
+    // A session is made with a shell. One that was there may have nothing left in it.
+    if empty && !l.filled {
+        l.filled = true
+        if l.session is .Some(s) { let n = l.ask(mut out, seed, open_tab(s, .None, Shell {})); l.own.asked_focus(n) }
+    }
+    l.filled = true
+    news
+}
+
+fn Link.heard(mut l: Link, mut out: std.bytes.Bytes, h: Heard) -> News {
+    match h {
+        .Same => return .Nothing,
+        .Gone => return .Gone,
+        .ReadAgain => l.read_again(mut out),
+        .Changed => {},
+    }
+    if l.mirror.view is .Some(v) { l.own.settle(v) }
+    .Changed
+}
+
+fn Link.event(mut l: Link, mut out: std.bytes.Bytes, body: [u8]) -> News {
+    if l.session is .None { return .Nothing }
+    let of: Option<Key> = try { .Some(Key.of(bphux.field(body, 5) ?? b"")?) } catch { std.Malformed { .. } => .None }
+    if of != l.session { return .Nothing }
+    l.gathered.append_move(read_event(bphux.field(body, 8) ?? b""))
+    if bphux.uint(body, 10) != 0 { return .Nothing }
+    let changes = std.mem.take(mut l.gathered)
+    // Before the first read there is nothing to change, and that read is of later than this.
+    if l.mirror.view is .None { return .Nothing }
+    let server = l.server
+    let view = bphux.field(body, 6)
+    let live = bphux.field(body, 7)
+    let h = if view is .Some(_) { l.mirror.update(Update { server, at: .View { n: bphux.uint(body, 6) }, changes }) }
+        else if live is .Some(_) { l.mirror.update(Update { server, at: .Live { n: bphux.uint(body, 7) }, changes }) }
+        else { l.mirror.missed() }
+    l.heard(mut out, h)
+}

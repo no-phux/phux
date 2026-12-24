@@ -13,6 +13,7 @@ import { gapCheck } from "./live-gap.ts";
 import { talkCheck } from "./live-talk.ts";
 import { escapeGaps } from "./outer-escape.ts";
 import { outerCheck } from "./outer.ts";
+import { twoCheck } from "./live-two.ts";
 import { exitCheck } from "./outer-exits.ts";
 import { report, soak } from "./soak.ts";
 import { realCheck } from "./outer-real.ts";
@@ -40,6 +41,24 @@ export const commands: Record<string, Command> = {
           console.log(line);
         });
       }
+      return 0;
+    },
+  },
+  "blood-client-two": {
+    summary: "Drive the Blood client against a throwaway server of protocol 2.0",
+    usage: "CLIENT PHUX PHUX2-SERVER PHUX2-ATTACH",
+    help: "The last two are built with `cargo build -p phux --features line2`.",
+    async run(args) {
+      const [client, phux, server, rust, ...rest] = args;
+      if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
+      const two = {
+        client: required(client, "CLIENT"),
+        server: required(server, "PHUX2-SERVER"),
+        rust: required(rust, "PHUX2-ATTACH"),
+      };
+      await twoCheck(two, required(phux, "PHUX"), (line) => {
+        console.log(line);
+      });
       return 0;
     },
   },

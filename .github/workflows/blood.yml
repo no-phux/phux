@@ -179,6 +179,7 @@ jobs:
           "$BLOOD" pkg fetch
           "$BLOOD" test
       - run: nix develop -c just blood-tui-check
+      - run: nix develop -c just blood-two-check
 
   # The desktop client has a workspace, and so tests, of its own.
   rune:

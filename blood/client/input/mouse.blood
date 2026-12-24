@@ -57,7 +57,7 @@ fn Input.leave_in_place(mut i: Input, p: bphux.state.Pane) {
     if p.scroll > 0 { i.out.push(.Scroll { pane: p.id.clone(), rows: p.scroll.to_i64() }) }
 }
 
-fn wants_mouse(p: bphux.state.Pane) -> bool { p.ended is .None && !(p.replica.screen.modes().mouse_tracking is .None) }
+fn wants_mouse(p: bphux.state.Pane) -> bool { p.ended is .None && p.stopped.is_empty() && !(p.replica.screen.modes().mouse_tracking is .None) }
 
 fn Input.mouse(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, m: bphux.state.Mouse, now_ns: u64) {
     let wheel = m.button == B_WHEEL_UP || m.button == B_WHEEL_DOWN

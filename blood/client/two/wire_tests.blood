@@ -1,0 +1,255 @@
+/// Every frame here is checked against the vectors of the Rust side.
+namespace bphux.two
+
+struct Vector { name: str, fields: Vec<(u64, Vec<u8>)> }
+
+/// A frame's name, and under it each field as `id value`: hex, or the JSON itself.
+fn vectors() -> Vec<Vector> needs { std.sys.Fs } {
+        let text = std.sys.Fs.read_text("../../crates/phux-wire-fixtures/tests/v2/frames.txt") ?? ""
+        let out: Vec<Vector> = []
+        for line in text.split("\n") {
+            if line.is_empty() { continue }
+            if !line.starts_with("  ") { out.push(Vector { name: line.clone(), fields: [] }); continue }
+            let at = line.trim().split(" ")
+            let id = std.num.parse_u64(at[0]) ?? 0
+            let value: view str = line[3 + at[0].len()..line.len()]
+            let last = out.len() - 1
+            let is_json = value.starts_with("{") || value.starts_with("[") || value.starts_with("\"")
+            out[last].fields.push((id, if is_json { std.bytes.of_str(value) } else { unhex(value) }))
+        }
+        out
+}
+
+fn unhex(text: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let _ = out.push_hex_decoded(text) ?? 0
+    out
+}
+
+/// The body of the first vector of that name, of the server's side when both have one.
+fn body_of(name: str) -> std.bytes.Bytes needs { std.sys.Fs } {
+    let body = std.bytes.Bytes.new()
+    for v in vectors() {
+        if v.name != name { continue }
+        for f in v.fields { bphux.put_field(mut body, f.0, f.1) }
+        return body
+    }
+    body
+}
+
+/// Checks that each field of a frame is in the vector, as large, and the same unless `but` names it.
+fn assert_like(name: str, frame: [u8], kind: u8, but: Vec<u64>) needs { std.sys.Fs } {
+    let want = body_of(name)
+    assert !want.is_empty()
+    assert frame.len() > 5 && frame[4] == kind
+    let body = frame[5..frame.len()]
+    let at: u64 = 0
+    let n: u64 = 0
+    while bphux.next_field(body, mut at) is .Some(f) {
+        n += 1
+        let had = bphux.field(want, f.id) ?? b""
+        let got = body[f.from..f.to]
+        assert !had.is_empty()
+        if !but.contains(f.id) { assert got == had }
+    }
+    assert at == body.len() && n > 0
+}
+
+const ONES: Key = Key { hi: 0x0101010101010101, lo: 0x0101010101010101 }
+const TWOS: Key = Key { hi: 0x0202020202020202, lo: 0x0202020202020202 }
+const HOST: Key = Key { hi: 0xAAAAAAAAAAAAAAAA, lo: 0xAAAAAAAAAAAAAAAA }
+
+test "a key is the same text on both sides" {
+    assert ONES.text() == "aeaqcaibaeaqcaibaeaqcaibae"
+    assert HOST.text() == "vkvkvkvkvkvkvkvkvkvkvkvkvi"
+    assert Key.parse("aeaqcaibaeaqcaibaeaqcaibae")? == ONES
+    for bad in ["", "aeaqcaibaeaqcaibaeaqcaiba", "AEAQCAIBAEAQCAIBAEAQCAIBAE", "aeaqcaibaeaqcaibaeaqcaibaf", "0eaqcaibaeaqcaibaeaqcaibae"] {
+        assert (try Key.parse(bad)) is .Err(_)
+    }
+}
+
+test "any key comes back from its text" (seed: u64, mut t: std.Tape) {
+    let k = Key { hi: t.pick(4294967296) * 4294967296 + t.pick(4294967296), lo: t.pick(4294967296) * 4294967296 + t.pick(4294967296) }
+    assert Key.parse(k.text())? == k
+    assert Key.of(k.bytes())? == k
+}
+
+test "a hello is what a 2.0 server expects" {
+    provide { std.sys.Host } {
+        let out = std.bytes.Bytes.new()
+        hello(mut out, "ui")
+        // The vector's name is another.
+        assert_like("HELLO", out, bphux.HELLO, [1])
+    }
+}
+
+test "what a session is asked for with is as on the Rust side" {
+    provide { std.sys.Host } {
+        let out = std.bytes.Bytes.new()
+        ask_session(mut out, 4, ONES)
+        assert_like("SESSION_READ", out, SESSION_READ, [])
+        let sub = std.bytes.Bytes.new()
+        subscribe(mut sub, 8, HOST, ONES)
+        assert_like("SUBSCRIBE", sub, SUBSCRIBE, [4])
+        let json = bphux.field(sub.view_of()[5..sub.len()], 4) ?? b""
+        assert json == b"{\"host\":false,\"every_session\":false,\"sessions\":[{\"host\":\"vkvkvkvkvkvkvkvkvkvkvkvkvi\",\"session\":\"aeaqcaibaeaqcaibaeaqcaibae\"}],\"blocks\":[]}"
+        let show = std.bytes.Bytes.new()
+        showing(mut show, Showing { session: ONES, tab: .Some(ONES), block: .Some(ONES), zoomed: true, visible: [ONES, TWOS] })
+        assert_like("SHOWING", show, SHOWING, [])
+    }
+}
+
+test "a view's frames are as on the Rust side" {
+    provide { std.sys.Host } {
+        let out = std.bytes.Bytes.new()
+        open_view(mut out, 9, HOST, ONES, 80, 24)
+        // The vector offers other formats and knows the size of a cell.
+        assert_like("VIEW_OPEN", out, VIEW_OPEN, [6, 7])
+        let body = out.view_of()[5..out.len()]
+        assert sized(bphux.field(body, 7) ?? b"") == .Some((80, 24))
+        assert sized(bphux.field(body_of("VIEW_OPEN"), 7) ?? b"") == .Some((80, 24))
+        assert (bphux.field(body, 6) ?? b"") == b"\x00\x0dterminal.vt/1"
+        let close = std.bytes.Bytes.new()
+        close_view(mut close, 3)
+        assert_like("VIEW_CLOSE", close, VIEW_CLOSE, [])
+        let size = std.bytes.Bytes.new()
+        resize_view(mut size, 3, 80, 24)
+        assert_like("RESIZE", size, RESIZE, [4])
+        let typed = std.bytes.Bytes.new()
+        input(mut typed, 3, 11, TYPED, 1, b"data")
+        assert_like("INPUT", typed, INPUT, [])
+    }
+}
+
+/// Every field name in `got` is one that `had` has at the same place.
+fn assert_fields(got: std.json.Value, had: std.json.Value) {
+    match got {
+        .Object { keys, .. } => {
+            for i in 0..keys.len() {
+                let name: view str = keys.get(i)
+                let .Some(want) = had.get_view(name) else { assert name == ""; return }
+                let .Some(is) = got.get_view(name) else { return }
+                assert_fields(is, want)
+            }
+        },
+        .List { .. } => {
+            let .Some(want) = had.at_view(0) else { return }
+            let .Some(is) = got.at_view(0) else { return }
+            assert_fields(is, want)
+        },
+        _ => {},
+    }
+}
+
+test "a new session is asked for as on the Rust side" {
+    provide { std.sys.Host } {
+        let r = ensure_session("work", Shell { cwd: "/work" })
+        let out = std.bytes.Bytes.new()
+        apply(mut out, 1, Key { hi: 0x0F0F0F0F0F0F0F0F, lo: 0x0F0F0F0F0F0F0F0F }, r)
+        assert_like("APPLY", out, APPLY, [5, 6])
+        let json = bphux.field(out.view_of()[5..out.len()], 5) ?? b""
+        let got = std.json.decode_bytes<std.json.Value>(json)?
+        let had = std.json.decode_bytes<std.json.Value>(bphux.field(body_of("APPLY"), 5) ?? b"")?
+        let .Some(mine) = got.get_view("session_ensure") else { assert false; return }
+        let .Some(theirs) = had.get_view("session_create") else { assert false; return }
+        let tabs = mine.get_view("tabs")
+        assert tabs is .Some(_)
+        let .Some(a) = mine.get("tabs")?.at_view(0) else { return }
+        let .Some(b) = theirs.get("tabs")?.at_view(0) else { return }
+        // The vector's tab is split; the first side is a leaf as this one is.
+        let leaf = b.get("layout")?.get("split")?.get("first")?
+        assert_fields(a.get("layout")?, leaf)
+        assert (bphux.field(out.view_of()[5..out.len()], 6) ?? b"") == b"\x00\x00\x00\x29\x00\x0bv1.launch/1{\"terminal\":{\"cwd\":\"/work\"}}"
+    }
+}
+
+test "what a server says of a connection and a view is read" {
+    provide { std.sys.Host } {
+        let w = welcome(body_of("HELLO_OK"))?
+        assert w.host == HOST && w.client == 4 && !w.server.is_zero()
+        let o = opened(body_of("VIEW_OPENED"))?
+        assert o == Opened { request: 9, stream: 3, events: .None }
+        let list = std.bytes.Bytes.new()
+        put_word(mut list, "terminal.bytes/1")
+        put_word(mut list, "terminal.event/1")
+        let body = std.bytes.Bytes.new()
+        bphux.put_field(mut body, 7, list)
+        assert opened(body)?.events == .Some(1)
+        let done = applied(body_of("APPLIED"))?
+        assert done == Applied { request: 1, session: .Some(ONES), block: .Some(ONES), made_tab: true, views: [(ONES, 41)] }
+    }
+}
+
+test "a session is read as the server has it" {
+    provide { std.sys.Host } {
+        let r = read_view(bphux.field(body_of("SESSION_VIEW"), 4) ?? b"")?
+        assert r.host == HOST && r.view == 40 && r.live == 9 && !r.server.is_zero()
+        assert r.session.key == ONES && r.session.name == "work" && r.session.tabs.len() == 2 && r.session.directory == "/work"
+        let t: view Tab = r.tabs[0]
+        assert t.name == "build" && t.locked && t.revision == 3
+        let .Split { dir, share, .. } = t.layout else { assert false; return }
+        assert dir is .Horizontal && share == 2500 && t.layout.blocks().len() == 3
+        let b: view Block = r.blocks[0].block
+        assert b.alias == 7 && b.home is .Here && b.borrowed && b.creator == "acme.board" && b.flavor == "wide" && b.name == "tests"
+        assert b.can_run_again && b.revision == 12 && b.bound_to is .Some(_) && b.runs_in is .Some(_)
+        assert b.detached == .Some(Why.Other { word: "not_placed" })
+        assert b.run is .Some(run) && run.id == 2 && run.state == "starting" && run.code == .Some(1) && run.how == "exited" && run.server == r.server
+        let l: view Live = r.blocks[0].live
+        assert l.down == .Some(Down { why: "not_installed", note: "open the app" })
+        assert l.status == .Some(Status { title: "t", activity: "unknown", directory: "/work", note: "n" })
+        assert l.size == .Some(Sized { cols: 80, rows: 24, unit: "none", owner: .Some(1), pinned: true })
+        assert l.lease == .Some((1, "tui")) && l.asks.len() == 5 && l.asks[0].title == "Deploy?"
+        assert l.unseen == .Some(("output", 8)) && l.finished == .Some(8)
+        assert r.blocks[1].block.home is .On { .. } && r.blocks[2].block.home is .Unmatched
+        assert r.blocks[3].block.detached == .Some(Why.ShownWith { block: ONES })
+        assert r.blocks[4].block.detached == .Some(Why.Popup { client: 4 })
+        assert r.closes.len() > 0 && r.left.len() > 0
+    }
+}
+
+test "parts of a read are put together, and those of another are not" {
+    provide { std.sys.Host } {
+        let json = bphux.field(body_of("SESSION_VIEW"), 4) ?? b""
+        let whole = read_view(json)?
+        let n = whole.blocks.len()
+        assert whole.join(read_view(json)?) && whole.blocks.len() == 2 * n
+        let other = read_view(json)?
+        other.live += 1
+        assert !whole.join(other) && whole.blocks.len() == 2 * n
+    }
+}
+
+test "a change is read, and one that is not of this session's records is nothing" {
+    provide { std.sys.Host } {
+        assert read_event(bphux.field(body_of("EVENT"), 8) ?? b"").is_empty()
+        let k = ONES.text()
+        let one = read_event(std.bytes.of_str("{\"change\":{\"tab_gone\":{\"tab\":\"${k}\"}}}"))
+        assert one.len() == 1 && one[0] is .TabGone { tab } && tab == ONES
+        let gone = read_event(std.bytes.of_str("{\"change\":{\"block_gone\":{\"block\":\"${k}\",\"left\":{\"block\":\"${k}\",\"name\":null,\"at\":5,\"why\":{\"ended\":{\"outcome\":\"unobserved\"}}}}}}"))
+        assert gone.len() == 2 && gone[0] is .BlockGone { .. }
+        assert gone[1] is .Left { left } && left.why == "ended" && left.at == 5
+        let idle = read_event(std.bytes.of_str("{\"change\":{\"unseen\":{\"block\":\"${k}\",\"unseen\":null}}}"))
+        assert idle[0] is .Unseen { unseen, .. } && unseen is .None
+        assert read_event(b"{\"change\":\"session_gone\"}")[0] is .SessionGone
+        // Only a new read helps with these.
+        for text in ["{\"change\":\"missed\"}", "{\"change\":{\"turned\":{\"block\":\"${k}\"}}}", "{\"change\":{\"tab_gone\":{}}}", "", "{"] {
+            let got = read_event(std.bytes.of_str(text))
+            assert got.len() == 1 && got[0] is .Unknown
+        }
+        assert read_event(b"{\"change\":\"other\"}").is_empty()
+    }
+}
+
+test "a layout that could not be drawn is refused" {
+    let k = ONES.text()
+    for text in [
+        "{\"leaf\":{\"blocks\":[],\"front\":0}}",
+        "{\"leaf\":{\"blocks\":[\"${k}\"],\"front\":1}}",
+        "{\"split\":{\"axis\":\"row\",\"share\":0,\"first\":{\"leaf\":{\"blocks\":[\"${k}\"],\"front\":0}},\"second\":{\"leaf\":{\"blocks\":[\"${k}\"],\"front\":0}}}}",
+        "{\"wheel\":{}}",
+        "\"leaf\"",
+    ] {
+        let got: Option<Layout> = try read_layout(std.json.Cursor.new(std.bytes.of_str(text)), 1)
+        assert got is .None
+    }
+}

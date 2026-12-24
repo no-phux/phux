@@ -136,7 +136,9 @@ pub fn resize_pane(mut out: std.bytes.Bytes, p: bphux.state.PaneId, cols: u16, r
     put_frame(mut out, RESIZE_TERMINAL, body)
 }
 
-pub fn send_key(mut out: std.bytes.Bytes, p: bphux.state.PaneId, k: bphux.state.Key) {
+pub fn send_key(mut out: std.bytes.Bytes, p: bphux.state.PaneId, k: bphux.state.Key) { to_pane(mut out, INPUT_KEY, p, key_event(k)) }
+
+fn key_event(k: bphux.state.Key) -> std.bytes.Bytes {
     let ev = std.bytes.Bytes.new()
     ev.push_u32_be(match k.press { .Release => 0u32, .Down => 1u32, .Repeat => 2u32 })
     ev.push_u32_be(k.code)
@@ -151,17 +153,19 @@ pub fn send_key(mut out: std.bytes.Bytes, p: bphux.state.PaneId, k: bphux.state.
         .None => ev.push_byte(0),
         .Some(c) => { ev.push_byte(1); ev.push_u32_be(c) },
     }
-    to_pane(mut out, INPUT_KEY, p, ev)
+    ev
 }
 
 /// Text the person did not see first is not `trusted`: the server may refuse it to a program that
 /// would run it.
-pub fn send_paste(mut out: std.bytes.Bytes, p: bphux.state.PaneId, text: [u8], trusted: bool) {
+pub fn send_paste(mut out: std.bytes.Bytes, p: bphux.state.PaneId, text: [u8], trusted: bool) { to_pane(mut out, INPUT_PASTE, p, paste_event(text, trusted)) }
+
+fn paste_event(text: [u8], trusted: bool) -> std.bytes.Bytes {
     let ev = std.bytes.Bytes.new()
     ev.push_byte(if trusted { 0 } else { 1 })
     ev.push_u32_be(text.len().to_u32())
     ev.push_bytes(text)
-    to_pane(mut out, INPUT_PASTE, p, ev)
+    ev
 }
 
 /// The same, and the server says whether the program got it. `operation` lets it refuse a repeat.
@@ -183,19 +187,22 @@ pub fn apply_paste(mut out: std.bytes.Bytes, request: u32, operation: [u8], p: b
 
 /// The middle of the cell, in the server's pixels.
 pub fn send_mouse(mut out: std.bytes.Bytes, p: bphux.state.PaneId, m: bphux.state.Mouse) {
-    let x = (m.col.to_f64() + 0.5) * CELL_W
-    let y = (m.row.to_f64() + 0.5) * CELL_H
+    let (x, y) = middle(m)
     mouse_at(mut out, p, m, x, y)
 }
 
-fn mouse_at(mut out: std.bytes.Bytes, p: bphux.state.PaneId, m: bphux.state.Mouse, x: f64, y: f64) {
+fn middle(m: bphux.state.Mouse) -> (f64, f64) { ((m.col.to_f64() + 0.5) * CELL_W, (m.row.to_f64() + 0.5) * CELL_H) }
+
+fn mouse_at(mut out: std.bytes.Bytes, p: bphux.state.PaneId, m: bphux.state.Mouse, x: f64, y: f64) { to_pane(mut out, INPUT_MOUSE, p, mouse_event(m, x, y)) }
+
+fn mouse_event(m: bphux.state.Mouse, x: f64, y: f64) -> std.bytes.Bytes {
     let ev = std.bytes.Bytes.new()
     ev.push_u32_be(match m.kind { .Down => 0u32, .Up => 1u32, .Move => 2u32 })
     ev.push_u32_be(m.button)
     ev.push_u16_be(m.mods)
     ev.push_u64_be(x.to_bits())
     ev.push_u64_be(y.to_bits())
-    to_pane(mut out, INPUT_MOUSE, p, ev)
+    ev
 }
 
 pub fn send_focus(mut out: std.bytes.Bytes, p: bphux.state.PaneId, gained: bool) {

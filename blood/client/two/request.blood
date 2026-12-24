@@ -1,0 +1,91 @@
+/// The changes this client asks for, as 2.0's JSON has them.
+namespace bphux.two
+
+/// A new terminal: the person's shell, in `cwd` or, with none, where the server runs.
+@derive(Eq, Show)
+pub struct Shell { pub cwd: str = "" }
+
+fn Shell.options(s: Shell) -> Vec<u8> {
+    if s.cwd.is_empty() { return [] }
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.key("terminal")
+    w.begin_object()
+    w.field_str("cwd", s.cwd)
+    w.end_object()
+    w.end_object()
+    w.view_of().to_vec()
+}
+
+fn put_new_block(mut w: std.json.Writer, options: [u8]) {
+    w.begin_object()
+    w.key("made_by")
+    w.begin_object()
+    w.field_str("creator", TERMINAL)
+    w.field_str("flavor", SHELL)
+    w.end_object()
+    w.key("options_digest")
+    w.begin_array()
+    let sum = std.crypto.sha256(options)
+    for b in sum { w.u64(b.to_u64()) }
+    w.end_array()
+    w.field_str("on_end", "remove")
+    w.field_str("reach", "granted")
+    w.field_bool("borrow", false)
+    w.field_str("start", "yes")
+    w.end_object()
+}
+
+fn put_new_tab(mut w: std.json.Writer, options: [u8]) {
+    w.begin_object()
+    w.field_bool("locked", false)
+    w.key("layout")
+    w.begin_object()
+    w.key("leaf")
+    w.begin_object()
+    w.key("blocks")
+    w.begin_array()
+    put_new_block(mut w, options)
+    w.end_array()
+    w.field_u64("front", 0)
+    w.end_object()
+    w.end_object()
+    w.end_object()
+}
+
+/// The session of that name, made with a shell when there is none.
+pub fn ensure_session(name: str, shell: Shell) -> Request {
+    let options = shell.options()
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.key("session_ensure")
+    w.begin_object()
+    w.field_str("name", name)
+    w.field_str("lifetime", "persistent")
+    w.key("attrs")
+    w.begin_object()
+    w.end_object()
+    w.key("tabs")
+    w.begin_array()
+    put_new_tab(mut w, options)
+    w.end_array()
+    w.end_object()
+    w.end_object()
+    Request { op: w.finish(), options: [options] }
+}
+
+/// A tab with a shell, last in the session or at `index`.
+pub fn open_tab(session: Key, index: Option<u64>, shell: Shell) -> Request {
+    let options = shell.options()
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.key("tab_open")
+    w.begin_object()
+    w.field_str("session", session.text())
+    if index is .Some(i) { w.field_u64("index", i) }
+    w.key("tab")
+    put_new_tab(mut w, options)
+    w.end_object()
+    w.end_object()
+    Request { op: w.finish(), options: [options] }
+}
