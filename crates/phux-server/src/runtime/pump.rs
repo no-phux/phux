@@ -5,6 +5,7 @@
 //! [`PumpGeneration`] keeps its flags private so no pump can put a live delta
 //! on the wire without asking [`PumpGeneration::forwards`].
 
+use std::pin::Pin;
 use std::time::Duration;
 
 use phux_protocol::ids::BootstrapId;
@@ -33,20 +34,28 @@ pub(super) enum MailboxForward {
     Full,
 }
 
-/// Offer `frame` to `out_tx`, waiting for capacity until `room_until` at most.
-pub(super) async fn send_frame(
+/// Offer `frame` to `out_tx`. A full mailbox with a `room_until` gives a wait
+/// for capacity until then. Every chunk of output comes through here, so the
+/// wait is made only when it is needed, and on the heap.
+pub(super) fn send_frame(
     out_tx: &tokio::sync::mpsc::Sender<Outbound>,
     frame: FrameKind,
-    room_until: Option<std::time::Instant>,
+    room_until: impl FnOnce() -> Option<std::time::Instant>,
+) -> Result<MailboxForward, Pin<Box<impl Future<Output = MailboxForward>>>> {
+    match out_tx.try_send(Outbound::Frame(frame)) {
+        Ok(()) => Ok(MailboxForward::Sent),
+        Err(TrySendError::Closed(_)) => Ok(MailboxForward::Closed),
+        Err(TrySendError::Full(frame)) => room_until().map_or(Ok(MailboxForward::Full), |until| {
+            Err(Box::pin(send_until(out_tx, frame, until)))
+        }),
+    }
+}
+
+async fn send_until(
+    out_tx: &tokio::sync::mpsc::Sender<Outbound>,
+    frame: Outbound,
+    until: std::time::Instant,
 ) -> MailboxForward {
-    let frame = match out_tx.try_send(Outbound::Frame(frame)) {
-        Ok(()) => return MailboxForward::Sent,
-        Err(TrySendError::Closed(_)) => return MailboxForward::Closed,
-        Err(TrySendError::Full(frame)) => frame,
-    };
-    let Some(until) = room_until else {
-        return MailboxForward::Full;
-    };
     match tokio::time::timeout_at(until.into(), out_tx.send(frame)).await {
         Ok(Ok(())) => MailboxForward::Sent,
         Ok(Err(_)) => MailboxForward::Closed,
@@ -229,11 +238,11 @@ impl PumpGeneration {
         }
     }
 
-    /// Count `bytes` of pane output; `true` once a window holds a flood.
-    pub(super) fn floods(&mut self, bytes: usize) -> bool {
-        let now = std::time::Instant::now();
-        if now.duration_since(self.burst.0) > FLOOD_WINDOW {
-            self.burst = (now, 0);
+    /// Count `bytes` of pane output, read `at`; `true` once a window holds a
+    /// flood.
+    pub(super) fn floods(&mut self, bytes: usize, at: std::time::Instant) -> bool {
+        if at.saturating_duration_since(self.burst.0) > FLOOD_WINDOW {
+            self.burst = (at, 0);
         }
         self.burst.1 = self.burst.1.saturating_add(bytes);
         self.burst.1 > FLOOD_BYTES
