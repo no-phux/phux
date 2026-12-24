@@ -32,7 +32,9 @@ fn Core.open_box(mut c: Core, what: bphux.Launch, title: str, hold: bool, host: 
     if !c.waiting.any({ w => w.why is .Popup { .. } }) { c.early.clear() }
     let inner = popup_box(c.area).1
     let n = c.ask(.Popup { title: title.clone(), hold, host: host.clone() })
-    let kept = bphux.Launch { argv: what.argv.clone(), cwd: what.cwd.clone(), env: what.env.clone(), stays: true }
+    // Of another machine's terminal only its closing is passed on, with how the command ended, and one
+    // that stays closes late.
+    let kept = bphux.Launch { argv: what.argv.clone(), cwd: what.cwd.clone(), env: what.env.clone(), stays: host.is_empty() }
     bphux.spawn_on(mut c.out, n, kept, inner.w.to_u16(), inner.h.to_u16(), host)
 }
 
