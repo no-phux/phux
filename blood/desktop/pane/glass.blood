@@ -43,8 +43,8 @@ pub struct Panes {
     pub kind: ui.terminal.ThemeKind = .Dark,
     /// The theme's own colours, under those that programs set.
     priv palette: vt.Palette,
-    /// `block`, `bar` or `underline`. Empty leaves the program's shape.
-    pub shape: str = "",
+    /// The person's cursor. None leaves the program's.
+    priv shape: Option<vt.CursorShape> = .None,
     /// A theme file's colours are in use, so a text-size change must not put the house colours back.
     priv custom: bool = false,
 }
@@ -114,21 +114,17 @@ pub fn Panes.wear(mut p: Panes, kind: ui.terminal.ThemeKind, size: f32, ink: Opt
 }
 
 /// The cursor the person asked for, until they leave it to the program.
-pub fn Panes.cursor(mut p: Panes, shape: str) {
-    if p.shape == shape { return }
-    p.shape = shape.clone()
+pub fn Panes.cursor(mut p: Panes, shape: vt.CursorShape) {
+    if p.shape == .Some(shape) { return }
+    p.shape = .Some(shape)
     for g in mut p.all { g.seen = .None }
 }
 
 /// A program's own shape goes before the person's. A block is also what a terminal has until it is told.
-priv fn prefer(mut v: ui.terminal.PaneState, name: str, asked: bool) {
-    let .Some(want) = forced(name) else { return }
+priv fn prefer(mut v: ui.terminal.PaneState, wish: Option<vt.CursorShape>, asked: bool) {
+    let .Some(want) = wish else { return }
     let .Visible { row, col, shape, blink } = v.snap.cursor else { return }
     if shape is .Block && !asked { v.snap.cursor = .Visible { row, col, shape: want, blink } }
-}
-
-priv fn forced(name: str) -> Option<vt.CursorShape> {
-    if name == "block" { .Some(.Block) } else if name == "bar" { .Some(.Bar) } else if name == "underline" { .Some(.Underline) } else { .None }
 }
 
 /// What the server tells programs that ask for the terminal's colours: text, then background.
@@ -189,7 +185,7 @@ pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.
     if fitted && p.all[i].seen == .Some(now) && !p.all[i].view.snap_dirty && !pane.replica.screen.has_dirty() { return changed }
     let metrics = p.metrics
     let size = p.size
-    let shape = p.shape.clone()
+    let shape = p.shape
     let block = pane.scan.block
     lend(mut p.all[i], mut pane) { mut v =>
         if !fitted { v.set_metrics(metrics, size) }

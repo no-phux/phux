@@ -9,7 +9,7 @@ priv fn facts() -> desk.base.Facts {
 }
 
 priv fn loaded(config: str, desk: str) -> State {
-    let s = State { path: "/tmp/opencode/desk-settings/config.toml", desk_path: "/tmp/opencode/desk-settings/desktop.toml" }
+    let s = State { config: File { path: "/tmp/opencode/desk-settings/config.toml" }, own: File { path: "/tmp/opencode/desk-settings/desktop.toml" } }
     let out = desk.base.Out {}
     heard(mut s, facts(), .Loaded { what: "file", text: .Some(config.clone()), fault: "" }, mut out)
     heard(mut s, facts(), .Loaded { what: "desk", text: .Some(desk.clone()), fault: "" }, mut out)
@@ -59,8 +59,8 @@ test "highlighting a theme does not change the window" {
 
 priv fn house_for_test() -> Vec<Theme> {
     let out: Vec<Theme> = []
-    out.push(Theme { title: "System", kind: "system" })
-    out.push(Theme { title: "Dark", kind: "dark" })
+    out.push(Theme { title: "System", from: .System })
+    out.push(Theme { title: "Dark", from: .Dark })
     out
 }
 
@@ -93,7 +93,7 @@ test "dark and light are stored, and scrollback does not wrap" {
 }
 
 test "a change before the file is read writes nothing yet, and is no fault" {
-    let s = State { path: "/tmp/opencode/desk-not-loaded/config.toml", desk_path: "/tmp/opencode/desk-not-loaded/desktop.toml" }
+    let s = State { config: File { path: "/tmp/opencode/desk-not-loaded/config.toml" }, own: File { path: "/tmp/opencode/desk-not-loaded/desktop.toml" } }
     let out = desk.base.Out {}
     command(mut s, facts(), desk.base.named("bigger-text"), .None, mut out)
     assert !out.asks.any({ a => a is .Save { .. } })
@@ -129,7 +129,7 @@ test "a missing settings path is said, with no pane in front" {
 }
 
 test "a refused write is in the sheet and said, with no pane in front" {
-    let s = State { path: "/tmp/opencode/desk-not-loaded/config.toml", desk_path: "/tmp/opencode/desk-not-loaded/desktop.toml" }
+    let s = State { config: File { path: "/tmp/opencode/desk-not-loaded/config.toml" }, own: File { path: "/tmp/opencode/desk-not-loaded/desktop.toml" } }
     let f = facts()
     f.focus = .None
     f.frames = [desk.base.Frame { line: desk.base.LineId { n: 2, gen: 1 } }]
@@ -157,7 +157,7 @@ test "a file that cannot be read is not replaced by an empty one" {
 
 test "a desktop table is taken out of the file phux reads" {
     let had = "# keep\n[desktop]\nstart = \"home\"\n\n[desktop.keys]\nfind = \"ctrl-shift-k\"\n"
-    let s = State { path: "/tmp/opencode/desk-settings/config.toml", desk_path: "/tmp/opencode/desk-settings/desktop.toml" }
+    let s = State { config: File { path: "/tmp/opencode/desk-settings/config.toml" }, own: File { path: "/tmp/opencode/desk-settings/desktop.toml" } }
     let out = desk.base.Out {}
     heard(mut s, facts(), .Loaded { what: "desk", text: .None, fault: "" }, mut out)
     heard(mut s, facts(), .Loaded { what: "file", text: .Some(had.clone()), fault: "" }, mut out)
@@ -175,7 +175,7 @@ test "a desktop table is taken out of the file phux reads" {
 }
 
 test "a file that is not there may be created" {
-    let s = State { path: "/tmp/opencode/desk-missing/config.toml", desk_path: "/tmp/opencode/desk-missing/desktop.toml" }
+    let s = State { config: File { path: "/tmp/opencode/desk-missing/config.toml" }, own: File { path: "/tmp/opencode/desk-missing/desktop.toml" } }
     let out = desk.base.Out {}
     heard(mut s, facts(), .Loaded { what: "file", text: .None, fault: "" }, mut out)
     heard(mut s, facts(), .Loaded { what: "desk", text: .None, fault: "" }, mut out)
@@ -220,7 +220,7 @@ test "a change from outside is kept, and a file that does not parse is not writt
         let path = "${dir.path()}/config.toml"
         std.sys.Fs.write_atomic(path, std.bytes.of_str("# keep\nextra = 1\n"))?
         std.sys.Fs.write_atomic(path, std.bytes.of_str("# keep\nextra = 1\noutside = 2\n"))?
-        let (text, fault) = desk.edge.commit(path, [desk.base.Edit { key: "rune.font-size", value: "14" }, desk.base.Edit { key: "desktop", drop: true }])
+        let (text, fault) = desk.edge.commit(path, [desk.base.Edit { key: "rune.font-size", to: .Bare { value: "14" } }, desk.base.Edit { key: "desktop", to: .Gone }])
         assert fault.is_empty()
         assert text.contains("outside = 2")
         assert text.contains("extra = 1")
@@ -228,7 +228,7 @@ test "a change from outside is kept, and a file that does not parse is not writt
         assert text.contains("font-size = 14")
         let bad = "${dir.path()}/bad.toml"
         std.sys.Fs.write_atomic(bad, std.bytes.of_str("not = [\n"))?
-        let (left, why) = desk.edge.commit(bad, [desk.base.Edit { key: "rune.font-size", value: "14" }])
+        let (left, why) = desk.edge.commit(bad, [desk.base.Edit { key: "rune.font-size", to: .Bare { value: "14" } }])
         assert !why.is_empty()
         assert std.sys.Fs.read_text(bad)? == "not = [\n"
         assert left == "not = [\n"
@@ -241,9 +241,9 @@ test "two windows keep each other's edit" {
         defer std.test.TempDir.close_quiet(move dir)
         let path = "${dir.path()}/config.toml"
         std.sys.Fs.write_atomic(path, std.bytes.of_str("# keep\n"))?
-        let (one, fault) = desk.edge.commit(path, [desk.base.Edit { key: "rune.font-size", value: "15" }])
+        let (one, fault) = desk.edge.commit(path, [desk.base.Edit { key: "rune.font-size", to: .Bare { value: "15" } }])
         assert fault.is_empty() && one.contains("font-size = 15")
-        let (two, again) = desk.edge.commit(path, [desk.base.Edit { key: "rune.copy-on-select", value: "true" }])
+        let (two, again) = desk.edge.commit(path, [desk.base.Edit { key: "rune.copy-on-select", to: .Bare { value: "true" } }])
         assert again.is_empty()
         assert two.contains("font-size = 15") && two.contains("copy-on-select = true")
     }
@@ -272,7 +272,7 @@ test "a symbolic link stays, and its target keeps its owner and mode" {
 }
 
 priv fn drive_all(path: str, own: str, colors: str) -> desk.base.Out {
-    let s = State { path: path.clone(), desk_path: own.clone() }
+    let s = State { config: File { path: path.clone() }, own: File { path: own.clone() } }
     let f = facts()
     let out = desk.base.Out {}
     heard(mut s, f, .Loaded { what: "file", text: .Some("# keep\n"), fault: "" }, mut out)
@@ -288,7 +288,7 @@ priv fn drive_all(path: str, own: str, colors: str) -> desk.base.Out {
     press(mut s, f, "notes", mut out)
     press(mut s, f, "start", mut out)
     let themes: Vec<Theme> = []
-    themes.push(Theme { title: "Night", kind: "file", id: colors.clone(), dark: true })
+    themes.push(Theme { title: "Night", from: .File, id: colors.clone(), dark: true })
     s.themes = themes
     s.pick = 0
     f.over = [desk.base.Over { area: "settings", what: "themes" }]
@@ -331,8 +331,8 @@ test "a change made before the files are read is written once they are" {
     command(mut s, f, desk.base.named("bigger-text"), .None, mut out)
     write_desk(mut s, f, [set_string("start", "home")], mut out)
     assert out.asks.is_empty() && s.fault.is_empty()
-    s.path = "/x/config.toml"
-    s.desk_path = "/x/desktop.toml"
+    s.config.path = "/x/config.toml"
+    s.own.path = "/x/desktop.toml"
     heard(mut s, f, .Loaded { what: "file", text: .Some("[rune]\nfont-size = 20\n"), fault: "" }, mut out)
     assert saved_text("[rune]\nfont-size = 20\n", out).contains("font-size = 21")
     let later = desk.base.Out {}
@@ -342,7 +342,7 @@ test "a change made before the files are read is written once they are" {
 }
 
 test "a change is refused only when the file cannot be read" {
-    let s = State { themes: house(), path: "/x/config.toml", desk_path: "/x/desktop.toml" }
+    let s = State { themes: house(), config: File { path: "/x/config.toml" }, own: File { path: "/x/desktop.toml" } }
     let out = desk.base.Out {}
     command(mut s, facts(), desk.base.named("bigger-text"), .None, mut out)
     heard(mut s, facts(), .Loaded { what: "file", text: .None, fault: "permission denied" }, mut out)
